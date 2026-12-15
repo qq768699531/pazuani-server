@@ -4,6 +4,7 @@ import logging
 import sys
 import tempfile
 import unittest
+from contextlib import ExitStack
 from email.message import Message
 from pathlib import Path
 from types import SimpleNamespace
@@ -202,6 +203,78 @@ class MainServerTests(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, "invalid tutorial selection mapping"):
                     server_main.main(directory)
             create.assert_not_called()
+
+    def test_startup_logs_real_phase_order_and_explicit_total_boundary_without_services(self):
+        initializers = (
+            (app.database, "initialize_saves"),
+            (app.character_inventory, "initialize"),
+            (app.gacha, "initialize"),
+            (app.preferences, "initialize"),
+            (app.restaurant, "initialize"),
+            (app.wallet, "initialize"),
+            (app.mail, "initialize"),
+            (app.evolution_inventory, "initialize"),
+            (app.story_gifts, "initialize"),
+            (app.recovery, "initialize"),
+        )
+        with tempfile.TemporaryDirectory() as directory, ExitStack() as stack:
+            runtime = Path(directory)
+            (runtime / "UI").mkdir()
+            (runtime / "UI" / "sample.assetbundle").write_bytes(b"resource")
+            (runtime / "resource-root.txt").write_text(directory, encoding="utf-8")
+            for name in ("AssetList.txt", "AssetListTutorial.txt"):
+                (runtime / name).write_text("0,UI/sample,1,\n", encoding="ascii")
+            schema_calls = [stack.enter_context(mock.patch.object(module, name))
+                            for module, name in initializers]
+            stack.enter_context(mock.patch.object(app.ThreadingHTTPServer, "__init__",
+                                                 return_value=None))
+            serve = stack.enter_context(mock.patch.object(app.AccountServer, "serve_forever"))
+            stack.enter_context(mock.patch.object(app.AccountServer, "server_close"))
+            resources = stack.enter_context(mock.patch.object(
+                server_main, "ResourceCatalog", wraps=server_main.ResourceCatalog))
+            characters = stack.enter_context(mock.patch.object(
+                service, "load_character_catalog", return_value=self.characters))
+            tutorials = stack.enter_context(mock.patch.object(
+                server_main.tutorial_catalog, "load", wraps=server_main.tutorial_catalog.load))
+            gifts = stack.enter_context(mock.patch.object(
+                server_main.story_gifts, "load_catalog", wraps=server_main.story_gifts.load_catalog))
+            stack.enter_context(mock.patch.object(server_main.time, "perf_counter",
+                                                 side_effect=range(12)))
+            with self.assertLogs(level="INFO") as logs:
+                server_main.main(runtime)
+            timing = [record.getMessage() for record in logs.records
+                      if record.getMessage().startswith("启动耗时")]
+            self.assertEqual(timing, [
+                "启动耗时 phase=resources seconds=1.000",
+                "启动耗时 phase=protocol_config seconds=1.000",
+                "启动耗时 phase=character_definitions seconds=1.000",
+                "启动耗时 phase=other_definitions seconds=1.000",
+                "启动耗时 phase=database_initialization seconds=1.000",
+                "启动耗时 phase=main_entry_to_listener_ready seconds=11.000 excludes=imports,watchdog",
+            ])
+            self.assertEqual(logs.records[-1].getMessage(),
+                             "Server listening on http://127.0.0.1:53184")
+            resources.assert_called_once()
+            characters.assert_called_once()
+            tutorials.assert_called_once()
+            gifts.assert_called_once()
+            for initialize in schema_calls:
+                initialize.assert_called_once_with(str(runtime / "resource-candidate-53184.sqlite"))
+            serve.assert_called_once()
+
+    def test_failed_definition_load_does_not_log_completed_phase_or_listener_ready(self):
+        with tempfile.TemporaryDirectory() as directory:
+            with (mock.patch.object(app, "AccountServer") as create,
+                  mock.patch.object(service, "load_character_catalog",
+                                    side_effect=ValueError("invalid test catalog")),
+                  self.assertLogs(level="INFO") as logs):
+                with self.assertRaisesRegex(ValueError, "invalid test catalog"):
+                    server_main.main(directory)
+            create.assert_not_called()
+            messages = [record.getMessage() for record in logs.records]
+            self.assertFalse(any("phase=character_definitions" in message
+                                 or "phase=main_entry_to_listener_ready" in message
+                                 or "Server listening on" in message for message in messages))
 
     def test_launcher_creates_database_without_external_resource_or_key_files(self):
         with tempfile.TemporaryDirectory() as directory:

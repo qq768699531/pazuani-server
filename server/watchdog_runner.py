@@ -143,7 +143,8 @@ def start_service(launcher, port, log_stream):
     time.sleep(1)
     if process.poll() is not None:
         raise RuntimeError(f"服务启动失败，退出码 {process.returncode}")
-    logging.info("自动监听：服务已启动 pid=%d", process.pid)
+    logging.info("自动监听：服务进程已创建且仍存活 pid=%d；监听就绪以 Server listening on 为准",
+                 process.pid)
     return process
 
 

@@ -90,11 +90,14 @@ class WatchServiceTests(unittest.TestCase):
         child.poll.return_value = None
         with (mock.patch.object(watchdog_runner, "port_is_free", return_value=True),
               mock.patch.object(watchdog_runner.subprocess, "Popen", return_value=child) as start,
-              mock.patch.object(watchdog_runner.time, "sleep")):
+              mock.patch.object(watchdog_runner.time, "sleep"),
+              mock.patch.object(watchdog_runner.logging, "info") as log):
             watchdog_runner.start_service(Path("launcher.py"), watchdog_runner.PORT, io.StringIO())
         self.assertEqual(start.call_args.args[0],
                          [sys.executable, "-B", "-u", str(Path("launcher.py"))])
         self.assertNotIn("env", start.call_args.kwargs)
+        log.assert_called_once_with(
+            "自动监听：服务进程已创建且仍存活 pid=%d；监听就绪以 Server listening on 为准", 10)
 
     def test_child_rejects_port_different_from_unified_entry(self):
         with mock.patch.object(watchdog_runner.subprocess, "Popen") as start:
