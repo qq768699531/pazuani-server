@@ -1,0 +1,19 @@
+{
+  "initial_level": 1,
+  "initial_total_experience": 0,
+  "experience_formula": {
+    "base": 100,
+    "linear": 20,
+    "quadratic": 1
+  },
+  "max_team_cost": {
+    "base": 100,
+    "per_level": 2,
+    "cap": 298
+  },
+  "max_friends": {
+    "base": 20,
+    "per_level": 1,
+    "cap": 119
+  }
+}
