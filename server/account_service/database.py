@@ -180,10 +180,17 @@ def recovery_transaction(path):
 
 
 def initialize_gacha(path):
-    with connect(path) as connection:
+    with _write_transaction(path) as connection:
         connection.execute(
             _sql("initialize_gacha_01")
         )
+        connection.execute(_sql("initialize_gacha_config"))
+        connection.execute(_sql("initialize_gacha_config_default"))
+
+
+def gacha_config(path):
+    with connect(path) as connection:
+        return connection.execute(_sql("gacha_config")).fetchone()
 
 
 def _starter_character(connection, user_id):
@@ -203,6 +210,9 @@ def _add_character(connection, user_id, character_id, serial_no, data):
 class GachaTransaction:
     def __init__(self, connection):
         self._connection = connection
+
+    def config(self):
+        return self._connection.execute(_sql("gacha_config")).fetchone()
 
     def previous_draw(self, user_id, request_id):
         return self._connection.execute(

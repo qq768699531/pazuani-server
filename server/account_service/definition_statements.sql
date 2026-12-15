@@ -82,3 +82,7 @@ INSERT INTO character_special_overrides VALUES (?, ?, ?, ?, ?)
 INSERT INTO skill_types VALUES (?)
 -- name: insert_special_type
 INSERT INTO special_types VALUES (?)
+-- name: begin_write
+BEGIN IMMEDIATE
+-- name: update_local_ordinary_slots
+UPDATE character_parameters SET skill_1=?, skill_2=?, skill_3=?, skill_4=? WHERE id=?

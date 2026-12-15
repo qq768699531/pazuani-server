@@ -220,6 +220,8 @@ def _user_id(user_id):
 
 
 def player_detail(path, user_id):
+    from .player_database import mail_record
+
     _user_id(user_id)
     with database.connect(path) as db:
         db.execute(_STATEMENTS["begin_read"])
@@ -235,9 +237,8 @@ def player_detail(path, user_id):
             "user_id": player[0], "character_id": player[1],
             "wallet": None if wallet is None else {"money": wallet[0], "anitama": wallet[1]},
             "items": [{"id": row[0], "name": row[1], "quantity": row[2]} for row in items],
-            "mail": [{"uid": row[0], "subject": row[1], "received_at": row[2],
-                      "opened": bool(row[3]), "money": row[4], "anitama": row[5],
-                      "claimed": None if row[6] is None else bool(row[6])} for row in mails],
+            "mail": [{"uid": row[0], **mail_record(
+                (row[1], row[7], row[2], row[8], row[3], row[4], row[5], row[6]))} for row in mails],
             "draws": [{"id": row[0], "count": row[1]} for row in draws],
             "draft": None if draft is None else dict(zip(("subject", "body", "money", "anitama", "revision"), draft)),
         }
@@ -332,7 +333,7 @@ def update_skill_text(path, identifier, kind, name, description, expected):
     if (type(identifier) is not int or not 0 <= identifier < 2 ** 31
             or kind not in ("skill", "special") or not isinstance(name, str)
             or not name.strip() or len(name) > 100 or not isinstance(description, str)
-            or len(description) > 1000 or not isinstance(expected, dict)
+            or not description.strip() or len(description) > 1000 or not isinstance(expected, dict)
             or set(expected) != {"name", "description"}
             or any(ord(char) < 32 and char not in "\n\t" for char in name + description)):
         raise ValueError("invalid skill text")

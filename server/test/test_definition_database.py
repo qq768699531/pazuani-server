@@ -36,9 +36,13 @@ class DefinitionDatabaseTests(unittest.TestCase):
                 param = row["param"]
                 ordinary[param["em_cnat"]["em_cnattypeid"]] += 1
                 ordinary[param["em_cnat2"]["em_cnattypeid"]] += 1
+                self.assertIn(param["em_cnat3"]["em_cnattypeid"], (56, 57))
+                self.assertIn(param["em_cnat4"]["em_cnattypeid"], (56, 57))
                 special[param["em_spat"]["em_geo"]] += 1
             self.assertEqual(ordinary, {56: 7548, 57: 7546})
-            self.assertEqual(special, {100: 7547})
+            self.assertEqual(set(special), set(range(1, 21)))
+            self.assertEqual(sum(special.values()), 7547)
+            self.assertEqual(special, collections.Counter(identifier % 20 + 1 for identifier in catalog))
             for character_id in (1, 2, 3):
                 stock = character_definitions.stock_character(catalog, character_id)
                 self.assertEqual(character_inventory._clone_issues(stock), [])
@@ -67,11 +71,38 @@ class DefinitionDatabaseTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "unknown character_id"):
                 definition_database.assign_specials(path, [(1, 3), (2147483647, 3)])
             current, _ = definition_database.read(path)
-            self.assertEqual(current[1][0]["skill_ids"]["em_spat"], 1)
+            original_id = records[1][0]["skill_ids"]["em_spat"]
+            other_id = records[1][1]["skill_ids"]["em_spat"]
+            self.assertEqual(current[1][0]["skill_ids"]["em_spat"], original_id)
             definition_database.assign_specials(path, [(1, 3)])
             current, _ = definition_database.read(path)
             self.assertEqual(current[1][0]["skill_ids"]["em_spat"], 3)
-            self.assertEqual(current[1][1]["skill_ids"]["em_spat"], 1)
+            self.assertEqual(current[1][1]["skill_ids"]["em_spat"], other_id)
+
+    def test_local_loadout_generation_preserves_explicit_choices_and_is_idempotent(self):
+        records, indexes = definition_database.read(definition_database.DEFAULT_PATH)
+        parameters = {row["id"]: row for row in records[1]}
+        parameters[1]["skill_ids"]["em_spat"] = 1
+        parameters[1]["special_override"] = {"em_spattribute": 8, "em_spaticonid": 29}
+        parameters[1]["skill_ids"]["em_cnat3"] = 2
+        parameters[2]["skill_ids"]["em_spat"] = 1
+        parameters[2]["special_override"] = {"em_geo": 7, "em_spateffectid": 33}
+        original_skills = dict(parameters[3]["skill_ids"])
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "game.sqlite"
+            definition_database.create(path, records, indexes)
+            self.assertEqual(definition_database.assign_local_special_types(path), 1)
+            self.assertEqual(definition_database.assign_local_special_types(path), 0)
+            self.assertEqual(definition_database.assign_local_ordinary_skills(path), 1)
+            self.assertEqual(definition_database.assign_local_ordinary_skills(path), 0)
+            current, _ = definition_database.read(path)
+            self.assertEqual(current[1][2]["skill_ids"], original_skills)
+            catalog = character_definitions.load(path)
+            self.assertEqual(catalog[1]["param"]["em_spat"]["em_geo"], 2)
+            self.assertEqual(catalog[1]["param"]["em_spat"]["em_spattribute"], 8)
+            self.assertEqual(catalog[1]["param"]["em_spat"]["em_spaticonid"], 29)
+            self.assertEqual(catalog[2]["param"]["em_spat"]["em_geo"], 7)
+            self.assertEqual(catalog[2]["param"]["em_spat"]["em_spateffectid"], 33)
 
     def test_simultaneous_first_initialization_preserves_single_database(self):
         with tempfile.TemporaryDirectory() as directory:

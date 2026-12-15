@@ -12,8 +12,9 @@ it("persists player wallet, item, and draft changes without touching other recor
     items: [{id: 7, name: "Item", quantity: 3}], mail: [], draws: [], draft: null};
   let revision = 0;
   const writes = [];
-  vi.stubGlobal("fetch", vi.fn(async (_path, options) => {
-    if (!options) return {ok: true, json: async () => structuredClone(player)};
+  vi.stubGlobal("fetch", vi.fn(async (path, options) => {
+    if (!options) return {ok: true, json: async () => path.includes("player-state")
+      ? {home: null, progress: null, preferences: null, restaurant: null} : structuredClone(player)};
     const body = JSON.parse(options.body); writes.push(body);
     if (body.changes?.wallet) {
       expect(body.changes.wallet.expected).toEqual(player.wallet);

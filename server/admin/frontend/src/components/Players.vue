@@ -1,6 +1,7 @@
 <script setup>
 import { inject, onMounted, ref } from "vue";
 import PlayerEditor from "./PlayerEditor.vue";
+import GachaConfig from "./GachaConfig.vue";
 const admin = inject("admin"), page = ref(1), search = ref(""), id = ref(null);
 const list = ref({players: [], total: 0, page_size: 50});
 async function load() {
@@ -11,6 +12,7 @@ onMounted(() => load().catch(error => { admin.status.value = error.message; }));
 <template>
   <section>
     <h2>玩家存档</h2>
+    <GachaConfig />
     <form @submit.prevent="admin.navigate(() => { page = 1; return load(); })"><label>玩家 ID <input v-model="search" maxlength="100"></label><button>搜索</button></form>
     <p>共 {{ list.total }} 个玩家</p>
     <ul><li v-for="player in list.players" :key="player.user_id">

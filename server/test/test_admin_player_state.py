@@ -1,0 +1,135 @@
+import tempfile
+import unittest
+from pathlib import Path
+from unittest import mock
+
+import character_definitions
+import character_inventory
+import database
+import definition_database
+import gacha
+import home_state
+import mail
+import numeric_rules
+import preferences
+import recovery
+import server_clock
+from admin import database as admin_database
+from admin import player_database as state
+
+
+class PlayerStateTests(unittest.TestCase):
+    def setUp(self):
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        self.path = Path(directory.name) / "game.sqlite"
+        definition_database.initialize(self.path)
+        database.initialize_saves(self.path)
+        database.initialize_restaurant(self.path)
+        preferences.initialize(self.path)
+        gacha.initialize(self.path)
+        mail.initialize(self.path)
+        character_inventory.initialize(self.path)
+        database.create_save(self.path, "one", 1)
+        database.create_save(self.path, "two", 2)
+        self.catalog = character_definitions.load(self.path)
+
+    def test_existing_home_preferences_and_restaurant_roundtrip_and_conflicts(self):
+        home_state.save_settings(self.path, "one", "Original",
+                                 dict(numeric_rules.load_home_menu()["initial_settings"]))
+        with database.restaurant_transaction(self.path, write=True) as transaction:
+            transaction.update_restaurant_fullness("one", 0.2)
+        before = state.player_state(self.path, "one")
+        for section, changes in (
+                ("home", {"display_name": "Edited", "bgno": 5}),
+                ("preferences", {"rem_gacha": True}),
+                ("restaurant", {"manpuku_rate": 0.75})):
+            previous = before[section]
+            result = state.update_section(self.path, "one", section, changes, previous["revision"])
+            self.assertEqual({key: result["values"][key] for key in changes}, changes)
+            with self.assertRaisesRegex(ValueError, "changed since"):
+                state.update_section(self.path, "one", section, changes, previous["revision"])
+        definition_database.initialize(self.path)
+        after = state.player_state(self.path, "one")
+        self.assertEqual(after["home"]["values"]["display_name"], "Edited")
+        self.assertEqual(preferences.get(self.path, "one")["rem_gacha"], 1)
+        self.assertFalse(state.player_state(self.path, "two")["preferences"]["values"]["rem_gacha"])
+        self.assertIsNone(state.player_state(self.path, "two")["home"])
+        with self.assertRaises(LookupError):
+            state.update_section(self.path, "two", "home", {"display_name": "new"}, "missing")
+
+    def test_progress_updates_xp_and_resources_in_one_transaction_without_rewards(self):
+        with database.commander_transaction(self.path) as transaction:
+            transaction.initialize_commander_experience("one", 0)
+            rules = numeric_rules.load_recovery_rules()
+            commander = numeric_rules.load_commander_progression()
+            import commander_state
+            policy = commander_state.recovery_rules(commander["initial_level"], rules)
+            recovery.initialize_in_transaction(transaction, "one", policy, 1, 0)
+        before = state.player_state(self.path, "one")["progress"]
+        with mock.patch.object(server_clock, "unix_seconds", return_value=2000000000):
+            result = state.update_section(self.path, "one", "progress",
+                {"experience": "1000", "stamina": 2, "bp": 1}, before["revision"])
+        self.assertEqual(result["values"], {"experience": "1000", "stamina": 2, "bp": 1})
+        with self.assertRaises(ValueError):
+            state.update_section(self.path, "one", "progress",
+                {"experience": "2000", "stamina": 2147483647}, result["revision"])
+        self.assertEqual(state.player_state(self.path, "one")["progress"], result)
+        with self.assertRaisesRegex(ValueError, "changed since"):
+            state.update_section(self.path, "one", "progress", {"bp": 0}, before["revision"])
+
+    def test_mail_edit_preserves_claims_and_rejects_stale_content(self):
+        mail.deliver(self.path, "one", "mail", "Subject", "Body", "2026-01-01T00:00:00Z", False, money=5)
+        row = admin_database.player_detail(self.path, "one")["mail"][0]
+        changed = state.update_mail(self.path, "one", "mail", {"subject": "Changed", "money": 9}, row["revision"])
+        with self.assertRaisesRegex(ValueError, "changed since"):
+            state.update_mail(self.path, "one", "mail", {"body": "stale"}, row["revision"])
+        claimed = mail.open_mail(self.path, "one", "mail")
+        self.assertEqual(claimed["money"], 9)
+        row = admin_database.player_detail(self.path, "one")["mail"][0]
+        with self.assertRaisesRegex(ValueError, "only unclaimed"):
+            state.update_mail(self.path, "one", "mail", {"money": 20}, row["revision"])
+        state.update_mail(self.path, "one", "mail", {"opened": False, "body": "Updated"}, row["revision"])
+        self.assertEqual(mail.open_mail(self.path, "one", "mail")["money"], 0)
+        self.assertEqual(admin_database.player_detail(self.path, "one")["mail"][0]["body"], "Updated")
+        self.assertNotEqual(changed["revision"], row["revision"])
+
+    def test_editing_one_resource_or_same_level_xp_preserves_other_balances_and_partial_timers(self):
+        with database.commander_transaction(self.path) as transaction:
+            transaction.initialize_commander_experience("one", 0)
+            import commander_state
+            rules = commander_state.recovery_rules(
+                numeric_rules.load_commander_progression()["initial_level"],
+                numeric_rules.load_recovery_rules())
+            recovery.initialize_in_transaction(transaction, "one", rules, 1, 0, now=100)
+        previous = state.player_state(self.path, "one")["progress"]
+        with mock.patch.object(server_clock, "unix_seconds", return_value=200):
+            current = state.update_section(self.path, "one", "progress", {"bp": 1}, previous["revision"])
+            state.update_section(self.path, "one", "progress", {"experience": "1"}, current["revision"])
+        with database.commander_transaction(self.path) as transaction:
+            values = transaction.read("one")
+        self.assertEqual(values[:4], (1, 100, 1, 200))
+
+    def test_gacha_config_reaches_actual_parameters_draw_and_retry(self):
+        character_inventory.initialize_starter_inventory(
+            self.path, "one", character_definitions.stock_character(self.catalog, 1))
+        original = state.gacha_config(self.path)
+        state.update_gacha_config(self.path, {"title": "Custom", "max_inventory": 2}, original["revision"])
+        self.assertEqual(gacha.parameters(self.path)["friend"]["title"], "Custom")
+        result = gacha.draw(self.path, "one", 1, "request", catalog=self.catalog)
+        with self.assertRaises(OverflowError):
+            gacha.draw(self.path, "one", 1, "full", catalog=self.catalog)
+        with self.assertRaisesRegex(ValueError, "changed since"):
+            state.update_gacha_config(self.path, {"enabled": False}, original["revision"])
+        current = state.gacha_config(self.path)
+        state.update_gacha_config(self.path, {"enabled": False}, current["revision"])
+        gacha.initialize(self.path)
+        self.assertFalse(gacha.parameters(self.path)["gachaPossible"])
+        self.assertEqual(gacha.draw(self.path, "one", 1, "request", catalog=self.catalog), result)
+        with self.assertRaisesRegex(LookupError, "disabled"):
+            gacha.draw(self.path, "one", 1, "new", catalog=self.catalog)
+        self.assertEqual(character_inventory.count(self.path, "one")["num"], 2)
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -11,6 +11,7 @@ from urllib.parse import parse_qs, urlsplit
 
 from . import database as admin_database
 from . import preview as admin_preview
+from . import player_database
 import mail
 import service
 
@@ -108,7 +109,7 @@ class AdminHandler:
             self.respond(404, {"error": str(error)})
         elif isinstance(error, UnicodeError):
             self.respond(400, {"error": "request must be valid UTF-8"})
-        elif isinstance(error, (ValueError, json.JSONDecodeError)):
+        elif isinstance(error, (ValueError, OverflowError, json.JSONDecodeError)):
             self.respond(400, {"error": str(error)})
         else:
             logging.error("Admin operation failed: %s", type(error).__name__)
@@ -139,11 +140,13 @@ class AdminHandler:
                 self.end_headers()
                 return
             asset = _ASSET.fullmatch(parsed.path)
-            if parsed.path == "/admin/" or asset:
+            notice = parsed.path == "/admin/THIRD_PARTY_NOTICES.txt"
+            if parsed.path == "/admin/" or asset or notice:
                 if parsed.query:
                     raise ValueError("query not allowed")
-                path = _DIST / "index.html" if asset is None else _DIST / "assets" / asset[1]
-                content_type = ("text/html; charset=utf-8" if asset is None else
+                path = (_DIST / "THIRD_PARTY_NOTICES.txt" if notice else
+                        _DIST / "index.html" if asset is None else _DIST / "assets" / asset[1])
+                content_type = ("text/plain; charset=utf-8" if notice else "text/html; charset=utf-8" if asset is None else
                                 "text/javascript; charset=utf-8" if asset[2] == "js" else "text/css; charset=utf-8")
                 if not path.is_file():
                     raise LookupError("administration frontend asset not found")
@@ -170,6 +173,17 @@ class AdminHandler:
                 if set(query) != {"id"} or len(query["id"]) != 1:
                     raise ValueError("invalid query")
                 self.respond(200, admin_database.player_detail(self.server.db, query["id"][0]))
+                return
+            if parsed.path == "/admin/api/player-state":
+                query = parse_qs(parsed.query, keep_blank_values=True, strict_parsing=True)
+                if set(query) != {"id"} or len(query["id"]) != 1:
+                    raise ValueError("invalid query")
+                self.respond(200, player_database.player_state(self.server.db, query["id"][0]))
+                return
+            if parsed.path == "/admin/api/gacha-config":
+                if parsed.query:
+                    raise ValueError("query not allowed")
+                self.respond(200, player_database.gacha_config(self.server.db))
                 return
             if parsed.path == "/admin/api/skills":
                 if parsed.query:
@@ -225,7 +239,8 @@ class AdminHandler:
         try:
             if self.path not in {"/admin/api/characters", "/admin/api/player",
                                  "/admin/api/stars", "/admin/api/skills", "/admin/api/mail",
-                                 "/admin/api/mail-draft"}:
+                                 "/admin/api/mail-draft", "/admin/api/player-section",
+                                 "/admin/api/mail-edit", "/admin/api/gacha-config"}:
                 raise LookupError("administration route not found")
             lengths, types = self.headers.get_all("Content-Length", []), self.headers.get_all("Content-Type", [])
             if (self.headers.get_all("Transfer-Encoding") or len(lengths) != 1
@@ -255,6 +270,14 @@ class AdminHandler:
             elif self.path == "/admin/api/player" and set(payload) == {"user_id", "changes"}:
                 admin_database.update_player(self.server.db, payload["user_id"], payload["changes"])
                 result = {"updated": 1}
+            elif self.path == "/admin/api/player-section" and set(payload) == {"user_id", "section", "changes", "expected"}:
+                result = player_database.update_section(self.server.db, payload["user_id"],
+                    payload["section"], payload["changes"], payload["expected"])
+            elif self.path == "/admin/api/mail-edit" and set(payload) == {"user_id", "uid", "changes", "expected"}:
+                result = player_database.update_mail(self.server.db, payload["user_id"],
+                    payload["uid"], payload["changes"], payload["expected"])
+            elif self.path == "/admin/api/gacha-config" and set(payload) == {"changes", "expected"}:
+                result = player_database.update_gacha_config(self.server.db, payload["changes"], payload["expected"])
             elif self.path == "/admin/api/stars" and set(payload) == {"rarity_id", "star_level", "expected"}:
                 with self.server.admin_lock:
                     self.server.character_catalog = admin_database.update_star(
@@ -291,5 +314,5 @@ class AdminHandler:
             else:
                 raise ValueError("invalid request fields")
             self.respond(200, result)
-        except (ValueError, LookupError, UnicodeError, OSError, sqlite3.Error) as error:
+        except (ValueError, OverflowError, LookupError, UnicodeError, OSError, sqlite3.Error) as error:
             self._admin_failure(error)

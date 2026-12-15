@@ -8,44 +8,37 @@ import watchdog_runner
 
 
 class FrontendBuildTests(unittest.TestCase):
-    def test_first_start_builds_and_later_starts_reuse_assets(self):
+    def test_release_is_reused_offline_and_stale_sources_fail_without_running_tools(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             frontend, dist = root / "frontend", root / "dist"
             frontend.mkdir()
             for name in ("package.json", "package-lock.json", "vite.config.js", "index.html"):
                 (frontend / name).write_text(name, encoding="utf-8")
-            def run(args, cwd, check):
-                self.assertEqual(cwd, frontend)
-                self.assertTrue(check)
-                if args[1] == "ci":
-                    (frontend / "node_modules" / "vite" / "bin").mkdir(parents=True)
-                    (frontend / "node_modules" / "vite" / "bin" / "vite.js").write_text("", encoding="utf-8")
-                if args[1:3] == ["run", "build"]:
-                    (dist / "assets").mkdir(parents=True, exist_ok=True)
-                    (dist / "index.html").write_text('<script src="/admin/assets/index-ab12.js"></script>', encoding="utf-8")
-                    (dist / "assets" / "index-ab12.js").write_text("ok", encoding="utf-8")
+            source = frontend / "src"
+            source.mkdir()
+            (source / "App.vue").write_bytes(b"first\nsecond\n")
+            (dist / "assets").mkdir(parents=True)
+            (dist / "index.html").write_text('<script src="/admin/assets/index-ab12.js"></script>', encoding="utf-8")
+            (dist / "assets" / "index-ab12.js").write_text("ok", encoding="utf-8")
             with (mock.patch.object(frontend_build, "_FRONTEND", frontend),
                   mock.patch.object(frontend_build, "_DIST", dist),
-                  mock.patch.object(frontend_build.shutil, "which", return_value="npm"),
-                  mock.patch.object(frontend_build.subprocess, "run", side_effect=run) as execute):
+                  mock.patch("subprocess.run", side_effect=AssertionError("runtime build prohibited")),
+                  mock.patch("shutil.which", side_effect=AssertionError("runtime Node lookup prohibited"))):
+                frontend_build.stamp_release()
                 frontend_build.ensure_frontend()
-                self.assertEqual(execute.call_count, 2)
+                frontend_build.ensure_frontend()
+                (source / "App.vue").write_bytes(b"first\r\nsecond\r\n")
+                frontend_build.ensure_frontend()
                 (frontend / "index.html").write_text("changed", encoding="utf-8")
-                frontend_build.ensure_frontend()
-                self.assertEqual(execute.call_count, 3)
-                frontend_build.ensure_frontend()
-                self.assertEqual(execute.call_count, 3)
+                with self.assertRaisesRegex(RuntimeError, "npm run build"):
+                    frontend_build.ensure_frontend()
 
-    def test_missing_tool_reports_failure_without_modifying_other_files(self):
+    def test_missing_assets_report_failure_without_installing_dependencies(self):
         with tempfile.TemporaryDirectory() as directory:
-            root = Path(directory)
-            for name in ("package.json", "package-lock.json", "vite.config.js", "index.html"):
-                (root / name).write_text(name, encoding="utf-8")
-            with (mock.patch.object(frontend_build, "_FRONTEND", root),
-                  mock.patch.object(frontend_build, "_DIST", root),
-                  mock.patch.object(frontend_build.shutil, "which", return_value=None)):
-                with self.assertRaisesRegex(RuntimeError, "Node.js"):
+            with (mock.patch.object(frontend_build, "_DIST", Path(directory)),
+                  mock.patch("subprocess.run", side_effect=AssertionError("runtime install prohibited"))):
+                with self.assertRaisesRegex(RuntimeError, "发布文件"):
                     frontend_build.ensure_frontend()
 
     def test_watchdog_tracks_backend_without_watching_build_artifacts(self):

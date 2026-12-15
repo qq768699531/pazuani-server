@@ -18,16 +18,19 @@ def initialize(db):
     database.initialize_gacha(db)
 
 
-def parameters():
+def parameters(db):
     # 只有好友抽取可用；其余面板占位不表示存在原版卡池。
     unavailable = {
         "num": 0, "title": "ローカル：利用不可", "txt": "未対応",
         "defCost": 1, "nowCost": 1, "campaignTimer": 0,
         "pictureName": "", "start_date": 0, "end_date": 0, "numExec": 1,
     }
+    config = database.gacha_config(db)
+    if config is None:
+        raise LookupError("local gacha configuration unavailable")
     friend = {
-        **unavailable, "title": "ローカル無料テスト",
-        "txt": "所持済み初期キャラのコピー", "defCost": 0, "nowCost": 0,
+        **unavailable, "title": config[1],
+        "txt": config[2], "defCost": 0, "nowCost": 0,
         "lunch": False, "limited": 0, "maturi_txt": "",
     }
     return {
@@ -37,7 +40,7 @@ def parameters():
         "stepup": None, "absolute": None, "sengoku": None, "sengoku10": None,
         "box": {**unavailable, "boxReset": 0, "numRemain": 0, "soldOut": 1,
                 "boxMode": 0, "medalName": ""},
-        "gachaPossible": True,
+        "gachaPossible": bool(config[0]),
     }
 
 
@@ -58,6 +61,11 @@ def draw(db, user_id, count, request_id=None, *, catalog=None):
                 if previous[0] != count:
                     raise RequestConflict("local request id reused")
                 return json.loads(previous[1])
+        config = transaction.config()
+        if config is None:
+            raise LookupError("local gacha configuration unavailable")
+        if not config[0]:
+            raise LookupError("local gacha is disabled")
         save = transaction.starter_character(user_id)
         if save is None:
             raise LookupError("save not found")
@@ -76,7 +84,7 @@ def draw(db, user_id, count, request_id=None, *, catalog=None):
             raise ValueError("inconsistent character instance")
 
         total, last_serial = transaction.inventory_capacity(user_id, char_id)
-        if total + count > MAX_INVENTORY or last_serial + count > character_inventory.MAX_INT:
+        if total + count > min(MAX_INVENTORY, config[3]) or last_serial + count > character_inventory.MAX_INT:
             raise OverflowError("character inventory capacity exceeded")
 
         results = []

@@ -16,6 +16,7 @@ import definition_database
 import gacha
 import main
 import mail
+import preferences
 import service
 import wallet
 
@@ -30,6 +31,8 @@ class AdminHttpTests(unittest.TestCase):
         wallet.initialize(path)
         mail.initialize(path)
         gacha.initialize(path)
+        preferences.initialize(path)
+        database.initialize_restaurant(path)
         database.create_save(path, "player-1", 1)
         database.create_save(path, "player-2", 2)
         database.put_item(path, "player-1", 7, 3, 0, "Item", "", 0, 0)
@@ -70,6 +73,9 @@ class AdminHttpTests(unittest.TestCase):
         self.assertTrue(assets)
         for path in assets:
             self.assertEqual(self.request("GET", path.decode())[0], 200)
+        code, license_text, _ = self.request("GET", "/admin/THIRD_PARTY_NOTICES.txt")
+        self.assertEqual(code, 200)
+        self.assertIn(b"The MIT License", license_text)
         self.assertEqual(self.request("GET", "/admin/assets/../../private.js")[0], 404)
         code, raw, _ = self.request("GET", "/admin/api/characters?search=1&page=1")
         self.assertEqual(code, 200)
@@ -153,6 +159,29 @@ class AdminHttpTests(unittest.TestCase):
                           changed["collection_visible"]), (1, detail["model_id"], 90000, False))
         self.assertEqual(self.server.character_catalog[1]["collection_no"], 90000)
         self.assertEqual(self.request("POST", "/admin/api/characters", body, origin=origin)[0], 400)
+
+    def test_player_sections_existing_mail_and_gacha_config_use_persistent_endpoints(self):
+        def post(path, payload):
+            return self.request("POST", path, json.dumps(payload).encode(),
+                                origin="http://192.168.1.2:53184")[0]
+        current = json.loads(self.request("GET", "/admin/api/player-state?id=player-1")[1])
+        self.assertEqual(post("/admin/api/player-section", {
+            "user_id": "player-1", "section": "preferences", "changes": {"rem_battle": True},
+            "expected": current["preferences"]["revision"]}), 200)
+        self.assertEqual(preferences.get(self.server.db, "player-1")["rem_battle"], 1)
+        self.assertEqual(post("/admin/api/player-section", {
+            "user_id": "player-1", "section": [], "changes": {},
+            "expected": "wrong"}), 400)
+        mail.deliver(self.server.db, "player-1", "existing", "Old", "Body", "2026-01-01T00:00:00Z", False)
+        record = json.loads(self.request("GET", "/admin/api/player?id=player-1")[1])["mail"][0]
+        self.assertEqual(post("/admin/api/mail-edit", {"user_id": "player-1", "uid": "existing",
+            "changes": {"subject": "New"}, "expected": record["revision"]}), 200)
+        self.assertEqual(json.loads(self.request("GET", "/admin/api/player?id=player-1")[1])["mail"][0]["subject"], "New")
+        config = json.loads(self.request("GET", "/admin/api/gacha-config")[1])
+        payload = {"changes": {"title": "Changed"}, "expected": config["revision"]}
+        self.assertEqual(post("/admin/api/gacha-config", payload), 200)
+        self.assertEqual(post("/admin/api/gacha-config", payload), 400)
+        self.assertEqual(gacha.parameters(self.server.db)["friend"]["title"], "Changed")
 
     def test_lan_configuration_requires_private_ipv4(self):
         self.assertEqual(admin.lan_address("192.168.1.2"), "192.168.1.2")

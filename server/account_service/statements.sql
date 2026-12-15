@@ -40,6 +40,15 @@ UPDATE player_recovery SET stamina_max = ? WHERE user_id = ? AND stamina_max = ?
 -- name: initialize_gacha_01
 CREATE TABLE IF NOT EXISTS gacha_draws (id INTEGER PRIMARY KEY, user_id TEXT NOT NULL, request_id TEXT, count INTEGER NOT NULL, result TEXT NOT NULL, UNIQUE(user_id, request_id))
 
+-- name: initialize_gacha_config
+CREATE TABLE IF NOT EXISTS gacha_config (id INTEGER PRIMARY KEY CHECK(id = 1), enabled INTEGER NOT NULL CHECK(enabled IN (0, 1)), title TEXT NOT NULL, description TEXT NOT NULL, max_inventory INTEGER NOT NULL CHECK(max_inventory BETWEEN 1 AND 2147483647))
+
+-- name: initialize_gacha_config_default
+INSERT OR IGNORE INTO gacha_config VALUES (1, 1, 'ローカル無料テスト', '所持済み初期キャラのコピー', 2147483647)
+
+-- name: gacha_config
+SELECT enabled, title, description, max_inventory FROM gacha_config WHERE id = 1
+
 -- name: _starter_character_01
 SELECT character_id FROM player_saves WHERE user_id = ?
 

@@ -45,7 +45,7 @@ UPDATE player_items SET num = ? WHERE user_id = ? AND item_id = ?
 -- name: player_item
 SELECT num FROM player_items WHERE user_id = ? AND item_id = ?
 -- name: player_mail
-SELECT m.uid, m.subject, m.received_at, m.opened, r.money, r.anitama, r.claimed
+SELECT m.uid, m.subject, m.received_at, m.opened, r.money, r.anitama, r.claimed, m.body, m.is_html
 FROM player_mail m LEFT JOIN mail_rewards r ON r.user_id = m.user_id AND r.uid = m.uid
 WHERE m.user_id = ? ORDER BY m.received_at DESC, m.uid DESC LIMIT 100
 -- name: player_draws
@@ -67,3 +67,27 @@ SELECT subject, body, money, anitama, revision FROM admin_mail_drafts WHERE user
 INSERT INTO admin_mail_drafts (user_id, subject, body, money, anitama, revision) VALUES (?, ?, ?, ?, ?, ?)
 ON CONFLICT(user_id) DO UPDATE SET subject=excluded.subject, body=excluded.body,
 money=excluded.money, anitama=excluded.anitama, revision=excluded.revision
+-- name: player_preferences
+SELECT awake_picture, rem_gacha, rem_gacha_10, rem_gacha_boss, rem_battle, rem_friend, rem_help, rem_evo FROM player_preferences WHERE user_id = ?
+-- name: update_preferences
+INSERT INTO player_preferences VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+ON CONFLICT(user_id) DO UPDATE SET awake_picture=excluded.awake_picture, rem_gacha=excluded.rem_gacha,
+rem_gacha_10=excluded.rem_gacha_10, rem_gacha_boss=excluded.rem_gacha_boss, rem_battle=excluded.rem_battle,
+rem_friend=excluded.rem_friend, rem_help=excluded.rem_help, rem_evo=excluded.rem_evo
+-- name: player_restaurant
+SELECT manpuku_rate, last_home_at, last_exit_at, realtime_countdown_end FROM restaurant_state WHERE user_id = ?
+-- name: update_restaurant
+UPDATE restaurant_state SET manpuku_rate = ?, realtime_countdown_end = ? WHERE user_id = ?
+-- name: update_recovery
+UPDATE player_recovery SET stamina = ?, bp = ?, stamina_anchor = ?, bp_anchor = ?, stamina_max = ? WHERE user_id = ?
+-- name: edit_mail
+SELECT m.subject, m.body, m.received_at, m.is_html, m.opened, r.money, r.anitama, r.claimed
+FROM player_mail m LEFT JOIN mail_rewards r ON r.user_id=m.user_id AND r.uid=m.uid WHERE m.user_id=? AND m.uid=?
+-- name: update_mail_content
+UPDATE player_mail SET subject=?, body=?, received_at=?, is_html=?, opened=? WHERE user_id=? AND uid=?
+-- name: update_mail_reward
+UPDATE mail_rewards SET money=?, anitama=? WHERE user_id=? AND uid=? AND claimed=0
+-- name: gacha_config
+SELECT enabled, title, description, max_inventory FROM gacha_config WHERE id=1
+-- name: update_gacha_config
+UPDATE gacha_config SET enabled=?, title=?, description=?, max_inventory=? WHERE id=1

@@ -46,6 +46,16 @@ class AdminDatabaseTests(unittest.TestCase):
                 admin_database.update_characters(self.path, change)
             self.assertEqual(character_definitions.load(self.path), before)
 
+    def test_skill_editor_cannot_remove_text_required_by_character_status(self):
+        skill = next(row for row in admin_database.skill_library(self.path)["records"]
+                     if row["kind"] == "special" and 1 <= row["param"]["em_geo"] <= 20)
+        with self.assertRaisesRegex(ValueError, "invalid skill text"):
+            admin_database.update_skill_text(self.path, skill["id"], "special", skill["name"], "",
+                {"name": skill["name"], "description": skill["description"]})
+        unchanged = next(row for row in admin_database.skill_library(self.path)["records"]
+                         if row["kind"] == "special" and row["id"] == skill["id"])
+        self.assertEqual(unchanged, skill)
+
     def test_all_special_types_and_four_slots_survive_reinitialization(self):
         before = character_definitions.load(self.path)
         changes = [{"id": number, "special": {"em_geo": number},

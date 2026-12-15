@@ -2,6 +2,8 @@
 import { inject, reactive, ref, watch } from "vue";
 import { unsigned } from "../context.js";
 import PlayerItem from "./PlayerItem.vue";
+import PlayerState from "./PlayerState.vue";
+import MailRecord from "./MailRecord.vue";
 
 const props = defineProps({id: {type: String, required: true}});
 const admin = inject("admin"), data = ref(null), wallet = reactive({money: "", anitama: ""});
@@ -63,6 +65,7 @@ async function sendMail() {
 <template>
   <div v-if="data">
     <h3>玩家 {{ data.user_id }} · 初始角色 {{ data.character_id }}</h3>
+    <PlayerState :user-id="id" />
     <form @submit.prevent><fieldset><legend>钱包</legend>
       <p>{{ data.wallet ? '已有钱包' : '钱包尚不存在；修改后将创建钱包' }}</p>
       <label>金币 <input v-model="wallet.money" type="number" min="0" max="2147483647" @input="stageWallet"></label>
@@ -71,9 +74,9 @@ async function sendMail() {
     <fieldset><legend>玩家道具快照</legend><p>最多显示前 200 项；编辑已有项，不创建道具主数据。</p>
       <PlayerItem v-for="item in data.items" :key="`${id}:${item.id}`" :user-id="id" :item="item" />
     </fieldset>
-    <fieldset><legend>最近 100 封邮件</legend><ul><li v-for="mail in data.mail" :key="mail.uid">
-      {{ mail.uid }} · {{ mail.subject }} · {{ mail.received_at }} · {{ mail.opened ? '已读' : '未读' }} · {{ mail.claimed === null ? '无附件记录' : mail.claimed ? '附件已领取' : `未领取：金币 ${mail.money} / 安魂玉 ${mail.anitama}` }}
-    </li></ul></fieldset>
+    <fieldset><legend>最近 100 封邮件</legend>
+      <MailRecord v-for="mail in data.mail" :key="mail.uid" :record="mail" :user-id="id" />
+    </fieldset>
     <form @submit.prevent="sendMail"><fieldset><legend>发送本地邮件</legend>
       <label>主题 <input v-model="draft.subject" maxlength="100" required @input="stageDraft"></label>
       <label>正文 <textarea v-model="draft.body" maxlength="4000" @input="stageDraft"></textarea></label>
