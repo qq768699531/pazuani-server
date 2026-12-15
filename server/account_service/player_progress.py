@@ -1,10 +1,13 @@
-"""Player progress and configurable, provisional local experience rules."""
+"""Commander progress and provisional local commander experience rules.
+
+Character experience, character level caps and enhancement use separate rules.
+"""
 
 from dataclasses import dataclass
 
 
 @dataclass(frozen=True)
-class ExperiencePosition:
+class CommanderExperiencePosition:
     level: int
     experience: int
     before_experience: int
@@ -12,8 +15,8 @@ class ExperiencePosition:
 
 
 @dataclass(frozen=True)
-class ExperienceCurve:
-    """Local cumulative-XP curve, not a reconstruction of original rules.
+class CommanderExperienceCurve:
+    """Local cumulative commander XP curve, not a reconstruction of original rules.
 
     Moving from level L to L+1 costs base + linear*(L-1) +
     quadratic*(L-1)**2. Coefficients must come from configuration.
@@ -50,11 +53,11 @@ class ExperienceCurve:
                 low = middle
             else:
                 high = middle
-        return ExperiencePosition(low, total, self.threshold(low), self.threshold(low + 1))
+        return CommanderExperiencePosition(low, total, self.threshold(low), self.threshold(low + 1))
 
 
 @dataclass(frozen=True)
-class PlayerProgress:
+class CommanderProgress:
     level: int
     experience: int
     before_experience: int
