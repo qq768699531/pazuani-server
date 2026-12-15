@@ -69,43 +69,63 @@ def save_settings(db, user_id, display_name, settings):
             transaction.update_home_settings(user_id, display_name, encoded, existing[2], existing[3])
 
 
-def initialize_display_name(db, user_id, display_name):
+def _initialize_display_name(transaction, user_id, name, display_name):
     numeric_rules.validate_display_name(display_name)
+    if name is not None:
+        return name
+    if transaction.initialize_home_display_name(user_id, display_name) != 1:
+        raise HomeUnavailable("home_display_name_initialization_failed")
+    row = transaction.home_settings(user_id)
+    if row is None or row[0] is None:
+        raise HomeUnavailable("home_display_name_initialization_failed")
+    numeric_rules.validate_display_name(row[0])
+    return row[0]
+
+
+def _menu_settings(row):
+    name, settings, descriptions, buttons = row
+    if name is not None:
+        numeric_rules.validate_display_name(name)
+    settings = json.loads(settings)
+    numeric_rules.validate_home_settings(settings)
+    descriptions, buttons = json.loads(descriptions), json.loads(buttons)
+    if descriptions != [] or buttons != []:
+        raise LookupError("active home event mappings unavailable")
+    return name, settings, descriptions, buttons
+
+
+def initialize_display_name(db, user_id, display_name):
     with database.commander_transaction(db) as transaction:
         if not transaction.save_exists(user_id):
             return False
         row = transaction.home_settings(user_id)
         if row is None:
             raise HomeUnavailable("home_settings_missing")
-        if row[0] is None and transaction.initialize_home_display_name(user_id, display_name) != 1:
-            raise HomeUnavailable("home_display_name_initialization_failed")
+        name, _, _, _ = _menu_settings(row)
+        _initialize_display_name(transaction, user_id, name, display_name)
         return True
 
 
 def menu(db, user_id, economy_rules, catalog=None):
-    with database.inventory_transaction(db, snapshot=True) as transaction:
+    """Initialize an existing home's missing name durably before projecting its menu."""
+    with database.commander_transaction(db) as transaction:
         if not transaction.save_exists(user_id):
             return None
         row = transaction.home_settings(user_id)
         if row is None:
             raise HomeUnavailable("home_settings_missing")
-        if row[0] is None:
-            raise HomeUnavailable("home_display_name_missing")
-        name, settings, descriptions, buttons = row
-        numeric_rules.validate_display_name(name)
-        settings = json.loads(settings)
-        numeric_rules.validate_home_settings(settings)
-        descriptions, buttons = json.loads(descriptions), json.loads(buttons)
-        if descriptions != [] or buttons != []:
-            raise LookupError("active home event mappings unavailable")
-    party = character_inventory.home_party(db, user_id, catalog)
-    if party is None:
-        return None
-    fields = ("gauge_red_white_limit", "gauge_red_limit", "gauge_orange_limit",
-              "gauge_yellow_limit", "gauge_white_limit", "gauge_black_limit")
-    thresholds = economy_rules["restaurant"]["gauge_thresholds"]
-    return {"name": name, **settings, **dict(zip(fields, thresholds)),
-            "dscr": descriptions, "btn": buttons, "pp": party}
+        name, settings, descriptions, buttons = _menu_settings(row)
+        party = character_inventory.home_party(db, user_id, catalog)
+        if party is None:
+            return None
+        fields = ("gauge_red_white_limit", "gauge_red_limit", "gauge_orange_limit",
+                  "gauge_yellow_limit", "gauge_white_limit", "gauge_black_limit")
+        thresholds = economy_rules["restaurant"]["gauge_thresholds"]
+        if name is None:
+            name = _initialize_display_name(
+                transaction, user_id, name, numeric_rules.load_home_menu()["initial_display_name"])
+        return {"name": name, **settings, **dict(zip(fields, thresholds)),
+                "dscr": descriptions, "btn": buttons, "pp": party}
 
 
 def mypage(db, user_id, commander_rules, resource_rules, *, now=None, catalog=None):
