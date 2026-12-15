@@ -1,7 +1,4 @@
 {
-  "character_attribute": 100,
-  "skill_attribute": 100,
-  "awake_attribute": 100,
   "initial_level": 1,
   "initial_experience": 0
 }

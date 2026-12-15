@@ -28,4 +28,4 @@ Web 跨源部署时，通过 `PAZUANI_GAME_ORIGINS` 指定逗号分隔的游戏�
 
 在 `server` 目录运行 `python -m unittest discover -s test -t . -v` 可执行服务端测试。
 
-角色身份及教程映射需通过 `PAZUANI_CHARACTER_CATALOG` 和 `PAZUANI_TUTORIAL_CATALOG` 指向已核实的外部 JSON；完整映射目前尚缺，未配置时相关接口不可用。可编辑角色数值暂定 100，不代表原版值。图鉴展示全部已配置角色，但不授予库存；角色等级有上限，与无游戏等级上限的统帅不同。配置字段和已知限制见架构说明。
+角色身份及教程映射分别通过 `PAZUANI_CHARACTER_CATALOG` 指向定义文件目录、`PAZUANI_TUTORIAL_CATALOG` 指向 JSON 文件；完整映射目前尚缺，未配置时相关接口不可用。角色数值可暂定 100，不代表原版值。图鉴展示全部已配置角色，但不授予库存；角色等级有上限，与无游戏等级上限的统帅不同。配置字段和已知限制见架构说明。

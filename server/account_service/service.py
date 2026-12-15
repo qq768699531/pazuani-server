@@ -174,11 +174,11 @@ def load_config(environ):
 def load_character_catalog(path):
     if not path:
         return None
+    if Path(path).is_dir():
+        return character_definitions.load(path)
     data = json.loads(Path(path).read_text(encoding="utf-8"))
     if not isinstance(data, list):
         raise ValueError("invalid character catalog")
-    if any(isinstance(row, dict) and "param" in row for row in data):
-        return character_definitions.parse(data)
     result = {}
     for row in data:
         if (not isinstance(row, dict) or set(row) != {"id", "name", "model_id", "rarity"}

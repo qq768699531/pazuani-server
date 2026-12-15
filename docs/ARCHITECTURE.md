@@ -109,7 +109,16 @@ BP 请求使用会话、用户和设备标识，客户端在特定首领战分�
 
 剧情播放标记请求使用整数 `adv_part_id` 和 `event_type`，后者是播放类型（0 至 3），不是剧情事件编号。只接受当前教程选择所配置的剧情，按用户、剧情和类型持久化；重复请求不重复记录，也不自动改变教程进度。这些存储规则是本地实现，不代表原服务端规则。
 
-角色名称和模型列表使用同一客户端接口，请求中的 `chara_id_list` 是 JSON 数组字符串；响应按请求顺序返回名称、模型和稀有度。未配置目录返回 503，缺失角色返回 404，格式错误返回 400，不使用 synthetic defaults。`PAZUANI_CHARACTER_CATALOG` 指向 UTF-8 JSON 列表：每项包含 `id`、`name`、`model_id`、`rarity`、`collection_no`、`awake_model_id` 和 `param`。`param` 的必需字段和客户端类型以 `character_definitions.py` 为准；所有身份、分类、字符串、布尔和嵌套技能必须显式提供，数值属性可逐项覆盖，否则从 `character_values.json` 读取暂定值 100，非原版值。角色等级有上限，`em_maxlv` 须显式配置，属性暂定 100 不表示等级上限；角色升级与强化/突破的具体规则尚未完成，区别于无游戏等级上限的统帅。
+角色名称和模型列表使用同一客户端接口，请求中的 `chara_id_list` 是 JSON 数组字符串；响应按请求顺序返回名称、模型和稀有度。未配置目录返回 503，缺失角色返回 404，格式错误返回 400，不使用 synthetic defaults。`PAZUANI_CHARACTER_CATALOG` 指向包含六个 UTF-8 JSON 列表文件的目录，各列表必须有实际、独立的定义和显式关联：
+
+- `characters.json`：`id`、`name`、`model_id`、`rarity`、`awake_model_id`。
+- `character_parameters.json`：角色 `id`、完整 `param`（不含技能对象）、`skill_ids`（`em_spat` 和 `em_cnat` 至 `em_cnat4` 对应的技能标识）和完整 `awake_param`。属性字段及类型以 `character_definitions.py` 为准；暂定值可填 100，但不能以此代表已确认原版值。
+- `skills.json`：技能 `id`、`kind`（`special` 或 `skill`）、`name`、`description`、`effect_id`。
+- `skill_effects.json`：效果 `id`、`kind`、`param`；字段按客户端必杀技或技能效果声明提供。
+- `stars.json`：`rarity_id`、`star_level`，角色的 `rarity` 显式关联该定义。
+- `collections.json`：角色 `id` 和独立的 `collection_no`。
+
+接口按角色身份组装并验证完整响应；缺失或冲突的关联拒绝加载，不会返回模板代替角色。模板仅可作为配置生成工具输入，不能从通用默认值臆造角色专属数据。角色等级有上限，`em_maxlv` 须显式配置，属性暂定 100 不表示等级上限；角色升级与强化/突破的具体规则尚未完成，区别于无游戏等级上限的统帅。
 
 `PAZUANI_TUTORIAL_CATALOG` 指向 UTF-8 JSON 列表，恰好三项；每项包含选择编号 `selection`（0、1、2）、已在角色目录定义的 `character_id`，以及 `stories` 数组。每个剧情包含 `adv_part_id`、`area_id` 和 `response`；响应包含 `top_event_id`、`start_event_id`、`end_event_id`、`home_event_id`、`area_id`、`advPartId`，后两项与请求一致。数据必须来自可靠来源：实际完整角色身份、模型、排序号、选择与剧情映射尚未找到，本仓库不附带伪造目录。缺少定义时创建存档或相关教程接口不可用。
 

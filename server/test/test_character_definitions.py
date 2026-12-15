@@ -27,17 +27,57 @@ def definition(character_id=41, model_id=17, collection_no=3):
     param = {key: 0 for key in definitions.PARAM_IDENTIFIERS}
     param.update({"em_id": character_id, "model_id": model_id, "rarity_id": 2, "em_maxlv": 50,
                   "em_name": "Test character", "em_race_name": "", "has_description": False})
+    for key in definitions.PARAM_INTS | definitions.PARAM_LONGS:
+        param[key] = 100
+    for key in definitions.PARAM_DOUBLES:
+        param[key] = 100.0
     param["em_spat"] = {key: 0 for key in character_detail.SPECIAL_INTS}
     param["em_spat"].update({key: "" for key in character_detail.SPECIAL_STRINGS})
     for key in definitions.SKILLS:
         param[key] = {field: 0 for field in definitions.SKILL_IDENTIFIERS}
         param[key].update({field: "" for field in character_detail.SKILL_STRINGS})
+        param[key].update({field: 100 for field in character_detail.SKILL_INTS
+                           - definitions.SKILL_IDENTIFIERS})
+        param[key].update({field: 100.0 for field in character_detail.SKILL_NUMBERS})
     return {"id": character_id, "name": "Test character", "model_id": model_id,
             "rarity": 2, "collection_no": collection_no, "param": param, "awake_model_id": 0}
 
 
+def records(rows):
+    identities, parameters, skills, effects, stars, collections = [], [], [], [], [], []
+    for index, row in enumerate(rows):
+        row = copy.deepcopy(row)
+        param = row.pop("param")
+        collection_no = row.pop("collection_no")
+        ids = {}
+        for offset, field in enumerate(("em_spat", *definitions.SKILLS)):
+            skill_id = index * 10 + offset
+            data = param.pop(field)
+            kind = "special" if field == "em_spat" else "skill"
+            name, desc = (("em_spatname", "em_spatinst") if kind == "special"
+                          else ("em_cnatname", "em_cnatinst"))
+            skills.append({"id": skill_id, "kind": kind, "name": data.pop(name),
+                           "description": data.pop(desc), "effect_id": skill_id})
+            effects.append({"id": skill_id, "kind": kind, "param": data})
+            ids[field] = skill_id
+        identities.append(row)
+        parameters.append({"id": row["id"], "param": param, "skill_ids": ids,
+                           "awake_param": {"hp_up": 100, "atk_up": 100, "rec_up": 100,
+                                           "sp_up": 100, "lv": 1, "lv_max": False,
+                                           "cost": 100, "sell": 100,
+                                           "awake_model_id": row["awake_model_id"]}})
+        collections.append({"id": row["id"], "collection_no": collection_no})
+        if not any(star["rarity_id"] == row["rarity"] for star in stars):
+            stars.append({"rarity_id": row["rarity"], "star_level": 3})
+    return identities, parameters, skills, effects, stars, collections
+
+
+def parse_rows(rows):
+    return definitions.parse(*records(rows))
+
+
 def catalog():
-    return definitions.parse([definition(), definition(73, 28, 1), definition(89, 52, 2)])
+    return parse_rows([definition(), definition(73, 28, 1), definition(89, 52, 2)])
 
 
 def tutorial_rows():
@@ -53,7 +93,7 @@ class CharacterDefinitionTests(unittest.TestCase):
     def test_complete_parameters_preserve_types_and_editable_values(self):
         row = definition()
         row["param"]["em_hpmini"] = 2 ** 32
-        parsed = definitions.parse([row])[41]
+        parsed = parse_rows([row])[41]
         param = parsed["param"]
         self.assertEqual(param["em_hpmini"], 2 ** 32)
         self.assertEqual(param["em_id"], 41)
@@ -65,19 +105,18 @@ class CharacterDefinitionTests(unittest.TestCase):
         self.assertEqual(set(param), definitions.PARAM_IDENTIFIERS | definitions.PARAM_INTS
                          | definitions.PARAM_LONGS | definitions.PARAM_DOUBLES
                          | definitions.PARAM_STRINGS | {"has_description", "em_spat", *definitions.SKILLS})
-        self.assertEqual(parsed["numeric_status"], "provisional")
+        self.assertEqual(parsed["star_level"], 3)
         character = definitions.stock_character({41: parsed}, 41)
         self.assertEqual((character["lv"], character["exp"], character["grace"], character["skill"]),
                          (1, 0, [], []))
         character["param"]["em_cnat"]["em_cnat_pink"] = 1
         self.assertEqual(param["em_cnat"]["em_cnat_pink"], 100)
-        with mock.patch.object(definitions, "values", return_value={
-                "character_attribute": 120, "skill_attribute": 130, "awake_attribute": 140,
-                "initial_level": 2, "initial_experience": 9}):
-            changed = definitions.parse([definition()])
-            instance = definitions.stock_character(changed, 41)
-        self.assertEqual((instance["param"]["em_atmini"], instance["param"]["em_cnat"]["em_cnat_red"],
-                          instance["awake_param"]["hp_up"], instance["lv"]), (120, 130.0, 140, 2))
+        changed = definition()
+        changed["param"]["em_atmini"] = 120
+        changed["param"]["em_cnat"]["em_cnat_red"] = 130.0
+        instance = definitions.stock_character(parse_rows([changed]), 41)
+        self.assertEqual((instance["param"]["em_atmini"], instance["param"]["em_cnat"]["em_cnat_red"]),
+                         (120, 130.0))
 
     def test_incomplete_conflicting_or_invalid_identity_is_rejected(self):
         for change in ("missing", "conflicting", "boolean", "fraction", "nan", "duplicate"):
@@ -96,11 +135,34 @@ class CharacterDefinitionTests(unittest.TestCase):
             else:
                 rows.append(definition(2, 8, row["collection_no"]))
             with self.subTest(change=change), self.assertRaises(ValueError):
-                definitions.parse(rows)
+                parse_rows(rows)
         with self.assertRaises(LookupError):
             definitions.stock_character(catalog(), 1)
         with self.assertRaises(ValueError):
-            definitions.parse([])
+            definitions.parse([], [], [], [], [], [])
+
+    def test_separate_files_require_verified_associations(self):
+        documents = records([definition(), definition(73, 28, 1)])
+        documents[2][1]["name"] = "First skill"
+        documents[3][1]["param"]["em_cnat_red"] = 130.0
+        documents[2][6]["name"] = "Second skill"
+        documents[3][6]["param"]["em_cnat_red"] = 170.0
+        names = ("characters.json", "character_parameters.json", "skills.json",
+                 "skill_effects.json", "stars.json", "collections.json")
+        with tempfile.TemporaryDirectory() as directory:
+            for name, document in zip(names, documents):
+                with open(os.path.join(directory, name), "w", encoding="utf-8") as file:
+                    json.dump(document, file)
+            actual = service.load_character_catalog(directory)
+            self.assertEqual(actual[41]["param"]["em_cnat"]["em_cnatname"], "First skill")
+            self.assertEqual(actual[41]["param"]["em_cnat"]["em_cnat_red"], 130.0)
+            self.assertEqual(actual[73]["param"]["em_cnat"]["em_cnatname"], "Second skill")
+            self.assertEqual(actual[73]["param"]["em_cnat"]["em_cnat_red"], 170.0)
+            documents[2][1]["effect_id"] = 99999
+            with open(os.path.join(directory, "skills.json"), "w", encoding="utf-8") as file:
+                json.dump(documents[2], file)
+            with self.assertRaises(ValueError):
+                service.load_character_catalog(directory)
 
     def test_collection_shows_unowned_without_granting_or_inventing_ids(self):
         characters = catalog()
