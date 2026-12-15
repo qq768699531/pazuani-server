@@ -36,7 +36,8 @@ class NumericRulesTests(unittest.TestCase):
         self.assertEqual(boss["encounter_overrides"], {})
         home = numeric_rules.load_home_menu()
 
-        for domain in (commander, character, recovery, economy, boss, home):
+        self.assertEqual(home["initial_display_name"], "Player")
+        for domain in (commander, character, recovery, economy, boss, home["initial_settings"]):
             self.assertTrue(all(not isinstance(value, str) for value in self._values(domain)))
 
     @staticmethod
@@ -64,6 +65,18 @@ class NumericRulesTests(unittest.TestCase):
                 numeric_rules.validate_home_settings({**settings, key: value})
         with self.assertRaises(TypeError):
             settings["bgno"] = 1
+
+    def test_initial_display_name_is_validated_when_loading_home_rules(self):
+        data = {"initial_display_name": "Player",
+                "initial_settings": dict(numeric_rules.load_home_menu()["initial_settings"])}
+        with tempfile.TemporaryDirectory() as directory:
+            path = os.path.join(directory, "home.json")
+            for name in ("", " ", "bad\nname", "a" * 257, None):
+                with self.subTest(name=name):
+                    with open(path, "w", encoding="utf-8") as file:
+                        json.dump({**data, "initial_display_name": name}, file)
+                    with self.assertRaises(ValueError):
+                        numeric_rules.load_home_menu(path)
 
     def test_commander_progression_is_uncapped_and_uses_its_own_formula(self):
         rules = numeric_rules.load_commander_progression()

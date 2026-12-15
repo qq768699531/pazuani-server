@@ -682,8 +682,7 @@ class TutorialAcquisitionTests(unittest.TestCase):
             self.assertEqual((saved[0], saved[1], saved[2], saved[3]),
                              (resource_rules["initial_stamina"], 100, resource_rules["initial_bp"], 100))
         economy = numeric_rules.load_economy_rewards()
-        with self.assertRaisesRegex(LookupError, "display name"):
-            home_state.menu(self.db, "user", economy)
+        self.assertEqual(home_state.menu(self.db, "user", economy)["name"], "Player")
         settings = {**numeric_rules.load_home_menu()["initial_settings"], "bgno": 7}
         home_state.save_settings(self.db, "user", "Chosen name", settings)
         self.create("user", 0)
@@ -694,13 +693,19 @@ class TutorialAcquisitionTests(unittest.TestCase):
         self.assertEqual([slot["iImageNo"] for slot in menu["pp"][1:]], [-1] * 4)
         adjusted = {"restaurant": {"gauge_thresholds": [90, 70, 50, 30, 10, 0]}}
         self.assertEqual(home_state.menu(self.db, "user", adjusted)["gauge_red_white_limit"], 90)
-        with self.assertRaises(LookupError):
-            home_state.menu(self.db, "other", economy)
+        self.assertEqual(home_state.menu(self.db, "other", economy)["name"], "Player")
         commander_rules = numeric_rules.load_commander_progression()
         home_state.consume_tutorial_bp(self.db, "user", commander_rules, resource_rules, now=100)
         self.create("user", 0)
         self.assertEqual(home_state.project(
             self.db, "user", commander_rules, resource_rules, now=100)["user_status"]["bp"], 2)
+
+    def test_new_save_uses_editable_initial_display_name(self):
+        rules = {**numeric_rules.load_home_menu(), "initial_display_name": "Configured name"}
+        with mock.patch.object(numeric_rules, "load_home_menu", return_value=rules):
+            self.create("user", 0)
+        with database.commander_transaction(self.db) as transaction:
+            self.assertEqual(transaction.home_settings("user")[0], "Configured name")
 
     def test_missing_mapping_never_becomes_a_default_or_inventory_grant(self):
         with self.assertRaises(LookupError):
@@ -851,9 +856,10 @@ class TutorialAcquisitionTests(unittest.TestCase):
                           home["user_status"]["ryo"], home["user_status"]["bp_max"]), (2, 100, 1000, 3))
         self.assertEqual((home["lv_status"]["pl_maxconsumption"], home["numEquipTable"],
                           home["numStockChara"]), (101, 1, 1))
-        missing_name = request(service.HOME_PARAM_PATH, {**payload, "vc": "63000"}, self.tutorials)
-        missing_name.respond.assert_called_once_with(
-            409, {"error": "home name, settings or formation unavailable"})
+        initial_home = request(service.HOME_PARAM_PATH, {**payload, "vc": "63000"}, self.tutorials)
+        initial_home.send_response.assert_called_once_with(200)
+        plaintext = wire_protocol.transform(base64.b64decode(initial_home.wfile.getvalue()), config[0]).decode()
+        self.assertEqual(json.loads(plaintext.split("\n", 2)[2])["name"], "Player")
         settings = numeric_rules.load_home_menu()["initial_settings"]
         home_state.save_settings(self.db, "user", "Stored player", settings)
         with (mock.patch.object(app.tutorial_fixture, "build_home_menu",
@@ -872,8 +878,7 @@ class TutorialAcquisitionTests(unittest.TestCase):
             plaintext = wire_protocol.transform(base64.b64decode(handler.wfile.getvalue()), config[0]).decode()
             self.assertEqual(json.loads(plaintext.split("\n", 2)[2])["user_status"]["bp"], 2)
         update_name = request(service.UPDATE_DISPLAY_NAME_PATH, payload, self.tutorials)
-        update_name.respond.assert_called_once_with(
-            503, {"error": "Mobage display name provider unavailable"})
+        update_name.send_response.assert_called_once_with(200)
         boss = {**payload, "damage": 10, "medal_boost_rate": 1.0}
         self.assertEqual(service.boss_result(self.db, boss)["now_bp"], 2)
         self.assertTrue(database.record_tutorial_mission_battle(self.db, "user", "recorded"))

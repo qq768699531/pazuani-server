@@ -108,7 +108,8 @@ def acquire_starter(db, user_id, selection, character, commander_rules, initial_
         recovery.initialize_in_transaction(transaction, user_id, rules,
                                            resource_rules["initial_stamina"], resource_rules["initial_bp"])
         transaction.create_home_settings(
-            user_id, None, json.dumps(dict(home_rules["initial_settings"])), "[]", "[]")
+            user_id, home_rules["initial_display_name"],
+            json.dumps(dict(home_rules["initial_settings"])), "[]", "[]")
         transaction.add_character(user_id, character["char_id"], character["serial_no"], data)
         transaction.initialize_starter_formation(user_id, character["char_id"], character["serial_no"])
         transaction.commit()

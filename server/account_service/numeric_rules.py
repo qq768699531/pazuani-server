@@ -513,8 +513,15 @@ def load_boss_combat(path=None):
 
 
 def _validate_home_menu(data):
-    _keys(data, ("initial_settings",), "home menu")
+    _keys(data, ("initial_display_name", "initial_settings"), "home menu")
+    validate_display_name(data["initial_display_name"])
     validate_home_settings(data["initial_settings"])
+
+
+def validate_display_name(name):
+    if (not isinstance(name, str) or not name.strip() or len(name.encode("utf-8")) > 256
+            or any(ord(char) < 32 for char in name)):
+        raise ValueError("invalid display name")
 
 
 def validate_home_settings(settings):

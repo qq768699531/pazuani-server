@@ -332,6 +332,76 @@ class MainServerTests(unittest.TestCase):
                             played.respond.assert_not_called()
                     self.assertEqual(sorted(database.played_story_events(server.db, payload["user_id"])),
                                      [(1, event_type) for event_type in range(4)])
+                home_payload = {"user_id": "000", "session_id": "private-session",
+                                "device_id": "private-device", "vc": "63000"}
+
+                def read_home():
+                    handler = self.signed_request(server, service.HOME_PARAM_PATH, home_payload)
+                    handler.respond.assert_not_called()
+                    encoded = handler.original_response.call_args.args[0]
+                    decoded = wire_protocol.transform(base64.b64decode(encoded),
+                                                      server.original_config[0]).decode()
+                    return json.loads(decoded.split("\n", 2)[2])
+
+                menu = read_home()
+                self.assertEqual(menu["name"], "Player")
+                for field in ("msn", "neko", "bgno", "fpno", "reduced_flag",
+                              "gauge_red_white_limit", "gauge_red_limit", "gauge_orange_limit",
+                              "gauge_yellow_limit", "gauge_white_limit", "gauge_black_limit"):
+                    self.assertIs(type(menu[field]), int)
+                self.assertIsInstance(menu["dscr"], list)
+                self.assertIsInstance(menu["btn"], list)
+                self.assertTrue(all(type(item["iNo"]) is int and isinstance(item["szLable"], str)
+                                    for item in menu["btn"]))
+                self.assertGreaterEqual(len(menu["pp"]), 5)
+                self.assertTrue(all(type(item["iImageNo"]) is int and type(item["iAttribute"]) is int
+                                    for item in menu["pp"]))
+                with database.commander_transaction(server.db) as transaction:
+                    old = transaction.home_settings("000")
+                    transaction.update_home_settings("000", None, old[1], old[2], old[3])
+                with self.assertLogs(level="WARNING") as logs:
+                    missing = self.signed_request(server, service.HOME_PARAM_PATH, home_payload)
+                missing.respond.assert_called_once_with(409, {
+                    "error": "home name, settings or formation unavailable"})
+                details = json.loads(logs.records[0].getMessage().split("details=", 1)[1])
+                self.assertEqual(details["reason_code"], "home_display_name_missing")
+                self.assertNotIn("private-session", logs.output[0])
+                with ThreadPoolExecutor(max_workers=2) as executor:
+                    updates = list(executor.map(lambda _: self.signed_request(
+                        server, service.UPDATE_DISPLAY_NAME_PATH, {**home_payload, "name": "ignored"}), range(2)))
+                for update in updates:
+                    update.respond.assert_not_called()
+                    encoded = update.original_response.call_args.args[0]
+                    decoded = wire_protocol.transform(base64.b64decode(encoded),
+                                                      server.original_config[0]).decode()
+                    self.assertEqual(decoded.split("\n", 2)[2], "")
+                self.assertEqual(read_home()["name"], "Player")
+                with database.commander_transaction(server.db) as transaction:
+                    self.assertEqual(transaction.home_settings("000"), ("Player", *old[1:]))
+                    transaction.update_home_settings("000", "Existing name", old[1], old[2], old[3])
+                for _ in range(2):
+                    self.signed_request(server, service.UPDATE_DISPLAY_NAME_PATH,
+                                        home_payload).respond.assert_not_called()
+                self.assertEqual(read_home()["name"], "Existing name")
+                with database.commander_transaction(server.db) as transaction:
+                    self.assertEqual(transaction.home_settings("000"), ("Existing name", *old[1:]))
+                database.create_save(server.db, "home-no-settings", 1)
+                no_settings = {**home_payload, "user_id": "home-no-settings"}
+                for path in (service.HOME_PARAM_PATH, service.UPDATE_DISPLAY_NAME_PATH):
+                    with self.assertLogs(level="WARNING") as logs:
+                        rejected = self.signed_request(server, path, no_settings)
+                    self.assertEqual(rejected.respond.call_args.args[0], 409)
+                    details = json.loads(logs.records[0].getMessage().split("details=", 1)[1])
+                    self.assertEqual(details["reason_code"], "home_settings_missing")
+                with database.commander_transaction(server.db) as transaction:
+                    self.assertIsNone(transaction.home_settings("home-no-settings"))
+                with self.assertLogs(level="WARNING") as logs:
+                    no_save = self.signed_request(server, service.UPDATE_DISPLAY_NAME_PATH,
+                                                  {**home_payload, "user_id": "home-no-save"})
+                no_save.respond.assert_called_once_with(409, {"error": "save unavailable"})
+                details = json.loads(logs.records[0].getMessage().split("details=", 1)[1])
+                self.assertEqual(details["reason_code"], "save_missing")
+                self.assertFalse(database.save_exists(server.db, "home-no-save"))
                 rollback = {"user_id": "rollback", "session_id": "test", "device_id": "test",
                             "character_id": 0, "inviteCode": ""}
                 with mock.patch.object(database.CharacterInventoryTransaction, "create_wallet",
