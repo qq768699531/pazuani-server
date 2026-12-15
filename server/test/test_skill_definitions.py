@@ -42,6 +42,28 @@ class SkillDefinitionTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "kind mismatch: skill_id=99 effect_id=1"):
             skill_definitions.parse(self.skills, self.effects)
 
+    def test_client_skill_and_special_indexes_are_checked_separately(self):
+        for field, raw, known in (
+                ("em_cnattypeid", 0, True), ("em_cnattypeid", 1, True),
+                ("em_cnattypeid", 127, True), ("em_cnattypeid", 128, False),
+                ("em_cnattypeid", 10000, True),
+                ("em_geo", 0, True), ("em_geo", 1, True),
+                ("em_geo", 20, True), ("em_geo", 21, False)):
+            effects = copy.deepcopy(self.effects)
+            effects[0]["param"]["em_geo"] = 1
+            effects[1]["param"]["em_cnattypeid"] = 1
+            effect = effects[1] if field == "em_cnattypeid" else effects[0]
+            effect["param"][field] = raw
+            with self.subTest(field=field, raw=raw):
+                if known:
+                    with self.assertNoLogs(level="WARNING"):
+                        result = skill_definitions.parse(self.skills, effects)
+                else:
+                    with self.assertLogs(level="WARNING") as logs:
+                        result = skill_definitions.parse(self.skills, effects)
+                    self.assertIn(f"'{effect['kind']}', {raw}", logs.output[0])
+                self.assertEqual(result[effect["id"]]["param"][field], raw)
+
     def test_duplicate_invalid_ids_and_nonstring_business_fields_are_rejected(self):
         for change in ("skill_duplicate", "effect_duplicate", "boolean_id", "negative_id",
                        "nonstring_name", "nonstring_description"):

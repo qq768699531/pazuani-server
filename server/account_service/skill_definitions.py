@@ -2,6 +2,7 @@
 
 import copy
 import json
+import logging
 from pathlib import Path
 
 import character_detail
@@ -23,9 +24,21 @@ def _index(rows, kind):
     return result
 
 
+def _type_indexes(kind):
+    path = Path(__file__).with_name(f"{kind}_type_indexes.json")
+    values = json.loads(path.read_text(encoding="utf-8"))
+    if (not isinstance(values, list) or not values
+            or any(not _identifier(value) for value in values)
+            or len(set(values)) != len(values)):
+        raise ValueError(f"invalid {kind} type indexes")
+    return frozenset(values)
+
+
 def parse(skills, effects):
     """Validate the entire library, including entries no character references yet."""
     skills, effects = _index(skills, "skill"), _index(effects, "skill effect")
+    type_indexes = {kind: _type_indexes(kind) for kind in ("skill", "special")}
+    unknown_types = []
     for effect in effects.values():
         if (set(effect) != {"id", "kind", "param"} or effect["kind"] not in ("special", "skill")
                 or not isinstance(effect["param"], dict)):
@@ -34,6 +47,19 @@ def parse(skills, effects):
                     else character_detail.SKILL_INTS)
         numbers = frozenset() if effect["kind"] == "special" else character_detail.SKILL_NUMBERS
         character_detail._parameters(effect["param"], frozenset(), integers, numbers)
+        if effect["kind"] == "skill":
+            raw = effect["param"]["em_cnattypeid"]
+            index = -1 if raw == 10000 else raw - 1
+            unknown = index != -1 and index not in type_indexes["skill"]
+        else:
+            raw = effect["param"]["em_geo"]
+            index = raw - 1
+            unknown = raw > 0 and index not in type_indexes["special"]
+        if unknown:
+            unknown_types.append((effect["id"], effect["kind"], raw))
+    if unknown_types:
+        logging.warning("Skill effects contain indexes not present in the recovered client types: "
+                        "count=%d sample=%s", len(unknown_types), unknown_types[:10])
     result = {}
     for skill in skills.values():
         if (set(skill) != {"id", "kind", "name", "description", "effect_id"}
