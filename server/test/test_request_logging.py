@@ -33,6 +33,7 @@ class RequestLoggingTests(unittest.TestCase):
                 self.assertEqual(json.loads(logged_target), target)
                 self.assertEqual(metadata, f"{status} handler={expected_handler}")
                 self.assertIn("method=GET", line)
+                self.assertRegex(line, r"time=\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\+00:00")
                 self.assertNotIn("\n", line)
                 self.assertNotIn("\r", line)
 

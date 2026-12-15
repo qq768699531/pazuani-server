@@ -7,41 +7,6 @@ TUTORIAL_ITEM_PARAMETERS = {
 }
 
 
-def build_home_menu(party, gauge_limits):
-    # 主页背景、阈值及属性为测试设计，不代表原版配置。
-    return {
-        "name": "Local test",
-        "msn": 0,
-        "neko": 0,
-        "bgno": 0,
-        "fpno": 0,
-        "reduced_flag": 0,
-        **gauge_limits,
-        "dscr": [],
-        "btn": [],
-        "pp": party,
-    }
-
-
-def build_tutorial_home(character_id, bp, mail_count, tutorial_step, new_tutorial, topics):
-    return {
-        "user_status": {
-            "lv": 1,
-            "tutorial_step": tutorial_step,
-            "new_tutorial": new_tutorial,
-            "chara_id": character_id,
-            "bp": bp,
-            "bp_max": 1,
-        },
-        "lv_status": {},
-        "campaign": {},
-        "new_mail_num": mail_count,
-        "saw_tutorial_topics": topics,
-        "shop_items": [],
-        "medal_boost_text": "",
-    }
-
-
 def build_tutorial_equip(character_id):
     character = build_tutorial_battle(character_id)["friendChara"]
     return {"equipData": {"equip_tbl_id": 0, "tbl_list": [

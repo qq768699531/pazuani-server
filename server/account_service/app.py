@@ -826,12 +826,17 @@ class AccountHandler(BaseHTTPRequestHandler):
                     return
                 data = None
             elif self.path == service.USE_BP_PATH:
-                if (service.tutorial_character(self.server.db, payload) is None
-                        or not database.consume_tutorial_bp(
-                            self.server.db, payload["user_id"])):
+                user_id = service.parse_user_id(payload)
+                try:
+                    data = home_state.consume_tutorial_bp(
+                        self.server.db, user_id, numeric_rules.load_commander_progression(),
+                        numeric_rules.load_recovery_rules())
+                except (LookupError, recovery.RecoveryConflict):
                     self.respond(409, {"error": "tutorial BP unavailable"})
                     return
-                data = {"m_bp_rec_all": 0}
+                if data is None:
+                    self.respond(409, {"error": "tutorial BP unavailable"})
+                    return
             elif self.path == service.BIG_BOSS_RESULT_PATH:
                 data = service.boss_result(self.server.db, payload)
                 if data is None:
@@ -851,37 +856,24 @@ class AccountHandler(BaseHTTPRequestHandler):
                     self.respond(503, {"error": "character catalog not configured"})
                     return
             elif self.path == service.HOME_PARAM_PATH:
-                character_id = service.supported_character(self.server.db, payload)
-                if character_id is None:
+                user_id = service.parse_user_id(payload)
+                if database.supported_character(self.server.db, user_id) is None:
                     self.respond(409, {"error": "save unavailable"})
                     return
                 if not isinstance(payload.get("vc"), str):
                     raise ValueError("invalid test request")
-                if self.server.character_inventory_enabled:
-                    if not self.prepare_starter_inventory(payload["user_id"], character_id):
-                        return
-                    try:
-                        party = character_inventory.home_party(self.server.db, payload["user_id"])
-                    except LookupError:
-                        self.respond(409, {"error": "formation appearance unavailable"})
-                        return
-                    if party is None:
-                        self.respond(409, {"error": "save unavailable"})
-                        return
-                else:
-                    try:
-                        characters = service.character_list(
-                            {"chara_id_list": json.dumps([character_id])},
-                            self.server.character_catalog, self.server.character_placeholder_defaults)
-                    except LookupError:
-                        self.respond(404, {"error": "character data unavailable"})
-                        return
-                    if characters is None:
-                        self.respond(503, {"error": "character catalog not configured"})
-                        return
-                    party = [{"iImageNo": characters["modelIdList"][0], "iAttribute": 0}]
-                logging.warning("Home menu uses synthetic test data")
-                data = tutorial_fixture.build_home_menu(party, restaurant.SAMPLE_GAUGE_LIMITS)
+                try:
+                    data = home_state.menu(self.server.db, user_id, numeric_rules.load_economy_rewards())
+                except LookupError:
+                    self.respond(409, {"error": "home name, settings or formation unavailable"})
+                    return
+                except ValueError:
+                    logging.error("Invalid home menu configuration or persisted settings")
+                    self.respond(503, {"error": "invalid home menu configuration or stored state"})
+                    return
+                if data is None:
+                    self.respond(409, {"error": "save unavailable"})
+                    return
             elif self.path in (service.ADV_PRESENT_LIST_PATH, service.ADV_PRESENT_CLAIM_PATH):
                 if service.supported_character(self.server.db, payload) is None:
                     self.respond(409, {"error": "save unavailable"})
@@ -960,77 +952,37 @@ class AccountHandler(BaseHTTPRequestHandler):
                                 if self.path == service.ADV_PART_PATH
                                 else service.supported_character(self.server.db, payload))
                 if character_id is None:
+                    if self.path == service.MY_PAGE_PATH:
+                        reason = ("save_missing" if not database.save_exists(
+                            self.server.db, payload["user_id"]) else "tutorial_state_unsupported")
+                        logging.warning("MY_PAGE unavailable reason=%s", reason)
                     self.respond(409, {"error": "tutorial state unavailable"})
                     return
                 if self.path == service.MY_PAGE_PATH:
-                    bp = database.tutorial_bp(self.server.db, payload["user_id"])
-                    if bp is None:
-                        self.respond(409, {"error": "tutorial state unavailable"})
-                        return
-                    mail_count = database.unopened_mail_count(
-                        self.server.db, payload["user_id"])
-                    if mail_count is None:
-                        self.respond(409, {"error": "save unavailable"})
-                        return
-                    completed = database.is_tutorial_complete(self.server.db, payload["user_id"])
-                    tutorial_step = database.tutorial_progress(self.server.db, payload["user_id"])
-                    topics = database.tutorial_topics(self.server.db, payload["user_id"])
-                    data = tutorial_fixture.build_tutorial_home(
-                        character_id, bp, mail_count, tutorial_step, not completed, topics)
-                    if self.server.character_inventory_enabled:
-                        try:
-                            equipment = character_inventory.equip_data(self.server.db, payload["user_id"])
-                            inventory_count = character_inventory.count(self.server.db, payload["user_id"])
-                        except LookupError:
-                            self.respond(409, {"error": "formation not initialized"})
-                            return
-                        if equipment is None or inventory_count is None:
-                            self.respond(409, {"error": "save unavailable"})
-                            return
-                        data["numEquipTable"] = len(equipment["equipData"]["tbl_list"])
-                        data["numStockChara"] = inventory_count["num"]
                     try:
-                        persisted_home = home_state.project(
+                        data = home_state.mypage(
                             self.server.db, payload["user_id"],
                             numeric_rules.load_commander_progression(),
                             numeric_rules.load_recovery_rules())
-                    except (LookupError, recovery.RecoveryConflict):
+                    except (LookupError, recovery.RecoveryConflict) as error:
+                        reason = (error.reason if isinstance(error, (
+                            home_state.HomeUnavailable, character_inventory.FormationUnavailable,
+                            recovery.RecoveryConflict)) else "home_data_unavailable")
+                        logging.warning("MY_PAGE unavailable reason=%s", reason)
                         self.respond(409, {"error": "persisted home state unavailable"})
                         return
                     except OverflowError:
+                        logging.warning("MY_PAGE unavailable reason=client_integer_range_exceeded")
                         self.respond(409, {"error": "home state exceeds client range"})
                         return
-                    if persisted_home is not None:
-                        data["user_status"].update(persisted_home.pop("user_status"))
-                        data["lv_status"].update(persisted_home.pop("lv_status"))
-                        data.update(persisted_home)
-                    if persisted_home is None and completed and self.server.recovery_rules is not None:
-                        try:
-                            resources = recovery.update(
-                                self.server.db, payload["user_id"], self.server.recovery_rules)
-                        except recovery.RecoveryConflict:
-                            self.respond(409, {"error": "local recovery unavailable"})
-                            return
-                        if resources is None:
-                            self.respond(409, {"error": "save unavailable"})
-                            return
-                        data["user_status"].update({
-                            "stamina": resources["stamina"], "bp": resources["bp"],
-                            "bp_max": resources["bp_max"],
-                            "stm_need_sec": resources["stamina_next"] or self.server.recovery_rules.stamina_interval,
-                            "bp_need_sec": resources["bp_next"] or self.server.recovery_rules.bp_interval,
-                        })
-                        data["lv_status"]["pl_maxconsumption"] = resources["stamina_max"]
-                        data["rec_stm_h"] = 3600 // self.server.recovery_rules.stamina_interval
-                        data["rec_bp_h"] = 3600 // self.server.recovery_rules.bp_interval
-                    if persisted_home is None:
-                        logging.warning("Home commander progress unavailable; retaining legacy test response")
-                        balance = wallet.balance(self.server.db, payload["user_id"])
-                        if balance is None:
-                            self.respond(409, {"error": "save unavailable"})
-                            return
-                        data["user_status"]["ryo"] = balance["money"]
-                        data["user_status"]["anitama"] = balance["anitama"]
+                    except ValueError:
+                        logging.error("Invalid home progression configuration or persisted state")
+                        self.respond(503, {"error": "invalid home configuration or stored state"})
+                        return
+                    if data is None:
+                        logging.warning("MY_PAGE unavailable reason=save_unavailable")
+                        self.respond(409, {"error": "save unavailable"})
+                        return
                 elif self.path == service.MY_FRIENDS_PATH:
                     data = {"userName": "Local test", "friendList": []}
                 elif self.path == service.EQUIP_DATA_PATH:
@@ -1092,7 +1044,8 @@ class AccountHandler(BaseHTTPRequestHandler):
                         title_route = service.TITLE_FIRST_PLAY
                     data = {"br": title_route, "title_bg_name": ""}
                 else:
-                    data = None
+                    self.respond(503, {"error": "Mobage display name provider unavailable"})
+                    return
             else:
                 data = service.save_request(
                     self.server.db, self.path, payload, self.server.character_catalog,

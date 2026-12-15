@@ -199,8 +199,9 @@ class CharacterInventoryTests(unittest.TestCase):
         with closing(sqlite3.connect(self.db)) as connection, connection:
             connection.execute("DELETE FROM character_instances WHERE user_id = ? AND char_id = ?",
                                ("a", 7))
-        with self.assertRaisesRegex(LookupError, "missing from inventory"):
+        with self.assertRaisesRegex(LookupError, "missing from inventory") as error:
             inventory.equip_data(self.db, "a")
+        self.assertEqual(error.exception.reason, "formation_inventory_reference_missing")
 
     def test_home_party_preserves_empty_positions_without_loading_model_zero(self):
         character = self.character()

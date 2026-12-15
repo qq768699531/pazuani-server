@@ -510,3 +510,20 @@ def _validate_boss_combat(data):
 
 def load_boss_combat(path=None):
     return _load(path or CONFIG_DIR / "boss_combat.json", _validate_boss_combat)
+
+
+def _validate_home_menu(data):
+    _keys(data, ("initial_settings",), "home menu")
+    validate_home_settings(data["initial_settings"])
+
+
+def validate_home_settings(settings):
+    _keys(settings, ("msn", "neko", "bgno", "fpno", "reduced_flag"), "home settings")
+    _integer(settings["msn"], "home mission display number")
+    _integer(settings["bgno"], "home background", maximum=9)
+    for key in ("neko", "fpno", "reduced_flag"):
+        _integer(settings[key], "home " + key, maximum=1)
+
+
+def load_home_menu(path=None):
+    return _load(path or CONFIG_DIR / "home_menu.json", _validate_home_menu)

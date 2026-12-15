@@ -48,10 +48,12 @@ class RecoveryTests(unittest.TestCase):
         recovery.update(self.db, "a", self.rules, resource="stamina", amount=3, now=100)
         with self.assertRaises(LookupError):
             recovery.update(self.db, "a", self.rules, resource="stamina", amount=2, now=110)
-        with self.assertRaises(recovery.RecoveryConflict):
+        with self.assertRaises(recovery.RecoveryConflict) as error:
             recovery.update(self.db, "a", recovery.Rules(4, 10, 2, 20), now=110)
-        with self.assertRaises(recovery.RecoveryConflict):
+        self.assertEqual(error.exception.reason, "recovery_policy_mismatch")
+        with self.assertRaises(recovery.RecoveryConflict) as error:
             recovery.update(self.db, "a", self.rules, now=99)
+        self.assertEqual(error.exception.reason, "recovery_clock_invalid")
         self.assertEqual(recovery.update(self.db, "a", self.rules, now=110)["stamina"], 1)
 
     def test_tutorial_and_missing_saves_are_not_initialized(self):
@@ -61,6 +63,14 @@ class RecoveryTests(unittest.TestCase):
         with database.recovery_transaction(self.db) as transaction:
             self.assertIsNone(transaction.read("pending"))
             self.assertIsNone(transaction.read("missing"))
+
+    def test_existing_formal_resources_recover_during_tutorial_without_refill(self):
+        database.create_save(self.db, "pending", 123)
+        with database.recovery_transaction(self.db) as transaction:
+            transaction.save("pending", 1, 100, 0, 100, (3, 10, 2, 20))
+        state = recovery.update(self.db, "pending", self.rules, now=110)
+        self.assertEqual((state["stamina"], state["bp"], state["bp_next"]), (2, 0, 10))
+        self.assertTrue(database.tutorial_pending(self.db, "pending"))
 
     def test_concurrent_consumption_is_atomic(self):
         def spend(_):

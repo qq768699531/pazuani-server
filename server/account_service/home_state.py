@@ -1,21 +1,33 @@
-"""Persisted home fields; unavailable fields are not synthesized here."""
+"""Home responses from persisted state and provisional editable numeric rules."""
 
+import hashlib
+import json
+
+import character_inventory
 import commander_state
 import database
+import numeric_rules
 import recovery
+import server_clock
 
 
 MAX_INT = 2 ** 31 - 1
 
 
+class HomeUnavailable(LookupError):
+    def __init__(self, reason):
+        self.reason = reason
+        super().__init__(reason)
+
+
 def project(db, user_id, commander_rules, resource_rules, *, now=None):
     with database.commander_transaction(db) as transaction:
         if transaction.commander_experience(user_id) is None:
-            return None
+            raise HomeUnavailable("commander_progress_requires_migration")
         progress = commander_state.position(transaction, user_id, commander_rules)
         balance = transaction.wallet_balance(user_id)
         if balance is None:
-            raise LookupError("persisted wallet unavailable")
+            raise HomeUnavailable("wallet_missing")
         rules = commander_state.recovery_rules(progress.level, resource_rules)
         user = {"lv": progress.level, "exp": progress.experience,
                 "ryo": balance[0], "anitama": balance[1], "bp_max": rules.bp_max}
@@ -29,15 +41,176 @@ def project(db, user_id, commander_rules, resource_rules, *, now=None):
                for value in (*user.values(), *level.values())):
             raise OverflowError("home progress exceeds client integer range")
         result = {"user_status": user, "lv_status": level}
-        if transaction.read(user_id) is not None:
-            resources = recovery.update_in_transaction(transaction, user_id, rules, now=now)
-            if resources is None:
-                raise LookupError("recovery state unavailable for current tutorial state")
-            user.update({
-                "stamina": resources["stamina"], "bp": resources["bp"],
-                "stm_need_sec": resources["stamina_next"] or rules.stamina_interval,
-                "bp_need_sec": resources["bp_next"] or rules.bp_interval,
-            })
-            result.update({"rec_stm_h": 3600 // rules.stamina_interval,
-                           "rec_bp_h": 3600 // rules.bp_interval})
+        if transaction.read(user_id) is None:
+            raise HomeUnavailable("recovery_state_requires_migration")
+        resources = recovery.update_in_transaction(transaction, user_id, rules, now=now)
+        if resources is None:
+            raise HomeUnavailable("recovery_state_unavailable")
+        user.update({
+            "stamina": resources["stamina"], "bp": resources["bp"],
+            "stm_need_sec": resources["stamina_next"] or rules.stamina_interval,
+            "bp_need_sec": resources["bp_next"] or rules.bp_interval,
+        })
+        result.update({"rec_stm_h": 3600 // rules.stamina_interval,
+                       "rec_bp_h": 3600 // rules.bp_interval})
         return result
+
+
+def _validate_name(name):
+    if (not isinstance(name, str) or not name.strip() or len(name.encode("utf-8")) > 256
+            or any(ord(char) < 32 for char in name)):
+        raise ValueError("invalid display name")
+
+
+def save_settings(db, user_id, display_name, settings):
+    """Trusted internal settings writer, not a client-controlled state-granting API."""
+    _validate_name(display_name)
+    numeric_rules.validate_home_settings(settings)
+    encoded = json.dumps(dict(settings), separators=(",", ":"))
+    with database.commander_transaction(db) as transaction:
+        existing = transaction.home_settings(user_id)
+        if existing is None:
+            transaction.create_home_settings(user_id, display_name, encoded, "[]", "[]")
+        else:
+            transaction.update_home_settings(user_id, display_name, encoded, existing[2], existing[3])
+
+
+def menu(db, user_id, economy_rules):
+    with database.inventory_transaction(db, snapshot=True) as transaction:
+        if not transaction.save_exists(user_id):
+            return None
+        row = transaction.home_settings(user_id)
+        if row is None or row[0] is None:
+            raise LookupError("stored display name or home settings unavailable")
+        name, settings, descriptions, buttons = row
+        _validate_name(name)
+        settings = json.loads(settings)
+        numeric_rules.validate_home_settings(settings)
+        descriptions, buttons = json.loads(descriptions), json.loads(buttons)
+        if descriptions != [] or buttons != []:
+            raise LookupError("active home event mappings unavailable")
+    party = character_inventory.home_party(db, user_id)
+    if party is None:
+        return None
+    fields = ("gauge_red_white_limit", "gauge_red_limit", "gauge_orange_limit",
+              "gauge_yellow_limit", "gauge_white_limit", "gauge_black_limit")
+    thresholds = economy_rules["restaurant"]["gauge_thresholds"]
+    return {"name": name, **settings, **dict(zip(fields, thresholds)),
+            "dscr": descriptions, "btn": buttons, "pp": party}
+
+
+def mypage(db, user_id, commander_rules, resource_rules, *, now=None):
+    now = server_clock.unix_seconds() if now is None else now
+    equipment = character_inventory.equip_data(db, user_id)
+    if equipment is None:
+        return None
+    tables = equipment["equipData"]
+    selected = next(table for table in tables["tbl_list"] if table["tbl_id"] == tables["equip_tbl_id"])
+    leader = next((character for character in selected["charaList"] if character["char_id"] != -1), None)
+    if leader is None:
+        raise HomeUnavailable("formation_has_no_character")
+    data = project(db, user_id, commander_rules, resource_rules, now=now)
+    mail_count = database.unopened_mail_count(db, user_id)
+    stock_count = character_inventory.count(db, user_id)
+    if mail_count is None or stock_count is None:
+        raise HomeUnavailable("inventory_or_mail_unavailable")
+    data["user_status"].update({
+        "chara_id": leader["char_id"],
+        "tutorial_step": database.tutorial_progress(db, user_id),
+        "new_tutorial": not database.is_tutorial_complete(db, user_id),
+    })
+    data.update({
+        "numEquipTable": len(tables["tbl_list"]), "numStockChara": stock_count["num"],
+        "new_mail_num": mail_count, "saw_tutorial_topics": database.tutorial_topics(db, user_id),
+        "campaign": {"cam_anitama": []}, "shop_items": [], "medal_boost_text": "",
+        "now_unix_time": now,
+    })
+    return data
+
+
+def consume_tutorial_bp(db, user_id, commander_rules, resource_rules, *, now=None):
+    with database.commander_transaction(db) as transaction:
+        if not transaction.tutorial_pending(user_id):
+            return None
+        progress = commander_state.position(transaction, user_id, commander_rules)
+        rules = commander_state.recovery_rules(progress.level, resource_rules)
+        if transaction.read(user_id) is None:
+            raise LookupError("recovery state requires explicit migration")
+        previous = transaction.tutorial_resource_use(user_id)
+        cost = resource_rules["bp_costs"]["boss_host"] if previous is None else 0
+        resources = recovery.update_in_transaction(
+            transaction, user_id, rules, resource="bp" if cost else None, amount=cost, now=now)
+        if previous is None:
+            transaction.record_tutorial_resource_use(user_id, resources["bp"])
+        return {"m_bp_rec_all": resources["bp_full"]}
+
+
+def record_tutorial_boss_result(db, user_id, damage, rate):
+    with database.commander_transaction(db) as transaction:
+        if not transaction.tutorial_pending(user_id):
+            return None
+        receipt = transaction.tutorial_resource_use(user_id)
+        if receipt is None:
+            return None
+        if receipt[1] is not None:
+            return receipt[0] if receipt[1:] == (damage, rate) else None
+        transaction.record_tutorial_resource_result(user_id, damage, rate)
+        return receipt[0]
+
+
+def migrate_legacy(db, user_id, snapshot, commander_rules, resource_rules, *, now=None):
+    """Import an operator-verified snapshot; never infer or overwrite player state."""
+    required = {"experience", "money", "anitama", "stamina", "bp", "stamina_anchor",
+                "bp_anchor", "display_name", "settings"}
+    if not isinstance(snapshot, dict) or set(snapshot) != required:
+        raise ValueError("complete legacy home snapshot required")
+    _validate_name(snapshot["display_name"])
+    numeric_rules.validate_home_settings(snapshot["settings"])
+    if any(type(snapshot[key]) is not int or snapshot[key] < 0 for key in required - {
+            "display_name", "settings"}):
+        raise ValueError("invalid legacy home snapshot")
+    now = server_clock.unix_seconds() if now is None else now
+    if (type(now) is not int or not 0 <= now <= MAX_INT
+            or any(snapshot[key] > MAX_INT for key in ("money", "anitama", "stamina_anchor", "bp_anchor"))
+            or snapshot["stamina_anchor"] > now or snapshot["bp_anchor"] > now):
+        raise ValueError("legacy home snapshot outside protocol or clock range")
+    progress = commander_state._curve(commander_rules).gain(snapshot["experience"], 0)
+    rules = commander_state.recovery_rules(progress.level, resource_rules)
+    if snapshot["stamina"] > rules.stamina_max or snapshot["bp"] > rules.bp_max:
+        raise ValueError("legacy resources exceed configured cap")
+    digest = hashlib.sha256(json.dumps(snapshot, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
+    policy = (rules.stamina_max, rules.stamina_interval, rules.bp_max, rules.bp_interval)
+    expected_recovery = (snapshot["stamina"], snapshot["stamina_anchor"],
+                         snapshot["bp"], snapshot["bp_anchor"], *policy)
+    with database.commander_transaction(db) as transaction:
+        if not transaction.save_exists(user_id):
+            raise LookupError("save unavailable")
+        previous = transaction.home_migration(user_id)
+        if previous is not None:
+            if previous != digest:
+                raise recovery.RecoveryConflict("legacy snapshot conflicts with prior migration")
+            return
+        experience = transaction.commander_experience(user_id)
+        balance = transaction.wallet_balance(user_id)
+        existing_recovery = transaction.read(user_id)
+        settings = transaction.home_settings(user_id)
+        expected_settings = json.dumps(snapshot["settings"], separators=(",", ":"))
+        if ((experience is not None and experience != snapshot["experience"])
+                or (balance is not None and balance != (snapshot["money"], snapshot["anitama"]))
+                or (existing_recovery is not None and existing_recovery != expected_recovery)
+                or (settings is not None and (
+                    settings[0] not in (None, snapshot["display_name"])
+                    or json.loads(settings[1]) != snapshot["settings"]
+                    or json.loads(settings[2]) != [] or json.loads(settings[3]) != []))):
+            raise recovery.RecoveryConflict("legacy snapshot conflicts with existing player state")
+        if experience is None:
+            transaction.initialize_commander_experience(user_id, snapshot["experience"])
+        if balance is None:
+            transaction.create_wallet(user_id, snapshot["money"], snapshot["anitama"])
+        if existing_recovery is None:
+            transaction.save(user_id, *expected_recovery[:4], policy)
+        if settings is None:
+            transaction.create_home_settings(user_id, snapshot["display_name"], expected_settings, "[]", "[]")
+        elif settings[0] is None:
+            transaction.update_home_settings(user_id, snapshot["display_name"], expected_settings, "[]", "[]")
+        transaction.record_home_migration(user_id, digest)

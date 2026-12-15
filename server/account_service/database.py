@@ -308,6 +308,11 @@ class RecoveryTransaction:
             _sql("recoverytransaction_initial_bp_01"), (user_id,)
         ).fetchone()
 
+    def save_exists(self, user_id):
+        return self._connection.execute(
+            _sql("_require_save_01"), (user_id,)
+        ).fetchone() is not None
+
     def read(self, user_id):
         return self._connection.execute(
             _sql("recoverytransaction_read_01"), (user_id,)
@@ -430,6 +435,41 @@ class InventoryTransaction:
                 or (len(value) > 1 and value[0] == "0")):
             raise ValueError("invalid stored commander experience")
         return int(value)
+
+    def home_settings(self, user_id):
+        return self._connection.execute(_sql("home_settings_read"), (user_id,)).fetchone()
+
+    def create_home_settings(self, user_id, display_name, settings, descriptions, buttons):
+        _require_save(self._connection, user_id)
+        self._connection.execute(
+            _sql("home_settings_insert"), (user_id, display_name, settings, descriptions, buttons))
+
+    def update_home_settings(self, user_id, display_name, settings, descriptions, buttons):
+        changed = self._connection.execute(
+            _sql("home_settings_update"), (display_name, settings, descriptions, buttons, user_id)
+        ).rowcount
+        if changed != 1:
+            raise LookupError("home settings unavailable")
+
+    def tutorial_resource_use(self, user_id):
+        return self._connection.execute(_sql("tutorial_resource_use_read"), (user_id,)).fetchone()
+
+    def tutorial_pending(self, user_id):
+        return self._connection.execute(_sql("tutorial_pending_01"), (user_id,)).fetchone() is not None
+
+    def home_migration(self, user_id):
+        row = self._connection.execute(_sql("home_migration_read"), (user_id,)).fetchone()
+        return None if row is None else row[0]
+
+    def record_home_migration(self, user_id, snapshot_hash):
+        self._connection.execute(_sql("home_migration_insert"), (user_id, snapshot_hash))
+
+    def record_tutorial_resource_use(self, user_id, bp_after):
+        _require_save(self._connection, user_id)
+        self._connection.execute(_sql("tutorial_resource_use_insert"), (user_id, bp_after))
+
+    def record_tutorial_resource_result(self, user_id, damage, rate):
+        self._connection.execute(_sql("tutorial_resource_use_result"), (damage, rate, user_id))
 
     def initialize_commander_experience(self, user_id, value):
         if type(value) is not int or value < 0:
@@ -704,7 +744,7 @@ def initialize_character_inventory(path):
         connection.executescript(_sql("initialize_character_inventory_01"))
 
 
-class CharacterInventoryTransaction(InventoryTransaction):
+class CharacterInventoryTransaction(InventoryTransaction, RecoveryTransaction):
     def starter_selection(self, user_id):
         row = self._connection.execute(_sql("starter_selection"), (user_id,)).fetchone()
         return None if row is None else row[0]
@@ -834,6 +874,10 @@ def initialize_saves(db):
         connection.execute(_sql("initialize_starter_selections"))
         connection.execute(_sql("initialize_commander_experience"))
         connection.execute(_sql("initialize_wallets_01"))
+        connection.execute(_sql("initialize_recovery_01"))
+        connection.execute(_sql("initialize_home_settings"))
+        connection.execute(_sql("initialize_tutorial_resource_uses"))
+        connection.execute(_sql("initialize_home_migrations"))
         connection.execute(
             _sql("initialize_saves_01")
         )
@@ -1157,7 +1201,7 @@ def delete_save(db, user_id):
         "evolution_items", "story_gift_claims", "restaurant_state", "tutorial_pending",
         "tutorial_completed", "tutorial_topics", "story_played", "player_items", "tutorial_bp",
         "tutorial_boss_results", "tutorial_mission_battles", "starter_selections",
-        "commander_experience",
+        "commander_experience", "player_home_settings", "tutorial_resource_uses", "home_state_migrations",
     )
     with connect(db) as connection:
         connection.execute(_sql("create_account_session_01"))
