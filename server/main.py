@@ -86,6 +86,7 @@ def main(runtime=None, port=SERVER_PORT, character_catalog_path=None,
                         "starter mappings. Tutorial events use user-authorized local mappings: "
                         "TOP/START=1, END/HOME=2; repeated playback is intentional.")
     tutorials = tutorial_catalog.load(tutorial_catalog_path, characters)
+    story_characters = service.load_story_character()
     private = runtime / "private"
     diagnostic_path = private / "requests.jsonl" if (private / "enable-diagnostics").is_file() else None
     if diagnostic_path is not None and not diagnostic_path.is_file():
@@ -100,6 +101,7 @@ def main(runtime=None, port=SERVER_PORT, character_catalog_path=None,
         original_config=original_config,
         signed_protocol_enabled=True,
         character_catalog=characters,
+        story_characters=story_characters,
         character_placeholder_defaults=True,
         story_gift_catalog=gifts,
         restaurant_sample_rules=True, character_inventory_enabled=True,

@@ -196,7 +196,21 @@ def load_character_catalog(path):
     return character_definitions.parse(*character_definitions.provisional_records(data))
 
 
-def character_list(payload, catalog, allow_sample_defaults=False):
+def load_story_character():
+    path = Path(__file__).with_name("story_characters") / "32000.json"
+    row = json.loads(path.read_text(encoding="utf-8"))
+    models = json.loads((character_definitions.DEFAULT_CATALOG / "model_ids.json").read_text(
+        encoding="utf-8"))
+    if (not isinstance(row, dict) or set(row) != {"id", "name", "model_id", "rarity"}
+            or type(row["id"]) is not int or row["id"] != 32000
+            or not isinstance(row["name"], str) or not row["name"].strip()
+            or type(row["model_id"]) is not int or row["model_id"] not in models
+            or type(row["rarity"]) is not int or not 0 <= row["rarity"] < 2 ** 31):
+        raise ValueError("invalid story character definition")
+    return {row["id"]: row}
+
+
+def character_list(payload, catalog, allow_sample_defaults=False, story_characters=None):
     value = payload.get("chara_id_list")
     if not isinstance(value, str):
         raise ValueError("invalid character identifiers")
@@ -210,10 +224,14 @@ def character_list(payload, catalog, allow_sample_defaults=False):
         raise ValueError("invalid character identifiers")
     if catalog is None:
         return None
+    rows = []
     for item in identifiers:
-        if item not in catalog:
+        if item in catalog:
+            rows.append(catalog[item])
+        elif story_characters is not None and item in story_characters:
+            rows.append(story_characters[item])
+        else:
             raise LookupError(f"character catalog lookup unavailable: chara_id={item}")
-    rows = [catalog[item] for item in identifiers]
     return {
         "nameList": [row["name"] for row in rows],
         "modelIdList": [row["model_id"] for row in rows],

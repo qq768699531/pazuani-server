@@ -178,11 +178,36 @@ class MainServerTests(unittest.TestCase):
                             "modelIdList": [3, 1, 2, 3],
                             "rarityList": [row["rarity"] for row in rows],
                         })
+                        self.assertNotIn(32000, server.character_catalog)
+                        for identifiers, expected in (
+                                ([32000], {"nameList": ["Character 1"], "modelIdList": [1],
+                                           "rarityList": [0]}),
+                                ([3, 32000, 1, 32000], {
+                                    "nameList": [server.character_catalog[3]["name"], "Character 1",
+                                                 server.character_catalog[1]["name"], "Character 1"],
+                                    "modelIdList": [3, 1, 1, 1],
+                                    "rarityList": [server.character_catalog[3]["rarity"], 0,
+                                                   server.character_catalog[1]["rarity"], 0]})):
+                            result = self.signed_request(server, service.CHARACTER_LIST_PATH, {
+                                **query, "chara_id_list": json.dumps(identifiers)})
+                            result.respond.assert_not_called()
+                            encoded = result.original_response.call_args.args[0]
+                            decoded = wire_protocol.transform(base64.b64decode(encoded),
+                                                              server.original_config[0]).decode()
+                            self.assertEqual(json.loads(decoded.split("\n", 2)[2]), expected)
+                        collection = self.signed_request(server, service.CHARACTER_COLLECTION_PATH, query)
+                        collection.respond.assert_not_called()
+                        encoded = collection.original_response.call_args.args[0]
+                        decoded = wire_protocol.transform(base64.b64decode(encoded),
+                                                          server.original_config[0]).decode()
+                        entries = json.loads(decoded.split("\n", 2)[2])["chara_array"]
+                        self.assertEqual(len(entries), 7547)
+                        self.assertNotIn(32000, {entry["param"]["em_id"] for entry in entries})
                         self.assertEqual(character_inventory.count(server.db, payload["user_id"]), {"num": 1})
                         self.assertNotIn(2147483647, server.character_catalog)
                         with self.assertLogs(level="WARNING") as logs:
                             missing = self.signed_request(server, service.CHARACTER_LIST_PATH, {
-                                **query, "chara_id_list": "[1,2147483647,2]"})
+                                **query, "chara_id_list": "[32000,2147483647,2]"})
                         missing.respond.assert_called_once_with(404, {"error": "character data unavailable"})
                         details = json.loads(logs.records[0].getMessage().split("details=", 1)[1])
                         self.assertEqual(details["reason_code"], "requested_character_id_not_in_catalog")
@@ -191,7 +216,7 @@ class MainServerTests(unittest.TestCase):
                                          "character catalog lookup unavailable: chara_id=2147483647")
                         self.assertNotIn("private-session", logs.output[0])
                         self.assertNotIn("private-device", logs.output[0])
-                        self.assertNotIn("[1,2147483647,2]", logs.output[0])
+                        self.assertNotIn("[32000,2147483647,2]", logs.output[0])
                         with self.assertLogs(level="WARNING") as logs:
                             missing = self.signed_request(server, service.CHARACTER_LIST_PATH, {
                                 **query, "chara_id_list": "[-2147483648]"})

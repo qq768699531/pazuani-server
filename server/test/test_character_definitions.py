@@ -348,6 +348,24 @@ class CharacterDefinitionTests(unittest.TestCase):
                     LookupError, f"chara_id={identifier}$"):
                 service.character_list({"chara_id_list": json.dumps([identifier])}, characters)
 
+    def test_story_character_does_not_override_explicit_catalog(self):
+        characters = {32000: {"name": "Explicit", "model_id": 28, "rarity": 2}}
+        self.assertEqual(service.character_list(
+            {"chara_id_list": "[32000]"}, characters, story_characters=service.load_story_character()),
+            {"nameList": ["Explicit"], "modelIdList": [28], "rarityList": [2]})
+
+    def test_story_character_rejects_model_not_in_resource_manifest(self):
+        original_read = Path.read_text
+
+        def read(path, *args, **kwargs):
+            if path.name == "32000.json":
+                return json.dumps({"id": 32000, "name": "NPC", "model_id": 2147483647, "rarity": 0})
+            return original_read(path, *args, **kwargs)
+
+        with mock.patch.object(Path, "read_text", autospec=True, side_effect=read):
+            with self.assertRaisesRegex(ValueError, "invalid story character definition"):
+                service.load_story_character()
+
     def test_shared_skill_references_stay_independent_from_records_and_other_characters(self):
         documents = records([definition(), definition(73, 28, 1)])
         shared = documents[1][0]["skill_ids"]
