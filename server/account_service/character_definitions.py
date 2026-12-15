@@ -57,7 +57,7 @@ def _parameters(source):
             or any(not isinstance(source[key], str) for key in PARAM_STRINGS)
             or not source["em_name"].strip() or type(source["has_description"]) is not bool):
         raise ValueError("incomplete character identity")
-    param = copy.deepcopy(source)
+    param = dict(source)
     for key in PARAM_INTS | PARAM_LONGS:
         limit = 2 ** 63 if key in PARAM_LONGS else 2 ** 31
         if type(param[key]) is not int or not -limit <= param[key] < limit:
@@ -69,6 +69,8 @@ def _parameters(source):
         param[key] = float(param[key])
     character_detail._parameters(
         param["em_spat"], character_detail.SPECIAL_STRINGS, character_detail.SPECIAL_INTS)
+    # Validated skill fields are scalar; isolate each object without recursive copying.
+    param["em_spat"] = dict(param["em_spat"])
     for key in SKILLS:
         skill = param[key]
         required_skill = character_detail.SKILL_STRINGS | SKILL_IDENTIFIERS
@@ -79,6 +81,7 @@ def _parameters(source):
         character_detail._parameters(
             skill, character_detail.SKILL_STRINGS, character_detail.SKILL_INTS,
             character_detail.SKILL_NUMBERS)
+        param[key] = dict(skill)
     return param
 
 
@@ -118,7 +121,7 @@ def parse(rows, parameters, skills, effects, stars, collections):
                 or not isinstance(character_parameters["skill_ids"], dict)
                 or set(character_parameters["skill_ids"]) != {"em_spat", *SKILLS}):
             raise ValueError("invalid character parameter definition")
-        param = copy.deepcopy(character_parameters["param"])
+        param = dict(character_parameters["param"])
         if set(param) & {"em_spat", *SKILLS}:
             raise ValueError("skill definitions must be separate")
         for field, skill_id in character_parameters["skill_ids"].items():
@@ -130,7 +133,7 @@ def parse(rows, parameters, skills, effects, stars, collections):
             if skill["kind"] != kind:
                 raise ValueError(f"character skill kind mismatch: character_id={row['id']} "
                                  f"field={field} skill_id={skill_id}")
-            param[field] = copy.deepcopy(skill["param"])
+            param[field] = skill["param"]
         param = _parameters(param)
         if (param["em_id"] != row["id"] or param["model_id"] != row["model_id"]
                 or param["rarity_id"] != row["rarity"] or param["em_name"] != row["name"]):
@@ -145,9 +148,9 @@ def parse(rows, parameters, skills, effects, stars, collections):
                 or any(not _integer(awake[field]) for field in awake_fields)
                 or type(awake["lv_max"]) is not bool or awake["awake_model_id"] != row["awake_model_id"]):
             raise ValueError("invalid awake parameters")
-        catalog[row["id"]] = {**copy.deepcopy(row), "param": param,
+        catalog[row["id"]] = {**row, "param": param,
                               "collection_no": collection["collection_no"],
-                              "awake_param": copy.deepcopy(awake),
+                              "awake_param": dict(awake),
                               "star_level": rarity["star_level"]}
         numbers.add(collection["collection_no"])
     return catalog
