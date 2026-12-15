@@ -530,6 +530,37 @@ class AccountHandler(BaseHTTPRequestHandler):
                     self.respond(404, {"error": "character detail unavailable"})
                     return
                 logging.warning("Character details use synthetic test data")
+            elif self.path in (service.CHARACTER_SETTING_GET_PATH, service.CHARACTER_SETTING_UPDATE_PATH):
+                update = self.path == service.CHARACTER_SETTING_UPDATE_PATH
+                args = service.character_setting_request(payload, self.server.character_catalog, update=update)
+                user_id = args[0]
+                if database.supported_character(self.server.db, user_id) is None:
+                    self.error_reason = "save_missing_or_tutorial_state_unsupported"
+                    self.respond(409, {"error": "save unavailable"})
+                    return
+                if not self.server.character_inventory_enabled:
+                    self.respond(503, {"error": "character inventory test not enabled"})
+                    return
+                if update:
+                    if not database.update_character_settings(self.server.db, *args):
+                        self.error_reason = "starter_character_instance_unavailable"
+                        self.respond(409, {"error": "starter character unavailable"})
+                        return
+                    data = None
+                else:
+                    row = database.read_character_settings(self.server.db, *args)
+                    if row is None or not row[1] or not row[2]:
+                        self.error_reason = "starter_character_instance_unavailable"
+                        self.respond(409, {"error": "starter character unavailable"})
+                        return
+                    character_id, serial_no = args[1:]
+                    is_restaurant = row[0] == character_id and serial_no == 0
+                    data = {
+                        "auto_sell": bool(row[4]), "auto_awake": bool(row[5]),
+                        "is_high_resolution": bool(row[6]), "is_own": bool(row[3]),
+                        "is_restaurant": is_restaurant,
+                        "manpuku_rate": float(row[7]) if is_restaurant else 0.0,
+                    }
             elif self.path == service.CHARACTER_COLLECTION_PATH:
                 user_id = service.parse_user_id(payload)
                 character_id = database.supported_character(self.server.db, user_id)

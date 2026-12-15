@@ -586,6 +586,26 @@ def restaurant_transaction(path, *, write=False):
 def initialize_character_inventory(path):
     with connect(path) as connection:
         connection.executescript(_sql("initialize_character_inventory_01"))
+        connection.execute(_sql("initialize_character_settings"))
+
+
+def read_character_settings(path, user_id, character_id, serial_no):
+    with connect(path) as connection:
+        return connection.execute(
+            _sql("read_character_settings"),
+            (character_id, serial_no, character_id, user_id),
+        ).fetchone()
+
+
+def update_character_settings(path, user_id, character_id, auto_sell, auto_awake):
+    with _write_transaction(path) as connection:
+        row = connection.execute(_sql("read_character_settings"),
+                                 (character_id, 0, character_id, user_id)).fetchone()
+        if row is None or not row[1] or not row[2]:
+            return False
+        connection.execute(_sql("update_character_settings"),
+                           (user_id, character_id, int(auto_sell), int(auto_awake)))
+        return True
 
 
 class CharacterInventoryTransaction(InventoryTransaction, RecoveryTransaction):
@@ -1040,7 +1060,7 @@ def create_save(db, user_id, character_id):
 def delete_save(db, user_id):
     tables = (
         "mail_rewards", "player_mail", "character_formation_slots", "character_formation_tables",
-        "character_formation", "character_inventory_initializations", "character_instances",
+        "character_formation", "character_inventory_initializations", "character_instances", "character_settings",
         "player_preferences", "player_wallets", "player_recovery", "gacha_draws",
         "evolution_items", "story_gift_claims", "restaurant_state", "tutorial_pending",
         "tutorial_completed", "tutorial_topics", "story_played", "player_items", "tutorial_bp",
