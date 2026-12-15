@@ -1,4 +1,5 @@
 import json
+import io
 import unittest
 from email.message import Message
 from types import SimpleNamespace
@@ -22,7 +23,11 @@ class MyPageDiagnosticsTests(unittest.TestCase):
         handler.request_body = b"body"
         handler.server = SimpleNamespace(db=mock.sentinel.db, original_config=(None, None, None))
         handler.signed_protocol_available = mock.Mock(return_value=True)
-        handler.respond = mock.Mock()
+        handler.send_response = mock.Mock()
+        handler.send_header = mock.Mock()
+        handler.end_headers = mock.Mock()
+        handler.wfile = io.BytesIO()
+        handler.respond = mock.Mock(wraps=handler.respond)
         handler.original_response = mock.Mock()
         payload = {"user_id": "example-user", "session_id": "example-session", "device_id": "example-device"}
         with (mock.patch.object(app.wire_protocol, "decode_signed_form", return_value=payload),
@@ -44,7 +49,7 @@ class MyPageDiagnosticsTests(unittest.TestCase):
         for exists, reason in ((False, "save_missing"), (True, "tutorial_state_unsupported")):
             handler, logs = self.request(character=None, save_exists=exists)
             handler.respond.assert_called_once_with(409, {"error": "tutorial state unavailable"})
-            self.assertIn("MY_PAGE unavailable reason=" + reason, logs[0])
+            self.assertEqual(json.loads(logs[0].split("details=", 1)[1])["reason_code"], reason)
 
     def test_persisted_state_conflicts_log_only_reason_codes(self):
         cases = (
@@ -60,7 +65,7 @@ class MyPageDiagnosticsTests(unittest.TestCase):
              "recovery_policy_mismatch"),
             (recovery.RecoveryConflict("private-error-marker", reason="recovery_clock_invalid"),
              "recovery_clock_invalid"),
-            (LookupError("private-error-marker"), "home_data_unavailable"),
+            (LookupError("private-error-marker"), None),
         )
         for error, reason in cases:
             with self.subTest(reason=reason):
@@ -68,15 +73,17 @@ class MyPageDiagnosticsTests(unittest.TestCase):
                 handler.respond.assert_called_once_with(
                     409, {"error": "persisted home state unavailable"})
                 self.assertEqual(len(logs), 1)
-                self.assertTrue(logs[0].endswith("MY_PAGE unavailable reason=" + reason))
+                details = json.loads(logs[0].split("details=", 1)[1])
+                self.assertEqual(details.get("reason_code"), reason)
+                self.assertIn("exception", details)
 
     def test_range_and_disappearing_save_are_diagnosable_without_values(self):
         handler, logs = self.request(error=OverflowError("private-error-marker"))
         handler.respond.assert_called_once_with(409, {"error": "home state exceeds client range"})
-        self.assertIn("reason=client_integer_range_exceeded", logs[0])
+        self.assertEqual(json.loads(logs[0].split("details=", 1)[1])["exception"]["type"], "OverflowError")
         handler, logs = self.request()
         handler.respond.assert_called_once_with(409, {"error": "save unavailable"})
-        self.assertIn("reason=save_unavailable", logs[0])
+        self.assertEqual(json.loads(logs[0].split("details=", 1)[1])["reason_code"], "save_unavailable")
 
     def test_real_formation_failure_logs_safe_context_and_all_field_issues(self):
         character = inventory_tests.CharacterInventoryTests.character(41, 9)
@@ -90,10 +97,10 @@ class MyPageDiagnosticsTests(unittest.TestCase):
         handler, logs = self.request(error=caught.exception)
         handler.respond.assert_called_once_with(409, {"error": "persisted home state unavailable"})
         self.assertEqual(len(logs), 1)
-        self.assertIn("reason=formation_character_not_cloneable details=", logs[0])
-        details = json.loads(logs[0].split(" details=", 1)[1])
-        self.assertEqual(details, {"caller": "AccountHandler.signed_protocol_post -> home_state.mypage",
-                                   **caught.exception.diagnostics})
+        record = json.loads(logs[0].split("details=", 1)[1])
+        self.assertEqual(record["reason_code"], "formation_character_not_cloneable")
+        details = record["formation"]
+        self.assertEqual(details, caught.exception.diagnostics)
         self.assertEqual(details["instance_identity"]["serial_no"], {"actual_type": "string"})
         self.assertEqual(details["definition_identity"]["book_no"], 18)
         self.assertEqual([(issue["field"], issue["actual"]) for issue in details["issues"]],

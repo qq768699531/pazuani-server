@@ -1,11 +1,75 @@
 import json
+import io
 import unittest
+from email.message import Message
 from types import SimpleNamespace
+from unittest import mock
 
 import app
+import resource_catalog
 
 
 class RequestLoggingTests(unittest.TestCase):
+    def test_resource_query_rejection_identifies_reason_without_query_value(self):
+        target = "/~app03/AssetBundles/v63000/Android/Event/example.assetbundle"
+        handler = object.__new__(resource_catalog.ResourceHandler)
+        handler.server = SimpleNamespace(
+            resource_catalog=SimpleNamespace(files={target: object()}, manifests={}))
+        handler.path = target + "?token=private-query"
+        handler.request_handler = "unmatched"
+        handler.send_response = mock.Mock()
+        handler.send_header = mock.Mock()
+        handler.end_headers = mock.Mock()
+        handler.wfile = io.BytesIO()
+        with self.assertLogs(level="WARNING") as logs:
+            handler.do_GET()
+        handler.send_response.assert_called_once_with(400)
+        details = json.loads(logs.records[0].getMessage().split("details=", 1)[1])
+        self.assertEqual((details["handler"], details["reason_code"]),
+                         ("resource", "resource_query_not_allowed"))
+        self.assertNotIn("private-query", logs.output[0])
+
+    def test_bad_form_logs_specific_header_constraint_without_request_values(self):
+        handler = object.__new__(app.AccountHandler)
+        handler.path = app.service.ADV_PART_PATH
+        handler.request_handler = "signed_protocol"
+        handler.server = SimpleNamespace()
+        handler.headers = Message()
+        handler.headers["Content-Length"] = "4"
+        handler.headers["Content-Type"] = "private-content-type"
+        handler.request_body = b"body"
+        handler.signed_protocol_available = mock.Mock(return_value=True)
+        handler.send_response = mock.Mock()
+        handler.send_header = mock.Mock()
+        handler.end_headers = mock.Mock()
+        handler.wfile = io.BytesIO()
+        with self.assertLogs(level="WARNING") as logs:
+            handler.signed_protocol_post()
+        handler.send_response.assert_called_once_with(400)
+        details = json.loads(logs.records[0].getMessage().split("details=", 1)[1])
+        self.assertEqual(details["exception"]["message"],
+                         "Content-Type must be application/x-www-form-urlencoded")
+        self.assertNotIn("private-content-type", logs.output[0])
+
+    def test_unexpected_error_is_logged_once_and_still_propagates(self):
+        handler = object.__new__(app.AccountHandler)
+        handler.server = SimpleNamespace()
+        error = RuntimeError("private-error-marker")
+        with (mock.patch.object(app.BaseHTTPRequestHandler, "handle_one_request", side_effect=error),
+              self.assertLogs(level="WARNING") as logs):
+            try:
+                handler.handle_one_request()
+            except RuntimeError as caught:
+                self.assertIs(caught, error)
+                app.AccountServer.handle_error(None, None, None)
+            else:
+                self.fail("unexpected exception was swallowed")
+        self.assertEqual(len(logs.records), 1)
+        details = json.loads(logs.records[0].getMessage().split("details=", 1)[1])
+        self.assertEqual(details["exception"]["type"], "RuntimeError")
+        self.assertTrue(details["exception"]["frames"])
+        self.assertNotIn("private-error-marker", logs.output[0])
+
     def test_preserves_complete_targets_without_starting_server(self):
         resource = "/~app03/AssetBundles/v63000/Android/Message/example.bin"
         targets = (

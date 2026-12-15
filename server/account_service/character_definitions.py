@@ -233,7 +233,7 @@ def provisional_records(identities):
 
 def stock_character(catalog, character_id, serial_no=0):
     if catalog is None or character_id not in catalog or "param" not in catalog[character_id]:
-        raise LookupError("complete character definition unavailable")
+        raise LookupError(f"complete character definition unavailable: character_id={character_id}")
     if not _integer(serial_no):
         raise ValueError("invalid character serial number")
     param = copy.deepcopy(catalog[character_id]["param"])
