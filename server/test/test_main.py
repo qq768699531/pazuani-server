@@ -1,3 +1,5 @@
+import base64
+import json
 import logging
 import sys
 import tempfile
@@ -6,16 +8,22 @@ from email.message import Message
 from pathlib import Path
 from types import SimpleNamespace
 from unittest import mock
+from urllib.parse import urlencode
 
 SERVER_DIR = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(SERVER_DIR / "account_service"))
 
 import app
+import character_inventory
+import database
 import main as server_main
+import service
+import wire_protocol
 
 
 class MainServerTests(unittest.TestCase):
     def setUp(self):
+        self.characters = {identifier: {"param": {}} for identifier in (1, 2, 3)}
         patcher = mock.patch.object(logging.getLogger(), "addHandler")
         patcher.start()
         self.addCleanup(patcher.stop)
@@ -46,7 +54,7 @@ class MainServerTests(unittest.TestCase):
                   mock.patch.object(server_main, "ResourceCatalog") as catalog,
                   mock.patch.object(server_main.logging, "basicConfig"),
                   mock.patch.object(server_main.service, "load_config", return_value=()),
-                  mock.patch.object(server_main.service, "load_character_catalog", return_value=None),
+                  mock.patch.object(server_main.service, "load_character_catalog", return_value=self.characters),
                   mock.patch.object(server_main.story_gifts, "load_catalog", return_value={})):
                 server_main.main(runtime)
             self.assertEqual(create.call_args.args[0], ("127.0.0.1", 53184))
@@ -62,7 +70,7 @@ class MainServerTests(unittest.TestCase):
             server_dir.mkdir()
             with (mock.patch.object(server_main, "SERVER_DIR", server_dir),
                   mock.patch.object(app, "AccountServer") as create,
-                  mock.patch.object(server_main.service, "load_character_catalog", return_value=None)):
+                  mock.patch.object(server_main.service, "load_character_catalog", return_value=self.characters)):
                 server_main.main()
             self.assertEqual(create.call_args.args[1],
                              str(server_dir.parent / "runtime" / "resource-candidate-53184.sqlite"))
@@ -94,11 +102,106 @@ class MainServerTests(unittest.TestCase):
                   mock.patch.object(server_main.logging, "getLogger") as get_logger,
                   mock.patch.object(server_main.logging, "StreamHandler") as stream,
                   mock.patch.object(server_main.service, "load_config", return_value=()),
-                  mock.patch.object(server_main.service, "load_character_catalog", return_value=None),
+                  mock.patch.object(server_main.service, "load_character_catalog", return_value=self.characters),
                   mock.patch.object(server_main.story_gifts, "load_catalog", return_value={})):
                 server_main.main(directory)
             stream.assert_called_once_with(server_main.sys.stdout)
             get_logger.return_value.addHandler.assert_called_once_with(stream.return_value)
+
+    @staticmethod
+    def signed_request(server, path, payload, invalid_signature=False):
+        handler = object.__new__(app.AccountHandler)
+        handler.server = server
+        handler.path = path
+        cipher, signature, _ = server.original_config
+        plaintext = json.dumps(payload, separators=(",", ":"))
+        encrypted = base64.b64encode(wire_protocol.transform(plaintext.encode(), cipher)).decode()
+        signed = "invalid" if invalid_signature else wire_protocol.sign(plaintext, signature)
+        handler.request_body = urlencode({"data": encrypted, "signature": signed}).encode()
+        handler.headers = Message()
+        handler.headers["Content-Type"] = "application/x-www-form-urlencoded"
+        handler.headers["Content-Length"] = str(len(handler.request_body))
+        handler.receive_body = mock.Mock()
+        handler.signed_protocol_available = mock.Mock(return_value=True)
+        handler.original_response = mock.Mock()
+        handler.respond = mock.Mock()
+        handler.do_POST()
+        return handler
+
+    def test_default_entry_creates_selected_inventory_through_signed_handler_offline(self):
+        with tempfile.TemporaryDirectory() as directory:
+            runtime = Path(directory)
+            (runtime / "original-cipher.key").write_bytes(b"offline-test-cipher")
+            (runtime / "original-signature.key").write_bytes(b"offline-test-signature")
+
+            def exercise(server):
+                self.assertEqual(len(server.character_catalog), 7547)
+                for selection, character_id in enumerate((1, 2, 3)):
+                    payload = {"user_id": f"00{selection}", "session_id": "test",
+                               "device_id": "test", "character_id": selection, "inviteCode": ""}
+                    invalid = self.signed_request(server, service.SAVE_CREATE_PATH, payload, True)
+                    invalid.respond.assert_called_once_with(400, {"error": "invalid request"})
+                    self.assertFalse(database.save_exists(server.db, payload["user_id"]))
+                    for device in ("test", "different-device"):
+                        created = self.signed_request(
+                            server, service.SAVE_CREATE_PATH, {**payload, "device_id": device})
+                        created.respond.assert_not_called()
+                        encoded = created.original_response.call_args.args[0]
+                        decoded = wire_protocol.transform(base64.b64decode(encoded),
+                                                          server.original_config[0]).decode()
+                        self.assertEqual(json.loads(decoded.split("\n", 2)[2]), {})
+                    self.assertEqual(database.starter_selection(server.db, payload["user_id"]), selection)
+                    self.assertEqual(database.tutorial_character(server.db, payload["user_id"]), character_id)
+                    stock = character_inventory.stock(
+                        server.db, payload["user_id"], server.character_catalog)["stock_array"]
+                    self.assertEqual([row["char_id"] for row in stock], [character_id])
+                    self.assertEqual(stock[0]["param"], server.character_catalog[character_id]["param"])
+                    equipment = character_inventory.equip_data(
+                        server.db, payload["user_id"], server.character_catalog)["equipData"]
+                    self.assertEqual([row["char_id"] for row in equipment["tbl_list"][0]["charaList"]],
+                                     [character_id, -1, -1, -1, -1])
+                    battle = service.tutorial_battle(server.db, {**payload, "cam_mode": False},
+                                                     server.character_catalog)
+                    self.assertEqual(battle["friendChara"]["char_id"], character_id)
+                    replay = service.tutorial_replay(
+                        {**payload, "select_chara_no": (selection + 1) % 3},
+                        server.character_catalog, server.tutorial_definitions)
+                    self.assertEqual(replay["firstTeamList"], [((selection + 1) % 3) + 1])
+                    self.assertEqual(database.tutorial_character(server.db, payload["user_id"]), character_id)
+                    conflict = self.signed_request(
+                        server, service.SAVE_CREATE_PATH, {**payload, "character_id": (selection + 1) % 3})
+                    conflict.respond.assert_called_once_with(409, {"error": "character inventory conflict"})
+                for selection in (True, -1, 3):
+                    rejected = self.signed_request(server, service.SAVE_CREATE_PATH, {
+                        "user_id": "invalid", "character_id": selection, "inviteCode": ""})
+                    rejected.respond.assert_called_once_with(400, {"error": "invalid request"})
+                    self.assertFalse(database.save_exists(server.db, "invalid"))
+                for path, extra, status, error in (
+                    (service.ADV_PART_PATH, {"adv_part_id": 1, "area_id": -1},
+                     503, "character or tutorial definition unavailable"),
+                    (service.ADV_PLAY_FLAG_PATH, {"adv_part_id": 1, "event_type": 1},
+                     404, "not found"),
+                ):
+                    unavailable = self.signed_request(server, path, {
+                        "user_id": "000", "session_id": "test", "device_id": "test", **extra})
+                    unavailable.respond.assert_called_once_with(status, {"error": error})
+
+            with (mock.patch.object(app, "signed_protocol_address", return_value=True),
+                  mock.patch.object(app.ThreadingHTTPServer, "__init__", return_value=None),
+                  mock.patch.object(app.AccountServer, "serve_forever", autospec=True,
+                                    side_effect=exercise) as serve,
+                  mock.patch.object(app.AccountServer, "server_close")):
+                server_main.main(runtime)
+            serve.assert_called_once()
+
+    def test_default_mapping_requires_its_referenced_characters(self):
+        with tempfile.TemporaryDirectory() as directory:
+            with (mock.patch.object(app, "AccountServer") as create,
+                  mock.patch.object(server_main.service, "load_character_catalog",
+                                    return_value={1: {"param": {}}})):
+                with self.assertRaisesRegex(ValueError, "invalid tutorial selection mapping"):
+                    server_main.main(directory)
+            create.assert_not_called()
 
     def test_launcher_creates_database_without_external_resource_or_key_files(self):
         with tempfile.TemporaryDirectory() as directory:

@@ -71,6 +71,11 @@ def main(runtime=None, port=SERVER_PORT, character_catalog_path=None,
         logging.warning("Using bundled provisional character definitions; original roster and "
                         "skill mappings are unverified. Resource IDs also serve as local character IDs.")
     characters = service.load_character_catalog(character_catalog_path)
+    if tutorial_catalog_path is None:
+        tutorial_catalog_path = tutorial_catalog.DEFAULT_CATALOG
+        logging.warning("Using bundled provisional tutorial selections; these are not original "
+                        "starter mappings. Tutorial story definitions remain unavailable.")
+    tutorials = tutorial_catalog.load(tutorial_catalog_path, characters)
     private = runtime / "private"
     diagnostic_path = private / "requests.jsonl" if (private / "enable-diagnostics").is_file() else None
     if diagnostic_path is not None and not diagnostic_path.is_file():
@@ -87,7 +92,7 @@ def main(runtime=None, port=SERVER_PORT, character_catalog_path=None,
         story_gift_catalog=story_gifts.load_catalog(story_gift_path),
         restaurant_sample_rules=True, character_inventory_enabled=True,
         recovery_rules=recovery_rules,
-        tutorial_definitions=tutorial_catalog.load(tutorial_catalog_path, characters),
+        tutorial_definitions=tutorials,
         diagnostic_path=diagnostic_path,
         collection_user_path=collection_user_path if collection_user_path.is_file() else None,
     )
