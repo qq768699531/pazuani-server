@@ -6,8 +6,14 @@ import math
 from pathlib import Path
 
 import character_detail
+import skill_definitions
 
 
+DEFAULT_CATALOG = Path(__file__).with_name("character_catalog")
+DEFAULT_TEMPLATE = Path(__file__).with_name("character_template.json")
+CATALOG_FILES = ("characters.json", "character_parameters.json", "skills.json",
+                 "skill_effects.json", "stars.json", "collections.json")
+LIBRARY_FILES = ("skills.json", "skill_effects.json", "stars.json")
 PARAM_IDENTIFIERS = frozenset((
     "em_id", "rarity_id", "named", "model_id", "em_attribute", "em_race", "em_crest",
     "em_darumadroprateid", "em_itemdroprateid", "em_shadow", "atk_effect", "book_no", "em_maxlv",
@@ -88,10 +94,9 @@ def _index(rows, key, kind):
 
 
 def parse(rows, parameters, skills, effects, stars, collections):
+    skills = skill_definitions.parse(skills, effects)
     characters = _index(rows, "id", "character")
     parameters = _index(parameters, "id", "character parameters")
-    skills = _index(skills, "id", "skill")
-    effects = _index(effects, "id", "skill effect")
     stars = _index(stars, "rarity_id", "rarity")
     collections = _index(collections, "id", "collection")
     if set(characters) != set(parameters) or set(characters) != set(collections):
@@ -122,29 +127,10 @@ def parse(rows, parameters, skills, effects, stars, collections):
                                  f"field={field} skill_id={skill_id!r}")
             skill = skills[skill_id]
             kind = "special" if field == "em_spat" else "skill"
-            if (set(skill) != {"id", "kind", "name", "description", "effect_id"}
-                    or skill["kind"] != kind or not isinstance(skill["name"], str)
-                    or not isinstance(skill["description"], str)):
-                raise ValueError(f"invalid skill definition: character_id={row['id']} "
+            if skill["kind"] != kind:
+                raise ValueError(f"character skill kind mismatch: character_id={row['id']} "
                                  f"field={field} skill_id={skill_id}")
-            if not _integer(skill["effect_id"]) or skill["effect_id"] not in effects:
-                raise ValueError(f"skill effect association unavailable: character_id={row['id']} "
-                                 f"field={field} skill_id={skill_id} effect_id={skill['effect_id']!r}")
-            effect = effects[skill["effect_id"]]
-            if (set(effect) != {"id", "kind", "param"} or effect["kind"] != kind
-                    or not isinstance(effect["param"], dict)):
-                raise ValueError(f"invalid skill effect definition: character_id={row['id']} "
-                                 f"field={field} skill_id={skill_id} effect_id={skill['effect_id']}")
-            expected_effect = (character_detail.SPECIAL_INTS if kind == "special" else
-                               character_detail.SKILL_INTS | character_detail.SKILL_NUMBERS)
-            if set(effect["param"]) != expected_effect:
-                raise ValueError(f"invalid skill effect parameters: character_id={row['id']} "
-                                 f"field={field} skill_id={skill_id} effect_id={skill['effect_id']}")
-            param[field] = copy.deepcopy(effect["param"])
-            if kind == "special":
-                param[field].update({"em_spatname": skill["name"], "em_spatinst": skill["description"]})
-            else:
-                param[field].update({"em_cnatname": skill["name"], "em_cnatinst": skill["description"]})
+            param[field] = copy.deepcopy(skill["param"])
         param = _parameters(param)
         if (param["em_id"] != row["id"] or param["model_id"] != row["model_id"]
                 or param["rarity_id"] != row["rarity"] or param["em_name"] != row["name"]):
@@ -167,13 +153,79 @@ def parse(rows, parameters, skills, effects, stars, collections):
     return catalog
 
 
-def load(path):
-    if not path:
-        return None
+def read_records(path):
     directory = Path(path)
-    names = ("characters.json", "character_parameters.json", "skills.json", "skill_effects.json",
-             "stars.json", "collections.json")
-    return parse(*(json.loads(directory.joinpath(name).read_text(encoding="utf-8")) for name in names))
+    if directory.joinpath("characters.json").exists():
+        if directory.joinpath("characters").exists():
+            raise ValueError("ambiguous character catalog formats")
+        return tuple(json.loads(directory.joinpath(name).read_text(encoding="utf-8"))
+                     for name in CATALOG_FILES)
+    libraries = [json.loads(directory.joinpath(name).read_text(encoding="utf-8"))
+                 for name in LIBRARY_FILES]
+    skill_definitions.parse(*libraries[:2])
+    rows, parameters, collections = [], [], []
+    for path in sorted(directory.joinpath("characters").glob("*.json")):
+        if (not path.stem.isascii() or not path.stem.isdecimal()
+                or not _integer(int(path.stem)) or path.stem != str(int(path.stem))):
+            raise ValueError(f"invalid character definition filename: {path.name}")
+        record = json.loads(path.read_text(encoding="utf-8"))
+        if (not isinstance(record, dict) or set(record) != {"character", "parameters", "collection"}
+                or any(not isinstance(record[key], dict)
+                       or type(record[key].get("id")) is not int
+                       or record[key]["id"] != int(path.stem) for key in record)):
+            raise ValueError(f"conflicting character definition file: {path.name}")
+        rows.append(record["character"])
+        parameters.append(record["parameters"])
+        collections.append(record["collection"])
+    model_path = directory / "model_ids.json"
+    if model_path.exists():
+        models = json.loads(model_path.read_text(encoding="utf-8"))
+        if (not isinstance(models, list) or not models or any(not _integer(model) for model in models)
+                or len(models) != len(set(models)) or len(rows) != len(models)
+                or {row["id"] for row in rows} != set(models)
+                or any(row.get("model_id") != row["id"] for row in rows)):
+            raise ValueError("resource model coverage does not match character definitions")
+    return rows, parameters, *libraries[:2], libraries[2], collections
+
+
+def load(path):
+    return None if not path else parse(*read_records(path))
+
+
+def provisional_records(identities):
+    """Copy local defaults for supplied identities, never enumerate asset or selection IDs.
+
+    Names/models/rarity IDs are caller input. Stars, book order, awakening, stats
+    and skill associations are local defaults, not recovered original mappings.
+    The returned six documents can be persisted and edited independently.
+    """
+    characters = _index(identities, "id", "character")
+    for row in characters.values():
+        if (set(row) != {"id", "name", "model_id", "rarity"}
+                or not isinstance(row["name"], str) or not row["name"].strip()
+                or any(not _integer(row[key]) for key in ("model_id", "rarity"))):
+            raise ValueError("invalid provisional character identity")
+    libraries = [json.loads(DEFAULT_CATALOG.joinpath(name).read_text(encoding="utf-8"))
+                 for name in LIBRARY_FILES[:2]]
+    skill_definitions.parse(*libraries)
+    template = json.loads(DEFAULT_TEMPLATE.read_text(encoding="utf-8"))
+    if (not isinstance(template, dict) or set(template) != {"param", "skill_ids", "awake_param"}
+            or any(not isinstance(value, dict) for value in template.values())):
+        raise ValueError("invalid character template")
+    rows, parameters, stars, collections = [], [], {}, []
+    for number, row in enumerate(characters.values(), 1):
+        rows.append({**copy.deepcopy(row), "awake_model_id": 0})
+        param = copy.deepcopy(template)
+        param["id"] = row["id"]
+        param["param"].update({"em_id": row["id"], "em_name": row["name"],
+                              "model_id": row["model_id"], "rarity_id": row["rarity"],
+                              "book_no": number})
+        parameters.append(param)
+        stars[row["rarity"]] = {"rarity_id": row["rarity"], "star_level": 1}
+        collections.append({"id": row["id"], "collection_no": number})
+    result = rows, parameters, *libraries, list(stars.values()), collections
+    parse(*result)
+    return result
 
 
 def stock_character(catalog, character_id, serial_no=0):

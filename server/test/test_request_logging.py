@@ -12,7 +12,7 @@ class RequestLoggingTests(unittest.TestCase):
             (resource + "?version=1", "resource", 200),
             (resource + ".missing?version=2", "unmatched", 404),
             ("/unknown/path?first=one&second=two", "unmatched", 404),
-            ("/api/v1/battles/" + "a" * 32 + "/result?mode=1", "unmatched", 409),
+            ("/unknown/" + "a" * 32 + "/result?mode=1", "unmatched", 409),
             ("/line\r\nbreak\t%0A?value=one\nnext#fragment", "unmatched", 404),
             ("/" + "a" * 3000 + "?value=end", "unmatched", 404),
         )

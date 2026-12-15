@@ -31,9 +31,6 @@ class WatchServiceTests(unittest.TestCase):
             (server_dir / "main.py").touch()
             private = root / "runtime" / "private"
             private.mkdir(parents=True)
-            diagnostic_marker = private / "enable-diagnostics"
-            (private / "requests.jsonl").touch()
-            (private / "collection-test-user.txt").write_text("test-user", encoding="utf-8")
             observed = {}
 
             def stop_watch(launcher, port, stop_path, log_stream):
@@ -46,44 +43,25 @@ class WatchServiceTests(unittest.TestCase):
                 stop_path.touch()
                 stop_path.unlink()
 
-            for enabled_by_marker in (False, True):
-                if enabled_by_marker:
-                    diagnostic_marker.touch()
-                else:
-                    diagnostic_marker.unlink(missing_ok=True)
-                environment = {
-                    "PAZUANI_STALE_SETTING": "discard",
-                    "PAZUANI_LOCAL_DIAGNOSTIC_LOG": (
-                        "" if enabled_by_marker else str(private / "requests.jsonl")
-                    ),
-                    "PYTHONPATH": "discard",
-                }
-                with (mock.patch.object(watchdog_runner, "SERVER_DIR", server_dir),
-                      mock.patch.object(watchdog_runner, "acquire_singleton"),
-                      mock.patch.object(watchdog_runner, "keep_children_in_job"),
-                      mock.patch.object(watchdog_runner, "watch", side_effect=stop_watch),
-                      mock.patch.object(watchdog_runner.logging, "info") as log_info,
-                      mock.patch.object(watchdog_runner.logging, "getLogger"),
-                      mock.patch.object(watchdog_runner.sys, "argv", ["watchdog_runner.py"]),
-                      mock.patch.dict(os.environ, environment)):
-                    watchdog_runner.main()
-                    log_info.assert_any_call(
-                        "先启动模拟器并确认 adb devices 中设备状态为 device，再执行：adb -s <设备序列号> reverse tcp:53164 tcp:%d",
-                        53184,
-                    )
-                    self.assertNotIn("PAZUANI_STALE_SETTING", os.environ)
-                    self.assertNotIn("PYTHONPATH", os.environ)
-                    self.assertEqual(os.environ["PAZUANI_SERVER_RUNTIME"], str(root / "runtime"))
-                    self.assertEqual(os.environ["PAZUANI_LOCAL_DIAGNOSTIC_LOG"],
-                                     str(private / "requests.jsonl"))
-                    self.assertEqual(os.environ["PAZUANI_COLLECTION_FULL_TEST_USER_FILE"],
-                                     str(private / "collection-test-user.txt"))
+            with (mock.patch.object(watchdog_runner, "SERVER_DIR", server_dir),
+                  mock.patch.object(watchdog_runner, "acquire_singleton"),
+                  mock.patch.object(watchdog_runner, "keep_children_in_job"),
+                  mock.patch.object(watchdog_runner, "watch", side_effect=stop_watch),
+                  mock.patch.object(watchdog_runner.logging, "info") as log_info,
+                  mock.patch.object(watchdog_runner.logging, "getLogger"),
+                  mock.patch.object(watchdog_runner.logging, "basicConfig"),
+                  mock.patch.object(watchdog_runner.sys, "argv", ["watchdog_runner.py"])):
+                watchdog_runner.main()
+                log_info.assert_any_call(
+                    "先启动模拟器并确认 adb devices 中设备状态为 device，再执行：adb -s <设备序列号> reverse tcp:53164 tcp:%d",
+                    53184,
+                )
 
-                self.assertEqual(observed["launcher"], (server_dir / "main.py").resolve())
-                self.assertEqual(observed["port"], 53184)
-                self.assertEqual(observed["stop_path"], private / "service-watcher.stop")
-                self.assertIs(observed["log_stream"], sys.stdout)
-                self.assertTrue((root / "runtime" / "resource-candidate-53184.log").is_file())
+            self.assertEqual(observed["launcher"], (server_dir / "main.py").resolve())
+            self.assertEqual(observed["port"], 53184)
+            self.assertEqual(observed["stop_path"], private / "service-watcher.stop")
+            self.assertIs(observed["log_stream"], sys.stdout)
+            self.assertTrue((root / "runtime" / "resource-candidate-53184.log").is_file())
 
             self.assertTrue((private / "service-watcher.lock").is_file())
             self.assertFalse((private / "service-watcher.stop").exists())
@@ -107,15 +85,22 @@ class WatchServiceTests(unittest.TestCase):
             (watchdog_runner.SERVER_HOST, watchdog_runner.PORT)
         )
 
-    def test_child_receives_watcher_server_url(self):
+    def test_child_uses_the_unified_entry(self):
         child = mock.Mock(pid=10)
         child.poll.return_value = None
         with (mock.patch.object(watchdog_runner, "port_is_free", return_value=True),
               mock.patch.object(watchdog_runner.subprocess, "Popen", return_value=child) as start,
               mock.patch.object(watchdog_runner.time, "sleep")):
             watchdog_runner.start_service(Path("launcher.py"), watchdog_runner.PORT, io.StringIO())
-        self.assertEqual(start.call_args.kwargs["env"]["PAZUANI_SERVER_ROOT_URL"],
-                         watchdog_runner.SERVER_URL.geturl())
+        self.assertEqual(start.call_args.args[0],
+                         [sys.executable, "-B", "-u", str(Path("launcher.py"))])
+        self.assertNotIn("env", start.call_args.kwargs)
+
+    def test_child_rejects_port_different_from_unified_entry(self):
+        with mock.patch.object(watchdog_runner.subprocess, "Popen") as start:
+            with self.assertRaisesRegex(ValueError, "统一监听地址"):
+                watchdog_runner.start_service(Path("launcher.py"), watchdog_runner.PORT + 1, io.StringIO())
+        start.assert_not_called()
 
     def test_move_into_watched_file_is_debounced(self):
         source = watchdog_runner.SERVER_DIR / "main.py"
@@ -376,10 +361,7 @@ watcher.main()
             log.touch()
             stop = private / "service-watcher.stop"
             watcher = server_dir / "watchdog_runner.py"
-            env = {key: value for key, value in os.environ.items()
-                   if not key.startswith("PAZUANI_")}
-            env.update(PAZUANI_SERVER_RUNTIME=str(runtime), PYTHONDONTWRITEBYTECODE="1",
-                       PYTHONIOENCODING="utf-8")
+            env = {**os.environ, "PYTHONIOENCODING": "utf-8"}
             command = [sys.executable, "-B", str(watcher)]
             process = subprocess.Popen(
                 command,
@@ -414,8 +396,8 @@ watcher.main()
 
             try:
                 wait_for_news("ローカル実装")
-                status, _ = request("/api/v1/session")
-                self.assertEqual(status, 401)
+                status, _ = request("/~app03/v63000/request_app_version.php")
+                self.assertEqual(status, 503)
                 status, body = request("/~app03/AssetBundles/v63000/AssetList_android.txt")
                 self.assertEqual(status, 200)
                 self.assertIn(b"UI/sample", body)
@@ -424,7 +406,7 @@ watcher.main()
                 second = subprocess.run(command, cwd=server_dir, env=env, capture_output=True, timeout=10)
                 self.assertNotEqual(second.returncode, 0)
                 self.assertRegex(second.stderr.decode("utf-8", errors="replace"), r"(PermissionError|OSError)")
-                self.assertEqual(request("/api/v1/session")[0], 401)
+                self.assertEqual(request("/~app03/v63000/request_app_version.php")[0], 503)
 
                 app_source = server_dir / "account_service" / "app.py"
                 app_source.write_text(
@@ -445,7 +427,7 @@ watcher.main()
                 )
                 wait_for_news("隔离更新")
                 self.assertGreaterEqual(read_log().count("Server listening"), 3)
-                self.assertEqual(request("/api/v1/session")[0], 401)
+                self.assertEqual(request("/~app03/v63000/request_app_version.php")[0], 503)
 
                 main_source = server_dir / "main.py"
                 main_source.write_text(
@@ -458,7 +440,7 @@ watcher.main()
                         self.fail(f"统一入口重载时看门狗退出: {process.stdout.read()!r}")
                     time.sleep(0.1)
                 self.assertGreaterEqual(read_log().count("Server listening"), 4)
-                self.assertEqual(request("/api/v1/session")[0], 401)
+                self.assertEqual(request("/~app03/v63000/request_app_version.php")[0], 503)
 
                 stop.touch()
                 output, _ = process.communicate(timeout=15)

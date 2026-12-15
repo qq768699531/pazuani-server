@@ -16,18 +16,17 @@ class NewsRouteTests(unittest.TestCase):
             send_header=mock.Mock(),
             end_headers=mock.Mock(),
             respond=mock.Mock(),
-            session_request=mock.Mock(),
             wfile=io.BytesIO(),
         )
 
-    def test_news_and_session_use_same_handler(self):
+    def test_news_and_unknown_route_use_same_handler(self):
         handler = self.handler("/news?id=17")
         app.AccountHandler.do_GET(handler)
         handler.send_response.assert_called_once_with(200)
         self.assertIn("ローカル実装".encode(), handler.wfile.getvalue())
-        handler.path = "/api/v1/session"
+        handler.path = "/unknown"
         app.AccountHandler.do_GET(handler)
-        handler.session_request.assert_called_once_with(False)
+        handler.respond.assert_called_once_with(404, {"error": "not found"})
 
     def test_news_retains_access_restrictions(self):
         for enabled, access, status in ((False, None, 404), (True, 403, 403)):

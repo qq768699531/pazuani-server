@@ -1,22 +1,19 @@
 """组合启动账号、新闻、资源和游戏接口。"""
 
 import logging
-import os
 import sys
 from pathlib import Path
-from urllib.parse import urlsplit
 
 SERVER_DIR = Path(__file__).resolve().parent
 sys.path.insert(0, str(SERVER_DIR / "account_service"))
 
 import app
-import game_state
-import recovery
+import character_definitions
 import service
 import story_gifts
+import tutorial_catalog
 from resource_catalog import ResourceCatalog, ResourceHandler
-from config import game_origins
-from server_address import SERVER_URL
+from server_address import SERVER_HOST, SERVER_PORT, SERVER_URL
 
 
 class ServerHandler(ResourceHandler):
@@ -31,14 +28,11 @@ class ServerHandler(ResourceHandler):
         return super().loopback_access(allow_adb_reverse)
 
 
-def main():
-    runtime = Path(os.environ["PAZUANI_SERVER_RUNTIME"]).resolve()
+def main(runtime=None, port=SERVER_PORT, character_catalog_path=None,
+         tutorial_catalog_path=None, story_gift_path=None, recovery_rules=None):
+    runtime = Path(runtime if runtime is not None else SERVER_DIR.parent / "runtime").resolve()
     runtime.mkdir(parents=True, exist_ok=True)
-    port = int(os.environ["PAZUANI_SERVER_PORT"])
-    server_url = urlsplit(os.environ.get("PAZUANI_SERVER_ROOT_URL", SERVER_URL.geturl()))
-    server_host = server_url.hostname
-    if server_host is None:
-        raise ValueError("服务器 URL 必须包含主机")
+    server_host = SERVER_HOST
     logging.basicConfig(
         filename=runtime / f"resource-candidate-{port}.log",
         encoding="utf-8", level=logging.INFO, format="%(levelname)s: %(message)s",
@@ -70,33 +64,32 @@ def main():
     signature_key = runtime / "original-signature.key"
     if cipher_key.exists() != signature_key.exists():
         raise FileNotFoundError("both original protocol key files must be present together")
-    service_config = dict(os.environ)
-    for name in (
-        "PAZUANI_ORIGINAL_CIPHER_KEY_FILE",
-        "PAZUANI_ORIGINAL_SIGNATURE_KEY_FILE",
-        "PAZUANI_ORIGINAL_APP_VERSION",
-    ):
-        service_config.pop(name, None)
-    if cipher_key.exists():
-        service_config.update({
-            "PAZUANI_ORIGINAL_CIPHER_KEY_FILE": str(cipher_key),
-            "PAZUANI_ORIGINAL_SIGNATURE_KEY_FILE": str(signature_key),
-            "PAZUANI_ORIGINAL_APP_VERSION": "63000",
-        })
+    original_config = service.load_config(cipher_key, signature_key, 63000) if cipher_key.exists() else None
     db = runtime / f"resource-candidate-{port}.sqlite"
-    seed_path = runtime / "game-seed.json"
-    seed = game_state.load_seed(seed_path) if seed_path.is_file() else None
+    if character_catalog_path is None:
+        character_catalog_path = character_definitions.DEFAULT_CATALOG
+        logging.warning("Using bundled provisional character definitions; original roster and "
+                        "skill mappings are unverified. Resource IDs also serve as local character IDs.")
+    characters = service.load_character_catalog(character_catalog_path)
+    private = runtime / "private"
+    diagnostic_path = private / "requests.jsonl" if (private / "enable-diagnostics").is_file() else None
+    if diagnostic_path is not None and not diagnostic_path.is_file():
+        raise FileNotFoundError("诊断日志文件不存在，未启动服务。")
+    collection_user_path = private / "collection-test-user.txt"
     signed_protocol_address = app.signed_protocol_address
     app.signed_protocol_address = lambda address: address == (server_host, port)
     server = app.AccountServer(
-        (server_host, port), str(db), game_origins(os.environ), seed,
-        service.load_config(service_config),
+        (server_host, port), str(db),
+        original_config=original_config,
         signed_protocol_enabled=True,
-        character_catalog=service.load_character_catalog(os.environ.get("PAZUANI_CHARACTER_CATALOG")),
+        character_catalog=characters,
         character_placeholder_defaults=True,
-        story_gift_catalog=story_gifts.load_catalog(os.environ.get("PAZUANI_STORY_GIFTS")),
+        story_gift_catalog=story_gifts.load_catalog(story_gift_path),
         restaurant_sample_rules=True, character_inventory_enabled=True,
-        recovery_rules=recovery.load_rules(os.environ),
+        recovery_rules=recovery_rules,
+        tutorial_definitions=tutorial_catalog.load(tutorial_catalog_path, characters),
+        diagnostic_path=diagnostic_path,
+        collection_user_path=collection_user_path if collection_user_path.is_file() else None,
     )
     server.resource_catalog = catalog
     server.listener_host = server_host
@@ -105,7 +98,7 @@ def main():
         logging.info("No resource catalog configured; asset routes are unavailable.")
     if not cipher_key.exists():
         logging.info("Original protocol keys are not configured; signed protocol routes return 503.")
-    logging.info("Server listening on %s", server_url._replace(netloc=f"{server_host}:{port}").geturl())
+    logging.info("Server listening on %s", SERVER_URL._replace(netloc=f"{server_host}:{port}").geturl())
     try:
         server.serve_forever()
     finally:

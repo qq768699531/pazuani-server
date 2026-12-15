@@ -22,7 +22,7 @@ class NewsServiceTests(unittest.TestCase):
     def test_other_methods_and_paths_are_not_claimed(self):
         self.assertIsNone(route("POST", NEWS_PATH))
         self.assertIsNone(route("GET", "/news/"))
-        self.assertIsNone(route("GET", "/accounts"))
+        self.assertIsNone(route("GET", "/unknown"))
         self.assertIsNone(route("GET", "https://example.test/news"))
 
     def test_news_route_accepts_existing_url_format_parameters(self):

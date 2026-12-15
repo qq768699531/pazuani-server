@@ -49,58 +49,6 @@ def _require_save(connection, user_id):
         raise sqlite3.IntegrityError("player save not found")
 
 
-def initialize_accounts(path):
-    with connect(path) as connection:
-        connection.executescript(_sql("initialize_accounts_01"))
-
-
-def create_account(path, username, salt, password_hash):
-    with connect(path) as connection:
-        cursor = connection.execute(
-            _sql("create_account_01"),
-            (username, salt, password_hash),
-        )
-        connection.commit()
-        return cursor.lastrowid
-
-
-def account_credentials(path, username):
-    with connect(path) as connection:
-        return connection.execute(
-            _sql("account_credentials_01"), (username,)
-        ).fetchone()
-
-
-def create_account_session(path, token_hash, account_id, expires_at, now):
-    with connect(path) as connection:
-        connection.execute(_sql("create_account_session_01"))
-        if connection.execute(_sql("create_account_session_02"), (account_id,)).fetchone() is None:
-            raise sqlite3.IntegrityError("account not found")
-        connection.execute(_sql("create_account_session_03"), (now,))
-        connection.execute(
-            _sql("create_account_session_04"),
-            (token_hash, account_id, expires_at),
-        )
-        connection.commit()
-
-
-def find_account_session(path, token_hash, now):
-    with connect(path) as connection:
-        return connection.execute(
-            _sql("find_account_session_01"), (token_hash, now)
-        ).fetchone()
-
-
-def revoke_account_session(path, token_hash, now):
-    with connect(path) as connection:
-        cursor = connection.execute(
-            _sql("revoke_account_session_01"), (token_hash, now)
-        )
-        valid = cursor.rowcount == 1
-        connection.commit()
-        return valid
-
-
 def initialize_preferences(path):
     with connect(path) as connection:
         connection.execute(
@@ -118,7 +66,7 @@ def read_preferences(path, user_id):
 
 def update_picture_preference(path, user_id, value):
     with connect(path) as connection:
-        connection.execute(_sql("create_account_session_01"))
+        connection.execute(_sql("begin_write_transaction"))
         _require_save(connection, user_id)
         connection.execute(
             _sql("update_picture_preference_01"),
@@ -129,7 +77,7 @@ def update_picture_preference(path, user_id, value):
 
 def update_remote_preferences(path, user_id, values):
     with connect(path) as connection:
-        connection.execute(_sql("create_account_session_01"))
+        connection.execute(_sql("begin_write_transaction"))
         _require_save(connection, user_id)
         connection.execute(
             _sql("update_remote_preferences_01"),
@@ -140,7 +88,7 @@ def update_remote_preferences(path, user_id, values):
 
 def initialize_wallets(path):
     with connect(path) as connection:
-        connection.execute(_sql("create_account_session_01"))
+        connection.execute(_sql("begin_write_transaction"))
         connection.execute(
             _sql("initialize_wallets_01")
         )
@@ -154,141 +102,12 @@ def read_wallet_balance(path, user_id):
         ).fetchone()
 
 
-def initialize_device_identities(path):
-    with connect(path) as connection:
-        connection.executescript(
-            _sql("initialize_device_identities_01")
-        )
-        connection.commit()
-
-
-def create_device_identity(path, token_hash, device_hash):
-    with connect(path) as connection:
-        cursor = connection.execute(
-            _sql("create_device_identity_01"),
-            (token_hash, device_hash),
-        )
-        connection.commit()
-        return cursor.lastrowid
-
-
-class DeviceIdentityTransaction:
-    def __init__(self, connection):
-        self._connection = connection
-
-    def device_hash(self, user_id, token_hash):
-        row = self._connection.execute(
-            _sql("deviceidentitytransaction_device_hash_01"),
-            (user_id, token_hash),
-        ).fetchone()
-        return None if row is None else row[0]
-
-    def session_hash(self, user_id):
-        row = self._connection.execute(
-            _sql("deviceidentitytransaction_session_hash_01"), (user_id,)
-        ).fetchone()
-        return None if row is None else row[0]
-
-    def save_session(self, user_id, session_hash):
-        if self._connection.execute(
-            _sql("deviceidentitytransaction_save_session_01"), (user_id,)
-        ).fetchone() is None:
-            raise sqlite3.IntegrityError("device identity not found")
-        self._connection.execute(
-            _sql("deviceidentitytransaction_save_session_02"),
-            (user_id, session_hash),
-        )
-
-    def revoke_session(self, user_id):
-        self._connection.execute(_sql("deviceidentitytransaction_revoke_session_01"), (user_id,))
-
-    def commit(self):
-        self._connection.commit()
-
-
-@contextmanager
-def device_identity_transaction(path, *, write=False):
-    with connect(path) as connection:
-        if write:
-            connection.execute(_sql("create_account_session_01"))
-        yield DeviceIdentityTransaction(connection)
-
-
-def initialize_game_state(path):
-    with connect(path) as connection:
-        connection.executescript(_sql("initialize_game_state_01"))
-
-
-class GameStateTransaction:
-    def __init__(self, connection):
-        self._connection = connection
-
-    def open_profile(self, account_id, team, unlocked):
-        if self._connection.execute(
-            _sql("create_account_session_02"), (account_id,)
-        ).fetchone() is None:
-            raise sqlite3.IntegrityError("account not found")
-        self._connection.execute(
-            _sql("gamestatetransaction_open_profile_01"),
-            (account_id, team, unlocked, "[]"),
-        )
-        return self._connection.execute(
-            _sql("gamestatetransaction_open_profile_02"),
-            (account_id,),
-        ).fetchone()
-
-    def active_battle(self, account_id):
-        return self._connection.execute(
-            _sql("gamestatetransaction_active_battle_01"),
-            (account_id,),
-        ).fetchone()
-
-    def update_team(self, account_id, team):
-        self._connection.execute(
-            _sql("gamestatetransaction_update_team_01"), (team, account_id)
-        )
-
-    def create_battle(self, battle_id, account_id, stage):
-        if self._connection.execute(
-            _sql("create_account_session_02"), (account_id,)
-        ).fetchone() is None:
-            raise sqlite3.IntegrityError("account not found")
-        self._connection.execute(
-            _sql("gamestatetransaction_create_battle_01"),
-            (battle_id, account_id, stage),
-        )
-
-    def battle_result(self, battle_id, account_id):
-        return self._connection.execute(
-            _sql("gamestatetransaction_battle_result_01"),
-            (battle_id, account_id),
-        ).fetchone()
-
-    def update_progress(self, account_id, unlocked, cleared):
-        self._connection.execute(
-            _sql("gamestatetransaction_update_progress_01"),
-            (unlocked, cleared, account_id),
-        )
-
-    def complete_battle(self, battle_id, outcome, response):
-        self._connection.execute(
-            _sql("gamestatetransaction_complete_battle_01"),
-            (outcome, response, battle_id),
-        )
-
-
 @contextmanager
 def _write_transaction(path, *, isolation_level=""):
     with connect(path, isolation_level=isolation_level) as connection:
-        connection.execute(_sql("create_account_session_01"))
+        connection.execute(_sql("begin_write_transaction"))
         with connection:
             yield connection
-
-
-@contextmanager
-def game_state_transaction(path):
-    with _write_transaction(path, isolation_level=None) as connection:
-        yield GameStateTransaction(connection)
 
 
 def initialize_recovery(path):
@@ -573,7 +392,7 @@ class InventoryTransaction:
 def inventory_transaction(path, *, write=False, snapshot=False):
     with connect(path) as connection:
         if write:
-            connection.execute(_sql("create_account_session_01"))
+            connection.execute(_sql("begin_write_transaction"))
         elif snapshot:
             connection.execute(_sql("inventory_transaction_01"))
         yield InventoryTransaction(connection)
@@ -669,7 +488,7 @@ class MailTransaction(InventoryTransaction):
 @contextmanager
 def mail_transaction(path, *, write=False):
     with connect(path) as connection:
-        connection.execute(_sql("create_account_session_01") if write else _sql("inventory_transaction_01"))
+        connection.execute(_sql("begin_write_transaction") if write else _sql("inventory_transaction_01"))
         with connection:
             yield MailTransaction(connection)
 
@@ -734,7 +553,7 @@ class RestaurantTransaction(InventoryTransaction):
 @contextmanager
 def restaurant_transaction(path, *, write=False):
     with connect(path) as connection:
-        connection.execute(_sql("create_account_session_01") if write else _sql("inventory_transaction_01"))
+        connection.execute(_sql("begin_write_transaction") if write else _sql("inventory_transaction_01"))
         with connection:
             yield RestaurantTransaction(connection)
 
@@ -856,7 +675,7 @@ class CharacterInventoryTransaction(InventoryTransaction, RecoveryTransaction):
 def character_inventory_transaction(path, *, write=False, snapshot=False, auto_commit=False):
     with connect(path) as connection:
         if write:
-            connection.execute(_sql("create_account_session_01"))
+            connection.execute(_sql("begin_write_transaction"))
         elif snapshot:
             connection.execute(_sql("inventory_transaction_01"))
         if auto_commit:
@@ -940,7 +759,7 @@ def tutorial_progress(db, user_id):
 
 def update_tutorial_progress(db, user_id, progress):
     with connect(db) as connection:
-        connection.execute(_sql("create_account_session_01"))
+        connection.execute(_sql("begin_write_transaction"))
         row = connection.execute(
             _sql("update_tutorial_progress_01"),
             (user_id,),
@@ -989,7 +808,7 @@ def update_tutorial_topics(db, user_id, seen):
 def mark_tutorial_complete(db, user_id):
     """将待教程存档原子切换为完成状态，允许重复提交。"""
     with connect(db) as connection:
-        connection.execute(_sql("create_account_session_01"))
+        connection.execute(_sql("begin_write_transaction"))
         if connection.execute(
             _sql("is_tutorial_complete_01"), (user_id,)
         ).fetchone():
@@ -1043,7 +862,7 @@ def items(db, user_id):
 
 def put_item(db, user_id, item_id, num, use_item_id, name, txt, ctgry_id, icon_id):
     with connect(db) as connection:
-        connection.execute(_sql("create_account_session_01"))
+        connection.execute(_sql("begin_write_transaction"))
         _require_save(connection, user_id)
         connection.execute(
             _sql("put_item_01"),
@@ -1104,7 +923,7 @@ def tutorial_bp(db, user_id):
 
 def set_tutorial_bp(db, user_id, remaining, consumed):
     with connect(db) as connection:
-        connection.execute(_sql("create_account_session_01"))
+        connection.execute(_sql("begin_write_transaction"))
         _require_save(connection, user_id)
         connection.execute(
             _sql("set_tutorial_bp_01"),
@@ -1115,7 +934,7 @@ def set_tutorial_bp(db, user_id, remaining, consumed):
 
 def consume_tutorial_bp(db, user_id):
     with connect(db) as connection:
-        connection.execute(_sql("create_account_session_01"))
+        connection.execute(_sql("begin_write_transaction"))
         row = connection.execute(
             _sql("consume_tutorial_bp_01"), (user_id,)
         ).fetchone()
@@ -1131,7 +950,7 @@ def consume_tutorial_bp(db, user_id):
 
 def record_tutorial_boss_result(db, user_id, damage, rate):
     with connect(db) as connection:
-        connection.execute(_sql("create_account_session_01"))
+        connection.execute(_sql("begin_write_transaction"))
         row = connection.execute(
             _sql("record_tutorial_boss_result_01"), (user_id,)
         ).fetchone()
@@ -1149,7 +968,7 @@ def record_tutorial_boss_result(db, user_id, damage, rate):
 
 def record_tutorial_mission_battle(db, user_id, parameters):
     with connect(db) as connection:
-        connection.execute(_sql("create_account_session_01"))
+        connection.execute(_sql("begin_write_transaction"))
         row = connection.execute(
             _sql("record_tutorial_mission_battle_01"), (user_id,)
         ).fetchone()
@@ -1167,7 +986,7 @@ def record_tutorial_mission_battle(db, user_id, parameters):
 
 def record_story_played(db, user_id, adv_part_id, event_type):
     with connect(db) as connection:
-        connection.execute(_sql("create_account_session_01"))
+        connection.execute(_sql("begin_write_transaction"))
         row = connection.execute(
             _sql("mark_tutorial_complete_01"), (user_id,)
         ).fetchone()
@@ -1204,7 +1023,7 @@ def delete_save(db, user_id):
         "commander_experience", "player_home_settings", "tutorial_resource_uses", "home_state_migrations",
     )
     with connect(db) as connection:
-        connection.execute(_sql("create_account_session_01"))
+        connection.execute(_sql("begin_write_transaction"))
         existing = {row[0] for row in connection.execute(
             _sql("delete_save_01")
         )}

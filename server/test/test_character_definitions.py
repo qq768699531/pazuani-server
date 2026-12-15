@@ -7,6 +7,7 @@ import tempfile
 import unittest
 from concurrent.futures import ThreadPoolExecutor
 from email.message import Message
+from pathlib import Path
 from types import SimpleNamespace
 from unittest import mock
 from urllib.parse import urlencode
@@ -20,6 +21,8 @@ import commander_state
 import home_state
 import database
 import gacha
+import generate_character_catalog
+import main as server_main
 import numeric_rules
 import recovery
 import service
@@ -184,8 +187,152 @@ class LegacyCharacterProjectionTests(unittest.TestCase):
             definitions.parse(*documents)
         documents = records([definition(1, 1, 1)])
         documents[2][1]["effect_id"] = 998
-        with self.assertRaisesRegex(ValueError, "character_id=1 field=em_cnat skill_id=1 effect_id=998"):
+        with self.assertRaisesRegex(ValueError, "skill_id=1 effect_id=998"):
             definitions.parse(*documents)
+        documents = records([definition(1, 1, 1)])
+        documents[1][0]["skill_ids"]["em_spat"] = 1
+        with self.assertRaisesRegex(ValueError, "kind mismatch: character_id=1 field=em_spat skill_id=1"):
+            definitions.parse(*documents)
+
+    def test_logged_character_one_failure_is_fixed_by_shipped_definitions_without_writes(self):
+        original = copy.deepcopy(self.character)
+        with self.assertRaises(character_inventory.FormationUnavailable) as caught:
+            self.read()
+        details = caught.exception.diagnostics
+        self.assertEqual(caught.exception.reason, "formation_character_not_cloneable")
+        self.assertEqual(details["projection_failure"], "complete_character_definition_unavailable")
+        self.assertEqual((details["selected_table_id"], details["table_id"], details["slot_position"],
+                          details["char_id"], details["serial_no"]), (0, 0, 0, 1, 0))
+        self.assertEqual(details["instance_identity"], {"char_id": 1, "serial_no": 0})
+        self.assertEqual(details["definition_identity"], {"em_id": 1, "model_id": 1})
+        self.assertEqual([(issue["field"], issue["actual"]) for issue in details["issues"]],
+                         [("param.em_spat", "missing"), ("param.em_cnat", "missing"),
+                          ("param.em_cnat2", "missing")])
+        bundled = service.load_character_catalog(definitions.DEFAULT_CATALOG)
+        formation, stock = self.read(catalog=bundled)
+        self.assertEqual(formation, stock)
+        for key, value in original.items():
+            if key != "param":
+                self.assertEqual(formation[key], value)
+        for key, value in original["param"].items():
+            self.assertEqual(formation["param"][key], value)
+        for field in ("em_spat", *definitions.SKILLS):
+            self.assertEqual(formation["param"][field], bundled[1]["param"][field])
+            self.assertTrue(formation["param"][field])
+        self.assertEqual(self.character, original)
+        self.transaction.add_character.assert_not_called()
+        self.transaction.commit.assert_not_called()
+        for replacement in ({}, {2: self.catalog[2]}):
+            with self.subTest(catalog=list(replacement)), self.assertRaises(
+                    character_inventory.FormationUnavailable) as caught:
+                self.read(catalog=replacement)
+            self.assertEqual(caught.exception.diagnostics["projection_failure"],
+                             "complete_character_definition_unavailable")
+        mismatched = copy.deepcopy(original)
+        mismatched["param"]["model_id"] = 2
+        with self.assertRaises(character_inventory.FormationUnavailable) as caught:
+            self.read(mismatched, bundled)
+        self.assertEqual(caught.exception.diagnostics["projection_failure"],
+                         "character_identity_or_definition_mismatch")
+
+
+class ProvisionalCharacterCatalogTests(unittest.TestCase):
+    def test_launcher_loads_bundled_defaults_or_explicit_catalog_without_starting_a_server(self):
+        explicit = catalog()
+        for configured in (None, "explicit-definitions"):
+            with tempfile.TemporaryDirectory() as directory:
+                original_loader = service.load_character_catalog
+                with (mock.patch.object(server_main.app, "AccountServer") as create,
+                      mock.patch.object(server_main.logging, "basicConfig"),
+                      mock.patch.object(server_main.logging, "getLogger"),
+                      mock.patch.object(service, "load_character_catalog",
+                                        side_effect=(original_loader if configured is None
+                                                     else lambda path: explicit)) as load):
+                    server_main.main(directory, character_catalog_path=configured)
+                load.assert_called_once_with(
+                    definitions.DEFAULT_CATALOG if configured is None else configured)
+                loaded = create.call_args.kwargs["character_catalog"]
+                expected = (set(json.loads((definitions.DEFAULT_CATALOG / "model_ids.json")
+                                          .read_text(encoding="ascii"))) if configured is None
+                            else {41, 73, 89})
+                self.assertEqual(set(loaded), expected)
+                character_inventory._encode_character(
+                    definitions.stock_character(loaded, next(iter(loaded))))
+
+    def test_bundled_catalog_exactly_covers_local_resource_id_convention(self):
+        models = json.loads((definitions.DEFAULT_CATALOG / "model_ids.json").read_text(encoding="ascii"))
+        self.assertEqual(len(models), len(set(models)))
+        catalog = definitions.load(definitions.DEFAULT_CATALOG)
+        self.assertEqual({key: row["model_id"] for key, row in catalog.items()},
+                         {model: model for model in models})
+        self.assertEqual({path.stem for path in (definitions.DEFAULT_CATALOG / "characters").glob("*.json")},
+                         {str(model) for model in models})
+        for character_id, row in catalog.items():
+            with self.subTest(character_id=character_id):
+                character = definitions.stock_character(catalog, character_id)
+                character_inventory._encode_character(character)
+                status = {field: row["param"][field] for field in character_detail.STATUS_FIELDS}
+                character_detail.status({"em_id": character_id}, {character_id: {"status": status}})
+                for field in ("em_spat", *definitions.SKILLS):
+                    self.assertTrue(character["param"][field])
+        for unknown in (0, 2 ** 31 - 1):
+            with self.subTest(unknown=unknown), self.assertRaises(LookupError):
+                definitions.stock_character(catalog, unknown)
+
+    def test_all_supplied_identities_generate_independently_editable_complete_records(self):
+        identities = [
+            {"id": 41, "name": "Test 41", "model_id": 17, "rarity": 2},
+            {"id": 89, "name": "Test 89", "model_id": 52, "rarity": 5},
+        ]
+        original = copy.deepcopy(identities)
+        with tempfile.TemporaryDirectory() as directory:
+            source = os.path.join(directory, "identities.json")
+            output = os.path.join(directory, "generated")
+            with open(source, "w", encoding="utf-8") as file:
+                json.dump(identities, file)
+            catalog = generate_character_catalog.generate(source, output)
+            self.assertEqual({path.name for path in Path(output).iterdir()},
+                             {*definitions.LIBRARY_FILES, "characters"})
+            with self.assertLogs(level="WARNING") as logs:
+                legacy = service.load_character_catalog(source)
+            self.assertIn("provisional", logs.output[0])
+            self.assertEqual(legacy, catalog)
+            self.assertEqual(set(catalog), {41, 89})
+            for row in identities:
+                character = definitions.stock_character(catalog, row["id"])
+                self.assertEqual((character["param"]["em_name"], character["param"]["model_id"]),
+                                 (row["name"], row["model_id"]))
+                character_inventory._encode_character(character)
+            documents = definitions.read_records(output)
+            self.assertEqual([row["id"] for row in documents[0]], [41, 89])
+            self.assertEqual([row["id"] for row in documents[1]], [41, 89])
+            self.assertEqual([row["id"] for row in documents[5]], [41, 89])
+            for document in documents[1]:
+                self.assertEqual(document["skill_ids"],
+                                 {"em_spat": 1, **{field: 2 for field in definitions.SKILLS}})
+                self.assertFalse(set(document["param"]) & {"em_spat", *definitions.SKILLS})
+            documents[2].append({**documents[2][1], "id": 99, "name": "Test-specific skill"})
+            documents[1][1]["skill_ids"]["em_cnat"] = 99
+            documents[1][1]["param"]["em_atmini"] = 140
+            edited = definitions.parse(*documents)
+            self.assertEqual(edited[89]["param"]["em_cnat"]["em_cnatname"], "Test-specific skill")
+            self.assertEqual(edited[41]["param"]["em_cnat"]["em_cnatname"], "Default skill")
+            self.assertEqual(edited[41]["param"]["em_atmini"], 100)
+            self.assertEqual(edited[89]["param"]["em_atmini"], 140)
+            documents[1][1]["skill_ids"]["em_cnat"] = 998
+            with self.assertRaisesRegex(ValueError, "character_id=89 field=em_cnat skill_id=998"):
+                definitions.parse(*documents)
+            before = (Path(output) / "characters" / "41.json").read_bytes()
+            with self.assertRaises(FileExistsError):
+                generate_character_catalog.generate(source, output)
+            self.assertEqual((Path(output) / "characters" / "41.json").read_bytes(), before)
+            self.assertEqual(identities, original)
+            with open(source, "w", encoding="utf-8") as file:
+                json.dump([identities[0], identities[0]], file)
+            rejected = os.path.join(directory, "rejected")
+            with self.assertRaisesRegex(ValueError, "invalid character definition"):
+                generate_character_catalog.generate(source, rejected)
+            self.assertFalse(os.path.exists(rejected))
 
 
 class CharacterDefinitionTests(unittest.TestCase):
@@ -340,6 +487,45 @@ class TutorialAcquisitionTests(unittest.TestCase):
         handler.original_response.assert_called_once_with(b"response")
         self.assertEqual(response.call_args.args[1]["user_status"]["chara_id"], 41)
         self.assertEqual(character_inventory.stock(self.db, "user")["stock_array"][0]["char_id"], 41)
+
+    def test_logged_character_one_mypage_409_then_success_with_bundled_catalog(self):
+        self.characters = definitions.load(definitions.DEFAULT_CATALOG)
+        self.tutorials[0]["character_id"] = 1
+        self.create("user", 0)
+        legacy = tutorial_fixture.build_tutorial_battle(1)["friendChara"]
+        legacy.update({"serial_no": 0, "lv": 7, "exp": 13, "favorites": 1})
+        encoded = json.dumps(legacy)
+        handler = object.__new__(app.AccountHandler)
+        handler.path = service.MY_PAGE_PATH
+        handler.headers = Message()
+        handler.headers["Content-Length"] = "4"
+        handler.headers["Content-Type"] = "application/x-www-form-urlencoded"
+        handler.request_body = b"body"
+        handler.server = SimpleNamespace(db=self.db, original_config=(None, None, None),
+                                         character_catalog=None)
+        handler.signed_protocol_available = mock.Mock(return_value=True)
+        handler.respond = mock.Mock()
+        handler.original_response = mock.Mock()
+        with (mock.patch.object(database.CharacterInventoryTransaction, "formation_data",
+                                return_value=[(0, 0, 1, 0, encoded)]),
+              mock.patch.object(app.wire_protocol, "decode_signed_form", return_value=self.payload("user")),
+              mock.patch.object(service, "response", return_value=b"response") as response,
+              mock.patch.object(home_state.server_clock, "unix_seconds", return_value=100)):
+            with self.assertLogs(level="WARNING") as logs:
+                handler.signed_protocol_post()
+            handler.respond.assert_called_once_with(409, {"error": "persisted home state unavailable"})
+            details = json.loads(logs.output[0].split(" details=", 1)[1])
+            self.assertEqual(details["projection_failure"], "complete_character_definition_unavailable")
+            self.assertEqual([issue["field"] for issue in details["issues"]],
+                             ["param.em_spat", "param.em_cnat", "param.em_cnat2"])
+            handler.respond.reset_mock()
+            handler.server.character_catalog = self.characters
+            with self.assertNoLogs(level="WARNING"):
+                handler.signed_protocol_post()
+        handler.respond.assert_not_called()
+        handler.original_response.assert_called_once_with(b"response")
+        self.assertEqual(response.call_args.args[1]["user_status"]["chara_id"], 1)
+        self.assertEqual(json.dumps(legacy), encoded)
 
     def test_legacy_starter_draw_resolves_skills_from_catalog(self):
         self.create("user", 0)
