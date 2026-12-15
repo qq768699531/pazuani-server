@@ -968,7 +968,16 @@ class AccountHandler(BaseHTTPRequestHandler):
                         reason = (error.reason if isinstance(error, (
                             home_state.HomeUnavailable, character_inventory.FormationUnavailable,
                             recovery.RecoveryConflict)) else "home_data_unavailable")
-                        logging.warning("MY_PAGE unavailable reason=%s", reason)
+                        if (isinstance(error, character_inventory.FormationUnavailable)
+                                and error.diagnostics is not None):
+                            logging.warning(
+                                "MY_PAGE unavailable reason=%s details=%s", reason,
+                                json.dumps({
+                                    "caller": "AccountHandler.signed_protocol_post -> home_state.mypage",
+                                    **error.diagnostics,
+                                }, ensure_ascii=True, separators=(",", ":")))
+                        else:
+                            logging.warning("MY_PAGE unavailable reason=%s", reason)
                         self.respond(409, {"error": "persisted home state unavailable"})
                         return
                     except OverflowError:

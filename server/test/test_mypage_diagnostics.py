@@ -1,3 +1,4 @@
+import json
 import unittest
 from email.message import Message
 from types import SimpleNamespace
@@ -8,10 +9,11 @@ import character_inventory
 import home_state
 import recovery
 import service
+from . import test_character_inventory as inventory_tests
 
 
 class MyPageDiagnosticsTests(unittest.TestCase):
-    def request(self, *, character=41, save_exists=True, error=None):
+    def request(self, *, character=41, save_exists=True, error=None, result=None, expect_warning=True):
         handler = object.__new__(app.AccountHandler)
         handler.path = service.MY_PAGE_PATH
         handler.headers = Message()
@@ -21,18 +23,22 @@ class MyPageDiagnosticsTests(unittest.TestCase):
         handler.server = SimpleNamespace(db=mock.sentinel.db, original_config=(None, None, None))
         handler.signed_protocol_available = mock.Mock(return_value=True)
         handler.respond = mock.Mock()
+        handler.original_response = mock.Mock()
         payload = {"user_id": "example-user", "session_id": "example-session", "device_id": "example-device"}
         with (mock.patch.object(app.wire_protocol, "decode_signed_form", return_value=payload),
               mock.patch.object(service, "supported_character", return_value=character),
+              mock.patch.object(service, "response", return_value=b"response"),
               mock.patch.object(app.database, "save_exists", return_value=save_exists),
-              mock.patch.object(home_state, "mypage", side_effect=error, return_value=None)):
-            with self.assertLogs(level="WARNING") as logs:
+              mock.patch.object(home_state, "mypage", side_effect=error, return_value=result)):
+            capture = self.assertLogs(level="WARNING") if expect_warning else self.assertNoLogs(level="WARNING")
+            with capture as logs:
                 handler.signed_protocol_post()
-        for line in logs.output:
+        output = logs.output if expect_warning else []
+        for line in output:
             for value in payload.values():
                 self.assertNotIn(value, line)
             self.assertNotIn("private-error-marker", line)
-        return handler, logs.output
+        return handler, output
 
     def test_missing_save_and_unsupported_tutorial_have_distinct_reasons(self):
         for exists, reason in ((False, "save_missing"), (True, "tutorial_state_unsupported")):
@@ -71,3 +77,39 @@ class MyPageDiagnosticsTests(unittest.TestCase):
         handler, logs = self.request()
         handler.respond.assert_called_once_with(409, {"error": "save unavailable"})
         self.assertIn("reason=save_unavailable", logs[0])
+
+    def test_real_formation_failure_logs_safe_context_and_all_field_issues(self):
+        character = inventory_tests.CharacterInventoryTests.character(41, 9)
+        character["serial_no"] = "private-error-marker\r\nforged-log"
+        character["param"].update({"em_name": "private-error-marker", "em_spat": None,
+                                   "em_cnat": [], "em_cnat2": False, "book_no": 18})
+        character["awake_param"] = "private-error-marker"
+        character["session_id"] = "private-error-marker"
+        with self.assertRaises(character_inventory.FormationUnavailable) as caught:
+            inventory_tests.formation_equipment(character)
+        handler, logs = self.request(error=caught.exception)
+        handler.respond.assert_called_once_with(409, {"error": "persisted home state unavailable"})
+        self.assertEqual(len(logs), 1)
+        self.assertIn("reason=formation_character_not_cloneable details=", logs[0])
+        details = json.loads(logs[0].split(" details=", 1)[1])
+        self.assertEqual(details, {"caller": "AccountHandler.signed_protocol_post -> home_state.mypage",
+                                   **caught.exception.diagnostics})
+        self.assertEqual(details["instance_identity"]["serial_no"], {"actual_type": "string"})
+        self.assertEqual(details["definition_identity"]["book_no"], 18)
+        self.assertEqual([(issue["field"], issue["actual"]) for issue in details["issues"]],
+                         [("param.em_spat", "null"), ("param.em_cnat", "array"),
+                          ("param.em_cnat2", "boolean"), ("awake_param", "string")])
+        self.assertNotIn("\r", logs[0])
+        self.assertNotIn("\n", logs[0])
+
+    def test_diagnostic_control_characters_are_json_escaped_and_valid_home_is_not_reported(self):
+        error = character_inventory.FormationUnavailable(
+            "formation_character_not_cloneable", "private-error-marker",
+            diagnostics={"source": "fixed-source\r\nnext\tline"})
+        _, logs = self.request(error=error)
+        self.assertIn(r"fixed-source\r\nnext\tline", logs[0])
+        self.assertNotIn("\n", logs[0])
+        handler, logs = self.request(result={"numEquipTable": 1}, expect_warning=False)
+        handler.respond.assert_not_called()
+        handler.original_response.assert_called_once_with(b"response")
+        self.assertEqual(logs, [])

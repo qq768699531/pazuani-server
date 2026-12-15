@@ -74,7 +74,8 @@ class CharacterDetailSimulationTests(unittest.TestCase):
             fixtures.create_saves(db, [("owner", 0), ("other", 0)])
             character_inventory.initialize(db)
             character = stock()["stock_array"][0]
-            character.update({"lv": 1, "exp": 0})
+            character.update({"lv": 1, "exp": 0, "awake_param": {}})
+            character["param"].update({"em_spat": {}, "em_cnat": {}, "em_cnat2": {}})
             character_inventory.grant(db, "owner", character)
             owner_stock = character_inventory.stock(db, "owner")
             other_stock = character_inventory.stock(db, "other")

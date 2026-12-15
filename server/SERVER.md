@@ -24,6 +24,10 @@
 
 `request_mypage.php` 返回 409 时，查看相邻的 `MY_PAGE unavailable reason=...` 日志：`save_missing` / `tutorial_state_unsupported` 表示存档或教程状态不满足入口条件；`formation_*` / `selected_formation_missing` 表示持久编队或库存关联无效；`commander_progress_requires_migration` / `recovery_state_requires_migration` / `wallet_missing` 表示首页持久数据缺失；`recovery_policy_mismatch`、`recovery_balance_invalid`、`recovery_clock_invalid` 分别表示保存规则、余额或时钟冲突；`client_integer_range_exceeded` 表示数值无法由客户端整数表示。这些固定原因码不包含账号、余额或凭据。先确认运行代码版本并核实原因，不要删除存档、补发角色或免费补满资源；缺失的旧档状态只可按已核实的完整快照显式导入。
 
+`formation_character_not_cloneable` 现在同时输出单行 JSON `details`，无需启用完整请求诊断。它包含调用函数、选中表与出错表 ID、数据库槽位 `slot_position`（从 0 开始）、库存关联的 `char_id` / `serial_no`、实例中的角色/序号及定义中的 `em_id` / `model_id` / `book_no` / `rarity_id`（仅在存在时），以及数据来源和响应位置。`issues` 一次列出该槽位所有可独立检查的失败字段、完整来源路径/响应路径、期望类型和实际类型；缺失、JSON null、数组、字符串、布尔及数值会区分。`param` 本身不可用时不推断其子字段。缺失库存引用也记录表、槽位及完整关联编号。非整数编号只输出类型，不输出原始内容；日志不输出角色名称、字段内容、账号/设备 ID、令牌、签名、请求体或整个用户记录，控制字符作 JSON 转义。
+
+若仍失败，请只提供运行提交号及相邻的 `MY_PAGE unavailable reason=... details=...` 完整行；不要提供完整 HTTP 查询、请求诊断文件或数据库。`source=character_instances.data` 表示读取的是已保存实例，不是重新加载角色配置；更新角色定义或升级代码不会自动改写该实例。旧版教程模板缺少 `param.em_spat` / `param.em_cnat` / `param.em_cnat2`，曾可通过较宽松的库存写入校验，这是已确认的缺陷路径，但仅凭原因码不能确认当前存档来自该路径。库存写入现与编队读取共用克隆结构校验，阻止新写入此类实例；已有不完整实例仍明确拒绝，不补造字段、不替换身份、不自动迁移。用户自行重启及客户端验收。
+
 Web 跨源部署时，通过 `PAZUANI_GAME_ORIGINS` 指定逗号分隔的游戏来源，精确到协议、域名和端口；仅允许 HTTPS 或回环 HTTP。服务无内置 TLS 或登录限流，非回环部署必须使用提供 HTTPS 和登录限流的反向代理，并阻止外部直接访问后端端口。原版协议的受限兼容模式只能用于受信任的本机环境，不可通过代理暴露。
 
 独立看门狗使用 watchdog 监测服务代码、数据库语句和新闻页面，变更经防抖及 Python 语法检查后先停旧进程再启动新进程；看门狗本身、监听地址定义和测试文件不触发重载，修改监听地址定义后须重启看门狗。语法错误等异常会直接显示并使看门狗退出，子进程也会停止，修正后需重新启动。`runtime\private\service-watcher.stop` 标记会让看门狗停止服务并退出；停止成功后才删除标记。若存在残留停止标记，先确认服务已停止，再手动删除该标记。异常退出或启动失败不会循环重试；看门狗退出时其子进程也会被终止。系统重启后须自行再次启动。
