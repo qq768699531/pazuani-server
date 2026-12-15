@@ -161,6 +161,36 @@ class MainServerTests(unittest.TestCase):
                         server.db, payload["user_id"], server.character_catalog)["equipData"]
                     self.assertEqual([row["char_id"] for row in equipment["tbl_list"][0]["charaList"]],
                                      [character_id, -1, -1, -1, -1])
+                    story_payload = {**payload, "adv_part_id": 1, "area_id": -1}
+                    invalid = self.signed_request(server, service.ADV_PART_PATH, story_payload, True)
+                    invalid.respond.assert_called_once_with(400, {"error": "invalid request"})
+                    for _ in range(2):
+                        story = self.signed_request(server, service.ADV_PART_PATH, story_payload)
+                        story.respond.assert_not_called()
+                        encoded = story.original_response.call_args.args[0]
+                        decoded = wire_protocol.transform(base64.b64decode(encoded),
+                                                          server.original_config[0]).decode()
+                        self.assertEqual(json.loads(decoded.split("\n", 2)[2]), {
+                            "top_event_id": 1, "start_event_id": 1, "end_event_id": 2,
+                            "home_event_id": 2, "area_id": -1, "advPartId": 1})
+                    self.assertEqual(database.played_story_events(server.db, payload["user_id"]), [])
+                    for event_type in (0, 1):
+                        flag = {**payload, "adv_part_id": 1, "event_type": event_type}
+                        invalid = self.signed_request(server, service.ADV_PLAY_FLAG_PATH, flag, True)
+                        invalid.respond.assert_called_once_with(400, {"error": "invalid request"})
+                        for _ in range(2):
+                            played = self.signed_request(server, service.ADV_PLAY_FLAG_PATH, flag)
+                            played.respond.assert_not_called()
+                            encoded = played.original_response.call_args.args[0]
+                            decoded = wire_protocol.transform(base64.b64decode(encoded),
+                                                              server.original_config[0]).decode()
+                            self.assertEqual(decoded.split("\n", 2)[2], "")
+                    self.assertEqual(sorted(database.played_story_events(server.db, payload["user_id"])),
+                                     [(1, 0), (1, 1)])
+                    for adv_part_id, event_type, status in ((9, 1, 404), (1, 4, 404), (1, True, 400)):
+                        rejected = self.signed_request(server, service.ADV_PLAY_FLAG_PATH, {
+                            **payload, "adv_part_id": adv_part_id, "event_type": event_type})
+                        self.assertEqual(rejected.respond.call_args.args[0], status)
                     battle = service.tutorial_battle(server.db, {**payload, "cam_mode": False},
                                                      server.character_catalog)
                     self.assertEqual(battle["friendChara"]["char_id"], character_id)
@@ -172,23 +202,51 @@ class MainServerTests(unittest.TestCase):
                     conflict = self.signed_request(
                         server, service.SAVE_CREATE_PATH, {**payload, "character_id": (selection + 1) % 3})
                     conflict.respond.assert_called_once_with(409, {"error": "character inventory conflict"})
+                    for _ in range(2):
+                        cleared = self.signed_request(server, service.TUTORIAL_CLEAR_PATH, payload)
+                        cleared.respond.assert_not_called()
+                    self.assertFalse(database.tutorial_pending(server.db, payload["user_id"]))
+                    self.assertTrue(database.is_tutorial_complete(server.db, payload["user_id"]))
+                    after_battle = self.signed_request(server, service.ADV_PART_PATH, story_payload)
+                    after_battle.respond.assert_not_called()
+                    encoded = after_battle.original_response.call_args.args[0]
+                    decoded = wire_protocol.transform(base64.b64decode(encoded),
+                                                      server.original_config[0]).decode()
+                    self.assertEqual(json.loads(decoded.split("\n", 2)[2]), {
+                        "top_event_id": 1, "start_event_id": 1, "end_event_id": 2,
+                        "home_event_id": 2, "area_id": -1, "advPartId": 1})
+                    for event_type in range(4):
+                        for _ in range(2):
+                            played = self.signed_request(server, service.ADV_PLAY_FLAG_PATH, {
+                                **payload, "adv_part_id": 1, "event_type": event_type})
+                            played.respond.assert_not_called()
+                    self.assertEqual(sorted(database.played_story_events(server.db, payload["user_id"])),
+                                     [(1, event_type) for event_type in range(4)])
                 for selection in (True, -1, 3):
                     rejected = self.signed_request(server, service.SAVE_CREATE_PATH, {
                         "user_id": "invalid", "character_id": selection, "inviteCode": ""})
                     rejected.respond.assert_called_once_with(400, {"error": "invalid request"})
                     self.assertFalse(database.save_exists(server.db, "invalid"))
-                for path, extra, status, error in (
-                    (service.ADV_PART_PATH, {"adv_part_id": 1, "area_id": -1},
-                     503, "character or tutorial definition unavailable"),
-                    (service.ADV_PLAY_FLAG_PATH, {"adv_part_id": 1, "event_type": 1},
-                     404, "not found"),
-                ):
-                    unavailable = self.signed_request(server, path, {
-                        "user_id": "000", "session_id": "test", "device_id": "test", **extra})
-                    unavailable.respond.assert_called_once_with(status, {"error": error})
+                self.assertEqual(database.played_story_events(server.db, "missing"), [])
+                missing_save = self.signed_request(server, service.ADV_PLAY_FLAG_PATH, {
+                    "user_id": "missing", "session_id": "test", "device_id": "test",
+                    "adv_part_id": 1, "event_type": 1})
+                missing_save.respond.assert_called_once_with(409, {"error": "save unavailable"})
+                for adv_part_id, area_id in ((9, 7), (1, 1)):
+                    with self.assertLogs(level="WARNING") as logs:
+                        missing = self.signed_request(server, service.ADV_PART_PATH, {
+                            "user_id": "000", "session_id": "private-session", "device_id": "private-device",
+                            "adv_part_id": adv_part_id, "area_id": area_id})
+                    missing.respond.assert_called_once_with(
+                        503, {"error": "tutorial story mapping unavailable"})
+                    self.assertEqual([record.getMessage() for record in logs.records], [
+                        "Tutorial story unavailable reason=story_mapping_missing "
+                        f"selection=0 adv_part_id={adv_part_id} area_id={area_id}"])
 
             with (mock.patch.object(app, "signed_protocol_address", return_value=True),
                   mock.patch.object(app.ThreadingHTTPServer, "__init__", return_value=None),
+                  mock.patch.object(app.tutorial_fixture, "build_tutorial_story",
+                                    side_effect=AssertionError("story fixture must not run")),
                   mock.patch.object(app.AccountServer, "serve_forever", autospec=True,
                                     side_effect=exercise) as serve,
                   mock.patch.object(app.AccountServer, "server_close")):

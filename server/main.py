@@ -83,7 +83,8 @@ def main(runtime=None, port=SERVER_PORT, character_catalog_path=None,
     if tutorial_catalog_path is None:
         tutorial_catalog_path = tutorial_catalog.DEFAULT_CATALOG
         logging.warning("Using bundled provisional tutorial selections; these are not original "
-                        "starter mappings. Tutorial story definitions remain unavailable.")
+                        "starter mappings. Tutorial events use user-authorized local mappings: "
+                        "TOP/START=1, END/HOME=2; repeated playback is intentional.")
     tutorials = tutorial_catalog.load(tutorial_catalog_path, characters)
     private = runtime / "private"
     diagnostic_path = private / "requests.jsonl" if (private / "enable-diagnostics").is_file() else None

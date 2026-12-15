@@ -1,5 +1,20 @@
 [
-  {"selection": 0, "character_id": 1, "stories": []},
-  {"selection": 1, "character_id": 2, "stories": []},
-  {"selection": 2, "character_id": 3, "stories": []}
+  {"selection": 0, "character_id": 1, "stories": [
+    {"adv_part_id": 1, "area_id": -1, "response": {
+      "top_event_id": 1, "start_event_id": 1, "end_event_id": 2,
+      "home_event_id": 2, "area_id": -1, "advPartId": 1
+    }}
+  ]},
+  {"selection": 1, "character_id": 2, "stories": [
+    {"adv_part_id": 1, "area_id": -1, "response": {
+      "top_event_id": 1, "start_event_id": 1, "end_event_id": 2,
+      "home_event_id": 2, "area_id": -1, "advPartId": 1
+    }}
+  ]},
+  {"selection": 2, "character_id": 3, "stories": [
+    {"adv_part_id": 1, "area_id": -1, "response": {
+      "top_event_id": 1, "start_event_id": 1, "end_event_id": 2,
+      "home_event_id": 2, "area_id": -1, "advPartId": 1
+    }}
+  ]}
 ]

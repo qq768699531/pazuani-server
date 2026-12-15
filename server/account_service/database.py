@@ -988,7 +988,7 @@ def record_story_played(db, user_id, adv_part_id, event_type):
     with connect(db) as connection:
         connection.execute(_sql("begin_write_transaction"))
         row = connection.execute(
-            _sql("mark_tutorial_complete_01"), (user_id,)
+            _sql("supported_character_01"), (user_id,)
         ).fetchone()
         if row is None:
             return False

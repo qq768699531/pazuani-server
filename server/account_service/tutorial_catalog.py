@@ -11,6 +11,14 @@ STORY_FIELDS = frozenset((
 DEFAULT_CATALOG = Path(__file__).with_name("tutorial_defaults.json")
 
 
+class StoryUnavailable(LookupError):
+    def __init__(self, selection, adv_part_id, area_id):
+        super().__init__("tutorial story mapping unavailable")
+        self.selection = selection
+        self.adv_part_id = adv_part_id
+        self.area_id = area_id
+
+
 def load(path, characters):
     if not path:
         return None
@@ -60,4 +68,4 @@ def story(catalog, selection, adv_part_id, area_id):
     for row in catalog[selection]["stories"]:
         if row["adv_part_id"] == adv_part_id and row["area_id"] == area_id:
             return copy.deepcopy(row["response"])
-    raise LookupError("tutorial story mapping unavailable")
+    raise StoryUnavailable(selection, adv_part_id, area_id)
