@@ -4,7 +4,9 @@ import json
 
 import character_definitions
 import character_detail
+import commander_state
 import database
+import recovery
 
 
 MAX_INT = 2 ** 31 - 1
@@ -56,7 +58,8 @@ def grant(db, user_id, character):
         return True
 
 
-def acquire_starter(db, user_id, selection, character, initial_commander_experience, initial_wallet):
+def acquire_starter(db, user_id, selection, character, commander_rules, initial_wallet,
+                    resource_rules, home_rules):
     """Create the save and acquire only its selected starter in one transaction."""
     if type(selection) is not int or selection not in (0, 1, 2):
         raise ValueError("invalid tutorial selection")
@@ -69,8 +72,13 @@ def acquire_starter(db, user_id, selection, character, initial_commander_experie
                 raise InventoryConflict("starter selection conflicts with existing save")
             return True
         transaction.create_starter_save(
-            user_id, selection, character["char_id"], initial_commander_experience)
+            user_id, selection, character["char_id"], commander_rules["initial_total_experience"])
         transaction.create_wallet(user_id, initial_wallet["initial_money"], initial_wallet["initial_anitama"])
+        rules = commander_state.recovery_rules(commander_rules["initial_level"], resource_rules)
+        recovery.initialize_in_transaction(transaction, user_id, rules,
+                                           resource_rules["initial_stamina"], resource_rules["initial_bp"])
+        transaction.create_home_settings(
+            user_id, None, json.dumps(dict(home_rules["initial_settings"])), "[]", "[]")
         transaction.add_character(user_id, character["char_id"], character["serial_no"], data)
         transaction.initialize_starter_formation(user_id, character["char_id"], character["serial_no"])
         transaction.commit()

@@ -73,6 +73,19 @@ def update(db, user_id, rules, *, resource=None, amount=0, now=None):
         return update_in_transaction(transaction, user_id, rules, resource=resource, amount=amount, now=now)
 
 
+def initialize_in_transaction(transaction, user_id, rules, stamina, bp, *, now=None):
+    if (not isinstance(rules, Rules) or type(stamina) is not int or type(bp) is not int
+            or not 0 <= stamina <= rules.stamina_max or not 0 <= bp <= rules.bp_max):
+        raise ValueError("invalid initial recovery state")
+    now = server_clock.unix_seconds() if now is None else now
+    if type(now) is not int or not 0 <= now <= MAX_INT:
+        raise ValueError("invalid recovery time")
+    if transaction.read(user_id) is not None:
+        raise RecoveryConflict("recovery state already initialized")
+    transaction.save(user_id, stamina, now, bp, now, (
+        rules.stamina_max, rules.stamina_interval, rules.bp_max, rules.bp_interval))
+
+
 def increase_stamina_limit_in_transaction(transaction, user_id, old_rules, new_rules, *, now=None):
     """由统帅升级事务显式调用，不发放上限差额或改变进行中的恢复计时。"""
     if (not isinstance(old_rules, Rules) or not isinstance(new_rules, Rules)
@@ -111,11 +124,13 @@ def update_in_transaction(transaction, user_id, rules, *, resource=None, amount=
     now = server_clock.unix_seconds() if now is None else now
     if type(now) is not int or not 0 <= now <= MAX_INT:
         raise ValueError("invalid recovery time")
-    row = transaction.initial_bp(user_id)
-    if row is None:
+    if not transaction.save_exists(user_id):
         return None
     existing = transaction.read(user_id)
     if existing is None:
+        row = transaction.initial_bp(user_id)
+        if row is None:
+            return None
         if row[0] > rules.bp_max:
             raise RecoveryConflict("existing BP exceeds local maximum")
         stamina, stamina_anchor, bp, bp_anchor = rules.stamina_max, now, row[0], now

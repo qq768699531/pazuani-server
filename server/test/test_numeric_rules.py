@@ -34,8 +34,9 @@ class NumericRulesTests(unittest.TestCase):
         self.assertEqual((economy["initial_money"], economy["initial_anitama"]), (1000, 100))
         boss = numeric_rules.load_boss_combat()
         self.assertEqual(boss["encounter_overrides"], {})
+        home = numeric_rules.load_home_menu()
 
-        for domain in (commander, character, recovery, economy, boss):
+        for domain in (commander, character, recovery, economy, boss, home):
             self.assertTrue(all(not isinstance(value, str) for value in self._values(domain)))
 
     @staticmethod
@@ -54,6 +55,15 @@ class NumericRulesTests(unittest.TestCase):
             rules["initial_level"] = 2
         with self.assertRaises(TypeError):
             rules["experience_formula"]["base"] = 1
+
+    def test_home_settings_reject_unsafe_background_and_flag_values(self):
+        settings = numeric_rules.load_home_menu()["initial_settings"]
+        for key, value in (("bgno", 10), ("bgno", -1), ("neko", True),
+                           ("fpno", 2), ("reduced_flag", 2), ("msn", -1)):
+            with self.subTest(key=key, value=value), self.assertRaises(ValueError):
+                numeric_rules.validate_home_settings({**settings, key: value})
+        with self.assertRaises(TypeError):
+            settings["bgno"] = 1
 
     def test_commander_progression_is_uncapped_and_uses_its_own_formula(self):
         rules = numeric_rules.load_commander_progression()

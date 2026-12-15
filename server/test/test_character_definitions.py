@@ -17,6 +17,7 @@ import character_definitions as definitions
 import character_detail
 import character_inventory
 import commander_state
+import home_state
 import database
 import numeric_rules
 import recovery
@@ -207,9 +208,10 @@ class TutorialAcquisitionTests(unittest.TestCase):
         self.tutorials = tutorial_catalog.load(path, self.characters)
 
     def create(self, user_id, selection):
-        return service.save_request(self.db, service.SAVE_CREATE_PATH, {
-            "user_id": user_id, "character_id": selection, "inviteCode": "",
-        }, self.characters, self.tutorials)
+        with mock.patch.object(recovery.server_clock, "unix_seconds", return_value=100):
+            return service.save_request(self.db, service.SAVE_CREATE_PATH, {
+                "user_id": user_id, "character_id": selection, "inviteCode": "",
+            }, self.characters, self.tutorials)
 
     @staticmethod
     def payload(user_id):
@@ -251,11 +253,42 @@ class TutorialAcquisitionTests(unittest.TestCase):
                 self.create("user", 0)
         self.assertFalse(database.save_exists(self.db, "user"))
         self.assertIsNone(database.starter_selection(self.db, "user"))
-        with database.inventory_transaction(self.db) as transaction:
+        with database.commander_transaction(self.db) as transaction:
             self.assertIsNone(transaction.commander_experience("user"))
             self.assertIsNone(transaction.wallet_balance("user"))
+            self.assertIsNone(transaction.read("user"))
+            self.assertIsNone(transaction.home_settings("user"))
         self.create("user", 0)
         self.assertEqual(character_inventory.count(self.db, "user"), {"num": 1})
+
+    def test_new_save_uses_configured_resources_and_home_reads_saved_name_and_model(self):
+        self.create("user", 0)
+        self.create("other", 1)
+        resource_rules = numeric_rules.load_recovery_rules()
+        with database.commander_transaction(self.db) as transaction:
+            saved = transaction.read("user")
+            self.assertEqual((saved[0], saved[1], saved[2], saved[3]),
+                             (resource_rules["initial_stamina"], 100, resource_rules["initial_bp"], 100))
+        economy = numeric_rules.load_economy_rewards()
+        with self.assertRaisesRegex(LookupError, "display name"):
+            home_state.menu(self.db, "user", economy)
+        settings = {**numeric_rules.load_home_menu()["initial_settings"], "bgno": 7}
+        home_state.save_settings(self.db, "user", "Chosen name", settings)
+        self.create("user", 0)
+        menu = home_state.menu(self.db, "user", economy)
+        self.assertEqual((menu["name"], menu["bgno"], menu["btn"], menu["dscr"]),
+                         ("Chosen name", 7, [], []))
+        self.assertEqual(menu["pp"][0]["iImageNo"], self.characters[41]["param"]["model_id"])
+        self.assertEqual([slot["iImageNo"] for slot in menu["pp"][1:]], [-1] * 4)
+        adjusted = {"restaurant": {"gauge_thresholds": [90, 70, 50, 30, 10, 0]}}
+        self.assertEqual(home_state.menu(self.db, "user", adjusted)["gauge_red_white_limit"], 90)
+        with self.assertRaises(LookupError):
+            home_state.menu(self.db, "other", economy)
+        commander_rules = numeric_rules.load_commander_progression()
+        home_state.consume_tutorial_bp(self.db, "user", commander_rules, resource_rules, now=100)
+        self.create("user", 0)
+        self.assertEqual(home_state.project(
+            self.db, "user", commander_rules, resource_rules, now=100)["user_status"]["bp"], 2)
 
     def test_missing_mapping_never_becomes_a_default_or_inventory_grant(self):
         with self.assertRaises(LookupError):
@@ -395,7 +428,9 @@ class TutorialAcquisitionTests(unittest.TestCase):
         database.initialize_mail_rewards(self.db)
         recovery.initialize(self.db)
         with database.commander_transaction(self.db) as transaction:
-            transaction.save_commander_experience("user", 100)
+            commander_state.award_in_transaction(
+                transaction, "user", 100, numeric_rules.load_commander_progression(),
+                numeric_rules.load_recovery_rules())
         handler = request(service.MY_PAGE_PATH, payload, self.tutorials)
         handler.send_response.assert_called_once_with(200)
         plaintext = wire_protocol.transform(base64.b64decode(handler.wfile.getvalue()), config[0]).decode()
@@ -404,6 +439,32 @@ class TutorialAcquisitionTests(unittest.TestCase):
                           home["user_status"]["ryo"], home["user_status"]["bp_max"]), (2, 100, 1000, 3))
         self.assertEqual((home["lv_status"]["pl_maxconsumption"], home["numEquipTable"],
                           home["numStockChara"]), (101, 1, 1))
+        missing_name = request(service.HOME_PARAM_PATH, {**payload, "vc": "63000"}, self.tutorials)
+        missing_name.respond.assert_called_once_with(
+            409, {"error": "home name, settings or formation unavailable"})
+        settings = numeric_rules.load_home_menu()["initial_settings"]
+        home_state.save_settings(self.db, "user", "Stored player", settings)
+        with (mock.patch.object(app.tutorial_fixture, "build_home_menu",
+                                side_effect=AssertionError("home fixture must not run"), create=True),
+              mock.patch.object(app.tutorial_fixture, "build_tutorial_home",
+                                side_effect=AssertionError("mypage fixture must not run"), create=True)):
+            handler = request(service.HOME_PARAM_PATH, {**payload, "vc": "63000"}, self.tutorials)
+            handler.send_response.assert_called_once_with(200)
+            plaintext = wire_protocol.transform(base64.b64decode(handler.wfile.getvalue()), config[0]).decode()
+            menu = json.loads(plaintext.split("\n", 2)[2])
+            self.assertEqual((menu["name"], len(menu["pp"]), menu["btn"]), ("Stored player", 5, []))
+            spent = request(service.USE_BP_PATH, payload, self.tutorials)
+            spent.send_response.assert_called_once_with(200)
+            handler = request(service.MY_PAGE_PATH, payload, self.tutorials)
+            handler.send_response.assert_called_once_with(200)
+            plaintext = wire_protocol.transform(base64.b64decode(handler.wfile.getvalue()), config[0]).decode()
+            self.assertEqual(json.loads(plaintext.split("\n", 2)[2])["user_status"]["bp"], 2)
+        update_name = request(service.UPDATE_DISPLAY_NAME_PATH, payload, self.tutorials)
+        update_name.respond.assert_called_once_with(
+            503, {"error": "Mobage display name provider unavailable"})
+        boss = {**payload, "damage": 10, "medal_boost_rate": 1.0}
+        self.assertEqual(service.boss_result(self.db, boss)["now_bp"], 2)
+        self.assertTrue(database.record_tutorial_mission_battle(self.db, "user", "recorded"))
         play = request(service.ADV_PLAY_FLAG_PATH, {**payload, "event_type": 0}, self.tutorials)
         play.send_response.assert_called_once_with(200)
         self.assertEqual(database.played_story_events(self.db, "user"), [(6, 0)])

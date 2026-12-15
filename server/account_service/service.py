@@ -7,6 +7,7 @@ from pathlib import Path
 
 import character_inventory
 import character_definitions
+import home_state
 import numeric_rules
 import tutorial_catalog
 import database
@@ -380,7 +381,7 @@ def boss_result(db, payload):
             or type(rate) not in (int, float) or not 0 <= rate <= 3.4028235e38
             or not math.isfinite(rate)):
         raise ValueError("invalid tutorial result")
-    bp = database.record_tutorial_boss_result(db, payload["user_id"], damage, rate)
+    bp = home_state.record_tutorial_boss_result(db, payload["user_id"], damage, rate)
     if bp is None:
         return None
     return tutorial_fixture.build_tutorial_boss_result(damage, bp, character_id)
@@ -409,8 +410,9 @@ def save_request(db, path, payload, catalog=None, tutorials=None):
         selection = character_id
         character_id = tutorial_catalog.character(tutorials, selection)
         character = character_definitions.stock_character(catalog, character_id)
-        initial_exp = numeric_rules.load_commander_progression()["initial_total_experience"]
-        initial_wallet = numeric_rules.load_economy_rewards()
-        character_inventory.acquire_starter(db, user_id, selection, character, initial_exp, initial_wallet)
+        character_inventory.acquire_starter(
+            db, user_id, selection, character, numeric_rules.load_commander_progression(),
+            numeric_rules.load_economy_rewards(), numeric_rules.load_recovery_rules(),
+            numeric_rules.load_home_menu())
         return {}
     return {"result": 1 if database.save_exists(db, user_id) else 0}

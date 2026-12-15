@@ -461,7 +461,7 @@ SELECT r.damage, r.medal_boost_rate, r.remaining_bp, b.remaining, b.consumed FRO
 INSERT INTO tutorial_boss_results (user_id, damage, medal_boost_rate, remaining_bp) VALUES (?, ?, ?, ?)
 
 -- name: record_tutorial_mission_battle_01
-SELECT m.parameters FROM tutorial_pending p JOIN tutorial_boss_results b ON b.user_id = p.user_id LEFT JOIN tutorial_mission_battles m ON m.user_id = p.user_id WHERE p.user_id = ?
+SELECT m.parameters FROM tutorial_pending p LEFT JOIN tutorial_mission_battles m ON m.user_id = p.user_id WHERE p.user_id = ? AND (EXISTS (SELECT 1 FROM tutorial_boss_results b WHERE b.user_id = p.user_id) OR EXISTS (SELECT 1 FROM tutorial_resource_uses r WHERE r.user_id = p.user_id AND r.damage IS NOT NULL))
 
 -- name: record_tutorial_mission_battle_02
 INSERT INTO tutorial_mission_battles (user_id, parameters) VALUES (?, ?)
@@ -480,6 +480,48 @@ CREATE TABLE IF NOT EXISTS commander_experience (user_id TEXT PRIMARY KEY, exper
 
 -- name: commander_experience_read
 SELECT experience FROM commander_experience WHERE user_id = ?
+
+-- name: initialize_home_settings
+CREATE TABLE IF NOT EXISTS player_home_settings (user_id TEXT PRIMARY KEY, display_name TEXT, settings TEXT NOT NULL, descriptions TEXT NOT NULL, buttons TEXT NOT NULL)
+
+-- name: home_settings_read
+SELECT display_name, settings, descriptions, buttons FROM player_home_settings WHERE user_id = ?
+
+-- name: home_settings_insert
+INSERT INTO player_home_settings (user_id, display_name, settings, descriptions, buttons) VALUES (?, ?, ?, ?, ?)
+
+-- name: home_settings_update
+UPDATE player_home_settings SET display_name = ?, settings = ?, descriptions = ?, buttons = ? WHERE user_id = ?
+
+-- name: delete_save_player_home_settings
+DELETE FROM player_home_settings WHERE user_id = ?
+
+-- name: initialize_tutorial_resource_uses
+CREATE TABLE IF NOT EXISTS tutorial_resource_uses (user_id TEXT PRIMARY KEY, bp_after INTEGER NOT NULL CHECK(bp_after >= 0), damage INTEGER, medal_boost_rate REAL)
+
+-- name: tutorial_resource_use_read
+SELECT bp_after, damage, medal_boost_rate FROM tutorial_resource_uses WHERE user_id = ?
+
+-- name: tutorial_resource_use_insert
+INSERT INTO tutorial_resource_uses (user_id, bp_after) VALUES (?, ?)
+
+-- name: tutorial_resource_use_result
+UPDATE tutorial_resource_uses SET damage = ?, medal_boost_rate = ? WHERE user_id = ?
+
+-- name: delete_save_tutorial_resource_uses
+DELETE FROM tutorial_resource_uses WHERE user_id = ?
+
+-- name: initialize_home_migrations
+CREATE TABLE IF NOT EXISTS home_state_migrations (user_id TEXT PRIMARY KEY, snapshot_hash TEXT NOT NULL)
+
+-- name: home_migration_read
+SELECT snapshot_hash FROM home_state_migrations WHERE user_id = ?
+
+-- name: home_migration_insert
+INSERT INTO home_state_migrations (user_id, snapshot_hash) VALUES (?, ?)
+
+-- name: delete_save_home_state_migrations
+DELETE FROM home_state_migrations WHERE user_id = ?
 
 -- name: commander_experience_insert
 INSERT INTO commander_experience (user_id, experience) VALUES (?, ?)
