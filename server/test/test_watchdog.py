@@ -17,6 +17,77 @@ import watchdog_runner as watchdog_runner
 
 
 class WatchServiceTests(unittest.TestCase):
+    def test_main_rejects_external_startup_arguments(self):
+        with mock.patch.object(watchdog_runner.sys, "argv",
+                               ["watchdog_runner.py", "--port", "53185"]):
+            with self.assertRaisesRegex(SystemExit, "accepts no command-line arguments"):
+                watchdog_runner.main()
+
+    @unittest.skipUnless(os.name == "nt", "需要 Windows 文件锁")
+    def test_main_uses_root_derived_defaults_and_runtime_configuration(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            server_dir = root / "server"
+            server_dir.mkdir()
+            (server_dir / "main.py").touch()
+            private = root / "runtime" / "private"
+            private.mkdir(parents=True)
+            diagnostic_marker = private / "enable-diagnostics"
+            (private / "requests.jsonl").touch()
+            (private / "collection-test-user.txt").write_text("test-user", encoding="utf-8")
+            observed = {}
+
+            def stop_watch(launcher, port, stop_path, log_stream):
+                observed.update({
+                    "launcher": launcher,
+                    "port": port,
+                    "stop_path": stop_path,
+                    "log_path": Path(log_stream.name),
+                })
+                stop_path.touch()
+                stop_path.unlink()
+
+            for enabled_by_marker in (False, True):
+                if enabled_by_marker:
+                    diagnostic_marker.touch()
+                else:
+                    diagnostic_marker.unlink(missing_ok=True)
+                environment = {
+                    "PAZUANI_STALE_SETTING": "discard",
+                    "PAZUANI_LOCAL_DIAGNOSTIC_LOG": (
+                        "" if enabled_by_marker else str(private / "requests.jsonl")
+                    ),
+                    "PYTHONPATH": "discard",
+                }
+                with (mock.patch.object(watchdog_runner, "SERVER_DIR", server_dir),
+                      mock.patch.object(watchdog_runner, "acquire_singleton"),
+                      mock.patch.object(watchdog_runner, "keep_children_in_job"),
+                      mock.patch.object(watchdog_runner, "watch", side_effect=stop_watch),
+                      mock.patch.object(watchdog_runner.logging, "info") as log_info,
+                      mock.patch("builtins.print") as print_message,
+                      mock.patch.object(watchdog_runner.sys, "argv", ["watchdog_runner.py"]),
+                      mock.patch.dict(os.environ, environment)):
+                    watchdog_runner.main()
+                    forwarding = "设备连接本机服务，请在电脑执行：adb reverse tcp:53164 tcp:53184"
+                    log_info.assert_any_call("%s", forwarding)
+                    print_message.assert_called_once_with(forwarding, flush=True)
+                    self.assertNotIn("PAZUANI_STALE_SETTING", os.environ)
+                    self.assertNotIn("PYTHONPATH", os.environ)
+                    self.assertEqual(os.environ["PAZUANI_SERVER_RUNTIME"], str(root / "runtime"))
+                    self.assertEqual(os.environ["PAZUANI_LOCAL_DIAGNOSTIC_LOG"],
+                                     str(private / "requests.jsonl"))
+                    self.assertEqual(os.environ["PAZUANI_COLLECTION_FULL_TEST_USER_FILE"],
+                                     str(private / "collection-test-user.txt"))
+
+                self.assertEqual(observed["launcher"], (server_dir / "main.py").resolve())
+                self.assertEqual(observed["port"], 53184)
+                self.assertEqual(observed["stop_path"], private / "service-watcher.stop")
+                self.assertEqual(observed["log_path"],
+                                 root / "runtime" / "resource-candidate-53184.log")
+
+            self.assertTrue((private / "service-watcher.lock").is_file())
+            self.assertFalse((private / "service-watcher.stop").exists())
+
     def test_database_statement_changes_trigger_reload(self):
         statement_file = watchdog_runner.SERVER_DIR / "account_service" / "statements.sql"
         self.assertIn(statement_file, watchdog_runner.source_snapshot())
@@ -111,24 +182,31 @@ class WatchServiceTests(unittest.TestCase):
             self.skipTest("需要 Windows 文件锁")
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
-            launcher, log = root / "launcher.py", root / "watch.log"
-            launcher.touch()
-            log.touch()
+            server_dir = root / "server"
+            server_dir.mkdir()
+            (server_dir / "main.py").touch()
             script = """
 import sys, time
+from pathlib import Path
+sys.path.insert(0, sys.argv[2])
 import watchdog_runner as watcher
+watcher.SERVER_DIR = Path(sys.argv[1]) / 'server'
 watcher.acquire_singleton = lambda: None
 watcher.keep_children_in_job = lambda: None
 def watch(launcher, port, stop, log):
     (stop.parent / 'ready').touch()
     while not stop.exists():
         time.sleep(0.05)
+    stop.unlink()
 watcher.watch = watch
-sys.argv = ['watchdog_runner', '--launcher', sys.argv[1], '--port', '53184',
-            '--control-dir', sys.argv[2], '--log', sys.argv[3]]
+sys.argv = ['watchdog_runner']
 watcher.main()
 """
-            command = [sys.executable, "-c", script, str(launcher), str(root), str(log)]
+            command = [
+                sys.executable, "-c", script, str(root),
+                str(Path(__file__).resolve().parents[1]),
+            ]
+            stop = root / "runtime" / "private" / "service-watcher.stop"
             env = {**os.environ, "PYTHONIOENCODING": "utf-8"}
             first = subprocess.Popen(command, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, env=env)
             try:
@@ -143,7 +221,7 @@ watcher.main()
                 self.assertIn("锁不可用", second.stderr.decode("utf-8"))
                 self.assertIsNone(first.poll())
             finally:
-                (root / "service-watcher.stop").touch()
+                stop.touch()
                 try:
                     first.communicate(timeout=10)
                 except subprocess.TimeoutExpired:
@@ -231,6 +309,12 @@ watcher.main()
 
     @unittest.skipUnless(os.name == "nt", "真实部署看门狗只支持 Windows")
     def test_isolated_deployment_runs_one_server_reloads_and_stops(self):
+        port = watchdog_runner.PORT
+        try:
+            with socket.socket() as reservation:
+                reservation.bind(("127.0.0.1", port))
+        except OSError:
+            self.skipTest(f"默认端口 {port} 已占用；不停止现有服务")
         source_server = Path(__file__).resolve().parents[1]
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
@@ -249,26 +333,18 @@ watcher.main()
             (runtime / "resource-root.txt").write_text(str(assets), encoding="utf-8")
             for name in ("AssetList.txt", "AssetListTutorial.txt"):
                 (runtime / name).write_text("0,UI/sample,1,\n", encoding="ascii")
-            with socket.socket() as reservation:
-                reservation.bind(("127.0.0.1", 0))
-                port = reservation.getsockname()[1]
             log = runtime / f"resource-candidate-{port}.log"
             log.touch()
             stop = private / "service-watcher.stop"
-            control = private
-            launcher = server_dir / "main.py"
             watcher = server_dir / "watchdog_runner.py"
             env = {key: value for key, value in os.environ.items()
                    if not key.startswith("PAZUANI_")}
             env.update(PAZUANI_SERVER_RUNTIME=str(runtime), PYTHONDONTWRITEBYTECODE="1",
                        PYTHONIOENCODING="utf-8")
-            command = [
-                sys.executable, "-B", str(watcher), "--launcher", str(launcher),
-                "--port", str(port), "--control-dir", str(control), "--log", str(log),
-            ]
+            command = [sys.executable, "-B", str(watcher)]
             watcher_pid_file = root / "watcher.pid"
             entry_script = f"""
-& '{str(server_dir / 'start_server.ps1').replace("'", "''")}' -NoFollow -Port {port}
+& '{str(server_dir / 'start_server.ps1').replace("'", "''")}' -NoFollow
 if ($LASTEXITCODE -and $LASTEXITCODE -ne 0) {{ exit $LASTEXITCODE }}
 $listener = Get-NetTCPConnection -State Listen -LocalPort {port} -ErrorAction Stop
 $service = Get-CimInstance Win32_Process -Filter "ProcessId=$($listener.OwningProcess)"

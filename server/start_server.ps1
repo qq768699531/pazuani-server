@@ -1,11 +1,11 @@
-﻿param([switch]$NoFollow, [switch]$EnableDiagnostics,
-      [ValidateRange(1, 65535)][int]$Port = 53184)
+﻿param([switch]$NoFollow, [switch]$EnableDiagnostics)
 
 $ErrorActionPreference = 'Stop'
+$port = 53184
 $serverRoot = $PSScriptRoot
 $root = Split-Path $serverRoot -Parent
 $runtime = Join-Path $root 'runtime'
-$log = Join-Path $runtime "resource-candidate-$Port.log"
+$log = Join-Path $runtime "resource-candidate-$port.log"
 $watcher = Join-Path $serverRoot 'watchdog_runner.py'
 $launcher = Join-Path $serverRoot 'main.py'
 $control = Join-Path $runtime 'private'
@@ -26,7 +26,7 @@ try {
         }
     }
 
-    $listeners = @(Get-NetTCPConnection -State Listen -LocalPort $Port -ErrorAction SilentlyContinue)
+    $listeners = @(Get-NetTCPConnection -State Listen -LocalPort $port -ErrorAction SilentlyContinue)
     if ($listeners.Count -gt 1) {
         throw '端口存在多个监听，未启动服务。'
     }
@@ -64,18 +64,15 @@ try {
         if (Test-Path -LiteralPath $fullUser) {
             $env:PAZUANI_COLLECTION_FULL_TEST_USER_FILE = $fullUser
         }
-        $args = @(
-            '-u', "`"$watcher`"", '--launcher', "`"$launcher`"", '--port', "$Port",
-            '--control-dir', "`"$control`"", '--log', "`"$log`""
-        )
-        $process = Start-Process -FilePath $python -ArgumentList $args `
+        $watcherArguments = @('-u', "`"$watcher`"")
+        $process = Start-Process -FilePath $python -ArgumentList $watcherArguments `
             -WorkingDirectory $serverRoot -WindowStyle Hidden -PassThru
         $startedWatcher = $process
         for ($i = 0; $i -lt 20; $i++) {
             Start-Sleep -Seconds 1
             $process.Refresh()
             if ($process.HasExited) { break }
-            $listeners = @(Get-NetTCPConnection -State Listen -LocalPort $Port -ErrorAction SilentlyContinue)
+            $listeners = @(Get-NetTCPConnection -State Listen -LocalPort $port -ErrorAction SilentlyContinue)
             if ($listeners.Count -eq 1 -and $listeners[0].LocalAddress -eq '127.0.0.1') {
                 $child = Get-CimInstance Win32_Process -Filter "ProcessId=$($listeners[0].OwningProcess)"
                 if ($child -and $child.ParentProcessId -eq $process.Id -and
@@ -92,6 +89,7 @@ try {
         Write-Host '服务已启动。'
     }
     Write-Host "日志：$log"
+    Write-Host "设备连接本机服务，请在电脑执行：adb reverse tcp:53164 tcp:$port"
     Write-Host '关闭此窗口只关闭日志显示，不停止服务。'
     if ($NoFollow) { return }
     Get-Content -LiteralPath $log -Tail 20 -Wait -Encoding UTF8

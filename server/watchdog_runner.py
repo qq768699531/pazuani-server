@@ -1,6 +1,5 @@
 """统一服务看门狗；业务代码由 server/main.py 组合启动。"""
 
-import argparse
 import ctypes
 import logging
 import os
@@ -22,6 +21,7 @@ if os.name == "nt":
 POLL_SECONDS = 0.5
 STABLE_SECONDS = 2.0
 SERVER_DIR = Path(__file__).resolve().parent
+PORT = 53184
 WATCH_DIRS = (SERVER_DIR / "account_service", SERVER_DIR / "news")
 WATCH_FILES = (SERVER_DIR / "main.py", SERVER_DIR / "account_service" / "statements.sql")
 
@@ -256,21 +256,40 @@ def watch(launcher, port, stop_path, log_stream):
 
 
 def main():
+    if len(sys.argv) != 1:
+        raise SystemExit("watchdog_runner.py accepts no command-line arguments")
     if os.name != "nt":
         raise RuntimeError("自动监听器仅支持 Windows")
-    parser = argparse.ArgumentParser()
-    parser.add_argument("--launcher", type=Path, required=True)
-    parser.add_argument("--port", type=int, required=True)
-    parser.add_argument("--control-dir", type=Path, required=True)
-    parser.add_argument("--log", type=Path, required=True)
-    args = parser.parse_args()
-    if not args.launcher.is_file() or not args.control_dir.is_dir() or not args.log.is_file():
-        parser.error("启动器、控制目录和日志必须已经存在")
-    if not 1 <= args.port <= 65535:
-        parser.error("端口无效")
-    lock_path = args.control_dir / "service-watcher.lock"
-    stop_path = args.control_dir / "service-watcher.stop"
-    with lock_path.open("a+b") as lock, args.log.open("a", encoding="utf-8", buffering=1) as log_stream:
+    root = SERVER_DIR.parent
+    launcher = SERVER_DIR / "main.py"
+    runtime = root / "runtime"
+    control_dir = runtime / "private"
+    log_path = runtime / f"resource-candidate-{PORT}.log"
+    if not launcher.is_file():
+        raise FileNotFoundError("服务入口不存在")
+    control_dir.mkdir(parents=True, exist_ok=True)
+    diagnostic_override = os.environ.get("PAZUANI_LOCAL_DIAGNOSTIC_LOG")
+    for name in tuple(os.environ):
+        if name.startswith("PAZUANI_"):
+            del os.environ[name]
+    os.environ.pop("PYTHONPATH", None)
+    os.environ["PYTHONDONTWRITEBYTECODE"] = "1"
+    os.environ["PAZUANI_SERVER_RUNTIME"] = str(runtime)
+    diagnostic_marker = control_dir / "enable-diagnostics"
+    if diagnostic_marker.is_file() or diagnostic_override:
+        diagnostic_log = control_dir / "requests.jsonl"
+        if not diagnostic_log.is_file():
+            raise FileNotFoundError("诊断日志文件不存在，未启动服务。")
+        if (diagnostic_override and
+                Path(diagnostic_override).resolve() != diagnostic_log.resolve()):
+            raise ValueError("诊断日志必须位于私有运行目录")
+        os.environ["PAZUANI_LOCAL_DIAGNOSTIC_LOG"] = str(diagnostic_log)
+    full_user = control_dir / "collection-test-user.txt"
+    if full_user.is_file():
+        os.environ["PAZUANI_COLLECTION_FULL_TEST_USER_FILE"] = str(full_user)
+    lock_path = control_dir / "service-watcher.lock"
+    stop_path = control_dir / "service-watcher.stop"
+    with lock_path.open("a+b") as lock, log_path.open("a", encoding="utf-8", buffering=1) as log_stream:
         lock.seek(0)
         try:
             msvcrt.locking(lock.fileno(), msvcrt.LK_NBLCK, 1)
@@ -284,7 +303,10 @@ def main():
             if stop_path.exists():
                 raise RuntimeError("停止标记仍存在，请核对后手动移除")
             logging.info("自动监听：已启动 pid=%d", os.getpid())
-            watch(args.launcher.resolve(), args.port, stop_path, log_stream)
+            forwarding = f"设备连接本机服务，请在电脑执行：adb reverse tcp:53164 tcp:{PORT}"
+            logging.info("%s", forwarding)
+            print(forwarding, flush=True)
+            watch(launcher.resolve(), PORT, stop_path, log_stream)
         except Exception:
             logging.exception("自动监听：停止，需人工检查后恢复")
             raise
