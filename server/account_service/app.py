@@ -52,6 +52,11 @@ def signed_protocol_address(address):
     return address in (("127.0.0.1", 53164), ("127.0.0.1", 53165))
 
 
+def log_formation_error(error):
+    logging.warning("Character projection unavailable reason=%s details=%s", error.reason,
+                    json.dumps(error.diagnostics, ensure_ascii=True, separators=(",", ":")))
+
+
 class AccountServer(ThreadingHTTPServer):
     daemon_threads = True
 
@@ -477,7 +482,12 @@ class AccountHandler(BaseHTTPRequestHandler):
                     if not self.prepare_starter_inventory(payload["user_id"], character_id):
                         return
                     try:
-                        equipment = character_inventory.equip_data(self.server.db, payload["user_id"])
+                        equipment = character_inventory.equip_data(
+                            self.server.db, payload["user_id"], self.server.character_catalog)
+                    except character_inventory.FormationUnavailable as error:
+                        log_formation_error(error)
+                        self.respond(409, {"error": "formation not initialized"})
+                        return
                     except LookupError:
                         self.respond(409, {"error": "formation not initialized"})
                         return
@@ -516,9 +526,10 @@ class AccountHandler(BaseHTTPRequestHandler):
                     if self.path == service.CHARACTER_COUNT_PATH:
                         data = character_inventory.count(self.server.db, user_id)
                     elif self.path == service.CHARACTER_STOCK_PATH:
-                        data = character_inventory.stock(self.server.db, user_id)
+                        data = character_inventory.stock(self.server.db, user_id, self.server.character_catalog)
                     else:
-                        data = character_inventory.mypage_stock(self.server.db, user_id)
+                        data = character_inventory.mypage_stock(
+                            self.server.db, user_id, self.server.character_catalog)
                     if data is None:
                         self.respond(409, {"error": "save unavailable"})
                         return
@@ -540,7 +551,7 @@ class AccountHandler(BaseHTTPRequestHandler):
                     return
                 if not self.prepare_starter_inventory(user_id, character_id):
                     return
-                stock = character_inventory.stock(self.server.db, user_id)
+                stock = character_inventory.stock(self.server.db, user_id, self.server.character_catalog)
                 if stock is None:
                     self.respond(409, {"error": "save unavailable"})
                     return
@@ -567,7 +578,7 @@ class AccountHandler(BaseHTTPRequestHandler):
                 if not self.server.character_inventory_enabled:
                     self.respond(503, {"error": "character inventory test not enabled"})
                     return
-                stock = character_inventory.stock(self.server.db, user_id)
+                stock = character_inventory.stock(self.server.db, user_id, self.server.character_catalog)
                 if stock is None:
                     self.respond(409, {"error": "save unavailable"})
                     return
@@ -597,9 +608,14 @@ class AccountHandler(BaseHTTPRequestHandler):
                 else:
                     try:
                         characters = gacha.draw(
-                            self.server.db, user_id, payload["num"], payload.get("local_request_id"))
+                            self.server.db, user_id, payload["num"], payload.get("local_request_id"),
+                            catalog=getattr(self.server, "character_catalog", None))
                     except gacha.RequestConflict:
                         self.respond(409, {"error": "local request id conflict"})
+                        return
+                    except character_inventory.FormationUnavailable as error:
+                        log_formation_error(error)
+                        self.respond(409, {"error": "local gacha unavailable"})
                         return
                     except (LookupError, OverflowError):
                         self.respond(409, {"error": "local gacha unavailable"})
@@ -863,7 +879,12 @@ class AccountHandler(BaseHTTPRequestHandler):
                 if not isinstance(payload.get("vc"), str):
                     raise ValueError("invalid test request")
                 try:
-                    data = home_state.menu(self.server.db, user_id, numeric_rules.load_economy_rewards())
+                    data = home_state.menu(self.server.db, user_id, numeric_rules.load_economy_rewards(),
+                                           self.server.character_catalog)
+                except character_inventory.FormationUnavailable as error:
+                    log_formation_error(error)
+                    self.respond(409, {"error": "home name, settings or formation unavailable"})
+                    return
                 except LookupError:
                     self.respond(409, {"error": "home name, settings or formation unavailable"})
                     return
@@ -963,7 +984,8 @@ class AccountHandler(BaseHTTPRequestHandler):
                         data = home_state.mypage(
                             self.server.db, payload["user_id"],
                             numeric_rules.load_commander_progression(),
-                            numeric_rules.load_recovery_rules())
+                            numeric_rules.load_recovery_rules(),
+                            catalog=getattr(self.server, "character_catalog", None))
                     except (LookupError, recovery.RecoveryConflict) as error:
                         reason = (error.reason if isinstance(error, (
                             home_state.HomeUnavailable, character_inventory.FormationUnavailable,
@@ -999,7 +1021,12 @@ class AccountHandler(BaseHTTPRequestHandler):
                         if not self.prepare_starter_inventory(payload["user_id"], character_id):
                             return
                         try:
-                            data = character_inventory.equip_data(self.server.db, payload["user_id"])
+                            data = character_inventory.equip_data(
+                                self.server.db, payload["user_id"], self.server.character_catalog)
+                        except character_inventory.FormationUnavailable as error:
+                            log_formation_error(error)
+                            self.respond(409, {"error": "formation not initialized"})
+                            return
                         except LookupError:
                             self.respond(409, {"error": "formation not initialized"})
                             return
@@ -1062,6 +1089,9 @@ class AccountHandler(BaseHTTPRequestHandler):
             self.original_response(service.response(config, data))
         except character_inventory.InventoryConflict:
             self.respond(409, {"error": "character inventory conflict"})
+        except character_inventory.FormationUnavailable as error:
+            log_formation_error(error)
+            self.respond(409, {"error": "character inventory unavailable"})
         except LookupError:
             logging.warning("Required character or tutorial definition unavailable")
             self.respond(503, {"error": "character or tutorial definition unavailable"})

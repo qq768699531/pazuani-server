@@ -329,7 +329,7 @@ INSERT INTO character_formation VALUES (?, 0)
 INSERT INTO character_inventory_initializations VALUES (?)
 
 -- name: characterinventorytransaction_character_stock_01
-SELECT data FROM character_instances WHERE user_id = ? ORDER BY char_id, serial_no
+SELECT data, char_id, serial_no FROM character_instances WHERE user_id = ? ORDER BY char_id, serial_no
 
 -- name: characterinventorytransaction_character_count_01
 SELECT COUNT(*) FROM character_instances WHERE user_id = ?

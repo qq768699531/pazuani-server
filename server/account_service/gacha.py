@@ -41,7 +41,7 @@ def parameters():
     }
 
 
-def draw(db, user_id, count, request_id=None):
+def draw(db, user_id, count, request_id=None, *, catalog=None):
     """从存档初始角色制作 1 或 10 个副本；失败抛出异常，不返回成功结果。"""
     if not isinstance(user_id, str) or not user_id or len(user_id.encode("utf-8")) > 256:
         raise ValueError("invalid user id")
@@ -68,6 +68,9 @@ def draw(db, user_id, count, request_id=None):
         if source is None:
             raise LookupError("starter character not owned")
         original = json.loads(source[1])
+        if catalog is not None:
+            original = character_inventory._project_character(
+                original, char_id, source[0], catalog, None, None, None, "gacha.starter")
         character_inventory._encode_character(original)
         if original["char_id"] != char_id or original["serial_no"] != source[0]:
             raise ValueError("inconsistent character instance")

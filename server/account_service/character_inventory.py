@@ -1,5 +1,6 @@
 """自建角色库存和编队存储；授予数据、槽位规则和原服务规则尚未确认。"""
 
+import copy
 import json
 
 import character_definitions
@@ -132,16 +133,22 @@ def initialize_starter_inventory(db, user_id, character):
         return True
 
 
-def stock(db, user_id):
+def stock(db, user_id, catalog=None, *, response_key="stock_array"):
     with database.character_inventory_transaction(db) as transaction:
         if not transaction.save_exists(user_id):
             return None
         rows = transaction.character_stock(user_id)
-        return {"stock_array": [json.loads(row[0]) for row in rows]}
+        characters = []
+        for data, char_id, serial_no in rows:
+            character = json.loads(data)
+            path = f"{response_key}[{len(characters)}]"
+            characters.append(_project_character(character, char_id, serial_no, catalog, None,
+                                                  None, None, path))
+        return {"stock_array": characters}
 
 
-def mypage_stock(db, user_id):
-    result = stock(db, user_id)
+def mypage_stock(db, user_id, catalog=None):
+    result = stock(db, user_id, catalog, response_key="stockCharaList")
     return None if result is None else {"stockCharaList": result["stock_array"]}
 
 
@@ -235,7 +242,10 @@ def _formation_diagnostics(selected, table_id, position, char_id, serial_no, sou
         return value if type(value) is int or value is None else {"actual_type": _json_type(value)}
 
     result = {
-        "function": "character_inventory.equip_data", "validator": "character_inventory._clone_issues",
+        "function": ("character_inventory.equip_data" if selected is not None
+                     else "character_inventory.stock" if response_path.startswith(("stock_array", "stockCharaList"))
+                     else "gacha.draw"),
+        "validator": "character_inventory._clone_issues",
         "selected_table_id": identifier(selected), "table_id": identifier(table_id),
         "slot_position": identifier(position), "char_id": identifier(char_id),
         "serial_no": identifier(serial_no), "source": source, "response_path": response_path,
@@ -255,7 +265,53 @@ def _formation_diagnostics(selected, table_id, position, char_id, serial_no, sou
     return result
 
 
-def equip_data(db, user_id):
+def _project_character(character, char_id, serial_no, catalog, selected, table_id, position, response_path):
+    issues = _clone_issues(character)
+    if not issues and catalog is None:
+        return character
+    param = character.get("param") if isinstance(character, dict) else None
+    if isinstance(param, dict):
+        for key in ("em_cnat3", "em_cnat4"):
+            if key in param and not isinstance(param[key], dict):
+                issues.append({"field": "param." + key, "expected": "object", "actual": _json_type(param[key])})
+    repair_fields = {"param.em_spat", *(f"param.{field}" for field in character_definitions.SKILLS)}
+    repairable = all(issue["field"] in repair_fields and issue["actual"] == "missing" for issue in issues)
+    failure = "not_missing_skill_objects"
+    if repairable and isinstance(catalog, dict) and char_id in catalog:
+        failure = "character_identity_or_definition_mismatch"
+        definition = catalog[char_id]
+        param = character["param"]
+        if (isinstance(definition, dict) and isinstance(definition.get("param"), dict)
+                and type(char_id) is int and type(serial_no) is int
+                and type(character.get("char_id")) is int and character["char_id"] == char_id
+                and type(character.get("serial_no")) is int and character["serial_no"] == serial_no
+                and type(param.get("em_id")) is int and param["em_id"] == char_id
+                and type(param.get("model_id")) is int
+                and type(definition.get("id")) is int and definition["id"] == char_id
+                and type(definition.get("model_id")) is int
+                and param["model_id"] == definition["model_id"]
+                and all(key not in param or (type(param[key]) is int
+                        and param[key] == definition["param"].get(key))
+                        for key in ("rarity_id", "book_no"))):
+            source = character_definitions._parameters(definition["param"])
+            if source["em_id"] == char_id and source["model_id"] == param["model_id"]:
+                projected = copy.deepcopy(character)
+                for key in source:
+                    if key in ("em_spat", *character_definitions.SKILLS) or key not in projected["param"]:
+                        projected["param"][key] = copy.deepcopy(source[key])
+                if not _clone_issues(projected):
+                    return projected
+    elif repairable:
+        failure = "complete_character_definition_unavailable"
+    diagnostics = _formation_diagnostics(selected, table_id, position, char_id, serial_no,
+                                         "character_instances.data", response_path, character, issues)
+    diagnostics["projection_failure"] = failure
+    raise FormationUnavailable(
+        "formation_character_not_cloneable", "character is not cloneable",
+        diagnostics=diagnostics)
+
+
+def equip_data(db, user_id, catalog=None):
     with database.character_inventory_transaction(db, snapshot=True) as transaction:
         if not transaction.save_exists(user_id):
             return None
@@ -277,7 +333,8 @@ def equip_data(db, user_id):
                             selected[0], table_id, position, char_id, serial_no, "character_instances.data",
                             response_path,
                             None, [{"field": "$", "expected": "inventory row", "actual": "missing"}]))
-                character = _empty_slot() if data is None else json.loads(data)
+                character = _empty_slot() if data is None else _project_character(
+                    json.loads(data), char_id, serial_no, catalog, selected[0], table_id, position, response_path)
                 issues = _clone_issues(character)
                 if issues:
                     raise FormationUnavailable(
@@ -298,8 +355,8 @@ def equip_data(db, user_id):
         return {"equipData": {"equip_tbl_id": selected[0], "tbl_list": tables}}
 
 
-def home_party(db, user_id):
-    equipment = equip_data(db, user_id)
+def home_party(db, user_id, catalog=None):
+    equipment = equip_data(db, user_id, catalog)
     if equipment is None:
         return None
     data = equipment["equipData"]
