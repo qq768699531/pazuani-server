@@ -51,15 +51,18 @@ class CharacterInventoryTests(unittest.TestCase):
         inventory.grant(self.db, "a", self.character(7, 2))
         inventory.grant(self.db, "a", self.character(9, 1))
         inventory.grant(self.db, "b", self.character(10, 1))
-        result = character_collection.from_stock(inventory.stock(self.db, "a"))
+        catalog = {key: {"param": self.character(key)["param"], "collection_no": key}
+                   for key in (7, 9)}
+        result = character_collection.from_stock(inventory.stock(self.db, "a"), catalog)
         self.assertEqual([entry["collection_no"] for entry in result["chara_array"]], [7, 9])
         self.assertEqual(result["chara_array"][0]["param"], first["param"])
         self.assertTrue(all(entry["got_flag"] and entry["find_flag"]
                             for entry in result["chara_array"]))
-        self.assertEqual(character_collection.from_stock({"stock_array": []}),
-                         {"chara_array": []})
+        entries = character_collection.from_stock({"stock_array": []}, catalog)["chara_array"]
+        self.assertEqual(len(entries), 2)
+        self.assertFalse(any(entry["got_flag"] for entry in entries))
 
-    def test_collection_adds_paired_resource_models_and_separates_ownership(self):
+    def test_collection_does_not_invent_identity_from_paired_resources(self):
         root = "/~app03/AssetBundles/v63000/Android/UI/"
         paths = [
             root + "img_character/texture_char/No_1.assetbundle",
@@ -70,19 +73,21 @@ class CharacterInventoryTests(unittest.TestCase):
             root + "img_character_s/texture_char_s/S_No_04.assetbundle",
         ]
         stock = {"stock_array": [{"char_id": 7, "param": {"em_id": 7, "model_id": 1}}]}
-        result = character_collection.from_stock(stock, resource_paths=paths)["chara_array"]
-        self.assertEqual(len(result), 2)
+        catalog = {7: {"param": stock["stock_array"][0]["param"], "collection_no": 5}}
+        result = character_collection.from_stock(stock, catalog, resource_paths=paths)["chara_array"]
+        self.assertEqual(len(result), 1)
         self.assertEqual(result[0]["param"]["em_id"], 7)
         self.assertTrue(result[0]["got_flag"])
         self.assertTrue(result[0]["find_flag"])
-        self.assertEqual(result[1]["param"]["model_id"], 2)
-        self.assertEqual(result[1]["collection_no"], 2)
-        self.assertFalse(result[1]["got_flag"])
-        self.assertFalse(result[1]["find_flag"])
+        self.assertEqual(result[0]["collection_no"], 5)
 
-    def test_collection_prefers_configured_identity_and_keeps_unlisted_stock(self):
-        catalog = {9: {"id": 9, "name": "Named", "model_id": 4, "rarity": 3}}
+    def test_collection_requires_complete_identity_for_unlisted_stock(self):
+        catalog = {9: {"param": {"em_id": 9, "em_name": "Named", "model_id": 4, "rarity_id": 3},
+                       "collection_no": 8}}
         stock = {"stock_array": [{"char_id": 7, "param": {"em_id": 7, "model_id": 2}}]}
+        with self.assertRaises(LookupError):
+            character_collection.from_stock(stock, catalog)
+        catalog[7] = {"param": stock["stock_array"][0]["param"], "collection_no": 7}
         entries = character_collection.from_stock(stock, catalog)["chara_array"]
         self.assertEqual([entry["param"]["em_id"] for entry in entries], [7, 9])
         self.assertEqual(entries[1]["param"]["em_name"], "Named")
@@ -90,22 +95,26 @@ class CharacterInventoryTests(unittest.TestCase):
         self.assertFalse(entries[1]["got_flag"])
 
     def test_collection_full_view_does_not_change_stock(self):
-        catalog = {9: {"id": 9, "name": "Named", "model_id": 4, "rarity": 3}}
         stock = {"stock_array": [{"char_id": 7, "param": {"em_id": 7, "model_id": 2}}]}
+        catalog = {7: {"param": stock["stock_array"][0]["param"], "collection_no": 7},
+                   9: {"param": {"em_id": 9, "model_id": 4}, "collection_no": 8}}
         entries = character_collection.from_stock(stock, catalog, show_all=True)["chara_array"]
-        self.assertTrue(all(entry["got_flag"] and entry["find_flag"] for entry in entries))
+        self.assertTrue(all(entry["find_flag"] for entry in entries))
+        self.assertFalse(entries[1]["got_flag"])
         normal = character_collection.from_stock(stock, catalog)["chara_array"]
         self.assertTrue(normal[0]["got_flag"])
         self.assertFalse(normal[1]["got_flag"])
         self.assertEqual(len(stock["stock_array"]), 1)
 
     def test_collection_detail_view_does_not_grant_character(self):
-        catalog = {9: {"id": 9, "name": "Named", "model_id": 4, "rarity": 3}}
+        catalog = {9: {"param": {"em_id": 9, "em_name": "Named", "model_id": 4, "rarity_id": 3},
+                       "collection_no": 8}}
         stock = {"stock_array": [{"char_id": 7, "param": {"em_id": 7, "model_id": 2}}]}
         view = character_collection.detail_stock(stock, catalog, (), 9)
         self.assertEqual(view["stock_array"][1]["param"]["em_id"], 9)
         self.assertEqual(len(stock["stock_array"]), 1)
-        self.assertIs(character_collection.detail_stock(stock, catalog, (), 10), stock)
+        with self.assertRaises(LookupError):
+            character_collection.detail_stock(stock, catalog, (), 10)
 
     def test_test_starter_bootstrap_is_atomic_and_does_not_replace_state(self):
         starter = self.character(1, 0)

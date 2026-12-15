@@ -663,6 +663,15 @@ def initialize_character_inventory(path):
 
 
 class CharacterInventoryTransaction(InventoryTransaction):
+    def starter_selection(self, user_id):
+        row = self._connection.execute(_sql("starter_selection"), (user_id,)).fetchone()
+        return None if row is None else row[0]
+
+    def create_starter_save(self, user_id, selection, character_id):
+        self._connection.execute(_sql("create_save_01"), (user_id, character_id))
+        self._connection.execute(_sql("create_save_02"), (user_id,))
+        self._connection.execute(_sql("create_starter_selection"), (user_id, selection))
+
     def starter_inventory_initialized(self, user_id):
         return self._connection.execute(
             _sql("characterinventorytransaction_starter_inventory_initialized_01"), (user_id,)
@@ -779,6 +788,7 @@ TUTORIAL_CLEAR = 9
 
 def initialize_saves(db):
     with connect(db) as connection:
+        connection.execute(_sql("initialize_starter_selections"))
         connection.execute(
             _sql("initialize_saves_01")
         )
@@ -923,6 +933,12 @@ def supported_character(db, user_id):
             (user_id,)
         ).fetchone()
     return row[0] if row else None
+
+
+def starter_selection(db, user_id):
+    with connect(db) as connection:
+        row = connection.execute(_sql("starter_selection"), (user_id,)).fetchone()
+    return None if row is None else row[0]
 
 
 def items(db, user_id):
@@ -1095,7 +1111,7 @@ def delete_save(db, user_id):
         "player_preferences", "player_wallets", "player_recovery", "gacha_draws",
         "evolution_items", "story_gift_claims", "restaurant_state", "tutorial_pending",
         "tutorial_completed", "tutorial_topics", "story_played", "player_items", "tutorial_bp",
-        "tutorial_boss_results", "tutorial_mission_battles",
+        "tutorial_boss_results", "tutorial_mission_battles", "starter_selections",
     )
     with connect(db) as connection:
         connection.execute(_sql("create_account_session_01"))

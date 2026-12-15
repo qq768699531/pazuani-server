@@ -53,6 +53,25 @@ def grant(db, user_id, character):
         return True
 
 
+def acquire_starter(db, user_id, selection, character):
+    """Create the save and acquire only its selected starter in one transaction."""
+    if type(selection) is not int or selection not in (0, 1, 2):
+        raise ValueError("invalid tutorial selection")
+    data = _encode_character(character)
+    with database.character_inventory_transaction(db, write=True) as transaction:
+        if transaction.save_exists(user_id):
+            if (transaction.starter_selection(user_id) != selection
+                    or transaction.starter_character(user_id)[0] != character["char_id"]
+                    or not transaction.starter_inventory_initialized(user_id)):
+                raise InventoryConflict("starter selection conflicts with existing save")
+            return True
+        transaction.create_starter_save(user_id, selection, character["char_id"])
+        transaction.add_character(user_id, character["char_id"], character["serial_no"], data)
+        transaction.initialize_starter_formation(user_id, character["char_id"], character["serial_no"])
+        transaction.commit()
+        return True
+
+
 def initialize_starter_inventory(db, user_id, character):
     """由已有存档及模拟教程角色初始化，不覆盖现有库存或编队。"""
     data = _encode_character(character)

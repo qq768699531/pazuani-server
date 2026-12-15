@@ -36,6 +36,7 @@ import database
 import service
 import story_gifts
 import tutorial_fixture
+import tutorial_catalog
 import wallet
 import wire_protocol
 
@@ -56,7 +57,7 @@ class AccountServer(ThreadingHTTPServer):
                  device_identity_enabled=False, signed_protocol_enabled=False,
                  character_catalog=None, character_placeholder_defaults=False, story_gift_catalog=None,
                  restaurant_sample_rules=False, character_inventory_enabled=False,
-                 recovery_rules=None):
+                 recovery_rules=None, tutorial_definitions=None):
         self.db = db
         self.origins = tuple(origins)
         self.seed = seed
@@ -64,6 +65,9 @@ class AccountServer(ThreadingHTTPServer):
         self.device_identity_enabled = device_identity_enabled
         self.signed_protocol_enabled = signed_protocol_enabled
         self.character_catalog = character_catalog
+        self.tutorial_definitions = (tutorial_definitions if tutorial_definitions is not None else
+                                     tutorial_catalog.load(os.environ.get("PAZUANI_TUTORIAL_CATALOG"),
+                                                           character_catalog))
         self.character_placeholder_defaults = character_placeholder_defaults
         self.restaurant_sample_rules = restaurant_sample_rules
         self.character_inventory_enabled = character_inventory_enabled
@@ -426,7 +430,6 @@ class AccountHandler(BaseHTTPRequestHandler):
         if not ready:
             self.respond(503, {"error": "character catalog not configured"})
             return False
-        logging.warning("Character inventory uses synthetic test data")
         return True
 
     def signed_protocol_post(self):
@@ -466,10 +469,13 @@ class AccountHandler(BaseHTTPRequestHandler):
                 # 服务仅确认收到，原服务对更新状态的处理未知。
                 data = None
             elif self.path == service.TUTORIAL_BATTLE_PATH:
-                data = service.tutorial_battle(self.server.db, payload)
+                data = service.tutorial_battle(self.server.db, payload, self.server.character_catalog)
                 if data is None:
                     self.respond(409, {"error": "tutorial state unavailable"})
                     return
+            elif self.path == service.TUTORIAL_CHARACTER_PATH:
+                data = service.tutorial_replay(payload, self.server.character_catalog,
+                                              getattr(self.server, "tutorial_definitions", None))
             elif self.path == service.BATTLE_COMPO_PATH:
                 character_id = service.tutorial_character(self.server.db, payload)
                 if character_id is None:
@@ -576,18 +582,11 @@ class AccountHandler(BaseHTTPRequestHandler):
                 if not self.server.character_inventory_enabled:
                     self.respond(503, {"error": "character inventory test not enabled"})
                     return
-                if not self.prepare_starter_inventory(user_id, character_id):
-                    return
                 stock = character_inventory.stock(self.server.db, user_id)
                 if stock is None:
                     self.respond(409, {"error": "save unavailable"})
                     return
-                resources = getattr(self.server, "resource_catalog", None)
-                paths = () if resources is None else resources.files
-                data = character_collection.from_stock(
-                    stock, self.server.character_catalog, paths,
-                    show_all=user_id == getattr(self.server, "collection_override_user", None))
-                logging.warning("Character collection uses synthetic test rules")
+                data = character_collection.from_stock(stock, self.server.character_catalog)
             elif self.path in (service.GACHA_PARAM_PATH, service.FRIEND_GACHA_PATH):
                 user_id = service.parse_user_id(payload)
                 character_id = database.supported_character(self.server.db, user_id)
@@ -951,7 +950,15 @@ class AccountHandler(BaseHTTPRequestHandler):
                     raise ValueError("invalid test request")
                 logging.info("Story play flag: adv_part_id=%d event_type=%d",
                              payload["adv_part_id"], payload["event_type"])
-                if payload["adv_part_id"] != 1 or payload["event_type"] not in (0, 1, 2, 3):
+                user_id = service.parse_user_id(payload)
+                selection = database.starter_selection(self.server.db, user_id)
+                tutorials = getattr(self.server, "tutorial_definitions", None)
+                if selection is None:
+                    raise LookupError("tutorial selection unavailable")
+                tutorial_catalog.character(tutorials, selection)
+                if (payload["event_type"] not in (0, 1, 2, 3)
+                        or not any(story["adv_part_id"] == payload["adv_part_id"]
+                                   for story in tutorials[selection]["stories"])):
                     self.respond(404, {"error": "not found"})
                     return
                 if not service.record_tutorial_story_played(self.server.db, payload):
@@ -1025,13 +1032,8 @@ class AccountHandler(BaseHTTPRequestHandler):
                 elif self.path == service.CHARA_LEVEL_PATH:
                     data = tutorial_fixture.build_tutorial_level_data()
                 else:
-                    if (type(payload.get("adv_part_id")) is not int
-                            or type(payload.get("area_id")) is not int):
-                        raise ValueError("invalid test request")
-                    if payload["adv_part_id"] != 1 or payload["area_id"] != -1:
-                        self.respond(404, {"error": "not found"})
-                        return
-                    data = tutorial_fixture.build_tutorial_story()
+                    data = service.tutorial_story(
+                        self.server.db, payload, getattr(self.server, "tutorial_definitions", None))
             elif self.path == service.SAVE_INITIALIZE_PATH:
                 user_id = payload.get("user_id")
                 if (not isinstance(user_id, str) or not user_id
@@ -1075,8 +1077,15 @@ class AccountHandler(BaseHTTPRequestHandler):
                 else:
                     data = None
             else:
-                data = service.save_request(self.server.db, self.path, payload)
+                data = service.save_request(
+                    self.server.db, self.path, payload, self.server.character_catalog,
+                    getattr(self.server, "tutorial_definitions", None))
             self.original_response(service.response(config, data))
+        except character_inventory.InventoryConflict:
+            self.respond(409, {"error": "character inventory conflict"})
+        except LookupError:
+            logging.warning("Required character or tutorial definition unavailable")
+            self.respond(503, {"error": "character or tutorial definition unavailable"})
         except (ValueError, UnicodeError):
             self.respond(400, {"error": "invalid request"})
         except sqlite3.Error as error:

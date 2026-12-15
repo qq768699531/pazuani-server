@@ -1,0 +1,273 @@
+import copy
+import base64
+import io
+import json
+import os
+import tempfile
+import unittest
+from concurrent.futures import ThreadPoolExecutor
+from email.message import Message
+from types import SimpleNamespace
+from unittest import mock
+from urllib.parse import urlencode
+
+import app
+import character_collection
+import character_definitions as definitions
+import character_detail
+import character_inventory
+import database
+import service
+import tutorial_catalog
+import wire_protocol
+
+
+def definition(character_id=41, model_id=17, collection_no=3):
+    """Deliberate test identities, never shipped character data."""
+    param = {key: 0 for key in definitions.PARAM_IDENTIFIERS}
+    param.update({"em_id": character_id, "model_id": model_id, "rarity_id": 2, "em_maxlv": 50,
+                  "em_name": "Test character", "em_race_name": "", "has_description": False})
+    param["em_spat"] = {key: 0 for key in character_detail.SPECIAL_INTS}
+    param["em_spat"].update({key: "" for key in character_detail.SPECIAL_STRINGS})
+    for key in definitions.SKILLS:
+        param[key] = {field: 0 for field in definitions.SKILL_IDENTIFIERS}
+        param[key].update({field: "" for field in character_detail.SKILL_STRINGS})
+    return {"id": character_id, "name": "Test character", "model_id": model_id,
+            "rarity": 2, "collection_no": collection_no, "param": param, "awake_model_id": 0}
+
+
+def catalog():
+    return definitions.parse([definition(), definition(73, 28, 1), definition(89, 52, 2)])
+
+
+def tutorial_rows():
+    return [{"selection": selection, "character_id": character_id, "stories": [{
+        "adv_part_id": 6, "area_id": -1,
+        "response": {"top_event_id": 11 + selection, "start_event_id": 21 + selection,
+                     "end_event_id": 31 + selection, "home_event_id": 41 + selection,
+                     "area_id": -1, "advPartId": 6},
+    }]} for selection, character_id in enumerate((41, 73, 89))]
+
+
+class CharacterDefinitionTests(unittest.TestCase):
+    def test_complete_parameters_preserve_types_and_editable_values(self):
+        row = definition()
+        row["param"]["em_hpmini"] = 2 ** 32
+        parsed = definitions.parse([row])[41]
+        param = parsed["param"]
+        self.assertEqual(param["em_hpmini"], 2 ** 32)
+        self.assertEqual(param["em_id"], 41)
+        self.assertEqual(param["model_id"], 17)
+        self.assertEqual(param["em_atmini"], 100)
+        self.assertEqual(param["em_maxlv"], 50)
+        self.assertIs(type(param["em_hprate"]), float)
+        self.assertIs(type(param["em_cnat"]["em_cnat_pink"]), int)
+        self.assertEqual(set(param), definitions.PARAM_IDENTIFIERS | definitions.PARAM_INTS
+                         | definitions.PARAM_LONGS | definitions.PARAM_DOUBLES
+                         | definitions.PARAM_STRINGS | {"has_description", "em_spat", *definitions.SKILLS})
+        self.assertEqual(parsed["numeric_status"], "provisional")
+        character = definitions.stock_character({41: parsed}, 41)
+        self.assertEqual((character["lv"], character["exp"], character["grace"], character["skill"]),
+                         (1, 0, [], []))
+        character["param"]["em_cnat"]["em_cnat_pink"] = 1
+        self.assertEqual(param["em_cnat"]["em_cnat_pink"], 100)
+        with mock.patch.object(definitions, "values", return_value={
+                "character_attribute": 120, "skill_attribute": 130, "awake_attribute": 140,
+                "initial_level": 2, "initial_experience": 9}):
+            changed = definitions.parse([definition()])
+            instance = definitions.stock_character(changed, 41)
+        self.assertEqual((instance["param"]["em_atmini"], instance["param"]["em_cnat"]["em_cnat_red"],
+                          instance["awake_param"]["hp_up"], instance["lv"]), (120, 130.0, 140, 2))
+
+    def test_incomplete_conflicting_or_invalid_identity_is_rejected(self):
+        for change in ("missing", "conflicting", "boolean", "fraction", "nan", "duplicate"):
+            row = definition()
+            rows = [row]
+            if change == "missing":
+                del row["param"]["book_no"]
+            elif change == "conflicting":
+                row["param"]["model_id"] = 4
+            elif change == "boolean":
+                row["id"] = True
+            elif change == "fraction":
+                row["param"]["em_cnat"]["em_cnat_pink"] = 100.0
+            elif change == "nan":
+                row["param"]["em_hprate"] = float("nan")
+            else:
+                rows.append(definition(2, 8, row["collection_no"]))
+            with self.subTest(change=change), self.assertRaises(ValueError):
+                definitions.parse(rows)
+        with self.assertRaises(LookupError):
+            definitions.stock_character(catalog(), 1)
+        with self.assertRaises(ValueError):
+            definitions.parse([])
+
+    def test_collection_shows_unowned_without_granting_or_inventing_ids(self):
+        characters = catalog()
+        owned = definitions.stock_character(characters, 41)
+        stock = {"stock_array": [owned]}
+        before = copy.deepcopy(stock)
+        result = character_collection.from_stock(
+            stock, characters, ["/~app03/AssetBundles/v63000/Android/UI/"
+                                "img_character/texture_char/No_999.assetbundle"], show_all=True)
+        entries = result["chara_array"]
+        self.assertEqual([item["collection_no"] for item in entries], [1, 2, 3])
+        self.assertEqual([item["param"]["em_id"] for item in entries], [73, 89, 41])
+        self.assertEqual([item["param"]["model_id"] for item in entries], [28, 52, 17])
+        self.assertEqual([item["got_flag"] for item in entries], [False, False, True])
+        self.assertTrue(all(item["find_flag"] for item in entries))
+        entries[-1]["param"]["model_id"] = 0
+        self.assertEqual(characters[41]["param"]["model_id"], 17)
+        self.assertEqual(stock, before)
+        view = character_collection.detail_stock(stock, characters, (), 73)
+        self.assertEqual(view["stock_array"][-1]["param"]["em_id"], 73)
+        self.assertEqual(stock, before)
+        with self.assertRaises(LookupError):
+            character_collection.from_stock(stock)
+        with self.assertRaises(LookupError):
+            character_collection.from_stock(stock, {73: characters[73]})
+
+
+class TutorialAcquisitionTests(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temp.cleanup)
+        self.db = os.path.join(self.temp.name, "test.sqlite")
+        database.initialize_saves(self.db)
+        character_inventory.initialize(self.db)
+        self.characters = catalog()
+        path = os.path.join(self.temp.name, "tutorial.json")
+        with open(path, "w", encoding="utf-8") as stream:
+            json.dump(tutorial_rows(), stream)
+        self.tutorials = tutorial_catalog.load(path, self.characters)
+
+    def create(self, user_id, selection):
+        return service.save_request(self.db, service.SAVE_CREATE_PATH, {
+            "user_id": user_id, "character_id": selection, "inviteCode": "",
+        }, self.characters, self.tutorials)
+
+    @staticmethod
+    def payload(user_id):
+        return {"user_id": user_id, "session_id": "test", "device_id": "test",
+                "cam_mode": False, "adv_part_id": 6, "area_id": -1}
+
+    def test_selection_is_not_identity_and_accounts_are_isolated(self):
+        for selection, character_id in enumerate((41, 73, 89)):
+            user = str(selection)
+            self.assertEqual(self.create(user, selection), {})
+            self.assertEqual(database.starter_selection(self.db, user), selection)
+            self.assertEqual(database.tutorial_character(self.db, user), character_id)
+            self.assertEqual(character_inventory.count(self.db, user), {"num": 1})
+            self.assertEqual(service.tutorial_battle(self.db, self.payload(user), self.characters)["chara_id"],
+                             character_id)
+            story = service.tutorial_story(self.db, self.payload(user), self.tutorials)
+            self.assertEqual(story["start_event_id"], 21 + selection)
+        self.assertEqual(character_inventory.stock(self.db, "0")["stock_array"][0]["char_id"], 41)
+
+    def test_retries_and_races_grant_once_and_different_selection_conflicts(self):
+        with ThreadPoolExecutor(max_workers=4) as executor:
+            self.assertEqual(list(executor.map(lambda _: self.create("user", 2), range(8))), [{}] * 8)
+        self.assertEqual(character_inventory.count(self.db, "user"), {"num": 1})
+        with self.assertRaises(character_inventory.InventoryConflict):
+            self.create("user", 1)
+        self.assertEqual(database.tutorial_character(self.db, "user"), 89)
+        self.assertTrue(database.delete_save(self.db, "user"))
+        self.assertIsNone(database.starter_selection(self.db, "user"))
+        self.create("user", 1)
+        self.assertEqual(database.tutorial_character(self.db, "user"), 73)
+
+    def test_failed_acquisition_rolls_back_save_selection_stock_and_formation(self):
+        with mock.patch.object(database.CharacterInventoryTransaction, "initialize_starter_formation",
+                               side_effect=RuntimeError("test interruption")):
+            with self.assertRaises(RuntimeError):
+                self.create("user", 0)
+        self.assertFalse(database.save_exists(self.db, "user"))
+        self.assertIsNone(database.starter_selection(self.db, "user"))
+        self.create("user", 0)
+        self.assertEqual(character_inventory.count(self.db, "user"), {"num": 1})
+
+    def test_missing_mapping_never_becomes_a_default_or_inventory_grant(self):
+        with self.assertRaises(LookupError):
+            service.save_request(self.db, service.SAVE_CREATE_PATH, {
+                "user_id": "user", "character_id": 0, "inviteCode": ""}, self.characters)
+        self.assertFalse(database.save_exists(self.db, "user"))
+        database.create_save(self.db, "legacy", 41)
+        self.assertFalse(service.prepare_starter_inventory(
+            self.db, "legacy", 41, self.characters, True))
+        self.assertEqual(character_inventory.count(self.db, "legacy"), {"num": 0})
+        with self.assertRaises(LookupError):
+            service.character_list({"chara_id_list": "[1]"}, self.characters, True)
+        self.assertIsNone(service.character_list({"chara_id_list": "[1]"}, None, True))
+        self.create("user", 0)
+        payload = self.payload("user")
+        payload["adv_part_id"] = 9
+        with self.assertRaises(LookupError):
+            service.tutorial_story(self.db, payload, self.tutorials)
+
+    def test_replay_returns_actual_character_without_mutating_any_inventory(self):
+        self.create("user", 0)
+        payload = {**self.payload("user"), "select_chara_no": 2}
+        replay = service.tutorial_replay(payload, self.characters, self.tutorials)
+        self.assertEqual(replay["firstTeamList"], [89])
+        self.assertEqual(replay["stockCharaList"][0]["char_id"], 89)
+        self.assertEqual(character_inventory.stock(self.db, "user")["stock_array"][0]["char_id"], 41)
+        self.assertEqual(database.starter_selection(self.db, "user"), 0)
+        payload["select_chara_no"] = True
+        with self.assertRaises(ValueError):
+            service.tutorial_replay(payload, self.characters, self.tutorials)
+
+    def test_signed_routes_and_missing_mapping(self):
+        config = (b"example-cipher", b"example-signature", 63000)
+
+        def request(path, payload, tutorials):
+            plaintext = json.dumps(payload, separators=(",", ":"))
+            encrypted = base64.b64encode(wire_protocol.transform(plaintext.encode(), config[0])).decode()
+            body = urlencode({"data": encrypted, "signature": wire_protocol.sign(plaintext, config[1])}).encode()
+            handler = object.__new__(app.AccountHandler)
+            handler.path = path
+            handler.headers = Message()
+            handler.headers["Content-Length"] = str(len(body))
+            handler.headers["Content-Type"] = "application/x-www-form-urlencoded"
+            handler.rfile, handler.wfile = io.BytesIO(body), io.BytesIO()
+            handler.server = SimpleNamespace(db=self.db, original_config=config,
+                                             character_inventory_enabled=True,
+                                             character_catalog=self.characters,
+                                             tutorial_definitions=tutorials)
+            handler.signed_protocol_available = mock.Mock(return_value=True)
+            handler.send_response, handler.send_header = mock.Mock(), mock.Mock()
+            handler.end_headers, handler.respond = mock.Mock(), mock.Mock()
+            app.AccountHandler.do_POST(handler)
+            return handler
+
+        payload = self.payload("user")
+        missing = request(service.SAVE_CREATE_PATH,
+                          {**payload, "character_id": 2, "inviteCode": ""}, None)
+        missing.respond.assert_called_once_with(503, {"error": "character or tutorial definition unavailable"})
+        self.assertFalse(database.save_exists(self.db, "user"))
+        created = request(service.SAVE_CREATE_PATH,
+                          {**payload, "character_id": 2, "inviteCode": ""}, self.tutorials)
+        created.send_response.assert_called_once_with(200)
+        for path, expected in ((service.TUTORIAL_BATTLE_PATH, ("chara_id", 89)),
+                               (service.ADV_PART_PATH, ("start_event_id", 23)),
+                               (service.TUTORIAL_CHARACTER_PATH, ("firstTeamList", [73]))):
+            handler = request(path, {**payload, "select_chara_no": 1}, self.tutorials)
+            handler.send_response.assert_called_once_with(200)
+            plaintext = wire_protocol.transform(base64.b64decode(handler.wfile.getvalue()), config[0]).decode()
+            body = json.loads(plaintext.split("\n", 2)[2])
+            self.assertEqual(body[expected[0]], expected[1])
+        play = request(service.ADV_PLAY_FLAG_PATH, {**payload, "event_type": 0}, self.tutorials)
+        play.send_response.assert_called_once_with(200)
+        self.assertEqual(database.played_story_events(self.db, "user"), [(6, 0)])
+        bad_play = request(service.ADV_PLAY_FLAG_PATH,
+                           {**payload, "adv_part_id": 1, "event_type": 0}, self.tutorials)
+        bad_play.respond.assert_called_once_with(404, {"error": "not found"})
+        handler = request(service.CHARACTER_COLLECTION_PATH, payload, self.tutorials)
+        handler.send_response.assert_called_once_with(200)
+        plaintext = wire_protocol.transform(base64.b64decode(handler.wfile.getvalue()), config[0]).decode()
+        entries = json.loads(plaintext.split("\n", 2)[2])["chara_array"]
+        self.assertEqual([entry["got_flag"] for entry in entries], [False, True, False])
+        self.assertEqual(character_inventory.count(self.db, "user"), {"num": 1})
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -469,6 +469,18 @@ INSERT INTO story_played (user_id, adv_part_id, event_type) VALUES (?, ?, ?) ON 
 -- name: create_save_01
 INSERT INTO player_saves (user_id, character_id) VALUES (?, ?) ON CONFLICT(user_id) DO NOTHING
 
+-- name: initialize_starter_selections
+CREATE TABLE IF NOT EXISTS starter_selections (user_id TEXT PRIMARY KEY, selection INTEGER NOT NULL CHECK(typeof(selection) = 'integer' AND selection BETWEEN 0 AND 2))
+
+-- name: starter_selection
+SELECT selection FROM starter_selections WHERE user_id = ?
+
+-- name: create_starter_selection
+INSERT INTO starter_selections (user_id, selection) VALUES (?, ?)
+
+-- name: delete_save_starter_selections
+DELETE FROM starter_selections WHERE user_id = ?
+
 -- name: create_save_02
 INSERT INTO tutorial_pending (user_id) VALUES (?)
 

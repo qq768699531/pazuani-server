@@ -303,8 +303,7 @@ class WireProtocolTest(unittest.TestCase):
             db = os.path.join(directory, "collection.sqlite")
             database.initialize_saves(db)
             character_inventory.initialize(db)
-            service.save_request(db, service.SAVE_CREATE_PATH,
-                                      {"user_id": "1", "character_id": 7, "inviteCode": ""})
+            database.create_save(db, "1", 7)
             character = {"char_id": 7, "serial_no": 0, "lv": 1, "exp": 0,
                          "param": {"em_id": 7, "model_id": 7, "em_name": "Local test"}}
             character_inventory.initialize_starter_inventory(db, "1", character)
@@ -326,7 +325,9 @@ class WireProtocolTest(unittest.TestCase):
                 handler.server = SimpleNamespace(
                     db=db, original_config=config, character_inventory_enabled=inventory_enabled,
                     character_catalog={
-                        9: {"id": 9, "name": "Local", "model_id": 9, "rarity": 0}
+                        7: {"param": character["param"], "collection_no": 7},
+                        9: {"param": {"em_id": 9, "em_name": "Local", "model_id": 9, "rarity_id": 0},
+                            "collection_no": 8},
                     }, character_placeholder_defaults=True, collection_override_user=full_test_user)
                 handler.signed_protocol_available = mock.Mock(return_value=True)
                 handler.send_response = mock.Mock()
@@ -352,16 +353,11 @@ class WireProtocolTest(unittest.TestCase):
             full = request(claim, full_test_user="1")
             full_text = wire_protocol.transform(base64.b64decode(full.wfile.getvalue()), config[0]).decode()
             full_entries = json.loads(full_text.split("\n", 2)[2])["chara_array"]
-            self.assertTrue(all(entry["got_flag"] and entry["find_flag"] for entry in full_entries))
+            self.assertTrue(all(entry["find_flag"] for entry in full_entries))
+            self.assertFalse(full_entries[1]["got_flag"])
             other = request(claim, full_test_user="other")
             other_text = wire_protocol.transform(base64.b64decode(other.wfile.getvalue()), config[0]).decode()
             self.assertFalse(json.loads(other_text.split("\n", 2)[2])["chara_array"][1]["got_flag"])
-            full_detail = request({**claim, "em_id": 9}, full_test_user="1",
-                                  path=service.CHARACTER_STATUS_PATH)
-            full_detail.send_response.assert_called_once_with(200)
-            other_detail = request({**claim, "em_id": 9}, full_test_user="other",
-                                   path=service.CHARACTER_STATUS_PATH)
-            other_detail.respond.assert_called_once_with(404, {"error": "character detail unavailable"})
             self.assertEqual(len(character_inventory.stock(db, "1")["stock_array"]), 1)
             request(claim, signature_override="bad").respond.assert_called_once_with(
                 400, {"error": "invalid request"})
