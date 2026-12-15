@@ -211,7 +211,7 @@ class WireProtocolTest(unittest.TestCase):
                 server.server_close()
                 thread.join()
 
-    def test_request_log_hides_queries_and_identifies_unmatched_requests(self):
+    def test_request_log_preserves_queries_and_identifies_unmatched_requests(self):
         with tempfile.TemporaryDirectory() as directory:
             server = app.AccountServer(("127.0.0.1", 0), os.path.join(directory, "db.sqlite"))
             thread = threading.Thread(target=server.serve_forever)
@@ -226,11 +226,9 @@ class WireProtocolTest(unittest.TestCase):
                         response.read()
                         connection.close()
                 self.assertIn('method=GET path="' + service.VERSION_PATH
-                              + '" status=404 handler=unmatched', logs.output[0])
-                self.assertIn('method=GET path="<redacted>" status=404 handler=unmatched',
+                              + '?secret-query" status=404 handler=unmatched', logs.output[0])
+                self.assertIn('method=GET path="/unknown-path?private-query" status=404 handler=unmatched',
                               logs.output[1])
-                self.assertNotIn("secret-query", logs.output[0])
-                self.assertNotIn("private-query", logs.output[1])
                 with self.assertLogs(level="INFO") as logs:
                     connection = http.client.HTTPConnection(*server.server_address, timeout=5)
                     target = "/" + "a" * 2100 + "?value=complete"
@@ -239,7 +237,7 @@ class WireProtocolTest(unittest.TestCase):
                     self.assertEqual(response.status, 501)
                     response.read()
                     connection.close()
-                self.assertIn('method=CUSTOM path="<redacted>" status=501 handler=unmatched',
+                self.assertIn('method=CUSTOM path=' + json.dumps(target) + ' status=501 handler=unmatched',
                               logs.output[0])
                 with self.assertLogs(level="INFO") as logs:
                     with socket.create_connection(server.server_address, timeout=5) as connection:
@@ -251,22 +249,21 @@ class WireProtocolTest(unittest.TestCase):
                 server.server_close()
                 thread.join()
 
-    def test_request_log_redacts_sensitive_targets_and_preserves_client_api_paths(self):
+    def test_request_log_escapes_controls_and_preserves_client_api_paths(self):
         handler = object.__new__(app.AccountHandler)
         handler.command = "GET"
         handler.path = "/line\nbreak?value=secret"
         with self.assertLogs(level="INFO") as logs:
             handler.log_request(404)
-        self.assertIn('path="<redacted>" status=404 handler=unmatched', logs.output[0])
-        self.assertNotIn("secret", logs.output[0])
+        self.assertIn('path=' + json.dumps(handler.path) + ' status=404 handler=unmatched', logs.output[0])
+        self.assertNotIn("\n", logs.output[0])
         handler.command = "POST"
         handler.path = "/~app03/v63000/request_mypage_stage.php?token=secret"
         with self.assertLogs(level="INFO") as logs:
             handler.log_request(404)
         self.assertRegex(logs.output[0], r"time=\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\+00:00")
-        self.assertIn('method=POST path="/~app03/v63000/request_mypage_stage.php" '
+        self.assertIn('method=POST path="/~app03/v63000/request_mypage_stage.php?token=secret" '
                       'status=404 handler=unmatched', logs.output[0])
-        self.assertNotIn("secret", logs.output[0])
         handler.request_handler = "signed_protocol"
         with self.assertLogs(level="INFO") as logs:
             handler.log_request(404)
@@ -274,8 +271,7 @@ class WireProtocolTest(unittest.TestCase):
         handler.path = "/api/v1/battles/" + "a" * 32 + "/result"
         with self.assertLogs(level="INFO") as logs:
             handler.log_request(200)
-        self.assertIn('path="/api/v1/battles/<id>/result"', logs.output[0])
-        self.assertNotIn("a" * 32, logs.output[0])
+        self.assertIn('path=' + json.dumps(handler.path), logs.output[0])
 
     def test_handler_log_distinguishes_unmatched_from_business_404(self):
         handler = object.__new__(app.AccountHandler)
@@ -376,11 +372,10 @@ class WireProtocolTest(unittest.TestCase):
         handler.server.diagnostic_stream = None
         with self.assertLogs(level="INFO") as logs:
             handler.log_request(200)
-        self.assertIn('path="/~app03/AssetBundles/<resource>" status=200 handler=resource',
+        self.assertIn('path=' + json.dumps(handler.path) + ' status=200 handler=resource',
                       logs.output[0])
-        self.assertNotIn("secret", logs.output[0])
 
-    def test_complete_diagnostics_are_separate_from_safe_access_log(self):
+    def test_complete_diagnostics_keep_headers_and_body_separate_from_access_log(self):
         handler = object.__new__(app.AccountHandler)
         handler.command = "POST"
         handler.path = service.GACHA_PARAM_PATH + "?example=value"
@@ -394,7 +389,9 @@ class WireProtocolTest(unittest.TestCase):
         handler.server.diagnostic_lock = threading.Lock()
         with self.assertLogs(level="INFO") as logs:
             handler.log_request(200)
-        self.assertNotIn("example", logs.output[0])
+        self.assertIn(json.dumps(handler.path), logs.output[0])
+        self.assertNotIn("example-credential", logs.output[0])
+        self.assertNotIn("body", logs.output[0])
         record = json.loads(handler.server.diagnostic_stream.getvalue())
         self.assertEqual(record["target"], handler.path)
         self.assertEqual(record["headers"], [["Authorization", "example-credential"]])
@@ -435,7 +432,8 @@ class WireProtocolTest(unittest.TestCase):
                     self.assertEqual(response.status, 404)
                     response.read()
                     connection.close()
-                self.assertNotIn("secret", logs.output[0])
+                self.assertIn('path="/unknown?secret=query"', logs.output[0])
+                self.assertNotIn("secret-body", logs.output[0])
                 self.assertNotIn("credential", logs.output[0])
                 with open(diagnostic, encoding="utf-8") as file:
                     record = json.loads(file.readline())
