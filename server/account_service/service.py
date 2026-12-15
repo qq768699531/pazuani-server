@@ -7,6 +7,7 @@ from pathlib import Path
 
 import character_inventory
 import character_definitions
+import numeric_rules
 import tutorial_catalog
 import database
 import wire_protocol
@@ -408,6 +409,8 @@ def save_request(db, path, payload, catalog=None, tutorials=None):
         selection = character_id
         character_id = tutorial_catalog.character(tutorials, selection)
         character = character_definitions.stock_character(catalog, character_id)
-        character_inventory.acquire_starter(db, user_id, selection, character)
+        initial_exp = numeric_rules.load_commander_progression()["initial_total_experience"]
+        initial_wallet = numeric_rules.load_economy_rewards()
+        character_inventory.acquire_starter(db, user_id, selection, character, initial_exp, initial_wallet)
         return {}
     return {"result": 1 if database.save_exists(db, user_id) else 0}

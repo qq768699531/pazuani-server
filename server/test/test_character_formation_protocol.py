@@ -17,7 +17,9 @@ class FormationProtocolTests(unittest.TestCase):
         fixtures.create_saves(self.db, [("a", 7), ("b", 7)])
         inventory.initialize(self.db)
         inventory.grant(self.db, "a", {
-            "char_id": 7, "serial_no": 2, "lv": 1, "exp": 0, "param": {"em_id": 7},
+            "char_id": 7, "serial_no": 2, "lv": 1, "exp": 0,
+            "param": {"em_id": 7, "em_name": "test",
+                      "em_spat": {}, "em_cnat": {}, "em_cnat2": {}}, "awake_param": {},
         })
         inventory.save_formation(
             self.db, "a", 0, [{"tblId": 0, "slotList": [{"id": 7, "sn": 2}]}]
@@ -39,8 +41,9 @@ class FormationProtocolTests(unittest.TestCase):
         self.assertTrue(inventory.save_formation(self.db, "a", selected, tables))
         equip = inventory.equip_data(self.db, "a")["equipData"]
         self.assertEqual(equip["equip_tbl_id"], 0)
-        self.assertEqual(equip["tbl_list"][0]["charaList"][1], {"char_id": -1})
-        self.assertEqual(equip["tbl_list"][1], {"tbl_id": 3, "charaList": [{"char_id": -1}]})
+        self.assertEqual(equip["tbl_list"][0]["charaList"][1]["char_id"], -1)
+        self.assertEqual(equip["tbl_list"][1]["tbl_id"], 3)
+        self.assertEqual([slot["char_id"] for slot in equip["tbl_list"][1]["charaList"]], [-1] * 5)
         selected, tables = protocol.decode({"equip_tbl_id": 3})
         inventory.save_formation(self.db, "a", selected, tables)
         self.assertEqual(inventory.equip_data(self.db, "a")["equipData"]["equip_tbl_id"], 3)

@@ -130,6 +130,9 @@ SELECT stamina, stamina_anchor, bp, bp_anchor, stamina_max, stamina_interval, bp
 -- name: recoverytransaction_save_01
 INSERT INTO player_recovery VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(user_id) DO UPDATE SET stamina=excluded.stamina, stamina_anchor=excluded.stamina_anchor, bp=excluded.bp, bp_anchor=excluded.bp_anchor
 
+-- name: recoverytransaction_increase_stamina_cap
+UPDATE player_recovery SET stamina_max = ? WHERE user_id = ? AND stamina_max = ? AND stamina_interval = ? AND bp_max = ? AND bp_interval = ?
+
 -- name: initialize_gacha_01
 CREATE TABLE IF NOT EXISTS gacha_draws (id INTEGER PRIMARY KEY, user_id TEXT NOT NULL, request_id TEXT, count INTEGER NOT NULL, result TEXT NOT NULL, UNIQUE(user_id, request_id))
 
@@ -353,7 +356,7 @@ SELECT 1 FROM character_formation_tables WHERE user_id = ? AND tbl_id = ?
 INSERT INTO character_formation VALUES (?, ?) ON CONFLICT(user_id) DO UPDATE SET equip_tbl_id = excluded.equip_tbl_id
 
 -- name: characterinventorytransaction_formation_data_01
-SELECT t.tbl_id, s.position, c.data FROM character_formation_tables t LEFT JOIN character_formation_slots s ON s.user_id = t.user_id AND s.tbl_id = t.tbl_id LEFT JOIN character_instances c ON c.user_id = s.user_id AND c.char_id = s.char_id AND c.serial_no = s.serial_no WHERE t.user_id = ? ORDER BY t.tbl_id, s.position
+SELECT t.tbl_id, s.position, s.char_id, c.data FROM character_formation_tables t LEFT JOIN character_formation_slots s ON s.user_id = t.user_id AND s.tbl_id = t.tbl_id LEFT JOIN character_instances c ON c.user_id = s.user_id AND c.char_id = s.char_id AND c.serial_no = s.serial_no WHERE t.user_id = ? ORDER BY t.tbl_id, s.position
 
 -- name: initialize_saves_01
 CREATE TABLE IF NOT EXISTS player_saves (user_id TEXT PRIMARY KEY, character_id INTEGER NOT NULL)
@@ -471,6 +474,21 @@ INSERT INTO player_saves (user_id, character_id) VALUES (?, ?) ON CONFLICT(user_
 
 -- name: initialize_starter_selections
 CREATE TABLE IF NOT EXISTS starter_selections (user_id TEXT PRIMARY KEY, selection INTEGER NOT NULL CHECK(typeof(selection) = 'integer' AND selection BETWEEN 0 AND 2))
+
+-- name: initialize_commander_experience
+CREATE TABLE IF NOT EXISTS commander_experience (user_id TEXT PRIMARY KEY, experience TEXT NOT NULL CHECK(typeof(experience) = 'text'))
+
+-- name: commander_experience_read
+SELECT experience FROM commander_experience WHERE user_id = ?
+
+-- name: commander_experience_insert
+INSERT INTO commander_experience (user_id, experience) VALUES (?, ?)
+
+-- name: commander_experience_update
+UPDATE commander_experience SET experience = ? WHERE user_id = ?
+
+-- name: delete_save_commander_experience
+DELETE FROM commander_experience WHERE user_id = ?
 
 -- name: starter_selection
 SELECT selection FROM starter_selections WHERE user_id = ?

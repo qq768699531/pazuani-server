@@ -16,7 +16,10 @@ import character_collection
 import character_definitions as definitions
 import character_detail
 import character_inventory
+import commander_state
 import database
+import numeric_rules
+import recovery
 import service
 import tutorial_catalog
 import wire_protocol
@@ -219,6 +222,9 @@ class TutorialAcquisitionTests(unittest.TestCase):
             self.assertEqual(self.create(user, selection), {})
             self.assertEqual(database.starter_selection(self.db, user), selection)
             self.assertEqual(database.tutorial_character(self.db, user), character_id)
+            with database.inventory_transaction(self.db) as transaction:
+                self.assertEqual(transaction.commander_experience(user), 0)
+                self.assertEqual(transaction.wallet_balance(user), (1000, 100))
             self.assertEqual(character_inventory.count(self.db, user), {"num": 1})
             self.assertEqual(service.tutorial_battle(self.db, self.payload(user), self.characters)["chara_id"],
                              character_id)
@@ -245,6 +251,9 @@ class TutorialAcquisitionTests(unittest.TestCase):
                 self.create("user", 0)
         self.assertFalse(database.save_exists(self.db, "user"))
         self.assertIsNone(database.starter_selection(self.db, "user"))
+        with database.inventory_transaction(self.db) as transaction:
+            self.assertIsNone(transaction.commander_experience("user"))
+            self.assertIsNone(transaction.wallet_balance("user"))
         self.create("user", 0)
         self.assertEqual(character_inventory.count(self.db, "user"), {"num": 1})
 
@@ -254,6 +263,8 @@ class TutorialAcquisitionTests(unittest.TestCase):
                 "user_id": "user", "character_id": 0, "inviteCode": ""}, self.characters)
         self.assertFalse(database.save_exists(self.db, "user"))
         database.create_save(self.db, "legacy", 41)
+        with database.inventory_transaction(self.db) as transaction:
+            self.assertIsNone(transaction.commander_experience("legacy"))
         self.assertFalse(service.prepare_starter_inventory(
             self.db, "legacy", 41, self.characters, True))
         self.assertEqual(character_inventory.count(self.db, "legacy"), {"num": 0})
@@ -265,6 +276,56 @@ class TutorialAcquisitionTests(unittest.TestCase):
         payload["adv_part_id"] = 9
         with self.assertRaises(LookupError):
             service.tutorial_story(self.db, payload, self.tutorials)
+
+    def test_commander_experience_is_unbounded_transactional_and_isolated(self):
+        self.create("user", 0)
+        self.create("other", 1)
+        value = 2 ** 100
+        with database.inventory_transaction(self.db, write=True) as transaction:
+            transaction.save_commander_experience("user", value)
+            transaction.commit()
+        with database.inventory_transaction(self.db) as transaction:
+            self.assertEqual(transaction.commander_experience("user"), value)
+            self.assertEqual(transaction.commander_experience("other"), 0)
+        with self.assertRaises(RuntimeError):
+            with database.inventory_transaction(self.db, write=True) as transaction:
+                transaction.save_commander_experience("user", value + 1)
+                raise RuntimeError("cancel")
+        with database.inventory_transaction(self.db) as transaction:
+            self.assertEqual(transaction.commander_experience("user"), value)
+        with database.inventory_transaction(self.db, write=True) as transaction:
+            with self.assertRaises(LookupError):
+                transaction.save_commander_experience("missing", 1)
+        self.assertTrue(database.delete_save(self.db, "user"))
+        with database.inventory_transaction(self.db) as transaction:
+            self.assertIsNone(transaction.commander_experience("user"))
+            self.assertEqual(transaction.commander_experience("other"), 0)
+
+    def test_commander_award_and_recovery_cap_share_one_transaction(self):
+        recovery.initialize(self.db)
+        self.create("user", 0)
+        database.mark_tutorial_complete(self.db, "user")
+        commander_rules = numeric_rules.load_commander_progression()
+        resource_rules = numeric_rules.load_recovery_rules()
+        old = commander_state.recovery_rules(1, resource_rules)
+        recovery.update(self.db, "user", old, resource="stamina", amount=10, now=100)
+        with self.assertRaises(RuntimeError):
+            with database.commander_transaction(self.db) as transaction:
+                updated = commander_state.award_in_transaction(
+                    transaction, "user", 100, commander_rules, resource_rules, now=250)
+                self.assertEqual(updated.level, 2)
+                raise RuntimeError("reward failed")
+        with database.inventory_transaction(self.db) as transaction:
+            self.assertEqual(transaction.commander_experience("user"), 0)
+        self.assertEqual(recovery.update(self.db, "user", old, now=250)["stamina"], 90)
+        with database.commander_transaction(self.db) as transaction:
+            updated = commander_state.award_in_transaction(
+                transaction, "user", 100, commander_rules, resource_rules, now=250)
+            self.assertEqual((updated.level, updated.experience), (2, 100))
+        new = commander_state.recovery_rules(2, resource_rules)
+        state = recovery.update(self.db, "user", new, now=250)
+        self.assertEqual((state["stamina"], state["stamina_max"], state["stamina_next"], state["bp_max"]),
+                         (90, 101, 150, 3))
 
     def test_replay_returns_actual_character_without_mutating_any_inventory(self):
         self.create("user", 0)
@@ -294,6 +355,7 @@ class TutorialAcquisitionTests(unittest.TestCase):
             handler.server = SimpleNamespace(db=self.db, original_config=config,
                                              character_inventory_enabled=True,
                                              character_catalog=self.characters,
+                                             character_placeholder_defaults=False,
                                              tutorial_definitions=tutorials)
             handler.signed_protocol_available = mock.Mock(return_value=True)
             handler.send_response, handler.send_header = mock.Mock(), mock.Mock()
@@ -317,6 +379,15 @@ class TutorialAcquisitionTests(unittest.TestCase):
             plaintext = wire_protocol.transform(base64.b64decode(handler.wfile.getvalue()), config[0]).decode()
             body = json.loads(plaintext.split("\n", 2)[2])
             self.assertEqual(body[expected[0]], expected[1])
+        handler = request(service.EQUIP_DATA_PATH, payload, self.tutorials)
+        handler.send_response.assert_called_once_with(200)
+        plaintext = wire_protocol.transform(base64.b64decode(handler.wfile.getvalue()), config[0]).decode()
+        equipment = json.loads(plaintext.split("\n", 2)[2])["equipData"]
+        slots = equipment["tbl_list"][0]["charaList"]
+        self.assertEqual([slot["char_id"] for slot in slots], [89, -1, -1, -1, -1])
+        self.assertIsInstance(slots[1]["param"]["em_cnat"], dict)
+        self.assertEqual(slots[1]["param"]["em_name"], "")
+        self.assertIsInstance(slots[1]["awake_param"], dict)
         play = request(service.ADV_PLAY_FLAG_PATH, {**payload, "event_type": 0}, self.tutorials)
         play.send_response.assert_called_once_with(200)
         self.assertEqual(database.played_story_events(self.db, "user"), [(6, 0)])

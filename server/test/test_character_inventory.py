@@ -3,6 +3,7 @@ import sqlite3
 import tempfile
 import unittest
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import closing
 from unittest import mock
 
 import character_inventory as inventory
@@ -23,7 +24,9 @@ class CharacterInventoryTests(unittest.TestCase):
     @staticmethod
     def character(char_id=7, serial_no=1):
         return {"char_id": char_id, "serial_no": serial_no, "lv": 1, "exp": 0,
-                "param": {"em_id": char_id, "em_name": "例", "model_id": 7},
+                "param": {"em_id": char_id, "em_name": "例", "model_id": 7,
+                          "em_spat": {}, "em_cnat": {}, "em_cnat2": {}},
+                "awake_param": {},
                 "skill": [], "grace": [], "new_flag": True}
 
     @staticmethod
@@ -123,14 +126,21 @@ class CharacterInventoryTests(unittest.TestCase):
                 lambda _: inventory.initialize_starter_inventory(self.db, "a", starter), range(8)))
         self.assertEqual(results, [True] * 8)
         self.assertEqual(inventory.count(self.db, "a"), {"num": 1})
-        self.assertEqual(inventory.equip_data(self.db, "a")["equipData"]["tbl_list"][0]["charaList"],
-                         [starter] + [{"char_id": -1}] * 4)
+        slots = inventory.equip_data(self.db, "a")["equipData"]["tbl_list"][0]["charaList"]
+        self.assertEqual(slots[0], starter)
+        self.assertEqual([slot["char_id"] for slot in slots[1:]], [-1] * 4)
+        for slot in slots[1:]:
+            self.assertEqual((slot["serial_no"], slot["lv"], slot["exp"]), (0, 0, 0))
+            self.assertEqual(slot["param"]["em_name"], "")
+            for name in ("em_spat", "em_cnat", "em_cnat2"):
+                self.assertIsInstance(slot["param"][name], dict)
+            self.assertIsInstance(slot["awake_param"], dict)
         inventory.grant(self.db, "a", self.character(7, 1))
         inventory.save_formation(self.db, "a", 0, [self.table(0, {"id": 7, "sn": 1})])
         self.assertTrue(inventory.initialize_starter_inventory(self.db, "a", starter))
         self.assertEqual(inventory.count(self.db, "a"), {"num": 2})
-        self.assertEqual(inventory.equip_data(self.db, "a")["equipData"]["tbl_list"][0]["charaList"],
-                         [self.character(7, 1)])
+        self.assertEqual(inventory.equip_data(self.db, "a")["equipData"]["tbl_list"][0]["charaList"][0],
+                         self.character(7, 1))
         self.assertIsNone(inventory.initialize_starter_inventory(self.db, "missing", starter))
         with self.assertRaises(ValueError):
             inventory.initialize_starter_inventory(self.db, "b", self.character(2, 0))
@@ -147,19 +157,18 @@ class CharacterInventoryTests(unittest.TestCase):
         inventory.save_formation(self.db, "a", 0, [
             self.table(0, one, None, two), self.table(1, two),
         ])
-        self.assertEqual(inventory.equip_data(self.db, "a"), {"equipData": {
-            "equip_tbl_id": 0, "tbl_list": [
-                {"tbl_id": 0, "charaList": [first, {"char_id": -1}, second]},
-                {"tbl_id": 1, "charaList": [second]},
-            ],
-        }})
+        equip = inventory.equip_data(self.db, "a")["equipData"]
+        self.assertEqual(equip["equip_tbl_id"], 0)
+        self.assertEqual([[slot["char_id"] for slot in table["charaList"]]
+                          for table in equip["tbl_list"]], [[7, -1, 7, -1, -1], [7, -1, -1, -1, -1]])
+        self.assertEqual(equip["tbl_list"][0]["charaList"][0], first)
+        self.assertEqual(equip["tbl_list"][0]["charaList"][2], second)
         inventory.save_formation(self.db, "a", 0, [self.table(0, two)])
         inventory.save_formation(self.db, "a", 1, [])
-        self.assertEqual(inventory.equip_data(self.db, "a")["equipData"], {
-            "equip_tbl_id": 1, "tbl_list": [
-                {"tbl_id": 0, "charaList": [second]}, {"tbl_id": 1, "charaList": [second]},
-            ],
-        })
+        equip = inventory.equip_data(self.db, "a")["equipData"]
+        self.assertEqual(equip["equip_tbl_id"], 1)
+        self.assertEqual([table["charaList"][0] for table in equip["tbl_list"]], [second, second])
+        self.assertTrue(all(len(table["charaList"]) == 5 for table in equip["tbl_list"]))
         self.assertIsNone(inventory.equip_data(self.db, "missing"))
         with self.assertRaises(LookupError):
             inventory.equip_data(self.db, "b")
@@ -183,6 +192,25 @@ class CharacterInventoryTests(unittest.TestCase):
                 inventory.save_formation(self.db, "a", selected, tables)
         self.assertEqual(inventory.equip_data(self.db, "a"), before)
         self.assertIsNone(inventory.save_formation(self.db, "missing", 0, [self.table(0, one)]))
+
+    def test_missing_formation_character_is_not_reported_as_empty_slot(self):
+        inventory.grant(self.db, "a", self.character())
+        inventory.save_formation(self.db, "a", 0, [self.table(0, {"id": 7, "sn": 1}, None)])
+        with closing(sqlite3.connect(self.db)) as connection, connection:
+            connection.execute("DELETE FROM character_instances WHERE user_id = ? AND char_id = ?",
+                               ("a", 7))
+        with self.assertRaisesRegex(LookupError, "missing from inventory"):
+            inventory.equip_data(self.db, "a")
+
+    def test_home_party_preserves_empty_positions_without_loading_model_zero(self):
+        character = self.character()
+        character["param"]["em_attribute"] = 2
+        inventory.grant(self.db, "a", character)
+        inventory.save_formation(self.db, "a", 0, [self.table(0, None, {"id": 7, "sn": 1})])
+        self.assertEqual(inventory.home_party(self.db, "a"), [
+            {"iImageNo": -1, "iAttribute": 0}, {"iImageNo": 7, "iAttribute": 2},
+            *[{"iImageNo": -1, "iAttribute": 0} for _ in range(3)],
+        ])
 
     def test_grant_rejects_bad_data(self):
         for character in (

@@ -951,6 +951,9 @@ class AccountHandler(BaseHTTPRequestHandler):
                 logging.info("Story play flag: adv_part_id=%d event_type=%d",
                              payload["adv_part_id"], payload["event_type"])
                 user_id = service.parse_user_id(payload)
+                if not database.save_exists(self.server.db, user_id):
+                    self.respond(409, {"error": "save unavailable"})
+                    return
                 selection = database.starter_selection(self.server.db, user_id)
                 tutorials = getattr(self.server, "tutorial_definitions", None)
                 if selection is None:
@@ -989,6 +992,18 @@ class AccountHandler(BaseHTTPRequestHandler):
                     topics = database.tutorial_topics(self.server.db, payload["user_id"])
                     data = tutorial_fixture.build_tutorial_home(
                         character_id, bp, mail_count, tutorial_step, not completed, topics)
+                    if self.server.character_inventory_enabled:
+                        try:
+                            equipment = character_inventory.equip_data(self.server.db, payload["user_id"])
+                            inventory_count = character_inventory.count(self.server.db, payload["user_id"])
+                        except LookupError:
+                            self.respond(409, {"error": "formation not initialized"})
+                            return
+                        if equipment is None or inventory_count is None:
+                            self.respond(409, {"error": "save unavailable"})
+                            return
+                        data["numEquipTable"] = len(equipment["equipData"]["tbl_list"])
+                        data["numStockChara"] = inventory_count["num"]
                     if completed and self.server.recovery_rules is not None:
                         try:
                             resources = recovery.update(
