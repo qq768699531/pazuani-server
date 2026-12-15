@@ -500,14 +500,11 @@ class WireProtocolTest(unittest.TestCase):
 
     def test_character_catalog_rejects_invalid_entries(self):
         with tempfile.TemporaryDirectory() as directory:
-            path = os.path.join(directory, "characters.json")
-            valid = {"id": 32000, "name": "Synthetic", "model_id": 42, "rarity": 1}
-            for data in ([valid, valid], [{**valid, "model_id": True}],
-                         [{**valid, "name": None}], [{"id": 32000}], {}):
-                with open(path, "w", encoding="utf-8") as file:
-                    json.dump(data, file)
-                with self.assertRaises(ValueError):
-                    service.load_character_catalog(path)
+            path = os.path.join(directory, "characters.sqlite")
+            with open(path, "wb") as file:
+                file.write(b"not a database")
+            with self.assertRaises(sqlite3.DatabaseError):
+                service.load_character_catalog(path)
 
     def test_signed_protocol_saves_require_explicit_loopback_mode(self):
         config = (b"test-cipher", b"test-signature", 63000)
@@ -930,13 +927,10 @@ class WireProtocolTest(unittest.TestCase):
                                          {**claim, "awake_picture": 0}, signed=False)[0], 400)
                 self.assertEqual(request(service.BIG_BOSS_RESULT_PATH, boss_result)[0], 409)
                 self.assertEqual(request(service.CHARACTER_LIST_PATH, character_list)[0], 503)
-                catalog_path = os.path.join(directory, "test-characters.json")
-                with open(catalog_path, "w", encoding="utf-8") as file:
-                    json.dump([
-                        {"id": 32000, "name": "Synthetic test A", "model_id": 42, "rarity": 1},
-                        {"id": 7, "name": "Synthetic test B", "model_id": 13, "rarity": 2},
-                    ], file)
-                server.character_catalog = service.load_character_catalog(catalog_path)
+                server.character_catalog = {
+                    32000: {"id": 32000, "name": "Synthetic test A", "model_id": 42, "rarity": 1},
+                    7: {"id": 7, "name": "Synthetic test B", "model_id": 13, "rarity": 2},
+                }
                 self.assertEqual(request(service.CHARACTER_LIST_PATH, {
                     **claim, "chara_id_list": "[7,32000,7]",
                 }), (200, {

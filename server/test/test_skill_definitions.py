@@ -1,26 +1,27 @@
 import copy
-import json
 import tempfile
 import unittest
 from pathlib import Path
 
 import character_definitions
 import character_detail
+import definition_database
 import skill_definitions
 
 
 class SkillDefinitionTests(unittest.TestCase):
     def setUp(self):
-        root = character_definitions.DEFAULT_CATALOG
-        self.skills = json.loads((root / "skills.json").read_text(encoding="utf-8"))
-        self.effects = json.loads((root / "skill_effects.json").read_text(encoding="utf-8"))
+        skills, effects, self.indexes = definition_database.read_skill_library(
+            character_definitions.DEFAULT_CATALOG)
+        self.skills = [next(row for row in skills if row["id"] == i) for i in (1, 2)]
+        self.effects = [next(row for row in effects if row["id"] == i) for i in (1, 2)]
 
     def test_skill_library_loads_without_any_character_data_and_expands_independent_copies(self):
         before = copy.deepcopy((self.skills, self.effects))
         with tempfile.TemporaryDirectory() as directory:
-            for name, rows in (("skills.json", self.skills), ("skill_effects.json", self.effects)):
-                Path(directory, name).write_text(json.dumps(rows), encoding="utf-8")
-            catalog = skill_definitions.load(directory)
+            path = Path(directory, "game.sqlite")
+            definition_database.create(path, ([], [], self.skills, self.effects, [], []), self.indexes)
+            catalog = skill_definitions.load(path)
         special = catalog[1]["param"]
         skill = catalog[2]["param"]
         character_detail._parameters(special, character_detail.SPECIAL_STRINGS,
@@ -63,6 +64,41 @@ class SkillDefinitionTests(unittest.TestCase):
                         result = skill_definitions.parse(self.skills, effects)
                     self.assertIn(f"'{effect['kind']}', {raw}", logs.output[0])
                 self.assertEqual(result[effect["id"]]["param"][field], raw)
+
+    def test_all_recovered_indexes_encode_to_complete_client_parameters(self):
+        indexes = skill_definitions.type_indexes()
+        library = skill_definitions.parse(self.skills, self.effects)
+        for kind, skill_id, field in (("skill", 2, "em_cnattypeid"), ("special", 1, "em_geo")):
+            param = dict(library[skill_id]["param"])
+            del param[field]
+            for index in indexes[kind]:
+                result = skill_definitions.typed_parameter(
+                    {"type_index": index, "param": param}, kind, indexes)
+                self.assertEqual(result[field], index + 1)
+            result = skill_definitions.typed_parameter(
+                {"type_index": None, "param": param}, kind, indexes)
+            self.assertEqual(result[field], 0)
+
+    def test_indexed_parameters_reject_unknown_types_and_invalid_protocol_fields(self):
+        indexes = skill_definitions.type_indexes()
+        library = skill_definitions.parse(self.skills, self.effects)
+        param = dict(library[2]["param"])
+        del param["em_cnattypeid"]
+        for reference in (
+                {"type_index": 127, "param": param},
+                {"type_index": True, "param": param},
+                {"type_index": -1, "param": param},
+                {"type_index": 0, "param": {**param, "em_cnattypeid": 2}},
+                {"type_index": 0, "param": {**param, "em_cnat_cf": float("nan")}},
+                {"type_index": 0, "param": {key: value for key, value in param.items()
+                                            if key != "em_cnatname"}},
+                {"type_index": 0, "param": param, "extra": 1}):
+            with self.subTest(reference=reference), self.assertRaises(ValueError):
+                skill_definitions.typed_parameter(reference, "skill", indexes)
+        special = dict(library[1]["param"])
+        del special["em_geo"]
+        with self.assertRaisesRegex(ValueError, "unknown special type index"):
+            skill_definitions.typed_parameter({"type_index": 20, "param": special}, "special", indexes)
 
     def test_duplicate_invalid_ids_and_nonstring_business_fields_are_rejected(self):
         for change in ("skill_duplicate", "effect_duplicate", "boolean_id", "negative_id",

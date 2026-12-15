@@ -9,7 +9,7 @@ SERVER_DIR = Path(__file__).resolve().parent
 sys.path.insert(0, str(SERVER_DIR / "account_service"))
 
 import app
-import character_definitions
+import definition_database
 import service
 import story_gifts
 import tutorial_catalog
@@ -71,13 +71,15 @@ def main(runtime=None, port=SERVER_PORT, character_catalog_path=None,
         raise FileNotFoundError("both original protocol key files must be present together")
     original_config = service.load_config(cipher_key, signature_key, 63000) if cipher_key.exists() else None
     logging.info("启动耗时 phase=protocol_config seconds=%.3f", time.perf_counter() - phase_started)
-    db = runtime / f"resource-candidate-{port}.sqlite"
+    db = Path(character_catalog_path) if character_catalog_path is not None else runtime / "game.sqlite"
+    if db.resolve() == definition_database.DEFAULT_PATH.resolve():
+        raise ValueError("the bootstrap database cannot be used as the live database")
     phase_started = time.perf_counter()
+    definition_database.initialize(db)
     if character_catalog_path is None:
-        character_catalog_path = character_definitions.DEFAULT_CATALOG
         logging.warning("Using bundled provisional character definitions; original roster and "
                         "skill mappings are unverified. Resource IDs also serve as local character IDs.")
-    characters = service.load_character_catalog(character_catalog_path)
+    characters = service.load_character_catalog(db)
     logging.info("启动耗时 phase=character_definitions seconds=%.3f", time.perf_counter() - phase_started)
     phase_started = time.perf_counter()
     if tutorial_catalog_path is None:
@@ -86,7 +88,7 @@ def main(runtime=None, port=SERVER_PORT, character_catalog_path=None,
                         "starter mappings. Tutorial events use user-authorized local mappings: "
                         "TOP/START=1, END/HOME=2; repeated playback is intentional.")
     tutorials = tutorial_catalog.load(tutorial_catalog_path, characters)
-    story_characters = service.load_story_character()
+    story_characters = service.load_story_character(db)
     private = runtime / "private"
     diagnostic_path = private / "requests.jsonl" if (private / "enable-diagnostics").is_file() else None
     if diagnostic_path is not None and not diagnostic_path.is_file():

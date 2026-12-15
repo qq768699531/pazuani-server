@@ -28,14 +28,18 @@
 
 启动时会记录 `启动耗时 phase=... seconds=...`：`resources` 为真实资源索引，`protocol_config` 为协议配置读取，`character_definitions` 为角色定义，`other_definitions` 为教程和赠礼加载（含入口私有标记检查），`database_initialization` 为数据库表初始化。`main_entry_to_listener_ready` 从 `main.main` 进入计到监听准备完成，包括目录及日志准备、服务器构造和绑定，但不包括模块导入、看门狗准备或进程创建；总计包含各阶段，不能再次相加。阶段成功后才输出其耗时，错误仍直接抛出。看门狗的进程存活提示不代表监听就绪，以 `Server listening on` 为准。
 
-目录式角色定义成功加载后还输出 `phase=character_catalog_detail` 汇总：`files` 是 JSON 文件数，`file_read_seconds` 是文件读取累计耗时，`json_decode_seconds` 是 JSON 解析累计耗时，二者均包含在 `read_records_seconds` 中；`validation_seconds` 是其后的目录校验与展开耗时。这些细项包含在 `character_definitions` 内，不应与其相加。
+角色定义成功加载后还输出 `phase=character_catalog_detail`，分别记录数据库读取和校验耗时。
 
-角色引用已知的内置占位技能时，启动日志会提示受影响的角色数；这些技能和映射不是原版数据。该检查仅识别已知占位文本，不验证其余技能是否为原版。
+角色定义与玩家数据共用 `runtime\game.sqlite`。首次启动从仅含定义的 `account_service\definition_bootstrap_v1.sqlite` 初始化；之后不会再次复制或覆盖数据库。旧运行数据库不会被读取、迁移或删除。应用标识或版本不符时启动失败。
 
-普通技能与必杀技分别使用客户端类型索引；已加载效果中的索引若不在当前提取的客户端类型内，会记录警告并保留原始参数，不推断角色映射或将类型索引当作完整技能记录。
+`characters` 和 `character_parameters` 保存角色，`skills`、`skill_effects`、`skill_types` 保存普通技能，`specials`、`special_effects`、`special_types` 保存必杀，`stars` 保存星级。角色技能槽引用技能记录，响应仍展开为客户端需要的完整对象；选择新类型时还需提供具体技能记录及必要参数。修改数据库后重新加载定义才生效。
+
+普通技能类型索引为 0–126，必杀类型索引为 0–19；网络字段 `em_cnattypeid` 和 `em_geo` 分别为对应索引加一。普通技能网络值 10000 是客户端无技能特殊值，不是可选类型。已分配的普通技能使用索引 55 和 56，分配及参数均为自建。
+
+必杀暂时保留旧占位 `em_geo=100`，不属于已提取的 20 种类型；其属性、图标和特效参数尚未确认，不能视为已完成必杀分配。启动会对已知占位和未知网络值发出警告；此检查不证明其他记录为原版。
 
 在 `server` 目录运行 `python -m unittest discover -s test -t . -v` 可执行服务端测试。
 
 角色、教程映射和可选赠礼定义的配置入口及已知限制见[架构说明](../docs/ARCHITECTURE.md)。
 
-剧情名称模型查询单独提供自建的 32000：暂借角色 1 的名称、模型和稀有度，并非原版映射。定义位于 `account_service/story_characters/32000.json`，不加入角色持有或图鉴；模型必须在随附资源模型清单中。
+剧情名称模型查询单独提供自建的 32000：暂借角色 1 的名称、模型和稀有度，并非原版映射。定义位于 `account_service/story_characters/32000.json`，不加入角色持有或图鉴；模型必须存在于角色定义库中。

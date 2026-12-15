@@ -7,6 +7,7 @@ from pathlib import Path
 
 import character_inventory
 import character_definitions
+import definition_database
 import home_state
 import numeric_rules
 import tutorial_catalog
@@ -178,37 +179,17 @@ def load_config(cipher_path=None, signature_path=None, version=None):
 def load_character_catalog(path):
     if not path:
         return None
-    if Path(path).is_dir():
-        return character_definitions.load(path)
-    data = json.loads(Path(path).read_text(encoding="utf-8"))
-    if not isinstance(data, list):
-        raise ValueError("invalid character catalog")
-    result = {}
-    for row in data:
-        if (not isinstance(row, dict) or set(row) != {"id", "name", "model_id", "rarity"}
-                or not isinstance(row["name"], str)
-                or any(type(row[key]) is not int or not -(2 ** 31) <= row[key] < 2 ** 31
-                       for key in ("id", "model_id", "rarity"))
-                or row["id"] in result):
-            raise ValueError("invalid character catalog")
-        result[row["id"]] = row
-    if not result:
-        return result
-    logging.warning("Expanding identity-only character catalog with user-authorized provisional "
-                    "stats, skills, stars and ordering; these are not original game mappings. "
-                    "Use generate_character_catalog.py to persist independently editable definitions.")
-    return character_definitions.parse(*character_definitions.provisional_records(data))
+    return character_definitions.load(path)
 
 
-def load_story_character():
+def load_story_character(catalog_path=character_definitions.DEFAULT_CATALOG):
     path = Path(__file__).with_name("story_characters") / "32000.json"
     row = json.loads(path.read_text(encoding="utf-8"))
-    models = json.loads((character_definitions.DEFAULT_CATALOG / "model_ids.json").read_text(
-        encoding="utf-8"))
     if (not isinstance(row, dict) or set(row) != {"id", "name", "model_id", "rarity"}
             or type(row["id"]) is not int or row["id"] != 32000
             or not isinstance(row["name"], str) or not row["name"].strip()
-            or type(row["model_id"]) is not int or row["model_id"] not in models
+            or type(row["model_id"]) is not int
+            or not definition_database.has_model(catalog_path, row["model_id"])
             or type(row["rarity"]) is not int or not 0 <= row["rarity"] < 2 ** 31):
         raise ValueError("invalid story character definition")
     return {row["id"]: row}

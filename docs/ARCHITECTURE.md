@@ -27,9 +27,9 @@
 
 ## 外部定义
 
-其他调用方可通过服务入口的显式参数传入角色目录或身份列表、教程映射和可选剧情赠礼。数据结构和校验分别以 [角色定义](../server/account_service/character_definitions.py)、[教程映射](../server/account_service/tutorial_catalog.py) 和 [剧情赠礼](../server/account_service/story_gifts.py) 为准。仅有身份的列表会补充本地暂定属性与技能；已领取的赠礼配置不得更改。
+其他调用方可通过服务入口的显式参数指定统一数据库、教程映射和可选剧情赠礼。数据结构和校验分别以 [角色定义](../server/account_service/character_definitions.py)、[教程映射](../server/account_service/tutorial_catalog.py) 和 [剧情赠礼](../server/account_service/story_gifts.py) 为准；已领取的赠礼配置不得更改。
 
-未配置角色目录时使用仓库附带的暂定目录，以资源 ID 作为本地角色及模型 ID；角色、排序、技能及属性不代表已还原原版。默认入口加载可修改的 `server\account_service\tutorial_defaults.json`，暂定红色选择 0→角色 1、绿色选择 1→角色 2、黄色选择 2→角色 3，创建存档只授予所选角色。这是用户授权的自建映射，不是原版映射；显式教程文件可覆盖默认配置，缺少所引用角色时拒绝加载，不自动改选。
+未指定统一数据库时，首次启动使用仓库附带的定义模板初始化 `runtime\game.sqlite`，之后不再覆盖。角色以资源 ID 作为本地角色及模型 ID；角色、排序、技能及属性不代表已还原原版。默认入口加载可修改的 `server\account_service\tutorial_defaults.json`，暂定红色选择 0→角色 1、绿色选择 1→角色 2、黄色选择 2→角色 3，创建存档只授予所选角色。这是用户授权的自建映射，不是原版映射；显式教程文件可覆盖默认配置，缺少所引用角色时拒绝加载，不自动改选。
 
 默认配置为三个选择定义 `(adv_part_id=1, area_id=-1)`，四事件为 TOP/START→1、END/HOME→2。这是用户明确授权的自建规则，允许重复播放，不是还原的原服映射。原客户端静态调用确认初始教程使用此请求键及 START/END；已解事件 1 引用 Tutorial001（战前），事件 2 引用 Tutorial002（战后），调试事件 900001 不参与映射。客户端没有通用的零或负事件 ID 跳过机制，不能用这些值代替未知事件。
 
