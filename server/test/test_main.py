@@ -19,6 +19,7 @@ sys.path.insert(0, str(SERVER_DIR / "account_service"))
 
 import app
 import character_inventory
+import character_definitions
 import database
 import main as server_main
 import service
@@ -113,8 +114,8 @@ class MainServerTests(unittest.TestCase):
             get_logger.return_value.addHandler.assert_called_once_with(stream.return_value)
 
     @staticmethod
-    def signed_request(server, path, payload, invalid_signature=False):
-        handler = object.__new__(app.AccountHandler)
+    def signed_request(server, path, payload, invalid_signature=False, capture_wire=False):
+        handler = object.__new__(getattr(server, "RequestHandlerClass", app.AccountHandler))
         handler.server = server
         handler.path = path
         cipher, signature, _ = server.original_config
@@ -127,7 +128,8 @@ class MainServerTests(unittest.TestCase):
         handler.headers["Content-Length"] = str(len(handler.request_body))
         handler.receive_body = mock.Mock()
         handler.signed_protocol_available = mock.Mock(return_value=True)
-        handler.original_response = mock.Mock()
+        if not capture_wire:
+            handler.original_response = mock.Mock()
         handler.send_response = mock.Mock()
         handler.send_header = mock.Mock()
         handler.end_headers = mock.Mock()
@@ -135,6 +137,104 @@ class MainServerTests(unittest.TestCase):
         handler.respond = mock.Mock(wraps=handler.respond)
         handler.do_POST()
         return handler
+
+    def test_character_settings_through_default_entry_offline(self):
+        with tempfile.TemporaryDirectory() as directory:
+            runtime = Path(directory)
+            (runtime / "original-cipher.key").write_bytes(b"offline-test-cipher")
+            (runtime / "original-signature.key").write_bytes(b"offline-test-signature")
+
+            def exercise(server):
+                self.assertEqual(len(server.character_catalog), 7547)
+                user = {"user_id": "001", "session_id": "session", "device_id": "device"}
+                other = {**user, "user_id": "1"}
+                for identity in (user, other):
+                    created = self.signed_request(server, service.SAVE_CREATE_PATH, {
+                        **identity, "character_id": 0, "inviteCode": ""})
+                    created.respond.assert_not_called()
+
+                def request(path, payload):
+                    handler = self.signed_request(server, path, payload, capture_wire=True)
+                    handler.respond.assert_not_called()
+                    handler.send_response.assert_called_once_with(200)
+                    handler.send_header.assert_any_call("Content-Type", "text/plain; charset=utf-8")
+                    handler.send_header.assert_any_call("Content-Length", str(len(handler.wfile.getvalue())))
+                    decoded = wire_protocol.transform(
+                        base64.b64decode(handler.wfile.getvalue()), server.original_config[0]).decode()
+                    signature, header, body = decoded.split("\n", 2)
+                    self.assertEqual(signature, wire_protocol.sign(header + "\n" + body,
+                                                                   server.original_config[1]))
+                    self.assertEqual(json.loads(header),
+                                     {"id": 0, "statusCode": 200, "description": "", "bCompress": False})
+                    return json.loads(body) if body else None
+
+                get_path = "/~app03/v63000/request_user_stock_chara_setting_get.php"
+                update_path = "/~app03/v63000/request_user_stock_chara_setting_update.php"
+                query = {**user, "em_id": 1, "serial_no": 0}
+                defaults = {"auto_sell": False, "auto_awake": False, "is_high_resolution": False,
+                            "is_own": True, "is_restaurant": True, "manpuku_rate": 0.0}
+                self.assertEqual(request(get_path, query), defaults)
+                self.assertEqual(request("/\\~app03/v63000/request_user_stock_chara_setting_get.php",
+                                         query), defaults)
+                with database.restaurant_transaction(server.db, write=True) as transaction:
+                    transaction.update_restaurant_fullness(user["user_id"], 0.75)
+                self.assertEqual(request(get_path, query), {**defaults, "manpuku_rate": 0.75})
+                character_inventory.grant(
+                    server.db, user["user_id"],
+                    character_definitions.stock_character(server.character_catalog, 1, serial_no=1))
+                self.assertEqual(request(get_path, {**query, "serial_no": 1}),
+                                 {**defaults, "is_restaurant": False})
+                self.assertEqual(request(get_path, {**query, "serial_no": 2}),
+                                 {**defaults, "is_own": False, "is_restaurant": False})
+                self.assertIsNone(request(update_path, {**user, "em_id": 1,
+                                                       "auto_sell": True, "auto_awake": False}))
+                self.assertEqual(request(get_path, query),
+                                 {**defaults, "auto_sell": True, "manpuku_rate": 0.75})
+                self.assertTrue(request(get_path, {**query, "serial_no": 1})["auto_sell"])
+                self.assertEqual(request(get_path, {**other, "em_id": 1, "serial_no": 0}), defaults)
+                self.assertFalse(request(get_path, {**query, "em_id": 2})["auto_sell"])
+                self.assertIsNone(request(update_path, {**user, "em_id": 1,
+                                                       "auto_sell": True, "auto_awake": True}))
+                character_inventory.initialize(server.db)
+                self.assertEqual(request(get_path, query),
+                                 {**defaults, "auto_sell": True, "auto_awake": True,
+                                  "manpuku_rate": 0.75})
+                for path, payload in (
+                    (get_path, {**query, "serial_no": True}),
+                    (get_path, {**query, "serial_no": -1}),
+                    (get_path, {**query, "em_id": 2 ** 31}),
+                    (update_path, {**user, "em_id": 1, "auto_sell": 1, "auto_awake": False}),
+                ):
+                    rejected = self.signed_request(server, path, payload)
+                    rejected.respond.assert_called_once_with(400, {"error": "invalid request"})
+                invalid = self.signed_request(server, update_path, {
+                    **user, "em_id": 1, "auto_sell": False, "auto_awake": True}, True)
+                invalid.respond.assert_called_once_with(400, {"error": "invalid request"})
+                self.assertTrue(request(get_path, query)["auto_awake"])
+                missing = self.signed_request(server, get_path, {**query, "user_id": "missing"})
+                missing.respond.assert_called_once_with(409, {"error": "save unavailable"})
+                database.create_save(server.db, "no-selection", 1)
+                with database.character_inventory_transaction(server.db, write=True) as transaction:
+                    transaction.create_starter_save("no-instance", 0, 1, 0)
+                    transaction.commit()
+                for broken_user in ("no-selection", "no-instance"):
+                    for path, payload in (
+                        (get_path, {**query, "user_id": broken_user}),
+                        (update_path, {**user, "user_id": broken_user, "em_id": 1,
+                                       "auto_sell": True, "auto_awake": False}),
+                    ):
+                        broken = self.signed_request(server, path, payload)
+                        broken.respond.assert_called_once_with(409, {"error": "starter character unavailable"})
+                database.delete_save(server.db, user["user_id"])
+                created = self.signed_request(server, service.SAVE_CREATE_PATH, {
+                    **user, "character_id": 0, "inviteCode": ""})
+                created.respond.assert_not_called()
+                self.assertEqual(request(get_path, query), defaults)
+
+            with (mock.patch.object(app.ThreadingHTTPServer, "__init__", return_value=None),
+                  mock.patch.object(app.AccountServer, "serve_forever", autospec=True, side_effect=exercise),
+                  mock.patch.object(app.AccountServer, "server_close")):
+                server_main.main(runtime)
 
     def test_default_entry_creates_selected_inventory_through_signed_handler_offline(self):
         with tempfile.TemporaryDirectory() as directory:

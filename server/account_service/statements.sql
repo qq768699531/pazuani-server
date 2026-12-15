@@ -46,6 +46,15 @@ SELECT character_id FROM player_saves WHERE user_id = ?
 -- name: _add_character_01
 INSERT INTO character_instances (user_id, char_id, serial_no, data) VALUES (?, ?, ?, ?)
 
+-- name: initialize_character_settings
+CREATE TABLE IF NOT EXISTS character_settings (user_id TEXT NOT NULL, char_id INTEGER NOT NULL CHECK(typeof(char_id) = 'integer' AND char_id BETWEEN 0 AND 2147483647), auto_sell INTEGER NOT NULL DEFAULT 0 CHECK(auto_sell IN (0, 1)), auto_awake INTEGER NOT NULL DEFAULT 0 CHECK(auto_awake IN (0, 1)), is_high_resolution INTEGER NOT NULL DEFAULT 0 CHECK(is_high_resolution IN (0, 1)), PRIMARY KEY(user_id, char_id))
+
+-- name: read_character_settings
+SELECT s.character_id, EXISTS(SELECT 1 FROM starter_selections t WHERE t.user_id = s.user_id), EXISTS(SELECT 1 FROM character_instances i WHERE i.user_id = s.user_id AND i.char_id = s.character_id AND i.serial_no = 0), EXISTS(SELECT 1 FROM character_instances i WHERE i.user_id = s.user_id AND i.char_id = ? AND i.serial_no = ?), COALESCE(c.auto_sell, 0), COALESCE(c.auto_awake, 0), COALESCE(c.is_high_resolution, 0), COALESCE(r.manpuku_rate, 0) FROM player_saves s LEFT JOIN character_settings c ON c.user_id = s.user_id AND c.char_id = ? LEFT JOIN restaurant_state r ON r.user_id = s.user_id WHERE s.user_id = ?
+
+-- name: update_character_settings
+INSERT INTO character_settings (user_id, char_id, auto_sell, auto_awake) VALUES (?, ?, ?, ?) ON CONFLICT(user_id, char_id) DO UPDATE SET auto_sell = excluded.auto_sell, auto_awake = excluded.auto_awake
+
 -- name: gachatransaction_previous_draw_01
 SELECT count, result FROM gacha_draws WHERE user_id = ? AND request_id = ?
 
@@ -492,6 +501,9 @@ DELETE FROM character_inventory_initializations WHERE user_id = ?
 
 -- name: delete_save_character_instances
 DELETE FROM character_instances WHERE user_id = ?
+
+-- name: delete_save_character_settings
+DELETE FROM character_settings WHERE user_id = ?
 
 -- name: delete_save_player_preferences
 DELETE FROM player_preferences WHERE user_id = ?

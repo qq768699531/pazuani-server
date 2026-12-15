@@ -41,6 +41,9 @@ CHARACTER_MYPAGE_STOCK_PATH = "/~app03/v63000/request_mypage_chara_stockchara.ph
 CHARACTER_STATUS_PATH = "/~app03/v63000/request_chara_status.php"
 CHARACTER_DESCRIPTION_PATH = "/~app03/v63000/request_chara_description.php"
 CHARACTER_COLLECTION_PATH = "/~app03/v63000/request_dukan.php"
+CHARACTER_SETTING_GET_PATH = "/~app03/v63000/request_user_stock_chara_setting_get.php"
+CHARACTER_SETTING_GET_BACKSLASH_PATH = "/\\~app03/v63000/request_user_stock_chara_setting_get.php"
+CHARACTER_SETTING_UPDATE_PATH = "/~app03/v63000/request_user_stock_chara_setting_update.php"
 GACHA_PARAM_PATH = "/~app03/v63000/request_gacha_param2.php"
 FRIEND_GACHA_PATH = "/~app03/v63000/request_friend_gacha.php"
 ITEM_PARAM_PATH = "/~app03/v63000/request_item_param.php"
@@ -111,6 +114,9 @@ IMPLEMENTED_POST_PATHS = frozenset({
     CHARACTER_STATUS_PATH,
     CHARACTER_DESCRIPTION_PATH,
     CHARACTER_COLLECTION_PATH,
+    CHARACTER_SETTING_GET_PATH,
+    CHARACTER_SETTING_GET_BACKSLASH_PATH,
+    CHARACTER_SETTING_UPDATE_PATH,
     GACHA_PARAM_PATH,
     FRIEND_GACHA_PATH,
     ITEM_PARAM_PATH,
@@ -315,6 +321,25 @@ def parse_user_id(payload):
             or len(user_id.encode("utf-8")) > 256):
         raise ValueError("invalid test request")
     return user_id
+
+
+def character_setting_request(payload, catalog, *, update=False):
+    user_id = parse_user_id(payload)
+    character_id = payload.get("em_id")
+    if type(character_id) is not int or not 0 <= character_id < 2 ** 31:
+        raise ValueError("invalid character id")
+    if catalog is None:
+        raise LookupError("character catalog unavailable")
+    if character_id not in catalog:
+        raise LookupError("character definition unavailable")
+    if update:
+        if any(type(payload.get(key)) is not bool for key in ("auto_sell", "auto_awake")):
+            raise ValueError("invalid character settings")
+        return user_id, character_id, payload["auto_sell"], payload["auto_awake"]
+    serial_no = payload.get("serial_no")
+    if type(serial_no) is not int or not 0 <= serial_no < 2 ** 31:
+        raise ValueError("invalid character serial")
+    return user_id, character_id, serial_no
 
 
 def saved_items(db, payload):
