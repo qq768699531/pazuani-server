@@ -42,7 +42,6 @@ CHARACTER_STATUS_PATH = "/~app03/v63000/request_chara_status.php"
 CHARACTER_DESCRIPTION_PATH = "/~app03/v63000/request_chara_description.php"
 CHARACTER_COLLECTION_PATH = "/~app03/v63000/request_dukan.php"
 CHARACTER_SETTING_GET_PATH = "/~app03/v63000/request_user_stock_chara_setting_get.php"
-CHARACTER_SETTING_GET_BACKSLASH_PATH = "/\\~app03/v63000/request_user_stock_chara_setting_get.php"
 CHARACTER_SETTING_UPDATE_PATH = "/~app03/v63000/request_user_stock_chara_setting_update.php"
 GACHA_PARAM_PATH = "/~app03/v63000/request_gacha_param2.php"
 FRIEND_GACHA_PATH = "/~app03/v63000/request_friend_gacha.php"
@@ -115,7 +114,6 @@ IMPLEMENTED_POST_PATHS = frozenset({
     CHARACTER_DESCRIPTION_PATH,
     CHARACTER_COLLECTION_PATH,
     CHARACTER_SETTING_GET_PATH,
-    CHARACTER_SETTING_GET_BACKSLASH_PATH,
     CHARACTER_SETTING_UPDATE_PATH,
     GACHA_PARAM_PATH,
     FRIEND_GACHA_PATH,

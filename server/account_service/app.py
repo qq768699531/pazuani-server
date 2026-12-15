@@ -530,8 +530,7 @@ class AccountHandler(BaseHTTPRequestHandler):
                     self.respond(404, {"error": "character detail unavailable"})
                     return
                 logging.warning("Character details use synthetic test data")
-            elif self.path in (service.CHARACTER_SETTING_GET_PATH, service.CHARACTER_SETTING_GET_BACKSLASH_PATH,
-                               service.CHARACTER_SETTING_UPDATE_PATH):
+            elif self.path in (service.CHARACTER_SETTING_GET_PATH, service.CHARACTER_SETTING_UPDATE_PATH):
                 update = self.path == service.CHARACTER_SETTING_UPDATE_PATH
                 args = service.character_setting_request(payload, self.server.character_catalog, update=update)
                 user_id = args[0]

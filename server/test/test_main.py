@@ -174,8 +174,6 @@ class MainServerTests(unittest.TestCase):
                 defaults = {"auto_sell": False, "auto_awake": False, "is_high_resolution": False,
                             "is_own": True, "is_restaurant": True, "manpuku_rate": 0.0}
                 self.assertEqual(request(get_path, query), defaults)
-                self.assertEqual(request("/\\~app03/v63000/request_user_stock_chara_setting_get.php",
-                                         query), defaults)
                 with database.restaurant_transaction(server.db, write=True) as transaction:
                     transaction.update_restaurant_fullness(user["user_id"], 0.75)
                 self.assertEqual(request(get_path, query), {**defaults, "manpuku_rate": 0.75})
