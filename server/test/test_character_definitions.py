@@ -707,6 +707,83 @@ class TutorialAcquisitionTests(unittest.TestCase):
         with database.commander_transaction(self.db) as transaction:
             self.assertEqual(transaction.home_settings("user")[0], "Configured name")
 
+    def test_home_initializes_only_null_name_from_editable_rules_and_reads_it_back(self):
+        self.create("user", 0)
+        with database.commander_transaction(self.db) as transaction:
+            old = transaction.home_settings("user")
+            transaction.update_home_settings("user", None, *old[1:])
+        rules = {**numeric_rules.load_home_menu(), "initial_display_name": "Configured name"}
+        economy = numeric_rules.load_economy_rewards()
+        with mock.patch.object(numeric_rules, "load_home_menu", return_value=rules):
+            self.assertEqual(home_state.menu(self.db, "user", economy)["name"], "Configured name")
+        with database.commander_transaction(self.db) as transaction:
+            self.assertEqual(transaction.home_settings("user"), ("Configured name", *old[1:]))
+        with mock.patch.object(database.CommanderTransaction, "initialize_home_display_name",
+                               side_effect=AssertionError("existing name must not be updated")):
+            self.assertTrue(home_state.initialize_display_name(self.db, "user", "Player"))
+            self.assertEqual(home_state.menu(self.db, "user", economy)["name"], "Configured name")
+
+    def test_home_name_validation_and_persistence_failures_leave_null_name_unchanged(self):
+        self.create("user", 0)
+        economy = numeric_rules.load_economy_rewards()
+        with database.commander_transaction(self.db) as transaction:
+            old = transaction.home_settings("user")
+        for invalid_settings in ("{}", "not-json"):
+            with self.subTest(settings=invalid_settings):
+                with database.commander_transaction(self.db) as transaction:
+                    transaction.update_home_settings("user", None, invalid_settings, *old[2:])
+                for operation in (lambda: home_state.menu(self.db, "user", economy),
+                                  lambda: home_state.initialize_display_name(self.db, "user", "Player")):
+                    with self.assertRaises(ValueError):
+                        operation()
+                    with database.commander_transaction(self.db) as transaction:
+                        self.assertEqual(transaction.home_settings("user"),
+                                         (None, invalid_settings, *old[2:]))
+        with database.commander_transaction(self.db) as transaction:
+            transaction.update_home_settings("user", None, *old[1:])
+        invalid_rules = {**numeric_rules.load_home_menu(), "initial_display_name": ""}
+        with mock.patch.object(numeric_rules, "load_home_menu", return_value=invalid_rules):
+            with self.assertRaises(ValueError):
+                home_state.menu(self.db, "user", economy)
+        with database.commander_transaction(self.db) as transaction:
+            self.assertEqual(transaction.home_settings("user"), (None, *old[1:]))
+        with mock.patch.object(character_inventory, "home_party",
+                               side_effect=LookupError("formation unavailable")):
+            with self.assertRaisesRegex(LookupError, "formation unavailable"):
+                home_state.menu(self.db, "user", economy)
+        with database.commander_transaction(self.db) as transaction:
+            self.assertEqual(transaction.home_settings("user"), (None, *old[1:]))
+        original_read = database.CommanderTransaction.home_settings
+
+        def fail_readback(transaction, user_id):
+            row = original_read(transaction, user_id)
+            if row[0] is not None:
+                raise RuntimeError("readback interrupted")
+            return row
+
+        with mock.patch.object(database.CommanderTransaction, "home_settings", fail_readback):
+            with self.assertRaisesRegex(RuntimeError, "readback interrupted"):
+                home_state.menu(self.db, "user", economy)
+        with database.commander_transaction(self.db) as transaction:
+            self.assertEqual(transaction.home_settings("user"), (None, *old[1:]))
+
+    def test_concurrent_home_and_custom_name_write_preserve_custom_name(self):
+        self.create("user", 0)
+        settings = numeric_rules.load_home_menu()["initial_settings"]
+        economy = numeric_rules.load_economy_rewards()
+        with database.commander_transaction(self.db) as transaction:
+            old = transaction.home_settings("user")
+            transaction.update_home_settings("user", None, *old[1:])
+        with ThreadPoolExecutor(max_workers=2) as executor:
+            home = executor.submit(home_state.menu, self.db, "user", economy)
+            custom = executor.submit(home_state.save_settings, self.db, "user", "Custom name", settings)
+            self.assertIn(home.result()["name"], ("Player", "Custom name"))
+            custom.result()
+        self.assertTrue(home_state.initialize_display_name(self.db, "user", "Player"))
+        self.assertEqual(home_state.menu(self.db, "user", economy)["name"], "Custom name")
+        with database.commander_transaction(self.db) as transaction:
+            self.assertEqual(transaction.home_settings("user")[0], "Custom name")
+
     def test_missing_mapping_never_becomes_a_default_or_inventory_grant(self):
         with self.assertRaises(LookupError):
             service.save_request(self.db, service.SAVE_CREATE_PATH, {
