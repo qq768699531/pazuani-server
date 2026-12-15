@@ -1,0 +1,36 @@
+{
+  "default_max_hp": 10000,
+  "tutorial_max_hp": 100,
+  "encounter_overrides": {},
+  "reward_overrides": {},
+  "escape_seconds": 3600,
+  "scoring": {
+    "points_per_damage": 1,
+    "damage_point_cap": 100000,
+    "boost_rate_min": 1.0,
+    "boost_rate_max": 3.0,
+    "reward_multiplier_cap": 3.0
+  },
+  "rewards": {
+    "participation": {
+      "money": 20,
+      "anitama": 0,
+      "experience": 10
+    },
+    "win_first_clear": {
+      "money": 100,
+      "anitama": 0,
+      "experience": 50
+    },
+    "win_repeat": {
+      "money": 50,
+      "anitama": 0,
+      "experience": 25
+    },
+    "loss": {
+      "money": 10,
+      "anitama": 0,
+      "experience": 5
+    }
+  }
+}
