@@ -74,6 +74,39 @@ class RecoveryTests(unittest.TestCase):
         self.assertEqual(sum(results), 3)
         self.assertEqual(recovery.update(self.db, "a", self.rules, now=100)["stamina"], 0)
 
+    def test_outer_transaction_controls_commit_and_rollback(self):
+        recovery.update(self.db, "a", self.rules, now=100)
+        with database.connect(self.db) as connection:
+            connection.execute("CREATE TABLE battle_test (user_id TEXT NOT NULL)")
+        with self.assertRaisesRegex(RuntimeError, "battle failed"):
+            with database.connect(self.db) as connection:
+                connection.execute("BEGIN IMMEDIATE")
+                with connection:
+                    transaction = database.RecoveryTransaction(connection)
+                    state = recovery.update_in_transaction(
+                        transaction, "a", self.rules, resource="bp", amount=1, now=110)
+                    self.assertEqual(state["bp"], 0)
+                    connection.execute("INSERT INTO battle_test VALUES (?)", ("a",))
+                    raise RuntimeError("battle failed")
+        self.assertEqual(recovery.update(self.db, "a", self.rules, now=110)["bp"], 1)
+        with database.connect(self.db) as connection:
+            self.assertEqual(connection.execute("SELECT COUNT(*) FROM battle_test").fetchone()[0], 0)
+
+        with database.connect(self.db) as connection:
+            connection.execute("BEGIN IMMEDIATE")
+            with connection:
+                transaction = database.RecoveryTransaction(connection)
+                state = recovery.update_in_transaction(
+                    transaction, "a", self.rules, resource="bp", amount=1, now=110)
+                self.assertEqual(state["bp"], 0)
+                connection.execute("INSERT INTO battle_test VALUES (?)", ("a",))
+                with self.assertRaises(LookupError):
+                    recovery.update_in_transaction(
+                        transaction, "a", self.rules, resource="bp", amount=1, now=110)
+        self.assertEqual(recovery.update(self.db, "a", self.rules, now=110)["bp"], 0)
+        with database.connect(self.db) as connection:
+            self.assertEqual(connection.execute("SELECT COUNT(*) FROM battle_test").fetchone()[0], 1)
+
     def test_clock_is_read_after_acquiring_the_write_lock(self):
         acquiring = Event()
         transaction = database.recovery_transaction
