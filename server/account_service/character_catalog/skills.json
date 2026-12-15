@@ -2,15 +2,15 @@
   {
     "id": 1,
     "kind": "special",
-    "name": "Local provisional special",
-    "description": "User-authorized local default. Original skill and effect mapping unknown.",
+    "name": "Default special",
+    "description": "Default special attack.",
     "effect_id": 1
   },
   {
     "id": 2,
     "kind": "skill",
-    "name": "Local provisional skill",
-    "description": "User-authorized local default. Original skill and effect mapping unknown.",
+    "name": "Default skill",
+    "description": "Default skill.",
     "effect_id": 2
   }
 ]

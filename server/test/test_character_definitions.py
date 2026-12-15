@@ -187,7 +187,11 @@ class LegacyCharacterProjectionTests(unittest.TestCase):
             definitions.parse(*documents)
         documents = records([definition(1, 1, 1)])
         documents[2][1]["effect_id"] = 998
-        with self.assertRaisesRegex(ValueError, "character_id=1 field=em_cnat skill_id=1 effect_id=998"):
+        with self.assertRaisesRegex(ValueError, "skill_id=1 effect_id=998"):
+            definitions.parse(*documents)
+        documents = records([definition(1, 1, 1)])
+        documents[1][0]["skill_ids"]["em_spat"] = 1
+        with self.assertRaisesRegex(ValueError, "kind mismatch: character_id=1 field=em_spat skill_id=1"):
             definitions.parse(*documents)
 
     def test_logged_character_one_failure_is_fixed_by_shipped_definitions_without_writes(self):
@@ -258,8 +262,7 @@ class ProvisionalCharacterCatalogTests(unittest.TestCase):
                     definitions.stock_character(loaded, next(iter(loaded))))
 
     def test_bundled_catalog_exactly_covers_observed_identities_not_asset_or_selection_numbers(self):
-        source = json.loads((definitions.DEFAULT_CATALOG / "provenance.json").read_text(encoding="utf-8"))
-        observed = {row["id"]: row["model_id"] for row in source["observed_identities"]}
+        observed = {1: 1}
         catalog = definitions.load(definitions.DEFAULT_CATALOG)
         self.assertEqual({key: row["model_id"] for key, row in catalog.items()}, observed)
         for character_id, row in catalog.items():
@@ -286,6 +289,8 @@ class ProvisionalCharacterCatalogTests(unittest.TestCase):
             with open(source, "w", encoding="utf-8") as file:
                 json.dump(identities, file)
             catalog = generate_character_catalog.generate(source, output)
+            self.assertEqual({path.name for path in Path(output).iterdir()},
+                             set(definitions.CATALOG_FILES))
             with self.assertLogs(level="WARNING") as logs:
                 legacy = service.load_character_catalog(source)
             self.assertIn("provisional", logs.output[0])
@@ -311,7 +316,7 @@ class ProvisionalCharacterCatalogTests(unittest.TestCase):
             documents[1][1]["param"]["em_atmini"] = 140
             edited = definitions.parse(*documents)
             self.assertEqual(edited[89]["param"]["em_cnat"]["em_cnatname"], "Test-specific skill")
-            self.assertEqual(edited[41]["param"]["em_cnat"]["em_cnatname"], "Local provisional skill")
+            self.assertEqual(edited[41]["param"]["em_cnat"]["em_cnatname"], "Default skill")
             self.assertEqual(edited[41]["param"]["em_atmini"], 100)
             self.assertEqual(edited[89]["param"]["em_atmini"], 140)
             documents[1][1]["skill_ids"]["em_cnat"] = 998

@@ -6,6 +6,7 @@ import math
 from pathlib import Path
 
 import character_detail
+import skill_definitions
 
 
 DEFAULT_CATALOG = Path(__file__).with_name("character_catalog")
@@ -91,10 +92,9 @@ def _index(rows, key, kind):
 
 
 def parse(rows, parameters, skills, effects, stars, collections):
+    skills = skill_definitions.parse(skills, effects)
     characters = _index(rows, "id", "character")
     parameters = _index(parameters, "id", "character parameters")
-    skills = _index(skills, "id", "skill")
-    effects = _index(effects, "id", "skill effect")
     stars = _index(stars, "rarity_id", "rarity")
     collections = _index(collections, "id", "collection")
     if set(characters) != set(parameters) or set(characters) != set(collections):
@@ -125,29 +125,10 @@ def parse(rows, parameters, skills, effects, stars, collections):
                                  f"field={field} skill_id={skill_id!r}")
             skill = skills[skill_id]
             kind = "special" if field == "em_spat" else "skill"
-            if (set(skill) != {"id", "kind", "name", "description", "effect_id"}
-                    or skill["kind"] != kind or not isinstance(skill["name"], str)
-                    or not isinstance(skill["description"], str)):
-                raise ValueError(f"invalid skill definition: character_id={row['id']} "
+            if skill["kind"] != kind:
+                raise ValueError(f"character skill kind mismatch: character_id={row['id']} "
                                  f"field={field} skill_id={skill_id}")
-            if not _integer(skill["effect_id"]) or skill["effect_id"] not in effects:
-                raise ValueError(f"skill effect association unavailable: character_id={row['id']} "
-                                 f"field={field} skill_id={skill_id} effect_id={skill['effect_id']!r}")
-            effect = effects[skill["effect_id"]]
-            if (set(effect) != {"id", "kind", "param"} or effect["kind"] != kind
-                    or not isinstance(effect["param"], dict)):
-                raise ValueError(f"invalid skill effect definition: character_id={row['id']} "
-                                 f"field={field} skill_id={skill_id} effect_id={skill['effect_id']}")
-            expected_effect = (character_detail.SPECIAL_INTS if kind == "special" else
-                               character_detail.SKILL_INTS | character_detail.SKILL_NUMBERS)
-            if set(effect["param"]) != expected_effect:
-                raise ValueError(f"invalid skill effect parameters: character_id={row['id']} "
-                                 f"field={field} skill_id={skill_id} effect_id={skill['effect_id']}")
-            param[field] = copy.deepcopy(effect["param"])
-            if kind == "special":
-                param[field].update({"em_spatname": skill["name"], "em_spatinst": skill["description"]})
-            else:
-                param[field].update({"em_cnatname": skill["name"], "em_cnatinst": skill["description"]})
+            param[field] = copy.deepcopy(skill["param"])
         param = _parameters(param)
         if (param["em_id"] != row["id"] or param["model_id"] != row["model_id"]
                 or param["rarity_id"] != row["rarity"] or param["em_name"] != row["name"]):

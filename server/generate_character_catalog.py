@@ -1,7 +1,6 @@
 """Materialize editable local definitions from an explicit identity list, never asset names."""
 
 import argparse
-import hashlib
 import json
 import sys
 from pathlib import Path
@@ -15,20 +14,9 @@ def generate(identities_path, output):
     source = Path(identities_path).read_bytes()
     identities = json.loads(source)
     documents = character_definitions.provisional_records(identities)
-    provenance = {
-        "scope": "Caller-supplied identity list only; NOT a verified complete original roster.",
-        "identity_source": Path(identities_path).name,
-        "identity_source_sha256": hashlib.sha256(source).hexdigest(),
-        "observed_identities": [{"id": row["id"], "model_id": row["model_id"]} for row in identities],
-        "provisional_fields": (
-            "User-authorized local stats, stars, book/collection ordering, awakening, "
-            "skill and effect associations. Skill/effect IDs are local, NOT original IDs."
-        ),
-    }
     output = Path(output)
     output.mkdir(parents=True, exist_ok=False)
-    for name, document in zip((*character_definitions.CATALOG_FILES, "provenance.json"),
-                              (*documents, provenance)):
+    for name, document in zip(character_definitions.CATALOG_FILES, documents):
         output.joinpath(name).write_text(
             json.dumps(document, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     return character_definitions.load(output)
