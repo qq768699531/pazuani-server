@@ -25,7 +25,6 @@ import character_collection
 import device_identity
 import evolution_inventory
 import gacha
-import game_state
 import home_state
 import mail
 import news
@@ -60,14 +59,13 @@ def log_formation_error(error):
 class AccountServer(ThreadingHTTPServer):
     daemon_threads = True
 
-    def __init__(self, address, db, origins=(), seed=None, original_config=None,
+    def __init__(self, address, db, origins=(), original_config=None,
                  device_identity_enabled=False, signed_protocol_enabled=False,
                  character_catalog=None, character_placeholder_defaults=False, story_gift_catalog=None,
                  restaurant_sample_rules=False, character_inventory_enabled=False,
                  recovery_rules=None, tutorial_definitions=None):
         self.db = db
         self.origins = tuple(origins)
-        self.seed = seed
         self.original_config = original_config
         self.device_identity_enabled = device_identity_enabled
         self.signed_protocol_enabled = signed_protocol_enabled
@@ -120,7 +118,6 @@ class AccountServer(ThreadingHTTPServer):
                     or ((repository / ".git").exists() and repository in path.parents)):
                 raise ValueError("diagnostic log must be an existing file outside the repository")
         accounts.initialize_db(db)
-        game_state.initialize_db(db)
         if device_identity_enabled:
             device_identity.initialize_db(db)
         if signed_protocol_enabled:
@@ -287,15 +284,6 @@ class AccountHandler(BaseHTTPRequestHandler):
                          "/local/sessions/revoke"):
             self.request_handler = "device_identity"
             self.device_identity_request()
-            return
-        if self.path == "/api/v1/battles":
-            self.request_handler = "game"
-            self.game_request("start")
-            return
-        match = re.fullmatch(r"/api/v1/battles/([A-Za-z0-9_-]{32})/result", self.path)
-        if match:
-            self.request_handler = "game"
-            self.game_request("result", match.group(1))
             return
         if self.path not in ("/api/accounts", "/api/sessions", "/api/v1/accounts", "/api/v1/sessions"):
             self.respond(404, {"error": "not found"})
@@ -1161,9 +1149,6 @@ class AccountHandler(BaseHTTPRequestHandler):
                     self.server.original_config,
                     {"session_id": service.TEST_SESSION["session_id"], "oauth_token": ""}
                 ))
-        elif self.path == "/api/v1/home":
-            self.request_handler = "game"
-            self.game_request("home")
         elif self.path not in ("/api/session", "/api/v1/session"):
             self.respond(404, {"error": "not found"})
         else:
@@ -1182,36 +1167,7 @@ class AccountHandler(BaseHTTPRequestHandler):
 
     def do_PUT(self):
         self.receive_body()
-        if self.path == "/api/v1/team":
-            self.request_handler = "game"
-            self.game_request("team")
-        else:
-            self.respond(404, {"error": "not found"})
-
-    def game_request(self, action, battle_id=None):
-        token_hash = self.bearer()
-        if token_hash is None:
-            self.respond(401, {"error": "invalid session"})
-            return
-        try:
-            session = accounts.find_session(self.server.db, token_hash)
-            if session is None:
-                self.respond(401, {"error": "invalid session"})
-                return
-            if self.server.seed is None:
-                self.respond(503, {"error": "game seed not configured"})
-                return
-            data = None if action == "home" else self.json_body()
-            result = game_state.execute(self.server.db, session["account_id"],
-                                        self.server.seed, action, data, battle_id)
-            self.respond(201 if action == "start" else 200, result)
-        except game_state.GameError as error:
-            self.respond(error.status, {"error": error.message})
-        except (ValueError, UnicodeError):
-            self.respond(400, {"error": "invalid request"})
-        except sqlite3.Error as error:
-            logging.error("Game database error: %s", type(error).__name__)
-            self.respond(500, {"error": "service unavailable"})
+        self.respond(404, {"error": "not found"})
 
     def do_OPTIONS(self):
         self.request_handler = "cors"
@@ -1223,13 +1179,8 @@ class AccountHandler(BaseHTTPRequestHandler):
             "/api/v1/accounts": "POST",
             "/api/v1/sessions": "POST",
             "/api/v1/session": "GET, DELETE",
-            "/api/v1/home": "GET",
-            "/api/v1/team": "PUT",
-            "/api/v1/battles": "POST",
         }
         method = methods.get(self.path)
-        if re.fullmatch(r"/api/v1/battles/[A-Za-z0-9_-]{32}/result", self.path):
-            method = "POST"
         if method is None or origin not in self.server.origins:
             self.respond(403, {"error": "origin not allowed"})
             return

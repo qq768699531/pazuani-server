@@ -214,81 +214,12 @@ def device_identity_transaction(path, *, write=False):
         yield DeviceIdentityTransaction(connection)
 
 
-def initialize_game_state(path):
-    with connect(path) as connection:
-        connection.executescript(_sql("initialize_game_state_01"))
-
-
-class GameStateTransaction:
-    def __init__(self, connection):
-        self._connection = connection
-
-    def open_profile(self, account_id, team, unlocked):
-        if self._connection.execute(
-            _sql("create_account_session_02"), (account_id,)
-        ).fetchone() is None:
-            raise sqlite3.IntegrityError("account not found")
-        self._connection.execute(
-            _sql("gamestatetransaction_open_profile_01"),
-            (account_id, team, unlocked, "[]"),
-        )
-        return self._connection.execute(
-            _sql("gamestatetransaction_open_profile_02"),
-            (account_id,),
-        ).fetchone()
-
-    def active_battle(self, account_id):
-        return self._connection.execute(
-            _sql("gamestatetransaction_active_battle_01"),
-            (account_id,),
-        ).fetchone()
-
-    def update_team(self, account_id, team):
-        self._connection.execute(
-            _sql("gamestatetransaction_update_team_01"), (team, account_id)
-        )
-
-    def create_battle(self, battle_id, account_id, stage):
-        if self._connection.execute(
-            _sql("create_account_session_02"), (account_id,)
-        ).fetchone() is None:
-            raise sqlite3.IntegrityError("account not found")
-        self._connection.execute(
-            _sql("gamestatetransaction_create_battle_01"),
-            (battle_id, account_id, stage),
-        )
-
-    def battle_result(self, battle_id, account_id):
-        return self._connection.execute(
-            _sql("gamestatetransaction_battle_result_01"),
-            (battle_id, account_id),
-        ).fetchone()
-
-    def update_progress(self, account_id, unlocked, cleared):
-        self._connection.execute(
-            _sql("gamestatetransaction_update_progress_01"),
-            (unlocked, cleared, account_id),
-        )
-
-    def complete_battle(self, battle_id, outcome, response):
-        self._connection.execute(
-            _sql("gamestatetransaction_complete_battle_01"),
-            (outcome, response, battle_id),
-        )
-
-
 @contextmanager
 def _write_transaction(path, *, isolation_level=""):
     with connect(path, isolation_level=isolation_level) as connection:
         connection.execute(_sql("create_account_session_01"))
         with connection:
             yield connection
-
-
-@contextmanager
-def game_state_transaction(path):
-    with _write_transaction(path, isolation_level=None) as connection:
-        yield GameStateTransaction(connection)
 
 
 def initialize_recovery(path):

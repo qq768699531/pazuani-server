@@ -44,8 +44,8 @@ class WireProtocolTest(unittest.TestCase):
                         (disabled, "POST", service.HOME_PARAM_PATH, "", b"404"),
                         (enabled, "POST", service.HOME_PARAM_PATH, "Origin: https://example.test\r\n", b"403"),
                         (disabled, "POST", "/not-a-route", "", b"404"),
-                        (disabled, "POST", "/api/v1/battles", "", b"401"),
-                        (disabled, "PUT", "/api/v1/team", "", b"401"),
+                        (disabled, "POST", "/api/accounts", "", b"400"),
+                        (disabled, "PUT", "/not-a-route", "", b"404"),
                         (disabled, "DELETE", "/not-a-route", "", b"404")):
                     with socket.create_connection(server.server_address, timeout=5) as connection:
                         headers = (f"{method} {path} HTTP/1.1\r\n"
@@ -268,7 +268,7 @@ class WireProtocolTest(unittest.TestCase):
         with self.assertLogs(level="INFO") as logs:
             handler.log_request(404)
         self.assertIn("status=404 handler=signed_protocol", logs.output[0])
-        handler.path = "/api/v1/battles/" + "a" * 32 + "/result"
+        handler.path = "/~app03/v63000/request_mypage.php"
         with self.assertLogs(level="INFO") as logs:
             handler.log_request(200)
         self.assertIn('path=' + json.dumps(handler.path), logs.output[0])

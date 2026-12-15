@@ -77,47 +77,6 @@ INSERT INTO device_sessions (user_id, session_hash) VALUES (?, ?) ON CONFLICT(us
 -- name: deviceidentitytransaction_revoke_session_01
 DELETE FROM device_sessions WHERE user_id = ?
 
--- name: initialize_game_state_01
-CREATE TABLE IF NOT EXISTS game_profiles (
-    account_id INTEGER PRIMARY KEY,
-    team TEXT NOT NULL,
-    unlocked_stages TEXT NOT NULL,
-    cleared_stages TEXT NOT NULL
-);
-CREATE TABLE IF NOT EXISTS game_battles (
-    id TEXT PRIMARY KEY,
-    account_id INTEGER NOT NULL,
-    stage_id TEXT NOT NULL,
-    outcome TEXT,
-    response TEXT
-);
-CREATE UNIQUE INDEX IF NOT EXISTS one_active_battle
-    ON game_battles(account_id) WHERE outcome IS NULL;
-
--- name: gamestatetransaction_open_profile_01
-INSERT OR IGNORE INTO game_profiles VALUES (?, ?, ?, ?)
-
--- name: gamestatetransaction_open_profile_02
-SELECT team, unlocked_stages, cleared_stages FROM game_profiles WHERE account_id = ?
-
--- name: gamestatetransaction_active_battle_01
-SELECT id, stage_id FROM game_battles WHERE account_id = ? AND outcome IS NULL
-
--- name: gamestatetransaction_update_team_01
-UPDATE game_profiles SET team = ? WHERE account_id = ?
-
--- name: gamestatetransaction_create_battle_01
-INSERT INTO game_battles (id, account_id, stage_id) VALUES (?, ?, ?)
-
--- name: gamestatetransaction_battle_result_01
-SELECT stage_id, outcome, response FROM game_battles WHERE id = ? AND account_id = ?
-
--- name: gamestatetransaction_update_progress_01
-UPDATE game_profiles SET unlocked_stages = ?, cleared_stages = ? WHERE account_id = ?
-
--- name: gamestatetransaction_complete_battle_01
-UPDATE game_battles SET outcome = ?, response = ? WHERE id = ?
-
 -- name: initialize_recovery_01
 CREATE TABLE IF NOT EXISTS player_recovery (user_id TEXT PRIMARY KEY, stamina INTEGER NOT NULL CHECK(stamina >= 0), stamina_anchor INTEGER NOT NULL, bp INTEGER NOT NULL CHECK(bp >= 0), bp_anchor INTEGER NOT NULL, stamina_max INTEGER NOT NULL, stamina_interval INTEGER NOT NULL, bp_max INTEGER NOT NULL, bp_interval INTEGER NOT NULL)
 

@@ -86,10 +86,8 @@ class MainServerTests(unittest.TestCase):
             db = runtime / "resource-candidate-53184.sqlite"
             self.assertTrue(db.is_file())
             import accounts
-            import game_state
-            account = accounts.register(db, "test-account", "password")
-            seed = {"characters": ["one"], "initial_team": ["one"], "stages": ["first"]}
-            self.assertEqual(game_state.execute(db, account["account_id"], seed, "home")["team"], ["one"])
+            accounts.register(db, "test-account", "password")
+            self.assertIsNotNone(accounts.authenticate(db, "test-account", "password"))
             self.assertFalse((runtime / "original-cipher.key").exists())
             self.assertFalse((runtime / "original-signature.key").exists())
 
@@ -112,26 +110,6 @@ class MainServerTests(unittest.TestCase):
             with mock.patch.dict(os.environ, settings, clear=True):
                 with self.assertRaisesRegex(FileNotFoundError, "both asset lists"):
                     server_main.main()
-
-    def test_launcher_passes_optional_game_seed_to_shared_server(self):
-        with tempfile.TemporaryDirectory() as directory:
-            runtime = Path(directory)
-            seed_path = runtime / "game-seed.json"
-            seed_path.write_bytes((SERVER_DIR / "account_service" / "example_seed.json").read_bytes())
-            settings = {"PAZUANI_SERVER_RUNTIME": str(runtime), "PAZUANI_SERVER_PORT": "53184"}
-            with (mock.patch.dict(os.environ, settings, clear=True),
-                  mock.patch.object(server_main, "ResourceCatalog"),
-                  mock.patch.object(server_main.game_state, "load_seed",
-                                    wraps=server_main.game_state.load_seed) as load,
-                  mock.patch.object(server_main.service, "load_config", return_value=()),
-                  mock.patch.object(server_main.service, "load_character_catalog", return_value=None),
-                  mock.patch.object(server_main.story_gifts, "load_catalog", return_value={}),
-                  mock.patch.object(server_main.recovery, "load_rules", return_value=None),
-                  mock.patch.object(app, "AccountServer") as create,
-                  mock.patch.object(server_main.logging, "basicConfig")):
-                server_main.main()
-            load.assert_called_once_with(seed_path)
-            self.assertEqual(create.call_args.args[3]["initial_team"], ["local_character_1"])
 
     def test_reverse_access_remains_loopback_only(self):
         handler = object.__new__(server_main.ServerHandler)

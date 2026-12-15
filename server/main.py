@@ -10,7 +10,6 @@ SERVER_DIR = Path(__file__).resolve().parent
 sys.path.insert(0, str(SERVER_DIR / "account_service"))
 
 import app
-import game_state
 import recovery
 import service
 import story_gifts
@@ -84,13 +83,11 @@ def main():
             "PAZUANI_ORIGINAL_APP_VERSION": "63000",
         })
     db = runtime / f"resource-candidate-{port}.sqlite"
-    seed_path = runtime / "game-seed.json"
-    seed = game_state.load_seed(seed_path) if seed_path.is_file() else None
     signed_protocol_address = app.signed_protocol_address
     app.signed_protocol_address = lambda address: address == (server_host, port)
     server = app.AccountServer(
-        (server_host, port), str(db), game_origins(os.environ), seed,
-        service.load_config(service_config),
+        (server_host, port), str(db), game_origins(os.environ),
+        original_config=service.load_config(service_config),
         signed_protocol_enabled=True,
         character_catalog=service.load_character_catalog(os.environ.get("PAZUANI_CHARACTER_CATALOG")),
         character_placeholder_defaults=True,
