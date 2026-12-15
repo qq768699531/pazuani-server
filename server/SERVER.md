@@ -26,6 +26,8 @@
 
 启动时会记录 `启动耗时 phase=... seconds=...`：`resources` 为真实资源索引，`protocol_config` 为协议配置读取，`character_definitions` 为角色定义，`other_definitions` 为教程和赠礼加载（含入口私有标记检查），`database_initialization` 为数据库表初始化。`main_entry_to_listener_ready` 从 `main.main` 进入计到监听准备完成，包括目录及日志准备、服务器构造和绑定，但不包括模块导入、看门狗准备或进程创建；总计包含各阶段，不能再次相加。阶段成功后才输出其耗时，错误仍直接抛出。看门狗的进程存活提示不代表监听就绪，以 `Server listening on` 为准。
 
+目录式角色定义成功加载后还输出 `phase=character_catalog_detail` 汇总：`files` 是 JSON 文件数，`file_read_seconds` 是文件读取累计耗时，`json_decode_seconds` 是 JSON 解析累计耗时，二者均包含在 `read_records_seconds` 中；`validation_seconds` 是其后的目录校验与展开耗时。这些细项包含在 `character_definitions` 内，不应与其相加。
+
 在 `server` 目录运行 `python -m unittest discover -s test -t . -v` 可执行服务端测试。
 
 角色、教程映射和可选赠礼定义的配置入口及已知限制见[架构说明](../docs/ARCHITECTURE.md)。

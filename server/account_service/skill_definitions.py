@@ -52,6 +52,12 @@ def parse(skills, effects):
             param.update({"em_spatname": skill["name"], "em_spatinst": skill["description"]})
         else:
             param.update({"em_cnatname": skill["name"], "em_cnatinst": skill["description"]})
+        if skill["kind"] == "special":
+            character_detail._parameters(param, character_detail.SPECIAL_STRINGS,
+                                         character_detail.SPECIAL_INTS)
+        else:
+            character_detail._parameters(param, character_detail.SKILL_STRINGS,
+                                         character_detail.SKILL_INTS, character_detail.SKILL_NUMBERS)
         result[skill["id"]] = {"kind": skill["kind"], "param": param}
     return result
 

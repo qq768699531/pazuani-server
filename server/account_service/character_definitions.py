@@ -2,10 +2,11 @@
 
 import copy
 import json
+import logging
 import math
+import time
 from pathlib import Path
 
-import character_detail
 import skill_definitions
 
 
@@ -67,21 +68,10 @@ def _parameters(source):
                 or not math.isfinite(param[key])):
             raise ValueError("invalid provisional character attribute")
         param[key] = float(param[key])
-    character_detail._parameters(
-        param["em_spat"], character_detail.SPECIAL_STRINGS, character_detail.SPECIAL_INTS)
-    # Validated skill fields are scalar; isolate each object without recursive copying.
+    # Skills were validated in the shared library; isolate each character's copy.
     param["em_spat"] = dict(param["em_spat"])
     for key in SKILLS:
-        skill = param[key]
-        required_skill = character_detail.SKILL_STRINGS | SKILL_IDENTIFIERS
-        attributes = (character_detail.SKILL_INTS - SKILL_IDENTIFIERS
-                      | character_detail.SKILL_NUMBERS)
-        if (not isinstance(skill, dict) or set(skill) != required_skill | attributes):
-            raise ValueError("incomplete character skill")
-        character_detail._parameters(
-            skill, character_detail.SKILL_STRINGS, character_detail.SKILL_INTS,
-            character_detail.SKILL_NUMBERS)
-        param[key] = dict(skill)
+        param[key] = dict(param[key])
     return param
 
 
@@ -156,22 +146,33 @@ def parse(rows, parameters, skills, effects, stars, collections):
     return catalog
 
 
-def read_records(path):
+def _read_json(path, timings):
+    if timings is None:
+        return json.loads(path.read_text(encoding="utf-8"))
+    started = time.perf_counter()
+    text = path.read_text(encoding="utf-8")
+    read_finished = time.perf_counter()
+    value = json.loads(text)
+    timings["file_read"] += read_finished - started
+    timings["json_decode"] += time.perf_counter() - read_finished
+    timings["files"] += 1
+    return value
+
+
+def read_records(path, *, timings=None):
     directory = Path(path)
     if directory.joinpath("characters.json").exists():
         if directory.joinpath("characters").exists():
             raise ValueError("ambiguous character catalog formats")
-        return tuple(json.loads(directory.joinpath(name).read_text(encoding="utf-8"))
-                     for name in CATALOG_FILES)
-    libraries = [json.loads(directory.joinpath(name).read_text(encoding="utf-8"))
-                 for name in LIBRARY_FILES]
+        return tuple(_read_json(directory.joinpath(name), timings) for name in CATALOG_FILES)
+    libraries = [_read_json(directory.joinpath(name), timings) for name in LIBRARY_FILES]
     skill_definitions.parse(*libraries[:2])
     rows, parameters, collections = [], [], []
     for path in sorted(directory.joinpath("characters").glob("*.json")):
         if (not path.stem.isascii() or not path.stem.isdecimal()
                 or not _integer(int(path.stem)) or path.stem != str(int(path.stem))):
             raise ValueError(f"invalid character definition filename: {path.name}")
-        record = json.loads(path.read_text(encoding="utf-8"))
+        record = _read_json(path, timings)
         if (not isinstance(record, dict) or set(record) != {"character", "parameters", "collection"}
                 or any(not isinstance(record[key], dict)
                        or type(record[key].get("id")) is not int
@@ -182,7 +183,7 @@ def read_records(path):
         collections.append(record["collection"])
     model_path = directory / "model_ids.json"
     if model_path.exists():
-        models = json.loads(model_path.read_text(encoding="utf-8"))
+        models = _read_json(model_path, timings)
         if (not isinstance(models, list) or not models or any(not _integer(model) for model in models)
                 or len(models) != len(set(models)) or len(rows) != len(models)
                 or {row["id"] for row in rows} != set(models)
@@ -192,7 +193,18 @@ def read_records(path):
 
 
 def load(path):
-    return None if not path else parse(*read_records(path))
+    if not path:
+        return None
+    timings = {"file_read": 0.0, "json_decode": 0.0, "files": 0}
+    started = time.perf_counter()
+    records = read_records(path, timings=timings)
+    read_finished = time.perf_counter()
+    catalog = parse(*records)
+    logging.info("启动耗时 phase=character_catalog_detail files=%d file_read_seconds=%.3f "
+                 "json_decode_seconds=%.3f read_records_seconds=%.3f validation_seconds=%.3f",
+                 timings["files"], timings["file_read"], timings["json_decode"],
+                 read_finished - started, time.perf_counter() - read_finished)
+    return catalog
 
 
 def provisional_records(identities):
