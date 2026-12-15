@@ -1,4 +1,5 @@
 import os
+import logging
 import sys
 import tempfile
 import unittest
@@ -15,6 +16,11 @@ import main as server_main
 
 
 class MainServerTests(unittest.TestCase):
+    def setUp(self):
+        patcher = mock.patch.object(logging.getLogger(), "addHandler")
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
     def test_launcher_initializes_real_server_with_configured_runtime(self):
         with tempfile.TemporaryDirectory() as directory:
             runtime = Path(directory)
@@ -52,6 +58,22 @@ class MainServerTests(unittest.TestCase):
             self.assertIs(server.RequestHandlerClass, server_main.ServerHandler)
             server.serve_forever.assert_called_once()
             server.server_close.assert_called_once()
+
+    def test_direct_watcher_enables_console_logging(self):
+        with tempfile.TemporaryDirectory() as directory:
+            settings = {"PAZUANI_SERVER_RUNTIME": directory, "PAZUANI_SERVER_PORT": "53184"}
+            with (mock.patch.dict(os.environ, settings, clear=True),
+                  mock.patch.object(app, "AccountServer"),
+                  mock.patch.object(server_main.logging, "basicConfig"),
+                  mock.patch.object(server_main.logging, "getLogger") as get_logger,
+                  mock.patch.object(server_main.logging, "StreamHandler") as stream,
+                  mock.patch.object(server_main.service, "load_config", return_value=()),
+                  mock.patch.object(server_main.service, "load_character_catalog", return_value=None),
+                  mock.patch.object(server_main.story_gifts, "load_catalog", return_value={}),
+                  mock.patch.object(server_main.recovery, "load_rules", return_value=None)):
+                server_main.main()
+            stream.assert_called_once_with(server_main.sys.stdout)
+            get_logger.return_value.addHandler.assert_called_once_with(stream.return_value)
 
     def test_launcher_creates_database_without_external_resource_or_key_files(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -113,10 +135,12 @@ class MainServerTests(unittest.TestCase):
 
     def test_reverse_access_remains_loopback_only(self):
         handler = object.__new__(server_main.ServerHandler)
-        handler.server = SimpleNamespace(server_address=("127.0.0.1", 53184))
+        handler.server = SimpleNamespace(server_address=("127.0.0.1", 53184), listener_host="127.0.0.1")
         handler.client_address = ("127.0.0.1", 1234)
         handler.headers = Message()
         handler.headers["Host"] = "localhost:53164"
+        self.assertIsNone(handler.loopback_access(allow_adb_reverse=True))
+        handler.headers.replace_header("Host", "127.0.0.1:53164")
         self.assertIsNone(handler.loopback_access(allow_adb_reverse=True))
         handler.headers["Origin"] = "https://example.invalid"
         self.assertEqual(handler.loopback_access(allow_adb_reverse=True), 403)

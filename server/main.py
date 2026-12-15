@@ -4,6 +4,7 @@ import logging
 import os
 import sys
 from pathlib import Path
+from urllib.parse import urlsplit
 
 SERVER_DIR = Path(__file__).resolve().parent
 sys.path.insert(0, str(SERVER_DIR / "account_service"))
@@ -15,15 +16,17 @@ import service
 import story_gifts
 from resource_catalog import ResourceCatalog, ResourceHandler
 from config import game_origins
+from server_address import SERVER_URL
 
 
 class ServerHandler(ResourceHandler):
     def loopback_access(self, allow_adb_reverse=False):
         hosts = self.headers.get_all("Host", [])
-        if (allow_adb_reverse and self.server.server_address[0] == "127.0.0.1"
-                and self.client_address[0] == "127.0.0.1"
+        server_host = self.server.listener_host
+        if (allow_adb_reverse and self.server.server_address[0] == server_host
+                and self.client_address[0] == server_host
                 and not self.headers.get_all("Origin") and len(hosts) == 1
-                and hosts[0].lower() in ("localhost:53164", "127.0.0.1:53164")):
+                and hosts[0].lower() in ("localhost:53164", f"{server_host}:53164")):
             return None
         return super().loopback_access(allow_adb_reverse)
 
@@ -32,6 +35,15 @@ def main():
     runtime = Path(os.environ["PAZUANI_SERVER_RUNTIME"]).resolve()
     runtime.mkdir(parents=True, exist_ok=True)
     port = int(os.environ["PAZUANI_SERVER_PORT"])
+    server_url = urlsplit(os.environ.get("PAZUANI_SERVER_ROOT_URL", SERVER_URL.geturl()))
+    server_host = server_url.hostname
+    if server_host is None:
+        raise ValueError("服务器 URL 必须包含主机")
+    logging.basicConfig(
+        filename=runtime / f"resource-candidate-{port}.log",
+        encoding="utf-8", level=logging.INFO, format="%(levelname)s: %(message)s",
+    )
+    logging.getLogger().addHandler(logging.StreamHandler(sys.stdout))
     resource_files = (
         runtime / "resource-root.txt",
         runtime / "AssetList.txt",
@@ -75,13 +87,9 @@ def main():
     seed_path = runtime / "game-seed.json"
     seed = game_state.load_seed(seed_path) if seed_path.is_file() else None
     signed_protocol_address = app.signed_protocol_address
-    app.signed_protocol_address = lambda address: address == ("127.0.0.1", port)
-    logging.basicConfig(
-        filename=runtime / f"resource-candidate-{port}.log",
-        encoding="utf-8", level=logging.INFO, format="%(levelname)s: %(message)s",
-    )
+    app.signed_protocol_address = lambda address: address == (server_host, port)
     server = app.AccountServer(
-        ("127.0.0.1", port), str(db), game_origins(os.environ), seed,
+        (server_host, port), str(db), game_origins(os.environ), seed,
         service.load_config(service_config),
         signed_protocol_enabled=True,
         character_catalog=service.load_character_catalog(os.environ.get("PAZUANI_CHARACTER_CATALOG")),
@@ -91,12 +99,13 @@ def main():
         recovery_rules=recovery.load_rules(os.environ),
     )
     server.resource_catalog = catalog
+    server.listener_host = server_host
     server.RequestHandlerClass = ServerHandler
     if not all(present_resources):
         logging.info("No resource catalog configured; asset routes are unavailable.")
     if not cipher_key.exists():
         logging.info("Original protocol keys are not configured; signed protocol routes return 503.")
-    logging.info("Server listening on 127.0.0.1:%d", port)
+    logging.info("Server listening on %s", server_url._replace(netloc=f"{server_host}:{port}").geturl())
     try:
         server.serve_forever()
     finally:

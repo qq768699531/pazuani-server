@@ -11,8 +11,10 @@ import time
 from pathlib import Path
 from ctypes import wintypes
 
+from watchdog.events import FileSystemEventHandler
 from watchdog.observers import Observer
-from watchdog.tricks import AutoRestartTrick
+
+from server_address import SERVER_HOST, SERVER_PORT, SERVER_URL
 
 if os.name == "nt":
     import msvcrt
@@ -21,7 +23,7 @@ if os.name == "nt":
 POLL_SECONDS = 0.5
 STABLE_SECONDS = 2.0
 SERVER_DIR = Path(__file__).resolve().parent
-PORT = 53184
+PORT = SERVER_PORT
 WATCH_DIRS = (SERVER_DIR / "account_service", SERVER_DIR / "news")
 WATCH_FILES = (SERVER_DIR / "main.py", SERVER_DIR / "account_service" / "statements.sql")
 
@@ -120,7 +122,7 @@ def keep_children_in_job():
 
 def port_is_free(port):
     with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as connection:
-        result = connection.connect_ex(("127.0.0.1", port))
+        result = connection.connect_ex((SERVER_HOST, port))
         if result == 0:
             return False
         if result == 10061:
@@ -134,7 +136,8 @@ def start_service(launcher, port, log_stream):
     process = subprocess.Popen(
         [sys.executable, "-u", str(launcher)], cwd=SERVER_DIR,
         stdin=subprocess.DEVNULL, stdout=log_stream, stderr=subprocess.STDOUT,
-        close_fds=True, env={**os.environ, "PAZUANI_SERVER_PORT": str(port)},
+        close_fds=True, env={**os.environ, "PAZUANI_SERVER_PORT": str(port),
+                             "PAZUANI_SERVER_ROOT_URL": SERVER_URL.geturl()},
     )
     time.sleep(1)
     if process.poll() is not None:
@@ -147,64 +150,35 @@ def stop_service(process):
     if process.poll() is not None:
         raise RuntimeError(f"服务已意外退出，退出码 {process.returncode}")
     process.terminate()
-    try:
-        process.wait(timeout=10)
-    except subprocess.TimeoutExpired as error:
-        raise RuntimeError("服务未能停止，不启动新实例") from error
+    process.wait(timeout=10)
     logging.info("自动监听：服务已停止 pid=%d", process.pid)
 
 
-class ServiceReloader:
+class ServiceReloader(FileSystemEventHandler):
     def __init__(self, launcher, port, log_stream):
-        self.trick = AutoRestartTrick([], debounce_interval=STABLE_SECONDS, restart_on_command_exit=False)
+        super().__init__()
         self.launcher = launcher
         self.port = port
         self.log_stream = log_stream
-        self.failure = None
-        self.failed = threading.Event()
-        self._native_restart = self.trick._restart_process
-        self._native_event = self.trick.on_any_event
-        # 使用原生重载调度，替换停启钩子以确认旧进程退出。
-        self.trick._start_process = self._start_process
-        self.trick._stop_process = self._stop_process
-        self.trick._restart_process = self._restart_process
-        self.trick.on_any_event = self.on_any_event
+        self.process = None
+        self.changed_at = None
+        self.lock = threading.Lock()
 
-    @property
-    def process(self):
-        return self.trick.process
+    def reload_if_due(self):
+        with self.lock:
+            if self.changed_at is None or time.monotonic() - self.changed_at < STABLE_SECONDS:
+                return
+            self.changed_at = None
+        validate_sources(source_snapshot())
+        logging.info("自动监听：代码已稳定，准备重载")
+        self.stop()
+        self.process = start_service(self.launcher, self.port, self.log_stream)
 
-    @process.setter
-    def process(self, process):
-        self.trick.process = process
-
-    def _start_process(self):
-        if not self.trick._is_trick_stopping:
-            self.process = start_service(self.launcher, self.port, self.log_stream)
-
-    def _stop_process(self):
+    def stop(self):
         if self.process is not None:
             process = self.process
             self.process = None
             stop_service(process)
-
-    def _restart_process(self):
-        with self.trick._stopping_lock:
-            if self.trick._is_trick_stopping:
-                return
-            try:
-                if self.process is None or self.process.poll() is not None:
-                    raise RuntimeError("服务意外退出；不自动重试")
-                try:
-                    validate_sources(source_snapshot())
-                except SyntaxError:
-                    logging.exception("自动监听：代码语法错误，保留现有服务，等待后续修改")
-                    return
-                logging.info("自动监听：代码已稳定，准备重载")
-                self._native_restart()
-            except Exception as error:
-                self.failure = error
-                self.failed.set()
 
     def on_any_event(self, event):
         if event.is_directory or event.event_type not in ("created", "modified", "deleted", "moved"):
@@ -212,14 +186,16 @@ class ServiceReloader:
         for name in (event.src_path, getattr(event, "dest_path", "")):
             path = Path(name)
             if path in WATCH_FILES:
-                self._native_event(event)
+                with self.lock:
+                    self.changed_at = time.monotonic()
                 return
             in_account_service = path.is_relative_to(WATCH_DIRS[0])
             in_news = path.is_relative_to(WATCH_DIRS[1])
             if ((in_account_service and path.suffix == ".py" and
                  not path.name.startswith("test_") and path.name != Path(__file__).name)
                     or (in_news and path == WATCH_DIRS[1] / "index.html")):
-                self._native_event(event)
+                with self.lock:
+                    self.changed_at = time.monotonic()
                 return
 
 
@@ -228,31 +204,28 @@ def watch(launcher, port, stop_path, log_stream):
     reloader = ServiceReloader(launcher, port, log_stream)
     observer = Observer()
     for directory in {path.parent for path in WATCH_FILES}:
-        observer.schedule(reloader.trick, str(directory), recursive=False)
+        observer.schedule(reloader, str(directory), recursive=False)
     for directory in WATCH_DIRS:
-        observer.schedule(reloader.trick, str(directory), recursive=True)
+        observer.schedule(reloader, str(directory), recursive=True)
     observer.start()
-    started = True
     try:
-        reloader.trick.start()
-        while not reloader.failed.wait(POLL_SECONDS):
-            with reloader.trick._stopping_lock:
-                if reloader.process is not None and reloader.process.poll() is not None:
-                    code = reloader.process.returncode
-                    reloader.process = None
-                    raise RuntimeError(f"服务意外退出，退出码 {code}；不自动重试")
+        reloader.process = start_service(launcher, port, log_stream)
+        while True:
+            if reloader.process.poll() is not None:
+                code = reloader.process.returncode
+                reloader.process = None
+                raise RuntimeError(f"服务意外退出，退出码 {code}；不自动重试")
             if stop_path.exists():
-                started = False
-                reloader.trick.stop()
+                reloader.stop()
                 stop_path.unlink()
                 logging.info("自动监听：按请求停止")
                 return
-        raise reloader.failure
+            reloader.reload_if_due()
+            time.sleep(POLL_SECONDS)
     finally:
         observer.stop()
         observer.join()
-        if started:
-            reloader.trick.stop()
+        reloader.stop()
 
 
 def main():
@@ -291,25 +264,21 @@ def main():
     stop_path = control_dir / "service-watcher.stop"
     with lock_path.open("a+b") as lock, log_path.open("a", encoding="utf-8", buffering=1) as log_stream:
         lock.seek(0)
-        try:
-            msvcrt.locking(lock.fileno(), msvcrt.LK_NBLCK, 1)
-        except OSError as error:
-            raise RuntimeError("自动监听器已运行或锁不可用") from error
+        msvcrt.locking(lock.fileno(), msvcrt.LK_NBLCK, 1)
         logging.basicConfig(stream=log_stream, level=logging.INFO,
                             format="%(asctime)s %(levelname)s: %(message)s")
+        logging.getLogger().addHandler(logging.StreamHandler(sys.stdout))
         try:
             mutex = acquire_singleton()
             job = keep_children_in_job()
             if stop_path.exists():
                 raise RuntimeError("停止标记仍存在，请核对后手动移除")
             logging.info("自动监听：已启动 pid=%d", os.getpid())
-            forwarding = f"设备连接本机服务，请在电脑执行：adb reverse tcp:53164 tcp:{PORT}"
-            logging.info("%s", forwarding)
-            print(forwarding, flush=True)
-            watch(launcher.resolve(), PORT, stop_path, log_stream)
-        except Exception:
-            logging.exception("自动监听：停止，需人工检查后恢复")
-            raise
+            logging.info("先启动模拟器并确认 adb devices 中设备状态为 device，再执行：adb -s <设备序列号> reverse tcp:53164 tcp:%d", PORT)
+            logging.info("将 <设备序列号> 连同尖括号替换为 adb devices 显示的序列号。")
+            logging.info("使用 adb -s <设备序列号> reverse --list 检查转发；设备重连后请重新检查。")
+            logging.info("设备连接和转发不会产生服务日志；打开游戏发送请求后才会显示 HTTP 日志。")
+            watch(launcher.resolve(), PORT, stop_path, sys.stdout)
         finally:
             msvcrt.locking(lock.fileno(), msvcrt.LK_UNLCK, 1)
 
