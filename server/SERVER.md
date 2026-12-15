@@ -31,3 +31,5 @@
 在 `server` 目录运行 `python -m unittest discover -s test -t . -v` 可执行服务端测试。
 
 角色、教程映射和可选赠礼定义的配置入口及已知限制见[架构说明](../docs/ARCHITECTURE.md)。
+
+剧情名称模型查询单独提供自建的 32000：暂借角色 1 的名称、模型和稀有度，并非原版映射。定义位于 `account_service/story_characters/32000.json`，不加入角色持有或图鉴；模型必须在随附资源模型清单中。
