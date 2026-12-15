@@ -25,6 +25,6 @@
 
 ## 外部定义
 
-`PAZUANI_CHARACTER_CATALOG` 指向角色定义目录或身份列表，`PAZUANI_TUTORIAL_CATALOG` 指向教程映射 JSON，`PAZUANI_STORY_GIFTS` 指向可选剧情赠礼 JSON。数据结构和校验分别以 [角色定义](../server/account_service/character_definitions.py)、[教程映射](../server/account_service/tutorial_catalog.py) 和 [剧情赠礼](../server/account_service/story_gifts.py) 为准。仅有身份的列表会补充本地暂定属性与技能；已领取的赠礼配置不得更改。
+其他调用方可通过服务入口的显式参数传入角色目录或身份列表、教程映射和可选剧情赠礼。数据结构和校验分别以 [角色定义](../server/account_service/character_definitions.py)、[教程映射](../server/account_service/tutorial_catalog.py) 和 [剧情赠礼](../server/account_service/story_gifts.py) 为准。仅有身份的列表会补充本地暂定属性与技能；已领取的赠礼配置不得更改。
 
-未配置角色目录时使用仓库附带的暂定目录，以资源 ID 作为本地角色及模型 ID；角色、排序、技能及属性不代表已还原原版。完整原版角色定义和教程映射仍未知。看门狗会清除外部 `PAZUANI_*` 环境变量，因此上述环境变量不能直接通过看门狗传入；其他创建服务实例的调用方须自行配置。
+未配置角色目录时使用仓库附带的暂定目录，以资源 ID 作为本地角色及模型 ID；角色、排序、技能及属性不代表已还原原版。完整原版角色定义和教程映射仍未知。

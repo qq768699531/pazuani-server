@@ -240,20 +240,15 @@ class ProvisionalCharacterCatalogTests(unittest.TestCase):
     def test_launcher_loads_bundled_defaults_or_explicit_catalog_without_starting_a_server(self):
         explicit = catalog()
         for configured in (None, "explicit-definitions"):
-            settings = {"PAZUANI_SERVER_PORT": "53184"}
             with tempfile.TemporaryDirectory() as directory:
-                settings["PAZUANI_SERVER_RUNTIME"] = directory
-                if configured is not None:
-                    settings["PAZUANI_CHARACTER_CATALOG"] = configured
                 original_loader = service.load_character_catalog
-                with (mock.patch.dict(os.environ, settings, clear=True),
-                      mock.patch.object(server_main.app, "AccountServer") as create,
+                with (mock.patch.object(server_main.app, "AccountServer") as create,
                       mock.patch.object(server_main.logging, "basicConfig"),
                       mock.patch.object(server_main.logging, "getLogger"),
                       mock.patch.object(service, "load_character_catalog",
                                         side_effect=(original_loader if configured is None
                                                      else lambda path: explicit)) as load):
-                    server_main.main()
+                    server_main.main(directory, character_catalog_path=configured)
                 load.assert_called_once_with(
                     definitions.DEFAULT_CATALOG if configured is None else configured)
                 loaded = create.call_args.kwargs["character_catalog"]

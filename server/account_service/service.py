@@ -155,19 +155,17 @@ IMPLEMENTED_POST_PATHS = frozenset({
 REQUEST_PATHS = IMPLEMENTED_POST_PATHS | {VERSION_PATH, TEMPORARY_CREDENTIAL_PATH}
 
 
-def load_config(environ):
-    names = ("PAZUANI_ORIGINAL_CIPHER_KEY_FILE", "PAZUANI_ORIGINAL_SIGNATURE_KEY_FILE",
-             "PAZUANI_ORIGINAL_APP_VERSION")
-    values = [environ.get(name) for name in names]
+def load_config(cipher_path=None, signature_path=None, version=None):
+    values = (cipher_path, signature_path, version)
     if not any(values):
         return None
     if not all(values):
         raise ValueError("all original service settings are required")
-    cipher_key = Path(values[0]).read_bytes()
-    signature_key = Path(values[1]).read_bytes()
+    cipher_key = Path(cipher_path).read_bytes()
+    signature_key = Path(signature_path).read_bytes()
     if not cipher_key or not signature_key:
         raise ValueError("original service keys must not be empty")
-    version = int(values[2])
+    version = int(version)
     if not 1 <= version <= 2147483647:
         raise ValueError("invalid original app version")
     return cipher_key, signature_key, version

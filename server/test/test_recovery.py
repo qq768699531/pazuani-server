@@ -189,15 +189,11 @@ class RecoveryTests(unittest.TestCase):
             clock.assert_called_once_with()
 
     def test_rules_require_all_values_and_client_range(self):
-        self.assertIsNone(recovery.load_rules({}))
-        names = ("PAZUANI_TEST_STAMINA_MAX", "PAZUANI_TEST_STAMINA_INTERVAL",
-                 "PAZUANI_TEST_BP_MAX", "PAZUANI_TEST_BP_INTERVAL")
-        env = dict(zip(names, ("3", "10", "2", "20")))
-        self.assertEqual(recovery.load_rules(env), self.rules)
-        for invalid in ({names[0]: "1"}, {**env, names[0]: "-1"},
-                        {**env, names[1]: "2147483647"}, {**env, names[1]: "3599"}):
+        self.assertEqual(recovery.Rules(3, 10, 2, 20), self.rules)
+        for invalid in ((0, 10, 2, 20), (-1, 10, 2, 20),
+                        (3, 2147483647, 2, 20), (3, 3599, 2, 20)):
             with self.assertRaises(ValueError):
-                recovery.load_rules(invalid)
+                recovery.Rules(*invalid)
 
 
 if __name__ == "__main__":

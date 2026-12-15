@@ -14,7 +14,7 @@ from ctypes import wintypes
 from watchdog.events import FileSystemEventHandler
 from watchdog.observers import Observer
 
-from server_address import SERVER_HOST, SERVER_PORT, SERVER_URL
+from server_address import SERVER_HOST, SERVER_PORT
 
 if os.name == "nt":
     import msvcrt
@@ -131,13 +131,14 @@ def port_is_free(port):
 
 
 def start_service(launcher, port, log_stream):
+    if port != SERVER_PORT:
+        raise ValueError("服务端口必须与统一监听地址一致")
     if not port_is_free(port):
         raise RuntimeError(f"端口 {port} 已被占用，未启动服务")
     process = subprocess.Popen(
-        [sys.executable, "-u", str(launcher)], cwd=SERVER_DIR,
+        [sys.executable, "-B", "-u", str(launcher)], cwd=SERVER_DIR,
         stdin=subprocess.DEVNULL, stdout=log_stream, stderr=subprocess.STDOUT,
-        close_fds=True, env={**os.environ, "PAZUANI_SERVER_PORT": str(port),
-                             "PAZUANI_SERVER_ROOT_URL": SERVER_URL.geturl()},
+        close_fds=True,
     )
     time.sleep(1)
     if process.poll() is not None:
@@ -241,25 +242,6 @@ def main():
     if not launcher.is_file():
         raise FileNotFoundError("服务入口不存在")
     control_dir.mkdir(parents=True, exist_ok=True)
-    diagnostic_override = os.environ.get("PAZUANI_LOCAL_DIAGNOSTIC_LOG")
-    for name in tuple(os.environ):
-        if name.startswith("PAZUANI_"):
-            del os.environ[name]
-    os.environ.pop("PYTHONPATH", None)
-    os.environ["PYTHONDONTWRITEBYTECODE"] = "1"
-    os.environ["PAZUANI_SERVER_RUNTIME"] = str(runtime)
-    diagnostic_marker = control_dir / "enable-diagnostics"
-    if diagnostic_marker.is_file() or diagnostic_override:
-        diagnostic_log = control_dir / "requests.jsonl"
-        if not diagnostic_log.is_file():
-            raise FileNotFoundError("诊断日志文件不存在，未启动服务。")
-        if (diagnostic_override and
-                Path(diagnostic_override).resolve() != diagnostic_log.resolve()):
-            raise ValueError("诊断日志必须位于私有运行目录")
-        os.environ["PAZUANI_LOCAL_DIAGNOSTIC_LOG"] = str(diagnostic_log)
-    full_user = control_dir / "collection-test-user.txt"
-    if full_user.is_file():
-        os.environ["PAZUANI_COLLECTION_FULL_TEST_USER_FILE"] = str(full_user)
     lock_path = control_dir / "service-watcher.lock"
     stop_path = control_dir / "service-watcher.stop"
     with lock_path.open("a+b") as lock, log_path.open("a", encoding="utf-8", buffering=1) as log_stream:

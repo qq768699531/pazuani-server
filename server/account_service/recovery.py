@@ -34,17 +34,6 @@ class RecoveryConflict(Exception):
         super().__init__(message)
 
 
-def load_rules(environ):
-    names = ("PAZUANI_TEST_STAMINA_MAX", "PAZUANI_TEST_STAMINA_INTERVAL",
-             "PAZUANI_TEST_BP_MAX", "PAZUANI_TEST_BP_INTERVAL")
-    values = [environ.get(name) for name in names]
-    if not any(value is not None for value in values):
-        return None
-    if any(value is None or not value.isascii() or not value.isdecimal() for value in values):
-        raise ValueError("all local recovery rules are required")
-    return Rules(*(int(value) for value in values))
-
-
 def initialize(db):
     database.initialize_recovery(db)
 

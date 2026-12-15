@@ -67,8 +67,7 @@ class SignedUserIdentityTests(unittest.TestCase):
     def test_signed_initialization_creates_usable_save(self):
         with tempfile.TemporaryDirectory() as directory:
             db = os.path.join(directory, "test.sqlite")
-            with (mock.patch.dict(os.environ, {}, clear=True),
-                  mock.patch.object(app, "signed_protocol_address", return_value=True),
+            with (mock.patch.object(app, "signed_protocol_address", return_value=True),
                   mock.patch.object(app.ThreadingHTTPServer, "__init__", return_value=None)):
                 app.AccountServer(("127.0.0.1", 53164), db, signed_protocol_enabled=True)
             database.create_save(db, "signed-user", 42)

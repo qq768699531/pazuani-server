@@ -1,5 +1,4 @@
 import http.client
-import os
 import socket
 import sqlite3
 import subprocess
@@ -18,14 +17,12 @@ class StartupTest(unittest.TestCase):
             with socket.socket() as sock:
                 sock.bind(("127.0.0.1", 0))
                 port = sock.getsockname()[1]
-            env = {key: value for key, value in os.environ.items()
-                   if not key.startswith("PAZUANI_")}
-            env.update(PAZUANI_SERVER_RUNTIME=str(runtime), PAZUANI_SERVER_PORT=str(port),
-                       PYTHONDONTWRITEBYTECODE="1")
             server_dir = Path(__file__).resolve().parents[1]
             process = subprocess.Popen(
-                [sys.executable, "-B", str(server_dir / "main.py")],
-                cwd=server_dir, env=env, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
+                [sys.executable, "-B", "-c",
+                 "import sys; sys.path.insert(0, sys.argv[1]); import main; "
+                 "main.main(sys.argv[2], int(sys.argv[3]))", str(server_dir), str(runtime), str(port)],
+                cwd=server_dir, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
 
             def response_status(path):
                 connection = http.client.HTTPConnection("127.0.0.1", port, timeout=1)
@@ -77,15 +74,13 @@ class StartupTest(unittest.TestCase):
             with socket.socket() as sock:
                 sock.bind(("127.0.0.1", 0))
                 port = sock.getsockname()[1]
-            env = {key: value for key, value in os.environ.items()
-                   if not key.startswith("PAZUANI_")}
-            env.update(PAZUANI_SERVER_RUNTIME=str(runtime), PAZUANI_SERVER_PORT=str(port),
-                       PYTHONDONTWRITEBYTECODE="1")
             server_dir = Path(__file__).resolve().parents[1]
             def start_server():
                 process = subprocess.Popen(
-                    [sys.executable, "-B", str(server_dir / "main.py")],
-                    cwd=server_dir, env=env, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
+                    [sys.executable, "-B", "-c",
+                     "import sys; sys.path.insert(0, sys.argv[1]); import main; "
+                     "main.main(sys.argv[2], int(sys.argv[3]))", str(server_dir), str(runtime), str(port)],
+                    cwd=server_dir, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
                 deadline = time.monotonic() + 10
                 while True:
                     if process.poll() is not None:

@@ -26,4 +26,4 @@
 
 在 `server` 目录运行 `python -m unittest discover -s test -t . -v` 可执行服务端测试。
 
-角色、教程映射和可选赠礼定义的配置入口及已知限制见[架构说明](../docs/ARCHITECTURE.md)。看门狗会清除外部 `PAZUANI_*` 环境变量，因此不能通过它直接传入这些配置。
+角色、教程映射和可选赠礼定义的配置入口及已知限制见[架构说明](../docs/ARCHITECTURE.md)。

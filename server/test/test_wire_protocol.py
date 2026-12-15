@@ -103,7 +103,7 @@ class WireProtocolTest(unittest.TestCase):
             wire_protocol.encode_response("bad\nheader", body, cipher_key, signature_key)
 
     def test_original_config_requires_all_values_and_nonempty_keys(self):
-        self.assertIsNone(service.load_config({}))
+        self.assertIsNone(service.load_config())
         with tempfile.TemporaryDirectory() as directory:
             cipher = os.path.join(directory, "cipher")
             signature = os.path.join(directory, "signature")
@@ -111,22 +111,20 @@ class WireProtocolTest(unittest.TestCase):
                 file.write(b"cipher")
             with open(signature, "wb") as file:
                 file.write(b"signature")
-            settings = {
-                "PAZUANI_ORIGINAL_CIPHER_KEY_FILE": cipher,
-                "PAZUANI_ORIGINAL_SIGNATURE_KEY_FILE": signature,
-                "PAZUANI_ORIGINAL_APP_VERSION": "63000",
-            }
-            self.assertEqual(service.load_config(settings), (b"cipher", b"signature", 63000))
-            for name in settings:
+            settings = (cipher, signature, "63000")
+            self.assertEqual(service.load_config(*settings), (b"cipher", b"signature", 63000))
+            for index in range(len(settings)):
+                incomplete = list(settings)
+                incomplete[index] = ""
                 with self.assertRaises(ValueError):
-                    service.load_config({**settings, name: ""})
+                    service.load_config(*incomplete)
             for value in ("0", "-1", "2147483648", "invalid"):
                 with self.assertRaises(ValueError):
-                    service.load_config({**settings, "PAZUANI_ORIGINAL_APP_VERSION": value})
+                    service.load_config(cipher, signature, value)
             with open(cipher, "wb"):
                 pass
             with self.assertRaises(ValueError):
-                service.load_config(settings)
+                service.load_config(*settings)
 
     def test_signed_form_requires_valid_data_and_signature(self):
         cipher_key, signature_key = b"example-cipher", b"example-signature"
@@ -400,14 +398,12 @@ class WireProtocolTest(unittest.TestCase):
         self.assertEqual(record["decoded_payload"], {"example": "decoded"})
 
     def test_complete_diagnostics_require_local_mode_and_external_file(self):
-        with mock.patch.dict(os.environ, {"PAZUANI_LOCAL_DIAGNOSTIC_LOG": "relative.log"}):
+        with self.assertRaises(ValueError):
+            app.AccountServer(("127.0.0.1", 0), "unused.sqlite", diagnostic_path="relative.log")
+        with mock.patch.object(app, "signed_protocol_address", return_value=True):
             with self.assertRaises(ValueError):
-                app.AccountServer(("127.0.0.1", 0), "unused.sqlite")
-        with mock.patch.dict(os.environ, {"PAZUANI_LOCAL_DIAGNOSTIC_LOG": app.__file__}):
-            with mock.patch.object(app, "signed_protocol_address", return_value=True):
-                with self.assertRaises(ValueError):
-                    app.AccountServer(("127.0.0.1", 0), "unused.sqlite",
-                                      signed_protocol_enabled=True)
+                app.AccountServer(("127.0.0.1", 0), "unused.sqlite",
+                                  signed_protocol_enabled=True, diagnostic_path=app.__file__)
 
     def test_diagnostics_are_opt_in_and_isolated_from_access_log(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -415,13 +411,12 @@ class WireProtocolTest(unittest.TestCase):
             with open(diagnostic, "w", encoding="utf-8"):
                 pass
             db = os.path.join(directory, "db.sqlite")
-            with mock.patch.dict(os.environ, {}, clear=True):
-                server = app.AccountServer(("127.0.0.1", 0), db)
-                self.assertIsNone(server.diagnostic_stream)
-                server.server_close()
-            with mock.patch.dict(os.environ, {"PAZUANI_LOCAL_DIAGNOSTIC_LOG": diagnostic}, clear=True):
-                with mock.patch.object(app, "signed_protocol_address", return_value=True):
-                    server = app.AccountServer(("127.0.0.1", 0), db, signed_protocol_enabled=True)
+            server = app.AccountServer(("127.0.0.1", 0), db)
+            self.assertIsNone(server.diagnostic_stream)
+            server.server_close()
+            with mock.patch.object(app, "signed_protocol_address", return_value=True):
+                server = app.AccountServer(("127.0.0.1", 0), db, signed_protocol_enabled=True,
+                                           diagnostic_path=diagnostic)
             thread = threading.Thread(target=server.serve_forever)
             thread.start()
             try:
@@ -454,11 +449,10 @@ class WireProtocolTest(unittest.TestCase):
                 pass
             for value, local in ((diagnostic, False), ("relative.log", True), (app.__file__, True)):
                 with self.subTest(value=value, local=local):
-                    with mock.patch.dict(os.environ, {"PAZUANI_LOCAL_DIAGNOSTIC_LOG": value}, clear=True):
-                        with mock.patch.object(app, "signed_protocol_address", return_value=True):
-                            with self.assertRaises(ValueError):
-                                app.AccountServer(("127.0.0.1", 0), os.path.join(directory, "db.sqlite"),
-                                                  signed_protocol_enabled=local)
+                    with mock.patch.object(app, "signed_protocol_address", return_value=True):
+                        with self.assertRaises(ValueError):
+                            app.AccountServer(("127.0.0.1", 0), os.path.join(directory, "db.sqlite"),
+                                              signed_protocol_enabled=local, diagnostic_path=value)
 
     def test_diagnostics_allow_runtime_beside_deployed_server(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -467,10 +461,9 @@ class WireProtocolTest(unittest.TestCase):
             with open(diagnostic, "w", encoding="utf-8"):
                 pass
             with (mock.patch.object(app, "__file__", source),
-                  mock.patch.object(app, "signed_protocol_address", return_value=True),
-                  mock.patch.dict(os.environ, {"PAZUANI_LOCAL_DIAGNOSTIC_LOG": diagnostic}, clear=True)):
+                  mock.patch.object(app, "signed_protocol_address", return_value=True)):
                 server = app.AccountServer(("127.0.0.1", 0), os.path.join(directory, "db.sqlite"),
-                                           signed_protocol_enabled=True)
+                                           signed_protocol_enabled=True, diagnostic_path=diagnostic)
                 server.server_close()
             self.assertTrue(server.diagnostic_stream.closed)
 

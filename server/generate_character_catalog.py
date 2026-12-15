@@ -79,5 +79,5 @@ if __name__ == "__main__":
     args = parser.parse_args()
     catalog = (generate(args.identities, args.output) if args.identities
                else generate_resources(args.resources, args.output))
-    print(f"Generated {len(catalog)} provisional definitions. Set PAZUANI_CHARACTER_CATALOG "
-          f"to {Path(args.output).resolve()}. Original roster completeness is unverified.")
+    print(f"Generated {len(catalog)} provisional definitions in {Path(args.output).resolve()}. "
+          "Original roster completeness is unverified.")

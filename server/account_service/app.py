@@ -4,7 +4,6 @@ import base64
 import ipaddress
 import json
 import logging
-import os
 import re
 import socket
 import sqlite3
@@ -57,14 +56,13 @@ class AccountServer(ThreadingHTTPServer):
     def __init__(self, address, db, original_config=None, signed_protocol_enabled=False,
                  character_catalog=None, character_placeholder_defaults=False, story_gift_catalog=None,
                  restaurant_sample_rules=False, character_inventory_enabled=False,
-                 recovery_rules=None, tutorial_definitions=None):
+                 recovery_rules=None, tutorial_definitions=None, diagnostic_path=None,
+                 collection_user_path=None):
         self.db = db
         self.original_config = original_config
         self.signed_protocol_enabled = signed_protocol_enabled
         self.character_catalog = character_catalog
-        self.tutorial_definitions = (tutorial_definitions if tutorial_definitions is not None else
-                                     tutorial_catalog.load(os.environ.get("PAZUANI_TUTORIAL_CATALOG"),
-                                                           character_catalog))
+        self.tutorial_definitions = tutorial_definitions
         self.character_placeholder_defaults = character_placeholder_defaults
         self.restaurant_sample_rules = restaurant_sample_rules
         self.character_inventory_enabled = character_inventory_enabled
@@ -82,7 +80,6 @@ class AccountServer(ThreadingHTTPServer):
             raise ValueError("character inventory test requires restricted compatibility mode")
         if recovery_rules is not None and (not signed_protocol_enabled or not isinstance(recovery_rules, recovery.Rules)):
             raise ValueError("recovery rules require restricted compatibility mode")
-        collection_user_path = os.environ.get("PAZUANI_COLLECTION_FULL_TEST_USER_FILE")
         if collection_user_path:
             path = Path(collection_user_path)
             if not signed_protocol_enabled or not path.is_absolute():
@@ -96,7 +93,6 @@ class AccountServer(ThreadingHTTPServer):
             if not user or len(user) > 256 or "\n" in user or "\r" in user:
                 raise ValueError("invalid full collection test user")
             self.collection_override_user = user
-        diagnostic_path = os.environ.get("PAZUANI_LOCAL_DIAGNOSTIC_LOG")
         if diagnostic_path:
             path = Path(diagnostic_path)
             if (not signed_protocol_enabled or not ipaddress.ip_address(address[0]).is_loopback
