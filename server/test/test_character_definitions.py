@@ -366,6 +366,45 @@ class CharacterDefinitionTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "invalid story character definition"):
                 service.load_story_character()
 
+    def test_shared_skill_validation_does_not_repeat_for_each_character(self):
+        one = records([definition()])
+        two = copy.deepcopy(one)
+        extra = records([definition(73, 28, 1)])
+        for index in (0, 1, 5):
+            two[index].extend(extra[index])
+        two[1][1]["skill_ids"] = copy.deepcopy(one[1][0]["skill_ids"])
+        with mock.patch.object(character_detail, "_parameters", wraps=character_detail._parameters) as validate:
+            definitions.parse(*one)
+            one_count = validate.call_count
+            validate.reset_mock()
+            catalog = definitions.parse(*two)
+            self.assertEqual(validate.call_count, one_count)
+        original = copy.deepcopy(catalog[73])
+        catalog[41]["param"]["em_cnat"]["em_cnat_red"] = 999.0
+        self.assertEqual(catalog[73], original)
+
+    def test_catalog_timing_is_aggregated_and_file_edits_remain_visible(self):
+        identities = [{"id": 41, "name": "Test 41", "model_id": 17, "rarity": 2}]
+        with tempfile.TemporaryDirectory() as directory:
+            source = Path(directory) / "identities.json"
+            source.write_text(json.dumps(identities), encoding="utf-8")
+            output = Path(directory) / "catalog"
+            generate_character_catalog.generate(source, output)
+            with self.assertLogs(level="INFO") as logs:
+                first = definitions.load(output)
+            self.assertEqual(len(logs.records), 1)
+            self.assertRegex(logs.records[0].getMessage(),
+                             r"phase=character_catalog_detail files=4 "
+                             r"file_read_seconds=\d+\.\d{3} json_decode_seconds=\d+\.\d{3} "
+                             r"read_records_seconds=\d+\.\d{3} validation_seconds=\d+\.\d{3}")
+            path = output / "characters" / "41.json"
+            record = json.loads(path.read_text(encoding="utf-8"))
+            record["parameters"]["param"]["em_atmini"] += 1
+            path.write_text(json.dumps(record), encoding="utf-8")
+            second = definitions.load(output)
+            self.assertEqual(second[41]["param"]["em_atmini"],
+                             first[41]["param"]["em_atmini"] + 1)
+
     def test_shared_skill_references_stay_independent_from_records_and_other_characters(self):
         documents = records([definition(), definition(73, 28, 1)])
         shared = documents[1][0]["skill_ids"]
