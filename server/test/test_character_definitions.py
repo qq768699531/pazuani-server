@@ -522,7 +522,11 @@ class TutorialAcquisitionTests(unittest.TestCase):
         handler.server = SimpleNamespace(db=self.db, original_config=(None, None, None),
                                          character_catalog=None)
         handler.signed_protocol_available = mock.Mock(return_value=True)
-        handler.respond = mock.Mock()
+        handler.send_response = mock.Mock()
+        handler.send_header = mock.Mock()
+        handler.end_headers = mock.Mock()
+        handler.wfile = io.BytesIO()
+        handler.respond = mock.Mock(wraps=handler.respond)
         handler.original_response = mock.Mock()
         with (mock.patch.object(database.CharacterInventoryTransaction, "formation_data",
                                 return_value=[(0, 0, 1, 0, encoded)]),
@@ -532,7 +536,7 @@ class TutorialAcquisitionTests(unittest.TestCase):
             with self.assertLogs(level="WARNING") as logs:
                 handler.signed_protocol_post()
             handler.respond.assert_called_once_with(409, {"error": "persisted home state unavailable"})
-            details = json.loads(logs.output[0].split(" details=", 1)[1])
+            details = json.loads(logs.output[0].split("details=", 1)[1])["formation"]
             self.assertEqual(details["projection_failure"], "complete_character_definition_unavailable")
             self.assertEqual([issue["field"] for issue in details["issues"]],
                              ["param.em_spat", "param.em_cnat", "param.em_cnat2"])

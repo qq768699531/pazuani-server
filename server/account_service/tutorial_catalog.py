@@ -59,7 +59,7 @@ def character(catalog, selection):
     if type(selection) is not int or selection not in (0, 1, 2):
         raise ValueError("invalid tutorial selection")
     if catalog is None or selection not in catalog:
-        raise LookupError("tutorial selection mapping unavailable")
+        raise LookupError(f"tutorial selection mapping unavailable: selection={selection}")
     return catalog[selection]["character_id"]
 
 

@@ -10,6 +10,7 @@ import sqlite3
 import sys
 import threading
 import time
+import traceback
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import urlsplit
@@ -40,15 +41,35 @@ import wire_protocol
 
 
 MAX_BODY = 4096
+_logged_errors = threading.local()
 
 
 def signed_protocol_address(address):
     return address in (("127.0.0.1", 53164), ("127.0.0.1", 53165))
 
 
-def log_formation_error(error):
-    logging.warning("Character projection unavailable reason=%s details=%s", error.reason,
-                    json.dumps(error.diagnostics, ensure_ascii=True, separators=(",", ":")))
+def error_diagnostic(error, tb):
+    """Only log messages known to be literal or explicitly constructed from numeric IDs."""
+    message = str(error)
+    last = tb
+    while last and last.tb_next:
+        last = last.tb_next
+    local = (last is not None
+             and Path(last.tb_frame.f_code.co_filename).resolve().parent == Path(__file__).resolve().parent)
+    literal = local and message in last.tb_frame.f_code.co_consts
+    numeric = local and re.fullmatch(
+        r"(?:tutorial selection mapping unavailable: selection|"
+        r"complete character definition unavailable: character_id)=-?[0-9]+", message)
+    if isinstance(error, tutorial_catalog.StoryUnavailable):
+        message = "tutorial story mapping unavailable"
+    elif not literal and not numeric:
+        message = "<redacted: exception message may contain private data>"
+    frames = []
+    for frame in traceback.extract_tb(tb):
+        local = Path(frame.filename).resolve().parent == Path(__file__).resolve().parent
+        frames.append({"file": Path(frame.filename).name if local else "<external>",
+                       "line": frame.lineno, "function": frame.name if local else "<external>"})
+    return {"type": type(error).__name__, "message": message, "frames": frames}
 
 
 class AccountServer(ThreadingHTTPServer):
@@ -135,8 +156,11 @@ class AccountServer(ThreadingHTTPServer):
             self.diagnostic_stream.close()
 
     def handle_error(self, request, client_address):
-        # 不输出请求内容、凭据或异常详情。
-        logging.error("Account service connection failed: %s", type(sys.exc_info()[1]).__name__)
+        error = sys.exc_info()[1]
+        if getattr(_logged_errors, "error", None) is not error:
+            logging.error("HTTP connection error details=%s", json.dumps(
+                error_diagnostic(error, error.__traceback__), ensure_ascii=True, separators=(",", ":")))
+        _logged_errors.error = None
 
 
 class AccountHandler(BaseHTTPRequestHandler):
@@ -148,13 +172,25 @@ class AccountHandler(BaseHTTPRequestHandler):
         self.request_handler = "unmatched"
         self.request_body = None
         self.diagnostic_payload = None
+        self.error_reason = None
         self.path = ""
         self.headers = None
-        super().handle_one_request()
+        _logged_errors.error = None
+        try:
+            super().handle_one_request()
+        except Exception as error:
+            self.log_error_detail(None, error)
+            _logged_errors.error = error
+            raise
 
     def log_message(self, format, *args):
         # URL 和请求头均可能含有敏感信息。
         pass
+
+    def log_error(self, format, *args):
+        error = sys.exc_info()[1]
+        if isinstance(error, TimeoutError):
+            self.log_error_detail(None, error)
 
     def log_request(self, code="-", size="-"):
         target = getattr(self, "path", "").partition("?")[0].partition("#")[0]
@@ -190,6 +226,8 @@ class AccountHandler(BaseHTTPRequestHandler):
                 diagnostic.flush()
 
     def respond(self, status, payload=None):
+        if status >= 400:
+            self.log_error_detail(status, sys.exc_info()[1], payload)
         body = b"" if payload is None else json.dumps(
             payload, ensure_ascii=True, separators=(",", ":")
         ).encode("utf-8")
@@ -204,6 +242,41 @@ class AccountHandler(BaseHTTPRequestHandler):
         if body:
             self.wfile.write(body)
         self.close_connection = True
+
+    def log_error_detail(self, status, error=None, payload=None):
+        path = getattr(self, "path", "").partition("?")[0].partition("#")[0]
+        catalog = getattr(getattr(self, "server", None), "resource_catalog", None)
+        known_resource = catalog is not None and (path in catalog.files or path in catalog.manifests)
+        if path not in service.IMPLEMENTED_POST_PATHS and path not in (
+                service.VERSION_PATH, service.TEMPORARY_CREDENTIAL_PATH, news.NEWS_PATH) and not known_resource:
+            path = "<unmatched>"
+        details = {"path": path, "handler": getattr(self, "request_handler", "unmatched"),
+                   "status": status}
+        if known_resource and details["handler"] == "unmatched":
+            details["handler"] = "resource"
+        caller = sys._getframe(2)
+        if Path(caller.f_code.co_filename).resolve().parent == Path(__file__).resolve().parent:
+            details["caller"] = {"file": Path(caller.f_code.co_filename).name,
+                                 "line": caller.f_lineno, "function": caller.f_code.co_name}
+        if getattr(self, "error_reason", None):
+            details["reason_code"] = self.error_reason
+        if isinstance(payload, dict) and isinstance(payload.get("error"), str):
+            details["reason"] = payload["error"]
+        if error is not None:
+            details["exception"] = error_diagnostic(error, error.__traceback__)
+            if isinstance(error, tutorial_catalog.StoryUnavailable):
+                details["selection"] = error.selection
+            if isinstance(error, (character_inventory.FormationUnavailable,
+                                  home_state.HomeUnavailable, recovery.RecoveryConflict)):
+                details["reason_code"] = error.reason
+                if isinstance(error, character_inventory.FormationUnavailable) and error.diagnostics is not None:
+                    details["formation"] = error.diagnostics
+        request = getattr(self, "diagnostic_payload", None)
+        if path == service.ADV_PART_PATH and isinstance(request, dict):
+            for key in ("adv_part_id", "area_id"):
+                if type(request.get(key)) is int and -(2 ** 31) <= request[key] < 2 ** 31:
+                    details[key] = request[key]
+        logging.warning("HTTP error details=%s", json.dumps(details, ensure_ascii=True, separators=(",", ":")))
 
     def send_error(self, code, message=None, explain=None):
         self.respond(code, {"error": "invalid request"})
@@ -307,7 +380,7 @@ class AccountHandler(BaseHTTPRequestHandler):
                         or any(type(payload.get(name)) is not int
                                or not -(2 ** 31) <= payload[name] < 2 ** 31
                                for name in ("val00", "val01", "val02", "val03"))):
-                    raise ValueError("invalid test request")
+                    raise ValueError("session_id, user_id, device_id, ver_code must be strings; val00-val03 must be 32-bit integers")
                 # 服务仅确认收到，原服务对更新状态的处理未知。
                 data = None
             elif self.path == service.TUTORIAL_BATTLE_PATH:
@@ -327,7 +400,7 @@ class AccountHandler(BaseHTTPRequestHandler):
                         or not -(2 ** 31) <= payload[key] < 2 ** 31
                         for key in ("help", "discovery"))
                         or type(payload.get("big_boss")) is not bool):
-                    raise ValueError("invalid test request")
+                    raise ValueError("help and discovery must be 32-bit integers; big_boss must be boolean")
                 logging.warning("Battle composition uses synthetic local tutorial data")
                 data = tutorial_fixture.build_tutorial_composition(character_id)
                 if self.server.character_inventory_enabled:
@@ -336,8 +409,7 @@ class AccountHandler(BaseHTTPRequestHandler):
                     try:
                         equipment = character_inventory.equip_data(
                             self.server.db, payload["user_id"], self.server.character_catalog)
-                    except character_inventory.FormationUnavailable as error:
-                        log_formation_error(error)
+                    except character_inventory.FormationUnavailable:
                         self.respond(409, {"error": "formation not initialized"})
                         return
                     except LookupError:
@@ -465,8 +537,7 @@ class AccountHandler(BaseHTTPRequestHandler):
                     except gacha.RequestConflict:
                         self.respond(409, {"error": "local request id conflict"})
                         return
-                    except character_inventory.FormationUnavailable as error:
-                        log_formation_error(error)
+                    except character_inventory.FormationUnavailable:
                         self.respond(409, {"error": "local gacha unavailable"})
                         return
                     except (LookupError, OverflowError):
@@ -539,7 +610,7 @@ class AccountHandler(BaseHTTPRequestHandler):
                 if self.path in (service.OPTION_GET_PATH, service.REMOTE_GET_PATH):
                     target = payload.get("get_user_id")
                     if type(target) is not int or not -(2 ** 31) <= target < 2 ** 31:
-                        raise ValueError("invalid test request")
+                        raise ValueError("get_user_id must be a 32-bit integer")
                     settings = preferences.get(self.server.db, user_id if target == -1 else str(target))
                     if settings is None:
                         self.respond(404, {"error": "save unavailable"})
@@ -555,7 +626,7 @@ class AccountHandler(BaseHTTPRequestHandler):
                               else preferences.REMOTE_FIELDS)
                     if any(type(payload.get(field)) is not int
                            or not -(2 ** 31) <= payload[field] < 2 ** 31 for field in fields):
-                        raise ValueError("invalid test request")
+                        raise ValueError("option fields must be 32-bit integers")
                     if self.path == service.OPTION_SET_PATH:
                         preferences.set_picture(self.server.db, user_id, payload["awake_picture"])
                     else:
@@ -674,13 +745,13 @@ class AccountHandler(BaseHTTPRequestHandler):
                 if self.path == service.TUTORIAL_PROGRESS_UPDATE_PATH:
                     progress = payload.get("progress")
                     if type(progress) is not int or not 0 <= progress <= service.TUTORIAL_CLEAR:
-                        raise ValueError("invalid test request")
+                        raise ValueError("progress must be an integer between 0 and TUTORIAL_CLEAR")
                     # 本地进度只能前进，完成后不可回退。
                     updated = database.update_tutorial_progress(self.server.db, user_id, progress)
                 else:
                     topics = payload.get("saw_tutorial_topics")
                     if type(topics) is not int or not 0 <= topics < 2 ** 32:
-                        raise ValueError("invalid test request")
+                        raise ValueError("saw_tutorial_topics must be an unsigned 32-bit integer")
                     # 本地已读提示位只增不减。
                     updated = database.update_tutorial_topics(self.server.db, user_id, topics)
                 if not updated:
@@ -729,19 +800,17 @@ class AccountHandler(BaseHTTPRequestHandler):
                     self.respond(409, {"error": "save unavailable"})
                     return
                 if not isinstance(payload.get("vc"), str):
-                    raise ValueError("invalid test request")
+                    raise ValueError("vc must be a string")
                 try:
                     data = home_state.menu(self.server.db, user_id, numeric_rules.load_economy_rewards(),
                                            self.server.character_catalog)
-                except character_inventory.FormationUnavailable as error:
-                    log_formation_error(error)
+                except character_inventory.FormationUnavailable:
                     self.respond(409, {"error": "home name, settings or formation unavailable"})
                     return
                 except LookupError:
                     self.respond(409, {"error": "home name, settings or formation unavailable"})
                     return
                 except ValueError:
-                    logging.error("Invalid home menu configuration or persisted settings")
                     self.respond(503, {"error": "invalid home menu configuration or stored state"})
                     return
                 if data is None:
@@ -754,7 +823,7 @@ class AccountHandler(BaseHTTPRequestHandler):
                 if any(type(payload.get(key)) is not int
                        or not -(2 ** 31) <= payload[key] < 2 ** 31
                        for key in ("adv_part_id", "event_type")):
-                    raise ValueError("invalid test request")
+                    raise ValueError("adv_part_id and event_type must be 32-bit integers")
                 story = (payload["adv_part_id"], payload["event_type"])
                 configured = any(key[:2] == story for key in self.server.story_gift_catalog)
                 if not configured and story not in ((1, 1), (1, 2)):
@@ -770,13 +839,13 @@ class AccountHandler(BaseHTTPRequestHandler):
                 else:
                     present = payload.get("presentParam")
                     if not isinstance(present, str):
-                        raise ValueError("invalid test request")
+                        raise ValueError("presentParam must be a JSON string")
                     try:
                         gift = json.loads(present)
                     except RecursionError:
-                        raise ValueError("invalid test request") from None
+                        raise ValueError("presentParam JSON nesting is too deep") from None
                     if not isinstance(gift, dict) or type(gift.get("id")) is not int:
-                        raise ValueError("invalid test request")
+                        raise ValueError("presentParam must contain an integer id")
                     try:
                         data = story_gifts.claim(
                             self.server.db, payload["user_id"], *story, gift["id"],
@@ -797,7 +866,7 @@ class AccountHandler(BaseHTTPRequestHandler):
                 if any(type(payload.get(key)) is not int
                        or not -(2 ** 31) <= payload[key] < 2 ** 31
                        for key in ("adv_part_id", "event_type")):
-                    raise ValueError("invalid test request")
+                    raise ValueError("adv_part_id and event_type must be 32-bit integers")
                 logging.info("Story play flag: adv_part_id=%d event_type=%d",
                              payload["adv_part_id"], payload["event_type"])
                 user_id = service.parse_user_id(payload)
@@ -824,9 +893,8 @@ class AccountHandler(BaseHTTPRequestHandler):
                 character_id = service.supported_character(self.server.db, payload)
                 if character_id is None:
                     if self.path == service.MY_PAGE_PATH:
-                        reason = ("save_missing" if not database.save_exists(
+                        self.error_reason = ("save_missing" if not database.save_exists(
                             self.server.db, payload["user_id"]) else "tutorial_state_unsupported")
-                        logging.warning("MY_PAGE unavailable reason=%s", reason)
                     self.respond(409, {"error": "tutorial state unavailable"})
                     return
                 if self.path == service.MY_PAGE_PATH:
@@ -836,32 +904,17 @@ class AccountHandler(BaseHTTPRequestHandler):
                             numeric_rules.load_commander_progression(),
                             numeric_rules.load_recovery_rules(),
                             catalog=getattr(self.server, "character_catalog", None))
-                    except (LookupError, recovery.RecoveryConflict) as error:
-                        reason = (error.reason if isinstance(error, (
-                            home_state.HomeUnavailable, character_inventory.FormationUnavailable,
-                            recovery.RecoveryConflict)) else "home_data_unavailable")
-                        if (isinstance(error, character_inventory.FormationUnavailable)
-                                and error.diagnostics is not None):
-                            logging.warning(
-                                "MY_PAGE unavailable reason=%s details=%s", reason,
-                                json.dumps({
-                                    "caller": "AccountHandler.signed_protocol_post -> home_state.mypage",
-                                    **error.diagnostics,
-                                }, ensure_ascii=True, separators=(",", ":")))
-                        else:
-                            logging.warning("MY_PAGE unavailable reason=%s", reason)
+                    except (LookupError, recovery.RecoveryConflict):
                         self.respond(409, {"error": "persisted home state unavailable"})
                         return
                     except OverflowError:
-                        logging.warning("MY_PAGE unavailable reason=client_integer_range_exceeded")
                         self.respond(409, {"error": "home state exceeds client range"})
                         return
                     except ValueError:
-                        logging.error("Invalid home progression configuration or persisted state")
                         self.respond(503, {"error": "invalid home configuration or stored state"})
                         return
                     if data is None:
-                        logging.warning("MY_PAGE unavailable reason=save_unavailable")
+                        self.error_reason = "save_unavailable"
                         self.respond(409, {"error": "save unavailable"})
                         return
                 elif self.path == service.MY_FRIENDS_PATH:
@@ -873,8 +926,7 @@ class AccountHandler(BaseHTTPRequestHandler):
                         try:
                             data = character_inventory.equip_data(
                                 self.server.db, payload["user_id"], self.server.character_catalog)
-                        except character_inventory.FormationUnavailable as error:
-                            log_formation_error(error)
+                        except character_inventory.FormationUnavailable:
                             self.respond(409, {"error": "formation not initialized"})
                             return
                         except LookupError:
@@ -895,7 +947,7 @@ class AccountHandler(BaseHTTPRequestHandler):
                         or len(user_id.encode("utf-8")) > 256
                         or not isinstance(payload.get("device_id"), str)
                         or not payload["device_id"]):
-                    raise ValueError("invalid test request")
+                    raise ValueError("user_id and device_id must be nonempty strings; user_id is limited to 256 UTF-8 bytes")
                 if not database.tutorial_pending(self.server.db, user_id):
                     self.respond(409, {"error": "tutorial state unavailable"})
                     return
@@ -906,7 +958,7 @@ class AccountHandler(BaseHTTPRequestHandler):
                                service.TITLE_PARAM_PATH):
                 if not all(isinstance(payload.get(name), str)
                            for name in ("session_id", "user_id", "device_id")):
-                    raise ValueError("invalid test request")
+                    raise ValueError("session_id, user_id and device_id must be strings")
                 if self.path == service.TUTORIAL_PROGRESS_PATH:
                     progress = database.tutorial_progress(self.server.db, payload["user_id"])
                     data = {"progress": progress, "new_tutorial": False}
@@ -914,7 +966,7 @@ class AccountHandler(BaseHTTPRequestHandler):
                     data = {"isAccountDelete": False}
                 elif self.path == service.TITLE_PARAM_PATH:
                     if not isinstance(payload.get("vc"), str):
-                        raise ValueError("invalid test request")
+                        raise ValueError("vc must be a string")
                     save = service.save_request(
                         self.server.db, service.SAVE_CHECK_PATH, payload)
                     pending = database.tutorial_pending(self.server.db, payload["user_id"])
@@ -939,21 +991,15 @@ class AccountHandler(BaseHTTPRequestHandler):
             self.original_response(service.response(config, data))
         except character_inventory.InventoryConflict:
             self.respond(409, {"error": "character inventory conflict"})
-        except character_inventory.FormationUnavailable as error:
-            log_formation_error(error)
+        except character_inventory.FormationUnavailable:
             self.respond(409, {"error": "character inventory unavailable"})
-        except tutorial_catalog.StoryUnavailable as error:
-            logging.warning("Tutorial story unavailable reason=story_mapping_missing "
-                            "selection=%d adv_part_id=%d area_id=%d",
-                            error.selection, error.adv_part_id, error.area_id)
+        except tutorial_catalog.StoryUnavailable:
             self.respond(503, {"error": "tutorial story mapping unavailable"})
         except LookupError:
-            logging.warning("Required character or tutorial definition unavailable")
             self.respond(503, {"error": "character or tutorial definition unavailable"})
         except (ValueError, UnicodeError):
             self.respond(400, {"error": "invalid request"})
-        except sqlite3.Error as error:
-            logging.error("Signed protocol save database error: %s", type(error).__name__)
+        except sqlite3.Error:
             self.respond(500, {"error": "service unavailable"})
 
     def do_GET(self):

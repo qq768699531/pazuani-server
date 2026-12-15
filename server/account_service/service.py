@@ -269,11 +269,13 @@ def tutorial_replay(payload, catalog, tutorials):
 
 def tutorial_story(db, payload, tutorials):
     user_id = parse_user_id(payload)
-    if any(type(payload.get(key)) is not int for key in ("adv_part_id", "area_id")):
-        raise ValueError("invalid tutorial story request")
+    if type(payload.get("adv_part_id")) is not int:
+        raise ValueError("adv_part_id must be an integer")
+    if type(payload.get("area_id")) is not int:
+        raise ValueError("area_id must be an integer")
     selection = database.starter_selection(db, user_id)
     if selection is None:
-        raise LookupError("tutorial selection unavailable")
+        raise LookupError("persisted tutorial starter selection unavailable")
     return tutorial_catalog.story(tutorials, selection, payload["adv_part_id"], payload["area_id"])
 
 

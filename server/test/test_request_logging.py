@@ -1,11 +1,31 @@
 import json
 import unittest
 from types import SimpleNamespace
+from unittest import mock
 
 import app
 
 
 class RequestLoggingTests(unittest.TestCase):
+    def test_unexpected_error_is_logged_once_and_still_propagates(self):
+        handler = object.__new__(app.AccountHandler)
+        handler.server = SimpleNamespace()
+        error = RuntimeError("private-error-marker")
+        with (mock.patch.object(app.BaseHTTPRequestHandler, "handle_one_request", side_effect=error),
+              self.assertLogs(level="WARNING") as logs):
+            try:
+                handler.handle_one_request()
+            except RuntimeError as caught:
+                self.assertIs(caught, error)
+                app.AccountServer.handle_error(None, None, None)
+            else:
+                self.fail("unexpected exception was swallowed")
+        self.assertEqual(len(logs.records), 1)
+        details = json.loads(logs.records[0].getMessage().split("details=", 1)[1])
+        self.assertEqual(details["exception"]["type"], "RuntimeError")
+        self.assertTrue(details["exception"]["frames"])
+        self.assertNotIn("private-error-marker", logs.output[0])
+
     def test_preserves_complete_targets_without_starting_server(self):
         resource = "/~app03/AssetBundles/v63000/Android/Message/example.bin"
         targets = (

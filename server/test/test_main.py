@@ -1,6 +1,8 @@
 import base64
 import json
+import io
 import logging
+import sqlite3
 import sys
 import tempfile
 import unittest
@@ -125,7 +127,11 @@ class MainServerTests(unittest.TestCase):
         handler.receive_body = mock.Mock()
         handler.signed_protocol_available = mock.Mock(return_value=True)
         handler.original_response = mock.Mock()
-        handler.respond = mock.Mock()
+        handler.send_response = mock.Mock()
+        handler.send_header = mock.Mock()
+        handler.end_headers = mock.Mock()
+        handler.wfile = io.BytesIO()
+        handler.respond = mock.Mock(wraps=handler.respond)
         handler.do_POST()
         return handler
 
@@ -232,6 +238,18 @@ class MainServerTests(unittest.TestCase):
                     "user_id": "missing", "session_id": "test", "device_id": "test",
                     "adv_part_id": 1, "event_type": 1})
                 missing_save.respond.assert_called_once_with(409, {"error": "save unavailable"})
+                database.create_save(server.db, "legacy", 1)
+                self.assertIsNone(database.starter_selection(server.db, "legacy"))
+                with self.assertLogs(level="WARNING") as logs:
+                    legacy = self.signed_request(server, service.ADV_PART_PATH, {
+                        "user_id": "legacy", "session_id": "private-session", "device_id": "private-device",
+                        "adv_part_id": 1, "area_id": -1})
+                legacy.respond.assert_called_once_with(
+                    503, {"error": "character or tutorial definition unavailable"})
+                diagnostic = json.loads(logs.records[0].getMessage().split("details=", 1)[1])
+                self.assertEqual(diagnostic["exception"]["message"],
+                                 "persisted tutorial starter selection unavailable")
+                self.assertEqual((diagnostic["adv_part_id"], diagnostic["area_id"]), (1, -1))
                 for adv_part_id, area_id in ((9, 7), (1, 1)):
                     with self.assertLogs(level="WARNING") as logs:
                         missing = self.signed_request(server, service.ADV_PART_PATH, {
@@ -239,9 +257,11 @@ class MainServerTests(unittest.TestCase):
                             "adv_part_id": adv_part_id, "area_id": area_id})
                     missing.respond.assert_called_once_with(
                         503, {"error": "tutorial story mapping unavailable"})
-                    self.assertEqual([record.getMessage() for record in logs.records], [
-                        "Tutorial story unavailable reason=story_mapping_missing "
-                        f"selection=0 adv_part_id={adv_part_id} area_id={area_id}"])
+                    self.assertEqual(len(logs.records), 1)
+                    details = json.loads(logs.records[0].getMessage().split("details=", 1)[1])
+                    self.assertEqual((details["selection"], details["adv_part_id"], details["area_id"]),
+                                     (0, adv_part_id, area_id))
+                    self.assertEqual(details["exception"]["type"], "StoryUnavailable")
 
             with (mock.patch.object(app, "signed_protocol_address", return_value=True),
                   mock.patch.object(app.ThreadingHTTPServer, "__init__", return_value=None),
@@ -261,6 +281,40 @@ class MainServerTests(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, "invalid tutorial selection mapping"):
                     server_main.main(directory)
             create.assert_not_called()
+
+    def test_story_diagnostics_distinguish_missing_selection_mapping_and_invalid_fields(self):
+        server = SimpleNamespace(db=mock.sentinel.db, original_config=(b"cipher", b"signature", 63000),
+                                 tutorial_definitions={})
+        payload = {"user_id": "private-user", "session_id": "private-session",
+                   "device_id": "private-device", "adv_part_id": 1, "area_id": -1}
+        cases = (
+            (None, payload, 503, "persisted tutorial starter selection unavailable"),
+            (2, payload, 503, "tutorial selection mapping unavailable: selection=2"),
+            (2, {**payload, "area_id": "private-area"}, 400, "area_id must be an integer"),
+        )
+        for selection, request, status, message in cases:
+            with self.subTest(message=message):
+                with (mock.patch.object(service, "supported_character", return_value=3),
+                      mock.patch.object(database, "starter_selection", return_value=selection),
+                      self.assertLogs(level="WARNING") as logs):
+                    handler = self.signed_request(server, service.ADV_PART_PATH, request)
+                self.assertEqual(handler.respond.call_args.args[0], status)
+                self.assertEqual(len(logs.records), 1)
+                details = json.loads(logs.records[0].getMessage().split("details=", 1)[1])
+                self.assertEqual(details["exception"]["message"], message)
+                self.assertEqual(details["adv_part_id"], 1)
+                self.assertNotIn("private-", logs.output[0])
+                self.assertNotIn("cipher", logs.output[0])
+                self.assertNotIn("signature", logs.output[0])
+
+        with (mock.patch.object(service, "supported_character",
+                                side_effect=sqlite3.OperationalError("private-sql-parameters")),
+              self.assertLogs(level="WARNING") as logs):
+            handler = self.signed_request(server, service.ADV_PART_PATH, payload)
+        handler.respond.assert_called_once_with(500, {"error": "service unavailable"})
+        details = json.loads(logs.records[0].getMessage().split("details=", 1)[1])
+        self.assertEqual(details["exception"]["type"], "OperationalError")
+        self.assertNotIn("private-sql-parameters", logs.output[0])
 
     def test_startup_logs_real_phase_order_and_explicit_total_boundary_without_services(self):
         initializers = (
