@@ -37,7 +37,7 @@ class RequestLoggingTests(unittest.TestCase):
                 self.assertNotIn("\n", line)
                 self.assertNotIn("\r", line)
 
-    def test_preserves_signed_handler_and_does_not_add_headers_or_body(self):
+    def test_does_not_add_headers_or_body(self):
         handler = object.__new__(app.AccountHandler)
         handler.command = "POST"
         handler.path = "/~app03/v63000/request_mypage.php?mode=1"
