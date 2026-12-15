@@ -1,0 +1,52 @@
+import json
+import unittest
+from types import SimpleNamespace
+
+import app
+
+
+class RequestLoggingTests(unittest.TestCase):
+    def test_preserves_complete_targets_without_starting_server(self):
+        resource = "/~app03/AssetBundles/v63000/Android/Message/example.bin"
+        targets = (
+            (resource + "?version=1", "resource", 200),
+            (resource + ".missing?version=2", "unmatched", 404),
+            ("/unknown/path?first=one&second=two", "unmatched", 404),
+            ("/api/v1/battles/" + "a" * 32 + "/result?mode=1", "unmatched", 409),
+            ("/line\r\nbreak\t%0A?value=one\nnext#fragment", "unmatched", 404),
+            ("/" + "a" * 3000 + "?value=end", "unmatched", 404),
+        )
+        handler = object.__new__(app.AccountHandler)
+        handler.command = "GET"
+        handler.server = SimpleNamespace(
+            resource_catalog=SimpleNamespace(files={resource: object()}, manifests={}),
+            diagnostic_stream=None)
+        for target, expected_handler, status in targets:
+            with self.subTest(status=status, handler=expected_handler):
+                handler.path = target
+                handler.request_handler = "unmatched"
+                with self.assertLogs(level="INFO") as logs:
+                    handler.log_request(status)
+                self.assertEqual(len(logs.output), 1)
+                line = logs.output[0]
+                logged_target, metadata = line.split(" path=", 1)[1].rsplit(" status=", 1)
+                self.assertEqual(json.loads(logged_target), target)
+                self.assertEqual(metadata, f"{status} handler={expected_handler}")
+                self.assertIn("method=GET", line)
+                self.assertRegex(line, r"time=\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\+00:00")
+                self.assertNotIn("\n", line)
+                self.assertNotIn("\r", line)
+
+    def test_preserves_signed_handler_and_does_not_add_headers_or_body(self):
+        handler = object.__new__(app.AccountHandler)
+        handler.command = "POST"
+        handler.path = "/~app03/v63000/request_mypage.php?mode=1"
+        handler.request_handler = "signed_protocol"
+        handler.headers = {"Authorization": "example-header-marker"}
+        handler.request_body = b"example-body-marker"
+        with self.assertLogs(level="INFO") as logs:
+            handler.log_request(409)
+        self.assertIn(json.dumps(handler.path), logs.output[0])
+        self.assertIn("status=409 handler=signed_protocol", logs.output[0])
+        self.assertNotIn("example-header-marker", logs.output[0])
+        self.assertNotIn("example-body-marker", logs.output[0])

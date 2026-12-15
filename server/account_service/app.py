@@ -177,25 +177,9 @@ class AccountHandler(BaseHTTPRequestHandler):
         if handler == "unmatched" and method == "GET" and catalog is not None:
             if target in catalog.files or target in catalog.manifests:
                 handler = "resource"
-        if re.fullmatch(r"/~app03/v63000/request_[A-Za-z0-9_]+\.php", target):
-            path = target
-        elif target.startswith("/~app03/AssetBundles/v63000/Android/Message/"):
-            path = "/~app03/AssetBundles/v63000/Android/Message/<resource>"
-        elif target in ("/news", "/local/test-session", "/api/accounts", "/api/sessions",
-                        "/api/session", "/api/v1/accounts", "/api/v1/sessions",
-                        "/api/v1/session", "/api/v1/home", "/api/v1/team", "/api/v1/battles",
-                        "/local/identities", "/local/identities/verify", "/local/sessions",
-                        "/local/sessions/verify", "/local/sessions/revoke"):
-            path = target
-        elif re.fullmatch(r"/api/v1/battles/[A-Za-z0-9_-]{32}/result", target):
-            path = "/api/v1/battles/<id>/result"
-        elif handler == "resource":
-            path = "/~app03/AssetBundles/<resource>"
-        else:
-            path = "<redacted>"
         logging.info("HTTP time=%s method=%s path=%s status=%s handler=%s",
                      server_clock.utc_iso_timestamp(),
-                     method, json.dumps(path), code, handler)
+                     method, json.dumps(getattr(self, "path", "")), code, handler)
         server = getattr(self, "server", None)
         diagnostic = getattr(server, "diagnostic_stream", None)
         if diagnostic is not None:
