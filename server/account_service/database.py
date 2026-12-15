@@ -1,5 +1,6 @@
 """服务端数据库操作。"""
 
+import re
 import sqlite3
 from contextlib import closing, contextmanager
 from pathlib import Path
@@ -34,6 +35,26 @@ _STATEMENTS = _load_statements()
 
 def _sql(name):
     return _STATEMENTS[name]
+
+
+def sqlite_diagnostic(error):
+    """Expose SQLite's category and repository-defined CHECK constraints, not parameter values."""
+    details = {}
+    code = getattr(error, "sqlite_errorcode", None)
+    name = getattr(error, "sqlite_errorname", None)
+    if type(code) is int:
+        details["code"] = code
+    if isinstance(name, str) and re.fullmatch(r"SQLITE_[A-Z0-9_]+", name):
+        details["name"] = name
+    if name == "SQLITE_CONSTRAINT_CHECK":
+        prefix = "CHECK constraint failed: "
+        message = str(error)
+        if message.startswith(prefix):
+            constraint = message[len(prefix):]
+            if (len(constraint) <= 256
+                    and any(constraint in sql for sql in _STATEMENTS.values())):
+                details["check"] = constraint
+    return details
 
 
 @contextmanager

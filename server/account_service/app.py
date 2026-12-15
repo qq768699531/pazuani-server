@@ -264,6 +264,8 @@ class AccountHandler(BaseHTTPRequestHandler):
             details["reason"] = payload["error"]
         if error is not None:
             details["exception"] = error_diagnostic(error, error.__traceback__)
+            if isinstance(error, sqlite3.Error):
+                details["exception"]["sqlite"] = database.sqlite_diagnostic(error)
             if isinstance(error, tutorial_catalog.StoryUnavailable):
                 details["selection"] = error.selection
             if isinstance(error, (character_inventory.FormationUnavailable,
@@ -272,13 +274,22 @@ class AccountHandler(BaseHTTPRequestHandler):
                 if isinstance(error, character_inventory.FormationUnavailable) and error.diagnostics is not None:
                     details["formation"] = error.diagnostics
         request = getattr(self, "diagnostic_payload", None)
-        if path == service.ADV_PART_PATH and isinstance(request, dict):
-            for key in ("adv_part_id", "area_id"):
-                if type(request.get(key)) is int and -(2 ** 31) <= request[key] < 2 ** 31:
+        if isinstance(request, dict):
+            fields = {
+                service.ADV_PART_PATH: ("adv_part_id", "area_id"),
+                service.ADV_PLAY_FLAG_PATH: ("adv_part_id", "event_type"),
+                service.ADV_PRESENT_LIST_PATH: ("adv_part_id", "event_type"),
+                service.ADV_PRESENT_CLAIM_PATH: ("adv_part_id", "event_type"),
+                service.SAVE_CREATE_PATH: ("character_id",),
+                service.TUTORIAL_CHARACTER_PATH: ("select_chara_no",),
+            }.get(path, ())
+            for key in fields:
+                if type(request.get(key)) is int:
                     details[key] = request[key]
         logging.warning("HTTP error details=%s", json.dumps(details, ensure_ascii=True, separators=(",", ":")))
 
     def send_error(self, code, message=None, explain=None):
+        self.error_reason = "http_parser_rejected_request"
         self.respond(code, {"error": "invalid request"})
 
     def receive_body(self):
@@ -294,12 +305,19 @@ class AccountHandler(BaseHTTPRequestHandler):
             self.request_handler = "signed_protocol"
             self.signed_protocol_post()
             return
+        self.error_reason = "post_route_not_implemented"
         self.respond(404, {"error": "not found"})
 
     def loopback_access(self, allow_adb_reverse=False):
         hosts = self.headers.get_all("Host", [])
-        if (not ipaddress.ip_address(self.client_address[0]).is_loopback
-                or self.headers.get_all("Origin") or len(hosts) != 1):
+        if not ipaddress.ip_address(self.client_address[0]).is_loopback:
+            self.error_reason = "client_address_not_loopback"
+            return 403
+        if self.headers.get_all("Origin"):
+            self.error_reason = "origin_header_not_allowed"
+            return 403
+        if len(hosts) != 1:
+            self.error_reason = "host_header_count_must_equal_one"
             return 403
         try:
             host = urlsplit("http://" + hosts[0])
@@ -313,10 +331,12 @@ class AccountHandler(BaseHTTPRequestHandler):
                 raise ValueError
             return None
         except ValueError:
+            self.error_reason = "invalid_or_nonlocal_host"
             return 400
 
     def signed_protocol_available(self):
         if not self.server.signed_protocol_enabled:
+            self.error_reason = "signed_protocol_disabled"
             self.respond(404, {"error": "not found"})
             return False
         access_error = self.loopback_access(allow_adb_reverse=True)
@@ -324,6 +344,7 @@ class AccountHandler(BaseHTTPRequestHandler):
             self.respond(access_error, {"error": "local access required"})
             return False
         if self.server.original_config is None:
+            self.error_reason = "protocol_key_pair_not_configured"
             self.respond(503, {"error": "original service not configured"})
             return False
         return True
@@ -340,9 +361,11 @@ class AccountHandler(BaseHTTPRequestHandler):
             self.respond(404, {"error": "character data unavailable"})
             return False
         if ready is None:
+            self.error_reason = "starter_inventory_save_missing"
             self.respond(409, {"error": "save unavailable"})
             return False
         if not ready:
+            self.error_reason = "starter_inventory_not_initialized"
             self.respond(503, {"error": "character catalog not configured"})
             return False
         return True
@@ -353,15 +376,18 @@ class AccountHandler(BaseHTTPRequestHandler):
             return
         try:
             content_types = self.headers.get_all("Content-Type", [])
-            if (self.headers.get_all("Transfer-Encoding") or len(lengths) != 1
-                    or not re.fullmatch(r"[0-9]{1,10}", lengths[0])
-                    or int(lengths[0]) > MAX_BODY or len(content_types) != 1
-                    or content_types[0].split(";", 1)[0].strip().lower()
+            if self.headers.get_all("Transfer-Encoding"):
+                raise ValueError("Transfer-Encoding is not supported")
+            if len(lengths) != 1:
+                raise ValueError("exactly one Content-Length header is required")
+            if not re.fullmatch(r"[0-9]{1,10}", lengths[0]) or int(lengths[0]) > MAX_BODY:
+                raise ValueError("Content-Length must be a decimal integer no greater than 4096")
+            if (len(content_types) != 1 or content_types[0].split(";", 1)[0].strip().lower()
                     != "application/x-www-form-urlencoded"):
-                raise ValueError("invalid request form")
+                raise ValueError("Content-Type must be application/x-www-form-urlencoded")
             length = int(lengths[0])
             if len(self.request_body) != length:
-                raise ValueError("invalid request form")
+                raise ValueError("request body length does not match Content-Length")
             config = self.server.original_config
             payload = wire_protocol.decode_signed_form(self.request_body, config[0], config[1])
             self.diagnostic_payload = payload
@@ -386,6 +412,7 @@ class AccountHandler(BaseHTTPRequestHandler):
             elif self.path == service.TUTORIAL_BATTLE_PATH:
                 data = service.tutorial_battle(self.server.db, payload, self.server.character_catalog)
                 if data is None:
+                    self.error_reason = "pending_tutorial_character_missing"
                     self.respond(409, {"error": "tutorial state unavailable"})
                     return
             elif self.path == service.TUTORIAL_CHARACTER_PATH:
@@ -394,6 +421,7 @@ class AccountHandler(BaseHTTPRequestHandler):
             elif self.path == service.BATTLE_COMPO_PATH:
                 character_id = service.tutorial_character(self.server.db, payload)
                 if character_id is None:
+                    self.error_reason = "pending_tutorial_character_missing"
                     self.respond(409, {"error": "tutorial state unavailable"})
                     return
                 if (any(type(payload.get(key)) is not int
@@ -416,6 +444,7 @@ class AccountHandler(BaseHTTPRequestHandler):
                         self.respond(409, {"error": "formation not initialized"})
                         return
                     if equipment is None:
+                        self.error_reason = "equip_data_returned_none"
                         self.respond(409, {"error": "save unavailable"})
                         return
                     equip = equipment["equipData"]
@@ -423,12 +452,14 @@ class AccountHandler(BaseHTTPRequestHandler):
                                      if table["tbl_id"] == equip["equip_tbl_id"]), None)
                     if (not selected or len(selected) > 5
                             or all(character["char_id"] == -1 for character in selected)):
+                        self.error_reason = "selected_formation_empty_missing_or_over_five_slots"
                         self.respond(409, {"error": "tutorial formation unavailable"})
                         return
                     data["equip_array"] = selected + [{"char_id": -1} for _ in range(5 - len(selected))]
             elif self.path == service.USER_ITEM_PATH:
                 data = service.saved_items(self.server.db, payload)
                 if data is None:
+                    self.error_reason = "saved_items_returned_none"
                     self.respond(409, {"error": "save unavailable"})
                     return
             elif self.path in (service.CHARACTER_COUNT_PATH, service.CHARACTER_STOCK_PATH,
@@ -437,6 +468,7 @@ class AccountHandler(BaseHTTPRequestHandler):
                 user_id = service.parse_user_id(payload)
                 character_id = database.supported_character(self.server.db, user_id)
                 if character_id is None:
+                    self.error_reason = "save_missing_or_tutorial_state_unsupported"
                     self.respond(409, {"error": "save unavailable"})
                     return
                 if not self.server.character_inventory_enabled:
@@ -455,6 +487,7 @@ class AccountHandler(BaseHTTPRequestHandler):
                         data = character_inventory.mypage_stock(
                             self.server.db, user_id, self.server.character_catalog)
                     if data is None:
+                        self.error_reason = "character_inventory_read_returned_none"
                         self.respond(409, {"error": "save unavailable"})
                         return
                     if self.path == service.CHARACTER_PAGE_PATH:
@@ -468,6 +501,7 @@ class AccountHandler(BaseHTTPRequestHandler):
                 user_id = service.parse_user_id(payload)
                 character_id = database.supported_character(self.server.db, user_id)
                 if character_id is None:
+                    self.error_reason = "save_missing_or_tutorial_state_unsupported"
                     self.respond(409, {"error": "save unavailable"})
                     return
                 if not self.server.character_inventory_enabled or not self.server.character_placeholder_defaults:
@@ -477,6 +511,7 @@ class AccountHandler(BaseHTTPRequestHandler):
                     return
                 stock = character_inventory.stock(self.server.db, user_id, self.server.character_catalog)
                 if stock is None:
+                    self.error_reason = "character_stock_returned_none"
                     self.respond(409, {"error": "save unavailable"})
                     return
                 if user_id == getattr(self.server, "collection_override_user", None):
@@ -497,6 +532,7 @@ class AccountHandler(BaseHTTPRequestHandler):
                 user_id = service.parse_user_id(payload)
                 character_id = database.supported_character(self.server.db, user_id)
                 if character_id is None:
+                    self.error_reason = "save_missing_or_tutorial_state_unsupported"
                     self.respond(409, {"error": "save unavailable"})
                     return
                 if not self.server.character_inventory_enabled:
@@ -504,6 +540,7 @@ class AccountHandler(BaseHTTPRequestHandler):
                     return
                 stock = character_inventory.stock(self.server.db, user_id, self.server.character_catalog)
                 if stock is None:
+                    self.error_reason = "character_stock_returned_none"
                     self.respond(409, {"error": "save unavailable"})
                     return
                 data = character_collection.from_stock(stock, self.server.character_catalog)
@@ -511,6 +548,7 @@ class AccountHandler(BaseHTTPRequestHandler):
                 user_id = service.parse_user_id(payload)
                 character_id = database.supported_character(self.server.db, user_id)
                 if character_id is None:
+                    self.error_reason = "save_missing_or_tutorial_state_unsupported"
                     self.respond(409, {"error": "save unavailable"})
                     return
                 if not self.server.character_inventory_enabled or not self.server.character_placeholder_defaults:
@@ -551,6 +589,7 @@ class AccountHandler(BaseHTTPRequestHandler):
                 user_id = service.parse_user_id(payload)
                 character_id = database.supported_character(self.server.db, user_id)
                 if character_id is None:
+                    self.error_reason = "save_missing_or_tutorial_state_unsupported"
                     self.respond(409, {"error": "save unavailable"})
                     return
                 if not self.server.character_inventory_enabled:
@@ -566,6 +605,7 @@ class AccountHandler(BaseHTTPRequestHandler):
                     self.respond(409, {"error": "formation unavailable"})
                     return
                 if saved is None:
+                    self.error_reason = "save_formation_returned_none"
                     self.respond(409, {"error": "save unavailable"})
                     return
                 data = None
@@ -576,16 +616,19 @@ class AccountHandler(BaseHTTPRequestHandler):
                     self.respond(404, {"error": "item data unavailable"})
                     return
                 if data is None:
+                    self.error_reason = "item_parameters_returned_none"
                     self.respond(409, {"error": "save unavailable"})
                     return
             elif self.path == service.LOGIN_BONUS_PATH:
                 data = service.login_bonus(self.server.db, payload)
                 if data is None:
+                    self.error_reason = "login_bonus_returned_none"
                     self.respond(409, {"error": "save unavailable"})
                     return
             elif self.path == service.GIFT_PARAM_LIST_PATH:
                 user_id = service.parse_user_id(payload)
                 if database.supported_character(self.server.db, user_id) is None:
+                    self.error_reason = "save_missing_or_tutorial_state_unsupported"
                     self.respond(409, {"error": "save unavailable"})
                     return
                 # 本地暂未配置礼物，不推测原版发放规则。
@@ -596,6 +639,7 @@ class AccountHandler(BaseHTTPRequestHandler):
             elif self.path == service.SUPPORT_NOTICE_PATH:
                 user_id = service.parse_user_id(payload)
                 if database.supported_character(self.server.db, user_id) is None:
+                    self.error_reason = "save_missing_or_tutorial_state_unsupported"
                     self.respond(409, {"error": "save unavailable"})
                     return
                 # 本地暂未实现支援与友情点数。
@@ -605,6 +649,7 @@ class AccountHandler(BaseHTTPRequestHandler):
                                service.REMOTE_GET_PATH, service.REMOTE_SET_PATH):
                 user_id = service.parse_user_id(payload)
                 if not database.save_exists(self.server.db, user_id):
+                    self.error_reason = "save_missing"
                     self.respond(409, {"error": "save unavailable"})
                     return
                 if self.path in (service.OPTION_GET_PATH, service.REMOTE_GET_PATH):
@@ -613,6 +658,7 @@ class AccountHandler(BaseHTTPRequestHandler):
                         raise ValueError("get_user_id must be a 32-bit integer")
                     settings = preferences.get(self.server.db, user_id if target == -1 else str(target))
                     if settings is None:
+                        self.error_reason = "requested_user_preferences_returned_none"
                         self.respond(404, {"error": "save unavailable"})
                         return
                     if self.path == service.OPTION_GET_PATH:
@@ -635,6 +681,7 @@ class AccountHandler(BaseHTTPRequestHandler):
             elif self.path == service.ADV_STOCK_HOME_PATH:
                 user_id = service.parse_user_id(payload)
                 if database.supported_character(self.server.db, user_id) is None:
+                    self.error_reason = "save_missing_or_tutorial_state_unsupported"
                     self.respond(409, {"error": "save unavailable"})
                     return
                 # 本地暂未配置主页待播放剧情；已播放记录不代表待播放库存。
@@ -647,6 +694,7 @@ class AccountHandler(BaseHTTPRequestHandler):
                 else:
                     data = restaurant.exit_restaurant(self.server.db, user_id)
                 if data is None:
+                    self.error_reason = "restaurant_home_or_exit_returned_none"
                     self.respond(409, {"error": "save unavailable"})
                     return
             elif self.path in (service.RESTAURANT_DETAIL_PATH, service.RESTAURANT_GIVE_PATH):
@@ -657,6 +705,7 @@ class AccountHandler(BaseHTTPRequestHandler):
                 if self.path == service.RESTAURANT_DETAIL_PATH:
                     character_id = database.supported_character(self.server.db, user_id)
                     if character_id is None:
+                        self.error_reason = "save_missing_or_tutorial_state_unsupported"
                         self.respond(409, {"error": "save unavailable"})
                         return
                     try:
@@ -687,12 +736,14 @@ class AccountHandler(BaseHTTPRequestHandler):
                         self.respond(409, {"error": "restaurant already full"})
                         return
                 if data is None:
+                    self.error_reason = "restaurant_detail_or_give_returned_none"
                     self.respond(409, {"error": "save unavailable"})
                     return
                 logging.warning("Restaurant uses synthetic test rules")
             elif self.path == service.MAIL_NUM_PATH:
                 data = service.mail_count(self.server.db, payload)
                 if data is None:
+                    self.error_reason = "mail_count_returned_none"
                     self.respond(409, {"error": "save unavailable"})
                     return
             elif self.path in (service.MAIL_LIST_PATH, service.MAIL_OPEN_PATH,
@@ -712,6 +763,7 @@ class AccountHandler(BaseHTTPRequestHandler):
                     self.respond(409, {"error": "wallet limit exceeded"})
                     return
                 if data is None:
+                    self.error_reason = "mail_operation_returned_none"
                     self.respond(409, {"error": "save unavailable"})
                     return
             elif self.path in (service.MONEY_PATH, service.EVO_STOCK_PATH, service.EVO_SELL_PATH):
@@ -732,10 +784,12 @@ class AccountHandler(BaseHTTPRequestHandler):
                         self.respond(409, {"error": "wallet limit exceeded"})
                         return
                 if data is None:
+                    self.error_reason = "wallet_or_evolution_operation_returned_none"
                     self.respond(409, {"error": "save unavailable"})
                     return
             elif self.path == service.MISSION_BATTLE_PATH:
                 if not service.record_tutorial_mission_battle(self.server.db, payload):
+                    self.error_reason = "pending_tutorial_missing_or_mission_result_conflict"
                     self.respond(409, {"error": "tutorial mission battle unavailable"})
                     return
                 data = None
@@ -755,12 +809,16 @@ class AccountHandler(BaseHTTPRequestHandler):
                     # 本地已读提示位只增不减。
                     updated = database.update_tutorial_topics(self.server.db, user_id, topics)
                 if not updated:
+                    self.error_reason = ("tutorial_progress_regressed_or_pending_state_missing"
+                                         if self.path == service.TUTORIAL_PROGRESS_UPDATE_PATH
+                                         else "tutorial_topics_save_missing")
                     self.respond(409, {"error": "tutorial state unavailable"})
                     return
                 data = None
             elif self.path == service.TUTORIAL_CLEAR_PATH:
                 user_id = service.parse_user_id(payload)
                 if not database.mark_tutorial_complete(self.server.db, user_id):
+                    self.error_reason = "tutorial_save_or_pending_state_missing"
                     self.respond(409, {"error": "tutorial state unavailable"})
                     return
                 data = None
@@ -774,15 +832,18 @@ class AccountHandler(BaseHTTPRequestHandler):
                     self.respond(409, {"error": "tutorial BP unavailable"})
                     return
                 if data is None:
+                    self.error_reason = "pending_tutorial_state_missing"
                     self.respond(409, {"error": "tutorial BP unavailable"})
                     return
             elif self.path == service.BIG_BOSS_RESULT_PATH:
                 data = service.boss_result(self.server.db, payload)
                 if data is None:
+                    self.error_reason = "pending_tutorial_or_bp_receipt_missing_or_boss_result_conflict"
                     self.respond(409, {"error": "tutorial result unavailable"})
                     return
             elif self.path == service.CHARACTER_LIST_PATH:
                 if service.supported_character(self.server.db, payload) is None:
+                    self.error_reason = "save_missing_or_tutorial_state_unsupported"
                     self.respond(409, {"error": "tutorial state unavailable"})
                     return
                 try:
@@ -797,6 +858,7 @@ class AccountHandler(BaseHTTPRequestHandler):
             elif self.path == service.HOME_PARAM_PATH:
                 user_id = service.parse_user_id(payload)
                 if database.supported_character(self.server.db, user_id) is None:
+                    self.error_reason = "save_missing_or_tutorial_state_unsupported"
                     self.respond(409, {"error": "save unavailable"})
                     return
                 if not isinstance(payload.get("vc"), str):
@@ -814,10 +876,12 @@ class AccountHandler(BaseHTTPRequestHandler):
                     self.respond(503, {"error": "invalid home menu configuration or stored state"})
                     return
                 if data is None:
+                    self.error_reason = "home_menu_returned_none"
                     self.respond(409, {"error": "save unavailable"})
                     return
             elif self.path in (service.ADV_PRESENT_LIST_PATH, service.ADV_PRESENT_CLAIM_PATH):
                 if service.supported_character(self.server.db, payload) is None:
+                    self.error_reason = "save_missing_or_tutorial_state_unsupported"
                     self.respond(409, {"error": "save unavailable"})
                     return
                 if any(type(payload.get(key)) is not int
@@ -827,6 +891,7 @@ class AccountHandler(BaseHTTPRequestHandler):
                 story = (payload["adv_part_id"], payload["event_type"])
                 configured = any(key[:2] == story for key in self.server.story_gift_catalog)
                 if not configured and story not in ((1, 1), (1, 2)):
+                    self.error_reason = "story_gift_mapping_missing"
                     self.respond(404, {"error": "not found"})
                     return
                 if self.path == service.ADV_PRESENT_LIST_PATH:
@@ -860,6 +925,7 @@ class AccountHandler(BaseHTTPRequestHandler):
                         self.respond(409, {"error": "conflicting evolution item data"})
                         return
                 if data is None:
+                    self.error_reason = "story_gift_operation_returned_none"
                     self.respond(409, {"error": "save unavailable"})
                     return
             elif self.path == service.ADV_PLAY_FLAG_PATH:
@@ -871,19 +937,25 @@ class AccountHandler(BaseHTTPRequestHandler):
                              payload["adv_part_id"], payload["event_type"])
                 user_id = service.parse_user_id(payload)
                 if not database.save_exists(self.server.db, user_id):
+                    self.error_reason = "story_play_save_missing"
                     self.respond(409, {"error": "save unavailable"})
                     return
                 selection = database.starter_selection(self.server.db, user_id)
                 tutorials = getattr(self.server, "tutorial_definitions", None)
                 if selection is None:
-                    raise LookupError("tutorial selection unavailable")
+                    raise LookupError("persisted tutorial starter selection unavailable")
                 tutorial_catalog.character(tutorials, selection)
-                if (payload["event_type"] not in (0, 1, 2, 3)
-                        or not any(story["adv_part_id"] == payload["adv_part_id"]
-                                   for story in tutorials[selection]["stories"])):
+                if payload["event_type"] not in (0, 1, 2, 3):
+                    self.error_reason = "story_event_type_not_supported"
+                    self.respond(404, {"error": "not found"})
+                    return
+                if not any(story["adv_part_id"] == payload["adv_part_id"]
+                           for story in tutorials[selection]["stories"]):
+                    self.error_reason = "story_adv_part_mapping_missing"
                     self.respond(404, {"error": "not found"})
                     return
                 if not service.record_tutorial_story_played(self.server.db, payload):
+                    self.error_reason = "story_play_save_missing_or_tutorial_state_unsupported"
                     self.respond(409, {"error": "tutorial state unavailable"})
                     return
                 data = None
@@ -892,6 +964,7 @@ class AccountHandler(BaseHTTPRequestHandler):
                                service.CHARA_LEVEL_PATH, service.ADV_PART_PATH):
                 character_id = service.supported_character(self.server.db, payload)
                 if character_id is None:
+                    self.error_reason = "save_missing_or_tutorial_state_unsupported"
                     if self.path == service.MY_PAGE_PATH:
                         self.error_reason = ("save_missing" if not database.save_exists(
                             self.server.db, payload["user_id"]) else "tutorial_state_unsupported")
@@ -949,6 +1022,7 @@ class AccountHandler(BaseHTTPRequestHandler):
                         or not payload["device_id"]):
                     raise ValueError("user_id and device_id must be nonempty strings; user_id is limited to 256 UTF-8 bytes")
                 if not database.tutorial_pending(self.server.db, user_id):
+                    self.error_reason = "pending_tutorial_state_missing"
                     self.respond(409, {"error": "tutorial state unavailable"})
                     return
                 data = None
@@ -972,6 +1046,7 @@ class AccountHandler(BaseHTTPRequestHandler):
                     pending = database.tutorial_pending(self.server.db, payload["user_id"])
                     completed = database.is_tutorial_complete(self.server.db, payload["user_id"])
                     if save["result"] and not pending and not completed:
+                        self.error_reason = "save_exists_without_pending_or_completed_tutorial"
                         self.respond(503, {"error": "existing save state unsupported"})
                         return
                     if completed:
@@ -1007,6 +1082,7 @@ class AccountHandler(BaseHTTPRequestHandler):
         if news_response is not None:
             self.request_handler = "news"
             if not self.server.signed_protocol_enabled:
+                self.error_reason = "news_route_disabled"
                 self.respond(404, {"error": "not found"})
                 return
             access_error = self.loopback_access(allow_adb_reverse=True)
@@ -1023,6 +1099,7 @@ class AccountHandler(BaseHTTPRequestHandler):
         elif self.path == service.VERSION_PATH:
             self.request_handler = "version"
             if self.server.original_config is None:
+                self.error_reason = "protocol_key_pair_not_configured"
                 self.respond(503, {"error": "original service not configured"})
                 return
             self.original_response(service.version_response(self.server.original_config))
@@ -1034,6 +1111,7 @@ class AccountHandler(BaseHTTPRequestHandler):
                     {"session_id": service.TEST_SESSION_ID, "oauth_token": ""}
                 ))
         else:
+            self.error_reason = "get_route_not_implemented"
             self.respond(404, {"error": "not found"})
 
     def original_response(self, body):
@@ -1048,12 +1126,15 @@ class AccountHandler(BaseHTTPRequestHandler):
 
     def do_PUT(self):
         self.receive_body()
+        self.error_reason = "put_route_not_implemented"
         self.respond(404, {"error": "not found"})
 
     def do_OPTIONS(self):
         self.request_handler = "cors"
+        self.error_reason = "cross_origin_requests_not_enabled"
         self.respond(403, {"error": "origin not allowed"})
 
     def do_DELETE(self):
         self.receive_body()
+        self.error_reason = "delete_route_not_implemented"
         self.respond(404, {"error": "not found"})

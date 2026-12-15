@@ -6,6 +6,7 @@ import sqlite3
 import sys
 import tempfile
 import unittest
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import ExitStack
 from email.message import Message
 from pathlib import Path
@@ -208,11 +209,21 @@ class MainServerTests(unittest.TestCase):
                     conflict = self.signed_request(
                         server, service.SAVE_CREATE_PATH, {**payload, "character_id": (selection + 1) % 3})
                     conflict.respond.assert_called_once_with(409, {"error": "character inventory conflict"})
+                    self.assertEqual(database.starter_selection(server.db, payload["user_id"]), selection)
+                    if selection == 0:
+                        progress = self.signed_request(server, service.TUTORIAL_PROGRESS_UPDATE_PATH, {
+                            **payload, "progress": service.TUTORIAL_CLEAR})
+                        progress.respond.assert_not_called()
+                        self.assertEqual(database.starter_selection(server.db, payload["user_id"]), selection)
                     for _ in range(2):
                         cleared = self.signed_request(server, service.TUTORIAL_CLEAR_PATH, payload)
                         cleared.respond.assert_not_called()
+                    self.assertEqual(database.starter_selection(server.db, payload["user_id"]), selection)
                     self.assertFalse(database.tutorial_pending(server.db, payload["user_id"]))
                     self.assertTrue(database.is_tutorial_complete(server.db, payload["user_id"]))
+                    retry = self.signed_request(server, service.SAVE_CREATE_PATH, payload)
+                    retry.respond.assert_not_called()
+                    self.assertEqual(database.starter_selection(server.db, payload["user_id"]), selection)
                     after_battle = self.signed_request(server, service.ADV_PART_PATH, story_payload)
                     after_battle.respond.assert_not_called()
                     encoded = after_battle.original_response.call_args.args[0]
@@ -228,6 +239,25 @@ class MainServerTests(unittest.TestCase):
                             played.respond.assert_not_called()
                     self.assertEqual(sorted(database.played_story_events(server.db, payload["user_id"])),
                                      [(1, event_type) for event_type in range(4)])
+                rollback = {"user_id": "rollback", "session_id": "test", "device_id": "test",
+                            "character_id": 0, "inviteCode": ""}
+                with mock.patch.object(database.CharacterInventoryTransaction, "create_wallet",
+                                       side_effect=sqlite3.IntegrityError("private-rollback")):
+                    failed = self.signed_request(server, service.SAVE_CREATE_PATH, rollback)
+                failed.respond.assert_called_once_with(500, {"error": "service unavailable"})
+                self.assertFalse(database.save_exists(server.db, "rollback"))
+                self.assertIsNone(database.starter_selection(server.db, "rollback"))
+                self.signed_request(server, service.SAVE_CREATE_PATH, rollback).respond.assert_not_called()
+                self.assertEqual(database.starter_selection(server.db, "rollback"), 0)
+                concurrent = {**rollback, "user_id": "concurrent"}
+                with ThreadPoolExecutor(max_workers=2) as executor:
+                    requests = list(executor.map(
+                        lambda value: self.signed_request(server, service.SAVE_CREATE_PATH, {
+                            **concurrent, "character_id": value}), (0, 1)))
+                self.assertEqual(sum(not request.respond.called for request in requests), 1)
+                chosen = database.starter_selection(server.db, "concurrent")
+                self.assertIn(chosen, (0, 1))
+                self.assertEqual(database.tutorial_character(server.db, "concurrent"), chosen + 1)
                 for selection in (True, -1, 3):
                     rejected = self.signed_request(server, service.SAVE_CREATE_PATH, {
                         "user_id": "invalid", "character_id": selection, "inviteCode": ""})
@@ -250,7 +280,7 @@ class MainServerTests(unittest.TestCase):
                 self.assertEqual(diagnostic["exception"]["message"],
                                  "persisted tutorial starter selection unavailable")
                 self.assertEqual((diagnostic["adv_part_id"], diagnostic["area_id"]), (1, -1))
-                for adv_part_id, area_id in ((9, 7), (1, 1)):
+                for adv_part_id, area_id in ((9, 7), (1, 1), (1, 2 ** 80)):
                     with self.assertLogs(level="WARNING") as logs:
                         missing = self.signed_request(server, service.ADV_PART_PATH, {
                             "user_id": "000", "session_id": "private-session", "device_id": "private-device",
@@ -262,6 +292,19 @@ class MainServerTests(unittest.TestCase):
                     self.assertEqual((details["selection"], details["adv_part_id"], details["area_id"]),
                                      (0, adv_part_id, area_id))
                     self.assertEqual(details["exception"]["type"], "StoryUnavailable")
+                for adv_part_id, event_type, reason in (
+                        (9, 1, "story_adv_part_mapping_missing"),
+                        (1, 4, "story_event_type_not_supported")):
+                    with self.assertLogs(level="WARNING") as logs:
+                        rejected = self.signed_request(server, service.ADV_PLAY_FLAG_PATH, {
+                            "user_id": "000", "session_id": "private-session", "device_id": "private-device",
+                            "adv_part_id": adv_part_id, "event_type": event_type})
+                    rejected.respond.assert_called_once_with(404, {"error": "not found"})
+                    diagnostic = json.loads(logs.records[0].getMessage().split("details=", 1)[1])
+                    self.assertEqual(diagnostic["reason_code"], reason)
+                    self.assertEqual((diagnostic["adv_part_id"], diagnostic["event_type"]),
+                                     (adv_part_id, event_type))
+                    self.assertNotIn("private-session", logs.output[0])
 
             with (mock.patch.object(app, "signed_protocol_address", return_value=True),
                   mock.patch.object(app.ThreadingHTTPServer, "__init__", return_value=None),
@@ -307,6 +350,15 @@ class MainServerTests(unittest.TestCase):
                 self.assertNotIn("cipher", logs.output[0])
                 self.assertNotIn("signature", logs.output[0])
 
+        with (mock.patch.object(service, "supported_character", return_value=None),
+              self.assertLogs(level="WARNING") as logs):
+            handler = self.signed_request(server, service.ADV_PART_PATH, payload)
+        handler.respond.assert_called_once_with(409, {"error": "tutorial state unavailable"})
+        details = json.loads(logs.records[0].getMessage().split("details=", 1)[1])
+        self.assertEqual(details["reason_code"], "save_missing_or_tutorial_state_unsupported")
+        self.assertEqual((details["adv_part_id"], details["area_id"]), (1, -1))
+        self.assertNotIn("private-", logs.output[0])
+
         with (mock.patch.object(service, "supported_character",
                                 side_effect=sqlite3.OperationalError("private-sql-parameters")),
               self.assertLogs(level="WARNING") as logs):
@@ -315,6 +367,29 @@ class MainServerTests(unittest.TestCase):
         details = json.loads(logs.records[0].getMessage().split("details=", 1)[1])
         self.assertEqual(details["exception"]["type"], "OperationalError")
         self.assertNotIn("private-sql-parameters", logs.output[0])
+
+        with tempfile.TemporaryDirectory() as directory:
+            db = str(Path(directory) / "temporary.sqlite")
+            database.initialize_saves(db)
+            try:
+                with database.character_inventory_transaction(db, write=True) as transaction:
+                    transaction.create_starter_save("private-user", 3, 1, 0)
+            except sqlite3.IntegrityError as error:
+                database_error = error
+            else:
+                self.fail("expected SQLite CHECK constraint failure")
+            with (mock.patch.object(service, "supported_character", side_effect=database_error),
+                  self.assertLogs(level="WARNING") as logs):
+                handler = self.signed_request(server, service.ADV_PART_PATH, payload)
+            handler.respond.assert_called_once_with(500, {"error": "service unavailable"})
+            details = json.loads(logs.records[0].getMessage().split("details=", 1)[1])
+            sqlite = details["exception"]["sqlite"]
+            self.assertEqual(sqlite["name"], "SQLITE_CONSTRAINT_CHECK")
+            self.assertIn("selection", sqlite["check"])
+            self.assertNotIn("private-user", logs.output[0])
+            forged = sqlite3.IntegrityError("CHECK constraint failed: private-sql-parameters")
+            forged.sqlite_errorname = "SQLITE_CONSTRAINT_CHECK"
+            self.assertNotIn("check", database.sqlite_diagnostic(forged))
 
     def test_startup_logs_real_phase_order_and_explicit_total_boundary_without_services(self):
         initializers = (

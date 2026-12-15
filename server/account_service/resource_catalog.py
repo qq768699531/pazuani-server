@@ -65,6 +65,7 @@ class ResourceHandler(app.AccountHandler):
         parsed = urlsplit(self.path)
         if parsed.path in self.server.resource_catalog.manifests:
             if parsed.query:
+                self.error_reason = "resource_query_not_allowed"
                 self.respond(400, {"error": "invalid request"})
                 return
             if self.loopback_access(allow_adb_reverse=True):
@@ -73,6 +74,7 @@ class ResourceHandler(app.AccountHandler):
             self.send_resource(self.server.resource_catalog.manifests[parsed.path], "text/plain; charset=utf-8")
         elif parsed.path in self.server.resource_catalog.files:
             if parsed.query:
+                self.error_reason = "resource_query_not_allowed"
                 self.respond(400, {"error": "invalid request"})
                 return
             if self.loopback_access(allow_adb_reverse=True):
