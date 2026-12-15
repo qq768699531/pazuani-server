@@ -821,9 +821,7 @@ class AccountHandler(BaseHTTPRequestHandler):
             elif self.path in (service.MY_PAGE_PATH, service.MY_FRIENDS_PATH,
                                service.EQUIP_DATA_PATH, service.CHARA_BOOST_PATH,
                                service.CHARA_LEVEL_PATH, service.ADV_PART_PATH):
-                character_id = (service.tutorial_character(self.server.db, payload)
-                                if self.path == service.ADV_PART_PATH
-                                else service.supported_character(self.server.db, payload))
+                character_id = service.supported_character(self.server.db, payload)
                 if character_id is None:
                     if self.path == service.MY_PAGE_PATH:
                         reason = ("save_missing" if not database.save_exists(
@@ -944,6 +942,11 @@ class AccountHandler(BaseHTTPRequestHandler):
         except character_inventory.FormationUnavailable as error:
             log_formation_error(error)
             self.respond(409, {"error": "character inventory unavailable"})
+        except tutorial_catalog.StoryUnavailable as error:
+            logging.warning("Tutorial story unavailable reason=story_mapping_missing "
+                            "selection=%d adv_part_id=%d area_id=%d",
+                            error.selection, error.adv_part_id, error.area_id)
+            self.respond(503, {"error": "tutorial story mapping unavailable"})
         except LookupError:
             logging.warning("Required character or tutorial definition unavailable")
             self.respond(503, {"error": "character or tutorial definition unavailable"})
