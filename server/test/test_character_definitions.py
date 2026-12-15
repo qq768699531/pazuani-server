@@ -19,10 +19,12 @@ import character_inventory
 import commander_state
 import home_state
 import database
+import gacha
 import numeric_rules
 import recovery
 import service
 import tutorial_catalog
+import tutorial_fixture
 import wire_protocol
 
 
@@ -91,6 +93,99 @@ def tutorial_rows():
                      "end_event_id": 31 + selection, "home_event_id": 41 + selection,
                      "area_id": -1, "advPartId": 6},
     }]} for selection, character_id in enumerate((41, 73, 89))]
+
+
+class LegacyCharacterProjectionTests(unittest.TestCase):
+    def setUp(self):
+        row = definition(1, 1, 1)
+        row["param"]["em_spat"]["em_spatname"] = "Special one"
+        row["param"]["em_cnat"]["em_cnatname"] = "Skill one"
+        row["param"]["em_cnat2"]["em_cnatname"] = "Skill two"
+        self.catalog = parse_rows([row, definition(2, 2, 2)])
+        self.character = tutorial_fixture.build_tutorial_battle(1)["friendChara"]
+        self.character.update({"serial_no": 0, "exp": 13, "lv": 7, "favorites": 1,
+                               "grace": [{"id": 8}], "skill": [{"id": 9}]})
+        self.character["param"]["em_hpmini"] = 321
+        self.transaction = mock.Mock()
+        self.transaction.save_exists.return_value = True
+        self.transaction.selected_formation.return_value = (0,)
+
+    def read(self, character=None, catalog=None, row_id=1, serial_no=0):
+        stored = self.character if character is None else character
+        data = json.dumps(stored)
+        self.transaction.formation_data.return_value = [(0, 0, row_id, serial_no, data)]
+        self.transaction.character_stock.return_value = [(data, row_id, serial_no)]
+        with mock.patch.object(database, "character_inventory_transaction") as context:
+            context.return_value.__enter__.return_value = self.transaction
+            equipment = character_inventory.equip_data(mock.sentinel.db, "user", catalog)
+            stock = character_inventory.stock(mock.sentinel.db, "user", catalog)
+        return equipment["equipData"]["tbl_list"][0]["charaList"][0], stock["stock_array"][0]
+
+    def test_exact_missing_skills_are_projected_consistently_without_changing_saved_data(self):
+        original = copy.deepcopy(self.character)
+        self.assertEqual([issue["field"] for issue in character_inventory._clone_issues(original)],
+                         ["param.em_spat", "param.em_cnat", "param.em_cnat2"])
+        formation, stock = self.read(catalog=self.catalog)
+        self.assertEqual(formation, stock)
+        self.assertEqual(self.character, original)
+        for key in ("em_spat", *definitions.SKILLS):
+            self.assertEqual(formation["param"][key], self.catalog[1]["param"][key])
+        for key, value in original.items():
+            if key != "param":
+                self.assertEqual(formation[key], value)
+        for key, value in original["param"].items():
+            self.assertEqual(formation["param"][key], value)
+        self.assertEqual(formation["param"]["em_spat"]["em_spatname"], "Special one")
+        self.assertEqual(formation["param"]["em_cnat"]["em_cnatname"], "Skill one")
+        self.assertEqual(self.read(catalog=self.catalog)[0], formation)
+        self.assertEqual(self.read(character=formation, catalog=self.catalog)[0], formation)
+        self.transaction.add_character.assert_not_called()
+        self.transaction.commit.assert_not_called()
+
+    def test_missing_or_conflicting_definition_and_identity_remain_explicit_failures(self):
+        for case in ("none", "wrong_id", "row_id", "serial", "model", "rarity", "wrong_type"):
+            character = copy.deepcopy(self.character)
+            catalog = self.catalog
+            row_id, serial_no = 1, 0
+            if case == "none":
+                catalog = None
+            elif case == "wrong_id":
+                catalog = {2: self.catalog[2]}
+            elif case == "row_id":
+                row_id = 2
+            elif case == "serial":
+                serial_no = 9
+            elif case == "model":
+                character["param"]["model_id"] = 2
+            elif case == "rarity":
+                character["param"]["rarity_id"] = 999
+            else:
+                character["param"]["em_spat"] = None
+            with self.subTest(case=case), self.assertRaises(character_inventory.FormationUnavailable) as caught:
+                self.read(character, catalog, row_id, serial_no)
+            self.assertEqual(caught.exception.reason, "formation_character_not_cloneable")
+            self.assertTrue(caught.exception.diagnostics["issues"])
+
+    def test_existing_skill_snapshot_is_resolved_against_current_character_definition(self):
+        complete = definitions.stock_character(self.catalog, 1)
+        complete["param"]["em_cnat"]["em_cnatname"] = "Outdated"
+        complete["lv"], complete["exp"] = 9, 123
+        original = copy.deepcopy(complete)
+        formation, stock = self.read(complete, self.catalog)
+        self.assertEqual(formation, stock)
+        self.assertEqual(formation["param"]["em_cnat"]["em_cnatname"], "Skill one")
+        self.assertEqual((formation["lv"], formation["exp"]), (9, 123))
+        self.assertEqual(complete, original)
+
+    def test_invalid_skill_reference_cannot_form_a_catalog(self):
+        documents = records([definition(1, 1, 1)])
+        documents[1][0]["skill_ids"]["em_cnat"] = 999
+        with self.assertRaisesRegex(ValueError, "character_id=1 field=em_cnat skill_id=999"):
+            definitions.parse(*documents)
+        documents = records([definition(1, 1, 1)])
+        documents[2][1]["effect_id"] = 998
+        with self.assertRaisesRegex(ValueError, "character_id=1 field=em_cnat skill_id=1 effect_id=998"):
+            definitions.parse(*documents)
 
 
 class CharacterDefinitionTests(unittest.TestCase):
@@ -217,6 +312,46 @@ class TutorialAcquisitionTests(unittest.TestCase):
     def payload(user_id):
         return {"user_id": user_id, "session_id": "test", "device_id": "test",
                 "cam_mode": False, "adv_part_id": 6, "area_id": -1}
+
+    def test_mypage_handler_accepts_legacy_formation_with_matching_catalog(self):
+        self.create("user", 0)
+        saved = character_inventory.stock(self.db, "user")["stock_array"][0]
+        for field in ("em_spat", "em_cnat", "em_cnat2"):
+            del saved["param"][field]
+        encoded = json.dumps(saved)
+        handler = object.__new__(app.AccountHandler)
+        handler.path = service.MY_PAGE_PATH
+        handler.headers = Message()
+        handler.headers["Content-Length"] = "4"
+        handler.headers["Content-Type"] = "application/x-www-form-urlencoded"
+        handler.request_body = b"body"
+        handler.server = SimpleNamespace(db=self.db, original_config=(None, None, None),
+                                         character_catalog=self.characters)
+        handler.signed_protocol_available = mock.Mock(return_value=True)
+        handler.respond = mock.Mock()
+        handler.original_response = mock.Mock()
+        with (mock.patch.object(database.CharacterInventoryTransaction, "formation_data",
+                                return_value=[(0, 0, 41, 0, encoded)]),
+              mock.patch.object(app.wire_protocol, "decode_signed_form", return_value=self.payload("user")),
+              mock.patch.object(service, "response", return_value=b"response") as response,
+              mock.patch.object(home_state.server_clock, "unix_seconds", return_value=100)):
+            handler.signed_protocol_post()
+        handler.respond.assert_not_called()
+        handler.original_response.assert_called_once_with(b"response")
+        self.assertEqual(response.call_args.args[1]["user_status"]["chara_id"], 41)
+        self.assertEqual(character_inventory.stock(self.db, "user")["stock_array"][0]["char_id"], 41)
+
+    def test_legacy_starter_draw_resolves_skills_from_catalog(self):
+        self.create("user", 0)
+        gacha.initialize(self.db)
+        starter = character_inventory.stock(self.db, "user")["stock_array"][0]
+        for field in ("em_spat", "em_cnat", "em_cnat2"):
+            del starter["param"][field]
+        with mock.patch.object(database.GachaTransaction, "first_owned_character",
+                               return_value=(0, json.dumps(starter))):
+            drawn = gacha.draw(self.db, "user", 1, catalog=self.characters)[0]
+        self.assertEqual(drawn["param"]["em_cnat"], self.characters[41]["param"]["em_cnat"])
+        self.assertEqual(drawn["serial_no"], 1)
 
     def test_selection_is_not_identity_and_accounts_are_isolated(self):
         for selection, character_id in enumerate((41, 73, 89)):

@@ -75,7 +75,7 @@ def save_settings(db, user_id, display_name, settings):
             transaction.update_home_settings(user_id, display_name, encoded, existing[2], existing[3])
 
 
-def menu(db, user_id, economy_rules):
+def menu(db, user_id, economy_rules, catalog=None):
     with database.inventory_transaction(db, snapshot=True) as transaction:
         if not transaction.save_exists(user_id):
             return None
@@ -89,7 +89,7 @@ def menu(db, user_id, economy_rules):
         descriptions, buttons = json.loads(descriptions), json.loads(buttons)
         if descriptions != [] or buttons != []:
             raise LookupError("active home event mappings unavailable")
-    party = character_inventory.home_party(db, user_id)
+    party = character_inventory.home_party(db, user_id, catalog)
     if party is None:
         return None
     fields = ("gauge_red_white_limit", "gauge_red_limit", "gauge_orange_limit",
@@ -99,9 +99,9 @@ def menu(db, user_id, economy_rules):
             "dscr": descriptions, "btn": buttons, "pp": party}
 
 
-def mypage(db, user_id, commander_rules, resource_rules, *, now=None):
+def mypage(db, user_id, commander_rules, resource_rules, *, now=None, catalog=None):
     now = server_clock.unix_seconds() if now is None else now
-    equipment = character_inventory.equip_data(db, user_id)
+    equipment = character_inventory.equip_data(db, user_id, catalog)
     if equipment is None:
         return None
     tables = equipment["equipData"]

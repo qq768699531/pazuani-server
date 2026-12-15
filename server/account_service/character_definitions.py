@@ -118,22 +118,28 @@ def parse(rows, parameters, skills, effects, stars, collections):
             raise ValueError("skill definitions must be separate")
         for field, skill_id in character_parameters["skill_ids"].items():
             if not _integer(skill_id) or skill_id not in skills:
-                raise ValueError("character skill association unavailable")
+                raise ValueError(f"character skill association unavailable: character_id={row['id']} "
+                                 f"field={field} skill_id={skill_id!r}")
             skill = skills[skill_id]
             kind = "special" if field == "em_spat" else "skill"
             if (set(skill) != {"id", "kind", "name", "description", "effect_id"}
                     or skill["kind"] != kind or not isinstance(skill["name"], str)
-                    or not isinstance(skill["description"], str)
-                    or not _integer(skill["effect_id"]) or skill["effect_id"] not in effects):
-                raise ValueError("invalid skill definition")
+                    or not isinstance(skill["description"], str)):
+                raise ValueError(f"invalid skill definition: character_id={row['id']} "
+                                 f"field={field} skill_id={skill_id}")
+            if not _integer(skill["effect_id"]) or skill["effect_id"] not in effects:
+                raise ValueError(f"skill effect association unavailable: character_id={row['id']} "
+                                 f"field={field} skill_id={skill_id} effect_id={skill['effect_id']!r}")
             effect = effects[skill["effect_id"]]
             if (set(effect) != {"id", "kind", "param"} or effect["kind"] != kind
                     or not isinstance(effect["param"], dict)):
-                raise ValueError("invalid skill effect definition")
+                raise ValueError(f"invalid skill effect definition: character_id={row['id']} "
+                                 f"field={field} skill_id={skill_id} effect_id={skill['effect_id']}")
             expected_effect = (character_detail.SPECIAL_INTS if kind == "special" else
                                character_detail.SKILL_INTS | character_detail.SKILL_NUMBERS)
             if set(effect["param"]) != expected_effect:
-                raise ValueError("invalid skill effect parameters")
+                raise ValueError(f"invalid skill effect parameters: character_id={row['id']} "
+                                 f"field={field} skill_id={skill_id} effect_id={skill['effect_id']}")
             param[field] = copy.deepcopy(effect["param"])
             if kind == "special":
                 param[field].update({"em_spatname": skill["name"], "em_spatinst": skill["description"]})
