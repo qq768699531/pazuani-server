@@ -29,7 +29,9 @@ class Rules:
 
 
 class RecoveryConflict(Exception):
-    pass
+    def __init__(self, message, *, reason="recovery_conflict"):
+        self.reason = reason
+        super().__init__(message)
 
 
 def load_rules(environ):
@@ -49,7 +51,9 @@ def initialize(db):
 
 def _advance(value, anchor, maximum, interval, now):
     if not 0 <= value <= maximum or now < anchor:
-        raise RecoveryConflict("invalid recovery state or clock")
+        raise RecoveryConflict(
+            "invalid recovery state or clock",
+            reason="recovery_balance_invalid" if not 0 <= value <= maximum else "recovery_clock_invalid")
     if value == maximum:
         return value, anchor
     gained = (now - anchor) // interval
@@ -136,7 +140,8 @@ def update_in_transaction(transaction, user_id, rules, *, resource=None, amount=
         stamina, stamina_anchor, bp, bp_anchor = rules.stamina_max, now, row[0], now
     else:
         if existing[4:] != policy:
-            raise RecoveryConflict("recovery rules changed for existing save")
+            raise RecoveryConflict("recovery rules changed for existing save",
+                                   reason="recovery_policy_mismatch")
         stamina, stamina_anchor = _advance(
             existing[0], existing[1], rules.stamina_max, rules.stamina_interval, now)
         bp, bp_anchor = _advance(

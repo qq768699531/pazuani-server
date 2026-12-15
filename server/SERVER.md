@@ -22,6 +22,8 @@
 
 连接设备或配置转发本身不会产生服务请求日志。打开游戏并触发访问后，窗口中出现 `HTTP` 日志才表示服务收到了请求；日志中的状态码反映处理结果，但不能证明请求来自哪个设备。若没有请求日志，请检查目标设备状态、转发及游戏是否请求设备端 `53164`；若有错误状态码，请结合日志排查。普通请求日志保留完整请求目标及查询字符串，仅将控制字符作 JSON 转义；查询可能含凭据或个人信息，必须限制访问，不要直接分享原始日志。请求头和正文仍需单独启用完整诊断。
 
+`request_mypage.php` 返回 409 时，查看相邻的 `MY_PAGE unavailable reason=...` 日志：`save_missing` / `tutorial_state_unsupported` 表示存档或教程状态不满足入口条件；`formation_*` / `selected_formation_missing` 表示持久编队或库存关联无效；`commander_progress_requires_migration` / `recovery_state_requires_migration` / `wallet_missing` 表示首页持久数据缺失；`recovery_policy_mismatch`、`recovery_balance_invalid`、`recovery_clock_invalid` 分别表示保存规则、余额或时钟冲突；`client_integer_range_exceeded` 表示数值无法由客户端整数表示。这些固定原因码不包含账号、余额或凭据。先确认运行代码版本并核实原因，不要删除存档、补发角色或免费补满资源；缺失的旧档状态只可按已核实的完整快照显式导入。
+
 Web 跨源部署时，通过 `PAZUANI_GAME_ORIGINS` 指定逗号分隔的游戏来源，精确到协议、域名和端口；仅允许 HTTPS 或回环 HTTP。服务无内置 TLS 或登录限流，非回环部署必须使用提供 HTTPS 和登录限流的反向代理，并阻止外部直接访问后端端口。原版协议的受限兼容模式只能用于受信任的本机环境，不可通过代理暴露。
 
 独立看门狗使用 watchdog 监测服务代码、数据库语句和新闻页面，变更经防抖及 Python 语法检查后先停旧进程再启动新进程；看门狗本身、监听地址定义和测试文件不触发重载，修改监听地址定义后须重启看门狗。语法错误等异常会直接显示并使看门狗退出，子进程也会停止，修正后需重新启动。`runtime\private\service-watcher.stop` 标记会让看门狗停止服务并退出；停止成功后才删除标记。若存在残留停止标记，先确认服务已停止，再手动删除该标记。异常退出或启动失败不会循环重试；看门狗退出时其子进程也会被终止。系统重启后须自行再次启动。

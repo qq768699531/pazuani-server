@@ -14,14 +14,20 @@ import server_clock
 MAX_INT = 2 ** 31 - 1
 
 
+class HomeUnavailable(LookupError):
+    def __init__(self, reason):
+        self.reason = reason
+        super().__init__(reason)
+
+
 def project(db, user_id, commander_rules, resource_rules, *, now=None):
     with database.commander_transaction(db) as transaction:
         if transaction.commander_experience(user_id) is None:
-            raise LookupError("commander progress requires explicit migration")
+            raise HomeUnavailable("commander_progress_requires_migration")
         progress = commander_state.position(transaction, user_id, commander_rules)
         balance = transaction.wallet_balance(user_id)
         if balance is None:
-            raise LookupError("persisted wallet unavailable")
+            raise HomeUnavailable("wallet_missing")
         rules = commander_state.recovery_rules(progress.level, resource_rules)
         user = {"lv": progress.level, "exp": progress.experience,
                 "ryo": balance[0], "anitama": balance[1], "bp_max": rules.bp_max}
@@ -36,10 +42,10 @@ def project(db, user_id, commander_rules, resource_rules, *, now=None):
             raise OverflowError("home progress exceeds client integer range")
         result = {"user_status": user, "lv_status": level}
         if transaction.read(user_id) is None:
-            raise LookupError("recovery state requires explicit migration")
+            raise HomeUnavailable("recovery_state_requires_migration")
         resources = recovery.update_in_transaction(transaction, user_id, rules, now=now)
         if resources is None:
-            raise LookupError("recovery state unavailable")
+            raise HomeUnavailable("recovery_state_unavailable")
         user.update({
             "stamina": resources["stamina"], "bp": resources["bp"],
             "stm_need_sec": resources["stamina_next"] or rules.stamina_interval,
@@ -102,12 +108,12 @@ def mypage(db, user_id, commander_rules, resource_rules, *, now=None):
     selected = next(table for table in tables["tbl_list"] if table["tbl_id"] == tables["equip_tbl_id"])
     leader = next((character for character in selected["charaList"] if character["char_id"] != -1), None)
     if leader is None:
-        raise LookupError("home formation has no character")
+        raise HomeUnavailable("formation_has_no_character")
     data = project(db, user_id, commander_rules, resource_rules, now=now)
     mail_count = database.unopened_mail_count(db, user_id)
     stock_count = character_inventory.count(db, user_id)
     if mail_count is None or stock_count is None:
-        raise LookupError("home inventory or mail unavailable")
+        raise HomeUnavailable("inventory_or_mail_unavailable")
     data["user_status"].update({
         "chara_id": leader["char_id"],
         "tutorial_step": database.tutorial_progress(db, user_id),

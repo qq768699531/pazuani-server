@@ -952,6 +952,10 @@ class AccountHandler(BaseHTTPRequestHandler):
                                 if self.path == service.ADV_PART_PATH
                                 else service.supported_character(self.server.db, payload))
                 if character_id is None:
+                    if self.path == service.MY_PAGE_PATH:
+                        reason = ("save_missing" if not database.save_exists(
+                            self.server.db, payload["user_id"]) else "tutorial_state_unsupported")
+                        logging.warning("MY_PAGE unavailable reason=%s", reason)
                     self.respond(409, {"error": "tutorial state unavailable"})
                     return
                 if self.path == service.MY_PAGE_PATH:
@@ -960,10 +964,15 @@ class AccountHandler(BaseHTTPRequestHandler):
                             self.server.db, payload["user_id"],
                             numeric_rules.load_commander_progression(),
                             numeric_rules.load_recovery_rules())
-                    except (LookupError, recovery.RecoveryConflict):
+                    except (LookupError, recovery.RecoveryConflict) as error:
+                        reason = (error.reason if isinstance(error, (
+                            home_state.HomeUnavailable, character_inventory.FormationUnavailable,
+                            recovery.RecoveryConflict)) else "home_data_unavailable")
+                        logging.warning("MY_PAGE unavailable reason=%s", reason)
                         self.respond(409, {"error": "persisted home state unavailable"})
                         return
                     except OverflowError:
+                        logging.warning("MY_PAGE unavailable reason=client_integer_range_exceeded")
                         self.respond(409, {"error": "home state exceeds client range"})
                         return
                     except ValueError:
@@ -971,6 +980,7 @@ class AccountHandler(BaseHTTPRequestHandler):
                         self.respond(503, {"error": "invalid home configuration or stored state"})
                         return
                     if data is None:
+                        logging.warning("MY_PAGE unavailable reason=save_unavailable")
                         self.respond(409, {"error": "save unavailable"})
                         return
                 elif self.path == service.MY_FRIENDS_PATH:

@@ -193,13 +193,19 @@ def save_formation(db, user_id, equip_tbl_id, tables):
         return True
 
 
+class FormationUnavailable(LookupError):
+    def __init__(self, reason, message):
+        self.reason = reason
+        super().__init__(message)
+
+
 def equip_data(db, user_id):
     with database.character_inventory_transaction(db, snapshot=True) as transaction:
         if not transaction.save_exists(user_id):
             return None
         selected = transaction.selected_formation(user_id)
         if selected is None:
-            raise LookupError("formation not initialized")
+            raise FormationUnavailable("formation_not_initialized", "formation not initialized")
         rows = transaction.formation_data(user_id)
         tables = []
         for table_id, position, char_id, data in rows:
@@ -207,20 +213,22 @@ def equip_data(db, user_id):
                 tables.append({"tbl_id": table_id, "charaList": []})
             if position is not None:
                 if char_id is not None and data is None:
-                    raise LookupError("formation character missing from inventory")
+                    raise FormationUnavailable(
+                        "formation_inventory_reference_missing", "formation character missing from inventory")
                 character = _empty_slot() if data is None else json.loads(data)
                 param = character.get("param")
                 if (not isinstance(param, dict) or not isinstance(param.get("em_name"), str)
                         or not isinstance(character.get("awake_param"), dict)
                         or any(not isinstance(param.get(key), dict)
                                for key in ("em_spat", "em_cnat", "em_cnat2"))):
-                    raise LookupError("formation character is not cloneable")
+                    raise FormationUnavailable("formation_character_not_cloneable",
+                                               "formation character is not cloneable")
                 tables[-1]["charaList"].append(character)
         if not any(table["tbl_id"] == selected[0] for table in tables):
-            raise LookupError("selected formation missing")
+            raise FormationUnavailable("selected_formation_missing", "selected formation missing")
         for table in tables:
             if len(table["charaList"]) > FORMATION_SLOTS:
-                raise LookupError("formation exceeds client slot count")
+                raise FormationUnavailable("formation_slot_count_exceeded", "formation exceeds client slot count")
             table["charaList"].extend(
                 _empty_slot() for _ in range(FORMATION_SLOTS - len(table["charaList"])))
         return {"equipData": {"equip_tbl_id": selected[0], "tbl_list": tables}}
