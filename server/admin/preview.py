@@ -2,13 +2,26 @@
 
 import hashlib
 import io
+import logging
 import re
 import struct
 from functools import lru_cache
 from pathlib import Path
 
-import UnityPy
-from PIL import Image
+try:
+    import UnityPy
+    from UnityPy.exceptions import TypeTreeError, UnityVersionFallbackError
+    _UNITY_ERRORS = (TypeTreeError, UnityVersionFallbackError)
+except ImportError as error:
+    logging.warning("UnityPy preview dependency unavailable: %s", type(error).__name__)
+    UnityPy = None
+    _UNITY_ERRORS = ()
+
+try:
+    from PIL import Image
+except ImportError as error:
+    logging.warning("Pillow preview dependency unavailable: %s", type(error).__name__)
+    Image = None
 
 import resource_catalog
 
@@ -27,6 +40,17 @@ _SPRITE = re.compile(
     r"      x: ([0-9]+)\r?\n      y: ([0-9]+)\r?\n"
     r"      width: ([0-9]+)\r?\n      height: ([0-9]+)\r?$"
 )
+
+
+class PreviewError(LookupError):
+    def __init__(self, code):
+        super().__init__(code)
+        self.code = code
+
+
+def _require_dependencies(character=False):
+    if Image is None or (character and UnityPy is None):
+        raise PreviewError("dependency_missing")
 
 
 def metadata_path(runtime, resource_root):
@@ -62,7 +86,7 @@ def _header(path, size, modified_ns):
         source.seek(_HEADER_OFFSET)
         header = source.read(29)
     if digest != _METADATA_HASH or hashlib.sha256(header).hexdigest() != _HEADER_HASH:
-        raise ValueError("preview metadata does not match the verified original")
+        raise PreviewError("metadata_mismatch")
     return header
 
 
@@ -106,8 +130,8 @@ def _decode(path, size, modified_ns, header, expected_name):
 def character_image(catalog, character, kind, metadata):
     if kind not in ("portrait", "avatar"):
         raise LookupError("unknown preview")
-    if metadata is None or not Path(metadata).is_file():
-        raise LookupError("preview metadata unavailable")
+    if not catalog.configured:
+        raise PreviewError("resource_root_missing")
     model_id = character["model_id"]
     prefix = "No_" if kind == "portrait" else "S_No_"
     folder = "img_character/texture_char" if kind == "portrait" else "img_character_s/texture_char_s"
@@ -115,11 +139,24 @@ def character_image(catalog, character, kind, metadata):
     resource = f"{resource_catalog.ROOT_PATH}/Android/UI/{folder}/{name}.assetbundle"
     path = catalog.files.get(resource)
     if path is None or not path.is_file():
-        raise LookupError("preview resource unavailable")
+        raise PreviewError("resource_missing")
+    if metadata is None or not Path(metadata).is_file():
+        raise PreviewError("metadata_missing")
+    _require_dependencies(character=True)
     metadata = Path(metadata)
-    metadata_stat, stat = metadata.stat(), path.stat()
-    header = _header(str(metadata), metadata_stat.st_size, metadata_stat.st_mtime_ns)
-    return _decode(str(path), stat.st_size, stat.st_mtime_ns, header, name)
+    try:
+        metadata_stat, stat = metadata.stat(), path.stat()
+        header = _header(str(metadata), metadata_stat.st_size, metadata_stat.st_mtime_ns)
+        return _decode(str(path), stat.st_size, stat.st_mtime_ns, header, name)
+    except PreviewError:
+        raise
+    except ImportError as error:
+        logging.warning("Character preview dependency unavailable: %s", type(error).__name__)
+        raise PreviewError("dependency_missing") from error
+    except (ValueError, OSError, EOFError, struct.error, IndexError, KeyError,
+            TypeError, OverflowError, RuntimeError, *_UNITY_ERRORS) as error:
+        logging.warning("Character preview decoding failed: %s", type(error).__name__)
+        raise PreviewError("decode_failed") from error
 
 
 @lru_cache(maxsize=2)
@@ -172,13 +209,21 @@ def special_icon(root, type_index, attribute):
     if type(attribute) is not int or not -(2 ** 31) <= attribute < 2 ** 31:
         raise ValueError("invalid character attribute")
     if root is None:
-        raise LookupError("special icon resources unavailable")
+        raise PreviewError("atlas_missing")
     root = Path(root)
     prefab = root / "GameObject" / "UI_common_2.prefab"
     atlas = root / "Texture2D" / "UI_common_2.png"
     if not prefab.is_file() or not atlas.is_file():
-        raise LookupError("special icon resources unavailable")
-    prefab_stat, atlas_stat = prefab.stat(), atlas.stat()
-    original = _icons(str(root), prefab_stat.st_size, prefab_stat.st_mtime_ns,
-                      atlas_stat.st_size, atlas_stat.st_mtime_ns)[type_index]
-    return _tint(original, attribute)
+        raise PreviewError("atlas_missing")
+    _require_dependencies()
+    try:
+        prefab_stat, atlas_stat = prefab.stat(), atlas.stat()
+        original = _icons(str(root), prefab_stat.st_size, prefab_stat.st_mtime_ns,
+                          atlas_stat.st_size, atlas_stat.st_mtime_ns)[type_index]
+        return _tint(original, attribute)
+    except ImportError as error:
+        logging.warning("Special icon dependency unavailable: %s", type(error).__name__)
+        raise PreviewError("dependency_missing") from error
+    except (ValueError, OSError, EOFError, IndexError, KeyError, TypeError, OverflowError, RuntimeError) as error:
+        logging.warning("Special icon decoding failed: %s", type(error).__name__)
+        raise PreviewError("atlas_invalid") from error

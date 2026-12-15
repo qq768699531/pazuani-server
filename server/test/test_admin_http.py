@@ -41,7 +41,7 @@ class AdminHttpTests(unittest.TestCase):
         self.server = SimpleNamespace(
             db=str(path), server_address=("0.0.0.0", 53184), admin_lan_host="192.168.1.2",
             admin_lock=threading.Lock(), preview_lock=threading.Lock(), character_catalog=character_definitions.load(path),
-            resource_catalog=SimpleNamespace(files={}, manifests={}), preview_metadata=None, preview_atlas_root=None,
+            resource_catalog=SimpleNamespace(configured=False, files={}, manifests={}), preview_metadata=None, preview_atlas_root=None,
         )
 
     def request(self, method, path, body=b"", host="192.168.1.2:53184",
@@ -117,14 +117,18 @@ class AdminHttpTests(unittest.TestCase):
         self.assertEqual(self.request("POST", "/admin/api/characters", body,
                          origin="http://192.168.1.2:53184")[0], 400)
         self.assertEqual(character_definitions.load(self.server.db)[1]["name"], before)
-        self.assertEqual(self.request("GET", "/admin/api/characters/1/portrait")[0], 404)
+        code, raw, _ = self.request("GET", "/admin/api/characters/1/portrait")
+        self.assertEqual(code, 404)
+        self.assertEqual(json.loads(raw)["reason_code"], "resource_root_missing")
         self.assertEqual(self.request("GET", "/admin/api/characters/999999/portrait")[0], 404)
         self.assertEqual(self.request("GET", "/admin/../../private")[0], 404)
         with mock.patch.object(admin_preview, "character_image", return_value=b"PNG") as image:
             code, data, _ = self.request("GET", "/admin/api/characters/1/avatar")
         self.assertEqual((code, data), (200, b"PNG"))
         self.assertEqual(image.call_args.args[1]["model_id"], 1)
-        self.assertEqual(self.request("GET", "/admin/api/special-types/0/icon?attribute=2")[0], 404)
+        code, raw, _ = self.request("GET", "/admin/api/special-types/0/icon?attribute=2")
+        self.assertEqual(code, 404)
+        self.assertEqual(json.loads(raw)["reason_code"], "atlas_missing")
         self.assertEqual(self.request("GET", "/admin/api/special-types/0/icon?attribute=2&extra=1")[0], 400)
         with mock.patch.object(admin_preview, "special_icon", return_value=b"ICON") as image:
             code, data, _ = self.request("GET", "/admin/api/special-types/19/icon?attribute=4")

@@ -17,6 +17,7 @@ EVENT_NAME = re.compile(
 
 class ResourceCatalog:
     def __init__(self, source_root=None, lists=None):
+        self.configured = source_root is not None and lists is not None
         if source_root is None and lists is None:
             self.files = {}
             self.manifests = {}

@@ -107,7 +107,9 @@ class AdminHandler:
         self.close_connection = True
 
     def _admin_failure(self, error):
-        if isinstance(error, LookupError):
+        if isinstance(error, admin_preview.PreviewError):
+            self.respond(404, {"error": "preview unavailable", "reason_code": error.code})
+        elif isinstance(error, LookupError):
             self.respond(404, {"error": str(error)})
         elif isinstance(error, UnicodeError):
             self.respond(400, {"error": "request must be valid UTF-8"})
