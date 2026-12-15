@@ -30,6 +30,8 @@
 
 目录式角色定义成功加载后还输出 `phase=character_catalog_detail` 汇总：`files` 是 JSON 文件数，`file_read_seconds` 是文件读取累计耗时，`json_decode_seconds` 是 JSON 解析累计耗时，二者均包含在 `read_records_seconds` 中；`validation_seconds` 是其后的目录校验与展开耗时。这些细项包含在 `character_definitions` 内，不应与其相加。
 
+角色引用已知的内置占位技能时，启动日志会提示受影响的角色数；这些技能和映射不是原版数据。该检查仅识别已知占位文本，不验证其余技能是否为原版。
+
 在 `server` 目录运行 `python -m unittest discover -s test -t . -v` 可执行服务端测试。
 
 角色、教程映射和可选赠礼定义的配置入口及已知限制见[架构说明](../docs/ARCHITECTURE.md)。

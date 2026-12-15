@@ -200,6 +200,21 @@ def load(path):
     records = read_records(path, timings=timings)
     read_finished = time.perf_counter()
     catalog = parse(*records)
+    placeholders = {
+        row["id"] for row in records[2]
+        if (row["kind"], row["name"], row["description"]) in {
+            ("special", "Default special", "Default special attack."),
+            ("skill", "Default skill", "Default skill."),
+        }
+    }
+    affected = sum(
+        any(skill_id in placeholders for skill_id in row["skill_ids"].values())
+        for row in records[1]
+    )
+    if affected:
+        logging.warning("Character catalog contains known provisional skill placeholders: "
+                        "characters=%d; these are not original skills or mappings. "
+                        "Other entries are not verified by this check.", affected)
     logging.info("启动耗时 phase=character_catalog_detail files=%d file_read_seconds=%.3f "
                  "json_decode_seconds=%.3f read_records_seconds=%.3f validation_seconds=%.3f",
                  timings["files"], timings["file_read"], timings["json_decode"],

@@ -237,6 +237,22 @@ class LegacyCharacterProjectionTests(unittest.TestCase):
 
 
 class ProvisionalCharacterCatalogTests(unittest.TestCase):
+    def test_load_reports_referenced_known_placeholders_without_claiming_other_entries(self):
+        documents = list(records([definition(), definition(73, 28, 1)]))
+        documents[2][0].update(name="Default special", description="Default special attack.")
+        with (mock.patch.object(definitions, "read_records", return_value=documents),
+              self.assertLogs(level="WARNING") as logs):
+            catalog = definitions.load("catalog")
+        self.assertEqual(len(catalog), 2)
+        self.assertIn("characters=1", logs.output[0])
+        self.assertIn("not original skills or mappings", logs.output[0])
+        self.assertIn("Other entries are not verified", logs.output[0])
+
+        documents[1][0]["skill_ids"]["em_spat"] = documents[1][1]["skill_ids"]["em_spat"]
+        with (mock.patch.object(definitions, "read_records", return_value=documents),
+              self.assertNoLogs(level="WARNING")):
+            definitions.load("catalog")
+
     def test_launcher_loads_bundled_defaults_or_explicit_catalog_without_starting_a_server(self):
         explicit = catalog()
         for configured in (None, "explicit-definitions"):
