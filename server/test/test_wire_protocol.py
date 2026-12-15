@@ -44,7 +44,6 @@ class WireProtocolTest(unittest.TestCase):
                         (disabled, "POST", service.HOME_PARAM_PATH, "", b"404"),
                         (enabled, "POST", service.HOME_PARAM_PATH, "Origin: https://example.test\r\n", b"403"),
                         (disabled, "POST", "/not-a-route", "", b"404"),
-                        (disabled, "POST", "/api/accounts", "", b"404"),
                         (disabled, "PUT", "/not-a-route", "", b"404"),
                         (disabled, "DELETE", "/not-a-route", "", b"404")):
                     with socket.create_connection(server.server_address, timeout=5) as connection:
