@@ -336,6 +336,18 @@ class ProvisionalCharacterCatalogTests(unittest.TestCase):
 
 
 class CharacterDefinitionTests(unittest.TestCase):
+    def test_character_list_uses_character_id_not_collection_or_model_id(self):
+        characters = parse_rows([definition(41, 17, 3), definition(73, 28, 1)])
+        self.assertEqual(service.character_list({"chara_id_list": "[73,41,73]"}, characters), {
+            "nameList": ["Test character"] * 3,
+            "modelIdList": [28, 17, 28],
+            "rarityList": [2, 2, 2],
+        })
+        for identifier in (1, 3, 17, 28):
+            with self.subTest(identifier=identifier), self.assertRaisesRegex(
+                    LookupError, f"chara_id={identifier}$"):
+                service.character_list({"chara_id_list": json.dumps([identifier])}, characters)
+
     def test_shared_skill_references_stay_independent_from_records_and_other_characters(self):
         documents = records([definition(), definition(73, 28, 1)])
         shared = documents[1][0]["skill_ids"]

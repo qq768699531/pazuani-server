@@ -59,7 +59,8 @@ def error_diagnostic(error, tb):
     literal = local and message in last.tb_frame.f_code.co_consts
     numeric = local and re.fullmatch(
         r"(?:tutorial selection mapping unavailable: selection|"
-        r"complete character definition unavailable: character_id)=-?[0-9]+", message)
+        r"complete character definition unavailable: character_id|"
+        r"character catalog lookup unavailable: chara_id)=-?[0-9]+", message)
     if isinstance(error, tutorial_catalog.StoryUnavailable):
         message = "tutorial story mapping unavailable"
     elif not literal and not numeric:
@@ -849,10 +850,18 @@ class AccountHandler(BaseHTTPRequestHandler):
                 try:
                     data = service.character_list(payload, self.server.character_catalog,
                                                   self.server.character_placeholder_defaults)
+                except KeyError as error:
+                    self.error_reason = "character_catalog_response_field_missing"
+                    if len(error.args) == 1 and error.args[0] in ("name", "model_id", "rarity"):
+                        self.error_reason += "_" + error.args[0]
+                    self.respond(404, {"error": "character data unavailable"})
+                    return
                 except LookupError:
+                    self.error_reason = "requested_character_id_not_in_catalog"
                     self.respond(404, {"error": "character data unavailable"})
                     return
                 if data is None:
+                    self.error_reason = "character_catalog_not_configured"
                     self.respond(503, {"error": "character catalog not configured"})
                     return
             elif self.path == service.HOME_PARAM_PATH:

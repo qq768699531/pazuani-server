@@ -210,9 +210,9 @@ def character_list(payload, catalog, allow_sample_defaults=False):
         raise ValueError("invalid character identifiers")
     if catalog is None:
         return None
-    missing = any(item not in catalog for item in identifiers)
-    if missing:
-        raise LookupError("character data unavailable")
+    for item in identifiers:
+        if item not in catalog:
+            raise LookupError(f"character catalog lookup unavailable: chara_id={item}")
     rows = [catalog[item] for item in identifiers]
     return {
         "nameList": [row["name"] for row in rows],

@@ -164,6 +164,74 @@ class MainServerTests(unittest.TestCase):
                         server.db, payload["user_id"], server.character_catalog)["stock_array"]
                     self.assertEqual([row["char_id"] for row in stock], [character_id])
                     self.assertEqual(stock[0]["param"], server.character_catalog[character_id]["param"])
+                    if selection == 0:
+                        query = {**payload, "session_id": "private-session",
+                                 "device_id": "private-device", "chara_id_list": "[3,1,2,3]"}
+                        result = self.signed_request(server, service.CHARACTER_LIST_PATH, query)
+                        result.respond.assert_not_called()
+                        encoded = result.original_response.call_args.args[0]
+                        decoded = wire_protocol.transform(base64.b64decode(encoded),
+                                                          server.original_config[0]).decode()
+                        rows = [server.character_catalog[item] for item in (3, 1, 2, 3)]
+                        self.assertEqual(json.loads(decoded.split("\n", 2)[2]), {
+                            "nameList": [row["name"] for row in rows],
+                            "modelIdList": [3, 1, 2, 3],
+                            "rarityList": [row["rarity"] for row in rows],
+                        })
+                        self.assertEqual(character_inventory.count(server.db, payload["user_id"]), {"num": 1})
+                        self.assertNotIn(2147483647, server.character_catalog)
+                        with self.assertLogs(level="WARNING") as logs:
+                            missing = self.signed_request(server, service.CHARACTER_LIST_PATH, {
+                                **query, "chara_id_list": "[1,2147483647,2]"})
+                        missing.respond.assert_called_once_with(404, {"error": "character data unavailable"})
+                        details = json.loads(logs.records[0].getMessage().split("details=", 1)[1])
+                        self.assertEqual(details["reason_code"], "requested_character_id_not_in_catalog")
+                        self.assertEqual(details["exception"]["type"], "LookupError")
+                        self.assertEqual(details["exception"]["message"],
+                                         "character catalog lookup unavailable: chara_id=2147483647")
+                        self.assertNotIn("private-session", logs.output[0])
+                        self.assertNotIn("private-device", logs.output[0])
+                        self.assertNotIn("[1,2147483647,2]", logs.output[0])
+                        with self.assertLogs(level="WARNING") as logs:
+                            missing = self.signed_request(server, service.CHARACTER_LIST_PATH, {
+                                **query, "chara_id_list": "[-2147483648]"})
+                        missing.respond.assert_called_once_with(404, {"error": "character data unavailable"})
+                        details = json.loads(logs.records[0].getMessage().split("details=", 1)[1])
+                        self.assertEqual(details["exception"]["message"],
+                                         "character catalog lookup unavailable: chara_id=-2147483648")
+                        for invalid in ("not json", "[true]", "[2147483648]", "{}", "[1.5]", None):
+                            with self.subTest(invalid=invalid):
+                                rejected = self.signed_request(server, service.CHARACTER_LIST_PATH, {
+                                    **query, "chara_id_list": invalid})
+                                rejected.respond.assert_called_once_with(400, {"error": "invalid request"})
+                        empty = self.signed_request(server, service.CHARACTER_LIST_PATH, {
+                            **query, "chara_id_list": "[]"})
+                        empty.respond.assert_not_called()
+                        encoded = empty.original_response.call_args.args[0]
+                        decoded = wire_protocol.transform(base64.b64decode(encoded),
+                                                          server.original_config[0]).decode()
+                        self.assertEqual(json.loads(decoded.split("\n", 2)[2]), {
+                            "nameList": [], "modelIdList": [], "rarityList": []})
+                        saved_catalog = server.character_catalog
+                        server.character_catalog = None
+                        with self.assertLogs(level="WARNING") as logs:
+                            unavailable = self.signed_request(server, service.CHARACTER_LIST_PATH, query)
+                        server.character_catalog = saved_catalog
+                        unavailable.respond.assert_called_once_with(503, {
+                            "error": "character catalog not configured"})
+                        details = json.loads(logs.records[0].getMessage().split("details=", 1)[1])
+                        self.assertEqual(details["reason_code"], "character_catalog_not_configured")
+                        saved_catalog = server.character_catalog
+                        server.character_catalog = {1: {"name": "incomplete"}}
+                        with self.assertLogs(level="WARNING") as logs:
+                            incomplete = self.signed_request(server, service.CHARACTER_LIST_PATH, {
+                                **query, "chara_id_list": "[1]"})
+                        server.character_catalog = saved_catalog
+                        incomplete.respond.assert_called_once_with(404, {"error": "character data unavailable"})
+                        details = json.loads(logs.records[0].getMessage().split("details=", 1)[1])
+                        self.assertEqual(details["reason_code"],
+                                         "character_catalog_response_field_missing_model_id")
+                        self.assertEqual(details["exception"]["type"], "KeyError")
                     equipment = character_inventory.equip_data(
                         server.db, payload["user_id"], server.character_catalog)["equipData"]
                     self.assertEqual([row["char_id"] for row in equipment["tbl_list"][0]["charaList"]],
