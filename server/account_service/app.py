@@ -1,7 +1,6 @@
 """独立游戏服务及客户端协议入口。"""
 
 import base64
-import hashlib
 import ipaddress
 import json
 import logging
@@ -17,12 +16,10 @@ from urllib.parse import urlsplit
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-import accounts
 import character_detail_simulation
 import character_formation_protocol
 import character_inventory
 import character_collection
-import device_identity
 import evolution_inventory
 import gacha
 import home_state
@@ -43,8 +40,6 @@ import wire_protocol
 
 
 MAX_BODY = 4096
-USERNAME = re.compile(r"[A-Za-z0-9_]{3,32}\Z", re.ASCII)
-TOKEN = re.compile(r"[A-Za-z0-9_-]{43}\Z", re.ASCII)
 
 
 def signed_protocol_address(address):
@@ -59,15 +54,12 @@ def log_formation_error(error):
 class AccountServer(ThreadingHTTPServer):
     daemon_threads = True
 
-    def __init__(self, address, db, origins=(), original_config=None,
-                 device_identity_enabled=False, signed_protocol_enabled=False,
+    def __init__(self, address, db, original_config=None, signed_protocol_enabled=False,
                  character_catalog=None, character_placeholder_defaults=False, story_gift_catalog=None,
                  restaurant_sample_rules=False, character_inventory_enabled=False,
                  recovery_rules=None, tutorial_definitions=None):
         self.db = db
-        self.origins = tuple(origins)
         self.original_config = original_config
-        self.device_identity_enabled = device_identity_enabled
         self.signed_protocol_enabled = signed_protocol_enabled
         self.character_catalog = character_catalog
         self.tutorial_definitions = (tutorial_definitions if tutorial_definitions is not None else
@@ -80,8 +72,6 @@ class AccountServer(ThreadingHTTPServer):
         self.story_gift_catalog = story_gift_catalog if story_gift_catalog is not None else {}
         self.diagnostic_stream = None
         self.collection_override_user = None
-        if device_identity_enabled and not ipaddress.ip_address(address[0]).is_loopback:
-            raise ValueError("device identity requires a loopback listener")
         if signed_protocol_enabled and not signed_protocol_address(address):
             raise ValueError("signed protocol mode requires 127.0.0.1:53164 or 127.0.0.1:53165")
         if character_placeholder_defaults and not signed_protocol_enabled:
@@ -117,9 +107,6 @@ class AccountServer(ThreadingHTTPServer):
             if (not path.is_file() or Path(__file__).resolve().parents[1] in path.parents
                     or ((repository / ".git").exists() and repository in path.parents)):
                 raise ValueError("diagnostic log must be an existing file outside the repository")
-        accounts.initialize_db(db)
-        if device_identity_enabled:
-            device_identity.initialize_db(db)
         if signed_protocol_enabled:
             database.initialize_saves(db)
             character_inventory.initialize(db)
@@ -212,11 +199,6 @@ class AccountHandler(BaseHTTPRequestHandler):
         self.send_header("Content-Length", str(len(body)))
         self.send_header("Cache-Control", "no-store")
         self.send_header("X-Content-Type-Options", "nosniff")
-        headers = getattr(self, "headers", None)
-        origin = headers.get("Origin") if headers is not None else None
-        if origin in self.server.origins:
-            self.send_header("Access-Control-Allow-Origin", origin)
-            self.send_header("Vary", "Origin")
         self.send_header("Connection", "close")
         self.end_headers()
         if body:
@@ -225,46 +207,6 @@ class AccountHandler(BaseHTTPRequestHandler):
 
     def send_error(self, code, message=None, explain=None):
         self.respond(code, {"error": "invalid request"})
-
-    def json_body(self):
-        lengths = self.headers.get_all("Content-Length", [])
-        if (self.headers.get_all("Transfer-Encoding") or len(lengths) != 1
-                or not re.fullmatch(r"[0-9]{1,10}", lengths[0])):
-            raise ValueError("invalid content length")
-        length = int(lengths[0])
-        if length > MAX_BODY:
-            raise ValueError("request too large")
-        content_types = self.headers.get_all("Content-Type", [])
-        if len(content_types) != 1 or content_types[0].split(";", 1)[0].strip().lower() != "application/json":
-            raise ValueError("JSON content type required")
-        try:
-            body = self.request_body
-            if len(body) != length:
-                raise ValueError
-            data = json.loads(body.decode("utf-8"))
-            if not isinstance(data, dict):
-                raise ValueError
-        except (ValueError, UnicodeError, RecursionError):
-            raise ValueError("invalid JSON") from None
-        return data
-
-    def credentials(self):
-        data = self.json_body()
-        if set(data) != {"username", "password"}:
-            raise ValueError("invalid credentials format")
-        username, password = data["username"], data["password"]
-        if (not isinstance(username, str) or not USERNAME.fullmatch(username)
-                or not isinstance(password, str) or not 8 <= len(password) <= 128):
-            raise ValueError("invalid credentials format")
-        password.encode("utf-8")
-        return username, password
-
-    def bearer(self):
-        values = self.headers.get_all("Authorization", [])
-        if len(values) != 1 or not values[0].startswith("Bearer "):
-            return None
-        token = values[0][7:]
-        return hashlib.sha256(token.encode("ascii")).digest() if TOKEN.fullmatch(token) else None
 
     def receive_body(self):
         lengths = self.headers.get_all("Content-Length", [])
@@ -279,36 +221,7 @@ class AccountHandler(BaseHTTPRequestHandler):
             self.request_handler = "signed_protocol"
             self.signed_protocol_post()
             return
-        if self.path in ("/local/identities", "/local/identities/verify",
-                         "/local/sessions", "/local/sessions/verify",
-                         "/local/sessions/revoke"):
-            self.request_handler = "device_identity"
-            self.device_identity_request()
-            return
-        if self.path not in ("/api/accounts", "/api/sessions", "/api/v1/accounts", "/api/v1/sessions"):
-            self.respond(404, {"error": "not found"})
-            return
-        self.request_handler = "account"
-        try:
-            username, password = self.credentials()
-            if self.path in ("/api/accounts", "/api/v1/accounts"):
-                try:
-                    account = accounts.register(self.server.db, username, password)
-                except sqlite3.IntegrityError:
-                    self.respond(409, {"error": "account already exists"})
-                    return
-                self.respond(201, account)
-            else:
-                session = accounts.authenticate(self.server.db, username, password)
-                if session is None:
-                    self.respond(401, {"error": "invalid credentials"})
-                else:
-                    self.respond(200, session)
-        except (ValueError, UnicodeError):
-            self.respond(400, {"error": "invalid request"})
-        except sqlite3.Error as error:
-            logging.error("Account database error: %s", type(error).__name__)
-            self.respond(500, {"error": "service unavailable"})
+        self.respond(404, {"error": "not found"})
 
     def loopback_access(self, allow_adb_reverse=False):
         hosts = self.headers.get_all("Host", [])
@@ -328,55 +241,6 @@ class AccountHandler(BaseHTTPRequestHandler):
             return None
         except ValueError:
             return 400
-
-    def device_identity_request(self):
-        if not self.server.device_identity_enabled:
-            self.respond(404, {"error": "not found"})
-            return
-        access_error = self.loopback_access()
-        if access_error:
-            self.respond(access_error, {"error": "local access required"})
-            return
-        try:
-            data = self.json_body()
-            if self.path == "/local/identities":
-                if set(data) != {"device_id"}:
-                    raise ValueError
-                digest = device_identity.device_hash(data["device_id"])
-                self.respond(201, device_identity.create(self.server.db, digest))
-            elif self.path in ("/local/identities/verify", "/local/sessions"):
-                tokens = self.headers.get_all("X-Local-Session", [])
-                if set(data) != {"user_id", "device_id"}:
-                    raise ValueError
-                digest = device_identity.device_hash(data["device_id"])
-                token = tokens[0] if len(tokens) == 1 else ""
-                if self.path == "/local/identities/verify":
-                    valid = device_identity.verify(self.server.db, data["user_id"], digest, token)
-                    self.respond(200 if valid else 401, {"valid": valid})
-                else:
-                    session = device_identity.create_session(
-                        self.server.db, data["user_id"], digest, token
-                    )
-                    if session is None:
-                        self.respond(401, {"error": "invalid credentials"})
-                    else:
-                        self.respond(201, {"local_session_id": session})
-            else:
-                tokens = self.headers.get_all("X-Local-Session", [])
-                if set(data) != {"user_id", "device_id", "local_session_id"}:
-                    raise ValueError
-                digest = device_identity.device_hash(data["device_id"])
-                token = tokens[0] if len(tokens) == 1 else ""
-                valid = device_identity.verify_session(
-                    self.server.db, data["user_id"], digest, token, data["local_session_id"],
-                    revoke=self.path == "/local/sessions/revoke"
-                )
-                self.respond(200 if valid else 401, {"valid": valid})
-        except (ValueError, UnicodeError):
-            self.respond(400, {"error": "invalid request"})
-        except sqlite3.Error as error:
-            logging.error("Device identity database error: %s", type(error).__name__)
-            self.respond(500, {"error": "service unavailable"})
 
     def signed_protocol_available(self):
         if not self.server.signed_protocol_enabled:
@@ -432,7 +296,7 @@ class AccountHandler(BaseHTTPRequestHandler):
                 if not all(isinstance(payload.get(name), str)
                            for name in ("verifier", "session_id", "user_id", "device_id")):
                     raise ValueError("invalid test session request")
-                data = {"session_id": service.TEST_SESSION["session_id"]}
+                data = {"session_id": service.TEST_SESSION_ID}
             elif self.path == service.ROOT_FLAG_UPDATE_PATH:
                 data = {}
             elif self.path == service.ASSET_UPDATE_PATH:
@@ -1089,25 +953,6 @@ class AccountHandler(BaseHTTPRequestHandler):
             logging.error("Signed protocol save database error: %s", type(error).__name__)
             self.respond(500, {"error": "service unavailable"})
 
-    def session_request(self, revoke):
-        token_hash = self.bearer()
-        if token_hash is None:
-            self.respond(401, {"error": "invalid session"})
-            return
-        try:
-            if revoke:
-                valid = accounts.revoke_session(self.server.db, token_hash)
-                self.respond(204 if valid else 401, None if valid else {"error": "invalid session"})
-            else:
-                session = accounts.find_session(self.server.db, token_hash)
-                if session is None:
-                    self.respond(401, {"error": "invalid session"})
-                else:
-                    self.respond(200, session)
-        except sqlite3.Error as error:
-            logging.error("Account database error: %s", type(error).__name__)
-            self.respond(500, {"error": "service unavailable"})
-
     def do_GET(self):
         news_response = news.route("GET", self.path)
         if news_response is not None:
@@ -1126,16 +971,6 @@ class AccountHandler(BaseHTTPRequestHandler):
             self.end_headers()
             self.wfile.write(news_response.body)
             self.close_connection = True
-        elif self.path == "/local/test-session":
-            self.request_handler = "device_identity"
-            if not self.server.signed_protocol_enabled:
-                self.respond(404, {"error": "not found"})
-                return
-            access_error = self.loopback_access()
-            if access_error:
-                self.respond(access_error, {"error": "local access required"})
-                return
-            self.respond(200, service.TEST_SESSION)
         elif self.path == service.VERSION_PATH:
             self.request_handler = "version"
             if self.server.original_config is None:
@@ -1147,13 +982,10 @@ class AccountHandler(BaseHTTPRequestHandler):
             if self.signed_protocol_available():
                 self.original_response(service.response(
                     self.server.original_config,
-                    {"session_id": service.TEST_SESSION["session_id"], "oauth_token": ""}
+                    {"session_id": service.TEST_SESSION_ID, "oauth_token": ""}
                 ))
-        elif self.path not in ("/api/session", "/api/v1/session"):
-            self.respond(404, {"error": "not found"})
         else:
-            self.request_handler = "session"
-            self.session_request(False)
+            self.respond(404, {"error": "not found"})
 
     def original_response(self, body):
         self.send_response(200)
@@ -1171,31 +1003,8 @@ class AccountHandler(BaseHTTPRequestHandler):
 
     def do_OPTIONS(self):
         self.request_handler = "cors"
-        origin = self.headers.get("Origin")
-        methods = {
-            "/api/accounts": "POST",
-            "/api/sessions": "POST",
-            "/api/session": "GET, DELETE",
-            "/api/v1/accounts": "POST",
-            "/api/v1/sessions": "POST",
-            "/api/v1/session": "GET, DELETE",
-        }
-        method = methods.get(self.path)
-        if method is None or origin not in self.server.origins:
-            self.respond(403, {"error": "origin not allowed"})
-            return
-        self.send_response(204)
-        self.send_header("Access-Control-Allow-Origin", origin)
-        self.send_header("Access-Control-Allow-Methods", method)
-        self.send_header("Access-Control-Allow-Headers", "Authorization, Content-Type")
-        self.send_header("Vary", "Origin")
-        self.send_header("Content-Length", "0")
-        self.end_headers()
+        self.respond(403, {"error": "origin not allowed"})
 
     def do_DELETE(self):
         self.receive_body()
-        if self.path not in ("/api/session", "/api/v1/session"):
-            self.respond(404, {"error": "not found"})
-        else:
-            self.request_handler = "session"
-            self.session_request(True)
+        self.respond(404, {"error": "not found"})

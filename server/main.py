@@ -14,7 +14,6 @@ import recovery
 import service
 import story_gifts
 from resource_catalog import ResourceCatalog, ResourceHandler
-from config import game_origins
 from server_address import SERVER_URL
 
 
@@ -86,7 +85,7 @@ def main():
     signed_protocol_address = app.signed_protocol_address
     app.signed_protocol_address = lambda address: address == (server_host, port)
     server = app.AccountServer(
-        (server_host, port), str(db), game_origins(os.environ),
+        (server_host, port), str(db),
         original_config=service.load_config(service_config),
         signed_protocol_enabled=True,
         character_catalog=service.load_character_catalog(os.environ.get("PAZUANI_CHARACTER_CATALOG")),

@@ -414,8 +414,8 @@ watcher.main()
 
             try:
                 wait_for_news("ローカル実装")
-                status, _ = request("/api/v1/session")
-                self.assertEqual(status, 401)
+                status, _ = request("/~app03/v63000/request_app_version.php")
+                self.assertEqual(status, 503)
                 status, body = request("/~app03/AssetBundles/v63000/AssetList_android.txt")
                 self.assertEqual(status, 200)
                 self.assertIn(b"UI/sample", body)
@@ -424,7 +424,7 @@ watcher.main()
                 second = subprocess.run(command, cwd=server_dir, env=env, capture_output=True, timeout=10)
                 self.assertNotEqual(second.returncode, 0)
                 self.assertRegex(second.stderr.decode("utf-8", errors="replace"), r"(PermissionError|OSError)")
-                self.assertEqual(request("/api/v1/session")[0], 401)
+                self.assertEqual(request("/~app03/v63000/request_app_version.php")[0], 503)
 
                 app_source = server_dir / "account_service" / "app.py"
                 app_source.write_text(
@@ -445,7 +445,7 @@ watcher.main()
                 )
                 wait_for_news("隔离更新")
                 self.assertGreaterEqual(read_log().count("Server listening"), 3)
-                self.assertEqual(request("/api/v1/session")[0], 401)
+                self.assertEqual(request("/~app03/v63000/request_app_version.php")[0], 503)
 
                 main_source = server_dir / "main.py"
                 main_source.write_text(
@@ -458,7 +458,7 @@ watcher.main()
                         self.fail(f"统一入口重载时看门狗退出: {process.stdout.read()!r}")
                     time.sleep(0.1)
                 self.assertGreaterEqual(read_log().count("Server listening"), 4)
-                self.assertEqual(request("/api/v1/session")[0], 401)
+                self.assertEqual(request("/~app03/v63000/request_app_version.php")[0], 503)
 
                 stop.touch()
                 output, _ = process.communicate(timeout=15)

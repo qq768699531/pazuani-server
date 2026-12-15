@@ -1,42 +1,8 @@
 -- name: _require_save_01
 SELECT 1 FROM player_saves WHERE user_id = ?
 
--- name: initialize_accounts_01
-CREATE TABLE IF NOT EXISTS accounts (
-    id INTEGER PRIMARY KEY,
-    username TEXT NOT NULL UNIQUE,
-    salt BLOB NOT NULL,
-    password_hash BLOB NOT NULL
-);
-CREATE TABLE IF NOT EXISTS sessions (
-    token_hash BLOB PRIMARY KEY,
-    account_id INTEGER NOT NULL,
-    expires_at INTEGER NOT NULL
-);
-
--- name: create_account_01
-INSERT INTO accounts (username, salt, password_hash) VALUES (?, ?, ?)
-
--- name: account_credentials_01
-SELECT id, salt, password_hash FROM accounts WHERE username = ?
-
--- name: create_account_session_01
+-- name: begin_write_transaction
 BEGIN IMMEDIATE
-
--- name: create_account_session_02
-SELECT 1 FROM accounts WHERE id = ?
-
--- name: create_account_session_03
-DELETE FROM sessions WHERE expires_at <= ?
-
--- name: create_account_session_04
-INSERT INTO sessions (token_hash, account_id, expires_at) VALUES (?, ?, ?)
-
--- name: find_account_session_01
-SELECT accounts.id, accounts.username FROM sessions JOIN accounts ON accounts.id = sessions.account_id WHERE sessions.token_hash = ? AND sessions.expires_at > ?
-
--- name: revoke_account_session_01
-DELETE FROM sessions WHERE token_hash = ? AND expires_at > ?
 
 -- name: initialize_preferences_01
 CREATE TABLE IF NOT EXISTS player_preferences (user_id TEXT PRIMARY KEY, awake_picture INTEGER NOT NULL DEFAULT 0, rem_gacha INTEGER NOT NULL DEFAULT 0, rem_gacha_10 INTEGER NOT NULL DEFAULT 0, rem_gacha_boss INTEGER NOT NULL DEFAULT 0, rem_battle INTEGER NOT NULL DEFAULT 0, rem_friend INTEGER NOT NULL DEFAULT 0, rem_help INTEGER NOT NULL DEFAULT 0, rem_evo INTEGER NOT NULL DEFAULT 0)
@@ -55,27 +21,6 @@ CREATE TABLE IF NOT EXISTS player_wallets (user_id TEXT PRIMARY KEY, money INTEG
 
 -- name: read_wallet_balance_01
 SELECT COALESCE(w.money, 0), COALESCE(w.anitama, 0) FROM player_saves s LEFT JOIN player_wallets w ON w.user_id = s.user_id WHERE s.user_id = ?
-
--- name: initialize_device_identities_01
-CREATE TABLE IF NOT EXISTS device_identities (user_id INTEGER PRIMARY KEY AUTOINCREMENT CHECK (user_id <= 2147483647), token_hash BLOB NOT NULL UNIQUE, device_hash BLOB NOT NULL);CREATE TABLE IF NOT EXISTS device_sessions (user_id INTEGER PRIMARY KEY, session_hash BLOB NOT NULL UNIQUE);
-
--- name: create_device_identity_01
-INSERT INTO device_identities (token_hash, device_hash) VALUES (?, ?)
-
--- name: deviceidentitytransaction_device_hash_01
-SELECT device_hash FROM device_identities WHERE user_id = ? AND token_hash = ?
-
--- name: deviceidentitytransaction_session_hash_01
-SELECT session_hash FROM device_sessions WHERE user_id = ?
-
--- name: deviceidentitytransaction_save_session_01
-SELECT 1 FROM device_identities WHERE user_id = ?
-
--- name: deviceidentitytransaction_save_session_02
-INSERT INTO device_sessions (user_id, session_hash) VALUES (?, ?) ON CONFLICT(user_id) DO UPDATE SET session_hash = excluded.session_hash
-
--- name: deviceidentitytransaction_revoke_session_01
-DELETE FROM device_sessions WHERE user_id = ?
 
 -- name: initialize_recovery_01
 CREATE TABLE IF NOT EXISTS player_recovery (user_id TEXT PRIMARY KEY, stamina INTEGER NOT NULL CHECK(stamina >= 0), stamina_anchor INTEGER NOT NULL, bp INTEGER NOT NULL CHECK(bp >= 0), bp_anchor INTEGER NOT NULL, stamina_max INTEGER NOT NULL, stamina_interval INTEGER NOT NULL, bp_max INTEGER NOT NULL, bp_interval INTEGER NOT NULL)

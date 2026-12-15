@@ -79,7 +79,7 @@ ADV_PRESENT_LIST_PATH = "/~app03/v63000/request_adv_part_present_item_list.php"
 ADV_PRESENT_CLAIM_PATH = "/~app03/v63000/request_adv_part_present_item_user_add.php"
 ADV_PLAY_FLAG_PATH = "/~app03/v63000/request_set_adv_part_play_flag.php"
 CHARACTER_LIST_PATH = "/~app03/v63000/request_chara_name_model_id_list.php"
-TEST_SESSION = {"user_id": "1", "session_id": "pazuani-local-session-1"}
+TEST_SESSION_ID = "pazuani-local-session-1"
 # 进度枚举及标题分支来自客户端；状态转换为测试规则。
 TUTORIAL_START = 0
 TUTORIAL_CLEAR = database.TUTORIAL_CLEAR

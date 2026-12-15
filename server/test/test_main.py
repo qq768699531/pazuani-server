@@ -85,9 +85,9 @@ class MainServerTests(unittest.TestCase):
                 server_main.main()
             db = runtime / "resource-candidate-53184.sqlite"
             self.assertTrue(db.is_file())
-            import accounts
-            accounts.register(db, "test-account", "password")
-            self.assertIsNotNone(accounts.authenticate(db, "test-account", "password"))
+            import database
+            database.create_save(db, "signed-user", 42)
+            self.assertTrue(database.save_exists(db, "signed-user"))
             self.assertFalse((runtime / "original-cipher.key").exists())
             self.assertFalse((runtime / "original-signature.key").exists())
 

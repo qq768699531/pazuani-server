@@ -1,13 +1,14 @@
 import http.client
-import json
 import os
 import socket
+import sqlite3
 import subprocess
 import sys
 import tempfile
 import time
 import unittest
 from pathlib import Path
+from contextlib import closing
 
 
 class StartupTest(unittest.TestCase):
@@ -45,9 +46,9 @@ class StartupTest(unittest.TestCase):
                     try:
                         for path, expected in (
                                 ("/news", 200),
-                                ("/api/v1/session", 401),
+                                ("/~app03/v63000/request_app_version.php", 503),
                                 ("/~app03/AssetBundles/v63000/AssetList_android.txt", 404),
-                                ("/~app03/v63000/request_app_version.php", 503)):
+                                ("/unknown", 404)):
                             self.assertEqual(response_status(path), expected)
                         break
                     except ConnectionRefusedError:
@@ -63,7 +64,7 @@ class StartupTest(unittest.TestCase):
                     process.wait(timeout=5)
                 process.stderr.close()
 
-    def test_unified_entry_serves_news_accounts_and_resources_on_one_port(self):
+    def test_unified_entry_serves_news_resources_and_preserves_saves(self):
         with tempfile.TemporaryDirectory() as directory:
             runtime = Path(directory) / "runtime"
             runtime.mkdir()
@@ -91,9 +92,9 @@ class StartupTest(unittest.TestCase):
                         self.fail(f"server exited before listening: {process.stderr.read()!r}")
                     try:
                         connection = http.client.HTTPConnection("127.0.0.1", port, timeout=1)
-                        connection.request("GET", "/api/v1/session")
+                        connection.request("GET", "/news")
                         response = connection.getresponse()
-                        self.assertEqual(response.status, 401)
+                        self.assertEqual(response.status, 200)
                         response.read()
                         connection.close()
                         return process
@@ -129,21 +130,15 @@ class StartupTest(unittest.TestCase):
                 connection.close()
                 self.assertTrue((runtime / f"resource-candidate-{port}.sqlite").is_file())
 
-                payload = json.dumps({"username": "isolated_user", "password": "password123"})
-                connection = http.client.HTTPConnection("127.0.0.1", port, timeout=5)
-                connection.request("POST", "/api/accounts", payload, {"Content-Type": "application/json"})
-                response = connection.getresponse()
-                self.assertEqual(response.status, 201)
-                response.read()
-                connection.close()
+                db = runtime / f"resource-candidate-{port}.sqlite"
+                with closing(sqlite3.connect(db)) as connection, connection:
+                    connection.execute("INSERT INTO player_saves VALUES (?, ?)", ("signed-user", 42))
                 stop_server(process)
                 process = start_server()
-                connection = http.client.HTTPConnection("127.0.0.1", port, timeout=5)
-                connection.request("POST", "/api/accounts", payload, {"Content-Type": "application/json"})
-                response = connection.getresponse()
-                self.assertEqual(response.status, 409)
-                response.read()
-                connection.close()
+                with closing(sqlite3.connect(db)) as connection:
+                    self.assertEqual(connection.execute(
+                        "SELECT character_id FROM player_saves WHERE user_id = ?", ("signed-user",)
+                    ).fetchone(), (42,))
             finally:
                 if process.poll() is None:
                     stop_server(process)

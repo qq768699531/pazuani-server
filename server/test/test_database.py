@@ -5,9 +5,7 @@ import unittest
 from pathlib import Path
 
 import database
-import accounts
 import character_inventory
-import device_identity
 import evolution_inventory
 import gacha
 import mail
@@ -72,8 +70,6 @@ class DatabaseTest(unittest.TestCase):
     def test_schema_has_no_foreign_keys_and_delete_cleans_player_data(self):
         with tempfile.TemporaryDirectory() as directory:
             path = os.path.join(directory, "test.sqlite")
-            accounts.initialize_db(path)
-            device_identity.initialize_db(path)
             fixtures.create_saves(path, [("a", 1), ("b", 2)])
             for module in (character_inventory, evolution_inventory, gacha, mail, preferences,
                            recovery, restaurant, story_gifts, wallet):
