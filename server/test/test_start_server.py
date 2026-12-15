@@ -43,6 +43,9 @@ $global:fakeStarts = 0
 $global:fakeTimeout = ${str(startup_timeout).lower()}
 $global:fakeFollow = $false
 function Get-NetTCPConnection {{
+    [CmdletBinding()]
+    param($State, $LocalPort)
+    if ($LocalPort -ne 53184) {{ throw '服务端口必须固定为 53184' }}
     $global:fakeQueries++
     if ($global:fakeExisting -or (-not $global:fakeTimeout -and $global:fakeQueries -gt 1)) {{
         [pscustomobject]@{{LocalAddress='127.0.0.1'; OwningProcess=200}}
@@ -61,6 +64,12 @@ function Start-Sleep {{}}
 function Start-Process {{
     param($FilePath, $ArgumentList, $WorkingDirectory, $WindowStyle, [switch]$PassThru)
     if ($WindowStyle -ne 'Hidden') {{ throw '监听器窗口未隐藏' }}
+    $global:fakeArguments = @($ArgumentList)
+    if ($global:fakeArguments.Count -ne 2 -or
+            $global:fakeArguments[0] -ne '-u' -or
+            $global:fakeArguments[1] -notmatch 'watchdog_runner\.py') {{
+        throw '看门狗必须以零参数启动'
+    }}
     $global:fakeStarts++
     $process = [pscustomobject]@{{Id=300; HasExited=$false}}
     $process | Add-Member -MemberType ScriptMethod -Name Refresh -Value {{}}
@@ -104,6 +113,7 @@ if (-not $global:fakeExisting) {{
                 self.assertIn(b"FAKE_STOP", result.stdout)
             else:
                 self.assertEqual(result.returncode, 0, result.stderr.decode(errors="replace"))
+                self.assertIn(b"adb reverse tcp:53164 tcp:53184", result.stdout)
 
     def test_existing_server_is_not_started_again(self):
         self.run_launcher(existing=True)
@@ -117,6 +127,17 @@ if (-not $global:fakeExisting) {{
 
     def test_startup_timeout_stops_only_launched_watcher(self):
         self.run_launcher(existing=False, startup_timeout=True)
+
+    def test_port_override_is_rejected(self):
+        with tempfile.TemporaryDirectory() as directory:
+            launcher = Path(directory) / "start_server.ps1"
+            shutil.copyfile(Path(__file__).resolve().parents[1] / "start_server.ps1", launcher)
+            result = subprocess.run(
+                ["powershell.exe", "-NoLogo", "-NoProfile", "-File", str(launcher),
+                 "-Port", "53185"],
+                capture_output=True, timeout=30,
+            )
+            self.assertNotEqual(result.returncode, 0)
 
 
 if __name__ == "__main__":

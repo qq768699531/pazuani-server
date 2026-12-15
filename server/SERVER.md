@@ -16,7 +16,9 @@
 
 完整请求诊断默认关闭。需要诊断时，在受限目录中预先创建空的 `runtime\private\requests.jsonl`，然后以 `-EnableDiagnostics` 参数运行 PowerShell 启动脚本，或者创建空的 `runtime\private\enable-diagnostics` 标记以供双击启动使用。该日志可能包含凭据，须严格限制访问并在使用后安全处理。已运行的服务不会因再次运行入口而更改诊断设置。
 
-安装 Python 3.11 或更新版本，并在 `server` 目录运行 `python -m pip install -r requirements.txt` 安装 watchdog 文件监听依赖；SQLite 无需另装。双击该目录中的 `start_server.cmd` 启动唯一服务，新闻页面、账号、资源及游戏接口由统一入口组合并共用同一端口。窗口显示日志；关闭窗口不会停止服务。端口被其他进程占用时不会启动，重复运行入口不会创建第二个实例。默认回环端口为 `53184`，可用 PowerShell 启动脚本的 `-Port` 参数选择其他空闲端口。
+安装 Python 3.11 或更新版本，并在 `server` 目录运行 `python -m pip install -r requirements.txt` 安装 watchdog 文件监听依赖；SQLite 无需另装。双击该目录中的 `start_server.cmd` 启动唯一服务，新闻页面、账号、资源及游戏接口由统一入口组合并共用同一端口。也可以在 `server` 目录直接运行 `python -u watchdog_runner.py`；看门狗不接受命令行参数，会根据自身位置推导服务入口、运行目录、日志和私有控制目录。窗口显示日志；关闭窗口不会停止服务。端口被其他进程占用时不会启动，重复运行入口不会创建第二个实例。回环端口固定为 `53184`。
+
+通过 USB 或模拟器连接设备后，在运行服务器的电脑上手动执行 `adb reverse tcp:53164 tcp:53184`，将设备端的 `53164` 转到服务器端的 `53184`。连接多个设备时，用 `adb -s <设备序列号> reverse tcp:53164 tcp:53184` 指定目标设备；服务只显示命令，不会执行或修改设备转发。
 
 Web 跨源部署时，通过 `PAZUANI_GAME_ORIGINS` 指定逗号分隔的游戏来源，精确到协议、域名和端口；仅允许 HTTPS 或回环 HTTP。服务无内置 TLS 或登录限流，非回环部署必须使用提供 HTTPS 和登录限流的反向代理，并阻止外部直接访问后端端口。原版协议的受限兼容模式只能用于受信任的本机环境，不可通过代理暴露。
 
