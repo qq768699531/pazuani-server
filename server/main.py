@@ -10,6 +10,7 @@ SERVER_DIR = Path(__file__).resolve().parent
 sys.path.insert(0, str(SERVER_DIR / "account_service"))
 
 import app
+import character_definitions
 import recovery
 import service
 import story_gifts
@@ -82,13 +83,18 @@ def main():
             "PAZUANI_ORIGINAL_APP_VERSION": "63000",
         })
     db = runtime / f"resource-candidate-{port}.sqlite"
+    character_catalog_path = os.environ.get("PAZUANI_CHARACTER_CATALOG")
+    if character_catalog_path is None:
+        character_catalog_path = character_definitions.DEFAULT_CATALOG
+        logging.warning("Using bundled provisional character definitions; original roster and "
+                        "skill mappings are unverified. Only observed character identities are included.")
     signed_protocol_address = app.signed_protocol_address
     app.signed_protocol_address = lambda address: address == (server_host, port)
     server = app.AccountServer(
         (server_host, port), str(db),
         original_config=service.load_config(service_config),
         signed_protocol_enabled=True,
-        character_catalog=service.load_character_catalog(os.environ.get("PAZUANI_CHARACTER_CATALOG")),
+        character_catalog=service.load_character_catalog(character_catalog_path),
         character_placeholder_defaults=True,
         story_gift_catalog=story_gifts.load_catalog(os.environ.get("PAZUANI_STORY_GIFTS")),
         restaurant_sample_rules=True, character_inventory_enabled=True,

@@ -8,6 +8,9 @@ from pathlib import Path
 import character_detail
 
 
+DEFAULT_CATALOG = Path(__file__).with_name("character_catalog")
+CATALOG_FILES = ("characters.json", "character_parameters.json", "skills.json",
+                 "skill_effects.json", "stars.json", "collections.json")
 PARAM_IDENTIFIERS = frozenset((
     "em_id", "rarity_id", "named", "model_id", "em_attribute", "em_race", "em_crest",
     "em_darumadroprateid", "em_itemdroprateid", "em_shadow", "atk_effect", "book_no", "em_maxlv",
@@ -171,9 +174,41 @@ def load(path):
     if not path:
         return None
     directory = Path(path)
-    names = ("characters.json", "character_parameters.json", "skills.json", "skill_effects.json",
-             "stars.json", "collections.json")
-    return parse(*(json.loads(directory.joinpath(name).read_text(encoding="utf-8")) for name in names))
+    return parse(*(json.loads(directory.joinpath(name).read_text(encoding="utf-8"))
+                   for name in CATALOG_FILES))
+
+
+def provisional_records(identities):
+    """Copy local defaults for supplied identities, never enumerate asset or selection IDs.
+
+    Names/models/rarity IDs are caller input. Stars, book order, awakening, stats
+    and skill associations are local defaults, not recovered original mappings.
+    The returned six documents can be persisted and edited independently.
+    """
+    characters = _index(identities, "id", "character")
+    for row in characters.values():
+        if (set(row) != {"id", "name", "model_id", "rarity"}
+                or not isinstance(row["name"], str) or not row["name"].strip()
+                or any(not _integer(row[key]) for key in ("model_id", "rarity"))):
+            raise ValueError("invalid provisional character identity")
+    documents = [json.loads(DEFAULT_CATALOG.joinpath(name).read_text(encoding="utf-8"))
+                 for name in CATALOG_FILES]
+    parse(*documents)
+    template = documents[1][0]
+    rows, parameters, stars, collections = [], [], {}, []
+    for number, row in enumerate(characters.values(), 1):
+        rows.append({**copy.deepcopy(row), "awake_model_id": 0})
+        param = copy.deepcopy(template)
+        param["id"] = row["id"]
+        param["param"].update({"em_id": row["id"], "em_name": row["name"],
+                              "model_id": row["model_id"], "rarity_id": row["rarity"],
+                              "book_no": number})
+        parameters.append(param)
+        stars[row["rarity"]] = {"rarity_id": row["rarity"], "star_level": 1}
+        collections.append({"id": row["id"], "collection_no": number})
+    result = rows, parameters, documents[2], documents[3], list(stars.values()), collections
+    parse(*result)
+    return result
 
 
 def stock_character(catalog, character_id, serial_no=0):

@@ -190,7 +190,12 @@ def load_character_catalog(path):
                 or row["id"] in result):
             raise ValueError("invalid character catalog")
         result[row["id"]] = row
-    return result
+    if not result:
+        return result
+    logging.warning("Expanding identity-only character catalog with user-authorized provisional "
+                    "stats, skills, stars and ordering; these are not original game mappings. "
+                    "Use generate_character_catalog.py to persist independently editable definitions.")
+    return character_definitions.parse(*character_definitions.provisional_records(data))
 
 
 def character_list(payload, catalog, allow_sample_defaults=False):
