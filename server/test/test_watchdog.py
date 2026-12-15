@@ -1,4 +1,3 @@
-import base64
 import http.client
 import io
 import os
@@ -42,7 +41,7 @@ class WatchServiceTests(unittest.TestCase):
                     "launcher": launcher,
                     "port": port,
                     "stop_path": stop_path,
-                    "log_path": Path(log_stream.name),
+                    "log_stream": log_stream,
                 })
                 stop_path.touch()
                 stop_path.unlink()
@@ -64,13 +63,14 @@ class WatchServiceTests(unittest.TestCase):
                       mock.patch.object(watchdog_runner, "keep_children_in_job"),
                       mock.patch.object(watchdog_runner, "watch", side_effect=stop_watch),
                       mock.patch.object(watchdog_runner.logging, "info") as log_info,
-                      mock.patch("builtins.print") as print_message,
+                      mock.patch.object(watchdog_runner.logging, "getLogger"),
                       mock.patch.object(watchdog_runner.sys, "argv", ["watchdog_runner.py"]),
                       mock.patch.dict(os.environ, environment)):
                     watchdog_runner.main()
-                    forwarding = "设备连接本机服务，请在电脑执行：adb reverse tcp:53164 tcp:53184"
-                    log_info.assert_any_call("%s", forwarding)
-                    print_message.assert_called_once_with(forwarding, flush=True)
+                    log_info.assert_any_call(
+                        "先启动模拟器并确认 adb devices 中设备状态为 device，再执行：adb -s <设备序列号> reverse tcp:53164 tcp:%d",
+                        53184,
+                    )
                     self.assertNotIn("PAZUANI_STALE_SETTING", os.environ)
                     self.assertNotIn("PYTHONPATH", os.environ)
                     self.assertEqual(os.environ["PAZUANI_SERVER_RUNTIME"], str(root / "runtime"))
@@ -82,8 +82,8 @@ class WatchServiceTests(unittest.TestCase):
                 self.assertEqual(observed["launcher"], (server_dir / "main.py").resolve())
                 self.assertEqual(observed["port"], 53184)
                 self.assertEqual(observed["stop_path"], private / "service-watcher.stop")
-                self.assertEqual(observed["log_path"],
-                                 root / "runtime" / "resource-candidate-53184.log")
+                self.assertIs(observed["log_stream"], sys.stdout)
+                self.assertTrue((root / "runtime" / "resource-candidate-53184.log").is_file())
 
             self.assertTrue((private / "service-watcher.lock").is_file())
             self.assertFalse((private / "service-watcher.stop").exists())
@@ -94,9 +94,38 @@ class WatchServiceTests(unittest.TestCase):
         reloader = watchdog_runner.ServiceReloader(Path("launcher.py"), 53184, io.StringIO())
         event = mock.Mock(is_directory=False, event_type="modified",
                           src_path=str(statement_file), dest_path="")
-        with mock.patch.object(reloader, "_native_event") as reload_event:
+        reloader.on_any_event(event)
+        self.assertIsNotNone(reloader.changed_at)
+
+    def test_port_probe_uses_configured_server_host(self):
+        connection = mock.MagicMock()
+        connection.__enter__.return_value = connection
+        connection.connect_ex.return_value = 10061
+        with mock.patch.object(watchdog_runner.socket, "socket", return_value=connection):
+            self.assertTrue(watchdog_runner.port_is_free(watchdog_runner.PORT))
+        connection.connect_ex.assert_called_once_with(
+            (watchdog_runner.SERVER_HOST, watchdog_runner.PORT)
+        )
+
+    def test_child_receives_watcher_server_url(self):
+        child = mock.Mock(pid=10)
+        child.poll.return_value = None
+        with (mock.patch.object(watchdog_runner, "port_is_free", return_value=True),
+              mock.patch.object(watchdog_runner.subprocess, "Popen", return_value=child) as start,
+              mock.patch.object(watchdog_runner.time, "sleep")):
+            watchdog_runner.start_service(Path("launcher.py"), watchdog_runner.PORT, io.StringIO())
+        self.assertEqual(start.call_args.kwargs["env"]["PAZUANI_SERVER_ROOT_URL"],
+                         watchdog_runner.SERVER_URL.geturl())
+
+    def test_move_into_watched_file_is_debounced(self):
+        source = watchdog_runner.SERVER_DIR / "main.py"
+        reloader = watchdog_runner.ServiceReloader(source, 53184, io.StringIO())
+        event = mock.Mock(is_directory=False, event_type="moved",
+                          src_path=str(source.with_suffix(".tmp")), dest_path=str(source))
+        with mock.patch.object(watchdog_runner.time, "monotonic", side_effect=[10, 11]):
             reloader.on_any_event(event)
-        reload_event.assert_called_once_with(event)
+            reloader.reload_if_due()
+        self.assertEqual(reloader.changed_at, 10)
 
     def test_existing_named_mutex_rejects_second_watcher(self):
         kernel = mock.Mock()
@@ -131,24 +160,32 @@ class WatchServiceTests(unittest.TestCase):
         stop.unlink.assert_not_called()
         stopping.assert_called_once_with(child)
 
-    def test_invalid_reload_keeps_service_and_later_fix_restarts(self):
-        child, replacement = mock.Mock(pid=10), mock.Mock(pid=11)
+    def test_invalid_reload_propagates_syntax_error_without_restarting(self):
+        child = mock.Mock(pid=10)
         child.poll.return_value = None
         reloader = watchdog_runner.ServiceReloader(Path("launcher.py"), 53184, io.StringIO())
         reloader.process = child
         source = Path("app.py")
         with (mock.patch.object(watchdog_runner, "source_snapshot",
-                                side_effect=[{source: b"value ="}, {source: b"value = 1"}]),
+                                return_value={source: b"value ="}),
+              mock.patch.object(watchdog_runner, "STABLE_SECONDS", 0),
               mock.patch.object(watchdog_runner, "stop_service") as stop,
-              mock.patch.object(watchdog_runner, "start_service", return_value=replacement) as start):
-            with self.assertLogs(level="ERROR"):
-                reloader._restart_process()
+              mock.patch.object(watchdog_runner, "start_service") as start):
+            reloader.changed_at = 0
+            with self.assertRaises(SyntaxError):
+                reloader.reload_if_due()
             stop.assert_not_called()
             start.assert_not_called()
-            reloader._restart_process()
-        stop.assert_called_once_with(child)
-        start.assert_called_once()
-        self.assertIs(reloader.process, replacement)
+        self.assertIs(reloader.process, child)
+
+    def test_stop_timeout_propagates_original_error(self):
+        child = mock.Mock(pid=10)
+        child.poll.return_value = None
+        error = subprocess.TimeoutExpired("service", 10)
+        child.wait.side_effect = error
+        with self.assertRaises(subprocess.TimeoutExpired) as raised:
+            watchdog_runner.stop_service(child)
+        self.assertIs(raised.exception, error)
 
     def test_failed_reload_stop_never_starts_another_process(self):
         child = mock.Mock(pid=10)
@@ -156,12 +193,14 @@ class WatchServiceTests(unittest.TestCase):
         reloader = watchdog_runner.ServiceReloader(Path("launcher.py"), 53184, io.StringIO())
         reloader.process = child
         with (mock.patch.object(watchdog_runner, "source_snapshot", return_value={Path("a.py"): b"x = 1"}),
+              mock.patch.object(watchdog_runner, "STABLE_SECONDS", 0),
               mock.patch.object(watchdog_runner, "stop_service", side_effect=RuntimeError("停止失败")) as stop,
               mock.patch.object(watchdog_runner, "start_service") as start):
-            reloader._restart_process()
+            reloader.changed_at = 0
+            with self.assertRaisesRegex(RuntimeError, "停止失败"):
+                reloader.reload_if_due()
         stop.assert_called_once_with(child)
         start.assert_not_called()
-        self.assertTrue(reloader.failed.is_set())
         self.assertIsNone(reloader.process)
 
     def test_child_crash_exits_without_restarting(self):
@@ -218,7 +257,7 @@ watcher.main()
                 self.assertTrue((root / "ready").exists())
                 second = subprocess.run(command, capture_output=True, timeout=10, env=env)
                 self.assertNotEqual(second.returncode, 0)
-                self.assertIn("锁不可用", second.stderr.decode("utf-8"))
+                self.assertRegex(second.stderr.decode("utf-8"), r"(PermissionError|OSError)")
                 self.assertIsNone(first.poll())
             finally:
                 stop.touch()
@@ -342,23 +381,10 @@ watcher.main()
             env.update(PAZUANI_SERVER_RUNTIME=str(runtime), PYTHONDONTWRITEBYTECODE="1",
                        PYTHONIOENCODING="utf-8")
             command = [sys.executable, "-B", str(watcher)]
-            watcher_pid_file = root / "watcher.pid"
-            entry_script = f"""
-& '{str(server_dir / 'start_server.ps1').replace("'", "''")}' -NoFollow
-if ($LASTEXITCODE -and $LASTEXITCODE -ne 0) {{ exit $LASTEXITCODE }}
-$listener = Get-NetTCPConnection -State Listen -LocalPort {port} -ErrorAction Stop
-$service = Get-CimInstance Win32_Process -Filter "ProcessId=$($listener.OwningProcess)"
-$watcher = Get-CimInstance Win32_Process -Filter "ProcessId=$($service.ParentProcessId)"
-Set-Content -LiteralPath '{str(watcher_pid_file).replace("'", "''")}' -NoNewline $watcher.ProcessId
-Wait-Process -Id $watcher.ProcessId
-"""
-            encoded_entry = base64.b64encode(entry_script.encode("utf-16le")).decode("ascii")
             process = subprocess.Popen(
-                ["powershell.exe", "-NoLogo", "-NoProfile", "-ExecutionPolicy", "Bypass",
-                 "-EncodedCommand", encoded_entry],
+                command,
                 cwd=root, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
             )
-            watcher_pid = None
 
             def read_log():
                 return log.read_text(encoding="utf-8", errors="replace")
@@ -388,12 +414,6 @@ Wait-Process -Id $watcher.ProcessId
 
             try:
                 wait_for_news("ローカル実装")
-                deadline = time.monotonic() + 10
-                while not watcher_pid_file.is_file() and time.monotonic() < deadline:
-                    if process.poll() is not None:
-                        self.fail(f"启动器提前退出: {process.stdout.read()!r}")
-                    time.sleep(0.05)
-                watcher_pid = int(watcher_pid_file.read_text(encoding="utf-8"))
                 status, _ = request("/api/v1/session")
                 self.assertEqual(status, 401)
                 status, body = request("/~app03/AssetBundles/v63000/AssetList_android.txt")
@@ -403,7 +423,7 @@ Wait-Process -Id $watcher.ProcessId
 
                 second = subprocess.run(command, cwd=server_dir, env=env, capture_output=True, timeout=10)
                 self.assertNotEqual(second.returncode, 0)
-                self.assertIn("锁不可用", second.stderr.decode("utf-8", errors="replace"))
+                self.assertRegex(second.stderr.decode("utf-8", errors="replace"), r"(PermissionError|OSError)")
                 self.assertEqual(request("/api/v1/session")[0], 401)
 
                 app_source = server_dir / "account_service" / "app.py"
@@ -441,21 +461,10 @@ Wait-Process -Id $watcher.ProcessId
                 self.assertEqual(request("/api/v1/session")[0], 401)
 
                 stop.touch()
-                deadline = time.monotonic() + 15
-                while time.monotonic() < deadline:
-                    check = subprocess.run(
-                        ["powershell.exe", "-NoLogo", "-NoProfile", "-Command",
-                         f"Get-Process -Id {watcher_pid} -ErrorAction SilentlyContinue | "
-                         "Select-Object -ExpandProperty Id"],
-                        capture_output=True, timeout=5,
-                    )
-                    if not check.stdout.strip():
-                        break
-                    time.sleep(0.2)
-                self.assertFalse(check.stdout.strip(), f"监听器未退出：{read_log()}")
-                if process.poll() is None:
-                    process.terminate()
-                    process.wait(timeout=5)
+                output, _ = process.communicate(timeout=15)
+                self.assertEqual(process.returncode, 0)
+                self.assertIn(b"Server listening", output)
+                self.assertIn(b"HTTP time=", output)
                 self.assertFalse(stop.exists())
                 with socket.socket() as probe:
                     self.assertNotEqual(probe.connect_ex(("127.0.0.1", port)), 0)
@@ -466,12 +475,6 @@ Wait-Process -Id $watcher.ProcessId
                     try:
                         process.wait(timeout=15)
                     except subprocess.TimeoutExpired:
-                        if watcher_pid is not None:
-                            stop_watcher = subprocess.run(
-                                ["powershell.exe", "-NoLogo", "-NoProfile", "-Command",
-                                 f"Stop-Process -Id {watcher_pid} -Force -ErrorAction SilentlyContinue"],
-                                capture_output=True, timeout=10,
-                            )
                         process.kill()
                         process.wait(timeout=10)
                 if process.stdout:
