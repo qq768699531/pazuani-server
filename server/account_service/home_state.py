@@ -56,15 +56,9 @@ def project(db, user_id, commander_rules, resource_rules, *, now=None):
         return result
 
 
-def _validate_name(name):
-    if (not isinstance(name, str) or not name.strip() or len(name.encode("utf-8")) > 256
-            or any(ord(char) < 32 for char in name)):
-        raise ValueError("invalid display name")
-
-
 def save_settings(db, user_id, display_name, settings):
     """Trusted internal settings writer, not a client-controlled state-granting API."""
-    _validate_name(display_name)
+    numeric_rules.validate_display_name(display_name)
     numeric_rules.validate_home_settings(settings)
     encoded = json.dumps(dict(settings), separators=(",", ":"))
     with database.commander_transaction(db) as transaction:
@@ -75,15 +69,30 @@ def save_settings(db, user_id, display_name, settings):
             transaction.update_home_settings(user_id, display_name, encoded, existing[2], existing[3])
 
 
+def initialize_display_name(db, user_id, display_name):
+    numeric_rules.validate_display_name(display_name)
+    with database.commander_transaction(db) as transaction:
+        if not transaction.save_exists(user_id):
+            return False
+        row = transaction.home_settings(user_id)
+        if row is None:
+            raise HomeUnavailable("home_settings_missing")
+        if row[0] is None and transaction.initialize_home_display_name(user_id, display_name) != 1:
+            raise HomeUnavailable("home_display_name_initialization_failed")
+        return True
+
+
 def menu(db, user_id, economy_rules, catalog=None):
     with database.inventory_transaction(db, snapshot=True) as transaction:
         if not transaction.save_exists(user_id):
             return None
         row = transaction.home_settings(user_id)
-        if row is None or row[0] is None:
-            raise LookupError("stored display name or home settings unavailable")
+        if row is None:
+            raise HomeUnavailable("home_settings_missing")
+        if row[0] is None:
+            raise HomeUnavailable("home_display_name_missing")
         name, settings, descriptions, buttons = row
-        _validate_name(name)
+        numeric_rules.validate_display_name(name)
         settings = json.loads(settings)
         numeric_rules.validate_home_settings(settings)
         descriptions, buttons = json.loads(descriptions), json.loads(buttons)
@@ -164,7 +173,7 @@ def migrate_legacy(db, user_id, snapshot, commander_rules, resource_rules, *, no
                 "bp_anchor", "display_name", "settings"}
     if not isinstance(snapshot, dict) or set(snapshot) != required:
         raise ValueError("complete legacy home snapshot required")
-    _validate_name(snapshot["display_name"])
+    numeric_rules.validate_display_name(snapshot["display_name"])
     numeric_rules.validate_home_settings(snapshot["settings"])
     if any(type(snapshot[key]) is not int or snapshot[key] < 0 for key in required - {
             "display_name", "settings"}):

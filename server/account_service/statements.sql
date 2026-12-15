@@ -397,6 +397,9 @@ INSERT INTO player_home_settings (user_id, display_name, settings, descriptions,
 -- name: home_settings_update
 UPDATE player_home_settings SET display_name = ?, settings = ?, descriptions = ?, buttons = ? WHERE user_id = ?
 
+-- name: home_display_name_initialize
+UPDATE player_home_settings SET display_name = ? WHERE user_id = ? AND display_name IS NULL
+
 -- name: delete_save_player_home_settings
 DELETE FROM player_home_settings WHERE user_id = ?
 

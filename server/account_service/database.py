@@ -291,6 +291,10 @@ class InventoryTransaction:
         if changed != 1:
             raise LookupError("home settings unavailable")
 
+    def initialize_home_display_name(self, user_id, display_name):
+        return self._connection.execute(
+            _sql("home_display_name_initialize"), (display_name, user_id)).rowcount
+
     def tutorial_resource_use(self, user_id):
         return self._connection.execute(_sql("tutorial_resource_use_read"), (user_id,)).fetchone()
 

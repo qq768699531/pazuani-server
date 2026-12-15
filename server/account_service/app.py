@@ -1068,8 +1068,21 @@ class AccountHandler(BaseHTTPRequestHandler):
                         title_route = service.TITLE_FIRST_PLAY
                     data = {"br": title_route, "title_bg_name": ""}
                 else:
-                    self.respond(503, {"error": "Mobage display name provider unavailable"})
-                    return
+                    try:
+                        configured_name = numeric_rules.load_home_menu()["initial_display_name"]
+                        updated = home_state.initialize_display_name(
+                            self.server.db, payload["user_id"], configured_name)
+                    except home_state.HomeUnavailable:
+                        self.respond(409, {"error": "home settings unavailable"})
+                        return
+                    except ValueError:
+                        self.respond(503, {"error": "invalid home menu configuration"})
+                        return
+                    if not updated:
+                        self.error_reason = "save_missing"
+                        self.respond(409, {"error": "save unavailable"})
+                        return
+                    data = None
             else:
                 data = service.save_request(
                     self.server.db, self.path, payload, self.server.character_catalog,
