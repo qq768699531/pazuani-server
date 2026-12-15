@@ -78,10 +78,11 @@ class MainServerTests(unittest.TestCase):
                   mock.patch.object(server_main.service, "load_character_catalog", return_value=self.characters)):
                 server_main.main()
             self.assertEqual(create.call_args.args[1],
-                             str(server_dir.parent / "runtime" / "resource-candidate-53184.sqlite"))
+                             str(server_dir.parent / "runtime" / "game.sqlite"))
 
     def test_explicit_definition_arguments_reach_server(self):
         with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "characters.sqlite"
             with (mock.patch.object(app, "AccountServer") as create,
                   mock.patch.object(server_main.service, "load_character_catalog",
                                     return_value=mock.sentinel.characters) as characters,
@@ -89,10 +90,10 @@ class MainServerTests(unittest.TestCase):
                                     return_value=mock.sentinel.tutorials) as tutorials,
                   mock.patch.object(server_main.story_gifts, "load_catalog",
                                     return_value=mock.sentinel.gifts) as gifts):
-                server_main.main(directory, character_catalog_path="characters",
+                server_main.main(directory, character_catalog_path=path,
                                  tutorial_catalog_path="tutorials", story_gift_path="gifts",
                                  recovery_rules=mock.sentinel.rules)
-            characters.assert_called_once_with("characters")
+            characters.assert_called_once_with(path)
             tutorials.assert_called_once_with("tutorials", mock.sentinel.characters)
             gifts.assert_called_once_with("gifts")
             self.assertIs(create.call_args.kwargs["character_catalog"], mock.sentinel.characters)
@@ -730,7 +731,7 @@ class MainServerTests(unittest.TestCase):
             tutorials.assert_called_once()
             gifts.assert_called_once()
             for initialize in schema_calls:
-                initialize.assert_called_once_with(str(runtime / "resource-candidate-53184.sqlite"))
+                initialize.assert_called_once_with(str(runtime / "game.sqlite"))
             serve.assert_called_once()
 
     def test_failed_definition_load_does_not_log_completed_phase_or_listener_ready(self):
@@ -753,7 +754,7 @@ class MainServerTests(unittest.TestCase):
             with (mock.patch.object(app.AccountServer, "serve_forever"),
                   mock.patch.object(server_main.logging, "basicConfig")):
                 server_main.main(runtime)
-            db = runtime / "resource-candidate-53184.sqlite"
+            db = runtime / "game.sqlite"
             self.assertTrue(db.is_file())
             import database
             database.create_save(db, "signed-user", 42)

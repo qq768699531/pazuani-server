@@ -186,6 +186,14 @@ def _empty_slot():
 
 
 def save_formation(db, user_id, equip_tbl_id, tables):
+    with database.character_inventory_transaction(db, write=True) as transaction:
+        result = save_formation_in_transaction(transaction, user_id, equip_tbl_id, tables)
+        if result:
+            transaction.commit()
+        return result
+
+
+def save_formation_in_transaction(transaction, user_id, equip_tbl_id, tables):
     """内部规范格式为 tblId 和 slotList；None 表示保留当前选择或空槽。"""
     if (equip_tbl_id is not None and not _integer(equip_tbl_id)) or not isinstance(tables, list):
         raise ValueError("invalid formation")
@@ -208,26 +216,23 @@ def save_formation(db, user_id, equip_tbl_id, tables):
             if key in seen_characters:
                 raise ValueError("duplicate formation character")
             seen_characters.add(key)
-    with database.character_inventory_transaction(db, write=True) as transaction:
-        if not transaction.save_exists(user_id):
-            return None
-        if equip_tbl_id is None:
-            current = transaction.selected_formation(user_id)
-            if current is None:
-                raise LookupError("formation not initialized")
-            equip_tbl_id = current[0]
-        for table in tables:
-            for slot in table["slotList"]:
-                if slot is not None and not transaction.owns_character(user_id, slot["id"], slot["sn"]):
-                    raise LookupError("formation character not owned")
-        for table in tables:
-            table_id = table["tblId"]
-            transaction.replace_formation(user_id, table_id, table["slotList"])
-        if not transaction.formation_exists(user_id, equip_tbl_id):
-            raise LookupError("selected formation not found")
-        transaction.select_formation(user_id, equip_tbl_id)
-        transaction.commit()
-        return True
+    if not transaction.save_exists(user_id):
+        return None
+    if equip_tbl_id is None:
+        current = transaction.selected_formation(user_id)
+        if current is None:
+            raise LookupError("formation not initialized")
+        equip_tbl_id = current[0]
+    for table in tables:
+        for slot in table["slotList"]:
+            if slot is not None and not transaction.owns_character(user_id, slot["id"], slot["sn"]):
+                raise LookupError("formation character not owned")
+    for table in tables:
+        transaction.replace_formation(user_id, table["tblId"], table["slotList"])
+    if not transaction.formation_exists(user_id, equip_tbl_id):
+        raise LookupError("selected formation not found")
+    transaction.select_formation(user_id, equip_tbl_id)
+    return True
 
 
 class FormationUnavailable(LookupError):

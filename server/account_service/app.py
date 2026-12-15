@@ -599,7 +599,7 @@ class AccountHandler(BaseHTTPRequestHandler):
                 if not self.prepare_starter_inventory(user_id, character_id):
                     return
                 if self.path == service.GACHA_PARAM_PATH:
-                    data = gacha.parameters()
+                    data = gacha.parameters(self.server.db)
                 else:
                     try:
                         characters = gacha.draw(

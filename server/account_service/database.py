@@ -180,10 +180,17 @@ def recovery_transaction(path):
 
 
 def initialize_gacha(path):
-    with connect(path) as connection:
+    with _write_transaction(path) as connection:
         connection.execute(
             _sql("initialize_gacha_01")
         )
+        connection.execute(_sql("initialize_gacha_config"))
+        connection.execute(_sql("initialize_gacha_config_default"))
+
+
+def gacha_config(path):
+    with connect(path) as connection:
+        return connection.execute(_sql("gacha_config")).fetchone()
 
 
 def _starter_character(connection, user_id):
@@ -203,6 +210,9 @@ def _add_character(connection, user_id, character_id, serial_no, data):
 class GachaTransaction:
     def __init__(self, connection):
         self._connection = connection
+
+    def config(self):
+        return self._connection.execute(_sql("gacha_config")).fetchone()
 
     def previous_draw(self, user_id, request_id):
         return self._connection.execute(
@@ -300,6 +310,32 @@ class InventoryTransaction:
 
     def tutorial_pending(self, user_id):
         return self._connection.execute(_sql("tutorial_pending_01"), (user_id,)).fetchone() is not None
+
+    def tutorial_state(self, user_id):
+        return self._connection.execute(_sql("tutorial_management_state"), (user_id,)).fetchone()
+
+    def advance_tutorial_progress(self, user_id, progress):
+        if type(progress) is not int or not 0 <= progress <= TUTORIAL_CLEAR:
+            raise ValueError("invalid tutorial progress")
+        state = self.tutorial_state(user_id)
+        if state is None:
+            return False
+        pending, completed, _ = state
+        if completed:
+            return progress == TUTORIAL_CLEAR
+        if pending is None or progress < pending:
+            return False
+        if progress == TUTORIAL_CLEAR:
+            self._connection.execute(_sql("update_tutorial_progress_02"), (user_id,))
+            self._connection.execute(_sql("update_tutorial_progress_03"), (user_id,))
+        else:
+            self._connection.execute(_sql("update_tutorial_progress_04"), (progress, user_id))
+        return True
+
+    def add_tutorial_topics(self, user_id, seen):
+        if type(seen) is not int or not 0 <= seen < 2 ** 32:
+            raise ValueError("invalid tutorial topics")
+        return self._connection.execute(_sql("update_tutorial_topics_01"), (seen, user_id)).rowcount > 0
 
     def home_migration(self, user_id):
         row = self._connection.execute(_sql("home_migration_read"), (user_id,)).fetchone()
@@ -803,32 +839,11 @@ def tutorial_progress(db, user_id):
 
 
 def update_tutorial_progress(db, user_id, progress):
-    with connect(db) as connection:
-        connection.execute(_sql("begin_write_transaction"))
-        row = connection.execute(
-            _sql("update_tutorial_progress_01"),
-            (user_id,),
-        ).fetchone()
-        if row is None:
-            return progress == TUTORIAL_CLEAR and connection.execute(
-                _sql("is_tutorial_complete_01"), (user_id,)
-            ).fetchone() is not None
-        if progress < row[0]:
-            return False
-        if progress == TUTORIAL_CLEAR:
-            connection.execute(
-                _sql("update_tutorial_progress_02"), (user_id,)
-            )
-            connection.execute(
-                _sql("update_tutorial_progress_03"), (user_id,)
-            )
-        else:
-            connection.execute(
-                _sql("update_tutorial_progress_04"),
-                (progress, user_id),
-            )
-        connection.commit()
-        return True
+    with inventory_transaction(db, write=True) as transaction:
+        updated = transaction.advance_tutorial_progress(user_id, progress)
+        if updated:
+            transaction.commit()
+        return updated
 
 
 def tutorial_topics(db, user_id):
@@ -840,13 +855,9 @@ def tutorial_topics(db, user_id):
 
 
 def update_tutorial_topics(db, user_id, seen):
-    with connect(db) as connection:
-        connection.execute(
-            _sql("update_tutorial_topics_01"),
-            (seen, user_id),
-        )
-        changed = connection.total_changes > 0
-        connection.commit()
+    with inventory_transaction(db, write=True) as transaction:
+        changed = transaction.add_tutorial_topics(user_id, seen)
+        transaction.commit()
         return changed
 
 

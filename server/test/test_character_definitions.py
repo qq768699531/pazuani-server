@@ -20,12 +20,13 @@ import character_inventory
 import commander_state
 import home_state
 import database
+import definition_database
 import gacha
-import generate_character_catalog
 import main as server_main
 import numeric_rules
 import recovery
 import service
+import skill_definitions
 import tutorial_catalog
 import tutorial_fixture
 import wire_protocol
@@ -237,36 +238,80 @@ class LegacyCharacterProjectionTests(unittest.TestCase):
 
 
 class ProvisionalCharacterCatalogTests(unittest.TestCase):
+    def test_direct_index_references_expand_complete_parameters(self):
+        documents = list(records([definition(), definition(73, 28, 1)]))
+        library = skill_definitions.parse(documents[2], documents[3])
+        selected = (("em_spat", 0), ("em_cnat", 126), ("em_cnat2", 0),
+                    ("em_cnat3", None), ("em_cnat4", 40))
+        for field, index in selected:
+            skill_id = documents[1][0]["skill_ids"][field]
+            param = dict(library[skill_id]["param"])
+            type_field = "em_geo" if field == "em_spat" else "em_cnattypeid"
+            del param[type_field]
+            prefix = "em_spat" if field == "em_spat" else "em_cnat"
+            param[prefix + "name"] = "Example"
+            param[prefix + "inst"] = "Example description"
+            documents[1][0]["skill_ids"][field] = {"type_index": index, "param": param}
+
+        catalog = definitions.parse(*documents)
+        self.assertEqual(len(documents[2]), 10)
+        for field, index in selected:
+            type_field = "em_geo" if field == "em_spat" else "em_cnattypeid"
+            self.assertEqual(catalog[41]["param"][field][type_field],
+                             0 if index is None else index + 1)
+        stock = definitions.stock_character(catalog, 41)
+        character_inventory._encode_character(stock)
+        status = {field: catalog[41]["param"][field] for field in character_detail.STATUS_FIELDS}
+        self.assertEqual(character_detail.status({"em_id": 41}, {41: {"status": status}}), status)
+        stock["param"]["em_cnat"]["em_cnat_red"] = 999
+        self.assertNotEqual(catalog[41]["param"]["em_cnat"]["em_cnat_red"], 999)
+        self.assertEqual(catalog[73]["param"]["em_cnat"]["em_cnattypeid"], 0)
+
+    def test_load_reports_referenced_known_placeholders_without_claiming_other_entries(self):
+        documents = list(records([definition(), definition(73, 28, 1)]))
+        documents[2][0].update(name="Default special", description="Default special attack.")
+        indexes = definition_database.read_indexes()
+        with (mock.patch.object(definition_database, "read", return_value=(documents, indexes)),
+              self.assertLogs(level="WARNING") as logs):
+            catalog = definitions.load("catalog")
+        self.assertEqual(len(catalog), 2)
+        self.assertIn("characters=1", logs.output[0])
+        self.assertIn("not original skills or mappings", logs.output[0])
+        self.assertIn("Other entries are not verified", logs.output[0])
+
+        documents[1][0]["skill_ids"]["em_spat"] = documents[1][1]["skill_ids"]["em_spat"]
+        with (mock.patch.object(definition_database, "read", return_value=(documents, indexes)),
+              self.assertNoLogs(level="WARNING")):
+            definitions.load("catalog")
+
     def test_launcher_loads_bundled_defaults_or_explicit_catalog_without_starting_a_server(self):
         explicit = catalog()
-        for configured in (None, "explicit-definitions"):
+        for use_explicit in (False, True):
             with tempfile.TemporaryDirectory() as directory:
+                configured = Path(directory) / "explicit.sqlite" if use_explicit else None
+                expected_path = configured if use_explicit else Path(directory) / "game.sqlite"
                 original_loader = service.load_character_catalog
                 with (mock.patch.object(server_main.app, "AccountServer") as create,
                       mock.patch.object(server_main.logging, "basicConfig"),
                       mock.patch.object(server_main.logging, "getLogger"),
+                      mock.patch.object(server_main.tutorial_catalog, "load"),
                       mock.patch.object(service, "load_character_catalog",
                                         side_effect=(original_loader if configured is None
                                                      else lambda path: explicit)) as load):
                     server_main.main(directory, character_catalog_path=configured)
-                load.assert_called_once_with(
-                    definitions.DEFAULT_CATALOG if configured is None else configured)
+                load.assert_called_once_with(expected_path)
                 loaded = create.call_args.kwargs["character_catalog"]
-                expected = (set(json.loads((definitions.DEFAULT_CATALOG / "model_ids.json")
-                                          .read_text(encoding="ascii"))) if configured is None
-                            else {41, 73, 89})
-                self.assertEqual(set(loaded), expected)
+                if use_explicit:
+                    self.assertEqual(set(loaded), {41, 73, 89})
+                else:
+                    self.assertEqual(len(loaded), 7547)
                 character_inventory._encode_character(
                     definitions.stock_character(loaded, next(iter(loaded))))
 
     def test_bundled_catalog_exactly_covers_local_resource_id_convention(self):
-        models = json.loads((definitions.DEFAULT_CATALOG / "model_ids.json").read_text(encoding="ascii"))
-        self.assertEqual(len(models), len(set(models)))
         catalog = definitions.load(definitions.DEFAULT_CATALOG)
-        self.assertEqual({key: row["model_id"] for key, row in catalog.items()},
-                         {model: model for model in models})
-        self.assertEqual({path.stem for path in (definitions.DEFAULT_CATALOG / "characters").glob("*.json")},
-                         {str(model) for model in models})
+        self.assertEqual(len(catalog), 7547)
+        self.assertTrue(all(identifier == row["model_id"] for identifier, row in catalog.items()))
         for character_id, row in catalog.items():
             with self.subTest(character_id=character_id):
                 character = definitions.stock_character(catalog, character_id)
@@ -278,62 +323,6 @@ class ProvisionalCharacterCatalogTests(unittest.TestCase):
         for unknown in (0, 2 ** 31 - 1):
             with self.subTest(unknown=unknown), self.assertRaises(LookupError):
                 definitions.stock_character(catalog, unknown)
-
-    def test_all_supplied_identities_generate_independently_editable_complete_records(self):
-        identities = [
-            {"id": 41, "name": "Test 41", "model_id": 17, "rarity": 2},
-            {"id": 89, "name": "Test 89", "model_id": 52, "rarity": 5},
-        ]
-        original = copy.deepcopy(identities)
-        with tempfile.TemporaryDirectory() as directory:
-            source = os.path.join(directory, "identities.json")
-            output = os.path.join(directory, "generated")
-            with open(source, "w", encoding="utf-8") as file:
-                json.dump(identities, file)
-            catalog = generate_character_catalog.generate(source, output)
-            self.assertEqual({path.name for path in Path(output).iterdir()},
-                             {*definitions.LIBRARY_FILES, "characters"})
-            with self.assertLogs(level="WARNING") as logs:
-                legacy = service.load_character_catalog(source)
-            self.assertIn("provisional", logs.output[0])
-            self.assertEqual(legacy, catalog)
-            self.assertEqual(set(catalog), {41, 89})
-            for row in identities:
-                character = definitions.stock_character(catalog, row["id"])
-                self.assertEqual((character["param"]["em_name"], character["param"]["model_id"]),
-                                 (row["name"], row["model_id"]))
-                character_inventory._encode_character(character)
-            documents = definitions.read_records(output)
-            self.assertEqual([row["id"] for row in documents[0]], [41, 89])
-            self.assertEqual([row["id"] for row in documents[1]], [41, 89])
-            self.assertEqual([row["id"] for row in documents[5]], [41, 89])
-            for document in documents[1]:
-                self.assertEqual(document["skill_ids"],
-                                 {"em_spat": 1, **{field: 2 for field in definitions.SKILLS}})
-                self.assertFalse(set(document["param"]) & {"em_spat", *definitions.SKILLS})
-            documents[2].append({**documents[2][1], "id": 99, "name": "Test-specific skill"})
-            documents[1][1]["skill_ids"]["em_cnat"] = 99
-            documents[1][1]["param"]["em_atmini"] = 140
-            edited = definitions.parse(*documents)
-            self.assertEqual(edited[89]["param"]["em_cnat"]["em_cnatname"], "Test-specific skill")
-            self.assertEqual(edited[41]["param"]["em_cnat"]["em_cnatname"], "Default skill")
-            self.assertEqual(edited[41]["param"]["em_atmini"], 100)
-            self.assertEqual(edited[89]["param"]["em_atmini"], 140)
-            documents[1][1]["skill_ids"]["em_cnat"] = 998
-            with self.assertRaisesRegex(ValueError, "character_id=89 field=em_cnat skill_id=998"):
-                definitions.parse(*documents)
-            before = (Path(output) / "characters" / "41.json").read_bytes()
-            with self.assertRaises(FileExistsError):
-                generate_character_catalog.generate(source, output)
-            self.assertEqual((Path(output) / "characters" / "41.json").read_bytes(), before)
-            self.assertEqual(identities, original)
-            with open(source, "w", encoding="utf-8") as file:
-                json.dump([identities[0], identities[0]], file)
-            rejected = os.path.join(directory, "rejected")
-            with self.assertRaisesRegex(ValueError, "invalid character definition"):
-                generate_character_catalog.generate(source, rejected)
-            self.assertFalse(os.path.exists(rejected))
-
 
 class CharacterDefinitionTests(unittest.TestCase):
     def test_character_list_uses_character_id_not_collection_or_model_id(self):
@@ -383,27 +372,23 @@ class CharacterDefinitionTests(unittest.TestCase):
         catalog[41]["param"]["em_cnat"]["em_cnat_red"] = 999.0
         self.assertEqual(catalog[73], original)
 
-    def test_catalog_timing_is_aggregated_and_file_edits_remain_visible(self):
-        identities = [{"id": 41, "name": "Test 41", "model_id": 17, "rarity": 2}]
+    def test_catalog_timing_is_aggregated_and_database_edits_remain_visible(self):
+        documents = records([definition(), definition(73, 28, 1)])
+        documents[2][5]["name"] = "Second special"
         with tempfile.TemporaryDirectory() as directory:
-            source = Path(directory) / "identities.json"
-            source.write_text(json.dumps(identities), encoding="utf-8")
-            output = Path(directory) / "catalog"
-            generate_character_catalog.generate(source, output)
+            output = Path(directory) / "catalog.sqlite"
+            definition_database.create(output, documents, definition_database.read_indexes())
             with self.assertLogs(level="INFO") as logs:
                 first = definitions.load(output)
             self.assertEqual(len(logs.records), 1)
             self.assertRegex(logs.records[0].getMessage(),
-                             r"phase=character_catalog_detail files=4 "
-                             r"file_read_seconds=\d+\.\d{3} json_decode_seconds=\d+\.\d{3} "
-                             r"read_records_seconds=\d+\.\d{3} validation_seconds=\d+\.\d{3}")
-            path = output / "characters" / "41.json"
-            record = json.loads(path.read_text(encoding="utf-8"))
-            record["parameters"]["param"]["em_atmini"] += 1
-            path.write_text(json.dumps(record), encoding="utf-8")
+                             r"phase=character_catalog_detail read_seconds=\d+\.\d{3} "
+                             r"validation_seconds=\d+\.\d{3}")
+            special = documents[1][1]["skill_ids"]["em_spat"]
+            definition_database.assign_specials(output, [(41, special)])
             second = definitions.load(output)
-            self.assertEqual(second[41]["param"]["em_atmini"],
-                             first[41]["param"]["em_atmini"] + 1)
+            self.assertEqual(second[41]["param"]["em_spat"], second[73]["param"]["em_spat"])
+            self.assertNotEqual(first[41]["param"]["em_spat"], first[73]["param"]["em_spat"])
 
     def test_shared_skill_references_stay_independent_from_records_and_other_characters(self):
         documents = records([definition(), definition(73, 28, 1)])
@@ -474,28 +459,26 @@ class CharacterDefinitionTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             definitions.parse([], [], [], [], [], [])
 
-    def test_separate_files_require_verified_associations(self):
+    def test_database_requires_verified_associations(self):
         documents = records([definition(), definition(73, 28, 1)])
         documents[2][1]["name"] = "First skill"
         documents[3][1]["param"]["em_cnat_red"] = 130.0
         documents[2][6]["name"] = "Second skill"
         documents[3][6]["param"]["em_cnat_red"] = 170.0
-        names = ("characters.json", "character_parameters.json", "skills.json",
-                 "skill_effects.json", "stars.json", "collections.json")
         with tempfile.TemporaryDirectory() as directory:
-            for name, document in zip(names, documents):
-                with open(os.path.join(directory, name), "w", encoding="utf-8") as file:
-                    json.dump(document, file)
-            actual = service.load_character_catalog(directory)
+            path = Path(directory) / "catalog.sqlite"
+            indexes = definition_database.read_indexes()
+            definition_database.create(path, documents, indexes)
+            actual = service.load_character_catalog(path)
             self.assertEqual(actual[41]["param"]["em_cnat"]["em_cnatname"], "First skill")
             self.assertEqual(actual[41]["param"]["em_cnat"]["em_cnat_red"], 130.0)
             self.assertEqual(actual[73]["param"]["em_cnat"]["em_cnatname"], "Second skill")
             self.assertEqual(actual[73]["param"]["em_cnat"]["em_cnat_red"], 170.0)
             documents[2][1]["effect_id"] = 99999
-            with open(os.path.join(directory, "skills.json"), "w", encoding="utf-8") as file:
-                json.dump(documents[2], file)
+            invalid = Path(directory) / "invalid.sqlite"
+            definition_database.create(invalid, documents, indexes)
             with self.assertRaises(ValueError):
-                service.load_character_catalog(directory)
+                service.load_character_catalog(invalid)
 
     def test_collection_shows_unowned_without_granting_or_inventing_ids(self):
         characters = catalog()

@@ -13,6 +13,8 @@ def from_stock(stock, catalog=None, resource_paths=(), *, show_all=False):
     for character_id, row in catalog.items():
         if "param" not in row or "collection_no" not in row:
             raise LookupError("complete character definition unavailable")
+        if not row.get("collection_visible", True):
+            continue
         entries.append({
             "param": copy.deepcopy(row["param"]),
             "collection_no": row["collection_no"],

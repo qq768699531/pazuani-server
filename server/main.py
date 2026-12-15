@@ -1,7 +1,9 @@
 """组合启动账号、新闻、资源和游戏接口。"""
 
 import logging
+import ipaddress
 import sys
+import threading
 import time
 from pathlib import Path
 
@@ -9,7 +11,10 @@ SERVER_DIR = Path(__file__).resolve().parent
 sys.path.insert(0, str(SERVER_DIR / "account_service"))
 
 import app
-import character_definitions
+from admin import routes as admin
+from admin import preview as admin_preview
+from admin.frontend_build import ensure_frontend
+import definition_database
 import service
 import story_gifts
 import tutorial_catalog
@@ -17,14 +22,14 @@ from resource_catalog import ResourceCatalog, ResourceHandler
 from server_address import SERVER_HOST, SERVER_PORT, SERVER_URL
 
 
-class ServerHandler(ResourceHandler):
+class ServerHandler(admin.AdminHandler, ResourceHandler):
     def loopback_access(self, allow_adb_reverse=False):
         hosts = self.headers.get_all("Host", [])
         server_host = self.server.listener_host
         if (allow_adb_reverse and self.server.server_address[0] == server_host
-                and self.client_address[0] == server_host
+                and ipaddress.ip_address(self.client_address[0]).is_loopback
                 and not self.headers.get_all("Origin") and len(hosts) == 1
-                and hosts[0].lower() in ("localhost:53164", f"{server_host}:53164")):
+                and hosts[0].lower() in ("localhost:53164", "127.0.0.1:53164")):
             return None
         return super().loopback_access(allow_adb_reverse)
 
@@ -34,7 +39,10 @@ def main(runtime=None, port=SERVER_PORT, character_catalog_path=None,
     startup_started = time.perf_counter()
     runtime = Path(runtime if runtime is not None else SERVER_DIR.parent / "runtime").resolve()
     runtime.mkdir(parents=True, exist_ok=True)
-    server_host = SERVER_HOST
+    ensure_frontend()
+    lan_config = runtime / "admin-lan-host.txt"
+    lan_host = admin.lan_address(lan_config.read_text(encoding="utf-8").strip()) if lan_config.exists() else None
+    server_host = "0.0.0.0" if lan_host else SERVER_HOST
     logging.basicConfig(
         filename=runtime / f"resource-candidate-{port}.log",
         encoding="utf-8", level=logging.INFO, format="%(levelname)s: %(message)s",
@@ -61,6 +69,7 @@ def main(runtime=None, port=SERVER_PORT, character_catalog_path=None,
             "AssetList_android.txt": resource_files[1],
         })
     else:
+        resource_root = None
         catalog = ResourceCatalog()
     logging.info("启动耗时 phase=resources seconds=%.3f", time.perf_counter() - phase_started)
 
@@ -71,13 +80,15 @@ def main(runtime=None, port=SERVER_PORT, character_catalog_path=None,
         raise FileNotFoundError("both original protocol key files must be present together")
     original_config = service.load_config(cipher_key, signature_key, 63000) if cipher_key.exists() else None
     logging.info("启动耗时 phase=protocol_config seconds=%.3f", time.perf_counter() - phase_started)
-    db = runtime / f"resource-candidate-{port}.sqlite"
+    db = Path(character_catalog_path) if character_catalog_path is not None else runtime / "game.sqlite"
+    if db.resolve() == definition_database.DEFAULT_PATH.resolve():
+        raise ValueError("the bootstrap database cannot be used as the live database")
     phase_started = time.perf_counter()
+    definition_database.initialize(db)
     if character_catalog_path is None:
-        character_catalog_path = character_definitions.DEFAULT_CATALOG
         logging.warning("Using bundled provisional character definitions; original roster and "
                         "skill mappings are unverified. Resource IDs also serve as local character IDs.")
-    characters = service.load_character_catalog(character_catalog_path)
+    characters = service.load_character_catalog(db)
     logging.info("启动耗时 phase=character_definitions seconds=%.3f", time.perf_counter() - phase_started)
     phase_started = time.perf_counter()
     if tutorial_catalog_path is None:
@@ -86,45 +97,61 @@ def main(runtime=None, port=SERVER_PORT, character_catalog_path=None,
                         "starter mappings. Tutorial events use user-authorized local mappings: "
                         "TOP/START=1, END/HOME=2; repeated playback is intentional.")
     tutorials = tutorial_catalog.load(tutorial_catalog_path, characters)
-    story_characters = service.load_story_character()
+    story_characters = service.load_story_character(db)
     private = runtime / "private"
     diagnostic_path = private / "requests.jsonl" if (private / "enable-diagnostics").is_file() else None
     if diagnostic_path is not None and not diagnostic_path.is_file():
         raise FileNotFoundError("诊断日志文件不存在，未启动服务。")
+    if lan_host and diagnostic_path is not None:
+        raise ValueError("request diagnostics cannot be enabled with LAN administration")
     collection_user_path = private / "collection-test-user.txt"
     gifts = story_gifts.load_catalog(story_gift_path)
+    preview_metadata = admin_preview.metadata_path(runtime, resource_root)
+    preview_atlas_root = admin_preview.atlas_root(runtime, resource_root)
     logging.info("启动耗时 phase=other_definitions seconds=%.3f", time.perf_counter() - phase_started)
     signed_protocol_address = app.signed_protocol_address
     app.signed_protocol_address = lambda address: address == (server_host, port)
-    server = app.AccountServer(
-        (server_host, port), str(db),
-        original_config=original_config,
-        signed_protocol_enabled=True,
-        character_catalog=characters,
-        story_characters=story_characters,
-        character_placeholder_defaults=True,
-        story_gift_catalog=gifts,
-        restaurant_sample_rules=True, character_inventory_enabled=True,
-        recovery_rules=recovery_rules,
-        tutorial_definitions=tutorials,
-        diagnostic_path=diagnostic_path,
-        collection_user_path=collection_user_path if collection_user_path.is_file() else None,
-    )
-    server.resource_catalog = catalog
-    server.listener_host = server_host
-    server.RequestHandlerClass = ServerHandler
-    if not all(present_resources):
-        logging.info("No resource catalog configured; asset routes are unavailable.")
-    if not cipher_key.exists():
-        logging.info("Original protocol keys are not configured; signed protocol routes return 503.")
-    logging.info("启动耗时 phase=main_entry_to_listener_ready seconds=%.3f excludes=imports,watchdog",
-                 time.perf_counter() - startup_started)
-    logging.info("Server listening on %s", SERVER_URL._replace(netloc=f"{server_host}:{port}").geturl())
+    server = None
     try:
+        server = app.AccountServer(
+            (server_host, port), str(db),
+            original_config=original_config,
+            signed_protocol_enabled=True,
+            character_catalog=characters,
+            story_characters=story_characters,
+            character_placeholder_defaults=True,
+            story_gift_catalog=gifts,
+            restaurant_sample_rules=True, character_inventory_enabled=True,
+            recovery_rules=recovery_rules,
+            tutorial_definitions=tutorials,
+            diagnostic_path=diagnostic_path,
+            collection_user_path=collection_user_path if collection_user_path.is_file() else None,
+        )
+        server.resource_catalog = catalog
+        server.listener_host = server_host
+        server.admin_lan_host = lan_host
+        server.admin_lock = threading.Lock()
+        server.preview_lock = threading.Lock()
+        server.preview_metadata = preview_metadata
+        server.preview_atlas_root = preview_atlas_root
+        server.RequestHandlerClass = ServerHandler
+        if not all(present_resources):
+            logging.info("No resource catalog configured; asset routes are unavailable.")
+        if not cipher_key.exists():
+            logging.info("Original protocol keys are not configured; signed protocol routes return 503.")
+        logging.info("启动耗时 phase=main_entry_to_listener_ready seconds=%.3f excludes=imports,watchdog",
+                     time.perf_counter() - startup_started)
+        logging.info("Server listening on %s", SERVER_URL._replace(netloc=f"{server_host}:{port}").geturl())
+        if lan_host:
+            logging.warning("Unauthenticated administration is available on http://%s:%d/admin/; "
+                            "the listener binds all interfaces and rejects requests to other addresses.", lan_host, port)
         server.serve_forever()
     finally:
-        server.server_close()
-        app.signed_protocol_address = signed_protocol_address
+        try:
+            if server is not None:
+                server.server_close()
+        finally:
+            app.signed_protocol_address = signed_protocol_address
 
 
 if __name__ == "__main__":
