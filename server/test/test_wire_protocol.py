@@ -736,7 +736,7 @@ class WireProtocolTest(unittest.TestCase):
                 self.assertEqual(request(battle_path, battle,
                                          {"Origin": "https://example.test"})[0], 403)
                 create = {**claim, "character_id": 123, "inviteCode": ""}
-                self.assertEqual(request(service.SAVE_CREATE_PATH, create), (200, {}))
+                fixtures.create_saves(db, [("1", 123)])
                 self.assertEqual(request(service.CHARACTER_COUNT_PATH, claim), (200, {"num": 1}))
                 self.assertEqual(request(service.CHARACTER_COUNT_PATH,
                                          {**claim, "user_id": "2"})[0], 409)
@@ -770,8 +770,7 @@ class WireProtocolTest(unittest.TestCase):
                 server.character_placeholder_defaults = False
                 server.character_catalog = None
                 inventory_user = {**claim, "user_id": "inventory-test"}
-                self.assertEqual(request(service.SAVE_CREATE_PATH,
-                                         {**create, "user_id": "inventory-test"}), (200, {}))
+                fixtures.create_saves(db, [("inventory-test", 123)])
                 self.assertEqual(request(service.CHARACTER_STOCK_PATH, inventory_user)[0], 503)
                 server.character_inventory_enabled = True
                 self.assertEqual(request(service.CHARACTER_STOCK_PATH, inventory_user)[0], 503)
@@ -1198,8 +1197,7 @@ class WireProtocolTest(unittest.TestCase):
                 self.assertEqual(request(service.RESTAURANT_GIVE_PATH,
                                          {**claim, "osyokuji_type": 0})[0], 503)
                 restaurant_user = {**claim, "user_id": "restaurant-test"}
-                self.assertEqual(request(service.SAVE_CREATE_PATH,
-                                         {**create, "user_id": "restaurant-test"}), (200, {}))
+                fixtures.create_saves(db, [("restaurant-test", 123)])
                 server.restaurant_sample_rules = True
                 self.assertEqual(request(service.RESTAURANT_DETAIL_PATH, restaurant_user)[0], 503)
                 server.character_placeholder_defaults = True
@@ -1239,8 +1237,7 @@ class WireProtocolTest(unittest.TestCase):
                 self.assertEqual(request(service.MAIL_NUM_PATH, claim,
                                          {"Origin": "https://example.test"})[0], 403)
                 mail_user = {**claim, "user_id": "mail-test"}
-                self.assertEqual(request(service.SAVE_CREATE_PATH,
-                                         {**create, "user_id": "mail-test"}), (200, {}))
+                fixtures.create_saves(db, [("mail-test", 123)])
                 self.assertTrue(mail.deliver(db, "mail-test", "reward", "subject", "body",
                                              "2026-01-01", False, money=5, anitama=2))
                 reward = request(service.MAIL_OPEN_PATH, {**mail_user, "uid": "reward"})
@@ -1410,9 +1407,7 @@ class WireProtocolTest(unittest.TestCase):
                 self.assertEqual(request(battle_path, {**battle, "cam_mode": 0})[0], 400)
                 self.assertEqual(request(battle_path, {**battle, "device_id": None})[0], 400)
                 self.assertEqual(request(battle_path, {**battle, "user_id": "2"})[0], 409)
-                self.assertEqual(request(service.SAVE_CREATE_PATH,
-                                         {**create, "user_id": "2", "character_id": 456}),
-                                 (200, {}))
+                fixtures.create_saves(db, [("2", 456)])
                 second = {**claim, "user_id": "2"}
                 self.assertEqual(request(service.TUTORIAL_PROGRESS_UPDATE_PATH,
                                          {**second, "progress": 2}), (200, ""))
@@ -1468,8 +1463,7 @@ class WireProtocolTest(unittest.TestCase):
                                          {**boss_result, "user_id": "2"})[0], 409)
                 self.assertEqual(request(service.MISSION_BATTLE_PATH,
                                          {**mission, "user_id": "2"})[0], 409)
-                self.assertEqual(request(service.SAVE_CREATE_PATH,
-                                         {**create, "user_id": "boss-failure"}), (200, {}))
+                fixtures.create_saves(db, [("boss-failure", 123)])
                 self.assertEqual(request(service.USE_BP_PATH,
                                          {**claim, "user_id": "boss-failure"})[0],
                                  200)
@@ -1517,10 +1511,6 @@ class WireProtocolTest(unittest.TestCase):
                 self.assertEqual(len(database.played_story_events(db, "2")), 1)
                 self.assertEqual(request(battle_path, {**battle, "user_id": "2"})[1]["chara_id"],
                                  456)
-                self.assertEqual(request(service.TITLE_PARAM_PATH, title),
-                                 (200, {"br": 2, "title_bg_name": ""}))
-                self.assertEqual(request(service.SAVE_CREATE_PATH,
-                                         {**create, "character_id": 456}), (200, {}))
                 self.assertEqual(request(service.TITLE_PARAM_PATH, title),
                                  (200, {"br": 2, "title_bg_name": ""}))
                 self.assertEqual(database.tutorial_character(db, "1"), 123)

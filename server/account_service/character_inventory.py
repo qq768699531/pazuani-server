@@ -2,6 +2,8 @@
 
 import json
 
+import character_definitions
+import character_detail
 import database
 
 
@@ -114,16 +116,27 @@ def count(db, user_id):
 
 
 def _empty_slot():
-    skill = {"em_cnatname": "", "em_cnatinst": ""}
+    skill = {key: "" for key in character_detail.SKILL_STRINGS}
+    skill.update({key: 0 for key in character_detail.SKILL_INTS})
+    skill.update({key: 0.0 for key in character_detail.SKILL_NUMBERS})
+    param = {key: 0 for key in (character_definitions.PARAM_IDENTIFIERS
+                               | character_definitions.PARAM_INTS
+                               | character_definitions.PARAM_LONGS)}
+    param.update({key: 0.0 for key in character_definitions.PARAM_DOUBLES})
+    param.update({key: "" for key in character_definitions.PARAM_STRINGS})
+    special = {key: "" for key in character_detail.SPECIAL_STRINGS}
+    special.update({key: 0 for key in character_detail.SPECIAL_INTS})
+    param.update({"has_description": False, "em_spat": special,
+                  **{key: dict(skill) for key in character_definitions.SKILLS}})
     return {
+        "auto_sell_awake_ret": False,
         "char_id": -1, "serial_no": 0, "lv": 0, "exp": 0,
-        "param": {
-            "em_name": "", "em_race_name": "",
-            "em_spat": {"em_spatname": "", "em_spatinst": ""},
-            "em_cnat": dict(skill), "em_cnat2": dict(skill),
-            "em_cnat3": dict(skill), "em_cnat4": dict(skill),
-        },
-        "awake_param": {},
+        "param": param,
+        "awake_param": {"hp_up": 0, "atk_up": 0, "rec_up": 0, "sp_up": 0,
+                        "lv": 0, "lv_max": False, "cost": 0, "sell": 0, "awake_model_id": 0},
+        "entry_date": 0, "new_flag": False, "favorites": 0, "awake": 0,
+        "grace": [], "skill": [], "grace_num": 0, "costume_change_id": 0,
+        "is_first": False, "isGraceSynthesis": False, "uid": 0,
     }
 
 

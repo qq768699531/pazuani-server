@@ -356,6 +356,7 @@ class TutorialAcquisitionTests(unittest.TestCase):
                                              character_inventory_enabled=True,
                                              character_catalog=self.characters,
                                              character_placeholder_defaults=False,
+                                             recovery_rules=None,
                                              tutorial_definitions=tutorials)
             handler.signed_protocol_available = mock.Mock(return_value=True)
             handler.send_response, handler.send_header = mock.Mock(), mock.Mock()
@@ -388,6 +389,21 @@ class TutorialAcquisitionTests(unittest.TestCase):
         self.assertIsInstance(slots[1]["param"]["em_cnat"], dict)
         self.assertEqual(slots[1]["param"]["em_name"], "")
         self.assertIsInstance(slots[1]["awake_param"], dict)
+        self.assertEqual(set(slots[1]), set(slots[0]))
+        self.assertEqual(set(slots[1]["param"]), set(slots[0]["param"]))
+        self.assertEqual(set(slots[1]["awake_param"]), set(slots[0]["awake_param"]))
+        database.initialize_mail_rewards(self.db)
+        recovery.initialize(self.db)
+        with database.commander_transaction(self.db) as transaction:
+            transaction.save_commander_experience("user", 100)
+        handler = request(service.MY_PAGE_PATH, payload, self.tutorials)
+        handler.send_response.assert_called_once_with(200)
+        plaintext = wire_protocol.transform(base64.b64decode(handler.wfile.getvalue()), config[0]).decode()
+        home = json.loads(plaintext.split("\n", 2)[2])
+        self.assertEqual((home["user_status"]["lv"], home["user_status"]["exp"],
+                          home["user_status"]["ryo"], home["user_status"]["bp_max"]), (2, 100, 1000, 3))
+        self.assertEqual((home["lv_status"]["pl_maxconsumption"], home["numEquipTable"],
+                          home["numStockChara"]), (101, 1, 1))
         play = request(service.ADV_PLAY_FLAG_PATH, {**payload, "event_type": 0}, self.tutorials)
         play.send_response.assert_called_once_with(200)
         self.assertEqual(database.played_story_events(self.db, "user"), [(6, 0)])

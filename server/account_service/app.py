@@ -26,8 +26,10 @@ import device_identity
 import evolution_inventory
 import gacha
 import game_state
+import home_state
 import mail
 import news
+import numeric_rules
 import preferences
 import recovery
 import server_clock
@@ -126,8 +128,7 @@ class AccountServer(ThreadingHTTPServer):
             mail.initialize(db)
             evolution_inventory.initialize(db)
             story_gifts.initialize(db)
-            if recovery_rules is not None:
-                recovery.initialize(db)
+            recovery.initialize(db)
         if ":" in address[0]:
             self.address_family = socket.AF_INET6
         super().__init__(address, AccountHandler)
@@ -1004,7 +1005,22 @@ class AccountHandler(BaseHTTPRequestHandler):
                             return
                         data["numEquipTable"] = len(equipment["equipData"]["tbl_list"])
                         data["numStockChara"] = inventory_count["num"]
-                    if completed and self.server.recovery_rules is not None:
+                    try:
+                        persisted_home = home_state.project(
+                            self.server.db, payload["user_id"],
+                            numeric_rules.load_commander_progression(),
+                            numeric_rules.load_recovery_rules())
+                    except (LookupError, recovery.RecoveryConflict):
+                        self.respond(409, {"error": "persisted home state unavailable"})
+                        return
+                    except OverflowError:
+                        self.respond(409, {"error": "home state exceeds client range"})
+                        return
+                    if persisted_home is not None:
+                        data["user_status"].update(persisted_home.pop("user_status"))
+                        data["lv_status"].update(persisted_home.pop("lv_status"))
+                        data.update(persisted_home)
+                    if persisted_home is None and completed and self.server.recovery_rules is not None:
                         try:
                             resources = recovery.update(
                                 self.server.db, payload["user_id"], self.server.recovery_rules)
@@ -1023,12 +1039,14 @@ class AccountHandler(BaseHTTPRequestHandler):
                         data["lv_status"]["pl_maxconsumption"] = resources["stamina_max"]
                         data["rec_stm_h"] = 3600 // self.server.recovery_rules.stamina_interval
                         data["rec_bp_h"] = 3600 // self.server.recovery_rules.bp_interval
-                    balance = wallet.balance(self.server.db, payload["user_id"])
-                    if balance is None:
-                        self.respond(409, {"error": "save unavailable"})
-                        return
-                    data["user_status"]["ryo"] = balance["money"]
-                    data["user_status"]["anitama"] = balance["anitama"]
+                    if persisted_home is None:
+                        logging.warning("Home commander progress unavailable; retaining legacy test response")
+                        balance = wallet.balance(self.server.db, payload["user_id"])
+                        if balance is None:
+                            self.respond(409, {"error": "save unavailable"})
+                            return
+                        data["user_status"]["ryo"] = balance["money"]
+                        data["user_status"]["anitama"] = balance["anitama"]
                 elif self.path == service.MY_FRIENDS_PATH:
                     data = {"userName": "Local test", "friendList": []}
                 elif self.path == service.EQUIP_DATA_PATH:
