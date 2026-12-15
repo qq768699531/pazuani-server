@@ -8,6 +8,7 @@ from pathlib import Path
 STORY_FIELDS = frozenset((
     "top_event_id", "start_event_id", "end_event_id", "home_event_id", "area_id", "advPartId",
 ))
+DEFAULT_CATALOG = Path(__file__).with_name("tutorial_defaults.json")
 
 
 def load(path, characters):

@@ -2,6 +2,7 @@
 
 import logging
 import sys
+import time
 from pathlib import Path
 
 SERVER_DIR = Path(__file__).resolve().parent
@@ -30,6 +31,7 @@ class ServerHandler(ResourceHandler):
 
 def main(runtime=None, port=SERVER_PORT, character_catalog_path=None,
          tutorial_catalog_path=None, story_gift_path=None, recovery_rules=None):
+    startup_started = time.perf_counter()
     runtime = Path(runtime if runtime is not None else SERVER_DIR.parent / "runtime").resolve()
     runtime.mkdir(parents=True, exist_ok=True)
     server_host = SERVER_HOST
@@ -38,6 +40,7 @@ def main(runtime=None, port=SERVER_PORT, character_catalog_path=None,
         encoding="utf-8", level=logging.INFO, format="%(levelname)s: %(message)s",
     )
     logging.getLogger().addHandler(logging.StreamHandler(sys.stdout))
+    phase_started = time.perf_counter()
     resource_files = (
         runtime / "resource-root.txt",
         runtime / "AssetList.txt",
@@ -59,23 +62,36 @@ def main(runtime=None, port=SERVER_PORT, character_catalog_path=None,
         })
     else:
         catalog = ResourceCatalog()
+    logging.info("启动耗时 phase=resources seconds=%.3f", time.perf_counter() - phase_started)
 
+    phase_started = time.perf_counter()
     cipher_key = runtime / "original-cipher.key"
     signature_key = runtime / "original-signature.key"
     if cipher_key.exists() != signature_key.exists():
         raise FileNotFoundError("both original protocol key files must be present together")
     original_config = service.load_config(cipher_key, signature_key, 63000) if cipher_key.exists() else None
+    logging.info("启动耗时 phase=protocol_config seconds=%.3f", time.perf_counter() - phase_started)
     db = runtime / f"resource-candidate-{port}.sqlite"
+    phase_started = time.perf_counter()
     if character_catalog_path is None:
         character_catalog_path = character_definitions.DEFAULT_CATALOG
         logging.warning("Using bundled provisional character definitions; original roster and "
                         "skill mappings are unverified. Resource IDs also serve as local character IDs.")
     characters = service.load_character_catalog(character_catalog_path)
+    logging.info("启动耗时 phase=character_definitions seconds=%.3f", time.perf_counter() - phase_started)
+    phase_started = time.perf_counter()
+    if tutorial_catalog_path is None:
+        tutorial_catalog_path = tutorial_catalog.DEFAULT_CATALOG
+        logging.warning("Using bundled provisional tutorial selections; these are not original "
+                        "starter mappings. Tutorial story definitions remain unavailable.")
+    tutorials = tutorial_catalog.load(tutorial_catalog_path, characters)
     private = runtime / "private"
     diagnostic_path = private / "requests.jsonl" if (private / "enable-diagnostics").is_file() else None
     if diagnostic_path is not None and not diagnostic_path.is_file():
         raise FileNotFoundError("诊断日志文件不存在，未启动服务。")
     collection_user_path = private / "collection-test-user.txt"
+    gifts = story_gifts.load_catalog(story_gift_path)
+    logging.info("启动耗时 phase=other_definitions seconds=%.3f", time.perf_counter() - phase_started)
     signed_protocol_address = app.signed_protocol_address
     app.signed_protocol_address = lambda address: address == (server_host, port)
     server = app.AccountServer(
@@ -84,10 +100,10 @@ def main(runtime=None, port=SERVER_PORT, character_catalog_path=None,
         signed_protocol_enabled=True,
         character_catalog=characters,
         character_placeholder_defaults=True,
-        story_gift_catalog=story_gifts.load_catalog(story_gift_path),
+        story_gift_catalog=gifts,
         restaurant_sample_rules=True, character_inventory_enabled=True,
         recovery_rules=recovery_rules,
-        tutorial_definitions=tutorial_catalog.load(tutorial_catalog_path, characters),
+        tutorial_definitions=tutorials,
         diagnostic_path=diagnostic_path,
         collection_user_path=collection_user_path if collection_user_path.is_file() else None,
     )
@@ -98,6 +114,8 @@ def main(runtime=None, port=SERVER_PORT, character_catalog_path=None,
         logging.info("No resource catalog configured; asset routes are unavailable.")
     if not cipher_key.exists():
         logging.info("Original protocol keys are not configured; signed protocol routes return 503.")
+    logging.info("启动耗时 phase=main_entry_to_listener_ready seconds=%.3f excludes=imports,watchdog",
+                 time.perf_counter() - startup_started)
     logging.info("Server listening on %s", SERVER_URL._replace(netloc=f"{server_host}:{port}").geturl())
     try:
         server.serve_forever()

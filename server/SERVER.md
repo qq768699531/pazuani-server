@@ -24,6 +24,8 @@
 
 独立看门狗使用 watchdog 监测服务代码、数据库语句和新闻页面，变更经防抖及 Python 语法检查后先停旧进程再启动新进程；看门狗本身、监听地址定义和测试文件不触发重载，修改监听地址定义后须重启看门狗。语法错误等异常会直接显示并使看门狗退出，子进程也会停止，修正后需重新启动。`runtime\private\service-watcher.stop` 标记会让看门狗停止服务并退出；停止成功后才删除标记。若存在残留停止标记，先确认服务已停止，再手动删除该标记。异常退出或启动失败不会循环重试；看门狗退出时其子进程也会被终止。系统重启后须自行再次启动。
 
+启动时会记录 `启动耗时 phase=... seconds=...`：`resources` 为真实资源索引，`protocol_config` 为协议配置读取，`character_definitions` 为角色定义，`other_definitions` 为教程和赠礼加载（含入口私有标记检查），`database_initialization` 为数据库表初始化。`main_entry_to_listener_ready` 从 `main.main` 进入计到监听准备完成，包括目录及日志准备、服务器构造和绑定，但不包括模块导入、看门狗准备或进程创建；总计包含各阶段，不能再次相加。阶段成功后才输出其耗时，错误仍直接抛出。看门狗的进程存活提示不代表监听就绪，以 `Server listening on` 为准。
+
 在 `server` 目录运行 `python -m unittest discover -s test -t . -v` 可执行服务端测试。
 
 角色、教程映射和可选赠礼定义的配置入口及已知限制见[架构说明](../docs/ARCHITECTURE.md)。

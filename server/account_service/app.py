@@ -9,6 +9,7 @@ import socket
 import sqlite3
 import sys
 import threading
+import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import urlsplit
@@ -104,6 +105,7 @@ class AccountServer(ThreadingHTTPServer):
                     or ((repository / ".git").exists() and repository in path.parents)):
                 raise ValueError("diagnostic log must be an existing file outside the repository")
         if signed_protocol_enabled:
+            schema_started = time.perf_counter()
             database.initialize_saves(db)
             character_inventory.initialize(db)
             gacha.initialize(db)
@@ -114,6 +116,8 @@ class AccountServer(ThreadingHTTPServer):
             evolution_inventory.initialize(db)
             story_gifts.initialize(db)
             recovery.initialize(db)
+            logging.info("启动耗时 phase=database_initialization seconds=%.3f",
+                         time.perf_counter() - schema_started)
         if ":" in address[0]:
             self.address_family = socket.AF_INET6
         super().__init__(address, AccountHandler)

@@ -336,6 +336,24 @@ class ProvisionalCharacterCatalogTests(unittest.TestCase):
 
 
 class CharacterDefinitionTests(unittest.TestCase):
+    def test_shared_skill_references_stay_independent_from_records_and_other_characters(self):
+        documents = records([definition(), definition(73, 28, 1)])
+        shared = documents[1][0]["skill_ids"]
+        documents[1][1]["skill_ids"] = dict(shared)
+        shared["em_cnat2"] = shared["em_cnat"]
+        documents[1][1]["skill_ids"]["em_cnat2"] = shared["em_cnat"]
+        before = copy.deepcopy(documents)
+        first = definitions.parse(*documents)
+        expected = copy.deepcopy(first)
+        self.assertEqual(documents, before)
+        first[41]["param"]["em_cnat"]["em_cnat_red"] = 999.0
+        first[41]["param"]["em_spat"]["em_geo"] = 999
+        first[41]["awake_param"]["hp_up"] = 999
+        self.assertEqual(first[41]["param"]["em_cnat2"], expected[41]["param"]["em_cnat2"])
+        self.assertEqual(first[73], expected[73])
+        self.assertEqual(documents, before)
+        self.assertEqual(definitions.parse(*documents), expected)
+
     def test_complete_parameters_preserve_types_and_editable_values(self):
         row = definition()
         row["param"]["em_hpmini"] = 2 ** 32
