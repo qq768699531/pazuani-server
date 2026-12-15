@@ -320,6 +320,13 @@ class RecoveryTransaction:
             (user_id, stamina, stamina_anchor, bp, bp_anchor, *policy)
         )
 
+    def increase_stamina_cap(self, user_id, old_policy, new_cap):
+        changed = self._connection.execute(
+            _sql("recoverytransaction_increase_stamina_cap"), (new_cap, user_id, *old_policy)
+        ).rowcount
+        if changed != 1:
+            raise LookupError("recovery policy changed")
+
 
 @contextmanager
 def recovery_transaction(path):
@@ -414,6 +421,31 @@ class InventoryTransaction:
             _sql("_require_save_01"), (user_id,)
         ).fetchone() is not None
 
+    def commander_experience(self, user_id):
+        row = self._connection.execute(_sql("commander_experience_read"), (user_id,)).fetchone()
+        if row is None:
+            return None
+        value = row[0]
+        if (not isinstance(value, str) or not value.isascii() or not value.isdecimal()
+                or (len(value) > 1 and value[0] == "0")):
+            raise ValueError("invalid stored commander experience")
+        return int(value)
+
+    def initialize_commander_experience(self, user_id, value):
+        if type(value) is not int or value < 0:
+            raise ValueError("invalid commander experience")
+        _require_save(self._connection, user_id)
+        self._connection.execute(_sql("commander_experience_insert"), (user_id, str(value)))
+
+    def save_commander_experience(self, user_id, value):
+        if type(value) is not int or value < 0:
+            raise ValueError("invalid commander experience")
+        changed = self._connection.execute(
+            _sql("commander_experience_update"), (str(value), user_id)
+        ).rowcount
+        if not changed:
+            raise LookupError("commander experience unavailable")
+
     def evolution_items(self, user_id):
         return self._connection.execute(
             _sql("inventorytransaction_evolution_items_01"),
@@ -505,6 +537,16 @@ def inventory_transaction(path, *, write=False, snapshot=False):
         elif snapshot:
             connection.execute(_sql("inventory_transaction_01"))
         yield InventoryTransaction(connection)
+
+
+class CommanderTransaction(InventoryTransaction, RecoveryTransaction):
+    pass
+
+
+@contextmanager
+def commander_transaction(path):
+    with _write_transaction(path) as connection:
+        yield CommanderTransaction(connection)
 
 
 def initialize_mail_rewards(path):
@@ -663,6 +705,16 @@ def initialize_character_inventory(path):
 
 
 class CharacterInventoryTransaction(InventoryTransaction):
+    def starter_selection(self, user_id):
+        row = self._connection.execute(_sql("starter_selection"), (user_id,)).fetchone()
+        return None if row is None else row[0]
+
+    def create_starter_save(self, user_id, selection, character_id, initial_experience):
+        self._connection.execute(_sql("create_save_01"), (user_id, character_id))
+        self._connection.execute(_sql("create_save_02"), (user_id,))
+        self._connection.execute(_sql("create_starter_selection"), (user_id, selection))
+        self.initialize_commander_experience(user_id, initial_experience)
+
     def starter_inventory_initialized(self, user_id):
         return self._connection.execute(
             _sql("characterinventorytransaction_starter_inventory_initialized_01"), (user_id,)
@@ -779,6 +831,9 @@ TUTORIAL_CLEAR = 9
 
 def initialize_saves(db):
     with connect(db) as connection:
+        connection.execute(_sql("initialize_starter_selections"))
+        connection.execute(_sql("initialize_commander_experience"))
+        connection.execute(_sql("initialize_wallets_01"))
         connection.execute(
             _sql("initialize_saves_01")
         )
@@ -923,6 +978,12 @@ def supported_character(db, user_id):
             (user_id,)
         ).fetchone()
     return row[0] if row else None
+
+
+def starter_selection(db, user_id):
+    with connect(db) as connection:
+        row = connection.execute(_sql("starter_selection"), (user_id,)).fetchone()
+    return None if row is None else row[0]
 
 
 def items(db, user_id):
@@ -1095,7 +1156,8 @@ def delete_save(db, user_id):
         "player_preferences", "player_wallets", "player_recovery", "gacha_draws",
         "evolution_items", "story_gift_claims", "restaurant_state", "tutorial_pending",
         "tutorial_completed", "tutorial_topics", "story_played", "player_items", "tutorial_bp",
-        "tutorial_boss_results", "tutorial_mission_battles",
+        "tutorial_boss_results", "tutorial_mission_battles", "starter_selections",
+        "commander_experience",
     )
     with connect(db) as connection:
         connection.execute(_sql("create_account_session_01"))

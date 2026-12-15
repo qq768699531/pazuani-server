@@ -3,6 +3,7 @@ import sqlite3
 import tempfile
 import unittest
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import closing
 from unittest import mock
 
 import character_inventory as inventory
@@ -23,7 +24,9 @@ class CharacterInventoryTests(unittest.TestCase):
     @staticmethod
     def character(char_id=7, serial_no=1):
         return {"char_id": char_id, "serial_no": serial_no, "lv": 1, "exp": 0,
-                "param": {"em_id": char_id, "em_name": "例", "model_id": 7},
+                "param": {"em_id": char_id, "em_name": "例", "model_id": 7,
+                          "em_spat": {}, "em_cnat": {}, "em_cnat2": {}},
+                "awake_param": {},
                 "skill": [], "grace": [], "new_flag": True}
 
     @staticmethod
@@ -51,15 +54,18 @@ class CharacterInventoryTests(unittest.TestCase):
         inventory.grant(self.db, "a", self.character(7, 2))
         inventory.grant(self.db, "a", self.character(9, 1))
         inventory.grant(self.db, "b", self.character(10, 1))
-        result = character_collection.from_stock(inventory.stock(self.db, "a"))
+        catalog = {key: {"param": self.character(key)["param"], "collection_no": key}
+                   for key in (7, 9)}
+        result = character_collection.from_stock(inventory.stock(self.db, "a"), catalog)
         self.assertEqual([entry["collection_no"] for entry in result["chara_array"]], [7, 9])
         self.assertEqual(result["chara_array"][0]["param"], first["param"])
         self.assertTrue(all(entry["got_flag"] and entry["find_flag"]
                             for entry in result["chara_array"]))
-        self.assertEqual(character_collection.from_stock({"stock_array": []}),
-                         {"chara_array": []})
+        entries = character_collection.from_stock({"stock_array": []}, catalog)["chara_array"]
+        self.assertEqual(len(entries), 2)
+        self.assertFalse(any(entry["got_flag"] for entry in entries))
 
-    def test_collection_adds_paired_resource_models_and_separates_ownership(self):
+    def test_collection_does_not_invent_identity_from_paired_resources(self):
         root = "/~app03/AssetBundles/v63000/Android/UI/"
         paths = [
             root + "img_character/texture_char/No_1.assetbundle",
@@ -70,19 +76,21 @@ class CharacterInventoryTests(unittest.TestCase):
             root + "img_character_s/texture_char_s/S_No_04.assetbundle",
         ]
         stock = {"stock_array": [{"char_id": 7, "param": {"em_id": 7, "model_id": 1}}]}
-        result = character_collection.from_stock(stock, resource_paths=paths)["chara_array"]
-        self.assertEqual(len(result), 2)
+        catalog = {7: {"param": stock["stock_array"][0]["param"], "collection_no": 5}}
+        result = character_collection.from_stock(stock, catalog, resource_paths=paths)["chara_array"]
+        self.assertEqual(len(result), 1)
         self.assertEqual(result[0]["param"]["em_id"], 7)
         self.assertTrue(result[0]["got_flag"])
         self.assertTrue(result[0]["find_flag"])
-        self.assertEqual(result[1]["param"]["model_id"], 2)
-        self.assertEqual(result[1]["collection_no"], 2)
-        self.assertFalse(result[1]["got_flag"])
-        self.assertFalse(result[1]["find_flag"])
+        self.assertEqual(result[0]["collection_no"], 5)
 
-    def test_collection_prefers_configured_identity_and_keeps_unlisted_stock(self):
-        catalog = {9: {"id": 9, "name": "Named", "model_id": 4, "rarity": 3}}
+    def test_collection_requires_complete_identity_for_unlisted_stock(self):
+        catalog = {9: {"param": {"em_id": 9, "em_name": "Named", "model_id": 4, "rarity_id": 3},
+                       "collection_no": 8}}
         stock = {"stock_array": [{"char_id": 7, "param": {"em_id": 7, "model_id": 2}}]}
+        with self.assertRaises(LookupError):
+            character_collection.from_stock(stock, catalog)
+        catalog[7] = {"param": stock["stock_array"][0]["param"], "collection_no": 7}
         entries = character_collection.from_stock(stock, catalog)["chara_array"]
         self.assertEqual([entry["param"]["em_id"] for entry in entries], [7, 9])
         self.assertEqual(entries[1]["param"]["em_name"], "Named")
@@ -90,22 +98,26 @@ class CharacterInventoryTests(unittest.TestCase):
         self.assertFalse(entries[1]["got_flag"])
 
     def test_collection_full_view_does_not_change_stock(self):
-        catalog = {9: {"id": 9, "name": "Named", "model_id": 4, "rarity": 3}}
         stock = {"stock_array": [{"char_id": 7, "param": {"em_id": 7, "model_id": 2}}]}
+        catalog = {7: {"param": stock["stock_array"][0]["param"], "collection_no": 7},
+                   9: {"param": {"em_id": 9, "model_id": 4}, "collection_no": 8}}
         entries = character_collection.from_stock(stock, catalog, show_all=True)["chara_array"]
-        self.assertTrue(all(entry["got_flag"] and entry["find_flag"] for entry in entries))
+        self.assertTrue(all(entry["find_flag"] for entry in entries))
+        self.assertFalse(entries[1]["got_flag"])
         normal = character_collection.from_stock(stock, catalog)["chara_array"]
         self.assertTrue(normal[0]["got_flag"])
         self.assertFalse(normal[1]["got_flag"])
         self.assertEqual(len(stock["stock_array"]), 1)
 
     def test_collection_detail_view_does_not_grant_character(self):
-        catalog = {9: {"id": 9, "name": "Named", "model_id": 4, "rarity": 3}}
+        catalog = {9: {"param": {"em_id": 9, "em_name": "Named", "model_id": 4, "rarity_id": 3},
+                       "collection_no": 8}}
         stock = {"stock_array": [{"char_id": 7, "param": {"em_id": 7, "model_id": 2}}]}
         view = character_collection.detail_stock(stock, catalog, (), 9)
         self.assertEqual(view["stock_array"][1]["param"]["em_id"], 9)
         self.assertEqual(len(stock["stock_array"]), 1)
-        self.assertIs(character_collection.detail_stock(stock, catalog, (), 10), stock)
+        with self.assertRaises(LookupError):
+            character_collection.detail_stock(stock, catalog, (), 10)
 
     def test_test_starter_bootstrap_is_atomic_and_does_not_replace_state(self):
         starter = self.character(1, 0)
@@ -114,14 +126,21 @@ class CharacterInventoryTests(unittest.TestCase):
                 lambda _: inventory.initialize_starter_inventory(self.db, "a", starter), range(8)))
         self.assertEqual(results, [True] * 8)
         self.assertEqual(inventory.count(self.db, "a"), {"num": 1})
-        self.assertEqual(inventory.equip_data(self.db, "a")["equipData"]["tbl_list"][0]["charaList"],
-                         [starter] + [{"char_id": -1}] * 4)
+        slots = inventory.equip_data(self.db, "a")["equipData"]["tbl_list"][0]["charaList"]
+        self.assertEqual(slots[0], starter)
+        self.assertEqual([slot["char_id"] for slot in slots[1:]], [-1] * 4)
+        for slot in slots[1:]:
+            self.assertEqual((slot["serial_no"], slot["lv"], slot["exp"]), (0, 0, 0))
+            self.assertEqual(slot["param"]["em_name"], "")
+            for name in ("em_spat", "em_cnat", "em_cnat2"):
+                self.assertIsInstance(slot["param"][name], dict)
+            self.assertIsInstance(slot["awake_param"], dict)
         inventory.grant(self.db, "a", self.character(7, 1))
         inventory.save_formation(self.db, "a", 0, [self.table(0, {"id": 7, "sn": 1})])
         self.assertTrue(inventory.initialize_starter_inventory(self.db, "a", starter))
         self.assertEqual(inventory.count(self.db, "a"), {"num": 2})
-        self.assertEqual(inventory.equip_data(self.db, "a")["equipData"]["tbl_list"][0]["charaList"],
-                         [self.character(7, 1)])
+        self.assertEqual(inventory.equip_data(self.db, "a")["equipData"]["tbl_list"][0]["charaList"][0],
+                         self.character(7, 1))
         self.assertIsNone(inventory.initialize_starter_inventory(self.db, "missing", starter))
         with self.assertRaises(ValueError):
             inventory.initialize_starter_inventory(self.db, "b", self.character(2, 0))
@@ -138,19 +157,18 @@ class CharacterInventoryTests(unittest.TestCase):
         inventory.save_formation(self.db, "a", 0, [
             self.table(0, one, None, two), self.table(1, two),
         ])
-        self.assertEqual(inventory.equip_data(self.db, "a"), {"equipData": {
-            "equip_tbl_id": 0, "tbl_list": [
-                {"tbl_id": 0, "charaList": [first, {"char_id": -1}, second]},
-                {"tbl_id": 1, "charaList": [second]},
-            ],
-        }})
+        equip = inventory.equip_data(self.db, "a")["equipData"]
+        self.assertEqual(equip["equip_tbl_id"], 0)
+        self.assertEqual([[slot["char_id"] for slot in table["charaList"]]
+                          for table in equip["tbl_list"]], [[7, -1, 7, -1, -1], [7, -1, -1, -1, -1]])
+        self.assertEqual(equip["tbl_list"][0]["charaList"][0], first)
+        self.assertEqual(equip["tbl_list"][0]["charaList"][2], second)
         inventory.save_formation(self.db, "a", 0, [self.table(0, two)])
         inventory.save_formation(self.db, "a", 1, [])
-        self.assertEqual(inventory.equip_data(self.db, "a")["equipData"], {
-            "equip_tbl_id": 1, "tbl_list": [
-                {"tbl_id": 0, "charaList": [second]}, {"tbl_id": 1, "charaList": [second]},
-            ],
-        })
+        equip = inventory.equip_data(self.db, "a")["equipData"]
+        self.assertEqual(equip["equip_tbl_id"], 1)
+        self.assertEqual([table["charaList"][0] for table in equip["tbl_list"]], [second, second])
+        self.assertTrue(all(len(table["charaList"]) == 5 for table in equip["tbl_list"]))
         self.assertIsNone(inventory.equip_data(self.db, "missing"))
         with self.assertRaises(LookupError):
             inventory.equip_data(self.db, "b")
@@ -174,6 +192,25 @@ class CharacterInventoryTests(unittest.TestCase):
                 inventory.save_formation(self.db, "a", selected, tables)
         self.assertEqual(inventory.equip_data(self.db, "a"), before)
         self.assertIsNone(inventory.save_formation(self.db, "missing", 0, [self.table(0, one)]))
+
+    def test_missing_formation_character_is_not_reported_as_empty_slot(self):
+        inventory.grant(self.db, "a", self.character())
+        inventory.save_formation(self.db, "a", 0, [self.table(0, {"id": 7, "sn": 1}, None)])
+        with closing(sqlite3.connect(self.db)) as connection, connection:
+            connection.execute("DELETE FROM character_instances WHERE user_id = ? AND char_id = ?",
+                               ("a", 7))
+        with self.assertRaisesRegex(LookupError, "missing from inventory"):
+            inventory.equip_data(self.db, "a")
+
+    def test_home_party_preserves_empty_positions_without_loading_model_zero(self):
+        character = self.character()
+        character["param"]["em_attribute"] = 2
+        inventory.grant(self.db, "a", character)
+        inventory.save_formation(self.db, "a", 0, [self.table(0, None, {"id": 7, "sn": 1})])
+        self.assertEqual(inventory.home_party(self.db, "a"), [
+            {"iImageNo": -1, "iAttribute": 0}, {"iImageNo": 7, "iAttribute": 2},
+            *[{"iImageNo": -1, "iAttribute": 0} for _ in range(3)],
+        ])
 
     def test_grant_rejects_bad_data(self):
         for character in (

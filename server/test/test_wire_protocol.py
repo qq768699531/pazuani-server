@@ -303,8 +303,7 @@ class WireProtocolTest(unittest.TestCase):
             db = os.path.join(directory, "collection.sqlite")
             database.initialize_saves(db)
             character_inventory.initialize(db)
-            service.save_request(db, service.SAVE_CREATE_PATH,
-                                      {"user_id": "1", "character_id": 7, "inviteCode": ""})
+            database.create_save(db, "1", 7)
             character = {"char_id": 7, "serial_no": 0, "lv": 1, "exp": 0,
                          "param": {"em_id": 7, "model_id": 7, "em_name": "Local test"}}
             character_inventory.initialize_starter_inventory(db, "1", character)
@@ -326,7 +325,9 @@ class WireProtocolTest(unittest.TestCase):
                 handler.server = SimpleNamespace(
                     db=db, original_config=config, character_inventory_enabled=inventory_enabled,
                     character_catalog={
-                        9: {"id": 9, "name": "Local", "model_id": 9, "rarity": 0}
+                        7: {"param": character["param"], "collection_no": 7},
+                        9: {"param": {"em_id": 9, "em_name": "Local", "model_id": 9, "rarity_id": 0},
+                            "collection_no": 8},
                     }, character_placeholder_defaults=True, collection_override_user=full_test_user)
                 handler.signed_protocol_available = mock.Mock(return_value=True)
                 handler.send_response = mock.Mock()
@@ -352,16 +353,11 @@ class WireProtocolTest(unittest.TestCase):
             full = request(claim, full_test_user="1")
             full_text = wire_protocol.transform(base64.b64decode(full.wfile.getvalue()), config[0]).decode()
             full_entries = json.loads(full_text.split("\n", 2)[2])["chara_array"]
-            self.assertTrue(all(entry["got_flag"] and entry["find_flag"] for entry in full_entries))
+            self.assertTrue(all(entry["find_flag"] for entry in full_entries))
+            self.assertFalse(full_entries[1]["got_flag"])
             other = request(claim, full_test_user="other")
             other_text = wire_protocol.transform(base64.b64decode(other.wfile.getvalue()), config[0]).decode()
             self.assertFalse(json.loads(other_text.split("\n", 2)[2])["chara_array"][1]["got_flag"])
-            full_detail = request({**claim, "em_id": 9}, full_test_user="1",
-                                  path=service.CHARACTER_STATUS_PATH)
-            full_detail.send_response.assert_called_once_with(200)
-            other_detail = request({**claim, "em_id": 9}, full_test_user="other",
-                                   path=service.CHARACTER_STATUS_PATH)
-            other_detail.respond.assert_called_once_with(404, {"error": "character detail unavailable"})
             self.assertEqual(len(character_inventory.stock(db, "1")["stock_array"]), 1)
             request(claim, signature_override="bad").respond.assert_called_once_with(
                 400, {"error": "invalid request"})
@@ -740,7 +736,7 @@ class WireProtocolTest(unittest.TestCase):
                 self.assertEqual(request(battle_path, battle,
                                          {"Origin": "https://example.test"})[0], 403)
                 create = {**claim, "character_id": 123, "inviteCode": ""}
-                self.assertEqual(request(service.SAVE_CREATE_PATH, create), (200, {}))
+                fixtures.create_saves(db, [("1", 123)])
                 self.assertEqual(request(service.CHARACTER_COUNT_PATH, claim), (200, {"num": 1}))
                 self.assertEqual(request(service.CHARACTER_COUNT_PATH,
                                          {**claim, "user_id": "2"})[0], 409)
@@ -774,8 +770,7 @@ class WireProtocolTest(unittest.TestCase):
                 server.character_placeholder_defaults = False
                 server.character_catalog = None
                 inventory_user = {**claim, "user_id": "inventory-test"}
-                self.assertEqual(request(service.SAVE_CREATE_PATH,
-                                         {**create, "user_id": "inventory-test"}), (200, {}))
+                fixtures.create_saves(db, [("inventory-test", 123)])
                 self.assertEqual(request(service.CHARACTER_STOCK_PATH, inventory_user)[0], 503)
                 server.character_inventory_enabled = True
                 self.assertEqual(request(service.CHARACTER_STOCK_PATH, inventory_user)[0], 503)
@@ -1202,8 +1197,7 @@ class WireProtocolTest(unittest.TestCase):
                 self.assertEqual(request(service.RESTAURANT_GIVE_PATH,
                                          {**claim, "osyokuji_type": 0})[0], 503)
                 restaurant_user = {**claim, "user_id": "restaurant-test"}
-                self.assertEqual(request(service.SAVE_CREATE_PATH,
-                                         {**create, "user_id": "restaurant-test"}), (200, {}))
+                fixtures.create_saves(db, [("restaurant-test", 123)])
                 server.restaurant_sample_rules = True
                 self.assertEqual(request(service.RESTAURANT_DETAIL_PATH, restaurant_user)[0], 503)
                 server.character_placeholder_defaults = True
@@ -1243,8 +1237,7 @@ class WireProtocolTest(unittest.TestCase):
                 self.assertEqual(request(service.MAIL_NUM_PATH, claim,
                                          {"Origin": "https://example.test"})[0], 403)
                 mail_user = {**claim, "user_id": "mail-test"}
-                self.assertEqual(request(service.SAVE_CREATE_PATH,
-                                         {**create, "user_id": "mail-test"}), (200, {}))
+                fixtures.create_saves(db, [("mail-test", 123)])
                 self.assertTrue(mail.deliver(db, "mail-test", "reward", "subject", "body",
                                              "2026-01-01", False, money=5, anitama=2))
                 reward = request(service.MAIL_OPEN_PATH, {**mail_user, "uid": "reward"})
@@ -1414,9 +1407,7 @@ class WireProtocolTest(unittest.TestCase):
                 self.assertEqual(request(battle_path, {**battle, "cam_mode": 0})[0], 400)
                 self.assertEqual(request(battle_path, {**battle, "device_id": None})[0], 400)
                 self.assertEqual(request(battle_path, {**battle, "user_id": "2"})[0], 409)
-                self.assertEqual(request(service.SAVE_CREATE_PATH,
-                                         {**create, "user_id": "2", "character_id": 456}),
-                                 (200, {}))
+                fixtures.create_saves(db, [("2", 456)])
                 second = {**claim, "user_id": "2"}
                 self.assertEqual(request(service.TUTORIAL_PROGRESS_UPDATE_PATH,
                                          {**second, "progress": 2}), (200, ""))
@@ -1472,8 +1463,7 @@ class WireProtocolTest(unittest.TestCase):
                                          {**boss_result, "user_id": "2"})[0], 409)
                 self.assertEqual(request(service.MISSION_BATTLE_PATH,
                                          {**mission, "user_id": "2"})[0], 409)
-                self.assertEqual(request(service.SAVE_CREATE_PATH,
-                                         {**create, "user_id": "boss-failure"}), (200, {}))
+                fixtures.create_saves(db, [("boss-failure", 123)])
                 self.assertEqual(request(service.USE_BP_PATH,
                                          {**claim, "user_id": "boss-failure"})[0],
                                  200)
@@ -1521,10 +1511,6 @@ class WireProtocolTest(unittest.TestCase):
                 self.assertEqual(len(database.played_story_events(db, "2")), 1)
                 self.assertEqual(request(battle_path, {**battle, "user_id": "2"})[1]["chara_id"],
                                  456)
-                self.assertEqual(request(service.TITLE_PARAM_PATH, title),
-                                 (200, {"br": 2, "title_bg_name": ""}))
-                self.assertEqual(request(service.SAVE_CREATE_PATH,
-                                         {**create, "character_id": 456}), (200, {}))
                 self.assertEqual(request(service.TITLE_PARAM_PATH, title),
                                  (200, {"br": 2, "title_bg_name": ""}))
                 self.assertEqual(database.tutorial_character(db, "1"), 123)

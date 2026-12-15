@@ -6,6 +6,9 @@ import math
 from pathlib import Path
 
 import character_inventory
+import character_definitions
+import numeric_rules
+import tutorial_catalog
 import database
 import wire_protocol
 import tutorial_fixture
@@ -27,6 +30,7 @@ TITLE_PARAM_PATH = "/~app03/v63000/request_title_param.php"
 SAVE_CHECK_PATH = "/~app03/v63000/request_savedata_check.php"
 SAVE_CREATE_PATH = "/~app03/v63000/request_savedata_create.php"
 TUTORIAL_BATTLE_PATH = "/~app03/v63000/request_new_tutorial.php"
+TUTORIAL_CHARACTER_PATH = "/~app03/v63000/request_tutorial_init_chara_id.php"
 BATTLE_COMPO_PATH = "/~app03/v63000/request_battle_compo.php"
 USER_ITEM_PATH = "/~app03/v63000/request_user_item.php"
 CHARACTER_COUNT_PATH = "/~app03/v63000/request_num_stock_chara.php"
@@ -82,6 +86,7 @@ TITLE_FIRST_PLAY = 0
 TITLE_OPEN_HOME = 1
 TITLE_RESUME_TUTORIAL = 2
 IMPLEMENTED_POST_PATHS = frozenset({
+    TUTORIAL_CHARACTER_PATH,
     TOKEN_CREDENTIAL_PATH,
     ROOT_FLAG_UPDATE_PATH,
     ASSET_UPDATE_PATH,
@@ -170,6 +175,8 @@ def load_config(environ):
 def load_character_catalog(path):
     if not path:
         return None
+    if Path(path).is_dir():
+        return character_definitions.load(path)
     data = json.loads(Path(path).read_text(encoding="utf-8"))
     if not isinstance(data, list):
         raise ValueError("invalid character catalog")
@@ -197,16 +204,12 @@ def character_list(payload, catalog, allow_sample_defaults=False):
             or any(type(item) is not int or not -(2 ** 31) <= item < 2 ** 31
                    for item in identifiers)):
         raise ValueError("invalid character identifiers")
-    if catalog is None and not allow_sample_defaults:
+    if catalog is None:
         return None
-    catalog = catalog if catalog is not None else {}
     missing = any(item not in catalog for item in identifiers)
     if missing:
-        if not allow_sample_defaults:
-            raise LookupError("character data unavailable")
-        logging.warning("Character data missing; using synthetic test defaults")
-    default = {"name": "1", "model_id": 1, "rarity": 1}
-    rows = [catalog.get(item, default) for item in identifiers]
+        raise LookupError("character data unavailable")
+    rows = [catalog[item] for item in identifiers]
     return {
         "nameList": [row["name"] for row in rows],
         "modelIdList": [row["model_id"] for row in rows],
@@ -225,14 +228,23 @@ def version_response(config):
     return response(config, {"app_version": config[2]})
 
 
-def tutorial_battle(db, payload):
+def tutorial_battle(db, payload, catalog=None):
     user_id = payload.get("user_id")
     if (not all(isinstance(payload.get(name), str) and payload[name]
                 for name in ("session_id", "user_id", "device_id"))
             or len(user_id.encode("utf-8")) > 256 or type(payload.get("cam_mode")) is not bool):
         raise ValueError("invalid tutorial battle request")
     character_id = database.tutorial_character(db, user_id)
-    return tutorial_fixture.build_tutorial_battle(character_id) if character_id is not None else None
+    if character_id is None:
+        return None
+    character = character_definitions.stock_character(catalog, character_id)
+    battle = tutorial_fixture.build_tutorial_battle(character_id)
+    battle["friendChara"] = character
+    slot = battle["battleSeq"]["battle_sequence"][0]["slot_array"][0]
+    slot["param"] = character["param"].copy()
+    slot["lv"] = character["lv"]
+    slot["em_startcnt"] = character["param"]["em_cnt"]
+    return battle
 
 
 def tutorial_character(db, payload):
@@ -244,6 +256,23 @@ def tutorial_character(db, payload):
     return database.tutorial_character(db, user_id)
 
 
+def tutorial_replay(payload, catalog, tutorials):
+    parse_user_id(payload)
+    character_id = tutorial_catalog.character(tutorials, payload.get("select_chara_no"))
+    character = character_definitions.stock_character(catalog, character_id)
+    return {"stockCharaList": [character], "firstTeamList": [character_id]}
+
+
+def tutorial_story(db, payload, tutorials):
+    user_id = parse_user_id(payload)
+    if any(type(payload.get(key)) is not int for key in ("adv_part_id", "area_id")):
+        raise ValueError("invalid tutorial story request")
+    selection = database.starter_selection(db, user_id)
+    if selection is None:
+        raise LookupError("tutorial selection unavailable")
+    return tutorial_catalog.story(tutorials, selection, payload["adv_part_id"], payload["area_id"])
+
+
 def supported_character(db, payload):
     return database.supported_character(db, parse_user_id(payload))
 
@@ -251,17 +280,8 @@ def supported_character(db, payload):
 def prepare_starter_inventory(db, user_id, character_id, catalog, allow_defaults):
     if character_inventory.starter_inventory_initialized(db, user_id):
         return True
-    if not 0 <= character_id <= character_inventory.MAX_INT:
-        raise character_inventory.InventoryConflict("unsupported test character")
-    characters = character_list({"chara_id_list": json.dumps([character_id])},
-                                catalog, allow_defaults)
-    if characters is None:
-        return False
-    starter = tutorial_fixture.build_tutorial_battle(character_id)["friendChara"]
-    starter.update({"serial_no": 0, "exp": 0})
-    starter["param"]["model_id"] = characters["modelIdList"][0]
-    starter["param"]["em_name"] = characters["nameList"][0]
-    return character_inventory.initialize_starter_inventory(db, user_id, starter)
+    # Reads must not grant a character, including for old, unmigrated saves.
+    return False
 
 
 def parse_user_id(payload):
@@ -376,7 +396,7 @@ def record_tutorial_story_played(db, payload):
                                             payload["event_type"])
 
 
-def save_request(db, path, payload):
+def save_request(db, path, payload, catalog=None, tutorials=None):
     user_id = payload.get("user_id")
     if not isinstance(user_id, str) or not user_id or len(user_id.encode("utf-8")) > 256:
         raise ValueError("invalid user identifier")
@@ -386,6 +406,11 @@ def save_request(db, path, payload):
         if (type(character_id) is not int or not -(2 ** 31) <= character_id < 2 ** 31
                 or not isinstance(invite_code, str)):
             raise ValueError("invalid save request")
-        database.create_save(db, user_id, character_id)
+        selection = character_id
+        character_id = tutorial_catalog.character(tutorials, selection)
+        character = character_definitions.stock_character(catalog, character_id)
+        initial_exp = numeric_rules.load_commander_progression()["initial_total_experience"]
+        initial_wallet = numeric_rules.load_economy_rewards()
+        character_inventory.acquire_starter(db, user_id, selection, character, initial_exp, initial_wallet)
         return {}
     return {"result": 1 if database.save_exists(db, user_id) else 0}

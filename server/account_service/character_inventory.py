@@ -2,10 +2,13 @@
 
 import json
 
+import character_definitions
+import character_detail
 import database
 
 
 MAX_INT = 2 ** 31 - 1
+FORMATION_SLOTS = 5
 
 
 class InventoryConflict(LookupError):
@@ -53,6 +56,27 @@ def grant(db, user_id, character):
         return True
 
 
+def acquire_starter(db, user_id, selection, character, initial_commander_experience, initial_wallet):
+    """Create the save and acquire only its selected starter in one transaction."""
+    if type(selection) is not int or selection not in (0, 1, 2):
+        raise ValueError("invalid tutorial selection")
+    data = _encode_character(character)
+    with database.character_inventory_transaction(db, write=True) as transaction:
+        if transaction.save_exists(user_id):
+            if (transaction.starter_selection(user_id) != selection
+                    or transaction.starter_character(user_id)[0] != character["char_id"]
+                    or not transaction.starter_inventory_initialized(user_id)):
+                raise InventoryConflict("starter selection conflicts with existing save")
+            return True
+        transaction.create_starter_save(
+            user_id, selection, character["char_id"], initial_commander_experience)
+        transaction.create_wallet(user_id, initial_wallet["initial_money"], initial_wallet["initial_anitama"])
+        transaction.add_character(user_id, character["char_id"], character["serial_no"], data)
+        transaction.initialize_starter_formation(user_id, character["char_id"], character["serial_no"])
+        transaction.commit()
+        return True
+
+
 def initialize_starter_inventory(db, user_id, character):
     """由已有存档及模拟教程角色初始化，不覆盖现有库存或编队。"""
     data = _encode_character(character)
@@ -91,6 +115,31 @@ def count(db, user_id):
         return {"num": transaction.character_count(user_id)}
 
 
+def _empty_slot():
+    skill = {key: "" for key in character_detail.SKILL_STRINGS}
+    skill.update({key: 0 for key in character_detail.SKILL_INTS})
+    skill.update({key: 0.0 for key in character_detail.SKILL_NUMBERS})
+    param = {key: 0 for key in (character_definitions.PARAM_IDENTIFIERS
+                               | character_definitions.PARAM_INTS
+                               | character_definitions.PARAM_LONGS)}
+    param.update({key: 0.0 for key in character_definitions.PARAM_DOUBLES})
+    param.update({key: "" for key in character_definitions.PARAM_STRINGS})
+    special = {key: "" for key in character_detail.SPECIAL_STRINGS}
+    special.update({key: 0 for key in character_detail.SPECIAL_INTS})
+    param.update({"has_description": False, "em_spat": special,
+                  **{key: dict(skill) for key in character_definitions.SKILLS}})
+    return {
+        "auto_sell_awake_ret": False,
+        "char_id": -1, "serial_no": 0, "lv": 0, "exp": 0,
+        "param": param,
+        "awake_param": {"hp_up": 0, "atk_up": 0, "rec_up": 0, "sp_up": 0,
+                        "lv": 0, "lv_max": False, "cost": 0, "sell": 0, "awake_model_id": 0},
+        "entry_date": 0, "new_flag": False, "favorites": 0, "awake": 0,
+        "grace": [], "skill": [], "grace_num": 0, "costume_change_id": 0,
+        "is_first": False, "isGraceSynthesis": False, "uid": 0,
+    }
+
+
 def save_formation(db, user_id, equip_tbl_id, tables):
     """内部规范格式为 tblId 和 slotList；None 表示保留当前选择或空槽。"""
     if (equip_tbl_id is not None and not _integer(equip_tbl_id)) or not isinstance(tables, list):
@@ -99,7 +148,8 @@ def save_formation(db, user_id, equip_tbl_id, tables):
     for table in tables:
         if (not isinstance(table, dict) or set(table) != {"tblId", "slotList"}
                 or not _integer(table["tblId"]) or table["tblId"] in seen_tables
-                or not isinstance(table["slotList"], list)):
+                or not isinstance(table["slotList"], list)
+                or len(table["slotList"]) > FORMATION_SLOTS):
             raise ValueError("invalid formation table")
         seen_tables.add(table["tblId"])
         seen_characters = set()
@@ -144,11 +194,27 @@ def equip_data(db, user_id):
             raise LookupError("formation not initialized")
         rows = transaction.formation_data(user_id)
         tables = []
-        for table_id, position, data in rows:
+        for table_id, position, char_id, data in rows:
             if not tables or tables[-1]["tbl_id"] != table_id:
                 tables.append({"tbl_id": table_id, "charaList": []})
             if position is not None:
-                tables[-1]["charaList"].append({"char_id": -1} if data is None else json.loads(data))
+                if char_id is not None and data is None:
+                    raise LookupError("formation character missing from inventory")
+                character = _empty_slot() if data is None else json.loads(data)
+                param = character.get("param")
+                if (not isinstance(param, dict) or not isinstance(param.get("em_name"), str)
+                        or not isinstance(character.get("awake_param"), dict)
+                        or any(not isinstance(param.get(key), dict)
+                               for key in ("em_spat", "em_cnat", "em_cnat2"))):
+                    raise LookupError("formation character is not cloneable")
+                tables[-1]["charaList"].append(character)
+        if not any(table["tbl_id"] == selected[0] for table in tables):
+            raise LookupError("selected formation missing")
+        for table in tables:
+            if len(table["charaList"]) > FORMATION_SLOTS:
+                raise LookupError("formation exceeds client slot count")
+            table["charaList"].extend(
+                _empty_slot() for _ in range(FORMATION_SLOTS - len(table["charaList"])))
         return {"equipData": {"equip_tbl_id": selected[0], "tbl_list": tables}}
 
 
@@ -162,8 +228,10 @@ def home_party(db, user_id):
     if selected is None:
         raise LookupError("formation not initialized")
     party = []
+    occupied = False
     for character in selected["charaList"]:
         if character["char_id"] == -1:
+            party.append({"iImageNo": -1, "iAttribute": 0})
             continue
         param = character.get("param")
         if (not isinstance(param, dict)
@@ -171,6 +239,7 @@ def home_party(db, user_id):
                 or not _integer(param.get("em_attribute"))):
             raise LookupError("character appearance unavailable")
         party.append({"iImageNo": param["model_id"], "iAttribute": param["em_attribute"]})
-    if not party:
+        occupied = True
+    if not occupied:
         raise LookupError("formation has no characters")
     return party

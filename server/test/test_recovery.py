@@ -74,6 +74,57 @@ class RecoveryTests(unittest.TestCase):
         self.assertEqual(sum(results), 3)
         self.assertEqual(recovery.update(self.db, "a", self.rules, now=100)["stamina"], 0)
 
+    def test_commander_cap_increase_preserves_progress_without_refill(self):
+        old = recovery.Rules(3, 10, 3, 20)
+        new = recovery.Rules(5, 10, 3, 20)
+        recovery.update(self.db, "a", old, resource="stamina", amount=2, now=100)
+        with database.recovery_transaction(self.db) as transaction:
+            recovery.increase_stamina_limit_in_transaction(transaction, "a", old, new, now=105)
+            self.assertEqual(transaction.read("a")[:4], (1, 100, 1, 100))
+            recovery.increase_stamina_limit_in_transaction(transaction, "a", old, new, now=105)
+        result = recovery.update(self.db, "a", new, now=105)
+        self.assertEqual((result["stamina"], result["stamina_next"], result["bp_max"]), (1, 5, 3))
+        self.assertEqual(recovery.update(self.db, "a", new, now=110)["stamina"], 2)
+
+    def test_full_stamina_starts_new_timer_at_increase_not_old_full_anchor(self):
+        old = recovery.Rules(3, 10, 3, 20)
+        new = recovery.Rules(4, 10, 3, 20)
+        recovery.update(self.db, "a", old, now=100)
+        with database.recovery_transaction(self.db) as transaction:
+            recovery.increase_stamina_limit_in_transaction(transaction, "a", old, new, now=200)
+        state = recovery.update(self.db, "a", new, now=200)
+        self.assertEqual((state["stamina"], state["stamina_next"], state["bp_max"]), (3, 10, 3))
+        self.assertEqual(recovery.update(self.db, "a", new, now=210)["stamina"], 4)
+
+    def test_expired_recovery_does_not_accrue_past_old_cap_before_increase(self):
+        old = recovery.Rules(3, 10, 3, 20)
+        new = recovery.Rules(5, 10, 3, 20)
+        recovery.update(self.db, "a", old, resource="stamina", amount=2, now=100)
+        with database.recovery_transaction(self.db) as transaction:
+            recovery.increase_stamina_limit_in_transaction(transaction, "a", old, new, now=200)
+        state = recovery.update(self.db, "a", new, now=200)
+        self.assertEqual((state["stamina"], state["stamina_next"]), (3, 10))
+        self.assertEqual(recovery.update(self.db, "a", new, now=210)["stamina"], 4)
+
+    def test_cap_increase_is_transactional_and_rejects_other_policy_changes(self):
+        old = recovery.Rules(3, 10, 3, 20)
+        new = recovery.Rules(4, 10, 3, 20)
+        recovery.update(self.db, "a", old, resource="stamina", amount=1, now=100)
+        with self.assertRaises(RuntimeError):
+            with database.recovery_transaction(self.db) as transaction:
+                recovery.increase_stamina_limit_in_transaction(transaction, "a", old, new, now=105)
+                raise RuntimeError("abort level award")
+        self.assertEqual(recovery.update(self.db, "a", old, now=105)["stamina"], 2)
+        with database.recovery_transaction(self.db) as transaction:
+            with self.assertRaises(ValueError):
+                recovery.increase_stamina_limit_in_transaction(
+                    transaction, "a", old, recovery.Rules(4, 10, 2, 20), now=105)
+            with self.assertRaises(recovery.RecoveryConflict):
+                recovery.increase_stamina_limit_in_transaction(
+                    transaction, "a", recovery.Rules(2, 10, 3, 20), new, now=105)
+            with self.assertRaises(LookupError):
+                recovery.increase_stamina_limit_in_transaction(transaction, "missing", old, new, now=105)
+
     def test_outer_transaction_controls_commit_and_rollback(self):
         recovery.update(self.db, "a", self.rules, now=100)
         with database.connect(self.db) as connection:

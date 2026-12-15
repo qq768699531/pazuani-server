@@ -73,6 +73,37 @@ def update(db, user_id, rules, *, resource=None, amount=0, now=None):
         return update_in_transaction(transaction, user_id, rules, resource=resource, amount=amount, now=now)
 
 
+def increase_stamina_limit_in_transaction(transaction, user_id, old_rules, new_rules, *, now=None):
+    """由统帅升级事务显式调用，不发放上限差额或改变进行中的恢复计时。"""
+    if (not isinstance(old_rules, Rules) or not isinstance(new_rules, Rules)
+            or new_rules.stamina_max <= old_rules.stamina_max
+            or (old_rules.stamina_interval, old_rules.bp_max, old_rules.bp_interval)
+            != (new_rules.stamina_interval, new_rules.bp_max, new_rules.bp_interval)):
+        raise ValueError("invalid stamina cap transition")
+    now = server_clock.unix_seconds() if now is None else now
+    if type(now) is not int or not 0 <= now <= MAX_INT:
+        raise ValueError("invalid recovery time")
+    existing = transaction.read(user_id)
+    if existing is None:
+        raise LookupError("recovery state unavailable")
+    old_policy = (old_rules.stamina_max, old_rules.stamina_interval,
+                  old_rules.bp_max, old_rules.bp_interval)
+    new_policy = (new_rules.stamina_max, new_rules.stamina_interval,
+                  new_rules.bp_max, new_rules.bp_interval)
+    if now < existing[1] or now < existing[3]:
+        raise RecoveryConflict("invalid recovery clock")
+    if existing[4:] == new_policy:
+        return
+    if (existing[4:] != old_policy or not 0 <= existing[0] <= old_rules.stamina_max
+            or not 0 <= existing[2] <= old_rules.bp_max):
+        raise RecoveryConflict("invalid recovery state or policy transition")
+    stamina, anchor = existing[0], existing[1]
+    if now - anchor >= (old_rules.stamina_max - stamina) * old_rules.stamina_interval:
+        stamina, anchor = old_rules.stamina_max, now
+    transaction.save(user_id, stamina, anchor, existing[2], existing[3], old_policy)
+    transaction.increase_stamina_cap(user_id, old_policy, new_rules.stamina_max)
+
+
 def update_in_transaction(transaction, user_id, rules, *, resource=None, amount=0, now=None):
     """在调用方持有的写事务中更新资源；调用方负责提交或回滚整个事务。"""
     _validate_request(rules, resource, amount)
