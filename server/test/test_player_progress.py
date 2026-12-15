@@ -1,6 +1,6 @@
 import unittest
 
-from player_progress import MAX_INT, ExperienceCurve, ExperiencePosition, PlayerProgress
+from player_progress import ExperienceCurve, ExperiencePosition, PlayerProgress
 
 
 class PlayerProgressTests(unittest.TestCase):
@@ -14,11 +14,12 @@ class PlayerProgressTests(unittest.TestCase):
         })
 
     def test_rejects_invalid_values_without_inventing_level_rules(self):
-        for invalid in (True, -1, MAX_INT + 1, 1.0, None):
+        for invalid in (True, -1, 1.0, None):
             with self.subTest(invalid=invalid), self.assertRaises(ValueError):
                 PlayerProgress(1, invalid, 0, 0, 0, 0, 0)
-        progress = PlayerProgress(0, MAX_INT, 20, 10, 0, 0, 0)
-        self.assertEqual(progress.home_fields()["user_status"]["exp"], MAX_INT)
+        progress = PlayerProgress(10 ** 30, 10 ** 60, 20, 10, 0, 0, 0)
+        self.assertEqual(progress.home_fields()["user_status"]["lv"], 10 ** 30)
+        self.assertEqual(progress.home_fields()["user_status"]["exp"], 10 ** 60)
 
 
 class ExperienceCurveTests(unittest.TestCase):
@@ -36,25 +37,27 @@ class ExperienceCurveTests(unittest.TestCase):
         self.assertEqual(curve.gain(20, 349440),
                          ExperiencePosition(102, 349460, 349460, 359873))
 
-    def test_fast_large_gain_and_representable_limit(self):
+    def test_fast_large_gain_has_no_level_cap(self):
         curve = ExperienceCurve(base=1, linear=0, quadratic=0)
-        self.assertEqual(curve.gain(0, MAX_INT - 1),
-                         ExperiencePosition(MAX_INT, MAX_INT - 1, MAX_INT - 1, MAX_INT))
-        with self.assertRaises(OverflowError):
-            curve.gain(0, MAX_INT)
-        with self.assertRaises(OverflowError):
-            curve.gain(MAX_INT, 1)
+        total = 10 ** 80
+        self.assertEqual(curve.gain(total - 10, 10),
+                         ExperiencePosition(total + 1, total, total, total + 1))
+        large_level = 10 ** 30
+        quadratic = ExperienceCurve(10, 2, 1)
+        threshold = quadratic.threshold(large_level)
+        result = quadratic.gain(0, threshold)
+        self.assertEqual((result.level, result.before_experience), (large_level, threshold))
+        self.assertGreater(result.next_experience, threshold)
 
     def test_invalid_inputs_are_rejected(self):
-        for coefficients in ((0, 0, 0), (True, 0, 0), (1, -1, 0),
-                             (1, 0, MAX_INT + 1), (1, 0, 1.0)):
+        for coefficients in ((0, 0, 0), (True, 0, 0), (1, -1, 0), (1, 0, 1.0)):
             with self.subTest(coefficients=coefficients), self.assertRaises(ValueError):
                 ExperienceCurve(*coefficients)
         curve = ExperienceCurve(1, 1, 1)
-        for args in ((True, 1), (1, -1), (1, 1.0), (MAX_INT + 1, 0)):
+        for args in ((True, 1), (1, -1), (1, 1.0)):
             with self.subTest(args=args), self.assertRaises(ValueError):
                 curve.gain(*args)
-        for level in (0, True, MAX_INT + 2):
+        for level in (0, True, -1):
             with self.subTest(level=level), self.assertRaises(ValueError):
                 curve.threshold(level)
 
