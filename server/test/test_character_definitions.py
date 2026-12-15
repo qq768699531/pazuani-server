@@ -257,14 +257,21 @@ class ProvisionalCharacterCatalogTests(unittest.TestCase):
                 load.assert_called_once_with(
                     definitions.DEFAULT_CATALOG if configured is None else configured)
                 loaded = create.call_args.kwargs["character_catalog"]
-                self.assertEqual(set(loaded), {1} if configured is None else {41, 73, 89})
+                expected = (set(json.loads((definitions.DEFAULT_CATALOG / "model_ids.json")
+                                          .read_text(encoding="ascii"))) if configured is None
+                            else {41, 73, 89})
+                self.assertEqual(set(loaded), expected)
                 character_inventory._encode_character(
                     definitions.stock_character(loaded, next(iter(loaded))))
 
-    def test_bundled_catalog_exactly_covers_observed_identities_not_asset_or_selection_numbers(self):
-        observed = {1: 1}
+    def test_bundled_catalog_exactly_covers_local_resource_id_convention(self):
+        models = json.loads((definitions.DEFAULT_CATALOG / "model_ids.json").read_text(encoding="ascii"))
+        self.assertEqual(len(models), len(set(models)))
         catalog = definitions.load(definitions.DEFAULT_CATALOG)
-        self.assertEqual({key: row["model_id"] for key, row in catalog.items()}, observed)
+        self.assertEqual({key: row["model_id"] for key, row in catalog.items()},
+                         {model: model for model in models})
+        self.assertEqual({path.stem for path in (definitions.DEFAULT_CATALOG / "characters").glob("*.json")},
+                         {str(model) for model in models})
         for character_id, row in catalog.items():
             with self.subTest(character_id=character_id):
                 character = definitions.stock_character(catalog, character_id)
@@ -273,7 +280,7 @@ class ProvisionalCharacterCatalogTests(unittest.TestCase):
                 character_detail.status({"em_id": character_id}, {character_id: {"status": status}})
                 for field in ("em_spat", *definitions.SKILLS):
                     self.assertTrue(character["param"][field])
-        for unknown in (0, 2, 5, 99999):
+        for unknown in (0, 2 ** 31 - 1):
             with self.subTest(unknown=unknown), self.assertRaises(LookupError):
                 definitions.stock_character(catalog, unknown)
 
@@ -290,7 +297,7 @@ class ProvisionalCharacterCatalogTests(unittest.TestCase):
                 json.dump(identities, file)
             catalog = generate_character_catalog.generate(source, output)
             self.assertEqual({path.name for path in Path(output).iterdir()},
-                             set(definitions.CATALOG_FILES))
+                             {*definitions.LIBRARY_FILES, "characters"})
             with self.assertLogs(level="WARNING") as logs:
                 legacy = service.load_character_catalog(source)
             self.assertIn("provisional", logs.output[0])
@@ -301,9 +308,7 @@ class ProvisionalCharacterCatalogTests(unittest.TestCase):
                 self.assertEqual((character["param"]["em_name"], character["param"]["model_id"]),
                                  (row["name"], row["model_id"]))
                 character_inventory._encode_character(character)
-            documents = [json.loads(open_path.read_text(encoding="utf-8"))
-                         for open_path in (Path(output) / name
-                                           for name in definitions.CATALOG_FILES)]
+            documents = definitions.read_records(output)
             self.assertEqual([row["id"] for row in documents[0]], [41, 89])
             self.assertEqual([row["id"] for row in documents[1]], [41, 89])
             self.assertEqual([row["id"] for row in documents[5]], [41, 89])
@@ -322,10 +327,10 @@ class ProvisionalCharacterCatalogTests(unittest.TestCase):
             documents[1][1]["skill_ids"]["em_cnat"] = 998
             with self.assertRaisesRegex(ValueError, "character_id=89 field=em_cnat skill_id=998"):
                 definitions.parse(*documents)
-            before = (Path(output) / "characters.json").read_bytes()
+            before = (Path(output) / "characters" / "41.json").read_bytes()
             with self.assertRaises(FileExistsError):
                 generate_character_catalog.generate(source, output)
-            self.assertEqual((Path(output) / "characters.json").read_bytes(), before)
+            self.assertEqual((Path(output) / "characters" / "41.json").read_bytes(), before)
             self.assertEqual(identities, original)
             with open(source, "w", encoding="utf-8") as file:
                 json.dump([identities[0], identities[0]], file)

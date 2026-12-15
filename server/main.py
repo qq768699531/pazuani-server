@@ -87,7 +87,7 @@ def main():
     if character_catalog_path is None:
         character_catalog_path = character_definitions.DEFAULT_CATALOG
         logging.warning("Using bundled provisional character definitions; original roster and "
-                        "skill mappings are unverified. Only observed character identities are included.")
+                        "skill mappings are unverified. Resource IDs also serve as local character IDs.")
     signed_protocol_address = app.signed_protocol_address
     app.signed_protocol_address = lambda address: address == (server_host, port)
     server = app.AccountServer(

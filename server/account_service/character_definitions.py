@@ -10,8 +10,10 @@ import skill_definitions
 
 
 DEFAULT_CATALOG = Path(__file__).with_name("character_catalog")
+DEFAULT_TEMPLATE = Path(__file__).with_name("character_template.json")
 CATALOG_FILES = ("characters.json", "character_parameters.json", "skills.json",
                  "skill_effects.json", "stars.json", "collections.json")
+LIBRARY_FILES = ("skills.json", "skill_effects.json", "stars.json")
 PARAM_IDENTIFIERS = frozenset((
     "em_id", "rarity_id", "named", "model_id", "em_attribute", "em_race", "em_crest",
     "em_darumadroprateid", "em_itemdroprateid", "em_shadow", "atk_effect", "book_no", "em_maxlv",
@@ -151,12 +153,43 @@ def parse(rows, parameters, skills, effects, stars, collections):
     return catalog
 
 
-def load(path):
-    if not path:
-        return None
+def read_records(path):
     directory = Path(path)
-    return parse(*(json.loads(directory.joinpath(name).read_text(encoding="utf-8"))
-                   for name in CATALOG_FILES))
+    if directory.joinpath("characters.json").exists():
+        if directory.joinpath("characters").exists():
+            raise ValueError("ambiguous character catalog formats")
+        return tuple(json.loads(directory.joinpath(name).read_text(encoding="utf-8"))
+                     for name in CATALOG_FILES)
+    libraries = [json.loads(directory.joinpath(name).read_text(encoding="utf-8"))
+                 for name in LIBRARY_FILES]
+    skill_definitions.parse(*libraries[:2])
+    rows, parameters, collections = [], [], []
+    for path in sorted(directory.joinpath("characters").glob("*.json")):
+        if (not path.stem.isascii() or not path.stem.isdecimal()
+                or not _integer(int(path.stem)) or path.stem != str(int(path.stem))):
+            raise ValueError(f"invalid character definition filename: {path.name}")
+        record = json.loads(path.read_text(encoding="utf-8"))
+        if (not isinstance(record, dict) or set(record) != {"character", "parameters", "collection"}
+                or any(not isinstance(record[key], dict)
+                       or type(record[key].get("id")) is not int
+                       or record[key]["id"] != int(path.stem) for key in record)):
+            raise ValueError(f"conflicting character definition file: {path.name}")
+        rows.append(record["character"])
+        parameters.append(record["parameters"])
+        collections.append(record["collection"])
+    model_path = directory / "model_ids.json"
+    if model_path.exists():
+        models = json.loads(model_path.read_text(encoding="utf-8"))
+        if (not isinstance(models, list) or not models or any(not _integer(model) for model in models)
+                or len(models) != len(set(models)) or len(rows) != len(models)
+                or {row["id"] for row in rows} != set(models)
+                or any(row.get("model_id") != row["id"] for row in rows)):
+            raise ValueError("resource model coverage does not match character definitions")
+    return rows, parameters, *libraries[:2], libraries[2], collections
+
+
+def load(path):
+    return None if not path else parse(*read_records(path))
 
 
 def provisional_records(identities):
@@ -172,10 +205,13 @@ def provisional_records(identities):
                 or not isinstance(row["name"], str) or not row["name"].strip()
                 or any(not _integer(row[key]) for key in ("model_id", "rarity"))):
             raise ValueError("invalid provisional character identity")
-    documents = [json.loads(DEFAULT_CATALOG.joinpath(name).read_text(encoding="utf-8"))
-                 for name in CATALOG_FILES]
-    parse(*documents)
-    template = documents[1][0]
+    libraries = [json.loads(DEFAULT_CATALOG.joinpath(name).read_text(encoding="utf-8"))
+                 for name in LIBRARY_FILES[:2]]
+    skill_definitions.parse(*libraries)
+    template = json.loads(DEFAULT_TEMPLATE.read_text(encoding="utf-8"))
+    if (not isinstance(template, dict) or set(template) != {"param", "skill_ids", "awake_param"}
+            or any(not isinstance(value, dict) for value in template.values())):
+        raise ValueError("invalid character template")
     rows, parameters, stars, collections = [], [], {}, []
     for number, row in enumerate(characters.values(), 1):
         rows.append({**copy.deepcopy(row), "awake_model_id": 0})
@@ -187,7 +223,7 @@ def provisional_records(identities):
         parameters.append(param)
         stars[row["rarity"]] = {"rarity_id": row["rarity"], "star_level": 1}
         collections.append({"id": row["id"], "collection_no": number})
-    result = rows, parameters, documents[2], documents[3], list(stars.values()), collections
+    result = rows, parameters, *libraries, list(stars.values()), collections
     parse(*result)
     return result
 
