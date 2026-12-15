@@ -312,6 +312,11 @@ CREATE TABLE IF NOT EXISTS tutorial_mission_battles (user_id TEXT PRIMARY KEY, p
 
 -- name: tutorial_pending_01
 SELECT 1 FROM tutorial_pending WHERE user_id = ?
+-- name: tutorial_management_state
+SELECT p.progress, EXISTS(SELECT 1 FROM tutorial_completed c WHERE c.user_id=s.user_id),
+       COALESCE(t.seen, 0)
+FROM player_saves s LEFT JOIN tutorial_pending p ON p.user_id=s.user_id
+LEFT JOIN tutorial_topics t ON t.user_id=s.user_id WHERE s.user_id=?
 
 -- name: is_tutorial_complete_01
 SELECT 1 FROM tutorial_completed WHERE user_id = ?

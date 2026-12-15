@@ -43,7 +43,13 @@ export class AutosaveQueue {
         const token = await entry.save(entry.base, snapshot, entry.token);
         entry.base = snapshot;
         entry.token = token;
-        if (entry.committed) entry.committed(snapshot, token);
+        const canonical = entry.committed?.(snapshot, token);
+        if (canonical !== undefined) {
+          for (const key of Object.keys(snapshot))
+            if (AutosaveQueue.equal(entry.desired[key], snapshot[key]))
+              entry.desired[key] = AutosaveQueue.clone(canonical[key]);
+          entry.base = AutosaveQueue.clone(canonical);
+        }
         entry.inFlight = false;
         if (AutosaveQueue.equal(entry.base, entry.desired)) this.entries.delete(key);
       } catch (failure) {

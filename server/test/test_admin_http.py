@@ -11,6 +11,7 @@ from unittest import mock
 from admin import routes as admin
 from admin import preview as admin_preview
 import character_definitions
+import character_inventory
 import database
 import definition_database
 import gacha
@@ -33,6 +34,7 @@ class AdminHttpTests(unittest.TestCase):
         gacha.initialize(path)
         preferences.initialize(path)
         database.initialize_restaurant(path)
+        character_inventory.initialize(path)
         database.create_save(path, "player-1", 1)
         database.create_save(path, "player-2", 2)
         database.put_item(path, "player-1", 7, 3, 0, "Item", "", 0, 0)
@@ -183,6 +185,34 @@ class AdminHttpTests(unittest.TestCase):
         self.assertEqual(post("/admin/api/gacha-config", payload), 400)
         self.assertEqual(gacha.parameters(self.server.db)["friend"]["title"], "Changed")
 
+    def test_existing_instance_formation_and_tutorial_management_handlers(self):
+        character_inventory.initialize_starter_inventory(self.server.db, "player-1",
+            character_definitions.stock_character(self.server.character_catalog, 1))
+        def post(path, payload):
+            return self.request("POST", path, json.dumps(payload).encode(),
+                                origin="http://192.168.1.2:53184")
+        code, raw, _ = self.request("GET", "/admin/api/player-instances?id=player-1&page=1")
+        self.assertEqual(code, 200)
+        record = json.loads(raw)["instances"][0]
+        payload = {"user_id": "player-1", "char_id": 1, "serial_no": 0,
+                   "changes": {"lv": 5}, "expected": record["revision"]}
+        code, raw, _ = post("/admin/api/player-instance", payload)
+        self.assertEqual(code, 200)
+        self.assertEqual(json.loads(raw)["values"]["lv"], 5)
+        self.assertEqual(post("/admin/api/player-instance", payload)[0], 400)
+        self.assertEqual(character_inventory.stock(self.server.db, "player-1")["stock_array"][0]["lv"], 5)
+        form = json.loads(self.request("GET", "/admin/api/player-formation?id=player-1")[1])
+        self.assertEqual(post("/admin/api/player-formation", {"user_id": "player-1",
+            "changes": {"tables": [{"tblId": 3, "slotList": [{"id": 1, "sn": 0}] + [None] * 4}],
+                        "equip_tbl_id": 3}, "expected": form["revision"]})[0], 200)
+        self.assertEqual(character_inventory.equip_data(self.server.db, "player-1")["equipData"]["equip_tbl_id"], 3)
+        tutorial = json.loads(self.request("GET", "/admin/api/player-tutorial?id=player-1")[1])
+        self.assertEqual(post("/admin/api/player-tutorial", {"user_id": "player-1", "changes": {"progress": 9},
+            "expected": tutorial["revision"], "confirmed_complete": False})[0], 400)
+        self.assertEqual(post("/admin/api/player-tutorial", {"user_id": "player-1", "changes": {"progress": 9},
+            "expected": tutorial["revision"], "confirmed_complete": True})[0], 200)
+        self.assertTrue(database.is_tutorial_complete(self.server.db, "player-1"))
+
     def test_lan_configuration_requires_private_ipv4(self):
         self.assertEqual(admin.lan_address("192.168.1.2"), "192.168.1.2")
         for value in ("0.0.0.0", "127.0.0.1", "8.8.8.8", "localhost", "::1"):
@@ -219,6 +249,7 @@ class AdminHttpTests(unittest.TestCase):
         code, raw, _ = self.request("GET", "/admin/api/player?id=player-1")
         player = json.loads(raw)
         self.assertEqual(player["wallet"], {"money": 100, "anitama": 20})
+        self.assertNotIn("draws", player)
         self.assertEqual(player["items"][0]["quantity"], 9)
         other = json.loads(self.request("GET", "/admin/api/player?id=player-2")[1])
         self.assertIsNone(other["wallet"])

@@ -37,6 +37,7 @@ onMounted(() => load().catch(error => { admin.status.value = error.message; }));
     <p>经验变化按现有规则重算士气上限，不发放升级奖励；修改资源会从保存时刻重新计时。超出新上限需一起调整。</p>
     <fieldset v-for="section in sections" :key="section.key"><legend>{{ section.title }}</legend>
       <EditableFields v-if="state[section.key]" :record="state[section.key]" :fields="section.fields"
+        normalize-response
         :queue-key="`state:${userId}:${section.key}`" endpoint="/admin/api/player-section"
         :identity="{user_id: userId, section: section.key}" />
       <p v-else>该玩家尚未初始化此状态，不补造存档。</p>

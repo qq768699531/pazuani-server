@@ -48,8 +48,6 @@ SELECT num FROM player_items WHERE user_id = ? AND item_id = ?
 SELECT m.uid, m.subject, m.received_at, m.opened, r.money, r.anitama, r.claimed, m.body, m.is_html
 FROM player_mail m LEFT JOIN mail_rewards r ON r.user_id = m.user_id AND r.uid = m.uid
 WHERE m.user_id = ? ORDER BY m.received_at DESC, m.uid DESC LIMIT 100
--- name: player_draws
-SELECT id, count FROM gacha_draws WHERE user_id = ? ORDER BY id DESC LIMIT 100
 -- name: update_star
 INSERT INTO stars (rarity_id, star_level) VALUES (?, ?)
 ON CONFLICT(rarity_id) DO UPDATE SET star_level = excluded.star_level
@@ -91,3 +89,18 @@ UPDATE mail_rewards SET money=?, anitama=? WHERE user_id=? AND uid=? AND claimed
 SELECT enabled, title, description, max_inventory FROM gacha_config WHERE id=1
 -- name: update_gacha_config
 UPDATE gacha_config SET enabled=?, title=?, description=?, max_inventory=? WHERE id=1
+-- name: count_instances
+SELECT COUNT(*) FROM character_instances WHERE user_id=?
+-- name: list_instances
+SELECT i.data, i.char_id, i.serial_no, c.name, p.param FROM character_instances i
+LEFT JOIN characters c ON c.id=i.char_id LEFT JOIN character_parameters p ON p.id=i.char_id
+WHERE i.user_id=? ORDER BY i.char_id,i.serial_no LIMIT ? OFFSET ?
+-- name: instance
+SELECT i.data, i.char_id, i.serial_no, c.name, p.param FROM character_instances i
+LEFT JOIN characters c ON c.id=i.char_id LEFT JOIN character_parameters p ON p.id=i.char_id
+WHERE i.user_id=? AND i.char_id=? AND i.serial_no=?
+-- name: update_instance
+UPDATE character_instances SET data=? WHERE user_id=? AND char_id=? AND serial_no=?
+-- name: owned_choices
+SELECT i.char_id, i.serial_no, c.name FROM character_instances i
+LEFT JOIN characters c ON c.id=i.char_id WHERE i.user_id=? ORDER BY i.char_id,i.serial_no

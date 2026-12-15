@@ -8,9 +8,11 @@ const props = defineProps({
   fields: {type: Array, required: true},
   endpoint: {type: String, required: true},
   identity: {type: Object, default: () => ({})},
+  normalizeResponse: {type: Boolean, default: false},
 });
+const emit = defineEmits(["saved"]);
 const admin = inject("admin"), form = reactive({});
-let base, revision;
+let base, revision, response;
 const snapshot = () => Object.fromEntries(props.fields.map(field => [
   field.key, field.type === "checkbox" ? Boolean(form[field.key]) : String(form[field.key] ?? ""),
 ]));
@@ -35,8 +37,19 @@ function stage() {
         changes[field.key] = number;
       } else changes[field.key] = value;
     }
-    return (await admin.post(props.endpoint, {...props.identity, changes, expected})).revision;
-  }, (saved, token) => { base = saved; revision = token; });
+    response = await admin.post(props.endpoint, {...props.identity, changes, expected});
+    return response.revision;
+  }, (saved, token) => {
+    revision = token;
+    if (!props.normalizeResponse) { base = saved; emit("saved", response); return; }
+    const canonical = Object.fromEntries(props.fields.map(field => [field.key,
+      field.type === "checkbox" ? Boolean(response.values[field.key]) : String(response.values[field.key] ?? "")]));
+    for (const key of Object.keys(saved))
+      if (snapshot()[key] === saved[key]) form[key] = canonical[key];
+    base = canonical;
+    emit("saved", response);
+    return canonical;
+  });
 }
 </script>
 <template>

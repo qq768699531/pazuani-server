@@ -4,6 +4,9 @@ import { unsigned } from "../context.js";
 import PlayerItem from "./PlayerItem.vue";
 import PlayerState from "./PlayerState.vue";
 import MailRecord from "./MailRecord.vue";
+import PlayerInstances from "./PlayerInstances.vue";
+import PlayerFormation from "./PlayerFormation.vue";
+import PlayerTutorial from "./PlayerTutorial.vue";
 
 const props = defineProps({id: {type: String, required: true}});
 const admin = inject("admin"), data = ref(null), wallet = reactive({money: "", anitama: ""});
@@ -56,7 +59,6 @@ async function sendMail() {
     try {
       const refreshed = await admin.request(`/admin/api/player?id=${encodeURIComponent(props.id)}`);
       data.value.mail = refreshed.mail;
-      data.value.draws = refreshed.draws;
     } catch (error) { admin.status.value = `邮件已投递，但刷新列表失败：${error.message}`; }
   } catch (error) { admin.status.value = `${error.message}；可重试之前的原邮件以避免重复投递`; }
   finally { admin.mailSending.value = false; }
@@ -66,6 +68,9 @@ async function sendMail() {
   <div v-if="data">
     <h3>玩家 {{ data.user_id }} · 初始角色 {{ data.character_id }}</h3>
     <PlayerState :user-id="id" />
+    <PlayerInstances :user-id="id" />
+    <PlayerFormation :user-id="id" />
+    <PlayerTutorial :user-id="id" />
     <form @submit.prevent><fieldset><legend>钱包</legend>
       <p>{{ data.wallet ? '已有钱包' : '钱包尚不存在；修改后将创建钱包' }}</p>
       <label>金币 <input v-model="wallet.money" type="number" min="0" max="2147483647" @input="stageWallet"></label>
@@ -84,8 +89,5 @@ async function sendMail() {
       <label>安魂玉附件 <input v-model="draft.anitama" type="number" min="0" max="2147483647" required @input="stageDraft"></label>
       <button :disabled="admin.mailSending.value">确认投递</button>
     </fieldset></form>
-    <fieldset><legend>最近 100 次抽卡记录</legend><ul><li v-for="draw in data.draws" :key="draw.id">记录 {{ draw.id }} · {{ draw.count }} 抽</li></ul>
-      <p>当前仅实现本地免费复制初始角色，不存在可编辑的原版卡池配置。</p>
-    </fieldset>
   </div>
 </template>

@@ -231,7 +231,6 @@ def player_detail(path, user_id):
         wallet = db.execute(_STATEMENTS["wallet"], (user_id,)).fetchone()
         items = db.execute(_STATEMENTS["player_items"], (user_id,)).fetchall()
         mails = db.execute(_STATEMENTS["player_mail"], (user_id,)).fetchall()
-        draws = db.execute(_STATEMENTS["player_draws"], (user_id,)).fetchall()
         draft = db.execute(_STATEMENTS["mail_draft"], (user_id,)).fetchone()
         return {
             "user_id": player[0], "character_id": player[1],
@@ -239,7 +238,6 @@ def player_detail(path, user_id):
             "items": [{"id": row[0], "name": row[1], "quantity": row[2]} for row in items],
             "mail": [{"uid": row[0], **mail_record(
                 (row[1], row[7], row[2], row[8], row[3], row[4], row[5], row[6]))} for row in mails],
-            "draws": [{"id": row[0], "count": row[1]} for row in draws],
             "draft": None if draft is None else dict(zip(("subject", "body", "money", "anitama", "revision"), draft)),
         }
 

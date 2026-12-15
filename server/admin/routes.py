@@ -12,6 +12,8 @@ from urllib.parse import parse_qs, urlsplit
 from . import database as admin_database
 from . import preview as admin_preview
 from . import player_database
+from . import inventory_database
+from . import tutorial_database
 import mail
 import service
 
@@ -185,6 +187,21 @@ class AdminHandler:
                     raise ValueError("query not allowed")
                 self.respond(200, player_database.gacha_config(self.server.db))
                 return
+            if parsed.path in {"/admin/api/player-instances", "/admin/api/player-formation",
+                               "/admin/api/player-tutorial"}:
+                query = parse_qs(parsed.query, keep_blank_values=True, strict_parsing=True)
+                allowed = {"id", "page"} if parsed.path.endswith("instances") else {"id"}
+                if (not {"id"} <= set(query) <= allowed or any(len(values) != 1 for values in query.values())
+                        or not re.fullmatch(r"[0-9]{1,10}", query.get("page", ["1"])[0])):
+                    raise ValueError("invalid player query")
+                if parsed.path.endswith("instances"):
+                    result = inventory_database.instances(self.server.db, query["id"][0], int(query.get("page", ["1"])[0]))
+                elif parsed.path.endswith("formation"):
+                    result = inventory_database.formation(self.server.db, query["id"][0])
+                else:
+                    result = tutorial_database.tutorial(self.server.db, query["id"][0])
+                self.respond(200, result)
+                return
             if parsed.path == "/admin/api/skills":
                 if parsed.query:
                     raise ValueError("query not allowed")
@@ -240,7 +257,9 @@ class AdminHandler:
             if self.path not in {"/admin/api/characters", "/admin/api/player",
                                  "/admin/api/stars", "/admin/api/skills", "/admin/api/mail",
                                  "/admin/api/mail-draft", "/admin/api/player-section",
-                                 "/admin/api/mail-edit", "/admin/api/gacha-config"}:
+                                 "/admin/api/mail-edit", "/admin/api/gacha-config",
+                                 "/admin/api/player-instances", "/admin/api/player-instance",
+                                 "/admin/api/player-formation", "/admin/api/player-tutorial"}:
                 raise LookupError("administration route not found")
             lengths, types = self.headers.get_all("Content-Length", []), self.headers.get_all("Content-Type", [])
             if (self.headers.get_all("Transfer-Encoding") or len(lengths) != 1
@@ -278,6 +297,17 @@ class AdminHandler:
                     payload["uid"], payload["changes"], payload["expected"])
             elif self.path == "/admin/api/gacha-config" and set(payload) == {"changes", "expected"}:
                 result = player_database.update_gacha_config(self.server.db, payload["changes"], payload["expected"])
+            elif self.path == "/admin/api/player-instances" and set(payload) == {"user_id", "changes"}:
+                result = inventory_database.update_instances(self.server.db, payload["user_id"], payload["changes"])
+            elif self.path == "/admin/api/player-instance" and set(payload) == {"user_id", "char_id", "serial_no", "changes", "expected"}:
+                result = inventory_database.update_instances(self.server.db, payload["user_id"], [
+                    {key: value for key, value in payload.items() if key != "user_id"}])["instances"][0]
+            elif self.path == "/admin/api/player-formation" and set(payload) == {"user_id", "changes", "expected"}:
+                result = inventory_database.update_formation(
+                    self.server.db, payload["user_id"], payload["changes"], payload["expected"])
+            elif self.path == "/admin/api/player-tutorial" and set(payload) == {"user_id", "changes", "expected", "confirmed_complete"}:
+                result = tutorial_database.update_tutorial(
+                    self.server.db, payload["user_id"], payload["changes"], payload["expected"], payload["confirmed_complete"])
             elif self.path == "/admin/api/stars" and set(payload) == {"rarity_id", "star_level", "expected"}:
                 with self.server.admin_lock:
                     self.server.character_catalog = admin_database.update_star(

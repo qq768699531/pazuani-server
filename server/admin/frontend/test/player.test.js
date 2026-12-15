@@ -25,7 +25,8 @@ it("persists player wallet, item, and draft changes without touching other recor
     return {ok: true, json: async () => ({revision})};
   }));
   const admin = createAdmin();
-  const wrapper = mount(PlayerEditor, {props: {id: "one"}, global: {provide: {admin}}});
+  const global = {provide: {admin}, stubs: {PlayerInstances: true, PlayerFormation: true, PlayerTutorial: true}};
+  const wrapper = mount(PlayerEditor, {props: {id: "one"}, global});
   await flushPromises();
   const inputs = wrapper.findAll("input");
   await inputs[0].setValue("12");
@@ -37,7 +38,7 @@ it("persists player wallet, item, and draft changes without touching other recor
   expect(player.items[0].quantity).toBe(8);
   expect(player.draft.subject).toBe("Draft");
   wrapper.unmount();
-  const reopened = mount(PlayerEditor, {props: {id: "one"}, global: {provide: {admin}}});
+  const reopened = mount(PlayerEditor, {props: {id: "one"}, global});
   await flushPromises();
   expect(reopened.findAll("input")[0].element.value).toBe("12");
   expect(reopened.findAll("input")[3].element.value).toBe("Draft");
