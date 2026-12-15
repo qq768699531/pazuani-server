@@ -301,7 +301,9 @@ class WireProtocolTest(unittest.TestCase):
             character_inventory.initialize(db)
             database.create_save(db, "1", 7)
             character = {"char_id": 7, "serial_no": 0, "lv": 1, "exp": 0,
-                         "param": {"em_id": 7, "model_id": 7, "em_name": "Local test"}}
+                         "param": {"em_id": 7, "model_id": 7, "em_name": "Local test",
+                                   "em_spat": {}, "em_cnat": {}, "em_cnat2": {}},
+                         "awake_param": {}}
             character_inventory.initialize_starter_inventory(db, "1", character)
 
             def request(payload, signature_override=None, inventory_enabled=True, full_test_user=None,

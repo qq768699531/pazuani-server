@@ -30,7 +30,36 @@ def starter_inventory_initialized(db, user_id):
         return transaction.starter_inventory_initialized(user_id)
 
 
+def _json_type(value):
+    return {dict: "object", list: "array", str: "string", int: "integer",
+            float: "number", bool: "boolean", type(None): "null"}.get(type(value), "non_json")
+
+
+def _clone_issues(character):
+    """Only the object/string requirements already enforced for StockChara.Clone."""
+    issues = []
+
+    def require(parent, key, expected, path):
+        if key not in parent or not isinstance(parent[key], expected):
+            issues.append({"field": path, "expected": "object" if expected is dict else "string",
+                           "actual": _json_type(parent[key]) if key in parent else "missing"})
+            return False
+        return True
+
+    if not isinstance(character, dict):
+        return [{"field": "$", "expected": "object", "actual": _json_type(character)}]
+    if require(character, "param", dict, "param"):
+        require(character["param"], "em_name", str, "param.em_name")
+        for key in ("em_spat", "em_cnat", "em_cnat2"):
+            require(character["param"], key, dict, "param." + key)
+    require(character, "awake_param", dict, "awake_param")
+    return issues
+
+
 def _encode_character(character):
+    issues = _clone_issues(character)
+    if issues:
+        raise ValueError("invalid character instance: " + json.dumps(issues, ensure_ascii=True))
     if (not isinstance(character, dict) or not _integer(character.get("char_id"))
             or not _integer(character.get("serial_no"))
             or not _integer(character.get("lv")) or character["lv"] == 0
@@ -194,9 +223,36 @@ def save_formation(db, user_id, equip_tbl_id, tables):
 
 
 class FormationUnavailable(LookupError):
-    def __init__(self, reason, message):
+    def __init__(self, reason, message, *, diagnostics=None):
         self.reason = reason
+        self.diagnostics = diagnostics
         super().__init__(message)
+
+
+def _formation_diagnostics(selected, table_id, position, char_id, serial_no, source,
+                           response_path, character, issues):
+    def identifier(value):
+        return value if type(value) is int or value is None else {"actual_type": _json_type(value)}
+
+    result = {
+        "function": "character_inventory.equip_data", "validator": "character_inventory._clone_issues",
+        "selected_table_id": identifier(selected), "table_id": identifier(table_id),
+        "slot_position": identifier(position), "char_id": identifier(char_id),
+        "serial_no": identifier(serial_no), "source": source, "response_path": response_path,
+        "issues": [{**issue, "source_path": source + (
+            "" if issue["field"] == "$" else "." + issue["field"]),
+                    "response_path": response_path + (
+                        "" if issue["field"] == "$" else "." + issue["field"])} for issue in issues],
+    }
+    if isinstance(character, dict):
+        result["instance_identity"] = {
+            key: identifier(character[key]) for key in ("char_id", "serial_no") if key in character}
+        param = character.get("param")
+        if isinstance(param, dict):
+            result["definition_identity"] = {
+                key: identifier(param[key]) for key in ("em_id", "model_id", "book_no", "rarity_id")
+                if key in param}
+    return result
 
 
 def equip_data(db, user_id):
@@ -208,21 +264,29 @@ def equip_data(db, user_id):
             raise FormationUnavailable("formation_not_initialized", "formation not initialized")
         rows = transaction.formation_data(user_id)
         tables = []
-        for table_id, position, char_id, data in rows:
+        for table_id, position, char_id, serial_no, data in rows:
             if not tables or tables[-1]["tbl_id"] != table_id:
                 tables.append({"tbl_id": table_id, "charaList": []})
             if position is not None:
+                response_path = (
+                    f"equipData.tbl_list[{len(tables) - 1}].charaList[{len(tables[-1]['charaList'])}]")
                 if char_id is not None and data is None:
                     raise FormationUnavailable(
-                        "formation_inventory_reference_missing", "formation character missing from inventory")
+                        "formation_inventory_reference_missing", "formation character missing from inventory",
+                        diagnostics=_formation_diagnostics(
+                            selected[0], table_id, position, char_id, serial_no, "character_instances.data",
+                            response_path,
+                            None, [{"field": "$", "expected": "inventory row", "actual": "missing"}]))
                 character = _empty_slot() if data is None else json.loads(data)
-                param = character.get("param")
-                if (not isinstance(param, dict) or not isinstance(param.get("em_name"), str)
-                        or not isinstance(character.get("awake_param"), dict)
-                        or any(not isinstance(param.get(key), dict)
-                               for key in ("em_spat", "em_cnat", "em_cnat2"))):
-                    raise FormationUnavailable("formation_character_not_cloneable",
-                                               "formation character is not cloneable")
+                issues = _clone_issues(character)
+                if issues:
+                    raise FormationUnavailable(
+                        "formation_character_not_cloneable", "formation character is not cloneable",
+                        diagnostics=_formation_diagnostics(
+                            selected[0], table_id, position, char_id, serial_no,
+                            "character_inventory._empty_slot" if data is None else "character_instances.data",
+                            response_path,
+                            character, issues))
                 tables[-1]["charaList"].append(character)
         if not any(table["tbl_id"] == selected[0] for table in tables):
             raise FormationUnavailable("selected_formation_missing", "selected formation missing")

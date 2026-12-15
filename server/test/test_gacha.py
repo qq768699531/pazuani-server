@@ -30,6 +30,7 @@ class GachaTests(unittest.TestCase):
         self.starter = {
             "char_id": 7, "serial_no": 0, "lv": 30, "exp": 123,
             "param": {"em_id": 7, "em_name": "既有角色", "model_id": 42,
+                      "em_spat": {}, "em_cnat": {}, "em_cnat2": {},
                       "detail": {"known": [1, 2]}},
             "awake_param": {"level": 9}, "grace": [3], "skill": [4],
             "favorite": True, "equipment": [5], "unknown_instance_state": 6,

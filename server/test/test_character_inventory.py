@@ -1,3 +1,5 @@
+import copy
+import json
 import os
 import sqlite3
 import tempfile
@@ -9,7 +11,98 @@ from unittest import mock
 import character_inventory as inventory
 import database
 import character_collection
+import tutorial_fixture
 from . import fixtures
+
+
+def formation_equipment(character):
+    transaction = mock.Mock()
+    transaction.save_exists.return_value = True
+    transaction.selected_formation.return_value = (7,)
+    transaction.formation_data.return_value = [
+        (3, None, None, None, None),
+        (7, 0, None, None, None),
+        (7, 4, 41, 9, json.dumps(character)),
+    ]
+    with mock.patch.object(database, "character_inventory_transaction") as context:
+        context.return_value.__enter__.return_value = transaction
+        return inventory.equip_data(mock.sentinel.db, "private-user")
+
+
+class FormationValidationTests(unittest.TestCase):
+    def test_missing_null_and_wrong_types_are_rejected_on_write_and_located_on_read(self):
+        missing = object()
+        fields = ("param", "awake_param", "param.em_name",
+                  "param.em_spat", "param.em_cnat", "param.em_cnat2")
+        for field in fields:
+            invalid_values = [(missing, "missing"), (None, "null"), ([], "array"),
+                              (42, "integer"), (False, "boolean")]
+            if field == "param.em_name":
+                invalid_values.append(({}, "object"))
+            else:
+                invalid_values.append(("private-value", "string"))
+            for value, actual in invalid_values:
+                with self.subTest(field=field, actual=actual):
+                    character = CharacterInventoryTests.character(41, 9)
+                    parent = character["param"] if field.startswith("param.") else character
+                    key = field.split(".")[-1]
+                    if value is missing:
+                        del parent[key]
+                    else:
+                        parent[key] = value
+                    before = copy.deepcopy(character)
+                    with mock.patch.object(database, "character_inventory_transaction") as context:
+                        with self.assertRaisesRegex(ValueError, "invalid character instance"):
+                            inventory.grant(mock.sentinel.db, "private-user", character)
+                        context.assert_not_called()
+                    with self.assertRaises(inventory.FormationUnavailable) as caught:
+                        formation_equipment(character)
+                    error = caught.exception
+                    self.assertEqual(error.reason, "formation_character_not_cloneable")
+                    details = error.diagnostics
+                    self.assertEqual((details["selected_table_id"], details["table_id"],
+                                      details["slot_position"], details["char_id"], details["serial_no"]),
+                                     (7, 7, 4, 41, 9))
+                    issue = next(issue for issue in details["issues"] if issue["field"] == field)
+                    self.assertEqual(issue["actual"], actual)
+                    self.assertEqual(issue["expected"], "string" if field == "param.em_name" else "object")
+                    self.assertEqual(issue["source_path"], "character_instances.data." + field)
+                    self.assertEqual(issue["response_path"],
+                                     "equipData.tbl_list[1].charaList[1]." + field)
+                    self.assertEqual(character, before)
+
+    def test_all_independent_failures_and_nonobject_instances_are_diagnosed(self):
+        character = CharacterInventoryTests.character(41, 9)
+        character["param"] = {"em_id": 41}
+        del character["awake_param"]
+        with self.assertRaises(inventory.FormationUnavailable) as caught:
+            formation_equipment(character)
+        self.assertEqual([issue["field"] for issue in caught.exception.diagnostics["issues"]],
+                         ["param.em_name", "param.em_spat", "param.em_cnat", "param.em_cnat2", "awake_param"])
+        legacy = tutorial_fixture.build_tutorial_battle(41)["friendChara"]
+        legacy.update({"serial_no": 0, "exp": 0})
+        with self.assertRaises(inventory.FormationUnavailable) as caught:
+            formation_equipment(legacy)
+        self.assertEqual([issue["field"] for issue in caught.exception.diagnostics["issues"]],
+                         ["param.em_spat", "param.em_cnat", "param.em_cnat2"])
+        with self.assertRaisesRegex(ValueError, "invalid character instance"):
+            inventory._encode_character(legacy)
+        for value, actual in ((None, "null"), ([], "array"), ("private-data", "string")):
+            with self.subTest(actual=actual), self.assertRaises(inventory.FormationUnavailable) as caught:
+                formation_equipment(value)
+            self.assertEqual(caught.exception.diagnostics["issues"][0]["field"], "$")
+            self.assertEqual(caught.exception.diagnostics["issues"][0]["actual"], actual)
+
+    def test_valid_instances_and_explicit_or_padded_empty_slots_are_unchanged(self):
+        character = CharacterInventoryTests.character(41, 9)
+        equipment = formation_equipment(character)["equipData"]
+        self.assertEqual(equipment["tbl_list"][1]["charaList"][1], character)
+        for table in equipment["tbl_list"]:
+            self.assertEqual(len(table["charaList"]), 5)
+            for slot in table["charaList"]:
+                self.assertEqual(inventory._clone_issues(slot), [])
+        self.assertEqual(equipment["tbl_list"][1]["charaList"][0]["char_id"], -1)
+        self.assertEqual(equipment["tbl_list"][1]["charaList"][0]["param"]["em_name"], "")
 
 
 class CharacterInventoryTests(unittest.TestCase):
@@ -202,6 +295,10 @@ class CharacterInventoryTests(unittest.TestCase):
         with self.assertRaisesRegex(LookupError, "missing from inventory") as error:
             inventory.equip_data(self.db, "a")
         self.assertEqual(error.exception.reason, "formation_inventory_reference_missing")
+        self.assertEqual((error.exception.diagnostics["table_id"],
+                          error.exception.diagnostics["slot_position"],
+                          error.exception.diagnostics["char_id"],
+                          error.exception.diagnostics["serial_no"]), (0, 0, 7, 1))
 
     def test_home_party_preserves_empty_positions_without_loading_model_zero(self):
         character = self.character()
