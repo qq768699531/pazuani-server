@@ -1,0 +1,61 @@
+import { afterEach, expect, it, vi } from "vitest";
+import { flushPromises, mount } from "@vue/test-utils";
+import PlayerEditor from "../src/components/PlayerEditor.vue";
+import SkillRecord from "../src/components/SkillRecord.vue";
+import { createAdmin } from "../src/context.js";
+
+afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals(); });
+
+it("persists player wallet, item, and draft changes without touching other records", async () => {
+  vi.useFakeTimers();
+  const player = {user_id: "one", character_id: 1, wallet: {money: 2, anitama: 1},
+    items: [{id: 7, name: "Item", quantity: 3}], mail: [], draws: [], draft: null};
+  let revision = 0;
+  const writes = [];
+  vi.stubGlobal("fetch", vi.fn(async (_path, options) => {
+    if (!options) return {ok: true, json: async () => structuredClone(player)};
+    const body = JSON.parse(options.body); writes.push(body);
+    if (body.changes?.wallet) {
+      expect(body.changes.wallet.expected).toEqual(player.wallet);
+      player.wallet = {money: body.changes.wallet.money, anitama: body.changes.wallet.anitama};
+    }
+    if (body.changes?.items) player.items[0].quantity = body.changes.items[0].quantity;
+    if (body.draft) player.draft = {...body.draft, revision: ++revision};
+    return {ok: true, json: async () => ({revision})};
+  }));
+  const admin = createAdmin();
+  const wrapper = mount(PlayerEditor, {props: {id: "one"}, global: {provide: {admin}}});
+  await flushPromises();
+  const inputs = wrapper.findAll("input");
+  await inputs[0].setValue("12");
+  await inputs[2].setValue("8");
+  await inputs[3].setValue("Draft");
+  await vi.advanceTimersByTimeAsync(5000);
+  expect(writes).toHaveLength(3);
+  expect(player.wallet).toEqual({money: 12, anitama: 1});
+  expect(player.items[0].quantity).toBe(8);
+  expect(player.draft.subject).toBe("Draft");
+  wrapper.unmount();
+  const reopened = mount(PlayerEditor, {props: {id: "one"}, global: {provide: {admin}}});
+  await flushPromises();
+  expect(reopened.findAll("input")[0].element.value).toBe("12");
+  expect(reopened.findAll("input")[3].element.value).toBe("Draft");
+  reopened.unmount();
+});
+
+it("saves skill text with the original value as its conflict check", async () => {
+  vi.useFakeTimers();
+  let payload;
+  vi.stubGlobal("fetch", vi.fn(async (_path, options) => {
+    payload = JSON.parse(options.body);
+    return {ok: true, json: async () => ({updated: 1})};
+  }));
+  const admin = createAdmin();
+  const wrapper = mount(SkillRecord, {props: {record: {id: 2000, kind: "skill", name: "A",
+    description: "B", param: {em_cnattypeid: 56}}}, global: {provide: {admin}}});
+  await wrapper.find("input").setValue("New");
+  await vi.advanceTimersByTimeAsync(5000);
+  expect(payload.expected).toEqual({name: "A", description: "B"});
+  expect(payload.name).toBe("New");
+  wrapper.unmount();
+});

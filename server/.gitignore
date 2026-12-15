@@ -1,5 +1,5 @@
 __pycache__/
 *.py[cod]
 *.sqlite*
-!account_service/definition_bootstrap_v1.sqlite
+!account_service/definition_bootstrap_v3.sqlite
 *.db*

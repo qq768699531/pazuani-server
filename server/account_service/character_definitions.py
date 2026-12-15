@@ -103,7 +103,8 @@ def parse(rows, parameters, skills, effects, stars, collections, indexes=None):
                 or rarity["star_level"] == 0):
             raise ValueError("invalid character rarity")
         character_parameters = parameters[row["id"]]
-        if (set(character_parameters) != {"id", "param", "skill_ids", "awake_param"}
+        if (set(character_parameters) not in ({"id", "param", "skill_ids", "awake_param"},
+                                              {"id", "param", "skill_ids", "awake_param", "special_override"})
                 or not isinstance(character_parameters["param"], dict)
                 or not isinstance(character_parameters["skill_ids"], dict)
                 or set(character_parameters["skill_ids"]) != {"em_spat", *SKILLS}):
@@ -128,14 +129,25 @@ def parse(rows, parameters, skills, effects, stars, collections, indexes=None):
                 raise ValueError(f"character skill kind mismatch: character_id={row['id']} "
                                  f"field={field} skill_id={skill_id}")
             param[field] = skill["param"]
+        if "special_override" in character_parameters:
+            override = character_parameters["special_override"]
+            if (not isinstance(override, dict) or not override
+                    or not set(override) <= {"em_geo", "em_spattribute", "em_spaticonid", "em_spateffectid"}
+                    or any(not _signed_integer(value) for value in override.values())
+                    or ("em_geo" in override and override["em_geo"] - 1 not in type_indexes["special"])):
+                raise ValueError(f"invalid special override: character_id={row['id']}")
+            param["em_spat"] = {**param["em_spat"], **override}
         param = _parameters(param)
         if (param["em_id"] != row["id"] or param["model_id"] != row["model_id"]
                 or param["rarity_id"] != row["rarity"] or param["em_name"] != row["name"]):
             raise ValueError("conflicting character definition")
         collection = collections[row["id"]]
-        if (set(collection) != {"id", "collection_no"} or not _integer(collection["collection_no"])
-                or collection["collection_no"] in numbers):
+        if (set(collection) not in ({"id", "collection_no"}, {"id", "collection_no", "visible"})
+                or not _integer(collection["collection_no"])
+                or type(collection.get("visible", True)) is not bool):
             raise ValueError("invalid collection number")
+        if collection["collection_no"] in numbers:
+            raise ValueError(f"duplicate collection number: {collection['collection_no']}")
         awake = character_parameters["awake_param"]
         awake_fields = {"hp_up", "atk_up", "rec_up", "sp_up", "lv", "cost", "sell", "awake_model_id"}
         if (not isinstance(awake, dict) or set(awake) != awake_fields | {"lv_max"}
@@ -144,6 +156,7 @@ def parse(rows, parameters, skills, effects, stars, collections, indexes=None):
             raise ValueError("invalid awake parameters")
         catalog[row["id"]] = {**row, "param": param,
                               "collection_no": collection["collection_no"],
+                              "collection_visible": collection.get("visible", True),
                               "awake_param": dict(awake),
                               "star_level": rarity["star_level"]}
         numbers.add(collection["collection_no"])
@@ -157,13 +170,13 @@ def load(path):
     records, indexes = definition_database.read(path)
     read_finished = time.perf_counter()
     catalog = parse(*records, indexes=indexes)
-    placeholders = {
-        row["id"] for row in records[2]
-        if (row["kind"], row["name"], row["description"]) in {
-            ("special", "Default special", "Default special attack."),
-            ("skill", "Default skill", "Default skill."),
-        }
-    }
+    special_effects = {row["id"]: row["param"] for row in records[3] if row["kind"] == "special"}
+    placeholders = {row["id"] for row in records[2]
+                    if (row["kind"], row["name"], row["description"]) in {
+                        ("special", "Default special", "Default special attack."),
+                        ("skill", "Default skill", "Default skill."),
+                    } or (row["kind"] == "special"
+                          and special_effects[row["effect_id"]]["em_geo"] == 100)}
     affected = sum(
         any(type(skill_id) is int and skill_id in placeholders
             for skill_id in row["skill_ids"].values())

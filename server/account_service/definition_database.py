@@ -9,9 +9,9 @@ from contextlib import closing
 from pathlib import Path
 
 
-DEFAULT_PATH = Path(__file__).with_name("definition_bootstrap_v1.sqlite")
+DEFAULT_PATH = Path(__file__).with_name("definition_bootstrap_v3.sqlite")
 APPLICATION_ID = 1348092994
-SCHEMA_VERSION = 1
+SCHEMA_VERSION = 3
 
 
 def _statements():
@@ -95,23 +95,35 @@ def read_skill_library(path):
         return _read_libraries(db)
 
 
+def read_connection(db):
+    rows = db.execute(_SQL["select_characters"]).fetchall()
+    characters = [dict(zip(("id", "name", "model_id", "rarity", "awake_model_id"), row[:5]))
+                  for row in rows]
+    collections = [{"id": row[0], "collection_no": row[5], "visible": bool(row[6])} for row in rows]
+    parameters = []
+    for row in db.execute(_SQL["select_parameters"]):
+        parameters.append({"id": row[0], "param": json.loads(row[1]),
+                           "awake_param": json.loads(row[2]),
+                           "skill_ids": dict(zip(("em_spat", "em_cnat", "em_cnat2",
+                                                  "em_cnat3", "em_cnat4"), row[3:]))})
+    by_id = {row["id"]: row for row in parameters}
+    for row in db.execute(_SQL["select_character_special_overrides"]):
+        if row[0] not in by_id:
+            raise ValueError(f"unknown special override character_id={row[0]}")
+        by_id[row[0]]["special_override"] = {
+            key: value for key, value in zip(
+                ("em_geo", "em_spattribute", "em_spaticonid", "em_spateffectid"), row[1:])
+            if value is not None}
+    skills, effects, indexes = _read_libraries(db)
+    stars = [{"rarity_id": row[0], "star_level": row[1]}
+             for row in db.execute(_SQL["select_stars"])]
+    return (characters, parameters, skills, effects, stars, collections), indexes
+
+
 def read(path):
     with closing(_connect_readonly(path)) as db:
         db.execute(_SQL["begin_read"])
-        rows = db.execute(_SQL["select_characters"]).fetchall()
-        characters = [dict(zip(("id", "name", "model_id", "rarity", "awake_model_id"), row[:5]))
-                      for row in rows]
-        collections = [{"id": row[0], "collection_no": row[5]} for row in rows]
-        parameters = []
-        for row in db.execute(_SQL["select_parameters"]):
-            parameters.append({"id": row[0], "param": json.loads(row[1]),
-                               "awake_param": json.loads(row[2]),
-                               "skill_ids": dict(zip(("em_spat", "em_cnat", "em_cnat2",
-                                                      "em_cnat3", "em_cnat4"), row[3:]))})
-        skills, effects, indexes = _read_libraries(db)
-        stars = [{"rarity_id": row[0], "star_level": row[1]}
-                 for row in db.execute(_SQL["select_stars"])]
-        return (characters, parameters, skills, effects, stars, collections), indexes
+        return read_connection(db)
 
 
 def has_model(path, model_id):
@@ -140,7 +152,7 @@ def assign_specials(path, assignments):
 def create(path, records, indexes):
     path = Path(path)
     characters, parameters, skills, effects, stars, collections = records
-    collection = {row["id"]: row["collection_no"] for row in collections}
+    collection = {row["id"]: row for row in collections}
     fd = os.open(path, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
     os.close(fd)
     with closing(sqlite3.connect(path)) as db:
@@ -149,16 +161,22 @@ def create(path, records, indexes):
             db.execute(_SQL["set_application_id"])
             db.execute(_SQL["set_schema_version"])
             for name in ("characters", "character_parameters", "skills", "skill_effects",
-                         "specials", "special_effects", "stars", "skill_types", "special_types"):
+                         "specials", "special_effects", "stars", "skill_types", "special_types",
+                         "character_special_overrides", "admin_mail_drafts"):
                 db.execute(_SQL["create_" + name])
             db.executemany(_SQL["insert_character"], (
-                (r["id"], r["name"], r["model_id"], r["rarity"], r["awake_model_id"], collection[r["id"]])
+                (r["id"], r["name"], r["model_id"], r["rarity"], r["awake_model_id"],
+                 collection[r["id"]]["collection_no"], int(collection[r["id"]].get("visible", True)))
                 for r in characters))
             db.executemany(_SQL["insert_parameter"], (
                 (r["id"], json.dumps(r["param"], ensure_ascii=False, allow_nan=False),
                  json.dumps(r["awake_param"], ensure_ascii=False, allow_nan=False),
                  *(r["skill_ids"][key] for key in ("em_spat", "em_cnat", "em_cnat2",
                                                     "em_cnat3", "em_cnat4"))) for r in parameters))
+            db.executemany(_SQL["insert_character_special_override"], (
+                (r["id"], *(r["special_override"].get(key) for key in
+                            ("em_geo", "em_spattribute", "em_spaticonid", "em_spateffectid")))
+                for r in parameters if "special_override" in r))
             for kind in ("skill", "special"):
                 db.executemany(_SQL["insert_" + kind], (
                     (r["id"], r["name"], r["description"], r["effect_id"])

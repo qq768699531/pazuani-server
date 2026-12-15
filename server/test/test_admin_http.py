@@ -1,0 +1,232 @@
+import io
+import json
+import tempfile
+import threading
+import unittest
+from email.message import Message
+from pathlib import Path
+from types import SimpleNamespace
+from unittest import mock
+
+from admin import routes as admin
+from admin import preview as admin_preview
+import character_definitions
+import database
+import definition_database
+import gacha
+import main
+import mail
+import service
+import wallet
+
+
+class AdminHttpTests(unittest.TestCase):
+    def setUp(self):
+        self.directory = tempfile.TemporaryDirectory()
+        self.addCleanup(self.directory.cleanup)
+        path = Path(self.directory.name) / "game.sqlite"
+        definition_database.initialize(path)
+        database.initialize_saves(path)
+        wallet.initialize(path)
+        mail.initialize(path)
+        gacha.initialize(path)
+        database.create_save(path, "player-1", 1)
+        database.create_save(path, "player-2", 2)
+        database.put_item(path, "player-1", 7, 3, 0, "Item", "", 0, 0)
+        self.server = SimpleNamespace(
+            db=str(path), server_address=("0.0.0.0", 53184), admin_lan_host="192.168.1.2",
+            admin_lock=threading.Lock(), preview_lock=threading.Lock(), character_catalog=character_definitions.load(path),
+            resource_catalog=SimpleNamespace(files={}, manifests={}), preview_metadata=None, preview_atlas_root=None,
+        )
+
+    def request(self, method, path, body=b"", host="192.168.1.2:53184",
+                origin=None, content_type="application/json", local="192.168.1.2",
+                client="192.168.1.3", extra_headers=()):
+        handler = object.__new__(main.ServerHandler)
+        handler.server, handler.path, handler.command = self.server, path, method
+        handler.client_address = (client, 12345)
+        handler.connection = SimpleNamespace(getsockname=lambda: (local, 53184))
+        handler.headers = Message()
+        handler.headers["Host"] = host
+        if origin is not None:
+            handler.headers["Origin"] = origin
+        if method == "POST":
+            handler.headers["Content-Type"] = content_type
+            handler.headers["Content-Length"] = str(len(body))
+        for key, value in extra_headers:
+            handler.headers[key] = value
+        handler.rfile, handler.wfile = io.BytesIO(body), io.BytesIO()
+        handler.send_response, handler.send_header, handler.end_headers = mock.Mock(), mock.Mock(), mock.Mock()
+        handler.request_handler, handler.error_reason = "unmatched", None
+        getattr(handler, "do_" + method)()
+        return handler.send_response.call_args.args[0], handler.wfile.getvalue(), handler
+
+    def test_read_edit_and_immediate_catalog_refresh(self):
+        code, content, _ = self.request("GET", "/admin/")
+        self.assertEqual(code, 200)
+        self.assertIn(b"/admin/assets/", content)
+        import re
+        assets = re.findall(rb'["\'](/admin/assets/[A-Za-z0-9_-]+-[A-Za-z0-9_-]+\.(?:js|css))["\']', content)
+        self.assertTrue(assets)
+        for path in assets:
+            self.assertEqual(self.request("GET", path.decode())[0], 200)
+        self.assertEqual(self.request("GET", "/admin/assets/../../private.js")[0], 404)
+        code, raw, _ = self.request("GET", "/admin/api/characters?search=1&page=1")
+        self.assertEqual(code, 200)
+        self.assertEqual(json.loads(raw)["characters"][0]["id"], 1)
+        code, raw, _ = self.request("GET", "/admin/api/characters/1")
+        self.assertEqual(code, 200)
+        detail = json.loads(raw)
+        self.assertEqual(len(detail["special_types"]), 20)
+        body = json.dumps({"changes": [{"id": 1, "name": "Edited", "expected": detail["revision"]}]}).encode()
+        code, _, _ = self.request("POST", "/admin/api/characters", body,
+                                  origin="http://192.168.1.2:53184")
+        self.assertEqual(code, 200)
+        self.assertEqual(self.server.character_catalog[1]["param"]["em_name"], "Edited")
+        self.assertEqual(character_definitions.load(self.server.db)[1]["name"], "Edited")
+
+    def test_rejects_cross_origin_bad_hosts_and_non_json(self):
+        body = b'{"changes":[{"id":1,"name":"bad"}]}'
+        for kwargs in (
+                {}, {"origin": "http://evil.example"},
+                {"origin": "http://192.168.1.2:53184", "host": "evil.example:53184"},
+                {"origin": "http://192.168.1.2:53184", "extra_headers": [("Host", "192.168.1.2:53184")]},
+                {"origin": "http://192.168.1.2:53184", "local": "8.8.8.8"},
+                {"origin": "http://192.168.1.2:53184", "client": "8.8.8.8"},
+                {"origin": "http://192.168.1.2:53184", "extra_headers": [("Sec-Fetch-Site", "cross-site")]}):
+            with self.subTest(kwargs=kwargs):
+                self.assertEqual(self.request("POST", "/admin/api/characters", body, **kwargs)[0], 403)
+        self.assertEqual(self.request("POST", "/admin/api/characters", body,
+                         origin="http://192.168.1.2:53184", content_type="text/plain")[0], 400)
+        self.assertNotEqual(character_definitions.load(self.server.db)[1]["name"], "bad")
+
+    def test_invalid_batch_and_missing_preview(self):
+        before = self.server.character_catalog[1]["name"]
+        revisions = [json.loads(self.request("GET", f"/admin/api/characters/{number}")[1])["revision"]
+                     for number in (1, 2)]
+        body = json.dumps({"changes": [{"id": 1, "name": "bad", "expected": revisions[0]},
+                                       {"id": 2, "attribute": 7, "expected": revisions[1]}]}).encode()
+        self.assertEqual(self.request("POST", "/admin/api/characters", body,
+                         origin="http://192.168.1.2:53184")[0], 400)
+        self.assertEqual(character_definitions.load(self.server.db)[1]["name"], before)
+        self.assertEqual(self.request("GET", "/admin/api/characters/1/portrait")[0], 404)
+        self.assertEqual(self.request("GET", "/admin/api/characters/999999/portrait")[0], 404)
+        self.assertEqual(self.request("GET", "/admin/../../private")[0], 404)
+        with mock.patch.object(admin_preview, "character_image", return_value=b"PNG") as image:
+            code, data, _ = self.request("GET", "/admin/api/characters/1/avatar")
+        self.assertEqual((code, data), (200, b"PNG"))
+        self.assertEqual(image.call_args.args[1]["model_id"], 1)
+        self.assertEqual(self.request("GET", "/admin/api/special-types/0/icon?attribute=2")[0], 404)
+        self.assertEqual(self.request("GET", "/admin/api/special-types/0/icon?attribute=2&extra=1")[0], 400)
+        with mock.patch.object(admin_preview, "special_icon", return_value=b"ICON") as image:
+            code, data, _ = self.request("GET", "/admin/api/special-types/19/icon?attribute=4")
+        self.assertEqual((code, data), (200, b"ICON"))
+        self.assertEqual(image.call_args.args[1:], (19, 4))
+
+    def test_revision_required_and_mail_drafts_survive_reopen(self):
+        origin = "http://192.168.1.2:53184"
+        def post(path, payload):
+            return self.request("POST", path, json.dumps(payload).encode(), origin=origin)
+        detail = json.loads(self.request("GET", "/admin/api/characters/1")[1])
+        self.assertEqual(post("/admin/api/characters", {"changes": [{"id": 1, "name": "bad"}]})[0], 400)
+        change = {"id": 1, "name": "first", "expected": detail["revision"]}
+        self.assertEqual(post("/admin/api/characters", {"changes": [change]})[0], 200)
+        self.assertEqual(post("/admin/api/characters", {"changes": [dict(change, name="stale")]})[0], 400)
+        draft = {"subject": "Draft", "body": "Body", "money": 3, "anitama": 2}
+        code, raw, _ = post("/admin/api/mail-draft", {"user_id": "player-1", "draft": draft, "expected": None})
+        self.assertEqual(code, 200)
+        revision = json.loads(raw)["revision"]
+        self.assertEqual(post("/admin/api/mail-draft", {"user_id": "player-1", "draft": draft, "expected": None})[0], 400)
+        definition_database.initialize(self.server.db)
+        stored = json.loads(self.request("GET", "/admin/api/player?id=player-1")[1])["draft"]
+        self.assertEqual(stored, dict(draft, revision=revision))
+
+    def test_collection_fields_roundtrip_and_reject_stale_writes(self):
+        origin = "http://192.168.1.2:53184"
+        detail = json.loads(self.request("GET", "/admin/api/characters/1")[1])
+        change = {"id": 1, "expected": detail["revision"], "collection_no": 90000,
+                  "collection_visible": False}
+        body = json.dumps({"changes": [change]}).encode()
+        self.assertEqual(self.request("POST", "/admin/api/characters", body, origin=origin)[0], 200)
+        changed = json.loads(self.request("GET", "/admin/api/characters/1")[1])
+        self.assertEqual((changed["id"], changed["model_id"], changed["collection_no"],
+                          changed["collection_visible"]), (1, detail["model_id"], 90000, False))
+        self.assertEqual(self.server.character_catalog[1]["collection_no"], 90000)
+        self.assertEqual(self.request("POST", "/admin/api/characters", body, origin=origin)[0], 400)
+
+    def test_lan_configuration_requires_private_ipv4(self):
+        self.assertEqual(admin.lan_address("192.168.1.2"), "192.168.1.2")
+        for value in ("0.0.0.0", "127.0.0.1", "8.8.8.8", "localhost", "::1"):
+            with self.subTest(value=value), self.assertRaises(ValueError):
+                admin.lan_address(value)
+        self.assertEqual(self.request("GET", service.VERSION_PATH)[0], 403)
+
+    def test_explicit_lan_configuration_keeps_same_port(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory)
+            (path / "admin-lan-host.txt").write_text("192.168.1.2", encoding="utf-8")
+            with (mock.patch.object(main.app, "AccountServer") as server,
+                  mock.patch.object(main.logging, "basicConfig"),
+                  mock.patch.object(main.logging.getLogger(), "addHandler")):
+                main.main(path)
+            self.assertEqual(server.call_args.args[0], ("0.0.0.0", 53184))
+            self.assertEqual(server.return_value.admin_lan_host, "192.168.1.2")
+            server.return_value.serve_forever.assert_called_once()
+
+    def test_player_wallet_items_mail_and_rollback(self):
+        origin = "http://192.168.1.2:53184"
+        def post(path, payload):
+            return self.request("POST", path, json.dumps(payload).encode(), origin=origin)[0]
+        code, raw, _ = self.request("GET", "/admin/api/players?search=player&page=1")
+        self.assertEqual(code, 200)
+        self.assertEqual(json.loads(raw)["total"], 2)
+        self.assertEqual(post("/admin/api/player", {"user_id": "player-1", "changes": {
+            "wallet": {"money": 100, "anitama": 20, "expected": None}, "items": [{"id": 7, "quantity": 9, "expected": 3}]}}), 200)
+        self.assertEqual(post("/admin/api/player", {"user_id": "player-1", "changes": {
+            "wallet": {"money": 200, "anitama": 30, "expected": {"money": 100, "anitama": 20}},
+            "items": [{"id": 999, "quantity": 1, "expected": 0}]}}), 404)
+        self.assertEqual(post("/admin/api/player", {"user_id": "player-1", "changes": {
+            "wallet": {"money": 1, "anitama": 0, "expected": None}}}), 400)
+        code, raw, _ = self.request("GET", "/admin/api/player?id=player-1")
+        player = json.loads(raw)
+        self.assertEqual(player["wallet"], {"money": 100, "anitama": 20})
+        self.assertEqual(player["items"][0]["quantity"], 9)
+        other = json.loads(self.request("GET", "/admin/api/player?id=player-2")[1])
+        self.assertIsNone(other["wallet"])
+        message = {"user_id": "player-1", "uid": "message_1", "subject": "Hello", "body": "Body",
+                   "received_at": "2026-01-02T03:04:05.000Z", "money": 5, "anitama": 1}
+        self.assertEqual(post("/admin/api/mail", message), 200)
+        self.assertEqual(post("/admin/api/mail", message), 200)
+        player = json.loads(self.request("GET", "/admin/api/player?id=player-1")[1])
+        self.assertEqual(len(player["mail"]), 1)
+        self.assertFalse(player["mail"][0]["claimed"])
+        mail.open_mail(self.server.db, "player-1", "message_1")
+        player = json.loads(self.request("GET", "/admin/api/player?id=player-1")[1])
+        self.assertTrue(player["mail"][0]["claimed"])
+        self.assertEqual(player["wallet"], {"money": 105, "anitama": 21})
+        self.assertEqual(post("/admin/api/player", {"user_id": "player-1", "changes": {
+            "wallet": {"money": 200, "anitama": 20, "expected": {"money": 100, "anitama": 20}}}}), 400)
+        self.assertEqual(wallet.balance(self.server.db, "player-1"), {"money": 105, "anitama": 21})
+
+    def test_star_skill_text_and_revision_conflict(self):
+        origin = "http://192.168.1.2:53184"
+        def post(path, payload):
+            return self.request("POST", path, json.dumps(payload).encode(), origin=origin)[0]
+        detail = json.loads(self.request("GET", "/admin/api/characters/1")[1])
+        self.assertEqual(post("/admin/api/stars", {"rarity_id": 7, "star_level": 3, "expected": None}), 200)
+        self.assertEqual(post("/admin/api/characters", {"changes": [
+            {"id": 1, "rarity": 7, "expected": detail["revision"]}]}), 200)
+        self.assertEqual(self.server.character_catalog[1]["star_level"], 3)
+        self.assertEqual(post("/admin/api/characters", {"changes": [
+            {"id": 1, "name": "stale", "expected": detail["revision"]}]}), 400)
+        old = json.loads(self.request("GET", "/admin/api/skills")[1])
+        entry = next(row for row in old["records"] if row["id"] == 2000)
+        self.assertEqual(post("/admin/api/skills", {"id": 2000, "kind": "skill",
+                         "name": "Renamed", "description": "local",
+                         "expected": {"name": entry["name"], "description": entry["description"]}}), 200)
+        skills = json.loads(self.request("GET", "/admin/api/skills")[1])
+        self.assertEqual(next(row for row in skills["records"] if row["id"] == 2000)["name"], "Renamed")
+
+
+if __name__ == "__main__":
+    unittest.main()

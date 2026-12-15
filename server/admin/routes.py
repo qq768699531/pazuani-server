@@ -1,0 +1,295 @@
+"""Same-port management routes for a trusted local network."""
+
+import ipaddress
+import json
+import logging
+import re
+import sqlite3
+from datetime import datetime
+from pathlib import Path
+from urllib.parse import parse_qs, urlsplit
+
+from . import database as admin_database
+from . import preview as admin_preview
+import mail
+import service
+
+
+_DIST = Path(__file__).with_name("dist")
+_ASSET = re.compile(r"/admin/assets/([A-Za-z0-9_-]+-[A-Za-z0-9_-]+\.(js|css))\Z")
+_DETAIL = re.compile(r"/admin/api/characters/([0-9]{1,10})\Z")
+_PREVIEW = re.compile(r"/admin/api/characters/([0-9]{1,10})/(portrait|avatar)\Z")
+_SPECIAL_ICON = re.compile(r"/admin/api/special-types/([0-9]{1,2})/icon\Z")
+_PRIVATE = tuple(ipaddress.ip_network(block) for block in ("10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16"))
+_MAX_BODY = 32768
+
+
+def lan_address(value):
+    try:
+        address = ipaddress.IPv4Address(value)
+    except ipaddress.AddressValueError:
+        raise ValueError("admin LAN host must be a private IPv4 address") from None
+    if not any(address in network for network in _PRIVATE):
+        raise ValueError("admin LAN host must be a private IPv4 address")
+    return str(address)
+
+
+def _unique_pairs(pairs):
+    result = {}
+    for key, value in pairs:
+        if key in result:
+            raise ValueError("duplicate JSON field")
+        result[key] = value
+    return result
+
+
+def _reject_constant(_value):
+    raise ValueError("non-finite JSON value")
+
+
+class AdminHandler:
+    def _local_interface_allowed(self):
+        if not self.server.admin_lan_host:
+            return True
+        local = self.connection.getsockname()[0]
+        return local in ("127.0.0.1", self.server.admin_lan_host)
+
+    def _admin_access(self, write=False):
+        if not self._local_interface_allowed():
+            return False
+        try:
+            client = ipaddress.IPv4Address(self.client_address[0])
+        except ipaddress.AddressValueError:
+            return False
+        local_client = client.is_loopback
+        if not local_client and (not self.server.admin_lan_host
+                                 or not any(client in network for network in _PRIVATE)):
+            return False
+        hosts = self.headers.get_all("Host", [])
+        if len(hosts) != 1:
+            return False
+        host = hosts[0].lower()
+        port = self.server.server_address[1]
+        allowed = {f"{self.server.admin_lan_host}:{port}"} if self.server.admin_lan_host else set()
+        if local_client:
+            allowed.update((f"127.0.0.1:{port}", f"localhost:{port}"))
+        if host not in allowed:
+            return False
+        origins = self.headers.get_all("Origin", [])
+        if write and (len(origins) != 1 or origins[0].lower() != f"http://{host}"):
+            return False
+        if not write and origins and (len(origins) != 1 or origins[0].lower() != f"http://{host}"):
+            return False
+        fetch_sites = self.headers.get_all("Sec-Fetch-Site", [])
+        return len(fetch_sites) <= 1 and (not fetch_sites or fetch_sites[0].lower() in ("same-origin", "none"))
+
+    def log_request(self, code="-", size="-"):
+        if getattr(self, "path", "").partition("?")[0].startswith("/admin"):
+            logging.info("HTTP method=%s path=/admin status=%s handler=admin",
+                         getattr(self, "command", "-"), code)
+            return
+        super().log_request(code, size)
+
+    def _admin_send(self, data, content_type):
+        self.send_response(200)
+        self.send_header("Content-Type", content_type)
+        self.send_header("Content-Length", str(len(data)))
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.send_header("Content-Security-Policy", "default-src 'self'; img-src 'self'; "
+                         "style-src 'self'; script-src 'self'; base-uri 'none'; frame-ancestors 'none'")
+        self.send_header("Connection", "close")
+        self.end_headers()
+        self.wfile.write(data)
+        self.close_connection = True
+
+    def _admin_failure(self, error):
+        if isinstance(error, LookupError):
+            self.respond(404, {"error": str(error)})
+        elif isinstance(error, UnicodeError):
+            self.respond(400, {"error": "request must be valid UTF-8"})
+        elif isinstance(error, (ValueError, json.JSONDecodeError)):
+            self.respond(400, {"error": str(error)})
+        else:
+            logging.error("Admin operation failed: %s", type(error).__name__)
+            self.respond(500, {"error": "administration operation failed"})
+
+    def do_GET(self):
+        if not self._local_interface_allowed():
+            self.respond(403, {"error": "interface not allowed"})
+            return
+        parsed = urlsplit(self.path)
+        if not (parsed.path == "/admin" or parsed.path.startswith("/admin/")):
+            if (self.server.admin_lan_host and parsed.path == service.VERSION_PATH
+                    and not ipaddress.ip_address(self.client_address[0]).is_loopback):
+                self.respond(403, {"error": "local access required"})
+                return
+            return super().do_GET()
+        self.request_handler = "admin"
+        if not self._admin_access():
+            self.respond(403, {"error": "administration origin or host not allowed"})
+            return
+        try:
+            if parsed.path == "/admin":
+                if parsed.query:
+                    raise ValueError("query not allowed")
+                self.send_response(303)
+                self.send_header("Location", "/admin/")
+                self.send_header("Content-Length", "0")
+                self.end_headers()
+                return
+            asset = _ASSET.fullmatch(parsed.path)
+            if parsed.path == "/admin/" or asset:
+                if parsed.query:
+                    raise ValueError("query not allowed")
+                path = _DIST / "index.html" if asset is None else _DIST / "assets" / asset[1]
+                content_type = ("text/html; charset=utf-8" if asset is None else
+                                "text/javascript; charset=utf-8" if asset[2] == "js" else "text/css; charset=utf-8")
+                if not path.is_file():
+                    raise LookupError("administration frontend asset not found")
+                self._admin_send(path.read_bytes(), content_type)
+                return
+            if parsed.path == "/admin/api/characters":
+                query = parse_qs(parsed.query, keep_blank_values=True, strict_parsing=True)
+                if (set(query) - {"search", "page"} or any(len(values) != 1 for values in query.values())
+                        or not re.fullmatch(r"[0-9]{1,10}", query.get("page", ["1"])[0])):
+                    raise ValueError("invalid query")
+                self.respond(200, admin_database.list_characters(
+                    self.server.db, query.get("search", [""])[0], int(query.get("page", ["1"])[0])))
+                return
+            if parsed.path == "/admin/api/players":
+                query = parse_qs(parsed.query, keep_blank_values=True, strict_parsing=True)
+                if (set(query) - {"search", "page"} or any(len(values) != 1 for values in query.values())
+                        or not re.fullmatch(r"[0-9]{1,10}", query.get("page", ["1"])[0])):
+                    raise ValueError("invalid query")
+                self.respond(200, admin_database.list_players(
+                    self.server.db, query.get("search", [""])[0], int(query.get("page", ["1"])[0])))
+                return
+            if parsed.path == "/admin/api/player":
+                query = parse_qs(parsed.query, keep_blank_values=True, strict_parsing=True)
+                if set(query) != {"id"} or len(query["id"]) != 1:
+                    raise ValueError("invalid query")
+                self.respond(200, admin_database.player_detail(self.server.db, query["id"][0]))
+                return
+            if parsed.path == "/admin/api/skills":
+                if parsed.query:
+                    raise ValueError("query not allowed")
+                self.respond(200, admin_database.skill_library(self.server.db))
+                return
+            if parsed.path == "/admin/api/stars":
+                if parsed.query:
+                    raise ValueError("query not allowed")
+                self.respond(200, {"stars": admin_database.stars(self.server.db)})
+                return
+            match = _SPECIAL_ICON.fullmatch(parsed.path)
+            if match:
+                query = parse_qs(parsed.query, keep_blank_values=True, strict_parsing=True)
+                if (set(query) != {"attribute"} or len(query["attribute"]) != 1
+                        or not re.fullmatch(r"-?[0-9]{1,10}", query["attribute"][0])):
+                    raise ValueError("invalid character attribute")
+                with self.server.preview_lock:
+                    data = admin_preview.special_icon(self.server.preview_atlas_root, int(match[1]),
+                                                      int(query["attribute"][0]))
+                self._admin_send(data, "image/png")
+                return
+            if parsed.query:
+                raise ValueError("query not allowed")
+            match = _DETAIL.fullmatch(parsed.path)
+            if match:
+                self.respond(200, admin_database.character_detail(self.server.db, int(match[1])))
+                return
+            match = _PREVIEW.fullmatch(parsed.path)
+            if match:
+                character = self.server.character_catalog.get(int(match[1]))
+                if character is None:
+                    raise LookupError("character not found")
+                with self.server.preview_lock:
+                    data = admin_preview.character_image(self.server.resource_catalog, character, match[2],
+                                                          self.server.preview_metadata)
+                self._admin_send(data, "image/png")
+                return
+            raise LookupError("administration route not found")
+        except (ValueError, LookupError, OSError, sqlite3.Error) as error:
+            self._admin_failure(error)
+
+    def do_POST(self):
+        if not self._local_interface_allowed():
+            self.respond(403, {"error": "interface not allowed"})
+            return
+        if not self.path.startswith("/admin/"):
+            return super().do_POST()
+        self.request_handler = "admin"
+        if not self._admin_access(write=True):
+            self.respond(403, {"error": "administration origin or host not allowed"})
+            return
+        try:
+            if self.path not in {"/admin/api/characters", "/admin/api/player",
+                                 "/admin/api/stars", "/admin/api/skills", "/admin/api/mail",
+                                 "/admin/api/mail-draft"}:
+                raise LookupError("administration route not found")
+            lengths, types = self.headers.get_all("Content-Length", []), self.headers.get_all("Content-Type", [])
+            if (self.headers.get_all("Transfer-Encoding") or len(lengths) != 1
+                    or not re.fullmatch(r"[0-9]{1,6}", lengths[0]) or int(lengths[0]) > _MAX_BODY
+                    or len(types) != 1 or types[0].strip().lower() != "application/json"):
+                raise ValueError("expected bounded application/json request")
+            data = self.rfile.read(int(lengths[0]))
+            if len(data) != int(lengths[0]):
+                raise ValueError("incomplete request body")
+            try:
+                payload = json.loads(data.decode("utf-8"), object_pairs_hook=_unique_pairs,
+                                     parse_constant=_reject_constant)
+            except RecursionError:
+                raise ValueError("JSON nesting is too deep") from None
+            if not isinstance(payload, dict):
+                raise ValueError("invalid request fields")
+            if self.path == "/admin/api/characters" and set(payload) == {"changes"}:
+                changes = payload["changes"]
+                if (not isinstance(changes, list) or any(
+                        not isinstance(change, dict) or not isinstance(change.get("expected"), str)
+                        or not re.fullmatch(r"[0-9a-f]{64}", change["expected"]) for change in changes)):
+                    raise ValueError("character revision required")
+                with self.server.admin_lock:
+                    catalog, revisions = admin_database.update_characters(self.server.db, changes)
+                    self.server.character_catalog = catalog
+                result = {"updated": len(changes), "revisions": revisions}
+            elif self.path == "/admin/api/player" and set(payload) == {"user_id", "changes"}:
+                admin_database.update_player(self.server.db, payload["user_id"], payload["changes"])
+                result = {"updated": 1}
+            elif self.path == "/admin/api/stars" and set(payload) == {"rarity_id", "star_level", "expected"}:
+                with self.server.admin_lock:
+                    self.server.character_catalog = admin_database.update_star(
+                        self.server.db, payload["rarity_id"], payload["star_level"], payload["expected"])
+                result = {"updated": 1}
+            elif self.path == "/admin/api/skills" and set(payload) == {"id", "kind", "name", "description", "expected"}:
+                with self.server.admin_lock:
+                    self.server.character_catalog = admin_database.update_skill_text(
+                        self.server.db, payload["id"], payload["kind"], payload["name"],
+                        payload["description"], payload["expected"])
+                result = {"updated": 1}
+            elif self.path == "/admin/api/mail-draft" and set(payload) == {"user_id", "draft", "expected"}:
+                revision = admin_database.update_mail_draft(self.server.db, payload["user_id"],
+                                                            payload["draft"], payload["expected"])
+                result = {"revision": revision}
+            elif (self.path == "/admin/api/mail"
+                  and set(payload) == {"user_id", "uid", "subject", "body", "received_at", "money", "anitama"}):
+                admin_database._user_id(payload["user_id"])
+                if (not isinstance(payload["uid"], str) or not re.fullmatch(r"[A-Za-z0-9_-]{1,128}", payload["uid"])
+                        or not isinstance(payload["subject"], str) or not 1 <= len(payload["subject"]) <= 100
+                        or not isinstance(payload["body"], str) or len(payload["body"]) > 4000
+                        or not isinstance(payload["received_at"], str)
+                        or not re.fullmatch(r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(?:\.[0-9]{1,6})?Z", payload["received_at"])):
+                    raise ValueError("invalid mail fields")
+                try:
+                    datetime.fromisoformat(payload["received_at"][:-1] + "+00:00")
+                except ValueError:
+                    raise ValueError("invalid mail date") from None
+                if mail.deliver(self.server.db, payload["user_id"], payload["uid"], payload["subject"],
+                                payload["body"], payload["received_at"], False,
+                                money=payload["money"], anitama=payload["anitama"]) is None:
+                    raise LookupError("player not found")
+                result = {"delivered": 1}
+            else:
+                raise ValueError("invalid request fields")
+            self.respond(200, result)
+        except (ValueError, LookupError, UnicodeError, OSError, sqlite3.Error) as error:
+            self._admin_failure(error)
