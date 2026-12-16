@@ -65,10 +65,9 @@ class StartupTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             runtime = Path(directory) / "runtime"
             runtime.mkdir()
-            assets = Path(directory) / "assets"
+            assets = runtime / "resource"
             (assets / "UI").mkdir(parents=True)
             (assets / "UI" / "sample.assetbundle").write_bytes(b"isolated resource")
-            (runtime / "resource-root.txt").write_text(str(assets), encoding="utf-8")
             for name in ("AssetList.txt", "AssetListTutorial.txt"):
                 (runtime / name).write_text("0,UI/sample,1,\n", encoding="ascii")
             with socket.socket() as sock:

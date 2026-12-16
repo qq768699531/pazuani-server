@@ -107,7 +107,9 @@ class AdminHandler:
         self.close_connection = True
 
     def _admin_failure(self, error):
-        if isinstance(error, LookupError):
+        if isinstance(error, admin_preview.PreviewError):
+            self.respond(404, {"error": "preview unavailable", "reason_code": error.code})
+        elif isinstance(error, LookupError):
             self.respond(404, {"error": str(error)})
         elif isinstance(error, UnicodeError):
             self.respond(400, {"error": "request must be valid UTF-8"})
@@ -235,7 +237,7 @@ class AdminHandler:
                 if character is None:
                     raise LookupError("character not found")
                 with self.server.preview_lock:
-                    data = admin_preview.character_image(self.server.resource_catalog, character, match[2],
+                    data = admin_preview.character_image(self.server.preview_catalog, character, match[2],
                                                           self.server.preview_metadata)
                 self._admin_send(data, "image/png")
                 return

@@ -353,11 +353,10 @@ watcher.main()
             )
             runtime = root / "runtime"
             private = runtime / "private"
-            assets = root / "assets"
+            assets = runtime / "resource"
             (private).mkdir(parents=True)
             (assets / "UI").mkdir(parents=True)
             (assets / "UI" / "sample.assetbundle").write_bytes(b"isolated test resource")
-            (runtime / "resource-root.txt").write_text(str(assets), encoding="utf-8")
             for name in ("AssetList.txt", "AssetListTutorial.txt"):
                 (runtime / name).write_text("0,UI/sample,1,\n", encoding="ascii")
             log = runtime / f"resource-candidate-{port}.log"
