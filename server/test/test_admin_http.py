@@ -111,6 +111,90 @@ class AdminHttpTests(unittest.TestCase):
                          origin="http://192.168.1.2:53184", content_type="text/plain")[0], 400)
         self.assertNotEqual(character_definitions.load(self.server.db)[1]["name"], "bad")
 
+    def test_character_statistics_require_revision_and_refresh_catalog(self):
+        detail = json.loads(self.request("GET", "/admin/api/characters/1")[1])
+        payload = {"id": 1, "changes": {"em_hpmini": "4294967296"},
+                   "expected": detail["statistics_revision"]}
+        body = json.dumps(payload).encode()
+        origin = "http://192.168.1.2:53184"
+        self.assertEqual(self.request("POST", "/admin/api/character-statistics", body, origin=origin)[0], 200)
+        self.assertEqual(self.server.character_catalog[1]["param"]["em_hpmini"], 2 ** 32)
+        self.assertEqual(self.request("POST", "/admin/api/character-statistics", body, origin=origin)[0], 400)
+        self.assertEqual(self.request("POST", "/admin/api/character-statistics", body)[0], 403)
+
+    def test_character_initial_values_refresh_catalog_and_check_revision(self):
+        detail = json.loads(self.request("GET", "/admin/api/characters/1")[1])
+        body = json.dumps({"id": 1, "changes": {"hp_up": "123"},
+                           "expected": detail["initial_revision"]}).encode()
+        origin = "http://192.168.1.2:53184"
+        self.assertEqual(self.request("POST", "/admin/api/character-initial-values", body)[0], 403)
+        self.assertEqual(self.request("POST", "/admin/api/character-initial-values", body, origin=origin)[0], 200)
+        self.assertEqual(self.server.character_catalog[1]["awake_param"]["hp_up"], 123)
+        self.assertEqual(self.request("POST", "/admin/api/character-initial-values", body, origin=origin)[0], 400)
+
+    def test_star_deletion_requires_current_unreferenced_definition(self):
+        origin = "http://192.168.1.2:53184"
+        def post(path, payload):
+            return self.request("POST", path, json.dumps(payload).encode(), origin=origin)[0]
+        self.assertEqual(post("/admin/api/stars", {"rarity_id": 99999, "star_level": 3, "expected": None}), 200)
+        self.assertEqual(post("/admin/api/star-delete", {"rarity_id": 99999, "expected": 4}), 400)
+        self.assertEqual(post("/admin/api/star-delete", {"rarity_id": 99999, "expected": 3}), 400)
+        database.player.delete_save(self.server.db, "player-1")
+        database.player.delete_save(self.server.db, "player-2")
+        self.assertEqual(post("/admin/api/star-delete", {"rarity_id": 99999, "expected": 3}), 200)
+        self.assertEqual(post("/admin/api/star-delete", {"rarity_id": 99999, "expected": 3}), 404)
+
+    def test_skill_effect_write_refreshes_catalog_and_rejects_stale_revision(self):
+        library = json.loads(self.request("GET", "/admin/api/skills")[1])
+        effect = next(row for row in library["effects"] if row["kind"] == "skill" and row["references"])
+        payload = {"id": effect["id"], "kind": "skill",
+                   "changes": {"em_cnat_red": "0.375"}, "expected": effect["revision"]}
+        body = json.dumps(payload).encode()
+        origin = "http://192.168.1.2:53184"
+        self.assertEqual(self.request("POST", "/admin/api/skill-effect", body)[0], 403)
+        code, raw, _ = self.request("POST", "/admin/api/skill-effect", body, origin=origin)
+        self.assertEqual(code, 200)
+        self.assertEqual(json.loads(raw)["values"]["em_cnat_red"], "0.375")
+        self.assertEqual(self.server.character_catalog, character_definitions.load(self.server.db))
+        self.assertEqual(self.request("POST", "/admin/api/skill-effect", body, origin=origin)[0], 400)
+
+    def test_skill_copy_and_delete_refresh_catalog(self):
+        origin = "http://192.168.1.2:53184"
+        def post(path, payload):
+            return self.request("POST", path, json.dumps(payload).encode(), origin=origin)[0]
+        library = json.loads(self.request("GET", "/admin/api/skills")[1])["records"]
+        source = next(row for row in library if row["kind"] == "skill"
+                      and row["param"]["em_cnattypeid"] in (56, 57))
+        payload = {"id": 99998, "kind": "skill", "source_id": source["id"], "expected": source["revision"]}
+        self.assertEqual(post("/admin/api/skill-copy", payload), 200)
+        copied = next(row for row in json.loads(self.request("GET", "/admin/api/skills")[1])["records"]
+                      if row["id"] == 99998)
+        self.assertEqual(post("/admin/api/skill-delete", {
+            "id": 99998, "kind": "skill", "expected": copied["revision"]}), 400)
+        database.player.delete_save(self.server.db, "player-1")
+        database.player.delete_save(self.server.db, "player-2")
+        self.assertEqual(post("/admin/api/skill-delete", {
+            "id": 99998, "kind": "skill", "expected": copied["revision"]}), 200)
+
+    def test_character_copy_requires_version_and_refreshes_catalog(self):
+        detail = json.loads(self.request("GET", "/admin/api/characters/1")[1])
+        payload = {"id": 99998, "source_id": 1, "collection_no": 99998,
+                   "expected": detail["copy_revision"]}
+        body = json.dumps(payload).encode()
+        origin = "http://192.168.1.2:53184"
+        self.assertEqual(self.request("POST", "/admin/api/character-copy", body, origin=origin)[0], 200)
+        self.assertEqual(self.server.character_catalog[99998]["param"]["em_id"], 99998)
+        self.assertEqual(self.request("POST", "/admin/api/character-copy", body, origin=origin)[0], 400)
+
+    def test_character_delete_rejects_player_data(self):
+        detail = json.loads(self.request("GET", "/admin/api/characters/1")[1])
+        payload = {"id": 1, "expected": detail["copy_revision"]}
+        code, raw, _ = self.request("POST", "/admin/api/character-delete", json.dumps(payload).encode(),
+                                    origin="http://192.168.1.2:53184")
+        self.assertEqual(code, 400)
+        self.assertIn("player data", json.loads(raw)["error"])
+        self.assertIn(1, self.server.character_catalog)
+
     def test_invalid_batch_and_missing_preview(self):
         before = self.server.character_catalog[1]["name"]
         revisions = [json.loads(self.request("GET", f"/admin/api/characters/{number}")[1])["revision"]

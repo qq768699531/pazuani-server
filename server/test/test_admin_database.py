@@ -6,8 +6,10 @@ from database import admin_definitions as admin_database
 import character_definitions
 import character_collection
 import character_inventory
+import character_synthesis
 import database
 import database.player
+import gacha
 from database import definitions as definition_database
 from . import fixtures
 
@@ -35,6 +37,215 @@ class AdminDatabaseTests(unittest.TestCase):
         self.assertEqual(result[2], before[2])
         self.assertEqual(character_definitions.load(self.path)[1], result[1])
 
+    def test_statistics_edit_conflict_ranges_and_other_fields(self):
+        detail = admin_database.character_detail(self.path, 1)
+        original = character_definitions.load(self.path)
+        catalog, result = admin_database.update_character_statistics(
+            self.path, 1, {"em_hpmini": str(2 ** 32), "em_atmax": "321"},
+            detail["statistics_revision"])
+        self.assertEqual(catalog[1]["param"]["em_hpmini"], 2 ** 32)
+        self.assertEqual(result["values"]["em_atmax"], "321")
+        self.assertEqual(catalog[2], original[2])
+        self.assertEqual(character_definitions.load(self.path)[1], catalog[1])
+        with self.assertRaisesRegex(ValueError, "changed"):
+            admin_database.update_character_statistics(
+                self.path, 1, {"em_hpmax": "123"}, detail["statistics_revision"])
+        for value in ("9223372036854775808", "1.5", "--1", "9" * 100):
+            with self.subTest(value=value), self.assertRaises(ValueError):
+                admin_database.update_character_statistics(
+                    self.path, 1, {"em_hpmini": value}, result["revision"])
+        with self.assertRaises(ValueError):
+            admin_database.update_character_statistics(
+                self.path, 1, {"em_atmax": "2147483648"}, result["revision"])
+        self.assertEqual(character_definitions.load(self.path)[1], catalog[1])
+
+    def test_level_cap_is_validated_and_protects_owned_instances(self):
+        detail = admin_database.character_detail(self.path, 1)
+        old = int(detail["statistics"]["em_maxlv"])
+        maximum = 10 if old != 10 else 11
+        with self.assertRaisesRegex(ValueError, "between"):
+            admin_database.update_character_statistics(
+                self.path, 1, {"em_maxlv": "0"}, detail["statistics_revision"])
+        catalog, updated = admin_database.update_character_statistics(
+            self.path, 1, {"em_maxlv": str(maximum)}, detail["statistics_revision"])
+        self.assertEqual(catalog[1]["param"]["em_maxlv"], maximum)
+        database.player.create_save(self.path, "player", 1)
+        character_inventory.initialize_starter_inventory(
+            self.path, "player", character_definitions.stock_character(catalog, 1))
+        with self.assertRaisesRegex(ValueError, "instances"):
+            admin_database.update_character_statistics(
+                self.path, 1, {"em_maxlv": str(maximum + 1)}, updated["revision"])
+        self.assertEqual(character_definitions.load(self.path)[1]["param"]["em_maxlv"], maximum)
+
+    def test_initial_awakening_values_change_only_new_instances(self):
+        catalog = character_definitions.load(self.path)
+        database.player.create_save(self.path, "player", 1)
+        character_inventory.initialize_starter_inventory(
+            self.path, "player", character_definitions.stock_character(catalog, 1))
+        stock = character_inventory.stock(self.path, "player", catalog)
+        before = catalog[1]["awake_param"].copy()
+        detail = admin_database.character_detail(self.path, 1)
+        maximum = character_synthesis.load_rules(self.path)["awakening_max_level"]
+        catalog, result = admin_database.update_character_initial_values(
+            self.path, 1, {"hp_up": "123", "atk_up": "234", "rec_up": "345",
+                           "cost": "12", "lv": str(maximum)}, detail["initial_revision"])
+        self.assertEqual(character_inventory.stock(self.path, "player", catalog), stock)
+        new = character_definitions.stock_character(catalog, 1, 123, db=self.path)
+        self.assertEqual(new["awake_param"], {**before, "hp_up": 123, "atk_up": 234, "rec_up": 345,
+                                               "cost": 12, "lv": maximum, "lv_max": True})
+        self.assertEqual(character_definitions.load(self.path), catalog)
+        for changes in ({"lv": str(maximum + 1)}, {"hp_up": "-1"}, {"cost": "2147483648"},
+                        {"lv": True}, {"sp_up": "1"}, {"awake_model_id": "1"}):
+            with self.subTest(changes=changes), self.assertRaises(ValueError):
+                admin_database.update_character_initial_values(self.path, 1, changes, result["revision"])
+        with self.assertRaisesRegex(ValueError, "changed"):
+            admin_database.update_character_initial_values(self.path, 1, {"cost": "2"}, detail["initial_revision"])
+        self.assertEqual(character_definitions.load(self.path), catalog)
+
+    def test_model_edit_requires_existing_model_and_protects_history_and_story(self):
+        gacha.initialize(self.path)
+        catalog = character_definitions.load(self.path)
+        detail = admin_database.character_detail(self.path, 1)
+        with self.assertRaisesRegex(ValueError, "existing character"):
+            admin_database.update_character_initial_values(
+                self.path, 1, {"model_id": "2147483647"}, detail["initial_revision"])
+        database.player.create_save(self.path, "player", 1)
+        with self.assertRaisesRegex(ValueError, "player data"):
+            admin_database.update_character_initial_values(
+                self.path, 1, {"model_id": str(catalog[2]["model_id"])}, detail["initial_revision"])
+        database.player.delete_save(self.path, "player")
+        story = next(row for row in definition_database.read_story_characters(self.path)
+                     if sum(character["model_id"] == row["model_id"] for character in catalog.values()) == 1)
+        character = next(row for row in catalog.values() if row["model_id"] == story["model_id"])
+        other_model = next(row["model_id"] for row in catalog.values() if row["model_id"] != story["model_id"])
+        story_detail = admin_database.character_detail(self.path, character["id"])
+        with self.assertRaisesRegex(ValueError, "story"):
+            admin_database.update_character_initial_values(
+                self.path, character["id"], {"model_id": str(other_model)}, story_detail["initial_revision"])
+        target = next(row for row in catalog.values() if row["model_id"] != story["model_id"]
+                      and row["id"] != character["id"])
+        target_detail = admin_database.character_detail(self.path, target["id"])
+        changed, result = admin_database.update_character_initial_values(
+            self.path, target["id"], {"model_id": str(story["model_id"])}, target_detail["initial_revision"])
+        self.assertEqual(changed[target["id"]]["model_id"], story["model_id"])
+        self.assertEqual(changed[target["id"]]["param"]["model_id"], story["model_id"])
+        self.assertEqual(character_definitions.load(self.path), changed)
+        self.assertEqual(admin_database.character_detail(self.path, target["id"])["initial_revision"], result["revision"])
+
+    def test_growth_rates_preserve_other_fields_and_check_ranges(self):
+        detail = admin_database.character_detail(self.path, 1)
+        before = character_definitions.load(self.path)
+        catalog, result = admin_database.update_character_statistics(
+            self.path, 1, {"em_hprate": "-1.25e2", "em_defrate": "1e308"}, detail["statistics_revision"])
+        self.assertEqual(catalog[1]["param"]["em_hprate"], -125.0)
+        self.assertEqual(character_definitions.load(self.path)[1], catalog[1])
+        self.assertEqual(catalog[2], before[2])
+        for invalid in ("1e309", "1.1e308", "1e-999", "NaN", "true", "1 2", "9" * 65):
+            with self.subTest(value=invalid), self.assertRaises(ValueError):
+                admin_database.update_character_statistics(
+                    self.path, 1, {"em_hprate": invalid}, result["revision"])
+        with self.assertRaisesRegex(ValueError, "changed"):
+            admin_database.update_character_statistics(
+                self.path, 1, {"em_atrate": "1"}, detail["statistics_revision"])
+        self.assertEqual(character_definitions.load(self.path)[1], catalog[1])
+
+    def test_effect_edit_preserves_other_values_and_shared_references(self):
+        library = admin_database.skill_library(self.path)
+        effect = next(item for item in library["effects"] if item["kind"] == "skill" and item["references"])
+        source = next(item for item in library["records"] if item["id"] in effect["references"])
+        if source["param"]["em_cnattypeid"] in (56, 57):
+            admin_database.copy_skill(self.path, 99998, "skill", source["id"], source["revision"])
+        before = definition_database.read(self.path)[0]
+        catalog, result = admin_database.update_skill_effect(
+            self.path, effect["id"], "skill", {"em_cnat_red": "-1.25e2", "em_cnat_pink": "-2147483648"},
+            effect["revision"])
+        self.assertEqual(result["values"]["em_cnat_red"], "-125.0")
+        after = definition_database.read(self.path)[0]
+        old_effect = next(item for item in before[3] if item["id"] == effect["id"])
+        new_effect = next(item for item in after[3] if item["id"] == effect["id"])
+        self.assertEqual(new_effect["param"], {**old_effect["param"], "em_cnat_red": -125.0,
+                                                "em_cnat_pink": -(2 ** 31)})
+        self.assertEqual(before[2], after[2])
+        self.assertEqual(character_definitions.load(self.path), catalog)
+        self.assertEqual(set(result["skill_revisions"]),
+                         {str(row["id"]) for row in before[2] if row["effect_id"] == effect["id"]})
+        with self.assertRaisesRegex(ValueError, "changed"):
+            admin_database.update_skill_effect(self.path, effect["id"], "skill",
+                                               {"em_cnat_blue": "1"}, effect["revision"])
+        for changes in ({"em_cnat_pink": "2147483648"}, {"em_cnat_red": "1e309"},
+                        {"em_cnat_red": "1e-999"}, {"em_cnat_red": True}, {"unknown": "1"}):
+            with self.subTest(changes=changes), self.assertRaises(ValueError):
+                admin_database.update_skill_effect(self.path, effect["id"], "skill", changes, result["revision"])
+        self.assertEqual(definition_database.read(self.path)[0], after)
+        special = next(item for item in library["effects"] if item["kind"] == "special")
+        _, updated = admin_database.update_skill_effect(
+            self.path, special["id"], "special", {"em_spattribute": "-2147483648"}, special["revision"])
+        self.assertEqual(updated["values"]["em_spattribute"], "-2147483648")
+        self.assertEqual(next(row for row in admin_database.skill_library(self.path)["effects"]
+                              if row["id"] == special["id"])["revision"], updated["revision"])
+
+    def test_character_copy_preserves_template_and_checks_conflicts(self):
+        source = admin_database.character_detail(self.path, 1)
+        with self.assertRaisesRegex(ValueError, "changed"):
+            admin_database.copy_character(self.path, 99998, 1, 99998, "stale")
+        with self.assertRaisesRegex(ValueError, "duplicate collection number"):
+            admin_database.copy_character(self.path, 99998, 1, source["collection_no"], source["copy_revision"])
+        before = character_definitions.load(self.path)
+        catalog = admin_database.copy_character(self.path, 99998, 1, 99998, source["copy_revision"])
+        self.assertEqual(catalog[1], before[1])
+        self.assertEqual(catalog[99998]["model_id"], before[1]["model_id"])
+        self.assertEqual(catalog[99998]["param"]["em_id"], 99998)
+        self.assertEqual(catalog[99998]["collection_no"], 99998)
+        self.assertEqual(character_definitions.load(self.path)[99998], catalog[99998])
+        self.assertEqual(admin_database.character_detail(self.path, 99998)["grace_max"], source["grace_max"])
+        with self.assertRaisesRegex(ValueError, "identifier already exists"):
+            admin_database.copy_character(self.path, 99998, 1, 99997, source["copy_revision"])
+
+    def test_character_delete_rejects_references_and_player_history(self):
+        gacha.initialize(self.path)
+        source = admin_database.character_detail(self.path, 1)
+        admin_database.copy_character(self.path, 99998, 1, 99998, source["copy_revision"])
+        copied = admin_database.character_detail(self.path, 99998)
+        with self.assertRaisesRegex(ValueError, "changed"):
+            admin_database.delete_character(self.path, 99998, "stale")
+        tutorials = definition_database.read_tutorials(self.path)
+        definition_database.save_tutorials(self.path, tutorials + [
+            {"selection": 99998, "character_id": 99998, "stories": []}])
+        with self.assertRaisesRegex(ValueError, "referenced"):
+            admin_database.delete_character(self.path, 99998, copied["copy_revision"])
+        definition_database.save_tutorials(self.path, tutorials)
+        rules = character_synthesis.load_rules(self.path)
+        rules["awakening_materials"].append({"chara_id": 99998, "rarity": 1})
+        definition_database.save_rules(self.path, "character_synthesis_rules", rules)
+        with self.assertRaisesRegex(ValueError, "awakening"):
+            admin_database.delete_character(self.path, 99998, copied["copy_revision"])
+        rules["awakening_materials"].pop()
+        definition_database.save_rules(self.path, "character_synthesis_rules", rules)
+        database.player.create_save(self.path, "player", 1)
+        with self.assertRaisesRegex(ValueError, "player data"):
+            admin_database.delete_character(self.path, 99998, copied["copy_revision"])
+        database.player.delete_save(self.path, "player")
+        admin_database.delete_character(self.path, 99998, copied["copy_revision"])
+        self.assertNotIn(99998, character_definitions.load(self.path))
+
+    def test_star_deletion_requires_current_unreferenced_definition(self):
+        gacha.initialize(self.path)
+        admin_database.update_star(self.path, 99999, 3, None)
+        with self.assertRaisesRegex(ValueError, "changed"):
+            admin_database.delete_star(self.path, 99999, 4)
+        detail = admin_database.character_detail(self.path, 1)
+        with self.assertRaisesRegex(ValueError, "referenced"):
+            admin_database.delete_star(self.path, detail["rarity"], detail["star_level"])
+        database.player.create_save(self.path, "player", 1)
+        catalog = character_definitions.load(self.path)
+        character_inventory.initialize_starter_inventory(
+            self.path, "player", character_definitions.stock_character(catalog, 1))
+        with self.assertRaisesRegex(ValueError, "player data"):
+            admin_database.delete_star(self.path, 99999, 3)
+        database.player.delete_save(self.path, "player")
+        admin_database.delete_star(self.path, 99999, 3)
+        self.assertNotIn(99999, {row["rarity_id"] for row in admin_database.stars(self.path)})
+
     def test_invalid_batch_rolls_back_every_character(self):
         before = character_definitions.load(self.path)
         for change in (
@@ -58,6 +269,50 @@ class AdminDatabaseTests(unittest.TestCase):
         unchanged = next(row for row in admin_database.skill_library(self.path)["records"]
                          if row["kind"] == "special" and row["id"] == skill["id"])
         self.assertEqual(unchanged, skill)
+
+    def test_skill_copy_and_delete_protect_references_and_versions(self):
+        gacha.initialize(self.path)
+        library = admin_database.skill_library(self.path)["records"]
+        source = next(row for row in library if row["kind"] == "skill"
+                      and row["param"]["em_cnattypeid"] in (56, 57))
+        with self.assertRaisesRegex(ValueError, "changed"):
+            admin_database.copy_skill(self.path, 99998, "skill", source["id"], "stale")
+        admin_database.copy_skill(self.path, 99998, "skill", source["id"], source["revision"])
+        special = next(row for row in library if row["kind"] == "special" and 1 <= row["param"]["em_geo"] <= 20)
+        admin_database.copy_skill(self.path, 99997, "special", special["id"], special["revision"])
+        unverified = next(row for row in library if row["kind"] == "special" and row["param"]["em_geo"] == 100)
+        with self.assertRaisesRegex(ValueError, "unverified"):
+            admin_database.copy_skill(self.path, 99996, "special", unverified["id"], unverified["revision"])
+        copied = next(row for row in admin_database.skill_library(self.path)["records"] if row["id"] == 99998)
+        self.assertEqual(copied["param"], source["param"])
+        with self.assertRaisesRegex(ValueError, "changed"):
+            admin_database.delete_skill(self.path, 99998, "skill", "stale")
+        detail = admin_database.character_detail(self.path, 1)
+        linked_id = detail["skill_ids"]["em_cnat"]
+        linked = next(row for row in library if row["id"] == linked_id)
+        with self.assertRaisesRegex(ValueError, "referenced"):
+            admin_database.delete_skill(self.path, linked_id, linked["kind"], linked["revision"])
+        database.player.create_save(self.path, "player", 1)
+        catalog = character_definitions.load(self.path)
+        character_inventory.initialize_starter_inventory(
+            self.path, "player", character_definitions.stock_character(catalog, 1))
+        with self.assertRaisesRegex(ValueError, "player data"):
+            admin_database.delete_skill(self.path, 99998, "skill", copied["revision"])
+        database.player.delete_save(self.path, "player")
+        admin_database.delete_skill(self.path, 99998, "skill", copied["revision"])
+        special_copy = next(row for row in admin_database.skill_library(self.path)["records"] if row["id"] == 99997)
+        admin_database.delete_skill(self.path, 99997, "special", special_copy["revision"])
+        self.assertFalse(any(row["id"] == 99998 for row in admin_database.skill_library(self.path)["records"]))
+
+    def test_skill_text_updates_copy_revision(self):
+        source = next(row for row in admin_database.skill_library(self.path)["records"]
+                      if row["kind"] == "skill" and row["param"]["em_cnattypeid"] in (56, 57))
+        _, revision = admin_database.update_skill_text(
+            self.path, source["id"], source["kind"], "New name", source["description"],
+            {"name": source["name"], "description": source["description"]})
+        with self.assertRaisesRegex(ValueError, "changed"):
+            admin_database.copy_skill(self.path, 99998, "skill", source["id"], source["revision"])
+        admin_database.copy_skill(self.path, 99998, "skill", source["id"], revision)
 
     def test_all_special_types_and_four_slots_survive_reinitialization(self):
         before = character_definitions.load(self.path)
