@@ -2,12 +2,15 @@ import struct
 import tempfile
 import unittest
 import io
+import subprocess
+import sys
 from pathlib import Path
 from types import SimpleNamespace
 from unittest import mock
 from PIL import Image
 
 from admin import preview as admin_preview
+from admin import preview_worker
 from resource_catalog import ResourceCatalog
 
 
@@ -26,14 +29,11 @@ class PreviewTests(unittest.TestCase):
         self.catalog = ResourceCatalog(path, {"AssetList.txt": index})
 
     def test_registered_character_texture_decodes_and_unknown_is_rejected(self):
-        image = SimpleNamespace(save=lambda output, format: output.write(b"\x89PNG\r\n\x1a\nfixture"))
-        texture = SimpleNamespace(m_Name="No_1", m_Width=512, m_Height=512,
-                                  m_StreamData=SimpleNamespace(size=0, path=""), image=image)
-        obj = SimpleNamespace(type=SimpleNamespace(name="Texture2D"), read=lambda: texture)
         with (mock.patch.object(admin_preview, "_header", return_value=b"h" * 29),
-              mock.patch.object(admin_preview.UnityPy, "load", return_value=SimpleNamespace(objects=[obj]))):
+              mock.patch.object(admin_preview, "_run_decoder", return_value=b"\x89PNG\r\n\x1a\nfixture") as decode):
             data = admin_preview.character_image(self.catalog, {"model_id": 1}, "portrait", self.metadata)
             self.assertTrue(data.startswith(b"\x89PNG"))
+            decode.assert_called_once_with(b"h" * 29 + b"x" * 20, "No_1")
             with self.assertRaises(LookupError):
                 admin_preview.character_image(self.catalog, {"model_id": 2}, "portrait", self.metadata)
             with self.assertRaises(LookupError):
@@ -43,10 +43,9 @@ class PreviewTests(unittest.TestCase):
         texture = SimpleNamespace(m_Name="No_1", m_Width=512, m_Height=512,
                                   m_StreamData=SimpleNamespace(size=4, path="external"))
         obj = SimpleNamespace(type=SimpleNamespace(name="Texture2D"), read=lambda: texture)
-        with (mock.patch.object(admin_preview, "_header", return_value=b"h" * 29),
-              mock.patch.object(admin_preview.UnityPy, "load", return_value=SimpleNamespace(objects=[obj]))):
-            with self.assertRaisesRegex(admin_preview.PreviewError, "decode_failed"):
-                admin_preview.character_image(self.catalog, {"model_id": 1}, "portrait", self.metadata)
+        with mock.patch.object(admin_preview.UnityPy, "load", return_value=SimpleNamespace(objects=[obj])):
+            with self.assertRaisesRegex(ValueError, "streamed"):
+                preview_worker._decode(b"data", "No_1")
 
     def test_attribute_color_multiplication_preserves_alpha(self):
         image = Image.new("RGBA", (1, 1), (100, 160, 200, 123))
@@ -122,13 +121,9 @@ class PreviewTests(unittest.TestCase):
 
     def test_unityfs_does_not_require_metadata(self):
         self.bundle.write_bytes(b"UnityFS\0" + b"x" * 24)
-        image = SimpleNamespace(save=lambda output, format: output.write(b"PNG"))
-        texture = SimpleNamespace(m_Name="No_1", m_Width=1, m_Height=1,
-                                  m_StreamData=None, image=image)
-        obj = SimpleNamespace(type=SimpleNamespace(name="Texture2D"), read=lambda: texture)
-        with mock.patch.object(admin_preview.UnityPy, "load", return_value=SimpleNamespace(objects=[obj])) as load:
+        with mock.patch.object(admin_preview, "_run_decoder", return_value=b"PNG") as load:
             self.assertEqual(admin_preview.character_image(self.catalog, {"model_id": 1}, "portrait", None), b"PNG")
-            load.assert_called_once_with(self.bundle.read_bytes())
+            load.assert_called_once_with(self.bundle.read_bytes(), "No_1")
 
     def test_bad_and_oversized_unityfs_are_rejected(self):
         self.bundle.write_bytes(b"UnityFS\0" + b"\0" * 24)
@@ -139,12 +134,40 @@ class PreviewTests(unittest.TestCase):
                 admin_preview.character_image(self.catalog, {"model_id": 1}, "portrait", None)
 
     def test_oversized_texture_is_rejected_before_render(self):
-        self.bundle.write_bytes(b"UnityFS\0" + b"x" * 24)
         texture = SimpleNamespace(m_Name="No_1", m_Width=4097, m_Height=1)
         obj = SimpleNamespace(type=SimpleNamespace(name="Texture2D"), read=lambda: texture)
         with mock.patch.object(admin_preview.UnityPy, "load", return_value=SimpleNamespace(objects=[obj])):
-            with self.assertRaisesRegex(admin_preview.PreviewError, "decode_failed"):
-                admin_preview.character_image(self.catalog, {"model_id": 1}, "portrait", None)
+            with self.assertRaisesRegex(ValueError, "dimensions"):
+                preview_worker._decode(b"data", "No_1")
+
+    def test_worker_memory_limit_blocks_large_allocation(self):
+        code = ("from admin.preview_worker import _limit_resources; "
+                "_limit_resources(); "
+                "bytearray(600 * 1024 * 1024)")
+        result = subprocess.run([sys.executable, "-c", code], capture_output=True, timeout=20)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn(b"MemoryError", result.stderr)
+
+    def test_worker_rejects_bundle_with_excessive_uncompressed_size(self):
+        body = (b"UnityFS\0" + struct.pack(">I", 6) + b"5.x.x\0" + b"2018.4.0f1\0"
+                + struct.pack(">QIII", 128, 16, 0x7fffffff, 2) + b"\0" * 16)
+        from UnityPy.files import BundleFile
+        with mock.patch.object(BundleFile, "decompress_data", side_effect=ValueError("test")) as decompress:
+            with self.assertRaises(ValueError):
+                admin_preview.UnityPy.load(body)
+            self.assertEqual(decompress.call_args.args[1], 0x7fffffff)
+        with self.assertRaisesRegex(admin_preview.PreviewError, "decode_failed"):
+            admin_preview._run_decoder(body, "No_1")
+
+    def test_worker_fails_closed_and_reports_timeout(self):
+        with mock.patch.object(admin_preview.subprocess, "run",
+                               return_value=SimpleNamespace(returncode=3, stdout=b"")):
+            with self.assertRaisesRegex(admin_preview.PreviewError, "decode_guard_unavailable"):
+                admin_preview._run_decoder(b"fixture", "No_1")
+        with mock.patch.object(admin_preview.subprocess, "run",
+                               side_effect=subprocess.TimeoutExpired("decoder", 20)):
+            with self.assertRaisesRegex(admin_preview.PreviewError, "decode_limit_exceeded"):
+                admin_preview._run_decoder(b"fixture", "No_1")
 
     def test_metadata_symlink_outside_runtime_is_rejected(self):
         outside = Path(self.directory.name).parent / "outside-metadata"

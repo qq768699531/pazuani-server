@@ -5,6 +5,8 @@ import io
 import logging
 import re
 import struct
+import subprocess
+import sys
 from functools import lru_cache
 from pathlib import Path
 
@@ -27,8 +29,6 @@ _METADATA_HASH = "04c18b7abdcef29b0a999846ad3b9e291e5d21cf017a21364c2de1fbd7c5e5
 _HEADER_HASH = "51ef3a2ff2621fd387cb52ca07547680f803283d68b7b88fc9aa228c48cc02e4"
 _HEADER_OFFSET = 0x29A6E8
 _MAX_BUNDLE = 16 * 1024 * 1024
-_MAX_IMAGE = 4096 * 4096
-_MAX_PNG = 4 * 1024 * 1024
 _ATLAS_HASH = "fcba7ed4b8880209fa7cc351d5316d59c903e1fbd2fb17704a9d9955453a55e6"
 _PREFAB_HASH = "e92b7d296dde170e41118c03e249db22d527780530668fc04262ded7dbcef0cd"
 _ASSETS = Path(__file__).parent / "assets"
@@ -111,27 +111,25 @@ def _decode(path, size, modified_ns, header, expected_name):
             data = _header(str(metadata), metadata_stat.st_size, metadata_stat.st_mtime_ns) + body[start:]
         except FileNotFoundError as error:
             raise PreviewError("metadata_missing") from error
-    environment = UnityPy.load(data)
-    matches = []
-    for obj in environment.objects:
-        if obj.type.name == "Texture2D":
-            texture = obj.read()
-            if texture.m_Name == expected_name:
-                matches.append(texture)
-    if len(matches) != 1:
-        raise ValueError("preview texture is missing or ambiguous")
-    texture = matches[0]
-    if (not 0 < texture.m_Width <= 4096 or not 0 < texture.m_Height <= 4096
-            or texture.m_Width * texture.m_Height > _MAX_IMAGE):
-        raise ValueError("preview texture dimensions are unsupported")
-    if texture.m_StreamData and (texture.m_StreamData.size or texture.m_StreamData.path):
-        raise ValueError("streamed preview textures are unsupported")
-    output = io.BytesIO()
-    texture.image.save(output, format="PNG")
-    result = output.getvalue()
-    if len(result) > _MAX_PNG:
-        raise ValueError("preview image is too large")
-    return result
+    return _run_decoder(data, expected_name)
+
+
+def _run_decoder(data, expected_name):
+    try:
+        result = subprocess.run(
+            [sys.executable, "-P", str(Path(__file__).with_name("preview_worker.py")), expected_name],
+            input=data, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+            timeout=20, check=False,
+        )
+    except subprocess.TimeoutExpired as error:
+        raise PreviewError("decode_limit_exceeded") from error
+    if result.returncode == 3:
+        raise PreviewError("decode_guard_unavailable")
+    if result.returncode != 0:
+        raise PreviewError("decode_failed")
+    if len(result.stdout) > 4 * 1024 * 1024 or not result.stdout.startswith(b"\x89PNG\r\n\x1a\n"):
+        raise PreviewError("decode_failed")
+    return result.stdout
 
 
 def character_image(catalog, character, kind, metadata):

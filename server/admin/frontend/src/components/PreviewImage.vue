@@ -13,6 +13,8 @@ const messages = {
   atlas_missing: "必杀图集或 prefab 缺失；请按服务说明单独配置。",
   atlas_invalid: "必杀图集版本不匹配或解码失败；请检查原版图集和 prefab。",
   decode_failed: "角色素材解码失败；请检查素材和匹配的 metadata。",
+  decode_limit_exceeded: "角色素材解码超时，已停止以保护服务；请检查素材。",
+  decode_guard_unavailable: "无法启用预览解码内存保护；请检查操作系统限制并重启服务。",
   dependency_missing: "预览依赖不可用；请按服务说明安装 server/requirements.txt 并重启服务。",
 };
 let request;

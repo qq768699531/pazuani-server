@@ -237,12 +237,8 @@ class AdminHttpTests(unittest.TestCase):
         self.assertEqual((code, json.loads(raw)["reason_code"]), (404, "metadata_missing"))
         code, raw, _ = self.request("GET", "/admin/api/characters/1/avatar")
         self.assertEqual((code, json.loads(raw)["reason_code"]), (404, "resource_not_registered"))
-        image = SimpleNamespace(save=lambda output, format: output.write(b"PNG"))
-        texture = SimpleNamespace(m_Name="No_1", m_Width=1, m_Height=1,
-                                  m_StreamData=None, image=image)
-        obj = SimpleNamespace(type=SimpleNamespace(name="Texture2D"), read=lambda: texture)
         bundle.write_bytes(b"UnityFS\0" + b"x" * 24)
-        with mock.patch.object(admin_preview.UnityPy, "load", return_value=SimpleNamespace(objects=[obj])):
+        with mock.patch.object(admin_preview, "_run_decoder", return_value=b"PNG"):
             code, raw, _ = self.request("GET", "/admin/api/characters/1/portrait")
         self.assertEqual((code, raw), (200, b"PNG"))
 
