@@ -8,6 +8,9 @@ from datetime import datetime, timedelta, timezone
 from unittest import mock
 
 import database
+import database.inventory
+import database.player
+import database.restaurant
 import restaurant
 import wallet
 from . import fixtures
@@ -28,11 +31,11 @@ class RestaurantTests(unittest.TestCase):
         }
 
     def state(self, user_id):
-        with database.restaurant_transaction(self.db) as transaction:
+        with database.restaurant.restaurant_transaction(self.db) as transaction:
             return transaction.state(user_id)
 
     def set_fullness(self, user_id, rate):
-        with database.restaurant_transaction(self.db, write=True) as transaction:
+        with database.restaurant.restaurant_transaction(self.db, write=True) as transaction:
             transaction.update_restaurant_fullness(user_id, rate)
 
     def test_home_has_exact_wire_fields_and_parseable_utc_date(self):
@@ -89,7 +92,7 @@ class RestaurantTests(unittest.TestCase):
         self.assertIsNone(self.state("a"))
 
     def test_atomic_failure_and_concurrent_first_visits(self):
-        with mock.patch.object(database.RestaurantTransaction, "record_restaurant_home",
+        with mock.patch.object(database.restaurant.RestaurantTransaction, "record_restaurant_home",
                                side_effect=sqlite3.IntegrityError("rejected")):
             with self.assertRaises(sqlite3.IntegrityError):
                 restaurant.home(self.db, "a", False, now=self.now)
@@ -107,7 +110,7 @@ class RestaurantTests(unittest.TestCase):
         for rate in (-0.01, 1.01, "bad"):
             with self.subTest(rate=rate), self.assertRaises(sqlite3.IntegrityError):
                 self.set_fullness("a", rate)
-        self.assertTrue(database.delete_save(self.db, "a"))
+        self.assertTrue(database.player.delete_save(self.db, "a"))
         self.assertIsNone(self.state("a"))
 
     def seed_food(self, *, money=0, anitama=0, num=2):
@@ -115,12 +118,12 @@ class RestaurantTests(unittest.TestCase):
         fixtures.insert_wallet(self.db, "b", 999, 10)
         for user_id in ("a", "b"):
             for item_id in range(51, 55):
-                database.put_item(self.db, user_id, item_id, num, 0, "", "", 0, 0)
+                database.player.put_item(self.db, user_id, item_id, num, 0, "", "", 0, 0)
 
     def resources(self, user_id="a"):
-        with database.inventory_transaction(self.db) as transaction:
+        with database.inventory.inventory_transaction(self.db) as transaction:
             balance = transaction.wallet_balance(user_id)
-        return balance, [(row[0], row[1]) for row in database.items(self.db, user_id)]
+        return balance, [(row[0], row[1]) for row in database.player.items(self.db, user_id)]
 
     def test_detail_requires_explicit_test_rules_and_character_catalog(self):
         with self.assertRaises(LookupError):
@@ -221,7 +224,7 @@ class RestaurantTests(unittest.TestCase):
         self.seed_food(money=100)
         self.set_fullness("a", 0.9)
         before = self.resources()
-        with mock.patch.object(database.RestaurantTransaction, "update_restaurant_fullness",
+        with mock.patch.object(database.restaurant.RestaurantTransaction, "update_restaurant_fullness",
                                side_effect=sqlite3.IntegrityError("rejected")):
             for meal in (0, 4):
                 with self.subTest(meal=meal), self.assertRaises(sqlite3.IntegrityError):
@@ -252,7 +255,7 @@ class RestaurantTests(unittest.TestCase):
             result = restaurant.give(self.db, "a", 0, allow_sample_defaults=True)
         self.assertEqual(result["manpuku_rate"], 1.0)
         self.assertEqual(self.resources()[0], (0, 0))
-        with database.inventory_transaction(self.db, write=True) as transaction:
+        with database.inventory.inventory_transaction(self.db, write=True) as transaction:
             transaction.remove_wallet("a")
             transaction.commit()
         self.set_fullness("a", 0.8)

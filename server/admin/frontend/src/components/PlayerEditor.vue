@@ -87,7 +87,7 @@ async function sendMail() {
       <label>正文 <textarea v-model="draft.body" maxlength="4000" @input="stageDraft"></textarea></label>
       <label>金币附件 <input v-model="draft.money" type="number" min="0" max="2147483647" required @input="stageDraft"></label>
       <label>安魂玉附件 <input v-model="draft.anitama" type="number" min="0" max="2147483647" required @input="stageDraft"></label>
-      <button :disabled="admin.mailSending.value">确认投递</button>
+      <button class="btn btn-outline-primary btn-sm" :disabled="admin.mailSending.value">确认投递</button>
     </fieldset></form>
   </div>
 </template>

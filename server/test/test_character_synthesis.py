@@ -1,0 +1,305 @@
+import copy
+import json
+import tempfile
+import unittest
+from concurrent.futures import ThreadPoolExecutor
+from email.message import Message
+from pathlib import Path
+from types import SimpleNamespace
+from unittest import mock
+
+import account_handler
+import account_server
+import character_definitions
+import character_inventory
+import character_synthesis
+import database
+import database.character
+import database.wallet
+from database import definitions as definition_database
+import service
+from database import admin_definitions as admin
+from database import admin_inventory as inventory_database
+from . import fixtures
+
+
+class SynthesisTests(unittest.TestCase):
+    def setUp(self):
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        self.path = fixtures.two_databases(directory.name)
+        fixtures.create_saves(self.path, [("one", 1), ("two", 1)])
+        character_inventory.initialize(self.path)
+        database.wallet.initialize_wallets(self.path)
+        for user in ("one", "two"):
+            fixtures.insert_wallet(self.path, user, 100000, 10)
+        self.catalog = character_definitions.load(self.path)
+        for user in ("one", "two"):
+            for serial in range(3):
+                character = character_definitions.stock_character(self.catalog, 1, serial)
+                character_inventory.grant(self.path, user, character)
+
+    def change(self, serial, **changes):
+        records = inventory_database.instances(self.path, "one")["instances"]
+        row = next(row for row in records if row["serial_no"] == serial)
+        return inventory_database.update_instances(self.path, "one", [{
+            "char_id": 1, "serial_no": serial, "expected": row["revision"], "changes": changes,
+        }])
+
+    def set_materials(self, materials):
+        rules = definition_database.read_rules(self.path, "character_synthesis_rules")
+        rules["awakening_materials"] = materials
+        definition_database.save_rules(self.path, "character_synthesis_rules", rules)
+
+    def set_target_rarity(self, rarity):
+        with database.character.character_inventory_transaction(self.path, write=True) as transaction:
+            for user in ("one", "two"):
+                for serial in range(3):
+                    data = transaction.synthesis_character(user, 1, serial)
+                    data["param"]["rarity_id"] = rarity
+                    transaction.synthesis_update_character(user, 1, serial, character_inventory._encode_character(data))
+            transaction.commit()
+        self.catalog[1]["param"]["rarity_id"] = rarity
+
+    def test_level_awakening_and_persistence(self):
+        result = character_synthesis.synthesize(self.path, "one", (1, 0), [(1, 1)], "level")
+        self.assertEqual((result["new_param"]["lv"], result["new_param"]["exp"], result["new_ryo"]),
+                         (2, 150, 99900))
+        result = character_synthesis.synthesize(self.path, "one", (1, 0), [(1, 2)], "awake")
+        self.assertEqual(result["new_param"]["awake_param"]["lv"], 1)
+        self.assertEqual(result["new_param"]["awake_param"]["hp_up"], 105)
+        self.assertEqual(result["new_ryo"], 99800)
+        character_inventory.initialize(self.path)
+        stored = character_inventory.stock(self.path, "one", self.catalog)["stock_array"]
+        self.assertEqual(stored, [result["new_param"]])
+        self.assertEqual(len(character_inventory.stock(self.path, "two", self.catalog)["stock_array"]), 3)
+
+    def test_formation_reads_updated_level_and_awakening(self):
+        character_inventory.save_formation(self.path, "one", 0, [{
+            "tblId": 0, "slotList": [{"id": 1, "sn": 0}, None, None, None, None],
+        }])
+        character_synthesis.synthesize(self.path, "one", (1, 0), [(1, 1)], "level")
+        result = character_synthesis.synthesize(self.path, "one", (1, 0), [(1, 2)], "awake")
+        party = character_inventory.equip_data(self.path, "one", self.catalog)
+        self.assertEqual(party["equipData"]["tbl_list"][0]["charaList"][0], result["new_param"])
+
+    def test_grace_is_explicitly_configured_and_per_instance(self):
+        self.change(1, isGraceSynthesis=True)
+        with self.assertRaises(ValueError):
+            character_synthesis.synthesize(self.path, "one", (1, 0), [(1, 1)], "grace")
+        self.assertEqual(database.wallet.read_wallet_balance(self.path, "one"), (100000, 10))
+        detail = admin.character_detail(self.path, 1)
+        admin.update_characters(self.path, [{"id": 1, "expected": detail["revision"], "grace_max": 2}])
+        result = character_synthesis.synthesize(self.path, "one", (1, 0), [(1, 1)], "grace")
+        self.assertEqual(result["new_param"]["grace_num"], 1)
+        self.assertEqual(result["new_param"]["param"]["em_grace_max"], 2)
+        self.assertEqual(character_inventory.stock(self.path, "two", self.catalog)["stock_array"][0]["grace_num"], 0)
+        self.assertEqual(character_inventory.stock(self.path, "one", self.catalog)["stock_array"][1]["grace_num"], 0)
+        detail = admin.character_detail(self.path, 1)
+        with self.assertRaises(ValueError):
+            admin.update_characters(self.path, [{"id": 1, "expected": detail["revision"], "grace_max": 0}])
+
+    def test_invalid_material_and_insufficient_funds_do_not_mutate(self):
+        before = character_inventory.stock(self.path, "one", self.catalog)
+        fixtures.update_wallet(self.path, "one", 0, 10)
+        for target, material in (((1, 0), [(1, 1)]), ((1, 0), [(1, 0)]),
+                                 ((1, 0), [(1, 1), (1, 1)]), ((1, 0), [(1, 9)])):
+            with self.subTest(target=target, material=material), self.assertRaises((ValueError, LookupError)):
+                character_synthesis.synthesize(self.path, "one", target, material, "level")
+        self.assertEqual(character_inventory.stock(self.path, "one", self.catalog), before)
+        self.assertEqual(database.wallet.read_wallet_balance(self.path, "one"), (0, 10))
+
+    def test_concurrent_requests_cannot_consume_same_material_twice(self):
+        def action(_):
+            try:
+                character_synthesis.synthesize(self.path, "one", (1, 0), [(1, 1)], "level")
+                return "ok"
+            except LookupError:
+                return "missing"
+        with ThreadPoolExecutor(max_workers=2) as executor:
+            self.assertEqual(sorted(executor.map(action, range(2))), ["missing", "ok"])
+        self.assertEqual(database.wallet.read_wallet_balance(self.path, "one"), (99900, 10))
+
+    def test_concurrent_grace_requests_cannot_exceed_capacity(self):
+        detail = admin.character_detail(self.path, 1)
+        admin.update_characters(self.path, [{"id": 1, "expected": detail["revision"], "grace_max": 1}])
+        self.change(1, isGraceSynthesis=True)
+        self.change(2, isGraceSynthesis=True)
+
+        def action(serial):
+            try:
+                character_synthesis.synthesize(self.path, "one", (1, 0), [(1, serial)], "grace")
+                return "ok"
+            except ValueError:
+                return "full"
+
+        with ThreadPoolExecutor(max_workers=2) as executor:
+            self.assertEqual(sorted(executor.map(action, (1, 2))), ["full", "ok"])
+        stock = character_inventory.stock(self.path, "one", self.catalog)["stock_array"]
+        self.assertEqual(len(stock), 2)
+        self.assertEqual(stock[0]["grace_num"], 1)
+        self.assertEqual(database.wallet.read_wallet_balance(self.path, "one"), (99900, 10))
+
+    def test_unconfigured_capability_preserves_existing_slots_without_opening_more(self):
+        character = character_definitions.stock_character(self.catalog, 1, 0)
+        character["grace_num"] = 2
+        projected = character_inventory.project_grace_capability(character, None)
+        self.assertEqual(projected["param"]["em_grace_max"], 2)
+        self.assertEqual(projected["grace_num"], 2)
+        with self.assertRaises(ValueError):
+            character_inventory.project_grace_capability(character, 1)
+
+    def test_admin_batch_conflict_rolls_back_grace_and_awakening(self):
+        detail = admin.character_detail(self.path, 1)
+        admin.update_characters(self.path, [{"id": 1, "expected": detail["revision"], "grace_max": 2}])
+        rows = inventory_database.instances(self.path, "one")["instances"]
+        first, second = rows[:2]
+        with self.assertRaises(ValueError):
+            inventory_database.update_instances(self.path, "one", [
+                {"char_id": 1, "serial_no": first["serial_no"], "expected": first["revision"],
+                 "changes": {"grace_num": 1, "awake_lv": 3}},
+                {"char_id": 1, "serial_no": second["serial_no"], "expected": "stale",
+                 "changes": {"grace_num": 1}},
+            ])
+        self.assertEqual(inventory_database.instances(self.path, "one")["instances"], rows)
+
+    def test_configured_material_rarity_and_atomic_consumption(self):
+        material = character_definitions.stock_character(self.catalog, 2, 7)
+        character_inventory.grant(self.path, "one", material)
+        character_inventory.grant(self.path, "two", material)
+        self.set_target_rarity(102)
+        with self.assertRaises(ValueError):
+            character_synthesis.synthesize(self.path, "one", (1, 0), [(2, 7)], "awake")
+        self.set_materials([{"chara_id": 2, "rarity": 1}])
+        before = character_inventory.stock(self.path, "one", self.catalog)
+        with self.assertRaises(ValueError):
+            character_synthesis.synthesize(self.path, "one", (1, 0), [(2, 7)], "awake")
+        self.assertEqual(character_inventory.stock(self.path, "one", self.catalog), before)
+        self.assertEqual(database.wallet.read_wallet_balance(self.path, "one"), (100000, 10))
+        self.set_materials([{"chara_id": 2, "rarity": 2}])
+        result = character_synthesis.synthesize(self.path, "one", (1, 0), [(2, 7)], "awake")
+        self.assertEqual(result["new_param"]["awake_param"]["lv"], 1)
+        self.assertEqual(result["new_ryo"], 99900)
+        self.assertNotIn((2, 7), [(row["char_id"], row["serial_no"]) for row in
+                         character_inventory.stock(self.path, "one", self.catalog)["stock_array"]])
+        self.assertIn((2, 7), [(row["char_id"], row["serial_no"]) for row in
+                      character_inventory.stock(self.path, "two", self.catalog)["stock_array"]])
+
+    def test_special_material_requires_ownership_and_cannot_bypass_protection(self):
+        self.set_materials([{"chara_id": 2, "rarity": 10}])
+        material = character_definitions.stock_character(self.catalog, 2, 7)
+        character_inventory.grant(self.path, "two", material)
+        with self.assertRaises(LookupError):
+            character_synthesis.synthesize(self.path, "one", (1, 0), [(2, 7)], "awake")
+        material["favorites"] = 1
+        character_inventory.grant(self.path, "one", material)
+        with self.assertRaises(ValueError):
+            character_synthesis.synthesize(self.path, "one", (1, 0), [(2, 7)], "awake")
+        row = next(row for row in inventory_database.instances(self.path, "one")["instances"]
+                   if row["char_id"] == 2)
+        inventory_database.update_instances(self.path, "one", [{
+            "char_id": 2, "serial_no": 7, "expected": row["revision"],
+            "changes": {"favorites": 0, "isGraceSynthesis": True},
+        }])
+        detail = admin.character_detail(self.path, 1)
+        admin.update_characters(self.path, [{"id": 1, "expected": detail["revision"], "grace_max": 1}])
+        with self.assertRaises(ValueError):
+            character_synthesis.synthesize(self.path, "one", (1, 0), [(2, 7)], "grace")
+        self.assertEqual(database.wallet.read_wallet_balance(self.path, "one"), (100000, 10))
+        self.assertEqual(len(inventory_database.instances(self.path, "one")["instances"]), 4)
+
+    def test_dedicated_material_matches_only_its_target(self):
+        for char_id in (200001, 200002):
+            material = character_definitions.stock_character(self.catalog, 2, 7)
+            material["char_id"] = material["param"]["em_id"] = char_id
+            character_inventory.grant(self.path, "one", material)
+        with self.assertRaises(ValueError):
+            character_synthesis.synthesize(self.path, "one", (1, 0), [(200002, 7)], "awake")
+        result = character_synthesis.synthesize(self.path, "one", (1, 0), [(200001, 7)], "awake")
+        self.assertEqual(result["new_param"]["awake_param"]["lv"], 1)
+        self.assertEqual(result["new_ryo"], 99900)
+
+    def test_duplicate_material_definitions_are_rejected(self):
+        self.set_materials([{"chara_id": 2, "rarity": 1}, {"chara_id": 2, "rarity": 2}])
+        with self.assertRaises(ValueError):
+            character_synthesis.load_rules(self.path)
+
+    def test_dedicated_material_respects_client_rarity_limit(self):
+        target = {"char_id": 1, "param": {"rarity_id": 10099}}
+        material = {"char_id": 200001}
+        rules = character_synthesis.load_rules()
+        self.assertTrue(character_synthesis._awake_material_allowed(target, material, rules))
+        target["param"]["rarity_id"] = 10100
+        self.assertFalse(character_synthesis._awake_material_allowed(target, material, rules))
+
+    def test_character_page_exposes_configured_materials(self):
+        self.set_materials([{"chara_id": 2, "rarity": 3}])
+        handler = SimpleNamespace(
+            server=SimpleNamespace(db=self.path, original_config=(b"cipher", b"key", 63000),
+                                   character_inventory_enabled=True, character_catalog=self.catalog),
+            path=service.CHARACTER_PAGE_PATH,
+            signed_protocol_available=lambda: True, prepare_starter_inventory=lambda *_: True,
+            respond=mock.Mock(), original_response=mock.Mock())
+        handler.request_body = b"x"
+        handler.headers = Message()
+        handler.headers["Content-Type"] = "application/x-www-form-urlencoded"
+        handler.headers["Content-Length"] = "1"
+        payload = {"user_id": "one", "session_id": "s", "device_id": "d"}
+        with mock.patch.object(account_handler.wire_protocol, "decode_signed_form", return_value=payload), \
+                mock.patch.object(account_handler.service, "response", side_effect=lambda config, data: data):
+            account_handler.AccountHandler.signed_protocol_post(handler)
+        self.assertEqual(handler.original_response.call_args.args[0]["awakeRaccoonDog"],
+                         [{"chara_id": 2, "rarity": 3}])
+
+    def test_signed_awakening_consumes_mixed_materials(self):
+        self.set_materials([{"chara_id": 2, "rarity": 3}])
+        character_inventory.grant(self.path, "one", character_definitions.stock_character(self.catalog, 2, 7))
+        handler = SimpleNamespace(
+            server=SimpleNamespace(db=self.path, original_config=(b"cipher", b"key", 63000),
+                                   character_inventory_enabled=True),
+            path=service.CHARACTER_AWAKE_SYNTHESIS_PATH,
+            signed_protocol_available=lambda: True, respond=mock.Mock(), original_response=mock.Mock())
+        handler.request_body = b"x"
+        handler.headers = Message()
+        handler.headers["Content-Type"] = "application/x-www-form-urlencoded"
+        handler.headers["Content-Length"] = "1"
+        payload = {"user_id": "one", "session_id": "s", "device_id": "d", "synth_json": json.dumps({
+            "char_id": 1, "serial_no": 0,
+            "material": [{"char_id": 1, "serial_no": 1}, {"char_id": 2, "serial_no": 7}],
+        })}
+        with mock.patch.object(account_handler.wire_protocol, "decode_signed_form", return_value=payload), \
+                mock.patch.object(account_handler.service, "response", side_effect=lambda config, data: data):
+            account_handler.AccountHandler.signed_protocol_post(handler)
+        result = handler.original_response.call_args.args[0]
+        self.assertEqual(result["new_param"]["awake_param"]["lv"], 2)
+        self.assertEqual(result["new_ryo"], 99800)
+        self.assertEqual(len(inventory_database.instances(self.path, "one")["instances"]), 2)
+
+    def test_level_table_matches_cumulative_rule(self):
+        data = character_synthesis.level_data(self.catalog)
+        rules = __import__("numeric_rules").load_character_progression()
+        for level in (2, 3, 100):
+            self.assertEqual(data["lvupNew"][0]["exp_array"][level - 2] + 1,
+                             __import__("numeric_rules").character_cumulative_experience_for_level(
+                                 level, rules, 101))
+
+    def test_signed_handler_uses_synthesis_path_without_listener(self):
+        handler = SimpleNamespace(
+            server=SimpleNamespace(db=self.path, original_config=(b"cipher", b"key", 63000),
+                                   character_inventory_enabled=True),
+            path=service.CHARACTER_SYNTHESIS_PATH,
+            signed_protocol_available=lambda: True, respond=mock.Mock(), original_response=mock.Mock())
+        handler.request_body = b"x"
+        handler.headers = Message()
+        handler.headers["Content-Type"] = "application/x-www-form-urlencoded"
+        handler.headers["Content-Length"] = "1"
+        payload = {"user_id": "one", "session_id": "s", "device_id": "d", "synth_json": json.dumps({
+            "char_id": 1, "serial_no": 0, "material": [{"char_id": 1, "serial_no": 1}]})}
+        with mock.patch.object(account_handler.wire_protocol, "decode_signed_form", return_value=payload), \
+                mock.patch.object(account_handler.service, "response", side_effect=lambda config, data: data):
+            account_handler.AccountHandler.signed_protocol_post(handler)
+        self.assertEqual(handler.original_response.call_args.args[0]["new_param"]["lv"], 2)
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -8,17 +8,20 @@ import time
 from pathlib import Path
 
 SERVER_DIR = Path(__file__).resolve().parent
-sys.path.insert(0, str(SERVER_DIR / "account_service"))
+sys.path.insert(0, str(SERVER_DIR / "account"))
 
-import app
+import account_server
 from admin import routes as admin
 from admin import preview as admin_preview
 from admin.frontend_build import ensure_frontend
-import definition_database
+from database import definitions as definition_database
+import database
+import database.core
 import service
 import story_gifts
 import tutorial_catalog
 from resource_catalog import ResourceHandler, load_runtime_catalog
+from database.paths import DatabasePaths
 from server_address import SERVER_HOST, SERVER_PORT, SERVER_URL
 
 
@@ -34,8 +37,7 @@ class ServerHandler(admin.AdminHandler, ResourceHandler):
         return super().loopback_access(allow_adb_reverse)
 
 
-def main(runtime=None, port=SERVER_PORT, character_catalog_path=None,
-         tutorial_catalog_path=None, story_gift_path=None, recovery_rules=None):
+def main(runtime=None, port=SERVER_PORT, character_catalog_path=None, recovery_rules=None):
     startup_started = time.perf_counter()
     runtime = Path(runtime if runtime is not None else SERVER_DIR.parent / "runtime").resolve()
     runtime.mkdir(parents=True, exist_ok=True)
@@ -59,23 +61,27 @@ def main(runtime=None, port=SERVER_PORT, character_catalog_path=None,
         raise FileNotFoundError("both original protocol key files must be present together")
     original_config = service.load_config(cipher_key, signature_key, 63000) if cipher_key.exists() else None
     logging.info("启动耗时 phase=protocol_config seconds=%.3f", time.perf_counter() - phase_started)
-    db = Path(character_catalog_path) if character_catalog_path is not None else runtime / "game.sqlite"
-    if db.resolve() == definition_database.DEFAULT_PATH.resolve():
+    definitions = Path(character_catalog_path) if character_catalog_path is not None else runtime / "definitions.sqlite"
+    users = runtime / "users.sqlite"
+    if not users.exists() and (runtime / "game.sqlite").exists():
+        raise ValueError("existing game.sqlite requires an explicit two-database deployment plan")
+    db = DatabasePaths(users, definitions)
+    if db.definitions == definition_database.DEFAULT_PATH.resolve():
         raise ValueError("the bootstrap database cannot be used as the live database")
+    if users.exists() and not db.definitions.exists():
+        raise ValueError("user database exists but definition database is missing")
+    if character_catalog_path is None and db.definitions.exists() and not users.exists():
+        raise ValueError("definition database exists but user database is missing")
     phase_started = time.perf_counter()
-    definition_database.initialize(db)
+    definition_database.initialize(db.definitions)
+    database.core.initialize_user_database(db.users)
     if character_catalog_path is None:
         logging.warning("Using bundled provisional character definitions; original roster and "
                         "skill mappings are unverified. Resource IDs also serve as local character IDs.")
-    characters = service.load_character_catalog(db)
+    characters = service.load_character_catalog(db.definitions)
     logging.info("启动耗时 phase=character_definitions seconds=%.3f", time.perf_counter() - phase_started)
     phase_started = time.perf_counter()
-    if tutorial_catalog_path is None:
-        tutorial_catalog_path = tutorial_catalog.DEFAULT_CATALOG
-        logging.warning("Using bundled provisional tutorial selections; these are not original "
-                        "starter mappings. Tutorial events use user-authorized local mappings: "
-                        "TOP/START=1, END/HOME=2; repeated playback is intentional.")
-    tutorials = tutorial_catalog.load(tutorial_catalog_path, characters)
+    tutorials = tutorial_catalog.load(db, characters)
     story_characters = service.load_story_character(db)
     private = runtime / "private"
     diagnostic_path = private / "requests.jsonl" if (private / "enable-diagnostics").is_file() else None
@@ -84,17 +90,17 @@ def main(runtime=None, port=SERVER_PORT, character_catalog_path=None,
     if lan_host and diagnostic_path is not None:
         raise ValueError("request diagnostics cannot be enabled with LAN administration")
     collection_user_path = private / "collection-test-user.txt"
-    gifts = story_gifts.load_catalog(story_gift_path)
+    gifts = story_gifts.load_catalog(db)
     preview_catalog = admin_preview.local_catalog()
     preview_metadata = admin_preview.metadata_path(runtime, resource_root)
     preview_atlas_root = admin_preview.atlas_root(runtime, resource_root)
     logging.info("启动耗时 phase=other_definitions seconds=%.3f", time.perf_counter() - phase_started)
-    signed_protocol_address = app.signed_protocol_address
-    app.signed_protocol_address = lambda address: address == (server_host, port)
+    signed_protocol_address = account_server.signed_protocol_address
+    account_server.signed_protocol_address = lambda address: address == (server_host, port)
     server = None
     try:
-        server = app.AccountServer(
-            (server_host, port), str(db),
+        server = account_server.AccountServer(
+            (server_host, port), db,
             original_config=original_config,
             signed_protocol_enabled=True,
             character_catalog=characters,
@@ -132,7 +138,7 @@ def main(runtime=None, port=SERVER_PORT, character_catalog_path=None,
             if server is not None:
                 server.server_close()
         finally:
-            app.signed_protocol_address = signed_protocol_address
+            account_server.signed_protocol_address = signed_protocol_address
 
 
 if __name__ == "__main__":

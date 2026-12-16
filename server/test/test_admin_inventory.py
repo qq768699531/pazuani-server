@@ -1,5 +1,4 @@
 import copy
-import json
 import sqlite3
 import tempfile
 import unittest
@@ -10,23 +9,26 @@ from unittest import mock
 import character_definitions
 import character_inventory
 import database
-import definition_database
+import database.character
+import database.player
+import database.wallet
+from database import definitions as definition_database
 import numeric_rules
-from admin import inventory_database as admin
-from admin import tutorial_database as tutorials
+from database import admin_inventory as admin
+from database import admin_tutorial as tutorials
+from . import fixtures
 
 
 class ExistingPlayerDomainTests(unittest.TestCase):
     def setUp(self):
         directory = tempfile.TemporaryDirectory()
         self.addCleanup(directory.cleanup)
-        self.path = Path(directory.name) / "game.sqlite"
-        definition_database.initialize(self.path)
-        database.initialize_saves(self.path)
+        self.path = fixtures.two_databases(directory.name)
+        database.player.initialize_saves(self.path)
         character_inventory.initialize(self.path)
         self.catalog = character_definitions.load(self.path)
         for user, character in (("one", 1), ("two", 3)):
-            database.create_save(self.path, user, character)
+            database.player.create_save(self.path, user, character)
             character_inventory.initialize_starter_inventory(
                 self.path, user, character_definitions.stock_character(self.catalog, character))
         second = character_definitions.stock_character(self.catalog, 2)
@@ -43,7 +45,7 @@ class ExistingPlayerDomainTests(unittest.TestCase):
     def test_growth_edit_reaches_stock_and_formation_without_touching_definitions_or_other_user(self):
         before = character_inventory.stock(self.path, "one", self.catalog)
         other = character_inventory.stock(self.path, "two", self.catalog)
-        previous_wallet = database.read_wallet_balance(self.path, "one")
+        previous_wallet = database.wallet.read_wallet_balance(self.path, "one")
         record = self.records()[0]
         result = admin.update_instances(self.path, "one", [self.change(record, lv=5)])["instances"][0]
         expected_xp = numeric_rules.character_cumulative_experience_for_level(
@@ -58,12 +60,12 @@ class ExistingPlayerDomainTests(unittest.TestCase):
         result = admin.update_instances(self.path, "one", [self.change(result, exp=0)])["instances"][0]
         self.assertEqual(result["values"]["lv"], 1)
         definition_database.initialize(self.path)
-        database.initialize_saves(self.path)
+        database.player.initialize_saves(self.path)
         character_inventory.initialize(self.path)
         self.assertEqual(self.records()[0], result)
         self.assertEqual(character_definitions.load(self.path), self.catalog)
         self.assertEqual(character_inventory.stock(self.path, "two", self.catalog), other)
-        self.assertEqual(database.read_wallet_balance(self.path, "one"), previous_wallet)
+        self.assertEqual(database.wallet.read_wallet_balance(self.path, "one"), previous_wallet)
 
     def test_batch_is_atomic_strict_and_user_scoped(self):
         records = self.records()
@@ -83,8 +85,8 @@ class ExistingPlayerDomainTests(unittest.TestCase):
         with mock.patch.object(character_inventory, "_encode_character", wraps=character_inventory._encode_character):
             result = admin.update_instances(self.path, "one", [self.change(row, lv=3) for row in records])
         self.assertEqual([row["values"]["lv"] for row in result["instances"]], [3, 3])
-        with database.character_inventory_transaction(self.path) as transaction:
-            data = [json.loads(row[0]) for row in transaction.character_stock("one")]
+        with database.character.character_inventory_transaction(self.path) as transaction:
+            data = [row[0] for row in transaction.character_stock("one")]
         self.assertEqual(data[1]["opaque_state"], {"keep": [1, 2, 3]})
 
     def test_two_pages_cannot_overwrite_the_same_instance_revision(self):
@@ -117,7 +119,7 @@ class ExistingPlayerDomainTests(unittest.TestCase):
             self.assertEqual(admin.formation(self.path, "one")["values"], result["values"])
         with self.assertRaisesRegex(ValueError, "changed since"):
             admin.update_formation(self.path, "one", {"equip_tbl_id": 0}, previous["revision"])
-        with mock.patch.object(database.CharacterInventoryTransaction, "select_formation",
+        with mock.patch.object(database.character.CharacterInventoryTransaction, "select_formation",
                                side_effect=sqlite3.IntegrityError("injected")):
             with self.assertRaises(sqlite3.IntegrityError):
                 admin.update_formation(self.path, "one", {"equip_tbl_id": 0,
@@ -127,28 +129,28 @@ class ExistingPlayerDomainTests(unittest.TestCase):
 
     def test_tutorial_is_monotonic_confirmed_atomic_and_never_replays_rewards(self):
         before = tutorials.tutorial(self.path, "one")
-        database.record_story_played(self.path, "one", 10, 20)
-        events = database.played_story_events(self.path, "one")
+        database.player.record_story_played(self.path, "one", 10, 20)
+        events = database.player.played_story_events(self.path, "one")
         state = tutorials.update_tutorial(self.path, "one", {"progress": 5, "topics": 3}, before["revision"])
-        self.assertEqual(database.tutorial_progress(self.path, "one"), 5)
-        self.assertEqual(database.tutorial_topics(self.path, "one"), 3)
+        self.assertEqual(database.player.tutorial_progress(self.path, "one"), 5)
+        self.assertEqual(database.player.tutorial_topics(self.path, "one"), 3)
         for changes, confirmed in (({"progress": 4}, False), ({"topics": 1}, False),
                                    ({"progress": 9, "topics": 7}, False)):
             with self.assertRaises(ValueError):
                 tutorials.update_tutorial(self.path, "one", changes, state["revision"], confirmed)
             self.assertEqual(tutorials.tutorial(self.path, "one"), state)
         state = tutorials.update_tutorial(self.path, "one", {"progress": 9}, state["revision"], True)
-        self.assertTrue(database.is_tutorial_complete(self.path, "one"))
+        self.assertTrue(database.player.is_tutorial_complete(self.path, "one"))
         with self.assertRaises(ValueError):
             tutorials.update_tutorial(self.path, "one", {"progress": 0}, state["revision"])
         definition_database.initialize(self.path)
-        database.initialize_saves(self.path)
+        database.player.initialize_saves(self.path)
         self.assertEqual(tutorials.tutorial(self.path, "one"), state)
-        self.assertEqual(database.played_story_events(self.path, "one"), events)
+        self.assertEqual(database.player.played_story_events(self.path, "one"), events)
         self.assertEqual(tutorials.tutorial(self.path, "two"), before)
-        self.assertTrue(database.update_tutorial_progress(self.path, "one", 9))
-        self.assertFalse(database.update_tutorial_progress(self.path, "one", 8))
-        self.assertTrue(database.update_tutorial_topics(self.path, "one", 4))
+        self.assertTrue(database.player.update_tutorial_progress(self.path, "one", 9))
+        self.assertFalse(database.player.update_tutorial_progress(self.path, "one", 8))
+        self.assertTrue(database.player.update_tutorial_topics(self.path, "one", 4))
         with self.assertRaisesRegex(ValueError, "changed since"):
             tutorials.update_tutorial(self.path, "one", {"topics": 7}, state["revision"])
 

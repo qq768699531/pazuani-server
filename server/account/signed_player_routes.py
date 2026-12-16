@@ -1,0 +1,278 @@
+"""Signed protocol routes for this business domain."""
+
+import character_inventory
+import character_synthesis
+import database
+import database.player
+import evolution_inventory
+import home_state
+import json
+import logging
+import mail
+import numeric_rules
+import preferences
+import recovery
+import restaurant
+import tutorial_fixture
+import wallet
+import service
+from signed_result import RESPONDED, UNHANDLED
+
+
+def dispatch(self, payload):
+    if self.path == service.USER_ITEM_PATH:
+        data = service.saved_items(self.server.db, payload)
+        if data is None:
+            self.error_reason = "saved_items_returned_none"
+            self.respond(409, {"error": "save unavailable"})
+            return RESPONDED
+    elif self.path == service.LOGIN_BONUS_PATH:
+        data = service.login_bonus(self.server.db, payload)
+        if data is None:
+            self.error_reason = "login_bonus_returned_none"
+            self.respond(409, {"error": "save unavailable"})
+            return RESPONDED
+    elif self.path == service.GIFT_PARAM_LIST_PATH:
+        user_id = service.parse_user_id(payload)
+        if database.player.supported_character(self.server.db, user_id) is None:
+            self.error_reason = "save_missing_or_tutorial_state_unsupported"
+            self.respond(409, {"error": "save unavailable"})
+            return RESPONDED
+        # 本地暂未配置礼物，不推测原版发放规则。
+        data = {
+            "allGiftList": [], "inviteGiftList": [], "mobaFriendGiftList": [],
+            "startPlayGiftList": [], "comebackGiftList": [], "preEntry": False,
+        }
+    elif self.path == service.SUPPORT_NOTICE_PATH:
+        user_id = service.parse_user_id(payload)
+        if database.player.supported_character(self.server.db, user_id) is None:
+            self.error_reason = "save_missing_or_tutorial_state_unsupported"
+            self.respond(409, {"error": "save unavailable"})
+            return RESPONDED
+        # 本地暂未实现支援与友情点数。
+        data = {"friendNum": 0, "wandererNum": 0, "getPoint": 0,
+                "nowPoint": 0, "gachaPoint": 0}
+    elif self.path in (service.OPTION_GET_PATH, service.OPTION_SET_PATH,
+                       service.REMOTE_GET_PATH, service.REMOTE_SET_PATH):
+        user_id = service.parse_user_id(payload)
+        if not database.player.save_exists(self.server.db, user_id):
+            self.error_reason = "save_missing"
+            self.respond(409, {"error": "save unavailable"})
+            return RESPONDED
+        if self.path in (service.OPTION_GET_PATH, service.REMOTE_GET_PATH):
+            target = payload.get("get_user_id")
+            if type(target) is not int or not -(2 ** 31) <= target < 2 ** 31:
+                raise ValueError("get_user_id must be a 32-bit integer")
+            settings = preferences.get(self.server.db, user_id if target == -1 else str(target))
+            if settings is None:
+                self.error_reason = "requested_user_preferences_returned_none"
+                self.respond(404, {"error": "save unavailable"})
+                return RESPONDED
+            if self.path == service.OPTION_GET_PATH:
+                data = {"awake_picture": settings["awake_picture"]}
+            else:
+                data = {field: settings[field] for field in preferences.REMOTE_FIELDS}
+                # 客户端仅声明读取此字段，本地不提供对应设置。
+                data["rem_revo"] = 0
+        else:
+            fields = (("awake_picture",) if self.path == service.OPTION_SET_PATH
+                      else preferences.REMOTE_FIELDS)
+            if any(type(payload.get(field)) is not int
+                   or not -(2 ** 31) <= payload[field] < 2 ** 31 for field in fields):
+                raise ValueError("option fields must be 32-bit integers")
+            if self.path == service.OPTION_SET_PATH:
+                preferences.set_picture(self.server.db, user_id, payload["awake_picture"])
+            else:
+                preferences.set_remote(self.server.db, user_id, payload)
+            data = None
+    elif self.path == service.ADV_STOCK_HOME_PATH:
+        user_id = service.parse_user_id(payload)
+        if database.player.supported_character(self.server.db, user_id) is None:
+            self.error_reason = "save_missing_or_tutorial_state_unsupported"
+            self.respond(409, {"error": "save unavailable"})
+            return RESPONDED
+        # 本地暂未配置主页待播放剧情；已播放记录不代表待播放库存。
+        data = {"advPartIdList": []}
+    elif self.path in (service.RESTAURANT_HOME_PATH, service.RESTAURANT_EXIT_PATH):
+        user_id = service.parse_user_id(payload)
+        if self.path == service.RESTAURANT_HOME_PATH:
+            data = restaurant.home(self.server.db, user_id,
+                                   payload.get("is_realtime_countdown_end"))
+        else:
+            data = restaurant.exit_restaurant(self.server.db, user_id)
+        if data is None:
+            self.error_reason = "restaurant_home_or_exit_returned_none"
+            self.respond(409, {"error": "save unavailable"})
+            return RESPONDED
+    elif self.path in (service.RESTAURANT_DETAIL_PATH, service.RESTAURANT_GIVE_PATH):
+        user_id = service.parse_user_id(payload)
+        if not self.server.restaurant_sample_rules:
+            self.respond(503, {"error": "restaurant test rules not enabled"})
+            return RESPONDED
+        if self.path == service.RESTAURANT_DETAIL_PATH:
+            character_id = database.player.supported_character(self.server.db, user_id)
+            if character_id is None:
+                self.error_reason = "save_missing_or_tutorial_state_unsupported"
+                self.respond(409, {"error": "save unavailable"})
+                return RESPONDED
+            try:
+                characters = service.character_list(
+                    {"chara_id_list": json.dumps([character_id])},
+                    self.server.character_catalog, self.server.character_placeholder_defaults)
+            except LookupError:
+                self.respond(404, {"error": "character data unavailable"})
+                return RESPONDED
+            if characters is None:
+                self.respond(503, {"error": "character catalog not configured"})
+                return RESPONDED
+            catalog = {character_id: {"name": characters["nameList"][0],
+                                      "model_id": characters["modelIdList"][0]}}
+            data = restaurant.details(self.server.db, user_id, catalog,
+                                      allow_sample_defaults=True)
+        else:
+            try:
+                data = restaurant.give(self.server.db, user_id, payload.get("osyokuji_type"),
+                                       allow_sample_defaults=True)
+            except restaurant.InsufficientMoney:
+                self.respond(409, {"error": "insufficient restaurant money"})
+                return RESPONDED
+            except restaurant.InsufficientItems:
+                self.respond(409, {"error": "insufficient restaurant items"})
+                return RESPONDED
+            except restaurant.AlreadyFull:
+                self.respond(409, {"error": "restaurant already full"})
+                return RESPONDED
+        if data is None:
+            self.error_reason = "restaurant_detail_or_give_returned_none"
+            self.respond(409, {"error": "save unavailable"})
+            return RESPONDED
+        logging.warning("Restaurant uses synthetic test rules")
+    elif self.path == service.MAIL_NUM_PATH:
+        data = service.mail_count(self.server.db, payload)
+        if data is None:
+            self.error_reason = "mail_count_returned_none"
+            self.respond(409, {"error": "save unavailable"})
+            return RESPONDED
+    elif self.path in (service.MAIL_LIST_PATH, service.MAIL_OPEN_PATH,
+                       service.MAIL_ALL_OPEN_PATH):
+        user_id = service.parse_user_id(payload)
+        try:
+            if self.path == service.MAIL_LIST_PATH:
+                data = mail.list_mail(self.server.db, user_id, payload.get("page"))
+            elif self.path == service.MAIL_OPEN_PATH:
+                data = mail.open_mail(self.server.db, user_id, payload.get("uid"))
+            else:
+                data = mail.open_all(self.server.db, user_id)
+        except LookupError:
+            self.respond(404, {"error": "mail not found"})
+            return RESPONDED
+        except OverflowError:
+            self.respond(409, {"error": "wallet limit exceeded"})
+            return RESPONDED
+        if data is None:
+            self.error_reason = "mail_operation_returned_none"
+            self.respond(409, {"error": "save unavailable"})
+            return RESPONDED
+    elif self.path in (service.MONEY_PATH, service.EVO_STOCK_PATH, service.EVO_SELL_PATH):
+        user_id = service.parse_user_id(payload)
+        if self.path == service.MONEY_PATH:
+            data = wallet.balance(self.server.db, user_id)
+        elif self.path == service.EVO_STOCK_PATH:
+            data = evolution_inventory.stock(self.server.db, user_id)
+        else:
+            try:
+                data = evolution_inventory.sell(
+                    self.server.db, user_id, payload.get("evo_item_id"),
+                    payload.get("evo_item_num"))
+            except LookupError:
+                self.respond(409, {"error": "insufficient evolution items"})
+                return RESPONDED
+            except OverflowError:
+                self.respond(409, {"error": "wallet limit exceeded"})
+                return RESPONDED
+        if data is None:
+            self.error_reason = "wallet_or_evolution_operation_returned_none"
+            self.respond(409, {"error": "save unavailable"})
+            return RESPONDED
+    elif self.path == service.HOME_PARAM_PATH:
+        user_id = service.parse_user_id(payload)
+        if database.player.supported_character(self.server.db, user_id) is None:
+            self.error_reason = "save_missing_or_tutorial_state_unsupported"
+            self.respond(409, {"error": "save unavailable"})
+            return RESPONDED
+        if not isinstance(payload.get("vc"), str):
+            raise ValueError("vc must be a string")
+        try:
+            data = home_state.menu(self.server.db, user_id, numeric_rules.load_economy_rewards(self.server.db),
+                                   self.server.character_catalog)
+        except character_inventory.FormationUnavailable:
+            self.respond(409, {"error": "home name, settings or formation unavailable"})
+            return RESPONDED
+        except LookupError:
+            self.respond(409, {"error": "home name, settings or formation unavailable"})
+            return RESPONDED
+        except ValueError:
+            self.respond(503, {"error": "invalid home menu configuration or stored state"})
+            return RESPONDED
+        if data is None:
+            self.error_reason = "home_menu_returned_none"
+            self.respond(409, {"error": "save unavailable"})
+            return RESPONDED
+    elif self.path in (service.MY_PAGE_PATH, service.MY_FRIENDS_PATH,
+                       service.EQUIP_DATA_PATH, service.CHARA_BOOST_PATH,
+                       service.CHARA_LEVEL_PATH, service.ADV_PART_PATH):
+        character_id = service.supported_character(self.server.db, payload)
+        if character_id is None:
+            self.error_reason = "save_missing_or_tutorial_state_unsupported"
+            if self.path == service.MY_PAGE_PATH:
+                self.error_reason = ("save_missing" if not database.player.save_exists(
+                    self.server.db, payload["user_id"]) else "tutorial_state_unsupported")
+            self.respond(409, {"error": "tutorial state unavailable"})
+            return RESPONDED
+        if self.path == service.MY_PAGE_PATH:
+            try:
+                data = home_state.mypage(
+                    self.server.db, payload["user_id"],
+                    numeric_rules.load_commander_progression(self.server.db),
+                    numeric_rules.load_recovery_rules(self.server.db),
+                    catalog=getattr(self.server, "character_catalog", None))
+            except (LookupError, recovery.RecoveryConflict):
+                self.respond(409, {"error": "persisted home state unavailable"})
+                return RESPONDED
+            except OverflowError:
+                self.respond(409, {"error": "home state exceeds client range"})
+                return RESPONDED
+            except ValueError:
+                self.respond(503, {"error": "invalid home configuration or stored state"})
+                return RESPONDED
+            if data is None:
+                self.error_reason = "save_unavailable"
+                self.respond(409, {"error": "save unavailable"})
+                return RESPONDED
+        elif self.path == service.MY_FRIENDS_PATH:
+            data = {"userName": "Local test", "friendList": []}
+        elif self.path == service.EQUIP_DATA_PATH:
+            if self.server.character_inventory_enabled:
+                if not self.prepare_starter_inventory(payload["user_id"], character_id):
+                    return RESPONDED
+                try:
+                    data = character_inventory.equip_data(
+                        self.server.db, payload["user_id"], self.server.character_catalog)
+                except character_inventory.FormationUnavailable:
+                    self.respond(409, {"error": "formation not initialized"})
+                    return RESPONDED
+                except LookupError:
+                    self.respond(409, {"error": "formation not initialized"})
+                    return RESPONDED
+            else:
+                data = tutorial_fixture.build_tutorial_equip(character_id)
+        elif self.path == service.CHARA_BOOST_PATH:
+            data = {"boost_list": []}
+        elif self.path == service.CHARA_LEVEL_PATH:
+            data = character_synthesis.level_data(self.server.character_catalog, self.server.db)
+        else:
+            data = service.tutorial_story(
+                self.server.db, payload, getattr(self.server, "tutorial_definitions", None))
+    else:
+        return UNHANDLED
+    return data

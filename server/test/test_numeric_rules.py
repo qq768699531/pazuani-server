@@ -1,9 +1,10 @@
-import json
-import os
+import sqlite3
 import tempfile
 import unittest
 
 import numeric_rules
+from database import definitions
+from . import fixtures
 
 
 class NumericRulesTests(unittest.TestCase):
@@ -70,11 +71,10 @@ class NumericRulesTests(unittest.TestCase):
         data = {"initial_display_name": "Player",
                 "initial_settings": dict(numeric_rules.load_home_menu()["initial_settings"])}
         with tempfile.TemporaryDirectory() as directory:
-            path = os.path.join(directory, "home.json")
+            path = fixtures.two_databases(directory)
             for name in ("", " ", "bad\nname", "a" * 257, None):
                 with self.subTest(name=name):
-                    with open(path, "w", encoding="utf-8") as file:
-                        json.dump({**data, "initial_display_name": name}, file)
+                    definitions.save_rules(path, "home_menu_rules", {**data, "initial_display_name": name})
                     with self.assertRaises(ValueError):
                         numeric_rules.load_home_menu(path)
 
@@ -183,61 +183,42 @@ class NumericRulesTests(unittest.TestCase):
 
     def test_domain_loaders_reject_invalid_values(self):
         cases = (
-            ("commander_progression.json", numeric_rules.load_commander_progression,
+            ("commander_progression_rules", numeric_rules.load_commander_progression,
              lambda data: data["experience_formula"].update(base=0)),
-            ("commander_progression.json", numeric_rules.load_commander_progression,
+            ("commander_progression_rules", numeric_rules.load_commander_progression,
              lambda data: data.update(max_level=100)),
-            ("character_progression.json", numeric_rules.load_character_progression,
+            ("character_progression_rules", numeric_rules.load_character_progression,
              lambda data: data.update(base_max_level=0)),
-            ("character_progression.json", numeric_rules.load_character_progression,
+            ("character_progression_rules", numeric_rules.load_character_progression,
              lambda data: data["experience_formula"].update(base=0)),
-            ("recovery.json", numeric_rules.load_recovery_rules,
+            ("recovery_rules", numeric_rules.load_recovery_rules,
              lambda data: data.update(stamina_seconds_per_point=3599)),
-            ("recovery.json", numeric_rules.load_recovery_rules,
+            ("recovery_rules", numeric_rules.load_recovery_rules,
              lambda data: data.update(bp_cap=4)),
-            ("economy_rewards.json", numeric_rules.load_economy_rewards,
+            ("economy_rules", numeric_rules.load_economy_rewards,
              lambda data: data.update(initial_money=True)),
-            ("economy_rewards.json", numeric_rules.load_economy_rewards,
+            ("economy_rules", numeric_rules.load_economy_rewards,
              lambda data: data["restaurant"].update(fullness_gains=[0.1] * 4)),
-            ("boss_combat.json", numeric_rules.load_boss_combat,
+            ("boss_combat_rules", numeric_rules.load_boss_combat,
              lambda data: data["scoring"].update(boost_rate_max=0.5)),
         )
-        for index, (filename, loader, mutate) in enumerate(cases):
-            with open(numeric_rules.CONFIG_DIR / filename, encoding="utf-8") as source:
-                invalid = json.load(source)
-            mutate(invalid)
-            with self.subTest(case=index):
-                with tempfile.NamedTemporaryFile("w", encoding="utf-8", delete=False) as file:
-                    json.dump(invalid, file)
-                    path = file.name
-                try:
+        with tempfile.TemporaryDirectory() as directory:
+            path = fixtures.two_databases(directory)
+            for index, (domain, loader, mutate) in enumerate(cases):
+                invalid = definitions.read_rules(definitions.DEFAULT_PATH, domain)
+                mutate(invalid)
+                with self.subTest(case=index):
+                    definitions.save_rules(path, domain, invalid)
                     with self.assertRaises(ValueError):
                         loader(path)
-                finally:
-                    os.unlink(path)
 
-    def test_duplicate_json_keys_are_rejected(self):
-        with tempfile.NamedTemporaryFile("w", encoding="utf-8", delete=False) as file:
-            file.write('{"schema_version":1,"schema_version":1}')
-            path = file.name
-        try:
-            with self.assertRaisesRegex(ValueError, "duplicate key"):
-                numeric_rules.load_commander_progression(path)
-        finally:
-            os.unlink(path)
-
-    def test_io_and_json_errors_propagate(self):
-        with self.assertRaises(FileNotFoundError):
-            numeric_rules.load_commander_progression(
-                "not-a-real-balance-rules-file.json")
-        with tempfile.NamedTemporaryFile("w", encoding="utf-8", delete=False) as file:
-            file.write("{")
-            path = file.name
-        try:
-            with self.assertRaises(json.JSONDecodeError):
-                numeric_rules.load_commander_progression(path)
-        finally:
-            os.unlink(path)
+    def test_missing_and_invalid_databases_are_rejected(self):
+        with tempfile.TemporaryDirectory() as directory:
+            with self.assertRaises(FileNotFoundError):
+                numeric_rules.load_commander_progression(directory + "\\missing.sqlite")
+            with tempfile.NamedTemporaryFile(dir=directory) as file:
+                with self.assertRaises(sqlite3.DatabaseError):
+                    numeric_rules.load_commander_progression(file.name)
 
 
 if __name__ == "__main__":

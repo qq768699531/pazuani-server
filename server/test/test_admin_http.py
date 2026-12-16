@@ -13,33 +13,35 @@ from admin import preview as admin_preview
 import character_definitions
 import character_inventory
 import database
-import definition_database
+import database.player
+import database.restaurant
+from database import definitions as definition_database
 import gacha
 import main
 import mail
 import preferences
 import service
 import wallet
+from . import fixtures
 
 
 class AdminHttpTests(unittest.TestCase):
     def setUp(self):
         self.directory = tempfile.TemporaryDirectory()
         self.addCleanup(self.directory.cleanup)
-        path = Path(self.directory.name) / "game.sqlite"
-        definition_database.initialize(path)
-        database.initialize_saves(path)
+        path = fixtures.two_databases(self.directory.name)
+        database.player.initialize_saves(path)
         wallet.initialize(path)
         mail.initialize(path)
         gacha.initialize(path)
         preferences.initialize(path)
-        database.initialize_restaurant(path)
+        database.restaurant.initialize_restaurant(path)
         character_inventory.initialize(path)
-        database.create_save(path, "player-1", 1)
-        database.create_save(path, "player-2", 2)
-        database.put_item(path, "player-1", 7, 3, 0, "Item", "", 0, 0)
+        database.player.create_save(path, "player-1", 1)
+        database.player.create_save(path, "player-2", 2)
+        database.player.put_item(path, "player-1", 7, 3, 0, "Item", "", 0, 0)
         self.server = SimpleNamespace(
-            db=str(path), server_address=("0.0.0.0", 53184), admin_lan_host="192.168.1.2",
+            db=path, server_address=("0.0.0.0", 53184), admin_lan_host="192.168.1.2",
             admin_lock=threading.Lock(), preview_lock=threading.Lock(), character_catalog=character_definitions.load(path),
             resource_catalog=SimpleNamespace(configured=False, files={}, manifests={}), preview_metadata=None, preview_atlas_root=None,
             preview_catalog=SimpleNamespace(configured=False),
@@ -216,7 +218,7 @@ class AdminHttpTests(unittest.TestCase):
             "expected": tutorial["revision"], "confirmed_complete": False})[0], 400)
         self.assertEqual(post("/admin/api/player-tutorial", {"user_id": "player-1", "changes": {"progress": 9},
             "expected": tutorial["revision"], "confirmed_complete": True})[0], 200)
-        self.assertTrue(database.is_tutorial_complete(self.server.db, "player-1"))
+        self.assertTrue(database.player.is_tutorial_complete(self.server.db, "player-1"))
 
     def test_lan_configuration_requires_private_ipv4(self):
         self.assertEqual(admin.lan_address("192.168.1.2"), "192.168.1.2")
@@ -229,7 +231,7 @@ class AdminHttpTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory)
             (path / "admin-lan-host.txt").write_text("192.168.1.2", encoding="utf-8")
-            with (mock.patch.object(main.app, "AccountServer") as server,
+            with (mock.patch.object(main.account_server, "AccountServer") as server,
                   mock.patch.object(main.logging, "basicConfig"),
                   mock.patch.object(main.logging.getLogger(), "addHandler")):
                 main.main(path)

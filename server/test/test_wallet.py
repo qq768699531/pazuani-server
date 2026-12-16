@@ -4,6 +4,7 @@ import unittest
 from concurrent.futures import ThreadPoolExecutor
 
 import database
+import database.inventory
 import wallet
 from . import fixtures
 
@@ -17,7 +18,7 @@ class WalletChangeTests(unittest.TestCase):
         wallet.initialize(self.db)
 
     def change(self, user_id, **deltas):
-        with database.inventory_transaction(self.db, write=True) as transaction:
+        with database.inventory.inventory_transaction(self.db, write=True) as transaction:
             result = wallet.change(transaction, user_id, **deltas)
             transaction.commit()
             return result
@@ -46,7 +47,7 @@ class WalletChangeTests(unittest.TestCase):
     def test_failure_after_change_rolls_back(self):
         self.change("a", money=8, anitama=2)
         with self.assertRaisesRegex(RuntimeError, "abort"):
-            with database.inventory_transaction(self.db, write=True) as transaction:
+            with database.inventory.inventory_transaction(self.db, write=True) as transaction:
                 wallet.change(transaction, "a", money=4, anitama=-1)
                 raise RuntimeError("abort")
         self.assertEqual(wallet.balance(self.db, "a"), {"money": 8, "anitama": 2})

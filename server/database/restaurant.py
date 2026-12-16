@@ -1,0 +1,65 @@
+from contextlib import contextmanager
+from .core import _require_save, _sql, connect
+from .inventory import InventoryTransaction
+
+def initialize_restaurant(path):
+    with connect(path) as connection:
+        connection.executescript(_sql("initialize_restaurant_01"))
+
+class RestaurantTransaction(InventoryTransaction):
+    def state(self, user_id):
+        return self._connection.execute(
+            _sql("restauranttransaction_state_01"), (user_id,)
+        ).fetchone()
+
+    def restaurant_details(self, user_id):
+        return self._connection.execute(
+            _sql("restauranttransaction_restaurant_details_01"), (user_id,),
+        ).fetchone()
+
+    def restaurant_fullness(self, user_id):
+        return self._connection.execute(
+            _sql("restauranttransaction_restaurant_fullness_01"), (user_id,),
+        ).fetchone()
+
+    def spend_money(self, user_id, amount):
+        return self._connection.execute(
+            _sql("restauranttransaction_spend_money_01"),
+            (amount, user_id, amount),
+        ).rowcount
+
+    def consume_item(self, user_id, item_id):
+        return self._connection.execute(
+            _sql("restauranttransaction_consume_item_01"), (user_id, item_id),
+        ).rowcount
+
+    def update_restaurant_fullness(self, user_id, rate):
+        _require_save(self._connection, user_id)
+        self._connection.execute(
+            _sql("restauranttransaction_update_restaurant_fullness_01"),
+            (user_id, rate),
+        )
+
+    def record_restaurant_home(self, user_id, timestamp, countdown):
+        _require_save(self._connection, user_id)
+        self._connection.execute(
+            _sql("restauranttransaction_record_restaurant_home_01"),
+            (user_id, timestamp, countdown),
+        )
+        return self._connection.execute(
+            _sql("restauranttransaction_record_restaurant_home_02"), (user_id,)
+        ).fetchone()[0]
+
+    def record_restaurant_exit(self, user_id, timestamp):
+        _require_save(self._connection, user_id)
+        self._connection.execute(
+            _sql("restauranttransaction_record_restaurant_exit_01"),
+            (user_id, timestamp),
+        )
+
+@contextmanager
+def restaurant_transaction(path, *, write=False):
+    with connect(path) as connection:
+        connection.execute(_sql("begin_write_transaction") if write else _sql("inventory_transaction_01"))
+        with connection:
+            yield RestaurantTransaction(connection)

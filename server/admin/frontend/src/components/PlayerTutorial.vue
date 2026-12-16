@@ -34,7 +34,7 @@ function stage() {
 </script>
 <template>
   <fieldset><legend>教程进度</legend>
-    <button type="button" @click="discardAndReload(admin, [`tutorial:${encodeURIComponent(userId)}`], load)">重读教程（未保存修改需确认放弃）</button>
+    <button class="btn btn-outline-primary btn-sm" type="button" @click="discardAndReload(admin, [`tutorial:${encodeURIComponent(userId)}`], load)">重读教程（未保存修改需确认放弃）</button>
     <p v-if="error">{{ error }}</p>
     <div v-if="data">
       <p>进度只能前进，已读提示位只增不减；完成需确认，不发奖、不改剧情/奖励幂等凭据。</p>

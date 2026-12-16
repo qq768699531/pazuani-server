@@ -45,22 +45,22 @@ function discard() {
       char_id: row.char_id, serial_no: row.serial_no, revision: row.revision,
     }))};
   }
-  function reload() {
-    const prefix = `instance:${encodeURIComponent(props.userId)}:`;
-    const keys = [...admin.queue.entries.keys()].filter(value => value.startsWith(prefix)
-      || value === `instance-batch:${encodeURIComponent(props.userId)}`);
-    discardAndReload(admin, keys, async () => {
-      await load(); selected.clear(); Object.assign(batch, {field: "lv", value: "", confirmed: false});
-      base = {...batch, ids: []};
-    });
-  }
+}
+function reload() {
+  const prefix = `instance:${encodeURIComponent(props.userId)}:`;
+  const keys = [...admin.queue.entries.keys()].filter(value => value.startsWith(prefix)
+    || value === `instance-batch:${encodeURIComponent(props.userId)}`);
+  discardAndReload(admin, keys, async () => {
+    await load(); selected.clear(); Object.assign(batch, {field: "lv", value: "", confirmed: false});
+    base = {...batch, ids: []};
+  });
 }
 </script>
 <template>
   <fieldset><legend>玩家角色实例</legend>
     <p>只改持有实例，不改技能、图鉴或模型定义。等级单独修改时按现有本地公式对齐累计经验；经验单独修改时推导等级。两项一起修改须一致，不发奖励、不扣材料。</p>
-    <p>强化/突破目前只有独立计算公式，没有实例持久状态和消费链；不把觉醒字段伪装成这两项。</p>
-    <button type="button" @click="reload">重读实例（未保存修改需确认放弃）</button>
+    <p>觉醒属性可独立调整；加护资格未配置时不开放开孔，不代表原版不能打孔。</p>
+    <button class="btn btn-outline-primary btn-sm" type="button" @click="reload">重读实例（未保存修改需确认放弃）</button>
     <div v-if="data">
       <p>共 {{ data.total }} 个实例；本页 {{ data.instances.length }} 个，已选 {{ selected.size }} 个。</p>
       <div v-for="record in data.instances" :key="key(record)">
@@ -68,15 +68,15 @@ function discard() {
         <InstanceRecord :record="record" :user-id="userId" @saved="saved" />
       </div>
       <div class="paging">
-        <button type="button" :disabled="page <= 1" @click="admin.navigate(() => { page--; return load(); })">上一页实例</button>
+        <button class="btn btn-outline-primary btn-sm" type="button" :disabled="page <= 1" @click="admin.navigate(() => { page--; return load(); })">上一页实例</button>
         <span>{{ page }}</span>
-        <button type="button" :disabled="page * data.page_size >= data.total" @click="admin.navigate(() => { page++; return load(); })">下一页实例</button>
+        <button class="btn btn-outline-primary btn-sm" type="button" :disabled="page * data.page_size >= data.total" @click="admin.navigate(() => { page++; return load(); })">下一页实例</button>
       </div>
       <form @submit.prevent>
         <label>批量字段 <select v-model="batch.field" @change="stage"><option value="lv">等级</option><option value="exp">累计经验</option><option value="favorites">收藏（0/1）</option></select></label>
         <label>批量值 <input v-model="batch.value" type="number" min="0" max="2147483647" @input="stage"></label>
         <label><input v-model="batch.confirmed" type="checkbox" @change="stage">确认修改所选实例</label>
-        <button type="button" @click="discard">取消未保存的批量修改</button>
+        <button class="btn btn-outline-primary btn-sm" type="button" @click="discard">取消未保存的批量修改</button>
       </form>
     </div>
   </fieldset>

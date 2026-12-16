@@ -1,4 +1,3 @@
-import json
 import os
 import sqlite3
 import tempfile
@@ -7,6 +6,9 @@ from concurrent.futures import ThreadPoolExecutor
 from unittest import mock
 
 import database
+import database.inventory
+import database.player
+from database import definitions as definition_database
 import evolution_inventory
 import story_gifts
 import wallet
@@ -25,8 +27,8 @@ class StoryGiftsTest(unittest.TestCase):
     def setUp(self):
         self.directory = tempfile.TemporaryDirectory()
         self.addCleanup(self.directory.cleanup)
-        self.db = os.path.join(self.directory.name, "game.sqlite")
-        database.initialize_saves(self.db)
+        self.db = fixtures.two_databases(self.directory.name)
+        database.player.initialize_saves(self.db)
         wallet.initialize(self.db)
         evolution_inventory.initialize(self.db)
         story_gifts.initialize(self.db)
@@ -59,7 +61,7 @@ class StoryGiftsTest(unittest.TestCase):
                          ["advPartPresentList"][0]["isReceived"])
 
     def test_claim_insert_failure_rolls_back_inventory(self):
-        with mock.patch.object(database.InventoryTransaction, "record_story_gift_claim",
+        with mock.patch.object(database.inventory.InventoryTransaction, "record_story_gift_claim",
                                side_effect=sqlite3.IntegrityError("rejected")):
             with self.assertRaises(sqlite3.IntegrityError):
                 story_gifts.claim(self.db, "a", 1, 1, 42, self.catalog)
@@ -77,16 +79,13 @@ class StoryGiftsTest(unittest.TestCase):
         self.assertEqual(evolution_inventory.stock(self.db, "a")["item_array"][0]["evo_item_num"], 2)
 
     def test_catalog_validation(self):
-        path = os.path.join(self.directory.name, "gifts.json")
         for entries in ([GIFT, GIFT], [{**GIFT, "evolveitem_num": True}],
                         [{**GIFT, "evolveitem_num": 0}], [{**GIFT, "price": -1}]):
-            with open(path, "w", encoding="utf-8") as file:
-                json.dump(entries, file)
             with self.assertRaises(ValueError):
-                story_gifts.load_catalog(path)
-        with open(path, "w", encoding="utf-8") as file:
-            json.dump([GIFT], file)
-        self.assertEqual(story_gifts.load_catalog(path), self.catalog)
+                story_gifts.save_catalog(self.db, entries)
+        story_gifts.save_catalog(self.db, [GIFT])
+        definition_database.initialize(self.db)
+        self.assertEqual(story_gifts.load_catalog(self.db), self.catalog)
 
 
 if __name__ == "__main__":

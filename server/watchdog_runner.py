@@ -24,10 +24,10 @@ POLL_SECONDS = 0.5
 STABLE_SECONDS = 2.0
 SERVER_DIR = Path(__file__).resolve().parent
 PORT = SERVER_PORT
-WATCH_DIRS = (SERVER_DIR / "account_service", SERVER_DIR / "news")
+WATCH_DIRS = (SERVER_DIR / "account", SERVER_DIR / "database", SERVER_DIR / "news")
 ADMIN_DIR = SERVER_DIR / "admin"
-WATCH_FILES = (SERVER_DIR / "main.py", SERVER_DIR / "account_service" / "statements.sql",
-               SERVER_DIR / "account_service" / "definition_statements.sql", ADMIN_DIR / "statements.sql")
+WATCH_FILES = (SERVER_DIR / "main.py", SERVER_DIR / "database" / "statements.sql",
+               SERVER_DIR / "database" / "definition_statements.sql", SERVER_DIR / "database" / "admin_statements.sql")
 
 
 def source_snapshot():
@@ -195,11 +195,11 @@ class ServiceReloader(FileSystemEventHandler):
                 with self.lock:
                     self.changed_at = time.monotonic()
                 return
-            in_account_service = path.is_relative_to(WATCH_DIRS[0])
-            in_news = path.is_relative_to(WATCH_DIRS[1])
-            if (((in_account_service or path.parent == ADMIN_DIR) and path.suffix == ".py" and
+            in_code = any(path.is_relative_to(directory) for directory in WATCH_DIRS[:2])
+            in_news = path.is_relative_to(WATCH_DIRS[2])
+            if (((in_code or path.parent == ADMIN_DIR) and path.suffix == ".py" and
                  not path.name.startswith("test_") and path.name != Path(__file__).name)
-                    or (in_news and path == WATCH_DIRS[1] / "index.html")):
+                   or (in_news and path == WATCH_DIRS[2] / "index.html")):
                 with self.lock:
                     self.changed_at = time.monotonic()
                 return

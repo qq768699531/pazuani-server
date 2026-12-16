@@ -37,7 +37,7 @@ function addTable() {
 </script>
 <template>
   <fieldset><legend>五槽编队</legend>
-    <button type="button" @click="discardAndReload(admin, [`formation:${encodeURIComponent(userId)}`], load)">重读编队（未保存修改需确认放弃）</button>
+    <button class="btn btn-outline-primary btn-sm" type="button" @click="discardAndReload(admin, [`formation:${encodeURIComponent(userId)}`], load)">重读编队（未保存修改需确认放弃）</button>
     <p v-if="error">{{ error }}</p>
     <div v-if="values">
       <p>每槽只能引用该玩家持有的实例，同一队不可重复；当前队至少保留一个角色。</p>
@@ -53,7 +53,7 @@ function addTable() {
         </label>
       </fieldset>
       <label>新编队编号 <input v-model="tableId" type="number" min="0" max="2147483647"></label>
-      <button type="button" @click="addTable">添加编队</button>
+      <button class="btn btn-outline-primary btn-sm" type="button" @click="addTable">添加编队</button>
     </div>
   </fieldset>
 </template>

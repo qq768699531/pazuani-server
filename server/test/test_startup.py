@@ -52,7 +52,8 @@ class StartupTest(unittest.TestCase):
                         if time.monotonic() >= deadline:
                             self.fail("fresh service did not start listening")
                         time.sleep(0.05)
-                self.assertTrue((runtime / "game.sqlite").is_file())
+                self.assertTrue((runtime / "users.sqlite").is_file())
+                self.assertTrue((runtime / "definitions.sqlite").is_file())
                 self.assertFalse((runtime / "original-cipher.key").exists())
                 self.assertFalse((runtime / "original-signature.key").exists())
             finally:
@@ -122,9 +123,10 @@ class StartupTest(unittest.TestCase):
                 self.assertEqual(response.status, 503)
                 response.read()
                 connection.close()
-                self.assertTrue((runtime / "game.sqlite").is_file())
+                self.assertTrue((runtime / "users.sqlite").is_file())
+                self.assertTrue((runtime / "definitions.sqlite").is_file())
 
-                db = runtime / "game.sqlite"
+                db = runtime / "users.sqlite"
                 with closing(sqlite3.connect(db)) as connection, connection:
                     connection.execute("INSERT INTO player_saves VALUES (?, ?)", ("signed-user", 42))
                 stop_server(process)

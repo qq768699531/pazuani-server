@@ -15,12 +15,19 @@ from unittest import mock
 from urllib.parse import urlencode
 
 SERVER_DIR = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(SERVER_DIR / "account_service"))
+sys.path.insert(0, str(SERVER_DIR / "account"))
 
-import app
+import account_handler
+import account_server
+import tutorial_fixture
 import character_inventory
 import character_definitions
 import database
+import database.character
+import database.commander
+import database.core
+import database.player
+import database.restaurant
 import main as server_main
 import service
 import wire_protocol
@@ -43,8 +50,8 @@ class MainServerTests(unittest.TestCase):
             (runtime / "resource" / "UI" / "sample.assetbundle").write_bytes(b"resource")
             for name in ("AssetList.txt", "AssetListTutorial.txt"):
                 (runtime / name).write_text("0,UI/sample,1,\n", encoding="ascii")
-            with (mock.patch.object(app, "signed_protocol_address"),
-                  mock.patch.object(app.AccountServer, "serve_forever") as serve,
+            with (mock.patch.object(account_server, "signed_protocol_address"),
+                  mock.patch.object(account_server.AccountServer, "serve_forever") as serve,
                   mock.patch.object(server_main.logging, "basicConfig")):
                 server_main.main(runtime, port=0)
             serve.assert_called_once()
@@ -53,8 +60,8 @@ class MainServerTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             runtime = Path(directory)
             server = mock.Mock()
-            with (mock.patch.object(app, "signed_protocol_address"),
-                  mock.patch.object(app, "AccountServer", return_value=server) as create,
+            with (mock.patch.object(account_server, "signed_protocol_address"),
+                  mock.patch.object(account_server, "AccountServer", return_value=server) as create,
                   mock.patch.object(server_main, "load_runtime_catalog",
                                     return_value=(None, mock.sentinel.catalog)),
                   mock.patch.object(server_main.logging, "basicConfig"),
@@ -74,28 +81,28 @@ class MainServerTests(unittest.TestCase):
             server_dir = Path(directory) / "server"
             server_dir.mkdir()
             with (mock.patch.object(server_main, "SERVER_DIR", server_dir),
-                  mock.patch.object(app, "AccountServer") as create,
+                  mock.patch.object(account_server, "AccountServer") as create,
                   mock.patch.object(server_main.service, "load_character_catalog", return_value=self.characters)):
                 server_main.main()
-            self.assertEqual(create.call_args.args[1],
-                             str(server_dir.parent / "runtime" / "game.sqlite"))
+            self.assertEqual(create.call_args.args[1].users,
+                             server_dir.parent / "runtime" / "users.sqlite")
 
     def test_explicit_definition_arguments_reach_server(self):
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "characters.sqlite"
-            with (mock.patch.object(app, "AccountServer") as create,
+            with (mock.patch.object(account_server, "AccountServer") as create,
                   mock.patch.object(server_main.service, "load_character_catalog",
                                     return_value=mock.sentinel.characters) as characters,
                   mock.patch.object(server_main.tutorial_catalog, "load",
                                     return_value=mock.sentinel.tutorials) as tutorials,
                   mock.patch.object(server_main.story_gifts, "load_catalog",
                                     return_value=mock.sentinel.gifts) as gifts):
-                server_main.main(directory, character_catalog_path=path,
-                                 tutorial_catalog_path="tutorials", story_gift_path="gifts",
-                                 recovery_rules=mock.sentinel.rules)
+                server_main.main(directory, character_catalog_path=path, recovery_rules=mock.sentinel.rules)
             characters.assert_called_once_with(path)
-            tutorials.assert_called_once_with("tutorials", mock.sentinel.characters)
-            gifts.assert_called_once_with("gifts")
+            paths = create.call_args.args[1]
+            self.assertEqual(paths.definitions, path)
+            tutorials.assert_called_once_with(paths, mock.sentinel.characters)
+            gifts.assert_called_once_with(paths)
             self.assertIs(create.call_args.kwargs["character_catalog"], mock.sentinel.characters)
             self.assertIs(create.call_args.kwargs["tutorial_definitions"], mock.sentinel.tutorials)
             self.assertIs(create.call_args.kwargs["story_gift_catalog"], mock.sentinel.gifts)
@@ -103,7 +110,7 @@ class MainServerTests(unittest.TestCase):
 
     def test_direct_watcher_enables_console_logging(self):
         with tempfile.TemporaryDirectory() as directory:
-            with (mock.patch.object(app, "AccountServer"),
+            with (mock.patch.object(account_server, "AccountServer"),
                   mock.patch.object(server_main.logging, "basicConfig"),
                   mock.patch.object(server_main.logging, "getLogger") as get_logger,
                   mock.patch.object(server_main.logging, "StreamHandler") as stream,
@@ -116,7 +123,7 @@ class MainServerTests(unittest.TestCase):
 
     @staticmethod
     def signed_request(server, path, payload, invalid_signature=False, capture_wire=False):
-        handler = object.__new__(getattr(server, "RequestHandlerClass", app.AccountHandler))
+        handler = object.__new__(getattr(server, "RequestHandlerClass", account_handler.AccountHandler))
         handler.server = server
         handler.path = path
         cipher, signature, _ = server.original_config
@@ -175,7 +182,7 @@ class MainServerTests(unittest.TestCase):
                 defaults = {"auto_sell": False, "auto_awake": False, "is_high_resolution": False,
                             "is_own": True, "is_restaurant": True, "manpuku_rate": 0.0}
                 self.assertEqual(request(get_path, query), defaults)
-                with database.restaurant_transaction(server.db, write=True) as transaction:
+                with database.restaurant.restaurant_transaction(server.db, write=True) as transaction:
                     transaction.update_restaurant_fullness(user["user_id"], 0.75)
                 self.assertEqual(request(get_path, query), {**defaults, "manpuku_rate": 0.75})
                 character_inventory.grant(
@@ -212,8 +219,8 @@ class MainServerTests(unittest.TestCase):
                 self.assertTrue(request(get_path, query)["auto_awake"])
                 missing = self.signed_request(server, get_path, {**query, "user_id": "missing"})
                 missing.respond.assert_called_once_with(409, {"error": "save unavailable"})
-                database.create_save(server.db, "no-selection", 1)
-                with database.character_inventory_transaction(server.db, write=True) as transaction:
+                database.player.create_save(server.db, "no-selection", 1)
+                with database.character.character_inventory_transaction(server.db, write=True) as transaction:
                     transaction.create_starter_save("no-instance", 0, 1, 0)
                     transaction.commit()
                 for broken_user in ("no-selection", "no-instance"):
@@ -224,15 +231,15 @@ class MainServerTests(unittest.TestCase):
                     ):
                         broken = self.signed_request(server, path, payload)
                         broken.respond.assert_called_once_with(409, {"error": "starter character unavailable"})
-                database.delete_save(server.db, user["user_id"])
+                database.player.delete_save(server.db, user["user_id"])
                 created = self.signed_request(server, service.SAVE_CREATE_PATH, {
                     **user, "character_id": 0, "inviteCode": ""})
                 created.respond.assert_not_called()
                 self.assertEqual(request(get_path, query), defaults)
 
-            with (mock.patch.object(app.ThreadingHTTPServer, "__init__", return_value=None),
-                  mock.patch.object(app.AccountServer, "serve_forever", autospec=True, side_effect=exercise),
-                  mock.patch.object(app.AccountServer, "server_close")):
+            with (mock.patch.object(account_server.ThreadingHTTPServer, "__init__", return_value=None),
+                  mock.patch.object(account_server.AccountServer, "serve_forever", autospec=True, side_effect=exercise),
+                  mock.patch.object(account_server.AccountServer, "server_close")):
                 server_main.main(runtime)
 
     def test_default_entry_creates_selected_inventory_through_signed_handler_offline(self):
@@ -248,7 +255,7 @@ class MainServerTests(unittest.TestCase):
                                "device_id": "test", "character_id": selection, "inviteCode": ""}
                     invalid = self.signed_request(server, service.SAVE_CREATE_PATH, payload, True)
                     invalid.respond.assert_called_once_with(400, {"error": "invalid request"})
-                    self.assertFalse(database.save_exists(server.db, payload["user_id"]))
+                    self.assertFalse(database.player.save_exists(server.db, payload["user_id"]))
                     for device in ("test", "different-device"):
                         created = self.signed_request(
                             server, service.SAVE_CREATE_PATH, {**payload, "device_id": device})
@@ -257,12 +264,13 @@ class MainServerTests(unittest.TestCase):
                         decoded = wire_protocol.transform(base64.b64decode(encoded),
                                                           server.original_config[0]).decode()
                         self.assertEqual(json.loads(decoded.split("\n", 2)[2]), {})
-                    self.assertEqual(database.starter_selection(server.db, payload["user_id"]), selection)
-                    self.assertEqual(database.tutorial_character(server.db, payload["user_id"]), character_id)
+                    self.assertEqual(database.player.starter_selection(server.db, payload["user_id"]), selection)
+                    self.assertEqual(database.player.tutorial_character(server.db, payload["user_id"]), character_id)
                     stock = character_inventory.stock(
                         server.db, payload["user_id"], server.character_catalog)["stock_array"]
                     self.assertEqual([row["char_id"] for row in stock], [character_id])
-                    self.assertEqual(stock[0]["param"], server.character_catalog[character_id]["param"])
+                    expected_param = dict(server.character_catalog[character_id]["param"], em_grace_max=0)
+                    self.assertEqual(stock[0]["param"], expected_param)
                     if selection == 0:
                         query = {**payload, "session_id": "private-session",
                                  "device_id": "private-device", "chara_id_list": "[3,1,2,3]"}
@@ -372,7 +380,7 @@ class MainServerTests(unittest.TestCase):
                         self.assertEqual(json.loads(decoded.split("\n", 2)[2]), {
                             "top_event_id": 1, "start_event_id": 1, "end_event_id": 2,
                             "home_event_id": 2, "area_id": -1, "advPartId": 1})
-                    self.assertEqual(database.played_story_events(server.db, payload["user_id"]), [])
+                    self.assertEqual(database.player.played_story_events(server.db, payload["user_id"]), [])
                     for event_type in (0, 1):
                         flag = {**payload, "adv_part_id": 1, "event_type": event_type}
                         invalid = self.signed_request(server, service.ADV_PLAY_FLAG_PATH, flag, True)
@@ -384,7 +392,7 @@ class MainServerTests(unittest.TestCase):
                             decoded = wire_protocol.transform(base64.b64decode(encoded),
                                                               server.original_config[0]).decode()
                             self.assertEqual(decoded.split("\n", 2)[2], "")
-                    self.assertEqual(sorted(database.played_story_events(server.db, payload["user_id"])),
+                    self.assertEqual(sorted(database.player.played_story_events(server.db, payload["user_id"])),
                                      [(1, 0), (1, 1)])
                     for adv_part_id, event_type, status in ((9, 1, 404), (1, 4, 404), (1, True, 400)):
                         rejected = self.signed_request(server, service.ADV_PLAY_FLAG_PATH, {
@@ -397,25 +405,25 @@ class MainServerTests(unittest.TestCase):
                         {**payload, "select_chara_no": (selection + 1) % 3},
                         server.character_catalog, server.tutorial_definitions)
                     self.assertEqual(replay["firstTeamList"], [((selection + 1) % 3) + 1])
-                    self.assertEqual(database.tutorial_character(server.db, payload["user_id"]), character_id)
+                    self.assertEqual(database.player.tutorial_character(server.db, payload["user_id"]), character_id)
                     conflict = self.signed_request(
                         server, service.SAVE_CREATE_PATH, {**payload, "character_id": (selection + 1) % 3})
                     conflict.respond.assert_called_once_with(409, {"error": "character inventory conflict"})
-                    self.assertEqual(database.starter_selection(server.db, payload["user_id"]), selection)
+                    self.assertEqual(database.player.starter_selection(server.db, payload["user_id"]), selection)
                     if selection == 0:
                         progress = self.signed_request(server, service.TUTORIAL_PROGRESS_UPDATE_PATH, {
                             **payload, "progress": service.TUTORIAL_CLEAR})
                         progress.respond.assert_not_called()
-                        self.assertEqual(database.starter_selection(server.db, payload["user_id"]), selection)
+                        self.assertEqual(database.player.starter_selection(server.db, payload["user_id"]), selection)
                     for _ in range(2):
                         cleared = self.signed_request(server, service.TUTORIAL_CLEAR_PATH, payload)
                         cleared.respond.assert_not_called()
-                    self.assertEqual(database.starter_selection(server.db, payload["user_id"]), selection)
-                    self.assertFalse(database.tutorial_pending(server.db, payload["user_id"]))
-                    self.assertTrue(database.is_tutorial_complete(server.db, payload["user_id"]))
+                    self.assertEqual(database.player.starter_selection(server.db, payload["user_id"]), selection)
+                    self.assertFalse(database.player.tutorial_pending(server.db, payload["user_id"]))
+                    self.assertTrue(database.player.is_tutorial_complete(server.db, payload["user_id"]))
                     retry = self.signed_request(server, service.SAVE_CREATE_PATH, payload)
                     retry.respond.assert_not_called()
-                    self.assertEqual(database.starter_selection(server.db, payload["user_id"]), selection)
+                    self.assertEqual(database.player.starter_selection(server.db, payload["user_id"]), selection)
                     after_battle = self.signed_request(server, service.ADV_PART_PATH, story_payload)
                     after_battle.respond.assert_not_called()
                     encoded = after_battle.original_response.call_args.args[0]
@@ -429,7 +437,7 @@ class MainServerTests(unittest.TestCase):
                             played = self.signed_request(server, service.ADV_PLAY_FLAG_PATH, {
                                 **payload, "adv_part_id": 1, "event_type": event_type})
                             played.respond.assert_not_called()
-                    self.assertEqual(sorted(database.played_story_events(server.db, payload["user_id"])),
+                    self.assertEqual(sorted(database.player.played_story_events(server.db, payload["user_id"])),
                                      [(1, event_type) for event_type in range(4)])
                 home_payload = {"user_id": "000", "session_id": "private-session",
                                 "device_id": "private-device", "vc": "63000"}
@@ -455,7 +463,7 @@ class MainServerTests(unittest.TestCase):
                 self.assertGreaterEqual(len(menu["pp"]), 5)
                 self.assertTrue(all(type(item["iImageNo"]) is int and type(item["iAttribute"]) is int
                                     for item in menu["pp"]))
-                with database.commander_transaction(server.db) as transaction:
+                with database.commander.commander_transaction(server.db) as transaction:
                     old = transaction.home_settings("000")
                     transaction.update_home_settings("000", None, old[1], old[2], old[3])
                 for _ in range(2):
@@ -463,16 +471,16 @@ class MainServerTests(unittest.TestCase):
                                  service.TITLE_PARAM_PATH):
                         login = self.signed_request(server, path, {**home_payload, "verifier": "test"})
                         login.respond.assert_not_called()
-                with database.commander_transaction(server.db) as transaction:
+                with database.commander.commander_transaction(server.db) as transaction:
                     self.assertIsNone(transaction.home_settings("000")[0])
                 self.assertEqual(read_home()["name"], "Player")
-                with database.commander_transaction(server.db) as transaction:
+                with database.commander.commander_transaction(server.db) as transaction:
                     self.assertEqual(transaction.home_settings("000"), ("Player", *old[1:]))
                 for paths in ((service.HOME_PARAM_PATH, service.HOME_PARAM_PATH),
                               (service.UPDATE_DISPLAY_NAME_PATH, service.HOME_PARAM_PATH),
                               (service.HOME_PARAM_PATH, service.UPDATE_DISPLAY_NAME_PATH)):
                     with self.subTest(paths=paths):
-                        with database.commander_transaction(server.db) as transaction:
+                        with database.commander.commander_transaction(server.db) as transaction:
                             transaction.update_home_settings("000", None, old[1], old[2], old[3])
                         with ThreadPoolExecutor(max_workers=2) as executor:
                             requests = list(executor.map(
@@ -487,19 +495,19 @@ class MainServerTests(unittest.TestCase):
                                 self.assertEqual(json.loads(data)["name"], "Player")
                             else:
                                 self.assertEqual(data, "")
-                        with database.commander_transaction(server.db) as transaction:
+                        with database.commander.commander_transaction(server.db) as transaction:
                             self.assertEqual(transaction.home_settings("000"), ("Player", *old[1:]))
                 late = self.signed_request(server, service.UPDATE_DISPLAY_NAME_PATH, home_payload)
                 late.respond.assert_not_called()
-                with database.commander_transaction(server.db) as transaction:
+                with database.commander.commander_transaction(server.db) as transaction:
                     transaction.update_home_settings("000", "Existing name", old[1], old[2], old[3])
                 for _ in range(2):
                     self.signed_request(server, service.UPDATE_DISPLAY_NAME_PATH,
                                         home_payload).respond.assert_not_called()
                 self.assertEqual(read_home()["name"], "Existing name")
-                with database.commander_transaction(server.db) as transaction:
+                with database.commander.commander_transaction(server.db) as transaction:
                     self.assertEqual(transaction.home_settings("000"), ("Existing name", *old[1:]))
-                database.create_save(server.db, "home-no-settings", 1)
+                database.player.create_save(server.db, "home-no-settings", 1)
                 no_settings = {**home_payload, "user_id": "home-no-settings"}
                 for path in (service.HOME_PARAM_PATH, service.UPDATE_DISPLAY_NAME_PATH):
                     with self.assertLogs(level="WARNING") as logs:
@@ -507,7 +515,7 @@ class MainServerTests(unittest.TestCase):
                     self.assertEqual(rejected.respond.call_args.args[0], 409)
                     details = json.loads(logs.records[0].getMessage().split("details=", 1)[1])
                     self.assertEqual(details["reason_code"], "home_settings_missing")
-                with database.commander_transaction(server.db) as transaction:
+                with database.commander.commander_transaction(server.db) as transaction:
                     self.assertIsNone(transaction.home_settings("home-no-settings"))
                 for path, reason in ((service.UPDATE_DISPLAY_NAME_PATH, "save_missing"),
                                      (service.HOME_PARAM_PATH, "save_missing_or_tutorial_state_unsupported")):
@@ -518,7 +526,7 @@ class MainServerTests(unittest.TestCase):
                     details = json.loads(logs.records[0].getMessage().split("details=", 1)[1])
                     self.assertEqual(details["reason_code"], reason)
                     self.assertNotIn("private-session", logs.output[0])
-                self.assertFalse(database.save_exists(server.db, "home-no-save"))
+                self.assertFalse(database.player.save_exists(server.db, "home-no-save"))
                 self.signed_request(server, service.SAVE_CREATE_PATH, {
                     **home_payload, "user_id": "home-no-save", "character_id": 0,
                     "inviteCode": ""}).respond.assert_not_called()
@@ -526,35 +534,35 @@ class MainServerTests(unittest.TestCase):
                     **home_payload, "user_id": "home-no-save"}).respond.assert_not_called()
                 rollback = {"user_id": "rollback", "session_id": "test", "device_id": "test",
                             "character_id": 0, "inviteCode": ""}
-                with mock.patch.object(database.CharacterInventoryTransaction, "create_wallet",
+                with mock.patch.object(database.character.CharacterInventoryTransaction, "create_wallet",
                                        side_effect=sqlite3.IntegrityError("private-rollback")):
                     failed = self.signed_request(server, service.SAVE_CREATE_PATH, rollback)
                 failed.respond.assert_called_once_with(500, {"error": "service unavailable"})
-                self.assertFalse(database.save_exists(server.db, "rollback"))
-                self.assertIsNone(database.starter_selection(server.db, "rollback"))
+                self.assertFalse(database.player.save_exists(server.db, "rollback"))
+                self.assertIsNone(database.player.starter_selection(server.db, "rollback"))
                 self.signed_request(server, service.SAVE_CREATE_PATH, rollback).respond.assert_not_called()
-                self.assertEqual(database.starter_selection(server.db, "rollback"), 0)
+                self.assertEqual(database.player.starter_selection(server.db, "rollback"), 0)
                 concurrent = {**rollback, "user_id": "concurrent"}
                 with ThreadPoolExecutor(max_workers=2) as executor:
                     requests = list(executor.map(
                         lambda value: self.signed_request(server, service.SAVE_CREATE_PATH, {
                             **concurrent, "character_id": value}), (0, 1)))
                 self.assertEqual(sum(not request.respond.called for request in requests), 1)
-                chosen = database.starter_selection(server.db, "concurrent")
+                chosen = database.player.starter_selection(server.db, "concurrent")
                 self.assertIn(chosen, (0, 1))
-                self.assertEqual(database.tutorial_character(server.db, "concurrent"), chosen + 1)
+                self.assertEqual(database.player.tutorial_character(server.db, "concurrent"), chosen + 1)
                 for selection in (True, -1, 3):
                     rejected = self.signed_request(server, service.SAVE_CREATE_PATH, {
                         "user_id": "invalid", "character_id": selection, "inviteCode": ""})
                     rejected.respond.assert_called_once_with(400, {"error": "invalid request"})
-                    self.assertFalse(database.save_exists(server.db, "invalid"))
-                self.assertEqual(database.played_story_events(server.db, "missing"), [])
+                    self.assertFalse(database.player.save_exists(server.db, "invalid"))
+                self.assertEqual(database.player.played_story_events(server.db, "missing"), [])
                 missing_save = self.signed_request(server, service.ADV_PLAY_FLAG_PATH, {
                     "user_id": "missing", "session_id": "test", "device_id": "test",
                     "adv_part_id": 1, "event_type": 1})
                 missing_save.respond.assert_called_once_with(409, {"error": "save unavailable"})
-                database.create_save(server.db, "legacy", 1)
-                self.assertIsNone(database.starter_selection(server.db, "legacy"))
+                database.player.create_save(server.db, "legacy", 1)
+                self.assertIsNone(database.player.starter_selection(server.db, "legacy"))
                 with self.assertLogs(level="WARNING") as logs:
                     legacy = self.signed_request(server, service.ADV_PART_PATH, {
                         "user_id": "legacy", "session_id": "private-session", "device_id": "private-device",
@@ -591,19 +599,19 @@ class MainServerTests(unittest.TestCase):
                                      (adv_part_id, event_type))
                     self.assertNotIn("private-session", logs.output[0])
 
-            with (mock.patch.object(app, "signed_protocol_address", return_value=True),
-                  mock.patch.object(app.ThreadingHTTPServer, "__init__", return_value=None),
-                  mock.patch.object(app.tutorial_fixture, "build_tutorial_story",
+            with (mock.patch.object(account_server, "signed_protocol_address", return_value=True),
+                  mock.patch.object(account_server.ThreadingHTTPServer, "__init__", return_value=None),
+                  mock.patch.object(tutorial_fixture, "build_tutorial_story",
                                     side_effect=AssertionError("story fixture must not run")),
-                  mock.patch.object(app.AccountServer, "serve_forever", autospec=True,
+                  mock.patch.object(account_server.AccountServer, "serve_forever", autospec=True,
                                     side_effect=exercise) as serve,
-                  mock.patch.object(app.AccountServer, "server_close")):
+                  mock.patch.object(account_server.AccountServer, "server_close")):
                 server_main.main(runtime)
             serve.assert_called_once()
 
     def test_default_mapping_requires_its_referenced_characters(self):
         with tempfile.TemporaryDirectory() as directory:
-            with (mock.patch.object(app, "AccountServer") as create,
+            with (mock.patch.object(account_server, "AccountServer") as create,
                   mock.patch.object(server_main.service, "load_character_catalog",
                                     return_value={1: {"param": {}}})):
                 with self.assertRaisesRegex(ValueError, "invalid tutorial selection mapping"):
@@ -623,7 +631,7 @@ class MainServerTests(unittest.TestCase):
         for selection, request, status, message in cases:
             with self.subTest(message=message):
                 with (mock.patch.object(service, "supported_character", return_value=3),
-                      mock.patch.object(database, "starter_selection", return_value=selection),
+                      mock.patch.object(database.player, "starter_selection", return_value=selection),
                       self.assertLogs(level="WARNING") as logs):
                     handler = self.signed_request(server, service.ADV_PART_PATH, request)
                 self.assertEqual(handler.respond.call_args.args[0], status)
@@ -655,9 +663,9 @@ class MainServerTests(unittest.TestCase):
 
         with tempfile.TemporaryDirectory() as directory:
             db = str(Path(directory) / "temporary.sqlite")
-            database.initialize_saves(db)
+            database.player.initialize_saves(db)
             try:
-                with database.character_inventory_transaction(db, write=True) as transaction:
+                with database.character.character_inventory_transaction(db, write=True) as transaction:
                     transaction.create_starter_save("private-user", 3, 1, 0)
             except sqlite3.IntegrityError as error:
                 database_error = error
@@ -674,20 +682,20 @@ class MainServerTests(unittest.TestCase):
             self.assertNotIn("private-user", logs.output[0])
             forged = sqlite3.IntegrityError("CHECK constraint failed: private-sql-parameters")
             forged.sqlite_errorname = "SQLITE_CONSTRAINT_CHECK"
-            self.assertNotIn("check", database.sqlite_diagnostic(forged))
+            self.assertNotIn("check", database.core.sqlite_diagnostic(forged))
 
     def test_startup_logs_real_phase_order_and_explicit_total_boundary_without_services(self):
         initializers = (
-            (app.database, "initialize_saves"),
-            (app.character_inventory, "initialize"),
-            (app.gacha, "initialize"),
-            (app.preferences, "initialize"),
-            (app.restaurant, "initialize"),
-            (app.wallet, "initialize"),
-            (app.mail, "initialize"),
-            (app.evolution_inventory, "initialize"),
-            (app.story_gifts, "initialize"),
-            (app.recovery, "initialize"),
+            (account_server.database.player, "initialize_saves"),
+            (account_handler.character_inventory, "initialize"),
+            (account_server.gacha, "initialize"),
+            (account_server.preferences, "initialize"),
+            (account_server.restaurant, "initialize"),
+            (account_server.wallet, "initialize"),
+            (account_server.mail, "initialize"),
+            (account_server.evolution_inventory, "initialize"),
+            (account_server.story_gifts, "initialize"),
+            (account_server.recovery, "initialize"),
         )
         with tempfile.TemporaryDirectory() as directory, ExitStack() as stack:
             runtime = Path(directory)
@@ -697,10 +705,10 @@ class MainServerTests(unittest.TestCase):
                 (runtime / name).write_text("0,UI/sample,1,\n", encoding="ascii")
             schema_calls = [stack.enter_context(mock.patch.object(module, name))
                             for module, name in initializers]
-            stack.enter_context(mock.patch.object(app.ThreadingHTTPServer, "__init__",
+            stack.enter_context(mock.patch.object(account_server.ThreadingHTTPServer, "__init__",
                                                  return_value=None))
-            serve = stack.enter_context(mock.patch.object(app.AccountServer, "serve_forever"))
-            stack.enter_context(mock.patch.object(app.AccountServer, "server_close"))
+            serve = stack.enter_context(mock.patch.object(account_server.AccountServer, "serve_forever"))
+            stack.enter_context(mock.patch.object(account_server.AccountServer, "server_close"))
             resources = stack.enter_context(mock.patch.object(
                 server_main, "load_runtime_catalog", wraps=server_main.load_runtime_catalog))
             characters = stack.enter_context(mock.patch.object(
@@ -730,12 +738,13 @@ class MainServerTests(unittest.TestCase):
             tutorials.assert_called_once()
             gifts.assert_called_once()
             for initialize in schema_calls:
-                initialize.assert_called_once_with(str(runtime / "game.sqlite"))
+                initialize.assert_called_once_with(
+                    server_main.DatabasePaths(runtime / "users.sqlite", runtime / "definitions.sqlite"))
             serve.assert_called_once()
 
     def test_failed_definition_load_does_not_log_completed_phase_or_listener_ready(self):
         with tempfile.TemporaryDirectory() as directory:
-            with (mock.patch.object(app, "AccountServer") as create,
+            with (mock.patch.object(account_server, "AccountServer") as create,
                   mock.patch.object(service, "load_character_catalog",
                                     side_effect=ValueError("invalid test catalog")),
                   self.assertLogs(level="INFO") as logs):
@@ -750,14 +759,15 @@ class MainServerTests(unittest.TestCase):
     def test_launcher_creates_database_without_external_resource_or_key_files(self):
         with tempfile.TemporaryDirectory() as directory:
             runtime = Path(directory) / "runtime"
-            with (mock.patch.object(app.AccountServer, "serve_forever"),
+            with (mock.patch.object(account_server.AccountServer, "serve_forever"),
                   mock.patch.object(server_main.logging, "basicConfig")):
                 server_main.main(runtime)
-            db = runtime / "game.sqlite"
-            self.assertTrue(db.is_file())
+            db = server_main.DatabasePaths(runtime / "users.sqlite", runtime / "definitions.sqlite")
+            self.assertTrue(db.users.is_file())
+            self.assertTrue(db.definitions.is_file())
             import database
-            database.create_save(db, "signed-user", 42)
-            self.assertTrue(database.save_exists(db, "signed-user"))
+            database.player.create_save(db, "signed-user", 42)
+            self.assertTrue(database.player.save_exists(db, "signed-user"))
             self.assertFalse((runtime / "original-cipher.key").exists())
             self.assertFalse((runtime / "original-signature.key").exists())
 
@@ -775,7 +785,7 @@ class MainServerTests(unittest.TestCase):
             runtime = Path(directory)
             (runtime / "original-cipher.key").write_bytes(b"cipher")
             (runtime / "original-signature.key").write_bytes(b"signature")
-            with mock.patch.object(app, "AccountServer") as create:
+            with mock.patch.object(account_server, "AccountServer") as create:
                 server_main.main(runtime)
             self.assertEqual(create.call_args.kwargs["original_config"], (b"cipher", b"signature", 63000))
             (runtime / "original-cipher.key").write_bytes(b"")
@@ -801,7 +811,7 @@ class MainServerTests(unittest.TestCase):
             diagnostic.touch()
             user_file = private / "collection-test-user.txt"
             user_file.write_text("test-user", encoding="utf-8")
-            with mock.patch.object(app, "AccountServer") as create:
+            with mock.patch.object(account_server, "AccountServer") as create:
                 server_main.main(runtime)
             self.assertEqual(create.call_args.kwargs["diagnostic_path"], diagnostic)
             self.assertEqual(create.call_args.kwargs["collection_user_path"], user_file)
@@ -813,9 +823,9 @@ class MainServerTests(unittest.TestCase):
             diagnostic.touch()
             user_file = root / "collection-test-user.txt"
             user_file.write_text("test-user", encoding="utf-8")
-            with (mock.patch.object(app, "signed_protocol_address", return_value=True),
-                  mock.patch.object(app.ThreadingHTTPServer, "__init__", return_value=None)):
-                server = app.AccountServer(("127.0.0.1", 53184), root / "save.sqlite",
+            with (mock.patch.object(account_server, "signed_protocol_address", return_value=True),
+                  mock.patch.object(account_server.ThreadingHTTPServer, "__init__", return_value=None)):
+                server = account_server.AccountServer(("127.0.0.1", 53184), root / "save.sqlite",
                                            signed_protocol_enabled=True, diagnostic_path=diagnostic,
                                            collection_user_path=user_file)
                 self.assertEqual(server.collection_override_user, "test-user")
@@ -823,10 +833,10 @@ class MainServerTests(unittest.TestCase):
                 server.diagnostic_stream.close()
                 user_file.write_text("bad\nuser", encoding="utf-8")
                 with self.assertRaisesRegex(ValueError, "invalid full collection test user"):
-                    app.AccountServer(("127.0.0.1", 53184), root / "save.sqlite",
+                    account_server.AccountServer(("127.0.0.1", 53184), root / "save.sqlite",
                                       signed_protocol_enabled=True, collection_user_path=user_file)
                 with self.assertRaisesRegex(ValueError, "diagnostic log requires"):
-                    app.AccountServer(("127.0.0.1", 53184), root / "save.sqlite",
+                    account_server.AccountServer(("127.0.0.1", 53184), root / "save.sqlite",
                                       signed_protocol_enabled=True, diagnostic_path="relative.log")
 
     def test_reverse_access_remains_loopback_only(self):

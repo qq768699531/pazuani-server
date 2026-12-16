@@ -94,6 +94,21 @@ it("saves selected instances in one batch and reuses their new revisions on the 
   wrapper.unmount();
 });
 
+it("reloads instances from its visible reload button", async () => {
+  const fetcher = vi.fn(async () => ({ok: true, json: async () => ({
+    instances: [instance(1)], total: 1, page_size: 50,
+  })}));
+  vi.stubGlobal("fetch", fetcher);
+  const admin = createAdmin();
+  const wrapper = mount(PlayerInstances, {props: {userId: "one"},
+    global: {provide: {admin}, stubs: {InstanceRecord: true}}});
+  await flushPromises();
+  await wrapper.find("button").trigger("click");
+  await flushPromises();
+  expect(fetcher).toHaveBeenCalledTimes(2);
+  wrapper.unmount();
+});
+
 it("persists one five-slot formation table and selection with a revision check", async () => {
   vi.useFakeTimers();
   const current = {values: {equip_tbl_id: 0, tables: [
