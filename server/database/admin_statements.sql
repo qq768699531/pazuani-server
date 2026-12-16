@@ -29,6 +29,44 @@ UPDATE characters SET name = ?, rarity = ?, collection_no = ?, collection_visibl
 UPDATE characters SET collection_no = ? WHERE id = ?
 -- name: update_character_parameters
 UPDATE character_parameters SET em_name = ?, em_attribute = ?, rarity_id = ?, skill_1 = ?, skill_2 = ?, skill_3 = ?, skill_4 = ? WHERE id = ?
+-- name: update_character_statistics
+UPDATE character_parameters SET em_hpmini=?, em_hpmax=?, em_atmini=?, em_atmax=?, em_remini=?, em_remax=?, em_maxlv=?, em_hprate=?, em_atrate=?, em_rerate=?, em_defrate=? WHERE id=?
+-- name: update_character_model
+UPDATE characters SET model_id=? WHERE id=?
+-- name: update_character_initial_values
+UPDATE character_parameters SET model_id=?, awake_hp_up=?, awake_atk_up=?, awake_rec_up=?, awake_lv=?, awake_cost=?, awake_lv_max=? WHERE id=?
+-- name: orphaned_story_model
+SELECT EXISTS(SELECT 1 FROM story_characters WHERE model_id=?)
+   AND NOT EXISTS(SELECT 1 FROM characters WHERE id<>? AND model_id=?)
+-- name: update_skill_effect
+UPDATE skill_effects SET em_cnattypeid=?, em_cnat_pink=?, em_cnat_countup=?, em_cnat_ci=?, em_cnat_red=?, em_cnat_blue=?, em_cnat_green=?, em_cnat_yellow=?, em_cnat_purple=?, em_cnat_leaderat=?, em_cnat_friendat=?, em_cnat_leaderdf=?, em_cnat_dropdaruma=?, em_cnat_dropitem=?, em_cnat_dropbox=?, em_cnat_bossget=?, em_cnat_cf=? WHERE id=?
+-- name: update_special_effect
+UPDATE special_effects SET em_geo=?, em_spattribute=?, em_spaticonid=?, em_spateffectid=? WHERE id=?
+-- name: insert_character_copy
+INSERT INTO characters VALUES (?, ?, ?, ?, ?, ?, ?)
+-- name: insert_character_parameter_copy
+INSERT INTO character_parameters VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+-- name: character_definition_references
+SELECT EXISTS(SELECT 1 FROM tutorial_selections WHERE character_id = ?)
+    OR EXISTS(SELECT 1 FROM character_parameters WHERE id <> ? AND costume_change_id = ?)
+    OR (EXISTS(SELECT 1 FROM story_characters WHERE model_id = ?)
+        AND NOT EXISTS(SELECT 1 FROM characters WHERE id <> ? AND model_id = ?))
+-- name: any_player_character_history
+SELECT EXISTS(SELECT 1 FROM player_saves)
+    OR EXISTS(SELECT 1 FROM character_instances)
+    OR EXISTS(SELECT 1 FROM character_instance_nodes)
+    OR EXISTS(SELECT 1 FROM character_settings)
+    OR EXISTS(SELECT 1 FROM character_formation_slots WHERE char_id IS NOT NULL)
+    OR EXISTS(SELECT 1 FROM gacha_draws)
+    OR EXISTS(SELECT 1 FROM gacha_result_nodes)
+    OR EXISTS(SELECT 1 FROM starter_selections)
+    OR EXISTS(SELECT 1 FROM tutorial_mission_enemies)
+-- name: delete_character_definition
+DELETE FROM characters WHERE id = ?
+-- name: delete_character_parameter
+DELETE FROM character_parameters WHERE id = ?
+-- name: delete_character_override
+DELETE FROM character_special_overrides WHERE id = ?
 -- name: update_special_override
 INSERT INTO character_special_overrides (id, geo, attribute, icon_id, effect_id) VALUES (?, ?, ?, ?, ?)
 ON CONFLICT(id) DO UPDATE SET geo=excluded.geo, attribute=excluded.attribute,
@@ -64,10 +102,27 @@ ON CONFLICT(rarity_id) DO UPDATE SET star_level = excluded.star_level
 SELECT rarity_id, star_level FROM stars ORDER BY rarity_id
 -- name: select_star
 SELECT star_level FROM stars WHERE rarity_id = ?
+-- name: star_definition_references
+SELECT EXISTS(SELECT 1 FROM characters WHERE rarity = ?)
+    OR EXISTS(SELECT 1 FROM story_characters WHERE rarity = ?)
+-- name: delete_star
+DELETE FROM stars WHERE rarity_id = ?
 -- name: update_skill_text
 UPDATE skills SET name = ?, description = ? WHERE id = ?
 -- name: update_special_text
 UPDATE specials SET name = ?, description = ? WHERE id = ?
+-- name: insert_skill_copy
+INSERT INTO skills (id, name, description, effect_id) VALUES (?, ?, ?, ?)
+-- name: insert_special_copy
+INSERT INTO specials (id, name, description, effect_id) VALUES (?, ?, ?, ?)
+-- name: skill_references
+SELECT EXISTS(SELECT 1 FROM character_parameters
+WHERE special_id = ? OR skill_1 = ? OR skill_2 = ? OR skill_3 = ? OR skill_4 = ?
+OR awake_skill_1 = ? OR awake_skill_2 = ? OR awake_skill_3 = ? OR awake_skill_change = ?)
+-- name: delete_skill
+DELETE FROM skills WHERE id = ?
+-- name: delete_special
+DELETE FROM specials WHERE id = ?
 -- name: mail_draft
 SELECT subject, body, money, anitama, revision FROM admin_mail_drafts WHERE user_id = ?
 -- name: update_mail_draft

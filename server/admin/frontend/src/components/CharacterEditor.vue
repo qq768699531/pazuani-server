@@ -2,12 +2,15 @@
 import { inject, reactive, ref, watch } from "vue";
 import { signed, unsigned } from "../context.js";
 import PreviewImage from "./PreviewImage.vue";
+import CharacterStatistics from "./CharacterStatistics.vue";
+import CharacterInitialValues from "./CharacterInitialValues.vue";
 
 const props = defineProps({ id: { type: Number, required: true } });
-const emit = defineEmits(["saved", "choices"]);
+const emit = defineEmits(["saved", "choices", "created", "deleted"]);
 const admin = inject("admin");
 const data = ref(null);
 const form = reactive({});
+const copyId = ref(""), copyCollection = ref(""), operationBusy = ref(false);
 let base = null;
 const attributes = ["FLAME", "ICE", "STORM", "HOLY", "MAGIC"];
 const skillFields = ["em_cnat", "em_cnat2", "em_cnat3", "em_cnat4"];
@@ -49,21 +52,58 @@ function stage() {
     emit("saved", id, revision);
   });
 }
+async function copyCharacter() {
+  if (operationBusy.value || admin.definitionBusy.value) return;
+  if (admin.queue.pending()) { admin.status.value = "请先保存未完成的修改"; return; }
+  try {
+    const newId = unsigned(copyId.value, "新武将 ID");
+    const collection = unsigned(copyCollection.value, "新图鉴 ID");
+    operationBusy.value = true;
+    admin.definitionBusy.value = true;
+    const source = await admin.request(`/admin/api/characters/${props.id}`);
+    if (!confirm(`确定以已保存的“${source.name}”为模板创建武将 ${newId}？新武将沿用原模型和其他参数。`)) return;
+    await admin.post("/admin/api/character-copy", {
+      id: newId, source_id: source.id, collection_no: collection, expected: source.copy_revision,
+    });
+    admin.status.value = "武将定义已新增";
+    emit("created", newId);
+  } catch (error) { admin.status.value = error.message; }
+  finally { operationBusy.value = false; admin.definitionBusy.value = false; }
+}
+async function deleteCharacter() {
+  if (operationBusy.value || admin.definitionBusy.value) return;
+  if (admin.queue.pending()) { admin.status.value = "请先保存未完成的修改"; return; }
+  try {
+    operationBusy.value = true;
+    admin.definitionBusy.value = true;
+    const source = await admin.request(`/admin/api/characters/${props.id}`);
+    if (!confirm(`确定删除武将 ${source.id}“${source.name}”？此操作无法撤销。`)) return;
+    await admin.post("/admin/api/character-delete", {id: source.id, expected: source.copy_revision});
+    admin.status.value = "武将定义已删除";
+    emit("deleted", source.id);
+  } catch (error) { admin.status.value = error.message; }
+  finally { operationBusy.value = false; admin.definitionBusy.value = false; }
+}
 </script>
 
 <template>
   <section aria-labelledby="detail-title">
     <h2 id="detail-title">武将详情</h2>
     <form v-if="data" @submit.prevent>
+      <fieldset :disabled="operationBusy">
       <div class="previews">
-        <figure><PreviewImage :src="`/admin/api/characters/${id}/portrait`" alt="角色大立绘" /><figcaption>大立绘</figcaption></figure>
-        <figure id="avatar"><PreviewImage :src="`/admin/api/characters/${id}/avatar`" alt="角色小头像" /><figcaption>小头像</figcaption></figure>
+        <figure><PreviewImage :key="data.model_id" :src="`/admin/api/characters/${id}/portrait`" alt="角色大立绘" /><figcaption>大立绘</figcaption></figure>
+        <figure id="avatar"><PreviewImage :key="data.model_id" :src="`/admin/api/characters/${id}/avatar`" alt="角色小头像" /><figcaption>小头像</figcaption></figure>
         <figure id="special-icon">
           <PreviewImage :src="Number(form.em_geo) >= 1 && Number(form.em_geo) <= 20 ? `/admin/api/special-types/${Number(form.em_geo) - 1}/icon?attribute=${form.attribute}` : ''" alt="当前必杀图标" />
           <figcaption>必杀图标</figcaption>
         </figure>
       </div>
       <p>ID {{ data.id }} · 模型 {{ data.model_id }} · {{ data.star_level }}星（稀有度 {{ data.rarity }}）</p>
+      <CharacterStatistics v-if="data.statistics" :id="id" :values="data.statistics" :revision="data.statistics_revision" />
+      <CharacterInitialValues v-if="data.initial_values" :id="id" :values="data.initial_values"
+        :revision="data.initial_revision" :awake-model-id="data.awake_model_id"
+        @saved="data.model_id = Number($event.values.model_id)" />
       <label>图鉴 ID <input v-model="form.collection_no" type="number" min="0" max="2147483647" required @input="stage"></label>
       <label><input v-model="form.collection_visible" type="checkbox" @change="stage"> 显示在图鉴中</label>
       <label>名称 <input v-model="form.name" required maxlength="100" @input="stage"></label>
@@ -97,6 +137,18 @@ function stage() {
       <label>必杀特效参数 <input v-model="form.em_spateffectid" type="number" min="-2147483648" max="2147483647" required @input="stage"></label>
       <label>加护槽上限 <input v-model="form.grace_max" type="number" min="0" max="2147483647" placeholder="未配置" @input="stage"></label>
       <p>空值表示资格未知并暂不开放；0 为明确不开放，正数为允许开孔的上限。此配置不代表原版权限。</p>
+      <p>其他觉醒参数的管理语义尚未核实，暂不可编辑。</p>
+      <fieldset><legend>复制武将定义</legend>
+        <p>复制已保存的定义，沿用模型、技能及其余参数；不会创建资源或玩家实例。</p>
+        <label>新武将 ID <input v-model="copyId" type="number" min="0" max="2147483647"></label>
+        <label>新图鉴 ID <input v-model="copyCollection" type="number" min="0" max="2147483647"></label>
+        <button class="btn btn-outline-primary btn-sm" type="button" @click="copyCharacter">确认新增</button>
+      </fieldset>
+      <fieldset><legend>删除武将定义</legend>
+        <p>存在玩家数据或抽卡历史时暂不支持删除；教程、换装、觉醒素材规则或剧情模型引用也会阻止删除。</p>
+        <button class="btn btn-outline-danger btn-sm" type="button" @click="deleteCharacter">删除武将</button>
+      </fieldset>
+      </fieldset>
     </form>
   </section>
 </template>

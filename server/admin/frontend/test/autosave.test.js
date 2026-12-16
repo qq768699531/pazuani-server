@@ -52,4 +52,14 @@ describe("global autosave", () => {
     await vi.waitFor(() => expect(navigate).toHaveBeenCalledOnce());
     expect(admin.queue.pending()).toBe(false);
   });
+
+  it("blocks navigation and warns on unload while a definition operation is in flight", () => {
+    const admin = createAdmin(() => {}), navigate = vi.fn();
+    admin.definitionBusy.value = true;
+    admin.navigate(navigate);
+    const event = {preventDefault: vi.fn(), returnValue: undefined};
+    admin.beforeUnload(event);
+    expect(navigate).not.toHaveBeenCalled();
+    expect(event.preventDefault).toHaveBeenCalledOnce();
+  });
 });

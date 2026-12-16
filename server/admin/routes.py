@@ -251,7 +251,10 @@ class AdminHandler:
                                  "/admin/api/mail-draft", "/admin/api/player-section",
                                  "/admin/api/mail-edit", "/admin/api/gacha-config",
                                  "/admin/api/player-instances", "/admin/api/player-instance",
-                                 "/admin/api/player-formation", "/admin/api/player-tutorial"}:
+                                 "/admin/api/player-formation", "/admin/api/player-tutorial",
+                                 "/admin/api/character-statistics", "/admin/api/character-initial-values", "/admin/api/star-delete",
+                                 "/admin/api/skill-copy", "/admin/api/skill-delete", "/admin/api/skill-effect",
+                                 "/admin/api/character-copy", "/admin/api/character-delete"}:
                 raise LookupError("administration route not found")
             lengths, types = self.headers.get_all("Content-Length", []), self.headers.get_all("Content-Type", [])
             if (self.headers.get_all("Transfer-Encoding") or len(lengths) != 1
@@ -278,6 +281,26 @@ class AdminHandler:
                     catalog, revisions = admin_database.update_characters(self.server.db, changes)
                     self.server.character_catalog = catalog
                 result = {"updated": len(changes), "revisions": revisions}
+            elif self.path == "/admin/api/character-statistics" and set(payload) == {"id", "changes", "expected"}:
+                with self.server.admin_lock:
+                    catalog, result = admin_database.update_character_statistics(
+                        self.server.db, payload["id"], payload["changes"], payload["expected"])
+                    self.server.character_catalog = catalog
+            elif self.path == "/admin/api/character-initial-values" and set(payload) == {"id", "changes", "expected"}:
+                with self.server.admin_lock:
+                    catalog, result = admin_database.update_character_initial_values(
+                        self.server.db, payload["id"], payload["changes"], payload["expected"])
+                    self.server.character_catalog = catalog
+            elif self.path == "/admin/api/character-copy" and set(payload) == {"id", "source_id", "collection_no", "expected"}:
+                with self.server.admin_lock:
+                    self.server.character_catalog = admin_database.copy_character(
+                        self.server.db, payload["id"], payload["source_id"], payload["collection_no"], payload["expected"])
+                result = {"created": 1}
+            elif self.path == "/admin/api/character-delete" and set(payload) == {"id", "expected"}:
+                with self.server.admin_lock:
+                    self.server.character_catalog = admin_database.delete_character(
+                        self.server.db, payload["id"], payload["expected"])
+                result = {"deleted": 1}
             elif self.path == "/admin/api/player" and set(payload) == {"user_id", "changes"}:
                 admin_database.update_player(self.server.db, payload["user_id"], payload["changes"])
                 result = {"updated": 1}
@@ -305,12 +328,33 @@ class AdminHandler:
                     self.server.character_catalog = admin_database.update_star(
                         self.server.db, payload["rarity_id"], payload["star_level"], payload["expected"])
                 result = {"updated": 1}
+            elif self.path == "/admin/api/star-delete" and set(payload) == {"rarity_id", "expected"}:
+                with self.server.admin_lock:
+                    self.server.character_catalog = admin_database.delete_star(
+                        self.server.db, payload["rarity_id"], payload["expected"])
+                result = {"deleted": 1}
             elif self.path == "/admin/api/skills" and set(payload) == {"id", "kind", "name", "description", "expected"}:
                 with self.server.admin_lock:
-                    self.server.character_catalog = admin_database.update_skill_text(
+                    catalog, revision = admin_database.update_skill_text(
                         self.server.db, payload["id"], payload["kind"], payload["name"],
                         payload["description"], payload["expected"])
-                result = {"updated": 1}
+                    self.server.character_catalog = catalog
+                result = {"updated": 1, "revision": revision}
+            elif self.path == "/admin/api/skill-effect" and set(payload) == {"id", "kind", "changes", "expected"}:
+                with self.server.admin_lock:
+                    catalog, result = admin_database.update_skill_effect(
+                        self.server.db, payload["id"], payload["kind"], payload["changes"], payload["expected"])
+                    self.server.character_catalog = catalog
+            elif self.path == "/admin/api/skill-copy" and set(payload) == {"id", "kind", "source_id", "expected"}:
+                with self.server.admin_lock:
+                    self.server.character_catalog = admin_database.copy_skill(
+                        self.server.db, payload["id"], payload["kind"], payload["source_id"], payload["expected"])
+                result = {"created": 1}
+            elif self.path == "/admin/api/skill-delete" and set(payload) == {"id", "kind", "expected"}:
+                with self.server.admin_lock:
+                    self.server.character_catalog = admin_database.delete_skill(
+                        self.server.db, payload["id"], payload["kind"], payload["expected"])
+                result = {"deleted": 1}
             elif self.path == "/admin/api/mail-draft" and set(payload) == {"user_id", "draft", "expected"}:
                 revision = admin_database.update_mail_draft(self.server.db, payload["user_id"],
                                                             payload["draft"], payload["expected"])
