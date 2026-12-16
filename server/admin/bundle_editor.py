@@ -5,8 +5,11 @@ Outputs are ordinary UnityFS bytes, not the game's type-7 wrapper.
 
 import hashlib
 import io
+import os
+import re
 import struct
 from dataclasses import dataclass
+from pathlib import Path
 
 import UnityPy
 from PIL import Image, UnidentifiedImageError
@@ -17,6 +20,7 @@ from . import preview
 MAX_BUNDLE = 16 * 1024 * 1024
 MAX_IMAGE = 4096 * 4096
 MAX_TEXT = 4 * 1024 * 1024
+_OUTPUT_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,123}\.assetbundle\Z", re.ASCII)
 
 
 class BundleError(ValueError):
@@ -177,3 +181,32 @@ def edit_texture(source, path_id, png, header=None):
     if restored.size != replacement.size or restored.tobytes() != replacement.tobytes():
         raise BundleError("replacement RGBA pixels did not round-trip")
     return output
+
+
+def write_new_output(output_dir, filename, data, source_path=None):
+    if not isinstance(filename, str) or not _OUTPUT_NAME.fullmatch(filename):
+        raise BundleError("output filename must be a plain .assetbundle filename")
+    if not isinstance(data, bytes) or not 16 <= len(data) <= MAX_BUNDLE:
+        raise BundleError("output bundle size or type is unsupported")
+    directory = Path(output_dir).resolve(strict=True)
+    if not directory.is_dir():
+        raise BundleError("output directory must already exist")
+    target = directory / filename
+    if source_path is not None:
+        source = Path(source_path).resolve(strict=True)
+        if target.resolve(strict=False) == source:
+            raise BundleError("output must not replace the source bundle")
+    created = False
+    try:
+        with target.open("xb") as destination:
+            created = True
+            destination.write(data)
+            destination.flush()
+            os.fsync(destination.fileno())
+    except FileExistsError as error:
+        raise BundleError("output already exists; choose another filename") from error
+    except OSError as error:
+        if created:
+            target.unlink(missing_ok=True)
+        raise BundleError("output could not be saved") from error
+    return target

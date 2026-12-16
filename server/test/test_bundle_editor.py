@@ -57,3 +57,21 @@ class BundleEditorTests(unittest.TestCase):
         with mock.patch.object(editor, "_environment", return_value=(None, [obj])):
             with self.assertRaisesRegex(editor.BundleError, "dimensions"):
                 editor.edit_texture(b"", 1, png.getvalue())
+
+    def test_output_is_new_and_never_overwrites_or_uses_paths_in_name(self):
+        import tempfile
+        from pathlib import Path
+
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            source = root / "source.assetbundle"
+            source.write_bytes(b"source bundle data")
+            output = editor.write_new_output(root, "edited.assetbundle", b"edited bundle data", source)
+            self.assertEqual(output.read_bytes(), b"edited bundle data")
+            self.assertEqual(source.read_bytes(), b"source bundle data")
+            with self.assertRaisesRegex(editor.BundleError, "already exists"):
+                editor.write_new_output(root, "edited.assetbundle", b"different bundle data", source)
+            with self.assertRaisesRegex(editor.BundleError, "filename"):
+                editor.write_new_output(root, "..\\source.assetbundle", b"edited bundle data", source)
+            with self.assertRaisesRegex(editor.BundleError, "replace the source"):
+                editor.write_new_output(root, "source.assetbundle", b"edited bundle data", source)
