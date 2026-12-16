@@ -1,8 +1,7 @@
 """本地进化素材库存；出售单价及余额由本地数据提供，原服务规则未确认。"""
 
 import database
-
-
+import database.inventory
 MAX_INT = 2 ** 31 - 1
 FIELDS = (
     "evo_item_id", "evo_item_num", "entry_date", "ctgry_id", "icon_id",
@@ -11,11 +10,11 @@ FIELDS = (
 
 
 def initialize(db):
-    database.initialize_evolution_inventory(db)
+    database.inventory.initialize_evolution_inventory(db)
 
 
 def stock(db, user_id):
-    with database.inventory_transaction(db) as transaction:
+    with database.inventory.inventory_transaction(db) as transaction:
         if not transaction.save_exists(user_id):
             return None
         rows = transaction.evolution_items(user_id)
@@ -31,7 +30,7 @@ def sell(db, user_id, item_id, num):
     if (type(item_id) is not int or not 0 <= item_id <= MAX_INT
             or type(num) is not int or not 1 <= num <= MAX_INT):
         raise ValueError("invalid evolution item sale")
-    with database.inventory_transaction(db, write=True) as transaction:
+    with database.inventory.inventory_transaction(db, write=True) as transaction:
         if not transaction.save_exists(user_id):
             return None
         item = transaction.evolution_item_sale_data(user_id, item_id)

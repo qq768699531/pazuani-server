@@ -5,10 +5,12 @@ import json
 import character_inventory
 import character_synthesis
 import database
+import database.character
+import database.core
 import numeric_rules
 
-from .database import PAGE_SIZE, _STATEMENTS, _user_id
-from .player_database import revision
+from .admin_definitions import PAGE_SIZE, _STATEMENTS, _user_id
+from .admin_player import revision
 
 
 def _require_player(db, user_id):
@@ -39,7 +41,7 @@ def instances(path, user_id, page=1):
     _user_id(user_id)
     if type(page) is not int or not 1 <= page <= 2 ** 31:
         raise ValueError("invalid instance page")
-    with database.connect(path) as db:
+    with database.core.connect(path) as db:
         db.execute(_STATEMENTS["begin_read"])
         _require_player(db, user_id)
         return {
@@ -55,10 +57,10 @@ def update_instances(path, user_id, changes):
     if not isinstance(changes, list) or not 1 <= len(changes) <= 100:
         raise ValueError("provide between 1 and 100 instance changes")
     seen, results = set(), []
-    rules = numeric_rules.load_character_progression()
-    with database.connect(path) as db:
+    with database.core.connect(path) as db:
         db.execute(_STATEMENTS["begin_write"])
         with db:
+            rules = numeric_rules.load_character_progression(db)
             _require_player(db, user_id)
             for change in changes:
                 if (not isinstance(change, dict)
@@ -122,7 +124,7 @@ def update_instances(path, user_id, changes):
                     data["grace_num"] = value
                 if "awake_lv" in edits:
                     value = edits["awake_lv"]
-                    maximum = character_synthesis.load_rules()["awakening_max_level"]
+                    maximum = character_synthesis.load_rules(db)["awakening_max_level"]
                     if type(value) is not int or not 0 <= value <= maximum:
                         raise ValueError("invalid awakening level")
                     data["awake_param"]["lv"] = value
@@ -140,7 +142,7 @@ def update_instances(path, user_id, changes):
 
 def _formation(db, user_id):
     _require_player(db, user_id)
-    transaction = database.CharacterInventoryTransaction(db)
+    transaction = database.character.CharacterInventoryTransaction(db)
     selected = transaction.selected_formation(user_id)
     if selected is None:
         raise LookupError("formation not initialized")
@@ -163,7 +165,7 @@ def _formation(db, user_id):
 
 def formation(path, user_id):
     _user_id(user_id)
-    with database.connect(path) as db:
+    with database.core.connect(path) as db:
         db.execute(_STATEMENTS["begin_read"])
         result = _formation(db, user_id)
         result["choices"] = [{"id": row[0], "sn": row[1], "name": row[2]}
@@ -176,7 +178,7 @@ def update_formation(path, user_id, changes, expected):
     if (not isinstance(changes, dict) or not changes
             or not set(changes) <= {"equip_tbl_id", "tables"} or not isinstance(expected, str)):
         raise ValueError("invalid formation changes")
-    with database.connect(path) as db:
+    with database.core.connect(path) as db:
         db.execute(_STATEMENTS["begin_write"])
         with db:
             current = _formation(db, user_id)
@@ -188,7 +190,7 @@ def update_formation(path, user_id, changes, expected):
             if any(not isinstance(table, dict) or not isinstance(table.get("slotList"), list)
                    or len(table["slotList"]) != 5 for table in tables):
                 raise ValueError("each formation must have exactly five slots")
-            transaction = database.CharacterInventoryTransaction(db)
+            transaction = database.character.CharacterInventoryTransaction(db)
             character_inventory.save_formation_in_transaction(
                 transaction, user_id, changes.get("equip_tbl_id"), tables)
             result = _formation(db, user_id)

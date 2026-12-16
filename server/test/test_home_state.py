@@ -6,6 +6,8 @@ from unittest import mock
 
 import commander_state
 import database
+import database.commander
+import database.player
 import home_state
 import numeric_rules
 import recovery
@@ -21,7 +23,7 @@ class HomeStateTests(unittest.TestCase):
         recovery.initialize(self.db)
         self.commander = numeric_rules.load_commander_progression()
         self.resources = numeric_rules.load_recovery_rules()
-        with database.commander_transaction(self.db) as transaction:
+        with database.commander.commander_transaction(self.db) as transaction:
             transaction.initialize_commander_experience("a", 100)
             transaction.create_wallet("a", 456, 12)
 
@@ -31,7 +33,7 @@ class HomeStateTests(unittest.TestCase):
     def test_reads_persisted_progress_and_wallet_without_granting_resources(self):
         with self.assertRaisesRegex(LookupError, "migration"):
             self.project()
-        with database.commander_transaction(self.db) as transaction:
+        with database.commander.commander_transaction(self.db) as transaction:
             rules = commander_state.recovery_rules(2, self.resources)
             recovery.initialize_in_transaction(transaction, "a", rules, 50, 2, now=100)
         data = self.project()
@@ -42,21 +44,21 @@ class HomeStateTests(unittest.TestCase):
         self.assertEqual(data["lv_status"]["pl_beforexp"], 100)
         self.assertEqual(data["lv_status"]["pl_nextexp"], 221)
         self.assertEqual((data["user_status"]["stamina"], data["user_status"]["bp"]), (50, 2))
-        with database.commander_transaction(self.db) as transaction:
+        with database.commander.commander_transaction(self.db) as transaction:
             self.assertEqual(transaction.read("a")[:4], (50, 100, 2, 100))
         with self.assertRaisesRegex(LookupError, "migration"):
             self.project("b")
-        with database.commander_transaction(self.db) as transaction:
+        with database.commander.commander_transaction(self.db) as transaction:
             self.assertIsNone(transaction.commander_experience("b"))
 
     def test_existing_recovery_follows_persisted_commander_level(self):
-        database.mark_tutorial_complete(self.db, "a")
+        database.player.mark_tutorial_complete(self.db, "a")
         rules = commander_state.recovery_rules(2, self.resources)
         recovery.update(self.db, "a", rules, resource="stamina", amount=10, now=100)
         data = self.project(now=250)
         self.assertEqual((data["user_status"]["stamina"], data["user_status"]["stm_need_sec"]),
                          (91, 150))
-        with database.commander_transaction(self.db) as transaction:
+        with database.commander.commander_transaction(self.db) as transaction:
             commander_state.award_in_transaction(
                 transaction, "a", 121, self.commander, self.resources, now=250)
         data = self.project(now=300)
@@ -65,11 +67,11 @@ class HomeStateTests(unittest.TestCase):
                          (3, 102, 91, 3))
 
     def test_missing_wallet_and_protocol_overflow_are_explicit(self):
-        with database.commander_transaction(self.db) as transaction:
+        with database.commander.commander_transaction(self.db) as transaction:
             transaction.save_commander_experience("a", 2 ** 100)
         with self.assertRaises(OverflowError):
             self.project()
-        with database.commander_transaction(self.db) as transaction:
+        with database.commander.commander_transaction(self.db) as transaction:
             self.assertEqual(transaction.commander_experience("a"), 2 ** 100)
             transaction.save_commander_experience("a", 100)
             transaction.remove_wallet("a")
@@ -77,19 +79,19 @@ class HomeStateTests(unittest.TestCase):
             self.project()
 
     def test_incompatible_recovery_policy_is_not_silently_migrated(self):
-        database.mark_tutorial_complete(self.db, "a")
+        database.player.mark_tutorial_complete(self.db, "a")
         old = commander_state.recovery_rules(1, self.resources)
         recovery.update(self.db, "a", old, now=100)
         with self.assertRaises(recovery.RecoveryConflict):
             self.project(now=200)
-        with database.commander_transaction(self.db) as transaction:
+        with database.commander.commander_transaction(self.db) as transaction:
             self.assertEqual(transaction.read("a")[4], old.stamina_max)
 
     def test_formal_bp_is_shared_by_tutorial_spending_retries_and_home(self):
         rules = commander_state.recovery_rules(2, self.resources)
-        with database.commander_transaction(self.db) as transaction:
+        with database.commander.commander_transaction(self.db) as transaction:
             recovery.initialize_in_transaction(transaction, "a", rules, 50, 3, now=100)
-        database.set_tutorial_bp(self.db, "a", 0, 1)
+        database.player.set_tutorial_bp(self.db, "a", 0, 1)
         with ThreadPoolExecutor(max_workers=4) as pool:
             results = list(pool.map(lambda _: home_state.consume_tutorial_bp(
                 self.db, "a", self.commander, self.resources, now=100), range(6)))
@@ -98,20 +100,20 @@ class HomeStateTests(unittest.TestCase):
         self.assertEqual(home_state.record_tutorial_boss_result(self.db, "a", 10, 1.0), 2)
         self.assertEqual(home_state.record_tutorial_boss_result(self.db, "a", 10, 1.0), 2)
         self.assertIsNone(home_state.record_tutorial_boss_result(self.db, "a", 11, 1.0))
-        self.assertTrue(database.mark_tutorial_complete(self.db, "a"))
+        self.assertTrue(database.player.mark_tutorial_complete(self.db, "a"))
         self.assertEqual(self.project()["user_status"]["bp"], 2)
         self.assertEqual(self.project(now=3700)["user_status"]["bp"], 3)
 
     def test_tutorial_resource_receipt_failure_rolls_back_spend(self):
         rules = commander_state.recovery_rules(2, self.resources)
-        with database.commander_transaction(self.db) as transaction:
+        with database.commander.commander_transaction(self.db) as transaction:
             recovery.initialize_in_transaction(transaction, "a", rules, 50, 3, now=100)
-        with mock.patch.object(database.CommanderTransaction, "record_tutorial_resource_use",
+        with mock.patch.object(database.commander.CommanderTransaction, "record_tutorial_resource_use",
                                side_effect=RuntimeError("receipt failed")):
             with self.assertRaises(RuntimeError):
                 home_state.consume_tutorial_bp(self.db, "a", self.commander, self.resources, now=100)
         self.assertEqual(self.project()["user_status"]["bp"], 3)
-        with database.commander_transaction(self.db) as transaction:
+        with database.commander.commander_transaction(self.db) as transaction:
             self.assertIsNone(transaction.tutorial_resource_use("a"))
 
     def test_explicit_legacy_snapshot_is_atomic_and_retry_does_not_refill(self):
@@ -120,11 +122,11 @@ class HomeStateTests(unittest.TestCase):
             "stamina_anchor": 100, "bp_anchor": 100, "display_name": "Saved player",
             "settings": dict(numeric_rules.load_home_menu()["initial_settings"]),
         }
-        with mock.patch.object(database.CommanderTransaction, "record_home_migration",
+        with mock.patch.object(database.commander.CommanderTransaction, "record_home_migration",
                                side_effect=RuntimeError("migration interrupted")):
             with self.assertRaises(RuntimeError):
                 home_state.migrate_legacy(self.db, "b", snapshot, self.commander, self.resources, now=150)
-        with database.commander_transaction(self.db) as transaction:
+        with database.commander.commander_transaction(self.db) as transaction:
             self.assertIsNone(transaction.commander_experience("b"))
             self.assertIsNone(transaction.wallet_balance("b"))
             self.assertIsNone(transaction.read("b"))
@@ -142,7 +144,7 @@ class HomeStateTests(unittest.TestCase):
         with self.assertRaises(recovery.RecoveryConflict):
             home_state.migrate_legacy(self.db, "a", snapshot, self.commander, self.resources, now=150)
         self.assertEqual(self.project("b", now=150)["user_status"]["bp"], 0)
-        self.assertTrue(database.delete_save(self.db, "b"))
-        with database.commander_transaction(self.db) as transaction:
+        self.assertTrue(database.player.delete_save(self.db, "b"))
+        with database.commander.commander_transaction(self.db) as transaction:
             self.assertIsNone(transaction.home_settings("b"))
             self.assertIsNone(transaction.home_migration("b"))

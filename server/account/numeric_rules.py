@@ -1,23 +1,11 @@
 """Domain-specific loaders and calculators for editable provisional game rules."""
 
-import json
 import math
 from collections.abc import Mapping
-from pathlib import Path
 from types import MappingProxyType
 
-
+from database import definitions as definition_database
 MAX_CLIENT_INT = 2 ** 31 - 1
-CONFIG_DIR = Path(__file__).parent
-
-
-def _unique_object(pairs):
-    result = {}
-    for key, value in pairs:
-        if key in result:
-            raise ValueError("duplicate key in numeric configuration")
-        result[key] = value
-    return result
 
 
 def _keys(value, expected, label):
@@ -43,9 +31,8 @@ def _freeze(value):
     return value
 
 
-def _load(path, validator):
-    with open(path, encoding="utf-8") as file:
-        data = json.load(file, object_pairs_hook=_unique_object)
+def _load(domain, path, validator):
+    data = definition_database.read_rules(path or definition_database.DEFAULT_PATH, domain)
     validator(data)
     return _freeze(data)
 
@@ -140,7 +127,7 @@ def _validate_commander_progression(data):
 
 
 def load_commander_progression(path=None):
-    return _load(path or CONFIG_DIR / "commander_progression.json",
+    return _load("commander_progression_rules", path,
                  _validate_commander_progression)
 
 
@@ -225,7 +212,7 @@ def _validate_character_progression(data):
 
 
 def load_character_progression(path=None):
-    return _load(path or CONFIG_DIR / "character_progression.json",
+    return _load("character_progression_rules", path,
                  _validate_character_progression)
 
 
@@ -386,7 +373,7 @@ def _validate_recovery(data):
 
 
 def load_recovery_rules(path=None):
-    return _load(path or CONFIG_DIR / "recovery.json", _validate_recovery)
+    return _load("recovery_rules", path, _validate_recovery)
 
 
 def stamina_cap_for_commander_level(commander_level, recovery_rules):
@@ -469,7 +456,7 @@ def _validate_economy_rewards(data):
 
 
 def load_economy_rewards(path=None):
-    return _load(path or CONFIG_DIR / "economy_rewards.json", _validate_economy_rewards)
+    return _load("economy_rules", path, _validate_economy_rewards)
 
 
 def _validate_boss_combat(data):
@@ -509,7 +496,7 @@ def _validate_boss_combat(data):
 
 
 def load_boss_combat(path=None):
-    return _load(path or CONFIG_DIR / "boss_combat.json", _validate_boss_combat)
+    return _load("boss_combat_rules", path, _validate_boss_combat)
 
 
 def _validate_home_menu(data):
@@ -533,4 +520,4 @@ def validate_home_settings(settings):
 
 
 def load_home_menu(path=None):
-    return _load(path or CONFIG_DIR / "home_menu.json", _validate_home_menu)
+    return _load("home_menu_rules", path, _validate_home_menu)

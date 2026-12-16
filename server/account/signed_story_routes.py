@@ -2,6 +2,7 @@
 
 import character_inventory
 import database
+import database.player
 import home_state
 import json
 import logging
@@ -23,7 +24,7 @@ def dispatch(self, payload):
             return RESPONDED
     elif self.path == service.TUTORIAL_CHARACTER_PATH:
         data = service.tutorial_replay(payload, self.server.character_catalog,
-                                      getattr(self.server, "tutorial_definitions", None))
+                                      getattr(self.server, "tutorial_definitions", None), db=self.server.db)
     elif self.path == service.BATTLE_COMPO_PATH:
         character_id = service.tutorial_character(self.server.db, payload)
         if character_id is None:
@@ -76,13 +77,13 @@ def dispatch(self, payload):
             if type(progress) is not int or not 0 <= progress <= service.TUTORIAL_CLEAR:
                 raise ValueError("progress must be an integer between 0 and TUTORIAL_CLEAR")
             # 本地进度只能前进，完成后不可回退。
-            updated = database.update_tutorial_progress(self.server.db, user_id, progress)
+            updated = database.player.update_tutorial_progress(self.server.db, user_id, progress)
         else:
             topics = payload.get("saw_tutorial_topics")
             if type(topics) is not int or not 0 <= topics < 2 ** 32:
                 raise ValueError("saw_tutorial_topics must be an unsigned 32-bit integer")
             # 本地已读提示位只增不减。
-            updated = database.update_tutorial_topics(self.server.db, user_id, topics)
+            updated = database.player.update_tutorial_topics(self.server.db, user_id, topics)
         if not updated:
             self.error_reason = ("tutorial_progress_regressed_or_pending_state_missing"
                                  if self.path == service.TUTORIAL_PROGRESS_UPDATE_PATH
@@ -92,7 +93,7 @@ def dispatch(self, payload):
         data = None
     elif self.path == service.TUTORIAL_CLEAR_PATH:
         user_id = service.parse_user_id(payload)
-        if not database.mark_tutorial_complete(self.server.db, user_id):
+        if not database.player.mark_tutorial_complete(self.server.db, user_id):
             self.error_reason = "tutorial_save_or_pending_state_missing"
             self.respond(409, {"error": "tutorial state unavailable"})
             return RESPONDED
@@ -101,8 +102,8 @@ def dispatch(self, payload):
         user_id = service.parse_user_id(payload)
         try:
             data = home_state.consume_tutorial_bp(
-                self.server.db, user_id, numeric_rules.load_commander_progression(),
-                numeric_rules.load_recovery_rules())
+                self.server.db, user_id, numeric_rules.load_commander_progression(self.server.db),
+                numeric_rules.load_recovery_rules(self.server.db))
         except (LookupError, recovery.RecoveryConflict):
             self.respond(409, {"error": "tutorial BP unavailable"})
             return RESPONDED
@@ -173,11 +174,11 @@ def dispatch(self, payload):
         logging.info("Story play flag: adv_part_id=%d event_type=%d",
                      payload["adv_part_id"], payload["event_type"])
         user_id = service.parse_user_id(payload)
-        if not database.save_exists(self.server.db, user_id):
+        if not database.player.save_exists(self.server.db, user_id):
             self.error_reason = "story_play_save_missing"
             self.respond(409, {"error": "save unavailable"})
             return RESPONDED
-        selection = database.starter_selection(self.server.db, user_id)
+        selection = database.player.starter_selection(self.server.db, user_id)
         tutorials = getattr(self.server, "tutorial_definitions", None)
         if selection is None:
             raise LookupError("persisted tutorial starter selection unavailable")
@@ -203,7 +204,7 @@ def dispatch(self, payload):
                 or not isinstance(payload.get("device_id"), str)
                 or not payload["device_id"]):
             raise ValueError("user_id and device_id must be nonempty strings; user_id is limited to 256 UTF-8 bytes")
-        if not database.tutorial_pending(self.server.db, user_id):
+        if not database.player.tutorial_pending(self.server.db, user_id):
             self.error_reason = "pending_tutorial_state_missing"
             self.respond(409, {"error": "tutorial state unavailable"})
             return RESPONDED
@@ -216,7 +217,7 @@ def dispatch(self, payload):
                    for name in ("session_id", "user_id", "device_id")):
             raise ValueError("session_id, user_id and device_id must be strings")
         if self.path == service.TUTORIAL_PROGRESS_PATH:
-            progress = database.tutorial_progress(self.server.db, payload["user_id"])
+            progress = database.player.tutorial_progress(self.server.db, payload["user_id"])
             data = {"progress": progress, "new_tutorial": False}
         elif self.path == service.ACCOUNT_DELETE_CHECK_PATH:
             data = {"isAccountDelete": False}
@@ -225,8 +226,8 @@ def dispatch(self, payload):
                 raise ValueError("vc must be a string")
             save = service.save_request(
                 self.server.db, service.SAVE_CHECK_PATH, payload)
-            pending = database.tutorial_pending(self.server.db, payload["user_id"])
-            completed = database.is_tutorial_complete(self.server.db, payload["user_id"])
+            pending = database.player.tutorial_pending(self.server.db, payload["user_id"])
+            completed = database.player.is_tutorial_complete(self.server.db, payload["user_id"])
             if save["result"] and not pending and not completed:
                 self.error_reason = "save_exists_without_pending_or_completed_tutorial"
                 self.respond(503, {"error": "existing save state unsupported"})
@@ -240,7 +241,7 @@ def dispatch(self, payload):
             data = {"br": title_route, "title_bg_name": ""}
         else:
             try:
-                configured_name = numeric_rules.load_home_menu()["initial_display_name"]
+                configured_name = numeric_rules.load_home_menu(self.server.db)["initial_display_name"]
                 updated = home_state.initialize_display_name(
                     self.server.db, payload["user_id"], configured_name)
             except home_state.HomeUnavailable:

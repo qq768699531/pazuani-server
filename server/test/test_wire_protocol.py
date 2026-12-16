@@ -24,6 +24,7 @@ import recovery
 import restaurant
 import service
 import database
+import database.player
 from . import fixtures
 import wire_protocol
 
@@ -295,9 +296,9 @@ class WireProtocolTest(unittest.TestCase):
         config = (b"example-cipher", b"example-signature", 63000)
         with tempfile.TemporaryDirectory() as directory:
             db = os.path.join(directory, "collection.sqlite")
-            database.initialize_saves(db)
+            database.player.initialize_saves(db)
             character_inventory.initialize(db)
-            database.create_save(db, "1", 7)
+            database.player.create_save(db, "1", 7)
             character = {"char_id": 7, "serial_no": 0, "lv": 1, "exp": 0,
                          "param": {"em_id": 7, "model_id": 7, "em_name": "Local test",
                                    "em_spat": {}, "em_cnat": {}, "em_cnat2": {}},
@@ -872,9 +873,9 @@ class WireProtocolTest(unittest.TestCase):
                 server.character_inventory_enabled = False
                 recovery.initialize(db)
                 server.recovery_rules = recovery.Rules(3, 10, 2, 20)
-                self.assertTrue(database.mark_tutorial_complete(db, "inventory-test"))
-                database.create_save(db, "other-recovery", 123)
-                self.assertTrue(database.mark_tutorial_complete(db, "other-recovery"))
+                self.assertTrue(database.player.mark_tutorial_complete(db, "inventory-test"))
+                database.player.create_save(db, "other-recovery", 123)
+                self.assertTrue(database.player.mark_tutorial_complete(db, "other-recovery"))
                 other_user = {**inventory_user, "user_id": "other-recovery"}
                 with mock.patch.object(recovery.server_clock, "unix_seconds", return_value=100):
                     home = request(service.MY_PAGE_PATH, inventory_user)[1]
@@ -1288,11 +1289,11 @@ class WireProtocolTest(unittest.TestCase):
                     "use_item_id": 7, "name": "Test item", "txt": "Local test",
                     "ctgry_id": 4, "icon_id": 9,
                 }}
-                database.put_item(db, "1", 42, 3, 7, "Test item", "Local test", 4, 9)
+                database.player.put_item(db, "1", 42, 3, 7, "Test item", "Local test", 4, 9)
                 with self.assertRaises(sqlite3.IntegrityError):
-                    database.put_item(db, "missing", 42, 3, 7, "Test item", "Local test", 4, 9)
+                    database.player.put_item(db, "missing", 42, 3, 7, "Test item", "Local test", 4, 9)
                 with self.assertRaises(sqlite3.IntegrityError):
-                    database.set_item_quantity(db, "1", 42, -1)
+                    database.player.set_item_quantity(db, "1", 42, -1)
                 self.assertEqual(request(service.USER_ITEM_PATH, claim),
                                  (200, {"user_items": [item]}))
                 self.assertEqual(request(service.ITEM_PARAM_PATH,
@@ -1354,12 +1355,12 @@ class WireProtocolTest(unittest.TestCase):
                 self.assertEqual(request(service.MISSION_BATTLE_PATH, mission), (200, ""))
                 self.assertEqual(request(service.MISSION_BATTLE_PATH,
                                          {**mission, "max_chain_num": 4})[0], 409)
-                stored = database.mission_battle_parameters(db, "1")
+                stored = database.player.mission_battle_parameters(db, "1")
                 self.assertEqual(json.loads(stored), {
                     key: value for key, value in mission.items()
                     if key not in ("session_id", "user_id", "device_id")
                 })
-                self.assertEqual(database.played_story_events(db, "1"),
+                self.assertEqual(database.player.played_story_events(db, "1"),
                                  [(1, 0), (1, 1), (1, 2), (1, 3)])
                 self.assertEqual(request(home_path, {**claim, "user_id": "2"})[0], 409)
                 self.assertEqual(request(home_path, {**claim, "device_id": None})[0], 400)
@@ -1437,7 +1438,7 @@ class WireProtocolTest(unittest.TestCase):
                                  (200, {"notOpenNum": 1}))
                 self.assertEqual(request(home_path, {**claim, "user_id": "2"})[1]
                                  ["user_status"]["bp"], 1)
-                database.set_tutorial_bp(db, "2", 0, 0)
+                database.player.set_tutorial_bp(db, "2", 0, 0)
                 self.assertEqual(request(service.USE_BP_PATH, {**claim, "user_id": "2"})[0],
                                  409)
                 self.assertEqual(request(service.BIG_BOSS_RESULT_PATH,
@@ -1479,7 +1480,7 @@ class WireProtocolTest(unittest.TestCase):
                 self.assertEqual(request(init_path, completed)[0], 409)
                 self.assertEqual(request(service.TUTORIAL_PROGRESS_PATH, claim),
                                  (200, {"progress": 0, "new_tutorial": False}))
-                database.set_item_quantity(db, "1", 42, 5)
+                database.player.set_item_quantity(db, "1", 42, 5)
                 item["num"] = 5
                 self.assertEqual(request(service.USER_ITEM_PATH, claim),
                                  (200, {"user_items": [item]}))
@@ -1489,12 +1490,12 @@ class WireProtocolTest(unittest.TestCase):
                                      ["equip_array"][0]["char_id"], 456)
                 self.assertEqual(request(service.ADV_PLAY_FLAG_PATH,
                                          {**play_flag, "user_id": "2"}), (200, ""))
-                self.assertEqual(len(database.played_story_events(db, "2")), 1)
+                self.assertEqual(len(database.player.played_story_events(db, "2")), 1)
                 self.assertEqual(request(battle_path, {**battle, "user_id": "2"})[1]["chara_id"],
                                  456)
                 self.assertEqual(request(service.TITLE_PARAM_PATH, title),
                                  (200, {"br": 2, "title_bg_name": ""}))
-                self.assertEqual(database.tutorial_character(db, "1"), 123)
+                self.assertEqual(database.player.tutorial_character(db, "1"), 123)
                 self.assertEqual(request(service.SAVE_CHECK_PATH, claim),
                                  (200, {"result": 1}))
                 self.assertEqual(request(service.SAVE_CHECK_PATH,
@@ -1547,22 +1548,22 @@ class WireProtocolTest(unittest.TestCase):
                 thread.join()
             self.assertEqual(service.save_request(
                 db, service.SAVE_CHECK_PATH, {"user_id": "1"}), {"result": 1})
-            database.initialize_saves(db)
+            database.player.initialize_saves(db)
             self.assertEqual(service.mail_count(db, claim), {"notOpenNum": 1})
             self.assertTrue(service.record_tutorial_mission_battle(db, mission))
             self.assertFalse(service.record_tutorial_mission_battle(
                 db, {**mission, "max_chain_num": 4}))
-            self.assertEqual(database.tutorial_bp(db, "1"), 0)
+            self.assertEqual(database.player.tutorial_bp(db, "1"), 0)
             self.assertEqual(service.boss_result(db, boss_result), result)
-            self.assertTrue(database.consume_tutorial_bp(db, "1"))
-            self.assertEqual(database.tutorial_bp(db, "1"), 0)
+            self.assertTrue(database.player.consume_tutorial_bp(db, "1"))
+            self.assertEqual(database.player.tutorial_bp(db, "1"), 0)
             self.assertEqual(service.saved_items(db, claim), {"user_items": [item]})
-            self.assertTrue(database.tutorial_pending(db, "1"))
-            self.assertFalse(database.tutorial_pending(db, "boss-failure"))
-            self.assertTrue(database.is_tutorial_complete(db, "boss-failure"))
-            self.assertTrue(database.mark_tutorial_complete(db, "boss-failure"))
+            self.assertTrue(database.player.tutorial_pending(db, "1"))
+            self.assertFalse(database.player.tutorial_pending(db, "boss-failure"))
+            self.assertTrue(database.player.is_tutorial_complete(db, "boss-failure"))
+            self.assertTrue(database.player.mark_tutorial_complete(db, "boss-failure"))
             self.assertEqual(service.tutorial_battle(db, battle)["chara_id"], 123)
-            self.assertEqual(len(database.played_story_events(db, "1")), 4)
+            self.assertEqual(len(database.player.played_story_events(db, "1")), 4)
 
 
 if __name__ == "__main__":

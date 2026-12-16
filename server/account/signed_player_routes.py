@@ -3,6 +3,7 @@
 import character_inventory
 import character_synthesis
 import database
+import database.player
 import evolution_inventory
 import home_state
 import json
@@ -33,7 +34,7 @@ def dispatch(self, payload):
             return RESPONDED
     elif self.path == service.GIFT_PARAM_LIST_PATH:
         user_id = service.parse_user_id(payload)
-        if database.supported_character(self.server.db, user_id) is None:
+        if database.player.supported_character(self.server.db, user_id) is None:
             self.error_reason = "save_missing_or_tutorial_state_unsupported"
             self.respond(409, {"error": "save unavailable"})
             return RESPONDED
@@ -44,7 +45,7 @@ def dispatch(self, payload):
         }
     elif self.path == service.SUPPORT_NOTICE_PATH:
         user_id = service.parse_user_id(payload)
-        if database.supported_character(self.server.db, user_id) is None:
+        if database.player.supported_character(self.server.db, user_id) is None:
             self.error_reason = "save_missing_or_tutorial_state_unsupported"
             self.respond(409, {"error": "save unavailable"})
             return RESPONDED
@@ -54,7 +55,7 @@ def dispatch(self, payload):
     elif self.path in (service.OPTION_GET_PATH, service.OPTION_SET_PATH,
                        service.REMOTE_GET_PATH, service.REMOTE_SET_PATH):
         user_id = service.parse_user_id(payload)
-        if not database.save_exists(self.server.db, user_id):
+        if not database.player.save_exists(self.server.db, user_id):
             self.error_reason = "save_missing"
             self.respond(409, {"error": "save unavailable"})
             return RESPONDED
@@ -86,7 +87,7 @@ def dispatch(self, payload):
             data = None
     elif self.path == service.ADV_STOCK_HOME_PATH:
         user_id = service.parse_user_id(payload)
-        if database.supported_character(self.server.db, user_id) is None:
+        if database.player.supported_character(self.server.db, user_id) is None:
             self.error_reason = "save_missing_or_tutorial_state_unsupported"
             self.respond(409, {"error": "save unavailable"})
             return RESPONDED
@@ -109,7 +110,7 @@ def dispatch(self, payload):
             self.respond(503, {"error": "restaurant test rules not enabled"})
             return RESPONDED
         if self.path == service.RESTAURANT_DETAIL_PATH:
-            character_id = database.supported_character(self.server.db, user_id)
+            character_id = database.player.supported_character(self.server.db, user_id)
             if character_id is None:
                 self.error_reason = "save_missing_or_tutorial_state_unsupported"
                 self.respond(409, {"error": "save unavailable"})
@@ -195,14 +196,14 @@ def dispatch(self, payload):
             return RESPONDED
     elif self.path == service.HOME_PARAM_PATH:
         user_id = service.parse_user_id(payload)
-        if database.supported_character(self.server.db, user_id) is None:
+        if database.player.supported_character(self.server.db, user_id) is None:
             self.error_reason = "save_missing_or_tutorial_state_unsupported"
             self.respond(409, {"error": "save unavailable"})
             return RESPONDED
         if not isinstance(payload.get("vc"), str):
             raise ValueError("vc must be a string")
         try:
-            data = home_state.menu(self.server.db, user_id, numeric_rules.load_economy_rewards(),
+            data = home_state.menu(self.server.db, user_id, numeric_rules.load_economy_rewards(self.server.db),
                                    self.server.character_catalog)
         except character_inventory.FormationUnavailable:
             self.respond(409, {"error": "home name, settings or formation unavailable"})
@@ -224,7 +225,7 @@ def dispatch(self, payload):
         if character_id is None:
             self.error_reason = "save_missing_or_tutorial_state_unsupported"
             if self.path == service.MY_PAGE_PATH:
-                self.error_reason = ("save_missing" if not database.save_exists(
+                self.error_reason = ("save_missing" if not database.player.save_exists(
                     self.server.db, payload["user_id"]) else "tutorial_state_unsupported")
             self.respond(409, {"error": "tutorial state unavailable"})
             return RESPONDED
@@ -232,8 +233,8 @@ def dispatch(self, payload):
             try:
                 data = home_state.mypage(
                     self.server.db, payload["user_id"],
-                    numeric_rules.load_commander_progression(),
-                    numeric_rules.load_recovery_rules(),
+                    numeric_rules.load_commander_progression(self.server.db),
+                    numeric_rules.load_recovery_rules(self.server.db),
                     catalog=getattr(self.server, "character_catalog", None))
             except (LookupError, recovery.RecoveryConflict):
                 self.respond(409, {"error": "persisted home state unavailable"})
@@ -268,7 +269,7 @@ def dispatch(self, payload):
         elif self.path == service.CHARA_BOOST_PATH:
             data = {"boost_list": []}
         elif self.path == service.CHARA_LEVEL_PATH:
-            data = character_synthesis.level_data(self.server.character_catalog)
+            data = character_synthesis.level_data(self.server.character_catalog, self.server.db)
         else:
             data = service.tutorial_story(
                 self.server.db, payload, getattr(self.server, "tutorial_definitions", None))

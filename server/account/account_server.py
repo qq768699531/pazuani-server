@@ -12,6 +12,7 @@ from pathlib import Path
 
 import character_inventory
 import database
+import database.player
 import evolution_inventory
 import gacha
 import mail
@@ -79,7 +80,7 @@ class AccountServer(ThreadingHTTPServer):
                 raise ValueError("diagnostic log must be an existing file outside the repository")
         if signed_protocol_enabled:
             schema_started = time.perf_counter()
-            database.initialize_saves(db)
+            database.player.initialize_saves(db)
             character_inventory.initialize(db)
             gacha.initialize(db)
             preferences.initialize(db)

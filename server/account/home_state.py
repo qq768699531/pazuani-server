@@ -6,6 +6,8 @@ import json
 import character_inventory
 import commander_state
 import database
+import database.commander
+import database.player
 import numeric_rules
 import recovery
 import server_clock
@@ -21,7 +23,7 @@ class HomeUnavailable(LookupError):
 
 
 def project(db, user_id, commander_rules, resource_rules, *, now=None):
-    with database.commander_transaction(db) as transaction:
+    with database.commander.commander_transaction(db) as transaction:
         if transaction.commander_experience(user_id) is None:
             raise HomeUnavailable("commander_progress_requires_migration")
         progress = commander_state.position(transaction, user_id, commander_rules)
@@ -61,7 +63,7 @@ def save_settings(db, user_id, display_name, settings):
     numeric_rules.validate_display_name(display_name)
     numeric_rules.validate_home_settings(settings)
     encoded = json.dumps(dict(settings), separators=(",", ":"))
-    with database.commander_transaction(db) as transaction:
+    with database.commander.commander_transaction(db) as transaction:
         existing = transaction.home_settings(user_id)
         if existing is None:
             transaction.create_home_settings(user_id, display_name, encoded, "[]", "[]")
@@ -95,7 +97,7 @@ def _menu_settings(row):
 
 
 def initialize_display_name(db, user_id, display_name):
-    with database.commander_transaction(db) as transaction:
+    with database.commander.commander_transaction(db) as transaction:
         if not transaction.save_exists(user_id):
             return False
         row = transaction.home_settings(user_id)
@@ -108,7 +110,7 @@ def initialize_display_name(db, user_id, display_name):
 
 def menu(db, user_id, economy_rules, catalog=None):
     """Initialize an existing home's missing name durably before projecting its menu."""
-    with database.commander_transaction(db) as transaction:
+    with database.commander.commander_transaction(db) as transaction:
         if not transaction.save_exists(user_id):
             return None
         row = transaction.home_settings(user_id)
@@ -123,7 +125,7 @@ def menu(db, user_id, economy_rules, catalog=None):
         thresholds = economy_rules["restaurant"]["gauge_thresholds"]
         if name is None:
             name = _initialize_display_name(
-                transaction, user_id, name, numeric_rules.load_home_menu()["initial_display_name"])
+                transaction, user_id, name, numeric_rules.load_home_menu(db)["initial_display_name"])
         return {"name": name, **settings, **dict(zip(fields, thresholds)),
                 "dscr": descriptions, "btn": buttons, "pp": party}
 
@@ -139,18 +141,18 @@ def mypage(db, user_id, commander_rules, resource_rules, *, now=None, catalog=No
     if leader is None:
         raise HomeUnavailable("formation_has_no_character")
     data = project(db, user_id, commander_rules, resource_rules, now=now)
-    mail_count = database.unopened_mail_count(db, user_id)
+    mail_count = database.player.unopened_mail_count(db, user_id)
     stock_count = character_inventory.count(db, user_id)
     if mail_count is None or stock_count is None:
         raise HomeUnavailable("inventory_or_mail_unavailable")
     data["user_status"].update({
         "chara_id": leader["char_id"],
-        "tutorial_step": database.tutorial_progress(db, user_id),
-        "new_tutorial": not database.is_tutorial_complete(db, user_id),
+        "tutorial_step": database.player.tutorial_progress(db, user_id),
+        "new_tutorial": not database.player.is_tutorial_complete(db, user_id),
     })
     data.update({
         "numEquipTable": len(tables["tbl_list"]), "numStockChara": stock_count["num"],
-        "new_mail_num": mail_count, "saw_tutorial_topics": database.tutorial_topics(db, user_id),
+        "new_mail_num": mail_count, "saw_tutorial_topics": database.player.tutorial_topics(db, user_id),
         "campaign": {"cam_anitama": []}, "shop_items": [], "medal_boost_text": "",
         "now_unix_time": now,
     })
@@ -158,7 +160,7 @@ def mypage(db, user_id, commander_rules, resource_rules, *, now=None, catalog=No
 
 
 def consume_tutorial_bp(db, user_id, commander_rules, resource_rules, *, now=None):
-    with database.commander_transaction(db) as transaction:
+    with database.commander.commander_transaction(db) as transaction:
         if not transaction.tutorial_pending(user_id):
             return None
         progress = commander_state.position(transaction, user_id, commander_rules)
@@ -175,7 +177,7 @@ def consume_tutorial_bp(db, user_id, commander_rules, resource_rules, *, now=Non
 
 
 def record_tutorial_boss_result(db, user_id, damage, rate):
-    with database.commander_transaction(db) as transaction:
+    with database.commander.commander_transaction(db) as transaction:
         if not transaction.tutorial_pending(user_id):
             return None
         receipt = transaction.tutorial_resource_use(user_id)
@@ -211,7 +213,7 @@ def migrate_legacy(db, user_id, snapshot, commander_rules, resource_rules, *, no
     policy = (rules.stamina_max, rules.stamina_interval, rules.bp_max, rules.bp_interval)
     expected_recovery = (snapshot["stamina"], snapshot["stamina_anchor"],
                          snapshot["bp"], snapshot["bp_anchor"], *policy)
-    with database.commander_transaction(db) as transaction:
+    with database.commander.commander_transaction(db) as transaction:
         if not transaction.save_exists(user_id):
             raise LookupError("save unavailable")
         previous = transaction.home_migration(user_id)

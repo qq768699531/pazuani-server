@@ -4,9 +4,7 @@ import copy
 import logging
 
 import character_detail
-import definition_database
-
-
+from database import definitions as definition_database
 def _identifier(value):
     return type(value) is int and 0 <= value < 2 ** 31
 

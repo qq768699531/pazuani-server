@@ -232,12 +232,6 @@ CREATE TABLE IF NOT EXISTS character_formation_slots (
            (char_id IS NOT NULL AND serial_no IS NOT NULL))
 );
 
--- name: initialize_character_grace_capabilities
-CREATE TABLE IF NOT EXISTS character_grace_capabilities (
-    char_id INTEGER PRIMARY KEY,
-    max_slots INTEGER NOT NULL CHECK(typeof(max_slots) = 'integer' AND max_slots BETWEEN 0 AND 2147483647)
-)
-
 -- name: character_grace_capability
 SELECT max_slots FROM character_grace_capabilities WHERE char_id = ?
 
@@ -584,3 +578,15 @@ DELETE FROM tutorial_boss_results WHERE user_id = ?
 
 -- name: delete_save_tutorial_mission_battles
 DELETE FROM tutorial_mission_battles WHERE user_id = ?
+-- name: attach_definitions
+ATTACH DATABASE ? AS definitions
+-- name: user_application_id
+PRAGMA application_id
+-- name: user_schema_version
+PRAGMA user_version
+-- name: set_user_application_id
+PRAGMA application_id = 1348093269
+-- name: set_user_schema_version
+PRAGMA user_version = 1
+-- name: initialize_admin_mail_drafts
+CREATE TABLE IF NOT EXISTS admin_mail_drafts (user_id TEXT PRIMARY KEY, subject TEXT NOT NULL, body TEXT NOT NULL, money INTEGER NOT NULL, anitama INTEGER NOT NULL, revision INTEGER NOT NULL)

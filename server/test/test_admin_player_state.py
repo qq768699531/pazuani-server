@@ -1,12 +1,17 @@
 import tempfile
 import unittest
+import sqlite3
+from contextlib import closing
 from pathlib import Path
 from unittest import mock
 
 import character_definitions
 import character_inventory
 import database
-import definition_database
+import database.commander
+import database.player
+import database.restaurant
+from database import definitions as definition_database
 import gacha
 import home_state
 import mail
@@ -14,30 +19,30 @@ import numeric_rules
 import preferences
 import recovery
 import server_clock
-from admin import database as admin_database
-from admin import player_database as state
+from database import admin_definitions as admin_database
+from database import admin_player as state
+from . import fixtures
 
 
 class PlayerStateTests(unittest.TestCase):
     def setUp(self):
         directory = tempfile.TemporaryDirectory()
         self.addCleanup(directory.cleanup)
-        self.path = Path(directory.name) / "game.sqlite"
-        definition_database.initialize(self.path)
-        database.initialize_saves(self.path)
-        database.initialize_restaurant(self.path)
+        self.path = fixtures.two_databases(directory.name)
+        database.player.initialize_saves(self.path)
+        database.restaurant.initialize_restaurant(self.path)
         preferences.initialize(self.path)
         gacha.initialize(self.path)
         mail.initialize(self.path)
         character_inventory.initialize(self.path)
-        database.create_save(self.path, "one", 1)
-        database.create_save(self.path, "two", 2)
+        database.player.create_save(self.path, "one", 1)
+        database.player.create_save(self.path, "two", 2)
         self.catalog = character_definitions.load(self.path)
 
     def test_existing_home_preferences_and_restaurant_roundtrip_and_conflicts(self):
         home_state.save_settings(self.path, "one", "Original",
                                  dict(numeric_rules.load_home_menu()["initial_settings"]))
-        with database.restaurant_transaction(self.path, write=True) as transaction:
+        with database.restaurant.restaurant_transaction(self.path, write=True) as transaction:
             transaction.update_restaurant_fullness("one", 0.2)
         before = state.player_state(self.path, "one")
         for section, changes in (
@@ -59,7 +64,7 @@ class PlayerStateTests(unittest.TestCase):
             state.update_section(self.path, "two", "home", {"display_name": "new"}, "missing")
 
     def test_progress_updates_xp_and_resources_in_one_transaction_without_rewards(self):
-        with database.commander_transaction(self.path) as transaction:
+        with database.commander.commander_transaction(self.path) as transaction:
             transaction.initialize_commander_experience("one", 0)
             rules = numeric_rules.load_recovery_rules()
             commander = numeric_rules.load_commander_progression()
@@ -95,7 +100,7 @@ class PlayerStateTests(unittest.TestCase):
         self.assertNotEqual(changed["revision"], row["revision"])
 
     def test_editing_one_resource_or_same_level_xp_preserves_other_balances_and_partial_timers(self):
-        with database.commander_transaction(self.path) as transaction:
+        with database.commander.commander_transaction(self.path) as transaction:
             transaction.initialize_commander_experience("one", 0)
             import commander_state
             rules = commander_state.recovery_rules(
@@ -106,7 +111,7 @@ class PlayerStateTests(unittest.TestCase):
         with mock.patch.object(server_clock, "unix_seconds", return_value=200):
             current = state.update_section(self.path, "one", "progress", {"bp": 1}, previous["revision"])
             state.update_section(self.path, "one", "progress", {"experience": "1"}, current["revision"])
-        with database.commander_transaction(self.path) as transaction:
+        with database.commander.commander_transaction(self.path) as transaction:
             values = transaction.read("one")
         self.assertEqual(values[:4], (1, 100, 1, 200))
 
@@ -125,6 +130,12 @@ class PlayerStateTests(unittest.TestCase):
         state.update_gacha_config(self.path, {"enabled": False}, current["revision"])
         gacha.initialize(self.path)
         self.assertFalse(gacha.parameters(self.path)["gachaPossible"])
+        for path, expected in ((self.path.users, 0), (self.path.definitions, 1)):
+            with closing(sqlite3.connect(path)) as db:
+                count = db.execute(
+                    "SELECT count(*) FROM sqlite_master WHERE type='table' AND name='gacha_config'"
+                ).fetchone()[0]
+                self.assertEqual(count, expected)
         self.assertEqual(gacha.draw(self.path, "one", 1, "request", catalog=self.catalog), result)
         with self.assertRaisesRegex(LookupError, "disabled"):
             gacha.draw(self.path, "one", 1, "new", catalog=self.catalog)

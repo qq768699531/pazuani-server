@@ -9,11 +9,11 @@ from datetime import datetime
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
-from . import database as admin_database
+from database import admin_definitions as admin_database
 from . import preview as admin_preview
-from . import player_database
-from . import inventory_database
-from . import tutorial_database
+from database import admin_player as player_database
+from database import admin_inventory as inventory_database
+from database import admin_tutorial as tutorial_database
 import mail
 import service
 

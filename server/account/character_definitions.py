@@ -1,13 +1,11 @@
 """Explicit character, skill, effect, rarity and collection definitions."""
 
 import copy
-import json
 import logging
 import math
 import time
-from pathlib import Path
 
-import definition_database
+from database import definitions as definition_database
 import skill_definitions
 
 
@@ -29,8 +27,8 @@ SKILLS = ("em_cnat", "em_cnat2", "em_cnat3", "em_cnat4")
 SKILL_IDENTIFIERS = frozenset(("em_cnattypeid", "em_cnat_ci"))
 
 
-def values():
-    data = json.loads(Path(__file__).with_name("character_values.json").read_text(encoding="utf-8"))
+def values(path=None):
+    data = definition_database.read_rules(path or DEFAULT_CATALOG, "character_initial_values")
     keys = {"initial_level", "initial_experience"}
     if (not isinstance(data, dict) or set(data) != keys
             or any(not _integer(data[key]) for key in keys) or data["initial_level"] == 0):
@@ -191,13 +189,13 @@ def load(path):
     return catalog
 
 
-def stock_character(catalog, character_id, serial_no=0):
+def stock_character(catalog, character_id, serial_no=0, *, db=None):
     if catalog is None or character_id not in catalog or "param" not in catalog[character_id]:
         raise LookupError(f"complete character definition unavailable: character_id={character_id}")
     if not _integer(serial_no):
         raise ValueError("invalid character serial number")
     param = copy.deepcopy(catalog[character_id]["param"])
-    defaults = values()
+    defaults = values(db)
     return {
         "auto_sell_awake_ret": False, "char_id": character_id, "serial_no": serial_no,
         "lv": defaults["initial_level"], "exp": defaults["initial_experience"], "param": param,

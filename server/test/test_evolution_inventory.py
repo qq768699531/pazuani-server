@@ -4,6 +4,7 @@ import tempfile
 import unittest
 from concurrent.futures import ThreadPoolExecutor
 import database
+import database.inventory
 import evolution_inventory
 import wallet
 from unittest import mock
@@ -61,7 +62,7 @@ class EvolutionInventoryTests(unittest.TestCase):
     def test_failure_after_stock_update_rolls_back(self):
         self.seed_item()
         self.seed_wallet()
-        with mock.patch.object(database.InventoryTransaction, "update_wallet_balance",
+        with mock.patch.object(database.inventory.InventoryTransaction, "update_wallet_balance",
                                side_effect=sqlite3.IntegrityError("rejected")):
             with self.assertRaises(sqlite3.IntegrityError):
                 evolution_inventory.sell(self.db, "a", 7, 1)

@@ -6,7 +6,8 @@ from pathlib import Path
 
 import character_definitions
 import database
-import definition_database
+import database.core
+from database import definitions as definition_database
 import skill_definitions
 
 
@@ -14,7 +15,7 @@ PAGE_SIZE = 50
 _STATEMENTS = {}
 _name = None
 _lines = []
-for _line in Path(__file__).with_name("statements.sql").read_text(encoding="utf-8").splitlines():
+for _line in Path(__file__).with_name("admin_statements.sql").read_text(encoding="utf-8").splitlines():
     if _line.startswith("-- name: "):
         if _name is not None:
             _STATEMENTS[_name] = "\n".join(_lines).strip()
@@ -48,7 +49,7 @@ def list_characters(path, search, page):
     if (not isinstance(search, str) or len(search) > 100
             or type(page) is not int or not 1 <= page <= 2 ** 31):
         raise ValueError("invalid search or page")
-    with database.connect(path) as db:
+    with database.core.connect(path) as db:
         db.execute(_STATEMENTS["begin_read"])
         total = db.execute(_STATEMENTS["count_characters"], (search, search, search)).fetchone()[0]
         rows = db.execute(_STATEMENTS["list_characters"],
@@ -75,7 +76,7 @@ def list_characters(path, search, page):
 def character_detail(path, character_id):
     if type(character_id) is not int or character_id < 0:
         raise ValueError("invalid character id")
-    with database.connect(path) as db:
+    with database.core.connect(path) as db:
         db.execute(_STATEMENTS["begin_read"])
         records, indexes = definition_database.read_connection(db)
         grace_max = _grace_max(db, character_id)
@@ -112,7 +113,7 @@ def update_characters(path, changes):
     if not isinstance(changes, list) or not 1 <= len(changes) <= 100:
         raise ValueError("provide between 1 and 100 character changes")
     seen = set()
-    with database.connect(path) as db:
+    with database.core.connect(path) as db:
         db.execute(_STATEMENTS["begin_write"])
         with db:
             records, indexes = definition_database.read_connection(db)
@@ -232,7 +233,7 @@ def list_players(path, search, page):
     if (not isinstance(search, str) or len(search) > 100
             or type(page) is not int or not 1 <= page <= 2 ** 31):
         raise ValueError("invalid search or page")
-    with database.connect(path) as db:
+    with database.core.connect(path) as db:
         db.execute(_STATEMENTS["begin_read"])
         total = db.execute(_STATEMENTS["count_players"], (search, search)).fetchone()[0]
         rows = db.execute(_STATEMENTS["list_players"], (search, search, PAGE_SIZE, (page - 1) * PAGE_SIZE))
@@ -248,10 +249,10 @@ def _user_id(user_id):
 
 
 def player_detail(path, user_id):
-    from .player_database import mail_record
+    from .admin_player import mail_record
 
     _user_id(user_id)
-    with database.connect(path) as db:
+    with database.core.connect(path) as db:
         db.execute(_STATEMENTS["begin_read"])
         player = db.execute(_STATEMENTS["player"], (user_id,)).fetchone()
         if player is None:
@@ -274,7 +275,7 @@ def update_player(path, user_id, changes):
     _user_id(user_id)
     if not isinstance(changes, dict) or not changes or not set(changes) <= {"wallet", "items"}:
         raise ValueError("invalid player changes")
-    with database.connect(path) as db:
+    with database.core.connect(path) as db:
         db.execute(_STATEMENTS["begin_write"])
         with db:
             if db.execute(_STATEMENTS["player"], (user_id,)).fetchone() is None:
@@ -318,7 +319,7 @@ def update_player(path, user_id, changes):
 
 
 def stars(path):
-    with database.connect(path) as db:
+    with database.core.connect(path) as db:
         return [{"rarity_id": row[0], "star_level": row[1]}
                 for row in db.execute(_STATEMENTS["list_stars"])]
 
@@ -328,7 +329,7 @@ def update_star(path, rarity_id, star_level, expected):
             or type(star_level) is not int or not 1 <= star_level < 2 ** 31
             or (expected is not None and (type(expected) is not int or not 1 <= expected < 2 ** 31))):
         raise ValueError("invalid rarity or star level")
-    with database.connect(path) as db:
+    with database.core.connect(path) as db:
         db.execute(_STATEMENTS["begin_write"])
         with db:
             previous = db.execute(_STATEMENTS["select_star"], (rarity_id,)).fetchone()
@@ -363,7 +364,7 @@ def update_skill_text(path, identifier, kind, name, description, expected):
             or set(expected) != {"name", "description"}
             or any(ord(char) < 32 and char not in "\n\t" for char in name + description)):
         raise ValueError("invalid skill text")
-    with database.connect(path) as db:
+    with database.core.connect(path) as db:
         db.execute(_STATEMENTS["begin_write"])
         with db:
             records, indexes = definition_database.read_connection(db)
@@ -382,7 +383,7 @@ def update_skill_text(path, identifier, kind, name, description, expected):
 
 def mail_draft(path, user_id):
     _user_id(user_id)
-    with database.connect(path) as db:
+    with database.core.connect(path) as db:
         if db.execute(_STATEMENTS["player"], (user_id,)).fetchone() is None:
             raise LookupError("player not found")
         row = db.execute(_STATEMENTS["mail_draft"], (user_id,)).fetchone()
@@ -397,7 +398,7 @@ def update_mail_draft(path, user_id, draft, expected):
             or any(type(draft[key]) is not int or not 0 <= draft[key] < 2 ** 31 for key in ("money", "anitama"))
             or (expected is not None and (type(expected) is not int or not 1 <= expected < 2 ** 31))):
         raise ValueError("invalid mail draft")
-    with database.connect(path) as db:
+    with database.core.connect(path) as db:
         db.execute(_STATEMENTS["begin_write"])
         with db:
             if db.execute(_STATEMENTS["player"], (user_id,)).fetchone() is None:

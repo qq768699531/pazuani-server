@@ -3,6 +3,7 @@
 from dataclasses import dataclass
 
 import database
+import database.recovery
 import server_clock
 
 
@@ -35,7 +36,7 @@ class RecoveryConflict(Exception):
 
 
 def initialize(db):
-    database.initialize_recovery(db)
+    database.recovery.initialize_recovery(db)
 
 
 def _advance(value, anchor, maximum, interval, now):
@@ -62,7 +63,7 @@ def _validate_request(rules, resource, amount):
 def update(db, user_id, rules, *, resource=None, amount=0, now=None):
     """教程完成后读取或消耗本地资源；不作为客户端直接授权的扣款接口。"""
     _validate_request(rules, resource, amount)
-    with database.recovery_transaction(db) as transaction:
+    with database.recovery.recovery_transaction(db) as transaction:
         return update_in_transaction(transaction, user_id, rules, resource=resource, amount=amount, now=now)
 
 

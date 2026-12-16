@@ -1,14 +1,11 @@
 """Explicit tutorial selection and story mappings; no inferred original mapping."""
 
 import copy
-import json
-from pathlib import Path
 
-
+from database import definitions as definition_database
 STORY_FIELDS = frozenset((
     "top_event_id", "start_event_id", "end_event_id", "home_event_id", "area_id", "advPartId",
 ))
-DEFAULT_CATALOG = Path(__file__).with_name("tutorial_defaults.json")
 
 
 class StoryUnavailable(LookupError):
@@ -20,9 +17,15 @@ class StoryUnavailable(LookupError):
 
 
 def load(path, characters):
-    if not path:
-        return None
-    rows = json.loads(Path(path).read_text(encoding="utf-8"))
+    return parse(definition_database.read_tutorials(path), characters)
+
+
+def save(path, rows, characters):
+    parse(rows, characters)
+    definition_database.save_tutorials(path, rows)
+
+
+def parse(rows, characters):
     if not isinstance(rows, list) or len(rows) != 3:
         raise ValueError("tutorial catalog must define selections 0, 1, 2")
     catalog = {}

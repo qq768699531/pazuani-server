@@ -9,6 +9,7 @@ import account_handler
 import account_server
 import character_inventory
 import home_state
+import numeric_rules
 import recovery
 import service
 from . import test_character_inventory as inventory_tests
@@ -34,7 +35,11 @@ class MyPageDiagnosticsTests(unittest.TestCase):
         with (mock.patch.object(account_handler.wire_protocol, "decode_signed_form", return_value=payload),
               mock.patch.object(service, "supported_character", return_value=character),
               mock.patch.object(service, "response", return_value=b"response"),
-              mock.patch.object(account_server.database, "save_exists", return_value=save_exists),
+              mock.patch.object(account_server.database.player, "save_exists", return_value=save_exists),
+              mock.patch.object(numeric_rules, "load_commander_progression",
+                                return_value=numeric_rules.load_commander_progression()),
+              mock.patch.object(numeric_rules, "load_recovery_rules",
+                                return_value=numeric_rules.load_recovery_rules()),
               mock.patch.object(home_state, "mypage", side_effect=error, return_value=result)):
             capture = self.assertLogs(level="WARNING") if expect_warning else self.assertNoLogs(level="WARNING")
             with capture as logs:

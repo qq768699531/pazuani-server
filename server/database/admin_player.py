@@ -8,11 +8,13 @@ from datetime import datetime
 
 import commander_state
 import database
+import database.commander
+import database.core
 import numeric_rules
 import recovery
 import server_clock
 
-from .database import _STATEMENTS, _user_id
+from .admin_definitions import _STATEMENTS, _user_id
 
 
 _PREFERENCES = ("awake_picture", "rem_gacha", "rem_gacha_10", "rem_gacha_boss",
@@ -39,7 +41,7 @@ def _flag(value, label):
 def _sections(db, user_id):
     if db.execute(_STATEMENTS["player"], (user_id,)).fetchone() is None:
         raise LookupError("player not found")
-    transaction = database.CommanderTransaction(db)
+    transaction = database.commander.CommanderTransaction(db)
     home = transaction.home_settings(user_id)
     resources = transaction.read(user_id)
     experience = transaction.commander_experience(user_id)
@@ -64,7 +66,7 @@ def _sections(db, user_id):
 
 def player_state(path, user_id):
     _user_id(user_id)
-    with database.connect(path) as db:
+    with database.core.connect(path) as db:
         db.execute(_STATEMENTS["begin_read"])
         return _sections(db, user_id)
 
@@ -77,7 +79,7 @@ def update_section(path, user_id, section, changes, expected):
     if (not isinstance(section, str) or section not in fields or not isinstance(changes, dict) or not changes
             or not set(changes) <= fields[section] or not isinstance(expected, str)):
         raise ValueError("invalid player section changes")
-    with database.connect(path) as db:
+    with database.core.connect(path) as db:
         db.execute(_STATEMENTS["begin_write"])
         with db:
             current = _sections(db, user_id)[section]
@@ -86,7 +88,7 @@ def update_section(path, user_id, section, changes, expected):
             if current["revision"] != expected:
                 raise ValueError("player section changed since it was loaded")
             values = {**current["values"], **changes}
-            transaction = database.CommanderTransaction(db)
+            transaction = database.commander.CommanderTransaction(db)
             if section == "home":
                 if values["display_name"] is not None:
                     numeric_rules.validate_display_name(values["display_name"])
@@ -110,8 +112,8 @@ def update_section(path, user_id, section, changes, expected):
                 if not isinstance(text, str) or not re.fullmatch(r"0|[1-9][0-9]{0,4095}", text):
                     raise ValueError("invalid commander experience")
                 experience = int(text)
-                commander_rules = numeric_rules.load_commander_progression()
-                resource_rules = numeric_rules.load_recovery_rules()
+                commander_rules = numeric_rules.load_commander_progression(db)
+                resource_rules = numeric_rules.load_recovery_rules(db)
                 old_position = commander_state.position(transaction, user_id, commander_rules)
                 old_rules = commander_state.recovery_rules(old_position.level, resource_rules)
                 transaction.save_commander_experience(user_id, experience)
@@ -149,7 +151,7 @@ def update_mail(path, user_id, uid, changes, expected):
     if (not isinstance(uid, str) or not uid or not isinstance(changes, dict) or not changes
             or not set(changes) <= set(_MAIL) - {"claimed"} or not isinstance(expected, str)):
         raise ValueError("invalid mail changes")
-    with database.connect(path) as db:
+    with database.core.connect(path) as db:
         db.execute(_STATEMENTS["begin_write"])
         with db:
             previous = db.execute(_STATEMENTS["edit_mail"], (user_id, uid)).fetchone()
@@ -190,7 +192,7 @@ def _gacha_config(db):
 
 
 def gacha_config(path):
-    with database.connect(path) as db:
+    with database.core.connect(path) as db:
         return _gacha_config(db)
 
 
@@ -198,7 +200,7 @@ def update_gacha_config(path, changes, expected):
     if (not isinstance(changes, dict) or not changes
             or not set(changes) <= {"enabled", "title", "description", "max_inventory"}):
         raise ValueError("invalid local gacha changes")
-    with database.connect(path) as db:
+    with database.core.connect(path) as db:
         db.execute(_STATEMENTS["begin_write"])
         with db:
             current = _gacha_config(db)

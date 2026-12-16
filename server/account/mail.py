@@ -7,14 +7,13 @@
 """
 
 import database
-
-
+import database.mail
 PAGE_SIZE = 20
 MAX_INT = 2 ** 31 - 1
 
 
 def initialize(db):
-    database.initialize_mail_rewards(db)
+    database.mail.initialize_mail_rewards(db)
 
 
 def deliver(db, user_id, uid, subject, body, received_at, is_html, *, money=0, anitama=0):
@@ -25,7 +24,7 @@ def deliver(db, user_id, uid, subject, body, received_at, is_html, *, money=0, a
             or any(type(value) is not int or not 0 <= value <= MAX_INT
                    for value in (money, anitama))):
         raise ValueError("invalid mail delivery")
-    with database.mail_transaction(db, write=True) as transaction:
+    with database.mail.mail_transaction(db, write=True) as transaction:
         if not transaction.save_exists(user_id):
             return None
         existing = transaction.delivered_mail(user_id, uid)
@@ -57,7 +56,7 @@ def _claim(transaction, user_id, uid=None):
 
 
 def count(db, user_id):
-    with database.mail_transaction(db) as transaction:
+    with database.mail.mail_transaction(db) as transaction:
         row = transaction.unread_count(user_id)
         return None if row is None else {"notOpenNum": row[0]}
 
@@ -65,7 +64,7 @@ def count(db, user_id):
 def list_mail(db, user_id, page):
     if type(page) is not int or not 1 <= page < 2 ** 31:
         raise ValueError("invalid mail page")
-    with database.mail_transaction(db) as transaction:
+    with database.mail.mail_transaction(db) as transaction:
         if not transaction.save_exists(user_id):
             return None
         total, unread = transaction.mail_counts(user_id)
@@ -83,7 +82,7 @@ def list_mail(db, user_id, page):
 def open_mail(db, user_id, uid):
     if not isinstance(uid, str) or not uid:
         raise ValueError("invalid mail uid")
-    with database.mail_transaction(db, write=True) as transaction:
+    with database.mail.mail_transaction(db, write=True) as transaction:
         if not transaction.save_exists(user_id):
             return None
         row = transaction.mail_content(user_id, uid)
@@ -100,7 +99,7 @@ def open_mail(db, user_id, uid):
 
 
 def open_all(db, user_id):
-    with database.mail_transaction(db, write=True) as transaction:
+    with database.mail.mail_transaction(db, write=True) as transaction:
         if not transaction.save_exists(user_id):
             return None
         money, anitama = _claim(transaction, user_id)

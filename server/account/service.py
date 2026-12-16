@@ -7,11 +7,13 @@ from pathlib import Path
 
 import character_inventory
 import character_definitions
-import definition_database
+from database import definitions as definition_database
 import home_state
 import numeric_rules
 import tutorial_catalog
 import database
+import database.core
+import database.player
 import wire_protocol
 import tutorial_fixture
 
@@ -88,7 +90,7 @@ CHARACTER_LIST_PATH = "/~app03/v63000/request_chara_name_model_id_list.php"
 TEST_SESSION_ID = "pazuani-local-session-1"
 # 进度枚举及标题分支来自客户端；状态转换为测试规则。
 TUTORIAL_START = 0
-TUTORIAL_CLEAR = database.TUTORIAL_CLEAR
+TUTORIAL_CLEAR = database.core.TUTORIAL_CLEAR
 TITLE_FIRST_PLAY = 0
 TITLE_OPEN_HOME = 1
 TITLE_RESUME_TUTORIAL = 2
@@ -189,8 +191,10 @@ def load_character_catalog(path):
 
 
 def load_story_character(catalog_path=character_definitions.DEFAULT_CATALOG):
-    path = Path(__file__).with_name("story_characters") / "32000.json"
-    row = json.loads(path.read_text(encoding="utf-8"))
+    rows = definition_database.read_story_characters(catalog_path)
+    if len(rows) != 1:
+        raise ValueError("invalid story character definition")
+    row = rows[0]
     if (not isinstance(row, dict) or set(row) != {"id", "name", "model_id", "rarity"}
             or type(row["id"]) is not int or row["id"] != 32000
             or not isinstance(row["name"], str) or not row["name"].strip()
@@ -247,10 +251,10 @@ def tutorial_battle(db, payload, catalog=None):
                 for name in ("session_id", "user_id", "device_id"))
             or len(user_id.encode("utf-8")) > 256 or type(payload.get("cam_mode")) is not bool):
         raise ValueError("invalid tutorial battle request")
-    character_id = database.tutorial_character(db, user_id)
+    character_id = database.player.tutorial_character(db, user_id)
     if character_id is None:
         return None
-    character = character_definitions.stock_character(catalog, character_id)
+    character = character_definitions.stock_character(catalog, character_id, db=db)
     battle = tutorial_fixture.build_tutorial_battle(character_id)
     battle["friendChara"] = character
     slot = battle["battleSeq"]["battle_sequence"][0]["slot_array"][0]
@@ -266,13 +270,13 @@ def tutorial_character(db, payload):
                 for name in ("session_id", "user_id", "device_id"))
             or len(user_id.encode("utf-8")) > 256):
         raise ValueError("invalid tutorial home request")
-    return database.tutorial_character(db, user_id)
+    return database.player.tutorial_character(db, user_id)
 
 
-def tutorial_replay(payload, catalog, tutorials):
+def tutorial_replay(payload, catalog, tutorials, *, db=None):
     parse_user_id(payload)
     character_id = tutorial_catalog.character(tutorials, payload.get("select_chara_no"))
-    character = character_definitions.stock_character(catalog, character_id)
+    character = character_definitions.stock_character(catalog, character_id, db=db)
     return {"stockCharaList": [character], "firstTeamList": [character_id]}
 
 
@@ -282,14 +286,14 @@ def tutorial_story(db, payload, tutorials):
         raise ValueError("adv_part_id must be an integer")
     if type(payload.get("area_id")) is not int:
         raise ValueError("area_id must be an integer")
-    selection = database.starter_selection(db, user_id)
+    selection = database.player.starter_selection(db, user_id)
     if selection is None:
         raise LookupError("persisted tutorial starter selection unavailable")
     return tutorial_catalog.story(tutorials, selection, payload["adv_part_id"], payload["area_id"])
 
 
 def supported_character(db, payload):
-    return database.supported_character(db, parse_user_id(payload))
+    return database.player.supported_character(db, parse_user_id(payload))
 
 
 def prepare_starter_inventory(db, user_id, character_id, catalog, allow_defaults):
@@ -329,7 +333,7 @@ def character_setting_request(payload, catalog, *, update=False):
 
 def saved_items(db, payload):
     user_id = parse_user_id(payload)
-    rows = database.items(db, user_id)
+    rows = database.player.items(db, user_id)
     if rows is None:
         return None
     return {"user_items": [
@@ -346,7 +350,7 @@ def item_parameters(db, payload):
     item_id = payload.get("itm_id")
     if type(item_id) is not int or not -(2 ** 31) <= item_id < 2 ** 31:
         raise ValueError("invalid item identifier")
-    row = database.item_parameters(db, user_id, item_id)
+    row = database.player.item_parameters(db, user_id, item_id)
     if row is None:
         return None
     if row[0] is None:
@@ -366,7 +370,7 @@ def login_bonus(db, payload):
     mode = payload.get("rmode")
     if type(mode) is not int or mode not in (0, 1):
         raise ValueError("invalid test request")
-    if database.supported_character(db, user_id) is None:
+    if database.player.supported_character(db, user_id) is None:
         return None
     # 本地暂不发放奖励；模式 0 不触发奖励动画，模式 1 返回空白查看页。
     return {
@@ -379,7 +383,7 @@ def login_bonus(db, payload):
 
 
 def mail_count(db, payload):
-    count = database.unopened_mail_count(db, parse_user_id(payload))
+    count = database.player.unopened_mail_count(db, parse_user_id(payload))
     return {"notOpenNum": count} if count is not None else None
 
 
@@ -400,7 +404,7 @@ def record_tutorial_mission_battle(db, payload):
         raise ValueError("invalid mission battle enemies")
     data = {key: payload[key] for key in counters}
     data["defeat_enemy_array"] = enemies
-    return database.record_tutorial_mission_battle(
+    return database.player.record_tutorial_mission_battle(
         db, user_id, json.dumps(data, sort_keys=True, separators=(",", ":")))
 
 
@@ -426,7 +430,7 @@ def record_tutorial_story_played(db, payload):
                 for name in ("session_id", "user_id", "device_id"))
             or len(user_id.encode("utf-8")) > 256):
         raise ValueError("invalid tutorial request")
-    return database.record_story_played(db, user_id, payload["adv_part_id"],
+    return database.player.record_story_played(db, user_id, payload["adv_part_id"],
                                             payload["event_type"])
 
 
@@ -442,10 +446,6 @@ def save_request(db, path, payload, catalog=None, tutorials=None):
             raise ValueError("invalid save request")
         selection = character_id
         character_id = tutorial_catalog.character(tutorials, selection)
-        character = character_definitions.stock_character(catalog, character_id)
-        character_inventory.acquire_starter(
-            db, user_id, selection, character, numeric_rules.load_commander_progression(),
-            numeric_rules.load_economy_rewards(), numeric_rules.load_recovery_rules(),
-            numeric_rules.load_home_menu())
+        character_inventory.acquire_starter(db, user_id, selection, character_id, catalog)
         return {}
-    return {"result": 1 if database.save_exists(db, user_id) else 0}
+    return {"result": 1 if database.player.save_exists(db, user_id) else 0}

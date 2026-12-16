@@ -5,7 +5,7 @@ from pathlib import Path
 
 import character_definitions
 import character_detail
-import definition_database
+from database import definitions as definition_database
 import skill_definitions
 
 

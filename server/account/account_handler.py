@@ -21,6 +21,7 @@ import news
 import recovery
 import server_clock
 import database
+import database.core
 import service
 import tutorial_catalog
 import wire_protocol
@@ -163,7 +164,7 @@ class AccountHandler(BaseHTTPRequestHandler):
         if error is not None:
             details["exception"] = error_diagnostic(error, error.__traceback__)
             if isinstance(error, sqlite3.Error):
-                details["exception"]["sqlite"] = database.sqlite_diagnostic(error)
+                details["exception"]["sqlite"] = database.core.sqlite_diagnostic(error)
             if isinstance(error, tutorial_catalog.StoryUnavailable):
                 details["selection"] = error.selection
             if isinstance(error, (character_inventory.FormationUnavailable,

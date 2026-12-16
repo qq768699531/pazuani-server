@@ -2,20 +2,22 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from admin import database as admin_database
+from database import admin_definitions as admin_database
 import character_definitions
 import character_collection
 import character_inventory
 import database
-import definition_database
+import database.player
+from database import definitions as definition_database
+from . import fixtures
 
 
 class AdminDatabaseTests(unittest.TestCase):
     def setUp(self):
         self.directory = tempfile.TemporaryDirectory()
         self.addCleanup(self.directory.cleanup)
-        self.path = Path(self.directory.name) / "game.sqlite"
-        definition_database.initialize(self.path)
+        self.path = fixtures.two_databases(self.directory.name)
+        database.player.initialize_saves(self.path)
         character_inventory.initialize(self.path)
 
     def test_search_detail_and_edit_character(self):
@@ -87,8 +89,8 @@ class AdminDatabaseTests(unittest.TestCase):
         self.assertEqual(character_definitions.load(self.path)[1], reloaded[1])
 
     def test_collection_fields_preserve_identity_inventory_and_formation(self):
-        database.initialize_saves(self.path)
-        database.create_save(self.path, "player", 1)
+        database.player.initialize_saves(self.path)
+        database.player.create_save(self.path, "player", 1)
         character_inventory.initialize(self.path)
         before = character_definitions.load(self.path)
         character_inventory.initialize_starter_inventory(

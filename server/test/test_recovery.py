@@ -8,23 +8,24 @@ from unittest import mock
 
 import recovery
 import database
-
-
+import database.core
+import database.player
+import database.recovery
 class RecoveryTests(unittest.TestCase):
     def setUp(self):
         self.directory = tempfile.TemporaryDirectory()
         self.addCleanup(self.directory.cleanup)
         self.db = os.path.join(self.directory.name, "game.sqlite")
-        database.initialize_saves(self.db)
+        database.player.initialize_saves(self.db)
         recovery.initialize(self.db)
         self.rules = recovery.Rules(3, 10, 2, 20)
-        database.create_save(self.db, "a", 123)
-        database.mark_tutorial_complete(self.db, "a")
+        database.player.create_save(self.db, "a", 123)
+        database.player.mark_tutorial_complete(self.db, "a")
 
     def test_existing_tutorial_bp_is_migrated_without_inventing_elapsed_time(self):
-        database.create_save(self.db, "consumed", 123)
-        self.assertTrue(database.consume_tutorial_bp(self.db, "consumed"))
-        database.mark_tutorial_complete(self.db, "consumed")
+        database.player.create_save(self.db, "consumed", 123)
+        self.assertTrue(database.player.consume_tutorial_bp(self.db, "consumed"))
+        database.player.mark_tutorial_complete(self.db, "consumed")
         state = recovery.update(self.db, "consumed", self.rules, now=100)
         self.assertEqual((state["stamina"], state["bp"], state["bp_next"], state["bp_full"]),
                          (3, 0, 20, 40))
@@ -57,20 +58,20 @@ class RecoveryTests(unittest.TestCase):
         self.assertEqual(recovery.update(self.db, "a", self.rules, now=110)["stamina"], 1)
 
     def test_tutorial_and_missing_saves_are_not_initialized(self):
-        database.create_save(self.db, "pending", 123)
+        database.player.create_save(self.db, "pending", 123)
         self.assertIsNone(recovery.update(self.db, "pending", self.rules, now=100))
         self.assertIsNone(recovery.update(self.db, "missing", self.rules, now=100))
-        with database.recovery_transaction(self.db) as transaction:
+        with database.recovery.recovery_transaction(self.db) as transaction:
             self.assertIsNone(transaction.read("pending"))
             self.assertIsNone(transaction.read("missing"))
 
     def test_existing_formal_resources_recover_during_tutorial_without_refill(self):
-        database.create_save(self.db, "pending", 123)
-        with database.recovery_transaction(self.db) as transaction:
+        database.player.create_save(self.db, "pending", 123)
+        with database.recovery.recovery_transaction(self.db) as transaction:
             transaction.save("pending", 1, 100, 0, 100, (3, 10, 2, 20))
         state = recovery.update(self.db, "pending", self.rules, now=110)
         self.assertEqual((state["stamina"], state["bp"], state["bp_next"]), (2, 0, 10))
-        self.assertTrue(database.tutorial_pending(self.db, "pending"))
+        self.assertTrue(database.player.tutorial_pending(self.db, "pending"))
 
     def test_concurrent_consumption_is_atomic(self):
         def spend(_):
@@ -88,7 +89,7 @@ class RecoveryTests(unittest.TestCase):
         old = recovery.Rules(3, 10, 3, 20)
         new = recovery.Rules(5, 10, 3, 20)
         recovery.update(self.db, "a", old, resource="stamina", amount=2, now=100)
-        with database.recovery_transaction(self.db) as transaction:
+        with database.recovery.recovery_transaction(self.db) as transaction:
             recovery.increase_stamina_limit_in_transaction(transaction, "a", old, new, now=105)
             self.assertEqual(transaction.read("a")[:4], (1, 100, 1, 100))
             recovery.increase_stamina_limit_in_transaction(transaction, "a", old, new, now=105)
@@ -100,7 +101,7 @@ class RecoveryTests(unittest.TestCase):
         old = recovery.Rules(3, 10, 3, 20)
         new = recovery.Rules(4, 10, 3, 20)
         recovery.update(self.db, "a", old, now=100)
-        with database.recovery_transaction(self.db) as transaction:
+        with database.recovery.recovery_transaction(self.db) as transaction:
             recovery.increase_stamina_limit_in_transaction(transaction, "a", old, new, now=200)
         state = recovery.update(self.db, "a", new, now=200)
         self.assertEqual((state["stamina"], state["stamina_next"], state["bp_max"]), (3, 10, 3))
@@ -110,7 +111,7 @@ class RecoveryTests(unittest.TestCase):
         old = recovery.Rules(3, 10, 3, 20)
         new = recovery.Rules(5, 10, 3, 20)
         recovery.update(self.db, "a", old, resource="stamina", amount=2, now=100)
-        with database.recovery_transaction(self.db) as transaction:
+        with database.recovery.recovery_transaction(self.db) as transaction:
             recovery.increase_stamina_limit_in_transaction(transaction, "a", old, new, now=200)
         state = recovery.update(self.db, "a", new, now=200)
         self.assertEqual((state["stamina"], state["stamina_next"]), (3, 10))
@@ -121,11 +122,11 @@ class RecoveryTests(unittest.TestCase):
         new = recovery.Rules(4, 10, 3, 20)
         recovery.update(self.db, "a", old, resource="stamina", amount=1, now=100)
         with self.assertRaises(RuntimeError):
-            with database.recovery_transaction(self.db) as transaction:
+            with database.recovery.recovery_transaction(self.db) as transaction:
                 recovery.increase_stamina_limit_in_transaction(transaction, "a", old, new, now=105)
                 raise RuntimeError("abort level award")
         self.assertEqual(recovery.update(self.db, "a", old, now=105)["stamina"], 2)
-        with database.recovery_transaction(self.db) as transaction:
+        with database.recovery.recovery_transaction(self.db) as transaction:
             with self.assertRaises(ValueError):
                 recovery.increase_stamina_limit_in_transaction(
                     transaction, "a", old, recovery.Rules(4, 10, 2, 20), now=105)
@@ -137,26 +138,26 @@ class RecoveryTests(unittest.TestCase):
 
     def test_outer_transaction_controls_commit_and_rollback(self):
         recovery.update(self.db, "a", self.rules, now=100)
-        with database.connect(self.db) as connection:
+        with database.core.connect(self.db) as connection:
             connection.execute("CREATE TABLE battle_test (user_id TEXT NOT NULL)")
         with self.assertRaisesRegex(RuntimeError, "battle failed"):
-            with database.connect(self.db) as connection:
+            with database.core.connect(self.db) as connection:
                 connection.execute("BEGIN IMMEDIATE")
                 with connection:
-                    transaction = database.RecoveryTransaction(connection)
+                    transaction = database.recovery.RecoveryTransaction(connection)
                     state = recovery.update_in_transaction(
                         transaction, "a", self.rules, resource="bp", amount=1, now=110)
                     self.assertEqual(state["bp"], 0)
                     connection.execute("INSERT INTO battle_test VALUES (?)", ("a",))
                     raise RuntimeError("battle failed")
         self.assertEqual(recovery.update(self.db, "a", self.rules, now=110)["bp"], 1)
-        with database.connect(self.db) as connection:
+        with database.core.connect(self.db) as connection:
             self.assertEqual(connection.execute("SELECT COUNT(*) FROM battle_test").fetchone()[0], 0)
 
-        with database.connect(self.db) as connection:
+        with database.core.connect(self.db) as connection:
             connection.execute("BEGIN IMMEDIATE")
             with connection:
-                transaction = database.RecoveryTransaction(connection)
+                transaction = database.recovery.RecoveryTransaction(connection)
                 state = recovery.update_in_transaction(
                     transaction, "a", self.rules, resource="bp", amount=1, now=110)
                 self.assertEqual(state["bp"], 0)
@@ -165,12 +166,12 @@ class RecoveryTests(unittest.TestCase):
                     recovery.update_in_transaction(
                         transaction, "a", self.rules, resource="bp", amount=1, now=110)
         self.assertEqual(recovery.update(self.db, "a", self.rules, now=110)["bp"], 0)
-        with database.connect(self.db) as connection:
+        with database.core.connect(self.db) as connection:
             self.assertEqual(connection.execute("SELECT COUNT(*) FROM battle_test").fetchone()[0], 1)
 
     def test_clock_is_read_after_acquiring_the_write_lock(self):
         acquiring = Event()
-        transaction = database.recovery_transaction
+        transaction = database.recovery.recovery_transaction
 
         @contextmanager
         def observed_transaction(path):
@@ -179,7 +180,7 @@ class RecoveryTests(unittest.TestCase):
                 yield locked
 
         with (ThreadPoolExecutor(max_workers=1) as pool,
-              mock.patch.object(database, "recovery_transaction", side_effect=observed_transaction),
+              mock.patch.object(database.recovery, "recovery_transaction", side_effect=observed_transaction),
               mock.patch.object(recovery.server_clock, "unix_seconds", return_value=100) as clock):
             with transaction(self.db):
                 result = pool.submit(recovery.update, self.db, "a", self.rules)

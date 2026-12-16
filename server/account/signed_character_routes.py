@@ -7,6 +7,8 @@ import character_inventory
 import character_synthesis
 import character_synthesis_protocol
 import database
+import database.character
+import database.player
 import gacha
 import logging
 import service
@@ -18,7 +20,7 @@ def dispatch(self, payload):
                        service.CHARACTER_PAGE_PATH,
                        service.CHARACTER_MYPAGE_STOCK_PATH):
         user_id = service.parse_user_id(payload)
-        character_id = database.supported_character(self.server.db, user_id)
+        character_id = database.player.supported_character(self.server.db, user_id)
         if character_id is None:
             self.error_reason = "save_missing_or_tutorial_state_unsupported"
             self.respond(409, {"error": "save unavailable"})
@@ -43,7 +45,7 @@ def dispatch(self, payload):
                 self.respond(409, {"error": "save unavailable"})
                 return RESPONDED
             if self.path == service.CHARACTER_PAGE_PATH:
-                synthesis_rules = character_synthesis.load_rules()
+                synthesis_rules = character_synthesis.load_rules(self.server.db)
                 data.update({
                     "synCamData": {"enableFlag": False, "rate": 1.0, "last_second": 0},
                     "awakeRaccoonDog": synthesis_rules["awakening_materials"],
@@ -63,7 +65,7 @@ def dispatch(self, payload):
         data = character_synthesis.synthesize(self.server.db, user_id, target, materials, mode)
     elif self.path in (service.CHARACTER_STATUS_PATH, service.CHARACTER_DESCRIPTION_PATH):
         user_id = service.parse_user_id(payload)
-        character_id = database.supported_character(self.server.db, user_id)
+        character_id = database.player.supported_character(self.server.db, user_id)
         if character_id is None:
             self.error_reason = "save_missing_or_tutorial_state_unsupported"
             self.respond(409, {"error": "save unavailable"})
@@ -96,7 +98,7 @@ def dispatch(self, payload):
         update = self.path == service.CHARACTER_SETTING_UPDATE_PATH
         args = service.character_setting_request(payload, self.server.character_catalog, update=update)
         user_id = args[0]
-        if database.supported_character(self.server.db, user_id) is None:
+        if database.player.supported_character(self.server.db, user_id) is None:
             self.error_reason = "save_missing_or_tutorial_state_unsupported"
             self.respond(409, {"error": "save unavailable"})
             return RESPONDED
@@ -104,13 +106,13 @@ def dispatch(self, payload):
             self.respond(503, {"error": "character inventory test not enabled"})
             return RESPONDED
         if update:
-            if not database.update_character_settings(self.server.db, *args):
+            if not database.character.update_character_settings(self.server.db, *args):
                 self.error_reason = "starter_character_instance_unavailable"
                 self.respond(409, {"error": "starter character unavailable"})
                 return RESPONDED
             data = None
         else:
-            row = database.read_character_settings(self.server.db, *args)
+            row = database.character.read_character_settings(self.server.db, *args)
             if row is None or not row[1] or not row[2]:
                 self.error_reason = "starter_character_instance_unavailable"
                 self.respond(409, {"error": "starter character unavailable"})
@@ -125,7 +127,7 @@ def dispatch(self, payload):
             }
     elif self.path == service.CHARACTER_COLLECTION_PATH:
         user_id = service.parse_user_id(payload)
-        character_id = database.supported_character(self.server.db, user_id)
+        character_id = database.player.supported_character(self.server.db, user_id)
         if character_id is None:
             self.error_reason = "save_missing_or_tutorial_state_unsupported"
             self.respond(409, {"error": "save unavailable"})
@@ -141,7 +143,7 @@ def dispatch(self, payload):
         data = character_collection.from_stock(stock, self.server.character_catalog)
     elif self.path in (service.GACHA_PARAM_PATH, service.FRIEND_GACHA_PATH):
         user_id = service.parse_user_id(payload)
-        character_id = database.supported_character(self.server.db, user_id)
+        character_id = database.player.supported_character(self.server.db, user_id)
         if character_id is None:
             self.error_reason = "save_missing_or_tutorial_state_unsupported"
             self.respond(409, {"error": "save unavailable"})
@@ -182,7 +184,7 @@ def dispatch(self, payload):
         logging.warning("Gacha uses synthetic test rules")
     elif self.path == service.EQUIP_SAVE_PATH:
         user_id = service.parse_user_id(payload)
-        character_id = database.supported_character(self.server.db, user_id)
+        character_id = database.player.supported_character(self.server.db, user_id)
         if character_id is None:
             self.error_reason = "save_missing_or_tutorial_state_unsupported"
             self.respond(409, {"error": "save unavailable"})

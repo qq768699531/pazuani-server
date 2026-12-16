@@ -15,6 +15,8 @@ import account_handler
 import account_server
 import character_inventory as inventory
 import database
+import database.gacha
+import database.player
 import gacha
 import service
 import wire_protocol
@@ -83,16 +85,16 @@ class GachaTests(unittest.TestCase):
         self.assertEqual(inventory.count(self.db, "a"), {"num": 11})
 
     def test_unidentified_draws_are_recorded_but_not_deduplicated(self):
-        record = database.GachaTransaction.record_draw
-        with patch.object(database.GachaTransaction, "record_draw", autospec=True, side_effect=record) as recorded:
+        record = database.gacha.GachaTransaction.record_draw
+        with patch.object(database.gacha.GachaTransaction, "record_draw", autospec=True, side_effect=record) as recorded:
             first = gacha.draw(self.db, "a", 1)
             second = gacha.draw(self.db, "a", 1)
         self.assertNotEqual(first, second)
         self.assertEqual([call.args[2] for call in recorded.call_args_list], [None, None])
 
     def test_signed_handler_retries_without_opening_a_listener(self):
-        database.initialize_saves(self.db)
-        database.mark_tutorial_complete(self.db, "a")
+        database.player.initialize_saves(self.db)
+        database.player.mark_tutorial_complete(self.db, "a")
         config = (b"cipher", b"signature", 63000)
         handler = SimpleNamespace(
             server=SimpleNamespace(db=self.db, original_config=config,
@@ -174,14 +176,14 @@ class GachaTests(unittest.TestCase):
     def test_insert_failure_rolls_back_whole_batch(self):
         before = inventory.stock(self.db, "a")
         formation = inventory.equip_data(self.db, "a")
-        add_character = database.GachaTransaction.add_character
+        add_character = database.gacha.GachaTransaction.add_character
 
         def fail_fifth(transaction, user_id, character_id, serial_no, data):
             if serial_no == 5:
                 raise sqlite3.IntegrityError("rejected")
             return add_character(transaction, user_id, character_id, serial_no, data)
 
-        with patch.object(database.GachaTransaction, "add_character", fail_fifth):
+        with patch.object(database.gacha.GachaTransaction, "add_character", fail_fifth):
             with self.assertRaises(sqlite3.IntegrityError):
                 gacha.draw(self.db, "a", 10)
         self.assertEqual(inventory.stock(self.db, "a"), before)
@@ -189,7 +191,7 @@ class GachaTests(unittest.TestCase):
         self.assertEqual(inventory.stock(self.db, "b")["stock_array"], [self.starter])
 
     def test_request_record_failure_rolls_back_inventory(self):
-        with patch.object(database.GachaTransaction, "record_draw",
+        with patch.object(database.gacha.GachaTransaction, "record_draw",
                           side_effect=sqlite3.IntegrityError("rejected")):
             with self.assertRaises(sqlite3.IntegrityError):
                 gacha.draw(self.db, "a", 10, "request-1")
@@ -198,7 +200,7 @@ class GachaTests(unittest.TestCase):
     def test_invalid_starter_data_does_not_create_results(self):
         invalid = copy.deepcopy(self.starter)
         invalid["serial_no"] = 1
-        with patch.object(database.GachaTransaction, "first_owned_character",
+        with patch.object(database.gacha.GachaTransaction, "first_owned_character",
                           return_value=(0, json.dumps(invalid))):
             with self.assertRaises(ValueError):
                 gacha.draw(self.db, "a", 10)

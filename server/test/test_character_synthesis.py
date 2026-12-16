@@ -14,10 +14,12 @@ import character_definitions
 import character_inventory
 import character_synthesis
 import database
-import definition_database
+import database.character
+import database.wallet
+from database import definitions as definition_database
 import service
-from admin import database as admin
-from admin import inventory_database
+from database import admin_definitions as admin
+from database import admin_inventory as inventory_database
 from . import fixtures
 
 
@@ -25,16 +27,10 @@ class SynthesisTests(unittest.TestCase):
     def setUp(self):
         directory = tempfile.TemporaryDirectory()
         self.addCleanup(directory.cleanup)
-        self.path = Path(directory.name) / "game.sqlite"
-        self.rules_path = Path(directory.name) / "synthesis-rules.json"
-        self.rules_path.write_text(character_synthesis.RULES_PATH.read_text(encoding="utf-8"), encoding="utf-8")
-        patcher = mock.patch.object(character_synthesis, "RULES_PATH", self.rules_path)
-        patcher.start()
-        self.addCleanup(patcher.stop)
-        definition_database.initialize(self.path)
+        self.path = fixtures.two_databases(directory.name)
         fixtures.create_saves(self.path, [("one", 1), ("two", 1)])
         character_inventory.initialize(self.path)
-        database.initialize_wallets(self.path)
+        database.wallet.initialize_wallets(self.path)
         for user in ("one", "two"):
             fixtures.insert_wallet(self.path, user, 100000, 10)
         self.catalog = character_definitions.load(self.path)
@@ -51,12 +47,12 @@ class SynthesisTests(unittest.TestCase):
         }])
 
     def set_materials(self, materials):
-        rules = json.loads(self.rules_path.read_text(encoding="utf-8"))
+        rules = definition_database.read_rules(self.path, "character_synthesis_rules")
         rules["awakening_materials"] = materials
-        self.rules_path.write_text(json.dumps(rules), encoding="utf-8")
+        definition_database.save_rules(self.path, "character_synthesis_rules", rules)
 
     def set_target_rarity(self, rarity):
-        with database.character_inventory_transaction(self.path, write=True) as transaction:
+        with database.character.character_inventory_transaction(self.path, write=True) as transaction:
             for user in ("one", "two"):
                 for serial in range(3):
                     data = json.loads(transaction.synthesis_character(user, 1, serial))
@@ -91,7 +87,7 @@ class SynthesisTests(unittest.TestCase):
         self.change(1, isGraceSynthesis=True)
         with self.assertRaises(ValueError):
             character_synthesis.synthesize(self.path, "one", (1, 0), [(1, 1)], "grace")
-        self.assertEqual(database.read_wallet_balance(self.path, "one"), (100000, 10))
+        self.assertEqual(database.wallet.read_wallet_balance(self.path, "one"), (100000, 10))
         detail = admin.character_detail(self.path, 1)
         admin.update_characters(self.path, [{"id": 1, "expected": detail["revision"], "grace_max": 2}])
         result = character_synthesis.synthesize(self.path, "one", (1, 0), [(1, 1)], "grace")
@@ -111,7 +107,7 @@ class SynthesisTests(unittest.TestCase):
             with self.subTest(target=target, material=material), self.assertRaises((ValueError, LookupError)):
                 character_synthesis.synthesize(self.path, "one", target, material, "level")
         self.assertEqual(character_inventory.stock(self.path, "one", self.catalog), before)
-        self.assertEqual(database.read_wallet_balance(self.path, "one"), (0, 10))
+        self.assertEqual(database.wallet.read_wallet_balance(self.path, "one"), (0, 10))
 
     def test_concurrent_requests_cannot_consume_same_material_twice(self):
         def action(_):
@@ -122,7 +118,7 @@ class SynthesisTests(unittest.TestCase):
                 return "missing"
         with ThreadPoolExecutor(max_workers=2) as executor:
             self.assertEqual(sorted(executor.map(action, range(2))), ["missing", "ok"])
-        self.assertEqual(database.read_wallet_balance(self.path, "one"), (99900, 10))
+        self.assertEqual(database.wallet.read_wallet_balance(self.path, "one"), (99900, 10))
 
     def test_concurrent_grace_requests_cannot_exceed_capacity(self):
         detail = admin.character_detail(self.path, 1)
@@ -142,7 +138,7 @@ class SynthesisTests(unittest.TestCase):
         stock = character_inventory.stock(self.path, "one", self.catalog)["stock_array"]
         self.assertEqual(len(stock), 2)
         self.assertEqual(stock[0]["grace_num"], 1)
-        self.assertEqual(database.read_wallet_balance(self.path, "one"), (99900, 10))
+        self.assertEqual(database.wallet.read_wallet_balance(self.path, "one"), (99900, 10))
 
     def test_unconfigured_capability_preserves_existing_slots_without_opening_more(self):
         character = character_definitions.stock_character(self.catalog, 1, 0)
@@ -179,7 +175,7 @@ class SynthesisTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             character_synthesis.synthesize(self.path, "one", (1, 0), [(2, 7)], "awake")
         self.assertEqual(character_inventory.stock(self.path, "one", self.catalog), before)
-        self.assertEqual(database.read_wallet_balance(self.path, "one"), (100000, 10))
+        self.assertEqual(database.wallet.read_wallet_balance(self.path, "one"), (100000, 10))
         self.set_materials([{"chara_id": 2, "rarity": 2}])
         result = character_synthesis.synthesize(self.path, "one", (1, 0), [(2, 7)], "awake")
         self.assertEqual(result["new_param"]["awake_param"]["lv"], 1)
@@ -209,7 +205,7 @@ class SynthesisTests(unittest.TestCase):
         admin.update_characters(self.path, [{"id": 1, "expected": detail["revision"], "grace_max": 1}])
         with self.assertRaises(ValueError):
             character_synthesis.synthesize(self.path, "one", (1, 0), [(2, 7)], "grace")
-        self.assertEqual(database.read_wallet_balance(self.path, "one"), (100000, 10))
+        self.assertEqual(database.wallet.read_wallet_balance(self.path, "one"), (100000, 10))
         self.assertEqual(len(inventory_database.instances(self.path, "one")["instances"]), 4)
 
     def test_dedicated_material_matches_only_its_target(self):
@@ -226,7 +222,7 @@ class SynthesisTests(unittest.TestCase):
     def test_duplicate_material_definitions_are_rejected(self):
         self.set_materials([{"chara_id": 2, "rarity": 1}, {"chara_id": 2, "rarity": 2}])
         with self.assertRaises(ValueError):
-            character_synthesis.load_rules()
+            character_synthesis.load_rules(self.path)
 
     def test_dedicated_material_respects_client_rarity_limit(self):
         target = {"char_id": 1, "param": {"rarity_id": 10099}}

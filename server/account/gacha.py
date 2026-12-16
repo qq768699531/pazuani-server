@@ -6,8 +6,7 @@ import re
 import character_inventory
 import character_definitions
 import database
-
-
+import database.gacha
 MAX_INVENTORY = character_inventory.MAX_INT
 
 
@@ -16,7 +15,7 @@ class RequestConflict(Exception):
 
 
 def initialize(db):
-    database.initialize_gacha(db)
+    database.gacha.initialize_gacha(db)
 
 
 def parameters(db):
@@ -26,7 +25,7 @@ def parameters(db):
         "defCost": 1, "nowCost": 1, "campaignTimer": 0,
         "pictureName": "", "start_date": 0, "end_date": 0, "numExec": 1,
     }
-    config = database.gacha_config(db)
+    config = database.gacha.gacha_config(db)
     if config is None:
         raise LookupError("local gacha configuration unavailable")
     friend = {
@@ -55,7 +54,7 @@ def draw(db, user_id, count, request_id=None, *, catalog=None):
                                    or not re.fullmatch(r"[A-Za-z0-9_-]{1,128}", request_id)):
         raise ValueError("invalid local request id")
 
-    with database.gacha_transaction(db) as transaction:
+    with database.gacha.gacha_transaction(db) as transaction:
         if request_id is not None:
             previous = transaction.previous_draw(user_id, request_id)
             if previous is not None:
@@ -90,7 +89,8 @@ def draw(db, user_id, count, request_id=None, *, catalog=None):
 
         results = []
         for serial_no in range(last_serial + 1, last_serial + count + 1):
-            character = character_definitions.stock_character(catalog, char_id, serial_no) if catalog else {
+            character = character_definitions.stock_character(
+                catalog, char_id, serial_no, db=transaction.definition_connection()) if catalog else {
                 "char_id": char_id, "serial_no": serial_no, "lv": 1, "exp": 0,
                 "param": original["param"], "awake_param": {}, "grace": [], "skill": [],
                 "new_flag": True,

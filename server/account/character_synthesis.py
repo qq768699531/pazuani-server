@@ -3,20 +3,19 @@
 import copy
 import json
 import struct
-from pathlib import Path
-
 import character_inventory
 import database
+import database.character
+from database import definitions as definition_database
 import numeric_rules
 
 
-RULES_PATH = Path(__file__).with_name("character_synthesis_rules.json")
 MAX_INT = 2 ** 31 - 1
 
 
-def load_rules():
-    with RULES_PATH.open(encoding="utf-8") as file:
-        rules = json.load(file, object_pairs_hook=numeric_rules._unique_object)
+def load_rules(path=None):
+    rules = definition_database.read_rules(path or definition_database.DEFAULT_PATH,
+                                           "character_synthesis_rules")
     integer_fields = ("material_base_experience", "material_experience_rate",
                       "powerup_money_per_material", "powerup_level_cost_rate",
                       "awakening_max_level", "awakening_attribute_per_level")
@@ -80,11 +79,11 @@ def _material_exp(material, target, rules):
     return value
 
 
-def level_data(catalog):
+def level_data(catalog, path=None):
     if not catalog:
         raise LookupError("character catalog unavailable")
-    rules = load_rules()
-    progression = numeric_rules.load_character_progression()
+    rules = load_rules(path)
+    progression = numeric_rules.load_character_progression(path)
     maximum = max(character["param"]["em_maxlv"] for character in catalog.values())
     if type(maximum) is not int or not 1 <= maximum <= 10000:
         raise ValueError("invalid maximum character level")
@@ -104,9 +103,9 @@ def level_data(catalog):
 def synthesize(path, user_id, target_id, material_ids, mode):
     if mode not in ("level", "awake", "grace"):
         raise ValueError("invalid synthesis mode")
-    rules = load_rules()
-    progression = numeric_rules.load_character_progression()
-    with database.character_inventory_transaction(path, write=True) as transaction:
+    with database.character.character_inventory_transaction(path, write=True) as transaction:
+        rules = load_rules(transaction.definition_connection())
+        progression = numeric_rules.load_character_progression(transaction.definition_connection())
         if not transaction.save_exists(user_id):
             raise LookupError("player save unavailable")
         target = _read_character(transaction, user_id, target_id)

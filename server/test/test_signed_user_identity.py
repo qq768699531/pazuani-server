@@ -11,6 +11,7 @@ from unittest import mock
 import account_handler
 import account_server
 import database
+import database.player
 import service
 import wire_protocol
 
@@ -19,9 +20,9 @@ class SignedUserIdentityTests(unittest.TestCase):
     def test_signed_user_id_is_the_save_key_without_device_mapping(self):
         with tempfile.TemporaryDirectory() as directory:
             db = os.path.join(directory, "test.sqlite")
-            database.initialize_saves(db)
-            database.create_save(db, "alice", 42)
-            database.create_save(db, "001", 42)
+            database.player.initialize_saves(db)
+            database.player.create_save(db, "alice", 42)
+            database.player.create_save(db, "001", 42)
             handler = object.__new__(account_handler.AccountHandler)
             cipher, signature = b"cipher", b"signature"
             handler.server = SimpleNamespace(
@@ -71,5 +72,5 @@ class SignedUserIdentityTests(unittest.TestCase):
             with (mock.patch.object(account_server, "signed_protocol_address", return_value=True),
                   mock.patch.object(account_server.ThreadingHTTPServer, "__init__", return_value=None)):
                 account_server.AccountServer(("127.0.0.1", 53164), db, signed_protocol_enabled=True)
-            database.create_save(db, "signed-user", 42)
-            self.assertTrue(database.save_exists(db, "signed-user"))
+            database.player.create_save(db, "signed-user", 42)
+            self.assertTrue(database.player.save_exists(db, "signed-user"))

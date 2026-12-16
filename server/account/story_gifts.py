@@ -2,9 +2,9 @@
 
 import hashlib
 import json
-from pathlib import Path
-
 import database
+import database.inventory
+from database import definitions as definition_database
 import server_clock
 
 
@@ -21,9 +21,15 @@ class ItemConflict(Exception):
 
 
 def load_catalog(path):
-    if not path:
-        return {}
-    entries = json.loads(Path(path).read_text(encoding="utf-8"))
+    return parse_catalog(definition_database.read_story_gifts(path))
+
+
+def save_catalog(path, entries):
+    parse_catalog(entries)
+    definition_database.save_story_gifts(path, entries)
+
+
+def parse_catalog(entries):
     if not isinstance(entries, list):
         raise ValueError("invalid story gift catalog")
     result = {}
@@ -43,7 +49,7 @@ def load_catalog(path):
 
 
 def initialize(db):
-    database.initialize_story_gifts(db)
+    database.inventory.initialize_story_gifts(db)
 
 
 def _response(transaction, user_id, gift, claimed):
@@ -68,7 +74,7 @@ def _gift_hash(gift):
 
 
 def list_gifts(db, user_id, adv_part_id, event_type, catalog):
-    with database.inventory_transaction(db, snapshot=True) as transaction:
+    with database.inventory.inventory_transaction(db, snapshot=True) as transaction:
         if not transaction.save_exists(user_id):
             return None
         rows = transaction.story_gift_claims(user_id, adv_part_id, event_type)
@@ -84,7 +90,7 @@ def list_gifts(db, user_id, adv_part_id, event_type, catalog):
 
 def claim(db, user_id, adv_part_id, event_type, gift_id, catalog):
     gift = catalog.get((adv_part_id, event_type, gift_id))
-    with database.inventory_transaction(db, write=True) as transaction:
+    with database.inventory.inventory_transaction(db, write=True) as transaction:
         if not transaction.save_exists(user_id):
             return None
         if gift is None:

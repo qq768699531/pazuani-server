@@ -4,9 +4,11 @@ import copy
 import json
 
 import character_definitions
+import numeric_rules
 import character_detail
 import commander_state
 import database
+import database.character
 import recovery
 
 
@@ -19,7 +21,7 @@ class InventoryConflict(LookupError):
 
 
 def initialize(db):
-    database.initialize_character_inventory(db)
+    database.character.initialize_character_inventory(db)
 
 
 def _integer(value):
@@ -27,7 +29,7 @@ def _integer(value):
 
 
 def starter_inventory_initialized(db, user_id):
-    with database.character_inventory_transaction(db) as transaction:
+    with database.character.character_inventory_transaction(db) as transaction:
         return transaction.starter_inventory_initialized(user_id)
 
 
@@ -80,7 +82,7 @@ def _encode_character(character):
 def grant(db, user_id, character):
     """仅供服务内部授予已经准备好的实例，不提供客户端授予接口。"""
     data = _encode_character(character)
-    with database.character_inventory_transaction(db, write=True) as transaction:
+    with database.character.character_inventory_transaction(db, write=True) as transaction:
         if not transaction.save_exists(user_id):
             return None
         transaction.add_character(user_id, character["char_id"], character["serial_no"], data)
@@ -88,13 +90,18 @@ def grant(db, user_id, character):
         return True
 
 
-def acquire_starter(db, user_id, selection, character, commander_rules, initial_wallet,
-                    resource_rules, home_rules):
+def acquire_starter(db, user_id, selection, character_id, catalog):
     """Create the save and acquire only its selected starter in one transaction."""
     if type(selection) is not int or selection not in (0, 1, 2):
         raise ValueError("invalid tutorial selection")
-    data = _encode_character(character)
-    with database.character_inventory_transaction(db, write=True) as transaction:
+    with database.character.character_inventory_transaction(db, write=True) as transaction:
+        definitions = transaction.definition_connection()
+        character = character_definitions.stock_character(catalog, character_id, db=definitions)
+        commander_rules = numeric_rules.load_commander_progression(definitions)
+        initial_wallet = numeric_rules.load_economy_rewards(definitions)
+        resource_rules = numeric_rules.load_recovery_rules(definitions)
+        home_rules = numeric_rules.load_home_menu(definitions)
+        data = _encode_character(character)
         if transaction.save_exists(user_id):
             if (transaction.starter_selection(user_id) != selection
                     or transaction.starter_character(user_id)[0] != character["char_id"]
@@ -119,7 +126,7 @@ def acquire_starter(db, user_id, selection, character, commander_rules, initial_
 def initialize_starter_inventory(db, user_id, character):
     """由已有存档及模拟教程角色初始化，不覆盖现有库存或编队。"""
     data = _encode_character(character)
-    with database.character_inventory_transaction(db, write=True, auto_commit=True) as transaction:
+    with database.character.character_inventory_transaction(db, write=True, auto_commit=True) as transaction:
         row = transaction.starter_character(user_id)
         if row is None:
             return None
@@ -135,7 +142,7 @@ def initialize_starter_inventory(db, user_id, character):
 
 
 def stock(db, user_id, catalog=None, *, response_key="stock_array"):
-    with database.character_inventory_transaction(db, snapshot=True) as transaction:
+    with database.character.character_inventory_transaction(db, snapshot=True) as transaction:
         if not transaction.save_exists(user_id):
             return None
         rows = transaction.character_stock(user_id)
@@ -157,7 +164,7 @@ def mypage_stock(db, user_id, catalog=None):
 
 
 def count(db, user_id):
-    with database.character_inventory_transaction(db) as transaction:
+    with database.character.character_inventory_transaction(db) as transaction:
         if not transaction.save_exists(user_id):
             return None
         return {"num": transaction.character_count(user_id)}
@@ -200,7 +207,7 @@ def project_grace_capability(character, maximum):
 
 
 def save_formation(db, user_id, equip_tbl_id, tables):
-    with database.character_inventory_transaction(db, write=True) as transaction:
+    with database.character.character_inventory_transaction(db, write=True) as transaction:
         result = save_formation_in_transaction(transaction, user_id, equip_tbl_id, tables)
         if result:
             transaction.commit()
@@ -332,7 +339,7 @@ def _project_character(character, char_id, serial_no, catalog, selected, table_i
 
 
 def equip_data(db, user_id, catalog=None):
-    with database.character_inventory_transaction(db, snapshot=True) as transaction:
+    with database.character.character_inventory_transaction(db, snapshot=True) as transaction:
         if not transaction.save_exists(user_id):
             return None
         selected = transaction.selected_formation(user_id)

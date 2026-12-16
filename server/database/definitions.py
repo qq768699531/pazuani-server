@@ -1,6 +1,7 @@
 """Semantic access to character, skill and star definitions."""
 
 import json
+import math
 import os
 import shutil
 import sqlite3
@@ -8,10 +9,12 @@ import tempfile
 from contextlib import closing
 from pathlib import Path
 
+from database.paths import DatabasePaths
 
-DEFAULT_PATH = Path(__file__).with_name("definition_bootstrap_v3.sqlite")
+
+DEFAULT_PATH = Path(__file__).with_name("definition_bootstrap_v4.sqlite")
 APPLICATION_ID = 1348092994
-SCHEMA_VERSION = 3
+SCHEMA_VERSION = 4
 
 
 def _statements():
@@ -36,9 +39,19 @@ def _statements():
 
 
 _SQL = _statements()
+_RULE_TABLES = frozenset(("commander_progression_rules", "character_progression_rules",
+                          "character_synthesis_rules", "character_initial_values", "recovery_rules",
+                          "economy_rules", "boss_combat_rules", "home_menu_rules"))
+_REQUIRED_TABLES = _RULE_TABLES | frozenset((
+    "characters", "character_parameters", "skills", "skill_effects", "specials", "special_effects",
+    "stars", "skill_types", "special_types", "character_special_overrides",
+    "character_grace_capabilities", "story_characters", "tutorial_selections", "tutorial_stories",
+    "story_gift_definitions", "gacha_config"))
 
 
 def _uri(path, mode):
+    if isinstance(path, DatabasePaths):
+        path = path.definitions
     return Path(path).resolve(strict=True).as_uri() + "?mode=" + mode
 
 
@@ -53,9 +66,13 @@ def _validate_database(path):
             raise ValueError(f"unrecognized definition database: {path}")
         if db.execute(_SQL["integrity_check"]).fetchall() != [("ok",)]:
             raise ValueError(f"invalid definition database: {path}")
+        if not _REQUIRED_TABLES <= {row[0] for row in db.execute(_SQL["table_names"])}:
+            raise ValueError(f"incomplete definition database: {path}")
 
 
 def initialize(path, template=DEFAULT_PATH):
+    if isinstance(path, DatabasePaths):
+        path = path.definitions
     path = Path(path)
     if path.exists():
         _validate_database(path)
@@ -129,6 +146,175 @@ def read(path):
 def has_model(path, model_id):
     with closing(_connect_readonly(path)) as db:
         return db.execute(_SQL["has_model"], (model_id,)).fetchone() is not None
+
+
+def read_story_characters(path):
+    with closing(_connect_readonly(path)) as db:
+        return [dict(zip(("id", "name", "model_id", "rarity"), row))
+                for row in db.execute(_SQL["select_story_characters"])]
+
+
+def save_story_character(path, row):
+    if (not isinstance(row, dict) or set(row) != {"id", "name", "model_id", "rarity"}
+            or type(row["id"]) is not int or row["id"] != 32000
+            or not isinstance(row["name"], str) or not row["name"].strip()
+            or type(row["model_id"]) is not int
+            or type(row["rarity"]) is not int or not 0 <= row["rarity"] < 2 ** 31):
+        raise ValueError("invalid story character definition")
+    with closing(sqlite3.connect(_uri(path, "rw"), uri=True)) as db:
+        db.execute(_SQL["begin_write"])
+        with db:
+            if db.execute(_SQL["has_model"], (row["model_id"],)).fetchone() is None:
+                raise ValueError("invalid story character definition")
+            db.execute(_SQL["upsert_story_character"],
+                       (row["id"], row["name"], row["model_id"], row["rarity"]))
+
+
+def read_tutorials(path):
+    with closing(_connect_readonly(path)) as db:
+        db.execute(_SQL["begin_read"])
+        rows = [{"selection": selection, "character_id": character_id, "stories": []}
+                for selection, character_id in db.execute(_SQL["select_tutorial_selections"])]
+        by_selection = {row["selection"]: row for row in rows}
+        for selection, adv, area, top, start, end, home in db.execute(_SQL["select_tutorial_stories"]):
+            if selection not in by_selection:
+                raise ValueError("orphan tutorial story")
+            by_selection[selection]["stories"].append({
+                "adv_part_id": adv, "area_id": area,
+                "response": {"top_event_id": top, "start_event_id": start, "end_event_id": end,
+                             "home_event_id": home, "area_id": area, "advPartId": adv}})
+        return rows
+
+
+def save_tutorials(path, rows):
+    with closing(sqlite3.connect(_uri(path, "rw"), uri=True)) as db:
+        db.execute(_SQL["begin_write"])
+        with db:
+            db.execute(_SQL["clear_tutorial_stories"])
+            db.execute(_SQL["clear_tutorial_selections"])
+            for row in rows:
+                db.execute(_SQL["insert_tutorial_selection"], (row["selection"], row["character_id"]))
+                for story in row["stories"]:
+                    response = story["response"]
+                    db.execute(_SQL["insert_tutorial_story"], (
+                        row["selection"], story["adv_part_id"], story["area_id"],
+                        response["top_event_id"], response["start_event_id"],
+                        response["end_event_id"], response["home_event_id"]))
+
+
+_STORY_GIFT_FIELDS = ("adv_part_id", "event_type", "id", "evolveitem_id", "evolveitem_num",
+                      "evolveitem_icon", "ctgry_id", "price", "anitama", "title", "msg",
+                      "evolveitem_name", "evolveitem_message")
+
+
+def read_story_gifts(path):
+    with closing(_connect_readonly(path)) as db:
+        return [dict(zip(_STORY_GIFT_FIELDS, row)) for row in db.execute(_SQL["select_story_gift_definitions"])]
+
+
+def save_story_gifts(path, rows):
+    with closing(sqlite3.connect(_uri(path, "rw"), uri=True)) as db:
+        db.execute(_SQL["begin_write"])
+        with db:
+            db.execute(_SQL["clear_story_gift_definitions"])
+            db.executemany(_SQL["insert_story_gift_definition"],
+                           (tuple(row[field] for field in _STORY_GIFT_FIELDS) for row in rows))
+
+
+def _rule_rows(value, path=""):
+    if isinstance(value, dict):
+        yield path, "object", None
+        for key, child in value.items():
+            if not isinstance(key, str):
+                raise ValueError("rule keys must be strings")
+            segment = key.replace("~", "~0").replace("/", "~1")
+            yield from _rule_rows(child, path + "/" + segment)
+    elif isinstance(value, list):
+        yield path, "array", None
+        for index, child in enumerate(value):
+            yield from _rule_rows(child, path + "/" + str(index))
+    elif type(value) is bool:
+        yield path, "boolean", int(value)
+    elif type(value) is int and -(2 ** 63) <= value < 2 ** 63:
+        yield path, "integer", value
+    elif type(value) is float and math.isfinite(value):
+        yield path, "real", value
+    elif isinstance(value, str):
+        yield path, "text", value
+    elif value is None:
+        yield path, "null", None
+    else:
+        raise ValueError("unsupported rule value")
+
+
+def _decode_rule_rows(rows):
+    entries = {}
+    for path, kind, value in rows:
+        if not isinstance(path, str) or (path and not path.startswith("/")):
+            raise ValueError("invalid rule path")
+        segments = []
+        for segment in path.split("/")[1:]:
+            decoded = segment.replace("~1", "/").replace("~0", "~")
+            if decoded.replace("~", "~0").replace("/", "~1") != segment:
+                raise ValueError("invalid rule path")
+            segments.append(decoded)
+        key = tuple(segments)
+        if key in entries:
+            raise ValueError("duplicate rule path")
+        entries[key] = (kind, value)
+    if () not in entries:
+        raise ValueError("missing rule root")
+    children = {}
+    for key in entries:
+        if key:
+            if key[:-1] not in entries:
+                raise ValueError("orphan rule path")
+            children.setdefault(key[:-1], []).append(key[-1])
+
+    def build(key):
+        kind, value = entries[key]
+        names = children.get(key, [])
+        if kind == "object" and value is None:
+            return {name: build(key + (name,)) for name in names}
+        if kind == "array" and value is None:
+            if sorted(names, key=lambda x: (len(x), x)) != [str(i) for i in range(len(names))]:
+                raise ValueError("invalid rule array")
+            return [build(key + (str(i),)) for i in range(len(names))]
+        if names:
+            raise ValueError("scalar rule has children")
+        if kind == "boolean" and type(value) is int and value in (0, 1):
+            return bool(value)
+        if kind == "integer" and type(value) is int:
+            return value
+        if kind == "real" and type(value) is float and math.isfinite(value):
+            return value
+        if kind == "text" and isinstance(value, str):
+            return value
+        if kind == "null" and value is None:
+            return None
+        raise ValueError("invalid rule value")
+
+    return build(())
+
+
+def read_rules(path, domain):
+    if domain not in _RULE_TABLES:
+        raise ValueError("unknown rule domain")
+    if isinstance(path, sqlite3.Connection):
+        return _decode_rule_rows(path.execute(_SQL["select_" + domain]))
+    with closing(_connect_readonly(path)) as db:
+        return _decode_rule_rows(db.execute(_SQL["select_" + domain]))
+
+
+def save_rules(path, domain, value):
+    if domain not in _RULE_TABLES:
+        raise ValueError("unknown rule domain")
+    rows = list(_rule_rows(value))
+    with closing(sqlite3.connect(_uri(path, "rw"), uri=True)) as db:
+        db.execute(_SQL["begin_write"])
+        with db:
+            db.execute(_SQL["clear_" + domain])
+            db.executemany(_SQL["insert_" + domain], rows)
 
 
 def read_indexes(path=DEFAULT_PATH):
@@ -242,8 +428,11 @@ def create(path, records, indexes):
             db.execute(_SQL["set_schema_version"])
             for name in ("characters", "character_parameters", "skills", "skill_effects",
                          "specials", "special_effects", "stars", "skill_types", "special_types",
-                         "character_special_overrides", "admin_mail_drafts"):
+                         "character_special_overrides", "character_grace_capabilities", "story_characters",
+                         "tutorial_selections", "tutorial_stories", "story_gift_definitions", "gacha_config",
+                         *_RULE_TABLES):
                 db.execute(_SQL["create_" + name])
+            db.execute(_SQL["initialize_gacha_config_default"])
             db.executemany(_SQL["insert_character"], (
                 (r["id"], r["name"], r["model_id"], r["rarity"], r["awake_model_id"],
                  collection[r["id"]]["collection_no"], int(collection[r["id"]].get("visible", True)))

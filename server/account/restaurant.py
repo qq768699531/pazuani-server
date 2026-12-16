@@ -1,6 +1,7 @@
 """本地餐厅状态；初始空腹、不衰减及不开启活动均为自建规则。"""
 
 import database
+import database.restaurant
 import server_clock
 
 
@@ -35,7 +36,7 @@ def _require_sample_rules(allow_sample_defaults):
 
 def details(db, user_id, character_catalog, *, allow_sample_defaults=False):
     _require_sample_rules(allow_sample_defaults)
-    with database.restaurant_transaction(db) as transaction:
+    with database.restaurant.restaurant_transaction(db) as transaction:
         row = transaction.restaurant_details(user_id)
         if row is None:
             return None
@@ -62,7 +63,7 @@ def give(db, user_id, osyokuji_type, *, allow_sample_defaults=False):
     _require_sample_rules(allow_sample_defaults)
     if type(osyokuji_type) is not int or not 0 <= osyokuji_type <= 4:
         raise ValueError("invalid restaurant meal")
-    with database.restaurant_transaction(db, write=True) as transaction:
+    with database.restaurant.restaurant_transaction(db, write=True) as transaction:
         row = transaction.restaurant_fullness(user_id)
         if row is None:
             return None
@@ -82,7 +83,7 @@ def give(db, user_id, osyokuji_type, *, allow_sample_defaults=False):
 
 
 def initialize(db):
-    database.initialize_restaurant(db)
+    database.restaurant.initialize_restaurant(db)
 
 
 def _server_date(now):
@@ -96,7 +97,7 @@ def home(db, user_id, is_realtime_countdown_end, *, now=None):
     if type(is_realtime_countdown_end) is not bool:
         raise ValueError("invalid restaurant countdown flag")
     server_date = _server_date(now)
-    with database.restaurant_transaction(db, write=True) as transaction:
+    with database.restaurant.restaurant_transaction(db, write=True) as transaction:
         if not transaction.save_exists(user_id):
             return None
         rate = transaction.record_restaurant_home(user_id, server_date, int(is_realtime_countdown_end))
@@ -112,7 +113,7 @@ def home(db, user_id, is_realtime_countdown_end, *, now=None):
 
 def exit_restaurant(db, user_id, *, now=None):
     server_date = _server_date(now)
-    with database.restaurant_transaction(db, write=True) as transaction:
+    with database.restaurant.restaurant_transaction(db, write=True) as transaction:
         if not transaction.save_exists(user_id):
             return None
         transaction.record_restaurant_exit(user_id, server_date)

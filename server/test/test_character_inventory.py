@@ -10,6 +10,7 @@ from unittest import mock
 
 import character_inventory as inventory
 import database
+import database.character
 import character_collection
 import tutorial_fixture
 from . import fixtures
@@ -24,7 +25,7 @@ def formation_equipment(character):
         (7, 0, None, None, None),
         (7, 4, 41, 9, json.dumps(character)),
     ]
-    with mock.patch.object(database, "character_inventory_transaction") as context:
+    with mock.patch.object(database.character, "character_inventory_transaction") as context:
         context.return_value.__enter__.return_value = transaction
         return inventory.equip_data(mock.sentinel.db, "private-user")
 
@@ -51,7 +52,7 @@ class FormationValidationTests(unittest.TestCase):
                     else:
                         parent[key] = value
                     before = copy.deepcopy(character)
-                    with mock.patch.object(database, "character_inventory_transaction") as context:
+                    with mock.patch.object(database.character, "character_inventory_transaction") as context:
                         with self.assertRaisesRegex(ValueError, "invalid character instance"):
                             inventory.grant(mock.sentinel.db, "private-user", character)
                         context.assert_not_called()
@@ -325,14 +326,14 @@ class CharacterInventoryTests(unittest.TestCase):
         one = {"id": 7, "sn": 1}
         inventory.save_formation(self.db, "a", 0, [self.table(0, one), self.table(1, one)])
         before = inventory.equip_data(self.db, "a")
-        replace = database.CharacterInventoryTransaction.replace_formation
+        replace = database.character.CharacterInventoryTransaction.replace_formation
 
         def fail_second(transaction, user_id, table_id, slots):
             if table_id == 1:
                 raise sqlite3.IntegrityError("rejected")
             return replace(transaction, user_id, table_id, slots)
 
-        with mock.patch.object(database.CharacterInventoryTransaction, "replace_formation", fail_second):
+        with mock.patch.object(database.character.CharacterInventoryTransaction, "replace_formation", fail_second):
             with self.assertRaises(sqlite3.IntegrityError):
                 inventory.save_formation(self.db, "a", 0, [self.table(0, None), self.table(1, None)])
         self.assertEqual(inventory.equip_data(self.db, "a"), before)

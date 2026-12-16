@@ -5,6 +5,8 @@ import unittest
 from concurrent.futures import ThreadPoolExecutor
 from unittest import mock
 import database
+import database.inventory
+import database.mail
 import mail
 import wallet
 from . import fixtures
@@ -81,7 +83,7 @@ class MailTests(unittest.TestCase):
             transaction.mark_mail_opened(user_id, "one")
             raise sqlite3.IntegrityError("rejected")
 
-        with mock.patch.object(database.MailTransaction, "mark_all_mail_opened", fail_second):
+        with mock.patch.object(database.mail.MailTransaction, "mark_all_mail_opened", fail_second):
             with self.assertRaises(sqlite3.IntegrityError):
                 mail.open_all(self.db, "a")
         self.assertEqual(mail.count(self.db, "a"), {"notOpenNum": 2})
@@ -139,7 +141,7 @@ class MailTests(unittest.TestCase):
         self.assertEqual(mail.open_all(self.db, "a")["money"], 0)
         self.assertEqual(mail.count(self.db, "b"), {"notOpenNum": 1})
         self.assertEqual(wallet.balance(self.db, "a"), {"money": 12, "anitama": 3})
-        with database.inventory_transaction(self.db) as transaction:
+        with database.inventory.inventory_transaction(self.db) as transaction:
             self.assertIsNone(transaction.wallet_balance("b"))
 
     def test_overflow_and_update_failure_roll_back_claim(self):
@@ -149,7 +151,7 @@ class MailTests(unittest.TestCase):
             mail.open_all(self.db, "a")
         self.assertEqual(mail.count(self.db, "a"), {"notOpenNum": 1})
         fixtures.update_wallet(self.db, "a", 0, 0)
-        with mock.patch.object(database.MailTransaction, "mark_mail_opened",
+        with mock.patch.object(database.mail.MailTransaction, "mark_mail_opened",
                                side_effect=sqlite3.IntegrityError("rejected")):
             with self.assertRaises(sqlite3.IntegrityError):
                 mail.open_mail(self.db, "a", "gift")
@@ -169,7 +171,7 @@ class MailTests(unittest.TestCase):
 
     def test_delivery_atomic_and_concurrent_idempotency(self):
         args = (self.db, "a", "gift", "subject", "body", "date", False)
-        with mock.patch.object(database.MailTransaction, "add_mail_reward",
+        with mock.patch.object(database.mail.MailTransaction, "add_mail_reward",
                                side_effect=sqlite3.IntegrityError("rejected")):
             with self.assertRaises(sqlite3.IntegrityError):
                 mail.deliver(*args, money=3)

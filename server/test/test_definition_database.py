@@ -3,29 +3,35 @@ import sqlite3
 import tempfile
 import unittest
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import closing
 from pathlib import Path
 from unittest import mock
 
 import character_definitions
 import character_inventory
 import database
-import definition_database
+import database.core
+import database.gacha
+import database.mail
+import database.player
+from database import definitions as definition_database
 import gacha
 import mail
 import main as server_main
 import service
+import tutorial_catalog
 import wallet
+from . import fixtures
 
 
 class DefinitionDatabaseTests(unittest.TestCase):
     def test_bootstrap_initializes_once_without_overwriting_players_or_definitions(self):
         with tempfile.TemporaryDirectory() as directory:
-            path = Path(directory) / "game.sqlite"
+            path = fixtures.two_databases(directory)
+            database.player.initialize_saves(path)
+            database.player.create_save(path, "test-player", 1)
             definition_database.initialize(path)
-            database.initialize_saves(path)
-            database.create_save(path, "test-player", 1)
-            definition_database.initialize(path)
-            self.assertTrue(database.save_exists(path, "test-player"))
+            self.assertTrue(database.player.save_exists(path, "test-player"))
             catalog = character_definitions.load(path)
             self.assertEqual(len(catalog), 7547)
             self.assertEqual(service.load_story_character(path)[32000]["id"], 32000)
@@ -58,6 +64,35 @@ class DefinitionDatabaseTests(unittest.TestCase):
             with self.assertRaises(sqlite3.DatabaseError):
                 definition_database.initialize(path)
             self.assertEqual(path.read_bytes(), original)
+
+    def test_story_definition_edits_persist_without_entering_character_catalog(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "game.sqlite"
+            definition_database.initialize(path)
+            story = service.load_story_character(path)[32000]
+            story["name"] = "Edited story character"
+            definition_database.save_story_character(path, story)
+            definition_database.initialize(path)
+            self.assertEqual(service.load_story_character(path)[32000], story)
+            self.assertNotIn(32000, character_definitions.load(path))
+            with self.assertRaisesRegex(ValueError, "invalid story character definition"):
+                definition_database.save_story_character(path, {**story, "model_id": 2147483647})
+            self.assertEqual(service.load_story_character(path)[32000], story)
+
+    def test_tutorial_edits_survive_initialization_and_invalid_edits_do_not_apply(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "game.sqlite"
+            definition_database.initialize(path)
+            catalog = character_definitions.load(path)
+            rows = definition_database.read_tutorials(path)
+            rows[0]["character_id"] = 2
+            tutorial_catalog.save(path, rows, catalog)
+            definition_database.initialize(path)
+            self.assertEqual(tutorial_catalog.load(path, catalog)[0]["character_id"], 2)
+            rows[0]["character_id"] = 2147483647
+            with self.assertRaises(ValueError):
+                tutorial_catalog.save(path, rows, catalog)
+            self.assertEqual(tutorial_catalog.load(path, catalog)[0]["character_id"], 2)
 
     def test_assignment_batch_rolls_back_on_invalid_character(self):
         records, indexes = definition_database.read(definition_database.DEFAULT_PATH)
@@ -112,32 +147,73 @@ class DefinitionDatabaseTests(unittest.TestCase):
             self.assertEqual(len(definition_database.read(path)[0][0]), 7547)
             self.assertEqual(list(Path(directory).glob(".game-init-*.sqlite")), [])
 
-    def test_launcher_passes_same_database_for_runtime_and_definitions(self):
+    def test_launcher_separates_user_and_definition_databases(self):
         with tempfile.TemporaryDirectory() as directory:
             with (mock.patch.object(server_main.account_server, "AccountServer") as server,
                   mock.patch.object(server_main.logging, "basicConfig"),
                   mock.patch.object(server_main.logging.getLogger(), "addHandler")):
                 server_main.main(directory)
-            path = Path(directory) / "game.sqlite"
-            self.assertEqual(server.call_args.args[1], str(path))
+            paths = server.call_args.args[1]
+            self.assertEqual(paths.users, Path(directory) / "users.sqlite")
+            self.assertEqual(paths.definitions, Path(directory) / "definitions.sqlite")
             self.assertEqual(len(server.call_args.kwargs["character_catalog"]), 7547)
             self.assertEqual(server.call_args.kwargs["story_characters"][32000]["id"], 32000)
 
-    def test_player_mail_and_gacha_share_the_initialized_database(self):
+    def test_existing_legacy_database_is_not_replaced_or_opened(self):
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "game.sqlite"
-            definition_database.initialize(path)
-            database.initialize_saves(path)
+            original = b"existing legacy data"
+            path.write_bytes(original)
+            with self.assertRaisesRegex(ValueError, "explicit two-database deployment plan"):
+                server_main.main(directory)
+            self.assertEqual(path.read_bytes(), original)
+            self.assertFalse((Path(directory) / "users.sqlite").exists())
+            self.assertFalse((Path(directory) / "definitions.sqlite").exists())
+
+    def test_existing_single_database_is_not_silently_paired_with_new_data(self):
+        for existing, missing in (("users.sqlite", "definitions.sqlite"),
+                                  ("definitions.sqlite", "users.sqlite")):
+            with self.subTest(existing=existing), tempfile.TemporaryDirectory() as directory:
+                path = Path(directory) / existing
+                path.write_bytes(b"existing data")
+                with self.assertRaisesRegex(ValueError, "database .* missing"):
+                    server_main.main(directory)
+                self.assertEqual(path.read_bytes(), b"existing data")
+                self.assertFalse((Path(directory) / missing).exists())
+
+    def test_cross_database_write_transaction_locks_both_files(self):
+        with tempfile.TemporaryDirectory() as directory:
+            paths = fixtures.two_databases(directory)
+            database.player.initialize_saves(paths)
+            database.player.create_save(paths, "player", 1)
+            with database.core.connect(paths) as connection:
+                connection.execute(database.core._sql("begin_write_transaction"))
+                for path, statement, params in (
+                    (paths.users, database.core._sql("create_save_01"), ("other", 1)),
+                    (paths.definitions, definition_database._SQL["upsert_story_character"],
+                     (32000, "new", 1, 0)),
+                ):
+                    with self.subTest(path=path), closing(sqlite3.connect(path, timeout=0)) as other:
+                        with self.assertRaises(sqlite3.OperationalError):
+                            other.execute(statement, params)
+                connection.rollback()
+            self.assertTrue(database.player.save_exists(paths, "player"))
+            self.assertEqual(service.load_story_character(paths)[32000]["name"], "Character 1")
+
+    def test_player_mail_and_gacha_use_separate_databases(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = fixtures.two_databases(directory)
+            database.player.initialize_saves(path)
             character_inventory.initialize(path)
             gacha.initialize(path)
             wallet.initialize(path)
             mail.initialize(path)
-            database.create_save(path, "player", 1)
+            database.player.create_save(path, "player", 1)
             catalog = character_definitions.load(path)
             character_inventory.initialize_starter_inventory(
                 path, "player", character_definitions.stock_character(catalog, 1))
             mail.deliver(path, "player", "gift", "subject", "body", "date", False, money=5)
-            with mock.patch.object(database.MailTransaction, "mark_mail_opened",
+            with mock.patch.object(database.mail.MailTransaction, "mark_mail_opened",
                                    side_effect=sqlite3.IntegrityError("injected")):
                 with self.assertRaises(sqlite3.IntegrityError):
                     mail.open_mail(path, "player", "gift")
@@ -146,7 +222,7 @@ class DefinitionDatabaseTests(unittest.TestCase):
             self.assertEqual(mail.open_mail(path, "player", "gift")["money"], 5)
             self.assertEqual(mail.open_mail(path, "player", "gift")["money"], 0)
             self.assertEqual(wallet.balance(path, "player")["money"], 5)
-            with mock.patch.object(database.GachaTransaction, "record_draw",
+            with mock.patch.object(database.gacha.GachaTransaction, "record_draw",
                                    side_effect=sqlite3.IntegrityError("injected")):
                 with self.assertRaises(sqlite3.IntegrityError):
                     gacha.draw(path, "player", 1, "failed", catalog=catalog)
