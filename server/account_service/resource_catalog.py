@@ -15,6 +15,23 @@ EVENT_NAME = re.compile(
 )
 
 
+def load_runtime_catalog(runtime):
+    runtime = pathlib.Path(runtime)
+    root = runtime / "resource"
+    lists = (runtime / "AssetList.txt", runtime / "AssetListTutorial.txt")
+    present = [path.exists() for path in (root, *lists)]
+    if not any(present):
+        return None, ResourceCatalog()
+    if not all(present):
+        raise FileNotFoundError("runtime/resource and both asset lists must be configured together")
+    if not root.is_dir() or not all(path.is_file() for path in lists):
+        raise FileNotFoundError("resource root must be a directory and asset lists must be regular files")
+    return root, ResourceCatalog(root, {
+        "AssetListTutorial.txt": lists[1],
+        "AssetList_android.txt": lists[0],
+    })
+
+
 class ResourceCatalog:
     def __init__(self, source_root=None, lists=None):
         self.configured = source_root is not None and lists is not None

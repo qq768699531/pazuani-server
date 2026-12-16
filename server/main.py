@@ -18,7 +18,7 @@ import definition_database
 import service
 import story_gifts
 import tutorial_catalog
-from resource_catalog import ResourceCatalog, ResourceHandler
+from resource_catalog import ResourceHandler, load_runtime_catalog
 from server_address import SERVER_HOST, SERVER_PORT, SERVER_URL
 
 
@@ -49,28 +49,7 @@ def main(runtime=None, port=SERVER_PORT, character_catalog_path=None,
     )
     logging.getLogger().addHandler(logging.StreamHandler(sys.stdout))
     phase_started = time.perf_counter()
-    resource_files = (
-        runtime / "resource-root.txt",
-        runtime / "AssetList.txt",
-        runtime / "AssetListTutorial.txt",
-    )
-    present_resources = [path.exists() for path in resource_files]
-    if any(present_resources) and not all(present_resources):
-        raise FileNotFoundError("resource-root.txt and both asset lists must be configured together")
-    if all(present_resources):
-        if not all(path.is_file() for path in resource_files):
-            raise FileNotFoundError("resource catalog files must be regular files")
-        resource_root_value = resource_files[0].read_text(encoding="utf-8").strip()
-        if not resource_root_value:
-            raise ValueError("resource root must not be empty")
-        resource_root = Path(resource_root_value)
-        catalog = ResourceCatalog(resource_root, {
-            "AssetListTutorial.txt": resource_files[2],
-            "AssetList_android.txt": resource_files[1],
-        })
-    else:
-        resource_root = None
-        catalog = ResourceCatalog()
+    resource_root, catalog = load_runtime_catalog(runtime)
     logging.info("启动耗时 phase=resources seconds=%.3f", time.perf_counter() - phase_started)
 
     phase_started = time.perf_counter()
@@ -137,7 +116,7 @@ def main(runtime=None, port=SERVER_PORT, character_catalog_path=None,
         server.preview_metadata = preview_metadata
         server.preview_atlas_root = preview_atlas_root
         server.RequestHandlerClass = ServerHandler
-        if not all(present_resources):
+        if resource_root is None:
             logging.info("No resource catalog configured; asset routes are unavailable.")
         if not cipher_key.exists():
             logging.info("Original protocol keys are not configured; signed protocol routes return 503.")
