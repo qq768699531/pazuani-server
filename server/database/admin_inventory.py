@@ -1,7 +1,5 @@
 """Management of owned instances and formations, never character definitions."""
 
-import json
-
 import character_inventory
 import character_synthesis
 import database
@@ -11,6 +9,7 @@ import numeric_rules
 
 from .admin_definitions import PAGE_SIZE, _STATEMENTS, _user_id
 from .admin_player import revision
+from .inventory import _read_character, _update_character
 
 
 def _require_player(db, user_id):
@@ -19,7 +18,7 @@ def _require_player(db, user_id):
 
 
 def _instance(row):
-    data = json.loads(row[0])
+    data = row[0]
     character_inventory._encode_character(data)
     if data["char_id"] != row[1] or data["serial_no"] != row[2]:
         raise ValueError("stored instance identity mismatch")
@@ -47,8 +46,9 @@ def instances(path, user_id, page=1):
         return {
             "total": db.execute(_STATEMENTS["count_instances"], (user_id,)).fetchone()[0],
             "page": page, "page_size": PAGE_SIZE,
-            "instances": [_instance(row) for row in db.execute(
-                _STATEMENTS["list_instances"], (user_id, PAGE_SIZE, (page - 1) * PAGE_SIZE))],
+            "instances": [_instance((_read_character(db, user_id, row[1], row[2]), *row[1:]))
+                          for row in db.execute(
+                              _STATEMENTS["list_instances"], (user_id, PAGE_SIZE, (page - 1) * PAGE_SIZE))],
         }
 
 
@@ -80,11 +80,12 @@ def update_instances(path, user_id, changes):
                 row = db.execute(_STATEMENTS["instance"], (user_id, *key)).fetchone()
                 if row is None:
                     raise LookupError("character instance not owned")
+                row = (_read_character(db, user_id, *key), *row[1:])
                 current = _instance(row)
                 if current["revision"] != change["expected"]:
                     raise ValueError("character instance changed since it was loaded")
                 edits = change["changes"]
-                data = json.loads(row[0])
+                data = row[0]
                 if not set(edits) <= set(current["values"]):
                     raise ValueError("instance field is not initialized")
                 if "lv" in edits or "exp" in edits:
@@ -135,7 +136,7 @@ def update_instances(path, user_id, changes):
                             raise ValueError("invalid awakening attribute")
                         data["awake_param"][field] = edits[field]
                 encoded = character_inventory._encode_character(data)
-                db.execute(_STATEMENTS["update_instance"], (encoded, user_id, *key))
+                _update_character(db, user_id, *key, encoded)
                 results.append(_instance((encoded, *key, row[3], row[4], row[5])))
     return {"instances": results}
 

@@ -73,7 +73,7 @@ def _encode_character(character):
         raise ValueError("invalid character instance")
     try:
         data = json.dumps(character, ensure_ascii=False, allow_nan=False, separators=(",", ":"))
-        json.loads(data)
+        data = json.loads(data)
     except (ValueError, TypeError, RecursionError):
         raise ValueError("invalid character instance") from None
     return data
@@ -148,7 +148,7 @@ def stock(db, user_id, catalog=None, *, response_key="stock_array"):
         rows = transaction.character_stock(user_id)
         characters = []
         for data, char_id, serial_no in rows:
-            character = json.loads(data)
+            character = data
             path = f"{response_key}[{len(characters)}]"
             projected = _project_character(character, char_id, serial_no, catalog, None,
                                            None, None, path)
@@ -331,7 +331,7 @@ def _project_character(character, char_id, serial_no, catalog, selected, table_i
     elif repairable:
         failure = "complete_character_definition_unavailable"
     diagnostics = _formation_diagnostics(selected, table_id, position, char_id, serial_no,
-                                         "character_instances.data", response_path, character, issues)
+                                         "character_instance", response_path, character, issues)
     diagnostics["projection_failure"] = failure
     raise FormationUnavailable(
         "formation_character_not_cloneable", "character is not cloneable",
@@ -357,11 +357,11 @@ def equip_data(db, user_id, catalog=None):
                     raise FormationUnavailable(
                         "formation_inventory_reference_missing", "formation character missing from inventory",
                         diagnostics=_formation_diagnostics(
-                            selected[0], table_id, position, char_id, serial_no, "character_instances.data",
+                            selected[0], table_id, position, char_id, serial_no, "character_instance",
                             response_path,
                             None, [{"field": "$", "expected": "inventory row", "actual": "missing"}]))
                 character = _empty_slot() if data is None else _project_character(
-                    json.loads(data), char_id, serial_no, catalog, selected[0], table_id, position, response_path)
+                    data, char_id, serial_no, catalog, selected[0], table_id, position, response_path)
                 if data is not None and "em_grace_max" in character["param"]:
                     character = project_grace_capability(character, transaction.grace_capability(char_id))
                 issues = _clone_issues(character)
@@ -370,7 +370,7 @@ def equip_data(db, user_id, catalog=None):
                         "formation_character_not_cloneable", "formation character is not cloneable",
                         diagnostics=_formation_diagnostics(
                             selected[0], table_id, position, char_id, serial_no,
-                            "character_inventory._empty_slot" if data is None else "character_instances.data",
+                            "character_inventory._empty_slot" if data is None else "character_instance",
                             response_path,
                             character, issues))
                 tables[-1]["charaList"].append(character)

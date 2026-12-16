@@ -300,11 +300,12 @@ def delete_save(db, user_id):
     tables = (
         "mail_rewards", "player_mail", "character_formation_slots", "character_formation_tables",
         "character_formation", "character_inventory_initializations", "character_instances", "character_settings",
-        "player_preferences", "player_wallets", "player_recovery", "gacha_draws",
+        "player_preferences", "player_wallets", "player_recovery", "gacha_result_nodes", "gacha_draws",
         "evolution_items", "story_gift_claims", "restaurant_state", "tutorial_pending",
         "tutorial_completed", "tutorial_topics", "story_played", "player_items", "tutorial_bp",
         "tutorial_boss_results", "tutorial_mission_battles", "tutorial_mission_enemies", "starter_selections",
         "commander_experience", "player_home_settings", "tutorial_resource_uses", "home_state_migrations",
+        "character_instance_nodes",
     )
     with connect(db) as connection:
         connection.execute(_sql("begin_write_transaction"))

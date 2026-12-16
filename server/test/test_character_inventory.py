@@ -1,5 +1,4 @@
 import copy
-import json
 import os
 import sqlite3
 import tempfile
@@ -23,7 +22,7 @@ def formation_equipment(character):
     transaction.formation_data.return_value = [
         (3, None, None, None, None),
         (7, 0, None, None, None),
-        (7, 4, 41, 9, json.dumps(character)),
+        (7, 4, 41, 9, copy.deepcopy(character)),
     ]
     with mock.patch.object(database.character, "character_inventory_transaction") as context:
         context.return_value.__enter__.return_value = transaction
@@ -67,7 +66,7 @@ class FormationValidationTests(unittest.TestCase):
                     issue = next(issue for issue in details["issues"] if issue["field"] == field)
                     self.assertEqual(issue["actual"], actual)
                     self.assertEqual(issue["expected"], "string" if field == "param.em_name" else "object")
-                    self.assertEqual(issue["source_path"], "character_instances.data." + field)
+                    self.assertEqual(issue["source_path"], "character_instance." + field)
                     self.assertEqual(issue["response_path"],
                                      "equipData.tbl_list[1].charaList[1]." + field)
                     self.assertEqual(character, before)
@@ -88,7 +87,7 @@ class FormationValidationTests(unittest.TestCase):
                          ["param.em_spat", "param.em_cnat", "param.em_cnat2"])
         with self.assertRaisesRegex(ValueError, "invalid character instance"):
             inventory._encode_character(legacy)
-        for value, actual in ((None, "null"), ([], "array"), ("private-data", "string")):
+        for value, actual in (([], "array"), ("private-data", "string")):
             with self.subTest(actual=actual), self.assertRaises(inventory.FormationUnavailable) as caught:
                 formation_equipment(value)
             self.assertEqual(caught.exception.diagnostics["issues"][0]["field"], "$")

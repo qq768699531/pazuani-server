@@ -1,6 +1,5 @@
 """免费好友抽取模拟，规则和概率均不代表原版服务。"""
 
-import json
 import re
 
 import character_inventory
@@ -60,7 +59,7 @@ def draw(db, user_id, count, request_id=None, *, catalog=None):
             if previous is not None:
                 if previous[0] != count:
                     raise RequestConflict("local request id reused")
-                return json.loads(previous[1])
+                return previous[1]
         config = transaction.config()
         if config is None:
             raise LookupError("local gacha configuration unavailable")
@@ -75,7 +74,7 @@ def draw(db, user_id, count, request_id=None, *, catalog=None):
         source = transaction.first_owned_character(user_id, char_id)
         if source is None:
             raise LookupError("starter character not owned")
-        original = json.loads(source[1])
+        original = source[1]
         if catalog is not None:
             original = character_inventory._project_character(
                 original, char_id, source[0], catalog, None, None, None, "gacha.starter")
@@ -97,8 +96,8 @@ def draw(db, user_id, count, request_id=None, *, catalog=None):
             }
             data = character_inventory._encode_character(character)
             transaction.add_character(user_id, char_id, serial_no, data)
-            stored = json.loads(data)
+            stored = data
             results.append(character_inventory.project_grace_capability(
                 stored, transaction.grace_capability(char_id)) if catalog else stored)
-        transaction.record_draw(user_id, request_id, count, json.dumps(results, ensure_ascii=True))
+        transaction.record_draw(user_id, request_id, count, results)
         return results

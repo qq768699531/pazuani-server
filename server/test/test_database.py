@@ -2,6 +2,7 @@ import os
 import sqlite3
 import tempfile
 import unittest
+from contextlib import closing
 from pathlib import Path
 
 import database
@@ -21,6 +22,21 @@ from . import fixtures
 
 
 class DatabaseTest(unittest.TestCase):
+    def test_older_user_schema_is_rejected_without_overwrite(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "users.sqlite"
+            with closing(sqlite3.connect(path)) as db:
+                with db:
+                    db.execute("PRAGMA application_id = 1348093269")
+                    db.execute("PRAGMA user_version = 2")
+                    db.execute("CREATE TABLE preserved (value TEXT)")
+                    db.execute("INSERT INTO preserved VALUES ('keep')")
+            with self.assertRaisesRegex(ValueError, "unrecognized user database"):
+                database.core.initialize_user_database(path)
+            with closing(sqlite3.connect(path)) as db:
+                self.assertEqual(db.execute("PRAGMA user_version").fetchone()[0], 2)
+                self.assertEqual(db.execute("SELECT value FROM preserved").fetchone()[0], "keep")
+
     def test_tutorial_mission_fields_are_relational_and_idempotent(self):
         with tempfile.TemporaryDirectory() as directory:
             path = fixtures.two_databases(directory)

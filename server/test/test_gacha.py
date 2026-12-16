@@ -15,6 +15,8 @@ import account_handler
 import account_server
 import character_inventory as inventory
 import database
+import database.character
+import database.core
 import database.gacha
 import database.player
 import gacha
@@ -83,6 +85,51 @@ class GachaTests(unittest.TestCase):
             gacha.draw(self.db, "a", 1, "request-1")
         self.assertEqual(gacha.draw(self.db, "b", 1, "request-1")[0]["serial_no"], 1)
         self.assertEqual(inventory.count(self.db, "a"), {"num": 11})
+
+    def test_instance_extensions_roundtrip_with_order_and_scalar_types(self):
+        extra = copy.deepcopy(self.starter)
+        extra["serial_no"] = 3
+        extra["uid"] = 2 ** 64 - 1
+        extra["grace"] = [{"id": 8, "nested": [None, True, 2 ** 70, -0.0, {}, []]}]
+        extra["skill"] = [{"id": 9}, {}, ["x", False]]
+        extra[""] = {"x/y": {"~": "武将"}, "empty": [], "zero": -0.0}
+        self.assertTrue(inventory.grant(self.db, "a", extra))
+        inventory.initialize(self.db)
+        actual = inventory.stock(self.db, "a")["stock_array"][1]
+        self.assertEqual(json.dumps(actual, ensure_ascii=False), json.dumps(extra, ensure_ascii=False))
+        self.assertEqual(inventory.stock(self.db, "b")["stock_array"], [self.starter])
+        with database.core.connect(self.db) as db:
+            columns = {row[1] for row in db.execute("PRAGMA table_info(character_instances)")}
+            self.assertNotIn("data", columns)
+            self.assertGreater(db.execute("SELECT COUNT(*) FROM character_instance_nodes").fetchone()[0], 0)
+        with self.assertRaises(ValueError):
+            inventory.grant(self.db, "a", {**extra, "serial_no": 4, "bad": float("nan")})
+        self.assertEqual(inventory.count(self.db, "a")["num"], 2)
+
+    def test_instance_update_rolls_back_nodes_and_fixed_fields(self):
+        with self.assertRaisesRegex(RuntimeError, "rollback"):
+            with database.character.character_inventory_transaction(self.db, write=True) as transaction:
+                updated = {**self.starter, "lv": 31, "extension": ["modified"]}
+                transaction.synthesis_update_character("a", 7, 0, inventory._encode_character(updated))
+                raise RuntimeError("rollback")
+        self.assertEqual(inventory.stock(self.db, "a")["stock_array"], [self.starter])
+
+    def test_draw_snapshot_is_independent_of_later_inventory_and_is_removed_with_owner(self):
+        drawn = gacha.draw(self.db, "a", 1, "saved")
+        other_drawn = gacha.draw(self.db, "b", 1, "saved")
+        with database.character.character_inventory_transaction(self.db, write=True) as transaction:
+            transaction.synthesis_delete_character("a", 7, 1)
+            transaction.commit()
+        self.assertEqual(gacha.draw(self.db, "a", 1, "saved"), drawn)
+        self.assertTrue(database.player.delete_save(self.db, "a"))
+        with database.core.connect(self.db) as db:
+            columns = {row[1] for row in db.execute("PRAGMA table_info(gacha_draws)")}
+            self.assertNotIn("result", columns)
+            self.assertGreater(db.execute("SELECT count(*) FROM gacha_result_nodes").fetchone()[0], 0)
+            self.assertEqual(db.execute(
+                "SELECT count(*) FROM character_instance_nodes WHERE user_id = 'a'").fetchone()[0], 0)
+        self.assertEqual(gacha.draw(self.db, "b", 1, "saved"), other_drawn)
+        self.assertEqual(inventory.stock(self.db, "b")["stock_array"], [self.starter] + other_drawn)
 
     def test_unidentified_draws_are_recorded_but_not_deduplicated(self):
         record = database.gacha.GachaTransaction.record_draw
@@ -201,7 +248,7 @@ class GachaTests(unittest.TestCase):
         invalid = copy.deepcopy(self.starter)
         invalid["serial_no"] = 1
         with patch.object(database.gacha.GachaTransaction, "first_owned_character",
-                          return_value=(0, json.dumps(invalid))):
+                          return_value=(0, invalid)):
             with self.assertRaises(ValueError):
                 gacha.draw(self.db, "a", 10)
         self.assertEqual(inventory.count(self.db, "a"), {"num": 1})

@@ -1,5 +1,47 @@
 from contextlib import contextmanager
 from .core import TUTORIAL_CLEAR, _require_save, _sql, connect
+from . import structured_values
+
+_CHARACTER_COLUMNS = ("char_id", "serial_no", "lv", "exp")
+
+
+def _read_character(connection, user_id, character_id, serial_no):
+    row = connection.execute(_sql("synthesis_character"), (user_id, character_id, serial_no)).fetchone()
+    if row is None:
+        return None
+    nodes = connection.execute(
+        _sql("select_character_nodes"), (user_id, character_id, serial_no)).fetchall()
+    value = structured_values.unflatten(
+        nodes, dict(zip(_CHARACTER_COLUMNS, (character_id, serial_no, *row))))
+    if (not isinstance(value, dict)
+            or any(type(value.get(key)) is not int or value[key] != expected
+                   for key, expected in zip(_CHARACTER_COLUMNS, (character_id, serial_no, *row)))):
+        raise ValueError("invalid stored character fields")
+    return value
+
+
+def _character_value(data, character_id, serial_no):
+    value = data
+    if (not isinstance(value, dict) or value.get("char_id") != character_id
+            or value.get("serial_no") != serial_no or type(value.get("lv")) is not int
+            or type(value.get("exp")) is not int):
+        raise ValueError("invalid character instance identity")
+    return value, structured_values.flatten(value, _CHARACTER_COLUMNS)
+
+
+def _write_character_nodes(connection, user_id, character_id, serial_no, rows):
+    connection.executemany(_sql("insert_character_node"),
+                           ((user_id, character_id, serial_no, *row) for row in rows))
+
+
+def _update_character(connection, user_id, character_id, serial_no, data):
+    value, rows = _character_value(data, character_id, serial_no)
+    changed = connection.execute(_sql("synthesis_update_character"),
+                                 (value["lv"], value["exp"], user_id, character_id, serial_no)).rowcount
+    if changed != 1:
+        raise LookupError("character instance unavailable")
+    connection.execute(_sql("delete_character_nodes"), (user_id, character_id, serial_no))
+    _write_character_nodes(connection, user_id, character_id, serial_no, rows)
 
 def _starter_character(connection, user_id):
     return connection.execute(
@@ -8,10 +50,12 @@ def _starter_character(connection, user_id):
 
 def _add_character(connection, user_id, character_id, serial_no, data):
     _require_save(connection, user_id)
+    value, rows = _character_value(data, character_id, serial_no)
     connection.execute(
         _sql("_add_character_01"),
-        (user_id, character_id, serial_no, data),
+        (user_id, character_id, serial_no, value["lv"], value["exp"]),
     )
+    _write_character_nodes(connection, user_id, character_id, serial_no, rows)
 
 def _grace_capability(connection, character_id):
     row = connection.execute(_sql("character_grace_capability"), (character_id,)).fetchone()

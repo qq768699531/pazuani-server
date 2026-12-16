@@ -22,7 +22,7 @@ ON CONFLICT(char_id) DO UPDATE SET max_slots=excluded.max_slots
 -- name: delete_grace_capability
 DELETE FROM character_grace_capabilities WHERE char_id=?
 -- name: grace_capability_conflict
-SELECT 1 FROM character_instances WHERE char_id=? AND COALESCE(json_extract(data, '$.grace_num'), 0)>? LIMIT 1
+SELECT user_id, serial_no FROM character_instances WHERE char_id=?
 -- name: update_character_name
 UPDATE characters SET name = ?, rarity = ?, collection_no = ?, collection_visible = ? WHERE id = ?
 -- name: temporary_collection_number
@@ -101,17 +101,15 @@ UPDATE gacha_config SET enabled=?, title=?, description=?, max_inventory=? WHERE
 -- name: count_instances
 SELECT COUNT(*) FROM character_instances WHERE user_id=?
 -- name: list_instances
-SELECT i.data, i.char_id, i.serial_no, c.name, p.em_maxlv, g.max_slots FROM character_instances i
+SELECT i.lv, i.char_id, i.serial_no, c.name, p.em_maxlv, g.max_slots FROM character_instances i
 LEFT JOIN characters c ON c.id=i.char_id LEFT JOIN character_parameters p ON p.id=i.char_id
 LEFT JOIN character_grace_capabilities g ON g.char_id=i.char_id
 WHERE i.user_id=? ORDER BY i.char_id,i.serial_no LIMIT ? OFFSET ?
 -- name: instance
-SELECT i.data, i.char_id, i.serial_no, c.name, p.em_maxlv, g.max_slots FROM character_instances i
+SELECT i.lv, i.char_id, i.serial_no, c.name, p.em_maxlv, g.max_slots FROM character_instances i
 LEFT JOIN characters c ON c.id=i.char_id LEFT JOIN character_parameters p ON p.id=i.char_id
 LEFT JOIN character_grace_capabilities g ON g.char_id=i.char_id
 WHERE i.user_id=? AND i.char_id=? AND i.serial_no=?
--- name: update_instance
-UPDATE character_instances SET data=? WHERE user_id=? AND char_id=? AND serial_no=?
 -- name: owned_choices
 SELECT i.char_id, i.serial_no, c.name FROM character_instances i
 LEFT JOIN characters c ON c.id=i.char_id WHERE i.user_id=? ORDER BY i.char_id,i.serial_no

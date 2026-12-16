@@ -18,6 +18,7 @@ from unittest import mock
 
 import account_handler
 import account_server
+import character_definitions
 import character_inventory
 import mail
 import recovery
@@ -295,14 +296,13 @@ class WireProtocolTest(unittest.TestCase):
     def test_character_collection_signed_request(self):
         config = (b"example-cipher", b"example-signature", 63000)
         with tempfile.TemporaryDirectory() as directory:
-            db = os.path.join(directory, "collection.sqlite")
+            db = fixtures.two_databases(directory)
             database.player.initialize_saves(db)
             character_inventory.initialize(db)
             database.player.create_save(db, "1", 7)
-            character = {"char_id": 7, "serial_no": 0, "lv": 1, "exp": 0,
-                         "param": {"em_id": 7, "model_id": 7, "em_name": "Local test",
-                                   "em_spat": {}, "em_cnat": {}, "em_cnat2": {}},
-                         "awake_param": {}}
+            catalog = character_definitions.load(db)
+            catalog = {identifier: catalog[identifier] for identifier in (7, 9)}
+            character = character_definitions.stock_character(catalog, 7, db=db)
             character_inventory.initialize_starter_inventory(db, "1", character)
 
             def request(payload, signature_override=None, inventory_enabled=True, full_test_user=None,
@@ -321,11 +321,8 @@ class WireProtocolTest(unittest.TestCase):
                 handler.wfile = io.BytesIO()
                 handler.server = SimpleNamespace(
                     db=db, original_config=config, character_inventory_enabled=inventory_enabled,
-                    character_catalog={
-                        7: {"param": character["param"], "collection_no": 7},
-                        9: {"param": {"em_id": 9, "em_name": "Local", "model_id": 9, "rarity_id": 0},
-                            "collection_no": 8},
-                    }, character_placeholder_defaults=True, collection_override_user=full_test_user)
+                    character_catalog=catalog, character_placeholder_defaults=True,
+                    collection_override_user=full_test_user)
                 handler.signed_protocol_available = mock.Mock(return_value=True)
                 handler.send_response = mock.Mock()
                 handler.send_header = mock.Mock()
@@ -337,7 +334,8 @@ class WireProtocolTest(unittest.TestCase):
             claim = {"user_id": "1", "session_id": "session", "device_id": "device"}
             handler = request(claim)
             self.assertEqual(handler.request_handler, "signed_protocol")
-            handler.send_response.assert_called_once_with(200)
+            self.assertEqual(handler.send_response.call_args_list, [mock.call(200)],
+                             f"handler rejected request: {handler.respond.call_args}")
             plaintext = wire_protocol.transform(base64.b64decode(handler.wfile.getvalue()), config[0]).decode()
             signature, header, body = plaintext.split("\n", 2)
             self.assertEqual(signature, wire_protocol.sign(header + "\n" + body, config[1]))

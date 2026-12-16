@@ -9,6 +9,7 @@ import database
 import database.core
 from database import definitions as definition_database
 import skill_definitions
+from .inventory import _read_character
 
 
 PAGE_SIZE = 50
@@ -147,9 +148,13 @@ def update_characters(path, changes):
                     maximum = change["grace_max"]
                     if maximum is not None and (type(maximum) is not int or not 0 <= maximum < 2 ** 31):
                         raise ValueError("invalid grace capability")
-                    if db.execute(_STATEMENTS["grace_capability_conflict"],
-                                  (identifier, maximum or 0)).fetchone():
-                        raise ValueError("grace capability is below an owned instance")
+                    for owner, serial in db.execute(_STATEMENTS["grace_capability_conflict"], (identifier,)):
+                        instance = _read_character(db, owner, identifier, serial)
+                        slots = instance.get("grace_num", 0)
+                        if type(slots) is not int or slots < 0:
+                            raise ValueError("invalid owned instance grace count")
+                        if slots > (maximum or 0):
+                            raise ValueError("grace capability is below an owned instance")
                     grace_values[identifier] = maximum
                 if "collection_no" in change:
                     number = change["collection_no"]

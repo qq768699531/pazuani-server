@@ -2,7 +2,7 @@ import sqlite3
 from contextlib import contextmanager
 from .core import _require_save, _sql, _write_transaction, connect
 from .recovery import RecoveryTransaction
-from .inventory import InventoryTransaction, _add_character, _starter_character
+from .inventory import InventoryTransaction, _add_character, _starter_character, _read_character, _update_character
 
 def initialize_character_inventory(path):
     with connect(path) as connection:
@@ -29,9 +29,7 @@ def update_character_settings(path, user_id, character_id, auto_sell, auto_awake
 
 class CharacterInventoryTransaction(InventoryTransaction, RecoveryTransaction):
     def synthesis_character(self, user_id, character_id, serial_no):
-        row = self._connection.execute(
-            _sql("synthesis_character"), (user_id, character_id, serial_no)).fetchone()
-        return None if row is None else row[0]
+        return _read_character(self._connection, user_id, character_id, serial_no)
 
     def synthesis_character_in_formation(self, user_id, character_id, serial_no):
         return self._connection.execute(
@@ -39,16 +37,14 @@ class CharacterInventoryTransaction(InventoryTransaction, RecoveryTransaction):
             (user_id, character_id, serial_no)).fetchone() is not None
 
     def synthesis_update_character(self, user_id, character_id, serial_no, data):
-        changed = self._connection.execute(
-            _sql("synthesis_update_character"), (data, user_id, character_id, serial_no)).rowcount
-        if changed != 1:
-            raise LookupError("synthesis character unavailable")
+        _update_character(self._connection, user_id, character_id, serial_no, data)
 
     def synthesis_delete_character(self, user_id, character_id, serial_no):
         changed = self._connection.execute(
             _sql("synthesis_delete_character"), (user_id, character_id, serial_no)).rowcount
         if changed != 1:
             raise LookupError("synthesis material unavailable")
+        self._connection.execute(_sql("delete_character_nodes"), (user_id, character_id, serial_no))
 
     def starter_selection(self, user_id):
         row = self._connection.execute(_sql("starter_selection"), (user_id,)).fetchone()
@@ -97,10 +93,12 @@ class CharacterInventoryTransaction(InventoryTransaction, RecoveryTransaction):
         self._connection.execute(_sql("characterinventorytransaction_initialize_starter_formation_05"), (user_id,))
 
     def character_stock(self, user_id):
-        return self._connection.execute(
+        rows = self._connection.execute(
             _sql("characterinventorytransaction_character_stock_01"),
             (user_id,),
         ).fetchall()
+        return [(_read_character(self._connection, user_id, char_id, serial_no), char_id, serial_no)
+                for char_id, serial_no in rows]
 
     def character_count(self, user_id):
         return self._connection.execute(
@@ -152,9 +150,12 @@ class CharacterInventoryTransaction(InventoryTransaction, RecoveryTransaction):
         )
 
     def formation_data(self, user_id):
-        return self._connection.execute(
+        rows = self._connection.execute(
             _sql("characterinventorytransaction_formation_data_01"), (user_id,)
         ).fetchall()
+        return [(table_id, position, char_id, serial_no,
+                 None if owned is None else _read_character(self._connection, user_id, char_id, serial_no))
+                for table_id, position, char_id, serial_no, owned in rows]
 
 @contextmanager
 def character_inventory_transaction(path, *, write=False, snapshot=False, auto_commit=False):

@@ -125,7 +125,7 @@ class LegacyCharacterProjectionTests(unittest.TestCase):
 
     def read(self, character=None, catalog=None, row_id=1, serial_no=0):
         stored = self.character if character is None else character
-        data = json.dumps(stored)
+        data = copy.deepcopy(stored)
         self.transaction.formation_data.return_value = [(0, 0, row_id, serial_no, data)]
         self.transaction.character_stock.return_value = [(data, row_id, serial_no)]
         with mock.patch.object(database.character, "character_inventory_transaction") as context:
@@ -548,7 +548,7 @@ class TutorialAcquisitionTests(unittest.TestCase):
         handler.respond = mock.Mock()
         handler.original_response = mock.Mock()
         with (mock.patch.object(database.character.CharacterInventoryTransaction, "formation_data",
-                                return_value=[(0, 0, 41, 0, encoded)]),
+                                return_value=[(0, 0, 41, 0, saved)]),
               mock.patch.object(account_handler.wire_protocol, "decode_signed_form", return_value=self.payload("user")),
               mock.patch.object(service, "response", return_value=b"response") as response,
               mock.patch.object(home_state.server_clock, "unix_seconds", return_value=100)):
@@ -581,7 +581,7 @@ class TutorialAcquisitionTests(unittest.TestCase):
         handler.respond = mock.Mock(wraps=handler.respond)
         handler.original_response = mock.Mock()
         with (mock.patch.object(database.character.CharacterInventoryTransaction, "formation_data",
-                                return_value=[(0, 0, 1, 0, encoded)]),
+                                return_value=[(0, 0, 1, 0, legacy)]),
               mock.patch.object(account_handler.wire_protocol, "decode_signed_form", return_value=self.payload("user")),
               mock.patch.object(service, "response", return_value=b"response") as response,
               mock.patch.object(home_state.server_clock, "unix_seconds", return_value=100)):
@@ -608,7 +608,7 @@ class TutorialAcquisitionTests(unittest.TestCase):
         for field in ("em_spat", "em_cnat", "em_cnat2"):
             del starter["param"][field]
         with mock.patch.object(database.gacha.GachaTransaction, "first_owned_character",
-                               return_value=(0, json.dumps(starter))):
+                               return_value=(0, starter)):
             drawn = gacha.draw(self.db, "user", 1, catalog=self.characters)[0]
         self.assertEqual(drawn["param"]["em_cnat"], self.characters[41]["param"]["em_cnat"])
         self.assertEqual(drawn["serial_no"], 1)

@@ -55,7 +55,7 @@ class SynthesisTests(unittest.TestCase):
         with database.character.character_inventory_transaction(self.path, write=True) as transaction:
             for user in ("one", "two"):
                 for serial in range(3):
-                    data = json.loads(transaction.synthesis_character(user, 1, serial))
+                    data = transaction.synthesis_character(user, 1, serial)
                     data["param"]["rarity_id"] = rarity
                     transaction.synthesis_update_character(user, 1, serial, character_inventory._encode_character(data))
             transaction.commit()

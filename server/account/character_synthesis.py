@@ -1,7 +1,6 @@
 """Local synthesis rules and atomic changes, not original server values."""
 
 import copy
-import json
 import struct
 import character_inventory
 import database
@@ -52,7 +51,7 @@ def _read_character(transaction, user_id, identity):
     encoded = transaction.synthesis_character(user_id, *identity)
     if encoded is None:
         raise LookupError("synthesis character not owned")
-    data = json.loads(encoded)
+    data = encoded
     character_inventory._encode_character(data)
     if (data["char_id"], data["serial_no"]) != identity:
         raise ValueError("synthesis character identity mismatch")

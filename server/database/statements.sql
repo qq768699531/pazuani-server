@@ -38,7 +38,22 @@ INSERT INTO player_recovery VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(user_
 UPDATE player_recovery SET stamina_max = ? WHERE user_id = ? AND stamina_max = ? AND stamina_interval = ? AND bp_max = ? AND bp_interval = ?
 
 -- name: initialize_gacha_01
-CREATE TABLE IF NOT EXISTS gacha_draws (id INTEGER PRIMARY KEY, user_id TEXT NOT NULL, request_id TEXT, count INTEGER NOT NULL, result TEXT NOT NULL, UNIQUE(user_id, request_id))
+CREATE TABLE IF NOT EXISTS gacha_draws (id INTEGER PRIMARY KEY, user_id TEXT NOT NULL, request_id TEXT, count INTEGER NOT NULL, UNIQUE(user_id, request_id))
+
+-- name: initialize_gacha_result_nodes
+CREATE TABLE IF NOT EXISTS gacha_result_nodes (
+    draw_id INTEGER NOT NULL, node INTEGER NOT NULL, parent INTEGER, field TEXT, kind TEXT NOT NULL, value TEXT,
+    PRIMARY KEY (draw_id, node)
+)
+
+-- name: insert_gacha_result_node
+INSERT INTO gacha_result_nodes VALUES (?, ?, ?, ?, ?, ?)
+
+-- name: select_gacha_result_nodes
+SELECT node, parent, field, kind, value FROM gacha_result_nodes WHERE draw_id = ? ORDER BY node
+
+-- name: delete_save_gacha_result_nodes
+DELETE FROM gacha_result_nodes WHERE draw_id IN (SELECT id FROM gacha_draws WHERE user_id = ?)
 
 -- name: initialize_gacha_config
 CREATE TABLE IF NOT EXISTS gacha_config (id INTEGER PRIMARY KEY CHECK(id = 1), enabled INTEGER NOT NULL CHECK(enabled IN (0, 1)), title TEXT NOT NULL, description TEXT NOT NULL, max_inventory INTEGER NOT NULL CHECK(max_inventory BETWEEN 1 AND 2147483647))
@@ -53,7 +68,7 @@ SELECT enabled, title, description, max_inventory FROM gacha_config WHERE id = 1
 SELECT character_id FROM player_saves WHERE user_id = ?
 
 -- name: _add_character_01
-INSERT INTO character_instances (user_id, char_id, serial_no, data) VALUES (?, ?, ?, ?)
+INSERT INTO character_instances (user_id, char_id, serial_no, lv, exp) VALUES (?, ?, ?, ?, ?)
 
 -- name: initialize_character_settings
 CREATE TABLE IF NOT EXISTS character_settings (user_id TEXT NOT NULL, char_id INTEGER NOT NULL CHECK(typeof(char_id) = 'integer' AND char_id BETWEEN 0 AND 2147483647), auto_sell INTEGER NOT NULL DEFAULT 0 CHECK(auto_sell IN (0, 1)), auto_awake INTEGER NOT NULL DEFAULT 0 CHECK(auto_awake IN (0, 1)), is_high_resolution INTEGER NOT NULL DEFAULT 0 CHECK(is_high_resolution IN (0, 1)), PRIMARY KEY(user_id, char_id))
@@ -65,16 +80,16 @@ SELECT s.character_id, EXISTS(SELECT 1 FROM starter_selections t WHERE t.user_id
 INSERT INTO character_settings (user_id, char_id, auto_sell, auto_awake) VALUES (?, ?, ?, ?) ON CONFLICT(user_id, char_id) DO UPDATE SET auto_sell = excluded.auto_sell, auto_awake = excluded.auto_awake
 
 -- name: gachatransaction_previous_draw_01
-SELECT count, result FROM gacha_draws WHERE user_id = ? AND request_id = ?
+SELECT count, id FROM gacha_draws WHERE user_id = ? AND request_id = ?
 
 -- name: gachatransaction_first_owned_character_01
-SELECT serial_no, data FROM character_instances WHERE user_id = ? AND char_id = ? ORDER BY serial_no LIMIT 1
+SELECT serial_no FROM character_instances WHERE user_id = ? AND char_id = ? ORDER BY serial_no LIMIT 1
 
 -- name: gachatransaction_inventory_capacity_01
 SELECT COUNT(*), MAX(CASE WHEN char_id = ? THEN serial_no END) FROM character_instances WHERE user_id = ?
 
 -- name: gachatransaction_record_draw_01
-INSERT INTO gacha_draws (user_id, request_id, count, result) VALUES (?, ?, ?, ?)
+INSERT INTO gacha_draws (user_id, request_id, count) VALUES (?, ?, ?)
 
 -- name: initialize_evolution_inventory_01
 CREATE TABLE IF NOT EXISTS evolution_items (user_id TEXT NOT NULL, evo_item_id INTEGER NOT NULL CHECK(typeof(evo_item_id) = 'integer' AND evo_item_id BETWEEN 0 AND 2147483647), evo_item_num INTEGER NOT NULL CHECK(typeof(evo_item_num) = 'integer' AND evo_item_num BETWEEN 0 AND 2147483647), entry_date INTEGER NOT NULL CHECK(typeof(entry_date) = 'integer' AND entry_date BETWEEN -2147483648 AND 2147483647), ctgry_id INTEGER NOT NULL CHECK(typeof(ctgry_id) = 'integer' AND ctgry_id BETWEEN -2147483648 AND 2147483647), icon_id INTEGER NOT NULL CHECK(typeof(icon_id) = 'integer' AND icon_id BETWEEN -2147483648 AND 2147483647), price INTEGER NOT NULL CHECK(typeof(price) = 'integer' AND price BETWEEN 0 AND 2147483647), anitama INTEGER NOT NULL CHECK(typeof(anitama) = 'integer' AND anitama BETWEEN 0 AND 2147483647), evolveitem_name TEXT NOT NULL CHECK(typeof(evolveitem_name) = 'text'), evolveitem_message TEXT NOT NULL CHECK(typeof(evolveitem_message) = 'text'), got_flag INTEGER NOT NULL CHECK(typeof(got_flag) = 'integer' AND got_flag IN (0, 1)), PRIMARY KEY(user_id, evo_item_id))
@@ -206,8 +221,14 @@ CREATE TABLE IF NOT EXISTS character_instances (
     user_id TEXT NOT NULL,
     char_id INTEGER NOT NULL CHECK(typeof(char_id) = 'integer' AND char_id BETWEEN 0 AND 2147483647),
     serial_no INTEGER NOT NULL CHECK(typeof(serial_no) = 'integer' AND serial_no BETWEEN 0 AND 2147483647),
-    data TEXT NOT NULL,
+    lv INTEGER NOT NULL,
+    exp INTEGER NOT NULL,
     PRIMARY KEY (user_id, char_id, serial_no)
+);
+CREATE TABLE IF NOT EXISTS character_instance_nodes (
+    user_id TEXT NOT NULL, char_id INTEGER NOT NULL, serial_no INTEGER NOT NULL,
+    node INTEGER NOT NULL, parent INTEGER, field TEXT, kind TEXT NOT NULL, value TEXT,
+    PRIMARY KEY (user_id, char_id, serial_no, node)
 );
 CREATE TABLE IF NOT EXISTS character_inventory_initializations (
     user_id TEXT PRIMARY KEY
@@ -236,13 +257,25 @@ CREATE TABLE IF NOT EXISTS character_formation_slots (
 SELECT max_slots FROM character_grace_capabilities WHERE char_id = ?
 
 -- name: synthesis_character
-SELECT data FROM character_instances WHERE user_id = ? AND char_id = ? AND serial_no = ?
+SELECT lv, exp FROM character_instances WHERE user_id = ? AND char_id = ? AND serial_no = ?
+
+-- name: insert_character_node
+INSERT INTO character_instance_nodes VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+
+-- name: select_character_nodes
+SELECT node, parent, field, kind, value FROM character_instance_nodes WHERE user_id = ? AND char_id = ? AND serial_no = ? ORDER BY node
+
+-- name: delete_character_nodes
+DELETE FROM character_instance_nodes WHERE user_id = ? AND char_id = ? AND serial_no = ?
+
+-- name: delete_save_character_instance_nodes
+DELETE FROM character_instance_nodes WHERE user_id = ?
 
 -- name: synthesis_character_in_formation
 SELECT 1 FROM character_formation_slots WHERE user_id = ? AND char_id = ? AND serial_no = ? LIMIT 1
 
 -- name: synthesis_update_character
-UPDATE character_instances SET data = ? WHERE user_id = ? AND char_id = ? AND serial_no = ?
+UPDATE character_instances SET lv = ?, exp = ? WHERE user_id = ? AND char_id = ? AND serial_no = ?
 
 -- name: synthesis_delete_character
 DELETE FROM character_instances WHERE user_id = ? AND char_id = ? AND serial_no = ?
@@ -266,7 +299,7 @@ INSERT INTO character_formation VALUES (?, 0)
 INSERT INTO character_inventory_initializations VALUES (?)
 
 -- name: characterinventorytransaction_character_stock_01
-SELECT data, char_id, serial_no FROM character_instances WHERE user_id = ? ORDER BY char_id, serial_no
+SELECT char_id, serial_no FROM character_instances WHERE user_id = ? ORDER BY char_id, serial_no
 
 -- name: characterinventorytransaction_character_count_01
 SELECT COUNT(*) FROM character_instances WHERE user_id = ?
@@ -293,7 +326,7 @@ SELECT 1 FROM character_formation_tables WHERE user_id = ? AND tbl_id = ?
 INSERT INTO character_formation VALUES (?, ?) ON CONFLICT(user_id) DO UPDATE SET equip_tbl_id = excluded.equip_tbl_id
 
 -- name: characterinventorytransaction_formation_data_01
-SELECT t.tbl_id, s.position, s.char_id, s.serial_no, c.data FROM character_formation_tables t LEFT JOIN character_formation_slots s ON s.user_id = t.user_id AND s.tbl_id = t.tbl_id LEFT JOIN character_instances c ON c.user_id = s.user_id AND c.char_id = s.char_id AND c.serial_no = s.serial_no WHERE t.user_id = ? ORDER BY t.tbl_id, s.position
+SELECT t.tbl_id, s.position, s.char_id, s.serial_no, c.lv FROM character_formation_tables t LEFT JOIN character_formation_slots s ON s.user_id = t.user_id AND s.tbl_id = t.tbl_id LEFT JOIN character_instances c ON c.user_id = s.user_id AND c.char_id = s.char_id AND c.serial_no = s.serial_no WHERE t.user_id = ? ORDER BY t.tbl_id, s.position
 
 -- name: initialize_saves_01
 CREATE TABLE IF NOT EXISTS player_saves (user_id TEXT PRIMARY KEY, character_id INTEGER NOT NULL)
@@ -617,6 +650,6 @@ PRAGMA user_version
 -- name: set_user_application_id
 PRAGMA application_id = 1348093269
 -- name: set_user_schema_version
-PRAGMA user_version = 2
+PRAGMA user_version = 3
 -- name: initialize_admin_mail_drafts
 CREATE TABLE IF NOT EXISTS admin_mail_drafts (user_id TEXT PRIMARY KEY, subject TEXT NOT NULL, body TEXT NOT NULL, money INTEGER NOT NULL, anitama INTEGER NOT NULL, revision INTEGER NOT NULL)

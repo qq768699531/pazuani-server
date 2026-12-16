@@ -1,5 +1,4 @@
 import copy
-import json
 import sqlite3
 import tempfile
 import unittest
@@ -87,7 +86,7 @@ class ExistingPlayerDomainTests(unittest.TestCase):
             result = admin.update_instances(self.path, "one", [self.change(row, lv=3) for row in records])
         self.assertEqual([row["values"]["lv"] for row in result["instances"]], [3, 3])
         with database.character.character_inventory_transaction(self.path) as transaction:
-            data = [json.loads(row[0]) for row in transaction.character_stock("one")]
+            data = [row[0] for row in transaction.character_stock("one")]
         self.assertEqual(data[1]["opaque_state"], {"keep": [1, 2, 3]})
 
     def test_two_pages_cannot_overwrite_the_same_instance_revision(self):
