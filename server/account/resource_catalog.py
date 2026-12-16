@@ -13,10 +13,11 @@ EVENT_NAME = re.compile(
     r"Event/(?:xml/xml_Event_[0-9]{6}|txt/txt_Event_[0-9]{6}"
     r"|Event_[0-9]{6}_bin)\.assetbundle\Z", re.ASCII
 )
+MAX_LIST_SIZE = 8 * 1024 * 1024
 
 
 def load_runtime_catalog(runtime):
-    runtime = pathlib.Path(runtime)
+    runtime = pathlib.Path(runtime).resolve()
     root = runtime / "resource"
     lists = (runtime / "AssetList.txt", runtime / "AssetListTutorial.txt")
     present = [path.exists() for path in (root, *lists)]
@@ -26,6 +27,8 @@ def load_runtime_catalog(runtime):
         raise FileNotFoundError("runtime/resource and both asset lists must be configured together")
     if not root.is_dir() or not all(path.is_file() for path in lists):
         raise FileNotFoundError("resource root must be a directory and asset lists must be regular files")
+    if not all(path.resolve(strict=True) == path for path in (root, *lists)):
+        raise ValueError("resource root and asset lists must use their fixed runtime paths")
     return root, ResourceCatalog(root, {
         "AssetListTutorial.txt": lists[1],
         "AssetList_android.txt": lists[0],
@@ -43,11 +46,15 @@ class ResourceCatalog:
         if source_root is None or lists is None:
             raise ValueError("resource root and asset lists must be configured together")
         source_root = pathlib.Path(source_root).resolve(strict=True)
+        self.source_root = source_root
         self.files = {}
         self.manifests = {}
         for manifest_name, source_list in lists.items():
             lines = []
-            for row in pathlib.Path(source_list).read_text(encoding="utf-8-sig").splitlines():
+            source_list = pathlib.Path(source_list)
+            if source_list.stat().st_size > MAX_LIST_SIZE:
+                raise ValueError("source catalog is too large")
+            for row in source_list.read_text(encoding="utf-8-sig").splitlines():
                 fields = row.split(",")
                 if len(fields) < 3:
                     continue

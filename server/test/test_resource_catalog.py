@@ -60,6 +60,26 @@ class ResourceCatalogTests(unittest.TestCase):
             self.assertEqual(root, runtime / "resource")
             self.assertIn(f"{ROOT_PATH}/Android/UI/sample.assetbundle", catalog.files)
 
+    def test_fixed_runtime_paths_reject_outside_symlinks(self):
+        with tempfile.TemporaryDirectory() as directory:
+            base = Path(directory)
+            runtime = base / "runtime"
+            runtime.mkdir()
+            (runtime / "resource" / "UI").mkdir(parents=True)
+            (runtime / "resource" / "UI" / "sample.assetbundle").write_bytes(b"fixture")
+            for name in ("AssetList.txt", "AssetListTutorial.txt"):
+                (runtime / name).write_text("0,UI/sample,1,\n", encoding="ascii")
+            source = runtime / "AssetList.txt"
+            outside = base / "outside.txt"
+            outside.write_text("0,UI/sample,1,\n", encoding="ascii")
+            source.unlink()
+            try:
+                source.symlink_to(outside)
+            except OSError as error:
+                self.skipTest(f"file symlinks unavailable: {error}")
+            with self.assertRaisesRegex(ValueError, "fixed runtime paths"):
+                load_runtime_catalog(runtime)
+
     def request(self, catalog, target):
         handler = object.__new__(ResourceHandler)
         handler.server = SimpleNamespace(resource_catalog=catalog)

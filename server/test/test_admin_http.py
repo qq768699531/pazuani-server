@@ -3,6 +3,7 @@ import json
 import tempfile
 import threading
 import unittest
+import struct
 from email.message import Message
 from pathlib import Path
 from types import SimpleNamespace
@@ -22,6 +23,7 @@ import mail
 import preferences
 import service
 import wallet
+from resource_catalog import load_runtime_catalog
 from . import fixtures
 
 
@@ -221,6 +223,24 @@ class AdminHttpTests(unittest.TestCase):
             code, data, _ = self.request("GET", "/admin/api/special-types/19/icon?attribute=4")
         self.assertEqual((code, data), (200, b"ICON"))
         self.assertEqual(image.call_args.args[1:], (19, 4))
+
+    def test_preview_uses_runtime_catalog_and_reports_real_failure(self):
+        root = Path(self.directory.name) / "preview-runtime"
+        bundle = root / "resource" / "UI" / "img_character" / "texture_char" / "No_1.assetbundle"
+        bundle.parent.mkdir(parents=True)
+        bundle.write_bytes(struct.pack("<4I", 1, 7, 0x5E8310FA, 17) + b"x" * 20)
+        for name in ("AssetList.txt", "AssetListTutorial.txt"):
+            (root / name).write_text("0,UI/img_character/texture_char/No_1,1,\n", encoding="ascii")
+        _, self.server.preview_catalog = load_runtime_catalog(root)
+        self.server.preview_metadata = admin_preview.metadata_path(root, root / "resource")
+        code, raw, _ = self.request("GET", "/admin/api/characters/1/portrait")
+        self.assertEqual((code, json.loads(raw)["reason_code"]), (404, "metadata_missing"))
+        code, raw, _ = self.request("GET", "/admin/api/characters/1/avatar")
+        self.assertEqual((code, json.loads(raw)["reason_code"]), (404, "resource_not_registered"))
+        bundle.write_bytes(b"UnityFS\0" + b"x" * 24)
+        with mock.patch.object(admin_preview, "_run_decoder", return_value=b"PNG"):
+            code, raw, _ = self.request("GET", "/admin/api/characters/1/portrait")
+        self.assertEqual((code, raw), (200, b"PNG"))
 
     def test_revision_required_and_mail_drafts_survive_reopen(self):
         origin = "http://192.168.1.2:53184"

@@ -54,17 +54,11 @@
 
 武将 ID、模型资源 ID 和图鉴 ID 独立；图鉴 ID 在所有角色中唯一，包括隐藏角色。后台可单独设置编号和图鉴显示状态，也可按勾选顺序批量分配连续编号或批量显示、隐藏；冲突时整批不写入。隐藏仅影响图鉴枚举，不删除角色、持有记录或技能；重新显示仍保留原编号。
 
-角色图片预览按角色本地模型 ID 从 `server\admin\assets` 的登记 bundle 提取 PNG，使用同目录的配对 metadata；缺少对应素材时明确提示，不会用其他图片替代。该目录被 Git 忽略，**必须随部署单独复制**，不包含在代码提交中。
+角色图片预览只读复用 `runtime\resource` 和启动时加载的两份资源清单，不需要后台副本或额外登记清单。按角色 `model_id` 精确查找 `UI\img_character\texture_char\No_<model_id>.assetbundle`；头像独立查找 `UI\img_character_s\texture_char_s\S_No_<model_id>.assetbundle`。清单未登记、未启用或文件缺失时分别提示，不使用其他图片替代；清单或资源变化后须重启服务。
 
-必杀图标使用同一副本中的 `GameObject\UI_common_2.prefab` 和 `Texture2D\UI_common_2.png`，只接受已核验的版本；类型 0–19 使用原图矩形并按角色属性乘色。仍支持可选的 `runtime\preview-metadata-path.txt` 和 `runtime\preview-unity-assets-root.txt` 覆盖默认配对文件路径。
+普通 UnityFS 不需要 metadata。type-7 封装需要用户自行将匹配的原版 `global-metadata.dat` 放在固定路径 `runtime\preview-global-metadata.dat`，服务校验已知版本及所需 header，不修改或分发该文件；缺失或版本不符会分别提示。旧 `runtime\preview-metadata-path.txt` 不再使用。只支持可由当前 UnityPy 解码、未外置流式数据且尺寸受限的纹理；并非所有 bundle 都受支持。解码在单独的受限进程中进行，进程内存上限为 512 MiB，超时 20 秒；无法启用操作系统内存限制时拒绝解码。
 
-在拥有原始素材的机器上可执行以下命令，按实际路径替换占位符；命令仅复制两份清单中登记的角色 bundle 和指定配对文件，逐文件校验，目标目录已存在时拒绝覆盖。发生中断时保留部分副本，检查后选择新的目标目录重试。
-
-```powershell
-python server\admin\copy_preview_assets.py --resource-root "<资源根>" --asset-list "<AssetList.txt>" --asset-list "<AssetListTutorial.txt>" --metadata "<global-metadata.dat>" --unity-assets-root "<Unity的Assets目录>" --destination "<新建的素材目录>"
-```
-
-将完整素材目录（含 `registered.txt`）复制到目标部署的 `server\admin\assets`，如目标已存在先检查并人工处理，勿覆盖用户内容；部署代码及素材后重启服务。清单不保证覆盖所有角色，自定义模型也需要有对应登记素材。预览故障分别提示素材、metadata、图集、解码或依赖问题；依赖包含在 `server\requirements.txt`。
+必杀图标与角色 bundle 是不同素材：仍需单独提供已核验的 `GameObject\UI_common_2.prefab` 和 `Texture2D\UI_common_2.png`，默认位于 `server\admin\assets`，或通过 `runtime\preview-unity-assets-root.txt` 指定所在 Unity Assets 根目录。类型 0–19 使用已核验的图集矩形并按角色属性乘色；无法确认已有资源目录中有可替代的图集。预览依赖包含在 `server\requirements.txt`。
 
 先启动模拟器或通过 USB 连接设备，在运行服务器的电脑上执行 `adb devices`，确认目标设备状态为 `device` 并记下序列号。然后执行 `adb -s <设备序列号> reverse tcp:53164 tcp:53184`（将尖括号及其中的文字替换为实际序列号），把设备端的 `53164` 转到服务器端的 `53184`。命令报错时按错误信息检查设备授权及连接；执行 `adb -s <设备序列号> reverse --list` 检查是否列出该转发，设备断开重连后重新检查并在缺失时重设。服务不会执行 ADB 或修改转发，也无法确认设备或转发状态。
 
