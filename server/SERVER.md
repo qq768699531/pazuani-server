@@ -10,7 +10,11 @@
 
 新闻无需密钥文件即可启动。`original-cipher.key` 和 `original-signature.key` 是游戏客户端协议的加密/签名密钥，不是 SQLite 凭据或 APK 构建签名；它们必须是与目标协议匹配的一对可信密钥。不要生成伪造值，也不要从备份恢复。默认不配置时服务正常启动，该协议的版本/签名接口明确返回 503；只提供其中一个密钥时拒绝启动。固定测试 APK 的签名流程不受影响。
 
-资源目录是可选的：只有在 `runtime` 同时提供 `resource-root.txt`、`AssetList.txt`、`AssetListTutorial.txt` 及其引用的资源时，服务才发布资源清单与文件；三项配置必须齐全，否则启动报错。未配置时新闻路由仍工作，资源路由返回未找到。资源根目录仅读取，不连接原服务或支付。
+资源目录是可选的：只有在 `runtime` 同时提供 `resource` 目录、`AssetList.txt`、`AssetListTutorial.txt` 及其引用的资源时，服务才发布资源清单与文件；三项必须齐全，否则启动报错。资源固定从部署根目录下的 `runtime\resource` 读取，与启动时的工作目录无关；不会自动重命名或迁移资源目录。升级并确认新版本正常后，可自行清理不再使用的 `runtime\resource-root.txt`。未配置时新闻路由仍工作，资源路由返回未找到。资源根目录仅读取，不连接原服务或支付。
+
+服务未实现玩家战斗录像或战斗缓存文件的存储。当前教程流程仍持久化任务计数和首领结算相关数据，用于流程校验及重复请求去重，并非完整战斗录像；完整请求诊断如被主动启用，可能另行记录请求内容。
+
+资源 URL 按清单中的原路径精确匹配，区分大小写，不转换反斜线或百分号转义，也不自动发布目录内的其它 UI 文件。资源 404 的 `HTTP error details` 保留实际路径（不含查询和片段），并以 `handler=resource`、`reason_code` 区分 `resource_catalog_not_configured`（未配置）、`resource_not_registered`（未登记）、`resource_disabled`（清单未启用）、`resource_file_missing`（启用项对应文件缺失，包括加载后被删除）；未登记不代表磁盘没有文件。文件不会因缺图而替换为其它人物、大图或空成功响应。
 
 完整请求诊断默认关闭。需要诊断时，在受限目录中预先创建空的 `runtime\private\requests.jsonl` 和 `runtime\private\enable-diagnostics` 标记，再启动看门狗。该日志可能包含凭据，须严格限制访问并在使用后安全处理。
 
@@ -40,9 +44,17 @@
 
 武将 ID、模型资源 ID 和图鉴 ID 独立；图鉴 ID 在所有角色中唯一，包括隐藏角色。后台可单独设置编号和图鉴显示状态，也可按勾选顺序批量分配连续编号或批量显示、隐藏；冲突时整批不写入。隐藏仅影响图鉴枚举，不删除角色、持有记录或技能；重新显示仍保留原编号。
 
-角色图片预览只读取已登记的资源，按角色本地模型 ID 从原始 bundle 提取 PNG。需要资源清单及配对的原版 metadata：默认尝试资源根目录同级 `Pazuani-assets\resources\assets\bin\Data\Managed\Metadata\global-metadata.dat`；路径不同时可在 `runtime\preview-metadata-path.txt` 中写入完整文件路径。metadata 必须匹配已验证版本，资源不存在、格式不受支持或匹配失败时预览明确不可用；不会复制素材或将未知图标替换为默认图。
+角色图片预览按角色本地模型 ID 从 `server\admin\assets` 的登记 bundle 提取 PNG，使用同目录的配对 metadata；缺少对应素材时明确提示，不会用其他图片替代。该目录被 Git 忽略，**必须随部署单独复制**，不包含在代码提交中。
 
-必杀图标预览使用已解出的 `Assets\GameObject\UI_common_2.prefab` 和 `Assets\Texture2D\UI_common_2.png`，只接受已核验的文件版本。默认尝试资源根目录上两级的 `Pazuani-Original-Unity\Assets`；也可在 `runtime\preview-unity-assets-root.txt` 中写入对应 `Assets` 目录的完整路径。类型 0–19 使用 `icon_puzzle01`–`icon_puzzle20` 的原图矩形，并按角色属性乘色。缺少文件或版本不符时显示图标不可用。
+必杀图标使用同一副本中的 `GameObject\UI_common_2.prefab` 和 `Texture2D\UI_common_2.png`，只接受已核验的版本；类型 0–19 使用原图矩形并按角色属性乘色。仍支持可选的 `runtime\preview-metadata-path.txt` 和 `runtime\preview-unity-assets-root.txt` 覆盖默认配对文件路径。
+
+在拥有原始素材的机器上可执行以下命令，按实际路径替换占位符；命令仅复制两份清单中登记的角色 bundle 和指定配对文件，逐文件校验，目标目录已存在时拒绝覆盖。发生中断时保留部分副本，检查后选择新的目标目录重试。
+
+```powershell
+python server\admin\copy_preview_assets.py --resource-root "<资源根>" --asset-list "<AssetList.txt>" --asset-list "<AssetListTutorial.txt>" --metadata "<global-metadata.dat>" --unity-assets-root "<Unity的Assets目录>" --destination "<新建的素材目录>"
+```
+
+将完整素材目录（含 `registered.txt`）复制到目标部署的 `server\admin\assets`，如目标已存在先检查并人工处理，勿覆盖用户内容；部署代码及素材后重启服务。清单不保证覆盖所有角色，自定义模型也需要有对应登记素材。预览故障分别提示素材、metadata、图集、解码或依赖问题；依赖包含在 `server\requirements.txt`。
 
 先启动模拟器或通过 USB 连接设备，在运行服务器的电脑上执行 `adb devices`，确认目标设备状态为 `device` 并记下序列号。然后执行 `adb -s <设备序列号> reverse tcp:53164 tcp:53184`（将尖括号及其中的文字替换为实际序列号），把设备端的 `53164` 转到服务器端的 `53184`。命令报错时按错误信息检查设备授权及连接；执行 `adb -s <设备序列号> reverse --list` 检查是否列出该转发，设备断开重连后重新检查并在缺失时重设。服务不会执行 ADB 或修改转发，也无法确认设备或转发状态。
 

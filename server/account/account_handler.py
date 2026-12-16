@@ -146,9 +146,6 @@ class AccountHandler(BaseHTTPRequestHandler):
         path = getattr(self, "path", "").partition("?")[0].partition("#")[0]
         catalog = getattr(getattr(self, "server", None), "resource_catalog", None)
         known_resource = catalog is not None and (path in catalog.files or path in catalog.manifests)
-        if path not in service.IMPLEMENTED_POST_PATHS and path not in (
-                service.VERSION_PATH, service.TEMPORARY_CREDENTIAL_PATH, news.NEWS_PATH) and not known_resource:
-            path = "<unmatched>"
         details = {"path": path, "handler": getattr(self, "request_handler", "unmatched"),
                    "status": status}
         if known_resource and details["handler"] == "unmatched":

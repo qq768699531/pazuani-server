@@ -46,11 +46,10 @@ class MainServerTests(unittest.TestCase):
     def test_launcher_initializes_real_server_with_configured_runtime(self):
         with tempfile.TemporaryDirectory() as directory:
             runtime = Path(directory)
-            (runtime / "UI").mkdir()
-            (runtime / "UI" / "sample.assetbundle").write_bytes(b"resource")
+            (runtime / "resource" / "UI").mkdir(parents=True)
+            (runtime / "resource" / "UI" / "sample.assetbundle").write_bytes(b"resource")
             for name in ("AssetList.txt", "AssetListTutorial.txt"):
                 (runtime / name).write_text("0,UI/sample,1,\n", encoding="ascii")
-            (runtime / "resource-root.txt").write_text(str(runtime), encoding="utf-8")
             with (mock.patch.object(account_server, "signed_protocol_address"),
                   mock.patch.object(account_server.AccountServer, "serve_forever") as serve,
                   mock.patch.object(server_main.logging, "basicConfig")):
@@ -63,7 +62,8 @@ class MainServerTests(unittest.TestCase):
             server = mock.Mock()
             with (mock.patch.object(account_server, "signed_protocol_address"),
                   mock.patch.object(account_server, "AccountServer", return_value=server) as create,
-                  mock.patch.object(server_main, "ResourceCatalog") as catalog,
+                  mock.patch.object(server_main, "load_runtime_catalog",
+                                    return_value=(None, mock.sentinel.catalog)),
                   mock.patch.object(server_main.logging, "basicConfig"),
                   mock.patch.object(server_main.service, "load_config", return_value=()),
                   mock.patch.object(server_main.service, "load_character_catalog", return_value=self.characters),
@@ -71,7 +71,7 @@ class MainServerTests(unittest.TestCase):
                 server_main.main(runtime)
             self.assertEqual(create.call_args.args[0], ("127.0.0.1", 53184))
             self.assertTrue(create.call_args.kwargs["signed_protocol_enabled"])
-            self.assertEqual(server.resource_catalog, catalog.return_value)
+            self.assertEqual(server.resource_catalog, mock.sentinel.catalog)
             self.assertIs(server.RequestHandlerClass, server_main.ServerHandler)
             server.serve_forever.assert_called_once()
             server.server_close.assert_called_once()
@@ -699,9 +699,8 @@ class MainServerTests(unittest.TestCase):
         )
         with tempfile.TemporaryDirectory() as directory, ExitStack() as stack:
             runtime = Path(directory)
-            (runtime / "UI").mkdir()
-            (runtime / "UI" / "sample.assetbundle").write_bytes(b"resource")
-            (runtime / "resource-root.txt").write_text(directory, encoding="utf-8")
+            (runtime / "resource" / "UI").mkdir(parents=True)
+            (runtime / "resource" / "UI" / "sample.assetbundle").write_bytes(b"resource")
             for name in ("AssetList.txt", "AssetListTutorial.txt"):
                 (runtime / name).write_text("0,UI/sample,1,\n", encoding="ascii")
             schema_calls = [stack.enter_context(mock.patch.object(module, name))
@@ -711,7 +710,7 @@ class MainServerTests(unittest.TestCase):
             serve = stack.enter_context(mock.patch.object(account_server.AccountServer, "serve_forever"))
             stack.enter_context(mock.patch.object(account_server.AccountServer, "server_close"))
             resources = stack.enter_context(mock.patch.object(
-                server_main, "ResourceCatalog", wraps=server_main.ResourceCatalog))
+                server_main, "load_runtime_catalog", wraps=server_main.load_runtime_catalog))
             characters = stack.enter_context(mock.patch.object(
                 service, "load_character_catalog", return_value=self.characters))
             tutorials = stack.enter_context(mock.patch.object(
@@ -796,7 +795,7 @@ class MainServerTests(unittest.TestCase):
     def test_partial_resource_catalog_configuration_fails_clearly(self):
         with tempfile.TemporaryDirectory() as directory:
             runtime = Path(directory)
-            (runtime / "resource-root.txt").write_text(directory, encoding="utf-8")
+            (runtime / "resource").mkdir()
             with self.assertRaisesRegex(FileNotFoundError, "both asset lists"):
                 server_main.main(runtime)
 
