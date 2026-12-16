@@ -16,7 +16,8 @@ from types import SimpleNamespace
 from urllib.parse import urlencode
 from unittest import mock
 
-import app
+import account_handler
+import account_server
 import character_inventory
 import mail
 import recovery
@@ -30,9 +31,9 @@ import wire_protocol
 class WireProtocolTest(unittest.TestCase):
     def test_rejected_request_consumes_bounded_body(self):
         with tempfile.TemporaryDirectory() as directory:
-            with mock.patch.object(app, "signed_protocol_address", return_value=True):
-                disabled = app.AccountServer(("127.0.0.1", 0), os.path.join(directory, "disabled.sqlite"))
-                enabled = app.AccountServer(
+            with mock.patch.object(account_server, "signed_protocol_address", return_value=True):
+                disabled = account_server.AccountServer(("127.0.0.1", 0), os.path.join(directory, "disabled.sqlite"))
+                enabled = account_server.AccountServer(
                     ("127.0.0.1", 0), os.path.join(directory, "enabled.sqlite"),
                     original_config=(b"cipher", b"signature", 63000), signed_protocol_enabled=True)
             servers = (disabled, enabled)
@@ -61,7 +62,7 @@ class WireProtocolTest(unittest.TestCase):
                     connection.sendall(
                         (f"POST {service.HOME_PARAM_PATH} HTTP/1.1\r\n"
                          f"Host: 127.0.0.1:{disabled.server_address[1]}\r\n"
-                         f"Content-Length: {app.MAX_BODY + 1}\r\n\r\n").encode("ascii"))
+                         f"Content-Length: {account_handler.MAX_BODY + 1}\r\n\r\n").encode("ascii"))
                     self.assertIn(b"HTTP/1.0 404", connection.recv(1024))
             finally:
                 for server in servers:
@@ -149,7 +150,7 @@ class WireProtocolTest(unittest.TestCase):
     def test_original_version_http_envelope(self):
         with tempfile.TemporaryDirectory() as directory:
             config = (b"test-cipher", b"test-signature", 63000)
-            server = app.AccountServer(("127.0.0.1", 0), os.path.join(directory, "db.sqlite"),
+            server = account_server.AccountServer(("127.0.0.1", 0), os.path.join(directory, "db.sqlite"),
                                        original_config=config)
             thread = threading.Thread(target=server.serve_forever)
             thread.start()
@@ -210,7 +211,7 @@ class WireProtocolTest(unittest.TestCase):
 
     def test_request_log_preserves_queries_and_identifies_unmatched_requests(self):
         with tempfile.TemporaryDirectory() as directory:
-            server = app.AccountServer(("127.0.0.1", 0), os.path.join(directory, "db.sqlite"))
+            server = account_server.AccountServer(("127.0.0.1", 0), os.path.join(directory, "db.sqlite"))
             thread = threading.Thread(target=server.serve_forever)
             thread.start()
             try:
@@ -247,7 +248,7 @@ class WireProtocolTest(unittest.TestCase):
                 thread.join()
 
     def test_request_log_escapes_controls_and_preserves_client_api_paths(self):
-        handler = object.__new__(app.AccountHandler)
+        handler = object.__new__(account_handler.AccountHandler)
         handler.command = "GET"
         handler.path = "/line\nbreak?value=secret"
         with self.assertLogs(level="INFO") as logs:
@@ -271,20 +272,20 @@ class WireProtocolTest(unittest.TestCase):
         self.assertIn('path=' + json.dumps(handler.path), logs.output[0])
 
     def test_handler_log_distinguishes_unmatched_from_business_404(self):
-        handler = object.__new__(app.AccountHandler)
+        handler = object.__new__(account_handler.AccountHandler)
         handler.command = "POST"
         handler.receive_body = mock.Mock()
         handler.signed_protocol_post = mock.Mock()
         handler.respond = mock.Mock()
         handler.request_handler = "unmatched"
         handler.path = "/~app03/v63000/request_mypage_stage.php"
-        app.AccountHandler.do_POST(handler)
+        account_handler.AccountHandler.do_POST(handler)
         handler.respond.assert_called_once_with(404, {"error": "not found"})
         with self.assertLogs(level="INFO") as logs:
             handler.log_request(404)
         self.assertIn("status=404 handler=unmatched", logs.output[0])
         handler.path = service.GACHA_PARAM_PATH
-        app.AccountHandler.do_POST(handler)
+        account_handler.AccountHandler.do_POST(handler)
         handler.signed_protocol_post.assert_called_once_with()
         with self.assertLogs(level="INFO") as logs:
             handler.log_request(404)
@@ -310,7 +311,7 @@ class WireProtocolTest(unittest.TestCase):
                     wire_protocol.transform(plaintext.encode(), config[0])).decode()
                 signature = wire_protocol.sign(plaintext, config[1])
                 body = urlencode({"data": encoded, "signature": signature_override or signature}).encode()
-                handler = object.__new__(app.AccountHandler)
+                handler = object.__new__(account_handler.AccountHandler)
                 handler.path = path
                 handler.headers = Message()
                 handler.headers["Content-Length"] = str(len(body))
@@ -329,7 +330,7 @@ class WireProtocolTest(unittest.TestCase):
                 handler.send_header = mock.Mock()
                 handler.end_headers = mock.Mock()
                 handler.respond = mock.Mock()
-                app.AccountHandler.do_POST(handler)
+                account_handler.AccountHandler.do_POST(handler)
                 return handler
 
             claim = {"user_id": "1", "session_id": "session", "device_id": "device"}
@@ -362,7 +363,7 @@ class WireProtocolTest(unittest.TestCase):
                 503, {"error": "character inventory test not enabled"})
 
     def test_request_log_identifies_resource_handler(self):
-        handler = object.__new__(app.AccountHandler)
+        handler = object.__new__(account_handler.AccountHandler)
         handler.command = "GET"
         handler.path = "/~app03/AssetBundles/v63000/Android/UI/a.assetbundle?token=secret"
         handler.server = mock.Mock()
@@ -375,7 +376,7 @@ class WireProtocolTest(unittest.TestCase):
                       logs.output[0])
 
     def test_complete_diagnostics_keep_headers_and_body_separate_from_access_log(self):
-        handler = object.__new__(app.AccountHandler)
+        handler = object.__new__(account_handler.AccountHandler)
         handler.command = "POST"
         handler.path = service.GACHA_PARAM_PATH + "?example=value"
         handler.request_handler = "signed_protocol"
@@ -399,11 +400,11 @@ class WireProtocolTest(unittest.TestCase):
 
     def test_complete_diagnostics_require_local_mode_and_external_file(self):
         with self.assertRaises(ValueError):
-            app.AccountServer(("127.0.0.1", 0), "unused.sqlite", diagnostic_path="relative.log")
-        with mock.patch.object(app, "signed_protocol_address", return_value=True):
+            account_server.AccountServer(("127.0.0.1", 0), "unused.sqlite", diagnostic_path="relative.log")
+        with mock.patch.object(account_server, "signed_protocol_address", return_value=True):
             with self.assertRaises(ValueError):
-                app.AccountServer(("127.0.0.1", 0), "unused.sqlite",
-                                  signed_protocol_enabled=True, diagnostic_path=app.__file__)
+                account_server.AccountServer(("127.0.0.1", 0), "unused.sqlite",
+                                  signed_protocol_enabled=True, diagnostic_path=account_server.__file__)
 
     def test_diagnostics_are_opt_in_and_isolated_from_access_log(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -411,11 +412,11 @@ class WireProtocolTest(unittest.TestCase):
             with open(diagnostic, "w", encoding="utf-8"):
                 pass
             db = os.path.join(directory, "db.sqlite")
-            server = app.AccountServer(("127.0.0.1", 0), db)
+            server = account_server.AccountServer(("127.0.0.1", 0), db)
             self.assertIsNone(server.diagnostic_stream)
             server.server_close()
-            with mock.patch.object(app, "signed_protocol_address", return_value=True):
-                server = app.AccountServer(("127.0.0.1", 0), db, signed_protocol_enabled=True,
+            with mock.patch.object(account_server, "signed_protocol_address", return_value=True):
+                server = account_server.AccountServer(("127.0.0.1", 0), db, signed_protocol_enabled=True,
                                            diagnostic_path=diagnostic)
             thread = threading.Thread(target=server.serve_forever)
             thread.start()
@@ -447,22 +448,22 @@ class WireProtocolTest(unittest.TestCase):
             diagnostic = os.path.join(directory, "requests.jsonl")
             with open(diagnostic, "w", encoding="utf-8"):
                 pass
-            for value, local in ((diagnostic, False), ("relative.log", True), (app.__file__, True)):
+            for value, local in ((diagnostic, False), ("relative.log", True), (account_server.__file__, True)):
                 with self.subTest(value=value, local=local):
-                    with mock.patch.object(app, "signed_protocol_address", return_value=True):
+                    with mock.patch.object(account_server, "signed_protocol_address", return_value=True):
                         with self.assertRaises(ValueError):
-                            app.AccountServer(("127.0.0.1", 0), os.path.join(directory, "db.sqlite"),
+                            account_server.AccountServer(("127.0.0.1", 0), os.path.join(directory, "db.sqlite"),
                                               signed_protocol_enabled=local, diagnostic_path=value)
 
     def test_diagnostics_allow_runtime_beside_deployed_server(self):
         with tempfile.TemporaryDirectory() as directory:
-            source = os.path.join(directory, "server", "account_service", "app.py")
+            source = os.path.join(directory, "server", "account", "account_handler.py")
             diagnostic = os.path.join(directory, "requests.jsonl")
             with open(diagnostic, "w", encoding="utf-8"):
                 pass
-            with (mock.patch.object(app, "__file__", source),
-                  mock.patch.object(app, "signed_protocol_address", return_value=True)):
-                server = app.AccountServer(("127.0.0.1", 0), os.path.join(directory, "db.sqlite"),
+            with (mock.patch.object(account_server, "__file__", source),
+                  mock.patch.object(account_server, "signed_protocol_address", return_value=True)):
+                server = account_server.AccountServer(("127.0.0.1", 0), os.path.join(directory, "db.sqlite"),
                                            signed_protocol_enabled=True, diagnostic_path=diagnostic)
                 server.server_close()
             self.assertTrue(server.diagnostic_stream.closed)
@@ -472,8 +473,8 @@ class WireProtocolTest(unittest.TestCase):
         path = "/~app03/v63000/request_CharaParameter.php"
         with tempfile.TemporaryDirectory() as directory:
             db = os.path.join(directory, "db.sqlite")
-            with mock.patch.object(app, "signed_protocol_address", return_value=True):
-                server = app.AccountServer(("127.0.0.1", 0), db, original_config=config,
+            with mock.patch.object(account_server, "signed_protocol_address", return_value=True):
+                server = account_server.AccountServer(("127.0.0.1", 0), db, original_config=config,
                                            signed_protocol_enabled=True)
             thread = threading.Thread(target=server.serve_forever)
             thread.start()
@@ -512,19 +513,19 @@ class WireProtocolTest(unittest.TestCase):
             db = os.path.join(directory, "db.sqlite")
             for address in (("0.0.0.0", 53164), ("127.0.0.1", 0), ("127.0.0.1", 53166)):
                 with self.assertRaises(ValueError):
-                    app.AccountServer(address, db, original_config=config, signed_protocol_enabled=True)
+                    account_server.AccountServer(address, db, original_config=config, signed_protocol_enabled=True)
             with self.assertRaises(ValueError):
-                app.AccountServer(("127.0.0.1", 0), db, character_placeholder_defaults=True)
+                account_server.AccountServer(("127.0.0.1", 0), db, character_placeholder_defaults=True)
             with self.assertRaises(ValueError):
-                app.AccountServer(("127.0.0.1", 0), db, restaurant_sample_rules=True)
+                account_server.AccountServer(("127.0.0.1", 0), db, restaurant_sample_rules=True)
             with self.assertRaises(ValueError):
-                app.AccountServer(("127.0.0.1", 0), db, character_inventory_enabled=True)
+                account_server.AccountServer(("127.0.0.1", 0), db, character_inventory_enabled=True)
             with self.assertRaises(ValueError):
-                app.AccountServer(("127.0.0.1", 0), db, recovery_rules=recovery.Rules(3, 10, 2, 20))
-            self.assertTrue(app.signed_protocol_address(("127.0.0.1", 53164)))
-            self.assertTrue(app.signed_protocol_address(("127.0.0.1", 53165)))
-            with mock.patch.object(app, "signed_protocol_address", return_value=True):
-                server = app.AccountServer(("127.0.0.1", 0), db, original_config=config,
+                account_server.AccountServer(("127.0.0.1", 0), db, recovery_rules=recovery.Rules(3, 10, 2, 20))
+            self.assertTrue(account_server.signed_protocol_address(("127.0.0.1", 53164)))
+            self.assertTrue(account_server.signed_protocol_address(("127.0.0.1", 53165)))
+            with mock.patch.object(account_server, "signed_protocol_address", return_value=True):
+                server = account_server.AccountServer(("127.0.0.1", 0), db, original_config=config,
                                            signed_protocol_enabled=True)
             thread = threading.Thread(target=server.serve_forever)
             thread.start()

@@ -114,7 +114,7 @@ class DefinitionDatabaseTests(unittest.TestCase):
 
     def test_launcher_passes_same_database_for_runtime_and_definitions(self):
         with tempfile.TemporaryDirectory() as directory:
-            with (mock.patch.object(server_main.app, "AccountServer") as server,
+            with (mock.patch.object(server_main.account_server, "AccountServer") as server,
                   mock.patch.object(server_main.logging, "basicConfig"),
                   mock.patch.object(server_main.logging.getLogger(), "addHandler")):
                 server_main.main(directory)

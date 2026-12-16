@@ -8,7 +8,8 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest import mock
 
-import app
+import account_handler
+import account_server
 import character_definitions
 import character_inventory
 import character_synthesis
@@ -248,9 +249,9 @@ class SynthesisTests(unittest.TestCase):
         handler.headers["Content-Type"] = "application/x-www-form-urlencoded"
         handler.headers["Content-Length"] = "1"
         payload = {"user_id": "one", "session_id": "s", "device_id": "d"}
-        with mock.patch.object(app.wire_protocol, "decode_signed_form", return_value=payload), \
-                mock.patch.object(app.service, "response", side_effect=lambda config, data: data):
-            app.AccountHandler.signed_protocol_post(handler)
+        with mock.patch.object(account_handler.wire_protocol, "decode_signed_form", return_value=payload), \
+                mock.patch.object(account_handler.service, "response", side_effect=lambda config, data: data):
+            account_handler.AccountHandler.signed_protocol_post(handler)
         self.assertEqual(handler.original_response.call_args.args[0]["awakeRaccoonDog"],
                          [{"chara_id": 2, "rarity": 3}])
 
@@ -270,9 +271,9 @@ class SynthesisTests(unittest.TestCase):
             "char_id": 1, "serial_no": 0,
             "material": [{"char_id": 1, "serial_no": 1}, {"char_id": 2, "serial_no": 7}],
         })}
-        with mock.patch.object(app.wire_protocol, "decode_signed_form", return_value=payload), \
-                mock.patch.object(app.service, "response", side_effect=lambda config, data: data):
-            app.AccountHandler.signed_protocol_post(handler)
+        with mock.patch.object(account_handler.wire_protocol, "decode_signed_form", return_value=payload), \
+                mock.patch.object(account_handler.service, "response", side_effect=lambda config, data: data):
+            account_handler.AccountHandler.signed_protocol_post(handler)
         result = handler.original_response.call_args.args[0]
         self.assertEqual(result["new_param"]["awake_param"]["lv"], 2)
         self.assertEqual(result["new_ryo"], 99800)
@@ -298,9 +299,9 @@ class SynthesisTests(unittest.TestCase):
         handler.headers["Content-Length"] = "1"
         payload = {"user_id": "one", "session_id": "s", "device_id": "d", "synth_json": json.dumps({
             "char_id": 1, "serial_no": 0, "material": [{"char_id": 1, "serial_no": 1}]})}
-        with mock.patch.object(app.wire_protocol, "decode_signed_form", return_value=payload), \
-                mock.patch.object(app.service, "response", side_effect=lambda config, data: data):
-            app.AccountHandler.signed_protocol_post(handler)
+        with mock.patch.object(account_handler.wire_protocol, "decode_signed_form", return_value=payload), \
+                mock.patch.object(account_handler.service, "response", side_effect=lambda config, data: data):
+            account_handler.AccountHandler.signed_protocol_post(handler)
         self.assertEqual(handler.original_response.call_args.args[0]["new_param"]["lv"], 2)
 
 

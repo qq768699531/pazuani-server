@@ -67,12 +67,20 @@ class WatchServiceTests(unittest.TestCase):
             self.assertFalse((private / "service-watcher.stop").exists())
 
     def test_database_statement_changes_trigger_reload(self):
-        statement_file = watchdog_runner.SERVER_DIR / "account_service" / "statements.sql"
+        statement_file = watchdog_runner.SERVER_DIR / "account" / "statements.sql"
         self.assertIn(statement_file, watchdog_runner.source_snapshot())
         reloader = watchdog_runner.ServiceReloader(Path("launcher.py"), 53184, io.StringIO())
         event = mock.Mock(is_directory=False, event_type="modified",
                           src_path=str(statement_file), dest_path="")
         reloader.on_any_event(event)
+        self.assertIsNotNone(reloader.changed_at)
+
+    def test_account_route_changes_trigger_reload(self):
+        source = watchdog_runner.SERVER_DIR / "account" / "signed_character_routes.py"
+        self.assertIn(source, watchdog_runner.source_snapshot())
+        reloader = watchdog_runner.ServiceReloader(Path("launcher.py"), 53184, io.StringIO())
+        reloader.on_any_event(mock.Mock(is_directory=False, event_type="modified",
+                                        src_path=str(source), dest_path=""))
         self.assertIsNotNone(reloader.changed_at)
 
     def test_port_probe_uses_configured_server_host(self):
@@ -153,7 +161,7 @@ class WatchServiceTests(unittest.TestCase):
         child.poll.return_value = None
         reloader = watchdog_runner.ServiceReloader(Path("launcher.py"), 53184, io.StringIO())
         reloader.process = child
-        source = Path("app.py")
+        source = Path("account_handler.py")
         with (mock.patch.object(watchdog_runner, "source_snapshot",
                                 return_value={source: b"value ="}),
               mock.patch.object(watchdog_runner, "STABLE_SECONDS", 0),
@@ -411,7 +419,7 @@ watcher.main()
                 self.assertRegex(second.stderr.decode("utf-8", errors="replace"), r"(PermissionError|OSError)")
                 self.assertEqual(request("/~app03/v63000/request_app_version.php")[0], 503)
 
-                app_source = server_dir / "account_service" / "app.py"
+                app_source = server_dir / "account" / "account_handler.py"
                 app_source.write_text(
                     app_source.read_text(encoding="utf-8") + "\n# isolated reload verification\n",
                     encoding="utf-8",

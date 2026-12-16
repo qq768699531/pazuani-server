@@ -5,7 +5,8 @@ from email.message import Message
 from types import SimpleNamespace
 from unittest import mock
 
-import app
+import account_handler
+import account_server
 import resource_catalog
 
 
@@ -30,8 +31,8 @@ class RequestLoggingTests(unittest.TestCase):
         self.assertNotIn("private-query", logs.output[0])
 
     def test_bad_form_logs_specific_header_constraint_without_request_values(self):
-        handler = object.__new__(app.AccountHandler)
-        handler.path = app.service.ADV_PART_PATH
+        handler = object.__new__(account_handler.AccountHandler)
+        handler.path = account_handler.service.ADV_PART_PATH
         handler.request_handler = "signed_protocol"
         handler.server = SimpleNamespace()
         handler.headers = Message()
@@ -52,16 +53,16 @@ class RequestLoggingTests(unittest.TestCase):
         self.assertNotIn("private-content-type", logs.output[0])
 
     def test_unexpected_error_is_logged_once_and_still_propagates(self):
-        handler = object.__new__(app.AccountHandler)
+        handler = object.__new__(account_handler.AccountHandler)
         handler.server = SimpleNamespace()
         error = RuntimeError("private-error-marker")
-        with (mock.patch.object(app.BaseHTTPRequestHandler, "handle_one_request", side_effect=error),
+        with (mock.patch.object(account_handler.BaseHTTPRequestHandler, "handle_one_request", side_effect=error),
               self.assertLogs(level="WARNING") as logs):
             try:
                 handler.handle_one_request()
             except RuntimeError as caught:
                 self.assertIs(caught, error)
-                app.AccountServer.handle_error(None, None, None)
+                account_server.AccountServer.handle_error(None, None, None)
             else:
                 self.fail("unexpected exception was swallowed")
         self.assertEqual(len(logs.records), 1)
@@ -80,7 +81,7 @@ class RequestLoggingTests(unittest.TestCase):
             ("/line\r\nbreak\t%0A?value=one\nnext#fragment", "unmatched", 404),
             ("/" + "a" * 3000 + "?value=end", "unmatched", 404),
         )
-        handler = object.__new__(app.AccountHandler)
+        handler = object.__new__(account_handler.AccountHandler)
         handler.command = "GET"
         handler.server = SimpleNamespace(
             resource_catalog=SimpleNamespace(files={resource: object()}, manifests={}),
@@ -102,7 +103,7 @@ class RequestLoggingTests(unittest.TestCase):
                 self.assertNotIn("\r", line)
 
     def test_does_not_add_headers_or_body(self):
-        handler = object.__new__(app.AccountHandler)
+        handler = object.__new__(account_handler.AccountHandler)
         handler.command = "POST"
         handler.path = "/~app03/v63000/request_mypage.php?mode=1"
         handler.request_handler = "signed_protocol"

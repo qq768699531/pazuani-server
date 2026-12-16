@@ -4,7 +4,7 @@ import pathlib
 import re
 from urllib.parse import urlsplit
 
-import app
+import account_handler
 
 
 ROOT_PATH = "/~app03/AssetBundles/v63000"
@@ -60,7 +60,7 @@ class ResourceCatalog:
                 self.files[f"{ROOT_PATH}/Android/{name}"] = file
 
 
-class ResourceHandler(app.AccountHandler):
+class ResourceHandler(account_handler.AccountHandler):
     def do_GET(self):
         parsed = urlsplit(self.path)
         if parsed.path in self.server.resource_catalog.manifests:

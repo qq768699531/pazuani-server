@@ -5,7 +5,8 @@ from email.message import Message
 from types import SimpleNamespace
 from unittest import mock
 
-import app
+import account_handler
+import account_server
 import character_inventory
 import home_state
 import recovery
@@ -15,7 +16,7 @@ from . import test_character_inventory as inventory_tests
 
 class MyPageDiagnosticsTests(unittest.TestCase):
     def request(self, *, character=41, save_exists=True, error=None, result=None, expect_warning=True):
-        handler = object.__new__(app.AccountHandler)
+        handler = object.__new__(account_handler.AccountHandler)
         handler.path = service.MY_PAGE_PATH
         handler.headers = Message()
         handler.headers["Content-Length"] = "4"
@@ -30,10 +31,10 @@ class MyPageDiagnosticsTests(unittest.TestCase):
         handler.respond = mock.Mock(wraps=handler.respond)
         handler.original_response = mock.Mock()
         payload = {"user_id": "example-user", "session_id": "example-session", "device_id": "example-device"}
-        with (mock.patch.object(app.wire_protocol, "decode_signed_form", return_value=payload),
+        with (mock.patch.object(account_handler.wire_protocol, "decode_signed_form", return_value=payload),
               mock.patch.object(service, "supported_character", return_value=character),
               mock.patch.object(service, "response", return_value=b"response"),
-              mock.patch.object(app.database, "save_exists", return_value=save_exists),
+              mock.patch.object(account_server.database, "save_exists", return_value=save_exists),
               mock.patch.object(home_state, "mypage", side_effect=error, return_value=result)):
             capture = self.assertLogs(level="WARNING") if expect_warning else self.assertNoLogs(level="WARNING")
             with capture as logs:

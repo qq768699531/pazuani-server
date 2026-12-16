@@ -224,7 +224,7 @@ class AdminHttpTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory)
             (path / "admin-lan-host.txt").write_text("192.168.1.2", encoding="utf-8")
-            with (mock.patch.object(main.app, "AccountServer") as server,
+            with (mock.patch.object(main.account_server, "AccountServer") as server,
                   mock.patch.object(main.logging, "basicConfig"),
                   mock.patch.object(main.logging.getLogger(), "addHandler")):
                 main.main(path)

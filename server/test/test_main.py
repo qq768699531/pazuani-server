@@ -15,9 +15,11 @@ from unittest import mock
 from urllib.parse import urlencode
 
 SERVER_DIR = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(SERVER_DIR / "account_service"))
+sys.path.insert(0, str(SERVER_DIR / "account"))
 
-import app
+import account_handler
+import account_server
+import tutorial_fixture
 import character_inventory
 import character_definitions
 import database
@@ -44,8 +46,8 @@ class MainServerTests(unittest.TestCase):
             for name in ("AssetList.txt", "AssetListTutorial.txt"):
                 (runtime / name).write_text("0,UI/sample,1,\n", encoding="ascii")
             (runtime / "resource-root.txt").write_text(str(runtime), encoding="utf-8")
-            with (mock.patch.object(app, "signed_protocol_address"),
-                  mock.patch.object(app.AccountServer, "serve_forever") as serve,
+            with (mock.patch.object(account_server, "signed_protocol_address"),
+                  mock.patch.object(account_server.AccountServer, "serve_forever") as serve,
                   mock.patch.object(server_main.logging, "basicConfig")):
                 server_main.main(runtime, port=0)
             serve.assert_called_once()
@@ -54,8 +56,8 @@ class MainServerTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             runtime = Path(directory)
             server = mock.Mock()
-            with (mock.patch.object(app, "signed_protocol_address"),
-                  mock.patch.object(app, "AccountServer", return_value=server) as create,
+            with (mock.patch.object(account_server, "signed_protocol_address"),
+                  mock.patch.object(account_server, "AccountServer", return_value=server) as create,
                   mock.patch.object(server_main, "ResourceCatalog") as catalog,
                   mock.patch.object(server_main.logging, "basicConfig"),
                   mock.patch.object(server_main.service, "load_config", return_value=()),
@@ -74,7 +76,7 @@ class MainServerTests(unittest.TestCase):
             server_dir = Path(directory) / "server"
             server_dir.mkdir()
             with (mock.patch.object(server_main, "SERVER_DIR", server_dir),
-                  mock.patch.object(app, "AccountServer") as create,
+                  mock.patch.object(account_server, "AccountServer") as create,
                   mock.patch.object(server_main.service, "load_character_catalog", return_value=self.characters)):
                 server_main.main()
             self.assertEqual(create.call_args.args[1],
@@ -83,7 +85,7 @@ class MainServerTests(unittest.TestCase):
     def test_explicit_definition_arguments_reach_server(self):
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "characters.sqlite"
-            with (mock.patch.object(app, "AccountServer") as create,
+            with (mock.patch.object(account_server, "AccountServer") as create,
                   mock.patch.object(server_main.service, "load_character_catalog",
                                     return_value=mock.sentinel.characters) as characters,
                   mock.patch.object(server_main.tutorial_catalog, "load",
@@ -103,7 +105,7 @@ class MainServerTests(unittest.TestCase):
 
     def test_direct_watcher_enables_console_logging(self):
         with tempfile.TemporaryDirectory() as directory:
-            with (mock.patch.object(app, "AccountServer"),
+            with (mock.patch.object(account_server, "AccountServer"),
                   mock.patch.object(server_main.logging, "basicConfig"),
                   mock.patch.object(server_main.logging, "getLogger") as get_logger,
                   mock.patch.object(server_main.logging, "StreamHandler") as stream,
@@ -116,7 +118,7 @@ class MainServerTests(unittest.TestCase):
 
     @staticmethod
     def signed_request(server, path, payload, invalid_signature=False, capture_wire=False):
-        handler = object.__new__(getattr(server, "RequestHandlerClass", app.AccountHandler))
+        handler = object.__new__(getattr(server, "RequestHandlerClass", account_handler.AccountHandler))
         handler.server = server
         handler.path = path
         cipher, signature, _ = server.original_config
@@ -230,9 +232,9 @@ class MainServerTests(unittest.TestCase):
                 created.respond.assert_not_called()
                 self.assertEqual(request(get_path, query), defaults)
 
-            with (mock.patch.object(app.ThreadingHTTPServer, "__init__", return_value=None),
-                  mock.patch.object(app.AccountServer, "serve_forever", autospec=True, side_effect=exercise),
-                  mock.patch.object(app.AccountServer, "server_close")):
+            with (mock.patch.object(account_server.ThreadingHTTPServer, "__init__", return_value=None),
+                  mock.patch.object(account_server.AccountServer, "serve_forever", autospec=True, side_effect=exercise),
+                  mock.patch.object(account_server.AccountServer, "server_close")):
                 server_main.main(runtime)
 
     def test_default_entry_creates_selected_inventory_through_signed_handler_offline(self):
@@ -262,7 +264,8 @@ class MainServerTests(unittest.TestCase):
                     stock = character_inventory.stock(
                         server.db, payload["user_id"], server.character_catalog)["stock_array"]
                     self.assertEqual([row["char_id"] for row in stock], [character_id])
-                    self.assertEqual(stock[0]["param"], server.character_catalog[character_id]["param"])
+                    expected_param = dict(server.character_catalog[character_id]["param"], em_grace_max=0)
+                    self.assertEqual(stock[0]["param"], expected_param)
                     if selection == 0:
                         query = {**payload, "session_id": "private-session",
                                  "device_id": "private-device", "chara_id_list": "[3,1,2,3]"}
@@ -591,19 +594,19 @@ class MainServerTests(unittest.TestCase):
                                      (adv_part_id, event_type))
                     self.assertNotIn("private-session", logs.output[0])
 
-            with (mock.patch.object(app, "signed_protocol_address", return_value=True),
-                  mock.patch.object(app.ThreadingHTTPServer, "__init__", return_value=None),
-                  mock.patch.object(app.tutorial_fixture, "build_tutorial_story",
+            with (mock.patch.object(account_server, "signed_protocol_address", return_value=True),
+                  mock.patch.object(account_server.ThreadingHTTPServer, "__init__", return_value=None),
+                  mock.patch.object(tutorial_fixture, "build_tutorial_story",
                                     side_effect=AssertionError("story fixture must not run")),
-                  mock.patch.object(app.AccountServer, "serve_forever", autospec=True,
+                  mock.patch.object(account_server.AccountServer, "serve_forever", autospec=True,
                                     side_effect=exercise) as serve,
-                  mock.patch.object(app.AccountServer, "server_close")):
+                  mock.patch.object(account_server.AccountServer, "server_close")):
                 server_main.main(runtime)
             serve.assert_called_once()
 
     def test_default_mapping_requires_its_referenced_characters(self):
         with tempfile.TemporaryDirectory() as directory:
-            with (mock.patch.object(app, "AccountServer") as create,
+            with (mock.patch.object(account_server, "AccountServer") as create,
                   mock.patch.object(server_main.service, "load_character_catalog",
                                     return_value={1: {"param": {}}})):
                 with self.assertRaisesRegex(ValueError, "invalid tutorial selection mapping"):
@@ -678,16 +681,16 @@ class MainServerTests(unittest.TestCase):
 
     def test_startup_logs_real_phase_order_and_explicit_total_boundary_without_services(self):
         initializers = (
-            (app.database, "initialize_saves"),
-            (app.character_inventory, "initialize"),
-            (app.gacha, "initialize"),
-            (app.preferences, "initialize"),
-            (app.restaurant, "initialize"),
-            (app.wallet, "initialize"),
-            (app.mail, "initialize"),
-            (app.evolution_inventory, "initialize"),
-            (app.story_gifts, "initialize"),
-            (app.recovery, "initialize"),
+            (account_server.database, "initialize_saves"),
+            (account_handler.character_inventory, "initialize"),
+            (account_server.gacha, "initialize"),
+            (account_server.preferences, "initialize"),
+            (account_server.restaurant, "initialize"),
+            (account_server.wallet, "initialize"),
+            (account_server.mail, "initialize"),
+            (account_server.evolution_inventory, "initialize"),
+            (account_server.story_gifts, "initialize"),
+            (account_server.recovery, "initialize"),
         )
         with tempfile.TemporaryDirectory() as directory, ExitStack() as stack:
             runtime = Path(directory)
@@ -698,10 +701,10 @@ class MainServerTests(unittest.TestCase):
                 (runtime / name).write_text("0,UI/sample,1,\n", encoding="ascii")
             schema_calls = [stack.enter_context(mock.patch.object(module, name))
                             for module, name in initializers]
-            stack.enter_context(mock.patch.object(app.ThreadingHTTPServer, "__init__",
+            stack.enter_context(mock.patch.object(account_server.ThreadingHTTPServer, "__init__",
                                                  return_value=None))
-            serve = stack.enter_context(mock.patch.object(app.AccountServer, "serve_forever"))
-            stack.enter_context(mock.patch.object(app.AccountServer, "server_close"))
+            serve = stack.enter_context(mock.patch.object(account_server.AccountServer, "serve_forever"))
+            stack.enter_context(mock.patch.object(account_server.AccountServer, "server_close"))
             resources = stack.enter_context(mock.patch.object(
                 server_main, "ResourceCatalog", wraps=server_main.ResourceCatalog))
             characters = stack.enter_context(mock.patch.object(
@@ -736,7 +739,7 @@ class MainServerTests(unittest.TestCase):
 
     def test_failed_definition_load_does_not_log_completed_phase_or_listener_ready(self):
         with tempfile.TemporaryDirectory() as directory:
-            with (mock.patch.object(app, "AccountServer") as create,
+            with (mock.patch.object(account_server, "AccountServer") as create,
                   mock.patch.object(service, "load_character_catalog",
                                     side_effect=ValueError("invalid test catalog")),
                   self.assertLogs(level="INFO") as logs):
@@ -751,7 +754,7 @@ class MainServerTests(unittest.TestCase):
     def test_launcher_creates_database_without_external_resource_or_key_files(self):
         with tempfile.TemporaryDirectory() as directory:
             runtime = Path(directory) / "runtime"
-            with (mock.patch.object(app.AccountServer, "serve_forever"),
+            with (mock.patch.object(account_server.AccountServer, "serve_forever"),
                   mock.patch.object(server_main.logging, "basicConfig")):
                 server_main.main(runtime)
             db = runtime / "game.sqlite"
@@ -776,7 +779,7 @@ class MainServerTests(unittest.TestCase):
             runtime = Path(directory)
             (runtime / "original-cipher.key").write_bytes(b"cipher")
             (runtime / "original-signature.key").write_bytes(b"signature")
-            with mock.patch.object(app, "AccountServer") as create:
+            with mock.patch.object(account_server, "AccountServer") as create:
                 server_main.main(runtime)
             self.assertEqual(create.call_args.kwargs["original_config"], (b"cipher", b"signature", 63000))
             (runtime / "original-cipher.key").write_bytes(b"")
@@ -802,7 +805,7 @@ class MainServerTests(unittest.TestCase):
             diagnostic.touch()
             user_file = private / "collection-test-user.txt"
             user_file.write_text("test-user", encoding="utf-8")
-            with mock.patch.object(app, "AccountServer") as create:
+            with mock.patch.object(account_server, "AccountServer") as create:
                 server_main.main(runtime)
             self.assertEqual(create.call_args.kwargs["diagnostic_path"], diagnostic)
             self.assertEqual(create.call_args.kwargs["collection_user_path"], user_file)
@@ -814,9 +817,9 @@ class MainServerTests(unittest.TestCase):
             diagnostic.touch()
             user_file = root / "collection-test-user.txt"
             user_file.write_text("test-user", encoding="utf-8")
-            with (mock.patch.object(app, "signed_protocol_address", return_value=True),
-                  mock.patch.object(app.ThreadingHTTPServer, "__init__", return_value=None)):
-                server = app.AccountServer(("127.0.0.1", 53184), root / "save.sqlite",
+            with (mock.patch.object(account_server, "signed_protocol_address", return_value=True),
+                  mock.patch.object(account_server.ThreadingHTTPServer, "__init__", return_value=None)):
+                server = account_server.AccountServer(("127.0.0.1", 53184), root / "save.sqlite",
                                            signed_protocol_enabled=True, diagnostic_path=diagnostic,
                                            collection_user_path=user_file)
                 self.assertEqual(server.collection_override_user, "test-user")
@@ -824,10 +827,10 @@ class MainServerTests(unittest.TestCase):
                 server.diagnostic_stream.close()
                 user_file.write_text("bad\nuser", encoding="utf-8")
                 with self.assertRaisesRegex(ValueError, "invalid full collection test user"):
-                    app.AccountServer(("127.0.0.1", 53184), root / "save.sqlite",
+                    account_server.AccountServer(("127.0.0.1", 53184), root / "save.sqlite",
                                       signed_protocol_enabled=True, collection_user_path=user_file)
                 with self.assertRaisesRegex(ValueError, "diagnostic log requires"):
-                    app.AccountServer(("127.0.0.1", 53184), root / "save.sqlite",
+                    account_server.AccountServer(("127.0.0.1", 53184), root / "save.sqlite",
                                       signed_protocol_enabled=True, diagnostic_path="relative.log")
 
     def test_reverse_access_remains_loopback_only(self):

@@ -11,7 +11,8 @@ from types import SimpleNamespace
 from unittest.mock import Mock, patch
 from urllib.parse import urlencode
 
-import app
+import account_handler
+import account_server
 import character_inventory as inventory
 import database
 import gacha
@@ -110,7 +111,7 @@ class GachaTests(unittest.TestCase):
             handler.headers = Message()
             handler.headers["Content-Type"] = "application/x-www-form-urlencoded"
             handler.headers["Content-Length"] = str(len(body))
-            app.AccountHandler.signed_protocol_post(handler)
+            account_handler.AccountHandler.signed_protocol_post(handler)
 
         with self.assertLogs(level="WARNING"):
             request(payload)

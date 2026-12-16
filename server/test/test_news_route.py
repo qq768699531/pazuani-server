@@ -3,7 +3,8 @@ import unittest
 from types import SimpleNamespace
 from unittest import mock
 
-import app
+import account_handler
+import account_server
 
 
 class NewsRouteTests(unittest.TestCase):
@@ -21,17 +22,17 @@ class NewsRouteTests(unittest.TestCase):
 
     def test_news_and_unknown_route_use_same_handler(self):
         handler = self.handler("/news?id=17")
-        app.AccountHandler.do_GET(handler)
+        account_handler.AccountHandler.do_GET(handler)
         handler.send_response.assert_called_once_with(200)
         self.assertIn("ローカル実装".encode(), handler.wfile.getvalue())
         handler.path = "/unknown"
-        app.AccountHandler.do_GET(handler)
+        account_handler.AccountHandler.do_GET(handler)
         handler.respond.assert_called_once_with(404, {"error": "not found"})
 
     def test_news_retains_access_restrictions(self):
         for enabled, access, status in ((False, None, 404), (True, 403, 403)):
             handler = self.handler("/news", enabled, access)
-            app.AccountHandler.do_GET(handler)
+            account_handler.AccountHandler.do_GET(handler)
             self.assertEqual(handler.respond.call_args.args[0], status)
             handler.send_response.assert_not_called()
 

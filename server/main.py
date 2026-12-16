@@ -8,9 +8,9 @@ import time
 from pathlib import Path
 
 SERVER_DIR = Path(__file__).resolve().parent
-sys.path.insert(0, str(SERVER_DIR / "account_service"))
+sys.path.insert(0, str(SERVER_DIR / "account"))
 
-import app
+import account_server
 from admin import routes as admin
 from admin import preview as admin_preview
 from admin.frontend_build import ensure_frontend
@@ -109,11 +109,11 @@ def main(runtime=None, port=SERVER_PORT, character_catalog_path=None,
     preview_metadata = admin_preview.metadata_path(runtime, resource_root)
     preview_atlas_root = admin_preview.atlas_root(runtime, resource_root)
     logging.info("启动耗时 phase=other_definitions seconds=%.3f", time.perf_counter() - phase_started)
-    signed_protocol_address = app.signed_protocol_address
-    app.signed_protocol_address = lambda address: address == (server_host, port)
+    signed_protocol_address = account_server.signed_protocol_address
+    account_server.signed_protocol_address = lambda address: address == (server_host, port)
     server = None
     try:
-        server = app.AccountServer(
+        server = account_server.AccountServer(
             (server_host, port), str(db),
             original_config=original_config,
             signed_protocol_enabled=True,
@@ -151,7 +151,7 @@ def main(runtime=None, port=SERVER_PORT, character_catalog_path=None,
             if server is not None:
                 server.server_close()
         finally:
-            app.signed_protocol_address = signed_protocol_address
+            account_server.signed_protocol_address = signed_protocol_address
 
 
 if __name__ == "__main__":

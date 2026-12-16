@@ -12,7 +12,8 @@ from types import SimpleNamespace
 from unittest import mock
 from urllib.parse import urlencode
 
-import app
+import account_handler
+import account_server
 import character_collection
 import character_definitions as definitions
 import character_detail
@@ -113,6 +114,7 @@ class LegacyCharacterProjectionTests(unittest.TestCase):
         self.transaction = mock.Mock()
         self.transaction.save_exists.return_value = True
         self.transaction.selected_formation.return_value = (0,)
+        self.transaction.grace_capability.return_value = None
 
     def read(self, character=None, catalog=None, row_id=1, serial_no=0):
         stored = self.character if character is None else character
@@ -291,7 +293,7 @@ class ProvisionalCharacterCatalogTests(unittest.TestCase):
                 configured = Path(directory) / "explicit.sqlite" if use_explicit else None
                 expected_path = configured if use_explicit else Path(directory) / "game.sqlite"
                 original_loader = service.load_character_catalog
-                with (mock.patch.object(server_main.app, "AccountServer") as create,
+                with (mock.patch.object(server_main.account_server, "AccountServer") as create,
                       mock.patch.object(server_main.logging, "basicConfig"),
                       mock.patch.object(server_main.logging, "getLogger"),
                       mock.patch.object(server_main.tutorial_catalog, "load"),
@@ -536,7 +538,7 @@ class TutorialAcquisitionTests(unittest.TestCase):
         for field in ("em_spat", "em_cnat", "em_cnat2"):
             del saved["param"][field]
         encoded = json.dumps(saved)
-        handler = object.__new__(app.AccountHandler)
+        handler = object.__new__(account_handler.AccountHandler)
         handler.path = service.MY_PAGE_PATH
         handler.headers = Message()
         handler.headers["Content-Length"] = "4"
@@ -549,7 +551,7 @@ class TutorialAcquisitionTests(unittest.TestCase):
         handler.original_response = mock.Mock()
         with (mock.patch.object(database.CharacterInventoryTransaction, "formation_data",
                                 return_value=[(0, 0, 41, 0, encoded)]),
-              mock.patch.object(app.wire_protocol, "decode_signed_form", return_value=self.payload("user")),
+              mock.patch.object(account_handler.wire_protocol, "decode_signed_form", return_value=self.payload("user")),
               mock.patch.object(service, "response", return_value=b"response") as response,
               mock.patch.object(home_state.server_clock, "unix_seconds", return_value=100)):
             handler.signed_protocol_post()
@@ -565,7 +567,7 @@ class TutorialAcquisitionTests(unittest.TestCase):
         legacy = tutorial_fixture.build_tutorial_battle(1)["friendChara"]
         legacy.update({"serial_no": 0, "lv": 7, "exp": 13, "favorites": 1})
         encoded = json.dumps(legacy)
-        handler = object.__new__(app.AccountHandler)
+        handler = object.__new__(account_handler.AccountHandler)
         handler.path = service.MY_PAGE_PATH
         handler.headers = Message()
         handler.headers["Content-Length"] = "4"
@@ -582,7 +584,7 @@ class TutorialAcquisitionTests(unittest.TestCase):
         handler.original_response = mock.Mock()
         with (mock.patch.object(database.CharacterInventoryTransaction, "formation_data",
                                 return_value=[(0, 0, 1, 0, encoded)]),
-              mock.patch.object(app.wire_protocol, "decode_signed_form", return_value=self.payload("user")),
+              mock.patch.object(account_handler.wire_protocol, "decode_signed_form", return_value=self.payload("user")),
               mock.patch.object(service, "response", return_value=b"response") as response,
               mock.patch.object(home_state.server_clock, "unix_seconds", return_value=100)):
             with self.assertLogs(level="WARNING") as logs:
@@ -856,7 +858,7 @@ class TutorialAcquisitionTests(unittest.TestCase):
             plaintext = json.dumps(payload, separators=(",", ":"))
             encrypted = base64.b64encode(wire_protocol.transform(plaintext.encode(), config[0])).decode()
             body = urlencode({"data": encrypted, "signature": wire_protocol.sign(plaintext, config[1])}).encode()
-            handler = object.__new__(app.AccountHandler)
+            handler = object.__new__(account_handler.AccountHandler)
             handler.path = path
             handler.headers = Message()
             handler.headers["Content-Length"] = str(len(body))
@@ -871,7 +873,7 @@ class TutorialAcquisitionTests(unittest.TestCase):
             handler.signed_protocol_available = mock.Mock(return_value=True)
             handler.send_response, handler.send_header = mock.Mock(), mock.Mock()
             handler.end_headers, handler.respond = mock.Mock(), mock.Mock()
-            app.AccountHandler.do_POST(handler)
+            account_handler.AccountHandler.do_POST(handler)
             return handler
 
         payload = self.payload("user")
@@ -922,9 +924,9 @@ class TutorialAcquisitionTests(unittest.TestCase):
         self.assertEqual(json.loads(plaintext.split("\n", 2)[2])["name"], "Player")
         settings = numeric_rules.load_home_menu()["initial_settings"]
         home_state.save_settings(self.db, "user", "Stored player", settings)
-        with (mock.patch.object(app.tutorial_fixture, "build_home_menu",
+        with (mock.patch.object(tutorial_fixture, "build_home_menu",
                                 side_effect=AssertionError("home fixture must not run"), create=True),
-              mock.patch.object(app.tutorial_fixture, "build_tutorial_home",
+              mock.patch.object(tutorial_fixture, "build_tutorial_home",
                                 side_effect=AssertionError("mypage fixture must not run"), create=True)):
             handler = request(service.HOME_PARAM_PATH, {**payload, "vc": "63000"}, self.tutorials)
             handler.send_response.assert_called_once_with(200)

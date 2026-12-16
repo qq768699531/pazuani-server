@@ -207,9 +207,17 @@ def _add_character(connection, user_id, character_id, serial_no, data):
     )
 
 
+def _grace_capability(connection, character_id):
+    row = connection.execute(_sql("character_grace_capability"), (character_id,)).fetchone()
+    return None if row is None else row[0]
+
+
 class GachaTransaction:
     def __init__(self, connection):
         self._connection = connection
+
+    def grace_capability(self, character_id):
+        return _grace_capability(self._connection, character_id)
 
     def config(self):
         return self._connection.execute(_sql("gacha_config")).fetchone()
@@ -272,8 +280,7 @@ class InventoryTransaction:
         self._connection = connection
 
     def grace_capability(self, character_id):
-        row = self._connection.execute(_sql("character_grace_capability"), (character_id,)).fetchone()
-        return None if row is None else row[0]
+        return _grace_capability(self._connection, character_id)
 
     def save_exists(self, user_id):
         return self._connection.execute(

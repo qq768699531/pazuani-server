@@ -1,0 +1,242 @@
+"""Signed protocol routes for this business domain."""
+
+import character_collection
+import character_detail_simulation
+import character_formation_protocol
+import character_inventory
+import character_synthesis
+import character_synthesis_protocol
+import database
+import gacha
+import logging
+import service
+from signed_result import RESPONDED, UNHANDLED
+
+
+def dispatch(self, payload):
+    if self.path in (service.CHARACTER_COUNT_PATH, service.CHARACTER_STOCK_PATH,
+                       service.CHARACTER_PAGE_PATH,
+                       service.CHARACTER_MYPAGE_STOCK_PATH):
+        user_id = service.parse_user_id(payload)
+        character_id = database.supported_character(self.server.db, user_id)
+        if character_id is None:
+            self.error_reason = "save_missing_or_tutorial_state_unsupported"
+            self.respond(409, {"error": "save unavailable"})
+            return RESPONDED
+        if not self.server.character_inventory_enabled:
+            if self.path != service.CHARACTER_COUNT_PATH:
+                self.respond(503, {"error": "character inventory test not enabled"})
+                return RESPONDED
+            data = {"num": 1}
+        else:
+            if not self.prepare_starter_inventory(user_id, character_id):
+                return RESPONDED
+            if self.path == service.CHARACTER_COUNT_PATH:
+                data = character_inventory.count(self.server.db, user_id)
+            elif self.path == service.CHARACTER_STOCK_PATH:
+                data = character_inventory.stock(self.server.db, user_id, self.server.character_catalog)
+            else:
+                data = character_inventory.mypage_stock(
+                    self.server.db, user_id, self.server.character_catalog)
+            if data is None:
+                self.error_reason = "character_inventory_read_returned_none"
+                self.respond(409, {"error": "save unavailable"})
+                return RESPONDED
+            if self.path == service.CHARACTER_PAGE_PATH:
+                synthesis_rules = character_synthesis.load_rules()
+                data.update({
+                    "synCamData": {"enableFlag": False, "rate": 1.0, "last_second": 0},
+                    "awakeRaccoonDog": synthesis_rules["awakening_materials"],
+                    "ryo_cost_rate": 1.0,
+                    "ryo_lv_rate": synthesis_rules["powerup_level_cost_rate"],
+                })
+    elif self.path in (service.CHARACTER_SYNTHESIS_PATH, service.CHARACTER_AWAKE_SYNTHESIS_PATH,
+                       service.CHARACTER_GRACE_SYNTHESIS_PATH):
+        user_id = service.parse_user_id(payload)
+        if not self.server.character_inventory_enabled:
+            self.respond(503, {"error": "character inventory not enabled"})
+            return RESPONDED
+        target, materials = character_synthesis_protocol.decode(payload)
+        mode = {service.CHARACTER_SYNTHESIS_PATH: "level",
+                service.CHARACTER_AWAKE_SYNTHESIS_PATH: "awake",
+                service.CHARACTER_GRACE_SYNTHESIS_PATH: "grace"}[self.path]
+        data = character_synthesis.synthesize(self.server.db, user_id, target, materials, mode)
+    elif self.path in (service.CHARACTER_STATUS_PATH, service.CHARACTER_DESCRIPTION_PATH):
+        user_id = service.parse_user_id(payload)
+        character_id = database.supported_character(self.server.db, user_id)
+        if character_id is None:
+            self.error_reason = "save_missing_or_tutorial_state_unsupported"
+            self.respond(409, {"error": "save unavailable"})
+            return RESPONDED
+        if not self.server.character_inventory_enabled or not self.server.character_placeholder_defaults:
+            self.respond(503, {"error": "character detail simulation not enabled"})
+            return RESPONDED
+        if not self.prepare_starter_inventory(user_id, character_id):
+            return RESPONDED
+        stock = character_inventory.stock(self.server.db, user_id, self.server.character_catalog)
+        if stock is None:
+            self.error_reason = "character_stock_returned_none"
+            self.respond(409, {"error": "save unavailable"})
+            return RESPONDED
+        if user_id == getattr(self.server, "collection_override_user", None):
+            resources = getattr(self.server, "resource_catalog", None)
+            paths = () if resources is None else resources.files
+            stock = character_collection.detail_stock(
+                stock, self.server.character_catalog, paths, payload.get("em_id"))
+        try:
+            if self.path == service.CHARACTER_STATUS_PATH:
+                data = character_detail_simulation.status(payload, {}, stock)
+            else:
+                data = character_detail_simulation.description(payload, {}, stock)
+        except LookupError:
+            self.respond(404, {"error": "character detail unavailable"})
+            return RESPONDED
+        logging.warning("Character details use synthetic test data")
+    elif self.path in (service.CHARACTER_SETTING_GET_PATH, service.CHARACTER_SETTING_UPDATE_PATH):
+        update = self.path == service.CHARACTER_SETTING_UPDATE_PATH
+        args = service.character_setting_request(payload, self.server.character_catalog, update=update)
+        user_id = args[0]
+        if database.supported_character(self.server.db, user_id) is None:
+            self.error_reason = "save_missing_or_tutorial_state_unsupported"
+            self.respond(409, {"error": "save unavailable"})
+            return RESPONDED
+        if not self.server.character_inventory_enabled:
+            self.respond(503, {"error": "character inventory test not enabled"})
+            return RESPONDED
+        if update:
+            if not database.update_character_settings(self.server.db, *args):
+                self.error_reason = "starter_character_instance_unavailable"
+                self.respond(409, {"error": "starter character unavailable"})
+                return RESPONDED
+            data = None
+        else:
+            row = database.read_character_settings(self.server.db, *args)
+            if row is None or not row[1] or not row[2]:
+                self.error_reason = "starter_character_instance_unavailable"
+                self.respond(409, {"error": "starter character unavailable"})
+                return RESPONDED
+            character_id, serial_no = args[1:]
+            is_restaurant = row[0] == character_id and serial_no == 0
+            data = {
+                "auto_sell": bool(row[4]), "auto_awake": bool(row[5]),
+                "is_high_resolution": bool(row[6]), "is_own": bool(row[3]),
+                "is_restaurant": is_restaurant,
+                "manpuku_rate": float(row[7]) if is_restaurant else 0.0,
+            }
+    elif self.path == service.CHARACTER_COLLECTION_PATH:
+        user_id = service.parse_user_id(payload)
+        character_id = database.supported_character(self.server.db, user_id)
+        if character_id is None:
+            self.error_reason = "save_missing_or_tutorial_state_unsupported"
+            self.respond(409, {"error": "save unavailable"})
+            return RESPONDED
+        if not self.server.character_inventory_enabled:
+            self.respond(503, {"error": "character inventory test not enabled"})
+            return RESPONDED
+        stock = character_inventory.stock(self.server.db, user_id, self.server.character_catalog)
+        if stock is None:
+            self.error_reason = "character_stock_returned_none"
+            self.respond(409, {"error": "save unavailable"})
+            return RESPONDED
+        data = character_collection.from_stock(stock, self.server.character_catalog)
+    elif self.path in (service.GACHA_PARAM_PATH, service.FRIEND_GACHA_PATH):
+        user_id = service.parse_user_id(payload)
+        character_id = database.supported_character(self.server.db, user_id)
+        if character_id is None:
+            self.error_reason = "save_missing_or_tutorial_state_unsupported"
+            self.respond(409, {"error": "save unavailable"})
+            return RESPONDED
+        if not self.server.character_inventory_enabled or not self.server.character_placeholder_defaults:
+            self.respond(503, {"error": "local gacha test not enabled"})
+            return RESPONDED
+        if self.path == service.FRIEND_GACHA_PATH:
+            expected = {"gacha_id": 1, "use_item": 0, "app_time": -1}
+            if (any(type(payload.get(key)) is not int or payload[key] != value
+                    for key, value in expected.items())
+                    or type(payload.get("num")) is not int
+                    or payload["num"] not in (1, 10)
+                    or ("local_request_id" in payload
+                        and not isinstance(payload["local_request_id"], str))):
+                raise ValueError("invalid local gacha request")
+        if not self.prepare_starter_inventory(user_id, character_id):
+            return RESPONDED
+        if self.path == service.GACHA_PARAM_PATH:
+            data = gacha.parameters(self.server.db)
+        else:
+            try:
+                characters = gacha.draw(
+                    self.server.db, user_id, payload["num"], payload.get("local_request_id"),
+                    catalog=getattr(self.server, "character_catalog", None))
+            except gacha.RequestConflict:
+                self.respond(409, {"error": "local request id conflict"})
+                return RESPONDED
+            except character_inventory.FormationUnavailable:
+                self.respond(409, {"error": "local gacha unavailable"})
+                return RESPONDED
+            except (LookupError, OverflowError):
+                self.respond(409, {"error": "local gacha unavailable"})
+                return RESPONDED
+            data = {"chara_array": characters, "first_flag": [0] * len(characters),
+                    "getItemParam": None, "getItemNum": 0, "daruma_type": None,
+                    "contents_array": None}
+        logging.warning("Gacha uses synthetic test rules")
+    elif self.path == service.EQUIP_SAVE_PATH:
+        user_id = service.parse_user_id(payload)
+        character_id = database.supported_character(self.server.db, user_id)
+        if character_id is None:
+            self.error_reason = "save_missing_or_tutorial_state_unsupported"
+            self.respond(409, {"error": "save unavailable"})
+            return RESPONDED
+        if not self.server.character_inventory_enabled:
+            self.respond(503, {"error": "character inventory test not enabled"})
+            return RESPONDED
+        if not self.prepare_starter_inventory(user_id, character_id):
+            return RESPONDED
+        selected, tables = character_formation_protocol.decode(payload)
+        try:
+            saved = character_inventory.save_formation(
+                self.server.db, user_id, selected, tables)
+        except LookupError:
+            self.respond(409, {"error": "formation unavailable"})
+            return RESPONDED
+        if saved is None:
+            self.error_reason = "save_formation_returned_none"
+            self.respond(409, {"error": "save unavailable"})
+            return RESPONDED
+        data = None
+    elif self.path == service.ITEM_PARAM_PATH:
+        try:
+            data = service.item_parameters(self.server.db, payload)
+        except LookupError:
+            self.respond(404, {"error": "item data unavailable"})
+            return RESPONDED
+        if data is None:
+            self.error_reason = "item_parameters_returned_none"
+            self.respond(409, {"error": "save unavailable"})
+            return RESPONDED
+    elif self.path == service.CHARACTER_LIST_PATH:
+        if service.supported_character(self.server.db, payload) is None:
+            self.error_reason = "save_missing_or_tutorial_state_unsupported"
+            self.respond(409, {"error": "tutorial state unavailable"})
+            return RESPONDED
+        try:
+            data = service.character_list(payload, self.server.character_catalog,
+                                          self.server.character_placeholder_defaults,
+                                          getattr(self.server, "story_characters", None))
+        except KeyError as error:
+            self.error_reason = "character_catalog_response_field_missing"
+            if len(error.args) == 1 and error.args[0] in ("name", "model_id", "rarity"):
+                self.error_reason += "_" + error.args[0]
+            self.respond(404, {"error": "character data unavailable"})
+            return RESPONDED
+        except LookupError:
+            self.error_reason = "requested_character_id_not_in_catalog"
+            self.respond(404, {"error": "character data unavailable"})
+            return RESPONDED
+        if data is None:
+            self.error_reason = "character_catalog_not_configured"
+            self.respond(503, {"error": "character catalog not configured"})
+            return RESPONDED
+    else:
+        return UNHANDLED
+    return data
