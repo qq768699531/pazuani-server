@@ -20,11 +20,33 @@ def load_rules():
     integer_fields = ("material_base_experience", "material_experience_rate",
                       "powerup_money_per_material", "powerup_level_cost_rate",
                       "awakening_max_level", "awakening_attribute_per_level")
-    if (not isinstance(rules, dict) or set(rules) != set(integer_fields)
+    if (not isinstance(rules, dict) or set(rules) != set(integer_fields) | {"awakening_materials"}
             or any(type(rules[k]) is not int or not 0 <= rules[k] <= MAX_INT for k in integer_fields)
             or not 1 <= rules["awakening_max_level"] <= 99):
         raise ValueError("invalid synthesis rules")
+    materials = rules["awakening_materials"]
+    if (not isinstance(materials, list)
+            or any(not isinstance(item, dict) or set(item) != {"chara_id", "rarity"}
+                   or any(type(item[key]) is not int or not 0 <= item[key] <= MAX_INT
+                          for key in ("chara_id", "rarity")) for item in materials)
+            or len({item["chara_id"] for item in materials}) != len(materials)):
+        raise ValueError("invalid awakening materials")
     return rules
+
+
+def _awake_material_allowed(target, material, rules):
+    target_id = target["char_id"]
+    material_id = material["char_id"]
+    if material_id == target_id:
+        return True
+    rarity = target["param"].get("rarity_id")
+    if type(rarity) is not int or not 0 <= rarity <= MAX_INT:
+        raise ValueError("invalid target rarity")
+    game_rarity = rarity - 100 if rarity > 100 else rarity
+    if 200000 <= material_id < 300000 and material_id - 200000 == target_id:
+        return game_rarity <= 9999
+    return any(item["chara_id"] == material_id and game_rarity <= item["rarity"]
+               for item in rules["awakening_materials"])
 
 
 def _read_character(transaction, user_id, identity):
@@ -119,9 +141,9 @@ def synthesize(path, user_id, target_id, material_ids, mode):
             if type(cost_rate) is not int or not 0 <= cost_rate <= MAX_INT:
                 raise ValueError("invalid awakening cost")
             cost = cost_rate * (current + sum(level + 1 for level in material_levels))
-            if any(material["char_id"] != target["char_id"] for material in materials):
-                raise ValueError("synthesis material does not match character")
             if mode == "awake":
+                if any(not _awake_material_allowed(target, material, rules) for material in materials):
+                    raise ValueError("invalid awakening material")
                 maximum = rules["awakening_max_level"]
                 if current >= maximum:
                     raise ValueError("character awakening is at maximum")
@@ -137,6 +159,8 @@ def synthesize(path, user_id, target_id, material_ids, mode):
                 updated["awake_param"]["lv"] = new_level
                 updated["awake_param"]["lv_max"] = new_level >= maximum
             else:
+                if any(material["char_id"] != target["char_id"] for material in materials):
+                    raise ValueError("synthesis material does not match character")
                 maximum = capability
                 current_slots = target.get("grace_num")
                 if (maximum is None or maximum <= 0 or type(current_slots) is not int

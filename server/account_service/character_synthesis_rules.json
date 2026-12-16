@@ -4,5 +4,6 @@
   "powerup_money_per_material": 100,
   "powerup_level_cost_rate": 1,
   "awakening_max_level": 99,
-  "awakening_attribute_per_level": 5
+  "awakening_attribute_per_level": 5,
+  "awakening_materials": []
 }

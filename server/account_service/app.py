@@ -495,11 +495,12 @@ class AccountHandler(BaseHTTPRequestHandler):
                         self.respond(409, {"error": "save unavailable"})
                         return
                     if self.path == service.CHARACTER_PAGE_PATH:
+                        synthesis_rules = character_synthesis.load_rules()
                         data.update({
                             "synCamData": {"enableFlag": False, "rate": 1.0, "last_second": 0},
-                            "awakeRaccoonDog": [],
+                            "awakeRaccoonDog": synthesis_rules["awakening_materials"],
                             "ryo_cost_rate": 1.0,
-                            "ryo_lv_rate": character_synthesis.load_rules()["powerup_level_cost_rate"],
+                            "ryo_lv_rate": synthesis_rules["powerup_level_cost_rate"],
                         })
             elif self.path in (service.CHARACTER_SYNTHESIS_PATH, service.CHARACTER_AWAKE_SYNTHESIS_PATH,
                                service.CHARACTER_GRACE_SYNTHESIS_PATH):
