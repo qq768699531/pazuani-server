@@ -2,6 +2,8 @@ import base64
 import json
 import io
 import logging
+import os
+import socket
 import sqlite3
 import sys
 import tempfile
@@ -850,6 +852,148 @@ class MainServerTests(unittest.TestCase):
         self.assertIsNone(handler.loopback_access(allow_adb_reverse=True))
         handler.headers["Origin"] = "https://example.invalid"
         self.assertEqual(handler.loopback_access(allow_adb_reverse=True), 403)
+
+
+class StartupDatabaseProtectionTests(unittest.TestCase):
+    def setUp(self):
+        stack = ExitStack()
+        self.addCleanup(stack.close)
+        stack.enter_context(mock.patch.object(socket, "socket",
+                                             side_effect=AssertionError("no sockets in startup tests")))
+        stack.enter_context(mock.patch.object(account_server.ThreadingHTTPServer, "__init__",
+                                             return_value=None))
+        stack.enter_context(mock.patch.object(account_server.AccountServer, "serve_forever"))
+        stack.enter_context(mock.patch.object(account_server.AccountServer, "server_close"))
+        stack.enter_context(mock.patch.object(server_main.logging, "basicConfig"))
+        stack.enter_context(mock.patch.object(logging.getLogger(), "addHandler"))
+
+    def test_admin_address_configuration_matches_listener_and_access_configuration(self):
+        for lan in (None, "192.168.10.8"):
+            with self.subTest(lan=lan), tempfile.TemporaryDirectory() as directory:
+                runtime = Path(directory)
+                if lan:
+                    (runtime / "admin-lan-host.txt").write_text(lan, encoding="utf-8")
+                server = mock.Mock()
+                with mock.patch.object(account_server, "AccountServer", return_value=server) as create:
+                    server_main.main(runtime)
+                host = "0.0.0.0" if lan else "127.0.0.1"
+                self.assertEqual(create.call_args.args[0], (host, 53184))
+                self.assertEqual(server.listener_host, host)
+                self.assertEqual(server.admin_lan_host, lan)
+
+    def test_invalid_admin_lan_configuration_fails_before_databases_or_listener(self):
+        with tempfile.TemporaryDirectory() as directory:
+            runtime = Path(directory)
+            (runtime / "admin-lan-host.txt").write_text("0.0.0.0", encoding="utf-8")
+            with mock.patch.object(account_server, "AccountServer") as create:
+                with self.assertRaisesRegex(ValueError, "private IPv4"):
+                    server_main.main(runtime)
+            create.assert_not_called()
+            self.assertFalse((runtime / "users.sqlite").exists())
+            self.assertFalse((runtime / "definitions.sqlite").exists())
+
+    def test_legacy_only_directory_starts_fresh_without_reading_or_changing_legacy(self):
+        with tempfile.TemporaryDirectory() as directory:
+            runtime = Path(directory) / "nested" / "runtime"
+            runtime.mkdir(parents=True)
+            legacy = runtime / "game.sqlite"
+            original = b"legacy contents must never be opened as SQLite"
+            legacy.write_bytes(original)
+            with self.assertLogs(level="WARNING") as logs:
+                server_main.main(runtime)
+            messages = "\n".join(logs.output)
+            self.assertIn("旧存档和后台编辑未迁移", messages)
+            self.assertIn("新用户库为空", messages)
+            self.assertEqual(legacy.read_bytes(), original)
+            paths = server_main.DatabasePaths(runtime / "users.sqlite", runtime / "definitions.sqlite")
+            self.assertFalse(database.player.save_exists(paths, "legacy-user"))
+            database.player.create_save(paths, "new-user", 1)
+            self.assertTrue(database.player.save_exists(paths, "new-user"))
+            self.assertEqual(legacy.read_bytes(), original)
+
+    def test_restart_preserves_both_databases_and_admin_edits_at_any_configured_path(self):
+        for external in (False, True):
+            with self.subTest(external=external), tempfile.TemporaryDirectory() as directory:
+                root = Path(directory)
+                runtime = root / "runtime"
+                runtime.mkdir()
+                definition_path = root / "custom.sqlite" if external else None
+                server_main.main(runtime, character_catalog_path=definition_path)
+                paths = server_main.DatabasePaths(
+                    runtime / "users.sqlite", definition_path or runtime / "definitions.sqlite")
+                database.player.create_save(paths, "keep-player", 1)
+                story = server_main.definition_database.read_story_characters(paths)[0]
+                story["name"] = "Edited in admin"
+                server_main.definition_database.save_story_character(paths, story)
+                original = {path: path.read_bytes() for path in (paths.users, paths.definitions)}
+                legacy = runtime / "game.sqlite"
+                legacy.write_bytes(b"untouched old file")
+                with self.assertLogs(level="WARNING") as logs:
+                    server_main.main(runtime, character_catalog_path=definition_path)
+                self.assertNotIn("新用户库为空", "\n".join(logs.output))
+                self.assertEqual({path: path.read_bytes() for path in original}, original)
+                self.assertTrue(database.player.save_exists(paths, "keep-player"))
+                self.assertEqual(server_main.definition_database.read_story_characters(paths)[0], story)
+                self.assertEqual(legacy.read_bytes(), b"untouched old file")
+
+    def test_partial_pairs_never_create_missing_file_or_change_existing_files(self):
+        for external in (False, True):
+            for existing_user in (False, True):
+                with (self.subTest(external=external, existing_user=existing_user),
+                      tempfile.TemporaryDirectory() as directory):
+                    root = Path(directory)
+                    runtime = root / "runtime"
+                    runtime.mkdir()
+                    definitions = root / "custom.sqlite" if external else runtime / "definitions.sqlite"
+                    users = runtime / "users.sqlite"
+                    existing, missing = (users, definitions) if existing_user else (definitions, users)
+                    existing.write_bytes(b"existing file must not be changed")
+                    legacy = runtime / "game.sqlite"
+                    legacy.write_bytes(b"old")
+                    with self.assertRaisesRegex(ValueError, "database is missing"):
+                        server_main.main(runtime, character_catalog_path=definitions if external else None)
+                    self.assertFalse(missing.exists())
+                    self.assertEqual(existing.read_bytes(), b"existing file must not be changed")
+                    self.assertEqual(legacy.read_bytes(), b"old")
+
+    def test_invalid_existing_databases_are_not_replaced_at_external_paths(self):
+        for invalid_user in (False, True):
+            with self.subTest(invalid_user=invalid_user), tempfile.TemporaryDirectory() as directory:
+                root = Path(directory)
+                runtime = root / "runtime"
+                runtime.mkdir()
+                definitions = root / "custom.sqlite"
+                server_main.main(runtime, character_catalog_path=definitions)
+                users = runtime / "users.sqlite"
+                (users if invalid_user else definitions).write_bytes(b"unrecognized existing file")
+                original = {path: path.read_bytes() for path in (users, definitions)}
+                with self.assertRaises(sqlite3.DatabaseError):
+                    server_main.main(runtime, character_catalog_path=definitions)
+                self.assertEqual({path: path.read_bytes() for path in original}, original)
+
+    def test_aliases_cannot_turn_legacy_template_or_other_database_into_live_file(self):
+        for target in ("legacy", "template", "users"):
+            with self.subTest(target=target), tempfile.TemporaryDirectory() as directory:
+                runtime = Path(directory)
+                legacy = runtime / "game.sqlite"
+                users = runtime / "users.sqlite"
+                definitions = runtime / "definitions.sqlite"
+                legacy.write_bytes(b"old")
+                if target == "template":
+                    source = server_main.definition_database.DEFAULT_PATH
+                else:
+                    source = legacy if target == "legacy" else users
+                    if target == "users":
+                        users.write_bytes(b"existing users")
+                original = source.read_bytes()
+                os.link(source, definitions)
+                with self.assertRaisesRegex(ValueError, "cannot be used|must be separate"):
+                    server_main.main(runtime)
+                self.assertEqual(source.read_bytes(), original)
+                self.assertEqual(definitions.read_bytes(), original)
+                self.assertEqual(legacy.read_bytes(), b"old")
+                if target != "users":
+                    self.assertFalse(users.exists())
 
 
 if __name__ == "__main__":
