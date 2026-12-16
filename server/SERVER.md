@@ -12,6 +12,8 @@
 
 资源目录是可选的：只有在 `runtime` 同时提供 `resource-root.txt`、`AssetList.txt`、`AssetListTutorial.txt` 及其引用的资源时，服务才发布资源清单与文件；三项配置必须齐全，否则启动报错。未配置时新闻路由仍工作，资源路由返回未找到。资源根目录仅读取，不连接原服务或支付。
 
+资源 URL 按清单中的原路径精确匹配，区分大小写，不转换反斜线或百分号转义，也不自动发布目录内的其它 UI 文件。资源 404 的 `HTTP error details` 保留实际路径（不含查询和片段），并以 `handler=resource`、`reason_code` 区分 `resource_catalog_not_configured`（未配置）、`resource_not_registered`（未登记）、`resource_disabled`（清单未启用）、`resource_file_missing`（启用项对应文件缺失，包括加载后被删除）；未登记不代表磁盘没有文件。文件不会因缺图而替换为其它人物、大图或空成功响应。
+
 完整请求诊断默认关闭。需要诊断时，在受限目录中预先创建空的 `runtime\private\requests.jsonl` 和 `runtime\private\enable-diagnostics` 标记，再启动看门狗。该日志可能包含凭据，须严格限制访问并在使用后安全处理。
 
 安装 Python 3.11 或更新版本，并在 `server` 目录运行 `python -m pip install -r requirements.txt` 安装依赖；SQLite 无需另装。在终端运行 `python -u watchdog_runner.py` 启动唯一服务，新闻页面、资源、后台及游戏接口共用同一端口。看门狗不接受命令行参数，会根据自身位置推导服务入口、运行目录、日志和私有控制目录。窗口实时显示服务及看门狗日志，日志同时写入运行目录；未捕获异常由 Python 直接显示在窗口中。关闭看门狗窗口会停止服务。端口被其他进程占用时不会启动，重复运行入口不会创建第二个实例。默认监听回环地址，端口固定为 `53184`。
