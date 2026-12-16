@@ -21,8 +21,8 @@ import service
 import story_gifts
 import tutorial_catalog
 from resource_catalog import ResourceHandler, load_runtime_catalog
-from database.paths import DatabasePaths
-from server_address import SERVER_HOST, SERVER_PORT, SERVER_URL
+from database.paths import DatabasePaths, same_database
+from server_address import SERVER_HOST, SERVER_PORT, SERVER_URL, configured_lan_host
 
 
 class ServerHandler(admin.AdminHandler, ResourceHandler):
@@ -42,8 +42,7 @@ def main(runtime=None, port=SERVER_PORT, character_catalog_path=None, recovery_r
     runtime = Path(runtime if runtime is not None else SERVER_DIR.parent / "runtime").resolve()
     runtime.mkdir(parents=True, exist_ok=True)
     ensure_frontend()
-    lan_config = runtime / "admin-lan-host.txt"
-    lan_host = admin.lan_address(lan_config.read_text(encoding="utf-8").strip()) if lan_config.exists() else None
+    lan_host = configured_lan_host(runtime)
     server_host = "0.0.0.0" if lan_host else SERVER_HOST
     logging.basicConfig(
         filename=runtime / f"resource-candidate-{port}.log",
@@ -63,15 +62,25 @@ def main(runtime=None, port=SERVER_PORT, character_catalog_path=None, recovery_r
     logging.info("启动耗时 phase=protocol_config seconds=%.3f", time.perf_counter() - phase_started)
     definitions = Path(character_catalog_path) if character_catalog_path is not None else runtime / "definitions.sqlite"
     users = runtime / "users.sqlite"
-    if not users.exists() and (runtime / "game.sqlite").exists():
-        raise ValueError("existing game.sqlite requires an explicit two-database deployment plan")
     db = DatabasePaths(users, definitions)
-    if db.definitions == definition_database.DEFAULT_PATH.resolve():
+    if any(same_database(path, definition_database.DEFAULT_PATH)
+           for path in (db.users, db.definitions)):
         raise ValueError("the bootstrap database cannot be used as the live database")
+    legacy = runtime / "game.sqlite"
+    if any(same_database(path, legacy) for path in (db.users, db.definitions)):
+        raise ValueError("legacy game.sqlite cannot be used as a live two-database file")
     if users.exists() and not db.definitions.exists():
-        raise ValueError("user database exists but definition database is missing")
-    if character_catalog_path is None and db.definitions.exists() and not users.exists():
-        raise ValueError("definition database exists but user database is missing")
+        raise ValueError("user database exists but definition database is missing; "
+                         "verify the deployment pair before restarting; no database was created")
+    if db.definitions.exists() and not users.exists():
+        raise ValueError("definition database exists but user database is missing; "
+                         "verify the deployment pair before restarting; no database was created")
+    if legacy.exists():
+        logging.warning("旧 game.sqlite 保持不变且不再使用；旧存档和后台编辑未迁移。"
+                        "当前仅使用配置的定义库和 users.sqlite 用户库。")
+        if not users.exists():
+            logging.warning("正在初始化全新双库：新用户库为空，定义来自内置模板；"
+                            "旧数据不会自动恢复或合并。")
     phase_started = time.perf_counter()
     definition_database.initialize(db.definitions)
     database.core.initialize_user_database(db.users)

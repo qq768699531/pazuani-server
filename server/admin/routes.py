@@ -16,6 +16,7 @@ from database import admin_inventory as inventory_database
 from database import admin_tutorial as tutorial_database
 import mail
 import service
+from server_address import PRIVATE_NETWORKS as _PRIVATE, lan_address
 
 
 _DIST = Path(__file__).with_name("dist")
@@ -23,18 +24,7 @@ _ASSET = re.compile(r"/admin/assets/([A-Za-z0-9_-]+-[A-Za-z0-9_-]+\.(js|css))\Z"
 _DETAIL = re.compile(r"/admin/api/characters/([0-9]{1,10})\Z")
 _PREVIEW = re.compile(r"/admin/api/characters/([0-9]{1,10})/(portrait|avatar)\Z")
 _SPECIAL_ICON = re.compile(r"/admin/api/special-types/([0-9]{1,2})/icon\Z")
-_PRIVATE = tuple(ipaddress.ip_network(block) for block in ("10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16"))
 _MAX_BODY = 32768
-
-
-def lan_address(value):
-    try:
-        address = ipaddress.IPv4Address(value)
-    except ipaddress.AddressValueError:
-        raise ValueError("admin LAN host must be a private IPv4 address") from None
-    if not any(address in network for network in _PRIVATE):
-        raise ValueError("admin LAN host must be a private IPv4 address")
-    return str(address)
 
 
 def _unique_pairs(pairs):

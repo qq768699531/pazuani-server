@@ -13,6 +13,7 @@ from pathlib import Path
 from unittest import mock
 
 import watchdog_runner as watchdog_runner
+import server_address
 
 
 class WatchServiceTests(unittest.TestCase):
@@ -21,6 +22,22 @@ class WatchServiceTests(unittest.TestCase):
                                ["watchdog_runner.py", "--port", "53185"]):
             with self.assertRaisesRegex(SystemExit, "accepts no command-line arguments"):
                 watchdog_runner.main()
+
+    def test_admin_urls_use_only_loopback_and_explicit_valid_lan_configuration(self):
+        with tempfile.TemporaryDirectory() as directory:
+            runtime = Path(directory)
+            config = runtime / "admin-lan-host.txt"
+            with mock.patch.object(socket, "socket", side_effect=AssertionError("no sockets")):
+                self.assertEqual(server_address.admin_urls(runtime),
+                                 ("http://127.0.0.1:53184/admin/",))
+                config.write_text("192.168.10.8\n", encoding="utf-8")
+                self.assertEqual(server_address.configured_lan_host(runtime), "192.168.10.8")
+                self.assertEqual(server_address.admin_urls(runtime), (
+                    "http://127.0.0.1:53184/admin/", "http://192.168.10.8:53184/admin/"))
+                for invalid in ("0.0.0.0", "127.0.0.1", "8.8.8.8", "", "192.168.1.2:53184"):
+                    config.write_text(invalid, encoding="utf-8")
+                    with self.subTest(invalid=invalid), self.assertRaisesRegex(ValueError, "private IPv4"):
+                        server_address.admin_urls(runtime)
 
     @unittest.skipUnless(os.name == "nt", "需要 Windows 文件锁")
     def test_main_uses_root_derived_defaults_and_runtime_configuration(self):
@@ -31,6 +48,7 @@ class WatchServiceTests(unittest.TestCase):
             (server_dir / "main.py").touch()
             private = root / "runtime" / "private"
             private.mkdir(parents=True)
+            (private.parent / "admin-lan-host.txt").write_text("192.168.10.8", encoding="utf-8")
             observed = {}
 
             def stop_watch(launcher, port, stop_path, log_stream):
@@ -50,12 +68,18 @@ class WatchServiceTests(unittest.TestCase):
                   mock.patch.object(watchdog_runner.logging, "info") as log_info,
                   mock.patch.object(watchdog_runner.logging, "getLogger"),
                   mock.patch.object(watchdog_runner.logging, "basicConfig"),
+                  mock.patch.object(socket, "socket", side_effect=AssertionError("no sockets")),
                   mock.patch.object(watchdog_runner.sys, "argv", ["watchdog_runner.py"])):
                 watchdog_runner.main()
                 log_info.assert_any_call(
                     "先启动模拟器并确认 adb devices 中设备状态为 device，再执行：adb -s <设备序列号> reverse tcp:53164 tcp:%d",
                     53184,
                 )
+                for host in ("127.0.0.1", "192.168.10.8"):
+                    log_info.assert_any_call(
+                        "管理后台地址（监听就绪后可访问，以 Server listening on 为准）：%s",
+                        f"http://{host}:53184/admin/",
+                    )
 
             self.assertEqual(observed["launcher"], (server_dir / "main.py").resolve())
             self.assertEqual(observed["port"], 53184)
