@@ -36,11 +36,17 @@
 
 武将 ID、模型资源 ID 和图鉴 ID 独立；图鉴 ID 在所有角色中唯一，包括隐藏角色。后台可单独设置编号和图鉴显示状态，也可按勾选顺序批量分配连续编号或批量显示、隐藏；冲突时整批不写入。隐藏仅影响图鉴枚举，不删除角色、持有记录或技能；重新显示仍保留原编号。
 
-角色图片预览只读取已登记的资源，按角色本地模型 ID 从原始 bundle 提取 PNG。需要资源清单及配对的原版 metadata：默认尝试资源根目录同级 `Pazuani-assets\resources\assets\bin\Data\Managed\Metadata\global-metadata.dat`；路径不同时可在 `runtime\preview-metadata-path.txt` 中写入完整文件路径。metadata 必须匹配已验证版本，资源不存在、格式不受支持或匹配失败时预览明确不可用；不会复制素材或将未知图标替换为默认图。
+角色图片预览按角色本地模型 ID 从 `server\admin\assets` 的登记 bundle 提取 PNG，使用同目录的配对 metadata；缺少对应素材时明确提示，不会用其他图片替代。该目录被 Git 忽略，**必须随部署单独复制**，不包含在代码提交中。
 
-必杀图标预览使用已解出的 `Assets\GameObject\UI_common_2.prefab` 和 `Assets\Texture2D\UI_common_2.png`，只接受已核验的文件版本。默认尝试资源根目录上两级的 `Pazuani-Original-Unity\Assets`；也可在 `runtime\preview-unity-assets-root.txt` 中写入对应 `Assets` 目录的完整路径。类型 0–19 使用 `icon_puzzle01`–`icon_puzzle20` 的原图矩形，并按角色属性乘色。缺少文件或版本不符时显示图标不可用。
+必杀图标使用同一副本中的 `GameObject\UI_common_2.prefab` 和 `Texture2D\UI_common_2.png`，只接受已核验的版本；类型 0–19 使用原图矩形并按角色属性乘色。仍支持可选的 `runtime\preview-metadata-path.txt` 和 `runtime\preview-unity-assets-root.txt` 覆盖默认配对文件路径。
 
-预览故障会分别提示资源清单或文件、metadata、必杀图集以及解码或依赖问题。修改上述两个预览路径配置后须重启服务；素材必须与清单和已验证版本匹配。预览依赖包含在 `server\requirements.txt` 中。路径配置只在启动时读取，不会自动搜索其他目录或复制素材。
+在拥有原始素材的机器上可执行以下命令，按实际路径替换占位符；命令仅复制两份清单中登记的角色 bundle 和指定配对文件，逐文件校验，目标目录已存在时拒绝覆盖。发生中断时保留部分副本，检查后选择新的目标目录重试。
+
+```powershell
+python server\admin\copy_preview_assets.py --resource-root "<资源根>" --asset-list "<AssetList.txt>" --asset-list "<AssetListTutorial.txt>" --metadata "<global-metadata.dat>" --unity-assets-root "<Unity的Assets目录>" --destination "<新建的素材目录>"
+```
+
+将完整素材目录（含 `registered.txt`）复制到目标部署的 `server\admin\assets`，如目标已存在先检查并人工处理，勿覆盖用户内容；部署代码及素材后重启服务。清单不保证覆盖所有角色，自定义模型也需要有对应登记素材。预览故障分别提示素材、metadata、图集、解码或依赖问题；依赖包含在 `server\requirements.txt`。
 
 先启动模拟器或通过 USB 连接设备，在运行服务器的电脑上执行 `adb devices`，确认目标设备状态为 `device` 并记下序列号。然后执行 `adb -s <设备序列号> reverse tcp:53164 tcp:53184`（将尖括号及其中的文字替换为实际序列号），把设备端的 `53164` 转到服务器端的 `53184`。命令报错时按错误信息检查设备授权及连接；执行 `adb -s <设备序列号> reverse --list` 检查是否列出该转发，设备断开重连后重新检查并在缺失时重设。服务不会执行 ADB 或修改转发，也无法确认设备或转发状态。
 

@@ -42,6 +42,7 @@ class AdminHttpTests(unittest.TestCase):
             db=str(path), server_address=("0.0.0.0", 53184), admin_lan_host="192.168.1.2",
             admin_lock=threading.Lock(), preview_lock=threading.Lock(), character_catalog=character_definitions.load(path),
             resource_catalog=SimpleNamespace(configured=False, files={}, manifests={}), preview_metadata=None, preview_atlas_root=None,
+            preview_catalog=SimpleNamespace(configured=False),
         )
 
     def request(self, method, path, body=b"", host="192.168.1.2:53184",

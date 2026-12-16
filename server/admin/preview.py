@@ -23,9 +23,6 @@ except ImportError as error:
     logging.warning("Pillow preview dependency unavailable: %s", type(error).__name__)
     Image = None
 
-import resource_catalog
-
-
 _METADATA_HASH = "04c18b7abdcef29b0a999846ad3b9e291e5d21cf017a21364c2de1fbd7c5e586"
 _HEADER_HASH = "51ef3a2ff2621fd387cb52ca07547680f803283d68b7b88fc9aa228c48cc02e4"
 _HEADER_OFFSET = 0x29A6E8
@@ -34,6 +31,11 @@ _MAX_IMAGE = 4096 * 4096
 _MAX_PNG = 4 * 1024 * 1024
 _ATLAS_HASH = "fcba7ed4b8880209fa7cc351d5316d59c903e1fbd2fb17704a9d9955453a55e6"
 _PREFAB_HASH = "e92b7d296dde170e41118c03e249db22d527780530668fc04262ded7dbcef0cd"
+_ASSETS = Path(__file__).parent / "assets"
+_REGISTERED = re.compile(
+    r"UI/(?:img_character/texture_char/No_|img_character_s/texture_char_s/S_No_)[0-9]+\.assetbundle",
+    re.ASCII,
+)
 _SPRITE = re.compile(
     r"(?m)^  - name: icon_puzzle(0[1-9]|1[0-9]|20)\r?\n"
     r"    outer:\r?\n      serializedVersion: 2\r?\n"
@@ -53,6 +55,34 @@ def _require_dependencies(character=False):
         raise PreviewError("dependency_missing")
 
 
+class PreviewCatalog:
+    def __init__(self, root):
+        self.root = Path(root).resolve()
+        self.configured = self.root.is_dir() and (self.root / "registered.txt").is_file()
+        self.registered = set()
+        if self.configured:
+            manifest = self.root / "registered.txt"
+            if not manifest.resolve().is_relative_to(self.root) or manifest.stat().st_size > 1024 * 1024:
+                raise ValueError("invalid preview asset manifest")
+            lines = manifest.read_text(encoding="ascii").splitlines()
+            if any(not _REGISTERED.fullmatch(line) for line in lines):
+                raise ValueError("invalid preview asset manifest")
+            self.registered = set(lines)
+
+    def find(self, name):
+        if name not in self.registered:
+            return None
+        path = self.root.joinpath(*name.split("/")).resolve()
+        return path if path.is_relative_to(self.root) and path.is_file() else None
+
+
+def local_catalog():
+    root = _ASSETS.resolve()
+    if not root.is_relative_to(_ASSETS.parent.resolve()):
+        raise ValueError("preview assets outside admin directory")
+    return PreviewCatalog(root)
+
+
 def metadata_path(runtime, resource_root):
     configured = Path(runtime) / "preview-metadata-path.txt"
     if configured.exists():
@@ -60,10 +90,10 @@ def metadata_path(runtime, resource_root):
         if not value:
             raise ValueError("preview metadata path is empty")
         return Path(value)
-    if resource_root is None:
-        return None
-    return (Path(resource_root).parent / "Pazuani-assets" / "resources" / "assets"
-            / "bin" / "Data" / "Managed" / "Metadata" / "global-metadata.dat")
+    del resource_root
+    root = _ASSETS.resolve()
+    path = (root / "global-metadata.dat").resolve()
+    return path if path.is_relative_to(root) else None
 
 
 def atlas_root(runtime, resource_root):
@@ -73,9 +103,8 @@ def atlas_root(runtime, resource_root):
         if not value:
             raise ValueError("preview Unity assets root is empty")
         return Path(value)
-    if resource_root is None:
-        return None
-    return Path(resource_root).parent.parent / "Pazuani-Original-Unity" / "Assets"
+    del resource_root
+    return _ASSETS
 
 
 @lru_cache(maxsize=2)
@@ -133,12 +162,14 @@ def character_image(catalog, character, kind, metadata):
     if not catalog.configured:
         raise PreviewError("resource_root_missing")
     model_id = character["model_id"]
+    if type(model_id) is not int or model_id < 0:
+        raise PreviewError("resource_missing")
     prefix = "No_" if kind == "portrait" else "S_No_"
     folder = "img_character/texture_char" if kind == "portrait" else "img_character_s/texture_char_s"
     name = f"{prefix}{model_id}"
-    resource = f"{resource_catalog.ROOT_PATH}/Android/UI/{folder}/{name}.assetbundle"
-    path = catalog.files.get(resource)
-    if path is None or not path.is_file():
+    resource = f"UI/{folder}/{name}.assetbundle"
+    path = catalog.find(resource)
+    if path is None:
         raise PreviewError("resource_missing")
     if metadata is None or not Path(metadata).is_file():
         raise PreviewError("metadata_missing")
@@ -210,10 +241,11 @@ def special_icon(root, type_index, attribute):
         raise ValueError("invalid character attribute")
     if root is None:
         raise PreviewError("atlas_missing")
-    root = Path(root)
-    prefab = root / "GameObject" / "UI_common_2.prefab"
-    atlas = root / "Texture2D" / "UI_common_2.png"
-    if not prefab.is_file() or not atlas.is_file():
+    root = Path(root).resolve()
+    prefab = (root / "GameObject" / "UI_common_2.prefab").resolve()
+    atlas = (root / "Texture2D" / "UI_common_2.png").resolve()
+    if (not prefab.is_relative_to(root) or not atlas.is_relative_to(root)
+            or not prefab.is_file() or not atlas.is_file()):
         raise PreviewError("atlas_missing")
     _require_dependencies()
     try:

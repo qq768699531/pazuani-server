@@ -237,7 +237,7 @@ class AdminHandler:
                 if character is None:
                     raise LookupError("character not found")
                 with self.server.preview_lock:
-                    data = admin_preview.character_image(self.server.resource_catalog, character, match[2],
+                    data = admin_preview.character_image(self.server.preview_catalog, character, match[2],
                                                           self.server.preview_metadata)
                 self._admin_send(data, "image/png")
                 return
