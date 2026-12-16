@@ -3,11 +3,14 @@ import { ref, watch, onBeforeUnmount } from "vue";
 const props = defineProps({ src: { type: String, default: "" }, alt: { type: String, required: true } });
 const reason = ref("");
 const messages = {
-  resource_root_missing: "后台预览素材副本或登记清单缺失；请按服务说明部署素材副本并重启服务。",
-  resource_missing: "后台副本中未登记或缺少该角色素材；请检查对应模型素材。",
-  metadata_missing: "角色 metadata 缺失；请检查后台素材副本及可选路径配置。",
-  metadata_mismatch: "角色 metadata 版本不匹配；请使用匹配的原版 metadata。",
-  atlas_missing: "必杀图集或 prefab 缺失；请检查后台素材副本及可选路径配置。",
+  resource_root_missing: "资源目录或资源清单未配置；请检查 runtime/resource 和两份 AssetList 清单。",
+  resource_missing: "角色模型 ID 无效，无法查找素材。",
+  resource_not_registered: "资源清单未登记该模型的对应图片；不会使用其他图片替代。",
+  resource_disabled: "资源清单中的该模型图片未启用。",
+  resource_file_missing: "清单中登记的模型图片文件缺失或路径不安全；请检查 runtime/resource。",
+  metadata_missing: "此 type-7 素材需要 runtime/preview-global-metadata.dat；请提供匹配的原版文件。",
+  metadata_mismatch: "type-7 metadata 版本不匹配；请提供匹配的原版 global-metadata.dat。",
+  atlas_missing: "必杀图集或 prefab 缺失；请按服务说明单独配置。",
   atlas_invalid: "必杀图集版本不匹配或解码失败；请检查原版图集和 prefab。",
   decode_failed: "角色素材解码失败；请检查素材和匹配的 metadata。",
   dependency_missing: "预览依赖不可用；请按服务说明安装 server/requirements.txt 并重启服务。",

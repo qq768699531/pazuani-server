@@ -100,7 +100,7 @@ def main(runtime=None, port=SERVER_PORT, character_catalog_path=None, recovery_r
         raise ValueError("request diagnostics cannot be enabled with LAN administration")
     collection_user_path = private / "collection-test-user.txt"
     gifts = story_gifts.load_catalog(db)
-    preview_catalog = admin_preview.local_catalog()
+    preview_catalog = catalog
     preview_metadata = admin_preview.metadata_path(runtime, resource_root)
     preview_atlas_root = admin_preview.atlas_root(runtime, resource_root)
     logging.info("启动耗时 phase=other_definitions seconds=%.3f", time.perf_counter() - phase_started)

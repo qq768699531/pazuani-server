@@ -11,7 +11,7 @@ test("shows a safe actionable reason for a failed image", async () => {
   const wrapper = mount(PreviewImage, { props: { src: "/admin/api/characters/1/portrait", alt: "portrait" } });
   await wrapper.get("img").trigger("error");
   await flushPromises();
-  expect(wrapper.text()).toContain("metadata 缺失");
+  expect(wrapper.text()).toContain("runtime/preview-global-metadata.dat");
   expect(wrapper.text()).not.toContain("secret");
   await wrapper.setProps({ src: "/admin/api/characters/1/avatar" });
   expect(wrapper.find("img").exists()).toBe(true);
