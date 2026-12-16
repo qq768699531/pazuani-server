@@ -10,6 +10,21 @@ import resource_catalog
 
 
 class RequestLoggingTests(unittest.TestCase):
+    def test_unmatched_error_retains_actual_path_without_query_or_fragment(self):
+        handler = object.__new__(app.AccountHandler)
+        handler.server = SimpleNamespace()
+        handler.request_handler = "unmatched"
+        for path in ("/unknown/path", "/\\~app03/AssetBundles/v63000/Android/UI/S_No_301919.assetbundle",
+                     "/line\r\nbreak\t%0A"):
+            handler.path = path + "?token=private-query#private-fragment"
+            with self.subTest(path=path), self.assertLogs(level="WARNING") as logs:
+                handler.log_error_detail(404)
+            details = json.loads(logs.records[0].getMessage().split("details=", 1)[1])
+            self.assertEqual(details["path"], path)
+            self.assertEqual(details["handler"], "unmatched")
+            self.assertNotIn("private", logs.output[0])
+            self.assertNotIn("\n", logs.output[0])
+
     def test_resource_query_rejection_identifies_reason_without_query_value(self):
         target = "/~app03/AssetBundles/v63000/Android/Event/example.assetbundle"
         handler = object.__new__(resource_catalog.ResourceHandler)

@@ -35,6 +35,7 @@ def load_runtime_catalog(runtime):
 class ResourceCatalog:
     def __init__(self, source_root=None, lists=None):
         self.configured = source_root is not None and lists is not None
+        self.unavailable = {}
         if source_root is None and lists is None:
             self.files = {}
             self.manifests = {}
@@ -48,15 +49,21 @@ class ResourceCatalog:
             lines = []
             for row in pathlib.Path(source_list).read_text(encoding="utf-8-sig").splitlines():
                 fields = row.split(",")
-                if len(fields) < 3 or fields[2] != "1":
+                if len(fields) < 3:
                     continue
                 category, name = fields[:2]
+                if fields[2] != "1":
+                    if NAME.fullmatch(name) and name.startswith("UI/"):
+                        self.unavailable.setdefault(
+                            f"{ROOT_PATH}/Android/{name}.assetbundle", "resource_disabled")
+                    continue
                 if not category.isascii() or not category.isdecimal() or not NAME.fullmatch(name):
                     raise ValueError("invalid source catalog row")
                 if not name.startswith("UI/"):
                     continue
                 file = source_root.joinpath(*name.split("/")).with_suffix(".assetbundle")
                 if not file.is_file():
+                    self.unavailable[f"{ROOT_PATH}/Android/{name}.assetbundle"] = "resource_file_missing"
                     continue
                 file = file.resolve(strict=True)
                 if not file.is_relative_to(source_root):
@@ -81,7 +88,9 @@ class ResourceCatalog:
 class ResourceHandler(app.AccountHandler):
     def do_GET(self):
         parsed = urlsplit(self.path)
-        if parsed.path in self.server.resource_catalog.manifests:
+        catalog = self.server.resource_catalog
+        if parsed.path in catalog.manifests:
+            self.request_handler = "resource"
             if parsed.query:
                 self.error_reason = "resource_query_not_allowed"
                 self.respond(400, {"error": "invalid request"})
@@ -89,8 +98,9 @@ class ResourceHandler(app.AccountHandler):
             if self.loopback_access(allow_adb_reverse=True):
                 self.respond(403, {"error": "local access required"})
                 return
-            self.send_resource(self.server.resource_catalog.manifests[parsed.path], "text/plain; charset=utf-8")
-        elif parsed.path in self.server.resource_catalog.files:
+            self.send_resource(catalog.manifests[parsed.path], "text/plain; charset=utf-8")
+        elif parsed.path in catalog.files:
+            self.request_handler = "resource"
             if parsed.query:
                 self.error_reason = "resource_query_not_allowed"
                 self.respond(400, {"error": "invalid request"})
@@ -98,7 +108,18 @@ class ResourceHandler(app.AccountHandler):
             if self.loopback_access(allow_adb_reverse=True):
                 self.respond(403, {"error": "local access required"})
                 return
-            self.send_resource(self.server.resource_catalog.files[parsed.path].read_bytes(), "application/octet-stream")
+            try:
+                body = catalog.files[parsed.path].read_bytes()
+            except FileNotFoundError:
+                self.error_reason = "resource_file_missing"
+                self.respond(404, {"error": "not found"})
+                return
+            self.send_resource(body, "application/octet-stream")
+        elif parsed.path == ROOT_PATH or parsed.path.startswith(ROOT_PATH + "/"):
+            self.request_handler = "resource"
+            self.error_reason = (catalog.unavailable.get(parsed.path, "resource_not_registered")
+                                 if catalog.configured else "resource_catalog_not_configured")
+            self.respond(404, {"error": "not found"})
         else:
             super().do_GET()
 

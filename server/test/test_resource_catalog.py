@@ -1,8 +1,12 @@
+import io
+import json
 import tempfile
 import unittest
 from pathlib import Path
+from types import SimpleNamespace
+from unittest import mock
 
-from resource_catalog import ROOT_PATH, ResourceCatalog, load_runtime_catalog
+from resource_catalog import ROOT_PATH, ResourceCatalog, ResourceHandler, load_runtime_catalog
 
 
 class ResourceCatalogTests(unittest.TestCase):
@@ -55,6 +59,95 @@ class ResourceCatalogTests(unittest.TestCase):
             root, catalog = load_runtime_catalog(runtime)
             self.assertEqual(root, runtime / "resource")
             self.assertIn(f"{ROOT_PATH}/Android/UI/sample.assetbundle", catalog.files)
+
+    def request(self, catalog, target):
+        handler = object.__new__(ResourceHandler)
+        handler.server = SimpleNamespace(resource_catalog=catalog)
+        handler.path = target
+        handler.request_handler = "unmatched"
+        handler.send_response = mock.Mock()
+        handler.send_header = mock.Mock()
+        handler.end_headers = mock.Mock()
+        handler.wfile = io.BytesIO()
+        handler.loopback_access = mock.Mock(return_value=None)
+        handler.do_GET()
+        return handler
+
+    def test_missing_disabled_and_unregistered_resources_remain_distinct_404s(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / "UI").mkdir()
+            for name in ("present", "disabled", "unlisted"):
+                (root / "UI" / f"{name}.assetbundle").write_bytes(b"resource")
+            index = root / "index.txt"
+            index.write_text(
+                "0,UI/present,1,\n0,UI/disabled,0,\n0,UI/missing,1,\n", encoding="ascii")
+            catalog = ResourceCatalog(root, {"AssetListTutorial.txt": index})
+            for name, reason in (("disabled", "resource_disabled"),
+                                 ("missing", "resource_file_missing"),
+                                 ("unlisted", "resource_not_registered"),
+                                 ("img_character_s/texture_char_s/S_No_301919",
+                                  "resource_not_registered")):
+                target = f"{ROOT_PATH}/Android/UI/{name}.assetbundle"
+                with self.subTest(name=name), self.assertLogs(level="WARNING") as logs:
+                    handler = self.request(catalog, target + "?token=private")
+                handler.send_response.assert_called_once_with(404)
+                details = json.loads(logs.records[0].getMessage().split("details=", 1)[1])
+                self.assertEqual((details["path"], details["handler"], details["reason_code"]),
+                                 (target, "resource", reason))
+                self.assertNotIn("private", logs.output[0])
+
+    def test_exact_whitelist_paths_and_bytes_are_preserved(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / "UI").mkdir()
+            asset = root / "UI" / "present.assetbundle"
+            asset.write_bytes(b"original-resource")
+            index = root / "index.txt"
+            index.write_text("0,UI/present,1,\n", encoding="ascii")
+            catalog = ResourceCatalog(root, {"AssetListTutorial.txt": index})
+            target = f"{ROOT_PATH}/Android/UI/present.assetbundle"
+            for path, body in ((target, b"original-resource"),
+                               (f"{ROOT_PATH}/AssetListTutorial.txt", b"0,UI/present,1,0,17\n")):
+                handler = self.request(catalog, path)
+                handler.send_response.assert_called_once_with(200)
+                self.assertEqual(handler.wfile.getvalue(), body)
+            for path in (target.replace("/~app03", "/\\~app03"), target.replace("UI", "ui"),
+                         target.replace("present", "%70resent"), target.replace("UI", "UI/.."),
+                         target.replace("Android", "android"), target.replace("v63000", "v63001"),
+                         target.replace("UI/", "UI\\"),
+                         target.replace("present", "..%2fpresent")):
+                with self.subTest(path=path), self.assertLogs(level="WARNING"):
+                    handler = self.request(catalog, path)
+                handler.send_response.assert_called_once_with(404)
+                self.assertNotEqual(handler.wfile.getvalue(), b"original-resource")
+            with self.assertLogs(level="WARNING"):
+                handler = self.request(catalog, target + "?token=private")
+            handler.send_response.assert_called_once_with(400)
+            asset.unlink()
+            with self.assertLogs(level="WARNING") as logs:
+                handler = self.request(catalog, target)
+            handler.send_response.assert_called_once_with(404)
+            self.assertIn('"reason_code":"resource_file_missing"', logs.output[0])
+
+    def test_unconfigured_catalog_and_disabled_duplicate_do_not_mask_missing_file(self):
+        with self.assertLogs(level="WARNING") as logs:
+            handler = self.request(ResourceCatalog(), f"{ROOT_PATH}/Android/UI/missing.assetbundle")
+        handler.send_response.assert_called_once_with(404)
+        self.assertIn('"reason_code":"resource_catalog_not_configured"', logs.output[0])
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / "UI").mkdir()
+            (root / "UI" / "present.assetbundle").write_bytes(b"resource")
+            index = root / "index.txt"
+            index.write_text(
+                "0,UI/present,1,\n0,UI/missing,1,\n0,UI/missing,0,\n0,UI/present,0,\n",
+                encoding="ascii")
+            catalog = ResourceCatalog(root, {"AssetListTutorial.txt": index})
+            self.assertEqual(catalog.unavailable[f"{ROOT_PATH}/Android/UI/missing.assetbundle"],
+                             "resource_file_missing")
+            handler = self.request(catalog, f"{ROOT_PATH}/Android/UI/present.assetbundle")
+            handler.send_response.assert_called_once_with(200)
 
 
 if __name__ == "__main__":
