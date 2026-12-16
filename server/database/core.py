@@ -7,7 +7,7 @@ from database.paths import DatabasePaths
 from contextlib import closing, contextmanager
 
 USER_APPLICATION_ID = 1348093269
-USER_SCHEMA_VERSION = 1
+USER_SCHEMA_VERSION = 2
 TUTORIAL_CLEAR = 9
 
 def _load_statements():

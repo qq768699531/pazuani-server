@@ -1356,7 +1356,7 @@ class WireProtocolTest(unittest.TestCase):
                 self.assertEqual(request(service.MISSION_BATTLE_PATH,
                                          {**mission, "max_chain_num": 4})[0], 409)
                 stored = database.player.mission_battle_parameters(db, "1")
-                self.assertEqual(json.loads(stored), {
+                self.assertEqual(stored, {
                     key: value for key, value in mission.items()
                     if key not in ("session_id", "user_id", "device_id")
                 })

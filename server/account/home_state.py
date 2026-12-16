@@ -62,13 +62,12 @@ def save_settings(db, user_id, display_name, settings):
     """Trusted internal settings writer, not a client-controlled state-granting API."""
     numeric_rules.validate_display_name(display_name)
     numeric_rules.validate_home_settings(settings)
-    encoded = json.dumps(dict(settings), separators=(",", ":"))
     with database.commander.commander_transaction(db) as transaction:
         existing = transaction.home_settings(user_id)
         if existing is None:
-            transaction.create_home_settings(user_id, display_name, encoded, "[]", "[]")
+            transaction.create_home_settings(user_id, display_name, dict(settings), [], [])
         else:
-            transaction.update_home_settings(user_id, display_name, encoded, existing[2], existing[3])
+            transaction.update_home_settings(user_id, display_name, dict(settings), existing[2], existing[3])
 
 
 def _initialize_display_name(transaction, user_id, name, display_name):
@@ -88,9 +87,7 @@ def _menu_settings(row):
     name, settings, descriptions, buttons = row
     if name is not None:
         numeric_rules.validate_display_name(name)
-    settings = json.loads(settings)
     numeric_rules.validate_home_settings(settings)
-    descriptions, buttons = json.loads(descriptions), json.loads(buttons)
     if descriptions != [] or buttons != []:
         raise LookupError("active home event mappings unavailable")
     return name, settings, descriptions, buttons
@@ -225,14 +222,14 @@ def migrate_legacy(db, user_id, snapshot, commander_rules, resource_rules, *, no
         balance = transaction.wallet_balance(user_id)
         existing_recovery = transaction.read(user_id)
         settings = transaction.home_settings(user_id)
-        expected_settings = json.dumps(snapshot["settings"], separators=(",", ":"))
+        expected_settings = dict(snapshot["settings"])
         if ((experience is not None and experience != snapshot["experience"])
                 or (balance is not None and balance != (snapshot["money"], snapshot["anitama"]))
                 or (existing_recovery is not None and existing_recovery != expected_recovery)
                 or (settings is not None and (
                     settings[0] not in (None, snapshot["display_name"])
-                    or json.loads(settings[1]) != snapshot["settings"]
-                    or json.loads(settings[2]) != [] or json.loads(settings[3]) != []))):
+                    or settings[1] != snapshot["settings"]
+                    or settings[2] != [] or settings[3] != []))):
             raise recovery.RecoveryConflict("legacy snapshot conflicts with existing player state")
         if experience is None:
             transaction.initialize_commander_experience(user_id, snapshot["experience"])
@@ -241,7 +238,7 @@ def migrate_legacy(db, user_id, snapshot, commander_rules, resource_rules, *, no
         if existing_recovery is None:
             transaction.save(user_id, *expected_recovery[:4], policy)
         if settings is None:
-            transaction.create_home_settings(user_id, snapshot["display_name"], expected_settings, "[]", "[]")
+            transaction.create_home_settings(user_id, snapshot["display_name"], expected_settings, [], [])
         elif settings[0] is None:
-            transaction.update_home_settings(user_id, snapshot["display_name"], expected_settings, "[]", "[]")
+            transaction.update_home_settings(user_id, snapshot["display_name"], expected_settings, [], [])
         transaction.record_home_migration(user_id, digest)

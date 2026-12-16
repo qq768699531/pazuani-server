@@ -3,6 +3,7 @@ from .inventory import inventory_transaction
 
 def initialize_saves(db):
     with connect(db) as connection:
+        connection.execute(_sql("initialize_tutorial_mission_enemies"))
         connection.execute(_sql("initialize_admin_mail_drafts"))
         connection.execute(_sql("initialize_starter_selections"))
         connection.execute(_sql("initialize_commander_experience"))
@@ -155,12 +156,27 @@ def set_item_quantity(db, user_id, item_id, num):
         )
         connection.commit()
 
+_MISSION_COUNTERS = (
+    "max_chain_num", "sp_attack_num", "enemy_dead_num",
+    "delete_block_fire_num", "delete_block_ice_num", "delete_block_storm_num",
+    "delete_block_holy_num", "delete_block_magic_num", "delete_block_life_num",
+)
+
+
+def _mission_battle_parameters(connection, user_id):
+    row = connection.execute(_sql("mission_battle_parameters_01"), (user_id,)).fetchone()
+    if row is None:
+        return None
+    result = dict(zip(_MISSION_COUNTERS, row))
+    result["defeat_enemy_array"] = [row[0] for row in connection.execute(
+        _sql("mission_battle_enemies"), (user_id,))]
+    return result
+
+
 def mission_battle_parameters(db, user_id):
     with connect(db) as connection:
-        row = connection.execute(
-            _sql("mission_battle_parameters_01"), (user_id,)
-        ).fetchone()
-        return None if row is None else row[0]
+        connection.execute(_sql("inventory_transaction_01"))
+        return _mission_battle_parameters(connection, user_id)
 
 def played_story_events(db, user_id):
     with connect(db) as connection:
@@ -242,11 +258,15 @@ def record_tutorial_mission_battle(db, user_id, parameters):
         if row is None:
             return False
         if row[0] is not None:
-            return row[0] == parameters
+            return _mission_battle_parameters(connection, user_id) == parameters
         connection.execute(
             _sql("record_tutorial_mission_battle_02"),
-            (user_id, parameters)
+            (user_id, *(parameters[key] for key in _MISSION_COUNTERS))
         )
+        connection.executemany(
+            _sql("insert_mission_battle_enemy"),
+            ((user_id, position, enemy)
+             for position, enemy in enumerate(parameters["defeat_enemy_array"])))
         connection.commit()
         return True
 
@@ -283,7 +303,7 @@ def delete_save(db, user_id):
         "player_preferences", "player_wallets", "player_recovery", "gacha_draws",
         "evolution_items", "story_gift_claims", "restaurant_state", "tutorial_pending",
         "tutorial_completed", "tutorial_topics", "story_played", "player_items", "tutorial_bp",
-        "tutorial_boss_results", "tutorial_mission_battles", "starter_selections",
+        "tutorial_boss_results", "tutorial_mission_battles", "tutorial_mission_enemies", "starter_selections",
         "commander_experience", "player_home_settings", "tutorial_resource_uses", "home_state_migrations",
     )
     with connect(db) as connection:

@@ -32,7 +32,7 @@ def _instance(row):
     for key in ("hp_up", "atk_up", "rec_up"):
         if key in data["awake_param"]:
             values[key] = data["awake_param"][key]
-    maximum = None if row[4] is None else json.loads(row[4])["em_maxlv"]
+    maximum = row[4]
     return {"char_id": row[1], "serial_no": row[2], "name": row[3], "values": values,
             "max_level": maximum, "grace_max": row[5], "revision": revision(data)}
 

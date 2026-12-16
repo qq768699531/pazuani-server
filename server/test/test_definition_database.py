@@ -159,6 +159,21 @@ class DefinitionDatabaseTests(unittest.TestCase):
             self.assertEqual(len(server.call_args.kwargs["character_catalog"]), 7547)
             self.assertEqual(server.call_args.kwargs["story_characters"][32000]["id"], 32000)
 
+    def test_definition_parameters_use_relational_fields_and_roundtrip(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "definitions.sqlite"
+            definition_database.initialize(path)
+            before, indexes = definition_database.read(path)
+            copy = Path(directory) / "copy.sqlite"
+            definition_database.create(copy, before, indexes)
+            after, _ = definition_database.read(copy)
+            self.assertEqual(before, after)
+            with closing(sqlite3.connect(path)) as db:
+                for table in ("character_parameters", "skill_effects", "special_effects"):
+                    columns = {row[1] for row in db.execute(f"PRAGMA table_info({table})")}
+                    self.assertNotIn("param", columns)
+                    self.assertNotIn("awake_param", columns)
+
     def test_existing_legacy_database_is_not_replaced_or_opened(self):
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "game.sqlite"

@@ -3,7 +3,7 @@ BEGIN
 -- name: set_application_id
 PRAGMA application_id = 1348092994
 -- name: set_schema_version
-PRAGMA user_version = 4
+PRAGMA user_version = 5
 -- name: application_id
 PRAGMA application_id
 -- name: schema_version
@@ -15,15 +15,15 @@ SELECT name FROM sqlite_master WHERE type = 'table'
 -- name: create_characters
 CREATE TABLE characters (id INTEGER PRIMARY KEY, name TEXT NOT NULL, model_id INTEGER NOT NULL, rarity INTEGER NOT NULL, awake_model_id INTEGER NOT NULL, collection_no INTEGER NOT NULL UNIQUE, collection_visible INTEGER NOT NULL CHECK(collection_visible IN (0, 1)))
 -- name: create_character_parameters
-CREATE TABLE character_parameters (id INTEGER PRIMARY KEY, param TEXT NOT NULL, awake_param TEXT NOT NULL, special_id INTEGER NOT NULL, skill_1 INTEGER NOT NULL, skill_2 INTEGER NOT NULL, skill_3 INTEGER NOT NULL, skill_4 INTEGER NOT NULL)
+CREATE TABLE character_parameters (id INTEGER PRIMARY KEY, named INTEGER NOT NULL, em_attribute INTEGER NOT NULL, em_race INTEGER NOT NULL, em_crest INTEGER NOT NULL, cost INTEGER NOT NULL, em_cnt INTEGER NOT NULL, em_maxlv INTEGER NOT NULL, em_hpmini INTEGER NOT NULL, em_hpmax INTEGER NOT NULL, em_hpnow INTEGER NOT NULL, em_hprate REAL NOT NULL, em_atmini INTEGER NOT NULL, em_atmax INTEGER NOT NULL, em_atrate REAL NOT NULL, em_remini INTEGER NOT NULL, em_remax INTEGER NOT NULL, em_rerate REAL NOT NULL, em_darumadroprateid INTEGER NOT NULL, em_itemdroprateid INTEGER NOT NULL, em_money INTEGER NOT NULL, em_exp INTEGER NOT NULL, em_def INTEGER NOT NULL, em_defrate REAL NOT NULL, em_shadow INTEGER NOT NULL, atk_effect INTEGER NOT NULL, atk_num INTEGER NOT NULL, anitama INTEGER NOT NULL, anitama_awake INTEGER NOT NULL, em_grace_max INTEGER NOT NULL, awake_skill_1 INTEGER NOT NULL, awake_skill_2 INTEGER NOT NULL, awake_skill_3 INTEGER NOT NULL, awake_skill_change INTEGER NOT NULL, costume_change_id INTEGER NOT NULL, grace_slot_get_list_id INTEGER NOT NULL, em_race_name TEXT NOT NULL, has_description INTEGER NOT NULL, em_id INTEGER NOT NULL, em_name TEXT NOT NULL, model_id INTEGER NOT NULL, rarity_id INTEGER NOT NULL, book_no INTEGER NOT NULL, awake_hp_up INTEGER NOT NULL, awake_atk_up INTEGER NOT NULL, awake_rec_up INTEGER NOT NULL, awake_sp_up INTEGER NOT NULL, awake_lv INTEGER NOT NULL, awake_lv_max INTEGER NOT NULL, awake_cost INTEGER NOT NULL, awake_sell INTEGER NOT NULL, awake_awake_model_id INTEGER NOT NULL, special_id INTEGER NOT NULL, skill_1 INTEGER NOT NULL, skill_2 INTEGER NOT NULL, skill_3 INTEGER NOT NULL, skill_4 INTEGER NOT NULL)
 -- name: create_skills
 CREATE TABLE skills (id INTEGER PRIMARY KEY, name TEXT NOT NULL, description TEXT NOT NULL, effect_id INTEGER NOT NULL)
 -- name: create_skill_effects
-CREATE TABLE skill_effects (id INTEGER PRIMARY KEY, param TEXT NOT NULL)
+CREATE TABLE skill_effects (id INTEGER PRIMARY KEY, em_cnattypeid INTEGER NOT NULL, em_cnat_pink INTEGER NOT NULL, em_cnat_countup INTEGER NOT NULL, em_cnat_ci INTEGER NOT NULL, em_cnat_red REAL NOT NULL, em_cnat_blue REAL NOT NULL, em_cnat_green REAL NOT NULL, em_cnat_yellow REAL NOT NULL, em_cnat_purple REAL NOT NULL, em_cnat_leaderat REAL NOT NULL, em_cnat_friendat REAL NOT NULL, em_cnat_leaderdf REAL NOT NULL, em_cnat_dropdaruma REAL NOT NULL, em_cnat_dropitem REAL NOT NULL, em_cnat_dropbox REAL NOT NULL, em_cnat_bossget REAL NOT NULL, em_cnat_cf REAL NOT NULL)
 -- name: create_specials
 CREATE TABLE specials (id INTEGER PRIMARY KEY, name TEXT NOT NULL, description TEXT NOT NULL, effect_id INTEGER NOT NULL)
 -- name: create_special_effects
-CREATE TABLE special_effects (id INTEGER PRIMARY KEY, param TEXT NOT NULL)
+CREATE TABLE special_effects (id INTEGER PRIMARY KEY, em_geo INTEGER NOT NULL, em_spattribute INTEGER NOT NULL, em_spaticonid INTEGER NOT NULL, em_spateffectid INTEGER NOT NULL)
 -- name: create_stars
 CREATE TABLE stars (rarity_id INTEGER PRIMARY KEY, star_level INTEGER NOT NULL)
 -- name: create_skill_types
@@ -131,15 +131,15 @@ INSERT INTO home_menu_rules (path, kind, value) VALUES (?, ?, ?)
 -- name: select_characters
 SELECT id, name, model_id, rarity, awake_model_id, collection_no, collection_visible FROM characters ORDER BY id
 -- name: select_parameters
-SELECT id, param, awake_param, special_id, skill_1, skill_2, skill_3, skill_4 FROM character_parameters ORDER BY id
+SELECT id, named, em_attribute, em_race, em_crest, cost, em_cnt, em_maxlv, em_hpmini, em_hpmax, em_hpnow, em_hprate, em_atmini, em_atmax, em_atrate, em_remini, em_remax, em_rerate, em_darumadroprateid, em_itemdroprateid, em_money, em_exp, em_def, em_defrate, em_shadow, atk_effect, atk_num, anitama, anitama_awake, em_grace_max, awake_skill_1, awake_skill_2, awake_skill_3, awake_skill_change, costume_change_id, grace_slot_get_list_id, em_race_name, has_description, em_id, em_name, model_id, rarity_id, book_no, awake_hp_up, awake_atk_up, awake_rec_up, awake_sp_up, awake_lv, awake_lv_max, awake_cost, awake_sell, awake_awake_model_id, special_id, skill_1, skill_2, skill_3, skill_4 FROM character_parameters ORDER BY id
 -- name: select_skills
 SELECT id, name, description, effect_id FROM skills ORDER BY id
 -- name: select_skill_effects
-SELECT id, param FROM skill_effects ORDER BY id
+SELECT id, em_cnattypeid, em_cnat_pink, em_cnat_countup, em_cnat_ci, em_cnat_red, em_cnat_blue, em_cnat_green, em_cnat_yellow, em_cnat_purple, em_cnat_leaderat, em_cnat_friendat, em_cnat_leaderdf, em_cnat_dropdaruma, em_cnat_dropitem, em_cnat_dropbox, em_cnat_bossget, em_cnat_cf FROM skill_effects ORDER BY id
 -- name: select_specials
 SELECT id, name, description, effect_id FROM specials ORDER BY id
 -- name: select_special_effects
-SELECT id, param FROM special_effects ORDER BY id
+SELECT id, em_geo, em_spattribute, em_spaticonid, em_spateffectid FROM special_effects ORDER BY id
 -- name: select_stars
 SELECT rarity_id, star_level FROM stars ORDER BY rarity_id
 -- name: select_skill_types
@@ -161,15 +161,15 @@ UPDATE character_parameters SET special_id = ? WHERE id = ?
 -- name: insert_character
 INSERT INTO characters VALUES (?, ?, ?, ?, ?, ?, ?)
 -- name: insert_parameter
-INSERT INTO character_parameters VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+INSERT INTO character_parameters VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 -- name: insert_skill
 INSERT INTO skills VALUES (?, ?, ?, ?)
 -- name: insert_skill_effect
-INSERT INTO skill_effects VALUES (?, ?)
+INSERT INTO skill_effects VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 -- name: insert_special
 INSERT INTO specials VALUES (?, ?, ?, ?)
 -- name: insert_special_effect
-INSERT INTO special_effects VALUES (?, ?)
+INSERT INTO special_effects VALUES (?, ?, ?, ?, ?)
 -- name: insert_star
 INSERT INTO stars VALUES (?, ?)
 -- name: insert_character_special_override

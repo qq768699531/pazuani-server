@@ -711,7 +711,7 @@ class TutorialAcquisitionTests(unittest.TestCase):
         economy = numeric_rules.load_economy_rewards()
         with database.commander.commander_transaction(self.db) as transaction:
             old = transaction.home_settings("user")
-        for invalid_settings in ("{}", "not-json"):
+        for invalid_settings in ({**old[1], "bgno": -1}, {**old[1], "reduced_flag": 2}):
             with self.subTest(settings=invalid_settings):
                 with database.commander.commander_transaction(self.db) as transaction:
                     transaction.update_home_settings("user", None, invalid_settings, *old[2:])
@@ -941,7 +941,9 @@ class TutorialAcquisitionTests(unittest.TestCase):
         update_name.send_response.assert_called_once_with(200)
         boss = {**payload, "damage": 10, "medal_boost_rate": 1.0}
         self.assertEqual(service.boss_result(self.db, boss)["now_bp"], 2)
-        self.assertTrue(database.player.record_tutorial_mission_battle(self.db, "user", "recorded"))
+        mission = {key: 0 for key in database.player._MISSION_COUNTERS}
+        mission["defeat_enemy_array"] = []
+        self.assertTrue(database.player.record_tutorial_mission_battle(self.db, "user", mission))
         play = request(service.ADV_PLAY_FLAG_PATH, {**payload, "event_type": 0}, self.tutorials)
         play.send_response.assert_called_once_with(200)
         self.assertEqual(database.player.played_story_events(self.db, "user"), [(6, 0)])

@@ -404,8 +404,7 @@ def record_tutorial_mission_battle(db, payload):
         raise ValueError("invalid mission battle enemies")
     data = {key: payload[key] for key in counters}
     data["defeat_enemy_array"] = enemies
-    return database.player.record_tutorial_mission_battle(
-        db, user_id, json.dumps(data, sort_keys=True, separators=(",", ":")))
+    return database.player.record_tutorial_mission_battle(db, user_id, data)
 
 
 def boss_result(db, payload):

@@ -1,6 +1,5 @@
 """Semantic access to character, skill and star definitions."""
 
-import json
 import math
 import os
 import shutil
@@ -10,11 +9,12 @@ from contextlib import closing
 from pathlib import Path
 
 from database.paths import DatabasePaths
+from database import definition_fields as fields
 
 
-DEFAULT_PATH = Path(__file__).with_name("definition_bootstrap_v4.sqlite")
+DEFAULT_PATH = Path(__file__).with_name("definition_bootstrap_v5.sqlite")
 APPLICATION_ID = 1348092994
-SCHEMA_VERSION = 4
+SCHEMA_VERSION = 5
 
 
 def _statements():
@@ -99,7 +99,8 @@ def _read_libraries(db):
         entries = db.execute(_SQL["select_" + ("skills" if kind == "skill" else "specials")])
         skills.extend({"id": row[0], "kind": kind, "name": row[1], "description": row[2],
                        "effect_id": row[3]} for row in entries)
-        effects.extend({"id": row[0], "kind": kind, "param": json.loads(row[1])}
+        effect_fields = fields.SKILL if kind == "skill" else fields.SPECIAL
+        effects.extend({"id": row[0], "kind": kind, "param": dict(zip(effect_fields, row[1:]))}
                        for row in db.execute(_SQL["select_" + kind + "_effects"]))
     indexes = {kind: [row[0] for row in db.execute(_SQL["select_" + kind + "_types"])]
                for kind in ("skill", "special")}
@@ -119,10 +120,20 @@ def read_connection(db):
     collections = [{"id": row[0], "collection_no": row[5], "visible": bool(row[6])} for row in rows]
     parameters = []
     for row in db.execute(_SQL["select_parameters"]):
-        parameters.append({"id": row[0], "param": json.loads(row[1]),
-                           "awake_param": json.loads(row[2]),
+        param_end = 1 + len(fields.CHARACTER)
+        awake_end = param_end + len(fields.AWAKE)
+        param = dict(zip(fields.CHARACTER, row[1:param_end]))
+        if type(param["has_description"]) is not int or param["has_description"] not in (0, 1):
+            raise ValueError("invalid character description flag")
+        param["has_description"] = bool(param["has_description"])
+        awake = dict(zip(fields.AWAKE, row[param_end:awake_end]))
+        if type(awake["lv_max"]) is not int or awake["lv_max"] not in (0, 1):
+            raise ValueError("invalid awake maximum flag")
+        awake["lv_max"] = bool(awake["lv_max"])
+        parameters.append({"id": row[0], "param": param,
+                           "awake_param": awake,
                            "skill_ids": dict(zip(("em_spat", "em_cnat", "em_cnat2",
-                                                  "em_cnat3", "em_cnat4"), row[3:]))})
+                                                  "em_cnat3", "em_cnat4"), row[awake_end:]))})
     by_id = {row["id"]: row for row in parameters}
     for row in db.execute(_SQL["select_character_special_overrides"]):
         if row[0] not in by_id:
@@ -376,8 +387,8 @@ def assign_local_special_types(path):
                 effect = next(row for row in records[3] if row["id"] == special_id)
                 db.execute(_SQL["insert_special"], (
                     special_id, skill["name"], skill["description"], special_id))
-                db.execute(_SQL["insert_special_effect"], (
-                    special_id, json.dumps(effect["param"], ensure_ascii=False, allow_nan=False)))
+                db.execute(_SQL["insert_special_effect"],
+                           (special_id, *fields.values(fields.SPECIAL, effect["param"])))
             db.executemany(_SQL["update_character_special"], assignments)
             return len(assignments)
 
@@ -438,8 +449,8 @@ def create(path, records, indexes):
                  collection[r["id"]]["collection_no"], int(collection[r["id"]].get("visible", True)))
                 for r in characters))
             db.executemany(_SQL["insert_parameter"], (
-                (r["id"], json.dumps(r["param"], ensure_ascii=False, allow_nan=False),
-                 json.dumps(r["awake_param"], ensure_ascii=False, allow_nan=False),
+                (r["id"], *fields.values(fields.CHARACTER, r["param"]),
+                 *fields.values(fields.AWAKE, r["awake_param"]),
                  *(r["skill_ids"][key] for key in ("em_spat", "em_cnat", "em_cnat2",
                                                     "em_cnat3", "em_cnat4"))) for r in parameters))
             db.executemany(_SQL["insert_character_special_override"], (
@@ -451,7 +462,8 @@ def create(path, records, indexes):
                     (r["id"], r["name"], r["description"], r["effect_id"])
                     for r in skills if r["kind"] == kind))
                 db.executemany(_SQL["insert_" + kind + "_effect"], (
-                    (r["id"], json.dumps(r["param"], ensure_ascii=False, allow_nan=False))
+                    (r["id"], *fields.values(
+                        fields.SKILL if kind == "skill" else fields.SPECIAL, r["param"]))
                     for r in effects if r["kind"] == kind))
                 db.executemany(_SQL["insert_" + kind + "_type"], ((i,) for i in indexes[kind]))
             db.executemany(_SQL["insert_star"], ((r["rarity_id"], r["star_level"]) for r in stars))

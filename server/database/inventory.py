@@ -57,16 +57,25 @@ class InventoryTransaction:
         return int(value)
 
     def home_settings(self, user_id):
-        return self._connection.execute(_sql("home_settings_read"), (user_id,)).fetchone()
+        row = self._connection.execute(_sql("home_settings_read"), (user_id,)).fetchone()
+        if row is None:
+            return None
+        return row[0], dict(zip(("msn", "neko", "bgno", "fpno", "reduced_flag"), row[1:])), [], []
 
     def create_home_settings(self, user_id, display_name, settings, descriptions, buttons):
+        if descriptions != [] or buttons != []:
+            raise ValueError("active home event mappings unavailable")
         _require_save(self._connection, user_id)
         self._connection.execute(
-            _sql("home_settings_insert"), (user_id, display_name, settings, descriptions, buttons))
+            _sql("home_settings_insert"),
+            (user_id, display_name, *(settings[key] for key in ("msn", "neko", "bgno", "fpno", "reduced_flag"))))
 
     def update_home_settings(self, user_id, display_name, settings, descriptions, buttons):
+        if descriptions != [] or buttons != []:
+            raise ValueError("active home event mappings unavailable")
         changed = self._connection.execute(
-            _sql("home_settings_update"), (display_name, settings, descriptions, buttons, user_id)
+            _sql("home_settings_update"),
+            (display_name, *(settings[key] for key in ("msn", "neko", "bgno", "fpno", "reduced_flag")), user_id)
         ).rowcount
         if changed != 1:
             raise LookupError("home settings unavailable")

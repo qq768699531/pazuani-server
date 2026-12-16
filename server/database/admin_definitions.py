@@ -56,7 +56,7 @@ def list_characters(path, search, page):
                           (search, search, search, PAGE_SIZE, (page - 1) * PAGE_SIZE))
         characters = []
         for row in rows:
-            param = json.loads(row[4])
+            param = {"em_attribute": row[4]}
             parameter = {"param": param, "skill_ids": dict(zip(
                 ("em_spat", "em_cnat", "em_cnat2", "em_cnat3", "em_cnat4"), row[5:10]))}
             override = {key: value for key, value in zip(
@@ -220,7 +220,8 @@ def update_characters(path, changes):
                 db.execute(_STATEMENTS["update_character_name"], (
                     row["name"], row["rarity"], collection["collection_no"], int(collection["visible"]), identifier))
                 db.execute(_STATEMENTS["update_character_parameters"],
-                           (json.dumps(parameter["param"], ensure_ascii=False, allow_nan=False),
+                           (parameter["param"]["em_name"], parameter["param"]["em_attribute"],
+                            parameter["param"]["rarity_id"],
                             parameter["skill_ids"]["em_cnat"], parameter["skill_ids"]["em_cnat2"],
                             parameter["skill_ids"]["em_cnat3"], parameter["skill_ids"]["em_cnat4"],
                             identifier))

@@ -323,7 +323,24 @@ CREATE TABLE IF NOT EXISTS tutorial_boss_results (user_id TEXT PRIMARY KEY, dama
 CREATE TABLE IF NOT EXISTS player_mail (user_id TEXT NOT NULL, uid TEXT NOT NULL, subject TEXT NOT NULL, body TEXT NOT NULL, received_at TEXT NOT NULL, is_html INTEGER NOT NULL CHECK(is_html IN (0, 1)), opened INTEGER NOT NULL CHECK(opened IN (0, 1)), PRIMARY KEY (user_id, uid))
 
 -- name: initialize_saves_10
-CREATE TABLE IF NOT EXISTS tutorial_mission_battles (user_id TEXT PRIMARY KEY, parameters TEXT NOT NULL)
+CREATE TABLE IF NOT EXISTS tutorial_mission_battles (
+    user_id TEXT PRIMARY KEY,
+    max_chain_num INTEGER NOT NULL,
+    sp_attack_num INTEGER NOT NULL,
+    enemy_dead_num INTEGER NOT NULL,
+    delete_block_fire_num INTEGER NOT NULL,
+    delete_block_ice_num INTEGER NOT NULL,
+    delete_block_storm_num INTEGER NOT NULL,
+    delete_block_holy_num INTEGER NOT NULL,
+    delete_block_magic_num INTEGER NOT NULL,
+    delete_block_life_num INTEGER NOT NULL
+)
+
+-- name: initialize_tutorial_mission_enemies
+CREATE TABLE IF NOT EXISTS tutorial_mission_enemies (
+    user_id TEXT NOT NULL, position INTEGER NOT NULL, enemy INTEGER NOT NULL,
+    PRIMARY KEY (user_id, position)
+)
 
 -- name: tutorial_pending_01
 SELECT 1 FROM tutorial_pending WHERE user_id = ?
@@ -376,7 +393,15 @@ INSERT INTO player_items (user_id, item_id, num, use_item_id, name, txt, ctgry_i
 UPDATE player_items SET num = ? WHERE user_id = ? AND item_id = ?
 
 -- name: mission_battle_parameters_01
-SELECT parameters FROM tutorial_mission_battles WHERE user_id = ?
+SELECT max_chain_num, sp_attack_num, enemy_dead_num, delete_block_fire_num, delete_block_ice_num,
+       delete_block_storm_num, delete_block_holy_num, delete_block_magic_num, delete_block_life_num
+FROM tutorial_mission_battles WHERE user_id = ?
+
+-- name: mission_battle_enemies
+SELECT enemy FROM tutorial_mission_enemies WHERE user_id = ? ORDER BY position
+
+-- name: insert_mission_battle_enemy
+INSERT INTO tutorial_mission_enemies (user_id, position, enemy) VALUES (?, ?, ?)
 
 -- name: played_story_events_01
 SELECT adv_part_id, event_type FROM story_played WHERE user_id = ? ORDER BY event_type
@@ -403,10 +428,10 @@ SELECT r.damage, r.medal_boost_rate, r.remaining_bp, b.remaining, b.consumed FRO
 INSERT INTO tutorial_boss_results (user_id, damage, medal_boost_rate, remaining_bp) VALUES (?, ?, ?, ?)
 
 -- name: record_tutorial_mission_battle_01
-SELECT m.parameters FROM tutorial_pending p LEFT JOIN tutorial_mission_battles m ON m.user_id = p.user_id WHERE p.user_id = ? AND (EXISTS (SELECT 1 FROM tutorial_boss_results b WHERE b.user_id = p.user_id) OR EXISTS (SELECT 1 FROM tutorial_resource_uses r WHERE r.user_id = p.user_id AND r.damage IS NOT NULL))
+SELECT m.user_id FROM tutorial_pending p LEFT JOIN tutorial_mission_battles m ON m.user_id = p.user_id WHERE p.user_id = ? AND (EXISTS (SELECT 1 FROM tutorial_boss_results b WHERE b.user_id = p.user_id) OR EXISTS (SELECT 1 FROM tutorial_resource_uses r WHERE r.user_id = p.user_id AND r.damage IS NOT NULL))
 
 -- name: record_tutorial_mission_battle_02
-INSERT INTO tutorial_mission_battles (user_id, parameters) VALUES (?, ?)
+INSERT INTO tutorial_mission_battles VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 
 -- name: record_story_played_01
 INSERT INTO story_played (user_id, adv_part_id, event_type) VALUES (?, ?, ?) ON CONFLICT (user_id, adv_part_id, event_type) DO NOTHING
@@ -424,16 +449,19 @@ CREATE TABLE IF NOT EXISTS commander_experience (user_id TEXT PRIMARY KEY, exper
 SELECT experience FROM commander_experience WHERE user_id = ?
 
 -- name: initialize_home_settings
-CREATE TABLE IF NOT EXISTS player_home_settings (user_id TEXT PRIMARY KEY, display_name TEXT, settings TEXT NOT NULL, descriptions TEXT NOT NULL, buttons TEXT NOT NULL)
+CREATE TABLE IF NOT EXISTS player_home_settings (
+    user_id TEXT PRIMARY KEY, display_name TEXT, msn INTEGER NOT NULL, neko INTEGER NOT NULL,
+    bgno INTEGER NOT NULL, fpno INTEGER NOT NULL, reduced_flag INTEGER NOT NULL
+)
 
 -- name: home_settings_read
-SELECT display_name, settings, descriptions, buttons FROM player_home_settings WHERE user_id = ?
+SELECT display_name, msn, neko, bgno, fpno, reduced_flag FROM player_home_settings WHERE user_id = ?
 
 -- name: home_settings_insert
-INSERT INTO player_home_settings (user_id, display_name, settings, descriptions, buttons) VALUES (?, ?, ?, ?, ?)
+INSERT INTO player_home_settings (user_id, display_name, msn, neko, bgno, fpno, reduced_flag) VALUES (?, ?, ?, ?, ?, ?, ?)
 
 -- name: home_settings_update
-UPDATE player_home_settings SET display_name = ?, settings = ?, descriptions = ?, buttons = ? WHERE user_id = ?
+UPDATE player_home_settings SET display_name = ?, msn = ?, neko = ?, bgno = ?, fpno = ?, reduced_flag = ? WHERE user_id = ?
 
 -- name: home_display_name_initialize
 UPDATE player_home_settings SET display_name = ? WHERE user_id = ? AND display_name IS NULL
@@ -578,6 +606,8 @@ DELETE FROM tutorial_boss_results WHERE user_id = ?
 
 -- name: delete_save_tutorial_mission_battles
 DELETE FROM tutorial_mission_battles WHERE user_id = ?
+-- name: delete_save_tutorial_mission_enemies
+DELETE FROM tutorial_mission_enemies WHERE user_id = ?
 -- name: attach_definitions
 ATTACH DATABASE ? AS definitions
 -- name: user_application_id
@@ -587,6 +617,6 @@ PRAGMA user_version
 -- name: set_user_application_id
 PRAGMA application_id = 1348093269
 -- name: set_user_schema_version
-PRAGMA user_version = 1
+PRAGMA user_version = 2
 -- name: initialize_admin_mail_drafts
 CREATE TABLE IF NOT EXISTS admin_mail_drafts (user_id TEXT PRIMARY KEY, subject TEXT NOT NULL, body TEXT NOT NULL, money INTEGER NOT NULL, anitama INTEGER NOT NULL, revision INTEGER NOT NULL)

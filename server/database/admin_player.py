@@ -49,7 +49,7 @@ def _sections(db, user_id):
     restaurant = db.execute(_STATEMENTS["player_restaurant"], (user_id,)).fetchone()
     sections = {
         "home": None if home is None else {
-            "values": {"display_name": home[0], **json.loads(home[1])}, "revision": revision(home)},
+            "values": {"display_name": home[0], **home[1]}, "revision": revision(home)},
         "preferences": {
             "values": {key: bool(value) for key, value in zip(_PREFERENCES, preferences or (0,) * 8)},
             "revision": revision(preferences)},
@@ -96,7 +96,7 @@ def update_section(path, user_id, section, changes, expected):
                 numeric_rules.validate_home_settings(settings)
                 previous = transaction.home_settings(user_id)
                 transaction.update_home_settings(user_id, values["display_name"],
-                                                 json.dumps(settings), previous[2], previous[3])
+                                                 settings, previous[2], previous[3])
             elif section == "preferences":
                 for key in _PREFERENCES:
                     _flag(values[key], key)

@@ -21,6 +21,35 @@ from . import fixtures
 
 
 class DatabaseTest(unittest.TestCase):
+    def test_tutorial_mission_fields_are_relational_and_idempotent(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = fixtures.two_databases(directory)
+            fixtures.create_saves(path, [("one", 1), ("two", 2)])
+            for user in ("one", "two"):
+                database.player.set_tutorial_bp(path, user, 0, 1)
+                self.assertEqual(database.player.record_tutorial_boss_result(path, user, 8, 1.0), 0)
+            mission = {key: index for index, key in enumerate(database.player._MISSION_COUNTERS)}
+            mission["defeat_enemy_array"] = [-(2 ** 31), 0, 2 ** 31 - 1]
+            with self.assertRaises(OverflowError):
+                database.player.record_tutorial_mission_battle(
+                    path, "two", {**mission, "defeat_enemy_array": [1, 2 ** 64]})
+            self.assertIsNone(database.player.mission_battle_parameters(path, "two"))
+            self.assertTrue(database.player.record_tutorial_mission_battle(path, "one", mission))
+            self.assertTrue(database.player.record_tutorial_mission_battle(path, "one", mission))
+            self.assertFalse(database.player.record_tutorial_mission_battle(
+                path, "one", {**mission, "defeat_enemy_array": list(reversed(mission["defeat_enemy_array"]))}))
+            self.assertEqual(database.player.mission_battle_parameters(path, "one"), mission)
+            self.assertIsNone(database.player.mission_battle_parameters(path, "two"))
+            self.assertTrue(database.player.delete_save(path, "one"))
+            with database.core.connect(path) as connection:
+                self.assertEqual(connection.execute(
+                    "SELECT count(*) FROM tutorial_mission_enemies WHERE user_id = ?", ("one",)
+                ).fetchone()[0], 0)
+                self.assertNotIn("parameters", {row[1] for row in connection.execute(
+                    "PRAGMA table_info(tutorial_mission_battles)")})
+                self.assertNotIn("settings", {row[1] for row in connection.execute(
+                    "PRAGMA table_info(player_home_settings)")})
+
     def test_tutorial_state_persists(self):
         with tempfile.TemporaryDirectory() as directory:
             path = os.path.join(directory, "test.sqlite")

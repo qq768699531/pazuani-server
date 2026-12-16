@@ -3,7 +3,7 @@ BEGIN IMMEDIATE
 -- name: begin_read
 BEGIN
 -- name: list_characters
-SELECT c.id, c.name, c.rarity, s.star_level, p.param,
+SELECT c.id, c.name, c.rarity, s.star_level, p.em_attribute,
        p.special_id, p.skill_1, p.skill_2, p.skill_3, p.skill_4,
        o.geo, o.attribute, o.icon_id, o.effect_id, c.collection_no, c.collection_visible
 FROM characters c JOIN character_parameters p ON p.id = c.id
@@ -28,7 +28,7 @@ UPDATE characters SET name = ?, rarity = ?, collection_no = ?, collection_visibl
 -- name: temporary_collection_number
 UPDATE characters SET collection_no = ? WHERE id = ?
 -- name: update_character_parameters
-UPDATE character_parameters SET param = ?, skill_1 = ?, skill_2 = ?, skill_3 = ?, skill_4 = ? WHERE id = ?
+UPDATE character_parameters SET em_name = ?, em_attribute = ?, rarity_id = ?, skill_1 = ?, skill_2 = ?, skill_3 = ?, skill_4 = ? WHERE id = ?
 -- name: update_special_override
 INSERT INTO character_special_overrides (id, geo, attribute, icon_id, effect_id) VALUES (?, ?, ?, ?, ?)
 ON CONFLICT(id) DO UPDATE SET geo=excluded.geo, attribute=excluded.attribute,
@@ -101,12 +101,12 @@ UPDATE gacha_config SET enabled=?, title=?, description=?, max_inventory=? WHERE
 -- name: count_instances
 SELECT COUNT(*) FROM character_instances WHERE user_id=?
 -- name: list_instances
-SELECT i.data, i.char_id, i.serial_no, c.name, p.param, g.max_slots FROM character_instances i
+SELECT i.data, i.char_id, i.serial_no, c.name, p.em_maxlv, g.max_slots FROM character_instances i
 LEFT JOIN characters c ON c.id=i.char_id LEFT JOIN character_parameters p ON p.id=i.char_id
 LEFT JOIN character_grace_capabilities g ON g.char_id=i.char_id
 WHERE i.user_id=? ORDER BY i.char_id,i.serial_no LIMIT ? OFFSET ?
 -- name: instance
-SELECT i.data, i.char_id, i.serial_no, c.name, p.param, g.max_slots FROM character_instances i
+SELECT i.data, i.char_id, i.serial_no, c.name, p.em_maxlv, g.max_slots FROM character_instances i
 LEFT JOIN characters c ON c.id=i.char_id LEFT JOIN character_parameters p ON p.id=i.char_id
 LEFT JOIN character_grace_capabilities g ON g.char_id=i.char_id
 WHERE i.user_id=? AND i.char_id=? AND i.serial_no=?
