@@ -32,11 +32,16 @@ if not _STATEMENTS or any(not statement for statement in _STATEMENTS.values()):
     raise ValueError("empty admin statement")
 
 
-def _revision(row, parameter, collection):
+def _revision(row, parameter, collection, grace_max=None):
     value = [row["name"], row["rarity"], parameter["param"]["em_attribute"],
              parameter["skill_ids"], parameter.get("special_override"),
-             collection["collection_no"], collection.get("visible", True)]
+             collection["collection_no"], collection.get("visible", True), grace_max]
     return hashlib.sha256(json.dumps(value, sort_keys=True, ensure_ascii=False).encode("utf-8")).hexdigest()
+
+
+def _grace_max(db, identifier):
+    row = db.execute(_STATEMENTS["grace_capability"], (identifier,)).fetchone()
+    return None if row is None else row[0]
 
 
 def list_characters(path, search, page):
@@ -62,7 +67,7 @@ def list_characters(path, search, page):
                          "star_level": row[3], "attribute": param["em_attribute"],
                          "collection_no": row[14], "collection_visible": bool(row[15])}
             character["revision"] = _revision(character, parameter, {
-                "collection_no": row[14], "visible": bool(row[15])})
+                "collection_no": row[14], "visible": bool(row[15])}, _grace_max(db, row[0]))
             characters.append(character)
         return {"total": total, "page": page, "page_size": PAGE_SIZE, "characters": characters}
 
@@ -70,7 +75,10 @@ def list_characters(path, search, page):
 def character_detail(path, character_id):
     if type(character_id) is not int or character_id < 0:
         raise ValueError("invalid character id")
-    records, indexes = definition_database.read(path)
+    with database.connect(path) as db:
+        db.execute(_STATEMENTS["begin_read"])
+        records, indexes = definition_database.read_connection(db)
+        grace_max = _grace_max(db, character_id)
     catalog = character_definitions.parse(*records, indexes=indexes)
     if character_id not in catalog:
         raise LookupError("character not found")
@@ -88,7 +96,8 @@ def character_detail(path, character_id):
                             "selectable": raw in (56, 57)})
     return {
         "id": character_id, "name": row["name"], "model_id": row["model_id"],
-        "revision": _revision(character, parameter, collection),
+        "revision": _revision(character, parameter, collection, grace_max),
+        "grace_max": grace_max,
         "rarity": row["rarity"], "star_level": row["star_level"],
         "collection_no": row["collection_no"], "collection_visible": row["collection_visible"],
         "stars": records[4],
@@ -111,14 +120,16 @@ def update_characters(path, changes):
             characters = {row["id"]: row for row in records[0]}
             parameters = {row["id"]: row for row in records[1]}
             collections = {row["id"]: row for row in records[5]}
+            grace_values = {}
             skills = skill_definitions.parse(records[2], records[3], indexes)
             for change in changes:
                 if (not isinstance(change, dict) or "id" not in change
                         or not set(change) <= {"id", "expected", "name", "rarity", "attribute",
                                                "skill_1", "skill_2", "skill_3", "skill_4", "special",
-                                               "collection_no", "collection_visible"}
+                                               "collection_no", "collection_visible", "grace_max"}
                         or not set(change) & {"name", "rarity", "attribute", "skill_1", "skill_2",
-                                              "skill_3", "skill_4", "special", "collection_no", "collection_visible"}
+                                              "skill_3", "skill_4", "special", "collection_no", "collection_visible",
+                                              "grace_max"}
                         or type(change["id"]) is not int
                         or change["id"] in seen):
                     raise ValueError("invalid or duplicate character change")
@@ -127,8 +138,18 @@ def update_characters(path, changes):
                 if identifier not in catalog:
                     raise LookupError("character not found")
                 row, parameter, collection = characters[identifier], parameters[identifier], collections[identifier]
-                if "expected" in change and change["expected"] != _revision(row, parameter, collection):
+                grace_values[identifier] = _grace_max(db, identifier)
+                if "expected" in change and change["expected"] != _revision(
+                        row, parameter, collection, grace_values[identifier]):
                     raise ValueError("character changed since it was loaded")
+                if "grace_max" in change:
+                    maximum = change["grace_max"]
+                    if maximum is not None and (type(maximum) is not int or not 0 <= maximum < 2 ** 31):
+                        raise ValueError("invalid grace capability")
+                    if db.execute(_STATEMENTS["grace_capability_conflict"],
+                                  (identifier, maximum or 0)).fetchone():
+                        raise ValueError("grace capability is below an owned instance")
+                    grace_values[identifier] = maximum
                 if "collection_no" in change:
                     number = change["collection_no"]
                     if type(number) is not int or not 0 <= number < 2 ** 31:
@@ -184,6 +205,12 @@ def update_characters(path, changes):
             for change in changes:
                 identifier = change["id"]
                 row, parameter, collection = characters[identifier], parameters[identifier], collections[identifier]
+                if "grace_max" in change:
+                    maximum = grace_values[identifier]
+                    if maximum is None:
+                        db.execute(_STATEMENTS["delete_grace_capability"], (identifier,))
+                    else:
+                        db.execute(_STATEMENTS["update_grace_capability"], (identifier, maximum))
                 if "special" in change:
                     override = parameter["special_override"]
                     db.execute(_STATEMENTS["update_special_override"], (
@@ -196,7 +223,8 @@ def update_characters(path, changes):
                             parameter["skill_ids"]["em_cnat"], parameter["skill_ids"]["em_cnat2"],
                             parameter["skill_ids"]["em_cnat3"], parameter["skill_ids"]["em_cnat4"],
                             identifier))
-            return catalog, {identifier: _revision(characters[identifier], parameters[identifier], collections[identifier])
+            return catalog, {identifier: _revision(characters[identifier], parameters[identifier], collections[identifier],
+                                                   grace_values[identifier])
                              for identifier in seen}
 
 

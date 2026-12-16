@@ -271,6 +271,10 @@ class InventoryTransaction:
     def __init__(self, connection):
         self._connection = connection
 
+    def grace_capability(self, character_id):
+        row = self._connection.execute(_sql("character_grace_capability"), (character_id,)).fetchone()
+        return None if row is None else row[0]
+
     def save_exists(self, user_id):
         return self._connection.execute(
             _sql("_require_save_01"), (user_id,)
@@ -623,6 +627,8 @@ def initialize_character_inventory(path):
     with connect(path) as connection:
         connection.executescript(_sql("initialize_character_inventory_01"))
         connection.execute(_sql("initialize_character_settings"))
+        connection.execute(_sql("initialize_character_grace_capabilities"))
+        connection.commit()
 
 
 def read_character_settings(path, user_id, character_id, serial_no):
@@ -645,6 +651,28 @@ def update_character_settings(path, user_id, character_id, auto_sell, auto_awake
 
 
 class CharacterInventoryTransaction(InventoryTransaction, RecoveryTransaction):
+    def synthesis_character(self, user_id, character_id, serial_no):
+        row = self._connection.execute(
+            _sql("synthesis_character"), (user_id, character_id, serial_no)).fetchone()
+        return None if row is None else row[0]
+
+    def synthesis_character_in_formation(self, user_id, character_id, serial_no):
+        return self._connection.execute(
+            _sql("synthesis_character_in_formation"),
+            (user_id, character_id, serial_no)).fetchone() is not None
+
+    def synthesis_update_character(self, user_id, character_id, serial_no, data):
+        changed = self._connection.execute(
+            _sql("synthesis_update_character"), (data, user_id, character_id, serial_no)).rowcount
+        if changed != 1:
+            raise LookupError("synthesis character unavailable")
+
+    def synthesis_delete_character(self, user_id, character_id, serial_no):
+        changed = self._connection.execute(
+            _sql("synthesis_delete_character"), (user_id, character_id, serial_no)).rowcount
+        if changed != 1:
+            raise LookupError("synthesis material unavailable")
+
     def starter_selection(self, user_id):
         row = self._connection.execute(_sql("starter_selection"), (user_id,)).fetchone()
         return None if row is None else row[0]

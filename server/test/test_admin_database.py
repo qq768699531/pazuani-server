@@ -16,6 +16,7 @@ class AdminDatabaseTests(unittest.TestCase):
         self.addCleanup(self.directory.cleanup)
         self.path = Path(self.directory.name) / "game.sqlite"
         definition_database.initialize(self.path)
+        character_inventory.initialize(self.path)
 
     def test_search_detail_and_edit_character(self):
         page = admin_database.list_characters(self.path, "1", 1)

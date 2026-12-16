@@ -20,6 +20,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 import character_detail_simulation
 import character_formation_protocol
 import character_inventory
+import character_synthesis
+import character_synthesis_protocol
 import character_collection
 import evolution_inventory
 import gacha
@@ -497,8 +499,19 @@ class AccountHandler(BaseHTTPRequestHandler):
                             "synCamData": {"enableFlag": False, "rate": 1.0, "last_second": 0},
                             "awakeRaccoonDog": [],
                             "ryo_cost_rate": 1.0,
-                            "ryo_lv_rate": 1.0,
+                            "ryo_lv_rate": character_synthesis.load_rules()["powerup_level_cost_rate"],
                         })
+            elif self.path in (service.CHARACTER_SYNTHESIS_PATH, service.CHARACTER_AWAKE_SYNTHESIS_PATH,
+                               service.CHARACTER_GRACE_SYNTHESIS_PATH):
+                user_id = service.parse_user_id(payload)
+                if not self.server.character_inventory_enabled:
+                    self.respond(503, {"error": "character inventory not enabled"})
+                    return
+                target, materials = character_synthesis_protocol.decode(payload)
+                mode = {service.CHARACTER_SYNTHESIS_PATH: "level",
+                        service.CHARACTER_AWAKE_SYNTHESIS_PATH: "awake",
+                        service.CHARACTER_GRACE_SYNTHESIS_PATH: "grace"}[self.path]
+                data = character_synthesis.synthesize(self.server.db, user_id, target, materials, mode)
             elif self.path in (service.CHARACTER_STATUS_PATH, service.CHARACTER_DESCRIPTION_PATH):
                 user_id = service.parse_user_id(payload)
                 character_id = database.supported_character(self.server.db, user_id)
@@ -1052,7 +1065,7 @@ class AccountHandler(BaseHTTPRequestHandler):
                 elif self.path == service.CHARA_BOOST_PATH:
                     data = {"boost_list": []}
                 elif self.path == service.CHARA_LEVEL_PATH:
-                    data = tutorial_fixture.build_tutorial_level_data()
+                    data = character_synthesis.level_data(self.server.character_catalog)
                 else:
                     data = service.tutorial_story(
                         self.server.db, payload, getattr(self.server, "tutorial_definitions", None))
@@ -1127,7 +1140,7 @@ class AccountHandler(BaseHTTPRequestHandler):
             self.respond(503, {"error": "tutorial story mapping unavailable"})
         except LookupError:
             self.respond(503, {"error": "character or tutorial definition unavailable"})
-        except (ValueError, UnicodeError):
+        except (ValueError, UnicodeError, OverflowError):
             self.respond(400, {"error": "invalid request"})
         except sqlite3.Error:
             self.respond(500, {"error": "service unavailable"})

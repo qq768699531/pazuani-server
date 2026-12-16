@@ -14,7 +14,7 @@ onMounted(() => load().catch(error => { admin.status.value = error.message; }));
 <template>
   <fieldset><legend>本地抽卡配置</legend>
     <p>仅控制已实现的免费初始角色复制抽卡（1 / 10 次），不是原版卡池。历史结果是幂等发放凭据，不允许改写。</p>
-    <button type="button" @click="admin.navigate(load)">刷新抽卡配置</button>
+    <button class="btn btn-outline-primary btn-sm" type="button" @click="admin.navigate(load)">刷新抽卡配置</button>
     <EditableFields v-if="config" queue-key="gacha-config" :record="config" :fields="fields" endpoint="/admin/api/gacha-config" />
   </fieldset>
 </template>

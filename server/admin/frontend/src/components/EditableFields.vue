@@ -53,11 +53,11 @@ function stage() {
 }
 </script>
 <template>
-  <form @submit.prevent>
-    <label v-for="field in fields" :key="field.key">{{ field.label }}
-      <textarea v-if="field.type === 'textarea'" v-model="form[field.key]" :maxlength="field.maxlength" @input="stage"></textarea>
-      <input v-else-if="field.type === 'checkbox'" v-model="form[field.key]" type="checkbox" @change="stage">
-      <input v-else v-model="form[field.key]" :type="field.type === 'decimal' ? 'number' : field.type || 'text'"
+  <form class="row g-2" @submit.prevent>
+    <label v-for="field in fields" :key="field.key" class="col-12 col-md-6 col-xl-4">{{ field.label }}
+      <textarea v-if="field.type === 'textarea'" v-model="form[field.key]" class="form-control" :maxlength="field.maxlength" @input="stage"></textarea>
+      <input v-else-if="field.type === 'checkbox'" v-model="form[field.key]" class="form-check-input ms-2" type="checkbox" @change="stage">
+      <input v-else v-model="form[field.key]" class="form-control" :type="field.type === 'decimal' ? 'number' : field.type || 'text'"
         :min="field.min ?? 0" :max="field.max ?? 2147483647" :step="field.type === 'decimal' ? 'any' : undefined"
         :maxlength="field.maxlength" @input="stage">
     </label>

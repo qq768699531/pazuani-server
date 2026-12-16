@@ -135,7 +135,7 @@ def initialize_starter_inventory(db, user_id, character):
 
 
 def stock(db, user_id, catalog=None, *, response_key="stock_array"):
-    with database.character_inventory_transaction(db) as transaction:
+    with database.character_inventory_transaction(db, snapshot=True) as transaction:
         if not transaction.save_exists(user_id):
             return None
         rows = transaction.character_stock(user_id)
@@ -143,8 +143,11 @@ def stock(db, user_id, catalog=None, *, response_key="stock_array"):
         for data, char_id, serial_no in rows:
             character = json.loads(data)
             path = f"{response_key}[{len(characters)}]"
-            characters.append(_project_character(character, char_id, serial_no, catalog, None,
-                                                  None, None, path))
+            projected = _project_character(character, char_id, serial_no, catalog, None,
+                                           None, None, path)
+            if "em_grace_max" in projected["param"]:
+                projected = project_grace_capability(projected, transaction.grace_capability(char_id))
+            characters.append(projected)
         return {"stock_array": characters}
 
 
@@ -183,6 +186,17 @@ def _empty_slot():
         "grace": [], "skill": [], "grace_num": 0, "costume_change_id": 0,
         "is_first": False, "isGraceSynthesis": False, "uid": 0,
     }
+
+
+def project_grace_capability(character, maximum):
+    projected = copy.deepcopy(character)
+    if maximum is not None and (type(maximum) is not int or maximum < 0):
+        raise ValueError("invalid grace capability")
+    current = projected.get("grace_num", 0)
+    if type(current) is not int or current < 0 or (maximum is not None and current > maximum):
+        raise ValueError("character grace slots exceed configured capability")
+    projected["param"]["em_grace_max"] = current if maximum is None else maximum
+    return projected
 
 
 def save_formation(db, user_id, equip_tbl_id, tables):
@@ -341,6 +355,8 @@ def equip_data(db, user_id, catalog=None):
                             None, [{"field": "$", "expected": "inventory row", "actual": "missing"}]))
                 character = _empty_slot() if data is None else _project_character(
                     json.loads(data), char_id, serial_no, catalog, selected[0], table_id, position, response_path)
+                if data is not None and "em_grace_max" in character["param"]:
+                    character = project_grace_capability(character, transaction.grace_capability(char_id))
                 issues = _clone_issues(character)
                 if issues:
                     raise FormationUnavailable(

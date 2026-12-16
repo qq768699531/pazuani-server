@@ -20,6 +20,7 @@ watch(() => props.id, async id => {
     data.value = result;
     Object.assign(form, {name: result.name, rarity: result.rarity, attribute: result.attribute,
       collection_no: result.collection_no, collection_visible: result.collection_visible,
+      grace_max: result.grace_max ?? "",
       ...Object.fromEntries(skillFields.map((field, index) => [`skill_${index + 1}`, result.skill_ids[field]])),
       ...Object.fromEntries(specialFields.map(field => [field, result.special[field]]))});
     base = snapshot();
@@ -37,6 +38,7 @@ function stage() {
       if (next[key] !== previous[key]) change[key] = unsigned(next[key], key);
     if (next.collection_no !== previous.collection_no) change.collection_no = unsigned(next.collection_no, "图鉴 ID");
     if (next.collection_visible !== previous.collection_visible) change.collection_visible = next.collection_visible === "true";
+    if (next.grace_max !== previous.grace_max) change.grace_max = next.grace_max === "" ? null : unsigned(next.grace_max, "加护槽上限");
     for (const key of specialFields)
       if (next[key] !== previous[key]) special[key] = signed(next[key], key);
     if (Object.keys(special).length) change.special = special;
@@ -93,6 +95,8 @@ function stage() {
       <label>必杀属性参数 <input v-model="form.em_spattribute" type="number" min="-2147483648" max="2147483647" required @input="stage"></label>
       <label>必杀图标参数 <input v-model="form.em_spaticonid" type="number" min="-2147483648" max="2147483647" required @input="stage"></label>
       <label>必杀特效参数 <input v-model="form.em_spateffectid" type="number" min="-2147483648" max="2147483647" required @input="stage"></label>
+      <label>加护槽上限 <input v-model="form.grace_max" type="number" min="0" max="2147483647" placeholder="未配置" @input="stage"></label>
+      <p>空值表示资格未知并暂不开放；0 为明确不开放，正数为允许开孔的上限。此配置不代表原版权限。</p>
     </form>
   </section>
 </template>

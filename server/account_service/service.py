@@ -39,6 +39,9 @@ CHARACTER_COUNT_PATH = "/~app03/v63000/request_num_stock_chara.php"
 CHARACTER_STOCK_PATH = "/~app03/v63000/request_stock.php"
 CHARACTER_PAGE_PATH = "/~app03/v63000/request_mypage_chara.php"
 CHARACTER_MYPAGE_STOCK_PATH = "/~app03/v63000/request_mypage_chara_stockchara.php"
+CHARACTER_SYNTHESIS_PATH = "/~app03/v63000/request_synth.php"
+CHARACTER_AWAKE_SYNTHESIS_PATH = "/~app03/v63000/request_awake_synth.php"
+CHARACTER_GRACE_SYNTHESIS_PATH = "/~app03/v63000/request_grace_synth.php"
 CHARACTER_STATUS_PATH = "/~app03/v63000/request_chara_status.php"
 CHARACTER_DESCRIPTION_PATH = "/~app03/v63000/request_chara_description.php"
 CHARACTER_COLLECTION_PATH = "/~app03/v63000/request_dukan.php"
@@ -111,6 +114,9 @@ IMPLEMENTED_POST_PATHS = frozenset({
     CHARACTER_STOCK_PATH,
     CHARACTER_PAGE_PATH,
     CHARACTER_MYPAGE_STOCK_PATH,
+    CHARACTER_SYNTHESIS_PATH,
+    CHARACTER_AWAKE_SYNTHESIS_PATH,
+    CHARACTER_GRACE_SYNTHESIS_PATH,
     CHARACTER_STATUS_PATH,
     CHARACTER_DESCRIPTION_PATH,
     CHARACTER_COLLECTION_PATH,

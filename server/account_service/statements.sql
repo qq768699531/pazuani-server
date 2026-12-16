@@ -232,6 +232,27 @@ CREATE TABLE IF NOT EXISTS character_formation_slots (
            (char_id IS NOT NULL AND serial_no IS NOT NULL))
 );
 
+-- name: initialize_character_grace_capabilities
+CREATE TABLE IF NOT EXISTS character_grace_capabilities (
+    char_id INTEGER PRIMARY KEY,
+    max_slots INTEGER NOT NULL CHECK(typeof(max_slots) = 'integer' AND max_slots BETWEEN 0 AND 2147483647)
+)
+
+-- name: character_grace_capability
+SELECT max_slots FROM character_grace_capabilities WHERE char_id = ?
+
+-- name: synthesis_character
+SELECT data FROM character_instances WHERE user_id = ? AND char_id = ? AND serial_no = ?
+
+-- name: synthesis_character_in_formation
+SELECT 1 FROM character_formation_slots WHERE user_id = ? AND char_id = ? AND serial_no = ? LIMIT 1
+
+-- name: synthesis_update_character
+UPDATE character_instances SET data = ? WHERE user_id = ? AND char_id = ? AND serial_no = ?
+
+-- name: synthesis_delete_character
+DELETE FROM character_instances WHERE user_id = ? AND char_id = ? AND serial_no = ?
+
 -- name: characterinventorytransaction_starter_inventory_initialized_01
 SELECT 1 FROM character_inventory_initializations WHERE user_id = ?
 

@@ -4,6 +4,7 @@ import json
 import re
 
 import character_inventory
+import character_definitions
 import database
 
 
@@ -89,13 +90,15 @@ def draw(db, user_id, count, request_id=None, *, catalog=None):
 
         results = []
         for serial_no in range(last_serial + 1, last_serial + count + 1):
-            character = {
+            character = character_definitions.stock_character(catalog, char_id, serial_no) if catalog else {
                 "char_id": char_id, "serial_no": serial_no, "lv": 1, "exp": 0,
                 "param": original["param"], "awake_param": {}, "grace": [], "skill": [],
                 "new_flag": True,
             }
             data = character_inventory._encode_character(character)
             transaction.add_character(user_id, char_id, serial_no, data)
-            results.append(json.loads(data))
+            stored = json.loads(data)
+            results.append(character_inventory.project_grace_capability(
+                stored, transaction.grace_capability(char_id)) if catalog else stored)
         transaction.record_draw(user_id, request_id, count, json.dumps(results, ensure_ascii=True))
         return results

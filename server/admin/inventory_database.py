@@ -3,6 +3,7 @@
 import json
 
 import character_inventory
+import character_synthesis
 import database
 import numeric_rules
 
@@ -21,9 +22,17 @@ def _instance(row):
     if data["char_id"] != row[1] or data["serial_no"] != row[2]:
         raise ValueError("stored instance identity mismatch")
     values = {key: data[key] for key in ("lv", "exp", "favorites", "new_flag") if key in data}
+    for key in ("grace_num", "isGraceSynthesis"):
+        if key in data:
+            values[key] = data[key]
+    if "lv" in data["awake_param"]:
+        values["awake_lv"] = data["awake_param"]["lv"]
+    for key in ("hp_up", "atk_up", "rec_up"):
+        if key in data["awake_param"]:
+            values[key] = data["awake_param"][key]
     maximum = None if row[4] is None else json.loads(row[4])["em_maxlv"]
     return {"char_id": row[1], "serial_no": row[2], "name": row[3], "values": values,
-            "max_level": maximum, "revision": revision(data)}
+            "max_level": maximum, "grace_max": row[5], "revision": revision(data)}
 
 
 def instances(path, user_id, page=1):
@@ -58,7 +67,9 @@ def update_instances(path, user_id, changes):
                         or not character_inventory._integer(change["serial_no"])
                         or not isinstance(change["expected"], str)
                         or not isinstance(change["changes"], dict) or not change["changes"]
-                        or not set(change["changes"]) <= {"lv", "exp", "favorites", "new_flag"}):
+                        or not set(change["changes"]) <= {"lv", "exp", "favorites", "new_flag",
+                                                         "awake_lv", "hp_up", "atk_up", "rec_up",
+                                                         "grace_num", "isGraceSynthesis"}):
                     raise ValueError("invalid instance change")
                 key = (change["char_id"], change["serial_no"])
                 if key in seen:
@@ -97,9 +108,33 @@ def update_instances(path, user_id, changes):
                     if type(edits["new_flag"]) is not bool:
                         raise ValueError("invalid instance new flag")
                     data["new_flag"] = edits["new_flag"]
+                if "isGraceSynthesis" in edits:
+                    if type(edits["isGraceSynthesis"]) is not bool:
+                        raise ValueError("invalid grace material flag")
+                    data["isGraceSynthesis"] = edits["isGraceSynthesis"]
+                if "grace_num" in edits:
+                    maximum = current["grace_max"]
+                    value = edits["grace_num"]
+                    if type(value) is not int or maximum is None or not 0 <= value <= maximum:
+                        raise ValueError("invalid grace slot count")
+                    if value < len(data.get("grace", [])):
+                        raise ValueError("grace slots below equipped effects")
+                    data["grace_num"] = value
+                if "awake_lv" in edits:
+                    value = edits["awake_lv"]
+                    maximum = character_synthesis.load_rules()["awakening_max_level"]
+                    if type(value) is not int or not 0 <= value <= maximum:
+                        raise ValueError("invalid awakening level")
+                    data["awake_param"]["lv"] = value
+                    data["awake_param"]["lv_max"] = value == maximum
+                for field in ("hp_up", "atk_up", "rec_up"):
+                    if field in edits:
+                        if type(edits[field]) is not int or not 0 <= edits[field] <= character_inventory.MAX_INT:
+                            raise ValueError("invalid awakening attribute")
+                        data["awake_param"][field] = edits[field]
                 encoded = character_inventory._encode_character(data)
                 db.execute(_STATEMENTS["update_instance"], (encoded, user_id, *key))
-                results.append(_instance((encoded, *key, row[3], row[4])))
+                results.append(_instance((encoded, *key, row[3], row[4], row[5])))
     return {"instances": results}
 
 

@@ -33,7 +33,7 @@ onMounted(() => load().catch(error => { admin.status.value = error.message; }));
 </script>
 <template>
   <section v-if="state">
-    <button type="button" @click="admin.navigate(load)">刷新玩家状态</button>
+    <button class="btn btn-outline-primary btn-sm" type="button" @click="admin.navigate(load)">刷新玩家状态</button>
     <p>经验变化按现有规则重算士气上限，不发放升级奖励；修改资源会从保存时刻重新计时。超出新上限需一起调整。</p>
     <fieldset v-for="section in sections" :key="section.key"><legend>{{ section.title }}</legend>
       <EditableFields v-if="state[section.key]" :record="state[section.key]" :fields="section.fields"

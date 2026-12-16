@@ -92,15 +92,15 @@ function saved(characterId, revision) {
     <section>
       <h2>武将列表</h2>
       <form @submit.prevent="admin.navigate(() => { page = 1; return loadList(); })">
-        <label>名称或 ID <input v-model="search" maxlength="100"></label><button>搜索</button>
+        <label>名称或 ID <input v-model="search" maxlength="100"></label><button class="btn btn-outline-primary btn-sm">搜索</button>
       </form>
       <p>共 {{ list.total }} 个武将；已勾选 {{ selected.size }} 个</p>
       <ul><li v-for="character in list.characters" :key="character.id">
         <input type="checkbox" :checked="selected.has(character.id)" :aria-label="`选择 ${character.id} ${character.name}`" @change="selection(character, $event.target.checked)">
-        <button type="button" @click="admin.navigate(() => id = character.id)">{{ character.id }} {{ character.name }} · 图鉴 {{ character.collection_no }}{{ character.collection_visible ? '' : '（隐藏）' }} · {{ character.star_level }}星 · {{ attributes[character.attribute] ?? character.attribute }}</button>
+        <button class="btn btn-outline-primary btn-sm" type="button" @click="admin.navigate(() => id = character.id)">{{ character.id }} {{ character.name }} · 图鉴 {{ character.collection_no }}{{ character.collection_visible ? '' : '（隐藏）' }} · {{ character.star_level }}星 · {{ attributes[character.attribute] ?? character.attribute }}</button>
       </li></ul>
-      <div class="paging"><button type="button" :disabled="page <= 1" @click="admin.navigate(() => { page--; return loadList(); })">上一页</button>
-        <span>第 {{ page }} 页</span><button type="button" :disabled="page * list.page_size >= list.total" @click="admin.navigate(() => { page++; return loadList(); })">下一页</button></div>
+      <div class="paging"><button class="btn btn-outline-primary btn-sm" type="button" :disabled="page <= 1" @click="admin.navigate(() => { page--; return loadList(); })">上一页</button>
+        <span>第 {{ page }} 页</span><button class="btn btn-outline-primary btn-sm" type="button" :disabled="page * list.page_size >= list.total" @click="admin.navigate(() => { page++; return loadList(); })">下一页</button></div>
       <fieldset><legend>批量修改已勾选武将</legend>
         <label>属性 <select v-model="batch.attribute" @change="stageBatch"><option value="">不修改</option><option v-for="(name, n) in attributes" :key="n" :value="n">{{ name }}</option></select></label>
         <label>图鉴起始 ID <input v-model="batch.collection_start" type="number" min="0" max="2147483647" @input="stageBatch"></label>
