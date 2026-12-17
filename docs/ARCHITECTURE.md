@@ -4,7 +4,7 @@
 
 ## 后台资源包编辑
 
-“资源包编辑”通过同源 POST `/admin/api/bundle-editor` 使用 `preview_catalog.files`，仅从已登记的本地 UI 和剧情资源读取。原包上限 16 MiB；type-7 输入需要校验通过的预览元数据。受限子进程处理单文件 UnityFS，可替换 UTF-8 TextAsset 或同尺寸 PNG（独立内嵌 Texture2D，无 mipmap、Sprite 或共享对象，输出 RGBA32）。替换内容与 PNG 预览各限 4 MiB，JSON 请求限 6 MiB。每次从原包重新生成单项修改并回读校验，下载普通 UnityFS，不写服务器文件或数据库，不生成 type-7，未验证原客户端兼容性。
+“资源包编辑”通过同源 POST `/admin/api/bundle-editor` 使用 `preview_catalog.files`，仅从已登记的本地 UI 和剧情资源读取。原包上限 16 MiB；type-7 输入需要校验通过的预览元数据。受限子进程处理单文件 UnityFS，可替换 UTF-8 TextAsset 或同尺寸 PNG（独立内嵌 Texture2D，无 mipmap、Sprite 或共享对象，输出 RGBA32）。替换内容与 PNG 预览各限 4 MiB，JSON 请求限 6 MiB。每次从原包重新生成单项修改并回读校验，下载普通 UnityFS，不写服务器文件或数据库，不生成 type-7，未验证原客户端兼容性。`inspect` 与 `preview` 的成功结果按路径、大小及纳秒级修改/变更时间在上限 48 MiB、64 项的服务进程内存缓存中复用，源包或 metadata 变化后自动失效，失败结果不缓存；`export` 不走该结果缓存，仍每次重新读取并校验原包。
 
 ## 后端规则与事务
 

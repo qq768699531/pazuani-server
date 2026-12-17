@@ -1,16 +1,38 @@
 """Read-only choices for known model and puzzle icon associations."""
 
 import re
+import threading
 from urllib.parse import parse_qs
+from weakref import WeakKeyDictionary
 
 from database import admin_definitions
-from resource_catalog import ROOT_PATH
+from resource_catalog import ROOT_PATH, ResourceCatalog
 
 
 _PREFIX = ROOT_PATH + "/Android/UI/"
 _MODEL = re.compile(r"(img_character/texture_char/No_|img_character_s/texture_char_s/S_No_)"
                     r"([1-9][0-9]{0,9})\.assetbundle")
 _PAGE = 20
+_MODEL_IMAGES = WeakKeyDictionary()
+_MODEL_IMAGES_LOCK = threading.Lock()
+
+
+def _model_images(catalog):
+    images = _MODEL_IMAGES.get(catalog) if isinstance(catalog, ResourceCatalog) else None
+    if images is not None:
+        return images
+    images = {}
+    for key in catalog.files:
+        if not key.startswith(_PREFIX):
+            continue
+        match = _MODEL.fullmatch(key[len(_PREFIX):])
+        if match and int(match[2]) < 2 ** 31:
+            images.setdefault(int(match[2]), set()).add(
+                "avatar" if match[1].endswith("S_No_") else "portrait")
+    if isinstance(catalog, ResourceCatalog):
+        with _MODEL_IMAGES_LOCK:
+            return _MODEL_IMAGES.setdefault(catalog, images)
+    return images
 
 
 def choices(db, catalog, query):
@@ -23,15 +45,7 @@ def choices(db, catalog, query):
             or not re.fullmatch("[0-9]{0,10}", search) or not re.fullmatch("[1-9][0-9]{0,5}", page)):
         raise ValueError("invalid resource query")
     allowed = admin_definitions.resource_ids(db, kind)
-    images = {}
-    if kind == "model":
-        for key in catalog.files:
-            if not key.startswith(_PREFIX):
-                continue
-            match = _MODEL.fullmatch(key[len(_PREFIX):])
-            if match and int(match[2]) < 2 ** 31:
-                images.setdefault(int(match[2]), set()).add(
-                    "avatar" if match[1].endswith("S_No_") else "portrait")
+    images = _model_images(catalog) if kind == "model" else {}
     ids = sorted(i for i in allowed.union(images) if search in str(i))
     start = (int(page) - 1) * _PAGE
     return {"items": [{"id": i, "selectable": i in allowed,

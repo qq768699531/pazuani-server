@@ -69,7 +69,7 @@ cd ..
 
 角色图片预览只读复用 `runtime\resource` 和启动时加载的两份资源清单，不需要后台副本或额外登记清单。按角色 `model_id` 精确查找 `UI\img_character\texture_char\No_<model_id>.assetbundle`；头像独立查找 `UI\img_character_s\texture_char_s\S_No_<model_id>.assetbundle`。清单未登记、未启用或文件缺失时分别提示，不使用其他图片替代；清单或资源变化后须重启服务。
 
-普通 UnityFS 不需要 metadata。type-7 启动时优先选择 `runtime\preview-global-metadata.dat`，不存在时直接使用 `runtime\resource\il2cpp\Metadata\global-metadata.dat`，无需复制。服务校验已知版本及所需 header，不修改或分发该文件；缺失或版本不符会分别提示。旧 `runtime\preview-metadata-path.txt` 不再使用。只支持可由当前 UnityPy 解码、未外置流式数据且尺寸受限的纹理；并非所有 bundle 都受支持。解码在单独的受限进程中进行，进程内存上限为 512 MiB，超时 20 秒；无法启用操作系统内存限制时拒绝解码。
+普通 UnityFS 不需要 metadata。type-7 启动时优先选择 `runtime\preview-global-metadata.dat`，不存在时直接使用 `runtime\resource\il2cpp\Metadata\global-metadata.dat`，无需复制。服务校验已知版本及所需 header，不修改或分发该文件；缺失或版本不符会分别提示。旧 `runtime\preview-metadata-path.txt` 不再使用。只支持可由当前 UnityPy 解码、未外置流式数据且尺寸受限的纹理；并非所有 bundle 都受支持。解码在单独的受限进程中进行，进程内存上限为 512 MiB，超时 20 秒；无法启用操作系统内存限制时拒绝解码。成功的预览图与通过校验的 metadata header 会按路径、大小及纳秒级修改/变更时间缓存在服务进程内存中（预览图最多 64 MiB、64 项，header 最多 8 项）；源文件或 metadata 变化后自动失效，失败结果不缓存，服务重启即清空。
 
 技能页仅对 `em_geo` 为 1–20 的必杀展示对应类型图标（属性 0 示例），普通技能没有已确认的图标映射。
 

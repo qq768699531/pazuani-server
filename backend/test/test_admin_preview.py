@@ -1,9 +1,11 @@
+import hashlib
 import struct
 import tempfile
 import unittest
 import io
 import subprocess
 import sys
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from types import SimpleNamespace
 from unittest import mock
@@ -16,6 +18,8 @@ from resource_catalog import ResourceCatalog
 
 class PreviewTests(unittest.TestCase):
     def setUp(self):
+        admin_preview._clear_caches()
+        self.addCleanup(admin_preview._clear_caches)
         self.directory = tempfile.TemporaryDirectory()
         self.addCleanup(self.directory.cleanup)
         path = Path(self.directory.name)
@@ -38,6 +42,95 @@ class PreviewTests(unittest.TestCase):
                 admin_preview.character_image(self.catalog, {"model_id": 2}, "portrait", self.metadata)
             with self.assertRaises(LookupError):
                 admin_preview.character_image(self.catalog, {"model_id": 1}, "../../metadata", self.metadata)
+
+    def test_character_preview_cache_reuses_decode_and_returns_same_output(self):
+        png = b"\x89PNG\r\n\x1a\ncached"
+        with (mock.patch.object(admin_preview, "_header", return_value=b"h" * 29),
+              mock.patch.object(admin_preview, "_run_decoder", return_value=png) as decode):
+            first = admin_preview.character_image(self.catalog, {"model_id": 1}, "portrait", self.metadata)
+            second = admin_preview.character_image(self.catalog, {"model_id": 1}, "portrait", self.metadata)
+            self.assertEqual((first, second), (png, png))
+            decode.assert_called_once_with(b"h" * 29 + b"x" * 20, "No_1")
+
+    def test_character_preview_cache_invalidates_changed_bundle(self):
+        first_png = b"\x89PNG\r\n\x1a\nfirst"
+        second_png = b"\x89PNG\r\n\x1a\nsecond"
+        with (mock.patch.object(admin_preview, "_header", return_value=b"h" * 29),
+              mock.patch.object(admin_preview, "_run_decoder", side_effect=[first_png, second_png]) as decode):
+            self.assertEqual(admin_preview.character_image(
+                self.catalog, {"model_id": 1}, "portrait", self.metadata), first_png)
+            self.bundle.write_bytes(struct.pack("<4I", 1, 7, 0x5E8310FA, 17) + b"y" * 21)
+            self.assertEqual(admin_preview.character_image(
+                self.catalog, {"model_id": 1}, "portrait", self.metadata), second_png)
+            self.assertEqual(decode.call_count, 2)
+
+    def test_character_preview_cache_invalidates_changed_metadata(self):
+        png = b"\x89PNG\r\n\x1a\nvalue"
+        with (mock.patch.object(admin_preview, "_header",
+                                side_effect=[b"h" * 29, admin_preview.PreviewError("metadata_mismatch")]) as header,
+              mock.patch.object(admin_preview, "_run_decoder", return_value=png) as decode):
+            self.assertEqual(admin_preview.character_image(
+                self.catalog, {"model_id": 1}, "portrait", self.metadata), png)
+            self.metadata.write_bytes(b"changed-metadata")
+            with self.assertRaisesRegex(admin_preview.PreviewError, "metadata_mismatch"):
+                admin_preview.character_image(self.catalog, {"model_id": 1}, "portrait", self.metadata)
+            self.assertEqual(header.call_count, 2)
+            decode.assert_called_once()
+
+    def test_character_preview_failure_is_not_cached(self):
+        png = b"\x89PNG\r\n\x1a\nrecovered"
+        with (mock.patch.object(admin_preview, "_header", return_value=b"h" * 29),
+              mock.patch.object(admin_preview, "_run_decoder",
+                                side_effect=[admin_preview.PreviewError("decode_failed"), png]) as decode):
+            with self.assertRaisesRegex(admin_preview.PreviewError, "decode_failed"):
+                admin_preview.character_image(self.catalog, {"model_id": 1}, "portrait", self.metadata)
+            self.assertEqual(admin_preview.character_image(
+                self.catalog, {"model_id": 1}, "portrait", self.metadata), png)
+            self.assertEqual(decode.call_count, 2)
+
+    def test_metadata_header_cache_hits_and_rejects_changed_file(self):
+        header = b"h" * 29
+        body = bytearray(admin_preview._HEADER_OFFSET + len(header))
+        body[admin_preview._HEADER_OFFSET:] = header
+        body_hash = hashlib.sha256(body).hexdigest()
+        header_hash = hashlib.sha256(header).hexdigest()
+        metadata = Path(self.directory.name) / "synthetic-metadata.dat"
+        metadata.write_bytes(body)
+        original_sha256 = hashlib.sha256
+        with (mock.patch.object(admin_preview, "_METADATA_HASH", body_hash),
+              mock.patch.object(admin_preview, "_HEADER_HASH", header_hash),
+              mock.patch.object(admin_preview.hashlib, "sha256", wraps=original_sha256) as digest):
+            stat = metadata.stat()
+            self.assertEqual(admin_preview._header(str(metadata), stat.st_size, stat.st_mtime_ns), header)
+            self.assertEqual(admin_preview._header(str(metadata), stat.st_size, stat.st_mtime_ns), header)
+            self.assertEqual(digest.call_count, 2)
+            metadata.write_bytes(b"changed")
+            changed = metadata.stat()
+            with self.assertRaisesRegex(admin_preview.PreviewError, "metadata_mismatch"):
+                admin_preview._header(str(metadata), changed.st_size, changed.st_mtime_ns)
+            self.assertEqual(digest.call_count, 3)
+
+    def test_bounded_cache_enforces_bounds_and_is_thread_safe(self):
+        cache = admin_preview._BoundedCache(3, 10)
+        cache.put("a", b"12345", 5)
+        cache.put("b", b"67890", 5)
+        self.assertEqual(cache.get("a"), b"12345")
+        cache.put("c", b"abcde", 5)
+        self.assertIsNone(cache.get("b"))
+        self.assertEqual(cache.get("a"), b"12345")
+        cache.put("too-big", b"x" * 11, 11)
+        self.assertIsNone(cache.get("too-big"))
+
+        def worker(number):
+            for index in range(100):
+                key = f"{number}:{index % 5}"
+                cache.put(key, b"x" * 5, 5)
+                cache.get(key)
+
+        with ThreadPoolExecutor(max_workers=8) as pool:
+            list(pool.map(worker, range(8)))
+        self.assertLessEqual(len(cache._entries), 3)
+        self.assertLessEqual(cache._bytes, 10)
 
     def test_streamed_texture_rejected(self):
         texture = SimpleNamespace(m_Name="No_1", m_Width=512, m_Height=512,

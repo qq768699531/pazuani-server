@@ -7,6 +7,8 @@ import re
 import struct
 import subprocess
 import sys
+import threading
+from collections import OrderedDict
 from functools import lru_cache
 from pathlib import Path
 
@@ -37,12 +39,71 @@ _SPRITE = re.compile(
     r"      x: ([0-9]+)\r?\n      y: ([0-9]+)\r?\n"
     r"      width: ([0-9]+)\r?\n      height: ([0-9]+)\r?$"
 )
+_HEADER_CACHE_LIMIT = (8, 1024)
+_PREVIEW_CACHE_LIMIT = (64, 64 * 1024 * 1024)
 
 
 class PreviewError(LookupError):
     def __init__(self, code):
         super().__init__(code)
         self.code = code
+
+
+class _BoundedCache:
+    def __init__(self, max_entries, max_bytes):
+        self._lock = threading.Lock()
+        self._entries = OrderedDict()
+        self._max_entries = max_entries
+        self._max_bytes = max_bytes
+        self._bytes = 0
+
+    def get(self, key):
+        with self._lock:
+            entry = self._entries.get(key)
+            if entry is None:
+                return None
+            self._entries.move_to_end(key)
+            return entry[0]
+
+    def put(self, key, value, weight):
+        if weight < 0 or weight > self._max_bytes:
+            return
+        with self._lock:
+            previous = self._entries.pop(key, None)
+            if previous is not None:
+                self._bytes -= previous[1]
+            while self._entries and (
+                    len(self._entries) >= self._max_entries
+                    or self._bytes + weight > self._max_bytes):
+                _, (_, removed) = self._entries.popitem(last=False)
+                self._bytes -= removed
+            self._entries[key] = (value, weight)
+            self._bytes += weight
+
+    def clear(self):
+        with self._lock:
+            self._entries.clear()
+            self._bytes = 0
+
+
+_HEADER_CACHE = _BoundedCache(*_HEADER_CACHE_LIMIT)
+_PREVIEW_CACHE = _BoundedCache(*_PREVIEW_CACHE_LIMIT)
+
+
+def _clear_caches():
+    _HEADER_CACHE.clear()
+    _PREVIEW_CACHE.clear()
+
+
+def _identity(path):
+    if path is None:
+        return None
+    try:
+        stat = Path(path).stat()
+    except FileNotFoundError:
+        return None
+    return (str(Path(path)), stat.st_dev, stat.st_ino, stat.st_size,
+            stat.st_mtime_ns, stat.st_ctime_ns)
 
 
 def _require_dependencies(character=False):
@@ -70,7 +131,10 @@ def atlas_root(runtime, resource_root):
 
 
 def _header(path, size, modified_ns):
-    del modified_ns
+    key = (str(Path(path)), size, modified_ns, _identity(path))
+    cached = _HEADER_CACHE.get(key)
+    if cached is not None:
+        return cached
     with Path(path).open("rb") as source:
         body = source.read(64 * 1024 * 1024 + 1)
     if len(body) != size:
@@ -79,13 +143,19 @@ def _header(path, size, modified_ns):
     header = body[_HEADER_OFFSET:_HEADER_OFFSET + 29]
     if digest != _METADATA_HASH or hashlib.sha256(header).hexdigest() != _HEADER_HASH:
         raise PreviewError("metadata_mismatch")
+    _HEADER_CACHE.put(key, header, len(header))
     return header
 
 
 def _decode(path, size, modified_ns, header, expected_name):
-    del modified_ns
     if not 16 <= size <= _MAX_BUNDLE:
         raise ValueError("preview bundle size is unsupported")
+    metadata_path_key = str(header) if header is not None else None
+    key = (str(Path(path)), size, modified_ns, _identity(path), expected_name,
+           metadata_path_key, _identity(header) if header is not None else None)
+    cached = _PREVIEW_CACHE.get(key)
+    if cached is not None:
+        return cached
     with Path(path).open("rb") as source:
         body = source.read(_MAX_BUNDLE + 1)
     if len(body) != size:
@@ -94,9 +164,9 @@ def _decode(path, size, modified_ns, header, expected_name):
         data = body
     else:
         a, x, y, z = struct.unpack_from("<4I", body)
-        key = y ^ 0x5E8310FA
-        start = z ^ (a ^ key)
-        if (x ^ key) & 0xFFFF != 7 or not 16 <= start < len(body):
+        key_value = y ^ 0x5E8310FA
+        start = z ^ (a ^ key_value)
+        if (x ^ key_value) & 0xFFFF != 7 or not 16 <= start < len(body):
             raise ValueError("preview bundle wrapper is unsupported")
         if header is None:
             raise PreviewError("metadata_missing")
@@ -113,7 +183,9 @@ def _decode(path, size, modified_ns, header, expected_name):
             data = _header(str(metadata), metadata_stat.st_size, metadata_stat.st_mtime_ns) + body[start:]
         except FileNotFoundError as error:
             raise PreviewError("metadata_missing") from error
-    return _run_decoder(data, expected_name)
+    png = _run_decoder(data, expected_name)
+    _PREVIEW_CACHE.put(key, png, len(png))
+    return png
 
 
 def _run_decoder(data, expected_name):

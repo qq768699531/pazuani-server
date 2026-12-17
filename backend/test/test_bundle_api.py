@@ -6,6 +6,7 @@ import tempfile
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
+from unittest import mock
 
 from PIL import Image
 
@@ -34,6 +35,8 @@ def fixture(kind):
 
 class BundleApiTests(unittest.TestCase):
     def setUp(self):
+        bundle_api._clear_caches()
+        self.addCleanup(bundle_api._clear_caches)
         directory = tempfile.TemporaryDirectory()
         self.addCleanup(directory.cleanup)
         root = Path(directory.name).resolve()
@@ -49,6 +52,52 @@ class BundleApiTests(unittest.TestCase):
             self.call(action="inspect", file="../demo.assetbundle")
         with self.assertRaises(ValueError):
             self.call(action="export", file=self.path.name, output="other")
+
+    def test_inspect_and_preview_are_cached_until_file_changes(self):
+        self.path.write_bytes(fixture(28))
+        payload = {"action": "inspect", "file": self.path.name}
+        raw = json.dumps(payload).encode()
+        with mock.patch.object(bundle_api.subprocess, "run", wraps=bundle_api.subprocess.run) as worker:
+            first = bundle_api.handle(self.catalog, None, payload, raw)
+            second = bundle_api.handle(self.catalog, None, payload, raw)
+            self.assertEqual(first, second)
+            item, = first["objects"]
+            selection = dict(file=self.path.name, revision=first["revision"], id=item["id"], type=item["type"])
+            preview_payload = dict(selection, action="preview")
+            preview_raw = json.dumps(preview_payload).encode()
+            preview = bundle_api.handle(self.catalog, None, preview_payload, preview_raw)
+            repeated = bundle_api.handle(self.catalog, None, preview_payload, preview_raw)
+            self.assertEqual(preview, repeated)
+            self.assertEqual(worker.call_count, 2)
+
+            self.path.write_bytes(fixture(49))
+            changed = bundle_api.handle(self.catalog, None, payload, raw)
+            self.assertNotEqual(changed["revision"], first["revision"])
+            self.assertEqual([row["type"] for row in changed["objects"]], ["TextAsset"])
+            with self.assertRaisesRegex(ValueError, "变化"):
+                bundle_api.handle(self.catalog, None, preview_payload, preview_raw)
+            self.assertEqual(worker.call_count, 3)
+
+    def test_worker_failure_is_not_cached(self):
+        self.path.write_bytes(fixture(28))
+        payload = {"action": "inspect", "file": self.path.name}
+        raw = json.dumps(payload).encode()
+        original = bundle_api.subprocess.run
+
+        def run_once_failing(*args, **kwargs):
+            if run_once_failing.calls == 0:
+                run_once_failing.calls += 1
+                return SimpleNamespace(returncode=1, stdout=b"")
+            return original(*args, **kwargs)
+
+        run_once_failing.calls = 0
+        with mock.patch.object(bundle_api.subprocess, "run", side_effect=run_once_failing) as worker:
+            with self.assertRaisesRegex(ValueError, "无法处理"):
+                bundle_api.handle(self.catalog, None, payload, raw)
+            result = bundle_api.handle(self.catalog, None, payload, raw)
+            self.assertEqual(len(result["objects"]), 1)
+            bundle_api.handle(self.catalog, None, payload, raw)
+            self.assertEqual(worker.call_count, 2)
 
     def test_roundtrip(self):
         for kind in (49, 28):
