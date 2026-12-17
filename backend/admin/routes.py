@@ -11,6 +11,7 @@ from urllib.parse import parse_qs, urlsplit
 
 from database import admin_definitions as admin_database
 from . import preview as admin_preview
+from . import bundle_api
 from database import admin_player as player_database
 from database import admin_inventory as inventory_database
 from database import admin_tutorial as tutorial_database
@@ -246,7 +247,8 @@ class AdminHandler:
             self.respond(403, {"error": "administration origin or host not allowed"})
             return
         try:
-            if self.path not in {"/admin/api/characters", "/admin/api/player",
+            editing = self.path == "/admin/api/bundle-editor"
+            if not editing and self.path not in {"/admin/api/characters", "/admin/api/player",
                                  "/admin/api/stars", "/admin/api/skills", "/admin/api/mail",
                                  "/admin/api/mail-draft", "/admin/api/player-section",
                                  "/admin/api/mail-edit", "/admin/api/gacha-config",
@@ -258,7 +260,8 @@ class AdminHandler:
                 raise LookupError("administration route not found")
             lengths, types = self.headers.get_all("Content-Length", []), self.headers.get_all("Content-Type", [])
             if (self.headers.get_all("Transfer-Encoding") or len(lengths) != 1
-                    or not re.fullmatch(r"[0-9]{1,6}", lengths[0]) or int(lengths[0]) > _MAX_BODY
+                    or not re.fullmatch(r"[0-9]{1,7}", lengths[0])
+                    or int(lengths[0]) > (bundle_api.MAX_BODY if editing else _MAX_BODY)
                     or len(types) != 1 or types[0].strip().lower() != "application/json"):
                 raise ValueError("expected bounded application/json request")
             data = self.rfile.read(int(lengths[0]))
@@ -271,7 +274,13 @@ class AdminHandler:
                 raise ValueError("JSON nesting is too deep") from None
             if not isinstance(payload, dict):
                 raise ValueError("invalid request fields")
-            if self.path == "/admin/api/characters" and set(payload) == {"changes"}:
+            if editing:
+                with self.server.preview_lock:
+                    result = bundle_api.handle(self.server.preview_catalog, self.server.preview_metadata, payload, data)
+                if isinstance(result, bytes):
+                    self._admin_send(result, "application/octet-stream")
+                    return
+            elif self.path == "/admin/api/characters" and set(payload) == {"changes"}:
                 changes = payload["changes"]
                 if (not isinstance(changes, list) or any(
                         not isinstance(change, dict) or not isinstance(change.get("expected"), str)

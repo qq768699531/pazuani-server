@@ -3,6 +3,7 @@ import { onBeforeUnmount, provide, ref } from "vue";
 import Characters from "./characters/Characters.vue";
 import Skills from "./skills/Skills.vue";
 import Players from "./players/Players.vue";
+import BundleEditor from "./BundleEditor.vue";
 import { createAdmin } from "./context.js";
 
 const admin = createAdmin();
@@ -20,7 +21,7 @@ onBeforeUnmount(() => window.removeEventListener("beforeunload", admin.beforeUnl
   </header>
   <main class="container-fluid px-3 px-lg-4 py-4">
     <nav class="nav nav-pills gap-2" aria-label="管理领域">
-      <button v-for="[id, label] in [['characters', '武将与星级'], ['skills', '技能与必杀'], ['players', '玩家 / 实例 / 编队 / 教程 / 邮件']]" :key="id"
+      <button v-for="[id, label] in [['characters', '武将与星级'], ['skills', '技能与必杀'], ['players', '玩家 / 实例 / 编队 / 教程 / 邮件'], ['bundles', '资源包编辑']]" :key="id"
         class="nav-link" :class="{active: view === id}" type="button" :aria-current="view === id ? 'page' : undefined" @click="admin.navigate(() => view = id)">{{ label }}</button>
       <span class="text-body-secondary small align-self-center">道具主表 / 好友：尚未实现</span>
     </nav>
@@ -28,5 +29,6 @@ onBeforeUnmount(() => window.removeEventListener("beforeunload", admin.beforeUnl
     <Characters v-show="view === 'characters'" />
     <Skills v-show="view === 'skills'" />
     <Players v-show="view === 'players'" />
+    <KeepAlive><BundleEditor v-if="view === 'bundles'" /></KeepAlive>
   </main>
 </template>

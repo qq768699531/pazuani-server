@@ -1,0 +1,109 @@
+"""Catalog-only editing. Return a download, never a server-side file."""
+
+import base64
+import hashlib
+import json
+import re
+import subprocess
+import sys
+from pathlib import Path
+
+from . import preview
+
+MAX_BODY = 6 * 1024 * 1024
+
+
+def handle(catalog, metadata, payload, body):
+    from resource_catalog import ROOT_PATH
+
+    prefix = ROOT_PATH + "/Android/"
+    if not catalog.configured:
+        raise ValueError("未配置资源清单")
+    action = payload.get("action")
+    if action == "list" and set(payload) == {"action"}:
+        return {"files": sorted(key[len(prefix):] for key in catalog.files if key.startswith(prefix))}
+    fields = {"action", "file"}
+    if action in ("preview", "export"):
+        fields.update(("id", "type", "revision"))
+        if action == "export":
+            fields.add("replacement")
+    if (action not in ("inspect", "preview", "export") or set(payload) != fields
+            or not isinstance(payload["file"], str)):
+        raise ValueError("无效的编辑请求")
+    path = catalog.files.get(prefix + payload["file"])
+    if path is None:
+        raise LookupError("资源不在清单中")
+    try:
+        if path.resolve(strict=True) != path or not path.is_relative_to(catalog.source_root) or not path.is_file():
+            raise ValueError("资源路径不可用")
+        with path.open("rb") as stream:
+            source = stream.read(preview._MAX_BUNDLE + 1)
+        if not 16 <= len(source) <= preview._MAX_BUNDLE:
+            raise ValueError("资源包大小不支持")
+        revision = hashlib.sha256(source).hexdigest()
+        if action != "inspect" and payload["revision"] != revision:
+            raise ValueError("原包已变化，请重新选择")
+        if not source.startswith(b"UnityFS\0"):
+            if metadata is None:
+                raise ValueError("缺少 type-7 元数据")
+            stat = metadata.stat()
+            source = preview._header(str(metadata), stat.st_size, stat.st_mtime_ns) + source
+        result = subprocess.run(
+            [sys.executable, "-P", str(Path(preview.__file__).with_name("preview_worker.py")), "--bundle-editor"],
+            input=len(body).to_bytes(4, "big") + body + source, stdout=subprocess.PIPE,
+            stderr=subprocess.DEVNULL, timeout=20, check=False)
+    except (OSError, subprocess.TimeoutExpired) as error:
+        raise ValueError("读取或处理资源失败，请检查资源和运行环境") from error
+    if result.returncode:
+        raise ValueError("无法处理该资源，请检查格式、依赖和进程限制")
+    if action == "export" and result.stdout.startswith(b"UnityFS\0") and len(result.stdout) <= preview._MAX_BUNDLE:
+        return result.stdout
+    response = json.loads(result.stdout)
+    if "error" in response:
+        raise ValueError(response["error"])
+    if action == "export":
+        raise ValueError("导出失败")
+    return dict(response, revision=revision)
+
+
+def process(data):
+    """Called only inside the memory-limited worker."""
+    from . import bundle_editor as editor
+
+    end = 4 + int.from_bytes(data[:4], "big")
+    request = json.loads(data[4:end])
+    source = data[end:]
+    header = None
+    if not source.startswith(b"UnityFS\0"):
+        header, source = source[:29], source[29:]
+    try:
+        if request["action"] == "inspect":
+            assets = editor.inspect_bundle(source, header)
+            if len(assets) > 4096:
+                raise editor.BundleError("包内对象过多")
+            response = {"objects": [{"id": str(a.path_id), "type": a.type, "name": (a.name or "")[:256]}
+                                    for a in assets if a.type != "Sprite"]}
+        else:
+            if not isinstance(request["id"], str) or not re.fullmatch(r"-?[0-9]{1,19}", request["id"]):
+                raise editor.BundleError("无效的对象编号")
+            key = int(request["id"])
+            if request["type"] == "TextAsset":
+                if request["action"] == "export":
+                    return editor.edit_text(source, key, request["replacement"], header)
+                response = {"text": editor.read_text(source, key, header)}
+            elif request["type"] == "Texture2D":
+                if request["action"] == "export":
+                    try:
+                        png = base64.b64decode(request["replacement"], validate=True)
+                    except (ValueError, TypeError) as error:
+                        raise editor.BundleError("无效的 PNG 数据") from error
+                    return editor.edit_texture(source, key, png, header)
+                png = editor.read_texture(source, key, header)
+                if len(png) > editor.MAX_TEXT:
+                    raise editor.BundleError("预览图超过 4 MiB")
+                response = {"png": base64.b64encode(png).decode("ascii")}
+            else:
+                raise editor.BundleError("不支持该对象类型")
+    except editor.BundleError as error:
+        response = {"error": str(error)}
+    return json.dumps(response).encode("ascii")
