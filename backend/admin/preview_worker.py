@@ -104,8 +104,10 @@ def main():
     except (OSError, ValueError, ImportError, AttributeError):
         return 3
     try:
-        data = sys.stdin.buffer.read(_MAX_INPUT + 1)
-        if len(data) > _MAX_INPUT or len(sys.argv) != 2:
+        editing = sys.argv[1:] == ["--bundle-editor"]
+        limit = _MAX_INPUT + 6 * 1024 * 1024 + 4 if editing else _MAX_INPUT
+        data = sys.stdin.buffer.read(limit + 1)
+        if len(data) > limit or len(sys.argv) != 2:
             return 2
         for name in ("OPENBLAS_NUM_THREADS", "OMP_NUM_THREADS", "MKL_NUM_THREADS", "NUMEXPR_NUM_THREADS"):
             os.environ[name] = "1"
@@ -114,7 +116,13 @@ def main():
         try:
             with open(os.devnull, "wb") as null:
                 os.dup2(null.fileno(), 1)
-                result = _decode(data, sys.argv[1])
+                if editing:
+                    from pathlib import Path
+                    sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+                    from admin.bundle_api import process
+                    result = process(data)
+                else:
+                    result = _decode(data, sys.argv[1])
         finally:
             sys.stdout.flush()
             os.dup2(saved, 1)
