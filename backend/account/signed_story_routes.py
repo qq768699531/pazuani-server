@@ -240,10 +240,11 @@ def dispatch(self, payload):
                 title_route = service.TITLE_FIRST_PLAY
             data = {"br": title_route, "title_bg_name": ""}
         else:
+            user_id = service.parse_user_id(payload)
             try:
                 configured_name = numeric_rules.load_home_menu(self.server.db)["initial_display_name"]
                 updated = home_state.initialize_display_name(
-                    self.server.db, payload["user_id"], configured_name)
+                    self.server.db, user_id, configured_name)
             except home_state.HomeUnavailable:
                 self.respond(409, {"error": "home settings unavailable"})
                 return RESPONDED
@@ -251,8 +252,8 @@ def dispatch(self, payload):
                 self.respond(503, {"error": "invalid home menu configuration"})
                 return RESPONDED
             if not updated:
-                self.error_reason = "save_missing"
-                self.respond(409, {"error": "save unavailable"})
+                self.error_reason = "account_display_name_initialization_failed"
+                self.respond(503, {"error": "account display name unavailable"})
                 return RESPONDED
             data = None
     else:

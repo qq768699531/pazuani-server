@@ -487,6 +487,18 @@ CREATE TABLE IF NOT EXISTS player_home_settings (
     bgno INTEGER NOT NULL, fpno INTEGER NOT NULL, reduced_flag INTEGER NOT NULL
 )
 
+-- name: initialize_account_display_names
+CREATE TABLE IF NOT EXISTS account_display_names (
+    user_id TEXT PRIMARY KEY,
+    display_name TEXT NOT NULL CHECK(typeof(display_name) = 'text')
+)
+
+-- name: account_display_name_read
+SELECT display_name FROM account_display_names WHERE user_id = ?
+
+-- name: account_display_name_initialize
+INSERT INTO account_display_names (user_id, display_name) VALUES (?, ?) ON CONFLICT(user_id) DO NOTHING
+
 -- name: home_settings_read
 SELECT display_name, msn, neko, bgno, fpno, reduced_flag FROM player_home_settings WHERE user_id = ?
 

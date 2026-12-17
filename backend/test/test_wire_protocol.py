@@ -610,7 +610,7 @@ class WireProtocolTest(unittest.TestCase):
                 self.assertEqual(request(service.TUTORIAL_PROGRESS_PATH, claim,
                                          {"Origin": "https://example.test"})[0], 403)
                 self.assertEqual(request(service.UPDATE_DISPLAY_NAME_PATH, claim),
-                                 (409, {"error": "save unavailable"}))
+                                 (200, ""))
                 self.assertEqual(request(service.UPDATE_DISPLAY_NAME_PATH,
                                          {**claim, "device_id": None})[0], 400)
                 self.assertEqual(request(service.UPDATE_DISPLAY_NAME_PATH,

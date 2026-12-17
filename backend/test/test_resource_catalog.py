@@ -6,7 +6,9 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest import mock
 
-from resource_catalog import ROOT_PATH, ResourceCatalog, ResourceHandler, load_runtime_catalog
+from resource_catalog import (
+    MESSAGE_TIMESTAMP_PATH, ROOT_PATH, ResourceCatalog, ResourceHandler, load_runtime_catalog,
+)
 
 
 class ResourceCatalogTests(unittest.TestCase):
@@ -167,6 +169,97 @@ class ResourceCatalogTests(unittest.TestCase):
                 handler = self.request(catalog, target)
             handler.send_response.assert_called_once_with(404)
             self.assertIn('"reason_code":"resource_file_missing"', logs.output[0])
+
+    def test_message_timestamp_reads_real_file_and_accepts_client_query(self):
+        with tempfile.TemporaryDirectory() as directory:
+            runtime = Path(directory)
+            resource = runtime / "resource"
+            (resource / "UI").mkdir(parents=True)
+            (resource / "UI" / "sample.assetbundle").write_bytes(b"fixture")
+            (resource / "Message").mkdir()
+            timestamp = resource / "Message" / "MessageTimeStamp.txt"
+            timestamp.write_bytes(b"134419861825914020\n")
+            for name in ("AssetList.txt", "AssetListTutorial.txt"):
+                (runtime / name).write_text("0,UI/sample,1,\n", encoding="ascii")
+            _, catalog = load_runtime_catalog(runtime)
+            self.assertEqual(catalog.files[MESSAGE_TIMESTAMP_PATH], timestamp.resolve())
+            target = MESSAGE_TIMESTAMP_PATH + "?datetime=134419861825914020"
+            handler = self.request(catalog, target)
+            handler.send_response.assert_called_once_with(200)
+            handler.send_header.assert_any_call("Content-Type", "text/plain; charset=utf-8")
+            handler.send_header.assert_any_call("Cache-Control", "no-store")
+            self.assertEqual(handler.wfile.getvalue(), b"134419861825914020\n")
+            self.assertEqual(self.request(catalog, MESSAGE_TIMESTAMP_PATH).wfile.getvalue(),
+                             b"134419861825914020\n")
+            for legacy in (f"{ROOT_PATH}/Android/UI/sample.assetbundle",
+                           f"{ROOT_PATH}/AssetList_android.txt",
+                           f"{ROOT_PATH}/AssetListTutorial.txt"):
+                handler = self.request(catalog, legacy)
+                handler.send_response.assert_called_once_with(200)
+            timestamp.unlink()
+            with self.assertLogs(level="WARNING") as logs:
+                handler = self.request(catalog, target)
+            handler.send_response.assert_called_once_with(404)
+            details = json.loads(logs.records[0].getMessage().split("details=", 1)[1])
+            self.assertEqual((details["path"], details["handler"], details["reason_code"]),
+                             (MESSAGE_TIMESTAMP_PATH, "resource", "resource_file_missing"))
+
+    def test_message_timestamp_missing_and_unlisted_paths_remain_clear_404s(self):
+        with tempfile.TemporaryDirectory() as directory:
+            runtime = Path(directory)
+            resource = runtime / "resource"
+            (resource / "UI").mkdir(parents=True)
+            (resource / "UI" / "sample.assetbundle").write_bytes(b"fixture")
+            (resource / "Message").mkdir()
+            (resource / "Message" / "other.txt").write_bytes(b"not exposed")
+            (runtime / "outside.txt").write_bytes(b"not under resource root")
+            for name in ("AssetList.txt", "AssetListTutorial.txt"):
+                (runtime / name).write_text("0,UI/sample,1,\n", encoding="ascii")
+            _, catalog = load_runtime_catalog(runtime)
+            self.assertEqual(catalog.unavailable[MESSAGE_TIMESTAMP_PATH], "resource_file_missing")
+            target = MESSAGE_TIMESTAMP_PATH + "?datetime=134419861825914020"
+            with self.assertLogs(level="WARNING") as logs:
+                handler = self.request(catalog, target)
+            handler.send_response.assert_called_once_with(404)
+            details = json.loads(logs.records[0].getMessage().split("details=", 1)[1])
+            self.assertEqual((details["path"], details["handler"], details["reason_code"]),
+                             (MESSAGE_TIMESTAMP_PATH, "resource", "resource_file_missing"))
+            for path, reason in (
+                (f"{ROOT_PATH}/Android/Message/other.txt?datetime=1", "resource_not_registered"),
+                (f"{ROOT_PATH}/Android/Message/../UI/sample.assetbundle", "resource_not_registered"),
+                (f"{ROOT_PATH}/Android/Message/%2e%2e/UI/sample.assetbundle", "resource_not_registered"),
+                (f"{ROOT_PATH}/Android/Message/messagetimestamp.txt", "resource_not_registered"),
+                ("/outside.txt", "get_route_not_implemented"),
+            ):
+                with self.subTest(path=path), self.assertLogs(level="WARNING") as logs:
+                    handler = self.request(catalog, path)
+                handler.send_response.assert_called_once_with(404)
+                details = json.loads(logs.records[0].getMessage().split("details=", 1)[1])
+                self.assertEqual(details["reason_code"], reason)
+            with self.assertLogs(level="WARNING") as logs:
+                handler = self.request(ResourceCatalog(), target)
+            handler.send_response.assert_called_once_with(404)
+            self.assertIn('"reason_code":"resource_catalog_not_configured"', logs.output[0])
+
+    def test_message_timestamp_symlink_outside_root_is_rejected(self):
+        with tempfile.TemporaryDirectory() as directory:
+            base = Path(directory)
+            runtime = base / "runtime"
+            resource = runtime / "resource"
+            (resource / "UI").mkdir(parents=True)
+            (resource / "UI" / "sample.assetbundle").write_bytes(b"fixture")
+            (resource / "Message").mkdir()
+            for name in ("AssetList.txt", "AssetListTutorial.txt"):
+                (runtime / name).write_text("0,UI/sample,1,\n", encoding="ascii")
+            outside = base / "outside.txt"
+            outside.write_bytes(b"private marker")
+            timestamp = resource / "Message" / "MessageTimeStamp.txt"
+            try:
+                timestamp.symlink_to(outside)
+            except OSError as error:
+                self.skipTest(f"file symlinks unavailable: {error}")
+            with self.assertRaisesRegex(ValueError, "resource outside source root"):
+                load_runtime_catalog(runtime)
 
     def test_unconfigured_catalog_and_disabled_duplicate_do_not_mask_missing_file(self):
         with self.assertLogs(level="WARNING") as logs:

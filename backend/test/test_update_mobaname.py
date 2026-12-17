@@ -1,0 +1,201 @@
+import base64
+import io
+import json
+import sqlite3
+import tempfile
+import unittest
+from email.message import Message
+from urllib.parse import urlencode
+from unittest import mock
+
+import account_handler
+import account_server
+import database
+import database.commander
+import database.definitions as definition_database
+import database.player
+import numeric_rules
+import service
+import tutorial_catalog
+import wire_protocol
+from . import fixtures
+
+
+class UpdateMobanameTests(unittest.TestCase):
+    def setUp(self):
+        self.temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temporary.cleanup)
+        self.paths = fixtures.two_databases(self.temporary.name)
+        self.cipher, self.signature = b"test-cipher", b"test-signature"
+        self.config = (self.cipher, self.signature, 63000)
+        self.characters = service.load_character_catalog(self.paths.definitions)
+        self.tutorials = tutorial_catalog.load(self.paths, self.characters)
+        self.set_initial_name("Synced Player")
+        self.server = self.make_server()
+
+    def set_initial_name(self, name):
+        settings = dict(numeric_rules.load_home_menu(self.paths)["initial_settings"])
+        definition_database.save_rules(self.paths, "home_menu_rules", {
+            "initial_display_name": name,
+            "initial_settings": settings,
+        })
+
+    def make_server(self):
+        with (mock.patch.object(account_server, "signed_protocol_address", return_value=True),
+              mock.patch.object(account_server.ThreadingHTTPServer, "__init__", return_value=None)):
+            server = account_server.AccountServer(
+                ("127.0.0.1", 53164), self.paths,
+                original_config=self.config, signed_protocol_enabled=True,
+                character_catalog=self.characters,
+                tutorial_definitions=self.tutorials,
+                character_inventory_enabled=True,
+            )
+        server.server_address = ("127.0.0.1", 53164)
+        server.RequestHandlerClass = account_handler.AccountHandler
+        return server
+
+    def signed_request(self, server, path, payload, *, invalid_signature=False, origin=None):
+        handler = object.__new__(account_handler.AccountHandler)
+        handler.server = server
+        handler.path = path
+        handler.client_address = ("127.0.0.1", 50001)
+        plaintext = json.dumps(payload, separators=(",", ":"))
+        encrypted = base64.b64encode(
+            wire_protocol.transform(plaintext.encode("utf-8"), self.cipher)).decode("ascii")
+        signature = "invalid" if invalid_signature else wire_protocol.sign(plaintext, self.signature)
+        body = urlencode({"data": encrypted, "signature": signature}).encode("ascii")
+        handler.command = "POST"
+        handler.requestline = f"POST {path} HTTP/1.1"
+        handler.headers = Message()
+        handler.headers["Host"] = "127.0.0.1:53164"
+        handler.headers["Content-Type"] = "application/x-www-form-urlencoded"
+        handler.headers["Content-Length"] = str(len(body))
+        if origin is not None:
+            handler.headers["Origin"] = origin
+        handler.rfile = io.BytesIO(body)
+        handler.wfile = io.BytesIO()
+        handler.send_response = mock.Mock()
+        handler.send_header = mock.Mock()
+        handler.end_headers = mock.Mock()
+        handler.do_POST()
+        return handler
+
+    def success_body(self, handler):
+        handler.send_response.assert_called_once_with(200)
+        raw = handler.wfile.getvalue()
+        decoded = wire_protocol.transform(base64.b64decode(raw), self.cipher).decode("utf-8")
+        signature, header, body = decoded.split("\n", 2)
+        self.assertEqual(signature, wire_protocol.sign(header + "\n" + body, self.signature))
+        self.assertEqual(json.loads(header)["statusCode"], 200)
+        return body
+
+    def error_body(self, handler, status):
+        handler.send_response.assert_called_once_with(status)
+        return json.loads(handler.wfile.getvalue())
+
+    def update_payload(self, user_id):
+        return {"user_id": user_id, "session_id": "session", "device_id": "device"}
+
+    def display_name(self, user_id):
+        with database.commander.commander_transaction(self.paths) as transaction:
+            return transaction.account_display_name(user_id)
+
+    def test_update_persists_without_save_and_initializes_created_save(self):
+        payload = self.update_payload("new-player")
+        updated = self.signed_request(self.server, service.UPDATE_DISPLAY_NAME_PATH, payload)
+        self.assertEqual(self.success_body(updated), "")
+        self.assertFalse(database.player.save_exists(self.paths, "new-player"))
+        self.assertEqual(self.display_name("new-player"), "Synced Player")
+
+        reloaded = self.make_server()
+        self.assertEqual(self.success_body(self.signed_request(
+            reloaded, service.UPDATE_DISPLAY_NAME_PATH, payload)), "")
+        self.assertEqual(self.display_name("new-player"), "Synced Player")
+        self.assertFalse(database.player.save_exists(self.paths, "new-player"))
+
+        created = self.signed_request(reloaded, service.SAVE_CREATE_PATH, {
+            **payload, "character_id": 0, "inviteCode": "",
+        })
+        self.assertEqual(json.loads(self.success_body(created)), {})
+        self.assertTrue(database.player.save_exists(self.paths, "new-player"))
+        with database.commander.commander_transaction(self.paths) as transaction:
+            self.assertEqual(transaction.home_settings("new-player")[0], "Synced Player")
+
+        home = self.signed_request(reloaded, service.HOME_PARAM_PATH, {**payload, "vc": "63000"})
+        self.assertEqual(json.loads(self.success_body(home))["name"], "Synced Player")
+
+        with database.commander.commander_transaction(self.paths) as transaction:
+            old = transaction.home_settings("new-player")
+            transaction.update_home_settings("new-player", None, old[1], old[2], old[3])
+        self.assertEqual(self.success_body(self.signed_request(
+            reloaded, service.UPDATE_DISPLAY_NAME_PATH, payload)), "")
+        with database.commander.commander_transaction(self.paths) as transaction:
+            self.assertEqual(transaction.home_settings("new-player")[0], "Synced Player")
+            old = transaction.home_settings("new-player")
+            transaction.update_home_settings("new-player", "Custom name", old[1], old[2], old[3])
+        self.assertEqual(self.success_body(self.signed_request(
+            reloaded, service.UPDATE_DISPLAY_NAME_PATH, payload)), "")
+        with database.commander.commander_transaction(self.paths) as transaction:
+            self.assertEqual(transaction.home_settings("new-player")[0], "Custom name")
+
+    def test_account_display_names_are_isolated_per_user_across_reload(self):
+        self.set_initial_name("Name A")
+        self.assertEqual(self.success_body(self.signed_request(
+            self.server, service.UPDATE_DISPLAY_NAME_PATH, self.update_payload("user-a"))), "")
+        self.set_initial_name("Name B")
+        self.assertEqual(self.success_body(self.signed_request(
+            self.server, service.UPDATE_DISPLAY_NAME_PATH, self.update_payload("user-b"))), "")
+        self.assertEqual((self.display_name("user-a"), self.display_name("user-b")),
+                         ("Name A", "Name B"))
+        for user_id in ("user-a", "user-b"):
+            created = self.signed_request(self.server, service.SAVE_CREATE_PATH, {
+                **self.update_payload(user_id), "character_id": 0, "inviteCode": "",
+            })
+            self.assertEqual(json.loads(self.success_body(created)), {})
+        reloaded = self.make_server()
+        for user_id, expected in (("user-a", "Name A"), ("user-b", "Name B")):
+            with database.commander.commander_transaction(self.paths) as transaction:
+                self.assertEqual(transaction.home_settings(user_id)[0], expected)
+            home = self.signed_request(
+                reloaded, service.HOME_PARAM_PATH, {**self.update_payload(user_id), "vc": "63000"})
+            self.assertEqual(json.loads(self.success_body(home))["name"], expected)
+
+    def test_invalid_input_signature_and_storage_failure_do_not_write(self):
+        cases = (
+            (service.UPDATE_DISPLAY_NAME_PATH, {"user_id": "missing-session", "device_id": "device"}, True, None),
+            (service.UPDATE_DISPLAY_NAME_PATH,
+             {"user_id": "", "session_id": "session", "device_id": "device"}, True, None),
+            (service.UPDATE_DISPLAY_NAME_PATH,
+             {"user_id": "bad-device", "session_id": "session", "device_id": None}, True, None),
+            (service.UPDATE_DISPLAY_NAME_PATH,
+             {"user_id": "x" * 257, "session_id": "session", "device_id": "device"}, True, None),
+            (service.UPDATE_DISPLAY_NAME_PATH, self.update_payload("unsigned"), False, None),
+            (service.UPDATE_DISPLAY_NAME_PATH, self.update_payload("cross-origin"), True,
+             "https://example.invalid"),
+        )
+        for path, payload, valid_signature, origin in cases:
+            with self.subTest(payload=payload, valid_signature=valid_signature, origin=origin):
+                with self.assertLogs(level="WARNING"):
+                    handler = self.signed_request(
+                        self.server, path, payload,
+                        invalid_signature=not valid_signature, origin=origin)
+                expected = 403 if origin else 400
+                self.assertEqual(self.error_body(handler, expected), {
+                    "error": "local access required" if origin else "invalid request",
+                })
+        for user_id in ("missing-session", "", "bad-device", "x" * 257, "unsigned", "cross-origin"):
+            self.assertIsNone(self.display_name(user_id))
+
+        with (mock.patch.object(database.commander.CommanderTransaction,
+                                "initialize_account_display_name",
+                                side_effect=sqlite3.OperationalError("private sql")),
+              self.assertLogs(level="WARNING") as logs):
+            failed = self.signed_request(
+                self.server, service.UPDATE_DISPLAY_NAME_PATH, self.update_payload("db-failed"))
+        self.assertEqual(self.error_body(failed, 500), {"error": "service unavailable"})
+        self.assertNotIn("private sql", logs.output[0])
+        self.assertIsNone(self.display_name("db-failed"))
+
+
+if __name__ == "__main__":
+    unittest.main()
