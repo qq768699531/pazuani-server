@@ -14,7 +14,7 @@ from ctypes import wintypes
 from watchdog.events import FileSystemEventHandler
 from watchdog.observers import Observer
 
-from backend.server_address import SERVER_HOST, SERVER_PORT, admin_urls
+from backend.server_address import SERVER_HOST, SERVER_PORT
 
 if os.name == "nt":
     import msvcrt
@@ -307,8 +307,6 @@ def start_service(launcher, port, log_stream):
     time.sleep(1)
     if process.poll() is not None:
         raise RuntimeError(f"服务启动失败，退出码 {process.returncode}")
-    logging.info("自动监听：服务进程已创建且仍存活 pid=%d；监听就绪以 Server listening on 为准",
-                 process.pid)
     return process
 
 
@@ -317,7 +315,7 @@ def stop_service(process):
         raise RuntimeError(f"服务已意外退出，退出码 {process.returncode}")
     process.terminate()
     process.wait(timeout=10)
-    logging.info("自动监听：服务已停止 pid=%d", process.pid)
+    logging.info("自动监听：服务已停止")
 
 
 class ServiceReloader(FileSystemEventHandler):
@@ -466,13 +464,7 @@ def main():
             job = keep_children_in_job()
             if stop_path.exists():
                 raise RuntimeError("停止标记仍存在，请核对后手动移除")
-            logging.info("自动监听：已启动 pid=%d", os.getpid())
-            for url in admin_urls(runtime, PORT):
-                logging.info("管理后台地址（监听就绪后可访问，以 Server listening on 为准）：%s", url)
-            logging.info("先启动模拟器并确认 adb devices 中设备状态为 device，再执行：adb -s <设备序列号> reverse tcp:53164 tcp:%d", PORT)
-            logging.info("将 <设备序列号> 连同尖括号替换为 adb devices 显示的序列号。")
-            logging.info("使用 adb -s <设备序列号> reverse --list 检查转发；设备重连后请重新检查。")
-            logging.info("设备连接和转发不会产生服务日志；打开游戏发送请求后才会显示 HTTP 日志。")
+            logging.info("设备转发: adb -s <设备序列号> reverse tcp:53164 tcp:%d", PORT)
             watch(launcher.resolve(), PORT, stop_path, sys.stdout)
         finally:
             msvcrt.locking(lock.fileno(), msvcrt.LK_UNLCK, 1)

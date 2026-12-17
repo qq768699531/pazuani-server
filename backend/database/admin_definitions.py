@@ -704,6 +704,10 @@ def update_skill_effect(path, identifier, kind, changes, expected):
                 raise ValueError("skill effect changed since it was loaded")
             if "em_geo" in values and values["em_geo"] - 1 not in indexes["special"]:
                 raise ValueError("unknown special type")
+            if (kind == "skill" and "em_cnattypeid" in values
+                    and values["em_cnattypeid"] not in (0, 10000)
+                    and values["em_cnattypeid"] - 1 not in indexes["skill"]):
+                raise ValueError("unknown skill type")
             effect["param"].update(values)
             catalog = character_definitions.parse(*records, indexes=indexes)
             db.execute(_STATEMENTS["update_" + kind + "_effect"],

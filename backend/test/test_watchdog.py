@@ -71,15 +71,8 @@ class WatchServiceTests(unittest.TestCase):
                   mock.patch.object(socket, "socket", side_effect=AssertionError("no sockets")),
                   mock.patch.object(watchdog_runner.sys, "argv", ["watchdog_runner.py"])):
                 watchdog_runner.main()
-                log_info.assert_any_call(
-                    "先启动模拟器并确认 adb devices 中设备状态为 device，再执行：adb -s <设备序列号> reverse tcp:53164 tcp:%d",
-                    53184,
-                )
-                for host in ("127.0.0.1", "192.168.10.8"):
-                    log_info.assert_any_call(
-                        "管理后台地址（监听就绪后可访问，以 Server listening on 为准）：%s",
-                        f"http://{host}:53184/admin/",
-                    )
+                log_info.assert_called_once_with(
+                    "设备转发: adb -s <设备序列号> reverse tcp:53164 tcp:%d", 53184)
 
             self.assertEqual(observed["launcher"], (server_dir / "main.py").resolve())
             self.assertEqual(observed["port"], 53184)
@@ -128,8 +121,18 @@ class WatchServiceTests(unittest.TestCase):
         self.assertEqual(start.call_args.args[0],
                          [sys.executable, "-B", "-u", str(Path("launcher.py"))])
         self.assertNotIn("env", start.call_args.kwargs)
-        log.assert_called_once_with(
-            "自动监听：服务进程已创建且仍存活 pid=%d；监听就绪以 Server listening on 为准", 10)
+        log.assert_not_called()
+
+    def test_child_startup_failure_preserves_exit_code_without_logging_pid(self):
+        child = mock.Mock(pid=10, returncode=7)
+        child.poll.return_value = 7
+        with (mock.patch.object(watchdog_runner, "port_is_free", return_value=True),
+              mock.patch.object(watchdog_runner.subprocess, "Popen", return_value=child),
+              mock.patch.object(watchdog_runner.time, "sleep"),
+              mock.patch.object(watchdog_runner.logging, "info") as log):
+            with self.assertRaisesRegex(RuntimeError, "服务启动失败，退出码 7"):
+                watchdog_runner.start_service(Path("launcher.py"), watchdog_runner.PORT, io.StringIO())
+        log.assert_not_called()
 
     def test_child_rejects_port_different_from_unified_entry(self):
         with mock.patch.object(watchdog_runner.subprocess, "Popen") as start:
@@ -437,7 +440,13 @@ watcher.main()
                 status, body = request("/~app03/AssetBundles/v63000/AssetList_android.txt")
                 self.assertEqual(status, 200)
                 self.assertIn(b"UI/sample", body)
-                self.assertIn("Server listening", read_log())
+                ready = "服务器接入地址: http://127.0.0.1:53184"
+                self.assertIn(ready, read_log())
+                self.assertIn("管理后台: http://127.0.0.1:53184/admin/", read_log())
+                self.assertIn("设备转发: adb -s <设备序列号> reverse tcp:53164 tcp:53184", read_log())
+                for unwanted in ("pid=", "旧 game.sqlite", "Using bundled", "Skill effects contain",
+                                 "adb devices", "启动耗时", "Server listening"):
+                    self.assertNotIn(unwanted, read_log())
 
                 second = subprocess.run(command, cwd=server_dir, env=env, capture_output=True, timeout=10)
                 self.assertNotEqual(second.returncode, 0)
@@ -450,11 +459,11 @@ watcher.main()
                     encoding="utf-8",
                 )
                 deadline = time.monotonic() + 30
-                while read_log().count("Server listening") < 2 and time.monotonic() < deadline:
+                while read_log().count(ready) < 2 and time.monotonic() < deadline:
                     if process.poll() is not None:
                         self.fail(f"服务代码重载时看门狗退出: {process.stdout.read()!r}")
                     time.sleep(0.1)
-                self.assertGreaterEqual(read_log().count("Server listening"), 2)
+                self.assertGreaterEqual(read_log().count(ready), 2)
 
                 page = server_dir / "news" / "index.html"
                 page.write_text(
@@ -462,7 +471,7 @@ watcher.main()
                     encoding="utf-8",
                 )
                 wait_for_news("隔离更新")
-                self.assertGreaterEqual(read_log().count("Server listening"), 3)
+                self.assertGreaterEqual(read_log().count(ready), 3)
                 self.assertEqual(request("/~app03/v63000/request_app_version.php")[0], 503)
 
                 main_source = server_dir / "main.py"
@@ -471,17 +480,18 @@ watcher.main()
                     encoding="utf-8",
                 )
                 deadline = time.monotonic() + 30
-                while read_log().count("Server listening") < 4 and time.monotonic() < deadline:
+                while read_log().count(ready) < 4 and time.monotonic() < deadline:
                     if process.poll() is not None:
                         self.fail(f"统一入口重载时看门狗退出: {process.stdout.read()!r}")
                     time.sleep(0.1)
-                self.assertGreaterEqual(read_log().count("Server listening"), 4)
+                self.assertGreaterEqual(read_log().count(ready), 4)
                 self.assertEqual(request("/~app03/v63000/request_app_version.php")[0], 503)
 
                 stop.touch()
                 output, _ = process.communicate(timeout=15)
                 self.assertEqual(process.returncode, 0)
-                self.assertIn(b"Server listening", output)
+                self.assertIn(ready.encode(), output)
+                self.assertIn("管理后台: http://127.0.0.1:53184/admin/".encode(), output)
                 self.assertIn(b"HTTP time=", output)
                 self.assertFalse(stop.exists())
                 with socket.socket() as probe:

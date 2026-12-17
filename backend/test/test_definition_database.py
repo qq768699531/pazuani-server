@@ -122,6 +122,19 @@ class DefinitionDatabaseTests(unittest.TestCase):
         parameters[1]["skill_ids"]["em_cnat3"] = 2
         parameters[2]["skill_ids"]["em_spat"] = 1
         parameters[2]["special_override"] = {"em_geo": 7, "em_spateffectid": 33}
+        special_effect = {"id": 1, "kind": "special",
+                          "param": {"em_geo": 100, "em_spattribute": 0,
+                                    "em_spaticonid": 0, "em_spateffectid": 0}}
+        skill_effect = {"id": 2, "kind": "skill", "param": next(
+            row["param"] for row in records[3] if row["kind"] == "skill").copy()}
+        skill_effect["param"]["em_cnattypeid"] = 0
+        records[2].extend([
+            {"id": 1, "kind": "special", "name": "Default special",
+             "description": "Default special attack.", "effect_id": 1},
+            {"id": 2, "kind": "skill", "name": "Default skill",
+             "description": "Default skill.", "effect_id": 2},
+        ])
+        records[3].extend([special_effect, skill_effect])
         original_skills = dict(parameters[3]["skill_ids"])
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "game.sqlite"

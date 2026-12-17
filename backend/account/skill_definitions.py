@@ -1,7 +1,6 @@
 """Independent skill/effect data validation; local IDs are not original-game IDs."""
 
 import copy
-import logging
 
 import character_detail
 from database import definitions as definition_database
@@ -59,8 +58,7 @@ def typed_parameter(reference, kind, indexes):
 def parse(skills, effects, indexes=None):
     """Validate the entire library, including entries no character references yet."""
     skills, effects = _index(skills, "skill"), _index(effects, "skill effect")
-    known_types = type_indexes(indexes)
-    unknown_types = []
+    type_indexes(indexes)
     for effect in effects.values():
         if (set(effect) != {"id", "kind", "param"} or effect["kind"] not in ("special", "skill")
                 or not isinstance(effect["param"], dict)):
@@ -69,19 +67,6 @@ def parse(skills, effects, indexes=None):
                     else character_detail.SKILL_INTS)
         numbers = frozenset() if effect["kind"] == "special" else character_detail.SKILL_NUMBERS
         character_detail._parameters(effect["param"], frozenset(), integers, numbers)
-        if effect["kind"] == "skill":
-            raw = effect["param"]["em_cnattypeid"]
-            index = -1 if raw == 10000 else raw - 1
-            unknown = index != -1 and index not in known_types["skill"]
-        else:
-            raw = effect["param"]["em_geo"]
-            index = raw - 1
-            unknown = raw > 0 and index not in known_types["special"]
-        if unknown:
-            unknown_types.append((effect["id"], effect["kind"], raw))
-    if unknown_types:
-        logging.warning("Skill effects contain indexes not present in the recovered client types: "
-                        "count=%d sample=%s", len(unknown_types), unknown_types[:10])
     result = {}
     for skill in skills.values():
         if (set(skill) != {"id", "kind", "name", "description", "effect_id"}
