@@ -2,6 +2,10 @@
 
 启动与安全配置见[服务操作说明](../server/SERVER.md)。新闻、资源及客户端接口由同一 HTTP 服务提供；数据库保存游戏状态。接口与数据结构以服务代码为准，不将本文作为最终协议契约。
 
+## 后台资源包编辑
+
+“资源包编辑”通过同源 POST `/admin/api/bundle-editor` 使用 `preview_catalog.files`，仅从已登记的本地 UI 和剧情资源读取。原包上限 16 MiB；type-7 输入需要校验通过的预览元数据。受限子进程处理单文件 UnityFS，可替换 UTF-8 TextAsset 或同尺寸 PNG（独立内嵌 Texture2D，无 mipmap、Sprite 或共享对象，输出 RGBA32）。替换内容与 PNG 预览各限 4 MiB，JSON 请求限 6 MiB。每次从原包重新生成单项修改并回读校验，下载普通 UnityFS，不写服务器文件或数据库，不生成 type-7，未验证原客户端兼容性。
+
 ## 后端规则与事务
 
 `server/account/domain` 处理数值校验与计算、抽取序号分配、资源恢复和钱包余额，不读取时钟、HTTP 或数据库。`account/numeric_rules.py` 负责读取定义库并保留原计算入口。`account/recovery.py` 在写锁内取时并保存结算结果；`account/wallet.py` 复用调用方事务，不自行提交。

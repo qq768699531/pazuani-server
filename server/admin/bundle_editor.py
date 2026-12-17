@@ -12,6 +12,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 import UnityPy
+from fsspec.implementations.memory import MemoryFileSystem
 from PIL import Image, UnidentifiedImageError
 
 from . import preview
@@ -49,7 +50,7 @@ def _environment(source, header):
             raise BundleError("unsupported bundle wrapper")
         data = header + source[start:]
     try:
-        env = UnityPy.load(data)
+        env = UnityPy.load(data, fs=MemoryFileSystem(), path="")
         bundle = env.file
         if (bundle is None or getattr(bundle, "signature", None) != "UnityFS"
                 or len(bundle.files) != 1):
@@ -157,7 +158,8 @@ def edit_texture(source, path_id, png, header=None):
         raise BundleError("PNG size or type is unsupported")
     try:
         with Image.open(io.BytesIO(png)) as image:
-            if image.format != "PNG" or image.width * image.height > MAX_IMAGE:
+            if (image.format != "PNG" or image.is_animated or max(image.size) > 4096
+                    or image.width * image.height > MAX_IMAGE):
                 raise BundleError("replacement must be a bounded PNG")
             image.load()
             replacement = image.convert("RGBA")
