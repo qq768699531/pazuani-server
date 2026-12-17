@@ -23,6 +23,8 @@ def load_rules(path=None):
             or not 1 <= rules["awakening_max_level"] <= 99):
         raise ValueError("invalid synthesis rules")
     materials = rules["awakening_materials"]
+    # This list is also returned as the original client `awakeRaccoonDog`
+    # payload, so each item keeps the protocol key `rarity` for its star limit.
     if (not isinstance(materials, list)
             or any(not isinstance(item, dict) or set(item) != {"chara_id", "rarity"}
                    or any(type(item[key]) is not int or not 0 <= item[key] <= MAX_INT
@@ -37,13 +39,14 @@ def _awake_material_allowed(target, material, rules):
     material_id = material["char_id"]
     if material_id == target_id:
         return True
-    rarity = target["param"].get("rarity_id")
-    if type(rarity) is not int or not 0 <= rarity <= MAX_INT:
-        raise ValueError("invalid target rarity")
-    game_rarity = rarity - 100 if rarity > 100 else rarity
+    # Original client protocol field `rarity_id` carries the star definition ID.
+    star_id = target["param"].get("rarity_id")
+    if type(star_id) is not int or not 0 <= star_id <= MAX_INT:
+        raise ValueError("invalid target star definition id")
+    game_star_id = star_id - 100 if star_id > 100 else star_id
     if 200000 <= material_id < 300000 and material_id - 200000 == target_id:
-        return game_rarity <= 9999
-    return any(item["chara_id"] == material_id and game_rarity <= item["rarity"]
+        return game_star_id <= 9999
+    return any(item["chara_id"] == material_id and game_star_id <= item["rarity"]
                for item in rules["awakening_materials"])
 
 
@@ -88,13 +91,15 @@ def level_data(catalog, path=None):
         raise ValueError("invalid maximum character level")
     experience = [numeric_rules.character_cumulative_experience_for_level(
         level, progression, maximum + 1) - 1 for level in range(2, maximum + 2)]
-    rarities = sorted({character["rarity"] for character in catalog.values()})
+    star_ids = sorted({character["star_id"] for character in catalog.values()})
+    # `rarity`, `rarity_id` and `rarity_name` are original client protocol keys
+    # for this level-up table; internal catalog values are star definition IDs.
     return {
         "rarity": [{
-            "rarity_id": rarity, "em_uptableid": 0, "em_getexprate": rules["material_experience_rate"],
+            "rarity_id": star_id, "em_uptableid": 0, "em_getexprate": rules["material_experience_rate"],
             "em_base_exp": rules["material_base_experience"],
             "em_needmoneypu": rules["powerup_money_per_material"], "rarity_name": "Local",
-        } for rarity in rarities],
+        } for star_id in star_ids],
         "lvupNew": [{"em_uptableid": 0, "exp_array": experience}],
     }
 

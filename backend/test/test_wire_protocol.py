@@ -737,7 +737,7 @@ class WireProtocolTest(unittest.TestCase):
                 self.assertEqual(request(service.HOME_PARAM_PATH, home_menu,
                                          {"Origin": "https://example.test"})[0], 403)
                 server.character_catalog = {
-                    123: {"id": 123, "name": "Synthetic", "model_id": 42, "rarity": 1}}
+                    123: {"id": 123, "name": "Synthetic", "model_id": 42, "star_id": 1}}
                 with self.assertLogs(level="WARNING"):
                     status, menu = request(service.HOME_PARAM_PATH, home_menu)
                 self.assertEqual(status, 200)
@@ -758,7 +758,7 @@ class WireProtocolTest(unittest.TestCase):
                 server.character_inventory_enabled = True
                 self.assertEqual(request(service.CHARACTER_STOCK_PATH, inventory_user)[0], 503)
                 server.character_catalog = {
-                    123: {"id": 123, "name": "Synthetic", "model_id": 42, "rarity": 1}}
+                    123: {"id": 123, "name": "Synthetic", "model_id": 42, "star_id": 1}}
                 with self.assertLogs(level="WARNING"):
                     stock = request(service.CHARACTER_STOCK_PATH, inventory_user)
                 self.assertEqual(stock[0], 200)
@@ -928,8 +928,8 @@ class WireProtocolTest(unittest.TestCase):
                 self.assertEqual(request(service.BIG_BOSS_RESULT_PATH, boss_result)[0], 409)
                 self.assertEqual(request(service.CHARACTER_LIST_PATH, character_list)[0], 503)
                 server.character_catalog = {
-                    32000: {"id": 32000, "name": "Synthetic test A", "model_id": 42, "rarity": 1},
-                    7: {"id": 7, "name": "Synthetic test B", "model_id": 13, "rarity": 2},
+                    32000: {"id": 32000, "name": "Synthetic test A", "model_id": 42, "star_id": 1},
+                    7: {"id": 7, "name": "Synthetic test B", "model_id": 13, "star_id": 2},
                 }
                 self.assertEqual(request(service.CHARACTER_LIST_PATH, {
                     **claim, "chara_id_list": "[7,32000,7]",

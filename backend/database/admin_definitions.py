@@ -47,7 +47,7 @@ if not _STATEMENTS or any(not statement for statement in _STATEMENTS.values()):
 
 
 def _revision(row, parameter, collection, grace_max=None):
-    value = [row["name"], row["rarity"], parameter["param"]["em_attribute"],
+    value = [row["name"], row["star_id"], parameter["param"]["em_attribute"],
              parameter["skill_ids"], parameter.get("special_override"),
              collection["collection_no"], collection.get("visible", True), grace_max]
     return hashlib.sha256(json.dumps(value, sort_keys=True, ensure_ascii=False).encode("utf-8")).hexdigest()
@@ -114,7 +114,7 @@ def list_characters(path, search, page):
                 if value is not None}
             if override:
                 parameter["special_override"] = override
-            character = {"id": row[0], "name": row[1], "rarity": row[2],
+            character = {"id": row[0], "name": row[1], "star_id": row[2],
                          "star_level": row[3], "attribute": param["em_attribute"],
                          "collection_no": row[14], "collection_visible": bool(row[15])}
             character["revision"] = _revision(character, parameter, {
@@ -155,7 +155,7 @@ def character_detail(path, character_id):
         "awake_model_id": character["awake_model_id"],
         "copy_revision": _character_copy_revision(character, parameter, collection, grace_max),
         "grace_max": grace_max,
-        "rarity": row["rarity"], "star_level": row["star_level"],
+        "star_id": row["star_id"], "star_level": row["star_level"],
         "collection_no": row["collection_no"], "collection_visible": row["collection_visible"],
         "stars": records[4],
         "attribute": row["param"]["em_attribute"], "skill_ids": parameter["skill_ids"],
@@ -193,7 +193,7 @@ def copy_character(path, identifier, source_id, collection_no, expected):
             records[5].append(entry)
             catalog = character_definitions.parse(*records, indexes=indexes)
             db.execute(_STATEMENTS["insert_character_copy"], (
-                identifier, cloned["name"], cloned["model_id"], cloned["rarity"],
+                identifier, cloned["name"], cloned["model_id"], cloned["star_id"],
                 cloned["awake_model_id"], collection_no, int(entry["visible"])))
             db.execute(_STATEMENTS["insert_character_parameter_copy"], (
                 identifier, *definition_fields.values(definition_fields.CHARACTER, params["param"]),
@@ -363,10 +363,10 @@ def update_characters(path, changes):
             skills = skill_definitions.parse(records[2], records[3], indexes)
             for change in changes:
                 if (not isinstance(change, dict) or "id" not in change
-                        or not set(change) <= {"id", "expected", "name", "rarity", "attribute",
+                        or not set(change) <= {"id", "expected", "name", "star_id", "attribute",
                                                "skill_1", "skill_2", "skill_3", "skill_4", "special",
                                                "collection_no", "collection_visible", "grace_max"}
-                        or not set(change) & {"name", "rarity", "attribute", "skill_1", "skill_2",
+                        or not set(change) & {"name", "star_id", "attribute", "skill_1", "skill_2",
                                               "skill_3", "skill_4", "special", "collection_no", "collection_visible",
                                               "grace_max"}
                         or type(change["id"]) is not int
@@ -415,12 +415,12 @@ def update_characters(path, changes):
                     if type(attribute) is not int or attribute not in range(5):
                         raise ValueError("invalid character attribute")
                     parameter["param"]["em_attribute"] = attribute
-                if "rarity" in change:
-                    rarity = change["rarity"]
-                    if type(rarity) is not int or rarity not in {star["rarity_id"] for star in records[4]}:
-                        raise ValueError("rarity is not defined")
-                    row["rarity"] = rarity
-                    parameter["param"]["rarity_id"] = rarity
+                if "star_id" in change:
+                    star_id = change["star_id"]
+                    if type(star_id) is not int or star_id not in {star["star_id"] for star in records[4]}:
+                        raise ValueError("star definition is not defined")
+                    row["star_id"] = star_id
+                    parameter["param"]["rarity_id"] = star_id
                 for key, field in (("skill_1", "em_cnat"), ("skill_2", "em_cnat2"),
                                    ("skill_3", "em_cnat3"), ("skill_4", "em_cnat4")):
                     if key not in change:
@@ -460,7 +460,7 @@ def update_characters(path, changes):
                         identifier, *(override.get(key) for key in
                                       ("em_geo", "em_spattribute", "em_spaticonid", "em_spateffectid"))))
                 db.execute(_STATEMENTS["update_character_name"], (
-                    row["name"], row["rarity"], collection["collection_no"], int(collection["visible"]), identifier))
+                    row["name"], row["star_id"], collection["collection_no"], int(collection["visible"]), identifier))
                 db.execute(_STATEMENTS["update_character_parameters"],
                            (parameter["param"]["em_name"], parameter["param"]["em_attribute"],
                             parameter["param"]["rarity_id"],
@@ -563,7 +563,7 @@ def update_player(path, user_id, changes):
 
 def stars(path):
     with database.core.connect(path) as db:
-        return [{"rarity_id": row[0], "star_level": row[1]}
+        return [{"star_id": row[0], "star_level": row[1]}
                 for row in db.execute(_STATEMENTS["list_stars"])]
 
 
@@ -577,63 +577,63 @@ def list_stars(path, search, page):
         rows = db.execute(_STATEMENTS["list_star_definitions"],
                           (search, search, search, STAR_PAGE_SIZE, (page - 1) * STAR_PAGE_SIZE))
         return {"total": total, "page": page, "page_size": STAR_PAGE_SIZE,
-                "stars": [{"rarity_id": row[0], "star_level": row[1]} for row in rows]}
+                "stars": [{"star_id": row[0], "star_level": row[1]} for row in rows]}
 
 
-def star_definition(path, rarity_id):
-    if type(rarity_id) is not int or not 0 <= rarity_id < 2 ** 31:
-        raise ValueError("invalid rarity id")
+def star_definition(path, star_id):
+    if type(star_id) is not int or not 0 <= star_id < 2 ** 31:
+        raise ValueError("invalid star id")
     with database.core.connect(path) as db:
         db.execute(_STATEMENTS["begin_read"])
-        row = db.execute(_STATEMENTS["select_star_definition"], (rarity_id,)).fetchone()
+        row = db.execute(_STATEMENTS["select_star_definition"], (star_id,)).fetchone()
     if row is None:
         raise LookupError("star definition not found")
-    return {"rarity_id": row[0], "star_level": row[1]}
+    return {"star_id": row[0], "star_level": row[1]}
 
 
-def update_star(path, rarity_id, star_level, expected):
-    if (type(rarity_id) is not int or not 0 <= rarity_id < 2 ** 31
+def update_star(path, star_id, star_level, expected):
+    if (type(star_id) is not int or not 0 <= star_id < 2 ** 31
             or type(star_level) is not int or not 1 <= star_level < 2 ** 31
             or (expected is not None and (type(expected) is not int or not 1 <= expected < 2 ** 31))):
-        raise ValueError("invalid rarity or star level")
+        raise ValueError("invalid star id or level")
     with database.core.connect(path) as db:
         db.execute(_STATEMENTS["begin_write"])
         with db:
-            previous = db.execute(_STATEMENTS["select_star"], (rarity_id,)).fetchone()
+            previous = db.execute(_STATEMENTS["select_star"], (star_id,)).fetchone()
             if (None if previous is None else previous[0]) != expected:
                 raise ValueError("star definition changed since it was loaded")
             records, indexes = definition_database.read_connection(db)
             for star in records[4]:
-                if star["rarity_id"] == rarity_id:
+                if star["star_id"] == star_id:
                     star["star_level"] = star_level
                     break
             else:
-                records[4].append({"rarity_id": rarity_id, "star_level": star_level})
+                records[4].append({"star_id": star_id, "star_level": star_level})
             catalog = character_definitions.parse(*records, indexes=indexes)
-            db.execute(_STATEMENTS["update_star"], (rarity_id, star_level))
+            db.execute(_STATEMENTS["update_star"], (star_id, star_level))
             return catalog
 
 
-def delete_star(path, rarity_id, expected):
-    if (type(rarity_id) is not int or not 0 <= rarity_id < 2 ** 31
+def delete_star(path, star_id, expected):
+    if (type(star_id) is not int or not 0 <= star_id < 2 ** 31
             or type(expected) is not int or not 1 <= expected < 2 ** 31):
         raise ValueError("invalid star definition")
     with database.core.connect(path) as db:
         db.execute(_STATEMENTS["begin_write"])
         with db:
-            previous = db.execute(_STATEMENTS["select_star"], (rarity_id,)).fetchone()
+            previous = db.execute(_STATEMENTS["select_star"], (star_id,)).fetchone()
             if previous is None:
                 raise LookupError("star definition not found")
             if previous[0] != expected:
                 raise ValueError("star definition changed since it was loaded")
-            if db.execute(_STATEMENTS["star_definition_references"], (rarity_id, rarity_id)).fetchone()[0]:
+            if db.execute(_STATEMENTS["star_definition_references"], (star_id, star_id)).fetchone()[0]:
                 raise ValueError("star definition is referenced by a character or story character")
             if db.execute(_STATEMENTS["any_player_character_history"]).fetchone()[0]:
                 raise ValueError("star deletion is unavailable while player data or draw history exists")
             records, indexes = definition_database.read_connection(db)
-            records[4][:] = [row for row in records[4] if row["rarity_id"] != rarity_id]
+            records[4][:] = [row for row in records[4] if row["star_id"] != star_id]
             catalog = character_definitions.parse(*records, indexes=indexes)
-            db.execute(_STATEMENTS["delete_star"], (rarity_id,))
+            db.execute(_STATEMENTS["delete_star"], (star_id,))
             return catalog
 
 

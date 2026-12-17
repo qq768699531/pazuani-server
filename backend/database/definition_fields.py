@@ -1,4 +1,10 @@
-"""Fields persisted for the client character and skill definition structures."""
+"""Fields persisted for the client character and skill definition structures.
+
+`rarity_id` is the original client protocol field name for a character's star
+definition ID. The definition database stores the same value in the
+`character_parameters.star_id` column and maps it back to this protocol key when
+building client-facing parameter objects.
+"""
 
 CHARACTER = (
     "named", "em_attribute", "em_race", "em_crest", "cost", "em_cnt", "em_maxlv",

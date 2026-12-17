@@ -297,6 +297,8 @@ def _formation_diagnostics(selected, table_id, position, char_id, serial_no, sou
 
 
 def _project_character(character, char_id, serial_no, catalog, selected, table_id, position, response_path):
+    # Historical save nodes and client protocol objects keep `param.rarity_id`,
+    # the original field name for the character's star definition ID.
     issues = _clone_issues(character)
     if not issues and catalog is None:
         return character

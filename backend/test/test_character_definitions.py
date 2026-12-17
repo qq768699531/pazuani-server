@@ -58,7 +58,7 @@ def definition(character_id=41, model_id=17, collection_no=3):
                            - definitions.SKILL_IDENTIFIERS})
         param[key].update({field: 100.0 for field in character_detail.SKILL_NUMBERS})
     return {"id": character_id, "name": "Test character", "model_id": model_id,
-            "rarity": 2, "collection_no": collection_no, "param": param, "awake_model_id": 0}
+            "star_id": 2, "collection_no": collection_no, "param": param, "awake_model_id": 0}
 
 
 def records(rows):
@@ -85,8 +85,8 @@ def records(rows):
                                            "cost": 100, "sell": 100,
                                            "awake_model_id": row["awake_model_id"]}})
         collections.append({"id": row["id"], "collection_no": collection_no})
-        if not any(star["rarity_id"] == row["rarity"] for star in stars):
-            stars.append({"rarity_id": row["rarity"], "star_level": 3})
+        if not any(star["star_id"] == row["star_id"] for star in stars):
+            stars.append({"star_id": row["star_id"], "star_level": 3})
     return identities, parameters, skills, effects, stars, collections
 
 
@@ -156,7 +156,7 @@ class LegacyCharacterProjectionTests(unittest.TestCase):
         self.transaction.commit.assert_not_called()
 
     def test_missing_or_conflicting_definition_and_identity_remain_explicit_failures(self):
-        for case in ("none", "wrong_id", "row_id", "serial", "model", "rarity", "wrong_type"):
+        for case in ("none", "wrong_id", "row_id", "serial", "model", "star_id", "wrong_type"):
             character = copy.deepcopy(self.character)
             catalog = self.catalog
             row_id, serial_no = 1, 0
@@ -170,7 +170,7 @@ class LegacyCharacterProjectionTests(unittest.TestCase):
                 serial_no = 9
             elif case == "model":
                 character["param"]["model_id"] = 2
-            elif case == "rarity":
+            elif case == "star_id":
                 character["param"]["rarity_id"] = 999
             else:
                 character["param"]["em_spat"] = None
@@ -348,13 +348,13 @@ class CharacterDefinitionTests(unittest.TestCase):
                 service.character_list({"chara_id_list": json.dumps([identifier])}, characters)
 
     def test_story_character_does_not_override_explicit_catalog(self):
-        characters = {32000: {"name": "Explicit", "model_id": 28, "rarity": 2}}
+        characters = {32000: {"name": "Explicit", "model_id": 28, "star_id": 2}}
         self.assertEqual(service.character_list(
             {"chara_id_list": "[32000]"}, characters, story_characters=service.load_story_character()),
             {"nameList": ["Explicit"], "modelIdList": [28], "rarityList": [2]})
 
     def test_story_character_rejects_model_not_in_resource_manifest(self):
-        invalid = {"id": 32000, "name": "NPC", "model_id": 2147483647, "rarity": 0}
+        invalid = {"id": 32000, "name": "NPC", "model_id": 2147483647, "star_id": 0}
         with mock.patch.object(definition_database, "read_story_characters", return_value=[invalid]):
             with self.assertRaisesRegex(ValueError, "invalid story character definition"):
                 service.load_story_character()

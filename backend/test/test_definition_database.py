@@ -186,6 +186,13 @@ class DefinitionDatabaseTests(unittest.TestCase):
                     columns = {row[1] for row in db.execute(f"PRAGMA table_info({table})")}
                     self.assertNotIn("param", columns)
                     self.assertNotIn("awake_param", columns)
+                for table in ("characters", "character_parameters", "stars", "story_characters"):
+                    columns = {row[1] for row in db.execute(f"PRAGMA table_info({table})")}
+                    self.assertIn("star_id", columns)
+                    self.assertNotIn("rarity", columns)
+                    self.assertNotIn("rarity_id", columns)
+                self.assertIn((0, 1), db.execute(
+                    "SELECT star_id, star_level FROM stars").fetchall())
 
     def test_existing_legacy_database_is_not_replaced_or_opened(self):
         with tempfile.TemporaryDirectory() as directory:

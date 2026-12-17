@@ -363,15 +363,15 @@ class AdminHandler:
             elif self.path == "/admin/api/player-tutorial" and set(payload) == {"user_id", "changes", "expected", "confirmed_complete"}:
                 result = tutorial_database.update_tutorial(
                     self.server.db, payload["user_id"], payload["changes"], payload["expected"], payload["confirmed_complete"])
-            elif self.path == "/admin/api/stars" and set(payload) == {"rarity_id", "star_level", "expected"}:
+            elif self.path == "/admin/api/stars" and set(payload) == {"star_id", "star_level", "expected"}:
                 with self.server.admin_lock:
                     self.server.character_catalog = admin_database.update_star(
-                        self.server.db, payload["rarity_id"], payload["star_level"], payload["expected"])
+                        self.server.db, payload["star_id"], payload["star_level"], payload["expected"])
                 result = {"updated": 1}
-            elif self.path == "/admin/api/star-delete" and set(payload) == {"rarity_id", "expected"}:
+            elif self.path == "/admin/api/star-delete" and set(payload) == {"star_id", "expected"}:
                 with self.server.admin_lock:
                     self.server.character_catalog = admin_database.delete_star(
-                        self.server.db, payload["rarity_id"], payload["expected"])
+                        self.server.db, payload["star_id"], payload["expected"])
                 result = {"deleted": 1}
             elif self.path == "/admin/api/skills" and set(payload) == {"id", "kind", "name", "description", "expected"}:
                 with self.server.admin_lock:
