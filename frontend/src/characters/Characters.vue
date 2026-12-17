@@ -295,7 +295,7 @@ function deleted(characterId) {
         :class="{active: listTab === 'batch'}" role="tabpanel" aria-labelledby="list-tab-batch">
         <fieldset class="panel-card batch-panel">
           <legend>批量修改已勾选武将</legend>
-          <p class="small text-body-secondary">已勾选 {{ selected.size }} 个武将。请在“武将列表”标签页勾选，再在此设置字段并确认；切换标签不会丢失未保存的修改。</p>
+          <p class="small text-body-secondary">已勾选 {{ selected.size }} 个武将。请在“武将列表”标签页勾选，再在此设置字段并确认。</p>
           <div class="row g-3">
             <div class="col-12 col-md-6">
               <fieldset class="batch-attribute">
