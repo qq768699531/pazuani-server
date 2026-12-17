@@ -31,7 +31,6 @@ _HEADER_OFFSET = 0x29A6E8
 _MAX_BUNDLE = 16 * 1024 * 1024
 _ATLAS_HASH = "fcba7ed4b8880209fa7cc351d5316d59c903e1fbd2fb17704a9d9955453a55e6"
 _PREFAB_HASH = "e92b7d296dde170e41118c03e249db22d527780530668fc04262ded7dbcef0cd"
-_ASSETS = Path(__file__).parent / "assets"
 _SPRITE = re.compile(
     r"(?m)^  - name: icon_puzzle(0[1-9]|1[0-9]|20)\r?\n"
     r"    outer:\r?\n      serializedVersion: 2\r?\n"
@@ -60,14 +59,14 @@ def metadata_path(runtime, resource_root):
 
 
 def atlas_root(runtime, resource_root):
+    del resource_root
     configured = Path(runtime) / "preview-unity-assets-root.txt"
     if configured.exists():
         value = configured.read_text(encoding="utf-8").strip()
         if not value:
             raise ValueError("preview Unity assets root is empty")
         return Path(value)
-    del resource_root
-    return _ASSETS
+    return Path(runtime) / "resource"
 
 
 def _header(path, size, modified_ns):

@@ -73,7 +73,7 @@ cd ..
 
 技能页仅对 `em_geo` 为 1–20 的必杀展示对应类型图标（属性 0 示例），普通技能没有已确认的图标映射。
 
-必杀图标与角色 bundle 是不同素材：仍需单独提供已核验的 `GameObject\UI_common_2.prefab` 和 `Texture2D\UI_common_2.png`，默认位于 `backend\admin\assets`，或通过 `runtime\preview-unity-assets-root.txt` 指定所在 Unity Assets 根目录。类型 0–19 使用已核验的图集矩形并按角色属性乘色；无法确认已有资源目录中有可替代的图集。预览依赖包含在 `backend\requirements.txt`。
+必杀图标与角色 bundle 是不同素材：仍需单独提供已核验的 `runtime\resource\GameObject\UI_common_2.prefab` 和 `runtime\resource\Texture2D\UI_common_2.png`，后台固定从部署根下 `runtime\resource` 读取，无需额外配置；旧的 `runtime\preview-unity-assets-root.txt` 仅保留作显式覆盖，不需要创建。类型 0–19 使用已核验的图集矩形并按角色属性乘色；无法确认已有资源目录中有可替代的图集。预览依赖包含在 `backend\requirements.txt`。
 
 先启动模拟器或通过 USB 连接设备，在运行服务器的电脑上执行 `adb devices`，确认目标设备状态为 `device` 并记下序列号。然后执行 `adb -s <设备序列号> reverse tcp:53164 tcp:53184`（将尖括号及其中的文字替换为实际序列号），把设备端的 `53164` 转到服务器端的 `53184`。命令报错时按错误信息检查设备授权及连接；执行 `adb -s <设备序列号> reverse --list` 检查是否列出该转发，设备断开重连后重新检查并在缺失时重设。服务不会执行 ADB 或修改转发，也无法确认设备或转发状态。
 

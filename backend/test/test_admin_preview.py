@@ -115,9 +115,55 @@ class PreviewTests(unittest.TestCase):
 
     def test_default_metadata_path_is_inside_runtime(self):
         root = Path(self.directory.name)
-        with mock.patch.object(admin_preview, "_ASSETS", root):
-            self.assertEqual(admin_preview.metadata_path(root, None), root / "preview-global-metadata.dat")
-            self.assertEqual(admin_preview.atlas_root(root, None), root)
+        self.assertEqual(admin_preview.metadata_path(root, None), root / "preview-global-metadata.dat")
+        self.assertEqual(admin_preview.atlas_root(root, None), root / "resource")
+
+    def test_atlas_root_defaults_to_runtime_resource_and_keeps_explicit_override(self):
+        root = Path(self.directory.name).resolve()
+        self.assertEqual(admin_preview.atlas_root(root, None), root / "resource")
+        self.assertEqual(admin_preview.atlas_root(root, root / "elsewhere"), root / "resource")
+        override = root / "preview-unity-assets-root.txt"
+        override.write_text("custom-root\n", encoding="utf-8")
+        self.assertEqual(admin_preview.atlas_root(root, root / "resource"), Path("custom-root"))
+        override.write_text("  \n", encoding="utf-8")
+        with self.assertRaisesRegex(ValueError, "empty"):
+            admin_preview.atlas_root(root, root / "resource")
+
+    def test_default_atlas_root_reports_missing_atlas(self):
+        root = Path(self.directory.name)
+        (root / "resource").mkdir()
+        with self.assertRaisesRegex(admin_preview.PreviewError, "atlas_missing"):
+            admin_preview.special_icon(admin_preview.atlas_root(root, None), 0, 0)
+
+    def test_explicit_override_can_select_reviewed_atlas(self):
+        root = Path(self.directory.name).resolve()
+        prefab = root / "GameObject" / "UI_common_2.prefab"
+        atlas = root / "Texture2D" / "UI_common_2.png"
+        prefab.parent.mkdir()
+        atlas.parent.mkdir()
+        prefab.write_bytes(b"bad")
+        atlas.write_bytes(b"bad")
+        (root / "preview-unity-assets-root.txt").write_text(str(root), encoding="utf-8")
+        with self.assertRaisesRegex(admin_preview.PreviewError, "atlas_invalid"):
+            admin_preview.special_icon(admin_preview.atlas_root(root, None), 0, 0)
+
+    def test_special_icon_rejects_atlas_source_escaping_root(self):
+        root = Path(self.directory.name).resolve()
+        prefab = root / "GameObject" / "UI_common_2.prefab"
+        atlas = root / "Texture2D" / "UI_common_2.png"
+        prefab.parent.mkdir()
+        atlas.parent.mkdir()
+        prefab.write_bytes(b"bad")
+        atlas.write_bytes(b"bad")
+        outside = root.parent / "outside-atlas.png"
+        original_resolve = Path.resolve
+
+        def resolve(path, *args, **kwargs):
+            return outside if path == atlas else original_resolve(path, *args, **kwargs)
+
+        with mock.patch.object(Path, "resolve", resolve):
+            with self.assertRaisesRegex(admin_preview.PreviewError, "atlas_missing"):
+                admin_preview.special_icon(root, 0, 0)
 
     def test_paired_metadata_without_copy_and_explicit_override(self):
         root = Path(self.directory.name).resolve() / "runtime"
