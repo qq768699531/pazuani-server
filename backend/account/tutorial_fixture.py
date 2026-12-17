@@ -24,6 +24,7 @@ def build_tutorial_composition(character_id):
 
 
 def build_tutorial_level_data():
+    # Original client protocol keys for the local star level-up table.
     return {
         "rarity": [{
             "rarity_id": 0,

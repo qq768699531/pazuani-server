@@ -33,9 +33,9 @@ const shown = (wrapper, selector) =>
 it("saves all twenty special types and other edited fields, then reloads them", async () => {
   vi.useFakeTimers();
   const state = {
-    id: 1, model_id: 1, name: "Original", rarity: 1, star_level: 1, revision: "r0",
+    id: 1, model_id: 1, name: "Original", star_id: 1, star_level: 1, revision: "r0",
     attribute: 0, collection_no: 1, collection_visible: true,
-    stars: [{rarity_id: 1, star_level: 1}, {rarity_id: 2, star_level: 2}],
+    stars: [{star_id: 1, star_level: 1}, {star_id: 2, star_level: 2}],
     skill_ids: {em_cnat: 2000, em_cnat2: 2000, em_cnat3: 2000, em_cnat4: 2000},
     skill_choices: [{id: 2000, name: "A", type_index: 55, selectable: true},
       {id: 2001, name: "B", type_index: 56, selectable: true}],
@@ -48,7 +48,7 @@ it("saves all twenty special types and other edited fields, then reloads them", 
     const change = JSON.parse(options.body).changes[0];
     writes.push(change);
     if (change.expected !== state.revision) return {ok: false, json: async () => ({error: "conflict"})};
-    for (const key of ["name", "attribute", "rarity", "collection_no", "collection_visible"]) if (key in change) state[key] = change[key];
+    for (const key of ["name", "attribute", "star_id", "collection_no", "collection_visible"]) if (key in change) state[key] = change[key];
     for (let i = 1; i <= 4; i++) if (`skill_${i}` in change) state.skill_ids[["em_cnat", "em_cnat2", "em_cnat3", "em_cnat4"][i - 1]] = change[`skill_${i}`];
     Object.assign(state.special, change.special);
     state.revision = `r${writes.length}`;
@@ -90,9 +90,9 @@ it("saves all twenty special types and other edited fields, then reloads them", 
 
 function tabbedState() {
   return {
-    id: 1, model_id: 1, name: "Original", rarity: 1, star_level: 1, revision: "r0",
+    id: 1, model_id: 1, name: "Original", star_id: 1, star_level: 1, revision: "r0",
     attribute: 0, collection_no: 1, collection_visible: true,
-    stars: [{rarity_id: 1, star_level: 1}],
+    stars: [{star_id: 1, star_level: 1}],
     skill_ids: {em_cnat: 2000, em_cnat2: 2000, em_cnat3: 2000, em_cnat4: 2000},
     skill_choices: [{id: 2000, name: "A", type_index: 55, selectable: true}],
     special_types: [0, 1],

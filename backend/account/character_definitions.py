@@ -1,4 +1,4 @@
-"""Explicit character, skill, effect, rarity and collection definitions."""
+"""Explicit character, skill, effect, star and collection definitions."""
 
 import copy
 import logging
@@ -9,6 +9,8 @@ import skill_definitions
 
 
 DEFAULT_CATALOG = definition_database.DEFAULT_PATH
+# `rarity_id` is the original client protocol field name for the character's
+# star definition ID; the internal catalog keeps it inside the protocol `param`.
 PARAM_IDENTIFIERS = frozenset((
     "em_id", "rarity_id", "named", "model_id", "em_attribute", "em_race", "em_crest",
     "em_darumadroprateid", "em_itemdroprateid", "em_shadow", "atk_effect", "book_no", "em_maxlv",
@@ -84,21 +86,21 @@ def parse(rows, parameters, skills, effects, stars, collections, indexes=None):
     type_indexes = skill_definitions.type_indexes(indexes)
     characters = _index(rows, "id", "character")
     parameters = _index(parameters, "id", "character parameters")
-    stars = _index(stars, "rarity_id", "rarity")
+    stars = _index(stars, "star_id", "star")
     collections = _index(collections, "id", "collection")
     if set(characters) != set(parameters) or set(characters) != set(collections):
         raise ValueError("incomplete character definition associations")
     catalog, numbers = {}, set()
     for row in characters.values():
-        if (set(row) != {"id", "name", "model_id", "rarity", "awake_model_id"}
-                or any(not _integer(row[key]) for key in ("id", "model_id", "rarity", "awake_model_id"))
+        if (set(row) != {"id", "name", "model_id", "star_id", "awake_model_id"}
+                or any(not _integer(row[key]) for key in ("id", "model_id", "star_id", "awake_model_id"))
                 or not isinstance(row["name"], str) or not row["name"].strip()
-                or row["rarity"] not in stars):
+                or row["star_id"] not in stars):
             raise ValueError("invalid character definition")
-        rarity = stars[row["rarity"]]
-        if (set(rarity) != {"rarity_id", "star_level"} or not _integer(rarity["star_level"])
-                or rarity["star_level"] == 0):
-            raise ValueError("invalid character rarity")
+        star = stars[row["star_id"]]
+        if (set(star) != {"star_id", "star_level"} or not _integer(star["star_level"])
+                or star["star_level"] == 0):
+            raise ValueError("invalid character star definition")
         character_parameters = parameters[row["id"]]
         if (set(character_parameters) not in ({"id", "param", "skill_ids", "awake_param"},
                                               {"id", "param", "skill_ids", "awake_param", "special_override"})
@@ -136,7 +138,7 @@ def parse(rows, parameters, skills, effects, stars, collections, indexes=None):
             param["em_spat"] = {**param["em_spat"], **override}
         param = _parameters(param)
         if (param["em_id"] != row["id"] or param["model_id"] != row["model_id"]
-                or param["rarity_id"] != row["rarity"] or param["em_name"] != row["name"]):
+                or param["rarity_id"] != row["star_id"] or param["em_name"] != row["name"]):
             raise ValueError("conflicting character definition")
         collection = collections[row["id"]]
         if (set(collection) not in ({"id", "collection_no"}, {"id", "collection_no", "visible"})
@@ -155,7 +157,7 @@ def parse(rows, parameters, skills, effects, stars, collections, indexes=None):
                               "collection_no": collection["collection_no"],
                               "collection_visible": collection.get("visible", True),
                               "awake_param": dict(awake),
-                              "star_level": rarity["star_level"]}
+                              "star_level": star["star_level"]}
         numbers.add(collection["collection_no"])
     return catalog
 

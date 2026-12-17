@@ -27,7 +27,7 @@ function listResponse(rows, path) {
   const search = url.searchParams.get("search") || "";
   const page = Number(url.searchParams.get("page") || "1");
   const matched = rows.filter(row => !search ||
-    String(row.rarity_id) === search || String(row.star_level) === search);
+    String(row.star_id) === search || String(row.star_level) === search);
   const pageSize = 50;
   return {
     stars: matched.slice((page - 1) * pageSize, page * pageSize),
@@ -37,13 +37,13 @@ function listResponse(rows, path) {
 
 it("lists, searches, pages and reads a star definition through the backend", async () => {
   const rows = Array.from({ length: 55 }, (_, index) => ({
-    rarity_id: index + 1, star_level: index + 1,
+    star_id: index + 1, star_level: index + 1,
   }));
   const requests = [];
   vi.stubGlobal("fetch", vi.fn(async path => {
     requests.push(path);
     const detail = path.match(/^\/admin\/api\/stars\/(\d+)$/);
-    if (detail) return { ok: true, json: async () => rows.find(row => row.rarity_id === Number(detail[1])) };
+    if (detail) return { ok: true, json: async () => rows.find(row => row.star_id === Number(detail[1])) };
     return { ok: true, json: async () => listResponse(rows, path) };
   }));
   const admin = createAdmin(() => {});
@@ -53,7 +53,8 @@ it("lists, searches, pages and reads a star definition through the backend", asy
   expect(wrapper.findAll(".star-definition")).toHaveLength(50);
   expect(wrapper.text()).toContain("共 55 条星级定义");
   expect(wrapper.text()).toContain("第 1 / 2 页");
-  expect(wrapper.find(".star-definition").text()).toContain("稀有度 1");
+  expect(wrapper.text()).not.toContain("稀有度");
+  expect(wrapper.find(".star-definition").text()).toContain("星级 ID 1");
   expect(wrapper.find(".star-definition").text()).toContain("当前已保存：1 星");
 
   await wrapper.findAll("button").find(button => button.text() === "下一页").trigger("click");
@@ -67,7 +68,7 @@ it("lists, searches, pages and reads a star definition through the backend", asy
   await flushPromises();
   expect(requests.at(-1)).toBe(`/admin/api/stars?search=42&page=1`);
   expect(wrapper.findAll(".star-definition")).toHaveLength(1);
-  expect(wrapper.find(".star-definition").text()).toContain("稀有度 42");
+  expect(wrapper.find(".star-definition").text()).toContain("星级 ID 42");
 
   await wrapper.find("#star-search").setValue("不存在");
   await wrapper.find('form[role="search"]').trigger("submit");
@@ -80,13 +81,13 @@ it("lists, searches, pages and reads a star definition through the backend", asy
   await wrapper.find(".star-definition button").trigger("click");
   await flushPromises();
   expect(requests.at(-1)).toBe("/admin/api/stars/1");
-  expect(admin.status.value).toContain("已读取稀有度 1 的最新星级定义");
+  expect(admin.status.value).toContain("已读取星级 ID 1 的最新星级定义");
   wrapper.unmount();
 });
 
 it("keeps failed autosave edits and conflicts until an explicit reload", async () => {
   vi.useFakeTimers();
-  const rows = [{ rarity_id: 1, star_level: 1 }, { rarity_id: 2, star_level: 2 }];
+  const rows = [{ star_id: 1, star_level: 1 }, { star_id: 2, star_level: 2 }];
   const writes = [];
   let fail = true;
   vi.stubGlobal("confirm", vi.fn().mockReturnValue(true));
@@ -100,7 +101,7 @@ it("keeps failed autosave edits and conflicts until an explicit reload", async (
     }
     const detail = path.match(/^\/admin\/api\/stars\/(\d+)$/);
     if (detail) {
-      const row = rows.find(item => item.rarity_id === Number(detail[1]));
+      const row = rows.find(item => item.star_id === Number(detail[1]));
       return { ok: true, json: async () => fail ? { ...row, star_level: 5 } : { ...row } };
     }
     return { ok: true, json: async () => listResponse(rows, path) };
@@ -116,8 +117,8 @@ it("keeps failed autosave edits and conflicts until an explicit reload", async (
   await first().find('input[type="checkbox"]').setValue(true);
   await vi.advanceTimersByTimeAsync(5000);
   await flushPromises();
-  expect(writes).toEqual([{ path: "/admin/api/stars", payload: { rarity_id: 1, star_level: 4, expected: 1 } }]);
-  expect(admin.status.value).toContain("保存失败：稀有度 1：star definition changed since it was loaded");
+  expect(writes).toEqual([{ path: "/admin/api/stars", payload: { star_id: 1, star_level: 4, expected: 1 } }]);
+  expect(admin.status.value).toContain("保存失败：星级 ID 1：star definition changed since it was loaded");
   expect(first().find('input[type="number"]').element.value).toBe("4");
   expect(first().find('input[type="checkbox"]').element.checked).toBe(true);
   expect(first().text()).toContain("有未保存修改");
@@ -135,22 +136,22 @@ it("keeps failed autosave edits and conflicts until an explicit reload", async (
   await first().find('input[type="checkbox"]').setValue(true);
   await vi.advanceTimersByTimeAsync(5000);
   await flushPromises();
-  expect(writes[1]).toEqual({ path: "/admin/api/stars", payload: { rarity_id: 1, star_level: 6, expected: 5 } });
+  expect(writes[1]).toEqual({ path: "/admin/api/stars", payload: { star_id: 1, star_level: 6, expected: 5 } });
   expect(first().find('input[type="number"]').element.value).toBe("6");
   expect(first().text()).toContain("当前已保存：6 星");
   wrapper.unmount();
 });
 
 it("creates and deletes only after explicit confirmation", async () => {
-  const rows = [{ rarity_id: 1, star_level: 1 }];
+  const rows = [{ star_id: 1, star_level: 1 }];
   const writes = [];
   vi.stubGlobal("confirm", vi.fn().mockReturnValue(true));
   vi.stubGlobal("fetch", vi.fn(async (path, options) => {
     if (options) {
       const payload = JSON.parse(options.body);
       writes.push({ path, payload });
-      if (path.endsWith("star-delete")) rows.splice(0, rows.length, ...rows.filter(row => row.rarity_id !== payload.rarity_id));
-      else rows.push({ rarity_id: payload.rarity_id, star_level: payload.star_level });
+      if (path.endsWith("star-delete")) rows.splice(0, rows.length, ...rows.filter(row => row.star_id !== payload.star_id));
+      else rows.push({ star_id: payload.star_id, star_level: payload.star_level });
       return { ok: true, json: async () => ({}) };
     }
     return { ok: true, json: async () => listResponse(rows, path) };
@@ -164,14 +165,14 @@ it("creates and deletes only after explicit confirmation", async () => {
   expect(writes).toHaveLength(0);
   await create.trigger("submit");
   await flushPromises();
-  expect(writes[0]).toEqual({ path: "/admin/api/stars", payload: { rarity_id: 99, star_level: 3, expected: null } });
-  expect(wrapper.text()).toContain("稀有度 99");
+  expect(writes[0]).toEqual({ path: "/admin/api/stars", payload: { star_id: 99, star_level: 3, expected: null } });
+  expect(wrapper.text()).toContain("星级 ID 99");
 
-  const card = wrapper.findAll(".star-definition").find(item => item.text().includes("稀有度 99"));
+  const card = wrapper.findAll(".star-definition").find(item => item.text().includes("星级 ID 99"));
   await card.findAll("button").find(button => button.text() === "删除").trigger("click");
   await flushPromises();
-  expect(writes[1]).toEqual({ path: "/admin/api/star-delete", payload: { rarity_id: 99, expected: 3 } });
+  expect(writes[1]).toEqual({ path: "/admin/api/star-delete", payload: { star_id: 99, expected: 3 } });
   expect(confirm).toHaveBeenCalledTimes(2);
-  expect(wrapper.text()).not.toContain("稀有度 99");
+  expect(wrapper.text()).not.toContain("星级 ID 99");
   wrapper.unmount();
 });

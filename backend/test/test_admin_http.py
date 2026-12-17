@@ -138,32 +138,34 @@ class AdminHttpTests(unittest.TestCase):
         origin = "http://192.168.1.2:53184"
         def post(path, payload):
             return self.request("POST", path, json.dumps(payload).encode(), origin=origin)[0]
-        self.assertEqual(post("/admin/api/stars", {"rarity_id": 99999, "star_level": 3, "expected": None}), 200)
-        self.assertEqual(post("/admin/api/star-delete", {"rarity_id": 99999, "expected": 4}), 400)
-        self.assertEqual(post("/admin/api/star-delete", {"rarity_id": 99999, "expected": 3}), 400)
+        self.assertEqual(post("/admin/api/stars", {"star_id": 99999, "star_level": 3, "expected": None}), 200)
+        self.assertEqual(post("/admin/api/star-delete", {"star_id": 99999, "expected": 4}), 400)
+        self.assertEqual(post("/admin/api/star-delete", {"star_id": 99999, "expected": 3}), 400)
         database.player.delete_save(self.server.db, "player-1")
         database.player.delete_save(self.server.db, "player-2")
-        self.assertEqual(post("/admin/api/star-delete", {"rarity_id": 99999, "expected": 3}), 200)
-        self.assertEqual(post("/admin/api/star-delete", {"rarity_id": 99999, "expected": 3}), 404)
+        self.assertEqual(post("/admin/api/star-delete", {"star_id": 99999, "expected": 3}), 200)
+        self.assertEqual(post("/admin/api/star-delete", {"star_id": 99999, "expected": 3}), 404)
 
     def test_star_listing_search_detail_and_pagination(self):
         origin = "http://192.168.1.2:53184"
         post = lambda path, payload: self.request(
             "POST", path, json.dumps(payload).encode(), origin=origin)[0]
-        self.assertEqual(post("/admin/api/stars", {"rarity_id": 99999, "star_level": 7, "expected": None}), 200)
+        self.assertEqual(post("/admin/api/stars", {"star_id": 99999, "star_level": 7, "expected": None}), 200)
+        self.assertEqual(post("/admin/api/stars", {"rarity_id": 99998, "star_level": 7, "expected": None}), 400)
+        self.assertEqual(post("/admin/api/star-delete", {"rarity_id": 99999, "expected": 7}), 400)
         code, raw, _ = self.request("GET", "/admin/api/stars")
         self.assertEqual(code, 200)
-        self.assertIn({"rarity_id": 99999, "star_level": 7}, json.loads(raw)["stars"])
+        self.assertIn({"star_id": 99999, "star_level": 7}, json.loads(raw)["stars"])
         code, raw, _ = self.request("GET", "/admin/api/stars?search=99999&page=1")
         self.assertEqual(code, 200)
         page = json.loads(raw)
         self.assertEqual(page, {"total": 1, "page": 1, "page_size": 50,
-                                "stars": [{"rarity_id": 99999, "star_level": 7}]})
+                                "stars": [{"star_id": 99999, "star_level": 7}]})
         code, raw, _ = self.request("GET", "/admin/api/stars?search=7&page=1")
         self.assertEqual(code, 200)
-        self.assertIn({"rarity_id": 99999, "star_level": 7}, json.loads(raw)["stars"])
+        self.assertIn({"star_id": 99999, "star_level": 7}, json.loads(raw)["stars"])
         code, raw, _ = self.request("GET", "/admin/api/stars/99999")
-        self.assertEqual((code, json.loads(raw)), (200, {"rarity_id": 99999, "star_level": 7}))
+        self.assertEqual((code, json.loads(raw)), (200, {"star_id": 99999, "star_level": 7}))
         self.assertEqual(self.request("GET", "/admin/api/stars/99998")[0], 404)
         for path in ("/admin/api/stars?bad=1", "/admin/api/stars?page=0",
                      "/admin/api/stars?page=x", "/admin/api/stars?search=a&search=b",
@@ -409,9 +411,11 @@ class AdminHttpTests(unittest.TestCase):
         def post(path, payload):
             return self.request("POST", path, json.dumps(payload).encode(), origin=origin)[0]
         detail = json.loads(self.request("GET", "/admin/api/characters/1")[1])
-        self.assertEqual(post("/admin/api/stars", {"rarity_id": 7, "star_level": 3, "expected": None}), 200)
+        self.assertEqual(post("/admin/api/stars", {"star_id": 7, "star_level": 3, "expected": None}), 200)
         self.assertEqual(post("/admin/api/characters", {"changes": [
-            {"id": 1, "rarity": 7, "expected": detail["revision"]}]}), 200)
+            {"id": 1, "rarity": 7, "expected": detail["revision"]}]}), 400)
+        self.assertEqual(post("/admin/api/characters", {"changes": [
+            {"id": 1, "star_id": 7, "expected": detail["revision"]}]}), 200)
         self.assertEqual(self.server.character_catalog[1]["star_level"], 3)
         self.assertEqual(post("/admin/api/characters", {"changes": [
             {"id": 1, "name": "stale", "expected": detail["revision"]}]}), 400)

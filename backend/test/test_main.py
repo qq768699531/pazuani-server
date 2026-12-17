@@ -285,7 +285,7 @@ class MainServerTests(unittest.TestCase):
                         self.assertEqual(json.loads(decoded.split("\n", 2)[2]), {
                             "nameList": [row["name"] for row in rows],
                             "modelIdList": [3, 1, 2, 3],
-                            "rarityList": [row["rarity"] for row in rows],
+                            "rarityList": [row["star_id"] for row in rows],
                         })
                         self.assertNotIn(32000, server.character_catalog)
                         for identifiers, expected in (
@@ -295,8 +295,8 @@ class MainServerTests(unittest.TestCase):
                                     "nameList": [server.character_catalog[3]["name"], "Character 1",
                                                  server.character_catalog[1]["name"], "Character 1"],
                                     "modelIdList": [3, 1, 1, 1],
-                                    "rarityList": [server.character_catalog[3]["rarity"], 0,
-                                                   server.character_catalog[1]["rarity"], 0]})):
+                                    "rarityList": [server.character_catalog[3]["star_id"], 0,
+                                                   server.character_catalog[1]["star_id"], 0]})):
                             result = self.signed_request(server, service.CHARACTER_LIST_PATH, {
                                 **query, "chara_id_list": json.dumps(identifiers)})
                             result.respond.assert_not_called()

@@ -195,12 +195,12 @@ def load_story_character(catalog_path=character_definitions.DEFAULT_CATALOG):
     if len(rows) != 1:
         raise ValueError("invalid story character definition")
     row = rows[0]
-    if (not isinstance(row, dict) or set(row) != {"id", "name", "model_id", "rarity"}
+    if (not isinstance(row, dict) or set(row) != {"id", "name", "model_id", "star_id"}
             or type(row["id"]) is not int or row["id"] != 32000
             or not isinstance(row["name"], str) or not row["name"].strip()
             or type(row["model_id"]) is not int
             or not definition_database.has_model(catalog_path, row["model_id"])
-            or type(row["rarity"]) is not int or not 0 <= row["rarity"] < 2 ** 31):
+            or type(row["star_id"]) is not int or not 0 <= row["star_id"] < 2 ** 31):
         raise ValueError("invalid story character definition")
     return {row["id"]: row}
 
@@ -230,7 +230,8 @@ def character_list(payload, catalog, allow_sample_defaults=False, story_characte
     return {
         "nameList": [row["name"] for row in rows],
         "modelIdList": [row["model_id"] for row in rows],
-        "rarityList": [row["rarity"] for row in rows],
+        # Original client protocol key; values are star definition IDs.
+        "rarityList": [row["star_id"] for row in rows],
     }
 
 

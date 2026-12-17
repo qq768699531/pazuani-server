@@ -272,7 +272,7 @@ class AdminDatabaseTests(unittest.TestCase):
             admin_database.delete_star(self.path, 99999, 4)
         detail = admin_database.character_detail(self.path, 1)
         with self.assertRaisesRegex(ValueError, "referenced"):
-            admin_database.delete_star(self.path, detail["rarity"], detail["star_level"])
+            admin_database.delete_star(self.path, detail["star_id"], detail["star_level"])
         database.player.create_save(self.path, "player", 1)
         catalog = character_definitions.load(self.path)
         character_inventory.initialize_starter_inventory(
@@ -281,7 +281,7 @@ class AdminDatabaseTests(unittest.TestCase):
             admin_database.delete_star(self.path, 99999, 3)
         database.player.delete_save(self.path, "player")
         admin_database.delete_star(self.path, 99999, 3)
-        self.assertNotIn(99999, {row["rarity_id"] for row in admin_database.stars(self.path)})
+        self.assertNotIn(99999, {row["star_id"] for row in admin_database.stars(self.path)})
 
     def test_star_listing_search_detail_and_pagination(self):
         initial = admin_database.stars(self.path)
@@ -291,19 +291,19 @@ class AdminDatabaseTests(unittest.TestCase):
         self.assertEqual(first["page_size"], 50)
         self.assertEqual(first["total"], len(initial) + 55)
         self.assertEqual(len(first["stars"]), 50)
-        self.assertEqual(first["stars"], sorted(first["stars"], key=lambda row: row["rarity_id"]))
+        self.assertEqual(first["stars"], sorted(first["stars"], key=lambda row: row["star_id"]))
         second = admin_database.list_stars(self.path, "", 2)
         self.assertEqual(len(second["stars"]), first["total"] - 50)
         self.assertEqual(
-            [row["rarity_id"] for row in first["stars"] + second["stars"]],
-            sorted([row["rarity_id"] for row in initial] + [100000 + index for index in range(55)]))
+            [row["star_id"] for row in first["stars"] + second["stars"]],
+            sorted([row["star_id"] for row in initial] + [100000 + index for index in range(55)]))
         self.assertEqual(admin_database.list_stars(self.path, "100042", 1)["stars"],
-                         [{"rarity_id": 100042, "star_level": 200042}])
+                         [{"star_id": 100042, "star_level": 200042}])
         self.assertEqual(admin_database.list_stars(self.path, "200042", 1)["stars"],
-                         [{"rarity_id": 100042, "star_level": 200042}])
+                         [{"star_id": 100042, "star_level": 200042}])
         self.assertEqual(admin_database.list_stars(self.path, "999999", 1)["total"], 0)
         self.assertEqual(admin_database.star_definition(self.path, 100042),
-                         {"rarity_id": 100042, "star_level": 200042})
+                         {"star_id": 100042, "star_level": 200042})
         with self.assertRaises(LookupError):
             admin_database.star_definition(self.path, 999999)
         for invalid in (-1, 2 ** 31, "100042", True):

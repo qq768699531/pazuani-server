@@ -12,9 +12,9 @@ from database.paths import DatabasePaths
 from database import definition_fields as fields
 
 
-DEFAULT_PATH = Path(__file__).with_name("definition_bootstrap_v5.sqlite")
+DEFAULT_PATH = Path(__file__).with_name("definition_bootstrap_v6.sqlite")
 APPLICATION_ID = 1348092994
-SCHEMA_VERSION = 5
+SCHEMA_VERSION = 6
 
 
 def _statements():
@@ -115,7 +115,7 @@ def read_skill_library(path):
 
 def read_connection(db):
     rows = db.execute(_SQL["select_characters"]).fetchall()
-    characters = [dict(zip(("id", "name", "model_id", "rarity", "awake_model_id"), row[:5]))
+    characters = [dict(zip(("id", "name", "model_id", "star_id", "awake_model_id"), row[:5]))
                   for row in rows]
     collections = [{"id": row[0], "collection_no": row[5], "visible": bool(row[6])} for row in rows]
     parameters = []
@@ -143,7 +143,7 @@ def read_connection(db):
                 ("em_geo", "em_spattribute", "em_spaticonid", "em_spateffectid"), row[1:])
             if value is not None}
     skills, effects, indexes = _read_libraries(db)
-    stars = [{"rarity_id": row[0], "star_level": row[1]}
+    stars = [{"star_id": row[0], "star_level": row[1]}
              for row in db.execute(_SQL["select_stars"])]
     return (characters, parameters, skills, effects, stars, collections), indexes
 
@@ -161,16 +161,16 @@ def has_model(path, model_id):
 
 def read_story_characters(path):
     with closing(_connect_readonly(path)) as db:
-        return [dict(zip(("id", "name", "model_id", "rarity"), row))
+        return [dict(zip(("id", "name", "model_id", "star_id"), row))
                 for row in db.execute(_SQL["select_story_characters"])]
 
 
 def save_story_character(path, row):
-    if (not isinstance(row, dict) or set(row) != {"id", "name", "model_id", "rarity"}
+    if (not isinstance(row, dict) or set(row) != {"id", "name", "model_id", "star_id"}
             or type(row["id"]) is not int or row["id"] != 32000
             or not isinstance(row["name"], str) or not row["name"].strip()
             or type(row["model_id"]) is not int
-            or type(row["rarity"]) is not int or not 0 <= row["rarity"] < 2 ** 31):
+            or type(row["star_id"]) is not int or not 0 <= row["star_id"] < 2 ** 31):
         raise ValueError("invalid story character definition")
     with closing(sqlite3.connect(_uri(path, "rw"), uri=True)) as db:
         db.execute(_SQL["begin_write"])
@@ -178,7 +178,7 @@ def save_story_character(path, row):
             if db.execute(_SQL["has_model"], (row["model_id"],)).fetchone() is None:
                 raise ValueError("invalid story character definition")
             db.execute(_SQL["upsert_story_character"],
-                       (row["id"], row["name"], row["model_id"], row["rarity"]))
+                       (row["id"], row["name"], row["model_id"], row["star_id"]))
 
 
 def read_tutorials(path):
@@ -445,7 +445,7 @@ def create(path, records, indexes):
                 db.execute(_SQL["create_" + name])
             db.execute(_SQL["initialize_gacha_config_default"])
             db.executemany(_SQL["insert_character"], (
-                (r["id"], r["name"], r["model_id"], r["rarity"], r["awake_model_id"],
+                (r["id"], r["name"], r["model_id"], r["star_id"], r["awake_model_id"],
                  collection[r["id"]]["collection_no"], int(collection[r["id"]].get("visible", True)))
                 for r in characters))
             db.executemany(_SQL["insert_parameter"], (
@@ -466,4 +466,4 @@ def create(path, records, indexes):
                         fields.SKILL if kind == "skill" else fields.SPECIAL, r["param"]))
                     for r in effects if r["kind"] == kind))
                 db.executemany(_SQL["insert_" + kind + "_type"], ((i,) for i in indexes[kind]))
-            db.executemany(_SQL["insert_star"], ((r["rarity_id"], r["star_level"]) for r in stars))
+            db.executemany(_SQL["insert_star"], ((r["star_id"], r["star_level"]) for r in stars))

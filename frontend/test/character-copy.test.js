@@ -7,9 +7,9 @@ afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals(); });
 
 it("copies a saved character only on explicit confirmation", async () => {
   vi.useFakeTimers();
-  const source = {id: 1, name: "Original", model_id: 1, rarity: 1, star_level: 1,
+  const source = {id: 1, name: "Original", model_id: 1, star_id: 1, star_level: 1,
     revision: "r", copy_revision: "copy", attribute: 0, collection_no: 1, collection_visible: true,
-    stars: [{rarity_id: 1, star_level: 1}], skill_ids: {em_cnat: 2, em_cnat2: 2, em_cnat3: 2, em_cnat4: 2},
+    stars: [{star_id: 1, star_level: 1}], skill_ids: {em_cnat: 2, em_cnat2: 2, em_cnat3: 2, em_cnat4: 2},
     skill_choices: [], special_types: [], special: {em_geo: 0, em_spatname: "Special",
       em_spattribute: 0, em_spaticonid: 0, em_spateffectid: 0}};
   const writes = [];
@@ -33,7 +33,7 @@ it("copies a saved character only on explicit confirmation", async () => {
 });
 
 it("requires confirmation to delete and surfaces server refusal", async () => {
-  const source = {id: 1, name: "Original", model_id: 1, rarity: 1, star_level: 1,
+  const source = {id: 1, name: "Original", model_id: 1, star_id: 1, star_level: 1,
     revision: "r", copy_revision: "copy", attribute: 0, collection_no: 1, collection_visible: true,
     stars: [], skill_ids: {em_cnat: 2, em_cnat2: 2, em_cnat3: 2, em_cnat4: 2},
     skill_choices: [], special_types: [], special: {em_geo: 0, em_spatname: "Special",

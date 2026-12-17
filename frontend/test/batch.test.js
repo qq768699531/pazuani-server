@@ -38,7 +38,7 @@ it("applies a confirmed batch only to selected character revisions", async () =>
 
 it("keeps batch edits isolated in its own list tab without losing them while switching tabs", async () => {
   vi.useFakeTimers();
-  const characters = [{id: 1, name: "C1", revision: "r1", star_level: 1, rarity: 0,
+  const characters = [{id: 1, name: "C1", revision: "r1", star_level: 1, star_id: 0,
     attribute: 0, collection_no: 1, collection_visible: true}];
   let payload;
   vi.stubGlobal("fetch", vi.fn(async (path, options) => {

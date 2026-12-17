@@ -9,7 +9,7 @@ it("pages ten characters at a time through backend pages and keeps search and em
   const requests = [];
   const all = Array.from({length: 23}, (_, index) => ({
     id: index + 1, name: `武将 ${index + 1}`, revision: `r${index + 1}`,
-    star_level: 3, rarity: 2, attribute: 0, collection_no: index + 1, collection_visible: true,
+    star_level: 3, star_id: 2, attribute: 0, collection_no: index + 1, collection_visible: true,
   }));
   vi.stubGlobal("fetch", vi.fn(async path => {
     requests.push(path);
@@ -33,7 +33,7 @@ it("pages ten characters at a time through backend pages and keeps search and em
   expect(wrapper.find(".character-card img").attributes("src")).toBe("/admin/api/characters/1/avatar");
   expect(wrapper.find(".character-card").text()).toContain("武将 1");
   expect(wrapper.find(".character-card").text()).toContain("3星");
-  expect(wrapper.find(".character-card").text()).toContain("稀有度 2");
+  expect(wrapper.find(".character-card").text()).not.toContain("稀有度");
 
   await wrapper.findAll("button").find(button => button.text() === "下一页").trigger("click");
   await flushPromises();
@@ -59,7 +59,7 @@ it("pages ten characters at a time through backend pages and keeps search and em
 function characterFixture() {
   return Array.from({length: 23}, (_, index) => ({
     id: index + 1, name: `武将 ${index + 1}`, revision: `r${index + 1}`,
-    star_level: 3, rarity: 2, attribute: 0, collection_no: index + 1, collection_visible: true,
+    star_level: 3, star_id: 2, attribute: 0, collection_no: index + 1, collection_visible: true,
   }));
 }
 

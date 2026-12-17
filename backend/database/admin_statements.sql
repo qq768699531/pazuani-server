@@ -7,11 +7,11 @@ SELECT DISTINCT model_id FROM characters WHERE model_id BETWEEN 1 AND 2147483647
 -- name: resource_specials
 SELECT type_index + 1 FROM special_types WHERE type_index BETWEEN 0 AND 19
 -- name: list_characters
-SELECT c.id, c.name, c.rarity, s.star_level, p.em_attribute,
+SELECT c.id, c.name, c.star_id, s.star_level, p.em_attribute,
        p.special_id, p.skill_1, p.skill_2, p.skill_3, p.skill_4,
        o.geo, o.attribute, o.icon_id, o.effect_id, c.collection_no, c.collection_visible
 FROM characters c JOIN character_parameters p ON p.id = c.id
-JOIN stars s ON s.rarity_id = c.rarity
+JOIN stars s ON s.star_id = c.star_id
 LEFT JOIN character_special_overrides o ON o.id = c.id
 WHERE (? = '' OR instr(lower(c.name), lower(?)) > 0 OR CAST(c.id AS TEXT) = ?)
 ORDER BY c.id LIMIT ? OFFSET ?
@@ -28,11 +28,11 @@ DELETE FROM character_grace_capabilities WHERE char_id=?
 -- name: grace_capability_conflict
 SELECT user_id, serial_no FROM character_instances WHERE char_id=?
 -- name: update_character_name
-UPDATE characters SET name = ?, rarity = ?, collection_no = ?, collection_visible = ? WHERE id = ?
+UPDATE characters SET name = ?, star_id = ?, collection_no = ?, collection_visible = ? WHERE id = ?
 -- name: temporary_collection_number
 UPDATE characters SET collection_no = ? WHERE id = ?
 -- name: update_character_parameters
-UPDATE character_parameters SET em_name = ?, em_attribute = ?, rarity_id = ?, skill_1 = ?, skill_2 = ?, skill_3 = ?, skill_4 = ? WHERE id = ?
+UPDATE character_parameters SET em_name = ?, em_attribute = ?, star_id = ?, skill_1 = ?, skill_2 = ?, skill_3 = ?, skill_4 = ? WHERE id = ?
 -- name: update_character_statistics
 UPDATE character_parameters SET em_hpmini=?, em_hpmax=?, em_atmini=?, em_atmax=?, em_remini=?, em_remax=?, em_maxlv=?, em_hprate=?, em_atrate=?, em_rerate=?, em_defrate=? WHERE id=?
 -- name: update_character_model
@@ -100,26 +100,26 @@ SELECT m.uid, m.subject, m.received_at, m.opened, r.money, r.anitama, r.claimed,
 FROM player_mail m LEFT JOIN mail_rewards r ON r.user_id = m.user_id AND r.uid = m.uid
 WHERE m.user_id = ? ORDER BY m.received_at DESC, m.uid DESC LIMIT 100
 -- name: update_star
-INSERT INTO stars (rarity_id, star_level) VALUES (?, ?)
-ON CONFLICT(rarity_id) DO UPDATE SET star_level = excluded.star_level
+INSERT INTO stars (star_id, star_level) VALUES (?, ?)
+ON CONFLICT(star_id) DO UPDATE SET star_level = excluded.star_level
 -- name: list_stars
-SELECT rarity_id, star_level FROM stars ORDER BY rarity_id
+SELECT star_id, star_level FROM stars ORDER BY star_id
 -- name: list_star_definitions
-SELECT rarity_id, star_level FROM stars
-WHERE (? = '' OR CAST(rarity_id AS TEXT) = ? OR CAST(star_level AS TEXT) = ?)
-ORDER BY rarity_id LIMIT ? OFFSET ?
+SELECT star_id, star_level FROM stars
+WHERE (? = '' OR CAST(star_id AS TEXT) = ? OR CAST(star_level AS TEXT) = ?)
+ORDER BY star_id LIMIT ? OFFSET ?
 -- name: count_star_definitions
 SELECT count(*) FROM stars
-WHERE (? = '' OR CAST(rarity_id AS TEXT) = ? OR CAST(star_level AS TEXT) = ?)
+WHERE (? = '' OR CAST(star_id AS TEXT) = ? OR CAST(star_level AS TEXT) = ?)
 -- name: select_star_definition
-SELECT rarity_id, star_level FROM stars WHERE rarity_id = ?
+SELECT star_id, star_level FROM stars WHERE star_id = ?
 -- name: select_star
-SELECT star_level FROM stars WHERE rarity_id = ?
+SELECT star_level FROM stars WHERE star_id = ?
 -- name: star_definition_references
-SELECT EXISTS(SELECT 1 FROM characters WHERE rarity = ?)
-    OR EXISTS(SELECT 1 FROM story_characters WHERE rarity = ?)
+SELECT EXISTS(SELECT 1 FROM characters WHERE star_id = ?)
+    OR EXISTS(SELECT 1 FROM story_characters WHERE star_id = ?)
 -- name: delete_star
-DELETE FROM stars WHERE rarity_id = ?
+DELETE FROM stars WHERE star_id = ?
 -- name: update_skill_text
 UPDATE skills SET name = ?, description = ? WHERE id = ?
 -- name: update_special_text

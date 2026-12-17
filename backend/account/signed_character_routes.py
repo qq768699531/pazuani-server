@@ -227,7 +227,7 @@ def dispatch(self, payload):
                                           getattr(self.server, "story_characters", None))
         except KeyError as error:
             self.error_reason = "character_catalog_response_field_missing"
-            if len(error.args) == 1 and error.args[0] in ("name", "model_id", "rarity"):
+            if len(error.args) == 1 and error.args[0] in ("name", "model_id", "star_id"):
                 self.error_reason += "_" + error.args[0]
             self.respond(404, {"error": "character data unavailable"})
             return RESPONDED

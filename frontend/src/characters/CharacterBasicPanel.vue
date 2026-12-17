@@ -22,8 +22,8 @@ const emit = defineEmits(["stage"]);
       <input v-model="form.name" class="form-control" required maxlength="100" @input="emit('stage')">
     </label>
     <label class="col-12 col-md-6">星级
-      <select v-model="form.rarity" class="form-select" @change="emit('stage')">
-        <option v-for="star in data.stars" :key="star.rarity_id" :value="star.rarity_id">{{ star.star_level }}星（稀有度 {{ star.rarity_id }}）</option>
+      <select v-model="form.star_id" class="form-select" @change="emit('stage')">
+        <option v-for="star in data.stars" :key="star.star_id" :value="star.star_id">{{ star.star_level }}星（星级 ID {{ star.star_id }}）</option>
       </select>
     </label>
   </div>

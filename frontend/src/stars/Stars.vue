@@ -10,7 +10,7 @@ const admin = inject("admin");
 const page = ref(1), search = ref(""), activeSearch = ref("");
 const list = ref({ stars: [], total: 0, page_size: DEFAULT_PAGE_SIZE });
 const busy = ref(false);
-const create = reactive({ rarity_id: "", star_level: "" });
+const create = reactive({ star_id: "", star_level: "" });
 
 const pageSize = computed(() => list.value.page_size || DEFAULT_PAGE_SIZE);
 const totalPages = computed(() => Math.max(1, Math.ceil(list.value.total / pageSize.value)));
@@ -45,7 +45,7 @@ function refresh() {
 function updateRow(row) {
   list.value = {
     ...list.value,
-    stars: list.value.stars.map(item => item.rarity_id === row.rarity_id
+    stars: list.value.stars.map(item => item.star_id === row.star_id
       ? { ...item, star_level: row.star_level } : item),
   };
 }
@@ -60,23 +60,23 @@ async function createStar() {
   if (busy.value || admin.definitionBusy.value) return;
   if (admin.queue.pending()) { admin.status.value = "请先保存未完成的修改"; return; }
   try {
-    const rarity = unsigned(create.rarity_id, "稀有度 ID");
+    const starId = unsigned(create.star_id, "星级 ID");
     const level = unsigned(create.star_level, "星数");
     if (!level) throw new Error("星数必须大于零");
-    if (!confirm(`确定新增稀有度 ${rarity} 的星级定义？`)) return;
+    if (!confirm(`确定新增星级 ID ${starId} 的星级定义？`)) return;
     busy.value = true;
     admin.definitionBusy.value = true;
-    await admin.post(api.stars, { rarity_id: rarity, star_level: level, expected: null });
-    create.rarity_id = "";
+    await admin.post(api.stars, { star_id: starId, star_level: level, expected: null });
+    create.star_id = "";
     create.star_level = "";
     emit("changed");
     try {
       await loadList();
     } catch (error) {
-      admin.status.value = `星级定义 ${rarity} 已新增，但刷新列表失败：${error.message}`;
+      admin.status.value = `星级定义 ${starId} 已新增，但刷新列表失败：${error.message}`;
       return;
     }
-    admin.status.value = `星级定义 ${rarity} 已新增`;
+    admin.status.value = `星级定义 ${starId} 已新增`;
   } catch (error) {
     admin.status.value = `新增星级定义失败：${error.message}`;
   } finally {
@@ -87,19 +87,19 @@ async function createStar() {
 async function deleteStar(row) {
   if (busy.value || admin.definitionBusy.value) return;
   if (admin.queue.pending()) { admin.status.value = "请先保存未完成的修改"; return; }
-  if (!confirm(`确定删除稀有度 ${row.rarity_id} 的星级定义？此操作无法撤销。`)) return;
+  if (!confirm(`确定删除星级 ID ${row.star_id} 的星级定义？此操作无法撤销。`)) return;
   try {
     busy.value = true;
     admin.definitionBusy.value = true;
-    await admin.post(api.starDelete, { rarity_id: row.rarity_id, expected: row.star_level });
+    await admin.post(api.starDelete, { star_id: row.star_id, expected: row.star_level });
     emit("changed");
     try {
       await loadList();
     } catch (error) {
-      admin.status.value = `星级定义 ${row.rarity_id} 已删除，但刷新列表失败：${error.message}`;
+      admin.status.value = `星级定义 ${row.star_id} 已删除，但刷新列表失败：${error.message}`;
       return;
     }
-    admin.status.value = `星级定义 ${row.rarity_id} 已删除`;
+    admin.status.value = `星级定义 ${row.star_id} 已删除`;
   } catch (error) {
     admin.status.value = `删除星级定义失败：${error.message}`;
   } finally {
@@ -117,16 +117,16 @@ onMounted(() => {
     <div class="d-flex flex-wrap justify-content-between align-items-start gap-2 mb-3">
       <div>
         <h2 id="stars-title" class="mb-1">星级定义</h2>
-        <p class="small text-body-secondary mb-0">按稀有度 ID 管理本地星数定义；修改会影响使用该稀有度的武将与剧情角色。</p>
+        <p class="small text-body-secondary mb-0">按星级 ID 管理本地星数定义；修改会影响引用该星级定义的武将与剧情角色。</p>
       </div>
       <button class="btn btn-outline-secondary btn-sm" type="button" :disabled="busy" @click="refresh">刷新</button>
     </div>
 
     <form class="character-search mb-3" role="search" @submit.prevent="submitSearch">
-      <label class="form-label" for="star-search">稀有度 ID 或星数</label>
+      <label class="form-label" for="star-search">星级 ID 或星数</label>
       <div class="input-group input-group-sm">
         <input id="star-search" v-model="search" class="form-control" maxlength="100"
-          placeholder="输入稀有度 ID 或星数精确查找">
+          placeholder="输入星级 ID 或星数精确查找">
         <button class="btn btn-primary" type="submit">搜索</button>
         <button v-if="search || activeSearch" class="btn btn-outline-secondary" type="button" @click="clearSearch">清除</button>
       </div>
@@ -141,13 +141,13 @@ onMounted(() => {
     <div v-if="!list.stars.length" class="empty-state text-center border rounded-3 p-4 my-3">
       <p class="fw-semibold mb-1">{{ activeSearch ? '未找到匹配的星级定义' : '暂无星级定义' }}</p>
       <p class="small text-body-secondary mb-0">
-        {{ activeSearch ? `没有稀有度 ID 或星数精确匹配“${activeSearch}”的星级定义。` : '当前数据库中没有星级定义，可在下方确认后新增。' }}
+        {{ activeSearch ? `没有星级 ID 或星数精确匹配“${activeSearch}”的星级定义。` : '当前数据库中没有星级定义，可在下方确认后新增。' }}
       </p>
       <button v-if="activeSearch" class="btn btn-outline-primary btn-sm mt-3" type="button" @click="clearSearch">清除筛选</button>
     </div>
 
     <div v-else class="star-definitions d-grid gap-2" role="list" aria-label="星级定义列表">
-      <StarDefinitionRow v-for="row in list.stars" :key="row.rarity_id" :row="row" :disabled="busy"
+      <StarDefinitionRow v-for="row in list.stars" :key="row.star_id" :row="row" :disabled="busy"
         @delete="deleteStar" @saved="saved" @reloaded="reloaded" />
     </div>
 
@@ -164,10 +164,10 @@ onMounted(() => {
     <form class="star-create mt-4" @submit.prevent="createStar">
       <fieldset class="panel-card" :disabled="busy">
         <legend>新增星级定义</legend>
-        <p class="small text-body-secondary">新增仅在确认后提交；已存在的稀有度不会被此表单覆盖。</p>
+        <p class="small text-body-secondary">新增仅在确认后提交；已存在的星级 ID 不会被此表单覆盖。</p>
         <div class="row g-3">
-          <label class="col-12 col-sm-6">稀有度 ID
-            <input v-model="create.rarity_id" class="form-control" type="number" min="0" max="2147483647" required>
+          <label class="col-12 col-sm-6">星级 ID
+            <input v-model="create.star_id" class="form-control" type="number" min="0" max="2147483647" required>
           </label>
           <label class="col-12 col-sm-6">星数
             <input v-model="create.star_level" class="form-control" type="number" min="1" max="2147483647" required>

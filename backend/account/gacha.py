@@ -27,6 +27,7 @@ def parameters(db):
         "txt": config[2], "defCost": 0, "nowCost": 0,
         "lunch": False, "limited": 0, "maturi_txt": "",
     }
+    # `rare` and `rare_10` are original gacha tab keys, unrelated to character stars.
     return {
         "friend": friend, "rare": None, "rare_10": None,
         "gold": unavailable.copy(), "silver": unavailable.copy(),

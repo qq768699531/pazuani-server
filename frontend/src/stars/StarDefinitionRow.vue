@@ -9,8 +9,8 @@ const props = defineProps({
 });
 const emit = defineEmits(["delete", "saved", "reloaded"]);
 const admin = inject("admin");
-const rarityId = computed(() => props.row.rarity_id);
-const queueKey = computed(() => `star-definition:${rarityId.value}`);
+const starId = computed(() => props.row.star_id);
+const queueKey = computed(() => `star-definition:${starId.value}`);
 const savedLevel = ref(String(props.row.star_level));
 const queued = ref(false);
 let base = { star_level: savedLevel.value, confirmed: true };
@@ -25,16 +25,16 @@ watch(() => props.row.star_level, level => {
 });
 
 async function save(previous, next) {
-  const rarity = rarityId.value;
-  if (!next.confirmed) throw new Error(`请确认稀有度 ${rarity} 的修改`);
+  const star = starId.value;
+  if (!next.confirmed) throw new Error(`请确认星级 ID ${star} 的修改`);
   try {
     const level = unsigned(next.star_level, "星数");
     if (!level) throw new Error("星数必须大于零");
     const expected = unsigned(previous.star_level, "当前星数");
-    await admin.post(api.stars, { rarity_id: rarity, star_level: level, expected });
+    await admin.post(api.stars, { star_id: star, star_level: level, expected });
     return { star_level: String(level), confirmed: true };
   } catch (error) {
-    throw new Error(`稀有度 ${rarity}：${error.message}`);
+    throw new Error(`星级 ID ${star}：${error.message}`);
   }
 }
 
@@ -43,7 +43,7 @@ function committed(saved, result) {
   savedLevel.value = result.star_level;
   if (form.star_level === saved.star_level) form.star_level = result.star_level;
   queued.value = String(form.star_level) !== result.star_level || !form.confirmed;
-  emit("saved", { rarity_id: rarityId.value, star_level: Number(result.star_level) });
+  emit("saved", { star_id: starId.value, star_level: Number(result.star_level) });
   return result;
 }
 
@@ -54,7 +54,7 @@ function stage() {
     if (!entry) return;
     if (entry.inFlight) {
       form.confirmed = true;
-      admin.status.value = `稀有度 ${rarityId.value} 正在自动保存，请等待完成后更改确认状态`;
+      admin.status.value = `星级 ID ${starId.value} 正在自动保存，请等待完成后更改确认状态`;
       return;
     }
     admin.queue.discard(queueKey.value);
@@ -69,28 +69,28 @@ function stage() {
 function reload() {
   const entry = admin.queue.entries.get(queueKey.value);
   if (entry?.inFlight) {
-    admin.status.value = `稀有度 ${rarityId.value} 正在自动保存，请等待请求结束后重读`;
+    admin.status.value = `星级 ID ${starId.value} 正在自动保存，请等待请求结束后重读`;
     return;
   }
-  if (entry && !confirm(`确认放弃稀有度 ${rarityId.value} 未保存的修改并重新读取？`)) return;
+  if (entry && !confirm(`确认放弃星级 ID ${starId.value} 未保存的修改并重新读取？`)) return;
   if (entry) admin.queue.discard(queueKey.value);
   queued.value = false;
-  admin.status.value = `正在读取稀有度 ${rarityId.value} 的最新星级定义…`;
-  admin.request(`${api.stars}/${rarityId.value}`).then(result => {
+  admin.status.value = `正在读取星级 ID ${starId.value} 的最新星级定义…`;
+  admin.request(`${api.stars}/${starId.value}`).then(result => {
     const level = String(result.star_level);
     savedLevel.value = level;
     form.star_level = level;
     form.confirmed = false;
     base = { star_level: level, confirmed: true };
     emit("reloaded", result);
-    admin.status.value = `已读取稀有度 ${rarityId.value} 的最新星级定义`;
+    admin.status.value = `已读取星级 ID ${starId.value} 的最新星级定义`;
   }).catch(error => {
-    admin.status.value = `重读稀有度 ${rarityId.value} 失败：${error.message}`;
+    admin.status.value = `重读星级 ID ${starId.value} 失败：${error.message}`;
   });
 }
 
 function remove() {
-  emit("delete", { rarity_id: rarityId.value, star_level: Number(savedLevel.value) });
+  emit("delete", { star_id: starId.value, star_level: Number(savedLevel.value) });
 }
 </script>
 
@@ -98,7 +98,7 @@ function remove() {
   <article class="card card-body star-definition" role="listitem">
     <div class="d-flex flex-wrap justify-content-between align-items-start gap-2 mb-2">
       <div>
-        <h3 class="h6 mb-1">稀有度 {{ row.rarity_id }}</h3>
+        <h3 class="h6 mb-1">星级 ID {{ row.star_id }}</h3>
         <p class="small text-body-secondary mb-0">当前已保存：{{ savedLevel }} 星</p>
       </div>
       <span v-if="queued" class="badge text-bg-warning">有未保存修改</span>
@@ -110,11 +110,11 @@ function remove() {
       </label>
       <div class="col-12 col-sm-6 col-md-8">
         <div class="form-check mb-2">
-          <input :id="`star-confirmed-${row.rarity_id}`" v-model="form.confirmed" class="form-check-input"
+          <input :id="`star-confirmed-${row.star_id}`" v-model="form.confirmed" class="form-check-input"
             type="checkbox" :disabled="disabled" @change="stage">
-          <label class="form-check-label" :for="`star-confirmed-${row.rarity_id}`">确认自动保存已有星级定义的修改</label>
+          <label class="form-check-label" :for="`star-confirmed-${row.star_id}`">确认自动保存已有星级定义的修改</label>
         </div>
-        <p class="form-hint mb-0">修改会影响使用该稀有度的武将与剧情角色；每 5 秒自动保存，失败时保留输入。</p>
+        <p class="form-hint mb-0">修改会影响引用该星级定义的武将与剧情角色；每 5 秒自动保存，失败时保留输入。</p>
       </div>
     </div>
     <div class="d-flex flex-wrap gap-2 mt-3">

@@ -34,7 +34,7 @@ watch(() => props.id, async id => {
   try {
     const result = await admin.request(`${api.characters}/${id}`);
     data.value = result;
-    Object.assign(form, {name: result.name, rarity: result.rarity, attribute: result.attribute,
+    Object.assign(form, {name: result.name, star_id: result.star_id, attribute: result.attribute,
       collection_no: result.collection_no, collection_visible: result.collection_visible,
       grace_max: result.grace_max ?? "",
       ...Object.fromEntries(skillFields.map((field, index) => [`skill_${index + 1}`, result.skill_ids[field]])),
@@ -50,7 +50,8 @@ function stage() {
   admin.queue.stage(`character:${id}`, base, desired, record.revision, async (previous, next, revision) => {
     const change = {id, expected: revision}, special = {};
     if (next.name !== previous.name) change.name = next.name;
-    for (const key of ["rarity", "attribute", "skill_1", "skill_2", "skill_3", "skill_4"])
+    if (next.star_id !== previous.star_id) change.star_id = unsigned(next.star_id, "星级 ID");
+    for (const key of ["attribute", "skill_1", "skill_2", "skill_3", "skill_4"])
       if (next[key] !== previous[key]) change[key] = unsigned(next[key], key);
     if (next.collection_no !== previous.collection_no) change.collection_no = unsigned(next.collection_no, "图鉴 ID");
     if (next.collection_visible !== previous.collection_visible) change.collection_visible = next.collection_visible === "true";
@@ -117,7 +118,7 @@ async function deleteCharacter() {
             <div class="d-flex flex-wrap gap-2 align-items-center mb-2">
               <span class="badge text-bg-secondary">ID {{ data.id }}</span>
               <span class="badge text-bg-info">模型 {{ data.model_id }}</span>
-              <span class="badge text-bg-light border">{{ data.star_level }}星 · 稀有度 {{ data.rarity }}</span>
+              <span class="badge text-bg-light border">{{ data.star_level }}星</span>
               <span class="badge text-bg-light border">{{ attributeLabel }}</span>
               <span v-if="!form.collection_visible" class="badge text-bg-warning">图鉴隐藏</span>
             </div>

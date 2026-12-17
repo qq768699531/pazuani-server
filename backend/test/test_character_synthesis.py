@@ -51,15 +51,15 @@ class SynthesisTests(unittest.TestCase):
         rules["awakening_materials"] = materials
         definition_database.save_rules(self.path, "character_synthesis_rules", rules)
 
-    def set_target_rarity(self, rarity):
+    def set_target_star_id(self, star_id):
         with database.character.character_inventory_transaction(self.path, write=True) as transaction:
             for user in ("one", "two"):
                 for serial in range(3):
                     data = transaction.synthesis_character(user, 1, serial)
-                    data["param"]["rarity_id"] = rarity
+                    data["param"]["rarity_id"] = star_id
                     transaction.synthesis_update_character(user, 1, serial, character_inventory._encode_character(data))
             transaction.commit()
-        self.catalog[1]["param"]["rarity_id"] = rarity
+        self.catalog[1]["param"]["rarity_id"] = star_id
 
     def test_level_awakening_and_persistence(self):
         result = character_synthesis.synthesize(self.path, "one", (1, 0), [(1, 1)], "level")
@@ -163,11 +163,11 @@ class SynthesisTests(unittest.TestCase):
             ])
         self.assertEqual(inventory_database.instances(self.path, "one")["instances"], rows)
 
-    def test_configured_material_rarity_and_atomic_consumption(self):
+    def test_configured_material_star_limit_and_atomic_consumption(self):
         material = character_definitions.stock_character(self.catalog, 2, 7)
         character_inventory.grant(self.path, "one", material)
         character_inventory.grant(self.path, "two", material)
-        self.set_target_rarity(102)
+        self.set_target_star_id(102)
         with self.assertRaises(ValueError):
             character_synthesis.synthesize(self.path, "one", (1, 0), [(2, 7)], "awake")
         self.set_materials([{"chara_id": 2, "rarity": 1}])
@@ -224,7 +224,7 @@ class SynthesisTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             character_synthesis.load_rules(self.path)
 
-    def test_dedicated_material_respects_client_rarity_limit(self):
+    def test_dedicated_material_respects_client_star_limit(self):
         target = {"char_id": 1, "param": {"rarity_id": 10099}}
         material = {"char_id": 200001}
         rules = character_synthesis.load_rules()
