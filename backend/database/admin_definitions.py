@@ -656,6 +656,9 @@ def resource_ids(path, kind):
 
 def skill_library(path):
     skills, effects, indexes = definition_database.read_skill_library(path)
+    symbols = {}
+    for enum_name, value, symbol in definition_database.read_client_symbols(path):
+        symbols.setdefault(enum_name, {})[value] = symbol
     parsed = skill_definitions.parse(skills, effects, indexes)
     effects_by_id = {row["id"]: row for row in effects}
     references = {effect["id"]: [] for effect in effects}
@@ -665,7 +668,7 @@ def skill_library(path):
                          "description": row["description"],
                          "param": parsed[row["id"]]["param"],
                          "revision": _skill_revision(row, effects_by_id)} for row in skills],
-            "indexes": indexes,
+            "indexes": indexes, "client_symbols": symbols,
             "effects": [{"id": effect["id"], "kind": effect["kind"],
                          "values": {key: str(value) for key, value in effect["param"].items()},
                          "revision": _effect_revision(effect),
