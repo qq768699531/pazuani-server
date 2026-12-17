@@ -3,7 +3,13 @@ BEGIN
 -- name: set_application_id
 PRAGMA application_id = 1348092994
 -- name: set_schema_version
-PRAGMA user_version = 6
+PRAGMA user_version = 7
+-- name: create_client_symbols
+CREATE TABLE client_symbols (enum_name TEXT NOT NULL, value INTEGER NOT NULL, symbol TEXT NOT NULL, PRIMARY KEY (enum_name, value)) WITHOUT ROWID
+-- name: select_client_symbols
+SELECT enum_name, value, symbol FROM client_symbols ORDER BY enum_name, value
+-- name: insert_client_symbol
+INSERT INTO client_symbols VALUES (?, ?, ?)
 -- name: application_id
 PRAGMA application_id
 -- name: schema_version

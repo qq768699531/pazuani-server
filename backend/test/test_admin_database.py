@@ -15,6 +15,21 @@ from . import fixtures
 
 
 class AdminDatabaseTests(unittest.TestCase):
+    def test_event_names_stars_and_client_symbols(self):
+        catalog = character_definitions.load(self.path)
+        self.assertEqual(catalog[162]["param"]["em_name"], "信長")
+        for identifier, level in ((2966, 5), (2967, 6), (2968, 7), (3302, 4), (3402, 4)):
+            row = catalog[identifier]
+            self.assertEqual(row["star_level"], level)
+            self.assertEqual(row["param"]["rarity_id"], row["star_id"])
+        symbols = admin_database.skill_library(self.path)["client_symbols"]
+        self.assertEqual(set(symbols["PuzzleSkillType"]), set(range(127)))
+        self.assertEqual(set(symbols["PuzzleSpecialType"]), set(range(20)))
+        self.assertEqual(set(symbols["EmSpatid"]), set(range(1, 101)))
+        self.assertEqual(symbols["GlobalWork.CharaAttr"][0], "FLAME")
+        self.assertEqual(symbols["PuzzleSkillType"][55], "MASS_UP_INVALID")
+        self.assertEqual(symbols["EmSpatid"][100], "TENTOTU_MAGIC")
+
     def setUp(self):
         self.directory = tempfile.TemporaryDirectory()
         self.addCleanup(self.directory.cleanup)

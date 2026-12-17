@@ -12,9 +12,9 @@ from database.paths import DatabasePaths
 from database import definition_fields as fields
 
 
-DEFAULT_PATH = Path(__file__).with_name("definition_bootstrap_v6.sqlite")
+DEFAULT_PATH = Path(__file__).with_name("definition_bootstrap_v7.sqlite")
 APPLICATION_ID = 1348092994
-SCHEMA_VERSION = 6
+SCHEMA_VERSION = 7
 
 
 def _statements():
@@ -46,7 +46,7 @@ _REQUIRED_TABLES = _RULE_TABLES | frozenset((
     "characters", "character_parameters", "skills", "skill_effects", "specials", "special_effects",
     "stars", "skill_types", "special_types", "character_special_overrides",
     "character_grace_capabilities", "story_characters", "tutorial_selections", "tutorial_stories",
-    "story_gift_definitions", "gacha_config"))
+    "story_gift_definitions", "gacha_config", "client_symbols"))
 
 
 def _uri(path, mode):
@@ -105,6 +105,11 @@ def _read_libraries(db):
     indexes = {kind: [row[0] for row in db.execute(_SQL["select_" + kind + "_types"])]
                for kind in ("skill", "special")}
     return skills, effects, indexes
+
+
+def read_client_symbols(path):
+    with closing(_connect_readonly(path)) as db:
+        return db.execute(_SQL["select_client_symbols"]).fetchall()
 
 
 def read_skill_library(path):
@@ -437,12 +442,13 @@ def create(path, records, indexes):
             db.execute(_SQL["begin_read"])
             db.execute(_SQL["set_application_id"])
             db.execute(_SQL["set_schema_version"])
-            for name in ("characters", "character_parameters", "skills", "skill_effects",
+            for name in ("client_symbols", "characters", "character_parameters", "skills", "skill_effects",
                          "specials", "special_effects", "stars", "skill_types", "special_types",
                          "character_special_overrides", "character_grace_capabilities", "story_characters",
                          "tutorial_selections", "tutorial_stories", "story_gift_definitions", "gacha_config",
                          *_RULE_TABLES):
                 db.execute(_SQL["create_" + name])
+            db.executemany(_SQL["insert_client_symbol"], read_client_symbols(DEFAULT_PATH))
             db.execute(_SQL["initialize_gacha_config_default"])
             db.executemany(_SQL["insert_character"], (
                 (r["id"], r["name"], r["model_id"], r["star_id"], r["awake_model_id"],
