@@ -119,6 +119,16 @@ class PreviewTests(unittest.TestCase):
             self.assertEqual(admin_preview.metadata_path(root, None), root / "preview-global-metadata.dat")
             self.assertEqual(admin_preview.atlas_root(root, None), root)
 
+    def test_paired_metadata_without_copy_and_explicit_override(self):
+        root = Path(self.directory.name).resolve() / "runtime"
+        paired = root / "resource" / "il2cpp" / "Metadata" / "global-metadata.dat"
+        paired.parent.mkdir(parents=True)
+        paired.touch()
+        self.assertEqual(admin_preview.metadata_path(root, root / "resource"), paired)
+        override = root / "preview-global-metadata.dat"
+        override.touch()
+        self.assertEqual(admin_preview.metadata_path(root, root / "resource"), override)
+
     def test_unityfs_does_not_require_metadata(self):
         self.bundle.write_bytes(b"UnityFS\0" + b"x" * 24)
         with mock.patch.object(admin_preview, "_run_decoder", return_value=b"PNG") as load:

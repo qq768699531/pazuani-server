@@ -58,7 +58,9 @@
 
 角色图片预览只读复用 `runtime\resource` 和启动时加载的两份资源清单，不需要后台副本或额外登记清单。按角色 `model_id` 精确查找 `UI\img_character\texture_char\No_<model_id>.assetbundle`；头像独立查找 `UI\img_character_s\texture_char_s\S_No_<model_id>.assetbundle`。清单未登记、未启用或文件缺失时分别提示，不使用其他图片替代；清单或资源变化后须重启服务。
 
-普通 UnityFS 不需要 metadata。type-7 封装需要用户自行将匹配的原版 `global-metadata.dat` 放在固定路径 `runtime\preview-global-metadata.dat`，服务校验已知版本及所需 header，不修改或分发该文件；缺失或版本不符会分别提示。旧 `runtime\preview-metadata-path.txt` 不再使用。只支持可由当前 UnityPy 解码、未外置流式数据且尺寸受限的纹理；并非所有 bundle 都受支持。解码在单独的受限进程中进行，进程内存上限为 512 MiB，超时 20 秒；无法启用操作系统内存限制时拒绝解码。
+普通 UnityFS 不需要 metadata。type-7 启动时优先选择 `runtime\preview-global-metadata.dat`，不存在时直接使用 `runtime\resource\il2cpp\Metadata\global-metadata.dat`，无需复制。服务校验已知版本及所需 header，不修改或分发该文件；缺失或版本不符会分别提示。旧 `runtime\preview-metadata-path.txt` 不再使用。只支持可由当前 UnityPy 解码、未外置流式数据且尺寸受限的纹理；并非所有 bundle 都受支持。解码在单独的受限进程中进行，进程内存上限为 512 MiB，超时 20 秒；无法启用操作系统内存限制时拒绝解码。
+
+技能页仅对 `em_geo` 为 1–20 的必杀展示对应类型图标（属性 0 示例），普通技能没有已确认的图标映射。
 
 必杀图标与角色 bundle 是不同素材：仍需单独提供已核验的 `GameObject\UI_common_2.prefab` 和 `Texture2D\UI_common_2.png`，默认位于 `server\admin\assets`，或通过 `runtime\preview-unity-assets-root.txt` 指定所在 Unity Assets 根目录。类型 0–19 使用已核验的图集矩形并按角色属性乘色；无法确认已有资源目录中有可替代的图集。预览依赖包含在 `server\requirements.txt`。
 
