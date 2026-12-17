@@ -266,15 +266,16 @@ watcher.main()
                 str(Path(__file__).resolve().parents[2]),
             ]
             stop = root / "runtime" / "private" / "service-watcher.stop"
+            ready = stop.parent / "ready"
             env = {**os.environ, "PYTHONIOENCODING": "utf-8"}
             first = subprocess.Popen(command, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, env=env)
             try:
                 deadline = time.monotonic() + 10
-                while not (root / "ready").exists() and time.monotonic() < deadline:
+                while not ready.exists() and time.monotonic() < deadline:
                     if first.poll() is not None:
                         self.fail(f"监听器提前退出: {first.stderr.read()!r}")
                     time.sleep(0.05)
-                self.assertTrue((root / "ready").exists())
+                self.assertTrue(ready.exists())
                 second = subprocess.run(command, capture_output=True, timeout=10, env=env)
                 self.assertNotEqual(second.returncode, 0)
                 self.assertRegex(second.stderr.decode("utf-8"), r"(PermissionError|OSError)")
@@ -496,6 +497,411 @@ watcher.main()
                         process.wait(timeout=10)
                 if process.stdout:
                     process.stdout.close()
+
+
+class FrontendBackendWatchTests(unittest.TestCase):
+    def setUp(self):
+        self._temp = tempfile.TemporaryDirectory()
+        self.root = Path(self._temp.name)
+        self.backend = self.root / "backend"
+        self.account = self.backend / "account"
+        self.database = self.backend / "database"
+        self.news = self.backend / "news"
+        self.admin = self.backend / "admin"
+        for directory in (self.account, self.database, self.news, self.admin, self.backend / "test"):
+            directory.mkdir(parents=True)
+        self.main = self.backend / "main.py"
+        self.main.write_text("value = 1\n", encoding="utf-8")
+        self.statements = self.database / "statements.sql"
+        self.definition_statements = self.database / "definition_statements.sql"
+        self.admin_statements = self.database / "admin_statements.sql"
+        for path in (self.statements, self.definition_statements, self.admin_statements):
+            path.write_text("-- sql\n", encoding="utf-8")
+        (self.news / "index.html").write_text("<p>news</p>", encoding="utf-8")
+        (self.admin / "routes.py").write_text("value = 1\n", encoding="utf-8")
+        self.frontend = self.root / "frontend"
+        (self.frontend / "src").mkdir(parents=True)
+        (self.frontend / "public").mkdir()
+        (self.frontend / "src" / "App.vue").write_text("<template/>\n", encoding="utf-8")
+        (self.frontend / "index.html").write_text("<div id='app'></div>\n", encoding="utf-8")
+        (self.frontend / "package.json").write_text('{"scripts": {"build": "vite build"}}\n', encoding="utf-8")
+        (self.frontend / "vite.config.js").write_text("export default {};\n", encoding="utf-8")
+        self.patches = [
+            mock.patch.object(watchdog_runner, "SERVER_DIR", self.backend),
+            mock.patch.object(watchdog_runner, "ADMIN_DIR", self.admin),
+            mock.patch.object(watchdog_runner, "WATCH_DIRS", (self.account, self.database, self.news)),
+            mock.patch.object(
+                watchdog_runner,
+                "WATCH_FILES",
+                (self.main, self.statements, self.definition_statements, self.admin_statements),
+            ),
+            mock.patch.object(watchdog_runner, "FRONTEND_DIR", self.frontend),
+        ]
+        for patcher in self.patches:
+            patcher.start()
+
+    def tearDown(self):
+        for patcher in reversed(self.patches):
+            patcher.stop()
+        self._temp.cleanup()
+
+    def event(self, path, event_type="modified", dest_path=""):
+        return mock.Mock(is_directory=False, event_type=event_type,
+                         src_path=str(path), dest_path=str(dest_path))
+
+    def reloader(self):
+        reloader = watchdog_runner.ServiceReloader(Path("launcher.py"), 53184, io.StringIO())
+        reloader.process = mock.Mock(pid=10, poll=lambda: None)
+        return reloader
+
+    def test_frontend_source_and_config_create_modify_delete_mark_pending_build(self):
+        old_file = self.frontend / "src" / "Old.vue"
+        old_file.write_text("<template>old</template>\n", encoding="utf-8")
+        old_file.unlink()
+        cases = [
+            (self.frontend / "src" / "New.vue", "created"),
+            (self.frontend / "package.json", "modified"),
+            (self.frontend / "vite.config.js", "modified"),
+            (self.frontend / "release.js", "created"),
+            (self.frontend / "public" / "notice.txt", "created"),
+            (old_file, "deleted"),
+        ]
+        for path, event_type in cases:
+            with self.subTest(path=path.name, event_type=event_type):
+                reloader = self.reloader()
+                reloader.on_any_event(self.event(path, event_type))
+                self.assertIsNotNone(reloader.changed_at)
+                self.assertTrue(reloader.frontend_changed)
+                self.assertFalse(reloader.backend_changed)
+
+    def test_backend_source_and_config_create_modify_delete_mark_pending_restart(self):
+        requirements = self.backend / "requirements.txt"
+        requirements.write_text("watchdog==7.1.0\n", encoding="utf-8")
+        old_page = self.news / "old.html"
+        old_page.write_text("old", encoding="utf-8")
+        old_page.unlink()
+        cases = [
+            (self.account / "new_module.py", "created"),
+            (self.database / "queries.sql", "created"),
+            (self.news / "extra.css", "modified"),
+            (old_page, "deleted"),
+            (requirements, "modified"),
+            (self.admin / "routes.py", "modified"),
+        ]
+        for path, event_type in cases:
+            with self.subTest(path=path.name, event_type=event_type):
+                reloader = self.reloader()
+                reloader.on_any_event(self.event(path, event_type))
+                self.assertIsNotNone(reloader.changed_at)
+                self.assertTrue(reloader.backend_changed)
+                self.assertFalse(reloader.frontend_changed)
+
+    def test_generated_cache_log_temp_test_and_watchdog_paths_are_ignored(self):
+        ignored = [
+            self.backend / "test" / "test_extra.py",
+            self.account / "test_hidden.py",
+            self.account / "__pycache__" / "module.cpython-312.pyc",
+            self.admin / "dist" / "assets" / "app.js",
+            self.admin / "assets" / "legacy.js",
+            self.backend / "server_address.py",
+            self.backend / "watchdog_runner.py",
+            self.backend / "debug.log",
+            self.account / "draft.tmp",
+            self.account / ".DS_Store",
+            self.backend / "SERVER.md",
+            self.account / "module.py~",
+            self.frontend / "node_modules" / "vue" / "index.js",
+            self.frontend / "dist" / "assets" / "app.js",
+            self.frontend / ".vite" / "deps" / "chunk.js",
+            self.frontend / ".cache" / "entry",
+            self.frontend / "test" / "autosave.test.js",
+            self.frontend / "src" / "Component.test.js",
+            self.frontend / "src" / "Component.spec.js",
+            self.frontend / "logs" / "build.txt",
+            self.frontend / "build.log",
+            self.frontend / "vite.config.js.tmp",
+            self.frontend / ".git" / "config",
+            self.frontend / "src" / ".DS_Store",
+            self.frontend / "src" / "watchdog_runner.py",
+        ]
+        for path in ignored:
+            with self.subTest(path=str(path)):
+                reloader = self.reloader()
+                reloader.on_any_event(self.event(path, "modified"))
+                self.assertIsNone(reloader.changed_at)
+                self.assertFalse(reloader.backend_changed)
+                self.assertFalse(reloader.frontend_changed)
+
+    def test_backend_snapshot_covers_sources_config_and_excludes_generated_or_test_files(self):
+        included = [
+            self.backend / "requirements.txt",
+            self.account / "new_module.py",
+            self.account / "domain" / "rules.py",
+            self.database / "queries.sql",
+            self.news / "extra.css",
+            self.admin / "sub" / "page.js",
+        ]
+        for path in included:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text("value = 1\n" if path.suffix == ".py" else "data", encoding="utf-8")
+        excluded = [
+            self.backend / "test" / "test_extra.py",
+            self.account / "test_hidden.py",
+            self.account / "__pycache__" / "cached.py",
+            self.admin / "dist" / "assets" / "app.js",
+            self.admin / "assets" / "legacy.js",
+            self.backend / "server_address.py",
+            self.backend / "watchdog_runner.py",
+            self.backend / "debug.log",
+            self.account / "draft.tmp",
+            self.backend / "SERVER.md",
+        ]
+        for path in excluded:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text("ignored", encoding="utf-8")
+        snapshot = watchdog_runner.source_snapshot()
+        snapshot_paths = {path.resolve() for path in snapshot}
+        for path in included:
+            self.assertIn(path.resolve(), snapshot_paths)
+        for path in excluded:
+            self.assertNotIn(path.resolve(), snapshot_paths)
+        watchdog_runner.validate_sources(snapshot)
+
+    def test_watch_targets_cover_backend_and_frontend_without_nested_duplicates(self):
+        targets = dict(watchdog_runner.watch_targets())
+        self.assertTrue(targets[self.backend.resolve()])
+        self.assertTrue(targets[self.frontend.resolve()])
+        self.assertNotIn(self.account.resolve(), targets)
+
+    def test_build_frontend_runs_npm_in_frontend_cwd_without_custom_environment(self):
+        completed = mock.Mock(returncode=0, stdout="vite built\n", stderr="")
+        with mock.patch.object(watchdog_runner.subprocess, "run", return_value=completed) as run:
+            output = watchdog_runner.build_frontend()
+        self.assertEqual(output, "vite built\n")
+        args, kwargs = run.call_args
+        self.assertEqual(args[0], ["npm", "run", "build"])
+        self.assertEqual(Path(kwargs["cwd"]).resolve(), self.frontend.resolve())
+        self.assertEqual(kwargs["shell"], os.name == "nt")
+        self.assertEqual(kwargs["stderr"], subprocess.STDOUT)
+        self.assertIs(kwargs["stdin"], subprocess.DEVNULL)
+        self.assertNotIn("env", kwargs)
+
+    def test_build_frontend_failure_preserves_original_output_and_exit_code(self):
+        completed = mock.Mock(returncode=2, stdout="vite v7\n", stderr="ERROR: failed to resolve ./src/App.vue\n")
+        with mock.patch.object(watchdog_runner.subprocess, "run", return_value=completed):
+            with self.assertRaises(watchdog_runner.FrontendBuildError) as raised:
+                watchdog_runner.build_frontend()
+        self.assertEqual(raised.exception.returncode, 2)
+        self.assertIn("vite v7", raised.exception.output)
+        self.assertIn("ERROR: failed to resolve ./src/App.vue", str(raised.exception))
+        with mock.patch.object(watchdog_runner.subprocess, "run", side_effect=OSError("npm missing")):
+            with self.assertRaisesRegex(watchdog_runner.FrontendBuildError, "npm missing"):
+                watchdog_runner.build_frontend()
+
+    def test_debounce_merges_frontend_and_backend_changes_into_one_build_and_restart(self):
+        reloader = self.reloader()
+        old_process = reloader.process
+        new_process = mock.Mock(pid=11, poll=lambda: None)
+        snapshot = {self.main: b"value = 1\n"}
+        with (mock.patch.object(watchdog_runner, "STABLE_SECONDS", 2),
+              mock.patch.object(watchdog_runner.time, "monotonic", side_effect=[100, 101, 102, 103, 105]),
+              mock.patch.object(watchdog_runner, "source_snapshot", return_value=snapshot) as source,
+              mock.patch.object(watchdog_runner, "validate_sources") as validate,
+              mock.patch.object(watchdog_runner, "build_frontend", return_value="built") as build,
+              mock.patch.object(watchdog_runner, "stop_service") as stop,
+              mock.patch.object(watchdog_runner, "start_service", return_value=new_process) as start):
+            reloader.on_any_event(self.event(self.frontend / "src" / "App.vue"))
+            reloader.on_any_event(self.event(self.frontend / "package.json"))
+            reloader.on_any_event(self.event(self.main))
+            self.assertIsNone(reloader.reload_if_due())
+            build.assert_not_called()
+            stop.assert_not_called()
+            start.assert_not_called()
+            self.assertTrue(reloader.reload_if_due())
+        source.assert_called_once_with()
+        validate.assert_called_once_with(snapshot)
+        build.assert_called_once_with()
+        stop.assert_called_once_with(old_process)
+        start.assert_called_once_with(reloader.launcher, reloader.port, reloader.log_stream)
+        self.assertIs(reloader.process, new_process)
+        self.assertIsNone(reloader.changed_at)
+        self.assertFalse(reloader.backend_changed)
+        self.assertFalse(reloader.frontend_changed)
+
+    def test_debounce_restarts_window_while_changes_continue(self):
+        reloader = self.reloader()
+        new_process = mock.Mock(pid=11, poll=lambda: None)
+        with (mock.patch.object(watchdog_runner, "STABLE_SECONDS", 2),
+              mock.patch.object(watchdog_runner.time, "monotonic", side_effect=[10, 11, 12, 13, 14]),
+              mock.patch.object(watchdog_runner, "build_frontend", return_value="built") as build,
+              mock.patch.object(watchdog_runner, "stop_service"),
+              mock.patch.object(watchdog_runner, "start_service", return_value=new_process)):
+            reloader.on_any_event(self.event(self.frontend / "src" / "App.vue"))
+            reloader.on_any_event(self.event(self.frontend / "src" / "App.vue"))
+            reloader.on_any_event(self.event(self.frontend / "vite.config.js"))
+            self.assertIsNone(reloader.reload_if_due())
+            build.assert_not_called()
+            self.assertTrue(reloader.reload_if_due())
+        build.assert_called_once_with()
+
+    def test_frontend_build_failure_logs_original_error_keeps_old_service_and_recovers(self):
+        reloader = self.reloader()
+        old_process = reloader.process
+        new_process = mock.Mock(pid=11, poll=lambda: None)
+        failed = mock.Mock(returncode=1, stdout="vite: ERROR in src/App.vue\n", stderr="")
+        succeeded = mock.Mock(returncode=0, stdout="built\n", stderr="")
+        with (mock.patch.object(watchdog_runner, "STABLE_SECONDS", 0),
+              mock.patch.object(watchdog_runner.subprocess, "run", side_effect=[failed, succeeded]) as run,
+              mock.patch.object(watchdog_runner, "stop_service") as stop,
+              mock.patch.object(watchdog_runner, "start_service", return_value=new_process) as start):
+            reloader.on_any_event(self.event(self.frontend / "src" / "App.vue"))
+            with self.assertLogs(level="ERROR") as logs:
+                self.assertFalse(reloader.reload_if_due())
+            self.assertIn("vite: ERROR in src/App.vue", "\n".join(logs.output))
+            self.assertIn("前端构建失败", "\n".join(logs.output))
+            stop.assert_not_called()
+            start.assert_not_called()
+            self.assertIs(reloader.process, old_process)
+            self.assertIsNone(reloader.changed_at)
+            self.assertFalse(reloader.frontend_changed)
+            self.assertIsNone(reloader.reload_if_due())
+            self.assertEqual(run.call_count, 1)
+            (self.frontend / "src" / "App.vue").write_text("<template>fixed</template>\n", encoding="utf-8")
+            reloader.on_any_event(self.event(self.frontend / "src" / "App.vue"))
+            self.assertTrue(reloader.reload_if_due())
+            self.assertEqual(run.call_count, 2)
+        stop.assert_called_once_with(old_process)
+        start.assert_called_once_with(reloader.launcher, reloader.port, reloader.log_stream)
+        self.assertIs(reloader.process, new_process)
+
+    def test_frontend_change_during_build_triggers_rebuild_of_latest_source(self):
+        reloader = self.reloader()
+        old_process = reloader.process
+        first_process = mock.Mock(pid=11, poll=lambda: None)
+        second_process = mock.Mock(pid=12, poll=lambda: None)
+        builds = []
+
+        def fake_build():
+            content = (self.frontend / "src" / "App.vue").read_text(encoding="utf-8")
+            builds.append(content)
+            if len(builds) == 1:
+                (self.frontend / "src" / "App.vue").write_text("<template>latest</template>\n", encoding="utf-8")
+                reloader.on_any_event(self.event(self.frontend / "src" / "App.vue"))
+            return "built"
+
+        with (mock.patch.object(watchdog_runner, "STABLE_SECONDS", 0),
+              mock.patch.object(watchdog_runner, "build_frontend", side_effect=fake_build),
+              mock.patch.object(watchdog_runner, "stop_service") as stop,
+              mock.patch.object(watchdog_runner, "start_service", side_effect=[first_process, second_process]) as start):
+            reloader.on_any_event(self.event(self.frontend / "src" / "App.vue"))
+            self.assertTrue(reloader.reload_if_due())
+            self.assertEqual(builds, ["<template/>\n"])
+            self.assertTrue(reloader.frontend_changed)
+            self.assertIsNotNone(reloader.changed_at)
+            self.assertTrue(reloader.reload_if_due())
+            self.assertEqual(builds, ["<template/>\n", "<template>latest</template>\n"])
+            self.assertIsNone(reloader.reload_if_due())
+        self.assertEqual(builds, ["<template/>\n", "<template>latest</template>\n"])
+        self.assertEqual(start.call_count, 2)
+        self.assertEqual(stop.call_count, 2)
+        self.assertIs(reloader.process, second_process)
+
+    def test_real_watch_rebuilds_when_frontend_changes_during_build_and_stops_cleanly(self):
+        stop_path = self.root / "stop-marker"
+        log_path = self.root / "watch.log"
+        build_started = threading.Event()
+        release_build = threading.Event()
+        builds = []
+        processes = []
+        stopped = []
+        errors = []
+
+        def fake_run(command, **kwargs):
+            content = (self.frontend / "src" / "App.vue").read_text(encoding="utf-8")
+            builds.append((list(command), kwargs.get("cwd"), content))
+            if len(builds) == 1:
+                build_started.set()
+                if not release_build.wait(timeout=10):
+                    raise RuntimeError("mock build did not resume")
+            return mock.Mock(returncode=0, stdout="built\n", stderr="")
+
+        def fake_start(*args, **kwargs):
+            process = mock.Mock(pid=100 + len(processes))
+            process.poll.return_value = None
+            process.exit_code = None
+            processes.append(process)
+            return process
+
+        def fake_stop(process):
+            process.poll.return_value = 0
+            stopped.append(process)
+
+        def run_watch(log):
+            try:
+                watchdog_runner.watch(self.main, 53184, stop_path, log)
+            except BaseException as error:
+                errors.append(error)
+
+        with (log_path.open("a", encoding="utf-8", buffering=1) as log,
+              mock.patch.object(watchdog_runner, "POLL_SECONDS", 0.02),
+              mock.patch.object(watchdog_runner, "STABLE_SECONDS", 0.1),
+              mock.patch.object(watchdog_runner, "start_service", side_effect=fake_start),
+              mock.patch.object(watchdog_runner, "stop_service", side_effect=fake_stop),
+              mock.patch.object(watchdog_runner.subprocess, "run", side_effect=fake_run)):
+            thread = threading.Thread(target=run_watch, args=(log,))
+            thread.start()
+            try:
+                deadline = time.monotonic() + 10
+                while len(processes) < 1 and time.monotonic() < deadline:
+                    if errors:
+                        raise errors[0]
+                    time.sleep(0.02)
+                self.assertEqual(len(processes), 1)
+                (self.frontend / "src" / "App.vue").write_text("<template>first</template>\n", encoding="utf-8")
+                self.assertTrue(build_started.wait(timeout=10), "前端构建未开始")
+                (self.frontend / "src" / "App.vue").write_text("<template>final</template>\n", encoding="utf-8")
+                time.sleep(0.25)
+                release_build.set()
+                deadline = time.monotonic() + 10
+                while (len(builds) < 2 or len(processes) < 3) and time.monotonic() < deadline:
+                    if errors:
+                        raise errors[0]
+                    time.sleep(0.02)
+                self.assertGreaterEqual(len(builds), 2)
+                self.assertGreaterEqual(len(processes), 3)
+                self.assertEqual(builds[0][2], "<template>first</template>\n")
+                self.assertEqual(builds[-1][2], "<template>final</template>\n")
+                self.assertEqual(builds[-1][0], ["npm", "run", "build"])
+                self.assertEqual(Path(builds[-1][1]).resolve(), self.frontend.resolve())
+                stop_path.touch()
+                thread.join(timeout=10)
+            finally:
+                release_build.set()
+                if thread.is_alive():
+                    stop_path.touch()
+                    thread.join(timeout=10)
+                if thread.is_alive():
+                    self.fail("看门狗未停止")
+        self.assertFalse(errors)
+        self.assertFalse(stop_path.exists())
+        self.assertTrue(stopped)
+        self.assertEqual(processes[-1].poll(), 0)
+
+    def test_keyboard_interrupt_and_exit_clean_up_observer_and_service(self):
+        child = mock.Mock(pid=10, poll=lambda: None)
+        observer = mock.Mock()
+        stop_path = self.root / "stop-marker"
+        with (mock.patch.object(watchdog_runner, "source_snapshot", return_value={self.main: b"value = 1\n"}),
+              mock.patch.object(watchdog_runner, "Observer", return_value=observer),
+              mock.patch.object(watchdog_runner, "watch_targets", return_value=[(self.backend, True)]),
+              mock.patch.object(watchdog_runner, "start_service", return_value=child),
+              mock.patch.object(watchdog_runner, "stop_service") as stop,
+              mock.patch.object(watchdog_runner.time, "sleep", side_effect=KeyboardInterrupt)):
+            with self.assertRaises(KeyboardInterrupt):
+                watchdog_runner.watch(self.main, 53184, stop_path, io.StringIO())
+        observer.stop.assert_called_once_with()
+        observer.join.assert_called_once_with()
+        stop.assert_called_once_with(child)
 
 
 if __name__ == "__main__":
