@@ -5,6 +5,4 @@ export const api = {
   characterStatistics: "/admin/api/character-statistics",
   characters: "/admin/api/characters",
   specialTypes: "/admin/api/special-types",
-  starDelete: "/admin/api/star-delete",
-  stars: "/admin/api/stars",
 };

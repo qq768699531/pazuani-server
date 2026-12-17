@@ -146,6 +146,31 @@ class AdminHttpTests(unittest.TestCase):
         self.assertEqual(post("/admin/api/star-delete", {"rarity_id": 99999, "expected": 3}), 200)
         self.assertEqual(post("/admin/api/star-delete", {"rarity_id": 99999, "expected": 3}), 404)
 
+    def test_star_listing_search_detail_and_pagination(self):
+        origin = "http://192.168.1.2:53184"
+        post = lambda path, payload: self.request(
+            "POST", path, json.dumps(payload).encode(), origin=origin)[0]
+        self.assertEqual(post("/admin/api/stars", {"rarity_id": 99999, "star_level": 7, "expected": None}), 200)
+        code, raw, _ = self.request("GET", "/admin/api/stars")
+        self.assertEqual(code, 200)
+        self.assertIn({"rarity_id": 99999, "star_level": 7}, json.loads(raw)["stars"])
+        code, raw, _ = self.request("GET", "/admin/api/stars?search=99999&page=1")
+        self.assertEqual(code, 200)
+        page = json.loads(raw)
+        self.assertEqual(page, {"total": 1, "page": 1, "page_size": 50,
+                                "stars": [{"rarity_id": 99999, "star_level": 7}]})
+        code, raw, _ = self.request("GET", "/admin/api/stars?search=7&page=1")
+        self.assertEqual(code, 200)
+        self.assertIn({"rarity_id": 99999, "star_level": 7}, json.loads(raw)["stars"])
+        code, raw, _ = self.request("GET", "/admin/api/stars/99999")
+        self.assertEqual((code, json.loads(raw)), (200, {"rarity_id": 99999, "star_level": 7}))
+        self.assertEqual(self.request("GET", "/admin/api/stars/99998")[0], 404)
+        for path in ("/admin/api/stars?bad=1", "/admin/api/stars?page=0",
+                     "/admin/api/stars?page=x", "/admin/api/stars?search=a&search=b",
+                     "/admin/api/stars?page=1&page=2", "/admin/api/stars/99999?page=1"):
+            with self.subTest(path=path):
+                self.assertEqual(self.request("GET", path)[0], 400)
+
     def test_skill_effect_write_refreshes_catalog_and_rejects_stale_revision(self):
         library = json.loads(self.request("GET", "/admin/api/skills")[1])
         effect = next(row for row in library["effects"] if row["kind"] == "skill" and row["references"])

@@ -104,6 +104,15 @@ INSERT INTO stars (rarity_id, star_level) VALUES (?, ?)
 ON CONFLICT(rarity_id) DO UPDATE SET star_level = excluded.star_level
 -- name: list_stars
 SELECT rarity_id, star_level FROM stars ORDER BY rarity_id
+-- name: list_star_definitions
+SELECT rarity_id, star_level FROM stars
+WHERE (? = '' OR CAST(rarity_id AS TEXT) = ? OR CAST(star_level AS TEXT) = ?)
+ORDER BY rarity_id LIMIT ? OFFSET ?
+-- name: count_star_definitions
+SELECT count(*) FROM stars
+WHERE (? = '' OR CAST(rarity_id AS TEXT) = ? OR CAST(star_level AS TEXT) = ?)
+-- name: select_star_definition
+SELECT rarity_id, star_level FROM stars WHERE rarity_id = ?
 -- name: select_star
 SELECT star_level FROM stars WHERE rarity_id = ?
 -- name: star_definition_references

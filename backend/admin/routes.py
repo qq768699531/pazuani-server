@@ -24,6 +24,7 @@ from server_address import PRIVATE_NETWORKS as _PRIVATE, lan_address
 _DIST = Path(__file__).with_name("dist")
 _ASSET = re.compile(r"/admin/assets/([A-Za-z0-9_-]+-[A-Za-z0-9_-]+\.(js|css))\Z")
 _DETAIL = re.compile(r"/admin/api/characters/([0-9]{1,10})\Z")
+_STAR_DETAIL = re.compile(r"/admin/api/stars/([0-9]{1,10})\Z")
 _PREVIEW = re.compile(r"/admin/api/characters/([0-9]{1,10})/(portrait|avatar)\Z")
 _SPECIAL_ICON = re.compile(r"/admin/api/special-types/([0-9]{1,2})/icon\Z")
 _MAX_BODY = 32768
@@ -205,9 +206,15 @@ class AdminHandler:
                 self.respond(200, admin_database.skill_library(self.server.db))
                 return
             if parsed.path == "/admin/api/stars":
-                if parsed.query:
-                    raise ValueError("query not allowed")
-                self.respond(200, {"stars": admin_database.stars(self.server.db)})
+                if not parsed.query:
+                    self.respond(200, {"stars": admin_database.stars(self.server.db)})
+                    return
+                query = parse_qs(parsed.query, keep_blank_values=True, strict_parsing=True)
+                if (set(query) - {"search", "page"} or any(len(values) != 1 for values in query.values())
+                        or not re.fullmatch(r"[0-9]{1,10}", query.get("page", ["1"])[0])):
+                    raise ValueError("invalid query")
+                self.respond(200, admin_database.list_stars(
+                    self.server.db, query.get("search", [""])[0], int(query.get("page", ["1"])[0])))
                 return
             match = _SPECIAL_ICON.fullmatch(parsed.path)
             if match:
@@ -228,6 +235,10 @@ class AdminHandler:
                     data = admin_preview.character_image(self.server.preview_catalog, {"model_id": int(match[1])},
                                                          match[2], self.server.preview_metadata)
                 self._admin_send(data, "image/png")
+                return
+            match = _STAR_DETAIL.fullmatch(parsed.path)
+            if match:
+                self.respond(200, admin_database.star_definition(self.server.db, int(match[1])))
                 return
             match = _DETAIL.fullmatch(parsed.path)
             if match:
