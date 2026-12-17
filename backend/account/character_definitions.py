@@ -3,7 +3,6 @@
 import copy
 import logging
 import math
-import time
 
 from database import definitions as definition_database
 import skill_definitions
@@ -164,9 +163,7 @@ def parse(rows, parameters, skills, effects, stars, collections, indexes=None):
 def load(path):
     if not path:
         return None
-    started = time.perf_counter()
     records, indexes = definition_database.read(path)
-    read_finished = time.perf_counter()
     catalog = parse(*records, indexes=indexes)
     special_effects = {row["id"]: row["param"] for row in records[3] if row["kind"] == "special"}
     placeholders = {row["id"] for row in records[2]
@@ -184,8 +181,6 @@ def load(path):
         logging.warning("Character catalog contains known provisional skill placeholders: "
                         "characters=%d; these are not original skills or mappings. "
                         "Other entries are not verified by this check.", affected)
-    logging.info("启动耗时 phase=character_catalog_detail read_seconds=%.3f validation_seconds=%.3f",
-                 read_finished - started, time.perf_counter() - read_finished)
     return catalog
 
 

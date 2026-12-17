@@ -4,7 +4,6 @@ import logging
 import ipaddress
 import sys
 import threading
-import time
 from pathlib import Path
 
 SERVER_DIR = Path(__file__).resolve().parent
@@ -22,7 +21,7 @@ import story_gifts
 import tutorial_catalog
 from resource_catalog import ResourceHandler, load_runtime_catalog
 from database.paths import DatabasePaths, same_database
-from server_address import SERVER_HOST, SERVER_PORT, SERVER_URL, configured_lan_host
+from server_address import SERVER_HOST, SERVER_PORT, SERVER_URL, admin_urls, configured_lan_host
 
 
 class ServerHandler(admin.AdminHandler, ResourceHandler):
@@ -38,7 +37,6 @@ class ServerHandler(admin.AdminHandler, ResourceHandler):
 
 
 def main(runtime=None, port=SERVER_PORT, character_catalog_path=None, recovery_rules=None):
-    startup_started = time.perf_counter()
     runtime = Path(runtime if runtime is not None else SERVER_DIR.parent / "runtime").resolve()
     runtime.mkdir(parents=True, exist_ok=True)
     ensure_frontend()
@@ -49,17 +47,12 @@ def main(runtime=None, port=SERVER_PORT, character_catalog_path=None, recovery_r
         encoding="utf-8", level=logging.INFO, format="%(levelname)s: %(message)s",
     )
     logging.getLogger().addHandler(logging.StreamHandler(sys.stdout))
-    phase_started = time.perf_counter()
     resource_root, catalog = load_runtime_catalog(runtime)
-    logging.info("启动耗时 phase=resources seconds=%.3f", time.perf_counter() - phase_started)
-
-    phase_started = time.perf_counter()
     cipher_key = runtime / "original-cipher.key"
     signature_key = runtime / "original-signature.key"
     if cipher_key.exists() != signature_key.exists():
         raise FileNotFoundError("both original protocol key files must be present together")
     original_config = service.load_config(cipher_key, signature_key, 63000) if cipher_key.exists() else None
-    logging.info("启动耗时 phase=protocol_config seconds=%.3f", time.perf_counter() - phase_started)
     definitions = Path(character_catalog_path) if character_catalog_path is not None else runtime / "definitions.sqlite"
     users = runtime / "users.sqlite"
     db = DatabasePaths(users, definitions)
@@ -75,21 +68,9 @@ def main(runtime=None, port=SERVER_PORT, character_catalog_path=None, recovery_r
     if db.definitions.exists() and not users.exists():
         raise ValueError("definition database exists but user database is missing; "
                          "verify the deployment pair before restarting; no database was created")
-    if legacy.exists():
-        logging.warning("旧 game.sqlite 保持不变且不再使用；旧存档和后台编辑未迁移。"
-                        "当前仅使用配置的定义库和 users.sqlite 用户库。")
-        if not users.exists():
-            logging.warning("正在初始化全新双库：新用户库为空，定义来自内置模板；"
-                            "旧数据不会自动恢复或合并。")
-    phase_started = time.perf_counter()
     definition_database.initialize(db.definitions)
     database.core.initialize_user_database(db.users)
-    if character_catalog_path is None:
-        logging.warning("Using bundled provisional character definitions; original roster and "
-                        "skill mappings are unverified. Resource IDs also serve as local character IDs.")
     characters = service.load_character_catalog(db.definitions)
-    logging.info("启动耗时 phase=character_definitions seconds=%.3f", time.perf_counter() - phase_started)
-    phase_started = time.perf_counter()
     tutorials = tutorial_catalog.load(db, characters)
     story_characters = service.load_story_character(db)
     private = runtime / "private"
@@ -103,7 +84,6 @@ def main(runtime=None, port=SERVER_PORT, character_catalog_path=None, recovery_r
     preview_catalog = catalog
     preview_metadata = admin_preview.metadata_path(runtime, resource_root)
     preview_atlas_root = admin_preview.atlas_root(runtime, resource_root)
-    logging.info("启动耗时 phase=other_definitions seconds=%.3f", time.perf_counter() - phase_started)
     signed_protocol_address = account_server.signed_protocol_address
     account_server.signed_protocol_address = lambda address: address == (server_host, port)
     server = None
@@ -133,16 +113,10 @@ def main(runtime=None, port=SERVER_PORT, character_catalog_path=None, recovery_r
         server.RequestHandlerClass = ServerHandler
         if resource_root is not None:
             admin_preview.prewarm(preview_metadata)
-        if resource_root is None:
-            logging.info("No resource catalog configured; asset routes are unavailable.")
-        if not cipher_key.exists():
-            logging.info("Original protocol keys are not configured; signed protocol routes return 503.")
-        logging.info("启动耗时 phase=main_entry_to_listener_ready seconds=%.3f excludes=imports,watchdog",
-                     time.perf_counter() - startup_started)
-        logging.info("Server listening on %s", SERVER_URL._replace(netloc=f"{server_host}:{port}").geturl())
-        if lan_host:
-            logging.warning("Unauthenticated administration is available on http://%s:%d/admin/; "
-                            "the listener binds all interfaces and rejects requests to other addresses.", lan_host, port)
+        for url in admin_urls(runtime, port):
+            logging.info("管理后台: %s", url)
+        logging.info("服务器接入地址: %s",
+                     SERVER_URL._replace(netloc=f"{SERVER_HOST}:{port}").geturl())
         server.serve_forever()
     finally:
         try:

@@ -209,7 +209,8 @@ class AdminDatabaseTests(unittest.TestCase):
             admin_database.update_skill_effect(self.path, effect["id"], "skill",
                                                {"em_cnat_blue": "1"}, effect["revision"])
         for changes in ({"em_cnat_pink": "2147483648"}, {"em_cnat_red": "1e309"},
-                        {"em_cnat_red": "1e-999"}, {"em_cnat_red": True}, {"unknown": "1"}):
+                        {"em_cnat_red": "1e-999"}, {"em_cnat_red": True}, {"unknown": "1"},
+                        {"em_cnattypeid": "128"}):
             with self.subTest(changes=changes), self.assertRaises(ValueError):
                 admin_database.update_skill_effect(self.path, effect["id"], "skill", changes, result["revision"])
         self.assertEqual(definition_database.read(self.path)[0], after)
@@ -349,6 +350,12 @@ class AdminDatabaseTests(unittest.TestCase):
         admin_database.copy_skill(self.path, 99998, "skill", source["id"], source["revision"])
         special = next(row for row in library if row["kind"] == "special" and 1 <= row["param"]["em_geo"] <= 20)
         admin_database.copy_skill(self.path, 99997, "special", special["id"], special["revision"])
+        import sqlite3
+        from contextlib import closing
+        with closing(sqlite3.connect(self.path.definitions)) as db, db:
+            db.execute("INSERT INTO special_effects VALUES (1, 100, 0, 0, 0)")
+            db.execute("INSERT INTO specials VALUES (1, 'Legacy special', 'Unused legacy placeholder.', 1)")
+        library = admin_database.skill_library(self.path)["records"]
         unverified = next(row for row in library if row["kind"] == "special" and row["param"]["em_geo"] == 100)
         with self.assertRaisesRegex(ValueError, "unverified"):
             admin_database.copy_skill(self.path, 99996, "special", unverified["id"], unverified["revision"])

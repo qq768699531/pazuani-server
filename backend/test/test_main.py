@@ -686,7 +686,7 @@ class MainServerTests(unittest.TestCase):
             forged.sqlite_errorname = "SQLITE_CONSTRAINT_CHECK"
             self.assertNotIn("check", database.core.sqlite_diagnostic(forged))
 
-    def test_startup_logs_real_phase_order_and_explicit_total_boundary_without_services(self):
+    def test_startup_logs_only_addresses_after_listener_ready_without_services(self):
         initializers = (
             (account_server.database.player, "initialize_saves"),
             (account_handler.character_inventory, "initialize"),
@@ -719,22 +719,12 @@ class MainServerTests(unittest.TestCase):
                 server_main.tutorial_catalog, "load", wraps=server_main.tutorial_catalog.load))
             gifts = stack.enter_context(mock.patch.object(
                 server_main.story_gifts, "load_catalog", wraps=server_main.story_gifts.load_catalog))
-            stack.enter_context(mock.patch.object(server_main.time, "perf_counter",
-                                                 side_effect=range(12)))
             with self.assertLogs(level="INFO") as logs:
                 server_main.main(runtime)
-            timing = [record.getMessage() for record in logs.records
-                      if record.getMessage().startswith("启动耗时")]
-            self.assertEqual(timing, [
-                "启动耗时 phase=resources seconds=1.000",
-                "启动耗时 phase=protocol_config seconds=1.000",
-                "启动耗时 phase=character_definitions seconds=1.000",
-                "启动耗时 phase=other_definitions seconds=1.000",
-                "启动耗时 phase=database_initialization seconds=1.000",
-                "启动耗时 phase=main_entry_to_listener_ready seconds=11.000 excludes=imports,watchdog",
+            self.assertEqual([record.getMessage() for record in logs.records], [
+                "管理后台: http://127.0.0.1:53184/admin/",
+                "服务器接入地址: http://127.0.0.1:53184",
             ])
-            self.assertEqual(logs.records[-1].getMessage(),
-                             "Server listening on http://127.0.0.1:53184")
             resources.assert_called_once()
             characters.assert_called_once()
             tutorials.assert_called_once()
@@ -744,19 +734,23 @@ class MainServerTests(unittest.TestCase):
                     server_main.DatabasePaths(runtime / "users.sqlite", runtime / "definitions.sqlite"))
             serve.assert_called_once()
 
-    def test_failed_definition_load_does_not_log_completed_phase_or_listener_ready(self):
+    def test_failed_definition_load_does_not_log_addresses(self):
         with tempfile.TemporaryDirectory() as directory:
             with (mock.patch.object(account_server, "AccountServer") as create,
                   mock.patch.object(service, "load_character_catalog",
                                     side_effect=ValueError("invalid test catalog")),
-                  self.assertLogs(level="INFO") as logs):
+                  self.assertNoLogs(level="INFO")):
                 with self.assertRaisesRegex(ValueError, "invalid test catalog"):
                     server_main.main(directory)
             create.assert_not_called()
-            messages = [record.getMessage() for record in logs.records]
-            self.assertFalse(any("phase=character_definitions" in message
-                                 or "phase=main_entry_to_listener_ready" in message
-                                 or "Server listening on" in message for message in messages))
+
+    def test_listener_failure_does_not_log_addresses_and_preserves_reason(self):
+        with tempfile.TemporaryDirectory() as directory:
+            with (mock.patch.object(account_server, "AccountServer",
+                                    side_effect=OSError("port bind failed")),
+                  self.assertNoLogs(level="INFO")):
+                with self.assertRaisesRegex(OSError, "port bind failed"):
+                    server_main.main(directory)
 
     def test_launcher_creates_database_without_external_resource_or_key_files(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -874,12 +868,19 @@ class StartupDatabaseProtectionTests(unittest.TestCase):
                 if lan:
                     (runtime / "admin-lan-host.txt").write_text(lan, encoding="utf-8")
                 server = mock.Mock()
-                with mock.patch.object(account_server, "AccountServer", return_value=server) as create:
+                with (mock.patch.object(account_server, "AccountServer", return_value=server) as create,
+                      self.assertLogs(level="INFO") as logs):
                     server_main.main(runtime)
                 host = "0.0.0.0" if lan else "127.0.0.1"
                 self.assertEqual(create.call_args.args[0], (host, 53184))
                 self.assertEqual(server.listener_host, host)
                 self.assertEqual(server.admin_lan_host, lan)
+                expected = ["管理后台: http://127.0.0.1:53184/admin/"]
+                if lan:
+                    expected.append(f"管理后台: http://{lan}:53184/admin/")
+                expected.append("服务器接入地址: http://127.0.0.1:53184")
+                self.assertEqual([record.getMessage() for record in logs.records], expected)
+                self.assertNotIn("0.0.0.0", "\n".join(logs.output))
 
     def test_invalid_admin_lan_configuration_fails_before_databases_or_listener(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -899,11 +900,15 @@ class StartupDatabaseProtectionTests(unittest.TestCase):
             legacy = runtime / "game.sqlite"
             original = b"legacy contents must never be opened as SQLite"
             legacy.write_bytes(original)
-            with self.assertLogs(level="WARNING") as logs:
+            with self.assertLogs(level="INFO") as logs:
                 server_main.main(runtime)
             messages = "\n".join(logs.output)
-            self.assertIn("旧存档和后台编辑未迁移", messages)
-            self.assertIn("新用户库为空", messages)
+            self.assertNotIn("旧 game.sqlite", messages)
+            self.assertNotIn("新用户库为空", messages)
+            self.assertEqual([record.getMessage() for record in logs.records], [
+                "管理后台: http://127.0.0.1:53184/admin/",
+                "服务器接入地址: http://127.0.0.1:53184",
+            ])
             self.assertEqual(legacy.read_bytes(), original)
             paths = server_main.DatabasePaths(runtime / "users.sqlite", runtime / "definitions.sqlite")
             self.assertFalse(database.player.save_exists(paths, "legacy-user"))
@@ -928,9 +933,8 @@ class StartupDatabaseProtectionTests(unittest.TestCase):
                 original = {path: path.read_bytes() for path in (paths.users, paths.definitions)}
                 legacy = runtime / "game.sqlite"
                 legacy.write_bytes(b"untouched old file")
-                with self.assertLogs(level="WARNING") as logs:
+                with self.assertNoLogs(level="WARNING"):
                     server_main.main(runtime, character_catalog_path=definition_path)
-                self.assertNotIn("新用户库为空", "\n".join(logs.output))
                 self.assertEqual({path: path.read_bytes() for path in original}, original)
                 self.assertTrue(database.player.save_exists(paths, "keep-player"))
                 self.assertEqual(server_main.definition_database.read_story_characters(paths)[0], story)

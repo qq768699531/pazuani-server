@@ -13,8 +13,11 @@ class SkillDefinitionTests(unittest.TestCase):
     def setUp(self):
         skills, effects, self.indexes = definition_database.read_skill_library(
             character_definitions.DEFAULT_CATALOG)
-        self.skills = [next(row for row in skills if row["id"] == i) for i in (1, 2)]
-        self.effects = [next(row for row in effects if row["id"] == i) for i in (1, 2)]
+        self.special_id = 2002
+        self.skill_id = 2000
+        ids = (self.special_id, self.skill_id)
+        self.skills = [next(row for row in skills if row["id"] == i) for i in ids]
+        self.effects = [next(row for row in effects if row["id"] == i) for i in ids]
 
     def test_skill_library_loads_without_any_character_data_and_expands_independent_copies(self):
         before = copy.deepcopy((self.skills, self.effects))
@@ -22,8 +25,8 @@ class SkillDefinitionTests(unittest.TestCase):
             path = Path(directory, "game.sqlite")
             definition_database.create(path, ([], [], self.skills, self.effects, [], []), self.indexes)
             catalog = skill_definitions.load(path)
-        special = catalog[1]["param"]
-        skill = catalog[2]["param"]
+        special = catalog[self.special_id]["param"]
+        skill = catalog[self.skill_id]["param"]
         character_detail._parameters(special, character_detail.SPECIAL_STRINGS,
                                      character_detail.SPECIAL_INTS)
         character_detail._parameters(skill, character_detail.SKILL_STRINGS,
@@ -33,42 +36,53 @@ class SkillDefinitionTests(unittest.TestCase):
         self.skills.append({**self.skills[1], "id": 99, "name": "Independent skill"})
         catalog = skill_definitions.parse(self.skills, self.effects)
         catalog[99]["param"]["em_cnat_red"] = 200.0
-        self.assertEqual(catalog[2]["param"]["em_cnat_red"], 1.0)
+        self.assertEqual(catalog[self.skill_id]["param"]["em_cnat_red"], 1.0)
 
     def test_unknown_effect_and_kind_mismatch_are_explicit_even_for_unreferenced_skills(self):
         self.skills.append({**self.skills[1], "id": 99, "effect_id": 998})
         with self.assertRaisesRegex(ValueError, "skill_id=99 effect_id=998"):
             skill_definitions.parse(self.skills, self.effects)
-        self.skills[-1]["effect_id"] = 1
-        with self.assertRaisesRegex(ValueError, "kind mismatch: skill_id=99 effect_id=1"):
+        self.skills[-1]["effect_id"] = self.special_id
+        with self.assertRaisesRegex(ValueError, f"kind mismatch: skill_id=99 effect_id={self.special_id}"):
             skill_definitions.parse(self.skills, self.effects)
 
-    def test_client_skill_and_special_indexes_are_checked_separately(self):
-        for field, raw, known in (
-                ("em_cnattypeid", 0, True), ("em_cnattypeid", 1, True),
-                ("em_cnattypeid", 127, True), ("em_cnattypeid", 128, False),
-                ("em_cnattypeid", 10000, True),
-                ("em_geo", 0, True), ("em_geo", 1, True),
-                ("em_geo", 20, True), ("em_geo", 21, False)):
+    def test_effect_index_values_are_validated_without_startup_warnings(self):
+        for field, raw in (
+                ("em_cnattypeid", 0), ("em_cnattypeid", 1),
+                ("em_cnattypeid", 127), ("em_cnattypeid", 10000),
+                ("em_geo", 0), ("em_geo", 1), ("em_geo", 20)):
             effects = copy.deepcopy(self.effects)
             effects[0]["param"]["em_geo"] = 1
             effects[1]["param"]["em_cnattypeid"] = 1
             effect = effects[1] if field == "em_cnattypeid" else effects[0]
             effect["param"][field] = raw
-            with self.subTest(field=field, raw=raw):
-                if known:
-                    with self.assertNoLogs(level="WARNING"):
-                        result = skill_definitions.parse(self.skills, effects)
-                else:
-                    with self.assertLogs(level="WARNING") as logs:
-                        result = skill_definitions.parse(self.skills, effects)
-                    self.assertIn(f"'{effect['kind']}', {raw}", logs.output[0])
+            with self.subTest(field=field, raw=raw), self.assertNoLogs(level="WARNING"):
+                result = skill_definitions.parse(self.skills, effects)
                 self.assertEqual(result[effect["id"]]["param"][field], raw)
+
+    def test_bundled_template_skill_library_holds_only_valid_indexes_without_orphans(self):
+        skills, effects, indexes = definition_database.read_skill_library(
+            character_definitions.DEFAULT_CATALOG)
+        skill_network = {index + 1 for index in indexes["skill"]}
+        special_network = {index + 1 for index in indexes["special"]}
+        for effect in effects:
+            raw = effect["param"]["em_cnattypeid" if effect["kind"] == "skill" else "em_geo"]
+            with self.subTest(effect=effect["id"], kind=effect["kind"]):
+                if effect["kind"] == "skill":
+                    self.assertIn(raw, skill_network | {10000})
+                else:
+                    self.assertIn(raw, special_network)
+        self.assertEqual({row["effect_id"] for row in skills}, {row["id"] for row in effects})
+        self.assertFalse(any(row["name"] in ("Default skill", "Default special") for row in skills))
+        with self.assertNoLogs(level="INFO"):
+            library = skill_definitions.parse(skills, effects, indexes)
+        self.assertEqual({row["id"] for row in skills}, set(library))
 
     def test_all_recovered_indexes_encode_to_complete_client_parameters(self):
         indexes = skill_definitions.type_indexes()
         library = skill_definitions.parse(self.skills, self.effects)
-        for kind, skill_id, field in (("skill", 2, "em_cnattypeid"), ("special", 1, "em_geo")):
+        for kind, skill_id, field in (("skill", self.skill_id, "em_cnattypeid"),
+                                      ("special", self.special_id, "em_geo")):
             param = dict(library[skill_id]["param"])
             del param[field]
             for index in indexes[kind]:
@@ -82,7 +96,7 @@ class SkillDefinitionTests(unittest.TestCase):
     def test_indexed_parameters_reject_unknown_types_and_invalid_protocol_fields(self):
         indexes = skill_definitions.type_indexes()
         library = skill_definitions.parse(self.skills, self.effects)
-        param = dict(library[2]["param"])
+        param = dict(library[self.skill_id]["param"])
         del param["em_cnattypeid"]
         for reference in (
                 {"type_index": 127, "param": param},
@@ -95,7 +109,7 @@ class SkillDefinitionTests(unittest.TestCase):
                 {"type_index": 0, "param": param, "extra": 1}):
             with self.subTest(reference=reference), self.assertRaises(ValueError):
                 skill_definitions.typed_parameter(reference, "skill", indexes)
-        special = dict(library[1]["param"])
+        special = dict(library[self.special_id]["param"])
         del special["em_geo"]
         with self.assertRaisesRegex(ValueError, "unknown special type index"):
             skill_definitions.typed_parameter({"type_index": 20, "param": special}, "special", indexes)

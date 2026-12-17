@@ -318,7 +318,8 @@ class ProvisionalCharacterCatalogTests(unittest.TestCase):
                     definitions.stock_character(loaded, next(iter(loaded))))
 
     def test_bundled_catalog_exactly_covers_local_resource_id_convention(self):
-        catalog = definitions.load(definitions.DEFAULT_CATALOG)
+        with self.assertNoLogs(level="INFO"):
+            catalog = definitions.load(definitions.DEFAULT_CATALOG)
         self.assertEqual(len(catalog), 7547)
         self.assertTrue(all(identifier == row["model_id"] for identifier, row in catalog.items()))
         for character_id, row in catalog.items():
@@ -375,18 +376,14 @@ class CharacterDefinitionTests(unittest.TestCase):
         catalog[41]["param"]["em_cnat"]["em_cnat_red"] = 999.0
         self.assertEqual(catalog[73], original)
 
-    def test_catalog_timing_is_aggregated_and_database_edits_remain_visible(self):
+    def test_catalog_load_is_silent_and_database_edits_remain_visible(self):
         documents = records([definition(), definition(73, 28, 1)])
         documents[2][5]["name"] = "Second special"
         with tempfile.TemporaryDirectory() as directory:
             output = Path(directory) / "catalog.sqlite"
             definition_database.create(output, documents, definition_database.read_indexes())
-            with self.assertLogs(level="INFO") as logs:
+            with self.assertNoLogs(level="INFO"):
                 first = definitions.load(output)
-            self.assertEqual(len(logs.records), 1)
-            self.assertRegex(logs.records[0].getMessage(),
-                             r"phase=character_catalog_detail read_seconds=\d+\.\d{3} "
-                             r"validation_seconds=\d+\.\d{3}")
             special = documents[1][1]["skill_ids"]["em_spat"]
             definition_database.assign_specials(output, [(41, special)])
             second = definitions.load(output)
