@@ -5,6 +5,29 @@ import { createAdmin } from "../src/context.js";
 
 afterEach(() => { vi.useRealTimers(); });
 
+it("previews registered models but only saves an eligible model", async () => {
+  vi.useFakeTimers();
+  const admin = createAdmin();
+  admin.request = vi.fn().mockResolvedValue({total: 2, items: [
+    {id: 2, images: ["avatar"], selectable: false}, {id: 3, images: [], selectable: true},
+  ]});
+  admin.post = vi.fn().mockResolvedValue({values: {model_id: "3"}, revision: "next"});
+  const wrapper = mount(CharacterInitialValues, {props: {id: 1, values: {model_id: "1"},
+    revision: "old", awakeModelId: 0}, global: {provide: {admin}}});
+  await wrapper.get("button").trigger("click");
+  await flushPromises();
+  const choices = wrapper.findAll("[aria-pressed]");
+  await choices[0].trigger("click");
+  expect(wrapper.get("img").attributes("src")).toBe("/admin/api/resources/model/2/avatar");
+  expect(wrapper.findAll("button").at(-1).element.disabled).toBe(true);
+  await choices[1].trigger("click");
+  await wrapper.findAll("button").at(-1).trigger("click");
+  await vi.advanceTimersByTimeAsync(5000);
+  expect(admin.post).toHaveBeenCalledWith("/admin/api/character-initial-values",
+    {id: 1, expected: "old", changes: {model_id: "3"}});
+  wrapper.unmount();
+});
+
 it("retains failed initial-value edits and retries without losing newer input", async () => {
   vi.useFakeTimers();
   const values = {model_id: "1", hp_up: "0", atk_up: "0", rec_up: "0", lv: "0", cost: "0"};

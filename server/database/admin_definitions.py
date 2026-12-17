@@ -622,6 +622,12 @@ def _effect_revision(effect):
                                      allow_nan=False).encode("ascii")).hexdigest()
 
 
+def resource_ids(path, kind):
+    statement = {"model": "resource_models", "special": "resource_specials"}[kind]
+    with database.core.connect(path) as db:
+        return {row[0] for row in db.execute(_STATEMENTS[statement])}
+
+
 def skill_library(path):
     skills, effects, indexes = definition_database.read_skill_library(path)
     parsed = skill_definitions.parse(skills, effects, indexes)
@@ -670,6 +676,8 @@ def update_skill_effect(path, identifier, kind, changes, expected):
                 raise LookupError("skill effect not found")
             if _effect_revision(effect) != expected:
                 raise ValueError("skill effect changed since it was loaded")
+            if "em_geo" in values and values["em_geo"] - 1 not in indexes["special"]:
+                raise ValueError("unknown special type")
             effect["param"].update(values)
             catalog = character_definitions.parse(*records, indexes=indexes)
             db.execute(_STATEMENTS["update_" + kind + "_effect"],

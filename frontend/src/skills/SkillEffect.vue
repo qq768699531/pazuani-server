@@ -1,5 +1,6 @@
 <script setup>
 import { api } from "./api.js";
+import ResourcePicker from "../shared/ResourcePicker.vue";
 import { inject, reactive, watch } from "vue";
 
 const props = defineProps({effect: {type: Object, required: true}, disabled: Boolean});
@@ -39,5 +40,8 @@ function stage() {
     <label v-for="(_, key) in effect.values" :key="key">{{ key }}
       <input v-model="form[key]" inputmode="decimal" maxlength="64" required :disabled="disabled" @input="stage">
     </label>
+    <ResourcePicker v-if="effect.kind === 'special'" kind="special" :disabled="disabled"
+      @choose="form.em_geo = $event; stage()" />
+    <p v-else>普通技能没有已核实的图片映射，不提供资源替换。</p>
   </details>
 </template>

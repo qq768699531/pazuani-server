@@ -22,6 +22,29 @@ class AdminDatabaseTests(unittest.TestCase):
         database.player.initialize_saves(self.path)
         character_inventory.initialize(self.path)
 
+    def test_resource_choices_and_special_link(self):
+        from types import SimpleNamespace
+        from admin import resources
+        from resource_catalog import ROOT_PATH
+
+        prefix = ROOT_PATH + "/Android/UI/img_character/texture_char/No_"
+        catalog = SimpleNamespace(files={prefix + name for name in (
+            "2147483647.assetbundle", "2147483647.assetbundle/../other", "2147483648.assetbundle")})
+        page = resources.choices(self.path, catalog, "kind=model&q=214748364")
+        self.assertEqual(page["items"], [{"id": 2147483647, "selectable": False, "images": ["portrait"]}])
+        for query in ("kind=model&q=../", "kind=model&page=0", "kind=skill", "kind=model&kind=special"):
+            with self.assertRaises(ValueError):
+                resources.choices(self.path, catalog, query)
+        self.assertEqual(resources.choices(self.path, catalog, "kind=special")["total"], 20)
+        effect = next(e for e in admin_database.skill_library(self.path)["effects"]
+                      if e["kind"] == "special" and e["values"]["em_geo"] != "20")
+        args = self.path, effect["id"], "special"
+        with self.assertRaises(ValueError):
+            admin_database.update_skill_effect(*args, {"em_geo": "21"}, effect["revision"])
+        admin_database.update_skill_effect(*args, {"em_geo": "20"}, effect["revision"])
+        saved = next(e for e in admin_database.skill_library(self.path)["effects"] if e["id"] == effect["id"])
+        self.assertEqual(saved["values"], {**effect["values"], "em_geo": "20"})
+
     def test_search_detail_and_edit_character(self):
         page = admin_database.list_characters(self.path, "1", 1)
         self.assertEqual(page["characters"][0]["id"], 1)

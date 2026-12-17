@@ -1,5 +1,6 @@
 <script setup>
 import { api } from "./api.js";
+import ResourcePicker from "../shared/ResourcePicker.vue";
 import { inject, reactive, watch } from "vue";
 
 const props = defineProps({id: {type: Number, required: true}, values: {type: Object, required: true},
@@ -44,6 +45,7 @@ function stage() {
     <label v-for="[key, label] in fields" :key="key">{{ label }}
       <input v-model="form[key]" inputmode="numeric" maxlength="10" required @input="stage">
     </label>
+    <ResourcePicker :key="id" kind="model" @choose="form.model_id = $event; stage()" />
     <p>初始觉醒等级须符合当前规则；满级标志随等级自动设置。觉醒模型 {{ awakeModelId }} 暂不可编辑。</p>
   </fieldset>
 </template>
