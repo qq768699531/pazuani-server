@@ -134,23 +134,28 @@ async function deleteCharacter() {
         </nav>
 
         <div class="tab-content detail-tab-content">
-          <div v-show="activeTab === 'basic'" id="detail-panel-basic" class="tab-pane" role="tabpanel" aria-labelledby="detail-tab-basic">
+          <div v-show="activeTab === 'basic'" id="detail-panel-basic" class="tab-pane"
+            :class="{active: activeTab === 'basic'}" role="tabpanel" aria-labelledby="detail-tab-basic">
             <CharacterBasicPanel :form="form" :data="data" :attributes="attributes" @stage="stage" />
           </div>
-          <div v-show="activeTab === 'special'" id="detail-panel-special" class="tab-pane" role="tabpanel" aria-labelledby="detail-tab-special">
+          <div v-show="activeTab === 'special'" id="detail-panel-special" class="tab-pane"
+            :class="{active: activeTab === 'special'}" role="tabpanel" aria-labelledby="detail-tab-special">
             <CharacterSpecialPanel :form="form" :data="data" @stage="stage" />
           </div>
-          <div v-show="activeTab === 'growth'" id="detail-panel-growth" class="tab-pane" role="tabpanel" aria-labelledby="detail-tab-growth">
+          <div v-show="activeTab === 'growth'" id="detail-panel-growth" class="tab-pane"
+            :class="{active: activeTab === 'growth'}" role="tabpanel" aria-labelledby="detail-tab-growth">
             <CharacterStatistics v-if="data.statistics" :id="id" :values="data.statistics" :revision="data.statistics_revision" />
             <p v-else class="text-body-secondary mb-0">暂无成长数值。</p>
           </div>
-          <div v-show="activeTab === 'awakening'" id="detail-panel-awakening" class="tab-pane" role="tabpanel" aria-labelledby="detail-tab-awakening">
+          <div v-show="activeTab === 'awakening'" id="detail-panel-awakening" class="tab-pane"
+            :class="{active: activeTab === 'awakening'}" role="tabpanel" aria-labelledby="detail-tab-awakening">
             <CharacterInitialValues v-if="data.initial_values" :id="id" :values="data.initial_values"
               :revision="data.initial_revision" :awake-model-id="data.awake_model_id"
               @saved="data.model_id = Number($event.values.model_id)" />
             <p v-else class="text-body-secondary mb-0">暂无模型与觉醒初始值。</p>
           </div>
-          <div v-show="activeTab === 'manage'" id="detail-panel-manage" class="tab-pane" role="tabpanel" aria-labelledby="detail-tab-manage">
+          <div v-show="activeTab === 'manage'" id="detail-panel-manage" class="tab-pane"
+            :class="{active: activeTab === 'manage'}" role="tabpanel" aria-labelledby="detail-tab-manage">
             <CharacterDefinitionActions :copy="copy" :busy="operationBusy" @copy="copyCharacter" @delete="deleteCharacter" />
           </div>
         </div>

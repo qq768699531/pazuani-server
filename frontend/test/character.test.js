@@ -1,9 +1,34 @@
 import { afterEach, expect, it, vi } from "vitest";
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
 import { mount, flushPromises } from "@vue/test-utils";
 import CharacterEditor from "../src/characters/CharacterEditor.vue";
 import { createAdmin } from "../src/context.js";
 
-afterEach(() => vi.useRealTimers());
+const bootstrapCss = readFileSync(
+  resolve(import.meta.dirname, "../node_modules/bootstrap/dist/css/bootstrap.min.css"), "utf8");
+const cleanups = [];
+afterEach(() => {
+  vi.useRealTimers();
+  vi.unstubAllGlobals();
+  while (cleanups.length) cleanups.pop()();
+});
+
+function installBootstrapCss() {
+  const style = document.createElement("style");
+  style.textContent = bootstrapCss;
+  document.head.append(style);
+  cleanups.push(() => style.remove());
+}
+function mountAttached(component, options) {
+  const container = document.createElement("div");
+  document.body.append(container);
+  const wrapper = mount(component, {...options, attachTo: container});
+  cleanups.push(() => { wrapper.unmount(); container.remove(); });
+  return wrapper;
+}
+const shown = (wrapper, selector) =>
+  window.getComputedStyle(wrapper.find(selector).element).display !== "none";
 
 it("saves all twenty special types and other edited fields, then reloads them", async () => {
   vi.useFakeTimers();
@@ -63,9 +88,8 @@ it("saves all twenty special types and other edited fields, then reloads them", 
   vi.unstubAllGlobals();
 });
 
-it("groups detail editing into tabs and keeps unsaved form and nested child edits across tab switches", async () => {
-  vi.useFakeTimers();
-  const state = {
+function tabbedState() {
+  return {
     id: 1, model_id: 1, name: "Original", rarity: 1, star_level: 1, revision: "r0",
     attribute: 0, collection_no: 1, collection_visible: true,
     stars: [{rarity_id: 1, star_level: 1}],
@@ -80,6 +104,12 @@ it("groups detail editing into tabs and keeps unsaved form and nested child edit
     initial_values: {model_id: "1", hp_up: "0", atk_up: "0", rec_up: "0", lv: "0", cost: "0"},
     initial_revision: "i0", awake_model_id: 0, copy_revision: "copy",
   };
+}
+
+it("groups detail editing into visible tabs and keeps unsaved form and nested child edits across tab switches", async () => {
+  vi.useFakeTimers();
+  installBootstrapCss();
+  const state = tabbedState();
   const writes = [];
   vi.stubGlobal("fetch", vi.fn(async (path, options) => {
     if (!options) return {ok: true, json: async () => structuredClone(state)};
@@ -90,40 +120,142 @@ it("groups detail editing into tabs and keeps unsaved form and nested child edit
       state.statistics_revision = "s1";
       return {ok: true, json: async () => ({values: state.statistics, revision: "s1"})};
     }
+    if (path.endsWith("character-initial-values")) {
+      state.initial_values = {...state.initial_values, ...body.changes};
+      state.initial_revision = "i1";
+      return {ok: true, json: async () => ({values: state.initial_values, revision: "i1"})};
+    }
     state.revision = "r1";
     return {ok: true, json: async () => ({revisions: {"1": "r1"}})};
   }));
-  const wrapper = mount(CharacterEditor, {props: {id: 1}, global: {provide: {admin: createAdmin()}}});
+  const wrapper = mountAttached(CharacterEditor, {props: {id: 1}, global: {provide: {admin: createAdmin()}}});
   await flushPromises();
   const tabs = wrapper.findAll('.detail-tabs [role="tab"]');
-  const shown = selector => wrapper.find(selector).element.style.display !== "none";
   expect(tabs.map(tab => tab.text())).toEqual(["基础信息", "必杀与加护", "成长数值", "模型与觉醒", "复制与删除"]);
-  expect(shown("#detail-panel-basic")).toBe(true);
-  expect(shown("#detail-panel-special")).toBe(false);
+  expect(wrapper.find("#detail-panel-basic").classes()).toContain("active");
+  expect(shown(wrapper, "#detail-panel-basic")).toBe(true);
+  expect(shown(wrapper, "#detail-panel-special")).toBe(false);
+  expect(shown(wrapper, "#detail-panel-growth")).toBe(false);
+  expect(shown(wrapper, "#detail-panel-awakening")).toBe(false);
+  expect(shown(wrapper, "#detail-panel-manage")).toBe(false);
   expect(wrapper.find('img[alt="角色大立绘"]').attributes("src")).toBe("/admin/api/characters/1/portrait");
   expect(wrapper.find('#avatar img').attributes("src")).toBe("/admin/api/characters/1/avatar");
   expect(wrapper.find('#special-icon img').attributes("src")).toBe("/admin/api/special-types/0/icon?attribute=0");
 
+  expect(wrapper.findAll("#detail-panel-basic input[name='attribute']")).toHaveLength(5);
+  expect(wrapper.findAll("#detail-panel-basic select")).toHaveLength(5);
   await wrapper.find('input[maxlength="100"]').setValue("Draft");
-  await tabs[2].trigger("click");
-  expect(shown("#detail-panel-growth")).toBe(true);
-  expect(shown("#detail-panel-basic")).toBe(false);
-  await wrapper.find("#detail-panel-growth input").setValue("9");
+
   await tabs[1].trigger("click");
-  expect(shown("#detail-panel-special")).toBe(true);
-  await wrapper.find("#detail-panel-special input").setValue();
+  expect(wrapper.find("#detail-panel-special").classes()).toContain("active");
+  expect(shown(wrapper, "#detail-panel-special")).toBe(true);
+  expect(shown(wrapper, "#detail-panel-basic")).toBe(false);
+  expect(wrapper.findAll("#detail-panel-special input[name='special']")).toHaveLength(2);
+  expect(wrapper.findAll("#detail-panel-special input[type='number']")).toHaveLength(4);
+  await wrapper.find("#detail-panel-special input[type='number']").setValue("7");
+
+  await tabs[2].trigger("click");
+  expect(wrapper.find("#detail-panel-growth").classes()).toContain("active");
+  expect(shown(wrapper, "#detail-panel-growth")).toBe(true);
+  expect(shown(wrapper, "#detail-panel-special")).toBe(false);
+  expect(wrapper.findAll("#detail-panel-growth input")).toHaveLength(11);
+  await wrapper.find("#detail-panel-growth input").setValue("9");
+
+  await tabs[3].trigger("click");
+  expect(wrapper.find("#detail-panel-awakening").classes()).toContain("active");
+  expect(shown(wrapper, "#detail-panel-awakening")).toBe(true);
+  expect(shown(wrapper, "#detail-panel-growth")).toBe(false);
+  expect(wrapper.find("#detail-panel-awakening").text()).toContain("模型与觉醒初始值");
+  expect(wrapper.findAll("#detail-panel-awakening input")).toHaveLength(7);
+  await wrapper.findAll("#detail-panel-awakening input")[1].setValue("3");
+
+  await tabs[4].trigger("click");
+  expect(wrapper.find("#detail-panel-manage").classes()).toContain("active");
+  expect(shown(wrapper, "#detail-panel-manage")).toBe(true);
+  expect(shown(wrapper, "#detail-panel-awakening")).toBe(false);
+  const manageInputs = wrapper.findAll("#detail-panel-manage input[type='number']");
+  expect(manageInputs).toHaveLength(2);
+  await manageInputs[0].setValue("99");
+  await manageInputs[1].setValue("100");
+  expect(wrapper.findAll("#detail-panel-manage button").map(button => button.text()))
+    .toEqual(["确认新增", "删除武将"]);
+
   await tabs[0].trigger("click");
-  expect(shown("#detail-panel-basic")).toBe(true);
+  expect(shown(wrapper, "#detail-panel-basic")).toBe(true);
   expect(wrapper.find('input[maxlength="100"]').element.value).toBe("Draft");
+  await tabs[1].trigger("click");
+  expect(wrapper.find("#detail-panel-special input[type='number']").element.value).toBe("7");
   await tabs[2].trigger("click");
   expect(wrapper.find("#detail-panel-growth input").element.value).toBe("9");
+  await tabs[3].trigger("click");
+  expect(wrapper.findAll("#detail-panel-awakening input")[1].element.value).toBe("3");
+  await tabs[4].trigger("click");
+  expect(wrapper.findAll("#detail-panel-manage input[type='number']").map(input => input.element.value))
+    .toEqual(["99", "100"]);
+
   await vi.advanceTimersByTimeAsync(5000);
   await flushPromises();
   expect(writes.find(write => write.path.endsWith("/characters")).body).toEqual({
-    changes: [{id: 1, expected: "r0", name: "Draft"}],
+    changes: [{id: 1, expected: "r0", name: "Draft", special: {em_spattribute: 7}}],
   });
   expect(writes.find(write => write.path.endsWith("character-statistics")).body).toEqual({
     id: 1, changes: {em_hpmini: "9"}, expected: "s0",
   });
-  wrapper.unmount();
+  expect(writes.find(write => write.path.endsWith("character-initial-values")).body).toEqual({
+    id: 1, changes: {hp_up: "3"}, expected: "i0",
+  });
+  expect(writes.some(write => write.path.endsWith("character-copy") || write.path.endsWith("character-delete"))).toBe(false);
+});
+
+it("shows validation and conflict errors in the current tab, keeps the draft, and retries after five seconds", async () => {
+  vi.useFakeTimers();
+  installBootstrapCss();
+  const state = tabbedState();
+  const writes = [];
+  let attempts = 0;
+  vi.stubGlobal("fetch", vi.fn(async (_path, options) => {
+    if (!options) return {ok: true, json: async () => structuredClone(state)};
+    const body = JSON.parse(options.body);
+    writes.push(body);
+    attempts++;
+    if (attempts === 1) return {ok: false, json: async () => ({error: "revision conflict"})};
+    state.revision = `r${attempts}`;
+    return {ok: true, json: async () => ({revisions: {"1": state.revision}})};
+  }));
+  const admin = createAdmin();
+  const wrapper = mountAttached(CharacterEditor, {props: {id: 1}, global: {provide: {admin}}});
+  await flushPromises();
+  const tabs = wrapper.findAll('.detail-tabs [role="tab"]');
+  await tabs[1].trigger("click");
+  expect(shown(wrapper, "#detail-panel-special")).toBe(true);
+  const grace = wrapper.find('#detail-panel-special input[placeholder="未配置"]');
+  await grace.setValue("-1");
+  await vi.advanceTimersByTimeAsync(5000);
+  await flushPromises();
+  expect(writes).toHaveLength(0);
+  expect(admin.status.value).toContain("加护槽上限超出范围");
+  expect(grace.element.value).toBe("-1");
+  expect(admin.queue.pending()).toBe(true);
+
+  await grace.setValue("2");
+  await vi.advanceTimersByTimeAsync(5000);
+  await flushPromises();
+  expect(writes).toEqual([{changes: [{id: 1, expected: "r0", grace_max: 2}]}]);
+  expect(admin.status.value).toContain("revision conflict");
+  expect(grace.element.value).toBe("2");
+  expect(admin.queue.pending()).toBe(true);
+
+  await tabs[0].trigger("click");
+  expect(shown(wrapper, "#detail-panel-basic")).toBe(true);
+  await tabs[1].trigger("click");
+  expect(grace.element.value).toBe("2");
+
+  await vi.advanceTimersByTimeAsync(5000);
+  await flushPromises();
+  expect(writes).toEqual([
+    {changes: [{id: 1, expected: "r0", grace_max: 2}]},
+    {changes: [{id: 1, expected: "r0", grace_max: 2}]},
+  ]);
+  expect(admin.status.value).toBe("已保存");
+  expect(admin.queue.pending()).toBe(false);
 });

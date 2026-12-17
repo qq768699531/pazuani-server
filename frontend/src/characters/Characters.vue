@@ -191,7 +191,8 @@ function deleted(characterId) {
         </button>
       </nav>
 
-      <div v-show="listTab === 'list'" id="list-panel-list" class="tab-pane" role="tabpanel" aria-labelledby="list-tab-list">
+      <div v-show="listTab === 'list'" id="list-panel-list" class="tab-pane"
+        :class="{active: listTab === 'list'}" role="tabpanel" aria-labelledby="list-tab-list">
         <form class="character-search mb-3" role="search" @submit.prevent="submitSearch">
           <label class="form-label" for="character-search">名称或 ID</label>
           <div class="input-group input-group-sm">
@@ -234,7 +235,8 @@ function deleted(characterId) {
         </div>
       </div>
 
-      <div v-show="listTab === 'batch'" id="list-panel-batch" class="tab-pane" role="tabpanel" aria-labelledby="list-tab-batch">
+      <div v-show="listTab === 'batch'" id="list-panel-batch" class="tab-pane"
+        :class="{active: listTab === 'batch'}" role="tabpanel" aria-labelledby="list-tab-batch">
         <fieldset class="panel-card batch-panel">
           <legend>批量修改已勾选武将</legend>
           <p class="small text-body-secondary">已勾选 {{ selected.size }} 个武将。请在“武将列表”标签页勾选，再在此设置字段并确认；切换标签不会丢失未保存的修改。</p>
