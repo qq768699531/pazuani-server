@@ -2,6 +2,10 @@
 BEGIN IMMEDIATE
 -- name: begin_read
 BEGIN
+-- name: resource_models
+SELECT DISTINCT model_id FROM characters WHERE model_id BETWEEN 1 AND 2147483647
+-- name: resource_specials
+SELECT type_index + 1 FROM special_types WHERE type_index BETWEEN 0 AND 19
 -- name: list_characters
 SELECT c.id, c.name, c.rarity, s.star_level, p.em_attribute,
        p.special_id, p.skill_1, p.skill_2, p.skill_3, p.skill_4,

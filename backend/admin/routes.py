@@ -11,6 +11,7 @@ from urllib.parse import parse_qs, urlsplit
 
 from database import admin_definitions as admin_database
 from . import preview as admin_preview
+from . import resources
 from . import bundle_api
 from database import admin_player as player_database
 from database import admin_inventory as inventory_database
@@ -195,6 +196,9 @@ class AdminHandler:
                     result = tutorial_database.tutorial(self.server.db, query["id"][0])
                 self.respond(200, result)
                 return
+            if parsed.path == "/admin/api/resources":
+                self.respond(200, resources.choices(self.server.db, self.server.preview_catalog, parsed.query))
+                return
             if parsed.path == "/admin/api/skills":
                 if parsed.query:
                     raise ValueError("query not allowed")
@@ -218,6 +222,13 @@ class AdminHandler:
                 return
             if parsed.query:
                 raise ValueError("query not allowed")
+            match = re.fullmatch(r"/admin/api/resources/model/([1-9][0-9]{0,9})/(portrait|avatar)", parsed.path)
+            if match and int(match[1]) < 2 ** 31:
+                with self.server.preview_lock:
+                    data = admin_preview.character_image(self.server.preview_catalog, {"model_id": int(match[1])},
+                                                         match[2], self.server.preview_metadata)
+                self._admin_send(data, "image/png")
+                return
             match = _DETAIL.fullmatch(parsed.path)
             if match:
                 self.respond(200, admin_database.character_detail(self.server.db, int(match[1])))

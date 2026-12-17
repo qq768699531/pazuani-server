@@ -5,6 +5,28 @@ import { createAdmin } from "../src/context.js";
 
 afterEach(() => { vi.useRealTimers(); });
 
+it("previews a zero-based icon before staging its one-based network value", async () => {
+  vi.useFakeTimers();
+  const effect = {id: 42, kind: "special", values: {em_geo: "1", em_spaticonid: "7"},
+    revision: "old", references: [2]};
+  const admin = createAdmin();
+  admin.request = vi.fn().mockResolvedValue({items: [{id: 20, selectable: true, images: []}], total: 1});
+  admin.post = vi.fn().mockRejectedValue(new Error("conflict"));
+  const wrapper = mount(SkillEffect, {props: {effect}, global: {provide: {admin}}});
+  await wrapper.get("button").trigger("click");
+  await flushPromises();
+  await wrapper.get("[aria-pressed]").trigger("click");
+  expect(wrapper.get("img").attributes("src")).toBe("/admin/api/special-types/19/icon?attribute=0");
+  expect(admin.queue.pending()).toBe(false);
+  await wrapper.findAll("button").at(-1).trigger("click");
+  await vi.advanceTimersByTimeAsync(5000);
+  expect(admin.post).toHaveBeenCalledWith("/admin/api/skill-effect", {
+    id: 42, kind: "special", changes: {em_geo: "20"}, expected: "old",
+  });
+  expect(admin.queue.pending()).toBe(true);
+  wrapper.unmount();
+});
+
 it("retains failures and retries only changed protocol fields", async () => {
   vi.useFakeTimers();
   const effect = {id: 42, kind: "skill", values: {em_cnat_red: "1.0", em_cnat_blue: "2.0"},
