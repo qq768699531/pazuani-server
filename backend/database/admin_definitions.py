@@ -21,6 +21,7 @@ from .inventory import _read_character
 
 PAGE_SIZE = 50
 CHARACTER_PAGE_SIZE = 10
+STAR_PAGE_SIZE = 50
 _RATES = ("em_hprate", "em_atrate", "em_rerate", "em_defrate")
 _STATISTICS = ("em_hpmini", "em_hpmax", "em_atmini", "em_atmax", "em_remini", "em_remax", "em_maxlv", *_RATES)
 _AWAKE_DEFAULTS = ("hp_up", "atk_up", "rec_up", "lv", "cost")
@@ -564,6 +565,30 @@ def stars(path):
     with database.core.connect(path) as db:
         return [{"rarity_id": row[0], "star_level": row[1]}
                 for row in db.execute(_STATEMENTS["list_stars"])]
+
+
+def list_stars(path, search, page):
+    if (not isinstance(search, str) or len(search) > 100
+            or type(page) is not int or not 1 <= page <= 2 ** 31):
+        raise ValueError("invalid search or page")
+    with database.core.connect(path) as db:
+        db.execute(_STATEMENTS["begin_read"])
+        total = db.execute(_STATEMENTS["count_star_definitions"], (search, search, search)).fetchone()[0]
+        rows = db.execute(_STATEMENTS["list_star_definitions"],
+                          (search, search, search, STAR_PAGE_SIZE, (page - 1) * STAR_PAGE_SIZE))
+        return {"total": total, "page": page, "page_size": STAR_PAGE_SIZE,
+                "stars": [{"rarity_id": row[0], "star_level": row[1]} for row in rows]}
+
+
+def star_definition(path, rarity_id):
+    if type(rarity_id) is not int or not 0 <= rarity_id < 2 ** 31:
+        raise ValueError("invalid rarity id")
+    with database.core.connect(path) as db:
+        db.execute(_STATEMENTS["begin_read"])
+        row = db.execute(_STATEMENTS["select_star_definition"], (rarity_id,)).fetchone()
+    if row is None:
+        raise LookupError("star definition not found")
+    return {"rarity_id": row[0], "star_level": row[1]}
 
 
 def update_star(path, rarity_id, star_level, expected):

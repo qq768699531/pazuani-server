@@ -1,20 +1,18 @@
 <script setup>
 import { api } from "./api.js";
-import { computed, inject, onMounted, reactive, ref } from "vue";
+import { computed, inject, onMounted, reactive, ref, watch } from "vue";
 import { AutosaveQueue } from "../autosave.js";
 import { unsigned } from "../context.js";
 import CharacterEditor from "./CharacterEditor.vue";
 import CharacterCard from "./CharacterCard.vue";
 
+const props = defineProps({ definitionVersion: { type: Number, default: 0 } });
 const DEFAULT_PAGE_SIZE = 10;
 const admin = inject("admin"), page = ref(1), search = ref(""), activeSearch = ref("");
 const list = ref({characters: [], total: 0, page_size: DEFAULT_PAGE_SIZE});
 const listTab = ref("list");
 const id = ref(null), editorVersion = ref(0), choices = ref([]), selected = reactive(new Map());
-const stars = ref([]), starBusy = ref(false);
 const batch = reactive({attribute: "", skill_1: "", skill_2: "", collection_start: "", collection_visible: "", confirmed: false});
-const star = reactive({id: "", level: "", confirmed: false});
-let starValues = new Map(), starBase = {id: "", level: "", confirmed: false};
 const emptyBatch = () => ({ids: [], attribute: "", skill_1: "", skill_2: "", collection_start: "", collection_visible: "", confirmed: false});
 let batchBase = emptyBatch();
 const attributes = ["FLAME", "ICE", "STORM", "HOLY", "MAGIC"];
@@ -49,11 +47,11 @@ function goToPage(target) {
 function openCharacter(characterId) {
   return admin.navigate(() => { id.value = characterId; });
 }
-async function loadStars() {
-  stars.value = (await admin.request(api.stars)).stars;
-  starValues = new Map(stars.value.map(row => [row.rarity_id, row.star_level]));
-}
-onMounted(() => { loadList().catch(error => { admin.status.value = error.message; }); loadStars().catch(error => { admin.status.value = error.message; }); });
+watch(() => props.definitionVersion, () => {
+  if (id.value !== null && !admin.queue.entries.has(`character:${id.value}`)
+      && !admin.queue.entries.has(`character-statistics:${id.value}`)) editorVersion.value++;
+});
+onMounted(() => { loadList().catch(error => { admin.status.value = error.message; }); });
 function selection(character, checked) {
   if (checked) selected.set(character.id, character.revision); else selected.delete(character.id);
   batch.confirmed = false;
@@ -101,59 +99,6 @@ function stageBatch() {
         && !admin.queue.entries.has(`character-statistics:${id.value}`)) editorVersion.value++;
     void loadList().catch(error => { admin.status.value = error.message; });
   });
-}
-function stageStar() {
-  const desired = {id: String(star.id), level: String(star.level), confirmed: star.confirmed};
-  if (!/^\d+$/.test(desired.id) || !starValues.has(Number(desired.id))) return;
-  const entry = admin.queue.entries.get("star-editor");
-  if (!desired.confirmed && !entry) return;
-  if (!desired.confirmed && !entry.inFlight) {
-    admin.queue.discard("star-editor");
-    starBase = {id: "", level: "", confirmed: false};
-    return;
-  }
-  admin.queue.stage("star-editor", starBase, desired, null, async (_base, next) => {
-    if (!next.confirmed) throw new Error("请确认星级定义修改");
-    const rarity = unsigned(next.id, "稀有度"), level = unsigned(next.level, "星数");
-    if (!level) throw new Error("星数必须大于零");
-    if (!starValues.has(rarity)) throw new Error("星级定义不存在，请显式新增");
-    await admin.post(api.stars, {rarity_id: rarity, star_level: level, expected: starValues.get(rarity)});
-    return {rarity, level};
-  }, (saved, result) => {
-    starBase = saved;
-    starValues.set(result.rarity, result.level);
-    void loadStars().catch(error => { admin.status.value = error.message; });
-    if (id.value !== null && !admin.queue.entries.has(`character:${id.value}`)
-        && !admin.queue.entries.has(`character-statistics:${id.value}`)) editorVersion.value++;
-  });
-}
-async function createStar() {
-  if (starBusy.value || admin.definitionBusy.value) return;
-  if (admin.queue.pending()) { admin.status.value = "请先保存未完成的修改"; return; }
-  try {
-    const rarity = unsigned(star.id, "稀有度"), level = unsigned(star.level, "星数");
-    if (!level || starValues.has(rarity)) throw new Error("请输入新稀有度和大于零的星数");
-    if (!confirm(`确定新增稀有度 ${rarity} 的星级定义？`)) return;
-    starBusy.value = true;
-    admin.definitionBusy.value = true;
-    await admin.post(api.stars, {rarity_id: rarity, star_level: level, expected: null});
-    await loadStars();
-    admin.status.value = "星级定义已新增";
-  } catch (error) { admin.status.value = error.message; }
-  finally { starBusy.value = false; admin.definitionBusy.value = false; }
-}
-async function deleteStar(row) {
-  if (starBusy.value || admin.definitionBusy.value) return;
-  if (admin.queue.pending()) { admin.status.value = "请先保存未完成的修改"; return; }
-  if (!confirm(`确定删除稀有度 ${row.rarity_id} 的星级定义？`)) return;
-  try {
-    starBusy.value = true;
-    admin.definitionBusy.value = true;
-    await admin.post(api.starDelete, {rarity_id: row.rarity_id, expected: row.star_level});
-    await loadStars();
-    admin.status.value = "星级定义已删除";
-  } catch (error) { admin.status.value = error.message; }
-  finally { starBusy.value = false; admin.definitionBusy.value = false; }
 }
 function saved(characterId, revision) {
   if (selected.has(characterId)) selected.set(characterId, revision);
@@ -263,23 +208,6 @@ function deleted(characterId) {
         </fieldset>
       </div>
 
-      <form class="star-form" @submit.prevent><fieldset class="panel-card"><legend>新增或修改星级定义</legend>
-        <p class="small text-body-secondary">修改已有稀有度会影响所有使用该稀有度的武将；这些编号是本地定义。</p>
-        <div class="row g-3">
-          <label class="col-12 col-sm-6">稀有度 ID <input v-model="star.id" type="number" min="0" max="2147483647" :disabled="starBusy || admin.queue.entries.has('star-editor')" @input="stageStar"></label>
-          <label class="col-12 col-sm-6">星数 <input v-model="star.level" type="number" min="1" max="2147483647" @input="stageStar"></label>
-        </div>
-        <div class="form-check my-2">
-          <input id="star-confirmed" v-model="star.confirmed" class="form-check-input" type="checkbox" @change="stageStar">
-          <label class="form-check-label" for="star-confirmed">确认自动保存已有星级定义的修改</label>
-        </div>
-        <button class="btn btn-outline-primary btn-sm" type="button" :disabled="starBusy" @click="createStar">新增星级定义</button>
-        <ul class="star-list mt-3"><li v-for="row in stars" :key="row.rarity_id">
-          <span class="flex-grow-1">稀有度 {{ row.rarity_id }}：{{ row.star_level }} 星</span>
-          <button class="btn btn-outline-danger btn-sm" type="button" :disabled="starBusy" @click="deleteStar(row)">删除</button>
-        </li></ul>
-        <p class="small text-body-secondary mb-0">存在玩家数据或抽卡历史时暂不支持删除；被武将或剧情角色引用的定义也不能删除。</p>
-      </fieldset></form>
     </section>
     <CharacterEditor v-if="id !== null" :key="`${id}:${editorVersion}`" :id="id" @saved="saved" @choices="choices = $event"
       @created="created" @deleted="deleted" />
