@@ -52,8 +52,11 @@ def _require_dependencies(character=False):
 
 
 def metadata_path(runtime, resource_root):
-    del resource_root
-    return Path(runtime).resolve() / "preview-global-metadata.dat"
+    override = Path(runtime).resolve() / "preview-global-metadata.dat"
+    if override.exists() or resource_root is None:
+        return override
+    paired = Path(resource_root) / "il2cpp" / "Metadata" / "global-metadata.dat"
+    return paired if paired.resolve() == paired and paired.is_file() else override
 
 
 def atlas_root(runtime, resource_root):
