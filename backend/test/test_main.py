@@ -80,7 +80,7 @@ class MainServerTests(unittest.TestCase):
 
     def test_default_runtime_is_derived_from_server_directory(self):
         with tempfile.TemporaryDirectory() as directory:
-            server_dir = Path(directory) / "server"
+            server_dir = Path(directory) / "backend"
             server_dir.mkdir()
             with (mock.patch.object(server_main, "SERVER_DIR", server_dir),
                   mock.patch.object(account_server, "AccountServer") as create,

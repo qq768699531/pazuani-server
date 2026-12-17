@@ -1,4 +1,4 @@
-"""统一服务看门狗；业务代码由 server/main.py 组合启动。"""
+"""统一服务看门狗；业务代码由 backend/main.py 组合启动。"""
 
 import ctypes
 import logging
@@ -14,7 +14,7 @@ from ctypes import wintypes
 from watchdog.events import FileSystemEventHandler
 from watchdog.observers import Observer
 
-from server_address import SERVER_HOST, SERVER_PORT, admin_urls
+from backend.server_address import SERVER_HOST, SERVER_PORT, admin_urls
 
 if os.name == "nt":
     import msvcrt
@@ -22,7 +22,7 @@ if os.name == "nt":
 
 POLL_SECONDS = 0.5
 STABLE_SECONDS = 2.0
-SERVER_DIR = Path(__file__).resolve().parent
+SERVER_DIR = Path(__file__).resolve().parent / "backend"
 PORT = SERVER_PORT
 WATCH_DIRS = (SERVER_DIR / "account", SERVER_DIR / "database", SERVER_DIR / "news")
 ADMIN_DIR = SERVER_DIR / "admin"

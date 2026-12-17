@@ -43,7 +43,7 @@ class WatchServiceTests(unittest.TestCase):
     def test_main_uses_root_derived_defaults_and_runtime_configuration(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
-            server_dir = root / "server"
+            server_dir = root / "backend"
             server_dir.mkdir()
             (server_dir / "main.py").touch()
             private = root / "runtime" / "private"
@@ -241,7 +241,7 @@ class WatchServiceTests(unittest.TestCase):
             self.skipTest("需要 Windows 文件锁")
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
-            server_dir = root / "server"
+            server_dir = root / "backend"
             server_dir.mkdir()
             (server_dir / "main.py").touch()
             script = """
@@ -249,7 +249,7 @@ import sys, time
 from pathlib import Path
 sys.path.insert(0, sys.argv[2])
 import watchdog_runner as watcher
-watcher.SERVER_DIR = Path(sys.argv[1]) / 'server'
+watcher.SERVER_DIR = Path(sys.argv[1]) / 'backend'
 watcher.acquire_singleton = lambda: None
 watcher.keep_children_in_job = lambda: None
 def watch(launcher, port, stop, log):
@@ -263,7 +263,7 @@ watcher.main()
 """
             command = [
                 sys.executable, "-c", script, str(root),
-                str(Path(__file__).resolve().parents[1]),
+                str(Path(__file__).resolve().parents[2]),
             ]
             stop = root / "runtime" / "private" / "service-watcher.stop"
             env = {**os.environ, "PYTHONIOENCODING": "utf-8"}
@@ -377,7 +377,7 @@ watcher.main()
         source_server = Path(__file__).resolve().parents[1]
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
-            server_dir = root / "server"
+            server_dir = root / "backend"
             shutil.copytree(
                 source_server,
                 server_dir,
@@ -394,7 +394,8 @@ watcher.main()
             log = runtime / f"resource-candidate-{port}.log"
             log.touch()
             stop = private / "service-watcher.stop"
-            watcher = server_dir / "watchdog_runner.py"
+            watcher = root / "watchdog_runner.py"
+            shutil.copy2(source_server.parent / watcher.name, watcher)
             env = {**os.environ, "PYTHONIOENCODING": "utf-8"}
             command = [sys.executable, "-B", str(watcher)]
             process = subprocess.Popen(
