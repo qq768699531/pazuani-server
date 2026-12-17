@@ -1,10 +1,10 @@
 # 服务架构与兼容边界
 
-启动与安全配置见[服务操作说明](../server/SERVER.md)。新闻、资源及客户端接口由同一 HTTP 服务提供；数据库保存游戏状态。接口与数据结构以服务代码为准，不将本文作为最终协议契约。
+启动与安全配置见[服务操作说明](../backend/SERVER.md)。新闻、资源及客户端接口由同一 HTTP 服务提供；数据库保存游戏状态。接口与数据结构以服务代码为准，不将本文作为最终协议契约。
 
 ## 后端规则与事务
 
-`server/account/domain` 处理数值校验与计算、抽取序号分配、资源恢复和钱包余额，不读取时钟、HTTP 或数据库。`account/numeric_rules.py` 负责读取定义库并保留原计算入口。`account/recovery.py` 在写锁内取时并保存结算结果；`account/wallet.py` 复用调用方事务，不自行提交。
+`backend/account/domain` 处理数值校验与计算、抽取序号分配、资源恢复和钱包余额，不读取时钟、HTTP 或数据库。`account/numeric_rules.py` 负责读取定义库并保留原计算入口。`account/recovery.py` 在写锁内取时并保存结算结果；`account/wallet.py` 复用调用方事务，不自行提交。
 
 管理端修改经验时，`database/admin_player.py` 在同一写事务内检查版本并提供读写接口，`account/admin_progress.py` 协调经验变更、按旧上限结算和保留未编辑资源的计时。其他管理区段仍通过现有数据库模块处理。
 
@@ -33,7 +33,7 @@
 
 ## 外部定义
 
-服务入口可通过显式参数指定定义数据库。角色、技能、规则、教程映射和剧情赠礼定义保存在定义库，玩家状态保存在单独的用户库；数据结构和校验分别以 [角色定义](../server/account/character_definitions.py)、[教程映射](../server/account/tutorial_catalog.py) 和 [剧情赠礼](../server/account/story_gifts.py) 为准；已领取的赠礼配置不得更改。
+服务入口可通过显式参数指定定义数据库。角色、技能、规则、教程映射和剧情赠礼定义保存在定义库，玩家状态保存在单独的用户库；数据结构和校验分别以 [角色定义](../backend/account/character_definitions.py)、[教程映射](../backend/account/tutorial_catalog.py) 和 [剧情赠礼](../backend/account/story_gifts.py) 为准；已领取的赠礼配置不得更改。
 
 首次启动使用仓库附带的定义模板初始化 `runtime\definitions.sqlite`，并独立创建 `runtime\users.sqlite`；已存在的数据库不会被模板覆盖。旧 v3 库不自动拆分、迁移或删除，部署须另行规划并保护原有玩家数据与后台编辑。角色以资源 ID 作为本地角色及模型 ID；角色、排序、技能及属性不代表已还原原版。教程暂定红色选择 0→角色 1、绿色选择 1→角色 2、黄色选择 2→角色 3，创建存档只授予所选角色。这是用户授权的自建映射，不是原版映射；缺少所引用角色时拒绝加载，不自动改选。
 
