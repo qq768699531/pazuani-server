@@ -909,6 +909,16 @@ class TutorialAcquisitionTests(unittest.TestCase):
         handler.send_response.assert_called_once_with(200)
         plaintext = wire_protocol.transform(base64.b64decode(handler.wfile.getvalue()), config[0]).decode()
         home = json.loads(plaintext.split("\n", 2)[2])
+        startup = request(service.ASSET_UPDATE_PATH, payload, self.tutorials)
+        startup.send_response.assert_called_once_with(200)
+        plaintext = wire_protocol.transform(base64.b64decode(startup.wfile.getvalue()), config[0]).decode()
+        limits = json.loads(plaintext.split("\n", 2)[2])
+        status = home["user_status"]
+        self.assertGreater(limits["val06"], 0)
+        self.assertGreaterEqual(status["storage"], home["numStockChara"])
+        self.assertLessEqual(status["storage"] + 50, limits["val05"])
+        self.assertGreater(status["evo_item_max"], 0)
+        self.assertLess(status["evo_item_max"], limits["val07"])
         self.assertEqual((home["user_status"]["lv"], home["user_status"]["exp"],
                           home["user_status"]["ryo"], home["user_status"]["bp_max"]), (2, 100, 1000, 3))
         self.assertEqual((home["lv_status"]["pl_maxconsumption"], home["numEquipTable"],

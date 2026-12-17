@@ -11,6 +11,7 @@ import database.player
 import numeric_rules
 import recovery
 import server_clock
+import shop_limits
 
 
 MAX_INT = 2 ** 31 - 1
@@ -160,6 +161,7 @@ def mypage(db, user_id, commander_rules, resource_rules, *, now=None, catalog=No
     if mail_count is None or stock_count is None:
         raise HomeUnavailable("inventory_or_mail_unavailable")
     data["user_status"].update({
+        **shop_limits.player_limits(stock_count["num"]),
         "chara_id": leader["char_id"],
         "tutorial_step": database.player.tutorial_progress(db, user_id),
         "new_tutorial": not database.player.is_tutorial_complete(db, user_id),

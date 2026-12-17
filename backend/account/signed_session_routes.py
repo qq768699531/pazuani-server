@@ -1,6 +1,7 @@
 """Signed protocol routes for this business domain."""
 
 import service
+import shop_limits
 from signed_result import RESPONDED, UNHANDLED
 
 
@@ -13,7 +14,7 @@ def dispatch(self, payload):
     elif self.path == service.ROOT_FLAG_UPDATE_PATH:
         data = {}
     elif self.path == service.ASSET_UPDATE_PATH:
-        data = {"val01": 0, "val02": 0}
+        data = {"val01": 0, "val02": 0, **shop_limits.startup_limits()}
     elif self.path == service.FINISH_ASSET_UPDATE_PATH:
         if (not all(isinstance(payload.get(name), str)
                     for name in ("session_id", "user_id", "device_id", "ver_code"))

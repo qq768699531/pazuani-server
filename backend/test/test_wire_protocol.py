@@ -579,7 +579,8 @@ class WireProtocolTest(unittest.TestCase):
                 self.assertEqual(request(service.ROOT_FLAG_UPDATE_PATH,
                                          claim, signed=False)[0], 400)
                 self.assertEqual(request(service.ASSET_UPDATE_PATH, claim),
-                                 (200, {"val01": 0, "val02": 0}))
+                                 (200, {"val01": 0, "val02": 0, "val05": 1200,
+                                        "val06": 99999, "val07": 999}))
                 self.assertEqual(request(service.ASSET_UPDATE_PATH,
                                          claim, signed=False)[0], 400)
                 self.assertEqual(request(service.ASSET_UPDATE_PATH, claim,
@@ -637,7 +638,8 @@ class WireProtocolTest(unittest.TestCase):
                 try:
                     self.assertEqual(request(service.ASSET_UPDATE_PATH, claim,
                                              {"Host": "127.0.0.1:53164"}),
-                                     (200, {"val01": 0, "val02": 0}))
+                                     (200, {"val01": 0, "val02": 0, "val05": 1200,
+                                            "val06": 99999, "val07": 999}))
                     self.assertEqual(request(service.ASSET_UPDATE_PATH, claim,
                                              {"Host": "example.test:53164"})[0], 400)
                     self.assertEqual(request(service.ASSET_UPDATE_PATH, claim,
