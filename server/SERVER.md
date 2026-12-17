@@ -20,7 +20,9 @@
 
 安装 Python 3.11 或更新版本，并在 `server` 目录运行 `python -m pip install -r requirements.txt` 安装依赖；SQLite 无需另装。在终端运行 `python -u watchdog_runner.py` 启动唯一服务，新闻页面、资源、后台及游戏接口共用同一端口。看门狗不接受命令行参数，会根据自身位置推导服务入口、运行目录、日志和私有控制目录。窗口实时显示服务及看门狗日志，日志同时写入运行目录；未捕获异常由 Python 直接显示在窗口中。关闭看门狗窗口会停止服务。端口被其他进程占用时不会启动，重复运行入口不会创建第二个实例。默认监听回环地址，端口固定为 `53184`。
 
-后台后端位于 `server\admin`，Vue 3 前端源代码按功能拆分在 `server\admin\frontend\src`，Vite 发布文件独立放在 `server\admin\dist` 并随仓库交付。正常启动只校验发布文件，不查找 Node.js、不安装 npm 依赖，也不联网构建或启动第二个服务。开发者修改前端后，在 `server\admin\frontend` 使用 Node.js 20.19+ 或 22.12+ 执行 `npm ci`、`npm run build`，将源码、锁文件及完整 dist 一起发布；源码与发布指纹不符时明确报错，不静默使用旧界面。Vue 和本地打包的 Bootstrap CSS 按 MIT 许可发布，许可文本见同目录 `THIRD_PARTY_NOTICES.txt`；Vite、Vitest 等开发工具不会在服务启动时执行。
+部署完整 `server` 目录即可通过原端口访问 `/admin/`。启动时仅按 `server\admin\dist\checksums.json` 校验入口、脚本、样式和许可文件，不读取前端源码，不需要 Node.js、联网或第二个服务。校验失败时请整体替换 dist。Vue 和 Bootstrap CSS 均本地打包，MIT 许可见 dist 内的 `THIRD_PARTY_NOTICES.txt`。
+
+顶层 `frontend\src` 按角色、技能、玩家组织 Vue 页面和 API 路径，通过同源 HTTP 与 `server\admin` 交互。开发者在 `frontend` 使用 Node.js 20.19+ 或 22.12+，依次运行 `npm ci`（缓存完整时可加 `--offline`）、`npm test`、`npm run build`。构建会清空并重建 `server\admin\dist`，请在开发副本操作，将源码、锁文件和完整产物一起提交。运行时校验不检测源码是否已重新构建。
 
 后台默认通过 `http://127.0.0.1:53184/admin/` 访问。需要局域网访问时，在启动前创建 `runtime\admin-lan-host.txt`，其中只写服务器的一个私有 IPv4 地址，然后从该网络访问 `http://该地址:53184/admin/`。该选项使用 `0.0.0.0` 监听同一端口，并在应用层拒绝发往回环地址及指定地址以外的请求；操作系统防火墙仍需限制其他网络。游戏签名接口继续限制回环访问；局域网监听不能与完整请求诊断同时启用。删除该配置并重启可恢复仅回环监听。
 
