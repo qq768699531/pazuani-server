@@ -1,16 +1,11 @@
 """免费好友抽取模拟，规则和概率均不代表原版服务。"""
 
-import re
-
 import character_inventory
 import character_definitions
-import database
 import database.gacha
+from domain.gacha import RequestConflict, allocate_serials, validate_draw
+
 MAX_INVENTORY = character_inventory.MAX_INT
-
-
-class RequestConflict(Exception):
-    pass
 
 
 def initialize(db):
@@ -45,13 +40,7 @@ def parameters(db):
 
 def draw(db, user_id, count, request_id=None, *, catalog=None):
     """从存档初始角色制作 1 或 10 个副本；失败抛出异常，不返回成功结果。"""
-    if not isinstance(user_id, str) or not user_id or len(user_id.encode("utf-8")) > 256:
-        raise ValueError("invalid user id")
-    if type(count) is not int or count not in (1, 10):
-        raise ValueError("invalid draw count")
-    if request_id is not None and (not isinstance(request_id, str)
-                                   or not re.fullmatch(r"[A-Za-z0-9_-]{1,128}", request_id)):
-        raise ValueError("invalid local request id")
+    validate_draw(user_id, count, request_id)
 
     with database.gacha.gacha_transaction(db) as transaction:
         if request_id is not None:
@@ -83,11 +72,10 @@ def draw(db, user_id, count, request_id=None, *, catalog=None):
             raise ValueError("inconsistent character instance")
 
         total, last_serial = transaction.inventory_capacity(user_id, char_id)
-        if total + count > min(MAX_INVENTORY, config[3]) or last_serial + count > character_inventory.MAX_INT:
-            raise OverflowError("character inventory capacity exceeded")
+        serials = allocate_serials(total, last_serial, count, min(MAX_INVENTORY, config[3]))
 
         results = []
-        for serial_no in range(last_serial + 1, last_serial + count + 1):
+        for serial_no in serials:
             character = character_definitions.stock_character(
                 catalog, char_id, serial_no, db=transaction.definition_connection()) if catalog else {
                 "char_id": char_id, "serial_no": serial_no, "lv": 1, "exp": 0,
@@ -96,8 +84,7 @@ def draw(db, user_id, count, request_id=None, *, catalog=None):
             }
             data = character_inventory._encode_character(character)
             transaction.add_character(user_id, char_id, serial_no, data)
-            stored = data
             results.append(character_inventory.project_grace_capability(
-                stored, transaction.grace_capability(char_id)) if catalog else stored)
+                data, transaction.grace_capability(char_id)) if catalog else data)
         transaction.record_draw(user_id, request_id, count, results)
         return results

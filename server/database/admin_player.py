@@ -6,13 +6,11 @@ import math
 import re
 from datetime import datetime
 
-import commander_state
+import admin_progress
 import database
 import database.commander
 import database.core
 import numeric_rules
-import recovery
-import server_clock
 
 from .admin_definitions import _STATEMENTS, _user_id
 
@@ -21,6 +19,16 @@ _PREFERENCES = ("awake_picture", "rem_gacha", "rem_gacha_10", "rem_gacha_boss",
                 "rem_battle", "rem_friend", "rem_help", "rem_evo")
 _HOME = ("display_name", "msn", "neko", "bgno", "fpno", "reduced_flag")
 _MAIL = ("subject", "body", "received_at", "is_html", "opened", "money", "anitama", "claimed")
+
+
+class _PlayerEdit(database.commander.CommanderTransaction):
+    def progression_rules(self):
+        return (numeric_rules.load_commander_progression(self._connection),
+                numeric_rules.load_recovery_rules(self._connection))
+
+    def replace_resources(self, user_id, stamina, bp, stamina_anchor, bp_anchor, maximum):
+        self._connection.execute(_STATEMENTS["update_recovery"], (
+            stamina, bp, stamina_anchor, bp_anchor, maximum, user_id))
 
 
 def revision(value):
@@ -88,7 +96,7 @@ def update_section(path, user_id, section, changes, expected):
             if current["revision"] != expected:
                 raise ValueError("player section changed since it was loaded")
             values = {**current["values"], **changes}
-            transaction = database.commander.CommanderTransaction(db)
+            transaction = _PlayerEdit(db)
             if section == "home":
                 if values["display_name"] is not None:
                     numeric_rules.validate_display_name(values["display_name"])
@@ -108,33 +116,7 @@ def update_section(path, user_id, section, changes, expected):
                 _flag(values["realtime_countdown_end"], "restaurant countdown")
                 db.execute(_STATEMENTS["update_restaurant"], (rate, int(values["realtime_countdown_end"]), user_id))
             else:
-                text = values["experience"]
-                if not isinstance(text, str) or not re.fullmatch(r"0|[1-9][0-9]{0,4095}", text):
-                    raise ValueError("invalid commander experience")
-                experience = int(text)
-                commander_rules = numeric_rules.load_commander_progression(db)
-                resource_rules = numeric_rules.load_recovery_rules(db)
-                old_position = commander_state.position(transaction, user_id, commander_rules)
-                old_rules = commander_state.recovery_rules(old_position.level, resource_rules)
-                transaction.save_commander_experience(user_id, experience)
-                position = commander_state.position(transaction, user_id, commander_rules)
-                rules = commander_state.recovery_rules(position.level, resource_rules)
-                now = server_clock.unix_seconds()
-                if old_rules.stamina_max != rules.stamina_max:
-                    try:
-                        settled = recovery.update_in_transaction(transaction, user_id, old_rules, now=now)
-                    except recovery.RecoveryConflict as error:
-                        raise ValueError(str(error)) from error
-                    for key in ("stamina", "bp"):
-                        if key not in changes:
-                            values[key] = settled[key]
-                _integer(values["stamina"], "stamina", rules.stamina_max)
-                _integer(values["bp"], "BP", rules.bp_max)
-                previous = transaction.read(user_id)
-                stamina_anchor = now if "stamina" in changes else previous[1]
-                bp_anchor = now if "bp" in changes else previous[3]
-                db.execute(_STATEMENTS["update_recovery"], (
-                    values["stamina"], values["bp"], stamina_anchor, bp_anchor, rules.stamina_max, user_id))
+                admin_progress.edit_progress(transaction, user_id, values, changes)
             return _sections(db, user_id)[section]
 
 
