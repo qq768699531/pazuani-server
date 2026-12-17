@@ -131,6 +131,8 @@ def main(runtime=None, port=SERVER_PORT, character_catalog_path=None, recovery_r
         server.preview_metadata = preview_metadata
         server.preview_atlas_root = preview_atlas_root
         server.RequestHandlerClass = ServerHandler
+        if resource_root is not None:
+            admin_preview.prewarm(preview_metadata)
         if resource_root is None:
             logging.info("No resource catalog configured; asset routes are unavailable.")
         if not cipher_key.exists():
@@ -147,6 +149,7 @@ def main(runtime=None, port=SERVER_PORT, character_catalog_path=None, recovery_r
             if server is not None:
                 server.server_close()
         finally:
+            admin_preview.shutdown()
             account_server.signed_protocol_address = signed_protocol_address
 
 

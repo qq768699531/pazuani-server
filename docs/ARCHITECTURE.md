@@ -4,7 +4,7 @@
 
 ## 后台资源包编辑
 
-“资源包编辑”通过同源 POST `/admin/api/bundle-editor` 使用 `preview_catalog.files`，仅从已登记的本地 UI 和剧情资源读取。原包上限 16 MiB；type-7 输入需要校验通过的预览元数据。受限子进程处理单文件 UnityFS，可替换 UTF-8 TextAsset 或同尺寸 PNG（独立内嵌 Texture2D，无 mipmap、Sprite 或共享对象，输出 RGBA32）。替换内容与 PNG 预览各限 4 MiB，JSON 请求限 6 MiB。每次从原包重新生成单项修改并回读校验，下载普通 UnityFS，不写服务器文件或数据库，不生成 type-7，未验证原客户端兼容性。`inspect` 与 `preview` 的成功结果按路径、大小及纳秒级修改/变更时间在上限 48 MiB、64 项的服务进程内存缓存中复用，源包或 metadata 变化后自动失效，失败结果不缓存；`export` 不走该结果缓存，仍每次重新读取并校验原包。
+“资源包编辑”通过同源 POST `/admin/api/bundle-editor` 使用 `preview_catalog.files`，仅从已登记的本地 UI 和剧情资源读取。原包上限 16 MiB；type-7 输入需要校验通过的预览元数据并按包装偏移还原完整 UnityFS。服务启动时预热常驻受限子进程（512 MiB 内存限制、单请求 20 秒超时），不预解码具体资源包；纯后端入口 `admin.bundle_editor.parse_bundle`、`read_object`、`package_modified` 复用同一单文件 UnityFS/type-7 校验与回读验证，不依赖 Unity Editor/引擎。当前支持解析 Texture2D/TextAsset/Sprite 对象元数据，读取 UTF-8 TextAsset（≤4 MiB）及受限 Texture2D 为 PNG；打包仅支持基于明确输入包替换单个现有 UTF-8 TextAsset 或同尺寸 PNG（独立内嵌 Texture2D、无 mipmap/Sprite/共享对象、输出 RGBA32），不创建新对象、不支持多对象替换或输出 type-7。替换内容与 PNG 预览各限 4 MiB，JSON 请求限 6 MiB。每次从原包重新生成单项修改并回读校验未修改对象和替换结果，下载普通 UnityFS，不写服务器文件或数据库，未验证原客户端兼容性。`inspect` 与 `preview` 的成功结果按路径、大小及纳秒级修改/变更时间在上限 48 MiB、64 项的服务进程内存缓存中复用，源包或 metadata 变化后自动失效，失败结果不缓存；`export` 不走该结果缓存，仍每次重新读取并校验原包。
 
 ## 后端规则与事务
 

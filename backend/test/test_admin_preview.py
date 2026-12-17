@@ -22,6 +22,7 @@ class PreviewTests(unittest.TestCase):
         self.addCleanup(admin_preview._clear_caches)
         self.directory = tempfile.TemporaryDirectory()
         self.addCleanup(self.directory.cleanup)
+        self.addCleanup(admin_preview.shutdown)
         path = Path(self.directory.name)
         self.metadata = path / "metadata"
         self.metadata.write_bytes(b"fixture")
@@ -309,14 +310,55 @@ class PreviewTests(unittest.TestCase):
             admin_preview._run_decoder(body, "No_1")
 
     def test_worker_fails_closed_and_reports_timeout(self):
-        with mock.patch.object(admin_preview.subprocess, "run",
-                               return_value=SimpleNamespace(returncode=3, stdout=b"")):
+        with mock.patch.object(admin_preview, "_resident_call",
+                               side_effect=admin_preview.PreviewError("decode_guard_unavailable")):
             with self.assertRaisesRegex(admin_preview.PreviewError, "decode_guard_unavailable"):
                 admin_preview._run_decoder(b"fixture", "No_1")
-        with mock.patch.object(admin_preview.subprocess, "run",
-                               side_effect=subprocess.TimeoutExpired("decoder", 20)):
+        with mock.patch.object(admin_preview, "_resident_call",
+                               side_effect=admin_preview.PreviewError("decode_limit_exceeded")):
             with self.assertRaisesRegex(admin_preview.PreviewError, "decode_limit_exceeded"):
                 admin_preview._run_decoder(b"fixture", "No_1")
+
+    def test_resident_worker_guard_failure_and_timeout_are_real(self):
+        guard = admin_preview._ResidentWorker([sys.executable, "-c", "import sys; sys.exit(3)"])
+        try:
+            with self.assertRaisesRegex(admin_preview.PreviewError, "decode_guard_unavailable"):
+                guard.start()
+        finally:
+            guard.close()
+
+        script = (
+            "import struct,sys,time;"
+            "sys.stdout.buffer.write(struct.pack('>IB',1,0));"
+            "sys.stdout.buffer.flush();time.sleep(5)")
+        slow = admin_preview._ResidentWorker([sys.executable, "-c", script])
+        try:
+            slow.start()
+            with self.assertRaisesRegex(admin_preview.PreviewError, "decode_limit_exceeded"):
+                slow.call(0, "No_1", b"fixture", timeout=0.05)
+        finally:
+            slow.close()
+
+    def test_fast_png_encoder_preserves_pixels(self):
+        preview_worker._prewarm_fast_encoder()
+        for mode, color in (("RGBA", (10, 20, 30, 40)), ("RGB", (1, 2, 3)),
+                            ("L", (7,)), ("LA", (7, 8))):
+            with self.subTest(mode=mode):
+                image = Image.new(mode, (3, 2), color)
+                png = preview_worker._encode_png(image)
+                self.assertTrue(png.startswith(b"\x89PNG\r\n\x1a\n"))
+                with Image.open(io.BytesIO(png)) as decoded:
+                    self.assertEqual(decoded.mode, mode)
+                    self.assertEqual(decoded.tobytes(), image.tobytes())
+
+    def test_resident_worker_decodes_synthetic_bundle(self):
+        from .test_bundle_api import fixture
+
+        admin_preview.prewarm()
+        png = admin_preview._run_decoder(fixture(28), "demo")
+        self.assertTrue(png.startswith(b"\x89PNG\r\n\x1a\n"))
+        with Image.open(io.BytesIO(png)) as image:
+            self.assertEqual(image.size, (1, 1))
 
     def test_metadata_symlink_outside_runtime_is_rejected(self):
         outside = Path(self.directory.name).parent / "outside-metadata"

@@ -10,7 +10,7 @@ from unittest import mock
 
 from PIL import Image
 
-from admin import bundle_api, bundle_editor
+from admin import bundle_api, bundle_editor, preview
 from resource_catalog import ROOT_PATH
 
 
@@ -34,6 +34,10 @@ def fixture(kind):
 
 
 class BundleApiTests(unittest.TestCase):
+    @classmethod
+    def tearDownClass(cls):
+        preview.shutdown()
+
     def setUp(self):
         bundle_api._clear_caches()
         self.addCleanup(bundle_api._clear_caches)
@@ -57,7 +61,8 @@ class BundleApiTests(unittest.TestCase):
         self.path.write_bytes(fixture(28))
         payload = {"action": "inspect", "file": self.path.name}
         raw = json.dumps(payload).encode()
-        with mock.patch.object(bundle_api.subprocess, "run", wraps=bundle_api.subprocess.run) as worker:
+        original_call = preview._resident_call
+        with mock.patch.object(preview, "_resident_call", wraps=original_call) as worker:
             first = bundle_api.handle(self.catalog, None, payload, raw)
             second = bundle_api.handle(self.catalog, None, payload, raw)
             self.assertEqual(first, second)
@@ -65,9 +70,9 @@ class BundleApiTests(unittest.TestCase):
             selection = dict(file=self.path.name, revision=first["revision"], id=item["id"], type=item["type"])
             preview_payload = dict(selection, action="preview")
             preview_raw = json.dumps(preview_payload).encode()
-            preview = bundle_api.handle(self.catalog, None, preview_payload, preview_raw)
+            rendered = bundle_api.handle(self.catalog, None, preview_payload, preview_raw)
             repeated = bundle_api.handle(self.catalog, None, preview_payload, preview_raw)
-            self.assertEqual(preview, repeated)
+            self.assertEqual(rendered, repeated)
             self.assertEqual(worker.call_count, 2)
 
             self.path.write_bytes(fixture(49))
@@ -78,20 +83,48 @@ class BundleApiTests(unittest.TestCase):
                 bundle_api.handle(self.catalog, None, preview_payload, preview_raw)
             self.assertEqual(worker.call_count, 3)
 
+    def test_type7_wrapper_is_unwrapped_before_worker_processing(self):
+        original = fixture(28)
+        header, rest = original[:29], original[29:]
+        self.path.write_bytes(struct.pack("<4I", 1, 7, 0x5E8310FA, 17) + rest)
+        metadata = self.path.parent / "metadata"
+        metadata.write_bytes(b"fixture")
+        payload = {"action": "inspect", "file": self.path.name}
+        raw = json.dumps(payload).encode()
+        with mock.patch.object(preview, "_header", return_value=header):
+            info = bundle_api.handle(self.catalog, metadata, payload, raw)
+            item, = info["objects"]
+            selection = dict(file=self.path.name, revision=info["revision"], id=item["id"], type=item["type"])
+            preview_payload = dict(selection, action="preview")
+            preview_raw = json.dumps(preview_payload).encode()
+            rendered = bundle_api.handle(self.catalog, metadata, preview_payload, preview_raw)
+            self.assertTrue(rendered["png"])
+            png = io.BytesIO()
+            Image.new("RGBA", (1, 1), "blue").save(png, "PNG")
+            export_payload = dict(selection, action="export", replacement=base64.b64encode(png.getvalue()).decode())
+            output = bundle_api.handle(self.catalog, metadata, export_payload, json.dumps(export_payload).encode())
+            self.assertTrue(output.startswith(b"UnityFS\0"))
+            restored = Image.open(io.BytesIO(bundle_editor.read_texture(output, int(item["id"]))))
+            self.assertEqual(restored.getpixel((0, 0)), (0, 0, 255, 255))
+        self.path.write_bytes(struct.pack("<4I", 1, 7, 0x5E8310FA, 9999) + rest)
+        with mock.patch.object(preview, "_header", return_value=header):
+            with self.assertRaisesRegex(ValueError, "包装格式"):
+                bundle_api.handle(self.catalog, metadata, payload, raw)
+
     def test_worker_failure_is_not_cached(self):
         self.path.write_bytes(fixture(28))
         payload = {"action": "inspect", "file": self.path.name}
         raw = json.dumps(payload).encode()
-        original = bundle_api.subprocess.run
+        original = bundle_api._run_worker
 
-        def run_once_failing(*args, **kwargs):
+        def run_once_failing(*args):
             if run_once_failing.calls == 0:
                 run_once_failing.calls += 1
                 return SimpleNamespace(returncode=1, stdout=b"")
-            return original(*args, **kwargs)
+            return original(*args)
 
         run_once_failing.calls = 0
-        with mock.patch.object(bundle_api.subprocess, "run", side_effect=run_once_failing) as worker:
+        with mock.patch.object(bundle_api, "_run_worker", side_effect=run_once_failing) as worker:
             with self.assertRaisesRegex(ValueError, "无法处理"):
                 bundle_api.handle(self.catalog, None, payload, raw)
             result = bundle_api.handle(self.catalog, None, payload, raw)

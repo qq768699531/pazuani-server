@@ -79,6 +79,29 @@ def inspect_bundle(source, header=None):
     return result
 
 
+def parse_bundle(source, header=None):
+    """Parse a bounded single-file UnityFS (or verified type-7 wrapper) package."""
+    return inspect_bundle(source, header)
+
+
+def read_object(source, path_id, kind, header=None):
+    """Read a supported TextAsset or Texture2D object as text or PNG bytes."""
+    if kind == "TextAsset":
+        return read_text(source, path_id, header)
+    if kind == "Texture2D":
+        return read_texture(source, path_id, header)
+    raise BundleError("unsupported object type")
+
+
+def package_modified(source, path_id, kind, replacement, header=None):
+    """Apply one explicit replacement and return a verified ordinary UnityFS bundle."""
+    if kind == "TextAsset":
+        return edit_text(source, path_id, replacement, header)
+    if kind == "Texture2D":
+        return edit_texture(source, path_id, replacement, header)
+    raise BundleError("unsupported object type")
+
+
 def _object(objects, path_id, kind):
     if type(path_id) is not int:
         raise BundleError("object identifier must be an integer")
