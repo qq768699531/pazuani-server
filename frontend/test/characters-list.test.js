@@ -55,3 +55,147 @@ it("pages ten characters at a time through backend pages and keeps search and em
   expect(wrapper.findAll(".character-card")).toHaveLength(10);
   wrapper.unmount();
 });
+
+function characterFixture() {
+  return Array.from({length: 23}, (_, index) => ({
+    id: index + 1, name: `武将 ${index + 1}`, revision: `r${index + 1}`,
+    star_level: 3, rarity: 2, attribute: 0, collection_no: index + 1, collection_visible: true,
+  }));
+}
+
+function pagedResponse(path, all) {
+  const url = new URL(path, "http://localhost");
+  const search = url.searchParams.get("search") || "";
+  const page = Number(url.searchParams.get("page") || "1");
+  const matched = all.filter(row => !search || row.name.includes(search) || String(row.id) === search);
+  const pageSize = 10;
+  return {ok: true, json: async () => ({
+    characters: matched.slice((page - 1) * pageSize, page * pageSize),
+    total: matched.length, page, page_size: pageSize,
+  })};
+}
+
+it("jumps to a valid page by submit or button together with the active search and reports the new page", async () => {
+  const requests = [];
+  const all = characterFixture();
+  vi.stubGlobal("fetch", vi.fn(async path => {
+    requests.push(path);
+    return path.endsWith("/stars") ? {ok: true, json: async () => ({stars: []})} : pagedResponse(path, all);
+  }));
+  const wrapper = mount(Characters, {global: {provide: {admin: createAdmin()}, stubs: {CharacterEditor: true}}});
+  await flushPromises();
+
+  await wrapper.find("#character-search").setValue("武将 1");
+  await wrapper.find('form[role="search"]').trigger("submit");
+  await flushPromises();
+  expect(requests.at(-1)).toBe(`/admin/api/characters?search=${encodeURIComponent("武将 1")}&page=1`);
+  expect(wrapper.text()).toContain("第 1 / 2 页");
+
+  const input = wrapper.find("#character-page-input");
+  await input.setValue("2");
+  await wrapper.find(".page-jump").trigger("submit");
+  await flushPromises();
+  expect(requests.at(-1)).toBe(`/admin/api/characters?search=${encodeURIComponent("武将 1")}&page=2`);
+  expect(wrapper.findAll(".character-card")).toHaveLength(1);
+  expect(wrapper.find(".character-card").text()).toContain("武将 19");
+  expect(wrapper.text()).toContain("第 2 / 2 页");
+  expect(wrapper.find("#character-page-feedback").text()).toBe("已跳转到第 2 页");
+  expect(input.element.value).toBe("");
+
+  await input.setValue("1");
+  await wrapper.find(".page-jump button[type='submit']").trigger("click");
+  await flushPromises();
+  expect(requests.at(-1)).toBe(`/admin/api/characters?search=${encodeURIComponent("武将 1")}&page=1`);
+  expect(wrapper.findAll(".character-card")).toHaveLength(10);
+  expect(wrapper.find(".character-card").text()).toContain("武将 1");
+  expect(wrapper.text()).toContain("第 1 / 2 页");
+  expect(wrapper.find("#character-page-feedback").text()).toBe("已跳转到第 1 页");
+  wrapper.unmount();
+});
+
+it("validates empty, non-positive, non-integer, and out-of-range page jumps without changing the list or autosave", async () => {
+  const requests = [];
+  const all = characterFixture();
+  vi.stubGlobal("fetch", vi.fn(async path => {
+    requests.push(path);
+    return path.endsWith("/stars") ? {ok: true, json: async () => ({stars: []})} : pagedResponse(path, all);
+  }));
+  const admin = createAdmin();
+  admin.queue.stage("draft", {value: 1}, {value: 2}, null, async () => 1);
+  const wrapper = mount(Characters, {global: {provide: {admin}, stubs: {CharacterEditor: true}}});
+  await flushPromises();
+  const characterRequests = () => requests.filter(path => path.startsWith("/admin/api/characters?")).length;
+  const initialRequests = characterRequests();
+
+  const input = wrapper.find("#character-page-input");
+  const feedback = wrapper.find("#character-page-feedback");
+  await wrapper.find(".page-jump").trigger("submit");
+  expect(feedback.text()).toBe("请输入要跳转的页码");
+  expect(input.attributes("aria-invalid")).toBe("true");
+
+  for (const value of ["0", "-1", "2.5", "abc"]) {
+    await input.setValue(value);
+    await wrapper.find(".page-jump").trigger("submit");
+    expect(feedback.text()).toBe("页码必须是正整数");
+  }
+
+  await input.setValue("4");
+  await wrapper.find(".page-jump").trigger("submit");
+  expect(feedback.text()).toBe("页码超出范围，请输入 1–3 之间的页码");
+  expect(feedback.classes()).toContain("text-danger");
+
+  await input.setValue("1");
+  await wrapper.find(".page-jump").trigger("submit");
+  expect(feedback.text()).toBe("当前已在第 1 页");
+  await flushPromises();
+
+  expect(characterRequests()).toBe(initialRequests);
+  expect(wrapper.findAll(".character-card")).toHaveLength(10);
+  expect(wrapper.find(".character-card").text()).toContain("武将 1");
+  expect(wrapper.text()).toContain("第 1 / 3 页");
+  expect(admin.queue.pending()).toBe(true);
+  expect(admin.queue.entries.get("draft").desired.value).toBe(2);
+  admin.queue.discard("draft");
+  wrapper.unmount();
+});
+
+it("shows loading while a jump is pending, ignores duplicate submits, and keeps the current page visible on failure", async () => {
+  const all = characterFixture();
+  let page2Calls = 0, pendingPage2;
+  vi.stubGlobal("fetch", vi.fn(path => {
+    if (path.endsWith("/stars")) return Promise.resolve({ok: true, json: async () => ({stars: []})});
+    const page = Number(new URL(path, "http://localhost").searchParams.get("page") || "1");
+    if (page === 2) {
+      page2Calls++;
+      return new Promise((resolve, reject) => { pendingPage2 = {resolve, reject}; });
+    }
+    return Promise.resolve(pagedResponse(path, all));
+  }));
+  const wrapper = mount(Characters, {global: {provide: {admin: createAdmin()}, stubs: {CharacterEditor: true}}});
+  await flushPromises();
+
+  await wrapper.find("#character-page-input").setValue("2");
+  await wrapper.find(".page-jump").trigger("submit");
+  await flushPromises();
+  expect(page2Calls).toBe(1);
+  expect(wrapper.text()).toContain("正在加载武将列表…");
+  expect(wrapper.find(".character-list-panel").attributes("aria-busy")).toBe("true");
+  expect(wrapper.find("#character-page-input").attributes("disabled")).toBeDefined();
+  expect(wrapper.find(".page-jump button").attributes("disabled")).toBeDefined();
+
+  await wrapper.find(".page-jump").trigger("submit");
+  await flushPromises();
+  expect(page2Calls).toBe(1);
+  expect(wrapper.find(".character-card").text()).toContain("武将 1");
+
+  pendingPage2.reject(new Error("网络中断"));
+  await flushPromises();
+  expect(wrapper.text()).toContain("加载武将列表失败：网络中断");
+  expect(wrapper.text()).not.toContain("正在加载武将列表…");
+  expect(wrapper.find(".character-list-panel").attributes("aria-busy")).toBe("false");
+  expect(wrapper.findAll(".character-card")).toHaveLength(10);
+  expect(wrapper.find(".character-card").text()).toContain("武将 1");
+  expect(wrapper.text()).toContain("第 1 / 3 页");
+  expect(wrapper.find("#character-page-input").element.value).toBe("2");
+  wrapper.unmount();
+});
