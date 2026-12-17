@@ -33,7 +33,7 @@
 - 创建存档的 `character_id` 是教程选择编号，不是角色 ID；红、黄、绿按钮分别为 0、2、1。实际角色身份、模型、排序号和剧情映射尚未找到，不能从资源编号猜测。
 - 教程重播响应声明 `stockCharaList` 和整数列表 `firstTeamList`；客户端静态逻辑识别角色编号 `-1` 的空槽，并在教程分支加入支援槽。当前单角色编队、波次、棋盘、背景与敌人安排是自建测试数据，尚未完成 APK 验收。
 - 客户端声明了主页和战斗等路径，以及 `pp`、`bgno` 等字段，但不足以确定完整请求、认证和响应行为。`request_update_mobaname.php` 只携带会话、用户和设备标识，没有名称；原服务如何取得昵称未知。
-- 客户端请求 `GET /~app03/AssetBundles/v63000/Android/Message/MessageTimeStamp.txt?datetime=...` 的路径和缓存参数已有记录，但仓库未附原始客户端证据证明其动态语义。本地仅从 `runtime\resource\Message\MessageTimeStamp.txt` 原字节发布该精确静态路径，缺少真实文件时明确返回 404，不扫描或公开 Message 目录其它文件，也不伪造时间戳。
+- 客户端请求 `GET /~app03/AssetBundles/v63000/Android/Message/MessageTimeStamp.txt?datetime=...` 。服务端优先从 `runtime\resource\Message\MessageTimeStamp.txt` 原字节发布该精确静态路径，已配置资源目录且加载时缺少文件则返回五行 `0`。v63000 的 `MessageManager.SetTimeStampList`（0x541370）按 LF 拆分，`RequestDownLoad`跳过 SYSTEM，读取索引 1 至 4，缺项使用 0。未配置资源目录或登记后文件被删除仍返回 404。
 - 物品列表未找到物品时客户端返回数量零；邮件数量声明为整数 `notOpenNum`；BP 响应声明整数 `m_bp_rec_all`，其原版语义未确认。剧情播放的 `event_type` 是播放类型（0 至 3），不是剧情事件编号。
 - 存档初始化、昵称更新和战斗任务参数上报的客户端回调不消费业务正文；战斗任务上报包含连击、技能次数、击败敌人数、六种消除数量和整数数组 `defeat_enemy_array`，数组各整数的含义及原版任务规则仍未知。
 - 原版令牌响应的 `session_id` 已确认是字符串，实际格式、校验和过期规则未知。

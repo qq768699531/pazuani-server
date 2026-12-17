@@ -99,7 +99,9 @@ class ResourceCatalog:
                 raise ValueError("resource outside source root")
             self.files[MESSAGE_TIMESTAMP_PATH] = timestamp
         else:
-            self.unavailable[MESSAGE_TIMESTAMP_PATH] = "resource_file_missing"
+            # v63000 MessageManager splits on LF and defaults missing timestamps
+            # to zero. Index 0 is reserved for SYSTEM, indices 1..4 are parsed.
+            self.manifests[MESSAGE_TIMESTAMP_PATH] = b"0\n0\n0\n0\n0"
 
 
 class ResourceHandler(account_handler.AccountHandler):
@@ -108,7 +110,7 @@ class ResourceHandler(account_handler.AccountHandler):
         catalog = self.server.resource_catalog
         if parsed.path in catalog.manifests:
             self.request_handler = "resource"
-            if parsed.query:
+            if parsed.query and parsed.path != MESSAGE_TIMESTAMP_PATH:
                 self.error_reason = "resource_query_not_allowed"
                 self.respond(400, {"error": "invalid request"})
                 return

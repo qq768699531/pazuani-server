@@ -204,7 +204,7 @@ class ResourceCatalogTests(unittest.TestCase):
             self.assertEqual((details["path"], details["handler"], details["reason_code"]),
                              (MESSAGE_TIMESTAMP_PATH, "resource", "resource_file_missing"))
 
-    def test_message_timestamp_missing_and_unlisted_paths_remain_clear_404s(self):
+    def test_missing_message_timestamp_uses_client_defaults_only_for_exact_path(self):
         with tempfile.TemporaryDirectory() as directory:
             runtime = Path(directory)
             resource = runtime / "resource"
@@ -216,14 +216,13 @@ class ResourceCatalogTests(unittest.TestCase):
             for name in ("AssetList.txt", "AssetListTutorial.txt"):
                 (runtime / name).write_text("0,UI/sample,1,\n", encoding="ascii")
             _, catalog = load_runtime_catalog(runtime)
-            self.assertEqual(catalog.unavailable[MESSAGE_TIMESTAMP_PATH], "resource_file_missing")
             target = MESSAGE_TIMESTAMP_PATH + "?datetime=134419861825914020"
-            with self.assertLogs(level="WARNING") as logs:
-                handler = self.request(catalog, target)
-            handler.send_response.assert_called_once_with(404)
-            details = json.loads(logs.records[0].getMessage().split("details=", 1)[1])
-            self.assertEqual((details["path"], details["handler"], details["reason_code"]),
-                             (MESSAGE_TIMESTAMP_PATH, "resource", "resource_file_missing"))
+            for url in (MESSAGE_TIMESTAMP_PATH, target):
+                handler = self.request(catalog, url)
+                handler.send_response.assert_called_once_with(200)
+                handler.send_header.assert_any_call("Content-Type", "text/plain; charset=utf-8")
+                handler.send_header.assert_any_call("Cache-Control", "no-store")
+                self.assertEqual(handler.wfile.getvalue().split(b"\n"), [b"0"] * 5)
             for path, reason in (
                 (f"{ROOT_PATH}/Android/Message/other.txt?datetime=1", "resource_not_registered"),
                 (f"{ROOT_PATH}/Android/Message/../UI/sample.assetbundle", "resource_not_registered"),
