@@ -38,7 +38,7 @@ export function createAdmin(schedule) {
     if (definitionBusy.value) { status.value = "定义操作进行中，请等待结果后切换"; return; }
     if (queue.pending()) {
       nextNavigation = action;
-      status.value = "有未保存的修改，自动保存成功后切换；失败时请先解决错误";
+      status.value = "保存后切换";
       return;
     }
     Promise.resolve().then(action).catch(error => { status.value = error.message; });

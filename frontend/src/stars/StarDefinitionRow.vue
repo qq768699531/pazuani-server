@@ -26,7 +26,7 @@ watch(() => props.row.star_level, level => {
 
 async function save(previous, next) {
   const star = starId.value;
-  if (!next.confirmed) throw new Error(`请确认星级 ID ${star} 的修改`);
+  if (!next.confirmed) throw new Error(`请确认 ${previous.star_level} 星的修改`);
   try {
     const level = unsigned(next.star_level, "星数");
     if (!level) throw new Error("星数必须大于零");
@@ -34,7 +34,7 @@ async function save(previous, next) {
     await admin.post(api.stars, { star_id: star, star_level: level, expected });
     return { star_level: String(level), confirmed: true };
   } catch (error) {
-    throw new Error(`星级 ID ${star}：${error.message}`);
+    throw new Error(`${previous.star_level} 星：${error.message}`);
   }
 }
 
@@ -54,7 +54,7 @@ function stage() {
     if (!entry) return;
     if (entry.inFlight) {
       form.confirmed = true;
-      admin.status.value = `星级 ID ${starId.value} 正在自动保存，请等待完成后更改确认状态`;
+      admin.status.value = `${savedLevel.value} 星正在保存，请等待完成后更改确认状态`;
       return;
     }
     admin.queue.discard(queueKey.value);
@@ -69,13 +69,13 @@ function stage() {
 function reload() {
   const entry = admin.queue.entries.get(queueKey.value);
   if (entry?.inFlight) {
-    admin.status.value = `星级 ID ${starId.value} 正在自动保存，请等待请求结束后重读`;
+    admin.status.value = `${savedLevel.value} 星正在保存，请等待请求结束后重读`;
     return;
   }
-  if (entry && !confirm(`确认放弃星级 ID ${starId.value} 未保存的修改并重新读取？`)) return;
+  if (entry && !confirm(`确认放弃 ${savedLevel.value} 星未保存的修改并重新读取？`)) return;
   if (entry) admin.queue.discard(queueKey.value);
   queued.value = false;
-  admin.status.value = `正在读取星级 ID ${starId.value} 的最新星级定义…`;
+  admin.status.value = `正在读取 ${savedLevel.value} 星的最新定义…`;
   admin.request(`${api.stars}/${starId.value}`).then(result => {
     const level = String(result.star_level);
     savedLevel.value = level;
@@ -83,9 +83,9 @@ function reload() {
     form.confirmed = false;
     base = { star_level: level, confirmed: true };
     emit("reloaded", result);
-    admin.status.value = `已读取星级 ID ${starId.value} 的最新星级定义`;
+    admin.status.value = `已读取 ${savedLevel.value} 星的最新定义`;
   }).catch(error => {
-    admin.status.value = `重读星级 ID ${starId.value} 失败：${error.message}`;
+    admin.status.value = `重读 ${savedLevel.value} 星失败：${error.message}`;
   });
 }
 
@@ -97,10 +97,7 @@ function remove() {
 <template>
   <article class="card card-body star-definition" role="listitem">
     <div class="d-flex flex-wrap justify-content-between align-items-start gap-2 mb-2">
-      <div>
-        <h3 class="h6 mb-1">星级 ID {{ row.star_id }}</h3>
-        <p class="small text-body-secondary mb-0">当前已保存：{{ savedLevel }} 星</p>
-      </div>
+      <h3 class="h6 mb-1">{{ savedLevel }} 星</h3>
       <span v-if="queued" class="badge text-bg-warning">有未保存修改</span>
     </div>
     <div class="row g-3 align-items-end">
@@ -112,9 +109,9 @@ function remove() {
         <div class="form-check mb-2">
           <input :id="`star-confirmed-${row.star_id}`" v-model="form.confirmed" class="form-check-input"
             type="checkbox" :disabled="disabled" @change="stage">
-          <label class="form-check-label" :for="`star-confirmed-${row.star_id}`">确认自动保存已有星级定义的修改</label>
+          <label class="form-check-label" :for="`star-confirmed-${row.star_id}`">确认修改星级</label>
         </div>
-        <p class="form-hint mb-0">修改会影响引用该星级定义的武将与剧情角色；每 5 秒自动保存，失败时保留输入。</p>
+        <p class="form-hint mb-0">修改会影响引用该星级定义的武将与剧情角色。</p>
       </div>
     </div>
     <div class="d-flex flex-wrap gap-2 mt-3">

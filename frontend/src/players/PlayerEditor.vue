@@ -42,7 +42,7 @@ function stageDraft() {
 }
 async function sendMail() {
   if (admin.mailSending.value) return;
-  if (admin.queue.pending()) { admin.status.value = "请等待草稿和其他修改自动保存后再投递"; return; }
+  if (admin.queue.pending()) { admin.status.value = "请等待保存完成后再投递"; return; }
   const pending = admin.pendingMail.value;
   if (pending && pending.user_id !== props.id) { admin.status.value = `玩家 ${pending.user_id} 的邮件投递结果未确认，请先返回重试原邮件`; return; }
   if (!confirm(pending ? `重试之前未确认的邮件“${pending.subject}”？` : `确定向玩家 ${props.id} 投递邮件和附件？`)) return;

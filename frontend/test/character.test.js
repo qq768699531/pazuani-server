@@ -35,7 +35,7 @@ it("saves all twenty special types and other edited fields, then reloads them", 
   const state = {
     id: 1, model_id: 1, name: "Original", star_id: 1, star_level: 1, revision: "r0",
     attribute: 0, collection_no: 1, collection_visible: true,
-    stars: [{star_id: 1, star_level: 1}, {star_id: 2, star_level: 2}],
+    stars: [{star_id: 1, star_level: 1}, {star_id: 0, star_level: 2}],
     skill_ids: {em_cnat: 2000, em_cnat2: 2000, em_cnat3: 2000, em_cnat4: 2000},
     skill_choices: [{id: 2000, name: "A", type_index: 55, selectable: true},
       {id: 2001, name: "B", type_index: 56, selectable: true}],
@@ -59,6 +59,10 @@ it("saves all twenty special types and other edited fields, then reloads them", 
   const wrapper = mountEditor();
   await flushPromises();
   expect(wrapper.findAll('input[name="special"]')).toHaveLength(20);
+  expect(wrapper.text()).not.toMatch(/星级\s*ID|自动保存|切换标签/);
+  const stars = wrapper.find("select");
+  expect(stars.findAll("option").map(option => option.text())).toEqual(["1星", "2星"]);
+  await stars.setValue("0");
   await wrapper.find('input[maxlength="100"]').setValue("Edited");
   await wrapper.findAll('input[type="number"]')[0].setValue("90000");
   await wrapper.find('input[type="checkbox"]').setValue(false);
@@ -74,6 +78,7 @@ it("saves all twenty special types and other edited fields, then reloads them", 
   expect(state.special.em_spattribute).toBe(4);
   expect(state.skill_ids.em_cnat4).toBe(2001);
   expect(state.attribute).toBe(3);
+  expect(state.star_id).toBe(0);
   expect(state.name).toBe("Edited");
   expect(state.collection_no).toBe(90000);
   expect(state.collection_visible).toBe(false);

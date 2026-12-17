@@ -52,7 +52,7 @@ function stage() {
   admin.queue.stage(`character:${id}`, base, desired, record.revision, async (previous, next, revision) => {
     const change = {id, expected: revision}, special = {};
     if (next.name !== previous.name) change.name = next.name;
-    if (next.star_id !== previous.star_id) change.star_id = unsigned(next.star_id, "星级 ID");
+    if (next.star_id !== previous.star_id) change.star_id = unsigned(next.star_id, "星级");
     for (const key of ["attribute", "skill_1", "skill_2", "skill_3", "skill_4"])
       if (next[key] !== previous[key]) change[key] = unsigned(next[key], key);
     if (next.collection_no !== previous.collection_no) change.collection_no = unsigned(next.collection_no, "图鉴 ID");
@@ -126,7 +126,7 @@ async function deleteCharacter() {
               </span>
               <span v-if="!form.collection_visible" class="badge text-bg-warning">图鉴隐藏</span>
             </div>
-            <p class="small text-body-secondary mb-1">图鉴 ID {{ form.collection_no || '—' }} · 修改将在全局每 5 秒自动保存，切换标签不会丢失未保存内容。</p>
+            <p class="small text-body-secondary mb-1">图鉴 ID {{ form.collection_no || '—' }}</p>
             <p class="small text-body-secondary mb-0">当前必杀：{{ data.special.em_spatname }}（网络值 {{ form.em_geo }}）</p>
           </div>
         </header>

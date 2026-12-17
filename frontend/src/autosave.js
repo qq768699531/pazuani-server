@@ -26,7 +26,7 @@ export class AutosaveQueue {
     if (!entry.inFlight && AutosaveQueue.equal(entry.base, entry.desired)) {
       this.entries.delete(key);
       if (!this.pending()) this.idle();
-    } else this.notify("未保存，等待自动保存");
+    } else this.notify("待保存");
   }
   async tick() {
     if (this.busy || !this.entries.size) return;
@@ -34,7 +34,7 @@ export class AutosaveQueue {
     const batch = Array.from(this.entries, ([key, entry]) => ({
       key, entry, snapshot: AutosaveQueue.clone(entry.desired),
     }));
-    this.notify("正在自动保存");
+    this.notify("保存中");
     let error = null;
     for (const {key, entry, snapshot} of batch) {
       if (this.entries.get(key) !== entry) continue;
@@ -59,7 +59,7 @@ export class AutosaveQueue {
     }
     this.busy = false;
     if (error) this.notify(`保存失败：${error.message}`);
-    else if (this.entries.size) this.notify("有新修改，等待下次自动保存");
+    else if (this.entries.size) this.notify("待保存");
     else { this.notify("已保存"); this.idle(); }
   }
 }
