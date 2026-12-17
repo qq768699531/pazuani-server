@@ -876,9 +876,26 @@ class TutorialAcquisitionTests(unittest.TestCase):
                           {**payload, "character_id": 2, "inviteCode": ""}, None)
         missing.respond.assert_called_once_with(503, {"error": "character or tutorial definition unavailable"})
         self.assertFalse(database.player.save_exists(self.db, "user"))
+        stage_path = "/~app03/v63000/request_mypage_stage.php"
+        stage = {**payload, "adv_event_mode": False}
+        request(stage_path, stage, self.tutorials).respond.assert_called_once_with(
+            409, {"error": "save unavailable"})
+        self.assertFalse(database.player.save_exists(self.db, "user"))
         created = request(service.SAVE_CREATE_PATH,
                           {**payload, "character_id": 2, "inviteCode": ""}, self.tutorials)
         created.send_response.assert_called_once_with(200)
+        for cam, adv in ((False, False), (True, False), (False, True), (True, True)):
+            with self.subTest(cam=cam, adv=adv):
+                handler = request(stage_path, {**stage, "cam_mode": cam, "adv_event_mode": adv},
+                                  self.tutorials)
+                handler.send_response.assert_called_once_with(200)
+                decoded = wire_protocol.transform(base64.b64decode(handler.wfile.getvalue()), config[0])
+                self.assertEqual(json.loads(decoded.split(b"\n", 2)[2]), {
+                    "stage_array": [], "survival_info": None, "grace_road_info": None})
+        for invalid in (payload, {**stage, "cam_mode": 0}, {**stage, "adv_event_mode": "false"},
+                        {**stage, "session_id": ""}):
+            request(stage_path, invalid, self.tutorials).respond.assert_called_once_with(
+                400, {"error": "invalid request"})
         for path, expected in ((service.TUTORIAL_BATTLE_PATH, ("chara_id", 89)),
                                (service.ADV_PART_PATH, ("start_event_id", 23)),
                                (service.TUTORIAL_CHARACTER_PATH, ("firstTeamList", [73]))):

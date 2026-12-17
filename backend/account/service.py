@@ -75,6 +75,7 @@ USE_BP_PATH = "/~app03/v63000/request_useBp.php"
 BIG_BOSS_RESULT_PATH = "/~app03/v63000/request_bigboss_result.php"
 SAVE_INITIALIZE_PATH = "/~app03/v63000/request_init_savedata.php"
 MY_PAGE_PATH = "/~app03/v63000/request_mypage.php"
+MY_PAGE_STAGE_PATH = "/~app03/v63000/request_mypage_stage.php"
 HOME_PARAM_PATH = "/~app03/v63000/request_home_param.php"
 MY_FRIENDS_PATH = "/~app03/v63000/request_my_friend_data.php"
 EQUIP_DATA_PATH = "/~app03/v63000/request_equip_data.php"
@@ -150,6 +151,7 @@ IMPLEMENTED_POST_PATHS = frozenset({
     BIG_BOSS_RESULT_PATH,
     SAVE_INITIALIZE_PATH,
     MY_PAGE_PATH,
+    MY_PAGE_STAGE_PATH,
     HOME_PARAM_PATH,
     MY_FRIENDS_PATH,
     EQUIP_DATA_PATH,

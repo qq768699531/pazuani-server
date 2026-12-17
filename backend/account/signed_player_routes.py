@@ -218,6 +218,17 @@ def dispatch(self, payload):
             self.error_reason = "home_menu_returned_none"
             self.respond(409, {"error": "save unavailable"})
             return RESPONDED
+    elif self.path == service.MY_PAGE_STAGE_PATH:
+        user_id = service.parse_user_id(payload)
+        if not all(isinstance(payload.get(key), bool) for key in ("cam_mode", "adv_event_mode")):
+            raise ValueError("invalid stage mode")
+        if not database.player.save_exists(self.server.db, user_id):
+            self.error_reason = "save_missing"
+            self.respond(409, {"error": "save unavailable"})
+            return RESPONDED
+        # No stage definitions yet. MyPageBattle enumerates stage_array and
+        # treats a non-null survival_info as an active survival event.
+        data = {"stage_array": [], "survival_info": None, "grace_road_info": None}
     elif self.path in (service.MY_PAGE_PATH, service.MY_FRIENDS_PATH,
                        service.EQUIP_DATA_PATH, service.CHARA_BOOST_PATH,
                        service.CHARA_LEVEL_PATH, service.ADV_PART_PATH):
