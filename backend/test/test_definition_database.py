@@ -25,6 +25,43 @@ from . import fixtures
 
 
 class DefinitionDatabaseTests(unittest.TestCase):
+    def test_version_mismatch_rebuilds_once_and_preserves_previous_edits_in_backup(self):
+        with tempfile.TemporaryDirectory() as directory:
+            paths = fixtures.two_databases(directory)
+            fixtures.create_saves(paths, [("test-player", 1)])
+            users = paths.users.read_bytes()
+            story = definition_database.read_story_characters(paths)[0]
+            edited = {**story, "name": "Edited before rebuild"}
+            definition_database.save_story_character(paths, edited)
+            template = Path(directory) / "new.sqlite"
+            definition_database.initialize(template)
+            # SQLite 文件头第 60 字节起的四字节大端整数是 user_version。
+            with template.open("r+b") as file:
+                file.seek(60)
+                previous = int.from_bytes(file.read(4), "big")
+                file.seek(60)
+                file.write((previous + 1).to_bytes(4, "big"))
+
+            with ThreadPoolExecutor(max_workers=4) as executor:
+                list(executor.map(lambda _: definition_database.initialize(paths, template), range(4)))
+            backup, = Path(directory).glob(f"definitions.sqlite.v{previous}.*.bak")
+            self.assertEqual(definition_database.read_story_characters(backup), [edited])
+            self.assertEqual(definition_database.read_story_characters(paths), [story])
+            self.assertEqual(paths.users.read_bytes(), users)
+            self.assertTrue(database.player.save_exists(paths, "test-player"))
+            self.assertEqual(paths.definitions.read_bytes()[60:64], (previous + 1).to_bytes(4, "big"))
+
+    def test_invalid_template_or_player_database_cannot_trigger_rebuild(self):
+        with tempfile.TemporaryDirectory() as directory:
+            paths = fixtures.two_databases(directory)
+            original = paths.definitions.read_bytes(), paths.users.read_bytes()
+            with self.assertRaisesRegex(ValueError, "unrecognized definition database"):
+                definition_database.initialize(paths.users)
+            with self.assertRaisesRegex(ValueError, "unrecognized definition database"):
+                definition_database.initialize(paths.definitions, paths.users)
+            self.assertEqual((paths.definitions.read_bytes(), paths.users.read_bytes()), original)
+            self.assertEqual(list(Path(directory).glob("*.bak")), [])
+
     def test_bootstrap_initializes_once_without_overwriting_players_or_definitions(self):
         with tempfile.TemporaryDirectory() as directory:
             path = fixtures.two_databases(directory)

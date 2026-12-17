@@ -2,9 +2,9 @@
 
 import math
 import os
-import shutil
 import sqlite3
 import tempfile
+import threading
 from contextlib import closing
 from pathlib import Path
 
@@ -14,7 +14,7 @@ from database import definition_fields as fields
 
 DEFAULT_PATH = Path(__file__).with_name("definition_bootstrap_v6.sqlite")
 APPLICATION_ID = 1348092994
-SCHEMA_VERSION = 6
+_INITIALIZE_LOCK = threading.Lock()
 
 
 def _statements():
@@ -59,38 +59,54 @@ def _connect_readonly(path):
     return sqlite3.connect(_uri(path, "ro"), uri=True)
 
 
-def _validate_database(path):
-    with closing(_connect_readonly(path)) as db:
-        if (db.execute(_SQL["application_id"]).fetchone()[0] != APPLICATION_ID
-                or db.execute(_SQL["schema_version"]).fetchone()[0] != SCHEMA_VERSION):
-            raise ValueError(f"unrecognized definition database: {path}")
-        if db.execute(_SQL["integrity_check"]).fetchall() != [("ok",)]:
-            raise ValueError(f"invalid definition database: {path}")
-        if not _REQUIRED_TABLES <= {row[0] for row in db.execute(_SQL["table_names"])}:
-            raise ValueError(f"incomplete definition database: {path}")
+def _validated_version(db, path, target=None):
+    if db.execute(_SQL["application_id"]).fetchone()[0] != APPLICATION_ID:
+        raise ValueError(f"unrecognized definition database: {path}")
+    version = db.execute(_SQL["schema_version"]).fetchone()[0]
+    if db.execute(_SQL["integrity_check"]).fetchall() != [("ok",)]:
+        raise ValueError(f"invalid definition database: {path}")
+    required = _REQUIRED_TABLES if target is None or version == target else {"characters", "skills", "specials"}
+    if not required <= {row[0] for row in db.execute(_SQL["table_names"])}:
+        raise ValueError(f"incomplete definition database: {path}")
+    return version
+
+
+def _install_template(source, path):
+    fd, temporary = tempfile.mkstemp(prefix=".game-init-", suffix=".sqlite", dir=path.parent)
+    os.close(fd)
+    try:
+        with closing(sqlite3.connect(temporary)) as destination:
+            source.backup(destination)
+        os.link(temporary, path)
+    finally:
+        Path(temporary).unlink(missing_ok=True)
+
+
+def _backup_definitions(db, path, version):
+    fd, backup = tempfile.mkstemp(prefix=f"{path.name}.v{version}.", suffix=".bak", dir=path.parent)
+    os.close(fd)
+    with closing(sqlite3.connect(backup)) as destination:
+        db.backup(destination)
 
 
 def initialize(path, template=DEFAULT_PATH):
     if isinstance(path, DatabasePaths):
         path = path.definitions
     path = Path(path)
-    if path.exists():
-        _validate_database(path)
-        return
-    fd, temporary = tempfile.mkstemp(prefix=".game-init-", suffix=".sqlite", dir=path.parent)
-    try:
-        with os.fdopen(fd, "wb") as destination, Path(template).open("rb") as source:
-            shutil.copyfileobj(source, destination)
-            destination.flush()
-            os.fsync(destination.fileno())
-        _validate_database(temporary)
-        try:
-            os.link(temporary, path)
-        except FileExistsError:
-            pass
-        _validate_database(path)
-    finally:
-        Path(temporary).unlink(missing_ok=True)
+    with _INITIALIZE_LOCK, closing(_connect_readonly(template)) as source:
+        source.execute(_SQL["begin_read"])
+        target = _validated_version(source, template)
+        if not path.exists():
+            _install_template(source, path)
+            return
+        with closing(_connect_readonly(path)) as current:
+            version = _validated_version(current, path, target)
+            if version == target:
+                return
+            _backup_definitions(current, path, version)
+        # SQLite 在单个写事务中替换整库，失败时保留原定义。
+        with closing(sqlite3.connect(_uri(path, "rw"), uri=True)) as destination:
+            source.backup(destination)
 
 
 def _read_libraries(db):
