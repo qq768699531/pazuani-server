@@ -14,7 +14,7 @@ from database import definition_fields as fields
 
 DEFAULT_PATH = Path(__file__).with_name("definition_bootstrap_v6.sqlite")
 APPLICATION_ID = 1348092994
-_INITIALIZE_LOCK = threading.Lock()
+SCHEMA_VERSION = 6
 
 
 def _statements():
@@ -39,6 +39,7 @@ def _statements():
 
 
 _SQL = _statements()
+_INITIALIZE_LOCK = threading.Lock()
 _RULE_TABLES = frozenset(("commander_progression_rules", "character_progression_rules",
                           "character_synthesis_rules", "character_initial_values", "recovery_rules",
                           "economy_rules", "boss_combat_rules", "home_menu_rules"))
@@ -96,6 +97,8 @@ def initialize(path, template=DEFAULT_PATH):
     with _INITIALIZE_LOCK, closing(_connect_readonly(template)) as source:
         source.execute(_SQL["begin_read"])
         target = _validated_version(source, template)
+        if template == DEFAULT_PATH and target != SCHEMA_VERSION:
+            raise ValueError(f"unrecognized definition database: {template}")
         if not path.exists():
             _install_template(source, path)
             return
