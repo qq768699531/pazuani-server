@@ -1,4 +1,6 @@
 <script setup>
+import AttributeIcon from "./AttributeIcon.vue";
+
 defineProps({
   form: { type: Object, required: true },
   data: { type: Object, required: true },
@@ -23,16 +25,17 @@ const emit = defineEmits(["stage"]);
     </label>
     <label class="col-12 col-md-6">星级
       <select v-model="form.rarity" class="form-select" @change="emit('stage')">
-        <option v-for="star in data.stars" :key="star.rarity_id" :value="star.rarity_id">{{ star.star_level }}星（稀有度 {{ star.rarity_id }}）</option>
+        <option v-for="star in data.stars" :key="star.rarity_id" :value="star.rarity_id">{{ star.star_level }}星（星级 ID {{ star.rarity_id }}）</option>
       </select>
     </label>
   </div>
 
   <fieldset class="choice-group">
     <legend>属性</legend>
-    <div class="d-flex flex-wrap gap-2">
-      <label v-for="(name, index) in attributes" :key="index" class="choice">
-        <input v-model="form.attribute" type="radio" name="attribute" :value="index" @change="emit('stage')"> {{ name }}
+    <div class="d-flex flex-wrap align-items-center gap-2">
+      <label v-for="(name, index) in attributes" :key="index" class="choice attribute-choice" :title="name">
+        <input v-model="form.attribute" type="radio" name="attribute" :value="index" :aria-label="name" @change="emit('stage')">
+        <AttributeIcon :attribute="index" :label="name" />
       </label>
     </div>
   </fieldset>

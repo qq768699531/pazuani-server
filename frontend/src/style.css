@@ -37,6 +37,14 @@ details { border: 1px solid var(--bs-border-color); border-radius: var(--bs-bord
 summary { cursor: pointer; font-weight: 500; overflow-wrap: anywhere; }
 .choice { display: inline-flex; gap: .3rem; margin: .2rem .5rem .2rem 0; align-items: center; }
 .choice img { width: 2rem; height: 2rem; object-fit: contain; }
+.attribute-icon { display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0; }
+.attribute-icon img { display: block; width: 1.5rem; height: 1.5rem; object-fit: contain; }
+.attribute-icon .preview-fallback { font-size: .75rem; line-height: 1.1; }
+.choice .attribute-icon img { width: 2rem; height: 2rem; }
+.attribute-badge { display: inline-flex; align-items: center; }
+.batch-attribute { margin: 0; padding: 0; border: 0; background: transparent; }
+.batch-attribute legend { margin-bottom: .25rem; padding: 0; font-size: .95rem; }
+.batch-attribute .choice { margin: .1rem .4rem .1rem 0; }
 .previews figure { margin: .5rem; text-align: center; }
 .previews img { object-fit: contain; max-width: min(100%, 15rem); max-height: 15rem; display: block; }
 .previews #avatar img { max-width: 8rem; max-height: 8rem; }
@@ -64,7 +72,7 @@ summary { cursor: pointer; font-weight: 500; overflow-wrap: anywhere; }
 .character-thumb .preview-image { width: 100%; height: 100%; object-fit: contain; display: block; }
 .character-thumb .preview-fallback { font-size: .62rem; line-height: 1.15; }
 .character-name { font-weight: 600; line-height: 1.25; overflow-wrap: anywhere; }
-.character-meta { overflow-wrap: anywhere; }
+.character-meta { display: flex; flex-wrap: wrap; align-items: center; gap: .35rem; overflow-wrap: anywhere; }
 .empty-state { background: var(--bs-tertiary-bg); border-style: dashed !important; }
 .detail-placeholder { padding: 2.5rem 1rem; }
 .detail-form { border: 0; padding: 0; margin: 0; background: transparent; }

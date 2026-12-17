@@ -1,6 +1,7 @@
 import { mount, flushPromises } from "@vue/test-utils";
 import { afterEach, expect, test, vi } from "vitest";
 import PreviewImage from "../src/characters/PreviewImage.vue";
+import AttributeIcon from "../src/characters/AttributeIcon.vue";
 import SkillRecord from "../src/skills/SkillRecord.vue";
 
 test("only requests verified special type icons", async () => {
@@ -51,4 +52,23 @@ test("ignores an obsolete image error after the source changes", async () => {
   finish({ ok: false, json: async () => ({ reason_code: "metadata_missing" }) });
   await flushPromises();
   expect(wrapper.get("img").attributes("src")).toBe("/new");
+});
+
+test("attribute icons keep accessible labels and report the missing atlas without fake icons", async () => {
+  vi.stubGlobal("fetch", vi.fn().mockResolvedValue({
+    ok: false, json: async () => ({ reason_code: "atlas_missing" }),
+  }));
+  const wrapper = mount(AttributeIcon, { props: { attribute: 2 } });
+  expect(wrapper.get("img").attributes("src")).toBe("/admin/api/attribute-icons/2");
+  expect(wrapper.get("img").attributes("alt")).toBe("属性 STORM");
+  expect(wrapper.get("img").attributes("title")).toBe("属性 STORM");
+  await wrapper.get("img").trigger("error");
+  await flushPromises();
+  expect(wrapper.text()).toContain("缺图");
+  expect(wrapper.get(".preview-fallback").attributes("title"))
+    .toContain("runtime/resource/GameObject/UI_common_2.prefab");
+  expect(wrapper.get(".preview-fallback").attributes("aria-label")).toContain("属性 STORM");
+  const unknown = mount(AttributeIcon, { props: { attribute: 7 } });
+  expect(unknown.find("img").exists()).toBe(false);
+  expect(unknown.text()).toContain("未知属性 7");
 });
