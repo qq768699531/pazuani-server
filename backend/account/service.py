@@ -3,6 +3,7 @@
 import json
 import logging
 import math
+import uuid
 from pathlib import Path
 
 import character_inventory
@@ -68,6 +69,7 @@ MAIL_LIST_PATH = "/~app03/v63000/request_mail_list.php"
 MAIL_OPEN_PATH = "/~app03/v63000/request_mail_open.php"
 MAIL_ALL_OPEN_PATH = "/~app03/v63000/request_mail_all_open.php"
 MONEY_PATH = "/~app03/v63000/request_update_money.php"
+CREATE_BILL_ITEM_PATH = "/~app03/v63000/create_bill_item.php"
 EVO_STOCK_PATH = "/~app03/v63000/request_evo_item_stock.php"
 EVO_SELL_PATH = "/~app03/v63000/request_sell_evo_item.php"
 MISSION_BATTLE_PATH = "/~app03/v63000/request_mission_update_battle_param.php"
@@ -144,6 +146,7 @@ IMPLEMENTED_POST_PATHS = frozenset({
     MAIL_OPEN_PATH,
     MAIL_ALL_OPEN_PATH,
     MONEY_PATH,
+    CREATE_BILL_ITEM_PATH,
     EVO_STOCK_PATH,
     EVO_SELL_PATH,
     MISSION_BATTLE_PATH,
@@ -313,6 +316,18 @@ def parse_user_id(payload):
             or len(user_id.encode("utf-8")) > 256):
         raise ValueError("invalid test request")
     return user_id
+
+
+def create_local_bill_item(payload):
+    parse_user_id(payload)
+    for name in ("sale_id", "quantity", "sub_id"):
+        value = payload.get(name)
+        if type(value) is not int or not -(2 ** 31) <= value < 2 ** 31:
+            raise ValueError("invalid bill item field")
+    if payload["sale_id"] < 0 or payload["quantity"] <= 0:
+        raise ValueError("invalid bill item")
+    # Local simulation only. This ID is never proof of payment.
+    return {"id": "local-" + uuid.uuid4().hex}
 
 
 def character_setting_request(payload, catalog, *, update=False):

@@ -23,6 +23,8 @@ cd ..
 
 签名接口 `POST /~app03/v63000/request_mypage_stage.php` 接收会话、用户、设备字段和布尔值 `cam_mode`、`adv_event_mode`。当前没有关卡定义，已有存档的所有模式均返回空 `stage_array`，`survival_info` 和 `grace_road_info` 均为 `null`。该接口只读，缺少存档返回 409，参数错误返回 400。
 
+本地签名接口 `POST /~app03/v63000/create_bill_item.php` 校验会话字段及整数 `sale_id`、`quantity`、`sub_id`，返回成功响应和新的模拟交易号 `{"id":"local-…"}`。该交易号仅用于测试，不能作为支付凭据。服务端不调用支付平台，不扣款、不发货、不写入存档。原版客户端后续仍会调用 Mobage SDK。
+
 资源目录是可选的：只有在 `runtime` 同时提供 `resource` 目录、`AssetList.txt`、`AssetListTutorial.txt` 及其引用的资源时，服务才发布资源清单与文件；三项必须齐全，否则启动报错。资源固定从部署根目录下的 `runtime\resource` 读取，与启动时的工作目录无关；不会自动重命名或迁移资源目录。升级并确认新版本正常后，可自行清理不再使用的 `runtime\resource-root.txt`。未配置时新闻路由仍工作，资源路由返回未找到。资源根目录仅读取，不连接原服务或支付。
 
 服务未实现玩家战斗录像或战斗缓存文件的存储。当前教程流程仍持久化任务计数和首领结算相关数据，用于流程校验及重复请求去重，并非完整战斗录像；完整请求诊断如被主动启用，可能另行记录请求内容。
