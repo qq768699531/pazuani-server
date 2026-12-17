@@ -128,6 +128,15 @@ class InventoryTransaction:
         return self._connection.execute(
             _sql("home_display_name_initialize"), (display_name, user_id)).rowcount
 
+    def account_display_name(self, user_id):
+        row = self._connection.execute(
+            _sql("account_display_name_read"), (user_id,)).fetchone()
+        return None if row is None else row[0]
+
+    def initialize_account_display_name(self, user_id, display_name):
+        return self._connection.execute(
+            _sql("account_display_name_initialize"), (user_id, display_name)).rowcount
+
     def tutorial_resource_use(self, user_id):
         return self._connection.execute(_sql("tutorial_resource_use_read"), (user_id,)).fetchone()
 
