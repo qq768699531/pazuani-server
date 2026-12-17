@@ -22,28 +22,153 @@ if os.name == "nt":
 
 POLL_SECONDS = 0.5
 STABLE_SECONDS = 2.0
-SERVER_DIR = Path(__file__).resolve().parent / "backend"
+ROOT_DIR = Path(__file__).resolve().parent
+WATCHDOG_PATH = Path(__file__).resolve()
+SERVER_DIR = ROOT_DIR / "backend"
+FRONTEND_DIR = ROOT_DIR / "frontend"
 PORT = SERVER_PORT
 WATCH_DIRS = (SERVER_DIR / "account", SERVER_DIR / "database", SERVER_DIR / "news")
 ADMIN_DIR = SERVER_DIR / "admin"
 WATCH_FILES = (SERVER_DIR / "main.py", SERVER_DIR / "database" / "statements.sql",
                SERVER_DIR / "database" / "definition_statements.sql", SERVER_DIR / "database" / "admin_statements.sql")
+FRONTEND_BUILD_COMMAND = ("npm", "run", "build")
+
+IGNORED_DIRECTORY_NAMES = frozenset({
+    "node_modules", "dist", "__pycache__", ".git", ".hg", ".svn",
+    ".pytest_cache", ".ruff_cache", ".mypy_cache", ".cache", ".vite",
+    ".turbo", ".parcel-cache", ".nyc_output", ".venv", "venv",
+    "coverage", "htmlcov", "logs", "log", "tmp", "temp", "test", "tests",
+})
+IGNORED_FILE_NAMES = frozenset({".DS_Store", "Thumbs.db", ".gitignore", ".gitattributes", ".gdignore"})
+IGNORED_SUFFIXES = (".pyc", ".pyo", ".pyd", ".log", ".tmp", ".temp", ".swp", ".swo",
+                    ".bak", ".orig", ".rej", ".lock", ".pid", ".coverage", ".lcov")
+BACKEND_WATCH_SUFFIXES = frozenset({
+    ".py", ".sql", ".html", ".htm", ".css", ".js", ".mjs", ".cjs", ".json",
+    ".txt", ".ini", ".cfg", ".toml", ".yaml", ".yml", ".xml",
+})
+
+
+class FrontendBuildError(RuntimeError):
+    def __init__(self, message, returncode=None, output=""):
+        super().__init__(message)
+        self.returncode = returncode
+        self.output = output
+
+
+def _normalise(path):
+    try:
+        return Path(path).resolve()
+    except OSError:
+        return Path(os.path.abspath(str(path)))
+
+
+def _is_under(path, directory):
+    try:
+        path.relative_to(directory)
+    except ValueError:
+        return False
+    return True
+
+
+def _is_test_file(name):
+    lower = name.lower()
+    return (lower.startswith("test_") or lower.endswith("_test.py") or
+            ".test." in lower or ".spec." in lower or lower == "conftest.py")
+
+
+def _is_ignored_file_name(name):
+    lower = name.lower()
+    if name in IGNORED_FILE_NAMES or lower in IGNORED_FILE_NAMES:
+        return True
+    if lower == WATCHDOG_PATH.name.lower():
+        return True
+    if lower.endswith(IGNORED_SUFFIXES) or ".log." in lower:
+        return True
+    return name.endswith("~") or name.startswith(".#") or name.startswith("~$")
+
+
+def _relative_parts(path, root):
+    try:
+        return path.relative_to(root).parts
+    except ValueError:
+        return None
+
+
+def _backend_path_allowed(path, root):
+    parts = _relative_parts(path, root)
+    if not parts:
+        return False
+    if any(part.lower() in IGNORED_DIRECTORY_NAMES for part in parts[:-1]):
+        return False
+    name = parts[-1]
+    if _is_ignored_file_name(name) or _is_test_file(name) or name.lower() == "server_address.py":
+        return False
+    if len(parts) >= 2 and parts[0].lower() == "admin" and parts[1].lower() == "assets":
+        return False
+    if root == _normalise(ADMIN_DIR) and len(parts) >= 2 and parts[0].lower() == "assets":
+        return False
+    return path.suffix.lower() in BACKEND_WATCH_SUFFIXES
+
+
+def _backend_filename_allowed(path):
+    name = path.name
+    return (not _is_ignored_file_name(name) and not _is_test_file(name) and
+            name.lower() != "server_address.py" and path.suffix.lower() in BACKEND_WATCH_SUFFIXES)
+
+
+def _is_backend_path(path):
+    path = _normalise(path)
+    if path == WATCHDOG_PATH:
+        return False
+    for root in (SERVER_DIR, ADMIN_DIR, *WATCH_DIRS):
+        root = _normalise(root)
+        if _is_under(path, root):
+            return _backend_path_allowed(path, root)
+    return path in {_normalise(candidate) for candidate in WATCH_FILES} and _backend_filename_allowed(path)
+
+
+def _is_frontend_path(path):
+    path = _normalise(path)
+    if path == WATCHDOG_PATH:
+        return False
+    root = _normalise(FRONTEND_DIR)
+    parts = _relative_parts(path, root)
+    if not parts:
+        return False
+    if any(part.lower() in IGNORED_DIRECTORY_NAMES for part in parts[:-1]):
+        return False
+    name = parts[-1]
+    return not _is_ignored_file_name(name) and not _is_test_file(name)
+
+
+def iter_backend_files():
+    files = {}
+    normalized_files = set()
+    for path in WATCH_FILES:
+        files[path] = path.read_bytes()
+        normalized_files.add(_normalise(path))
+    roots = []
+    for root in (*WATCH_DIRS, ADMIN_DIR, SERVER_DIR):
+        root_path = _normalise(root)
+        if not root_path.is_dir() or any(_is_under(root_path, existing) for existing in roots):
+            continue
+        roots[:] = [existing for existing in roots if not _is_under(existing, root_path)]
+        roots.append(root_path)
+    for root in sorted(roots):
+        for path in root.rglob("*"):
+            if not path.is_file():
+                continue
+            normalized = _normalise(path)
+            if normalized in normalized_files:
+                continue
+            if _is_backend_path(normalized):
+                files[path] = path.read_bytes()
+                normalized_files.add(normalized)
+    return files
 
 
 def source_snapshot():
-    files = {}
-    for path in WATCH_FILES:
-        files[path] = path.read_bytes()
-    for directory in WATCH_DIRS:
-        for path in directory.rglob("*.py"):
-            if path.name.startswith("test_") or path.name == Path(__file__).name:
-                continue
-            files[path] = path.read_bytes()
-        if directory.name == "news":
-            page = directory / "index.html"
-            files[page] = page.read_bytes()
-    for path in ADMIN_DIR.glob("*.py"):
-        files[path] = path.read_bytes()
+    files = iter_backend_files()
     if not files:
         raise RuntimeError("未找到服务代码")
     return files
@@ -51,8 +176,43 @@ def source_snapshot():
 
 def validate_sources(files):
     for path, content in files.items():
-        if path.suffix == ".py":
+        if path.suffix.lower() == ".py":
             compile(content, str(path), "exec", dont_inherit=True)
+
+
+def _output_text(value):
+    if isinstance(value, bytes):
+        return value.decode("utf-8", errors="replace")
+    if isinstance(value, str):
+        return value
+    return ""
+
+
+def build_frontend(cwd=None):
+    directory = Path(cwd if cwd is not None else FRONTEND_DIR)
+    if not directory.is_dir():
+        raise FrontendBuildError(f"前端目录不存在：{directory}")
+    try:
+        completed = subprocess.run(
+            list(FRONTEND_BUILD_COMMAND), cwd=str(directory), stdin=subprocess.DEVNULL,
+            stdout=subprocess.PIPE, stderr=subprocess.STDOUT, encoding="utf-8", errors="replace",
+            shell=(os.name == "nt"), check=False,
+        )
+    except OSError as error:
+        raise FrontendBuildError(f"前端构建失败：无法启动 {FRONTEND_BUILD_COMMAND[0]}：{error}") from error
+    stdout = _output_text(getattr(completed, "stdout", None))
+    stderr = _output_text(getattr(completed, "stderr", None))
+    output = stdout
+    if stderr:
+        if output and not output.endswith("\n"):
+            output += "\n"
+        output += stderr
+    if completed.returncode != 0:
+        message = f"前端构建失败，退出码 {completed.returncode}"
+        if output:
+            message += f"\n{output}"
+        raise FrontendBuildError(message, returncode=completed.returncode, output=output)
+    return output
 
 
 def acquire_singleton():
@@ -168,17 +328,39 @@ class ServiceReloader(FileSystemEventHandler):
         self.log_stream = log_stream
         self.process = None
         self.changed_at = None
+        self.backend_changed = False
+        self.frontend_changed = False
         self.lock = threading.Lock()
 
     def reload_if_due(self):
         with self.lock:
             if self.changed_at is None or time.monotonic() - self.changed_at < STABLE_SECONDS:
-                return
+                return None
+            backend_changed = self.backend_changed
+            frontend_changed = self.frontend_changed
             self.changed_at = None
-        validate_sources(source_snapshot())
-        logging.info("自动监听：代码已稳定，准备重载")
+            self.backend_changed = False
+            self.frontend_changed = False
+        if not backend_changed and not frontend_changed:
+            backend_changed = True
+        if backend_changed:
+            validate_sources(source_snapshot())
+        if frontend_changed:
+            logging.info("自动监听：前端源码已稳定，开始构建")
+            try:
+                build_frontend()
+            except FrontendBuildError as error:
+                logging.error("自动监听：%s；保留当前服务且未重启", error)
+                return False
+            except Exception as error:
+                logging.error("自动监听：前端构建失败：%s；保留当前服务且未重启", error)
+                return False
+            logging.info("自动监听：前端构建成功，准备重启服务")
+        else:
+            logging.info("自动监听：代码已稳定，准备重载")
         self.stop()
         self.process = start_service(self.launcher, self.port, self.log_stream)
+        return True
 
     def stop(self):
         if self.process is not None:
@@ -189,30 +371,54 @@ class ServiceReloader(FileSystemEventHandler):
     def on_any_event(self, event):
         if event.is_directory or event.event_type not in ("created", "modified", "deleted", "moved"):
             return
-        for name in (event.src_path, getattr(event, "dest_path", "")):
-            path = Path(name)
-            if path in WATCH_FILES:
-                with self.lock:
-                    self.changed_at = time.monotonic()
+        backend_changed = False
+        frontend_changed = False
+        for name in (getattr(event, "src_path", ""), getattr(event, "dest_path", "")):
+            if not name:
+                continue
+            if _is_backend_path(name):
+                backend_changed = True
+            if _is_frontend_path(name):
+                frontend_changed = True
+        if backend_changed or frontend_changed:
+            with self.lock:
+                if backend_changed:
+                    self.backend_changed = True
+                if frontend_changed:
+                    self.frontend_changed = True
+                self.changed_at = time.monotonic()
+
+
+def watch_targets():
+    targets = []
+
+    def add(directory, recursive):
+        path = _normalise(directory)
+        if not path.is_dir():
+            return
+        for existing, existing_recursive in targets:
+            if _is_under(path, existing) and (existing_recursive or path == existing):
                 return
-            in_code = any(path.is_relative_to(directory) for directory in WATCH_DIRS[:2])
-            in_news = path.is_relative_to(WATCH_DIRS[2])
-            if (((in_code or path.parent == ADMIN_DIR) and path.suffix == ".py" and
-                 not path.name.startswith("test_") and path.name != Path(__file__).name)
-                   or (in_news and path == WATCH_DIRS[2] / "index.html")):
-                with self.lock:
-                    self.changed_at = time.monotonic()
-                return
+        targets[:] = [(existing, existing_recursive) for existing, existing_recursive in targets
+                      if not (recursive and _is_under(existing, path))]
+        targets.append((path, recursive))
+
+    add(SERVER_DIR, True)
+    add(ADMIN_DIR, True)
+    for directory in WATCH_DIRS:
+        add(directory, True)
+    for path in WATCH_FILES:
+        add(path.parent, False)
+    add(FRONTEND_DIR, True)
+    return targets
 
 
 def watch(launcher, port, stop_path, log_stream):
     validate_sources(source_snapshot())
     reloader = ServiceReloader(launcher, port, log_stream)
     observer = Observer()
-    for directory in {path.parent for path in WATCH_FILES}:
-        observer.schedule(reloader, str(directory), recursive=False)
-    for directory in WATCH_DIRS:
-        observer.schedule(reloader, str(directory), recursive=True)
+    for directory, recursive in watch_targets():
+        observer.schedule(reloader, str(directory), recursive=recursive)
     observer.start()
     try:
         reloader.process = start_service(launcher, port, log_stream)
