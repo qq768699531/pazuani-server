@@ -27,6 +27,7 @@ _DETAIL = re.compile(r"/admin/api/characters/([0-9]{1,10})\Z")
 _STAR_DETAIL = re.compile(r"/admin/api/stars/([0-9]{1,10})\Z")
 _PREVIEW = re.compile(r"/admin/api/characters/([0-9]{1,10})/(portrait|avatar)\Z")
 _SPECIAL_ICON = re.compile(r"/admin/api/special-types/([0-9]{1,2})/icon\Z")
+_ATTRIBUTE_ICON = re.compile(r"/admin/api/attribute-icons/([0-9]{1,2})\Z")
 _MAX_BODY = 32768
 
 
@@ -215,6 +216,14 @@ class AdminHandler:
                     raise ValueError("invalid query")
                 self.respond(200, admin_database.list_stars(
                     self.server.db, query.get("search", [""])[0], int(query.get("page", ["1"])[0])))
+                return
+            match = _ATTRIBUTE_ICON.fullmatch(parsed.path)
+            if match:
+                if parsed.query:
+                    raise ValueError("query not allowed")
+                with self.server.preview_lock:
+                    data = admin_preview.attribute_icon(self.server.preview_atlas_root, int(match[1]))
+                self._admin_send(data, "image/png")
                 return
             match = _SPECIAL_ICON.fullmatch(parsed.path)
             if match:

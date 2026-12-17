@@ -5,6 +5,8 @@ import { AutosaveQueue } from "../autosave.js";
 import { unsigned } from "../context.js";
 import CharacterEditor from "./CharacterEditor.vue";
 import CharacterCard from "./CharacterCard.vue";
+import AttributeIcon from "./AttributeIcon.vue";
+import { ATTRIBUTES, attributeName } from "./attributes.js";
 
 const props = defineProps({ definitionVersion: { type: Number, default: 0 } });
 const DEFAULT_PAGE_SIZE = 10;
@@ -18,7 +20,7 @@ const id = ref(null), editorVersion = ref(0), choices = ref([]), selected = reac
 const batch = reactive({attribute: "", skill_1: "", skill_2: "", collection_start: "", collection_visible: "", confirmed: false});
 const emptyBatch = () => ({ids: [], attribute: "", skill_1: "", skill_2: "", collection_start: "", collection_visible: "", confirmed: false});
 let batchBase = emptyBatch();
-const attributes = ["FLAME", "ICE", "STORM", "HOLY", "MAGIC"];
+const attributes = ATTRIBUTES;
 
 const pageSize = computed(() => list.value.page_size || DEFAULT_PAGE_SIZE);
 const totalPages = computed(() => Math.max(1, Math.ceil(list.value.total / pageSize.value)));
@@ -261,7 +263,7 @@ function deleted(characterId) {
 
         <div v-else class="character-list" role="list" aria-label="武将列表">
           <CharacterCard v-for="character in list.characters" :key="character.id" role="listitem"
-            :character="character" :attribute-label="attributes[character.attribute] ?? String(character.attribute)"
+            :character="character" :attribute-label="attributeName(character.attribute)"
             :selected="selected.has(character.id)" :active="id === character.id"
             @select="selection(character, $event)" @open="openCharacter(character.id)" />
         </div>
@@ -295,9 +297,21 @@ function deleted(characterId) {
           <legend>批量修改已勾选武将</legend>
           <p class="small text-body-secondary">已勾选 {{ selected.size }} 个武将。请在“武将列表”标签页勾选，再在此设置字段并确认；切换标签不会丢失未保存的修改。</p>
           <div class="row g-3">
-            <label class="col-12 col-md-6">属性
-              <select v-model="batch.attribute" @change="stageBatch"><option value="">不修改</option><option v-for="(name, n) in attributes" :key="n" :value="n">{{ name }}</option></select>
-            </label>
+            <div class="col-12 col-md-6">
+              <fieldset class="batch-attribute">
+                <legend>属性</legend>
+                <div class="d-flex flex-wrap align-items-center gap-1">
+                  <label class="choice batch-attribute-none">
+                    <input v-model="batch.attribute" type="radio" name="batch-attribute" value="" @change="stageBatch">
+                    <span>不修改</span>
+                  </label>
+                  <label v-for="(name, n) in attributes" :key="n" class="choice attribute-choice" :title="name">
+                    <input v-model="batch.attribute" type="radio" name="batch-attribute" :value="String(n)" :aria-label="name" @change="stageBatch">
+                    <AttributeIcon :attribute="n" :label="name" />
+                  </label>
+                </div>
+              </fieldset>
+            </div>
             <label class="col-12 col-md-6">图鉴起始 ID
               <input v-model="batch.collection_start" type="number" min="0" max="2147483647" @input="stageBatch">
             </label>

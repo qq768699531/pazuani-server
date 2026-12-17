@@ -1,5 +1,6 @@
 <script setup>
 import { api } from "./api.js";
+import AttributeIcon from "./AttributeIcon.vue";
 import PreviewImage from "./PreviewImage.vue";
 
 defineProps({
@@ -30,7 +31,9 @@ const emit = defineEmits(["select", "open"]);
           {{ character.name }}
         </button>
         <p class="small text-body-secondary mb-0 character-meta">
-          图鉴 {{ character.collection_no }} · {{ attributeLabel }}
+          <span>图鉴 {{ character.collection_no }}</span>
+          <span aria-hidden="true">·</span>
+          <AttributeIcon :attribute="character.attribute" :label="attributeLabel" />
         </p>
       </div>
     </div>

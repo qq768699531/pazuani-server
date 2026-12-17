@@ -23,9 +23,14 @@ it("applies a confirmed batch only to selected character revisions", async () =>
   const checks = wrapper.findAll('input[type="checkbox"]');
   await checks[0].setValue(true);
   await checks[1].setValue(true);
-  await wrapper.findAll("select")[0].setValue("3");
+  const attributeRadios = wrapper.findAll('input[name="batch-attribute"]');
+  expect(attributeRadios.map(input => input.attributes("aria-label")))
+    .toEqual([undefined, "FLAME", "ICE", "STORM", "HOLY", "MAGIC"]);
+  expect(wrapper.findAll(".batch-attribute .attribute-icon img").map(image => image.attributes("src")))
+    .toEqual(Array.from({length: 5}, (_, index) => `/admin/api/attribute-icons/${index}`));
+  await attributeRadios[4].setValue();
   await wrapper.find('input[type="number"]').setValue("90000");
-  await wrapper.findAll("select")[1].setValue("false");
+  await wrapper.findAll("select")[0].setValue("false");
   await checks[3].setValue(true);
   await vi.advanceTimersByTimeAsync(5000);
   expect(changes).toEqual([
@@ -63,13 +68,13 @@ it("keeps batch edits isolated in its own list tab without losing them while swi
   await tabs[1].trigger("click");
   expect(shown("#list-panel-list")).toBe(false);
   expect(shown("#list-panel-batch")).toBe(true);
-  await wrapper.findAll("select")[0].setValue("3");
+  await wrapper.find('input[name="batch-attribute"][value="3"]').setValue();
   await wrapper.find('input[type="number"]').setValue("50");
 
   await tabs[0].trigger("click");
   expect(shown("#list-panel-list")).toBe(true);
   expect(shown("#list-panel-batch")).toBe(false);
-  expect(wrapper.findAll("select")[0].element.value).toBe("3");
+  expect(wrapper.find('input[name="batch-attribute"][value="3"]').element.checked).toBe(true);
   expect(wrapper.find('input[type="number"]').element.value).toBe("50");
   expect(admin.queue.pending()).toBe(false);
 

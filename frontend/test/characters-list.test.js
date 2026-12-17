@@ -34,6 +34,10 @@ it("pages ten characters at a time through backend pages and keeps search and em
   expect(wrapper.find(".character-card").text()).toContain("武将 1");
   expect(wrapper.find(".character-card").text()).toContain("3星");
   expect(wrapper.find(".character-card").text()).not.toContain("稀有度");
+  expect(wrapper.find(".character-card .attribute-icon img").attributes("src")).toBe("/admin/api/attribute-icons/0");
+  expect(wrapper.find(".character-card .attribute-icon img").attributes("alt")).toBe("属性 FLAME");
+  expect(wrapper.find(".character-card .attribute-icon img").attributes("title")).toBe("属性 FLAME");
+  expect(wrapper.find(".character-card .character-meta").text()).not.toContain("FLAME");
 
   await wrapper.findAll("button").find(button => button.text() === "下一页").trigger("click");
   await flushPromises();

@@ -143,6 +143,13 @@ it("groups detail editing into visible tabs and keeps unsaved form and nested ch
   expect(wrapper.find('#special-icon img').attributes("src")).toBe("/admin/api/special-types/0/icon?attribute=0");
 
   expect(wrapper.findAll("#detail-panel-basic input[name='attribute']")).toHaveLength(5);
+  expect(wrapper.findAll("#detail-panel-basic input[name='attribute']").map(input => input.attributes("aria-label")))
+    .toEqual(["FLAME", "ICE", "STORM", "HOLY", "MAGIC"]);
+  expect(wrapper.findAll("#detail-panel-basic .attribute-icon img").map(image => image.attributes("src")))
+    .toEqual(Array.from({length: 5}, (_, index) => `/admin/api/attribute-icons/${index}`));
+  expect(wrapper.find(".attribute-badge img").attributes("src")).toBe("/admin/api/attribute-icons/0");
+  expect(wrapper.find(".attribute-badge img").attributes("alt")).toBe("属性 FLAME");
+  expect(wrapper.find(".attribute-badge").text()).toBe("");
   expect(wrapper.findAll("#detail-panel-basic select")).toHaveLength(5);
   await wrapper.find('input[maxlength="100"]').setValue("Draft");
 

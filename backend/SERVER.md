@@ -25,7 +25,7 @@ cd ..
 
 服务未实现玩家战斗录像或战斗缓存文件的存储。当前教程流程仍持久化任务计数和首领结算相关数据，用于流程校验及重复请求去重，并非完整战斗录像；完整请求诊断如被主动启用，可能另行记录请求内容。
 
-资源 URL 按清单中的原路径精确匹配，区分大小写，不转换反斜线或百分号转义，也不自动发布目录内的其它 UI 文件。资源 404 的 `HTTP error details` 保留实际路径（不含查询和片段），并以 `handler=resource`、`reason_code` 区分 `resource_catalog_not_configured`（未配置）、`resource_not_registered`（未登记）、`resource_disabled`（清单未启用）、`resource_file_missing`（启用项对应文件缺失，包括加载后被删除）；未登记不代表磁盘没有文件。文件不会因缺图而替换为其它人物、大图或空成功响应。
+资源 URL 按清单中的原路径精确匹配，区分大小写，不转换反斜线或百分号转义，也不自动发布目录内的其它 UI 文件。原版客户端实际请求的静态文件 `runtime\resource\Message\MessageTimeStamp.txt` 按原字节发布到 `/~app03/AssetBundles/v63000/Android/Message/MessageTimeStamp.txt`，仅该固定路径允许带缓存参数查询；它必须位于固定资源根目录内，越界链接会被拒绝，缺少真实文件时返回 `resource_file_missing`，不扫描或公开其余 `Message` 目录文件。资源 404 的 `HTTP error details` 保留实际路径（不含查询和片段），并以 `handler=resource`、`reason_code` 区分 `resource_catalog_not_configured`（未配置）、`resource_not_registered`（未登记）、`resource_disabled`（清单未启用）、`resource_file_missing`（启用项对应文件缺失，包括加载后被删除）；未登记不代表磁盘没有文件。文件不会因缺图而替换为其它人物、大图或空成功响应。
 
 完整请求诊断默认关闭。需要诊断时，在受限目录中预先创建空的 `runtime\private\requests.jsonl` 和 `runtime\private\enable-diagnostics` 标记，再启动看门狗。该日志可能包含凭据，须严格限制访问并在使用后安全处理。
 
@@ -73,7 +73,7 @@ cd ..
 
 技能页仅对 `em_geo` 为 1–20 的必杀展示对应类型图标（属性 0 示例），普通技能没有已确认的图标映射。
 
-必杀图标与角色 bundle 是不同素材：仍需单独提供已核验的 `runtime\resource\GameObject\UI_common_2.prefab` 和 `runtime\resource\Texture2D\UI_common_2.png`，后台固定从部署根下 `runtime\resource` 读取，无需额外配置；旧的 `runtime\preview-unity-assets-root.txt` 仅保留作显式覆盖，不需要创建。类型 0–19 使用已核验的图集矩形并按角色属性乘色；无法确认已有资源目录中有可替代的图集。预览依赖包含在 `backend\requirements.txt`。
+必杀图标与角色 bundle 是不同素材：仍需单独提供已核验的 `runtime\resource\GameObject\UI_common_2.prefab` 和 `runtime\resource\Texture2D\UI_common_2.png`，后台固定从部署根下 `runtime\resource` 读取，无需额外配置；旧的 `runtime\preview-unity-assets-root.txt` 仅保留作显式覆盖，不需要创建。类型 0–19 使用已核验的图集矩形并按角色属性乘色；无法确认已有资源目录中有可替代的图集。后台武将属性图标复用同一份已核验 prefab 与图集，原样裁取 `mark_honoo`、`mark_koori`、`mark_arashi`、`mark_sei`、`mark_ma` 对应属性 0–4，不额外需要其他文件；缺失或校验失败时返回明确错误，不替代为伪造图标。预览依赖包含在 `backend\requirements.txt`。
 
 先启动模拟器或通过 USB 连接设备，在运行服务器的电脑上执行 `adb devices`，确认目标设备状态为 `device` 并记下序列号。然后执行 `adb -s <设备序列号> reverse tcp:53164 tcp:53184`（将尖括号及其中的文字替换为实际序列号），把设备端的 `53164` 转到服务器端的 `53184`。命令报错时按错误信息检查设备授权及连接；执行 `adb -s <设备序列号> reverse --list` 检查是否列出该转发，设备断开重连后重新检查并在缺失时重设。服务不会执行 ADB 或修改转发，也无法确认设备或转发状态。
 

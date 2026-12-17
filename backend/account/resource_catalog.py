@@ -8,6 +8,8 @@ import account_handler
 
 
 ROOT_PATH = "/~app03/AssetBundles/v63000"
+MESSAGE_TIMESTAMP_NAME = "Message/MessageTimeStamp.txt"
+MESSAGE_TIMESTAMP_PATH = f"{ROOT_PATH}/Android/{MESSAGE_TIMESTAMP_NAME}"
 NAME = re.compile(r"[A-Za-z0-9_]+(?:/[A-Za-z0-9_]+)*\Z", re.ASCII)
 EVENT_NAME = re.compile(
     r"Event/(?:xml/xml_Event_[0-9]{6}|txt/txt_Event_[0-9]{6}"
@@ -90,6 +92,14 @@ class ResourceCatalog:
                 if not file.is_relative_to(source_root) or not file.is_file():
                     raise ValueError("resource outside source root")
                 self.files[f"{ROOT_PATH}/Android/{name}"] = file
+        timestamp = source_root.joinpath(*MESSAGE_TIMESTAMP_NAME.split("/"))
+        if timestamp.is_file():
+            timestamp = timestamp.resolve(strict=True)
+            if not timestamp.is_relative_to(source_root):
+                raise ValueError("resource outside source root")
+            self.files[MESSAGE_TIMESTAMP_PATH] = timestamp
+        else:
+            self.unavailable[MESSAGE_TIMESTAMP_PATH] = "resource_file_missing"
 
 
 class ResourceHandler(account_handler.AccountHandler):
@@ -108,7 +118,8 @@ class ResourceHandler(account_handler.AccountHandler):
             self.send_resource(catalog.manifests[parsed.path], "text/plain; charset=utf-8")
         elif parsed.path in catalog.files:
             self.request_handler = "resource"
-            if parsed.query:
+            is_timestamp = parsed.path == MESSAGE_TIMESTAMP_PATH
+            if parsed.query and not is_timestamp:
                 self.error_reason = "resource_query_not_allowed"
                 self.respond(400, {"error": "invalid request"})
                 return
@@ -121,7 +132,8 @@ class ResourceHandler(account_handler.AccountHandler):
                 self.error_reason = "resource_file_missing"
                 self.respond(404, {"error": "not found"})
                 return
-            self.send_resource(body, "application/octet-stream")
+            self.send_resource(
+                body, "text/plain; charset=utf-8" if is_timestamp else "application/octet-stream")
         elif parsed.path == ROOT_PATH or parsed.path.startswith(ROOT_PATH + "/"):
             self.request_handler = "resource"
             self.error_reason = (catalog.unavailable.get(parsed.path, "resource_not_registered")

@@ -6,6 +6,8 @@
 
 “资源包编辑”通过同源 POST `/admin/api/bundle-editor` 使用 `preview_catalog.files`，仅从已登记的本地 UI 和剧情资源读取。原包上限 16 MiB；type-7 输入需要校验通过的预览元数据并按包装偏移还原完整 UnityFS。服务启动时预热常驻受限子进程（512 MiB 内存限制、单请求 20 秒超时），不预解码具体资源包；纯后端入口 `admin.bundle_editor.parse_bundle`、`read_object`、`package_modified` 复用同一单文件 UnityFS/type-7 校验与回读验证，不依赖 Unity Editor/引擎。当前支持解析 Texture2D/TextAsset/Sprite 对象元数据，读取 UTF-8 TextAsset（≤4 MiB）及受限 Texture2D 为 PNG；打包仅支持基于明确输入包替换单个现有 UTF-8 TextAsset 或同尺寸 PNG（独立内嵌 Texture2D、无 mipmap/Sprite/共享对象、输出 RGBA32），不创建新对象、不支持多对象替换或输出 type-7。替换内容与 PNG 预览各限 4 MiB，JSON 请求限 6 MiB。每次从原包重新生成单项修改并回读校验未修改对象和替换结果，下载普通 UnityFS，不写服务器文件或数据库，未验证原客户端兼容性。`inspect` 与 `preview` 的成功结果按路径、大小及纳秒级修改/变更时间在上限 48 MiB、64 项的服务进程内存缓存中复用，源包或 metadata 变化后自动失效，失败结果不缓存；`export` 不走该结果缓存，仍每次重新读取并校验原包。
 
+管理端武将属性图标通过同源 GET `/admin/api/attribute-icons/{0-4}` 只读返回 PNG，复用必杀图标所需的 `runtime\resource\GameObject\UI_common_2.prefab` 与 `runtime\resource\Texture2D\UI_common_2.png`；按原客户端 `CommonAttribute.GetAttributeIconSpriteName` 核实的映射裁取 `mark_honoo`、`mark_koori`、`mark_arashi`、`mark_sei`、`mark_ma`，不复制素材到仓库，缺素材返回 `atlas_missing`/`atlas_invalid`。
+
 ## 后端规则与事务
 
 `backend/account/domain` 处理数值校验与计算、抽取序号分配、资源恢复和钱包余额，不读取时钟、HTTP 或数据库。`account/numeric_rules.py` 负责读取定义库并保留原计算入口。`account/recovery.py` 在写锁内取时并保存结算结果；`account/wallet.py` 复用调用方事务，不自行提交。
@@ -19,7 +21,7 @@
 - 图鉴展示与角色持有是不同概念；未持有角色也显示 `find_flag` 是自建选择，而非已证实的原版发现规则。角色属性可暂定 100，但不是原版数据。角色等级有上限，统帅没有游戏等级上限。
 - 角色设置按用户及角色类型保存，自动卖出、自动觉醒和高清默认关闭；现有客户端更新请求只保存前两项，高清尚无对应写入接口。餐厅状态关联教程初始角色的 0 号实例，饱腹率沿用现有餐厅状态；初始选择或实例缺失时拒绝请求。
 - signed 请求的 `user_id` 直接作为存档和玩家数据的键，`device_id` 不关联本地账号；同一 `user_id` 不因设备变化而切换存档，不同客户端使用同一 ID 会共享存档。服务端不生成身份，也不替换客户端登录回调。旧数据不迁移。真实显示名的 Mobage 同步提供方尚未实现。
-- 新存档将定义库中的自建初始显示名 `Player` 与首页设置一起持久化。已有存档进入首页时，在同一业务写事务内校验已有设置和编队，仅对 NULL 名称复用条件更新并重新读取持久值，提交成功后才返回首页；不依赖显式名称更新请求先到。名称更新请求复用同一补名逻辑，已有名称不覆盖，后续首页不再更新名称行；不存在的存档、缺失或无效设置及真实编队错误不会被补造或吞掉。此初始化按首页使用触发，不是旧库批量迁移；Mobage 名称同步仍未实现。
+- 账号显示名独立于游戏存档，按 signed `user_id` 保存在用户库 `account_display_names`。`request_update_mobaname.php` 没有名称字段，本地以定义库中的自建初始显示名 `Player` 初始化缺失账号名，已有账号名不覆盖；无存档时只持久化账号名并返回原版空正文，不创建存档，随后创建的新存档优先使用该账号名。已有存档进入首页时，在同一业务写事务内校验已有设置和编队，仅对 NULL 名称复用条件更新并重新读取持久值，提交成功后才返回首页；名称更新请求复用同一补名逻辑，已有名称不覆盖，后续首页不再更新名称行；缺失或无效设置、真实编队错误和存储错误不会被补造或吞掉。此初始化按首页使用触发，不是旧库批量迁移；Mobage 名称同步仍未实现。
 - 角色库存仍保存参数快照。旧实例仅缺技能对象时，可在库存身份与完整角色目录一致等条件下读取投影补齐，数据库不改写；身份冲突、空值或类型错误仍拒绝。内置技能为暂定规则，不能视为原版技能，也不能据缺字段推断存档来源或客户端故障原因。
 
 ## 原版客户端证据与未知
@@ -31,6 +33,7 @@
 - 创建存档的 `character_id` 是教程选择编号，不是角色 ID；红、黄、绿按钮分别为 0、2、1。实际角色身份、模型、排序号和剧情映射尚未找到，不能从资源编号猜测。
 - 教程重播响应声明 `stockCharaList` 和整数列表 `firstTeamList`；客户端静态逻辑识别角色编号 `-1` 的空槽，并在教程分支加入支援槽。当前单角色编队、波次、棋盘、背景与敌人安排是自建测试数据，尚未完成 APK 验收。
 - 客户端声明了主页和战斗等路径，以及 `pp`、`bgno` 等字段，但不足以确定完整请求、认证和响应行为。`request_update_mobaname.php` 只携带会话、用户和设备标识，没有名称；原服务如何取得昵称未知。
+- 客户端请求 `GET /~app03/AssetBundles/v63000/Android/Message/MessageTimeStamp.txt?datetime=...` 的路径和缓存参数已有记录，但仓库未附原始客户端证据证明其动态语义。本地仅从 `runtime\resource\Message\MessageTimeStamp.txt` 原字节发布该精确静态路径，缺少真实文件时明确返回 404，不扫描或公开 Message 目录其它文件，也不伪造时间戳。
 - 物品列表未找到物品时客户端返回数量零；邮件数量声明为整数 `notOpenNum`；BP 响应声明整数 `m_bp_rec_all`，其原版语义未确认。剧情播放的 `event_type` 是播放类型（0 至 3），不是剧情事件编号。
 - 存档初始化、昵称更新和战斗任务参数上报的客户端回调不消费业务正文；战斗任务上报包含连击、技能次数、击败敌人数、六种消除数量和整数数组 `defeat_enemy_array`，数组各整数的含义及原版任务规则仍未知。
 - 原版令牌响应的 `session_id` 已确认是字符串，实际格式、校验和过期规则未知。

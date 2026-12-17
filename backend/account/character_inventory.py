@@ -114,9 +114,13 @@ def acquire_starter(db, user_id, selection, character_id, catalog):
         rules = commander_state.recovery_rules(commander_rules["initial_level"], resource_rules)
         recovery.initialize_in_transaction(transaction, user_id, rules,
                                            resource_rules["initial_stamina"], resource_rules["initial_bp"])
+        display_name = transaction.account_display_name(user_id)
+        if display_name is None:
+            display_name = home_rules["initial_display_name"]
+        else:
+            numeric_rules.validate_display_name(display_name)
         transaction.create_home_settings(
-            user_id, home_rules["initial_display_name"],
-            dict(home_rules["initial_settings"]), [], [])
+            user_id, display_name, dict(home_rules["initial_settings"]), [], [])
         transaction.add_character(user_id, character["char_id"], character["serial_no"], data)
         transaction.initialize_starter_formation(user_id, character["char_id"], character["serial_no"])
         transaction.commit()

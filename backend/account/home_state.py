@@ -93,15 +93,30 @@ def _menu_settings(row):
     return name, settings, descriptions, buttons
 
 
-def initialize_display_name(db, user_id, display_name):
+def _account_display_name(transaction, user_id):
+    name = transaction.account_display_name(user_id)
+    if name is not None:
+        numeric_rules.validate_display_name(name)
+    return name
+
+
+def initialize_display_name(db, user_id, default_display_name):
+    """Persist the account name independently and initialize a save's missing name."""
+    numeric_rules.validate_display_name(default_display_name)
     with database.commander.commander_transaction(db) as transaction:
+        name = _account_display_name(transaction, user_id)
+        if name is None:
+            transaction.initialize_account_display_name(user_id, default_display_name)
+            name = _account_display_name(transaction, user_id)
+            if name is None:
+                raise HomeUnavailable("account_display_name_initialization_failed")
         if not transaction.save_exists(user_id):
-            return False
+            return True
         row = transaction.home_settings(user_id)
         if row is None:
             raise HomeUnavailable("home_settings_missing")
-        name, _, _, _ = _menu_settings(row)
-        _initialize_display_name(transaction, user_id, name, display_name)
+        home_name, _, _, _ = _menu_settings(row)
+        _initialize_display_name(transaction, user_id, home_name, name)
         return True
 
 
@@ -121,8 +136,10 @@ def menu(db, user_id, economy_rules, catalog=None):
                   "gauge_yellow_limit", "gauge_white_limit", "gauge_black_limit")
         thresholds = economy_rules["restaurant"]["gauge_thresholds"]
         if name is None:
+            account_name = _account_display_name(transaction, user_id)
             name = _initialize_display_name(
-                transaction, user_id, name, numeric_rules.load_home_menu(db)["initial_display_name"])
+                transaction, user_id, name,
+                account_name or numeric_rules.load_home_menu(db)["initial_display_name"])
         return {"name": name, **settings, **dict(zip(fields, thresholds)),
                 "dscr": descriptions, "btn": buttons, "pp": party}
 

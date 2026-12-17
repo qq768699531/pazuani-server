@@ -34,8 +34,9 @@ _HEADER_OFFSET = 0x29A6E8
 _MAX_BUNDLE = 16 * 1024 * 1024
 _ATLAS_HASH = "fcba7ed4b8880209fa7cc351d5316d59c903e1fbd2fb17704a9d9955453a55e6"
 _PREFAB_HASH = "e92b7d296dde170e41118c03e249db22d527780530668fc04262ded7dbcef0cd"
+_ATTRIBUTE_SPRITES = ("mark_honoo", "mark_koori", "mark_arashi", "mark_sei", "mark_ma")
 _SPRITE = re.compile(
-    r"(?m)^  - name: icon_puzzle(0[1-9]|1[0-9]|20)\r?\n"
+    r"(?m)^  - name: (icon_puzzle(?:0[1-9]|1[0-9]|20)|mark_honoo|mark_koori|mark_arashi|mark_sei|mark_ma)\r?\n"
     r"    outer:\r?\n      serializedVersion: 2\r?\n"
     r"      x: ([0-9]+)\r?\n      y: ([0-9]+)\r?\n"
     r"      width: ([0-9]+)\r?\n      height: ([0-9]+)\r?$"
@@ -452,20 +453,21 @@ def _icons(root, prefab_size, prefab_modified, atlas_size, atlas_modified):
             or hashlib.sha256(atlas).hexdigest() != _ATLAS_HASH):
         raise ValueError("special icon atlas does not match the verified source")
     matches = _SPRITE.findall(prefab.decode("utf-8"))
-    if len(matches) != 20 or {int(row[0]) for row in matches} != set(range(1, 21)):
-        raise ValueError("special icon sprite definitions are incomplete")
+    expected = {f"icon_puzzle{number:02d}" for number in range(1, 21)} | set(_ATTRIBUTE_SPRITES)
+    if len(matches) != len(expected) or {row[0] for row in matches} != expected:
+        raise ValueError("atlas sprite definitions are incomplete")
     images = {}
     with Image.open(io.BytesIO(atlas)) as source:
         if source.format != "PNG" or source.size != (2048, 2048) or source.mode != "RGBA":
             raise ValueError("special icon atlas format is unsupported")
-        for number, x, y, width, height in matches:
+        for name, x, y, width, height in matches:
             x, y, width, height = map(int, (x, y, width, height))
             if not (0 < width <= 256 and 0 < height <= 256
                     and x + width <= source.width and y + height <= source.height):
                 raise ValueError("special icon rectangle is invalid")
             output = io.BytesIO()
             source.crop((x, y, x + width, y + height)).save(output, format="PNG")
-            images[int(number) - 1] = output.getvalue()
+            images[name] = output.getvalue()
     return images
 
 
@@ -483,6 +485,16 @@ def _tint(image, attribute):
         return output.getvalue()
 
 
+def _atlas_files(root):
+    root = Path(root).resolve()
+    prefab = (root / "GameObject" / "UI_common_2.prefab").resolve()
+    atlas = (root / "Texture2D" / "UI_common_2.png").resolve()
+    if (not prefab.is_relative_to(root) or not atlas.is_relative_to(root)
+            or not prefab.is_file() or not atlas.is_file()):
+        raise PreviewError("atlas_missing")
+    return root, prefab, atlas
+
+
 def special_icon(root, type_index, attribute):
     if type(type_index) is not int or type_index not in range(20):
         raise LookupError("special type not found")
@@ -490,21 +502,35 @@ def special_icon(root, type_index, attribute):
         raise ValueError("invalid character attribute")
     if root is None:
         raise PreviewError("atlas_missing")
-    root = Path(root).resolve()
-    prefab = (root / "GameObject" / "UI_common_2.prefab").resolve()
-    atlas = (root / "Texture2D" / "UI_common_2.png").resolve()
-    if (not prefab.is_relative_to(root) or not atlas.is_relative_to(root)
-            or not prefab.is_file() or not atlas.is_file()):
-        raise PreviewError("atlas_missing")
+    root, prefab, atlas = _atlas_files(root)
     _require_dependencies()
     try:
         prefab_stat, atlas_stat = prefab.stat(), atlas.stat()
         original = _icons(str(root), prefab_stat.st_size, prefab_stat.st_mtime_ns,
-                          atlas_stat.st_size, atlas_stat.st_mtime_ns)[type_index]
+                          atlas_stat.st_size, atlas_stat.st_mtime_ns)[f"icon_puzzle{type_index + 1:02d}"]
         return _tint(original, attribute)
     except ImportError as error:
         logging.warning("Special icon dependency unavailable: %s", type(error).__name__)
         raise PreviewError("dependency_missing") from error
     except (ValueError, OSError, EOFError, IndexError, KeyError, TypeError, OverflowError, RuntimeError) as error:
         logging.warning("Special icon decoding failed: %s", type(error).__name__)
+        raise PreviewError("atlas_invalid") from error
+
+
+def attribute_icon(root, attribute):
+    if type(attribute) is not int or attribute not in range(len(_ATTRIBUTE_SPRITES)):
+        raise LookupError("attribute not found")
+    if root is None:
+        raise PreviewError("atlas_missing")
+    root, prefab, atlas = _atlas_files(root)
+    _require_dependencies()
+    try:
+        prefab_stat, atlas_stat = prefab.stat(), atlas.stat()
+        return _icons(str(root), prefab_stat.st_size, prefab_stat.st_mtime_ns,
+                      atlas_stat.st_size, atlas_stat.st_mtime_ns)[_ATTRIBUTE_SPRITES[attribute]]
+    except ImportError as error:
+        logging.warning("Attribute icon dependency unavailable: %s", type(error).__name__)
+        raise PreviewError("dependency_missing") from error
+    except (ValueError, OSError, EOFError, IndexError, KeyError, TypeError, OverflowError, RuntimeError) as error:
+        logging.warning("Attribute icon decoding failed: %s", type(error).__name__)
         raise PreviewError("atlas_invalid") from error

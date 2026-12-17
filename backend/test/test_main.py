@@ -519,15 +519,23 @@ class MainServerTests(unittest.TestCase):
                     self.assertEqual(details["reason_code"], "home_settings_missing")
                 with database.commander.commander_transaction(server.db) as transaction:
                     self.assertIsNone(transaction.home_settings("home-no-settings"))
-                for path, reason in ((service.UPDATE_DISPLAY_NAME_PATH, "save_missing"),
-                                     (service.HOME_PARAM_PATH, "save_missing_or_tutorial_state_unsupported")):
-                    with self.assertLogs(level="WARNING") as logs:
-                        no_save = self.signed_request(server, path,
-                                                      {**home_payload, "user_id": "home-no-save"})
-                    no_save.respond.assert_called_once_with(409, {"error": "save unavailable"})
-                    details = json.loads(logs.records[0].getMessage().split("details=", 1)[1])
-                    self.assertEqual(details["reason_code"], reason)
-                    self.assertNotIn("private-session", logs.output[0])
+                no_save_payload = {**home_payload, "user_id": "home-no-save"}
+                updated_name = self.signed_request(
+                    server, service.UPDATE_DISPLAY_NAME_PATH, no_save_payload)
+                updated_name.respond.assert_not_called()
+                encoded = updated_name.original_response.call_args.args[0]
+                decoded = wire_protocol.transform(base64.b64decode(encoded),
+                                                  server.original_config[0]).decode()
+                self.assertEqual(decoded.split("\n", 2)[2], "")
+                with database.commander.commander_transaction(server.db) as transaction:
+                    self.assertEqual(transaction.account_display_name("home-no-save"), "Player")
+                with self.assertLogs(level="WARNING") as logs:
+                    no_save = self.signed_request(
+                        server, service.HOME_PARAM_PATH, no_save_payload)
+                no_save.respond.assert_called_once_with(409, {"error": "save unavailable"})
+                details = json.loads(logs.records[0].getMessage().split("details=", 1)[1])
+                self.assertEqual(details["reason_code"], "save_missing_or_tutorial_state_unsupported")
+                self.assertNotIn("private-session", logs.output[0])
                 self.assertFalse(database.player.save_exists(server.db, "home-no-save"))
                 self.signed_request(server, service.SAVE_CREATE_PATH, {
                     **home_payload, "user_id": "home-no-save", "character_id": 0,

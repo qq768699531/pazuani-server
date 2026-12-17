@@ -250,6 +250,15 @@ class AdminHttpTests(unittest.TestCase):
             code, data, _ = self.request("GET", "/admin/api/special-types/19/icon?attribute=4")
         self.assertEqual((code, data), (200, b"ICON"))
         self.assertEqual(image.call_args.args[1:], (19, 4))
+        code, raw, _ = self.request("GET", "/admin/api/attribute-icons/0")
+        self.assertEqual(code, 404)
+        self.assertEqual(json.loads(raw)["reason_code"], "atlas_missing")
+        self.assertEqual(self.request("GET", "/admin/api/attribute-icons/0?extra=1")[0], 400)
+        self.assertEqual(self.request("GET", "/admin/api/attribute-icons/5")[0], 404)
+        with mock.patch.object(admin_preview, "attribute_icon", return_value=b"ATTR") as image:
+            code, data, _ = self.request("GET", "/admin/api/attribute-icons/4")
+        self.assertEqual((code, data), (200, b"ATTR"))
+        self.assertEqual(image.call_args.args[1], 4)
 
     def test_preview_uses_runtime_catalog_and_reports_real_failure(self):
         root = Path(self.directory.name) / "preview-runtime"

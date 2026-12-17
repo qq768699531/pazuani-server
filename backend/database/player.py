@@ -10,6 +10,7 @@ def initialize_saves(db):
         connection.execute(_sql("initialize_wallets_01"))
         connection.execute(_sql("initialize_recovery_01"))
         connection.execute(_sql("initialize_home_settings"))
+        connection.execute(_sql("initialize_account_display_names"))
         connection.execute(_sql("initialize_tutorial_resource_uses"))
         connection.execute(_sql("initialize_home_migrations"))
         connection.execute(

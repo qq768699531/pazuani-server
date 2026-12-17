@@ -3,6 +3,8 @@ import { api } from "./api.js";
 import { computed, inject, reactive, ref, watch } from "vue";
 import { signed, unsigned } from "../context.js";
 import PreviewImage from "./PreviewImage.vue";
+import AttributeIcon from "./AttributeIcon.vue";
+import { ATTRIBUTES, attributeName } from "./attributes.js";
 import CharacterStatistics from "./CharacterStatistics.vue";
 import CharacterInitialValues from "./CharacterInitialValues.vue";
 import CharacterBasicPanel from "./CharacterBasicPanel.vue";
@@ -24,11 +26,11 @@ const tabs = [
   { id: "manage", label: "复制与删除" },
 ];
 let base = null;
-const attributes = ["FLAME", "ICE", "STORM", "HOLY", "MAGIC"];
+const attributes = ATTRIBUTES;
 const skillFields = ["em_cnat", "em_cnat2", "em_cnat3", "em_cnat4"];
 const specialFields = ["em_geo", "em_spattribute", "em_spaticonid", "em_spateffectid"];
 const snapshot = () => Object.fromEntries(Object.entries(form).map(([key, value]) => [key, String(value)]));
-const attributeLabel = computed(() => attributes[Number(form.attribute)] ?? String(form.attribute ?? ""));
+const attributeLabel = computed(() => attributeName(form.attribute));
 
 watch(() => props.id, async id => {
   try {
@@ -119,7 +121,9 @@ async function deleteCharacter() {
               <span class="badge text-bg-secondary">ID {{ data.id }}</span>
               <span class="badge text-bg-info">模型 {{ data.model_id }}</span>
               <span class="badge text-bg-light border">{{ data.star_level }}星</span>
-              <span class="badge text-bg-light border">{{ attributeLabel }}</span>
+              <span class="badge text-bg-light border attribute-badge">
+                <AttributeIcon :attribute="form.attribute" :label="attributeLabel" />
+              </span>
               <span v-if="!form.collection_visible" class="badge text-bg-warning">图鉴隐藏</span>
             </div>
             <p class="small text-body-secondary mb-1">图鉴 ID {{ form.collection_no || '—' }} · 修改将在全局每 5 秒自动保存，切换标签不会丢失未保存内容。</p>

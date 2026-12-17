@@ -1,6 +1,6 @@
 <script setup>
 import { ref, watch, onBeforeUnmount } from "vue";
-const props = defineProps({ src: { type: String, default: "" }, alt: { type: String, required: true }, compact: Boolean });
+const props = defineProps({ src: { type: String, default: "" }, alt: { type: String, required: true }, title: { type: String, default: "" }, compact: Boolean });
 const reason = ref("");
 const messages = {
   resource_root_missing: "资源目录或资源清单未配置；请检查 runtime/resource 和两份 AssetList 清单。",
@@ -11,7 +11,7 @@ const messages = {
   metadata_missing: "type-7 缺少配套文件 runtime/resource/il2cpp/Metadata/global-metadata.dat 或 runtime/preview-global-metadata.dat。",
   metadata_mismatch: "type-7 metadata 版本不匹配；请提供匹配的原版 global-metadata.dat。",
   atlas_missing: "缺少 UI_common_2 图集或 prefab；请检查 runtime/resource/GameObject/UI_common_2.prefab 和 runtime/resource/Texture2D/UI_common_2.png。",
-  atlas_invalid: "必杀图集版本不匹配或解码失败；请检查原版图集和 prefab。",
+  atlas_invalid: "图集版本不匹配或解码失败；请检查原版图集和 prefab。",
   decode_failed: "角色素材解码失败；请检查素材和匹配的 metadata。",
   decode_limit_exceeded: "角色素材解码超时，已停止以保护服务；请检查素材。",
   decode_guard_unavailable: "无法启用预览解码内存保护；请检查操作系统限制并重启服务。",
@@ -42,8 +42,10 @@ async function failed(event) {
 }
 </script>
 <template>
-  <img v-if="src && !reason" :key="src" class="preview-image" :src="src" :alt="alt" @error="failed">
-  <span v-else class="preview-fallback" :title="src && reason && compact ? reason : undefined">
+  <img v-if="src && !reason" :key="src" class="preview-image" :src="src" :alt="alt" :title="title || undefined" @error="failed">
+  <span v-else class="preview-fallback"
+    :title="src && reason && compact ? reason : (title || undefined)"
+    :aria-label="reason ? `${alt}：${reason}` : undefined">
     {{ src ? (compact ? "缺图" : reason) : "没有可预览的必杀类型。" }}
   </span>
 </template>

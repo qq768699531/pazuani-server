@@ -1,4 +1,6 @@
 <script setup>
+import AttributeIcon from "./AttributeIcon.vue";
+
 defineProps({
   form: { type: Object, required: true },
   data: { type: Object, required: true },
@@ -30,9 +32,10 @@ const emit = defineEmits(["stage"]);
 
   <fieldset class="choice-group">
     <legend>属性</legend>
-    <div class="d-flex flex-wrap gap-2">
-      <label v-for="(name, index) in attributes" :key="index" class="choice">
-        <input v-model="form.attribute" type="radio" name="attribute" :value="index" @change="emit('stage')"> {{ name }}
+    <div class="d-flex flex-wrap align-items-center gap-2">
+      <label v-for="(name, index) in attributes" :key="index" class="choice attribute-choice" :title="name">
+        <input v-model="form.attribute" type="radio" name="attribute" :value="index" :aria-label="name" @change="emit('stage')">
+        <AttributeIcon :attribute="index" :label="name" />
       </label>
     </div>
   </fieldset>
