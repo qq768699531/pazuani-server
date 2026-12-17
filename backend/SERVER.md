@@ -1,6 +1,6 @@
 # Windows 服务启动
 
-将 `server` 目录复制到不随会话删除的位置，然后运行看门狗。看门狗会在 `server` 的上一级目录创建 `runtime`、私有控制目录和日志；SQLite 数据库在首次启动时由 Python 内置 `sqlite3` 自动创建表，此后同一路径保存游戏状态。无需安装独立 SQLite 服务或预先创建数据库文件。
+将根目录的 `watchdog_runner.py` 和完整 `backend` 目录一起复制到不随会话删除的位置，然后运行看门狗。看门狗会在 `backend` 的上一级目录创建 `runtime`、私有控制目录和日志；SQLite 数据库在首次启动时由 Python 内置 `sqlite3` 自动创建表，此后同一路径保存游戏状态。无需安装独立 SQLite 服务或预先创建数据库文件。
 
 数据库采用当前结构，不自动迁移旧数据，也不自动删除数据库文件；旧运行库需由操作者核实后单独处理。signed 身份及约束见[架构说明](../docs/ARCHITECTURE.md)。日志与游戏日期使用 UTC。
 
@@ -18,11 +18,11 @@
 
 完整请求诊断默认关闭。需要诊断时，在受限目录中预先创建空的 `runtime\private\requests.jsonl` 和 `runtime\private\enable-diagnostics` 标记，再启动看门狗。该日志可能包含凭据，须严格限制访问并在使用后安全处理。
 
-安装 Python 3.11 或更新版本，并在 `server` 目录运行 `python -m pip install -r requirements.txt` 安装依赖；SQLite 无需另装。在终端运行 `python -u watchdog_runner.py` 启动唯一服务，新闻页面、资源、后台及游戏接口共用同一端口。看门狗不接受命令行参数，会根据自身位置推导服务入口、运行目录、日志和私有控制目录。窗口实时显示服务及看门狗日志，日志同时写入运行目录；未捕获异常由 Python 直接显示在窗口中。关闭看门狗窗口会停止服务。端口被其他进程占用时不会启动，重复运行入口不会创建第二个实例。默认监听回环地址，端口固定为 `53184`。
+安装 Python 3.11 或更新版本，并在项目根目录运行 `python -m pip install -r backend\requirements.txt` 安装依赖；SQLite 无需另装。在项目根目录运行 `python -u watchdog_runner.py` 启动唯一服务（从其他目录启动时请使用脚本的绝对路径），新闻页面、资源、后台及游戏接口共用同一端口。看门狗不接受命令行参数，会根据自身位置推导服务入口、运行目录、日志和私有控制目录。窗口实时显示服务及看门狗日志，日志同时写入运行目录；未捕获异常由 Python 直接显示在窗口中。关闭看门狗窗口会停止服务。端口被其他进程占用时不会启动，重复运行入口不会创建第二个实例。默认监听回环地址，端口固定为 `53184`。
 
-部署完整 `server` 目录即可通过原端口访问 `/admin/`。启动时仅按 `server\admin\dist\checksums.json` 校验入口、脚本、样式和许可文件，不读取前端源码，不需要 Node.js、联网或第二个服务。校验失败时请整体替换 dist。Vue 和 Bootstrap CSS 均本地打包，MIT 许可见 dist 内的 `THIRD_PARTY_NOTICES.txt`。
+部署根目录脚本和完整 `backend` 目录即可通过原端口访问 `/admin/`。启动时仅按 `backend\admin\dist\checksums.json` 校验入口、脚本、样式和许可文件，不读取前端源码，不需要 Node.js、联网或第二个服务。校验失败时请整体替换 dist。Vue 和 Bootstrap CSS 均本地打包，MIT 许可见 dist 内的 `THIRD_PARTY_NOTICES.txt`。
 
-顶层 `frontend\src` 按角色、技能、玩家组织 Vue 页面和 API 路径，通过同源 HTTP 与 `server\admin` 交互。开发者在 `frontend` 使用 Node.js 20.19+ 或 22.12+，依次运行 `npm ci`（缓存完整时可加 `--offline`）、`npm test`、`npm run build`。构建会清空并重建 `server\admin\dist`，请在开发副本操作，将源码、锁文件和完整产物一起提交。运行时校验不检测源码是否已重新构建。
+顶层 `frontend\src` 按角色、技能、玩家组织 Vue 页面和 API 路径，通过同源 HTTP 与 `backend\admin` 交互。开发者在 `frontend` 使用 Node.js 20.19+ 或 22.12+，依次运行 `npm ci`（缓存完整时可加 `--offline`）、`npm test`、`npm run build`。构建会清空并重建 `backend\admin\dist`，请在开发副本操作，将源码、锁文件和完整产物一起提交。运行时校验不检测源码是否已重新构建。
 
 后台默认通过 `http://127.0.0.1:53184/admin/` 访问。需要局域网访问时，在启动前创建 `runtime\admin-lan-host.txt`，其中只写服务器的一个私有 IPv4 地址，然后从该网络访问 `http://该地址:53184/admin/`。该选项使用 `0.0.0.0` 监听同一端口，并在应用层拒绝发往回环地址及指定地址以外的请求；操作系统防火墙仍需限制其他网络。游戏签名接口继续限制回环访问；局域网监听不能与完整请求诊断同时启用。删除该配置并重启可恢复仅回环监听。
 
@@ -60,7 +60,7 @@
 
 普通 UnityFS 不需要 metadata。type-7 封装需要用户自行将匹配的原版 `global-metadata.dat` 放在固定路径 `runtime\preview-global-metadata.dat`，服务校验已知版本及所需 header，不修改或分发该文件；缺失或版本不符会分别提示。旧 `runtime\preview-metadata-path.txt` 不再使用。只支持可由当前 UnityPy 解码、未外置流式数据且尺寸受限的纹理；并非所有 bundle 都受支持。解码在单独的受限进程中进行，进程内存上限为 512 MiB，超时 20 秒；无法启用操作系统内存限制时拒绝解码。
 
-必杀图标与角色 bundle 是不同素材：仍需单独提供已核验的 `GameObject\UI_common_2.prefab` 和 `Texture2D\UI_common_2.png`，默认位于 `server\admin\assets`，或通过 `runtime\preview-unity-assets-root.txt` 指定所在 Unity Assets 根目录。类型 0–19 使用已核验的图集矩形并按角色属性乘色；无法确认已有资源目录中有可替代的图集。预览依赖包含在 `server\requirements.txt`。
+必杀图标与角色 bundle 是不同素材：仍需单独提供已核验的 `GameObject\UI_common_2.prefab` 和 `Texture2D\UI_common_2.png`，默认位于 `backend\admin\assets`，或通过 `runtime\preview-unity-assets-root.txt` 指定所在 Unity Assets 根目录。类型 0–19 使用已核验的图集矩形并按角色属性乘色；无法确认已有资源目录中有可替代的图集。预览依赖包含在 `backend\requirements.txt`。
 
 先启动模拟器或通过 USB 连接设备，在运行服务器的电脑上执行 `adb devices`，确认目标设备状态为 `device` 并记下序列号。然后执行 `adb -s <设备序列号> reverse tcp:53164 tcp:53184`（将尖括号及其中的文字替换为实际序列号），把设备端的 `53164` 转到服务器端的 `53184`。命令报错时按错误信息检查设备授权及连接；执行 `adb -s <设备序列号> reverse --list` 检查是否列出该转发，设备断开重连后重新检查并在缺失时重设。服务不会执行 ADB 或修改转发，也无法确认设备或转发状态。
 
@@ -90,7 +90,7 @@
 
 新模板中 7547 个角色均已确定性自建配招：四个普通槽只用已具备完整安全参数的索引 55/56，必杀按稳定角色 ID 的余数分配全部 20 种类型（`em_geo = id % 20 + 1`）。这不是原版角色到技能的映射。后台可独立修改所有槽；三个额外必杀协议整数与类型分开持久保存，其原版含义和有效组合仍未确认，保留的旧整数不代表原版参数。未被角色引用的旧占位库记录仍保留并警告，不作为新角色默认配招。模板更新不会覆盖已有运行库或后台编辑。
 
-在 `server` 目录运行 `python -m unittest discover -s test -t . -v` 可执行服务端测试。
+在 `backend` 目录运行 `python -m unittest discover -s test -t . -v` 可执行服务端测试。
 
 角色、教程映射和可选赠礼定义的配置入口及已知限制见[架构说明](../docs/ARCHITECTURE.md)。
 
