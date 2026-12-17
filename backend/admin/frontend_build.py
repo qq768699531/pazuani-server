@@ -11,7 +11,7 @@ _ASSET = re.compile(r'["\']/admin/(assets/[A-Za-z0-9_-]+-[A-Za-z0-9_-]+\.(?:js|c
 
 
 def ensure_frontend():
-    error = "后台发布文件缺失或损坏；请部署完整 server 目录"
+    error = "后台发布文件缺失或损坏；请在 frontend 依次运行 npm ci 和 npm run build，再部署完整的 backend/admin/dist"
     try:
         manifest = json.loads((_DIST / "checksums.json").read_text(encoding="utf-8"))
         assets = set(_ASSET.findall((_DIST / "index.html").read_text(encoding="utf-8")))

@@ -1,5 +1,16 @@
 # Windows 服务启动
 
+首次检出和每次更新后，在构建副本中使用 Node.js 20.19+ 或 22.12+，从仓库根目录依次执行以下命令（任一步失败都应停止部署）：
+
+```powershell
+cd frontend
+npm ci
+npm run build
+cd ..
+```
+
+缓存完整时可用 `npm ci --offline`。构建会清空并重建 `backend\admin\dist`，该目录不再提交到 Git。首次拉取取消跟踪的版本时 Git 可能移除旧产物，不要在运行中的部署目录直接拉取或构建。更新时先构建成功，再停服、替换脚本和后端（含完整新 dist），保留 `runtime`，然后重启。后端不会安装前端依赖或自动构建。
+
 将根目录的 `watchdog_runner.py` 和完整 `backend` 目录一起复制到不随会话删除的位置，然后运行看门狗。看门狗会在 `backend` 的上一级目录创建 `runtime`、私有控制目录和日志；SQLite 数据库在首次启动时由 Python 内置 `sqlite3` 自动创建表，此后同一路径保存游戏状态。无需安装独立 SQLite 服务或预先创建数据库文件。
 
 数据库采用当前结构，不自动迁移旧数据，也不自动删除数据库文件；旧运行库需由操作者核实后单独处理。signed 身份及约束见[架构说明](../docs/ARCHITECTURE.md)。日志与游戏日期使用 UTC。
@@ -22,7 +33,7 @@
 
 部署根目录脚本和完整 `backend` 目录即可通过原端口访问 `/admin/`。启动时仅按 `backend\admin\dist\checksums.json` 校验入口、脚本、样式和许可文件，不读取前端源码，不需要 Node.js、联网或第二个服务。校验失败时请整体替换 dist。Vue 和 Bootstrap CSS 均本地打包，MIT 许可见 dist 内的 `THIRD_PARTY_NOTICES.txt`。
 
-顶层 `frontend\src` 按角色、技能、玩家组织 Vue 页面和 API 路径，通过同源 HTTP 与 `backend\admin` 交互。开发者在 `frontend` 使用 Node.js 20.19+ 或 22.12+，依次运行 `npm ci`（缓存完整时可加 `--offline`）、`npm test`、`npm run build`。构建会清空并重建 `backend\admin\dist`，请在开发副本操作，将源码、锁文件和完整产物一起提交。运行时校验不检测源码是否已重新构建。
+顶层 `frontend\src` 按角色、技能、玩家组织 Vue 页面和 API 路径，通过同源 HTTP 与 `backend\admin` 交互。开发者可在安装依赖后于 `frontend` 运行 `npm test`。后端静态包测试前须先完成构建。运行时校验不检测源码是否已重新构建。
 
 后台默认通过 `http://127.0.0.1:53184/admin/` 访问。需要局域网访问时，在启动前创建 `runtime\admin-lan-host.txt`，其中只写服务器的一个私有 IPv4 地址，然后从该网络访问 `http://该地址:53184/admin/`。该选项使用 `0.0.0.0` 监听同一端口，并在应用层拒绝发往回环地址及指定地址以外的请求；操作系统防火墙仍需限制其他网络。游戏签名接口继续限制回环访问；局域网监听不能与完整请求诊断同时启用。删除该配置并重启可恢复仅回环监听。
 
