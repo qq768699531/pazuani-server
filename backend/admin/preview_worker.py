@@ -3,13 +3,17 @@
 import ctypes
 import io
 import os
+import struct
 import sys
+import zlib
 
 
 _MEMORY_LIMIT = 512 * 1024 * 1024
 _MAX_IMAGE = 4096 * 4096
 _MAX_PNG = 4 * 1024 * 1024
 _MAX_INPUT = 16 * 1024 * 1024 + 29
+_MAX_FRAME = _MAX_INPUT + 6 * 1024 * 1024 + 4
+_np = None
 
 
 def _limit_resources():
@@ -71,6 +75,74 @@ def _limit_resources():
     return None
 
 
+def _png_chunk(tag, data):
+    crc = zlib.crc32(tag)
+    crc = zlib.crc32(data, crc) & 0xFFFFFFFF
+    return b"".join((struct.pack(">I", len(data)), tag, data, struct.pack(">I", crc)))
+
+
+def _encode_png(image):
+    width, height = image.size
+    channels = {"L": (1, 0), "LA": (2, 4), "RGB": (3, 2), "RGBA": (4, 6)}.get(image.mode)
+    if channels is not None:
+        count, color_type = channels
+        stride = width * count
+        raw_size = height * (stride + 1)
+        stored_size = raw_size + ((raw_size + 65534) // 65535) * 5 + 64
+        if stored_size <= _MAX_PNG:
+            raw = image.tobytes()
+            if _np is not None:
+                rows = _np.frombuffer(raw, dtype=_np.uint8).reshape(height, stride)
+                scanlines = _np.empty((height, stride + 1), dtype=_np.uint8)
+                scanlines[:, 0] = 0
+                scanlines[:, 1:] = rows
+                compressed = zlib.compress(scanlines, 0)
+            else:
+                scanlines = bytearray(raw_size)
+                for row in range(height):
+                    source = row * stride
+                    target = row * (stride + 1) + 1
+                    scanlines[target:target + stride] = raw[source:source + stride]
+                compressed = zlib.compress(scanlines, 0)
+            return (b"\x89PNG\r\n\x1a\n"
+                    + _png_chunk(b"IHDR", struct.pack(">IIBBBBB", width, height, 8, color_type, 0, 0, 0))
+                    + _png_chunk(b"IDAT", compressed)
+                    + _png_chunk(b"IEND", b""))
+    from PIL import Image
+    output = io.BytesIO()
+    image.save(output, format="PNG")
+    return output.getvalue()
+
+
+def _prewarm_fast_encoder():
+    global _np
+    try:
+        import numpy
+        _np = numpy
+    except ImportError:
+        _np = None
+    zlib.compress(b"", 0)
+    from PIL import Image
+    output = io.BytesIO()
+    Image.new("RGBA", (2, 2)).save(output, format="PNG")
+
+
+def _prewarm():
+    _prewarm_fast_encoder()
+    import UnityPy  # noqa: F401
+    from fsspec.implementations.memory import MemoryFileSystem  # noqa: F401
+    from UnityPy.export import Texture2DConverter as converter
+    from UnityPy.helpers import Tpk
+    Tpk.get_common_strings()
+    for block in ((4, 4), (5, 5), (6, 6), (8, 8), (10, 10), (12, 12)):
+        try:
+            converter.get_astc_context(block)
+        except Exception:
+            continue
+    import importlib
+    importlib.import_module("admin.bundle_editor")
+
+
 def _decode(data, expected_name):
     import UnityPy
     from fsspec.implementations.memory import MemoryFileSystem
@@ -90,12 +162,71 @@ def _decode(data, expected_name):
         raise ValueError("preview texture dimensions are unsupported")
     if texture.m_StreamData and (texture.m_StreamData.size or texture.m_StreamData.path):
         raise ValueError("streamed preview textures are unsupported")
-    output = io.BytesIO()
-    texture.image.save(output, format="PNG")
-    result = output.getvalue()
+    result = _encode_png(texture.image)
     if len(result) > _MAX_PNG:
         raise ValueError("preview image is too large")
     return result
+
+
+def _read_exact(stream, size):
+    chunks = []
+    remaining = size
+    while remaining:
+        chunk = stream.read(remaining)
+        if not chunk:
+            return None
+        chunks.append(chunk)
+        remaining -= len(chunk)
+    return chunks[0] if len(chunks) == 1 else b"".join(chunks)
+
+
+def _write_frame(stream, status, payload):
+    stream.write(struct.pack(">IB", len(payload) + 1, status))
+    if payload:
+        stream.write(payload)
+
+
+def _resident_main():
+    protocol_in = sys.stdin.buffer
+    sys.stdout.flush()
+    saved = os.dup(1)
+    protocol_out = os.fdopen(saved, "wb", buffering=0)
+    try:
+        with open(os.devnull, "wb") as null:
+            os.dup2(null.fileno(), 1)
+            _prewarm()
+            _write_frame(protocol_out, 0, b"")
+            while True:
+                header = _read_exact(protocol_in, 4)
+                if header is None:
+                    return 0
+                length = int.from_bytes(header, "big")
+                if not 3 <= length <= _MAX_FRAME:
+                    return 2
+                frame = _read_exact(protocol_in, length)
+                if frame is None:
+                    return 0
+                opcode = frame[0]
+                name_length = int.from_bytes(frame[1:3], "big")
+                if 3 + name_length > len(frame):
+                    return 2
+                try:
+                    if opcode == 0:
+                        expected_name = frame[3:3 + name_length].decode("utf-8")
+                        result = _decode(frame[3 + name_length:], expected_name)
+                    elif opcode == 1:
+                        if name_length:
+                            return 2
+                        from admin.bundle_api import process
+                        result = process(frame[3:])
+                    else:
+                        return 2
+                except (Exception, MemoryError):
+                    _write_frame(protocol_out, 1, b"")
+                    continue
+                _write_frame(protocol_out, 0, result)
+    finally:
+        protocol_out.close()
 
 
 def main():
@@ -104,6 +235,12 @@ def main():
     except (OSError, ValueError, ImportError, AttributeError):
         return 3
     try:
+        if sys.argv[1:] == ["--resident"]:
+            from pathlib import Path
+            sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+            for name in ("OPENBLAS_NUM_THREADS", "OMP_NUM_THREADS", "MKL_NUM_THREADS", "NUMEXPR_NUM_THREADS"):
+                os.environ[name] = "1"
+            return _resident_main()
         editing = sys.argv[1:] == ["--bundle-editor"]
         limit = _MAX_INPUT + 6 * 1024 * 1024 + 4 if editing else _MAX_INPUT
         data = sys.stdin.buffer.read(limit + 1)

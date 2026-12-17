@@ -3,10 +3,13 @@
 import hashlib
 import io
 import logging
+import queue
 import re
 import struct
 import subprocess
 import sys
+import threading
+from collections import OrderedDict
 from functools import lru_cache
 from pathlib import Path
 
@@ -37,12 +40,270 @@ _SPRITE = re.compile(
     r"      x: ([0-9]+)\r?\n      y: ([0-9]+)\r?\n"
     r"      width: ([0-9]+)\r?\n      height: ([0-9]+)\r?$"
 )
+_HEADER_CACHE_LIMIT = (8, 1024)
+_PREVIEW_CACHE_LIMIT = (64, 64 * 1024 * 1024)
 
 
 class PreviewError(LookupError):
     def __init__(self, code):
         super().__init__(code)
         self.code = code
+
+
+class _BoundedCache:
+    def __init__(self, max_entries, max_bytes):
+        self._lock = threading.Lock()
+        self._entries = OrderedDict()
+        self._max_entries = max_entries
+        self._max_bytes = max_bytes
+        self._bytes = 0
+
+    def get(self, key):
+        with self._lock:
+            entry = self._entries.get(key)
+            if entry is None:
+                return None
+            self._entries.move_to_end(key)
+            return entry[0]
+
+    def put(self, key, value, weight):
+        if weight < 0 or weight > self._max_bytes:
+            return
+        with self._lock:
+            previous = self._entries.pop(key, None)
+            if previous is not None:
+                self._bytes -= previous[1]
+            while self._entries and (
+                    len(self._entries) >= self._max_entries
+                    or self._bytes + weight > self._max_bytes):
+                _, (_, removed) = self._entries.popitem(last=False)
+                self._bytes -= removed
+            self._entries[key] = (value, weight)
+            self._bytes += weight
+
+    def clear(self):
+        with self._lock:
+            self._entries.clear()
+            self._bytes = 0
+
+
+_HEADER_CACHE = _BoundedCache(*_HEADER_CACHE_LIMIT)
+_PREVIEW_CACHE = _BoundedCache(*_PREVIEW_CACHE_LIMIT)
+
+
+def _clear_caches():
+    _HEADER_CACHE.clear()
+    _PREVIEW_CACHE.clear()
+
+
+def _identity(path):
+    if path is None:
+        return None
+    try:
+        stat = Path(path).stat()
+    except FileNotFoundError:
+        return None
+    return (str(Path(path)), stat.st_dev, stat.st_ino, stat.st_size,
+            stat.st_mtime_ns, stat.st_ctime_ns)
+
+
+_RESIDENT_START_TIMEOUT = 20
+_RESIDENT_TIMEOUT = 20
+_RESIDENT_MAX_FRAME = 24 * 1024 * 1024
+_RESIDENT_MANAGER_LOCK = threading.Lock()
+_RESIDENT_WORKER = None
+
+
+def _read_exact(stream, size):
+    chunks = []
+    remaining = size
+    while remaining:
+        chunk = stream.read(remaining)
+        if not chunk:
+            return None
+        chunks.append(chunk)
+        remaining -= len(chunk)
+    return chunks[0] if len(chunks) == 1 else b"".join(chunks)
+
+
+class _ResidentWorker:
+    def __init__(self, command=None):
+        self._command = command
+        self._lock = threading.Lock()
+        self._process = None
+        self._reader = None
+        self._responses = None
+
+    @staticmethod
+    def _reader_loop(process, responses):
+        try:
+            while True:
+                header = _read_exact(process.stdout, 4)
+                if header is None:
+                    break
+                length = int.from_bytes(header, "big")
+                if not 1 <= length <= _RESIDENT_MAX_FRAME:
+                    break
+                body = _read_exact(process.stdout, length)
+                if body is None:
+                    break
+                responses.put(("frame", body[0], body[1:]))
+        except (OSError, ValueError):
+            pass
+        finally:
+            try:
+                code = process.wait(timeout=2)
+            except (subprocess.TimeoutExpired, OSError):
+                code = process.poll()
+            responses.put(("exit", code, b""))
+
+    def _stop_locked(self):
+        process, reader = self._process, self._reader
+        self._process = None
+        self._reader = None
+        self._responses = None
+        if process is not None:
+            try:
+                if process.stdin is not None:
+                    process.stdin.close()
+            except OSError:
+                pass
+            if process.poll() is None:
+                try:
+                    process.wait(timeout=0.5)
+                except subprocess.TimeoutExpired:
+                    try:
+                        process.terminate()
+                    except OSError:
+                        pass
+                    try:
+                        process.wait(timeout=1)
+                    except subprocess.TimeoutExpired:
+                        try:
+                            process.kill()
+                        except OSError:
+                            pass
+                        try:
+                            process.wait(timeout=1)
+                        except subprocess.TimeoutExpired:
+                            pass
+            for stream in (process.stdout, process.stderr):
+                if stream is not None:
+                    try:
+                        stream.close()
+                    except OSError:
+                        pass
+        if reader is not None:
+            reader.join(timeout=1)
+
+    def _start_locked(self):
+        if self._process is not None and self._process.poll() is None and self._responses is not None:
+            return
+        self._stop_locked()
+        command = self._command or [
+            sys.executable, "-P", str(Path(__file__).with_name("preview_worker.py")), "--resident"]
+        responses = queue.Queue()
+        try:
+            process = subprocess.Popen(
+                command, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                stderr=subprocess.DEVNULL, bufsize=0)
+        except OSError as error:
+            raise PreviewError("decode_failed") from error
+        reader = threading.Thread(target=self._reader_loop, args=(process, responses), daemon=True)
+        reader.start()
+        self._process, self._reader, self._responses = process, reader, responses
+        try:
+            item = responses.get(timeout=_RESIDENT_START_TIMEOUT)
+        except queue.Empty:
+            self._stop_locked()
+            raise PreviewError("decode_limit_exceeded") from None
+        if item[0] == "frame" and item[1] == 0 and item[2] == b"":
+            return
+        code = item[1] if item[0] == "exit" else None
+        self._stop_locked()
+        if code == 3:
+            raise PreviewError("decode_guard_unavailable")
+        raise PreviewError("decode_failed")
+
+    def start(self):
+        with self._lock:
+            self._start_locked()
+
+    def call(self, opcode, name, data, timeout=None):
+        with self._lock:
+            self._start_locked()
+            name_bytes = name.encode("utf-8") if name else b""
+            if len(name_bytes) > 65535:
+                raise PreviewError("decode_failed")
+            body = bytes((opcode,)) + len(name_bytes).to_bytes(2, "big") + name_bytes + data
+            if len(body) > _RESIDENT_MAX_FRAME:
+                raise PreviewError("decode_failed")
+            process = self._process
+            try:
+                process.stdin.write(len(body).to_bytes(4, "big") + body)
+                process.stdin.flush()
+            except (OSError, ValueError) as error:
+                self._stop_locked()
+                raise PreviewError("decode_failed") from error
+            responses = self._responses
+            try:
+                item = responses.get(timeout=_RESIDENT_TIMEOUT if timeout is None else timeout)
+            except queue.Empty:
+                self._stop_locked()
+                raise PreviewError("decode_limit_exceeded") from None
+            if item[0] != "frame":
+                code = item[1] if len(item) > 1 else None
+                self._stop_locked()
+                if code == 3:
+                    raise PreviewError("decode_guard_unavailable")
+                raise PreviewError("decode_failed")
+            status, payload = item[1], item[2]
+            if status != 0:
+                self._stop_locked()
+                raise PreviewError("decode_failed")
+            return payload
+
+    def close(self):
+        with self._lock:
+            self._stop_locked()
+
+
+def _resident_worker():
+    global _RESIDENT_WORKER
+    with _RESIDENT_MANAGER_LOCK:
+        if _RESIDENT_WORKER is None:
+            _RESIDENT_WORKER = _ResidentWorker()
+        return _RESIDENT_WORKER
+
+
+def prewarm(metadata=None):
+    if Image is None or UnityPy is None:
+        return
+    if metadata is not None:
+        try:
+            metadata = Path(metadata)
+            stat = metadata.stat()
+            if stat.st_size <= 64 * 1024 * 1024:
+                _header(str(metadata), stat.st_size, stat.st_mtime_ns)
+        except (OSError, PreviewError):
+            pass
+    try:
+        _resident_worker().start()
+    except PreviewError:
+        pass
+
+
+def shutdown():
+    global _RESIDENT_WORKER
+    with _RESIDENT_MANAGER_LOCK:
+        worker = _RESIDENT_WORKER
+        _RESIDENT_WORKER = None
+    if worker is not None:
+        worker.close()
+
+
+def _resident_call(opcode, name, data, timeout=None):
+    return _resident_worker().call(opcode, name, data, timeout)
 
 
 def _require_dependencies(character=False):
@@ -70,33 +331,44 @@ def atlas_root(runtime, resource_root):
 
 
 def _header(path, size, modified_ns):
-    del modified_ns
+    key = (str(Path(path)), size, modified_ns, _identity(path))
+    cached = _HEADER_CACHE.get(key)
+    if cached is not None:
+        return cached
+    if not 0 <= size <= 64 * 1024 * 1024:
+        raise PreviewError("metadata_mismatch")
     with Path(path).open("rb") as source:
-        body = source.read(64 * 1024 * 1024 + 1)
+        body = source.read(size + 1)
     if len(body) != size:
         raise PreviewError("metadata_mismatch")
     digest = hashlib.sha256(body).hexdigest()
     header = body[_HEADER_OFFSET:_HEADER_OFFSET + 29]
     if digest != _METADATA_HASH or hashlib.sha256(header).hexdigest() != _HEADER_HASH:
         raise PreviewError("metadata_mismatch")
+    _HEADER_CACHE.put(key, header, len(header))
     return header
 
 
 def _decode(path, size, modified_ns, header, expected_name):
-    del modified_ns
     if not 16 <= size <= _MAX_BUNDLE:
         raise ValueError("preview bundle size is unsupported")
+    metadata_path_key = str(header) if header is not None else None
+    key = (str(Path(path)), size, modified_ns, _identity(path), expected_name,
+           metadata_path_key, _identity(header) if header is not None else None)
+    cached = _PREVIEW_CACHE.get(key)
+    if cached is not None:
+        return cached
     with Path(path).open("rb") as source:
-        body = source.read(_MAX_BUNDLE + 1)
+        body = source.read(size + 1)
     if len(body) != size:
         raise ValueError("preview bundle changed while reading")
     if body.startswith(b"UnityFS\0"):
         data = body
     else:
         a, x, y, z = struct.unpack_from("<4I", body)
-        key = y ^ 0x5E8310FA
-        start = z ^ (a ^ key)
-        if (x ^ key) & 0xFFFF != 7 or not 16 <= start < len(body):
+        key_value = y ^ 0x5E8310FA
+        start = z ^ (a ^ key_value)
+        if (x ^ key_value) & 0xFFFF != 7 or not 16 <= start < len(body):
             raise ValueError("preview bundle wrapper is unsupported")
         if header is None:
             raise PreviewError("metadata_missing")
@@ -113,25 +385,16 @@ def _decode(path, size, modified_ns, header, expected_name):
             data = _header(str(metadata), metadata_stat.st_size, metadata_stat.st_mtime_ns) + body[start:]
         except FileNotFoundError as error:
             raise PreviewError("metadata_missing") from error
-    return _run_decoder(data, expected_name)
+    png = _run_decoder(data, expected_name)
+    _PREVIEW_CACHE.put(key, png, len(png))
+    return png
 
 
 def _run_decoder(data, expected_name):
-    try:
-        result = subprocess.run(
-            [sys.executable, "-P", str(Path(__file__).with_name("preview_worker.py")), expected_name],
-            input=data, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
-            timeout=20, check=False,
-        )
-    except subprocess.TimeoutExpired as error:
-        raise PreviewError("decode_limit_exceeded") from error
-    if result.returncode == 3:
-        raise PreviewError("decode_guard_unavailable")
-    if result.returncode != 0:
+    result = _resident_call(0, expected_name, data)
+    if len(result) > 4 * 1024 * 1024 or not result.startswith(b"\x89PNG\r\n\x1a\n"):
         raise PreviewError("decode_failed")
-    if len(result.stdout) > 4 * 1024 * 1024 or not result.stdout.startswith(b"\x89PNG\r\n\x1a\n"):
-        raise PreviewError("decode_failed")
-    return result.stdout
+    return result
 
 
 def character_image(catalog, character, kind, metadata):

@@ -4,13 +4,96 @@ import base64
 import hashlib
 import json
 import re
+import struct
 import subprocess
 import sys
 from pathlib import Path
+from types import SimpleNamespace
 
 from . import preview
 
 MAX_BODY = 6 * 1024 * 1024
+_REVISION_CACHE = preview._BoundedCache(256, 1024 * 1024)
+_RESPONSE_CACHE = preview._BoundedCache(64, 48 * 1024 * 1024)
+
+
+def _clear_caches():
+    _REVISION_CACHE.clear()
+    _RESPONSE_CACHE.clear()
+
+
+def _run_worker(body, source):
+    try:
+        stdout = preview._resident_call(1, "", len(body).to_bytes(4, "big") + body + source)
+    except preview.PreviewError as error:
+        if error.code == "decode_limit_exceeded":
+            raise subprocess.TimeoutExpired("preview_worker", 20) from error
+        return SimpleNamespace(
+            returncode=3 if error.code == "decode_guard_unavailable" else 2, stdout=b"")
+    return SimpleNamespace(returncode=0, stdout=stdout)
+
+
+def _unwrap_source(source, metadata):
+    if source.startswith(b"UnityFS\0"):
+        return source
+    if metadata is None:
+        raise ValueError("缺少 type-7 元数据")
+    a, x, y, z = struct.unpack_from("<4I", source)
+    key = y ^ 0x5E8310FA
+    start = z ^ (a ^ key)
+    if (x ^ key) & 0xFFFF != 7 or not 16 <= start < len(source):
+        raise ValueError("资源包包装格式不支持")
+    stat = metadata.stat()
+    return preview._header(str(metadata), stat.st_size, stat.st_mtime_ns) + source[start:]
+
+
+def _response_key(identity, metadata_identity, action, payload):
+    if action == "inspect":
+        return (identity, metadata_identity, action)
+    if (not isinstance(payload["id"], str)
+            or not re.fullmatch(r"-?[0-9]{1,19}", payload["id"])
+            or payload["type"] not in ("TextAsset", "Texture2D")):
+        return None
+    return (identity, metadata_identity, action, payload["id"], payload["type"])
+
+
+def _cached_read(path, metadata, payload, body, action):
+    for _ in range(2):
+        metadata_identity = preview._identity(metadata) if metadata is not None else None
+        identity = preview._identity(path)
+        if identity is None or not 16 <= identity[3] <= preview._MAX_BUNDLE:
+            raise ValueError("资源包大小不支持")
+        response_key = _response_key(identity, metadata_identity, action, payload)
+        revision = _REVISION_CACHE.get(identity)
+        cached_response = _RESPONSE_CACHE.get(response_key) if response_key is not None else None
+        if revision is not None and cached_response is not None:
+            if action != "inspect" and payload["revision"] != revision:
+                raise ValueError("原包已变化，请重新选择")
+            return dict(json.loads(cached_response), revision=revision)
+        with path.open("rb") as stream:
+            source = stream.read(identity[3] + 1)
+        if not 16 <= len(source) <= preview._MAX_BUNDLE:
+            raise ValueError("资源包大小不支持")
+        if preview._identity(path) != identity:
+            continue
+        if revision is None:
+            revision = hashlib.sha256(source).hexdigest()
+            _REVISION_CACHE.put(identity, revision, len(revision))
+        if action != "inspect" and payload["revision"] != revision:
+            raise ValueError("原包已变化，请重新选择")
+        if cached_response is not None:
+            return dict(json.loads(cached_response), revision=revision)
+        source = _unwrap_source(source, metadata)
+        result = _run_worker(body, source)
+        if result.returncode:
+            raise ValueError("无法处理该资源，请检查格式、依赖和进程限制")
+        response = json.loads(result.stdout)
+        if "error" in response:
+            raise ValueError(response["error"])
+        if response_key is not None:
+            _RESPONSE_CACHE.put(response_key, result.stdout, len(result.stdout))
+        return dict(response, revision=revision)
+    raise ValueError("原包已变化，请重新选择")
 
 
 def handle(catalog, metadata, payload, body):
@@ -36,34 +119,27 @@ def handle(catalog, metadata, payload, body):
     try:
         if path.resolve(strict=True) != path or not path.is_relative_to(catalog.source_root) or not path.is_file():
             raise ValueError("资源路径不可用")
+        if action in ("inspect", "preview"):
+            return _cached_read(path, metadata, payload, body, action)
         with path.open("rb") as stream:
             source = stream.read(preview._MAX_BUNDLE + 1)
         if not 16 <= len(source) <= preview._MAX_BUNDLE:
             raise ValueError("资源包大小不支持")
         revision = hashlib.sha256(source).hexdigest()
-        if action != "inspect" and payload["revision"] != revision:
+        if payload["revision"] != revision:
             raise ValueError("原包已变化，请重新选择")
-        if not source.startswith(b"UnityFS\0"):
-            if metadata is None:
-                raise ValueError("缺少 type-7 元数据")
-            stat = metadata.stat()
-            source = preview._header(str(metadata), stat.st_size, stat.st_mtime_ns) + source
-        result = subprocess.run(
-            [sys.executable, "-P", str(Path(preview.__file__).with_name("preview_worker.py")), "--bundle-editor"],
-            input=len(body).to_bytes(4, "big") + body + source, stdout=subprocess.PIPE,
-            stderr=subprocess.DEVNULL, timeout=20, check=False)
+        source = _unwrap_source(source, metadata)
+        result = _run_worker(body, source)
     except (OSError, subprocess.TimeoutExpired) as error:
         raise ValueError("读取或处理资源失败，请检查资源和运行环境") from error
     if result.returncode:
         raise ValueError("无法处理该资源，请检查格式、依赖和进程限制")
-    if action == "export" and result.stdout.startswith(b"UnityFS\0") and len(result.stdout) <= preview._MAX_BUNDLE:
+    if result.stdout.startswith(b"UnityFS\0") and len(result.stdout) <= preview._MAX_BUNDLE:
         return result.stdout
     response = json.loads(result.stdout)
     if "error" in response:
         raise ValueError(response["error"])
-    if action == "export":
-        raise ValueError("导出失败")
-    return dict(response, revision=revision)
+    raise ValueError("导出失败")
 
 
 def process(data):

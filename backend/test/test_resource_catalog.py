@@ -33,6 +33,24 @@ class ResourceCatalogTests(unittest.TestCase):
             self.assertEqual(len(catalog.files), 2)
             self.assertIn(f"{ROOT_PATH}/Android/Event/xml/xml_Event_000001.assetbundle", catalog.files)
 
+    def test_model_image_index_is_reused_for_catalog_instance(self):
+        from admin import resources
+
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / "UI" / "img_character" / "texture_char").mkdir(parents=True)
+            (root / "UI" / "img_character_s" / "texture_char_s").mkdir(parents=True)
+            (root / "UI" / "img_character" / "texture_char" / "No_1.assetbundle").write_bytes(b"portrait")
+            (root / "UI" / "img_character_s" / "texture_char_s" / "S_No_2.assetbundle").write_bytes(b"avatar")
+            index = root / "index.txt"
+            index.write_text(
+                "0,UI/img_character/texture_char/No_1,1,\n"
+                "0,UI/img_character_s/texture_char_s/S_No_2,1,\n", encoding="ascii")
+            catalog = ResourceCatalog(root, {"AssetListTutorial.txt": index})
+            first = resources._model_images(catalog)
+            self.assertEqual(first, {1: {"portrait"}, 2: {"avatar"}})
+            self.assertIs(resources._model_images(catalog), first)
+
     def test_rejects_empty_or_unsafe_index(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
