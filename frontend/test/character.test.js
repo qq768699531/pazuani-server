@@ -62,3 +62,68 @@ it("saves all twenty special types and other edited fields, then reloads them", 
   reopened.unmount();
   vi.unstubAllGlobals();
 });
+
+it("groups detail editing into tabs and keeps unsaved form and nested child edits across tab switches", async () => {
+  vi.useFakeTimers();
+  const state = {
+    id: 1, model_id: 1, name: "Original", rarity: 1, star_level: 1, revision: "r0",
+    attribute: 0, collection_no: 1, collection_visible: true,
+    stars: [{rarity_id: 1, star_level: 1}],
+    skill_ids: {em_cnat: 2000, em_cnat2: 2000, em_cnat3: 2000, em_cnat4: 2000},
+    skill_choices: [{id: 2000, name: "A", type_index: 55, selectable: true}],
+    special_types: [0, 1],
+    special: {em_geo: 1, em_spatname: "Special", em_spattribute: 0, em_spaticonid: 0, em_spateffectid: 0},
+    statistics: {em_hpmini: "1", em_hpmax: "2", em_atmini: "3", em_atmax: "4",
+      em_remini: "5", em_remax: "6", em_hprate: "1.0", em_atrate: "1.0",
+      em_rerate: "1.0", em_defrate: "1.0", em_maxlv: "10"},
+    statistics_revision: "s0",
+    initial_values: {model_id: "1", hp_up: "0", atk_up: "0", rec_up: "0", lv: "0", cost: "0"},
+    initial_revision: "i0", awake_model_id: 0, copy_revision: "copy",
+  };
+  const writes = [];
+  vi.stubGlobal("fetch", vi.fn(async (path, options) => {
+    if (!options) return {ok: true, json: async () => structuredClone(state)};
+    const body = JSON.parse(options.body);
+    writes.push({path, body});
+    if (path.endsWith("character-statistics")) {
+      state.statistics = {...state.statistics, ...body.changes};
+      state.statistics_revision = "s1";
+      return {ok: true, json: async () => ({values: state.statistics, revision: "s1"})};
+    }
+    state.revision = "r1";
+    return {ok: true, json: async () => ({revisions: {"1": "r1"}})};
+  }));
+  const wrapper = mount(CharacterEditor, {props: {id: 1}, global: {provide: {admin: createAdmin()}}});
+  await flushPromises();
+  const tabs = wrapper.findAll('.detail-tabs [role="tab"]');
+  const shown = selector => wrapper.find(selector).element.style.display !== "none";
+  expect(tabs.map(tab => tab.text())).toEqual(["基础信息", "必杀与加护", "成长数值", "模型与觉醒", "复制与删除"]);
+  expect(shown("#detail-panel-basic")).toBe(true);
+  expect(shown("#detail-panel-special")).toBe(false);
+  expect(wrapper.find('img[alt="角色大立绘"]').attributes("src")).toBe("/admin/api/characters/1/portrait");
+  expect(wrapper.find('#avatar img').attributes("src")).toBe("/admin/api/characters/1/avatar");
+  expect(wrapper.find('#special-icon img').attributes("src")).toBe("/admin/api/special-types/0/icon?attribute=0");
+
+  await wrapper.find('input[maxlength="100"]').setValue("Draft");
+  await tabs[2].trigger("click");
+  expect(shown("#detail-panel-growth")).toBe(true);
+  expect(shown("#detail-panel-basic")).toBe(false);
+  await wrapper.find("#detail-panel-growth input").setValue("9");
+  await tabs[1].trigger("click");
+  expect(shown("#detail-panel-special")).toBe(true);
+  await wrapper.find("#detail-panel-special input").setValue();
+  await tabs[0].trigger("click");
+  expect(shown("#detail-panel-basic")).toBe(true);
+  expect(wrapper.find('input[maxlength="100"]').element.value).toBe("Draft");
+  await tabs[2].trigger("click");
+  expect(wrapper.find("#detail-panel-growth input").element.value).toBe("9");
+  await vi.advanceTimersByTimeAsync(5000);
+  await flushPromises();
+  expect(writes.find(write => write.path.endsWith("/characters")).body).toEqual({
+    changes: [{id: 1, expected: "r0", name: "Draft"}],
+  });
+  expect(writes.find(write => write.path.endsWith("character-statistics")).body).toEqual({
+    id: 1, changes: {em_hpmini: "9"}, expected: "s0",
+  });
+  wrapper.unmount();
+});
