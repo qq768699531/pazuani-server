@@ -8,7 +8,7 @@ import watchdog_runner
 
 
 class FrontendBuildTests(unittest.TestCase):
-    def test_shipped_release_detects_corruption_without_build_tools(self):
+    def test_built_release_detects_corruption_without_build_tools(self):
         import shutil
 
         with tempfile.TemporaryDirectory() as directory:
@@ -30,7 +30,7 @@ class FrontendBuildTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             with (mock.patch.object(frontend_build, "_DIST", Path(directory)),
                   mock.patch("subprocess.run", side_effect=AssertionError("runtime install prohibited"))):
-                with self.assertRaisesRegex(RuntimeError, "发布文件"):
+                with self.assertRaisesRegex(RuntimeError, "frontend.*npm ci.*npm run build"):
                     frontend_build.ensure_frontend()
 
     def test_watchdog_tracks_backend_without_watching_build_artifacts(self):
