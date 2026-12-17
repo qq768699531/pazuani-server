@@ -72,7 +72,7 @@ class WatchServiceTests(unittest.TestCase):
                   mock.patch.object(watchdog_runner.sys, "argv", ["watchdog_runner.py"])):
                 watchdog_runner.main()
                 log_info.assert_called_once_with(
-                    "设备转发: adb -s <设备序列号> reverse tcp:53164 tcp:%d", 53184)
+                    "设备转发: adb reverse tcp:53164 tcp:%d", 53184)
 
             self.assertEqual(observed["launcher"], (server_dir / "main.py").resolve())
             self.assertEqual(observed["port"], 53184)
@@ -443,7 +443,7 @@ watcher.main()
                 ready = "服务器接入地址: http://127.0.0.1:53184"
                 self.assertIn(ready, read_log())
                 self.assertIn("管理后台: http://127.0.0.1:53184/admin/", read_log())
-                self.assertIn("设备转发: adb -s <设备序列号> reverse tcp:53164 tcp:53184", read_log())
+                self.assertIn("设备转发: adb reverse tcp:53164 tcp:53184", read_log())
                 for unwanted in ("pid=", "旧 game.sqlite", "Using bundled", "Skill effects contain",
                                  "adb devices", "启动耗时", "Server listening"):
                     self.assertNotIn(unwanted, read_log())

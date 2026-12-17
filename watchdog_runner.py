@@ -464,7 +464,7 @@ def main():
             job = keep_children_in_job()
             if stop_path.exists():
                 raise RuntimeError("停止标记仍存在，请核对后手动移除")
-            logging.info("设备转发: adb -s <设备序列号> reverse tcp:53164 tcp:%d", PORT)
+            logging.info("设备转发: adb reverse tcp:53164 tcp:%d", PORT)
             watch(launcher.resolve(), PORT, stop_path, sys.stdout)
         finally:
             msvcrt.locking(lock.fileno(), msvcrt.LK_UNLCK, 1)
