@@ -26,6 +26,10 @@ input[type="checkbox"], input[type="radio"] { accent-color: var(--bs-primary); }
 button:disabled { cursor: not-allowed; }
 .paging, .previews { display: flex; gap: .75rem; align-items: center; flex-wrap: wrap; }
 .paging { margin: 1rem 0 0; }
+.page-jump { display: flex; align-items: center; gap: .4rem; flex-wrap: wrap; min-width: 0; margin-left: auto; }
+.page-jump .form-label { margin: 0; font-size: .875rem; color: var(--bs-secondary-color); white-space: nowrap; }
+.page-jump-control { width: auto; flex: 0 1 12rem; min-width: 0; max-width: 14rem; }
+.page-jump-control .form-control { min-width: 0; }
 ul { list-style: none; padding: 0; }
 li { display: flex; align-items: center; gap: .5rem; border-bottom: 1px solid var(--bs-border-color); padding: .35rem 0; }
 li button { flex: 1; text-align: left !important; overflow-wrap: anywhere; }
@@ -96,4 +100,6 @@ summary { cursor: pointer; font-weight: 500; overflow-wrap: anywhere; }
   .nav-pills .nav-link { text-align: left; }
   .character-detail-header { align-items: flex-start; }
   .detail-tabs .nav-link { flex: 1 1 auto; text-align: left; }
+  .page-jump { flex: 1 1 100%; margin-left: 0; }
+  .page-jump-control { flex: 1 1 10rem; max-width: 14rem; }
 }
