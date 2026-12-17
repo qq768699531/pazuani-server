@@ -10,7 +10,7 @@ const messages = {
   resource_file_missing: "清单中登记的模型图片文件缺失或路径不安全；请检查 runtime/resource。",
   metadata_missing: "type-7 缺少配套文件 runtime/resource/il2cpp/Metadata/global-metadata.dat 或 runtime/preview-global-metadata.dat。",
   metadata_mismatch: "type-7 metadata 版本不匹配；请提供匹配的原版 global-metadata.dat。",
-  atlas_missing: "缺少 UI_common_2 图集或 prefab；请在 runtime/preview-unity-assets-root.txt 指定 Unity Assets 目录。",
+  atlas_missing: "缺少 UI_common_2 图集或 prefab；请检查 runtime/resource/GameObject/UI_common_2.prefab 和 runtime/resource/Texture2D/UI_common_2.png。",
   atlas_invalid: "必杀图集版本不匹配或解码失败；请检查原版图集和 prefab。",
   decode_failed: "角色素材解码失败；请检查素材和匹配的 metadata。",
   decode_limit_exceeded: "角色素材解码超时，已停止以保护服务；请检查素材。",

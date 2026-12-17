@@ -30,6 +30,18 @@ test("shows a safe actionable reason for a failed image", async () => {
   expect(wrapper.find("img").exists()).toBe(true);
 });
 
+test("shows the fixed special icon atlas location when missing", async () => {
+  vi.stubGlobal("fetch", vi.fn().mockResolvedValue({
+    ok: false, json: async () => ({ reason_code: "atlas_missing" }),
+  }));
+  const wrapper = mount(PreviewImage, { props: { src: "/admin/api/special-types/0/icon?attribute=0", alt: "special" } });
+  await wrapper.get("img").trigger("error");
+  await flushPromises();
+  expect(wrapper.text()).toContain("runtime/resource/GameObject/UI_common_2.prefab");
+  expect(wrapper.text()).toContain("runtime/resource/Texture2D/UI_common_2.png");
+  expect(wrapper.text()).not.toContain("preview-unity-assets-root.txt");
+});
+
 test("ignores an obsolete image error after the source changes", async () => {
   let finish;
   vi.stubGlobal("fetch", vi.fn().mockReturnValue(new Promise(resolve => { finish = resolve; })));
