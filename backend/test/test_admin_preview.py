@@ -162,6 +162,57 @@ class PreviewTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             admin_preview.special_icon(Path(self.directory.name), 0, True)
 
+    def test_attribute_icon_extracts_verified_sprites_by_original_mapping(self):
+        root = Path(self.directory.name) / "atlas"
+        (root / "GameObject").mkdir(parents=True)
+        (root / "Texture2D").mkdir()
+        names = [f"icon_puzzle{number:02d}" for number in range(1, 21)]
+        names += list(admin_preview._ATTRIBUTE_SPRITES)
+        blocks = []
+        atlas = Image.new("RGBA", (2048, 2048), (0, 0, 0, 0))
+        for index, name in enumerate(names):
+            x = index * 2
+            blocks.append(
+                f"  - name: {name}\n"
+                "    outer:\n      serializedVersion: 2\n"
+                f"      x: {x}\n      y: 0\n      width: 2\n      height: 2\n"
+                "    inner:\n      serializedVersion: 2\n"
+                f"      x: {x}\n      y: 0\n      width: 2\n      height: 2\n"
+            )
+            color = (index, 255 - index, index * 7 % 256, 255)
+            for px in range(x, x + 2):
+                for py in range(2):
+                    atlas.putpixel((px, py), color)
+        prefab_bytes = ("sprites:\n" + "".join(blocks) + "  - name: other\n").encode("utf-8")
+        atlas_file = root / "Texture2D" / "UI_common_2.png"
+        atlas.save(atlas_file, format="PNG")
+        atlas_bytes = atlas_file.read_bytes()
+        (root / "GameObject" / "UI_common_2.prefab").write_bytes(prefab_bytes)
+        with mock.patch.object(admin_preview, "_PREFAB_HASH", hashlib.sha256(prefab_bytes).hexdigest()), \
+                mock.patch.object(admin_preview, "_ATLAS_HASH", hashlib.sha256(atlas_bytes).hexdigest()):
+            for attribute in range(5):
+                with self.subTest(attribute=attribute):
+                    result = admin_preview.attribute_icon(root, attribute)
+                    with Image.open(io.BytesIO(result)) as image:
+                        self.assertEqual(image.size, (2, 2))
+                        self.assertEqual(image.getpixel((0, 0)),
+                                         (20 + attribute, 255 - (20 + attribute), (20 + attribute) * 7 % 256, 255))
+
+    def test_attribute_icon_rejects_unknown_missing_and_unverified_sources(self):
+        with self.assertRaises(LookupError):
+            admin_preview.attribute_icon(Path(self.directory.name), 5)
+        with self.assertRaises(LookupError):
+            admin_preview.attribute_icon(Path(self.directory.name), True)
+        with self.assertRaisesRegex(admin_preview.PreviewError, "atlas_missing"):
+            admin_preview.attribute_icon(None, 0)
+        root = Path(self.directory.name) / "bad-atlas"
+        (root / "GameObject").mkdir(parents=True)
+        (root / "Texture2D").mkdir()
+        (root / "GameObject" / "UI_common_2.prefab").write_bytes(b"bad")
+        (root / "Texture2D" / "UI_common_2.png").write_bytes(b"bad")
+        with self.assertRaisesRegex(admin_preview.PreviewError, "atlas_invalid"):
+            admin_preview.attribute_icon(root, 0)
+
     def test_preview_failure_reasons_are_specific(self):
         character = {"model_id": 1}
         with self.assertRaisesRegex(admin_preview.PreviewError, "resource_root_missing"):
