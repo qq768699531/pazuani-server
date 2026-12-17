@@ -35,3 +35,54 @@ it("applies a confirmed batch only to selected character revisions", async () =>
   expect(admin.queue.pending()).toBe(false);
   wrapper.unmount();
 });
+
+it("keeps batch edits isolated in its own list tab without losing them while switching tabs", async () => {
+  vi.useFakeTimers();
+  const characters = [{id: 1, name: "C1", revision: "r1", star_level: 1, rarity: 0,
+    attribute: 0, collection_no: 1, collection_visible: true}];
+  let payload;
+  vi.stubGlobal("fetch", vi.fn(async (path, options) => {
+    if (options) {
+      payload = JSON.parse(options.body);
+      return {ok: true, json: async () => ({revisions: {"1": "r2"}})};
+    }
+    return {ok: true, json: async () => path.includes("/stars") ? {stars: []} :
+      {characters, total: 1, page_size: 10}};
+  }));
+  const admin = createAdmin();
+  const wrapper = mount(Characters, {global: {provide: {admin}, stubs: {CharacterEditor: true}}});
+  await flushPromises();
+  const tabs = wrapper.findAll('[role="tab"]');
+  const shown = selector => wrapper.find(selector).element.style.display !== "none";
+  expect(tabs[0].text()).toContain("武将列表");
+  expect(tabs[1].text()).toContain("批量操作");
+  expect(shown("#list-panel-list")).toBe(true);
+  expect(shown("#list-panel-batch")).toBe(false);
+
+  await wrapper.findAll('input[type="checkbox"]')[0].setValue(true);
+  await tabs[1].trigger("click");
+  expect(shown("#list-panel-list")).toBe(false);
+  expect(shown("#list-panel-batch")).toBe(true);
+  await wrapper.findAll("select")[0].setValue("3");
+  await wrapper.find('input[type="number"]').setValue("50");
+
+  await tabs[0].trigger("click");
+  expect(shown("#list-panel-list")).toBe(true);
+  expect(shown("#list-panel-batch")).toBe(false);
+  expect(wrapper.findAll("select")[0].element.value).toBe("3");
+  expect(wrapper.find('input[type="number"]').element.value).toBe("50");
+  expect(admin.queue.pending()).toBe(false);
+
+  await tabs[1].trigger("click");
+  await wrapper.findAll('input[type="checkbox"]')[1].setValue(true);
+  expect(admin.queue.pending()).toBe(true);
+  await tabs[0].trigger("click");
+  await tabs[1].trigger("click");
+  expect(wrapper.findAll('input[type="checkbox"]')[1].element.checked).toBe(true);
+  expect(admin.queue.pending()).toBe(true);
+  await vi.advanceTimersByTimeAsync(5000);
+  await flushPromises();
+  expect(payload).toEqual({changes: [{id: 1, expected: "r1", attribute: 3, collection_no: 50}]});
+  expect(admin.queue.pending()).toBe(false);
+  wrapper.unmount();
+});

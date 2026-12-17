@@ -1,22 +1,34 @@
 <script setup>
 import { api } from "./api.js";
-import { inject, reactive, ref, watch } from "vue";
+import { computed, inject, reactive, ref, watch } from "vue";
 import { signed, unsigned } from "../context.js";
 import PreviewImage from "./PreviewImage.vue";
 import CharacterStatistics from "./CharacterStatistics.vue";
 import CharacterInitialValues from "./CharacterInitialValues.vue";
+import CharacterBasicPanel from "./CharacterBasicPanel.vue";
+import CharacterSpecialPanel from "./CharacterSpecialPanel.vue";
+import CharacterDefinitionActions from "./CharacterDefinitionActions.vue";
 
 const props = defineProps({ id: { type: Number, required: true } });
 const emit = defineEmits(["saved", "choices", "created", "deleted"]);
 const admin = inject("admin");
 const data = ref(null);
 const form = reactive({});
-const copyId = ref(""), copyCollection = ref(""), operationBusy = ref(false);
+const copy = reactive({ id: "", collection: "" }), operationBusy = ref(false);
+const activeTab = ref("basic");
+const tabs = [
+  { id: "basic", label: "基础信息" },
+  { id: "special", label: "必杀与加护" },
+  { id: "growth", label: "成长数值" },
+  { id: "awakening", label: "模型与觉醒" },
+  { id: "manage", label: "复制与删除" },
+];
 let base = null;
 const attributes = ["FLAME", "ICE", "STORM", "HOLY", "MAGIC"];
 const skillFields = ["em_cnat", "em_cnat2", "em_cnat3", "em_cnat4"];
 const specialFields = ["em_geo", "em_spattribute", "em_spaticonid", "em_spateffectid"];
 const snapshot = () => Object.fromEntries(Object.entries(form).map(([key, value]) => [key, String(value)]));
+const attributeLabel = computed(() => attributes[Number(form.attribute)] ?? String(form.attribute ?? ""));
 
 watch(() => props.id, async id => {
   try {
@@ -57,8 +69,8 @@ async function copyCharacter() {
   if (operationBusy.value || admin.definitionBusy.value) return;
   if (admin.queue.pending()) { admin.status.value = "请先保存未完成的修改"; return; }
   try {
-    const newId = unsigned(copyId.value, "新武将 ID");
-    const collection = unsigned(copyCollection.value, "新图鉴 ID");
+    const newId = unsigned(copy.id, "新武将 ID");
+    const collection = unsigned(copy.collection, "新图鉴 ID");
     operationBusy.value = true;
     admin.definitionBusy.value = true;
     const source = await admin.request(`${api.characters}/${props.id}`);
@@ -91,64 +103,57 @@ async function deleteCharacter() {
   <section aria-labelledby="detail-title">
     <h2 id="detail-title">武将详情</h2>
     <form v-if="data" @submit.prevent>
-      <fieldset :disabled="operationBusy">
-      <div class="previews">
-        <figure><PreviewImage :key="data.model_id" :src="`${api.characters}/${id}/portrait`" alt="角色大立绘" /><figcaption>大立绘</figcaption></figure>
-        <figure id="avatar"><PreviewImage :key="data.model_id" :src="`${api.characters}/${id}/avatar`" alt="角色小头像" /><figcaption>小头像</figcaption></figure>
-        <figure id="special-icon">
-          <PreviewImage :src="Number(form.em_geo) >= 1 && Number(form.em_geo) <= 20 ? `${api.specialTypes}/${Number(form.em_geo) - 1}/icon?attribute=${form.attribute}` : ''" alt="当前必杀图标" />
-          <figcaption>必杀图标</figcaption>
-        </figure>
-      </div>
-      <p>ID {{ data.id }} · 模型 {{ data.model_id }} · {{ data.star_level }}星（稀有度 {{ data.rarity }}）</p>
-      <CharacterStatistics v-if="data.statistics" :id="id" :values="data.statistics" :revision="data.statistics_revision" />
-      <CharacterInitialValues v-if="data.initial_values" :id="id" :values="data.initial_values"
-        :revision="data.initial_revision" :awake-model-id="data.awake_model_id"
-        @saved="data.model_id = Number($event.values.model_id)" />
-      <label>图鉴 ID <input v-model="form.collection_no" type="number" min="0" max="2147483647" required @input="stage"></label>
-      <label><input v-model="form.collection_visible" type="checkbox" @change="stage"> 显示在图鉴中</label>
-      <label>名称 <input v-model="form.name" required maxlength="100" @input="stage"></label>
-      <label>星级 <select v-model="form.rarity" @change="stage">
-        <option v-for="star in data.stars" :key="star.rarity_id" :value="star.rarity_id">{{ star.star_level }}星（稀有度 {{ star.rarity_id }}）</option>
-      </select></label>
-      <fieldset><legend>属性</legend>
-        <label v-for="(name, index) in attributes" :key="index" class="choice">
-          <input v-model="form.attribute" type="radio" name="attribute" :value="index" @change="stage"> {{ name }}
-        </label>
-      </fieldset>
-      <label v-for="number in 4" :key="number">普通技能 {{ number }}
-        <select v-model="form[`skill_${number}`]" @change="stage">
-          <option v-for="choice in data.skill_choices" :key="choice.id" :value="choice.id" :disabled="!choice.selectable">
-            {{ choice.name }}（类型 {{ choice.type_index }}，记录 {{ choice.id }}）{{ choice.selectable ? '' : ' 不可选' }}
-          </option>
-        </select>
-      </label>
-      <p>可选普通技能仅包含已配置的本地记录；角色配招并非原版映射。</p>
-      <fieldset><legend>必杀类型</legend>
-        <label v-for="index in data.special_types" :key="index" class="choice">
-          <input v-model="form.em_geo" type="radio" name="special" :value="index + 1" @change="stage">
-          <PreviewImage :src="`${api.specialTypes}/${index}/icon?attribute=${form.attribute}`" :alt="`类型 ${index} 图标`" />
-          类型 {{ index }}
-        </label>
-      </fieldset>
-      <p>当前必杀：{{ data.special.em_spatname }}，网络值 {{ form.em_geo }}</p>
-      <p>图标按角色属性着色。以下必杀参数的原版含义及有效组合尚在核实，类型切换保留未修改的值；旧占位不代表原版配招。</p>
-      <label>必杀属性参数 <input v-model="form.em_spattribute" type="number" min="-2147483648" max="2147483647" required @input="stage"></label>
-      <label>必杀图标参数 <input v-model="form.em_spaticonid" type="number" min="-2147483648" max="2147483647" required @input="stage"></label>
-      <label>必杀特效参数 <input v-model="form.em_spateffectid" type="number" min="-2147483648" max="2147483647" required @input="stage"></label>
-      <label>加护槽上限 <input v-model="form.grace_max" type="number" min="0" max="2147483647" placeholder="未配置" @input="stage"></label>
-      <p>空值表示资格未知并暂不开放；0 为明确不开放，正数为允许开孔的上限。此配置不代表原版权限。</p>
-      <p>其他觉醒参数的管理语义尚未核实，暂不可编辑。</p>
-      <fieldset><legend>复制武将定义</legend>
-        <p>复制已保存的定义，沿用模型、技能及其余参数；不会创建资源或玩家实例。</p>
-        <label>新武将 ID <input v-model="copyId" type="number" min="0" max="2147483647"></label>
-        <label>新图鉴 ID <input v-model="copyCollection" type="number" min="0" max="2147483647"></label>
-        <button class="btn btn-outline-primary btn-sm" type="button" @click="copyCharacter">确认新增</button>
-      </fieldset>
-      <fieldset><legend>删除武将定义</legend>
-        <p>存在玩家数据或抽卡历史时暂不支持删除；教程、换装、觉醒素材规则或剧情模型引用也会阻止删除。</p>
-        <button class="btn btn-outline-danger btn-sm" type="button" @click="deleteCharacter">删除武将</button>
-      </fieldset>
+      <fieldset :disabled="operationBusy" class="detail-form">
+        <header class="character-detail-header">
+          <div class="previews character-previews">
+            <figure><PreviewImage :key="data.model_id" :src="`${api.characters}/${id}/portrait`" alt="角色大立绘" /><figcaption>大立绘</figcaption></figure>
+            <figure id="avatar"><PreviewImage :key="data.model_id" :src="`${api.characters}/${id}/avatar`" alt="角色小头像" /><figcaption>小头像</figcaption></figure>
+            <figure id="special-icon">
+              <PreviewImage :src="Number(form.em_geo) >= 1 && Number(form.em_geo) <= 20 ? `${api.specialTypes}/${Number(form.em_geo) - 1}/icon?attribute=${form.attribute}` : ''" alt="当前必杀图标" />
+              <figcaption>必杀图标</figcaption>
+            </figure>
+          </div>
+          <div class="character-identity">
+            <div class="d-flex flex-wrap gap-2 align-items-center mb-2">
+              <span class="badge text-bg-secondary">ID {{ data.id }}</span>
+              <span class="badge text-bg-info">模型 {{ data.model_id }}</span>
+              <span class="badge text-bg-light border">{{ data.star_level }}星 · 稀有度 {{ data.rarity }}</span>
+              <span class="badge text-bg-light border">{{ attributeLabel }}</span>
+              <span v-if="!form.collection_visible" class="badge text-bg-warning">图鉴隐藏</span>
+            </div>
+            <p class="small text-body-secondary mb-1">图鉴 ID {{ form.collection_no || '—' }} · 修改将在全局每 5 秒自动保存，切换标签不会丢失未保存内容。</p>
+            <p class="small text-body-secondary mb-0">当前必杀：{{ data.special.em_spatname }}（网络值 {{ form.em_geo }}）</p>
+          </div>
+        </header>
+
+        <nav class="nav nav-tabs detail-tabs" role="tablist" aria-label="武将详情分组">
+          <button v-for="tab in tabs" :id="`detail-tab-${tab.id}`" :key="tab.id" class="nav-link"
+            :class="{active: activeTab === tab.id}" type="button" role="tab"
+            :aria-selected="activeTab === tab.id" :aria-controls="`detail-panel-${tab.id}`"
+            @click="activeTab = tab.id">{{ tab.label }}</button>
+        </nav>
+
+        <div class="tab-content detail-tab-content">
+          <div v-show="activeTab === 'basic'" id="detail-panel-basic" class="tab-pane" role="tabpanel" aria-labelledby="detail-tab-basic">
+            <CharacterBasicPanel :form="form" :data="data" :attributes="attributes" @stage="stage" />
+          </div>
+          <div v-show="activeTab === 'special'" id="detail-panel-special" class="tab-pane" role="tabpanel" aria-labelledby="detail-tab-special">
+            <CharacterSpecialPanel :form="form" :data="data" @stage="stage" />
+          </div>
+          <div v-show="activeTab === 'growth'" id="detail-panel-growth" class="tab-pane" role="tabpanel" aria-labelledby="detail-tab-growth">
+            <CharacterStatistics v-if="data.statistics" :id="id" :values="data.statistics" :revision="data.statistics_revision" />
+            <p v-else class="text-body-secondary mb-0">暂无成长数值。</p>
+          </div>
+          <div v-show="activeTab === 'awakening'" id="detail-panel-awakening" class="tab-pane" role="tabpanel" aria-labelledby="detail-tab-awakening">
+            <CharacterInitialValues v-if="data.initial_values" :id="id" :values="data.initial_values"
+              :revision="data.initial_revision" :awake-model-id="data.awake_model_id"
+              @saved="data.model_id = Number($event.values.model_id)" />
+            <p v-else class="text-body-secondary mb-0">暂无模型与觉醒初始值。</p>
+          </div>
+          <div v-show="activeTab === 'manage'" id="detail-panel-manage" class="tab-pane" role="tabpanel" aria-labelledby="detail-tab-manage">
+            <CharacterDefinitionActions :copy="copy" :busy="operationBusy" @copy="copyCharacter" @delete="deleteCharacter" />
+          </div>
+        </div>
       </fieldset>
     </form>
   </section>

@@ -1,6 +1,6 @@
 <script setup>
 import { ref, watch, onBeforeUnmount } from "vue";
-const props = defineProps({ src: { type: String, default: "" }, alt: { type: String, required: true } });
+const props = defineProps({ src: { type: String, default: "" }, alt: { type: String, required: true }, compact: Boolean });
 const reason = ref("");
 const messages = {
   resource_root_missing: "资源目录或资源清单未配置；请检查 runtime/resource 和两份 AssetList 清单。",
@@ -42,6 +42,8 @@ async function failed(event) {
 }
 </script>
 <template>
-  <img v-if="src && !reason" :key="src" :src="src" :alt="alt" @error="failed">
-  <span v-else>{{ src ? reason : "没有可预览的必杀类型。" }}</span>
+  <img v-if="src && !reason" :key="src" class="preview-image" :src="src" :alt="alt" @error="failed">
+  <span v-else class="preview-fallback" :title="src && reason && compact ? reason : undefined">
+    {{ src ? (compact ? "缺图" : reason) : "没有可预览的必杀类型。" }}
+  </span>
 </template>

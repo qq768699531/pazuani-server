@@ -20,6 +20,7 @@ from .inventory import _read_character
 
 
 PAGE_SIZE = 50
+CHARACTER_PAGE_SIZE = 10
 _RATES = ("em_hprate", "em_atrate", "em_rerate", "em_defrate")
 _STATISTICS = ("em_hpmini", "em_hpmax", "em_atmini", "em_atmax", "em_remini", "em_remax", "em_maxlv", *_RATES)
 _AWAKE_DEFAULTS = ("hp_up", "atk_up", "rec_up", "lv", "cost")
@@ -101,7 +102,7 @@ def list_characters(path, search, page):
         db.execute(_STATEMENTS["begin_read"])
         total = db.execute(_STATEMENTS["count_characters"], (search, search, search)).fetchone()[0]
         rows = db.execute(_STATEMENTS["list_characters"],
-                          (search, search, search, PAGE_SIZE, (page - 1) * PAGE_SIZE))
+                          (search, search, search, CHARACTER_PAGE_SIZE, (page - 1) * CHARACTER_PAGE_SIZE))
         characters = []
         for row in rows:
             param = {"em_attribute": row[4]}
@@ -118,7 +119,7 @@ def list_characters(path, search, page):
             character["revision"] = _revision(character, parameter, {
                 "collection_no": row[14], "visible": bool(row[15])}, _grace_max(db, row[0]))
             characters.append(character)
-        return {"total": total, "page": page, "page_size": PAGE_SIZE, "characters": characters}
+        return {"total": total, "page": page, "page_size": CHARACTER_PAGE_SIZE, "characters": characters}
 
 
 def character_detail(path, character_id):

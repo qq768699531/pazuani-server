@@ -39,13 +39,15 @@ function stage() {
 </script>
 
 <template>
-  <fieldset>
+  <fieldset class="choice-group">
     <legend>成长数值</legend>
-    <p>这些数值影响使用该定义的角色；保存时校验协议整数范围。</p>
-    <p>有玩家持有该武将时不能修改等级上限。</p>
-    <p>成长率按原始协议值保存，游戏内效果及计算规则尚未验证。</p>
-    <label v-for="[key, label] in fields" :key="key">{{ label }}
-      <input v-model="form[key]" :inputmode="key.endsWith('rate') ? 'decimal' : 'numeric'" maxlength="64" required @input="stage">
-    </label>
+    <p class="form-hint">这些数值影响使用该定义的角色；保存时校验协议整数范围。</p>
+    <p class="form-hint">有玩家持有该武将时不能修改等级上限。</p>
+    <p class="form-hint">成长率按原始协议值保存，游戏内效果及计算规则尚未验证。</p>
+    <div class="row g-3">
+      <label v-for="[key, label] in fields" :key="key" class="col-12 col-sm-6 col-xl-4">{{ label }}
+        <input v-model="form[key]" class="form-control" :inputmode="key.endsWith('rate') ? 'decimal' : 'numeric'" maxlength="64" required @input="stage">
+      </label>
+    </div>
   </fieldset>
 </template>

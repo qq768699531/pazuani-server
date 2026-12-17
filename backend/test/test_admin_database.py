@@ -45,6 +45,19 @@ class AdminDatabaseTests(unittest.TestCase):
         saved = next(e for e in admin_database.skill_library(self.path)["effects"] if e["id"] == effect["id"])
         self.assertEqual(saved["values"], {**effect["values"], "em_geo": "20"})
 
+    def test_character_list_pages_ten_at_a_time_without_truncating(self):
+        first = admin_database.list_characters(self.path, "", 1)
+        self.assertEqual(first["page_size"], 10)
+        self.assertEqual(len(first["characters"]), 10)
+        self.assertGreater(first["total"], 10)
+        second = admin_database.list_characters(self.path, "", 2)
+        self.assertEqual([row["id"] for row in first["characters"]], list(range(1, 11)))
+        self.assertEqual([row["id"] for row in second["characters"]], list(range(11, 21)))
+        last_page = (first["total"] + first["page_size"] - 1) // first["page_size"]
+        last = admin_database.list_characters(self.path, "", last_page)
+        self.assertEqual(len(last["characters"]), first["total"] - (last_page - 1) * first["page_size"])
+        self.assertEqual(admin_database.list_characters(self.path, "1", 1)["characters"][0]["id"], 1)
+
     def test_search_detail_and_edit_character(self):
         page = admin_database.list_characters(self.path, "1", 1)
         self.assertEqual(page["characters"][0]["id"], 1)
