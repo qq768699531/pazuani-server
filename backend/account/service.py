@@ -80,6 +80,7 @@ MY_PAGE_PATH = "/~app03/v63000/request_mypage.php"
 MY_PAGE_STAGE_PATH = "/~app03/v63000/request_mypage_stage.php"
 HOME_PARAM_PATH = "/~app03/v63000/request_home_param.php"
 MY_FRIENDS_PATH = "/~app03/v63000/request_my_friend_data.php"
+FRIEND_TOP_PATH = "/~app03/v63000/request_friend_top.php"
 EQUIP_DATA_PATH = "/~app03/v63000/request_equip_data.php"
 EQUIP_SAVE_PATH = "/~app03/v63000/request_equip.php"
 CHARA_BOOST_PATH = "/~app03/v63000/request_chara_boost_data.php"
@@ -157,6 +158,7 @@ IMPLEMENTED_POST_PATHS = frozenset({
     MY_PAGE_STAGE_PATH,
     HOME_PARAM_PATH,
     MY_FRIENDS_PATH,
+    FRIEND_TOP_PATH,
     EQUIP_DATA_PATH,
     EQUIP_SAVE_PATH,
     CHARA_BOOST_PATH,

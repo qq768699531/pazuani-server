@@ -896,6 +896,12 @@ class TutorialAcquisitionTests(unittest.TestCase):
         missing.respond.assert_called_once_with(503, {"error": "character or tutorial definition unavailable"})
         self.assertFalse(database.player.save_exists(self.db, "user"))
         stage_path = "/~app03/v63000/request_mypage_stage.php"
+        friend_path = "/~app03/v63000/request_friend_top.php"
+        identity = {key: payload[key] for key in ("session_id", "user_id", "device_id")}
+        request(friend_path, identity, self.tutorials).respond.assert_called_once_with(
+            409, {"error": "save unavailable"})
+        request(friend_path, {**identity, "device_id": ""}, self.tutorials).respond.assert_called_once_with(
+            400, {"error": "invalid request"})
         stage = {**payload, "adv_event_mode": False}
         request(stage_path, stage, self.tutorials).respond.assert_called_once_with(
             409, {"error": "save unavailable"})
@@ -903,6 +909,17 @@ class TutorialAcquisitionTests(unittest.TestCase):
         created = request(service.SAVE_CREATE_PATH,
                           {**payload, "character_id": 2, "inviteCode": ""}, self.tutorials)
         created.send_response.assert_called_once_with(200)
+        database.player.create_save(self.db, "sender", 1)
+        for expected_count in (0, 1):
+            if expected_count:
+                database.player.add_pending_friend_request(self.db, "sender", "user")
+            handler = request(friend_path, identity, self.tutorials)
+            handler.send_response.assert_called_once_with(200)
+            decoded = wire_protocol.transform(base64.b64decode(handler.wfile.getvalue()), config[0]).decode()
+            signature, header, body = decoded.split("\n", 2)
+            self.assertEqual(signature, wire_protocol.sign(header + "\n" + body, config[1]))
+            self.assertEqual(json.loads(header)["id"], 0)
+            self.assertEqual(json.loads(body), {"num_friend_request": expected_count})
         for cam, adv in ((False, False), (True, False), (False, True), (True, True)):
             with self.subTest(cam=cam, adv=adv):
                 handler = request(stage_path, {**stage, "cam_mode": cam, "adv_event_mode": adv},
@@ -945,6 +962,7 @@ class TutorialAcquisitionTests(unittest.TestCase):
         handler.send_response.assert_called_once_with(200)
         plaintext = wire_protocol.transform(base64.b64decode(handler.wfile.getvalue()), config[0]).decode()
         home = json.loads(plaintext.split("\n", 2)[2])
+        self.assertEqual(home["num_friend_request"], 1)
         startup = request(service.ASSET_UPDATE_PATH, payload, self.tutorials)
         startup.send_response.assert_called_once_with(200)
         plaintext = wire_protocol.transform(base64.b64decode(startup.wfile.getvalue()), config[0]).decode()

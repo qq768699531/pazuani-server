@@ -157,6 +157,9 @@ def mypage(db, user_id, commander_rules, resource_rules, *, now=None, catalog=No
         raise HomeUnavailable("formation_has_no_character")
     data = project(db, user_id, commander_rules, resource_rules, now=now)
     mail_count = database.player.unopened_mail_count(db, user_id)
+    friend_requests = database.player.incoming_friend_request_count(db, user_id)
+    if friend_requests is None:
+        raise HomeUnavailable("save_missing")
     stock_count = character_inventory.count(db, user_id)
     if mail_count is None or stock_count is None:
         raise HomeUnavailable("inventory_or_mail_unavailable")
@@ -169,6 +172,7 @@ def mypage(db, user_id, commander_rules, resource_rules, *, now=None, catalog=No
     data.update({
         "numEquipTable": len(tables["tbl_list"]), "numStockChara": stock_count["num"],
         "new_mail_num": mail_count, "saw_tutorial_topics": database.player.tutorial_topics(db, user_id),
+        "num_friend_request": friend_requests,
         "campaign": {"cam_anitama": []}, "shop_items": [], "medal_boost_text": "",
         "now_unix_time": now,
     })

@@ -331,6 +331,26 @@ SELECT t.tbl_id, s.position, s.char_id, s.serial_no, c.lv FROM character_formati
 -- name: initialize_saves_01
 CREATE TABLE IF NOT EXISTS player_saves (user_id TEXT PRIMARY KEY, character_id INTEGER NOT NULL)
 
+-- name: initialize_pending_friend_requests
+CREATE TABLE IF NOT EXISTS pending_friend_requests (
+    recipient_id TEXT NOT NULL,
+    sender_id TEXT NOT NULL CHECK (sender_id <> recipient_id),
+    PRIMARY KEY (recipient_id, sender_id)
+)
+
+-- name: incoming_friend_request_count
+SELECT (SELECT COUNT(*) FROM pending_friend_requests WHERE recipient_id = s.user_id)
+FROM player_saves AS s WHERE s.user_id = ?
+
+-- name: add_pending_friend_request
+INSERT INTO pending_friend_requests (recipient_id, sender_id)
+SELECT recipient.user_id, sender.user_id FROM player_saves AS recipient, player_saves AS sender
+WHERE recipient.user_id = ? AND sender.user_id = ? AND recipient.user_id <> sender.user_id
+ON CONFLICT (recipient_id, sender_id) DO NOTHING
+
+-- name: delete_save_pending_friend_requests
+DELETE FROM pending_friend_requests WHERE recipient_id = ?1 OR sender_id = ?1
+
 -- name: initialize_saves_02
 CREATE TABLE IF NOT EXISTS tutorial_pending (user_id TEXT PRIMARY KEY, progress INTEGER NOT NULL DEFAULT 0)
 

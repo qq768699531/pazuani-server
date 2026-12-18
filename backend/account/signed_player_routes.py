@@ -220,6 +220,13 @@ def dispatch(self, payload):
             self.error_reason = "home_menu_returned_none"
             self.respond(409, {"error": "save unavailable"})
             return RESPONDED
+    elif self.path == service.FRIEND_TOP_PATH:
+        count = database.player.incoming_friend_request_count(self.server.db, service.parse_user_id(payload))
+        if count is None:
+            self.error_reason = "save_missing"
+            self.respond(409, {"error": "save unavailable"})
+            return RESPONDED
+        data = {"num_friend_request": count}
     elif self.path == service.MY_PAGE_STAGE_PATH:
         user_id = service.parse_user_id(payload)
         if not all(isinstance(payload.get(key), bool) for key in ("cam_mode", "adv_event_mode")):

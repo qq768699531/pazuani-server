@@ -22,6 +22,26 @@ from . import fixtures
 
 
 class DatabaseTest(unittest.TestCase):
+    def test_pending_friend_requests_count_only_incoming_and_follow_save_lifetime(self):
+        with tempfile.TemporaryDirectory() as directory:
+            db = Path(directory) / "users.sqlite"
+            fixtures.create_saves(db, [("a", 1), ("b", 1), ("c", 1)])
+            add = database.player.add_pending_friend_request
+            count = database.player.incoming_friend_request_count
+            self.assertFalse(add(db, "a", "a"))
+            self.assertFalse(add(db, "missing", "a"))
+            self.assertTrue(add(db, "b", "a"))
+            self.assertFalse(add(db, "b", "a"))
+            self.assertTrue(add(db, "c", "a"))
+            self.assertTrue(add(db, "a", "b"))
+            self.assertTrue(add(db, "c", "b"))
+            database.player.initialize_saves(db)
+            self.assertEqual([count(db, user) for user in "abc"], [2, 2, 0])
+            database.player.delete_save(db, "a")
+            self.assertIsNone(count(db, "a"))
+            database.player.create_save(db, "a", 1)
+            self.assertEqual([count(db, user) for user in "abc"], [0, 1, 0])
+
     def test_older_user_schema_is_rejected_without_overwrite(self):
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "users.sqlite"

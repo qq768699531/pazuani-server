@@ -16,6 +16,7 @@ def initialize_saves(db):
         connection.execute(
             _sql("initialize_saves_01")
         )
+        connection.execute(_sql("initialize_pending_friend_requests"))
         connection.execute(
             _sql("initialize_saves_02")
         )
@@ -193,6 +194,19 @@ def item_parameters(db, user_id, item_id):
             (item_id, user_id)
         ).fetchone()
 
+def incoming_friend_request_count(db, user_id):
+    with connect(db) as connection:
+        row = connection.execute(_sql("incoming_friend_request_count"), (user_id,)).fetchone()
+    return row[0] if row is not None else None
+
+
+def add_pending_friend_request(db, sender_id, recipient_id):
+    with connect(db) as connection:
+        added = connection.execute(_sql("add_pending_friend_request"), (recipient_id, sender_id))
+        connection.commit()
+        return added.rowcount == 1
+
+
 def unopened_mail_count(db, user_id):
     with connect(db) as connection:
         row = connection.execute(
@@ -306,7 +320,7 @@ def delete_save(db, user_id):
         "tutorial_completed", "tutorial_topics", "story_played", "player_items", "tutorial_bp",
         "tutorial_boss_results", "tutorial_mission_battles", "tutorial_mission_enemies", "starter_selections",
         "commander_experience", "player_home_settings", "tutorial_resource_uses", "home_state_migrations",
-        "character_instance_nodes",
+        "character_instance_nodes", "pending_friend_requests",
     )
     with connect(db) as connection:
         connection.execute(_sql("begin_write_transaction"))
