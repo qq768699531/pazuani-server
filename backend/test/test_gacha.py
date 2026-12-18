@@ -176,7 +176,7 @@ class GachaTests(unittest.TestCase):
         handler.respond.assert_called_with(409, {"error": "local gacha unavailable"})
         self.assertEqual(inventory.count(path, "a"), {"num": 1})
         handler.server.character_catalog = parse_rows([definition(7, 42), definition(9, 77, 9)])
-        with self.assertLogs(level="WARNING"):
+        with self.assertNoLogs(level="WARNING"):
             request(payload)
             first = handler.original_response.call_args.args[0]
             request(payload)

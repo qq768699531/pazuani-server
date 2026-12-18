@@ -272,6 +272,8 @@ class SimulationTests(unittest.TestCase):
             args = {"chara_id": 73} if mode == "boss_gacha" else {"gacha_id": 1}
             if mode == "gacha":
                 args["num"] = 10
+            if mode == "stepup_gacha":
+                args["real_gacha_id"] = 1
             order = self.post("create_bill_" + mode, **args)["id"]
             result = self.post("apply_bill_" + mode, transaction_id=order)
             self.assertEqual(result, self.post("apply_bill_" + mode, transaction_id=order))
@@ -321,6 +323,26 @@ class SimulationTests(unittest.TestCase):
             self.assertEqual(unit["char_id"], 104 if i == 2 else 41)
             self.assertIn(unit, self.post("request_stock")["stock_array"])
 
+    def test_apk_stepup_ticket_then_two_distinct_orders(self):
+        self.post("create_bill_item", sale_id=16, sub_id=-1, quantity=1)
+        args = dict(gacha_id=1, real_gacha_id=1, isUseItem=True, select_stepup=True)
+        self.assertEqual(self.post("request_gacha_param2")["stepup"][0]["num"], 1)
+        self.post("request_stepup_gacha", **dict(args, real_gacha_id=2), expected=400)
+        self.post("request_stepup_gacha", **dict(args, isUseItem=False), expected=400)
+        draw = self.post("request_stepup_gacha", **args)
+        self.assertEqual(len(draw["gacha_result"]["chara_array"]), 1)
+        self.assertEqual(self.post("request_gacha_param2")["stepup"][0]["num"], 0)
+        self.post("request_stepup_gacha", **args, expected=2002)
+        args["isUseItem"] = False
+        for step in (2, 3):
+            self.assertEqual(self.post("request_gacha_param2")["stepup"][0]["step"], step)
+            order = self.post("create_bill_stepup_gacha", **args)
+            self.assertEqual(self.post("create_bill_stepup_gacha", **args), order)
+            result = self.post("apply_bill_stepup_gacha", transaction_id=order["id"])
+            self.assertEqual(self.post("apply_bill_stepup_gacha", transaction_id=order["id"]), result)
+        self.assertEqual(character_inventory.count(self.db, "1")["num"], 4)
+        self.assertEqual(self.post("request_gacha_param")["friend_p"], 0)
+
     def test_training_missions_and_stepup(self):
         database.player.mark_tutorial_complete(self.db, "1")
         self.post("request_stepup_gacha", expected=400)
@@ -334,17 +356,18 @@ class SimulationTests(unittest.TestCase):
         self.assertEqual(self.post("request_gacha_param")["friend_p"], 170)
         self.assertEqual(self.post("request_bigboss_top")["point"], 0)
         self.assertEqual(self.post("request_bigboss_history")["historys"], [])
+        self.post("create_bill_item", sale_id=16, sub_id=-1, quantity=3)
         for i in range(3):
             step = self.post("request_gacha_param2")["stepup"][0]
             self.assertEqual(step["step"], i+1)
             self.assertEqual(step["evoCharaModelIdList"][0], step["chara_model_id"])
-            args = dict(local_request_id=str(i))
+            args = dict(local_request_id=str(i), gacha_id=1, real_gacha_id=1, isUseItem=True, select_stepup=True)
             draw = self.post("request_stepup_gacha", **args)
             self.assertEqual(draw, self.post("request_stepup_gacha", **args))
         self.assertEqual(draw["gacha_result"]["chara_array"][0]["param"]["rarity_id"],
                          max(row["param"]["rarity_id"] for row in self.catalog.values()))
         self.assertEqual(self.post("request_boss_gacha", chara_id=73)["get_chara"]["char_id"], 73)
-        self.assertEqual(self.post("request_gacha_param")["friend_p"], 110)
+        self.assertEqual(self.post("request_gacha_param")["friend_p"], 140)
 
     def test_friend_gifts_and_support(self):
         self.post("request_request_friend", tgt_id=2)

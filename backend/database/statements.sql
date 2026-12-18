@@ -422,6 +422,12 @@ CREATE TABLE IF NOT EXISTS activity_progress (
 -- name: activity_value
 SELECT value FROM activity_progress WHERE user_id = ? AND metric = ?
 
+-- name: activity_item_count
+SELECT num FROM player_items WHERE user_id=?1 AND item_id=?2 AND use_item_id=?2
+
+-- name: activity_rank
+SELECT 1 + COUNT(*) FROM activity_progress WHERE metric=? AND value>?
+
 -- name: activity_put
 INSERT INTO activity_progress VALUES (?, ?, ?)
 ON CONFLICT(user_id, metric) DO UPDATE SET value=excluded.value
@@ -465,6 +471,9 @@ SELECT receipt, mode, sale, quantity, sub FROM local_orders WHERE user_id=? AND 
 -- name: activity_retry
 SELECT receipt, mode, sale, quantity, sub FROM local_orders
 WHERE user_id=? AND request_key IS NULL AND mode=? AND sale=? AND quantity=? AND sub=? AND created>?
+AND (mode='item' OR NOT EXISTS (
+    SELECT 1 FROM gacha_draws g WHERE g.user_id=local_orders.user_id
+    AND g.request_id='bill:' || local_orders.receipt))
 ORDER BY created DESC LIMIT 1
 
 -- name: activity_record

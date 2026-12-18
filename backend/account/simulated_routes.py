@@ -83,8 +83,8 @@ def dispatch(handler, payload):
             group = payload.get("gacha_id", None if action == "campaign_gacha" else 1)
             if type(group) is not int or not 0 <= group < 2**31:
                 raise ValueError("invalid campaign")
-            if action == "stepup_gacha" and group != 1:
-                raise LookupError("unknown stepup")
+            if action == "stepup_gacha":
+                gacha.validate_stepup(payload, use_item=True)
             target = payload.get("chara_id") if action == "boss_gacha" else None
             if action == "boss_gacha" and type(target) is not int:
                 raise ValueError("invalid boss")
@@ -94,6 +94,8 @@ def dispatch(handler, payload):
             units = gacha.draw(db, user, 1, request_id, catalog=catalog, random_pool=True,
                                mode=action.removesuffix("_gacha"), target=target)
             return gacha.response(action.removesuffix("_gacha"), units)
+    except gacha.MissingTicket:
+        return _unavailable(handler, action, 2002)
     except raids.RaidError as error:
         return _unavailable(handler, action, error.code)
     except (LookupError, OverflowError, gacha.RequestConflict, recovery.RecoveryConflict):

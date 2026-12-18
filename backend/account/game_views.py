@@ -54,7 +54,8 @@ def stepup(tx, user, catalog):
              for key in pool]
     items.extend([""] * (5 - len(items)))
     step = tx.value(user, "stepup") % 3 + 1
-    return [dict(num=1, title="演習召喚", txt="友情ポイント10・3回目は最高レア", defCost=10,
+    return [dict(num=tx.item_count(user, gacha.STEPUP_TICKET), title="演習召喚",
+                 txt="レア召喚券1枚または模擬決済・3回目は最高レア", defCost=10,
                  nowCost=10, campaignTimer=0, pictureName="", start_date=1, end_date=event_boards.END,
                  step=step, stepMax=step == 3, nextStepMax=step == 2, select_stepup=True,
                  gacha_id=1, real_gacha_id=1, chara_model_id=featured["model_id"], price=10,
@@ -92,7 +93,8 @@ def handle(db, user, action, data, catalog, enabled):
         if action == "mission":
             return missions.sheet(tx, user)
         if action == "gacha_param":
-            view.update(friend_p=tx.value(user, "friend"), campaign=dict(active=enabled,
+            view.update(friend_p=tx.value(user, "friend"), syousyu=tx.item_count(user, 3),
+                        daisyousyu=tx.item_count(user, 4), campaign=dict(active=enabled,
                         txt="演習召喚・3回目は最高レア" if enabled else "休止中"))
             view["cost"].update(spDef=10, spNow=10, tenDef=100, tenNow=100,
                                 firstSp=not tx.value(user, "stepup"))

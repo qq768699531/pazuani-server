@@ -18,6 +18,14 @@ class Activities(Friends, CommanderTransaction):
             self._connection.executemany(_sql("battle_save"),
                                          ((user, slot, *row) for row in structured_values.flatten(data)))
 
+    def item_count(self, user, item):
+        row = self._connection.execute(_sql("activity_item_count"), (user, item)).fetchone()
+        return row[0] if row else 0
+
+    def rank(self, user, metric):
+        score = self.value(user, metric)
+        return self._connection.execute(_sql("activity_rank"), (metric, score)).fetchone()[0] if score else 0
+
     def consume(self, user, item, count):
         row = self._connection.execute(_sql("consume_recovery_item"), (count, user, item)).fetchone()
         if not row:

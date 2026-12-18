@@ -200,7 +200,6 @@ def dispatch(self, payload):
             data = {"chara_array": characters, "first_flag": [int(c.get("is_first", False)) for c in characters],
                     "getItemParam": None, "getItemNum": 0, "daruma_type": None,
                     "contents_array": None}
-        logging.warning("Gacha uses synthetic test rules")
     elif self.path == service.EQUIP_SAVE_PATH:
         user_id = service.parse_user_id(payload)
         character_id = database.player.supported_character(self.server.db, user_id)

@@ -9,6 +9,19 @@ import numeric_rules
 from domain.gacha import RequestConflict, allocate_serials, validate_draw
 
 MAX_INVENTORY = character_inventory.MAX_INT
+STEPUP_TICKET = 3  # Local pool accepts UserItemType.RARE_GACHA.
+
+
+class MissingTicket(LookupError):
+    pass
+
+
+def validate_stepup(data, *, use_item):
+    for field in ("gacha_id", "real_gacha_id"):
+        if type(data.get(field)) is not int or data[field] != 1:
+            raise LookupError("unknown step-up pool")
+    if data.get("isUseItem", use_item) is not use_item or data.get("select_stepup", True) is not True:
+        raise LookupError("inconsistent step-up request")
 
 
 def initialize(db):
@@ -134,23 +147,31 @@ def draw(db, user_id, count, request_id=None, *, catalog=None, random_pool=False
             if original["char_id"] != char_id or original["serial_no"] != source[0]:
                 raise ValueError("inconsistent character instance")
 
-        pool = stepup_pool(catalog) if mode == "stepup" else pool_ids(catalog) if random_pool else []
+        pool = pool_ids(catalog) if random_pool else []
+        if mode == "stepup":
+            pool = stepup_pool(catalog)
         if random_pool and not pool:
             raise LookupError("empty character pool")
         if mode in ("stepup", "boss"):
             progress = transaction.progress
-            balance = progress.value(user_id, "friend")
-            cost = 0 if receipt else (10 if mode == "stepup" else 30)
-            if balance < cost or not pool or count != 1:
+            if not pool or count != 1:
                 raise LookupError("draw unavailable")
-            progress.put(user_id, "friend", balance-cost)
             if mode == "boss":
                 if target not in pool:
                     raise LookupError("unavailable target")
+                if not receipt:
+                    balance = progress.value(user_id, "friend")
+                    if balance < 30:
+                        raise LookupError("insufficient friend points")
+                    progress.put(user_id, "friend", balance-30)
                 pool = [target]
-            elif progress.add(user_id, "stepup", 1) % 3 == 0:
-                best = max(catalog[k]["param"]["rarity_id"] for k in pool)
-                pool = [k for k in pool if catalog[k]["param"]["rarity_id"] == best]
+            else:
+                if not receipt and (not progress.item_count(user_id, STEPUP_TICKET)
+                                    or progress.consume(user_id, STEPUP_TICKET, 1) != STEPUP_TICKET):
+                    raise MissingTicket("no step-up ticket")
+                if progress.add(user_id, "stepup", 1) % 3 == 0:
+                    best = max(catalog[k]["param"]["rarity_id"] for k in pool)
+                    pool = [k for k in pool if catalog[k]["param"]["rarity_id"] == best]
         if mode == "campaign" and not receipt:
             # Local campaign box is sampled without replacement until reset.
             progress = transaction.progress

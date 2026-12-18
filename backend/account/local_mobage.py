@@ -43,6 +43,8 @@ def _grant(tx, user, sale, quantity, sub):
 
 def create(db, user, action, data, catalog):
     mode = action.removeprefix("create_bill_")
+    if mode == "stepup_gacha":
+        gacha.validate_stepup(data, use_item=False)
     sale = data.get("sale_id") if mode == "item" else data.get("gacha_id", 1)
     quantity = data.get("quantity") if mode == "item" else data.get("num", 1)
     sub = data.get("sub_id", -1) if mode == "item" else data.get("chara_id", -1)
