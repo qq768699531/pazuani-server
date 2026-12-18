@@ -1,8 +1,9 @@
-"""v63000 friend views. Local accounts have no login history or helper cooldown."""
+"""Friend views and daily helper usage from saved activity."""
 
 import character_inventory
 import commander_state
 import database.friends
+import database.activities
 import numeric_rules
 import preferences
 import server_clock
@@ -33,7 +34,7 @@ def _summary(tx, user, rules):
         return min(growth["cap"], growth["base"] + growth["per_level"] * (level - 1))
 
     return {"friend_id": tx.public_id(user), "name": _name(tx, user), "lv": level,
-            "last_login": 0, "pl_maxcost": limit("max_team_cost"),
+            "last_login": tx.value(user, "login.last"), "pl_maxcost": limit("max_team_cost"),
             "num_friend": len(tx.friends(user)), "max_friend": limit("max_friends")}
 
 
@@ -51,8 +52,12 @@ def handle(db, user, action, payload, catalog):
         with database.friends.transaction(db) as tx:
             return {"user_id": tx.public_id(user)}
     rules = numeric_rules.load_commander_progression(db)
-    with database.friends.transaction(db) as tx:
+    with database.activities.transaction(db) as tx:
         linked = tx.friends(user)
+        now = server_clock.unix_seconds()
+        day, elapsed = divmod(now, 86400)
+        used = [number for number in map(tx.public_id, linked)
+                if tx.value(user, f"help.{number}", -1) == day]
         if action in ("stock_friend", "battle_friend_list", "friend_pending"):
             if action == "friend_pending":
                 keys = tx.outgoing(user)
@@ -70,6 +75,9 @@ def handle(db, user, action, payload, catalog):
             if not other or (other == user and action != "teaminfo"):
                 raise LookupError("friend unavailable")
             summary = _summary(tx, other, rules)
+            if action == "teaminfo":
+                metric = f"raid_points.{now // 604800}"
+                score, rank = tx.value(other, metric), tx.rank(other, metric)
             full = summary["num_friend"] >= summary["max_friend"]
             if action in ("approval_friend", "request_friend", "delete_friend", "friend_pending_delete"):
                 if action in ("delete_friend", "friend_pending_delete"):
@@ -89,10 +97,10 @@ def handle(db, user, action, payload, catalog):
         if not party:
             raise LookupError("missing leader")
         if action == "teaminfo":
-            return {"user_id": row["friend_id"], "name": row["name"], "rank": 0,
-                    "point": 0, "equip_array": party, "noEntry": False, "failure": False}
+            return {"user_id": row["friend_id"], "name": row["name"], "rank": rank,
+                    "point": score, "equip_array": party, "noEntry": False, "failure": False}
         if action == "check_friend":
-            return {"lv": row["lv"], "last_login": 0, "equip": party[0], "name": row["name"],
+            return {"lv": row["lv"], "last_login": row["last_login"], "equip": party[0], "name": row["name"],
                     "full": full, "friend_num": row["num_friend"], "friend_max": row["max_friend"]}
         if action == "friend_pending":
             pending.append({**{k: row[k] for k in ("friend_id", "name", "lv", "last_login")},
@@ -105,6 +113,8 @@ def handle(db, user, action, payload, catalog):
     if action == "friend_pending":
         return {"pending_list": pending}
     if action == "battle_friend_list":
-        return {"drawList": [{"param": row, "point": 10, "use_timer": 0,
-                              "wanderer": False, "useCount": 0} for row in friends]}
-    return {"friends": friends, "friend_req": requests, "friendUseList": []}
+        return {"drawList": [{"param": row, "point": 0 if busy else 10,
+                              "use_timer": 86400-elapsed if busy else 0,
+                              "wanderer": False, "useCount": int(busy)}
+                             for row in friends for busy in [row["friend_id"] in used]]}
+    return {"friends": friends, "friend_req": requests, "friendUseList": used}

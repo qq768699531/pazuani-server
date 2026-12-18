@@ -35,6 +35,9 @@ def update_character_settings(path, user_id, character_id, auto_sell, auto_awake
         return True
 
 class CharacterInventoryTransaction(InventoryTransaction, RecoveryTransaction):
+    def training_state(self, user):
+        return self._connection.execute(_sql("training_state"), (user,)).fetchone() or (None, 0)
+
     def in_storage(self, user_id, character_id, serial_no):
         return self._connection.execute(_sql("in_storage"), (user_id, character_id, serial_no)).fetchone() is not None
 

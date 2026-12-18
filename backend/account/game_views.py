@@ -34,7 +34,7 @@ def _social(tx, user, action, data):
         raise LookupError("unknown helper")
     before = tx.value(user, "friend")
     limit = shop_limits.FRIEND_POINT_LIMIT
-    if tx.value(user, f"help.{target}") != day:
+    if tx.value(user, f"help.{target}", -1) != day:
         tx.put(user, f"help.{target}", day)
         tx.add(user, "friend", 10, limit)
         tx.add(user, "helpers", 1)
@@ -56,7 +56,7 @@ def stepup(tx, user, catalog):
     step = tx.value(user, "stepup") % 3 + 1
     return [dict(num=tx.item_count(user, gacha.STEPUP_TICKET), title="演習召喚",
                  txt="レア召喚券1枚または模擬決済・3回目は最高レア", defCost=10,
-                 nowCost=10, campaignTimer=0, pictureName="", start_date=1, end_date=event_boards.END,
+                 nowCost=10, campaignTimer=0, pictureName="", start_date=1, end_date=server_clock.week_end(),
                  step=step, stepMax=step == 3, nextStepMax=step == 2, select_stepup=True,
                  gacha_id=1, real_gacha_id=1, chara_model_id=featured["model_id"], price=10,
                  numRare=int(step == 3), doubleBonus=0, items=items, dataTableId=1,

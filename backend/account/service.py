@@ -16,6 +16,9 @@ import tutorial_catalog
 import database
 import database.core
 import database.player
+import database.activities
+import server_clock
+import wallet
 import wire_protocol
 import simulated_catalog
 import tutorial_fixture
@@ -421,14 +424,40 @@ def login_bonus(db, payload):
         raise ValueError("invalid test request")
     if database.player.supported_character(db, user_id) is None:
         return None
-    # 本地暂不发放奖励；模式 0 不触发奖励动画，模式 1 返回空白查看页。
-    return {
-        "usedSheetNo": -1 if mode == 0 else 0,
-        "iconList": [], "iconNum": [],
-        "countLogin": 0, "countLoginTotal": 0,
-        "getItemLogin": None, "getItemTotalLogin": None,
-        "nextDaySec": 86400,
-    }
+    amounts = [100, 150, 200, 250, 300, 500]
+    with database.activities.transaction(db) as tx:
+        now = server_clock.unix_seconds()
+        day, elapsed = divmod(now, 86400)
+        if mode == 0:
+            tx.put(user_id, "login.last", now)
+        total = tx.value(user_id, "login.total")
+        claim = mode == 0 and tx.value(user_id, "login.day", -1) < day
+        reward = None
+        if claim:
+            amount = amounts[total % len(amounts)]
+            wallet.change(tx, user_id, money=amount)
+            tx.put(user_id, "login.day", day)
+            total = tx.add(user_id, "login.total", 1)
+            reward = dict(itemType=9, itemIconNo=0, itemGetNum=amount,
+                          commonVar00=0, szItemName="両")
+        return dict(usedSheetNo=0 if mode or claim else -1,
+                    iconList=[0] * len(amounts), iconNum=amounts,
+                    countLogin=(total-1) % len(amounts)+1 if total else 0,
+                    countLoginTotal=total, getItemLogin=reward,
+                    getItemTotalLogin=None, nextDaySec=86400-elapsed)
+
+
+def welcome_gifts(db, user):
+    gifts = []
+    with database.activities.transaction(db) as tx:
+        if not tx.value(user, "welcome"):
+            balance = wallet.change(tx, user, money=500)
+            tx.put(user, "welcome", 1)
+            gifts.append(dict(title="開始記念", msg="500両を獲得しました", money=500,
+                              moneyNow=balance["money"], friendpoints=0,
+                              friendpointsNow=tx.value(user, "friend"), anitama=0))
+    return dict(allGiftList=gifts, inviteGiftList=[], mobaFriendGiftList=[],
+                startPlayGiftList=[], comebackGiftList=[], preEntry=False)
 
 
 def mail_count(db, payload):

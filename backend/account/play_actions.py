@@ -1,5 +1,7 @@
 """Local account and collection actions backed by server-owned inventory."""
 import json
+import battles
+import character_synthesis
 import uuid
 
 import character_inventory
@@ -209,7 +211,7 @@ def handle(db, user, action, data, catalog):
         if action == "CharaParameter":
             return catalog[number(data, "em_id")]["param"]
         if action == "syn_cam":
-            return dict(enableFlag=False, rate=1.0, last_second=0)
+            return character_synthesis.campaign(tx, user)
         if action == "explorer_event_start":
             if number(data, "area_id") != 1:
                 raise LookupError("unknown area")
@@ -222,6 +224,8 @@ def handle(db, user, action, data, catalog):
         if action == "survival_stage":
             return dict(em_difficulty=1, em_stage_num=1, em_stage_no=[1])
         if action == "survival_reward":
-            return dict(em_id=1, em_data=[dict(em_times=1, em_stage_num=1, em_item_type=9,
-                                             em_id=0, em_level=0, em_awake=0, em_num=50, em_name="50両")])
+            wins = tx.value(user, "survival.wins")
+            money = battles.prize(battles.difficulty(wins))
+            return dict(em_id=1, em_data=[dict(em_times=wins+1, em_stage_num=1, em_item_type=9,
+                                             em_id=0, em_level=0, em_awake=0, em_num=money, em_name=f"{money}両")])
         raise LookupError("unknown action")

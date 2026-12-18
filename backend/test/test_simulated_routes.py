@@ -193,12 +193,41 @@ class SimulationTests(unittest.TestCase):
         self.post("request_stock_sell", chara_list=rows, expected=400)
         self.assertEqual(character_inventory.count(self.db, "1")["num"], 11)
 
+    def test_daily_and_welcome_rewards(self):
+        before = wallet.balance(self.db, "1")["money"]
+        def login(mode=0):
+            return self.post("request_loginbonus_itemget", rmode=mode)
+        with mock.patch("server_clock.unix_seconds", return_value=86399):
+            self.assertIsNone(login(1)["getItemLogin"])
+            self.assertEqual(login()["getItemLogin"]["itemGetNum"], 100)
+            self.assertEqual(login()["usedSheetNo"], -1)
+            self.assertEqual(login(1)["nextDaySec"], 1)
+        with mock.patch("server_clock.unix_seconds", return_value=86400):
+            self.assertEqual(login()["countLoginTotal"], 2)
+        self.assertEqual(self.post("request_gift_param_list")["allGiftList"][0]["money"], 500)
+        self.assertFalse(self.post("request_gift_param_list")["allGiftList"])
+        self.assertEqual(wallet.balance(self.db, "1")["money"], before+750)
+
+    def test_progress_unlocks_boost_and_campaign(self):
+        database.player.mark_tutorial_complete(self.db, "1")
+        self.assertFalse(self.post("request_chara_boost_data")["boost_list"])
+        with mock.patch("training.random.random", return_value=1):
+            for i in range(3):
+                self.post("request_battleSeq", area_id=1)
+                self.post("request_battle_clr", btlclr_json='{"area_id":1}')
+        with mock.patch("server_clock.unix_seconds", return_value=604799):
+            self.assertEqual(self.post("request_chara_boost_data")["boost_list"][0]["chara_id"], 41)
+            self.assertEqual(self.post("request_syn_cam")["rate"], 1.5)
+        with mock.patch("server_clock.unix_seconds", return_value=604800):
+            self.assertEqual(self.post("request_syn_cam")["rate"], 1.0)
+
     def test_enemy_preview_retry_and_actual_grant(self):
         database.player.mark_tutorial_complete(self.db, "1")
         previous = 41
         for roll in (0.01, 0.99):
             preview = self.post("request_mypage_battle_start", area_id=1)["area_param"]
             char = preview["battle_array"][0]["target_id"]
+            self.assertEqual(preview["area_ryo"], 50 if roll < .3 else 55)
             self.assertNotEqual(char, previous)
             previous = char
             with mock.patch("training.random.random", return_value=roll) as rng:
@@ -210,6 +239,10 @@ class SimulationTests(unittest.TestCase):
             self.assertEqual(slot["param"]["model_id"] + 1, self.catalog[char]["model_id"])
             clear = self.post("request_battle_clr", btlclr_json='{"area_id":1,"chara_id":41}')
             self.assertEqual([u["char_id"] for u in clear["chara_array"]], [char] if roll < .3 else [])
+            self.assertEqual(clear["get_money"], preview["area_ryo"])
+            for row in seq["block_y"]:
+                colors = row["block_x"]
+                self.assertFalse(any(a == b == c for a,b,c in zip(colors, colors[1:], colors[2:])))
             if clear["chara_array"]:
                 self.assertIn(clear["chara_array"][0], self.post("request_stock")["stock_array"])
                 self.assertEqual(clear["first_flag"], [1])
@@ -374,6 +407,8 @@ class SimulationTests(unittest.TestCase):
         self.post("request_approval_friend", "2", tgt_id=1)
         for delta in (10, 0):
             self.assertEqual(self.post("request_support_bonus", tgtId=2, point=500)["friend_p_add"], delta)
+        self.assertEqual(self.post("request_stock_friend")["friendUseList"], [2])
+        self.assertEqual(self.post("request_battle_friend_list")["drawList"][0]["useCount"], 1)
         old = wallet.balance(self.db, "2")["money"]
         for mode, field in (("quest", "send_user_id"), ("sugoroku", "friend_id")):
             for _ in range(2):
@@ -386,6 +421,13 @@ class SimulationTests(unittest.TestCase):
             self.post(action, "2", uid_list=[uid])
             self.post(action, "2", uid_list=[uid], expected=mock.ANY)
         self.assertEqual(wallet.balance(self.db, "2")["money"], old + 40)
+
+    def test_coin_square_only_credits_once(self):
+        before = wallet.balance(self.db, "1")["money"]
+        self.post("request_use_bp_sugoroku")
+        self.post("request_sugoroku_user_update", pos_id=2)
+        self.post("request_sugoroku_user_update", pos_id=2, expected=2501)
+        self.assertEqual(wallet.balance(self.db, "1")["money"], before+20)
 
     def test_boards(self):
         old = wallet.balance(self.db, "1")["money"]
@@ -445,7 +487,10 @@ class SimulationTests(unittest.TestCase):
         win = self.post("request_bigboss_result", damage=2**50, medal_boost_rate=1)
         self.assertEqual(win["resultType"], 1)
         self.assertEqual(win["bossParam"]["hp"], 0)
-        self.assertEqual(self.post("request_bigboss_top")["point"], 60)
+        top = self.post("request_bigboss_top")
+        self.assertEqual((top["point"], top["next_point"], top["rank"]), (60, 100, 1))
+        self.assertEqual(win["ryo"], 200)
+        self.assertEqual(self.post("request_bigboss_result", damage=2**50, medal_boost_rate=1), win)
         self.post("request_bigboss_ready", **target, expected=2008)
         rows = self.post("request_bigboss_history", **target, page_no=1)["historys"]
         self.assertEqual((rows[0]["attackNum"], rows[0]["attackTotalValue"]), (2, 500))
@@ -561,8 +606,10 @@ class SimulationTests(unittest.TestCase):
         draws = [self.post("request_campaign_gacha", gacha_id=1)["chara_array"][0]["char_id"]
                  for _ in range(3)]
         self.assertEqual(set(draws), set(self.catalog))
+        self.assertEqual(self.post("request_gacha_param2")["box"]["numRemain"], 0)
         self.post("request_campaign_gacha", gacha_id=1, expected=400)
         self.assertEqual(self.post("request_box_gacha_reset", vc="63000")["numRemain_"], 3)
+        self.assertEqual(self.post("request_gacha_param2")["box"]["numRemain"], 3)
 
     def test_known_routes_and_inactive_modes(self):
         self.assertEqual(len(service.REQUEST_PATHS), 189)

@@ -6,7 +6,7 @@ import recovery
 import server_clock
 import wallet
 
-END = 2147483647
+COINS = {2: 20, 4: 40, 6: 60}
 GIFT = 20
 SIZE = 8
 
@@ -116,7 +116,7 @@ def _quest(tx, user, action, data, view, leader):
                     param3=0, param4=0, param5=0, name=name, icon_id=0, uid=pos+1)
                for pos, kind, name in [(0, 40, "出発"), (1, 41, "案内"), (2, 7, "木の扉")]
                if kind != 7 or not opened]
-    view.update(_box(tx, user, "quest"), quest_id=1, map_id=1, end_time=END,
+    view.update(_box(tx, user, "quest"), quest_id=1, map_id=1, end_time=server_clock.week_end(),
                 quest_player=player, quest_map_obj=objects, is_outside_period=False,
                 quest_map_mass=[dict(mass_type=i, image_no=i, move_flag=1, damage_value=0,
                                      ene_encount_rate=0, ene_encount_table_id=0) for i in range(10)],
@@ -141,16 +141,20 @@ def _dice(tx, user, action, data, view, leader):
         tx.put(user, "dice", 0)
         tx.put(user, "pos", new)
         tx.add(user, "moves", 1)
+        if new in COINS:
+            wallet.change(tx, user, money=COINS[new])
         if goal:
             laps = tx.add(user, "laps", 1)
             wallet.change(tx, user, money=100)
         return dict(lap_num=laps, is_goal_reward=goal, goal_reward_name="100両" if goal else "")
     player = _player(tx, user, leader)
     player.update(pos_id=pos, dice_throw_flag=bool(ready), lap_num=laps, move_cnt=moves)
-    path = [dict(index=i, pos_id=i, mass_id=int(i == 0), effect_id=0, effect_param1=0,
+    path = [dict(index=i, pos_id=i, mass_id=4 if i in COINS else int(i == 0),
+                 effect_id=4 if i in COINS else 0, effect_param1=COINS.get(i, 0),
                  effect_param2=0, effect_param3=0, effect_param4=0, effect_param5=0,
-                 item_num=0, icon_id=0, item_name="", item_txt="") for i in range(SIZE)]
-    view.update(_box(tx, user, "sugoroku"), sugoroku_id=1, end_time=END, area_id=[1],
+                 item_num=COINS.get(i, 0), icon_id=0, item_name="両" if i in COINS else "",
+                 item_txt="") for i in range(SIZE)]
+    view.update(_box(tx, user, "sugoroku"), sugoroku_id=1, end_time=server_clock.week_end(), area_id=[1],
                 dice_no_table=list(range(1, 7)), yoko_mass_max=SIZE, tate_mass_max=1,
                 map_move_rate_x=1.0, map_move_rate_y=1.0, sugoroku_player=player,
                 map_param=path, is_outside_period=False, goal_reward_name="100両")

@@ -22,8 +22,6 @@ import wallet
 ACTIONS = {"mypage_area", "mypage_battle_start", "battle_return_check", "battleSeq", "useStamina", "battle_clr"}
 AREA = 1
 COST = 1
-MONEY = 50
-XP = 10
 NAME = "演習場"
 # Local simulation only. Roll once when creating the battle sequence.
 DROP_RATE = 0.30
@@ -49,9 +47,11 @@ def _settle(tx, user, rules, resources, clears, catalog, key):
         draws = database.gacha.GachaTransaction(tx.definition_connection())
         units.append(gacha.grant_unit(draws, user, catalog, reward["char"]))
     missions.settle(tx, user)
-    wallet.change(tx, user, money=MONEY)
+    level_no = battles.difficulty(clears)
+    money, xp = battles.prize(level_no), 9 + level_no
+    wallet.change(tx, user, money=money)
     old = commander_state.position(tx, user, rules)
-    current = commander_state.award_in_transaction(tx, user, XP, rules, resources)
+    current = commander_state.award_in_transaction(tx, user, xp, rules, resources)
     policy = commander_state.recovery_rules(current.level, resources)
     state = recovery.update_in_transaction(tx, user, policy)
     if not state:
@@ -66,8 +66,8 @@ def _settle(tx, user, rules, resources, clears, catalog, key):
         levels.append(level)
     return {"clr_num": clears + 1, "lv_param": levels, "chara_array": units, "evo_item_array": [],
             "first_flag": [int(u["is_first"]) for u in units], "stage_clr_bonus": None,
-            "survivla_get_item": [], "get_money": MONEY,
-            "get_exp": XP, "now_stamina": state["stamina"], "now_bp": state["bp"],
+            "survivla_get_item": [], "get_money": money,
+            "get_exp": xp, "now_stamina": state["stamina"], "now_bp": state["bp"],
             "get_item_array": [], "grace_array": [], "puzzle_mission_rewward": {"exp_rate": 1, "money_rate": 1}}
 
 
@@ -108,9 +108,10 @@ def handle(db, user, action, payload, catalog):
         raise ValueError("invalid training area")
     with database.activities.transaction(db) as tx:
         key, clears = tx.training_state(user)
+        difficulty = battles.difficulty(clears)
         if action == "mypage_battle_start":
             enemy = battles.enemy(tx, user, "training", clears, catalog)
-            _, preview = battles.build(catalog, enemy, NAME, 1, 100, COST)
+            _, preview = battles.build(catalog, enemy, NAME, difficulty, 100*difficulty, COST)
             preview["area_bossgetrate"] = DROP_RATE
             return {"area_param": preview}
         definitions = tx.definition_connection()
@@ -145,7 +146,6 @@ def handle(db, user, action, payload, catalog):
             config = draws.config()
             reward = dict(key=key, char=enemy, drop=bool(config and total < config[3] and random.random() < DROP_RATE))
             tx.store(user, "training.reward", reward)
-        sequence, _ = battles.build(catalog, enemy, NAME, 1, 100, COST)
+        sequence, _ = battles.build(catalog, enemy, NAME, difficulty, 100*difficulty, COST, key=key)
         sequence["boss_get_info"].update(get_flag=reward["drop"], boss_param=catalog[enemy]["param"])
-        sequence["return_key"] = key
         return sequence

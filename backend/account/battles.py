@@ -89,12 +89,38 @@ def award(tx, user, money, xp):
     return dict(lv_param=levels, now_bp=state["bp"], now_stamina=state["stamina"])
 
 
-def build(catalog, char, name, level, hp, cost, rate=1.0):
+def difficulty(clears):
+    return min(100, clears + 1)
+
+
+def prize(level):
+    return 50 + 5 * (level - 1)
+
+
+def _board(key):
+    rng = random.Random(key)
+    rows = []
+    for y in range(5):
+        row = []
+        for x in range(6):
+            colors = set(range(6))
+            if x >= 2 and row[-1] == row[-2]:
+                colors.discard(row[-1])
+            if y >= 2 and rows[-1][x] == rows[-2][x]:
+                colors.discard(rows[-1][x])
+            row.append(rng.choice(sorted(colors)))
+        rows.append(row)
+    return [dict(block_x=row) for row in rows]
+
+
+def build(catalog, char, name, level, hp, cost, rate=1.0, key=None):
+    key = key or uuid.uuid4().hex
+    attack = 8 + 2 * level
     param = deepcopy(catalog[char]["param"])
     param.update(em_hpmini=hp, em_hpmax=hp, em_hpnow=hp, em_maxlv=max(level, param["em_maxlv"]),
-                 em_def=0, em_cnt=3, em_atmini=10, em_atmax=10, em_atrate=1.0, em_hprate=1.0)
+                 em_def=level-1, em_cnt=max(1, 3-level//30), em_atmini=attack, em_atmax=attack, em_atrate=1.0, em_hprate=1.0)
     seq = tutorial_fixture.build_tutorial_battle(char)["battleSeq"]
-    seq.update(return_key=uuid.uuid4().hex, atk_rate=rate)
+    seq.update(return_key=key, block_y=_board(key), atk_rate=rate)
     slot = seq["battle_sequence"][0]["slot_array"][0]
     slot.update(lv=level, param=param, em_startcnt=max(1, param["em_cnt"]), boss=True,
                 em_lvbalance=0, em_hpplus=0, em_atpuls=0, em_defpuls=0, skill_id0=0, skill_id1=0,
@@ -104,6 +130,6 @@ def build(catalog, char, name, level, hp, cost, rate=1.0):
                   game_time=60, target_id=char, break_num=0, bg_change=0, drop_drm=0.0, drop_item=0.0)
     area = dict(area_id=1, area_name=name, area_consumption=cost, area_getcharlvmini=1,
                 area_getcharlvmax=1, area_ryorate=1.0, area_bossgetrate=0.0, block_startid=0,
-                block_endid=0, battle_array=[battle], area_ryo=50, area_getleaderlvmini=1,
+                block_endid=0, battle_array=[battle], area_ryo=prize(level), area_getleaderlvmini=1,
                 area_getleaderlvmax=1, next_open=0, gacha_free=False, bgm_id=1, boss_bgm_id=1)
     return seq, area

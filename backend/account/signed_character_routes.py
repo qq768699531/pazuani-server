@@ -48,8 +48,10 @@ def dispatch(self, payload):
                 return RESPONDED
             if self.path == service.CHARACTER_PAGE_PATH:
                 synthesis_rules = character_synthesis.load_rules(self.server.db)
+                with database.activities.transaction(self.server.db) as tx:
+                    campaign = character_synthesis.campaign(tx, user_id)
                 data.update({
-                    "synCamData": {"enableFlag": False, "rate": 1.0, "last_second": 0},
+                    "synCamData": campaign,
                     "awakeRaccoonDog": synthesis_rules["awakening_materials"],
                     "ryo_cost_rate": 1.0,
                     "ryo_lv_rate": synthesis_rules["powerup_level_cost_rate"],

@@ -19,6 +19,7 @@ import restaurant
 import tutorial_fixture
 import wallet
 import service
+import server_clock
 from signed_result import RESPONDED, UNHANDLED
 
 
@@ -41,11 +42,7 @@ def dispatch(self, payload):
             self.error_reason = "save_missing_or_tutorial_state_unsupported"
             self.respond(409, {"error": "save unavailable"})
             return RESPONDED
-        # 本地暂未配置礼物，不推测原版发放规则。
-        data = {
-            "allGiftList": [], "inviteGiftList": [], "mobaFriendGiftList": [],
-            "startPlayGiftList": [], "comebackGiftList": [], "preEntry": False,
-        }
+        data = service.welcome_gifts(self.server.db, user_id)
     elif self.path == service.SUPPORT_NOTICE_PATH:
         user_id = service.parse_user_id(payload)
         if database.player.supported_character(self.server.db, user_id) is None:
@@ -97,8 +94,14 @@ def dispatch(self, payload):
             self.error_reason = "save_missing_or_tutorial_state_unsupported"
             self.respond(409, {"error": "save unavailable"})
             return RESPONDED
-        # 本地暂未配置主页待播放剧情；已播放记录不代表待播放库存。
-        data = {"advPartIdList": []}
+        db = self.server.db
+        selection = database.player.starter_selection(db, user_id)
+        tutorials = getattr(self.server, "tutorial_definitions", None) or {}
+        played = {key for key, _ in database.player.played_story_events(db, user_id)}
+        stories = tutorials.get(selection, {}).get("stories", [])
+        data = {"advPartIdList": sorted({r["adv_part_id"] for r in stories
+                                      if r["area_id"] == 0 and r["adv_part_id"] > 0
+                                      and r["adv_part_id"] not in played})}
     elif self.path in (service.RESTAURANT_HOME_PATH, service.RESTAURANT_EXIT_PATH):
         user_id = service.parse_user_id(payload)
         if self.path == service.RESTAURANT_HOME_PATH:
@@ -294,7 +297,21 @@ def dispatch(self, payload):
             else:
                 data = tutorial_fixture.build_tutorial_equip(character_id)
         elif self.path == service.CHARA_BOOST_PATH:
-            data = {"boost_list": []}
+            user = payload["user_id"]
+            with database.activities.transaction(self.server.db) as tx:
+                owned = sorted(set(tx.ownership(user)).intersection(self.server.character_catalog or {}))
+                clears = tx.training_state(user)[1]
+            boosts = []
+            if clears and owned:
+                end = server_clock.week_end()
+                featured = owned[(end // 604800) % len(owned)]
+                boosts.append(dict(chara_id=featured, start_date=end-604800, end_date=end,
+                                   atk_rate=1.2, normal_stage=True, bigboss_stage=True,
+                                   survival_stage=True, awake_stage=True, tough_enemy_stage=True,
+                                   sugoroku_dice=False, sugoroku_dice_weak=0, quest_move=False,
+                                   quest_encount=False, quest_boss_kill=False, quest_poison_damage=False,
+                                   quest_magma_damage=False, medal=False))
+            data = {"boost_list": boosts}
         elif self.path == service.CHARA_LEVEL_PATH:
             data = character_synthesis.level_data(self.server.character_catalog, self.server.db)
         else:

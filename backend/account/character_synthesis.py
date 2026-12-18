@@ -2,6 +2,7 @@
 
 import copy
 import struct
+import server_clock
 import character_inventory
 import database
 import database.character
@@ -10,6 +11,14 @@ import numeric_rules
 
 
 MAX_INT = 2 ** 31 - 1
+
+
+def campaign(tx, user):
+    # The last two days of each local event cycle, after three training clears.
+    now = server_clock.unix_seconds()
+    left = server_clock.week_end(now) - now
+    active = left <= 172800 and tx.training_state(user)[1] >= 3
+    return dict(enableFlag=active, rate=1.5 if active else 1.0, last_second=left if active else 0)
 
 
 def load_rules(path=None):
@@ -131,6 +140,8 @@ def synthesize(path, user_id, target_id, material_ids, mode):
             if target["lv"] >= maximum:
                 raise ValueError("character is at maximum level")
             gained = sum(_material_exp(material, target, rules) for material in materials)
+            if campaign(transaction, user_id)["enableFlag"]:
+                gained = gained * 3 // 2
             experience = numeric_rules.add_total_experience(target["exp"], gained)
             updated["exp"] = experience
             updated["lv"] = numeric_rules.character_level_for_total_experience(

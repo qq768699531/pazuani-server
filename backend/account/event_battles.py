@@ -52,7 +52,8 @@ def _start(tx, user, action, mode, data, catalog, char):
         raise LookupError("finish training")
     cost = 1
     rate = 1.0
-    hp = 500
+    level = battles.difficulty(tx.value(user, mode+".wins"))
+    hp = 500 * level
     if mode in ("tough", "awake"):
         cost = tx.value(user, mode+".reserved") or 1
         _reserve(tx, user, mode, cost)
@@ -63,7 +64,7 @@ def _start(tx, user, action, mode, data, catalog, char):
         battles.spend(tx, user, "stamina", cost)
     name = {"awake": "覚醒", "survival": "生き残り戦", "tough": "強敵",
             "quest": "探索", "sugoroku": "すごろく"}[mode]
-    seq, area = battles.build(catalog, char, name, 1, hp, cost, rate)
+    seq, area = battles.build(catalog, char, name, level, hp, cost, rate)
     if mode == "awake":
         response = dict(battleSeq=seq, areaParam=area, advPartId=0, afterBattleAdvPartId=0)
     else:
@@ -71,7 +72,7 @@ def _start(tx, user, action, mode, data, catalog, char):
         if mode in ("tough", "survival"):
             response.update(m_user_data=_course(tx, user, mode), m_advPartId=0, m_afterBattleAdvPartId=0)
     tx.store(user, "event", dict(mode=mode, action=action, settled=False, char=char,
-                                 key=seq["return_key"], response=response))
+                                 level=level, key=seq["return_key"], response=response))
     return response
 
 
@@ -79,16 +80,17 @@ def _finish(tx, user, run, damage=None, lost=False):
     mode = run["mode"]
     if run["settled"]:
         return run["clear"]
+    level = run.get("level", 1)
     win = not lost
     if mode == "tough":
         hp = tx.value(user, "tough.hp", 500)
         win = not lost and damage is not None and damage >= hp
-        tx.put(user, "tough.hp", 500 if win else hp - (damage or 0))
+        tx.put(user, "tough.hp", 500*battles.difficulty(level) if win else hp - (damage or 0))
     if mode in ("tough", "awake"):
         tx.put(user, mode+".reserved", 0)
     if win:
         tx.add(user, mode+".wins", 1)
-    money, xp = (50, 10) if win else (0, 0)
+    money, xp = (battles.prize(level), 9 + level) if win else (0, 0)
     status = battles.award(tx, user, money, xp)
     run.update(settled=True, won=win)
     run["clear"] = dict(status, clr_num=tx.value(user, mode+".wins"), chara_array=[], evo_item_array=[],
@@ -124,8 +126,9 @@ def handle(db, user, action, data, catalog):
             char = battles.enemy(tx, user, mode, tx.value(user, mode+".wins"), catalog)
             if action == "tough_enemy_ready":
                 param = catalog[char]["param"]
-                info = dict(m_name=param["em_name"], m_lv=1, m_modelID=param["model_id"],
-                            m_attributeID=param["em_attribute"], m_hp=tx.value(user, "tough.hp", 500), m_hpMax=500)
+                level = battles.difficulty(tx.value(user, "tough.wins"))
+                info = dict(m_name=param["em_name"], m_lv=level, m_modelID=param["model_id"],
+                            m_attributeID=param["em_attribute"], m_hp=tx.value(user, "tough.hp", 500), m_hpMax=500*level)
                 return dict(m_toughEnemyInfo=info, m_bpRates=[dict(m_point=k, m_atkRate=v)
                                                               for k, v in battles.RATES.items()])
             return _start(tx, user, action, mode, data, catalog, char)
@@ -161,8 +164,9 @@ def handle(db, user, action, data, catalog):
                 tx.store(user, "event", run)
             return run["search"]
         if action == "survival_area_clear":
+            money = run["clear"]["get_money"]
             return dict(m_get_reward=[dict(em_times=tx.value(user, "survival.wins"), em_stage_num=1,
-                                            em_item_type=9, em_id=0, em_level=0, em_awake=0, em_num=50, em_name="50両")])
+                                            em_item_type=9, em_id=0, em_level=0, em_awake=0, em_num=money, em_name=f"{money}両")] if money else [])
         if action == "awake_event_special_reward":
             param = catalog[run["char"]]["param"]
             current = dict(rarity=param["rarity_id"], name=param["em_name"])

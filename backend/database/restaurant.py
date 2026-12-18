@@ -1,12 +1,12 @@
 from contextlib import contextmanager
 from .core import _require_save, _sql, connect
-from .inventory import InventoryTransaction
+from .activities import Activities
 
 def initialize_restaurant(path):
     with connect(path) as connection:
         connection.executescript(_sql("initialize_restaurant_01"))
 
-class RestaurantTransaction(InventoryTransaction):
+class RestaurantTransaction(Activities):
     def state(self, user_id):
         return self._connection.execute(
             _sql("restauranttransaction_state_01"), (user_id,)

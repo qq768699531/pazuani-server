@@ -1,6 +1,7 @@
 """Persistent shared raid. Only the finder and invited local friends can join."""
 from copy import deepcopy
 import math
+from datetime import datetime, timezone
 
 import battles
 import database.activities
@@ -114,14 +115,16 @@ def result(tx, user, data, now):
     victory = actual > 0 and not boss["hp"]
     find = 10 if victory and owner == user else 0
     points = (actual+9)//10
-    before = tx.value(user, "raid_points")
+    metric = f"raid_points.{now // 604800}"
+    before = tx.value(user, metric)
     money, xp = (100, 20) if victory else (25, 5) if actual else (0, 0)
     if actual:
         hit = raid["hits"].setdefault(str(tx.public_id(user)), dict(count=0, damage=0, points=0))
         hit["count"] += 1
         hit["damage"] += actual
         hit["points"] += points + find
-        tx.add(user, "raid_points", points+find)
+        after = tx.add(user, metric, points+find)
+        money += 100 * (after // 50 - before // 50)
         tx.store(owner, "raid", raid)
     status = battles.award(tx, user, money, xp)
     result = dict(status, resultType=3 if boss["escaped"] else 1 if not boss["hp"] else 2,
@@ -161,12 +164,16 @@ def handle(db, user, action, data, catalog):
             if action == "bigboss_list":
                 start = max(0, page-1)*10
                 return dict(bossList=bosses[start:start+10], pageNo=page, pageNum=(len(bosses)+9)//10,
-                            bossNum=len(bosses), itemNum=0)
-            points = tx.value(user, "raid_points")
+                            bossNum=len(bosses), itemNum=tx.item_count(user, 10))
+            season = now // 604800
+            end = datetime.fromtimestamp(server_clock.week_end(now), timezone.utc)
+            metric = f"raid_points.{season}"
+            points = tx.value(user, metric)
             view = deepcopy(VIEWS[action])
-            view.update(num=len(bosses), rank=int(points > 0), point=points, noEntry=False, onSeason=True,
-                        e_month="01", e_day="19", e_hour="03", e_minute="14", next_txt="妖魔討伐",
-                        reward_name="100両", next_point=points+10, model_id=bosses[0]["modelID"],
+            view.update(num=len(bosses), rank=tx.rank(user, metric), point=points, noEntry=False, onSeason=True,
+                        e_month=end.strftime("%m"), e_day=end.strftime("%d"),
+                        e_hour=end.strftime("%H"), e_minute=end.strftime("%M"), next_txt="妖魔討伐",
+                        reward_name="100両", next_point=(points//50+1)*50, model_id=bosses[0]["modelID"],
                         remaining_num=len(bosses))
             return view
         if action == "bigboss_help":

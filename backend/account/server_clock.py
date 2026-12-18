@@ -20,3 +20,8 @@ def format_utc(value, format_string):
 
 def utc_iso_timestamp():
     return utc_now().isoformat(timespec="seconds")
+
+
+def week_end(now=None):
+    now = unix_seconds() if now is None else now
+    return (now // 604800 + 1) * 604800

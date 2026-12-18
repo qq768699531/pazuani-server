@@ -844,8 +844,7 @@ class WireProtocolTest(unittest.TestCase):
                                      ["equipData"]["equip_tbl_id"], 1)
                 self.assertEqual(request(service.GACHA_PARAM_PATH, inventory_user)[0], 503)
                 server.character_placeholder_defaults = True
-                with self.assertLogs(level="WARNING"):
-                    code, params = request(service.GACHA_PARAM_PATH, inventory_user)
+                code, params = request(service.GACHA_PARAM_PATH, inventory_user)
                 self.assertEqual(code, 200)
                 self.assertEqual((params["friend"]["nowCost"], params["friend"]["numExec"]), (0, 1))
                 self.assertEqual((params["gold"]["num"], params["gold"]["nowCost"]), (0, 1))
@@ -861,8 +860,7 @@ class WireProtocolTest(unittest.TestCase):
                 self.assertEqual(character_inventory.count(db, "inventory-test"), before)
                 self.assertEqual(request(service.FRIEND_GACHA_PATH,
                                          {**draw, "user_id": "missing"})[0], 409)
-                with self.assertLogs(level="WARNING"):
-                    code, result = request(service.FRIEND_GACHA_PATH, draw)
+                code, result = request(service.FRIEND_GACHA_PATH, draw)
                 self.assertEqual(code, 200)
                 self.assertEqual(result["first_flag"], [0])
                 self.assertEqual(result["chara_array"][0]["char_id"], 123)
@@ -1102,15 +1100,10 @@ class WireProtocolTest(unittest.TestCase):
                 self.assertEqual(request(service.ITEM_PARAM_PATH, item_param,
                                          {"Origin": "https://example.test"})[0], 403)
                 bonus = {**claim, "rmode": 0}
-                no_bonus = {
-                    "usedSheetNo": -1, "iconList": [], "iconNum": [],
-                    "countLogin": 0, "countLoginTotal": 0,
-                    "getItemLogin": None, "getItemTotalLogin": None, "nextDaySec": 86400,
-                }
-                self.assertEqual(request(service.LOGIN_BONUS_PATH, bonus), (200, no_bonus))
-                self.assertEqual(request(service.LOGIN_BONUS_PATH, bonus), (200, no_bonus))
-                self.assertEqual(request(service.LOGIN_BONUS_PATH, {**bonus, "rmode": 1}),
-                                 (200, {**no_bonus, "usedSheetNo": 0}))
+                first = request(service.LOGIN_BONUS_PATH, bonus)[1]
+                self.assertEqual(first["getItemLogin"]["itemGetNum"], 100)
+                self.assertEqual(request(service.LOGIN_BONUS_PATH, bonus)[1]["usedSheetNo"], -1)
+                self.assertEqual(request(service.LOGIN_BONUS_PATH, {**bonus, "rmode": 1})[1]["usedSheetNo"], 0)
                 self.assertEqual(request(service.LOGIN_BONUS_PATH,
                                          {**bonus, "user_id": "2"})[0], 409)
                 for invalid in (None, True, 2, -1):
@@ -1121,10 +1114,9 @@ class WireProtocolTest(unittest.TestCase):
                                          {"Origin": "https://example.test"})[0], 403)
                 self.assertEqual(request(service.USER_ITEM_PATH, claim),
                                  (200, {"user_items": []}))
-                gifts = {
-                    "allGiftList": [], "inviteGiftList": [], "mobaFriendGiftList": [],
-                    "startPlayGiftList": [], "comebackGiftList": [], "preEntry": False,
-                }
+                self.assertEqual(request(service.GIFT_PARAM_LIST_PATH, claim)[1]["allGiftList"][0]["money"], 500)
+                gifts = dict(allGiftList=[], inviteGiftList=[], mobaFriendGiftList=[],
+                             startPlayGiftList=[], comebackGiftList=[], preEntry=False)
                 self.assertEqual(request(service.GIFT_PARAM_LIST_PATH, claim), (200, gifts))
                 self.assertEqual(request(service.GIFT_PARAM_LIST_PATH, claim), (200, gifts))
                 self.assertEqual(request(service.GIFT_PARAM_LIST_PATH,

@@ -22,6 +22,9 @@ class RestaurantTests(unittest.TestCase):
         self.addCleanup(directory.cleanup)
         self.db = os.path.join(directory.name, "restaurant.sqlite")
         self.now = datetime(2026, 12, 13, 15, 59, 58, tzinfo=timezone.utc)
+        clock = mock.patch("server_clock.unix_seconds", return_value=int(self.now.timestamp()))
+        clock.start()
+        self.addCleanup(clock.stop)
         fixtures.create_saves(self.db, [("a", 1), ("b", 2)])
         wallet.initialize(self.db)
         restaurant.initialize(self.db)
@@ -178,7 +181,7 @@ class RestaurantTests(unittest.TestCase):
                 )["manpuku_rate"], gain)
         self.assertEqual(self.resources("b"), other)
 
-    def test_fullness_cap_preserves_visit_fields_and_has_no_invented_rewards(self):
+    def test_fullness_cap_preserves_visits_and_grants_once(self):
         self.seed_food(money=100, anitama=3)
         restaurant.home(self.db, "a", True, now=self.now)
         restaurant.exit_restaurant(self.db, "a", now=self.now)
@@ -186,9 +189,9 @@ class RestaurantTests(unittest.TestCase):
         result = restaurant.give(self.db, "a", 4, allow_sample_defaults=True)
         self.assertEqual(result, {
             "manpuku_rate": 1.0, "osyokujiType": 4,
-            "reward": None,
+            "reward": dict(name="あに魂", num=1, icon_id=0, isAnitama=True),
         })
-        self.assertEqual(self.resources()[0], (100, 3))
+        self.assertEqual(self.resources()[0], (100, 4))
         self.assertEqual(dict(self.resources()[1])[54], 1)
         self.assertEqual(self.state("a"), (
             1.0, "2026-12-13 15:59:58", "2026-12-13 15:59:58", 1,
@@ -198,12 +201,24 @@ class RestaurantTests(unittest.TestCase):
             with self.subTest(meal=meal), self.assertRaises(LookupError):
                 restaurant.give(self.db, "a", meal, allow_sample_defaults=True)
         self.assertEqual(self.resources(), before)
-        self.assertFalse(restaurant.details(
+        self.assertTrue(restaurant.details(
             self.db, "a", self.catalog, allow_sample_defaults=True,
         )["is_reward_get"])
         self.assertEqual(restaurant.home(
             self.db, "a", True, now=self.now + timedelta(days=1),
-        )["manpuku_rate"], 1.0)
+        )["manpuku_rate"], 0.8)
+
+    def test_meal_decay_and_daily_reward(self):
+        self.seed_food(money=1000)
+        with mock.patch("server_clock.unix_seconds", return_value=86400):
+            for _ in range(10):
+                restaurant.give(self.db, "a", 0, allow_sample_defaults=True)
+        with mock.patch("server_clock.unix_seconds", return_value=172800):
+            for _ in range(2):
+                detail = restaurant.details(self.db, "a", self.catalog, allow_sample_defaults=True)
+                self.assertEqual(detail["manpuku_rate"], 0.8)
+            self.assertTrue(restaurant.give(self.db, "a", 4, allow_sample_defaults=True)["reward"])
+        self.assertEqual(self.resources()[0], (0, 2))
 
     def test_insufficient_resources_and_bad_inputs_do_not_mutate(self):
         self.seed_food(money=99, anitama=restaurant.MAX_INT, num=0)
@@ -254,7 +269,7 @@ class RestaurantTests(unittest.TestCase):
         for _ in range(10):
             result = restaurant.give(self.db, "a", 0, allow_sample_defaults=True)
         self.assertEqual(result["manpuku_rate"], 1.0)
-        self.assertEqual(self.resources()[0], (0, 0))
+        self.assertEqual(self.resources()[0], (0, 1))
         with database.inventory.inventory_transaction(self.db, write=True) as transaction:
             transaction.remove_wallet("a")
             transaction.commit()
@@ -277,8 +292,8 @@ class RestaurantTests(unittest.TestCase):
             results = list(executor.map(attempt, range(4)))
         successes = [result for result in results if result is not None]
         self.assertEqual(len(successes), 1)
-        self.assertIsNone(successes[0]["reward"])
-        self.assertEqual(self.resources()[0], (0, 0))
+        self.assertEqual(successes[0]["reward"]["num"], 1)
+        self.assertEqual(self.resources()[0], (0, 1))
         self.assertEqual(dict(self.resources()[1])[54], 2)
         self.assertEqual(self.state("a")[0], 1.0)
 
