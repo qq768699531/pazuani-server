@@ -2,6 +2,7 @@ import base64
 import copy
 import json
 import sqlite3
+import tempfile
 import unittest
 import uuid
 from concurrent.futures import ThreadPoolExecutor
@@ -140,11 +141,18 @@ class GachaTests(unittest.TestCase):
         self.assertEqual([call.args[2] for call in recorded.call_args_list], [None, None])
 
     def test_signed_handler_retries_without_opening_a_listener(self):
-        database.player.initialize_saves(self.db)
-        database.player.mark_tutorial_complete(self.db, "a")
+        from .test_character_definitions import definition, parse_rows
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        path = fixtures.two_databases(directory.name)
+        fixtures.create_saves(path, [("a", 7)])
+        inventory.initialize(path)
+        gacha.initialize(path)
+        inventory.initialize_starter_inventory(path, "a", self.starter)
+        database.player.mark_tutorial_complete(path, "a")
         config = (b"cipher", b"signature", 63000)
         handler = SimpleNamespace(
-            server=SimpleNamespace(db=self.db, original_config=config,
+            server=SimpleNamespace(db=path, original_config=config,
                                    character_inventory_enabled=True, character_placeholder_defaults=True),
             path=service.FRIEND_GACHA_PATH, signed_protocol_available=lambda: True,
             prepare_starter_inventory=lambda *_: True, respond=Mock(), original_response=Mock())
@@ -162,12 +170,16 @@ class GachaTests(unittest.TestCase):
             handler.headers["Content-Length"] = str(len(body))
             account_handler.AccountHandler.signed_protocol_post(handler)
 
+        request(payload)
+        handler.respond.assert_called_with(409, {"error": "local gacha unavailable"})
+        self.assertEqual(inventory.count(path, "a"), {"num": 1})
+        handler.server.character_catalog = parse_rows([definition(7, 42), definition(9, 77, 9)])
         with self.assertLogs(level="WARNING"):
             request(payload)
             first = handler.original_response.call_args.args[0]
             request(payload)
             self.assertEqual(handler.original_response.call_args.args[0], first)
-        self.assertEqual(inventory.count(self.db, "a"), {"num": 2})
+        self.assertEqual(inventory.count(path, "a"), {"num": 2})
         request({**payload, "num": 10})
         handler.respond.assert_called_with(409, {"error": "local request id conflict"})
         request({**payload, "local_request_id": None})

@@ -2,7 +2,6 @@
 import json
 import uuid
 
-import character_definitions
 import character_inventory
 import database.activities
 import database.character
@@ -32,14 +31,8 @@ def _array(data, key):
 
 
 def _grant(tx, user, catalog, char, level=1):
-    if char not in gacha.pool_ids(catalog):
-        raise LookupError("unknown character")
     draws = database.gacha.GachaTransaction(tx.definition_connection())
-    count, previous = draws.inventory_capacity(user, char)
-    serial = gacha.allocate_serials(count, previous if previous is not None else -1, 1, draws.config()[3])[0]
-    unit = character_definitions.stock_character(catalog, char, serial, db=tx.definition_connection())
-    unit.update(lv=level, is_first=previous is None)
-    draws.add_character(user, char, serial, character_inventory._encode_character(unit))
+    return gacha.grant_unit(draws, user, catalog, char, level=level)
 
 
 def _exchange(tx, user, action, data, catalog):
@@ -210,7 +203,7 @@ def handle(db, user, action, data, catalog):
             item, char = number(data, "itemNo"), number(data, "charId")
             if item not in (5, 6, 7) or tx.consume(user, item, 1) != item:
                 raise LookupError("invalid persuasion")
-            _grant(tx, user, catalog, char)
+            _grant(tx, user, catalog, char, number(data, "charLv", 1))
             return {"success": True}
         if action == "CharaParameter":
             return catalog[number(data, "em_id")]["param"]

@@ -19,7 +19,7 @@ const fields = computed(() => [
 </script>
 <template>
   <details>
-    <summary>{{ record.name || '定义缺失' }} · 角色 {{ record.char_id }} / 实例 {{ record.serial_no }} · 上限 {{ record.max_level ?? '未知' }}</summary>
+    <summary>{{ record.name || '定义缺失' }} · 武将 {{ record.char_id }} / 副本序号 {{ record.serial_no }} · UID {{ record.uid }} · 上限 {{ record.max_level ?? '未知' }}</summary>
     <EditableFields :record="record" :fields="fields" normalize-response
       :queue-key="`instance:${encodeURIComponent(userId)}:${record.char_id}:${record.serial_no}`"
       :endpoint="api.playerInstance"

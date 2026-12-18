@@ -150,8 +150,9 @@ def handle(db, user, action, data, catalog):
             if not own or not own["boss"]["hp"] or now >= own["boss"]["escapeTime"]:
                 if own:
                     tx.store(user, "raid_previous", own)
-                leader = friends._party(db, user, catalog)[0]
-                own = _new(tx, user, leader["char_id"], catalog, own["boss"]["lv"]+1 if own else 1, now)
+                level = own["boss"]["lv"]+1 if own else 1
+                char = battles.enemy(tx, user, "raid", level, catalog)
+                own = _new(tx, user, char, catalog, level, now)
             bosses = [_boss(own, now, True)]
             for friend in tx.friends(user):
                 other = tx.snapshot(friend, "raid")

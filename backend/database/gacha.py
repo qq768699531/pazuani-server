@@ -1,6 +1,6 @@
 from contextlib import contextmanager
 from .core import _require_save, _sql, _write_transaction, connect
-from .inventory import _add_character, _grace_capability, _starter_character, _read_character
+from .inventory import _add_character, _grace_capability, _starter_character, _read_character, normalize_character_uid
 from .paths import DatabasePaths
 from . import structured_values
 from .activities import Activities
@@ -43,6 +43,9 @@ class GachaTransaction:
             return None
         result = structured_values.unflatten(
             self._connection.execute(_sql("select_gacha_result_nodes"), (row[1],)).fetchall())
+        for unit in result:
+            if "uid" in unit or "costume_change_id" in unit:
+                normalize_character_uid(unit)
         return row[0], result
 
     def starter_character(self, user_id):
@@ -63,7 +66,6 @@ class GachaTransaction:
 
     def add_character(self, user_id, character_id, serial_no, data):
         _add_character(self._connection, user_id, character_id, serial_no, data)
-        self._connection.execute(_sql("remember_draw_serial"), (user_id, character_id, serial_no))
 
     def record_draw(self, user_id, request_id, count, result):
         _require_save(self._connection, user_id)

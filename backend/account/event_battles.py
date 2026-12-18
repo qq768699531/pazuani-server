@@ -1,7 +1,6 @@
 """One local course per event, using the distinct v63000 response envelopes."""
 import battles
 import database.activities
-import friends
 import wallet
 
 ACTIONS = frozenset("""awake_event_reward awake_event_special_reward awake_event_special_start awake_event_start use_bp_awake_event
@@ -122,7 +121,7 @@ def handle(db, user, action, data, catalog):
         if action in ("use_bp_awake_event", "tough_enemy_useBp"):
             return _reserve(tx, user, mode, data.get("useBp", 1))
         if action == "tough_enemy_ready" or "_event_start" in action or action == "awake_event_special_start":
-            char = friends._party(db, user, catalog)[0]["char_id"]
+            char = battles.enemy(tx, user, mode, tx.value(user, mode+".wins"), catalog)
             if action == "tough_enemy_ready":
                 param = catalog[char]["param"]
                 info = dict(m_name=param["em_name"], m_lv=1, m_modelID=param["model_id"],

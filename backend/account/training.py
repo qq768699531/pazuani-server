@@ -1,12 +1,15 @@
 """One replayable local training area. Client-reported loot is never applied."""
 
 import json
+import random
 import uuid
 
 import battles
 import commander_state
 import database.commander
 import database.activities
+import database.gacha
+import gacha
 import missions
 import event_battles
 import database.player
@@ -22,6 +25,8 @@ COST = 1
 MONEY = 50
 XP = 10
 NAME = "演習場"
+# Local simulation only. Roll once when creating the battle sequence.
+DROP_RATE = 0.30
 
 
 def stage(db, user):
@@ -35,8 +40,14 @@ def stage(db, user):
                                ("monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday")}}
 
 
-def _settle(tx, user, rules, resources, clears):
+def _settle(tx, user, rules, resources, clears, catalog, key):
     tx.clear_training(user)
+    reward = tx.snapshot(user, "training.reward")
+    tx.store(user, "training.reward", None)
+    units = []
+    if reward and reward["key"] == key and reward["drop"]:
+        draws = database.gacha.GachaTransaction(tx.definition_connection())
+        units.append(gacha.grant_unit(draws, user, catalog, reward["char"]))
     missions.settle(tx, user)
     wallet.change(tx, user, money=MONEY)
     old = commander_state.position(tx, user, rules)
@@ -53,8 +64,9 @@ def _settle(tx, user, rules, resources, clears):
             rule = rules[key]
             level[field] = min(rule["cap"], rule["base"] + rule["per_level"] * (current.level - 1))
         levels.append(level)
-    return {"clr_num": clears + 1, "lv_param": levels, "chara_array": [], "evo_item_array": [],
-            "first_flag": [], "stage_clr_bonus": None, "survivla_get_item": [], "get_money": MONEY,
+    return {"clr_num": clears + 1, "lv_param": levels, "chara_array": units, "evo_item_array": [],
+            "first_flag": [int(u["is_first"]) for u in units], "stage_clr_bonus": None,
+            "survivla_get_item": [], "get_money": MONEY,
             "get_exp": XP, "now_stamina": state["stamina"], "now_bp": state["bp"],
             "get_item_array": [], "grace_array": [], "puzzle_mission_rewward": {"exp_rate": 1, "money_rate": 1}}
 
@@ -94,13 +106,13 @@ def handle(db, user, action, payload, catalog):
         area = payload.get("area_id")
     if type(area) is not int or area != AREA or type(payload.get("cam_mode", False)) is not bool:
         raise ValueError("invalid training area")
-    if action == "mypage_battle_start":
-        return {"area_param": {"area_id": AREA, "area_name": NAME, "area_consumption": COST,
-                "area_ryo": MONEY, "area_ryorate": 1.0, "area_bossgetrate": 0.0,
-                "battle_array": [{"stage_id": AREA, "area_id": AREA, "battle_id": 1, "bg_id": 1,
-                                  "em_lv": 1, "em_nummini": 1, "em_nummax": 1}]}}
     with database.activities.transaction(db) as tx:
         key, clears = tx.training_state(user)
+        if action == "mypage_battle_start":
+            enemy = battles.enemy(tx, user, "training", clears, catalog)
+            _, preview = battles.build(catalog, enemy, NAME, 1, 100, COST)
+            preview["area_bossgetrate"] = DROP_RATE
+            return {"area_param": preview}
         definitions = tx.definition_connection()
         rules = numeric_rules.load_commander_progression(definitions)
         resources = numeric_rules.load_recovery_rules(definitions)
@@ -110,7 +122,7 @@ def handle(db, user, action, payload, catalog):
                 return event
             if payload.get("b_survival", 0) or payload.get("b_sugoroku", 0):
                 raise ValueError("wrong training mode")
-            return _settle(tx, user, rules, resources, clears)
+            return _settle(tx, user, rules, resources, clears, catalog, key)
         if action == "useStamina" and (type(payload.get("use_stamina")) is not int
                                        or payload["use_stamina"] != COST):
             raise ValueError("invalid stamina cost")
@@ -125,7 +137,15 @@ def handle(db, user, action, payload, catalog):
             tx.start_training(user, key)
         if action == "useStamina":
             return {}
-        enemy = database.player.supported_character(db, user)
+        enemy = battles.enemy(tx, user, "training", clears, catalog)
+        reward = tx.snapshot(user, "training.reward")
+        if not reward or reward["key"] != key:
+            draws = database.gacha.GachaTransaction(definitions)
+            total, _ = draws.inventory_capacity(user, enemy)
+            config = draws.config()
+            reward = dict(key=key, char=enemy, drop=bool(config and total < config[3] and random.random() < DROP_RATE))
+            tx.store(user, "training.reward", reward)
         sequence, _ = battles.build(catalog, enemy, NAME, 1, 100, COST)
+        sequence["boss_get_info"].update(get_flag=reward["drop"], boss_param=catalog[enemy]["param"])
         sequence["return_key"] = key
         return sequence

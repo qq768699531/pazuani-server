@@ -44,8 +44,9 @@ def dispatch(handler, payload):
     if action in INACTIVE:
         return _unavailable(handler, action)
     catalog = getattr(server, "character_catalog", None)
-    if "gacha" in action or action in ("evo_chara_id", "evo_compo", "exchange_anitama",
-                                        "exchange_anitama_execute", "stock_add", "boss_get_persuasion"):
+    if ("gacha" in action or action.startswith("bigboss_") or action in event_battles.ACTIONS
+            or action in training.ACTIONS or action in ("awake_event", "evo_chara_id", "evo_compo", "exchange_anitama",
+                                        "exchange_anitama_execute", "stock_add", "boss_get_persuasion")):
         catalog = gacha.draw_catalog(server)
     try:
         enabled = getattr(server, "character_inventory_enabled", False) and getattr(

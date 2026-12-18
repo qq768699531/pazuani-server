@@ -6,6 +6,7 @@ import math
 from pathlib import Path
 
 import character_inventory
+import gacha
 import character_definitions
 from database import definitions as definition_database
 import home_state
@@ -270,9 +271,12 @@ def tutorial_battle(db, payload, catalog=None):
     battle = tutorial_fixture.build_tutorial_battle(character_id)
     battle["friendChara"] = character
     slot = battle["battleSeq"]["battle_sequence"][0]["slot_array"][0]
-    slot["param"] = character["param"].copy()
+    candidates = sorted(key for key in gacha.pool_ids(catalog) if key != character_id)
+    enemy = candidates[character_id % len(candidates)] if candidates else character_id
+    slot["chara_id"] = enemy
+    slot["param"] = catalog[enemy]["param"].copy()
     slot["lv"] = character["lv"]
-    slot["em_startcnt"] = character["param"]["em_cnt"]
+    slot["em_startcnt"] = max(1, slot["param"]["em_cnt"])
     return battle
 
 

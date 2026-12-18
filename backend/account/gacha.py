@@ -5,6 +5,7 @@ import random
 import character_inventory
 import character_definitions
 import database.gacha
+import numeric_rules
 from domain.gacha import RequestConflict, allocate_serials, validate_draw
 
 MAX_INVENTORY = character_inventory.MAX_INT
@@ -58,6 +59,31 @@ def pool_ids(catalog):
             and "param" in row and "awake_param" in row]
 
 
+def grant_unit(transaction, user, catalog, char, *, level=None, capacity=None):
+    """Resolve a server-selected definition and persist one copy in the caller's transaction."""
+    row = (catalog or {}).get(char)
+    if not row or not row.get("collection_visible", True) or row.get("model_id", 0) <= 0:
+        raise LookupError("unavailable character")
+    total, previous = transaction.inventory_capacity(user, char)
+    if capacity is None:
+        config = transaction.config()
+        if config is None:
+            raise LookupError("inventory capacity unavailable")
+        capacity = config[3]
+    serial = allocate_serials(total, previous if previous is not None else -1, 1,
+                              min(MAX_INVENTORY, capacity))[0]
+    db = transaction.definition_connection()
+    unit = character_definitions.stock_character(catalog, char, serial, db=db)
+    if level is not None:
+        unit["exp"] = numeric_rules.character_cumulative_experience_for_level(
+            level, numeric_rules.load_character_progression(db), unit["param"]["em_maxlv"])
+        unit["lv"] = level
+    unit["is_first"] = previous is None
+    data = character_inventory._encode_character(unit)
+    transaction.add_character(user, char, serial, data)
+    return character_inventory.project_grace_capability(data, transaction.grace_capability(char))
+
+
 def draw(db, user_id, count, request_id=None, *, catalog=None, random_pool=False,
          mode="friend", target=None, receipt=None):
     """Draw from visible definitions when enabled, retaining starter-only fixture support."""
@@ -92,16 +118,15 @@ def draw(db, user_id, count, request_id=None, *, catalog=None, random_pool=False
         char_id = save[0]
         if not character_inventory._integer(char_id):
             raise ValueError("invalid starter character id")
-        source = transaction.first_owned_character(user_id, char_id)
-        if source is None:
-            raise LookupError("starter character not owned")
-        original = source[1]
-        if catalog is not None:
+        if not random_pool:
+            source = transaction.first_owned_character(user_id, char_id)
+            if source is None:
+                raise LookupError("starter character not owned")
             original = character_inventory._project_character(
-                original, char_id, source[0], catalog, None, None, None, "gacha.starter")
-        character_inventory._encode_character(original)
-        if original["char_id"] != char_id or original["serial_no"] != source[0]:
-            raise ValueError("inconsistent character instance")
+                source[1], char_id, source[0], catalog, None, None, None, "gacha.starter")
+            character_inventory._encode_character(original)
+            if original["char_id"] != char_id or original["serial_no"] != source[0]:
+                raise ValueError("inconsistent character instance")
 
         pool = pool_ids(catalog) if random_pool else []
         if random_pool and not pool:
@@ -137,21 +162,20 @@ def draw(db, user_id, count, request_id=None, *, catalog=None, random_pool=False
 
         results = []
         for char_id in picks:
+            if catalog:
+                results.append(grant_unit(transaction, user_id, catalog, char_id, capacity=config[3]))
+                continue
             total, last_serial = transaction.inventory_capacity(user_id, char_id)
             serial_no = allocate_serials(total, last_serial if last_serial is not None else -1,
                                          1, min(MAX_INVENTORY, config[3]))[0]
-            character = character_definitions.stock_character(
-                catalog, char_id, serial_no, db=transaction.definition_connection()) if catalog else {
+            character = {
                 "char_id": char_id, "serial_no": serial_no, "lv": 1, "exp": 0,
                 "param": original["param"], "awake_param": {}, "grace": [], "skill": [],
                 "new_flag": True,
             }
-            if random_pool:
-                character["is_first"] = last_serial is None
             data = character_inventory._encode_character(character)
             transaction.add_character(user_id, char_id, serial_no, data)
-            results.append(character_inventory.project_grace_capability(
-                data, transaction.grace_capability(char_id)) if catalog else data)
+            results.append(data)
         transaction.record_draw(user_id, request_id, count, results)
         return results
 

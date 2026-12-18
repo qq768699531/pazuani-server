@@ -7,8 +7,15 @@ from .inventory import InventoryTransaction, _add_character, _starter_character,
 def initialize_character_inventory(path):
     with connect(path) as connection:
         connection.executescript(_sql("initialize_character_inventory_01"))
+        connection.execute(_sql("initialize_draw_serials"))
+        connection.execute(_sql("backfill_character_history"))
         connection.execute(_sql("initialize_character_settings"))
         connection.commit()
+
+def acquired_characters(path, user_id):
+    with connect(path) as connection:
+        return {row[0] for row in connection.execute(_sql("acquired_characters"), (user_id,))}
+
 
 def read_character_settings(path, user_id, character_id, serial_no):
     with connect(path) as connection:

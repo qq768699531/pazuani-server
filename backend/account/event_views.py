@@ -15,17 +15,14 @@ def _challenge(mode, clears):
             "data_num": 1, mode + "_data": [row], "advPartId": 0, "advPartPlayFlag": 0}
 
 
-def handle(tx, user, action, data, view, party):
+def handle(tx, user, action, data, view, party, enemy=None):
     clears = tx.value(user, action.split("_")[0]+".wins")
     if action in ("survival", "tough_enemy"):
         return _challenge(action, clears)
     if action == "awake_event_special":
         return dict(text00="覚醒演習", text01=f"覚醒演習クリア {clears} 回。50両 / 回")
-    leader = party[0]
-    param = leader["param"]
-    model, attr = param["model_id"], param["em_attribute"]
     if action == "awake_event":
-        view.update(modelId=model, charaName=param["em_name"], attribute=attr,
+        view.update(modelId=enemy["model_id"], charaName=enemy["em_name"], attribute=enemy["em_attribute"],
                     totalAwakeLv=sum(unit.get("awake", 0) for unit in party), incidence=100,
                     cost=1, areaId=1, areaName="覚醒演習", eventId=1, rewardName="50両",
                     nextPoint=clears+1)

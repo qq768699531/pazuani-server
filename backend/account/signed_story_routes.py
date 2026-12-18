@@ -12,6 +12,7 @@ import raids
 import database.activities
 import commander_state
 import friends
+import gacha
 import story_gifts
 import tutorial_catalog
 import tutorial_fixture
@@ -21,7 +22,7 @@ from signed_result import RESPONDED, UNHANDLED
 
 def dispatch(self, payload):
     if self.path == service.TUTORIAL_BATTLE_PATH:
-        data = service.tutorial_battle(self.server.db, payload, self.server.character_catalog)
+        data = service.tutorial_battle(self.server.db, payload, gacha.draw_catalog(self.server))
         if data is None:
             self.error_reason = "pending_tutorial_character_missing"
             self.respond(409, {"error": "tutorial state unavailable"})

@@ -5,6 +5,18 @@ from . import structured_values
 _CHARACTER_COLUMNS = ("char_id", "serial_no", "lv", "exp")
 
 
+def character_uid(character_id, serial_no):
+    """Local per-save StockChara identity. Both key columns are unsigned 31-bit."""
+    return ((character_id + 1) << 31) | serial_no
+
+
+def normalize_character_uid(unit):
+    # Older catalog grants copied serial_no into uid. Keep imported UInt64s.
+    if unit.get("uid") in (None, 0, unit["serial_no"]):
+        unit["uid"] = character_uid(unit["char_id"], unit["serial_no"])
+    return unit
+
+
 def _read_character(connection, user_id, character_id, serial_no):
     row = connection.execute(_sql("synthesis_character"), (user_id, character_id, serial_no)).fetchone()
     if row is None:
@@ -17,6 +29,8 @@ def _read_character(connection, user_id, character_id, serial_no):
             or any(type(value.get(key)) is not int or value[key] != expected
                    for key, expected in zip(_CHARACTER_COLUMNS, (character_id, serial_no, *row)))):
         raise ValueError("invalid stored character fields")
+    if "uid" in value or "costume_change_id" in value:
+        normalize_character_uid(value)
     return value
 
 
@@ -56,6 +70,7 @@ def _add_character(connection, user_id, character_id, serial_no, data):
         (user_id, character_id, serial_no, value["lv"], value["exp"]),
     )
     _write_character_nodes(connection, user_id, character_id, serial_no, rows)
+    connection.execute(_sql("remember_draw_serial"), (user_id, character_id, serial_no))
 
 def _grace_capability(connection, character_id):
     row = connection.execute(_sql("character_grace_capability"), (character_id,)).fetchone()

@@ -82,7 +82,11 @@ def dispatch(self, payload):
             self.error_reason = "character_stock_returned_none"
             self.respond(409, {"error": "save unavailable"})
             return RESPONDED
-        if user_id == getattr(self.server, "collection_override_user", None):
+        if type(payload.get("em_id")) is not int:
+            raise ValueError("invalid character identifier")
+        entry = (self.server.character_catalog or {}).get(payload["em_id"])
+        if entry and (entry.get("collection_visible", True)
+                      or user_id == getattr(self.server, "collection_override_user", None)):
             resources = getattr(self.server, "resource_catalog", None)
             paths = () if resources is None else resources.files
             stock = character_collection.detail_stock(
@@ -142,7 +146,9 @@ def dispatch(self, payload):
             self.error_reason = "character_stock_returned_none"
             self.respond(409, {"error": "save unavailable"})
             return RESPONDED
-        data = character_collection.from_stock(stock, self.server.character_catalog)
+        data = character_collection.from_stock(
+            stock, self.server.character_catalog,
+            acquired=database.character.acquired_characters(self.server.db, user_id))
     elif self.path in (service.GACHA_PARAM_PATH, service.FRIEND_GACHA_PATH):
         user_id = service.parse_user_id(payload)
         character_id = database.player.supported_character(self.server.db, user_id)
@@ -180,7 +186,7 @@ def dispatch(self, payload):
                 catalog = gacha.draw_catalog(self.server)
                 characters = gacha.draw(
                     self.server.db, user_id, payload["num"], payload.get("local_request_id"),
-                    catalog=catalog, random_pool=bool(catalog))
+                    catalog=catalog, random_pool=True)
             except gacha.RequestConflict:
                 self.respond(409, {"error": "local request id conflict"})
                 return RESPONDED

@@ -3,12 +3,13 @@
 import copy
 
 
-def from_stock(stock, catalog=None, resource_paths=(), *, show_all=False):
+def from_stock(stock, catalog=None, resource_paths=(), *, show_all=False, acquired=()):
     if catalog is None:
         raise LookupError("character catalog unavailable")
     owned = {character["char_id"] for character in stock["stock_array"]}
     if owned - catalog.keys():
         raise LookupError("owned character definition unavailable")
+    owned.update(acquired)
     entries = []
     for character_id, row in catalog.items():
         if "param" not in row or "collection_no" not in row:

@@ -1,8 +1,10 @@
 """Shared battle payloads and transactional costs for local v63000 events."""
 import uuid
+import random
 from copy import deepcopy
 
 import commander_state
+import gacha
 import numeric_rules
 import recovery
 import server_clock
@@ -10,6 +12,25 @@ import tutorial_fixture
 import wallet
 
 RATES = {1: 1.0, 2: 2.5, 3: 4.0}
+
+
+def enemy(tx, user, mode, round_no, catalog):
+    """Reuse previews and unfinished encounters. Rotate on victory or raid expiry."""
+    slot = "enemy." + mode
+    saved = tx.snapshot(user, slot)
+    if saved and saved["round"] == round_no:
+        if saved["char"] not in (catalog or {}):
+            raise LookupError("encounter definition unavailable")
+        return saved["char"]
+    pool = gacha.pool_ids(catalog)
+    if not pool:
+        raise LookupError("no playable enemy definitions")
+    previous = saved["char"] if saved else None
+    candidates = [key for key in pool if key != previous] or pool
+    owned = tx.ownership(user)
+    char = random.choice([key for key in candidates if key not in owned] or candidates)
+    tx.store(user, slot, dict(round=round_no, char=char))
+    return char
 
 
 def rules(tx, user):

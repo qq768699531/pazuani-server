@@ -42,6 +42,18 @@ class ExistingPlayerDomainTests(unittest.TestCase):
         return {"char_id": row["char_id"], "serial_no": row["serial_no"],
                 "expected": row["revision"], "changes": values}
 
+    def test_legacy_zero_uids_are_distinct_and_stable(self):
+        with database.core.connect(self.path) as db:
+            db.execute("UPDATE character_instance_nodes SET value='0' WHERE field='uid'")
+            db.commit()
+        records = self.records()
+        self.assertEqual(len({r["uid"] for r in records}), 2)
+        stock = character_inventory.stock(self.path, "one", self.catalog)["stock_array"]
+        self.assertEqual([r["uid"] for r in records], [str(u["uid"]) for u in stock])
+        leader = character_inventory.equip_data(self.path, "one", self.catalog)["equipData"]["tbl_list"][0]["charaList"][0]
+        self.assertEqual(leader["uid"], stock[0]["uid"])
+        self.assertGreater(leader["uid"], 0)
+
     def test_growth_edit_reaches_stock_and_formation_without_touching_definitions_or_other_user(self):
         before = character_inventory.stock(self.path, "one", self.catalog)
         other = character_inventory.stock(self.path, "two", self.catalog)

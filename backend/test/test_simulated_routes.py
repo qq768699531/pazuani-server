@@ -96,7 +96,37 @@ class SimulationTests(unittest.TestCase):
         alias = self.post("request_invite_code", "guest")["user_id"]
         self.assertEqual(self.post("request_check_friend", tgt_id=alias)["equip"]["char_id"], 89)
 
+    def test_stock_identity_across_draws_and_storage(self):
+        with mock.patch.object(gacha.random, "choices", return_value=[73, 89] * 5):
+            draws = self.post("request_friend_gacha", gacha_id=1, num=10, app_time=-1, use_item=0)["chara_array"]
+        units = self.post("request_mypage_chara")["stockCharaList"]
+        self.assertEqual(len({unit["uid"] for unit in units}), 11)
+        self.assertTrue(all(unit["uid"] > 0 for unit in units))
+        by_id = {unit["uid"]: unit for unit in units}
+        for i, unit in enumerate(draws):
+            saved = by_id[unit["uid"]]
+            expected = (73, 89)[i % 2]
+            self.assertEqual((saved["char_id"], saved["param"]["em_id"], saved["serial_no"]),
+                             (expected, expected, i // 2))
+            self.assertEqual(saved["param"]["model_id"], self.catalog[expected]["model_id"])
+        key = dict(chara_id=73, serial_no=0, uid=draws[0]["uid"])
+        wrong = json.dumps([{**key, "uid": draws[1]["uid"]}])
+        self.post("request_stock_sell", chara_list=wrong, expected=400)
+        self.post("request_send_chara_storage_room", chara_list=json.dumps([key]))
+        stored = self.post("request_mypage_chara_storage_room_chara")["stockCharaList"]
+        self.assertEqual([u["uid"] for u in stored], [key["uid"]])
+        self.post("request_return_chara_wating_room", chara_list=json.dumps([key]))
+        self.post("request_stock_sell", chara_list=json.dumps([key]))
+        remaining = self.post("request_mypage_chara_stockchara")["stockCharaList"]
+        self.assertEqual({u["uid"] for u in remaining}, set(by_id) - {key["uid"]})
+
     def test_draw_store_retrieve_protect_and_sell(self):
+        def collected():
+            return {e["param"]["em_id"] for e in self.post("request_dukan")["chara_array"] if e["got_flag"]}
+        self.assertEqual(collected(), {41})
+        self.catalog[73]["param"]["em_name"] = "武将73"
+        self.assertEqual(self.post("request_chara_description", em_id=73)["name"], "武将73")
+        self.assertEqual(collected(), {41})
         with mock.patch.object(gacha.random, "sample", return_value=[41, 89, 73]):
             result = self.post("request_campaign_gacha", gacha_id=1, local_request_id="campaign")
         self.assertEqual(result["first_flag"], [1])
@@ -107,6 +137,7 @@ class SimulationTests(unittest.TestCase):
         self.post("request_send_chara_storage_room", chara_list=rows)
         stored = self.post("request_mypage_chara_storage_room_chara")["stockCharaList"]
         self.assertFalse(stored[0]["new_flag"])
+        self.assertEqual(collected(), {41, 73})
         self.assertEqual(character_inventory.count(self.db, "1")["num"], 1)
         self.post("request_stock_sell", chara_list=rows, expected=400)
         self.post("request_return_chara_wating_room", chara_list=rows)
@@ -120,6 +151,7 @@ class SimulationTests(unittest.TestCase):
                   expected=400)
         self.assertEqual(wallet.balance(self.db, "1"), before)
         sale = self.post("request_stock_sell", chara_list=rows)
+        self.assertEqual(collected(), {41, 73})
         self.assertEqual(sale["new_ryo"], before["money"] + sale["ryo"])
         self.assertEqual(character_inventory.count(self.db, "1")["num"], 1)
         self.post("request_stock_sell", chara_list=rows, expected=400)
@@ -130,6 +162,28 @@ class SimulationTests(unittest.TestCase):
         self.assertEqual(draw["first_flag"], [0] * 10)
         self.post("request_stock_sell", chara_list=rows, expected=400)
         self.assertEqual(character_inventory.count(self.db, "1")["num"], 11)
+
+    def test_enemy_preview_retry_and_actual_grant(self):
+        database.player.mark_tutorial_complete(self.db, "1")
+        previous = 41
+        for roll in (0.01, 0.99):
+            preview = self.post("request_mypage_battle_start", area_id=1)["area_param"]
+            char = preview["battle_array"][0]["target_id"]
+            self.assertNotEqual(char, previous)
+            previous = char
+            with mock.patch("training.random.random", return_value=roll) as rng:
+                seq = self.post("request_battleSeq", area_id=1)
+                self.assertEqual(seq, self.post("request_battleSeq", area_id=1))
+                rng.assert_called_once()
+            slot = seq["battle_sequence"][0]["slot_array"][0]
+            self.assertEqual((slot["chara_id"], slot["param"]["em_id"]), (char, char))
+            self.assertEqual(slot["param"]["model_id"], self.catalog[char]["model_id"])
+            clear = self.post("request_battle_clr", btlclr_json='{"area_id":1,"chara_id":41}')
+            self.assertEqual([u["char_id"] for u in clear["chara_array"]], [char] if roll < .3 else [])
+            if clear["chara_array"]:
+                self.assertIn(clear["chara_array"][0], self.post("request_stock")["stock_array"])
+                self.assertEqual(clear["first_flag"], [1])
+        self.assertEqual(character_inventory.count(self.db, "1")["num"], 2)
 
     def test_training_spends_and_settles_once(self):
         params = {"cam_mode": False, "adv_event_mode": False}
@@ -276,6 +330,9 @@ class SimulationTests(unittest.TestCase):
         self.assertEqual(sequence["param"]["area_array"][0]["battle_array"][0]["game_time"], 60)
         seq = sequence["seq"]
         self.assertTrue(seq["battle_sequence"][0]["slot_array"][0]["boss"])
+        slot = seq["battle_sequence"][0]["slot_array"][0]
+        self.assertNotEqual(slot["chara_id"], 41)
+        self.assertEqual(slot["param"]["model_id"], boss["modelID"])
         self.assertEqual(seq["atk_rate"], 2.5)
         key = dict(return_key=seq["return_key"])
         self.assertEqual(self.post("request_battle_return_check", **key), {"battle": False, "bigboss": True})
@@ -328,7 +385,11 @@ class SimulationTests(unittest.TestCase):
         self.assertTrue(awake["battleSeq"]["return_key"])
         self.assertEqual(self.post("request_awake_event_special_reward")["awakeLv"], 1)
         self.post("request_tough_enemy_useBp", useBp=1)
-        self.post("request_tough_enemy_event_start", area_id=1, em_difficulty=1)
+        preview = self.post("request_tough_enemy_ready")["m_toughEnemyInfo"]
+        started = self.post("request_tough_enemy_event_start", area_id=1, em_difficulty=1)
+        slot = started["m_battle_sequence"]["battle_sequence"][0]["slot_array"][0]
+        self.assertNotEqual(slot["chara_id"], 41)
+        self.assertEqual(slot["param"]["model_id"], preview["m_modelID"])
         self.post("request_tough_enemy_user_update", damage=300)
         self.assertEqual(self.post("request_tough_enemy_ready")["m_toughEnemyInfo"]["m_hp"], 200)
         self.post("request_tough_enemy_event_start", area_id=1)
