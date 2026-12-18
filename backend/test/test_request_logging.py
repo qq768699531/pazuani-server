@@ -11,6 +11,33 @@ import resource_catalog
 
 
 class RequestLoggingTests(unittest.TestCase):
+    def test_favicon_has_no_content_or_warning_and_other_paths_still_log(self):
+        handler = object.__new__(resource_catalog.ResourceHandler)
+        handler.server = SimpleNamespace(resource_catalog=resource_catalog.ResourceCatalog())
+        handler.send_response = mock.Mock()
+        handler.send_header = mock.Mock()
+        handler.end_headers = mock.Mock()
+        handler.wfile = io.BytesIO()
+        for path in ("/favicon.ico", "/favicon.ico?v=1"):
+            handler.request_handler = "unmatched"
+            handler.path = path
+            handler.send_response.reset_mock()
+            handler.end_headers.reset_mock()
+            with self.assertNoLogs(level="WARNING"):
+                handler.do_GET()
+            handler.send_response.assert_called_once_with(204)
+            handler.end_headers.assert_called_once_with()
+            self.assertEqual(handler.request_handler, "favicon")
+            self.assertEqual(handler.wfile.getvalue(), b"")
+
+        handler.path = "/favicon.ico.bak"
+        handler.request_handler = "unmatched"
+        handler.send_response.reset_mock()
+        with self.assertLogs(level="WARNING") as logs:
+            handler.do_GET()
+        handler.send_response.assert_called_once_with(404)
+        self.assertIn("get_route_not_implemented", logs.output[0])
+
     def test_unmatched_error_retains_actual_path_without_query_or_fragment(self):
         handler = object.__new__(account_handler.AccountHandler)
         handler.server = SimpleNamespace()

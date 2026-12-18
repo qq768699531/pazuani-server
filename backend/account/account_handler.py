@@ -305,6 +305,12 @@ class AccountHandler(BaseHTTPRequestHandler):
             self.respond(500, {"error": "service unavailable"})
 
     def do_GET(self):
+        if self.path.partition("?")[0] == "/favicon.ico":
+            self.request_handler = "favicon"
+            self.send_response(204)
+            self.send_header("Cache-Control", "max-age=86400")
+            self.end_headers()
+            return
         news_response = news.route("GET", self.path)
         if news_response is not None:
             self.request_handler = "news"
