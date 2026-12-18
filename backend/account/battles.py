@@ -1,0 +1,88 @@
+"""Shared battle payloads and transactional costs for local v63000 events."""
+import uuid
+from copy import deepcopy
+
+import commander_state
+import numeric_rules
+import recovery
+import server_clock
+import tutorial_fixture
+import wallet
+
+RATES = {1: 1.0, 2: 2.5, 3: 4.0}
+
+
+def rules(tx, user):
+    db = tx.definition_connection()
+    curve = numeric_rules.load_commander_progression(db)
+    resources = numeric_rules.load_recovery_rules(db)
+    pos = commander_state.position(tx, user, curve)
+    return curve, resources, pos, commander_state.recovery_rules(pos.level, resources)
+
+
+def spend(tx, user, kind=None, count=0):
+    state = recovery.update_in_transaction(tx, user, rules(tx, user)[3], resource=kind, amount=count)
+    if not state:
+        raise LookupError("missing resources")
+    return state
+
+
+def use_item(tx, user, payload):
+    item, count = payload.get("item_id"), payload.get("num", 1)
+    if type(item) is not int or not 0 <= item < 2**31 or type(count) is not int or not 1 <= count <= 99:
+        raise ValueError("invalid item")
+    kind = tx.consume(user, item, count)
+    if kind not in (0, 11, 12):
+        raise LookupError("not a recovery item")
+    spend(tx, user)
+    stamina, anchor, bp, bp_anchor, *policy = tx.read(user)
+    if kind == 0:
+        if count != 1 or stamina >= policy[0]:
+            raise LookupError("stamina full")
+        stamina, anchor = policy[0], server_clock.unix_seconds()
+    else:
+        delta = count if kind == 11 else policy[2] - bp
+        if (kind == 12 and count != 1) or delta <= 0 or bp + delta > policy[2]:
+            raise LookupError("invalid refill")
+        bp += delta
+        if bp == policy[2]:
+            bp_anchor = server_clock.unix_seconds()
+    tx.save(user, stamina, anchor, bp, bp_anchor, tuple(policy))
+    state = spend(tx, user)
+    return dict(m_bp_rec_all=state["bp_full"], now_bp=bp, now_stamina=stamina)
+
+
+def award(tx, user, money, xp):
+    curve, resources, old, _ = rules(tx, user)
+    wallet.change(tx, user, money=money)
+    current = commander_state.award_in_transaction(tx, user, xp, curve, resources)
+    state = spend(tx, user)
+    levels = []
+    for pos in (old, current) if current.level != old.level else (current,):
+        level = dict(pl_lv=pos.level, pl_nextexp=pos.next_experience,
+                     pl_maxconsumption=commander_state.recovery_rules(pos.level, resources).stamina_max)
+        for field, key in (("pl_maxcost", "max_team_cost"), ("pl_maxfriend", "max_friends")):
+            rule = curve[key]
+            level[field] = min(rule["cap"], rule["base"] + rule["per_level"] * (pos.level - 1))
+        levels.append(level)
+    return dict(lv_param=levels, now_bp=state["bp"], now_stamina=state["stamina"])
+
+
+def build(catalog, char, name, level, hp, cost, rate=1.0):
+    param = deepcopy(catalog[char]["param"])
+    param.update(em_hpmini=hp, em_hpmax=hp, em_hpnow=hp, em_maxlv=max(level, param["em_maxlv"]),
+                 em_def=0, em_cnt=3, em_atmini=10, em_atmax=10, em_atrate=1.0, em_hprate=1.0)
+    seq = tutorial_fixture.build_tutorial_battle(char)["battleSeq"]
+    seq.update(return_key=uuid.uuid4().hex, atk_rate=rate)
+    slot = seq["battle_sequence"][0]["slot_array"][0]
+    slot.update(lv=level, param=param, em_startcnt=max(1, param["em_cnt"]), boss=True,
+                em_lvbalance=0, em_hpplus=0, em_atpuls=0, em_defpuls=0, skill_id0=0, skill_id1=0,
+                em_drop_evo=0)
+    battle = dict(stage_id=1, area_id=1, battle_id=1, mission_id=0, ctgry_id=0, bg_id=1,
+                  em_lv=level, emtable_id=1, em_nummini=1, em_nummax=1, block_tableid=1,
+                  game_time=60, target_id=char, break_num=0, bg_change=0, drop_drm=0.0, drop_item=0.0)
+    area = dict(area_id=1, area_name=name, area_consumption=cost, area_getcharlvmini=1,
+                area_getcharlvmax=1, area_ryorate=1.0, area_bossgetrate=0.0, block_startid=0,
+                block_endid=0, battle_array=[battle], area_ryo=50, area_getleaderlvmini=1,
+                area_getleaderlvmax=1, next_open=0, gacha_free=False, bgm_id=1, boss_bgm_id=1)
+    return seq, area

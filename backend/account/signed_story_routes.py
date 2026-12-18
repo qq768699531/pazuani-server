@@ -8,6 +8,10 @@ import json
 import logging
 import numeric_rules
 import recovery
+import raids
+import database.activities
+import commander_state
+import friends
 import story_gifts
 import tutorial_catalog
 import tutorial_fixture
@@ -63,6 +67,18 @@ def dispatch(self, payload):
                 self.respond(409, {"error": "tutorial formation unavailable"})
                 return RESPONDED
             data["equip_array"] = selected + [{"char_id": -1} for _ in range(5 - len(selected))]
+            if payload["big_boss"] and database.player.is_tutorial_complete(self.server.db, payload["user_id"]):
+                with database.activities.transaction(self.server.db) as tx:
+                    rules = numeric_rules.load_commander_progression(tx.definition_connection())
+                    data["user_level"] = commander_state.position(tx, payload["user_id"], rules).level
+                    helper_id = payload["help"]
+                    if helper_id > 0:
+                        helper = tx.account(helper_id)
+                        if helper in tx.friends(payload["user_id"]):
+                            data["help_user_level"] = commander_state.position(tx, helper, rules).level
+                            party = friends._party(self.server.db, helper, self.server.character_catalog)
+                            if party:
+                                data["equip_array"].append(party[0])
     elif self.path == service.MISSION_BATTLE_PATH:
         if not service.record_tutorial_mission_battle(self.server.db, payload):
             self.error_reason = "pending_tutorial_missing_or_mission_result_conflict"
@@ -98,6 +114,17 @@ def dispatch(self, payload):
             self.respond(409, {"error": "tutorial state unavailable"})
             return RESPONDED
         data = None
+    elif (self.path in (service.USE_BP_PATH, service.BIG_BOSS_RESULT_PATH)
+          and database.player.is_tutorial_complete(self.server.db, service.parse_user_id(payload))):
+        try:
+            action = "useBp" if self.path == service.USE_BP_PATH else "bigboss_result"
+            return raids.handle(self.server.db, payload["user_id"], action, payload, None)
+        except (LookupError, recovery.RecoveryConflict, OverflowError) as error:
+            code = error.code if isinstance(error, raids.RaidError) else 400
+            logging.info("Signed business error action=%s response_id=%d", action, code)
+            self.original_response(service.response(self.server.original_config, {}, response_id=code,
+                                                    description="Raid unavailable"))
+            return RESPONDED
     elif self.path == service.USE_BP_PATH:
         user_id = service.parse_user_id(payload)
         try:

@@ -168,8 +168,13 @@ def dispatch(self, payload):
             data = gacha.parameters(self.server.db)
             if data["gachaPossible"] and getattr(self.server, "character_catalog", None):
                 with database.activities.transaction(self.server.db) as tx:
-                    data["stepup"] = game_views.stepup(tx, user_id, gacha.draw_catalog(self.server))
+                    catalog = gacha.draw_catalog(self.server)
+                    data["stepup"] = game_views.stepup(tx, user_id, catalog)
                     data["gachaPossible"] = bool(data["stepup"])
+                    box = tx.snapshot(user_id, "box")
+                    remaining = len(box) if box is not None else min(10, len(gacha.pool_ids(catalog)))
+                    data["box"].update(title="演習箱", txt="重複なし", numRemain=remaining, boxReset=1,
+                                       soldOut=int(not remaining), boxMode=1, nowCost=0, defCost=0)
         else:
             try:
                 catalog = gacha.draw_catalog(self.server)

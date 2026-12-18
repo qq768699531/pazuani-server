@@ -22,6 +22,7 @@ def initialize_saves(db):
         connection.execute(_sql("initialize_training"))
         connection.execute(_sql("initialize_local_orders"))
         connection.execute(_sql("initialize_activity"))
+        connection.execute(_sql("initialize_battle_nodes"))
         connection.execute(_sql("initialize_activity_gifts"))
         connection.execute(
             _sql("initialize_saves_02")
@@ -328,6 +329,7 @@ def delete_save(db, user_id):
         "commander_experience", "player_home_settings", "tutorial_resource_uses", "home_state_migrations",
         "character_instance_nodes", "stored_characters", "pending_friend_requests", "friendships", "friend_ids",
         "training_runs", "draw_serials", "activity_progress", "activity_gifts", "local_orders",
+        "battle_nodes",
     )
     with connect(db) as connection:
         connection.execute(_sql("begin_write_transaction"))

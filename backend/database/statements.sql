@@ -382,6 +382,27 @@ CREATE TABLE IF NOT EXISTS friendships (
     since INTEGER NOT NULL, PRIMARY KEY(first_id, second_id)
 )
 
+-- name: initialize_battle_nodes
+CREATE TABLE IF NOT EXISTS battle_nodes (
+    user_id TEXT NOT NULL, slot TEXT NOT NULL, node INTEGER NOT NULL, parent INTEGER,
+    field TEXT, kind TEXT NOT NULL, value TEXT, PRIMARY KEY(user_id, slot, node)
+)
+
+-- name: delete_save_battle_nodes
+DELETE FROM battle_nodes WHERE user_id=?
+
+-- name: battle_read
+SELECT node,parent,field,kind,value FROM battle_nodes WHERE user_id=? AND slot=? ORDER BY node
+
+-- name: battle_remove
+DELETE FROM battle_nodes WHERE user_id=? AND slot=?
+
+-- name: battle_save
+INSERT INTO battle_nodes VALUES (?, ?, ?, ?, ?, ?, ?)
+
+-- name: consume_recovery_item
+UPDATE player_items SET num=num-?1 WHERE user_id=?2 AND item_id=?3 AND num>=?1 RETURNING use_item_id
+
 -- name: initialize_activity
 CREATE TABLE IF NOT EXISTS activity_progress (
     user_id TEXT NOT NULL, metric TEXT NOT NULL, value INTEGER NOT NULL CHECK(value BETWEEN 0 AND 2147483647),

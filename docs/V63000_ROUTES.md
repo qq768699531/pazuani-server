@@ -5,18 +5,19 @@
 | 新增路由 | 数量 | 当前行为 |
 | --- | ---: | --- |
 | 好友模拟 | 10 | 查询好友、搜索、申请、审批、删除、撤回、助战、队伍和邀请码 |
-| 库存模拟 | 9 | 收藏、已读、寄存、取回、出售、换装与兑换查询。无可兑换商品 |
+| 库存模拟 | 9 | 收藏、已读、寄存、取回、出售、换装与兑换查询。兑换目录按本地卡池计算 |
 | 训练模拟 | 6 | 普通区域、开战、体力、战斗序列、返回检查与结算 |
 | 抽卡模拟 | 1 | 活动单抽，与原有好友单抽、十连共用武将定义和库存 |
-| 玩法模拟 | 35 | 原 30 条默认响应与新增的 5 条移动、斗志、抽卡操作 |
+| 玩法模拟 | 35 | 查询、任务、地图移动、斗志和抽卡 |
 | 本地订单 | 8 | 与原有道具下单组成 9 条创建和确认接口 |
-| 未开放 | 48 | 返回签名业务错误。包括账号删除、特殊战斗及复杂进化结算 |
+| 玩法扩展 | 46 | 讨伐、活动战、武将养成、兑换、道具和任务同步 |
+| 未开放 | 2 | 账号删除和调试缓存删除 |
 
 ## 本地规则
 
 - 新增 POST 沿用本机签名协议和存档检查。业务未开放时 HTTP 为 200，响应头 `id` 为非零的客户端错误码。签名或会话字段不合法返回 400，缺少存档返回 409。白名单外的地址仍返回 404。共享签名不能认证真实玩家身份。
 - 好友列表 `FriendsResponse` 包含 `friends`、收到的 `friend_req` 和助战使用记录 `friendUseList`。没有助战冷却与登录历史，使用记录为空，登录时间为 0。优先沿用正整数玩家 ID，其他账号通过邀请码接口取得持久化数字 ID。申请需要对方批准，双方好友上限按统帅等级计算。查无玩家时返回业务错误。
-- 已配置武将定义时，免费抽卡从图鉴可见且模型编号为正的完整定义中等概率抽取，允许重复。首次获得按持有记录与本地抽卡序号判断。没有原服概率或保底数据。可选的 `local_request_id` 在同一账号内应唯一，缺少它时重复请求会重复抽取。保留原有开关及库存上限。
+- 已配置武将定义时，免费抽卡从图鉴可见且模型编号为正的完整定义中等概率抽取，允许重复。首次获得按持有记录与本地抽卡序号判断。活动箱每轮最多 10 张，不放回抽取，可重置。没有原服概率或保底数据。可选的 `local_request_id` 在同一账号内应唯一，缺少它时重复请求会重复抽取。保留原有开关及库存上限。
 - 寄存上限为 100，已寄存角色不参与编队、出售和合成。出售按持久化 `em_money` 与 `anitama` 结算，拒绝初始、编队、收藏或带加护的角色。批量操作失败时整批回滚。
 - 教程完成后普通关卡提供演习场。每名玩家同时保留一场训练，首次请求消耗或战斗序列时扣 1 士气，重复请求复用同一场。结算发 50 两、10 统帅经验和 10 友情点。原版结算请求未携带场次 ID，无法识别下一场开始后才到达的上一场结算重放。这里没有原版地图或战斗胜负校验。
 - 另为 `/~app03/HTML/` 的公告、帮助、抽卡说明和活动页面提供本地日文内容。未接入真实第三方 SDK、支付和网页服务。
@@ -24,10 +25,18 @@
 ## 玩法和本地订单
 
 - 演习场按场次接收连击、必杀、击杀与六色消珠数据，通关时更新九宫格。每条首次连线额外奖励 20 友情点。客户端上报值按任务目标封顶，服务端不重演棋盘。好友助战按 UTC 日每人奖励一次 10 点。邀请仅统计本地列表，不外发。
-- 阶梯单抽消耗 10 友情点，每三次保底当前池最高稀有度。指定武将招募消耗 30 点。剧情角色查询和进化候选取自持有角色，未开放进化合成。觉醒、生存、强敌和大首领展示演习进度，未独立开放这些活动战斗。无记录的历史和礼物仍返回空列表。
+- 阶梯单抽消耗 10 友情点，每三次保底当前池最高稀有度。指定武将招募消耗 30 点。剧情角色查询和进化候选取自持有角色，进化使用本地配方。讨伐和活动各自记录进度。无记录的历史和礼物仍返回空列表。
 - 探索使用本地 8×8 地图。移动预览不扣步，位置更新只允许相邻一格，每五步发 50 两，步数用尽后 1 斗志补 6 步。双六每次消耗 1 斗志，前进 1 至 6 格，绕过起点奖励 100 两。地图坐标和资源匹配尚未实机验证。两种模式每天可各向每位好友送 20 两，收件人按编号领取，重复领取整批回滚。
 - 本地订单只适用于隔离测试环境。创建订单返回 `local-` 加 32 位十六进制编号。每份道具订单奖励 1000 两和 100 魂玉（anitama），同时发道具、扩容或福袋。每笔抽卡订单同样先发 1000 两和 100 魂玉，确认时入库武将。道具确认返回 `{"status":"OK"}`。订单归属、商品类别和抽卡结果持久化。删除存档同时清理订单。模拟货币没有真实价值。
 - 推荐传唯一 `local_request_id`。无此字段时，同一账号和商品参数的请求在首单后 60 秒内共用交易号，连续同款购买也会合并。超过时间窗口可再次入账。客户端需在本机模拟 `MobageBankDebit.continueTransaction` 成功回调，未经修改的 SDK 仍可能循环。测试包只对符合本地编号格式的订单走模拟回调。
+
+## 讨伐和活动
+
+- 妖魔讨伐按首页、列表、准备、编队、战斗序列、结算和历史串联。列表每页 10 条，求援使好友可见。每只首领存在 1 小时，初始血量为 500，每级增加 500，最高 50000。使用 1、2、3 点斗志分别对应 1、2.5、4 倍攻击。序列请求扣费，重试和后续 useBp 不重复扣。标题恢复分开返回 battle 和 bigboss。
+- 实际扣血上限为剩余血量，每 10 伤害向上取整计 1 分，发现者自己击杀加 10 分。造成伤害但未击杀发 25 两与 5 经验，击杀发 100 两与 20 经验。只保留当前和前一只首领的历史，参战编队按查询时的存档展示。没有跨服排名。结果包只有伤害与倍率，同一场可以重试，跨场迟到的无标识结果无法区分。
+- 觉醒、强敌、生存、探索、双六各提供一条本地活动战路线，复用转珠棋盘和武将定义。活动通关给 50 两与 10 经验。斗志或士气、返回键、血量和奖励写入存档。活动头像、敌方属性、时间、掉落、进度和数值属于测试规则。活动战的胜负依赖客户端回报。未恢复原服活动表、剧情关卡和完整的失败退出处理。
+- 魂玉兑换列出可用池前六名，每次 50 魂玉。进化消耗两名未保护的同款武将和 100 两，目标为同属性中更高稀有度的最低档。图鉴或相同模型本身不是进化链证据。仅接受已持有加护和有效材料，换装仅接受定义中存在的模型。进化教程固定请求 381 号 13 级，每存档发一次。
+- 业务失败时查看服务端日志中的 `Signed business error` 及 `response_id`。URL 已登记不表示所有分支已实机验证。部分老接口只有常量，参数或响应为本地推定。
 
 ## 路径索引
 
@@ -44,7 +53,7 @@
 | POST | `create_bill_gacha.php` | 本地订单 | `CreateBankTransactionResponse` | `gacha_id, num` |
 | POST | `create_bill_item.php` | 本地订单 | `CreateBankTransactionResponse` | `sale_id, quantity, sub_id` |
 | POST | `create_bill_stepup_gacha.php` | 本地订单 | `CreateBankTransactionResponse` | `gacha_id, real_gacha_id` |
-| POST | `request_CharaParameter.php` | 未开放 | — | — |
+| POST | `request_CharaParameter.php` | 玩法扩展 | — | — |
 | POST | `request_adv_part_all_user_stock_home.php` | 原有路由 | `AdvPartAllUserStockHomeResponse` | — |
 | POST | `request_adv_part_chara_get.php` | 玩法模拟 | `AdvPartCharaGetResponse` | `chara_id_list` |
 | POST | `request_adv_part_data.php` | 原有路由 | `AdvPartDataResponse` | `adv_part_id, area_id` |
@@ -53,28 +62,28 @@
 | GET | `request_app_version.php` | 原有路由 | — | — |
 | POST | `request_approval_friend.php` | 好友模拟 | `FriendApprovalResponse` | `tgt_id` |
 | POST | `request_awake_event.php` | 玩法模拟 | `AwakeEventResponse` | — |
-| POST | `request_awake_event_reward.php` | 未开放 | — | — |
+| POST | `request_awake_event_reward.php` | 玩法扩展 | — | — |
 | POST | `request_awake_event_special.php` | 玩法模拟 | `AwakeEventSpecialResponse` | — |
-| POST | `request_awake_event_special_reward.php` | 未开放 | `AwakeEventSpecialRewardResponse` | — |
-| POST | `request_awake_event_special_start.php` | 未开放 | `AwakeEventSequence` | `area_id, help_user_id, cam_mode` |
-| POST | `request_awake_event_start.php` | 未开放 | `AwakeEventSequence` | `area_id, help_user_id, cam_mode` |
+| POST | `request_awake_event_special_reward.php` | 玩法扩展 | `AwakeEventSpecialRewardResponse` | — |
+| POST | `request_awake_event_special_start.php` | 玩法扩展 | `AwakeEventSequence` | `area_id, help_user_id, cam_mode` |
+| POST | `request_awake_event_start.php` | 玩法扩展 | `AwakeEventSequence` | `area_id, help_user_id, cam_mode` |
 | POST | `request_awake_synth.php` | 原有路由 | `SynthesisResponse` | `synth_json` |
 | POST | `request_battleSeq.php` | 训练模拟 | `BattleSequence` | `area_id, help_user_id, cam_mode` |
 | POST | `request_battle_clr.php` | 训练模拟 | `BattleClrResponse` | `btlclr_json, b_survival, b_sugoroku, sugoroku_id, puzzle_mission_clear_num, medal_boost_rate` |
 | POST | `request_battle_compo.php` | 原有路由 | `BattleCompoResponse` | `help, discovery, big_boss` |
 | POST | `request_battle_friend_list.php` | 好友模拟 | `BattleFriendListResponse` | `big_boss` |
 | POST | `request_battle_return_check.php` | 训练模拟 | `BattleReturnCheckResponse` | `return_key` |
-| POST | `request_bigboss_battleSeq.php` | 未开放 | — | `uid, finder_id, lv, use_bp, helper_id` |
-| POST | `request_bigboss_help.php` | 未开放 | — | `uid` |
+| POST | `request_bigboss_battleSeq.php` | 玩法扩展 | `INetReqBigBossBattleSequence.BigBossSeq` | `uid, finder_id, lv, use_bp, helper_id` |
+| POST | `request_bigboss_help.php` | 玩法扩展 | — | `uid` |
 | POST | `request_bigboss_history.php` | 玩法模拟 | `BigBossHistoryResponse` | `uid, finder_id, lv, page_no` |
 | POST | `request_bigboss_list.php` | 玩法模拟 | `BigBossListResponse` | `page_no` |
-| POST | `request_bigboss_ready.php` | 未开放 | `BigBossReadyResponse` | `uid, finder_id, lv` |
+| POST | `request_bigboss_ready.php` | 玩法扩展 | `BigBossReadyResponse` | `uid, finder_id, lv` |
 | POST | `request_bigboss_result.php` | 原有路由 | `BigBossResultResponse` | `damage, medal_boost_rate` |
 | POST | `request_bigboss_top.php` | 玩法模拟 | `BigBossTopResponse` | — |
 | POST | `request_boss_gacha.php` | 玩法模拟 | — | — |
 | POST | `request_boss_get_gacha_param.php` | 玩法模拟 | `BossGachaParamResponse` | `area_id, chara_id` |
-| POST | `request_boss_get_persuasion.php` | 未开放 | `BossGetPersuasionResponse` | `itemNo, charId, charLv` |
-| POST | `request_box_gacha_reset.php` | 未开放 | — | `vc` |
+| POST | `request_boss_get_persuasion.php` | 玩法扩展 | `BossGetPersuasionResponse` | `itemNo, charId, charLv` |
+| POST | `request_box_gacha_reset.php` | 玩法扩展 | `INetBoxGachaReset.ResponseParam` | `vc` |
 | POST | `request_campaign_gacha.php` | 抽卡模拟 | `GachaGetResponse` | `gacha_id` |
 | POST | `request_chara_boost_data.php` | 原有路由 | `CharaBoostResponse` | — |
 | POST | `request_chara_costume_list.php` | 库存模拟 | `MyPageCharaCostumeListResponse` | `em_id, serial_no, awake` |
@@ -82,25 +91,25 @@
 | POST | `request_chara_name_model_id_list.php` | 原有路由 | `MyPageCharaNameModelIdListResponse` | `chara_id_list` |
 | POST | `request_chara_status.php` | 原有路由 | `MyPageCharaStatusResponse` | `em_id` |
 | POST | `request_check_friend.php` | 好友模拟 | `FriendChkResponse` | `tgt_id` |
-| POST | `request_costume_change.php` | 未开放 | — | `em_id, serial_no, costume_change_id` |
-| POST | `request_costume_change_bill.php` | 未开放 | — | — |
-| POST | `request_costume_change_bill_apply.php` | 未开放 | — | — |
-| POST | `request_costume_change_bill_unity.php` | 未开放 | — | — |
-| POST | `request_costume_change_cancel.php` | 未开放 | — | `em_id, serial_no` |
+| POST | `request_costume_change.php` | 玩法扩展 | — | `em_id, serial_no, costume_change_id` |
+| POST | `request_costume_change_bill.php` | 玩法扩展 | `CreateBankTransactionResponse` | `em_id, serial_no, costume_change_id, payment` |
+| POST | `request_costume_change_bill_apply.php` | 玩法扩展 | — | `transaction_id` |
+| POST | `request_costume_change_bill_unity.php` | 玩法扩展 | — | `transaction_id` |
+| POST | `request_costume_change_cancel.php` | 玩法扩展 | — | `em_id, serial_no` |
 | POST | `request_debug_cache_delete.php` | 未开放 | — | — |
 | POST | `request_delete_friend.php` | 好友模拟 | — | `tgt_id` |
 | POST | `request_dukan.php` | 原有路由 | `CharaCollectionResponse` | — |
 | POST | `request_equip.php` | 原有路由 | — | `equip_tbl_id` |
 | POST | `request_equip_data.php` | 原有路由 | `EquipDataResponse` | — |
 | POST | `request_evo_chara.php` | 玩法模拟 | `EvoCharaResponse` | — |
-| POST | `request_evo_chara_id.php` | 未开放 | `EvoCharaIdResponse` | `em_id, awake_lv` |
-| POST | `request_evo_compo.php` | 未开放 | `EvoCompoResponse` | `src_id, dst_id, src_sn, material_array` |
+| POST | `request_evo_chara_id.php` | 玩法扩展 | `EvoCharaIdResponse` | `em_id, awake_lv` |
+| POST | `request_evo_compo.php` | 玩法扩展 | `EvoCompoResponse` | `src_id, dst_id, src_sn, material_array` |
 | POST | `request_evo_item_stock.php` | 原有路由 | `EvoItemStockResponse` | — |
 | POST | `request_exchange_anitama.php` | 库存模拟 | `ExchangeAnitamaList` | `exchange_type` |
 | POST | `request_exchange_anitama_chara_status.php` | 库存模拟 | `StockChara` | `em_id` |
-| POST | `request_exchange_anitama_execute.php` | 未开放 | `ExchangeAnitamaExecute` | `em_id` |
+| POST | `request_exchange_anitama_execute.php` | 玩法扩展 | `ExchangeAnitamaExecute` | `em_id` |
 | POST | `request_exec_asset_update.php` | 原有路由 | — | `ver_code, dl_status, type_device` |
-| POST | `request_explorer_event_start.php` | 未开放 | — | `area_id` |
+| POST | `request_explorer_event_start.php` | 玩法扩展 | — | `area_id` |
 | POST | `request_finish_asset_update.php` | 原有路由 | — | `ver_code, val00, val01, val02, val03` |
 | POST | `request_friend_gacha.php` | 原有路由 | — | — |
 | POST | `request_friend_pending.php` | 好友模拟 | `FriendPendingResponse` | — |
@@ -110,13 +119,13 @@
 | POST | `request_gacha_param2.php` | 原有路由 | `GachaParamResponse2` | — |
 | POST | `request_get_select_stepup_gacha.php` | 玩法模拟 | `GetSelectStepUpGachaParam` | — |
 | POST | `request_gift_param_list.php` | 原有路由 | `GiftParamListResponse` | — |
-| POST | `request_grace_equip.php` | 未开放 | — | `chara_id, chara_serial_no, grace_id_array` |
-| POST | `request_grace_hoju_synthesis.php` | 未开放 | — | `fox_chara_id1, fox_chara_serial_no1, fox_chara_id2, fox_chara_serial_no2, chara_id, chara_serial_no, grace_id_array` |
+| POST | `request_grace_equip.php` | 玩法扩展 | — | `chara_id, chara_serial_no, grace_id_array` |
+| POST | `request_grace_hoju_synthesis.php` | 玩法扩展 | — | `fox_chara_id1, fox_chara_serial_no1, fox_chara_id2, fox_chara_serial_no2, chara_id, chara_serial_no, grace_id_array` |
 | POST | `request_grace_synth.php` | 原有路由 | `SynthesisResponse` | `synth_json` |
 | POST | `request_home_param.php` | 原有路由 | — | `vc` |
 | POST | `request_init_savedata.php` | 原有路由 | — | — |
 | POST | `request_invite_code.php` | 好友模拟 | `InviteCodeResponse` | — |
-| POST | `request_invitecode_check.php` | 未开放 | `InviteCheckResponse` | — |
+| POST | `request_invitecode_check.php` | 玩法扩展 | `InviteCheckResponse` | `invite_code` |
 | POST | `request_item_param.php` | 原有路由 | `ItemParamResponse` | `itm_id` |
 | POST | `request_loginbonus_itemget.php` | 原有路由 | — | `rmode` |
 | POST | `request_lvup_param.php` | 原有路由 | `CharacterLvupResponse` | — |
@@ -125,10 +134,10 @@
 | POST | `request_mail_num.php` | 原有路由 | `MailNumResponse` | — |
 | POST | `request_mail_open.php` | 原有路由 | `MailOpenResponse` | `uid` |
 | POST | `request_mission.php` | 玩法模拟 | `MissionParam` | — |
-| POST | `request_mission_cancel_sheet.php` | 未开放 | — | `difficulty, mode` |
-| POST | `request_mission_element_data_update.php` | 未开放 | — | `em_difficulty, em_pos_no, em_mission_id, em_mission_type, em_mission_value, em_mission_quota, em_mission_clear, em_mission_reward` |
+| POST | `request_mission_cancel_sheet.php` | 玩法扩展 | — | `difficulty, mode` |
+| POST | `request_mission_element_data_update.php` | 玩法扩展 | — | `em_difficulty, em_pos_no, em_mission_id, em_mission_type, em_mission_value, em_mission_quota, em_mission_clear, em_mission_reward` |
 | POST | `request_mission_update_battle_param.php` | 原有路由 | — | `max_chain_num, sp_attack_num, enemy_dead_num, delete_block_fire_num, delete_block_ice_num, delete_block_storm_num, delete_block_holy_num, delete_block_magic_num, delete_block_life_num, defeat_enemy_array` |
-| POST | `request_mission_userdata_update.php` | 未开放 | — | `em_difficulty, em_special_mission_id, em_new_sheet, em_mission_line_status_0, em_mission_line_status_1, em_mission_line_status_2, em_mission_line_status_3, em_mission_line_status_4, em_mission_line_status_5, em_mission_line_status_6, em_mission_line_status_7, em_mission_line, em_reward_line1, em_reward_line3, em_reward_line5, em_reward_complete, em_mission_complete, em_mission_complete_num` |
+| POST | `request_mission_userdata_update.php` | 玩法扩展 | — | `em_difficulty, em_special_mission_id, em_new_sheet, em_mission_line_status_0, em_mission_line_status_1, em_mission_line_status_2, em_mission_line_status_3, em_mission_line_status_4, em_mission_line_status_5, em_mission_line_status_6, em_mission_line_status_7, em_mission_line, em_reward_line1, em_reward_line3, em_reward_line5, em_reward_complete, em_mission_complete, em_mission_complete_num` |
 | POST | `request_moba_req.php` | 玩法模拟 | `MobatomoReqResponse` | `mobafriend` |
 | POST | `request_my_friend_data.php` | 原有路由 | `MyFriendDataResponse` | — |
 | POST | `request_mypage.php` | 原有路由 | `MyPageResponse` | — |
@@ -145,17 +154,17 @@
 | POST | `request_quest.php` | 玩法模拟 | `QuestParam` | `helper_id, help_chara_id, help_chara_awake` |
 | POST | `request_quest_board.php` | 玩法模拟 | `QuestBoardParam` | `board_id` |
 | POST | `request_quest_charge.php` | 玩法模拟 | `QuestChargeParam` | `quest_id, helper_id, help_chara_id, help_chara_awake` |
-| POST | `request_quest_event_start.php` | 未开放 | `QuestEventSequence` | `help_user_id, cam_mode, em_quest_id, ene_encount_table_id` |
-| POST | `request_quest_event_start_symbol_encount.php` | 未开放 | `QuestEventSequenceSymbolEncount` | `help_user_id, cam_mode, em_quest_id, map_id, pos_id_x, pos_id_y, obj_type` |
+| POST | `request_quest_event_start.php` | 玩法扩展 | `QuestEventSequence` | `help_user_id, cam_mode, em_quest_id, ene_encount_table_id` |
+| POST | `request_quest_event_start_symbol_encount.php` | 玩法扩展 | `QuestEventSequenceSymbolEncount` | `help_user_id, cam_mode, em_quest_id, map_id, pos_id_x, pos_id_y, obj_type` |
 | POST | `request_quest_init.php` | 玩法模拟 | `QuestInitParam` | — |
 | POST | `request_quest_open_door.php` | 玩法模拟 | `QuestOpenDoorParam` | `quest_id, map_id, pos_id_x, pos_id_y, obj_type, helper_id, help_chara_id, help_chara_awake` |
 | POST | `request_quest_user_add_present.php` | 玩法模拟 | `QuestUserAddPresentResponse` | `quest_id, send_user_id, em_item_type, em_id, em_num, em_level, em_awake, obj_uid` |
 | POST | `request_quest_user_get_present.php` | 玩法模拟 | `QuestPresentBox` | `uid_list` |
 | POST | `request_quest_user_move.php` | 玩法模拟 | `QuestUserMoveParam` | `quest_id, map_id, is_return` |
 | POST | `request_quest_user_update.php` | 玩法模拟 | `QuestUserUpdateParam` | `quest_id, map_id, pos_id_x, pos_id_y, old_pos_id_x, old_pos_id_y, search_point_id_list, obj_type, param1, set_hp_rate, help_user_id, help_chara_id, help_chara_awake, is_symbol_encount, friendStepItemIdList, is_warp, friendStepItemNumList` |
-| POST | `request_quest_user_update_for_lose.php` | 未开放 | — | `quest_id` |
-| POST | `request_quest_user_update_for_result.php` | 未开放 | `QuestUserUpdateForResultParam` | `quest_id, set_hp_rate, is_symbol_encount, obj_type` |
-| POST | `request_quest_user_update_symbol_encount.php` | 未开放 | — | `quest_id, map_id, pos_id_x, pos_id_y, obj_type, damage` |
+| POST | `request_quest_user_update_for_lose.php` | 玩法扩展 | — | `quest_id` |
+| POST | `request_quest_user_update_for_result.php` | 玩法扩展 | `QuestUserUpdateForResultParam` | `quest_id, set_hp_rate, is_symbol_encount, obj_type` |
+| POST | `request_quest_user_update_symbol_encount.php` | 玩法扩展 | — | `quest_id, map_id, pos_id_x, pos_id_y, obj_type, damage` |
 | POST | `request_remote_get.php` | 原有路由 | `RemoteGetResponse` | `get_user_id` |
 | POST | `request_remote_set.php` | 原有路由 | — | `rem_gacha, rem_gacha_10, rem_gacha_boss, rem_battle, rem_friend, rem_help, rem_evo` |
 | POST | `request_request_friend.php` | 好友模拟 | `FriendRequestResponse` | `tgt_id` |
@@ -175,39 +184,39 @@
 | POST | `request_shop_lucky_bag_contents.php` | 玩法模拟 | `SengokuLuckyBagContentsList` | `bag_id` |
 | POST | `request_stepup_gacha.php` | 玩法模拟 | — | — |
 | POST | `request_stock.php` | 原有路由 | — | — |
-| POST | `request_stock_add.php` | 未开放 | — | `chara_id, chara_lv` |
+| POST | `request_stock_add.php` | 玩法扩展 | — | `chara_id, chara_lv` |
 | POST | `request_stock_friend.php` | 好友模拟 | `FriendsResponse` | — |
 | POST | `request_stock_sell.php` | 库存模拟 | `CharaSellResponse` | `chara_list` |
 | POST | `request_sugoroku.php` | 玩法模拟 | `SugorokuParam` | `helper_id, help_chara_id, help_chara_awake` |
-| POST | `request_sugoroku_dice_throw_again.php` | 未开放 | `SugorokuDiceThrowAgain` | `sugoroku_id` |
-| POST | `request_sugoroku_event_start.php` | 未开放 | `SugorokuEventSequence` | `help_user_id, cam_mode, em_sugoroku_id, area_id` |
+| POST | `request_sugoroku_dice_throw_again.php` | 玩法扩展 | `SugorokuDiceThrowAgain` | `sugoroku_id` |
+| POST | `request_sugoroku_event_start.php` | 玩法扩展 | `SugorokuEventSequence` | `help_user_id, cam_mode, em_sugoroku_id, area_id` |
 | POST | `request_sugoroku_user_add_present.php` | 玩法模拟 | `SugorokuUserAddPresentResponse` | `sugoroku_id, friend_id, em_item_type, em_id, em_num, em_level, em_awake` |
 | POST | `request_sugoroku_user_get_present.php` | 玩法模拟 | `SugorokuPresentBox` | `uid_list` |
 | POST | `request_sugoroku_user_update.php` | 玩法模拟 | `SugorokuUserUpdateParam` | `sugoroku_id, pos_id, mass_id, add_lap_num, move_cnt, friendStepItemIdList` |
 | POST | `request_support_bonus.php` | 玩法模拟 | `SupportBonusResponse` | `myId, tgtId, isFriend, point` |
 | POST | `request_support_notice.php` | 原有路由 | `SupportNoticeResponse` | — |
 | POST | `request_survival.php` | 玩法模拟 | `SurvivalParam` | — |
-| POST | `request_survival_area_clear.php` | 未开放 | `SurvivalAreaClear` | `survival_id, difficulty, area_index, reward_id, cam_mode` |
-| POST | `request_survival_event_start.php` | 未开放 | `SurvivalEventSequence` | `area_id, help_user_id, cam_mode, del_item, last_area` |
-| POST | `request_survival_reward.php` | 未开放 | — | — |
-| POST | `request_survival_stage.php` | 未开放 | — | — |
-| POST | `request_survival_user_update.php` | 未开放 | — | `survival_id, difficulty, times, stage_num` |
-| POST | `request_syn_cam.php` | 未开放 | — | — |
+| POST | `request_survival_area_clear.php` | 玩法扩展 | `SurvivalAreaClear` | `survival_id, difficulty, area_index, reward_id, cam_mode` |
+| POST | `request_survival_event_start.php` | 玩法扩展 | `SurvivalEventSequence` | `area_id, help_user_id, cam_mode, del_item, last_area` |
+| POST | `request_survival_reward.php` | 玩法扩展 | — | — |
+| POST | `request_survival_stage.php` | 玩法扩展 | — | — |
+| POST | `request_survival_user_update.php` | 玩法扩展 | — | `survival_id, difficulty, times, stage_num` |
+| POST | `request_syn_cam.php` | 玩法扩展 | — | — |
 | POST | `request_synth.php` | 原有路由 | `SynthesisResponse` | `synth_json` |
 | POST | `request_teaminfo.php` | 好友模拟 | `TeamInfoResponse` | `tgt_user_id` |
 | GET | `request_temporary_credential.php` | 原有路由 | — | — |
 | POST | `request_title_param.php` | 原有路由 | — | `vc` |
 | POST | `request_token_credential.php` | 原有路由 | — | — |
 | POST | `request_tough_enemy.php` | 玩法模拟 | `ToughEnemyParam` | — |
-| POST | `request_tough_enemy_event_start.php` | 未开放 | `ToughEnemyEventSequence` | `area_id, help_user_id, cam_mode, attack_rate, em_tough_enemy_id, em_difficulty` |
-| POST | `request_tough_enemy_ready.php` | 未开放 | `ToughEnemyReady` | `tough_enemy_id, difficulty, area_id` |
-| POST | `request_tough_enemy_useBp.php` | 未开放 | — | `useBp` |
-| POST | `request_tough_enemy_user_update.php` | 未开放 | — | `tough_enemy_id, difficulty, damage, medal_log10, medal_boost_rate` |
+| POST | `request_tough_enemy_event_start.php` | 玩法扩展 | `ToughEnemyEventSequence` | `area_id, help_user_id, cam_mode, attack_rate, em_tough_enemy_id, em_difficulty` |
+| POST | `request_tough_enemy_ready.php` | 玩法扩展 | `ToughEnemyReady` | `tough_enemy_id, difficulty, area_id` |
+| POST | `request_tough_enemy_useBp.php` | 玩法扩展 | — | `useBp` |
+| POST | `request_tough_enemy_user_update.php` | 玩法扩展 | — | `tough_enemy_id, difficulty, damage, medal_log10, medal_boost_rate` |
 | POST | `request_tutorial_clear.php` | 原有路由 | — | — |
 | POST | `request_tutorial_init_chara_id.php` | 原有路由 | `TutorialInitCharaIdResponse` | `select_chara_no` |
 | POST | `request_tutorial_progress.php` | 原有路由 | `TutorialProgressResponse` | — |
 | POST | `request_tutorial_progress_update.php` | 原有路由 | — | `progress` |
-| POST | `request_unlock_keybattle.php` | 未开放 | — | `val00` |
+| POST | `request_unlock_keybattle.php` | 玩法扩展 | `INetUnlockKeyBattle.ResponseParam` | `val00` |
 | POST | `request_update_favorites_user_stock.php` | 库存模拟 | — | `chara_list, isStorageRoom` |
 | POST | `request_update_mobaname.php` | 原有路由 | — | — |
 | POST | `request_update_money.php` | 原有路由 | `GetMoneyResponse` | — |
@@ -215,10 +224,10 @@
 | POST | `request_update_tutorial_topics.php` | 原有路由 | — | `saw_tutorial_topics` |
 | POST | `request_useBp.php` | 原有路由 | — | — |
 | POST | `request_useStamina.php` | 训练模拟 | — | `area_id, user_id, cam_mode, use_stamina` |
-| POST | `request_use_bp_awake_event.php` | 未开放 | — | — |
+| POST | `request_use_bp_awake_event.php` | 玩法扩展 | — | — |
 | POST | `request_use_bp_quest.php` | 玩法模拟 | `QuestUseBattlePointResponse` | `helper_id, help_chara_id, help_chara_awake` |
 | POST | `request_use_bp_sugoroku.php` | 玩法模拟 | — | — |
-| POST | `request_use_item.php` | 未开放 | — | `item_id, num` |
+| POST | `request_use_item.php` | 玩法扩展 | — | `item_id, num` |
 | POST | `request_user_account_delete.php` | 未开放 | — | `is_delete_cancel` |
 | POST | `request_user_account_delete_check.php` | 原有路由 | `UserAccountDeleteCheckResponse` | — |
 | POST | `request_user_item.php` | 原有路由 | — | — |

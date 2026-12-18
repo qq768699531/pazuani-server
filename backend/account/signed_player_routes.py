@@ -4,6 +4,7 @@ import character_inventory
 import character_synthesis
 import database
 import database.player
+import database.activities
 import evolution_inventory
 import home_state
 import friends
@@ -51,9 +52,12 @@ def dispatch(self, payload):
             self.error_reason = "save_missing_or_tutorial_state_unsupported"
             self.respond(409, {"error": "save unavailable"})
             return RESPONDED
-        # 本地暂未实现支援与友情点数。
-        data = {"friendNum": 0, "wandererNum": 0, "getPoint": 0,
-                "nowPoint": 0, "gachaPoint": 0}
+        with database.activities.transaction(self.server.db) as tx:
+            data = {"friendNum": tx.value(user_id, "helpers"), "wandererNum": 0,
+                    "getPoint": tx.value(user_id, "support_pending"),
+                    "nowPoint": tx.value(user_id, "friend"), "gachaPoint": 0}
+            tx.put(user_id, "support_pending", 0)
+            tx.put(user_id, "helpers", 0)
     elif self.path in (service.OPTION_GET_PATH, service.OPTION_SET_PATH,
                        service.REMOTE_GET_PATH, service.REMOTE_SET_PATH):
         user_id = service.parse_user_id(payload)
@@ -236,9 +240,10 @@ def dispatch(self, payload):
             self.respond(409, {"error": "save unavailable"})
             return RESPONDED
         stages = []
-        if not payload["cam_mode"] and not payload["adv_event_mode"] and database.player.is_tutorial_complete(
-                self.server.db, user_id):
+        if not payload["adv_event_mode"] and database.player.is_tutorial_complete(self.server.db, user_id):
             stages = [training.stage(self.server.db, user_id)]
+            if payload["cam_mode"]:
+                stages[0].update(stage_name="探索演習", cam_end_date=2147483647)
         data = {"stage_array": stages, "survival_info": None, "grace_road_info": None}
     elif self.path in (service.MY_PAGE_PATH, service.MY_FRIENDS_PATH,
                        service.EQUIP_DATA_PATH, service.CHARA_BOOST_PATH,

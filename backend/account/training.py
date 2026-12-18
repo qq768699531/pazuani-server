@@ -3,15 +3,16 @@
 import json
 import uuid
 
-import character_definitions
+import battles
 import commander_state
 import database.commander
 import database.activities
 import missions
+import event_battles
 import database.player
 import numeric_rules
 import recovery
-import tutorial_fixture
+import server_clock
 import wallet
 
 
@@ -60,13 +61,22 @@ def _settle(tx, user, rules, resources, clears):
 
 def handle(db, user, action, payload, catalog):
     if action == "battle_return_check":
-        with database.commander.commander_transaction(db) as tx:
+        with database.activities.transaction(db) as tx:
             key, _ = tx.training_state(user)
-        return {"battle": bool(key and key == payload.get("return_key")), "bigboss": False}
+            raid = tx.snapshot(user, "raid_run")
+            event = tx.snapshot(user, "event")
+            requested = payload.get("return_key")
+            bigboss = False
+            if raid and raid["key"] == requested:
+                current = tx.snapshot(raid["owner"], "raid")
+                bigboss = bool(current and current["boss"]["uniqueID"] == raid["uid"]
+                               and current["boss"]["hp"] and current["boss"]["escapeTime"] > server_clock.unix_seconds())
+            battle = bool(key and key == requested or event and not event["settled"] and event["key"] == requested)
+            return {"battle": battle, "bigboss": bigboss}
     if not database.player.is_tutorial_complete(db, user):
         raise LookupError("training locked")
     if action == "mypage_area":
-        if payload.get("stage_id") != AREA or payload.get("cam_mode") is not False:
+        if payload.get("stage_id") != AREA or type(payload.get("cam_mode")) is not bool:
             return {"bSDCampaign": False, "area_array": []}
         info = stage(db, user)
         return {"bSDCampaign": False, "area_array": [{"area_id": AREA, "area_name": NAME,
@@ -77,12 +87,12 @@ def handle(db, user, action, payload, catalog):
         if not isinstance(raw, str):
             raise ValueError("missing battle result")
         result = json.loads(raw)
-        if not isinstance(result, dict) or payload.get("b_survival", 0) or payload.get("b_sugoroku", 0):
+        if not isinstance(result, dict):
             raise ValueError("invalid training result")
         area = result.get("area_id")
     else:
         area = payload.get("area_id")
-    if type(area) is not int or area != AREA or payload.get("cam_mode", False) is not False:
+    if type(area) is not int or area != AREA or type(payload.get("cam_mode", False)) is not bool:
         raise ValueError("invalid training area")
     if action == "mypage_battle_start":
         return {"area_param": {"area_id": AREA, "area_name": NAME, "area_consumption": COST,
@@ -95,11 +105,18 @@ def handle(db, user, action, payload, catalog):
         rules = numeric_rules.load_commander_progression(definitions)
         resources = numeric_rules.load_recovery_rules(definitions)
         if action == "battle_clr":
+            event = event_battles.clear(tx, user, payload)
+            if event is not None:
+                return event
+            if payload.get("b_survival", 0) or payload.get("b_sugoroku", 0):
+                raise ValueError("wrong training mode")
             return _settle(tx, user, rules, resources, clears)
         if action == "useStamina" and (type(payload.get("use_stamina")) is not int
                                        or payload["use_stamina"] != COST):
             raise ValueError("invalid stamina cost")
         if not key:
+            event = tx.snapshot(user, "event")
+            event_battles.abandon(tx, user, event)
             level = commander_state.position(tx, user, rules).level
             policy = commander_state.recovery_rules(level, resources)
             if not recovery.update_in_transaction(tx, user, policy, resource="stamina", amount=COST):
@@ -109,9 +126,6 @@ def handle(db, user, action, payload, catalog):
         if action == "useStamina":
             return {}
         enemy = database.player.supported_character(db, user)
-        unit = character_definitions.stock_character(catalog, enemy, db=definitions)
-        sequence = tutorial_fixture.build_tutorial_battle(enemy)["battleSeq"]
-        slot = sequence["battle_sequence"][0]["slot_array"][0]
-        slot.update(param=unit["param"], lv=unit["lv"], em_startcnt=max(1, unit["param"]["em_cnt"]))
+        sequence, _ = battles.build(catalog, enemy, NAME, 1, 100, COST)
         sequence["return_key"] = key
         return sequence

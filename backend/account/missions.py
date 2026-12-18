@@ -47,7 +47,7 @@ def sheet(tx, user):
                           em_mission_explain=f"演習場で{name} {quota}", em_mission_remain=f"{value}/{quota}"))
     lines = [int(all(cells[i]["em_mission_clear"] for i in line)) for line in LINES]
     total = sum(lines)
-    info = dict(common, em_special_mission_id=1, em_new_sheet=int(not tx.training_state(user)[1]),
+    info = dict(common, em_special_mission_id=1, em_new_sheet=int(not tx.value(user, "sheet_seen")),
                 em_mission_line_status=lines, em_mission_line=total, em_mission_complete=int(total == 8),
                 em_mission_complete_num=int(total == 8), em_reward_mission_name="演習任務",
                 em_reward_complete_chara_id=0, em_start_date=1, em_end_date=2147483647)

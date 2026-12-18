@@ -4,9 +4,26 @@ from contextlib import contextmanager
 from .commander import CommanderTransaction
 from .core import _sql, _write_transaction
 from .friends import Friends
+from . import structured_values
 
 
 class Activities(Friends, CommanderTransaction):
+    def snapshot(self, user, slot):
+        rows = self._connection.execute(_sql("battle_read"), (user, slot)).fetchall()
+        return structured_values.unflatten(rows) if rows else None
+
+    def store(self, user, slot, data):
+        self._connection.execute(_sql("battle_remove"), (user, slot))
+        if data is not None:
+            self._connection.executemany(_sql("battle_save"),
+                                         ((user, slot, *row) for row in structured_values.flatten(data)))
+
+    def consume(self, user, item, count):
+        row = self._connection.execute(_sql("consume_recovery_item"), (count, user, item)).fetchone()
+        if not row:
+            raise LookupError("missing item")
+        return row[0]
+
     def value(self, user, key, default=0):
         row = self._connection.execute(_sql("activity_value"), (user, key)).fetchone()
         return row[0] if row else default

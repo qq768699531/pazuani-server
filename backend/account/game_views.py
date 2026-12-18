@@ -36,6 +36,8 @@ def _social(tx, user, action, data):
     if tx.value(user, f"help.{target}") != day:
         tx.put(user, f"help.{target}", day)
         tx.add(user, "friend", 10, limit)
+        tx.add(user, "helpers", 1)
+        tx.add(user, "support_pending", tx.value(user, "friend")-before)
     new = tx.value(user, "friend")
     return dict(friend_p_add=new-before, friend_p_new=new, friend_p_max=limit)
 
@@ -61,7 +63,7 @@ def handle(db, user, action, data, catalog, enabled):
         return {"shop_items": shop_catalog.items()}
     if action == "shop_lucky_bag_contents":
         return shop_catalog.contents(number(data, "bag_id"))
-    if action in ("quest", "sugoroku", "awake_event", "bigboss_history", "bigboss_list", "bigboss_top"):
+    if action in ("quest", "sugoroku", "awake_event"):
         party = friends._party(db, user, catalog)
         if not party:
             raise LookupError("empty party")

@@ -14,11 +14,6 @@ def handle(db, user, action, payload, catalog):
     if action == "mypage_chara_storage_room_chara":
         stock = character_inventory.stock(db, user, catalog, stored=True)
         return {"stockCharaList": stock["stock_array"], "limitNum": STORAGE_LIMIT}
-    if action == "exchange_anitama":
-        balance = wallet.balance(db, user)
-        if balance is None:
-            raise LookupError("wallet unavailable")
-        return {"m_exchange_list": [], "m_user_anitama": balance["anitama"]}
     if action in ("chara_costume_list", "exchange_anitama_chara_status"):
         key = payload.get("em_id")
         if type(key) is not int or not catalog or key not in catalog:

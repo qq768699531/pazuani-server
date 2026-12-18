@@ -6,29 +6,11 @@ request_friend battle_friend_list teaminfo invite_code
 """.split())
 INVENTORY = frozenset("""
 stock_sell update_favorites_user_stock update_newflag_user_stock chara_costume_list
-exchange_anitama_chara_status exchange_anitama
+exchange_anitama_chara_status
 mypage_chara_storage_room_chara return_chara_wating_room send_chara_storage_room
 """.split())
 INACTIVE = frozenset("""
-request_CharaParameter request_awake_event_reward request_awake_event_special_reward
-request_awake_event_special_start request_awake_event_start
-request_bigboss_battleSeq request_bigboss_help request_bigboss_ready
-request_boss_get_persuasion request_box_gacha_reset request_costume_change
-request_costume_change_bill request_costume_change_bill_apply
-request_costume_change_bill_unity request_costume_change_cancel request_debug_cache_delete
-request_evo_chara_id request_evo_compo request_exchange_anitama_execute
-request_explorer_event_start request_grace_equip request_grace_hoju_synthesis
-request_invitecode_check request_mission_cancel_sheet request_mission_element_data_update
-request_mission_userdata_update request_quest_event_start
-request_quest_event_start_symbol_encount
-request_quest_user_update_for_lose request_quest_user_update_for_result
-request_quest_user_update_symbol_encount request_stock_add
-request_sugoroku_dice_throw_again request_sugoroku_event_start
-request_survival_area_clear request_survival_event_start request_survival_reward
-request_survival_stage request_survival_user_update request_syn_cam
-request_tough_enemy_event_start request_tough_enemy_ready request_tough_enemy_useBp
-request_tough_enemy_user_update request_unlock_keybattle
-request_use_bp_awake_event request_use_item
+request_debug_cache_delete
 request_user_account_delete
 """.split())
 
@@ -204,8 +186,23 @@ VIEWS = {'adv_part_chara_get': {'isAdvPartGet': False, 'stageNameList': [], 'cha
  'use_bp_quest': {'m_bp_rec_all': 0, 'is_outside_period': True}}
 
 EXTRA = {"quest_user_move", "sugoroku_user_update", "use_bp_sugoroku", "stepup_gacha", "boss_gacha"}
+PLAY = frozenset("""
+box_gacha_reset costume_change_bill costume_change_bill_apply costume_change_bill_unity
+grace_hoju_synthesis unlock_keybattle
+CharaParameter boss_get_persuasion costume_change costume_change_cancel evo_chara_id evo_compo
+exchange_anitama exchange_anitama_execute explorer_event_start grace_equip invitecode_check
+mission_cancel_sheet mission_element_data_update mission_userdata_update stock_add
+sugoroku_dice_throw_again survival_reward survival_stage syn_cam
+awake_event_reward awake_event_special_reward awake_event_special_start awake_event_start
+use_bp_awake_event quest_event_start quest_event_start_symbol_encount quest_user_update_for_lose
+quest_user_update_for_result quest_user_update_symbol_encount sugoroku_event_start
+survival_area_clear survival_event_start survival_user_update tough_enemy_event_start
+tough_enemy_ready tough_enemy_useBp tough_enemy_user_update bigboss_battleSeq bigboss_help
+bigboss_ready
+use_item
+""".split())
 PATHS = {f"/~app03/v63000/request_{name}.php": name
-         for name in FRIENDS | INVENTORY | VIEWS.keys() | EXTRA | {"campaign_gacha", "mypage_area",
+         for name in FRIENDS | INVENTORY | VIEWS.keys() | EXTRA | PLAY | {"campaign_gacha", "mypage_area",
              "battle_return_check", "battleSeq", "battle_clr", "mypage_battle_start", "useStamina"}}
 PATHS.update({f"/~app03/v63000/{name}.php": name for name in INACTIVE})
 for product in ("item", "gacha", "stepup_gacha", "boss_gacha"):

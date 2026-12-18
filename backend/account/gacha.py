@@ -120,7 +120,20 @@ def draw(db, user_id, count, request_id=None, *, catalog=None, random_pool=False
             elif progress.add(user_id, "stepup", 1) % 3 == 0:
                 best = max(catalog[k]["param"]["rarity_id"] for k in pool)
                 pool = [k for k in pool if catalog[k]["param"]["rarity_id"] == best]
-        picks = random.choices(pool, k=count) if pool else [char_id] * count
+        if mode == "campaign" and not receipt:
+            # Local campaign box is sampled without replacement until reset.
+            progress = transaction.progress
+            box = progress.snapshot(user_id, "box")
+            if box is None:
+                box = random.sample(pool, min(10, len(pool)))
+            available = set(pool)
+            box = [i for i in box if i in available]
+            if not box:
+                raise LookupError("empty campaign box")
+            picks = [box.pop()]
+            progress.store(user_id, "box", box)
+        else:
+            picks = random.choices(pool, k=count) if pool else [char_id] * count
 
         results = []
         for char_id in picks:
