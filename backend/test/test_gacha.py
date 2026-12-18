@@ -97,6 +97,8 @@ class GachaTests(unittest.TestCase):
         self.assertTrue(inventory.grant(self.db, "a", extra))
         inventory.initialize(self.db)
         actual = inventory.stock(self.db, "a")["stock_array"][1]
+        self.assertEqual(actual["uid"], 42)
+        extra["uid"] = extra["param"]["model_id"]
         self.assertEqual(json.dumps(actual, ensure_ascii=False), json.dumps(extra, ensure_ascii=False))
         self.assertEqual(inventory.stock(self.db, "b")["stock_array"], [self.starter])
         with database.core.connect(self.db) as db:

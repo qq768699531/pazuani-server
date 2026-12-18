@@ -149,6 +149,7 @@ class LegacyCharacterProjectionTests(unittest.TestCase):
         for key, value in original["param"].items():
             self.assertEqual(formation["param"][key], value)
         self.assertEqual(formation["param"]["em_spat"]["em_spatname"], "Special one")
+        self.assertEqual(formation["uid"], formation["param"]["model_id"])
         self.assertEqual(formation["param"]["em_cnat"]["em_cnatname"], "Skill one")
         self.assertEqual(self.read(catalog=self.catalog)[0], formation)
         self.assertEqual(self.read(character=formation, catalog=self.catalog)[0], formation)

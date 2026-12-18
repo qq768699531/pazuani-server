@@ -96,15 +96,27 @@ class SimulationTests(unittest.TestCase):
         alias = self.post("request_invite_code", "guest")["user_id"]
         self.assertEqual(self.post("request_check_friend", tgt_id=alias)["equip"]["char_id"], 89)
 
+    def test_login_equipment_uses_resource_uid_even_for_legacy_saves(self):
+        database.player.mark_tutorial_complete(self.db, "1")
+        with database.core.connect(self.db) as db:
+            db.execute("UPDATE character_instance_nodes SET value='6442450944' WHERE field='uid'")
+            db.commit()
+        self.post("request_mypage")
+        self.post("request_my_friend_data")
+        equip = self.post("request_equip_data")["equipData"]["tbl_list"][0]["charaList"]
+        self.assertEqual((equip[0]["char_id"], equip[0]["uid"]), (41, 17))
+        self.assertTrue(all(0 <= u["uid"] < 2**31 for u in equip))
+        self.assertEqual(self.post("request_stock")["stock_array"][0]["uid"], 17)
+
     def test_stock_identity_across_draws_and_storage(self):
         with mock.patch.object(gacha.random, "choices", return_value=[73, 89] * 5):
             draws = self.post("request_friend_gacha", gacha_id=1, num=10, app_time=-1, use_item=0)["chara_array"]
         units = self.post("request_mypage_chara")["stockCharaList"]
-        self.assertEqual(len({unit["uid"] for unit in units}), 11)
-        self.assertTrue(all(unit["uid"] > 0 for unit in units))
-        by_id = {unit["uid"]: unit for unit in units}
+        by_id = {(u["char_id"], u["serial_no"]): u for u in units}
+        self.assertEqual(len(by_id), 11)
+        self.assertTrue(all(u["uid"] == u["param"]["model_id"] for u in units + draws))
         for i, unit in enumerate(draws):
-            saved = by_id[unit["uid"]]
+            saved = by_id[unit["char_id"], unit["serial_no"]]
             expected = (73, 89)[i % 2]
             self.assertEqual((saved["char_id"], saved["param"]["em_id"], saved["serial_no"]),
                              (expected, expected, i // 2))
@@ -118,7 +130,7 @@ class SimulationTests(unittest.TestCase):
         self.post("request_return_chara_wating_room", chara_list=json.dumps([key]))
         self.post("request_stock_sell", chara_list=json.dumps([key]))
         remaining = self.post("request_mypage_chara_stockchara")["stockCharaList"]
-        self.assertEqual({u["uid"] for u in remaining}, set(by_id) - {key["uid"]})
+        self.assertEqual({(u["char_id"], u["serial_no"]) for u in remaining}, set(by_id) - {(73, 0)})
 
     def test_draw_store_retrieve_protect_and_sell(self):
         def collected():

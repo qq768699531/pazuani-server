@@ -329,6 +329,7 @@ def _project_character(character, char_id, serial_no, catalog, selected, table_i
             source = character_definitions._parameters(definition["param"])
             if source["em_id"] == char_id and source["model_id"] == param["model_id"]:
                 projected = copy.deepcopy(character)
+                projected["uid"] = source["model_id"]
                 for key in source:
                     if key in ("em_spat", *character_definitions.SKILLS) or key not in projected["param"]:
                         projected["param"][key] = copy.deepcopy(source[key])

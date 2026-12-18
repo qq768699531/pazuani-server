@@ -5,15 +5,12 @@ from . import structured_values
 _CHARACTER_COLUMNS = ("char_id", "serial_no", "lv", "exp")
 
 
-def character_uid(character_id, serial_no):
-    """Local per-save StockChara identity. Both key columns are unsigned 31-bit."""
-    return ((character_id + 1) << 31) | serial_no
-
-
 def normalize_character_uid(unit):
-    # Older catalog grants copied serial_no into uid. Keep imported UInt64s.
-    if unit.get("uid") in (None, 0, unit["serial_no"]):
-        unit["uid"] = character_uid(unit["char_id"], unit["serial_no"])
+    # Local resource convention. Android LitJson rejects Int64 -> UInt64.
+    model = unit["param"]["model_id"]
+    if type(model) is not int or not 0 <= model < 2**31:
+        raise ValueError("invalid character resource ID")
+    unit["uid"] = model
     return unit
 
 

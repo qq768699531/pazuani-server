@@ -9,7 +9,7 @@ import numeric_rules
 
 from .admin_definitions import PAGE_SIZE, _STATEMENTS, _user_id
 from .admin_player import revision
-from .inventory import _read_character, _update_character, character_uid
+from .inventory import _read_character, _update_character
 
 
 def _require_player(db, user_id):
@@ -33,7 +33,7 @@ def _instance(row):
             values[key] = data["awake_param"][key]
     maximum = row[4]
     return {"char_id": row[1], "serial_no": row[2], "name": row[3], "values": values,
-            "uid": str(data.get("uid", character_uid(row[1], row[2]))),
+            "uid": str(data["param"]["model_id"]),
             "max_level": maximum, "grace_max": row[5], "revision": revision(data)}
 
 

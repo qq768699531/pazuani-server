@@ -47,7 +47,7 @@ def handle(db, user, action, payload, catalog):
             seen.add(pair)
             unit = tx.synthesis_character(user, *pair, stored=stored)
             if not unit or ("uid" in row and (type(row["uid"]) is not int or
-                                              row["uid"] != unit.get("uid", pair[1]))):
+                                              row["uid"] != unit["param"]["model_id"])):
                 raise LookupError("unknown character")
             if storing or retrieving:
                 if storing and (tx.synthesis_character_in_formation(user, *pair)

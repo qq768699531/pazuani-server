@@ -5,7 +5,6 @@ import logging
 import math
 
 from database import definitions as definition_database
-from database.inventory import character_uid
 import skill_definitions
 
 
@@ -201,5 +200,5 @@ def stock_character(catalog, character_id, serial_no=0, *, db=None):
         "entry_date": 0, "new_flag": True, "favorites": 0, "awake": 0,
         "grace": [], "skill": [], "grace_num": 0,
         "costume_change_id": param["costume_change_id"], "is_first": True,
-        "isGraceSynthesis": False, "uid": character_uid(character_id, serial_no),
+        "isGraceSynthesis": False, "uid": param["model_id"],
     }
