@@ -10,6 +10,7 @@ def initialize_gacha(path):
             _sql("initialize_gacha_01")
         )
         connection.execute(_sql("initialize_gacha_result_nodes"))
+        connection.execute(_sql("initialize_draw_serials"))
         if not isinstance(path, DatabasePaths):
             connection.execute(_sql("initialize_gacha_config"))
             connection.execute(_sql("initialize_gacha_config_default"))
@@ -53,12 +54,14 @@ class GachaTransaction:
         return None if row is None else (row[0], _read_character(self._connection, user_id, character_id, row[0]))
 
     def inventory_capacity(self, user_id, character_id):
-        return self._connection.execute(
+        total, owned, previous = self._connection.execute(
             _sql("gachatransaction_inventory_capacity_01"), (character_id, user_id)
         ).fetchone()
+        return total, max((n for n in (owned, previous) if n is not None), default=None)
 
     def add_character(self, user_id, character_id, serial_no, data):
         _add_character(self._connection, user_id, character_id, serial_no, data)
+        self._connection.execute(_sql("remember_draw_serial"), (user_id, character_id, serial_no))
 
     def record_draw(self, user_id, request_id, count, result):
         _require_save(self._connection, user_id)

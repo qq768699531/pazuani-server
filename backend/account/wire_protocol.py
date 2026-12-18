@@ -43,7 +43,20 @@ def decode_request(data, signature, cipher_key, signature_key):
     return plaintext
 
 
-def decode_signed_form(body, cipher_key, signature_key):
+def _stamina_fields(pairs):
+    # NetworkManager.RequestUseStamina writes the session's string user_id
+    # followed by a second integer user_id for the helper.
+    data = {}
+    for key, value in pairs:
+        if key == "user_id" and key in data and isinstance(data[key], str) and type(value) is int:
+            key = "help_user_id"
+        if key in data:
+            raise ValueError("duplicate stamina field")
+        data[key] = value
+    return data
+
+
+def decode_signed_form(body, cipher_key, signature_key, *, stamina=False):
     try:
         fields = parse_qsl(
             body.decode("utf-8"), keep_blank_values=True, strict_parsing=True,
@@ -52,8 +65,8 @@ def decode_signed_form(body, cipher_key, signature_key):
         if len(fields) != 2 or {name for name, _ in fields} != {"data", "signature"}:
             raise ValueError("invalid request form")
         form = dict(fields)
-        payload = json.loads(decode_request(form["data"], form["signature"],
-                                            cipher_key, signature_key))
+        plaintext = decode_request(form["data"], form["signature"], cipher_key, signature_key)
+        payload = json.loads(plaintext, object_pairs_hook=_stamina_fields if stamina else None)
         if not isinstance(payload, dict):
             raise ValueError("invalid request data")
         return payload

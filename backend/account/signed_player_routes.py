@@ -6,6 +6,8 @@ import database
 import database.player
 import evolution_inventory
 import home_state
+import friends
+import training
 import json
 import logging
 import mail
@@ -235,9 +237,11 @@ def dispatch(self, payload):
             self.error_reason = "save_missing"
             self.respond(409, {"error": "save unavailable"})
             return RESPONDED
-        # No stage definitions yet. MyPageBattle enumerates stage_array and
-        # treats a non-null survival_info as an active survival event.
-        data = {"stage_array": [], "survival_info": None, "grace_road_info": None}
+        stages = []
+        if not payload["cam_mode"] and not payload["adv_event_mode"] and database.player.is_tutorial_complete(
+                self.server.db, user_id):
+            stages = [training.stage(self.server.db, user_id)]
+        data = {"stage_array": stages, "survival_info": None, "grace_road_info": None}
     elif self.path in (service.MY_PAGE_PATH, service.MY_FRIENDS_PATH,
                        service.EQUIP_DATA_PATH, service.CHARA_BOOST_PATH,
                        service.CHARA_LEVEL_PATH, service.ADV_PART_PATH):
@@ -270,7 +274,7 @@ def dispatch(self, payload):
                 self.respond(409, {"error": "save unavailable"})
                 return RESPONDED
         elif self.path == service.MY_FRIENDS_PATH:
-            data = {"userName": "Local test", "friendList": []}
+            data = friends.my_friends(self.server.db, payload["user_id"])
         elif self.path == service.EQUIP_DATA_PATH:
             if self.server.character_inventory_enabled:
                 if not self.prepare_starter_inventory(payload["user_id"], character_id):

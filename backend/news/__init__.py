@@ -3,11 +3,21 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+import re
 from pathlib import Path
 from urllib.parse import urlsplit
 
 
 NEWS_PATH = "/news"
+HTML_ROOT = "/~app03/HTML/"
+_CLOSED = frozenset("""
+rare_gacha_table_v49100 rare_10_gacha_table_v49100 boss_gacha_table
+stepup_gacha_table_v45000 stepup_gacha_index_v42000 select_stepup_gacha_page
+absolute_gacha_table_v49100 wonder_gacha_index_v49100 rare_sengoku_gacha_table_v49100
+rare_sengoku_10_gacha_table_v49100 sengoku_special_prize_information box_gacha_index
+gold_gacha_index_v53000 silver_gacha_index_v53000 black_gacha_index_v53000
+sengoku_lucky_bag_contents
+""".split())
 
 
 @dataclass(frozen=True)
@@ -36,6 +46,28 @@ _NEWS_RESPONSE = Response(
 
 def route(method: str, target: str) -> Response | None:
     """返回新闻路由的页面响应。"""
-    if method != "GET" or not target.startswith("/") or urlsplit(target).path != NEWS_PATH:
+    if method != "GET" or not target.startswith("/") or target.startswith("//"):
         return None
-    return _NEWS_RESPONSE
+    path = urlsplit(target).path
+    if path in (NEWS_PATH, HTML_ROOT + "topics.php"):
+        return _NEWS_RESPONSE
+    if not path.startswith(HTML_ROOT) or not path.endswith(".php"):
+        return None
+    name = path[len(HTML_ROOT):-4]
+    if name in ("help", "capture"):
+        title = "遊び方"
+        text = "チュートリアルの後は合戦の演習場へ。士気を1消費し、勝利すると50両と経験値10を獲得できます。"
+    elif name in ("friend_gacha_index_v57000", "campaign_gacha"):
+        title = "無料ガチャ"
+        text = "図鑑に表示されるモデル設定済みの武将が対象です。各武将の出現確率は同じです。重複して獲得できます。"
+    elif name == "gacha_end_web_view":
+        title, text = "ガチャ", "この画面を閉じてゲームに戻ってください。"
+    elif name in _CLOSED or re.fullmatch(r"mission/reward_chara_[0-9]+", name):
+        title, text = "開催情報", "現在、このイベントは開催されていません。"
+    else:
+        return None
+    # Only fixed local strings are rendered. Never echo query parameters.
+    body = (_PAGE.decode().split("<h1>", 1)[0].replace("お知らせ", title)
+            + f"<h1>{title}</h1><p>{text}</p></main></body></html>").encode()
+    headers = tuple((k, str(len(body)) if k == "Content-Length" else v) for k, v in _NEWS_RESPONSE.headers)
+    return Response(200, headers, body)

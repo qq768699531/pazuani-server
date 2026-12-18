@@ -4,6 +4,15 @@ from news import NEWS_PATH, route
 
 
 class NewsServiceTests(unittest.TestCase):
+    def test_original_webview_pages_are_exact_and_do_not_echo_arguments(self):
+        for page in ("topics", "help", "friend_gacha_index_v57000", "gold_gacha_index_v53000",
+                     "mission/reward_chara_11", "capture"):
+            result = route("GET", "/~app03/HTML/" + page + ".php?token=hidden-value")
+            self.assertEqual(result.status, 200)
+            self.assertNotIn(b"hidden-value", result.body)
+            self.assertEqual(dict(result.headers)["Content-Length"], str(len(result.body)))
+        self.assertIsNone(route("GET", "/~app03/HTML/not_a_page.php"))
+
     def test_get_news_returns_local_page_and_security_headers(self):
         response = route("GET", NEWS_PATH)
 

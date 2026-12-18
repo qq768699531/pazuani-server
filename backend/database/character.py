@@ -28,7 +28,19 @@ def update_character_settings(path, user_id, character_id, auto_sell, auto_awake
         return True
 
 class CharacterInventoryTransaction(InventoryTransaction, RecoveryTransaction):
-    def synthesis_character(self, user_id, character_id, serial_no):
+    def in_storage(self, user_id, character_id, serial_no):
+        return self._connection.execute(_sql("in_storage"), (user_id, character_id, serial_no)).fetchone() is not None
+
+    def storage_size(self, user_id):
+        return self._connection.execute(_sql("storage_size"), (user_id,)).fetchone()[0]
+
+    def move_character(self, user_id, character_id, serial_no, *, store):
+        statement = "store_character" if store else "retrieve_character"
+        self._connection.execute(_sql(statement), (user_id, character_id, serial_no))
+
+    def synthesis_character(self, user_id, character_id, serial_no, *, stored=False):
+        if self.in_storage(user_id, character_id, serial_no) != stored:
+            return None
         return _read_character(self._connection, user_id, character_id, serial_no)
 
     def synthesis_character_in_formation(self, user_id, character_id, serial_no):
@@ -92,10 +104,10 @@ class CharacterInventoryTransaction(InventoryTransaction, RecoveryTransaction):
         self._connection.execute(_sql("characterinventorytransaction_initialize_starter_formation_04"), (user_id,))
         self._connection.execute(_sql("characterinventorytransaction_initialize_starter_formation_05"), (user_id,))
 
-    def character_stock(self, user_id):
+    def character_stock(self, user_id, *, stored=False):
         rows = self._connection.execute(
             _sql("characterinventorytransaction_character_stock_01"),
-            (user_id,),
+            (user_id, stored),
         ).fetchall()
         return [(_read_character(self._connection, user_id, char_id, serial_no), char_id, serial_no)
                 for char_id, serial_no in rows]
@@ -111,6 +123,8 @@ class CharacterInventoryTransaction(InventoryTransaction, RecoveryTransaction):
         ).fetchone()
 
     def owns_character(self, user_id, character_id, serial_no):
+        if self.in_storage(user_id, character_id, serial_no):
+            return False
         return self._connection.execute(
             _sql("characterinventorytransaction_owns_character_01"),
             (user_id, character_id, serial_no),

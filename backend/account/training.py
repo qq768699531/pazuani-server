@@ -1,0 +1,114 @@
+"""One replayable local training area. Client-reported loot is never applied."""
+
+import json
+import uuid
+
+import character_definitions
+import commander_state
+import database.commander
+import database.player
+import numeric_rules
+import recovery
+import tutorial_fixture
+import wallet
+
+
+ACTIONS = {"mypage_area", "mypage_battle_start", "battle_return_check", "battleSeq", "useStamina", "battle_clr"}
+AREA = 1
+COST = 1
+MONEY = 50
+XP = 10
+NAME = "演習場"
+
+
+def stage(db, user):
+    with database.commander.commander_transaction(db) as tx:
+        _, clears = tx.training_state(user)
+    return {"stage_id": AREA, "stage_name": NAME, "get_item_id": 0, "get_item_num": 0,
+            "cam_end_date": 0, "event_inf": None, "clr_flag": int(clears > 0),
+            "new_flag": int(not clears), "gacha_free": 0, "icon_type": 0, "used_key_type": 0,
+            "used_key_num": 0, "minute_limit": 0, "only_onceday": 0, "mode_grace": 0,
+            "adv_part_id": 0, **{"only_" + day: 0 for day in
+                               ("monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday")}}
+
+
+def _settle(tx, user, rules, resources, clears):
+    tx.clear_training(user)
+    wallet.change(tx, user, money=MONEY)
+    old = commander_state.position(tx, user, rules)
+    current = commander_state.award_in_transaction(tx, user, XP, rules, resources)
+    policy = commander_state.recovery_rules(current.level, resources)
+    state = recovery.update_in_transaction(tx, user, policy)
+    if not state:
+        raise LookupError("missing recovery")
+    levels = []
+    if current.level > old.level:
+        level = {"pl_lv": current.level, "pl_nextexp": current.next_experience,
+                 "pl_maxconsumption": policy.stamina_max}
+        for field, key in (("pl_maxcost", "max_team_cost"), ("pl_maxfriend", "max_friends")):
+            rule = rules[key]
+            level[field] = min(rule["cap"], rule["base"] + rule["per_level"] * (current.level - 1))
+        levels.append(level)
+    return {"clr_num": clears + 1, "lv_param": levels, "chara_array": [], "evo_item_array": [],
+            "first_flag": [], "stage_clr_bonus": None, "survivla_get_item": [], "get_money": MONEY,
+            "get_exp": XP, "now_stamina": state["stamina"], "now_bp": state["bp"],
+            "get_item_array": [], "grace_array": [], "puzzle_mission_rewward": {"exp_rate": 1, "money_rate": 1}}
+
+
+def handle(db, user, action, payload, catalog):
+    if action == "battle_return_check":
+        with database.commander.commander_transaction(db) as tx:
+            key, _ = tx.training_state(user)
+        return {"battle": bool(key and key == payload.get("return_key")), "bigboss": False}
+    if not database.player.is_tutorial_complete(db, user):
+        raise LookupError("training locked")
+    if action == "mypage_area":
+        if payload.get("stage_id") != AREA or payload.get("cam_mode") is not False:
+            return {"bSDCampaign": False, "area_array": []}
+        info = stage(db, user)
+        return {"bSDCampaign": False, "area_array": [{"area_id": AREA, "area_name": NAME,
+                "area_consumption": COST, "clr_flag": info["clr_flag"], "new_flag": info["new_flag"],
+                "gacha_free": 0, "num_battle": 1}]}
+    if action == "battle_clr":
+        raw = payload.get("btlclr_json")
+        if not isinstance(raw, str):
+            raise ValueError("missing battle result")
+        result = json.loads(raw)
+        if not isinstance(result, dict) or payload.get("b_survival", 0) or payload.get("b_sugoroku", 0):
+            raise ValueError("invalid training result")
+        area = result.get("area_id")
+    else:
+        area = payload.get("area_id")
+    if type(area) is not int or area != AREA or payload.get("cam_mode", False) is not False:
+        raise ValueError("invalid training area")
+    if action == "mypage_battle_start":
+        return {"area_param": {"area_id": AREA, "area_name": NAME, "area_consumption": COST,
+                "area_ryo": MONEY, "area_ryorate": 1.0, "area_bossgetrate": 0.0,
+                "battle_array": [{"stage_id": AREA, "area_id": AREA, "battle_id": 1, "bg_id": 1,
+                                  "em_lv": 1, "em_nummini": 1, "em_nummax": 1}]}}
+    with database.commander.commander_transaction(db) as tx:
+        key, clears = tx.training_state(user)
+        definitions = tx.definition_connection()
+        rules = numeric_rules.load_commander_progression(definitions)
+        resources = numeric_rules.load_recovery_rules(definitions)
+        if action == "battle_clr":
+            return _settle(tx, user, rules, resources, clears)
+        if action == "useStamina" and (type(payload.get("use_stamina")) is not int
+                                       or payload["use_stamina"] != COST):
+            raise ValueError("invalid stamina cost")
+        if not key:
+            level = commander_state.position(tx, user, rules).level
+            policy = commander_state.recovery_rules(level, resources)
+            if not recovery.update_in_transaction(tx, user, policy, resource="stamina", amount=COST):
+                raise LookupError("missing stamina")
+            key = uuid.uuid4().hex
+            tx.start_training(user, key)
+        if action == "useStamina":
+            return {}
+        enemy = database.player.supported_character(db, user)
+        unit = character_definitions.stock_character(catalog, enemy, db=definitions)
+        sequence = tutorial_fixture.build_tutorial_battle(enemy)["battleSeq"]
+        slot = sequence["battle_sequence"][0]["slot_array"][0]
+        slot.update(param=unit["param"], lv=unit["lv"], em_startcnt=max(1, unit["param"]["em_cnt"]))
+        sequence["return_key"] = key
+        return sequence

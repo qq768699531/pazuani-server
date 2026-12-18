@@ -1,0 +1,74 @@
+"""Friend operations sharing a save transaction with capacity checks."""
+
+from contextlib import contextmanager
+import secrets
+
+from .core import _sql, _write_transaction
+from .inventory import InventoryTransaction
+
+
+class Friends(InventoryTransaction):
+    def public_id(self, user):
+        row = self._connection.execute(_sql("friend_public_id"), (user,)).fetchone()
+        if row:
+            return row[0]
+        if not self.save_exists(user):
+            raise LookupError("missing player")
+        # Prefer canonical numeric test accounts. Persist an alias for other IDs.
+        candidate = int(user) if user.isascii() and user.isdecimal() and len(user) <= 10 else 0
+        if not 0 < candidate < 2**31 or str(candidate) != user:
+            candidate = secrets.randbelow(900000000) + 100000000
+        while True:
+            if str(candidate) == user or not self.save_exists(str(candidate)):
+                if self._connection.execute(_sql("friend_assign"), (user, candidate)).rowcount:
+                    return candidate
+            candidate = secrets.randbelow(900000000) + 100000000
+
+    def account(self, number):
+        row = self._connection.execute(_sql("friend_account"), (number,)).fetchone()
+        if row:
+            return row[0]
+        user = str(number)
+        if self.save_exists(user) and self.public_id(user) == number:
+            return user
+        return None
+
+    def friends(self, user):
+        return dict(self._connection.execute(_sql("friend_list"), (user,)))
+
+    def incoming(self, user):
+        return [r[0] for r in self._connection.execute(_sql("friend_incoming"), (user,))]
+
+    def outgoing(self, user):
+        return [r[0] for r in self._connection.execute(_sql("friend_outgoing"), (user,))]
+
+    def cancel(self, sender, recipient):
+        return self._connection.execute(_sql("friend_cancel"), (sender, recipient)).rowcount
+
+    def change(self, user, other, action, now):
+        pair = sorted((user, other))
+        if action == "friend_pending_delete":
+            self.cancel(user, other)
+        elif action == "delete_friend":
+            self._connection.execute(_sql("friend_remove"), pair)
+            self.cancel(other, user)
+        elif other in self.friends(user):
+            return True
+        elif action == "request_friend":
+            if other in self.incoming(user):
+                return False
+            self._connection.execute(_sql("add_pending_friend_request"), (other, user))
+        elif action == "approval_friend":
+            if not self.cancel(other, user):
+                return False
+            self.cancel(user, other)
+            self._connection.execute(_sql("friend_accept"), (*pair, now))
+        else:
+            raise ValueError("unknown friendship operation")
+        return True
+
+
+@contextmanager
+def transaction(db):
+    with _write_transaction(db) as connection:
+        yield Friends(connection)

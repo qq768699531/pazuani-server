@@ -1,0 +1,110 @@
+"""v63000 friend views. Local accounts have no login history or helper cooldown."""
+
+import character_inventory
+import commander_state
+import database.friends
+import numeric_rules
+import preferences
+import server_clock
+
+
+def _name(tx, user):
+    settings = tx.home_settings(user)
+    return (settings and settings[0]) or tx.account_display_name(user) or "Local test"
+
+
+def my_friends(db, user):
+    with database.friends.transaction(db) as tx:
+        ids = [(key, tx.public_id(key)) for key in tx.friends(user)]
+        name = _name(tx, user)
+    rows = []
+    for key, number in ids:
+        flags = preferences.get(db, key)
+        if flags:
+            rows.append({"id": number, **{k: flags[k] for k in preferences.REMOTE_FIELDS}})
+    return {"userName": name, "friendList": rows}
+
+
+def _summary(tx, user, rules):
+    level = commander_state.position(tx, user, rules).level if tx.commander_experience(user) is not None else 1
+
+    def limit(key):
+        growth = rules[key]
+        return min(growth["cap"], growth["base"] + growth["per_level"] * (level - 1))
+
+    return {"friend_id": tx.public_id(user), "name": _name(tx, user), "lv": level,
+            "last_login": 0, "pl_maxcost": limit("max_team_cost"),
+            "num_friend": len(tx.friends(user)), "max_friend": limit("max_friends")}
+
+
+def _party(db, key, catalog):
+    data = character_inventory.equip_data(db, key, catalog)
+    if not data:
+        raise LookupError("missing friend formation")
+    equip = data["equipData"]
+    team = next(t for t in equip["tbl_list"] if t["tbl_id"] == equip["equip_tbl_id"])
+    return [unit for unit in team["charaList"] if unit["char_id"] != -1]
+
+
+def handle(db, user, action, payload, catalog):
+    if action == "invite_code":
+        with database.friends.transaction(db) as tx:
+            return {"user_id": tx.public_id(user)}
+    rules = numeric_rules.load_commander_progression(db)
+    with database.friends.transaction(db) as tx:
+        linked = tx.friends(user)
+        if action in ("stock_friend", "battle_friend_list", "friend_pending"):
+            if action == "friend_pending":
+                keys = tx.outgoing(user)
+            else:
+                keys = list(linked)
+                if action == "stock_friend":
+                    keys.extend(tx.incoming(user))
+            rows = [(key, _summary(tx, key, rules)) for key in keys]
+        else:
+            field = {"friend_pending_delete": "friend_id", "teaminfo": "tgt_user_id"}.get(action, "tgt_id")
+            target = payload.get(field)
+            if type(target) is not int or not 0 < target < 2**31:
+                raise ValueError("invalid friend ID")
+            other = tx.account(target)
+            if not other or (other == user and action != "teaminfo"):
+                raise LookupError("friend unavailable")
+            summary = _summary(tx, other, rules)
+            full = summary["num_friend"] >= summary["max_friend"]
+            if action in ("approval_friend", "request_friend", "delete_friend", "friend_pending_delete"):
+                if action in ("delete_friend", "friend_pending_delete"):
+                    tx.change(user, other, action, server_clock.unix_seconds())
+                    return {}
+                full = full or len(linked) >= _summary(tx, user, rules)["max_friend"]
+                ok = other in linked or (not full and tx.change(user, other, action, server_clock.unix_seconds()))
+                result = {"result": 0 if ok else 1, "status": ok, "full": full}
+                if action == "request_friend":
+                    result["rem_friend"] = preferences.get(db, other)["rem_friend"]
+                return result
+            rows = [(other, summary)]
+
+    friends, requests, pending = [], [], []
+    for key, row in rows:
+        party = _party(db, key, catalog)
+        if not party:
+            raise LookupError("missing leader")
+        if action == "teaminfo":
+            return {"user_id": row["friend_id"], "name": row["name"], "rank": 0,
+                    "point": 0, "equip_array": party, "noEntry": False, "failure": False}
+        if action == "check_friend":
+            return {"lv": row["lv"], "last_login": 0, "equip": party[0], "name": row["name"],
+                    "full": full, "friend_num": row["num_friend"], "friend_max": row["max_friend"]}
+        if action == "friend_pending":
+            pending.append({**{k: row[k] for k in ("friend_id", "name", "lv", "last_login")},
+                            "leader": party[0]})
+            continue
+        del row["lv"]
+        row.update(approval=int(key in linked), entry_date=linked.get(key, 0), equip=party[0],
+                   rem_friend=preferences.get(db, key)["rem_friend"])
+        (friends if key in linked else requests).append(row)
+    if action == "friend_pending":
+        return {"pending_list": pending}
+    if action == "battle_friend_list":
+        return {"drawList": [{"param": row, "point": 0, "use_timer": 0,
+                              "wanderer": False, "useCount": 0} for row in friends]}
+    return {"friends": friends, "friend_req": requests, "friendUseList": []}

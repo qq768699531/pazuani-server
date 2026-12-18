@@ -16,6 +16,7 @@ import database
 import database.core
 import database.player
 import wire_protocol
+import simulated_catalog
 import tutorial_fixture
 
 
@@ -78,6 +79,7 @@ BIG_BOSS_RESULT_PATH = "/~app03/v63000/request_bigboss_result.php"
 SAVE_INITIALIZE_PATH = "/~app03/v63000/request_init_savedata.php"
 MY_PAGE_PATH = "/~app03/v63000/request_mypage.php"
 MY_PAGE_STAGE_PATH = "/~app03/v63000/request_mypage_stage.php"
+USE_STAMINA_PATH = "/~app03/v63000/request_useStamina.php"
 HOME_PARAM_PATH = "/~app03/v63000/request_home_param.php"
 MY_FRIENDS_PATH = "/~app03/v63000/request_my_friend_data.php"
 FRIEND_TOP_PATH = "/~app03/v63000/request_friend_top.php"
@@ -99,6 +101,7 @@ TITLE_FIRST_PLAY = 0
 TITLE_OPEN_HOME = 1
 TITLE_RESUME_TUTORIAL = 2
 IMPLEMENTED_POST_PATHS = frozenset({
+    *simulated_catalog.PATHS,
     TUTORIAL_CHARACTER_PATH,
     TOKEN_CREDENTIAL_PATH,
     ROOT_FLAG_UPDATE_PATH,
@@ -242,9 +245,10 @@ def character_list(payload, catalog, allow_sample_defaults=False, story_characte
     }
 
 
-def response(config, data):
+def response(config, data, *, response_id=0, description=""):
     cipher_key, signature_key, _ = config
-    header = '{"id":0,"statusCode":200,"description":"","bCompress":false}'
+    header = json.dumps({"id": response_id, "statusCode": 200, "description": description,
+                         "bCompress": False}, separators=(",", ":"))
     body = "" if data is None else json.dumps(data, ensure_ascii=True, separators=(",", ":"))
     return wire_protocol.encode_response(header, body, cipher_key, signature_key).encode("ascii")
 
@@ -424,6 +428,9 @@ def record_tutorial_mission_battle(db, payload):
         raise ValueError("invalid mission battle enemies")
     data = {key: payload[key] for key in counters}
     data["defeat_enemy_array"] = enemies
+    if database.player.is_tutorial_complete(db, user_id):
+        # No active mission sheet in training. Never overwrite the tutorial receipt.
+        return True
     return database.player.record_tutorial_mission_battle(db, user_id, data)
 
 

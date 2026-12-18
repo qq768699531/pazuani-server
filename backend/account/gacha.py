@@ -1,5 +1,7 @@
 """免费好友抽取模拟，规则和概率均不代表原版服务。"""
 
+import random
+
 import character_inventory
 import character_definitions
 import database.gacha
@@ -24,7 +26,8 @@ def parameters(db):
         raise LookupError("local gacha configuration unavailable")
     friend = {
         **unavailable, "title": config[1],
-        "txt": config[2], "defCost": 0, "nowCost": 0,
+        "txt": "図鑑掲載の武将から均等抽選" if config[2] == "所持済み初期キャラのコピー" else config[2],
+        "defCost": 0, "nowCost": 0,
         "lunch": False, "limited": 0, "maturi_txt": "",
     }
     # `rare` and `rare_10` are original gacha tab keys, unrelated to character stars.
@@ -39,8 +42,8 @@ def parameters(db):
     }
 
 
-def draw(db, user_id, count, request_id=None, *, catalog=None):
-    """从存档初始角色制作 1 或 10 个副本；失败抛出异常，不返回成功结果。"""
+def draw(db, user_id, count, request_id=None, *, catalog=None, random_pool=False):
+    """Draw from visible definitions when enabled, retaining starter-only fixture support."""
     validate_draw(user_id, count, request_id)
 
     with database.gacha.gacha_transaction(db) as transaction:
@@ -72,17 +75,26 @@ def draw(db, user_id, count, request_id=None, *, catalog=None):
         if original["char_id"] != char_id or original["serial_no"] != source[0]:
             raise ValueError("inconsistent character instance")
 
-        total, last_serial = transaction.inventory_capacity(user_id, char_id)
-        serials = allocate_serials(total, last_serial, count, min(MAX_INVENTORY, config[3]))
+        pool = [key for key, row in (catalog or {}).items()
+                if key > 0 and row.get("collection_visible", True) and row.get("model_id", 0) > 0
+                and "param" in row and "awake_param" in row] if random_pool else []
+        if random_pool and not pool:
+            raise LookupError("empty character pool")
+        picks = random.choices(pool, k=count) if pool else [char_id] * count
 
         results = []
-        for serial_no in serials:
+        for char_id in picks:
+            total, last_serial = transaction.inventory_capacity(user_id, char_id)
+            serial_no = allocate_serials(total, last_serial if last_serial is not None else -1,
+                                         1, min(MAX_INVENTORY, config[3]))[0]
             character = character_definitions.stock_character(
                 catalog, char_id, serial_no, db=transaction.definition_connection()) if catalog else {
                 "char_id": char_id, "serial_no": serial_no, "lv": 1, "exp": 0,
                 "param": original["param"], "awake_param": {}, "grace": [], "skill": [],
                 "new_flag": True,
             }
+            if random_pool:
+                character["is_first"] = last_serial is None
             data = character_inventory._encode_character(character)
             transaction.add_character(user_id, char_id, serial_no, data)
             results.append(character_inventory.project_grace_capability(

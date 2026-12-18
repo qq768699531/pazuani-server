@@ -26,7 +26,7 @@ def dispatch(self, payload):
         data = service.tutorial_replay(payload, self.server.character_catalog,
                                       getattr(self.server, "tutorial_definitions", None), db=self.server.db)
     elif self.path == service.BATTLE_COMPO_PATH:
-        character_id = service.tutorial_character(self.server.db, payload)
+        character_id = service.supported_character(self.server.db, payload)
         if character_id is None:
             self.error_reason = "pending_tutorial_character_missing"
             self.respond(409, {"error": "tutorial state unavailable"})
@@ -36,7 +36,7 @@ def dispatch(self, payload):
                 for key in ("help", "discovery"))
                 or type(payload.get("big_boss")) is not bool):
             raise ValueError("help and discovery must be 32-bit integers; big_boss must be boolean")
-        logging.warning("Battle composition uses synthetic local tutorial data")
+        logging.warning("Battle composition uses local test rules")
         data = tutorial_fixture.build_tutorial_composition(character_id)
         if self.server.character_inventory_enabled:
             if not self.prepare_starter_inventory(payload["user_id"], character_id):

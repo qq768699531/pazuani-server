@@ -145,11 +145,11 @@ def initialize_starter_inventory(db, user_id, character):
         return True
 
 
-def stock(db, user_id, catalog=None, *, response_key="stock_array"):
+def stock(db, user_id, catalog=None, *, response_key="stock_array", stored=False):
     with database.character.character_inventory_transaction(db, snapshot=True) as transaction:
         if not transaction.save_exists(user_id):
             return None
-        rows = transaction.character_stock(user_id)
+        rows = transaction.character_stock(user_id, stored=stored)
         characters = []
         for data, char_id, serial_no in rows:
             character = data

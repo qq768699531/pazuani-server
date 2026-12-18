@@ -86,7 +86,22 @@ SELECT count, id FROM gacha_draws WHERE user_id = ? AND request_id = ?
 SELECT serial_no FROM character_instances WHERE user_id = ? AND char_id = ? ORDER BY serial_no LIMIT 1
 
 -- name: gachatransaction_inventory_capacity_01
-SELECT COUNT(*), MAX(CASE WHEN char_id = ? THEN serial_no END) FROM character_instances WHERE user_id = ?
+SELECT COUNT(*), MAX(CASE WHEN char_id = ?1 THEN serial_no END),
+    (SELECT last_serial FROM draw_serials WHERE user_id = ?2 AND char_id = ?1)
+FROM character_instances WHERE user_id = ?2
+
+-- name: initialize_draw_serials
+CREATE TABLE IF NOT EXISTS draw_serials (
+    user_id TEXT NOT NULL, char_id INTEGER NOT NULL, last_serial INTEGER NOT NULL,
+    PRIMARY KEY(user_id, char_id)
+)
+
+-- name: remember_draw_serial
+INSERT INTO draw_serials VALUES (?, ?, ?)
+ON CONFLICT(user_id, char_id) DO UPDATE SET last_serial = MAX(last_serial, excluded.last_serial)
+
+-- name: delete_save_draw_serials
+DELETE FROM draw_serials WHERE user_id = ?
 
 -- name: gachatransaction_record_draw_01
 INSERT INTO gacha_draws (user_id, request_id, count) VALUES (?, ?, ?)
@@ -217,6 +232,10 @@ SELECT manpuku_rate FROM restaurant_state WHERE user_id = ?
 INSERT INTO restaurant_state (user_id, last_exit_at) VALUES (?, ?) ON CONFLICT(user_id) DO UPDATE SET last_exit_at = excluded.last_exit_at
 
 -- name: initialize_character_inventory_01
+CREATE TABLE IF NOT EXISTS stored_characters (
+    user_id TEXT NOT NULL, char_id INTEGER NOT NULL, serial_no INTEGER NOT NULL,
+    PRIMARY KEY(user_id, char_id, serial_no)
+);
 CREATE TABLE IF NOT EXISTS character_instances (
     user_id TEXT NOT NULL,
     char_id INTEGER NOT NULL CHECK(typeof(char_id) = 'integer' AND char_id BETWEEN 0 AND 2147483647),
@@ -299,10 +318,29 @@ INSERT INTO character_formation VALUES (?, 0)
 INSERT INTO character_inventory_initializations VALUES (?)
 
 -- name: characterinventorytransaction_character_stock_01
-SELECT char_id, serial_no FROM character_instances WHERE user_id = ? ORDER BY char_id, serial_no
+SELECT char_id, serial_no FROM character_instances i WHERE user_id = ?
+AND EXISTS(SELECT 1 FROM stored_characters r WHERE (r.user_id,r.char_id,r.serial_no) =
+    (i.user_id,i.char_id,i.serial_no)) = ? ORDER BY char_id, serial_no
+
+-- name: in_storage
+SELECT 1 FROM stored_characters WHERE user_id = ? AND char_id = ? AND serial_no = ?
+
+-- name: store_character
+INSERT INTO stored_characters(user_id,char_id,serial_no) VALUES (?, ?, ?)
+
+-- name: retrieve_character
+DELETE FROM stored_characters WHERE user_id = ? AND char_id = ? AND serial_no = ?
+
+-- name: storage_size
+SELECT COUNT(*) FROM stored_characters WHERE user_id = ?
+
+-- name: delete_save_stored_characters
+DELETE FROM stored_characters WHERE user_id = ?
 
 -- name: characterinventorytransaction_character_count_01
-SELECT COUNT(*) FROM character_instances WHERE user_id = ?
+SELECT COUNT(*) FROM character_instances i WHERE user_id = ?
+AND NOT EXISTS(SELECT 1 FROM stored_characters r WHERE (r.user_id,r.char_id,r.serial_no) =
+    (i.user_id,i.char_id,i.serial_no))
 
 -- name: characterinventorytransaction_selected_formation_01
 SELECT equip_tbl_id FROM character_formation WHERE user_id = ?
@@ -337,6 +375,69 @@ CREATE TABLE IF NOT EXISTS pending_friend_requests (
     sender_id TEXT NOT NULL CHECK (sender_id <> recipient_id),
     PRIMARY KEY (recipient_id, sender_id)
 )
+
+-- name: initialize_friendships
+CREATE TABLE IF NOT EXISTS friendships (
+    first_id TEXT NOT NULL, second_id TEXT NOT NULL CHECK(first_id < second_id),
+    since INTEGER NOT NULL, PRIMARY KEY(first_id, second_id)
+)
+
+-- name: initialize_training
+CREATE TABLE IF NOT EXISTS training_runs (
+    user_id TEXT PRIMARY KEY, active_key TEXT, clears INTEGER NOT NULL DEFAULT 0
+)
+
+-- name: training_state
+SELECT active_key, clears FROM training_runs WHERE user_id = ?
+
+-- name: training_start
+INSERT INTO training_runs(user_id, active_key) VALUES (?, ?)
+ON CONFLICT(user_id) DO UPDATE SET active_key = excluded.active_key
+
+-- name: training_clear
+UPDATE training_runs SET active_key = NULL, clears = clears + 1 WHERE user_id = ? AND active_key IS NOT NULL
+
+-- name: delete_save_training_runs
+DELETE FROM training_runs WHERE user_id = ?
+
+-- name: initialize_friend_ids
+CREATE TABLE IF NOT EXISTS friend_ids (
+    user_id TEXT PRIMARY KEY, public_id INTEGER UNIQUE NOT NULL CHECK(public_id BETWEEN 1 AND 2147483647)
+)
+
+-- name: delete_save_friendships
+DELETE FROM friendships WHERE first_id = ?1 OR second_id = ?1
+
+-- name: delete_save_friend_ids
+DELETE FROM friend_ids WHERE user_id = ?
+
+-- name: friend_public_id
+SELECT public_id FROM friend_ids WHERE user_id = ?
+
+-- name: friend_account
+SELECT user_id FROM friend_ids WHERE public_id = ?
+
+-- name: friend_assign
+INSERT INTO friend_ids(user_id, public_id) VALUES (?, ?) ON CONFLICT(public_id) DO NOTHING
+
+-- name: friend_list
+SELECT second_id, since FROM friendships WHERE first_id = ?1
+UNION ALL SELECT first_id, since FROM friendships WHERE second_id = ?1 ORDER BY 2, 1
+
+-- name: friend_incoming
+SELECT sender_id FROM pending_friend_requests WHERE recipient_id = ? ORDER BY sender_id
+
+-- name: friend_outgoing
+SELECT recipient_id FROM pending_friend_requests WHERE sender_id = ? ORDER BY recipient_id
+
+-- name: friend_cancel
+DELETE FROM pending_friend_requests WHERE sender_id = ? AND recipient_id = ?
+
+-- name: friend_accept
+INSERT INTO friendships(first_id, second_id, since) VALUES (?, ?, ?)
+
+-- name: friend_remove
+DELETE FROM friendships WHERE first_id = ? AND second_id = ?
 
 -- name: incoming_friend_request_count
 SELECT (SELECT COUNT(*) FROM pending_friend_requests WHERE recipient_id = s.user_id)

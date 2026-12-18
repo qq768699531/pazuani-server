@@ -21,9 +21,9 @@ cd ..
 
 新闻无需密钥文件即可启动。`original-cipher.key` 和 `original-signature.key` 是游戏客户端协议的加密/签名密钥，不是 SQLite 凭据或 APK 构建签名；它们必须是与目标协议匹配的一对可信密钥。不要生成伪造值，也不要从备份恢复。默认不配置时服务正常启动，该协议的版本/签名接口明确返回 503；只提供其中一个密钥时拒绝启动。固定测试 APK 的签名流程不受影响。
 
-签名接口 `POST /~app03/v63000/request_mypage_stage.php` 接收会话、用户、设备字段和布尔值 `cam_mode`、`adv_event_mode`。当前没有关卡定义，已有存档的所有模式均返回空 `stage_array`，`survival_info` 和 `grace_road_info` 均为 `null`。该接口只读，缺少存档返回 409，参数错误返回 400。
+完整路径和支持范围见 [v63000 本地接口清单](../docs/V63000_ROUTES.md)。完成教程后，普通关卡提供本地演习场。活动与剧情模式仍返回空关卡列表。战斗仅用于本地测试。
 
-签名接口 `POST /~app03/v63000/request_friend_top.php` 使用 `session_id`、`user_id` 和 `device_id`。原版 v63000 的 `INetReqFriendTop` 使用回调 54，`FriendTopResponse` 只有一个整数字段 `num_friend_request`。该字段与 `request_mypage.php` 同步，只统计当前玩家收到的待审批申请。无申请时返回 `{"num_friend_request":0}`，无存档返回 409。启动时在玩家库补建 `pending_friend_requests` 表，不生成示例申请。此接口只读，发送和审批申请的网络接口尚未接入。
+签名接口 `request_stock_friend.php` 返回好友、收到的申请和助战使用记录。待审批数量与 `request_friend_top.php`、主页共用同一份数据。发送、撤回、批准及删除操作持久化到玩家库。启动时自动补建表，不生成模拟玩家。
 
 本地签名接口 `POST /~app03/v63000/create_bill_item.php` 校验会话字段及整数 `sale_id`、`quantity`、`sub_id`，返回成功响应和新的模拟交易号 `{"id":"local-…"}`。该交易号仅用于测试，不能作为支付凭据。服务端不调用支付平台，不扣款、不发货、不写入存档。原版客户端后续仍会调用 Mobage SDK。
 

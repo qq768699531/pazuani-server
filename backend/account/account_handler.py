@@ -285,7 +285,8 @@ class AccountHandler(BaseHTTPRequestHandler):
             if len(self.request_body) != length:
                 raise ValueError("request body length does not match Content-Length")
             config = self.server.original_config
-            payload = wire_protocol.decode_signed_form(self.request_body, config[0], config[1])
+            payload = wire_protocol.decode_signed_form(
+                self.request_body, config[0], config[1], stamina=self.path == service.USE_STAMINA_PATH)
             self.diagnostic_payload = payload
             data = signed_dispatch.dispatch(self, payload)
             if data is RESPONDED:

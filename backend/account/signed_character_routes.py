@@ -166,9 +166,10 @@ def dispatch(self, payload):
             data = gacha.parameters(self.server.db)
         else:
             try:
+                catalog = getattr(self.server, "character_catalog", None)
                 characters = gacha.draw(
                     self.server.db, user_id, payload["num"], payload.get("local_request_id"),
-                    catalog=getattr(self.server, "character_catalog", None))
+                    catalog=catalog, random_pool=bool(catalog))
             except gacha.RequestConflict:
                 self.respond(409, {"error": "local request id conflict"})
                 return RESPONDED
@@ -178,7 +179,7 @@ def dispatch(self, payload):
             except (LookupError, OverflowError):
                 self.respond(409, {"error": "local gacha unavailable"})
                 return RESPONDED
-            data = {"chara_array": characters, "first_flag": [0] * len(characters),
+            data = {"chara_array": characters, "first_flag": [int(c.get("is_first", False)) for c in characters],
                     "getItemParam": None, "getItemNum": 0, "daruma_type": None,
                     "contents_array": None}
         logging.warning("Gacha uses synthetic test rules")

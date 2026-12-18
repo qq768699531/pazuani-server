@@ -1,10 +1,18 @@
 from contextlib import contextmanager
-from .core import _write_transaction
+from .core import _sql, _write_transaction
 from .recovery import RecoveryTransaction
 from .inventory import InventoryTransaction
 
 class CommanderTransaction(InventoryTransaction, RecoveryTransaction):
-    pass
+    def training_state(self, user):
+        return self._connection.execute(_sql("training_state"), (user,)).fetchone() or (None, 0)
+
+    def start_training(self, user, key):
+        self._connection.execute(_sql("training_start"), (user, key))
+
+    def clear_training(self, user):
+        if not self._connection.execute(_sql("training_clear"), (user,)).rowcount:
+            raise LookupError("no active battle")
 
 @contextmanager
 def commander_transaction(path):
