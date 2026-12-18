@@ -168,10 +168,11 @@ def dispatch(self, payload):
             data = gacha.parameters(self.server.db)
             if data["gachaPossible"] and getattr(self.server, "character_catalog", None):
                 with database.activities.transaction(self.server.db) as tx:
-                    data["stepup"] = game_views.stepup(tx, user_id, self.server.character_catalog)
+                    data["stepup"] = game_views.stepup(tx, user_id, gacha.draw_catalog(self.server))
+                    data["gachaPossible"] = bool(data["stepup"])
         else:
             try:
-                catalog = getattr(self.server, "character_catalog", None)
+                catalog = gacha.draw_catalog(self.server)
                 characters = gacha.draw(
                     self.server.db, user_id, payload["num"], payload.get("local_request_id"),
                     catalog=catalog, random_pool=bool(catalog))

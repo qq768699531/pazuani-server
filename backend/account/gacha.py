@@ -42,6 +42,16 @@ def parameters(db):
     }
 
 
+def draw_catalog(server):
+    """Keep starter/owned definitions available for projection even if art is missing."""
+    catalog = getattr(server, "character_catalog", None)
+    models = getattr(getattr(server, "resource_catalog", None), "complete_models", None)
+    if models is None or not catalog:
+        return catalog
+    return {key: row if row.get("model_id") in models else dict(row, collection_visible=False)
+            for key, row in catalog.items()}
+
+
 def pool_ids(catalog):
     return [key for key, row in (catalog or {}).items()
             if key > 0 and row.get("collection_visible", True) and row.get("model_id", 0) > 0

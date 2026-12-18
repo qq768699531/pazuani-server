@@ -1,4 +1,4 @@
-"""资源目录；仅提供清单和已知剧情资源。"""
+"""Exact manifest entries and known v63000 on-demand bundle families."""
 
 import pathlib
 import re
@@ -16,6 +16,20 @@ EVENT_NAME = re.compile(
     r"|Event_[0-9]{6}_bin)\.assetbundle\Z", re.ASCII
 )
 MAX_LIST_SIZE = 8 * 1024 * 1024
+PORTRAITS = "UI/img_character/texture_char"
+AVATARS = "UI/img_character_s/texture_char_s"
+# The APK constructs these URLs by ID even when neither preload list names them.
+ON_DEMAND = {
+    PORTRAITS: r"No_[0-9]{1,10}",
+    AVATARS: r"S_No_[0-9]{1,10}",
+    "UI/img_kakeracharacter": r"character_[0-9]{2}",
+    "UI/img_stage/texture_stage": r"bg_No_[0-9]{1,6}",
+    "UI/img_gacha": r"UI_(?:10ren_sengoku_gacha|sengokugacha|stepupgacha|medalgacha)(?:_[0-9]{2})?",
+    "UI/img_home_bg": r"home_bg[0-9]{2}",
+    "UI/img_loginBonus": r"loginBonus_up_[0-9]{2}",
+    "UI/img_newtitle": r"UI_newtitle_BG_[0-9]{3}",
+    "QuestMap": r"map_[0-9]{3}",
+}
 
 
 def load_runtime_catalog(runtime):
@@ -41,6 +55,7 @@ class ResourceCatalog:
     def __init__(self, source_root=None, lists=None):
         self.configured = source_root is not None and lists is not None
         self.unavailable = {}
+        self.complete_models = None
         if source_root is None and lists is None:
             self.files = {}
             self.manifests = {}
@@ -62,7 +77,7 @@ class ResourceCatalog:
                     continue
                 category, name = fields[:2]
                 if fields[2] != "1":
-                    if NAME.fullmatch(name) and name.startswith("UI/"):
+                    if NAME.fullmatch(name) and name.startswith(("UI/", "QuestMap/")):
                         self.unavailable.setdefault(
                             f"{ROOT_PATH}/Android/{name}.assetbundle", "resource_disabled")
                     continue
@@ -82,6 +97,7 @@ class ResourceCatalog:
             if not lines:
                 raise ValueError("no locally available resources")
             self.manifests[f"{ROOT_PATH}/{manifest_name}"] = "".join(lines).encode("ascii")
+        self._register_on_demand()
         event_root = source_root / "Event"
         if event_root.is_dir():
             for candidate in event_root.rglob("*.assetbundle"):
@@ -102,6 +118,35 @@ class ResourceCatalog:
             # v63000 MessageManager splits on LF and defaults missing timestamps
             # to zero. Index 0 is reserved for SYSTEM, indices 1..4 are parsed.
             self.manifests[MESSAGE_TIMESTAMP_PATH] = b"0\n0\n0\n0\n0"
+
+
+    def _register_on_demand(self):
+        prefix = f"{ROOT_PATH}/Android/"
+        for folder, pattern in ON_DEMAND.items():
+            directory = self.source_root / folder
+            if not directory.is_dir():
+                continue
+            if directory.resolve(strict=True) != directory:
+                raise ValueError("unexpected bundle directory link")
+            filename = re.compile(pattern + r"\.assetbundle")
+            for path in directory.iterdir():
+                if not filename.fullmatch(path.name):
+                    continue
+                url = f"{prefix}{folder}/{path.name}"
+                if url in self.files or url in self.unavailable or not path.is_file():
+                    continue
+                if path.is_symlink():
+                    raise ValueError("unexpected bundle file link")
+                self.files[url] = path
+        portraits = prefix + PORTRAITS + "/No_"
+        avatars = prefix + AVATARS + "/S_No_"
+        models = set()
+        for url in self.files:
+            if url.startswith(portraits) and avatars + url[len(portraits):] in self.files:
+                number = url[len(portraits):-len(".assetbundle")]
+                if re.fullmatch(r"[1-9][0-9]{0,9}", number):
+                    models.add(int(number))
+        self.complete_models = frozenset(models)
 
 
 class ResourceHandler(account_handler.AccountHandler):

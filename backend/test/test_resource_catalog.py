@@ -35,6 +35,54 @@ class ResourceCatalogTests(unittest.TestCase):
             self.assertEqual(len(catalog.files), 2)
             self.assertIn(f"{ROOT_PATH}/Android/Event/xml/xml_Event_000001.assetbundle", catalog.files)
 
+    def test_on_demand_bundles_do_not_expand_preload_or_override_disabled(self):
+        import gacha
+
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            portrait = "UI/img_character/texture_char/No_"
+            avatar = "UI/img_character_s/texture_char_s/S_No_"
+            names = [portrait+"2969", avatar+"2969", portrait+"4916",
+                     "UI/img_stage/texture_stage/bg_No_107", "UI/img_kakeracharacter/character_01",
+                     "UI/img_gacha/UI_stepupgacha_02", "UI/img_loginBonus/loginBonus_up_01",
+                     "UI/img_newtitle/UI_newtitle_BG_004", "UI/img_home_bg/home_bg06", "QuestMap/map_001"]
+            excluded = [avatar+"4916", portrait+"private", portrait+"2/No_3", "QuestMap/map_002",
+                        "UI/img_gacha/UI_other", "UI/unlisted"]
+            for name in ["UI/preload", *names, *excluded]:
+                asset = root / (name + ".assetbundle")
+                asset.parent.mkdir(parents=True, exist_ok=True)
+                asset.write_bytes(name.encode())
+            index = root / "index.txt"
+            index.write_text(f"0,UI/preload,1,\n0,{avatar}4916,0,\n0,QuestMap/map_002,0,\n", encoding="ascii")
+            catalog = ResourceCatalog(root, {"AssetList_android.txt": index})
+            self.assertEqual(catalog.manifests[f"{ROOT_PATH}/AssetList_android.txt"], b"0,UI/preload,1,0,10\n")
+            for name in names:
+                handler = self.request(catalog, f"{ROOT_PATH}/Android/{name}.assetbundle")
+                handler.send_response.assert_called_once_with(200)
+                self.assertEqual(handler.wfile.getvalue(), name.encode())
+            for name in excluded:
+                self.assertNotIn(f"{ROOT_PATH}/Android/{name}.assetbundle", catalog.files)
+            self.assertEqual(catalog.complete_models, {2969})
+            records = {i: dict(model_id=i, param={}, awake_param={}) for i in (2969, 4916)}
+            server = SimpleNamespace(resource_catalog=catalog, character_catalog=records)
+            self.assertEqual(gacha.pool_ids(gacha.draw_catalog(server)), [2969])
+            self.assertEqual(gacha.pool_ids(records), [2969, 4916])
+
+    def test_on_demand_link_outside_root_is_rejected(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory) / "resource"
+            (root / "QuestMap").mkdir(parents=True)
+            (root / "UI").mkdir()
+            (root / "UI/preload.assetbundle").write_bytes(b"asset")
+            index = root.parent / "index.txt"
+            index.write_text("0,UI/preload,1,\n", encoding="ascii")
+            try:
+                (root / "QuestMap/map_001.assetbundle").symlink_to(index)
+            except OSError as error:
+                self.skipTest(str(error))
+            with self.assertRaisesRegex(ValueError, "bundle file link"):
+                ResourceCatalog(root, {"AssetList_android.txt": index})
+
     def test_model_image_index_is_reused_for_catalog_instance(self):
         from admin import resources
 

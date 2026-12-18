@@ -36,6 +36,8 @@ def dispatch(handler, payload):
     if action in INACTIVE:
         return _unavailable(handler, action)
     catalog = getattr(server, "character_catalog", None)
+    if "gacha" in action:
+        catalog = gacha.draw_catalog(server)
     try:
         enabled = getattr(server, "character_inventory_enabled", False) and getattr(
             server, "character_placeholder_defaults", False)
