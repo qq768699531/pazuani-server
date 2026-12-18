@@ -44,17 +44,21 @@ def _social(tx, user, action, data):
 
 
 def stepup(tx, user, catalog):
-    pool = gacha.pool_ids(catalog)
+    pool = gacha.stepup_pool(catalog)
     if not pool:
         # The APK treats any non-null list as an active panel and reads stepup[0].
         return None
-    featured = max((catalog[i]["param"] for i in pool), key=lambda row: row["rarity_id"])
+    featured = catalog[pool[0]]["param"]
+    # StepUpGacha.setParam reads all five string slots, even for a smaller pool.
+    items = [f'★{catalog[key]["param"]["rarity_id"]} {catalog[key]["param"]["em_name"]}'
+             for key in pool]
+    items.extend([""] * (5 - len(items)))
     step = tx.value(user, "stepup") % 3 + 1
     return [dict(num=1, title="演習召喚", txt="友情ポイント10・3回目は最高レア", defCost=10,
                  nowCost=10, campaignTimer=0, pictureName="", start_date=1, end_date=event_boards.END,
                  step=step, stepMax=step == 3, nextStepMax=step == 2, select_stepup=True,
                  gacha_id=1, real_gacha_id=1, chara_model_id=featured["model_id"], price=10,
-                 numRare=int(step == 3), doubleBonus=0, items=["武将 ×1"], dataTableId=1,
+                 numRare=int(step == 3), doubleBonus=0, items=items, dataTableId=1,
                  em_attribute=featured["em_attribute"], rarity_id=featured["rarity_id"],
                  # Ticket.reflectionData reads [0] even without a known evolution.
                  evoCharaModelIdList=[featured["model_id"]])]
@@ -94,7 +98,7 @@ def handle(db, user, action, data, catalog, enabled):
                                 firstSp=not tx.value(user, "stepup"))
             return view
         if action == "get_select_stepup_gacha":
-            return {"select_step_up_gacha_id": int(enabled)}
+            return {"select_step_up_gacha_id": int(enabled and bool(gacha.stepup_pool(catalog)))}
         if action == "boss_get_gacha_param":
             char = number(data, "chara_id")
             if not enabled or char not in gacha.pool_ids(catalog):

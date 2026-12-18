@@ -287,6 +287,7 @@ class SimulationTests(unittest.TestCase):
         params = self.post("request_gacha_param2")
         self.assertTrue(params["gachaPossible"])
         panel = params["stepup"][0]
+        self.assertEqual(panel["items"], ["★2 Test character", "", "", "", ""])
         self.assertEqual(panel["chara_model_id"], 27)
         self.assertEqual(panel["evoCharaModelIdList"][0], 27)
         self.assertEqual(self.catalog[73]["model_id"], 28)
@@ -297,6 +298,28 @@ class SimulationTests(unittest.TestCase):
         self.assertFalse(empty["gachaPossible"])
         self.assertEqual(empty["box"]["numRemain"], 0)
         self.assertEqual(self.post("request_stock"), before)
+
+    def test_stepup_detail_and_draw_use_same_five_cards(self):
+        self.catalog.update(definitions.parse_rows(
+            [definitions.definition(i, i + 10, i) for i in range(100, 106)]))
+        for i in range(100, 106):
+            self.catalog[i]["param"].update(rarity_id=i-98, em_name=f"武将{i}")
+        self.catalog[105]["collection_visible"] = False
+        panel = self.post("request_gacha_param2")["stepup"][0]
+        self.assertEqual(panel["items"], [f"★{i-98} 武将{i}" for i in range(104, 100, -1)] +
+                         ["★2 Test character"])
+        self.assertEqual(panel["chara_model_id"], 113)
+        for i in range(3):
+            order = self.post("create_bill_stepup_gacha", gacha_id=1, real_gacha_id=1,
+                              local_request_id=f"step-{i}")
+            with mock.patch.object(gacha.random, "choices", side_effect=lambda pool, k: [pool[-1]]) as pick:
+                result = self.post("apply_bill_stepup_gacha", transaction_id=order["id"])
+                self.assertEqual(result, self.post("apply_bill_stepup_gacha", transaction_id=order["id"]))
+                pick.assert_called_once()
+                self.assertEqual(pick.call_args.args[0], [104] if i == 2 else [104, 103, 102, 101, 41])
+            unit = result["gacha_result"]["chara_array"][0]
+            self.assertEqual(unit["char_id"], 104 if i == 2 else 41)
+            self.assertIn(unit, self.post("request_stock")["stock_array"])
 
     def test_training_missions_and_stepup(self):
         database.player.mark_tutorial_complete(self.db, "1")

@@ -54,7 +54,7 @@ def create(db, user, action, data, catalog):
     if mode != "item":
         if quantity not in ((1, 10) if mode == "gacha" else (1,)):
             raise ValueError("invalid draw size")
-        pool = gacha.pool_ids(catalog)
+        pool = gacha.stepup_pool(catalog) if mode == "stepup_gacha" else gacha.pool_ids(catalog)
         config = database.gacha.gacha_config(db) if pool else None
         if not config or not config[0] or (mode == "boss_gacha" and sub not in pool):
             raise LookupError("unavailable draw")

@@ -59,6 +59,12 @@ def pool_ids(catalog):
             and "param" in row and "awake_param" in row]
 
 
+def stepup_pool(catalog):
+    """Local five-card showcase shared by the panel and both draw paths."""
+    rated = (key for key in pool_ids(catalog) if catalog[key]["param"]["rarity_id"] > 0)
+    return sorted(rated, key=lambda key: (-catalog[key]["param"]["rarity_id"], key))[:5]
+
+
 def grant_unit(transaction, user, catalog, char, *, level=None, capacity=None):
     """Resolve a server-selected definition and persist one copy in the caller's transaction."""
     row = (catalog or {}).get(char)
@@ -128,7 +134,7 @@ def draw(db, user_id, count, request_id=None, *, catalog=None, random_pool=False
             if original["char_id"] != char_id or original["serial_no"] != source[0]:
                 raise ValueError("inconsistent character instance")
 
-        pool = pool_ids(catalog) if random_pool else []
+        pool = stepup_pool(catalog) if mode == "stepup" else pool_ids(catalog) if random_pool else []
         if random_pool and not pool:
             raise LookupError("empty character pool")
         if mode in ("stepup", "boss"):
