@@ -280,6 +280,24 @@ class SimulationTests(unittest.TestCase):
         character_inventory.acquire_starter(self.db, "1", 0, 41, self.catalog)
         self.post("apply_bill_item", transaction_id=receipt, expected=400)
 
+    def test_ticket_page_preview_and_empty_pool(self):
+        before = self.post("request_stock")
+        for key, row in self.catalog.items():
+            row["collection_visible"] = key == 73
+        params = self.post("request_gacha_param2")
+        self.assertTrue(params["gachaPossible"])
+        panel = params["stepup"][0]
+        self.assertEqual(panel["chara_model_id"], 27)
+        self.assertEqual(panel["evoCharaModelIdList"][0], 27)
+        self.assertEqual(self.catalog[73]["model_id"], 28)
+        self.assertEqual(params, self.post("request_gacha_param2"))
+        self.catalog[73]["collection_visible"] = False
+        empty = self.post("request_gacha_param2")
+        self.assertIsNone(empty["stepup"])
+        self.assertFalse(empty["gachaPossible"])
+        self.assertEqual(empty["box"]["numRemain"], 0)
+        self.assertEqual(self.post("request_stock"), before)
+
     def test_training_missions_and_stepup(self):
         database.player.mark_tutorial_complete(self.db, "1")
         self.post("request_stepup_gacha", expected=400)
@@ -296,6 +314,7 @@ class SimulationTests(unittest.TestCase):
         for i in range(3):
             step = self.post("request_gacha_param2")["stepup"][0]
             self.assertEqual(step["step"], i+1)
+            self.assertEqual(step["evoCharaModelIdList"][0], step["chara_model_id"])
             args = dict(local_request_id=str(i))
             draw = self.post("request_stepup_gacha", **args)
             self.assertEqual(draw, self.post("request_stepup_gacha", **args))

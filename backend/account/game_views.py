@@ -46,7 +46,8 @@ def _social(tx, user, action, data):
 def stepup(tx, user, catalog):
     pool = gacha.pool_ids(catalog)
     if not pool:
-        return []
+        # The APK treats any non-null list as an active panel and reads stepup[0].
+        return None
     featured = max((catalog[i]["param"] for i in pool), key=lambda row: row["rarity_id"])
     step = tx.value(user, "stepup") % 3 + 1
     return [dict(num=1, title="演習召喚", txt="友情ポイント10・3回目は最高レア", defCost=10,
@@ -55,7 +56,8 @@ def stepup(tx, user, catalog):
                  gacha_id=1, real_gacha_id=1, chara_model_id=featured["model_id"], price=10,
                  numRare=int(step == 3), doubleBonus=0, items=["武将 ×1"], dataTableId=1,
                  em_attribute=featured["em_attribute"], rarity_id=featured["rarity_id"],
-                 evoCharaModelIdList=[])]
+                 # Ticket.reflectionData reads [0] even without a known evolution.
+                 evoCharaModelIdList=[featured["model_id"]])]
 
 
 def handle(db, user, action, data, catalog, enabled):

@@ -172,13 +172,14 @@ def dispatch(self, payload):
             return RESPONDED
         if self.path == service.GACHA_PARAM_PATH:
             data = gacha.parameters(self.server.db)
-            if data["gachaPossible"] and getattr(self.server, "character_catalog", None):
+            if data["gachaPossible"]:
                 with database.activities.transaction(self.server.db) as tx:
                     catalog = gacha.draw_catalog(self.server)
                     data["stepup"] = game_views.stepup(tx, user_id, catalog)
                     data["gachaPossible"] = bool(data["stepup"])
                     box = tx.snapshot(user_id, "box")
-                    remaining = len(box) if box is not None else min(10, len(gacha.pool_ids(catalog)))
+                    pool = set(gacha.pool_ids(catalog))
+                    remaining = len(pool.intersection(box)) if box is not None else min(10, len(pool))
                     data["box"].update(title="演習箱", txt="重複なし", numRemain=remaining, boxReset=1,
                                        soldOut=int(not remaining), boxMode=1, nowCost=0, defCost=0)
         else:

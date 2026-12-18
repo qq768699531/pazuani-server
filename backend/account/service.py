@@ -265,7 +265,7 @@ def _client_models(value):
     for field, item in value.items():
         if field in _MODEL_FIELDS:
             result[field] = _model_index(item)
-        elif field == "modelIdList" and isinstance(item, list):
+        elif field in ("modelIdList", "evoCharaModelIdList") and isinstance(item, list):
             result[field] = [_model_index(model) for model in item]
         elif field == "costume_change_id":
             # StockChara.getModelId treats even zero as an explicit costume.
