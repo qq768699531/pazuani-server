@@ -3,6 +3,7 @@ from .core import _require_save, _sql, _write_transaction, connect
 from .inventory import _add_character, _grace_capability, _starter_character, _read_character
 from .paths import DatabasePaths
 from . import structured_values
+from .activities import Activities
 
 def initialize_gacha(path):
     with _write_transaction(path) as connection:
@@ -22,6 +23,7 @@ def gacha_config(path):
 class GachaTransaction:
     def __init__(self, connection):
         self._connection = connection
+        self.progress = Activities(connection)
 
     def grace_capability(self, character_id):
         return _grace_capability(self._connection, character_id)

@@ -1,4 +1,4 @@
-"""Additional exact v63000 routes. View defaults describe an inactive local season."""
+"""Exact v63000 routes and wire templates populated per request."""
 
 FRIENDS = frozenset("""
 stock_friend friend_pending friend_pending_delete approval_friend delete_friend check_friend
@@ -10,27 +10,25 @@ exchange_anitama_chara_status exchange_anitama
 mypage_chara_storage_room_chara return_chara_wating_room send_chara_storage_room
 """.split())
 INACTIVE = frozenset("""
-apply_bill_boss_gacha apply_bill_gacha apply_bill_item apply_bill_item_unity
-apply_bill_stepup_gacha create_bill_boss_gacha create_bill_gacha create_bill_stepup_gacha
 request_CharaParameter request_awake_event_reward request_awake_event_special_reward
 request_awake_event_special_start request_awake_event_start
 request_bigboss_battleSeq request_bigboss_help request_bigboss_ready
-request_boss_gacha request_boss_get_persuasion request_box_gacha_reset request_costume_change
+request_boss_get_persuasion request_box_gacha_reset request_costume_change
 request_costume_change_bill request_costume_change_bill_apply
 request_costume_change_bill_unity request_costume_change_cancel request_debug_cache_delete
 request_evo_chara_id request_evo_compo request_exchange_anitama_execute
 request_explorer_event_start request_grace_equip request_grace_hoju_synthesis
 request_invitecode_check request_mission_cancel_sheet request_mission_element_data_update
 request_mission_userdata_update request_quest_event_start
-request_quest_event_start_symbol_encount request_quest_user_move
+request_quest_event_start_symbol_encount
 request_quest_user_update_for_lose request_quest_user_update_for_result
-request_quest_user_update_symbol_encount request_stepup_gacha request_stock_add
-request_sugoroku_dice_throw_again request_sugoroku_event_start request_sugoroku_user_update
+request_quest_user_update_symbol_encount request_stock_add
+request_sugoroku_dice_throw_again request_sugoroku_event_start
 request_survival_area_clear request_survival_event_start request_survival_reward
 request_survival_stage request_survival_user_update request_syn_cam
 request_tough_enemy_event_start request_tough_enemy_ready request_tough_enemy_useBp
 request_tough_enemy_user_update request_unlock_keybattle
-request_use_bp_awake_event request_use_bp_sugoroku request_use_item
+request_use_bp_awake_event request_use_item
 request_user_account_delete
 """.split())
 
@@ -205,7 +203,13 @@ VIEWS = {'adv_part_chara_get': {'isAdvPartGet': False, 'stageNameList': [], 'cha
                  'advPartPlayFlag': 0},
  'use_bp_quest': {'m_bp_rec_all': 0, 'is_outside_period': True}}
 
+EXTRA = {"quest_user_move", "sugoroku_user_update", "use_bp_sugoroku", "stepup_gacha", "boss_gacha"}
 PATHS = {f"/~app03/v63000/request_{name}.php": name
-         for name in FRIENDS | INVENTORY | VIEWS.keys() | {"campaign_gacha", "mypage_area",
+         for name in FRIENDS | INVENTORY | VIEWS.keys() | EXTRA | {"campaign_gacha", "mypage_area",
              "battle_return_check", "battleSeq", "battle_clr", "mypage_battle_start", "useStamina"}}
 PATHS.update({f"/~app03/v63000/{name}.php": name for name in INACTIVE})
+for product in ("item", "gacha", "stepup_gacha", "boss_gacha"):
+    for operation in ("create", "apply"):
+        action = f"{operation}_bill_{product}"
+        PATHS[f"/~app03/v63000/{action}.php"] = action
+PATHS["/~app03/v63000/apply_bill_item_unity.php"] = "apply_bill_item_unity"

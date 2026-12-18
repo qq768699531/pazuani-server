@@ -22,9 +22,7 @@ from signed_result import RESPONDED, UNHANDLED
 
 
 def dispatch(self, payload):
-    if self.path == service.CREATE_BILL_ITEM_PATH:
-        data = service.create_local_bill_item(payload)
-    elif self.path == service.USER_ITEM_PATH:
+    if self.path == service.USER_ITEM_PATH:
         data = service.saved_items(self.server.db, payload)
         if data is None:
             self.error_reason = "saved_items_returned_none"

@@ -12,6 +12,8 @@ import numeric_rules
 import recovery
 import server_clock
 import shop_limits
+import shop_catalog
+import database.activities
 
 
 MAX_INT = 2 ** 31 - 1
@@ -163,8 +165,14 @@ def mypage(db, user_id, commander_rules, resource_rules, *, now=None, catalog=No
     stock_count = character_inventory.count(db, user_id)
     if mail_count is None or stock_count is None:
         raise HomeUnavailable("inventory_or_mail_unavailable")
+    limits = shop_limits.player_limits(stock_count["num"])
+    with database.activities.transaction(db) as tx:
+        limits["storage"] = max(limits["storage"], min(shop_limits.ROOM_LIMIT,
+                                shop_limits.INITIAL_STORAGE + tx.value(user_id, "capacity")))
+        limits["evo_item_max"] = min(shop_limits.EVO_ITEM_LIMIT,
+                                     limits["evo_item_max"] + tx.value(user_id, "evo_capacity"))
     data["user_status"].update({
-        **shop_limits.player_limits(stock_count["num"]),
+        **limits,
         "chara_id": leader["char_id"],
         "tutorial_step": database.player.tutorial_progress(db, user_id),
         "new_tutorial": not database.player.is_tutorial_complete(db, user_id),
@@ -173,7 +181,7 @@ def mypage(db, user_id, commander_rules, resource_rules, *, now=None, catalog=No
         "numEquipTable": len(tables["tbl_list"]), "numStockChara": stock_count["num"],
         "new_mail_num": mail_count, "saw_tutorial_topics": database.player.tutorial_topics(db, user_id),
         "num_friend_request": friend_requests,
-        "campaign": {"cam_anitama": []}, "shop_items": [], "medal_boost_text": "",
+        "campaign": {"cam_anitama": []}, "shop_items": shop_catalog.items(), "medal_boost_text": "",
         "now_unix_time": now,
     })
     return data

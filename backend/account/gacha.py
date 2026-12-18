@@ -42,15 +42,33 @@ def parameters(db):
     }
 
 
-def draw(db, user_id, count, request_id=None, *, catalog=None, random_pool=False):
+def pool_ids(catalog):
+    return [key for key, row in (catalog or {}).items()
+            if key > 0 and row.get("collection_visible", True) and row.get("model_id", 0) > 0
+            and "param" in row and "awake_param" in row]
+
+
+def draw(db, user_id, count, request_id=None, *, catalog=None, random_pool=False,
+         mode="friend", target=None, receipt=None):
     """Draw from visible definitions when enabled, retaining starter-only fixture support."""
     validate_draw(user_id, count, request_id)
+    if mode not in ("friend", "campaign", "stepup", "boss"):
+        raise ValueError("unknown draw")
+    if receipt:
+        request_id = "bill:" + receipt
+    elif mode != "friend" and request_id is not None:
+        request_id = f"{mode}:{request_id}"
 
     with database.gacha.gacha_transaction(db) as transaction:
+        if receipt:
+            product = "gacha" if mode == "campaign" else mode + "_gacha"
+            order = transaction.progress.lookup(user_id, receipt, product)
+            if not order or order[1:] != (count, target):
+                raise LookupError("unmatched draw order")
         if request_id is not None:
             previous = transaction.previous_draw(user_id, request_id)
             if previous is not None:
-                if previous[0] != count:
+                if previous[0] != count or (mode == "boss" and previous[1][0]["char_id"] != target):
                     raise RequestConflict("local request id reused")
                 return previous[1]
         config = transaction.config()
@@ -75,11 +93,23 @@ def draw(db, user_id, count, request_id=None, *, catalog=None, random_pool=False
         if original["char_id"] != char_id or original["serial_no"] != source[0]:
             raise ValueError("inconsistent character instance")
 
-        pool = [key for key, row in (catalog or {}).items()
-                if key > 0 and row.get("collection_visible", True) and row.get("model_id", 0) > 0
-                and "param" in row and "awake_param" in row] if random_pool else []
+        pool = pool_ids(catalog) if random_pool else []
         if random_pool and not pool:
             raise LookupError("empty character pool")
+        if mode in ("stepup", "boss"):
+            progress = transaction.progress
+            balance = progress.value(user_id, "friend")
+            cost = 0 if receipt else (10 if mode == "stepup" else 30)
+            if balance < cost or not pool or count != 1:
+                raise LookupError("draw unavailable")
+            progress.put(user_id, "friend", balance-cost)
+            if mode == "boss":
+                if target not in pool:
+                    raise LookupError("unavailable target")
+                pool = [target]
+            elif progress.add(user_id, "stepup", 1) % 3 == 0:
+                best = max(catalog[k]["param"]["rarity_id"] for k in pool)
+                pool = [k for k in pool if catalog[k]["param"]["rarity_id"] == best]
         picks = random.choices(pool, k=count) if pool else [char_id] * count
 
         results = []
@@ -101,3 +131,13 @@ def draw(db, user_id, count, request_id=None, *, catalog=None, random_pool=False
                 data, transaction.grace_capability(char_id)) if catalog else data)
         transaction.record_draw(user_id, request_id, count, results)
         return results
+
+
+def response(mode, units):
+    if mode == "boss":
+        return dict(get_chara=units[0], first_flag=units[0]["is_first"], boss_get=True)
+    result = {"chara_array": units, "first_flag": [int(unit["is_first"]) for unit in units],
+              "getItemParam": None, "getItemNum": 0, "daruma_type": [], "contents_array": []}
+    if mode == "stepup":
+        return dict(gacha_result=result, item_list=[], add_money=0, add_anitama=0, elected=True)
+    return result

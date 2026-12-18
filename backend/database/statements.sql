@@ -382,6 +382,75 @@ CREATE TABLE IF NOT EXISTS friendships (
     since INTEGER NOT NULL, PRIMARY KEY(first_id, second_id)
 )
 
+-- name: initialize_activity
+CREATE TABLE IF NOT EXISTS activity_progress (
+    user_id TEXT NOT NULL, metric TEXT NOT NULL, value INTEGER NOT NULL CHECK(value BETWEEN 0 AND 2147483647),
+    PRIMARY KEY (user_id, metric)
+)
+
+-- name: activity_value
+SELECT value FROM activity_progress WHERE user_id = ? AND metric = ?
+
+-- name: activity_put
+INSERT INTO activity_progress VALUES (?, ?, ?)
+ON CONFLICT(user_id, metric) DO UPDATE SET value=excluded.value
+
+-- name: activity_ownership
+SELECT char_id, COUNT(*) FROM character_instances WHERE user_id = ? GROUP BY char_id
+
+-- name: delete_save_activity_progress
+DELETE FROM activity_progress WHERE user_id = ?
+
+-- name: initialize_activity_gifts
+CREATE TABLE IF NOT EXISTS activity_gifts (
+    uid INTEGER PRIMARY KEY AUTOINCREMENT, sender TEXT NOT NULL, recipient TEXT NOT NULL,
+    mode TEXT NOT NULL, day INTEGER NOT NULL, sender_name TEXT NOT NULL, claimed INTEGER NOT NULL DEFAULT 0,
+    UNIQUE(sender, recipient, mode, day)
+)
+
+-- name: activity_send
+INSERT INTO activity_gifts(sender, recipient, mode, day, sender_name) VALUES (?, ?, ?, ?, ?)
+ON CONFLICT(sender, recipient, mode, day) DO NOTHING
+
+-- name: activity_inbox
+SELECT uid, sender_name FROM activity_gifts WHERE recipient = ? AND mode = ? AND claimed = 0 ORDER BY uid
+
+-- name: activity_claim
+UPDATE activity_gifts SET claimed = 1 WHERE recipient = ? AND mode = ? AND uid = ? AND claimed = 0
+
+-- name: delete_save_activity_gifts
+DELETE FROM activity_gifts WHERE sender = ?1 OR recipient = ?1
+
+-- name: initialize_local_orders
+CREATE TABLE IF NOT EXISTS local_orders (
+    user_id TEXT NOT NULL, receipt TEXT PRIMARY KEY, request_key TEXT, mode TEXT NOT NULL,
+    sale INTEGER NOT NULL, quantity INTEGER NOT NULL, sub INTEGER NOT NULL, created INTEGER NOT NULL,
+    UNIQUE(user_id, request_key)
+)
+
+-- name: activity_order
+SELECT receipt, mode, sale, quantity, sub FROM local_orders WHERE user_id=? AND request_key=?
+
+-- name: activity_retry
+SELECT receipt, mode, sale, quantity, sub FROM local_orders
+WHERE user_id=? AND request_key IS NULL AND mode=? AND sale=? AND quantity=? AND sub=? AND created>?
+ORDER BY created DESC LIMIT 1
+
+-- name: activity_record
+INSERT INTO local_orders VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+
+-- name: activity_lookup
+SELECT sale, quantity, sub FROM local_orders WHERE user_id=? AND receipt=? AND mode=?
+
+-- name: activity_grant
+INSERT INTO player_items(user_id,item_id,num,use_item_id,name,txt,ctgry_id,icon_id)
+VALUES (?, ?, ?, ?, ?, ?, 1, ?)
+ON CONFLICT(user_id,item_id) DO UPDATE SET num=num+excluded.num
+WHERE use_item_id=excluded.use_item_id AND num<=2147483647-excluded.num
+
+-- name: delete_save_local_orders
+DELETE FROM local_orders WHERE user_id=?
+
 -- name: initialize_training
 CREATE TABLE IF NOT EXISTS training_runs (
     user_id TEXT PRIMARY KEY, active_key TEXT, clears INTEGER NOT NULL DEFAULT 0

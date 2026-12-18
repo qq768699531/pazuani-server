@@ -6,6 +6,8 @@ import uuid
 import character_definitions
 import commander_state
 import database.commander
+import database.activities
+import missions
 import database.player
 import numeric_rules
 import recovery
@@ -34,6 +36,7 @@ def stage(db, user):
 
 def _settle(tx, user, rules, resources, clears):
     tx.clear_training(user)
+    missions.settle(tx, user)
     wallet.change(tx, user, money=MONEY)
     old = commander_state.position(tx, user, rules)
     current = commander_state.award_in_transaction(tx, user, XP, rules, resources)
@@ -86,7 +89,7 @@ def handle(db, user, action, payload, catalog):
                 "area_ryo": MONEY, "area_ryorate": 1.0, "area_bossgetrate": 0.0,
                 "battle_array": [{"stage_id": AREA, "area_id": AREA, "battle_id": 1, "bg_id": 1,
                                   "em_lv": 1, "em_nummini": 1, "em_nummax": 1}]}}
-    with database.commander.commander_transaction(db) as tx:
+    with database.activities.transaction(db) as tx:
         key, clears = tx.training_state(user)
         definitions = tx.definition_connection()
         rules = numeric_rules.load_commander_progression(definitions)

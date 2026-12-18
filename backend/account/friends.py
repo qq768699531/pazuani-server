@@ -105,6 +105,6 @@ def handle(db, user, action, payload, catalog):
     if action == "friend_pending":
         return {"pending_list": pending}
     if action == "battle_friend_list":
-        return {"drawList": [{"param": row, "point": 0, "use_timer": 0,
+        return {"drawList": [{"param": row, "point": 10, "use_timer": 0,
                               "wanderer": False, "useCount": 0} for row in friends]}
     return {"friends": friends, "friend_req": requests, "friendUseList": []}

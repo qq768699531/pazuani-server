@@ -874,19 +874,11 @@ class TutorialAcquisitionTests(unittest.TestCase):
         payload = self.payload("user")
         bill_path = "/~app03/v63000/create_bill_item.php"
         bill = {**payload, "sale_id": 0, "quantity": 1, "sub_id": -1}
-        transaction_ids = set()
-        for _ in range(2):
-            handler = request(bill_path, bill, self.tutorials)
-            handler.send_response.assert_called_once_with(200)
-            decoded = wire_protocol.transform(base64.b64decode(handler.wfile.getvalue()), config[0]).decode()
-            signature, header, body = decoded.split("\n", 2)
-            self.assertEqual(signature, wire_protocol.sign(header + "\n" + body, config[1]))
-            self.assertEqual(json.loads(header)["id"], 0)
-            transaction_id = json.loads(body)["id"]
-            self.assertRegex(transaction_id, r"^local-[0-9a-f]{32}$")
-            transaction_ids.add(transaction_id)
-        self.assertEqual(len(transaction_ids), 2)
-        for invalid in (payload, {**bill, "quantity": 0}, {**bill, "sale_id": True},
+        request(bill_path, bill, self.tutorials).respond.assert_called_once_with(
+            409, {"error": "save unavailable"})
+        database.player.create_save(self.db, "buyer", 1)
+        bill["user_id"] = "buyer"
+        for invalid in ({**payload, "user_id": "buyer"}, {**bill, "quantity": 0}, {**bill, "sale_id": True},
                         {**bill, "sub_id": 2 ** 31}, {**bill, "user_id": ""}):
             request(bill_path, invalid, self.tutorials).respond.assert_called_once_with(
                 400, {"error": "invalid request"})

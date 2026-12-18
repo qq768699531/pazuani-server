@@ -1,6 +1,8 @@
 """Signed v63000 local simulations. Unknown URLs never enter this dispatcher."""
 
 import database.player
+import game_views
+import local_mobage
 import friends
 import gacha
 import recovery
@@ -8,7 +10,7 @@ import service
 import stock_actions
 import training
 from signed_result import RESPONDED
-from simulated_catalog import FRIENDS, INACTIVE, INVENTORY, PATHS, VIEWS
+from simulated_catalog import EXTRA, FRIENDS, INACTIVE, INVENTORY, PATHS, VIEWS
 
 
 def _unavailable(handler, action):
@@ -33,10 +35,16 @@ def dispatch(handler, payload):
         return RESPONDED
     if action in INACTIVE:
         return _unavailable(handler, action)
-    if action in VIEWS:
-        return VIEWS[action]
     catalog = getattr(server, "character_catalog", None)
     try:
+        enabled = getattr(server, "character_inventory_enabled", False) and getattr(
+            server, "character_placeholder_defaults", False)
+        if action.startswith("create_bill_"):
+            return local_mobage.create(db, user, action, payload, catalog if enabled else None)
+        if action in local_mobage.APPLY:
+            return local_mobage.apply(db, user, action, payload, catalog if enabled else None)
+        if action in VIEWS or (action in EXTRA and not action.endswith("_gacha")):
+            return game_views.handle(db, user, action, payload, catalog, enabled)
         if action in training.ACTIONS:
             return training.handle(db, user, action, payload, catalog)
         if action in FRIENDS:
@@ -45,16 +53,21 @@ def dispatch(handler, payload):
             return _unavailable(handler, action)
         if action in INVENTORY:
             return stock_actions.handle(db, user, action, payload, catalog)
-        if action == "campaign_gacha" and server.character_placeholder_defaults:
-            group = payload.get("gacha_id")
+        if action in ("campaign_gacha", "stepup_gacha", "boss_gacha") and enabled:
+            group = payload.get("gacha_id", None if action == "campaign_gacha" else 1)
             if type(group) is not int or not 0 <= group < 2**31:
                 raise ValueError("invalid campaign")
+            if action == "stepup_gacha" and group != 1:
+                raise LookupError("unknown stepup")
+            target = payload.get("chara_id") if action == "boss_gacha" else None
+            if action == "boss_gacha" and type(target) is not int:
+                raise ValueError("invalid boss")
             request_id = payload.get("local_request_id")
             if "local_request_id" in payload and not isinstance(request_id, str):
                 raise ValueError("invalid draw key")
-            units = gacha.draw(db, user, 1, request_id, catalog=catalog, random_pool=True)
-            return {"chara_array": units, "first_flag": [int(units[0]["is_first"])],
-                    "getItemParam": None, "getItemNum": 0, "daruma_type": [], "contents_array": []}
+            units = gacha.draw(db, user, 1, request_id, catalog=catalog, random_pool=True,
+                               mode=action.removesuffix("_gacha"), target=target)
+            return gacha.response(action.removesuffix("_gacha"), units)
     except (LookupError, OverflowError, gacha.RequestConflict, recovery.RecoveryConflict):
         return _unavailable(handler, action)
     return _unavailable(handler, action)

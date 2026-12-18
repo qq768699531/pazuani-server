@@ -3,13 +3,13 @@
 import json
 import logging
 import math
-import uuid
 from pathlib import Path
 
 import character_inventory
 import character_definitions
 from database import definitions as definition_database
 import home_state
+import missions
 import numeric_rules
 import tutorial_catalog
 import database
@@ -324,18 +324,6 @@ def parse_user_id(payload):
     return user_id
 
 
-def create_local_bill_item(payload):
-    parse_user_id(payload)
-    for name in ("sale_id", "quantity", "sub_id"):
-        value = payload.get(name)
-        if type(value) is not int or not -(2 ** 31) <= value < 2 ** 31:
-            raise ValueError("invalid bill item field")
-    if payload["sale_id"] < 0 or payload["quantity"] <= 0:
-        raise ValueError("invalid bill item")
-    # Local simulation only. This ID is never proof of payment.
-    return {"id": "local-" + uuid.uuid4().hex}
-
-
 def character_setting_request(payload, catalog, *, update=False):
     user_id = parse_user_id(payload)
     character_id = payload.get("em_id")
@@ -429,8 +417,7 @@ def record_tutorial_mission_battle(db, payload):
     data = {key: payload[key] for key in counters}
     data["defeat_enemy_array"] = enemies
     if database.player.is_tutorial_complete(db, user_id):
-        # No active mission sheet in training. Never overwrite the tutorial receipt.
-        return True
+        return missions.report(db, user_id, data)
     return database.player.record_tutorial_mission_battle(db, user_id, data)
 
 

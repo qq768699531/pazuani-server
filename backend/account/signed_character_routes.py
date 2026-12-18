@@ -8,6 +8,8 @@ import character_synthesis
 import character_synthesis_protocol
 import database
 import database.character
+import database.activities
+import game_views
 import database.player
 import gacha
 import logging
@@ -164,6 +166,9 @@ def dispatch(self, payload):
             return RESPONDED
         if self.path == service.GACHA_PARAM_PATH:
             data = gacha.parameters(self.server.db)
+            if data["gachaPossible"] and getattr(self.server, "character_catalog", None):
+                with database.activities.transaction(self.server.db) as tx:
+                    data["stepup"] = game_views.stepup(tx, user_id, self.server.character_catalog)
         else:
             try:
                 catalog = getattr(self.server, "character_catalog", None)
