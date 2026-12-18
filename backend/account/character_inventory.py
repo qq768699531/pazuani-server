@@ -411,7 +411,10 @@ def home_party(db, user_id, catalog=None):
                 or not _integer(param.get("model_id"))
                 or not _integer(param.get("em_attribute"))):
             raise LookupError("character appearance unavailable")
-        party.append({"iImageNo": param["model_id"], "iAttribute": param["em_attribute"]})
+        costume = character.get("costume_change_id", 0)
+        awake = character["awake_param"].get("awake_model_id", 0)
+        model = costume if costume > 0 else awake if awake > 1 else param["model_id"]
+        party.append({"iImageNo": model, "iAttribute": param["em_attribute"]})
         occupied = True
     if not occupied:
         raise LookupError("formation has no characters")

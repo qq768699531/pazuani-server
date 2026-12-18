@@ -114,13 +114,17 @@ class SimulationTests(unittest.TestCase):
         units = self.post("request_mypage_chara")["stockCharaList"]
         by_id = {(u["char_id"], u["serial_no"]): u for u in units}
         self.assertEqual(len(by_id), 11)
-        self.assertTrue(all(u["uid"] == u["param"]["model_id"] for u in units + draws))
+        other = self.post("request_mypage_chara", "2")["stockCharaList"]
+        self.assertEqual([(u["char_id"], u["serial_no"], u["param"]["model_id"] + 1)
+                          for u in other], [(73, 0, 28)])
+        self.assertTrue(all(u["uid"] == u["param"]["model_id"] + 1 for u in units + draws))
+        self.assertTrue(all(u["costume_change_id"] == -1 for u in units + draws))
         for i, unit in enumerate(draws):
             saved = by_id[unit["char_id"], unit["serial_no"]]
             expected = (73, 89)[i % 2]
             self.assertEqual((saved["char_id"], saved["param"]["em_id"], saved["serial_no"]),
                              (expected, expected, i // 2))
-            self.assertEqual(saved["param"]["model_id"], self.catalog[expected]["model_id"])
+            self.assertEqual(saved["param"]["model_id"] + 1, self.catalog[expected]["model_id"])
         key = dict(chara_id=73, serial_no=0, uid=draws[0]["uid"])
         wrong = json.dumps([{**key, "uid": draws[1]["uid"]}])
         self.post("request_stock_sell", chara_list=wrong, expected=400)
@@ -131,6 +135,20 @@ class SimulationTests(unittest.TestCase):
         self.post("request_stock_sell", chara_list=json.dumps([key]))
         remaining = self.post("request_mypage_chara_stockchara")["stockCharaList"]
         self.assertEqual({(u["char_id"], u["serial_no"]) for u in remaining}, set(by_id) - {(73, 0)})
+
+    def test_avatar_and_portrait_follow_actual_inventory(self):
+        database.player.mark_tutorial_complete(self.db, "1")
+        self.catalog.update(definitions.parse_rows([definitions.definition(2968, 2968, 2398)]))
+        with mock.patch.object(gacha.random, "choices", return_value=[2968]):
+            self.post("request_friend_gacha", gacha_id=1, num=1, app_time=-1, use_item=0)
+        for action, field in (("request_mypage_chara", "stockCharaList"),
+                              ("request_stock", "stock_array")):
+            rows = self.post(action)[field]
+            self.assertEqual({u["char_id"]: u["param"]["model_id"] + 1 for u in rows},
+                             {41: 17, 2968: 2968})
+            self.assertTrue(all(u["costume_change_id"] == -1 for u in rows))
+        self.assertEqual(self.post("request_home_param", vc="63000")["pp"][0]["iImageNo"], 16)
+        self.assertEqual(self.catalog[2968]["param"]["model_id"], 2968)
 
     def test_draw_store_retrieve_protect_and_sell(self):
         def collected():
@@ -189,7 +207,7 @@ class SimulationTests(unittest.TestCase):
                 rng.assert_called_once()
             slot = seq["battle_sequence"][0]["slot_array"][0]
             self.assertEqual((slot["chara_id"], slot["param"]["em_id"]), (char, char))
-            self.assertEqual(slot["param"]["model_id"], self.catalog[char]["model_id"])
+            self.assertEqual(slot["param"]["model_id"] + 1, self.catalog[char]["model_id"])
             clear = self.post("request_battle_clr", btlclr_json='{"area_id":1,"chara_id":41}')
             self.assertEqual([u["char_id"] for u in clear["chara_array"]], [char] if roll < .3 else [])
             if clear["chara_array"]:
@@ -440,9 +458,11 @@ class SimulationTests(unittest.TestCase):
         self.post("request_grace_equip", chara_id=41, chara_serial_no=0, grace_id_array="[]")
         self.post("request_grace_hoju_synthesis", chara_id=41, chara_serial_no=0, grace_id_array="[1]",
                   fox_chara_id1=41, fox_chara_serial_no1=0, fox_chara_id2=73, fox_chara_serial_no2=0, http=400)
-        args = dict(em_id=41, serial_no=0, costume_change_id=17)
+        args = dict(em_id=41, serial_no=0, costume_change_id=16)
         self.post("request_costume_change", **args)
+        self.assertEqual(self.post("request_stock")["stock_array"][0]["costume_change_id"], 16)
         self.post("request_costume_change_cancel", em_id=41, serial_no=0)
+        self.assertEqual(self.post("request_stock")["stock_array"][0]["costume_change_id"], -1)
         for route in ("apply", "unity"):
             bill = self.post("request_costume_change_bill", **args)
             self.post("request_costume_change_bill_" + route, transaction_id=bill["id"])

@@ -246,11 +246,44 @@ def character_list(payload, catalog, allow_sample_defaults=False, story_characte
     }
 
 
+_MODEL_FIELDS = frozenset(("model_id", "iImageNo", "modelID", "m_modelID", "modelId",
+                           "leaderModelID", "chara_model_id", "awake_model_id"))
+
+
+def _model_index(resource):
+    # Common.Utility.GetSCharaFilePath and GetLCharaFilePath both add one.
+    return resource - 1 if type(resource) is int and resource > 0 else resource
+
+
+def _client_models(value):
+    """Convert only at the APK boundary. Saves, cached draws and admin use file numbers."""
+    if isinstance(value, list):
+        return [_client_models(item) for item in value]
+    if not isinstance(value, dict):
+        return value
+    result = {}
+    for field, item in value.items():
+        if field in _MODEL_FIELDS:
+            result[field] = _model_index(item)
+        elif field == "modelIdList" and isinstance(item, list):
+            result[field] = [_model_index(model) for model in item]
+        elif field == "costume_change_id":
+            # StockChara.getModelId treats even zero as an explicit costume.
+            result[field] = _model_index(item) if item else -1
+        elif isinstance(item, (dict, list)):
+            result[field] = _client_models(item)
+        else:
+            result[field] = item
+    if "char_id" in value and "param" in value and "serial_no" in value:
+        result.setdefault("costume_change_id", -1)
+    return result
+
+
 def response(config, data, *, response_id=0, description=""):
     cipher_key, signature_key, _ = config
     header = json.dumps({"id": response_id, "statusCode": 200, "description": description,
                          "bCompress": False}, separators=(",", ":"))
-    body = "" if data is None else json.dumps(data, ensure_ascii=True, separators=(",", ":"))
+    body = "" if data is None else json.dumps(_client_models(data), ensure_ascii=True, separators=(",", ":"))
     return wire_protocol.encode_response(header, body, cipher_key, signature_key).encode("ascii")
 
 

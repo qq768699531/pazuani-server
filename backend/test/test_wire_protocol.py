@@ -341,7 +341,7 @@ class WireProtocolTest(unittest.TestCase):
             self.assertEqual(signature, wire_protocol.sign(header + "\n" + body, config[1]))
             entries = json.loads(body)["chara_array"]
             self.assertEqual(entries[0], {
-                "param": character["param"], "collection_no": 7,
+                "param": dict(character["param"], model_id=6, costume_change_id=-1), "collection_no": 7,
                 "got_flag": True, "find_flag": True,
             })
             self.assertFalse(entries[1]["got_flag"])
@@ -743,7 +743,7 @@ class WireProtocolTest(unittest.TestCase):
                 with self.assertLogs(level="WARNING"):
                     status, menu = request(service.HOME_PARAM_PATH, home_menu)
                 self.assertEqual(status, 200)
-                self.assertEqual(menu["pp"], [{"iImageNo": 42, "iAttribute": 0}])
+                self.assertEqual(menu["pp"], [{"iImageNo": 41, "iAttribute": 0}])
                 self.assertEqual((menu["name"], menu["bgno"], menu["btn"], menu["dscr"]),
                                  ("Local test", 0, [], []))
                 server.character_catalog = {}
@@ -751,7 +751,7 @@ class WireProtocolTest(unittest.TestCase):
                 server.character_placeholder_defaults = True
                 with self.assertLogs(level="WARNING"):
                     self.assertEqual(request(service.HOME_PARAM_PATH, home_menu)[1]["pp"],
-                                     [{"iImageNo": 1, "iAttribute": 0}])
+                                     [{"iImageNo": 0, "iAttribute": 0}])
                 server.character_placeholder_defaults = False
                 server.character_catalog = None
                 inventory_user = {**claim, "user_id": "inventory-test"}
@@ -765,7 +765,7 @@ class WireProtocolTest(unittest.TestCase):
                     stock = request(service.CHARACTER_STOCK_PATH, inventory_user)
                 self.assertEqual(stock[0], 200)
                 self.assertEqual((stock[1]["stock_array"][0]["char_id"],
-                                  stock[1]["stock_array"][0]["param"]["model_id"]), (123, 42))
+                                  stock[1]["stock_array"][0]["param"]["model_id"]), (123, 41))
                 first = stock[1]["stock_array"][0]
                 second = {**first, "char_id": 124, "serial_no": 1,
                           "param": {**first["param"], "em_id": 124, "model_id": 77,
@@ -810,8 +810,9 @@ class WireProtocolTest(unittest.TestCase):
                     "synCamData": {"enableFlag": False, "rate": 1.0, "last_second": 0},
                     "awakeRaccoonDog": [], "ryo_cost_rate": 1.0, "ryo_lv_rate": 1.0,
                 }))
-                self.assertEqual(equipment[1]["equipData"]["tbl_list"][0]["charaList"], [second])
-                self.assertEqual(home_party[1]["pp"], [{"iImageNo": 77, "iAttribute": 2}])
+                self.assertEqual(equipment[1]["equipData"]["tbl_list"][0]["charaList"],
+                                 [service._client_models(second)])
+                self.assertEqual(home_party[1]["pp"], [{"iImageNo": 76, "iAttribute": 2}])
                 self.assertEqual(request(service.CHARACTER_STOCK_PATH,
                                          {**inventory_user, "user_id": "missing"})[0], 409)
                 formation = {**inventory_user, "equip_tbl_id": 1,
@@ -825,7 +826,7 @@ class WireProtocolTest(unittest.TestCase):
                     self.assertEqual(request(service.EQUIP_SAVE_PATH, formation), (200, ""))
                     self.assertEqual(request(service.HOME_PARAM_PATH,
                                              {**inventory_user, "vc": "63000"})[1]["pp"],
-                                     [{"iImageNo": 42, "iAttribute": 0}])
+                                     [{"iImageNo": 41, "iAttribute": 0}])
                     self.assertEqual(request(service.BATTLE_COMPO_PATH,
                                              {**inventory_user, "help": 0,
                                               "discovery": 0, "big_boss": False})[1]
@@ -865,9 +866,9 @@ class WireProtocolTest(unittest.TestCase):
                 self.assertEqual(code, 200)
                 self.assertEqual(result["first_flag"], [0])
                 self.assertEqual(result["chara_array"][0]["char_id"], 123)
-                self.assertEqual(result["chara_array"][0]["param"]["model_id"], 42)
+                self.assertEqual(result["chara_array"][0]["param"]["model_id"], 41)
                 self.assertEqual(character_inventory.count(db, "inventory-test"), {"num": 3})
-                self.assertEqual(character_inventory.stock(db, "inventory-test")["stock_array"][1],
+                self.assertEqual(service._client_models(character_inventory.stock(db, "inventory-test")["stock_array"][1]),
                                  result["chara_array"][0])
                 server.character_placeholder_defaults = False
                 server.character_inventory_enabled = False
@@ -937,7 +938,7 @@ class WireProtocolTest(unittest.TestCase):
                     **claim, "chara_id_list": "[7,32000,7]",
                 }), (200, {
                     "nameList": ["Synthetic test B", "Synthetic test A", "Synthetic test B"],
-                    "modelIdList": [13, 42, 13],
+                    "modelIdList": [12, 41, 12],
                     "rarityList": [2, 1, 2],
                 }))
                 self.assertEqual(request(service.CHARACTER_LIST_PATH, {
@@ -949,13 +950,13 @@ class WireProtocolTest(unittest.TestCase):
                         **claim, "chara_id_list": "[32000,8,7]",
                     }), (200, {
                         "nameList": ["Synthetic test A", "1", "Synthetic test B"],
-                        "modelIdList": [42, 1, 13],
+                        "modelIdList": [41, 0, 12],
                         "rarityList": [1, 1, 2],
                     }))
                 server.character_catalog = None
                 with self.assertLogs(level="WARNING"):
                     self.assertEqual(request(service.CHARACTER_LIST_PATH, character_list),
-                                     (200, {"nameList": ["1"], "modelIdList": [1],
+                                     (200, {"nameList": ["1"], "modelIdList": [0],
                                             "rarityList": [1]}))
                 for invalid in ("not json", "[true]", "[2147483648]", "{}", "[1.5]", None):
                     self.assertEqual(request(service.CHARACTER_LIST_PATH, {
@@ -1188,7 +1189,7 @@ class WireProtocolTest(unittest.TestCase):
                 self.assertEqual(detail[0], 200)
                 self.assertEqual((detail[1]["model_id"], detail[1]["chara_name"],
                                   detail[1]["manpuku_rate"], detail[1]["odango_price"]),
-                                 (1, "1", 0.0, 100))
+                                 (0, "1", 0.0, 100))
                 self.assertEqual({key: detail[1][key] for key in restaurant.SAMPLE_GAUGE_LIMITS},
                                  restaurant.SAMPLE_GAUGE_LIMITS)
                 self.assertEqual(request(service.RESTAURANT_GIVE_PATH,
