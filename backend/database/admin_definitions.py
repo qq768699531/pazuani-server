@@ -645,23 +645,35 @@ def add_skill_presets(path, expected):
             return character_definitions.parse(*records, indexes=indexes)
 
 
-def skill_library(path):
+def skill_library(path, kind=None):
     skills, effects, indexes = definition_database.read_skill_library(path)
     symbols = {}
     for enum_name, value, symbol in definition_database.read_client_symbols(path):
         symbols.setdefault(enum_name, {})[value] = symbol
+    if kind is not None:
+        if kind not in ("skill", "special"):
+            raise ValueError("unknown ability kind")
+        skills = [row for row in skills if row["kind"] == kind]
+        effects = [row for row in effects if row["kind"] == kind]
+        for key in (("EmSpatid", "PuzzleSpecialType") if kind == "skill" else ("PuzzleSkillType",)):
+            symbols.pop(key, None)
     parsed = skill_definitions.parse(skills, effects, indexes)
     effects_by_id = {row["id"]: row for row in effects}
     references = {effect["id"]: [] for effect in effects}
     for row in skills:
         references[row["effect_id"]].append(row["id"])
+    metadata = {}
+    if kind != "special":
+        metadata.update(missing_skills=_missing_skills(skills, effects, indexes),
+                        skill_names=puzzle_rules.SKILL_NAMES, skill_examples=puzzle_rules.SKILL_EXAMPLES)
+    if kind != "skill":
+        metadata["special_rules"] = puzzle_rules.special_rules()
     return {"records": [{"id": row["id"], "kind": row["kind"], "name": row["name"],
                          "description": row["description"],
                          "param": parsed[row["id"]]["param"],
                          "revision": _skill_revision(row, effects_by_id)} for row in skills],
-            "indexes": indexes, "client_symbols": symbols,
-            "missing_skills": _missing_skills(skills, effects, indexes),
-            "skill_names": puzzle_rules.SKILL_NAMES, "special_rules": puzzle_rules.special_rules(),
+            "indexes": {kind: indexes[kind]} if kind else indexes, "client_symbols": symbols,
+            **metadata,
             "effects": [{"id": effect["id"], "kind": effect["kind"],
                          "values": {key: str(value) for key, value in effect["param"].items()},
                          "revision": _effect_revision(effect),

@@ -32,6 +32,11 @@ _PREVIEW = re.compile(r"/admin/api/characters/([0-9]{1,10})/(portrait|avatar)\Z"
 _SPECIAL_ICON = re.compile(r"/admin/api/special-types/([0-9]{1,2})/icon\Z")
 _ATTRIBUTE_ICON = re.compile(r"/admin/api/attribute-icons/([0-9]{1,2})\Z")
 _MAX_BODY = 32768
+_ABILITY_ROUTES = {
+    f"/admin/api/{kind}{suffix}": (kind, action)
+    for kind in ("skill", "special")
+    for suffix, action in (("s", "record"), ("-effect", "effect"), ("-copy", "copy"), ("-delete", "delete"))
+}
 
 
 def _unique_pairs(pairs):
@@ -226,10 +231,10 @@ class AdminHandler:
             if parsed.path == "/admin/api/resources":
                 self.respond(200, resources.choices(self.server.db, self.server.preview_catalog, parsed.query))
                 return
-            if parsed.path == "/admin/api/skills":
+            if parsed.path in ("/admin/api/skills", "/admin/api/specials"):
                 if parsed.query:
                     raise ValueError("query not allowed")
-                self.respond(200, admin_database.skill_library(self.server.db))
+                self.respond(200, admin_database.skill_library(self.server.db, _ABILITY_ROUTES[parsed.path][0]))
                 return
             if parsed.path == "/admin/api/stars":
                 if not parsed.query:
@@ -306,13 +311,13 @@ class AdminHandler:
             editing = self.path == "/admin/api/bundle-editor"
             if not editing and self.path not in {"/admin/api/characters", "/admin/api/player",
                                  "/admin/api/items", "/admin/api/friends",
-                                 "/admin/api/skills", "/admin/api/mail",
+                                 *_ABILITY_ROUTES, "/admin/api/mail",
                                  "/admin/api/mail-draft", "/admin/api/player-section",
                                  "/admin/api/mail-edit", "/admin/api/gacha-config", "/admin/api/gacha-pools",
                                  "/admin/api/player-instances", "/admin/api/player-instance",
                                  "/admin/api/player-formation", "/admin/api/player-tutorial",
                                  "/admin/api/character-statistics", "/admin/api/character-initial-values",
-                                 "/admin/api/skill-presets", "/admin/api/skill-copy", "/admin/api/skill-delete", "/admin/api/skill-effect",
+                                 "/admin/api/skill-presets",
                                  "/admin/api/character-copy", "/admin/api/character-delete"}:
                 raise LookupError("administration route not found")
             limit = 2**21 if self.path == "/admin/api/gacha-pools" else _MAX_BODY
@@ -332,6 +337,9 @@ class AdminHandler:
                 raise ValueError("JSON nesting is too deep") from None
             if not isinstance(payload, dict):
                 raise ValueError("invalid request fields")
+            kind, action = _ABILITY_ROUTES.get(self.path, (None, None))
+            if kind and payload.get("kind") != kind:
+                raise ValueError("record type does not match route")
             if editing:
                 with self.server.preview_lock:
                     result = bundle_api.handle(self.server.preview_catalog, self.server.preview_metadata, payload, data)
@@ -399,14 +407,14 @@ class AdminHandler:
             elif self.path == "/admin/api/player-tutorial" and set(payload) == {"user_id", "changes", "expected", "confirmed_complete"}:
                 result = tutorial_database.update_tutorial(
                     self.server.db, payload["user_id"], payload["changes"], payload["expected"], payload["confirmed_complete"])
-            elif self.path == "/admin/api/skills" and set(payload) == {"id", "kind", "name", "description", "expected"}:
+            elif action == "record" and set(payload) == {"id", "kind", "name", "description", "expected"}:
                 with self.server.admin_lock:
                     catalog, revision = admin_database.update_skill_text(
                         self.server.db, payload["id"], payload["kind"], payload["name"],
                         payload["description"], payload["expected"])
                     self.server.character_catalog = catalog
                 result = {"updated": 1, "revision": revision}
-            elif self.path == "/admin/api/skill-effect" and set(payload) == {"id", "kind", "changes", "expected"}:
+            elif action == "effect" and set(payload) == {"id", "kind", "changes", "expected"}:
                 with self.server.admin_lock:
                     catalog, result = admin_database.update_skill_effect(
                         self.server.db, payload["id"], payload["kind"], payload["changes"], payload["expected"])
@@ -416,12 +424,12 @@ class AdminHandler:
                     self.server.character_catalog = admin_database.add_skill_presets(
                         self.server.db, payload["expected"])
                 result = {"created": len(payload["expected"])}
-            elif self.path == "/admin/api/skill-copy" and set(payload) == {"id", "kind", "source_id", "expected"}:
+            elif action == "copy" and set(payload) == {"id", "kind", "source_id", "expected"}:
                 with self.server.admin_lock:
                     self.server.character_catalog = admin_database.copy_skill(
                         self.server.db, payload["id"], payload["kind"], payload["source_id"], payload["expected"])
                 result = {"created": 1}
-            elif self.path == "/admin/api/skill-delete" and set(payload) == {"id", "kind", "expected"}:
+            elif action == "delete" and set(payload) == {"id", "kind", "expected"}:
                 with self.server.admin_lock:
                     self.server.character_catalog = admin_database.delete_skill(
                         self.server.db, payload["id"], payload["kind"], payload["expected"])

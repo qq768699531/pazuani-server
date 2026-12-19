@@ -20,7 +20,7 @@ it("previews a zero-based icon before staging its one-based network value", asyn
   expect(admin.queue.pending()).toBe(false);
   await wrapper.findAll("button").at(-1).trigger("click");
   await vi.advanceTimersByTimeAsync(5000);
-  expect(admin.post).toHaveBeenCalledWith("/admin/api/skill-effect", {
+  expect(admin.post).toHaveBeenCalledWith("/admin/api/special-effect", {
     id: 42, kind: "special", changes: {em_geo: "20"}, expected: "old",
   });
   expect(admin.queue.pending()).toBe(true);

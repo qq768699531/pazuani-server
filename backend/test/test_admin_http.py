@@ -235,6 +235,28 @@ class AdminHttpTests(unittest.TestCase):
             with self.subTest(path=path):
                 self.assertEqual(self.request("GET", path)[0], 400)
 
+    def test_skill_and_special_libraries_reject_cross_kind_writes(self):
+        origin = "http://192.168.1.2:53184"
+        for kind, other in (("skill", "special"), ("special", "skill")):
+            path = "/admin/api/" + kind
+            data = json.loads(self.request("GET", path + "s")[1])
+            for key in ("records", "effects"):
+                self.assertEqual({row["kind"] for row in data[key]}, {kind})
+            self.assertEqual(set(data["indexes"]), {kind})
+            self.assertEqual("missing_skills" in data, kind == "skill")
+            self.assertEqual("special_rules" in data, kind == "special")
+            if kind == "skill":
+                self.assertEqual(data["skill_names"][20], "武者修行")
+                self.assertIn("炎の召喚", data["skill_examples"]["3"])
+            else:
+                self.assertEqual(data["special_rules"][10]["name"], "極楽激")
+            row = data["records"][0]
+            payload = dict(id=row["id"], kind=kind, name="Updated", description="Updated description",
+                           expected={key: row[key] for key in ("name", "description")})
+            body = json.dumps(payload).encode()
+            self.assertEqual(self.request("POST", "/admin/api/" + other + "s", body, origin=origin)[0], 400)
+            self.assertEqual(self.request("POST", path + "s", body, origin=origin)[0], 200)
+
     def test_skill_effect_write_refreshes_catalog_and_rejects_stale_revision(self):
         library = json.loads(self.request("GET", "/admin/api/skills")[1])
         effect = next(row for row in library["effects"] if row["kind"] == "skill" and row["references"])

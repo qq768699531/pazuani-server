@@ -1,5 +1,5 @@
 <script setup>
-import { api } from "./api.js";
+import { libraries } from "./api.js";
 import ResourcePicker from "../shared/ResourcePicker.vue";
 import { inject, reactive, watch } from "vue";
 
@@ -18,7 +18,7 @@ function stage() {
   const {id, kind} = props.effect;
   admin.queue.stage(`skill-effect:${kind}:${id}`, base, {...form}, revision, async (previous, next, expected) => {
     const changes = Object.fromEntries(Object.entries(next).filter(([key, value]) => value !== previous[key]));
-    return admin.post(api.skillEffect, {
+    return admin.post(libraries[kind].effect, {
       id, kind, changes, expected: typeof expected === "string" ? expected : expected.revision,
     });
   }, (saved, result) => {

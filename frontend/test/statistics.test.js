@@ -38,7 +38,7 @@ it("submits a changed level cap as part of the statistics revision", async () =>
   admin.post = post;
   const wrapper = mount(CharacterStatistics, {props: {id: 1, values, revision: "old"},
     global: {provide: {admin}}});
-  await wrapper.findAll("input").at(-1).setValue("20");
+  await wrapper.findAll("label").find(label => label.text() === "等级上限").find("input").setValue("20");
   await vi.advanceTimersByTimeAsync(5000);
   expect(post).toHaveBeenCalledWith("/admin/api/character-statistics", {
     id: 1, changes: {em_maxlv: "20"}, expected: "old",

@@ -18,7 +18,11 @@ class PuzzleRulesTests(unittest.TestCase):
         self.assertEqual([i for r in rules for i in r["ids"]], list(range(1, 101)))
         self.assertEqual(rules[0]["shape"], ["####"])
         self.assertEqual(rules[19]["rate"], 6)
-        self.assertEqual(rules[10]["name"], "GOKURAKUGEKI")
+        self.assertEqual(rules[10]["symbol"], "GOKURAKUGEKI")
+        self.assertEqual(rules[10]["name"], "極楽激")
+        self.assertEqual(rules[14]["name"], "月煌斬")
+        self.assertEqual(len({r["name"] for r in rules}), 20)
+        self.assertTrue(all(not r["name"].isascii() for r in rules))
         for geo, rule in enumerate(rules, 1):
             for attr, color in enumerate(puzzle_rules.ATTRIBUTES):
                 old = dict(em_geo=geo, em_spatname="ローカル必殺 02", em_spatinst="Local special type 02.")
@@ -47,7 +51,7 @@ class PuzzleRulesTests(unittest.TestCase):
             param = party["param"]
             self.assertEqual([param[k]["em_cnattypeid"] for k in character_definitions.SKILLS], [1, 21, 34, 127])
             self.assertEqual(param["em_cnat"]["em_cnat_red"], 1.1)
-            self.assertEqual(param["em_spat"]["em_spatname"], "TENTOTU")
+            self.assertEqual(param["em_spat"]["em_spatname"], "テントツ")
             self.assertEqual(stock["param"], before[1]["param"])
 
     def test_every_type_and_stage_reaches_battle_without_losing_parameters(self):

@@ -7,58 +7,68 @@ from database import definition_fields
 
 # GamePuzzle.CheckSpecialType (base shapes), GameDamageData._specialAttackDamageRate.
 # Each slash starts a new row. Ratings exclude awakening and other battle modifiers.
+# Japanese names 1–15: https://app.famitsu.com/20130214_128894/
+# 16–20 use provisional katakana readings for test compatibility.
 SPECIALS = (
-    ("ISSEN", "####", 1),
-    ("KABUTOWARI", "#/#/#/#", 1),
-    ("OUKA", "#./##/#.", 1.5),
-    ("URAOUKA", ".#/##/.#", 1.5),
-    ("SEITOTU", "##/##", 1.5),
-    ("ZYUUMONZI", ".#./###/.#.", 2),
-    ("ONISASHI", "###/.#./.#.", 2),
-    ("ONIKUDAKI", ".#./.#./###", 2),
-    ("KUURETUZIN", "##/#./##", 2),
-    ("KAIRETUZIN", "##/.#/##", 2),
-    ("GOKURAKUGEKI", "#.#/###/.#.", 3),
-    ("ZIGOKUGEKI", ".#./###/#.#", 3),
-    ("KAMIOKURI", "###/.#./###", 4),
-    ("KAMIARE", "#.#/###/#.#", 4),
-    ("GEKKOUZAN", "###/#.#/###", 5),
-    ("URYUSEN", "#./##/.#", 1.5),
-    ("SARYUSEN", ".#/##/#.", 1.5),
-    ("KUUZANGEKI", ".##/##./.##", 3),
-    ("KAIZANGEKI", "##./.##/##.", 3),
-    ("TENTOTU", "###/###/###", 6),
+    ("ISSEN", "一閃", "####", 1),
+    ("KABUTOWARI", "兜割", "#/#/#/#", 1),
+    ("OUKA", "桜華", "#./##/#.", 1.5),
+    ("URAOUKA", "裏桜華", ".#/##/.#", 1.5),
+    ("SEITOTU", "星突", "##/##", 1.5),
+    ("ZYUUMONZI", "十文字", ".#./###/.#.", 2),
+    ("ONISASHI", "鬼刺し", "###/.#./.#.", 2),
+    ("ONIKUDAKI", "鬼砕き", ".#./.#./###", 2),
+    ("KUURETUZIN", "空烈陣", "##/#./##", 2),
+    ("KAIRETUZIN", "海烈陣", "##/.#/##", 2),
+    ("GOKURAKUGEKI", "極楽激", "#.#/###/.#.", 3),
+    ("ZIGOKUGEKI", "地獄激", ".#./###/#.#", 3),
+    ("KAMIOKURI", "神送り", "###/.#./###", 4),
+    ("KAMIARE", "神荒れ", "#.#/###/#.#", 4),
+    ("GEKKOUZAN", "月煌斬", "###/#.#/###", 5),
+    ("URYUSEN", "ウリュウセン", "#./##/.#", 1.5),
+    ("SARYUSEN", "サリュウセン", ".#/##/#.", 1.5),
+    ("KUUZANGEKI", "クウザンゲキ", ".##/##./.##", 3),
+    ("KAIZANGEKI", "カイザンゲキ", "##./.##/##.", 3),
+    ("TENTOTU", "テントツ", "###/###/###", 6),
 )
 ATTRIBUTES = ("炎", "氷", "嵐", "聖", "魔")
+# Published ability examples, not a one-to-one mapping from type to character.
+# See SERVER.md for the source lists. Keep attribute-specific names out of generic presets.
+SKILL_EXAMPLES = {
+    0: "闇の刀", 1: "氷の旗印", 2: "風の衣",
+    3: "・".join(color + "の召喚" for color in ATTRIBUTES),
+    14: "炎の休息", 30: "炎の円陣・嵐の円陣・氷の円陣・魔の円陣",
+    109: "ウォータームーブ", 112: "エンカウントダウン", 118: "アンロック・ブロンズ",
+}
 SKILL_NAMES = (
     "ダメージ強化",  # 0 DAMAGE_UP
     "被ダメージ軽減",  # 1 DAMAGE_DOWN
     "攻撃時回復",  # 2 ATTACK_RECOVERY
     "ブロック出現率上昇",  # 3 MASS_RATE_UP
-    "総大将攻撃強化",  # 4 LEADER_ATTACK_UP
-    "総大将防御強化",  # 5 LEADER_DAMAGE_DOWN
-    "助っ人攻撃強化",  # 6 FRIEND_ATTACK_UP
+    "戦術の達人",  # 4 LEADER_ATTACK_UP
+    "戦略の達人",  # 5 LEADER_DAMAGE_DOWN
+    "交渉の達人",  # 6 FRIEND_ATTACK_UP
     "だるまドロップ増加",  # 7 DARUMA_DROP_UP
-    "アイテムドロップ増加",  # 8 ITEM_DROP_UP
-    "金銭ドロップ増加",  # 9 MONEY_DROP_UP
-    "回復強化",  # 10 RECOVERY_UP
-    "攻撃カウント追加",  # 11 TURN_ADDITION
-    "ボス獲得率上昇",  # 12 BOSS_GET_UP
-    "ダメージ回避",  # 13 DAMAGE_AVOID
+    "訓練の達人",  # 8 ITEM_DROP_UP
+    "商売の達人",  # 9 MONEY_DROP_UP
+    "医学の達人",  # 10 RECOVERY_UP
+    "斥候の達人",  # 11 TURN_ADDITION
+    "密偵の達人",  # 12 BOSS_GET_UP
+    "みかわしの衣",  # 13 DAMAGE_AVOID
     "ブロック出現率低下",  # 14 MASS_RATE_DOWN
     "全体ダメージ強化",  # 15 ALL_DAMAGE_UP
     "全体ダメージ軽減",  # 16 ALL_DAMAGE_DOWN
     "ダメージ無効",  # 17 DAMAGE_INV
     "ダメージ軽減・改",  # 18 DAMAGE_DOWN_2
     "種族特攻",  # 19 RACE_DAMAGE_UP
-    "経験値増加",  # 20 EXP_UP
-    "チケットドロップ増加",  # 21 TICKET_DROP_UP
-    "逆境",  # 22 ADVERSITY
+    "武者修行",  # 20 EXP_UP
+    "討伐の達人",  # 21 TICKET_DROP_UP
+    "背水の陣",  # 22 ADVERSITY
     "生存",  # 23 NOT_DEAD
-    "全体攻撃",  # 24 ALL_ATTACK
+    "なぎ払い",  # 24 ALL_ATTACK
     "操作時間延長",  # 25 MASS_TIME_UP
-    "カウント追加攻撃",  # 26 TURN_ADD_ATTACK
-    "二回攻撃",  # 27 DOUBLE_ATTACK
+    "撹乱戦法",  # 26 TURN_ADD_ATTACK
+    "二の太刀",  # 27 DOUBLE_ATTACK
     "必殺攻撃",  # 28 KILL_ATTACK
     "カウント一攻撃",  # 29 TURN_ATTACK_1
     "体力強化",  # 30 HP_UP
@@ -139,10 +149,10 @@ SKILL_NAMES = (
     "連鎖連続攻撃",  # 105 CONTINUOUS_ATTACK_COMBO_BLOCK
     "回復ブロック攻撃強化",  # 106 LIFE_BLOCK_DAMAGE_UP
     "レベル連動攻撃",  # 107 LEVEL_DAMAGE_UP
-    "探索歩数追加",  # 108 QUEST_STEP_BONUS
+    "ウォークプラス",  # 108 QUEST_STEP_BONUS
     "探索移動解放",  # 109 QUEST_MAKE_MOVABLE
-    "毒床無効",  # 110 QUEST_DAMAGE_FLOOR_POISON_INVALID
-    "溶岩床無効",  # 111 QUEST_DAMAGE_FLOOR_MAGMA_INVALID
+    "ポイズンプロテクション",  # 110 QUEST_DAMAGE_FLOOR_POISON_INVALID
+    "マグマプロテクション",  # 111 QUEST_DAMAGE_FLOOR_MAGMA_INVALID
     "探索遭遇率補正",  # 112 QUEST_ENCOUNT_ADJUST
     "探索自動回復",  # 113 QUEST_AUTO_RECOVER
     "探索ボス特攻",  # 114 QUEST_BOSS_DAMAGE_UP
@@ -162,9 +172,9 @@ SKILL_NAMES = (
 
 
 def special_rules():
-    return [{"name": name, "shape": shape.split("/"), "rate": rate,
+    return [{"symbol": symbol, "name": name, "shape": shape.split("/"), "rate": rate,
              "ids": list(range(index * 5 + 1, index * 5 + 6))}
-            for index, (name, shape, rate) in enumerate(SPECIALS)]
+            for index, (symbol, name, shape, rate) in enumerate(SPECIALS)]
 
 
 # Exact legacy defaults only. The raw records remain editable in the management UI.
@@ -180,7 +190,7 @@ def display_special(param, attribute):
     if ((param["em_spatname"], param["em_spatinst"]) not in _OLD_SPECIALS
             or not 1 <= geo <= len(SPECIALS) or attribute not in range(5)):
         return param
-    name, shape, rate = SPECIALS[geo - 1]
+    _, name, shape, rate = SPECIALS[geo - 1]
     color = ATTRIBUTES[attribute]
     return {**param, "em_spatname": name,
             "em_spatinst": f"総大将・助っ人限定。{color}のブロック{shape.count('#')}個を図の形にそろえて全体攻撃。基本倍率×{rate:g}。"}
@@ -213,9 +223,12 @@ def description(index):
         13: "敵の攻撃を回避することがある。",
         14: "対象色のブロックの出現率を下げる。",
         20: "合戦で獲得する経験値を増やす。",
+        21: "妖魔符のドロップ率を上げる。",
+        22: "残り体力が少ないほど自分の攻撃力が上がる。",
         23: "致命的な攻撃を受けても生き残ることがある。",
-        24: "敵全体を攻撃する。",
-        27: "一度に二回攻撃する。",
+        24: "自分の攻撃が敵全体に当たることがある。",
+        26: "通常攻撃時に敵の攻撃カウントを増やすことがある。",
+        27: "通常攻撃を二回行うことがある。",
         30: "体力の上限を上げる。",
         31: "連鎖に応じて与えるダメージを増やす。",
         33: "必殺技で与えるダメージを増やす。",

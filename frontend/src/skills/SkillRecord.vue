@@ -1,5 +1,5 @@
 <script setup>
-import { api } from "./api.js";
+import { libraries } from "./api.js";
 import { api as characterApi } from "../characters/api.js";
 import PreviewImage from "../characters/PreviewImage.vue";
 import { inject, reactive, watch } from "vue";
@@ -15,7 +15,7 @@ watch(() => props.record, record => {
 function stage() {
   const record = props.record;
   admin.queue.stage(`skill:${record.kind}:${record.id}`, base, {...form}, null, async (previous, next) => {
-    return (await admin.post(api.skills, {id: record.id, kind: record.kind, ...next, expected: previous})).revision;
+    return (await admin.post(libraries[record.kind].records, {id: record.id, kind: record.kind, ...next, expected: previous})).revision;
   }, (saved, revision) => { base = saved; emit("saved", revision); });
 }
 </script>

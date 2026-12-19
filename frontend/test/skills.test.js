@@ -5,6 +5,25 @@ import { createAdmin } from "../src/context.js";
 
 afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals(); });
 
+it("loads only specials, keeps enum search and excludes ordinary presets", async () => {
+  const fetch = vi.fn(async () => ({ok: true, json: async () => ({
+    records: [{id: 12, kind: "special", name: "Custom", description: "Text", param: {em_geo: 1}},
+      {id: 9, kind: "skill", name: "Hidden", param: {em_cnattypeid: 1}}],
+    effects: [], indexes: {special: [0]}, missing_skills: [1],
+    special_rules: [{name: "一閃", symbol: "ISSEN"}],
+  })}));
+  vi.stubGlobal("fetch", fetch);
+  const wrapper = mount(Skills, {props: {kind: "special"}, global: {provide: {admin: createAdmin()}}});
+  await flushPromises();
+  expect(fetch.mock.calls[0][0]).toBe("/admin/api/specials");
+  expect(wrapper.text()).toContain("一閃");
+  expect(wrapper.text()).not.toContain("Hidden");
+  expect(wrapper.text()).not.toContain("补齐");
+  await wrapper.find('input[type="search"]').setValue("issen");
+  expect(wrapper.text()).not.toContain("没有匹配记录");
+  wrapper.unmount();
+});
+
 it("adds only the missing skill types after confirmation", async () => {
   const writes = [];
   vi.stubGlobal("confirm", vi.fn(() => true));
