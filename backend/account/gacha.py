@@ -68,7 +68,7 @@ def draw_catalog(server):
 
 def pool_ids(catalog):
     return [key for key, row in (catalog or {}).items()
-            if key > 0 and row.get("collection_visible", True) and row.get("model_id", 0) > 0
+            if key > 0 and not row.get("resource_only") and row.get("collection_visible", True) and row.get("model_id", 0) > 0
             and "param" in row and "awake_param" in row]
 
 
@@ -81,7 +81,7 @@ def stepup_pool(catalog):
 def grant_unit(transaction, user, catalog, char, *, level=None, capacity=None):
     """Resolve a server-selected definition and persist one copy in the caller's transaction."""
     row = (catalog or {}).get(char)
-    if not row or not row.get("collection_visible", True) or row.get("model_id", 0) <= 0:
+    if not row or row.get("resource_only") or not row.get("collection_visible", True) or row.get("model_id", 0) <= 0:
         raise LookupError("unavailable character")
     total, previous = transaction.inventory_capacity(user, char)
     if capacity is None:

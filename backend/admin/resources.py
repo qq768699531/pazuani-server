@@ -47,6 +47,9 @@ def choices(db, catalog, query):
     allowed = admin_definitions.resource_ids(db, kind)
     images = _model_images(catalog) if kind == "model" else {}
     ids = sorted(i for i in allowed.union(images) if search in str(i))
+    complete = getattr(catalog, "complete_models", None)
+    if kind == "model" and complete is not None:
+        allowed = allowed.intersection(complete)
     start = (int(page) - 1) * _PAGE
     return {"items": [{"id": i, "selectable": i in allowed,
                        "images": sorted(images.get(i, ()))} for i in ids[start:start + _PAGE]],

@@ -71,6 +71,62 @@ class AdminHttpTests(unittest.TestCase):
         getattr(handler, "do_" + method)()
         return handler.send_response.call_args.args[0], handler.wfile.getvalue(), handler
 
+    def test_portrait_only_models_and_monsters_are_separate(self):
+        from admin import atlas
+        from resource_catalog import ROOT_PATH
+        import character_collection
+
+        def get(query):
+            status, raw, _ = self.request("GET", "/admin/api/atlas?" + query)
+            self.assertEqual(status, 200, raw)
+            return json.loads(raw)
+
+        def post(op, item, rev, expected=200):
+            status, raw, _ = self.request("POST", "/admin/api/atlas",
+                json.dumps(dict(operation=op, item=item, expected=rev)).encode(),
+                origin="http://192.168.1.2:53184")
+            self.assertEqual(status, expected, raw)
+            return json.loads(raw)
+
+        prefix = ROOT_PATH + "/Android/UI/"
+        files = {prefix + name + ".assetbundle": None for name in (
+            "img_character/texture_char/No_1", "img_character_s/texture_char_s/S_No_1",
+            "img_character/texture_char/No_2", "img_character/texture_char/No_100138")}
+        self.server.resource_catalog = self.server.preview_catalog = SimpleNamespace(
+            configured=True, complete_models={1}, files=files, manifests={})
+        atlas.publish(self.server, self.server.character_catalog)
+        choices = json.loads(self.request("GET", "/admin/api/resources?kind=model&q=2")[1])
+        self.assertFalse(next(r for r in choices["items"] if r["id"] == 2)["selectable"])
+        model = get("kind=models&filter=pending&search=100138")
+        self.assertEqual(model["items"][0]["images"], ["portrait"])
+        self.assertEqual(gacha.pool_ids(self.server.character_catalog), [1])
+        entries = character_collection.from_ids({2}, {2}, self.server.character_catalog, show_all=True)
+        self.assertEqual([c["param"]["em_id"] for c in entries["chara_array"]], [1])
+        listed = json.loads(self.request("GET", "/admin/api/characters?page=1")[1])
+        self.assertEqual(listed["total"], 1)
+        original = model["revision"]
+        monster = dict(id=90, name="影", template_id=1, model_id=1, battle_model_id=100138,
+                       attribute=2, hp=333, attack=77, defense=6, money=80, enabled=True)
+        for bad in (dict(hp=0), dict(template_id=999999), dict(model_id=999999), dict(enabled=1)):
+            post("create", dict(monster, **bad), original, 400)
+        rev = post("create", monster, original)["revision"]
+        post("update", dict(monster, hp=555), original, 400)
+        post("create", monster, rev, 400)
+        self.assertEqual(get("kind=models&filter=pending&search=100138")["total"], 0)
+        self.assertEqual(get("kind=monsters")["items"], [dict(monster, available=True)])
+        atlas.publish(self.server, character_definitions.load(self.server.db))
+        self.assertEqual(self.server.raid_monsters, (monster,))
+        rev = post("update", dict(monster, enabled=False), rev)["revision"]
+        self.assertFalse(self.server.raid_monsters)
+        resource = dict(id=1, model_id=1)
+        rev = post("archive", resource, rev)["revision"]
+        self.assertFalse(gacha.pool_ids(self.server.character_catalog))
+        rev = post("restore", resource, rev)["revision"]
+        self.assertEqual(gacha.pool_ids(self.server.character_catalog), [1])
+        post("delete", dict(id=90), rev)
+        self.assertEqual(get("kind=monsters")["total"], 0)
+        self.assertIn(2, self.server.character_catalog)
+
     def test_item_master_override_and_fallback(self):
         path = "/admin/api/items"
         db = self.server.db

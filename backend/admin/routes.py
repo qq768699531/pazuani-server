@@ -11,7 +11,7 @@ from urllib.parse import parse_qs, urlsplit
 
 from database import admin_definitions as admin_database
 from . import preview as admin_preview
-from . import resources
+from . import atlas, resources
 from . import bundle_api, friends
 from database import admin_items as items
 from database import admin_player as player_database
@@ -158,13 +158,19 @@ class AdminHandler:
                     raise LookupError("administration frontend asset not found")
                 self._admin_send(path.read_bytes(), content_type)
                 return
+            if parsed.path == "/admin/api/atlas":
+                with self.server.admin_lock:
+                    result = atlas.view(self.server, parsed.query)
+                self.respond(200, result)
+                return
             if parsed.path == "/admin/api/characters":
                 query = parse_qs(parsed.query, keep_blank_values=True, strict_parsing=True)
                 if (set(query) - {"search", "page"} or any(len(values) != 1 for values in query.values())
                         or not re.fullmatch(r"[0-9]{1,10}", query.get("page", ["1"])[0])):
                     raise ValueError("invalid query")
                 self.respond(200, admin_database.list_characters(
-                    self.server.db, query.get("search", [""])[0], int(query.get("page", ["1"])[0])))
+                    self.server.db, query.get("search", [""])[0], int(query.get("page", ["1"])[0]),
+                    atlas.excluded(self.server)))
                 return
             if parsed.path == "/admin/api/items":
                 if parsed.query:
@@ -309,7 +315,7 @@ class AdminHandler:
             return
         try:
             editing = self.path == "/admin/api/bundle-editor"
-            if not editing and self.path not in {"/admin/api/characters", "/admin/api/player",
+            if not editing and self.path not in {"/admin/api/atlas", "/admin/api/characters", "/admin/api/player",
                                  "/admin/api/items", "/admin/api/friends",
                                  *_ABILITY_ROUTES, "/admin/api/mail",
                                  "/admin/api/mail-draft", "/admin/api/player-section",
@@ -350,6 +356,9 @@ class AdminHandler:
                 result = items.save(self.server.db, **payload)
             elif self.path == "/admin/api/friends" and set(payload) == {"user_id", "target", "action", "expected"}:
                 result = friends.change(self.server.db, **payload)
+            elif self.path == "/admin/api/atlas":
+                with self.server.admin_lock:
+                    result = atlas.save(self.server, payload)
             elif self.path == "/admin/api/characters" and set(payload) == {"changes"}:
                 changes = payload["changes"]
                 if not isinstance(changes, list) or len(changes) != 1:
@@ -360,27 +369,34 @@ class AdminHandler:
                     raise ValueError("character revision required")
                 with self.server.admin_lock:
                     catalog, revisions = admin_database.update_characters(self.server.db, changes)
-                    self.server.character_catalog = catalog
+                    atlas.publish(self.server, catalog)
                 result = {"updated": len(changes), "revisions": revisions}
             elif self.path == "/admin/api/character-statistics" and set(payload) == {"id", "changes", "expected"}:
                 with self.server.admin_lock:
                     catalog, result = admin_database.update_character_statistics(
                         self.server.db, payload["id"], payload["changes"], payload["expected"])
-                    self.server.character_catalog = catalog
+                    atlas.publish(self.server, catalog)
             elif self.path == "/admin/api/character-initial-values" and set(payload) == {"id", "changes", "expected"}:
                 with self.server.admin_lock:
+                    if isinstance(payload["changes"], dict) and "model_id" in payload["changes"]:
+                        models = getattr(self.server.resource_catalog, "complete_models", None)
+                        value = str(payload["changes"]["model_id"])
+                        if models is not None and (not re.fullmatch(r"[0-9]{1,10}", value) or int(value) not in models):
+                            raise ValueError("武将需要完整立绘和头像")
                     catalog, result = admin_database.update_character_initial_values(
                         self.server.db, payload["id"], payload["changes"], payload["expected"])
-                    self.server.character_catalog = catalog
+                    atlas.publish(self.server, catalog)
             elif self.path == "/admin/api/character-copy" and set(payload) == {"id", "source_id", "collection_no", "expected"}:
                 with self.server.admin_lock:
-                    self.server.character_catalog = admin_database.copy_character(
+                    catalog = admin_database.copy_character(
                         self.server.db, payload["id"], payload["source_id"], payload["collection_no"], payload["expected"])
+                    atlas.publish(self.server, catalog)
                 result = {"created": 1}
             elif self.path == "/admin/api/character-delete" and set(payload) == {"id", "expected"}:
                 with self.server.admin_lock:
-                    self.server.character_catalog = admin_database.delete_character(
+                    catalog = admin_database.delete_character(
                         self.server.db, payload["id"], payload["expected"])
+                    atlas.publish(self.server, catalog)
                 result = {"deleted": 1}
             elif self.path == "/admin/api/player" and set(payload) == {"user_id", "changes"}:
                 admin_database.update_player(self.server.db, payload["user_id"], payload["changes"])
@@ -412,27 +428,30 @@ class AdminHandler:
                     catalog, revision = admin_database.update_skill_text(
                         self.server.db, payload["id"], payload["kind"], payload["name"],
                         payload["description"], payload["expected"])
-                    self.server.character_catalog = catalog
+                    atlas.publish(self.server, catalog)
                 result = {"updated": 1, "revision": revision}
             elif action == "effect" and set(payload) == {"id", "kind", "changes", "expected"}:
                 with self.server.admin_lock:
                     catalog, result = admin_database.update_skill_effect(
                         self.server.db, payload["id"], payload["kind"], payload["changes"], payload["expected"])
-                    self.server.character_catalog = catalog
+                    atlas.publish(self.server, catalog)
             elif self.path == "/admin/api/skill-presets" and set(payload) == {"expected"}:
                 with self.server.admin_lock:
-                    self.server.character_catalog = admin_database.add_skill_presets(
+                    catalog = admin_database.add_skill_presets(
                         self.server.db, payload["expected"])
+                    atlas.publish(self.server, catalog)
                 result = {"created": len(payload["expected"])}
             elif action == "copy" and set(payload) == {"id", "kind", "source_id", "expected"}:
                 with self.server.admin_lock:
-                    self.server.character_catalog = admin_database.copy_skill(
+                    catalog = admin_database.copy_skill(
                         self.server.db, payload["id"], payload["kind"], payload["source_id"], payload["expected"])
+                    atlas.publish(self.server, catalog)
                 result = {"created": 1}
             elif action == "delete" and set(payload) == {"id", "kind", "expected"}:
                 with self.server.admin_lock:
-                    self.server.character_catalog = admin_database.delete_skill(
+                    catalog = admin_database.delete_skill(
                         self.server.db, payload["id"], payload["kind"], payload["expected"])
+                    atlas.publish(self.server, catalog)
                 result = {"deleted": 1}
             elif self.path == "/admin/api/mail-draft" and set(payload) == {"user_id", "draft", "expected"}:
                 revision = admin_database.update_mail_draft(self.server.db, payload["user_id"],

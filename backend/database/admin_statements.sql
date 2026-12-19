@@ -14,10 +14,12 @@ FROM characters c JOIN character_parameters p ON p.id = c.id
 LEFT JOIN stars s ON s.star_id = c.star_id
 LEFT JOIN character_special_overrides o ON o.id = c.id
 WHERE (? = '' OR instr(lower(c.name), lower(?)) > 0 OR CAST(c.id AS TEXT) = ?)
+AND c.id NOT IN (SELECT value FROM json_each(?))
 ORDER BY c.id LIMIT ? OFFSET ?
 -- name: count_characters
 SELECT count(*) FROM characters
 WHERE (? = '' OR instr(lower(name), lower(?)) > 0 OR CAST(id AS TEXT) = ?)
+AND id NOT IN (SELECT value FROM json_each(?))
 -- name: grace_capability
 SELECT max_slots FROM character_grace_capabilities WHERE char_id=?
 -- name: update_grace_capability

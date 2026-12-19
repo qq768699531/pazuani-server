@@ -113,12 +113,13 @@ def _board(key):
     return [dict(block_x=row) for row in rows]
 
 
-def build(catalog, char, name, level, hp, cost, rate=1.0, key=None):
+def build(catalog, char, name, level, hp, cost, rate=1.0, key=None, *, enemy_param=None):
     key = key or uuid.uuid4().hex
-    attack = 8 + 2 * level
-    param = deepcopy(catalog[char]["param"])
+    param = deepcopy(enemy_param if enemy_param is not None else catalog[char]["param"])
+    attack = param["em_atmini"] if enemy_param is not None else 8 + 2 * level
+    defense = param["em_def"] if enemy_param is not None else level-1
     param.update(em_hpmini=hp, em_hpmax=hp, em_hpnow=hp, em_maxlv=max(level, param["em_maxlv"]),
-                 em_def=level-1, em_cnt=max(1, 3-level//30), em_atmini=attack, em_atmax=attack, em_atrate=1.0, em_hprate=1.0)
+                 em_def=defense, em_cnt=max(1, 3-level//30), em_atmini=attack, em_atmax=attack, em_atrate=1.0, em_hprate=1.0)
     seq = tutorial_fixture.build_tutorial_battle(char)["battleSeq"]
     seq.update(return_key=key, block_y=_board(key), atk_rate=rate)
     slot = seq["battle_sequence"][0]["slot_array"][0]

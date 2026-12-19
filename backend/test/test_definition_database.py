@@ -236,11 +236,18 @@ class DefinitionDatabaseTests(unittest.TestCase):
             path = Path(directory) / "game.sqlite"
             original = b"existing legacy data"
             path.write_bytes(original)
-            with self.assertRaisesRegex(ValueError, "explicit two-database deployment plan"):
+            # The launcher creates a fresh database pair alongside an unused legacy file.
+            with (mock.patch.object(server_main.account_server, "AccountServer") as server,
+                  mock.patch.object(server_main.logging, "basicConfig"),
+                  mock.patch.object(server_main.logging.getLogger(), "addHandler")):
                 server_main.main(directory)
             self.assertEqual(path.read_bytes(), original)
-            self.assertFalse((Path(directory) / "users.sqlite").exists())
-            self.assertFalse((Path(directory) / "definitions.sqlite").exists())
+            paths = server.call_args.args[1]
+            self.assertTrue(paths.users.is_file())
+            self.assertTrue(paths.definitions.is_file())
+            self.assertEqual(server.return_value.raid_monsters, ())
+            with closing(sqlite3.connect(paths.definitions)) as db:
+                self.assertEqual(db.execute(definition_database._SQL["atlas_tables"]).fetchall(), [])
 
     def test_existing_single_database_is_not_silently_paired_with_new_data(self):
         for existing, missing in (("users.sqlite", "definitions.sqlite"),

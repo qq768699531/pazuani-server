@@ -88,8 +88,7 @@ def dispatch(self, payload):
         if type(payload.get("em_id")) is not int:
             raise ValueError("invalid character identifier")
         entry = (self.server.character_catalog or {}).get(payload["em_id"])
-        if entry and (entry.get("collection_visible", True)
-                      or user_id == getattr(self.server, "collection_override_user", None)):
+        if entry and not entry.get("resource_only") and entry.get("collection_visible", True):
             resources = getattr(self.server, "resource_catalog", None)
             paths = () if resources is None else resources.files
             stock = character_collection.detail_stock(
