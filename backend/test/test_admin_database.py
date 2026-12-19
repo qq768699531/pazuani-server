@@ -200,13 +200,13 @@ class AdminDatabaseTests(unittest.TestCase):
                 self.path, 1, {"em_atrate": "1"}, detail["statistics_revision"])
         self.assertEqual(character_definitions.load(self.path)[1], catalog[1])
 
-    def test_effect_edit_preserves_other_values_and_shared_references(self):
+    def test_effect_edit_preserves_other_values_and_independent_copies(self):
         library = admin_database.skill_library(self.path)
         effect = next(item for item in library["effects"] if item["kind"] == "skill" and item["references"])
         source = next(item for item in library["records"] if item["id"] in effect["references"])
-        if source["param"]["em_cnattypeid"] in (56, 57):
-            admin_database.copy_skill(self.path, 99998, "skill", source["id"], source["revision"])
+        admin_database.copy_skill(self.path, 99998, "skill", source["id"], source["revision"])
         before = definition_database.read(self.path)[0]
+        self.assertNotEqual(next(r["effect_id"] for r in before[2] if r["id"] == 99998), effect["id"])
         catalog, result = admin_database.update_skill_effect(
             self.path, effect["id"], "skill", {"em_cnat_red": "-1.25e2", "em_cnat_pink": "-2147483648"},
             effect["revision"])
@@ -217,6 +217,7 @@ class AdminDatabaseTests(unittest.TestCase):
         self.assertEqual(new_effect["param"], {**old_effect["param"], "em_cnat_red": -125.0,
                                                 "em_cnat_pink": -(2 ** 31)})
         self.assertEqual(before[2], after[2])
+        self.assertEqual(next(e for e in after[3] if e["id"] == 99998)["param"], old_effect["param"])
         self.assertEqual(character_definitions.load(self.path), catalog)
         self.assertEqual(set(result["skill_revisions"]),
                          {str(row["id"]) for row in before[2] if row["effect_id"] == effect["id"]})
@@ -364,6 +365,7 @@ class AdminDatabaseTests(unittest.TestCase):
             admin_database.delete_skill(self.path, 99998, "skill", copied["revision"])
         database.player.delete_save(self.path, "player")
         admin_database.delete_skill(self.path, 99998, "skill", copied["revision"])
+        self.assertNotIn(99998, {e["id"] for e in definition_database.read(self.path)[0][3]})
         special_copy = next(row for row in admin_database.skill_library(self.path)["records"] if row["id"] == 99997)
         admin_database.delete_skill(self.path, 99997, "special", special_copy["revision"])
         self.assertFalse(any(row["id"] == 99998 for row in admin_database.skill_library(self.path)["records"]))

@@ -80,6 +80,8 @@ def parse(skills, effects, indexes=None):
         effect = effects[effect_id]
         if effect["kind"] != skill["kind"]:
             raise ValueError(f"skill effect kind mismatch: skill_id={skill['id']} effect_id={effect_id}")
+        if skill["kind"] == "skill" and effect_id != skill["id"]:
+            raise ValueError("ordinary skill must own its effect")
         param = copy.deepcopy(effect["param"])
         if skill["kind"] == "special":
             param.update({"em_spatname": skill["name"], "em_spatinst": skill["description"]})

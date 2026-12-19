@@ -42,6 +42,8 @@ UPDATE character_parameters SET model_id=?, awake_hp_up=?, awake_atk_up=?, awake
 -- name: orphaned_story_model
 SELECT EXISTS(SELECT 1 FROM story_characters WHERE model_id=?)
    AND NOT EXISTS(SELECT 1 FROM characters WHERE id<>? AND model_id=?)
+-- name: delete_skill_effect
+DELETE FROM skill_effects WHERE id=?
 -- name: update_skill_effect
 UPDATE skill_effects SET em_cnattypeid=?, em_cnat_pink=?, em_cnat_countup=?, em_cnat_ci=?, em_cnat_red=?, em_cnat_blue=?, em_cnat_green=?, em_cnat_yellow=?, em_cnat_purple=?, em_cnat_leaderat=?, em_cnat_friendat=?, em_cnat_leaderdf=?, em_cnat_dropdaruma=?, em_cnat_dropitem=?, em_cnat_dropbox=?, em_cnat_bossget=?, em_cnat_cf=? WHERE id=?
 -- name: update_special_effect
@@ -105,8 +107,6 @@ WHERE m.user_id = ? ORDER BY m.received_at DESC, m.uid DESC LIMIT 100
 UPDATE skills SET name = ?, description = ? WHERE id = ?
 -- name: update_special_text
 UPDATE specials SET name = ?, description = ? WHERE id = ?
--- name: insert_skill_copy
-INSERT INTO skills (id, name, description, effect_id) VALUES (?, ?, ?, ?)
 -- name: insert_special_copy
 INSERT INTO specials (id, name, description, effect_id) VALUES (?, ?, ?, ?)
 -- name: skill_references

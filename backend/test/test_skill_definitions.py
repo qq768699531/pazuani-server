@@ -34,6 +34,10 @@ class SkillDefinitionTests(unittest.TestCase):
         skill["em_cnat_red"] = 200.0
         self.assertEqual((self.skills, self.effects), before)
         self.skills.append({**self.skills[1], "id": 99, "name": "Independent skill"})
+        with self.assertRaisesRegex(ValueError, "must own its effect"):
+            skill_definitions.parse(self.skills, self.effects)
+        self.skills[-1]["effect_id"] = 99
+        self.effects.append({**self.effects[1], "id": 99})
         catalog = skill_definitions.parse(self.skills, self.effects)
         catalog[99]["param"]["em_cnat_red"] = 200.0
         self.assertEqual(catalog[self.skill_id]["param"]["em_cnat_red"], 1.0)

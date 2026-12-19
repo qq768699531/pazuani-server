@@ -3,7 +3,7 @@ import { libraries } from "./api.js";
 import { api as characterApi } from "../characters/api.js";
 import PreviewImage from "../characters/PreviewImage.vue";
 import { inject, reactive, watch } from "vue";
-const props = defineProps({ typeName: String, symbol: String, example: String, effectId: Number, record: { type: Object, required: true }, disabled: {type: Boolean, default: false} });
+const props = defineProps({ typeName: String, symbol: String, example: String, hasEffect: Boolean, record: { type: Object, required: true }, disabled: {type: Boolean, default: false} });
 const emit = defineEmits(["saved", "delete", "effect"]);
 const admin = inject("admin");
 const form = reactive({name: props.record.name, description: props.record.description});
@@ -30,8 +30,8 @@ function stage() {
       maxlength="100" required :disabled="disabled" @input="stage"></td>
     <td><textarea v-model="form.description" class="form-control form-control-sm" :aria-label="'说明 ' + record.id"
       rows="2" maxlength="1000" :disabled="disabled" @input="stage"></textarea></td>
-    <td><button v-if="effectId != null" type="button" class="btn btn-link btn-sm p-0"
-      :disabled="disabled" @click="emit('effect', effectId)">#{{ effectId }}</button><span v-else>—</span></td>
+    <td><button v-if="hasEffect" type="button" class="btn btn-link btn-sm p-0"
+      :disabled="disabled" @click="emit('effect', record.id)">编辑效果</button><span v-else>—</span></td>
     <td><button class="btn btn-outline-danger btn-sm text-nowrap" type="button"
       :disabled="disabled" @click="emit('delete')">删除</button></td>
   </tr>

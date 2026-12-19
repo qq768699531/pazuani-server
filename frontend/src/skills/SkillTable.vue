@@ -9,17 +9,12 @@ const props = defineProps({
 const emit = defineEmits(["add", "delete", "effectSaved"]);
 const admin = inject("admin");
 const pageSize = 10;
-const tabs = {records: "技能列表", effects: "共享效果定义"};
+const tabs = {records: "技能列表", effects: "技能效果"};
 const tab = ref("records");
 const pages = reactive({records: 1, effects: 1});
 const searches = reactive({records: "", effects: ""});
 const search = ref(""), jump = ref(1), scroller = ref(null);
-const effectIds = computed(() => {
-  const ids = new Map();
-  for (const effect of props.effects)
-    for (const id of effect.references) ids.set(id, effect.id);
-  return ids;
-});
+const effectIds = computed(() => new Set(props.effects.map(effect => effect.id)));
 const byId = computed(() => new Map(props.records.map(row => [row.id, row])));
 const results = computed(() => {
   const term = searches[tab.value].trim().toLowerCase();
@@ -31,8 +26,7 @@ const results = computed(() => {
       .join(" ").toLowerCase().includes(term);
   };
   if (tab.value === "records") return props.records.filter(matches);
-  return props.effects.filter(effect => String(effect.id).includes(term)
-    || effect.references.some(id => matches(byId.value.get(id))));
+  return props.effects.filter(effect => matches(byId.value.get(effect.id)));
 });
 const total = computed(() => Math.max(1, Math.ceil(results.value.length / pageSize)));
 const page = computed(() => Math.min(pages[tab.value], total.value));
@@ -92,29 +86,29 @@ function openEffect(id) {
     <div class="d-flex align-items-center gap-3 flex-wrap">
       <input type="search" class="form-control form-control-sm" :value="search" :disabled="busy"
         :aria-label="'查找' + tabs[tab]" @input="filter($event.target.value)"
-        :placeholder="tab === 'records' ? '技能 ID、名称、说明或枚举名' : '效果 ID、关联技能 ID 或名称'">
+        placeholder="技能 ID、名称、说明或枚举名">
       <span class="small text-body-secondary">共 {{ results.length }} 条</span>
       <button v-if="tab === 'records' && missing.length" type="button" class="btn btn-sm btn-outline-primary ms-auto"
         :disabled="busy" @click="emit('add')">补齐 {{ missing.length }} 种缺失技能</button>
     </div>
     <div ref="scroller" class="table-responsive">
       <table v-if="tab === 'records'" class="table table-hover align-middle" aria-label="技能列表">
-        <thead><tr><th>ID</th><th>类型 / 网络值</th><th>名称</th><th>说明</th><th>效果 ID</th><th>操作</th></tr></thead>
+        <thead><tr><th>ID</th><th>类型 / 网络值</th><th>名称</th><th>说明</th><th>效果</th><th>操作</th></tr></thead>
         <tbody>
           <SkillRecord v-for="row in rows" :key="row.id" :record="row" :type-name="names[row.param.em_cnattypeid - 1]"
             :symbol="symbols[row.param.em_cnattypeid - 1]" :example="examples[row.param.em_cnattypeid - 1]"
-            :effect-id="effectIds.get(row.id)" :disabled="busy" @effect="openEffect"
+            :has-effect="effectIds.has(row.id)" :disabled="busy" @effect="openEffect"
             @saved="row.revision = $event" @delete="emit('delete', row)" />
         </tbody>
       </table>
-      <table v-else class="table align-middle" aria-label="共享效果定义">
-        <thead><tr><th>效果定义</th><th>网络值</th><th>关联技能 ID</th></tr></thead>
+      <table v-else class="table align-middle" aria-label="技能效果">
+        <thead><tr><th>技能名称与参数</th><th>技能 ID</th><th>网络值</th></tr></thead>
         <tbody>
           <tr v-for="effect in rows" :key="effect.id">
-            <td><SkillEffect :effect="effect" :disabled="busy"
+            <td><SkillEffect :effect="effect" :name="byId.get(effect.id)?.name" :disabled="busy"
               @saved="(item, result) => emit('effectSaved', item, result)" /></td>
+            <td>{{ effect.id }}</td>
             <td>{{ effect.values.em_cnattypeid }}</td>
-            <td>{{ effect.references.join('、') || '无' }}</td>
           </tr>
         </tbody>
       </table>
@@ -142,7 +136,7 @@ thead { position: sticky; top: 0; z-index: 1; --bs-table-bg: var(--bs-tertiary-b
 th { white-space: nowrap; font-size: .875rem; }
 table[aria-label="技能列表"] th:nth-child(3) { width: 24%; }
 table[aria-label="技能列表"] th:nth-child(4) { width: 38%; }
-table[aria-label="共享效果定义"] th:first-child { width: 65%; }
+table[aria-label="技能效果"] th:first-child { width: 65%; }
 td { overflow-wrap: anywhere; vertical-align: top; }
 :deep(details[open]) { display: grid; grid-template-columns: repeat(auto-fit, minmax(12rem, 1fr)); gap: .5rem; }
 :deep(details > summary), :deep(details > p) { grid-column: 1 / -1; }

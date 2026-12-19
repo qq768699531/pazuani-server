@@ -36,7 +36,7 @@ it("retains failures and retries only changed protocol fields", async () => {
     .mockResolvedValueOnce({values: {...effect.values, em_cnat_red: "3.5"}, revision: "next", skill_revisions: {}});
   const wrapper = mount(SkillEffect, {props: {effect}, global: {provide: {admin}}});
   expect(wrapper.text()).toContain("尚未验证");
-  expect(wrapper.text()).toContain("2 条记录共用");
+  expect(wrapper.text()).toContain("只影响本技能");
   await wrapper.find("input").setValue("3.5");
   await vi.advanceTimersByTimeAsync(5000);
   expect(wrapper.find("input").element.value).toBe("3.5");

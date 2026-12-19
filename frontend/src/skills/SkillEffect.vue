@@ -3,7 +3,7 @@ import { libraries } from "./api.js";
 import ResourcePicker from "../shared/ResourcePicker.vue";
 import { inject, reactive, watch } from "vue";
 
-const props = defineProps({effect: {type: Object, required: true}, disabled: Boolean});
+const props = defineProps({name: String, effect: {type: Object, required: true}, disabled: Boolean});
 const emit = defineEmits(["saved"]);
 const admin = inject("admin");
 const form = reactive({});
@@ -34,9 +34,10 @@ function stage() {
 
 <template>
   <details>
-    <summary>{{ effect.kind === "skill" ? "普通技能" : "必杀" }}效果 #{{ effect.id }}
-      （{{ effect.references.length }} 条记录共用）</summary>
-    <p>原始协议值；游戏效果及有效组合尚未验证。修改影响所有引用此效果的记录和武将。</p>
+    <summary v-if="effect.kind === 'skill'">{{ name || '技能 ' + effect.id }}</summary>
+    <summary v-else>必杀效果 #{{ effect.id }}（{{ effect.references.length }} 条记录共用）</summary>
+    <p v-if="effect.kind === 'skill'">修改只影响本技能及使用它的武将。参数组合尚未验证。</p>
+    <p v-else>修改影响所有引用此必杀效果的记录和武将。参数组合尚未验证。</p>
     <label v-for="(_, key) in effect.values" :key="key">{{ key }}
       <input v-model="form[key]" inputmode="decimal" maxlength="64" required :disabled="disabled" @input="stage">
     </label>

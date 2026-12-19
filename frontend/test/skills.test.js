@@ -93,38 +93,39 @@ it("disables editing while an explicit operation is in flight", async () => {
   wrapper.unmount();
 });
 
-it("updates every shared record revision after editing an effect", async () => {
+it("updates only the edited skill revision after saving its effect", async () => {
   vi.useFakeTimers();
   vi.stubGlobal("confirm", vi.fn().mockReturnValue(true));
   const rows = [2, 3].map(id => ({id, kind: "skill", name: "Skill", description: "Text",
     revision: `old${id}`, param: {em_cnattypeid: 56}}));
-  const effects = [{id: 8, kind: "skill", revision: "effect-old", references: [2, 3],
-    values: {em_cnattypeid: "56"}}];
+  const effects = rows.map(({id}) => ({id, kind: "skill", revision: "effect-old",
+    values: {em_cnattypeid: "56"}}));
   const writes = [];
   vi.stubGlobal("fetch", vi.fn(async (_path, options) => {
     if (options) {
       writes.push(JSON.parse(options.body));
       return {ok: true, json: async () => writes.length === 1 ?
         {values: {em_cnattypeid: "57"}, revision: "effect-new",
-          skill_revisions: {"2": "new2", "3": "new3"}} : {}};
+          skill_revisions: {"2": "new2"}} : {}};
     }
     return {ok: true, json: async () => ({records: rows, effects, indexes: {skill: [55, 56], special: []}})};
   }));
   const wrapper = mount(Skills, {global: {provide: {admin: createAdmin()}}});
   await flushPromises();
   expect(wrapper.find("details").exists()).toBe(false);
-  await wrapper.findAll("button").find(button => button.text() === "#8").trigger("click");
+  await wrapper.findAll("button").find(button => button.text() === "编辑效果").trigger("click");
   await flushPromises();
   expect(wrapper.find("details").element.open).toBe(true);
+  expect(wrapper.text()).not.toMatch(/共享|共用|关联技能/);
   expect(wrapper.find("textarea").exists()).toBe(false);
   await wrapper.find("details input").setValue("57");
   await vi.advanceTimersByTimeAsync(5000);
-  expect(writes[0]).toEqual({id: 8, kind: "skill", changes: {em_cnattypeid: "57"}, expected: "effect-old"});
+  expect(writes[0]).toEqual({id: 2, kind: "skill", changes: {em_cnattypeid: "57"}, expected: "effect-old"});
   await wrapper.findAll("button").find(button => button.text() === "技能列表").trigger("click");
   await flushPromises();
   await wrapper.findAll("button").filter(button => button.text() === "删除").at(-1).trigger("click");
   await flushPromises();
-  expect(writes[1]).toEqual({id: 3, kind: "skill", expected: "new3"});
+  expect(writes[1]).toEqual({id: 3, kind: "skill", expected: "old3"});
   wrapper.unmount();
 });
 
@@ -132,7 +133,7 @@ it("paginates and waits for edits before leaving the skill table", async () => {
   vi.useFakeTimers();
   const rows = Array.from({length: 23}, (_, i) => ({id: i + 1, kind: "skill",
     name: "Skill " + i, description: "Text", param: {em_cnattypeid: 1}}));
-  const effects = rows.map(row => ({id: row.id + 100, kind: "skill",
+  const effects = rows.map(row => ({id: row.id, kind: "skill",
     references: [row.id], values: {em_cnattypeid: "1"}}));
   const admin = createAdmin();
   admin.request = vi.fn(async () => ({records: rows, effects}));
@@ -153,13 +154,14 @@ it("paginates and waits for edits before leaving the skill table", async () => {
     await wrapper.findAll("button").find(b => b.text() === label).trigger("click");
     await flushPromises();
   };
-  await click("共享效果定义");
+  await click("技能效果");
   expect(wrapper.findAll("details")).toHaveLength(10);
   await click("下一页");
   expect(wrapper.text()).toContain("第 2 / 3 页");
   await click("技能列表");
   expect(wrapper.text()).toContain("第 3 / 3 页");
-  await click("#123");
+  await wrapper.findAll("button").filter(b => b.text() === "编辑效果").at(-1).trigger("click");
+  await flushPromises();
   expect(wrapper.text()).toContain("第 3 / 3 页");
   expect(wrapper.findAll("details").at(-1).element.open).toBe(true);
   await click("技能列表");

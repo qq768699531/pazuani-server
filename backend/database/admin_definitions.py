@@ -750,10 +750,19 @@ def copy_skill(path, identifier, kind, source_id, expected):
             if not allowed:
                 raise ValueError("copy is unavailable for unverified skill types")
             copied = {**source, "id": identifier}
+            if kind == "skill":
+                if identifier in effects:
+                    raise ValueError("skill effect identifier already exists")
+                copied["effect_id"] = identifier
+                effect = {**effect, "id": identifier, "param": dict(effect["param"])}
+                records[3].append(effect)
             records[2].append(copied)
             catalog = character_definitions.parse(*records, indexes=indexes)
-            db.execute(_STATEMENTS["insert_skill_copy" if kind == "skill" else "insert_special_copy"],
-                       (identifier, copied["name"], copied["description"], copied["effect_id"]))
+            if kind == "skill":
+                definition_database.insert_skill_with_effect(db, copied, effect)
+            else:
+                db.execute(_STATEMENTS["insert_special_copy"],
+                           (identifier, copied["name"], copied["description"], copied["effect_id"]))
             return catalog
 
 
@@ -775,8 +784,12 @@ def delete_skill(path, identifier, kind, expected):
             if db.execute(_STATEMENTS["any_player_character_history"]).fetchone()[0]:
                 raise ValueError("skill deletion is unavailable while player data or draw history exists")
             records[2].remove(row)
+            if kind == "skill":
+                records[3][:] = [effect for effect in records[3] if effect["id"] != identifier]
             catalog = character_definitions.parse(*records, indexes=indexes)
             db.execute(_STATEMENTS["delete_skill" if kind == "skill" else "delete_special"], (identifier,))
+            if kind == "skill":
+                db.execute(_STATEMENTS["delete_skill_effect"], (identifier,))
             return catalog
 
 
