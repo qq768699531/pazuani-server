@@ -238,7 +238,82 @@ def add_skills(db, records, entries):
     return assigned
 
 
-def restore(paths, *, commit=False, rates_only=False, correct_rates=False, types_only=False):
+def apply_artwork(db, eligible, approved, quest):
+    """Test-compatible artwork associations. Preserve collection numbers and player state."""
+    candidates = {model: key for model, key, _ in eligible}
+    cards = json.loads((ROOT / "docs/character_post_matches.json").read_text(encoding="utf-8"))
+    for number in ("5753", "5754", "6116", "6120"):
+        card = cards[number]
+        original = quest[number]
+        if (original["name"].replace("・", "") != card["name"].replace("・", "")
+                or original["stars"] != card["stars"]):
+            raise ValueError(f"card mismatch for No.{number}")
+        approved[str(card["model"])] = dict(card, name=original["name"], collectionNo=int(number),
+                                             attribute=original["attribute"].replace("火", "炎"))
+    archived = set()
+    if db.execute("SELECT 1 FROM definitions.sqlite_master WHERE name='resource_only_characters'").fetchone():
+        archived = {row[0] for row in db.execute("SELECT id FROM definitions.resource_only_characters")}
+    owners = {}
+    for model, count in db.execute("SELECT model_id, count(*) FROM characters GROUP BY model_id"):
+        owners[model] = count
+    changed = []
+    for raw, entry in approved.items():
+        model = int(raw)
+        key = candidates.get(model)
+        if key is None or key in archived or owners.get(model) != 1:
+            continue
+        name = entry["name"]
+        attr = puzzle_rules.ATTRIBUTES.index(entry["attribute"]) if "attribute" in entry else None
+        placeholder = f"Character {model}"
+        if not db.execute("""SELECT 1 FROM characters c JOIN character_parameters p ON c.id=p.id
+                             WHERE c.id=? AND c.name=? AND p.em_name=c.name AND c.model_id=?
+                               AND c.star_id=0 AND c.collection_visible=1""",
+                          (key, placeholder, model)).fetchone():
+            continue
+        existing = db.execute("SELECT id, model_id, collection_no FROM characters WHERE name=?", (name,)).fetchall()
+        if "collectionNo" in entry:
+            # Correct only the original quest import. Keep both templates and their independent No.
+            if len(existing) != 1 or existing[0][2] != entry["collectionNo"]:
+                continue
+            target, old, _ = existing[0]
+            if target in archived or owners[old] != 1 or str(old) in approved:
+                continue
+            if not db.execute("""SELECT 1 FROM characters c JOIN character_parameters p ON p.id=c.id
+                    JOIN seed.characters s ON s.id=c.id AND s.model_id=c.model_id
+                    WHERE c.id=? AND c.star_id=6 AND p.em_attribute=? AND c.collection_visible=1
+                    AND NOT EXISTS (SELECT 1 FROM character_instances WHERE char_id=c.id)
+                    AND NOT EXISTS (SELECT 1 FROM stored_characters WHERE char_id=c.id)
+                    AND NOT EXISTS (SELECT 1 FROM character_special_overrides WHERE id=c.id)""",
+                              (target, attr)).fetchone():
+                continue
+            if "cost" in entry:
+                # Fill only seed values, never overwrite custom statistics.
+                stats = db.execute("""SELECT p.cost, p.em_hpmax, p.em_atmax, p.em_remax, p.special_id,
+                                             s.cost, s.em_hpmax, s.em_atmax, s.em_remax, s.special_id
+                                      FROM character_parameters p JOIN seed.character_parameters s ON s.id=p.id
+                                      WHERE p.id=?""", (target,)).fetchone()
+                if stats[:5] != stats[5:]:
+                    continue
+                special = db.execute("SELECT id FROM specials WHERE name=?", (entry["special"],)).fetchall()
+                special_id = special[0][0] if len(special) == 1 else None
+                db.execute("""UPDATE character_parameters SET cost=?, em_hpmax=?, em_atmax=?, em_remax=?,
+                              special_id=coalesce(?,special_id) WHERE id=?""",
+                           (entry["cost"], entry["maxHp"], entry["maxAttack"], entry["maxRecovery"],
+                            special_id, target))
+            for identifier, new_model in ((target, model), (key, old)):
+                db.execute("UPDATE characters SET model_id=? WHERE id=?", (new_model, identifier))
+                db.execute("UPDATE character_parameters SET model_id=? WHERE id=?", (new_model, identifier))
+        elif not existing:
+            db.execute("UPDATE characters SET name=? WHERE id=?", (name, key))
+            db.execute("""UPDATE character_parameters SET em_name=?, em_attribute=coalesce(?,em_attribute)
+                          WHERE id=?""", (name, attr, key))
+        else:
+            continue
+        changed.append(model)
+    return changed
+
+
+def restore(paths, *, commit=False, rates_only=False, correct_rates=False, types_only=False, artwork=False):
     source = ROOT / "frontend/src/characters/famitsu.json"
     rows = json.loads(source.read_text(encoding="utf-8"))
     quest = json.loads(source.with_name("quest.json").read_text(encoding="utf-8"))
@@ -260,6 +335,16 @@ def restore(paths, *, commit=False, rates_only=False, correct_rates=False, types
               AND NOT EXISTS (SELECT 1 FROM stored_characters WHERE char_id=c.id)
               AND NOT EXISTS (SELECT 1 FROM character_special_overrides WHERE id=c.id)
         """))
+        if artwork:
+            approved = json.loads((ROOT / "docs/character_atlas.json").read_text(encoding="utf-8"))
+            changed = apply_artwork(db, eligible, approved, quest)
+            updated, indexes = definitions.read_connection(db)
+            character_definitions.parse(*updated, indexes=indexes)
+            if commit:
+                db.commit()
+            else:
+                db.rollback()
+            return changed
         candidates = {model: identifier for model, identifier, _ in eligible}
         # Quest No. is the collection number. Keep the independent artwork and character IDs.
         for model, _, number in eligible:
@@ -344,6 +429,7 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--apply", action="store_true")
     mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--artwork", action="store_true", help="apply reviewed X artwork associations only")
     mode.add_argument("--correct-rates", action="store_true", help="encode older generated rates in client units")
     mode.add_argument("--types-only", action="store_true", help="assign types to untouched text-only skills")
     mode.add_argument("--rates-only", action="store_true", help="fill inactive researched multipliers")
@@ -359,5 +445,5 @@ if __name__ == "__main__":
             with closing(sqlite3.connect(backup.name)) as output:
                 db.backup(output)
     models = restore(paths, commit=args.apply, rates_only=args.rates_only, correct_rates=args.correct_rates,
-                     types_only=args.types_only)
+                     types_only=args.types_only, artwork=args.artwork)
     print("Applied" if args.apply else "Preview", len(models), models)

@@ -78,3 +78,9 @@ class CharacterPostTests(unittest.TestCase):
             entries = json.loads((Path(tmp) / "characters.json").read_text(encoding="utf-8"))
             self.assertEqual(entries[1], dict(name="道化師・奇妙丸", attribute="聖",
                                               candidateModel=7463, source=row["url"]))
+
+    def test_reviewed_entries_require_matching_source_name_and_model(self):
+        approved = json.loads((posts.ROOT / "docs/character_atlas.json").read_text(encoding="utf-8"))
+        candidates = posts.artwork()
+        for model, entry in approved.items():
+            self.assertEqual(candidates[entry["post"]][entry["name"]], int(model))

@@ -192,7 +192,23 @@ def preview_models(folder):
         preview.shutdown()
 
 
-def report(folder, rows):
+def atlas_status(path):
+    """Read back actual template associations without creating a database."""
+    import sqlite3
+    from contextlib import closing
+
+    with closing(sqlite3.connect(path.resolve(strict=True).as_uri() + "?mode=ro", uri=True)) as db:
+        archived = set()
+        if db.execute("SELECT 1 FROM sqlite_master WHERE name='resource_only_characters'").fetchone():
+            archived = {row[0] for row in db.execute("SELECT id FROM resource_only_characters")}
+        rows = db.execute("""SELECT c.id, c.model_id, c.name, c.collection_no, c.star_id, p.cost FROM characters c
+                             JOIN character_parameters p ON p.id=c.id AND p.model_id=c.model_id
+                             AND p.em_name=c.name WHERE c.collection_visible=1""")
+        return {(model, name.replace("・", "")): (number, star or None, cost if cost != 100 else None)
+                for key, model, name, number, star, cost in rows if key not in archived}
+
+
+def report(folder, rows, atlas=None):
     matches = json.loads((ROOT / "docs/character_post_matches.json").read_text(encoding="utf-8"))
     candidates = artwork()
     characters = []
@@ -222,12 +238,18 @@ def report(folder, rows):
                 if "attribute" in entry:
                     label.append(entry["attribute"] + "属性")
                 if "stars" in entry:
-                    label.append(f'{entry["stars"]}星')
+                    label.append(f'起始{entry["stars"]}星')
                 if "evolutionStars" in entry:
                     label.append(f'可进化至{entry["evolutionStars"]}星')
                 if model:
                     entry["candidateModel"] = model
-                    label.append(f"候选模型 {model}")
+                    number, stars, cost = (atlas or {}).get((model, entry["name"].replace("・", "")), (None,) * 3)
+                    if number is not None:
+                        entry.update(collectionNo=number, atlasStars=stars, cost=cost)
+                        label.append(f"图鉴星级 {stars or '待核'} · Cost {cost or '待核'}")
+                        label.append(f"已接入 No.{number} · 模型 {model}")
+                    else:
+                        label.append(f"候选模型 {model}")
                 characters.append(dict(source=row["url"], **entry))
                 html.append("<div>" + escape(" · ".join(label)))
                 if model and (folder / f"model-{model}.png").is_file():
@@ -238,6 +260,10 @@ def report(folder, rows):
             if match["source"] != row["url"]:
                 continue
             label = f'No.{number} {match["name"]} · 候选模型 {match["model"]}'
+            status = (atlas or {}).get((match["model"], match["name"].replace("・", "")))
+            if status and status[0] == int(number):
+                label = label.replace("候选模型", "已接入模型")
+                characters.append(dict(match, collectionNo=int(number), atlasStars=status[1], cost=status[2]))
             if "maxHp" in match:
                 label += (f' · {match["stars"]}星 · Cost {match["cost"]} · 必杀 {match["special"]}'
                           f' · 满级 HP {match["maxHp"]} / 攻击 {match["maxAttack"]} / 回复 {match["maxRecovery"]}')
@@ -257,6 +283,7 @@ def report(folder, rows):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("sources", nargs="*", help="official post URL or UTF-8 file of links")
+    parser.add_argument("--atlas", action="store_true", help="show associations from runtime definitions")
     parser.add_argument("--models", action="store_true", help="include installed game portraits")
     parser.add_argument("--illustrations", action="store_true", help="scan public illustration indexes by account")
     parser.add_argument("--search", help="optional paid full-archive search with X_BEARER_TOKEN")
@@ -289,7 +316,8 @@ def main():
     if args.models:
         preview_models(args.output)
     cached = sorted(args.output.glob("[0-9]*.json"), reverse=True)
-    report(args.output, [json.loads(p.read_text(encoding="utf-8")) for p in cached if p.stem.isdigit()])
+    atlas = atlas_status(ROOT / "runtime/definitions.sqlite") if args.atlas else None
+    report(args.output, [json.loads(p.read_text(encoding="utf-8")) for p in cached if p.stem.isdigit()], atlas)
     print(f"{len(rows)}/{len(urls)} posts, {sum(len(r['photos']) for r in rows)} photos", args.output)
     return int(len(rows) != len(urls))
 

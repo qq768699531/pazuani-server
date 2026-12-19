@@ -37,6 +37,49 @@ class AdminDatabaseTests(unittest.TestCase):
         database.player.initialize_saves(self.path)
         character_inventory.initialize(self.path)
 
+    def test_reviewed_artwork_only_changes_untouched_templates(self):
+        import restore_characters
+        from database import core
+
+        with core.connect(self.path) as db:
+            db.execute("UPDATE characters SET name='edited' WHERE id=7337")
+            db.execute("UPDATE character_parameters SET em_name='edited' WHERE id=7337")
+            db.commit()
+        preview = restore_characters.restore(self.path, artwork=True)
+        self.assertNotIn(7337, preview)
+        self.assertNotIn(3904, preview)  # provisional name
+        self.assertNotIn(3578, preview)  # already named
+        self.assertIn(7306, preview)
+        self.assertEqual(character_definitions.load(self.path)[7306]["name"], "Character 7306")
+        self.assertEqual(restore_characters.restore(self.path, artwork=True, commit=True), preview)
+        catalog = character_definitions.load(self.path)
+        self.assertEqual(catalog[7337]["name"], "edited")
+        self.assertEqual(catalog[7306]["name"], "浴衣で散歩・細川夫婦")
+        self.assertEqual(catalog[7306]["param"]["em_attribute"], 4)
+        self.assertEqual(restore_characters.restore(self.path, artwork=True), [])
+
+    def test_reviewed_artwork_preserves_quest_number_and_skills(self):
+        import restore_characters
+
+        restore_characters.restore(self.path, commit=True)
+        before = character_definitions.load(self.path)
+        changed = restore_characters.restore(self.path, artwork=True, commit=True)
+        after = character_definitions.load(self.path)
+        for key, model, number in ((7476, 7463, 4826), (7264, 7461, 4626)):
+            self.assertIn(model, changed)
+            self.assertEqual(after[key]["collection_no"], number)
+            self.assertEqual(after[key]["model_id"], model)
+            self.assertEqual(after[model]["model_id"], key)
+            self.assertEqual(after[key]["param"], dict(before[key]["param"], model_id=model))
+            self.assertEqual(after[key]["name"], before[key]["name"])
+        for key, model, cost, hp in ((8460, 8272, 23, 3071), (8461, 8273, 24, 2758),
+                                     (8848, 8994, 25, 2744), (8853, 8998, 24, 2720)):
+            self.assertEqual(after[key]["model_id"], model)
+            self.assertEqual(after[key]["star_level"], 6)
+            self.assertEqual(after[key]["param"]["cost"], cost)
+            self.assertEqual(after[key]["param"]["em_hpmax"], hp)
+        self.assertEqual(restore_characters.restore(self.path, artwork=True), [])
+
     def test_resource_choices_and_special_link(self):
         from types import SimpleNamespace
         from admin import resources
