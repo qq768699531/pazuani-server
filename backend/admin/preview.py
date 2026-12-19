@@ -10,7 +10,6 @@ import subprocess
 import sys
 import threading
 from collections import OrderedDict
-from dataclasses import dataclass
 from functools import lru_cache
 from pathlib import Path
 
@@ -397,15 +396,6 @@ def _read_bundle(path, size, header):
     return data, body[:start]
 
 
-@dataclass(frozen=True)
-class GeneratedAvatar:
-    bundle: bytes
-    png: bytes
-
-    def read_bytes(self):
-        return self.bundle
-
-
 def generate_avatar(path, model, metadata):
     """Test compatibility. Validate the rebuilt Unity asset before publishing it."""
     _require_dependencies(character=True)
@@ -414,12 +404,15 @@ def generate_avatar(path, model, metadata):
     if not bundle.startswith(b"UnityFS\0") or len(bundle) > _MAX_BUNDLE:
         raise PreviewError("invalid_avatar_bundle")
     png = _run_decoder(bundle, f"S_No_{model}")
+    # The first two IHDR fields give the decoded width and height.
+    if png[16:24] != struct.pack(">II", 128, 128):
+        raise PreviewError("invalid_avatar_bundle")
     if prefix:
         # Keep the supplied v63000 framing and shared header unchanged.
         if bundle[:29] != data[:29]:
             raise PreviewError("metadata_mismatch")
         bundle = prefix + bundle[29:]
-    return GeneratedAvatar(bundle, png)
+    return bundle
 
 
 def _run_decoder(data, expected_name):
@@ -445,9 +438,6 @@ def character_image(catalog, character, kind, metadata):
     key = f"{ROOT_PATH}/Android/{resource}"
     if key not in catalog.files:
         raise PreviewError(catalog.unavailable.get(key, "resource_not_registered"))
-    asset = catalog.files[key]
-    if isinstance(asset, GeneratedAvatar):
-        return asset.png
     try:
         path = catalog.source_root.joinpath(*resource.split("/"))
         path = path.resolve(strict=True)

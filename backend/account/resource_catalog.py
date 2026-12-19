@@ -6,6 +6,7 @@ import re
 from urllib.parse import urlsplit
 
 import account_handler
+from admin import avatars
 
 
 ROOT_PATH = "/~app03/AssetBundles/v63000"
@@ -68,6 +69,7 @@ class ResourceCatalog:
         self.source_root = source_root
         self.files = {}
         self.manifests = {}
+        recorded = avatars.recorded_bundles(source_root / AVATARS)
         disabled = set()
         for manifest_name, source_list in lists.items():
             lines = []
@@ -96,12 +98,14 @@ class ResourceCatalog:
                 file = file.resolve(strict=True)
                 if not file.is_relative_to(source_root):
                     raise ValueError("resource outside source root")
+                if file.name in recorded and file.parent == source_root / AVATARS:
+                    continue  # Generated bundles stay on-demand even after a restart.
                 self.files[f"{ROOT_PATH}/Android/{name}.assetbundle"] = file
                 lines.append(f"{int(category)},{name},1,0,{file.stat().st_size}\n")
             if not lines:
                 raise ValueError("no locally available resources")
             self.manifests[f"{ROOT_PATH}/{manifest_name}"] = "".join(lines).encode("ascii")
-        self._register_on_demand(disabled)
+        self._register_on_demand(disabled, recorded)
         event_root = source_root / "Event"
         if event_root.is_dir():
             for candidate in event_root.rglob("*.assetbundle"):
@@ -124,7 +128,7 @@ class ResourceCatalog:
             self.manifests[MESSAGE_TIMESTAMP_PATH] = b"0\n0\n0\n0\n0"
 
 
-    def _register_on_demand(self, disabled):
+    def _register_on_demand(self, disabled, recorded):
         prefix = f"{ROOT_PATH}/Android/"
         for folder, pattern in ON_DEMAND.items():
             directory = self.source_root / folder
@@ -143,30 +147,26 @@ class ResourceCatalog:
                     raise ValueError("unexpected bundle file link")
                 self.files[url] = path
         portraits = prefix + PORTRAITS + "/No_"
-        avatars = prefix + AVATARS + "/S_No_"
-        self._supply_avatars(portraits, avatars, disabled)
+        avatar_urls = prefix + AVATARS + "/S_No_"
+        self._supply_avatars(portraits, avatar_urls, disabled, recorded)
         models = set()
         for url in self.files:
-            if url.startswith(portraits) and avatars + url[len(portraits):] in self.files:
+            if url.startswith(portraits) and avatar_urls + url[len(portraits):] in self.files:
                 number = url[len(portraits):-len(".assetbundle")]
                 if re.fullmatch(r"[1-9][0-9]{0,9}", number):
                     models.add(int(number))
         self.complete_models = frozenset(models)
 
-    def _supply_avatars(self, portraits, avatars, disabled):
-        """Test compatibility for the reviewed portrait-only resources.
+    def _supply_avatars(self, portraits, avatar_urls, disabled, recorded):
+        """Test compatibility for reviewed portrait-only resources."""
 
-        Generated bundles are on-demand only. Never replace a supplied avatar
-        or publish a disabled resource, even when its portrait is present.
-        """
-        from admin.avatars import CROPS
-
+        directory = self.source_root / AVATARS
         metadata = None
-        generated = set()
-        for model in CROPS:
+        previous_count = len(recorded)
+        for model in avatars.CROPS:
             suffix = f"{model}.assetbundle"
             source = self.files.get(portraits + suffix)
-            target = avatars + suffix
+            target = avatar_urls + suffix
             if source is None or target in self.files or target in disabled:
                 continue
             from admin import preview
@@ -174,7 +174,8 @@ class ResourceCatalog:
             if metadata is None:
                 metadata = preview.metadata_path(self.source_root.parent, self.source_root)
             try:
-                self.files[target] = preview.generate_avatar(source, model, metadata)
+                bundle = preview.generate_avatar(source, model, metadata)
+                self.files[target] = avatars.install(directory, model, bundle, recorded)
             except (OSError, ValueError, preview.PreviewError) as error:
                 logging.warning("Cannot generate S_No_%d: %s", model, error)
                 if isinstance(error, preview.PreviewError) and error.code in (
@@ -182,8 +183,14 @@ class ResourceCatalog:
                     break
                 continue
             self.unavailable.pop(target, None)
-            generated.add(model)
-        self.generated_avatars = frozenset(generated)
+        if len(recorded) > previous_count:
+            try:
+                avatars.save_records(directory, recorded)
+            except OSError as error:
+                logging.warning("Cannot save generated avatar index: %s", error)
+        self.generated_avatars = frozenset(
+            model for model in avatars.CROPS if f"S_No_{model}.assetbundle" in recorded
+            and avatar_urls + f"{model}.assetbundle" in self.files)
 
 
 class ResourceHandler(account_handler.AccountHandler):

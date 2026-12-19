@@ -173,7 +173,7 @@ class PreviewTests(unittest.TestCase):
 
     def test_avatar_generation_preserves_source_framing_and_decodes_new_texture(self):
         header = b"UnityFS\0".ljust(29, b"h")
-        png = b"\x89PNG\r\n\x1a\nfixture"
+        png = preview_worker._encode_png(Image.new("RGBA", (128, 128), "blue"))
         prefix = self.bundle.read_bytes()[:16]
         with (mock.patch.object(admin_preview, "_header", return_value=header),
               mock.patch.object(admin_preview, "_resident_call", side_effect=[header + b"icon", png]) as run):
@@ -182,9 +182,16 @@ class PreviewTests(unittest.TestCase):
             mock.call(1, "No_4916", header + b"x" * 20),
             mock.call(0, "S_No_4916", header + b"icon"),
         ])
-        self.assertEqual(result.read_bytes(), prefix + b"icon")
-        self.assertEqual(result.png, png)
+        self.assertEqual(result, prefix + b"icon")
         self.assertEqual(self.bundle.read_bytes(), prefix + b"x" * 20)
+
+    def test_avatar_generation_rejects_a_portrait_sized_result(self):
+        header = b"UnityFS\0".ljust(29, b"h")
+        png = preview_worker._encode_png(Image.new("RGBA", (512, 512), "blue"))
+        with (mock.patch.object(admin_preview, "_header", return_value=header),
+              mock.patch.object(admin_preview, "_resident_call", side_effect=[header + b"icon", png]),
+              self.assertRaisesRegex(admin_preview.PreviewError, "invalid_avatar_bundle")):
+            admin_preview.generate_avatar(self.bundle, 4916, self.metadata)
 
     def test_avatar_bundle_uses_its_own_cab_and_path_with_the_original_pointer(self):
         from admin import avatars

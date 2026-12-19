@@ -5,6 +5,12 @@ for the review sheet. Keys identify model resources, never book numbers.
 """
 
 from functools import lru_cache
+import hashlib
+import json
+import logging
+import os
+from pathlib import Path
+import tempfile
 
 
 CROPS = {
@@ -191,4 +197,64 @@ def build(environment, texture):
     asset.m_Container = [(f"assets/resources/ui/img_character_s/texture_char_s/{avatar.lower()}.png", info)]
     asset.save()
     bundle.files["CAB-" + avatar] = bundle.files.pop("CAB-" + name)
-    return bundle.save(packer="lz4")
+    return bundle.save(packer="original")
+
+
+def recorded_bundles(directory):
+    """Only label files whose contents still match the generated bundle."""
+    index = directory / ".generated-avatars.json"
+    if not index.is_file() or index.resolve() != index:
+        return {}
+    try:
+        if index.stat().st_size > 64 * 1024:
+            raise ValueError("oversized avatar index")
+        records = json.loads(index.read_bytes())
+        if not isinstance(records, dict):
+            raise ValueError("invalid avatar index")
+    except (OSError, ValueError) as error:
+        logging.warning("Cannot read generated avatar index: %s", error)
+        return {}
+
+    found = {}
+    for model in CROPS:
+        path = directory / f"S_No_{model}.assetbundle"
+        if path.name not in records or not path.is_file() or path.resolve() != path:
+            continue
+        try:
+            with path.open("rb") as source:
+                digest = hashlib.file_digest(source, "sha256").hexdigest()
+        except OSError as error:
+            logging.warning("Cannot check S_No_%d: %s", model, error)
+            continue
+        if records[path.name] == digest:
+            found[path.name] = digest
+    return found
+
+
+def _publish(path, data, *, replace=False):
+    # Publish a complete file without overwriting an original supplied meanwhile.
+    # On Windows rename rejects an existing destination. On POSIX only link does.
+    with tempfile.TemporaryDirectory(dir=path.parent) as staging:
+        temp = Path(staging) / path.name
+        temp.write_bytes(data)
+        if replace:
+            temp.replace(path)
+        elif os.name == "nt":
+            temp.rename(path)
+        else:
+            path.hardlink_to(temp)
+
+
+def install(directory, model, bundle, records):
+    if directory.resolve() != directory:
+        raise ValueError("unexpected avatar directory link")
+    directory.mkdir(parents=True, exist_ok=True)
+    path = directory / f"S_No_{model}.assetbundle"
+    _publish(path, bundle)
+    records[path.name] = hashlib.sha256(bundle).hexdigest()
+    return path
+
+
+def save_records(directory, records):
+    data = json.dumps(records, indent=2, sort_keys=True) + "\n"
+    _publish(directory / ".generated-avatars.json", data.encode("ascii"), replace=True)
