@@ -124,6 +124,7 @@ const cards = computed(() => {
       <strong class="d-block my-1">模型 {{ model }} {{ reference.name }}</strong>
       <div v-if="reference.name !== name" class="text-warning-emphasis">报道名称与当前武将不同，请核对形态。</div>
       <div v-if="reference.number">旧图鉴 No.{{ reference.number }}</div>
+      <div v-if="reference.compatNumber">测试兼容图鉴号 {{ reference.compatNumber }}，原版编号待核。</div>
       <div v-if="reference.basis" class="text-body-secondary">{{ reference.basis }}</div>
       <div v-if="reference.compat" class="text-warning-emphasis">测试兼容命名，按五色立绘与攻略通称推定。技能中的「～」表示目标属性未确认。</div>
       {{ reference.attribute }}{{ reference.inferred ? "（按配色推定）" : "" }} · {{ reference.stars ? reference.stars + "星" : "星级未知" }}

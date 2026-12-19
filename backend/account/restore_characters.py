@@ -322,6 +322,28 @@ def apply_artwork(db, eligible, approved, quest):
     return changed
 
 
+def restore_funassyi_numbers(db, rows, candidates):
+    """Restore the two reported numbers without changing inventory or material IDs."""
+    targets = {model: rows[str(model)]["number"] for model in (5004, 5005)}
+    # Displaced materials use the vacated template numbers for test compatibility.
+    targets.update({model: rows[str(model)]["compatNumber"] for model in (789, 790)})
+    pending = {}
+    for model, number in targets.items():
+        if model not in candidates:
+            continue
+        key = candidates[model]
+        current = db.execute("""SELECT c.collection_no, p.book_no FROM characters c
+            JOIN character_parameters p ON c.id=p.id WHERE c.id=?""", (key,)).fetchone()
+        if tuple(current) != (number, number):
+            pending[model] = (number, key)
+    # Free all occupied numbers before swapping them under the UNIQUE constraint.
+    db.executemany("UPDATE characters SET collection_no=-id-1 WHERE id=?",
+                   [(key,) for _, key in pending.values()])
+    db.executemany("UPDATE characters SET collection_no=? WHERE id=?", pending.values())
+    db.executemany("UPDATE character_parameters SET book_no=? WHERE id=?", pending.values())
+    return set(pending)
+
+
 def restore(paths, *, commit=False, rates_only=False, correct_rates=False, types_only=False, artwork=False):
     source = ROOT / "frontend/src/characters/famitsu.json"
     rows = json.loads(source.read_text(encoding="utf-8"))
@@ -375,6 +397,7 @@ def restore(paths, *, commit=False, rates_only=False, correct_rates=False, types
             if commit:
                 db.commit()
             return changed
+        renumbered = restore_funassyi_numbers(db, rows, candidates)
         pending = [row for key, row in rows.items() if int(key) in candidates]
         if not pending:
             db.rollback()
@@ -435,7 +458,7 @@ def restore(paths, *, commit=False, rates_only=False, correct_rates=False, types
                   row.get("hp"), row.get("hp"), row.get("attack"), row.get("recovery"),
                   row.get("maxHp"), row.get("maxAttack"),
                   row.get("maxRecovery"), *slots, special_id, identifier))
-            if snapshot(identifier) != before:
+            if model in renumbered or snapshot(identifier) != before:
                 changed.append(model)
         updated, indexes = definitions.read_connection(db)
         character_definitions.parse(*updated, indexes=indexes)

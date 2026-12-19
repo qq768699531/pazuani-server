@@ -313,7 +313,15 @@ class AdminDatabaseTests(unittest.TestCase):
                     self.assertEqual(param[key], before[model]["param"][key])
         self.assertEqual([catalog[i]["param"]["em_hpmax"] for i in range(4, 21, 4)],
                          [2487, 2365, 2750, 2188, 2143])
-        self.assertEqual(catalog[5005]["name"], "武者ふなっしー")
+        for no, model, name in ((732, 5004, "ふなっしー"), (733, 5005, "武者ふなっしー"),
+                                (4007, 789, "銀たぬき"), (4008, 790, "金たぬき")):
+            result = admin_database.list_characters(self.path, f"No.{no}", 1)
+            self.assertEqual(result["total"], 1)
+            self.assertEqual(result["characters"][0]["id"], model)
+            entry = catalog[model]
+            self.assertEqual((entry["name"], entry["model_id"], entry["collection_no"],
+                              entry["param"]["book_no"]), (name, model, no, no))
+        self.assertEqual(catalog[5004]["star_level"], 4)
         self.assertNotEqual(catalog[733]["name"], "武者ふなっしー")
         self.assertEqual(catalog[536], before[536])
         necky = catalog[580]["param"]
