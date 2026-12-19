@@ -42,9 +42,6 @@ summary { cursor: pointer; font-weight: 500; overflow-wrap: anywhere; }
 .attribute-icon .preview-fallback { font-size: .75rem; line-height: 1.1; }
 .choice .attribute-icon img { width: 2rem; height: 2rem; }
 .attribute-badge { display: inline-flex; align-items: center; }
-.batch-attribute { margin: 0; padding: 0; border: 0; background: transparent; }
-.batch-attribute legend { margin-bottom: .25rem; padding: 0; font-size: .95rem; }
-.batch-attribute .choice { margin: .1rem .4rem .1rem 0; }
 .previews figure { margin: .5rem; text-align: center; }
 .previews img { object-fit: contain; max-width: min(100%, 15rem); max-height: 15rem; display: block; }
 .previews #avatar img { max-width: 8rem; max-height: 8rem; }
@@ -57,12 +54,9 @@ summary { cursor: pointer; font-weight: 500; overflow-wrap: anywhere; }
 .detail-tab-content label > input:not([type="checkbox"]):not([type="radio"]), .detail-tab-content label > select {
   width: 100%;
 }
-.list-tabs .nav-link { display: inline-flex; align-items: center; gap: .35rem; }
-.list-tabs .nav-link .badge { font-size: .7em; }
 .character-search .form-label { margin-bottom: .25rem; font-size: .9rem; color: var(--bs-secondary-color); }
 .character-list { display: grid; gap: .5rem; }
 .character-card { transition: border-color .12s ease, box-shadow .12s ease; }
-.character-card-selected { border-color: var(--bs-primary); }
 .character-card-active { box-shadow: 0 0 0 .2rem rgba(var(--bs-primary-rgb), .18); }
 .character-thumb {
   width: 4rem; height: 4rem; display: grid; place-items: center; overflow: hidden;
@@ -118,22 +112,6 @@ summary { cursor: pointer; font-weight: 500; overflow-wrap: anywhere; }
   }
   .list-panel > ul:empty { display: none; }
   #list-panel-list { min-height: 20rem; }
-  .skill-records {
-    display: grid; grid-template-columns: repeat(auto-fit, minmax(26rem, 1fr)); gap: 1rem;
-  }
-  .skill-records h3 { margin-top: 0; }
-  .skill-workspace {
-    display: grid; grid-template-columns: minmax(0, 3fr) minmax(18rem, 1fr);
-    grid-template-rows: auto auto auto auto minmax(12rem, 1fr); column-gap: 1rem;
-  }
-  .skill-workspace > * { grid-column: 1; }
-  .skill-workspace > button { justify-self: start; }
-  .skill-workspace .skill-effects { grid-area: 1 / 2 / -1; overflow: auto; }
-  .skill-effects h3 { margin-top: 0; }
-  .skill-records { overflow: auto; align-content: start; padding: .25rem; }
-  .skill-workspace > fieldset { display: flex; align-items: baseline; flex-wrap: wrap; gap: 1rem; }
-  .skill-workspace > fieldset p { margin: 0; }
-  .skill-records > form { padding: 1rem; border: 1px solid var(--bs-border-color); border-radius: var(--bs-border-radius); }
   .character-previews img { max-height: 10rem; }
   .detail-tab-content .choice-group { padding: .75rem; }
   .detail-tab-content .row > label { margin-bottom: 0; }

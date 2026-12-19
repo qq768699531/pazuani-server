@@ -367,7 +367,9 @@ class AdminDatabaseTests(unittest.TestCase):
         admin_database.delete_skill(self.path, 99998, "skill", copied["revision"])
         self.assertNotIn(99998, {e["id"] for e in definition_database.read(self.path)[0][3]})
         special_copy = next(row for row in admin_database.skill_library(self.path)["records"] if row["id"] == 99997)
+        self.assertEqual(next(s["effect_id"] for s in definition_database.read(self.path)[0][2] if s["id"] == 99997), 99997)
         admin_database.delete_skill(self.path, 99997, "special", special_copy["revision"])
+        self.assertNotIn(99997, {e["id"] for e in definition_database.read(self.path)[0][3]})
         self.assertFalse(any(row["id"] == 99998 for row in admin_database.skill_library(self.path)["records"]))
 
     def test_skill_text_updates_copy_revision(self):

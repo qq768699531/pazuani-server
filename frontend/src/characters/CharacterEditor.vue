@@ -12,7 +12,7 @@ import CharacterSpecialPanel from "./CharacterSpecialPanel.vue";
 import CharacterDefinitionActions from "./CharacterDefinitionActions.vue";
 
 const props = defineProps({ id: { type: Number, required: true } });
-const emit = defineEmits(["saved", "choices", "created", "deleted"]);
+const emit = defineEmits(["saved", "created", "deleted"]);
 const admin = inject("admin");
 const data = ref(null);
 const form = reactive({});
@@ -42,7 +42,6 @@ watch(() => props.id, async id => {
       ...Object.fromEntries(skillFields.map((field, index) => [`skill_${index + 1}`, result.skill_ids[field]])),
       ...Object.fromEntries(specialFields.map(field => [field, result.special[field]]))});
     base = snapshot();
-    emit("choices", result.skill_choices);
   } catch (error) { data.value = null; admin.status.value = error.message; }
 }, { immediate: true });
 

@@ -322,12 +322,14 @@ class AdminHttpTests(unittest.TestCase):
         self.assertIn("player data", json.loads(raw)["error"])
         self.assertIn(1, self.server.character_catalog)
 
-    def test_invalid_batch_and_missing_preview(self):
+    def test_batch_writes_are_unavailable_and_missing_preview(self):
+        self.assertEqual(self.request("POST", "/admin/api/player-instances", b'{}',
+                         origin="http://192.168.1.2:53184")[0], 404)
         before = self.server.character_catalog[1]["name"]
         revisions = [json.loads(self.request("GET", f"/admin/api/characters/{number}")[1])["revision"]
                      for number in (1, 2)]
         body = json.dumps({"changes": [{"id": 1, "name": "bad", "expected": revisions[0]},
-                                       {"id": 2, "attribute": 7, "expected": revisions[1]}]}).encode()
+                                       {"id": 2, "attribute": 1, "expected": revisions[1]}]}).encode()
         self.assertEqual(self.request("POST", "/admin/api/characters", body,
                          origin="http://192.168.1.2:53184")[0], 400)
         self.assertEqual(character_definitions.load(self.server.db)[1]["name"], before)

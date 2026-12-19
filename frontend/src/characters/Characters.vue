@@ -1,12 +1,9 @@
 <script setup>
 import { api } from "./api.js";
-import { computed, inject, onMounted, reactive, ref } from "vue";
-import { AutosaveQueue } from "../autosave.js";
-import { unsigned } from "../context.js";
+import { computed, inject, onMounted, ref } from "vue";
 import CharacterEditor from "./CharacterEditor.vue";
 import CharacterCard from "./CharacterCard.vue";
-import AttributeIcon from "./AttributeIcon.vue";
-import { ATTRIBUTES, attributeName } from "./attributes.js";
+import { attributeName } from "./attributes.js";
 
 const DEFAULT_PAGE_SIZE = 10;
 const admin = inject("admin"), page = ref(1), search = ref(""), activeSearch = ref("");
@@ -14,12 +11,7 @@ const list = ref({characters: [], total: 0, page_size: DEFAULT_PAGE_SIZE});
 const listLoading = ref(false), listError = ref("");
 const pageInput = ref(""), jumpMessage = ref(""), jumpError = ref(false), jumpTone = ref("body-secondary");
 let listRequest = 0, pendingQuery = null, failedQuery = null;
-const listTab = ref("list");
-const id = ref(null), editorVersion = ref(0), choices = ref([]), selected = reactive(new Map());
-const batch = reactive({attribute: "", skill_1: "", skill_2: "", collection_start: "", collection_visible: "", confirmed: false});
-const emptyBatch = () => ({ids: [], attribute: "", skill_1: "", skill_2: "", collection_start: "", collection_visible: "", confirmed: false});
-let batchBase = emptyBatch();
-const attributes = ATTRIBUTES;
+const id = ref(null);
 
 const pageSize = computed(() => list.value.page_size || DEFAULT_PAGE_SIZE);
 const totalPages = computed(() => Math.max(1, Math.ceil(list.value.total / pageSize.value)));
@@ -138,63 +130,13 @@ function openCharacter(characterId) {
   return admin.navigate(() => { id.value = characterId; });
 }
 onMounted(() => { loadList().catch(error => { admin.status.value = error.message; }); });
-function selection(character, checked) {
-  if (checked) selected.set(character.id, character.revision); else selected.delete(character.id);
-  batch.confirmed = false;
-  stageBatch();
-}
-function stageBatch() {
-  const desired = {ids: Array.from(selected, ([id, revision]) => ({id, revision})),
-    attribute: String(batch.attribute), skill_1: String(batch.skill_1), skill_2: String(batch.skill_2),
-    collection_start: String(batch.collection_start), collection_visible: String(batch.collection_visible), confirmed: batch.confirmed};
-  const entry = admin.queue.entries.get("batch");
-  if (!desired.confirmed && !entry) return;
-  if (!desired.confirmed && !entry.inFlight) {
-    admin.queue.discard("batch");
-    batchBase = emptyBatch();
-    return;
-  }
-  admin.queue.stage("batch", batchBase, desired, null, async (_base, next) => {
-    if (!next.confirmed || !next.ids.length || next.ids.length > 100) throw new Error("请确认 1 至 100 个武将的批量修改");
-    const fields = {};
-    for (const key of ["attribute", "skill_1", "skill_2"]) if (next[key] !== "") fields[key] = unsigned(next[key], key);
-    if (next.collection_visible !== "") fields.collection_visible = next.collection_visible === "true";
-    const start = next.collection_start === "" ? null : unsigned(next.collection_start, "图鉴起始 ID");
-    if (start !== null && start + next.ids.length - 1 > 2147483647) throw new Error("批量图鉴 ID 超出范围");
-    if (!Object.keys(fields).length && start === null) throw new Error("请选择批量修改字段");
-    return (await admin.post(api.characters, {changes: next.ids.map((row, index) => ({
-      id: row.id, expected: row.revision, ...fields, ...(start === null ? {} : {collection_no: start + index})
-    }))})).revisions;
-  }, (saved, revisions) => {
-    batchBase = saved;
-    for (const [key, revision] of Object.entries(revisions)) if (selected.has(Number(key))) selected.set(Number(key), revision);
-    const pending = admin.queue.entries.get("batch");
-    if (pending && !pending.desired.confirmed) admin.queue.entries.delete("batch");
-    if (pending && !AutosaveQueue.equal(pending.desired, saved)) {
-      for (const row of pending.desired.ids) {
-        const previous = saved.ids.find(item => item.id === row.id);
-        if (previous && row.revision === previous.revision) row.revision = revisions[String(row.id)];
-      }
-    } else {
-      selected.clear();
-      Object.assign(batch, {attribute: "", skill_1: "", skill_2: "", collection_start: "", collection_visible: "", confirmed: false});
-      batchBase = emptyBatch();
-    }
-    if (id.value !== null && Object.hasOwn(revisions, String(id.value))
-        && !admin.queue.entries.has(`character:${id.value}`)
-        && !admin.queue.entries.has(`character-statistics:${id.value}`)) editorVersion.value++;
-    void loadList().catch(error => { admin.status.value = error.message; });
-  });
-}
-function saved(characterId, revision) {
-  if (selected.has(characterId)) selected.set(characterId, revision);
+function saved() {
   void loadList().catch(error => { admin.status.value = error.message; });
 }
 function created() {
   void loadList().catch(error => { admin.status.value = `武将已新增，但刷新列表失败：${error.message}`; });
 }
 function deleted(characterId) {
-  selected.delete(characterId);
   if (id.value === characterId) id.value = null;
   void loadList().catch(error => { admin.status.value = `武将已删除，但刷新列表失败：${error.message}`; });
 }
@@ -208,22 +150,10 @@ function deleted(characterId) {
           <h2 id="character-list-title" class="mb-1">武将图鉴</h2>
           <p class="small text-body-secondary mb-0">每页最多 {{ pageSize }} 个武将；支持按名称或精确 ID 查找全部记录。</p>
         </div>
-        <span class="badge text-bg-light border align-self-center">已勾选 {{ selected.size }} 个</span>
+        <span class="badge text-bg-secondary">{{ list.total }}</span>
       </div>
 
-      <nav class="nav nav-tabs list-tabs mb-3" role="tablist" aria-label="图鉴列表功能">
-        <button id="list-tab-list" class="nav-link" :class="{active: listTab === 'list'}" type="button" role="tab"
-          :aria-selected="listTab === 'list'" aria-controls="list-panel-list" @click="listTab = 'list'">
-          武将列表 <span class="badge text-bg-secondary ms-1">{{ list.total }}</span>
-        </button>
-        <button id="list-tab-batch" class="nav-link" :class="{active: listTab === 'batch'}" type="button" role="tab"
-          :aria-selected="listTab === 'batch'" aria-controls="list-panel-batch" @click="listTab = 'batch'">
-          批量操作 <span class="badge text-bg-secondary ms-1">{{ selected.size }}</span>
-        </button>
-      </nav>
-
-      <div v-show="listTab === 'list'" id="list-panel-list" class="tab-pane"
-        :class="{active: listTab === 'list'}" role="tabpanel" aria-labelledby="list-tab-list">
+      <div id="list-panel-list">
         <form class="character-search mb-3" role="search" @submit.prevent="submitSearch">
           <label class="form-label" for="character-search">名称或 ID</label>
           <div class="input-group input-group-sm">
@@ -259,8 +189,7 @@ function deleted(characterId) {
         <div v-else class="character-list" role="list" aria-label="武将列表">
           <CharacterCard v-for="character in list.characters" :key="character.id" role="listitem"
             :character="character" :attribute-label="attributeName(character.attribute)"
-            :selected="selected.has(character.id)" :active="id === character.id"
-            @select="selection(character, $event)" @open="openCharacter(character.id)" />
+            :active="id === character.id" @open="openCharacter(character.id)" />
         </div>
 
         <div v-if="list.total > 0" class="paging" aria-label="武将列表分页">
@@ -286,50 +215,8 @@ function deleted(characterId) {
           :role="jumpError ? 'alert' : 'status'" aria-live="polite">{{ jumpMessage }}</p>
       </div>
 
-      <div v-show="listTab === 'batch'" id="list-panel-batch" class="tab-pane"
-        :class="{active: listTab === 'batch'}" role="tabpanel" aria-labelledby="list-tab-batch">
-        <fieldset class="panel-card batch-panel">
-          <legend>批量修改已勾选武将</legend>
-          <p class="small text-body-secondary">已勾选 {{ selected.size }} 个武将。请在“武将列表”标签页勾选，再在此设置字段并确认。</p>
-          <div class="row g-3">
-            <div class="col-12 col-md-6">
-              <fieldset class="batch-attribute">
-                <legend>属性</legend>
-                <div class="d-flex flex-wrap align-items-center gap-1">
-                  <label class="choice batch-attribute-none">
-                    <input v-model="batch.attribute" type="radio" name="batch-attribute" value="" @change="stageBatch">
-                    <span>不修改</span>
-                  </label>
-                  <label v-for="(name, n) in attributes" :key="n" class="choice attribute-choice" :title="name">
-                    <input v-model="batch.attribute" type="radio" name="batch-attribute" :value="String(n)" :aria-label="name" @change="stageBatch">
-                    <AttributeIcon :attribute="n" :label="name" />
-                  </label>
-                </div>
-              </fieldset>
-            </div>
-            <label class="col-12 col-md-6">图鉴起始 ID
-              <input v-model="batch.collection_start" type="number" min="0" max="2147483647" @input="stageBatch">
-            </label>
-            <label class="col-12 col-md-6">图鉴显示
-              <select v-model="batch.collection_visible" @change="stageBatch"><option value="">不修改</option><option value="true">显示</option><option value="false">隐藏</option></select>
-            </label>
-            <label v-for="n in 2" :key="n" class="col-12 col-md-6">普通技能 {{ n }}
-              <select v-model="batch[`skill_${n}`]" @change="stageBatch"><option value="">不修改</option>
-                <option v-for="choice in choices" :key="choice.id" :value="choice.id" :disabled="!choice.selectable">{{ choice.name }}（记录 {{ choice.id }}）</option>
-              </select>
-            </label>
-          </div>
-          <p class="small text-body-secondary mb-2">填写后按勾选顺序递增分配图鉴 ID；冲突会整批拒绝。</p>
-          <div class="form-check mb-3">
-            <input id="batch-confirmed" v-model="batch.confirmed" class="form-check-input" type="checkbox" @change="stageBatch">
-            <label class="form-check-label" for="batch-confirmed">确认对已勾选武将应用以上字段</label>
-          </div>
-          <button class="btn btn-outline-primary btn-sm" type="button" @click="listTab = 'list'">返回列表勾选</button>
-        </fieldset>
-      </div>
-
     </section>
-    <CharacterEditor v-if="id !== null" :key="`${id}:${editorVersion}`" :id="id" @saved="saved" @choices="choices = $event"
+    <CharacterEditor v-if="id !== null" :key="id" :id="id" @saved="saved"
       @created="created" @deleted="deleted" />
     <section v-else class="empty-state detail-placeholder text-center"><h2>武将详情</h2><p class="text-body-secondary mb-0">从左侧图鉴中选择武将以编辑；详细信息将在标签页中分组显示。</p></section>
   </div>

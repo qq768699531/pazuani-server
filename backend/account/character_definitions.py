@@ -139,8 +139,6 @@ def parse(rows, parameters, skills, effects, stars, collections, indexes=None):
             param["em_spat"] = {**param["em_spat"], **override}
         param = _parameters(param)
         param["em_spat"] = puzzle_rules.display_special(param["em_spat"], param["em_attribute"])
-        for field in SKILLS:
-            param[field] = puzzle_rules.display_skill(param[field])
         # 测试兼容：v7 的统一占位值按星级换算，五名五星武将恰好用满初始 100 点。
         if param["cost"] == 100:
             param["cost"] = 4 * star["star_level"]

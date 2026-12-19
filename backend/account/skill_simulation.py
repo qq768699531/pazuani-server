@@ -12,48 +12,6 @@ from database import definitions
 import puzzle_rules
 
 
-# Each entry describes a simulated activation window, in PuzzleSkillType order.
-# The game client still evaluates its own actual board and attack conditions.
-TRIGGERS = (
-    "対象属性の攻撃時", "対象属性から被弾時", "攻撃命中時", "ブロック補充時",
-    "総大将の攻撃時", "総大将の被弾時", "助っ人の攻撃時", "だるま抽選時",
-    "アイテム抽選時", "合戦報酬の受取時",  # 0–9
-    "回復ブロック消去時", "敵の登場時", "演習ボス撃破時", "被弾時に確率で",
-    "ブロック補充時", "味方の攻撃時", "味方の被弾時", "被弾時に確率で",
-    "被弾時", "指定種族への攻撃時",  # 10–19
-    "経験値獲得時", "チケット抽選時", "体力半分以下", "致命傷を受けた時",
-    "攻撃時", "操作開始時", "攻撃命中時", "通常攻撃時", "通常攻撃時に確率で",
-    "敵カウントが1の時",  # 20–29
-    "編成時", "連鎖時", "複数属性消去時", "必殺技発動時", "控えの必殺形完成時",
-    "カウント追加時", "全消し時", "被弾後", "弱点攻撃時", "指定種族からの被弾時",
-    "遭遇抽選時", "ブロック消去時", "合戦報酬の受取時", "体力半分以下で被弾時",
-    "追撃時", "体力半分以上で致命傷を受けた時", "体力半分以下で被弾時",
-    "体力半分以下で攻撃時", "未攻撃のターン", "連鎖後の被弾時",
-    "残り体力に応じて", "体力半分以下", "残り体力に応じて", "被弾時の体力に応じて",
-    "カウント追加を受けた時", "ブロック増加を受けた時", "ブロック減少を受けた時",
-    "必殺攻撃を受けた時", "異なる属性を消した時", "通常攻撃時",
-    "味方が3人以下", "消去後の被弾時", "総大将または助っ人の攻撃時",
-    "規定手数内に消去時", "味方の属性が一致した時", "規定手数内の消去後",
-    "属性相性の判定時", "規定手数内に消去時", "敵の登場時に確率で", "控えの必殺形完成時",
-    "敵のカウントが最小の時", "規定手数内に消去時", "カウント追加時", "連鎖数に応じて",
-    "連鎖した属性数に応じて", "編成時", "編成時", "攻撃ブロック消去時",
-    "指定条件を満たした時", "連鎖攻撃時",
-    "あに玉抽選時", "あに玉獲得時", "同時消去時", "分割消去時", "回避成功後",
-    "敵カウントに応じて", "必殺形の判定時", "あに玉獲得時", "必殺技使用時", "未攻撃の次ターン",
-    "必殺技判定時", "敵の行動前", "敵の能力発動時", "敵の攻撃時", "回復時",
-    "連続攻撃時", "指定色を消さなかった時", "戦闘開始時", "会心ブロック消去時",
-    "被弾時または弱点攻撃時",
-    "加護抽選時", "強敵への攻撃時", "総大将に設定時", "指定必殺形の消去時",
-    "ブロック消去時", "連鎖時", "回復ブロック消去時", "自分と助っ人のレベルに応じて",
-    "探索の歩数補充時", "探索の移動判定時",
-    "毒床を踏んだ時", "溶岩床を踏んだ時", "探索の遭遇判定時", "探索移動後",
-    "探索ボスへの攻撃時", "反撃時", "探索アイテム獲得時", "武将ドロップ時",
-    "探索の扉に到達時", "総大将に設定時",
-    "すごろくエリア選択時", "通常攻撃時", "すごろくの出目判定時", "強敵メダル獲得時",
-    "規定手数内に消去時", "部隊の属性判定時", "属性攻撃時と操作開始時",
-)
-
-
 def simulate(index, stage):
     """Test compatibility values for base and three awakening grades."""
     if type(stage) is not int or stage not in range(4):
@@ -99,21 +57,18 @@ def generate(destination):
     destination = Path(destination).resolve()
     if destination.exists():
         raise FileExistsError(destination)
-    if len(TRIGGERS) != len(puzzle_rules.SKILL_NAMES):
-        raise ValueError("missing simulated trigger")
     with tempfile.TemporaryDirectory(dir=destination.parent) as folder:
         path = Path(folder) / "definitions.sqlite"
         definitions.initialize(path)
         with closing(sqlite3.connect(path)) as db, db:
             records, indexes = definitions.read_connection(db)
-            size = len(TRIGGERS)
+            size = len(puzzle_rules.SKILL_NAMES)
             first = 1 + max(row["id"] for rows in records[2:4] for row in rows)
             for stage in range(4):
-                for index, trigger in enumerate(TRIGGERS):
+                for index, name in enumerate(puzzle_rules.SKILL_NAMES):
                     identifier = first + stage * size + index
-                    name = puzzle_rules.SKILL_NAMES[index]
-                    skill = dict(id=identifier, effect_id=identifier, name=f"{name} {stage + 1}",
-                                 description=f"テスト用・{trigger}、{name}。")
+                    skill = dict(id=identifier, effect_id=identifier, name=name,
+                                 description=puzzle_rules.description(index))
                     definitions.insert_skill_with_effect(db, skill, dict(
                         id=identifier, param=simulate(index, stage)))
             for position, row in enumerate(sorted(records[1], key=lambda entry: entry["id"])):

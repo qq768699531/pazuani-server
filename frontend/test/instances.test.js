@@ -63,37 +63,6 @@ it("discards only the confirmed domain and waits for unrelated dirty data before
   expect(reload).toHaveBeenCalledTimes(1);
 });
 
-it("saves selected instances in one batch and reuses their new revisions on the next cycle", async () => {
-  vi.useFakeTimers();
-  const records = [instance(1), instance(2)], writes = [];
-  vi.stubGlobal("fetch", vi.fn(async (_path, options) => {
-    if (!options) return {ok: true, json: async () => ({instances: records, total: 2, page_size: 50})};
-    const body = JSON.parse(options.body); writes.push(body);
-    for (const edit of body.changes) {
-      const row = records.find(record => record.char_id === edit.char_id);
-      expect(edit.expected).toBe(row.revision);
-      Object.assign(row.values, edit.changes); row.revision = `saved-${writes.length}-${row.char_id}`;
-    }
-    return {ok: true, json: async () => ({instances: structuredClone(records)})};
-  }));
-  const admin = createAdmin();
-  const wrapper = mount(PlayerInstances, {props: {userId: "one"},
-    global: {provide: {admin}, stubs: {InstanceRecord: true}}});
-  await flushPromises();
-  const checks = wrapper.findAll('input[type="checkbox"]');
-  await checks[0].setValue(true); await checks[1].setValue(true);
-  await wrapper.find('input[type="number"]').setValue("5");
-  await checks[2].setValue(true);
-  await vi.advanceTimersByTimeAsync(5000);
-  expect(writes).toHaveLength(1);
-  expect(writes[0].changes.map(row => row.changes)).toEqual([{lv: 5}, {lv: 5}]);
-  await wrapper.find('input[type="number"]').setValue("6");
-  await vi.advanceTimersByTimeAsync(5000);
-  expect(writes).toHaveLength(2);
-  expect(records.map(row => row.values.lv)).toEqual([6, 6]);
-  wrapper.unmount();
-});
-
 it("reloads instances from its visible reload button", async () => {
   const fetcher = vi.fn(async () => ({ok: true, json: async () => ({
     instances: [instance(1)], total: 1, page_size: 50,
@@ -103,6 +72,8 @@ it("reloads instances from its visible reload button", async () => {
   const wrapper = mount(PlayerInstances, {props: {userId: "one"},
     global: {provide: {admin}, stubs: {InstanceRecord: true}}});
   await flushPromises();
+  expect(wrapper.text()).not.toMatch(/批量|已选/);
+  expect(wrapper.find('input[type="checkbox"]').exists()).toBe(false);
   await wrapper.find("button").trigger("click");
   await flushPromises();
   expect(fetcher).toHaveBeenCalledTimes(2);

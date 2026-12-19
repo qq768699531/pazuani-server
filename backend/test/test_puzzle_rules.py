@@ -12,7 +12,7 @@ from . import fixtures
 
 
 class PuzzleRulesTests(unittest.TestCase):
-    def test_base_shapes_attributes_and_legacy_text(self):
+    def test_base_shapes_attributes_and_default_text(self):
         rules = puzzle_rules.special_rules()
         self.assertEqual(len({tuple(r["shape"]) for r in rules}), 20)
         self.assertEqual([i for r in rules for i in r["ids"]], list(range(1, 101)))
@@ -25,7 +25,8 @@ class PuzzleRulesTests(unittest.TestCase):
         self.assertTrue(all(not r["name"].isascii() for r in rules))
         for geo, rule in enumerate(rules, 1):
             for attr, color in enumerate(puzzle_rules.ATTRIBUTES):
-                old = dict(em_geo=geo, em_spatname="ローカル必殺 02", em_spatinst="Local special type 02.")
+                name, text = puzzle_rules.special_text(2)
+                old = dict(em_geo=geo, em_spatname=name, em_spatinst=text)
                 result = puzzle_rules.display_special(old, attr)
                 self.assertEqual(result["em_spatname"], rule["name"])
                 self.assertIn(color + "のブロック", result["em_spatinst"])
@@ -42,6 +43,13 @@ class PuzzleRulesTests(unittest.TestCase):
             self.assertEqual(admin.add_skill_presets(db, missing), before)
             rows = admin.skill_library(db)["records"]
             skills = {row["param"]["em_cnattypeid"]: row for row in rows if row["kind"] == "skill"}
+            self.assertEqual(set(skills), set(range(1, 128)))
+            for raw, row in skills.items():
+                self.assertEqual(row["name"], puzzle_rules.SKILL_NAMES[raw - 1])
+                self.assertEqual(row["description"], puzzle_rules.description(raw - 1))
+            self.assertIn("増やす", skills[56]["description"])
+            self.assertIn("減らす", skills[57]["description"])
+            self.assertIn("千両箱", skills[10]["description"])
             admin.copy_skill(db, 99999, "skill", skills[127]["id"], skills[127]["revision"])
             updated, _ = admin.update_characters(db, [dict(
                 id=1, skill_1=skills[1]["id"], skill_2=skills[21]["id"], skill_3=skills[34]["id"],

@@ -29,6 +29,8 @@ it("pages ten characters at a time through backend pages and keeps search and em
   expect(requests[0]).toBe("/admin/api/characters?search=&page=1");
   expect(wrapper.findAll(".character-card")).toHaveLength(10);
   expect(wrapper.text()).toContain("共 23 个武将");
+  expect(wrapper.text()).not.toMatch(/批量操作|已勾选/);
+  expect(wrapper.find('.character-card input[type="checkbox"]').exists()).toBe(false);
   expect(wrapper.text()).toContain("第 1 / 3 页");
   expect(wrapper.find(".character-card img").attributes("src")).toBe("/admin/api/characters/1/avatar");
   expect(wrapper.find(".character-card").text()).toContain("武将 1");

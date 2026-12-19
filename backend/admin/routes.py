@@ -314,7 +314,7 @@ class AdminHandler:
                                  *_ABILITY_ROUTES, "/admin/api/mail",
                                  "/admin/api/mail-draft", "/admin/api/player-section",
                                  "/admin/api/mail-edit", "/admin/api/gacha-config", "/admin/api/gacha-pools",
-                                 "/admin/api/player-instances", "/admin/api/player-instance",
+                                 "/admin/api/player-instance",
                                  "/admin/api/player-formation", "/admin/api/player-tutorial",
                                  "/admin/api/character-statistics", "/admin/api/character-initial-values",
                                  "/admin/api/skill-presets",
@@ -352,9 +352,11 @@ class AdminHandler:
                 result = friends.change(self.server.db, **payload)
             elif self.path == "/admin/api/characters" and set(payload) == {"changes"}:
                 changes = payload["changes"]
-                if (not isinstance(changes, list) or any(
-                        not isinstance(change, dict) or not isinstance(change.get("expected"), str)
-                        or not re.fullmatch(r"[0-9a-f]{64}", change["expected"]) for change in changes)):
+                if not isinstance(changes, list) or len(changes) != 1:
+                    raise ValueError("expected one character change")
+                change = changes[0]
+                if (not isinstance(change, dict) or not isinstance(change.get("expected"), str)
+                        or not re.fullmatch(r"[0-9a-f]{64}", change["expected"])):
                     raise ValueError("character revision required")
                 with self.server.admin_lock:
                     catalog, revisions = admin_database.update_characters(self.server.db, changes)
@@ -396,8 +398,6 @@ class AdminHandler:
                         set(gacha.pool_ids(gacha.draw_catalog(self.server))))
             elif self.path == "/admin/api/gacha-config" and set(payload) == {"changes", "expected"}:
                 result = player_database.update_gacha_config(self.server.db, payload["changes"], payload["expected"])
-            elif self.path == "/admin/api/player-instances" and set(payload) == {"user_id", "changes"}:
-                result = inventory_database.update_instances(self.server.db, payload["user_id"], payload["changes"])
             elif self.path == "/admin/api/player-instance" and set(payload) == {"user_id", "char_id", "serial_no", "changes", "expected"}:
                 result = inventory_database.update_instances(self.server.db, payload["user_id"], [
                     {key: value for key, value in payload.items() if key != "user_id"}])["instances"][0]

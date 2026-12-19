@@ -130,8 +130,10 @@ def _read_libraries(db):
 
 
 def insert_skill_with_effect(db, row, effect):
-    db.execute(_SQL["insert_skill_effect"], (effect["id"], *fields.values(fields.SKILL, effect["param"])))
-    db.execute(_SQL["insert_skill"], (row["id"], row["name"], row["description"], row["effect_id"]))
+    kind = row.get("kind", "skill")
+    columns = fields.SPECIAL if kind == "special" else fields.SKILL
+    db.execute(_SQL[f"insert_{kind}_effect"], (effect["id"], *fields.values(columns, effect["param"])))
+    db.execute(_SQL[f"insert_{kind}"], (row["id"], row["name"], row["description"], row["effect_id"]))
 
 
 def read_client_symbols(path):
@@ -382,6 +384,7 @@ def assign_specials(path, assignments):
 
 def assign_local_special_types(path):
     """Replace only the old type-100 assignment; never modify explicit type overrides."""
+    import puzzle_rules
     import character_definitions
 
     with closing(sqlite3.connect(_uri(path, "rw"), uri=True)) as db:
@@ -405,8 +408,9 @@ def assign_local_special_types(path):
                 if key not in generated:
                     source = skills[source_id]
                     source_effect = effects[source["effect_id"]]
+                    name, description = puzzle_rules.special_text(geo)
                     skill = {**source, "id": next_id, "effect_id": next_id,
-                             "name": f"ローカル必殺 {geo:02d}", "description": f"Local special type {geo:02d}."}
+                             "name": name, "description": description}
                     effect = {"id": next_id, "kind": "special",
                               "param": {**source_effect["param"], "em_geo": geo}}
                     records[2].append(skill)

@@ -2,16 +2,17 @@ import { mount, flushPromises } from "@vue/test-utils";
 import { afterEach, expect, test, vi } from "vitest";
 import PreviewImage from "../src/characters/PreviewImage.vue";
 import AttributeIcon from "../src/characters/AttributeIcon.vue";
-import SkillRecord from "../src/skills/SkillRecord.vue";
+import SkillEffect from "../src/skills/SkillEffect.vue";
 
 test("only requests verified special type icons", async () => {
-  const wrapper = mount(SkillRecord, {
-    props: { record: { kind: "special", id: 3, param: { em_geo: 20 } } },
+  const wrapper = mount(SkillEffect, {
+    props: { rules: Array.from({length: 20}, () => ({name: "一閃", shape: ["####"], rate: 1})),
+      effect: { kind: "special", id: 3, values: { em_geo: "20" } } },
     global: { provide: { admin: {} } },
   });
   expect(wrapper.get("img").attributes("src")).toBe("/admin/api/special-types/19/icon?attribute=0");
-  for (const record of [{ kind: "special", param: { em_geo: 100 } }, { kind: "skill", param: { em_geo: 1 } }]) {
-    await wrapper.setProps({ record });
+  for (const effect of [{ kind: "special", values: { em_geo: 100 } }, { kind: "skill", values: { em_geo: 1 } }]) {
+    await wrapper.setProps({ effect });
     expect(wrapper.find("img").exists()).toBe(false);
   }
 });

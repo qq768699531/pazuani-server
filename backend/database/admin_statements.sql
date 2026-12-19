@@ -107,8 +107,8 @@ WHERE m.user_id = ? ORDER BY m.received_at DESC, m.uid DESC LIMIT 100
 UPDATE skills SET name = ?, description = ? WHERE id = ?
 -- name: update_special_text
 UPDATE specials SET name = ?, description = ? WHERE id = ?
--- name: insert_special_copy
-INSERT INTO specials (id, name, description, effect_id) VALUES (?, ?, ?, ?)
+-- name: delete_special_effect
+DELETE FROM special_effects WHERE id=?
 -- name: skill_references
 SELECT EXISTS(SELECT 1 FROM character_parameters
 WHERE special_id = ? OR skill_1 = ? OR skill_2 = ? OR skill_3 = ? OR skill_4 = ?
