@@ -45,3 +45,27 @@ it("keeps separate raid art, protects drafts and reports concurrent edits", asyn
   expect(admin.unsavedPrompt.value).toBe("");
   wrapper.unmount();
 });
+
+it("jumps pages and opens linked records by definition ID instead of model ID", async () => {
+  const admin = createAdmin();
+  const row = {id: 500, images: ["portrait"], characters: [{id: 30, name: "武将", playable: true}],
+    links: [{kind: "monsters", id: 90, name: "妖魔", usage: "战斗模型"}]};
+  admin.request = vi.fn(async path => ({revision: "v", total: 13, page_size: 12,
+    page: path.endsWith("page=2") ? 2 : 1, items: [row]}));
+  const wrapper = mount(Atlas, {props: {kind: "models"}, global: {provide: {admin}}});
+  await flushPromises();
+  await wrapper.get("#models-page-input").setValue("2");
+  await wrapper.get(".page-jump").trigger("submit");
+  await flushPromises();
+  expect(wrapper.text()).toContain("第 2 / 2 页");
+  for (const button of wrapper.findAll(".btn-link")) await button.trigger("click");
+  expect(wrapper.emitted("open")).toEqual([["monsters", 90], ["characters", 30]]);
+  vi.stubGlobal("confirm", () => true);
+  admin.post = vi.fn(async () => ({revision: "w"}));
+  await wrapper.findAll("button").find(b => b.text() === "转入妖魔图鉴").trigger("click");
+  await flushPromises();
+  expect(admin.post).toHaveBeenCalledWith("/admin/api/atlas", {operation: "transfer",
+    expected: "v", item: {characters: [{id: 30, model_id: 500}]}});
+  expect(wrapper.emitted("open").at(-1)).toEqual(["monsters", 30]);
+  wrapper.unmount();
+});

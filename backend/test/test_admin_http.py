@@ -125,6 +125,28 @@ class AdminHttpTests(unittest.TestCase):
         self.assertEqual(gacha.pool_ids(self.server.character_catalog), [1])
         post("delete", dict(id=90), rev)
         self.assertEqual(get("kind=monsters")["total"], 0)
+        origin = "http://192.168.1.2:53184"
+        self.assertEqual(self.request("POST", "/admin/api/bundle-editor", b"{}", origin=origin)[0], 404)
+        def create(model_id, expected):
+            item = dict(id=99990, name="新增", model_id=model_id, star_id=2, collection_no=99990, attribute=2)
+            status, raw, _ = self.request("POST", "/admin/api/character-create", json.dumps(item).encode(), origin=origin)
+            self.assertEqual(status, expected, raw)
+
+        create(2, 400)
+        create(1, 200)
+        create(1, 400)
+        focused = json.loads(self.request("GET", "/admin/api/characters?focus=99990")[1])
+        self.assertIn(99990, [c["id"] for c in focused["characters"]])
+        rev = get("kind=models")["revision"]
+        target = dict(id=2, model_id=2)
+        post("transfer", dict(characters=[target, dict(id=99990, model_id=2)]), rev, 400)
+        post("transfer", dict(characters=[target]), rev)
+        converted = get("kind=monsters&focus=2")["items"][0]
+        self.assertEqual((converted["id"], converted["template_id"], converted["enabled"]), (2, 2, False))
+        linked = get("kind=models&search=2")["items"][0]
+        self.assertTrue(linked["characters"][0]["archived"])
+        self.assertEqual(linked["links"][0]["kind"], "monsters")
+        self.assertFalse(self.server.raid_monsters)
         self.assertIn(2, self.server.character_catalog)
 
     def test_item_master_override_and_fallback(self):

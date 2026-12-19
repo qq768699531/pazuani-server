@@ -38,9 +38,18 @@ def excluded(server):
     return [key for key, row in server.character_catalog.items() if row.get("resource_only")]
 
 
+def focus_page(ids, raw, size):
+    if not raw.isascii() or not raw.isdigit() or len(raw) > 10:
+        raise ValueError("无效的关联编号")
+    try:
+        return ids.index(int(raw)) // size + 1
+    except ValueError:
+        raise LookupError("关联记录已不存在") from None
+
+
 def view(server, query):
-    args = parse_qs(query, keep_blank_values=True, strict_parsing=True, max_num_fields=4)
-    if not args.keys() <= {"kind", "search", "filter", "page"} or any(len(v) != 1 for v in args.values()):
+    args = parse_qs(query, keep_blank_values=True, strict_parsing=True, max_num_fields=5)
+    if not args.keys() <= {"kind", "search", "filter", "page", "focus"} or any(len(v) != 1 for v in args.values()):
         raise ValueError("invalid atlas query")
     kind = args.get("kind", [""])[0]
     term = args.get("search", [""])[0].strip().casefold()
@@ -64,16 +73,19 @@ def view(server, query):
             by_model[row["model_id"]].append(dict(id=key, name=row["name"], archived=key in archived,
                                                    playable=not row.get("resource_only", False)))
             if row.get("awake_model_id"):
-                links[row["awake_model_id"]].append("觉醒 #" + str(key))
+                links[row["awake_model_id"]].append(dict(kind="characters", id=key, name=row["name"],
+                                                         usage="觉醒模型", playable=not row.get("resource_only")))
         for monster in state["monsters"]:
-            for model in {monster["model_id"], monster["battle_model_id"]}:
-                links[model].append(f'妖魔 #{monster["id"]} {monster["name"]}')
+            display, battle = monster["model_id"], monster["battle_model_id"]
+            for model in sorted({display, battle}):
+                usage = "展示和战斗" if display == battle else ("展示模型" if model == display else "战斗模型")
+                links[model].append(dict(kind="monsters", id=monster["id"], name=monster["name"], usage=usage))
         for key in sorted(artwork.keys() | by_model.keys() | links.keys()):
             parts = artwork.get(key, set())
             characters = by_model.get(key, [])
             refs = links.get(key, [])
-            if term and term not in str(key) and not any(term in c["name"].casefold() for c in characters) and not any(
-                    term in name.casefold() for name in refs):
+            if term and term not in str(key) and not any(term in c["name"].casefold() or term == str(c["id"]) for c in characters) and not any(
+                    term in ref["name"].casefold() or term == str(ref["id"]) for ref in refs):
                 continue
             linked = bool(refs or any(c["playable"] for c in characters))
             tags = {"all", "linked" if linked else "pending"}
@@ -87,14 +99,31 @@ def view(server, query):
                 rows.append(dict(id=key, images=sorted(parts), characters=characters, links=refs, pending=not linked))
     else:
         raise ValueError("invalid atlas kind")
+    if "focus" in args:
+        page = focus_page([row["id"] for row in rows], args["focus"][0], 12)
     start = (page - 1) * 12
-    return dict(items=rows[start:start+12], total=len(rows), page_size=12, revision=state["revision"])
+    return dict(items=rows[start:start+12], total=len(rows), page=page, page_size=12, revision=state["revision"])
 
 
 def save(server, payload):
     if set(payload) != {"operation", "item", "expected"} or not isinstance(payload["item"], dict):
         raise ValueError("invalid atlas request")
     op, item = payload["operation"], payload["item"]
+    if op == "transfer":
+        rows = item.get("characters")
+        if set(item) != {"characters"} or not isinstance(rows, list) or not rows:
+            raise ValueError("请选择要转入的武将")
+        artwork = images(server)
+        models = {}
+        for row in rows:
+            if (not isinstance(row, dict) or set(row) != {"id", "model_id"}
+                    or any(type(v) is not int or not 0 < v < 2**31 for v in row.values())
+                    or row["id"] in models or "portrait" not in artwork.get(row["model_id"], ())):
+                raise ValueError("武将编号重复或立绘不可用")
+            models[row["id"]] = row["model_id"]
+        state = atlas.save(server.db, op, models, payload["expected"])
+        publish(server, server.character_catalog, state)
+        return {"revision": state["revision"], "transferred": len(models)}
     if op in ("create", "update"):
         fields = {"id", "name", "template_id", "model_id", "battle_model_id", "attribute",
                   "hp", "attack", "defense", "money", "enabled"}

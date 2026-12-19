@@ -223,3 +223,6 @@ DELETE FROM resource_only_characters WHERE id=?
 SELECT model_id FROM characters WHERE id=?
 -- name: atlas_begin_write
 BEGIN IMMEDIATE
+-- name: atlas_transfer_source
+SELECT c.name, c.model_id, p.em_attribute, p.em_hpmini, p.em_atmini, p.em_def, p.em_money
+FROM characters c JOIN character_parameters p ON p.id=c.id WHERE c.id=?

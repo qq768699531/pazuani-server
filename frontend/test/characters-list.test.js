@@ -206,3 +206,28 @@ it("shows loading while a jump is pending, ignores duplicate submits, and keeps 
   expect(wrapper.find("#character-page-input").element.value).toBe("2");
   wrapper.unmount();
 });
+
+it("creates a standalone definition from the list header and focuses its page", async () => {
+  const admin = createAdmin();
+  admin.request = vi.fn(async path => path.endsWith("/stars")
+    ? {stars: [{star_id: 0, star_level: 1}]}
+    : {characters: [], total: 11, page_size: 10, page: path.includes("focus=") ? 2 : 1});
+  admin.post = vi.fn(async () => ({id: 99}));
+  const wrapper = mount(Characters, {global: {provide: {admin}, stubs: {CharacterEditor: true}}});
+  await flushPromises();
+  await wrapper.get(".list-panel .btn-primary").trigger("click");
+  await flushPromises();
+  const form = wrapper.get('section[aria-label="新增武将"] form');
+  const numbers = form.findAll('input[type="number"]');
+  for (const [i, n] of [99, 101, 7].entries()) await numbers[i].setValue(String(n));
+  await form.get("input[maxlength]").setValue("新武将");
+  expect(admin.unsavedPrompt.value).toBeTruthy();
+  await form.trigger("submit");
+  await flushPromises();
+  expect(admin.post).toHaveBeenCalledWith("/admin/api/character-create",
+    {id: 99, collection_no: 101, model_id: 7, name: "新武将", attribute: 0, star_id: 0});
+  expect(admin.request.mock.calls.at(-1)[0]).toContain("focus=99");
+  expect(wrapper.text()).toContain("第 2 / 2 页");
+  expect(admin.unsavedPrompt.value).toBe("");
+  wrapper.unmount();
+});

@@ -1,31 +1,26 @@
 <script setup>
+import AtlasLayout from "../shared/AtlasLayout.vue";
+import AtlasHeader from "../shared/AtlasHeader.vue";
+import Pagination from "../shared/Pagination.vue";
+import NewCharacter from "./NewCharacter.vue";
 import { api } from "./api.js";
 import { computed, inject, onMounted, ref } from "vue";
 import CharacterEditor from "./CharacterEditor.vue";
 import CharacterCard from "./CharacterCard.vue";
 import { attributeName } from "./attributes.js";
 
+const props = defineProps({focus: Number});
+const creating = ref(false), pagination = ref(null);
 const DEFAULT_PAGE_SIZE = 10;
 const admin = inject("admin"), page = ref(1), search = ref(""), activeSearch = ref("");
 const list = ref({characters: [], total: 0, page_size: DEFAULT_PAGE_SIZE});
 const listLoading = ref(false), listError = ref("");
-const pageInput = ref(""), jumpMessage = ref(""), jumpError = ref(false), jumpTone = ref("body-secondary");
 let listRequest = 0, pendingQuery = null, failedQuery = null;
 const id = ref(null);
 
 const pageSize = computed(() => list.value.page_size || DEFAULT_PAGE_SIZE);
 const totalPages = computed(() => Math.max(1, Math.ceil(list.value.total / pageSize.value)));
 
-function setJumpMessage(text, tone = "danger") {
-  jumpMessage.value = text;
-  jumpTone.value = tone;
-  jumpError.value = tone === "danger";
-}
-function clearJumpMessage() {
-  jumpMessage.value = "";
-  jumpTone.value = "body-secondary";
-  jumpError.value = false;
-}
 async function loadList(target) {
   const requestedPage = target?.page ?? pendingQuery?.page ?? page.value;
   const requestedSearch = target?.search ?? pendingQuery?.search ?? activeSearch.value;
@@ -36,7 +31,8 @@ async function loadList(target) {
   listError.value = "";
   try {
     for (;;) {
-      const result = await admin.request(`${api.characters}?search=${encodeURIComponent(requestedSearch)}&page=${currentPage}`);
+      const focus = target?.focus != null ? `&focus=${target.focus}` : "";
+      const result = await admin.request(`${api.characters}?search=${encodeURIComponent(requestedSearch)}&page=${currentPage}${focus}`);
       if (requestId !== listRequest) return;
       const size = Number(result.page_size) > 0 ? Number(result.page_size) : DEFAULT_PAGE_SIZE;
       const total = Number(result.total) > 0 ? Number(result.total) : 0;
@@ -48,6 +44,8 @@ async function loadList(target) {
           continue;
         }
       }
+      currentPage = result.page ?? currentPage;
+      if (target?.focus != null) id.value = target.focus;
       page.value = currentPage;
       activeSearch.value = requestedSearch;
       list.value = {...result, total, page: currentPage, page_size: size};
@@ -59,7 +57,7 @@ async function loadList(target) {
   } catch (error) {
     if (requestId === listRequest) {
       pendingQuery = null;
-      failedQuery = {page: currentPage, search: requestedSearch};
+      failedQuery = {page: currentPage, search: requestedSearch, focus: target?.focus};
       listLoading.value = false;
       listError.value = error.message;
       throw error;
@@ -68,56 +66,14 @@ async function loadList(target) {
 }
 function submitSearch() {
   if (listLoading.value) return;
-  clearJumpMessage();
-  pageInput.value = "";
+  pagination.value?.reset();
   return admin.navigate(() => loadList({page: 1, search: search.value}));
 }
 function clearSearch() {
   if (listLoading.value) return;
   search.value = "";
-  clearJumpMessage();
-  pageInput.value = "";
+  pagination.value?.reset();
   return admin.navigate(() => loadList({page: 1, search: ""}));
-}
-function goToPage(target) {
-  if (listLoading.value) return;
-  const next = Math.max(1, Math.min(totalPages.value, target));
-  if (next === page.value) return;
-  clearJumpMessage();
-  pageInput.value = "";
-  return admin.navigate(() => loadList({page: next}));
-}
-function jumpToPage() {
-  if (listLoading.value) return;
-  const raw = String(pageInput.value).trim();
-  if (!raw) { setJumpMessage("请输入要跳转的页码"); return; }
-  if (!/^\d+$/.test(raw) || Number(raw) < 1) { setJumpMessage("页码必须是正整数"); return; }
-  if (!Number.isSafeInteger(Number(raw)) || Number(raw) > totalPages.value) {
-    setJumpMessage(`页码超出范围，请输入 1–${totalPages.value} 之间的页码`);
-    return;
-  }
-  const target = Number(raw);
-  if (target === page.value) {
-    setJumpMessage(`当前已在第 ${target} 页`, "body-secondary");
-    return;
-  }
-  clearJumpMessage();
-  return admin.navigate(async () => {
-    if (listLoading.value) return;
-    if (target > totalPages.value) {
-      setJumpMessage(`页码超出范围，请输入 1–${totalPages.value} 之间的页码`);
-      return;
-    }
-    if (target === page.value) {
-      setJumpMessage(`当前已在第 ${target} 页`, "body-secondary");
-      return;
-    }
-    await loadList({page: target});
-    if (page.value === target) {
-      pageInput.value = "";
-      setJumpMessage(`已跳转到第 ${target} 页`, "success");
-    }
-  });
 }
 function retryList() {
   if (listLoading.value) return;
@@ -125,9 +81,15 @@ function retryList() {
   return admin.navigate(() => loadList(target));
 }
 function openCharacter(characterId) {
-  return admin.navigate(() => { id.value = characterId; });
+  return admin.navigate(() => { creating.value = false; id.value = characterId; });
 }
-onMounted(() => { loadList().catch(error => { admin.status.value = error.message; }); });
+async function created(identifier) {
+  creating.value = false;
+  search.value = "";
+  id.value = identifier;
+  await loadList({focus: identifier, search: "", page: 1}).catch(error => { admin.status.value = error.message; });
+}
+onMounted(() => { loadList({focus: props.focus}).catch(error => { admin.status.value = error.message; }); });
 function saved() {
   void loadList().catch(error => { admin.status.value = error.message; });
 }
@@ -138,12 +100,10 @@ function deleted(characterId) {
 </script>
 
 <template>
-  <div class="layout character-workspace">
-    <section class="character-list-panel list-panel" aria-labelledby="character-list-title" :aria-busy="listLoading">
-      <div class="d-flex align-items-center gap-2 mb-3">
-        <h2 id="character-list-title" class="mb-0">武将图鉴</h2>
-        <span class="badge text-bg-secondary" aria-live="polite"><span class="visually-hidden">共 </span>{{ list.total }}<span class="visually-hidden"> 个武将</span></span>
-      </div>
+  <AtlasLayout label="武将图鉴" list-class="character-list-panel" :page="page" :selection="id" :busy="listLoading">
+    <template #list>
+      <AtlasHeader title="武将图鉴" heading-id="character-list-title" unit="武将" :total="list.total"
+        add="新增武将" :disabled="listLoading || creating" @create="admin.navigate(() => creating = true)" />
       <form class="input-group mb-3" role="search" @submit.prevent="submitSearch">
         <input id="character-search" v-model="search" type="search" class="form-control" maxlength="100"
           aria-label="查找武将" placeholder="名称或精确武将 ID" :disabled="listLoading">
@@ -178,26 +138,11 @@ function deleted(characterId) {
         </table>
       </div>
 
-      <div v-if="list.total > 0" class="paging" aria-label="武将列表分页">
-        <div class="btn-group btn-group-sm" role="group" aria-label="分页操作">
-          <button class="btn btn-outline-secondary" type="button" :disabled="listLoading || page <= 1" @click="goToPage(1)">首页</button>
-          <button class="btn btn-outline-secondary" type="button" :disabled="listLoading || page <= 1" @click="goToPage(page - 1)">上一页</button>
-          <button class="btn btn-outline-secondary" type="button" :disabled="listLoading || page >= totalPages" @click="goToPage(page + 1)">下一页</button>
-          <button class="btn btn-outline-secondary" type="button" :disabled="listLoading || page >= totalPages" @click="goToPage(totalPages)">末页</button>
-        </div>
-        <span class="small text-secondary">第 {{ page }} / {{ totalPages }} 页</span>
-        <form class="page-jump" aria-label="跳转页码" @submit.prevent="jumpToPage">
-          <input id="character-page-input" v-model="pageInput" class="form-control form-control-sm" inputmode="numeric"
-            aria-label="页码" autocomplete="off" placeholder="页码" :aria-invalid="jumpError"
-            aria-describedby="character-page-feedback" :disabled="listLoading" @input="clearJumpMessage">
-          <button class="btn btn-sm btn-outline-primary" type="submit" :disabled="listLoading" @click.prevent="jumpToPage">跳转</button>
-        </form>
-      </div>
-      <p v-if="list.total > 0" id="character-page-feedback" class="small mt-1 mb-0" :class="`text-${jumpTone}`"
-        :role="jumpError ? 'alert' : 'status'" aria-live="polite">{{ jumpMessage }}</p>
-
-    </section>
-    <CharacterEditor v-if="id !== null" :key="id" :id="id" @saved="saved" @deleted="deleted" />
+      <Pagination v-if="list.total" ref="pagination" prefix="character" label="武将" :page="page"
+        :pages="totalPages" :busy="listLoading" :load="number => loadList({page: number})" />
+    </template>
+    <NewCharacter v-if="creating" @cancel="creating = false" @created="created" />
+    <CharacterEditor v-else-if="id !== null" :key="id" :id="id" @saved="saved" @deleted="deleted" />
     <section v-else aria-label="武将详情"><p class="text-body-secondary text-center py-5">请选择左侧武将</p></section>
-  </div>
+  </AtlasLayout>
 </template>

@@ -12,7 +12,7 @@ _MEMORY_LIMIT = 512 * 1024 * 1024
 _MAX_IMAGE = 4096 * 4096
 _MAX_PNG = 4 * 1024 * 1024
 _MAX_INPUT = 16 * 1024 * 1024 + 29
-_MAX_FRAME = _MAX_INPUT + 6 * 1024 * 1024 + 4
+_MAX_FRAME = _MAX_INPUT + 65538
 _np = None
 
 
@@ -139,8 +139,6 @@ def _prewarm():
             converter.get_astc_context(block)
         except Exception:
             continue
-    import importlib
-    importlib.import_module("admin.bundle_editor")
 
 
 def _decode(data, expected_name):
@@ -214,11 +212,6 @@ def _resident_main():
                     if opcode == 0:
                         expected_name = frame[3:3 + name_length].decode("utf-8")
                         result = _decode(frame[3 + name_length:], expected_name)
-                    elif opcode == 1:
-                        if name_length:
-                            return 2
-                        from admin.bundle_api import process
-                        result = process(frame[3:])
                     else:
                         return 2
                 except (Exception, MemoryError):
@@ -241,8 +234,7 @@ def main():
             for name in ("OPENBLAS_NUM_THREADS", "OMP_NUM_THREADS", "MKL_NUM_THREADS", "NUMEXPR_NUM_THREADS"):
                 os.environ[name] = "1"
             return _resident_main()
-        editing = sys.argv[1:] == ["--bundle-editor"]
-        limit = _MAX_INPUT + 6 * 1024 * 1024 + 4 if editing else _MAX_INPUT
+        limit = _MAX_INPUT
         data = sys.stdin.buffer.read(limit + 1)
         if len(data) > limit or len(sys.argv) != 2:
             return 2
@@ -253,13 +245,7 @@ def main():
         try:
             with open(os.devnull, "wb") as null:
                 os.dup2(null.fileno(), 1)
-                if editing:
-                    from pathlib import Path
-                    sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-                    from admin.bundle_api import process
-                    result = process(data)
-                else:
-                    result = _decode(data, sys.argv[1])
+                result = _decode(data, sys.argv[1])
         finally:
             sys.stdout.flush()
             os.dup2(saved, 1)

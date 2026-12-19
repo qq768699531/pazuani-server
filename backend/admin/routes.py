@@ -12,7 +12,7 @@ from urllib.parse import parse_qs, urlsplit
 from database import admin_definitions as admin_database
 from . import preview as admin_preview
 from . import atlas, resources
-from . import bundle_api, friends
+from . import friends
 from database import admin_items as items
 from database import admin_player as player_database
 from database import admin_inventory as inventory_database
@@ -165,12 +165,20 @@ class AdminHandler:
                 return
             if parsed.path == "/admin/api/characters":
                 query = parse_qs(parsed.query, keep_blank_values=True, strict_parsing=True)
-                if (set(query) - {"search", "page"} or any(len(values) != 1 for values in query.values())
+                if (set(query) - {"search", "page", "focus"} or any(len(values) != 1 for values in query.values())
                         or not re.fullmatch(r"[0-9]{1,10}", query.get("page", ["1"])[0])):
                     raise ValueError("invalid query")
-                self.respond(200, admin_database.list_characters(
-                    self.server.db, query.get("search", [""])[0], int(query.get("page", ["1"])[0]),
-                    atlas.excluded(self.server)))
+                page = int(query.get("page", ["1"])[0])
+                search = query.get("search", [""])[0]
+                with self.server.admin_lock:
+                    excluded = atlas.excluded(self.server)
+                    if "focus" in query:
+                        if search:
+                            raise ValueError("定位武将时不能同时搜索")
+                        ids = sorted(self.server.character_catalog.keys() - set(excluded))
+                        page = atlas.focus_page(ids, query["focus"][0], admin_database.CHARACTER_PAGE_SIZE)
+                    result = admin_database.list_characters(self.server.db, search, page, excluded)
+                self.respond(200, result)
                 return
             if parsed.path == "/admin/api/items":
                 if parsed.query:
@@ -314,8 +322,7 @@ class AdminHandler:
             self.respond(403, {"error": "administration origin or host not allowed"})
             return
         try:
-            editing = self.path == "/admin/api/bundle-editor"
-            if not editing and self.path not in {"/admin/api/atlas", "/admin/api/characters", "/admin/api/player",
+            if self.path not in {"/admin/api/atlas", "/admin/api/characters", "/admin/api/player",
                                  "/admin/api/items", "/admin/api/friends",
                                  *_ABILITY_ROUTES, "/admin/api/mail",
                                  "/admin/api/mail-draft", "/admin/api/player-section",
@@ -324,13 +331,13 @@ class AdminHandler:
                                  "/admin/api/player-formation", "/admin/api/player-tutorial",
                                  "/admin/api/character-statistics", "/admin/api/character-initial-values",
                                  "/admin/api/skill-presets",
-                                 "/admin/api/character-copy", "/admin/api/character-delete"}:
+                                 "/admin/api/character-copy", "/admin/api/character-delete", "/admin/api/character-create"}:
                 raise LookupError("administration route not found")
             limit = 2**21 if self.path == "/admin/api/gacha-pools" else _MAX_BODY
             lengths, types = self.headers.get_all("Content-Length", []), self.headers.get_all("Content-Type", [])
             if (self.headers.get_all("Transfer-Encoding") or len(lengths) != 1
                     or not re.fullmatch(r"[0-9]{1,7}", lengths[0])
-                    or int(lengths[0]) > (bundle_api.MAX_BODY if editing else limit)
+                    or int(lengths[0]) > limit
                     or len(types) != 1 or types[0].strip().lower() != "application/json"):
                 raise ValueError("expected bounded application/json request")
             data = self.rfile.read(int(lengths[0]))
@@ -346,13 +353,7 @@ class AdminHandler:
             kind, action = _ABILITY_ROUTES.get(self.path, (None, None))
             if kind and payload.get("kind") != kind:
                 raise ValueError("record type does not match route")
-            if editing:
-                with self.server.preview_lock:
-                    result = bundle_api.handle(self.server.preview_catalog, self.server.preview_metadata, payload, data)
-                if isinstance(result, bytes):
-                    self._admin_send(result, "application/octet-stream")
-                    return
-            elif self.path == "/admin/api/items" and set(payload) == {"item_id", "values", "expected"}:
+            if self.path == "/admin/api/items" and set(payload) == {"item_id", "values", "expected"}:
                 result = items.save(self.server.db, **payload)
             elif self.path == "/admin/api/friends" and set(payload) == {"user_id", "target", "action", "expected"}:
                 result = friends.change(self.server.db, **payload)
@@ -386,6 +387,12 @@ class AdminHandler:
                     catalog, result = admin_database.update_character_initial_values(
                         self.server.db, payload["id"], payload["changes"], payload["expected"])
                     atlas.publish(self.server, catalog)
+            elif self.path == "/admin/api/character-create":
+                with self.server.admin_lock:
+                    catalog = admin_database.create_character(
+                        self.server.db, payload, getattr(self.server.resource_catalog, "complete_models", None))
+                    atlas.publish(self.server, catalog)
+                result = {"id": payload["id"]}
             elif self.path == "/admin/api/character-copy" and set(payload) == {"id", "source_id", "collection_no", "expected"}:
                 with self.server.admin_lock:
                     catalog = admin_database.copy_character(

@@ -16,6 +16,25 @@ from admin import preview_worker
 from resource_catalog import ResourceCatalog
 
 
+def fixture(kind):
+    # Minimal uncompressed UnityFS with one v17 serialized file, no type tree.
+    pack = struct.pack
+    obj = pack("<I4s", 4, b"demo")
+    if kind == 49:
+        obj += pack("<I4s", 4, b"test")
+    else:
+        obj += pack("<12i", 0, 0, 1, 1, 4, 4, 1, 1, 0, 1, 2, 0)
+        obj += pack("<8i", 1, 0, 0, 0, 0, 0, 1, 4) + bytes(16)
+    meta = b"2018.4.0f1\0" + pack("<i?ii?h16xi", 13, False, 1, kind, False, -1, 1)
+    meta += bytes(-len(meta) % 4) + pack("<qIIiiiB", 2**54 + 1, 0, len(obj), 0, 0, 0, 0)
+    file = pack(">4I4x", len(meta), 128 + len(obj), 17, 128) + meta
+    file = file.ljust(128, b"\0") + obj
+    info = pack(">16xIIIHIqqI", 1, len(file), len(file), 0, 1, 0, len(file), 4) + b"CAB-demo\0"
+    header = b"UnityFS\0" + pack(">I", 6) + b"5.x.x\x002018.4.0f1\0"
+    return header + pack(">QIII", len(header) + 20 + len(info) + len(file), len(info),
+                         len(info), 64) + info + file
+
+
 class PreviewTests(unittest.TestCase):
     def setUp(self):
         admin_preview._clear_caches()
@@ -403,7 +422,6 @@ class PreviewTests(unittest.TestCase):
                     self.assertEqual(decoded.tobytes(), image.tobytes())
 
     def test_resident_worker_decodes_synthetic_bundle(self):
-        from .test_bundle_api import fixture
 
         admin_preview.prewarm()
         png = admin_preview._run_decoder(fixture(28), "demo")

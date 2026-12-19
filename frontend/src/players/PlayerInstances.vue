@@ -1,4 +1,5 @@
 <script setup>
+import Pagination from "../shared/Pagination.vue";
 import { api } from "./api.js";
 import { inject, onMounted, ref } from "vue";
 import InstanceRecord from "./InstanceRecord.vue";
@@ -6,8 +7,9 @@ import { discardAndReload } from "../context.js";
 const props = defineProps({userId: String});
 const admin = inject("admin"), page = ref(1), data = ref(null);
 const key = row => `${row.char_id}:${row.serial_no}`;
-async function load() {
-  data.value = await admin.request(`${api.playerInstances}?id=${encodeURIComponent(props.userId)}&page=${page.value}`);
+async function load(target = page.value) {
+  data.value = await admin.request(`${api.playerInstances}?id=${encodeURIComponent(props.userId)}&page=${target}`);
+  page.value = target;
 }
 onMounted(() => load().catch(error => { admin.status.value = error.message; }));
 function saved(record) {
@@ -30,11 +32,8 @@ function reload() {
       <div v-for="record in data.instances" :key="key(record)">
         <InstanceRecord :record="record" :user-id="userId" @saved="saved" />
       </div>
-      <div class="paging">
-        <button class="btn btn-outline-primary btn-sm" type="button" :disabled="page <= 1" @click="admin.navigate(() => { page--; return load(); })">上一页实例</button>
-        <span>{{ page }}</span>
-        <button class="btn btn-outline-primary btn-sm" type="button" :disabled="page * data.page_size >= data.total" @click="admin.navigate(() => { page++; return load(); })">下一页实例</button>
-      </div>
+      <Pagination v-if="data.total > data.page_size" prefix="PlayerInstances" label="实例" :page="page"
+        :pages="Math.ceil(data.total / data.page_size)" :load="load" />
     </div>
   </fieldset>
 </template>

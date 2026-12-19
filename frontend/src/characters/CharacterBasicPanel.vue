@@ -4,6 +4,7 @@ import references from "./famitsu.json";
 import AttributeIcon from "./AttributeIcon.vue";
 
 const props = defineProps({
+  creating: Boolean,
   form: { type: Object, required: true },
   data: { type: Object, required: true },
   attributes: { type: Array, required: true },
@@ -18,7 +19,10 @@ const reference = computed(() => references[props.data.model_id]);
     <label class="col-12 col-md-6">图鉴 ID
       <input v-model="form.collection_no" class="form-control" type="number" min="0" max="2147483647" required @input="emit('stage')">
     </label>
-    <div class="col-12 col-md-6 d-flex align-items-end">
+    <label v-if="creating" class="col-12 col-md-6">模型 ID
+      <input v-model="form.model_id" class="form-control" type="number" min="1" max="2147483647" required>
+    </label>
+    <div v-else class="col-12 col-md-6 d-flex align-items-end">
       <div class="form-check mb-2">
         <input id="collection-visible" v-model="form.collection_visible" class="form-check-input" type="checkbox" @change="emit('stage')">
         <label class="form-check-label" for="collection-visible">显示在图鉴中</label>

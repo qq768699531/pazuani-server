@@ -1,9 +1,13 @@
 <script setup>
-import { computed, inject, onMounted, onUnmounted, ref, watch } from "vue";
+import AtlasLayout from "../shared/AtlasLayout.vue";
+import { computed, inject, onMounted, ref } from "vue";
+import { useDraftPrompt } from "../shared/useDraftPrompt.js";
+import AtlasHeader from "../shared/AtlasHeader.vue";
+import Pagination from "../shared/Pagination.vue";
 import PreviewImage from "./PreviewImage.vue";
 
 const props = defineProps({kind: {type: String, required: true}, seed: Object});
-const emit = defineEmits(["create"]);
+const emit = defineEmits(["create", "open"]);
 const admin = inject("admin");
 const monsters = props.kind === "monsters";
 const endpoint = "/admin/api/atlas";
@@ -19,11 +23,7 @@ const numbers = [
   ["hp", "生命", 1], ["attack", "攻击", 0], ["defense", "防御", 0], ["money", "胜利金币", 0],
 ];
 const image = (id, part = "portrait") => `/admin/api/resources/model/${id}/${part}`;
-watch(dirty, value => {
-  if (value) admin.unsavedPrompt.value = prompt;
-  else if (admin.unsavedPrompt.value === prompt) admin.unsavedPrompt.value = "";
-});
-onUnmounted(() => { if (admin.unsavedPrompt.value === prompt) admin.unsavedPrompt.value = ""; });
+useDraftPrompt(dirty, prompt);
 
 function select(row) {
   if (!monsters) { model.value = row; return; }
@@ -44,11 +44,12 @@ async function load(target = 1, term = applied.value, mode = filter.value, focus
   error.value = "";
   try {
     const query = new URLSearchParams({kind: props.kind, search: term, filter: mode, page: target});
+    if (focus != null && !term && monsters) query.set("focus", focus);
     const data = await admin.request(`${endpoint}?${query}`);
     if (target > 1 && !data.items.length) return await load(1, term, mode, focus);
     result.value = data;
     filter.value = mode;
-    page.value = target;
+    page.value = data.page ?? target;
     applied.value = term;
     select(data.items.find(row => row.id === focus) || data.items[0] || null);
   } catch (reason) { error.value = reason.message; }
@@ -66,8 +67,10 @@ async function save(operation, item) {
     result.value.revision = saved.revision;
     original.value = JSON.stringify(draft.value);
     admin.status.value = "已保存";
-    if (operation === "create" || operation === "update") {
-      search.value = String(item.id);
+    if (operation === "transfer") {
+      queueMicrotask(() => emit("open", "monsters", item.characters[0].id));
+    } else if (operation === "create" || operation === "update") {
+      search.value = "";
       await load(1, search.value, "all", item.id);
     } else {
       if (operation === "delete") search.value = "";
@@ -76,21 +79,29 @@ async function save(operation, item) {
   } catch (reason) { error.value = reason.message; }
   finally { admin.definitionBusy.value = busy.value = false; }
 }
+const associations = computed(() => {
+  if (!model.value) return [];
+  const entries = model.value.characters.map(row => ({
+    ...row, kind: "characters", usage: row.playable ? "基础模型" : "保留定义", base: true,
+  }));
+  return [...model.value.links, ...entries];
+});
+function transfer(row) {
+  if (confirm(`将 #${row.id} ${row.name} 转入妖魔图鉴？新妖魔默认停用，原武将退出公开图鉴和后续抽取，已有库存不变。`))
+    return save("transfer", {characters: [{id: row.id, model_id: model.value.id}]});
+}
 onMounted(async () => {
-  await load();
-  if (props.seed && monsters && result.value.revision) create(props.seed);
+  await load(1, "", "all", props.seed?.focus);
+  if (props.seed?.id && monsters && result.value.revision) create(props.seed);
 });
 </script>
 
 <template>
-  <div class="layout character-workspace">
-    <section class="list-panel" :aria-busy="busy">
-      <div class="d-flex align-items-center gap-2 mb-3">
-        <h2 class="mb-0">{{ monsters ? "妖魔图鉴" : "模型资源库" }}</h2>
-        <span class="badge text-bg-secondary">{{ result.total }}</span>
-        <button v-if="monsters" class="btn btn-sm btn-primary ms-auto" :disabled="busy || !result.revision"
-          @click="navigate(() => create())">新增妖魔</button>
-      </div>
+  <AtlasLayout :label="monsters ? '妖魔图鉴' : '模型资源库'" :page="page" :busy="busy" :selection="draft?.id ?? model?.id">
+    <template #list>
+      <AtlasHeader :title="monsters ? '妖魔图鉴' : '模型资源库'" :unit="monsters ? '妖魔' : '模型'"
+        :total="result.total" :add="monsters ? '新增妖魔' : ''" :disabled="busy || !result.revision"
+        @create="navigate(() => create())" />
       <form class="input-group mb-2" @submit.prevent="navigate(() => load(1, search.trim()))">
         <input v-model="search" type="search" class="form-control" maxlength="100" placeholder="名称或编号" aria-label="名称或编号">
         <button class="btn btn-outline-primary" :disabled="busy">搜索</button>
@@ -101,14 +112,14 @@ onMounted(async () => {
         @change="load(1, applied, $event.target.value)">
         <option v-for="(label, key) in labels" :key="key" :value="key">{{ label }}</option>
       </select>
-      <div class="atlas-list">
+      <div class="atlas-list" :key="page">
         <button v-for="row in result.items" :key="row.id" type="button" :disabled="busy"
           class="atlas-entry" :aria-pressed="monsters ? editing && draft?.id === row.id : model?.id === row.id"
           @click="navigate(() => select(row))">
           <PreviewImage v-if="monsters || row.images.length"
             :src="monsters ? image(row.model_id) : image(row.id, row.images.includes('avatar') ? 'avatar' : 'portrait')"
             alt="" compact />
-          <span>#{{ row.id }} {{ row.name || row.links?.[0] || '' }}</span>
+          <span>#{{ row.id }} {{ row.name || row.links?.[0]?.name || row.characters?.[0]?.name || '' }}</span>
           <small v-if="monsters" :class="row.enabled && row.available ? 'text-success' : 'text-secondary'">
             {{ !row.available ? '资源不可用' : row.enabled ? '已启用' : '停用' }}
           </small>
@@ -119,13 +130,9 @@ onMounted(async () => {
           {{ applied ? "没有匹配记录" : monsters ? "暂无妖魔定义" : "没有符合条件的模型" }}
         </p>
       </div>
-      <div class="paging">
-        <button class="btn btn-sm btn-outline-secondary" :disabled="busy || page <= 1" @click="navigate(() => load(page - 1))">上一页</button>
-        <span>{{ page }} / {{ pages }}</span>
-        <button class="btn btn-sm btn-outline-secondary" :disabled="busy || page >= pages" @click="navigate(() => load(page + 1))">下一页</button>
-        <button class="btn btn-sm btn-link ms-auto" :disabled="busy" @click="navigate(() => load(page, applied, filter, draft?.id || model?.id))">重读</button>
-      </div>
-    </section>
+      <Pagination v-if="result.total" :key="applied + ':' + filter" :prefix="kind" :label="monsters ? '妖魔' : '模型'"
+        :page="page" :pages="pages" :busy="busy" :load="number => load(number)" />
+    </template>
     <section :aria-label="monsters ? '妖魔详情' : '模型详情'">
       <p v-if="error" class="alert alert-danger" role="alert">{{ error }}</p>
       <template v-if="model">
@@ -139,14 +146,23 @@ onMounted(async () => {
         <button v-if="model.images.includes('portrait')" class="btn btn-primary btn-sm my-2" :disabled="busy"
           @click="emit('create', {id: model.id, template: model.characters[0]?.id})">用此模型新增妖魔</button>
         <h3>关联记录</h3>
-        <p v-if="!model.links.length && !model.characters.length">暂无关联</p>
-        <p v-for="link in model.links" :key="link">{{ link }}</p>
-        <div v-for="row in model.characters" :key="row.id" class="d-flex flex-wrap align-items-center gap-2 py-2 border-top">
-          <span>{{ row.playable ? '武将' : '保留定义' }} #{{ row.id }} {{ row.name }}</span>
-          <button v-if="model.images.length === 2" class="btn btn-sm btn-outline-secondary ms-auto" :disabled="busy"
-            @click="save(row.archived ? 'restore' : 'archive', {id: row.id, model_id: model.id})">
-            {{ row.archived ? '恢复为武将' : '设为仅资源' }}
+        <p v-if="!associations.length">暂无关联</p>
+        <div v-for="row in associations" :key="row.kind + row.id + row.usage"
+          class="d-flex flex-wrap align-items-center gap-2 py-2 border-top">
+          <span class="badge text-bg-light">{{ row.usage }}</span>
+          <button v-if="row.kind === 'monsters' || row.playable" type="button" class="btn btn-link p-0 text-start"
+            :disabled="busy" @click="emit('open', row.kind, row.id)">
+            {{ row.kind === 'monsters' ? '妖魔' : '武将' }} #{{ row.id }} {{ row.name }} →
           </button>
+          <span v-else class="text-secondary">#{{ row.id }} {{ row.name }}</span>
+          <div v-if="row.base" class="d-flex gap-2 ms-auto">
+            <button v-if="!row.archived && model.images.includes('portrait')" class="btn btn-sm btn-outline-primary"
+              :disabled="busy" @click="transfer(row)">转入妖魔图鉴</button>
+            <button v-if="model.images.length === 2" class="btn btn-sm btn-outline-secondary" :disabled="busy"
+              @click="save(row.archived ? 'restore' : 'archive', {id: row.id, model_id: model.id})">
+              {{ row.archived ? '恢复为武将' : '设为仅资源' }}
+            </button>
+          </div>
         </div>
       </template>
       <form v-else-if="draft" @submit.prevent="save(editing ? 'update' : 'create', draft)">
@@ -190,5 +206,5 @@ onMounted(async () => {
         {{ monsters ? "新增妖魔，或从模型资源库选择立绘。" : "请选择模型" }}
       </p>
     </section>
-  </div>
+  </AtlasLayout>
 </template>

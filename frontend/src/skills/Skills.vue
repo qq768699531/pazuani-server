@@ -1,4 +1,7 @@
 <script setup>
+import AtlasLayout from "../shared/AtlasLayout.vue";
+import AtlasHeader from "../shared/AtlasHeader.vue";
+import Pagination from "../shared/Pagination.vue";
 import { computed, inject, onMounted, ref } from "vue";
 import { libraries } from "./api.js";
 import { api as characterApi } from "../characters/api.js";
@@ -15,7 +18,7 @@ const data = ref({}), records = ref([]), effects = ref(new Map());
 const busy = ref(false), error = ref("");
 const search = ref(""), matches = ref([]), selected = ref(null);
 const list = ref(null), detail = ref(null);
-const pageSize = 10, page = ref(1), jump = ref(1);
+const pageSize = 10, page = ref(1);
 const pages = computed(() => Math.max(1, Math.ceil(matches.value.length / pageSize)));
 const rows = computed(() => matches.value.slice((page.value - 1) * pageSize, page.value * pageSize));
 const effect = computed(() => effects.value.get(selected.value?.id));
@@ -37,16 +40,9 @@ function choose(row) {
   if (detail.value) detail.value.scrollTop = 0;
 }
 function showPage(number, preferred) {
-  page.value = jump.value = Math.min(pages.value, Math.max(1, number));
+  page.value = Math.min(pages.value, Math.max(1, number));
   choose(rows.value.find(row => row.id === preferred) || rows.value[0] || null);
   if (list.value) list.value.scrollTop = 0;
-}
-function go(number) {
-  if (!Number.isInteger(number) || number < 1 || number > pages.value) {
-    jump.value = page.value;
-    return;
-  }
-  admin.navigate(() => showPage(number));
 }
 function filter(value, number = 1, preferred) {
   const term = value.trim().toLowerCase();
@@ -98,14 +94,12 @@ onMounted(load);
 </script>
 
 <template>
-  <div class="layout character-workspace ability-atlas">
-    <section class="list-panel" :aria-label="label + '图鉴'">
-      <div class="d-flex align-items-center gap-2 mb-3">
-        <h2 class="mb-0">{{ label }}图鉴</h2>
-        <span class="badge text-bg-secondary">{{ matches.length }}</span>
+  <AtlasLayout class="ability-atlas" :label="label + '图鉴'" :page="page" :busy="busy" :selection="selected?.id">
+    <template #list>
+      <AtlasHeader :title="label + '图鉴'" :unit="label" :total="matches.length">
         <button v-if="!special && missing.length" class="btn btn-sm btn-outline-primary ms-auto"
           :disabled="busy" @click="changeLibrary(null)">补齐 {{ missing.length }} 种缺失技能</button>
-      </div>
+      </AtlasHeader>
       <div class="input-group mb-3">
         <input type="search" class="form-control" :aria-label="'查找' + label" :value="search" :disabled="busy"
           placeholder="ID、名称、说明或枚举名" @input="searchFor($event.target.value)">
@@ -137,21 +131,9 @@ onMounted(load);
           </tr></tbody>
         </table>
       </div>
-      <div v-if="rows.length" class="paging">
-        <div class="btn-group btn-group-sm">
-          <button class="btn btn-outline-secondary" :disabled="busy || page === 1" @click="go(1)">首页</button>
-          <button class="btn btn-outline-secondary" :disabled="busy || page === 1" @click="go(page - 1)">上一页</button>
-          <button class="btn btn-outline-secondary" :disabled="busy || page === pages" @click="go(page + 1)">下一页</button>
-          <button class="btn btn-outline-secondary" :disabled="busy || page === pages" @click="go(pages)">末页</button>
-        </div>
-        <span class="small text-secondary">第 {{ page }} / {{ pages }} 页</span>
-        <form class="page-jump" aria-label="跳转页码" @submit.prevent="go(jump)">
-          <input v-model.number="jump" class="form-control form-control-sm" aria-label="页码" type="number"
-            min="1" :max="pages" required :disabled="busy">
-          <button class="btn btn-sm btn-outline-primary" :disabled="busy">跳转</button>
-        </form>
-      </div>
-    </section>
+      <Pagination v-if="rows.length" :prefix="kind" :label="label" :page="page" :pages="pages"
+        :busy="busy" :load="showPage" />
+    </template>
     <section ref="detail" :aria-label="label + '详情'">
       <template v-if="selected && !error">
         <div class="d-flex align-items-center gap-3 mb-3">
@@ -174,5 +156,5 @@ onMounted(load);
       </template>
       <p v-else class="text-body-secondary text-center py-5">请选择左侧{{ label }}</p>
     </section>
-  </div>
+  </AtlasLayout>
 </template>

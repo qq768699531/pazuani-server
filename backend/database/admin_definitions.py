@@ -173,6 +173,49 @@ def character_detail(path, character_id):
     }
 
 
+def create_character(path, item, complete_models):
+    keys = {"id", "name", "model_id", "star_id", "collection_no", "attribute"}
+    if (not isinstance(item, dict) or set(item) != keys or any(
+            type(item[k]) is not int or not 0 <= item[k] < 2**31 for k in keys - {"name"})
+            or not item["id"] or item["star_id"] not in definition_database.STAR_LEVELS
+            or item["attribute"] > 4 or not isinstance(item["name"], str)
+            or not item["name"].strip() or len(item["name"]) > 100 or not item["name"].isprintable()):
+        raise ValueError("请检查武将编号、名称、星级和属性")
+    if not complete_models or item["model_id"] not in complete_models:
+        raise ValueError("武将需要完整立绘和头像")
+    with database.core.connect(path) as db, db:
+        db.execute(_STATEMENTS["begin_write"])
+        records, indexes = definition_database.read_connection(db)
+        identifier = item["id"]
+        if any(r["id"] == identifier for r in records[0]):
+            raise ValueError("武将 ID 已存在，包括保留定义")
+        if any(r["collection_no"] == item["collection_no"] for r in records[5]):
+            raise ValueError("图鉴号已存在")
+        # 测试兼容初值。独立构建新定义，不继承其他武将的配招、换装或觉醒。
+        row = dict(id=identifier, name=item["name"].strip(), model_id=item["model_id"],
+                   star_id=item["star_id"], awake_model_id=0)
+        param = dict.fromkeys(definition_fields.CHARACTER, 0)
+        param.update(em_id=identifier, em_name=row["name"], model_id=row["model_id"],
+                     rarity_id=row["star_id"], book_no=item["collection_no"], em_attribute=item["attribute"],
+                     em_race_name="", has_description=False, cost=100, em_maxlv=100, em_cnt=3, atk_num=1,
+                     em_hpmini=100, em_hpmax=100, em_hpnow=100, em_atmini=100, em_atmax=100,
+                     em_remini=100, em_remax=100, em_hprate=1.0, em_atrate=1.0, em_rerate=1.0, em_defrate=1.0)
+        awake = dict.fromkeys(definition_fields.AWAKE, 0)
+        awake["lv_max"] = False
+        skills = skill_definitions.parse(records[2], records[3], indexes)
+        ordinary = next((key for key in sorted(skills) if skills[key]["kind"] == "skill"
+                         and _available_skill(skills[key]["param"]["em_cnattypeid"], indexes)), None)
+        special = next((key for key in sorted(skills) if skills[key]["kind"] == "special"
+                        and skills[key]["param"]["em_geo"] - 1 in indexes["special"]), None)
+        if ordinary is None or special is None:
+            raise ValueError("缺少可用的技能或必杀")
+        skill_ids = dict.fromkeys(character_definitions.SKILLS, ordinary)
+        skill_ids["em_spat"] = special
+        params = dict(id=identifier, param=param, awake_param=awake, skill_ids=skill_ids)
+        entry = dict(id=identifier, collection_no=item["collection_no"], visible=True)
+        return _insert_character(db, records, indexes, row, params, entry)
+
+
 def copy_character(path, identifier, source_id, collection_no, expected):
     if (any(type(value) is not int or not 0 <= value < 2 ** 31
             for value in (identifier, source_id, collection_no)) or not isinstance(expected, str)):
@@ -196,26 +239,31 @@ def copy_character(path, identifier, source_id, collection_no, expected):
             params["id"] = identifier
             params["param"]["em_id"] = identifier
             entry = {**collection, "id": identifier, "collection_no": collection_no}
-            records[0].append(cloned)
-            records[1].append(params)
-            records[5].append(entry)
-            catalog = character_definitions.parse(*records, indexes=indexes)
-            db.execute(_STATEMENTS["insert_character_copy"], (
-                identifier, cloned["name"], cloned["model_id"], cloned["star_id"],
-                cloned["awake_model_id"], collection_no, int(entry["visible"])))
-            db.execute(_STATEMENTS["insert_character_parameter_copy"], (
-                identifier, *definition_fields.values(definition_fields.CHARACTER, params["param"]),
-                *definition_fields.values(definition_fields.AWAKE, params["awake_param"]),
-                *(params["skill_ids"][key] for key in
-                  ("em_spat", "em_cnat", "em_cnat2", "em_cnat3", "em_cnat4"))))
-            if "special_override" in params:
-                override = params["special_override"]
-                db.execute(_STATEMENTS["update_special_override"], (
-                    identifier, *(override.get(key) for key in
-                                  ("em_geo", "em_spattribute", "em_spaticonid", "em_spateffectid"))))
-            if grace is not None:
-                db.execute(_STATEMENTS["update_grace_capability"], (identifier, grace))
-            return catalog
+            return _insert_character(db, records, indexes, cloned, params, entry, grace)
+
+
+def _insert_character(db, records, indexes, cloned, params, entry, grace=None):
+    identifier, collection_no = cloned["id"], entry["collection_no"]
+    records[0].append(cloned)
+    records[1].append(params)
+    records[5].append(entry)
+    catalog = character_definitions.parse(*records, indexes=indexes)
+    db.execute(_STATEMENTS["insert_character_copy"], (
+        identifier, cloned["name"], cloned["model_id"], cloned["star_id"],
+        cloned["awake_model_id"], collection_no, int(entry["visible"])))
+    db.execute(_STATEMENTS["insert_character_parameter_copy"], (
+        identifier, *definition_fields.values(definition_fields.CHARACTER, params["param"]),
+        *definition_fields.values(definition_fields.AWAKE, params["awake_param"]),
+        *(params["skill_ids"][key] for key in
+          ("em_spat", "em_cnat", "em_cnat2", "em_cnat3", "em_cnat4"))))
+    if "special_override" in params:
+        override = params["special_override"]
+        db.execute(_STATEMENTS["update_special_override"], (
+            identifier, *(override.get(key) for key in
+                          ("em_geo", "em_spattribute", "em_spaticonid", "em_spateffectid"))))
+    if grace is not None:
+        db.execute(_STATEMENTS["update_grace_capability"], (identifier, grace))
+    return catalog
 
 
 def delete_character(path, identifier, expected):

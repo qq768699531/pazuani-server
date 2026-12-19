@@ -1,5 +1,7 @@
 <script setup>
 import { computed, inject, onMounted, onBeforeUnmount, ref } from "vue";
+import AtlasLayout from "../shared/AtlasLayout.vue";
+import AtlasHeader from "../shared/AtlasHeader.vue";
 import GachaConfig from "./GachaConfig.vue";
 import { api } from "./api.js";
 
@@ -81,33 +83,35 @@ async function save() {
 }
 </script>
 <template>
-  <section class="pool-workspace">
-    <h2>好友卡池</h2>
-    <p class="text-body-secondary">测试兼容规则 · 单抽和十连均按权重独立抽取。方案需手动保存，不影响其他抽卡模式和历史结果。</p>
-    <div class="d-flex flex-wrap gap-2 align-items-center">
-      <button class="btn btn-primary" :disabled="busy || !dirty" @click="save">保存全部方案</button>
-      <button class="btn btn-outline-secondary" :disabled="busy" @click="load">重新读取</button>
-      <span v-if="busy">处理中…</span>
-      <span v-else-if="loaded" :class="dirty ? 'text-warning-emphasis' : 'text-success'">
-        {{ dirty ? '有未保存的修改' : '当前生效 · ' + (pools[active]?.name ?? '默认均等抽取') }}
-      </span>
-    </div>
-    <p v-if="message" class="alert alert-danger mt-2" role="alert">{{ message }}</p>
-    <fieldset class="pool-plans" v-if="loaded" :disabled="busy">
-      <legend>方案管理</legend>
+  <AtlasLayout label="好友卡池" :busy="busy" :selection="current">
+    <template #list>
+      <AtlasHeader title="好友卡池" unit="方案" :total="pools.length" add="新建方案"
+        :disabled="busy || !loaded || pools.length >= 32" @create="create" />
       <label>保存后生效的方案
-        <select v-model="active">
+        <select class="form-select" v-model="active" :disabled="busy || !loaded">
           <option :value="-1">默认 · 全部可用武将均等抽取</option>
           <option v-for="(p,i) in pools" :key="i" :value="i">{{ p.name || '未命名方案' }}</option>
         </select>
       </label>
-      <p class="small text-body-secondary">新方案默认不启用。编辑完成后，请在上方选择要启用的方案，再保存全部方案。</p>
-      <nav class="nav nav-tabs mt-3" aria-label="编辑方案">
-        <button v-for="(p,i) in pools" :key="i" class="nav-link text-break" :class="{active:i === current}"
-          @click="current = i">{{ p.name || '未命名方案' }} · {{ p.entries.length }}</button>
-        <button class="btn btn-link" :disabled="pools.length >= 32" @click="create">＋ 新建方案</button>
-      </nav>
-      <template v-if="pool">
+      <div class="atlas-list" aria-label="编辑方案">
+        <button v-for="(p,i) in pools" :key="i" class="atlas-entry text-entry" :aria-pressed="current === i"
+          :disabled="busy" @click="current = i">
+          <strong class="text-break">{{ p.name || '未命名方案' }}</strong>
+          <small>{{ p.entries.length }} 人{{ i === active ? ' · 已选用' : '' }}</small>
+        </button>
+      </div>
+    </template>
+    <section aria-label="卡池详情">
+      <div class="d-flex flex-wrap gap-2 align-items-center">
+        <button class="btn btn-primary" :disabled="busy || !dirty" @click="save">保存全部方案</button>
+        <button class="btn btn-outline-secondary" :disabled="busy" @click="load">重新读取</button>
+        <span v-if="busy">处理中…</span>
+        <span v-else-if="loaded" :class="dirty ? 'text-warning-emphasis' : 'text-success'">
+          {{ dirty ? '有未保存的修改' : '当前生效 · ' + (pools[active]?.name ?? '默认均等抽取') }}
+        </span>
+      </div>
+      <p v-if="message" class="alert alert-danger mt-2" role="alert">{{ message }}</p>
+      <fieldset v-if="loaded && pool" :disabled="busy">
         <div class="d-flex gap-3 flex-wrap align-items-end mb-3">
           <label class="mb-0">方案名称<input v-model.trim="pool.name" maxlength="50"></label>
           <button class="btn btn-outline-danger" @click="remove">删除方案</button>
@@ -143,27 +147,13 @@ async function save() {
             </div>
           </div>
         </div>
-      </template>
-    </fieldset>
-    <GachaConfig class="pool-settings" />
-  </section>
+      </fieldset>
+      <p v-else-if="loaded" class="text-body-secondary text-center my-4">新建方案后可添加武将和设置权重</p>
+      <GachaConfig />
+    </section>
+  </AtlasLayout>
 </template>
 <style scoped>
 .scroll { max-height: 48vh; overflow: auto; }
 td input { width: 8rem; }
-@media (min-width: 1400px) and (min-height: 800px) {
-  .pool-workspace {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) 24rem;
-    grid-template-rows: auto auto auto auto minmax(0, 1fr);
-    column-gap: 1rem;
-  }
-  .pool-workspace > * { grid-column: 1; }
-  .pool-settings { grid-area: 1 / 2 / -1; margin: 0; overflow: auto; }
-  .pool-plans { grid-row: 5; margin-bottom: 0; overflow: auto; }
-  .pool-plans, .pool-plans > .row > div { display: flex; flex-direction: column; }
-  .pool-plans > .row { min-height: 18rem; flex: 1; flex-wrap: nowrap; }
-  .pool-plans > .row > div { min-height: 0; }
-  .scroll { max-height: none; margin-bottom: 0; }
-}
 </style>
