@@ -6,6 +6,7 @@ import NewCharacter from "./NewCharacter.vue";
 import { api } from "./api.js";
 import { computed, inject, onMounted, ref } from "vue";
 import CharacterEditor from "./CharacterEditor.vue";
+import CharacterResearch from "./CharacterResearch.vue";
 import CharacterCard from "./CharacterCard.vue";
 import { attributeName } from "./attributes.js";
 
@@ -111,6 +112,7 @@ function deleted(characterId) {
         <button class="btn btn-outline-secondary" type="button" :disabled="listLoading || !(search || activeSearch)"
           @click="clearSearch">清除</button>
       </form>
+      <CharacterResearch :search="activeSearch" />
       <div v-if="listLoading" class="alert alert-info py-2 px-3 small mb-2" role="status" aria-live="polite">
         正在加载武将列表…
       </div>

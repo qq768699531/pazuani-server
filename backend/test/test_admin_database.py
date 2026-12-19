@@ -143,6 +143,7 @@ class AdminDatabaseTests(unittest.TestCase):
     def test_research_patch_and_team_cost(self):
         import restore_characters
 
+        before = character_definitions.load(self.path)
         self.assertIn(801, restore_characters.restore(self.path))
         self.assertEqual(character_definitions.load(self.path)[801]["name"], "Character 801")
         admin_database.update_characters(self.path, [{"id": 530, "name": "Custom"}])
@@ -154,6 +155,21 @@ class AdminDatabaseTests(unittest.TestCase):
         self.assertEqual(catalog[530]["name"], "Custom")
         self.assertEqual(catalog[5005]["name"], "武者ふなっしー")
         self.assertNotEqual(catalog[733]["name"], "武者ふなっしー")
+        self.assertEqual(catalog[536], before[536])
+        necky = catalog[580]["param"]
+        self.assertEqual((necky["em_name"], necky["rarity_id"], necky["em_attribute"],
+                          necky["em_spat"]["em_geo"]), ("晴嵐ネッキー", 4, 2, 13))
+        self.assertEqual([necky[key] for key in ("em_hpmini", "em_atmini", "em_remini")], [500] * 3)
+        for model, turns in ((23, 1), (40, 2), (456, 1)):
+            skill = catalog[model]["param"]["em_cnat"]
+            self.assertEqual((skill["em_cnattypeid"], skill["em_cnat_countup"]), (12, turns))
+        self.assertEqual(catalog[40]["param"]["em_attribute"], 4)
+        self.assertEqual(catalog[5023]["star_id"], 4)
+        for field in ("em_hpmini", "em_atmini", "em_remini", "em_cnat", "rarity_id"):
+            self.assertEqual(catalog[5007]["param"][field], before[5007]["param"][field])
+        # The generated move description follows the restored attribute.
+        self.assertEqual(catalog[5007]["param"]["em_spat"]["em_geo"],
+                         before[5007]["param"]["em_spat"]["em_geo"])
         param = catalog[801]["param"]
         self.assertEqual((param["cost"], param["em_hpmini"], param["em_hpmax"]), (22, 1186, 2193))
         self.assertEqual(param["em_cnat"]["em_cnatname"], "背水の陣LV3")

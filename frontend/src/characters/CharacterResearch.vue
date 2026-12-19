@@ -3,11 +3,11 @@ import { computed, ref } from "vue";
 import quest from "./quest.json";
 import notes from "./notes.json";
 
+const props = defineProps({ search: String });
 const query = ref("");
 const sources = {
   quest: "https://forum.gamer.com.tw/C.php?bsn=23829&snA=221",
   notes: "https://note.com/4ramak1/n/nafc99a29647f#5a240a29-5c62-4465-a35f-9655828a14d9",
-  necky: "https://app.famitsu.com/20130220_132067/",
 };
 const entries = [
   ...Object.entries(quest).map(([number, row]) => ({ ...row, number, source: "quest" })),
@@ -15,7 +15,7 @@ const entries = [
 ];
 const normalize = text => text.normalize("NFKC").toLowerCase().replace(/\s/g, "");
 const results = computed(() => entries.filter(row =>
-  normalize([row.number, row.name, describe(row.skill), ...row.awake.map(describe), row.detail].join(" ")).includes(normalize(query.value))));
+  normalize([row.number, row.name, row.attribute, row.stars + "星", describe(row.skill), ...row.awake.map(describe), row.detail].join(" ")).includes(normalize(props.search ?? query.value))));
 const effects = {
   ウォークプラス: "增加兑换的探索步数",
   ウォータームーブ: "允许在水面移动",
@@ -35,6 +35,7 @@ function describe(skill) {
   if (typeof skill === "object") {
     let label = skill.name + (skill.level == null ? "" : "LV" + skill.level);
     if (skill.unlock != null) label += "[+" + skill.unlock + "]";
+    if (skill.strength) label += "（" + skill.strength + "）";
     if (skill.steps) return label + " · 兑换时增加 " + skill.steps + " 步";
     if (skill.immune) return label + " · 对应地形伤害无效";
     if (skill.rates) {
@@ -52,15 +53,15 @@ function describe(skill) {
 </script>
 
 <template>
-  <details class="mt-3">
-    <summary>查阅尚未匹配模型的武将资料（{{ entries.length }} 条）</summary>
-    <p class="form-hint">旧编号与当前模型 ID 无直接对应关系。方括号是觉醒门槛，空缺表示未知。资料仅供核对。</p>
-    <input v-model="query" type="search" class="form-control" aria-label="查询武将资料" placeholder="旧编号、武将名或技能名">
+  <details class="my-3" :open="Boolean(search && results.length)">
+    <summary>无图武将与待匹配资料（{{ results.length }} / {{ entries.length }}）</summary>
+    <p class="form-hint">旧编号不等于模型 ID。属性按 BGs 探索表底色推定，方括号为觉醒门槛。未确认的必杀和数值留空，暂不加入抽取。</p>
+    <input v-if="search === undefined" v-model="query" type="search" class="form-control" aria-label="查询武将资料" placeholder="旧编号、武将名或技能名">
     <div style="max-height: 22rem; overflow: auto">
       <p v-if="!results.length" class="my-2">没有匹配资料</p>
       <article v-for="row in results" :key="row.source + row.name + row.number" class="small border-bottom py-2">
         <a :href="sources[row.source]" target="_blank" rel="noopener noreferrer">
-          {{ row.number ? 'No.' + row.number : '' }} {{ row.name }} · {{ row.stars }}星
+          {{ row.number ? 'No.' + row.number : '' }} {{ row.name }} · {{ row.stars }}星 · {{ row.attribute || "属性待核" }}
         </a>
         <strong v-if="row.slots"> · 加护 {{ row.slots }} 孔</strong>
         <div v-if="row.skill">常时 · {{ describe(row.skill) }}</div>
