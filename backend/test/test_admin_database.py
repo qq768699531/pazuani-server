@@ -242,6 +242,20 @@ class AdminDatabaseTests(unittest.TestCase):
         self.assertEqual(restore_characters.restore(self.path, commit=True), [])
         catalog = character_definitions.load(self.path)
         self.assertEqual(catalog[530]["name"], "Custom")
+        for model in range(1, 21):
+            color, stage = divmod(model - 1, 4)
+            param = catalog[model]["param"]
+            self.assertEqual((param["em_attribute"], param["cost"], param["em_spat"]["em_geo"]),
+                             (color, 3 * (stage + 1), 6))
+            skill = param["em_cnat"]
+            self.assertEqual(skill["em_cnattypeid"], 1)
+            for index, field in enumerate(("red", "blue", "green", "yellow", "purple")):
+                self.assertAlmostEqual(skill["em_cnat_" + field], (stage + 1) / 20 if color == index else 0)
+            if stage < 3:
+                for key in ("em_hpmax", "em_atmax", "em_remax"):
+                    self.assertEqual(param[key], before[model]["param"][key])
+        self.assertEqual([catalog[i]["param"]["em_hpmax"] for i in range(4, 21, 4)],
+                         [2487, 2365, 2750, 2188, 2143])
         self.assertEqual(catalog[5005]["name"], "武者ふなっしー")
         self.assertNotEqual(catalog[733]["name"], "武者ふなっしー")
         self.assertEqual(catalog[536], before[536])

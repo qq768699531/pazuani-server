@@ -109,7 +109,7 @@ def skill_ratios(skill):
         elif name.endswith("の召喚"):
             index = 3
         else:
-            index = {"闇の刀": 0, "氷の旗印": 1}.get(name)
+            index = {"火の刀": 0, "水の刀": 0, "風の刀": 0, "光の刀": 0, "闇の刀": 0, "氷の旗印": 1}.get(name)
         if index is None:
             return effect
         if any(type(value) not in (int, float) or not 0 <= value < float("inf") for value in rates.values()):
