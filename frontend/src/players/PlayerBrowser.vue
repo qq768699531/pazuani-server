@@ -11,7 +11,7 @@ onMounted(() => load().catch(error => { admin.status.value = error.message; }));
 </script>
 <template>
   <div class="layout">
-  <section>
+  <section class="list-panel">
     <h2>玩家存档</h2>
     <form @submit.prevent="admin.navigate(() => { page = 1; return load(); })"><label>玩家 ID <input v-model="search" maxlength="100"></label><button class="btn btn-outline-primary btn-sm">搜索</button></form>
     <p>共 {{ list.total }} 个玩家</p>
@@ -27,6 +27,3 @@ onMounted(() => load().catch(error => { admin.status.value = error.message; }));
   </section>
   </div>
 </template>
-<style scoped>
-.player-list { max-height: 52vh; overflow-y: auto; }
-</style>

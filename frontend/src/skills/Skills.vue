@@ -58,7 +58,7 @@ async function remove(record) {
 onMounted(() => load().catch(error => { admin.status.value = error.message; }));
 </script>
 <template>
-  <section>
+  <section class="skill-workspace">
     <h2>技能与必杀记录</h2>
     <p>可修改本地名称、说明和原始效果协议值；游戏效果及有效组合尚未验证。修改会影响引用该记录的武将。</p>
     <button class="btn btn-outline-primary btn-sm" type="button" :disabled="busy" @click="admin.navigate(load)">刷新</button>
@@ -72,10 +72,14 @@ onMounted(() => load().catch(error => { admin.status.value = error.message; }));
       <button class="btn btn-outline-primary btn-sm" type="button" :disabled="busy" @click="copy">确认新增</button>
       <p>复制沿用原效果；存在玩家数据、抽卡历史或定义引用时禁止删除。</p>
     </fieldset>
-    <SkillRecord v-for="record in records" :key="`${record.kind}:${record.id}`" :record="record" :disabled="busy"
-      @saved="record.revision = $event" @delete="remove(record)" />
-    <h3>共享效果定义</h3>
-    <SkillEffect v-for="effect in effects" :key="`${effect.kind}:${effect.id}`" :effect="effect" :disabled="busy"
-      @saved="effectSaved" />
+    <div class="skill-records">
+      <SkillRecord v-for="record in records" :key="`${record.kind}:${record.id}`" :record="record" :disabled="busy"
+        @saved="record.revision = $event" @delete="remove(record)" />
+    </div>
+    <div class="skill-effects">
+      <h3>共享效果定义</h3>
+      <SkillEffect v-for="effect in effects" :key="`${effect.kind}:${effect.id}`" :effect="effect" :disabled="busy"
+        @saved="effectSaved" />
+    </div>
   </section>
 </template>

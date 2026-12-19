@@ -21,15 +21,15 @@ onBeforeUnmount(() => window.removeEventListener("beforeunload", admin.beforeUnl
 <template>
   <header class="navbar navbar-dark bg-dark">
     <div class="container-fluid px-3 px-lg-4">
-      <div><h1 class="navbar-brand mb-1">游戏管理后台</h1><p class="text-white-50 mb-0 small">无登录保护：受信任局域网内的设备可修改数据。</p></div>
+      <div class="d-lg-flex align-items-center"><h1 class="navbar-brand mb-0">游戏管理后台</h1><p class="text-white-50 mb-0 small">无登录保护：受信任局域网内的设备可修改数据。</p></div>
     </div>
   </header>
-  <main class="container-fluid px-3 px-lg-4 py-4">
+  <main class="container-fluid px-3 px-lg-4 py-3">
     <nav class="nav nav-pills gap-2" aria-label="管理领域">
       <button v-for="[id, label] in [['characters', '武将图鉴'], ['stars', '星级定义'], ['skills', '技能与必杀'], ['items', '道具主表'], ['players', '玩家管理'], ['friends', '好友管理'], ['pools', '卡池管理'], ['bundles', '资源包编辑']]" :key="id"
         class="nav-link" :class="{active: view === id}" type="button" :aria-current="view === id ? 'page' : undefined" @click="admin.navigate(() => view = id)">{{ label }}</button>
     </nav>
-    <p id="status" class="alert alert-info mt-3" role="status" aria-live="polite">{{ admin.status.value }}</p>
+    <p id="status" class="alert alert-info py-2" role="status" aria-live="polite">{{ admin.status.value }}</p>
     <Characters v-show="view === 'characters'" :definition-version="definitionVersion" />
     <Stars v-show="view === 'stars'" @changed="definitionVersion++" />
     <Skills v-show="view === 'skills'" />

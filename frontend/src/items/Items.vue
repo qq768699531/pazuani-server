@@ -48,14 +48,14 @@ async function save(remove = false) {
 </script>
 <template>
   <div class="layout">
-    <section>
+    <section class="list-panel">
       <h2>道具主表（{{ rows.length }}）</h2>
       <label>搜索 ID 或名称<input v-model.trim="search" type="search"></label>
       <div class="d-flex gap-2">
         <button class="btn btn-primary btn-sm" :disabled="loading || admin.definitionBusy.value" @click="canDiscard() && select()">新增道具</button>
         <button class="btn btn-outline-secondary btn-sm" :disabled="loading || admin.definitionBusy.value" @click="load">重新读取</button>
       </div>
-      <ul class="mt-3 overflow-auto" style="max-height: 52vh">
+      <ul class="mt-3 item-list">
         <li v-for="row in matches" :key="row.item_id">
           <button class="btn btn-outline-primary btn-sm" :class="{active: draft.revision === row.revision}"
             :disabled="loading || admin.definitionBusy.value" @click="canDiscard() && select(row)">

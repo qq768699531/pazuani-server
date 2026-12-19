@@ -127,7 +127,7 @@ onMounted(() => {
 </script>
 
 <template>
-  <section aria-labelledby="stars-title">
+  <section class="list-panel" aria-labelledby="stars-title">
     <div class="d-flex flex-wrap justify-content-between align-items-start gap-2 mb-3">
       <h2 id="stars-title" class="mb-1">星级定义</h2>
       <button class="btn btn-outline-secondary btn-sm" type="button" :disabled="busy" @click="refresh">刷新</button>

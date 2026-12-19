@@ -207,7 +207,7 @@ function deleted(characterId) {
 
 <template>
   <div class="layout character-workspace">
-    <section class="character-list-panel" aria-labelledby="character-list-title" :aria-busy="listLoading">
+    <section class="character-list-panel list-panel" aria-labelledby="character-list-title" :aria-busy="listLoading">
       <div class="d-flex flex-wrap justify-content-between align-items-start gap-2 mb-3">
         <div>
           <h2 id="character-list-title" class="mb-1">武将图鉴</h2>

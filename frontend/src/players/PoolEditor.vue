@@ -81,7 +81,7 @@ async function save() {
 }
 </script>
 <template>
-  <section>
+  <section class="pool-workspace">
     <h2>好友卡池</h2>
     <p class="text-body-secondary">测试兼容规则 · 单抽和十连均按权重独立抽取。方案需手动保存，不影响其他抽卡模式和历史结果。</p>
     <div class="d-flex flex-wrap gap-2 align-items-center">
@@ -93,7 +93,7 @@ async function save() {
       </span>
     </div>
     <p v-if="message" class="alert alert-danger mt-2" role="alert">{{ message }}</p>
-    <fieldset v-if="loaded" :disabled="busy">
+    <fieldset class="pool-plans" v-if="loaded" :disabled="busy">
       <legend>方案管理</legend>
       <label>保存后生效的方案
         <select v-model="active">
@@ -145,10 +145,25 @@ async function save() {
         </div>
       </template>
     </fieldset>
-    <GachaConfig />
+    <GachaConfig class="pool-settings" />
   </section>
 </template>
 <style scoped>
 .scroll { max-height: 48vh; overflow: auto; }
 td input { width: 8rem; }
+@media (min-width: 1400px) and (min-height: 800px) {
+  .pool-workspace {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 24rem;
+    grid-template-rows: auto auto auto auto minmax(0, 1fr);
+    column-gap: 1rem;
+  }
+  .pool-workspace > * { grid-column: 1; }
+  .pool-settings { grid-area: 1 / 2 / -1; margin: 0; overflow: auto; }
+  .pool-plans { grid-row: 5; margin-bottom: 0; overflow: auto; }
+  .pool-plans, .pool-plans > .row > div { display: flex; flex-direction: column; }
+  .pool-plans > .row { min-height: 18rem; flex: 1; flex-wrap: nowrap; }
+  .pool-plans > .row > div { min-height: 0; }
+  .scroll { max-height: none; margin-bottom: 0; }
+}
 </style>
