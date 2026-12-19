@@ -23,12 +23,12 @@ class CharacterDetailSimulationTests(unittest.TestCase):
         result = character_detail_simulation.status(payload, {}, inventory)
         self.assertEqual(set(result), character_detail.STATUS_FIELDS)
         self.assertTrue(result["has_description"])
-        self.assertIn("ローカル仮設定", result["em_spat"]["em_spatname"])
+        self.assertIn("测试占位", result["em_spat"]["em_spatname"])
         for key in ("em_cnat", "em_cnat2", "em_cnat3", "em_cnat4"):
-            self.assertIn("ローカル仮設定", result[key]["em_cnatname"])
+            self.assertIn("测试占位", result[key]["em_cnatname"])
         description = character_detail_simulation.description(payload, {}, inventory)
         self.assertEqual(description["name"], "1")
-        self.assertIn("ローカル仮設定", description["description"])
+        self.assertIn("测试占位", description["description"])
         with self.assertRaises(LookupError):
             character_detail_simulation.status({"em_id": 1}, {}, inventory)
 
@@ -49,7 +49,7 @@ class CharacterDetailSimulationTests(unittest.TestCase):
         self.assertEqual(partial["em_spat"], param["em_spat"])
         self.assertEqual(partial["em_cnat"], param["em_cnat"])
         self.assertFalse(partial["has_description"])
-        self.assertIn("ローカル仮設定", partial["em_cnat2"]["em_cnatname"])
+        self.assertIn("测试占位", partial["em_cnat2"]["em_cnatname"])
 
     def test_rejects_unowned_invalid_and_ambiguous_details(self):
         inventory = stock()
