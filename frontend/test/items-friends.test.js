@@ -1,0 +1,41 @@
+import { expect, it, vi } from "vitest";
+import { flushPromises, mount } from "@vue/test-utils";
+import { createAdmin } from "../src/context.js";
+import Items from "../src/items/Items.vue";
+import Friends from "../src/friends/Friends.vue";
+
+it("guards unsaved edits and uses the saved revision for the next item change", async () => {
+  const admin = createAdmin(() => {});
+  admin.request = async () => ({items: []});
+  admin.post = vi.fn(async (_, body) => ({...body, revision: "v1"}));
+  const view = mount(Items, {global: {provide: {admin}}});
+  await flushPromises();
+  await view.get('form input[type="number"]').setValue("0");
+  await view.get('form input:not([type])').setValue("Potion");
+  expect(admin.unsavedPrompt.value).toBeTruthy();
+  await view.get("form").trigger("submit");
+  await flushPromises();
+  expect(admin.post.mock.calls[0][1]).toMatchObject({item_id: 0, expected: null});
+  expect(admin.unsavedPrompt.value).toBe("");
+  await view.get("textarea").setValue("New");
+  await view.get("form").trigger("submit");
+  expect(admin.post.mock.calls[1][1]).toMatchObject({values: {txt: "New"}, expected: "v1"});
+});
+
+it("opens the selected player and approves an incoming request", async () => {
+  const admin = createAdmin(() => {});
+  const state = {incoming: ["two"], outgoing: [], friends: [], capacity: 5, revision: "old"};
+  admin.request = vi.fn(async path => path.includes("players?")
+    ? {players: [{user_id: "a&b"}], total: 1, page_size: 50} : state);
+  admin.post = vi.fn(async () => ({...state, incoming: [], friends: [{user_id: "two", since: 1}]}));
+  const view = mount(Friends, {global: {provide: {admin}}});
+  await flushPromises();
+  await view.get(".player-list button").trigger("click");
+  await flushPromises();
+  expect(admin.request).toHaveBeenLastCalledWith("/admin/api/friends?id=a%26b");
+  await view.findAll("button").find(button => button.text() === "同意").trigger("click");
+  await flushPromises();
+  expect(admin.post).toHaveBeenCalledWith("/admin/api/friends",
+    {user_id: "a&b", target: "two", action: "approve", expected: "old"});
+  expect(view.text()).toContain("解除好友");
+});

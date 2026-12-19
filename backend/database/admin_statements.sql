@@ -90,7 +90,9 @@ SELECT money, anitama FROM player_wallets WHERE user_id = ?
 INSERT INTO player_wallets (user_id, money, anitama) VALUES (?, ?, ?)
 ON CONFLICT(user_id) DO UPDATE SET money = excluded.money, anitama = excluded.anitama
 -- name: player_items
-SELECT item_id, name, num FROM player_items WHERE user_id = ? ORDER BY item_id LIMIT 200
+SELECT i.item_id, COALESCE(m.name, i.name), i.num FROM player_items i
+LEFT JOIN item_master m ON m.item_id=i.item_id AND m.use_item_id=i.use_item_id
+WHERE i.user_id = ? ORDER BY i.item_id LIMIT 200
 -- name: update_player_item
 UPDATE player_items SET num = ? WHERE user_id = ? AND item_id = ?
 -- name: player_item

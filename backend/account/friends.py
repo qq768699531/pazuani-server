@@ -26,16 +26,21 @@ def my_friends(db, user):
     return {"userName": name, "friendList": rows}
 
 
-def _summary(tx, user, rules):
+def limits(tx, user, rules):
     level = commander_state.position(tx, user, rules).level if tx.commander_experience(user) is not None else 1
 
     def limit(key):
         growth = rules[key]
         return min(growth["cap"], growth["base"] + growth["per_level"] * (level - 1))
 
+    return level, limit("max_team_cost"), limit("max_friends")
+
+
+def _summary(tx, user, rules):
+    level, cost, capacity = limits(tx, user, rules)
     return {"friend_id": tx.public_id(user), "name": _name(tx, user), "lv": level,
-            "last_login": tx.value(user, "login.last"), "pl_maxcost": limit("max_team_cost"),
-            "num_friend": len(tx.friends(user)), "max_friend": limit("max_friends")}
+            "last_login": tx.value(user, "login.last"), "pl_maxcost": cost,
+            "num_friend": len(tx.friends(user)), "max_friend": capacity}
 
 
 def _party(db, key, catalog):

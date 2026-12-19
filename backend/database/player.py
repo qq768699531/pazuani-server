@@ -19,6 +19,7 @@ def initialize_saves(db):
         connection.execute(_sql("initialize_pending_friend_requests"))
         connection.execute(_sql("initialize_friendships"))
         connection.execute(_sql("initialize_friend_ids"))
+        connection.execute(_sql("initialize_item_master"))
         connection.execute(_sql("initialize_training"))
         connection.execute(_sql("initialize_local_orders"))
         connection.execute(_sql("initialize_activity"))

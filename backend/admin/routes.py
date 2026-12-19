@@ -12,7 +12,8 @@ from urllib.parse import parse_qs, urlsplit
 from database import admin_definitions as admin_database
 from . import preview as admin_preview
 from . import resources
-from . import bundle_api
+from . import bundle_api, friends
+from database import admin_items as items
 from database import admin_player as player_database
 from database import admin_inventory as inventory_database
 from database import admin_tutorial as tutorial_database
@@ -160,6 +161,17 @@ class AdminHandler:
                 self.respond(200, admin_database.list_characters(
                     self.server.db, query.get("search", [""])[0], int(query.get("page", ["1"])[0])))
                 return
+            if parsed.path == "/admin/api/items":
+                if parsed.query:
+                    raise ValueError("query not allowed")
+                self.respond(200, items.catalog(self.server.db))
+                return
+            if parsed.path == "/admin/api/friends":
+                query = parse_qs(parsed.query, keep_blank_values=True, strict_parsing=True)
+                if set(query) != {"id"} or len(query["id"]) != 1:
+                    raise ValueError("invalid query")
+                self.respond(200, friends.detail(self.server.db, query["id"][0]))
+                return
             if parsed.path == "/admin/api/players":
                 query = parse_qs(parsed.query, keep_blank_values=True, strict_parsing=True)
                 if (set(query) - {"search", "page"} or any(len(values) != 1 for values in query.values())
@@ -293,6 +305,7 @@ class AdminHandler:
         try:
             editing = self.path == "/admin/api/bundle-editor"
             if not editing and self.path not in {"/admin/api/characters", "/admin/api/player",
+                                 "/admin/api/items", "/admin/api/friends",
                                  "/admin/api/stars", "/admin/api/skills", "/admin/api/mail",
                                  "/admin/api/mail-draft", "/admin/api/player-section",
                                  "/admin/api/mail-edit", "/admin/api/gacha-config", "/admin/api/gacha-pools",
@@ -325,6 +338,10 @@ class AdminHandler:
                 if isinstance(result, bytes):
                     self._admin_send(result, "application/octet-stream")
                     return
+            elif self.path == "/admin/api/items" and set(payload) == {"item_id", "values", "expected"}:
+                result = items.save(self.server.db, **payload)
+            elif self.path == "/admin/api/friends" and set(payload) == {"user_id", "target", "action", "expected"}:
+                result = friends.change(self.server.db, **payload)
             elif self.path == "/admin/api/characters" and set(payload) == {"changes"}:
                 changes = payload["changes"]
                 if (not isinstance(changes, list) or any(

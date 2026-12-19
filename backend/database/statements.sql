@@ -646,8 +646,32 @@ SELECT s.character_id FROM player_saves s JOIN tutorial_pending p ON p.user_id =
 -- name: supported_character_01
 SELECT s.character_id FROM player_saves s WHERE s.user_id = ? AND (EXISTS (SELECT 1 FROM tutorial_pending p WHERE p.user_id = s.user_id) OR EXISTS (SELECT 1 FROM tutorial_completed c WHERE c.user_id = s.user_id))
 
+-- name: initialize_item_master
+CREATE TABLE IF NOT EXISTS item_master (
+    item_id INTEGER PRIMARY KEY, use_item_id INTEGER NOT NULL,
+    name TEXT NOT NULL, txt TEXT NOT NULL, ctgry_id INTEGER NOT NULL, icon_id INTEGER NOT NULL
+)
+
+-- name: list_item_master
+SELECT item_id, use_item_id, name, txt, ctgry_id, icon_id FROM item_master ORDER BY item_id
+
+-- name: get_item_master
+SELECT item_id, use_item_id, name, txt, ctgry_id, icon_id FROM item_master WHERE item_id = ?
+
+-- name: save_item_master
+INSERT INTO item_master (item_id, use_item_id, name, txt, ctgry_id, icon_id) VALUES (?, ?, ?, ?, ?, ?)
+ON CONFLICT(item_id) DO UPDATE SET use_item_id=excluded.use_item_id,
+    name=excluded.name, txt=excluded.txt, ctgry_id=excluded.ctgry_id, icon_id=excluded.icon_id
+
+-- name: delete_item_master
+DELETE FROM item_master WHERE item_id = ?
+
 -- name: items_01
-SELECT i.item_id, i.num, i.use_item_id, i.name, i.txt, i.ctgry_id, i.icon_id FROM player_saves s LEFT JOIN player_items i ON i.user_id = s.user_id WHERE s.user_id = ? ORDER BY i.item_id
+SELECT i.item_id, i.num, i.use_item_id, COALESCE(m.name, i.name), COALESCE(m.txt, i.txt),
+       COALESCE(m.ctgry_id, i.ctgry_id), COALESCE(m.icon_id, i.icon_id)
+FROM player_saves s LEFT JOIN player_items i ON i.user_id = s.user_id
+LEFT JOIN item_master m ON m.item_id=i.item_id AND m.use_item_id=i.use_item_id
+WHERE s.user_id = ? ORDER BY i.item_id
 
 -- name: put_item_01
 INSERT INTO player_items (user_id, item_id, num, use_item_id, name, txt, ctgry_id, icon_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(user_id, item_id) DO UPDATE SET num=excluded.num, use_item_id=excluded.use_item_id, name=excluded.name, txt=excluded.txt, ctgry_id=excluded.ctgry_id, icon_id=excluded.icon_id
@@ -670,7 +694,11 @@ INSERT INTO tutorial_mission_enemies (user_id, position, enemy) VALUES (?, ?, ?)
 SELECT adv_part_id, event_type FROM story_played WHERE user_id = ? ORDER BY event_type
 
 -- name: item_parameters_01
-SELECT i.use_item_id, i.name, i.txt, i.ctgry_id, i.icon_id FROM player_saves s LEFT JOIN player_items i ON i.user_id = s.user_id AND i.item_id = ? WHERE s.user_id = ?
+SELECT COALESCE(i.use_item_id, m.use_item_id), COALESCE(m.name, i.name), COALESCE(m.txt, i.txt),
+       COALESCE(m.ctgry_id, i.ctgry_id), COALESCE(m.icon_id, i.icon_id)
+FROM player_saves s LEFT JOIN player_items i ON i.user_id=s.user_id AND i.item_id=?1
+LEFT JOIN item_master m ON m.item_id=?1 AND (i.item_id IS NULL OR m.use_item_id=i.use_item_id)
+WHERE s.user_id=?2
 
 -- name: tutorial_bp_01
 SELECT COALESCE(b.remaining, 1) FROM player_saves s LEFT JOIN tutorial_bp b ON b.user_id = s.user_id WHERE s.user_id = ? AND (EXISTS (SELECT 1 FROM tutorial_pending p WHERE p.user_id = s.user_id) OR EXISTS (SELECT 1 FROM tutorial_completed c WHERE c.user_id = s.user_id))

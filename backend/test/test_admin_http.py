@@ -71,6 +71,68 @@ class AdminHttpTests(unittest.TestCase):
         getattr(handler, "do_" + method)()
         return handler.send_response.call_args.args[0], handler.wfile.getvalue(), handler
 
+    def test_item_master_override_and_fallback(self):
+        path = "/admin/api/items"
+        db = self.server.db
+
+        def save(values, expected=None):
+            body = json.dumps(dict(item_id=7, values=values, expected=expected)).encode()
+            return self.request("POST", path, body, origin="http://192.168.1.2:53184")[0]
+
+        values = dict(use_item_id=0, name="Potion", txt="Heal", ctgry_id=1, icon_id=45)
+        self.assertEqual(save(dict(values, icon_id=True)), 400)
+        self.assertEqual(save(values), 200)
+        self.assertEqual(save(values), 400)
+        row, = json.loads(self.request("GET", path)[1])["items"]
+        self.assertEqual(row["values"], values)
+        self.assertEqual(database.player.items(db, "player-1"), [(7, 3, 0, "Potion", "Heal", 1, 45)])
+        self.assertEqual(database.player.item_parameters(db, "player-2", 7), (0, "Potion", "Heal", 1, 45))
+        self.assertEqual(database.player.items(db, "player-2"), [])
+        self.assertEqual(save(dict(values, use_item_id=1), row["revision"]), 200)
+        self.assertEqual(database.player.item_parameters(db, "player-1", 7), (0, "Item", "", 0, 0))
+        self.assertEqual(save(None, row["revision"]), 400)
+        row, = json.loads(self.request("GET", path)[1])["items"]
+        self.assertEqual(save(None, row["revision"]), 200)
+        self.assertEqual(database.player.items(db, "player-1"), [(7, 3, 0, "Item", "", 0, 0)])
+        self.assertIsNone(database.player.item_parameters(db, "player-2", 7)[0])
+
+    def test_friend_admin_lifecycle(self):
+        path = "/admin/api/friends"
+        one, two = "player-1", "player-2"
+
+        def read(user):
+            code, raw, _ = self.request("GET", path + "?id=" + user)
+            self.assertEqual(code, 200)
+            return json.loads(raw)
+
+        def change(user, target, action, expected=None):
+            body = json.dumps(dict(user_id=user, target=target, action=action,
+                                   expected=expected or read(user)["revision"])).encode()
+            return self.request("POST", path, body, origin="http://192.168.1.2:53184")[0]
+
+        before = read(two)
+        self.assertEqual(change(one, one, "request"), 400)
+        self.assertEqual(change(one, "missing", "request"), 404)
+        self.assertEqual(change(one, two, "approve"), 400)
+        self.assertEqual(change(one, two, "request"), 200)
+        self.assertEqual(read(two)["incoming"], [one])
+        self.assertEqual(read(one)["outgoing"], [two])
+        self.assertEqual(change(two, one, "approve", before["revision"]), 400)
+        self.assertEqual(change(two, one, "reject"), 200)
+        self.assertEqual(change(one, two, "request"), 200)
+        self.assertEqual(change(one, two, "cancel"), 200)
+        self.assertEqual(read(two)["incoming"], [])
+        self.assertEqual(change(one, two, "request"), 200)
+        with mock.patch("friends.limits", return_value=(1, 10, 0)):
+            self.assertEqual(change(two, one, "approve"), 400)
+        self.assertEqual(change(two, one, "approve"), 200)
+        self.assertEqual(read(one)["friends"][0]["user_id"], two)
+        self.assertEqual(read(two)["friends"][0]["user_id"], one)
+        self.assertEqual(read(one)["outgoing"], [])
+        self.assertEqual(change(one, two, "remove"), 200)
+        self.assertEqual(read(two)["friends"], [])
+
+
     def test_friend_pool_management(self):
         path = "/admin/api/gacha-pools"
         current = json.loads(self.request("GET", path)[1])

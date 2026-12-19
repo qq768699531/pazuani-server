@@ -25,6 +25,7 @@ export function discardAndReload(admin, keys, action) {
 
 export function createAdmin(schedule) {
   const status = ref(""), mailSending = ref(false), pendingMail = ref(null), definitionBusy = ref(false);
+  const unsavedPrompt = ref("");
   let nextNavigation = null;
   const queue = new AutosaveQueue(message => { status.value = message; }, () => {
     if (nextNavigation) {
@@ -36,6 +37,7 @@ export function createAdmin(schedule) {
   function navigate(action) {
     if (mailSending.value) { status.value = "邮件投递中，请等待结果后切换"; return; }
     if (definitionBusy.value) { status.value = "定义操作进行中，请等待结果后切换"; return; }
+    if (unsavedPrompt.value && !confirm(unsavedPrompt.value)) return;
     if (queue.pending()) {
       nextNavigation = action;
       status.value = "保存后切换";
@@ -44,10 +46,10 @@ export function createAdmin(schedule) {
     Promise.resolve().then(action).catch(error => { status.value = error.message; });
   }
   function beforeUnload(event) {
-    if (queue.pending() || mailSending.value || pendingMail.value || definitionBusy.value) {
+    if (unsavedPrompt.value || queue.pending() || mailSending.value || pendingMail.value || definitionBusy.value) {
       event.preventDefault();
       event.returnValue = "";
     }
   }
-  return {queue, status, navigate, mailSending, pendingMail, definitionBusy, beforeUnload, request, post};
+  return {queue, status, unsavedPrompt, navigate, mailSending, pendingMail, definitionBusy, beforeUnload, request, post};
 }
