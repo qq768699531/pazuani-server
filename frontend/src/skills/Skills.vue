@@ -49,9 +49,9 @@ function title(row) {
 const busy = ref(false), error = ref("");
 const search = ref(""), matches = ref([]), selected = ref(null);
 const list = ref(null), detail = ref(null);
-const pageSize = 10, page = ref(1);
-const pages = computed(() => Math.max(1, Math.ceil(matches.value.length / pageSize)));
-const rows = computed(() => matches.value.slice((page.value - 1) * pageSize, page.value * pageSize));
+const pageSize = ref(10), page = ref(1);
+const pages = computed(() => Math.max(1, Math.ceil(matches.value.length / pageSize.value)));
+const rows = computed(() => matches.value.slice((page.value - 1) * pageSize.value, page.value * pageSize.value));
 const effect = computed(() => bySkill.value.get(selected.value?.id));
 const missing = computed(() => data.value.missing_skills || []);
 
@@ -70,6 +70,10 @@ function symbol(row) {
 function choose(row) {
   selected.value = row;
   if (detail.value) detail.value.scrollTop = 0;
+}
+function resizePage(size, target) {
+  pageSize.value = size;
+  page.value = target;
 }
 function showPage(number, preferred) {
   page.value = Math.min(pages.value, Math.max(1, number));
@@ -112,7 +116,7 @@ async function load(focus) {
         search.value = "";
         index = entries.value.findIndex(row => row.id === focus);
       }
-      filter(search.value, Math.floor(index / pageSize) + 1, focus);
+      filter(search.value, Math.floor(index / pageSize.value) + 1, focus);
       if (index < 0) {
         choose(null);
         admin.status.value = label + " #" + focus + " 已不存在";
@@ -173,7 +177,8 @@ onActivated(() => {
 </script>
 
 <template>
-  <AtlasLayout class="ability-atlas" :label="label + '图鉴'" :page="page" :busy="busy" :selection="selected?.id">
+  <AtlasLayout class="ability-atlas" :class="{'two-lines': special || effectsOnly}"
+    :page-size="pageSize" @resize-page="resizePage" :label="label + '图鉴'" :page="page" :busy="busy" :selection="selected?.id">
     <template #list>
       <AtlasHeader :title="label + '图鉴'" :unit="label" :total="matches.length">
         <button v-if="concrete && missing.length" class="btn btn-sm btn-outline-primary ms-auto"
@@ -200,7 +205,7 @@ onActivated(() => {
                 class="atlas-choice d-flex align-items-center gap-2">
                 <PreviewImage v-if="special && typeName(row)" compact alt="" loading="lazy"
                   :src="`${characterApi.specialTypes}/${network(row) - 1}/icon?attribute=0`" />
-                <span>{{ special ? typeName(row) || row.name : title(row) }}
+                <span :title="[typeName(row), title(row), effectsOnly && symbol(row)].filter(Boolean).join(' · ')">{{ special ? typeName(row) || row.name : title(row) }}
                   <small v-if="effectsOnly" class="d-block text-secondary text-break">{{ symbol(row) }}</small>
                   <small v-if="special && typeName(row) && title(row) !== typeName(row)" class="d-block text-secondary">
                     {{ row.name }}

@@ -98,7 +98,7 @@ def _initial_revision(character, parameter):
                                      sort_keys=True, allow_nan=False).encode("ascii")).hexdigest()
 
 
-def list_characters(path, search, page, excluded=()):
+def list_characters(path, search, page, excluded=(), page_size=CHARACTER_PAGE_SIZE):
     if (not isinstance(search, str) or len(search) > 100
             or type(page) is not int or not 1 <= page <= 2 ** 31):
         raise ValueError("invalid search or page")
@@ -108,7 +108,7 @@ def list_characters(path, search, page, excluded=()):
         filters = (search, search, search, number, json.dumps(list(excluded)))
         total = db.execute(_STATEMENTS["count_characters"], filters).fetchone()[0]
         rows = db.execute(_STATEMENTS["list_characters"],
-                          (*filters, CHARACTER_PAGE_SIZE, (page - 1) * CHARACTER_PAGE_SIZE))
+                          (*filters, page_size, (page - 1) * page_size))
         characters = []
         for row in rows:
             param = {"em_attribute": row[4]}
@@ -125,7 +125,7 @@ def list_characters(path, search, page, excluded=()):
             character["revision"] = _revision(character, parameter, {
                 "collection_no": row[14]}, _grace_max(db, row[0]))
             characters.append(character)
-        return {"total": total, "page": page, "page_size": CHARACTER_PAGE_SIZE, "characters": characters}
+        return {"total": total, "page": page, "page_size": page_size, "characters": characters}
 
 
 def _available_skill(raw, indexes):
@@ -533,15 +533,15 @@ def update_characters(path, changes):
                              for identifier in seen}
 
 
-def list_players(path, search, page):
+def list_players(path, search, page, page_size=PAGE_SIZE):
     if (not isinstance(search, str) or len(search) > 100
             or type(page) is not int or not 1 <= page <= 2 ** 31):
         raise ValueError("invalid search or page")
     with database.core.connect(path) as db:
         db.execute(_STATEMENTS["begin_read"])
         total = db.execute(_STATEMENTS["count_players"], (search, search)).fetchone()[0]
-        rows = db.execute(_STATEMENTS["list_players"], (search, search, PAGE_SIZE, (page - 1) * PAGE_SIZE))
-        return {"total": total, "page": page, "page_size": PAGE_SIZE,
+        rows = db.execute(_STATEMENTS["list_players"], (search, search, page_size, (page - 1) * page_size))
+        return {"total": total, "page": page, "page_size": page_size,
                 "players": [{"user_id": row[0], "character_id": row[1]} for row in rows]}
 
 

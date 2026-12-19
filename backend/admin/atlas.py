@@ -56,13 +56,23 @@ def focus_page(ids, raw, size):
         raise LookupError("关联记录已不存在") from None
 
 
+def page_size(args, default):
+    if "page_size" not in args:
+        return default
+    raw = args["page_size"][0]
+    if not (1 <= len(raw) <= 3 and raw.isascii() and raw.isdecimal() and 1 <= int(raw) <= 200):
+        raise ValueError("invalid page size")
+    return int(raw)
+
+
 def view(server, query):
-    args = parse_qs(query, keep_blank_values=True, strict_parsing=True, max_num_fields=5)
-    if not args.keys() <= {"kind", "search", "filter", "page", "focus"} or any(len(v) != 1 for v in args.values()):
+    args = parse_qs(query, keep_blank_values=True, strict_parsing=True, max_num_fields=6)
+    if not args.keys() <= {"kind", "search", "filter", "page", "focus", "page_size"} or any(len(v) != 1 for v in args.values()):
         raise ValueError("invalid atlas query")
     kind = args.get("kind", [""])[0]
     term = args.get("search", [""])[0].strip().casefold()
     mode = args.get("filter", ["all"])[0]
+    size = page_size(args, 12)
     page = int(args.get("page", ["1"])[0])
     if not 1 <= page <= 1000000 or len(term) > 100:
         raise ValueError("invalid atlas page or search")
@@ -114,9 +124,9 @@ def view(server, query):
     else:
         raise ValueError("invalid atlas kind")
     if "focus" in args:
-        page = focus_page([row["id"] for row in rows], args["focus"][0], 12)
-    start = (page - 1) * 12
-    return dict(items=rows[start:start+12], total=len(rows), page=page, page_size=12, revision=state["revision"])
+        page = focus_page([row["id"] for row in rows], args["focus"][0], size)
+    start = (page - 1) * size
+    return dict(items=rows[start:start + size], total=len(rows), page=page, page_size=size, revision=state["revision"])
 
 
 def save(server, payload):

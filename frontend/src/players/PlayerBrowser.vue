@@ -8,18 +8,25 @@ defineProps({ prompt: String, prefix: String });
 const busy = ref(false);
 const admin = inject("admin"), page = ref(1), search = ref(""), id = ref(null);
 const list = ref({players: [], total: 0, page_size: 50});
-async function load(target = page.value) {
+const requestedSize = ref(null), applied = ref("");
+function resizePage(size, target) {
+  requestedSize.value = size;
+  load(target, applied.value).catch(error => { admin.status.value = error.message; });
+}
+async function load(target = page.value, term = search.value) {
   if (busy.value) return;
   busy.value = true;
   try {
-    list.value = await admin.request(`${api.players}?search=${encodeURIComponent(search.value)}&page=${target}`);
+    const limit = requestedSize.value ? `&page_size=${requestedSize.value}` : "";
+    list.value = await admin.request(`${api.players}?search=${encodeURIComponent(term)}&page=${target}${limit}`);
+    applied.value = term;
     page.value = target;
   } finally { busy.value = false; }
 }
 onMounted(() => load().catch(error => { admin.status.value = error.message; }));
 </script>
 <template>
-  <AtlasLayout label="玩家存档" :page="page" :selection="id" :busy="busy">
+  <AtlasLayout :page-size="list.page_size" @resize-page="resizePage" label="玩家存档" :page="page" :selection="id" :busy="busy">
     <template #list>
       <AtlasHeader title="玩家存档" :total="list.total" unit="玩家" />
       <form class="input-group mb-2" @submit.prevent="admin.navigate(() => load(1))">
@@ -29,7 +36,7 @@ onMounted(() => load().catch(error => { admin.status.value = error.message; }));
       <div :key="page" class="atlas-list player-list">
         <button v-for="player in list.players" :key="player.user_id" class="atlas-entry text-entry"
           :aria-pressed="id === player.user_id" type="button" @click="admin.navigate(() => id = player.user_id)">
-          <strong class="text-break">{{ player.user_id }}</strong><small>初始角色 {{ player.character_id }}</small>
+          <strong class="text-break" :title="player.user_id">{{ player.user_id }}</strong><small>初始角色 {{ player.character_id }}</small>
         </button>
         <p v-if="!busy && !list.total" class="text-center text-body-secondary my-4">没有匹配玩家</p>
       </div>

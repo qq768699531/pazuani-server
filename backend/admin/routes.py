@@ -165,9 +165,10 @@ class AdminHandler:
                 return
             if parsed.path == "/admin/api/characters":
                 query = parse_qs(parsed.query, keep_blank_values=True, strict_parsing=True)
-                if (set(query) - {"search", "page", "focus"} or any(len(values) != 1 for values in query.values())
+                if (set(query) - {"search", "page", "focus", "page_size"} or any(len(values) != 1 for values in query.values())
                         or not re.fullmatch(r"[0-9]{1,10}", query.get("page", ["1"])[0])):
                     raise ValueError("invalid query")
+                size = atlas.page_size(query, admin_database.CHARACTER_PAGE_SIZE)
                 page = int(query.get("page", ["1"])[0])
                 search = query.get("search", [""])[0]
                 with self.server.admin_lock:
@@ -176,8 +177,8 @@ class AdminHandler:
                         if search:
                             raise ValueError("定位武将时不能同时搜索")
                         ids = sorted(self.server.character_catalog.keys() - set(excluded))
-                        page = atlas.focus_page(ids, query["focus"][0], admin_database.CHARACTER_PAGE_SIZE)
-                    result = admin_database.list_characters(self.server.db, search, page, excluded)
+                        page = atlas.focus_page(ids, query["focus"][0], size)
+                    result = admin_database.list_characters(self.server.db, search, page, excluded, size)
                 self.respond(200, result)
                 return
             if parsed.path == "/admin/api/items":
@@ -193,11 +194,12 @@ class AdminHandler:
                 return
             if parsed.path == "/admin/api/players":
                 query = parse_qs(parsed.query, keep_blank_values=True, strict_parsing=True)
-                if (set(query) - {"search", "page"} or any(len(values) != 1 for values in query.values())
+                if (set(query) - {"search", "page", "page_size"} or any(len(values) != 1 for values in query.values())
                         or not re.fullmatch(r"[0-9]{1,10}", query.get("page", ["1"])[0])):
                     raise ValueError("invalid query")
                 self.respond(200, admin_database.list_players(
-                    self.server.db, query.get("search", [""])[0], int(query.get("page", ["1"])[0])))
+                    self.server.db, query.get("search", [""])[0], int(query.get("page", ["1"])[0]),
+                    atlas.page_size(query, admin_database.PAGE_SIZE)))
                 return
             if parsed.path == "/admin/api/player":
                 query = parse_qs(parsed.query, keep_blank_values=True, strict_parsing=True)

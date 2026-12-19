@@ -5,7 +5,46 @@ import { createAdmin } from "../src/context.js";
 
 afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals(); });
 
-it("pages ten characters at a time through backend pages and keeps search and empty states clear", async () => {
+it("uses full rows below the header and keeps the selected character on resize", async () => {
+  let resize;
+  const disconnect = vi.fn();
+  vi.stubGlobal("ResizeObserver", class {
+    constructor(callback) { resize = callback; }
+    observe() {}
+    disconnect = disconnect;
+  });
+  const admin = createAdmin();
+  admin.request = vi.fn(async path => {
+    const query = new URL(path, "http://localhost").searchParams;
+    const page_size = Number(query.get("page_size") || 10), page = Number(query.get("page"));
+    const characters = Array.from({length: page_size}, (_, i) => ({
+      id: (page - 1) * page_size + i + 1, name: "武将", attribute: 0, star_level: 3,
+    }));
+    return {total: 120, page_size, page, characters};
+  });
+  const wrapper = mount(Characters, {props: {focus: 9},
+    global: {provide: {admin}, stubs: {CharacterEditor: true}}});
+  await flushPromises();
+  vi.useFakeTimers();
+  const list = wrapper.get(".atlas-list").element;
+  Object.defineProperty(list, "clientHeight", {value: 279, configurable: true});
+  wrapper.get("thead").element.getBoundingClientRect = () => ({height: 40});
+  wrapper.get("tbody tr").element.getBoundingClientRect = () => ({height: 50});
+  resize();
+  await vi.advanceTimersByTimeAsync(120);
+  expect(wrapper.findAll("tbody tr")).toHaveLength(4);
+  expect(wrapper.get("tbody td").text()).toBe("9");
+  Object.defineProperty(list, "clientHeight", {value: 640});
+  wrapper.get("tbody tr").element.getBoundingClientRect = () => ({height: 50});
+  resize();
+  await vi.advanceTimersByTimeAsync(120);
+  expect(wrapper.findAll("tbody tr")).toHaveLength(12);
+  expect(wrapper.get("tbody td").text()).toBe("1");
+  wrapper.unmount();
+  expect(disconnect).toHaveBeenCalled();
+});
+
+it("falls back to ten characters at a time through backend pages and keeps search and empty states clear", async () => {
   const requests = [];
   const all = Array.from({length: 23}, (_, index) => ({
     id: index + 1, name: `武将 ${index + 1}`, revision: `r${index + 1}`,

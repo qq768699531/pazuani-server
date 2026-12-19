@@ -52,6 +52,21 @@ summary { cursor: pointer; font-weight: 500; overflow-wrap: anywhere; }
   width: 100%;
 }
 .atlas-list { flex: 1; min-height: 8rem; overflow: auto; }
+/* Keep row height independent of names, missing artwork and the current page. */
+.adaptive-atlas .atlas-list td:nth-child(2) { max-width: 0; width: 100%; }
+.adaptive-atlas .atlas-list td { white-space: nowrap; }
+.adaptive-atlas .atlas-choice { height: 2.25rem; min-width: 0; }
+.adaptive-atlas.ability-atlas .atlas-choice { height: 1.5rem; }
+.adaptive-atlas.two-lines .atlas-choice { height: 2.875rem; }
+.adaptive-atlas .atlas-choice > span, .adaptive-atlas .atlas-choice small,
+.adaptive-atlas .atlas-entry > span, .adaptive-atlas .atlas-entry strong {
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0;
+}
+.adaptive-atlas .atlas-choice img { flex: none; }
+.adaptive-atlas .atlas-entry { height: calc(3.75rem + 1px); }
+.adaptive-atlas .text-entry { height: calc(2.5rem + 1px); }
+.adaptive-atlas .atlas-entry small { white-space: nowrap; }
+.adaptive-atlas .paging > span { min-width: 7rem; white-space: nowrap; }
 .atlas-list thead { position: sticky; top: 0; z-index: 1; --bs-table-bg: var(--bs-tertiary-bg); }
 .atlas-list th { white-space: nowrap; font-size: .875rem; }
 .atlas-list tbody tr { cursor: pointer; }
@@ -60,6 +75,8 @@ summary { cursor: pointer; font-weight: 500; overflow-wrap: anywhere; }
 .character-workspace .page-jump input { width: 5rem; }
 @media (max-width: 991px), (max-height: 719px) {
   .atlas-list { max-height: 48vh; }
+  .adaptive-atlas .atlas-list { height: 48vh; }
+  .adaptive-atlas .player-list { height: 52vh; }
 }
 .empty-state { background: var(--bs-tertiary-bg); border-style: dashed !important; }
 .detail-form { border: 0; padding: 0; margin: 0; background: transparent; }

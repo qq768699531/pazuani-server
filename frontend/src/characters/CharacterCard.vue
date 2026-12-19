@@ -18,7 +18,7 @@ const emit = defineEmits(["open"]);
       <button class="atlas-choice d-flex align-items-center gap-2" type="button"
         :aria-label="`编辑武将 ${character.id} ${character.name}`" :aria-pressed="active">
         <PreviewImage :src="`${api.characters}/${character.id}/avatar`" alt="" compact loading="lazy" />
-        <span>{{ character.name }}
+        <span :title="character.name">{{ character.name }}
         </span>
       </button>
     </td>

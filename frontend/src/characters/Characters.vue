@@ -33,7 +33,8 @@ async function loadList(target) {
   try {
     for (;;) {
       const focus = target?.focus != null ? `&focus=${target.focus}` : "";
-      const result = await admin.request(`${api.characters}?search=${encodeURIComponent(requestedSearch)}&page=${currentPage}${focus}`);
+      const limit = requestedSize.value ? `&page_size=${requestedSize.value}` : "";
+      const result = await admin.request(`${api.characters}?search=${encodeURIComponent(requestedSearch)}&page=${currentPage}${focus}${limit}`);
       if (requestId !== listRequest) return;
       const size = Number(result.page_size) > 0 ? Number(result.page_size) : DEFAULT_PAGE_SIZE;
       const total = Number(result.total) > 0 ? Number(result.total) : 0;
@@ -64,6 +65,11 @@ async function loadList(target) {
       throw error;
     }
   }
+}
+const requestedSize = ref(null);
+function resizePage(size, target) {
+  requestedSize.value = size;
+  void loadList({page: target}).catch(error => { admin.status.value = error.message; });
 }
 function submitSearch() {
   if (listLoading.value) return;
@@ -101,7 +107,7 @@ function deleted(characterId) {
 </script>
 
 <template>
-  <AtlasLayout label="武将图鉴" list-class="character-list-panel" :page="page" :selection="id" :busy="listLoading">
+  <AtlasLayout :page-size="pageSize" @resize-page="resizePage" label="武将图鉴" list-class="character-list-panel" :page="page" :selection="id" :busy="listLoading">
     <template #list>
       <AtlasHeader title="武将图鉴" heading-id="character-list-title" unit="武将" :total="list.total"
         add="新增武将" :disabled="listLoading || creating" @create="admin.navigate(() => creating = true)" />

@@ -117,6 +117,14 @@ class AdminHttpTests(unittest.TestCase):
         atlas.publish(self.server, self.server.character_catalog)
         choices = json.loads(self.request("GET", "/admin/api/resources?kind=model&q=2")[1])
         self.assertFalse(next(r for r in choices["items"] if r["id"] == 2)["selectable"])
+        models = get("kind=models")["items"]
+        self.assertEqual(get("kind=models&page_size=1&page=2")["items"], models[1:2])
+        self.assertEqual(get(f"kind=models&page_size=1&focus={models[1]['id']}")["page"], 2)
+        for route in ("characters", "players", "atlas?kind=models"):
+            url = "/admin/api/" + route + ("&" if "?" in route else "?") + "page_size="
+            self.assertEqual(json.loads(self.request("GET", url + "7")[1])["page_size"], 7)
+            for invalid in ("0", "201", "abc", "2&page_size=3"):
+                self.assertEqual(self.request("GET", url + invalid)[0], 400)
         model = get("kind=models&filter=pending&search=100138")
         self.assertEqual(model["items"][0]["images"], ["portrait"])
         self.assertEqual(gacha.pool_ids(self.server.character_catalog), [1])

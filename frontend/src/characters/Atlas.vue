@@ -39,19 +39,27 @@ function create() {
     template_id: "", attribute: 0, hp: 500, attack: 10, defense: 0, money: 100, enabled: false};
   original.value = JSON.stringify(draft.value);
 }
-async function load(target = 1, term = applied.value, mode = filter.value, focus = null) {
+const requestedSize = ref(null);
+function resizePage(size, target) {
+  requestedSize.value = size;
+  return load(target, applied.value, filter.value, null, true);
+}
+async function load(target = 1, term = applied.value, mode = filter.value, focus = null, resizing = false) {
   busy.value = true;
   error.value = "";
   try {
     const query = new URLSearchParams({kind: props.kind, search: term, filter: mode, page: target});
+    if (requestedSize.value) query.set("page_size", requestedSize.value);
     if (focus != null && !term && monsters) query.set("focus", focus);
     const data = await admin.request(`${endpoint}?${query}`);
-    if (target > 1 && !data.items.length) return await load(1, term, mode, focus);
+    if (target > 1 && !data.items.length) return await load(1, term, mode, focus, resizing);
+    // A resize must not rebase an open draft onto a newer server revision.
+    if (resizing && monsters && draft.value) data.revision = result.value.revision;
     result.value = data;
     filter.value = mode;
     page.value = data.page ?? target;
     applied.value = term;
-    select(data.items.find(row => row.id === focus) || data.items[0] || null);
+    if (!resizing) select(data.items.find(row => row.id === focus) || data.items[0] || null);
   } catch (reason) { error.value = reason.message; }
   finally { busy.value = false; }
 }
@@ -94,7 +102,7 @@ onMounted(() => load(1, "", "all", props.focus));
 </script>
 
 <template>
-  <AtlasLayout :label="monsters ? '妖魔图鉴' : '模型资源库'" :page="page" :busy="busy" :selection="draft?.id ?? model?.id">
+  <AtlasLayout :page-size="result.page_size" @resize-page="resizePage" :label="monsters ? '妖魔图鉴' : '模型资源库'" :page="page" :busy="busy" :selection="draft?.id ?? model?.id">
     <template #list>
       <AtlasHeader :title="monsters ? '妖魔图鉴' : '模型资源库'" :unit="monsters ? '妖魔' : '模型'"
         :total="result.total" :add="monsters ? '新增妖魔' : ''" :disabled="busy || !result.revision"
@@ -116,7 +124,7 @@ onMounted(() => load(1, "", "all", props.focus));
           <PreviewImage v-if="monsters || row.images.length"
             :src="monsters ? image(row.model_id) : image(row.id, row.images.includes('avatar') ? 'avatar' : 'portrait')"
             alt="" compact />
-          <span>#{{ row.id }} {{ row.name || row.links?.[0]?.name || row.characters?.[0]?.name || '' }}</span>
+          <span :title="row.name || row.links?.[0]?.name || row.characters?.[0]?.name">#{{ row.id }} {{ row.name || row.links?.[0]?.name || row.characters?.[0]?.name || '' }}</span>
           <small v-if="monsters" :class="row.enabled && row.available ? 'text-success' : 'text-secondary'">
             {{ !row.available ? '资源不可用' : row.enabled ? '已启用' : '停用' }}
           </small>
