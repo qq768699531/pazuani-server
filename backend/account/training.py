@@ -5,6 +5,7 @@ import random
 import uuid
 
 import battles
+import puzzle_rules
 import commander_state
 import database.commander
 import database.activities
@@ -48,7 +49,8 @@ def _settle(tx, user, rules, resources, clears, catalog, key):
         units.append(gacha.grant_unit(draws, user, catalog, reward["char"]))
     missions.settle(tx, user)
     level_no = battles.difficulty(clears)
-    money, xp = battles.prize(level_no), 9 + level_no
+    run = reward if reward and reward["key"] == key else {}
+    money, xp = puzzle_rules.rewards(run, battles.prize(level_no), 9 + level_no)
     wallet.change(tx, user, money=money)
     old = commander_state.position(tx, user, rules)
     current = commander_state.award_in_transaction(tx, user, xp, rules, resources)
@@ -112,7 +114,10 @@ def handle(db, user, action, payload, catalog):
         if action == "mypage_battle_start":
             enemy = battles.enemy(tx, user, "training", clears, catalog)
             _, preview = battles.build(catalog, enemy, NAME, difficulty, 100*difficulty, COST)
-            preview["area_bossgetrate"] = DROP_RATE
+            pending = tx.snapshot(user, "training.reward")
+            rates = (pending.get("skill_rates", {}) if pending and pending["key"] == key
+                     else puzzle_rules.reward_rates(tx, user, catalog))
+            preview["area_bossgetrate"] = puzzle_rules.boss_chance(rates, DROP_RATE)
             return {"area_param": preview}
         definitions = tx.definition_connection()
         rules = numeric_rules.load_commander_progression(definitions)
@@ -144,7 +149,10 @@ def handle(db, user, action, payload, catalog):
             draws = database.gacha.GachaTransaction(definitions)
             total, _ = draws.inventory_capacity(user, enemy)
             config = draws.config()
-            reward = dict(key=key, char=enemy, drop=bool(config and total < config[3] and random.random() < DROP_RATE))
+            rates = puzzle_rules.reward_rates(tx, user, catalog)
+            chance = puzzle_rules.boss_chance(rates, DROP_RATE)
+            reward = dict(key=key, char=enemy, skill_rates=rates,
+                          drop=bool(config and total < config[3] and random.random() < chance))
             tx.store(user, "training.reward", reward)
         sequence, _ = battles.build(catalog, enemy, NAME, difficulty, 100*difficulty, COST, key=key)
         sequence["boss_get_info"].update(get_flag=reward["drop"], boss_param=catalog[enemy]["param"])

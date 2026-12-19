@@ -249,6 +249,20 @@ class AdminHttpTests(unittest.TestCase):
         self.assertEqual(self.server.character_catalog, character_definitions.load(self.server.db))
         self.assertEqual(self.request("POST", "/admin/api/skill-effect", body, origin=origin)[0], 400)
 
+    def test_skill_presets_are_additive_and_reject_stale_requests(self):
+        before = json.loads(self.request("GET", "/admin/api/skills")[1])
+        self.assertEqual(len(before["missing_skills"]), 125)
+        body = json.dumps({"expected": before["missing_skills"]}).encode()
+        def create():
+            return self.request("POST", "/admin/api/skill-presets", body, origin="http://192.168.1.2:53184")[0]
+        self.assertEqual(create(), 200)
+        self.assertEqual(create(), 400)
+        after = json.loads(self.request("GET", "/admin/api/skills")[1])
+        self.assertEqual(after["missing_skills"], [])
+        skills = [r for r in after["records"] if r["kind"] == "skill"]
+        self.assertEqual({r["param"]["em_cnattypeid"] for r in skills}, set(range(1, 128)))
+        self.assertEqual(self.server.character_catalog, character_definitions.load(self.server.db))
+
     def test_skill_copy_and_delete_refresh_catalog(self):
         origin = "http://192.168.1.2:53184"
         def post(path, payload):

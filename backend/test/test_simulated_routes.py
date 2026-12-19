@@ -253,6 +253,24 @@ class SimulationTests(unittest.TestCase):
                 self.assertEqual(clear["first_flag"], [1])
         self.assertEqual(character_inventory.count(self.db, "1")["num"], 2)
 
+    def test_reward_skill_is_server_selected_and_frozen_at_sequence_creation(self):
+        database.player.mark_tutorial_complete(self.db, "1")
+        skill = self.catalog[41]["param"]["em_cnat"]
+        skill.update(em_cnattypeid=43, em_cnat_cf=1.5)
+        params = dict(area_id=1, cam_mode=False)
+        before = wallet.balance(self.db, "1")["money"]
+        self.post("request_useStamina", **params, use_stamina=1)
+        self.post("request_battleSeq", **params, help_user_id=0)
+        skill.update(em_cnattypeid=21, em_cnat_cf=2.0)
+        self.post("request_battleSeq", **params, help_user_id=0)
+        result = self.post("request_battle_clr", btlclr_json=json.dumps(
+            {"area_id": 1, "skill_rates": {"money": 999999}}))
+        self.assertEqual((result["get_money"], result["get_exp"]), (75, 10))
+        self.assertEqual(wallet.balance(self.db, "1")["money"], before + 75)
+        self.post("request_useStamina", **params, use_stamina=1)
+        self.post("request_battleSeq", **params, help_user_id=0)
+        self.assertEqual(self.post("request_battle_clr", btlclr_json='{"area_id":1}')["get_exp"], 22)
+
     def test_training_spends_and_settles_once(self):
         params = {"cam_mode": False, "adv_event_mode": False}
         self.assertEqual(self.post("request_mypage_stage", **params)["stage_array"], [])
@@ -434,6 +452,18 @@ class SimulationTests(unittest.TestCase):
         self.post("request_sugoroku_user_update", pos_id=2, expected=2501)
         self.assertEqual(wallet.balance(self.db, "1")["money"], before+20)
 
+    def test_quest_abilities_use_selected_units_and_refill_only_once(self):
+        skill = self.catalog[41]["param"]["em_cnat"]
+        skill.update(em_cnattypeid=111)
+        self.assertEqual(self.post("request_quest")["quest_player"]["damage_reduce_rate_array"], [100, 0])
+        skill.update(em_cnattypeid=109, em_cnat_ci=2)
+        for i in range(6):
+            self.post("request_quest_user_update", old_pos_id_x=0, old_pos_id_y=i, pos_id_x=0, pos_id_y=i+1)
+        self.post("request_use_bp_quest")
+        self.post("request_use_bp_quest")
+        self.assertEqual(self.post("request_quest_charge")["bonus_step"], 2)
+        self.assertEqual(self.post("request_quest")["quest_player"]["remaining_step_num"], 8)
+
     def test_boards(self):
         old = wallet.balance(self.db, "1")["money"]
         for i in range(6):
@@ -455,6 +485,25 @@ class SimulationTests(unittest.TestCase):
             self.post("request_sugoroku_user_update", pos_id=pos, expected=2501)
         self.assertEqual(self.post("request_sugoroku")["sugoroku_player"]["lap_num"], 1)
         self.assertEqual(wallet.balance(self.db, "1")["money"], old + 150)
+
+    def test_raid_and_event_use_entry_skill_rates(self):
+        database.player.mark_tutorial_complete(self.db, "1")
+        skill = self.catalog[41]["param"]["em_cnat"]
+        skill.update(em_cnattypeid=21, em_cnat_cf=2.0)
+        self.post("request_bigboss_top")
+        boss = self.post("request_bigboss_list", page_no=1)["bossList"][0]
+        self.post("request_bigboss_battleSeq", uid=boss["uniqueID"], finder_id=boss["finderID"],
+                  lv=boss["lv"], use_bp=1, helper_id=0)
+        skill.update(em_cnattypeid=43, em_cnat_cf=1.5)
+        result = self.post("request_bigboss_result", damage=100)
+        self.assertEqual((result["ryo"], result["exp"]), (25, 10))
+        self.assertEqual(self.post("request_bigboss_result", damage=100), result)
+        before = wallet.balance(self.db, "1")["money"]
+        self.post("request_use_bp_awake_event")
+        self.post("request_awake_event_special_start", area_id=1)
+        skill.update(em_cnattypeid=0)
+        self.post("request_awake_event_special_reward")
+        self.assertEqual(wallet.balance(self.db, "1")["money"], before + 75)
 
     def test_raid_lifecycle(self):
         database.player.mark_tutorial_complete(self.db, "1")

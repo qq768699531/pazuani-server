@@ -117,7 +117,7 @@ def handle(db, user, action, data, catalog, enabled):
                      if k in owned and k in (catalog or {})]
             return dict(isAdvPartGet=bool(names), stageNameList=["演習場"]*len(names), charaNameList=names)
         if action.startswith(("quest", "sugoroku", "use_bp_")):
-            return event_boards.handle(tx, user, action, data, view, party[0] if party else None)
+            return event_boards.handle(tx, user, action, data, view, party[0] if party else None, catalog)
         if action == "awake_event":
             char = battles.enemy(tx, user, "awake", tx.value(user, "awake.wins"), catalog)
             return event_views.handle(tx, user, action, data, view, party, catalog[char]["param"])

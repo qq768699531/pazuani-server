@@ -1,6 +1,7 @@
 """Local quest and sugoroku boards. Positions and rewards belong to the save."""
 import commander_state
 import friends
+import puzzle_rules
 import numeric_rules
 import recovery
 import server_clock
@@ -67,7 +68,8 @@ def _player(tx, user, unit):
                 user_name=friends._name(tx, user), equip=unit)
 
 
-def _quest(tx, user, action, data, view, leader):
+def _quest(tx, user, action, data, view, leader, catalog):
+    abilities = puzzle_rules.quest_abilities(tx, user, catalog)
     steps = tx.value(user, "steps", 6)
     x, y = tx.value(user, "x"), tx.value(user, "y")
     points = tx.value(user, "search")
@@ -79,10 +81,10 @@ def _quest(tx, user, action, data, view, leader):
     if action == "use_bp_quest":
         timer = _bp(tx, user, not steps)
         if not steps:
-            tx.put(user, "steps", 6)
+            tx.put(user, "steps", 6 + abilities["steps"])
         return dict(m_bp_rec_all=timer, is_outside_period=False)
     if action == "quest_charge":
-        return dict(base_step=steps, bonus_step=0, is_outside_period=False)
+        return dict(base_step=min(steps, 6), bonus_step=max(0, steps - 6), is_outside_period=False)
     if action == "quest_user_move":
         # Preview only. The position update is the commit point for a move.
         return dict(remaining_step_num=max(0, steps - int(not data.get("is_return"))))
@@ -92,6 +94,9 @@ def _quest(tx, user, action, data, view, leader):
             raise LookupError("invalid door")
         tx.put(user, "door", 1)
         view["is_open"] = True
+        if "unlock" in abilities:
+            view["is_unlock_skill"] = True
+            view["unlock_skill_chara_name"], view["unlock_skill_name"] = abilities["unlock"]
         return view
     if action == "quest_user_update":
         old = number(data, "old_pos_id_x"), number(data, "old_pos_id_y")
@@ -110,8 +115,9 @@ def _quest(tx, user, action, data, view, leader):
                     reward_param=[dict(reward_name="50両", search_point=total)] if earned else [])
     player = _player(tx, user, leader)
     player.update(pos_id_x=x, pos_id_y=y, search_point=points, remaining_step_num=steps,
-                  hp_rate=1.0, movable_flag_array=[1]*10, damage_reduce_rate_array=[0, 0],
-                  encount_adjust_rate=0, key_num_array=[0]*5, auto_recover_rate=0)
+                  hp_rate=1.0, movable_flag_array=[1]*10, damage_reduce_rate_array=abilities["reduce"],
+                  encount_adjust_rate=abilities["encounter"], key_num_array=[0]*5,
+                  auto_recover_rate=abilities["recover"])
     objects = [dict(type=kind, map_id=1, pos_id_x=pos, pos_id_y=0, param1=1, param2=0,
                     param3=0, param4=0, param5=0, name=name, icon_id=0, uid=pos+1)
                for pos, kind, name in [(0, 40, "出発"), (1, 41, "案内"), (2, 7, "木の扉")]
@@ -161,11 +167,12 @@ def _dice(tx, user, action, data, view, leader):
     return view
 
 
-def handle(tx, user, action, data, view, leader):
+def handle(tx, user, action, data, view, leader, catalog):
     mode = "quest" if "quest" in action else "sugoroku"
     if number(data, mode + "_id", 1) != 1 or number(data, "map_id", 1) != 1:
         raise LookupError("unknown board")
     if action.endswith("_present"):
         return _gift(tx, user, action, mode, data)
-    run = _quest if mode == "quest" else _dice
-    return run(tx, user, action, data, view, leader)
+    if mode == "quest":
+        return _quest(tx, user, action, data, view, leader, catalog)
+    return _dice(tx, user, action, data, view, leader)

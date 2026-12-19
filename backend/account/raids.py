@@ -4,6 +4,7 @@ import math
 from datetime import datetime, timezone
 
 import battles
+import puzzle_rules
 import database.activities
 import friends
 import server_clock
@@ -88,6 +89,7 @@ def _start(tx, user, owner, boss, raid, data, catalog):
                               battles.RATES[cost])
     response = dict(param=dict(stage_name="妖魔討伐", area_array=[area]), seq=seq)
     tx.store(user, "raid_run", dict(uid=uid, owner=owner, cost=cost, helper=helper,
+                                   skill_rates=puzzle_rules.reward_rates(tx, user, catalog),
                                    key=seq["return_key"], response=response))
     tx.store(user, "raid_result", None)
     return response
@@ -118,6 +120,7 @@ def result(tx, user, data, now):
     metric = f"raid_points.{now // 604800}"
     before = tx.value(user, metric)
     money, xp = (100, 20) if victory else (25, 5) if actual else (0, 0)
+    money, xp = puzzle_rules.rewards(run, money, xp)
     if actual:
         hit = raid["hits"].setdefault(str(tx.public_id(user)), dict(count=0, damage=0, points=0))
         hit["count"] += 1

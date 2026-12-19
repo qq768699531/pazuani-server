@@ -127,7 +127,7 @@ async function deleteCharacter() {
               <span v-if="!form.collection_visible" class="badge text-bg-warning">图鉴隐藏</span>
             </div>
             <p class="small text-body-secondary mb-1">图鉴 ID {{ form.collection_no || '—' }}</p>
-            <p class="small text-body-secondary mb-0">当前必杀：{{ data.special.em_spatname }}（网络值 {{ form.em_geo }}）</p>
+            <p class="small text-body-secondary mb-0">当前必杀：{{ data.special_rules?.[form.em_geo - 1]?.name || data.special.em_spatname }}（网络值 {{ form.em_geo }}）</p>
           </div>
         </header>
 

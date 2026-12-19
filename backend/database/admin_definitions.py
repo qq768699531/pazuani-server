@@ -16,6 +16,7 @@ from database import definitions as definition_database
 from database import definition_fields
 import numeric_rules
 import skill_definitions
+import puzzle_rules
 from .inventory import _read_character
 
 
@@ -123,6 +124,10 @@ def list_characters(path, search, page):
         return {"total": total, "page": page, "page_size": CHARACTER_PAGE_SIZE, "characters": characters}
 
 
+def _available_skill(raw, indexes):
+    return type(raw) is int and 1 <= raw <= len(puzzle_rules.SKILL_NAMES) and raw - 1 in indexes["skill"]
+
+
 def character_detail(path, character_id):
     if type(character_id) is not int or character_id < 0:
         raise ValueError("invalid character id")
@@ -142,9 +147,9 @@ def character_detail(path, character_id):
     for identifier, skill in skills.items():
         if skill["kind"] == "skill":
             raw = skill["param"]["em_cnattypeid"]
-            choices.append({"id": identifier, "name": skill["param"]["em_cnatname"],
+            choices.append({"id": identifier, "name": puzzle_rules.display_skill(skill["param"])["em_cnatname"],
                             "type_index": None if raw in (0, 10000) else raw - 1,
-                            "selectable": raw in (56, 57)})
+                            "selectable": _available_skill(raw, indexes)})
     return {
         "id": character_id, "name": row["name"], "model_id": row["model_id"],
         "revision": _revision(character, parameter, collection, grace_max),
@@ -160,6 +165,7 @@ def character_detail(path, character_id):
         "stars": stars(),
         "attribute": row["param"]["em_attribute"], "skill_ids": parameter["skill_ids"],
         "skill_choices": choices, "skill_types": indexes["skill"],
+        "special_rules": puzzle_rules.special_rules(),
         "special_types": indexes["special"], "special": row["param"]["em_spat"],
         "preview": {"portrait": None, "avatar": None, "special_icon": None},
     }
@@ -428,7 +434,7 @@ def update_characters(path, changes):
                     skill_id = change[key]
                     skill = skills.get(skill_id) if type(skill_id) is int else None
                     if (skill is None or skill["kind"] != "skill"
-                            or skill["param"]["em_cnattypeid"] not in (56, 57)):
+                            or not _available_skill(skill["param"]["em_cnattypeid"], indexes)):
                         raise ValueError("ordinary skill is not available")
                     parameter["skill_ids"][field] = skill_id
                 if "special" in change:
@@ -601,6 +607,39 @@ def resource_ids(path, kind):
         return {row[0] for row in db.execute(_STATEMENTS[statement])}
 
 
+def _missing_skills(skills, effects, indexes):
+    linked = {row["effect_id"] for row in skills if row["kind"] == "skill"}
+    configured = {effect["param"]["em_cnattypeid"] - 1 for effect in effects
+                  if effect["kind"] == "skill" and effect["id"] in linked}
+    return sorted(set(indexes["skill"]).intersection(range(len(puzzle_rules.SKILL_NAMES))) - configured)
+
+
+def add_skill_presets(path, expected):
+    """Explicit, additive test setup. Existing effects, assignments and inventories stay intact."""
+    if not isinstance(expected, list) or not expected or any(type(i) is not int for i in expected):
+        raise ValueError("invalid skill preset selection")
+    with database.core.connect(path) as db:
+        db.execute(_STATEMENTS["begin_write"])
+        with db:
+            records, indexes = definition_database.read_connection(db)
+            skills, effects = records[2:4]
+            if expected != _missing_skills(skills, effects, indexes):
+                raise ValueError("skill types changed since they were loaded")
+            used = {row["id"] for rows in (skills, effects) for row in rows}
+            identifier = 3000
+            for index in expected:
+                while identifier in used:
+                    identifier += 1
+                skill = {"id": identifier, "kind": "skill", "effect_id": identifier,
+                         "name": puzzle_rules.SKILL_NAMES[index], "description": puzzle_rules.description(index)}
+                effect = {"id": identifier, "kind": "skill", "param": puzzle_rules.skill_preset(index)}
+                skills.append(skill)
+                effects.append(effect)
+                definition_database.insert_skill_with_effect(db, skill, effect)
+                identifier += 1
+            return character_definitions.parse(*records, indexes=indexes)
+
+
 def skill_library(path):
     skills, effects, indexes = definition_database.read_skill_library(path)
     symbols = {}
@@ -616,6 +655,8 @@ def skill_library(path):
                          "param": parsed[row["id"]]["param"],
                          "revision": _skill_revision(row, effects_by_id)} for row in skills],
             "indexes": indexes, "client_symbols": symbols,
+            "missing_skills": _missing_skills(skills, effects, indexes),
+            "skill_names": puzzle_rules.SKILL_NAMES, "special_rules": puzzle_rules.special_rules(),
             "effects": [{"id": effect["id"], "kind": effect["kind"],
                          "values": {key: str(value) for key, value in effect["param"].items()},
                          "revision": _effect_revision(effect),
@@ -687,7 +728,7 @@ def copy_skill(path, identifier, kind, source_id, expected):
             if any(row["id"] == identifier for row in records[2]):
                 raise ValueError("skill identifier already exists")
             effect = effects[source["effect_id"]]
-            allowed = (effect["param"]["em_cnattypeid"] in (56, 57) if kind == "skill"
+            allowed = (_available_skill(effect["param"]["em_cnattypeid"], indexes) if kind == "skill"
                        else effect["param"]["em_geo"] - 1 in indexes["special"])
             if not allowed:
                 raise ValueError("copy is unavailable for unverified skill types")

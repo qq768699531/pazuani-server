@@ -129,6 +129,11 @@ def _read_libraries(db):
     return skills, effects, indexes
 
 
+def insert_skill_with_effect(db, row, effect):
+    db.execute(_SQL["insert_skill_effect"], (effect["id"], *fields.values(fields.SKILL, effect["param"])))
+    db.execute(_SQL["insert_skill"], (row["id"], row["name"], row["description"], row["effect_id"]))
+
+
 def read_client_symbols(path):
     with closing(_connect_readonly(path)) as db:
         return db.execute(_SQL["select_client_symbols"]).fetchall()

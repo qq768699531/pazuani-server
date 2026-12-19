@@ -51,6 +51,6 @@ const emit = defineEmits(["stage"]);
         </select>
       </label>
     </div>
-    <p class="form-hint">可选普通技能仅包含已配置的本地记录；角色配招并非原版映射。</p>
+    <p class="form-hint">可在技能页补齐缺失类型。预设参数和武将配招采用测试兼容规则。</p>
   </fieldset>
 </template>

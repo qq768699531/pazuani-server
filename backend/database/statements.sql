@@ -948,3 +948,12 @@ DELETE FROM friend_pool_entries
 INSERT INTO friend_pool_entries VALUES (?, ?, ?)
 -- name: begin_friend_snapshot
 BEGIN
+
+-- name: activity_party_members
+SELECT s.char_id FROM character_formation f
+JOIN character_formation_slots s ON s.user_id=f.user_id AND s.tbl_id=f.equip_tbl_id
+JOIN character_instances c ON (c.user_id,c.char_id,c.serial_no)=(s.user_id,s.char_id,s.serial_no)
+WHERE f.user_id=? AND s.position BETWEEN 0 AND 4
+AND NOT EXISTS (SELECT 1 FROM stored_characters r
+                WHERE (r.user_id,r.char_id,r.serial_no)=(s.user_id,s.char_id,s.serial_no))
+ORDER BY s.position

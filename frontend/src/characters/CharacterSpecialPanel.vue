@@ -16,10 +16,16 @@ const emit = defineEmits(["stage"]);
       <label v-for="index in data.special_types" :key="index" class="choice special-choice">
         <input v-model="form.em_geo" type="radio" name="special" :value="index + 1" @change="emit('stage')">
         <PreviewImage :src="`${api.specialTypes}/${index}/icon?attribute=${form.attribute}`" :alt="`类型 ${index} 图标`" compact />
-        <span>类型 {{ index }}</span>
+        <span>{{ data.special_rules?.[index]?.name || `类型 ${index}` }}</span>
       </label>
     </div>
-    <p class="form-hint">当前必杀：{{ data.special.em_spatname }}，网络值 {{ form.em_geo }}</p>
+    <div v-if="data.special_rules?.[form.em_geo - 1]" class="d-flex align-items-center gap-3">
+      <pre class="mb-0" aria-label="必杀消除图形">{{ data.special_rules[form.em_geo - 1].shape.join('\n').replaceAll('#', '■').replaceAll('.', '□') }}</pre>
+      <div>总大将或助战以对应颜色消除实心格，发动全体攻击。
+        <br>基础倍率 ×{{ data.special_rules[form.em_geo - 1].rate }} · 属性编号
+        {{ data.special_rules[form.em_geo - 1].ids[form.attribute] }} · 网络值 {{ form.em_geo }}
+      </div>
+    </div>
     <p class="form-hint">图标按角色属性着色。以下必杀参数的原版含义及有效组合尚在核实，类型切换保留未修改的值；旧占位不代表原版配招。</p>
   </fieldset>
 

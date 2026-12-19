@@ -1,17 +1,46 @@
 <script setup>
 import { api } from "./api.js";
-import { inject, onMounted, ref } from "vue";
+import { computed, inject, onMounted, ref } from "vue";
 import { unsigned } from "../context.js";
 import SkillRecord from "./SkillRecord.vue";
 import SkillEffect from "./SkillEffect.vue";
 
 const admin = inject("admin"), records = ref([]), effects = ref([]), indexes = ref({skill: [], special: []});
 const source = ref(""), identifier = ref(""), busy = ref(false);
+const missing = ref([]), names = ref([]), symbols = ref({}), specials = ref([]), query = ref("");
+function typeName(record) {
+  if (record.kind === "special") return specials.value[record.param.em_geo - 1]?.name || "";
+  const index = record.param.em_cnattypeid - 1;
+  return [names.value[index], symbols.value[index]].filter(Boolean).join(" · ");
+}
+const filtered = computed(() => records.value.filter(row =>
+  [row.id, row.name, row.description, typeName(row)].join(" ").toLowerCase().includes(query.value.trim().toLowerCase())));
+const visibleEffects = computed(() => {
+  if (!query.value.trim()) return effects.value;
+  const ids = new Set(filtered.value.map(row => row.id));
+  return effects.value.filter(effect => effect.references.some(id => ids.has(id)));
+});
+async function addPresets() {
+  if (busy.value || admin.definitionBusy.value || !missing.value.length) return;
+  if (admin.queue.pending()) { admin.status.value = "请先保存未完成的修改"; return; }
+  if (!confirm(`补齐 ${missing.value.length} 种测试兼容技能？将新增独立效果，保留已有配招。`)) return;
+  busy.value = admin.definitionBusy.value = true;
+  try {
+    await admin.post(api.skillPresets, {expected: missing.value});
+    await load();
+    admin.status.value = "技能已补齐，可在武将页配置";
+  } catch (error) { admin.status.value = error.message; }
+  finally { busy.value = admin.definitionBusy.value = false; }
+}
 async function load() {
   const result = await admin.request(api.skills);
   records.value = result.records;
   effects.value = result.effects || [];
   indexes.value = result.indexes;
+  missing.value = result.missing_skills || [];
+  names.value = result.skill_names || [];
+  symbols.value = result.client_symbols?.PuzzleSkillType || {};
+  specials.value = result.special_rules || [];
 }
 function effectSaved(effect, result) {
   effect.values = result.values;
@@ -23,7 +52,7 @@ function effectSaved(effect, result) {
   }
 }
 function canCopy(record) {
-  return record.kind === "skill" ? [56, 57].includes(record.param.em_cnattypeid) :
+  return record.kind === "skill" ? indexes.value.skill.includes(record.param.em_cnattypeid - 1) :
     indexes.value.special.includes(record.param.em_geo - 1);
 }
 async function copy() {
@@ -60,7 +89,7 @@ onMounted(() => load().catch(error => { admin.status.value = error.message; }));
 <template>
   <section class="skill-workspace">
     <h2>技能与必杀记录</h2>
-    <p>可修改本地名称、说明和原始效果协议值；游戏效果及有效组合尚未验证。修改会影响引用该记录的武将。</p>
+    <p>技能预设采用测试兼容参数。原版配招与部分触发条件尚未确认，请在分配前核对共享效果。</p>
     <button class="btn btn-outline-primary btn-sm" type="button" :disabled="busy" @click="admin.navigate(load)">刷新</button>
     <fieldset :disabled="busy"><legend>复制技能或必杀记录</legend>
       <label>来源 <select v-model="source"><option value="">请选择</option>
@@ -72,13 +101,17 @@ onMounted(() => load().catch(error => { admin.status.value = error.message; }));
       <button class="btn btn-outline-primary btn-sm" type="button" :disabled="busy" @click="copy">确认新增</button>
       <p>复制沿用原效果；存在玩家数据、抽卡历史或定义引用时禁止删除。</p>
     </fieldset>
+    <button v-if="missing.length" class="btn btn-outline-primary" type="button" :disabled="busy"
+      @click="addPresets">补齐 {{ missing.length }} 种缺失技能</button>
+    <label>查找技能或必杀 <input type="search" v-model="query" placeholder="记录 ID、名称、说明或枚举名"></label>
+    <p v-if="!filtered.length">没有匹配记录</p>
     <div class="skill-records">
-      <SkillRecord v-for="record in records" :key="`${record.kind}:${record.id}`" :record="record" :disabled="busy"
+      <SkillRecord v-for="record in records" v-show="filtered.includes(record)" :type-name="typeName(record)" :key="`${record.kind}:${record.id}`" :record="record" :disabled="busy"
         @saved="record.revision = $event" @delete="remove(record)" />
     </div>
     <div class="skill-effects">
       <h3>共享效果定义</h3>
-      <SkillEffect v-for="effect in effects" :key="`${effect.kind}:${effect.id}`" :effect="effect" :disabled="busy"
+      <SkillEffect v-for="effect in effects" v-show="visibleEffects.includes(effect)" :key="`${effect.kind}:${effect.id}`" :effect="effect" :disabled="busy"
         @saved="effectSaved" />
     </div>
   </section>

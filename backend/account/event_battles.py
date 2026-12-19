@@ -1,5 +1,6 @@
 """One local course per event, using the distinct v63000 response envelopes."""
 import battles
+import puzzle_rules
 import database.activities
 import wallet
 
@@ -72,6 +73,7 @@ def _start(tx, user, action, mode, data, catalog, char):
         if mode in ("tough", "survival"):
             response.update(m_user_data=_course(tx, user, mode), m_advPartId=0, m_afterBattleAdvPartId=0)
     tx.store(user, "event", dict(mode=mode, action=action, settled=False, char=char,
+                                 skill_rates=puzzle_rules.reward_rates(tx, user, catalog),
                                  level=level, key=seq["return_key"], response=response))
     return response
 
@@ -90,7 +92,7 @@ def _finish(tx, user, run, damage=None, lost=False):
         tx.put(user, mode+".reserved", 0)
     if win:
         tx.add(user, mode+".wins", 1)
-    money, xp = (battles.prize(level), 9 + level) if win else (0, 0)
+    money, xp = puzzle_rules.rewards(run, battles.prize(level), 9 + level) if win else (0, 0)
     status = battles.award(tx, user, money, xp)
     run.update(settled=True, won=win)
     run["clear"] = dict(status, clr_num=tx.value(user, mode+".wins"), chara_array=[], evo_item_array=[],

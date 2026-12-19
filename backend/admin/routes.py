@@ -312,7 +312,7 @@ class AdminHandler:
                                  "/admin/api/player-instances", "/admin/api/player-instance",
                                  "/admin/api/player-formation", "/admin/api/player-tutorial",
                                  "/admin/api/character-statistics", "/admin/api/character-initial-values",
-                                 "/admin/api/skill-copy", "/admin/api/skill-delete", "/admin/api/skill-effect",
+                                 "/admin/api/skill-presets", "/admin/api/skill-copy", "/admin/api/skill-delete", "/admin/api/skill-effect",
                                  "/admin/api/character-copy", "/admin/api/character-delete"}:
                 raise LookupError("administration route not found")
             limit = 2**21 if self.path == "/admin/api/gacha-pools" else _MAX_BODY
@@ -411,6 +411,11 @@ class AdminHandler:
                     catalog, result = admin_database.update_skill_effect(
                         self.server.db, payload["id"], payload["kind"], payload["changes"], payload["expected"])
                     self.server.character_catalog = catalog
+            elif self.path == "/admin/api/skill-presets" and set(payload) == {"expected"}:
+                with self.server.admin_lock:
+                    self.server.character_catalog = admin_database.add_skill_presets(
+                        self.server.db, payload["expected"])
+                result = {"created": len(payload["expected"])}
             elif self.path == "/admin/api/skill-copy" and set(payload) == {"id", "kind", "source_id", "expected"}:
                 with self.server.admin_lock:
                     self.server.character_catalog = admin_database.copy_skill(

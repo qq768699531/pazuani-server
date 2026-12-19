@@ -5,6 +5,23 @@ import { createAdmin } from "../src/context.js";
 
 afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals(); });
 
+it("adds only the missing skill types after confirmation", async () => {
+  const writes = [];
+  vi.stubGlobal("confirm", vi.fn(() => true));
+  vi.stubGlobal("fetch", vi.fn(async (url, options) => {
+    if (options) writes.push([url, JSON.parse(options.body)]);
+    return {ok: true, json: async () => ({records: [], effects: [], missing_skills: writes.length ? [] : [0, 126],
+      indexes: {skill: [0, 126], special: []}})};
+  }));
+  const wrapper = mount(Skills, {global: {provide: {admin: createAdmin()}}});
+  await flushPromises();
+  await wrapper.findAll("button").find(b => b.text().includes("补齐")).trigger("click");
+  await flushPromises();
+  expect(writes).toEqual([["/admin/api/skill-presets", {expected: [0, 126]}]]);
+  expect(wrapper.text()).not.toContain("补齐 2 种");
+  wrapper.unmount();
+});
+
 it("copies and deletes only on confirmed explicit operations", async () => {
   vi.useFakeTimers();
   const rows = [{id: 2, kind: "skill", name: "Skill", description: "Text",
