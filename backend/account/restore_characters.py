@@ -43,7 +43,11 @@ def skill_name(skill):
 
 
 def skill_effect(skill):
-    """Encode a single level. A missing coefficient never borrows another level's effect."""
+    return puzzle_rules.encode_generated_rates(skill_ratios(skill))
+
+
+def skill_ratios(skill):
+    """Build one level from documented ratios and explicitly requested estimates."""
     effect = dict.fromkeys(definition_fields.SKILL, 0)
     # Type 0 is unassigned. The text remains readable without triggering a guessed ability.
     name = skill["name"]
@@ -95,6 +99,32 @@ def quest_skills(folder):
                 yield {**skill, "description": description}
 
 
+def correct_generated_rates(db, records, entries):
+    """Match the entire previous generated row, including its text. Never convert custom fields."""
+    originals = {(skill_name(s), skill_text(s)): skill_ratios(s) for s in entries}
+    for index in (0, 1, 3, 4, 5, 6):
+        key = (puzzle_rules.SKILL_NAMES[index], puzzle_rules.description(index))
+        originals[key] = puzzle_rules.preset_ratios(index)
+    effects = {row["id"]: row["param"] for row in records[3]}
+    changed = []
+    for record in records[2]:
+        original = originals.get((record["name"], record["description"]))
+        if record["kind"] != "skill" or original != effects[record["effect_id"]]:
+            continue
+        values = puzzle_rules.encode_generated_rates(original)
+        if values != original:
+            _write_effect(db, record["effect_id"], values)
+            changed.append(record["name"])
+    return changed
+
+
+def _write_effect(db, identifier, values):
+    fields = definition_fields.SKILL
+    columns = ", ".join(field + "=?" for field in fields)
+    db.execute(f"UPDATE skill_effects SET {columns} WHERE id=?",
+               (*definition_fields.values(fields, values), identifier))
+
+
 def fill_missing_rates(db, records, entries):
     """Upgrade only previously imported, inactive rows with unchanged names and descriptions."""
     effects = {row["id"]: row["param"] for row in records[3]}
@@ -109,10 +139,7 @@ def fill_missing_rates(db, records, entries):
         values = skill_effect(skill)
         if not values["em_cnattypeid"]:
             continue
-        fields = definition_fields.SKILL
-        columns = ", ".join(field + "=?" for field in fields)
-        db.execute(f"UPDATE skill_effects SET {columns} WHERE id=?",
-                   (*definition_fields.values(fields, values), record["effect_id"]))
+        _write_effect(db, record["effect_id"], values)
         changed.append(record["name"])
     return changed
 
@@ -144,7 +171,7 @@ def add_skills(db, records, entries):
     return assigned
 
 
-def restore(paths, *, commit=False, rates_only=False):
+def restore(paths, *, commit=False, rates_only=False, correct_rates=False):
     source = ROOT / "frontend/src/characters/famitsu.json"
     rows = json.loads(source.read_text(encoding="utf-8"))
     if paths.definitions.samefile(definitions.DEFAULT_PATH):
@@ -164,9 +191,10 @@ def restore(paths, *, commit=False, rates_only=False):
               AND NOT EXISTS (SELECT 1 FROM character_special_overrides WHERE id=c.id)
         """))
         records, _ = definitions.read_connection(db)
-        if rates_only:
+        if rates_only or correct_rates:
             entries = [row["skill"] for row in rows.values()] + list(quest_skills(source.parent))
-            changed = fill_missing_rates(db, records, entries)
+            operation = correct_generated_rates if correct_rates else fill_missing_rates
+            changed = operation(db, records, entries)
             updated, indexes = definitions.read_connection(db)
             character_definitions.parse(*updated, indexes=indexes)
             if commit:
@@ -218,7 +246,9 @@ def restore(paths, *, commit=False, rates_only=False):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--apply", action="store_true")
-    parser.add_argument("--rates-only", action="store_true", help="fill inactive researched multipliers")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--correct-rates", action="store_true", help="encode older generated rates in client units")
+    mode.add_argument("--rates-only", action="store_true", help="fill inactive researched multipliers")
     parser.add_argument("--runtime", type=Path, default=ROOT / "runtime")
     args = parser.parse_args()
     paths = DatabasePaths(args.runtime / "users.sqlite", args.runtime / "definitions.sqlite")
@@ -230,5 +260,5 @@ if __name__ == "__main__":
         with closing(sqlite3.connect(paths.definitions.as_uri() + "?mode=ro", uri=True)) as db:
             with closing(sqlite3.connect(backup.name)) as output:
                 db.backup(output)
-    models = restore(paths, commit=args.apply, rates_only=args.rates_only)
+    models = restore(paths, commit=args.apply, rates_only=args.rates_only, correct_rates=args.correct_rates)
     print("Applied" if args.apply else "Preview", len(models), models)

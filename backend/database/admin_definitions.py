@@ -14,6 +14,7 @@ import database
 import database.core
 from database import definitions as definition_database
 from database import atlas, definition_fields
+from database.paths import DatabasePaths
 import numeric_rules
 import skill_definitions
 import puzzle_rules
@@ -693,6 +694,55 @@ def add_skill_presets(path, expected):
             return character_definitions.parse(*records, indexes=indexes)
 
 
+# Administrative labels describe mechanics, even when the skill preset uses a named ability.
+_TYPE_LABELS = {
+    4: "総大将の攻撃強化", 5: "敵総大将からの被ダメージ軽減", 6: "助っ人の攻撃強化",
+    8: "素材ドロップ増加", 9: "千両箱ドロップ増加", 10: "回復量増加", 11: "敵の初回攻撃遅延",
+    12: "総大将の捕獲率上昇", 13: "攻撃回避", 20: "獲得経験値増加", 21: "妖魔符ドロップ増加",
+    22: "残り体力低下時の攻撃強化", 24: "通常攻撃の全体化", 26: "敵の攻撃カウント増加",
+    27: "通常攻撃の二回化", 108: "探索歩数追加", 110: "毒床ダメージ軽減", 111: "溶岩床ダメージ軽減",
+}
+
+
+def _type_rows(db, indexes):
+    labels = {}
+    if db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='skill_type_labels'").fetchone():
+        labels = {i: (name, description) for i, name, description in db.execute(
+            "SELECT type_index, name, description FROM skill_type_labels")}
+    rows = []
+    for index in indexes:
+        default = _TYPE_LABELS.get(index, puzzle_rules.SKILL_NAMES[index])
+        name, description = labels.get(index, (default, puzzle_rules.description(index)))
+        rows.append(dict(id=index, kind="skillType", name=name, description=description))
+    return rows
+
+
+def _type_database(path):
+    target = path.definitions if isinstance(path, DatabasePaths) else Path(path)
+    return target.resolve(strict=True).as_uri()
+
+
+def update_skill_type(path, identifier, name, description, expected):
+    """Only edit admin metadata. Enum values and per-skill effects are independent."""
+    if (type(identifier) is not int or identifier not in range(len(puzzle_rules.SKILL_NAMES))
+            or not isinstance(name, str) or not name.strip() or len(name) > 100
+            or not isinstance(description, str) or len(description) > 1000
+            or any(ord(c) < 32 and c not in "\n\t" for c in name + description)):
+        raise ValueError("invalid skill type text")
+    with database.core.connect(_type_database(path) + "?mode=rw") as db, db:
+        db.execute(_STATEMENTS["begin_write"])
+        if not db.execute("SELECT 1 FROM skill_types WHERE type_index=?", (identifier,)).fetchone():
+            raise LookupError("unknown skill type")
+        current = _type_rows(db, [identifier])[0]
+        if expected != {key: current[key] for key in ("name", "description")}:
+            raise ValueError("skill type changed since it was loaded")
+        db.execute("""CREATE TABLE IF NOT EXISTS skill_type_labels (
+            type_index INTEGER PRIMARY KEY, name TEXT NOT NULL, description TEXT NOT NULL)""")
+        db.execute("""INSERT INTO skill_type_labels VALUES (?, ?, ?)
+                      ON CONFLICT(type_index) DO UPDATE SET name=excluded.name, description=excluded.description""",
+                   (identifier, name, description))
+
+
 def skill_library(path, kind=None):
     skills, effects, indexes = definition_database.read_skill_library(path)
     symbols = {}
@@ -712,6 +762,8 @@ def skill_library(path, kind=None):
         references[row["effect_id"]].append(row["id"])
     metadata = {}
     if kind != "special":
+        with database.core.connect(_type_database(path) + "?mode=ro") as db:
+            metadata["skill_types"] = _type_rows(db, indexes["skill"])
         metadata.update(missing_skills=_missing_skills(skills, effects, indexes),
                         skill_names=puzzle_rules.SKILL_NAMES, skill_examples=puzzle_rules.SKILL_EXAMPLES)
     if kind != "skill":
@@ -775,9 +827,13 @@ def update_skill_effect(path, identifier, kind, changes, expected):
                              "revision": _effect_revision(effect), "skill_revisions": revisions}
 
 
-def copy_skill(path, identifier, kind, source_id, expected):
-    if (type(identifier) is not int or not 0 <= identifier < 2 ** 31
-            or type(source_id) is not int or not 0 <= source_id < 2 ** 31
+def copy_skill(path, identifier, kind, source_id, expected, *, level=None):
+    if level is not None:
+        if type(level) is not int or not 1 <= level < 2 ** 31 or kind != "skill" or identifier is not None:
+            raise ValueError("invalid skill level")
+    elif type(identifier) is not int or not 0 <= identifier < 2 ** 31:
+        raise ValueError("invalid skill identifier")
+    if (type(source_id) is not int or not 0 <= source_id < 2 ** 31
             or kind not in ("skill", "special") or not isinstance(expected, str)):
         raise ValueError("invalid skill copy")
     with database.core.connect(path) as db:
@@ -790,6 +846,14 @@ def copy_skill(path, identifier, kind, source_id, expected):
             effects = {row["id"]: row for row in records[3]}
             if _skill_revision(source, effects) != expected:
                 raise ValueError("source skill changed since it was loaded")
+            if level is not None:
+                base = re.sub(r"\s*LV\s*[0-9]+$", "", source["name"], flags=re.IGNORECASE).strip()
+                name = f"{base}LV{level}"
+                if not base or len(name) > 100 or any(
+                        row["kind"] == "skill" and row["name"].casefold() == name.casefold() for row in records[2]):
+                    raise ValueError("invalid or duplicate skill level")
+                identifier = max(row["id"] for group in records[2:4] for row in group) + 1
+                source = {**source, "name": name}
             if any(row["id"] == identifier for row in records[2]):
                 raise ValueError("skill identifier already exists")
             effect = effects[source["effect_id"]]
@@ -805,7 +869,7 @@ def copy_skill(path, identifier, kind, source_id, expected):
             records[2].append(copied)
             catalog = character_definitions.parse(*records, indexes=indexes)
             definition_database.insert_skill_with_effect(db, copied, effect)
-            return catalog
+            return catalog if level is None else (catalog, identifier)
 
 
 def delete_skill(path, identifier, kind, expected):
@@ -851,6 +915,10 @@ def update_skill_text(path, identifier, kind, name, description, expected):
                 raise LookupError("skill record not found")
             if any(row[key] != expected[key] for key in ("name", "description")):
                 raise ValueError("skill record changed since it was loaded")
+            if (kind == "skill" and name != row["name"] and re.search(r"LV[0-9]+$", name, re.IGNORECASE)
+                    and any(other["kind"] == "skill" and other["id"] != identifier
+                            and other["name"].casefold() == name.casefold() for other in records[2])):
+                raise ValueError("duplicate skill level")
             row["name"], row["description"] = name, description
             catalog = character_definitions.parse(*records, indexes=indexes)
             db.execute(_STATEMENTS["update_skill_text" if kind == "skill" else "update_special_text"],

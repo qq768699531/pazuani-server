@@ -374,6 +374,47 @@ class AdminHttpTests(unittest.TestCase):
             self.assertEqual(self.request("POST", "/admin/api/" + other + "s", body, origin=origin)[0], 400)
             self.assertEqual(self.request("POST", path + "s", body, origin=origin)[0], 200)
 
+    def test_skill_type_metadata_and_level_parameters_are_independent(self):
+        def library():
+            return json.loads(self.request("GET", "/admin/api/skills")[1])
+
+        def post(route, body):
+            return self.request("POST", "/admin/api/" + route, json.dumps(body).encode(),
+                                origin="http://192.168.1.2:53184")
+
+        before = library()
+        self.assertEqual([t["id"] for t in before["skill_types"]], list(range(127)))
+        source = before["records"][0]
+        index = source["param"]["em_cnattypeid"] - 1
+        metadata = before["skill_types"][index]
+        change = {**metadata, "name": "New label", "description": "Type only",
+                  "expected": {key: metadata[key] for key in ("name", "description")}}
+        self.assertEqual(post("skill-type", change)[0], 200)
+        self.assertEqual(post("skill-type", change)[0], 400)
+        self.assertEqual(post("skill-type", {**change, "id": 127})[0], 400)
+        after = library()
+        self.assertEqual(after["skill_types"][index]["name"], "New label")
+        self.assertEqual(after["records"], before["records"])
+        self.assertEqual(after["effects"], before["effects"])
+        request = dict(source_id=source["id"], level=2, expected=source["revision"])
+        self.assertEqual(post("skill-level", {**request, "level": 0})[0], 400)
+        code, raw, _ = post("skill-level", request)
+        self.assertEqual(code, 200)
+        new_id = json.loads(raw)["id"]
+        self.assertEqual(post("skill-level", request)[0], 400)
+        rows = library()
+        new = next(row for row in rows["records"] if row["id"] == new_id)
+        self.assertEqual(new["name"], source["name"] + "LV2")
+        self.assertEqual(post("skills", dict(id=source["id"], kind="skill", name=new["name"],
+                         description=source["description"], expected={k: source[k] for k in ("name", "description")}))[0], 400)
+        self.assertEqual(new["param"]["em_cnattypeid"], index + 1)
+        effect = next(row for row in rows["effects"] if new_id in row["references"])
+        self.assertEqual(post("skill-effect", dict(id=effect["id"], kind="skill",
+                         changes={"em_cnat_blue": "0.7"}, expected=effect["revision"]))[0], 200)
+        final = {row["id"]: row for row in library()["records"]}
+        self.assertEqual(final[source["id"]], source)
+        self.assertEqual(final[new_id]["param"]["em_cnat_blue"], 0.7)
+
     def test_skill_effect_write_refreshes_catalog_and_rejects_stale_revision(self):
         library = json.loads(self.request("GET", "/admin/api/skills")[1])
         effect = next(row for row in library["effects"] if row["kind"] == "skill" and row["references"])

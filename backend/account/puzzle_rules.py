@@ -334,8 +334,38 @@ def description(index):
     return _DESCRIPTIONS[index]
 
 
-# Test compatibility settings, never used to calculate a second award or damage on the server.
+# GameDirector.getAbilityParam subtracts one from the wire type (0x78BB74).
+# AttackDamageToEnemy/Player and FallInit consume deltas for some types only.
+# Keep manual edits in wire units. Convert generated ratios once at creation.
+_DELTA_FIELDS = {
+    4: "em_cnat_leaderat", 5: "em_cnat_leaderdf", 6: "em_cnat_friendat",
+}
+COLOR_FIELDS = tuple("em_cnat_" + color for color in ("red", "blue", "green", "yellow", "purple"))
+
+
+def encode_generated_rates(values):
+    index = values["em_cnattypeid"] - 1
+    encoded = dict(values)
+    if index in (0, 1, 3):
+        fields = COLOR_FIELDS
+    elif index in _DELTA_FIELDS:
+        fields = (_DELTA_FIELDS[index],)
+    else:
+        return encoded
+    for field in fields:
+        delta = 1 - values[field] if index in (1, 5) else values[field] - 1
+        if delta < 0:
+            raise ValueError("multiplier direction does not match skill type")
+        encoded[field] = round(delta, 12)
+    return encoded
+
+
 def skill_preset(index):
+    return encode_generated_rates(preset_ratios(index))
+
+
+# Test compatibility settings, never used to calculate a second award or damage on the server.
+def preset_ratios(index):
     if type(index) is not int or index not in range(len(SKILL_NAMES)):
         raise ValueError("unknown skill type")
     values = dict.fromkeys(definition_fields.SKILL[4:], 1.0)

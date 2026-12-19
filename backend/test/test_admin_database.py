@@ -88,6 +88,27 @@ class AdminDatabaseTests(unittest.TestCase):
         self.assertEqual(result[2], before[2])
         self.assertEqual(character_definitions.load(self.path)[1], result[1])
 
+    def test_generated_rates_match_client_operations_and_migrate_once(self):
+        import puzzle_rules
+        import restore_characters as restore
+
+        for index, key in [(0, "red"), (1, "blue"), (3, "yellow"), (4, "leaderat"),
+                           (5, "leaderdf"), (6, "friendat")]:
+            self.assertEqual(puzzle_rules.skill_preset(index)["em_cnat_" + key], 0.10)
+        up = restore.skill_effect(dict(name="炎聖の召喚", level=2, rates={"炎": None, "聖": 1.15}))
+        self.assertEqual([up[k] for k in puzzle_rules.COLOR_FIELDS], [0.1, 0, 0, 0.15, 0])
+        hp = restore.skill_effect(dict(name="炎の円陣", level=2, rates={"炎": None}))
+        self.assertEqual([hp[k] for k in puzzle_rules.COLOR_FIELDS], [1.1, 1, 1, 1, 1])
+        restore.restore(self.path, commit=True)
+        with database.core.connect(self.path) as db, db:
+            db.execute("UPDATE skill_effects SET em_cnat_leaderat=1.2 WHERE id=(SELECT skill_1 FROM character_parameters WHERE id=533)")
+            db.execute("UPDATE skill_effects SET em_cnat_leaderat=1.15, em_cnat_ci=9 WHERE id=(SELECT skill_1 FROM character_parameters WHERE id=373)")
+        self.assertEqual(restore.restore(self.path, correct_rates=True, commit=True), ["戦術の達人LV4"])
+        self.assertEqual(restore.restore(self.path, correct_rates=True), [])
+        catalog = character_definitions.load(self.path)
+        self.assertEqual(catalog[533]["param"]["em_cnat"]["em_cnat_leaderat"], 0.2)
+        self.assertEqual(catalog[373]["param"]["em_cnat"]["em_cnat_leaderat"], 1.15)
+
     def test_independent_skill_levels_and_multiple_colors(self):
         import restore_characters
         import puzzle_rules
@@ -137,11 +158,11 @@ class AdminDatabaseTests(unittest.TestCase):
         self.assertEqual((param["cost"], param["em_hpmini"], param["em_hpmax"]), (22, 1186, 2193))
         self.assertEqual(param["em_cnat"]["em_cnatname"], "背水の陣LV3")
         self.assertEqual(param["em_cnat"]["em_cnattypeid"], 0)
-        self.assertEqual(catalog[803]["param"]["em_cnat"]["em_cnat_purple"], 1.15)
-        self.assertEqual(catalog[805]["param"]["em_cnat"]["em_cnat_red"], 0.85)
+        self.assertEqual(catalog[803]["param"]["em_cnat"]["em_cnat_purple"], 0.15)
+        self.assertEqual(catalog[805]["param"]["em_cnat"]["em_cnat_red"], 0.15)
         self.assertEqual(catalog[806]["param"]["em_cnat"]["em_cnat_red"], 0.90)
         self.assertEqual(catalog[806]["param"]["em_cnat"]["em_cnat_green"], 1)
-        self.assertEqual(catalog[533]["param"]["em_cnat"]["em_cnat_leaderat"], 1.20)
+        self.assertEqual(catalog[533]["param"]["em_cnat"]["em_cnat_leaderat"], 0.20)
         self.assertEqual(restore_characters.restore(self.path, rates_only=True), [])
         self.assertEqual(param["em_spat"]["em_geo"], 13)
         self.assertIn("聖", param["em_spat"]["em_spatinst"])

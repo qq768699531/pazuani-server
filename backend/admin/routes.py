@@ -339,7 +339,7 @@ class AdminHandler:
                                  "/admin/api/player-instance",
                                  "/admin/api/player-formation", "/admin/api/player-tutorial",
                                  "/admin/api/character-statistics", "/admin/api/character-initial-values",
-                                 "/admin/api/skill-presets",
+                                 "/admin/api/skill-presets", "/admin/api/skill-type", "/admin/api/skill-level",
                                  "/admin/api/character-copy", "/admin/api/character-delete", "/admin/api/character-create"}:
                 raise LookupError("administration route not found")
             limit = 2**21 if self.path == "/admin/api/gacha-pools" else _MAX_BODY
@@ -451,6 +451,18 @@ class AdminHandler:
             elif self.path == "/admin/api/player-tutorial" and set(payload) == {"user_id", "changes", "expected", "confirmed_complete"}:
                 result = tutorial_database.update_tutorial(
                     self.server.db, payload["user_id"], payload["changes"], payload["expected"], payload["confirmed_complete"])
+            elif (self.path == "/admin/api/skill-type" and payload.get("kind") == "skillType"
+                  and set(payload) == {"id", "kind", "name", "description", "expected"}):
+                with self.server.admin_lock:
+                    admin_database.update_skill_type(self.server.db, payload["id"], payload["name"],
+                                                     payload["description"], payload["expected"])
+                result = {"updated": 1}
+            elif self.path == "/admin/api/skill-level" and set(payload) == {"source_id", "level", "expected"}:
+                with self.server.admin_lock:
+                    catalog, identifier = admin_database.copy_skill(
+                        self.server.db, None, "skill", payload["source_id"], payload["expected"], level=payload["level"])
+                    atlas.publish(self.server, catalog)
+                result = {"id": identifier}
             elif action == "record" and set(payload) == {"id", "kind", "name", "description", "expected"}:
                 with self.server.admin_lock:
                     catalog, revision = admin_database.update_skill_text(

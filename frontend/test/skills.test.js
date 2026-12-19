@@ -22,6 +22,12 @@ it("adds only the missing skill types after confirmation", async () => {
   wrapper.unmount();
 });
 
+function skillTypes(count = 2) {
+  return Array.from({length: count}, (_, id) => ({
+    id, name: ["強化", "軽減"][id] || "Type " + id, description: "Rule " + id, kind: "skillType",
+  }));
+}
+
 function atlas(kind = "skill", effectsOnly = false, focus) {
   const special = kind === "special";
   const field = special ? "em_geo" : "em_cnattypeid";
@@ -31,7 +37,7 @@ function atlas(kind = "skill", effectsOnly = false, focus) {
   }));
   const effects = records.map(({id}) => ({id, kind, references: [id], revision: "e" + id, values: {[field]: "1"}}));
   const admin = createAdmin();
-  admin.request = vi.fn(async () => ({records, effects, skill_examples: {0: "炎の休息"}, skill_names: ["強化", "軽減"],
+  admin.request = vi.fn(async () => ({records, effects, skill_types: skillTypes(), skill_examples: {0: "炎の休息"}, skill_names: ["強化", "軽減"],
     special_rules: [{name: "一閃", symbol: "ISSEN", rate: 1, shape: ["####"]},
       {name: "兜割", symbol: "KABUTOWARI", rate: 1, shape: ["#", "#", "#", "#"]}]}));
   admin.post = vi.fn(async (_, body) => body.changes
@@ -49,12 +55,14 @@ for (const kind of ["skill", "special"]) {
     expect(wrapper.text()).not.toMatch(/刷新|复制|批量|共享/);
     expect(wrapper.findAll("tbody tr")).toHaveLength(10);
     expect(wrapper.findAll("section")).toHaveLength(2);
-    expect(wrapper.findAll(".effect-fields")).toHaveLength(kind === "special" ? 1 : 0);
+    expect(wrapper.findAll(".effect-fields")).toHaveLength(1);
     const name = () => wrapper.get("input[maxlength='100']");
     await name().setValue("Edited");
     if (kind === "special") {
       await wrapper.get(".effect-fields input").setValue("2");
       expect(wrapper.get("fieldset").text()).toContain("兜割");
+    } else {
+      await wrapper.get(".effect-fields select").setValue("2");
     }
     await wrapper.findAll(".atlas-choice")[1].trigger("click");
     await flushPromises();
@@ -62,10 +70,10 @@ for (const kind of ["skill", "special"]) {
     await vi.advanceTimersByTimeAsync(5000);
     await flushPromises();
     expect(admin.post.mock.calls[0][0]).toBe(`/admin/api/${kind}s`);
-    if (kind === "special") expect(admin.post.mock.calls[1][0]).toBe("/admin/api/special-effect");
-    if (kind === "special") expect(admin.post.mock.calls[1][1]).toMatchObject({id: 1, kind, expected: "e1"});
+    expect(admin.post.mock.calls[1][0]).toBe("/admin/api/" + kind + "-effect");
+    expect(admin.post.mock.calls[1][1]).toMatchObject({id: 1, kind, expected: "e1"});
     expect(name().element.value).toBe("Name 2");
-    if (kind === "special") expect(wrapper.get(".effect-fields input").element.value).toBe("1");
+    expect(wrapper.get(".effect-fields input, .effect-fields select").element.value).toBe("1");
     await wrapper.get('[aria-label="页码"]').setValue("3");
     await wrapper.get("form.page-jump").trigger("submit");
     await flushPromises();
@@ -75,25 +83,25 @@ for (const kind of ["skill", "special"]) {
     await flushPromises();
     expect(wrapper.findAll("tbody tr")).toHaveLength(1);
     expect(name().element.value).toBe("Edited");
-    if (kind === "special") expect(wrapper.get(".effect-fields input").element.value).toBe("2");
+    expect(wrapper.get(".effect-fields input, .effect-fields select").element.value).toBe("2");
     vi.stubGlobal("confirm", vi.fn(() => true));
     await wrapper.get(".btn-outline-danger").trigger("click");
     await flushPromises();
-    expect(admin.post).toHaveBeenLastCalledWith(`/admin/api/${kind}-delete`, {kind, id: 1, expected: kind === "special" ? "updated" : "saved"});
+    expect(admin.post).toHaveBeenLastCalledWith(`/admin/api/${kind}-delete`, {kind, id: 1, expected: "updated"});
     wrapper.unmount();
   });
 }
 
 it("keeps the current skill visible on conflict until retry succeeds", async () => {
   vi.useFakeTimers();
-  const {wrapper, admin} = atlas("skill", true);
+  const {wrapper, admin} = atlas();
   await flushPromises();
   admin.post.mockRejectedValueOnce(new Error("conflict"));
-  await wrapper.get(".effect-fields input").setValue("2");
+  await wrapper.get(".effect-fields select").setValue("2");
   await wrapper.findAll("button").find(b => b.text() === "下一页").trigger("click");
   await vi.advanceTimersByTimeAsync(5000);
   expect(wrapper.text()).toContain("第 1 / 3 页");
-  expect(wrapper.get(".effect-fields input").element.value).toBe("2");
+  expect(wrapper.get(".effect-fields select").element.value).toBe("2");
   await vi.advanceTimersByTimeAsync(5000);
   await flushPromises();
   expect(wrapper.text()).toContain("第 2 / 3 页");
@@ -104,9 +112,10 @@ it("shows actual skill names, ignores example aliases and links to the assigned 
   const {wrapper, admin} = atlas("skill", false, 21);
   await flushPromises();
   expect(wrapper.get('[aria-label="技能详情"] h2').text()).toBe("Name 21");
-  expect(wrapper.text()).not.toMatch(/资料例名|炎の休息|強化|网络值/);
-  await wrapper.get('[aria-label="技能详情"] .btn-outline-primary').trigger("click");
-  expect(wrapper.emitted("open")).toEqual([["skillEffects", 21]]);
+  expect(wrapper.text()).not.toMatch(/资料例名|炎の休息|网络值/);
+  await wrapper.get('[aria-label="技能详情"] .btn-outline-secondary').trigger("click");
+  await flushPromises();
+  expect(wrapper.emitted("open")).toEqual([["skillEffects", 0]]);
   await wrapper.get('input[type="search"]').setValue("炎の休息");
   await flushPromises();
   expect(wrapper.findAll("tbody tr")).toHaveLength(0);
@@ -114,28 +123,34 @@ it("shows actual skill names, ignores example aliases and links to the assigned 
   wrapper.unmount();
 });
 
-it("edits effects independently and saves before following the skill link", async () => {
+it("groups concrete skills by type, includes unused types and only edits type metadata", async () => {
   vi.useFakeTimers();
-  const {wrapper, admin} = atlas("skill", true, 22);
+  const {wrapper, admin} = atlas("skill", true, 0);
   await flushPromises();
-  expect(wrapper.text()).toContain("技能效果图鉴");
+  expect(wrapper.findAll("tbody tr")).toHaveLength(2);
+  expect(wrapper.find(".effect-fields").exists()).toBe(false);
   expect(wrapper.text()).not.toMatch(/资料例名|删除|补齐/);
-  expect(wrapper.find(".record-text").exists()).toBe(false);
-  expect(wrapper.text()).toContain("第 3 / 3 页");
-  const target = wrapper.get('[aria-label="技能效果详情"] .btn-outline-primary');
-  expect(target.text()).toContain("Name 22");
-  await wrapper.get(".effect-fields input").setValue("2");
-  await target.trigger("click");
-  expect(wrapper.emitted("open")).toEqual([["skills", 22]]);
-  const switchView = vi.fn();
-  admin.navigate(switchView);
-  expect(switchView).not.toHaveBeenCalled();
+  expect(wrapper.findAll('[aria-label="技能效果详情"] .btn-outline-primary')).toHaveLength(23);
+  await wrapper.get(".record-text input").setValue("Attack");
+  await wrapper.findAll(".atlas-choice")[1].trigger("click");
   await vi.advanceTimersByTimeAsync(5000);
   await flushPromises();
-  expect(admin.post).toHaveBeenCalledWith("/admin/api/skill-effect",
-    {id: 22, kind: "skill", changes: {em_cnattypeid: "2"}, expected: "e22"});
-  expect(switchView).toHaveBeenCalledOnce();
-  expect(wrapper.get('[aria-label="技能效果详情"] h2').text()).toBe("軽減");
+  expect(admin.post).toHaveBeenCalledWith("/admin/api/skill-type", {
+    id: 0, kind: "skillType", name: "Attack", description: "Rule 0", expected: {name: "強化", description: "Rule 0"},
+  });
+  expect(wrapper.text()).toContain("暂无关联技能");
+  wrapper.unmount();
+});
+
+it("creates a separate level from the selected version", async () => {
+  const {wrapper, admin} = atlas();
+  vi.stubGlobal("prompt", () => "3");
+  await flushPromises();
+  admin.post.mockResolvedValueOnce({id: 21});
+  await wrapper.findAll("button").find(button => button.text() === "新增等级").trigger("click");
+  await flushPromises();
+  expect(admin.post).toHaveBeenCalledWith("/admin/api/skill-level", {source_id: 1, level: 3, expected: "r0"});
+  expect(wrapper.get(".record-text input").element.value).toBe("Name 21");
   wrapper.unmount();
 });
 
@@ -144,6 +159,7 @@ it("saves and follows links across cached catalogs using references, even on ano
   const admin = createAdmin();
   let name = "炎の休息LV2";
   admin.request = vi.fn(async () => ({
+    skill_types: skillTypes(127),
     records: [{kind: "skill", id: 51, name, description: "説明", revision: "a", param: {em_cnattypeid: 15}}],
     effects: Array.from({length: 12}, (_, i) => ({
       kind: "skill", id: i + 1, references: i === 11 ? [51] : [], revision: "e", values: {em_cnattypeid: "15"},
@@ -164,15 +180,15 @@ it("saves and follows links across cached catalogs using references, even on ano
   await flushPromises();
   await wrapper.get("input[type=search]").setValue("炎の休息");
   await flushPromises();
-  await wrapper.get(".record-text input").setValue("炎の休息LV3");
-  const link = wrapper.get('[aria-label="技能详情"] .btn-outline-primary');
-  expect(link.text()).toContain("#12");
+  await wrapper.get(".record-text input[type=number]").setValue("3");
+  const link = wrapper.get('[aria-label="技能详情"] .btn-outline-secondary');
+  expect(link.text()).toContain("#14");
   await link.trigger("click");
   await flushPromises();
   expect(wrapper.find(".record-text").exists()).toBe(true);
   await vi.advanceTimersByTimeAsync(5000);
   await flushPromises();
-  expect(wrapper.text()).toContain("第 2 / 2 页");
+  expect(wrapper.text()).toContain("第 2 / 13 页");
   const back = wrapper.get('[aria-label="技能效果详情"] .btn-outline-primary');
   expect(back.text()).toContain("#51 · 炎の休息LV3");
   await back.trigger("click");

@@ -17,7 +17,7 @@ const props = defineProps({
 const emit = defineEmits(["open"]);
 const special = props.kind === "special";
 const label = special ? "必杀" : props.effectsOnly ? "技能效果" : "技能";
-const textOnly = !special && !props.effectsOnly;
+const concrete = !special && !props.effectsOnly;
 const api = libraries[props.kind];
 const admin = inject("admin");
 const data = ref({}), records = ref([]), effects = ref([]);
@@ -27,14 +27,24 @@ const bySkill = computed(() => {
     for (const id of item.references || []) result.set(id, item);
   return result;
 });
-const byId = computed(() => new Map(records.value.map(row => [row.id, row])));
-const entries = computed(() => props.effectsOnly ? effects.value : records.value);
-function linkedSkills(item) {
-  return (item.references || []).map(id => byId.value.get(id)).filter(Boolean);
+const types = computed(() => data.value.skill_types || []);
+const entries = computed(() => props.effectsOnly ? types.value : records.value);
+const grouped = computed(() => {
+  const groups = new Map();
+  for (const skill of records.value) {
+    const index = skill.param.em_cnattypeid - 1;
+    if (!groups.has(index)) groups.set(index, []);
+    groups.get(index).push(skill);
+  }
+  for (const skills of groups.values())
+    skills.sort((a, b) => a.name.localeCompare(b.name, "ja", {numeric: true}));
+  return groups;
+});
+function linkedSkills(type) {
+  return grouped.value.get(type.id) || [];
 }
 function title(row) {
-  if (!props.effectsOnly) return row.name || "未配置";
-  return linkedSkills(row).map(skill => skill.name || "未配置").join("、") || "未关联技能";
+  return row.name || "未配置";
 }
 const busy = ref(false), error = ref("");
 const search = ref(""), matches = ref([]), selected = ref(null);
@@ -42,16 +52,16 @@ const list = ref(null), detail = ref(null);
 const pageSize = 10, page = ref(1);
 const pages = computed(() => Math.max(1, Math.ceil(matches.value.length / pageSize)));
 const rows = computed(() => matches.value.slice((page.value - 1) * pageSize, page.value * pageSize));
-const effect = computed(() => props.effectsOnly ? selected.value : bySkill.value.get(selected.value?.id));
+const effect = computed(() => bySkill.value.get(selected.value?.id));
 const missing = computed(() => data.value.missing_skills || []);
 
 function network(row) {
-  if (props.effectsOnly) return Number(row.values.em_cnattypeid);
+  if (props.effectsOnly) return row.id + 1;
   return special ? row.param.em_geo : row.param.em_cnattypeid;
 }
 function typeName(row) {
   const index = network(row) - 1;
-  return special ? data.value.special_rules?.[index]?.name : data.value.skill_names?.[index];
+  return special ? data.value.special_rules?.[index]?.name : types.value.find(type => type.id === index)?.name;
 }
 function symbol(row) {
   const index = network(row) - 1;
@@ -93,8 +103,7 @@ async function load(focus) {
     // An empty type-0 record represents an unused awakening slot.
     records.value = result.records.filter(row => row.kind === props.kind &&
       (special || row.name || row.description || row.param.em_cnattypeid !== 0));
-    effects.value = (result.effects || []).filter(row => row.kind === props.kind &&
-      (!row.references?.length || linkedSkills(row).length));
+    effects.value = (result.effects || []).filter(row => row.kind === props.kind);
     if (focus == null) {
       filter(search.value, page.value, selected.value?.id);
     } else {
@@ -116,15 +125,32 @@ async function load(focus) {
 function effectSaved(item, result) {
   item.values = result.values;
   item.revision = result.revision;
-  for (const row of linkedSkills(item)) {
+  for (const row of records.value.filter(skill => item.references.includes(skill.id))) {
     row.revision = result.skill_revisions[row.id];
     for (const [key, value] of Object.entries(result.values)) row.param[key] = Number(value);
   }
 }
+async function addLevel() {
+  if (busy.value || admin.definitionBusy.value) return;
+  const source = selected.value;
+  const level = prompt("输入新等级。新技能沿用当前说明与参数，请按该等级单独校准。");
+  if (level === null) return;
+  if (!/^[1-9][0-9]*$/.test(level) || Number(level) >= 2 ** 31) {
+    admin.status.value = "请输入有效的正整数等级";
+    return;
+  }
+  busy.value = admin.definitionBusy.value = true;
+  try {
+    const result = await admin.post(api.level, {source_id: source.id, level: Number(level), expected: source.revision});
+    await load(result.id);
+    admin.status.value = "新等级已创建，请核对本级说明和参数";
+  } catch (failure) { admin.status.value = failure.message; }
+  finally { busy.value = admin.definitionBusy.value = false; }
+}
 async function changeLibrary(record) {
   if (busy.value || admin.definitionBusy.value) return;
   if (admin.queue.pending()) { admin.status.value = "请先保存未完成的修改"; return; }
-  const prompt = record ? `确定删除${label} #${record.id}「${record.name}」及其效果？` :
+  const prompt = record ? `确定删除${label} #${record.id}「${record.name}」及其独立参数？` :
     `补齐 ${missing.value.length} 种测试兼容技能？将保留已有配招。`;
   if (!confirm(prompt)) return;
   busy.value = admin.definitionBusy.value = true;
@@ -150,12 +176,12 @@ onActivated(() => {
   <AtlasLayout class="ability-atlas" :label="label + '图鉴'" :page="page" :busy="busy" :selection="selected?.id">
     <template #list>
       <AtlasHeader :title="label + '图鉴'" :unit="label" :total="matches.length">
-        <button v-if="!special && !effectsOnly && missing.length" class="btn btn-sm btn-outline-primary ms-auto"
+        <button v-if="concrete && missing.length" class="btn btn-sm btn-outline-primary ms-auto"
           :disabled="busy" @click="changeLibrary(null)">补齐 {{ missing.length }} 种缺失技能</button>
       </AtlasHeader>
       <div class="input-group mb-3">
         <input type="search" class="form-control" :aria-label="'查找' + label" :value="search" :disabled="busy"
-          :placeholder="textOnly ? 'ID、技能名称或说明' : 'ID、名称、说明或枚举名'" @input="searchFor($event.target.value)">
+          :placeholder="concrete ? 'ID、技能名称或说明' : 'ID、名称、说明或枚举名'" @input="searchFor($event.target.value)">
         <button class="btn btn-outline-secondary" :disabled="busy || !search" @click="searchFor('')">清除</button>
       </div>
       <div v-if="error" class="alert alert-danger" role="alert">{{ error }}
@@ -164,7 +190,8 @@ onActivated(() => {
       <p v-else-if="!rows.length" class="text-body-secondary text-center py-4">{{ busy ? '正在加载…' : '没有匹配记录' }}</p>
       <div v-else ref="list" class="atlas-list">
         <table class="table table-hover align-middle mb-0" :aria-label="label + '列表'">
-          <thead><tr><th>ID</th><th>{{ effectsOnly ? '关联技能' : '名称' }}</th><th class="text-end">{{ textOnly ? '效果 ID' : '网络值' }}</th></tr></thead>
+          <thead><tr><th>ID</th><th>{{ effectsOnly ? '效果类型' : '名称' }}</th>
+            <th class="text-end">{{ effectsOnly ? '技能数' : concrete ? '类型 ID' : '网络值' }}</th></tr></thead>
           <tbody><tr v-for="row in rows" :key="row.id" :class="{'table-primary': row.id === selected?.id}"
             @click="admin.navigate(() => choose(row))">
             <td class="text-secondary small">{{ row.id }}</td>
@@ -174,13 +201,18 @@ onActivated(() => {
                 <PreviewImage v-if="special && typeName(row)" compact alt="" loading="lazy"
                   :src="`${characterApi.specialTypes}/${network(row) - 1}/icon?attribute=0`" />
                 <span>{{ special ? typeName(row) || row.name : title(row) }}
-                  <small v-if="!textOnly && typeName(row) && title(row) !== typeName(row)" class="d-block text-secondary">
-                    {{ special ? row.name : typeName(row) }}
+                  <small v-if="effectsOnly" class="d-block text-secondary text-break">{{ symbol(row) }}</small>
+                  <small v-if="special && typeName(row) && title(row) !== typeName(row)" class="d-block text-secondary">
+                    {{ row.name }}
                   </small>
                 </span>
               </button>
             </td>
-            <td class="text-end small">{{ textOnly ? bySkill.get(row.id)?.id ?? '—' : network(row) }}</td>
+            <td class="text-end small">
+              <template v-if="effectsOnly">{{ linkedSkills(row).length }}</template>
+              <template v-else-if="special">{{ network(row) }}</template>
+              <template v-else>{{ typeName(row) ? network(row) - 1 : '—' }}</template>
+            </td>
           </tr></tbody>
         </table>
       </div>
@@ -191,33 +223,39 @@ onActivated(() => {
       <template v-if="selected && !error">
         <div class="d-flex align-items-center gap-3 mb-3">
           <div>
-            <h2 class="mb-1">{{ special || effectsOnly ? typeName(selected) || title(selected) : title(selected) }}</h2>
+            <h2 class="mb-1">{{ special ? typeName(selected) || title(selected) : title(selected) }}</h2>
             <span class="small text-secondary">{{ label }} #{{ selected.id }}
-              <template v-if="!textOnly"> · 网络值 {{ network(selected) }}
+              <template v-if="!concrete"> · 网络值 {{ network(selected) }}
                 <template v-if="symbol(selected)"> · {{ symbol(selected) }}</template>
               </template>
             </span>
           </div>
-          <button v-if="!effectsOnly" class="btn btn-sm btn-outline-danger ms-auto text-nowrap" :disabled="busy"
+          <button v-if="concrete && typeName(selected)" type="button" class="btn btn-sm btn-outline-primary ms-auto text-nowrap"
+            :disabled="busy" @click="admin.navigate(addLevel)">新增等级</button>
+          <button v-if="!effectsOnly" class="btn btn-sm btn-outline-danger text-nowrap" :class="{'ms-auto': special || !typeName(selected)}" :disabled="busy"
             @click="changeLibrary(selected)">删除</button>
         </div>
-        <SkillRecord v-if="!effectsOnly" :key="selected.id" :record="selected" :disabled="busy"
-          @saved="selected.revision = $event" />
-        <div v-else class="mb-3">
-          关联技能
-          <button v-for="skill in linkedSkills(selected)" :key="skill.id" type="button"
-            class="btn btn-sm btn-outline-primary ms-2" :disabled="busy" @click="emit('open', 'skills', skill.id)">
-            #{{ skill.id }} · {{ skill.name || "未配置" }}
-          </button>
-          <span v-if="!linkedSkills(selected).length" class="text-secondary">无</span>
+        <SkillRecord :key="selected.id" :record="selected" :disabled="busy" @saved="selected.revision = $event" />
+        <div v-if="effectsOnly" class="mt-3">
+          <p class="form-hint">类型名称和说明只用于后台。枚举和网络值由客户端固定。</p>
+          <h3 class="h6">关联技能（{{ linkedSkills(selected).length }}）</h3>
+          <div class="d-flex flex-wrap gap-2">
+            <button v-for="skill in linkedSkills(selected)" :key="skill.id" type="button"
+              class="btn btn-sm btn-outline-primary" :disabled="busy" @click="emit('open', 'skills', skill.id)">
+              #{{ skill.id }} · {{ title(skill) }}
+            </button>
+            <span v-if="!linkedSkills(selected).length" class="text-secondary">暂无关联技能</span>
+          </div>
         </div>
-        <p v-if="!effect" class="alert alert-warning">缺少对应效果定义</p>
-        <SkillEffect v-else-if="special || effectsOnly" :key="label + effect.id" :effect="effect"
-          :rules="data.special_rules" :disabled="busy" @saved="effectSaved" />
-        <button v-else type="button" class="btn btn-outline-primary mt-3" :disabled="busy"
-          @click="emit('open', 'skillEffects', effect.id)">
-          编辑技能效果 #{{ effect.id }}
-        </button>
+        <template v-else>
+          <button v-if="concrete && typeName(selected)" type="button" class="btn btn-outline-secondary my-2" :disabled="busy"
+            @click="admin.navigate(() => emit('open', 'skillEffects', network(selected) - 1))">
+            查看效果类型 #{{ network(selected) - 1 }} · {{ typeName(selected) }}
+          </button>
+          <SkillEffect v-if="effect" :key="label + effect.id" :effect="effect" :types="types"
+            :rules="data.special_rules" :disabled="busy" @saved="effectSaved" />
+          <p v-else class="alert alert-warning">缺少对应效果定义</p>
+        </template>
       </template>
       <p v-else class="text-body-secondary text-center py-5">请选择左侧{{ label }}</p>
     </section>

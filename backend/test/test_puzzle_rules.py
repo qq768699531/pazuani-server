@@ -58,7 +58,8 @@ class PuzzleRulesTests(unittest.TestCase):
             party = character_inventory._project_character(stock, 1, 0, updated, 0, 0, 0, "test")
             param = party["param"]
             self.assertEqual([param[k]["em_cnattypeid"] for k in character_definitions.SKILLS], [1, 21, 34, 127])
-            self.assertEqual(param["em_cnat"]["em_cnat_red"], 1.1)
+            self.assertEqual(param["em_cnat"]["em_cnat_red"], 0.1)
+            self.assertAlmostEqual(1 + param["em_cnat"]["em_cnat_red"], 1.1)
             self.assertEqual(param["em_spat"]["em_spatname"], "テントツ")
             self.assertEqual(stock["param"], before[1]["param"])
 
