@@ -1,0 +1,113 @@
+<script setup>
+import { computed } from "vue";
+import references from "./famitsu.json";
+import quest from "./quest.json";
+import notes from "./notes.json";
+import guides from "../../../docs/character_guides.json";
+import artwork from "../../../docs/character_artwork.json";
+import matches from "../../../docs/character_post_matches.json";
+import posters from "../../../docs/character_posters.json";
+import posterUrls from "../../../docs/character_poster_urls.json";
+import supplement from "../../../docs/character_supplement.json";
+
+const props = defineProps({ number: [Number, String], model: Number, name: String });
+const reference = computed(() => references[props.model]);
+const forum = id => "https://forum.gamer.com.tw/C.php?bsn=23829&snA=" + id;
+const cards = computed(() => {
+  const { number, model, name } = props;
+  const result = [];
+  const byNumber = "图鉴号 No." + number;
+  const byModel = "模型 " + model;
+  const entry = quest[number];
+  const match = matches[number];
+  if (entry) {
+    result.push({ title: "BGs · 探索表", url: forum(221), basis: byNumber, row: entry,
+      detail: "属性按表格底色推定。常时技能和觉醒门槛可在技能页核对。",
+      caution: supplement.quests[number] === model && !match ? "立绘按同组角色和进化形态推定。" : "" });
+  }
+  if (match) {
+    result.push({ title: "X · RacjinTweet", url: match.source, basis: byNumber, row: match,
+      detail: "配图对应候选模型 " + match.model,
+      caution: match.model !== model ? "与当前模型不同，立绘待核。" : "" });
+  }
+  const guide = guides[number];
+  for (const id of guide?.sources ?? []) {
+    result.push({ title: id === 222 ? "BGs · 双六表" : "BGs · 合战表", url: forum(id),
+      basis: byNumber, row: guide, detail: "属性按表格底色推定。技能按常时、觉醒顺序列出。",
+      caution: guide.conflict || guide.name !== name ? "同编号资料与当前名称或其他记录有出入，待核。" : "" });
+  }
+  const extra = supplement.models[model];
+  for (const row of [posters[model], extra]) {
+    if (row?.poster == null) continue;
+    result.push({ title: "Racjin · 活动海报", url: posterUrls[row.poster], basis: byModel, row,
+      detail: "按立绘比对，部分属性根据配色推定。",
+      caution: row.parent ? "进化形态按模型 " + row.parent + " 推定，名称与星级待核。" : "" });
+  }
+  for (const [post, group] of Object.entries(artwork)) {
+    for (const [title, candidate] of Object.entries(group)) {
+      if (candidate !== model) continue;
+      const row = extra?.post === post ? extra : { name: title };
+      result.push({ title: "X · パズあに设计组", url: "https://x.com/racjin_pazani/status/" + post,
+        basis: byModel, row, detail: "按原帖角色名和立绘比对，图鉴号待核。",
+        caution: row.provisional ? "原帖使用暂称。" : row.seriesNo ? "星级参照同组 No." + row.seriesNo + " 推定。"
+          : row.evolutionStars ? "公告列出进化上限，当前形态星级待核。" : "" });
+    }
+  }
+  for (const row of notes.filter(note => note.name === name)) {
+    result.push({ title: "あらまき · 第 71 回すごろく", url: "https://note.com/4ramak1/n/nafc99a29647f",
+      basis: "同名笔记", row, detail: row.detail, caution: "原文未标图鉴号，具体形态待核。" });
+  }
+  for (const card of result) {
+    if (card.row.name !== name && card.row !== guide) {
+      card.caution = [card.caution, "资料名称与当前武将不同，请核对形态。"].filter(Boolean).join(" ");
+    }
+  }
+  return result;
+});
+</script>
+
+<template>
+  <div class="vstack gap-3 small">
+    <p v-if="!reference && !cards.length" class="mb-0 text-body-secondary">暂无匹配的网页来源。</p>
+    <p v-else class="mb-0 text-body-secondary">以下为网页资料与比对结果。推断项仅供测试兼容，未列出的数值仍待核实。</p>
+    <article v-for="card in cards" :key="card.url + card.row.name" class="rounded bg-body-tertiary p-3">
+      <div class="d-flex flex-wrap align-items-center justify-content-between gap-2">
+        <a :href="card.url" target="_blank" rel="noopener noreferrer">{{ card.title }} ↗</a>
+        <span class="text-body-secondary">{{ card.basis }}</span>
+      </div>
+      <strong class="d-block my-1">
+        {{ card.row.name }}
+        <span v-if="card.row.stars"> · {{ card.row.stars }} 星</span>
+        <span v-if="card.row.attribute"> · {{ card.row.attribute }}</span>
+        <span v-if="card.row.cost || card.row.estimatedCost"> · Cost {{ card.row.cost ?? card.row.estimatedCost }}{{ card.row.estimatedCost ? "（推定）" : "" }}</span>
+      </strong>
+      <div v-if="card.row.maxAttack">满级 HP {{ card.row.maxHp ?? "待核" }} · 攻击 {{ card.row.maxAttack }} · 回复 {{ card.row.maxRecovery }}</div>
+      <div v-if="card.row.special">必杀 · {{ card.row.special }}</div>
+      <div v-if="card.row.skills">{{ card.row.skills.filter(Boolean).join(" / ") }}</div>
+      <div v-if="typeof card.row.skill === 'string'">{{ card.row.skill }}</div>
+      <div v-if="card.row.slots">加护 {{ card.row.slots }} 孔</div>
+      <div class="text-body-secondary mt-1">{{ card.detail }}</div>
+      <div v-if="card.caution" class="text-warning-emphasis">{{ card.caution }}</div>
+    </article>
+    <aside v-if="reference" class="rounded bg-body-tertiary p-3" aria-label="报道参考">
+      <a :href="`https://app.famitsu.com/${reference.source}/`" target="_blank" rel="noopener noreferrer">ファミ通App · {{ reference.source.slice(0, 8) }}</a>
+      <a v-if="reference.artSource" :href="`https://app.famitsu.com/${reference.artSource}/`" target="_blank" rel="noopener noreferrer"> · 配图</a>
+      <strong class="d-block my-1">模型 {{ model }} {{ reference.name }}</strong>
+      <div v-if="reference.name !== name" class="text-warning-emphasis">报道名称与当前武将不同，请核对形态。</div>
+      <div v-if="reference.number">旧图鉴 No.{{ reference.number }}</div>
+      <div v-if="reference.compat" class="text-warning-emphasis">测试兼容命名，按五色立绘与攻略通称推定。技能中的「～」表示目标属性未确认。</div>
+      {{ reference.attribute }}{{ reference.inferred ? "（按配色推定）" : "" }} · {{ reference.stars ? reference.stars + "星" : "星级未知" }}
+      <span v-if="reference.cost != null"> · Cost {{ reference.cost }} · 等级上限 {{ reference.maxLevel }}</span>
+      <div v-if="reference.hp != null">初始 HP {{ reference.hp }} · 攻击 {{ reference.attack }} · 回复 {{ reference.recovery }}</div>
+      <div v-if="reference.maxHp">满级 HP {{ reference.maxHp }} · 攻击 {{ reference.maxAttack }} · 回复 {{ reference.maxRecovery }}</div>
+      <div v-if="reference.skill">常时 · {{ reference.skill.name }}{{ reference.skill.level ? "LV" + reference.skill.level : "" }} · {{ reference.skill.description }}
+        <span v-if="reference.skill.turns">延迟 {{ reference.skill.turns }} 回合</span>
+        <span v-if="reference.skill.grade">（{{ reference.skill.grade }}）</span></div>
+      <div v-if="reference.special">必杀 · {{ reference.special }}（em_geo {{ reference.geo }}）{{ reference.specialText }}</div>
+      <div v-if="reference.power">报道威力 {{ reference.power }}% · 上方倍率按客户端图形计算</div>
+      <div v-if="reference.hp == null" class="text-warning-emphasis">缺少成长数值、必杀或其他字段时，保留测试兼容配置。</div>
+      <div v-else-if="!reference.maxHp" class="text-warning-emphasis">满级参数未知，库中原值可能低于初始值。</div>
+      <div>觉醒技能与加护孔数待核实</div>
+    </aside>
+  </div>
+</template>

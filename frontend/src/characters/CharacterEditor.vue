@@ -9,6 +9,7 @@ import CharacterStatistics from "./CharacterStatistics.vue";
 import CharacterInitialValues from "./CharacterInitialValues.vue";
 import CharacterBasicPanel from "./CharacterBasicPanel.vue";
 import CharacterSpecialPanel from "./CharacterSpecialPanel.vue";
+import CharacterSources from "./CharacterSources.vue";
 import CharacterSkillPanel from "./CharacterSkillPanel.vue";
 
 const props = defineProps({ id: { type: Number, required: true } });
@@ -35,6 +36,7 @@ const tabs = [
   { id: "special", label: "必杀" },
   { id: "growth", label: "成长数值" },
   { id: "awakening", label: "模型与觉醒" },
+  { id: "sources", label: "来源依据" },
 ];
 let base = null;
 const attributes = ATTRIBUTES;
@@ -158,6 +160,10 @@ async function deleteCharacter() {
               :revision="data.initial_revision" :awake-model-id="data.awake_model_id"
               @saved="updateModel" />
             <p v-else class="text-body-secondary mb-0">暂无模型与觉醒初始值。</p>
+          </div>
+          <div v-show="activeTab === 'sources'" id="detail-panel-sources" class="tab-pane"
+            :class="{active: activeTab === 'sources'}" role="tabpanel" aria-labelledby="detail-tab-sources">
+            <CharacterSources v-if="activeTab === 'sources'" :number="form.collection_no" :model="data.model_id" :name="form.name" />
           </div>
         </div>
       </fieldset>

@@ -2,6 +2,7 @@ import { afterEach, expect, it, vi } from "vitest";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { mount, flushPromises } from "@vue/test-utils";
+import CharacterSources from "../src/characters/CharacterSources.vue";
 import CharacterResearch from "../src/characters/CharacterResearch.vue";
 import CharacterEditor from "../src/characters/CharacterEditor.vue";
 import { createAdmin } from "../src/context.js";
@@ -161,7 +162,7 @@ it("groups detail editing into visible tabs and keeps unsaved form and nested ch
   const wrapper = mountAttached(CharacterEditor, {props: {id: 1}, global: {provide: {admin: createAdmin()}}});
   await flushPromises();
   const tabs = wrapper.findAll('.detail-tabs [role="tab"]');
-  expect(tabs.map(tab => tab.text())).toEqual(["基础信息", "技能", "必杀", "成长数值", "模型与觉醒"]);
+  expect(tabs.map(tab => tab.text())).toEqual(["基础信息", "技能", "必杀", "成长数值", "模型与觉醒", "来源依据"]);
   expect(wrapper.find("#detail-panel-basic").classes()).toContain("active");
   expect(shown(wrapper, "#detail-panel-basic")).toBe(true);
   expect(shown(wrapper, "#detail-panel-special")).toBe(false);
@@ -308,7 +309,10 @@ it("matches Famitsu artwork by model even when collection numbers are compacted"
   admin.request = vi.fn(async () => ({...tabbedState(), id: 530, model_id: 530, collection_no: 486}));
   const wrapper = mountAttached(CharacterEditor, {props: {id: 530}, global: {provide: {admin}}});
   await flushPromises();
-  const reference = wrapper.get("aside");
+  expect(wrapper.find("#detail-panel-basic aside").exists()).toBe(false);
+  await wrapper.get("#detail-tab-sources").trigger("click");
+  const reference = wrapper.get("#detail-panel-sources aside");
+  expect(reference.get("a").attributes("href")).toBe("https://app.famitsu.com/20130219_131331/");
   expect(reference.text()).toContain("炎の召喚LV2");
   expect(reference.text()).toContain("空烈陣");
   await wrapper.get('input[aria-label="查询武将资料"]').setValue("5382");
@@ -326,4 +330,23 @@ it("matches Famitsu artwork by model even when collection numbers are compacted"
   await wrapper.setProps({id: 574});
   await flushPromises();
   expect(wrapper.find("aside").exists()).toBe(false);
+});
+
+it("separates numbered sources, portrait estimates, conflicts and missing evidence", async () => {
+  const panel = mountAttached(CharacterSources, { props: { number: 5382, model: 8107, name: "炭鉱夫・龍造寺隆信" } });
+  expect(panel.text()).toContain("探索表");
+  expect(panel.text()).toContain("图鉴号 No.5382");
+  expect(panel.findAll("a").map(a => a.attributes("href"))).toContain("https://x.com/RacjinTweet/status/1374906388711940096");
+  await panel.setProps({ number: 4626, model: 5255 });
+  expect(panel.text()).toContain("有出入");
+  expect(panel.text()).toContain("Cost 23（推定）");
+  expect(panel.text()).toContain("探索表");
+  expect(panel.text()).not.toContain("No.5382");
+  await panel.setProps({ number: 3686, model: 4644, name: "建礼門院" });
+  expect(panel.text()).toContain("设计组");
+  expect(panel.text()).toContain("同名笔记");
+  expect(panel.findAll("a").every(link => link.attributes("rel") === "noopener noreferrer")).toBe(true);
+  await panel.setProps({ number: 0, model: 0, name: "Unknown" });
+  expect(panel.text()).toContain("暂无匹配的网页来源");
+  expect(panel.find("a").exists()).toBe(false);
 });
