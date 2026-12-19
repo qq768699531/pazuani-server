@@ -18,11 +18,13 @@ class PuzzleRulesTests(unittest.TestCase):
         self.assertEqual([i for r in rules for i in r["ids"]], list(range(1, 101)))
         self.assertEqual(rules[0]["shape"], ["####"])
         self.assertEqual(rules[19]["rate"], 6)
+        self.assertEqual(rules[10]["name"], "GOKURAKUGEKI")
         for geo, rule in enumerate(rules, 1):
             for attr, color in enumerate(puzzle_rules.ATTRIBUTES):
                 old = dict(em_geo=geo, em_spatname="ローカル必殺 02", em_spatinst="Local special type 02.")
                 result = puzzle_rules.display_special(old, attr)
-                self.assertEqual(result["em_spatname"], rule["name"] + "・" + color)
+                self.assertEqual(result["em_spatname"], rule["name"])
+                self.assertIn(color + "のブロック", result["em_spatinst"])
                 self.assertIn(str(sum(row.count("#") for row in rule["shape"])) + "個", result["em_spatinst"])
                 old["em_spatname"] = "custom"
                 self.assertEqual(puzzle_rules.display_special(old, attr), old)
@@ -45,7 +47,7 @@ class PuzzleRulesTests(unittest.TestCase):
             param = party["param"]
             self.assertEqual([param[k]["em_cnattypeid"] for k in character_definitions.SKILLS], [1, 21, 34, 127])
             self.assertEqual(param["em_cnat"]["em_cnat_red"], 1.1)
-            self.assertIn("TENTOTU", param["em_spat"]["em_spatname"])
+            self.assertEqual(param["em_spat"]["em_spatname"], "TENTOTU")
             self.assertEqual(stock["param"], before[1]["param"])
 
     def test_every_type_and_stage_reaches_battle_without_losing_parameters(self):

@@ -182,7 +182,7 @@ def display_special(param, attribute):
         return param
     name, shape, rate = SPECIALS[geo - 1]
     color = ATTRIBUTES[attribute]
-    return {**param, "em_spatname": f"{name}・{color}",
+    return {**param, "em_spatname": name,
             "em_spatinst": f"総大将・助っ人限定。{color}のブロック{shape.count('#')}個を図の形にそろえて全体攻撃。基本倍率×{rate:g}。"}
 
 
