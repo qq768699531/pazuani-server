@@ -4,7 +4,7 @@ import InstanceRecord from "../src/players/InstanceRecord.vue";
 import PlayerInstances from "../src/players/PlayerInstances.vue";
 import PlayerFormation from "../src/players/PlayerFormation.vue";
 import PlayerTutorial from "../src/players/PlayerTutorial.vue";
-import { createAdmin, discardAndReload } from "../src/context.js";
+import { createAdmin } from "../src/context.js";
 
 afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals(); });
 const instance = id => ({char_id: id, serial_no: 0, name: `Character ${id}`, max_level: 120,
@@ -45,25 +45,7 @@ it("reconciles server-derived XP without overwriting an edit made during the slo
   reopened.unmount();
 });
 
-it("discards only the confirmed domain and waits for unrelated dirty data before reloading", async () => {
-  vi.useFakeTimers();
-  vi.stubGlobal("confirm", vi.fn(() => false));
-  const admin = createAdmin(), reload = vi.fn(), save = vi.fn(async () => null);
-  admin.queue.stage("formation:one", {id: 0}, {id: 1}, null, save);
-  admin.queue.stage("wallet:other", {money: 0}, {money: 2}, null, save);
-  discardAndReload(admin, ["formation:one"], reload);
-  expect(admin.queue.entries.size).toBe(2);
-  vi.mocked(confirm).mockReturnValue(true);
-  discardAndReload(admin, ["formation:one"], reload);
-  expect(admin.queue.entries.has("formation:one")).toBe(false);
-  expect(admin.queue.entries.has("wallet:other")).toBe(true);
-  expect(reload).not.toHaveBeenCalled();
-  await vi.advanceTimersByTimeAsync(5000);
-  expect(save).toHaveBeenCalledTimes(1);
-  expect(reload).toHaveBeenCalledTimes(1);
-});
-
-it("reloads instances from its visible reload button", async () => {
+it("loads instances once on mount without a manual reload control", async () => {
   const fetcher = vi.fn(async () => ({ok: true, json: async () => ({
     instances: [instance(1)], total: 1, page_size: 50,
   })}));
@@ -74,9 +56,8 @@ it("reloads instances from its visible reload button", async () => {
   await flushPromises();
   expect(wrapper.text()).not.toMatch(/批量|已选/);
   expect(wrapper.find('input[type="checkbox"]').exists()).toBe(false);
-  await wrapper.find("button").trigger("click");
-  await flushPromises();
-  expect(fetcher).toHaveBeenCalledTimes(2);
+  expect(wrapper.find("button").exists()).toBe(false);
+  expect(fetcher).toHaveBeenCalledTimes(1);
   wrapper.unmount();
 });
 
@@ -95,6 +76,7 @@ it("persists one five-slot formation table and selection with a revision check",
   const admin = createAdmin();
   const wrapper = mount(PlayerFormation, {props: {userId: "one"}, global: {provide: {admin}}});
   await flushPromises();
+  expect(wrapper.text()).not.toMatch(/重读|重新读取/);
   await wrapper.findAll("select")[2].setValue("2:0");
   await vi.advanceTimersByTimeAsync(5000);
   expect(writes).toHaveLength(1);
@@ -119,6 +101,7 @@ it("requires confirmation for tutorial completion and saves it on the global cad
   const admin = createAdmin();
   const wrapper = mount(PlayerTutorial, {props: {userId: "one"}, global: {provide: {admin}}});
   await flushPromises();
+  expect(wrapper.text()).not.toMatch(/重读|重新读取/);
   const progress = wrapper.findAll("input")[0];
   await progress.setValue("9");
   await vi.advanceTimersByTimeAsync(5000);

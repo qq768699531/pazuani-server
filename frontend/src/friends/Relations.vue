@@ -29,7 +29,6 @@ async function change(action, other) {
 <template>
   <fieldset :disabled="loading || admin.definitionBusy.value">
     <h2>好友管理 · {{ id }}</h2>
-    <button class="btn btn-outline-secondary btn-sm" @click="load">重新读取</button>
     <template v-if="state">
       <form class="my-3" @submit.prevent="change('request', target)">
         <label>目标玩家 ID <input v-model="target" required maxlength="256"></label>

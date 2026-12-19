@@ -1,7 +1,7 @@
 <script setup>
 import { api } from "./api.js";
 import { inject, onMounted, ref } from "vue";
-import { discardAndReload, unsigned } from "../context.js";
+import { unsigned } from "../context.js";
 const props = defineProps({userId: String});
 const admin = inject("admin"), data = ref(null), values = ref(null), error = ref(""), tableId = ref("");
 const clone = value => JSON.parse(JSON.stringify(value));
@@ -38,7 +38,6 @@ function addTable() {
 </script>
 <template>
   <fieldset><legend>五槽编队</legend>
-    <button class="btn btn-outline-primary btn-sm" type="button" @click="discardAndReload(admin, [`formation:${encodeURIComponent(userId)}`], load)">重读编队（未保存修改需确认放弃）</button>
     <p v-if="error">{{ error }}</p>
     <div v-if="values">
       <p>每槽只能引用该玩家持有的实例，同一队不可重复；当前队至少保留一个角色。</p>

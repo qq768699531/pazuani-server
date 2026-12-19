@@ -20,11 +20,9 @@ function canDiscard() {
   return !dirty.value || confirm(discardPrompt);
 }
 async function load() {
-  if (!canDiscard()) return;
   loading.value = true;
   try {
     rows.value = (await admin.request(api.items)).items;
-    select(rows.value.find(row => row.item_id === draft.value.item_id));
   } catch (error) { admin.status.value = error.message; }
   finally { loading.value = false; }
 }
@@ -51,10 +49,7 @@ async function save(remove = false) {
     <section class="list-panel">
       <h2>道具主表（{{ rows.length }}）</h2>
       <label>搜索 ID 或名称<input v-model.trim="search" type="search"></label>
-      <div class="d-flex gap-2">
-        <button class="btn btn-primary btn-sm" :disabled="loading || admin.definitionBusy.value" @click="canDiscard() && select()">新增道具</button>
-        <button class="btn btn-outline-secondary btn-sm" :disabled="loading || admin.definitionBusy.value" @click="load">重新读取</button>
-      </div>
+      <button class="btn btn-primary btn-sm" :disabled="loading || admin.definitionBusy.value" @click="canDiscard() && select()">新增道具</button>
       <ul class="mt-3 item-list">
         <li v-for="row in matches" :key="row.item_id">
           <button class="btn btn-outline-primary btn-sm" :class="{active: draft.revision === row.revision}"

@@ -28,6 +28,7 @@ it("persists player wallet, item, and draft changes without touching other recor
   const global = {provide: {admin}, stubs: {PlayerInstances: true, PlayerFormation: true, PlayerTutorial: true}};
   const wrapper = mount(PlayerEditor, {props: {id: "one"}, global});
   await flushPromises();
+  expect(wrapper.text()).not.toContain("刷新玩家状态");
   const tabs = wrapper.findAll("nav button");
   expect(tabs).toHaveLength(6);
   await tabs[1].trigger("click");

@@ -162,7 +162,7 @@ it("validates empty, non-positive, non-integer, and out-of-range page jumps with
   expect(wrapper.text()).toContain("第 1 / 3 页");
   expect(admin.queue.pending()).toBe(true);
   expect(admin.queue.entries.get("draft").desired.value).toBe(2);
-  admin.queue.discard("draft");
+  await admin.queue.tick();
   wrapper.unmount();
 });
 

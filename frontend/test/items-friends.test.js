@@ -10,6 +10,7 @@ it("guards unsaved edits and uses the saved revision for the next item change", 
   admin.post = vi.fn(async (_, body) => ({...body, revision: "v1"}));
   const view = mount(Items, {global: {provide: {admin}}});
   await flushPromises();
+  expect(view.text()).not.toContain("重新读取");
   await view.get('form input[type="number"]').setValue("0");
   await view.get('form input:not([type])').setValue("Potion");
   expect(admin.unsavedPrompt.value).toBeTruthy();
@@ -32,6 +33,7 @@ it("opens the selected player and approves an incoming request", async () => {
   await flushPromises();
   await view.get(".player-list button").trigger("click");
   await flushPromises();
+  expect(view.text()).not.toContain("重新读取");
   expect(admin.request).toHaveBeenLastCalledWith("/admin/api/friends?id=a%26b");
   await view.findAll("button").find(button => button.text() === "同意").trigger("click");
   await flushPromises();

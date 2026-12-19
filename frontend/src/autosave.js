@@ -9,13 +9,6 @@ export class AutosaveQueue {
   static clone(value) { return JSON.parse(JSON.stringify(value)); }
   static equal(left, right) { return JSON.stringify(left) === JSON.stringify(right); }
   pending() { return this.busy || this.entries.size > 0; }
-  discard(key) {
-    const entry = this.entries.get(key);
-    if (!entry || entry.inFlight) return false;
-    this.entries.delete(key);
-    if (!this.pending()) { this.notify("已取消未保存的修改"); this.idle(); }
-    return true;
-  }
   stage(key, base, desired, token, save, committed) {
     let entry = this.entries.get(key);
     if (!entry) {
