@@ -1,6 +1,7 @@
 <script setup>
 import { computed } from "vue";
 import Fc2Record from "./Fc2Record.vue";
+import PortraitMatch from "./PortraitMatch.vue";
 import fc2 from "../../../backend/account/fc2.json";
 import slots from "../../../backend/account/fc2_slots.json";
 import CharacterResearch from "./CharacterResearch.vue";
@@ -18,6 +19,7 @@ import posterPages from "../../../docs/character_poster_pages.json";
 import posterSkills from "../../../docs/character_poster_skills.json";
 import variants from "../../../docs/character_variants.json";
 import supplement from "../../../docs/character_supplement.json";
+import portraitMatches from "../../../docs/character_portrait_matches.json";
 
 const props = defineProps({ number: [Number, String], model: Number, name: String });
 const wiki = computed(() => fc2.filter(row => row.number === Number(props.number)));
@@ -70,7 +72,8 @@ const cards = computed(() => {
   if (entry) {
     result.push({ title: "BGs · 探索表", url: forum(221), basis: byNumber, row: entry,
       detail: "属性按表格底色推定。展开下方「武将资料」可按图鉴号核对技能和觉醒门槛。",
-      caution: supplement.quests[number] === model && !match ? "立绘按同组角色和进化形态推定。" : "" });
+      caution: entry.sourceNo ? `探索表原记 No.${entry.sourceNo}，经确认更正为 No.${number}。`
+        : supplement.quests[number] === model && !match ? "立绘按同组角色和进化形态推定。" : "" });
   }
   if (match) {
     result.push({ title: "X · RacjinTweet", url: match.source, basis: byNumber, row: match,
@@ -134,10 +137,11 @@ const cards = computed(() => {
   <div class="vstack gap-2 small">
     <Fc2Record v-if="primary" :row="primary" :name="name" :model="model" />
     <Fc2Record v-for="row in wiki.filter(item => item.ambiguous)" :key="row.name" :row="row" :name="name" :model="model" />
+    <PortraitMatch v-if="portraitMatches[model]" :match="portraitMatches[model]" :name="name" />
     <p v-if="pairedSlot" class="text-warning-emphasis">
       测试兼容编号 No.{{ pairedSlot.number }} · 按同组普通与闪光版推定，配对模型 {{ pairedSlot.pairedModel }}。
     </p>
-    <p v-if="!pairedSlot && !reference && !portrait && !paired && !kemodrive[model] && !cards.length && !wiki.length" class="mb-0 text-body-secondary">{{ variant ? "此名称依据立绘推定，暂无直接网页来源。" : "暂无匹配的网页来源。" }}</p>
+    <p v-if="!portraitMatches[model] && !pairedSlot && !reference && !portrait && !paired && !kemodrive[model] && !cards.length && !wiki.length" class="mb-0 text-body-secondary">{{ variant ? "此名称依据立绘推定，暂无直接网页来源。" : "暂无匹配的网页来源。" }}</p>
     <p v-if="portrait?.number && portrait !== byBook" class="mb-0 text-warning-emphasis">
       当前立绘关联的报道标为图鉴 No.{{ portrait.number }}，与本条编号不同。请按报道编号核对。
     </p>

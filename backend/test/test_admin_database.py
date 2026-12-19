@@ -379,12 +379,20 @@ class AdminDatabaseTests(unittest.TestCase):
     def test_quest_numbers_are_collection_numbers(self):
         import restore_characters
         before = character_definitions.load(self.path)
-        admin_database.update_characters(self.path, [{"id": 7245, "name": "Custom"}])
+        admin_database.update_characters(self.path, [{"id": 7340, "name": "Custom"}])
         changed = restore_characters.restore(self.path, commit=True)
-        self.assertIn(7245, changed)
+        self.assertIn(7340, changed)
+        self.assertNotIn(7245, changed)
         self.assertIn(8070, changed)
         catalog = character_definitions.load(self.path)
-        self.assertEqual(catalog[7245]["name"], "チュート丸と宝箱")
+        self.assertEqual(catalog[7245], before[7245])
+        chest = catalog[7340]
+        self.assertEqual((chest["collection_no"], chest["model_id"], chest["name"], chest["star_level"]),
+                         (4697, 7340, "チュート丸と宝箱", 6))
+        self.assertEqual(chest["param"]["book_no"], 4697)
+        self.assertEqual(chest["param"]["em_cnat"]["em_cnatname"], "闘気・炎LV6")
+        self.assertEqual(chest["param"]["em_cnat2"]["em_cnatname"], "ウォークプラスLV1")
+        self.assertEqual(chest["param"]["awake_skill_1"], 30)
         self.assertEqual(catalog[5382], before[5382])
         row = catalog[8070]
         self.assertEqual((row["collection_no"], row["model_id"], row["star_level"], row["name"]),

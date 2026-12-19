@@ -24,9 +24,6 @@ def read(file):
 def import_rows(db, data, quests, guides):
     db.execute("ATTACH DATABASE ? AS seed", (definitions.DEFAULT_PATH.as_uri() + "?mode=ro",))
     db.execute("BEGIN IMMEDIATE")
-    blocked = set()
-    if db.execute("SELECT 1 FROM definitions.sqlite_master WHERE name='resource_only_characters'").fetchone():
-        blocked.update(r[0] for r in db.execute("SELECT id FROM definitions.resource_only_characters"))
     models = {m: key for m, key in db.execute(
         "SELECT model_id,min(id) FROM characters GROUP BY model_id HAVING count(*)=1")}
     # Ignore the artwork column when checking displaced, otherwise untouched templates.
@@ -53,7 +50,7 @@ def import_rows(db, data, quests, guides):
 
     def current(key):
         return db.execute("""SELECT c.name,c.star_id,c.model_id FROM characters c
-            JOIN character_parameters p ON p.id=c.id WHERE c.id=? AND c.collection_visible=1
+            JOIN character_parameters p ON p.id=c.id WHERE c.id=?
             AND p.em_name=c.name AND p.model_id=c.model_id AND p.star_id=c.star_id""", (key,)).fetchone()
 
     # Resolve No.4889 before reusing its displaced model for No.4679.
@@ -64,7 +61,7 @@ def import_rows(db, data, quests, guides):
             model = data[section][raw]
             donor = models.get(model)
             target = db.execute("SELECT id FROM characters WHERE collection_no=?", (number,)).fetchone()
-            if not target or not donor or donor == target[0] or blocked.intersection((target[0], donor)):
+            if not target or not donor or donor == target[0]:
                 continue
             key = target[0]
             a, b = current(key), current(donor)
@@ -87,7 +84,7 @@ def import_rows(db, data, quests, guides):
     for raw, row in data["models"].items():
         model = int(raw)
         key = models.get(model)
-        if key is None or key in blocked:
+        if key is None:
             continue
         info = current(key)
         if not info or info[1] or info[2] != model:
@@ -103,7 +100,7 @@ def import_rows(db, data, quests, guides):
             continue
         model = card["model"]
         key = models.get(model)
-        if key is None or key in blocked or current(key) != (card["name"], card["stars"], model):
+        if key is None or current(key) != (card["name"], card["stars"], model):
             continue
         specials = db.execute("SELECT id FROM specials WHERE name=?", (card["special"],)).fetchall()
         if len(specials) != 1:
@@ -126,7 +123,7 @@ def import_rows(db, data, quests, guides):
         source = row["source"]
         key = models.get(target)
         anchor = models.get(source)
-        if key not in pristine or key in blocked or anchor is None:
+        if key not in pristine or anchor is None:
             continue
         original = current(anchor)
         if not original or original[0] != row["name"] or current(key) != (f"Character {target}", 0, target):
@@ -141,7 +138,7 @@ def import_rows(db, data, quests, guides):
         changed.add(key)
     skill_slots(db, skills)
     previous = {**read("docs/character_posters.json"), **data["models"]}
-    changed.update(reconcile(db, read("docs/character_panels.json"), previous, models, blocked, pristine))
+    changed.update(reconcile(db, read("docs/character_panels.json"), previous, models, pristine))
     panel_key = character_growth.complete_panel(db)
     if panel_key is not None:
         changed.add(panel_key)

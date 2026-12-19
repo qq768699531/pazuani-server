@@ -4,6 +4,8 @@
 
 v8 保留 7,547 条角色定义的主键和模型，重新对照 [FC2 正文编号](FC2.md)分配图鉴号，同步主表与参数表。常时和三个觉醒槽逐项核对，门槛由玩法配置提供。成长审计覆盖所有初值、满级值和测试兼容估值。
 
+按统一武将图鉴重新核对，模板中有 7,475 条独立武将定义、72 条换装记录。定义审计只区分这两类。实际公开范围仍取决于服务端可用资源，玩家能看到的条目还取决于发现记录。原来因小头像缺失而遗漏的 [128 个模型](CHARACTER_RESEARCH.md#缺少小头像的武将)全部纳入资料检查。未见对应图鉴号的补录只计入间接资料，保留原先对图鉴号的独立核对。
+
 ## 初次核对范围与结果（历史记录）
 
 本次按游戏界面、报道正文和玩家表格明确写出的 **图鉴 No.** 核对服务端 `collection_no`。编号存在时，即使同名武将在其他行，也只把那一行列作排查线索。图片名、资源号、武将 ID、当前占位编号都不能证明原版编号。不同年份的资料可能对应不同版本。本次只整理证据、检查和显示差异，没有向定义库导入数据。
@@ -53,7 +55,7 @@ v8 保留 7,547 条角色定义的主键和模型，重新对照 [FC2 正文编�
 
 ## 复跑与查看
 
-仓库根目录执行 `python tools/audit_characters.py --output runtime/character-audit`。默认只读 `runtime/definitions.sqlite`，可用 `--database` 指定其他 v7 定义库。省略 `--output` 仅打印汇总。运行时不联网，不访问玩家库。资源文件按同目录的 `resource/UI/img_character/texture_char` 核对，目录缺失时汇总值为 null。统计会随资料和定义库变化。
+仓库根目录设置 `$env:PYTHONPATH="backend/account;backend;."` 后执行 `python tools/audit_characters.py --output runtime/character-audit`。默认只读 `runtime/definitions.sqlite`，可用 `--database` 指定其他 v8 定义库。省略 `--output` 仅打印汇总。运行时不联网，不访问玩家库。资源文件按同目录的 `resource/UI/img_character/texture_char` 核对，目录缺失时汇总值为 null。统计会随资料和定义库变化。
 
 - `catalog.csv` 每条定义一行。按 `issues` 筛选结构和成长异常，按 `placeholder` 筛选占位名。`numbered` 表示有同号来源，允许存在冲突。`indirect` 为其他线索。`gaps` 表示同名且可关联的资料中缺哪些字段，含测试兼容推定时仍需查看原始来源。
 - `review.csv` 仅列有明确编号且需核实的资料。`no` 为资料编号，`currentName` 是库内该号名称，`sameName` 是同名所在号，仅供查重。身份冲突时停止跨角色数值对比。`issues` 中箭头左侧为库值，右侧为资料值。

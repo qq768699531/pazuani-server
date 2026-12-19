@@ -4,6 +4,8 @@ import json
 from pathlib import Path
 import re
 
+from tools import portrait_matches
+
 
 ROOT = Path(__file__).resolve().parents[1]
 OUTPUT = ROOT / "backend/account/awakening_rules.json"
@@ -42,6 +44,9 @@ def build():
     for row in read("backend/account/fc2.json"):
         if not row.get("ambiguous") and (levels := stages(row.get("skills", []))):
             books[str(row["number"])] = levels
+    for model, row, _ in portrait_matches.evidence():
+        if levels := stages(row.get("skills", [])):
+            models[str(model)] = levels
     return {"books": books, "models": models}
 
 

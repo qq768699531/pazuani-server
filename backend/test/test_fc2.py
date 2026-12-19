@@ -21,7 +21,7 @@ import play_actions
 import puzzle_rules
 import restore_characters
 import skill_research
-from tools import audit_characters, build_awakening_rules, restore_fc2
+from tools import audit_characters, build_awakening_rules, portrait_matches, restore_fc2
 from . import fixtures
 
 
@@ -105,6 +105,73 @@ class Fc2Tests(unittest.TestCase):
         self.assertEqual(catalog[1045]["collection_no"], 1101)
         self.assertEqual(catalog[1207]["collection_no"], 925)
         self.assertEqual(restore_fc2.restore(self.db), [])
+
+    def test_portrait_sources_restore_all_forms_without_copying_identity(self):
+        from admin.avatars import CROPS
+
+        matches = {model: row for model, row, _ in portrait_matches.evidence()}
+        self.assertEqual(len(matches), 128)
+        self.assertEqual(matches.keys(), CROPS.keys())
+        self.assertTrue(all("number" not in r and "model" not in r for r in matches.values()))
+        with closing(sqlite3.connect(self.db)) as db, db:
+            original = db.execute("SELECT id,model_id,collection_no FROM characters ORDER BY id").fetchall()
+            db.execute("UPDATE characters SET collection_visible=0 WHERE model_id=10006")
+        before = self.db.read_bytes()
+        self.assertEqual(restore_fc2.restore(self.db, portraits_only=True), sorted(matches))
+        self.assertEqual(self.db.read_bytes(), before)
+        self.assertEqual(restore_fc2.restore(self.db, portraits_only=True, commit=True), sorted(matches))
+        self.assertEqual(restore_fc2.restore(self.db, portraits_only=True), [])
+        self.assertFalse((self.root / "users.sqlite").exists())
+        with closing(sqlite3.connect(self.db)) as db:
+            self.assertEqual(db.execute("SELECT id,model_id,collection_no FROM characters ORDER BY id").fetchall(),
+                             original)
+        cards = {r["model_id"]: r for r in character_definitions.load(self.db).values()}
+        self.assertEqual(cards[5004]["name"], "Character 5004")
+        for model, row in matches.items():
+            card = cards[model]
+            self.assertEqual(card["name"], row["name"])
+            param = card["param"]
+            self.assertEqual(param["book_no"], card["collection_no"])
+            for field, column in restore_fc2.STATS.items():
+                if field in row:
+                    self.assertEqual(param[column], row[field], (model, field))
+            for i, label in restore_fc2.slots(row):
+                self.assertEqual(param[character_definitions.SKILLS[i]]["em_cnatname"], label)
+        self.assertEqual(cards[10006]["param"]["awake_skill_1"], 99)
+        self.assertEqual(cards[10022]["param"]["awake_skill_3"], 99)
+        self.assertEqual(cards[10075]["param"]["em_spat"]["em_spatname"], "なし")
+        self.assertEqual(cards[5046]["star_id"], 0)
+        self.assertNotIn("skills", matches[5046])
+        for model, row in matches.items():
+            if "mirrored" not in row:
+                self.assertEqual(cards[model]["star_id"], 0)
+                for slot in character_definitions.SKILLS:
+                    self.assertEqual(cards[model]["param"][slot]["em_cnatname"], "")
+        self.assertNotIn("cost", matches[10008])  # FC2 sources disagree.
+        self.assertFalse(any(row["defects"] for row in audit_characters.catalog(self.db)))
+
+    def test_portraits_preserve_manual_edits_and_ambiguous_associations(self):
+        with closing(sqlite3.connect(self.db)) as db, db:
+            db.execute("UPDATE characters SET name='自选名' WHERE id=10000")
+            db.execute("UPDATE character_parameters SET em_name='自选名' WHERE id=10000")
+            db.execute("UPDATE character_parameters SET cost=77 WHERE id=10001")
+            db.execute("UPDATE characters SET model_id=10002 WHERE id=10003")
+            db.execute("UPDATE character_parameters SET model_id=10002 WHERE id=10003")
+        changed = restore_fc2.restore(self.db, portraits_only=True, commit=True)
+        self.assertEqual(len(changed), 124)
+        self.assertTrue(set(changed).isdisjoint(range(10000, 10004)))
+        cards = character_definitions.load(self.db)
+        self.assertEqual(cards[10000]["name"], "自选名")
+        self.assertEqual(cards[10001]["param"]["cost"], 77)
+
+    def test_unnumbered_growth_conflict_identifies_model_and_rolls_back(self):
+        from unittest.mock import patch
+        source = [(10000, dict(name="第一名"), []), (10001, dict(name="第二名", hp=500, maxHp=100), [])]
+        before = self.db.read_bytes()
+        with patch.object(portrait_matches, "evidence", return_value=source):
+            with self.assertRaisesRegex(ValueError, "model 10001"):
+                restore_fc2.restore(self.db, portraits_only=True, commit=True)
+        self.assertEqual(self.db.read_bytes(), before)
 
     def test_book_numbers_and_all_reported_slots_survive_import(self):
         rows = json.loads(restore_fc2.FC2.read_text(encoding="utf-8"))

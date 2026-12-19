@@ -9,6 +9,9 @@ import re
 import sqlite3
 import unicodedata
 
+from character_collection import is_costume
+from tools import portrait_matches
+
 ROOT = Path(__file__).resolve().parents[1]
 SEED = ROOT / "backend/database/definition_bootstrap_v8.sqlite"
 FORUM = "https://forum.gamer.com.tw/C.php?bsn=23829&snA="
@@ -112,6 +115,8 @@ def evidence(root):
         yield "闪光配对", None, int(model), {"name": paired, "pair": row}, ["character_variants.json#" + model]
     for row in read(front / "notes.json"):
         yield "同名笔记", None, None, row, ["https://note.com/4ramak1/n/nafc99a29647f"]
+    for model, row, links in portrait_matches.evidence(root):
+        yield "立绘暂称" if row.get("provisional") else "立绘补录", None, model, row, links
 
 
 def reported(row):
@@ -145,14 +150,11 @@ def catalog(path):
     with closing(sqlite3.connect(path.resolve().as_uri() + "?mode=ro", uri=True)) as db:
         db.row_factory = sqlite3.Row
         db.execute("BEGIN")
-        tables = {r[0] for r in db.execute("SELECT name FROM sqlite_master WHERE type='table'")}
-        archived = {r[0] for r in db.execute("SELECT id FROM resource_only_characters")} if (
-            "resource_only_characters" in tables) else set()
         skills = dict(db.execute("SELECT id,name FROM skills"))
         stars = dict(db.execute("SELECT star_id,star_level FROM stars"))
         # Match the server's v8 read-time test compatibility mapping.
         stars.update({0: 1, 2: 2, 3: 3, 4: 4, 5: 5, 6: 6, 7: 7})
-        query = """SELECT c.id,c.name,c.model_id,c.collection_no,c.star_id,c.collection_visible,
+        query = """SELECT c.id,c.name,c.model_id,c.collection_no,c.star_id,
                    p.id AS parameter_id,p.model_id AS portrait,p.star_id AS tier,p.*,
                    s.name AS special,coalesce(o.geo,e.em_geo) AS geo, o.id AS override_id
                    FROM characters c LEFT JOIN character_parameters p USING(id)
@@ -161,7 +163,7 @@ def catalog(path):
                    ORDER BY c.collection_no,c.id"""
         for r in db.execute(query):
             number, model = r["collection_no"], r["model_id"]
-            state = "归档" if r["id"] in archived else "公开" if r["collection_visible"] else "非公开"
+            state = "换装" if is_costume(r["id"], {"model_id": model}) else "公开"
             item = dict(id=r["id"], number=number, model=model, state=state, name=r["name"],
                         stars=stars.get(r["star_id"]), special=r["special"], geo=r["geo"], defects=[])
             if r["parameter_id"] is None:
@@ -173,7 +175,9 @@ def catalog(path):
                 if r[left] != r[right]:
                     item["defects"].append(f"{left}≠{right}")
             attr = r["em_attribute"]
-            if attr not in range(5) or item["stars"] not in range(1, 8) or not r["geo"] or number <= 0:
+            # Test compatibility: poster cards explicitly marked なし use the empty shape.
+            valid_shape = bool(r["geo"]) or (r["geo"] == 0 and r["special"] == "なし")
+            if attr not in range(5) or item["stars"] not in range(1, 8) or not valid_shape or number <= 0:
                 item["defects"].append("无效属性、星级、必杀或编号")
             item["attribute"] = "炎氷嵐聖魔"[attr] if attr in range(5) else None
             if r["override_id"] is not None:

@@ -17,7 +17,7 @@ def no_special(db):
     return key
 
 
-def reconcile(db, panels, previous, models, blocked, pristine):
+def reconcile(db, panels, previous, models, pristine):
     changed = set()
     numbers = {}
     pending = []
@@ -36,12 +36,12 @@ def reconcile(db, panels, previous, models, blocked, pristine):
     skills = dict(db.execute("SELECT id,name FROM skills"))
     for raw, panel in panels.items():
         key = models.get(int(raw))
-        if key is None or key in blocked:
+        if key is None:
             continue
         old = previous.get(raw, {})
         info = db.execute("""SELECT c.name,c.star_id,s.name FROM characters c
             JOIN character_parameters p ON c.id=p.id JOIN seed.characters s ON c.id=s.id
-            WHERE c.id=? AND c.collection_visible=1 AND c.name=p.em_name
+            WHERE c.id=? AND c.name=p.em_name
             AND c.model_id=p.model_id AND c.star_id=p.star_id""", (key,)).fetchone()
         if not info:
             continue
@@ -125,6 +125,5 @@ def reconcile(db, panels, previous, models, blocked, pristine):
     skill_slots(db, pending)
     fill_poster_descriptions(db)
     if numbers:
-        eligible = {model: key for model, key in models.items() if key not in blocked}
-        changed.update(models[m] for m in assign_numbers(db, numbers, eligible))
+        changed.update(models[m] for m in assign_numbers(db, numbers, models))
     return changed

@@ -68,6 +68,35 @@ class ResourceCatalogTests(unittest.TestCase):
             self.assertEqual(gacha.pool_ids(gacha.draw_catalog(server)), [2969])
             self.assertEqual(gacha.pool_ids(records), [2969, 4916])
 
+    def test_reviewed_avatar_is_shared_by_preview_and_on_demand_download_only(self):
+        from admin import preview, resources
+        from resource_catalog import AVATARS, PORTRAITS
+
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / PORTRAITS).mkdir(parents=True)
+            (root / AVATARS).mkdir(parents=True)
+            for model in (4916, 4917, 4918, 4919, 42):
+                (root / PORTRAITS / f"No_{model}.assetbundle").write_bytes(b"portrait")
+            (root / AVATARS / "S_No_4917.assetbundle").write_bytes(b"original")
+            index = root / "index.txt"
+            index.write_text(f"0,{PORTRAITS}/No_4916,1,\n0,{AVATARS}/S_No_4918,0,\n", encoding="ascii")
+            generated = preview.GeneratedAvatar(b"unity-bundle", b"preview-png")
+            with (mock.patch.object(preview, "generate_avatar",
+                                    side_effect=[generated, preview.PreviewError("decode_failed")]) as make,
+                  self.assertLogs(level="WARNING")):
+                catalog = ResourceCatalog(root, {"AssetList_android.txt": index})
+            self.assertEqual([call.args[1] for call in make.call_args_list], [4916, 4919])
+            self.assertEqual(catalog.generated_avatars, {4916})
+            self.assertEqual(catalog.complete_models, {4916, 4917})
+            self.assertEqual(resources._model_images(catalog)[4916], {"portrait", "avatar"})
+            self.assertEqual(preview.character_image(catalog, {"model_id": 4916}, "avatar", None), generated.png)
+            url = f"{ROOT_PATH}/Android/{AVATARS}/S_No_"
+            self.assertEqual(self.request(catalog, url + "4916.assetbundle").wfile.getvalue(), generated.bundle)
+            self.assertEqual(self.request(catalog, url + "4917.assetbundle").wfile.getvalue(), b"original")
+            self.assertNotIn(b"S_No_", catalog.manifests[f"{ROOT_PATH}/AssetList_android.txt"])
+            self.assertFalse((root / AVATARS / "S_No_4916.assetbundle").exists())
+
     def test_on_demand_link_outside_root_is_rejected(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory) / "resource"

@@ -141,7 +141,7 @@ def _prewarm():
             continue
 
 
-def _decode(data, expected_name):
+def _texture(data, expected_name):
     import UnityPy
     from fsspec.implementations.memory import MemoryFileSystem
 
@@ -160,6 +160,11 @@ def _decode(data, expected_name):
         raise ValueError("preview texture dimensions are unsupported")
     if texture.m_StreamData and (texture.m_StreamData.size or texture.m_StreamData.path):
         raise ValueError("streamed preview textures are unsupported")
+    return environment, texture
+
+
+def _decode(data, expected_name):
+    _, texture = _texture(data, expected_name)
     result = _encode_png(texture.image)
     if len(result) > _MAX_PNG:
         raise ValueError("preview image is too large")
@@ -209,9 +214,13 @@ def _resident_main():
                 if 3 + name_length > len(frame):
                     return 2
                 try:
+                    expected_name = frame[3:3 + name_length].decode("utf-8")
+                    data = frame[3 + name_length:]
                     if opcode == 0:
-                        expected_name = frame[3:3 + name_length].decode("utf-8")
-                        result = _decode(frame[3 + name_length:], expected_name)
+                        result = _decode(data, expected_name)
+                    elif opcode == 1:
+                        from admin import avatars
+                        result = avatars.build(*_texture(data, expected_name))
                     else:
                         return 2
                 except (Exception, MemoryError):

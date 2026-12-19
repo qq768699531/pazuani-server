@@ -34,7 +34,7 @@
 
 ## 新环境导入
 
-在仓库根目录执行，先初始化当前版本定义库。需要配合法米通等来源时先执行[基础资料导入](CHARACTER_RESEARCH.md)，最后导入 FC2。无需玩家库。导入后重启服务以加载定义。
+在仓库根目录执行，先初始化当前版本定义库。需要配合法米通等来源时先执行[基础资料导入](CHARACTER_RESEARCH.md)，最后导入 FC2。此步骤一并处理[缺少小头像的武将](CHARACTER_RESEARCH.md#缺少小头像的武将)，同立绘或镜像形态的参照记录不参与调号。无需玩家库。导入后重启服务以加载定义。
 
 ```powershell
 $env:PYTHONPATH = "backend/account;backend;."

@@ -1,5 +1,5 @@
 {
-  "4607": {"name": "チュート丸と宝箱", "stars": 6, "skill": {"name": "闘気・炎", "level": 6}, "awake": [{"name": "ウォークプラス", "level": 1, "unlock": 30, "steps": 1}, null, null], "attribute": "炎", "inferred": true},
+  "4697": {"name": "チュート丸と宝箱", "sourceNo": 4607, "stars": 6, "skill": {"name": "闘気・炎", "level": 6}, "awake": [{"name": "ウォークプラス", "level": 1, "unlock": 30, "steps": 1}, null, null], "attribute": "炎", "inferred": true},
   "5382": {"name": "炭鉱夫・龍造寺隆信", "stars": 6, "skill": {"name": "ウォークプラス", "level": 1, "steps": 1}, "awake": [{"name": "マグマプロテクション", "level": 3, "unlock": 10, "strength": "大"}, {"name": "マグマプロテクション", "level": 4, "unlock": 30, "strength": "特"}, {"name": "マグマプロテクション", "level": 5, "unlock": 99, "immune": true}], "attribute": "炎", "inferred": true},
   "4626": {"name": "第五軍団騎士・加藤清正", "stars": 6, "skill": {"name": "ウォークプラス", "level": 1, "steps": 1}, "awake": [{"name": "氷消の名刀", "level": 2, "unlock": 10}, {"name": "氷消の名刀", "level": 3, "unlock": 30}, {"name": "氷消の名刀", "level": 4, "unlock": 99}], "attribute": "氷", "inferred": true},
   "5972": {"name": "魔女・甲斐姬", "stars": 5, "skill": {"name": "ウォークプラス", "level": 1, "steps": 1}, "awake": [{"name": "神気血気・氷", "level": 1, "unlock": 15}, {"name": "神気血気・氷", "level": 2, "unlock": 35}, {"name": "神気血気・氷", "level": 3, "unlock": 99}], "attribute": "氷", "inferred": true},

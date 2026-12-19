@@ -41,8 +41,7 @@ class SimulationTests(unittest.TestCase):
         h = object.__new__(account_handler.AccountHandler)
         h.server = SimpleNamespace(db=self.db, character_inventory_enabled=True,
                                    character_placeholder_defaults=True,
-                                   character_catalog=self.catalog, original_config=self.config,
-                                   raid_monsters=getattr(self, "monsters", ()))
+                                   character_catalog=self.catalog, original_config=self.config)
         h.path = "/~app03/v63000/" + action + ".php"
         cipher, signing, _ = self.config
         text = json.dumps(dict(user_id=user, session_id="s", device_id="d", **args))
@@ -71,28 +70,29 @@ class SimulationTests(unittest.TestCase):
             self.assertEqual(json.loads(header)["id"], expected)
         return json.loads(data) if data else None
 
-    def test_monster_snapshot_uses_battle_art_without_granting_a_character(self):
+    def test_raid_uses_public_character_snapshot_without_granting_or_discovering(self):
         database.player.mark_tutorial_complete(self.db, "1")
-        self.monsters = [dict(id=999, name="影", template_id=73, model_id=100132,
-                              battle_model_id=100138, attribute=2, hp=333, attack=77, defense=6, money=80)]
+        self.catalog[89]["resource_only"] = True
+        self.catalog[73]["param"].update(em_name="武将73", em_attribute=2)
         stock = self.post("request_stock")
+        collection = self.post("request_dukan")
         boss = self.post("request_bigboss_list", page_no=1)["bossList"][0]
-        self.assertEqual((boss["name"], boss["modelID"], boss["hp"]), ("影", 100131, 333))
-        self.monsters.clear()
+        self.assertEqual((boss["name"], boss["modelID"], boss["hp"]), ("武将73", 27, 500))
+        self.catalog[73]["param"].update(em_name="改名", model_id=99, em_attribute=4)
         target = dict(uid=boss["uniqueID"], finder_id=boss["finderID"], lv=boss["lv"])
         start = dict(**target, use_bp=1, helper_id=0)
         seq = self.post("request_bigboss_battleSeq", **start)
         self.assertEqual(seq, self.post("request_bigboss_battleSeq", **start))
         slot = seq["seq"]["battle_sequence"][0]["slot_array"][0]
         param = slot["param"]
-        self.assertEqual((slot["chara_id"], param["em_id"], param["model_id"]), (999, 999, 100137))
-        self.assertEqual((param["em_atmini"], param["em_def"], param["em_attribute"]), (77, 6, 2))
-        result = self.post("request_bigboss_result", damage=333)
-        self.assertEqual(result["ryo"], 80)
-        self.assertEqual(result, self.post("request_bigboss_result", damage=333))
+        self.assertEqual((slot["chara_id"], param["em_id"], param["model_id"]), (73, 73, 27))
+        self.assertEqual((param["em_name"], param["em_attribute"]), ("武将73", 2))
+        self.assertEqual((param["em_atmini"], param["em_def"]), (10, 0))
+        result = self.post("request_bigboss_result", damage=500)
+        self.assertEqual(result["ryo"], 200)
+        self.assertEqual(result, self.post("request_bigboss_result", damage=500))
         self.assertEqual(self.post("request_stock"), stock)
-        self.assertNotIn(999, self.catalog)
-        self.assertNotEqual(self.post("request_bigboss_list", page_no=1)["bossList"][0]["name"], "影")
+        self.assertEqual(self.post("request_dukan"), collection)
 
     def test_friend_lifecycle(self):
         self.assertEqual(self.post("request_stock_friend"), {"friends": [], "friend_req": [], "friendUseList": []})
@@ -182,7 +182,7 @@ class SimulationTests(unittest.TestCase):
 
         server = SimpleNamespace(resource_catalog=SimpleNamespace(complete_models={17, 28, 52, 300017}),
                                  preview_catalog=SimpleNamespace(configured=False))
-        atlas.publish(server, self.catalog, {"archived": [], "monsters": []})
+        atlas.publish(server, self.catalog)
         self.catalog = server.character_catalog
         target = dict(em_id=41, serial_no=0)
         def options():

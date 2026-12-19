@@ -60,12 +60,9 @@ def skill_slots(db, rows):
 def import_rows(db, models, guides):
     db.execute("ATTACH DATABASE ? AS seed", (definitions.DEFAULT_PATH.as_uri() + "?mode=ro",))
     db.execute("BEGIN IMMEDIATE")
-    blocked = set()
-    if db.execute("SELECT 1 FROM definitions.sqlite_master WHERE name='resource_only_characters'").fetchone():
-        blocked.update(r[0] for r in db.execute("SELECT id FROM definitions.resource_only_characters"))
     eligible = {r[0] for r in db.execute("""SELECT c.id FROM
         characters c JOIN character_parameters p ON c.id=p.id AND c.model_id=p.model_id
-        WHERE c.collection_visible=1 AND c.name='Character '||c.model_id AND c.star_id=0""")} - blocked
+        WHERE c.name='Character '||c.model_id AND c.star_id=0""")}
     unique = {m: key for m, key in db.execute(
         "SELECT model_id,min(id) FROM characters GROUP BY model_id HAVING count(*)=1")}
     # Split posters show the evolved form's maxima. Only the panel importer
@@ -77,7 +74,7 @@ def import_rows(db, models, guides):
     for raw, row in sorted(models.items(), key=lambda item: "guideNo" not in item[1]):
         model = int(raw)
         key = unique.get(model)
-        if key is None or key in blocked:
+        if key is None:
             continue
         if raw in split_stats:
             row = {k: v for k, v in row.items() if k not in ("maxHp", "maxAttack", "maxRecovery")}
@@ -87,7 +84,7 @@ def import_rows(db, models, guides):
         if number:
             target = db.execute("SELECT id,name,model_id,star_id FROM characters WHERE collection_no=?",
                                 (number,)).fetchone()
-            if not target or target[0] in blocked or target[0] == key:
+            if not target or target[0] == key:
                 continue
             other, title, old, rarity = target
             if unique.get(old) != other:

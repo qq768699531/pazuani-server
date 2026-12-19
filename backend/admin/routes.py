@@ -333,7 +333,7 @@ class AdminHandler:
             self.respond(403, {"error": "administration origin or host not allowed"})
             return
         try:
-            if self.path not in {"/admin/api/atlas", "/admin/api/characters", "/admin/api/player",
+            if self.path not in {"/admin/api/characters", "/admin/api/player",
                                  "/admin/api/items", "/admin/api/friends",
                                  *_ABILITY_ROUTES, "/admin/api/mail",
                                  "/admin/api/mail-draft", "/admin/api/player-section",
@@ -368,9 +368,6 @@ class AdminHandler:
                 result = items.save(self.server.db, **payload)
             elif self.path == "/admin/api/friends" and set(payload) == {"user_id", "target", "action", "expected"}:
                 result = friends.change(self.server.db, **payload)
-            elif self.path == "/admin/api/atlas":
-                with self.server.admin_lock:
-                    result = atlas.save(self.server, payload)
             elif self.path == "/admin/api/characters" and set(payload) == {"changes"}:
                 changes = payload["changes"]
                 if not isinstance(changes, list) or len(changes) != 1:

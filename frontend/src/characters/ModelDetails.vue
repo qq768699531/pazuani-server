@@ -8,7 +8,7 @@ const emit = defineEmits(["open"]);
 const associations = computed(() => [
   ...props.model.links,
   ...props.model.characters.map(row => ({
-    ...row, kind: "characters", usage: row.playable ? "基础模型" : "保留定义",
+    ...row, usage: row.playable ? "基础模型" : "资源不完整",
   })),
 ]);
 </script>
@@ -21,12 +21,13 @@ const associations = computed(() => [
       <figcaption>{{ part === 'portrait' ? '立绘' : '头像' }}</figcaption>
     </figure>
   </div>
+  <p v-if="model.generated_avatar" class="small text-secondary">小头像由同模型立绘补制，仅用于测试兼容。</p>
   <h3>关联记录</h3>
   <div v-if="associations.length" class="d-flex flex-wrap gap-2" role="group" aria-label="关联记录">
-    <button v-for="row in associations" :key="row.kind + row.id + row.usage" type="button"
-      class="btn btn-sm btn-outline-primary text-start" :disabled="busy || (row.kind === 'characters' && !row.playable)"
-      @click="emit('open', row.kind, row.id)">
-      {{ row.kind === 'monsters' ? '妖魔' : '武将' }} #{{ row.id }} {{ row.name }} · {{ row.usage }}
+    <button v-for="row in associations" :key="row.id + row.usage" type="button"
+      class="btn btn-sm btn-outline-primary text-start" :disabled="busy || !row.playable"
+      @click="emit('open', 'characters', row.id)">
+      武将 #{{ row.id }} {{ row.name }} · {{ row.usage }}
     </button>
   </div>
   <p v-else class="text-body-secondary">暂无关联</p>

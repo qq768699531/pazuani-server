@@ -91,7 +91,15 @@ class AdminHttpTests(unittest.TestCase):
         atlas.publish(self.server, self.server.character_catalog)
         self.assertIsNone(self.server.character_catalog[1].get("costume_model_id"))
 
-    def test_portrait_only_models_and_monsters_are_separate(self):
+    def test_model_library_is_read_only_and_has_no_monster_catalog(self):
+        endpoint = "/admin/api/atlas"
+        for query in ("kind=monsters", "kind=models&filter=archived"):
+            self.assertEqual(self.request("GET", endpoint + "?" + query)[0], 400)
+        for op in ("transfer", "archive", "restore", "create", "update", "delete"):
+            body = json.dumps(dict(operation=op, item={}, expected="")).encode()
+            self.assertEqual(self.request("POST", endpoint, body, origin="http://192.168.1.2:53184")[0], 404)
+
+    def test_completed_portrait_is_a_character_and_respects_discovery(self):
         from admin import atlas
         from resource_catalog import ROOT_PATH
         import character_collection
@@ -99,13 +107,6 @@ class AdminHttpTests(unittest.TestCase):
         def get(query):
             status, raw, _ = self.request("GET", "/admin/api/atlas?" + query)
             self.assertEqual(status, 200, raw)
-            return json.loads(raw)
-
-        def post(op, item, rev, expected=200):
-            status, raw, _ = self.request("POST", "/admin/api/atlas",
-                json.dumps(dict(operation=op, item=item, expected=rev)).encode(),
-                origin="http://192.168.1.2:53184")
-            self.assertEqual(status, expected, raw)
             return json.loads(raw)
 
         prefix = ROOT_PATH + "/Android/UI/"
@@ -132,31 +133,35 @@ class AdminHttpTests(unittest.TestCase):
         self.assertEqual([c["param"]["em_id"] for c in entries["chara_array"]], [1])
         listed = json.loads(self.request("GET", "/admin/api/characters?page=1")[1])
         self.assertEqual(listed["total"], 1)
-        original = model["revision"]
-        monster = dict(id=90, name="影", template_id=1, model_id=1, battle_model_id=100138,
-                       attribute=2, hp=333, attack=77, defense=6, money=80, enabled=True)
-        for bad in (dict(hp=0), dict(template_id=999999), dict(model_id=999999), dict(enabled=1)):
-            post("create", dict(monster, **bad), original, 400)
-        rev = post("create", monster, original)["revision"]
-        post("update", dict(monster, hp=555), original, 400)
-        post("create", monster, rev, 400)
-        self.assertEqual(get("kind=models&filter=pending&search=100138")["total"], 0)
-        self.assertEqual(get("kind=monsters")["items"], [dict(monster, available=True)])
-        atlas.publish(self.server, character_definitions.load(self.server.db))
-        self.assertEqual(self.server.raid_monsters, (monster,))
-        rev = post("update", dict(monster, enabled=False), rev)["revision"]
-        self.assertFalse(self.server.raid_monsters)
-        resource = dict(id=1, model_id=1)
-        fixtures.open_pool(self.server.db, "friend", [1])
-        rev = post("archive", resource, rev)["revision"]
-        self.assertFalse(gacha.pool_ids(self.server.character_catalog))
+        self.assertFalse(model["items"][0]["generated_avatar"])
+        self.assertEqual(get("kind=models&filter=generated")["items"], [])
+        fixtures.open_pool(self.server.db, "friend", [100138])
         config = json.loads(self.request("GET", "/admin/api/gacha-config")[1])
         self.assertTrue(config["empty"])
         self.assertFalse(config["values"]["enabled"])
-        rev = post("restore", resource, rev)["revision"]
-        self.assertEqual(gacha.pool_ids(self.server.character_catalog), [1])
-        post("delete", dict(id=90), rev)
-        self.assertEqual(get("kind=monsters")["total"], 0)
+
+        files[prefix + "img_character_s/texture_char_s/S_No_100138.assetbundle"] = None
+        self.server.resource_catalog.complete_models.add(100138)
+        self.server.resource_catalog.generated_avatars = {100138}
+        atlas.publish(self.server, self.server.character_catalog)
+        linked, = get("kind=models&filter=generated")["items"]
+        self.assertTrue(linked["generated_avatar"])
+        self.assertFalse(linked["pending"])
+        self.assertEqual(linked["images"], ["avatar", "portrait"])
+        self.assertEqual(linked["characters"][0]["id"], 100138)
+        self.assertTrue(linked["characters"][0]["playable"])
+        self.assertEqual(get("kind=models&filter=pending&search=100138")["total"], 0)
+        self.assertEqual(set(gacha.pool_ids(self.server.character_catalog)), {1, 100138})
+        self.assertFalse(json.loads(self.request("GET", "/admin/api/gacha-config")[1])["empty"])
+        self.assertEqual(character_collection.from_ids(set(), set(), self.server.character_catalog)["chara_array"], [])
+        entry, = character_collection.from_ids(set(), {100138}, self.server.character_catalog)["chara_array"]
+        self.assertEqual(entry["param"]["em_id"], 100138)
+        self.assertEqual(entry["collection_no"], self.server.character_catalog[100138]["collection_no"])
+        self.assertTrue(entry["find_flag"])
+        self.assertFalse(entry["got_flag"])
+        listed = json.loads(self.request("GET", "/admin/api/characters?focus=100138")[1])
+        self.assertEqual({row["id"] for row in listed["characters"]}, {1, 100138})
+
         origin = "http://192.168.1.2:53184"
         self.assertEqual(self.request("POST", "/admin/api/bundle-editor", b"{}", origin=origin)[0], 404)
         def create(model_id, expected):
@@ -169,17 +174,7 @@ class AdminHttpTests(unittest.TestCase):
         create(1, 400)
         focused = json.loads(self.request("GET", "/admin/api/characters?focus=99990")[1])
         self.assertIn(99990, [c["id"] for c in focused["characters"]])
-        rev = get("kind=models")["revision"]
-        target = dict(id=2, model_id=2)
-        post("transfer", dict(characters=[target, dict(id=99990, model_id=2)]), rev, 400)
-        post("transfer", dict(characters=[target]), rev)
-        converted = get("kind=monsters&focus=2")["items"][0]
-        self.assertEqual((converted["id"], converted["template_id"], converted["enabled"]), (2, 2, False))
-        linked = get("kind=models&search=2")["items"][0]
-        self.assertTrue(linked["characters"][0]["archived"])
-        self.assertEqual(linked["links"][0]["kind"], "monsters")
-        self.assertFalse(self.server.raid_monsters)
-        self.assertIn(2, self.server.character_catalog)
+        self.assertEqual(get("kind=models&filter=generated")["items"], [linked])
 
     def test_item_master_override_and_fallback(self):
         path = "/admin/api/items"

@@ -92,6 +92,7 @@ function describe(skill) {
             {{ row.number ? 'No.' + row.number : '' }} {{ row.name }} · {{ row.stars }}星 · {{ row.attribute || "属性待核" }}
           </a>
           <strong v-if="row.slots"> · 加护 {{ row.slots }} 孔</strong>
+          <div v-if="row.sourceNo" class="text-warning-emphasis">探索表原记 No.{{ row.sourceNo }}，经确认更正为 No.{{ row.number }}。</div>
           <div v-if="row.skill">常时 · {{ describe(row.skill) }}</div>
           <template v-for="(skill, i) in row.awake" :key="i">
             <div v-if="skill">觉醒 {{ i + 1 }} · {{ describe(skill) }}</div>

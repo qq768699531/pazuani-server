@@ -152,6 +152,65 @@ class PreviewTests(unittest.TestCase):
         self.assertLessEqual(len(cache._entries), 3)
         self.assertLessEqual(cache._bytes, 10)
 
+    def test_reviewed_avatar_crops_preserve_alpha_and_frame_the_subject(self):
+        from admin import avatars
+
+        self.assertEqual(len(avatars.CROPS), 128)
+        for crop in avatars.CROPS.values():
+            x, y, diameter = crop
+            self.assertTrue(0 < min(x, y, diameter) <= max(x, y, diameter) <= 144)
+        source = Image.new("RGBA", (288, 288), (240, 50, 30, 128))
+        # Distinct mark near the foot of the portrait, outside a centered crop.
+        source.paste((10, 30, 250, 255), (140, 232, 156, 252))
+        icon = avatars.thumbnail(source, avatars.CROPS[5057])
+        self.assertEqual(icon.size, (128, 128))
+        self.assertEqual(icon.getpixel((64, 64)), (10, 30, 250, 255))
+        self.assertEqual(icon.getpixel((64, 20))[3], 128)
+        self.assertFalse(icon.getpixel((0, 0))[3])
+        self.assertFalse(icon.getpixel((64, 126))[3])
+        with self.assertRaisesRegex(ValueError, "empty"):
+            avatars.thumbnail(Image.new("RGBA", (256, 256)), avatars.CROPS[4916])
+
+    def test_avatar_generation_preserves_source_framing_and_decodes_new_texture(self):
+        header = b"UnityFS\0".ljust(29, b"h")
+        png = b"\x89PNG\r\n\x1a\nfixture"
+        prefix = self.bundle.read_bytes()[:16]
+        with (mock.patch.object(admin_preview, "_header", return_value=header),
+              mock.patch.object(admin_preview, "_resident_call", side_effect=[header + b"icon", png]) as run):
+            result = admin_preview.generate_avatar(self.bundle, 4916, self.metadata)
+        self.assertEqual(run.call_args_list, [
+            mock.call(1, "No_4916", header + b"x" * 20),
+            mock.call(0, "S_No_4916", header + b"icon"),
+        ])
+        self.assertEqual(result.read_bytes(), prefix + b"icon")
+        self.assertEqual(result.png, png)
+        self.assertEqual(self.bundle.read_bytes(), prefix + b"x" * 20)
+
+    def test_avatar_bundle_uses_its_own_cab_and_path_with_the_original_pointer(self):
+        from admin import avatars
+
+        texture = mock.Mock(m_Name="No_4916", image=Image.new("RGBA", (256, 256), "blue"))
+        texture.object_reader.path_id = 19
+        pointer = SimpleNamespace(asset=SimpleNamespace(m_PathID=19))
+        container = mock.Mock(m_MainAsset=pointer, m_Container=[
+            ("assets/resources/ui/img_character/texture_char/no_4916.png", pointer)])
+        asset = SimpleNamespace(type=SimpleNamespace(name="AssetBundle"), read=lambda: container)
+        bundle = mock.Mock(files={"CAB-No_4916": object()})
+        environment = SimpleNamespace(objects=[texture, asset], file=bundle)
+        with self.assertRaisesRegex(ValueError, "reference"):
+            texture.object_reader.path_id = 20
+            avatars.build(environment, texture)
+        texture.object_reader.path_id = 19
+        avatars.build(environment, texture)
+        self.assertEqual(list(bundle.files), ["CAB-S_No_4916"])
+        self.assertEqual(texture.m_Name, "S_No_4916")
+        self.assertEqual(texture.set_image.call_args.args[0].size, (128, 128))
+        self.assertEqual(container.m_Container,
+                         [("assets/resources/ui/img_character_s/texture_char_s/s_no_4916.png", pointer)])
+        self.assertIs(container.m_MainAsset, pointer)
+        texture.save.assert_called_once()
+        container.save.assert_called_once()
+
     def test_streamed_texture_rejected(self):
         texture = SimpleNamespace(m_Name="No_1", m_Width=512, m_Height=512,
                                   m_StreamData=SimpleNamespace(size=4, path="external"))

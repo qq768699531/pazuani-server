@@ -16,6 +16,8 @@ from database import definitions
 import puzzle_rules
 import restore_characters as research
 import skill_research
+from tools import portrait_matches
+from tools.poster_panels import no_special
 from tools.restore_posters import fill_poster_descriptions
 
 
@@ -48,18 +50,14 @@ def reviewed(rows):
 
 
 def candidates(db):
-    excluded = set()
-    if db.execute("SELECT 1 FROM sqlite_master WHERE name='resource_only_characters'").fetchone():
-        excluded.update(r[0] for r in db.execute("SELECT id FROM resource_only_characters"))
     result = {}
     for key, model in db.execute("""
             SELECT c.id,c.model_id FROM characters c JOIN seed.characters s ON s.id=c.id
             JOIN character_parameters p ON p.id=c.id AND p.em_id=c.id AND p.model_id=c.model_id
                 AND p.em_name=c.name AND p.star_id=c.star_id AND c.collection_no=p.book_no
-            WHERE c.collection_visible=1 AND c.model_id IN
+            WHERE c.model_id IN
                 (SELECT model_id FROM characters GROUP BY model_id HAVING count(*)=1)"""):
-        if key not in excluded:
-            result[model] = key
+        result[model] = key
     return result
 
 
@@ -99,7 +97,7 @@ def slots(row):
             yield i, label.split(" [+")[0]
 
 
-def install_skills(db, rows):
+def install_skills(db, rows, *, add_only=False):
     famitsu = json.loads((ROOT / "frontend/src/characters/famitsu.json").read_text(encoding="utf-8"))
     known = {research.skill_name(r["skill"]): r["skill"] for r in famitsu.values() if r.get("skill")}
     records, _ = definitions.read_connection(db)
@@ -114,6 +112,8 @@ def install_skills(db, rows):
         if entry is None:
             additions.append(skill)
             continue
+        if add_only:
+            continue
         if skill["name"] in ("命の召喚", "命の休息") and entry["description"] in (
                 "", puzzle_rules.description(3), puzzle_rules.description(14)):
             db.execute("UPDATE skills SET description=? WHERE id=?", (skill["description"], entry["id"]))
@@ -122,7 +122,8 @@ def install_skills(db, rows):
             if effects[entry["effect_id"]] != effect:
                 research._write_effect(db, entry["effect_id"], effect)
     ids.update(research.add_skills(db, records, additions))
-    fill_poster_descriptions(db)
+    if not add_only:
+        fill_poster_descriptions(db)
     return ids
 
 
@@ -160,6 +161,7 @@ def supplement(db, key, row, ids, specials, previous=None):
     for field, column in STATS.items():
         if field in row or (field in effective and old[column] == seed[column]):
             changes[column] = effective[field]
+    identity = f"collection No.{row['number']}" if "number" in row else f"model {old['model_id']}"
     # Test compatibility: a missing endpoint uses the reported endpoint if
     # the template would invert growth. Never replace a manual endpoint.
     for _, _, prefix, _ in character_growth.PAIRS:
@@ -167,13 +169,13 @@ def supplement(db, key, row, ids, specials, previous=None):
         if changes.get(low, old[low]) <= changes.get(high, old[high]):
             continue
         if low in changes and high in changes:
-            raise ValueError(f"invalid FC2 growth: {row['number']}")
+            raise ValueError(f"invalid growth for {identity}")
         if low in changes and old[high] == seed[high]:
             changes[high] = changes[low]
         elif high in changes and old[low] == seed[low]:
             changes[low] = changes[high]
         else:
-            raise ValueError(f"conflicting growth endpoints for collection No.{row['number']}")
+            raise ValueError(f"conflicting growth endpoints for {identity}")
     if "em_hpmini" in changes and old["em_hpnow"] in (seed["em_hpnow"], old["em_hpmini"]):
         changes["em_hpnow"] = changes["em_hpmini"]
     if "special" in row and not db.execute(
@@ -221,6 +223,31 @@ def paired_slots(db, targets, keys):
     return renamed
 
 
+def special_ids(db):
+    return {name: key for key, name, geo in db.execute("""
+        SELECT s.id,s.name,e.em_geo FROM specials s JOIN special_effects e ON e.id=s.effect_id""")
+            if 1 <= geo <= len(puzzle_rules.SPECIALS) and puzzle_rules.SPECIALS[geo - 1][1] == name}
+
+
+def import_portraits(db):
+    """Test compatibility. Apply unnumbered evidence only to untouched definitions."""
+    keys = candidates(db)
+    pristine = {r[0] for r in db.execute("""
+        SELECT id FROM (SELECT * FROM character_parameters INTERSECT SELECT * FROM seed.character_parameters)
+        EXCEPT SELECT id FROM character_special_overrides""")}
+    rows = {model: row for model, row, _ in portrait_matches.evidence() if keys.get(model) in pristine}
+    if not rows:
+        return []
+    ids = install_skills(db, rows.values(), add_only=True)
+    specials = special_ids(db)
+    if any(row.get("special") == "なし" for row in rows.values()):
+        empty = db.execute("SELECT id FROM specials WHERE name='なし'").fetchall()
+        if len(empty) > 1:
+            raise ValueError("ambiguous empty special")
+        specials["なし"] = empty[0][0] if empty else no_special(db)
+    return [model for model, row in rows.items() if supplement(db, keys[model], row, ids, specials)]
+
+
 def import_rows(db, rows):
     active = reviewed(rows)
     keys = candidates(db)
@@ -259,9 +286,7 @@ def import_rows(db, rows):
     if character_growth.complete_panel(db) is not None:
         changed.add(3435)
     ids = install_skills(db, active.values())
-    specials = {name: key for key, name, geo in db.execute("""
-        SELECT s.id,s.name,e.em_geo FROM specials s JOIN special_effects e ON e.id=s.effect_id""")
-                if 1 <= geo <= len(puzzle_rules.SPECIALS) and puzzle_rules.SPECIALS[geo - 1][1] == name}
+    specials = special_ids(db)
     materials = []
     for model, row in active.items():
         key = keys[model]
@@ -279,12 +304,10 @@ def import_rows(db, rows):
         rules["awakening_materials"] = materials
         definitions.write_rules(db, "character_synthesis_rules", rules)
     character_synthesis.load_rules(db)
-    updated, indexes = definitions.read_connection(db)
-    character_definitions.parse(*updated, indexes=indexes)
     return sorted(changed)
 
 
-def restore(path, *, commit=False):
+def restore(path, *, commit=False, portraits_only=False):
     path = Path(path).resolve(strict=True)
     if path.samefile(definitions.DEFAULT_PATH):
         raise ValueError("cannot change the bootstrap database")
@@ -294,18 +317,22 @@ def restore(path, *, commit=False):
             raise ValueError("FC2 requires a v8 definition database")
         db.execute("ATTACH DATABASE ? AS seed", (definitions.DEFAULT_PATH.as_uri() + "?mode=ro",))
         db.execute("BEGIN IMMEDIATE")
-        result = import_rows(db, rows)
+        result = [] if portraits_only else import_rows(db, rows)
+        result.extend(import_portraits(db))
+        updated, indexes = definitions.read_connection(db)
+        character_definitions.parse(*updated, indexes=indexes)
         if commit:
             db.commit()
         else:
             db.rollback()
-        return result
+        return sorted(result)
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--runtime", type=Path, default=ROOT / "runtime")
     parser.add_argument("--apply", action="store_true")
+    parser.add_argument("--portraits-only", action="store_true", help="only fill reviewed missing-avatar forms")
     args = parser.parse_args()
     database = args.runtime / "definitions.sqlite"
     if args.apply:
@@ -315,5 +342,5 @@ if __name__ == "__main__":
         with closing(sqlite3.connect(database.resolve(strict=True).as_uri() + "?mode=ro", uri=True)) as db:
             with closing(sqlite3.connect(backup.name)) as output:
                 db.backup(output)
-    changed = restore(database, commit=args.apply)
+    changed = restore(database, commit=args.apply, portraits_only=args.portraits_only)
     print("Applied" if args.apply else "Preview", len(changed), "models")

@@ -245,9 +245,9 @@ class DefinitionDatabaseTests(unittest.TestCase):
             paths = server.call_args.args[1]
             self.assertTrue(paths.users.is_file())
             self.assertTrue(paths.definitions.is_file())
-            self.assertEqual(server.return_value.raid_monsters, ())
             with closing(sqlite3.connect(paths.definitions)) as db:
-                self.assertEqual(db.execute(definition_database._SQL["atlas_tables"]).fetchall(), [])
+                tables = {row[0] for row in db.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+                self.assertFalse(tables & {"monster_definitions", "resource_only_characters"})
 
     def test_existing_single_database_is_not_silently_paired_with_new_data(self):
         for existing, missing in (("users.sqlite", "definitions.sqlite"),

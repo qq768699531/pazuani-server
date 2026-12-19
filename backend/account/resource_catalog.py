@@ -1,5 +1,6 @@
 """Exact manifest entries and known v63000 on-demand bundle families."""
 
+import logging
 import pathlib
 import re
 from urllib.parse import urlsplit
@@ -56,6 +57,7 @@ class ResourceCatalog:
         self.configured = source_root is not None and lists is not None
         self.unavailable = {}
         self.complete_models = None
+        self.generated_avatars = frozenset()
         if source_root is None and lists is None:
             self.files = {}
             self.manifests = {}
@@ -66,6 +68,7 @@ class ResourceCatalog:
         self.source_root = source_root
         self.files = {}
         self.manifests = {}
+        disabled = set()
         for manifest_name, source_list in lists.items():
             lines = []
             source_list = pathlib.Path(source_list)
@@ -78,8 +81,9 @@ class ResourceCatalog:
                 category, name = fields[:2]
                 if fields[2] != "1":
                     if NAME.fullmatch(name) and name.startswith(("UI/", "QuestMap/")):
-                        self.unavailable.setdefault(
-                            f"{ROOT_PATH}/Android/{name}.assetbundle", "resource_disabled")
+                        url = f"{ROOT_PATH}/Android/{name}.assetbundle"
+                        disabled.add(url)
+                        self.unavailable.setdefault(url, "resource_disabled")
                     continue
                 if not category.isascii() or not category.isdecimal() or not NAME.fullmatch(name):
                     raise ValueError("invalid source catalog row")
@@ -97,7 +101,7 @@ class ResourceCatalog:
             if not lines:
                 raise ValueError("no locally available resources")
             self.manifests[f"{ROOT_PATH}/{manifest_name}"] = "".join(lines).encode("ascii")
-        self._register_on_demand()
+        self._register_on_demand(disabled)
         event_root = source_root / "Event"
         if event_root.is_dir():
             for candidate in event_root.rglob("*.assetbundle"):
@@ -120,7 +124,7 @@ class ResourceCatalog:
             self.manifests[MESSAGE_TIMESTAMP_PATH] = b"0\n0\n0\n0\n0"
 
 
-    def _register_on_demand(self):
+    def _register_on_demand(self, disabled):
         prefix = f"{ROOT_PATH}/Android/"
         for folder, pattern in ON_DEMAND.items():
             directory = self.source_root / folder
@@ -140,6 +144,7 @@ class ResourceCatalog:
                 self.files[url] = path
         portraits = prefix + PORTRAITS + "/No_"
         avatars = prefix + AVATARS + "/S_No_"
+        self._supply_avatars(portraits, avatars, disabled)
         models = set()
         for url in self.files:
             if url.startswith(portraits) and avatars + url[len(portraits):] in self.files:
@@ -147,6 +152,38 @@ class ResourceCatalog:
                 if re.fullmatch(r"[1-9][0-9]{0,9}", number):
                     models.add(int(number))
         self.complete_models = frozenset(models)
+
+    def _supply_avatars(self, portraits, avatars, disabled):
+        """Test compatibility for the reviewed portrait-only resources.
+
+        Generated bundles are on-demand only. Never replace a supplied avatar
+        or publish a disabled resource, even when its portrait is present.
+        """
+        from admin.avatars import CROPS
+
+        metadata = None
+        generated = set()
+        for model in CROPS:
+            suffix = f"{model}.assetbundle"
+            source = self.files.get(portraits + suffix)
+            target = avatars + suffix
+            if source is None or target in self.files or target in disabled:
+                continue
+            from admin import preview
+
+            if metadata is None:
+                metadata = preview.metadata_path(self.source_root.parent, self.source_root)
+            try:
+                self.files[target] = preview.generate_avatar(source, model, metadata)
+            except (OSError, ValueError, preview.PreviewError) as error:
+                logging.warning("Cannot generate S_No_%d: %s", model, error)
+                if isinstance(error, preview.PreviewError) and error.code in (
+                        "dependency_missing", "decode_guard_unavailable"):
+                    break
+                continue
+            self.unavailable.pop(target, None)
+            generated.add(model)
+        self.generated_avatars = frozenset(generated)
 
 
 class ResourceHandler(account_handler.AccountHandler):

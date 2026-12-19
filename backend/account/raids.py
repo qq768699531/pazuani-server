@@ -16,27 +16,18 @@ class RaidError(LookupError):
         self.code = code
 
 
-def _new(tx, user, char, catalog, level, now, monster=None):
-    # 测试兼容：只在新讨伐生成时读取配置，协战与重试沿用同一份数据。
-    if monster:
-        param = deepcopy(catalog[monster["template_id"]]["param"])
-        param.update(em_id=char, em_name=monster["name"], model_id=monster["model_id"],
-                     em_attribute=monster["attribute"], em_race_name="妖魔",
-                     em_atmini=monster["attack"], em_atmax=monster["attack"], em_def=monster["defense"])
-        param["em_spat"] = puzzle_rules.display_special(param["em_spat"], param["em_attribute"])
-    else:
-        param = catalog[char]["param"]
+def _new(tx, user, catalog, level, now):
+    # 测试兼容。讨伐从公开武将中选敌，协战和重试沿用生成时的武将参数。
+    char = battles.enemy(tx, user, "raid", level, catalog)
+    param = catalog[char]["param"]
     number = tx.public_id(user)
-    maximum = monster["hp"] if monster else 500 * min(level, 100)
+    maximum = 500 * min(level, 100)
     boss = dict(name=param["em_name"], lv=level, modelID=param["model_id"],
                 attributeID=param["em_attribute"], raceName=param.get("em_race_name") or "妖魔",
                 hp=maximum, hpMax=maximum, currentTime=now, escapeTime=now+3600,
                 escaped=False, finderID=number, finderName=friends._name(tx, user),
                 helpUsable=True, uniqueID=f"{number}-{level}")
-    raid = dict(boss=boss, char=char, shared=False, hits={})
-    if monster:
-        raid["battle_param"] = dict(param, model_id=monster["battle_model_id"])
-        raid["money"] = monster["money"]
+    raid = dict(boss=boss, char=char, battle_param=param, shared=False, hits={})
     tx.store(user, "raid", raid)
     return raid
 
@@ -97,7 +88,7 @@ def _start(tx, user, owner, boss, raid, data, catalog):
         raise RaidError(400)
     battles.spend(tx, user, "bp", cost)
     seq, area = battles.build(catalog, raid["char"], "妖魔討伐", boss["lv"], boss["hp"], cost,
-                              battles.RATES[cost], enemy_param=raid.get("battle_param"))
+                              battles.RATES[cost], enemy_param=raid["battle_param"])
     response = dict(param=dict(stage_name="妖魔討伐", area_array=[area]), seq=seq)
     tx.store(user, "raid_run", dict(uid=uid, owner=owner, cost=cost, helper=helper,
                                    skill_rates=puzzle_rules.reward_rates(tx, user, catalog),
@@ -130,7 +121,7 @@ def result(tx, user, data, now):
     points = (actual+9)//10
     metric = f"raid_points.{now // 604800}"
     before = tx.value(user, metric)
-    money, xp = (raid.get("money", 100), 20) if victory else (25, 5) if actual else (0, 0)
+    money, xp = (100, 20) if victory else (25, 5) if actual else (0, 0)
     money, xp = puzzle_rules.rewards(run, money, xp)
     if actual:
         hit = raid["hits"].setdefault(str(tx.public_id(user)), dict(count=0, damage=0, points=0))
@@ -149,7 +140,7 @@ def result(tx, user, data, now):
     return result
 
 
-def handle(db, user, action, data, catalog, monsters=()):
+def handle(db, user, action, data, catalog):
     now = server_clock.unix_seconds()
     with database.activities.transaction(db) as tx:
         if action == "bigboss_result":
@@ -168,9 +159,7 @@ def handle(db, user, action, data, catalog, monsters=()):
                 if own:
                     tx.store(user, "raid_previous", own)
                 level = own["boss"]["lv"]+1 if own else 1
-                monster = monsters[(level - 1) % len(monsters)] if monsters else None
-                char = monster["id"] if monster else battles.enemy(tx, user, "raid", level, catalog)
-                own = _new(tx, user, char, catalog, level, now, monster)
+                own = _new(tx, user, catalog, level, now)
             bosses = [_boss(own, now, True)]
             for friend in tx.friends(user):
                 other = tx.snapshot(friend, "raid")

@@ -69,14 +69,13 @@ class CharacterAuditTests(unittest.TestCase):
         self.assertEqual(sum(kind == "报道编号" and r["source"] == "20130219_131331"
                              for kind, _, _, r, _ in rows), 15)
 
-    def test_read_only_audit_includes_archived_and_missing_parameter_rows(self):
+    def test_read_only_audit_uses_character_identity_and_reports_missing_parameters(self):
         with tempfile.TemporaryDirectory() as folder:
             path = Path(folder) / "definitions.sqlite"
             shutil.copyfile(audit.SEED, path)
             db = sqlite3.connect(path)
             with db:
-                db.execute("CREATE TABLE IF NOT EXISTS resource_only_characters(id INTEGER PRIMARY KEY)")
-                db.execute("INSERT INTO resource_only_characters VALUES(3)")
+                db.execute("UPDATE characters SET collection_visible=0 WHERE id=3")
                 db.execute("UPDATE character_parameters SET book_no=77, em_hpmini=120 WHERE id=1")
                 db.execute("DELETE FROM character_parameters WHERE id=2")
             db.close()
@@ -90,4 +89,5 @@ class CharacterAuditTests(unittest.TestCase):
             self.assertIn("maxHp<hp", by_id[1]["issues"])
             self.assertIn("缺立绘文件", by_id[1]["issues"])
             self.assertIn("缺参数行", by_id[2]["issues"])
-            self.assertEqual(by_id[3]["state"], "归档")
+            self.assertEqual(by_id[3]["state"], "公开")
+            self.assertTrue(all(row["state"] == "换装" for row in overview if row["model"] >= 300000))

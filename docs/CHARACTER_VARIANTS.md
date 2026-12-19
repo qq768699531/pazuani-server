@@ -13,4 +13,4 @@
 
 character_variants.json 以需要补名的模型号为键。source 和 name 记录配对模型及其原名。coverage 是普通版 alpha 大于 180 的像素在闪光版中仍超过 180 的比例。added 和 removed 分别统计 alpha 增减超过 80 的像素。亮点和配色还需看图核实。
 
-沿用 tools/complete_characters.py 的预览和 --apply 备份导入步骤。只处理源名称与记录一致且目标仍是未编辑公开模板的配对。玩家持有、寄存、归档及必杀覆盖记录沿用原保护规则。已有名称不覆盖。来源依据页显示对应模型，原始资料可按配对模型追溯。
+沿用 tools/complete_characters.py 的预览和 --apply 备份导入步骤。只处理源名称与记录一致且目标仍是未编辑模板的配对。已有名称不覆盖。来源依据页显示对应模型，原始资料可按配对模型追溯。

@@ -52,7 +52,7 @@ def dispatch(handler, payload):
         enabled = getattr(server, "character_inventory_enabled", False) and getattr(
             server, "character_placeholder_defaults", False)
         if action.startswith("bigboss_"):
-            return raids.handle(db, user, action, payload, catalog, getattr(server, "raid_monsters", ()))
+            return raids.handle(db, user, action, payload, catalog)
         if action in event_battles.ACTIONS:
             return event_battles.handle(db, user, action, payload, catalog)
         if action in play_actions.ACTIONS:

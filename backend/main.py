@@ -13,7 +13,7 @@ import account_server
 from admin import atlas, routes as admin
 from admin import preview as admin_preview
 from admin.frontend_build import ensure_frontend
-from database import atlas as atlas_database, definitions as definition_database
+from database import definitions as definition_database
 import database
 import database.core
 import service
@@ -106,7 +106,7 @@ def main(runtime=None, port=SERVER_PORT, character_catalog_path=None, recovery_r
         server.admin_lock = threading.Lock()
         server.preview_lock = threading.Lock()
         server.preview_catalog = preview_catalog
-        atlas.publish(server, characters, atlas_database.load(db))
+        atlas.publish(server, characters)
         server.preview_metadata = preview_metadata
         server.preview_atlas_root = preview_atlas_root
         server.RequestHandlerClass = ServerHandler

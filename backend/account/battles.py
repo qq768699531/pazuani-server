@@ -116,8 +116,8 @@ def _board(key):
 def build(catalog, char, name, level, hp, cost, rate=1.0, key=None, *, enemy_param=None):
     key = key or uuid.uuid4().hex
     param = deepcopy(enemy_param if enemy_param is not None else catalog[char]["param"])
-    attack = param["em_atmini"] if enemy_param is not None else 8 + 2 * level
-    defense = param["em_def"] if enemy_param is not None else level-1
+    attack = 8 + 2 * level
+    defense = level-1
     param.update(em_hpmini=hp, em_hpmax=hp, em_hpnow=hp, em_maxlv=max(level, param["em_maxlv"]),
                  em_def=defense, em_cnt=max(1, 3-level//30), em_atmini=attack, em_atmax=attack, em_atrate=1.0, em_hprate=1.0)
     seq = tutorial_fixture.build_tutorial_battle(char)["battleSeq"]

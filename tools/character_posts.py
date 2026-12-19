@@ -199,14 +199,11 @@ def atlas_status(path):
     from contextlib import closing
 
     with closing(sqlite3.connect(path.resolve(strict=True).as_uri() + "?mode=ro", uri=True)) as db:
-        archived = set()
-        if db.execute("SELECT 1 FROM sqlite_master WHERE name='resource_only_characters'").fetchone():
-            archived = {row[0] for row in db.execute("SELECT id FROM resource_only_characters")}
-        rows = db.execute("""SELECT c.id, c.model_id, c.name, c.collection_no, c.star_id, p.cost FROM characters c
+        rows = db.execute("""SELECT c.model_id, c.name, c.collection_no, c.star_id, p.cost FROM characters c
                              JOIN character_parameters p ON p.id=c.id AND p.model_id=c.model_id
-                             AND p.em_name=c.name WHERE c.collection_visible=1""")
+                             AND p.em_name=c.name""")
         return {(model, name.replace("・", "")): (number, star or None, cost if cost != 100 else None)
-                for key, model, name, number, star, cost in rows if key not in archived}
+                for model, name, number, star, cost in rows}
 
 
 def report(folder, rows, atlas=None):

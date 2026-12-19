@@ -10,6 +10,7 @@ import subprocess
 import sys
 import threading
 from collections import OrderedDict
+from dataclasses import dataclass
 from functools import lru_cache
 from pathlib import Path
 
@@ -351,20 +352,27 @@ def _header(path, size, modified_ns):
 
 
 def _decode(path, size, modified_ns, header, expected_name):
-    if not 16 <= size <= _MAX_BUNDLE:
-        raise ValueError("preview bundle size is unsupported")
     metadata_path_key = str(header) if header is not None else None
     key = (str(Path(path)), size, modified_ns, _identity(path), expected_name,
            metadata_path_key, _identity(header) if header is not None else None)
     cached = _PREVIEW_CACHE.get(key)
     if cached is not None:
         return cached
+    data, _ = _read_bundle(path, size, header)
+    png = _run_decoder(data, expected_name)
+    _PREVIEW_CACHE.put(key, png, len(png))
+    return png
+
+
+def _read_bundle(path, size, header):
+    if not 16 <= size <= _MAX_BUNDLE:
+        raise ValueError("preview bundle size is unsupported")
     with Path(path).open("rb") as source:
         body = source.read(size + 1)
     if len(body) != size:
         raise ValueError("preview bundle changed while reading")
     if body.startswith(b"UnityFS\0"):
-        data = body
+        return body, b""
     else:
         a, x, y, z = struct.unpack_from("<4I", body)
         key_value = y ^ 0x5E8310FA
@@ -386,9 +394,32 @@ def _decode(path, size, modified_ns, header, expected_name):
             data = _header(str(metadata), metadata_stat.st_size, metadata_stat.st_mtime_ns) + body[start:]
         except FileNotFoundError as error:
             raise PreviewError("metadata_missing") from error
-    png = _run_decoder(data, expected_name)
-    _PREVIEW_CACHE.put(key, png, len(png))
-    return png
+    return data, body[:start]
+
+
+@dataclass(frozen=True)
+class GeneratedAvatar:
+    bundle: bytes
+    png: bytes
+
+    def read_bytes(self):
+        return self.bundle
+
+
+def generate_avatar(path, model, metadata):
+    """Test compatibility. Validate the rebuilt Unity asset before publishing it."""
+    _require_dependencies(character=True)
+    data, prefix = _read_bundle(path, path.stat().st_size, metadata)
+    bundle = _resident_call(1, f"No_{model}", data)
+    if not bundle.startswith(b"UnityFS\0") or len(bundle) > _MAX_BUNDLE:
+        raise PreviewError("invalid_avatar_bundle")
+    png = _run_decoder(bundle, f"S_No_{model}")
+    if prefix:
+        # Keep the supplied v63000 framing and shared header unchanged.
+        if bundle[:29] != data[:29]:
+            raise PreviewError("metadata_mismatch")
+        bundle = prefix + bundle[29:]
+    return GeneratedAvatar(bundle, png)
 
 
 def _run_decoder(data, expected_name):
@@ -414,6 +445,9 @@ def character_image(catalog, character, kind, metadata):
     key = f"{ROOT_PATH}/Android/{resource}"
     if key not in catalog.files:
         raise PreviewError(catalog.unavailable.get(key, "resource_not_registered"))
+    asset = catalog.files[key]
+    if isinstance(asset, GeneratedAvatar):
+        return asset.png
     try:
         path = catalog.source_root.joinpath(*resource.split("/"))
         path = path.resolve(strict=True)

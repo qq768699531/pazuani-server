@@ -13,7 +13,7 @@ import character_synthesis
 import database
 import database.core
 from database import definitions as definition_database
-from database import atlas, definition_fields
+from database import definition_fields
 from database.paths import DatabasePaths
 import numeric_rules
 import skill_definitions
@@ -287,9 +287,6 @@ def delete_character(path, identifier, expected):
                 raise ValueError("character changed since it was loaded")
             if db.execute(_STATEMENTS["any_player_character_history"]).fetchone()[0]:
                 raise ValueError("character deletion is unavailable while player data or draw history exists")
-            state = atlas.load(path)
-            if identifier in state["archived"] or any(m["template_id"] == identifier for m in state["monsters"]):
-                raise ValueError("该定义仍关联资源分类或妖魔技能")
             model = source["model_id"]
             if db.execute(_STATEMENTS["character_definition_references"],
                           (identifier, identifier, identifier, model, identifier, model)).fetchone()[0]:

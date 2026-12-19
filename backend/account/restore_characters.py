@@ -299,9 +299,6 @@ def apply_artwork(db, eligible, approved, quest):
             raise ValueError(f"card mismatch for No.{number}")
         approved[str(card["model"])] = dict(card, name=original["name"], collectionNo=int(number),
                                              attribute=original["attribute"].replace("火", "炎"))
-    archived = set()
-    if db.execute("SELECT 1 FROM definitions.sqlite_master WHERE name='resource_only_characters'").fetchone():
-        archived = {row[0] for row in db.execute("SELECT id FROM definitions.resource_only_characters")}
     owners = {}
     for model, count in db.execute("SELECT model_id, count(*) FROM characters GROUP BY model_id"):
         owners[model] = count
@@ -309,14 +306,14 @@ def apply_artwork(db, eligible, approved, quest):
     for raw, entry in approved.items():
         model = int(raw)
         key = candidates.get(model)
-        if key is None or key in archived or owners.get(model) != 1:
+        if key is None or owners.get(model) != 1:
             continue
         name = entry["name"]
         attr = puzzle_rules.ATTRIBUTES.index(entry["attribute"]) if "attribute" in entry else None
         placeholder = f"Character {model}"
         if not db.execute("""SELECT 1 FROM characters c JOIN character_parameters p ON c.id=p.id
                              WHERE c.id=? AND c.name=? AND p.em_name=c.name AND c.model_id=?
-                               AND c.star_id=0 AND c.collection_visible=1""",
+                               AND c.star_id=0""",
                           (key, placeholder, model)).fetchone():
             continue
         existing = db.execute("SELECT id, model_id, collection_no FROM characters WHERE name=?", (name,)).fetchall()
@@ -325,11 +322,11 @@ def apply_artwork(db, eligible, approved, quest):
             if len(existing) != 1 or existing[0][2] != entry["collectionNo"]:
                 continue
             target, old, _ = existing[0]
-            if target in archived or owners[old] != 1 or str(old) in approved:
+            if owners[old] != 1 or str(old) in approved:
                 continue
             if not db.execute("""SELECT 1 FROM characters c JOIN character_parameters p ON p.id=c.id
                     JOIN seed.characters s ON s.id=c.id AND s.model_id=c.model_id
-                    WHERE c.id=? AND c.star_id=? AND p.em_attribute=? AND c.collection_visible=1""",
+                    WHERE c.id=? AND c.star_id=? AND p.em_attribute=?""",
                               (target, quest[str(entry["collectionNo"])]["stars"], attr)).fetchone():
                 continue
             if "cost" in entry:
@@ -455,7 +452,6 @@ def restore(paths, *, commit=False, rates_only=False, correct_rates=False, types
             SELECT c.model_id, c.id, c.collection_no FROM characters c
             JOIN seed.characters s ON s.id=c.id
             JOIN character_parameters p ON p.id=c.id AND p.model_id=c.model_id
-            WHERE c.collection_visible=1
             ORDER BY c.id
         """))
         if artwork:
