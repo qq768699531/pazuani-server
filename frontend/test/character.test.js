@@ -42,7 +42,7 @@ it("previews both costume images without saving or changing the base model", asy
   const wrapper = mount(CharacterEditor, {props: {id: 1}, global: {provide: {admin}}});
   await flushPromises();
   const toggle = wrapper.get('[aria-label="换装预览"]');
-  const sources = () => wrapper.findAll(".character-previews img").slice(0, 2).map(img => img.attributes("src"));
+  const sources = () => [".model-preview img", "#avatar img"].map(selector => wrapper.get(selector).attributes("src"));
   const base = sources();
   await toggle.setValue(true);
   expect(sources()).toEqual(["portrait", "avatar"].map(part => `/admin/api/resources/model/300530/${part}`));
@@ -71,7 +71,7 @@ it("saves all twenty special types and other edited fields, then reloads them", 
   };
   const writes = [];
   vi.stubGlobal("fetch", vi.fn(async (path, options) => {
-    if (!options) return {ok: true, json: async () => structuredClone(state)};
+    if (options?.method !== "POST") return {ok: true, json: async () => structuredClone(state)};
     const change = JSON.parse(options.body).changes[0];
     writes.push(change);
     if (change.expected !== state.revision) return {ok: false, json: async () => ({error: "conflict"})};
@@ -143,7 +143,7 @@ it("groups detail editing into visible tabs and keeps unsaved form and nested ch
   const state = tabbedState();
   const writes = [];
   vi.stubGlobal("fetch", vi.fn(async (path, options) => {
-    if (!options) return {ok: true, json: async () => structuredClone(state)};
+    if (options?.method !== "POST") return {ok: true, json: async () => structuredClone(state)};
     const body = JSON.parse(options.body);
     writes.push({path, body});
     if (path.endsWith("character-statistics")) {
@@ -162,7 +162,7 @@ it("groups detail editing into visible tabs and keeps unsaved form and nested ch
   const wrapper = mountAttached(CharacterEditor, {props: {id: 1}, global: {provide: {admin: createAdmin()}}});
   await flushPromises();
   const tabs = wrapper.findAll('.detail-tabs [role="tab"]');
-  expect(tabs.map(tab => tab.text())).toEqual(["基础信息", "技能", "必杀", "成长数值", "模型与觉醒", "来源依据"]);
+  expect(tabs.map(tab => tab.text())).toEqual(["基础信息", "技能", "必杀", "成长数值", "模型", "觉醒", "来源依据"]);
   expect(wrapper.find("#detail-panel-basic").classes()).toContain("active");
   expect(shown(wrapper, "#detail-panel-basic")).toBe(true);
   expect(shown(wrapper, "#detail-panel-special")).toBe(false);
@@ -188,6 +188,8 @@ it("groups detail editing into visible tabs and keeps unsaved form and nested ch
   await tabs[1].trigger("click");
   expect(shown(wrapper, "#detail-panel-skills")).toBe(true);
   expect(wrapper.findAll("#detail-panel-skills select")).toHaveLength(4);
+  expect(wrapper.findComponent(CharacterResearch).exists()).toBe(false);
+  expect(wrapper.get("#detail-panel-skills").text()).not.toMatch(/武将资料|拟合/);
   expect(shown(wrapper, "#detail-panel-special")).toBe(false);
   expect(wrapper.text()).not.toMatch(/复制武将|确认新增|■|□/);
   await tabs[2].trigger("click");
@@ -204,19 +206,25 @@ it("groups detail editing into visible tabs and keeps unsaved form and nested ch
   expect(shown(wrapper, "#detail-panel-special")).toBe(false);
   const growth = wrapper.findAll("#detail-panel-growth input");
   expect(growth).toHaveLength(15);
-  await growth[14].setValue("21");
-  await growth[11].setValue("1");
-  await growth[12].setValue("5");
-  await growth[13].setValue("10");
+  await growth[11].setValue("21");
+  await growth[12].setValue("1");
+  await growth[13].setValue("5");
+  await growth[14].setValue("10");
   await wrapper.find("#detail-panel-growth input").setValue("9");
 
   await tabs[4].trigger("click");
+  expect(shown(wrapper, "#detail-panel-model")).toBe(true);
+  expect(shown(wrapper, "#detail-panel-awakening")).toBe(false);
+  expect(wrapper.get("#detail-panel-model").text()).not.toContain("生命加成");
+  await wrapper.get("#detail-panel-model input").setValue("21");
+  await tabs[5].trigger("click");
+  expect(shown(wrapper, "#detail-panel-model")).toBe(false);
   expect(wrapper.find("#detail-panel-awakening").classes()).toContain("active");
   expect(shown(wrapper, "#detail-panel-awakening")).toBe(true);
   expect(shown(wrapper, "#detail-panel-growth")).toBe(false);
-  expect(wrapper.find("#detail-panel-awakening").text()).toContain("模型与觉醒初始值");
-  expect(wrapper.findAll("#detail-panel-awakening input")).toHaveLength(7);
-  await wrapper.findAll("#detail-panel-awakening input")[1].setValue("3");
+  expect(wrapper.get("#detail-panel-awakening").text()).not.toContain("模型");
+  expect(wrapper.findAll("#detail-panel-awakening input")).toHaveLength(5);
+  await wrapper.get("#detail-panel-awakening input").setValue("3");
 
   await tabs[0].trigger("click");
   expect(shown(wrapper, "#detail-panel-basic")).toBe(true);
@@ -226,7 +234,9 @@ it("groups detail editing into visible tabs and keeps unsaved form and nested ch
   await tabs[3].trigger("click");
   expect(wrapper.find("#detail-panel-growth input").element.value).toBe("9");
   await tabs[4].trigger("click");
-  expect(wrapper.findAll("#detail-panel-awakening input")[1].element.value).toBe("3");
+  expect(wrapper.get("#detail-panel-model input").element.value).toBe("21");
+  await tabs[5].trigger("click");
+  expect(wrapper.get("#detail-panel-awakening input").element.value).toBe("3");
   await vi.advanceTimersByTimeAsync(5000);
   await flushPromises();
   expect(writes.find(write => write.path.endsWith("/characters")).body).toEqual({
@@ -236,7 +246,7 @@ it("groups detail editing into visible tabs and keeps unsaved form and nested ch
     id: 1, changes: {em_hpmini: "9", cost: "21", awake_skill_1: "1", awake_skill_2: "5", awake_skill_3: "10"}, expected: "s0",
   });
   expect(writes.find(write => write.path.endsWith("character-initial-values")).body).toEqual({
-    id: 1, changes: {hp_up: "3"}, expected: "i0",
+    id: 1, changes: {model_id: "21", hp_up: "3"}, expected: "i0",
   });
   expect(writes.some(write => write.path.endsWith("character-copy") || write.path.endsWith("character-delete"))).toBe(false);
 });
@@ -248,7 +258,7 @@ it("shows validation and conflict errors in the current tab, keeps the draft, an
   const writes = [];
   let attempts = 0;
   vi.stubGlobal("fetch", vi.fn(async (_path, options) => {
-    if (!options) return {ok: true, json: async () => structuredClone(state)};
+    if (options?.method !== "POST") return {ok: true, json: async () => structuredClone(state)};
     const body = JSON.parse(options.body);
     writes.push(body);
     attempts++;
@@ -295,12 +305,12 @@ it("shows validation and conflict errors in the current tab, keeps the draft, an
 });
 
 it("counts numbered references and unnumbered notes separately in search results", async () => {
-  const wrapper = mountAttached(CharacterResearch, { props: { search: "" } });
+  const wrapper = mountAttached(CharacterResearch);
   const summary = () => wrapper.get("summary").text();
   expect(summary()).toBe("武将资料 · 已编号 90 条 · 原文未编号 13 条");
-  await wrapper.setProps({ search: "No.5382" });
+  await wrapper.get("input").setValue("No.5382");
   expect(summary()).toBe("匹配资料 · 已编号 1 条 · 原文未编号 0 条");
-  await wrapper.setProps({ search: "岡崎城主" });
+  await wrapper.get("input").setValue("岡崎城主");
   expect(summary()).toBe("匹配资料 · 已编号 0 条 · 原文未编号 1 条");
 });
 
@@ -312,6 +322,10 @@ it("matches printed Famitsu numbers even when artwork and book number differ", a
   expect(wrapper.find("#detail-panel-basic aside").exists()).toBe(false);
   await wrapper.get("#detail-tab-sources").trigger("click");
   const reference = wrapper.get("#detail-panel-sources aside");
+  expect(wrapper.get("#detail-panel-sources").text()).not.toContain("以下为网页资料");
+  expect(wrapper.get("#detail-panel-sources details").findAll("article")).toHaveLength(0);
+  wrapper.get("details").element.open = true;
+  await wrapper.get("details").trigger("toggle");
   expect(reference.get("a").attributes("href")).toBe("https://app.famitsu.com/20130219_131331/");
   expect(reference.text()).toContain("炎の召喚LV2");
   expect(reference.text()).toContain("空烈陣");

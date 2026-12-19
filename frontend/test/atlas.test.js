@@ -31,6 +31,9 @@ it("keeps separate raid art, protects drafts and reports concurrent edits", asyn
   await flushPromises();
   await wrapper.findAll("button").find(button => button.text() === "新增妖魔").trigger("click");
   const form = wrapper.get('[aria-label="妖魔详情"] form');
+  expect(wrapper.get(".atlas-actions").findAll("button").map(b => b.text())).toEqual(["保存", "新增妖魔", "删除妖魔"]);
+  expect(wrapper.get(".atlas-actions [form]").attributes("form")).toBe(form.attributes("id"));
+  expect(wrapper.text()).not.toContain("按编号轮换");
   await form.get("input[maxlength]").setValue("影");
   const fields = form.findAll('input[type="number"]').slice(0, 4);
   expect(fields.map(field => field.element.value)).toEqual(["", "", "", ""]);
@@ -53,7 +56,8 @@ it("keeps separate raid art, protects drafts and reports concurrent edits", asyn
 
 it("jumps pages and opens linked records by definition ID instead of model ID", async () => {
   const admin = createAdmin();
-  const row = {id: 500, images: ["portrait"], characters: [{id: 30, name: "武将", playable: true}],
+  const row = {id: 500, images: ["portrait", "avatar"], characters: [
+    {id: 30, name: "武将", playable: true}, {id: 31, name: "旧记录", playable: false, archived: true}],
     links: [{kind: "monsters", id: 90, name: "妖魔", usage: "战斗模型"}]};
   admin.request = vi.fn(async path => ({revision: "v", total: 13, page_size: 12,
     page: path.endsWith("page=2") ? 2 : 1, items: [row]}));
@@ -63,14 +67,14 @@ it("jumps pages and opens linked records by definition ID instead of model ID", 
   await wrapper.get(".page-jump").trigger("submit");
   await flushPromises();
   expect(wrapper.text()).toContain("第 2 / 2 页");
-  for (const button of wrapper.findAll(".btn-link")) await button.trigger("click");
+  const links = wrapper.get('[aria-label="关联记录"]').findAll("button");
+  expect(links).toHaveLength(3);
+  expect(links[2].element.disabled).toBe(true);
+  admin.post = vi.fn();
+  for (const button of links) await button.trigger("click");
   expect(wrapper.emitted("open")).toEqual([["monsters", 90], ["characters", 30]]);
-  vi.stubGlobal("confirm", () => true);
-  admin.post = vi.fn(async () => ({revision: "w"}));
-  await wrapper.findAll("button").find(b => b.text() === "转入妖魔图鉴").trigger("click");
-  await flushPromises();
-  expect(admin.post).toHaveBeenCalledWith("/admin/api/atlas", {operation: "transfer",
-    expected: "v", item: {characters: [{id: 30, model_id: 500}]}});
-  expect(wrapper.emitted("open").at(-1)).toEqual(["monsters", 30]);
+  expect(wrapper.text()).not.toMatch(/转入妖魔图鉴|设为仅资源|恢复为武将/);
+  expect(wrapper.find(".atlas-actions").exists()).toBe(false);
+  expect(admin.post).not.toHaveBeenCalled();
   wrapper.unmount();
 });

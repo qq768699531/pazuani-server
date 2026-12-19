@@ -57,7 +57,7 @@ it("saves raw growth rates and carries the revision across in-flight edits", asy
     .mockResolvedValueOnce({values: {...values, em_hprate: "3.0"}, revision: "last"});
   const wrapper = mount(CharacterStatistics, {props: {id: 1, values, revision: "old"},
     global: {provide: {admin}}});
-  const input = wrapper.findAll("input").at(6);
+  const input = wrapper.get('label[title="em_hprate"] input');
   await input.setValue("2");
   await vi.advanceTimersByTimeAsync(5000);
   await input.setValue("3");

@@ -11,16 +11,39 @@ it("guards unsaved edits and uses the saved revision for the next item change", 
   const view = mount(Items, {global: {provide: {admin}}});
   await flushPromises();
   expect(view.text()).not.toContain("重新读取");
+  expect(view.get(".list-panel h2").text()).toBe("道具图鉴");
+  expect(view.get(".atlas-actions").findAll("button").map(b => b.text())).toEqual(["保存", "新增道具", "删除记录"]);
   await view.get('form input[type="number"]').setValue("0");
   await view.get('form input:not([type])').setValue("Potion");
   expect(admin.unsavedPrompt.value).toBeTruthy();
-  await view.get("form").trigger("submit");
+  await view.get("#item-form").trigger("submit");
   await flushPromises();
   expect(admin.post.mock.calls[0][1]).toMatchObject({item_id: 0, expected: null});
   expect(admin.unsavedPrompt.value).toBe("");
   await view.get("textarea").setValue("New");
-  await view.get("form").trigger("submit");
+  await view.get("#item-form").trigger("submit");
   expect(admin.post.mock.calls[1][1]).toMatchObject({values: {txt: "New"}, expected: "v1"});
+});
+
+it("pages, searches and clears the item list without discarding a draft", async () => {
+  const admin = createAdmin(() => {});
+  admin.request = async () => ({items: Array.from({length: 32}, (_, item_id) => ({
+    item_id, revision: "v1", values: {name: "药 " + item_id, txt: "", use_item_id: 1, ctgry_id: 0, icon_id: 2},
+  }))});
+  const wrapper = mount(Items, {global: {provide: {admin}}});
+  await flushPromises();
+  await wrapper.get(".paging .btn-group button:nth-child(3)").trigger("click");
+  await flushPromises();
+  expect(wrapper.get(".paging").text()).toContain("第 2 / 2 页");
+  await wrapper.get(".atlas-list button").trigger("click");
+  await wrapper.get("textarea").setValue("草稿");
+  await wrapper.get('[role="search"] input').setValue("药 0");
+  expect(wrapper.findAll(".atlas-entry")).toHaveLength(1);
+  await wrapper.get('[role="search"] button').trigger("click");
+  expect(wrapper.get(".paging").text()).toContain("第 1 / 2 页");
+  expect(wrapper.get("textarea").element.value).toBe("草稿");
+  expect(admin.unsavedPrompt.value).toBeTruthy();
+  wrapper.unmount();
 });
 
 it("opens the selected player and approves an incoming request", async () => {
@@ -31,7 +54,7 @@ it("opens the selected player and approves an incoming request", async () => {
   admin.post = vi.fn(async () => ({...state, incoming: [], friends: [{user_id: "two", since: 1}]}));
   const view = mount(Friends, {global: {provide: {admin}}});
   await flushPromises();
-  await view.get(".player-list button").trigger("click");
+  await view.get(".atlas-list button").trigger("click");
   await flushPromises();
   expect(view.text()).not.toContain("重新读取");
   expect(admin.request).toHaveBeenLastCalledWith("/admin/api/friends?id=a%26b");

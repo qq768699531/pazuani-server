@@ -2,9 +2,12 @@
 import AtlasLayout from "../shared/AtlasLayout.vue";
 import { computed, inject, onMounted, ref } from "vue";
 import { useDraftPrompt } from "../shared/useDraftPrompt.js";
+import AtlasSearch from "../shared/AtlasSearch.vue";
 import AtlasHeader from "../shared/AtlasHeader.vue";
 import Pagination from "../shared/Pagination.vue";
-import PreviewImage from "./PreviewImage.vue";
+import PreviewImage from "../shared/PreviewImage.vue";
+import ModelDetails from "./ModelDetails.vue";
+import { modelImage } from "../shared/resources.js";
 
 const props = defineProps({kind: {type: String, required: true}, focus: Number});
 const emit = defineEmits(["open"]);
@@ -22,7 +25,6 @@ const labels = {all: "全部模型", pending: "待分类", portrait: "仅立绘"
 const numbers = [
   ["hp", "生命", 1], ["attack", "攻击", 0], ["defense", "防御", 0], ["money", "胜利金币", 0],
 ];
-const image = (id, part = "portrait") => `/admin/api/resources/model/${id}/${part}`;
 useDraftPrompt(dirty, prompt);
 
 function select(row) {
@@ -64,10 +66,11 @@ async function load(target = 1, term = applied.value, mode = filter.value, focus
   finally { busy.value = false; }
 }
 function navigate(action) { if (!busy.value) admin.navigate(action); }
-async function save(operation, item) {
-  if (busy.value || admin.definitionBusy.value) return;
-  if (operation === "delete" && !confirm("删除这条妖魔定义？进行中的讨伐仍保留原配置。")) return;
-  if (operation === "archive" && !confirm("移出武将图鉴和后续抽取？已持有实例与历史记录将保留。")) return;
+async function saveMonster(remove = false) {
+  if (!draft.value || busy.value || admin.definitionBusy.value) return;
+  const operation = remove ? "delete" : editing.value ? "update" : "create";
+  const item = remove ? {id: draft.value.id} : draft.value;
+  if (remove && !confirm(`删除妖魔 #${item.id}“${draft.value.name}”？进行中的讨伐仍保留原配置。`)) return;
   admin.definitionBusy.value = busy.value = true;
   error.value = "";
   try {
@@ -75,28 +78,10 @@ async function save(operation, item) {
     result.value.revision = saved.revision;
     original.value = JSON.stringify(draft.value);
     admin.status.value = "已保存";
-    if (operation === "transfer") {
-      queueMicrotask(() => emit("open", "monsters", item.characters[0].id));
-    } else if (operation === "create" || operation === "update") {
-      search.value = "";
-      await load(1, search.value, "all", item.id);
-    } else {
-      if (operation === "delete") search.value = "";
-      await load(page.value, operation === "delete" ? "" : applied.value, filter.value, model.value?.id);
-    }
+    search.value = "";
+    await load(remove ? page.value : 1, "", "all", remove ? null : item.id);
   } catch (reason) { error.value = reason.message; }
   finally { admin.definitionBusy.value = busy.value = false; }
-}
-const associations = computed(() => {
-  if (!model.value) return [];
-  const entries = model.value.characters.map(row => ({
-    ...row, kind: "characters", usage: row.playable ? "基础模型" : "保留定义", base: true,
-  }));
-  return [...model.value.links, ...entries];
-});
-function transfer(row) {
-  if (confirm(`将 #${row.id} ${row.name} 转入妖魔图鉴？新妖魔默认停用，原武将退出公开图鉴和后续抽取，已有库存不变。`))
-    return save("transfer", {characters: [{id: row.id, model_id: model.value.id}]});
 }
 onMounted(() => load(1, "", "all", props.focus));
 </script>
@@ -105,14 +90,16 @@ onMounted(() => load(1, "", "all", props.focus));
   <AtlasLayout :page-size="result.page_size" @resize-page="resizePage" :label="monsters ? '妖魔图鉴' : '模型资源库'" :page="page" :busy="busy" :selection="draft?.id ?? model?.id">
     <template #list>
       <AtlasHeader :title="monsters ? '妖魔图鉴' : '模型资源库'" :unit="monsters ? '妖魔' : '模型'"
-        :total="result.total" :add="monsters ? '新增妖魔' : ''" :disabled="busy || !result.revision"
-        @create="navigate(() => create())" />
-      <form class="input-group mb-2" @submit.prevent="navigate(() => load(1, search.trim()))">
-        <input v-model="search" type="search" class="form-control" maxlength="100" placeholder="名称或编号" aria-label="名称或编号">
-        <button class="btn btn-outline-primary" :disabled="busy">搜索</button>
-        <button type="button" class="btn btn-outline-secondary" :disabled="busy"
-          @click="navigate(() => { search = ''; load(1, ''); })">清空</button>
-      </form>
+        :total="result.total">
+        <template #default v-if="monsters">
+          <button class="btn btn-sm btn-primary" type="submit" form="monster-form" :disabled="busy || !dirty">保存</button>
+          <button class="btn btn-sm btn-outline-primary" :disabled="busy || !result.revision" @click="navigate(create)">新增妖魔</button>
+          <button class="btn btn-sm btn-outline-danger" :disabled="busy || !editing || !draft"
+            @click="saveMonster(true)">删除妖魔</button>
+        </template>
+      </AtlasHeader>
+      <AtlasSearch v-model="search" label="名称或编号" placeholder="名称或编号" :busy="busy" :applied="applied"
+        @search="term => navigate(() => load(1, term.trim()))" />
       <select v-if="!monsters" class="form-select mb-2" aria-label="筛选模型" :value="filter" :disabled="busy"
         @change="load(1, applied, $event.target.value)">
         <option v-for="(label, key) in labels" :key="key" :value="key">{{ label }}</option>
@@ -122,7 +109,7 @@ onMounted(() => load(1, "", "all", props.focus));
           class="atlas-entry" :aria-pressed="monsters ? editing && draft?.id === row.id : model?.id === row.id"
           @click="navigate(() => select(row))">
           <PreviewImage v-if="monsters || row.images.length"
-            :src="monsters ? image(row.model_id) : image(row.id, row.images.includes('avatar') ? 'avatar' : 'portrait')"
+            :src="monsters ? modelImage(row.model_id) : modelImage(row.id, row.images.includes('avatar') ? 'avatar' : 'portrait')"
             alt="" compact />
           <span :title="row.name || row.links?.[0]?.name || row.characters?.[0]?.name">#{{ row.id }} {{ row.name || row.links?.[0]?.name || row.characters?.[0]?.name || '' }}</span>
           <small v-if="monsters" :class="row.enabled && row.available ? 'text-success' : 'text-secondary'">
@@ -140,35 +127,8 @@ onMounted(() => load(1, "", "all", props.focus));
     </template>
     <section :aria-label="monsters ? '妖魔详情' : '模型详情'">
       <p v-if="error" class="alert alert-danger" role="alert">{{ error }}</p>
-      <template v-if="model">
-        <h2>模型 #{{ model.id }}</h2>
-        <div class="previews">
-          <figure v-for="part in model.images" :key="part">
-            <PreviewImage :src="image(model.id, part)" :alt="part === 'portrait' ? '立绘' : '头像'" />
-            <figcaption>{{ part === 'portrait' ? '立绘' : '头像' }}</figcaption>
-          </figure>
-        </div>
-        <h3>关联记录</h3>
-        <p v-if="!associations.length">暂无关联</p>
-        <div v-for="row in associations" :key="row.kind + row.id + row.usage"
-          class="d-flex flex-wrap align-items-center gap-2 py-2 border-top">
-          <span class="badge text-bg-light">{{ row.usage }}</span>
-          <button v-if="row.kind === 'monsters' || row.playable" type="button" class="btn btn-link p-0 text-start"
-            :disabled="busy" @click="emit('open', row.kind, row.id)">
-            {{ row.kind === 'monsters' ? '妖魔' : '武将' }} #{{ row.id }} {{ row.name }} →
-          </button>
-          <span v-else class="text-secondary">#{{ row.id }} {{ row.name }}</span>
-          <div v-if="row.base" class="d-flex gap-2 ms-auto">
-            <button v-if="!row.archived && model.images.includes('portrait')" class="btn btn-sm btn-outline-primary"
-              :disabled="busy" @click="transfer(row)">转入妖魔图鉴</button>
-            <button v-if="model.images.length === 2" class="btn btn-sm btn-outline-secondary" :disabled="busy"
-              @click="save(row.archived ? 'restore' : 'archive', {id: row.id, model_id: model.id})">
-              {{ row.archived ? '恢复为武将' : '设为仅资源' }}
-            </button>
-          </div>
-        </div>
-      </template>
-      <form v-else-if="draft" @submit.prevent="save(editing ? 'update' : 'create', draft)">
+      <ModelDetails v-if="model" :model="model" :busy="busy" @open="(kind, id) => emit('open', kind, id)" />
+      <form v-else-if="draft" id="monster-form" @submit.prevent="saveMonster()">
         <fieldset class="detail-form" :disabled="busy">
           <div class="d-flex align-items-center gap-2 mb-3">
             <h2 class="mb-0">{{ editing ? draft.name : "新增妖魔" }}</h2>
@@ -183,7 +143,7 @@ onMounted(() => load(1, "", "all", props.focus));
               {{ key === 'model_id' ? '展示模型' : '战斗模型' }}
               <input v-model="draft[key]" type="number" min="1" required>
               <span class="monster-preview">
-                <PreviewImage v-if="draft[key] > 0" :src="image(draft[key])" alt="模型立绘" />
+                <PreviewImage v-if="draft[key] > 0" :src="modelImage(draft[key])" alt="模型立绘" />
                 <span v-else>输入模型编号</span>
               </span>
             </label>
@@ -196,12 +156,6 @@ onMounted(() => load(1, "", "all", props.focus));
             <label v-for="[key, label, min] in numbers" :key="key" class="col-6 col-xl-3">{{ label }}
               <input v-model="draft[key]" type="number" :min="min" max="2147483647" required>
             </label>
-          </div>
-          <p class="form-hint">测试兼容规则。启用后按编号轮换，仅影响新讨伐。</p>
-          <div class="d-flex gap-2 mt-3">
-            <button class="btn btn-primary" :disabled="!dirty">保存妖魔</button>
-            <button v-if="editing" type="button" class="btn btn-outline-danger ms-auto"
-              @click="save('delete', {id: draft.id})">删除妖魔</button>
           </div>
         </fieldset>
       </form>

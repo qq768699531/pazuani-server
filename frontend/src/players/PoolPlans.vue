@@ -100,8 +100,11 @@ async function save() {
 </script>
 <template>
   <section aria-label="卡池详情">
-    <AtlasHeader :title="type.name" unit="方案" :total="pools.length" add="新建方案"
-      :disabled="busy || !loaded || pools.length >= 32" @create="create" />
+    <AtlasHeader :title="type.name" unit="方案" :total="pools.length">
+      <button class="btn btn-primary" :disabled="busy || !dirty" @click="admin.queue?.pending() ? admin.navigate(save) : save()">保存全部方案</button>
+      <button class="btn btn-outline-primary" :disabled="busy || !loaded || pools.length >= 32" @click="create">新建方案</button>
+      <button class="btn btn-outline-danger" :disabled="busy || !pool" @click="remove">删除方案</button>
+    </AtlasHeader>
     <p class="text-body-secondary small">{{ type.rule }}</p>
     <GachaConfig ref="settings" :kind="type.id" :disabled="busy" />
     <label>保存后选用的方案
@@ -110,8 +113,7 @@ async function save() {
         <option v-for="(p,i) in pools" :key="i" :value="i">{{ p.name || '未命名方案' }}</option>
       </select>
     </label>
-    <div class="d-flex flex-wrap gap-2 align-items-center">
-      <button class="btn btn-primary" :disabled="busy || !dirty" @click="admin.queue?.pending() ? admin.navigate(save) : save()">保存全部方案</button>
+    <div class="small">
       <span v-if="busy">处理中…</span>
       <span v-else-if="loaded" :class="dirty ? 'text-warning-emphasis' : 'text-success'">
         {{ dirty ? '有未保存的修改' : active < 0 ? '未选用方案' : '当前选用 · ' + pools[active].name }}
@@ -125,11 +127,8 @@ async function save() {
       </button>
     </nav>
     <fieldset v-if="loaded && pool" :disabled="busy">
-      <div class="d-flex gap-3 flex-wrap align-items-end mb-3">
-        <label class="mb-0">方案名称<input v-model.trim="pool.name" maxlength="50"></label>
-        <button class="btn btn-outline-danger" @click="remove">删除方案</button>
-      </div>
-      <div class="row g-4">
+      <label>方案名称<input v-model.trim="pool.name" maxlength="50"></label>
+      <div class="row g-3">
         <div class="col-lg-5">
           <h3>可添加武将 · {{ matches.length }}</h3>
           <div class="d-flex gap-2">

@@ -2,7 +2,8 @@
 import { api } from "./api.js";
 import { computed, inject, reactive, ref, watch } from "vue";
 import { signed, unsigned } from "../context.js";
-import PreviewImage from "./PreviewImage.vue";
+import PreviewImage from "../shared/PreviewImage.vue";
+import { modelImage } from "../shared/resources.js";
 import AttributeIcon from "./AttributeIcon.vue";
 import { ATTRIBUTES, attributeName } from "./attributes.js";
 import CharacterStatistics from "./CharacterStatistics.vue";
@@ -16,11 +17,12 @@ const props = defineProps({ id: { type: Number, required: true } });
 const emit = defineEmits(["saved", "deleted"]);
 const admin = inject("admin");
 const data = ref(null);
+const loading = ref(false), loadError = ref(""), retry = ref(0);
 const form = reactive({});
 const costume = ref(false);
-const previewRoot = computed(() => costume.value && data.value?.costume_model_id
-  ? `/admin/api/resources/model/${data.value.costume_model_id}`
-  : `${api.characters}/${props.id}`);
+const preview = part => costume.value && data.value.costume_model_id
+  ? modelImage(data.value.costume_model_id, part)
+  : `${api.characters}/${data.value.id}/${part}`;
 
 function updateModel(result) {
   const model = Number(result.values.model_id);
@@ -28,27 +30,32 @@ function updateModel(result) {
   data.value.model_id = model;
   data.value.costume_model_id = result.costume_model_id;
 }
-const operationBusy = ref(false);
+const ready = computed(() => !loading.value && data.value?.id === props.id);
+defineExpose({ready, deleteCharacter});
 const activeTab = ref("basic");
 const tabs = [
   { id: "basic", label: "基础信息" },
   { id: "skills", label: "技能" },
   { id: "special", label: "必杀" },
   { id: "growth", label: "成长数值" },
-  { id: "awakening", label: "模型与觉醒" },
+  { id: "model", label: "模型" },
+  { id: "awakening", label: "觉醒" },
   { id: "sources", label: "来源依据" },
 ];
 let base = null;
-const attributes = ATTRIBUTES;
 const skillFields = ["em_cnat", "em_cnat2", "em_cnat3", "em_cnat4"];
 const specialFields = ["em_geo", "em_spattribute", "em_spaticonid", "em_spateffectid"];
 const snapshot = () => Object.fromEntries(Object.entries(form).map(([key, value]) => [key, String(value)]));
 const attributeLabel = computed(() => attributeName(form.attribute));
 
-watch(() => props.id, async id => {
+watch([() => props.id, retry], async ([id], _, onCleanup) => {
+  const controller = new AbortController();
+  onCleanup(() => controller.abort());
+  loading.value = true;
+  loadError.value = "";
   try {
-    const result = await admin.request(`${api.characters}/${id}`);
-    if (props.id !== id) return;
+    const result = await admin.request(`${api.characters}/${id}`, {signal: controller.signal});
+    if (controller.signal.aborted) return;
     costume.value = false;
     data.value = result;
     Object.assign(form, {name: result.name, star_id: result.star_id, attribute: result.attribute,
@@ -57,11 +64,17 @@ watch(() => props.id, async id => {
       ...Object.fromEntries(skillFields.map((field, index) => [`skill_${index + 1}`, result.skill_ids[field]])),
       ...Object.fromEntries(specialFields.map(field => [field, result.special[field]]))});
     base = snapshot();
-  } catch (error) { data.value = null; admin.status.value = error.message; }
+  } catch (error) {
+    if (controller.signal.aborted) return;
+    data.value = null;
+    loadError.value = error.message;
+  } finally {
+    if (!controller.signal.aborted) loading.value = false;
+  }
 }, { immediate: true });
 
 function stage() {
-  if (!data.value) return;
+  if (loading.value || !data.value) return;
   const record = data.value, desired = snapshot(), id = record.id;
   admin.queue.stage(`character:${id}`, base, desired, record.revision, async (previous, next, revision) => {
     const change = {id, expected: revision}, special = {};
@@ -82,10 +95,9 @@ function stage() {
   });
 }
 async function deleteCharacter() {
-  if (operationBusy.value || admin.definitionBusy.value) return;
+  if (!ready.value || admin.definitionBusy.value) return;
   if (admin.queue.pending()) { admin.status.value = "请先保存未完成的修改"; return; }
   try {
-    operationBusy.value = true;
     admin.definitionBusy.value = true;
     const source = await admin.request(`${api.characters}/${props.id}`);
     if (!confirm(`确定删除武将 ${source.id}“${source.name}”？此操作无法撤销。`)) return;
@@ -93,22 +105,22 @@ async function deleteCharacter() {
     admin.status.value = "武将定义已删除";
     emit("deleted", source.id);
   } catch (error) { admin.status.value = error.message; }
-  finally { operationBusy.value = false; admin.definitionBusy.value = false; }
+  finally { admin.definitionBusy.value = false; }
 }
 </script>
 
 <template>
-  <section aria-label="武将详情">
-    <form v-if="data" @submit.prevent>
-      <fieldset :disabled="operationBusy" class="detail-form">
+  <section aria-label="武将详情" :aria-busy="loading">
+    <div v-if="loadError" class="alert alert-danger" role="alert">
+      加载武将 #{{ id }} 失败：{{ loadError }}
+      <button type="button" class="btn btn-sm btn-outline-danger" @click="retry++">重试</button>
+    </div>
+    <p v-else-if="!data" role="status" class="text-body-secondary text-center py-5">正在加载武将…</p>
+    <form v-else :inert="loading" :class="{'opacity-50': loading}" @submit.prevent>
+      <fieldset :disabled="loading || admin.definitionBusy.value" class="detail-form">
         <header class="character-detail-header">
-          <div class="previews character-previews">
-            <figure><PreviewImage :key="data.model_id" :src="`${previewRoot}/portrait`" alt="角色大立绘" /><figcaption>大立绘</figcaption></figure>
-            <figure id="avatar"><PreviewImage :key="data.model_id" :src="`${previewRoot}/avatar`" alt="角色小头像" /><figcaption>小头像</figcaption></figure>
-            <figure id="special-icon">
-              <PreviewImage :src="Number(form.em_geo) >= 1 && Number(form.em_geo) <= 20 ? `${api.specialTypes}/${Number(form.em_geo) - 1}/icon?attribute=${form.attribute}` : ''" alt="当前必杀图标" />
-              <figcaption>必杀图标</figcaption>
-            </figure>
+          <div id="avatar">
+            <PreviewImage :key="data.model_id" :src="preview('avatar')" alt="角色小头像" compact />
           </div>
           <div class="character-identity">
             <h2 class="mb-1">{{ form.name || data.name }}</h2>
@@ -117,12 +129,6 @@ async function deleteCharacter() {
               <AttributeIcon class="attribute-badge" :attribute="form.attribute" :label="attributeLabel" />
               {{ data.stars.find(star => star.star_id === form.star_id)?.star_level ?? data.star_level }}星
             </div>
-            <label v-if="data.costume_model_id" class="form-check form-switch mb-1">
-              <input v-model="costume" type="checkbox" role="switch" class="form-check-input" aria-label="换装预览">
-              <span class="form-check-label">换装预览</span>
-              <span class="small text-secondary ms-2">{{ costume ? '换装' : '普通' }} #{{ costume ? data.costume_model_id : data.model_id }}</span>
-            </label>
-            <p class="small text-body-secondary mb-0">{{ data.special_rules?.[form.em_geo - 1]?.name || data.special.em_spatname }}</p>
           </div>
         </header>
 
@@ -136,14 +142,11 @@ async function deleteCharacter() {
         <div class="tab-content detail-tab-content">
           <div v-show="activeTab === 'basic'" id="detail-panel-basic" class="tab-pane"
             :class="{active: activeTab === 'basic'}" role="tabpanel" aria-labelledby="detail-tab-basic">
-            <CharacterBasicPanel :form="form" :data="data" :attributes="attributes" @stage="stage" />
-            <div class="border-top mt-3 pt-3 text-end">
-              <button class="btn btn-outline-danger btn-sm" type="button" @click="deleteCharacter">删除武将</button>
-            </div>
+            <CharacterBasicPanel :form="form" :data="data" :attributes="ATTRIBUTES" @stage="stage" />
           </div>
           <div v-show="activeTab === 'skills'" id="detail-panel-skills" class="tab-pane"
             :class="{active: activeTab === 'skills'}" role="tabpanel" aria-labelledby="detail-tab-skills">
-            <CharacterSkillPanel :form="form" :data="data" @stage="stage" />
+            <CharacterSkillPanel :form="form" :choices="data.skill_choices" @stage="stage" />
           </div>
           <div v-show="activeTab === 'special'" id="detail-panel-special" class="tab-pane"
             :class="{active: activeTab === 'special'}" role="tabpanel" aria-labelledby="detail-tab-special">
@@ -151,16 +154,21 @@ async function deleteCharacter() {
           </div>
           <div v-show="activeTab === 'growth'" id="detail-panel-growth" class="tab-pane"
             :class="{active: activeTab === 'growth'}" role="tabpanel" aria-labelledby="detail-tab-growth">
-            <CharacterStatistics v-if="data.statistics" :id="id" :values="data.statistics" :revision="data.statistics_revision" />
+            <CharacterStatistics v-if="data.statistics" :id="data.id" :values="data.statistics" :revision="data.statistics_revision" />
             <p v-else class="text-body-secondary mb-0">暂无成长数值。</p>
           </div>
-          <div v-show="activeTab === 'awakening'" id="detail-panel-awakening" class="tab-pane"
-            :class="{active: activeTab === 'awakening'}" role="tabpanel" aria-labelledby="detail-tab-awakening">
-            <CharacterInitialValues v-if="data.initial_values" :id="id" :values="data.initial_values"
-              :revision="data.initial_revision" :awake-model-id="data.awake_model_id"
-              @saved="updateModel" />
-            <p v-else class="text-body-secondary mb-0">暂无模型与觉醒初始值。</p>
-          </div>
+          <CharacterInitialValues :id="data.id" :values="data.initial_values" :active-tab="activeTab"
+            :revision="data.initial_revision" :awake-model-id="data.awake_model_id" @saved="updateModel">
+            <figure class="model-preview">
+              <PreviewImage :key="data.model_id" :src="preview('portrait')" alt="角色大立绘" />
+              <figcaption v-if="data.costume_model_id">
+                <label class="form-check form-switch">
+                  <input v-model="costume" type="checkbox" role="switch" class="form-check-input" aria-label="换装预览">
+                  换装预览 #{{ data.costume_model_id }}
+                </label>
+              </figcaption>
+            </figure>
+          </CharacterInitialValues>
           <div v-show="activeTab === 'sources'" id="detail-panel-sources" class="tab-pane"
             :class="{active: activeTab === 'sources'}" role="tabpanel" aria-labelledby="detail-tab-sources">
             <CharacterSources v-if="activeTab === 'sources'" :number="form.collection_no" :model="data.model_id" :name="form.name" />

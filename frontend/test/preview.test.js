@@ -1,6 +1,6 @@
 import { mount, flushPromises } from "@vue/test-utils";
 import { afterEach, expect, test, vi } from "vitest";
-import PreviewImage from "../src/characters/PreviewImage.vue";
+import PreviewImage from "../src/shared/PreviewImage.vue";
 import AttributeIcon from "../src/characters/AttributeIcon.vue";
 import SkillEffect from "../src/skills/SkillEffect.vue";
 

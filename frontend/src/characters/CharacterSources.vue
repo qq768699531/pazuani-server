@@ -1,5 +1,6 @@
 <script setup>
 import { computed } from "vue";
+import CharacterResearch from "./CharacterResearch.vue";
 import references from "./famitsu.json";
 import kemodrive from "./kemodrive.json";
 import screens from "../../../docs/character_screens.json";
@@ -46,7 +47,7 @@ const cards = computed(() => {
   const match = matches[number];
   if (entry) {
     result.push({ title: "BGs · 探索表", url: forum(221), basis: byNumber, row: entry,
-      detail: "属性按表格底色推定。常时技能和觉醒门槛可在技能页核对。",
+      detail: "属性按表格底色推定。展开下方「武将资料」可按图鉴号核对技能和觉醒门槛。",
       caution: supplement.quests[number] === model && !match ? "立绘按同组角色和进化形态推定。" : "" });
   }
   if (match) {
@@ -102,9 +103,8 @@ const cards = computed(() => {
 </script>
 
 <template>
-  <div class="vstack gap-3 small">
+  <div class="vstack gap-2 small">
     <p v-if="!reference && !portrait && !paired && !kemodrive[model] && !cards.length" class="mb-0 text-body-secondary">{{ variant ? "此名称依据立绘推定，暂无直接网页来源。" : "暂无匹配的网页来源。" }}</p>
-    <p v-else class="mb-0 text-body-secondary">以下为网页资料与比对结果。推断项仅供测试兼容，未列出的数值仍待核实。</p>
     <p v-if="portrait?.number && portrait !== byBook" class="mb-0 text-warning-emphasis">
       当前立绘关联的报道标为图鉴 No.{{ portrait.number }}，与本条编号不同。请按报道编号核对。
     </p>
@@ -112,7 +112,7 @@ const cards = computed(() => {
       <a :href="introduction" target="_blank" rel="noopener noreferrer">ケモドライブ截图 ↗</a>
       标为图鉴 No.{{ kemodrive[model].number }}，与当前图鉴号不同。
     </p>
-    <article v-if="variant && !reference?.starSupplement" class="rounded bg-body-tertiary p-3">
+    <article v-if="variant && !reference?.starSupplement" class="border-top pt-2">
       <strong>立绘比对 · {{ /[＋+]$/.test(variant.name) ? "普通版" : "闪光版" }}名称推定</strong>
       <div>配对模型 {{ variant.source }} · {{ variant.name }}</div>
       <div class="text-body-secondary">两幅立绘的主体一致，闪光和特效不同。仅按加号规则推定名称，星级和 Cost 仍需独立核实。</div>
@@ -120,7 +120,7 @@ const cards = computed(() => {
       <a v-if="paired" :href="`https://app.famitsu.com/${paired.source}/`" target="_blank" rel="noopener noreferrer">配对武将的报道 ↗</a>
       <a v-if="paired?.evolution" href="https://apk.tw/thread-298789-1-1.html" target="_blank" rel="noopener noreferrer"> · 配对武将进化表 ↗</a>
     </article>
-    <article v-for="card in cards" :key="card.url + card.basis + card.row.name" class="rounded bg-body-tertiary p-3">
+    <article v-for="card in cards" :key="card.url + card.basis + card.row.name" class="border-top pt-2">
       <div class="d-flex flex-wrap align-items-center justify-content-between gap-2">
         <a :href="card.url" target="_blank" rel="noopener noreferrer">{{ card.title }} ↗</a>
         <span class="text-body-secondary">{{ card.basis }}</span>
@@ -169,7 +169,7 @@ const cards = computed(() => {
       <div class="text-body-secondary mt-1">{{ card.detail }}</div>
       <div v-if="card.caution" class="text-warning-emphasis">{{ card.caution }}</div>
     </article>
-    <aside v-if="reference" class="rounded bg-body-tertiary p-3" aria-label="报道参考">
+    <aside v-if="reference" class="border-top pt-2" aria-label="报道参考">
       <a :href="`https://app.famitsu.com/${reference.source}/`" target="_blank" rel="noopener noreferrer">ファミ通App · {{ reference.source.slice(0, 8) }}</a>
       <a v-if="reference.artSource" :href="`https://app.famitsu.com/${reference.artSource}/`" target="_blank" rel="noopener noreferrer"> · 配图</a>
       <a v-if="reference.tactics" href="https://app.famitsu.com/20130214_128894/" target="_blank" rel="noopener noreferrer"> · 必杀攻略</a>
@@ -195,11 +195,10 @@ const cards = computed(() => {
         <span v-if="reference.skill.turns">延迟 {{ reference.skill.turns }} 回合</span>
         <span v-if="reference.skill.grade">（{{ reference.skill.grade }}）</span></div>
       <div v-if="reference.special">必杀 · {{ reference.special }}（em_geo {{ reference.geo }}）{{ reference.specialText }}</div>
-      <div v-if="reference.power">报道威力 {{ reference.power }}% · 上方倍率按客户端图形计算</div>
+      <div v-if="reference.power">报道威力 {{ reference.power }}%</div>
       <div v-if="reference.hp == null && reference.maxHp != null" class="text-warning-emphasis">仅确认满级数值，初始数值待核。</div>
-      <div v-else-if="reference.hp == null" class="text-warning-emphasis">缺少成长数值、必杀或其他字段时，保留测试兼容配置。</div>
-      <div v-else-if="!reference.maxHp" class="text-warning-emphasis">满级参数未知，库中原值可能低于初始值。</div>
-      <div>觉醒技能与加护孔数待核实</div>
+      <div v-else-if="reference.hp != null && !reference.maxHp" class="text-warning-emphasis">满级参数未知，库中原值可能低于初始值。</div>
     </aside>
+    <CharacterResearch :collection-no="number" />
   </div>
 </template>

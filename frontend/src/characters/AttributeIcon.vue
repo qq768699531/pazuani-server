@@ -2,7 +2,7 @@
 import { computed } from "vue";
 import { api } from "./api.js";
 import { attributeIndex, attributeName } from "./attributes.js";
-import PreviewImage from "./PreviewImage.vue";
+import PreviewImage from "../shared/PreviewImage.vue";
 
 const props = defineProps({
   attribute: { type: [Number, String], required: true },

@@ -1,8 +1,8 @@
 <script setup>
 import { libraries } from "./api.js";
 import ResourcePicker from "../shared/ResourcePicker.vue";
-import PreviewImage from "../characters/PreviewImage.vue";
-import { api as characterApi } from "../characters/api.js";
+import PreviewImage from "../shared/PreviewImage.vue";
+import { specialIcon } from "../shared/resources.js";
 import { computed, inject, reactive, watch } from "vue";
 
 const props = defineProps({rules: Array, types: Array, effect: {type: Object, required: true}, disabled: Boolean});
@@ -58,13 +58,7 @@ function stage() {
 <template>
   <fieldset class="choice-group" :disabled="disabled">
     <legend>{{ effect.kind === 'special' ? '必杀效果' : '本级技能参数' }}</legend>
-    <div v-if="effect.kind === 'special' && rule" class="special-preview d-flex align-items-center gap-3 mb-3">
-      <PreviewImage :src="`${characterApi.specialTypes}/${Number(form.em_geo) - 1}/icon?attribute=0`" alt="必杀类型图标" />
-      <div><strong>{{ rule.name }}</strong> · 基础倍率 ×{{ rule.rate }}
-        <p class="form-hint">炎属性预览</p>
-      </div>
-    </div>
-    <p class="form-hint">修改会影响使用此记录的武将。字段用途随类型变化，部分参数尚未验证。</p>
+    <p class="form-hint">修改会影响使用此记录的武将。</p>
     <p v-if="hint" class="alert alert-info py-2">{{ hint }}</p>
     <div class="effect-fields">
       <label v-for="(_, key) in effect.values" :key="key">
@@ -79,15 +73,19 @@ function stage() {
         <input v-else v-model="form[key]" inputmode="decimal" maxlength="64" required :disabled="disabled" @input="stage">
       </label>
     </div>
-    <ResourcePicker v-if="effect.kind === 'special'" kind="special" :disabled="disabled"
-      @choose="form.em_geo = $event; stage()" />
   </fieldset>
+  <ResourcePicker v-if="effect.kind === 'special'" kind="special" :disabled="disabled"
+    @choose="form.em_geo = $event; stage()">
+    <div v-if="rule" class="special-preview d-flex align-items-center gap-2 mb-2">
+      <PreviewImage :src="specialIcon(Number(form.em_geo) - 1)" alt="必杀类型图标" />
+      <strong>{{ rule.name }}</strong> · 基础倍率 ×{{ rule.rate }}
+    </div>
+  </ResourcePicker>
 </template>
 
 <style scoped>
 .effect-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 15rem), 1fr)); gap: .25rem 1rem; }
 .effect-fields label > input { width: 100%; }
-.effect-fields label { font-size: .9rem; }
-pre { font-size: 1.25rem; line-height: 1.05; letter-spacing: .1em; }
-:deep(.preview-image) { max-height: 5rem; max-width: 5rem; }
+.effect-fields label { font-size: .9rem; margin: .2rem 0; }
+.special-preview img { object-fit: contain; width: 3rem; height: 3rem; }
 </style>

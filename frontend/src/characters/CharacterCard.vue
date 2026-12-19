@@ -1,7 +1,7 @@
 <script setup>
 import { api } from "./api.js";
 import AttributeIcon from "./AttributeIcon.vue";
-import PreviewImage from "./PreviewImage.vue";
+import PreviewImage from "../shared/PreviewImage.vue";
 
 defineProps({
   character: { type: Object, required: true },

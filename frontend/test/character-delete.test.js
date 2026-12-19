@@ -1,6 +1,6 @@
 import { afterEach, expect, it, vi } from "vitest";
 import { flushPromises, mount } from "@vue/test-utils";
-import CharacterEditor from "../src/characters/CharacterEditor.vue";
+import Characters from "../src/characters/Characters.vue";
 import { createAdmin } from "../src/context.js";
 
 afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals(); });
@@ -12,16 +12,24 @@ it("requires confirmation to delete and surfaces server refusal", async () => {
     skill_choices: [], special_types: [], special: {em_geo: 0, em_spatname: "Special",
       em_spattribute: 0, em_spaticonid: 0, em_spateffectid: 0}};
   vi.stubGlobal("confirm", vi.fn().mockReturnValue(true));
-  vi.stubGlobal("fetch", vi.fn(async (_path, options) => options
-    ? {ok: false, json: async () => ({error: "player data exists"})}
-    : {ok: true, json: async () => structuredClone(source)}));
   const admin = createAdmin(() => {});
-  const wrapper = mount(CharacterEditor, {props: {id: 1}, global: {provide: {admin}}});
+  admin.request = vi.fn(async path => path.includes("?")
+    ? {characters: [source], total: 1, page: 1, page_size: 10} : structuredClone(source));
+  admin.post = vi.fn().mockRejectedValue(new Error("player data exists"));
+  const wrapper = mount(Characters, {global: {provide: {admin}}});
   await flushPromises();
-  await wrapper.findAll("button").find(button => button.text() === "删除武将").trigger("click");
+  const actions = wrapper.get(".atlas-actions");
+  expect(actions.findAll("button").map(button => button.text())).toEqual(["保存", "新增武将", "删除武将"]);
+  const remove = actions.get(".btn-outline-danger");
+  expect(remove.element.disabled).toBe(true);
+  await wrapper.get(".atlas-choice").trigger("click");
   await flushPromises();
+  expect(remove.element.disabled).toBe(false);
+  await remove.trigger("click");
+  await flushPromises();
+  expect(admin.post).toHaveBeenCalledWith("/admin/api/character-delete", {id: 1, expected: "copy"});
   expect(confirm).toHaveBeenCalledOnce();
   expect(admin.status.value).toContain("player data exists");
-  expect(wrapper.emitted("deleted")).toBeUndefined();
+  expect(wrapper.get(".character-identity h2").text()).toBe("Original");
   wrapper.unmount();
 });

@@ -1,7 +1,6 @@
 <script setup>
 import { inject, shallowRef } from "vue";
-import AtlasLayout from "../shared/AtlasLayout.vue";
-import AtlasHeader from "../shared/AtlasHeader.vue";
+import TextAtlas from "../shared/TextAtlas.vue";
 import PoolPlans from "./PoolPlans.vue";
 
 const admin = inject("admin");
@@ -30,30 +29,19 @@ const types = [
   {id: "paid", name: "普通订单卡池", weighted: true,
     rule: "普通模拟订单的单抽和十连共用权重。"},
 ];
+const entries = types.map(({id, name, weighted}) => ({id, name, meta: weighted ? "权重" : "名单"}));
 const selected = shallowRef(types[0]);
-function choose(type) {
+function choose(id) {
+  const type = types.find(row => row.id === id);
   if (selected.value !== type) admin.navigate(() => { selected.value = type; });
 }
 </script>
 
 <template>
-  <AtlasLayout label="卡池管理" :selection="selected.id">
-    <template #list>
-      <AtlasHeader title="卡池管理" unit="类型" :total="types.length" />
-      <div class="atlas-list" aria-label="卡池类型">
-        <button v-for="type in types" :key="type.id" class="atlas-entry text-entry"
-          :aria-pressed="selected === type" @click="choose(type)">
-          <strong>{{ type.name }}</strong><small>{{ type.weighted ? "权重" : "名单" }}</small>
-        </button>
-      </div>
-      <details class="small text-secondary mt-3">
-        <summary>客户端类型与测试兼容说明</summary>
-        <p class="mt-2">以上按服务端抽取路径划分。旧版普通订单单抽和十连共用卡池。</p>
-        <p>所有卡池初始为空。选用方案并保存后可启用，清空或取消选用将自动关闭。稀有和战国的单抽、十连分别维护。金、银、黑、奇迹和限定好友免费测试抽取。</p>
-      </details>
-    </template>
+  <TextAtlas title="卡池管理" unit="卡池" prefix="pool" placeholder="卡池名称或 ID"
+    :entries="entries" :selection="selected.id" @select="choose">
     <KeepAlive>
       <PoolPlans :key="selected.id" :type="selected" />
     </KeepAlive>
-  </AtlasLayout>
+  </TextAtlas>
 </template>

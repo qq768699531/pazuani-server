@@ -16,7 +16,13 @@ export function createAdmin(schedule) {
   const status = ref(""), mailSending = ref(false), pendingMail = ref(null), definitionBusy = ref(false);
   const unsavedPrompt = ref("");
   let nextNavigation = null;
-  const queue = new AutosaveQueue(message => { status.value = message; }, () => {
+  const canSave = ref(false);
+  const queue = new AutosaveQueue(message => {
+    status.value = message;
+    canSave.value = queue.pending() && !queue.busy;
+  }, () => {
+    if (canSave.value) status.value = "";
+    canSave.value = false;
     if (nextNavigation) {
       const action = nextNavigation;
       nextNavigation = null;
@@ -40,5 +46,5 @@ export function createAdmin(schedule) {
       event.returnValue = "";
     }
   }
-  return {queue, status, unsavedPrompt, navigate, mailSending, pendingMail, definitionBusy, beforeUnload, request, post};
+  return {queue, canSave, status, unsavedPrompt, navigate, mailSending, pendingMail, definitionBusy, beforeUnload, request, post};
 }

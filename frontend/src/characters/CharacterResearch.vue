@@ -3,8 +3,14 @@ import { computed, ref } from "vue";
 import quest from "./quest.json";
 import notes from "./notes.json";
 
-const props = defineProps({ search: String, collectionNo: Number });
+const props = defineProps({ collectionNo: [Number, String] });
+const expanded = ref(false);
 const query = ref("");
+// The shortcut follows the current character. A typed search stays independent.
+const search = computed({
+  get: () => query.value ?? (props.collectionNo == null ? "" : `No.${props.collectionNo}`),
+  set: value => { query.value = value; },
+});
 const sources = {
   quest: "https://forum.gamer.com.tw/C.php?bsn=23829&snA=221",
   notes: "https://note.com/4ramak1/n/nafc99a29647f#5a240a29-5c62-4465-a35f-9655828a14d9",
@@ -14,8 +20,9 @@ const entries = [
   ...notes.map(row => ({ source: "notes", ...row })),
 ];
 const normalize = text => text.normalize("NFKC").toLowerCase().replace(/\s/g, "");
-const term = computed(() => normalize(props.search ?? query.value));
+const term = computed(() => normalize(search.value));
 const results = computed(() => {
+  if (!term.value) return entries;
   if (/^no[.]\d+$/.test(term.value)) return entries.filter(row => row.number === term.value.slice(3));
   return entries.filter(row => normalize([
     row.number, row.name, row.attribute, row.stars + "星", describe(row.skill),
@@ -60,17 +67,17 @@ function describe(skill) {
 </script>
 
 <template>
-  <details class="my-3" :open="Boolean(search && results.length)">
+  <details @toggle="expanded = $event.target.open">
     <summary>
       {{ term ? "匹配资料" : "武将资料" }} · 已编号 {{ numbered }} 条 · 原文未编号 {{ results.length - numbered }} 条
     </summary>
-    <p class="form-hint">No. 为图鉴号。属性按 BGs 探索表底色推定，方括号为觉醒门槛。模板立绘、必杀及成长数值待核。</p>
-    <input v-if="search === undefined" v-model="query" type="search" class="form-control" aria-label="查询武将资料" placeholder="图鉴号、武将名或技能名">
+    <p class="form-hint">方括号内为觉醒门槛。探索表属性按底色推定。</p>
+    <input v-model="search" type="search" class="form-control" aria-label="查询武将资料" placeholder="图鉴号、武将名或技能名">
     <button v-if="collectionNo != null && quest[collectionNo]" type="button" class="btn btn-sm btn-outline-primary my-2"
-      @click="query = 'No.' + collectionNo">查看当前图鉴号 No.{{ collectionNo }}</button>
-    <div style="max-height: 22rem; overflow: auto">
+      @click="query = null">查看当前图鉴号 No.{{ collectionNo }}</button>
+    <div v-if="expanded">
       <p v-if="!results.length" class="my-2">没有匹配资料</p>
-      <article v-for="row in results" :key="row.source + row.name + row.number" class="small border-bottom py-2">
+      <article v-for="row in results" :key="row.source + row.name + row.number" class="border-bottom py-2">
         <a :href="sources[row.source]" target="_blank" rel="noopener noreferrer">
           {{ row.number ? 'No.' + row.number : '' }} {{ row.name }} · {{ row.stars }}星 · {{ row.attribute || "属性待核" }}
         </a>

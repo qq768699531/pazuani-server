@@ -1,11 +1,11 @@
 <script setup>
-import { inject, onMounted, reactive, ref } from "vue";
+import { computed, inject, onMounted, reactive, ref } from "vue";
 import { api } from "./api.js";
 import { ATTRIBUTES } from "./attributes.js";
 import CharacterBasicPanel from "./CharacterBasicPanel.vue";
 import { useDraftPrompt } from "../shared/useDraftPrompt.js";
 
-const emit = defineEmits(["cancel", "created"]);
+const emit = defineEmits(["created"]);
 const admin = inject("admin");
 const form = reactive({id: "", name: "", model_id: "", collection_no: "", attribute: 0, star_id: 0});
 const stars = ref([]), error = ref(""), busy = admin.definitionBusy;
@@ -15,8 +15,10 @@ onMounted(async () => {
   try { stars.value = (await admin.request("/admin/api/stars")).stars; }
   catch (reason) { error.value = reason.message; }
 });
+const ready = computed(() => stars.value.length > 0 && !busy.value);
+defineExpose({ready});
 async function submit() {
-  if (busy.value) return;
+  if (!ready.value) return;
   busy.value = true;
   error.value = "";
   try {
@@ -31,16 +33,14 @@ async function submit() {
 <template>
   <section aria-label="新增武将">
     <h2>新增武将</h2>
-    <form @submit.prevent="submit">
-      <fieldset :disabled="busy">
+    <form id="new-character" @submit.prevent="submit">
+      <fieldset class="detail-form" :disabled="busy">
         <label>武将 ID
           <input v-model="form.id" class="form-control" type="number" min="1" max="2147483647" required>
         </label>
         <CharacterBasicPanel creating :form="form" :attributes="ATTRIBUTES" :data="{stars, model_id: form.model_id}" />
         <p class="small text-secondary">模型需具备立绘和头像。创建后可调整初始数值和技能。</p>
         <p v-if="error" role="alert" class="alert alert-danger">{{ error }}</p>
-        <button class="btn btn-primary" :disabled="!stars.length">创建武将</button>
-        <button class="btn btn-outline-secondary ms-2" type="button" @click="admin.navigate(() => emit('cancel'))">取消</button>
       </fieldset>
     </form>
   </section>

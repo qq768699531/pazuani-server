@@ -56,11 +56,17 @@ for (const kind of ["skill", "special"]) {
     expect(wrapper.findAll("tbody tr")).toHaveLength(10);
     expect(wrapper.findAll("section")).toHaveLength(2);
     expect(wrapper.findAll(".effect-fields")).toHaveLength(1);
-    const name = () => wrapper.get("input[maxlength='100']");
+    const name = () => wrapper.get(".record-text input[maxlength='100']");
+    const detail = wrapper.get(".layout > section:last-child").element;
+    const nameField = name().element;
+    detail.scrollTop = 115;
     await name().setValue("Edited");
     if (kind === "special") {
       await wrapper.get(".effect-fields input").setValue("2");
-      expect(wrapper.get("fieldset").text()).toContain("兜割");
+      expect(wrapper.find("fieldset fieldset").exists()).toBe(false);
+      const groups = wrapper.findAll("fieldset");
+      expect(groups[0].text()).not.toContain("必杀图标");
+      expect(groups[1].text()).toContain("兜割");
     } else {
       await wrapper.get(".effect-fields select").setValue("2");
     }
@@ -72,7 +78,9 @@ for (const kind of ["skill", "special"]) {
     expect(admin.post.mock.calls[0][0]).toBe(`/admin/api/${kind}s`);
     expect(admin.post.mock.calls[1][0]).toBe("/admin/api/" + kind + "-effect");
     expect(admin.post.mock.calls[1][1]).toMatchObject({id: 1, kind, expected: "e1"});
+    expect(name().element).toBe(nameField);
     expect(name().element.value).toBe("Name 2");
+    expect(detail.scrollTop).toBe(115);
     expect(wrapper.get(".effect-fields input, .effect-fields select").element.value).toBe("1");
     await wrapper.get('[aria-label="页码"]').setValue("3");
     await wrapper.get("form.page-jump").trigger("submit");

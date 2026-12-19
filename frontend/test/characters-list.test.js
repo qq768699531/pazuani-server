@@ -5,6 +5,65 @@ import { createAdmin } from "../src/context.js";
 
 afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals(); });
 
+it("keeps the same tab and detail viewport, ignores stale loads and saves to the displayed character", async () => {
+  const admin = createAdmin(() => {});
+  const pending = [];
+  const characters = characterFixture().slice(0, 3);
+  const detail = i => ({...characters[i - 1], model_id: i, stars: [], skill_ids: {}, skill_choices: [],
+    special_types: [], special: {}, statistics: {em_hpmini: String(i)}, statistics_revision: "s" + i});
+  admin.request = vi.fn((path, options) => path.includes("?")
+    ? Promise.resolve({characters, page: 1, total: 3, page_size: 10})
+    : new Promise((resolve, reject) => pending.push({resolve, reject, signal: options.signal})));
+  admin.post = vi.fn(async () => ({values: {em_hpmini: "40"}, revision: "s4"}));
+  const wrapper = mount(Characters, {global: {provide: {admin}}});
+  await flushPromises();
+  async function choose(n) {
+    await wrapper.findAll(".atlas-choice")[n - 1].trigger("click");
+    await flushPromises();
+  }
+  await choose(1);
+  pending[0].resolve(detail(1));
+  await flushPromises();
+  await wrapper.get("#detail-tab-growth").trigger("click");
+  const viewport = wrapper.get('[aria-label="武将详情"]').element;
+  viewport.scrollTop = 77;
+  await choose(2);
+  expect(wrapper.get(".detail-form").element.disabled).toBe(true);
+  expect(wrapper.get(".atlas-actions .btn-outline-danger").element.disabled).toBe(true);
+  expect(wrapper.get("#avatar img").attributes("src")).toContain("/characters/1/");
+  await choose(3);
+  await choose(2);
+  expect(pending[1].signal.aborted).toBe(true);
+  pending[3].resolve(detail(2));
+  await flushPromises();
+  pending[1].resolve({...detail(2), name: "过期"});
+  pending[2].reject(new Error("过期错误"));
+  await flushPromises();
+  expect(wrapper.get('[aria-label="武将详情"]').element).toBe(viewport);
+  expect(viewport.scrollTop).toBe(77);
+  expect(wrapper.get(".character-identity h2").text()).toBe("武将 2");
+  expect(wrapper.get("#detail-tab-growth").attributes("aria-selected")).toBe("true");
+  expect(wrapper.get("#detail-panel-growth input").element.value).toBe("2");
+  expect(admin.status.value).toBe("");
+  await wrapper.get("#detail-panel-growth input").setValue("40");
+  await choose(1);
+  expect(pending).toHaveLength(4);
+  await wrapper.get(".atlas-actions .btn-primary").trigger("click");
+  await flushPromises();
+  expect(admin.post).toHaveBeenCalledWith("/admin/api/character-statistics", {
+    id: 2, expected: "s2", changes: {em_hpmini: "40"},
+  });
+  pending[4].reject(new Error("网络中断"));
+  await flushPromises();
+  expect(wrapper.get('[aria-label="武将详情"] [role="alert"]').text()).toContain("网络中断");
+  await wrapper.get('[aria-label="武将详情"] button').trigger("click");
+  pending[5].resolve(detail(1));
+  await flushPromises();
+  expect(wrapper.get("#detail-panel-growth input").element.value).toBe("1");
+  expect(wrapper.get("#detail-tab-growth").attributes("aria-selected")).toBe("true");
+  wrapper.unmount();
+});
+
 it("uses full rows below the header and keeps the selected character on resize", async () => {
   let resize;
   const disconnect = vi.fn();
@@ -253,16 +312,16 @@ it("creates a standalone definition from the list header and focuses its page", 
     ? {stars: [{star_id: 0, star_level: 1}]}
     : {characters: [], total: 11, page_size: 10, page: path.includes("focus=") ? 2 : 1});
   admin.post = vi.fn(async () => ({id: 99}));
-  const wrapper = mount(Characters, {global: {provide: {admin}, stubs: {CharacterEditor: true}}});
+  const wrapper = mount(Characters, {attachTo: document.body, global: {provide: {admin}, stubs: {CharacterEditor: true}}});
   await flushPromises();
-  await wrapper.get(".list-panel .btn-primary").trigger("click");
+  await wrapper.get(".atlas-actions .btn-outline-primary").trigger("click");
   await flushPromises();
   const form = wrapper.get('section[aria-label="新增武将"] form');
   const numbers = form.findAll('input[type="number"]');
   for (const [i, n] of [99, 101, 7].entries()) await numbers[i].setValue(String(n));
   await form.get("input[maxlength]").setValue("新武将");
   expect(admin.unsavedPrompt.value).toBeTruthy();
-  await form.trigger("submit");
+  await wrapper.get('.atlas-actions [form="new-character"]').trigger("click");
   await flushPromises();
   expect(admin.post).toHaveBeenCalledWith("/admin/api/character-create",
     {id: 99, collection_no: 101, model_id: 7, name: "新武将", attribute: 0, star_id: 0});

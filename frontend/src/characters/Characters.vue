@@ -1,5 +1,6 @@
 <script setup>
 import AtlasLayout from "../shared/AtlasLayout.vue";
+import AtlasSearch from "../shared/AtlasSearch.vue";
 import AtlasHeader from "../shared/AtlasHeader.vue";
 import Pagination from "../shared/Pagination.vue";
 import NewCharacter from "./NewCharacter.vue";
@@ -10,11 +11,12 @@ import CharacterCard from "./CharacterCard.vue";
 import { attributeName } from "./attributes.js";
 
 const props = defineProps({focus: Number});
-const creating = ref(false), pagination = ref(null);
+const creating = ref(false), pagination = ref(null), editor = ref(null);
 const DEFAULT_PAGE_SIZE = 10;
 const admin = inject("admin"), page = ref(1), search = ref(""), activeSearch = ref("");
 const list = ref({characters: [], total: 0, page_size: DEFAULT_PAGE_SIZE});
 const listLoading = ref(false), listError = ref("");
+const busy = computed(() => listLoading.value || admin.definitionBusy.value);
 let listRequest = 0, pendingQuery = null, failedQuery = null;
 const id = ref(null);
 
@@ -70,16 +72,10 @@ function resizePage(size, target) {
   requestedSize.value = size;
   void loadList({page: target}).catch(error => { admin.status.value = error.message; });
 }
-function submitSearch() {
+function submitSearch(term) {
   if (listLoading.value) return;
   pagination.value?.reset();
-  return admin.navigate(() => loadList({page: 1, search: search.value}));
-}
-function clearSearch() {
-  if (listLoading.value) return;
-  search.value = "";
-  pagination.value?.reset();
-  return admin.navigate(() => loadList({page: 1, search: ""}));
+  return admin.navigate(() => loadList({page: 1, search: term}));
 }
 function retryList() {
   if (listLoading.value) return;
@@ -108,16 +104,20 @@ function deleted(characterId) {
 <template>
   <AtlasLayout :page-size="pageSize" @resize-page="resizePage" label="武将图鉴" list-class="character-list-panel" :page="page" :selection="id" :busy="listLoading">
     <template #list>
-      <AtlasHeader title="武将图鉴" heading-id="character-list-title" unit="武将" :total="list.total"
-        add="新增武将" :disabled="listLoading || creating" @create="admin.navigate(() => creating = true)" />
-      <form class="input-group mb-3" role="search" @submit.prevent="submitSearch">
-        <input id="character-search" v-model="search" type="search" class="form-control" maxlength="100"
-          aria-label="查找武将" placeholder="名称、武将 ID 或图鉴号 No.5382" :disabled="listLoading">
-        <button class="btn btn-outline-primary" type="submit" :disabled="listLoading">搜索</button>
-        <button class="btn btn-outline-secondary" type="button" :disabled="listLoading || !(search || activeSearch)"
-          @click="clearSearch">清除</button>
-      </form>
-      <div v-if="listLoading" class="alert alert-info py-2 px-3 small mb-2" role="status" aria-live="polite">
+      <AtlasHeader title="武将图鉴" heading-id="character-list-title" unit="武将" :total="list.total">
+        <template v-if="creating">
+          <button class="btn btn-sm btn-primary" type="submit" form="new-character" :disabled="busy || !editor?.ready">创建武将</button>
+          <button class="btn btn-sm btn-outline-secondary" :disabled="busy" @click="admin.navigate(() => creating = false)">取消</button>
+        </template>
+        <template v-else>
+          <button class="btn btn-sm btn-primary" :disabled="busy || !admin.canSave.value" @click="admin.queue.tick()">保存</button>
+          <button class="btn btn-sm btn-outline-primary" :disabled="busy" @click="admin.navigate(() => creating = true)">新增武将</button>
+          <button class="btn btn-sm btn-outline-danger" :disabled="busy || !editor?.ready" @click="editor.deleteCharacter()">删除武将</button>
+        </template>
+      </AtlasHeader>
+      <AtlasSearch v-model="search" input-id="character-search" label="查找武将" :busy="listLoading"
+        :applied="activeSearch" placeholder="名称、武将 ID 或图鉴号 No.5382" @search="submitSearch" />
+      <div v-if="listLoading" class="visually-hidden" role="status" aria-live="polite">
         正在加载武将列表…
       </div>
       <div v-else-if="listError" class="alert alert-danger py-2 px-3 small mb-2 d-flex flex-wrap align-items-center gap-2" role="alert">
@@ -125,12 +125,12 @@ function deleted(characterId) {
         <button class="btn btn-sm btn-outline-danger" type="button" @click="retryList">重试</button>
       </div>
 
-      <div v-if="!list.characters.length && !listLoading && !listError" class="empty-state text-center border rounded-3 p-4 my-3">
+      <div v-if="!list.characters.length && !listLoading && !listError" class="empty-state text-center py-3">
         <p class="fw-semibold mb-1">{{ activeSearch ? '未找到匹配的武将' : '暂无武将定义' }}</p>
         <p class="small text-body-secondary mb-3">
           {{ activeSearch ? `没有名称、武将 ID 或图鉴号匹配“${activeSearch}”的武将。` : '当前数据库中没有可显示的武将记录。' }}
         </p>
-        <button v-if="activeSearch" class="btn btn-outline-primary btn-sm" type="button" @click="clearSearch">清除筛选</button>
+        <button v-if="activeSearch" class="btn btn-outline-primary btn-sm" type="button" @click="search = ''; submitSearch('')">清除筛选</button>
       </div>
 
       <div v-else class="atlas-list">
@@ -147,8 +147,8 @@ function deleted(characterId) {
       <Pagination v-if="list.total" ref="pagination" prefix="character" label="武将" :page="page"
         :pages="totalPages" :busy="listLoading" :load="number => loadList({page: number})" />
     </template>
-    <NewCharacter v-if="creating" @cancel="creating = false" @created="created" />
-    <CharacterEditor v-else-if="id !== null" :key="id" :id="id" @saved="saved" @deleted="deleted" />
+    <NewCharacter v-if="creating" ref="editor" @created="created" />
+    <CharacterEditor v-else-if="id !== null" ref="editor" :id="id" @saved="saved" @deleted="deleted" />
     <section v-else aria-label="武将详情"><p class="text-body-secondary text-center py-5">请选择左侧武将</p></section>
   </AtlasLayout>
 </template>

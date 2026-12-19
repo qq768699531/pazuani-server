@@ -4,12 +4,12 @@ import { inject, reactive, watch } from "vue";
 const props = defineProps({record: {type: Object, required: true}, disabled: Boolean});
 const emit = defineEmits(["saved"]);
 const admin = inject("admin");
-const form = reactive({name: props.record.name, description: props.record.description});
-let base = {...form};
+const form = reactive({});
+let base;
 watch(() => props.record, record => {
   Object.assign(form, {name: record.name, description: record.description});
   base = {...form};
-});
+}, {immediate: true});
 function setLevel(input) {
   if (!input.reportValidity()) return;
   const baseName = form.name.replace(/\s*LV\s*[0-9]+$/i, "").trimEnd();

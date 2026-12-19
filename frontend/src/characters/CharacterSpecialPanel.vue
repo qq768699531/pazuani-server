@@ -1,6 +1,6 @@
 <script setup>
-import { api } from "./api.js";
-import PreviewImage from "./PreviewImage.vue";
+import { specialIcon } from "../shared/resources.js";
+import PreviewImage from "../shared/PreviewImage.vue";
 
 defineProps({
   form: { type: Object, required: true },
@@ -13,9 +13,10 @@ const emit = defineEmits(["stage"]);
   <fieldset class="choice-group">
     <legend>必杀类型</legend>
     <div class="special-type-grid">
-      <label v-for="index in data.special_types" :key="index" class="special-choice">
+      <label v-for="index in data.special_types" :key="index" class="special-choice"
+        :id="form.em_geo === index + 1 ? 'special-icon' : undefined">
         <input v-model="form.em_geo" type="radio" class="visually-hidden" name="special" :value="index + 1" @change="emit('stage')">
-        <PreviewImage :src="`${api.specialTypes}/${index}/icon?attribute=${form.attribute}`" :alt="`类型 ${index} 图标`" compact />
+        <PreviewImage :src="specialIcon(index, form.attribute)" :alt="`类型 ${index} 图标`" compact />
         <span>{{ data.special_rules?.[index]?.name || `类型 ${index}` }}</span>
       </label>
     </div>
@@ -27,20 +28,20 @@ const emit = defineEmits(["stage"]);
 
   <fieldset class="choice-group">
     <legend>必杀参数与加护</legend>
-    <div class="row g-3">
-      <label class="col-12 col-md-6">必杀属性参数
+    <div class="character-fields parameter-fields">
+      <label>必杀属性参数
         <input v-model="form.em_spattribute" class="form-control" type="number" min="-2147483648" max="2147483647" required @input="emit('stage')">
       </label>
-      <label class="col-12 col-md-6">必杀图标参数
+      <label>必杀图标参数
         <input v-model="form.em_spaticonid" class="form-control" type="number" min="-2147483648" max="2147483647" required @input="emit('stage')">
       </label>
-      <label class="col-12 col-md-6">必杀特效参数
+      <label>必杀特效参数
         <input v-model="form.em_spateffectid" class="form-control" type="number" min="-2147483648" max="2147483647" required @input="emit('stage')">
       </label>
-      <label class="col-12 col-md-6">加护槽上限
+      <label>加护槽上限
         <input v-model="form.grace_max" class="form-control" type="number" min="0" max="2147483647" placeholder="未配置" @input="emit('stage')">
       </label>
     </div>
-    <p class="form-hint mb-0">测试兼容配置。加护槽留空或填 0 均不开放，正数为上限。</p>
+    <p class="form-hint mb-0">加护槽留空或填 0 时不开放。</p>
   </fieldset>
 </template>

@@ -8,7 +8,9 @@ function reveal() {
   const active = list.querySelector('[aria-pressed="true"], [aria-selected="true"], .table-active');
   if (!active) { list.scrollTop = 0; return; }
   const bounds = list.getBoundingClientRect(), row = active.getBoundingClientRect();
-  if (row.bottom > bounds.bottom || row.top < bounds.top + (list.querySelector("thead")?.offsetHeight || 0))
+  // Keep the viewport still when selecting a partially visible row.
+  if (!bounds.height) return;
+  if (row.top >= bounds.bottom || row.bottom <= bounds.top + (list.querySelector("thead")?.offsetHeight || 0))
     list.scrollTop += row.top - bounds.top - (bounds.height - row.height) / 2;
 }
 const emit = defineEmits(["resizePage"]);

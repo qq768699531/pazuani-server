@@ -11,6 +11,7 @@ it("uses one settings fieldset and disables it while loading plans", async () =>
   const wrapper = mount(PoolEditor, {global: {provide: {admin}}});
   await flushPromises();
   expect(wrapper.text()).not.toContain("重新读取");
+  expect(wrapper.text()).not.toContain("客户端类型与测试兼容说明");
   expect(wrapper.findAll("fieldset")).toHaveLength(1);
   expect(wrapper.get("fieldset").element.disabled).toBe(true);
   finish({pools: [], revision: 0, active: null, characters: []});
@@ -81,7 +82,7 @@ it("removes the correct member on page two and returns to the last remaining pag
   const wrapper = mount(PoolEditor, {global: {provide: {admin}, stubs: {GachaConfig: true}}});
   await flushPromises();
   await wrapper.get("#friend-members-page-input").setValue("2");
-  await wrapper.get(".page-jump").trigger("submit");
+  await wrapper.get('[aria-label="方案成员列表分页"] form.page-jump').trigger("submit");
   await flushPromises();
   expect(wrapper.get("tbody tr").text()).toContain("#51");
   await wrapper.get("tbody button").trigger("click");

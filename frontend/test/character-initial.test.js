@@ -38,7 +38,8 @@ it("retains failed initial-value edits and retries without losing newer input", 
     .mockResolvedValueOnce({values: {...values, hp_up: "3"}, revision: "last"});
   const wrapper = mount(CharacterInitialValues, {props: {id: 1, values, revision: "old", awakeModelId: 0},
     global: {provide: {admin}}});
-  const input = wrapper.findAll("input").at(1);
+  await wrapper.setProps({activeTab: "awakening"});
+  const input = wrapper.get("#detail-panel-awakening input");
   await input.setValue("2");
   await vi.advanceTimersByTimeAsync(5000);
   expect(admin.status.value).toContain("conflict");
