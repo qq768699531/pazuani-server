@@ -331,7 +331,7 @@ def _project_character(character, char_id, serial_no, catalog, selected, table_i
                 projected = copy.deepcopy(character)
                 projected["uid"] = source["model_id"]
                 for key in source:
-                    if key in ("em_spat", *character_definitions.SKILLS) or key not in projected["param"]:
+                    if key in ("cost", "em_spat", *character_definitions.SKILLS) or key not in projected["param"]:
                         projected["param"][key] = copy.deepcopy(source[key])
                 if not _clone_issues(projected):
                     return projected

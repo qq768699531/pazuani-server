@@ -2,6 +2,8 @@
 
 独立游戏服务，提供新闻、资源及游戏客户端接口。
 
+武将编队 Cost 由客户端 `UICommonCharaList.CharaDataChara.GetCost()` 的重写方法（RVA `0x753F68`）读取 `CharacterParamResponse.cost`（偏移 `0x2C`）。原版定价表尚未确认。测试兼容规则将 v7 定义库中的 `cost = 100` 视为占位值，按 `star_level × 4` 返回独立的 `param.cost`，五名五星武将合计 100。其余配置值直接使用。默认星级 ID 0 对应一星，Cost 为 4。该规则不改变 `rarity_id`、觉醒费用 `awake_param.cost` 或历史库存记录。
+
 首次检出和每次更新后，先在 `frontend` 目录依次运行 `npm ci` 和 `npm run build`，再部署。Git 不包含生成的 `backend\admin\dist`。运行时看门狗会监听 `backend` 与 `frontend` 源码/配置，前端变化会自动在 `frontend` 执行 `npm run build` 并重启同一服务，详见[服务操作说明](backend/SERVER.md)。
 
 Windows 启动、依赖与运行配置见 [服务操作说明](backend/SERVER.md)；服务接口和客户端职责见 [架构说明](docs/ARCHITECTURE.md)。服务运行数据、密钥和可选资源不包含在仓库中。

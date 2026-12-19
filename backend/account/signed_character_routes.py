@@ -66,7 +66,8 @@ def dispatch(self, payload):
         mode = {service.CHARACTER_SYNTHESIS_PATH: "level",
                 service.CHARACTER_AWAKE_SYNTHESIS_PATH: "awake",
                 service.CHARACTER_GRACE_SYNTHESIS_PATH: "grace"}[self.path]
-        data = character_synthesis.synthesize(self.server.db, user_id, target, materials, mode)
+        data = character_synthesis.synthesize(
+            self.server.db, user_id, target, materials, mode, catalog=getattr(self.server, "character_catalog", None))
     elif self.path in (service.CHARACTER_STATUS_PATH, service.CHARACTER_DESCRIPTION_PATH):
         user_id = service.parse_user_id(payload)
         character_id = database.player.supported_character(self.server.db, user_id)

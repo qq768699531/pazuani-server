@@ -137,6 +137,11 @@ def parse(rows, parameters, skills, effects, stars, collections, indexes=None):
                 raise ValueError(f"invalid special override: character_id={row['id']}")
             param["em_spat"] = {**param["em_spat"], **override}
         param = _parameters(param)
+        # 测试兼容：v7 的统一占位值按星级换算，五名五星武将恰好用满初始 100 点。
+        if param["cost"] == 100:
+            param["cost"] = 4 * star["star_level"]
+        if not _integer(param["cost"]):
+            raise ValueError("invalid character team cost")
         if (param["em_id"] != row["id"] or param["model_id"] != row["model_id"]
                 or param["rarity_id"] != row["star_id"] or param["em_name"] != row["name"]):
             raise ValueError("conflicting character definition")

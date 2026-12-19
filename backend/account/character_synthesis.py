@@ -113,7 +113,7 @@ def level_data(catalog, path=None):
     }
 
 
-def synthesize(path, user_id, target_id, material_ids, mode):
+def synthesize(path, user_id, target_id, material_ids, mode, *, catalog=None):
     if mode not in ("level", "awake", "grace"):
         raise ValueError("invalid synthesis mode")
     with database.character.character_inventory_transaction(path, write=True) as transaction:
@@ -196,6 +196,8 @@ def synthesize(path, user_id, target_id, material_ids, mode):
             raise ValueError("insufficient synthesis money")
         encoded = character_inventory._encode_character(updated)
         response_character = character_inventory.project_grace_capability(updated, capability)
+        if catalog is not None:
+            response_character["param"]["cost"] = catalog[target["char_id"]]["param"]["cost"]
         transaction.update_wallet_balance(user_id, wallet[0] - cost, wallet[1])
         transaction.synthesis_update_character(user_id, *target_id, encoded)
         for identity in material_ids:

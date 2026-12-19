@@ -61,6 +61,13 @@ class SynthesisTests(unittest.TestCase):
             transaction.commit()
         self.catalog[1]["param"]["rarity_id"] = star_id
 
+    def test_synthesis_returns_current_team_cost_without_changing_awakening_fee(self):
+        self.catalog[1]["param"]["cost"] = 17
+        result = character_synthesis.synthesize(
+            self.path, "one", (1, 0), [(1, 1)], "awake", catalog=self.catalog)
+        self.assertEqual(result["new_param"]["param"]["cost"], 17)
+        self.assertEqual(result["new_ryo"], 99900)
+
     def test_level_awakening_and_persistence(self):
         result = character_synthesis.synthesize(self.path, "one", (1, 0), [(1, 1)], "level")
         self.assertEqual((result["new_param"]["lv"], result["new_param"]["exp"], result["new_ryo"]),
