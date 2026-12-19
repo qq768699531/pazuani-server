@@ -151,12 +151,15 @@ class SimulationTests(unittest.TestCase):
         self.assertEqual(self.catalog[2968]["param"]["model_id"], 2968)
 
     def test_draw_store_retrieve_protect_and_sell(self):
-        def collected():
-            return {e["param"]["em_id"] for e in self.post("request_dukan")["chara_array"] if e["got_flag"]}
-        self.assertEqual(collected(), {41})
+        def check_collection(owned, discovered):
+            entries = self.post("request_dukan")["chara_array"]
+            self.assertEqual({e["param"]["em_id"] for e in entries if e["got_flag"]}, owned)
+            self.assertEqual({e["param"]["em_id"] for e in entries if e["find_flag"]}, discovered)
+
+        check_collection({41}, {41})
         self.catalog[73]["param"]["em_name"] = "武将73"
         self.assertEqual(self.post("request_chara_description", em_id=73)["name"], "武将73")
-        self.assertEqual(collected(), {41})
+        check_collection({41}, {41})
         with mock.patch.object(gacha.random, "sample", return_value=[41, 89, 73]):
             result = self.post("request_campaign_gacha", gacha_id=1, local_request_id="campaign")
         self.assertEqual(result["first_flag"], [1])
@@ -167,10 +170,11 @@ class SimulationTests(unittest.TestCase):
         self.post("request_send_chara_storage_room", chara_list=rows)
         stored = self.post("request_mypage_chara_storage_room_chara")["stockCharaList"]
         self.assertFalse(stored[0]["new_flag"])
-        self.assertEqual(collected(), {41, 73})
+        check_collection({41, 73}, {41, 73})
         self.assertEqual(character_inventory.count(self.db, "1")["num"], 1)
         self.post("request_stock_sell", chara_list=rows, expected=400)
         self.post("request_return_chara_wating_room", chara_list=rows)
+        check_collection({41, 73}, {41, 73})
         self.post("request_update_favorites_user_stock", chara_list=json.dumps([{**unit, "favorites": 1}]),
                   isStorageRoom=False)
         self.post("request_stock_sell", chara_list=rows, expected=400)
@@ -181,7 +185,7 @@ class SimulationTests(unittest.TestCase):
                   expected=400)
         self.assertEqual(wallet.balance(self.db, "1"), before)
         sale = self.post("request_stock_sell", chara_list=rows)
-        self.assertEqual(collected(), {41, 73})
+        check_collection({41}, {41, 73})
         self.assertEqual(sale["new_ryo"], before["money"] + sale["ryo"])
         self.assertEqual(character_inventory.count(self.db, "1")["num"], 1)
         self.post("request_stock_sell", chara_list=rows, expected=400)
@@ -190,6 +194,7 @@ class SimulationTests(unittest.TestCase):
             draw = self.post("request_friend_gacha", gacha_id=1, num=10, app_time=-1, use_item=0)
         self.assertEqual([unit["serial_no"] for unit in draw["chara_array"]], list(range(1, 11)))
         self.assertEqual(draw["first_flag"], [0] * 10)
+        check_collection({41, 73}, {41, 73})
         self.post("request_stock_sell", chara_list=rows, expected=400)
         self.assertEqual(character_inventory.count(self.db, "1")["num"], 11)
 

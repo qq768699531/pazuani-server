@@ -109,9 +109,11 @@ SELECT user_id, char_id, MAX(serial_no) FROM character_instances GROUP BY user_i
 ON CONFLICT(user_id, char_id) DO UPDATE SET last_serial = excluded.last_serial
 WHERE excluded.last_serial > draw_serials.last_serial
 
--- name: acquired_characters
-SELECT char_id FROM draw_serials WHERE user_id = ?1
-UNION SELECT char_id FROM character_instances WHERE user_id = ?1
+-- name: collection_owned
+SELECT DISTINCT char_id FROM character_instances WHERE user_id = ?
+
+-- name: collection_history
+SELECT char_id FROM draw_serials WHERE user_id = ?
 
 -- name: gachatransaction_record_draw_01
 INSERT INTO gacha_draws (user_id, request_id, count) VALUES (?, ?, ?)

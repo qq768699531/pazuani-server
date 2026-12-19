@@ -4,9 +4,13 @@ import copy
 
 
 def from_stock(stock, catalog=None, resource_paths=(), *, show_all=False, acquired=()):
+    owned = {character["char_id"] for character in stock["stock_array"]}
+    return from_ids(owned, acquired, catalog, show_all=show_all)
+
+
+def from_ids(owned, acquired, catalog, *, show_all=False):
     if catalog is None:
         raise LookupError("character catalog unavailable")
-    owned = {character["char_id"] for character in stock["stock_array"]}
     if owned - catalog.keys():
         raise LookupError("owned character definition unavailable")
     # Current ownership and historical discovery are separate protocol states.

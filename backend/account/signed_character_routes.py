@@ -144,15 +144,15 @@ def dispatch(self, payload):
         if not self.server.character_inventory_enabled:
             self.respond(503, {"error": "character inventory test not enabled"})
             return RESPONDED
-        stock = character_inventory.stock(self.server.db, user_id, self.server.character_catalog)
-        if stock is None:
+        state = database.character.collection_state(self.server.db, user_id)
+        if state is None:
             self.error_reason = "character_stock_returned_none"
             self.respond(409, {"error": "save unavailable"})
             return RESPONDED
         full_collection = user_id == getattr(self.server, "collection_override_user", None)
-        data = character_collection.from_stock(
-            stock, self.server.character_catalog, show_all=full_collection,
-            acquired=database.character.acquired_characters(self.server.db, user_id))
+        owned, history = state
+        data = character_collection.from_ids(
+            owned, history, self.server.character_catalog, show_all=full_collection)
     elif self.path in (service.GACHA_PARAM_PATH, service.FRIEND_GACHA_PATH):
         user_id = service.parse_user_id(payload)
         character_id = database.player.supported_character(self.server.db, user_id)

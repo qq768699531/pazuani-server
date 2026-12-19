@@ -493,11 +493,13 @@ class AdminHttpTests(unittest.TestCase):
         def post(path, payload):
             return self.request("POST", path, json.dumps(payload).encode(), origin=origin)[0]
         detail = json.loads(self.request("GET", "/admin/api/characters/1")[1])
-        self.assertEqual(post("/admin/api/stars", {"star_id": 7, "star_level": 3, "expected": None}), 200)
+        new_star = {"star_id": 99999, "star_level": 3, "expected": None}
+        self.assertEqual(post("/admin/api/stars", new_star), 200)
+        self.assertEqual(post("/admin/api/stars", {**new_star, "star_level": 4}), 400)
         self.assertEqual(post("/admin/api/characters", {"changes": [
-            {"id": 1, "rarity": 7, "expected": detail["revision"]}]}), 400)
+            {"id": 1, "rarity": new_star["star_id"], "expected": detail["revision"]}]}), 400)
         self.assertEqual(post("/admin/api/characters", {"changes": [
-            {"id": 1, "star_id": 7, "expected": detail["revision"]}]}), 200)
+            {"id": 1, "star_id": new_star["star_id"], "expected": detail["revision"]}]}), 200)
         self.assertEqual(self.server.character_catalog[1]["star_level"], 3)
         self.assertEqual(post("/admin/api/characters", {"changes": [
             {"id": 1, "name": "stale", "expected": detail["revision"]}]}), 400)

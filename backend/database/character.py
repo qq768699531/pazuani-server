@@ -12,9 +12,13 @@ def initialize_character_inventory(path):
         connection.execute(_sql("initialize_character_settings"))
         connection.commit()
 
-def acquired_characters(path, user_id):
-    with connect(path) as connection:
-        return {row[0] for row in connection.execute(_sql("acquired_characters"), (user_id,))}
+
+def collection_state(path, user_id):
+    # Stored units remain owned. Read both sets from one snapshot without loading unit data.
+    with character_inventory_transaction(path, snapshot=True) as tx:
+        if not tx.save_exists(user_id):
+            return None
+        return tx.collection_ids(user_id)
 
 
 def read_character_settings(path, user_id, character_id, serial_no):
@@ -113,6 +117,11 @@ class CharacterInventoryTransaction(InventoryTransaction, RecoveryTransaction):
             )
         self._connection.execute(_sql("characterinventorytransaction_initialize_starter_formation_04"), (user_id,))
         self._connection.execute(_sql("characterinventorytransaction_initialize_starter_formation_05"), (user_id,))
+
+    def collection_ids(self, user_id):
+        owned = {row[0] for row in self._connection.execute(_sql("collection_owned"), (user_id,))}
+        history = {row[0] for row in self._connection.execute(_sql("collection_history"), (user_id,))}
+        return owned, history
 
     def character_stock(self, user_id, *, stored=False):
         rows = self._connection.execute(
