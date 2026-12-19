@@ -28,7 +28,7 @@ class GroupTests(unittest.TestCase):
                 db.execute("UPDATE character_parameters SET cost=45 WHERE id=5392")
                 db.commit()
             preview = groups.restore(paths)
-            self.assertNotIn(5392, preview)
+            self.assertIn(5392, preview)
             self.assertEqual(groups.restore(paths, True), preview)
             self.assertEqual(groups.restore(paths), [])
             with core.connect(paths) as db:
@@ -42,7 +42,7 @@ class GroupTests(unittest.TestCase):
                     self.assertEqual(catalog[model][0], int(number))
                 self.assertEqual(catalog[7161][1], "識者・シャクシャイン")
                 self.assertEqual(catalog[7106][4], 99)
-                self.assertEqual(catalog[5392][3], 45)
+                self.assertEqual(catalog[5392][3], 45)  # No reported cost.
                 def panel(model):
                     return tuple(db.execute("""SELECT c.star_id,p.em_hpmax,p.em_atmax,p.em_remax,
                         s.name,a.name,b.name FROM characters c JOIN character_parameters p ON c.id=p.id
@@ -78,7 +78,6 @@ class GroupTests(unittest.TestCase):
                     JOIN specials s ON s.id=p.special_id WHERE c.collection_no=4625""").fetchone()
                 self.assertEqual(tuple(reward), (24, 2781, 3002, 291, "地獄激"))
                 for model, row in data["models"].items():
-                    if model != "5392":
-                        self.assertEqual(catalog[int(model)][1:3], (row["name"], row.get("stars", 0)))
-                        if "estimatedCost" in row:
-                            self.assertEqual(catalog[int(model)][3], row["estimatedCost"])
+                    self.assertEqual(catalog[int(model)][1:3], (row["name"], row.get("stars", 0)))
+                    if "estimatedCost" in row:
+                        self.assertEqual(catalog[int(model)][3], row["estimatedCost"])

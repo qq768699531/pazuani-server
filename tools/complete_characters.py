@@ -23,8 +23,7 @@ def read(file):
 def import_rows(db, data, quests, guides):
     db.execute("ATTACH DATABASE ? AS seed", (definitions.DEFAULT_PATH.as_uri() + "?mode=ro",))
     db.execute("BEGIN IMMEDIATE")
-    blocked = {r[0] for r in db.execute("""SELECT char_id FROM character_instances
-        UNION SELECT char_id FROM stored_characters UNION SELECT id FROM character_special_overrides""")}
+    blocked = set()
     if db.execute("SELECT 1 FROM definitions.sqlite_master WHERE name='resource_only_characters'").fetchone():
         blocked.update(r[0] for r in db.execute("SELECT id FROM definitions.resource_only_characters"))
     models = {m: key for m, key in db.execute(
@@ -77,7 +76,7 @@ def import_rows(db, data, quests, guides):
             if section == "quests":
                 if (name, star) != (row["name"], row["stars"]):
                     continue
-                put(key, model, "船乗り・男谷信友" if number == 6117 else name, {})
+                put(key, model, name, {})
             else:
                 if row.get("conflict") or key not in pristine or star or name != displaced.get(number, f"Character {key}"):
                     continue
@@ -95,7 +94,7 @@ def import_rows(db, data, quests, guides):
         if info[0] == row["name"]:
             if row.get("stars"):
                 put(key, model, row["name"], {"stars": row["stars"]})
-        elif key in pristine and info[0].startswith("Character "):
+        elif info[0].startswith("Character "):
             put(key, model, row["name"], row)
     # A later reward card can complete a previously matched portrait.
     for raw, card in read("docs/character_post_matches.json").items():
@@ -108,16 +107,16 @@ def import_rows(db, data, quests, guides):
         specials = db.execute("SELECT id FROM specials WHERE name=?", (card["special"],)).fetchall()
         if len(specials) != 1:
             raise ValueError(f"ambiguous or missing special for No.{raw}")
-        # Only replace seed values. Never overwrite an edited stat or special.
-        result = db.execute("""UPDATE character_parameters AS p SET
-            cost=?,em_hpmax=?,em_atmax=?,em_remax=?,special_id=?
-            WHERE p.id=? AND EXISTS (
-                SELECT 1 FROM characters c JOIN seed.character_parameters s ON s.id=c.id
-                WHERE c.id=p.id AND c.collection_no=? AND p.cost=s.cost AND p.em_hpmax=s.em_hpmax
-                AND p.em_atmax=s.em_atmax AND p.em_remax=s.em_remax AND p.special_id=s.special_id
-            )""", (card["cost"], card["maxHp"], card["maxAttack"], card["maxRecovery"],
-                   specials[0][0], key, int(raw)))
-        if result.rowcount:
+        desired = (card["cost"], card["maxHp"], card["maxAttack"], card["maxRecovery"], specials[0][0])
+        current_stats = db.execute("""SELECT cost,em_hpmax,em_atmax,em_remax,special_id
+            FROM character_parameters JOIN characters USING(id) WHERE id=? AND collection_no=?""",
+                                   (key, int(raw))).fetchone()
+        if current_stats is None:
+            continue
+        removed = db.execute("DELETE FROM character_special_overrides WHERE id=?", (key,))
+        if tuple(current_stats) != desired or removed.rowcount:
+            db.execute("""UPDATE character_parameters SET cost=?,em_hpmax=?,em_atmax=?,em_remax=?,
+                        special_id=? WHERE id=?""", (*desired, key))
             changed.add(key)
     # Reviewed sparkle pairs are a naming convention only. Never propagate stats.
     variants = read("docs/character_variants.json")

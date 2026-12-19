@@ -43,7 +43,7 @@ function stage() {
 <template>
   <fieldset class="choice-group">
     <legend>成长数值</legend>
-    <p class="form-hint">已有玩家持有时，等级上限不可改。成长率效果待核实。</p>
+    <p class="form-hint">修改等级上限不会重算已有实例的等级和经验。成长率效果待核实。</p>
     <p class="form-hint">测试兼容规则保留技能 1，另启用达到门槛的最高一槽。三个等级按升序填写，未用的后续槽填 1000，全部填 0 关闭觉醒技能。</p>
     <div class="row g-3">
       <label v-for="[key, label] in fields" :key="key" class="col-12 col-sm-6 col-xl-4">{{ label }}

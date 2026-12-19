@@ -54,10 +54,12 @@ def reconcile(db, panels, previous, models, blocked, pristine):
             default = seed[column]
             prior = old.get(field, old.get("estimatedCost", default) if field == "cost" else default)
             desired = panel.get(field, default)
-            if current[column] != desired and current[column] in (default, prior):
+            if current[column] != desired and (field in panel or current[column] in (default, prior)):
                 updates[column] = desired
-        if "special" in panel and current["special_id"] == seed["special_id"]:
+        if "special" in panel:
             special = specials.get(panel["special"])
+            if special and db.execute("DELETE FROM character_special_overrides WHERE id=?", (key,)).rowcount:
+                changed.add(key)
             if special and special != current["special_id"]:
                 updates["special_id"] = special
         if not fresh:

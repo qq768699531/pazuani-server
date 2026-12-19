@@ -342,8 +342,6 @@ def update_character_statistics(path, identifier, changes, expected):
                 maximum = values["em_maxlv"]
                 if not 1 <= maximum <= 10000:
                     raise ValueError("character level cap must be between 1 and 10000")
-                if db.execute(_STATEMENTS["grace_capability_conflict"], (identifier,)).fetchone():
-                    raise ValueError("character level cap cannot be changed while instances are owned")
                 progression = numeric_rules.load_character_progression(db)
                 initial = character_definitions.values(db)
                 if maximum < max(progression["initial_level"], initial["initial_level"]):

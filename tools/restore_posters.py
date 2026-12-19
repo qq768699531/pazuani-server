@@ -52,13 +52,11 @@ def skill_slots(db, rows):
 def import_rows(db, models, guides):
     db.execute("ATTACH DATABASE ? AS seed", (definitions.DEFAULT_PATH.as_uri() + "?mode=ro",))
     db.execute("BEGIN IMMEDIATE")
-    blocked = {r[0] for r in db.execute("""SELECT char_id FROM character_instances
-        UNION SELECT char_id FROM stored_characters UNION SELECT id FROM character_special_overrides""")}
+    blocked = set()
     if db.execute("SELECT 1 FROM definitions.sqlite_master WHERE name='resource_only_characters'").fetchone():
         blocked.update(r[0] for r in db.execute("SELECT id FROM definitions.resource_only_characters"))
     eligible = {r[0] for r in db.execute("""SELECT c.id FROM
-        (SELECT * FROM characters INTERSECT SELECT * FROM seed.characters) c JOIN
-        (SELECT * FROM character_parameters INTERSECT SELECT * FROM seed.character_parameters) p ON c.id=p.id
+        characters c JOIN character_parameters p ON c.id=p.id AND c.model_id=p.model_id
         WHERE c.collection_visible=1 AND c.name='Character '||c.model_id AND c.star_id=0""")} - blocked
     unique = {m: key for m, key in db.execute(
         "SELECT model_id,min(id) FROM characters GROUP BY model_id HAVING count(*)=1")}
@@ -82,11 +80,6 @@ def import_rows(db, models, guides):
                 continue
             if "questNo" in row:
                 if key not in eligible or title != name or rarity != star or other != old:
-                    continue
-                if not db.execute("""SELECT 1 FROM character_parameters p JOIN seed.character_parameters s
-                    ON p.id=s.id WHERE p.id=? AND p.cost=s.cost AND p.em_hpmax=s.em_hpmax
-                    AND p.em_atmax=s.em_atmax AND p.em_remax=s.em_remax AND p.special_id=s.special_id""",
-                                  (other,)).fetchone():
                     continue
             else:
                 guide = guides[str(number)]
@@ -123,6 +116,8 @@ def import_rows(db, models, guides):
         attr = puzzle_rules.ATTRIBUTES.index(row["attribute"]) if "attribute" in row else None
         specials = db.execute("SELECT id FROM specials WHERE name=?", (row.get("special"),)).fetchall()
         special = specials[0][0] if len(specials) == 1 else None
+        if special is not None:
+            db.execute("DELETE FROM character_special_overrides WHERE id=?", (key,))
         db.execute("UPDATE characters SET name=?,star_id=? WHERE id=?", (name, star, key))
         db.execute("""UPDATE character_parameters SET em_name=?,star_id=?,em_attribute=coalesce(?,em_attribute),
             cost=coalesce(?,cost),em_hpmax=coalesce(?,em_hpmax),em_atmax=coalesce(?,em_atmax),

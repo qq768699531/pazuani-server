@@ -1,4 +1,4 @@
-"""Apply researched records only to untouched v7 definitions."""
+"""Apply researched records to matching v7 definitions regardless of ownership."""
 import argparse
 from contextlib import closing
 import json
@@ -297,22 +297,14 @@ def apply_artwork(db, eligible, approved, quest):
                 continue
             if not db.execute("""SELECT 1 FROM characters c JOIN character_parameters p ON p.id=c.id
                     JOIN seed.characters s ON s.id=c.id AND s.model_id=c.model_id
-                    WHERE c.id=? AND c.star_id=? AND p.em_attribute=? AND c.collection_visible=1
-                    AND NOT EXISTS (SELECT 1 FROM character_instances WHERE char_id=c.id)
-                    AND NOT EXISTS (SELECT 1 FROM stored_characters WHERE char_id=c.id)
-                    AND NOT EXISTS (SELECT 1 FROM character_special_overrides WHERE id=c.id)""",
+                    WHERE c.id=? AND c.star_id=? AND p.em_attribute=? AND c.collection_visible=1""",
                               (target, quest[str(entry["collectionNo"])]["stars"], attr)).fetchone():
                 continue
             if "cost" in entry:
-                # Fill only seed values, never overwrite custom statistics.
-                stats = db.execute("""SELECT p.cost, p.em_hpmax, p.em_atmax, p.em_remax, p.special_id,
-                                             s.cost, s.em_hpmax, s.em_atmax, s.em_remax, s.special_id
-                                      FROM character_parameters p JOIN seed.character_parameters s ON s.id=p.id
-                                      WHERE p.id=?""", (target,)).fetchone()
-                if stats[:5] != stats[5:]:
-                    continue
                 special = db.execute("SELECT id FROM specials WHERE name=?", (entry["special"],)).fetchall()
                 special_id = special[0][0] if len(special) == 1 else None
+                if special_id is not None:
+                    db.execute("DELETE FROM character_special_overrides WHERE id=?", (target,))
                 db.execute("""UPDATE character_parameters SET cost=?, em_hpmax=?, em_atmax=?, em_remax=?,
                               special_id=coalesce(?,special_id) WHERE id=?""",
                            (entry["cost"], entry["maxHp"], entry["maxAttack"], entry["maxRecovery"],
@@ -330,28 +322,6 @@ def apply_artwork(db, eligible, approved, quest):
     return changed
 
 
-def supplement_stars(db, rows):
-    """Older imports of the two 高坂昌信＋ stages had names but no confirmed tier."""
-    changed = []
-    for key, row in rows.items():
-        if not row.get("starSupplement"):
-            continue
-        model = int(key)
-        found = db.execute("""
-            SELECT c.id FROM characters c JOIN character_parameters p ON p.id=c.id
-            WHERE c.id=? AND c.model_id=c.id AND p.model_id=c.model_id AND c.collection_visible=1
-              AND c.name=? AND p.em_name=c.name AND c.star_id=0 AND p.star_id=0
-              AND NOT EXISTS (SELECT 1 FROM character_instances WHERE char_id=c.id)
-              AND NOT EXISTS (SELECT 1 FROM stored_characters WHERE char_id=c.id)
-              AND NOT EXISTS (SELECT 1 FROM character_special_overrides WHERE id=c.id)
-        """, (model, row["name"])).fetchone()
-        if found:
-            db.execute("UPDATE characters SET star_id=? WHERE id=?", (row["stars"], model))
-            db.execute("UPDATE character_parameters SET star_id=? WHERE id=?", (row["stars"], model))
-            changed.append(model)
-    return changed
-
-
 def restore(paths, *, commit=False, rates_only=False, correct_rates=False, types_only=False, artwork=False):
     source = ROOT / "frontend/src/characters/famitsu.json"
     rows = json.loads(source.read_text(encoding="utf-8"))
@@ -364,15 +334,13 @@ def restore(paths, *, commit=False, rates_only=False, correct_rates=False, types
     with core.connect(paths) as db:
         db.execute("ATTACH DATABASE ? AS seed", (definitions.DEFAULT_PATH.as_uri() + "?mode=ro",))
         db.execute("BEGIN IMMEDIATE")
-        # Compare both tables to the shipped seed so edits, copies and reruns are skipped.
+        # Match original identities even after edits or reviewed artwork exchanges.
         eligible = list(db.execute("""
-            SELECT c.model_id, c.id, c.collection_no FROM
-              (SELECT * FROM characters INTERSECT SELECT * FROM seed.characters) c
-              JOIN (SELECT * FROM character_parameters INTERSECT SELECT * FROM seed.character_parameters) p
-                ON p.id=c.id
-            WHERE NOT EXISTS (SELECT 1 FROM character_instances WHERE char_id=c.id)
-              AND NOT EXISTS (SELECT 1 FROM stored_characters WHERE char_id=c.id)
-              AND NOT EXISTS (SELECT 1 FROM character_special_overrides WHERE id=c.id)
+            SELECT c.model_id, c.id, c.collection_no FROM characters c
+            JOIN seed.characters s ON s.id=c.id
+            JOIN character_parameters p ON p.id=c.id AND p.model_id=c.model_id
+            WHERE c.collection_visible=1
+            ORDER BY c.id
         """))
         if artwork:
             approved = json.loads((ROOT / "docs/character_atlas.json").read_text(encoding="utf-8"))
@@ -384,7 +352,11 @@ def restore(paths, *, commit=False, rates_only=False, correct_rates=False, types
             else:
                 db.rollback()
             return changed
-        candidates = {model: identifier for model, identifier, _ in eligible}
+        candidates = {}
+        for model, identifier, _ in eligible:
+            if model in candidates:
+                raise ValueError(f"ambiguous model {model}")
+            candidates[model] = identifier
         # Quest No. is the collection number. Keep the independent artwork and character IDs.
         for model, _, number in eligible:
             if str(number) in quest:
@@ -404,18 +376,25 @@ def restore(paths, *, commit=False, rates_only=False, correct_rates=False, types
                 db.commit()
             return changed
         pending = [row for key, row in rows.items() if int(key) in candidates]
-        changed.extend(supplement_stars(db, rows))
-        if not pending and not changed:
+        if not pending:
             db.rollback()
             return []
         empty = dict(name="", level=None, description="")
         ordinary = [row["skill"] for row in pending if row.get("skill") and "awake" not in row]
-        skills = add_skills(db, records, [*ordinary, *levels, empty]) if pending else {}
+        skills = add_skills(db, records, [*ordinary, *levels, empty])
+
+        def snapshot(identifier):
+            return db.execute("""SELECT c.name, c.star_id, p.*, o.id
+                FROM characters c JOIN character_parameters p ON p.id=c.id
+                LEFT JOIN character_special_overrides o ON o.id=c.id WHERE c.id=?""",
+                              (identifier,)).fetchone()
+
         for key, row in rows.items():
             model = int(key)
             if model not in candidates:
                 continue
             identifier = candidates[model]
+            before = snapshot(identifier)
             attribute = puzzle_rules.ATTRIBUTES.index(row["attribute"].replace("火", "炎"))
             special_id = None
             if "geo" in row:
@@ -429,7 +408,8 @@ def restore(paths, *, commit=False, rates_only=False, correct_rates=False, types
                 if not special:
                     raise ValueError(f"missing default special for {model}")
                 special_id = special[0]
-            # Partial reports leave unknown parameters and moves at their seed values.
+                db.execute("DELETE FROM character_special_overrides WHERE id=?", (identifier,))
+            # A reported skill set replaces placeholder abilities in all four slots.
             slots = (None,) * 4
             if row.get("skill"):
                 awake = row.get("awake", [None] * 3)
@@ -455,7 +435,8 @@ def restore(paths, *, commit=False, rates_only=False, correct_rates=False, types
                   row.get("hp"), row.get("hp"), row.get("attack"), row.get("recovery"),
                   row.get("maxHp"), row.get("maxAttack"),
                   row.get("maxRecovery"), *slots, special_id, identifier))
-            changed.append(model)
+            if snapshot(identifier) != before:
+                changed.append(model)
         updated, indexes = definitions.read_connection(db)
         character_definitions.parse(*updated, indexes=indexes)
         if commit:

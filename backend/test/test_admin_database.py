@@ -187,7 +187,7 @@ class AdminDatabaseTests(unittest.TestCase):
         self.assertEqual(restore.restore(self.path), [])
         catalog = character_definitions.load(self.path)
         self.assertEqual(catalog[373]["star_level"], 4)
-        self.assertEqual(catalog[373]["param"]["cost"], 17)
+        self.assertEqual(catalog[373]["param"]["cost"], 12)
         self.assertEqual(catalog[557]["star_level"], 5)
         self.assertEqual(catalog[544]["param"]["em_cnat"]["em_cnat_leaderat"], 0.25)
 
@@ -249,10 +249,10 @@ class AdminDatabaseTests(unittest.TestCase):
         before = character_definitions.load(self.path)
         admin_database.update_characters(self.path, [{"id": 7245, "name": "Custom"}])
         changed = restore_characters.restore(self.path, commit=True)
-        self.assertNotIn(7245, changed)
+        self.assertIn(7245, changed)
         self.assertIn(8070, changed)
         catalog = character_definitions.load(self.path)
-        self.assertEqual(catalog[7245]["name"], "Custom")
+        self.assertEqual(catalog[7245]["name"], "チュート丸と宝箱")
         self.assertEqual(catalog[5382], before[5382])
         row = catalog[8070]
         self.assertEqual((row["collection_no"], row["model_id"], row["star_level"], row["name"]),
@@ -276,11 +276,15 @@ class AdminDatabaseTests(unittest.TestCase):
         self.assertEqual(character_definitions.load(self.path)[801]["name"], "Character 801")
         admin_database.update_characters(self.path, [{"id": 530, "name": "Custom"}])
         changed = restore_characters.restore(self.path, commit=True)
-        self.assertNotIn(530, changed)
+        self.assertIn(530, changed)
         self.assertIn(5005, changed)
         self.assertEqual(restore_characters.restore(self.path, commit=True), [])
         catalog = character_definitions.load(self.path)
-        self.assertEqual(catalog[530]["name"], "Custom")
+        self.assertEqual(catalog[530]["name"], "甲山の猛虎・飯富虎昌")
+        with database.core.connect(self.path) as db, db:
+            db.execute("INSERT INTO character_special_overrides (id,geo) VALUES (1,4)")
+        self.assertEqual(restore_characters.restore(self.path, commit=True), [1])
+        self.assertEqual(character_definitions.load(self.path)[1]["param"]["em_spat"]["em_geo"], 6)
         for model in range(1, 21):
             color, stage = divmod(model - 1, 4)
             param = catalog[model]["param"]
@@ -352,7 +356,7 @@ class AdminDatabaseTests(unittest.TestCase):
                 self.path, 1, {"em_atmax": "2147483648"}, result["revision"])
         self.assertEqual(character_definitions.load(self.path)[1], catalog[1])
 
-    def test_level_cap_is_validated_and_protects_owned_instances(self):
+    def test_level_cap_is_validated_and_restored_for_owned_instances(self):
         detail = admin_database.character_detail(self.path, 1)
         old = int(detail["statistics"]["em_maxlv"])
         maximum = 10 if old != 10 else 11
@@ -365,10 +369,12 @@ class AdminDatabaseTests(unittest.TestCase):
         database.player.create_save(self.path, "player", 1)
         character_inventory.initialize_starter_inventory(
             self.path, "player", character_definitions.stock_character(catalog, 1))
-        with self.assertRaisesRegex(ValueError, "instances"):
-            admin_database.update_character_statistics(
-                self.path, 1, {"em_maxlv": str(maximum + 1)}, updated["revision"])
-        self.assertEqual(character_definitions.load(self.path)[1]["param"]["em_maxlv"], maximum)
+        admin_database.update_character_statistics(
+            self.path, 1, {"em_maxlv": str(maximum + 1)}, updated["revision"])
+        self.assertEqual(character_definitions.load(self.path)[1]["param"]["em_maxlv"], maximum + 1)
+        import restore_characters
+        self.assertIn(1, restore_characters.restore(self.path, commit=True))
+        self.assertEqual(character_definitions.load(self.path)[1]["param"]["em_maxlv"], 20)
 
     def test_initial_awakening_values_change_only_new_instances(self):
         catalog = character_definitions.load(self.path)

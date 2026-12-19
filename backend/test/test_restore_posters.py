@@ -26,7 +26,7 @@ class PosterTests(unittest.TestCase):
             if item.get("estimatedCost"):
                 self.assertEqual(item["cost"], {5: 18, 6: 23}[item["stars"]])
 
-    def test_transaction_preserves_edits_and_numbered_panels(self):
+    def test_transaction_restores_edits_and_numbered_panels(self):
         import restore_characters
 
         with tempfile.TemporaryDirectory() as folder:
@@ -39,7 +39,7 @@ class PosterTests(unittest.TestCase):
                 db.execute("UPDATE character_parameters SET cost=45 WHERE id=5394")
                 db.commit()
             preview = posters.restore(paths)
-            self.assertNotIn(5394, preview)
+            self.assertIn(5394, preview)
             self.assertEqual(character_definitions.load(paths)[5396]["star_id"], 0)
             self.assertEqual(posters.restore(paths, True), preview)
             self.assertEqual(posters.restore(paths), [])
@@ -51,6 +51,6 @@ class PosterTests(unittest.TestCase):
             self.assertEqual(by_number[5196]["param"]["cost"], 23)
             self.assertEqual(catalog[5396]["param"]["em_hpmax"], 3406)
             self.assertEqual(catalog[5396]["param"]["cost"], 28)
-            self.assertEqual(catalog[5394]["param"]["cost"], 45)
+            self.assertEqual(catalog[5394]["param"]["cost"], 18)
             self.assertEqual(next(v["name"] for v in catalog.values() if v["model_id"] == 5315),
                              "ハンゾウ“過去”")
