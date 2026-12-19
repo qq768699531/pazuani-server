@@ -24,12 +24,13 @@ const now = ref(0), saved = ref(null);
 let offset = 0, timer;
 const expired = computed(() => saved.value?.ends_at != null && now.value >= saved.value.ends_at);
 const status = computed(() => {
+  if (config.value?.empty) return "空池已关闭";
   if (expired.value) return "已到期";
   if (!saved.value?.enabled) return "已禁用";
   return saved.value.starts_at != null && now.value < saved.value.starts_at ? "未开始" : "开放中";
 });
 const fields = computed(() => [
-  {key: "enabled", label: "启用卡池", type: "checkbox", disabled: expired.value},
+  {key: "enabled", label: "启用卡池", type: "checkbox", disabled: expired.value || config.value?.empty},
   {key: "title", label: "标题", maxlength: 100},
   {key: "starts_at", label: "开放时间", type: "datetime-local", step: 1, serialize},
   {key: "ends_at", label: "结束时间", type: "datetime-local", step: 1, serialize},
@@ -54,6 +55,7 @@ async function load() {
     accept(await admin.request(api.gachaConfig + "?kind=" + props.kind));
   } catch (reason) { error.value = reason.message; }
 }
+defineExpose({load});
 onMounted(() => { load(); timer = setInterval(syncClock, 1000); });
 onUnmounted(() => clearInterval(timer));
 </script>
@@ -64,7 +66,8 @@ onUnmounted(() => clearInterval(timer));
       <small class="text-secondary">{{ zone }} · 留空不限时 · 自动保存</small>
       <button class="btn btn-link btn-sm" type="button" @click="discardAndReload(admin, [key], load)">重新读取</button>
     </div>
-    <p v-if="expired" class="small mb-1">更新或清空结束时间并保存后，可重新启用。</p>
+    <p v-if="config?.empty" class="small mb-1">请先添加武将、选用方案并保存，再启用卡池。</p>
+    <p v-else-if="expired" class="small mb-1">更新或清空结束时间并保存后，可重新启用。</p>
     <p v-if="error" role="alert">{{ error }}</p>
     <EditableFields v-if="config" :queue-key="key" :record="config" :fields="fields"
       :identity="{kind}" @saved="accept" :endpoint="api.gachaConfig" />

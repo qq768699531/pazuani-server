@@ -118,6 +118,7 @@ class PlayerStateTests(unittest.TestCase):
     def test_gacha_config_reaches_actual_parameters_draw_and_retry(self):
         character_inventory.initialize_starter_inventory(
             self.path, "one", character_definitions.stock_character(self.catalog, 1))
+        fixtures.open_pool(self.path, "friend", [1])
         original = state.gacha_config(self.path)
         from unittest.mock import patch
         self.assertEqual(set(original["values"]), {"title", "description", "starts_at", "ends_at", "enabled"})

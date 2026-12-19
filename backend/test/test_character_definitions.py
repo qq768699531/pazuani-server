@@ -626,6 +626,7 @@ class TutorialAcquisitionTests(unittest.TestCase):
     def test_legacy_starter_draw_resolves_skills_from_catalog(self):
         self.create("user", 0)
         gacha.initialize(self.db)
+        fixtures.open_pool(self.db, "friend", [41])
         starter = character_inventory.stock(self.db, "user")["stock_array"][0]
         for field in ("em_spat", "em_cnat", "em_cnat2"):
             del starter["param"][field]

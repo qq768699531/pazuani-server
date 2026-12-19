@@ -8,6 +8,7 @@ import { api } from "./api.js";
 const {type} = defineProps({type: {type: Object, required: true}});
 const admin = inject("admin");
 const weighted = type.weighted;
+const settings = ref(null);
 const pools = ref([]), characters = ref([]), active = ref(-1), current = ref(0);
 const loaded = ref(false), busy = ref(false), search = ref(""), star = ref("");
 const original = ref(""), revision = ref(0), message = ref("");
@@ -61,7 +62,7 @@ function create() {
   current.value = pools.value.length - 1;
 }
 function remove() {
-  if (!confirm("删除此方案？删除生效方案后将恢复此卡池的默认规则，保存后生效。")) return;
+  if (!confirm("删除此方案？删除选用方案后，保存时将自动关闭此卡池。")) return;
   if (active.value === current.value) active.value = -1;
   else if (active.value > current.value) active.value--;
   pools.value.splice(current.value, 1);
@@ -73,10 +74,10 @@ function add(rows) {
 }
 async function save() {
   for (const [i, p] of pools.value.entries()) {
-    if (!p.name.trim() || !p.entries.length || p.entries.some(e => !catalog.value.has(e.id)
+    if (!p.name.trim() || p.entries.some(e => !catalog.value.has(e.id)
       || !Number.isInteger(e.weight) || e.weight < 1 || e.weight > 1000000)) {
       current.value = i;
-      message.value = "请填写名称，至少添加一名可用武将，移除失效条目并检查权重。";
+      message.value = "请填写名称，移除失效条目并检查权重。";
       return;
     }
   }
@@ -92,6 +93,7 @@ async function save() {
       pools: pools.value, expected: revision.value}));
     message.value = "";
     current.value = Math.max(0, pools.value.findIndex(p => p.name === selected));
+    await settings.value?.load?.();
     admin.status.value = type.name + "已保存";
   } catch (error) { message.value = error.message; }
   finally { busy.value = false; }
@@ -102,19 +104,19 @@ async function save() {
     <AtlasHeader :title="type.name" unit="方案" :total="pools.length" add="新建方案"
       :disabled="busy || !loaded || pools.length >= 32" @create="create" />
     <p class="text-body-secondary small">{{ type.rule }}</p>
-    <GachaConfig :kind="type.id" />
-    <label>保存后生效的方案
+    <fieldset :disabled="busy"><GachaConfig ref="settings" :kind="type.id" /></fieldset>
+    <label>保存后选用的方案
       <select class="form-select" v-model="active" :disabled="busy || !loaded">
-        <option :value="-1">默认 · {{ type.fallback }}</option>
+        <option :value="-1">不选用方案（关闭卡池）</option>
         <option v-for="(p,i) in pools" :key="i" :value="i">{{ p.name || '未命名方案' }}</option>
       </select>
     </label>
     <div class="d-flex flex-wrap gap-2 align-items-center">
-      <button class="btn btn-primary" :disabled="busy || !dirty" @click="save">保存全部方案</button>
+      <button class="btn btn-primary" :disabled="busy || !dirty" @click="admin.queue?.pending() ? admin.navigate(save) : save()">保存全部方案</button>
       <button class="btn btn-outline-secondary" :disabled="busy" @click="load">重新读取</button>
       <span v-if="busy">处理中…</span>
       <span v-else-if="loaded" :class="dirty ? 'text-warning-emphasis' : 'text-success'">
-        {{ dirty ? '有未保存的修改' : '当前生效 · ' + (pools[active]?.name ?? type.fallback) }}
+        {{ dirty ? '有未保存的修改' : active < 0 ? '未选用方案' : '当前选用 · ' + pools[active].name }}
       </span>
     </div>
     <p v-if="message" class="alert alert-danger mt-2" role="alert">{{ message }}</p>

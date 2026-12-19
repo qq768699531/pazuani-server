@@ -133,6 +133,7 @@ class SimulationTests(unittest.TestCase):
         self.assertEqual(self.post("request_stock")["stock_array"][0]["uid"], 17)
 
     def test_stock_identity_across_draws_and_storage(self):
+        fixtures.open_pool(self.db, "friend", self.catalog)
         with mock.patch.object(gacha.random, "choices", return_value=[73, 89] * 5):
             draws = self.post("request_friend_gacha", gacha_id=1, num=10, app_time=-1, use_item=0)["chara_array"]
         units = self.post("request_mypage_chara")["stockCharaList"]
@@ -163,6 +164,7 @@ class SimulationTests(unittest.TestCase):
     def test_avatar_and_portrait_follow_actual_inventory(self):
         database.player.mark_tutorial_complete(self.db, "1")
         self.catalog.update(definitions.parse_rows([definitions.definition(2968, 2968, 2398)]))
+        fixtures.open_pool(self.db, "friend", [2968])
         with mock.patch.object(gacha.random, "choices", return_value=[2968]):
             self.post("request_friend_gacha", gacha_id=1, num=1, app_time=-1, use_item=0)
         for action, field in (("request_mypage_chara", "stockCharaList"),
@@ -175,6 +177,8 @@ class SimulationTests(unittest.TestCase):
         self.assertEqual(self.catalog[2968]["param"]["model_id"], 2968)
 
     def test_draw_store_retrieve_protect_and_sell(self):
+        fixtures.open_pool(self.db, "friend", self.catalog)
+        fixtures.open_pool(self.db, "box", self.catalog)
         def check_collection(owned, discovered):
             entries = self.post("request_dukan")["chara_array"]
             self.assertEqual({e["param"]["em_id"] for e in entries if e["got_flag"]}, owned)
@@ -330,6 +334,9 @@ class SimulationTests(unittest.TestCase):
         self.assertEqual(wallet.balance(self.db, "1")["anitama"], before["anitama"] + 200)
 
     def test_local_checkout(self):
+        fixtures.open_pool(self.db, "paid", self.catalog)
+        fixtures.open_pool(self.db, "boss", self.catalog)
+        fixtures.open_pool(self.db, "stepup", self.catalog)
         args = dict(sale_id=1, quantity=2, sub_id=-1)
         old = wallet.balance(self.db, "1")
         receipt = self.post("create_bill_item", **args)["id"]
@@ -364,10 +371,25 @@ class SimulationTests(unittest.TestCase):
 
     def enable_tab(self, kind, key):
         from database import admin_player
+        fixtures.open_pool(self.db, kind, [key])
         current = admin_player.gacha_config(self.db, kind)
-        admin_player.update_gacha_config(self.db, dict(enabled=True, title=kind), current["revision"], kind)
-        database.gacha.save_pools(self.db, kind, "A", [
-            dict(name="A", entries=[dict(id=key, weight=1 if kind == "box" else 5)])], 0, set(self.catalog))
+        admin_player.update_gacha_config(self.db, dict(title=kind), current["revision"], kind)
+
+    def test_empty_panels_and_clear_close_all_draw_paths(self):
+        panel = self.post("request_gacha_param2")
+        self.assertFalse(panel["gachaPossible"])
+        self.assertEqual(panel["friend"]["numExec"], 0)
+        self.assertIsNone(panel["stepup"])
+        self.post("request_friend_gacha", gacha_id=1, use_item=0, num=1, app_time=-1, http=409)
+        self.post("create_bill_gacha", gacha_id=1, num=1, expected=400)
+        fixtures.open_pool(self.db, "box", [41, 73])
+        draw = self.post("request_campaign_gacha", gacha_id=32, local_request_id="before")
+        plans = database.gacha.pools_for(self.db, "box")
+        database.gacha.save_pools(self.db, "box", None, plans["pools"], 1, {41, 73})
+        self.assertFalse(self.post("request_gacha_param2")["gachaPossible"])
+        self.post("request_campaign_gacha", gacha_id=32, expected=400)
+        self.post("request_box_gacha_reset", vc="63000", expected=400)
+        self.assertEqual(draw, self.post("request_campaign_gacha", gacha_id=32, local_request_id="before"))
 
     def test_campaign_tabs_keep_box_and_friend_separate(self):
         self.post("request_campaign_gacha", gacha_id=16, expected=400)
@@ -422,6 +444,7 @@ class SimulationTests(unittest.TestCase):
         self.post("create_bill_gacha", gacha_id=3, num=10, expected=400)
 
     def test_extra_steps_are_independent(self):
+        fixtures.open_pool(self.db, "stepup", self.catalog)
         self.enable_tab("stepup2", 73)
         self.enable_tab("stepup3", 89)
         self.post("create_bill_item", sale_id=16, sub_id=-1, quantity=1)
@@ -441,6 +464,8 @@ class SimulationTests(unittest.TestCase):
         self.assertEqual(self.post("request_gacha_param2")["stepup"][0]["gacha_id"], 2)
 
     def test_ticket_page_preview_and_empty_pool(self):
+        fixtures.open_pool(self.db, "stepup", self.catalog)
+        fixtures.open_pool(self.db, "box", self.catalog)
         before = self.post("request_stock")
         for key, row in self.catalog.items():
             row["collection_visible"] = key == 73
@@ -460,6 +485,11 @@ class SimulationTests(unittest.TestCase):
         self.assertEqual(self.post("request_stock"), before)
 
     def test_draw_schedules_are_independent(self):
+        fixtures.open_pool(self.db, "friend", self.catalog)
+        fixtures.open_pool(self.db, "paid", self.catalog)
+        fixtures.open_pool(self.db, "boss", self.catalog)
+        fixtures.open_pool(self.db, "stepup", self.catalog)
+        fixtures.open_pool(self.db, "box", self.catalog)
         from database import admin_player
 
         def schedule(kind, **changes):
@@ -493,6 +523,9 @@ class SimulationTests(unittest.TestCase):
 
     def test_pool_types_are_independent_across_panels_draws_and_resets(self):
         def configure(kind, keys, revision=0):
+            if not revision:
+                fixtures.open_pool(self.db, kind, keys)
+                return
             entries = [{"id": key, "weight": 1} for key in keys]
             database.gacha.save_pools(self.db, kind, "A", [{"name": "A", "entries": entries}],
                                       revision, set(self.catalog))
@@ -539,6 +572,7 @@ class SimulationTests(unittest.TestCase):
         for i in range(100, 106):
             self.catalog[i]["param"].update(rarity_id=i-98, em_name=f"武将{i}")
         self.catalog[105]["collection_visible"] = False
+        fixtures.open_pool(self.db, "stepup", [41, 101, 102, 103, 104])
         panel = self.post("request_gacha_param2")["stepup"][0]
         self.assertEqual(panel["items"], [f"★{i-98} 武将{i}" for i in range(104, 100, -1)] +
                          ["★2 Test character"])
@@ -546,7 +580,7 @@ class SimulationTests(unittest.TestCase):
         for i in range(3):
             order = self.post("create_bill_stepup_gacha", gacha_id=1, real_gacha_id=1,
                               local_request_id=f"step-{i}")
-            with mock.patch.object(gacha.random, "choices", side_effect=lambda pool, k: [pool[-1]]) as pick:
+            with mock.patch.object(gacha.random, "choices", side_effect=lambda pool, weights, k: [pool[-1]]) as pick:
                 result = self.post("apply_bill_stepup_gacha", transaction_id=order["id"])
                 self.assertEqual(result, self.post("apply_bill_stepup_gacha", transaction_id=order["id"]))
                 pick.assert_called_once()
@@ -556,6 +590,7 @@ class SimulationTests(unittest.TestCase):
             self.assertIn(unit, self.post("request_stock")["stock_array"])
 
     def test_apk_stepup_ticket_then_two_distinct_orders(self):
+        fixtures.open_pool(self.db, "stepup", self.catalog)
         self.post("create_bill_item", sale_id=16, sub_id=-1, quantity=1)
         args = dict(gacha_id=1, real_gacha_id=1, isUseItem=True, select_stepup=True)
         self.assertEqual(self.post("request_gacha_param2")["stepup"][0]["num"], 1)
@@ -576,6 +611,8 @@ class SimulationTests(unittest.TestCase):
         self.assertEqual(self.post("request_gacha_param")["friend_p"], 0)
 
     def test_training_missions_and_stepup(self):
+        fixtures.open_pool(self.db, "stepup", self.catalog)
+        fixtures.open_pool(self.db, "boss", self.catalog)
         database.player.mark_tutorial_complete(self.db, "1")
         self.post("request_stepup_gacha", expected=400)
         self.post("request_useStamina", area_id=1, use_stamina=1)
@@ -833,6 +870,7 @@ class SimulationTests(unittest.TestCase):
         self.assertEqual(character_inventory.count(self.db, "1")["num"], 2)
 
     def test_box(self):
+        fixtures.open_pool(self.db, "box", self.catalog)
         draws = [self.post("request_campaign_gacha", gacha_id=1)["chara_array"][0]["char_id"]
                  for _ in range(3)]
         self.assertEqual(set(draws), set(self.catalog))
@@ -842,6 +880,8 @@ class SimulationTests(unittest.TestCase):
         self.assertEqual(self.post("request_gacha_param2")["box"]["numRemain"], 3)
 
     def test_known_routes_and_inactive_modes(self):
+        fixtures.open_pool(self.db, "stepup", self.catalog)
+        fixtures.open_pool(self.db, "boss", self.catalog)
         self.assertEqual(len(service.REQUEST_PATHS), 189)
         doc = Path(__file__).resolve().parents[2] / "docs" / "V63000_ROUTES.md"
         routes = re.findall(r"^\| (GET|POST) \| `(\w+\.php)`", doc.read_text(encoding="utf8"), re.M)

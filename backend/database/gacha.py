@@ -7,7 +7,7 @@ from . import structured_values
 from .activities import Activities
 
 STEP_KINDS = ("stepup", "stepup2", "stepup3")
-# 新增测试兼容页签由管理员配置后开启，升级时保留已有开放状态。
+# 每个页签独立配置，初始不选用方案。
 EXTRA_TABS = {
     "gold": "金", "silver": "银", "black": "黑", "wonder": "奇迹",
     "rare": "稀有", "rare_10": "稀有十连", "absolute": "必得",
@@ -27,7 +27,8 @@ def initialize_gacha(path):
         # 旧好友表只导入一次，保留方案顺序、启用选择和版本。
         for statement in ("create_friend_pool_settings", "default_friend_pool_settings", "create_friend_pool_entries",
                           "create_draw_pool_settings", "create_draw_pool_entries",
-                          "import_friend_entries", "import_friend_settings"):
+                          "import_friend_entries", "import_friend_settings",
+                          "create_draw_plans", "import_draw_plans"):
             connection.execute(_sql(statement))
         connection.executemany(_sql("default_draw_pool_settings"), [(kind,) for kind in POOL_KINDS])
         if not isinstance(path, DatabasePaths):
@@ -46,6 +47,7 @@ def initialize_gacha(path):
             ("boss", "指定首领", "指定目标召唤"),
             ("paid", "普通订单", "单抽或十连"),
         ])
+        connection.execute(_sql("close_empty_draw_pools"))
 
 
 class DrawConfig(NamedTuple):
@@ -139,7 +141,9 @@ def _read_pools(connection, kind):
     active, revision = connection.execute(_sql("draw_pool_settings"), (kind,)).fetchone()
     pools = {}
     for name, char_id, weight in connection.execute(_sql("draw_pool_entries"), (kind,)):
-        pools.setdefault(name, []).append({"id": char_id, "weight": weight})
+        entries = pools.setdefault(name, [])
+        if char_id is not None:
+            entries.append({"id": char_id, "weight": weight})
     return {"revision": revision, "active": active,
             "pools": [{"name": name, "entries": entries} for name, entries in pools.items()]}
 
@@ -176,8 +180,8 @@ def save_pools(path, kind, active, pools, expected, eligible):
                 or not name.isprintable() or name in names):
             raise ValueError("卡池名称无效或重复")
         names.add(name)
-        if not isinstance(entries, list) or not entries:
-            raise ValueError("每个方案至少需一名武将")
+        if not isinstance(entries, list):
+            raise ValueError("卡池成员格式无效")
         if kind in STEP_KINDS and len(entries) > 5:
             raise ValueError("阶梯召唤最多展示 5 名武将")
         seen = set()
@@ -198,6 +202,9 @@ def save_pools(path, kind, active, pools, expected, eligible):
     with _write_transaction(path) as connection:
         if connection.execute(_sql("replace_draw_settings"), (active, kind, expected)).rowcount != 1:
             raise ValueError("卡池已被修改，请重新读取后再编辑")
+        connection.execute(_sql("clear_draw_plans"), (kind,))
+        connection.executemany(_sql("insert_draw_plan"), [(kind, p["name"]) for p in pools])
         connection.execute(_sql("clear_draw_entries"), (kind,))
         connection.executemany(_sql("insert_draw_entry"), rows)
+        connection.execute(_sql("close_empty_draw_pools"))
         return _read_pools(connection, kind)

@@ -184,9 +184,11 @@ def dispatch(self, payload):
             with database.activities.transaction(self.server.db) as tx:
                 configs = {kind: tx.draw_config(kind) for kind in database.gacha.POOL_KINDS}
                 now = server_clock.unix_seconds()
-                data = gacha.parameters(self.server.db, configs, now)
                 catalog = gacha.draw_catalog(self.server)
-                data["gachaPossible"] = data["gachaPossible"] and bool(gacha.pool_ids(catalog))
+                for kind, config in configs.items():
+                    if config.is_open(now) and not gacha.configured_pool(tx, catalog, kind)[0]:
+                        configs[kind] = config._replace(enabled=0)
+                data = gacha.parameters(self.server.db, configs, now)
                 game_views.draw_panels(tx, user_id, catalog, configs, now, data)
                 config = configs["box"]
                 if config.is_open(now):
@@ -194,7 +196,7 @@ def dispatch(self, payload):
                     remaining = min(10, len(box))
                     data["box"].update(title=config.title, txt=config.description, numRemain=remaining,
                                        start_date=config.starts_at or 0, end_date=config.ends_at or 0,
-                                       boxReset=1, soldOut=int(not remaining), boxMode=1, nowCost=0, defCost=0)
+                                       boxReset=1, numExec=int(bool(remaining)), soldOut=int(not remaining), boxMode=1, nowCost=0, defCost=0)
         else:
             try:
                 catalog = gacha.draw_catalog(self.server)

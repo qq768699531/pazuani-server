@@ -17,6 +17,14 @@ def two_databases(directory):
     return paths
 
 
+def open_pool(path, kind, keys):
+    from database import admin_player, gacha
+    entries = [dict(id=k, weight=1) for k in keys]
+    gacha.save_pools(path, kind, "A", [dict(name="A", entries=entries)], 0, set(keys))
+    config = admin_player.gacha_config(path, kind)
+    admin_player.update_gacha_config(path, dict(enabled=True), config["revision"], kind)
+
+
 def create_saves(path, saves):
     database.player.initialize_saves(path)
     for user_id, character_id in saves:

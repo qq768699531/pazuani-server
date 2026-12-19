@@ -95,6 +95,17 @@ it("loads and saves real gacha configuration rather than mutating its read-only 
   wrapper.unmount();
 });
 
+it("keeps an empty pool closed until an available plan has been saved", async () => {
+  const admin = createAdmin();
+  admin.request = async () => ({server_time: 100, revision: "a", empty: true,
+    values: {enabled: false, title: "Box", description: "Pool", starts_at: null, ends_at: null}});
+  const wrapper = mount(GachaConfig, {props: {kind: "box"}, global: {provide: {admin}}});
+  await flushPromises();
+  expect(wrapper.text()).toContain("空池已关闭");
+  expect(wrapper.get('input[type="checkbox"]').element.disabled).toBe(true);
+  wrapper.unmount();
+});
+
 it("turns off an expired pool without writing from the browser", async () => {
   vi.useFakeTimers();
   const admin = createAdmin();

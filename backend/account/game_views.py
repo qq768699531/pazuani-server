@@ -45,7 +45,7 @@ def _social(tx, user, action, data):
 def draw_panels(tx, user, catalog, configs, now, data):
     # 测试兼容规则。仅展示开放且仍有可用定义的页签。
     def available(kind):
-        return configs[kind].is_open(now) and bool(gacha.configured_pool(tx, catalog, kind)[0])
+        return configs[kind].is_open(now)
 
     def panel(kind, cost, num=0):
         config = configs[kind]

@@ -64,22 +64,28 @@ INSERT OR IGNORE INTO gacha_config VALUES (1, 1, 'ローカル無料テスト', 
 -- name: create_draw_config
 CREATE TABLE IF NOT EXISTS draw_pool_config (
     kind TEXT PRIMARY KEY, title TEXT NOT NULL, description TEXT NOT NULL,
-    starts_at INTEGER, ends_at INTEGER, enabled INTEGER NOT NULL DEFAULT 1 CHECK(enabled IN (0,1)),
+    starts_at INTEGER, ends_at INTEGER, enabled INTEGER NOT NULL DEFAULT 0 CHECK(enabled IN (0,1)),
     CHECK (starts_at < ends_at))
 -- name: draw_config_columns
 PRAGMA table_info(draw_pool_config)
 -- name: add_draw_switch
 ALTER TABLE draw_pool_config ADD COLUMN enabled INTEGER NOT NULL DEFAULT 1 CHECK(enabled IN (0,1))
 -- name: seed_friend_config
-INSERT OR IGNORE INTO draw_pool_config(kind, title, description)
-SELECT 'friend',
+INSERT OR IGNORE INTO draw_pool_config(kind, enabled, title, description)
+SELECT 'friend', 0,
        CASE title WHEN 'ローカル無料テスト' THEN '無料テスト' ELSE title END,
        CASE description WHEN '所持済み初期キャラのコピー' THEN '対象の武将から抽選' ELSE description END
 FROM gacha_config WHERE id=1
 -- name: seed_extra_tab
-INSERT OR IGNORE INTO draw_pool_config(kind, title, description, enabled) VALUES (?, ?, '测试兼容召唤', 0)
+INSERT OR IGNORE INTO draw_pool_config(kind, title, description, enabled) VALUES (?, ?, '按选用方案抽取', 0)
 -- name: seed_draw_config
-INSERT OR IGNORE INTO draw_pool_config(kind, title, description) VALUES (?, ?, ?)
+INSERT OR IGNORE INTO draw_pool_config(kind, title, description, enabled) VALUES (?, ?, ?, 0)
+-- name: close_empty_draw_pools
+UPDATE draw_pool_config SET enabled=0
+WHERE enabled=1 AND NOT EXISTS (
+    SELECT 1 FROM draw_pool_settings s JOIN draw_pool_entries e ON e.kind=s.kind AND e.pool=s.active
+    WHERE s.kind=draw_pool_config.kind
+)
 -- name: draw_config
 SELECT title, description, starts_at, ends_at, enabled FROM draw_pool_config WHERE kind=?
 
@@ -968,10 +974,20 @@ INSERT OR IGNORE INTO draw_pool_settings SELECT 'friend', active, revision FROM 
 INSERT OR IGNORE INTO draw_pool_settings VALUES (?, NULL, 0)
 -- name: draw_pool_settings
 SELECT active, revision FROM draw_pool_settings WHERE kind=?
+-- name: create_draw_plans
+CREATE TABLE IF NOT EXISTS draw_pool_plans (kind TEXT NOT NULL, pool TEXT NOT NULL, PRIMARY KEY(kind, pool))
+-- name: import_draw_plans
+INSERT OR IGNORE INTO draw_pool_plans SELECT kind, pool FROM draw_pool_entries GROUP BY kind, pool ORDER BY MIN(rowid)
+-- name: clear_draw_plans
+DELETE FROM draw_pool_plans WHERE kind=?
+-- name: insert_draw_plan
+INSERT INTO draw_pool_plans(kind, pool) VALUES (?, ?)
 -- name: draw_pool_entries
-SELECT pool, char_id, weight FROM draw_pool_entries WHERE kind=? ORDER BY rowid
+SELECT p.pool, e.char_id, e.weight FROM draw_pool_plans p
+LEFT JOIN draw_pool_entries e ON e.kind=p.kind AND e.pool=p.pool
+WHERE p.kind=? ORDER BY p.rowid, e.rowid
 -- name: active_draw_weights
-SELECT e.char_id, e.weight FROM draw_pool_settings s LEFT JOIN draw_pool_entries e
+SELECT e.char_id, e.weight FROM draw_pool_settings s JOIN draw_pool_entries e
 ON e.kind=s.kind AND e.pool=s.active WHERE s.kind=? AND s.active IS NOT NULL
 -- name: replace_draw_settings
 UPDATE draw_pool_settings SET active=?, revision=revision+1 WHERE kind=? AND revision=?

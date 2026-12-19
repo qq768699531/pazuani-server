@@ -33,6 +33,7 @@ class GachaTests(unittest.TestCase):
         fixtures.create_saves(self.db, [("a", 7), ("b", 7), ("empty", 8)])
         inventory.initialize(self.db)
         gacha.initialize(self.db)
+        fixtures.open_pool(self.db, "friend", [7])
         self.starter = {
             "char_id": 7, "serial_no": 0, "lv": 30, "exp": 123,
             "param": {"em_id": 7, "em_name": "既有角色", "model_id": 42,
@@ -43,6 +44,33 @@ class GachaTests(unittest.TestCase):
         }
         inventory.initialize_starter_inventory(self.db, "a", self.starter)
         inventory.grant(self.db, "b", self.starter)
+
+    def test_empty_pools_close_and_cannot_be_enabled(self):
+        from database import admin_player
+        with tempfile.TemporaryDirectory() as root:
+            path = fixtures.two_databases(root)
+            gacha.initialize(path)
+            for kind in database.gacha.POOL_KINDS:
+                with self.subTest(kind=kind):
+                    self.assertEqual(database.gacha.pools_for(path, kind), dict(revision=0, active=None, pools=[]))
+                    config = admin_player.gacha_config(path, kind)
+                    self.assertFalse(config["values"]["enabled"])
+                    self.assertTrue(config["empty"])
+                    with self.assertRaisesRegex(ValueError, "卡池为空"):
+                        admin_player.update_gacha_config(path, dict(enabled=True), config["revision"], kind)
+                    fixtures.open_pool(path, kind, [7])
+                    opened = admin_player.gacha_config(path, kind)
+                    self.assertTrue(opened["values"]["enabled"])
+                    empty = [dict(name="A", entries=[])]
+                    database.gacha.save_pools(path, kind, "A", empty, 1, set())
+                    self.assertEqual(database.gacha.pools_for(path, kind)["pools"], empty)
+                    self.assertFalse(admin_player.gacha_config(path, kind)["values"]["enabled"])
+                    with self.assertRaisesRegex(ValueError, "changed since"):
+                        admin_player.update_gacha_config(path, dict(enabled=True), opened["revision"], kind)
+            with database.core.connect(path) as db, db:
+                db.execute("UPDATE draw_pool_config SET enabled=1")
+            gacha.initialize(path)
+            self.assertFalse(any(c.enabled for c in database.gacha.configs(path).values()))
 
     def test_migrate_friend_plans_once_and_validate_pool_rules(self):
         import sqlite3
@@ -80,11 +108,14 @@ class GachaTests(unittest.TestCase):
         catalog = parse_rows([definition(7, 42), definition(9, 77, 9)])
         pools = [{"name": "A", "entries": [{"id": 9, "weight": 3}, {"id": 7, "weight": 1}]}]
         saved = database.gacha.save_friend_pools(path, "A", pools, 0, {7, 9})
+        from database import admin_player
+        current = admin_player.gacha_config(path)
+        admin_player.update_gacha_config(path, dict(enabled=True), current["revision"])
         gacha.initialize(path)
         self.assertEqual(database.gacha.friend_pools(path), saved)
         with self.assertRaises(ValueError):
             database.gacha.save_friend_pools(path, None, [], 0, set())
-        for entries in ([], [{"id": 8, "weight": 1}], [{"id": 7, "weight": True}],
+        for entries in ([{"id": 8, "weight": 1}], [{"id": 7, "weight": True}],
                         [{"id": 7, "weight": 0}], pools[0]["entries"] * 2):
             with self.assertRaises(ValueError):
                 database.gacha.save_friend_pools(path, "A", [{"name": "A", "entries": entries}], 1, {7, 9})
@@ -207,6 +238,7 @@ class GachaTests(unittest.TestCase):
         inventory.initialize(path)
         gacha.initialize(path)
         inventory.initialize_starter_inventory(path, "a", self.starter)
+        fixtures.open_pool(path, "friend", [7, 9])
         database.player.mark_tutorial_complete(path, "a")
         config = (b"cipher", b"signature", 63000)
         handler = SimpleNamespace(

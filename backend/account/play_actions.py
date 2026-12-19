@@ -183,8 +183,11 @@ def handle(db, user, action, data, catalog):
                 raise ValueError("invalid version")
             if not tx.draw_config("box").is_open(server_clock.unix_seconds()):
                 raise LookupError("outside draw period")
+            pool, _ = gacha.configured_pool(tx, catalog, "box")
+            if not pool:
+                raise LookupError("empty box pool")
             tx.store(user, "box", None)
-            return {"numRemain_": min(10, len(gacha.configured_pool(tx, catalog, "box")[0]))}
+            return {"numRemain_": min(10, len(pool))}
         if action == "unlock_keybattle":
             stage = number(data, "val00")
             if stage != 1:

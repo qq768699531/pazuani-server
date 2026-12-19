@@ -65,7 +65,7 @@ def parameters(db, configs=None, now=None):
     unavailable = {
         "num": 0, "title": "利用不可", "txt": "未対応",
         "defCost": 1, "nowCost": 1, "campaignTimer": 0,
-        "pictureName": "", "start_date": 0, "end_date": 0, "numExec": 1,
+        "pictureName": "", "start_date": 0, "end_date": 0, "numExec": 0,
     }
     configs = configs or database.gacha.configs(db)
     now = server_clock.unix_seconds() if now is None else now
@@ -114,10 +114,10 @@ def eligible_ids(catalog, kind):
 
 def configured_pool(tx, catalog, kind):
     """测试兼容规则。面板、订单及发放共用资格筛选，不改变其他玩法的候选集。"""
-    keys = eligible_ids(catalog, kind)
     configured = tx.draw_weights(kind)
-    if configured is not None:
-        keys = [key for key in keys if key in configured]
+    if not configured:
+        return [], {}
+    keys = [key for key in eligible_ids(catalog, kind) if key in configured]
     if kind in database.gacha.STEP_KINDS:
         keys = sorted(keys, key=lambda key: (-catalog[key]["param"]["rarity_id"], key))[:5]
     return keys, configured
@@ -125,9 +125,10 @@ def configured_pool(tx, catalog, kind):
 
 def box_pool(tx, catalog, user):
     # 已开启的箱子保留原顺序，仅移除已不可用的定义；重置后采用新方案。
+    candidates, _ = configured_pool(tx, catalog, "box")
     box = tx.snapshot(user, "box")
-    if box is None:
-        return configured_pool(tx, catalog, "box")[0], False
+    if box is None or not candidates:
+        return candidates, False
     valid = set(pool_ids(catalog))
     return [key for key in box if key in valid], True
 
@@ -195,6 +196,8 @@ def draw(db, user_id, count, request_id=None, *, catalog=None, random_pool=False
         if not character_inventory._integer(char_id):
             raise ValueError("invalid starter character id")
         if not random_pool:
+            if char_id not in transaction.progress.draw_weights(kind):
+                raise LookupError("starter outside draw pool")
             source = transaction.first_owned_character(user_id, char_id)
             if source is None:
                 raise LookupError("starter character not owned")

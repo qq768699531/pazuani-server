@@ -13,6 +13,7 @@ import database.core
 import numeric_rules
 import server_clock
 from .gacha import DrawConfig
+from .activities import Activities
 
 from .admin_definitions import _STATEMENTS, _user_id
 
@@ -167,7 +168,7 @@ def update_mail(path, user_id, uid, changes, expected):
             return mail_record(db.execute(_STATEMENTS["edit_mail"], (user_id, uid)).fetchone())
 
 
-def _gacha_config(db, kind):
+def _gacha_config(db, kind, eligible=None):
     if not isinstance(kind, str):
         raise ValueError("未知卡池类型")
     row = db.execute(_STATEMENTS["gacha_config"], (kind,)).fetchone()
@@ -175,27 +176,32 @@ def _gacha_config(db, kind):
         raise ValueError("未知卡池类型")
     config = DrawConfig(*row)
     now = server_clock.unix_seconds()
-    values = dict(config._asdict(), enabled=config.enabled_at(now))
-    return {"values": values, "server_time": now, "revision": revision((kind, *row))}
+    weights = Activities(db).draw_weights(kind)
+    empty = not weights or (eligible is not None and eligible.isdisjoint(weights))
+    values = dict(config._asdict(), enabled=not empty and config.enabled_at(now))
+    return {"values": values, "empty": empty, "server_time": now, "revision": revision((kind, *row, empty))}
 
 
-def gacha_config(path, kind="friend"):
-    with database.core.connect(path) as db:
-        return _gacha_config(db, kind)
+def gacha_config(path, kind="friend", *, eligible=None):
+    with database.core.connect(path) as db, db:
+        db.execute(_STATEMENTS["begin_read"])
+        return _gacha_config(db, kind, eligible)
 
 
-def update_gacha_config(path, changes, expected, kind="friend"):
+def update_gacha_config(path, changes, expected, kind="friend", *, eligible=None):
     if (not isinstance(changes, dict) or not changes
             or not set(changes) <= {"title", "description", "starts_at", "ends_at", "enabled"}):
         raise ValueError("invalid gacha changes")
     with database.core.connect(path) as db:
         db.execute(_STATEMENTS["begin_write"])
         with db:
-            current = _gacha_config(db, kind)
+            current = _gacha_config(db, kind, eligible)
             if current["revision"] != expected:
                 raise ValueError("gacha configuration changed since it was loaded")
             values = {**current["values"], **changes}
             _flag(values["enabled"], "gacha enabled")
+            if values["enabled"] and current["empty"]:
+                raise ValueError("卡池为空，请先保存并选用含可用武将的方案")
             start, end = values["starts_at"], values["ends_at"]
             if any(t is not None and (type(t) is not int or not 0 <= t < 2**31) for t in (start, end)):
                 raise ValueError("开放时间超出客户端范围")
@@ -206,4 +212,4 @@ def update_gacha_config(path, changes, expected, kind="friend"):
                 raise ValueError("请检查卡池标题和说明")
             db.execute(_STATEMENTS["update_gacha_config"], (
                 values["title"], values["description"], start, end, int(values["enabled"]), kind))
-            return _gacha_config(db, kind)
+            return _gacha_config(db, kind, eligible)

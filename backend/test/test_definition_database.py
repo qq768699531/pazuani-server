@@ -285,6 +285,7 @@ class DefinitionDatabaseTests(unittest.TestCase):
             database.player.initialize_saves(path)
             character_inventory.initialize(path)
             gacha.initialize(path)
+            fixtures.open_pool(path, "friend", [1])
             wallet.initialize(path)
             mail.initialize(path)
             database.player.create_save(path, "player", 1)

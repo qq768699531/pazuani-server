@@ -119,8 +119,12 @@ class AdminHttpTests(unittest.TestCase):
         rev = post("update", dict(monster, enabled=False), rev)["revision"]
         self.assertFalse(self.server.raid_monsters)
         resource = dict(id=1, model_id=1)
+        fixtures.open_pool(self.server.db, "friend", [1])
         rev = post("archive", resource, rev)["revision"]
         self.assertFalse(gacha.pool_ids(self.server.character_catalog))
+        config = json.loads(self.request("GET", "/admin/api/gacha-config")[1])
+        self.assertTrue(config["empty"])
+        self.assertFalse(config["values"]["enabled"])
         rev = post("restore", resource, rev)["revision"]
         self.assertEqual(gacha.pool_ids(self.server.character_catalog), [1])
         post("delete", dict(id=90), rev)
@@ -527,7 +531,9 @@ class AdminHttpTests(unittest.TestCase):
         url = "/admin/api/gacha-config"
         config = json.loads(self.request("GET", url + "?kind=box")[1])
         self.assertNotIn("max_inventory", config["values"])
-        self.assertTrue(config["values"]["enabled"])
+        self.assertFalse(config["values"]["enabled"])
+        self.assertTrue(config["empty"])
+        self.assertEqual(post(url, {"kind": "box", "changes": {"enabled": True}, "expected": config["revision"]}), 400)
         self.assertEqual(post(url, {"kind": "box", "changes": {"ends_at": 100}, "expected": config["revision"]}), 200)
         self.assertIsNone(json.loads(self.request("GET", url + "?kind=friend")[1])["values"]["ends_at"])
         expired = json.loads(self.request("GET", url + "?kind=box")[1])["values"]

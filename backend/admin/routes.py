@@ -217,7 +217,10 @@ class AdminHandler:
                     raise ValueError("无效的卡池查询")
                 kind = query.get("kind", ["friend"])[0]
                 if parsed.path == "/admin/api/gacha-config":
-                    self.respond(200, player_database.gacha_config(self.server.db, kind))
+                    with self.server.admin_lock:
+                        eligible = set(gacha.eligible_ids(gacha.draw_catalog(self.server), kind))
+                        result = player_database.gacha_config(self.server.db, kind, eligible=eligible)
+                    self.respond(200, result)
                     return
                 with self.server.admin_lock:
                     catalog = gacha.draw_catalog(self.server)
@@ -421,8 +424,11 @@ class AdminHandler:
                         self.server.db, kind, payload["active"], payload["pools"], payload["expected"],
                         set(gacha.eligible_ids(gacha.draw_catalog(self.server), kind)))
             elif self.path == "/admin/api/gacha-config" and set(payload) - {"kind"} == {"changes", "expected"}:
-                result = player_database.update_gacha_config(
-                    self.server.db, payload["changes"], payload["expected"], payload.get("kind", "friend"))
+                kind = payload.get("kind", "friend")
+                with self.server.admin_lock:
+                    eligible = set(gacha.eligible_ids(gacha.draw_catalog(self.server), kind))
+                    result = player_database.update_gacha_config(
+                        self.server.db, payload["changes"], payload["expected"], kind, eligible=eligible)
             elif self.path == "/admin/api/player-instance" and set(payload) == {"user_id", "char_id", "serial_no", "changes", "expected"}:
                 result = inventory_database.update_instances(self.server.db, payload["user_id"], [
                     {key: value for key, value in payload.items() if key != "user_id"}])["instances"][0]

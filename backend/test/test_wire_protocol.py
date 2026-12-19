@@ -844,6 +844,7 @@ class WireProtocolTest(unittest.TestCase):
                                      ["equipData"]["equip_tbl_id"], 1)
                 self.assertEqual(request(service.GACHA_PARAM_PATH, inventory_user)[0], 503)
                 server.character_placeholder_defaults = True
+                fixtures.open_pool(db, "friend", [123])
                 code, params = request(service.GACHA_PARAM_PATH, inventory_user)
                 self.assertEqual(code, 200)
                 self.assertEqual((params["friend"]["nowCost"], params["friend"]["numExec"]), (0, 1))

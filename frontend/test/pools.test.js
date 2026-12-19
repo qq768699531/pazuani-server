@@ -9,6 +9,7 @@ it("edits a weighted pool separately from the active selection and publishes exp
   const wrapper = mount(PoolEditor, {global: {provide: {admin}, stubs: {GachaConfig: true}}});
   await flushPromises();
   const click = text => wrapper.findAll("button").find(b => b.text().includes(text)).trigger("click");
+  expect(wrapper.text()).toContain("不选用方案（关闭卡池）");
   await click("新建方案");
   await wrapper.get("input[maxlength]").setValue("Demo");
   await click("添加全部匹配项");
@@ -20,7 +21,7 @@ it("edits a weighted pool separately from the active selection and publishes exp
   await flushPromises();
   expect(admin.post).toHaveBeenCalledWith("/admin/api/gacha-pools", {active: "Demo", expected: 2,
     pools: [{name: "Demo", entries: [{id: 7, weight: 3}, {id: 9, weight: 1}]}]});
-  expect(wrapper.text()).toContain("当前生效 · Demo");
+  expect(wrapper.text()).toContain("当前选用 · Demo");
   wrapper.unmount();
 });
 
