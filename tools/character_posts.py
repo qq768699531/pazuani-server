@@ -135,7 +135,8 @@ def introductions(row):
     text = row["text"]
     if row["author"].lower() != "racjin_pazani" or "武将をご紹介" not in text:
         return []
-    names = re.findall(r"「([^「」]+)」", text.split("左から")[-1])
+    caption = text.split("武将をご紹介", 1)[1].split("テーマは", 1)[0]
+    names = re.findall(r"「([^「」]+)」", caption)
     if not names and "左から" in text:
         group = re.search(r"左から(.+?)(?:が登場です|です。|。)", text)
         if group:

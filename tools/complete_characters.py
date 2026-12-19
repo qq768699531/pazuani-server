@@ -1,0 +1,129 @@
+"""Replay reviewed group portraits after restore_posters. Inferences are test-compatible."""
+import argparse
+from contextlib import closing
+import json
+from pathlib import Path
+import sqlite3
+import tempfile
+
+import character_definitions
+from database import core, definitions
+from database.paths import DatabasePaths
+import puzzle_rules
+from tools.restore_posters import skill_slots
+
+ROOT = Path(__file__).resolve().parents[1]
+
+
+def read(file):
+    return json.loads((ROOT / file).read_text(encoding="utf-8"))
+
+
+def import_rows(db, data, quests, guides):
+    db.execute("ATTACH DATABASE ? AS seed", (definitions.DEFAULT_PATH.as_uri() + "?mode=ro",))
+    db.execute("BEGIN IMMEDIATE")
+    blocked = {r[0] for r in db.execute("""SELECT char_id FROM character_instances
+        UNION SELECT char_id FROM stored_characters UNION SELECT id FROM character_special_overrides""")}
+    if db.execute("SELECT 1 FROM definitions.sqlite_master WHERE name='resource_only_characters'").fetchone():
+        blocked.update(r[0] for r in db.execute("SELECT id FROM definitions.resource_only_characters"))
+    models = {m: key for m, key in db.execute(
+        "SELECT model_id,min(id) FROM characters GROUP BY model_id HAVING count(*)=1")}
+    # Ignore the artwork column when checking displaced, otherwise untouched templates.
+    columns = [r[1] for r in db.execute("PRAGMA definitions.table_info(character_parameters)")
+               if r[1] not in ("model_id", "em_name")]
+    fields = ",".join(columns)
+    pristine = {r[0] for r in db.execute(f"""SELECT id FROM
+        (SELECT {fields} FROM character_parameters INTERSECT SELECT {fields} FROM seed.character_parameters)""")}
+    changed = set()
+    skills = []
+
+    def put(key, model, name, row):
+        star = row.get("stars")
+        attr = puzzle_rules.ATTRIBUTES.index(row["attribute"]) if "attribute" in row else None
+        db.execute("UPDATE characters SET name=?,model_id=?,star_id=coalesce(?,star_id) WHERE id=?",
+                   (name, model, star, key))
+        db.execute("""UPDATE character_parameters SET em_name=?,model_id=?,star_id=coalesce(?,star_id),
+            em_attribute=coalesce(?,em_attribute),cost=coalesce(?,cost) WHERE id=?""",
+                   (name, model, star, attr, row.get("estimatedCost"), key))
+        models[model] = key
+        changed.add(key)
+        if "skills" in row:
+            skills.append((key, row))
+
+    def current(key):
+        return db.execute("""SELECT c.name,c.star_id,c.model_id FROM characters c
+            JOIN character_parameters p ON p.id=c.id WHERE c.id=? AND c.collection_visible=1
+            AND p.em_name=c.name AND p.model_id=c.model_id AND p.star_id=c.star_id""", (key,)).fetchone()
+
+    # Resolve No.4889 before reusing its displaced model for No.4679.
+    displaced = {4528: "識者・シャクシャイン", 4530: "忍者・田中新兵衛"}
+    for section, source in (("quests", quests), ("guides", guides)):
+        for raw in sorted(data[section], key=int, reverse=True):
+            number = int(raw)
+            model = data[section][raw]
+            donor = models.get(model)
+            target = db.execute("SELECT id FROM characters WHERE collection_no=?", (number,)).fetchone()
+            if not target or not donor or donor == target[0] or blocked.intersection((target[0], donor)):
+                continue
+            key = target[0]
+            a, b = current(key), current(donor)
+            if not a or not b or donor not in pristine or b[1] or not b[0].startswith("Character "):
+                continue
+            name, star, old = a
+            if models.get(old) != key or key != old:
+                continue
+            row = source[raw]
+            if section == "quests":
+                if (name, star) != (row["name"], row["stars"]):
+                    continue
+                put(key, model, "船乗り・男谷信友" if number == 6117 else name, {})
+            else:
+                if row.get("conflict") or key not in pristine or star or name != displaced.get(number, f"Character {key}"):
+                    continue
+                put(key, model, row["name"], row)
+            put(donor, old, displaced.get(number, f"Character {old}"), {})
+
+    for raw, row in data["models"].items():
+        model = int(raw)
+        key = models.get(model)
+        if key is None or key in blocked:
+            continue
+        info = current(key)
+        if not info or info[1] or info[2] != model:
+            continue
+        if info[0] == row["name"]:
+            if row.get("stars"):
+                put(key, model, row["name"], {"stars": row["stars"]})
+        elif key in pristine and info[0].startswith("Character "):
+            put(key, model, row["name"], row)
+    skill_slots(db, skills)
+    records, indexes = definitions.read_connection(db)
+    character_definitions.parse(*records, indexes=indexes)
+    return sorted(changed)
+
+
+def restore(paths, commit=False):
+    if paths.definitions.samefile(definitions.DEFAULT_PATH):
+        raise ValueError("cannot edit the bootstrap database")
+    with core.connect(paths) as db:
+        keys = import_rows(db, read("docs/character_supplement.json"),
+                           read("frontend/src/characters/quest.json"), read("docs/character_guides.json"))
+        if commit and keys:
+            with tempfile.NamedTemporaryFile(dir=paths.definitions.parent, prefix="definitions.groups.",
+                                             suffix=".bak", delete=False) as backup:
+                print("Backup", backup.name)
+            with closing(sqlite3.connect(paths.definitions.as_uri() + "?mode=ro", uri=True)) as source:
+                with closing(sqlite3.connect(backup.name)) as dest:
+                    source.backup(dest)
+            db.commit()
+        else:
+            db.rollback()
+        return keys
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--apply", action="store_true")
+    args = parser.parse_args()
+    paths = DatabasePaths(ROOT / "runtime/users.sqlite", ROOT / "runtime/definitions.sqlite")
+    print("Applied" if args.apply else "Preview", len(restore(paths, args.apply)))

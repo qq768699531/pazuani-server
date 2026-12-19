@@ -1,0 +1,50 @@
+import tempfile
+import unittest
+
+import character_inventory
+import database.player
+from database import core
+import restore_characters
+from tools import character_posts, complete_characters as groups, restore_posters
+from . import fixtures
+
+
+class GroupTests(unittest.TestCase):
+    def test_both_rows_and_no_theme(self):
+        row = dict(author="racjin_pazani", text="武将をご紹介！左から「甲」「乙」下の段の左から「丙」「丁」テーマは「合戦」")
+        self.assertEqual([e["name"] for e in character_posts.introductions(row)], list("甲乙丙丁"))
+
+    def test_supplement(self):
+        data = groups.read("docs/character_supplement.json")
+        with tempfile.TemporaryDirectory() as folder:
+            paths = fixtures.two_databases(folder)
+            database.player.initialize_saves(paths)
+            character_inventory.initialize(paths)
+            restore_characters.restore(paths, commit=True)
+            restore_characters.restore(paths, artwork=True, commit=True)
+            restore_posters.restore(paths, True)
+            with core.connect(paths) as db:
+                numbers = dict(db.execute("SELECT id,collection_no FROM characters"))
+                db.execute("UPDATE character_parameters SET cost=45 WHERE id=5392")
+                db.commit()
+            preview = groups.restore(paths)
+            self.assertNotIn(5392, preview)
+            self.assertEqual(groups.restore(paths, True), preview)
+            self.assertEqual(groups.restore(paths), [])
+            with core.connect(paths) as db:
+                self.assertEqual(dict(db.execute("SELECT id,collection_no FROM characters")), numbers)
+                catalog = {m: (no, name, star, cost, awake) for m, no, name, star, cost, awake in db.execute(
+                    """SELECT c.model_id,collection_no,name,c.star_id,cost,awake_skill_3 FROM characters c
+                    JOIN character_parameters p ON c.id=p.id AND c.model_id=p.model_id
+                    AND c.name=p.em_name AND c.star_id=p.star_id""")}
+                self.assertEqual(len(catalog), len(numbers))
+                for number, model in {**data["quests"], **data["guides"]}.items():
+                    self.assertEqual(catalog[model][0], int(number))
+                self.assertEqual(catalog[7161][1], "識者・シャクシャイン")
+                self.assertEqual(catalog[7106][4], 99)
+                self.assertEqual(catalog[5392][3], 45)
+                for model, row in data["models"].items():
+                    if model != "5392":
+                        self.assertEqual(catalog[int(model)][1:3], (row["name"], row.get("stars", 0)))
+                        if "estimatedCost" in row:
+                            self.assertEqual(catalog[int(model)][3], row["estimatedCost"])
