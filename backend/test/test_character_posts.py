@@ -42,3 +42,39 @@ class CharacterPostTests(unittest.TestCase):
         links = posts.links((docs / "character_posts.txt").read_text(encoding="utf-8"))
         self.assertTrue(all(row["source"] in links.values() for row in matches.values()))
         self.assertEqual(len(set(row["model"] for row in matches.values())), len(matches))
+
+    def test_illustration_cards_validate_author_and_reuse_public_metadata(self):
+        page = (f'<div id="card-1374906388711940096"><a href="{self.url}">2021-03-25</a>'
+                '<p class="card-text">パズあに &amp; 武将</p>'
+                '<img data-src="https://pbs.twimg.com/media/Art.png:small"></div>')
+        self.assertFalse(list(posts.illustration_rows(page, "index", "racjin_pazani")))
+        row, = posts.illustration_rows(page, "index", "RacjinTweet")
+        self.assertEqual(row["text"], "パズあに & 武将")
+        with tempfile.TemporaryDirectory() as tmp, patch.object(posts, "lookup") as lookup, \
+                patch.object(posts, "photo", return_value=("png", b"image")) as download:
+            posts.collect(self.url, Path(tmp), row)
+            posts.collect(self.url, Path(tmp), row)
+            download.assert_called_once_with("https://pbs.twimg.com/media/Art.png")
+            lookup.assert_not_called()
+
+    def test_introduction_keeps_order_and_separates_evolution(self):
+        row = dict(author="racjin_pazani", text="武将をご紹介！左から「【聖】道化師・奇妙丸」「勝海舟(仮称)」「真神（☆７進化）」")
+        self.assertEqual(posts.introductions(row), [
+            dict(name="道化師・奇妙丸", attribute="聖"),
+            dict(name="勝海舟", provisional=True),
+            dict(name="真神", evolutionStars=7),
+        ])
+        row["text"] = "武将をご紹介！左から真神、鬼一法眼が登場です。"
+        self.assertEqual(posts.introductions(row), [dict(name="真神"), dict(name="鬼一法眼")])
+
+    def test_artwork_uses_source_and_name_without_assigning_collection_number(self):
+        urls = posts.links((posts.ROOT / "docs/character_posts.txt").read_text(encoding="utf-8"))
+        self.assertTrue(posts.artwork().keys() <= urls.keys())
+        number = "1157215008918368256"
+        row = dict(id=number, author="racjin_pazani", date="2019", photos=[], url=urls[number],
+                   text="武将をご紹介！左から「【炎】チュート丸と毒沼」「【聖】道化師・奇妙丸」")
+        with tempfile.TemporaryDirectory() as tmp:
+            posts.report(Path(tmp), [row])
+            entries = json.loads((Path(tmp) / "characters.json").read_text(encoding="utf-8"))
+            self.assertEqual(entries[1], dict(name="道化師・奇妙丸", attribute="聖",
+                                              candidateModel=7463, source=row["url"]))

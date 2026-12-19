@@ -2,6 +2,14 @@
 
 在仓库根目录运行 `python tools/character_posts.py`，读取 [官方帖子清单](character_posts.txt)，将正文、发布时间、原帖地址、图片地址和图片保存到 `runtime/x-research`。打开 index.html 可检索和核对，index.json 供后续处理。再次运行会复用完整记录，失败的链接会打印到控制台并返回非零退出码。
 
+## 批量采集
+
+运行 `python tools/character_posts.py --illustrations --pages 19`，按账号逐页读取 [设计组](https://buhitter.com/author/racjin_pazani) 和 [公司](https://buhitter.com/author/RacjinTweet) 的公开插画索引。页数是每个账号的上限。此模式无需令牌，只使用后台 HTTP 请求。索引可能不完整，正文和日期来自第三方卡片，discovery 保留索引页地址。按原帖 ID 合并清单并复用缓存，清单中未被索引覆盖的链接走普通查询。可用 --models 同时生成客户端立绘对照。
+
+characters.json 按来源列出设计组介绍中的名称，未标注的字段留缺。attribute 为明示属性，stars 是起始星级，evolutionStars 是公告提到的进化星级。provisional 表示暂名。合照按正文顺序列出，不能据此断定每张图的人物位置。
+
+[立绘候选表](character_artwork.json) 以帖子 ID 和原文名称定位。用客户端缩略图和公告图做 SIFT 特征比对，检查几何一致性，再结合单人图、明确的从左到右顺序或人工核对判断。相似形态仍可能混淆。candidateModel 是测试兼容候选，不能作为图鉴 No.。新增帖子只自动提取介绍，模型需另行比对。图片与检索页保存在运行目录，不更改玩家状态或武将定义。
+
 ## 增补来源
 
 在 X 搜索 `from:RacjinTweet パズあにクエスト filter:images` 或 `from:racjin_pazani 武将名 filter:images`，把武将名换成日文名。传入一个或多个公开帖子链接，或保存为 UTF-8 文本后运行 `python tools/character_posts.py links.txt`。只识别这两个账号，按帖子 ID 去重。

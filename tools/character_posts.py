@@ -1,11 +1,12 @@
 """Collect public character reference posts. Never writes to the game databases."""
 import argparse
 from concurrent.futures import ThreadPoolExecutor
-from html import escape
+from html import escape, unescape
 import json
 from pathlib import Path
 import os
 import re
+import time
 from urllib.parse import urlencode, urlsplit
 from urllib.request import Request, urlopen
 
@@ -46,6 +47,38 @@ def archive(term, token, pages):
         params["next_token"] = cursor
 
 
+def illustration_rows(page, source, author):
+    """Read public illustration cards, retaining only direct links by the named account."""
+    for block in page.split('id="card-')[1:]:
+        number = block.split('"', 1)[0]
+        url = links(block).get(number)
+        if not url or url.split("/")[3].lower() != author.lower():
+            continue
+        body = re.search(r'<p class="card-text">(.*?)</p>', block, re.S)
+        date = re.search(r'\b\d{4}-\d{2}-\d{2}\b', block)
+        if not body or not date:
+            continue
+        text = unescape(re.sub(r"<[^>]+>", " ", body[1])).strip()
+        if author == "RacjinTweet" and not re.search("パズあに|あにまる武将|戦国パズル", text):
+            continue
+        images = re.findall(r'data-src="(https://pbs\.twimg\.com/media/[\w-]+\.(?:jpg|png|webp))(?::small)?"', block)
+        if images:
+            yield dict(id=number, url=url, author=author, text=text, date=date[0], discovery=source,
+                       photos=[{"url": item} for item in dict.fromkeys(images)])
+
+
+def discover(pages):
+    for author in ("racjin_pazani", "RacjinTweet"):
+        base = "https://buhitter.com/author/" + author
+        for page in range(1, pages + 1):
+            source = base if page == 1 else f"{base}?p={page}"
+            time.sleep(0.6)
+            html = fetch(source).decode("utf-8")
+            yield from illustration_rows(html, source, author)
+            if f'/author/{author}?p={page + 1}"' not in html:
+                break
+
+
 def lookup(url):
     author, number = POST.fullmatch(url).groups()
     embed = json.loads(fetch("https://publish.x.com/oembed?" + urlencode({"url": url})))
@@ -74,7 +107,7 @@ def photo(url):
     raise ValueError("unsupported image")
 
 
-def collect(url, folder):
+def collect(url, folder, discovered=None):
     number = url.rsplit("/", 1)[1]
     path = folder / f"{number}.json"
     try:
@@ -83,7 +116,7 @@ def collect(url, folder):
             if row["url"].lower() != url.lower():
                 raise ValueError("cached permalink mismatch")
         else:
-            row = lookup(url)
+            row = discovered or lookup(url)
         for index, item in enumerate(row["photos"], 1):
             if item.get("file") and (folder / item["file"]).is_file():
                 continue
@@ -97,6 +130,47 @@ def collect(url, folder):
         return None
 
 
+def introductions(row):
+    """Keep the design team's wording and order. Evolution stars are not base rarity."""
+    text = row["text"]
+    if row["author"].lower() != "racjin_pazani" or "武将をご紹介" not in text:
+        return []
+    names = re.findall(r"「([^「」]+)」", text.split("左から")[-1])
+    if not names and "左から" in text:
+        group = re.search(r"左から(.+?)(?:が登場です|です。|。)", text)
+        if group:
+            names = group[1].split("、")
+    result = []
+    for raw in dict.fromkeys(names):
+        if raw == "すごろく":
+            continue
+        item = {}
+        attr = re.match(r"【([炎氷嵐聖魔])】", raw)
+        if attr:
+            item["attribute"] = attr[1]
+            raw = raw[attr.end():]
+        stars = re.search(r"(?:/|[（(])☆([４-７4-7])進化(?:開放)?[）)]?$", raw)
+        if stars:
+            item["evolutionStars"] = int(stars[1])
+            raw = raw[:stars.start()]
+        if raw.endswith(("(仮称)", "(仮)")):
+            item["provisional"] = True
+            raw = raw.split("(")[0]
+        if raw.endswith("（獣化）"):
+            item["beastForm"] = True
+            raw = raw[:-4]
+        span = re.search(r"「" + re.escape(raw) + r"」は☆([１-７1-7])から☆([１-７1-7])まで進化可能", text)
+        if span:
+            item.update(stars=int(span[1]), evolutionStars=int(span[2]))
+        if raw.strip():
+            result.append(dict(name=raw.strip(), **item))
+    return result
+
+
+def artwork():
+    return json.loads((ROOT / "docs/character_artwork.json").read_text(encoding="utf-8"))
+
+
 def preview_models(folder):
     """Use the existing admin preview reader, never the player database."""
     from admin import preview
@@ -107,8 +181,9 @@ def preview_models(folder):
     metadata = preview.metadata_path(runtime, root)
     matches = json.loads((ROOT / "docs/character_post_matches.json").read_text(encoding="utf-8"))
     try:
-        for match in matches.values():
-            model = match["model"]
+        models = {match["model"] for match in matches.values()}
+        models.update(model for group in artwork().values() for model in group.values())
+        for model in sorted(models):
             path = folder / f"model-{model}.png"
             if not path.exists():
                 data = preview.character_image(catalog, {"model_id": model}, "portrait", metadata)
@@ -119,9 +194,11 @@ def preview_models(folder):
 
 def report(folder, rows):
     matches = json.loads((ROOT / "docs/character_post_matches.json").read_text(encoding="utf-8"))
+    candidates = artwork()
+    characters = []
     html = ['<!doctype html><meta charset="utf-8"><title>武将资料 · X</title>',
             '<style>body{font:16px/1.6 system-ui;margin:2em auto;max-width:1000px}'
-            'article{border-top:1px solid #ccc;padding:1em}img{max-width:100%;max-height:660px}img[src^="model-"]{width:320px}</style>',
+            'article{border-top:1px solid #ccc;padding:1em}img{max-width:100%;max-height:660px}img[src^="model-"]{width:320px}.group{display:flex;flex-wrap:wrap;gap:1em}.group div{max-width:195px}.group img[src]{width:145px;display:block}</style>',
             f'<h1>武将资料 · {len(rows)} 条 X 原帖</h1>',
             '<input type="search" placeholder="搜索武将、活动或帖子编号" style="padding:10px;width:100%">',
             """<script>document.querySelector('input').oninput = e => {
@@ -132,6 +209,31 @@ def report(folder, rows):
     for row in rows:
         html.append(f'<article><a href="{escape(row["url"])}">@{escape(row["author"])} · '
                     f'{escape(row["date"])}</a><p>{escape(row["text"])}</p>')
+        group = introductions(row)
+        if group:
+            html.append('<section class="group">')
+            for entry in group:
+                model = candidates.get(row["id"], {}).get(entry["name"])
+                label = [entry["name"]]
+                if entry.get("provisional"):
+                    label.append("暂名")
+                if entry.get("beastForm"):
+                    label.append("兽化")
+                if "attribute" in entry:
+                    label.append(entry["attribute"] + "属性")
+                if "stars" in entry:
+                    label.append(f'{entry["stars"]}星')
+                if "evolutionStars" in entry:
+                    label.append(f'可进化至{entry["evolutionStars"]}星')
+                if model:
+                    entry["candidateModel"] = model
+                    label.append(f"候选模型 {model}")
+                characters.append(dict(source=row["url"], **entry))
+                html.append("<div>" + escape(" · ".join(label)))
+                if model and (folder / f"model-{model}.png").is_file():
+                    html.append(f'<img loading="lazy" src="model-{model}.png" alt="候选立绘">')
+                html.append("</div>")
+            html.append("</section>")
         for number, match in matches.items():
             if match["source"] != row["url"]:
                 continue
@@ -147,6 +249,7 @@ def report(folder, rows):
             name = escape(item["file"])
             html.append(f'<a href="{name}"><img loading="lazy" src="{name}" alt="查看原图"></a>')
         html.append("</article>")
+    (folder / "characters.json").write_text(json.dumps(characters, ensure_ascii=False, indent=2), encoding="utf-8")
     (folder / "index.html").write_text("\n".join(html), encoding="utf-8")
     (folder / "index.json").write_text(json.dumps(rows, ensure_ascii=False, indent=2), encoding="utf-8")
 
@@ -155,11 +258,19 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("sources", nargs="*", help="official post URL or UTF-8 file of links")
     parser.add_argument("--models", action="store_true", help="include installed game portraits")
+    parser.add_argument("--illustrations", action="store_true", help="scan public illustration indexes by account")
     parser.add_argument("--search", help="optional paid full-archive search with X_BEARER_TOKEN")
     parser.add_argument("--pages", type=int, default=1)
     parser.add_argument("--output", type=Path, default=ROOT / "runtime/x-research")
     args = parser.parse_args()
-    urls = {}
+    if args.pages < 1:
+        parser.error("--pages must be positive")
+    found = {}
+    if args.illustrations:
+        found = {row["id"]: row for row in discover(args.pages)}
+        if not found:
+            parser.error("no illustration cards found")
+    urls = {number: row["url"] for number, row in found.items()}
     if args.search:
         token = os.environ.get("X_BEARER_TOKEN")
         if not token or args.pages < 1:
@@ -174,7 +285,7 @@ def main():
         parser.error("no official post links")
     args.output.mkdir(parents=True, exist_ok=True)
     with ThreadPoolExecutor(max_workers=3) as pool:
-        rows = [row for row in pool.map(lambda u: collect(u, args.output), urls.values()) if row]
+        rows = [row for row in pool.map(lambda u: collect(u, args.output, found.get(u.rsplit("/", 1)[1])), urls.values()) if row]
     if args.models:
         preview_models(args.output)
     cached = sorted(args.output.glob("[0-9]*.json"), reverse=True)
