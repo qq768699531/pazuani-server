@@ -2,6 +2,23 @@ import { expect, it, vi } from "vitest";
 import { flushPromises, mount } from "@vue/test-utils";
 import PoolEditor from "../src/players/PoolEditor.vue";
 
+it("uses one settings fieldset and disables it while loading plans", async () => {
+  let finish;
+  const plans = new Promise(resolve => { finish = resolve; });
+  const admin = {queue: {entries: new Map()}, request: async path => path.includes("gacha-config")
+    ? {server_time: 100, revision: "a", values: {enabled: false, title: "Pool", description: "Test"}}
+    : plans};
+  const wrapper = mount(PoolEditor, {global: {provide: {admin}}});
+  await flushPromises();
+  expect(wrapper.text()).not.toContain("重新读取");
+  expect(wrapper.findAll("fieldset")).toHaveLength(1);
+  expect(wrapper.get("fieldset").element.disabled).toBe(true);
+  finish({pools: [], revision: 0, active: null, characters: []});
+  await flushPromises();
+  expect(wrapper.get("fieldset").element.disabled).toBe(false);
+  wrapper.unmount();
+});
+
 it("edits a weighted pool separately from the active selection and publishes explicitly", async () => {
   const admin = {request: async () => ({pools: [], revision: 2, active: null,
     characters: [{id: 7, name: "A", star: 1}, {id: 9, name: "B", star: 2}]}),

@@ -44,7 +44,6 @@ function accept(data) {
   loaded.value = true;
 }
 async function load() {
-  if (dirty.value && !confirm("放弃未保存的卡池修改并重新读取？")) return;
   busy.value = true;
   try {
     const data = await admin.request(type.id === "friend" ? api.pools : `${api.pools}?kind=${type.id}`);
@@ -104,7 +103,7 @@ async function save() {
     <AtlasHeader :title="type.name" unit="方案" :total="pools.length" add="新建方案"
       :disabled="busy || !loaded || pools.length >= 32" @create="create" />
     <p class="text-body-secondary small">{{ type.rule }}</p>
-    <fieldset :disabled="busy"><GachaConfig ref="settings" :kind="type.id" /></fieldset>
+    <GachaConfig ref="settings" :kind="type.id" :disabled="busy" />
     <label>保存后选用的方案
       <select class="form-select" v-model="active" :disabled="busy || !loaded">
         <option :value="-1">不选用方案（关闭卡池）</option>
@@ -113,7 +112,6 @@ async function save() {
     </label>
     <div class="d-flex flex-wrap gap-2 align-items-center">
       <button class="btn btn-primary" :disabled="busy || !dirty" @click="admin.queue?.pending() ? admin.navigate(save) : save()">保存全部方案</button>
-      <button class="btn btn-outline-secondary" :disabled="busy" @click="load">重新读取</button>
       <span v-if="busy">处理中…</span>
       <span v-else-if="loaded" :class="dirty ? 'text-warning-emphasis' : 'text-success'">
         {{ dirty ? '有未保存的修改' : active < 0 ? '未选用方案' : '当前选用 · ' + pools[active].name }}
