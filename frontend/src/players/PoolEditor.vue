@@ -2,7 +2,6 @@
 import { inject, shallowRef } from "vue";
 import AtlasLayout from "../shared/AtlasLayout.vue";
 import AtlasHeader from "../shared/AtlasHeader.vue";
-import GachaConfig from "./GachaConfig.vue";
 import PoolPlans from "./PoolPlans.vue";
 
 const admin = inject("admin");
@@ -25,16 +24,13 @@ function choose(type) {
 </script>
 
 <template>
-  <AtlasLayout label="卡池管理" :selection="selected?.id">
+  <AtlasLayout label="卡池管理" :selection="selected.id">
     <template #list>
       <AtlasHeader title="卡池管理" unit="类型" :total="types.length" />
       <div class="atlas-list" aria-label="卡池类型">
         <button v-for="type in types" :key="type.id" class="atlas-entry text-entry"
           :aria-pressed="selected === type" @click="choose(type)">
           <strong>{{ type.name }}</strong><small>{{ type.weighted ? "权重" : "名单" }}</small>
-        </button>
-        <button class="atlas-entry text-entry" :aria-pressed="!selected" @click="choose(null)">
-          <strong>抽卡设置</strong><small>全局及好友面板</small>
         </button>
       </div>
       <details class="small text-secondary mt-3">
@@ -44,8 +40,7 @@ function choose(type) {
       </details>
     </template>
     <KeepAlive>
-      <PoolPlans v-if="selected" :key="selected.id" :type="selected" />
-      <section v-else aria-label="抽卡设置"><GachaConfig /></section>
+      <PoolPlans :key="selected.id" :type="selected" />
     </KeepAlive>
   </AtlasLayout>
 </template>

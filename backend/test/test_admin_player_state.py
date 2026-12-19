@@ -119,27 +119,36 @@ class PlayerStateTests(unittest.TestCase):
         character_inventory.initialize_starter_inventory(
             self.path, "one", character_definitions.stock_character(self.catalog, 1))
         original = state.gacha_config(self.path)
-        state.update_gacha_config(self.path, {"title": "Custom", "max_inventory": 2}, original["revision"])
-        self.assertEqual(gacha.parameters(self.path)["friend"]["title"], "Custom")
-        result = gacha.draw(self.path, "one", 1, "request", catalog=self.catalog)
-        with self.assertRaises(OverflowError):
-            gacha.draw(self.path, "one", 1, "full", catalog=self.catalog)
+        from unittest.mock import patch
+        self.assertEqual(set(original["values"]), {"title", "description", "starts_at", "ends_at", "enabled"})
+        for invalid in ({"enabled": 1}, {"max_inventory": 2}, {"starts_at": True},
+                        {"starts_at": 100, "ends_at": 100}, {"ends_at": -1}):
+            with self.assertRaises(ValueError):
+                state.update_gacha_config(self.path, invalid, original["revision"])
+        current = state.update_gacha_config(self.path, {"title": "Custom", "starts_at": 100, "ends_at": 200},
+                                            original["revision"])
         with self.assertRaisesRegex(ValueError, "changed since"):
-            state.update_gacha_config(self.path, {"enabled": False}, original["revision"])
-        current = state.gacha_config(self.path)
-        state.update_gacha_config(self.path, {"enabled": False}, current["revision"])
+            state.update_gacha_config(self.path, {"title": "stale"}, original["revision"])
         gacha.initialize(self.path)
-        self.assertFalse(gacha.parameters(self.path)["gachaPossible"])
+        self.assertEqual(state.gacha_config(self.path)["revision"], current["revision"])
+        self.assertEqual(gacha.parameters(self.path)["friend"]["title"], "Custom")
+        with patch("server_clock.unix_seconds", return_value=99), self.assertRaises(LookupError):
+            gacha.draw(self.path, "one", 1, "early", catalog=self.catalog)
+        with patch("server_clock.unix_seconds", return_value=100):
+            result = gacha.draw(self.path, "one", 1, "request", catalog=self.catalog)
+        with patch("server_clock.unix_seconds", return_value=200):
+            self.assertEqual(gacha.draw(self.path, "one", 1, "request", catalog=self.catalog), result)
+            with self.assertRaisesRegex(LookupError, "outside draw period"):
+                gacha.draw(self.path, "one", 1, "new", catalog=self.catalog)
+        state.update_gacha_config(self.path, {"starts_at": None, "ends_at": None, "enabled": True}, current["revision"])
+        gacha.draw(self.path, "one", 1, "new", catalog=self.catalog)
         for path, expected in ((self.path.users, 0), (self.path.definitions, 1)):
             with closing(sqlite3.connect(path)) as db:
                 count = db.execute(
                     "SELECT count(*) FROM sqlite_master WHERE type='table' AND name='gacha_config'"
                 ).fetchone()[0]
                 self.assertEqual(count, expected)
-        self.assertEqual(gacha.draw(self.path, "one", 1, "request", catalog=self.catalog), result)
-        with self.assertRaisesRegex(LookupError, "disabled"):
-            gacha.draw(self.path, "one", 1, "new", catalog=self.catalog)
-        self.assertEqual(character_inventory.count(self.path, "one")["num"], 2)
+        self.assertEqual(character_inventory.count(self.path, "one")["num"], 3)
 
 
 if __name__ == "__main__":

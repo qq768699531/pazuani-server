@@ -3,7 +3,6 @@ import re
 import uuid
 
 import database.activities
-import database.gacha
 import gacha
 import server_clock
 import shop_catalog
@@ -56,9 +55,6 @@ def create(db, user, action, data, catalog):
     if mode != "item":
         if quantity not in ((1, 10) if mode == "gacha" else (1,)):
             raise ValueError("invalid draw size")
-        config = database.gacha.gacha_config(db)
-        if not config or not config[0]:
-            raise LookupError("unavailable draw")
     key = data.get("local_request_id")
     if "local_request_id" in data and (not isinstance(key, str) or not re.fullmatch(r"[\w-]{1,128}", key)):
         raise ValueError("invalid order key")
@@ -74,6 +70,8 @@ def create(db, user, action, data, catalog):
             return {"id": old[0]}
         if mode != "item":
             kind = {"gacha": "paid", "boss_gacha": "boss", "stepup_gacha": "stepup"}[mode]
+            if not tx.draw_config(kind).is_open(now):
+                raise LookupError("outside draw period")
             pool, _ = gacha.configured_pool(tx, catalog, kind)
             if not pool or (kind == "boss" and sub not in pool):
                 raise LookupError("unavailable draw")

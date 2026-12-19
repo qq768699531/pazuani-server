@@ -381,6 +381,38 @@ class SimulationTests(unittest.TestCase):
         self.assertEqual(empty["box"]["numRemain"], 0)
         self.assertEqual(self.post("request_stock"), before)
 
+    def test_draw_schedules_are_independent(self):
+        from database import admin_player
+
+        def schedule(kind, **changes):
+            row = admin_player.gacha_config(self.db, kind)
+            admin_player.update_gacha_config(self.db, changes, row["revision"], kind)
+
+        schedule("stepup", title="Step", description="Steps", ends_at=1)
+        schedule("box", title="Box", description="Boxes")
+        panel = self.post("request_gacha_param2")
+        self.assertIsNone(panel["stepup"])
+        self.assertEqual(panel["box"]["title"], "Box")
+        self.assertEqual(self.post("request_get_select_stepup_gacha")["select_step_up_gacha_id"], 0)
+        self.post("create_bill_stepup_gacha", gacha_id=1, real_gacha_id=1, expected=400)
+        self.post("request_campaign_gacha", gacha_id=1)
+        schedule("stepup", ends_at=None, enabled=True)
+        schedule("box", ends_at=1)
+        panel = self.post("request_gacha_param2")
+        self.assertEqual(panel["stepup"][0]["title"], "Step")
+        self.assertEqual(panel["box"]["boxMode"], 0)
+        self.post("request_box_gacha_reset", vc="63000", expected=400)
+        self.post("request_campaign_gacha", gacha_id=1, expected=400)
+        schedule("boss", enabled=False)
+        self.post("request_boss_get_gacha_param", chara_id=73, expected=400)
+        self.post("create_bill_boss_gacha", chara_id=73, expected=400)
+        order = self.post("create_bill_gacha", gacha_id=1, num=1)["id"]
+        result = self.post("apply_bill_gacha", transaction_id=order)
+        schedule("paid", enabled=False)
+        self.assertEqual(self.post("apply_bill_gacha", transaction_id=order), result)
+        self.post("create_bill_gacha", gacha_id=1, num=1, local_request_id="after", expected=400)
+        self.post("request_friend_gacha", gacha_id=1, num=1, app_time=-1, use_item=0)
+
     def test_pool_types_are_independent_across_panels_draws_and_resets(self):
         def configure(kind, keys, revision=0):
             entries = [{"id": key, "weight": 1} for key in keys]

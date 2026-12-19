@@ -211,11 +211,14 @@ class AdminHandler:
                     raise ValueError("invalid query")
                 self.respond(200, player_database.player_state(self.server.db, query["id"][0]))
                 return
-            if parsed.path == "/admin/api/gacha-pools":
+            if parsed.path in ("/admin/api/gacha-pools", "/admin/api/gacha-config"):
                 query = parse_qs(parsed.query, keep_blank_values=True, strict_parsing=True)
                 if query and (set(query) != {"kind"} or len(query["kind"]) != 1):
                     raise ValueError("无效的卡池查询")
                 kind = query.get("kind", ["friend"])[0]
+                if parsed.path == "/admin/api/gacha-config":
+                    self.respond(200, player_database.gacha_config(self.server.db, kind))
+                    return
                 with self.server.admin_lock:
                     catalog = gacha.draw_catalog(self.server)
                     result = database.gacha.pools_for(self.server.db, kind)
@@ -223,11 +226,6 @@ class AdminHandler:
                         {"id": key, "name": catalog[key]["param"]["em_name"], "star": catalog[key]["star_level"]}
                         for key in sorted(gacha.eligible_ids(catalog, kind))]
                 self.respond(200, result)
-                return
-            if parsed.path == "/admin/api/gacha-config":
-                if parsed.query:
-                    raise ValueError("query not allowed")
-                self.respond(200, player_database.gacha_config(self.server.db))
                 return
             if parsed.path in {"/admin/api/player-instances", "/admin/api/player-formation",
                                "/admin/api/player-tutorial"}:
@@ -422,8 +420,9 @@ class AdminHandler:
                     result = database.gacha.save_pools(
                         self.server.db, kind, payload["active"], payload["pools"], payload["expected"],
                         set(gacha.eligible_ids(gacha.draw_catalog(self.server), kind)))
-            elif self.path == "/admin/api/gacha-config" and set(payload) == {"changes", "expected"}:
-                result = player_database.update_gacha_config(self.server.db, payload["changes"], payload["expected"])
+            elif self.path == "/admin/api/gacha-config" and set(payload) - {"kind"} == {"changes", "expected"}:
+                result = player_database.update_gacha_config(
+                    self.server.db, payload["changes"], payload["expected"], payload.get("kind", "friend"))
             elif self.path == "/admin/api/player-instance" and set(payload) == {"user_id", "char_id", "serial_no", "changes", "expected"}:
                 result = inventory_database.update_instances(self.server.db, payload["user_id"], [
                     {key: value for key, value in payload.items() if key != "user_id"}])["instances"][0]

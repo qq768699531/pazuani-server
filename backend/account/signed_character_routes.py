@@ -9,9 +9,11 @@ import character_synthesis_protocol
 import database
 import database.character
 import database.activities
+import database.gacha
 import game_views
 import database.player
 import gacha
+import server_clock
 import logging
 import service
 from signed_result import RESPONDED, UNHANDLED
@@ -174,16 +176,21 @@ def dispatch(self, payload):
         if not self.prepare_starter_inventory(user_id, character_id):
             return RESPONDED
         if self.path == service.GACHA_PARAM_PATH:
-            data = gacha.parameters(self.server.db)
-            if data["gachaPossible"]:
-                with database.activities.transaction(self.server.db) as tx:
-                    catalog = gacha.draw_catalog(self.server)
-                    data["stepup"] = game_views.stepup(tx, user_id, catalog)
+            with database.activities.transaction(self.server.db) as tx:
+                configs = {kind: tx.draw_config(kind) for kind in database.gacha.POOL_KINDS}
+                now = server_clock.unix_seconds()
+                data = gacha.parameters(self.server.db, configs, now)
+                catalog = gacha.draw_catalog(self.server)
+                data["gachaPossible"] = data["gachaPossible"] and bool(gacha.pool_ids(catalog))
+                if configs["stepup"].is_open(now):
+                    data["stepup"] = game_views.stepup(tx, user_id, catalog, configs["stepup"])
+                config = configs["box"]
+                if config.is_open(now):
                     box, _ = gacha.box_pool(tx, catalog, user_id)
-                    data["gachaPossible"] = bool(gacha.pool_ids(catalog))
                     remaining = min(10, len(box))
-                    data["box"].update(title="演習箱", txt="重複なし", numRemain=remaining, boxReset=1,
-                                       soldOut=int(not remaining), boxMode=1, nowCost=0, defCost=0)
+                    data["box"].update(title=config.title, txt=config.description, numRemain=remaining,
+                                       start_date=config.starts_at or 0, end_date=config.ends_at or 0,
+                                       boxReset=1, soldOut=int(not remaining), boxMode=1, nowCost=0, defCost=0)
         else:
             try:
                 catalog = gacha.draw_catalog(self.server)

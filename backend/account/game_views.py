@@ -3,7 +3,6 @@ from copy import deepcopy
 
 import database.activities
 import battles
-import database.gacha
 import event_boards
 import event_views
 import friends
@@ -43,7 +42,7 @@ def _social(tx, user, action, data):
     return dict(friend_p_add=new-before, friend_p_new=new, friend_p_max=limit)
 
 
-def stepup(tx, user, catalog):
+def stepup(tx, user, catalog, config):
     pool = gacha.configured_pool(tx, catalog, "stepup")[0]
     if not pool:
         # The APK treats any non-null list as an active panel and reads stepup[0].
@@ -54,9 +53,9 @@ def stepup(tx, user, catalog):
              for key in pool]
     items.extend([""] * (5 - len(items)))
     step = tx.value(user, "stepup") % 3 + 1
-    return [dict(num=tx.item_count(user, gacha.STEPUP_TICKET), title="演習召喚",
-                 txt="レア召喚券1枚または模擬決済・3回目は最高レア", defCost=10,
-                 nowCost=10, campaignTimer=0, pictureName="", start_date=1, end_date=server_clock.week_end(),
+    return [dict(num=tx.item_count(user, gacha.STEPUP_TICKET), title=config.title,
+                 txt=config.description, defCost=10,
+                 nowCost=10, campaignTimer=0, pictureName="", start_date=config.starts_at or 1, end_date=config.ends_at or server_clock.week_end(),
                  step=step, stepMax=step == 3, nextStepMax=step == 2, select_stepup=True,
                  gacha_id=1, real_gacha_id=1, chara_model_id=featured["model_id"], price=10,
                  numRare=int(step == 3), doubleBonus=0, items=items, dataTableId=1,
@@ -77,10 +76,13 @@ def handle(db, user, action, data, catalog, enabled):
             raise LookupError("empty party")
     else:
         party = []
-    if action in ("gacha_param", "get_select_stepup_gacha", "boss_get_gacha_param"):
-        config = database.gacha.gacha_config(db) if enabled else None
-        enabled = bool(config and config[0] and gacha.pool_ids(catalog))
     with database.activities.transaction(db) as tx:
+        if action in ("gacha_param", "get_select_stepup_gacha", "boss_get_gacha_param"):
+            kind = "boss" if action == "boss_get_gacha_param" else "stepup"
+            config = tx.draw_config(kind)
+            enabled = enabled and config.is_open(server_clock.unix_seconds())
+            candidates = gacha.configured_pool(tx, catalog, kind)[0] if enabled else []
+            enabled = bool(candidates)
         if not tx.save_exists(user):
             raise LookupError("missing save")
         if action == "shop_lucky_bag":
@@ -95,15 +97,15 @@ def handle(db, user, action, data, catalog, enabled):
         if action == "gacha_param":
             view.update(friend_p=tx.value(user, "friend"), syousyu=tx.item_count(user, 3),
                         daisyousyu=tx.item_count(user, 4), campaign=dict(active=enabled,
-                        txt="演習召喚・3回目は最高レア" if enabled else "休止中"))
+                        txt=config.description if enabled else "休止中"))
             view["cost"].update(spDef=10, spNow=10, tenDef=100, tenNow=100,
                                 firstSp=not tx.value(user, "stepup"))
             return view
         if action == "get_select_stepup_gacha":
-            return {"select_step_up_gacha_id": int(enabled and bool(gacha.configured_pool(tx, catalog, "stepup")[0]))}
+            return {"select_step_up_gacha_id": int(enabled)}
         if action == "boss_get_gacha_param":
             char = number(data, "chara_id")
-            if not enabled or char not in gacha.configured_pool(tx, catalog, "boss")[0]:
+            if char not in candidates:
                 raise LookupError("unavailable boss")
             return dict(cost=30, stock=tx.value(user, "friend"), web_page_view_chara_id=char)
         if action == "evo_chara":

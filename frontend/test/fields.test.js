@@ -71,7 +71,7 @@ it("automatically persists existing mail content while leaving unchanged attachm
 
 it("loads and saves real gacha configuration rather than mutating its read-only history", async () => {
   vi.useFakeTimers();
-  const record = {values: {enabled: true, title: "Local", description: "", max_inventory: 500}, revision: "a"};
+  const record = {server_time: 100, values: {enabled: true, title: "Box", description: "Pool", starts_at: null, ends_at: null}, revision: "a"};
   const writes = [];
   vi.stubGlobal("fetch", vi.fn(async (_path, options) => {
     if (!options) return {ok: true, json: async () => record};
@@ -80,11 +80,35 @@ it("loads and saves real gacha configuration rather than mutating its read-only 
     return {ok: true, json: async () => record};
   }));
   const admin = createAdmin();
-  const wrapper = mount(GachaConfig, {global: {provide: {admin}}});
+  const wrapper = mount(GachaConfig, {props: {kind: "box"}, global: {provide: {admin}}});
   await flushPromises();
-  await wrapper.find('input[type="checkbox"]').setValue(false);
+  expect(fetch.mock.calls[0][0]).toContain("?kind=box");
+  expect(wrapper.get('input[type="checkbox"]').element.checked).toBe(true);
+  expect(wrapper.text()).not.toContain("库存");
+  const start = wrapper.get('input[type="datetime-local"]');
+  await start.setValue("2030-05-06T10:30");
   await vi.advanceTimersByTimeAsync(5000);
-  expect(writes).toEqual([{changes: {enabled: false}, expected: "a"}]);
-  expect(record.values.enabled).toBe(false);
+  expect(writes).toEqual([{kind: "box", changes: {starts_at: new Date(2030, 4, 6, 10, 30).getTime() / 1000}, expected: "a"}]);
+  await start.setValue("");
+  await vi.advanceTimersByTimeAsync(5000);
+  expect(writes[1]).toEqual({kind: "box", changes: {starts_at: null}, expected: "b"});
+  wrapper.unmount();
+});
+
+it("turns off an expired pool without writing from the browser", async () => {
+  vi.useFakeTimers();
+  const admin = createAdmin();
+  admin.request = vi.fn(async () => ({server_time: 100, revision: "a",
+    values: {enabled: true, title: "Pool", description: "Test", starts_at: 101, ends_at: 102}}));
+  admin.post = vi.fn();
+  const wrapper = mount(GachaConfig, {props: {kind: "friend"}, global: {provide: {admin}}});
+  await flushPromises();
+  expect(wrapper.text()).toContain("未开始");
+  await vi.advanceTimersByTimeAsync(1000);
+  expect(wrapper.text()).toContain("开放中");
+  await vi.advanceTimersByTimeAsync(1000);
+  expect(wrapper.text()).toContain("已到期");
+  expect(wrapper.get('input[type="checkbox"]').element.checked).toBe(false);
+  expect(admin.post).not.toHaveBeenCalled();
   wrapper.unmount();
 });

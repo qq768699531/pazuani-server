@@ -6,6 +6,7 @@ import character_inventory
 import character_definitions
 import database.gacha
 import numeric_rules
+import server_clock
 from domain.gacha import RequestConflict, allocate_serials, validate_draw
 
 MAX_INVENTORY = character_inventory.MAX_INT
@@ -28,19 +29,20 @@ def initialize(db):
     database.gacha.initialize_gacha(db)
 
 
-def parameters(db):
+def parameters(db, configs=None, now=None):
     # 阶梯与活动箱由参数接口按玩家状态补全。
     unavailable = {
         "num": 0, "title": "利用不可", "txt": "未対応",
         "defCost": 1, "nowCost": 1, "campaignTimer": 0,
         "pictureName": "", "start_date": 0, "end_date": 0, "numExec": 1,
     }
-    config = database.gacha.gacha_config(db)
-    if config is None:
-        raise LookupError("gacha configuration unavailable")
+    configs = configs or database.gacha.configs(db)
+    now = server_clock.unix_seconds() if now is None else now
+    config = configs["friend"]
     friend = {
-        **unavailable, "title": "無料テスト" if config[1] == "ローカル無料テスト" else config[1],
-        "txt": "対象の武将から抽選" if config[2] == "所持済み初期キャラのコピー" else config[2],
+        **unavailable, "title": config.title, "txt": config.description if config.is_open(now) else "休止中",
+        "start_date": config.starts_at or 0, "end_date": config.ends_at or 0,
+        "numExec": int(config.is_open(now)),
         "defCost": 0, "nowCost": 0,
         "lunch": False, "limited": 0, "maturi_txt": "",
     }
@@ -52,7 +54,7 @@ def parameters(db):
         "stepup": None, "absolute": None, "sengoku": None, "sengoku10": None,
         "box": {**unavailable, "boxReset": 0, "numRemain": 0, "soldOut": 1,
                 "boxMode": 0, "medalName": ""},
-        "gachaPossible": bool(config[0]),
+        "gachaPossible": any(c.is_open(now) for c in configs.values()),
     }
 
 
@@ -99,19 +101,13 @@ def box_pool(tx, catalog, user):
     return [key for key in box if key in valid], True
 
 
-def grant_unit(transaction, user, catalog, char, *, level=None, capacity=None):
+def grant_unit(transaction, user, catalog, char, *, level=None):
     """Resolve a server-selected definition and persist one copy in the caller's transaction."""
     row = (catalog or {}).get(char)
     if not row or row.get("resource_only") or not row.get("collection_visible", True) or row.get("model_id", 0) <= 0:
         raise LookupError("unavailable character")
     total, previous = transaction.inventory_capacity(user, char)
-    if capacity is None:
-        config = transaction.config()
-        if config is None:
-            raise LookupError("inventory capacity unavailable")
-        capacity = config[3]
-    serial = allocate_serials(total, previous if previous is not None else -1, 1,
-                              min(MAX_INVENTORY, capacity))[0]
+    serial = allocate_serials(total, previous if previous is not None else -1, 1, MAX_INVENTORY)[0]
     db = transaction.definition_connection()
     unit = character_definitions.stock_character(catalog, char, serial, db=db)
     if level is not None:
@@ -147,11 +143,9 @@ def draw(db, user_id, count, request_id=None, *, catalog=None, random_pool=False
                 if previous[0] != count or (mode == "boss" and previous[1][0]["char_id"] != target):
                     raise RequestConflict("request id reused")
                 return previous[1]
-        config = transaction.config()
-        if config is None:
-            raise LookupError("gacha configuration unavailable")
-        if not config[0]:
-            raise LookupError("gacha is disabled")
+        kind = ("paid" if receipt else "box") if mode == "campaign" else mode
+        if not transaction.progress.draw_config(kind).is_open(server_clock.unix_seconds()):
+            raise LookupError("outside draw period")
         save = transaction.starter_character(user_id)
         if save is None:
             raise LookupError("save not found")
@@ -173,7 +167,6 @@ def draw(db, user_id, count, request_id=None, *, catalog=None, random_pool=False
             if mode == "campaign" and not receipt:
                 pool, opened = box_pool(transaction.progress, catalog, user_id)
             else:
-                kind = "paid" if mode == "campaign" else mode
                 pool, configured = configured_pool(transaction.progress, catalog, kind)
         if random_pool and not pool:
             raise LookupError("empty character pool")
@@ -212,11 +205,11 @@ def draw(db, user_id, count, request_id=None, *, catalog=None, random_pool=False
         results = []
         for char_id in picks:
             if catalog:
-                results.append(grant_unit(transaction, user_id, catalog, char_id, capacity=config[3]))
+                results.append(grant_unit(transaction, user_id, catalog, char_id))
                 continue
             total, last_serial = transaction.inventory_capacity(user_id, char_id)
             serial_no = allocate_serials(total, last_serial if last_serial is not None else -1,
-                                         1, min(MAX_INVENTORY, config[3]))[0]
+                                         1, MAX_INVENTORY)[0]
             character = {
                 "char_id": char_id, "serial_no": serial_no, "lv": 1, "exp": 0,
                 "param": original["param"], "awake_param": {}, "grace": [], "skill": [],

@@ -56,7 +56,7 @@ it("removes the correct member on page two and returns to the last remaining pag
   const characters = Array.from({length: 51}, (_, i) => ({id: i+1, name: "A", star: 2}));
   const admin = {navigate: action => action(), request: async () => ({revision: 0, active: null, characters,
     pools: [{name: "A", entries: characters.map(({id}) => ({id, weight: 1}))}]})};
-  const wrapper = mount(PoolEditor, {global: {provide: {admin}}});
+  const wrapper = mount(PoolEditor, {global: {provide: {admin}, stubs: {GachaConfig: true}}});
   await flushPromises();
   await wrapper.get("#friend-members-page-input").setValue("2");
   await wrapper.get(".page-jump").trigger("submit");

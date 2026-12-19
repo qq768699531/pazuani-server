@@ -524,6 +524,15 @@ class AdminHttpTests(unittest.TestCase):
         self.assertEqual(post("/admin/api/gacha-config", payload), 200)
         self.assertEqual(post("/admin/api/gacha-config", payload), 400)
         self.assertEqual(gacha.parameters(self.server.db)["friend"]["title"], "Changed")
+        url = "/admin/api/gacha-config"
+        config = json.loads(self.request("GET", url + "?kind=box")[1])
+        self.assertNotIn("max_inventory", config["values"])
+        self.assertTrue(config["values"]["enabled"])
+        self.assertEqual(post(url, {"kind": "box", "changes": {"ends_at": 100}, "expected": config["revision"]}), 200)
+        self.assertIsNone(json.loads(self.request("GET", url + "?kind=friend")[1])["values"]["ends_at"])
+        expired = json.loads(self.request("GET", url + "?kind=box")[1])["values"]
+        self.assertEqual(expired["ends_at"], 100)
+        self.assertFalse(expired["enabled"])
 
     def test_existing_instance_formation_and_tutorial_management_handlers(self):
         character_inventory.initialize_starter_inventory(self.server.db, "player-1",

@@ -1,5 +1,6 @@
 <script setup>
 import { computed, inject, onMounted, onBeforeUnmount, ref, watch } from "vue";
+import GachaConfig from "./GachaConfig.vue";
 import Pagination from "../shared/Pagination.vue";
 import AtlasHeader from "../shared/AtlasHeader.vue";
 import { api } from "./api.js";
@@ -101,6 +102,7 @@ async function save() {
     <AtlasHeader :title="type.name" unit="方案" :total="pools.length" add="新建方案"
       :disabled="busy || !loaded || pools.length >= 32" @create="create" />
     <p class="text-body-secondary small">{{ type.rule }}</p>
+    <GachaConfig :kind="type.id" />
     <label>保存后生效的方案
       <select class="form-select" v-model="active" :disabled="busy || !loaded">
         <option :value="-1">默认 · {{ type.fallback }}</option>

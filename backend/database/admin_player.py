@@ -11,6 +11,8 @@ import database
 import database.commander
 import database.core
 import numeric_rules
+import server_clock
+from .gacha import DrawConfig
 
 from .admin_definitions import _STATEMENTS, _user_id
 
@@ -165,36 +167,43 @@ def update_mail(path, user_id, uid, changes, expected):
             return mail_record(db.execute(_STATEMENTS["edit_mail"], (user_id, uid)).fetchone())
 
 
-def _gacha_config(db):
-    row = db.execute(_STATEMENTS["gacha_config"]).fetchone()
+def _gacha_config(db, kind):
+    if not isinstance(kind, str):
+        raise ValueError("未知卡池类型")
+    row = db.execute(_STATEMENTS["gacha_config"], (kind,)).fetchone()
     if row is None:
-        raise LookupError("local gacha configuration unavailable")
-    return {"values": {"enabled": bool(row[0]), "title": row[1],
-                       "description": row[2], "max_inventory": row[3]}, "revision": revision(row)}
+        raise ValueError("未知卡池类型")
+    config = DrawConfig(*row)
+    now = server_clock.unix_seconds()
+    values = dict(config._asdict(), enabled=config.enabled_at(now))
+    return {"values": values, "server_time": now, "revision": revision((kind, *row))}
 
 
-def gacha_config(path):
+def gacha_config(path, kind="friend"):
     with database.core.connect(path) as db:
-        return _gacha_config(db)
+        return _gacha_config(db, kind)
 
 
-def update_gacha_config(path, changes, expected):
+def update_gacha_config(path, changes, expected, kind="friend"):
     if (not isinstance(changes, dict) or not changes
-            or not set(changes) <= {"enabled", "title", "description", "max_inventory"}):
-        raise ValueError("invalid local gacha changes")
+            or not set(changes) <= {"title", "description", "starts_at", "ends_at", "enabled"}):
+        raise ValueError("invalid gacha changes")
     with database.core.connect(path) as db:
         db.execute(_STATEMENTS["begin_write"])
         with db:
-            current = _gacha_config(db)
+            current = _gacha_config(db, kind)
             if current["revision"] != expected:
-                raise ValueError("local gacha configuration changed since it was loaded")
+                raise ValueError("gacha configuration changed since it was loaded")
             values = {**current["values"], **changes}
             _flag(values["enabled"], "gacha enabled")
-            _integer(values["max_inventory"], "gacha inventory capacity")
-            if (values["max_inventory"] == 0 or any(not isinstance(values[key], str)
-                    or not values[key].strip() or len(values[key]) > maximum
-                    for key, maximum in (("title", 100), ("description", 1000)))):
-                raise ValueError("invalid local gacha configuration")
+            start, end = values["starts_at"], values["ends_at"]
+            if any(t is not None and (type(t) is not int or not 0 <= t < 2**31) for t in (start, end)):
+                raise ValueError("开放时间超出客户端范围")
+            if start is not None and end is not None and start >= end:
+                raise ValueError("结束时间必须晚于开放时间")
+            if any(not isinstance(values[key], str) or not values[key].strip() or len(values[key]) > maximum
+                   for key, maximum in (("title", 100), ("description", 1000))):
+                raise ValueError("请检查卡池标题和说明")
             db.execute(_STATEMENTS["update_gacha_config"], (
-                int(values["enabled"]), values["title"], values["description"], values["max_inventory"]))
-            return _gacha_config(db)
+                values["title"], values["description"], start, end, int(values["enabled"]), kind))
+            return _gacha_config(db, kind)

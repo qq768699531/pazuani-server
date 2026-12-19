@@ -1,4 +1,5 @@
 from contextlib import contextmanager
+from typing import NamedTuple
 from .core import _require_save, _sql, _write_transaction, connect
 from .inventory import _add_character, _grace_capability, _starter_character, _read_character, normalize_character_uid
 from .paths import DatabasePaths
@@ -25,9 +26,45 @@ def initialize_gacha(path):
             connection.execute(_sql("initialize_gacha_config"))
             connection.execute(_sql("initialize_gacha_config_default"))
 
-def gacha_config(path):
-    with connect(path) as connection:
-        return connection.execute(_sql("gacha_config")).fetchone()
+        # 测试兼容迁移。仅继承旧好友文案，后续每种抽取独立维护。
+        connection.execute(_sql("create_draw_config"))
+        if "enabled" not in {row[1] for row in connection.execute(_sql("draw_config_columns"))}:
+            connection.execute(_sql("add_draw_switch"))
+        connection.execute(_sql("seed_friend_config"))
+        connection.executemany(_sql("seed_draw_config"), [
+            ("box", "演習箱", "重複なし"),
+            ("stepup", "演習召喚", "レア召喚券1枚または模擬決済・3回目は最高レア"),
+            ("boss", "指定首领", "指定目标召唤"),
+            ("paid", "普通订单", "单抽或十连"),
+        ])
+
+
+class DrawConfig(NamedTuple):
+    title: str
+    description: str
+    starts_at: int | None
+    ends_at: int | None
+    enabled: int
+
+    def enabled_at(self, now):
+        return bool(self.enabled) and (self.ends_at is None or now < self.ends_at)
+
+    def is_open(self, now):
+        return self.enabled_at(now) and (self.starts_at is None or self.starts_at <= now)
+
+
+def config(connection, kind):
+    row = connection.execute(_sql("draw_config"), (kind,)).fetchone()
+    if not row:
+        raise LookupError("draw configuration unavailable")
+    return DrawConfig(*row)
+
+
+def configs(path):
+    with connect(path) as connection, connection:
+        connection.execute(_sql("begin_pool_snapshot"))
+        return {kind: config(connection, kind) for kind in POOL_KINDS}
+
 
 class GachaTransaction:
     def __init__(self, connection):
@@ -39,9 +76,6 @@ class GachaTransaction:
 
     def definition_connection(self):
         return self._connection
-
-    def config(self):
-        return self._connection.execute(_sql("gacha_config")).fetchone()
 
     def previous_draw(self, user_id, request_id):
         row = self._connection.execute(

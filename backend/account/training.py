@@ -146,13 +146,10 @@ def handle(db, user, action, payload, catalog):
         enemy = battles.enemy(tx, user, "training", clears, catalog)
         reward = tx.snapshot(user, "training.reward")
         if not reward or reward["key"] != key:
-            draws = database.gacha.GachaTransaction(definitions)
-            total, _ = draws.inventory_capacity(user, enemy)
-            config = draws.config()
             rates = puzzle_rules.reward_rates(tx, user, catalog)
             chance = puzzle_rules.boss_chance(rates, DROP_RATE)
             reward = dict(key=key, char=enemy, skill_rates=rates,
-                          drop=bool(config and total < config[3] and random.random() < chance))
+                          drop=random.random() < chance)
             tx.store(user, "training.reward", reward)
         sequence, _ = battles.build(catalog, enemy, NAME, difficulty, 100*difficulty, COST, key=key)
         sequence["boss_get_info"].update(get_flag=reward["drop"], boss_param=catalog[enemy]["param"])

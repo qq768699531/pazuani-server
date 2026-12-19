@@ -9,6 +9,7 @@ import database.activities
 import database.character
 import database.gacha
 import gacha
+import server_clock
 import missions
 import wallet
 from event_boards import number
@@ -180,6 +181,8 @@ def handle(db, user, action, data, catalog):
         if action == "box_gacha_reset":
             if data.get("vc") != "63000":
                 raise ValueError("invalid version")
+            if not tx.draw_config("box").is_open(server_clock.unix_seconds()):
+                raise LookupError("outside draw period")
             tx.store(user, "box", None)
             return {"numRemain_": min(10, len(gacha.configured_pool(tx, catalog, "box")[0]))}
         if action == "unlock_keybattle":

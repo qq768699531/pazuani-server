@@ -28,7 +28,8 @@ function stage() {
     for (const field of props.fields) {
       if (previous[field.key] === next[field.key]) continue;
       const value = next[field.key];
-      if (field.type === "number") {
+      if (field.serialize) changes[field.key] = field.serialize(value);
+      else if (field.type === "number") {
         changes[field.key] = integer(value, field.min ?? 0, field.max ?? 2147483647, field.label);
       } else if (field.type === "decimal") {
         const number = Number(value);
@@ -56,9 +57,9 @@ function stage() {
   <form class="row g-2" @submit.prevent>
     <label v-for="field in fields" :key="field.key" class="col-12 col-md-6 col-xl-4">{{ field.label }}
       <textarea v-if="field.type === 'textarea'" v-model="form[field.key]" class="form-control" :maxlength="field.maxlength" @input="stage"></textarea>
-      <input v-else-if="field.type === 'checkbox'" v-model="form[field.key]" class="form-check-input ms-2" type="checkbox" @change="stage">
+      <input v-else-if="field.type === 'checkbox'" v-model="form[field.key]" class="form-check-input ms-2" type="checkbox" :disabled="field.disabled" @change="stage">
       <input v-else v-model="form[field.key]" class="form-control" :type="field.type === 'decimal' ? 'number' : field.type || 'text'"
-        :min="field.min ?? 0" :max="field.max ?? 2147483647" :step="field.type === 'decimal' ? 'any' : undefined"
+        :min="field.min ?? 0" :max="field.max ?? 2147483647" :step="field.type === 'decimal' ? 'any' : field.step"
         :maxlength="field.maxlength" @input="stage">
     </label>
   </form>

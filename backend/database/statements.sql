@@ -61,8 +61,25 @@ CREATE TABLE IF NOT EXISTS gacha_config (id INTEGER PRIMARY KEY CHECK(id = 1), e
 -- name: initialize_gacha_config_default
 INSERT OR IGNORE INTO gacha_config VALUES (1, 1, 'ローカル無料テスト', '所持済み初期キャラのコピー', 2147483647)
 
--- name: gacha_config
-SELECT enabled, title, description, max_inventory FROM gacha_config WHERE id = 1
+-- name: create_draw_config
+CREATE TABLE IF NOT EXISTS draw_pool_config (
+    kind TEXT PRIMARY KEY, title TEXT NOT NULL, description TEXT NOT NULL,
+    starts_at INTEGER, ends_at INTEGER, enabled INTEGER NOT NULL DEFAULT 1 CHECK(enabled IN (0,1)),
+    CHECK (starts_at < ends_at))
+-- name: draw_config_columns
+PRAGMA table_info(draw_pool_config)
+-- name: add_draw_switch
+ALTER TABLE draw_pool_config ADD COLUMN enabled INTEGER NOT NULL DEFAULT 1 CHECK(enabled IN (0,1))
+-- name: seed_friend_config
+INSERT OR IGNORE INTO draw_pool_config(kind, title, description)
+SELECT 'friend',
+       CASE title WHEN 'ローカル無料テスト' THEN '無料テスト' ELSE title END,
+       CASE description WHEN '所持済み初期キャラのコピー' THEN '対象の武将から抽選' ELSE description END
+FROM gacha_config WHERE id=1
+-- name: seed_draw_config
+INSERT OR IGNORE INTO draw_pool_config(kind, title, description) VALUES (?, ?, ?)
+-- name: draw_config
+SELECT title, description, starts_at, ends_at, enabled FROM draw_pool_config WHERE kind=?
 
 -- name: _starter_character_01
 SELECT character_id FROM player_saves WHERE user_id = ?
