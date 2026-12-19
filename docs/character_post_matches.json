@@ -1,4 +1,5 @@
 {
+  "4625": {"name": "傭兵・本多忠勝", "model": 7460, "stars": 6, "cost": 24, "maxHp": 2781, "maxAttack": 3002, "maxRecovery": 291, "special": "地獄激", "skills": ["神気攻化・炎LV3", "マグマプロテクションLV3"], "points": 20000, "source": "https://x.com/RacjinTweet/status/1194076114479652864"},
   "4834": {"name": "古の七王・スサノオ", "model": 7626, "source": "https://x.com/RacjinTweet/status/1303878368660779008"},
   "4838": {"name": "古の七王・アマテラス", "model": 7630, "source": "https://x.com/RacjinTweet/status/1391590063524302851"},
   "4842": {"name": "古の七王・ナガヤオウ", "model": 7634, "source": "https://x.com/RacjinTweet/status/1338681446869962763"},

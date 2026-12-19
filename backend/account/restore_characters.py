@@ -242,8 +242,9 @@ def apply_artwork(db, eligible, approved, quest):
     """Test-compatible artwork associations. Preserve collection numbers and player state."""
     candidates = {model: key for model, key, _ in eligible}
     cards = json.loads((ROOT / "docs/character_post_matches.json").read_text(encoding="utf-8"))
-    for number in ("5753", "5754", "6116", "6120"):
-        card = cards[number]
+    for number, card in cards.items():
+        if not {"cost", "maxHp", "maxAttack", "maxRecovery", "special", "stars"} <= card.keys():
+            continue
         original = quest[number]
         if (original["name"].replace("・", "") != card["name"].replace("・", "")
                 or original["stars"] != card["stars"]):
@@ -280,11 +281,11 @@ def apply_artwork(db, eligible, approved, quest):
                 continue
             if not db.execute("""SELECT 1 FROM characters c JOIN character_parameters p ON p.id=c.id
                     JOIN seed.characters s ON s.id=c.id AND s.model_id=c.model_id
-                    WHERE c.id=? AND c.star_id=6 AND p.em_attribute=? AND c.collection_visible=1
+                    WHERE c.id=? AND c.star_id=? AND p.em_attribute=? AND c.collection_visible=1
                     AND NOT EXISTS (SELECT 1 FROM character_instances WHERE char_id=c.id)
                     AND NOT EXISTS (SELECT 1 FROM stored_characters WHERE char_id=c.id)
                     AND NOT EXISTS (SELECT 1 FROM character_special_overrides WHERE id=c.id)""",
-                              (target, attr)).fetchone():
+                              (target, quest[str(entry["collectionNo"])]["stars"], attr)).fetchone():
                 continue
             if "cost" in entry:
                 # Fill only seed values, never overwrite custom statistics.

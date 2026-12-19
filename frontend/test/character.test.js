@@ -350,3 +350,14 @@ it("separates numbered sources, portrait estimates, conflicts and missing eviden
   expect(panel.text()).toContain("暂无匹配的网页来源");
   expect(panel.find("a").exists()).toBe(false);
 });
+
+it("shows the submitted quest card separately from the design team post", () => {
+  const panel = mountAttached(CharacterSources, { props: { number: 4625, model: 7460, name: "傭兵・本多忠勝" } });
+  const reward = panel.findAll("article").find(item => item.text().includes("RacjinTweet"));
+  expect(reward.get("a").attributes("href")).toBe("https://x.com/RacjinTweet/status/1194076114479652864");
+  expect(reward.text()).toContain("Cost 24");
+  expect(reward.text()).toContain("满级 HP 2781 · 攻击 3002 · 回复 291");
+  expect(reward.text()).toContain("地獄激");
+  expect(panel.text()).toContain("设计组");
+  expect(panel.text()).not.toContain("立绘按同组角色和进化形态推定");
+});

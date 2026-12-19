@@ -43,6 +43,10 @@ class GroupTests(unittest.TestCase):
                 self.assertEqual(catalog[7161][1], "識者・シャクシャイン")
                 self.assertEqual(catalog[7106][4], 99)
                 self.assertEqual(catalog[5392][3], 45)
+                reward = db.execute("""SELECT p.cost,p.em_hpmax,p.em_atmax,p.em_remax,s.name
+                    FROM characters c JOIN character_parameters p ON p.id=c.id
+                    JOIN specials s ON s.id=p.special_id WHERE c.collection_no=4625""").fetchone()
+                self.assertEqual(tuple(reward), (24, 2781, 3002, 291, "地獄激"))
                 for model, row in data["models"].items():
                     if model != "5392":
                         self.assertEqual(catalog[int(model)][1:3], (row["name"], row.get("stars", 0)))

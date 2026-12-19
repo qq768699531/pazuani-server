@@ -27,7 +27,7 @@ const cards = computed(() => {
   }
   if (match) {
     result.push({ title: "X · RacjinTweet", url: match.source, basis: byNumber, row: match,
-      detail: "配图对应候选模型 " + match.model,
+      detail: match.points ? `兑换需 ${match.points} 探索点。配图对应模型 ${match.model}。` : "配图对应候选模型 " + match.model,
       caution: match.model !== model ? "与当前模型不同，立绘待核。" : "" });
   }
   const guide = guides[number];
@@ -48,7 +48,7 @@ const cards = computed(() => {
       if (candidate !== model) continue;
       const row = extra?.post === post ? extra : { name: title };
       result.push({ title: "X · パズあに设计组", url: "https://x.com/racjin_pazani/status/" + post,
-        basis: byModel, row, detail: "按原帖角色名和立绘比对，图鉴号待核。",
+        basis: byModel, row, detail: "按原帖角色名与立绘比对，原帖未标图鉴号。",
         caution: row.provisional ? "原帖使用暂称。" : row.seriesNo ? "星级参照同组 No." + row.seriesNo + " 推定。"
           : row.evolutionStars ? "公告列出进化上限，当前形态星级待核。" : "" });
     }

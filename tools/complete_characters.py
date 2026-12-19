@@ -96,6 +96,28 @@ def import_rows(db, data, quests, guides):
                 put(key, model, row["name"], {"stars": row["stars"]})
         elif key in pristine and info[0].startswith("Character "):
             put(key, model, row["name"], row)
+    # A later reward card can complete a previously matched portrait.
+    for raw, card in read("docs/character_post_matches.json").items():
+        if not {"cost", "maxHp", "maxAttack", "maxRecovery", "special", "stars"} <= card.keys():
+            continue
+        model = card["model"]
+        key = models.get(model)
+        if key is None or key in blocked or current(key) != (card["name"], card["stars"], model):
+            continue
+        specials = db.execute("SELECT id FROM specials WHERE name=?", (card["special"],)).fetchall()
+        if len(specials) != 1:
+            raise ValueError(f"ambiguous or missing special for No.{raw}")
+        # Only replace seed values. Never overwrite an edited stat or special.
+        result = db.execute("""UPDATE character_parameters AS p SET
+            cost=?,em_hpmax=?,em_atmax=?,em_remax=?,special_id=?
+            WHERE p.id=? AND EXISTS (
+                SELECT 1 FROM characters c JOIN seed.character_parameters s ON s.id=c.id
+                WHERE c.id=p.id AND c.collection_no=? AND p.cost=s.cost AND p.em_hpmax=s.em_hpmax
+                AND p.em_atmax=s.em_atmax AND p.em_remax=s.em_remax AND p.special_id=s.special_id
+            )""", (card["cost"], card["maxHp"], card["maxAttack"], card["maxRecovery"],
+                   specials[0][0], key, int(raw)))
+        if result.rowcount:
+            changed.add(key)
     skill_slots(db, skills)
     records, indexes = definitions.read_connection(db)
     character_definitions.parse(*records, indexes=indexes)
