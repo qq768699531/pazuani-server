@@ -28,7 +28,7 @@ def _unavailable(handler, action, reason=None):
     handler.error_reason = f"business_{action}_{code}"
     logging.info("Signed business error action=%s response_id=%d", action, code)
     handler.original_response(service.response(handler.server.original_config, {},
-                                              response_id=code, description="Local mode: unavailable"))
+                                              response_id=code, description="Unavailable"))
     return RESPONDED
 
 
@@ -92,7 +92,7 @@ def dispatch(handler, payload):
             if "local_request_id" in payload and not isinstance(request_id, str):
                 raise ValueError("invalid draw key")
             units = gacha.draw(db, user, 1, request_id, catalog=catalog, random_pool=True,
-                               mode=action.removesuffix("_gacha"), target=target)
+                               mode=action.removesuffix("_gacha"), target=target, group=group)
             return gacha.response(action.removesuffix("_gacha"), units)
     except gacha.MissingTicket:
         return _unavailable(handler, action, 2002)

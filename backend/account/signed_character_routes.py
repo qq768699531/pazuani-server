@@ -165,13 +165,18 @@ def dispatch(self, payload):
             self.respond(503, {"error": "gacha test not enabled"})
             return RESPONDED
         if self.path == service.FRIEND_GACHA_PATH:
-            expected = {"gacha_id": 1, "use_item": 0, "app_time": -1}
-            if (any(type(payload.get(key)) is not int or payload[key] != value
-                    for key, value in expected.items())
-                    or type(payload.get("num")) is not int
-                    or payload["num"] not in (1, 10)
-                    or ("local_request_id" in payload
-                        and not isinstance(payload["local_request_id"], str))):
+            group, use, num, app_time = (payload.get(k) for k in ("gacha_id", "use_item", "num", "app_time"))
+            if (any(type(v) is not int for v in (group, use, num, app_time))
+                    or not -1 <= app_time < 2**31
+                    or ("local_request_id" in payload and not isinstance(payload["local_request_id"], str))):
+                raise ValueError("invalid gacha request")
+            if group == 1 and use == 0 and app_time == -1 and num in (1, 10):
+                mode, count = "friend", num
+            elif group in gacha.BILL_TABS and use == 1:
+                mode, count, ticket = gacha.BILL_TABS[group]
+                if not ticket or num not in (1, count):
+                    raise ValueError("invalid ticket request")
+            else:
                 raise ValueError("invalid gacha request")
         if not self.prepare_starter_inventory(user_id, character_id):
             return RESPONDED
@@ -182,8 +187,7 @@ def dispatch(self, payload):
                 data = gacha.parameters(self.server.db, configs, now)
                 catalog = gacha.draw_catalog(self.server)
                 data["gachaPossible"] = data["gachaPossible"] and bool(gacha.pool_ids(catalog))
-                if configs["stepup"].is_open(now):
-                    data["stepup"] = game_views.stepup(tx, user_id, catalog, configs["stepup"])
+                game_views.draw_panels(tx, user_id, catalog, configs, now, data)
                 config = configs["box"]
                 if config.is_open(now):
                     box, _ = gacha.box_pool(tx, catalog, user_id)
@@ -195,7 +199,7 @@ def dispatch(self, payload):
             try:
                 catalog = gacha.draw_catalog(self.server)
                 characters = gacha.draw(
-                    self.server.db, user_id, payload["num"], payload.get("local_request_id"),
+                    self.server.db, user_id, count, payload.get("local_request_id"), mode=mode,
                     catalog=catalog, random_pool=True)
             except gacha.RequestConflict:
                 self.respond(409, {"error": "request id conflict"})

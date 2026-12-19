@@ -6,7 +6,15 @@ from .paths import DatabasePaths
 from . import structured_values
 from .activities import Activities
 
-POOL_KINDS = ("friend", "box", "stepup", "boss", "paid")
+STEP_KINDS = ("stepup", "stepup2", "stepup3")
+# 新增测试兼容页签由管理员配置后开启，升级时保留已有开放状态。
+EXTRA_TABS = {
+    "gold": "金", "silver": "银", "black": "黑", "wonder": "奇迹",
+    "rare": "稀有", "rare_10": "稀有十连", "absolute": "必得",
+    "sengoku": "战国", "sengoku10": "战国十连", "limited_friend": "限定好友",
+    "stepup2": "阶梯二", "stepup3": "阶梯三",
+}
+POOL_KINDS = ("friend", "box", "stepup", "boss", "paid", *EXTRA_TABS)
 
 
 def initialize_gacha(path):
@@ -31,6 +39,7 @@ def initialize_gacha(path):
         if "enabled" not in {row[1] for row in connection.execute(_sql("draw_config_columns"))}:
             connection.execute(_sql("add_draw_switch"))
         connection.execute(_sql("seed_friend_config"))
+        connection.executemany(_sql("seed_extra_tab"), EXTRA_TABS.items())
         connection.executemany(_sql("seed_draw_config"), [
             ("box", "演習箱", "重複なし"),
             ("stepup", "演習召喚", "レア召喚券1枚または模擬決済・3回目は最高レア"),
@@ -169,7 +178,7 @@ def save_pools(path, kind, active, pools, expected, eligible):
         names.add(name)
         if not isinstance(entries, list) or not entries:
             raise ValueError("每个方案至少需一名武将")
-        if kind == "stepup" and len(entries) > 5:
+        if kind in STEP_KINDS and len(entries) > 5:
             raise ValueError("阶梯召唤最多展示 5 名武将")
         seen = set()
         for entry in entries:

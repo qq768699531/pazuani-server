@@ -62,7 +62,8 @@ class GachaTests(unittest.TestCase):
             database.gacha.save_friend_pools(path, None, [], 7, set())
             gacha.initialize(path)
             self.assertEqual(database.gacha.friend_pools(path), dict(revision=8, active=None, pools=[]))
-            for kind, count, weight in (("stepup", 6, 1), ("boss", 1, 2), ("box", 1, 2)):
+            for kind, count, weight in (("stepup", 6, 1), ("stepup2", 6, 1), ("stepup3", 6, 1),
+                                        ("boss", 1, 2), ("box", 1, 2)):
                 entries = [dict(id=i, weight=weight) for i in range(1, count+1)]
                 with self.assertRaises(ValueError):
                     database.gacha.save_pools(path, kind, "A", [dict(name="A", entries=entries)], 0, set(range(1, 7)))

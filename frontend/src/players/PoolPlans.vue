@@ -150,7 +150,7 @@ async function save() {
           <p v-if="!pool.entries.length">请选择要添加的武将。</p>
           <div v-else :key="memberPage" class="scroll">
             <table class="table align-middle">
-              <thead class="sticky-top"><tr><th>武将</th><template v-if="weighted"><th>权重</th><th>{{ type.id === "stepup" ? "非保底概率" : "单次概率" }}</th></template><th>操作</th></tr></thead>
+              <thead class="sticky-top"><tr><th>武将</th><template v-if="weighted"><th>权重</th><th>{{ type.id.startsWith("stepup") ? "非保底概率" : "单次概率" }}</th></template><th>操作</th></tr></thead>
               <tbody><tr v-for="(e,i) in slice(pool.entries, memberPage)" :key="e.id">
                 <td :class="{'text-danger': !catalog.has(e.id)}">{{ catalog.get(e.id)?.name ?? '已失效' }} #{{ e.id }}</td>
                 <td v-if="weighted"><input v-model.number="e.weight" class="form-control" type="number" min="1" max="1000000"

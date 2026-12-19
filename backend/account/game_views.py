@@ -42,8 +42,48 @@ def _social(tx, user, action, data):
     return dict(friend_p_add=new-before, friend_p_new=new, friend_p_max=limit)
 
 
-def stepup(tx, user, catalog, config):
-    pool = gacha.configured_pool(tx, catalog, "stepup")[0]
+def draw_panels(tx, user, catalog, configs, now, data):
+    # 测试兼容规则。仅展示开放且仍有可用定义的页签。
+    def available(kind):
+        return configs[kind].is_open(now) and bool(gacha.configured_pool(tx, catalog, kind)[0])
+
+    def panel(kind, cost, num=0):
+        config = configs[kind]
+        return dict(title=config.title, txt=config.description, num=num,
+                    defCost=cost, nowCost=cost, start_date=config.starts_at or 0,
+                    end_date=config.ends_at or 0, campaignTimer=0, pictureName="")
+
+    if available("limited_friend"):
+        data["friend"].update(panel("limited_friend", 0), limited=1, numExec=1)
+    elif not available("friend"):
+        data["friend"]["numExec"] = 0
+    for kind in ("gold", "silver", "black", "wonder"):
+        if available(kind):
+            data[kind].update(panel(kind, 1, 10), numExec=1)
+    for group, (kind, count, item) in gacha.BILL_TABS.items():
+        if not available(kind):
+            continue
+        tab = panel(kind, count * 10, tx.item_count(user, item) if item else 0)
+        tab["maturi_txt"] = ""
+        if kind in ("rare", "rare_10"):
+            tab["firstTimer"] = 0
+        elif kind == "sengoku":
+            tab["first_discount"] = 0
+        elif kind == "absolute":
+            tab["gacha_id"] = group
+        data[kind] = tab
+    steps = []
+    for group, kind in gacha.STEPS.items():
+        if configs[kind].is_open(now):
+            tab = stepup(tx, user, catalog, configs[kind], group)
+            if tab:
+                steps.append(tab)
+    data["stepup"] = steps or None
+
+
+def stepup(tx, user, catalog, config, group):
+    kind = gacha.STEPS[group]
+    pool = gacha.configured_pool(tx, catalog, kind)[0]
     if not pool:
         # The APK treats any non-null list as an active panel and reads stepup[0].
         return None
@@ -52,16 +92,16 @@ def stepup(tx, user, catalog, config):
     items = [f'★{catalog[key]["param"]["rarity_id"]} {catalog[key]["param"]["em_name"]}'
              for key in pool]
     items.extend([""] * (5 - len(items)))
-    step = tx.value(user, "stepup") % 3 + 1
-    return [dict(num=tx.item_count(user, gacha.STEPUP_TICKET), title=config.title,
+    step = tx.value(user, kind) % 3 + 1
+    return dict(num=tx.item_count(user, gacha.STEPUP_TICKET), title=config.title,
                  txt=config.description, defCost=10,
                  nowCost=10, campaignTimer=0, pictureName="", start_date=config.starts_at or 1, end_date=config.ends_at or server_clock.week_end(),
                  step=step, stepMax=step == 3, nextStepMax=step == 2, select_stepup=True,
-                 gacha_id=1, real_gacha_id=1, chara_model_id=featured["model_id"], price=10,
-                 numRare=int(step == 3), doubleBonus=0, items=items, dataTableId=1,
+                 gacha_id=group, real_gacha_id=group, chara_model_id=featured["model_id"], price=10,
+                 numRare=int(step == 3), doubleBonus=0, items=items, dataTableId=group,
                  em_attribute=featured["em_attribute"], rarity_id=featured["rarity_id"],
                  # Ticket.reflectionData reads [0] even without a known evolution.
-                 evoCharaModelIdList=[featured["model_id"]])]
+                 evoCharaModelIdList=[featured["model_id"]])
 
 
 def handle(db, user, action, data, catalog, enabled):
@@ -78,11 +118,16 @@ def handle(db, user, action, data, catalog, enabled):
         party = []
     with database.activities.transaction(db) as tx:
         if action in ("gacha_param", "get_select_stepup_gacha", "boss_get_gacha_param"):
-            kind = "boss" if action == "boss_get_gacha_param" else "stepup"
-            config = tx.draw_config(kind)
-            enabled = enabled and config.is_open(server_clock.unix_seconds())
-            candidates = gacha.configured_pool(tx, catalog, kind)[0] if enabled else []
-            enabled = bool(candidates)
+            now = server_clock.unix_seconds()
+            tabs = {0: "boss"} if action == "boss_get_gacha_param" else gacha.STEPS
+            for group, kind in tabs.items():
+                config = tx.draw_config(kind)
+                if enabled and config.is_open(now):
+                    candidates = gacha.configured_pool(tx, catalog, kind)[0]
+                    if candidates:
+                        break
+            else:
+                enabled, candidates = False, []
         if not tx.save_exists(user):
             raise LookupError("missing save")
         if action == "shop_lucky_bag":
@@ -99,10 +144,10 @@ def handle(db, user, action, data, catalog, enabled):
                         daisyousyu=tx.item_count(user, 4), campaign=dict(active=enabled,
                         txt=config.description if enabled else "休止中"))
             view["cost"].update(spDef=10, spNow=10, tenDef=100, tenNow=100,
-                                firstSp=not tx.value(user, "stepup"))
+                                firstSp=not tx.value(user, kind))
             return view
         if action == "get_select_stepup_gacha":
-            return {"select_step_up_gacha_id": int(enabled)}
+            return {"select_step_up_gacha_id": group if enabled else 0}
         if action == "boss_get_gacha_param":
             char = number(data, "chara_id")
             if char not in candidates:

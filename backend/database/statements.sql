@@ -76,6 +76,8 @@ SELECT 'friend',
        CASE title WHEN 'ローカル無料テスト' THEN '無料テスト' ELSE title END,
        CASE description WHEN '所持済み初期キャラのコピー' THEN '対象の武将から抽選' ELSE description END
 FROM gacha_config WHERE id=1
+-- name: seed_extra_tab
+INSERT OR IGNORE INTO draw_pool_config(kind, title, description, enabled) VALUES (?, ?, '测试兼容召唤', 0)
 -- name: seed_draw_config
 INSERT OR IGNORE INTO draw_pool_config(kind, title, description) VALUES (?, ?, ?)
 -- name: draw_config

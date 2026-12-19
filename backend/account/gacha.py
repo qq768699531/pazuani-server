@@ -13,16 +13,47 @@ MAX_INVENTORY = character_inventory.MAX_INT
 STEPUP_TICKET = 3  # The test pool accepts UserItemType.RARE_GACHA.
 
 
+# v63000 EGachaId 与 GACHA_TYPE 分属不同线路。批量数量及消耗为测试兼容规则。
+CAMPAIGN = {
+    1: ("box", 1), 32: ("box", 1), 999996: ("box", 10),
+    16: ("gold", 1), 999999: ("gold", 10),
+    17: ("silver", 1), 999998: ("silver", 10),
+    24: ("black", 1), 999997: ("black", 10), 25: ("wonder", 1),
+    33: ("limited_friend", 1), 999995: ("limited_friend", 10),
+}
+# 页签、每次发放数量、可替代订单的道具。
+BILL_TABS = {3: ("rare", 1, 3), 5: ("rare_10", 10, 4), 26: ("absolute", 1, None),
+             28: ("sengoku", 1, 24), 30: ("sengoku10", 10, 29)}
+TICKETS = {kind: item for kind, _, item in BILL_TABS.values() if item}
+TAB_ORDER = -2
+STEPS = dict(enumerate(database.gacha.STEP_KINDS, 1))
+
+
 class MissingTicket(LookupError):
     pass
 
 
 def validate_stepup(data, *, use_item):
-    for field in ("gacha_id", "real_gacha_id"):
-        if type(data.get(field)) is not int or data[field] != 1:
-            raise LookupError("unknown step-up pool")
+    group, real = data.get("gacha_id"), data.get("real_gacha_id")
+    if type(group) is not int or type(real) is not int or group != real or group not in STEPS:
+        raise LookupError("unknown step-up pool")
     if data.get("isUseItem", use_item) is not use_item or data.get("select_stepup", True) is not True:
         raise LookupError("inconsistent step-up request")
+
+
+def order_pool(mode, sale, quantity):
+    if mode == "boss_gacha":
+        return "boss", 1
+    if mode == "stepup_gacha":
+        return STEPS[sale], 1
+    if sale == 1:
+        return "paid", quantity
+    if sale not in BILL_TABS:
+        raise LookupError("unknown draw order")
+    kind, count, _ = BILL_TABS[sale]
+    if quantity not in (1, count):
+        raise LookupError("invalid tab quantity")
+    return kind, count
 
 
 def initialize(db):
@@ -30,7 +61,7 @@ def initialize(db):
 
 
 def parameters(db, configs=None, now=None):
-    # 阶梯与活动箱由参数接口按玩家状态补全。
+    # 参数接口按玩家状态、可用定义和开放时间补全页签。
     unavailable = {
         "num": 0, "title": "利用不可", "txt": "未対応",
         "defCost": 1, "nowCost": 1, "campaignTimer": 0,
@@ -76,7 +107,7 @@ def pool_ids(catalog):
 
 def eligible_ids(catalog, kind):
     keys = pool_ids(catalog)
-    if kind == "stepup":
+    if kind in database.gacha.STEP_KINDS:
         return [key for key in keys if catalog[key]["param"]["rarity_id"] > 0]
     return keys
 
@@ -87,7 +118,7 @@ def configured_pool(tx, catalog, kind):
     configured = tx.draw_weights(kind)
     if configured is not None:
         keys = [key for key in keys if key in configured]
-    if kind == "stepup":
+    if kind in database.gacha.STEP_KINDS:
         keys = sorted(keys, key=lambda key: (-catalog[key]["param"]["rarity_id"], key))[:5]
     return keys, configured
 
@@ -121,15 +152,22 @@ def grant_unit(transaction, user, catalog, char, *, level=None):
 
 
 def draw(db, user_id, count, request_id=None, *, catalog=None, random_pool=False,
-         mode="friend", target=None, receipt=None):
+         mode="friend", target=None, receipt=None, group=1):
     """Draw from visible definitions when enabled, retaining starter-only fixture support."""
     validate_draw(user_id, count, request_id)
-    if mode not in ("friend", "campaign", "stepup", "boss"):
-        raise ValueError("unknown draw")
     if receipt:
         request_id = "bill:" + receipt
-    elif mode != "friend" and request_id is not None:
-        request_id = f"{mode}:{request_id}"
+    elif mode == "campaign":
+        kind, count = CAMPAIGN[group]
+    elif mode == "stepup":
+        kind = STEPS[group]
+    elif mode in ("friend", "boss") or mode in TICKETS:
+        kind = mode
+    else:
+        raise ValueError("unknown draw")
+    if not receipt and mode != "friend" and request_id is not None:
+        prefix = "campaign" if kind == "box" else kind
+        request_id = f"{prefix}:{request_id}"
 
     with database.gacha.gacha_transaction(db) as transaction:
         if receipt:
@@ -137,13 +175,17 @@ def draw(db, user_id, count, request_id=None, *, catalog=None, random_pool=False
             order = transaction.progress.lookup(user_id, receipt, product)
             if not order or order[1:] != (count, target):
                 raise LookupError("unmatched draw order")
+            # 历史普通订单曾接受任意 sale。仅新页签订单使用专用 sub 标识。
+            if product == "gacha" and target != TAB_ORDER:
+                kind = "paid"
+            else:
+                kind, count = order_pool(product, order[0], count)
         if request_id is not None:
             previous = transaction.previous_draw(user_id, request_id)
             if previous is not None:
                 if previous[0] != count or (mode == "boss" and previous[1][0]["char_id"] != target):
                     raise RequestConflict("request id reused")
                 return previous[1]
-        kind = ("paid" if receipt else "box") if mode == "campaign" else mode
         if not transaction.progress.draw_config(kind).is_open(server_clock.unix_seconds()):
             raise LookupError("outside draw period")
         save = transaction.starter_character(user_id)
@@ -164,14 +206,18 @@ def draw(db, user_id, count, request_id=None, *, catalog=None, random_pool=False
 
         pool, configured = [], None
         if random_pool:
-            if mode == "campaign" and not receipt:
+            if kind == "box":
                 pool, opened = box_pool(transaction.progress, catalog, user_id)
             else:
                 pool, configured = configured_pool(transaction.progress, catalog, kind)
         if random_pool and not pool:
             raise LookupError("empty character pool")
+        progress = transaction.progress
+        if not receipt and (kind in TICKETS or mode == "stepup"):
+            item = TICKETS.get(kind, STEPUP_TICKET)
+            if not progress.item_count(user_id, item) or progress.consume(user_id, item, 1) != item:
+                raise MissingTicket("missing draw ticket")
         if mode in ("stepup", "boss"):
-            progress = transaction.progress
             if not pool or count != 1:
                 raise LookupError("draw unavailable")
             if mode == "boss":
@@ -183,19 +229,16 @@ def draw(db, user_id, count, request_id=None, *, catalog=None, random_pool=False
                         raise LookupError("insufficient friend points")
                     progress.put(user_id, "friend", balance-30)
                 pool = [target]
-            else:
-                if not receipt and (not progress.item_count(user_id, STEPUP_TICKET)
-                                    or progress.consume(user_id, STEPUP_TICKET, 1) != STEPUP_TICKET):
-                    raise MissingTicket("no step-up ticket")
-                if progress.add(user_id, "stepup", 1) % 3 == 0:
-                    best = max(catalog[k]["param"]["rarity_id"] for k in pool)
-                    pool = [k for k in pool if catalog[k]["param"]["rarity_id"] == best]
-        if mode == "campaign" and not receipt:
+            elif progress.add(user_id, kind, 1) % 3 == 0:
+                best = max(catalog[k]["param"]["rarity_id"] for k in pool)
+                pool = [k for k in pool if catalog[k]["param"]["rarity_id"] == best]
+        if kind == "box":
             if not random_pool:
                 raise LookupError("campaign requires a pool")
-            progress = transaction.progress
             box = pool if opened else random.sample(pool, min(10, len(pool)))
-            picks = [box.pop()]
+            if count > len(box):
+                raise LookupError("insufficient box contents")
+            picks = [box.pop() for _ in range(count)]
             progress.store(user_id, "box", box)
         elif configured is not None and mode != "boss":
             picks = random.choices(pool, weights=[configured[key] for key in pool], k=count)

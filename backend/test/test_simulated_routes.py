@@ -362,6 +362,84 @@ class SimulationTests(unittest.TestCase):
         character_inventory.acquire_starter(self.db, "1", 0, 41, self.catalog)
         self.post("apply_bill_item", transaction_id=receipt, expected=400)
 
+    def enable_tab(self, kind, key):
+        from database import admin_player
+        current = admin_player.gacha_config(self.db, kind)
+        admin_player.update_gacha_config(self.db, dict(enabled=True, title=kind), current["revision"], kind)
+        database.gacha.save_pools(self.db, kind, "A", [
+            dict(name="A", entries=[dict(id=key, weight=1 if kind == "box" else 5)])], 0, set(self.catalog))
+
+    def test_campaign_tabs_keep_box_and_friend_separate(self):
+        self.post("request_campaign_gacha", gacha_id=16, expected=400)
+        self.post("request_campaign_gacha", gacha_id=12345, expected=400)
+        self.enable_tab("friend", 41)
+        self.enable_tab("box", 89)
+        for group, kind, key in [(16, "gold", 73), (17, "silver", 41), (25, "wonder", 89),
+                                 (24, "black", 73), (33, "limited_friend", 89)]:
+            self.enable_tab(kind, key)
+            panel = self.post("request_gacha_param2")
+            self.assertEqual(panel["friend" if group == 33 else kind]["title"], kind)
+            args = dict(gacha_id=group, local_request_id="same")
+            draw = self.post("request_campaign_gacha", **args)
+            self.assertEqual(draw["chara_array"][0]["char_id"], key)
+            self.assertEqual(draw, self.post("request_campaign_gacha", **args))
+        self.assertEqual(panel["friend"]["limited"], 1)
+        self.catalog[73]["collection_visible"] = False
+        self.assertEqual(self.post("request_gacha_param2")["gold"]["num"], 0)
+        self.post("request_campaign_gacha", gacha_id=16, expected=400)
+        self.assertEqual(self.post("request_campaign_gacha", gacha_id=16,
+                                   local_request_id="same")["chara_array"][0]["char_id"], 73)
+        self.catalog[73]["collection_visible"] = True
+        self.assertEqual(panel["box"]["numRemain"], 1)
+        self.assertEqual(self.post("request_friend_gacha", gacha_id=1, num=1, use_item=0,
+                                   app_time=-1)["chara_array"][0]["char_id"], 41)
+        self.assertEqual(len(self.post("request_campaign_gacha", gacha_id=999999)["chara_array"]), 10)
+        self.post("request_campaign_gacha", gacha_id=32)
+        self.assertEqual(self.post("request_gacha_param2")["box"]["numRemain"], 0)
+
+    def test_coin_tabs_bind_orders_and_tickets_to_tab(self):
+        self.post("create_bill_gacha", gacha_id=3, num=1, expected=400)
+        self.post("create_bill_gacha", gacha_id=99, num=1, expected=400)
+        for group, kind, count, key, ticket in [
+                (3, "rare", 1, 73, 3), (5, "rare_10", 10, 41, 4), (26, "absolute", 1, 89, None),
+                (28, "sengoku", 1, 41, 24), (30, "sengoku10", 10, 73, 29)]:
+            self.enable_tab(kind, key)
+            args = dict(gacha_id=group, num=1)
+            order = self.post("create_bill_gacha", **args)["id"]
+            result = self.post("apply_bill_gacha", transaction_id=order)
+            self.assertEqual(result, self.post("apply_bill_gacha", transaction_id=order))
+            self.assertEqual([unit["char_id"] for unit in result["chara_array"]], [key] * count)
+            if ticket:
+                with database.activities.transaction(self.db) as tx:
+                    tx.grant_item("1", ticket, "券", 1, 48)
+                self.assertEqual(self.post("request_gacha_param2")[kind]["num"], 1)
+                args.update(use_item=1, app_time=-1, local_request_id="ticket")
+                result = self.post("request_friend_gacha", **args)
+                self.assertEqual(result, self.post("request_friend_gacha", **args))
+                self.assertEqual([unit["char_id"] for unit in result["chara_array"]], [key] * count)
+                self.assertEqual(self.post("request_gacha_param2")[kind]["num"], 0)
+                self.post("request_friend_gacha", **dict(args, local_request_id="empty"), http=409)
+        self.post("create_bill_gacha", gacha_id=3, num=10, expected=400)
+
+    def test_extra_steps_are_independent(self):
+        self.enable_tab("stepup2", 73)
+        self.enable_tab("stepup3", 89)
+        self.post("create_bill_item", sale_id=16, sub_id=-1, quantity=1)
+        args = dict(gacha_id=2, real_gacha_id=2, select_stepup=True, isUseItem=True)
+        result = self.post("request_stepup_gacha", **args)
+        self.assertEqual(result["gacha_result"]["chara_array"][0]["char_id"], 73)
+        args.update(gacha_id=3, real_gacha_id=3, isUseItem=False)
+        order = self.post("create_bill_stepup_gacha", **args)["id"]
+        result = self.post("apply_bill_stepup_gacha", transaction_id=order)
+        self.assertEqual(result["gacha_result"]["chara_array"][0]["char_id"], 89)
+        steps = self.post("request_gacha_param2")["stepup"]
+        self.assertEqual([(tab["gacha_id"], tab["step"]) for tab in steps], [(1, 1), (2, 2), (3, 2)])
+        from database import admin_player
+        current = admin_player.gacha_config(self.db, "stepup")
+        admin_player.update_gacha_config(self.db, dict(enabled=False), current["revision"], "stepup")
+        self.assertEqual(self.post("request_get_select_stepup_gacha")["select_step_up_gacha_id"], 2)
+        self.assertEqual(self.post("request_gacha_param2")["stepup"][0]["gacha_id"], 2)
+
     def test_ticket_page_preview_and_empty_pool(self):
         before = self.post("request_stock")
         for key, row in self.catalog.items():

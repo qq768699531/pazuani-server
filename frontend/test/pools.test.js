@@ -47,6 +47,10 @@ it("keeps separate drafts, lists and save targets for each draw type", async () 
   await click("阶梯卡池");
   await click("新建方案");
   expect(wrapper.findAll("button").find(b => b.text() === "添加全部匹配项").element.disabled).toBe(true);
+  for (const [name, kind] of [["稀有十连", "rare_10"], ["阶梯三", "stepup3"], ["限定好友", "limited_friend"]]) {
+    await click(name);
+    expect(admin.request).toHaveBeenLastCalledWith("/admin/api/gacha-pools?kind=" + kind);
+  }
   await click("好友卡池");
   expect(wrapper.get("input[maxlength]").element.value).toBe("好友草稿");
   wrapper.unmount();

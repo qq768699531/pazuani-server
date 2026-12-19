@@ -228,7 +228,7 @@ class AdminHttpTests(unittest.TestCase):
         origin = "http://192.168.1.2:53184"
         for query in ("?kind=bad", "?kind=friend&kind=box", "?kind="):
             self.assertEqual(self.request("GET", path + query)[0], 400)
-        for kind in ("box", "boss", "paid"):
+        for kind in ("box", "boss", "paid", "gold", "rare_10", "limited_friend", "stepup3"):
             url = path + "?kind=" + kind
             current = json.loads(self.request("GET", url)[1])
             entry = {"id": current["characters"][0]["id"], "weight": 1}
