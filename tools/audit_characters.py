@@ -11,6 +11,7 @@ import unicodedata
 
 from character_collection import is_costume
 from tools import portrait_matches
+from tools.character_cache import AuditCache
 
 ROOT = Path(__file__).resolve().parents[1]
 SEED = ROOT / "backend/database/definition_bootstrap_v8.sqlite"
@@ -198,7 +199,7 @@ def placeholder(item):
     return not item["name"].strip() or bool(re.fullmatch(r"Character \d+", item["name"]))
 
 
-def audit(items, sources, assets=None):
+def audit(items, sources, assets=None, cache=None):
     numbers, models, names = (defaultdict(list) for _ in range(3))
     for item in items:
         numbers[item["number"]].append(item)
@@ -221,6 +222,24 @@ def audit(items, sources, assets=None):
         else:
             matches = names.get(normalized(row["name"]), [])
         actual = matches[0] if len(matches) == 1 else None
+        same_name = [m["number"] for m in names.get(normalized(row.get("name", "")), [])]
+        if cache is not None:
+            reference = row.get("pair", {}).get("source")
+            if kind in ("立绘补录", "立绘暂称"):
+                reference = row.get("source")
+            # A referenced model contributes evidence, never its collection number.
+            token, saved = cache.lookup(kind, no, model, row, links, matches, same_name,
+                                        sorted(source_names.get(no, ())), models.get(reference, []),
+                                        cache.stamp(reference), cache.stamp(model),
+                                        cache.stamp(actual["model"]) if actual else None)
+            if saved is not None:
+                cache.add(token, saved, normalized)
+                if actual and actual["state"] == "公开":
+                    refs[actual["id"]].add(kind)
+                    fields[actual["id"]].update(saved["fields"])
+                checks.append(saved["result"])
+                continue
+        covered = []
         issues = []
         if row.get("nameOptions") and (not actual or actual["name"] not in row["nameOptions"]):
             issues.append("待定名 " + " / ".join(row["nameOptions"]))
@@ -254,6 +273,7 @@ def audit(items, sources, assets=None):
                 expected = reported(row)
                 if model is None or model == actual["model"] or kind in NUMBERED:
                     fields[key].update(expected)
+                    covered = list(expected)
                 for field, value in expected.items():
                     if field.startswith("unlock_"):
                         continue
@@ -262,12 +282,23 @@ def audit(items, sources, assets=None):
         checks.append(dict(kind=kind, no=no, name=row.get("name", row.get("nameFragment", "")),
                            current=actual["number"] if actual else None, currentName=actual["name"] if actual else "",
                            currentModel=actual["model"] if actual else None, candidate=model,
-                           sameName=" / ".join(str(m["number"]) for m in names.get(normalized(row.get("name", "")), [])),
+                           sameName=" / ".join(map(str, same_name)),
                            issues=" | ".join(issues), sources=" ".join(links),
                            data=json.dumps(row, ensure_ascii=False, separators=(",", ":"))))
+        if cache is not None:
+            cache.add(token, dict(result=checks[-1], fields=covered, reference=reference,
+                                  options=row.get("nameOptions", [])), normalized)
 
     for item in items:
         no, model, key = item["number"], item["model"], item["id"]
+        if cache is not None:
+            token, saved = cache.lookup(item, len(numbers[no]), len(models[model]), sorted(refs[key]),
+                                        sorted(fields[key]), estimates.get(str(model)), cache.stamp(model),
+                                        model in assets if assets is not None else None)
+            if saved is not None:
+                cache.add(token, saved, normalized)
+                overview.append(saved["result"])
+                continue
         problems = list(item["defects"])
         if len(numbers[no]) > 1:
             problems.append("图鉴号重复")
@@ -286,6 +317,8 @@ def audit(items, sources, assets=None):
                              gaps=" ".join(gaps), issues=" | ".join(problems),
                              **{k: item.get(k) for k in ("stars", "attribute", *STATS, "special", "geo",
                                                          "skill_1", "skill_2", "skill_3", "skill_4")}))
+        if cache is not None:
+            cache.add(token, dict(result=overview[-1]), normalized)
     return overview, checks
 
 
@@ -307,19 +340,37 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--database", type=Path, default=ROOT / "runtime/definitions.sqlite")
     parser.add_argument("--output", type=Path, help="将全表及逐条差异导出为 UTF-8 CSV")
+    parser.add_argument("--incremental", action="store_true", help="复用本机立绘配对与资料索引，核对变化项")
+    lookup = parser.add_mutually_exclusive_group()
+    lookup.add_argument("--number", type=int, help="查询图鉴号")
+    lookup.add_argument("--model", type=int, help="查询模型与立绘参照")
+    lookup.add_argument("--name", help="查询名称及候选名")
     args = parser.parse_args()
+    query = next(((key, normalized(str(value))) for key in ("number", "model", "name")
+                  if (value := getattr(args, key)) is not None), None)
+    folder = args.database.parent / "resource/UI/img_character/texture_char"
+    cache = None
+    if args.incremental or query:
+        cache = AuditCache(args.database.parent / "character-audit/index.json", folder)
+        if cache.unchanged(args.database, reuse=not args.output):
+            print(json.dumps(cache.report(query), ensure_ascii=False, indent=2))
+            return
     items = list(catalog(args.database))
     sources = list(evidence(ROOT))
-    folder = args.database.parent / "resource/UI/img_character/texture_char"
     assets = None
     if folder.is_dir():
         assets = {int(p.stem[3:]) for p in folder.glob("No_*.assetbundle") if p.stem[3:].isdigit()}
-    overview, checks = audit(items, sources, assets)
+    overview, checks = audit(items, sources, assets, cache)
+    summary = cache.report(query) if cache is not None else None
+    if summary is not None and not args.output:
+        print(json.dumps(summary, ensure_ascii=False, indent=2))
+        return
     numbers = [r for r in checks if r["kind"] in NUMBERED]
     public = [r for r in overview if r["state"] == "公开"]
     seed = {r["id"] for r in catalog(SEED)}
     ids = {r["id"] for r in items}
     print(json.dumps({
+        **({"增量": summary} if summary is not None else {}),
         "定义": dict(Counter(r["state"] for r in overview)),
         "模板中缺少的 ID": sorted(ids - seed),
         "库中缺少的模板 ID": sorted(seed - ids),

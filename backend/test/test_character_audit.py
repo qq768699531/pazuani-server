@@ -7,6 +7,80 @@ from pathlib import Path
 from tools import audit_characters as audit
 
 
+class IncrementalAuditTests(unittest.TestCase):
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.root = Path(temp.name)
+        self.path = self.root / "index.json"
+        self.items = [dict(id=i, number=n, model=m, name=name, state="公开", defects=[])
+                      for i, n, m, name in [(1, 4607, 7245, "弓"), (2, 4697, 7340, "宝箱"), (3, 700, 55, "宝箱＋")]]
+        self.sources = [
+            ("探索表", 4697, None, {"name": "宝箱", "nameOptions": ["宝箱", "別名"]}, ["quest"]),
+            ("闪光配对", None, 55, {"name": "宝箱＋", "pair": {"source": 7340, "name": "宝箱"}}, ["pair"]),
+            ("报道未编号", None, 7245, {"name": "弓"}, ["story"]),
+        ]
+
+    def refresh(self):
+        cache = audit.AuditCache(self.path, self.root)
+        result = audit.audit(self.items, self.sources, cache=cache)
+        self.assertEqual(result, audit.audit(self.items, self.sources))
+        return cache, cache.save()
+
+    def test_reuse_and_invalidation_follow_the_reference_and_source(self):
+        image = self.root / "No_7340.assetbundle"
+        image.write_bytes(b"portrait")
+        cache, counts = self.refresh()
+        self.assertEqual(counts["核对"], 6)
+        self.assertEqual(cache.find("name", "別名")[0]["current"], 4697)
+        self.assertEqual(cache.find("number", "4607")[0]["name"], "弓")
+        self.assertEqual(len(cache.find("model", "7340")), 3)
+        stamp = self.path.stat().st_mtime_ns
+        self.assertEqual(self.refresh()[1]["核对"], 0)
+        self.assertEqual(self.path.stat().st_mtime_ns, stamp)
+        image.write_bytes(b"new portrait")
+        self.assertEqual(self.refresh()[1]["涉及图鉴号"], [700, 4697])
+        self.items[1]["name"] = "別名"
+        cache, counts = self.refresh()
+        self.assertEqual(counts["复用"], 3)
+        self.assertIn("配对来源已变", cache.find("number", "700")[0]["issues"])
+        self.sources[0][-1][0] = "new link"
+        self.assertEqual(self.refresh()[1]["核对"], 1)
+        self.sources.pop(0)
+        cache, counts = self.refresh()
+        self.assertEqual(counts["涉及图鉴号"], [4697])
+        self.assertFalse(any(r.get("kind") == "探索表" for r in cache.find("model", "7340")))
+
+    def test_renumbering_conflicts_and_same_name_lists_are_updated(self):
+        self.refresh()
+        self.sources.append(("攻略表", 4697, None, {"name": "另一名"}, ["guide"]))
+        cache, _ = self.refresh()
+        self.assertIn("同号异名", cache.find("number", "4697")[0]["issues"])
+        self.sources[0] = ("探索表", 4607, None, {"name": "宝箱"}, ["quest"])
+        self.items[0]["name"] = "宝箱"
+        cache, _ = self.refresh()
+        self.assertEqual(cache.find("number", "4607")[0]["sameName"], "4607 / 4697")
+        self.assertNotIn("同号异名", cache.find("number", "4697")[0]["issues"])
+
+    def test_fast_lookup_rejects_changed_inputs_journals_and_damaged_cache(self):
+        db = self.root / "definitions.sqlite"
+        db.write_bytes(b"original")
+        cache = audit.AuditCache(self.path, self.root)
+        self.assertFalse(cache.unchanged(db))
+        audit.audit(self.items, self.sources, cache=cache)
+        cache.save()
+        warm = audit.AuditCache(self.path, self.root)
+        self.assertTrue(warm.unchanged(db))
+        self.assertEqual(warm.find("number", "4697"), cache.find("number", "4697"))
+        db.write_bytes(b"modified")
+        self.assertFalse(audit.AuditCache(self.path, self.root).unchanged(db))
+        db.write_bytes(b"original")
+        (self.root / "definitions.sqlite-wal").touch()
+        self.assertFalse(audit.AuditCache(self.path, self.root).unchanged(db))
+        self.path.write_bytes(b'{"truncated":')
+        self.assertEqual(self.refresh()[1]["复用"], 0)
+
+
 class CharacterAuditTests(unittest.TestCase):
     def test_reports_printed_number_even_if_model_or_name_matches_another_row(self):
         rows = [

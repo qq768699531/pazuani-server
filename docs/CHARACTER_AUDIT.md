@@ -53,6 +53,22 @@ v8 保留 7,547 条角色定义的主键和模型，重新对照 [FC2 正文编�
 - BGs（bernardily）的探索、[双六](https://forum.gamer.com.tw/C.php?bsn=23829&snA=222)、合战三表分别读到 103、30、130 行。按表去重后没有整号漏录。No.5382 两处技能拼写不一，沿用首处。No.6117 的表格名少「船」，[官方帖文](https://x.com/RacjinTweet/status/1677137859961294849)支持现有全名。No.6523–6526 合战表缺的 7 个觉醒栏在双六表有记录。No.5754、5756、5972、6480 的活动配对与探索表存在间隔符或异体字差异。
 - 清点了已有 347 个官方帖子索引、384 个配图文件和 134 张海报缓存。批量检查的是既有转录、链接、候选配对与本次新增截图。没有逐张重新识别所有海报和帖图。474 个立绘候选中 11 项与当前名称不一致或仍为占位，未将候选当作编号依据。已复核的海报分栏优先于旧整图记录。
 
+## 日常增量核对
+
+在仓库根目录执行以下命令。首次运行将已核实的立绘配对、参照方向、资料正文、候选名称、链接和审计结果写入定义库同目录的 `character-audit/index.json`。后续只处理变化的资料、定义和受影响的关联。检索命令也会先刷新索引。
+
+```powershell
+$env:PYTHONPATH="backend/account;backend;."
+python tools/audit_characters.py --incremental
+python tools/audit_characters.py --number 4697
+python tools/audit_characters.py --model 10006
+python tools/audit_characters.py --name チュート丸と宝箱
+```
+
+- 「核对」统计本次重算的定义和资料行，「失效」包含被替换或删除的旧结果。按涉及的图鉴号或模型查明细。模型查询也列出将它作为立绘参照的条目，名称按规范化后的全名或候选名匹配。
+- 定义库与资料文件按内容判断变化。存在 SQLite 日志时读取当前事务快照。立绘文件只检查大小和时间戳，不解包。更换立绘后需复查受影响的配对，保留时间戳的同尺寸替换应主动更新该文件的修改时间。缓存不自动识别新图片，不把相似度当作编号或名称证据。
+- 修订结论时更新对应资料文件后再运行增量核对。缓存损坏或工具版本变化时自动重建。加 `--output runtime/character-audit` 可按当前结果导出完整 CSV。省略增量和检索选项可独立做全量复核。
+
 ## 复跑与查看
 
 仓库根目录设置 `$env:PYTHONPATH="backend/account;backend;."` 后执行 `python tools/audit_characters.py --output runtime/character-audit`。默认只读 `runtime/definitions.sqlite`，可用 `--database` 指定其他 v8 定义库。省略 `--output` 仅打印汇总。运行时不联网，不访问玩家库。资源文件按同目录的 `resource/UI/img_character/texture_char` 核对，目录缺失时汇总值为 null。统计会随资料和定义库变化。
