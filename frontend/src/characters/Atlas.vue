@@ -6,8 +6,8 @@ import AtlasHeader from "../shared/AtlasHeader.vue";
 import Pagination from "../shared/Pagination.vue";
 import PreviewImage from "./PreviewImage.vue";
 
-const props = defineProps({kind: {type: String, required: true}, seed: Object});
-const emit = defineEmits(["create", "open"]);
+const props = defineProps({kind: {type: String, required: true}, focus: Number});
+const emit = defineEmits(["open"]);
 const admin = inject("admin");
 const monsters = props.kind === "monsters";
 const endpoint = "/admin/api/atlas";
@@ -33,10 +33,10 @@ function select(row) {
   draft.value = item;
   original.value = JSON.stringify(item);
 }
-function create(seed = {}) {
+function create() {
   editing.value = false;
-  draft.value = {id: seed.id || "", name: "", model_id: seed.id || "", battle_model_id: seed.id || "",
-    template_id: seed.template || "", attribute: 0, hp: 500, attack: 10, defense: 0, money: 100, enabled: false};
+  draft.value = {id: "", name: "", model_id: "", battle_model_id: "",
+    template_id: "", attribute: 0, hp: 500, attack: 10, defense: 0, money: 100, enabled: false};
   original.value = JSON.stringify(draft.value);
 }
 async function load(target = 1, term = applied.value, mode = filter.value, focus = null) {
@@ -90,10 +90,7 @@ function transfer(row) {
   if (confirm(`将 #${row.id} ${row.name} 转入妖魔图鉴？新妖魔默认停用，原武将退出公开图鉴和后续抽取，已有库存不变。`))
     return save("transfer", {characters: [{id: row.id, model_id: model.value.id}]});
 }
-onMounted(async () => {
-  await load(1, "", "all", props.seed?.focus);
-  if (props.seed?.id && monsters && result.value.revision) create(props.seed);
-});
+onMounted(() => load(1, "", "all", props.focus));
 </script>
 
 <template>
@@ -143,8 +140,6 @@ onMounted(async () => {
             <figcaption>{{ part === 'portrait' ? '立绘' : '头像' }}</figcaption>
           </figure>
         </div>
-        <button v-if="model.images.includes('portrait')" class="btn btn-primary btn-sm my-2" :disabled="busy"
-          @click="emit('create', {id: model.id, template: model.characters[0]?.id})">用此模型新增妖魔</button>
         <h3>关联记录</h3>
         <p v-if="!associations.length">暂无关联</p>
         <div v-for="row in associations" :key="row.kind + row.id + row.usage"
@@ -203,7 +198,7 @@ onMounted(async () => {
         </fieldset>
       </form>
       <p v-else-if="!busy && !error" class="text-secondary">
-        {{ monsters ? "新增妖魔，或从模型资源库选择立绘。" : "请选择模型" }}
+        {{ monsters ? "点击“新增妖魔”创建妖魔定义。" : "请选择模型" }}
       </p>
     </section>
   </AtlasLayout>

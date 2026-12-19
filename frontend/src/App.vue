@@ -12,10 +12,10 @@ import { createAdmin } from "./context.js";
 const admin = createAdmin();
 provide("admin", admin);
 const view = ref("characters");
-const seed = ref(null);
-function navigate(id, model = null) {
+const focus = ref();
+function navigate(id, recordId) {
   admin.navigate(() => {
-    seed.value = model;
+    focus.value = recordId;
     view.value = id;
   });
 }
@@ -35,9 +35,8 @@ onBeforeUnmount(() => window.removeEventListener("beforeunload", admin.beforeUnl
         class="nav-link" :class="{active: view === id}" type="button" :aria-current="view === id ? 'page' : undefined" @click="navigate(id)">{{ label }}</button>
     </nav>
     <p id="status" class="alert alert-info py-2" role="status" aria-live="polite">{{ admin.status.value }}</p>
-    <Characters v-if="view === 'characters'" :focus="seed?.focus" />
-    <Atlas v-if="view === 'models' || view === 'monsters'" :key="view" :kind="view" :seed="seed" @create="navigate('monsters', $event)"
-      @open="(kind, focus) => navigate(kind, {focus})" />
+    <Characters v-if="view === 'characters'" :focus="focus" />
+    <Atlas v-if="view === 'models' || view === 'monsters'" :key="view" :kind="view" :focus="focus" @open="navigate" />
     <KeepAlive><Skills v-if="view === 'skills'" kind="skill" /></KeepAlive>
     <KeepAlive><Skills v-if="view === 'specials'" kind="special" /></KeepAlive>
     <KeepAlive><PoolEditor v-if="view === 'pools'" /></KeepAlive>

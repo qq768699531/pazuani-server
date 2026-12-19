@@ -17,8 +17,7 @@ it("opens portrait-only models without requesting an avatar or granting a charac
   expect(admin.request.mock.calls.at(-1)[0]).toContain("filter=pending");
   expect(wrapper.text()).toContain("仅立绘");
   expect(wrapper.findAll("img").every(img => img.attributes("src").endsWith("100138/portrait"))).toBe(true);
-  await wrapper.get('[aria-label="模型详情"] button').trigger("click");
-  expect(wrapper.emitted("create")[0]).toEqual([{id: 100138, template: 62}]);
+  expect(wrapper.text()).not.toContain("新增妖魔");
   expect(admin.post).not.toHaveBeenCalled();
   wrapper.unmount();
 });
@@ -27,19 +26,25 @@ it("keeps separate raid art, protects drafts and reports concurrent edits", asyn
   const admin = createAdmin();
   admin.request = vi.fn().mockResolvedValue({revision: "r", total: 0, page_size: 12, items: []});
   admin.post = vi.fn().mockRejectedValueOnce(new Error("配置已变化")).mockResolvedValue({revision: "next"});
-  const wrapper = mount(Atlas, {props: {kind: "monsters", seed: {id: 100138, template: 62}},
+  const wrapper = mount(Atlas, {props: {kind: "monsters"},
     global: {provide: {admin}}});
   await flushPromises();
+  await wrapper.findAll("button").find(button => button.text() === "新增妖魔").trigger("click");
   const form = wrapper.get('[aria-label="妖魔详情"] form');
   await form.get("input[maxlength]").setValue("影");
-  await form.findAll('input[type="number"]')[1].setValue("100132");
+  const fields = form.findAll('input[type="number"]').slice(0, 4);
+  expect(fields.map(field => field.element.value)).toEqual(["", "", "", ""]);
+  await fields[0].setValue("90");
+  await fields[1].setValue("100132");
+  await fields[2].setValue("100138");
+  await fields[3].setValue("62");
   expect(admin.unsavedPrompt.value).toBeTruthy();
   await form.trigger("submit");
   await flushPromises();
   expect(wrapper.text()).toContain("配置已变化");
   expect(form.get("input[maxlength]").element.value).toBe("影");
   expect(admin.post).toHaveBeenCalledWith("/admin/api/atlas", {operation: "create", expected: "r",
-    item: expect.objectContaining({name: "影", model_id: 100132, battle_model_id: 100138, enabled: false})});
+    item: expect.objectContaining({id: 90, template_id: 62, name: "影", model_id: 100132, battle_model_id: 100138, enabled: false})});
   await form.trigger("submit");
   await flushPromises();
   expect(admin.unsavedPrompt.value).toBe("");
