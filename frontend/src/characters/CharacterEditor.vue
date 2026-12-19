@@ -9,21 +9,21 @@ import CharacterStatistics from "./CharacterStatistics.vue";
 import CharacterInitialValues from "./CharacterInitialValues.vue";
 import CharacterBasicPanel from "./CharacterBasicPanel.vue";
 import CharacterSpecialPanel from "./CharacterSpecialPanel.vue";
-import CharacterDefinitionActions from "./CharacterDefinitionActions.vue";
+import CharacterSkillPanel from "./CharacterSkillPanel.vue";
 
 const props = defineProps({ id: { type: Number, required: true } });
-const emit = defineEmits(["saved", "created", "deleted"]);
+const emit = defineEmits(["saved", "deleted"]);
 const admin = inject("admin");
 const data = ref(null);
 const form = reactive({});
-const copy = reactive({ id: "", collection: "" }), operationBusy = ref(false);
+const operationBusy = ref(false);
 const activeTab = ref("basic");
 const tabs = [
   { id: "basic", label: "基础信息" },
-  { id: "special", label: "必杀与加护" },
+  { id: "skills", label: "技能" },
+  { id: "special", label: "必杀" },
   { id: "growth", label: "成长数值" },
   { id: "awakening", label: "模型与觉醒" },
-  { id: "manage", label: "复制与删除" },
 ];
 let base = null;
 const attributes = ATTRIBUTES;
@@ -67,24 +67,6 @@ function stage() {
     emit("saved", id, revision);
   });
 }
-async function copyCharacter() {
-  if (operationBusy.value || admin.definitionBusy.value) return;
-  if (admin.queue.pending()) { admin.status.value = "请先保存未完成的修改"; return; }
-  try {
-    const newId = unsigned(copy.id, "新武将 ID");
-    const collection = unsigned(copy.collection, "新图鉴 ID");
-    operationBusy.value = true;
-    admin.definitionBusy.value = true;
-    const source = await admin.request(`${api.characters}/${props.id}`);
-    if (!confirm(`确定以已保存的“${source.name}”为模板创建武将 ${newId}？新武将沿用原模型和其他参数。`)) return;
-    await admin.post(api.characterCopy, {
-      id: newId, source_id: source.id, collection_no: collection, expected: source.copy_revision,
-    });
-    admin.status.value = "武将定义已新增";
-    emit("created", newId);
-  } catch (error) { admin.status.value = error.message; }
-  finally { operationBusy.value = false; admin.definitionBusy.value = false; }
-}
 async function deleteCharacter() {
   if (operationBusy.value || admin.definitionBusy.value) return;
   if (admin.queue.pending()) { admin.status.value = "请先保存未完成的修改"; return; }
@@ -117,12 +99,12 @@ async function deleteCharacter() {
           <div class="character-identity">
             <h2 class="mb-1">{{ form.name || data.name }}</h2>
             <div class="d-flex flex-wrap align-items-center gap-1 small text-secondary mb-1">
-              武将 #{{ data.id }} · 图鉴 {{ form.collection_no || '—' }} · 模型 {{ data.model_id }} ·
+              武将 #{{ data.id }} · 图鉴 {{ form.collection_no ?? '—' }} · 模型 {{ data.model_id }} ·
               <AttributeIcon class="attribute-badge" :attribute="form.attribute" :label="attributeLabel" />
-              {{ data.star_level }}星
+              {{ data.stars.find(star => star.star_id === form.star_id)?.star_level ?? data.star_level }}星
               <span v-if="!form.collection_visible" class="badge text-bg-warning">图鉴隐藏</span>
             </div>
-            <p class="small text-body-secondary mb-0">当前必杀：{{ data.special_rules?.[form.em_geo - 1]?.name || data.special.em_spatname }}（网络值 {{ form.em_geo }}）</p>
+            <p class="small text-body-secondary mb-0">{{ data.special_rules?.[form.em_geo - 1]?.name || data.special.em_spatname }}</p>
           </div>
         </header>
 
@@ -137,6 +119,13 @@ async function deleteCharacter() {
           <div v-show="activeTab === 'basic'" id="detail-panel-basic" class="tab-pane"
             :class="{active: activeTab === 'basic'}" role="tabpanel" aria-labelledby="detail-tab-basic">
             <CharacterBasicPanel :form="form" :data="data" :attributes="attributes" @stage="stage" />
+            <div class="border-top mt-3 pt-3 text-end">
+              <button class="btn btn-outline-danger btn-sm" type="button" @click="deleteCharacter">删除武将</button>
+            </div>
+          </div>
+          <div v-show="activeTab === 'skills'" id="detail-panel-skills" class="tab-pane"
+            :class="{active: activeTab === 'skills'}" role="tabpanel" aria-labelledby="detail-tab-skills">
+            <CharacterSkillPanel :form="form" :data="data" @stage="stage" />
           </div>
           <div v-show="activeTab === 'special'" id="detail-panel-special" class="tab-pane"
             :class="{active: activeTab === 'special'}" role="tabpanel" aria-labelledby="detail-tab-special">
@@ -153,10 +142,6 @@ async function deleteCharacter() {
               :revision="data.initial_revision" :awake-model-id="data.awake_model_id"
               @saved="data.model_id = Number($event.values.model_id)" />
             <p v-else class="text-body-secondary mb-0">暂无模型与觉醒初始值。</p>
-          </div>
-          <div v-show="activeTab === 'manage'" id="detail-panel-manage" class="tab-pane"
-            :class="{active: activeTab === 'manage'}" role="tabpanel" aria-labelledby="detail-tab-manage">
-            <CharacterDefinitionActions :copy="copy" :busy="operationBusy" @copy="copyCharacter" @delete="deleteCharacter" />
           </div>
         </div>
       </fieldset>

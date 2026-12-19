@@ -43,9 +43,7 @@ function stage() {
 <template>
   <fieldset class="choice-group">
     <legend>成长数值</legend>
-    <p class="form-hint">这些数值影响使用该定义的角色；保存时校验协议整数范围。</p>
-    <p class="form-hint">有玩家持有该武将时不能修改等级上限。</p>
-    <p class="form-hint">成长率按原始协议值保存，游戏内效果及计算规则尚未验证。</p>
+    <p class="form-hint">已有玩家持有时，等级上限不可改。成长率效果待核实。</p>
     <p class="form-hint">测试兼容规则保留技能 1，另启用达到门槛的最高一槽。三个等级按升序填写，未用的后续槽填 1000，全部填 0 关闭觉醒技能。</p>
     <div class="row g-3">
       <label v-for="[key, label] in fields" :key="key" class="col-12 col-sm-6 col-xl-4">{{ label }}

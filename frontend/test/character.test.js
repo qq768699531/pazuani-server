@@ -101,6 +101,7 @@ function tabbedState() {
     skill_ids: {em_cnat: 2000, em_cnat2: 2000, em_cnat3: 2000, em_cnat4: 2000},
     skill_choices: [{id: 2000, name: "A", type_index: 55, selectable: true}],
     special_types: [0, 1],
+    special_rules: [{name: "兜割", shape: ["#."], rate: 1, ids: [1]}],
     special: {em_geo: 1, em_spatname: "Special", em_spattribute: 0, em_spaticonid: 0, em_spateffectid: 0},
     statistics: {em_hpmini: "1", em_hpmax: "2", em_atmini: "3", em_atmax: "4",
       em_remini: "5", em_remax: "6", em_hprate: "1.0", em_atrate: "1.0",
@@ -136,13 +137,13 @@ it("groups detail editing into visible tabs and keeps unsaved form and nested ch
   const wrapper = mountAttached(CharacterEditor, {props: {id: 1}, global: {provide: {admin: createAdmin()}}});
   await flushPromises();
   const tabs = wrapper.findAll('.detail-tabs [role="tab"]');
-  expect(tabs.map(tab => tab.text())).toEqual(["基础信息", "必杀与加护", "成长数值", "模型与觉醒", "复制与删除"]);
+  expect(tabs.map(tab => tab.text())).toEqual(["基础信息", "技能", "必杀", "成长数值", "模型与觉醒"]);
   expect(wrapper.find("#detail-panel-basic").classes()).toContain("active");
   expect(shown(wrapper, "#detail-panel-basic")).toBe(true);
   expect(shown(wrapper, "#detail-panel-special")).toBe(false);
   expect(shown(wrapper, "#detail-panel-growth")).toBe(false);
   expect(shown(wrapper, "#detail-panel-awakening")).toBe(false);
-  expect(shown(wrapper, "#detail-panel-manage")).toBe(false);
+  expect(shown(wrapper, "#detail-panel-skills")).toBe(false);
   expect(wrapper.find('img[alt="角色大立绘"]').attributes("src")).toBe("/admin/api/characters/1/portrait");
   expect(wrapper.find('#avatar img').attributes("src")).toBe("/admin/api/characters/1/avatar");
   expect(wrapper.find('#special-icon img').attributes("src")).toBe("/admin/api/special-types/0/icon?attribute=0");
@@ -155,11 +156,16 @@ it("groups detail editing into visible tabs and keeps unsaved form and nested ch
   expect(wrapper.find(".attribute-badge img").attributes("src")).toBe("/admin/api/attribute-icons/0");
   expect(wrapper.find(".attribute-badge img").attributes("alt")).toBe("属性 FLAME");
   expect(wrapper.find(".attribute-badge").text()).toBe("");
-  expect(wrapper.findAll("#detail-panel-basic select")).toHaveLength(5);
+  expect(wrapper.findAll("#detail-panel-basic select")).toHaveLength(1);
   await wrapper.find('input[maxlength="100"]').setValue("Draft");
   expect(wrapper.find(".character-identity h2").text()).toBe("Draft");
 
   await tabs[1].trigger("click");
+  expect(shown(wrapper, "#detail-panel-skills")).toBe(true);
+  expect(wrapper.findAll("#detail-panel-skills select")).toHaveLength(4);
+  expect(shown(wrapper, "#detail-panel-special")).toBe(false);
+  expect(wrapper.text()).not.toMatch(/复制武将|确认新增|■|□/);
+  await tabs[2].trigger("click");
   expect(wrapper.find("#detail-panel-special").classes()).toContain("active");
   expect(shown(wrapper, "#detail-panel-special")).toBe(true);
   expect(shown(wrapper, "#detail-panel-basic")).toBe(false);
@@ -167,7 +173,7 @@ it("groups detail editing into visible tabs and keeps unsaved form and nested ch
   expect(wrapper.findAll("#detail-panel-special input[type='number']")).toHaveLength(4);
   await wrapper.find("#detail-panel-special input[type='number']").setValue("7");
 
-  await tabs[2].trigger("click");
+  await tabs[3].trigger("click");
   expect(wrapper.find("#detail-panel-growth").classes()).toContain("active");
   expect(shown(wrapper, "#detail-panel-growth")).toBe(true);
   expect(shown(wrapper, "#detail-panel-special")).toBe(false);
@@ -178,7 +184,7 @@ it("groups detail editing into visible tabs and keeps unsaved form and nested ch
   await growth[13].setValue("10");
   await wrapper.find("#detail-panel-growth input").setValue("9");
 
-  await tabs[3].trigger("click");
+  await tabs[4].trigger("click");
   expect(wrapper.find("#detail-panel-awakening").classes()).toContain("active");
   expect(shown(wrapper, "#detail-panel-awakening")).toBe(true);
   expect(shown(wrapper, "#detail-panel-growth")).toBe(false);
@@ -186,30 +192,15 @@ it("groups detail editing into visible tabs and keeps unsaved form and nested ch
   expect(wrapper.findAll("#detail-panel-awakening input")).toHaveLength(7);
   await wrapper.findAll("#detail-panel-awakening input")[1].setValue("3");
 
-  await tabs[4].trigger("click");
-  expect(wrapper.find("#detail-panel-manage").classes()).toContain("active");
-  expect(shown(wrapper, "#detail-panel-manage")).toBe(true);
-  expect(shown(wrapper, "#detail-panel-awakening")).toBe(false);
-  const manageInputs = wrapper.findAll("#detail-panel-manage input[type='number']");
-  expect(manageInputs).toHaveLength(2);
-  await manageInputs[0].setValue("99");
-  await manageInputs[1].setValue("100");
-  expect(wrapper.findAll("#detail-panel-manage button").map(button => button.text()))
-    .toEqual(["确认新增", "删除武将"]);
-
   await tabs[0].trigger("click");
   expect(shown(wrapper, "#detail-panel-basic")).toBe(true);
   expect(wrapper.find('input[maxlength="100"]').element.value).toBe("Draft");
-  await tabs[1].trigger("click");
-  expect(wrapper.find("#detail-panel-special input[type='number']").element.value).toBe("7");
   await tabs[2].trigger("click");
-  expect(wrapper.find("#detail-panel-growth input").element.value).toBe("9");
+  expect(wrapper.find("#detail-panel-special input[type='number']").element.value).toBe("7");
   await tabs[3].trigger("click");
-  expect(wrapper.findAll("#detail-panel-awakening input")[1].element.value).toBe("3");
+  expect(wrapper.find("#detail-panel-growth input").element.value).toBe("9");
   await tabs[4].trigger("click");
-  expect(wrapper.findAll("#detail-panel-manage input[type='number']").map(input => input.element.value))
-    .toEqual(["99", "100"]);
-
+  expect(wrapper.findAll("#detail-panel-awakening input")[1].element.value).toBe("3");
   await vi.advanceTimersByTimeAsync(5000);
   await flushPromises();
   expect(writes.find(write => write.path.endsWith("/characters")).body).toEqual({
@@ -243,7 +234,7 @@ it("shows validation and conflict errors in the current tab, keeps the draft, an
   const wrapper = mountAttached(CharacterEditor, {props: {id: 1}, global: {provide: {admin}}});
   await flushPromises();
   const tabs = wrapper.findAll('.detail-tabs [role="tab"]');
-  await tabs[1].trigger("click");
+  await tabs[2].trigger("click");
   expect(shown(wrapper, "#detail-panel-special")).toBe(true);
   const grace = wrapper.find('#detail-panel-special input[placeholder="未配置"]');
   await grace.setValue("-1");
@@ -264,7 +255,7 @@ it("shows validation and conflict errors in the current tab, keeps the draft, an
 
   await tabs[0].trigger("click");
   expect(shown(wrapper, "#detail-panel-basic")).toBe(true);
-  await tabs[1].trigger("click");
+  await tabs[2].trigger("click");
   expect(grace.element.value).toBe("2");
 
   await vi.advanceTimersByTimeAsync(5000);
@@ -275,4 +266,20 @@ it("shows validation and conflict errors in the current tab, keeps the draft, an
   ]);
   expect(admin.status.value).toBe("已保存");
   expect(admin.queue.pending()).toBe(false);
+});
+
+it("matches Famitsu artwork by model even when collection numbers are compacted", async () => {
+  const admin = createAdmin();
+  admin.request = vi.fn(async () => ({...tabbedState(), id: 530, model_id: 530, collection_no: 486}));
+  const wrapper = mountAttached(CharacterEditor, {props: {id: 530}, global: {provide: {admin}}});
+  await flushPromises();
+  const reference = wrapper.get("aside");
+  expect(reference.text()).toContain("甲山の猛虎・飯富虎昌");
+  expect(reference.text()).toContain("初始 HP 1324 · 攻击 1352 · 回复 95");
+  expect(wrapper.get('input[maxlength="100"]').element.value).toBe("Original");
+  expect(admin.queue.pending()).toBe(false);
+  admin.request.mockResolvedValue({...tabbedState(), id: 574, model_id: 574, collection_no: 530});
+  await wrapper.setProps({id: 574});
+  await flushPromises();
+  expect(wrapper.find("aside").exists()).toBe(false);
 });

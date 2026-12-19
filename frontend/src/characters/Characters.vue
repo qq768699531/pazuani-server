@@ -131,9 +131,6 @@ onMounted(() => { loadList().catch(error => { admin.status.value = error.message
 function saved() {
   void loadList().catch(error => { admin.status.value = error.message; });
 }
-function created() {
-  void loadList().catch(error => { admin.status.value = `武将已新增，但刷新列表失败：${error.message}`; });
-}
 function deleted(characterId) {
   if (id.value === characterId) id.value = null;
   void loadList().catch(error => { admin.status.value = `武将已删除，但刷新列表失败：${error.message}`; });
@@ -200,8 +197,7 @@ function deleted(characterId) {
         :role="jumpError ? 'alert' : 'status'" aria-live="polite">{{ jumpMessage }}</p>
 
     </section>
-    <CharacterEditor v-if="id !== null" :key="id" :id="id" @saved="saved"
-      @created="created" @deleted="deleted" />
+    <CharacterEditor v-if="id !== null" :key="id" :id="id" @saved="saved" @deleted="deleted" />
     <section v-else aria-label="武将详情"><p class="text-body-secondary text-center py-5">请选择左侧武将</p></section>
   </div>
 </template>

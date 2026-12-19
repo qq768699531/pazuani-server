@@ -47,11 +47,10 @@ function stage() {
 <template>
   <fieldset class="choice-group" :disabled="disabled">
     <legend>{{ effect.kind === 'special' ? '必杀' : '技能' }}效果</legend>
-    <div v-if="effect.kind === 'special' && rule" class="d-flex align-items-center gap-3 mb-3">
+    <div v-if="effect.kind === 'special' && rule" class="special-preview d-flex align-items-center gap-3 mb-3">
       <PreviewImage :src="`${characterApi.specialTypes}/${Number(form.em_geo) - 1}/icon?attribute=0`" alt="必杀类型图标" />
-      <pre class="mb-0 text-primary" aria-label="消除图形">{{ rule.shape?.join('\n').replaceAll('#', '■').replaceAll('.', '□') }}</pre>
       <div><strong>{{ rule.name }}</strong> · 基础倍率 ×{{ rule.rate }}
-        <p class="form-hint">图标以炎属性为例，实际颜色由武将决定。</p>
+        <p class="form-hint">炎属性预览</p>
       </div>
     </div>
     <p class="form-hint">修改会影响使用此记录的武将。字段用途随类型变化，部分参数尚未验证。</p>

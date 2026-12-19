@@ -19,7 +19,7 @@ onBeforeUnmount(() => window.removeEventListener("beforeunload", admin.beforeUnl
 <template>
   <header class="navbar navbar-dark bg-dark">
     <div class="container-fluid px-3 px-lg-4">
-      <div class="d-lg-flex align-items-center"><h1 class="navbar-brand mb-0">游戏管理后台</h1><p class="text-white-50 mb-0 small">无登录保护：受信任局域网内的设备可修改数据。</p></div>
+      <h1 class="navbar-brand mb-0">游戏管理后台</h1>
     </div>
   </header>
   <main class="container-fluid px-3 px-lg-4 py-3">

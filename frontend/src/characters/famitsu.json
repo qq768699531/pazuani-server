@@ -1,0 +1,17 @@
+{
+  "530": {"name": "甲山の猛虎・飯富虎昌", "attribute": "火", "stars": 6, "cost": 21, "maxLevel": 80, "hp": 1324, "attack": 1352, "recovery": 95},
+  "532": {"name": "赤備え・山県昌景", "attribute": "炎", "stars": 5, "cost": 16, "maxLevel": 65, "hp": 1111, "attack": 815, "recovery": 124},
+  "533": {"name": "戦国三弾正・高坂昌信", "attribute": "炎", "stars": 5, "cost": 14, "maxLevel": 65, "hp": 1076, "attack": 696, "recovery": 215},
+  "534": {"name": "軍師・宇佐美定満", "attribute": "氷", "stars": 6, "cost": 21, "maxLevel": 80, "hp": 1193, "attack": 881, "recovery": 274},
+  "537": {"name": "惡忍・飛び加藤", "attribute": "氷", "stars": 5, "cost": 14, "maxLevel": 65, "hp": 853, "attack": 943, "recovery": 120},
+  "538": {"name": "安房守・伊達成実", "attribute": "嵐", "stars": 6, "cost": 21, "maxLevel": 80, "hp": 1404, "attack": 935, "recovery": 143},
+  "540": {"name": "石見守・鬼庭綱元", "attribute": "嵐", "stars": 5, "cost": 15, "maxLevel": 65, "hp": 1578, "attack": 758, "recovery": 52},
+  "541": {"name": "黒脛巾組頭・世瀬蔵人", "attribute": "嵐", "stars": 5, "cost": 14, "maxLevel": 65, "hp": 958, "attack": 971, "recovery": 118},
+  "543": {"name": "関東管領・滝川一益", "attribute": "魔", "stars": 6, "cost": 21, "maxLevel": 80, "hp": 1182, "attack": 1105, "recovery": 86},
+  "544": {"name": "丹羽“鬼五郎左”長秀", "attribute": "魔", "stars": 5, "cost": 17, "maxLevel": 65, "hp": 1111, "attack": 886, "recovery": 161},
+  "545": {"name": "闇弾正・松永久秀", "attribute": "魔", "stars": 5, "cost": 15, "maxLevel": 65, "hp": 996, "attack": 773, "recovery": 131},
+  "546": {"name": "前田“槍の又左”利家", "attribute": "炎", "stars": 6, "cost": 24, "maxLevel": 80, "hp": 1744, "attack": 1276, "recovery": 192},
+  "548": {"name": "鬼将軍・加藤清正", "attribute": "炎", "stars": 5, "cost": 16, "maxLevel": 65, "hp": 1107, "attack": 1059, "recovery": 178},
+  "549": {"name": "三振の太刀・大谷吉継", "attribute": "炎", "stars": 5, "cost": 15, "maxLevel": 65, "hp": 1022, "attack": 860, "recovery": 64},
+  "551": {"name": "井伊の赤鬼・井伊直政", "attribute": "聖", "stars": 6, "cost": 21, "maxLevel": 80, "hp": 1717, "attack": 1102, "recovery": 243}
+}

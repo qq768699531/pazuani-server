@@ -71,3 +71,12 @@ it("uses the returned revision when edited during a save", async () => {
   expect(admin.queue.pending()).toBe(false);
   wrapper.unmount();
 });
+
+it("uses only the icon to show the special pattern", () => {
+  const effect = {id: 1, kind: "special", values: {em_geo: "1"}, references: []};
+  const rules = [{name: "兜割", shape: ["#."], rate: 1}];
+  const wrapper = mount(SkillEffect, {props: {effect, rules}, global: {provide: {admin: createAdmin()}}});
+  expect(wrapper.get("img").attributes("src")).toBe("/admin/api/special-types/0/icon?attribute=0");
+  expect(wrapper.text()).not.toMatch(/■|□/);
+  wrapper.unmount();
+});

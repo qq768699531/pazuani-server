@@ -1,12 +1,16 @@
 <script setup>
+import { computed } from "vue";
+import references from "./famitsu.json";
 import AttributeIcon from "./AttributeIcon.vue";
 
-defineProps({
+const props = defineProps({
   form: { type: Object, required: true },
   data: { type: Object, required: true },
   attributes: { type: Array, required: true },
 });
 const emit = defineEmits(["stage"]);
+// 报道配图 No_ 与模型资源同名，库内图鉴号可能是连续序号。
+const reference = computed(() => references[props.data.model_id]);
 </script>
 
 <template>
@@ -40,17 +44,10 @@ const emit = defineEmits(["stage"]);
     </div>
   </fieldset>
 
-  <fieldset class="choice-group">
-    <legend>普通技能</legend>
-    <div class="row g-3">
-      <label v-for="number in 4" :key="number" class="col-12 col-md-6">普通技能 {{ number }}
-        <select v-model="form[`skill_${number}`]" class="form-select" @change="emit('stage')">
-          <option v-for="choice in data.skill_choices" :key="choice.id" :value="choice.id" :disabled="!choice.selectable">
-            {{ choice.name }}（类型 {{ choice.type_index }}，记录 {{ choice.id }}）{{ choice.selectable ? '' : ' 不可选' }}
-          </option>
-        </select>
-      </label>
-    </div>
-    <p class="form-hint">可在技能页补齐缺失类型。预设参数和武将配招采用测试兼容规则。</p>
-  </fieldset>
+  <aside v-if="reference" class="small rounded bg-body-tertiary p-3" aria-label="报道参考">
+    <a href="https://app.famitsu.com/20130219_131331/" target="_blank" rel="noopener noreferrer">ファミ通App · Ver.2.10</a>
+    <strong class="d-block my-1">No.{{ data.model_id }} {{ reference.name }}</strong>
+    {{ reference.attribute }} · {{ reference.stars }}星 · Cost {{ reference.cost }} · 等级上限 {{ reference.maxLevel }}
+    <div>初始 HP {{ reference.hp }} · 攻击 {{ reference.attack }} · 回复 {{ reference.recovery }}</div>
+  </aside>
 </template>
