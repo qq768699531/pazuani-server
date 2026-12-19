@@ -159,6 +159,20 @@ class AdminDatabaseTests(unittest.TestCase):
         restore.restore(self.path, commit=True)
         catalog = character_definitions.load(self.path)
         self.assertEqual(catalog[144], before[144])
+        for model, hp, attack, recovery, cost, maximum, level, geo in (
+            (141, 550, 242, 180, 13, 30, 1, 13), (142, 978, 597, 217, 17, 55, 2, 13),
+            (143, 1788, 1296, 275, 22, 80, 3, 13), (146, 690, 464, 112, 13, 45, 3, 6),
+            (152, 1080, 612, 234, 15, 60, 3, 5),
+        ):
+            p = catalog[model]["param"]
+            self.assertEqual((p["em_hpmini"], p["em_atmini"], p["em_remini"], p["cost"], p["em_maxlv"]),
+                             (hp, attack, recovery, cost, maximum))
+            self.assertEqual(p["em_cnat"]["em_cnatname"], f"訓練の達人LV{level}")
+            self.assertEqual(p["em_spat"]["em_geo"], geo)
+        self.assertEqual(catalog[539]["star_level"], 6)
+        for i, grade in enumerate("銅銀金黒", 788):
+            self.assertEqual(catalog[i]["name"], grade + "たぬき")
+            self.assertEqual(catalog[i]["star_id"], before[i]["star_id"])
         for stages, geo in (((141, 142, 143, 897), 13), ((148, 149, 150, 898), 11),
                             ((155, 156, 157, 899), 12), ((162, 163, 164, 165), 14),
                             ((170, 171, 172, 173), 5), ((178, 179, 180, 181), 15)):
