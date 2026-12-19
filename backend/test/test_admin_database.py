@@ -140,6 +140,28 @@ class AdminDatabaseTests(unittest.TestCase):
             puzzle_rules.project_skills(stock, catalog[801]["param"])
             self.assertEqual([skill["em_cnat_ci"] for skill in stock["skill"]], steps)
 
+    def test_restore_missing_skill_types(self):
+        import restore_characters as restore
+        from database import core
+
+        restore.restore(self.path, commit=True)
+        with core.connect(self.path) as db:
+            self.assertEqual(db.execute("""SELECT name FROM skills JOIN skill_effects e
+                ON e.id=effect_id WHERE em_cnattypeid=0""").fetchall(), [("",)])
+            for name, wire in (("背水の陣LV3", 23), ("闘気・炎LV6", 1), ("ウォータームーブ", 110)):
+                self.assertEqual(db.execute("""SELECT em_cnattypeid FROM skills JOIN skill_effects e
+                    ON e.id=effect_id WHERE name=?""", (name,)).fetchone()[0], wire)
+            db.execute("""UPDATE skill_effects SET em_cnattypeid=0 WHERE id IN
+                (SELECT effect_id FROM skills WHERE name IN ('背水の陣LV3','背水の陣LV2','闘気・炎LV6'))""")
+            db.execute("UPDATE skills SET description='custom' WHERE name='背水の陣LV2'")
+            db.execute("""UPDATE skill_effects SET em_cnat_ci=9 WHERE id=
+                (SELECT effect_id FROM skills WHERE name='闘気・炎LV6')""")
+            db.commit()
+        self.assertEqual(restore.restore(self.path, types_only=True), ["背水の陣LV3"])
+        self.assertEqual(restore.restore(self.path, types_only=True, commit=True), ["背水の陣LV3"])
+        self.assertEqual(restore.restore(self.path, types_only=True), [])
+        self.assertEqual(character_definitions.load(self.path)[801]["param"]["em_cnat"]["em_cnattypeid"], 23)
+
     def test_quest_numbers_are_collection_numbers(self):
         import restore_characters
         before = character_definitions.load(self.path)
@@ -197,7 +219,7 @@ class AdminDatabaseTests(unittest.TestCase):
         param = catalog[801]["param"]
         self.assertEqual((param["cost"], param["em_hpmini"], param["em_hpmax"]), (22, 1186, 2193))
         self.assertEqual(param["em_cnat"]["em_cnatname"], "背水の陣LV3")
-        self.assertEqual(param["em_cnat"]["em_cnattypeid"], 0)
+        self.assertEqual(param["em_cnat"]["em_cnattypeid"], 23)
         self.assertEqual(catalog[803]["param"]["em_cnat"]["em_cnat_purple"], 0.15)
         self.assertEqual(catalog[805]["param"]["em_cnat"]["em_cnat_red"], 0.15)
         self.assertEqual(catalog[806]["param"]["em_cnat"]["em_cnat_red"], 0.90)

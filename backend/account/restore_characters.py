@@ -42,14 +42,48 @@ def skill_name(skill):
     return skill["name"] if level is None else f'{skill["name"]}LV{level}'
 
 
+# Zero-based PuzzleSkillType. Test compatibility mapping from reported effects.
+# A missing probability or multiplier does not make the skill an empty slot.
+REPORTED_TYPES = {
+    "みかわしの衣": 13, "医学の達人": 10, "斥候の達人": 11, "背水の陣": 22,
+    "なぎ払い": 24, "撹乱戦法": 26, "討伐の達人": 21, "二の太刀": 27,
+    "所持金274円なっしー": 9, "梨汁ブッシャー:;:.,*;": 19,
+    "火の衣": 2, "氷の衣": 2, "風の衣": 2, "光の衣": 2, "闇の衣": 2,
+    "～の休息": 14, "～の召喚": 3, "聖魔の円陣": 30,
+    "みんなと仲良くなるにゃ": 7, "みんなの安全を守るよ": 2,
+    "ウォータームーブ": 109, "ポイズンプロテクション": 110, "マグマプロテクション": 111,
+    "エンカウントダウン": 112, "エンカウントアップ": 112, "エンカウントクローズ": 112,
+    "ガーディアンキラー": 114, "ブースト": 116, "アンロック": 118,
+}
+
+# Name-only reports. Provisional test compatibility choices, not verified server IDs.
+PROVISIONAL_TYPES = {
+    "闘気": 0, "神気攻化": 125, "神気血気": 125, "神気回天": 125, "気回天": 125,
+    "氷消の名刀": 41, "氷消しの達人": 41, "氷消しの達人・極": 63,
+    "必殺技の達人": 33, "我武者羅の陣": 51, "多色攻擊": 32,
+    "三色の円舞": 32, "玉虫色の演舞": 74, "反擊の名人": 37,
+    "連激の達人": 31, "大将の采配": 62, "小夜時雨の太刀": 59,
+    "幻惑戦法": 68, "急所突き": 38, "登用の達人": 12, "聖の博打": 77,
+}
+
+
 def skill_effect(skill):
-    return puzzle_rules.encode_generated_rates(skill_ratios(skill))
+    values = puzzle_rules.encode_generated_rates(skill_ratios(skill))
+    if not values["em_cnattypeid"]:
+        name = skill["name"]
+        family = name.partition("・")[0]
+        index = REPORTED_TYPES.get(family)
+        if index is None:
+            index = PROVISIONAL_TYPES.get(name, PROVISIONAL_TYPES.get(family))
+        if index is not None:
+            values["em_cnattypeid"] = index + 1
+    return values
 
 
 def skill_ratios(skill):
     """Build one level from documented ratios and explicitly requested estimates."""
     effect = dict.fromkeys(definition_fields.SKILL, 0)
-    # Type 0 is unassigned. The text remains readable without triggering a guessed ability.
+    # Resolve type-only records after rate encoding to keep unknown parameters untouched.
     name = skill["name"]
     estimate = estimated_rate(skill)
     if name in SCALAR_RATES and estimate is not None:
@@ -89,7 +123,7 @@ def skill_ratios(skill):
 
 
 def quest_skills(rows, known):
-    """Share researched level definitions across sources, including inactive text-only skills."""
+    """Share researched level definitions across sources, including skills with unknown rates."""
     descriptions = {
         "エンカウントダウン": "敵との遭遇率を下げる。", "エンカウントアップ": "敵との遭遇率を上げる。",
         "エンカウントクローズ": "敵との遭遇率を大幅に下げる。",
@@ -147,10 +181,14 @@ def _write_effect(db, identifier, values):
                (*definition_fields.values(fields, values), identifier))
 
 
-def fill_missing_rates(db, records, entries):
+def fill_missing_effects(db, records, entries, *, types_only):
     """Upgrade only previously imported, inactive rows with unchanged names and descriptions."""
     effects = {row["id"]: row["param"] for row in records[3]}
-    expected = {skill_name(skill): skill for skill in entries if estimated_rate(skill) is not None}
+    if types_only:
+        entries = [skill for skill in entries if not any(skill_ratios(skill).values())]
+    else:
+        entries = [skill for skill in entries if estimated_rate(skill) is not None]
+    expected = {skill_name(skill): skill for skill in entries}
     changed = []
     for record in records[2]:
         skill = expected.get(record["name"])
@@ -200,7 +238,7 @@ def add_skills(db, records, entries):
     return assigned
 
 
-def restore(paths, *, commit=False, rates_only=False, correct_rates=False):
+def restore(paths, *, commit=False, rates_only=False, correct_rates=False, types_only=False):
     source = ROOT / "frontend/src/characters/famitsu.json"
     rows = json.loads(source.read_text(encoding="utf-8"))
     quest = json.loads(source.with_name("quest.json").read_text(encoding="utf-8"))
@@ -230,10 +268,12 @@ def restore(paths, *, commit=False, rates_only=False, correct_rates=False):
                     raise ValueError(f"conflicting sources for collection No.{number}")
                 rows[str(model)] = quest[str(number)]
         records, _ = definitions.read_connection(db)
-        if rates_only or correct_rates:
+        if rates_only or correct_rates or types_only:
             entries = [*known.values(), *levels]
-            operation = correct_generated_rates if correct_rates else fill_missing_rates
-            changed = operation(db, records, entries)
+            if correct_rates:
+                changed = correct_generated_rates(db, records, entries)
+            else:
+                changed = fill_missing_effects(db, records, entries, types_only=types_only)
             updated, indexes = definitions.read_connection(db)
             character_definitions.parse(*updated, indexes=indexes)
             if commit:
@@ -305,6 +345,7 @@ if __name__ == "__main__":
     parser.add_argument("--apply", action="store_true")
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--correct-rates", action="store_true", help="encode older generated rates in client units")
+    mode.add_argument("--types-only", action="store_true", help="assign types to untouched text-only skills")
     mode.add_argument("--rates-only", action="store_true", help="fill inactive researched multipliers")
     parser.add_argument("--runtime", type=Path, default=ROOT / "runtime")
     args = parser.parse_args()
@@ -317,5 +358,6 @@ if __name__ == "__main__":
         with closing(sqlite3.connect(paths.definitions.as_uri() + "?mode=ro", uri=True)) as db:
             with closing(sqlite3.connect(backup.name)) as output:
                 db.backup(output)
-    models = restore(paths, commit=args.apply, rates_only=args.rates_only, correct_rates=args.correct_rates)
+    models = restore(paths, commit=args.apply, rates_only=args.rates_only, correct_rates=args.correct_rates,
+                     types_only=args.types_only)
     print("Applied" if args.apply else "Preview", len(models), models)
