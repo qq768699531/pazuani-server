@@ -310,7 +310,7 @@ class MainServerTests(unittest.TestCase):
                         decoded = wire_protocol.transform(base64.b64decode(encoded),
                                                           server.original_config[0]).decode()
                         entries = json.loads(decoded.split("\n", 2)[2])["chara_array"]
-                        self.assertEqual(len(entries), 7547)
+                        self.assertEqual([entry["param"]["em_id"] for entry in entries], [character_id])
                         self.assertNotIn(32000, {entry["param"]["em_id"] for entry in entries})
                         self.assertEqual(character_inventory.count(server.db, payload["user_id"]), {"num": 1})
                         self.assertNotIn(2147483647, server.character_catalog)
@@ -803,7 +803,7 @@ class MainServerTests(unittest.TestCase):
             with self.assertRaisesRegex(FileNotFoundError, "both asset lists"):
                 server_main.main(runtime)
 
-    def test_private_diagnostics_and_collection_files_are_passed_explicitly(self):
+    def test_private_diagnostics_file_is_passed_explicitly(self):
         with tempfile.TemporaryDirectory() as directory:
             runtime = Path(directory)
             private = runtime / "private"
@@ -818,27 +818,19 @@ class MainServerTests(unittest.TestCase):
             with mock.patch.object(account_server, "AccountServer") as create:
                 server_main.main(runtime)
             self.assertEqual(create.call_args.kwargs["diagnostic_path"], diagnostic)
-            self.assertEqual(create.call_args.kwargs["collection_user_path"], user_file)
+            self.assertNotIn("collection_user_path", create.call_args.kwargs)
 
     def test_explicit_private_files_are_validated_and_loaded(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             diagnostic = root / "requests.jsonl"
             diagnostic.touch()
-            user_file = root / "collection-test-user.txt"
-            user_file.write_text("test-user", encoding="utf-8")
             with (mock.patch.object(account_server, "signed_protocol_address", return_value=True),
                   mock.patch.object(account_server.ThreadingHTTPServer, "__init__", return_value=None)):
                 server = account_server.AccountServer(("127.0.0.1", 53184), root / "save.sqlite",
-                                           signed_protocol_enabled=True, diagnostic_path=diagnostic,
-                                           collection_user_path=user_file)
-                self.assertEqual(server.collection_override_user, "test-user")
+                                           signed_protocol_enabled=True, diagnostic_path=diagnostic)
                 self.assertIsNotNone(server.diagnostic_stream)
                 server.diagnostic_stream.close()
-                user_file.write_text("bad\nuser", encoding="utf-8")
-                with self.assertRaisesRegex(ValueError, "invalid full collection test user"):
-                    account_server.AccountServer(("127.0.0.1", 53184), root / "save.sqlite",
-                                      signed_protocol_enabled=True, collection_user_path=user_file)
                 with self.assertRaisesRegex(ValueError, "diagnostic log requires"):
                     account_server.AccountServer(("127.0.0.1", 53184), root / "save.sqlite",
                                       signed_protocol_enabled=True, diagnostic_path="relative.log")

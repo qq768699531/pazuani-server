@@ -37,7 +37,7 @@ watch(() => props.id, async id => {
     const result = await admin.request(`${api.characters}/${id}`);
     data.value = result;
     Object.assign(form, {name: result.name, star_id: result.star_id, attribute: result.attribute,
-      collection_no: result.collection_no, collection_visible: result.collection_visible,
+      collection_no: result.collection_no,
       grace_max: result.grace_max ?? "",
       ...Object.fromEntries(skillFields.map((field, index) => [`skill_${index + 1}`, result.skill_ids[field]])),
       ...Object.fromEntries(specialFields.map(field => [field, result.special[field]]))});
@@ -55,7 +55,6 @@ function stage() {
     for (const key of ["attribute", "skill_1", "skill_2", "skill_3", "skill_4"])
       if (next[key] !== previous[key]) change[key] = unsigned(next[key], key);
     if (next.collection_no !== previous.collection_no) change.collection_no = unsigned(next.collection_no, "图鉴 ID");
-    if (next.collection_visible !== previous.collection_visible) change.collection_visible = next.collection_visible === "true";
     if (next.grace_max !== previous.grace_max) change.grace_max = next.grace_max === "" ? null : unsigned(next.grace_max, "加护槽上限");
     for (const key of specialFields)
       if (next[key] !== previous[key]) special[key] = signed(next[key], key);
@@ -102,7 +101,6 @@ async function deleteCharacter() {
               武将 #{{ data.id }} · 图鉴 {{ form.collection_no ?? '—' }} · 模型 {{ data.model_id }} ·
               <AttributeIcon class="attribute-badge" :attribute="form.attribute" :label="attributeLabel" />
               {{ data.stars.find(star => star.star_id === form.star_id)?.star_level ?? data.star_level }}星
-              <span v-if="!form.collection_visible" class="badge text-bg-warning">图鉴隐藏</span>
             </div>
             <p class="small text-body-secondary mb-0">{{ data.special_rules?.[form.em_geo - 1]?.name || data.special.em_spatname }}</p>
           </div>

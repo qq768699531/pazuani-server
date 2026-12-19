@@ -151,7 +151,7 @@ def read_connection(db):
     rows = db.execute(_SQL["select_characters"]).fetchall()
     characters = [dict(zip(("id", "name", "model_id", "star_id", "awake_model_id"), row[:5]))
                   for row in rows]
-    collections = [{"id": row[0], "collection_no": row[5], "visible": bool(row[6])} for row in rows]
+    collections = [{"id": row[0], "collection_no": row[5]} for row in rows]
     parameters = []
     for row in db.execute(_SQL["select_parameters"]):
         param_end = 1 + len(fields.CHARACTER)
@@ -485,7 +485,7 @@ def create(path, records, indexes):
             db.execute(_SQL["initialize_gacha_config_default"])
             db.executemany(_SQL["insert_character"], (
                 (r["id"], r["name"], r["model_id"], r["star_id"], r["awake_model_id"],
-                 collection[r["id"]]["collection_no"], int(collection[r["id"]].get("visible", True)))
+                 collection[r["id"]]["collection_no"])
                 for r in characters))
             db.executemany(_SQL["insert_parameter"], (
                 (r["id"], *fields.values(fields.CHARACTER, r["param"]),

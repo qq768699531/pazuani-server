@@ -423,15 +423,13 @@ class AdminDatabaseTests(unittest.TestCase):
         before_param = before[1]["param"]
         detail = admin_database.character_detail(self.path, 1)
         self.assertEqual(detail["revision"], admin_database.list_characters(self.path, "1", 1)["characters"][0]["revision"])
-        changed, revisions = admin_database.update_characters(self.path, [
-            {"id": 1, "expected": detail["revision"], "collection_no": 90000, "collection_visible": False},
-            {"id": 2, "collection_visible": False},
+        changed, _ = admin_database.update_characters(self.path, [
+            {"id": 1, "expected": detail["revision"], "collection_no": 90000},
         ])
         self.assertEqual(changed[1]["collection_no"], 90000)
         self.assertEqual(changed[1]["param"], before_param)
         entries = character_collection.from_stock(stock, changed)["chara_array"]
-        self.assertNotIn(1, [row["param"]["em_id"] for row in entries])
-        self.assertNotIn(2, [row["param"]["em_id"] for row in entries])
+        self.assertEqual([row["param"]["em_id"] for row in entries], [1])
         self.assertEqual(character_inventory.stock(self.path, "player", changed), stock)
         self.assertEqual(character_inventory.equip_data(self.path, "player", changed), formation)
         with self.assertRaisesRegex(ValueError, "duplicate collection number"):
@@ -440,16 +438,10 @@ class AdminDatabaseTests(unittest.TestCase):
         definition_database.initialize(self.path)
         reloaded = character_definitions.load(self.path)
         self.assertEqual(reloaded[1], changed[1])
-        self.assertFalse(reloaded[1]["collection_visible"])
+        self.assertNotIn("collection_visible", reloaded[1])
         self.assertEqual(reloaded[1]["id"], 1)
         self.assertEqual(reloaded[1]["model_id"], before[1]["model_id"])
-        restored, _ = admin_database.update_characters(self.path, [
-            {"id": 1, "expected": revisions[1], "collection_visible": True}])
-        entry = next(row for row in character_collection.from_stock(stock, restored)["chara_array"]
-                     if row["param"]["em_id"] == 1)
-        self.assertEqual((entry["collection_no"], entry["got_flag"]), (90000, True))
-        self.assertEqual(character_inventory.stock(self.path, "player", restored), stock)
-        self.assertEqual(character_inventory.equip_data(self.path, "player", restored), formation)
+        self.assertEqual((entries[0]["collection_no"], entries[0]["got_flag"]), (90000, True))
 
     def test_collection_numbers_can_be_swapped_atomically(self):
         first = admin_database.character_detail(self.path, 1)

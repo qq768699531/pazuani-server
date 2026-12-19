@@ -155,8 +155,7 @@ class CharacterInventoryTests(unittest.TestCase):
         self.assertTrue(all(entry["got_flag"] and entry["find_flag"]
                             for entry in result["chara_array"]))
         entries = character_collection.from_stock({"stock_array": []}, catalog)["chara_array"]
-        self.assertEqual(len(entries), 2)
-        self.assertFalse(any(entry["got_flag"] for entry in entries))
+        self.assertEqual(entries, [])
 
     def test_collection_does_not_invent_identity_from_paired_resources(self):
         root = "/~app03/AssetBundles/v63000/Android/UI/"
@@ -184,22 +183,22 @@ class CharacterInventoryTests(unittest.TestCase):
         with self.assertRaises(LookupError):
             character_collection.from_stock(stock, catalog)
         catalog[7] = {"param": stock["stock_array"][0]["param"], "collection_no": 7}
-        entries = character_collection.from_stock(stock, catalog)["chara_array"]
+        entries = character_collection.from_stock(stock, catalog, acquired={9})["chara_array"]
         self.assertEqual([entry["param"]["em_id"] for entry in entries], [7, 9])
         self.assertEqual(entries[1]["param"]["em_name"], "Named")
         self.assertEqual(entries[1]["param"]["rarity_id"], 3)
         self.assertFalse(entries[1]["got_flag"])
 
-    def test_collection_full_view_does_not_change_stock(self):
+    def test_collection_history_does_not_change_stock(self):
         stock = {"stock_array": [{"char_id": 7, "param": {"em_id": 7, "model_id": 2}}]}
         catalog = {7: {"param": stock["stock_array"][0]["param"], "collection_no": 7},
                    9: {"param": {"em_id": 9, "model_id": 4}, "collection_no": 8}}
-        entries = character_collection.from_stock(stock, catalog, show_all=True)["chara_array"]
+        entries = character_collection.from_stock(stock, catalog, acquired={9})["chara_array"]
         self.assertTrue(all(entry["find_flag"] for entry in entries))
         self.assertFalse(entries[1]["got_flag"])
         normal = character_collection.from_stock(stock, catalog)["chara_array"]
         self.assertTrue(normal[0]["got_flag"])
-        self.assertFalse(normal[1]["got_flag"])
+        self.assertEqual(len(normal), 1)
         self.assertEqual(len(stock["stock_array"]), 1)
 
     def test_collection_detail_view_does_not_grant_character(self):

@@ -100,7 +100,7 @@ class AdminHttpTests(unittest.TestCase):
         model = get("kind=models&filter=pending&search=100138")
         self.assertEqual(model["items"][0]["images"], ["portrait"])
         self.assertEqual(gacha.pool_ids(self.server.character_catalog), [1])
-        entries = character_collection.from_ids({2}, {2}, self.server.character_catalog, show_all=True)
+        entries = character_collection.from_ids({2}, {1, 2}, self.server.character_catalog)
         self.assertEqual([c["param"]["em_id"] for c in entries["chara_array"]], [1])
         listed = json.loads(self.request("GET", "/admin/api/characters?page=1")[1])
         self.assertEqual(listed["total"], 1)
@@ -496,13 +496,13 @@ class AdminHttpTests(unittest.TestCase):
     def test_collection_fields_roundtrip_and_reject_stale_writes(self):
         origin = "http://192.168.1.2:53184"
         detail = json.loads(self.request("GET", "/admin/api/characters/1")[1])
-        change = {"id": 1, "expected": detail["revision"], "collection_no": 90000,
-                  "collection_visible": False}
+        change = {"id": 1, "expected": detail["revision"], "collection_no": 90000}
         body = json.dumps({"changes": [change]}).encode()
         self.assertEqual(self.request("POST", "/admin/api/characters", body, origin=origin)[0], 200)
         changed = json.loads(self.request("GET", "/admin/api/characters/1")[1])
-        self.assertEqual((changed["id"], changed["model_id"], changed["collection_no"],
-                          changed["collection_visible"]), (1, detail["model_id"], 90000, False))
+        self.assertEqual((changed["id"], changed["model_id"], changed["collection_no"]),
+                         (1, detail["model_id"], 90000))
+        self.assertNotIn("collection_visible", changed)
         self.assertEqual(self.server.character_catalog[1]["collection_no"], 90000)
         self.assertEqual(self.request("POST", "/admin/api/characters", body, origin=origin)[0], 400)
 

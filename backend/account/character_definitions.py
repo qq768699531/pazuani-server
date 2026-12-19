@@ -148,9 +148,7 @@ def parse(rows, parameters, skills, effects, stars, collections, indexes=None):
                 or param["rarity_id"] != row["star_id"] or param["em_name"] != row["name"]):
             raise ValueError("conflicting character definition")
         collection = collections[row["id"]]
-        if (set(collection) not in ({"id", "collection_no"}, {"id", "collection_no", "visible"})
-                or not _integer(collection["collection_no"])
-                or type(collection.get("visible", True)) is not bool):
+        if set(collection) != {"id", "collection_no"} or not _integer(collection["collection_no"]):
             raise ValueError("invalid collection number")
         if collection["collection_no"] in numbers:
             raise ValueError(f"duplicate collection number: {collection['collection_no']}")
@@ -162,7 +160,6 @@ def parse(rows, parameters, skills, effects, stars, collections, indexes=None):
             raise ValueError("invalid awake parameters")
         catalog[row["id"]] = {**row, "param": param,
                               "collection_no": collection["collection_no"],
-                              "collection_visible": collection.get("visible", True),
                               "awake_param": dict(awake),
                               "star_level": star["star_level"]}
         numbers.add(collection["collection_no"])

@@ -305,7 +305,7 @@ class WireProtocolTest(unittest.TestCase):
             character = character_definitions.stock_character(catalog, 7, db=db)
             character_inventory.initialize_starter_inventory(db, "1", character)
 
-            def request(payload, signature_override=None, inventory_enabled=True, full_test_user=None,
+            def request(payload, signature_override=None, inventory_enabled=True,
                         path=service.CHARACTER_COLLECTION_PATH):
                 plaintext = json.dumps(payload, separators=(",", ":"))
                 encoded = base64.b64encode(
@@ -321,8 +321,7 @@ class WireProtocolTest(unittest.TestCase):
                 handler.wfile = io.BytesIO()
                 handler.server = SimpleNamespace(
                     db=db, original_config=config, character_inventory_enabled=inventory_enabled,
-                    character_catalog=catalog, character_placeholder_defaults=True,
-                    collection_override_user=full_test_user)
+                    character_catalog=catalog, character_placeholder_defaults=True)
                 handler.signed_protocol_available = mock.Mock(return_value=True)
                 handler.send_response = mock.Mock()
                 handler.send_header = mock.Mock()
@@ -344,15 +343,7 @@ class WireProtocolTest(unittest.TestCase):
                 "param": dict(character["param"], model_id=6, costume_change_id=-1), "collection_no": 7,
                 "got_flag": True, "find_flag": True,
             })
-            self.assertFalse(entries[1]["got_flag"])
-            full = request(claim, full_test_user="1")
-            full_text = wire_protocol.transform(base64.b64decode(full.wfile.getvalue()), config[0]).decode()
-            full_entries = json.loads(full_text.split("\n", 2)[2])["chara_array"]
-            self.assertTrue(all(entry["find_flag"] for entry in full_entries))
-            self.assertFalse(full_entries[1]["got_flag"])
-            other = request(claim, full_test_user="other")
-            other_text = wire_protocol.transform(base64.b64decode(other.wfile.getvalue()), config[0]).decode()
-            self.assertFalse(json.loads(other_text.split("\n", 2)[2])["chara_array"][1]["got_flag"])
+            self.assertEqual(len(entries), 1)
             self.assertEqual(len(character_inventory.stock(db, "1")["stock_array"]), 1)
             request(claim, signature_override="bad").respond.assert_called_once_with(
                 400, {"error": "invalid request"})

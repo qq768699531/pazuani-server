@@ -9,7 +9,7 @@ SELECT type_index + 1 FROM special_types WHERE type_index BETWEEN 0 AND 19
 -- name: list_characters
 SELECT c.id, c.name, c.star_id, s.star_level, p.em_attribute,
        p.special_id, p.skill_1, p.skill_2, p.skill_3, p.skill_4,
-       o.geo, o.attribute, o.icon_id, o.effect_id, c.collection_no, c.collection_visible
+       o.geo, o.attribute, o.icon_id, o.effect_id, c.collection_no
 FROM characters c JOIN character_parameters p ON p.id = c.id
 LEFT JOIN stars s ON s.star_id = c.star_id
 LEFT JOIN character_special_overrides o ON o.id = c.id
@@ -30,7 +30,7 @@ DELETE FROM character_grace_capabilities WHERE char_id=?
 -- name: grace_capability_conflict
 SELECT user_id, serial_no FROM character_instances WHERE char_id=?
 -- name: update_character_name
-UPDATE characters SET name = ?, star_id = ?, collection_no = ?, collection_visible = ? WHERE id = ?
+UPDATE characters SET name = ?, star_id = ?, collection_no = ? WHERE id = ?
 -- name: temporary_collection_number
 UPDATE characters SET collection_no = ? WHERE id = ?
 -- name: update_character_parameters
@@ -51,7 +51,7 @@ UPDATE skill_effects SET em_cnattypeid=?, em_cnat_pink=?, em_cnat_countup=?, em_
 -- name: update_special_effect
 UPDATE special_effects SET em_geo=?, em_spattribute=?, em_spaticonid=?, em_spateffectid=? WHERE id=?
 -- name: insert_character_copy
-INSERT INTO characters VALUES (?, ?, ?, ?, ?, ?, ?)
+INSERT INTO characters VALUES (?, ?, ?, ?, ?, ?, 1)
 -- name: insert_character_parameter_copy
 INSERT INTO character_parameters VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 -- name: character_definition_references

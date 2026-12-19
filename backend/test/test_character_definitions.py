@@ -512,7 +512,7 @@ class CharacterDefinitionTests(unittest.TestCase):
         before = copy.deepcopy(stock)
         result = character_collection.from_stock(
             stock, characters, ["/~app03/AssetBundles/v63000/Android/UI/"
-                                "img_character/texture_char/No_999.assetbundle"], show_all=True)
+                                "img_character/texture_char/No_999.assetbundle"], acquired={73, 89})
         entries = result["chara_array"]
         self.assertEqual([item["collection_no"] for item in entries], [1, 2, 3])
         self.assertEqual([item["param"]["em_id"] for item in entries], [73, 89, 41])
@@ -1033,7 +1033,8 @@ class TutorialAcquisitionTests(unittest.TestCase):
         handler.send_response.assert_called_once_with(200)
         plaintext = wire_protocol.transform(base64.b64decode(handler.wfile.getvalue()), config[0]).decode()
         entries = json.loads(plaintext.split("\n", 2)[2])["chara_array"]
-        self.assertEqual([entry["got_flag"] for entry in entries], [False, True, False])
+        self.assertEqual([entry["param"]["em_id"] for entry in entries], [89])
+        self.assertTrue(entries[0]["got_flag"] and entries[0]["find_flag"])
         self.assertEqual(character_inventory.count(self.db, "user"), {"num": 1})
 
 

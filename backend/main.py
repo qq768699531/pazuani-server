@@ -79,7 +79,6 @@ def main(runtime=None, port=SERVER_PORT, character_catalog_path=None, recovery_r
         raise FileNotFoundError("诊断日志文件不存在，未启动服务。")
     if lan_host and diagnostic_path is not None:
         raise ValueError("request diagnostics cannot be enabled with LAN administration")
-    collection_user_path = private / "collection-test-user.txt"
     gifts = story_gifts.load_catalog(db)
     preview_catalog = catalog
     preview_metadata = admin_preview.metadata_path(runtime, resource_root)
@@ -100,7 +99,6 @@ def main(runtime=None, port=SERVER_PORT, character_catalog_path=None, recovery_r
             recovery_rules=recovery_rules,
             tutorial_definitions=tutorials,
             diagnostic_path=diagnostic_path,
-            collection_user_path=collection_user_path if collection_user_path.is_file() else None,
         )
         server.resource_catalog = catalog
         server.listener_host = server_host

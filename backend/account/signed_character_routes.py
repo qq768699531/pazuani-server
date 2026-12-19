@@ -90,7 +90,7 @@ def dispatch(self, payload):
         if type(payload.get("em_id")) is not int:
             raise ValueError("invalid character identifier")
         entry = (self.server.character_catalog or {}).get(payload["em_id"])
-        if entry and not entry.get("resource_only") and entry.get("collection_visible", True):
+        if entry and not entry.get("resource_only"):
             resources = getattr(self.server, "resource_catalog", None)
             paths = () if resources is None else resources.files
             stock = character_collection.detail_stock(
@@ -150,10 +150,8 @@ def dispatch(self, payload):
             self.error_reason = "character_stock_returned_none"
             self.respond(409, {"error": "save unavailable"})
             return RESPONDED
-        full_collection = user_id == getattr(self.server, "collection_override_user", None)
         owned, history = state
-        data = character_collection.from_ids(
-            owned, history, self.server.character_catalog, show_all=full_collection)
+        data = character_collection.from_ids(owned, history, self.server.character_catalog)
     elif self.path in (service.GACHA_PARAM_PATH, service.FRIEND_GACHA_PATH):
         user_id = service.parse_user_id(payload)
         character_id = database.player.supported_character(self.server.db, user_id)

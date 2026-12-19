@@ -182,7 +182,8 @@ class SimulationTests(unittest.TestCase):
         def check_collection(owned, discovered):
             entries = self.post("request_dukan")["chara_array"]
             self.assertEqual({e["param"]["em_id"] for e in entries if e["got_flag"]}, owned)
-            self.assertEqual({e["param"]["em_id"] for e in entries if e["find_flag"]}, discovered)
+            self.assertEqual({e["param"]["em_id"] for e in entries}, discovered)
+            self.assertTrue(all(e["find_flag"] for e in entries))
 
         check_collection({41}, {41})
         self.catalog[73]["param"]["em_name"] = "武将73"
@@ -406,12 +407,12 @@ class SimulationTests(unittest.TestCase):
             self.assertEqual(draw["chara_array"][0]["char_id"], key)
             self.assertEqual(draw, self.post("request_campaign_gacha", **args))
         self.assertEqual(panel["friend"]["limited"], 1)
-        self.catalog[73]["collection_visible"] = False
+        self.catalog[73]["resource_only"] = True
         self.assertEqual(self.post("request_gacha_param2")["gold"]["num"], 0)
         self.post("request_campaign_gacha", gacha_id=16, expected=400)
         self.assertEqual(self.post("request_campaign_gacha", gacha_id=16,
                                    local_request_id="same")["chara_array"][0]["char_id"], 73)
-        self.catalog[73]["collection_visible"] = True
+        self.catalog[73]["resource_only"] = False
         self.assertEqual(panel["box"]["numRemain"], 1)
         self.assertEqual(self.post("request_friend_gacha", gacha_id=1, num=1, use_item=0,
                                    app_time=-1)["chara_array"][0]["char_id"], 41)
@@ -468,7 +469,7 @@ class SimulationTests(unittest.TestCase):
         fixtures.open_pool(self.db, "box", self.catalog)
         before = self.post("request_stock")
         for key, row in self.catalog.items():
-            row["collection_visible"] = key == 73
+            row["resource_only"] = key != 73
         params = self.post("request_gacha_param2")
         self.assertTrue(params["gachaPossible"])
         panel = params["stepup"][0]
@@ -477,7 +478,7 @@ class SimulationTests(unittest.TestCase):
         self.assertEqual(panel["evoCharaModelIdList"][0], 27)
         self.assertEqual(self.catalog[73]["model_id"], 28)
         self.assertEqual(params, self.post("request_gacha_param2"))
-        self.catalog[73]["collection_visible"] = False
+        self.catalog[73]["resource_only"] = True
         empty = self.post("request_gacha_param2")
         self.assertIsNone(empty["stepup"])
         self.assertFalse(empty["gachaPossible"])
@@ -571,7 +572,7 @@ class SimulationTests(unittest.TestCase):
             [definitions.definition(i, i + 10, i) for i in range(100, 106)]))
         for i in range(100, 106):
             self.catalog[i]["param"].update(rarity_id=i-98, em_name=f"武将{i}")
-        self.catalog[105]["collection_visible"] = False
+        self.catalog[105]["resource_only"] = True
         fixtures.open_pool(self.db, "stepup", [41, 101, 102, 103, 104])
         panel = self.post("request_gacha_param2")["stepup"][0]
         self.assertEqual(panel["items"], [f"★{i-98} 武将{i}" for i in range(104, 100, -1)] +

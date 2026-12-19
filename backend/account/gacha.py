@@ -95,13 +95,13 @@ def draw_catalog(server):
     models = getattr(getattr(server, "resource_catalog", None), "complete_models", None)
     if models is None or not catalog:
         return catalog
-    return {key: row if row.get("model_id") in models else dict(row, collection_visible=False)
+    return {key: row if row.get("model_id") in models else dict(row, resource_only=True)
             for key, row in catalog.items()}
 
 
 def pool_ids(catalog):
     return [key for key, row in (catalog or {}).items()
-            if key > 0 and not row.get("resource_only") and row.get("collection_visible", True) and row.get("model_id", 0) > 0
+            if key > 0 and not row.get("resource_only") and row.get("model_id", 0) > 0
             and "param" in row and "awake_param" in row]
 
 
@@ -136,7 +136,7 @@ def box_pool(tx, catalog, user):
 def grant_unit(transaction, user, catalog, char, *, level=None):
     """Resolve a server-selected definition and persist one copy in the caller's transaction."""
     row = (catalog or {}).get(char)
-    if not row or row.get("resource_only") or not row.get("collection_visible", True) or row.get("model_id", 0) <= 0:
+    if not row or row.get("resource_only") or row.get("model_id", 0) <= 0:
         raise LookupError("unavailable character")
     total, previous = transaction.inventory_capacity(user, char)
     serial = allocate_serials(total, previous if previous is not None else -1, 1, MAX_INVENTORY)[0]

@@ -30,7 +30,7 @@ class AccountServer(ThreadingHTTPServer):
                  character_catalog=None, character_placeholder_defaults=False, story_gift_catalog=None,
                  restaurant_sample_rules=False, character_inventory_enabled=False,
                  recovery_rules=None, tutorial_definitions=None, diagnostic_path=None,
-                 collection_user_path=None, story_characters=None):
+                 story_characters=None):
         self.db = db
         self.original_config = original_config
         self.signed_protocol_enabled = signed_protocol_enabled
@@ -43,7 +43,6 @@ class AccountServer(ThreadingHTTPServer):
         self.recovery_rules = recovery_rules
         self.story_gift_catalog = story_gift_catalog if story_gift_catalog is not None else {}
         self.diagnostic_stream = None
-        self.collection_override_user = None
         if signed_protocol_enabled and not signed_protocol_address(address):
             raise ValueError("signed protocol mode requires 127.0.0.1:53164 or 127.0.0.1:53165")
         if character_placeholder_defaults and not signed_protocol_enabled:
@@ -54,19 +53,6 @@ class AccountServer(ThreadingHTTPServer):
             raise ValueError("character inventory test requires restricted compatibility mode")
         if recovery_rules is not None and (not signed_protocol_enabled or not isinstance(recovery_rules, recovery.Rules)):
             raise ValueError("recovery rules require restricted compatibility mode")
-        if collection_user_path:
-            path = Path(collection_user_path)
-            if not signed_protocol_enabled or not path.is_absolute():
-                raise ValueError("full collection requires restricted compatibility mode and an absolute user file")
-            path = path.resolve(strict=True)
-            repository = Path(__file__).resolve().parents[2]
-            if (not path.is_file() or Path(__file__).resolve().parents[1] in path.parents
-                    or ((repository / ".git").exists() and repository in path.parents)):
-                raise ValueError("full collection user file must be outside the repository")
-            user = path.read_text(encoding="utf-8").strip()
-            if not user or len(user) > 256 or "\n" in user or "\r" in user:
-                raise ValueError("invalid full collection test user")
-            self.collection_override_user = user
         if diagnostic_path:
             path = Path(diagnostic_path)
             if (not signed_protocol_enabled or not ipaddress.ip_address(address[0]).is_loopback

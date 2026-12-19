@@ -22,12 +22,6 @@ const reference = computed(() => references[props.data.model_id]);
     <label v-if="creating" class="col-12 col-md-6">模型 ID
       <input v-model="form.model_id" class="form-control" type="number" min="1" max="2147483647" required>
     </label>
-    <div v-else class="col-12 col-md-6 d-flex align-items-end">
-      <div class="form-check mb-2">
-        <input id="collection-visible" v-model="form.collection_visible" class="form-check-input" type="checkbox" @change="emit('stage')">
-        <label class="form-check-label" for="collection-visible">显示在图鉴中</label>
-      </div>
-    </div>
     <label class="col-12 col-md-6">名称
       <input v-model="form.name" class="form-control" required maxlength="100" @input="emit('stage')">
     </label>

@@ -9,7 +9,7 @@ it("pages ten characters at a time through backend pages and keeps search and em
   const requests = [];
   const all = Array.from({length: 23}, (_, index) => ({
     id: index + 1, name: `武将 ${index + 1}`, revision: `r${index + 1}`,
-    star_level: 3, star_id: 2, attribute: 0, collection_no: index + 1, collection_visible: true,
+    star_level: 3, star_id: 2, attribute: 0, collection_no: index + 1,
   }));
   vi.stubGlobal("fetch", vi.fn(async path => {
     requests.push(path);
@@ -66,7 +66,7 @@ it("pages ten characters at a time through backend pages and keeps search and em
 function characterFixture() {
   return Array.from({length: 23}, (_, index) => ({
     id: index + 1, name: `武将 ${index + 1}`, revision: `r${index + 1}`,
-    star_level: 3, star_id: 2, attribute: 0, collection_no: index + 1, collection_visible: true,
+    star_level: 3, star_id: 2, attribute: 0, collection_no: index + 1,
   }));
 }
 

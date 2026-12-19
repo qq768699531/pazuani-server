@@ -34,7 +34,7 @@ it("saves all twenty special types and other edited fields, then reloads them", 
   vi.useFakeTimers();
   const state = {
     id: 1, model_id: 1, name: "Original", star_id: 1, star_level: 1, revision: "r0",
-    attribute: 0, collection_no: 1, collection_visible: true,
+    attribute: 0, collection_no: 1,
     stars: [{star_id: 1, star_level: 1}, {star_id: 0, star_level: 2}],
     skill_ids: {em_cnat: 2000, em_cnat2: 2000, em_cnat3: 2000, em_cnat4: 2000},
     skill_choices: [{id: 2000, name: "A", type_index: 55, selectable: true},
@@ -48,7 +48,7 @@ it("saves all twenty special types and other edited fields, then reloads them", 
     const change = JSON.parse(options.body).changes[0];
     writes.push(change);
     if (change.expected !== state.revision) return {ok: false, json: async () => ({error: "conflict"})};
-    for (const key of ["name", "attribute", "star_id", "collection_no", "collection_visible"]) if (key in change) state[key] = change[key];
+    for (const key of ["name", "attribute", "star_id", "collection_no"]) if (key in change) state[key] = change[key];
     for (let i = 1; i <= 4; i++) if (`skill_${i}` in change) state.skill_ids[["em_cnat", "em_cnat2", "em_cnat3", "em_cnat4"][i - 1]] = change[`skill_${i}`];
     Object.assign(state.special, change.special);
     state.revision = `r${writes.length}`;
@@ -65,7 +65,6 @@ it("saves all twenty special types and other edited fields, then reloads them", 
   await stars.setValue("0");
   await wrapper.find('input[maxlength="100"]').setValue("Edited");
   await wrapper.findAll('input[type="number"]')[0].setValue("90000");
-  await wrapper.find('input[type="checkbox"]').setValue(false);
   await wrapper.find('input[name="attribute"][value="3"]').setValue();
   await wrapper.findAll("select")[4].setValue("2001");
   await wrapper.findAll('input[type="number"]')[1].setValue("4");
@@ -81,14 +80,13 @@ it("saves all twenty special types and other edited fields, then reloads them", 
   expect(state.star_id).toBe(0);
   expect(state.name).toBe("Edited");
   expect(state.collection_no).toBe(90000);
-  expect(state.collection_visible).toBe(false);
   wrapper.unmount();
   const reopened = mountEditor();
   await flushPromises();
   expect(reopened.find('input[maxlength="100"]').element.value).toBe("Edited");
   expect(reopened.find('input[name="special"][value="20"]').element.checked).toBe(true);
   expect(reopened.findAll('input[type="number"]')[0].element.value).toBe("90000");
-  expect(reopened.find('input[type="checkbox"]').element.checked).toBe(false);
+  expect(reopened.find("#collection-visible").exists()).toBe(false);
   reopened.unmount();
   vi.unstubAllGlobals();
 });
@@ -96,7 +94,7 @@ it("saves all twenty special types and other edited fields, then reloads them", 
 function tabbedState() {
   return {
     id: 1, model_id: 1, name: "Original", star_id: 1, star_level: 1, revision: "r0",
-    attribute: 0, collection_no: 1, collection_visible: true,
+    attribute: 0, collection_no: 1,
     stars: [{star_id: 1, star_level: 1}],
     skill_ids: {em_cnat: 2000, em_cnat2: 2000, em_cnat3: 2000, em_cnat4: 2000},
     skill_choices: [{id: 2000, name: "A", type_index: 55, selectable: true}],

@@ -3,12 +3,12 @@
 import copy
 
 
-def from_stock(stock, catalog=None, resource_paths=(), *, show_all=False, acquired=()):
+def from_stock(stock, catalog=None, resource_paths=(), *, acquired=()):
     owned = {character["char_id"] for character in stock["stock_array"]}
-    return from_ids(owned, acquired, catalog, show_all=show_all)
+    return from_ids(owned, acquired, catalog)
 
 
-def from_ids(owned, acquired, catalog, *, show_all=False):
+def from_ids(owned, acquired, catalog):
     if catalog is None:
         raise LookupError("character catalog unavailable")
     if owned - catalog.keys():
@@ -16,16 +16,17 @@ def from_ids(owned, acquired, catalog, *, show_all=False):
     # Current ownership and historical discovery are separate protocol states.
     discovered = owned | set(acquired)
     entries = []
-    for character_id, row in catalog.items():
+    for character_id in discovered & catalog.keys():
+        row = catalog[character_id]
         if "param" not in row or "collection_no" not in row:
             raise LookupError("complete character definition unavailable")
-        if row.get("resource_only") or not row.get("collection_visible", True):
+        if row.get("resource_only"):
             continue
         entries.append({
             "param": copy.deepcopy(row["param"]),
             "collection_no": row["collection_no"],
             "got_flag": character_id in owned,
-            "find_flag": bool(show_all or character_id in discovered),
+            "find_flag": character_id in discovered,
         })
     entries.sort(key=lambda entry: entry["collection_no"])
     return {"chara_array": entries}

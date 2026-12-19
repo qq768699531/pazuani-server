@@ -19,7 +19,6 @@ const emit = defineEmits(["open"]);
         :aria-label="`编辑武将 ${character.id} ${character.name}`" :aria-pressed="active">
         <PreviewImage :src="`${api.characters}/${character.id}/avatar`" alt="" compact loading="lazy" />
         <span>{{ character.name }}
-          <small v-if="!character.collection_visible" class="d-block text-warning-emphasis">图鉴隐藏</small>
         </span>
       </button>
     </td>

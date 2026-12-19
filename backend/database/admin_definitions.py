@@ -51,7 +51,7 @@ if not _STATEMENTS or any(not statement for statement in _STATEMENTS.values()):
 def _revision(row, parameter, collection, grace_max=None):
     value = [row["name"], row["star_id"], parameter["param"]["em_attribute"],
              parameter["skill_ids"], parameter.get("special_override"),
-             collection["collection_no"], collection.get("visible", True), grace_max]
+             collection["collection_no"], grace_max]
     return hashlib.sha256(json.dumps(value, sort_keys=True, ensure_ascii=False).encode("utf-8")).hexdigest()
 
 
@@ -119,9 +119,9 @@ def list_characters(path, search, page, excluded=()):
                 parameter["special_override"] = override
             character = {"id": row[0], "name": row[1], "star_id": row[2],
                          "star_level": definition_database.STAR_LEVELS.get(row[2], row[3]), "attribute": param["em_attribute"],
-                         "collection_no": row[14], "collection_visible": bool(row[15])}
+                         "collection_no": row[14]}
             character["revision"] = _revision(character, parameter, {
-                "collection_no": row[14], "visible": bool(row[15])}, _grace_max(db, row[0]))
+                "collection_no": row[14]}, _grace_max(db, row[0]))
             characters.append(character)
         return {"total": total, "page": page, "page_size": CHARACTER_PAGE_SIZE, "characters": characters}
 
@@ -163,7 +163,7 @@ def character_detail(path, character_id):
         "copy_revision": _character_copy_revision(character, parameter, collection, grace_max),
         "grace_max": grace_max,
         "star_id": row["star_id"], "star_level": row["star_level"],
-        "collection_no": row["collection_no"], "collection_visible": row["collection_visible"],
+        "collection_no": row["collection_no"],
         "stars": stars(),
         "attribute": row["param"]["em_attribute"], "skill_ids": parameter["skill_ids"],
         "skill_choices": choices, "skill_types": indexes["skill"],
@@ -212,7 +212,7 @@ def create_character(path, item, complete_models):
         skill_ids = dict.fromkeys(character_definitions.SKILLS, ordinary)
         skill_ids["em_spat"] = special
         params = dict(id=identifier, param=param, awake_param=awake, skill_ids=skill_ids)
-        entry = dict(id=identifier, collection_no=item["collection_no"], visible=True)
+        entry = dict(id=identifier, collection_no=item["collection_no"])
         return _insert_character(db, records, indexes, row, params, entry)
 
 
@@ -250,7 +250,7 @@ def _insert_character(db, records, indexes, cloned, params, entry, grace=None):
     catalog = character_definitions.parse(*records, indexes=indexes)
     db.execute(_STATEMENTS["insert_character_copy"], (
         identifier, cloned["name"], cloned["model_id"], cloned["star_id"],
-        cloned["awake_model_id"], collection_no, int(entry["visible"])))
+        cloned["awake_model_id"], collection_no))
     db.execute(_STATEMENTS["insert_character_parameter_copy"], (
         identifier, *definition_fields.values(definition_fields.CHARACTER, params["param"]),
         *definition_fields.values(definition_fields.AWAKE, params["awake_param"]),
@@ -428,9 +428,9 @@ def update_characters(path, changes):
                 if (not isinstance(change, dict) or "id" not in change
                         or not set(change) <= {"id", "expected", "name", "star_id", "attribute",
                                                "skill_1", "skill_2", "skill_3", "skill_4", "special",
-                                               "collection_no", "collection_visible", "grace_max"}
+                                               "collection_no", "grace_max"}
                         or not set(change) & {"name", "star_id", "attribute", "skill_1", "skill_2",
-                                              "skill_3", "skill_4", "special", "collection_no", "collection_visible",
+                                              "skill_3", "skill_4", "special", "collection_no",
                                               "grace_max"}
                         or type(change["id"]) is not int
                         or change["id"] in seen):
@@ -461,11 +461,6 @@ def update_characters(path, changes):
                     if type(number) is not int or not 0 <= number < 2 ** 31:
                         raise ValueError("invalid collection number")
                     collection["collection_no"] = number
-                if "collection_visible" in change:
-                    visible = change["collection_visible"]
-                    if type(visible) is not bool:
-                        raise ValueError("invalid collection visibility")
-                    collection["visible"] = visible
                 if "name" in change:
                     name = change["name"]
                     if (not isinstance(name, str) or not name.strip() or len(name) > 100
@@ -523,7 +518,7 @@ def update_characters(path, changes):
                         identifier, *(override.get(key) for key in
                                       ("em_geo", "em_spattribute", "em_spaticonid", "em_spateffectid"))))
                 db.execute(_STATEMENTS["update_character_name"], (
-                    row["name"], row["star_id"], collection["collection_no"], int(collection["visible"]), identifier))
+                    row["name"], row["star_id"], collection["collection_no"], identifier))
                 db.execute(_STATEMENTS["update_character_parameters"],
                            (parameter["param"]["em_name"], parameter["param"]["em_attribute"],
                             parameter["param"]["rarity_id"],
