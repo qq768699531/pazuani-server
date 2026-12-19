@@ -181,7 +181,7 @@ def handle(db, user, action, data, catalog):
             if data.get("vc") != "63000":
                 raise ValueError("invalid version")
             tx.store(user, "box", None)
-            return {"numRemain_": min(10, len(gacha.pool_ids(catalog)))}
+            return {"numRemain_": min(10, len(gacha.configured_pool(tx, catalog, "box")[0]))}
         if action == "unlock_keybattle":
             stage = number(data, "val00")
             if stage != 1:

@@ -179,10 +179,9 @@ def dispatch(self, payload):
                 with database.activities.transaction(self.server.db) as tx:
                     catalog = gacha.draw_catalog(self.server)
                     data["stepup"] = game_views.stepup(tx, user_id, catalog)
-                    box = tx.snapshot(user_id, "box")
-                    pool = set(gacha.pool_ids(catalog))
-                    data["gachaPossible"] = bool(pool)
-                    remaining = len(pool.intersection(box)) if box is not None else min(10, len(pool))
+                    box, _ = gacha.box_pool(tx, catalog, user_id)
+                    data["gachaPossible"] = bool(gacha.pool_ids(catalog))
+                    remaining = min(10, len(box))
                     data["box"].update(title="演習箱", txt="重複なし", numRemain=remaining, boxReset=1,
                                        soldOut=int(not remaining), boxMode=1, nowCost=0, defCost=0)
         else:

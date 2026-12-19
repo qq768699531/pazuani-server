@@ -23,3 +23,49 @@ it("edits a weighted pool separately from the active selection and publishes exp
   expect(wrapper.text()).toContain("当前生效 · Demo");
   wrapper.unmount();
 });
+
+it("keeps separate drafts, lists and save targets for each draw type", async () => {
+  const admin = {navigate: action => action(), request: vi.fn(async () => ({pools: [], revision: 0, active: null,
+    characters: Array.from({length: 6}, (_, i) => ({id: i + 1, name: "A", star: 2}))})),
+    status: {}, post: vi.fn(async (_, data) => ({...data, revision: 1}))};
+  const wrapper = mount(PoolEditor, {global: {provide: {admin}, stubs: {GachaConfig: true}}});
+  await flushPromises();
+  async function click(text) {
+    await wrapper.findAll("button").find(b => b.text().includes(text)).trigger("click");
+    await flushPromises();
+  }
+  await click("新建方案");
+  await wrapper.get("input[maxlength]").setValue("好友草稿");
+  await click("活动箱卡池");
+  expect(admin.request).toHaveBeenLastCalledWith("/admin/api/gacha-pools?kind=box");
+  await click("新建方案");
+  await wrapper.get("input[maxlength]").setValue("活动");
+  await click("添加全部匹配项");
+  expect(wrapper.find('input[type="number"]').exists()).toBe(false);
+  await click("保存全部方案");
+  expect(admin.post).toHaveBeenCalledWith("/admin/api/gacha-pools", expect.objectContaining({kind: "box"}));
+  await click("阶梯卡池");
+  await click("新建方案");
+  expect(wrapper.findAll("button").find(b => b.text() === "添加全部匹配项").element.disabled).toBe(true);
+  await click("好友卡池");
+  expect(wrapper.get("input[maxlength]").element.value).toBe("好友草稿");
+  wrapper.unmount();
+});
+
+it("removes the correct member on page two and returns to the last remaining page", async () => {
+  const characters = Array.from({length: 51}, (_, i) => ({id: i+1, name: "A", star: 2}));
+  const admin = {navigate: action => action(), request: async () => ({revision: 0, active: null, characters,
+    pools: [{name: "A", entries: characters.map(({id}) => ({id, weight: 1}))}]})};
+  const wrapper = mount(PoolEditor, {global: {provide: {admin}}});
+  await flushPromises();
+  await wrapper.get("#friend-members-page-input").setValue("2");
+  await wrapper.get(".page-jump").trigger("submit");
+  await flushPromises();
+  expect(wrapper.get("tbody tr").text()).toContain("#51");
+  await wrapper.get("tbody button").trigger("click");
+  await flushPromises();
+  expect(wrapper.findAll("tbody tr")).toHaveLength(50);
+  expect(wrapper.get("tbody tr").text()).toContain("#1");
+  expect(wrapper.find("#friend-members-page-input").exists()).toBe(false);
+  wrapper.unmount();
+});

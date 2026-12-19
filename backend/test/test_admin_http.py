@@ -223,6 +223,21 @@ class AdminHttpTests(unittest.TestCase):
             self.assertEqual(self.request("POST", path, body, origin="http://192.168.1.2:53184")[0], status)
         self.assertEqual(json.loads(self.request("GET", path)[1])["active"], "Demo")
 
+    def test_typed_pool_management(self):
+        path = "/admin/api/gacha-pools"
+        origin = "http://192.168.1.2:53184"
+        for query in ("?kind=bad", "?kind=friend&kind=box", "?kind="):
+            self.assertEqual(self.request("GET", path + query)[0], 400)
+        for kind in ("box", "boss", "paid"):
+            url = path + "?kind=" + kind
+            current = json.loads(self.request("GET", url)[1])
+            entry = {"id": current["characters"][0]["id"], "weight": 1}
+            payload = dict(kind=kind, expected=0, active="A", pools=[dict(name="A", entries=[entry])])
+            for status in (200, 400):
+                self.assertEqual(self.request("POST", path, json.dumps(payload).encode(), origin=origin)[0], status)
+            self.assertEqual(json.loads(self.request("GET", url)[1])["active"], "A")
+        self.assertIsNone(json.loads(self.request("GET", path)[1])["active"])
+
     def test_read_edit_and_immediate_catalog_refresh(self):
         code, content, _ = self.request("GET", "/admin/")
         self.assertEqual(code, 200)

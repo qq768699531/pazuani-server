@@ -1,4 +1,4 @@
-"""免费好友抽取模拟，规则和概率均不代表原版服务。"""
+"""多类型抽取测试兼容实现，规则和概率均不代表原版服务。"""
 
 import random
 
@@ -29,7 +29,7 @@ def initialize(db):
 
 
 def parameters(db):
-    # 只有好友抽取可用；其余面板占位不表示存在原版卡池。
+    # 阶梯与活动箱由参数接口按玩家状态补全。
     unavailable = {
         "num": 0, "title": "利用不可", "txt": "未対応",
         "defCost": 1, "nowCost": 1, "campaignTimer": 0,
@@ -72,10 +72,31 @@ def pool_ids(catalog):
             and "param" in row and "awake_param" in row]
 
 
-def stepup_pool(catalog):
-    """Five-card showcase shared by the panel and both draw paths."""
-    rated = (key for key in pool_ids(catalog) if catalog[key]["param"]["rarity_id"] > 0)
-    return sorted(rated, key=lambda key: (-catalog[key]["param"]["rarity_id"], key))[:5]
+def eligible_ids(catalog, kind):
+    keys = pool_ids(catalog)
+    if kind == "stepup":
+        return [key for key in keys if catalog[key]["param"]["rarity_id"] > 0]
+    return keys
+
+
+def configured_pool(tx, catalog, kind):
+    """测试兼容规则。面板、订单及发放共用资格筛选，不改变其他玩法的候选集。"""
+    keys = eligible_ids(catalog, kind)
+    configured = tx.draw_weights(kind)
+    if configured is not None:
+        keys = [key for key in keys if key in configured]
+    if kind == "stepup":
+        keys = sorted(keys, key=lambda key: (-catalog[key]["param"]["rarity_id"], key))[:5]
+    return keys, configured
+
+
+def box_pool(tx, catalog, user):
+    # 已开启的箱子保留原顺序，仅移除已不可用的定义；重置后采用新方案。
+    box = tx.snapshot(user, "box")
+    if box is None:
+        return configured_pool(tx, catalog, "box")[0], False
+    valid = set(pool_ids(catalog))
+    return [key for key in box if key in valid], True
 
 
 def grant_unit(transaction, user, catalog, char, *, level=None, capacity=None):
@@ -147,16 +168,13 @@ def draw(db, user_id, count, request_id=None, *, catalog=None, random_pool=False
             if original["char_id"] != char_id or original["serial_no"] != source[0]:
                 raise ValueError("inconsistent character instance")
 
-        pool = pool_ids(catalog) if random_pool else []
-        weights = None
-        if random_pool and mode == "friend":
-            # 测试兼容行为：仅在好友抽取使用指定方案，定义变化后重新检查可用性。
-            configured = transaction.friend_weights()
-            if configured is not None:
-                pool = [key for key in pool if key in configured]
-                weights = [configured[key] for key in pool]
-        if mode == "stepup":
-            pool = stepup_pool(catalog)
+        pool, configured = [], None
+        if random_pool:
+            if mode == "campaign" and not receipt:
+                pool, opened = box_pool(transaction.progress, catalog, user_id)
+            else:
+                kind = "paid" if mode == "campaign" else mode
+                pool, configured = configured_pool(transaction.progress, catalog, kind)
         if random_pool and not pool:
             raise LookupError("empty character pool")
         if mode in ("stepup", "boss"):
@@ -180,19 +198,14 @@ def draw(db, user_id, count, request_id=None, *, catalog=None, random_pool=False
                     best = max(catalog[k]["param"]["rarity_id"] for k in pool)
                     pool = [k for k in pool if catalog[k]["param"]["rarity_id"] == best]
         if mode == "campaign" and not receipt:
-            # Local campaign box is sampled without replacement until reset.
+            if not random_pool:
+                raise LookupError("campaign requires a pool")
             progress = transaction.progress
-            box = progress.snapshot(user_id, "box")
-            if box is None:
-                box = random.sample(pool, min(10, len(pool)))
-            available = set(pool)
-            box = [i for i in box if i in available]
-            if not box:
-                raise LookupError("empty campaign box")
+            box = pool if opened else random.sample(pool, min(10, len(pool)))
             picks = [box.pop()]
             progress.store(user_id, "box", box)
-        elif weights is not None:
-            picks = random.choices(pool, weights=weights, k=count)
+        elif configured is not None and mode != "boss":
+            picks = random.choices(pool, weights=[configured[key] for key in pool], k=count)
         else:
             picks = random.choices(pool, k=count) if pool else [char_id] * count
 

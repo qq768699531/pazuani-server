@@ -44,6 +44,29 @@ class GachaTests(unittest.TestCase):
         inventory.initialize_starter_inventory(self.db, "a", self.starter)
         inventory.grant(self.db, "b", self.starter)
 
+    def test_migrate_friend_plans_once_and_validate_pool_rules(self):
+        import sqlite3
+        with tempfile.TemporaryDirectory() as root:
+            path = str(Path(root) / "legacy.sqlite")
+            with sqlite3.connect(path) as db:
+                db.executescript("""
+                    CREATE TABLE friend_pool_settings(id INTEGER PRIMARY KEY, active TEXT, revision INTEGER);
+                    INSERT INTO friend_pool_settings VALUES(1,'A',7);
+                    CREATE TABLE friend_pool_entries(pool TEXT, char_id INTEGER, weight INTEGER);
+                    INSERT INTO friend_pool_entries VALUES('A',7,4);
+                """)
+            db.close()
+            gacha.initialize(path)
+            old = database.gacha.friend_pools(path)
+            self.assertEqual((old["revision"], old["active"], old["pools"][0]["entries"]), (7, "A", [{"id": 7, "weight": 4}]))
+            database.gacha.save_friend_pools(path, None, [], 7, set())
+            gacha.initialize(path)
+            self.assertEqual(database.gacha.friend_pools(path), dict(revision=8, active=None, pools=[]))
+            for kind, count, weight in (("stepup", 6, 1), ("boss", 1, 2), ("box", 1, 2)):
+                entries = [dict(id=i, weight=weight) for i in range(1, count+1)]
+                with self.assertRaises(ValueError):
+                    database.gacha.save_pools(path, kind, "A", [dict(name="A", entries=entries)], 0, set(range(1, 7)))
+
     def test_friend_pool_revision_validation_and_retry(self):
         from .test_character_definitions import definition, parse_rows
         directory = tempfile.TemporaryDirectory()

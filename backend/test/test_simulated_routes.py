@@ -381,6 +381,48 @@ class SimulationTests(unittest.TestCase):
         self.assertEqual(empty["box"]["numRemain"], 0)
         self.assertEqual(self.post("request_stock"), before)
 
+    def test_pool_types_are_independent_across_panels_draws_and_resets(self):
+        def configure(kind, keys, revision=0):
+            entries = [{"id": key, "weight": 1} for key in keys]
+            database.gacha.save_pools(self.db, kind, "A", [{"name": "A", "entries": entries}],
+                                      revision, set(self.catalog))
+
+        configure("friend", [41])
+        configure("paid", [73])
+        configure("box", [41, 89])
+        configure("boss", [89])
+        configure("stepup", [73, 89])
+        self.assertEqual(self.post("request_friend_gacha", gacha_id=1, num=1, app_time=-1,
+                                   use_item=0)["chara_array"][0]["char_id"], 41)
+        order = self.post("create_bill_gacha", gacha_id=1, num=10)["id"]
+        result = self.post("apply_bill_gacha", transaction_id=order)
+        self.assertEqual({row["char_id"] for row in result["chara_array"]}, {73})
+        configure("paid", [89], 1)
+        self.assertEqual(self.post("apply_bill_gacha", transaction_id=order), result)
+        with database.activities.transaction(self.db) as tx:
+            tx.put("1", "friend", 30)
+        self.post("request_boss_get_gacha_param", chara_id=73, expected=400)
+        self.post("create_bill_boss_gacha", chara_id=73, expected=400)
+        self.post("request_boss_gacha", chara_id=73, expected=400)
+        self.assertEqual(self.post("request_boss_gacha", chara_id=89)["get_chara"]["char_id"], 89)
+        self.assertEqual(self.post("request_gacha_param2")["box"]["numRemain"], 2)
+        first = self.post("request_campaign_gacha", gacha_id=1)["chara_array"][0]["char_id"]
+        configure("box", [73], 1)
+        second = self.post("request_campaign_gacha", gacha_id=1)["chara_array"][0]["char_id"]
+        self.assertEqual({first, second}, {41, 89})
+        self.assertEqual(self.post("request_box_gacha_reset", vc="63000")["numRemain_"], 1)
+        self.assertEqual(self.post("request_campaign_gacha", gacha_id=1)["chara_array"][0]["char_id"], 73)
+        self.catalog[73]["param"]["rarity_id"] = 3
+        self.catalog[89]["param"]["rarity_id"] = 4
+        self.assertEqual(self.post("request_gacha_param2")["stepup"][0]["chara_model_id"] + 1, 52)
+        for i in range(3):
+            order = self.post("create_bill_stepup_gacha", gacha_id=1, real_gacha_id=1,
+                              local_request_id=f"typed-{i}")
+            with mock.patch.object(gacha.random, "choices", return_value=[89]) as pick:
+                self.post("apply_bill_stepup_gacha", transaction_id=order["id"])
+                keys = [89] if i == 2 else [89, 73]
+                pick.assert_called_once_with(keys, weights=[1] * len(keys), k=1)
+
     def test_stepup_detail_and_draw_use_same_five_cards(self):
         self.catalog.update(definitions.parse_rows(
             [definitions.definition(i, i + 10, i) for i in range(100, 106)]))

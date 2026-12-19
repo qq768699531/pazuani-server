@@ -934,19 +934,33 @@ INSERT OR IGNORE INTO friend_pool_settings VALUES (1, NULL, 0)
 CREATE TABLE IF NOT EXISTS friend_pool_entries (
     pool TEXT NOT NULL, char_id INTEGER NOT NULL, weight INTEGER NOT NULL CHECK(weight BETWEEN 1 AND 1000000),
     PRIMARY KEY(pool, char_id))
--- name: friend_pool_settings
-SELECT active, revision FROM friend_pool_settings WHERE id=1
--- name: friend_pool_entries
-SELECT pool, char_id, weight FROM friend_pool_entries ORDER BY rowid
--- name: active_friend_weights
-SELECT char_id, weight FROM friend_pool_entries WHERE pool=?
--- name: replace_friend_settings
-UPDATE friend_pool_settings SET active=?, revision=revision+1 WHERE id=1 AND revision=?
--- name: clear_friend_entries
-DELETE FROM friend_pool_entries
--- name: insert_friend_entry
-INSERT INTO friend_pool_entries VALUES (?, ?, ?)
--- name: begin_friend_snapshot
+-- name: create_draw_pool_settings
+CREATE TABLE IF NOT EXISTS draw_pool_settings (kind TEXT PRIMARY KEY, active TEXT, revision INTEGER NOT NULL)
+-- name: create_draw_pool_entries
+CREATE TABLE IF NOT EXISTS draw_pool_entries (
+    kind TEXT NOT NULL, pool TEXT NOT NULL, char_id INTEGER NOT NULL,
+    weight INTEGER NOT NULL CHECK(weight BETWEEN 1 AND 1000000), PRIMARY KEY(kind, pool, char_id))
+-- name: import_friend_entries
+INSERT INTO draw_pool_entries SELECT 'friend', pool, char_id, weight FROM friend_pool_entries
+WHERE NOT EXISTS (SELECT 1 FROM draw_pool_settings WHERE kind='friend') ORDER BY rowid
+-- name: import_friend_settings
+INSERT OR IGNORE INTO draw_pool_settings SELECT 'friend', active, revision FROM friend_pool_settings
+-- name: default_draw_pool_settings
+INSERT OR IGNORE INTO draw_pool_settings VALUES (?, NULL, 0)
+-- name: draw_pool_settings
+SELECT active, revision FROM draw_pool_settings WHERE kind=?
+-- name: draw_pool_entries
+SELECT pool, char_id, weight FROM draw_pool_entries WHERE kind=? ORDER BY rowid
+-- name: active_draw_weights
+SELECT e.char_id, e.weight FROM draw_pool_settings s LEFT JOIN draw_pool_entries e
+ON e.kind=s.kind AND e.pool=s.active WHERE s.kind=? AND s.active IS NOT NULL
+-- name: replace_draw_settings
+UPDATE draw_pool_settings SET active=?, revision=revision+1 WHERE kind=? AND revision=?
+-- name: clear_draw_entries
+DELETE FROM draw_pool_entries WHERE kind=?
+-- name: insert_draw_entry
+INSERT INTO draw_pool_entries VALUES (?, ?, ?, ?)
+-- name: begin_pool_snapshot
 BEGIN
 
 -- name: activity_party_members

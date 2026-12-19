@@ -56,9 +56,8 @@ def create(db, user, action, data, catalog):
     if mode != "item":
         if quantity not in ((1, 10) if mode == "gacha" else (1,)):
             raise ValueError("invalid draw size")
-        pool = gacha.stepup_pool(catalog) if mode == "stepup_gacha" else gacha.pool_ids(catalog)
-        config = database.gacha.gacha_config(db) if pool else None
-        if not config or not config[0] or (mode == "boss_gacha" and sub not in pool):
+        config = database.gacha.gacha_config(db)
+        if not config or not config[0]:
             raise LookupError("unavailable draw")
     key = data.get("local_request_id")
     if "local_request_id" in data and (not isinstance(key, str) or not re.fullmatch(r"[\w-]{1,128}", key)):
@@ -73,6 +72,11 @@ def create(db, user, action, data, catalog):
             if old[1:] != order:
                 raise LookupError("order conflict")
             return {"id": old[0]}
+        if mode != "item":
+            kind = {"gacha": "paid", "boss_gacha": "boss", "stepup_gacha": "stepup"}[mode]
+            pool, _ = gacha.configured_pool(tx, catalog, kind)
+            if not pool or (kind == "boss" and sub not in pool):
+                raise LookupError("unavailable draw")
         order_id = "local-" + uuid.uuid4().hex
         tx.record(user, order_id, key, order, now)
         if mode == "item":

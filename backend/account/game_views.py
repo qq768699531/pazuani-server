@@ -44,7 +44,7 @@ def _social(tx, user, action, data):
 
 
 def stepup(tx, user, catalog):
-    pool = gacha.stepup_pool(catalog)
+    pool = gacha.configured_pool(tx, catalog, "stepup")[0]
     if not pool:
         # The APK treats any non-null list as an active panel and reads stepup[0].
         return None
@@ -100,10 +100,10 @@ def handle(db, user, action, data, catalog, enabled):
                                 firstSp=not tx.value(user, "stepup"))
             return view
         if action == "get_select_stepup_gacha":
-            return {"select_step_up_gacha_id": int(enabled and bool(gacha.stepup_pool(catalog)))}
+            return {"select_step_up_gacha_id": int(enabled and bool(gacha.configured_pool(tx, catalog, "stepup")[0]))}
         if action == "boss_get_gacha_param":
             char = number(data, "chara_id")
-            if not enabled or char not in gacha.pool_ids(catalog):
+            if not enabled or char not in gacha.configured_pool(tx, catalog, "boss")[0]:
                 raise LookupError("unavailable boss")
             return dict(cost=30, stock=tx.value(user, "friend"), web_page_view_chara_id=char)
         if action == "evo_chara":

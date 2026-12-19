@@ -8,6 +8,10 @@ from . import structured_values
 
 
 class Activities(Friends, CommanderTransaction):
+    def draw_weights(self, kind):
+        rows = self._connection.execute(_sql("active_draw_weights"), (kind,)).fetchall()
+        return {key: weight for key, weight in rows if key is not None} if rows else None
+
     def snapshot(self, user, slot):
         rows = self._connection.execute(_sql("battle_read"), (user, slot)).fetchall()
         return structured_values.unflatten(rows) if rows else None
