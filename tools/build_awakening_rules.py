@@ -29,6 +29,10 @@ def build():
     for model, row in read("docs/character_panels.json").items():
         if levels := stages(row.get("skills", [])):
             models[model] = levels
+    screens = read("docs/character_screens.json")
+    for number in read("docs/character_screen_matches.json"):
+        if levels := stages(screens[number].get("skills", [])):
+            books[number] = levels
     for number, row in read("docs/character_guides.json").items():
         if not row.get("conflict") and (levels := stages(row.get("skills", []))):
             books[number] = levels
@@ -43,7 +47,10 @@ def build():
             books[number] = levels
     for row in read("backend/account/fc2.json"):
         if not row.get("ambiguous") and (levels := stages(row.get("skills", []))):
-            books[str(row["number"])] = levels
+            if row.get("superseded"):
+                models[str(row["model"])] = levels
+            else:
+                books[str(row["number"])] = levels
     for model, row, _ in portrait_matches.evidence():
         if levels := stages(row.get("skills", [])):
             models[str(model)] = levels

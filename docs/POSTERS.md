@@ -3,7 +3,7 @@
 [官网](https://www.racjin.co.jp/pazani/)与补充报道的[来源页](character_poster_pages.json)共 75 个，关联 [140 张活动图](character_poster_urls.json)。[逐形态复核表](character_panels.json)以客户端模型号为键，poster 是资料清单内的图片索引。单图内按人物分开核对星星、文字、立绘和数值区域，兼用客户端缩略图特征点、外形、配色和同一进化链。背景和描边推断的属性、相邻立绘和推断数值均为测试兼容资料。Cost 100 不代表官方确认。
 
 - 早期[海报表](character_posters.json)中六项缺失的 Cost 参照同版公告 18、23、28 的组合，标记 estimatedCost。后续以对应形态截图为准。[ホロケウカムイ](https://www.4gamer.net/games/177/G017713/20200501043/SS/011.jpg)和[紅鏡緋色 SingVer](https://www.4gamer.net/games/177/G017713/20190920050/SS/014.jpg)分别确认为 20 和 24。
-- [BGs（bernardily）的双六表](https://forum.gamer.com.tw/C.php?bsn=23829&snA=222) 和 [合战表](https://forum.gamer.com.tw/C.php?bsn=23829&snA=224) 记录于 [技能资料](character_guides.json)，按图鉴号去重，属性根据表格底色推定。保留缺口和觉醒阈值。两条岛津贵久记录与现有 No.4626、4627 冲突，疑为 4825 到 4828 进化链中段，但 4826 已有其他证据，暂不改号。表格没有 Cost 列。
+- BGs（bernardily）的[双六表](https://forum.gamer.com.tw/C.php?bsn=23829&snA=222)、[加护表](https://forum.gamer.com.tw/C.php?bsn=23829&snA=223)和[合战表](https://forum.gamer.com.tw/C.php?bsn=23829&snA=224)分别提供 30、36、130 个编号。[技能资料](character_guides.json)按号合并后有 189 条，保留所有出处。加护表有 34 个独立新增编号，No.5072 和 6673 另见合战表。表格没有 Cost 列，属性按底色推定。常时与三个觉醒栏保留原顺序、空位和明示门槛。No.4626、4627 的岛津贵久记录与探索表冲突，不能按进化顺序移到其他编号。
 - 仅将已找到立绘依据的条目写入武将定义。按已核对的图鉴号移入目标模板，原模板保留为替换后的占位项。No.4311 至 4313 依据 No.4310 的同角色连续立绘、星级与技能成长推定。其他未确认关联的表格资料保留待核。技能仅关联同名同级或补入文字定义，未知倍率不自行拟定。
 - 仓库根目录设置 `$env:PYTHONPATH="backend/account;backend;."` 后执行 `python tools/restore_posters.py` 预览。加 `--apply` 备份并事务写入。针对已导入探索表和 X 资料的定义库，按唯一模型和既有条目核对。不会启动服务器或写入玩家存档。
 
@@ -27,7 +27,8 @@
 
 - [シャクレルプラネット](https://www.racjin.co.jp/pazani/chara/syakureru_planet/index.html)有 6 个五星形态与 5 个六星剪影。[五星版面](https://www.racjin.co.jp/pazani/chara/syakureru_planet/sengoku_syakureru_main.jpg)确认カプセル徳川家康的满级 HP、攻击和回复为 2061、2135、253。没有将五星三围沿用到六星。
 - 29 张武将详情图通过 detailImage 单列。27 张给出 Lv1，另两张给出 Lv30 满级。测试兼容处理仅在模板上限小于已知初始值时将上限抬到初始值。资料页仅显示有依据的端点。截图明示无必杀、无能力的チェリー味用空技能和无图形必杀表示，后者用 em_geo 0 属测试兼容处理。
-- number 仅记录 18 个截图明示且当前无冲突的图鉴号。与未定名模板交换编号时同步更新 book_no，不移动角色 ID、模型或存档。另 8 张图用 conflictNumber 保留证据。[ラーメン狼](https://www.4gamer.net/games/177/G017713/20210428009/SS/011.jpg)与[レゴシ](https://www.4gamer.net/games/177/G017713/20210108013/SS/001.jpg)都显示 No.4475。しまねっこ按 FC2 保留 No.828。其余 5 个编号已有具名对象。没有按图片名、相邻形态或推算差值分配编号。
+- `number` 记录 19 个已采用的画面图鉴号。调号时同步更新 `book_no`，保留角色 ID、模型和存档。另 7 张图以 `conflictNumber` 保留待核编号。[ラーメン狼](https://www.4gamer.net/games/177/G017713/20210428009/SS/011.jpg)与[レゴシ](https://www.4gamer.net/games/177/G017713/20210108013/SS/001.jpg)均显示 No.4475。其余 5 个编号已有具名对象。不同形态的冲突不能靠文件名、相邻编号或推算差值解决。
+- しまねっこ的[2013 年游戏画面](https://truth.bahamut.com.tw/s01/201309/1964c4d0beba47e46b8beab970ad03f7.PNG)显示 No.828，与 FC2 旧号相同。[2020 年详情画面](https://www.4gamer.net/games/177/G017713/20200313023/SS/004.jpg)显示 No.824。两张图中的四星、Cost 8、最高 Lv45、初始三围 429 / 154 / 174 一致。模型 5023 采用较新的 No.824，[旧图记录](character_screens.json)保留 No.828 并以 `currentNumber` 指向现用编号。
 
 ## 技能说明
 

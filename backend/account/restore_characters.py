@@ -351,7 +351,7 @@ def apply_artwork(db, eligible, approved, quest):
     return changed
 
 
-def assign_numbers(db, targets, candidates, reserved=(), inferred=None):
+def assign_numbers(db, targets, candidates, reserved=(), inferred=None, unnumbered=()):
     """Use explicit book numbers, preserving both character IDs and model IDs."""
     if len(set(targets.values())) != len(targets):
         raise ValueError("duplicate collection number")
@@ -371,7 +371,7 @@ def assign_numbers(db, targets, candidates, reserved=(), inferred=None):
         if number != current:
             pending[model] = number
     # Resolve all explicit links before allocating anonymous placeholders.
-    # An unnumbered illustration can move only if its non-identity fields still match the seed.
+    # Only known unnumbered records may retain imported stats when displaced.
     incoming = set(pending.values())
     displaced = {owners[n] for n in incoming if n in owners} - pending.keys()
     columns = ",".join(r[1] for r in db.execute("PRAGMA table_info(character_parameters)")
@@ -383,11 +383,13 @@ def assign_numbers(db, targets, candidates, reserved=(), inferred=None):
         seed = db.execute("SELECT name,star_id FROM seed.characters WHERE id=?", (key,)).fetchone()
         expected = (inferred or {}).get(model)
         if (model in reserved or candidates.get(model) != key or original is None
-                or (name, stars) not in (seed, expected) or book != current
+                or book != current
                 or db.execute("SELECT 1 FROM character_special_overrides WHERE id=?", (key,)).fetchone()
-                or db.execute(f"""SELECT {columns} FROM character_parameters WHERE id=?
-                                  EXCEPT SELECT {columns} FROM seed.character_parameters WHERE id=?""",
-                              (key, key)).fetchone()):
+                or (model not in unnumbered and (
+                    (name, stars) not in (seed, expected)
+                    or db.execute(f"""SELECT {columns} FROM character_parameters WHERE id=?
+                                      EXCEPT SELECT {columns} FROM seed.character_parameters WHERE id=?""",
+                                  (key, key)).fetchone()))):
             raise ValueError(f"conflicting character for collection No.{current}")
     free = {by_model[m][1] for m in pending} - incoming
     # Keep simple swaps local to their two rows. Never follow a chain of
@@ -415,7 +417,7 @@ def assign_numbers(db, targets, candidates, reserved=(), inferred=None):
 
 def restore_collection_numbers(db, rows, candidates, screens, fc2):
     # The collaboration and awakening materials occupy one chain of book numbers.
-    targets = {r["model"]: r["number"] for r in fc2 if "model" in r and 732 <= r["number"] <= 742}
+    targets = {r["model"]: r["number"] for r in fc2 if "model" in r and r["number"] and 732 <= r["number"] <= 742}
     targets.update({int(m): row["number"] for m, row in screens.items() if "number" in row})
     return assign_numbers(db, {m: n for m, n in targets.items() if m in candidates},
                           candidates, set(map(int, rows)))

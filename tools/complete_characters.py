@@ -7,7 +7,6 @@ import sqlite3
 import tempfile
 
 import character_definitions
-import character_growth
 from database import core, definitions
 from database.paths import DatabasePaths
 import puzzle_rules
@@ -139,9 +138,6 @@ def import_rows(db, data, quests, guides):
     skill_slots(db, skills)
     previous = {**read("docs/character_posters.json"), **data["models"]}
     changed.update(reconcile(db, read("docs/character_panels.json"), previous, models, pristine))
-    panel_key = character_growth.complete_panel(db)
-    if panel_key is not None:
-        changed.add(panel_key)
     records, indexes = definitions.read_connection(db)
     character_definitions.parse(*records, indexes=indexes)
     return sorted(changed)

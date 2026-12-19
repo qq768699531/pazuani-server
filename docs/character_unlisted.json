@@ -1,0 +1,9 @@
+[
+  {"url": "https://home.gamer.com.tw/artwork.php?sn=2211580", "image": "https://truth.bahamut.com.tw/s01/201310/b7ad6a7ad207bf9a587925c48ab54805.PNG", "name": "姫いしきりん", "stars": 5, "skills": ["笑顔と癒し"], "detail": "总大将抽取画面。与 FC2 同名形态的常时技能不同。"},
+  {"url": "https://home.gamer.com.tw/artwork.php?sn=2211580", "image": "https://truth.bahamut.com.tw/s01/201310/6c23741f23731a524de676cd015414eb.PNG", "name": "熱血千人隊長", "stars": 4, "detail": "总大将抽取列表。"},
+  {"url": "https://home.gamer.com.tw/artwork.php?sn=2211580", "image": "https://truth.bahamut.com.tw/s01/201310/6c23741f23731a524de676cd015414eb.PNG", "name": "冷血千人隊長", "stars": 4, "detail": "总大将抽取列表。"},
+  {"post": 228, "image": "https://truth.bahamut.com.tw/s01/202503/forum/23829/b206185942bbe3670a7caeee82cac4ed.JPG", "name": "軍監・水野勝成＋", "attribute": "魔", "cost": 21, "detail": "进化画面 Lv65、觉醒 +2，显示 HP 1942、攻击 3422、回复 265，包含加成的情况待核。"},
+  {"post": 228, "image": "https://truth.bahamut.com.tw/s01/202503/forum/23829/f6dd6492d7be683a3316d9c4efd27c13.JPG", "name": "闇弾正・松永久秀＋", "attribute": "魔", "stars": 5, "skills": ["訓練の達人LV3", "魔+の出会いLV2 [+13]", "魔+の出会いLV3 [+40]"], "detail": "攻略数据库技能栏。第三觉醒未入镜。"},
+  {"post": 229, "image": "https://truth.bahamut.com.tw/s01/202504/forum/23829/711cf51953902caf08e67ffc4d6d9a79.JPG", "name": "軽装歩兵・北条泰時", "attribute": "氷", "cost": 25, "detail": "觉醒合成画面 Lv80，显示 HP 2617、攻击 2922、回复 356。"},
+  {"post": 77, "image": "https://truth.bahamut.com.tw/s01/201701/4703bf2af717ffab1264843edc835b69.PNG", "name": "島津貴久＋", "attribute": "聖", "cost": 19, "detail": "加护合成画面 Lv65、觉醒 +2，显示 HP 1946、攻击 2155、回复 178。"}
+]

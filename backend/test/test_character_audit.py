@@ -126,6 +126,48 @@ class CharacterAuditTests(unittest.TestCase):
         self.assertEqual(audit.reported({"skills": ["甲", "乙 LV1 [+0]", "丙 LV2"]}),
                          {"skill_1": "甲", "skill_2": "乙LV1", "unlock_1": 0, "skill_3": "丙LV2"})
 
+    def test_reviewed_images_agree_with_current_fc2_numbers_in_both_directions(self):
+        evidence = list(audit.evidence(audit.ROOT))
+        images = {}
+        models = {}
+        screens = audit.read(audit.ROOT / "docs/character_screens.json")
+        for kind, number, model, row, _ in evidence:
+            if kind == "FC2 图鉴" and row.get("screenNo"):
+                self.assertEqual(number, row["screenNo"])
+                self.assertIsNotNone(model)
+                self.assertIn(screens[str(number)]["name"], row.get("nameOptions", [row["name"]]))
+            elif kind == "海报" and row.get("detailImage") and row.get("number"):
+                self.assertEqual(number, row["number"])
+            elif kind not in {"图鉴截图", "详情截图", "图鉴头像"} or model is None:
+                continue
+            self.assertEqual(images.setdefault(number, model), model, (kind, number))
+            self.assertEqual(models.setdefault(model, number), number, (kind, model))
+
+        # Some cards have a readable No. but no independent artwork comparison.
+        self.assertNotIn(334, images)
+        self.assertEqual(screens["334"]["name"], "石田三成＋")
+        self.assertEqual([images[no] for no in range(4013, 4017)], [4707, 4708, 4709, 4710])
+        self.assertEqual(images[4199], 4680)
+        self.assertEqual(images[4201], 4678)
+        self.assertEqual(images[824], 5023)
+        self.assertNotIn(828, images)
+        for kind, number, model, row, _ in evidence:
+            if kind == "FC2 旧号":
+                self.assertIsNone(number)
+                self.assertNotEqual(images[row["wikiNumber"]], model)
+                self.assertNotIn(model, models)
+                continue
+            if kind != "FC2 图鉴" or row.get("ambiguous"):
+                continue
+            if number in images:
+                self.assertEqual(model, images[number], number)
+            if model in models:
+                self.assertEqual(number, models[model], model)
+            if str(number) in screens:
+                self.assertIn(screens[str(number)]["name"], row.get("nameOptions", [row["name"]]), number)
+            if row.get("wikiNumber"):
+                self.assertIn(number, images)
+
     def test_no_filenames_or_compatibility_numbers_in_numbered_sources(self):
         rows = list(audit.evidence(audit.ROOT))
         self.assertEqual({model: no for kind, no, model, _, _ in rows if kind == "图鉴截图"},

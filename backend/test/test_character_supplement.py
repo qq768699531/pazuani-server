@@ -58,9 +58,9 @@ class GroupTests(unittest.TestCase):
                         JOIN specials s ON p.special_id=s.id JOIN skills a ON p.skill_1=a.id
                         JOIN skills b ON p.skill_2=b.id WHERE c.model_id=?""", (model,)).fetchone())
                 self.assertEqual(panel(3434)[1:4], (100, 100, 100))
-                self.assertEqual(panel(3435)[1:4], (1851, 2659, 83))
+                self.assertEqual(panel(3435)[1:4], (2682, 3440, 136))
                 self.assertEqual(db.execute("SELECT em_remini FROM character_parameters WHERE model_id=3435")
-                                 .fetchone()[0], 47)
+                                 .fetchone()[0], 100)
                 self.assertEqual(panel(4793), (5, 100, 100, 100, "極楽激", "神気血気・嵐", "嵐の召喚"))
                 self.assertEqual(panel(4794)[:6], (6, 1923, 2133, 1043, "極楽激", "神気血気・嵐LV2"))
                 self.assertEqual(panel(5139)[5:], ("螺旋突き", "なみのり"))

@@ -35,8 +35,12 @@ def reviewed(rows):
         if "model" not in row:
             continue
         model, number = row["model"], row["number"]
-        if (type(model) is not int or model <= 0 or model in result or type(number) is not int
-                or number <= 0 or numbers[number] != 1 or row.get("ambiguous")
+        if row.get("superseded"):
+            # The old Wiki number belongs to a different portrait in the game.
+            valid_number = number is None and type(row.get("wikiNumber")) is int and row["wikiNumber"] > 0
+        else:
+            valid_number = type(number) is int and number > 0 and numbers[number] == 1
+        if (type(model) is not int or model <= 0 or model in result or not valid_number or row.get("ambiguous")
                 or not row["name"].strip()
                 or "nameOptions" in row and row["name"] not in row["nameOptions"]):
             raise ValueError(f"unresolved FC2 identity: {number}")
@@ -139,7 +143,8 @@ def supplement(db, key, row, ids, specials, previous=None):
     if previous and old["em_name"] in previous.get("nameOptions", [previous["name"]]):
         fields = {col: previous[k] for k, col in STATS.items() if k in previous}
         fields["em_name"] = old["em_name"]
-        if "special" in previous:
+        if "special" in previous and not db.execute(
+                "SELECT 1 FROM character_special_overrides WHERE id=?", (key,)).fetchone():
             fields["special_id"] = specials[previous["special"]]
         for source in [previous, *previous.get("skillReports", [])]:
             for i, label in enumerate(source.get("skills", [])):
@@ -149,17 +154,21 @@ def supplement(db, key, row, ids, specials, previous=None):
         for field, value in fields.items():
             if old[field] == value:
                 changes[field] = seed[field]
-    # Use the Wiki default for unedited cards, keeping the editor's choice on reimport.
+    # A legible short name can replace a placeholder, never an editor choice.
     current = changes.get("em_name", old["em_name"]).strip()
-    if not row.get("nameOptions") or not current or re.fullmatch(r"Character [0-9]+", current):
+    unnamed = not current or re.fullmatch(r"Character [0-9]+", current)
+    if row.get("name") and (not row.get("nameOptions") or unnamed):
         changes["em_name"] = row["name"]
+    elif unnamed and row.get("shortName"):
+        changes["em_name"] = row["shortName"]
     if "stars" in row:
         changes["star_id"] = 0 if row["stars"] == 1 else row["stars"]
     if "attribute" in row:
         changes["em_attribute"] = puzzle_rules.ATTRIBUTES.index(row["attribute"])
     effective = character_growth.with_estimates(row)
+    reported = {column for field, column in STATS.items() if field in effective}
     for field, column in STATS.items():
-        if field in row or (field in effective and old[column] == seed[column]):
+        if field in row or (field in effective and changes.get(column, old[column]) == seed[column]):
             changes[column] = effective[field]
     identity = f"collection No.{row['number']}" if "number" in row else f"model {old['model_id']}"
     # Test compatibility: a missing endpoint uses the reported endpoint if
@@ -168,12 +177,12 @@ def supplement(db, key, row, ids, specials, previous=None):
         low, high = prefix + "mini", prefix + "max"
         if changes.get(low, old[low]) <= changes.get(high, old[high]):
             continue
-        if low in changes and high in changes:
-            raise ValueError(f"invalid growth for {identity}")
-        if low in changes and old[high] == seed[high]:
+        if low in changes and changes.get(high, old[high]) == seed[high] and high not in reported:
             changes[high] = changes[low]
-        elif high in changes and old[low] == seed[low]:
+        elif high in changes and changes.get(low, old[low]) == seed[low] and low not in reported:
             changes[low] = changes[high]
+        elif low in changes and high in changes:
+            raise ValueError(f"invalid growth for {identity}")
         else:
             raise ValueError(f"conflicting growth endpoints for {identity}")
     if "em_hpmini" in changes and old["em_hpnow"] in (seed["em_hpnow"], old["em_hpmini"]):
@@ -183,7 +192,7 @@ def supplement(db, key, row, ids, specials, previous=None):
         changes["special_id"] = specials[row["special"]]
     for i in range(1, 5):
         field = f"skill_{i}"
-        if old[field] == seed[field]:
+        if changes.get(field, old[field]) == seed[field]:
             changes[field] = ids[""]
     for i, label in slots(row):
         changes[f"skill_{i + 1}"] = ids[label]
@@ -223,10 +232,17 @@ def paired_slots(db, targets, keys):
     return renamed
 
 
-def special_ids(db):
-    return {name: key for key, name, geo in db.execute("""
+def special_ids(db, rows):
+    specials = {name: key for key, name, geo in db.execute("""
         SELECT s.id,s.name,e.em_geo FROM specials s JOIN special_effects e ON e.id=s.effect_id""")
             if 1 <= geo <= len(puzzle_rules.SPECIALS) and puzzle_rules.SPECIALS[geo - 1][1] == name}
+
+    if any(row.get("special") == "なし" for row in rows):
+        empty = db.execute("SELECT id FROM specials WHERE name='なし'").fetchall()
+        if len(empty) > 1:
+            raise ValueError("ambiguous empty special")
+        specials["なし"] = empty[0][0] if empty else no_special(db)
+    return specials
 
 
 def import_portraits(db):
@@ -239,24 +255,65 @@ def import_portraits(db):
     if not rows:
         return []
     ids = install_skills(db, rows.values(), add_only=True)
-    specials = special_ids(db)
-    if any(row.get("special") == "なし" for row in rows.values()):
-        empty = db.execute("SELECT id FROM specials WHERE name='なし'").fetchall()
-        if len(empty) > 1:
-            raise ValueError("ambiguous empty special")
-        specials["なし"] = empty[0][0] if empty else no_special(db)
+    specials = special_ids(db, rows.values())
     return [model for model, row in rows.items() if supplement(db, keys[model], row, ids, specials)]
+
+
+def image_targets(targets, active, screens):
+    """Only reviewed artwork can move a definition. Never use an image filename."""
+    links = json.loads((ROOT / "docs/character_screen_matches.json").read_text(encoding="utf-8"))
+    icons = json.loads((ROOT / "docs/character_icons.json").read_text(encoding="utf-8"))
+    for key, link in links.items():
+        if link.get("name") != screens[key].get("name") or not link.get("basis"):
+            raise ValueError(f"unconfirmed screenshot for No.{key}")
+    for source in (links, icons):
+        for key, row in source.items():
+            model, number = row["model"], int(key)
+            if targets.setdefault(model, number) != number:
+                raise ValueError(f"conflicting screenshot for model {model}")
+            # Bare icons only fix the number. Keep independently verified names and stats.
+            if source is icons and row.get("name") and model not in active and key not in screens:
+                active[model] = dict(row, number=number)
+    return {int(no) for no in links.keys() | icons.keys()}
+
+
+def unnumbered_owners(db, active, confirmed):
+    """Allow a screenshot to displace a known poster or superseded Wiki entry.
+
+    Only the test-compatible book slot changes. Keep the original model's data.
+    """
+    panels = json.loads((ROOT / "docs/character_panels.json").read_text(encoding="utf-8"))
+    owners = set()
+    for model, number, name, stars, cost in db.execute(
+            "SELECT model_id,book_no,em_name,star_id,cost FROM character_parameters"):
+        if number not in confirmed:
+            continue
+        row = active.get(model)
+        if row:
+            if not row.get("superseded") or row["wikiNumber"] != number:
+                continue
+        else:
+            row = panels.get(str(model))
+            if not row or row.get("conflictNumber") == number or any(k in row for k in ("number", "guideNo", "questNo")):
+                continue
+        if (name == row["name"] and stars == row.get("stars", 0) and cost == row.get("cost", cost)):
+            owners.add(model)
+    return owners
 
 
 def import_rows(db, rows):
     active = reviewed(rows)
     keys = candidates(db)
-    if not active.keys() <= keys.keys():
-        raise ValueError(f"unavailable FC2 models: {sorted(active.keys() - keys.keys())}")
-    targets = {m: r["number"] for m, r in active.items()}
-    books = {row["number"]: row for row in active.values()}
+    targets = {m: r["number"] for m, r in active.items() if r["number"]}
+    screens = json.loads((ROOT / "docs/character_screens.json").read_text(encoding="utf-8"))
+    confirmed = image_targets(targets, active, screens)
+    unavailable = (active.keys() | targets.keys()) - keys.keys()
+    if unavailable:
+        raise ValueError(f"unavailable character models: {sorted(unavailable)}")
+    books = {row["number"]: row for row in rows if row["number"] and not row.get("ambiguous")}
+    confirmed.update(row["number"] for row in active.values() if row.get("wikiNumber") and row["number"])
     previous = {m: books[n] for m, n in db.execute("SELECT model_id,collection_no FROM characters")
-                if m in active and n in books and targets[m] != n}
+                if m in targets and n in books and targets[m] != n}
     changed = paired_slots(db, targets, keys)
     variants = json.loads((ROOT / "docs/character_variants.json").read_text(encoding="utf-8"))
     inferred = {int(m): (r["name"] + "＋", 0) for m, r in variants.items() if not r["name"].endswith("＋")}
@@ -264,7 +321,8 @@ def import_rows(db, rows):
         evidence = json.loads((ROOT / f"docs/{file}.json").read_text(encoding="utf-8"))
         for model, entry in evidence.get("models", evidence).items():
             inferred[int(model)] = (entry["name"], entry.get("stars", 0))
-    changed.update(research.assign_numbers(db, targets, keys, inferred=inferred))
+    unnumbered = unnumbered_owners(db, active, confirmed)
+    changed.update(research.assign_numbers(db, targets, keys, inferred=inferred, unnumbered=unnumbered))
     # The printed No. is sufficient to import data. An independent model
     # comparison is only needed to change which portrait occupies that No.
     by_number = {no: m for no, m in db.execute("SELECT collection_no,model_id FROM characters") if m in keys}
@@ -277,16 +335,13 @@ def import_rows(db, rows):
             raise ValueError(f"unavailable collection No.{number}")
         pending.append(dict(row, model=by_number[number]))
     active = reviewed([*active.values(), *pending])
-    screens = json.loads((ROOT / "docs/character_screens.json").read_text(encoding="utf-8"))
     for no, screen in screens.items():
         model = by_number.get(int(no))
-        if model in targets and model not in active and screen.get("name"):
-            # A paired slot with no FC2 card can still have a numbered screenshot.
+        if model in targets and model not in active and not screen.get("currentNumber"):
+            # A paired slot or a reviewed screenshot can supply a missing card.
             active[model] = dict(screen, model=model, number=int(no))
-    if character_growth.complete_panel(db) is not None:
-        changed.add(3435)
     ids = install_skills(db, active.values())
-    specials = special_ids(db)
+    specials = special_ids(db, active.values())
     materials = []
     for model, row in active.items():
         key = keys[model]

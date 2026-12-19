@@ -21,7 +21,7 @@ DESIGN = "https://x.com/racjin_pazani/status/"
 STATS = {"cost": "cost", "maxLevel": "em_maxlv", "hp": "em_hpmini", "attack": "em_atmini",
          "recovery": "em_remini", "maxHp": "em_hpmax", "maxAttack": "em_atmax", "maxRecovery": "em_remax"}
 GROUPS = {"初值": ("hp", "attack", "recovery"), "满级": ("maxHp", "maxAttack", "maxRecovery")}
-NUMBERED = {"FC2 图鉴", "报道编号", "图鉴截图", "详情截图", "探索表", "攻略表"}
+NUMBERED = {"FC2 图鉴", "报道编号", "图鉴截图", "详情截图", "图鉴头像", "探索表", "攻略表"}
 
 
 def unique(pairs):
@@ -66,20 +66,35 @@ def evidence(root):
         links = ["https://puzani.wiki.fc2.com/wiki/" + page for page in row["pages"]]
         if row.get("growthSource"):
             links.append(row["growthSource"])
-        yield "FC2 图鉴", row["number"], row.get("model"), row, links
+        yield "FC2 旧号" if row.get("superseded") else "FC2 图鉴", row["number"], row.get("model"), row, links
     for model, row in read(front / "kemodrive.json").items():
         number = row.get("number")
         yield ("图鉴截图" if number else "进化宣传图", number, int(model), row,
                ["https://kemodrive.com/pazani-introduction"])
+    matches = doc("screen_matches")
     for key, row in doc("screens").items():
-        links = [FORUM + str(row["post"]), row["image"]]
+        links = [row.get("url") or FORUM + str(row["post"]), row["image"]]
+        for item in row.get("additional", []):
+            links.extend((item["url"], item["image"]))
         if "maxImage" in row:
             links.extend((FORUM + str(row["maxPost"]), row["maxImage"]))
-        yield "详情截图", int(key), None, row, links
+        if "currentNumber" in row:
+            yield "历史截图", row["currentNumber"], None, dict(row, originalNumber=int(key)), links
+        else:
+            yield "详情截图", int(key), matches.get(key, {}).get("model"), row, links
+    for key, row in doc("icons").items():
+        links = [FORUM + str(row["post"]), row["image"]]
+        if row.get("detailImage"):
+            links.append(row["detailImage"])
+        for item in row.get("additional", []):
+            links.extend((item["url"], item["image"]))
+        yield "图鉴头像", int(key), row["model"], row, links
+    for row in doc("unlisted"):
+        yield "同名笔记", None, None, row, [row.get("url") or FORUM + str(row["post"]), row["image"]]
 
     extra, posters, panels = doc("supplement"), doc("posters"), doc("panels")
     for key, row in read(front / "quest.json").items():
-        yield "探索表", int(key), None, row, [FORUM + "221"]
+        yield "探索表", int(key), row.get("model"), row, [FORUM + "221"]
     for key, row in doc("guides").items():
         yield "攻略表", int(key), None, row, [FORUM + str(i) for i in row["sources"]]
     for key, row in doc("post_matches").items():
@@ -265,7 +280,7 @@ def audit(items, sources, assets=None, cache=None):
             elif (row.get("name") and actual["name"] not in row.get("nameOptions", ())
                   and normalized(row["name"]) != normalized(actual["name"])):
                 issues.append("名称占位" if placeholder(actual) else "名称不同")
-            elif kind == "详情截图" and not row.get("name"):
+            elif kind in ("详情截图", "图鉴头像") and not row.get("name"):
                 issues.append("截图名称待核")
                 if placeholder(actual):
                     issues.append("名称占位")

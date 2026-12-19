@@ -17,7 +17,7 @@ def _pairs():
         return [(name, row.get("stars")) for name in names if name]
 
     counts = Counter(label for row in rows for label in labels(row))
-    known = {label: row for row in rows if not row.get("ambiguous") and "model" in row and "stars" in row
+    known = {label: row for row in rows if row["number"] and not row.get("ambiguous") and "model" in row and "stars" in row
              for label in labels(row) if counts[label] == 1}
 
     def identities(row):

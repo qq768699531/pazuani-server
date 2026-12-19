@@ -38,7 +38,9 @@ class PosterTests(unittest.TestCase):
                 self.assertIn("detailImage", rows[str(text["detailModel"])])
             else:
                 self.assertIn(str(text["poster"]), urls)
-        self.assertEqual(len({r["number"] for r in rows.values() if "number" in r}), 18)
+        self.assertEqual(len({r["number"] for r in rows.values() if "number" in r}), 19)
+        self.assertEqual(rows["5023"]["number"], 824)
+        self.assertEqual(posters.read("character_screens.json")["828"]["currentNumber"], 824)
 
     def test_skill_families_keep_qualifiers_and_a_direct_source(self):
         for family, row in skill_research.FAMILIES.items():
@@ -82,7 +84,16 @@ class PosterTests(unittest.TestCase):
         models = posters.read("character_posters.json")
         posters_by_id = posters.read("character_poster_urls.json")
         guides = posters.read("character_guides.json")
-        self.assertEqual(len(guides), 155)
+        self.assertEqual(len(guides), 189)
+        blessings = {n: row for n, row in guides.items() if 223 in row["sources"]}
+        self.assertEqual(len(blessings), 36)
+        self.assertEqual({n for n, row in blessings.items() if 224 in row["sources"]}, {"5072", "6673"})
+        self.assertEqual(blessings["6673"]["skills"][2:], ["神気攻化・全 LV3 [+30]", "神気攻化・全 LV4 [+99]"])
+        self.assertEqual(blessings["5968"]["skills"][1], "加護集めの達人 LV1 [+0]")
+        self.assertEqual(blessings["5970"]["skills"][1:], [
+            "加護集めの達人 LV3 [+50]", "加護集めの達人 LV4 [+15]", "加護集めの達人 LV5 [+40]"])
+        self.assertTrue(blessings["6847"]["conflict"])
+        self.assertEqual(guides["6487"]["skills"][2:], ["", ""])
         self.assertTrue(guides["4626"]["conflict"])
         self.assertEqual(guides["6525"]["sources"], [222, 224])
         for item in models.values():

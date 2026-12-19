@@ -39,18 +39,3 @@ def complete_maxima(db, key, model, row, wiki):
         db.execute(f"""UPDATE character_parameters SET {column}=? WHERE id=?
                        AND {column}=(SELECT {column} FROM seed.character_parameters WHERE id=?)""",
                    (other[high], key, key))
-
-
-def complete_panel(db):
-    """For the reviewed evolved panel only, keep the reported maximum of 83."""
-    estimate = ESTIMATES["3435"]
-    row = db.execute("""SELECT c.id FROM characters c JOIN character_parameters p USING(id)
-        JOIN seed.character_parameters s ON s.id=c.id
-        WHERE c.model_id=3435 AND p.model_id=c.model_id AND c.name=? AND p.em_name=c.name
-        AND c.star_id=6 AND p.star_id=c.star_id
-        AND p.em_hpmax=1851 AND p.em_atmax=2659 AND p.em_remax=83 AND p.em_remini=s.em_remini
-        AND (SELECT count(*) FROM characters WHERE model_id=c.model_id)=1""", (estimate["name"],)).fetchone()
-    if row:
-        db.execute("UPDATE character_parameters SET em_remini=? WHERE id=?",
-                   (estimate["values"]["recovery"], row[0]))
-        return row[0]

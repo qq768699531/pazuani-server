@@ -301,14 +301,19 @@ it("shows validation and conflict errors in the current tab, keeps the draft, an
   expect(admin.queue.pending()).toBe(false);
 });
 
-it("counts numbered references and unnumbered notes separately in search results", async () => {
+it("counts only unresolved records, including distinct forms with the same number", async () => {
   const wrapper = mountAttached(CharacterResearch);
   const summary = () => wrapper.get("summary").text();
-  expect(summary()).toBe("武将资料 · 已编号 1138 条 · 原文未编号 13 条");
-  await wrapper.get("input").setValue("No.5382");
-  expect(summary()).toBe("匹配资料 · 已编号 1 条 · 原文未编号 0 条");
-  await wrapper.get("input").setValue("岡崎城主");
-  expect(summary()).toBe("匹配资料 · 已编号 0 条 · 原文未编号 1 条");
+  const initial = summary();
+  expect(initial).toMatch(/^武将资料 · 仅未匹配 · 已编号 \d+ 条 · 原文未编号 \d+ 条$/);
+  for (const [term, numbered, unnumbered] of [
+    ["No.5382", 0, 0], ["No.1395", 1, 0], ["No.1026", 2, 0], ["岡崎城主", 1, 1],
+  ]) {
+    await wrapper.get("input").setValue(term);
+    expect(summary()).toBe(`武将资料 · 仅未匹配 · 已编号 ${numbered} 条 · 原文未编号 ${unnumbered} 条`);
+  }
+  await wrapper.get("input").setValue("");
+  expect(summary()).toBe(initial);
 });
 
 it("matches printed Famitsu numbers even when artwork and book number differ", async () => {
@@ -326,11 +331,8 @@ it("matches printed Famitsu numbers even when artwork and book number differ", a
   expect(reference.get("a").attributes("href")).toBe("https://app.famitsu.com/20130219_131331/");
   expect(reference.text()).toContain("炎の召喚LV2");
   expect(reference.text()).toContain("空烈陣");
-  await wrapper.get('input[aria-label="查询武将资料"]').setValue("5382");
-  expect(wrapper.get("details").text()).toContain("マグマプロテクションLV5[+99]");
-  await wrapper.get('input[aria-label="查询武将资料"]').setValue("5918");
-  expect(wrapper.get("details").text()).toContain("氷嵐聖の休息LV1[+0]");
-  expect(wrapper.get("details").text()).toContain("氷 拟合×0.95 / 嵐 拟合×0.95 / 聖 拟合×0.95");
+  await wrapper.get('input[aria-label="查询武将资料"]').setValue("No.5382");
+  expect(wrapper.get("details").text()).toContain("没有符合条件的未匹配资料");
   await wrapper.get('input[aria-label="查询武将资料"]').setValue("岡崎城主");
   expect(wrapper.get("details").text()).toContain("加护 2 孔");
   expect(reference.text()).toContain("甲山の猛虎・飯富虎昌");
@@ -380,23 +382,31 @@ it("shows the submitted quest card separately from the design team post", () => 
 it("distinguishes Kemodrive book numbers from model-only poster matches", async () => {
   const url = "https://kemodrive.com/pazani-introduction";
   const panel = mountAttached(CharacterSources, { props: { number: "160", model: 180, name: "征夷大将軍・徳川家康" } });
-  expect(panel.get("article a").attributes("href")).toContain("puzani.wiki.fc2.com");
-  expect(panel.findAll("article a").some(a => a.attributes("href") === url)).toBe(true);
+  expect(panel.get("article a").attributes("href")).toBe(url);
+  expect(panel.find('article a[href*="puzani.wiki.fc2.com"]').exists()).toBe(true);
   expect(panel.text()).toContain("图鉴号 No.160 · 模型 180");
   expect(panel.text()).not.toContain("与当前图鉴号不同");
   expect(panel.get("aside").text()).toContain("Cost 22");
   await panel.setProps({ number: 903, model: 1045, name: "島津家当主・島津貴久" });
   expect(panel.text()).toContain("标为图鉴 No.1097");
   expect(panel.text()).toContain("与当前图鉴号不同");
+  await panel.setProps({ number: 1097, model: 1045, name: "島津家当主・島津貴久" });
+  expect(panel.get("article a").attributes("href")).toBe(url);
+  expect(panel.text()).toContain("图鉴号 No.1097 · 模型 1045");
+  expect(panel.text()).toContain("FC2 原记 No.1101，编号以游戏截图为准");
+  expect(panel.text()).not.toContain("小嵐の柿崎景家");
   await panel.setProps({ number: 1097, model: 1248, name: "Character 1248" });
-  expect(panel.text()).toContain("No.1097 小嵐の柿崎景家");
   expect(panel.text()).toContain("当前模型不同");
-  expect(panel.text()).not.toContain("图鉴号 No.1097 · 模型 1045");
+  await panel.setProps({ number: 921, model: 1207, name: "剣聖・上泉伊勢守信綱" });
+  expect(panel.get("article a").attributes("href")).toBe(url);
+  expect(panel.text()).toContain("图鉴号 No.921 · 模型 1207");
+  expect(panel.text()).toContain("FC2 原记 No.925，编号以游戏截图为准");
+  expect(panel.text()).not.toContain("南海坊天海");
   await panel.setProps({ number: 4465, model: 7092, name: "新・遠江守・伊達秀宗" });
   expect(panel.text()).toContain("宣传图未标图鉴号");
   expect(panel.text()).not.toContain("No.4465");
   await panel.setProps({ number: 910, model: 1052, name: "島津家当主・島津貴久＋" });
-  expect(panel.get("article").text()).toContain("No.910 吉弘鑑理");
+  expect(panel.text()).toContain("No.910 吉弘鑑理");
   expect(panel.text()).toContain("立绘配对参考 · 以图鉴记录为准");
   expect(panel.text()).not.toContain("No.1097");
 });
@@ -504,10 +514,10 @@ it("keeps early Famitsu artwork separate from the max-level screen and player re
 
 it("keeps level observations, awakening and numbered screenshots separate from model guesses", async () => {
   const panel = mountAttached(CharacterSources, { props: { number: "2681", model: 3380, name: "兼続" } });
-  expect(panel.text()).toContain("初始 HP 1975");
-  expect(panel.text()).toContain("满级 HP 3397");
+  expect(panel.text()).toContain("初始 HP 1975 · 攻击 1485 · 回复 138");
+  expect(panel.text()).toContain("满级 HP 3397 · 攻击 2749 · 回复 217");
   expect(panel.text()).toContain("觉醒 +30");
-  expect(panel.text()).toContain("资料名称与当前武将不同");
+  expect(panel.text()).toContain("有出入");
   expect(panel.findAll("a").some(a => a.attributes("href").endsWith("snA=74"))).toBe(true);
   await panel.setProps({ number: 3925, model: 4910 });
   expect(panel.text()).toContain("Lv30 画面 HP 1653");
@@ -539,7 +549,14 @@ it("uses FC2 book numbers independently of artwork and keeps ambiguous evidence 
   await panel.setProps({ number: 546, model: 590, name: "源次綱＋" });
   expect(panel.text()).toContain("No.546 源次綱＋");
   expect(panel.text()).not.toContain("前田“槍の又左”利家");
-  await panel.setProps({ number: 904, model: 5029, name: "すまきふなっしー" });
+  await panel.setProps({ number: 904, model: 1032, name: "狂信者・大友宗麟" });
+  expect(panel.get("article").text()).toContain("截图 No.904");
+  expect(panel.get("article").text()).toContain("狂信者・大友宗麟");
+  expect(panel.text()).toContain("FC2 原记 No.908，编号以游戏截图为准");
+  expect(panel.text()).not.toContain("すまきふなっしー");
+  await panel.setProps({ number: 908, model: 5029, name: "すまきふなっしー" });
+  expect(panel.text()).toContain("FC2 Wiki · 原表旧号 すまきふなっしー");
+  expect(panel.text()).toContain("FC2 原记 No.904");
   expect(panel.text()).not.toContain("狂信者・大友宗麟");
   await panel.setProps({ number: 1395, model: 1616, name: "武振彦命・伊達政宗" });
   expect(panel.text()).toContain("母・お市");
@@ -565,22 +582,25 @@ it("shows the selected Wiki name and lets the editor switch to the other spellin
   expect(admin.queue.stage).toHaveBeenCalledTimes(1);
 });
 
-it("searches FC2 materials and exact padded book numbers without rendering all records", async () => {
+it("paginates only unresolved records and resets the page limit after searching", async () => {
   const panel = mountAttached(CharacterResearch, { props: { collectionNo: 1 } });
-  panel.get("details").element.open = true;
-  await panel.get("details").trigger("toggle");
+  const [numbered, unnumbered] = panel.get("summary").text().match(/\d+/g).map(Number);
+  expect(panel.findAll("article")).toHaveLength(0);
+  panel.element.open = true;
+  await panel.trigger("toggle");
   expect(panel.findAll("article")).toHaveLength(30);
-  for (const name of ["幻聖果心居士", "無幻果心居士"]) {
-    await panel.get("input").setValue(name);
-    expect(panel.text()).toContain("No.116 幻聖果心居士");
-    expect(panel.text()).toContain("候选名称");
-  }
-  await panel.get("input").setValue("織田氏家紋");
-  expect(panel.text()).toContain("No.144");
-  await panel.get("input").setValue("Ｎｏ．００４");
-  expect(panel.findAll("article")).toHaveLength(1);
-  expect(panel.text()).toContain("属性特攻・嵐LV4 [+99]");
+  expect(panel.get("button").text()).toBe(`查看更多（剩余 ${numbered + unnumbered - 30} 条）`);
   await panel.get("button").trigger("click");
-  expect(panel.text()).toContain("No.1 慶次郎");
-  expect(panel.text()).toContain("进化后 · 修行中の慶次郎");
+  expect(panel.findAll("article")).toHaveLength(60);
+  await panel.get("input").setValue("嵐の神酒");
+  expect(panel.text()).toContain("No.1706 お月見風魔小太郎");
+  for (const term of ["幻聖果心居士", "無幻果心居士", "織田氏家紋", "Ｎｏ．００４"]) {
+    await panel.get("input").setValue(term);
+    expect(panel.findAll("article")).toHaveLength(0);
+  }
+  await panel.get("input").setValue("");
+  expect(panel.findAll("article")).toHaveLength(30);
+  panel.element.open = false;
+  await panel.trigger("toggle");
+  expect(panel.findAll("article")).toHaveLength(0);
 });

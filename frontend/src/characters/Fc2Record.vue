@@ -23,12 +23,15 @@ const materials = computed(() => {
 <template>
   <article class="border-top py-2">
     <div class="d-flex flex-wrap justify-content-between gap-1">
-      <strong>FC2 Wiki · No.{{ row.number }} {{ selectedName }}</strong>
+      <strong>FC2 Wiki · {{ row.superseded ? "原表旧号" : "No." + row.number }} {{ selectedName }}</strong>
       <span class="text-body-secondary">{{ row.attribute }}{{ row.stars ? " " + row.stars + " 星" : "" }}
         <span v-if="row.starsInferred">（星级推定）</span>
         <template v-if="row.cost"> · Cost {{ row.cost }}</template>
         <template v-if="row.maxLevel"> · 最高 Lv{{ row.maxLevel }}</template>
       </span>
+    </div>
+    <div v-if="row.wikiNumber" class="text-warning-emphasis">
+      FC2 原记 No.{{ row.wikiNumber }}，{{ row.superseded ? "与游戏截图冲突，仅按立绘保留资料，编号待核。" : "编号以游戏截图为准。" }}
     </div>
     <div v-if="row.nameOptions">
       候选名称 · {{ row.nameOptions.join(" / ") }}

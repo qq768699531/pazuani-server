@@ -36,9 +36,9 @@ class Fc2Tests(unittest.TestCase):
     def test_evidence_requires_printed_number_and_unique_reviewed_model(self):
         rows = json.loads(restore_fc2.FC2.read_text(encoding="utf-8"))
         reviewed = restore_fc2.reviewed(rows)
-        self.assertEqual(len(rows), 1048)
-        self.assertEqual(len({r["number"] for r in rows}), 1025)
-        self.assertEqual(len(reviewed), 1013)
+        self.assertEqual(len(rows), 1047)
+        self.assertEqual(len({r.get("wikiNumber", r["number"]) for r in rows}), 1025)
+        self.assertEqual(len(reviewed), 1012)
         self.assertTrue(all(r["pages"] and not any(".png" in s or ".jpg" in s for s in r["pages"])
                             for r in rows))
         for invalid in ("", "別人"):
@@ -49,7 +49,11 @@ class Fc2Tests(unittest.TestCase):
         self.assertEqual(reviewed[164]["materials"].count("魔の神酒"), 2)
         self.assertEqual(reviewed[142]["maxLevel"], 55)
         self.assertEqual([reviewed[m]["number"] for m in (1203, 1207, 1369, 1045, 1616)],
-                         [921, 925, 1097, 1101, 1395])
+                         [917, 921, None, 1097, 1395])
+        self.assertEqual({m: r["wikiNumber"] for m, r in reviewed.items() if r.get("superseded")},
+                         {5029: 904, 1369: 1097, 5036: 1121, 5053: 1439, 2331: 1824})
+        with self.assertRaises(ValueError):
+            restore_fc2.reviewed([dict(reviewed[5029], number=904)])
         self.assertTrue(all(r.get("basis") != "name" for r in rows))
         self.assertTrue(all("model" not in r for r in rows if r.get("ambiguous")))
         self.assertEqual(restore_fc2.reviewed([{"number": 12, "image": "face121.png"}]), {})
@@ -102,8 +106,8 @@ class Fc2Tests(unittest.TestCase):
         catalog = character_definitions.load(paths)
         self.assertEqual([catalog[k]["collection_no"] for k in (5004, 5005, 5006, 791)], [732, 733, 734, 742])
         self.assertFalse(any(r["defects"] for r in audit_characters.catalog(self.db)))
-        self.assertEqual(catalog[1045]["collection_no"], 1101)
-        self.assertEqual(catalog[1207]["collection_no"], 925)
+        self.assertEqual(catalog[1045]["collection_no"], 1097)
+        self.assertEqual(catalog[1207]["collection_no"], 921)
         self.assertEqual(restore_fc2.restore(self.db), [])
 
     def test_portrait_sources_restore_all_forms_without_copying_identity(self):
@@ -185,14 +189,28 @@ class Fc2Tests(unittest.TestCase):
         with closing(sqlite3.connect(self.db)) as db:
             self.assertEqual(list(db.execute("SELECT id,model_id FROM characters ORDER BY id")), identities)
         catalog = {r["collection_no"]: r for r in character_definitions.load(self.db).values()}
+        by_model = {card["model_id"]: card for card in catalog.values()}
+        for source in ("character_icons", "character_screen_matches"):
+            for number, link in audit_characters.read(restore_fc2.ROOT / f"docs/{source}.json").items():
+                card = catalog[int(number)]
+                self.assertEqual(card["model_id"], link["model"], (source, number))
+                if link.get("name"):
+                    self.assertEqual(card["name"], link["name"], (source, number))
         for number, model in ((155, 175), (179, 237), (207, 140), (237, 270), (309, 342), (329, 382),
-                              (342, 249), (379, 366), (382, 369), (425, 469), (904, 5029), (908, 1032),
+                              (342, 249), (379, 366), (382, 369), (425, 469), (824, 5023), (904, 1032),
+                              (917, 1203), (921, 1207), (937, 1175), (1097, 1045), (1098, 1046),
+                              (1121, 1217), (1439, 1627), (1519, 1603), (1824, 2337), (4016, 4710),
                               (813, 5026), (1093, 1263), (1353, 1503), (1535, 1624), (1636, 1754),
                               (1706, 2030), (1712, 2008), (1789, 2296), (1795, 2278), (1813, 2340),
                               (1814, 2341), (1817, 2345), (1819, 2346), (1823, 2330), (1829, 2336),
                               (1835, 892), (1836, 893), (1837, 894), (1838, 895), (1851, 896),
                               (1956, 1338), (2179, 2524), (2251, 2669)):
             self.assertEqual(catalog[number]["model_id"], model)
+        self.assertEqual(catalog[209]["param"]["em_spat"]["em_spatname"], "なし")
+        self.assertEqual((catalog[2303]["model_id"], catalog[2303]["star_level"]), (2327, 7))
+        self.assertEqual(catalog[2303]["name"], "柿崎景家")
+        self.assertEqual(catalog[1806]["name"], "和泉守・柿崎景家")
+        self.assertEqual(catalog[1806]["star_level"], 6)
         self.assertEqual(catalog[1813]["param"]["em_cnat2"]["em_cnatname"], "浅井のクリスマス祭りLV1")
         self.assertEqual(catalog[1814]["param"]["em_cnat2"]["em_cnatname"], "したたかな聖母たちLV1")
         self.assertEqual(catalog[425]["name"], "柳生石舟斎＋")
@@ -212,7 +230,12 @@ class Fc2Tests(unittest.TestCase):
         for row in rows:
             if row.get("ambiguous"):
                 continue
-            card = catalog[row["number"]]
+            if row.get("superseded"):
+                card = by_model[row["model"]]
+                self.assertIsNone(row["number"])
+                self.assertNotEqual(card["collection_no"], row["wikiNumber"])
+            else:
+                card = catalog[row["number"]]
             self.assertTrue(row["name"].strip(), row["number"])
             self.assertEqual(card["name"], row["name"])
             if "model" in row:
@@ -236,7 +259,7 @@ class Fc2Tests(unittest.TestCase):
                     self.assertEqual(param[f"awake_skill_{i}"], int(threshold[:-1]))
                 ordinary += int(i == 0)
                 total += bool(i)
-        self.assertEqual((ordinary, total, unbound), (886, 834, 10))
+        self.assertEqual((ordinary, total, unbound), (886, 841, 11))
 
     def test_multiple_color_flags_do_not_use_the_first_color_as_a_single_flag(self):
         for name, targets in (("嵐聖魔の旗印LV9", "嵐・聖・魔"), ("炎・嵐・魔の旗印LV1", "炎・嵐・魔")):
@@ -250,7 +273,8 @@ class Fc2Tests(unittest.TestCase):
         rows = json.loads(restore_fc2.FC2.read_text(encoding="utf-8"))
         options = {r["number"]: r["nameOptions"] for r in rows if r.get("nameOptions")}
         self.assertEqual(options[116], ["無幻果心居士", "幻聖果心居士"])
-        self.assertEqual(set(options), {116, 576, 594, 654, 678, 682, 897, 1095, 1458, 1615, 1623, 1795, 1796})
+        self.assertEqual(options[312], ["無幻果心居士＋", "幻聖果心居士＋"])
+        self.assertEqual(set(options), {116, 312, 576, 594, 654, 678, 682, 897, 1095, 1458, 1615, 1623, 1795, 1796})
         restore_fc2.restore(self.db, commit=True)
         with closing(sqlite3.connect(self.db)) as db, db:
             names = {no: (name, param) for no, name, param in db.execute("""
@@ -269,10 +293,11 @@ class Fc2Tests(unittest.TestCase):
 
     def test_growth_estimates_are_reproducible_and_never_override_reports(self):
         rows = json.loads(restore_fc2.FC2.read_text(encoding="utf-8"))
-        books = {r["number"]: r for r in rows}
+        # Growth samples refer to the original Wiki tables, even when a screenshot corrected a No.
+        books = {r.get("wikiNumber", r["number"]): r for r in rows}
         models = restore_fc2.reviewed(rows)
         for model, record in character_growth.ESTIMATES.items():
-            row = models.get(int(model), {"maxRecovery": 83})
+            row = models[int(model)]
             samples = [books[n] for n in record["samples"]]
             for low, high, _, _ in character_growth.PAIRS:
                 values = record["values"]
@@ -329,7 +354,7 @@ class Fc2Tests(unittest.TestCase):
         fixtures.insert_wallet(paths, "new", 100000, 0)
         catalog = character_definitions.load(paths)
         routes = character_evolution.routes(catalog)
-        self.assertEqual(len(routes), 229)
+        self.assertEqual(len(routes), 231)
         books = {catalog[k]["collection_no"]: catalog[v]["collection_no"] for k, v in routes.items()}
         for source, target in ((115, 116), (423, 897), (574, 575), (575, 576), (594, 595), (677, 678), (681, 682)):
             self.assertEqual(books[source], target)
