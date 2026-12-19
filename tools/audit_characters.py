@@ -92,6 +92,9 @@ def evidence(root):
             links.append(DESIGN + row["post"])
         number = row.get("guideNo") or row.get("questNo")
         yield "海报" if model in panels else "攻略配对", number, int(model), row, links or ["character_posters.json"]
+        if "alternatePoster" in row:
+            yield "海报异版", None, int(model), {"name": row["name"], "stars": row["alternateStars"]}, [
+                urls[str(row["alternatePoster"])]]
     for model, row in doc("variants").items():
         name = row["name"]
         paired = name[:-1] if name.endswith(("＋", "+")) else name + "＋"

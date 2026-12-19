@@ -396,6 +396,28 @@ it("explains visual name inference without attributing the other form's stats", 
   expect(panel.text()).toContain("楠木正行+");
 });
 
+it("links each poster to its actual event and distinguishes alternate versions", async () => {
+  const panel = mountAttached(CharacterSources, { props: { number: 999, model: 5129, name: "ピョン吉" } });
+  const links = () => panel.findAll("article a").map(a => a.attributes("href"));
+  const base = "https://www.racjin.co.jp/pazani/chara/";
+  expect(links()).toContain(base + "dokonjou_kaeru/do_kaeru_login.jpg");
+  expect(panel.get("article strong").text()).toMatch(/ピョン吉\s+· 4 星/);
+  expect(panel.text()).not.toContain("武者ピョン吉");
+  await panel.setProps({ model: 5091, name: "武者パックマン" });
+  expect(links()).toContain(base + "NAMCO_Wagyan/index.html");
+  expect(links()).toContain(base + "NAMCO_PACKMAN/bannamu01_Pacman_main.jpg");
+  await panel.setProps({ model: 5097, name: "獣音ロウ-TS2S" });
+  expect(panel.get("article strong").text()).toMatch(/獣音ロウ-TS2S\s+· 5 星/);
+  expect(panel.text()).toContain("标为 4 星");
+  expect(links()).toContain(base + "UTAU/UTAU_main2.jpg");
+  expect(links()).toContain(base + "UTAU/gacha_sengoku_UTAU_Sugoroku_main.jpg");
+  await panel.setProps({ model: 5265 });
+  expect(panel.text()).toContain("觉醒 +31 时发光");
+  await panel.setProps({ model: 100111, name: "クロネコ" });
+  expect(panel.text()).toContain("讨伐战首领");
+  expect(panel.text()).not.toContain("0 星");
+});
+
 it("keeps pre-evolution abilities separate from evolved stats and shares the special", async () => {
   const panel = mountAttached(CharacterSources, { props: { number: 0, model: 4793, name: "３年・宮本伊織" } });
   expect(panel.text()).toContain("觉醒能力 · 嵐の召喚");

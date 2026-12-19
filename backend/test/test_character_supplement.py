@@ -77,7 +77,21 @@ class GroupTests(unittest.TestCase):
                     FROM characters c JOIN character_parameters p ON p.id=c.id
                     JOIN specials s ON s.id=p.special_id WHERE c.collection_no=4625""").fetchone()
                 self.assertEqual(tuple(reward), (24, 2781, 3002, 291, "地獄激"))
+                for model, name, stars in (
+                    (632, "日向守・明智光秀", 6), (633, "反逆者・明智光秀", 7),
+                    (776, "駿河守護職・今川義元", 6), (777, "雅王・今川義元", 7),
+                    (1003, "知将・毛利元就", 6), (1004, "謀神・毛利元就", 7),
+                    (5041, "まるかげ", 4), (5084, "獣音ロウ", 4), (5086, "戯歌ラカン", 6),
+                    (5097, "獣音ロウ-TS2S", 5), (5129, "ピョン吉", 4), (5130, "武者ピョン吉", 4),
+                    (5137, "仁の剣虎ホエマル", 6), (5138, "Character 5138", 0),
+                    (5147, "王子ナダル", 6), (100111, "クロネコ", 0),
+                ):
+                    self.assertEqual(catalog[model][1:3], (name, stars))
+                self.assertEqual(catalog[5129][3], 100)
+                self.assertEqual(catalog[5384][4], 0)
+                reviewed = groups.read("docs/character_panels.json")
                 for model, row in data["models"].items():
-                    self.assertEqual(catalog[int(model)][1:3], (row["name"], row.get("stars", 0)))
+                    expected = reviewed.get(model, row)
+                    self.assertEqual(catalog[int(model)][1:3], (expected["name"], expected.get("stars", 0)))
                     if "estimatedCost" in row:
                         self.assertEqual(catalog[int(model)][3], row["estimatedCost"])

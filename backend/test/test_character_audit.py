@@ -51,6 +51,9 @@ class CharacterAuditTests(unittest.TestCase):
                          {180: 160, 1045: 1097, 1207: 921, 1616: 1395, 3489: 2999, 3531: 3042})
         self.assertEqual({model: no for kind, no, model, _, _ in rows if kind == "进化宣传图"},
                          {4607: None, 7092: None})
+        editions = [(no, row["stars"], links[0].split("/")[-1]) for kind, no, model, row, links in rows
+                    if kind in ("海报", "海报异版") and model == 5097]
+        self.assertEqual(editions, [(None, 5, "UTAU_main2.jpg"), (None, 4, "gacha_sengoku_UTAU_Sugoroku_main.jpg")])
         printed = {model: no for kind, no, model, _, _ in rows if kind == "报道编号"}
         self.assertEqual([printed[k] for k in (1, 20, 164, 530, 580, 5004, 5005)], [1, 20, 144, 530, 536, 732, 733])
         self.assertTrue({373, 557, 789, 790, 805}.isdisjoint(printed))
