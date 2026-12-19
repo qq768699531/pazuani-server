@@ -371,3 +371,15 @@ it("explains visual name inference without attributing the other form's stats", 
   expect(panel.text()).toContain("普通版名称推定");
   expect(panel.text()).toContain("楠木正行+");
 });
+
+it("keeps pre-evolution abilities separate from evolved stats and shares the special", async () => {
+  const panel = mountAttached(CharacterSources, { props: { number: 0, model: 4793, name: "３年・宮本伊織" } });
+  expect(panel.text()).toContain("觉醒能力 · 嵐の召喚");
+  expect(panel.text()).not.toContain("1923");
+  expect(panel.text()).toContain("必杀 · 極楽激");
+  await panel.setProps({ model: 4794 });
+  expect(panel.text()).toContain("能力 · 神気血気・嵐 LV2");
+  expect(panel.text()).toContain("满级 HP 1923 · 攻击 2133 · 回复 1043");
+  expect(panel.text()).toContain("必杀 · 極楽激");
+  expect(panel.text()).not.toContain("嵐の召喚");
+});

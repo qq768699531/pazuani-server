@@ -21,6 +21,12 @@ class PuzzleRulesTests(unittest.TestCase):
         self.assertEqual(rules[10]["symbol"], "GOKURAKUGEKI")
         self.assertEqual(rules[10]["name"], "極楽激")
         self.assertEqual(rules[14]["name"], "月煌斬")
+        for geo, old, label in [(18, "クウザンゲキ", "空斬激"), (19, "カイザンゲキ", "海斬激")]:
+            self.assertEqual(rules[geo - 1]["name"], label)
+            param = dict(em_geo=geo, em_spatname=old, em_spatinst=puzzle_rules.special_text(geo)[1])
+            self.assertEqual(puzzle_rules.display_special(param, 1)["em_spatname"], label)
+            param["em_spatinst"] = "custom"
+            self.assertEqual(puzzle_rules.display_special(param, 1)["em_spatname"], old)
         self.assertEqual(len({r["name"] for r in rules}), 20)
         self.assertTrue(all(not r["name"].isascii() for r in rules))
         for geo, rule in enumerate(rules, 1):

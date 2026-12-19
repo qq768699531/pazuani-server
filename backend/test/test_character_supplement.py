@@ -43,6 +43,23 @@ class GroupTests(unittest.TestCase):
                 self.assertEqual(catalog[7161][1], "識者・シャクシャイン")
                 self.assertEqual(catalog[7106][4], 99)
                 self.assertEqual(catalog[5392][3], 45)
+                def panel(model):
+                    return tuple(db.execute("""SELECT c.star_id,p.em_hpmax,p.em_atmax,p.em_remax,
+                        s.name,a.name,b.name FROM characters c JOIN character_parameters p ON c.id=p.id
+                        JOIN specials s ON p.special_id=s.id JOIN skills a ON p.skill_1=a.id
+                        JOIN skills b ON p.skill_2=b.id WHERE c.model_id=?""", (model,)).fetchone())
+                self.assertEqual(panel(4793), (5, 100, 100, 100, "極楽激", "神気血気・嵐", "嵐の召喚"))
+                self.assertEqual(panel(4794)[:6], (6, 1923, 2133, 1043, "極楽激", "神気血気・嵐LV2"))
+                self.assertEqual(panel(5139)[5:], ("螺旋突き", "なみのり"))
+                self.assertEqual(panel(5089)[0], 3)
+                self.assertEqual(tuple(db.execute("""SELECT awake_skill_1,awake_skill_2,awake_skill_3
+                    FROM character_parameters WHERE model_id=5089""").fetchone()), (40, 75, 99))
+                self.assertEqual(panel(5160)[1:4], (3517, 3528, 255))
+                self.assertEqual(panel(5161)[1:4], (4090, 4147, 302))
+                self.assertEqual(panel(5380)[4], "空斬激")
+                self.assertEqual(panel(5379)[4], "海斬激")
+                self.assertEqual(panel(5279)[1:4], (2143, 2059, 267))
+                self.assertEqual(panel(5280)[4], panel(5279)[4])
                 variants = groups.read("docs/character_variants.json")
                 self.assertEqual(len(variants), 168)
                 for target, item in variants.items():

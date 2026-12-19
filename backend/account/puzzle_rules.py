@@ -8,7 +8,7 @@ from database import definition_fields
 # GamePuzzle.CheckSpecialType (base shapes), GameDamageData._specialAttackDamageRate.
 # Each slash starts a new row. Ratings exclude awakening and other battle modifiers.
 # Japanese names 1–15: https://app.famitsu.com/20130214_128894/
-# 16–20 use provisional katakana readings for test compatibility.
+# 18 and 19 appear on Racjin posters 6, 35 and 61. Readings 16, 17 and 20 remain provisional.
 SPECIALS = (
     ("ISSEN", "一閃", "####", 1),
     ("KABUTOWARI", "兜割", "#/#/#/#", 1),
@@ -27,8 +27,8 @@ SPECIALS = (
     ("GEKKOUZAN", "月煌斬", "###/#.#/###", 5),
     ("URYUSEN", "ウリュウセン", "#./##/.#", 1.5),
     ("SARYUSEN", "サリュウセン", ".#/##/#.", 1.5),
-    ("KUUZANGEKI", "クウザンゲキ", ".##/##./.##", 3),
-    ("KAIZANGEKI", "カイザンゲキ", "##./.##/##.", 3),
+    ("KUUZANGEKI", "空斬激", ".##/##./.##", 3),
+    ("KAIZANGEKI", "海斬激", "##./.##/##.", 3),
     ("TENTOTU", "テントツ", "###/###/###", 6),
 )
 ATTRIBUTES = ("炎", "氷", "嵐", "聖", "魔")
@@ -186,6 +186,8 @@ def special_text(geo, attribute=None):
 
 # A character can override the default shape. Preserve manually edited text as a pair.
 _DEFAULT_SPECIALS = {special_text(i) for i in range(1, len(SPECIALS) + 1)}
+# Recognize untouched templates built before the two spellings were verified.
+_DEFAULT_SPECIALS.update({("クウザンゲキ", special_text(18)[1]), ("カイザンゲキ", special_text(19)[1])})
 
 
 def display_special(param, attribute):

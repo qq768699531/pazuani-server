@@ -6,7 +6,7 @@ import notes from "./notes.json";
 import guides from "../../../docs/character_guides.json";
 import artwork from "../../../docs/character_artwork.json";
 import matches from "../../../docs/character_post_matches.json";
-import posters from "../../../docs/character_posters.json";
+import panels from "../../../docs/character_panels.json";
 import posterUrls from "../../../docs/character_poster_urls.json";
 import variants from "../../../docs/character_variants.json";
 import supplement from "../../../docs/character_supplement.json";
@@ -39,11 +39,20 @@ const cards = computed(() => {
       caution: guide.conflict || guide.name !== name ? "同编号资料与当前名称或其他记录有出入，待核。" : "" });
   }
   const extra = supplement.models[model];
-  for (const row of [posters[model], extra]) {
-    if (row?.poster == null) continue;
+  const row = panels[model];
+  if (row) {
+    const layout = {
+      split: row.statsFrom ? "右侧进化后形态，满级数值按版面归属推定。" : "左侧进化前形态，下方列出常时与觉醒能力。",
+      shadow: "进化预告，仅按标有星级的形态读取数值。",
+      stages: "分阶段展示，按每段星标和角色名读取。",
+      card: "独立奖励卡，按本角色的数值栏读取。",
+      list: "名单海报，仅核对名称与星级。",
+      ability: "按角色旁的能力标签读取，未标等级或门槛的保留待核。",
+    };
     result.push({ title: "Racjin · 活动海报", url: posterUrls[row.poster], basis: byModel, row,
-      detail: "按立绘比对，部分属性根据配色推定。",
-      caution: row.parent ? "进化形态按模型 " + row.parent + " 推定，名称与星级待核。" : "" });
+      detail: layout[row.layout],
+      caution: [row.inferredName ? "进化形态名称沿用配对角色，待核。" : "",
+        row.sharedFrom ? "必杀与模型 " + row.sharedFrom + " 共用。" : ""].join(" ") });
   }
   for (const [post, group] of Object.entries(artwork)) {
     for (const [title, candidate] of Object.entries(group)) {
@@ -90,7 +99,13 @@ const cards = computed(() => {
       </strong>
       <div v-if="card.row.maxAttack">满级 HP {{ card.row.maxHp ?? "待核" }} · 攻击 {{ card.row.maxAttack }} · 回复 {{ card.row.maxRecovery }}</div>
       <div v-if="card.row.special">必杀 · {{ card.row.special }}</div>
-      <div v-if="card.row.skills">{{ card.row.skills.filter(Boolean).join(" / ") }}</div>
+      <template v-if="card.row.layout">
+        <div v-if="card.row.skills?.[0]">能力 · {{ card.row.skills[0] }}</div>
+        <div v-if="card.row.otherAbility">能力 · {{ card.row.otherAbility }}</div>
+        <div v-if="card.row.skills?.[1]">觉醒能力 · {{ card.row.skills.slice(1).join(" / ") }}</div>
+        <a v-if="card.row.skillPoster" :href="posterUrls[card.row.skillPoster]" target="_blank" rel="noopener noreferrer">能力出处 ↗</a>
+      </template>
+      <div v-else-if="card.row.skills">{{ card.row.skills.filter(Boolean).join(" / ") }}</div>
       <div v-if="typeof card.row.skill === 'string'">{{ card.row.skill }}</div>
       <div v-if="card.row.slots">加护 {{ card.row.slots }} 孔</div>
       <div class="text-body-secondary mt-1">{{ card.detail }}</div>

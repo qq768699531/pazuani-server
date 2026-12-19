@@ -11,6 +11,7 @@ from database import core, definitions
 from database.paths import DatabasePaths
 import puzzle_rules
 from tools.restore_posters import skill_slots
+from tools.poster_panels import reconcile
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -139,6 +140,8 @@ def import_rows(db, data, quests, guides):
         db.execute("UPDATE character_parameters SET em_name=? WHERE id=?", (name, key))
         changed.add(key)
     skill_slots(db, skills)
+    previous = {**read("docs/character_posters.json"), **data["models"]}
+    changed.update(reconcile(db, read("docs/character_panels.json"), previous, models, blocked, pristine))
     records, indexes = definitions.read_connection(db)
     character_definitions.parse(*records, indexes=indexes)
     return sorted(changed)
@@ -148,9 +151,10 @@ def restore(paths, commit=False):
     if paths.definitions.samefile(definitions.DEFAULT_PATH):
         raise ValueError("cannot edit the bootstrap database")
     with core.connect(paths) as db:
+        before = db.total_changes
         keys = import_rows(db, read("docs/character_supplement.json"),
                            read("frontend/src/characters/quest.json"), read("docs/character_guides.json"))
-        if commit and keys:
+        if commit and (keys or db.total_changes > before):
             with tempfile.NamedTemporaryFile(dir=paths.definitions.parent, prefix="definitions.groups.",
                                              suffix=".bak", delete=False) as backup:
                 print("Backup", backup.name)
