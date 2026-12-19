@@ -43,9 +43,17 @@ const reference = computed(() => references[props.data.model_id]);
   </fieldset>
 
   <aside v-if="reference" class="small rounded bg-body-tertiary p-3" aria-label="报道参考">
-    <a href="https://app.famitsu.com/20130219_131331/" target="_blank" rel="noopener noreferrer">ファミ通App · Ver.2.10</a>
-    <strong class="d-block my-1">No.{{ data.model_id }} {{ reference.name }}</strong>
-    {{ reference.attribute }} · {{ reference.stars }}星 · Cost {{ reference.cost }} · 等级上限 {{ reference.maxLevel }}
+    <a :href="`https://app.famitsu.com/${reference.source}/`" target="_blank" rel="noopener noreferrer">ファミ通App · {{ reference.source.slice(0, 8) }}</a>
+    <a v-if="reference.artSource" :href="`https://app.famitsu.com/${reference.artSource}/`" target="_blank" rel="noopener noreferrer"> · 配图</a>
+    <strong class="d-block my-1">模型 {{ data.model_id }} {{ reference.name }}</strong>
+    {{ reference.attribute }}{{ reference.inferred ? "（按配色推定）" : "" }} · {{ reference.stars ? reference.stars + "星" : "星级未知" }} · Cost {{ reference.cost }} · 等级上限 {{ reference.maxLevel }}
     <div>初始 HP {{ reference.hp }} · 攻击 {{ reference.attack }} · 回复 {{ reference.recovery }}</div>
+    <div v-if="reference.maxHp">满级 HP {{ reference.maxHp }} · 攻击 {{ reference.maxAttack }} · 回复 {{ reference.maxRecovery }}</div>
+    <div>常时 · {{ reference.skill.name }}{{ reference.skill.level ? "LV" + reference.skill.level : "" }} · {{ reference.skill.description }}
+      <span v-if="reference.skill.grade">（{{ reference.skill.grade }}）</span></div>
+    <div>必杀 · {{ reference.special }}（em_geo {{ reference.geo }}）{{ reference.specialText }}</div>
+    <div v-if="reference.power">报道威力 {{ reference.power }}% · 上方倍率按客户端图形计算</div>
+    <div v-if="!reference.maxHp" class="text-warning-emphasis">满级参数未知，库中原值可能低于初始值。</div>
+    <div>觉醒技能与加护孔数待核实</div>
   </aside>
 </template>

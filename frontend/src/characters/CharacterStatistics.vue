@@ -13,7 +13,7 @@ const fields = [
   ["em_rerate", "回复成长率（em_rerate）"], ["em_defrate", "防御率（em_defrate）"],
   ["em_maxlv", "等级上限"],
   ["awake_skill_1", "技能 2 觉醒等级"], ["awake_skill_2", "技能 3 觉醒等级"],
-  ["awake_skill_3", "技能 4 觉醒等级"],
+  ["awake_skill_3", "技能 4 觉醒等级"], ["cost", "编队 Cost（100 表示按星级 × 4）"],
 ];
 const form = reactive({});
 let base, revision;

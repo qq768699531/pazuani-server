@@ -88,6 +88,69 @@ class AdminDatabaseTests(unittest.TestCase):
         self.assertEqual(result[2], before[2])
         self.assertEqual(character_definitions.load(self.path)[1], result[1])
 
+    def test_independent_skill_levels_and_multiple_colors(self):
+        import restore_characters
+        import puzzle_rules
+
+        mixed = {"name": "氷嵐聖の休息", "level": 3, "rates": {"氷": 0.7, "嵐": 0.8, "聖": 0.9}}
+        fields = restore_characters.skill_effect(mixed)
+        self.assertEqual([fields["em_cnat_" + color] for color in restore_characters.COLORS.values()],
+                         [1, 0.7, 0.8, 0.9, 1])
+        mixed["rates"]["嵐"] = None
+        fit = restore_characters.skill_effect(mixed)
+        self.assertEqual((fit["em_cnattypeid"], fit["em_cnat_blue"], fit["em_cnat_green"],
+                          fit["em_cnat_yellow"]), (15, 0.7, 0.85, 0.9))
+        mixed["level"] = None
+        self.assertEqual(restore_characters.skill_effect(mixed)["em_cnattypeid"], 0)
+
+        restore_characters.restore(self.path, commit=True)
+        choices = admin_database.character_detail(self.path, 801)["skill_choices"]
+        ids = {choice["name"]: choice["id"] for choice in choices}
+        change = {"id": 801, **{f"skill_{slot}": ids[f"ウォークプラスLV{level}"]
+                                for slot, level in enumerate((1, 2, 4), 1)}}
+        admin_database.update_characters(self.path, [change])
+        detail = admin_database.character_detail(self.path, 801)
+        catalog, _ = admin_database.update_character_statistics(
+            self.path, 801, {"awake_skill_1": "10", "awake_skill_2": "30", "awake_skill_3": "1000"},
+            detail["statistics_revision"])
+        stock = character_definitions.stock_character(catalog, 801, db=self.path)
+        for level, steps in [(0, [1]), (10, [1, 2]), (30, [1, 4])]:
+            stock["awake_param"]["lv"] = level
+            puzzle_rules.project_skills(stock, catalog[801]["param"])
+            self.assertEqual([skill["em_cnat_ci"] for skill in stock["skill"]], steps)
+
+    def test_research_patch_and_team_cost(self):
+        import restore_characters
+
+        self.assertIn(801, restore_characters.restore(self.path))
+        self.assertEqual(character_definitions.load(self.path)[801]["name"], "Character 801")
+        admin_database.update_characters(self.path, [{"id": 530, "name": "Custom"}])
+        changed = restore_characters.restore(self.path, commit=True)
+        self.assertNotIn(530, changed)
+        self.assertIn(5005, changed)
+        self.assertEqual(restore_characters.restore(self.path, commit=True), [])
+        catalog = character_definitions.load(self.path)
+        self.assertEqual(catalog[530]["name"], "Custom")
+        self.assertEqual(catalog[5005]["name"], "武者ふなっしー")
+        self.assertNotEqual(catalog[733]["name"], "武者ふなっしー")
+        param = catalog[801]["param"]
+        self.assertEqual((param["cost"], param["em_hpmini"], param["em_hpmax"]), (22, 1186, 2193))
+        self.assertEqual(param["em_cnat"]["em_cnatname"], "背水の陣LV3")
+        self.assertEqual(param["em_cnat"]["em_cnattypeid"], 0)
+        self.assertEqual(catalog[803]["param"]["em_cnat"]["em_cnat_purple"], 1.15)
+        self.assertEqual(catalog[805]["param"]["em_cnat"]["em_cnat_red"], 0.85)
+        self.assertEqual(catalog[806]["param"]["em_cnat"]["em_cnat_red"], 0.90)
+        self.assertEqual(catalog[806]["param"]["em_cnat"]["em_cnat_green"], 1)
+        self.assertEqual(catalog[533]["param"]["em_cnat"]["em_cnat_leaderat"], 1.20)
+        self.assertEqual(restore_characters.restore(self.path, rates_only=True), [])
+        self.assertEqual(param["em_spat"]["em_geo"], 13)
+        self.assertIn("聖", param["em_spat"]["em_spatinst"])
+        detail = admin_database.character_detail(self.path, 801)
+        admin_database.update_character_statistics(self.path, 801, {"cost": "17"}, detail["statistics_revision"])
+        updated = character_definitions.load(self.path)[801]
+        self.assertEqual(updated["param"]["cost"], 17)
+        self.assertEqual(updated["awake_param"], catalog[801]["awake_param"])
+
     def test_statistics_edit_conflict_ranges_and_other_fields(self):
         detail = admin_database.character_detail(self.path, 1)
         original = character_definitions.load(self.path)

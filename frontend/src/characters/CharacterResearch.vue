@@ -1,0 +1,74 @@
+<script setup>
+import { computed, ref } from "vue";
+import quest from "./quest.json";
+import notes from "./notes.json";
+
+const query = ref("");
+const sources = {
+  quest: "https://forum.gamer.com.tw/C.php?bsn=23829&snA=221",
+  notes: "https://note.com/4ramak1/n/nafc99a29647f#5a240a29-5c62-4465-a35f-9655828a14d9",
+  necky: "https://app.famitsu.com/20130220_132067/",
+};
+const entries = [
+  ...Object.entries(quest).map(([number, row]) => ({ ...row, number, source: "quest" })),
+  ...notes.map(row => ({ source: "notes", ...row })),
+];
+const normalize = text => text.normalize("NFKC").toLowerCase().replace(/\s/g, "");
+const results = computed(() => entries.filter(row =>
+  normalize([row.number, row.name, describe(row.skill), ...row.awake.map(describe), row.detail].join(" ")).includes(normalize(query.value))));
+const effects = {
+  ウォークプラス: "增加兑换的探索步数",
+  ウォータームーブ: "允许在水面移动",
+  マグマプロテクション: "减免熔岩地形伤害",
+  ポイズンプロテクション: "减免毒地形伤害",
+  エンカウントダウン: "降低遇敌率",
+  エンカウントアップ: "提高遇敌率",
+  エンカウントクローズ: "大幅降低遇敌率",
+  ガーディアンキラー: "提高对活动首领的攻击力",
+  アンロック: "有概率保留对应门的钥匙",
+  ブースト: "增加对应道具获取量",
+  登用の達人: "提高武将掉落率",
+  疾風の羽織: "额外获得骰子",
+};
+function describe(skill) {
+  if (!skill) return "";
+  if (typeof skill === "object") {
+    let label = skill.name + (skill.level == null ? "" : "LV" + skill.level);
+    if (skill.unlock != null) label += "[+" + skill.unlock + "]";
+    if (skill.steps) return label + " · 兑换时增加 " + skill.steps + " 步";
+    if (skill.immune) return label + " · 对应地形伤害无效";
+    if (skill.rates) {
+      const action = skill.name.endsWith("休息") ? "降低出现率" : skill.name.endsWith("召喚") ? "提高出现率" : "提高生命";
+      const sign = skill.name.endsWith("休息") ? -1 : 1;
+      const fit = (100 + sign * 5 * skill.level) / 100;
+      return label + " · " + action + " · " + Object.entries(skill.rates)
+        .map(([attr, rate]) => attr + (rate == null && skill.level >= 1 && skill.level <= 5 ? " 拟合×" + fit : rate == null ? " 待核" : " ×" + rate)).join(" / ");
+    }
+    skill = label;
+  }
+  const effect = effects[skill.split(/LV|・/)[0]];
+  return effect ? skill + " · " + effect : skill;
+}
+</script>
+
+<template>
+  <details class="mt-3">
+    <summary>查阅尚未匹配模型的武将资料（{{ entries.length }} 条）</summary>
+    <p class="form-hint">旧编号与当前模型 ID 无直接对应关系。方括号是觉醒门槛，空缺表示未知。资料仅供核对。</p>
+    <input v-model="query" type="search" class="form-control" aria-label="查询武将资料" placeholder="旧编号、武将名或技能名">
+    <div style="max-height: 22rem; overflow: auto">
+      <p v-if="!results.length" class="my-2">没有匹配资料</p>
+      <article v-for="row in results" :key="row.source + row.name + row.number" class="small border-bottom py-2">
+        <a :href="sources[row.source]" target="_blank" rel="noopener noreferrer">
+          {{ row.number ? 'No.' + row.number : '' }} {{ row.name }} · {{ row.stars }}星
+        </a>
+        <strong v-if="row.slots"> · 加护 {{ row.slots }} 孔</strong>
+        <div v-if="row.skill">常时 · {{ describe(row.skill) }}</div>
+        <template v-for="(skill, i) in row.awake" :key="i">
+          <div v-if="skill">觉醒 {{ i + 1 }} · {{ describe(skill) }}</div>
+        </template>
+        <div v-if="row.detail">{{ row.detail }}</div>
+      </article>
+    </div>
+  </details>
+</template>

@@ -176,7 +176,8 @@ it("groups detail editing into visible tabs and keeps unsaved form and nested ch
   expect(shown(wrapper, "#detail-panel-growth")).toBe(true);
   expect(shown(wrapper, "#detail-panel-special")).toBe(false);
   const growth = wrapper.findAll("#detail-panel-growth input");
-  expect(growth).toHaveLength(14);
+  expect(growth).toHaveLength(15);
+  await growth[14].setValue("21");
   await growth[11].setValue("1");
   await growth[12].setValue("5");
   await growth[13].setValue("10");
@@ -205,7 +206,7 @@ it("groups detail editing into visible tabs and keeps unsaved form and nested ch
     changes: [{id: 1, expected: "r0", name: "Draft", special: {em_spattribute: 7}}],
   });
   expect(writes.find(write => write.path.endsWith("character-statistics")).body).toEqual({
-    id: 1, changes: {em_hpmini: "9", awake_skill_1: "1", awake_skill_2: "5", awake_skill_3: "10"}, expected: "s0",
+    id: 1, changes: {em_hpmini: "9", cost: "21", awake_skill_1: "1", awake_skill_2: "5", awake_skill_3: "10"}, expected: "s0",
   });
   expect(writes.find(write => write.path.endsWith("character-initial-values")).body).toEqual({
     id: 1, changes: {hp_up: "3"}, expected: "i0",
@@ -272,6 +273,15 @@ it("matches Famitsu artwork by model even when collection numbers are compacted"
   const wrapper = mountAttached(CharacterEditor, {props: {id: 530}, global: {provide: {admin}}});
   await flushPromises();
   const reference = wrapper.get("aside");
+  expect(reference.text()).toContain("炎の召喚LV2");
+  expect(reference.text()).toContain("空烈陣");
+  await wrapper.get('input[aria-label="查询武将资料"]').setValue("5382");
+  expect(wrapper.get("details").text()).toContain("マグマプロテクションLV5[+99]");
+  await wrapper.get('input[aria-label="查询武将资料"]').setValue("5918");
+  expect(wrapper.get("details").text()).toContain("氷嵐聖の休息LV1[+0]");
+  expect(wrapper.get("details").text()).toContain("氷 拟合×0.95 / 嵐 拟合×0.95 / 聖 拟合×0.95");
+  await wrapper.get('input[aria-label="查询武将资料"]').setValue("岡崎城主");
+  expect(wrapper.get("details").text()).toContain("加护 2 孔");
   expect(reference.text()).toContain("甲山の猛虎・飯富虎昌");
   expect(reference.text()).toContain("初始 HP 1324 · 攻击 1352 · 回复 95");
   expect(wrapper.get('input[maxlength="100"]').element.value).toBe("Original");

@@ -25,7 +25,7 @@ CHARACTER_PAGE_SIZE = 10
 STAR_PAGE_SIZE = 50
 _RATES = ("em_hprate", "em_atrate", "em_rerate", "em_defrate")
 _STATISTICS = ("em_hpmini", "em_hpmax", "em_atmini", "em_atmax", "em_remini", "em_remax", "em_maxlv",
-               *_RATES, *puzzle_rules.AWAKE_THRESHOLDS)
+               *_RATES, *puzzle_rules.AWAKE_THRESHOLDS, "cost")
 _AWAKE_DEFAULTS = ("hp_up", "atk_up", "rec_up", "lv", "cost")
 _STATEMENTS = {}
 _name = None
@@ -150,6 +150,7 @@ def character_detail(path, character_id):
         if skill["kind"] == "skill":
             raw = skill["param"]["em_cnattypeid"]
             choices.append({"id": identifier, "name": skill["param"]["em_cnatname"],
+                            "description": skill["param"]["em_cnatinst"],
                             "type_index": None if raw in (0, 10000) else raw - 1,
                             "selectable": _available_skill(raw, indexes)})
     return {

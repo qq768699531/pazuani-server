@@ -1,0 +1,234 @@
+"""Apply researched records only to untouched v7 definitions."""
+import argparse
+from contextlib import closing
+import json
+from pathlib import Path
+import sqlite3
+
+import character_definitions
+from database import core, definition_fields, definitions
+from database.paths import DatabasePaths
+import puzzle_rules
+
+ROOT = Path(__file__).resolve().parents[2]
+
+
+COLORS = dict(zip(puzzle_rules.ATTRIBUTES, ("red", "blue", "green", "yellow", "purple")))
+
+
+# Provisional fit requested for missing multipliers only. These are not original rates.
+# The two reported LV3 modifiers are +/-15%. Apply 5 percentage points per level.
+SCALAR_RATES = {
+    "戦術の達人": (4, "leaderat"), "戦略の達人": (5, "leaderdf"),
+    "交渉の達人": (6, "friendat"), "訓練の達人": (8, "dropitem"),
+    "商売の達人": (9, "dropbox"), "密偵の達人": (12, "bossget"),
+    "武者修行": (20, "cf"),
+}
+
+
+def estimated_rate(skill):
+    level = skill.get("level")
+    name = skill["name"]
+    if type(level) is not int or level not in range(1, 6):
+        return None
+    if name not in SCALAR_RATES and not name.endswith(("の休息", "の召喚", "の円陣")):
+        return None
+    direction = -1 if name.endswith("の休息") or name == "戦略の達人" else 1
+    return (100 + direction * 5 * level) / 100
+
+
+def skill_name(skill):
+    level = skill["level"]
+    return skill["name"] if level is None else f'{skill["name"]}LV{level}'
+
+
+def skill_effect(skill):
+    """Encode a single level. A missing coefficient never borrows another level's effect."""
+    effect = dict.fromkeys(definition_fields.SKILL, 0)
+    # Type 0 is unassigned. The text remains readable without triggering a guessed ability.
+    name = skill["name"]
+    estimate = estimated_rate(skill)
+    if name in SCALAR_RATES and estimate is not None:
+        index, field = SCALAR_RATES[name]
+        effect.update(em_cnattypeid=index + 1)
+        effect["em_cnat_" + field] = estimate
+    elif "steps" in skill and name == "ウォークプラス":
+        effect.update(em_cnattypeid=109, em_cnat_ci=skill["steps"])
+    elif skill.get("immune"):
+        effect["em_cnattypeid"] = {"ポイズンプロテクション": 111, "マグマプロテクション": 112}[name]
+    elif skill.get("rates"):
+        rates = {key: estimate if value is None else value for key, value in skill["rates"].items()}
+        if name.endswith(("の休息", "の召喚", "の円陣")) and set(name.split("の")[0]) != rates.keys():
+            raise ValueError("incomplete target attributes")
+        if None in rates.values():
+            return effect
+        if name.endswith("の休息"):
+            index = 14
+        elif name.endswith("の円陣"):
+            index = 30
+        elif name.endswith("の召喚"):
+            index = 3
+        else:
+            index = {"闇の刀": 0, "氷の旗印": 1}.get(name)
+        if index is None:
+            return effect
+        if any(type(value) not in (int, float) or not 0 <= value < float("inf") for value in rates.values()):
+            raise ValueError("invalid attribute multiplier")
+        if not rates.keys() <= COLORS.keys():
+            raise ValueError("unknown target attribute")
+        effect["em_cnattypeid"] = index + 1
+        for attr, field in COLORS.items():
+            effect["em_cnat_" + field] = rates.get(attr, 1.0)
+    return effect
+
+
+def quest_skills(folder):
+    rows = json.loads((folder / "quest.json").read_text(encoding="utf-8"))
+    for row in rows.values():
+        for skill in [row["skill"], *row["awake"]]:
+            if skill and skill["name"].endswith("の休息") and "rates" in skill:
+                targets = "・".join(skill["rates"])
+                yield {**skill, "description": f"{targets}属性のブロックの出現率を下げる。"}
+            elif skill and ("steps" in skill or skill.get("immune")):
+                description = (f'闘志で歩数を補うときに{skill["steps"]}歩追加する。' if "steps" in skill
+                               else puzzle_rules.description(skill_effect(skill)["em_cnattypeid"] - 1))
+                yield {**skill, "description": description}
+
+
+def fill_missing_rates(db, records, entries):
+    """Upgrade only previously imported, inactive rows with unchanged names and descriptions."""
+    effects = {row["id"]: row["param"] for row in records[3]}
+    expected = {skill_name(skill): skill for skill in entries if estimated_rate(skill) is not None}
+    changed = []
+    for record in records[2]:
+        skill = expected.get(record["name"])
+        if record["kind"] != "skill" or not skill or any(effects[record["effect_id"]].values()):
+            continue
+        if record["description"] != skill_text(skill):
+            continue
+        values = skill_effect(skill)
+        if not values["em_cnattypeid"]:
+            continue
+        fields = definition_fields.SKILL
+        columns = ", ".join(field + "=?" for field in fields)
+        db.execute(f"UPDATE skill_effects SET {columns} WHERE id=?",
+                   (*definition_fields.values(fields, values), record["effect_id"]))
+        changed.append(record["name"])
+    return changed
+
+
+def skill_text(skill):
+    return skill["description"] + (f'（{skill["grade"]}）' if "grade" in skill else "")
+
+
+def add_skills(db, records, entries):
+    next_id = 1 + max(item["id"] for group in records[2:4] for item in group)
+    effects = {entry["id"]: entry["param"] for entry in records[3]}
+    existing = {entry["name"]: entry for entry in records[2] if entry["kind"] == "skill"}
+    assigned = {}
+    for skill in entries:
+        name = skill_name(skill)
+        text = skill_text(skill)
+        effect = skill_effect(skill)
+        if name in existing:
+            record = existing[name]
+            if (record["description"], effects[record["effect_id"]]) != (text, effect):
+                raise ValueError(f"conflicting level definition: {name}")
+        else:
+            record = dict(id=next_id, effect_id=next_id, name=name, description=text)
+            definitions.insert_skill_with_effect(db, record, dict(id=next_id, param=effect))
+            existing[name] = record
+            effects[next_id] = effect
+            next_id += 1
+        assigned[name] = record["id"]
+    return assigned
+
+
+def restore(paths, *, commit=False, rates_only=False):
+    source = ROOT / "frontend/src/characters/famitsu.json"
+    rows = json.loads(source.read_text(encoding="utf-8"))
+    if paths.definitions.samefile(definitions.DEFAULT_PATH):
+        raise ValueError("cannot change the bootstrap database")
+    changed = []
+    with core.connect(paths) as db:
+        db.execute("ATTACH DATABASE ? AS seed", (definitions.DEFAULT_PATH.as_uri() + "?mode=ro",))
+        db.execute("BEGIN IMMEDIATE")
+        # Compare both tables to the shipped seed so edits, copies and reruns are skipped.
+        candidates = dict(db.execute("""
+            SELECT c.model_id, c.id FROM
+              (SELECT * FROM characters INTERSECT SELECT * FROM seed.characters) c
+              JOIN (SELECT * FROM character_parameters INTERSECT SELECT * FROM seed.character_parameters) p
+                ON p.id=c.id
+            WHERE NOT EXISTS (SELECT 1 FROM character_instances WHERE char_id=c.id)
+              AND NOT EXISTS (SELECT 1 FROM stored_characters WHERE char_id=c.id)
+              AND NOT EXISTS (SELECT 1 FROM character_special_overrides WHERE id=c.id)
+        """))
+        records, _ = definitions.read_connection(db)
+        if rates_only:
+            entries = [row["skill"] for row in rows.values()] + list(quest_skills(source.parent))
+            changed = fill_missing_rates(db, records, entries)
+            updated, indexes = definitions.read_connection(db)
+            character_definitions.parse(*updated, indexes=indexes)
+            if commit:
+                db.commit()
+            return changed
+        pending = [row["skill"] for key, row in rows.items() if int(key) in candidates]
+        if not pending:
+            db.rollback()
+            return []
+        empty = dict(name="", level=None, description="")
+        skills = add_skills(db, records, [*pending, *quest_skills(source.parent), empty])
+        for key, row in rows.items():
+            model = int(key)
+            if model not in candidates:
+                continue
+            identifier = candidates[model]
+            attribute = puzzle_rules.ATTRIBUTES.index(row["attribute"].replace("火", "炎"))
+            geo = row["geo"]
+            if puzzle_rules.special_text(geo, attribute) != (row["special"], row["specialText"]):
+                raise ValueError(f"special mismatch for {model}")
+            special = db.execute("""
+                SELECT s.id FROM specials s JOIN special_effects e ON e.id=s.effect_id
+                WHERE e.em_geo=? AND s.name=? AND s.description=? ORDER BY s.id LIMIT 1
+            """, (geo, *puzzle_rules.special_text(geo))).fetchone()
+            if not special:
+                raise ValueError(f"missing default special for {model}")
+            name = skill_name(row["skill"])
+            db.execute("UPDATE characters SET name=?, star_id=coalesce(?,star_id) WHERE id=?",
+                       (row["name"], row["stars"], identifier))
+            db.execute("""
+                UPDATE character_parameters SET em_name=?, star_id=coalesce(?,star_id),
+                    em_attribute=?, cost=?, em_maxlv=?, em_hpmini=?, em_hpnow=?, em_atmini=?, em_remini=?,
+                    em_hpmax=coalesce(?,em_hpmax), em_atmax=coalesce(?,em_atmax), em_remax=coalesce(?,em_remax),
+                    skill_1=?, skill_2=?, skill_3=?, skill_4=?, special_id=? WHERE id=?
+            """, (row["name"], row["stars"], attribute, row["cost"], row["maxLevel"],
+                  row["hp"], row["hp"], row["attack"], row["recovery"],
+                  row.get("maxHp"), row.get("maxAttack"),
+                  row.get("maxRecovery"), skills[name], skills[""], skills[""], skills[""], special[0], identifier))
+            changed.append(model)
+        updated, indexes = definitions.read_connection(db)
+        character_definitions.parse(*updated, indexes=indexes)
+        if commit:
+            db.commit()
+        else:
+            db.rollback()
+    return changed
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--apply", action="store_true")
+    parser.add_argument("--rates-only", action="store_true", help="fill inactive researched multipliers")
+    parser.add_argument("--runtime", type=Path, default=ROOT / "runtime")
+    args = parser.parse_args()
+    paths = DatabasePaths(args.runtime / "users.sqlite", args.runtime / "definitions.sqlite")
+    if args.apply:
+        import tempfile
+        with tempfile.NamedTemporaryFile(dir=args.runtime, suffix=".bak", prefix="definitions.research.",
+                                         delete=False) as backup:
+            print("Backup", backup.name)
+        with closing(sqlite3.connect(paths.definitions.as_uri() + "?mode=ro", uri=True)) as db:
+            with closing(sqlite3.connect(backup.name)) as output:
+                db.backup(output)
+    models = restore(paths, commit=args.apply, rates_only=args.rates_only)
+    print("Applied" if args.apply else "Preview", len(models), models)
