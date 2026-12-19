@@ -1,6 +1,6 @@
 <script setup>
 import { api } from "./api.js";
-import { computed, inject, onMounted, reactive, ref, watch } from "vue";
+import { computed, inject, onMounted, reactive, ref } from "vue";
 import { AutosaveQueue } from "../autosave.js";
 import { unsigned } from "../context.js";
 import CharacterEditor from "./CharacterEditor.vue";
@@ -8,7 +8,6 @@ import CharacterCard from "./CharacterCard.vue";
 import AttributeIcon from "./AttributeIcon.vue";
 import { ATTRIBUTES, attributeName } from "./attributes.js";
 
-const props = defineProps({ definitionVersion: { type: Number, default: 0 } });
 const DEFAULT_PAGE_SIZE = 10;
 const admin = inject("admin"), page = ref(1), search = ref(""), activeSearch = ref("");
 const list = ref({characters: [], total: 0, page_size: DEFAULT_PAGE_SIZE});
@@ -138,10 +137,6 @@ function retryList() {
 function openCharacter(characterId) {
   return admin.navigate(() => { id.value = characterId; });
 }
-watch(() => props.definitionVersion, () => {
-  if (id.value !== null && !admin.queue.entries.has(`character:${id.value}`)
-      && !admin.queue.entries.has(`character-statistics:${id.value}`)) editorVersion.value++;
-});
 onMounted(() => { loadList().catch(error => { admin.status.value = error.message; }); });
 function selection(character, checked) {
   if (checked) selected.set(character.id, character.revision); else selected.delete(character.id);

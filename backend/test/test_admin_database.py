@@ -280,56 +280,29 @@ class AdminDatabaseTests(unittest.TestCase):
         admin_database.delete_character(self.path, 99998, copied["copy_revision"])
         self.assertNotIn(99998, character_definitions.load(self.path))
 
-    def test_star_deletion_requires_current_unreferenced_definition(self):
-        gacha.initialize(self.path)
-        admin_database.update_star(self.path, 99999, 3, None)
-        with self.assertRaisesRegex(ValueError, "changed"):
-            admin_database.delete_star(self.path, 99999, 4)
-        detail = admin_database.character_detail(self.path, 1)
-        with self.assertRaisesRegex(ValueError, "referenced"):
-            admin_database.delete_star(self.path, detail["star_id"], detail["star_level"])
-        database.player.create_save(self.path, "player", 1)
-        catalog = character_definitions.load(self.path)
-        character_inventory.initialize_starter_inventory(
-            self.path, "player", character_definitions.stock_character(catalog, 1))
-        with self.assertRaisesRegex(ValueError, "player data"):
-            admin_database.delete_star(self.path, 99999, 3)
-        database.player.delete_save(self.path, "player")
-        admin_database.delete_star(self.path, 99999, 3)
-        self.assertNotIn(99999, {row["star_id"] for row in admin_database.stars(self.path)})
+    def test_fixed_star_choices_round_trip_without_changing_the_star_table(self):
+        def stored():
+            with database.core.connect(self.path) as db:
+                return db.execute("SELECT * FROM stars ORDER BY star_id").fetchall()
 
-    def test_star_listing_search_detail_and_pagination(self):
-        initial = admin_database.stars(self.path)
-        for index in range(55):
-            admin_database.update_star(self.path, 100000 + index, 200000 + index, None)
-        first = admin_database.list_stars(self.path, "", 1)
-        self.assertEqual(first["page_size"], 50)
-        self.assertEqual(first["total"], len(initial) + 55)
-        self.assertEqual(len(first["stars"]), 50)
-        self.assertEqual(first["stars"], sorted(first["stars"], key=lambda row: row["star_id"]))
-        second = admin_database.list_stars(self.path, "", 2)
-        self.assertEqual(len(second["stars"]), first["total"] - 50)
-        self.assertEqual(
-            [row["star_id"] for row in first["stars"] + second["stars"]],
-            sorted([row["star_id"] for row in initial] + [100000 + index for index in range(55)]))
-        self.assertEqual(admin_database.list_stars(self.path, "100042", 1)["stars"],
-                         [{"star_id": 100042, "star_level": 200042}])
-        self.assertEqual(admin_database.list_stars(self.path, "200042", 1)["stars"],
-                         [{"star_id": 100042, "star_level": 200042}])
-        self.assertEqual(admin_database.list_stars(self.path, "999999", 1)["total"], 0)
-        self.assertEqual(admin_database.star_definition(self.path, 100042),
-                         {"star_id": 100042, "star_level": 200042})
-        with self.assertRaises(LookupError):
-            admin_database.star_definition(self.path, 999999)
-        for invalid in (-1, 2 ** 31, "100042", True):
-            with self.subTest(invalid=invalid), self.assertRaises(ValueError):
-                admin_database.star_definition(self.path, invalid)
-        with self.assertRaises(ValueError):
-            admin_database.list_stars(self.path, "", 0)
-        with self.assertRaises(ValueError):
-            admin_database.list_stars(self.path, "", True)
-        with self.assertRaises(ValueError):
-            admin_database.list_stars(self.path, "x" * 101, 1)
+        before = stored()
+        choices = admin_database.character_detail(self.path, 1)["stars"]
+        self.assertEqual(choices, [{"star_id": key, "star_level": level}
+                                   for level, key in enumerate((0, 2, 3, 4, 5, 6, 7), 1)])
+        for key in (2, 3, 7, 0):
+            detail = admin_database.character_detail(self.path, 1)
+            admin_database.update_characters(self.path, [
+                {"id": 1, "star_id": key, "expected": detail["revision"]}])
+            row = character_definitions.load(self.path)[1]
+            self.assertEqual(row["param"]["rarity_id"], key)
+            self.assertEqual(row["star_level"], key or 1)
+            listed = admin_database.list_characters(self.path, "1", 1)["characters"]
+            self.assertEqual(next(c for c in listed if c["id"] == 1)["star_level"], key or 1)
+        for key in (1, 8, -1, True):
+            with self.assertRaises(ValueError):
+                admin_database.update_characters(self.path, [
+                    {"id": 1, "star_id": key, "expected": admin_database.character_detail(self.path, 1)["revision"]}])
+        self.assertEqual(stored(), before)
 
     def test_invalid_batch_rolls_back_every_character(self):
         before = character_definitions.load(self.path)

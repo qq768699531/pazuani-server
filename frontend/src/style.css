@@ -97,8 +97,6 @@ summary { cursor: pointer; font-weight: 500; overflow-wrap: anywhere; }
 .special-choice span { font-size: .8rem; white-space: nowrap; }
 .special-choice img { flex-shrink: 0; }
 .special-choice .preview-fallback { font-size: .7rem; }
-.star-list { margin-bottom: .75rem; }
-.star-list li button { flex: 0 0 auto; text-align: center !important; }
 .danger-zone { border-color: rgba(var(--bs-danger-rgb), .4); background: rgba(var(--bs-danger-rgb), .04); }
 .resource-choices { display: flex; flex-wrap: wrap; gap: .35rem; }
 #status:empty { display: none; }
@@ -115,17 +113,15 @@ summary { cursor: pointer; font-weight: 500; overflow-wrap: anywhere; }
   main > fieldset.card { margin: 0; display: grid; grid-template-columns: minmax(0, 1fr); align-content: start; justify-items: start; }
   main > fieldset.card > label { width: 100%; }
   main > fieldset.card canvas { max-height: 34vh; object-fit: contain; }
-  .list-panel > ul, .character-list, .star-definitions {
+  .list-panel > ul, .character-list {
     overflow: auto; min-height: 6rem; padding: .25rem; margin-bottom: 0;
   }
   .list-panel > ul:empty { display: none; }
   #list-panel-list { min-height: 20rem; }
-  .star-definitions, .skill-records {
+  .skill-records {
     display: grid; grid-template-columns: repeat(auto-fit, minmax(26rem, 1fr)); gap: 1rem;
   }
-  .star-definition h3, .skill-records h3 { margin-top: 0; }
-  .star-create fieldset { margin: 0 0 .5rem; display: flex; align-items: baseline; gap: 1rem; }
-  .star-create .row { flex: 1; }
+  .skill-records h3 { margin-top: 0; }
   .skill-workspace {
     display: grid; grid-template-columns: minmax(0, 3fr) minmax(18rem, 1fr);
     grid-template-rows: auto auto auto auto minmax(12rem, 1fr); column-gap: 1rem;

@@ -115,7 +115,7 @@ def list_characters(path, search, page):
             if override:
                 parameter["special_override"] = override
             character = {"id": row[0], "name": row[1], "star_id": row[2],
-                         "star_level": row[3], "attribute": param["em_attribute"],
+                         "star_level": definition_database.STAR_LEVELS.get(row[2], row[3]), "attribute": param["em_attribute"],
                          "collection_no": row[14], "collection_visible": bool(row[15])}
             character["revision"] = _revision(character, parameter, {
                 "collection_no": row[14], "visible": bool(row[15])}, _grace_max(db, row[0]))
@@ -157,7 +157,7 @@ def character_detail(path, character_id):
         "grace_max": grace_max,
         "star_id": row["star_id"], "star_level": row["star_level"],
         "collection_no": row["collection_no"], "collection_visible": row["collection_visible"],
-        "stars": records[4],
+        "stars": stars(),
         "attribute": row["param"]["em_attribute"], "skill_ids": parameter["skill_ids"],
         "skill_choices": choices, "skill_types": indexes["skill"],
         "special_types": indexes["special"], "special": row["param"]["em_spat"],
@@ -417,7 +417,7 @@ def update_characters(path, changes):
                     parameter["param"]["em_attribute"] = attribute
                 if "star_id" in change:
                     star_id = change["star_id"]
-                    if type(star_id) is not int or star_id not in {star["star_id"] for star in records[4]}:
+                    if type(star_id) is not int or star_id not in definition_database.STAR_LEVELS:
                         raise ValueError("star definition is not defined")
                     row["star_id"] = star_id
                     parameter["param"]["rarity_id"] = star_id
@@ -561,80 +561,27 @@ def update_player(path, user_id, changes):
                         raise LookupError("player item not found")
 
 
-def stars(path):
-    with database.core.connect(path) as db:
-        return [{"star_id": row[0], "star_level": row[1]}
-                for row in db.execute(_STATEMENTS["list_stars"])]
+def stars():
+    return [{"star_id": key, "star_level": level}
+            for key, level in definition_database.STAR_LEVELS.items()]
 
 
-def list_stars(path, search, page):
+def list_stars(search, page):
     if (not isinstance(search, str) or len(search) > 100
             or type(page) is not int or not 1 <= page <= 2 ** 31):
         raise ValueError("invalid search or page")
-    with database.core.connect(path) as db:
-        db.execute(_STATEMENTS["begin_read"])
-        total = db.execute(_STATEMENTS["count_star_definitions"], (search, search, search)).fetchone()[0]
-        rows = db.execute(_STATEMENTS["list_star_definitions"],
-                          (search, search, search, STAR_PAGE_SIZE, (page - 1) * STAR_PAGE_SIZE))
-        return {"total": total, "page": page, "page_size": STAR_PAGE_SIZE,
-                "stars": [{"star_id": row[0], "star_level": row[1]} for row in rows]}
+    rows = [row for row in stars() if not search or search in (str(row["star_id"]), str(row["star_level"]))]
+    start = (page - 1) * STAR_PAGE_SIZE
+    return {"total": len(rows), "page": page, "page_size": STAR_PAGE_SIZE,
+            "stars": rows[start:start + STAR_PAGE_SIZE]}
 
 
-def star_definition(path, star_id):
+def star_definition(star_id):
     if type(star_id) is not int or not 0 <= star_id < 2 ** 31:
         raise ValueError("invalid star id")
-    with database.core.connect(path) as db:
-        db.execute(_STATEMENTS["begin_read"])
-        row = db.execute(_STATEMENTS["select_star_definition"], (star_id,)).fetchone()
-    if row is None:
+    if star_id not in definition_database.STAR_LEVELS:
         raise LookupError("star definition not found")
-    return {"star_id": row[0], "star_level": row[1]}
-
-
-def update_star(path, star_id, star_level, expected):
-    if (type(star_id) is not int or not 0 <= star_id < 2 ** 31
-            or type(star_level) is not int or not 1 <= star_level < 2 ** 31
-            or (expected is not None and (type(expected) is not int or not 1 <= expected < 2 ** 31))):
-        raise ValueError("invalid star id or level")
-    with database.core.connect(path) as db:
-        db.execute(_STATEMENTS["begin_write"])
-        with db:
-            previous = db.execute(_STATEMENTS["select_star"], (star_id,)).fetchone()
-            if (None if previous is None else previous[0]) != expected:
-                raise ValueError("star definition changed since it was loaded")
-            records, indexes = definition_database.read_connection(db)
-            for star in records[4]:
-                if star["star_id"] == star_id:
-                    star["star_level"] = star_level
-                    break
-            else:
-                records[4].append({"star_id": star_id, "star_level": star_level})
-            catalog = character_definitions.parse(*records, indexes=indexes)
-            db.execute(_STATEMENTS["update_star"], (star_id, star_level))
-            return catalog
-
-
-def delete_star(path, star_id, expected):
-    if (type(star_id) is not int or not 0 <= star_id < 2 ** 31
-            or type(expected) is not int or not 1 <= expected < 2 ** 31):
-        raise ValueError("invalid star definition")
-    with database.core.connect(path) as db:
-        db.execute(_STATEMENTS["begin_write"])
-        with db:
-            previous = db.execute(_STATEMENTS["select_star"], (star_id,)).fetchone()
-            if previous is None:
-                raise LookupError("star definition not found")
-            if previous[0] != expected:
-                raise ValueError("star definition changed since it was loaded")
-            if db.execute(_STATEMENTS["star_definition_references"], (star_id, star_id)).fetchone()[0]:
-                raise ValueError("star definition is referenced by a character or story character")
-            if db.execute(_STATEMENTS["any_player_character_history"]).fetchone()[0]:
-                raise ValueError("star deletion is unavailable while player data or draw history exists")
-            records, indexes = definition_database.read_connection(db)
-            records[4][:] = [row for row in records[4] if row["star_id"] != star_id]
-            catalog = character_definitions.parse(*records, indexes=indexes)
-            db.execute(_STATEMENTS["delete_star"], (star_id,))
-            return catalog
+    return {"star_id": star_id, "star_level": definition_database.STAR_LEVELS[star_id]}
 
 
 def _skill_revision(row, effects):

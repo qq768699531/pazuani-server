@@ -11,7 +11,7 @@ SELECT c.id, c.name, c.star_id, s.star_level, p.em_attribute,
        p.special_id, p.skill_1, p.skill_2, p.skill_3, p.skill_4,
        o.geo, o.attribute, o.icon_id, o.effect_id, c.collection_no, c.collection_visible
 FROM characters c JOIN character_parameters p ON p.id = c.id
-JOIN stars s ON s.star_id = c.star_id
+LEFT JOIN stars s ON s.star_id = c.star_id
 LEFT JOIN character_special_overrides o ON o.id = c.id
 WHERE (? = '' OR instr(lower(c.name), lower(?)) > 0 OR CAST(c.id AS TEXT) = ?)
 ORDER BY c.id LIMIT ? OFFSET ?
@@ -101,27 +101,6 @@ SELECT num FROM player_items WHERE user_id = ? AND item_id = ?
 SELECT m.uid, m.subject, m.received_at, m.opened, r.money, r.anitama, r.claimed, m.body, m.is_html
 FROM player_mail m LEFT JOIN mail_rewards r ON r.user_id = m.user_id AND r.uid = m.uid
 WHERE m.user_id = ? ORDER BY m.received_at DESC, m.uid DESC LIMIT 100
--- name: update_star
-INSERT INTO stars (star_id, star_level) VALUES (?, ?)
-ON CONFLICT(star_id) DO UPDATE SET star_level = excluded.star_level
--- name: list_stars
-SELECT star_id, star_level FROM stars ORDER BY star_id
--- name: list_star_definitions
-SELECT star_id, star_level FROM stars
-WHERE (? = '' OR CAST(star_id AS TEXT) = ? OR CAST(star_level AS TEXT) = ?)
-ORDER BY star_id LIMIT ? OFFSET ?
--- name: count_star_definitions
-SELECT count(*) FROM stars
-WHERE (? = '' OR CAST(star_id AS TEXT) = ? OR CAST(star_level AS TEXT) = ?)
--- name: select_star_definition
-SELECT star_id, star_level FROM stars WHERE star_id = ?
--- name: select_star
-SELECT star_level FROM stars WHERE star_id = ?
--- name: star_definition_references
-SELECT EXISTS(SELECT 1 FROM characters WHERE star_id = ?)
-    OR EXISTS(SELECT 1 FROM story_characters WHERE star_id = ?)
--- name: delete_star
-DELETE FROM stars WHERE star_id = ?
 -- name: update_skill_text
 UPDATE skills SET name = ?, description = ? WHERE id = ?
 -- name: update_special_text

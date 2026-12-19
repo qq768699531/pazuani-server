@@ -199,7 +199,7 @@ class AdminHandler:
                     catalog = gacha.draw_catalog(self.server)
                     result = database.gacha.friend_pools(self.server.db)
                     result["characters"] = [
-                        {"id": key, "name": catalog[key]["param"]["em_name"], "star": catalog[key]["star_id"]}
+                        {"id": key, "name": catalog[key]["param"]["em_name"], "star": catalog[key]["star_level"]}
                         for key in sorted(gacha.pool_ids(catalog))]
                 self.respond(200, result)
                 return
@@ -233,14 +233,14 @@ class AdminHandler:
                 return
             if parsed.path == "/admin/api/stars":
                 if not parsed.query:
-                    self.respond(200, {"stars": admin_database.stars(self.server.db)})
+                    self.respond(200, {"stars": admin_database.stars()})
                     return
                 query = parse_qs(parsed.query, keep_blank_values=True, strict_parsing=True)
                 if (set(query) - {"search", "page"} or any(len(values) != 1 for values in query.values())
                         or not re.fullmatch(r"[0-9]{1,10}", query.get("page", ["1"])[0])):
                     raise ValueError("invalid query")
                 self.respond(200, admin_database.list_stars(
-                    self.server.db, query.get("search", [""])[0], int(query.get("page", ["1"])[0])))
+                    query.get("search", [""])[0], int(query.get("page", ["1"])[0])))
                 return
             match = _ATTRIBUTE_ICON.fullmatch(parsed.path)
             if match:
@@ -272,7 +272,7 @@ class AdminHandler:
                 return
             match = _STAR_DETAIL.fullmatch(parsed.path)
             if match:
-                self.respond(200, admin_database.star_definition(self.server.db, int(match[1])))
+                self.respond(200, admin_database.star_definition(int(match[1])))
                 return
             match = _DETAIL.fullmatch(parsed.path)
             if match:
@@ -306,12 +306,12 @@ class AdminHandler:
             editing = self.path == "/admin/api/bundle-editor"
             if not editing and self.path not in {"/admin/api/characters", "/admin/api/player",
                                  "/admin/api/items", "/admin/api/friends",
-                                 "/admin/api/stars", "/admin/api/skills", "/admin/api/mail",
+                                 "/admin/api/skills", "/admin/api/mail",
                                  "/admin/api/mail-draft", "/admin/api/player-section",
                                  "/admin/api/mail-edit", "/admin/api/gacha-config", "/admin/api/gacha-pools",
                                  "/admin/api/player-instances", "/admin/api/player-instance",
                                  "/admin/api/player-formation", "/admin/api/player-tutorial",
-                                 "/admin/api/character-statistics", "/admin/api/character-initial-values", "/admin/api/star-delete",
+                                 "/admin/api/character-statistics", "/admin/api/character-initial-values",
                                  "/admin/api/skill-copy", "/admin/api/skill-delete", "/admin/api/skill-effect",
                                  "/admin/api/character-copy", "/admin/api/character-delete"}:
                 raise LookupError("administration route not found")
@@ -399,16 +399,6 @@ class AdminHandler:
             elif self.path == "/admin/api/player-tutorial" and set(payload) == {"user_id", "changes", "expected", "confirmed_complete"}:
                 result = tutorial_database.update_tutorial(
                     self.server.db, payload["user_id"], payload["changes"], payload["expected"], payload["confirmed_complete"])
-            elif self.path == "/admin/api/stars" and set(payload) == {"star_id", "star_level", "expected"}:
-                with self.server.admin_lock:
-                    self.server.character_catalog = admin_database.update_star(
-                        self.server.db, payload["star_id"], payload["star_level"], payload["expected"])
-                result = {"updated": 1}
-            elif self.path == "/admin/api/star-delete" and set(payload) == {"star_id", "expected"}:
-                with self.server.admin_lock:
-                    self.server.character_catalog = admin_database.delete_star(
-                        self.server.db, payload["star_id"], payload["expected"])
-                result = {"deleted": 1}
             elif self.path == "/admin/api/skills" and set(payload) == {"id", "kind", "name", "description", "expected"}:
                 with self.server.admin_lock:
                     catalog, revision = admin_database.update_skill_text(

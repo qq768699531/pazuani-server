@@ -16,6 +16,9 @@ DEFAULT_PATH = Path(__file__).with_name("definition_bootstrap_v7.sqlite")
 APPLICATION_ID = 1348092994
 SCHEMA_VERSION = 7
 
+# 测试兼容映射。v7 的一星 ID 为 0，二星和三星仅在读取时补齐。
+STAR_LEVELS = {0: 1, 2: 2, 3: 3, 4: 4, 5: 5, 6: 6, 7: 7}
+
 
 def _statements():
     statements, name, lines = {}, None, []
@@ -167,8 +170,10 @@ def read_connection(db):
                 ("em_geo", "em_spattribute", "em_spaticonid", "em_spateffectid"), row[1:])
             if value is not None}
     skills, effects, indexes = _read_libraries(db)
-    stars = [{"star_id": row[0], "star_level": row[1]}
-             for row in db.execute(_SQL["select_stars"])]
+    # Keep legacy IDs readable for characters assigned before the editor was retired.
+    levels = dict(db.execute(_SQL["select_stars"]))
+    levels.update(STAR_LEVELS)
+    stars = [{"star_id": key, "star_level": level} for key, level in sorted(levels.items())]
     return (characters, parameters, skills, effects, stars, collections), indexes
 
 
