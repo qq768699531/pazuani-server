@@ -61,6 +61,32 @@ class SynthesisTests(unittest.TestCase):
             transaction.commit()
         self.catalog[1]["param"]["rarity_id"] = star_id
 
+    def test_awakening_refreshes_battle_list_and_party_rates_for_selected_serial(self):
+        from database import activities
+        import puzzle_rules
+        detail = admin.character_detail(self.path, 1)
+        revision = detail["statistics_revision"]
+        with self.assertRaises(ValueError):
+            admin.update_character_statistics(self.path, 1, {"awake_skill_1": "3"}, revision)
+        catalog, _ = admin.update_character_statistics(
+            self.path, 1, dict(awake_skill_1="1", awake_skill_2="2", awake_skill_3="3"), revision)
+        self.assertEqual(character_definitions.load(self.path)[1], catalog[1])
+        param = catalog[1]["param"]
+        param["em_cnat2"].update(em_cnattypeid=21, em_cnat_cf=1.5)
+        result = character_synthesis.synthesize(
+            self.path, "one", (1, 0), [(1, 1)], "awake", catalog=catalog)
+        expected = [param["em_cnat"], param["em_cnat2"]]
+        self.assertEqual(result["new_param"]["skill"], expected)
+        units = character_inventory.stock(self.path, "one", catalog)["stock_array"]
+        self.assertEqual({u["serial_no"]: u["skill"] for u in units}, {0: expected, 2: expected[:1]})
+        for serial, rates in ((2, {}), (0, {"xp": 15000})):
+            with database.character.character_inventory_transaction(self.path, write=True) as tx:
+                tx.replace_formation("one", 0, [{"id": 1, "sn": serial}])
+                tx.select_formation("one", 0)
+                tx.commit()
+            with activities.transaction(self.path) as tx:
+                self.assertEqual(puzzle_rules.reward_rates(tx, "one", catalog), rates)
+
     def test_synthesis_returns_current_team_cost_without_changing_awakening_fee(self):
         self.catalog[1]["param"]["cost"] = 17
         result = character_synthesis.synthesize(

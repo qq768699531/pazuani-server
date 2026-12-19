@@ -1,4 +1,6 @@
+from pathlib import Path
 import tempfile
+import skill_simulation
 import unittest
 from unittest.mock import Mock
 
@@ -46,9 +48,53 @@ class PuzzleRulesTests(unittest.TestCase):
             self.assertIn("TENTOTU", param["em_spat"]["em_spatname"])
             self.assertEqual(stock["param"], before[1]["param"])
 
+    def test_every_type_and_stage_reaches_battle_without_losing_parameters(self):
+        for index in range(127):
+            skill = puzzle_rules.skill_preset(index)
+            param = dict(em_cnat=skill, awake_skill_1=2, awake_skill_2=5, awake_skill_3=7)
+            for slot in range(2, 5):
+                param[f"em_cnat{slot}"] = dict(skill, em_cnat_ci=slot + 100)
+            for level, slot in ((0, 0), (1, 0), (2, 2), (4, 2), (5, 3), (6, 3), (7, 4), (99, 4)):
+                unit = dict(param={}, awake_param={"lv": level})
+                puzzle_rules.project_skills(unit, param)
+                expected = [skill] + ([param[f"em_cnat{slot}"]] if slot else [])
+                self.assertEqual(unit["skill"], expected)
+                self.assertIsNot(unit["skill"][0], unit["param"]["em_cnat"])
+        for index in (73, 74, 106, 107):
+            values = puzzle_rules.skill_preset(index)
+            key = "em_cnat_countup" if index < 100 else "em_cnat_dropbox"
+            self.assertGreater(values[key], values["em_cnat_ci"])
+
+    def test_inactive_slots_do_not_shift_awakened_skill_or_stack_lower_stages(self):
+        empty = dict(em_cnattypeid=10000)
+        skill = puzzle_rules.skill_preset(20)
+        param = dict(em_cnat=empty, em_cnat2=skill, em_cnat3=empty, awake_skill_1=1, awake_skill_2=2)
+        self.assertEqual(puzzle_rules.active_skills(param, 0), [])
+        self.assertEqual(puzzle_rules.active_skills(param, 1), [empty, skill])
+        self.assertEqual(puzzle_rules.active_skills(param, 2), [])
+        self.assertEqual(puzzle_rules.active_skills(dict(param, awake_skill_1=0), 1), [])
+
+    def test_simulation_covers_every_type_at_each_grade_and_never_overwrites(self):
+        with tempfile.TemporaryDirectory() as folder:
+            target = Path(folder) / "simulated.sqlite"
+            count = skill_simulation.generate(target)
+            with self.assertRaises(FileExistsError):
+                skill_simulation.generate(target)
+            catalog = character_definitions.load(target)
+            self.assertEqual(len(catalog), count)
+            for slot in character_definitions.SKILLS:
+                self.assertEqual({row["param"][slot]["em_cnattypeid"] for row in catalog.values()},
+                                 set(range(1, 128)))
+            first = catalog[min(catalog)]["param"]
+            for level, slot in ((0, None), (1, "em_cnat2"), (5, "em_cnat3"), (10, "em_cnat4")):
+                expected = [first["em_cnat"]] + ([first[slot]] if slot else [])
+                self.assertEqual(puzzle_rules.active_skills(first, level), expected)
+            self.assertEqual([skill_simulation.simulate(20, i)["em_cnat_cf"] for i in range(4)],
+                             [1.1, 1.15, 1.2, 1.3])
+
     def test_reward_limits_and_strongest_only(self):
         tx = Mock()
-        tx.party_members.return_value = range(5)
+        tx.party_members.return_value = [(member, 0) for member in range(5)]
         def member(raw, **fields):
             return {"param": {"em_cnat": dict(em_cnattypeid=raw, **fields)}}
         catalog = {0: member(10, em_cnat_dropbox=1.2), 1: member(43, em_cnat_cf=1.5),

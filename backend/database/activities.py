@@ -62,7 +62,7 @@ class Activities(Friends, CommanderTransaction):
             raise LookupError("incompatible item or quantity")
 
     def party_members(self, user):
-        return [row[0] for row in self._connection.execute(_sql("activity_party_members"), (user,))]
+        return self._connection.execute(_sql("activity_party_members"), (user,)).fetchall()
 
     def ownership(self, user):
         return dict(self._connection.execute(_sql("activity_ownership"), (user,)))

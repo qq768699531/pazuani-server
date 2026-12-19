@@ -104,7 +104,7 @@ function tabbedState() {
     special: {em_geo: 1, em_spatname: "Special", em_spattribute: 0, em_spaticonid: 0, em_spateffectid: 0},
     statistics: {em_hpmini: "1", em_hpmax: "2", em_atmini: "3", em_atmax: "4",
       em_remini: "5", em_remax: "6", em_hprate: "1.0", em_atrate: "1.0",
-      em_rerate: "1.0", em_defrate: "1.0", em_maxlv: "10"},
+      em_rerate: "1.0", em_defrate: "1.0", em_maxlv: "10", awake_skill_1: "0", awake_skill_2: "0", awake_skill_3: "0"},
     statistics_revision: "s0",
     initial_values: {model_id: "1", hp_up: "0", atk_up: "0", rec_up: "0", lv: "0", cost: "0"},
     initial_revision: "i0", awake_model_id: 0, copy_revision: "copy",
@@ -170,7 +170,11 @@ it("groups detail editing into visible tabs and keeps unsaved form and nested ch
   expect(wrapper.find("#detail-panel-growth").classes()).toContain("active");
   expect(shown(wrapper, "#detail-panel-growth")).toBe(true);
   expect(shown(wrapper, "#detail-panel-special")).toBe(false);
-  expect(wrapper.findAll("#detail-panel-growth input")).toHaveLength(11);
+  const growth = wrapper.findAll("#detail-panel-growth input");
+  expect(growth).toHaveLength(14);
+  await growth[11].setValue("1");
+  await growth[12].setValue("5");
+  await growth[13].setValue("10");
   await wrapper.find("#detail-panel-growth input").setValue("9");
 
   await tabs[3].trigger("click");
@@ -211,7 +215,7 @@ it("groups detail editing into visible tabs and keeps unsaved form and nested ch
     changes: [{id: 1, expected: "r0", name: "Draft", special: {em_spattribute: 7}}],
   });
   expect(writes.find(write => write.path.endsWith("character-statistics")).body).toEqual({
-    id: 1, changes: {em_hpmini: "9"}, expected: "s0",
+    id: 1, changes: {em_hpmini: "9", awake_skill_1: "1", awake_skill_2: "5", awake_skill_3: "10"}, expected: "s0",
   });
   expect(writes.find(write => write.path.endsWith("character-initial-values")).body).toEqual({
     id: 1, changes: {hp_up: "3"}, expected: "i0",

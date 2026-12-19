@@ -1,5 +1,7 @@
 """Pazuani client types. Japanese labels and ordinary parameter presets are test compatibility data."""
 
+import copy
+
 from database import definition_fields
 
 
@@ -221,6 +223,12 @@ def description(index):
         42: "合戦で獲得する両を増やす。",
         55: "ブロック増加を無効にする。",
         56: "ブロック減少を無効にする。",
+        73: "連鎖数に応じて攻撃倍率が変化する。",
+        74: "連鎖した属性数に応じて攻撃倍率が変化する。",
+        95: "一定回数以上の連続攻撃で攻撃力が上がる。",
+        103: "指定された必殺形を消した回数に応じて攻撃力が上がる。",
+        106: "回復ブロックを一定数以上消すと攻撃力が上がる。",
+        107: "自分と助っ人のユーザーレベルに応じて攻撃力が上がる。",
         108: "探索で歩数を補充するときに歩数を追加する。",
         110: "探索中の毒床のダメージを無効にする。",
         111: "探索中の溶岩床のダメージを無効にする。",
@@ -236,7 +244,7 @@ def skill_preset(index):
         raise ValueError("unknown skill type")
     values = dict.fromkeys(definition_fields.SKILL[4:], 1.0)
     values.update(em_cnattypeid=index + 1, em_cnat_pink=0, em_cnat_countup=0, em_cnat_ci=0)
-    if index in (0, 1, 2, 3, 14, 15, 16, 18, 32, 33, 38, 74, 126):
+    if index in (0, 1, 2, 3, 14, 15, 16, 18, 32, 33, 38, 126):
         factor = 0.9 if index in (1, 14, 16, 18) else 0.1 if index == 2 else 1.1
         for color in ("red", "blue", "green", "yellow", "purple"):
             values["em_cnat_" + color] = factor
@@ -255,10 +263,57 @@ def skill_preset(index):
         values["em_cnat_countup"] = 1
     if index in (108, 112, 113):
         values["em_cnat_ci"] = 1 if index == 108 else 10
+    # Test values. Distinct interpolation endpoints prevent a zero denominator.
+    if index in (73, 74, 106, 107):
+        start, end = {73: (2, 8), 74: (2, 5), 106: (3, 12), 107: (1, 100)}[index]
+        upper = "em_cnat_countup" if index in (73, 74) else "em_cnat_dropbox"
+        values.update(em_cnat_ci=start, em_cnat_cf=1.1, em_cnat_bossget=1.5)
+        values[upper] = end
+    if index in (95, 103):
+        values.update(em_cnat_ci=1, em_cnat_cf=1.1)
+        if index == 95:
+            values["em_cnat_bossget"] = 0.0
     return values
 
 
-# Test compatibility only. Use the strongest base ability per reward category.
+AWAKE_THRESHOLDS = ("awake_skill_1", "awake_skill_2", "awake_skill_3")
+
+
+def active_skills(param, level):
+    """Test compatibility for assembling StockChara.skill from the four definitions."""
+    base = param.get("em_cnat", {})
+    result = [base] if base.get("em_cnattypeid", 0) in range(1, len(SKILL_NAMES) + 1) else []
+    if type(level) is not int or level < 0:
+        return result
+    # Client detail priority at 0x66B34C. Zero is unconfigured in our template.
+    for stage in (3, 2, 1):
+        threshold = param.get(AWAKE_THRESHOLDS[stage - 1], 0)
+        if 0 < threshold <= level:
+            skill = param.get(f"em_cnat{stage + 1}", {})
+            if skill.get("em_cnattypeid", 0) in range(1, len(SKILL_NAMES) + 1):
+                # Keep the normal slot even when only the awakened skill is present.
+                if not result:
+                    result.append({**base, "em_cnattypeid": 10000})
+                result.append(skill)
+            break
+    return result
+
+
+def project_skills(character, source):
+    """Refresh a response copy only. Battle triggers are evaluated by GameDirector."""
+    param = character["param"]
+    for field in (*AWAKE_THRESHOLDS, "awake_skill_change", "em_cnat", "em_cnat2", "em_cnat3", "em_cnat4"):
+        if field in source:
+            param[field] = copy.deepcopy(source[field])
+    # Older saves may carry unrelated, opaque instance records in this field.
+    existing = character.get("skill", [])
+    if not isinstance(existing, list) or any(
+            not isinstance(row, dict) or "em_cnattypeid" not in row for row in existing):
+        return
+    character["skill"] = copy.deepcopy(active_skills(param, character["awake_param"].get("lv", 0)))
+
+
+# Test compatibility only. Use the strongest active ability per reward category.
 _REWARD_FIELDS = {
     9: ("money", "em_cnat_dropbox"),
     12: ("boss", "em_cnat_bossget"),
@@ -268,10 +323,10 @@ _REWARD_FIELDS = {
 
 
 def party_abilities(tx, user, catalog):
-    for member in tx.party_members(user):
+    for member, level in tx.party_members(user):
         param = (catalog or {}).get(member, {}).get("param", {})
-        skill = param.get("em_cnat", {})
-        yield skill.get("em_cnattypeid", 0) - 1, skill, param
+        for skill in active_skills(param, level):
+            yield skill["em_cnattypeid"] - 1, skill, param
 
 
 def quest_abilities(tx, user, catalog):

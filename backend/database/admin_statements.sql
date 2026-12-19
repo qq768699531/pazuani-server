@@ -34,7 +34,7 @@ UPDATE characters SET collection_no = ? WHERE id = ?
 -- name: update_character_parameters
 UPDATE character_parameters SET em_name = ?, em_attribute = ?, star_id = ?, skill_1 = ?, skill_2 = ?, skill_3 = ?, skill_4 = ? WHERE id = ?
 -- name: update_character_statistics
-UPDATE character_parameters SET em_hpmini=?, em_hpmax=?, em_atmini=?, em_atmax=?, em_remini=?, em_remax=?, em_maxlv=?, em_hprate=?, em_atrate=?, em_rerate=?, em_defrate=? WHERE id=?
+UPDATE character_parameters SET em_hpmini=?, em_hpmax=?, em_atmini=?, em_atmax=?, em_remini=?, em_remax=?, em_maxlv=?, em_hprate=?, em_atrate=?, em_rerate=?, em_defrate=?, awake_skill_1=?, awake_skill_2=?, awake_skill_3=? WHERE id=?
 -- name: update_character_model
 UPDATE characters SET model_id=? WHERE id=?
 -- name: update_character_initial_values

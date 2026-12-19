@@ -4,6 +4,7 @@ import copy
 import json
 
 import character_definitions
+import puzzle_rules
 import numeric_rules
 import character_detail
 import commander_state
@@ -331,8 +332,9 @@ def _project_character(character, char_id, serial_no, catalog, selected, table_i
                 projected = copy.deepcopy(character)
                 projected["uid"] = source["model_id"]
                 for key in source:
-                    if key in ("cost", "em_spat", *character_definitions.SKILLS) or key not in projected["param"]:
+                    if key in ("cost", "em_spat") or key not in projected["param"]:
                         projected["param"][key] = copy.deepcopy(source[key])
+                puzzle_rules.project_skills(projected, source)
                 if not _clone_issues(projected):
                     return projected
     elif repairable:

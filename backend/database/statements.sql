@@ -950,7 +950,13 @@ INSERT INTO friend_pool_entries VALUES (?, ?, ?)
 BEGIN
 
 -- name: activity_party_members
-SELECT s.char_id FROM character_formation f
+SELECT s.char_id, COALESCE((
+    SELECT CAST(l.value AS INTEGER) FROM character_instance_nodes a
+    JOIN character_instance_nodes l ON (l.user_id,l.char_id,l.serial_no,l.parent) =
+                                       (a.user_id,a.char_id,a.serial_no,a.node)
+    WHERE (a.user_id,a.char_id,a.serial_no)=(s.user_id,s.char_id,s.serial_no)
+    AND a.parent=0 AND a.field='awake_param' AND l.field='lv' AND l.kind='integer'
+), 0) FROM character_formation f
 JOIN character_formation_slots s ON s.user_id=f.user_id AND s.tbl_id=f.equip_tbl_id
 JOIN character_instances c ON (c.user_id,c.char_id,c.serial_no)=(s.user_id,s.char_id,s.serial_no)
 WHERE f.user_id=? AND s.position BETWEEN 0 AND 4

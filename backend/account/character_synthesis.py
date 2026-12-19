@@ -4,6 +4,7 @@ import copy
 import struct
 import server_clock
 import character_inventory
+import puzzle_rules
 import database
 import database.character
 from database import definitions as definition_database
@@ -197,7 +198,9 @@ def synthesize(path, user_id, target_id, material_ids, mode, *, catalog=None):
         encoded = character_inventory._encode_character(updated)
         response_character = character_inventory.project_grace_capability(updated, capability)
         if catalog is not None:
-            response_character["param"]["cost"] = catalog[target["char_id"]]["param"]["cost"]
+            source = catalog[target["char_id"]]["param"]
+            response_character["param"]["cost"] = source["cost"]
+            puzzle_rules.project_skills(response_character, source)
         transaction.update_wallet_balance(user_id, wallet[0] - cost, wallet[1])
         transaction.synthesis_update_character(user_id, *target_id, encoded)
         for identity in material_ids:

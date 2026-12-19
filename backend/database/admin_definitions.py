@@ -24,7 +24,8 @@ PAGE_SIZE = 50
 CHARACTER_PAGE_SIZE = 10
 STAR_PAGE_SIZE = 50
 _RATES = ("em_hprate", "em_atrate", "em_rerate", "em_defrate")
-_STATISTICS = ("em_hpmini", "em_hpmax", "em_atmini", "em_atmax", "em_remini", "em_remax", "em_maxlv", *_RATES)
+_STATISTICS = ("em_hpmini", "em_hpmax", "em_atmini", "em_atmax", "em_remini", "em_remax", "em_maxlv",
+               *_RATES, *puzzle_rules.AWAKE_THRESHOLDS)
 _AWAKE_DEFAULTS = ("hp_up", "atk_up", "rec_up", "lv", "cost")
 _STATEMENTS = {}
 _name = None
@@ -295,6 +296,10 @@ def update_character_statistics(path, identifier, changes, expected):
                 numeric_rules.character_max_level(progression, maximum, progression["breakthrough"]["max_tier"])
                 numeric_rules.character_cumulative_experience_for_level(maximum + 1, progression, maximum + 1)
             parameter["param"].update(values)
+            if values.keys() & set(puzzle_rules.AWAKE_THRESHOLDS):
+                stages = [parameter["param"][key] for key in puzzle_rules.AWAKE_THRESHOLDS]
+                if stages != [0, 0, 0] and not 0 < stages[0] <= stages[1] <= stages[2]:
+                    raise ValueError("觉醒技能门槛须全部为零或按正整数升序填写，未使用的后续阶段填 1000")
             catalog = character_definitions.parse(*records, indexes=indexes)
             db.execute(_STATEMENTS["update_character_statistics"],
                        (*(parameter["param"][key] for key in _STATISTICS), identifier))
