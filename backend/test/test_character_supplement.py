@@ -33,6 +33,13 @@ class GroupTests(unittest.TestCase):
             self.assertEqual(groups.restore(paths, True), preview)
             self.assertEqual(groups.restore(paths), [])
             with core.connect(paths) as db:
+                reviewed = groups.read("docs/character_panels.json")
+                owners = {number: key for key, number in numbers.items()}
+                for model, row in reviewed.items():
+                    if "number" in row:
+                        key = int(model)
+                        self.assertIn("detailImage", row)
+                        numbers[owners[row["number"]]], numbers[key] = numbers[key], row["number"]
                 self.assertEqual(dict(db.execute("SELECT id,collection_no FROM characters")), numbers)
                 catalog = {m: (no, name, star, cost) for m, no, name, star, cost in db.execute(
                     """SELECT c.model_id,collection_no,name,c.star_id,cost FROM characters c
@@ -65,6 +72,24 @@ class GroupTests(unittest.TestCase):
                 self.assertEqual(panel(5379)[4], "海斬激")
                 self.assertEqual(panel(5279)[1:4], (2143, 2059, 267))
                 self.assertEqual(panel(5280)[4], panel(5279)[4])
+                self.assertEqual(panel(5285)[1:4], (2061, 2135, 253))
+                self.assertEqual(panel(5138)[5:], ("獣王の覇気", "王者の闘気"))
+                self.assertEqual(panel(5142)[5:], ("デグスタの戦技", "乱れ斬り"))
+                self.assertEqual(panel(5323)[4:6], ("天突", "魔の休息LV3"))
+                self.assertEqual(panel(5130)[5], "意地っ張り")
+                self.assertEqual(panel(5181)[4:], ("なし", "", ""))
+                self.assertEqual(gameplay[5181]["em_spat"]["em_geo"], 0)
+                self.assertEqual(catalog[5273], (5155, "小松美羽・狛犬画", 4, 12))
+                self.assertEqual([gameplay[5273][field] for field in
+                                  ("book_no", "em_hpmini", "em_hpnow", "em_atmini", "em_remini", "em_maxlv")],
+                                 [5155, 735, 735, 768, 256, 45])
+                self.assertEqual([catalog[m][3] for m in (5174, 5216)], [20, 24])
+                for model in (5240, 5251):
+                    self.assertNotEqual(catalog[model][0], 4475)
+                skill_rows = dict(db.execute("SELECT id,description FROM skills"))
+                for model, *slots in db.execute("SELECT model_id,skill_1,skill_2,skill_3,skill_4 FROM character_parameters"):
+                    for i, label in enumerate(reviewed.get(str(model), {}).get("skills", [])):
+                        self.assertTrue(skill_rows[slots[i]].strip(), (model, label))
                 variants = groups.read("docs/character_variants.json")
                 self.assertGreaterEqual(len(variants), 192)
                 self.assertEqual(catalog[445][1], "第六天魔王・織田信長＋")
@@ -88,13 +113,14 @@ class GroupTests(unittest.TestCase):
                     (1003, "知将・毛利元就", 6), (1004, "謀神・毛利元就", 7),
                     (5041, "まるかげ", 4), (5084, "獣音ロウ", 4), (5086, "戯歌ラカン", 6),
                     (5097, "獣音ロウ-TS2S", 5), (5129, "ピョン吉", 4), (5130, "武者ピョン吉", 4),
-                    (5137, "仁の剣虎ホエマル", 6), (5138, "Character 5138", 0),
+                    (5137, "仁の剣虎ホエマル", 6), (5138, "生ける伝説ガンダロフ", 6),
+                    (5142, "王子シュバル", 4), (8777, "雷電震右エ門", 0),
                     (5147, "王子ナダル", 6), (100111, "クロネコ", 0),
                 ):
                     self.assertEqual(catalog[model][1:3], (name, stars))
-                self.assertEqual(catalog[5129][3], 100)
+                self.assertEqual(catalog[5129][3], 8)
+                self.assertEqual(panel(5129)[1:6], (1000, 900, 150, "星突", "火の力LV1"))
                 self.assertEqual(gameplay[5384]["awake_skill_3"], 0)
-                reviewed = groups.read("docs/character_panels.json")
                 for model, row in data["models"].items():
                     expected = reviewed.get(model, row)
                     self.assertEqual(catalog[int(model)][1:3], (expected["name"], expected.get("stars", 0)))

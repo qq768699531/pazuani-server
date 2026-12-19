@@ -783,7 +783,7 @@
     },
     "5273": {
       "poster": 66,
-      "name": "小松美羽・狛犬",
+      "name": "小松美羽・狛犬画",
       "stars": 4,
       "attribute": "聖"
     },
@@ -809,7 +809,7 @@
       "poster": 104,
       "name": "タコラ",
       "stars": 4,
-      "attribute": "炎"
+      "attribute": "氷"
     },
     "5025": {
       "poster": 111,
@@ -967,14 +967,14 @@
     "5349": {
       "poster": 47,
       "parent": 5348,
-      "name": "兄貴・ツッパンス",
+      "name": "兄貴・ツッパリス",
       "stars": 6,
       "attribute": "嵐"
     },
     "5347": {
       "poster": 47,
       "parent": 5346,
-      "name": "舎弟・シャライス",
+      "name": "舎弟・シャテイヌ",
       "stars": 6,
       "attribute": "聖"
     },
@@ -1286,7 +1286,7 @@
     "5304": {
       "poster": 60,
       "parent": 5303,
-      "name": "イシズ",
+      "name": "イシス",
       "stars": 6,
       "attribute": "嵐"
     },

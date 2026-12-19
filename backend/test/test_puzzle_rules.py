@@ -21,7 +21,7 @@ class PuzzleRulesTests(unittest.TestCase):
         self.assertEqual(rules[10]["symbol"], "GOKURAKUGEKI")
         self.assertEqual(rules[10]["name"], "極楽激")
         self.assertEqual(rules[14]["name"], "月煌斬")
-        for geo, old, label in [(18, "クウザンゲキ", "空斬激"), (19, "カイザンゲキ", "海斬激")]:
+        for geo, old, label in [(18, "クウザンゲキ", "空斬激"), (19, "カイザンゲキ", "海斬激"), (20, "テントツ", "天突")]:
             self.assertEqual(rules[geo - 1]["name"], label)
             param = dict(em_geo=geo, em_spatname=old, em_spatinst=puzzle_rules.special_text(geo)[1])
             self.assertEqual(puzzle_rules.display_special(param, 1)["em_spatname"], label)
@@ -66,7 +66,7 @@ class PuzzleRulesTests(unittest.TestCase):
             self.assertEqual([param[k]["em_cnattypeid"] for k in character_definitions.SKILLS], [1, 21, 34, 127])
             self.assertEqual(param["em_cnat"]["em_cnat_red"], 0.1)
             self.assertAlmostEqual(1 + param["em_cnat"]["em_cnat_red"], 1.1)
-            self.assertEqual(param["em_spat"]["em_spatname"], "テントツ")
+            self.assertEqual(param["em_spat"]["em_spatname"], "天突")
             self.assertEqual(stock["param"], before[1]["param"])
 
     def test_every_type_and_stage_reaches_battle_without_losing_parameters(self):

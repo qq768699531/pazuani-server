@@ -420,6 +420,7 @@ it("links each poster to its actual event and distinguishes alternate versions",
   expect(panel.text()).not.toContain("武者ピョン吉");
   await panel.setProps({ model: 5091, name: "武者パックマン" });
   expect(links()).toContain(base + "NAMCO_Wagyan/index.html");
+  expect(links()).toContain(base + "NAMCO_PACKMAN/index.html");
   expect(links()).toContain(base + "NAMCO_PACKMAN/bannamu01_Pacman_main.jpg");
   await panel.setProps({ model: 5097, name: "獣音ロウ-TS2S" });
   expect(panel.get("article strong").text()).toMatch(/獣音ロウ-TS2S\s+· 5 星/);
@@ -431,6 +432,21 @@ it("links each poster to its actual event and distinguishes alternate versions",
   await panel.setProps({ model: 100111, name: "クロネコ" });
   expect(panel.text()).toContain("讨伐战首领");
   expect(panel.text()).not.toContain("0 星");
+});
+
+it("shows poster descriptions and distinguishes inferred levels and disputed book numbers", async () => {
+  const panel = mountAttached(CharacterSources, { props: { number: 4282, model: 5285, name: "カプセル徳川家康" } });
+  expect(panel.text()).toContain("满级 HP 2061 · 攻击 2135 · 回复 253");
+  expect(panel.text()).toContain("觉醒能力 · 二五式・聖連激の達人 LV1");
+  expect(panel.text()).toContain("5連激で最大");
+  await panel.setProps({ model: 5175 });
+  expect(panel.text()).toContain("测试兼容推定");
+  await panel.setProps({ model: 5273, number: 5155, name: "小松美羽・狛犬画" });
+  expect(panel.text()).toContain("初始 HP 735 · 攻击 768 · 回复 256");
+  expect(panel.text()).not.toContain("满级 HP");
+  expect(panel.find('a[href$="20201023006/SS/005.jpg"]').exists()).toBe(true);
+  await panel.setProps({ model: 5240 });
+  expect(panel.text()).toContain("截图 No.4475 与其他资料冲突");
 });
 
 it("keeps pre-evolution abilities separate from evolved stats and shares the special", async () => {

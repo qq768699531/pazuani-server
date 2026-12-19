@@ -15,6 +15,7 @@ import character_synthesis
 from database import definitions
 import puzzle_rules
 import restore_characters as research
+from tools.restore_posters import fill_poster_descriptions
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -123,6 +124,7 @@ def install_skills(db, rows):
             if effects[entry["effect_id"]] != effect:
                 research._write_effect(db, entry["effect_id"], effect)
     ids.update(research.add_skills(db, records, additions))
+    fill_poster_descriptions(db)
     return ids
 
 

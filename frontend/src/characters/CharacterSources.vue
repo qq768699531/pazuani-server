@@ -15,6 +15,7 @@ import matches from "../../../docs/character_post_matches.json";
 import panels from "../../../docs/character_panels.json";
 import posterUrls from "../../../docs/character_poster_urls.json";
 import posterPages from "../../../docs/character_poster_pages.json";
+import posterSkills from "../../../docs/character_poster_skills.json";
 import variants from "../../../docs/character_variants.json";
 import supplement from "../../../docs/character_supplement.json";
 
@@ -32,6 +33,16 @@ const byBook = computed(() => Object.entries(references).find(([model, row]) =>
 const reference = computed(() => byBook.value ?? (portrait.value?.number ? null : portrait.value));
 const paired = computed(() => references[variant.value?.source]);
 const forum = id => "https://forum.gamer.com.tw/C.php?bsn=23829&snA=" + id;
+function abilities(row) {
+  const labels = (row.skills ?? []).map((label, i) => ({ label, type: i ? "觉醒能力" : "能力" }));
+  if (row.otherAbility) labels.push({ label: row.otherAbility, type: "能力" });
+  return labels.map(slot => {
+    const skill = posterSkills[slot.label.split(" [+")[0].replace(" LV", "LV")];
+    const source = skill.inferred ? posterSkills[skill.basedOn] : skill;
+    const url = source.detailModel ? panels[source.detailModel].detailImage : posterUrls[source.poster];
+    return { ...slot, ...skill, url };
+  });
+}
 const cards = computed(() => {
   const { number, model, name } = props;
   const result = [];
@@ -84,11 +95,17 @@ const cards = computed(() => {
       boss: "讨伐战首领，仅核对名称与立绘。海报未说明能否获得。",
       ability: "按角色旁的能力标签读取常时与觉醒技能。",
     };
-    result.push({ title: "Racjin · 活动海报", url: posterUrls[row.poster], basis: byModel, row,
+    const poster = posterUrls[row.poster];
+    result.push({ title: poster.includes("4gamer.net") ? "4Gamer · 活动海报" : "Racjin · 活动海报",
+      url: poster, basis: row.number ? "截图 No." + row.number + " · 模型 " + model : byModel, row,
       detail: layout[row.layout],
-      eventPage: Object.keys(posterPages).find(page => posterPages[page].includes(row.poster)),
+      abilities: abilities(row),
+      eventPages: Object.keys(posterPages).filter(page => posterPages[page].includes(row.poster)),
       caution: [row.inferredName ? "进化形态名称沿用配对角色，待核。" : "",
-        row.sharedFrom ? "必杀与模型 " + row.sharedFrom + " 共用。" : ""].join(" ") });
+        row.inferredAttribute ? "属性按截图配色推定。" : "",
+        row.conflictNumber ? "截图 No." + row.conflictNumber + " 与其他资料冲突，未据此改号。" : "",
+        row.number && row.number !== Number(number) ? "截图编号与当前图鉴号不同。" : "",
+        row.sharedFrom ? "必杀与模型 " + row.sharedFrom + " 共用。" : ""].filter(Boolean).join(" ") });
   }
   for (const [post, group] of Object.entries(artwork)) {
     for (const [title, candidate] of Object.entries(group)) {
@@ -148,10 +165,10 @@ const cards = computed(() => {
         <span v-if="card.row.attribute"> · {{ card.row.attribute }}</span>
         <span v-if="card.row.cost || card.row.estimatedCost"> · Cost {{ card.row.cost ?? card.row.estimatedCost }}{{ card.row.estimatedCost ? "（推定）" : "" }}</span>
       </strong>
-      <template v-if="card.row.image">
+      <template v-if="card.row.image || card.row.detailImage">
         <div>
           等级上限 {{ card.row.maxLevel }} ·
-          <a :href="card.row.image" target="_blank" rel="noopener noreferrer">详情截图 ↗</a>
+          <a :href="card.row.image || card.row.detailImage" target="_blank" rel="noopener noreferrer">详情截图 ↗</a>
           <span v-if="card.row.awakening">（觉醒 +{{ card.row.awakening }}）</span>
           <template v-if="card.row.maxImage">
             · <a :href="forum(card.row.maxPost)" target="_blank" rel="noopener noreferrer">满级出处 ↗</a>
@@ -166,18 +183,29 @@ const cards = computed(() => {
         <div v-if="card.row.awakeNote">{{ card.row.awakeNote }}</div>
       </template>
       <div v-if="card.row.maxAttack">满级 HP {{ card.row.maxHp ?? "待核" }} · 攻击 {{ card.row.maxAttack }} · 回复 {{ card.row.maxRecovery }}</div>
-      <div v-if="card.row.special">必杀 · {{ card.row.special }}</div>
+      <div v-if="card.row.special">必杀 · {{ card.row.special }}<span v-if="card.row.power"> · 威力 {{ card.row.power }}%</span></div>
       <template v-if="card.row.layout">
-        <div v-if="card.row.skills?.[0]">能力 · {{ card.row.skills[0] }}</div>
-        <div v-if="card.row.otherAbility">能力 · {{ card.row.otherAbility }}</div>
-        <div v-if="card.row.skills?.[1]">觉醒能力 · {{ card.row.skills.slice(1).join(" / ") }}</div>
+        <div v-if="card.row.nameOptions">名称记录 · {{ card.row.nameOptions.join(" / ") }}</div>
+        <div v-if="card.row.noAbility">能力 · 无</div>
+        <div v-for="(skill, i) in card.abilities" :key="i" class="my-1">
+          <div>{{ skill.type }} · {{ skill.label }}</div>
+          <span v-if="skill.inferred" class="text-warning-emphasis">测试兼容推定 · </span>
+          <span lang="ja">{{ skill.description }}</span>
+          <a v-if="skill.inferred || skill.url !== card.url" :href="skill.url" target="_blank" rel="noopener noreferrer">
+            {{ skill.inferred ? "参照 " + skill.basedOn : "说明出处" }} ↗
+          </a>
+        </div>
+        <div v-if="card.row.alternateSkill" class="text-warning-emphasis">截图另列 {{ card.row.alternateSkill }}，与海报不同，待核。</div>
         <div v-if="card.row.appearanceAt">觉醒 +{{ card.row.appearanceAt }} 时{{ card.row.appearanceEffect ?? "改变外观" }}，技能解锁条件另计。</div>
         <div v-if="card.row.questPoints">探索点奖励 · {{ card.row.questPoints }} 点</div>
         <div v-if="card.row.alternatePoster != null" class="text-warning-emphasis">
           <a :href="posterUrls[card.row.alternatePoster]" target="_blank" rel="noopener noreferrer">另一版海报 ↗</a>
           标为 {{ card.row.alternateStars }} 星，版本差异待核。
         </div>
-        <a v-if="card.eventPage" class="me-2" :href="card.eventPage" target="_blank" rel="noopener noreferrer">活动原页 ↗</a>
+        <a v-for="page in card.eventPages" :key="page" class="me-2" :href="page" target="_blank" rel="noopener noreferrer">
+          活动原页{{ card.eventPages.length > 1 ? " · " + page.split("/").at(-2) : "" }} ↗
+        </a>
+        <a v-if="card.row.officialPost" :href="'https://x.com/RacjinTweet/status/' + card.row.officialPost" target="_blank" rel="noopener noreferrer">官方角色介绍 ↗</a>
         <a v-if="card.row.skillPoster != null" :href="posterUrls[card.row.skillPoster]" target="_blank" rel="noopener noreferrer">能力出处 ↗</a>
       </template>
       <div v-else-if="card.row.skills">{{ card.row.skills.filter(Boolean).join(" / ") }}</div>

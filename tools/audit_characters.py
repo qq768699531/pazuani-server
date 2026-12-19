@@ -97,7 +97,11 @@ def evidence(root):
         links = [urls[str(row[k])] for k in ("poster", "skillPoster") if k in row]
         if "post" in row:
             links.append(DESIGN + row["post"])
-        number = row.get("guideNo") or row.get("questNo")
+        if "officialPost" in row:
+            links.append("https://x.com/RacjinTweet/status/" + row["officialPost"])
+        if "detailImage" in row:
+            links.append(row["detailImage"])
+        number = row.get("number") or row.get("guideNo") or row.get("questNo")
         yield "海报" if model in panels else "攻略配对", number, int(model), row, links or ["character_posters.json"]
         if "alternatePoster" in row:
             yield "海报异版", None, int(model), {"name": row["name"], "stars": row["alternateStars"]}, [

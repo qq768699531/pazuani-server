@@ -1,3 +1,4 @@
+import sqlite3
 import tempfile
 import unittest
 
@@ -10,6 +11,43 @@ from . import fixtures
 
 
 class PosterTests(unittest.TestCase):
+    def test_skill_sources_and_independent_levels(self):
+        rows = posters.read("character_panels.json")
+        texts = posters.read("character_poster_skills.json")
+        urls = posters.read("character_poster_urls.json")
+        pages = posters.read("character_poster_pages.json")
+        self.assertEqual({int(k) for k in urls}, {p for indices in pages.values() for p in indices})
+        labels = {s.split(" [+")[0].replace(" LV", "LV") for row in rows.values()
+                  for s in [*row.get("skills", []), row.get("otherAbility")] if s}
+        self.assertEqual(set(texts), labels)
+        for name, text in texts.items():
+            self.assertTrue(text["description"].strip(), name)
+            if text.get("inferred"):
+                self.assertFalse(texts[text["basedOn"]].get("inferred"))
+            elif "detailModel" in text:
+                self.assertIn("detailImage", rows[str(text["detailModel"])])
+            else:
+                self.assertIn(str(text["poster"]), urls)
+        self.assertEqual(len({r["number"] for r in rows.values() if "number" in r}), 18)
+
+    def test_fill_only_unique_empty_descriptions(self):
+        db = sqlite3.connect(":memory:")
+        self.addCleanup(db.close)
+        db.execute("CREATE TABLE skills(id INTEGER PRIMARY KEY, name TEXT, description TEXT)")
+        db.executemany("INSERT INTO skills(name,description) VALUES (?,?)", [
+            ("山に籠る者LV1", ""), ("山に籠る者LV2", ""), ("山に籠る者LV3", "custom"),
+            ("山に籠る者LV9", ""), ("鷹の爪団総統", ""), ("聖の召喚LV3", ""), ("聖の召喚LV3", "")])
+        posters.fill_poster_descriptions(db)
+        results = [r[0] for r in db.execute("SELECT description FROM skills ORDER BY id")]
+        self.assertIn("8連激", results[0])
+        self.assertTrue(results[1].startswith("（推定）"))
+        self.assertEqual(results[2:4], ["custom", ""])
+        self.assertTrue(results[4])
+        self.assertEqual(results[5:], ["", ""])
+        before = db.total_changes
+        posters.fill_poster_descriptions(db)
+        self.assertEqual(db.total_changes, before)
+
     def test_panels_and_guides(self):
         models = posters.read("character_posters.json")
         posters_by_id = posters.read("character_poster_urls.json")

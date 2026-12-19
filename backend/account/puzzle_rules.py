@@ -31,7 +31,7 @@ SPECIALS = (
     ("SARYUSEN", "サリュウセン", ".#/##/#.", 1.5),
     ("KUUZANGEKI", "空斬激", ".##/##./.##", 3),
     ("KAIZANGEKI", "海斬激", "##./.##/##.", 3),
-    ("TENTOTU", "テントツ", "###/###/###", 6),
+    ("TENTOTU", "天突", "###/###/###", 6),
 )
 ATTRIBUTES = ("炎", "氷", "嵐", "聖", "魔")
 # Published ability examples, not a one-to-one mapping from type to character.
@@ -188,8 +188,9 @@ def special_text(geo, attribute=None):
 
 # A character can override the default shape. Preserve manually edited text as a pair.
 _DEFAULT_SPECIALS = {special_text(i) for i in range(1, len(SPECIALS) + 1)}
-# Recognize untouched templates built before the two spellings were verified.
-_DEFAULT_SPECIALS.update({("クウザンゲキ", special_text(18)[1]), ("カイザンゲキ", special_text(19)[1])})
+# Only untouched bootstrap labels can be replaced with the verified spellings.
+SPECIAL_TEMPLATE_NAMES = {18: "クウザンゲキ", 19: "カイザンゲキ", 20: "テントツ"}
+_DEFAULT_SPECIALS.update((old, special_text(geo)[1]) for geo, old in SPECIAL_TEMPLATE_NAMES.items())
 
 
 def display_special(param, attribute):

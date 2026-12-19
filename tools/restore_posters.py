@@ -20,6 +20,21 @@ def read(name):
     return json.loads((ROOT / "docs" / name).read_text(encoding="utf-8"))
 
 
+def fill_poster_descriptions(db):
+    """Fill only unambiguous, blank text. Keep the assigned skills and effect records intact."""
+    text = {}
+    for label, row in read("character_poster_skills.json").items():
+        # Test compatibility only. A related level does not establish this level's strength.
+        description = ("（推定）" if row.get("inferred") else "") + row["description"]
+        text[label] = description
+        if "wikiName" in row:
+            text[row["wikiName"]] = description
+    missing = db.execute("""SELECT name,min(id) FROM skills GROUP BY name
+                            HAVING count(*)=1 AND trim(min(description))=''""").fetchall()
+    db.executemany("UPDATE skills SET description=? WHERE id=?",
+                   [(text[name], key) for name, key in missing if name in text])
+
+
 def skill_slots(db, rows):
     """Only reuse exact skill names. New text-only definitions have no guessed multipliers."""
     entries = {}
@@ -129,6 +144,7 @@ def import_rows(db, models, guides):
                     row.get("maxRecovery"), special, key))
         changed.append((key, row))
     skill_slots(db, changed)
+    fill_poster_descriptions(db)
     records, indexes = definitions.read_connection(db)
     character_definitions.parse(*records, indexes=indexes)
     return [key for key, _ in changed]
@@ -138,8 +154,9 @@ def restore(paths, commit=False):
     if paths.definitions.samefile(definitions.DEFAULT_PATH):
         raise ValueError("cannot edit the bootstrap database")
     with core.connect(paths) as db:
+        before = db.total_changes
         keys = import_rows(db, read("character_posters.json"), read("character_guides.json"))
-        if commit and keys:
+        if commit and (keys or db.total_changes > before):
             with tempfile.NamedTemporaryFile(dir=paths.definitions.parent, prefix="definitions.posters.",
                                              suffix=".bak", delete=False) as backup:
                 print("Backup", backup.name)
