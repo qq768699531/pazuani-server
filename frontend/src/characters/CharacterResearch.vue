@@ -3,7 +3,7 @@ import { computed, ref } from "vue";
 import quest from "./quest.json";
 import notes from "./notes.json";
 
-const props = defineProps({ search: String });
+const props = defineProps({ search: String, collectionNo: Number });
 const query = ref("");
 const sources = {
   quest: "https://forum.gamer.com.tw/C.php?bsn=23829&snA=221",
@@ -14,8 +14,14 @@ const entries = [
   ...notes.map(row => ({ source: "notes", ...row })),
 ];
 const normalize = text => text.normalize("NFKC").toLowerCase().replace(/\s/g, "");
-const results = computed(() => entries.filter(row =>
-  normalize([row.number, row.name, row.attribute, row.stars + "星", describe(row.skill), ...row.awake.map(describe), row.detail].join(" ")).includes(normalize(props.search ?? query.value))));
+const results = computed(() => {
+  const term = normalize(props.search ?? query.value);
+  if (/^no[.]\d+$/.test(term)) return entries.filter(row => row.number === term.slice(3));
+  return entries.filter(row => normalize([
+    row.number, row.name, row.attribute, row.stars + "星", describe(row.skill),
+    ...row.awake.map(describe), row.detail,
+  ].join(" ")).includes(term));
+});
 const effects = {
   ウォークプラス: "增加兑换的探索步数",
   ウォータームーブ: "允许在水面移动",
@@ -54,9 +60,11 @@ function describe(skill) {
 
 <template>
   <details class="my-3" :open="Boolean(search && results.length)">
-    <summary>无图武将与待匹配资料（{{ results.length }} / {{ entries.length }}）</summary>
-    <p class="form-hint">旧编号不等于模型 ID。属性按 BGs 探索表底色推定，方括号为觉醒门槛。未确认的必杀和数值留空，暂不加入抽取。</p>
-    <input v-if="search === undefined" v-model="query" type="search" class="form-control" aria-label="查询武将资料" placeholder="旧编号、武将名或技能名">
+    <summary>图鉴号资料与未编号武将（{{ results.length }} / {{ entries.length }}）</summary>
+    <p class="form-hint">No. 为图鉴号。属性按 BGs 探索表底色推定，方括号为觉醒门槛。模板立绘、必杀及成长数值待核。</p>
+    <input v-if="search === undefined" v-model="query" type="search" class="form-control" aria-label="查询武将资料" placeholder="图鉴号、武将名或技能名">
+    <button v-if="collectionNo != null && quest[collectionNo]" type="button" class="btn btn-sm btn-outline-primary my-2"
+      @click="query = 'No.' + collectionNo">查看当前图鉴号 No.{{ collectionNo }}</button>
     <div style="max-height: 22rem; overflow: auto">
       <p v-if="!results.length" class="my-2">没有匹配资料</p>
       <article v-for="row in results" :key="row.source + row.name + row.number" class="small border-bottom py-2">

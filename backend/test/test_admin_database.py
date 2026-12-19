@@ -140,6 +140,30 @@ class AdminDatabaseTests(unittest.TestCase):
             puzzle_rules.project_skills(stock, catalog[801]["param"])
             self.assertEqual([skill["em_cnat_ci"] for skill in stock["skill"]], steps)
 
+    def test_quest_numbers_are_collection_numbers(self):
+        import restore_characters
+        before = character_definitions.load(self.path)
+        admin_database.update_characters(self.path, [{"id": 7245, "name": "Custom"}])
+        changed = restore_characters.restore(self.path, commit=True)
+        self.assertNotIn(7245, changed)
+        self.assertIn(8070, changed)
+        catalog = character_definitions.load(self.path)
+        self.assertEqual(catalog[7245]["name"], "Custom")
+        self.assertEqual(catalog[5382], before[5382])
+        row = catalog[8070]
+        self.assertEqual((row["collection_no"], row["model_id"], row["star_level"], row["name"]),
+                         (5382, 8070, 6, "炭鉱夫・龍造寺隆信"))
+        param = row["param"]
+        self.assertEqual([param[f"awake_skill_{i}"] for i in range(1, 4)], [10, 30, 99])
+        self.assertEqual(param["em_cnat"]["em_cnatname"], "ウォークプラスLV1")
+        self.assertEqual(param["em_cnat2"]["em_cnatname"], "マグマプロテクションLV3")
+        self.assertEqual(param["em_cnat4"]["em_cnattypeid"], 112)
+        self.assertEqual(catalog[8350]["param"]["awake_skill_1"], 0)
+        result = admin_database.list_characters(self.path, "No.5382", 1)
+        self.assertEqual(result["total"], 1)
+        self.assertEqual(result["characters"][0]["id"], 8070)
+        self.assertEqual(admin_database.list_characters(self.path, "No.5382", 1, [8070])["total"], 0)
+
     def test_research_patch_and_team_cost(self):
         import restore_characters
 

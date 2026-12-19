@@ -1,5 +1,6 @@
 <script setup>
 import { computed } from "vue";
+import quest from "./quest.json";
 import references from "./famitsu.json";
 import AttributeIcon from "./AttributeIcon.vue";
 
@@ -42,6 +43,11 @@ const reference = computed(() => references[props.data.model_id]);
     </div>
   </fieldset>
 
+  <aside v-if="!creating && quest[data.collection_no]" class="small rounded bg-body-tertiary p-3">
+    <strong>图鉴号 No.{{ data.collection_no }} · {{ quest[data.collection_no].name }}</strong>
+    <div>探索表记录 {{ quest[data.collection_no].stars }} 星，按底色推定{{ quest[data.collection_no].attribute }}属性。现有模型 {{ data.model_id }} 的立绘待核。</div>
+    <div>技能页可核对原表的常时技能与觉醒门槛。必杀及成长数值沿用测试兼容配置。</div>
+  </aside>
   <aside v-if="reference" class="small rounded bg-body-tertiary p-3" aria-label="报道参考">
     <a :href="`https://app.famitsu.com/${reference.source}/`" target="_blank" rel="noopener noreferrer">ファミ通App · {{ reference.source.slice(0, 8) }}</a>
     <a v-if="reference.artSource" :href="`https://app.famitsu.com/${reference.artSource}/`" target="_blank" rel="noopener noreferrer"> · 配图</a>

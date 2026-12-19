@@ -107,7 +107,7 @@ function deleted(characterId) {
         add="新增武将" :disabled="listLoading || creating" @create="admin.navigate(() => creating = true)" />
       <form class="input-group mb-3" role="search" @submit.prevent="submitSearch">
         <input id="character-search" v-model="search" type="search" class="form-control" maxlength="100"
-          aria-label="查找武将" placeholder="名称或精确武将 ID" :disabled="listLoading">
+          aria-label="查找武将" placeholder="名称、武将 ID 或图鉴号 No.5382" :disabled="listLoading">
         <button class="btn btn-outline-primary" type="submit" :disabled="listLoading">搜索</button>
         <button class="btn btn-outline-secondary" type="button" :disabled="listLoading || !(search || activeSearch)"
           @click="clearSearch">清除</button>
@@ -124,7 +124,7 @@ function deleted(characterId) {
       <div v-if="!list.characters.length && !listLoading && !listError" class="empty-state text-center border rounded-3 p-4 my-3">
         <p class="fw-semibold mb-1">{{ activeSearch ? '未找到匹配的武将' : '暂无武将定义' }}</p>
         <p class="small text-body-secondary mb-3">
-          {{ activeSearch ? `没有名称或 ID 匹配“${activeSearch}”的武将。` : '当前数据库中没有可显示的武将记录。' }}
+          {{ activeSearch ? `没有名称、武将 ID 或图鉴号匹配“${activeSearch}”的武将。` : '当前数据库中没有可显示的武将记录。' }}
         </p>
         <button v-if="activeSearch" class="btn btn-outline-primary btn-sm" type="button" @click="clearSearch">清除筛选</button>
       </div>

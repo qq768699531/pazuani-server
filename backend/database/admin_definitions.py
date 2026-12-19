@@ -104,7 +104,8 @@ def list_characters(path, search, page, excluded=()):
         raise ValueError("invalid search or page")
     with database.core.connect(path) as db:
         db.execute(_STATEMENTS["begin_read"])
-        filters = (search, search, search, json.dumps(list(excluded)))
+        number = search.strip().casefold().removeprefix("no.").strip()
+        filters = (search, search, search, number, json.dumps(list(excluded)))
         total = db.execute(_STATEMENTS["count_characters"], filters).fetchone()[0]
         rows = db.execute(_STATEMENTS["list_characters"],
                           (*filters, CHARACTER_PAGE_SIZE, (page - 1) * CHARACTER_PAGE_SIZE))

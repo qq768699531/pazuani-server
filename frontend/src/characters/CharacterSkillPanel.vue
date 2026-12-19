@@ -23,6 +23,6 @@ const emit = defineEmits(["stage"]);
       </label>
     </div>
     <p class="form-hint">属性出现率、属性生命、队长攻防、好友攻击、掉落、捕获与经验的未知倍率暂按每级 ±5% 拟合。未启用的技能只显示名称和说明。觉醒门槛在成长数值中设置，全部为 0 时仅常时技能生效。</p>
-    <CharacterResearch />
+    <CharacterResearch :collection-no="data.collection_no" />
   </fieldset>
 </template>

@@ -88,16 +88,36 @@ def skill_ratios(skill):
     return effect
 
 
-def quest_skills(folder):
-    rows = json.loads((folder / "quest.json").read_text(encoding="utf-8"))
+def quest_skills(rows, known):
+    """Share researched level definitions across sources, including inactive text-only skills."""
+    descriptions = {
+        "エンカウントダウン": "敵との遭遇率を下げる。", "エンカウントアップ": "敵との遭遇率を上げる。",
+        "エンカウントクローズ": "敵との遭遇率を大幅に下げる。",
+        "ウォータームーブ": "水上を移動できる。", "ガーディアンキラー": "イベントボスへの攻撃力を上げる。",
+        "マグマプロテクション": "溶岩のダメージを軽減する。", "ポイズンプロテクション": "毒のダメージを軽減する。",
+        "アンロック": "対応する鍵を消費しないことがある。", "ブースト": "対象アイテムの獲得量を増やす。",
+    }
     for row in rows.values():
         for skill in [row["skill"], *row["awake"]]:
-            if skill and skill["name"].endswith("の休息") and "rates" in skill:
+            if not skill:
+                continue
+            if skill_name(skill) in known:
+                yield known[skill_name(skill)]
+            elif skill["name"].endswith("の休息") and "rates" in skill:
                 targets = "・".join(skill["rates"])
                 yield {**skill, "description": f"{targets}属性のブロックの出現率を下げる。"}
-            elif skill and ("steps" in skill or skill.get("immune")):
+            elif "steps" in skill or skill.get("immune"):
                 description = (f'闘志で歩数を補うときに{skill["steps"]}歩追加する。' if "steps" in skill
                                else puzzle_rules.description(skill_effect(skill)["em_cnattypeid"] - 1))
+                yield {**skill, "description": description}
+            else:
+                name = skill["name"]
+                description = descriptions.get(name.split("・")[0], "")
+                if skill.get("rates"):
+                    action = "体力を上げる。" if name.endswith("の円陣") else "ブロックの出現率を上げる。"
+                    description = "・".join(skill["rates"]) + "属性の" + action
+                if skill.get("strength"):
+                    description += f'（{skill["strength"]}）'
                 yield {**skill, "description": description}
 
 
@@ -183,6 +203,9 @@ def add_skills(db, records, entries):
 def restore(paths, *, commit=False, rates_only=False, correct_rates=False):
     source = ROOT / "frontend/src/characters/famitsu.json"
     rows = json.loads(source.read_text(encoding="utf-8"))
+    quest = json.loads(source.with_name("quest.json").read_text(encoding="utf-8"))
+    known = {skill_name(row["skill"]): row["skill"] for row in rows.values() if row.get("skill")}
+    levels = list(quest_skills(quest, known))
     if paths.definitions.samefile(definitions.DEFAULT_PATH):
         raise ValueError("cannot change the bootstrap database")
     changed = []
@@ -190,8 +213,8 @@ def restore(paths, *, commit=False, rates_only=False, correct_rates=False):
         db.execute("ATTACH DATABASE ? AS seed", (definitions.DEFAULT_PATH.as_uri() + "?mode=ro",))
         db.execute("BEGIN IMMEDIATE")
         # Compare both tables to the shipped seed so edits, copies and reruns are skipped.
-        candidates = dict(db.execute("""
-            SELECT c.model_id, c.id FROM
+        eligible = list(db.execute("""
+            SELECT c.model_id, c.id, c.collection_no FROM
               (SELECT * FROM characters INTERSECT SELECT * FROM seed.characters) c
               JOIN (SELECT * FROM character_parameters INTERSECT SELECT * FROM seed.character_parameters) p
                 ON p.id=c.id
@@ -199,9 +222,16 @@ def restore(paths, *, commit=False, rates_only=False, correct_rates=False):
               AND NOT EXISTS (SELECT 1 FROM stored_characters WHERE char_id=c.id)
               AND NOT EXISTS (SELECT 1 FROM character_special_overrides WHERE id=c.id)
         """))
+        candidates = {model: identifier for model, identifier, _ in eligible}
+        # Quest No. is the collection number. Keep the independent artwork and character IDs.
+        for model, _, number in eligible:
+            if str(number) in quest:
+                if str(model) in rows:
+                    raise ValueError(f"conflicting sources for collection No.{number}")
+                rows[str(model)] = quest[str(number)]
         records, _ = definitions.read_connection(db)
         if rates_only or correct_rates:
-            entries = [row["skill"] for row in rows.values() if row.get("skill")] + list(quest_skills(source.parent))
+            entries = [*known.values(), *levels]
             operation = correct_generated_rates if correct_rates else fill_missing_rates
             changed = operation(db, records, entries)
             updated, indexes = definitions.read_connection(db)
@@ -214,8 +244,8 @@ def restore(paths, *, commit=False, rates_only=False, correct_rates=False):
             db.rollback()
             return []
         empty = dict(name="", level=None, description="")
-        ordinary = [row["skill"] for row in pending if row.get("skill")]
-        skills = add_skills(db, records, [*ordinary, *quest_skills(source.parent), empty])
+        ordinary = [row["skill"] for row in pending if row.get("skill") and "awake" not in row]
+        skills = add_skills(db, records, [*ordinary, *levels, empty])
         for key, row in rows.items():
             model = int(key)
             if model not in candidates:
@@ -237,7 +267,14 @@ def restore(paths, *, commit=False, rates_only=False, correct_rates=False):
             # Partial reports leave unknown parameters and moves at their seed values.
             slots = (None,) * 4
             if row.get("skill"):
-                slots = (skills[skill_name(row["skill"])], skills[""], skills[""], skills[""])
+                awake = row.get("awake", [None] * 3)
+                slots = tuple(skills[skill_name(item) if item else ""] for item in [row["skill"], *awake])
+            if "awake" in row:
+                # The template uses zero for both an absent threshold and an explicit +0.
+                thresholds = [item.get("unlock", 0) if item else 0 for item in row["awake"]]
+                db.execute("""UPDATE character_parameters
+                              SET awake_skill_1=?, awake_skill_2=?, awake_skill_3=? WHERE id=?""",
+                           (*thresholds, identifier))
             db.execute("UPDATE characters SET name=?, star_id=coalesce(?,star_id) WHERE id=?",
                        (row["name"], row["stars"], identifier))
             db.execute("""

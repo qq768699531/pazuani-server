@@ -2,7 +2,7 @@ import { expect, it } from "vitest";
 import { mount } from "@vue/test-utils";
 import CharacterResearch from "../src/characters/CharacterResearch.vue";
 
-it("finds unbound records without opening a model and preserves source thresholds", async () => {
+it("finds collection records without opening a model and preserves source thresholds", async () => {
   const panel = mount(CharacterResearch, { props: { search: "５３８２" } });
   expect(panel.get("details").element.open).toBe(true);
   expect(panel.findAll("article")).toHaveLength(1);
@@ -13,4 +13,14 @@ it("finds unbound records without opening a model and preserves source threshold
   await panel.setProps({ search: "建礼門院" });
   expect(panel.text()).toContain("属性待核");
   expect(panel.find("img").exists()).toBe(false);
+});
+
+it("looks up the selected collection number independently of model ID", async () => {
+  const panel = mount(CharacterResearch, { props: { collectionNo: 5382 } });
+  await panel.get("button").trigger("click");
+  expect(panel.get("input").element.value).toBe("No.5382");
+  expect(panel.findAll("article")).toHaveLength(1);
+  expect(panel.get("article").text()).toContain("炭鉱夫・龍造寺隆信");
+  await panel.get("input").setValue("No.538");
+  expect(panel.findAll("article")).toHaveLength(0);
 });
