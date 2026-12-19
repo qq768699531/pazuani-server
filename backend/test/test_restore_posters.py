@@ -6,6 +6,7 @@ import character_definitions
 import character_inventory
 import database.player
 from database import core
+import skill_research
 from tools import restore_posters as posters
 from . import fixtures
 
@@ -22,13 +23,42 @@ class PosterTests(unittest.TestCase):
         self.assertEqual(set(texts), labels)
         for name, text in texts.items():
             self.assertTrue(text["description"].strip(), name)
+            index, description = skill_research.lookup(name)
+            self.assertIsNotNone(index, name)
+            self.assertIn(text["description"], description)
+            if "wikiName" in text:
+                self.assertEqual(skill_research.lookup(text["wikiName"]), (index, description))
             if text.get("inferred"):
                 self.assertFalse(texts[text["basedOn"]].get("inferred"))
+                self.assertEqual(index, skill_research.lookup(text["basedOn"])[0], name)
+                self.assertTrue(description.startswith("（推定）"))
+            elif "image" in text:
+                self.assertTrue(text["image"].startswith("https://"))
             elif "detailModel" in text:
                 self.assertIn("detailImage", rows[str(text["detailModel"])])
             else:
                 self.assertIn(str(text["poster"]), urls)
         self.assertEqual(len({r["number"] for r in rows.values() if "number" in r}), 18)
+
+    def test_skill_families_keep_qualifiers_and_a_direct_source(self):
+        for family, row in skill_research.FAMILIES.items():
+            if "basedOn" in row:
+                base = skill_research.FAMILIES[row["basedOn"]]
+                self.assertNotIn("basedOn", base)
+                self.assertFalse(base.get("unverified"))
+                self.assertEqual(row["type"], base["type"], family)
+            elif "posterSkill" in row:
+                self.assertFalse(skill_research.POSTERS[row["posterSkill"]].get("inferred"))
+            else:
+                self.assertTrue(set(row) & {"images", "screens", "fc2", "guide", "famitsu", "post", "announcement"}, family)
+        for name, index in (("火の刀LV3", 0), ("火の刀・陣LV1", 64), ("背水の陣LV2", 22),
+                            ("背水の陣・改LV2", 51), ("氷消しの達人LV1", 41), ("氷消しの達人・極LV1", 82),
+                            ("急所突き・炎LV2", 28), ("神気回天・嵐LV4", 75), ("我武者羅の陣", 76),
+                            ("多色攻擊・炎氷嵐魔LV2", 58), ("登用の達人LV5", 7), ("大将の采配", 102)):
+            self.assertEqual(skill_research.lookup(name)[0], index, name)
+        self.assertEqual(skill_research.lookup("火の刀・不明LV1"), (None, ""))
+        self.assertEqual(skill_research.lookup("幻惑戦法LV4"), (68, ""))
+        self.assertTrue(skill_research.lookup("小夜時雨の太刀LV2")[1].startswith("（推定）"))
 
     def test_fill_only_unique_empty_descriptions(self):
         db = sqlite3.connect(":memory:")
@@ -81,6 +111,13 @@ class PosterTests(unittest.TestCase):
             self.assertEqual(character_definitions.load(paths)[5396]["star_id"], 0)
             self.assertEqual(posters.restore(paths, True), preview)
             self.assertEqual(posters.restore(paths), [])
+            with core.connect(paths) as db:
+                for label, wire in db.execute("""SELECT name,em_cnattypeid FROM skills JOIN skill_effects e
+                                                ON e.id=effect_id WHERE name<>''"""):
+                    self.assertIn(wire, range(1, 128), label)
+                    index, _ = skill_research.lookup(label)
+                    if index is not None:
+                        self.assertEqual(index + 1, wire, label)
             catalog = character_definitions.load(paths)
             by_number = {v["collection_no"]: v for v in catalog.values()}
             self.assertEqual(by_number[4312]["model_id"], 4965)

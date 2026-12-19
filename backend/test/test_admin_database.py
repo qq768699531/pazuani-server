@@ -327,7 +327,9 @@ class AdminDatabaseTests(unittest.TestCase):
         self.assertEqual((fit["em_cnattypeid"], fit["em_cnat_blue"], fit["em_cnat_green"],
                           fit["em_cnat_yellow"]), (15, 0.7, 0.85, 0.9))
         mixed["level"] = None
-        self.assertEqual(restore_characters.skill_effect(mixed)["em_cnattypeid"], 0)
+        ungraded = restore_characters.skill_effect(mixed)
+        self.assertEqual(ungraded.pop("em_cnattypeid"), 15)
+        self.assertFalse(any(ungraded.values()))
 
         restore_characters.restore(self.path, commit=True)
         choices = admin_database.character_detail(self.path, 801)["skill_choices"]
@@ -353,18 +355,25 @@ class AdminDatabaseTests(unittest.TestCase):
         with core.connect(self.path) as db:
             self.assertEqual(db.execute("""SELECT name FROM skills JOIN skill_effects e
                 ON e.id=effect_id WHERE em_cnattypeid=0""").fetchall(), [("",)])
-            for name, wire in (("背水の陣LV3", 23), ("闘気・炎LV6", 1), ("ウォータームーブ", 110)):
+            for name, wire in (("背水の陣LV3", 23), ("闘気・炎LV6", 76), ("ウォータームーブ", 110)):
                 self.assertEqual(db.execute("""SELECT em_cnattypeid FROM skills JOIN skill_effects e
                     ON e.id=effect_id WHERE name=?""", (name,)).fetchone()[0], wire)
             db.execute("""UPDATE skill_effects SET em_cnattypeid=0 WHERE id IN
                 (SELECT effect_id FROM skills WHERE name IN ('背水の陣LV3','背水の陣LV2','闘気・炎LV6'))""")
             db.execute("UPDATE skills SET description='custom' WHERE name='背水の陣LV2'")
+            db.execute("""UPDATE skill_effects SET em_cnattypeid=1 WHERE id=
+                (SELECT effect_id FROM skills WHERE name='ウォータームーブ')""")
             db.execute("""UPDATE skill_effects SET em_cnat_ci=9 WHERE id=
                 (SELECT effect_id FROM skills WHERE name='闘気・炎LV6')""")
             db.commit()
-        self.assertEqual(restore.restore(self.path, types_only=True), ["背水の陣LV3"])
-        self.assertEqual(restore.restore(self.path, types_only=True, commit=True), ["背水の陣LV3"])
+        changed = ["背水の陣LV3", "ウォータームーブ"]
+        self.assertCountEqual(restore.restore(self.path, types_only=True), changed)
+        self.assertCountEqual(restore.restore(self.path, types_only=True, commit=True), changed)
         self.assertEqual(restore.restore(self.path, types_only=True), [])
+        with core.connect(self.path) as db:
+            self.assertEqual(dict(db.execute("""SELECT name,em_cnattypeid FROM skills JOIN skill_effects e
+                ON e.id=effect_id WHERE name IN ('背水の陣LV2','闘気・炎LV6','ウォータームーブ')""")),
+                {"背水の陣LV2": 0, "闘気・炎LV6": 0, "ウォータームーブ": 110})
         self.assertEqual(character_definitions.load(self.path)[801]["param"]["em_cnat"]["em_cnattypeid"], 23)
 
     def test_quest_numbers_are_collection_numbers(self):

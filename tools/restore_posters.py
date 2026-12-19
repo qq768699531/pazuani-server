@@ -11,6 +11,7 @@ import character_definitions
 from database import core, definitions
 from database.paths import DatabasePaths
 import puzzle_rules
+import skill_research
 from restore_characters import add_skills
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -22,13 +23,8 @@ def read(name):
 
 def fill_poster_descriptions(db):
     """Fill only unambiguous, blank text. Keep the assigned skills and effect records intact."""
-    text = {}
-    for label, row in read("character_poster_skills.json").items():
-        # Test compatibility only. A related level does not establish this level's strength.
-        description = ("（推定）" if row.get("inferred") else "") + row["description"]
-        text[label] = description
-        if "wikiName" in row:
-            text[row["wikiName"]] = description
+    text = {label: skill_research.poster_text(row) for label, row in skill_research.POSTERS.items()}
+    text.update({name: text[label] for name, label in skill_research.ALIASES.items()})
     missing = db.execute("""SELECT name,min(id) FROM skills GROUP BY name
                             HAVING count(*)=1 AND trim(min(description))=''""").fetchall()
     db.executemany("UPDATE skills SET description=? WHERE id=?",
@@ -36,7 +32,7 @@ def fill_poster_descriptions(db):
 
 
 def skill_slots(db, rows):
-    """Only reuse exact skill names. New text-only definitions have no guessed multipliers."""
+    """Reuse exact names and levels. The shared importer binds types without inventing rates."""
     entries = {}
     slots = {}
     for key, row in rows:

@@ -11,7 +11,7 @@
   "連撃の達人・八LV2": {"description": "連激を重ねると味方全体の攻撃力が上がる。", "inferred": true, "basedOn": "連激の達人・八"},
   "登用の達人": {"description": "だるまのドロップ率を高める。", "poster": 96},
   "武者修行": {"description": "手に入る経験値が増える。", "poster": 96},
-  "登用の達人LV5": {"description": "だるまのドロップ率を高める。", "inferred": true, "basedOn": "登用の達人"},
+  "登用の達人LV5": {"description": "だるまのドロップ率を高める（極）。", "image": "https://truth.bahamut.com.tw/s01/201607/d2c6321a79b5b132caf11e7f3531a156.PNG"},
   "あに玉集めの名人": {"description": "戦場で拾えるあに玉の量が増える。", "poster": 96},
   "密偵の達人": {"description": "総大将ガチャが発生しやすくなる。", "poster": 96},
   "あに玉集めの名人LV2": {"description": "戦場で落ちたあに玉の獲得量を増やす。", "poster": 60},

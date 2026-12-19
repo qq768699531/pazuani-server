@@ -15,6 +15,7 @@ import character_synthesis
 from database import definitions
 import puzzle_rules
 import restore_characters as research
+import skill_research
 from tools.restore_posters import fill_poster_descriptions
 
 
@@ -69,7 +70,7 @@ def ability(label, known):
     level = int(level) if level else None
     item = dict(name=name, level=level, description="")
     # FC2 能力一覧 gives the attacking color for each flag, not the wearer's color.
-    if level in (1, 2, 3, 4, 9) and name.endswith("の旗印") and name[0] in research.COLORS:
+    if level in (1, 2, 3, 4, 9) and name.endswith("の旗印") and name[:-3] in research.COLORS:
         target = dict(zip("炎氷嵐聖魔", "嵐炎氷魔聖"))[name[0]]
         item.update(rates={target: (100 - 5 * level) / 100},
                     description=f"{target}属性からの被ダメージを{5 * level}%軽減する。")
@@ -79,15 +80,12 @@ def ability(label, known):
         direction = "易く" if name == "命の召喚" else "難く"
         grade = "（" + "小中大"[level - 1] + "）" if level in (1, 2, 3) else ""
         item["description"] = f"回復ブロックが補充され{direction}なる{grade}。"
-    if name == "地獄の劫火":
-        item["description"] = "通常攻撃の後、敵全体に追撃することがある。"
     if name == "名称未詳・高HP回避":
         item["description"] = "HPが高いほど攻撃を回避しやすくなる。"
     if re.fullmatch(r"[炎氷嵐聖魔]の(休息|召喚|円陣)", name):
         item["rates"] = {name[0]: None}  # Existing test-compatible estimate.
-    index = research.skill_effect(item)["em_cnattypeid"] - 1
-    if index >= 0 and not item["description"]:
-        item["description"] = puzzle_rules.description(index)
+    if not item["description"]:
+        item["description"] = skill_research.lookup(label)[1]
     return item
 
 

@@ -39,7 +39,7 @@ function abilities(row) {
   return labels.map(slot => {
     const skill = posterSkills[slot.label.split(" [+")[0].replace(" LV", "LV")];
     const source = skill.inferred ? posterSkills[skill.basedOn] : skill;
-    const url = source.detailModel ? panels[source.detailModel].detailImage : posterUrls[source.poster];
+    const url = source.image ?? (source.detailModel ? panels[source.detailModel].detailImage : posterUrls[source.poster]);
     return { ...slot, ...skill, url };
   });
 }

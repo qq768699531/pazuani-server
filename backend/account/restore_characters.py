@@ -1,5 +1,6 @@
 """Apply researched records to matching v8 definitions regardless of ownership."""
 import argparse
+from collections import Counter
 from contextlib import closing
 import json
 from pathlib import Path
@@ -10,6 +11,7 @@ import character_growth
 from database import core, definition_fields, definitions
 from database.paths import DatabasePaths
 import puzzle_rules
+import skill_research
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -39,40 +41,8 @@ def estimated_rate(skill):
 
 
 def skill_name(skill):
-    level = skill["level"]
+    level = skill.get("level")
     return skill["name"] if level is None else f'{skill["name"]}LV{level}'
-
-
-# Zero-based PuzzleSkillType. Test compatibility mapping from reported effects.
-# A missing probability or multiplier does not make the skill an empty slot.
-REPORTED_TYPES = {
-    "みかわしの衣": 13, "医学の達人": 10, "斥候の達人": 11, "背水の陣": 22,
-    "なぎ払い": 24, "撹乱戦法": 26, "討伐の達人": 21, "二の太刀": 27,
-    "所持金274円なっしー": 9, "梨汁ブッシャー:;:.,*;": 19,
-    # Ranking artwork gives damage bonuses without levels or rates. Use the generic
-    # damage type for test compatibility and leave all color increments at zero.
-    "火の刀": 0, "鋼鉄の槍": 0, "登用の達人": 7,
-    "火の衣": 2, "水の衣": 2, "氷の衣": 2, "風の衣": 2, "光の衣": 2, "闇の衣": 2,
-    "～の休息": 14, "～の召喚": 3, "聖魔の円陣": 30,
-    "みんなと仲良くなるにゃ": 7, "みんなの安全を守るよ": 2,
-    "ウォータームーブ": 109, "ポイズンプロテクション": 110, "マグマプロテクション": 111,
-    "エンカウントダウン": 112, "エンカウントアップ": 112, "エンカウントクローズ": 112,
-    "ガーディアンキラー": 114, "ブースト": 116, "アンロック": 118,
-}
-
-# Name-only reports. Provisional test compatibility choices, not verified server IDs.
-PROVISIONAL_TYPES = {
-    "命の休息": 14, "梨汁ブシャー:;:.,*;": 19,
-    "地獄の劫火": 44, "名称未詳・高HP回避": 46, "優将・剛勇鎮西一": 37,
-    "先の先": 29, "忍耐の心": 23, "不消しの計略": 48, "反撃の達人": 37,
-    "連鎖の達人": 31, "命の召喚": 3, "攪乱戦法": 26,
-    "闘気": 0, "神気攻化": 125, "神気血気": 125, "神気回天": 125, "気回天": 125,
-    "氷消の名刀": 41, "氷消しの達人": 41, "氷消しの達人・極": 63,
-    "必殺技の達人": 33, "我武者羅の陣": 51, "多色攻擊": 32,
-    "三色の円舞": 32, "玉虫色の演舞": 74, "反擊の名人": 37,
-    "連激の達人": 31, "大将の采配": 62, "小夜時雨の太刀": 59,
-    "幻惑戦法": 68, "急所突き": 38, "聖の博打": 77,
-}
 
 
 def skill_effect(skill):
@@ -82,11 +52,7 @@ def skill_effect(skill):
         skill = dict(skill, leaderBonus=(10, 15, 20, 25, 30)[level - 1])  # FC2 能力一覧
     values = puzzle_rules.encode_generated_rates(skill_ratios(skill))
     if not values["em_cnattypeid"]:
-        name = skill["name"]
-        family = name.partition("・")[0]
-        index = REPORTED_TYPES.get(family)
-        if index is None:
-            index = PROVISIONAL_TYPES.get(name, PROVISIONAL_TYPES.get(family))
+        index, _ = skill_research.lookup(skill_name(skill))
         if index is not None:
             values["em_cnattypeid"] = index + 1
     return values
@@ -227,13 +193,45 @@ def _write_effect(db, identifier, values):
                (*definition_fields.values(fields, values), identifier))
 
 
-def fill_missing_effects(db, records, entries, *, types_only):
-    """Upgrade only previously imported, inactive rows with unchanged names and descriptions."""
+def restore_skill_types(db, records, entries):
+    """Reconcile reviewed text-only skills without changing per-level parameters."""
+    generated = {skill_name(s): skill_text(s) for s in entries}
+    effects = {row["id"]: row["param"] for row in records[3] if row["kind"] == "skill"}
+    skills = [s for s in records[2] if s["kind"] == "skill" and s["name"]]
+    counts = Counter(s["name"] for s in skills)
+    uses = Counter(s["effect_id"] for s in records[2] if s["kind"] == "skill")
+    changed = []
+    for skill in skills:
+        label = skill["name"]
+        index, text = skill_research.lookup(label)
+        if index is None or counts[label] != 1 or uses[skill["effect_id"]] != 1:
+            continue
+        effect_id = skill["effect_id"]
+        effect = effects[effect_id]
+        wire = effect["em_cnattypeid"]
+        if wire not in range(len(puzzle_rules.SKILL_NAMES) + 1):
+            continue
+        if any(value for key, value in effect.items() if key != "em_cnattypeid"):
+            continue
+        description = skill["description"]
+        preset = puzzle_rules.description(wire - 1) if wire else ""
+        if description not in ("", text, generated.get(label), preset, puzzle_rules.description(index)):
+            continue
+        change_type = wire != index + 1
+        change_text = text and description != text and (not description or change_type and description == preset)
+        if change_type:
+            db.execute("UPDATE skill_effects SET em_cnattypeid=? WHERE id=?", (index + 1, effect_id))
+        if change_text:
+            db.execute("UPDATE skills SET description=? WHERE id=?", (text, skill["id"]))
+        if change_type or change_text:
+            changed.append(label)
+    return changed
+
+
+def fill_missing_rates(db, records, entries):
+    """Fill only inactive rates for records with their original generated text."""
     effects = {row["id"]: row["param"] for row in records[3]}
-    if types_only:
-        entries = [skill for skill in entries if not any(skill_ratios(skill).values())]
-    else:
-        entries = [skill for skill in entries if estimated_rate(skill) is not None]
+    entries = [skill for skill in entries if estimated_rate(skill) is not None]
     expected = {skill_name(skill): skill for skill in entries}
     changed = []
     for record in records[2]:
@@ -251,6 +249,8 @@ def fill_missing_effects(db, records, entries, *, types_only):
 
 
 def skill_text(skill):
+    if not skill["description"]:
+        return skill_research.lookup(skill_name(skill))[1]
     return skill["description"] + (f'（{skill["grade"]}）' if "grade" in skill else "")
 
 
@@ -436,6 +436,20 @@ def restore(paths, *, commit=False, rates_only=False, correct_rates=False, types
     with core.connect(paths) as db:
         db.execute("ATTACH DATABASE ? AS seed", (definitions.DEFAULT_PATH.as_uri() + "?mode=ro",))
         db.execute("BEGIN IMMEDIATE")
+        if rates_only or correct_rates or types_only:
+            records, _ = definitions.read_connection(db)
+            entries = [*known.values(), *levels]
+            if correct_rates:
+                changed = correct_generated_rates(db, records, entries)
+            elif types_only:
+                changed = restore_skill_types(db, records, entries)
+            else:
+                changed = fill_missing_rates(db, records, entries)
+            updated, indexes = definitions.read_connection(db)
+            character_definitions.parse(*updated, indexes=indexes)
+            if commit:
+                db.commit()
+            return changed
         # Match original identities even after edits or reviewed artwork exchanges.
         eligible = list(db.execute("""
             SELECT c.model_id, c.id, c.collection_no FROM characters c
@@ -466,17 +480,6 @@ def restore(paths, *, commit=False, rates_only=False, correct_rates=False, types
                     raise ValueError(f"conflicting sources for collection No.{number}")
                 rows[str(model)] = quest[str(number)]
         records, _ = definitions.read_connection(db)
-        if rates_only or correct_rates or types_only:
-            entries = [*known.values(), *levels]
-            if correct_rates:
-                changed = correct_generated_rates(db, records, entries)
-            else:
-                changed = fill_missing_effects(db, records, entries, types_only=types_only)
-            updated, indexes = definitions.read_connection(db)
-            character_definitions.parse(*updated, indexes=indexes)
-            if commit:
-                db.commit()
-            return changed
         screens = json.loads(source.with_name("kemodrive.json").read_text(encoding="utf-8"))
         for model, screen in screens.items():
             # Preserve richer reports (notably model 180's Cost and special).
@@ -559,7 +562,7 @@ if __name__ == "__main__":
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--artwork", action="store_true", help="apply reviewed X artwork associations only")
     mode.add_argument("--correct-rates", action="store_true", help="encode older generated rates in client units")
-    mode.add_argument("--types-only", action="store_true", help="assign types to untouched text-only skills")
+    mode.add_argument("--types-only", action="store_true", help="reconcile reviewed types on unmodified text-only skills")
     mode.add_argument("--rates-only", action="store_true", help="fill inactive researched multipliers")
     parser.add_argument("--runtime", type=Path, default=ROOT / "runtime")
     args = parser.parse_args()

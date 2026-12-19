@@ -1,9 +1,29 @@
 import { afterEach, expect, it, vi } from "vitest";
 import { flushPromises, mount } from "@vue/test-utils";
 import Skills from "../src/skills/Skills.vue";
+import { skillSource } from "../src/skills/skillSource.js";
+import families from "../../docs/skill_types.json";
+import posters from "../../docs/character_poster_skills.json";
 import { createAdmin } from "../src/context.js";
 
 afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals(); });
+
+it("distinguishes original images, same-family evidence and unverified announcements", () => {
+  expect(skillSource("登用の達人LV5")).toMatchObject({title: "原图", url: expect.stringContaining("bahamut.com.tw")});
+  expect(skillSource("反擊の名人LV2").title).toBe("原图");
+  expect(skillSource("小夜時雨の太刀LV2")).toMatchObject({note: "同类技能推定", title: expect.stringContaining("五月雨の太刀")});
+  expect(skillSource("幻惑戦法LV4").note).toBe("效果与类型待核");
+  expect(skillSource("火の刀・不明LV1")).toBeUndefined();
+});
+
+it("links every reviewed family, poster and spelling variant to its evidence", () => {
+  const labels = new Set(Object.keys(families));
+  for (const [label, row] of Object.entries(posters)) {
+    labels.add(label);
+    if (row.wikiName) labels.add(row.wikiName);
+  }
+  for (const label of labels) expect(skillSource(label)?.url, label).toMatch(/^https:\/\//);
+});
 
 it("adds only the missing skill types after confirmation", async () => {
   const writes = [];

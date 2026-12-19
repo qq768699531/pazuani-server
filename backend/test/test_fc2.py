@@ -20,6 +20,7 @@ import game_views
 import play_actions
 import puzzle_rules
 import restore_characters
+import skill_research
 from tools import audit_characters, build_awakening_rules, restore_fc2
 from . import fixtures
 
@@ -161,11 +162,22 @@ class Fc2Tests(unittest.TestCase):
                 label, _, threshold = value.partition(" [+")
                 field = character_definitions.SKILLS[i]
                 self.assertEqual(param[field]["em_cnatname"], label, (row["number"], i))
+                index, _ = skill_research.lookup(label)
+                self.assertIsNotNone(index, label)
+                self.assertEqual(param[field]["em_cnattypeid"], index + 1, label)
                 if threshold:
                     self.assertEqual(param[f"awake_skill_{i}"], int(threshold[:-1]))
                 ordinary += int(i == 0)
                 total += bool(i)
         self.assertEqual((ordinary, total, unbound), (886, 834, 10))
+
+    def test_multiple_color_flags_do_not_use_the_first_color_as_a_single_flag(self):
+        for name, targets in (("嵐聖魔の旗印LV9", "嵐・聖・魔"), ("炎・嵐・魔の旗印LV1", "炎・嵐・魔")):
+            skill = restore_fc2.ability(name, {})
+            self.assertIn(targets, skill["description"])
+            values = restore_characters.skill_effect(skill)
+            self.assertEqual(values.pop("em_cnattypeid"), 2)
+            self.assertFalse(any(values.values()))
 
     def test_wiki_names_replace_placeholders_and_reimport_keeps_the_editors_choice(self):
         rows = json.loads(restore_fc2.FC2.read_text(encoding="utf-8"))

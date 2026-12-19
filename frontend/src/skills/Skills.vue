@@ -9,6 +9,7 @@ import { specialIcon } from "../shared/resources.js";
 import PreviewImage from "../shared/PreviewImage.vue";
 import SkillRecord from "./SkillRecord.vue";
 import SkillEffect from "./SkillEffect.vue";
+import { skillSource } from "./skillSource.js";
 
 const props = defineProps({
   kind: {type: String, default: "skill"},
@@ -53,6 +54,7 @@ const pageSize = ref(10), page = ref(1);
 const pages = computed(() => Math.max(1, Math.ceil(matches.value.length / pageSize.value)));
 const rows = computed(() => matches.value.slice((page.value - 1) * pageSize.value, page.value * pageSize.value));
 const effect = computed(() => bySkill.value.get(selected.value?.id));
+const source = computed(() => concrete && selected.value?.name && skillSource(selected.value.name));
 const missing = computed(() => data.value.missing_skills || []);
 
 function network(row) {
@@ -231,6 +233,10 @@ onActivated(() => {
           </span>
         </header>
         <SkillRecord :record="selected" :disabled="busy" @saved="selected.revision = $event" />
+        <p v-if="source" class="small mt-2 mb-0">
+          <span v-if="source.note" class="text-warning-emphasis me-2">{{ source.note }}</span>
+          <a :href="source.url" target="_blank" rel="noopener noreferrer">{{ source.title }} ↗</a>
+        </p>
         <div v-if="effectsOnly" class="mt-3">
           <p class="form-hint">类型名称和说明只用于后台。枚举和网络值由客户端固定。</p>
           <h3 class="h6">关联技能（{{ linkedSkills(selected).length }}）</h3>

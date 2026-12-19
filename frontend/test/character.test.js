@@ -439,6 +439,9 @@ it("shows poster descriptions and distinguishes inferred levels and disputed boo
   expect(panel.text()).toContain("满级 HP 2061 · 攻击 2135 · 回复 253");
   expect(panel.text()).toContain("觉醒能力 · 二五式・聖連激の達人 LV1");
   expect(panel.text()).toContain("5連激で最大");
+  await panel.setProps({ model: 3957 });
+  expect(panel.text()).toContain("だるまのドロップ率を高める（極）");
+  expect(panel.find('a[href$="d2c6321a79b5b132caf11e7f3531a156.PNG"]').exists()).toBe(true);
   await panel.setProps({ model: 5175 });
   expect(panel.text()).toContain("测试兼容推定");
   await panel.setProps({ model: 5273, number: 5155, name: "小松美羽・狛犬画" });
