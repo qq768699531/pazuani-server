@@ -42,6 +42,5 @@ function stage() {
     </label>
     <ResourcePicker v-if="effect.kind === 'special'" kind="special" :disabled="disabled"
       @choose="form.em_geo = $event; stage()" />
-    <p v-else>普通技能没有已核实的图片映射，不提供资源替换。</p>
   </details>
 </template>

@@ -43,8 +43,8 @@ it("adds only the missing skill types after confirmation", async () => {
 
 it("copies and deletes only on confirmed explicit operations", async () => {
   vi.useFakeTimers();
-  const rows = [{id: 2, kind: "skill", name: "Skill", description: "Text",
-    revision: "r", param: {em_cnattypeid: 56}}];
+  const rows = [{id: 2, kind: "special", name: "Skill", description: "Text",
+    revision: "r", param: {em_geo: 1}}];
   const writes = [];
   vi.stubGlobal("confirm", vi.fn().mockReturnValue(true));
   vi.stubGlobal("fetch", vi.fn(async (_path, options) => {
@@ -54,36 +54,36 @@ it("copies and deletes only on confirmed explicit operations", async () => {
       else rows.pop();
       return {ok: true, json: async () => ({})};
     }
-    return {ok: true, json: async () => ({records: [...rows], indexes: {skill: [55], special: []}})};
+    return {ok: true, json: async () => ({records: [...rows], indexes: {skill: [55], special: [0]}})};
   }));
-  const wrapper = mount(Skills, {global: {provide: {admin: createAdmin()}}});
+  const wrapper = mount(Skills, {props: {kind: "special"}, global: {provide: {admin: createAdmin()}}});
   await flushPromises();
-  await wrapper.find("select").setValue("skill:2");
+  await wrapper.find("select").setValue("special:2");
   await wrapper.find('input[type="number"]').setValue("99");
   await vi.advanceTimersByTimeAsync(5000);
   expect(writes).toHaveLength(0);
   await wrapper.findAll("button").find(button => button.text() === "确认新增").trigger("click");
   await flushPromises();
-  expect(writes[0]).toEqual({id: 99, kind: "skill", source_id: 2, expected: "r"});
+  expect(writes[0]).toEqual({id: 99, kind: "special", source_id: 2, expected: "r"});
   await wrapper.findAll("button").filter(button => button.text() === "删除").at(-1).trigger("click");
   await flushPromises();
-  expect(writes[1]).toEqual({id: 99, kind: "skill", expected: "new"});
+  expect(writes[1]).toEqual({id: 99, kind: "special", expected: "new"});
   expect(confirm).toHaveBeenCalledTimes(2);
   wrapper.unmount();
 });
 
 it("disables editing while an explicit operation is in flight", async () => {
-  const rows = [{id: 2, kind: "skill", name: "Skill", description: "Text",
-    revision: "r", param: {em_cnattypeid: 56}}];
+  const rows = [{id: 2, kind: "special", name: "Skill", description: "Text",
+    revision: "r", param: {em_geo: 1}}];
   let release;
   vi.stubGlobal("confirm", vi.fn().mockReturnValue(true));
   vi.stubGlobal("fetch", vi.fn(async (_path, options) => {
     if (options) await new Promise(resolve => { release = resolve; });
-    return {ok: true, json: async () => ({records: rows, indexes: {skill: [55], special: []}})};
+    return {ok: true, json: async () => ({records: rows, indexes: {skill: [55], special: [0]}})};
   }));
-  const wrapper = mount(Skills, {global: {provide: {admin: createAdmin(() => {})}}});
+  const wrapper = mount(Skills, {props: {kind: "special"}, global: {provide: {admin: createAdmin(() => {})}}});
   await flushPromises();
-  await wrapper.find("select").setValue("skill:2");
+  await wrapper.find("select").setValue("special:2");
   await wrapper.find('input[type="number"]').setValue("99");
   await wrapper.findAll("button").find(button => button.text() === "确认新增").trigger("click");
   expect(wrapper.find('input[maxlength="100"]').element.disabled).toBe(true);
@@ -112,11 +112,60 @@ it("updates every shared record revision after editing an effect", async () => {
   }));
   const wrapper = mount(Skills, {global: {provide: {admin: createAdmin()}}});
   await flushPromises();
+  expect(wrapper.find("details").exists()).toBe(false);
+  await wrapper.findAll("button").find(button => button.text() === "#8").trigger("click");
+  await flushPromises();
+  expect(wrapper.find("details").element.open).toBe(true);
+  expect(wrapper.find("textarea").exists()).toBe(false);
   await wrapper.find("details input").setValue("57");
   await vi.advanceTimersByTimeAsync(5000);
   expect(writes[0]).toEqual({id: 8, kind: "skill", changes: {em_cnattypeid: "57"}, expected: "effect-old"});
+  await wrapper.findAll("button").find(button => button.text() === "技能列表").trigger("click");
+  await flushPromises();
   await wrapper.findAll("button").filter(button => button.text() === "删除").at(-1).trigger("click");
   await flushPromises();
   expect(writes[1]).toEqual({id: 3, kind: "skill", expected: "new3"});
+  wrapper.unmount();
+});
+
+it("paginates and waits for edits before leaving the skill table", async () => {
+  vi.useFakeTimers();
+  const rows = Array.from({length: 23}, (_, i) => ({id: i + 1, kind: "skill",
+    name: "Skill " + i, description: "Text", param: {em_cnattypeid: 1}}));
+  const effects = rows.map(row => ({id: row.id + 100, kind: "skill",
+    references: [row.id], values: {em_cnattypeid: "1"}}));
+  const admin = createAdmin();
+  admin.request = vi.fn(async () => ({records: rows, effects}));
+  admin.post = vi.fn(async () => ({revision: "new"}));
+  const wrapper = mount(Skills, {global: {provide: {admin}}});
+  await flushPromises();
+  expect(wrapper.text()).not.toMatch(/刷新|复制|确认新增/);
+  expect(wrapper.findAll("tbody tr")).toHaveLength(10);
+  await wrapper.find("tbody input").setValue("Edited");
+  await wrapper.find('[aria-label="页码"]').setValue("3");
+  await wrapper.find("form.page-jump").trigger("submit");
+  expect(wrapper.findAll("tbody tr")).toHaveLength(10);
+  await vi.advanceTimersByTimeAsync(5000);
+  await flushPromises();
+  expect(wrapper.findAll("tbody tr")).toHaveLength(3);
+  expect(admin.post).toHaveBeenCalledTimes(1);
+  const click = async label => {
+    await wrapper.findAll("button").find(b => b.text() === label).trigger("click");
+    await flushPromises();
+  };
+  await click("共享效果定义");
+  expect(wrapper.findAll("details")).toHaveLength(10);
+  await click("下一页");
+  expect(wrapper.text()).toContain("第 2 / 3 页");
+  await click("技能列表");
+  expect(wrapper.text()).toContain("第 3 / 3 页");
+  await click("#123");
+  expect(wrapper.text()).toContain("第 3 / 3 页");
+  expect(wrapper.findAll("details").at(-1).element.open).toBe(true);
+  await click("技能列表");
+  await wrapper.find('input[type="search"]').setValue("Edited");
+  await flushPromises();
+  expect(wrapper.findAll("tbody tr")).toHaveLength(1);
+  expect(wrapper.find("tbody input").element.value).toBe("Edited");
   wrapper.unmount();
 });

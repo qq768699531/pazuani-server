@@ -2,6 +2,7 @@
 import { libraries } from "./api.js";
 import { computed, inject, onMounted, ref } from "vue";
 import { unsigned } from "../context.js";
+import SkillTable from "./SkillTable.vue";
 import SkillRecord from "./SkillRecord.vue";
 import SkillEffect from "./SkillEffect.vue";
 
@@ -13,9 +14,7 @@ const admin = inject("admin"), records = ref([]), effects = ref([]), indexes = r
 const source = ref(""), identifier = ref(""), busy = ref(false);
 const missing = ref([]), names = ref([]), symbols = ref({}), specials = ref([]), query = ref("");
 function typeName(record) {
-  if (record.kind === "special") return specials.value[record.param.em_geo - 1]?.name || "";
-  const index = record.param.em_cnattypeid - 1;
-  return [names.value[index], examples.value[index] && "资料例名 " + examples.value[index], symbols.value[index]].filter(Boolean).join(" · ");
+  return specials.value[record.param.em_geo - 1]?.name || "";
 }
 const filtered = computed(() => records.value.filter(row =>
   [row.id, row.name, row.description, typeName(row),
@@ -58,8 +57,7 @@ function effectSaved(effect, result) {
   }
 }
 function canCopy(record) {
-  return record.kind === "skill" ? indexes.value.skill.includes(record.param.em_cnattypeid - 1) :
-    indexes.value.special.includes(record.param.em_geo - 1);
+  return indexes.value.special.includes(record.param.em_geo - 1);
 }
 async function copy() {
   if (busy.value || admin.definitionBusy.value) return;
@@ -93,10 +91,11 @@ async function remove(record) {
 onMounted(() => load().catch(error => { admin.status.value = error.message; }));
 </script>
 <template>
-  <section class="skill-workspace">
+  <SkillTable v-if="kind === 'skill'" :records="records" :effects="effects" :missing="missing"
+    :names="names" :examples="examples" :symbols="symbols" :busy="busy" @add="addPresets" @delete="remove" @effect-saved="effectSaved" />
+  <section v-else class="skill-workspace">
     <h2>{{ label }}记录</h2>
-    <p v-if="kind === 'skill'">技能预设采用测试兼容参数。原版配招与部分触发条件尚未确认，请在分配前核对共享效果。</p>
-    <p v-else>名称按必杀图形显示，属性由武将决定。第 16 至 20 种暂用片假名标音。</p>
+    <p>名称按必杀图形显示，属性由武将决定。第 16 至 20 种暂用片假名标音。</p>
     <button class="btn btn-outline-primary btn-sm" type="button" :disabled="busy" @click="admin.navigate(load)">刷新</button>
     <fieldset :disabled="busy"><legend>复制{{ label }}记录</legend>
       <label>来源 <select v-model="source"><option value="">请选择</option>
@@ -108,8 +107,6 @@ onMounted(() => load().catch(error => { admin.status.value = error.message; }));
       <button class="btn btn-outline-primary btn-sm" type="button" :disabled="busy" @click="copy">确认新增</button>
       <p>复制沿用原效果；存在玩家数据、抽卡历史或定义引用时禁止删除。</p>
     </fieldset>
-    <button v-if="kind === 'skill' && missing.length" class="btn btn-outline-primary" type="button" :disabled="busy"
-      @click="addPresets">补齐 {{ missing.length }} 种缺失技能</button>
     <label>查找{{ label }} <input type="search" v-model="query" placeholder="记录 ID、名称、说明或枚举名"></label>
     <p v-if="!filtered.length">没有匹配记录</p>
     <div class="skill-records">
