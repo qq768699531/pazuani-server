@@ -5,6 +5,7 @@ import logging
 import math
 
 from database import definitions as definition_database
+from character_collection import is_costume
 import skill_definitions
 import puzzle_rules
 
@@ -162,6 +163,8 @@ def parse(rows, parameters, skills, effects, stars, collections, indexes=None):
                               "collection_no": collection["collection_no"],
                               "awake_param": dict(awake),
                               "star_level": star["star_level"]}
+        if is_costume(row["id"], row):
+            catalog[row["id"]]["resource_only"] = True
         numbers.add(collection["collection_no"])
     return catalog
 

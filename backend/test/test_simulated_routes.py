@@ -176,6 +176,29 @@ class SimulationTests(unittest.TestCase):
         self.assertEqual(self.post("request_home_param", vc="63000")["pp"][0]["iImageNo"], 16)
         self.assertEqual(self.catalog[2968]["param"]["model_id"], 2968)
 
+    def test_costume_list_change_and_cancel_use_wire_indices(self):
+        from admin import atlas
+
+        server = SimpleNamespace(resource_catalog=SimpleNamespace(complete_models={17, 28, 52, 300017}),
+                                 preview_catalog=SimpleNamespace(configured=False))
+        atlas.publish(server, self.catalog, {"archived": [], "monsters": []})
+        self.catalog = server.character_catalog
+        target = dict(em_id=41, serial_no=0)
+        def options():
+            return self.post("request_chara_costume_list", **target, awake=0)
+        self.assertEqual(options()["modelIdList"], [16, 300016])
+        self.assertEqual(options()["costume_change_id"], -1)
+        self.post("request_costume_change", **target, costume_change_id=300027, expected=400)
+        self.post("request_costume_change", **target, costume_change_id=300016)
+        self.assertEqual(options()["costume_change_id"], 300016)
+        unit = self.post("request_stock")["stock_array"][0]
+        self.assertEqual((unit["char_id"], unit["param"]["model_id"], unit["costume_change_id"]),
+                         (41, 16, 300016))
+        entries = self.post("request_dukan")["chara_array"]
+        self.assertEqual([e["param"]["em_id"] for e in entries], [41])
+        self.post("request_costume_change_cancel", **target)
+        self.assertEqual(options()["costume_change_id"], -1)
+
     def test_draw_store_retrieve_protect_and_sell(self):
         fixtures.open_pool(self.db, "friend", self.catalog)
         fixtures.open_pool(self.db, "box", self.catalog)

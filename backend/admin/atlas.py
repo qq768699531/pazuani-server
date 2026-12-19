@@ -1,7 +1,8 @@
-"""Server-only atlas policy. Roles are not inferred from ID ranges."""
+"""Server-only atlas policy. Costume artwork stays linked to its base character."""
 from collections import defaultdict
 from urllib.parse import parse_qs
 
+from character_collection import COSTUME_OFFSET, is_costume
 from database import atlas
 from .resources import _model_images
 
@@ -21,6 +22,14 @@ def publish(server, catalog, state=None):
     # Keep legacy rows available for stock, history, story and skill references.
     projected = {}
     for key, row in catalog.items():
+        if is_costume(key, row):
+            excluded.add(key)
+        paired = row["model_id"] + COSTUME_OFFSET
+        if key not in excluded and complete and paired in complete:
+            row = dict(row, costume_model_id=paired)
+        elif "costume_model_id" in row:
+            row = row.copy()
+            del row["costume_model_id"]
         if bool(row.get("resource_only")) != (key in excluded):
             row = dict(row, resource_only=key in excluded)
         projected[key] = row
@@ -70,6 +79,11 @@ def view(server, query):
         by_model, links = defaultdict(list), defaultdict(list)
         archived = set(state["archived"])
         for key, row in server.character_catalog.items():
+            if is_costume(key, row):
+                continue
+            if row.get("costume_model_id"):
+                links[row["costume_model_id"]].append(dict(kind="characters", id=key, name=row["name"],
+                                                           usage="换装模型", playable=True))
             by_model[row["model_id"]].append(dict(id=key, name=row["name"], archived=key in archived,
                                                    playable=not row.get("resource_only", False)))
             if row.get("awake_model_id"):
@@ -120,6 +134,8 @@ def save(server, payload):
                     or any(type(v) is not int or not 0 < v < 2**31 for v in row.values())
                     or row["id"] in models or "portrait" not in artwork.get(row["model_id"], ())):
                 raise ValueError("武将编号重复或立绘不可用")
+            if is_costume(row["id"], row):
+                raise ValueError("换装资源不能作为独立武将转入")
             models[row["id"]] = row["model_id"]
         state = atlas.save(server.db, op, models, payload["expected"])
         publish(server, server.character_catalog, state)
@@ -147,6 +163,8 @@ def save(server, payload):
     elif op == "restore":
         if len(images(server).get(item["model_id"], ())) != 2:
             raise ValueError("恢复为武将需要完整的立绘和头像")
+    if op in ("archive", "restore") and is_costume(item["id"], item):
+        raise ValueError("换装资源不能作为独立武将")
     state = atlas.save(server.db, op, item, payload["expected"])
     publish(server, server.character_catalog, state)
     return {"revision": state["revision"]}

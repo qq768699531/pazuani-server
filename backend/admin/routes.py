@@ -298,7 +298,13 @@ class AdminHandler:
                 return
             match = _DETAIL.fullmatch(parsed.path)
             if match:
-                self.respond(200, admin_database.character_detail(self.server.db, int(match[1])))
+                key = int(match[1])
+                row = self.server.character_catalog.get(key, {})
+                if atlas.is_costume(key, row):
+                    raise LookupError("换装资源请从对应武将查看")
+                detail = admin_database.character_detail(self.server.db, key)
+                detail["costume_model_id"] = row.get("costume_model_id")
+                self.respond(200, detail)
                 return
             match = _PREVIEW.fullmatch(parsed.path)
             if match:
@@ -385,19 +391,26 @@ class AdminHandler:
                     if isinstance(payload["changes"], dict) and "model_id" in payload["changes"]:
                         models = getattr(self.server.resource_catalog, "complete_models", None)
                         value = str(payload["changes"]["model_id"])
+                        if re.fullmatch(r"[0-9]{1,10}", value) and int(value) >= atlas.COSTUME_OFFSET:
+                            raise ValueError("换装资源不能作为基础模型")
                         if models is not None and (not re.fullmatch(r"[0-9]{1,10}", value) or int(value) not in models):
                             raise ValueError("武将需要完整立绘和头像")
                     catalog, result = admin_database.update_character_initial_values(
                         self.server.db, payload["id"], payload["changes"], payload["expected"])
                     atlas.publish(self.server, catalog)
+                    result["costume_model_id"] = self.server.character_catalog[payload["id"]].get("costume_model_id")
             elif self.path == "/admin/api/character-create":
                 with self.server.admin_lock:
+                    if any(type(payload.get(k)) is int and payload[k] >= atlas.COSTUME_OFFSET for k in ("id", "model_id")):
+                        raise ValueError("换装资源不能作为独立武将")
                     catalog = admin_database.create_character(
                         self.server.db, payload, getattr(self.server.resource_catalog, "complete_models", None))
                     atlas.publish(self.server, catalog)
                 result = {"id": payload["id"]}
             elif self.path == "/admin/api/character-copy" and set(payload) == {"id", "source_id", "collection_no", "expected"}:
                 with self.server.admin_lock:
+                    if any(type(payload[k]) is int and payload[k] >= atlas.COSTUME_OFFSET for k in ("id", "source_id")):
+                        raise ValueError("换装资源不能作为独立武将")
                     catalog = admin_database.copy_character(
                         self.server.db, payload["id"], payload["source_id"], payload["collection_no"], payload["expected"])
                     atlas.publish(self.server, catalog)

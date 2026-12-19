@@ -30,6 +30,31 @@ function mountAttached(component, options) {
 const shown = (wrapper, selector) =>
   window.getComputedStyle(wrapper.find(selector).element).display !== "none";
 
+it("previews both costume images without saving or changing the base model", async () => {
+  const admin = createAdmin();
+  admin.request = vi.fn(async path => ({
+    id: Number(path.split("/").at(-1)), name: "Test", model_id: 530, attribute: 0,
+    costume_model_id: path.endsWith("/1") ? 300530 : null,
+    stars: [], skill_ids: {}, skill_choices: [], special_types: [], special: {},
+  }));
+  const wrapper = mount(CharacterEditor, {props: {id: 1}, global: {provide: {admin}}});
+  await flushPromises();
+  const toggle = wrapper.get('[aria-label="换装预览"]');
+  const sources = () => wrapper.findAll(".character-previews img").slice(0, 2).map(img => img.attributes("src"));
+  const base = sources();
+  await toggle.setValue(true);
+  expect(sources()).toEqual(["portrait", "avatar"].map(part => `/admin/api/resources/model/300530/${part}`));
+  await toggle.setValue(false);
+  expect(sources()).toEqual(base);
+  await toggle.setValue(true);
+  expect(admin.queue.pending()).toBeFalsy();
+  await wrapper.setProps({id: 2});
+  await flushPromises();
+  expect(wrapper.find('[aria-label="换装预览"]').exists()).toBe(false);
+  expect(sources()[0]).toContain("/characters/2/portrait");
+  wrapper.unmount();
+});
+
 it("saves all twenty special types and other edited fields, then reloads them", async () => {
   vi.useFakeTimers();
   const state = {

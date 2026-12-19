@@ -131,7 +131,9 @@ def _equipment(tx, user, action, data, catalog):
         unit["grace"] = [owned[i] for i in ids]
     else:
         model = number(data, "costume_change_id") + 1 if action != "costume_change_cancel" else 0
-        if model not in (0, catalog[char]["model_id"], catalog[char]["awake_model_id"]):
+        row = catalog[char]
+        if model and (row.get("resource_only") or model not in (
+                row["model_id"], row["awake_model_id"], row.get("costume_model_id"))):
             raise LookupError("unknown costume")
         if action == "costume_change_bill":
             order = dict(id="local-"+uuid.uuid4().hex, em_id=char, serial_no=serial,

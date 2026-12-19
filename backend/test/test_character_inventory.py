@@ -189,6 +189,16 @@ class CharacterInventoryTests(unittest.TestCase):
         self.assertEqual(entries[1]["param"]["rarity_id"], 3)
         self.assertFalse(entries[1]["got_flag"])
 
+    def test_costume_records_never_grant_or_replace_base_discovery(self):
+        catalog = {key: {"param": {"em_id": key, "model_id": model}, "collection_no": key}
+                   for key, model in ((7, 530), (8, 300530), (300000, 1), (9, 300000))}
+        self.assertEqual(character_collection.from_ids({8}, {300000, 9}, catalog)["chara_array"], [])
+        entries = character_collection.from_ids({8}, {7}, catalog)["chara_array"]
+        self.assertEqual([(e["param"]["em_id"], e["got_flag"], e["find_flag"]) for e in entries],
+                         [(7, False, True)])
+        with self.assertRaises(LookupError):
+            character_collection.detail_stock({"stock_array": [{"char_id": 8}]}, catalog, (), 8)
+
     def test_collection_history_does_not_change_stock(self):
         stock = {"stock_array": [{"char_id": 7, "param": {"em_id": 7, "model_id": 2}}]}
         catalog = {7: {"param": stock["stock_array"][0]["param"], "collection_no": 7},

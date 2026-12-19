@@ -90,6 +90,9 @@ def dispatch(self, payload):
         if type(payload.get("em_id")) is not int:
             raise ValueError("invalid character identifier")
         entry = (self.server.character_catalog or {}).get(payload["em_id"])
+        if character_collection.is_costume(payload["em_id"], entry or {}):
+            self.respond(404, {"error": "character detail unavailable"})
+            return RESPONDED
         if entry and not entry.get("resource_only"):
             resources = getattr(self.server, "resource_catalog", None)
             paths = () if resources is None else resources.files

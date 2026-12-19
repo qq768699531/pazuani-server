@@ -5,6 +5,7 @@ import threading
 from urllib.parse import parse_qs
 from weakref import WeakKeyDictionary
 
+from character_collection import COSTUME_OFFSET
 from database import admin_definitions
 from resource_catalog import ROOT_PATH, ResourceCatalog
 
@@ -48,6 +49,8 @@ def choices(db, catalog, query):
     images = _model_images(catalog) if kind == "model" else {}
     ids = sorted(i for i in allowed.union(images) if search in str(i))
     complete = getattr(catalog, "complete_models", None)
+    if kind == "model":
+        allowed = {model for model in allowed if model < COSTUME_OFFSET}
     if kind == "model" and complete is not None:
         allowed = allowed.intersection(complete)
     start = (int(page) - 1) * _PAGE

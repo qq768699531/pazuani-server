@@ -71,6 +71,26 @@ class AdminHttpTests(unittest.TestCase):
         getattr(handler, "do_" + method)()
         return handler.send_response.call_args.args[0], handler.wfile.getvalue(), handler
 
+    def test_costume_art_is_linked_to_the_base_character(self):
+        from admin import atlas
+
+        complete = {1, 300001}
+        self.server.resource_catalog.complete_models = complete
+        self.server.character_catalog[2]["model_id"] = 300001
+        atlas.publish(self.server, self.server.character_catalog)
+        self.assertEqual(atlas.excluded(self.server).count(2), 1)
+        self.assertEqual(json.loads(self.request("GET", "/admin/api/characters?page=1")[1])["total"], 1)
+        self.assertEqual(self.request("GET", "/admin/api/characters/2")[0], 404)
+        detail = json.loads(self.request("GET", "/admin/api/characters/1")[1])
+        self.assertEqual(detail["costume_model_id"], 300001)
+        model = atlas.view(self.server, "kind=models&search=300001")["items"][0]
+        self.assertEqual(model["characters"], [])
+        self.assertEqual(model["links"][0]["id"], 1)
+        self.assertEqual(gacha.pool_ids(self.server.character_catalog), [1])
+        complete.remove(300001)
+        atlas.publish(self.server, self.server.character_catalog)
+        self.assertIsNone(self.server.character_catalog[1].get("costume_model_id"))
+
     def test_portrait_only_models_and_monsters_are_separate(self):
         from admin import atlas
         from resource_catalog import ROOT_PATH

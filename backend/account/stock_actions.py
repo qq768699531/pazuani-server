@@ -20,7 +20,19 @@ def handle(db, user, action, payload, catalog):
             raise ValueError("unknown character")
         if action == "exchange_anitama_chara_status":
             return character_definitions.stock_character(catalog, key, db=db)
-        return {"modelIdList": [catalog[key]["model_id"]], "costume_change_id": 0,
+        serial = payload.get("serial_no")
+        if type(serial) is not int or serial < 0 or catalog[key].get("resource_only"):
+            raise LookupError("unknown costume target")
+        with database.character.character_inventory_transaction(db, snapshot=True) as tx:
+            unit = tx.synthesis_character(user, key, serial)
+        if not unit:
+            raise LookupError("unknown costume target")
+        # Test compatibility: offer the base and paired artwork without charging.
+        row = catalog[key]
+        models = [row["model_id"]]
+        if row.get("costume_model_id"):
+            models.append(row["costume_model_id"])
+        return {"modelIdList": models, "costume_change_id": unit.get("costume_change_id", 0),
                 "costume_change_price": 0, "costume_change_ticket": 0}
     if not isinstance(payload.get("chara_list"), str):
         raise ValueError("expected serialized character list")

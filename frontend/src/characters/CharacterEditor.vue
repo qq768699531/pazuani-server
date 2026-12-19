@@ -16,6 +16,17 @@ const emit = defineEmits(["saved", "deleted"]);
 const admin = inject("admin");
 const data = ref(null);
 const form = reactive({});
+const costume = ref(false);
+const previewRoot = computed(() => costume.value && data.value?.costume_model_id
+  ? `/admin/api/resources/model/${data.value.costume_model_id}`
+  : `${api.characters}/${props.id}`);
+
+function updateModel(result) {
+  const model = Number(result.values.model_id);
+  if (model !== data.value.model_id) costume.value = false;
+  data.value.model_id = model;
+  data.value.costume_model_id = result.costume_model_id;
+}
 const operationBusy = ref(false);
 const activeTab = ref("basic");
 const tabs = [
@@ -35,6 +46,8 @@ const attributeLabel = computed(() => attributeName(form.attribute));
 watch(() => props.id, async id => {
   try {
     const result = await admin.request(`${api.characters}/${id}`);
+    if (props.id !== id) return;
+    costume.value = false;
     data.value = result;
     Object.assign(form, {name: result.name, star_id: result.star_id, attribute: result.attribute,
       collection_no: result.collection_no,
@@ -88,8 +101,8 @@ async function deleteCharacter() {
       <fieldset :disabled="operationBusy" class="detail-form">
         <header class="character-detail-header">
           <div class="previews character-previews">
-            <figure><PreviewImage :key="data.model_id" :src="`${api.characters}/${id}/portrait`" alt="角色大立绘" /><figcaption>大立绘</figcaption></figure>
-            <figure id="avatar"><PreviewImage :key="data.model_id" :src="`${api.characters}/${id}/avatar`" alt="角色小头像" /><figcaption>小头像</figcaption></figure>
+            <figure><PreviewImage :key="data.model_id" :src="`${previewRoot}/portrait`" alt="角色大立绘" /><figcaption>大立绘</figcaption></figure>
+            <figure id="avatar"><PreviewImage :key="data.model_id" :src="`${previewRoot}/avatar`" alt="角色小头像" /><figcaption>小头像</figcaption></figure>
             <figure id="special-icon">
               <PreviewImage :src="Number(form.em_geo) >= 1 && Number(form.em_geo) <= 20 ? `${api.specialTypes}/${Number(form.em_geo) - 1}/icon?attribute=${form.attribute}` : ''" alt="当前必杀图标" />
               <figcaption>必杀图标</figcaption>
@@ -102,6 +115,11 @@ async function deleteCharacter() {
               <AttributeIcon class="attribute-badge" :attribute="form.attribute" :label="attributeLabel" />
               {{ data.stars.find(star => star.star_id === form.star_id)?.star_level ?? data.star_level }}星
             </div>
+            <label v-if="data.costume_model_id" class="form-check form-switch mb-1">
+              <input v-model="costume" type="checkbox" role="switch" class="form-check-input" aria-label="换装预览">
+              <span class="form-check-label">换装预览</span>
+              <span class="small text-secondary ms-2">{{ costume ? '换装' : '普通' }} #{{ costume ? data.costume_model_id : data.model_id }}</span>
+            </label>
             <p class="small text-body-secondary mb-0">{{ data.special_rules?.[form.em_geo - 1]?.name || data.special.em_spatname }}</p>
           </div>
         </header>
@@ -138,7 +156,7 @@ async function deleteCharacter() {
             :class="{active: activeTab === 'awakening'}" role="tabpanel" aria-labelledby="detail-tab-awakening">
             <CharacterInitialValues v-if="data.initial_values" :id="id" :values="data.initial_values"
               :revision="data.initial_revision" :awake-model-id="data.awake_model_id"
-              @saved="data.model_id = Number($event.values.model_id)" />
+              @saved="updateModel" />
             <p v-else class="text-body-secondary mb-0">暂无模型与觉醒初始值。</p>
           </div>
         </div>
