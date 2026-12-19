@@ -48,6 +48,9 @@ REPORTED_TYPES = {
     "みかわしの衣": 13, "医学の達人": 10, "斥候の達人": 11, "背水の陣": 22,
     "なぎ払い": 24, "撹乱戦法": 26, "討伐の達人": 21, "二の太刀": 27,
     "所持金274円なっしー": 9, "梨汁ブッシャー:;:.,*;": 19,
+    # Ranking artwork gives damage bonuses without levels or rates. Use the generic
+    # damage type for test compatibility and leave all color increments at zero.
+    "火の刀": 0, "鋼鉄の槍": 0,
     "火の衣": 2, "氷の衣": 2, "風の衣": 2, "光の衣": 2, "闇の衣": 2,
     "～の休息": 14, "～の召喚": 3, "聖魔の円陣": 30,
     "みんなと仲良くなるにゃ": 7, "みんなの安全を守るよ": 2,

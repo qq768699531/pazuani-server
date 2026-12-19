@@ -205,6 +205,53 @@ class AdminDatabaseTests(unittest.TestCase):
         self.assertEqual(catalog[557]["star_level"], 5)
         self.assertEqual(catalog[544]["param"]["em_cnat"]["em_cnat_leaderat"], 0.25)
 
+    def test_famitsu_ranking_matches_artwork_without_renumbering(self):
+        import restore_characters
+
+        # Separate the artwork from both the character ID and its book number.
+        with database.core.connect(self.path) as db, db:
+            for table in ("characters", "character_parameters"):
+                db.execute(f"UPDATE {table} SET model_id=CASE id WHEN 606 THEN 609 ELSE 606 END "
+                           "WHERE id IN (606, 609)")
+        before = character_definitions.load(self.path)
+        restore_characters.restore(self.path, commit=True)
+        catalog = character_definitions.load(self.path)
+        with database.core.connect(self.path) as db:
+            costs = dict(db.execute("SELECT id, cost FROM character_parameters WHERE id BETWEEN 607 AND 612"))
+        for key, name, stars, attribute, ability in (
+            (609, "柳生十兵衛＋", 4, 0, "火の刀"),
+            (607, "柳生十兵衛三厳＋", 5, 0, "火の刀"),
+            (608, "新陰流・柳生十兵衛＋", 6, 0, "火の刀"),
+            (610, "胤舜＋", 4, 3, "鋼鉄の槍"),
+            (611, "宝蔵院胤舜＋", 5, 3, "鋼鉄の槍"),
+            (612, "宝蔵院流・胤舜＋", 6, 3, "鋼鉄の槍"),
+        ):
+            with self.subTest(name=name):
+                row = catalog[key]
+                param = row["param"]
+                self.assertEqual((row["name"], param["em_name"], row["star_level"], param["em_attribute"]),
+                                 (name, name, stars, attribute))
+                # Cost 100 stays in the database. The existing client projection uses four per star.
+                self.assertEqual((costs[key], param["cost"]), (100, 4 * stars))
+                skill = param["em_cnat"]
+                self.assertEqual((skill["em_cnatname"], skill["em_cnattypeid"]), (ability, 1))
+                for color in restore_characters.COLORS.values():
+                    self.assertEqual(skill["em_cnat_" + color], 0)
+        boss = catalog[100038]
+        self.assertEqual((boss["name"], boss["param"]["em_attribute"]), ("すまきふなっしー", 3))
+        self.assertEqual(boss["param"]["em_cnat"], before[100038]["param"]["em_cnat"])
+        self.assertEqual(boss["star_id"], before[100038]["star_id"])
+        for key in (607, 608, 609, 610, 611, 612, 100038):
+            prev, current = before[key], catalog[key]
+            for field in ("id", "collection_no", "model_id"):
+                self.assertEqual(current[field], prev[field])
+            for field in ("book_no", "em_maxlv", "em_hpmini", "em_hpmax", "em_atmini", "em_atmax",
+                          "em_remini", "em_remax"):
+                self.assertEqual(current["param"][field], prev["param"][field])
+            self.assertEqual(current["param"]["em_spat"]["em_geo"], prev["param"]["em_spat"]["em_geo"])
+        for key in (606, 613, 732, 733, 5029, 100035, 100036, 100037, 100039):
+            self.assertEqual(catalog[key], before[key])
+
     def test_independent_skill_levels_and_multiple_colors(self):
         import restore_characters
         import puzzle_rules
@@ -322,6 +369,12 @@ class AdminDatabaseTests(unittest.TestCase):
             self.assertEqual((entry["name"], entry["model_id"], entry["collection_no"],
                               entry["param"]["book_no"]), (name, model, no, no))
         self.assertEqual(catalog[5004]["star_level"], 4)
+        warrior = catalog[5005]["param"]
+        self.assertEqual([warrior[k] for k in ("rarity_id", "em_attribute", "cost", "em_maxlv")], [4, 4, 8, 40])
+        self.assertEqual([warrior[k] for k in ("em_hpmini", "em_atmini", "em_remini", "em_hpmax",
+                                               "em_atmax", "em_remax")], [274, 274, 74, 674, 574, 274])
+        self.assertEqual(warrior["em_cnat"]["em_cnatname"], "梨汁ブッシャー:;:.,*;")
+        self.assertEqual(warrior["em_spat"]["em_spatname"], "空烈陣")
         self.assertNotEqual(catalog[733]["name"], "武者ふなっしー")
         self.assertEqual(catalog[536], before[536])
         necky = catalog[580]["param"]

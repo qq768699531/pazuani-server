@@ -384,6 +384,22 @@ it("keeps pre-evolution abilities separate from evolved stats and shares the spe
   expect(panel.text()).not.toContain("嵐の召喚");
 });
 
+it("distinguishes printed Famitsu numbers from unnumbered ranking rewards and battle art", async () => {
+  const panel = mountAttached(CharacterSources, { props: { number: 733, model: 5005, name: "武者ふなっしー" } });
+  expect(panel.get("aside a").attributes("href")).toBe("https://app.famitsu.com/20130325_145487/");
+  expect(panel.text()).toContain("旧图鉴 No.733");
+  expect(panel.text()).toContain("满级 HP 674 · 攻击 574 · 回复 274");
+  await panel.setProps({ number: 566, model: 610, name: "胤舜＋" });
+  expect(panel.text()).toContain("按卡面「胤舜」");
+  expect(panel.text()).toContain("鋼鉄の槍");
+  expect(panel.text()).not.toContain("旧图鉴 No.");
+  await panel.setProps({ number: 7322, model: 100038, name: "すまきふなっしー" });
+  expect(panel.text()).toContain("讨伐战首领");
+  expect(panel.text()).not.toContain("满级 HP");
+  await panel.setProps({ model: 733 });
+  expect(panel.find("aside").exists()).toBe(false);
+});
+
 it("keeps early Famitsu artwork separate from the max-level screen and player reports", async () => {
   const panel = mountAttached(CharacterSources, { props: { number: 164, model: 164, name: "乱世の魔王・織田信長" } });
   expect(panel.get("aside a").attributes("href")).toBe("https://app.famitsu.com/20130213_128457/");
