@@ -14,14 +14,15 @@ const entries = [
   ...notes.map(row => ({ source: "notes", ...row })),
 ];
 const normalize = text => text.normalize("NFKC").toLowerCase().replace(/\s/g, "");
+const term = computed(() => normalize(props.search ?? query.value));
 const results = computed(() => {
-  const term = normalize(props.search ?? query.value);
-  if (/^no[.]\d+$/.test(term)) return entries.filter(row => row.number === term.slice(3));
+  if (/^no[.]\d+$/.test(term.value)) return entries.filter(row => row.number === term.value.slice(3));
   return entries.filter(row => normalize([
     row.number, row.name, row.attribute, row.stars + "星", describe(row.skill),
     ...row.awake.map(describe), row.detail,
-  ].join(" ")).includes(term));
+  ].join(" ")).includes(term.value));
 });
+const numbered = computed(() => results.value.filter(row => row.number).length);
 const effects = {
   ウォークプラス: "增加兑换的探索步数",
   ウォータームーブ: "允许在水面移动",
@@ -60,7 +61,9 @@ function describe(skill) {
 
 <template>
   <details class="my-3" :open="Boolean(search && results.length)">
-    <summary>图鉴号资料与未编号武将（{{ results.length }} / {{ entries.length }}）</summary>
+    <summary>
+      {{ term ? "匹配资料" : "武将资料" }} · 已编号 {{ numbered }} 条 · 原文未编号 {{ results.length - numbered }} 条
+    </summary>
     <p class="form-hint">No. 为图鉴号。属性按 BGs 探索表底色推定，方括号为觉醒门槛。模板立绘、必杀及成长数值待核。</p>
     <input v-if="search === undefined" v-model="query" type="search" class="form-control" aria-label="查询武将资料" placeholder="图鉴号、武将名或技能名">
     <button v-if="collectionNo != null && quest[collectionNo]" type="button" class="btn btn-sm btn-outline-primary my-2"

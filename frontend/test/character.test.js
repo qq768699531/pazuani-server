@@ -2,6 +2,7 @@ import { afterEach, expect, it, vi } from "vitest";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { mount, flushPromises } from "@vue/test-utils";
+import CharacterResearch from "../src/characters/CharacterResearch.vue";
 import CharacterEditor from "../src/characters/CharacterEditor.vue";
 import { createAdmin } from "../src/context.js";
 
@@ -290,6 +291,16 @@ it("shows validation and conflict errors in the current tab, keeps the draft, an
   ]);
   expect(admin.status.value).toBe("已保存");
   expect(admin.queue.pending()).toBe(false);
+});
+
+it("counts numbered references and unnumbered notes separately in search results", async () => {
+  const wrapper = mountAttached(CharacterResearch, { props: { search: "" } });
+  const summary = () => wrapper.get("summary").text();
+  expect(summary()).toBe("武将资料 · 已编号 90 条 · 原文未编号 13 条");
+  await wrapper.setProps({ search: "No.5382" });
+  expect(summary()).toBe("匹配资料 · 已编号 1 条 · 原文未编号 0 条");
+  await wrapper.setProps({ search: "岡崎城主" });
+  expect(summary()).toBe("匹配资料 · 已编号 0 条 · 原文未编号 1 条");
 });
 
 it("matches Famitsu artwork by model even when collection numbers are compacted", async () => {
