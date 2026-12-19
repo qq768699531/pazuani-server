@@ -39,8 +39,8 @@ def parameters(db):
     if config is None:
         raise LookupError("gacha configuration unavailable")
     friend = {
-        **unavailable, "title": config[1],
-        "txt": "図鑑掲載の武将から均等抽選" if config[2] == "所持済み初期キャラのコピー" else config[2],
+        **unavailable, "title": "無料テスト" if config[1] == "ローカル無料テスト" else config[1],
+        "txt": "対象の武将から抽選" if config[2] == "所持済み初期キャラのコピー" else config[2],
         "defCost": 0, "nowCost": 0,
         "lunch": False, "limited": 0, "maturi_txt": "",
     }
@@ -148,6 +148,13 @@ def draw(db, user_id, count, request_id=None, *, catalog=None, random_pool=False
                 raise ValueError("inconsistent character instance")
 
         pool = pool_ids(catalog) if random_pool else []
+        weights = None
+        if random_pool and mode == "friend":
+            # 测试兼容行为：仅在好友抽取使用指定方案，定义变化后重新检查可用性。
+            configured = transaction.friend_weights()
+            if configured is not None:
+                pool = [key for key in pool if key in configured]
+                weights = [configured[key] for key in pool]
         if mode == "stepup":
             pool = stepup_pool(catalog)
         if random_pool and not pool:
@@ -184,6 +191,8 @@ def draw(db, user_id, count, request_id=None, *, catalog=None, random_pool=False
                 raise LookupError("empty campaign box")
             picks = [box.pop()]
             progress.store(user_id, "box", box)
+        elif weights is not None:
+            picks = random.choices(pool, weights=weights, k=count)
         else:
             picks = random.choices(pool, k=count) if pool else [char_id] * count
 

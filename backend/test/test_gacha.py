@@ -44,6 +44,38 @@ class GachaTests(unittest.TestCase):
         inventory.initialize_starter_inventory(self.db, "a", self.starter)
         inventory.grant(self.db, "b", self.starter)
 
+    def test_friend_pool_revision_validation_and_retry(self):
+        from .test_character_definitions import definition, parse_rows
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        path = fixtures.two_databases(directory.name)
+        fixtures.create_saves(path, [("a", 7)])
+        inventory.initialize(path)
+        gacha.initialize(path)
+        inventory.initialize_starter_inventory(path, "a", self.starter)
+        catalog = parse_rows([definition(7, 42), definition(9, 77, 9)])
+        pools = [{"name": "A", "entries": [{"id": 9, "weight": 3}, {"id": 7, "weight": 1}]}]
+        saved = database.gacha.save_friend_pools(path, "A", pools, 0, {7, 9})
+        gacha.initialize(path)
+        self.assertEqual(database.gacha.friend_pools(path), saved)
+        with self.assertRaises(ValueError):
+            database.gacha.save_friend_pools(path, None, [], 0, set())
+        for entries in ([], [{"id": 8, "weight": 1}], [{"id": 7, "weight": True}],
+                        [{"id": 7, "weight": 0}], pools[0]["entries"] * 2):
+            with self.assertRaises(ValueError):
+                database.gacha.save_friend_pools(path, "A", [{"name": "A", "entries": entries}], 1, {7, 9})
+        self.assertEqual(database.gacha.friend_pools(path), saved)
+        with patch.object(gacha.random, "choices", return_value=[9]) as choose:
+            result = gacha.draw(path, "a", 1, "retry", catalog=catalog, random_pool=True)
+            choose.assert_called_once_with([7, 9], weights=[1, 3], k=1)
+        pools[0]["entries"].pop(0)
+        database.gacha.save_friend_pools(path, "A", pools, 1, {7, 9})
+        self.assertEqual(gacha.draw(path, "a", 1, "retry", catalog=catalog, random_pool=True), result)
+        self.assertEqual({x["char_id"] for x in gacha.draw(
+            path, "a", 10, "new", catalog=catalog, random_pool=True)}, {7})
+        with self.assertRaises(LookupError):
+            gacha.draw(path, "a", 1, "empty", catalog={9: catalog[9]}, random_pool=True)
+
     def cleanup_database(self):
         for suffix in ("", "-journal", "-wal", "-shm"):
             Path(self.db + suffix).unlink(missing_ok=True)
@@ -173,7 +205,7 @@ class GachaTests(unittest.TestCase):
             account_handler.AccountHandler.signed_protocol_post(handler)
 
         request(payload)
-        handler.respond.assert_called_with(409, {"error": "local gacha unavailable"})
+        handler.respond.assert_called_with(409, {"error": "gacha unavailable"})
         self.assertEqual(inventory.count(path, "a"), {"num": 1})
         handler.server.character_catalog = parse_rows([definition(7, 42), definition(9, 77, 9)])
         with self.assertNoLogs(level="WARNING"):
@@ -183,7 +215,7 @@ class GachaTests(unittest.TestCase):
             self.assertEqual(handler.original_response.call_args.args[0], first)
         self.assertEqual(inventory.count(path, "a"), {"num": 2})
         request({**payload, "num": 10})
-        handler.respond.assert_called_with(409, {"error": "local request id conflict"})
+        handler.respond.assert_called_with(409, {"error": "request id conflict"})
         request({**payload, "local_request_id": None})
         handler.respond.assert_called_with(400, {"error": "invalid request"})
 

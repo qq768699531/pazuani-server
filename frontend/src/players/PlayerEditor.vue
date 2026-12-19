@@ -9,6 +9,9 @@ import PlayerInstances from "./PlayerInstances.vue";
 import PlayerFormation from "./PlayerFormation.vue";
 import PlayerTutorial from "./PlayerTutorial.vue";
 
+const tabs = [["state", "资料与进度"], ["assets", "钱包与道具"], ["instances", "武将实例"],
+  ["formation", "编队"], ["tutorial", "教程"], ["mail", "邮件"]];
+const tab = ref("state");
 const props = defineProps({id: {type: String, required: true}});
 const admin = inject("admin"), data = ref(null), wallet = reactive({money: "", anitama: ""});
 const draft = reactive({subject: "", body: "", money: "", anitama: ""});
@@ -68,10 +71,16 @@ async function sendMail() {
 <template>
   <div v-if="data">
     <h3>玩家 {{ data.user_id }} · 初始角色 {{ data.character_id }}</h3>
-    <PlayerState :user-id="id" />
-    <PlayerInstances :user-id="id" />
-    <PlayerFormation :user-id="id" />
-    <PlayerTutorial :user-id="id" />
+    <nav class="nav nav-tabs mb-3" aria-label="玩家数据">
+      <button v-for="[key, label] in tabs" :key="key" type="button" class="nav-link"
+        :class="{active: key === tab}" :aria-pressed="key === tab"
+        @click="admin.navigate(() => tab = key)">{{ label }}</button>
+    </nav>
+    <PlayerState v-if="tab === 'state'" :user-id="id" />
+    <PlayerInstances v-if="tab === 'instances'" :user-id="id" />
+    <PlayerFormation v-if="tab === 'formation'" :user-id="id" />
+    <PlayerTutorial v-if="tab === 'tutorial'" :user-id="id" />
+    <div v-show="tab === 'assets'">
     <form @submit.prevent><fieldset><legend>钱包</legend>
       <p>{{ data.wallet ? '已有钱包' : '钱包尚不存在；修改后将创建钱包' }}</p>
       <label>金币 <input v-model="wallet.money" type="number" min="0" max="2147483647" @input="stageWallet"></label>
@@ -80,15 +89,18 @@ async function sendMail() {
     <fieldset><legend>玩家道具快照</legend><p>最多显示前 200 项；编辑已有项，不创建道具主数据。</p>
       <PlayerItem v-for="item in data.items" :key="`${id}:${item.id}`" :user-id="id" :item="item" />
     </fieldset>
+    </div>
+    <div v-show="tab === 'mail'">
     <fieldset><legend>最近 100 封邮件</legend>
       <MailRecord v-for="mail in data.mail" :key="mail.uid" :record="mail" :user-id="id" />
     </fieldset>
-    <form @submit.prevent="sendMail"><fieldset><legend>发送本地邮件</legend>
+    <form @submit.prevent="sendMail"><fieldset><legend>发送邮件</legend>
       <label>主题 <input v-model="draft.subject" maxlength="100" required @input="stageDraft"></label>
       <label>正文 <textarea v-model="draft.body" maxlength="4000" @input="stageDraft"></textarea></label>
       <label>金币附件 <input v-model="draft.money" type="number" min="0" max="2147483647" required @input="stageDraft"></label>
       <label>安魂玉附件 <input v-model="draft.anitama" type="number" min="0" max="2147483647" required @input="stageDraft"></label>
       <button class="btn btn-outline-primary btn-sm" :disabled="admin.mailSending.value">确认投递</button>
     </fieldset></form>
+    </div>
   </div>
 </template>

@@ -13,7 +13,7 @@ it("exposes star definitions as a standalone navigation tab", async () => {
   } } });
   const tabs = wrapper.findAll("nav .nav-link");
   expect(tabs.map(tab => tab.text())).toEqual([
-    "武将图鉴", "星级定义", "技能与必杀", "玩家 / 实例 / 编队 / 教程 / 邮件", "资源包编辑",
+    "武将图鉴", "星级定义", "技能与必杀", "玩家管理", "卡池管理", "资源包编辑",
   ]);
   const starsTab = tabs.find(tab => tab.text() === "星级定义");
   await starsTab.trigger("click");

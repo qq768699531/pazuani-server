@@ -71,6 +71,17 @@ class AdminHttpTests(unittest.TestCase):
         getattr(handler, "do_" + method)()
         return handler.send_response.call_args.args[0], handler.wfile.getvalue(), handler
 
+    def test_friend_pool_management(self):
+        path = "/admin/api/gacha-pools"
+        current = json.loads(self.request("GET", path)[1])
+        key = current["characters"][0]["id"]
+        body = json.dumps({"expected": current["revision"], "active": "Demo", "pools": [
+            {"name": "Demo", "entries": [{"id": key, "weight": 10}]}]}).encode()
+        self.assertEqual(self.request("POST", path, body)[0], 403)
+        for status in (200, 400):
+            self.assertEqual(self.request("POST", path, body, origin="http://192.168.1.2:53184")[0], status)
+        self.assertEqual(json.loads(self.request("GET", path)[1])["active"], "Demo")
+
     def test_read_edit_and_immediate_catalog_refresh(self):
         code, content, _ = self.request("GET", "/admin/")
         self.assertEqual(code, 200)

@@ -895,3 +895,26 @@ PRAGMA application_id = 1348093269
 PRAGMA user_version = 3
 -- name: initialize_admin_mail_drafts
 CREATE TABLE IF NOT EXISTS admin_mail_drafts (user_id TEXT PRIMARY KEY, subject TEXT NOT NULL, body TEXT NOT NULL, money INTEGER NOT NULL, anitama INTEGER NOT NULL, revision INTEGER NOT NULL)
+
+-- name: create_friend_pool_settings
+CREATE TABLE IF NOT EXISTS friend_pool_settings (id INTEGER PRIMARY KEY CHECK(id=1), active TEXT, revision INTEGER NOT NULL)
+-- name: default_friend_pool_settings
+INSERT OR IGNORE INTO friend_pool_settings VALUES (1, NULL, 0)
+-- name: create_friend_pool_entries
+CREATE TABLE IF NOT EXISTS friend_pool_entries (
+    pool TEXT NOT NULL, char_id INTEGER NOT NULL, weight INTEGER NOT NULL CHECK(weight BETWEEN 1 AND 1000000),
+    PRIMARY KEY(pool, char_id))
+-- name: friend_pool_settings
+SELECT active, revision FROM friend_pool_settings WHERE id=1
+-- name: friend_pool_entries
+SELECT pool, char_id, weight FROM friend_pool_entries ORDER BY rowid
+-- name: active_friend_weights
+SELECT char_id, weight FROM friend_pool_entries WHERE pool=?
+-- name: replace_friend_settings
+UPDATE friend_pool_settings SET active=?, revision=revision+1 WHERE id=1 AND revision=?
+-- name: clear_friend_entries
+DELETE FROM friend_pool_entries
+-- name: insert_friend_entry
+INSERT INTO friend_pool_entries VALUES (?, ?, ?)
+-- name: begin_friend_snapshot
+BEGIN

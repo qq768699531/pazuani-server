@@ -16,6 +16,8 @@ from . import bundle_api
 from database import admin_player as player_database
 from database import admin_inventory as inventory_database
 from database import admin_tutorial as tutorial_database
+import database.gacha
+import gacha
 import mail
 import service
 from server_address import PRIVATE_NETWORKS as _PRIVATE, lan_address
@@ -178,6 +180,17 @@ class AdminHandler:
                     raise ValueError("invalid query")
                 self.respond(200, player_database.player_state(self.server.db, query["id"][0]))
                 return
+            if parsed.path == "/admin/api/gacha-pools":
+                if parsed.query:
+                    raise ValueError("query not allowed")
+                with self.server.admin_lock:
+                    catalog = gacha.draw_catalog(self.server)
+                    result = database.gacha.friend_pools(self.server.db)
+                    result["characters"] = [
+                        {"id": key, "name": catalog[key]["param"]["em_name"], "star": catalog[key]["star_id"]}
+                        for key in sorted(gacha.pool_ids(catalog))]
+                self.respond(200, result)
+                return
             if parsed.path == "/admin/api/gacha-config":
                 if parsed.query:
                     raise ValueError("query not allowed")
@@ -282,17 +295,18 @@ class AdminHandler:
             if not editing and self.path not in {"/admin/api/characters", "/admin/api/player",
                                  "/admin/api/stars", "/admin/api/skills", "/admin/api/mail",
                                  "/admin/api/mail-draft", "/admin/api/player-section",
-                                 "/admin/api/mail-edit", "/admin/api/gacha-config",
+                                 "/admin/api/mail-edit", "/admin/api/gacha-config", "/admin/api/gacha-pools",
                                  "/admin/api/player-instances", "/admin/api/player-instance",
                                  "/admin/api/player-formation", "/admin/api/player-tutorial",
                                  "/admin/api/character-statistics", "/admin/api/character-initial-values", "/admin/api/star-delete",
                                  "/admin/api/skill-copy", "/admin/api/skill-delete", "/admin/api/skill-effect",
                                  "/admin/api/character-copy", "/admin/api/character-delete"}:
                 raise LookupError("administration route not found")
+            limit = 2**21 if self.path == "/admin/api/gacha-pools" else _MAX_BODY
             lengths, types = self.headers.get_all("Content-Length", []), self.headers.get_all("Content-Type", [])
             if (self.headers.get_all("Transfer-Encoding") or len(lengths) != 1
                     or not re.fullmatch(r"[0-9]{1,7}", lengths[0])
-                    or int(lengths[0]) > (bundle_api.MAX_BODY if editing else _MAX_BODY)
+                    or int(lengths[0]) > (bundle_api.MAX_BODY if editing else limit)
                     or len(types) != 1 or types[0].strip().lower() != "application/json"):
                 raise ValueError("expected bounded application/json request")
             data = self.rfile.read(int(lengths[0]))
@@ -350,6 +364,11 @@ class AdminHandler:
             elif self.path == "/admin/api/mail-edit" and set(payload) == {"user_id", "uid", "changes", "expected"}:
                 result = player_database.update_mail(self.server.db, payload["user_id"],
                     payload["uid"], payload["changes"], payload["expected"])
+            elif self.path == "/admin/api/gacha-pools" and set(payload) == {"active", "pools", "expected"}:
+                with self.server.admin_lock:
+                    result = database.gacha.save_friend_pools(
+                        self.server.db, payload["active"], payload["pools"], payload["expected"],
+                        set(gacha.pool_ids(gacha.draw_catalog(self.server))))
             elif self.path == "/admin/api/gacha-config" and set(payload) == {"changes", "expected"}:
                 result = player_database.update_gacha_config(self.server.db, payload["changes"], payload["expected"])
             elif self.path == "/admin/api/player-instances" and set(payload) == {"user_id", "changes"}:
