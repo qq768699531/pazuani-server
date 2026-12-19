@@ -176,16 +176,3 @@ onMounted(load);
     </section>
   </div>
 </template>
-
-<style scoped>
-.atlas-list { flex: 1; min-height: 8rem; overflow: auto; }
-.atlas-list thead { position: sticky; top: 0; z-index: 1; --bs-table-bg: var(--bs-tertiary-bg); }
-.atlas-list th { white-space: nowrap; font-size: .875rem; }
-.atlas-list tbody tr { cursor: pointer; }
-.atlas-choice { background: none; border: none; color: inherit; text-align: left; overflow-wrap: anywhere; width: 100%; padding: 0; }
-.atlas-choice :deep(img) { width: 2.25rem; height: 2.25rem; object-fit: contain; }
-.page-jump input { width: 5rem; }
-@media (max-width: 991px), (max-height: 719px) {
-  .atlas-list { max-height: 48vh; }
-}
-</style>

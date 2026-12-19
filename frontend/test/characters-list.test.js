@@ -27,7 +27,8 @@ it("pages ten characters at a time through backend pages and keeps search and em
   const wrapper = mount(Characters, {global: {provide: {admin: createAdmin()}, stubs: {CharacterEditor: true}}});
   await flushPromises();
   expect(requests[0]).toBe("/admin/api/characters?search=&page=1");
-  expect(wrapper.findAll(".character-card")).toHaveLength(10);
+  expect(wrapper.findAll(".atlas-list tbody tr.character-card")).toHaveLength(10);
+  expect(wrapper.findAll(".atlas-list th").map(cell => cell.text())).toEqual(["ID", "名称", "图鉴号", "属性 / 星级"]);
   expect(wrapper.text()).toContain("共 23 个武将");
   expect(wrapper.text()).not.toMatch(/批量操作|已勾选/);
   expect(wrapper.find('.character-card input[type="checkbox"]').exists()).toBe(false);

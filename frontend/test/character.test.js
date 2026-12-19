@@ -157,6 +157,7 @@ it("groups detail editing into visible tabs and keeps unsaved form and nested ch
   expect(wrapper.find(".attribute-badge").text()).toBe("");
   expect(wrapper.findAll("#detail-panel-basic select")).toHaveLength(5);
   await wrapper.find('input[maxlength="100"]').setValue("Draft");
+  expect(wrapper.find(".character-identity h2").text()).toBe("Draft");
 
   await tabs[1].trigger("click");
   expect(wrapper.find("#detail-panel-special").classes()).toContain("active");

@@ -102,8 +102,7 @@ async function deleteCharacter() {
 </script>
 
 <template>
-  <section aria-labelledby="detail-title">
-    <h2 id="detail-title">武将详情</h2>
+  <section aria-label="武将详情">
     <form v-if="data" @submit.prevent>
       <fieldset :disabled="operationBusy" class="detail-form">
         <header class="character-detail-header">
@@ -116,16 +115,13 @@ async function deleteCharacter() {
             </figure>
           </div>
           <div class="character-identity">
-            <div class="d-flex flex-wrap gap-2 align-items-center mb-2">
-              <span class="badge text-bg-secondary">ID {{ data.id }}</span>
-              <span class="badge text-bg-info">模型 {{ data.model_id }}</span>
-              <span class="badge text-bg-light border">{{ data.star_level }}星</span>
-              <span class="badge text-bg-light border attribute-badge">
-                <AttributeIcon :attribute="form.attribute" :label="attributeLabel" />
-              </span>
+            <h2 class="mb-1">{{ form.name || data.name }}</h2>
+            <div class="d-flex flex-wrap align-items-center gap-1 small text-secondary mb-1">
+              武将 #{{ data.id }} · 图鉴 {{ form.collection_no || '—' }} · 模型 {{ data.model_id }} ·
+              <AttributeIcon class="attribute-badge" :attribute="form.attribute" :label="attributeLabel" />
+              {{ data.star_level }}星
               <span v-if="!form.collection_visible" class="badge text-bg-warning">图鉴隐藏</span>
             </div>
-            <p class="small text-body-secondary mb-1">图鉴 ID {{ form.collection_no || '—' }}</p>
             <p class="small text-body-secondary mb-0">当前必杀：{{ data.special_rules?.[form.em_geo - 1]?.name || data.special.em_spatname }}（网络值 {{ form.em_geo }}）</p>
           </div>
         </header>
