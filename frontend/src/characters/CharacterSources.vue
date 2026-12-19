@@ -1,6 +1,7 @@
 <script setup>
 import { computed } from "vue";
 import references from "./famitsu.json";
+import kemodrive from "./kemodrive.json";
 import screens from "../../../docs/character_screens.json";
 import quest from "./quest.json";
 import notes from "./notes.json";
@@ -13,6 +14,7 @@ import variants from "../../../docs/character_variants.json";
 import supplement from "../../../docs/character_supplement.json";
 
 const props = defineProps({ number: [Number, String], model: Number, name: String });
+const introduction = "https://kemodrive.com/pazani-introduction";
 const variant = computed(() => variants[props.model]);
 const portrait = computed(() => references[props.model]);
 const byBook = computed(() => Object.values(references).find(row => row.number && Number(row.number) === Number(props.number)));
@@ -29,6 +31,15 @@ const cards = computed(() => {
     result.push({ title: "巴哈姆特 · 武将详情截图", url: forum(screen.post), basis: byNumber, row: screen,
       detail: "编号取自画面。属性按头像外框推定，三围不含括号内加成。",
       caution: screen.name ? "" : "截图名称未完整辨认，待核。" });
+  }
+  for (const [candidate, row] of Object.entries(kemodrive)) {
+    const sameModel = Number(candidate) === model;
+    if (row.number ? row.number !== Number(number) : !sameModel) continue;
+    result.push({ title: row.number ? "ケモドライブ · 图鉴截图" : "ケモドライブ · 进化宣传图",
+      url: introduction, basis: row.number ? `${byNumber} · 模型 ${candidate}` : byModel, row,
+      detail: row.basis + "属性按立绘描边推定。",
+      caution: !row.number ? "宣传图未标图鉴号，保留测试兼容编号。"
+        : !sameModel ? "截图立绘与当前模型不同，请核对。" : "" });
   }
   const entry = quest[number];
   const match = matches[number];
@@ -89,15 +100,20 @@ const cards = computed(() => {
 
 <template>
   <div class="vstack gap-3 small">
-    <p v-if="!reference && !portrait && !paired && !cards.length" class="mb-0 text-body-secondary">{{ variant ? "此名称依据立绘推定，暂无直接网页来源。" : "暂无匹配的网页来源。" }}</p>
+    <p v-if="!reference && !portrait && !paired && !kemodrive[model] && !cards.length" class="mb-0 text-body-secondary">{{ variant ? "此名称依据立绘推定，暂无直接网页来源。" : "暂无匹配的网页来源。" }}</p>
     <p v-else class="mb-0 text-body-secondary">以下为网页资料与比对结果。推断项仅供测试兼容，未列出的数值仍待核实。</p>
     <p v-if="portrait?.number && portrait !== byBook" class="mb-0 text-warning-emphasis">
       当前立绘关联的报道标为图鉴 No.{{ portrait.number }}，与本条编号不同。请按报道编号核对。
+    </p>
+    <p v-if="kemodrive[model]?.number && kemodrive[model].number !== Number(number)" class="mb-0 text-warning-emphasis">
+      <a :href="introduction" target="_blank" rel="noopener noreferrer">ケモドライブ截图 ↗</a>
+      标为图鉴 No.{{ kemodrive[model].number }}，与当前图鉴号不同。
     </p>
     <article v-if="variant && !reference?.starSupplement" class="rounded bg-body-tertiary p-3">
       <strong>立绘比对 · {{ /[＋+]$/.test(variant.name) ? "普通版" : "闪光版" }}名称推定</strong>
       <div>配对模型 {{ variant.source }} · {{ variant.name }}</div>
       <div class="text-body-secondary">两幅立绘的主体一致，闪光和特效不同。仅按加号规则推定名称，星级和 Cost 仍需独立核实。</div>
+      <a v-if="kemodrive[variant.source]" class="me-2" :href="introduction" target="_blank" rel="noopener noreferrer">配对武将的图鉴截图 ↗</a>
       <a v-if="paired" :href="`https://app.famitsu.com/${paired.source}/`" target="_blank" rel="noopener noreferrer">配对武将的报道 ↗</a>
       <a v-if="paired?.evolution" href="https://apk.tw/thread-298789-1-1.html" target="_blank" rel="noopener noreferrer"> · 配对武将进化表 ↗</a>
     </article>

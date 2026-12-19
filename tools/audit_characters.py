@@ -17,7 +17,7 @@ DESIGN = "https://x.com/racjin_pazani/status/"
 STATS = {"cost": "cost", "maxLevel": "em_maxlv", "hp": "em_hpmini", "attack": "em_atmini",
          "recovery": "em_remini", "maxHp": "em_hpmax", "maxAttack": "em_atmax", "maxRecovery": "em_remax"}
 GROUPS = {"初值": ("hp", "attack", "recovery"), "满级": ("maxHp", "maxAttack", "maxRecovery")}
-NUMBERED = {"报道编号", "详情截图", "探索表", "攻略表"}
+NUMBERED = {"报道编号", "图鉴截图", "详情截图", "探索表", "攻略表"}
 
 
 def unique(pairs):
@@ -56,6 +56,10 @@ def evidence(root):
             links.append(FAMITSU + "20130219_131331/")
         links.extend(f"https://apk.tw/thread-123515-{page}-1.html" for page in row.get("playerPages", []))
         yield "报道编号" if number else "报道未编号", number, int(model), row, links
+    for model, row in read(front / "kemodrive.json").items():
+        number = row.get("number")
+        yield ("图鉴截图" if number else "进化宣传图", number, int(model), row,
+               ["https://kemodrive.com/pazani-introduction"])
     for key, row in doc("screens").items():
         links = [FORUM + str(row["post"]), row["image"]]
         if "maxImage" in row:

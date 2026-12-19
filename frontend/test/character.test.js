@@ -364,6 +364,28 @@ it("shows the submitted quest card separately from the design team post", () => 
   expect(panel.text()).not.toContain("立绘按同组角色和进化形态推定");
 });
 
+it("distinguishes Kemodrive book numbers from model-only poster matches", async () => {
+  const url = "https://kemodrive.com/pazani-introduction";
+  const panel = mountAttached(CharacterSources, { props: { number: "160", model: 180, name: "征夷大将軍・徳川家康" } });
+  expect(panel.get("article a").attributes("href")).toBe(url);
+  expect(panel.text()).toContain("图鉴号 No.160 · 模型 180");
+  expect(panel.text()).not.toContain("与当前图鉴号不同");
+  expect(panel.get("aside").text()).toContain("Cost 22");
+  await panel.setProps({ number: 903, model: 1045, name: "島津家当主・島津貴久" });
+  expect(panel.text()).toContain("标为图鉴 No.1097");
+  expect(panel.text()).toContain("与当前图鉴号不同");
+  await panel.setProps({ number: 1097, model: 1248, name: "Character 1248" });
+  expect(panel.text()).toContain("截图立绘与当前模型不同");
+  expect(panel.text()).toContain("图鉴号 No.1097 · 模型 1045");
+  await panel.setProps({ number: 4465, model: 7092, name: "新・遠江守・伊達秀宗" });
+  expect(panel.text()).toContain("宣传图未标图鉴号");
+  expect(panel.text()).not.toContain("No.4465");
+  await panel.setProps({ number: 910, model: 1052, name: "島津家当主・島津貴久＋" });
+  expect(panel.get("a").attributes("href")).toBe(url);
+  expect(panel.text()).toContain("闪光版名称推定");
+  expect(panel.text()).not.toContain("No.1097");
+});
+
 it("explains visual name inference without attributing the other form's stats", async () => {
   const panel = mountAttached(CharacterSources, { props: { number: 0, model: 554 } });
   expect(panel.text()).toContain("闪光版名称推定");

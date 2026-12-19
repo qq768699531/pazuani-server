@@ -325,11 +325,29 @@ def apply_artwork(db, eligible, approved, quest):
     return changed
 
 
-def restore_funassyi_numbers(db, rows, candidates):
-    """Restore the two reported numbers without changing inventory or material IDs."""
+def restore_collection_numbers(db, rows, candidates, screens):
+    """Use only reviewed book numbers. Older Famitsu numbers can be historical."""
     targets = {model: rows[str(model)]["number"] for model in (5004, 5005)}
     # Displaced materials use the vacated template numbers for test compatibility.
     targets.update({model: rows[str(model)]["compatNumber"] for model in (789, 790)})
+    for raw, screen in screens.items():
+        model = int(raw)
+        if "number" not in screen or model not in candidates:
+            continue
+        number = screen["number"]
+        targets[model] = number
+        # Only a placeholder still occupying its seed number can take the vacated
+        # number for test compatibility. Never reassign an unrelated named entry.
+        owner = db.execute("""SELECT c.model_id, c.name, c.star_id, s.collection_no, target.collection_no
+            FROM characters c JOIN characters target ON target.id=?
+            LEFT JOIN seed.characters s ON s.id=c.id AND s.model_id=c.model_id
+            WHERE c.collection_no=? AND c.id<>target.id""", (candidates[model], number)).fetchone()
+        if owner:
+            displaced, name, stars, original, vacated = owner
+            if (displaced not in candidates or str(displaced) in rows or original != number
+                    or name != f"Character {displaced}" or stars):
+                raise ValueError(f"conflicting character for collection No.{number}")
+            targets[displaced] = vacated
     pending = {}
     for model, number in targets.items():
         if model not in candidates:
@@ -400,7 +418,14 @@ def restore(paths, *, commit=False, rates_only=False, correct_rates=False, types
             if commit:
                 db.commit()
             return changed
-        renumbered = restore_funassyi_numbers(db, rows, candidates)
+        screens = json.loads(source.with_name("kemodrive.json").read_text(encoding="utf-8"))
+        for model, screen in screens.items():
+            # Preserve richer reports (notably model 180's Cost and special).
+            existing = rows.setdefault(model, screen)
+            if any(existing[field] != screen[field] for field in ("name", "stars", "attribute")):
+                raise ValueError(f"conflicting portrait reports for model {model}")
+        renumbered = restore_collection_numbers(db, rows, candidates, screens)
+        changed.extend(sorted(renumbered))
         pending = [row for key, row in rows.items() if int(key) in candidates]
         if not pending:
             db.rollback()
@@ -461,7 +486,7 @@ def restore(paths, *, commit=False, rates_only=False, correct_rates=False, types
                   row.get("hp"), row.get("hp"), row.get("attack"), row.get("recovery"),
                   row.get("maxHp"), row.get("maxAttack"),
                   row.get("maxRecovery"), *slots, special_id, identifier))
-            if model in renumbered or snapshot(identifier) != before:
+            if model not in renumbered and snapshot(identifier) != before:
                 changed.append(model)
         updated, indexes = definitions.read_connection(db)
         character_definitions.parse(*updated, indexes=indexes)

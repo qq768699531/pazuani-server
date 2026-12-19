@@ -47,6 +47,10 @@ class CharacterAuditTests(unittest.TestCase):
 
     def test_no_filenames_or_compatibility_numbers_in_numbered_sources(self):
         rows = list(audit.evidence(audit.ROOT))
+        self.assertEqual({model: no for kind, no, model, _, _ in rows if kind == "图鉴截图"},
+                         {180: 160, 1045: 1097, 1207: 921, 1616: 1395, 3489: 2999, 3531: 3042})
+        self.assertEqual({model: no for kind, no, model, _, _ in rows if kind == "进化宣传图"},
+                         {4607: None, 7092: None})
         printed = {model: no for kind, no, model, _, _ in rows if kind == "报道编号"}
         self.assertEqual([printed[k] for k in (1, 20, 164, 530, 580, 5004, 5005)], [1, 20, 144, 530, 536, 732, 733])
         self.assertTrue({373, 557, 789, 790, 805}.isdisjoint(printed))

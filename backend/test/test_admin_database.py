@@ -152,6 +152,67 @@ class AdminDatabaseTests(unittest.TestCase):
         self.assertEqual(catalog[533]["param"]["em_cnat"]["em_cnat_leaderat"], 0.25)
         self.assertEqual(catalog[373]["param"]["em_cnat"]["em_cnat_leaderat"], 1.15)
 
+    def test_kemodrive_screens_follow_models_and_preserve_unreported_fields(self):
+        import restore_characters
+
+        # The same portrait can belong to a different character after an artwork exchange.
+        with database.core.connect(self.path) as db, db:
+            for table in ("characters", "character_parameters"):
+                db.execute(f"UPDATE {table} SET model_id=CASE id WHEN 1045 THEN 1046 ELSE 1045 END "
+                           "WHERE id IN (1045, 1046)")
+        before = character_definitions.load(self.path)
+        preview = restore_characters.restore(self.path)
+        self.assertEqual(character_definitions.load(self.path)[180], before[180])
+        self.assertEqual(restore_characters.restore(self.path, commit=True), preview)
+        self.assertEqual(restore_characters.restore(self.path), [])
+        catalog = character_definitions.load(self.path)
+        for key, number, displaced, name, stars, attribute in (
+            (180, 160, 160, "征夷大将軍・徳川家康", 6, 3),
+            (1046, 1097, 1248, "島津家当主・島津貴久", 6, 0),
+            (1207, 921, 1063, "剣聖・上泉伊勢守信綱", 7, 1),
+            (1616, 1395, 1568, "武振彦命・伊達政宗", 7, 4),
+            (3489, 2999, 3751, "月読命", 6, 4),
+            (3531, 3042, 3836, "柔道家・嘉納治五郎", 6, 3),
+            (4607, None, None, "二の太刀要らず・東郷重位", 7, 3),
+            (7092, None, None, "新・遠江守・伊達秀宗", 7, 2),
+        ):
+            with self.subTest(key=key):
+                row = catalog[key]
+                param = row["param"]
+                self.assertIn(row["model_id"], preview)
+                self.assertEqual(row["model_id"], before[key]["model_id"])
+                self.assertEqual((row["name"], param["em_name"], row["star_level"], param["em_attribute"]),
+                                 (name, name, stars, attribute))
+                expected = number or before[key]["collection_no"]
+                self.assertEqual((row["collection_no"], param["book_no"]), (expected, expected))
+                if displaced:
+                    old = before[displaced]
+                    vacated = before[key]["collection_no"]
+                    self.assertIn(old["model_id"], preview)
+                    self.assertEqual(catalog[displaced], dict(old, collection_no=vacated,
+                                     param=dict(old["param"], book_no=vacated)))
+                    result = admin_database.list_characters(self.path, f"No.{number}", 1)
+                    self.assertEqual([c["id"] for c in result["characters"]], [key])
+                if key != 180:
+                    self.assertEqual(param["cost"], 4 * stars)  # Existing projection of template Cost 100.
+                    for field in ("em_maxlv", "em_hpmini", "em_hpmax", "em_atmini", "em_atmax",
+                                  "em_remini", "em_remax", "em_cnat"):
+                        self.assertEqual(param[field], before[key]["param"][field])
+                    self.assertEqual(param["em_spat"]["em_geo"], before[key]["param"]["em_spat"]["em_geo"])
+        for key in (1045, 1052, 1213, 8876):
+            self.assertEqual(catalog[key], before[key])
+
+    def test_kemodrive_number_conflict_rolls_back(self):
+        import restore_characters
+
+        admin_database.update_characters(self.path, [{"id": 1063, "name": "Another character"}])
+        before = character_definitions.load(self.path)
+        with self.assertRaisesRegex(ValueError, "collection No[.]921"):
+            restore_characters.restore(self.path, commit=True)
+        after = character_definitions.load(self.path)
+        for key in (180, 160, 1063, 1207):
+            self.assertEqual(after[key], before[key])
+
     def test_famitsu_screen_and_evolution_supplement(self):
         import restore_characters as restore
 
@@ -179,7 +240,8 @@ class AdminDatabaseTests(unittest.TestCase):
             for stars, model in enumerate(stages, 4):
                 self.assertEqual(catalog[model]["star_level"], stars)
                 self.assertEqual(catalog[model]["param"]["em_spat"]["em_geo"], geo)
-                self.assertEqual(catalog[model]["collection_no"], before[model]["collection_no"])
+                expected_no = 160 if model == 180 else before[model]["collection_no"]
+                self.assertEqual(catalog[model]["collection_no"], expected_no)
         screen = catalog[164]["param"]
         self.assertEqual(screen["em_name"], "乱世の魔王・織田信長")
         self.assertEqual([screen[k] for k in ("cost", "em_maxlv", "em_hpmax", "em_atmax", "em_remax")],
