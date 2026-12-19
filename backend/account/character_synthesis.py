@@ -201,6 +201,8 @@ def synthesize(path, user_id, target_id, material_ids, mode, *, catalog=None):
             source = catalog[target["char_id"]]["param"]
             response_character["param"]["cost"] = source["cost"]
             puzzle_rules.project_skills(response_character, source)
+        else:
+            puzzle_rules.project_awakening(response_character["param"])
         transaction.update_wallet_balance(user_id, wallet[0] - cost, wallet[1])
         transaction.synthesis_update_character(user_id, *target_id, encoded)
         for identity in material_ids:

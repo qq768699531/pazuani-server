@@ -3,6 +3,8 @@ import { computed } from "vue";
 
 const props = defineProps({ row: { type: Object, required: true }, model: Number, name: String });
 const source = page => "https://puzani.wiki.fc2.com/wiki/" + encodeURIComponent(page);
+const association = { pair: "普通与闪光版配对推定", panel: "图鉴与立绘或海报交叉核对", series: "依同组进化和立绘推定" };
+const kind = { card: "详情卡", list: "汇总表", rating: "评价页" };
 const fields = {
   attribute: "属性", stars: "星级", cost: "Cost", maxLevel: "等级上限",
   hp: "初始 HP", attack: "初始攻击", recovery: "初始回复",
@@ -27,27 +29,54 @@ const materials = computed(() => {
         <template v-if="row.maxLevel"> · 最高 Lv{{ row.maxLevel }}</template>
       </span>
     </div>
-    <div v-if="row.alias">Wiki 表记 · {{ row.alias }}</div>
+    <div v-if="row.nameOptions">
+      候选名称 · {{ row.nameOptions.join(" / ") }}
+      <span class="text-body-secondary">{{ row.nameOptions.includes(name) ? "（当前已选）" : "（由你定名）" }}</span>
+    </div>
+    <div v-if="row.alias">其他表记 · {{ row.alias }}</div>
     <div v-if="row.ambiguous" class="text-warning-emphasis">同号异名或版本冲突，仅供核对。</div>
     <div v-else-if="row.model" class="text-body-secondary">
-      模型 {{ row.model }} · {{ row.basis === "pair" ? "普通与闪光版配对推定" : row.basis === "name" ? "依已有同名形态推定" : "图鉴头像比对" }}
+      模型 {{ row.model }} · {{ association[row.basis] ?? "图鉴头像比对" }}<span v-if="['series', 'pair'].includes(row.basis)">（测试兼容）</span>
+      <span v-if="row.pairedModel && row.retained"> · 配对模型 {{ row.pairedModel }} · 主体保留 {{ (row.retained * 100).toFixed(3) }}%</span>
       <span v-if="model != null && row.model !== model" class="text-warning-emphasis"> · 当前模型不同</span>
     </div>
-    <div v-else class="text-body-secondary">仅有编号资料，未绑定模型。</div>
-    <div v-if="name && name !== row.name" class="text-warning-emphasis">资料名称与当前武将不同，请核对形态。</div>
+    <div v-else class="text-body-secondary">按图鉴编号写入，模型待核。</div>
+    <div v-if="row.modelNote" class="text-body-secondary">{{ row.modelNote }}</div>
+    <div v-if="name && row.name && name !== row.name" class="text-warning-emphasis">资料名称与当前武将不同，请核对形态。</div>
     <div v-if="row.hp || row.attack || row.recovery">初始 HP {{ row.hp ?? "—" }} · 攻击 {{ row.attack ?? "—" }} · 回复 {{ row.recovery ?? "—" }}</div>
     <div v-if="row.maxHp || row.maxAttack || row.maxRecovery">满级 HP {{ row.maxHp ?? "—" }} · 攻击 {{ row.maxAttack ?? "—" }} · 回复 {{ row.maxRecovery ?? "—" }}</div>
     <div v-if="row.special">必杀 · {{ row.special }}</div>
+    <div v-if="row.skillEffect">常时效果 · {{ row.skillEffect }}</div>
     <div v-if="row.skills?.[0]">常时 · {{ row.skills[0] }}</div>
     <template v-for="(skill, i) in row.skills?.slice(1)" :key="i">
-      <div v-if="skill">觉醒 {{ i + 1 }} · {{ skill }}{{ skill.includes('[+') ? '' : '（门槛待核）' }}</div>
+      <div v-if="skill">觉醒 {{ i + 1 }} · {{ skill }}</div>
     </template>
     <div v-if="row.previous">进化前 · {{ row.previous }}</div>
     <div v-if="row.next">进化后 · {{ row.next }}</div>
     <div v-if="materials">进化素材 · {{ materials }}</div>
     <div v-if="row.awakeningLimit">觉醒素材 · 适用于 {{ row.awakeningLimit }} 星及以下的武将</div>
-    <div v-if="row.partial" class="text-warning-emphasis">详情卡的两个编号不同，只取汇总表。</div>
-    <div v-if="row.disputed" class="text-warning-emphasis">来源不一致，已略去{{ row.disputed.map(key => fields[key]).join("、") }}。</div>
+    <div v-if="row.partial" class="text-warning-emphasis">详情卡标题与内页编号不同，数值采用汇总表。</div>
+    <div v-if="row.skillNote" class="text-body-secondary">{{ row.skillNote }}</div>
+    <details v-if="row.skillReports?.length">
+      <summary>查看技能原文</summary>
+      <div v-for="(item, i) in row.skillReports" :key="i">
+        {{ item.page }} · {{ item.skills.map(label => label || "—").join(" / ") }}
+        <span v-if="item.effect"> · {{ item.effect }}</span>
+      </div>
+    </details>
+    <div v-if="row.reviewNote" class="text-body-secondary">{{ row.reviewNote }}
+      <span v-if="row.screenNo">截图 No.{{ row.screenNo }}</span>
+    </div>
+    <div v-if="row.growthNote">{{ row.growthNote }}
+      <a v-if="row.growthSource" :href="row.growthSource" target="_blank" rel="noopener noreferrer">数值出处 ↗</a>
+    </div>
+    <div v-if="row.disputed" class="text-warning-emphasis">
+      待核对 · {{ row.disputed.map(key => fields[key]).join("、") }}
+      <div v-for="(report, i) in row.reports" :key="i">
+        {{ report.page }} {{ kind[report.kind] }} ·
+        {{ Object.entries(report.values).map(([k, v]) => fields[k] + " " + v).join(" / ") }}
+      </div>
+    </div>
     <div class="d-flex flex-wrap gap-2">
       <a v-for="page in row.pages" :key="page" :href="source(page)" target="_blank" rel="noopener noreferrer">{{ page }} ↗</a>
     </div>

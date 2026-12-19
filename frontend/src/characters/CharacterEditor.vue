@@ -1,5 +1,6 @@
 <script setup>
 import { api } from "./api.js";
+import fc2 from "../../../backend/account/fc2.json";
 import { computed, inject, reactive, ref, watch } from "vue";
 import { signed, unsigned } from "../context.js";
 import PreviewImage from "../shared/PreviewImage.vue";
@@ -19,6 +20,8 @@ const admin = inject("admin");
 const data = ref(null);
 const loading = ref(false), loadError = ref(""), retry = ref(0);
 const form = reactive({});
+const nameOptions = computed(() => fc2.find(row => row.nameOptions &&
+  row.number === Number(form.collection_no) && (row.model == null || row.model === data.value?.model_id))?.nameOptions);
 const costume = ref(false);
 const preview = part => costume.value && data.value.costume_model_id
   ? modelImage(data.value.costume_model_id, part)
@@ -142,6 +145,12 @@ async function deleteCharacter() {
         <div class="tab-content detail-tab-content">
           <div v-show="activeTab === 'basic'" id="detail-panel-basic" class="tab-pane"
             :class="{active: activeTab === 'basic'}" role="tabpanel" aria-labelledby="detail-tab-basic">
+            <div v-if="nameOptions" class="d-flex flex-wrap align-items-center gap-2 mb-2" aria-label="图鉴候选名称">
+              <span class="small">采用图鉴名称</span>
+              <button v-for="candidate in nameOptions" :key="candidate" type="button"
+                class="btn btn-sm btn-outline-primary" :disabled="form.name === candidate"
+                @click="form.name = candidate; stage()">{{ candidate }}</button>
+            </div>
             <CharacterBasicPanel :form="form" :data="data" :attributes="ATTRIBUTES" @stage="stage" />
           </div>
           <div v-show="activeTab === 'skills'" id="detail-panel-skills" class="tab-pane"
@@ -154,7 +163,7 @@ async function deleteCharacter() {
           </div>
           <div v-show="activeTab === 'growth'" id="detail-panel-growth" class="tab-pane"
             :class="{active: activeTab === 'growth'}" role="tabpanel" aria-labelledby="detail-tab-growth">
-            <CharacterStatistics v-if="data.statistics" :id="data.id" :values="data.statistics" :revision="data.statistics_revision" />
+            <CharacterStatistics v-if="data.statistics" :id="data.id" :model="data.model_id" :name="form.name" :number="form.collection_no" :values="data.statistics" :revision="data.statistics_revision" />
             <p v-else class="text-body-secondary mb-0">暂无成长数值。</p>
           </div>
           <CharacterInitialValues :id="data.id" :values="data.initial_values" :active-tab="activeTab"

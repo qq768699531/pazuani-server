@@ -336,9 +336,9 @@ class AdminDatabaseTests(unittest.TestCase):
                                 for slot, level in enumerate((1, 2, 4), 1)}}
         admin_database.update_characters(self.path, [change])
         detail = admin_database.character_detail(self.path, 801)
-        catalog, _ = admin_database.update_character_statistics(
-            self.path, 801, {"awake_skill_1": "10", "awake_skill_2": "30", "awake_skill_3": "1000"},
-            detail["statistics_revision"])
+        self.assertTrue(set(puzzle_rules.AWAKE_THRESHOLDS).isdisjoint(detail["statistics"]))
+        catalog = character_definitions.load(self.path)
+        catalog[801]["param"].update(awake_skill_1=10, awake_skill_2=30)
         stock = character_definitions.stock_character(catalog, 801, db=self.path)
         for level, steps in [(0, [1]), (10, [1, 2]), (30, [1, 4])]:
             stock["awake_param"]["lv"] = level
@@ -417,9 +417,10 @@ class AdminDatabaseTests(unittest.TestCase):
             self.assertEqual(skill["em_cnattypeid"], 1)
             for index, field in enumerate(("red", "blue", "green", "yellow", "purple")):
                 self.assertAlmostEqual(skill["em_cnat_" + field], (stage + 1) / 20 if color == index else 0)
-            if stage < 3:
-                for key in ("em_hpmax", "em_atmax", "em_remax"):
-                    self.assertEqual(param[key], before[model]["param"][key])
+            for prefix in ("em_hp", "em_at", "em_re"):
+                self.assertGreaterEqual(param[prefix + "max"], param[prefix + "mini"])
+        self.assertEqual([catalog[i]["param"]["em_hpmax"] for i in (1, 3, 14, 15)], [281, 1444, 653, 1307])
+        self.assertEqual(catalog[5004]["param"]["em_hpmax"], 574)
         self.assertEqual([catalog[i]["param"]["em_hpmax"] for i in range(4, 21, 4)],
                          [2487, 2365, 2750, 2188, 2143])
         for no, model, name in ((732, 5004, "ふなっしー"), (733, 5005, "武者ふなっしー"),
@@ -476,9 +477,13 @@ class AdminDatabaseTests(unittest.TestCase):
         detail = admin_database.character_detail(self.path, 1)
         original = character_definitions.load(self.path)
         catalog, result = admin_database.update_character_statistics(
-            self.path, 1, {"em_hpmini": str(2 ** 32), "em_atmax": "321"},
+            self.path, 1, {"em_hpmini": str(2 ** 32), "em_hpmax": str(2 ** 32 + 1), "em_atmax": "321"},
             detail["statistics_revision"])
         self.assertEqual(catalog[1]["param"]["em_hpmini"], 2 ** 32)
+        self.assertEqual(catalog[1]["param"]["em_hpnow"], 2 ** 32)
+        with self.assertRaisesRegex(ValueError, "初始值"):
+            admin_database.update_character_statistics(
+                self.path, 1, {"em_hpmax": "100"}, result["revision"])
         self.assertEqual(result["values"]["em_atmax"], "321")
         self.assertEqual(catalog[2], original[2])
         self.assertEqual(character_definitions.load(self.path)[1], catalog[1])

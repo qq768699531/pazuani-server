@@ -130,7 +130,7 @@ function tabbedState() {
     special: {em_geo: 1, em_spatname: "Special", em_spattribute: 0, em_spaticonid: 0, em_spateffectid: 0},
     statistics: {em_hpmini: "1", em_hpmax: "2", em_atmini: "3", em_atmax: "4",
       em_remini: "5", em_remax: "6", em_hprate: "1.0", em_atrate: "1.0",
-      em_rerate: "1.0", em_defrate: "1.0", em_maxlv: "10", awake_skill_1: "0", awake_skill_2: "0", awake_skill_3: "0"},
+      em_rerate: "1.0", em_defrate: "1.0", em_maxlv: "10"},
     statistics_revision: "s0",
     initial_values: {model_id: "1", hp_up: "0", atk_up: "0", rec_up: "0", lv: "0", cost: "0"},
     initial_revision: "i0", awake_model_id: 0, copy_revision: "copy",
@@ -205,11 +205,8 @@ it("groups detail editing into visible tabs and keeps unsaved form and nested ch
   expect(shown(wrapper, "#detail-panel-growth")).toBe(true);
   expect(shown(wrapper, "#detail-panel-special")).toBe(false);
   const growth = wrapper.findAll("#detail-panel-growth input");
-  expect(growth).toHaveLength(15);
+  expect(growth).toHaveLength(12);
   await growth[11].setValue("21");
-  await growth[12].setValue("1");
-  await growth[13].setValue("5");
-  await growth[14].setValue("10");
   await wrapper.find("#detail-panel-growth input").setValue("9");
 
   await tabs[4].trigger("click");
@@ -243,7 +240,7 @@ it("groups detail editing into visible tabs and keeps unsaved form and nested ch
     changes: [{id: 1, expected: "r0", name: "Draft", special: {em_spattribute: 7}}],
   });
   expect(writes.find(write => write.path.endsWith("character-statistics")).body).toEqual({
-    id: 1, changes: {em_hpmini: "9", cost: "21", awake_skill_1: "1", awake_skill_2: "5", awake_skill_3: "10"}, expected: "s0",
+    id: 1, changes: {em_hpmini: "9", cost: "21"}, expected: "s0",
   });
   expect(writes.find(write => write.path.endsWith("character-initial-values")).body).toEqual({
     id: 1, changes: {model_id: "21", hp_up: "3"}, expected: "i0",
@@ -307,7 +304,7 @@ it("shows validation and conflict errors in the current tab, keeps the draft, an
 it("counts numbered references and unnumbered notes separately in search results", async () => {
   const wrapper = mountAttached(CharacterResearch);
   const summary = () => wrapper.get("summary").text();
-  expect(summary()).toBe("武将资料 · 已编号 1154 条 · 原文未编号 13 条");
+  expect(summary()).toBe("武将资料 · 已编号 1138 条 · 原文未编号 13 条");
   await wrapper.get("input").setValue("No.5382");
   expect(summary()).toBe("匹配资料 · 已编号 1 条 · 原文未编号 0 条");
   await wrapper.get("input").setValue("岡崎城主");
@@ -383,7 +380,8 @@ it("shows the submitted quest card separately from the design team post", () => 
 it("distinguishes Kemodrive book numbers from model-only poster matches", async () => {
   const url = "https://kemodrive.com/pazani-introduction";
   const panel = mountAttached(CharacterSources, { props: { number: "160", model: 180, name: "征夷大将軍・徳川家康" } });
-  expect(panel.get("article a").attributes("href")).toBe(url);
+  expect(panel.get("article a").attributes("href")).toContain("puzani.wiki.fc2.com");
+  expect(panel.findAll("article a").some(a => a.attributes("href") === url)).toBe(true);
   expect(panel.text()).toContain("图鉴号 No.160 · 模型 180");
   expect(panel.text()).not.toContain("与当前图鉴号不同");
   expect(panel.get("aside").text()).toContain("Cost 22");
@@ -391,14 +389,15 @@ it("distinguishes Kemodrive book numbers from model-only poster matches", async 
   expect(panel.text()).toContain("标为图鉴 No.1097");
   expect(panel.text()).toContain("与当前图鉴号不同");
   await panel.setProps({ number: 1097, model: 1248, name: "Character 1248" });
-  expect(panel.text()).toContain("截图立绘与当前模型不同");
-  expect(panel.text()).toContain("图鉴号 No.1097 · 模型 1045");
+  expect(panel.text()).toContain("No.1097 小嵐の柿崎景家");
+  expect(panel.text()).toContain("当前模型不同");
+  expect(panel.text()).not.toContain("图鉴号 No.1097 · 模型 1045");
   await panel.setProps({ number: 4465, model: 7092, name: "新・遠江守・伊達秀宗" });
   expect(panel.text()).toContain("宣传图未标图鉴号");
   expect(panel.text()).not.toContain("No.4465");
   await panel.setProps({ number: 910, model: 1052, name: "島津家当主・島津貴久＋" });
-  expect(panel.get("a").attributes("href")).toBe(url);
-  expect(panel.text()).toContain("闪光版名称推定");
+  expect(panel.get("article").text()).toContain("No.910 吉弘鑑理");
+  expect(panel.text()).toContain("立绘配对参考 · 以图鉴记录为准");
   expect(panel.text()).not.toContain("No.1097");
 });
 
@@ -506,9 +505,18 @@ it("uses FC2 book numbers independently of artwork and keeps ambiguous evidence 
   expect(panel.text()).toContain("FC2 Wiki · No.144 乱世の魔王・織田信長");
   expect(panel.text()).toContain("魔の神酒 ×2");
   expect(panel.text()).toContain("追撃の達人LV2 [+12]");
-  expect(panel.text()).toContain("追撃の達人LV3（门槛待核）");
+  expect(panel.text()).toContain("追撃の達人LV3");
   expect(decodeURIComponent(panel.get('a[href*="puzani.wiki.fc2.com"]').attributes("href")))
     .toContain("/wiki/武将No.121～180");
+  await panel.setProps({ number: 145, model: 165, name: "第六天魔王・織田信長" });
+  expect(panel.text()).toContain("地獄の劫火LV1 [+10]");
+  expect(panel.text()).toContain("地獄の却火LV1");
+  expect(panel.text()).not.toContain("已略去");
+  await panel.setProps({ number: 546, model: 590, name: "源次綱＋" });
+  expect(panel.text()).toContain("No.546 源次綱＋");
+  expect(panel.text()).not.toContain("前田“槍の又左”利家");
+  await panel.setProps({ number: 904, model: 5029, name: "すまきふなっしー" });
+  expect(panel.text()).not.toContain("狂信者・大友宗麟");
   await panel.setProps({ number: 1395, model: 1616, name: "武振彦命・伊達政宗" });
   expect(panel.text()).toContain("母・お市");
   expect(panel.text()).toContain("同号异名或版本冲突");
@@ -518,11 +526,30 @@ it("uses FC2 book numbers independently of artwork and keeps ambiguous evidence 
   expect(panel.text()).not.toContain("4007");
 });
 
+it("leaves the name undecided until the editor selects a spelling for that model and book number", async () => {
+  const admin = createAdmin();
+  admin.request = vi.fn(async () => ({ ...tabbedState(), id: 116, collection_no: 116, model_id: 116, name: "Character 116" }));
+  admin.queue.stage = vi.fn();
+  const panel = mountAttached(CharacterEditor, { props: { id: 116 }, global: { provide: { admin } } });
+  await flushPromises();
+  const choices = panel.get('[aria-label="图鉴候选名称"]').findAll("button");
+  expect(choices.map(option => option.text())).toEqual(["無幻果心居士", "幻聖果心居士"]);
+  expect(admin.queue.stage).not.toHaveBeenCalled();
+  await choices[1].trigger("click");
+  expect(panel.get('input[maxlength="100"]').element.value).toBe("幻聖果心居士");
+  expect(admin.queue.stage).toHaveBeenCalledTimes(1);
+});
+
 it("searches FC2 materials and exact padded book numbers without rendering all records", async () => {
   const panel = mountAttached(CharacterResearch, { props: { collectionNo: 1 } });
   panel.get("details").element.open = true;
   await panel.get("details").trigger("toggle");
   expect(panel.findAll("article")).toHaveLength(30);
+  for (const name of ["幻聖果心居士", "無幻果心居士"]) {
+    await panel.get("input").setValue(name);
+    expect(panel.text()).toContain("No.116");
+    expect(panel.text()).toContain("候选名称");
+  }
   await panel.get("input").setValue("織田氏家紋");
   expect(panel.text()).toContain("No.144");
   await panel.get("input").setValue("Ｎｏ．００４");

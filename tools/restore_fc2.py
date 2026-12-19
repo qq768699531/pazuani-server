@@ -10,6 +10,7 @@ import sqlite3
 import tempfile
 
 import character_definitions
+import character_growth
 import character_synthesis
 from database import definitions
 import puzzle_rules
@@ -24,14 +25,15 @@ LIMITS = {"銅たぬき": 4, "銀たぬき": 5, "金たぬき": 6, "黒たぬき
 
 
 def reviewed(rows):
-    numbers = Counter(row["number"] for row in rows)
+    numbers = Counter(row["number"] for row in rows if not row.get("ambiguous"))
     result = {}
     for row in rows:
         if "model" not in row:
             continue
         model, number = row["model"], row["number"]
         if (type(model) is not int or model <= 0 or model in result or type(number) is not int
-                or number <= 0 or numbers[number] != 1 or row.get("ambiguous") or not row["name"].strip()):
+                or number <= 0 or numbers[number] != 1 or row.get("ambiguous")
+                or not (row["name"].strip() or row.get("nameOptions"))):
             raise ValueError(f"unresolved FC2 identity: {number}")
         if ("stars" in row and (type(row["stars"]) is not int or row["stars"] not in range(1, 8))
                 or "attribute" in row and row["attribute"] not in puzzle_rules.ATTRIBUTES
@@ -65,12 +67,20 @@ def ability(label, known):
     level = int(level) if level else None
     item = dict(name=name, level=level, description="")
     # FC2 能力一覧 gives the attacking color for each flag, not the wearer's color.
-    if level in (1, 2, 3, 4) and name.endswith("の旗印") and name[0] in research.COLORS:
+    if level in (1, 2, 3, 4, 9) and name.endswith("の旗印") and name[0] in research.COLORS:
         target = dict(zip("炎氷嵐聖魔", "嵐炎氷魔聖"))[name[0]]
         item.update(rates={target: (100 - 5 * level) / 100},
                     description=f"{target}属性からの被ダメージを{5 * level}%軽減する。")
     if name.startswith("属性特攻・") and name[5:] in research.COLORS and level in (2, 3, 4):
         item["description"] = f"{name[5:]}属性の敵への自身の攻撃力を{level * 25}%上げる。"
+    if name in ("命の召喚", "命の休息"):
+        direction = "易く" if name == "命の召喚" else "難く"
+        grade = "（" + "小中大"[level - 1] + "）" if level in (1, 2, 3) else ""
+        item["description"] = f"回復ブロックが補充され{direction}なる{grade}。"
+    if name == "地獄の劫火":
+        item["description"] = "通常攻撃の後、敵全体に追撃することがある。"
+    if name == "名称未詳・高HP回避":
+        item["description"] = "HPが高いほど攻撃を回避しやすくなる。"
     if re.fullmatch(r"[炎氷嵐聖魔]の(休息|召喚|円陣)", name):
         item["rates"] = {name[0]: None}  # Existing test-compatible estimate.
     index = research.skill_effect(item)["em_cnattypeid"] - 1
@@ -80,25 +90,13 @@ def ability(label, known):
 
 
 def slots(row):
-    """Keep the original slot positions. Unknown thresholds stay in the research UI."""
+    """A reported skill belongs in its original slot even when the unlock level is unknown."""
     skills = row.get("skills", [])
     if len(skills) > 4:
         raise ValueError("too many FC2 skill slots")
-    previous = 0
     for i, label in enumerate(skills):
-        if not label:
-            continue
-        if not i:
-            yield i, label, 0
-            continue
-        match = re.fullmatch(r"(.+) \[\+(\d+)\]", label)
-        if not match:
-            continue
-        threshold = int(match[2])
-        if not previous < threshold <= 99:
-            raise ValueError(f"invalid FC2 awakening threshold: {row['number']}")
-        previous = threshold
-        yield i, match[1], threshold
+        if label:
+            yield i, label.split(" [+")[0]
 
 
 def install_skills(db, rows):
@@ -107,17 +105,19 @@ def install_skills(db, rows):
     records, _ = definitions.read_connection(db)
     existing = {s["name"]: s for s in records[2] if s["kind"] == "skill"}
     effects = {s["id"]: s["param"] for s in records[3]}
-    needed = {label for row in rows for _, label, _ in slots(row)}
+    needed = {label for row in rows for _, label in slots(row)}
     additions = []
-    ids = {}
+    ids = {label: entry["id"] for label, entry in existing.items()}
     for label in sorted(needed | {""}):
         skill = ability(label, known)
         entry = existing.get(label)
         if entry is None:
             additions.append(skill)
             continue
-        ids[label] = entry["id"]
-        if skill["name"] in ("戦術の達人", "交渉の達人", "斥候の達人", "登用の達人"):
+        if skill["name"] in ("命の召喚", "命の休息") and entry["description"] in (
+                "", puzzle_rules.description(3), puzzle_rules.description(14)):
+            db.execute("UPDATE skills SET description=? WHERE id=?", (skill["description"], entry["id"]))
+        if skill["name"] in ("命の休息", "梨汁ブシャー:;:.,*;", "戦術の達人", "交渉の達人", "斥候の達人", "登用の達人", "鋼鉄の槍"):
             effect = research.skill_effect(skill)
             if effects[entry["effect_id"]] != effect:
                 research._write_effect(db, entry["effect_id"], effect)
@@ -125,49 +125,98 @@ def install_skills(db, rows):
     return ids
 
 
-def supplement(db, key, row, ids, specials):
+def supplement(db, key, row, ids, specials, previous=None):
     def params(prefix):
         cursor = db.execute(f"SELECT * FROM {prefix}.character_parameters WHERE id=?", (key,))
         return dict(zip((column[0] for column in cursor.description), cursor.fetchone()))
 
     old, seed = params("main"), params("seed")
-    changes = {"em_name": row["name"]}
+    # A model moved away from another identified card must not inherit its
+    # name, stats or ability. Clear only values attributable to that card.
+    changes = {}
+    if previous and previous["name"] and old["em_name"] == previous["name"]:
+        fields = {col: previous[k] for k, col in STATS.items() if k in previous}
+        fields["em_name"] = previous["name"]
+        if "special" in previous:
+            fields["special_id"] = specials[previous["special"]]
+        for source in [previous, *previous.get("skillReports", [])]:
+            for i, label in enumerate(source.get("skills", [])):
+                field = f"skill_{i + 1}"
+                if label and old[field] == ids.get(label.split(" [+")[0]):
+                    fields[field] = old[field]
+        for field, value in fields.items():
+            if old[field] == value:
+                changes[field] = seed[field]
+    # Multiple spellings for the same card are left to the editor.
+    if row["name"]:
+        changes["em_name"] = row["name"]
     if "stars" in row:
         changes["star_id"] = 0 if row["stars"] == 1 else row["stars"]
     if "attribute" in row:
         changes["em_attribute"] = puzzle_rules.ATTRIBUTES.index(row["attribute"])
+    effective = character_growth.with_estimates(row)
     for field, column in STATS.items():
-        if field in row and old[column] == seed[column]:
-            changes[column] = row[field]
-    # Never create a descending growth curve or guess a missing endpoint.
-    for prefix in ("em_hp", "em_at", "em_re"):
+        if field in row or (field in effective and old[column] == seed[column]):
+            changes[column] = effective[field]
+    # Test compatibility: a missing endpoint uses the reported endpoint if
+    # the template would invert growth. Never replace a manual endpoint.
+    for _, _, prefix, _ in character_growth.PAIRS:
         low, high = prefix + "mini", prefix + "max"
-        if changes.get(low, old[low]) > changes.get(high, old[high]):
-            changes.pop(low, None)
-            changes.pop(high, None)
-    if "em_hpmini" in changes and old["em_hpnow"] == seed["em_hpnow"]:
-        changes["em_hpnow"] = changes["em_hpmini"]
-    if ("special" in row and old["special_id"] == seed["special_id"]
-            and not db.execute("SELECT 1 FROM character_special_overrides WHERE id=?", (key,)).fetchone()):
-        changes["special_id"] = specials[row["special"]]
-    for i, label, threshold in slots(row):
-        field = f"skill_{i + 1}"
-        if old[field] not in (seed[field], ids[""]):
+        if changes.get(low, old[low]) <= changes.get(high, old[high]):
             continue
-        if i:
-            unlock = f"awake_skill_{i}"
-            if old[unlock]:
-                continue
-            changes[unlock] = threshold
-        changes[field] = ids[label]
+        if low in changes and high in changes:
+            raise ValueError(f"invalid FC2 growth: {row['number']}")
+        if low in changes and old[high] == seed[high]:
+            changes[high] = changes[low]
+        elif high in changes and old[low] == seed[low]:
+            changes[low] = changes[high]
+        else:
+            raise ValueError(f"conflicting growth endpoints for collection No.{row['number']}")
+    if "em_hpmini" in changes and old["em_hpnow"] in (seed["em_hpnow"], old["em_hpmini"]):
+        changes["em_hpnow"] = changes["em_hpmini"]
+    if "special" in row and not db.execute(
+            "SELECT 1 FROM character_special_overrides WHERE id=?", (key,)).fetchone():
+        changes["special_id"] = specials[row["special"]]
+    for i in range(1, 5):
+        field = f"skill_{i}"
+        if old[field] == seed[field]:
+            changes[field] = ids[""]
+    for i, label in slots(row):
+        changes[f"skill_{i + 1}"] = ids[label]
     changes = {k: v for k, v in changes.items() if old[k] != v}
     if not changes:
         return False
     db.execute("UPDATE characters SET name=?,star_id=? WHERE id=?",
-               (row["name"], changes.get("star_id", old["star_id"]), key))
+               (changes.get("em_name", old["em_name"]), changes.get("star_id", old["star_id"]), key))
     columns = ",".join(f"{k}=?" for k in changes)
     db.execute(f"UPDATE character_parameters SET {columns} WHERE id=?", (*changes.values(), key))
     return True
+
+
+def paired_slots(db, targets, keys):
+    """Test-compatible book slots for paired models without a numbered card."""
+    renamed = set()
+    for row in json.loads(FC2.with_name("fc2_slots.json").read_text(encoding="utf-8")):
+        model = row["model"]
+        if model in targets or model not in keys or model == row["pairedModel"]:
+            raise ValueError(f"invalid paired model {model}")
+        key = keys[model]
+        character = db.execute("""
+            SELECT c.name,c.collection_no,s.name FROM characters c
+            JOIN seed.characters s ON s.id=c.id AND s.model_id=c.model_id WHERE c.id=?
+        """, (key,)).fetchone()
+        if not character:
+            raise ValueError(f"inconsistent paired model {model}")
+        name, current, original = character
+        expected = row.get("name", f"Character {model}")
+        if current != row["number"] and name != expected and name != f"Character {model}":
+            if name != original or "name" not in row:
+                raise ValueError(f"conflicting character for collection No.{current}")
+            db.execute("UPDATE characters SET name=? WHERE id=?", (expected, key))
+            db.execute("UPDATE character_parameters SET em_name=? WHERE id=?", (expected, key))
+            renamed.add(model)
+        targets[model] = row["number"]
+    return renamed
 
 
 def import_rows(db, rows):
@@ -175,7 +224,38 @@ def import_rows(db, rows):
     keys = candidates(db)
     if not active.keys() <= keys.keys():
         raise ValueError(f"unavailable FC2 models: {sorted(active.keys() - keys.keys())}")
-    changed = research.assign_numbers(db, {m: r["number"] for m, r in active.items()}, keys)
+    targets = {m: r["number"] for m, r in active.items()}
+    books = {row["number"]: row for row in active.values()}
+    previous = {m: books[n] for m, n in db.execute("SELECT model_id,collection_no FROM characters")
+                if m in active and n in books and targets[m] != n}
+    changed = paired_slots(db, targets, keys)
+    variants = json.loads((ROOT / "docs/character_variants.json").read_text(encoding="utf-8"))
+    inferred = {int(m): (r["name"] + "＋", 0) for m, r in variants.items() if not r["name"].endswith("＋")}
+    for file in ("character_atlas", "character_supplement"):
+        evidence = json.loads((ROOT / f"docs/{file}.json").read_text(encoding="utf-8"))
+        for model, entry in evidence.get("models", evidence).items():
+            inferred[int(model)] = (entry["name"], entry.get("stars", 0))
+    changed.update(research.assign_numbers(db, targets, keys, inferred=inferred))
+    # The printed No. is sufficient to import data. An independent model
+    # comparison is only needed to change which portrait occupies that No.
+    by_number = {no: m for no, m in db.execute("SELECT collection_no,model_id FROM characters") if m in keys}
+    pending = []
+    for row in rows:
+        if row.get("ambiguous") or "model" in row:
+            continue
+        number = row["number"]
+        if number not in by_number:
+            raise ValueError(f"unavailable collection No.{number}")
+        pending.append(dict(row, model=by_number[number]))
+    active = reviewed([*active.values(), *pending])
+    screens = json.loads((ROOT / "docs/character_screens.json").read_text(encoding="utf-8"))
+    for no, screen in screens.items():
+        model = by_number.get(int(no))
+        if model in targets and model not in active and screen.get("name"):
+            # A paired slot with no FC2 card can still have a numbered screenshot.
+            active[model] = dict(screen, model=model, number=int(no))
+    if character_growth.complete_panel(db) is not None:
+        changed.add(3435)
     ids = install_skills(db, active.values())
     specials = {name: key for key, name, geo in db.execute("""
         SELECT s.id,s.name,e.em_geo FROM specials s JOIN special_effects e ON e.id=s.effect_id""")
@@ -183,7 +263,7 @@ def import_rows(db, rows):
     materials = []
     for model, row in active.items():
         key = keys[model]
-        if supplement(db, key, row, ids, specials):
+        if supplement(db, key, row, ids, specials, previous.get(model)):
             changed.add(model)
         if "awakeningLimit" in row:
             if LIMITS.get(row["name"]) != row["awakeningLimit"]:
@@ -209,7 +289,7 @@ def restore(path, *, commit=False):
     rows = json.loads(FC2.read_text(encoding="utf-8"))
     with closing(sqlite3.connect(path.as_uri() + "?mode=rw", uri=True)) as db:
         if definitions._validated_version(db, path) != definitions.SCHEMA_VERSION:
-            raise ValueError("FC2 requires a v7 definition database")
+            raise ValueError("FC2 requires a v8 definition database")
         db.execute("ATTACH DATABASE ? AS seed", (definitions.DEFAULT_PATH.as_uri() + "?mode=ro",))
         db.execute("BEGIN IMMEDIATE")
         result = import_rows(db, rows)

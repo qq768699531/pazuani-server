@@ -1,6 +1,7 @@
 import tempfile
 import unittest
 
+import character_definitions
 import character_inventory
 import database.player
 from database import core
@@ -33,27 +34,31 @@ class GroupTests(unittest.TestCase):
             self.assertEqual(groups.restore(paths), [])
             with core.connect(paths) as db:
                 self.assertEqual(dict(db.execute("SELECT id,collection_no FROM characters")), numbers)
-                catalog = {m: (no, name, star, cost, awake) for m, no, name, star, cost, awake in db.execute(
-                    """SELECT c.model_id,collection_no,name,c.star_id,cost,awake_skill_3 FROM characters c
+                catalog = {m: (no, name, star, cost) for m, no, name, star, cost in db.execute(
+                    """SELECT c.model_id,collection_no,name,c.star_id,cost FROM characters c
                     JOIN character_parameters p ON c.id=p.id AND c.model_id=p.model_id
                     AND c.name=p.em_name AND c.star_id=p.star_id""")}
                 self.assertEqual(len(catalog), len(numbers))
                 for number, model in {**data["quests"], **data["guides"]}.items():
                     self.assertEqual(catalog[model][0], int(number))
                 self.assertEqual(catalog[7161][1], "識者・シャクシャイン")
-                self.assertEqual(catalog[7106][4], 99)
+                gameplay = {c["model_id"]: c["param"] for c in character_definitions.load(paths).values()}
+                self.assertEqual(gameplay[7106]["awake_skill_3"], 99)
                 self.assertEqual(catalog[5392][3], 45)  # No reported cost.
                 def panel(model):
                     return tuple(db.execute("""SELECT c.star_id,p.em_hpmax,p.em_atmax,p.em_remax,
                         s.name,a.name,b.name FROM characters c JOIN character_parameters p ON c.id=p.id
                         JOIN specials s ON p.special_id=s.id JOIN skills a ON p.skill_1=a.id
                         JOIN skills b ON p.skill_2=b.id WHERE c.model_id=?""", (model,)).fetchone())
+                self.assertEqual(panel(3434)[1:4], (100, 100, 100))
+                self.assertEqual(panel(3435)[1:4], (1851, 2659, 83))
+                self.assertEqual(db.execute("SELECT em_remini FROM character_parameters WHERE model_id=3435")
+                                 .fetchone()[0], 47)
                 self.assertEqual(panel(4793), (5, 100, 100, 100, "極楽激", "神気血気・嵐", "嵐の召喚"))
                 self.assertEqual(panel(4794)[:6], (6, 1923, 2133, 1043, "極楽激", "神気血気・嵐LV2"))
                 self.assertEqual(panel(5139)[5:], ("螺旋突き", "なみのり"))
                 self.assertEqual(panel(5089)[0], 3)
-                self.assertEqual(tuple(db.execute("""SELECT awake_skill_1,awake_skill_2,awake_skill_3
-                    FROM character_parameters WHERE model_id=5089""").fetchone()), (40, 75, 99))
+                self.assertEqual([gameplay[5089][f"awake_skill_{i}"] for i in (1, 2, 3)], [40, 75, 99])
                 self.assertEqual(panel(5160)[1:4], (3517, 3528, 255))
                 self.assertEqual(panel(5161)[1:4], (4090, 4147, 302))
                 self.assertEqual(panel(5380)[4], "空斬激")
@@ -88,7 +93,7 @@ class GroupTests(unittest.TestCase):
                 ):
                     self.assertEqual(catalog[model][1:3], (name, stars))
                 self.assertEqual(catalog[5129][3], 100)
-                self.assertEqual(catalog[5384][4], 0)
+                self.assertEqual(gameplay[5384]["awake_skill_3"], 0)
                 reviewed = groups.read("docs/character_panels.json")
                 for model, row in data["models"].items():
                     expected = reviewed.get(model, row)

@@ -74,8 +74,8 @@ def generate(destination):
             for position, row in enumerate(sorted(records[1], key=lambda entry: entry["id"])):
                 base = first + position % size
                 other = first + (position + 37) % size
-                db.execute("""UPDATE character_parameters SET skill_1=?, skill_2=?, skill_3=?, skill_4=?,
-                           awake_skill_1=1, awake_skill_2=5, awake_skill_3=10 WHERE id=?""",
+                db.execute("""UPDATE character_parameters SET skill_1=?, skill_2=?, skill_3=?, skill_4=?
+                           WHERE id=?""",
                            (base, other + size, other + 2 * size, other + 3 * size, row["id"]))
             updated, indexes = definitions.read_connection(db)
             catalog = character_definitions.parse(*updated, indexes=indexes)

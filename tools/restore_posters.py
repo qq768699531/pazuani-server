@@ -30,23 +30,20 @@ def skill_slots(db, rows):
         slots[key] = []
         for label in row["skills"]:
             match = re.fullmatch(r"(.*?)(?: LV(\d+))?(?: \[\+(\d+)\])?", label)
-            name, level, threshold = match.groups()
+            name, level, _ = match.groups()
             full = name + ("LV" + level if level else "")
             entries[full] = dict(name=name, level=int(level) if level else None, description="")
-            slots[key].append((full, int(threshold or 0)))
+            slots[key].append(full)
     if not slots:
         return
     records, _ = definitions.read_connection(db)
     ids = {s["name"]: s["id"] for s in records[2] if s["kind"] == "skill"}
     ids.update(add_skills(db, records, [entry for name, entry in entries.items() if name not in ids]))
     for key, labels in slots.items():
-        for index, (name, threshold) in enumerate(labels, 1):
+        for index, name in enumerate(labels, 1):
             if index > 4:
                 raise ValueError("too many skills")
             db.execute(f"UPDATE character_parameters SET skill_{index}=? WHERE id=?", (ids[name], key))
-            if index > 1:
-                db.execute(f"UPDATE character_parameters SET awake_skill_{index-1}=? WHERE id=?",
-                           (threshold, key))
 
 
 def import_rows(db, models, guides):
@@ -60,6 +57,10 @@ def import_rows(db, models, guides):
         WHERE c.collection_visible=1 AND c.name='Character '||c.model_id AND c.star_id=0""")} - blocked
     unique = {m: key for m, key in db.execute(
         "SELECT model_id,min(id) FROM characters GROUP BY model_id HAVING count(*)=1")}
+    # Split posters show the evolved form's maxima. Only the panel importer
+    # can associate these values with the correct stage.
+    split_stats = {str(panel["statsFrom"]) for panel in read("character_panels.json").values()
+                   if "statsFrom" in panel}
     changed = []
     # Resolve numbered records before filling any displaced placeholder artwork.
     for raw, row in sorted(models.items(), key=lambda item: "guideNo" not in item[1]):
@@ -67,6 +68,8 @@ def import_rows(db, models, guides):
         key = unique.get(model)
         if key is None or key in blocked:
             continue
+        if raw in split_stats:
+            row = {k: v for k, v in row.items() if k not in ("maxHp", "maxAttack", "maxRecovery")}
         name = row["name"]
         star = row["stars"]
         number = row.get("guideNo") or row.get("questNo")

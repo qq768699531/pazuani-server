@@ -10,7 +10,7 @@ import sqlite3
 import unicodedata
 
 ROOT = Path(__file__).resolve().parents[1]
-SEED = ROOT / "backend/database/definition_bootstrap_v7.sqlite"
+SEED = ROOT / "backend/database/definition_bootstrap_v8.sqlite"
 FORUM = "https://forum.gamer.com.tw/C.php?bsn=23829&snA="
 FAMITSU = "https://app.famitsu.com/"
 DESIGN = "https://x.com/racjin_pazani/status/"
@@ -48,6 +48,8 @@ def evidence(root):
         # Keys are historic project associations. Never extract No. from a filename or model.
         number = int(row["number"]) if row.get("number") else None
         links = [FAMITSU + row[key] + "/" for key in ("source", "artSource") if key in row]
+        if row.get("growthSource"):
+            links.append(row["growthSource"])
         if row.get("evolution"):
             links.append("https://apk.tw/thread-298789-1-1.html")
         if row.get("tactics"):
@@ -58,6 +60,8 @@ def evidence(root):
         yield "报道编号" if number else "报道未编号", number, int(model), row, links
     for row in read(root / "backend/account/fc2.json"):
         links = ["https://puzani.wiki.fc2.com/wiki/" + page for page in row["pages"]]
+        if row.get("growthSource"):
+            links.append(row["growthSource"])
         yield "FC2 图鉴", row["number"], row.get("model"), row, links
     for model, row in read(front / "kemodrive.json").items():
         number = row.get("number")
@@ -142,7 +146,7 @@ def catalog(path):
             "resource_only_characters" in tables) else set()
         skills = dict(db.execute("SELECT id,name FROM skills"))
         stars = dict(db.execute("SELECT star_id,star_level FROM stars"))
-        # Match the server's v7 read-time test compatibility mapping.
+        # Match the server's v8 read-time test compatibility mapping.
         stars.update({0: 1, 2: 2, 3: 3, 4: 4, 5: 5, 6: 6, 7: 7})
         query = """SELECT c.id,c.name,c.model_id,c.collection_no,c.star_id,c.collection_visible,
                    p.id AS parameter_id,p.model_id AS portrait,p.star_id AS tier,p.*,
@@ -176,8 +180,6 @@ def catalog(path):
                 if r[key] not in skills:
                     item["defects"].append(f"{key} 引用缺失")
                 item[key] = normalized(skills.get(r[key], ""))
-                if i > 1:
-                    item[f"unlock_{i-1}"] = r[f"awake_skill_{i-1}"]
             for lo, hi in zip(GROUPS["初值"], GROUPS["满级"]):
                 if item[hi] < item[lo]:
                     item["defects"].append(f"{hi}<{lo}")
@@ -199,6 +201,7 @@ def audit(items, sources, assets=None):
         if kind in NUMBERED and row.get("name"):
             source_names[no].add(normalized(row["name"]))
 
+    estimates = read(ROOT / "backend/account/growth_estimates.json")
     overview, checks = [], []
     refs, fields = defaultdict(set), defaultdict(set)
     for kind, no, model, row, links in sources:
@@ -211,6 +214,8 @@ def audit(items, sources, assets=None):
             matches = names.get(normalized(row["name"]), [])
         actual = matches[0] if len(matches) == 1 else None
         issues = []
+        if row.get("nameOptions") and (not actual or actual["name"] not in row["nameOptions"]):
+            issues.append("待定名 " + " / ".join(row["nameOptions"]))
         if kind == "FC2 图鉴" and row.get("disputed"):
             issues.append("来源分歧 " + ",".join(row["disputed"]))
         if kind in NUMBERED and (len(source_names[no]) > 1 or row.get("ambiguous")):
@@ -236,11 +241,15 @@ def audit(items, sources, assets=None):
                 issues.append("截图名称待核")
                 if placeholder(actual):
                     issues.append("名称占位")
-            elif row.get("name"):
+            elif row.get("name") or row.get("nameOptions"):
                 expected = reported(row)
+                if row.get("nameOptions"):
+                    expected.pop("name", None)
                 if model is None or model == actual["model"] or kind in NUMBERED:
                     fields[key].update(expected)
                 for field, value in expected.items():
+                    if field.startswith("unlock_"):
+                        continue
                     if field != "name" and actual.get(field) != value:
                         issues.append(f"{field}={actual.get(field)}→{value}")
         checks.append(dict(kind=kind, no=no, name=row.get("name", row.get("nameFragment", "")),
@@ -261,13 +270,15 @@ def audit(items, sources, assets=None):
             problems.append("缺立绘文件")
         numbered = refs[key] & NUMBERED
         gaps = [k for k in ("name", "attribute", "stars", *STATS, "special", "skill_1") if k not in fields[key]]
+        estimate = estimates.get(str(model), {})
+        estimated = [k for k, v in estimate.get("values", {}).items() if item.get(k) == v]
         overview.append(dict(no=no, id=key, model=model, name=item["name"], state=item["state"],
+                             estimated=" ".join(estimated),
                              placeholder=int(placeholder(item)), numbered=" / ".join(sorted(numbered)),
                              indirect=" / ".join(sorted(refs[key] - NUMBERED)),
                              gaps=" ".join(gaps), issues=" | ".join(problems),
                              **{k: item.get(k) for k in ("stars", "attribute", *STATS, "special", "geo",
-                                                         "skill_1", "skill_2", "skill_3", "skill_4",
-                                                         "unlock_1", "unlock_2", "unlock_3")}))
+                                                         "skill_1", "skill_2", "skill_3", "skill_4")}))
     return overview, checks
 
 
@@ -308,6 +319,7 @@ def main():
         "资源数": len(assets) if assets is not None else None,
         "未关联立绘资源": sorted(assets - {r["model"] for r in items}) if assets is not None else None,
         "公开占位名称": sum(r["placeholder"] for r in public),
+        "测试兼容成长估值": sum(bool(r["estimated"]) for r in overview),
         "定义异常行": sum(bool(r["issues"]) for r in overview),
         "公开且无编号资料": sum(not r["numbered"] for r in public),
         "资料条数": dict(Counter(r["kind"] for r in checks)),

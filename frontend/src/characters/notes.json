@@ -1,6 +1,6 @@
 [
   {"name":"討伐者・建振熊宿禰","stars":7,"slots":2,"awake":[],"detail":"登用の達人LV6、銀たぬき寄せの徳利LV5。提高掉落并吸引银狸，槽位顺序待核。"},
-  {"name":"ラーメン極め道・長信","stars":6,"slots":1,"skill":"登用の達人LV5","awake":[],"detail":"觉醒也有登用の達人LV5，门槛未知。"},
+  {"name":"ラーメン極め道・長信","stars":6,"slots":1,"skill":"登用の達人LV5","awake":["登用の達人LV5"]},
   {"name":"建礼門院","stars":6,"slots":1,"skill":"登用の達人LV6","awake":[]},
   {"name":"大広院・淀君","stars":6,"slots":1,"skill":"登用の達人LV6","awake":[]},
   {"name":"光露・島津貴久","stars":7,"slots":2,"awake":[],"detail":"銅たぬき除けLV4、銀狸たぬき磨き黒布LV5。减少铜狸并转换银狸。"},

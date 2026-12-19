@@ -6,6 +6,7 @@ import character_inventory
 import character_definitions
 import database.gacha
 import numeric_rules
+import puzzle_rules
 import server_clock
 from domain.gacha import RequestConflict, allocate_serials, validate_draw
 
@@ -149,7 +150,7 @@ def grant_unit(transaction, user, catalog, char, *, level=None):
     unit["is_first"] = previous is None
     data = character_inventory._encode_character(unit)
     transaction.add_character(user, char, serial, data)
-    return character_inventory.project_grace_capability(data, transaction.grace_capability(char))
+    return character_inventory.project_grace_capability(unit, transaction.grace_capability(char))
 
 
 def draw(db, user_id, count, request_id=None, *, catalog=None, random_pool=False,
@@ -186,6 +187,9 @@ def draw(db, user_id, count, request_id=None, *, catalog=None, random_pool=False
             if previous is not None:
                 if previous[0] != count or (mode == "boss" and previous[1][0]["char_id"] != target):
                     raise RequestConflict("request id reused")
+                if catalog:
+                    for unit in previous[1]:
+                        puzzle_rules.project_awakening(unit["param"])
                 return previous[1]
         if not transaction.progress.draw_config(kind).is_open(server_clock.unix_seconds()):
             raise LookupError("outside draw period")
@@ -264,7 +268,8 @@ def draw(db, user_id, count, request_id=None, *, catalog=None, random_pool=False
             data = character_inventory._encode_character(character)
             transaction.add_character(user_id, char_id, serial_no, data)
             results.append(data)
-        transaction.record_draw(user_id, request_id, count, results)
+        transaction.record_draw(user_id, request_id, count,
+                                [character_inventory._encode_character(unit) for unit in results])
         return results
 
 

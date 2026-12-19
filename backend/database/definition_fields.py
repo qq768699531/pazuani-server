@@ -11,8 +11,8 @@ CHARACTER = (
     "em_hpmini", "em_hpmax", "em_hpnow", "em_hprate", "em_atmini", "em_atmax",
     "em_atrate", "em_remini", "em_remax", "em_rerate", "em_darumadroprateid",
     "em_itemdroprateid", "em_money", "em_exp", "em_def", "em_defrate", "em_shadow",
-    "atk_effect", "atk_num", "anitama", "anitama_awake", "em_grace_max", "awake_skill_1",
-    "awake_skill_2", "awake_skill_3", "awake_skill_change", "costume_change_id",
+    "atk_effect", "atk_num", "anitama", "anitama_awake", "em_grace_max",
+    "awake_skill_change", "costume_change_id",
     "grace_slot_get_list_id", "em_race_name", "has_description", "em_id", "em_name",
     "model_id", "rarity_id", "book_no",
 )

@@ -316,8 +316,11 @@ class AdminHttpTests(unittest.TestCase):
         detail = json.loads(self.request("GET", "/admin/api/characters/1")[1])
         payload = {"id": 1, "changes": {"em_hpmini": "4294967296"},
                    "expected": detail["statistics_revision"]}
-        body = json.dumps(payload).encode()
         origin = "http://192.168.1.2:53184"
+        self.assertEqual(self.request("POST", "/admin/api/character-statistics",
+                                      json.dumps(payload).encode(), origin=origin)[0], 400)
+        payload["changes"]["em_hpmax"] = "4294967297"
+        body = json.dumps(payload).encode()
         self.assertEqual(self.request("POST", "/admin/api/character-statistics", body, origin=origin)[0], 200)
         self.assertEqual(self.server.character_catalog[1]["param"]["em_hpmini"], 2 ** 32)
         self.assertEqual(self.request("POST", "/admin/api/character-statistics", body, origin=origin)[0], 400)

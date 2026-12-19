@@ -12,11 +12,11 @@ from database.paths import DatabasePaths
 from database import definition_fields as fields
 
 
-DEFAULT_PATH = Path(__file__).with_name("definition_bootstrap_v7.sqlite")
+DEFAULT_PATH = Path(__file__).with_name("definition_bootstrap_v8.sqlite")
 APPLICATION_ID = 1348092994
-SCHEMA_VERSION = 7
+SCHEMA_VERSION = 8
 
-# 测试兼容映射。v7 的一星 ID 为 0，二星和三星仅在读取时补齐。
+# 测试兼容映射。v8 的一星 ID 为 0，二星和三星仅在读取时补齐。
 STAR_LEVELS = {0: 1, 2: 2, 3: 3, 4: 4, 5: 5, 6: 6, 7: 7}
 
 

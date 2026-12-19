@@ -4,6 +4,7 @@ import copy
 import logging
 import math
 
+import character_growth
 from database import definitions as definition_database
 from character_collection import is_costume
 import skill_definitions
@@ -138,9 +139,11 @@ def parse(rows, parameters, skills, effects, stars, collections, indexes=None):
                     or ("em_geo" in override and override["em_geo"] - 1 not in type_indexes["special"])):
                 raise ValueError(f"invalid special override: character_id={row['id']}")
             param["em_spat"] = {**param["em_spat"], **override}
+        puzzle_rules.project_awakening(param)
         param = _parameters(param)
+        character_growth.validate(param)
         param["em_spat"] = puzzle_rules.display_special(param["em_spat"], param["em_attribute"])
-        # 测试兼容：v7 的统一占位值按星级换算，五名五星武将恰好用满初始 100 点。
+        # 测试兼容：v8 的统一占位值按星级换算，五名五星武将恰好用满初始 100 点。
         if param["cost"] == 100:
             param["cost"] = 4 * star["star_level"]
         if not _integer(param["cost"]):

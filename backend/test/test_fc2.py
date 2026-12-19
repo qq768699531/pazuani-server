@@ -1,5 +1,7 @@
 from contextlib import closing
+from fractions import Fraction
 import json
+import statistics
 from pathlib import Path
 import shutil
 import sqlite3
@@ -9,6 +11,7 @@ import unittest
 import character_collection
 import character_definitions
 import character_evolution
+import character_growth
 import character_inventory
 import character_synthesis
 import database.character
@@ -17,7 +20,7 @@ import game_views
 import play_actions
 import puzzle_rules
 import restore_characters
-from tools import audit_characters, restore_fc2
+from tools import audit_characters, build_awakening_rules, restore_fc2
 from . import fixtures
 
 
@@ -32,16 +35,19 @@ class Fc2Tests(unittest.TestCase):
     def test_evidence_requires_printed_number_and_unique_reviewed_model(self):
         rows = json.loads(restore_fc2.FC2.read_text(encoding="utf-8"))
         reviewed = restore_fc2.reviewed(rows)
-        self.assertEqual(len(rows), 1064)
+        self.assertEqual(len(rows), 1048)
         self.assertEqual(len({r["number"] for r in rows}), 1025)
-        self.assertEqual(len(reviewed), 528)
+        self.assertEqual(len(reviewed), 1013)
         self.assertTrue(all(r["pages"] and not any(".png" in s or ".jpg" in s for s in r["pages"])
                             for r in rows))
         self.assertEqual(reviewed[141]["number"], 121)
         self.assertEqual(reviewed[164]["number"], 144)
         self.assertEqual(reviewed[164]["materials"].count("魔の神酒"), 2)
-        self.assertNotIn("maxLevel", reviewed[142])
-        self.assertTrue(all("model" not in r for r in rows if r["number"] in (921, 1097, 1395)))
+        self.assertEqual(reviewed[142]["maxLevel"], 55)
+        self.assertEqual([reviewed[m]["number"] for m in (1203, 1207, 1369, 1045, 1616)],
+                         [921, 925, 1097, 1101, 1395])
+        self.assertTrue(all(r.get("basis") != "name" for r in rows))
+        self.assertTrue(all("model" not in r for r in rows if r.get("ambiguous")))
         self.assertEqual(restore_fc2.reviewed([{"number": 12, "image": "face121.png"}]), {})
         with self.assertRaises(ValueError):
             restore_fc2.reviewed([reviewed[141], dict(reviewed[141], model=123)])
@@ -70,6 +76,10 @@ class Fc2Tests(unittest.TestCase):
                                         "em_hpmax", "cost")], [164, 164, 144, 1925, 1925, 3638, 24])
         self.assertEqual(p["em_spat"]["em_spatname"], "神荒れ")
         self.assertEqual([p[k] for k in puzzle_rules.AWAKE_THRESHOLDS], [12, 0, 0])
+        unit = character_definitions.stock_character(catalog, 164, 0, db=self.db)
+        saved = character_inventory._encode_character(unit)
+        self.assertTrue(set(saved["param"]).isdisjoint(puzzle_rules.AWAKE_THRESHOLDS))
+        self.assertEqual(unit["param"]["awake_skill_1"], 12)
         self.assertEqual(catalog[163]["param"]["em_cnat"]["em_cnat_leaderat"], 0.2)
         self.assertEqual(catalog[180]["param"]["em_cnat"]["em_cnat_friendat"], 0.4)
         self.assertEqual(catalog[145]["param"]["em_cnat"]["em_cnat_countup"], 3)
@@ -87,9 +97,105 @@ class Fc2Tests(unittest.TestCase):
         restore_fc2.restore(self.db, commit=True)
         catalog = character_definitions.load(paths)
         self.assertEqual([catalog[k]["collection_no"] for k in (5004, 5005, 5006, 791)], [732, 733, 734, 742])
+        self.assertFalse(any(r["defects"] for r in audit_characters.catalog(self.db)))
+        self.assertEqual(catalog[1045]["collection_no"], 1101)
+        self.assertEqual(catalog[1207]["collection_no"], 925)
         self.assertEqual(restore_fc2.restore(self.db), [])
 
-    def test_conflict_and_invalid_awakening_roll_back_the_entire_import(self):
+    def test_book_numbers_and_all_reported_slots_survive_import(self):
+        rows = json.loads(restore_fc2.FC2.read_text(encoding="utf-8"))
+        with closing(sqlite3.connect(self.db)) as db, db:
+            identities = list(db.execute("SELECT id,model_id FROM characters ORDER BY id"))
+            columns = {r[1] for r in db.execute("PRAGMA table_info(character_parameters)")}
+            self.assertTrue(columns.isdisjoint(puzzle_rules.AWAKE_THRESHOLDS))
+        self.assertEqual(build_awakening_rules.build(),
+                         json.loads(build_awakening_rules.OUTPUT.read_text(encoding="utf-8")))
+        restore_fc2.restore(self.db, commit=True)
+        with closing(sqlite3.connect(self.db)) as db:
+            self.assertEqual(list(db.execute("SELECT id,model_id FROM characters ORDER BY id")), identities)
+        catalog = {r["collection_no"]: r for r in character_definitions.load(self.db).values()}
+        for number, model in ((155, 175), (179, 237), (207, 140), (237, 270), (309, 342), (329, 382),
+                              (342, 249), (379, 366), (382, 369), (425, 469), (904, 5029), (908, 1032),
+                              (813, 5026), (1093, 1263), (1353, 1503), (1535, 1624), (1636, 1754),
+                              (1706, 2030), (1712, 2008), (1789, 2296), (1795, 2278), (1813, 2340),
+                              (1814, 2341), (1817, 2345), (1819, 2346), (1823, 2330), (1829, 2336),
+                              (1835, 892), (1836, 893), (1837, 894), (1838, 895), (1851, 896),
+                              (1956, 1338), (2179, 2524), (2251, 2669)):
+            self.assertEqual(catalog[number]["model_id"], model)
+        self.assertEqual(catalog[1813]["param"]["em_cnat2"]["em_cnatname"], "浅井のクリスマス祭りLV1")
+        self.assertEqual(catalog[1814]["param"]["em_cnat2"]["em_cnatname"], "したたかな聖母たちLV1")
+        self.assertEqual(catalog[425]["name"], "柳生石舟斎＋")
+        self.assertEqual(catalog[425]["param"]["em_hpmax"], 1540)
+        self.assertEqual(catalog[155]["param"]["em_cnat2"]["em_cnatname"], "登用の達人LV1")
+        p = catalog[207]["param"]
+        self.assertEqual((p["em_cnat2"]["em_cnatname"], p["awake_skill_1"]), ("鋼鉄の槍LV2", 0))
+        self.assertEqual(p["em_cnat2"]["em_cnat_red"], 0.07)
+        self.assertEqual((p["em_hpmini"], p["em_atmini"], p["em_remini"]), (659, 224, 61))
+        p = catalog[145]["param"]
+        self.assertEqual([p[k] for k in puzzle_rules.AWAKE_THRESHOLDS], [10, 30, 0])
+        self.assertEqual(puzzle_rules.active_skills(p, 10)[1]["em_cnatname"], "地獄の劫火LV1")
+        self.assertEqual(puzzle_rules.active_skills(p, 30)[1]["em_cnatname"], "地獄の劫火LV2")
+        self.assertEqual(catalog[528]["param"]["em_cnat3"]["em_cnatname"], "鋼鉄の槍LV4")
+        self.assertEqual(catalog[490]["param"]["em_cnat"]["em_cnatname"], "氷の召喚LV2")
+        ordinary = total = unbound = 0
+        for row in rows:
+            if row.get("ambiguous"):
+                continue
+            card = catalog[row["number"]]
+            if row["name"]:
+                self.assertEqual(card["name"], row["name"])
+            if "model" in row:
+                self.assertEqual(card["model_id"], row["model"])
+            else:
+                unbound += 1
+            param = card["param"]
+            for key, column in restore_fc2.STATS.items():
+                if key in row:
+                    self.assertEqual(param[column], row[key], (row["number"], key))
+            for i, value in enumerate(row.get("skills", [])):
+                if not value:
+                    continue
+                label, _, threshold = value.partition(" [+")
+                field = character_definitions.SKILLS[i]
+                self.assertEqual(param[field]["em_cnatname"], label, (row["number"], i))
+                if threshold:
+                    self.assertEqual(param[f"awake_skill_{i}"], int(threshold[:-1]))
+                ordinary += int(i == 0)
+                total += bool(i)
+        self.assertEqual((ordinary, total, unbound), (886, 834, 10))
+
+    def test_name_choice_is_manual_and_reimport_does_not_clear_it(self):
+        rows = json.loads(restore_fc2.FC2.read_text(encoding="utf-8"))
+        options = {r["number"]: r["nameOptions"] for r in rows if r.get("nameOptions")}
+        self.assertEqual(options[116], ["無幻果心居士", "幻聖果心居士"])
+        self.assertEqual(set(options), {116, 576, 594, 654, 678, 682, 897, 1095, 1458, 1615, 1623, 1795, 1796})
+        restore_fc2.restore(self.db, commit=True)
+        with closing(sqlite3.connect(self.db)) as db, db:
+            self.assertEqual(db.execute("SELECT name FROM characters WHERE collection_no=116").fetchone()[0],
+                             "Character 116")
+            db.execute("UPDATE characters SET name='幻聖果心居士' WHERE collection_no=116")
+            db.execute("UPDATE character_parameters SET em_name='幻聖果心居士' WHERE book_no=116")
+        self.assertEqual(restore_fc2.restore(self.db, commit=True), [])
+        self.assertEqual(character_definitions.load(self.db)[116]["name"], "幻聖果心居士")
+
+    def test_growth_estimates_are_reproducible_and_never_override_reports(self):
+        rows = json.loads(restore_fc2.FC2.read_text(encoding="utf-8"))
+        books = {r["number"]: r for r in rows}
+        models = restore_fc2.reviewed(rows)
+        for model, record in character_growth.ESTIMATES.items():
+            row = models.get(int(model), {"maxRecovery": 83})
+            samples = [books[n] for n in record["samples"]]
+            for low, high, _, _ in character_growth.PAIRS:
+                values = record["values"]
+                if high in values or low in values:
+                    ratio = statistics.median(Fraction(r[high], r[low]) for r in samples)
+                    if high in values:
+                        self.assertEqual(values[high], round(row[low] * ratio))
+                    else:
+                        self.assertEqual(values[low], round(row[high] / ratio))
+        self.assertEqual(character_growth.with_estimates(dict(models[14], maxHp=999))["maxHp"], 999)
+
+    def test_conflict_rolls_back_the_entire_import(self):
         with closing(sqlite3.connect(self.db)) as db, db:
             db.execute("UPDATE characters SET name='Edited' WHERE collection_no=740")
             db.execute("UPDATE character_parameters SET em_name='Edited' WHERE book_no=740")
@@ -97,8 +203,8 @@ class Fc2Tests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "collection No.740"):
             restore_fc2.restore(self.db, commit=True)
         self.assertEqual(before, self.db.read_bytes())
-        with self.assertRaises(ValueError):
-            list(restore_fc2.slots(dict(number=2, skills=["A", "B [+25]", "C [+20]"])))
+        self.assertEqual(list(restore_fc2.slots(dict(number=2, skills=["A", "B [+25]", "C", "D [+20]"]))),
+                         [(0, "A"), (1, "B"), (2, "C"), (3, "D")])
 
     def test_new_game_awakening_uses_real_character_keys_and_preserves_discovery(self):
         paths = fixtures.two_databases(self.root)
@@ -134,7 +240,7 @@ class Fc2Tests(unittest.TestCase):
         fixtures.insert_wallet(paths, "new", 100000, 0)
         catalog = character_definitions.load(paths)
         routes = character_evolution.routes(catalog)
-        self.assertEqual(len(routes), 157)
+        self.assertEqual(len(routes), 223)
         self.assertEqual([routes[k] for k in (1, 2, 3)], [2, 3, 4])
         self.assertNotIn(4, routes)
         self.assertNotIn(3, character_evolution.routes({**catalog, 4: dict(catalog[4], model_id=42)}))
@@ -164,6 +270,7 @@ class Fc2Tests(unittest.TestCase):
             self.assertIsNone(tx.synthesis_character("new", 3, 1))
             evolved = tx.synthesis_character("new", 4, 0)
             self.assertEqual(evolved["awake_param"], preview["awake_param"])
+            self.assertTrue(set(evolved["param"]).isdisjoint(puzzle_rules.AWAKE_THRESHOLDS))
             self.assertEqual(len(evolved["skill"]), 2)
             self.assertEqual(tx.wallet_balance("new")[0], 99900)
         entries = character_collection.from_ids(*database.character.collection_state(paths, "new"), catalog)

@@ -1,6 +1,8 @@
 """Pazuani client types. Japanese labels and ordinary parameter presets are test compatibility data."""
 
 import copy
+import json
+from pathlib import Path
 
 from database import definition_fields
 
@@ -407,13 +409,26 @@ def preset_ratios(index):
 AWAKE_THRESHOLDS = ("awake_skill_1", "awake_skill_2", "awake_skill_3")
 
 
+_AWAKENING = json.loads(Path(__file__).with_name("awakening_rules.json").read_text(encoding="utf-8"))
+
+
+def project_awakening(param):
+    """Build client fields in memory. A rule only applies to its named skill and stage."""
+    book = _AWAKENING["books"].get(str(param.get("book_no")), {})
+    model = _AWAKENING["models"].get(str(param.get("model_id")), {})
+    for i, key in enumerate(AWAKE_THRESHOLDS, 1):
+        rule = book.get(str(i), model.get(str(i)))
+        skill = param.get(f"em_cnat{i + 1}", {})
+        param[key] = rule[1] if rule and skill.get("em_cnatname") == rule[0] else 0
+
+
 def active_skills(param, level):
     """Test compatibility for assembling StockChara.skill from the four definitions."""
     base = param.get("em_cnat", {})
     result = [base] if base.get("em_cnattypeid", 0) in range(1, len(SKILL_NAMES) + 1) else []
     if type(level) is not int or level < 0:
         return result
-    # Client detail priority at 0x66B34C. Zero is unconfigured in our template.
+    # Client detail priority at 0x66B34C. Zero denotes an unconfigured stage.
     for stage in (3, 2, 1):
         threshold = param.get(AWAKE_THRESHOLDS[stage - 1], 0)
         if 0 < threshold <= level:
@@ -433,11 +448,6 @@ def project_skills(character, source):
     for field in (*AWAKE_THRESHOLDS, "awake_skill_change", "em_cnat", "em_cnat2", "em_cnat3", "em_cnat4"):
         if field in source:
             param[field] = copy.deepcopy(source[field])
-    # Older saves may carry unrelated, opaque instance records in this field.
-    existing = character.get("skill", [])
-    if not isinstance(existing, list) or any(
-            not isinstance(row, dict) or "em_cnattypeid" not in row for row in existing):
-        return
     character["skill"] = copy.deepcopy(active_skills(param, character["awake_param"].get("lv", 0)))
 
 

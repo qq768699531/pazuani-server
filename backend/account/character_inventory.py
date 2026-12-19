@@ -75,6 +75,9 @@ def _encode_character(character):
     try:
         data = json.dumps(character, ensure_ascii=False, allow_nan=False, separators=(",", ":"))
         data = json.loads(data)
+        # Gameplay levels are projected onto the response from the current catalog.
+        for field in puzzle_rules.AWAKE_THRESHOLDS:
+            data["param"].pop(field, None)
     except (ValueError, TypeError, RecursionError):
         raise ValueError("invalid character instance") from None
     return data
@@ -298,8 +301,6 @@ def _formation_diagnostics(selected, table_id, position, char_id, serial_no, sou
 
 
 def _project_character(character, char_id, serial_no, catalog, selected, table_id, position, response_path):
-    # Historical save nodes and client protocol objects keep `param.rarity_id`,
-    # the original field name for the character's star definition ID.
     issues = _clone_issues(character)
     if not issues and catalog is None:
         return character
@@ -308,10 +309,8 @@ def _project_character(character, char_id, serial_no, catalog, selected, table_i
         for key in ("em_cnat3", "em_cnat4"):
             if key in param and not isinstance(param[key], dict):
                 issues.append({"field": "param." + key, "expected": "object", "actual": _json_type(param[key])})
-    repair_fields = {"param.em_spat", *(f"param.{field}" for field in character_definitions.SKILLS)}
-    repairable = all(issue["field"] in repair_fields and issue["actual"] == "missing" for issue in issues)
-    failure = "not_missing_skill_objects"
-    if repairable and isinstance(catalog, dict) and char_id in catalog:
+    failure = "invalid_character_instance"
+    if not issues and isinstance(catalog, dict) and char_id in catalog:
         failure = "character_identity_or_definition_mismatch"
         definition = catalog[char_id]
         param = character["param"]
@@ -324,20 +323,17 @@ def _project_character(character, char_id, serial_no, catalog, selected, table_i
                 and type(definition.get("id")) is int and definition["id"] == char_id
                 and type(definition.get("model_id")) is int
                 and param["model_id"] == definition["model_id"]
-                and all(key not in param or (type(param[key]) is int
-                        and param[key] == definition["param"].get(key))
+                and all(type(param.get(key)) is int and param[key] == definition["param"].get(key)
                         for key in ("rarity_id", "book_no"))):
             source = character_definitions._parameters(definition["param"])
             if source["em_id"] == char_id and source["model_id"] == param["model_id"]:
                 projected = copy.deepcopy(character)
                 projected["uid"] = source["model_id"]
-                for key in source:
-                    if key in ("cost", "em_spat") or key not in projected["param"]:
-                        projected["param"][key] = copy.deepcopy(source[key])
+                projected["param"]["cost"] = source["cost"]
+                projected["param"]["em_spat"] = copy.deepcopy(source["em_spat"])
                 puzzle_rules.project_skills(projected, source)
-                if not _clone_issues(projected):
-                    return projected
-    elif repairable:
+                return projected
+    elif not issues:
         failure = "complete_character_definition_unavailable"
     diagnostics = _formation_diagnostics(selected, table_id, position, char_id, serial_no,
                                          "character_instance", response_path, character, issues)

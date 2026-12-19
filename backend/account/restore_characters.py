@@ -1,4 +1,4 @@
-"""Apply researched records to matching v7 definitions regardless of ownership."""
+"""Apply researched records to matching v8 definitions regardless of ownership."""
 import argparse
 from contextlib import closing
 import json
@@ -6,6 +6,7 @@ from pathlib import Path
 import sqlite3
 
 import character_definitions
+import character_growth
 from database import core, definition_fields, definitions
 from database.paths import DatabasePaths
 import puzzle_rules
@@ -61,6 +62,8 @@ REPORTED_TYPES = {
 
 # Name-only reports. Provisional test compatibility choices, not verified server IDs.
 PROVISIONAL_TYPES = {
+    "命の休息": 14, "梨汁ブシャー:;:.,*;": 19,
+    "地獄の劫火": 44, "名称未詳・高HP回避": 46, "優将・剛勇鎮西一": 37,
     "先の先": 29, "忍耐の心": 23, "不消しの計略": 48, "反撃の達人": 37,
     "連鎖の達人": 31, "命の召喚": 3, "攪乱戦法": 26,
     "闘気": 0, "神気攻化": 125, "神気血気": 125, "神気回天": 125, "気回天": 125,
@@ -103,7 +106,12 @@ def skill_ratios(skill):
         elif name == "斥候の達人" and level <= 3:
             effect.update(em_cnattypeid=12, em_cnat_countup=level)
             return effect
-    if name in SCALAR_RATES and estimate is not None:
+    if name == "鋼鉄の槍" and level in (1, 2, 3, 4):
+        # FC2 能力一覧. Test-compatible all-color DAMAGE_UP encoding.
+        effect["em_cnattypeid"] = 1
+        for color in COLORS.values():
+            effect["em_cnat_" + color] = (105, 107, 110, 112)[level - 1] / 100
+    elif name in SCALAR_RATES and estimate is not None:
         index, field = SCALAR_RATES[name]
         effect.update(em_cnattypeid=index + 1)
         if "leaderBonus" in skill:
@@ -346,7 +354,7 @@ def apply_artwork(db, eligible, approved, quest):
     return changed
 
 
-def assign_numbers(db, targets, candidates, reserved=()):
+def assign_numbers(db, targets, candidates, reserved=(), inferred=None):
     """Use explicit book numbers, preserving both character IDs and model IDs."""
     if len(set(targets.values())) != len(targets):
         raise ValueError("duplicate collection number")
@@ -365,24 +373,42 @@ def assign_numbers(db, targets, candidates, reserved=()):
             raise ValueError(f"inconsistent model {model}")
         if number != current:
             pending[model] = number
-    # Swaps may form chains. Only an untouched placeholder at the end of a
-    # chain can take the vacated number as a test-compatible book number.
-    incoming = {number: model for model, number in pending.items()}
-    for number in incoming:
-        displaced = owners.get(number)
-        if displaced is None or displaced in pending:
-            continue
-        key, current, name, stars, book, original = by_model[displaced]
-        if (displaced in reserved or candidates.get(displaced) != key or original != number
-                or name != f"Character {displaced}" or stars or book != current
+    # Resolve all explicit links before allocating anonymous placeholders.
+    # An unnumbered illustration can move only if its non-identity fields still match the seed.
+    incoming = set(pending.values())
+    displaced = {owners[n] for n in incoming if n in owners} - pending.keys()
+    columns = ",".join(r[1] for r in db.execute("PRAGMA table_info(character_parameters)")
+                       if r[1] not in ("book_no", "em_name", "star_id"))
+    for model in displaced:
+        key, current, name, stars, book, original = by_model[model]
+        # A title from the seed, a poster or a paired form has no priority
+        # over a printed No. Keep that title and every other field on its model.
+        seed = db.execute("SELECT name,star_id FROM seed.characters WHERE id=?", (key,)).fetchone()
+        expected = (inferred or {}).get(model)
+        if (model in reserved or candidates.get(model) != key or original is None
+                or (name, stars) not in (seed, expected) or book != current
                 or db.execute("SELECT 1 FROM character_special_overrides WHERE id=?", (key,)).fetchone()
-                or db.execute("""SELECT * FROM character_parameters WHERE id=?
-                                 EXCEPT SELECT * FROM seed.character_parameters WHERE id=?""",
+                or db.execute(f"""SELECT {columns} FROM character_parameters WHERE id=?
+                                  EXCEPT SELECT {columns} FROM seed.character_parameters WHERE id=?""",
                               (key, key)).fetchone()):
-            raise ValueError(f"conflicting character for collection No.{number}")
-        while current in incoming:
-            current = by_model[incoming[current]][1]
-        pending[displaced] = current
+            raise ValueError(f"conflicting character for collection No.{current}")
+    free = {by_model[m][1] for m in pending} - incoming
+    # Keep simple swaps local to their two rows. Never follow a chain of
+    # unrelated claims into a third model's book entry.
+    for model, number in targets.items():
+        displaced_model = owners.get(number)
+        vacated = by_model[model][1]
+        if displaced_model in displaced and vacated in free:
+            pending[displaced_model] = vacated
+            free.remove(vacated)
+    for model in sorted(displaced - pending.keys(), key=lambda m: by_model[m][-1]):
+        original = by_model[model][-1]
+        if original in free:
+            pending[model] = original
+            free.remove(original)
+    # Test compatibility only. Unidentified rows have no verified book number.
+    remaining = sorted(displaced - pending.keys(), key=lambda m: by_model[m][-1])
+    pending.update(zip(remaining, sorted(free)))
     assignments = [(number, candidates[model]) for model, number in pending.items()]
     db.executemany("UPDATE characters SET collection_no=-id-1 WHERE id=?", [(key,) for _, key in assignments])
     db.executemany("UPDATE characters SET collection_no=? WHERE id=?", assignments)
@@ -390,8 +416,7 @@ def assign_numbers(db, targets, candidates, reserved=()):
     return set(pending)
 
 
-def restore_collection_numbers(db, rows, candidates, screens):
-    fc2 = json.loads((Path(__file__).with_name("fc2.json")).read_text(encoding="utf-8"))
+def restore_collection_numbers(db, rows, candidates, screens, fc2):
     # The collaboration and awakening materials occupy one chain of book numbers.
     targets = {r["model"]: r["number"] for r in fc2 if "model" in r and 732 <= r["number"] <= 742}
     targets.update({int(m): row["number"] for m, row in screens.items() if "number" in row})
@@ -458,7 +483,9 @@ def restore(paths, *, commit=False, rates_only=False, correct_rates=False, types
             existing = rows.setdefault(model, screen)
             if any(existing[field] != screen[field] for field in ("name", "stars", "attribute")):
                 raise ValueError(f"conflicting portrait reports for model {model}")
-        renumbered = restore_collection_numbers(db, rows, candidates, screens)
+        fc2 = json.loads(Path(__file__).with_name("fc2.json").read_text(encoding="utf-8"))
+        wiki = {r["model"]: r for r in fc2 if "model" in r and not r.get("ambiguous")}
+        renumbered = restore_collection_numbers(db, rows, candidates, screens, fc2)
         changed.extend(sorted(renumbered))
         pending = [row for key, row in rows.items() if int(key) in candidates]
         if not pending:
@@ -499,12 +526,6 @@ def restore(paths, *, commit=False, rates_only=False, correct_rates=False, types
             if row.get("skill"):
                 awake = row.get("awake", [None] * 3)
                 slots = tuple(skills[skill_name(item) if item else ""] for item in [row["skill"], *awake])
-            if "awake" in row:
-                # The template uses zero for both an absent threshold and an explicit +0.
-                thresholds = [item.get("unlock", 0) if item else 0 for item in row["awake"]]
-                db.execute("""UPDATE character_parameters
-                              SET awake_skill_1=?, awake_skill_2=?, awake_skill_3=? WHERE id=?""",
-                           (*thresholds, identifier))
             db.execute("UPDATE characters SET name=?, star_id=coalesce(?,star_id) WHERE id=?",
                        (row["name"], row["stars"], identifier))
             db.execute("""
@@ -520,6 +541,7 @@ def restore(paths, *, commit=False, rates_only=False, correct_rates=False, types
                   row.get("hp"), row.get("hp"), row.get("attack"), row.get("recovery"),
                   row.get("maxHp"), row.get("maxAttack"),
                   row.get("maxRecovery"), *slots, special_id, identifier))
+            character_growth.complete_maxima(db, identifier, model, row, wiki)
             if model not in renumbered and snapshot(identifier) != before:
                 changed.append(model)
         updated, indexes = definitions.read_connection(db)

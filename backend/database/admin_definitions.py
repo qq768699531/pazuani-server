@@ -26,7 +26,7 @@ CHARACTER_PAGE_SIZE = 10
 STAR_PAGE_SIZE = 50
 _RATES = ("em_hprate", "em_atrate", "em_rerate", "em_defrate")
 _STATISTICS = ("em_hpmini", "em_hpmax", "em_atmini", "em_atmax", "em_remini", "em_remax", "em_maxlv",
-               *_RATES, *puzzle_rules.AWAKE_THRESHOLDS, "cost")
+               *_RATES, "cost")
 _AWAKE_DEFAULTS = ("hp_up", "atk_up", "rec_up", "lv", "cost")
 _STATEMENTS = {}
 _name = None
@@ -348,14 +348,13 @@ def update_character_statistics(path, identifier, changes, expected):
                     raise ValueError("character level cap is below the initial level")
                 numeric_rules.character_max_level(progression, maximum, progression["breakthrough"]["max_tier"])
                 numeric_rules.character_cumulative_experience_for_level(maximum + 1, progression, maximum + 1)
-            parameter["param"].update(values)
-            if values.keys() & set(puzzle_rules.AWAKE_THRESHOLDS):
-                stages = [parameter["param"][key] for key in puzzle_rules.AWAKE_THRESHOLDS]
-                if stages != [0, 0, 0] and not 0 < stages[0] <= stages[1] <= stages[2]:
-                    raise ValueError("觉醒技能门槛须全部为零或按正整数升序填写，未使用的后续阶段填 1000")
+            param = parameter["param"]
+            if "em_hpmini" in values and param["em_hpnow"] == param["em_hpmini"]:
+                param["em_hpnow"] = values["em_hpmini"]
+            param.update(values)
             catalog = character_definitions.parse(*records, indexes=indexes)
             db.execute(_STATEMENTS["update_character_statistics"],
-                       (*(parameter["param"][key] for key in _STATISTICS), identifier))
+                       (*(param[key] for key in _STATISTICS), param["em_hpnow"], identifier))
             result = _statistics(parameter)
             return catalog, {"values": result, "revision": _statistics_revision(result)}
 
@@ -884,7 +883,7 @@ def delete_skill(path, identifier, kind, expected):
                 raise LookupError("skill not found")
             if _skill_revision(row, {item["id"]: item for item in records[3]}) != expected:
                 raise ValueError("skill changed since it was loaded")
-            if db.execute(_STATEMENTS["skill_references"], (identifier,) * 9).fetchone()[0]:
+            if db.execute(_STATEMENTS["skill_references"], (identifier,) * 6).fetchone()[0]:
                 raise ValueError("skill is referenced by a character")
             if db.execute(_STATEMENTS["any_player_character_history"]).fetchone()[0]:
                 raise ValueError("skill deletion is unavailable while player data or draw history exists")

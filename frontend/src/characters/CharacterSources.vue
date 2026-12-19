@@ -2,6 +2,7 @@
 import { computed } from "vue";
 import Fc2Record from "./Fc2Record.vue";
 import fc2 from "../../../backend/account/fc2.json";
+import slots from "../../../backend/account/fc2_slots.json";
 import CharacterResearch from "./CharacterResearch.vue";
 import references from "./famitsu.json";
 import kemodrive from "./kemodrive.json";
@@ -19,10 +20,15 @@ import supplement from "../../../docs/character_supplement.json";
 
 const props = defineProps({ number: [Number, String], model: Number, name: String });
 const wiki = computed(() => fc2.filter(row => row.number === Number(props.number)));
+const primary = computed(() => wiki.value.find(row => !row.ambiguous));
+const pairedSlot = computed(() => slots.find(row =>
+  row.model === props.model && row.number === Number(props.number)));
 const introduction = "https://kemodrive.com/pazani-introduction";
 const variant = computed(() => variants[props.model]);
 const portrait = computed(() => references[props.model]);
-const byBook = computed(() => Object.values(references).find(row => row.number && Number(row.number) === Number(props.number)));
+const byBook = computed(() => Object.entries(references).find(([model, row]) =>
+  row.number && Number(row.number) === Number(props.number) &&
+  (!primary.value || Number(model) === (primary.value.model ?? props.model)))?.[1]);
 const reference = computed(() => byBook.value ?? (portrait.value?.number ? null : portrait.value));
 const paired = computed(() => references[variant.value?.source]);
 const forum = id => "https://forum.gamer.com.tw/C.php?bsn=23829&snA=" + id;
@@ -31,13 +37,15 @@ const cards = computed(() => {
   const result = [];
   const byNumber = "图鉴号 No." + number;
   const byModel = "立绘候选 · 模型 " + model;
-  const screen = screens[number];
-  if (screen) {
-    result.push({ title: "巴哈姆特 · 武将详情截图", url: forum(screen.post), basis: byNumber, row: screen,
+  const screenNumber = primary.value?.screenNo ?? number;
+  const screen = screens[screenNumber];
+  if (screen && (!primary.value || primary.value.name === screen.name)) {
+    result.push({ title: "巴哈姆特 · 武将详情截图", url: forum(screen.post), basis: "截图 No." + screenNumber, row: screen,
       detail: "编号取自画面。属性按头像外框推定，三围不含括号内加成。",
       caution: screen.name ? "" : "截图名称未完整辨认，待核。" });
   }
   for (const [candidate, row] of Object.entries(kemodrive)) {
+    if (primary.value && primary.value.name !== row.name) continue;
     const sameModel = Number(candidate) === model;
     if (row.number ? row.number !== Number(number) : !sameModel) continue;
     result.push({ title: row.number ? "ケモドライブ · 图鉴截图" : "ケモドライブ · 进化宣传图",
@@ -74,7 +82,7 @@ const cards = computed(() => {
       card: "独立奖励卡，按本角色的数值栏读取。",
       list: "按海报上的名称与星标核对，未标星级时仅记录名称。",
       boss: "讨伐战首领，仅核对名称与立绘。海报未说明能否获得。",
-      ability: "按角色旁的能力标签读取，未标等级或门槛的保留待核。",
+      ability: "按角色旁的能力标签读取常时与觉醒技能。",
     };
     result.push({ title: "Racjin · 活动海报", url: posterUrls[row.poster], basis: byModel, row,
       detail: layout[row.layout],
@@ -107,7 +115,12 @@ const cards = computed(() => {
 
 <template>
   <div class="vstack gap-2 small">
-    <p v-if="!reference && !portrait && !paired && !kemodrive[model] && !cards.length && !wiki.length" class="mb-0 text-body-secondary">{{ variant ? "此名称依据立绘推定，暂无直接网页来源。" : "暂无匹配的网页来源。" }}</p>
+    <Fc2Record v-if="primary" :row="primary" :name="name" :model="model" />
+    <Fc2Record v-for="row in wiki.filter(item => item.ambiguous)" :key="row.name" :row="row" :name="name" :model="model" />
+    <p v-if="pairedSlot" class="text-warning-emphasis">
+      测试兼容编号 No.{{ pairedSlot.number }} · 按同组普通与闪光版推定，配对模型 {{ pairedSlot.pairedModel }}。
+    </p>
+    <p v-if="!pairedSlot && !reference && !portrait && !paired && !kemodrive[model] && !cards.length && !wiki.length" class="mb-0 text-body-secondary">{{ variant ? "此名称依据立绘推定，暂无直接网页来源。" : "暂无匹配的网页来源。" }}</p>
     <p v-if="portrait?.number && portrait !== byBook" class="mb-0 text-warning-emphasis">
       当前立绘关联的报道标为图鉴 No.{{ portrait.number }}，与本条编号不同。请按报道编号核对。
     </p>
@@ -116,9 +129,10 @@ const cards = computed(() => {
       标为图鉴 No.{{ kemodrive[model].number }}，与当前图鉴号不同。
     </p>
     <article v-if="variant && !reference?.starSupplement" class="border-top pt-2">
-      <strong>立绘比对 · {{ /[＋+]$/.test(variant.name) ? "普通版" : "闪光版" }}名称推定</strong>
+      <strong v-if="primary">立绘配对参考 · 以图鉴记录为准</strong>
+      <strong v-else>立绘比对 · {{ /[＋+]$/.test(variant.name) ? "普通版" : "闪光版" }}名称推定</strong>
       <div>配对模型 {{ variant.source }} · {{ variant.name }}</div>
-      <div class="text-body-secondary">两幅立绘的主体一致，闪光和特效不同。仅按加号规则推定名称，星级和 Cost 仍需独立核实。</div>
+      <div v-if="!primary" class="text-body-secondary">两幅立绘的主体一致，闪光和特效不同。仅按加号规则推定名称，星级和 Cost 仍需独立核实。</div>
       <a v-if="kemodrive[variant.source]" class="me-2" :href="introduction" target="_blank" rel="noopener noreferrer">配对武将的图鉴截图 ↗</a>
       <a v-if="paired" :href="`https://app.famitsu.com/${paired.source}/`" target="_blank" rel="noopener noreferrer">配对武将的报道 ↗</a>
       <a v-if="paired?.evolution" href="https://apk.tw/thread-298789-1-1.html" target="_blank" rel="noopener noreferrer"> · 配对武将进化表 ↗</a>
@@ -172,9 +186,9 @@ const cards = computed(() => {
       <div class="text-body-secondary mt-1">{{ card.detail }}</div>
       <div v-if="card.caution" class="text-warning-emphasis">{{ card.caution }}</div>
     </article>
-    <Fc2Record v-for="row in wiki" :key="row.name" :row="row" :name="name" :model="model" />
     <aside v-if="reference" class="border-top pt-2" aria-label="报道参考">
       <a :href="`https://app.famitsu.com/${reference.source}/`" target="_blank" rel="noopener noreferrer">ファミ通App · {{ reference.source.slice(0, 8) }}</a>
+      <a v-if="reference.growthSource" :href="reference.growthSource" target="_blank" rel="noopener noreferrer"> · 满级出处 ↗</a>
       <a v-if="reference.artSource" :href="`https://app.famitsu.com/${reference.artSource}/`" target="_blank" rel="noopener noreferrer"> · 配图</a>
       <a v-if="reference.tactics" href="https://app.famitsu.com/20130214_128894/" target="_blank" rel="noopener noreferrer"> · 必杀攻略</a>
       <a v-if="reference.formation" href="https://app.famitsu.com/20130219_131331/" target="_blank" rel="noopener noreferrer"> · 编队截图</a>
@@ -200,7 +214,7 @@ const cards = computed(() => {
       <div v-if="reference.special">必杀 · {{ reference.special }}（em_geo {{ reference.geo }}）{{ reference.specialText }}</div>
       <div v-if="reference.power">报道威力 {{ reference.power }}%</div>
       <div v-if="reference.hp == null && reference.maxHp != null" class="text-warning-emphasis">仅确认满级数值，初始数值待核。</div>
-      <div v-else-if="reference.hp != null && !reference.maxHp" class="text-warning-emphasis">满级参数未知，库中原值可能低于初始值。</div>
+      <div v-else-if="reference.hp != null && !reference.maxHp" class="text-warning-emphasis">本篇未列满级数值，补充依据见图鉴和成长数值。</div>
     </aside>
     <CharacterResearch :collection-no="number" />
   </div>

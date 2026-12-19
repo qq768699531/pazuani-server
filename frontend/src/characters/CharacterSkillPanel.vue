@@ -20,6 +20,5 @@ const emit = defineEmits(["stage"]);
           choice.id === Number(form['skill_' + number]))?.description }}</small>
       </label>
     </div>
-    <p class="form-hint mb-0">技能解锁等级在「成长数值」中设置。</p>
   </fieldset>
 </template>

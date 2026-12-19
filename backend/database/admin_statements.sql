@@ -36,7 +36,7 @@ UPDATE characters SET collection_no = ? WHERE id = ?
 -- name: update_character_parameters
 UPDATE character_parameters SET em_name = ?, em_attribute = ?, star_id = ?, skill_1 = ?, skill_2 = ?, skill_3 = ?, skill_4 = ? WHERE id = ?
 -- name: update_character_statistics
-UPDATE character_parameters SET em_hpmini=?, em_hpmax=?, em_atmini=?, em_atmax=?, em_remini=?, em_remax=?, em_maxlv=?, em_hprate=?, em_atrate=?, em_rerate=?, em_defrate=?, awake_skill_1=?, awake_skill_2=?, awake_skill_3=?, cost=? WHERE id=?
+UPDATE character_parameters SET em_hpmini=?, em_hpmax=?, em_atmini=?, em_atmax=?, em_remini=?, em_remax=?, em_maxlv=?, em_hprate=?, em_atrate=?, em_rerate=?, em_defrate=?, cost=?, em_hpnow=? WHERE id=?
 -- name: update_character_model
 UPDATE characters SET model_id=? WHERE id=?
 -- name: update_character_initial_values
@@ -53,7 +53,7 @@ UPDATE special_effects SET em_geo=?, em_spattribute=?, em_spaticonid=?, em_spate
 -- name: insert_character_copy
 INSERT INTO characters VALUES (?, ?, ?, ?, ?, ?, 1)
 -- name: insert_character_parameter_copy
-INSERT INTO character_parameters VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+INSERT INTO character_parameters VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 -- name: character_definition_references
 SELECT EXISTS(SELECT 1 FROM tutorial_selections WHERE character_id = ?)
     OR EXISTS(SELECT 1 FROM character_parameters WHERE id <> ? AND costume_change_id = ?)
@@ -114,7 +114,7 @@ DELETE FROM special_effects WHERE id=?
 -- name: skill_references
 SELECT EXISTS(SELECT 1 FROM character_parameters
 WHERE special_id = ? OR skill_1 = ? OR skill_2 = ? OR skill_3 = ? OR skill_4 = ?
-OR awake_skill_1 = ? OR awake_skill_2 = ? OR awake_skill_3 = ? OR awake_skill_change = ?)
+OR awake_skill_change = ?)
 -- name: delete_skill
 DELETE FROM skills WHERE id = ?
 -- name: delete_special

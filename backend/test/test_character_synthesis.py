@@ -68,10 +68,9 @@ class SynthesisTests(unittest.TestCase):
         revision = detail["statistics_revision"]
         with self.assertRaises(ValueError):
             admin.update_character_statistics(self.path, 1, {"awake_skill_1": "3"}, revision)
-        catalog, _ = admin.update_character_statistics(
-            self.path, 1, dict(awake_skill_1="1", awake_skill_2="2", awake_skill_3="3"), revision)
-        self.assertEqual(character_definitions.load(self.path)[1], catalog[1])
+        catalog = character_definitions.load(self.path)
         param = catalog[1]["param"]
+        param.update(awake_skill_1=1, awake_skill_2=2, awake_skill_3=3)
         param["em_cnat2"].update(em_cnattypeid=21, em_cnat_cf=1.5)
         result = character_synthesis.synthesize(
             self.path, "one", (1, 0), [(1, 1)], "awake", catalog=catalog)

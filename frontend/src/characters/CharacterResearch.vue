@@ -29,7 +29,8 @@ const results = computed(() => {
   if (/^no[.]\d+$/.test(term.value)) return entries.filter(row => Number(row.number) === Number(term.value.slice(3)));
   return entries.filter(row => normalize([
     row.number, row.name, row.attribute, row.stars + "星", describe(row.skill),
-    ...(row.awake ?? []).map(describe), row.detail, row.alias, row.special,
+    ...(row.awake ?? []).map(describe), row.detail, row.alias, row.special, row.skillEffect,
+    ...(row.nameOptions ?? []), ...(row.skillReports ?? []).flatMap(item => item.skills),
     ...(row.skills ?? []), row.previous, row.next, ...(row.materials ?? []), ...(row.pages ?? []),
   ].join(" ")).includes(term.value));
 });

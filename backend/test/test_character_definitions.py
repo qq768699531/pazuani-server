@@ -67,6 +67,8 @@ def records(rows):
         row = copy.deepcopy(row)
         param = row.pop("param")
         collection_no = row.pop("collection_no")
+        for field in ("awake_skill_1", "awake_skill_2", "awake_skill_3"):
+            param.pop(field, None)
         ids = {}
         for offset, field in enumerate(("em_spat", *definitions.SKILLS)):
             skill_id = index * 10 + offset
@@ -107,17 +109,15 @@ def tutorial_rows():
     }]} for selection, character_id in enumerate((41, 73, 89))]
 
 
-class LegacyCharacterProjectionTests(unittest.TestCase):
+class CharacterProjectionTests(unittest.TestCase):
     def setUp(self):
         row = definition(1, 1, 1)
         row["param"]["em_spat"]["em_spatname"] = "Special one"
         row["param"]["em_cnat"]["em_cnatname"] = "Skill one"
         row["param"]["em_cnat2"]["em_cnatname"] = "Skill two"
         self.catalog = parse_rows([row, definition(2, 2, 2)])
-        self.character = tutorial_fixture.build_tutorial_battle(1)["friendChara"]
-        self.character.update({"serial_no": 0, "exp": 13, "lv": 7, "favorites": 1,
-                               "grace": [{"id": 8}], "skill": [{"id": 9}]})
-        self.character["param"]["em_hpmini"] = 321
+        self.character = definitions.stock_character(self.catalog, 1)
+        self.character.update(lv=7, exp=13, favorites=1)
         self.transaction = mock.Mock()
         self.transaction.save_exists.return_value = True
         self.transaction.selected_formation.return_value = (0,)
@@ -158,35 +158,24 @@ class LegacyCharacterProjectionTests(unittest.TestCase):
         self.assertEqual(stock["param"]["cost"], 12)
         self.assertEqual(saved["param"]["cost"], 100)
 
-    def test_exact_missing_skills_are_projected_consistently_without_changing_saved_data(self):
-        original = copy.deepcopy(self.character)
-        self.assertEqual([issue["field"] for issue in character_inventory._clone_issues(original)],
-                         ["param.em_spat", "param.em_cnat", "param.em_cnat2"])
-        formation, stock = self.read(catalog=self.catalog)
-        self.assertEqual(formation, stock)
-        self.assertEqual(self.character, original)
-        for key in ("em_spat", *definitions.SKILLS):
-            self.assertEqual(formation["param"][key], self.catalog[1]["param"][key])
-        for key, value in original.items():
-            if key != "param":
-                self.assertEqual(formation[key], value)
-        for key, value in original["param"].items():
-            self.assertEqual(formation["param"][key], value)
-        self.assertEqual(formation["param"]["em_spat"]["em_spatname"], "Special one")
-        self.assertEqual(formation["uid"], formation["param"]["model_id"])
-        self.assertEqual(formation["param"]["em_cnat"]["em_cnatname"], "Skill one")
-        self.assertEqual(self.read(catalog=self.catalog)[0], formation)
-        self.assertEqual(self.read(character=formation, catalog=self.catalog)[0], formation)
+    def test_incomplete_skill_objects_are_rejected_even_with_a_catalog(self):
+        for field in ("em_spat", "em_cnat", "em_cnat2"):
+            saved = copy.deepcopy(self.character)
+            del saved["param"][field]
+            with self.subTest(field=field), self.assertRaises(character_inventory.FormationUnavailable) as caught:
+                self.read(saved, self.catalog)
+            self.assertEqual(caught.exception.diagnostics["projection_failure"], "invalid_character_instance")
+            self.assertEqual(caught.exception.diagnostics["issues"][0]["field"], "param." + field)
         self.transaction.add_character.assert_not_called()
         self.transaction.commit.assert_not_called()
 
     def test_missing_or_conflicting_definition_and_identity_remain_explicit_failures(self):
-        for case in ("none", "wrong_id", "row_id", "serial", "model", "star_id", "wrong_type"):
+        for case in ("wrong_id", "row_id", "serial", "model", "star_id", "book_no", "wrong_type"):
             character = copy.deepcopy(self.character)
             catalog = self.catalog
             row_id, serial_no = 1, 0
-            if case == "none":
-                catalog = None
+            if case == "book_no":
+                character["param"]["book_no"] = 999
             elif case == "wrong_id":
                 catalog = {2: self.catalog[2]}
             elif case == "row_id":
@@ -202,7 +191,9 @@ class LegacyCharacterProjectionTests(unittest.TestCase):
             with self.subTest(case=case), self.assertRaises(character_inventory.FormationUnavailable) as caught:
                 self.read(character, catalog, row_id, serial_no)
             self.assertEqual(caught.exception.reason, "formation_character_not_cloneable")
-            self.assertTrue(caught.exception.diagnostics["issues"])
+            self.assertIn(caught.exception.diagnostics["projection_failure"],
+                          ("invalid_character_instance", "character_identity_or_definition_mismatch",
+                           "complete_character_definition_unavailable"))
 
     def test_existing_skill_snapshot_is_resolved_against_current_character_definition(self):
         complete = definitions.stock_character(self.catalog, 1)
@@ -229,46 +220,17 @@ class LegacyCharacterProjectionTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "kind mismatch: character_id=1 field=em_spat skill_id=1"):
             definitions.parse(*documents)
 
-    def test_logged_character_one_failure_is_fixed_by_shipped_definitions_without_writes(self):
-        original = copy.deepcopy(self.character)
-        with self.assertRaises(character_inventory.FormationUnavailable) as caught:
-            self.read()
-        details = caught.exception.diagnostics
-        self.assertEqual(caught.exception.reason, "formation_character_not_cloneable")
-        self.assertEqual(details["projection_failure"], "complete_character_definition_unavailable")
-        self.assertEqual((details["selected_table_id"], details["table_id"], details["slot_position"],
-                          details["char_id"], details["serial_no"]), (0, 0, 0, 1, 0))
-        self.assertEqual(details["instance_identity"], {"char_id": 1, "serial_no": 0})
-        self.assertEqual(details["definition_identity"], {"em_id": 1, "model_id": 1})
-        self.assertEqual([(issue["field"], issue["actual"]) for issue in details["issues"]],
-                         [("param.em_spat", "missing"), ("param.em_cnat", "missing"),
-                          ("param.em_cnat2", "missing")])
-        bundled = service.load_character_catalog(definitions.DEFAULT_CATALOG)
-        formation, stock = self.read(catalog=bundled)
-        self.assertEqual(formation, stock)
-        for key, value in original.items():
-            if key != "param":
-                self.assertEqual(formation[key], value)
-        for key, value in original["param"].items():
-            self.assertEqual(formation["param"][key], value)
-        for field in ("em_spat", *definitions.SKILLS):
-            self.assertEqual(formation["param"][field], bundled[1]["param"][field])
-            self.assertTrue(formation["param"][field])
-        self.assertEqual(self.character, original)
-        self.transaction.add_character.assert_not_called()
+    def test_catalog_cannot_replace_an_invalid_inventory_instance(self):
+        bad = copy.deepcopy(self.character)
+        del bad["param"]["em_spat"]
+        for catalog in (None, self.catalog, service.load_character_catalog(definitions.DEFAULT_CATALOG)):
+            with self.assertRaises(character_inventory.FormationUnavailable) as caught:
+                self.read(bad, catalog)
+            details = caught.exception.diagnostics
+            self.assertEqual((details["selected_table_id"], details["table_id"], details["slot_position"],
+                              details["char_id"], details["serial_no"]), (0, 0, 0, 1, 0))
+            self.assertEqual(details["projection_failure"], "invalid_character_instance")
         self.transaction.commit.assert_not_called()
-        for replacement in ({}, {2: self.catalog[2]}):
-            with self.subTest(catalog=list(replacement)), self.assertRaises(
-                    character_inventory.FormationUnavailable) as caught:
-                self.read(catalog=replacement)
-            self.assertEqual(caught.exception.diagnostics["projection_failure"],
-                             "complete_character_definition_unavailable")
-        mismatched = copy.deepcopy(original)
-        mismatched["param"]["model_id"] = 2
-        with self.assertRaises(character_inventory.FormationUnavailable) as caught:
-            self.read(mismatched, bundled)
-        self.assertEqual(caught.exception.diagnostics["projection_failure"],
-                         "character_identity_or_definition_mismatch")
 
 
 class ProvisionalCharacterCatalogTests(unittest.TestCase):
@@ -436,6 +398,7 @@ class CharacterDefinitionTests(unittest.TestCase):
     def test_complete_parameters_preserve_types_and_editable_values(self):
         row = definition()
         row["param"]["em_hpmini"] = 2 ** 32
+        row["param"]["em_hpmax"] = 2 ** 32 + 1
         parsed = parse_rows([row])[41]
         param = parsed["param"]
         self.assertEqual(param["em_hpmini"], 2 ** 32)
@@ -456,10 +419,20 @@ class CharacterDefinitionTests(unittest.TestCase):
         self.assertEqual(param["em_cnat"]["em_cnat_pink"], 100)
         changed = definition()
         changed["param"]["em_atmini"] = 120
+        changed["param"]["em_atmax"] = 180
         changed["param"]["em_cnat"]["em_cnat_red"] = 130.0
         instance = definitions.stock_character(parse_rows([changed]), 41)
         self.assertEqual((instance["param"]["em_atmini"], instance["param"]["em_cnat"]["em_cnat_red"]),
                          (120, 130.0))
+
+    def test_growth_endpoints_must_be_nonnegative_and_ordered(self):
+        for prefix in ("em_hp", "em_at", "em_re"):
+            for low, high in ((-1, 1), (150, 149)):
+                row = definition()
+                row["param"][prefix + "mini"] = low
+                row["param"][prefix + "max"] = high
+                with self.subTest(prefix=prefix, low=low), self.assertRaisesRegex(ValueError, "初始值"):
+                    parse_rows([row])
 
     def test_incomplete_conflicting_or_invalid_identity_is_rejected(self):
         for change in ("missing", "conflicting", "boolean", "fraction", "nan", "duplicate"):
@@ -543,21 +516,21 @@ class TutorialAcquisitionTests(unittest.TestCase):
 
     def create(self, user_id, selection):
         with mock.patch.object(recovery.server_clock, "unix_seconds", return_value=100):
-            return service.save_request(self.db, service.SAVE_CREATE_PATH, {
-                "user_id": user_id, "character_id": selection, "inviteCode": "",
-            }, self.characters, self.tutorials)
+            return self.create_at_current_time(user_id, selection)
+
+    def create_at_current_time(self, user_id, selection):
+        return service.save_request(self.db, service.SAVE_CREATE_PATH, {
+            "user_id": user_id, "character_id": selection, "inviteCode": "",
+        }, self.characters, self.tutorials)
 
     @staticmethod
     def payload(user_id):
         return {"user_id": user_id, "session_id": "test", "device_id": "test",
                 "cam_mode": False, "adv_part_id": 6, "area_id": -1}
 
-    def test_mypage_handler_accepts_legacy_formation_with_matching_catalog(self):
+    def test_mypage_handler_accepts_new_formation_with_matching_catalog(self):
         self.create("user", 0)
         saved = character_inventory.stock(self.db, "user")["stock_array"][0]
-        for field in ("em_spat", "em_cnat", "em_cnat2"):
-            del saved["param"][field]
-        encoded = json.dumps(saved)
         handler = object.__new__(account_handler.AccountHandler)
         handler.path = service.MY_PAGE_PATH
         handler.headers = Message()
@@ -580,13 +553,14 @@ class TutorialAcquisitionTests(unittest.TestCase):
         self.assertEqual(response.call_args.args[1]["user_status"]["chara_id"], 41)
         self.assertEqual(character_inventory.stock(self.db, "user")["stock_array"][0]["char_id"], 41)
 
-    def test_logged_character_one_mypage_409_then_success_with_bundled_catalog(self):
+    def test_mypage_rejects_incomplete_character_without_writing(self):
         self.characters = definitions.load(definitions.DEFAULT_CATALOG)
         self.tutorials[0]["character_id"] = 1
         self.create("user", 0)
-        legacy = tutorial_fixture.build_tutorial_battle(1)["friendChara"]
-        legacy.update({"serial_no": 0, "lv": 7, "exp": 13, "favorites": 1})
-        encoded = json.dumps(legacy)
+        incomplete = definitions.stock_character(self.characters, 1)
+        for field in ("em_spat", "em_cnat", "em_cnat2"):
+            del incomplete["param"][field]
+        encoded = json.dumps(incomplete)
         handler = object.__new__(account_handler.AccountHandler)
         handler.path = service.MY_PAGE_PATH
         handler.headers = Message()
@@ -603,7 +577,7 @@ class TutorialAcquisitionTests(unittest.TestCase):
         handler.respond = mock.Mock(wraps=handler.respond)
         handler.original_response = mock.Mock()
         with (mock.patch.object(database.character.CharacterInventoryTransaction, "formation_data",
-                                return_value=[(0, 0, 1, 0, legacy)]),
+                                return_value=[(0, 0, 1, 0, incomplete)]),
               mock.patch.object(account_handler.wire_protocol, "decode_signed_form", return_value=self.payload("user")),
               mock.patch.object(service, "response", return_value=b"response") as response,
               mock.patch.object(home_state.server_clock, "unix_seconds", return_value=100)):
@@ -611,30 +585,28 @@ class TutorialAcquisitionTests(unittest.TestCase):
                 handler.signed_protocol_post()
             handler.respond.assert_called_once_with(409, {"error": "persisted home state unavailable"})
             details = json.loads(logs.output[0].split("details=", 1)[1])["formation"]
-            self.assertEqual(details["projection_failure"], "complete_character_definition_unavailable")
+            self.assertEqual(details["projection_failure"], "invalid_character_instance")
             self.assertEqual([issue["field"] for issue in details["issues"]],
                              ["param.em_spat", "param.em_cnat", "param.em_cnat2"])
             handler.respond.reset_mock()
             handler.server.character_catalog = self.characters
-            with self.assertNoLogs(level="WARNING"):
+            with self.assertLogs(level="WARNING"):
                 handler.signed_protocol_post()
-        handler.respond.assert_not_called()
-        handler.original_response.assert_called_once_with(b"response")
-        self.assertEqual(response.call_args.args[1]["user_status"]["chara_id"], 1)
-        self.assertEqual(json.dumps(legacy), encoded)
+            handler.respond.assert_called_once_with(409, {"error": "persisted home state unavailable"})
+        handler.original_response.assert_not_called()
+        response.assert_not_called()
+        self.assertEqual(json.dumps(incomplete), encoded)
 
-    def test_legacy_starter_draw_resolves_skills_from_catalog(self):
+    def test_draw_rejects_incomplete_starter(self):
         self.create("user", 0)
         gacha.initialize(self.db)
         fixtures.open_pool(self.db, "friend", [41])
         starter = character_inventory.stock(self.db, "user")["stock_array"][0]
-        for field in ("em_spat", "em_cnat", "em_cnat2"):
-            del starter["param"][field]
+        del starter["param"]["em_spat"]
         with mock.patch.object(database.gacha.GachaTransaction, "first_owned_character",
-                               return_value=(0, starter)):
-            drawn = gacha.draw(self.db, "user", 1, catalog=self.characters)[0]
-        self.assertEqual(drawn["param"]["em_cnat"], self.characters[41]["param"]["em_cnat"])
-        self.assertEqual(drawn["serial_no"], 1)
+                               return_value=(0, starter)), self.assertRaises(character_inventory.FormationUnavailable):
+            gacha.draw(self.db, "user", 1, catalog=self.characters)
+        self.assertEqual(character_inventory.count(self.db, "user"), {"num": 1})
 
     def test_selection_is_not_identity_and_accounts_are_isolated(self):
         for selection, character_id in enumerate((41, 73, 89)):
@@ -653,8 +625,13 @@ class TutorialAcquisitionTests(unittest.TestCase):
         self.assertEqual(character_inventory.stock(self.db, "0")["stock_array"][0]["char_id"], 41)
 
     def test_retries_and_races_grant_once_and_different_selection_conflicts(self):
-        with ThreadPoolExecutor(max_workers=4) as executor:
-            self.assertEqual(list(executor.map(lambda _: self.create("user", 2), range(8))), [{}] * 8)
+        # All workers share the module clock. Patch it once, until the last worker exits.
+        clock = recovery.server_clock.unix_seconds
+        with (mock.patch.object(recovery.server_clock, "unix_seconds", return_value=100),
+              ThreadPoolExecutor(max_workers=4) as executor):
+            results = executor.map(lambda _: self.create_at_current_time("user", 2), range(8))
+            self.assertEqual(list(results), [{}] * 8)
+        self.assertIs(recovery.server_clock.unix_seconds, clock)
         self.assertEqual(character_inventory.count(self.db, "user"), {"num": 1})
         with self.assertRaises(character_inventory.InventoryConflict):
             self.create("user", 1)

@@ -83,8 +83,6 @@ def reconcile(db, panels, previous, models, blocked, pristine):
         if any(current[col] != seed[col] and (i >= len(prior) or actual[i] != prior[i])
                for i, col in enumerate(columns)):
             continue
-        if any(current[f"awake_skill_{i}"] != seed[f"awake_skill_{i}"] for i in range(1, len(labels))):
-            continue
         pending.append((key, panel))
         changed.add(key)
     skill_slots(db, pending)

@@ -1,4 +1,4 @@
-"""Optional v7 definition extensions. Existing character rows remain intact."""
+"""Optional v8 definition extensions. Existing character rows remain intact."""
 from contextlib import closing
 import hashlib
 import json

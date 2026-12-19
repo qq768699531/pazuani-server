@@ -9,9 +9,9 @@ from pathlib import Path
 @cache
 def _pairs():
     rows = json.loads(Path(__file__).with_name("fc2.json").read_text(encoding="utf-8"))
-    counts = Counter(row["name"] for row in rows)
-    known = {r["name"]: r for r in rows if counts[r["name"]] == 1 and not r.get("ambiguous")
-             and "model" in r and "stars" in r}
+    names = Counter(label for r in rows for label in (r["name"], r.get("alias")) if label)
+    known = {label: r for r in rows if not r.get("ambiguous") and "model" in r and "stars" in r
+             for label in (r["name"], r.get("alias")) if label and names[label] == 1}
 
     def identity(row):
         return row["number"], row["model"], row["name"], row["stars"]
@@ -19,7 +19,7 @@ def _pairs():
     pairs = {}
     for row in known.values():
         target = known.get(row.get("next"))
-        if target and target.get("previous") == row["name"] and target["stars"] == row["stars"] + 1:
+        if target and known.get(target.get("previous")) is row and target["stars"] == row["stars"] + 1:
             pairs[identity(row)] = identity(target)
     return pairs
 

@@ -107,6 +107,8 @@ class PuzzleRulesTests(unittest.TestCase):
                 self.assertEqual({row["param"][slot]["em_cnattypeid"] for row in catalog.values()},
                                  set(range(1, 128)))
             first = catalog[min(catalog)]["param"]
+            self.assertTrue(all(first[key] == 0 for key in puzzle_rules.AWAKE_THRESHOLDS))
+            first.update(awake_skill_1=1, awake_skill_2=5, awake_skill_3=10)
             for level, slot in ((0, None), (1, "em_cnat2"), (5, "em_cnat3"), (10, "em_cnat4")):
                 expected = [first["em_cnat"]] + ([first[slot]] if slot else [])
                 self.assertEqual(puzzle_rules.active_skills(first, level), expected)
