@@ -9,7 +9,7 @@ import numeric_rules
 from domain.gacha import RequestConflict, allocate_serials, validate_draw
 
 MAX_INVENTORY = character_inventory.MAX_INT
-STEPUP_TICKET = 3  # Local pool accepts UserItemType.RARE_GACHA.
+STEPUP_TICKET = 3  # The test pool accepts UserItemType.RARE_GACHA.
 
 
 class MissingTicket(LookupError):
@@ -31,13 +31,13 @@ def initialize(db):
 def parameters(db):
     # 只有好友抽取可用；其余面板占位不表示存在原版卡池。
     unavailable = {
-        "num": 0, "title": "ローカル：利用不可", "txt": "未対応",
+        "num": 0, "title": "利用不可", "txt": "未対応",
         "defCost": 1, "nowCost": 1, "campaignTimer": 0,
         "pictureName": "", "start_date": 0, "end_date": 0, "numExec": 1,
     }
     config = database.gacha.gacha_config(db)
     if config is None:
-        raise LookupError("local gacha configuration unavailable")
+        raise LookupError("gacha configuration unavailable")
     friend = {
         **unavailable, "title": config[1],
         "txt": "図鑑掲載の武将から均等抽選" if config[2] == "所持済み初期キャラのコピー" else config[2],
@@ -73,7 +73,7 @@ def pool_ids(catalog):
 
 
 def stepup_pool(catalog):
-    """Local five-card showcase shared by the panel and both draw paths."""
+    """Five-card showcase shared by the panel and both draw paths."""
     rated = (key for key in pool_ids(catalog) if catalog[key]["param"]["rarity_id"] > 0)
     return sorted(rated, key=lambda key: (-catalog[key]["param"]["rarity_id"], key))[:5]
 
@@ -124,13 +124,13 @@ def draw(db, user_id, count, request_id=None, *, catalog=None, random_pool=False
             previous = transaction.previous_draw(user_id, request_id)
             if previous is not None:
                 if previous[0] != count or (mode == "boss" and previous[1][0]["char_id"] != target):
-                    raise RequestConflict("local request id reused")
+                    raise RequestConflict("request id reused")
                 return previous[1]
         config = transaction.config()
         if config is None:
-            raise LookupError("local gacha configuration unavailable")
+            raise LookupError("gacha configuration unavailable")
         if not config[0]:
-            raise LookupError("local gacha is disabled")
+            raise LookupError("gacha is disabled")
         save = transaction.starter_character(user_id)
         if save is None:
             raise LookupError("save not found")

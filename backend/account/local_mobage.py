@@ -1,4 +1,4 @@
-"""Offline Mobage test double. Local receipts never authorize real purchases."""
+"""Mobage test double. Test receipts never authorize real purchases."""
 import re
 import uuid
 

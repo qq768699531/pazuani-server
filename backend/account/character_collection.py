@@ -9,7 +9,8 @@ def from_stock(stock, catalog=None, resource_paths=(), *, show_all=False, acquir
     owned = {character["char_id"] for character in stock["stock_array"]}
     if owned - catalog.keys():
         raise LookupError("owned character definition unavailable")
-    owned.update(acquired)
+    # Current ownership and historical discovery are separate protocol states.
+    discovered = owned | set(acquired)
     entries = []
     for character_id, row in catalog.items():
         if "param" not in row or "collection_no" not in row:
@@ -20,8 +21,7 @@ def from_stock(stock, catalog=None, resource_paths=(), *, show_all=False, acquir
             "param": copy.deepcopy(row["param"]),
             "collection_no": row["collection_no"],
             "got_flag": character_id in owned,
-            # User-directed visibility, not verified original discovery history.
-            "find_flag": True,
+            "find_flag": bool(show_all or character_id in discovered),
         })
     entries.sort(key=lambda entry: entry["collection_no"])
     return {"chara_array": entries}

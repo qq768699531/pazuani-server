@@ -148,8 +148,9 @@ def dispatch(self, payload):
             self.error_reason = "character_stock_returned_none"
             self.respond(409, {"error": "save unavailable"})
             return RESPONDED
+        full_collection = user_id == getattr(self.server, "collection_override_user", None)
         data = character_collection.from_stock(
-            stock, self.server.character_catalog,
+            stock, self.server.character_catalog, show_all=full_collection,
             acquired=database.character.acquired_characters(self.server.db, user_id))
     elif self.path in (service.GACHA_PARAM_PATH, service.FRIEND_GACHA_PATH):
         user_id = service.parse_user_id(payload)
@@ -159,7 +160,7 @@ def dispatch(self, payload):
             self.respond(409, {"error": "save unavailable"})
             return RESPONDED
         if not self.server.character_inventory_enabled or not self.server.character_placeholder_defaults:
-            self.respond(503, {"error": "local gacha test not enabled"})
+            self.respond(503, {"error": "gacha test not enabled"})
             return RESPONDED
         if self.path == service.FRIEND_GACHA_PATH:
             expected = {"gacha_id": 1, "use_item": 0, "app_time": -1}
@@ -169,7 +170,7 @@ def dispatch(self, payload):
                     or payload["num"] not in (1, 10)
                     or ("local_request_id" in payload
                         and not isinstance(payload["local_request_id"], str))):
-                raise ValueError("invalid local gacha request")
+                raise ValueError("invalid gacha request")
         if not self.prepare_starter_inventory(user_id, character_id):
             return RESPONDED
         if self.path == service.GACHA_PARAM_PATH:
@@ -191,13 +192,13 @@ def dispatch(self, payload):
                     self.server.db, user_id, payload["num"], payload.get("local_request_id"),
                     catalog=catalog, random_pool=True)
             except gacha.RequestConflict:
-                self.respond(409, {"error": "local request id conflict"})
+                self.respond(409, {"error": "request id conflict"})
                 return RESPONDED
             except character_inventory.FormationUnavailable:
-                self.respond(409, {"error": "local gacha unavailable"})
+                self.respond(409, {"error": "gacha unavailable"})
                 return RESPONDED
             except (LookupError, OverflowError):
-                self.respond(409, {"error": "local gacha unavailable"})
+                self.respond(409, {"error": "gacha unavailable"})
                 return RESPONDED
             data = {"chara_array": characters, "first_flag": [int(c.get("is_first", False)) for c in characters],
                     "getItemParam": None, "getItemNum": 0, "daruma_type": None,

@@ -59,12 +59,12 @@ def status(payload, catalog, stock):
 
     special = {key: 0 for key in character_detail.SPECIAL_INTS}
     special.update({
-        "em_spatname": "不明（ローカル仮設定）",
+        "em_spatname": "不明（测试占位）",
         "em_spatinst": "必殺技の詳細は未確認です。",
     })
     skill = {key: 0 for key in character_detail.SKILL_INTS | character_detail.SKILL_NUMBERS}
     skill.update({
-        "em_cnatname": "不明（ローカル仮設定）",
+        "em_cnatname": "不明（测试占位）",
         "em_cnatinst": "技能の詳細は未確認です。",
     })
     result = {
@@ -86,5 +86,5 @@ def description(payload, catalog, stock):
         return character_detail.description(payload, catalog)
     return character_detail.description(payload, {em_id: {"description": {
         "name": param["em_name"],
-        "description": "ローカル仮設定：この武将の詳細は未確認です。",
+        "description": "测试占位：此武将的详细信息尚未确认。",
     }}})
