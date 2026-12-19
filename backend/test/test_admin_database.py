@@ -149,8 +149,47 @@ class AdminDatabaseTests(unittest.TestCase):
         self.assertEqual(restore.restore(self.path, correct_rates=True, commit=True), ["戦術の達人LV4"])
         self.assertEqual(restore.restore(self.path, correct_rates=True), [])
         catalog = character_definitions.load(self.path)
-        self.assertEqual(catalog[533]["param"]["em_cnat"]["em_cnat_leaderat"], 0.2)
+        self.assertEqual(catalog[533]["param"]["em_cnat"]["em_cnat_leaderat"], 0.25)
         self.assertEqual(catalog[373]["param"]["em_cnat"]["em_cnat_leaderat"], 1.15)
+
+    def test_famitsu_screen_and_evolution_supplement(self):
+        import restore_characters as restore
+
+        before = character_definitions.load(self.path)
+        restore.restore(self.path, commit=True)
+        catalog = character_definitions.load(self.path)
+        self.assertEqual(catalog[144], before[144])
+        for stages, geo in (((141, 142, 143, 897), 13), ((148, 149, 150, 898), 11),
+                            ((155, 156, 157, 899), 12), ((162, 163, 164, 165), 14),
+                            ((170, 171, 172, 173), 5), ((178, 179, 180, 181), 15)):
+            for stars, model in enumerate(stages, 4):
+                self.assertEqual(catalog[model]["star_level"], stars)
+                self.assertEqual(catalog[model]["param"]["em_spat"]["em_geo"], geo)
+                self.assertEqual(catalog[model]["collection_no"], before[model]["collection_no"])
+        screen = catalog[164]["param"]
+        self.assertEqual(screen["em_name"], "乱世の魔王・織田信長")
+        self.assertEqual([screen[k] for k in ("cost", "em_maxlv", "em_hpmax", "em_atmax", "em_remax")],
+                         [24, 85, 3638, 2866, 182])
+        self.assertEqual(screen["em_hpmini"], before[164]["param"]["em_hpmini"])
+        self.assertEqual(catalog[163]["param"]["em_hpmax"], before[163]["param"]["em_hpmax"])
+        self.assertEqual(catalog[180]["param"]["cost"], 22)
+        self.assertEqual(catalog[180]["param"]["em_maxlv"], before[180]["param"]["em_maxlv"])
+        self.assertEqual(screen["em_cnat"]["em_cnat_leaderat"], 0.25)
+
+        with database.core.connect(self.path) as db, db:
+            db.execute("UPDATE characters SET star_id=0 WHERE id=373")
+            db.execute("UPDATE character_parameters SET star_id=0,cost=17 WHERE id=373")
+            db.execute("UPDATE skill_effects SET em_cnat_leaderat=0.2 WHERE id=(SELECT skill_1 FROM character_parameters WHERE id=164)")
+            skill = dict(name="戦術の達人", level=4, leaderBonus=25, description="総大将の攻撃力を上げる。")
+            records, _ = definition_database.read_connection(db)
+            restore.add_skills(db, records, [skill])
+        self.assertEqual(restore.restore(self.path, commit=True), [373])
+        self.assertEqual(restore.restore(self.path), [])
+        catalog = character_definitions.load(self.path)
+        self.assertEqual(catalog[373]["star_level"], 4)
+        self.assertEqual(catalog[373]["param"]["cost"], 17)
+        self.assertEqual(catalog[557]["star_level"], 5)
+        self.assertEqual(catalog[544]["param"]["em_cnat"]["em_cnat_leaderat"], 0.25)
 
     def test_independent_skill_levels_and_multiple_colors(self):
         import restore_characters
@@ -281,7 +320,7 @@ class AdminDatabaseTests(unittest.TestCase):
         self.assertEqual(catalog[805]["param"]["em_cnat"]["em_cnat_red"], 0.15)
         self.assertEqual(catalog[806]["param"]["em_cnat"]["em_cnat_red"], 0.90)
         self.assertEqual(catalog[806]["param"]["em_cnat"]["em_cnat_green"], 1)
-        self.assertEqual(catalog[533]["param"]["em_cnat"]["em_cnat_leaderat"], 0.20)
+        self.assertEqual(catalog[533]["param"]["em_cnat"]["em_cnat_leaderat"], 0.25)
         self.assertEqual(restore_characters.restore(self.path, rates_only=True), [])
         self.assertEqual(param["em_spat"]["em_geo"], 13)
         self.assertIn("聖", param["em_spat"]["em_spatinst"])

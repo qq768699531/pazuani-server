@@ -14,6 +14,7 @@ import supplement from "../../../docs/character_supplement.json";
 const props = defineProps({ number: [Number, String], model: Number, name: String });
 const variant = computed(() => variants[props.model]);
 const reference = computed(() => references[props.model]);
+const paired = computed(() => references[variant.value?.source]);
 const forum = id => "https://forum.gamer.com.tw/C.php?bsn=23829&snA=" + id;
 const cards = computed(() => {
   const { number, model, name } = props;
@@ -79,12 +80,14 @@ const cards = computed(() => {
 
 <template>
   <div class="vstack gap-3 small">
-    <p v-if="!reference && !cards.length" class="mb-0 text-body-secondary">{{ variant ? "此名称依据立绘推定，暂无直接网页来源。" : "暂无匹配的网页来源。" }}</p>
+    <p v-if="!reference && !paired && !cards.length" class="mb-0 text-body-secondary">{{ variant ? "此名称依据立绘推定，暂无直接网页来源。" : "暂无匹配的网页来源。" }}</p>
     <p v-else class="mb-0 text-body-secondary">以下为网页资料与比对结果。推断项仅供测试兼容，未列出的数值仍待核实。</p>
-    <article v-if="variant" class="rounded bg-body-tertiary p-3">
+    <article v-if="variant && !reference?.starSupplement" class="rounded bg-body-tertiary p-3">
       <strong>立绘比对 · {{ /[＋+]$/.test(variant.name) ? "普通版" : "闪光版" }}名称推定</strong>
       <div>配对模型 {{ variant.source }} · {{ variant.name }}</div>
       <div class="text-body-secondary">两幅立绘的主体一致，闪光和特效不同。仅按加号规则推定名称，星级和 Cost 仍需独立核实。</div>
+      <a v-if="paired" :href="`https://app.famitsu.com/${paired.source}/`" target="_blank" rel="noopener noreferrer">配对武将的报道 ↗</a>
+      <a v-if="paired?.evolution" href="https://apk.tw/thread-298789-1-1.html" target="_blank" rel="noopener noreferrer"> · 配对武将进化表 ↗</a>
     </article>
     <article v-for="card in cards" :key="card.url + card.row.name" class="rounded bg-body-tertiary p-3">
       <div class="d-flex flex-wrap align-items-center justify-content-between gap-2">
@@ -114,20 +117,30 @@ const cards = computed(() => {
     <aside v-if="reference" class="rounded bg-body-tertiary p-3" aria-label="报道参考">
       <a :href="`https://app.famitsu.com/${reference.source}/`" target="_blank" rel="noopener noreferrer">ファミ通App · {{ reference.source.slice(0, 8) }}</a>
       <a v-if="reference.artSource" :href="`https://app.famitsu.com/${reference.artSource}/`" target="_blank" rel="noopener noreferrer"> · 配图</a>
+      <a v-if="reference.tactics" href="https://app.famitsu.com/20130214_128894/" target="_blank" rel="noopener noreferrer"> · 必杀攻略</a>
+      <a v-if="reference.formation" href="https://app.famitsu.com/20130219_131331/" target="_blank" rel="noopener noreferrer"> · 编队截图</a>
+      <a v-if="reference.evolution" href="https://apk.tw/thread-298789-1-1.html" target="_blank" rel="noopener noreferrer"> · 进化表</a>
+      <a v-for="page in reference.playerPages" :key="page" :href="`https://apk.tw/thread-123515-${page}-1.html`" target="_blank" rel="noopener noreferrer"> · 玩家记录（第 {{ page }} 页）</a>
       <strong class="d-block my-1">模型 {{ model }} {{ reference.name }}</strong>
       <div v-if="reference.name !== name" class="text-warning-emphasis">报道名称与当前武将不同，请核对形态。</div>
       <div v-if="reference.number">旧图鉴 No.{{ reference.number }}</div>
+      <div v-if="reference.basis" class="text-body-secondary">{{ reference.basis }}</div>
       <div v-if="reference.compat" class="text-warning-emphasis">测试兼容命名，按五色立绘与攻略通称推定。技能中的「～」表示目标属性未确认。</div>
       {{ reference.attribute }}{{ reference.inferred ? "（按配色推定）" : "" }} · {{ reference.stars ? reference.stars + "星" : "星级未知" }}
-      <span v-if="reference.cost != null"> · Cost {{ reference.cost }} · 等级上限 {{ reference.maxLevel }}</span>
+      <span v-if="reference.cost != null"> · Cost {{ reference.cost }}</span>
+      <span v-if="reference.maxLevel != null"> · 等级上限 {{ reference.maxLevel }}</span>
       <div v-if="reference.hp != null">初始 HP {{ reference.hp }} · 攻击 {{ reference.attack }} · 回复 {{ reference.recovery }}</div>
       <div v-if="reference.maxHp">满级 HP {{ reference.maxHp }} · 攻击 {{ reference.maxAttack }} · 回复 {{ reference.maxRecovery }}</div>
       <div v-if="reference.skill">常时 · {{ reference.skill.name }}{{ reference.skill.level ? "LV" + reference.skill.level : "" }} · {{ reference.skill.description }}
+        <span v-if="reference.skill.leaderBonus">主将攻击 +{{ reference.skill.leaderBonus }}%
+          <a v-if="reference.skill.rateSource !== reference.source" :href="`https://app.famitsu.com/${reference.skill.rateSource}/`" target="_blank" rel="noopener noreferrer">倍率截图 ↗</a>
+        </span>
         <span v-if="reference.skill.turns">延迟 {{ reference.skill.turns }} 回合</span>
         <span v-if="reference.skill.grade">（{{ reference.skill.grade }}）</span></div>
       <div v-if="reference.special">必杀 · {{ reference.special }}（em_geo {{ reference.geo }}）{{ reference.specialText }}</div>
       <div v-if="reference.power">报道威力 {{ reference.power }}% · 上方倍率按客户端图形计算</div>
-      <div v-if="reference.hp == null" class="text-warning-emphasis">缺少成长数值、必杀或其他字段时，保留测试兼容配置。</div>
+      <div v-if="reference.hp == null && reference.maxHp != null" class="text-warning-emphasis">仅确认满级数值，初始数值待核。</div>
+      <div v-else-if="reference.hp == null" class="text-warning-emphasis">缺少成长数值、必杀或其他字段时，保留测试兼容配置。</div>
       <div v-else-if="!reference.maxHp" class="text-warning-emphasis">满级参数未知，库中原值可能低于初始值。</div>
       <div>觉醒技能与加护孔数待核实</div>
     </aside>

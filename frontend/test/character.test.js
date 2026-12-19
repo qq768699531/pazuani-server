@@ -383,3 +383,23 @@ it("keeps pre-evolution abilities separate from evolved stats and shares the spe
   expect(panel.text()).toContain("必杀 · 極楽激");
   expect(panel.text()).not.toContain("嵐の召喚");
 });
+
+it("keeps early Famitsu artwork separate from the max-level screen and player reports", async () => {
+  const panel = mountAttached(CharacterSources, { props: { number: 164, model: 164, name: "乱世の魔王・織田信長" } });
+  expect(panel.get("aside a").attributes("href")).toBe("https://app.famitsu.com/20130213_128457/");
+  expect(panel.text()).toContain("旧图鉴 No.144");
+  expect(panel.text()).toContain("主将攻击 +25%");
+  expect(panel.text()).toContain("满级 HP 3638");
+  expect(panel.text()).toContain("初始数值待核");
+  await panel.setProps({ number: 163, model: 163, name: "織田信長" });
+  expect(panel.text()).not.toContain("3638");
+  expect(panel.text()).toContain("神荒れ");
+  await panel.setProps({ number: 179, model: 179, name: "徳川家康" });
+  expect(panel.text()).toContain("Cost 18");
+  expect(panel.text()).not.toContain("等级上限");
+  expect(panel.text()).toContain("玩家记录");
+  await panel.setProps({ number: 400, model: 444, name: "乱世の魔王・織田信長＋" });
+  expect(panel.text()).toContain("配对武将的报道");
+  expect(panel.text()).not.toContain("3638");
+  expect(panel.find("img").exists()).toBe(false);
+});

@@ -61,7 +61,9 @@ class GroupTests(unittest.TestCase):
                 self.assertEqual(panel(5279)[1:4], (2143, 2059, 267))
                 self.assertEqual(panel(5280)[4], panel(5279)[4])
                 variants = groups.read("docs/character_variants.json")
-                self.assertEqual(len(variants), 168)
+                self.assertGreaterEqual(len(variants), 192)
+                self.assertEqual(catalog[445][1], "第六天魔王・織田信長＋")
+                self.assertEqual(catalog[444][2:4], (0, 100))
                 for target, item in variants.items():
                     source_name = catalog[item["source"]][1]
                     self.assertEqual(source_name, item["name"])
