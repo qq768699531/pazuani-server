@@ -423,7 +423,8 @@ class AdminDatabaseTests(unittest.TestCase):
         self.assertEqual([catalog[i]["param"]["em_hpmax"] for i in range(4, 21, 4)],
                          [2487, 2365, 2750, 2188, 2143])
         for no, model, name in ((732, 5004, "ふなっしー"), (733, 5005, "武者ふなっしー"),
-                                (4007, 789, "銀たぬき"), (4008, 790, "金たぬき")):
+                                (739, 788, "銅たぬき"), (740, 789, "銀たぬき"),
+                                (741, 790, "金たぬき"), (742, 791, "黒たぬき")):
             result = admin_database.list_characters(self.path, f"No.{no}", 1)
             self.assertEqual(result["total"], 1)
             self.assertEqual(result["characters"][0]["id"], model)

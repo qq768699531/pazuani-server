@@ -1,6 +1,7 @@
 """Compose the v63000 response templates from local state."""
 from copy import deepcopy
 
+import character_evolution
 import database.activities
 import battles
 import event_boards
@@ -154,7 +155,8 @@ def handle(db, user, action, data, catalog, enabled):
                 raise LookupError("unavailable boss")
             return dict(cost=30, stock=tx.value(user, "friend"), web_page_view_chara_id=char)
         if action == "evo_chara":
-            return {"em_id_array": [{"em_id": k} for k in sorted(tx.ownership(user)) if k in (catalog or {})]}
+            routes = character_evolution.routes(catalog)
+            return {"em_id_array": [{"em_id": k} for k in sorted(tx.ownership(user)) if k in routes]}
         if action == "adv_part_chara_get":
             ids = data.get("chara_id_list", [])
             if not isinstance(ids, list) or any(type(k) is not int for k in ids):

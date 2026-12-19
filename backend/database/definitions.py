@@ -353,15 +353,20 @@ def read_rules(path, domain):
         return _decode_rule_rows(db.execute(_SQL["select_" + domain]))
 
 
-def save_rules(path, domain, value):
+def write_rules(db, domain, value):
+    """Replace one rule set inside the caller's definition transaction."""
     if domain not in _RULE_TABLES:
         raise ValueError("unknown rule domain")
     rows = list(_rule_rows(value))
+    db.execute(_SQL["clear_" + domain])
+    db.executemany(_SQL["insert_" + domain], rows)
+
+
+def save_rules(path, domain, value):
     with closing(sqlite3.connect(_uri(path, "rw"), uri=True)) as db:
         db.execute(_SQL["begin_write"])
         with db:
-            db.execute(_SQL["clear_" + domain])
-            db.executemany(_SQL["insert_" + domain], rows)
+            write_rules(db, domain, value)
 
 
 def read_indexes(path=DEFAULT_PATH):

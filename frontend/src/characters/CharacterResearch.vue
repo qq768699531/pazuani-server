@@ -1,5 +1,7 @@
 <script setup>
-import { computed, ref } from "vue";
+import { computed, ref, watch } from "vue";
+import Fc2Record from "./Fc2Record.vue";
+import fc2 from "../../../backend/account/fc2.json";
 import quest from "./quest.json";
 import notes from "./notes.json";
 
@@ -18,17 +20,22 @@ const sources = {
 const entries = [
   ...Object.entries(quest).map(([number, row]) => ({ ...row, number, source: "quest" })),
   ...notes.map(row => ({ source: "notes", ...row })),
+  ...fc2.map(row => ({ ...row, source: "fc2" })),
 ];
 const normalize = text => text.normalize("NFKC").toLowerCase().replace(/\s/g, "");
 const term = computed(() => normalize(search.value));
 const results = computed(() => {
   if (!term.value) return entries;
-  if (/^no[.]\d+$/.test(term.value)) return entries.filter(row => row.number === term.value.slice(3));
+  if (/^no[.]\d+$/.test(term.value)) return entries.filter(row => Number(row.number) === Number(term.value.slice(3)));
   return entries.filter(row => normalize([
     row.number, row.name, row.attribute, row.stars + "星", describe(row.skill),
-    ...row.awake.map(describe), row.detail,
+    ...(row.awake ?? []).map(describe), row.detail, row.alias, row.special,
+    ...(row.skills ?? []), row.previous, row.next, ...(row.materials ?? []), ...(row.pages ?? []),
   ].join(" ")).includes(term.value));
 });
+const pageSize = 30;
+const limit = ref(pageSize);
+watch(term, () => { limit.value = pageSize; });
 const numbered = computed(() => results.value.filter(row => row.number).length);
 const effects = {
   ウォークプラス: "增加兑换的探索步数",
@@ -71,23 +78,28 @@ function describe(skill) {
     <summary>
       {{ term ? "匹配资料" : "武将资料" }} · 已编号 {{ numbered }} 条 · 原文未编号 {{ results.length - numbered }} 条
     </summary>
-    <p class="form-hint">方括号内为觉醒门槛。探索表属性按底色推定。</p>
-    <input v-model="search" type="search" class="form-control" aria-label="查询武将资料" placeholder="图鉴号、武将名或技能名">
-    <button v-if="collectionNo != null && quest[collectionNo]" type="button" class="btn btn-sm btn-outline-primary my-2"
+    <p class="form-hint">方括号内为觉醒门槛。探索表属性按底色推定。FC2 为早期玩家资料，同号不同形态分列。</p>
+    <input v-model="search" type="search" class="form-control" aria-label="查询武将资料" placeholder="图鉴号、武将名、技能或进化素材">
+    <button v-if="collectionNo != null && (quest[collectionNo] || fc2.some(row => row.number === Number(collectionNo)))" type="button" class="btn btn-sm btn-outline-primary my-2"
       @click="query = null">查看当前图鉴号 No.{{ collectionNo }}</button>
     <div v-if="expanded">
       <p v-if="!results.length" class="my-2">没有匹配资料</p>
-      <article v-for="row in results" :key="row.source + row.name + row.number" class="border-bottom py-2">
-        <a :href="sources[row.source]" target="_blank" rel="noopener noreferrer">
-          {{ row.number ? 'No.' + row.number : '' }} {{ row.name }} · {{ row.stars }}星 · {{ row.attribute || "属性待核" }}
-        </a>
-        <strong v-if="row.slots"> · 加护 {{ row.slots }} 孔</strong>
-        <div v-if="row.skill">常时 · {{ describe(row.skill) }}</div>
-        <template v-for="(skill, i) in row.awake" :key="i">
-          <div v-if="skill">觉醒 {{ i + 1 }} · {{ describe(skill) }}</div>
-        </template>
-        <div v-if="row.detail">{{ row.detail }}</div>
-      </article>
+      <template v-for="row in results.slice(0, limit)" :key="row.source + row.name + row.number">
+        <Fc2Record v-if="row.source === 'fc2'" :row="row" />
+        <article v-else class="border-bottom py-2">
+          <a :href="sources[row.source]" target="_blank" rel="noopener noreferrer">
+            {{ row.number ? 'No.' + row.number : '' }} {{ row.name }} · {{ row.stars }}星 · {{ row.attribute || "属性待核" }}
+          </a>
+          <strong v-if="row.slots"> · 加护 {{ row.slots }} 孔</strong>
+          <div v-if="row.skill">常时 · {{ describe(row.skill) }}</div>
+          <template v-for="(skill, i) in row.awake" :key="i">
+            <div v-if="skill">觉醒 {{ i + 1 }} · {{ describe(skill) }}</div>
+          </template>
+          <div v-if="row.detail">{{ row.detail }}</div>
+        </article>
+      </template>
+      <button v-if="limit < results.length" type="button" class="btn btn-sm btn-outline-primary my-2"
+        @click="limit += pageSize">查看更多（剩余 {{ results.length - limit }} 条）</button>
     </div>
   </details>
 </template>

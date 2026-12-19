@@ -11,6 +11,7 @@ from unittest import mock
 from urllib.parse import urlencode
 
 import account_handler
+import character_definitions
 import character_inventory
 import database.player
 import gacha
@@ -876,9 +877,15 @@ class SimulationTests(unittest.TestCase):
         self.post("request_boss_get_persuasion", itemNo=5, charId=73, charLv=1)
         self.post("request_boss_get_persuasion", itemNo=5, charId=73, charLv=1, expected=400)
 
+    def _set_evolution_pair(self):
+        # Test IDs intentionally differ from the verified model and collection numbers.
+        for key, model, name, stars in ((73, 1, "慶次郎", 3), (89, 2, "修行中の慶次郎", 4)):
+            row = self.catalog[key]
+            row.update(name=name, model_id=model, star_id=stars, star_level=stars)
+            row["param"].update(em_name=name, model_id=model, rarity_id=stars)
+
     def test_exchange_and_evolution(self):
-        self.catalog[89]["star_id"] = self.catalog[89]["param"]["rarity_id"] = 3
-        self.catalog[89]["param"]["em_attribute"] = self.catalog[73]["param"]["em_attribute"]
+        self._set_evolution_pair()
         self.post("create_bill_item", sale_id=1, quantity=1, sub_id=-1)
         old = self.post("request_exchange_anitama")
         for _ in range(2):
@@ -904,6 +911,11 @@ class SimulationTests(unittest.TestCase):
         self.assertEqual(self.post("request_gacha_param2")["box"]["numRemain"], 3)
 
     def test_known_routes_and_inactive_modes(self):
+        self._set_evolution_pair()
+        self.assertEqual(self.post("request_evo_chara"), {"em_id_array": []})
+        unit = character_definitions.stock_character(self.catalog, 73)
+        character_inventory.grant(self.db, "1", unit)
+        self.assertEqual(self.post("request_evo_chara"), {"em_id_array": [{"em_id": 73}]})
         fixtures.open_pool(self.db, "stepup", self.catalog)
         fixtures.open_pool(self.db, "boss", self.catalog)
         self.assertEqual(len(service.REQUEST_PATHS), 189)

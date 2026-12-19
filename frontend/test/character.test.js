@@ -307,7 +307,7 @@ it("shows validation and conflict errors in the current tab, keeps the draft, an
 it("counts numbered references and unnumbered notes separately in search results", async () => {
   const wrapper = mountAttached(CharacterResearch);
   const summary = () => wrapper.get("summary").text();
-  expect(summary()).toBe("武将资料 · 已编号 90 条 · 原文未编号 13 条");
+  expect(summary()).toBe("武将资料 · 已编号 1154 条 · 原文未编号 13 条");
   await wrapper.get("input").setValue("No.5382");
   expect(summary()).toBe("匹配资料 · 已编号 1 条 · 原文未编号 0 条");
   await wrapper.get("input").setValue("岡崎城主");
@@ -345,7 +345,9 @@ it("matches printed Famitsu numbers even when artwork and book number differ", a
   await flushPromises();
   expect(wrapper.find("aside").exists()).toBe(false);
   expect(wrapper.text()).toContain("与本条编号不同");
-  expect(wrapper.text()).not.toContain("初始 HP 1324");
+  expect(wrapper.text()).toContain("FC2 Wiki · No.486");
+  expect(wrapper.text()).toContain("初始 HP 1324");
+  expect(wrapper.find('a[href*="20130219_131331"]').exists()).toBe(false);
 });
 
 it("separates numbered sources, portrait estimates, conflicts and missing evidence", async () => {
@@ -497,4 +499,36 @@ it("keeps level observations, awakening and numbered screenshots separate from m
   expect(panel.text()).not.toContain("高坂昌信＋");
   await panel.setProps({ number: 333, model: 373 });
   expect(panel.text()).toContain("原资料未标图鉴号");
+});
+
+it("uses FC2 book numbers independently of artwork and keeps ambiguous evidence separate", async () => {
+  const panel = mountAttached(CharacterSources, { props: { number: 144, model: 164, name: "乱世の魔王・織田信長" } });
+  expect(panel.text()).toContain("FC2 Wiki · No.144 乱世の魔王・織田信長");
+  expect(panel.text()).toContain("魔の神酒 ×2");
+  expect(panel.text()).toContain("追撃の達人LV2 [+12]");
+  expect(panel.text()).toContain("追撃の達人LV3（门槛待核）");
+  expect(decodeURIComponent(panel.get('a[href*="puzani.wiki.fc2.com"]').attributes("href")))
+    .toContain("/wiki/武将No.121～180");
+  await panel.setProps({ number: 1395, model: 1616, name: "武振彦命・伊達政宗" });
+  expect(panel.text()).toContain("母・お市");
+  expect(panel.text()).toContain("同号异名或版本冲突");
+  await panel.setProps({ number: 740, model: 789, name: "銀たぬき" });
+  expect(panel.text()).toContain("适用于 5 星及以下");
+  expect(panel.text()).toContain("星级推定");
+  expect(panel.text()).not.toContain("4007");
+});
+
+it("searches FC2 materials and exact padded book numbers without rendering all records", async () => {
+  const panel = mountAttached(CharacterResearch, { props: { collectionNo: 1 } });
+  panel.get("details").element.open = true;
+  await panel.get("details").trigger("toggle");
+  expect(panel.findAll("article")).toHaveLength(30);
+  await panel.get("input").setValue("織田氏家紋");
+  expect(panel.text()).toContain("No.144");
+  await panel.get("input").setValue("Ｎｏ．００４");
+  expect(panel.findAll("article")).toHaveLength(1);
+  expect(panel.text()).toContain("属性特攻・嵐LV4 [+99]");
+  await panel.get("button").trigger("click");
+  expect(panel.text()).toContain("No.1 慶次郎");
+  expect(panel.text()).toContain("进化后 · 修行中の慶次郎");
 });

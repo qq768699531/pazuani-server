@@ -29,5 +29,9 @@ it("looks up the selected collection number independently of model ID", async ()
   expect(panel.get("input").element.value).toBe("No.5647");
   expect(panel.get("article").text()).toContain("秋の国の貴族");
   await panel.get("input").setValue("No.538");
+  expect(panel.findAll("article")).toHaveLength(1);
+  expect(panel.get("article").text()).toContain("No.538 牛若丸＋");
+  expect(panel.get("article").text()).not.toContain("No.5382");
+  await panel.get("input").setValue("No.53820");
   expect(panel.findAll("article")).toHaveLength(0);
 });

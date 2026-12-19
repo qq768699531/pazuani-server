@@ -1,5 +1,7 @@
 <script setup>
 import { computed } from "vue";
+import Fc2Record from "./Fc2Record.vue";
+import fc2 from "../../../backend/account/fc2.json";
 import CharacterResearch from "./CharacterResearch.vue";
 import references from "./famitsu.json";
 import kemodrive from "./kemodrive.json";
@@ -16,6 +18,7 @@ import variants from "../../../docs/character_variants.json";
 import supplement from "../../../docs/character_supplement.json";
 
 const props = defineProps({ number: [Number, String], model: Number, name: String });
+const wiki = computed(() => fc2.filter(row => row.number === Number(props.number)));
 const introduction = "https://kemodrive.com/pazani-introduction";
 const variant = computed(() => variants[props.model]);
 const portrait = computed(() => references[props.model]);
@@ -104,7 +107,7 @@ const cards = computed(() => {
 
 <template>
   <div class="vstack gap-2 small">
-    <p v-if="!reference && !portrait && !paired && !kemodrive[model] && !cards.length" class="mb-0 text-body-secondary">{{ variant ? "此名称依据立绘推定，暂无直接网页来源。" : "暂无匹配的网页来源。" }}</p>
+    <p v-if="!reference && !portrait && !paired && !kemodrive[model] && !cards.length && !wiki.length" class="mb-0 text-body-secondary">{{ variant ? "此名称依据立绘推定，暂无直接网页来源。" : "暂无匹配的网页来源。" }}</p>
     <p v-if="portrait?.number && portrait !== byBook" class="mb-0 text-warning-emphasis">
       当前立绘关联的报道标为图鉴 No.{{ portrait.number }}，与本条编号不同。请按报道编号核对。
     </p>
@@ -169,6 +172,7 @@ const cards = computed(() => {
       <div class="text-body-secondary mt-1">{{ card.detail }}</div>
       <div v-if="card.caution" class="text-warning-emphasis">{{ card.caution }}</div>
     </article>
+    <Fc2Record v-for="row in wiki" :key="row.name" :row="row" :name="name" :model="model" />
     <aside v-if="reference" class="border-top pt-2" aria-label="报道参考">
       <a :href="`https://app.famitsu.com/${reference.source}/`" target="_blank" rel="noopener noreferrer">ファミ通App · {{ reference.source.slice(0, 8) }}</a>
       <a v-if="reference.artSource" :href="`https://app.famitsu.com/${reference.artSource}/`" target="_blank" rel="noopener noreferrer"> · 配图</a>
@@ -180,7 +184,6 @@ const cards = computed(() => {
       <div v-if="reference.name !== name" class="text-warning-emphasis">报道名称与当前武将不同，请核对形态。</div>
       <div v-if="reference.number">旧图鉴 No.{{ reference.number }} · 按图鉴号匹配</div>
       <div v-else class="text-warning-emphasis">原资料未标图鉴号，仅按立绘推定关联，待核。</div>
-      <div v-if="reference.compatNumber">测试兼容图鉴号 {{ reference.compatNumber }}，原版编号待核。</div>
       <div v-if="reference.basis" class="text-body-secondary">{{ reference.basis }}</div>
       <div v-if="reference.compat" class="text-warning-emphasis">测试兼容命名，按五色立绘与攻略通称推定。技能中的「～」表示目标属性未确认。</div>
       {{ reference.attribute }}{{ reference.inferred ? "（按配色推定）" : "" }} · {{ reference.stars ? reference.stars + "星" : "星级未知" }}

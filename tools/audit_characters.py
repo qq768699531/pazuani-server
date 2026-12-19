@@ -17,7 +17,7 @@ DESIGN = "https://x.com/racjin_pazani/status/"
 STATS = {"cost": "cost", "maxLevel": "em_maxlv", "hp": "em_hpmini", "attack": "em_atmini",
          "recovery": "em_remini", "maxHp": "em_hpmax", "maxAttack": "em_atmax", "maxRecovery": "em_remax"}
 GROUPS = {"初值": ("hp", "attack", "recovery"), "满级": ("maxHp", "maxAttack", "maxRecovery")}
-NUMBERED = {"报道编号", "图鉴截图", "详情截图", "探索表", "攻略表"}
+NUMBERED = {"FC2 图鉴", "报道编号", "图鉴截图", "详情截图", "探索表", "攻略表"}
 
 
 def unique(pairs):
@@ -56,6 +56,9 @@ def evidence(root):
             links.append(FAMITSU + "20130219_131331/")
         links.extend(f"https://apk.tw/thread-123515-{page}-1.html" for page in row.get("playerPages", []))
         yield "报道编号" if number else "报道未编号", number, int(model), row, links
+    for row in read(root / "backend/account/fc2.json"):
+        links = ["https://puzani.wiki.fc2.com/wiki/" + page for page in row["pages"]]
+        yield "FC2 图鉴", row["number"], row.get("model"), row, links
     for model, row in read(front / "kemodrive.json").items():
         number = row.get("number")
         yield ("图鉴截图" if number else "进化宣传图", number, int(model), row,
@@ -139,6 +142,8 @@ def catalog(path):
             "resource_only_characters" in tables) else set()
         skills = dict(db.execute("SELECT id,name FROM skills"))
         stars = dict(db.execute("SELECT star_id,star_level FROM stars"))
+        # Match the server's v7 read-time test compatibility mapping.
+        stars.update({0: 1, 2: 2, 3: 3, 4: 4, 5: 5, 6: 6, 7: 7})
         query = """SELECT c.id,c.name,c.model_id,c.collection_no,c.star_id,c.collection_visible,
                    p.id AS parameter_id,p.model_id AS portrait,p.star_id AS tier,p.*,
                    s.name AS special,coalesce(o.geo,e.em_geo) AS geo, o.id AS override_id
@@ -206,7 +211,9 @@ def audit(items, sources, assets=None):
             matches = names.get(normalized(row["name"]), [])
         actual = matches[0] if len(matches) == 1 else None
         issues = []
-        if kind in NUMBERED and len(source_names[no]) > 1:
+        if kind == "FC2 图鉴" and row.get("disputed"):
+            issues.append("来源分歧 " + ",".join(row["disputed"]))
+        if kind in NUMBERED and (len(source_names[no]) > 1 or row.get("ambiguous")):
             issues.append("同号异名")
         if not actual:
             issues.append("无对应项" if not matches else "对应多项")

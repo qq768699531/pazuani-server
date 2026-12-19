@@ -1,6 +1,6 @@
 # Pazuani Server
 
-[武将资料来源、配置补丁与未核实字段](docs/CHARACTER_RESEARCH.md)
+[武将资料来源、配置补丁与未核实字段](docs/CHARACTER_RESEARCH.md) · [FC2 图鉴、觉醒与进化路线导入](docs/FC2.md)
 
 独立游戏服务，提供新闻、资源及游戏客户端接口。
 

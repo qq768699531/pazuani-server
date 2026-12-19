@@ -4,7 +4,9 @@ import battles
 import character_synthesis
 import uuid
 
+import character_evolution
 import character_inventory
+import puzzle_rules
 import database.activities
 import database.character
 import database.gacha
@@ -62,39 +64,44 @@ def _exchange(tx, user, action, data, catalog):
 
 
 def _evolution(tx, user, action, data, catalog):
-    # Local recipe: one duplicate and 100 ryo, next higher rarity in the same element.
+    # Test compatibility: one duplicate and 100 ryo until material item IDs are verified.
     src = number(data, "em_id" if action == "evo_chara_id" else "src_id")
     if src not in tx.ownership(user) or src not in catalog:
         raise LookupError("unknown source")
     row = catalog[src]
-    options = [k for k in gacha.pool_ids(catalog) if catalog[k]["star_id"] > row["star_id"]
-               and catalog[k]["param"]["em_attribute"] == row["param"]["em_attribute"]]
-    if not options:
+    dst = character_evolution.routes(catalog).get(src)
+    if dst is None:
         raise LookupError("no evolution")
-    dst = min(options, key=lambda k: (catalog[k]["star_id"], k))
+    rules = character_synthesis.load_rules(tx.definition_connection())
     if action == "evo_chara_id":
         material = dict(item_type=1, item_id=src, icon_id=row["model_id"], num=1, need_awake=0,
                         awake=0, sn=-1, level=1, level_max=False, is_equip=False,
                         attribute=row["param"]["em_attribute"], name=row["name"], text="同一武将 ×1、100両")
+        awake = character_evolution.awakening(row, catalog[dst], number(data, "awake_lv", 0), rules)
         return dict(evo_chara_id=dst, material_array=[material], first_flag=dst not in tx.ownership(user),
-                    look_flag=True, chara_param=catalog[dst]["param"], awake_param=catalog[dst]["awake_param"],
+                    look_flag=True, chara_param=catalog[dst]["param"], awake_param=awake,
                     get_grace_num=0)
     materials = _array(data, "material_array")
     if (number(data, "dst_id") != dst or len(materials) != 1 or not isinstance(materials[0], dict)
             or number(materials[0], "item_id") != src or number(materials[0], "item_type") != 1):
         raise ValueError("wrong materials")
-    serials = {number(data, "src_sn"), number(materials[0], "item_sn")}
-    if len(serials) != 2:
+    source_sn, material_sn = number(data, "src_sn"), number(materials[0], "item_sn")
+    if source_sn == material_sn:
         raise ValueError("duplicate source")
     inv = database.character.CharacterInventoryTransaction(tx.definition_connection())
-    for sn in serials:
+    for sn in (source_sn, material_sn):
         unit = inv.synthesis_character(user, src, sn)
         if (not unit or unit.get("favorites") or unit.get("grace") or inv.synthesis_character_in_formation(user, src, sn)
                 or (sn == 0 and inv.starter_character(user)[0] == src)):
             raise LookupError("protected unit")
+        if sn == source_sn:
+            awake = character_evolution.awakening(row, catalog[dst], unit["awake_param"]["lv"], rules)
         inv.synthesis_delete_character(user, src, sn)
     wallet.change(tx, user, money=-100)
-    _grant(tx, user, catalog, dst)
+    evolved = _grant(tx, user, catalog, dst)
+    evolved["awake_param"] = awake
+    evolved["skill"] = puzzle_rules.active_skills(evolved["param"], awake["lv"])
+    inv.synthesis_update_character(user, dst, evolved["serial_no"], character_inventory._encode_character(evolved))
     return {"ryo": 100}
 
 

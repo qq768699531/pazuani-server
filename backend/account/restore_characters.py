@@ -50,8 +50,8 @@ REPORTED_TYPES = {
     "所持金274円なっしー": 9, "梨汁ブッシャー:;:.,*;": 19,
     # Ranking artwork gives damage bonuses without levels or rates. Use the generic
     # damage type for test compatibility and leave all color increments at zero.
-    "火の刀": 0, "鋼鉄の槍": 0,
-    "火の衣": 2, "氷の衣": 2, "風の衣": 2, "光の衣": 2, "闇の衣": 2,
+    "火の刀": 0, "鋼鉄の槍": 0, "登用の達人": 7,
+    "火の衣": 2, "水の衣": 2, "氷の衣": 2, "風の衣": 2, "光の衣": 2, "闇の衣": 2,
     "～の休息": 14, "～の召喚": 3, "聖魔の円陣": 30,
     "みんなと仲良くなるにゃ": 7, "みんなの安全を守るよ": 2,
     "ウォータームーブ": 109, "ポイズンプロテクション": 110, "マグマプロテクション": 111,
@@ -61,16 +61,22 @@ REPORTED_TYPES = {
 
 # Name-only reports. Provisional test compatibility choices, not verified server IDs.
 PROVISIONAL_TYPES = {
+    "先の先": 29, "忍耐の心": 23, "不消しの計略": 48, "反撃の達人": 37,
+    "連鎖の達人": 31, "命の召喚": 3, "攪乱戦法": 26,
     "闘気": 0, "神気攻化": 125, "神気血気": 125, "神気回天": 125, "気回天": 125,
     "氷消の名刀": 41, "氷消しの達人": 41, "氷消しの達人・極": 63,
     "必殺技の達人": 33, "我武者羅の陣": 51, "多色攻擊": 32,
     "三色の円舞": 32, "玉虫色の演舞": 74, "反擊の名人": 37,
     "連激の達人": 31, "大将の采配": 62, "小夜時雨の太刀": 59,
-    "幻惑戦法": 68, "急所突き": 38, "登用の達人": 12, "聖の博打": 77,
+    "幻惑戦法": 68, "急所突き": 38, "聖の博打": 77,
 }
 
 
 def skill_effect(skill):
+    level = skill.get("level")
+    if (skill["name"] == "戦術の達人" and "leaderBonus" not in skill
+            and type(level) is int and 1 <= level <= 5):
+        skill = dict(skill, leaderBonus=(10, 15, 20, 25, 30)[level - 1])  # FC2 能力一覧
     values = puzzle_rules.encode_generated_rates(skill_ratios(skill))
     if not values["em_cnattypeid"]:
         name = skill["name"]
@@ -89,6 +95,14 @@ def skill_ratios(skill):
     # Resolve type-only records after rate encoding to keep unknown parameters untouched.
     name = skill["name"]
     estimate = estimated_rate(skill)
+    level = skill.get("level")
+    # FC2 能力一覧 lists these levels individually.
+    if type(level) is int and 1 <= level <= 5:
+        if name == "交渉の達人":
+            estimate = 1 + (10, 20, 30, 40, 50)[level - 1] / 100
+        elif name == "斥候の達人" and level <= 3:
+            effect.update(em_cnattypeid=12, em_cnat_countup=level)
+            return effect
     if name in SCALAR_RATES and estimate is not None:
         index, field = SCALAR_RATES[name]
         effect.update(em_cnattypeid=index + 1)
@@ -103,6 +117,11 @@ def skill_ratios(skill):
         effect.update(em_cnattypeid=109, em_cnat_ci=skill["steps"])
     elif skill.get("immune"):
         effect["em_cnattypeid"] = {"ポイズンプロテクション": 111, "マグマプロテクション": 112}[name]
+    elif name.startswith("属性特攻・") and level in (2, 3, 4) and name[5:] in COLORS:
+        # FC2 five attribute reviews. Index 38 and client color ratios are test compatibility.
+        effect["em_cnattypeid"] = 39
+        for attr, field in COLORS.items():
+            effect["em_cnat_" + field] = {2: 1.5, 3: 1.75, 4: 2.0}[level] if attr == name[5:] else 1.0
     elif skill.get("rates"):
         rates = {key: estimate if value is None else value for key, value in skill["rates"].items()}
         if name.endswith(("の休息", "の召喚", "の円陣")) and set(name.split("の")[0]) != rates.keys():
@@ -116,7 +135,9 @@ def skill_ratios(skill):
         elif name.endswith("の召喚"):
             index = 3
         else:
-            index = {"火の刀": 0, "水の刀": 0, "風の刀": 0, "光の刀": 0, "闇の刀": 0, "氷の旗印": 1}.get(name)
+            index = {"火の刀": 0, "水の刀": 0, "風の刀": 0, "光の刀": 0, "闇の刀": 0}.get(name)
+            if name.endswith("の旗印") and name[:-3] in COLORS:
+                index = 1
         if index is None:
             return effect
         if any(type(value) not in (int, float) or not 0 <= value < float("inf") for value in rates.values()):
@@ -325,44 +346,57 @@ def apply_artwork(db, eligible, approved, quest):
     return changed
 
 
-def restore_collection_numbers(db, rows, candidates, screens):
-    """Use only reviewed book numbers. Older Famitsu numbers can be historical."""
-    targets = {model: rows[str(model)]["number"] for model in (5004, 5005)}
-    # Displaced materials use the vacated template numbers for test compatibility.
-    targets.update({model: rows[str(model)]["compatNumber"] for model in (789, 790)})
-    for raw, screen in screens.items():
-        model = int(raw)
-        if "number" not in screen or model not in candidates:
-            continue
-        number = screen["number"]
-        targets[model] = number
-        # Only a placeholder still occupying its seed number can take the vacated
-        # number for test compatibility. Never reassign an unrelated named entry.
-        owner = db.execute("""SELECT c.model_id, c.name, c.star_id, s.collection_no, target.collection_no
-            FROM characters c JOIN characters target ON target.id=?
-            LEFT JOIN seed.characters s ON s.id=c.id AND s.model_id=c.model_id
-            WHERE c.collection_no=? AND c.id<>target.id""", (candidates[model], number)).fetchone()
-        if owner:
-            displaced, name, stars, original, vacated = owner
-            if (displaced not in candidates or str(displaced) in rows or original != number
-                    or name != f"Character {displaced}" or stars):
-                raise ValueError(f"conflicting character for collection No.{number}")
-            targets[displaced] = vacated
+def assign_numbers(db, targets, candidates, reserved=()):
+    """Use explicit book numbers, preserving both character IDs and model IDs."""
+    if len(set(targets.values())) != len(targets):
+        raise ValueError("duplicate collection number")
+    by_model = {}
+    owners = {}
+    for key, model, no, name, stars, book, original in db.execute("""
+            SELECT c.id,c.model_id,c.collection_no,c.name,c.star_id,p.book_no,s.collection_no
+            FROM characters c JOIN character_parameters p ON c.id=p.id
+            LEFT JOIN seed.characters s ON s.id=c.id AND s.model_id=c.model_id"""):
+        owners[no] = model
+        by_model[model] = key, no, name, stars, book, original
     pending = {}
     for model, number in targets.items():
-        if model not in candidates:
+        key, current, _, _, book, _ = by_model[model]
+        if candidates.get(model) != key or current != book:
+            raise ValueError(f"inconsistent model {model}")
+        if number != current:
+            pending[model] = number
+    # Swaps may form chains. Only an untouched placeholder at the end of a
+    # chain can take the vacated number as a test-compatible book number.
+    incoming = {number: model for model, number in pending.items()}
+    for number in incoming:
+        displaced = owners.get(number)
+        if displaced is None or displaced in pending:
             continue
-        key = candidates[model]
-        current = db.execute("""SELECT c.collection_no, p.book_no FROM characters c
-            JOIN character_parameters p ON c.id=p.id WHERE c.id=?""", (key,)).fetchone()
-        if tuple(current) != (number, number):
-            pending[model] = (number, key)
-    # Free all occupied numbers before swapping them under the UNIQUE constraint.
-    db.executemany("UPDATE characters SET collection_no=-id-1 WHERE id=?",
-                   [(key,) for _, key in pending.values()])
-    db.executemany("UPDATE characters SET collection_no=? WHERE id=?", pending.values())
-    db.executemany("UPDATE character_parameters SET book_no=? WHERE id=?", pending.values())
+        key, current, name, stars, book, original = by_model[displaced]
+        if (displaced in reserved or candidates.get(displaced) != key or original != number
+                or name != f"Character {displaced}" or stars or book != current
+                or db.execute("SELECT 1 FROM character_special_overrides WHERE id=?", (key,)).fetchone()
+                or db.execute("""SELECT * FROM character_parameters WHERE id=?
+                                 EXCEPT SELECT * FROM seed.character_parameters WHERE id=?""",
+                              (key, key)).fetchone()):
+            raise ValueError(f"conflicting character for collection No.{number}")
+        while current in incoming:
+            current = by_model[incoming[current]][1]
+        pending[displaced] = current
+    assignments = [(number, candidates[model]) for model, number in pending.items()]
+    db.executemany("UPDATE characters SET collection_no=-id-1 WHERE id=?", [(key,) for _, key in assignments])
+    db.executemany("UPDATE characters SET collection_no=? WHERE id=?", assignments)
+    db.executemany("UPDATE character_parameters SET book_no=? WHERE id=?", assignments)
     return set(pending)
+
+
+def restore_collection_numbers(db, rows, candidates, screens):
+    fc2 = json.loads((Path(__file__).with_name("fc2.json")).read_text(encoding="utf-8"))
+    # The collaboration and awakening materials occupy one chain of book numbers.
+    targets = {r["model"]: r["number"] for r in fc2 if "model" in r and 732 <= r["number"] <= 742}
+    targets.update({int(m): row["number"] for m, row in screens.items() if "number" in row})
+    return assign_numbers(db, {m: n for m, n in targets.items() if m in candidates},
+                          candidates, set(map(int, rows)))
 
 
 def restore(paths, *, commit=False, rates_only=False, correct_rates=False, types_only=False, artwork=False):
