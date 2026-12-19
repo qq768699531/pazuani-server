@@ -304,10 +304,10 @@ it("counts numbered references and unnumbered notes separately in search results
   expect(summary()).toBe("匹配资料 · 已编号 0 条 · 原文未编号 1 条");
 });
 
-it("matches Famitsu artwork by model even when collection numbers are compacted", async () => {
+it("matches printed Famitsu numbers even when artwork and book number differ", async () => {
   const admin = createAdmin();
-  admin.request = vi.fn(async () => ({...tabbedState(), id: 530, model_id: 530, collection_no: 486}));
-  const wrapper = mountAttached(CharacterEditor, {props: {id: 530}, global: {provide: {admin}}});
+  admin.request = vi.fn(async () => ({...tabbedState(), id: 574, model_id: 574, collection_no: 530}));
+  const wrapper = mountAttached(CharacterEditor, {props: {id: 574}, global: {provide: {admin}}});
   await flushPromises();
   expect(wrapper.find("#detail-panel-basic aside").exists()).toBe(false);
   await wrapper.get("#detail-tab-sources").trigger("click");
@@ -326,10 +326,12 @@ it("matches Famitsu artwork by model even when collection numbers are compacted"
   expect(reference.text()).toContain("初始 HP 1324 · 攻击 1352 · 回复 95");
   expect(wrapper.get('input[maxlength="100"]').element.value).toBe("Original");
   expect(admin.queue.pending()).toBe(false);
-  admin.request.mockResolvedValue({...tabbedState(), id: 574, model_id: 574, collection_no: 530});
-  await wrapper.setProps({id: 574});
+  admin.request.mockResolvedValue({...tabbedState(), id: 530, model_id: 530, collection_no: 486});
+  await wrapper.setProps({id: 530});
   await flushPromises();
   expect(wrapper.find("aside").exists()).toBe(false);
+  expect(wrapper.text()).toContain("与本条编号不同");
+  expect(wrapper.text()).not.toContain("初始 HP 1324");
 });
 
 it("separates numbered sources, portrait estimates, conflicts and missing evidence", async () => {
@@ -402,6 +404,8 @@ it("distinguishes printed Famitsu numbers from unnumbered ranking rewards and ba
 
 it("keeps early Famitsu artwork separate from the max-level screen and player reports", async () => {
   const panel = mountAttached(CharacterSources, { props: { number: 164, model: 164, name: "乱世の魔王・織田信長" } });
+  expect(panel.find("aside").exists()).toBe(false);
+  await panel.setProps({ number: 144, model: 144 });
   expect(panel.get("aside a").attributes("href")).toBe("https://app.famitsu.com/20130213_128457/");
   expect(panel.text()).toContain("旧图鉴 No.144");
   expect(panel.text()).toContain("主将攻击 +25%");
@@ -418,4 +422,21 @@ it("keeps early Famitsu artwork separate from the max-level screen and player re
   expect(panel.text()).toContain("配对武将的报道");
   expect(panel.text()).not.toContain("3638");
   expect(panel.find("img").exists()).toBe(false);
+});
+
+it("keeps level observations, awakening and numbered screenshots separate from model guesses", async () => {
+  const panel = mountAttached(CharacterSources, { props: { number: "2681", model: 3380, name: "兼続" } });
+  expect(panel.text()).toContain("初始 HP 1975");
+  expect(panel.text()).toContain("满级 HP 3397");
+  expect(panel.text()).toContain("觉醒 +30");
+  expect(panel.text()).toContain("资料名称与当前武将不同");
+  expect(panel.findAll("a").some(a => a.attributes("href").endsWith("snA=74"))).toBe(true);
+  await panel.setProps({ number: 3925, model: 4910 });
+  expect(panel.text()).toContain("Lv30 画面 HP 1653");
+  expect(panel.text()).not.toContain("初始 HP");
+  expect(panel.text()).not.toContain("满级 HP");
+  await panel.setProps({ number: 373, model: 413 });
+  expect(panel.text()).not.toContain("高坂昌信＋");
+  await panel.setProps({ number: 333, model: 373 });
+  expect(panel.text()).toContain("原资料未标图鉴号");
 });

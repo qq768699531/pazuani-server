@@ -1,6 +1,7 @@
 <script setup>
 import { computed } from "vue";
 import references from "./famitsu.json";
+import screens from "../../../docs/character_screens.json";
 import quest from "./quest.json";
 import notes from "./notes.json";
 import guides from "../../../docs/character_guides.json";
@@ -13,14 +14,22 @@ import supplement from "../../../docs/character_supplement.json";
 
 const props = defineProps({ number: [Number, String], model: Number, name: String });
 const variant = computed(() => variants[props.model]);
-const reference = computed(() => references[props.model]);
+const portrait = computed(() => references[props.model]);
+const byBook = computed(() => Object.values(references).find(row => row.number && Number(row.number) === Number(props.number)));
+const reference = computed(() => byBook.value ?? (portrait.value?.number ? null : portrait.value));
 const paired = computed(() => references[variant.value?.source]);
 const forum = id => "https://forum.gamer.com.tw/C.php?bsn=23829&snA=" + id;
 const cards = computed(() => {
   const { number, model, name } = props;
   const result = [];
   const byNumber = "图鉴号 No." + number;
-  const byModel = "模型 " + model;
+  const byModel = "立绘候选 · 模型 " + model;
+  const screen = screens[number];
+  if (screen) {
+    result.push({ title: "巴哈姆特 · 武将详情截图", url: forum(screen.post), basis: byNumber, row: screen,
+      detail: "编号取自画面。属性按头像外框推定，三围不含括号内加成。",
+      caution: screen.name ? "" : "截图名称未完整辨认，待核。" });
+  }
   const entry = quest[number];
   const match = matches[number];
   if (entry) {
@@ -70,7 +79,7 @@ const cards = computed(() => {
       basis: "同名笔记", row, detail: row.detail, caution: "原文未标图鉴号，具体形态待核。" });
   }
   for (const card of result) {
-    if (card.row.name !== name && card.row !== guide) {
+    if (card.row.name && card.row.name !== name && card.row !== guide) {
       card.caution = [card.caution, "资料名称与当前武将不同，请核对形态。"].filter(Boolean).join(" ");
     }
   }
@@ -80,8 +89,11 @@ const cards = computed(() => {
 
 <template>
   <div class="vstack gap-3 small">
-    <p v-if="!reference && !paired && !cards.length" class="mb-0 text-body-secondary">{{ variant ? "此名称依据立绘推定，暂无直接网页来源。" : "暂无匹配的网页来源。" }}</p>
+    <p v-if="!reference && !portrait && !paired && !cards.length" class="mb-0 text-body-secondary">{{ variant ? "此名称依据立绘推定，暂无直接网页来源。" : "暂无匹配的网页来源。" }}</p>
     <p v-else class="mb-0 text-body-secondary">以下为网页资料与比对结果。推断项仅供测试兼容，未列出的数值仍待核实。</p>
+    <p v-if="portrait?.number && portrait !== byBook" class="mb-0 text-warning-emphasis">
+      当前立绘关联的报道标为图鉴 No.{{ portrait.number }}，与本条编号不同。请按报道编号核对。
+    </p>
     <article v-if="variant && !reference?.starSupplement" class="rounded bg-body-tertiary p-3">
       <strong>立绘比对 · {{ /[＋+]$/.test(variant.name) ? "普通版" : "闪光版" }}名称推定</strong>
       <div>配对模型 {{ variant.source }} · {{ variant.name }}</div>
@@ -89,17 +101,34 @@ const cards = computed(() => {
       <a v-if="paired" :href="`https://app.famitsu.com/${paired.source}/`" target="_blank" rel="noopener noreferrer">配对武将的报道 ↗</a>
       <a v-if="paired?.evolution" href="https://apk.tw/thread-298789-1-1.html" target="_blank" rel="noopener noreferrer"> · 配对武将进化表 ↗</a>
     </article>
-    <article v-for="card in cards" :key="card.url + card.row.name" class="rounded bg-body-tertiary p-3">
+    <article v-for="card in cards" :key="card.url + card.basis + card.row.name" class="rounded bg-body-tertiary p-3">
       <div class="d-flex flex-wrap align-items-center justify-content-between gap-2">
         <a :href="card.url" target="_blank" rel="noopener noreferrer">{{ card.title }} ↗</a>
         <span class="text-body-secondary">{{ card.basis }}</span>
       </div>
       <strong class="d-block my-1">
-        {{ card.row.name }}
+        {{ card.row.name || (card.row.nameFragment ? "名称片段 · " + card.row.nameFragment : "名称待核") }}
         <span v-if="card.row.stars"> · {{ card.row.stars }} 星</span>
         <span v-if="card.row.attribute"> · {{ card.row.attribute }}</span>
         <span v-if="card.row.cost || card.row.estimatedCost"> · Cost {{ card.row.cost ?? card.row.estimatedCost }}{{ card.row.estimatedCost ? "（推定）" : "" }}</span>
       </strong>
+      <template v-if="card.row.image">
+        <div>
+          等级上限 {{ card.row.maxLevel }} ·
+          <a :href="card.row.image" target="_blank" rel="noopener noreferrer">详情截图 ↗</a>
+          <span v-if="card.row.awakening">（觉醒 +{{ card.row.awakening }}）</span>
+          <template v-if="card.row.maxImage">
+            · <a :href="forum(card.row.maxPost)" target="_blank" rel="noopener noreferrer">满级出处 ↗</a>
+            · <a :href="card.row.maxImage" target="_blank" rel="noopener noreferrer">满级截图 ↗</a>（觉醒 +{{ card.row.maxAwakening }}）
+          </template>
+        </div>
+        <div v-if="card.row.hp">初始 HP {{ card.row.hp }} · 攻击 {{ card.row.attack }} · 回复 {{ card.row.recovery }}</div>
+        <div v-if="card.row.observation">
+          Lv{{ card.row.observation.level }} 画面 HP {{ card.row.observation.hp }} · 攻击 {{ card.row.observation.attack }} · 回复 {{ card.row.observation.recovery }}
+        </div>
+        <div v-if="card.row.firstUnlock">第一觉醒门槛 +{{ card.row.firstUnlock }}</div>
+        <div v-if="card.row.awakeNote">{{ card.row.awakeNote }}</div>
+      </template>
       <div v-if="card.row.maxAttack">满级 HP {{ card.row.maxHp ?? "待核" }} · 攻击 {{ card.row.maxAttack }} · 回复 {{ card.row.maxRecovery }}</div>
       <div v-if="card.row.special">必杀 · {{ card.row.special }}</div>
       <template v-if="card.row.layout">
@@ -121,9 +150,10 @@ const cards = computed(() => {
       <a v-if="reference.formation" href="https://app.famitsu.com/20130219_131331/" target="_blank" rel="noopener noreferrer"> · 编队截图</a>
       <a v-if="reference.evolution" href="https://apk.tw/thread-298789-1-1.html" target="_blank" rel="noopener noreferrer"> · 进化表</a>
       <a v-for="page in reference.playerPages" :key="page" :href="`https://apk.tw/thread-123515-${page}-1.html`" target="_blank" rel="noopener noreferrer"> · 玩家记录（第 {{ page }} 页）</a>
-      <strong class="d-block my-1">模型 {{ model }} {{ reference.name }}</strong>
+      <strong class="d-block my-1">{{ reference.name }}</strong>
       <div v-if="reference.name !== name" class="text-warning-emphasis">报道名称与当前武将不同，请核对形态。</div>
-      <div v-if="reference.number">旧图鉴 No.{{ reference.number }}</div>
+      <div v-if="reference.number">旧图鉴 No.{{ reference.number }} · 按图鉴号匹配</div>
+      <div v-else class="text-warning-emphasis">原资料未标图鉴号，仅按立绘推定关联，待核。</div>
       <div v-if="reference.compatNumber">测试兼容图鉴号 {{ reference.compatNumber }}，原版编号待核。</div>
       <div v-if="reference.basis" class="text-body-secondary">{{ reference.basis }}</div>
       <div v-if="reference.compat" class="text-warning-emphasis">测试兼容命名，按五色立绘与攻略通称推定。技能中的「～」表示目标属性未确认。</div>

@@ -1,0 +1,79 @@
+import shutil
+import sqlite3
+import tempfile
+import unittest
+from pathlib import Path
+
+from tools import audit_characters as audit
+
+
+class CharacterAuditTests(unittest.TestCase):
+    def test_reports_printed_number_even_if_model_or_name_matches_another_row(self):
+        rows = [
+            dict(number=486, id=530, model=530, state="公开", name="飯富", defects=[]),
+            dict(number=530, id=574, model=574, state="公开", name="Character 574", defects=[]),
+        ]
+        sources = [("报道编号", 530, 530, {"name": "飯富"}, [])]
+        catalog, checks = audit.audit(rows, sources)
+        self.assertFalse(catalog[0]["numbered"])
+        self.assertEqual(checks[0]["current"], 530)
+        self.assertEqual(checks[0]["sameName"], "486")
+        self.assertIn("名称占位", checks[0]["issues"])
+        _, missing = audit.audit(rows[:1], sources)
+        self.assertIn("无对应项", missing[0]["issues"])
+
+    def test_reports_conflicts_and_only_compares_same_character(self):
+        row = dict(id=7, number=4626, model=99, state="公开", name="甲", cost=24, defects=[])
+        sources = [("探索表", 4626, None, {"name": "甲", "cost": 22}, []),
+                   ("攻略表", 4626, None, {"name": "乙", "cost": 21}, [])]
+        _, checks = audit.audit([row], sources)
+        self.assertTrue(all("同号异名" in r["issues"] for r in checks))
+        self.assertIn("cost=24→22", checks[0]["issues"])
+        self.assertNotIn("cost", checks[1]["issues"])
+
+    def test_awakening_and_intermediate_stats_are_not_initial_or_max_values(self):
+        cards = audit.read(audit.ROOT / "docs/character_screens.json")
+        for number, row in cards.items():
+            self.assertNotIn("model", row)
+            self.assertIn("truth.bahamut.com.tw/", row["image"])
+            self.assertTrue(number.isdecimal())
+            if "observation" in row:
+                self.assertTrue(1 < row["observation"]["level"] < row["maxLevel"])
+                self.assertFalse({"hp", "attack", "recovery", "maxHp", "maxAttack", "maxRecovery"} & row.keys())
+        self.assertEqual((cards["2681"]["hp"], cards["2681"]["maxHp"]), (1975, 3397))
+        self.assertNotEqual(cards["2681"]["image"], cards["2681"]["maxImage"])
+        self.assertEqual(audit.reported({"skills": ["甲", "乙 LV1 [+0]", "丙 LV2"]}),
+                         {"skill_1": "甲", "skill_2": "乙LV1", "unlock_1": 0, "skill_3": "丙LV2"})
+
+    def test_no_filenames_or_compatibility_numbers_in_numbered_sources(self):
+        rows = list(audit.evidence(audit.ROOT))
+        printed = {model: no for kind, no, model, _, _ in rows if kind == "报道编号"}
+        self.assertEqual([printed[k] for k in (1, 20, 164, 530, 580, 5004, 5005)], [1, 20, 144, 530, 536, 732, 733])
+        self.assertTrue({373, 557, 789, 790, 805}.isdisjoint(printed))
+        numbers = [n for kind, n, _, _, _ in rows if kind == "报道编号"]
+        self.assertEqual(len(set(numbers)), len(numbers))
+        self.assertEqual(sum(kind == "报道编号" and r["source"] == "20130219_131331"
+                             for kind, _, _, r, _ in rows), 15)
+
+    def test_read_only_audit_includes_archived_and_missing_parameter_rows(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "definitions.sqlite"
+            shutil.copyfile(audit.SEED, path)
+            db = sqlite3.connect(path)
+            with db:
+                db.execute("CREATE TABLE IF NOT EXISTS resource_only_characters(id INTEGER PRIMARY KEY)")
+                db.execute("INSERT INTO resource_only_characters VALUES(3)")
+                db.execute("UPDATE character_parameters SET book_no=77, em_hpmini=120 WHERE id=1")
+                db.execute("DELETE FROM character_parameters WHERE id=2")
+            db.close()
+            before = path.read_bytes()
+            items = list(audit.catalog(path))
+            overview, _ = audit.audit(items, [], {2, 3})
+            self.assertEqual(before, path.read_bytes())
+            by_id = {r["id"]: r for r in overview}
+            self.assertEqual(len(by_id), len(list(audit.catalog(audit.SEED))))
+            self.assertIn("book_no", by_id[1]["issues"])
+            self.assertIn("maxHp<hp", by_id[1]["issues"])
+            self.assertIn("缺立绘文件", by_id[1]["issues"])
+            self.assertIn("缺参数行", by_id[2]["issues"])
+            self.assertEqual(by_id[3]["state"], "归档")
