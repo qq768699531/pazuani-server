@@ -118,6 +118,26 @@ def import_rows(db, data, quests, guides):
                    specials[0][0], key, int(raw)))
         if result.rowcount:
             changed.add(key)
+    # Reviewed sparkle pairs are a naming convention only. Never propagate stats.
+    variants = read("docs/character_variants.json")
+    for raw, row in variants.items():
+        target = int(raw)
+        source = row["source"]
+        key = models.get(target)
+        anchor = models.get(source)
+        if key not in pristine or key in blocked or anchor is None:
+            continue
+        original = current(anchor)
+        if not original or original[0] != row["name"] or current(key) != (f"Character {target}", 0, target):
+            continue
+        name = original[0]
+        if name.endswith(("＋", "+")):
+            name = name[:-1]
+        else:
+            name += "＋"
+        db.execute("UPDATE characters SET name=? WHERE id=?", (name, key))
+        db.execute("UPDATE character_parameters SET em_name=? WHERE id=?", (name, key))
+        changed.add(key)
     skill_slots(db, skills)
     records, indexes = definitions.read_connection(db)
     character_definitions.parse(*records, indexes=indexes)

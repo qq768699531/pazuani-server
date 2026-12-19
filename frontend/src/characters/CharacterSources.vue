@@ -8,9 +8,11 @@ import artwork from "../../../docs/character_artwork.json";
 import matches from "../../../docs/character_post_matches.json";
 import posters from "../../../docs/character_posters.json";
 import posterUrls from "../../../docs/character_poster_urls.json";
+import variants from "../../../docs/character_variants.json";
 import supplement from "../../../docs/character_supplement.json";
 
 const props = defineProps({ number: [Number, String], model: Number, name: String });
+const variant = computed(() => variants[props.model]);
 const reference = computed(() => references[props.model]);
 const forum = id => "https://forum.gamer.com.tw/C.php?bsn=23829&snA=" + id;
 const cards = computed(() => {
@@ -68,8 +70,13 @@ const cards = computed(() => {
 
 <template>
   <div class="vstack gap-3 small">
-    <p v-if="!reference && !cards.length" class="mb-0 text-body-secondary">暂无匹配的网页来源。</p>
+    <p v-if="!reference && !cards.length" class="mb-0 text-body-secondary">{{ variant ? "此名称依据立绘推定，暂无直接网页来源。" : "暂无匹配的网页来源。" }}</p>
     <p v-else class="mb-0 text-body-secondary">以下为网页资料与比对结果。推断项仅供测试兼容，未列出的数值仍待核实。</p>
+    <article v-if="variant" class="rounded bg-body-tertiary p-3">
+      <strong>立绘比对 · {{ /[＋+]$/.test(variant.name) ? "普通版" : "闪光版" }}名称推定</strong>
+      <div>配对模型 {{ variant.source }} · {{ variant.name }}</div>
+      <div class="text-body-secondary">两幅立绘的主体一致，闪光和特效不同。仅按加号规则推定名称，星级和 Cost 仍需独立核实。</div>
+    </article>
     <article v-for="card in cards" :key="card.url + card.row.name" class="rounded bg-body-tertiary p-3">
       <div class="d-flex flex-wrap align-items-center justify-content-between gap-2">
         <a :href="card.url" target="_blank" rel="noopener noreferrer">{{ card.title }} ↗</a>

@@ -361,3 +361,13 @@ it("shows the submitted quest card separately from the design team post", () => 
   expect(panel.text()).toContain("设计组");
   expect(panel.text()).not.toContain("立绘按同组角色和进化形态推定");
 });
+
+it("explains visual name inference without attributing the other form's stats", async () => {
+  const panel = mountAttached(CharacterSources, { props: { number: 0, model: 554 } });
+  expect(panel.text()).toContain("闪光版名称推定");
+  expect(panel.text()).toContain("配对模型 530");
+  expect(panel.text()).not.toContain("Cost 21");
+  await panel.setProps({ model: 3996 });
+  expect(panel.text()).toContain("普通版名称推定");
+  expect(panel.text()).toContain("楠木正行+");
+});

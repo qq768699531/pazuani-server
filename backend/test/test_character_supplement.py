@@ -43,6 +43,17 @@ class GroupTests(unittest.TestCase):
                 self.assertEqual(catalog[7161][1], "識者・シャクシャイン")
                 self.assertEqual(catalog[7106][4], 99)
                 self.assertEqual(catalog[5392][3], 45)
+                variants = groups.read("docs/character_variants.json")
+                self.assertEqual(len(variants), 168)
+                for target, item in variants.items():
+                    source_name = catalog[item["source"]][1]
+                    self.assertEqual(source_name, item["name"])
+                    name = source_name[:-1] if source_name.endswith(("＋", "+")) else source_name + "＋"
+                    self.assertEqual(catalog[int(target)][1], name)
+                self.assertEqual(catalog[554][2:4], (0, 100))
+                self.assertEqual(catalog[3996][1], "楠木正行")
+                self.assertEqual(catalog[5026][1], "Character 5026")
+                self.assertEqual(catalog[827][1], "帰蝶")
                 reward = db.execute("""SELECT p.cost,p.em_hpmax,p.em_atmax,p.em_remax,s.name
                     FROM characters c JOIN character_parameters p ON p.id=c.id
                     JOIN specials s ON s.id=p.special_id WHERE c.collection_no=4625""").fetchone()
