@@ -22,6 +22,13 @@ class CharacterAuditTests(unittest.TestCase):
         _, missing = audit.audit(rows[:1], sources)
         self.assertIn("无对应项", missing[0]["issues"])
 
+    def test_accepted_wiki_name_still_checks_the_cards_stats(self):
+        row = dict(id=116, number=116, model=116, state="公开", name="無幻果心居士", cost=9, defects=[])
+        source = dict(name="幻聖果心居士", nameOptions=["無幻果心居士", "幻聖果心居士"], cost=11)
+        catalog, checks = audit.audit([row], [("FC2 图鉴", 116, 116, source, [])])
+        self.assertNotIn("name", catalog[0]["gaps"].split())
+        self.assertEqual(checks[0]["issues"], "cost=9→11")
+
     def test_reports_conflicts_and_only_compares_same_character(self):
         row = dict(id=7, number=4626, model=99, state="公开", name="甲", cost=24, defects=[])
         sources = [("探索表", 4626, None, {"name": "甲", "cost": 22}, []),

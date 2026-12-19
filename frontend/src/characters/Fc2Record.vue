@@ -2,6 +2,7 @@
 import { computed } from "vue";
 
 const props = defineProps({ row: { type: Object, required: true }, model: Number, name: String });
+const selectedName = computed(() => props.row.nameOptions?.includes(props.name) ? props.name : props.row.name);
 const source = page => "https://puzani.wiki.fc2.com/wiki/" + encodeURIComponent(page);
 const association = { pair: "普通与闪光版配对推定", panel: "图鉴与立绘或海报交叉核对", series: "依同组进化和立绘推定" };
 const kind = { card: "详情卡", list: "汇总表", rating: "评价页" };
@@ -22,7 +23,7 @@ const materials = computed(() => {
 <template>
   <article class="border-top py-2">
     <div class="d-flex flex-wrap justify-content-between gap-1">
-      <strong>FC2 Wiki · No.{{ row.number }} {{ row.name }}</strong>
+      <strong>FC2 Wiki · No.{{ row.number }} {{ selectedName }}</strong>
       <span class="text-body-secondary">{{ row.attribute }}{{ row.stars ? " " + row.stars + " 星" : "" }}
         <span v-if="row.starsInferred">（星级推定）</span>
         <template v-if="row.cost"> · Cost {{ row.cost }}</template>
@@ -31,7 +32,7 @@ const materials = computed(() => {
     </div>
     <div v-if="row.nameOptions">
       候选名称 · {{ row.nameOptions.join(" / ") }}
-      <span class="text-body-secondary">{{ row.nameOptions.includes(name) ? "（当前已选）" : "（由你定名）" }}</span>
+      <span class="text-body-secondary">（可在基础信息中改名）</span>
     </div>
     <div v-if="row.alias">其他表记 · {{ row.alias }}</div>
     <div v-if="row.ambiguous" class="text-warning-emphasis">同号异名或版本冲突，仅供核对。</div>
@@ -42,7 +43,7 @@ const materials = computed(() => {
     </div>
     <div v-else class="text-body-secondary">按图鉴编号写入，模型待核。</div>
     <div v-if="row.modelNote" class="text-body-secondary">{{ row.modelNote }}</div>
-    <div v-if="name && row.name && name !== row.name" class="text-warning-emphasis">资料名称与当前武将不同，请核对形态。</div>
+    <div v-if="name && selectedName && name !== selectedName" class="text-warning-emphasis">资料名称与当前武将不同，请核对形态。</div>
     <div v-if="row.hp || row.attack || row.recovery">初始 HP {{ row.hp ?? "—" }} · 攻击 {{ row.attack ?? "—" }} · 回复 {{ row.recovery ?? "—" }}</div>
     <div v-if="row.maxHp || row.maxAttack || row.maxRecovery">满级 HP {{ row.maxHp ?? "—" }} · 攻击 {{ row.maxAttack ?? "—" }} · 回复 {{ row.maxRecovery ?? "—" }}</div>
     <div v-if="row.special">必杀 · {{ row.special }}</div>

@@ -508,6 +508,11 @@ it("uses FC2 book numbers independently of artwork and keeps ambiguous evidence 
   expect(panel.text()).toContain("追撃の達人LV3");
   expect(decodeURIComponent(panel.get('a[href*="puzani.wiki.fc2.com"]').attributes("href")))
     .toContain("/wiki/武将No.121～180");
+  await panel.setProps({ number: 115, model: 115, name: "白上忍" });
+  expect(panel.text()).toContain("进化后 · 幻聖果心居士");
+  await panel.setProps({ number: 116, model: 116, name: "無幻果心居士" });
+  expect(panel.text()).toContain("FC2 Wiki · No.116 無幻果心居士");
+  expect(panel.text()).not.toContain("资料名称与当前武将不同");
   await panel.setProps({ number: 145, model: 165, name: "第六天魔王・織田信長" });
   expect(panel.text()).toContain("地獄の劫火LV1 [+10]");
   expect(panel.text()).toContain("地獄の却火LV1");
@@ -526,17 +531,18 @@ it("uses FC2 book numbers independently of artwork and keeps ambiguous evidence 
   expect(panel.text()).not.toContain("4007");
 });
 
-it("leaves the name undecided until the editor selects a spelling for that model and book number", async () => {
+it("shows the selected Wiki name and lets the editor switch to the other spelling", async () => {
   const admin = createAdmin();
-  admin.request = vi.fn(async () => ({ ...tabbedState(), id: 116, collection_no: 116, model_id: 116, name: "Character 116" }));
+  admin.request = vi.fn(async () => ({ ...tabbedState(), id: 116, collection_no: 116, model_id: 116, name: "幻聖果心居士" }));
   admin.queue.stage = vi.fn();
   const panel = mountAttached(CharacterEditor, { props: { id: 116 }, global: { provide: { admin } } });
   await flushPromises();
   const choices = panel.get('[aria-label="图鉴候选名称"]').findAll("button");
   expect(choices.map(option => option.text())).toEqual(["無幻果心居士", "幻聖果心居士"]);
   expect(admin.queue.stage).not.toHaveBeenCalled();
-  await choices[1].trigger("click");
   expect(panel.get('input[maxlength="100"]').element.value).toBe("幻聖果心居士");
+  await choices[0].trigger("click");
+  expect(panel.get('input[maxlength="100"]').element.value).toBe("無幻果心居士");
   expect(admin.queue.stage).toHaveBeenCalledTimes(1);
 });
 
@@ -547,7 +553,7 @@ it("searches FC2 materials and exact padded book numbers without rendering all r
   expect(panel.findAll("article")).toHaveLength(30);
   for (const name of ["幻聖果心居士", "無幻果心居士"]) {
     await panel.get("input").setValue(name);
-    expect(panel.text()).toContain("No.116");
+    expect(panel.text()).toContain("No.116 幻聖果心居士");
     expect(panel.text()).toContain("候选名称");
   }
   await panel.get("input").setValue("織田氏家紋");

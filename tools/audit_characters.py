@@ -235,16 +235,15 @@ def audit(items, sources, assets=None):
                     issues.append("配对来源已变")
             if kind == "同名笔记":
                 issues.append("形态待核")
-            elif row.get("name") and normalized(row["name"]) != normalized(actual["name"]):
+            elif (row.get("name") and actual["name"] not in row.get("nameOptions", ())
+                  and normalized(row["name"]) != normalized(actual["name"])):
                 issues.append("名称占位" if placeholder(actual) else "名称不同")
             elif kind == "详情截图" and not row.get("name"):
                 issues.append("截图名称待核")
                 if placeholder(actual):
                     issues.append("名称占位")
-            elif row.get("name") or row.get("nameOptions"):
+            elif row.get("name"):
                 expected = reported(row)
-                if row.get("nameOptions"):
-                    expected.pop("name", None)
                 if model is None or model == actual["model"] or kind in NUMBERED:
                     fields[key].update(expected)
                 for field, value in expected.items():

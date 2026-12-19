@@ -40,6 +40,9 @@ class Fc2Tests(unittest.TestCase):
         self.assertEqual(len(reviewed), 1013)
         self.assertTrue(all(r["pages"] and not any(".png" in s or ".jpg" in s for s in r["pages"])
                             for r in rows))
+        for invalid in ("", "別人"):
+            with self.assertRaises(ValueError):
+                restore_fc2.reviewed([dict(reviewed[116], name=invalid)])
         self.assertEqual(reviewed[141]["number"], 121)
         self.assertEqual(reviewed[164]["number"], 144)
         self.assertEqual(reviewed[164]["materials"].count("魔の神酒"), 2)
@@ -142,8 +145,8 @@ class Fc2Tests(unittest.TestCase):
             if row.get("ambiguous"):
                 continue
             card = catalog[row["number"]]
-            if row["name"]:
-                self.assertEqual(card["name"], row["name"])
+            self.assertTrue(row["name"].strip(), row["number"])
+            self.assertEqual(card["name"], row["name"])
             if "model" in row:
                 self.assertEqual(card["model_id"], row["model"])
             else:
@@ -164,19 +167,26 @@ class Fc2Tests(unittest.TestCase):
                 total += bool(i)
         self.assertEqual((ordinary, total, unbound), (886, 834, 10))
 
-    def test_name_choice_is_manual_and_reimport_does_not_clear_it(self):
+    def test_wiki_names_replace_placeholders_and_reimport_keeps_the_editors_choice(self):
         rows = json.loads(restore_fc2.FC2.read_text(encoding="utf-8"))
         options = {r["number"]: r["nameOptions"] for r in rows if r.get("nameOptions")}
         self.assertEqual(options[116], ["無幻果心居士", "幻聖果心居士"])
         self.assertEqual(set(options), {116, 576, 594, 654, 678, 682, 897, 1095, 1458, 1615, 1623, 1795, 1796})
         restore_fc2.restore(self.db, commit=True)
         with closing(sqlite3.connect(self.db)) as db, db:
-            self.assertEqual(db.execute("SELECT name FROM characters WHERE collection_no=116").fetchone()[0],
-                             "Character 116")
-            db.execute("UPDATE characters SET name='幻聖果心居士' WHERE collection_no=116")
-            db.execute("UPDATE character_parameters SET em_name='幻聖果心居士' WHERE book_no=116")
+            names = {no: (name, param) for no, name, param in db.execute("""
+                SELECT c.collection_no,c.name,p.em_name FROM characters c
+                JOIN character_parameters p ON p.id=c.id AND p.book_no=c.collection_no
+            """)}
+            for number, choices in options.items():
+                expected = "幻聖果心居士" if number == 116 else choices[0]
+                self.assertEqual(names[number], (expected, expected), number)
+            db.execute("UPDATE characters SET name='無幻果心居士' WHERE collection_no=116")
+            db.execute("UPDATE character_parameters SET em_name='無幻果心居士' WHERE book_no=116")
         self.assertEqual(restore_fc2.restore(self.db, commit=True), [])
-        self.assertEqual(character_definitions.load(self.db)[116]["name"], "幻聖果心居士")
+        catalog = character_definitions.load(self.db)
+        self.assertEqual(catalog[116]["name"], "無幻果心居士")
+        self.assertEqual(character_evolution.routes(catalog)[115], 116)
 
     def test_growth_estimates_are_reproducible_and_never_override_reports(self):
         rows = json.loads(restore_fc2.FC2.read_text(encoding="utf-8"))
@@ -240,7 +250,11 @@ class Fc2Tests(unittest.TestCase):
         fixtures.insert_wallet(paths, "new", 100000, 0)
         catalog = character_definitions.load(paths)
         routes = character_evolution.routes(catalog)
-        self.assertEqual(len(routes), 223)
+        self.assertEqual(len(routes), 229)
+        books = {catalog[k]["collection_no"]: catalog[v]["collection_no"] for k, v in routes.items()}
+        for source, target in ((115, 116), (423, 897), (574, 575), (575, 576), (594, 595), (677, 678), (681, 682)):
+            self.assertEqual(books[source], target)
+        self.assertNotIn(115, character_evolution.routes({**catalog, 116: dict(catalog[116], name="別人")}))
         self.assertEqual([routes[k] for k in (1, 2, 3)], [2, 3, 4])
         self.assertNotIn(4, routes)
         self.assertNotIn(3, character_evolution.routes({**catalog, 4: dict(catalog[4], model_id=42)}))

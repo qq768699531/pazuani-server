@@ -2,6 +2,7 @@
 
 from collections import Counter
 from functools import cache
+from itertools import product
 import json
 from pathlib import Path
 
@@ -9,18 +10,27 @@ from pathlib import Path
 @cache
 def _pairs():
     rows = json.loads(Path(__file__).with_name("fc2.json").read_text(encoding="utf-8"))
-    names = Counter(label for r in rows for label in (r["name"], r.get("alias")) if label)
-    known = {label: r for r in rows if not r.get("ambiguous") and "model" in r and "stars" in r
-             for label in (r["name"], r.get("alias")) if label and names[label] == 1}
 
-    def identity(row):
-        return row["number"], row["model"], row["name"], row["stars"]
+    # A spelling may also be the name of a different star level (No.575/576).
+    def labels(row):
+        names = {row["name"], row.get("alias"), *row.get("nameOptions", ())}
+        return [(name, row.get("stars")) for name in names if name]
 
-    pairs = {}
-    for row in known.values():
-        target = known.get(row.get("next"))
-        if target and known.get(target.get("previous")) is row and target["stars"] == row["stars"] + 1:
-            pairs[identity(row)] = identity(target)
+    counts = Counter(label for row in rows for label in labels(row))
+    known = {label: row for row in rows if not row.get("ambiguous") and "model" in row and "stars" in row
+             for label in labels(row) if counts[label] == 1}
+
+    def identities(row):
+        return [(row["number"], row["model"], name, row["stars"])
+                for name in row.get("nameOptions", [row["name"]])]
+
+    pairs = set()
+    for row in rows:
+        if not row.get("next") or "stars" not in row:
+            continue
+        target = known.get((row.get("next"), row["stars"] + 1))
+        if target and known.get((target.get("previous"), row["stars"])) is row:
+            pairs.update(product(identities(row), identities(target)))
     return pairs
 
 
@@ -28,7 +38,7 @@ def routes(catalog):
     """Resolve IDs in the active server catalog. Never assume an ID from a book number."""
     ids = {(row["collection_no"], row["model_id"], row["name"], row["star_level"]): key
            for key, row in (catalog or {}).items() if key > 0 and not row.get("resource_only")}
-    return {ids[a]: ids[b] for a, b in _pairs().items() if a in ids and b in ids}
+    return {ids[a]: ids[b] for a, b in _pairs() if a in ids and b in ids}
 
 
 def awakening(source, target, level, rules):

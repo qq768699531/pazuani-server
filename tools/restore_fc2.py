@@ -33,7 +33,8 @@ def reviewed(rows):
         model, number = row["model"], row["number"]
         if (type(model) is not int or model <= 0 or model in result or type(number) is not int
                 or number <= 0 or numbers[number] != 1 or row.get("ambiguous")
-                or not (row["name"].strip() or row.get("nameOptions"))):
+                or not row["name"].strip()
+                or "nameOptions" in row and row["name"] not in row["nameOptions"]):
             raise ValueError(f"unresolved FC2 identity: {number}")
         if ("stars" in row and (type(row["stars"]) is not int or row["stars"] not in range(1, 8))
                 or "attribute" in row and row["attribute"] not in puzzle_rules.ATTRIBUTES
@@ -134,9 +135,9 @@ def supplement(db, key, row, ids, specials, previous=None):
     # A model moved away from another identified card must not inherit its
     # name, stats or ability. Clear only values attributable to that card.
     changes = {}
-    if previous and previous["name"] and old["em_name"] == previous["name"]:
+    if previous and old["em_name"] in previous.get("nameOptions", [previous["name"]]):
         fields = {col: previous[k] for k, col in STATS.items() if k in previous}
-        fields["em_name"] = previous["name"]
+        fields["em_name"] = old["em_name"]
         if "special" in previous:
             fields["special_id"] = specials[previous["special"]]
         for source in [previous, *previous.get("skillReports", [])]:
@@ -147,8 +148,9 @@ def supplement(db, key, row, ids, specials, previous=None):
         for field, value in fields.items():
             if old[field] == value:
                 changes[field] = seed[field]
-    # Multiple spellings for the same card are left to the editor.
-    if row["name"]:
+    # Use the Wiki default for unedited cards, keeping the editor's choice on reimport.
+    current = changes.get("em_name", old["em_name"]).strip()
+    if not row.get("nameOptions") or not current or re.fullmatch(r"Character [0-9]+", current):
         changes["em_name"] = row["name"]
     if "stars" in row:
         changes["star_id"] = 0 if row["stars"] == 1 else row["stars"]
