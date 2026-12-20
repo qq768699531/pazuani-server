@@ -30,7 +30,7 @@
 
 - 版本检查路径为 `GET /~app03/v63000/request_app_version.php`，正文声明整数 `app_version`。传输使用 UTF-8、RC4、Base64 和 HMAC-SHA1；携带数据的请求使用 `data` 表单字段，签名开启时还携带 `signature`，解密响应按签名、响应头、响应正文分行。完整认证和服务行为仍未知。
 - 对原版客户端调用链的分析显示，Mobage SDK 的 `PlatformListener.onLoginComplete(userId)` 经 UnityProxy 和 Unity 委托原样传入 `NetworkManager.onLoginComplete`；其 `user_id` 不等同于设备 ID 或自建账号 ID。历史修改 APK 曾固定返回 `"1"`，当前安装包是否如此尚未确认。SDK 与原服务如何创建、持久化该 ID 仍未知。
-- 创建存档的 `character_id` 是教程选择编号，不是角色 ID；红、黄、绿按钮分别为 0、2、1。实际角色身份、模型、排序号和剧情映射尚未找到，不能从资源编号猜测。
+- 创建存档的 `character_id` 是教程选择编号，不是角色 ID；红、黄、绿按钮分别为 0、2、1。按钮编号与武将的对应采用下文的测试兼容配置。
 - 教程重播响应声明 `stockCharaList` 和整数列表 `firstTeamList`；客户端静态逻辑识别角色编号 `-1` 的空槽，并在教程分支加入支援槽。当前单角色编队、波次、棋盘、背景与敌人安排是自建测试数据，尚未完成 APK 验收。
 - 客户端声明了主页和战斗等路径，以及 `pp`、`bgno` 等字段，但不足以确定完整请求、认证和响应行为。`request_update_mobaname.php` 只携带会话、用户和设备标识，没有名称；原服务如何取得昵称未知。
 - 客户端请求 `GET /~app03/AssetBundles/v63000/Android/Message/MessageTimeStamp.txt?datetime=...` 。服务端优先从 `runtime\resource\Message\MessageTimeStamp.txt` 原字节发布该精确静态路径，已配置资源目录且加载时缺少文件则返回五行 `0`。v63000 的 `MessageManager.SetTimeStampList`（0x541370）按 LF 拆分，`RequestDownLoad`跳过 SYSTEM，读取索引 1 至 4，缺项使用 0。未配置资源目录或登记后文件被删除仍返回 404。
@@ -42,7 +42,7 @@
 
 服务入口可通过显式参数指定定义数据库。角色、技能、规则、教程映射和剧情赠礼定义保存在定义库，玩家状态保存在单独的用户库；数据结构和校验分别以 [角色定义](../backend/account/character_definitions.py)、[教程映射](../backend/account/tutorial_catalog.py) 和 [剧情赠礼](../backend/account/story_gifts.py) 为准；已领取的赠礼配置不得更改。
 
-首次启动使用仓库附带的定义模板初始化 `runtime\definitions.sqlite`，并独立创建 `runtime\users.sqlite`；已存在的数据库不会被模板覆盖。旧 v3 库不自动拆分、迁移或删除，部署须另行规划并保护原有玩家数据与后台编辑。角色以资源 ID 作为本地角色及模型 ID；角色、排序、技能及属性不代表已还原原版。教程暂定红色选择 0→角色 1、绿色选择 1→角色 2、黄色选择 2→角色 3，创建存档只授予所选角色。这是用户授权的自建映射，不是原版映射；缺少所引用角色时拒绝加载，不自动改选。
+首次启动使用仓库附带的定义模板初始化 `runtime\definitions.sqlite`，并独立创建 `runtime\users.sqlite`；已存在的数据库不会被模板覆盖。旧 v3 库不自动拆分、迁移或删除，部署须另行规划并保护原有玩家数据与后台编辑。角色以资源 ID 作为本地角色及模型 ID；角色、排序、技能及属性不代表已还原原版。教程建档和重播共用测试兼容映射。选择 0、1、2 分别对应慶次郎（图鉴 1）、弁丸（图鉴 5）、五右衛門（图鉴 9）。模板中对应武将 ID 分别为 1、5、9，建档只授予所选武将；缺少所引用角色时拒绝加载，不自动改选。
 
 默认配置为三个选择定义 `(adv_part_id=1, area_id=-1)`，四事件为 TOP/START→1、END/HOME→2。这是用户明确授权的自建规则，允许重复播放，不是还原的原服映射。原客户端静态调用确认初始教程使用此请求键及 START/END；已解事件 1 引用 Tutorial001（战前），事件 2 引用 Tutorial002（战后），调试事件 900001 不参与映射。客户端没有通用的零或负事件 ID 跳过机制，不能用这些值代替未知事件。
 

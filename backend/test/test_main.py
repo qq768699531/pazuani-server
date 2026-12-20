@@ -37,7 +37,7 @@ import wire_protocol
 
 class MainServerTests(unittest.TestCase):
     def setUp(self):
-        self.characters = {identifier: {"param": {}, "model_id": identifier} for identifier in (1, 2, 3)}
+        self.characters = {identifier: {"param": {}, "model_id": identifier} for identifier in (1, 5, 9)}
         patcher = mock.patch.object(logging.getLogger(), "addHandler")
         patcher.start()
         self.addCleanup(patcher.stop)
@@ -271,7 +271,8 @@ class MainServerTests(unittest.TestCase):
 
             def exercise(server):
                 self.assertEqual(len(server.character_catalog), 7547)
-                for selection, character_id in enumerate((1, 2, 3)):
+                starter_ids = (1, 5, 9)
+                for selection, character_id in enumerate(starter_ids):
                     payload = {"user_id": f"00{selection}", "session_id": "test",
                                "device_id": "test", "character_id": selection, "inviteCode": ""}
                     invalid = self.signed_request(server, service.SAVE_CREATE_PATH, payload, True)
@@ -292,6 +293,17 @@ class MainServerTests(unittest.TestCase):
                     self.assertEqual([row["char_id"] for row in stock], [character_id])
                     expected_param = dict(server.character_catalog[character_id]["param"], em_grace_max=0)
                     self.assertEqual(stock[0]["param"], expected_param)
+                    self.assertEqual(server.character_catalog[character_id]["collection_no"],
+                                     (1, 5, 9)[selection])
+                    preview = self.signed_request(server, service.TUTORIAL_CHARACTER_PATH, {
+                        **payload, "select_chara_no": selection})
+                    preview.respond.assert_not_called()
+                    encoded = preview.original_response.call_args.args[0]
+                    decoded = wire_protocol.transform(base64.b64decode(encoded),
+                                                      server.original_config[0]).decode()
+                    team = json.loads(decoded.split("\n", 2)[2])
+                    self.assertEqual(team["firstTeamList"], [character_id])
+                    self.assertEqual([row["char_id"] for row in team["stockCharaList"]], [character_id])
                     if selection == 0:
                         query = {**payload, "session_id": "private-session",
                                  "device_id": "private-device", "chara_id_list": "[3,1,2,3]"}
@@ -421,7 +433,7 @@ class MainServerTests(unittest.TestCase):
                     replay = service.tutorial_replay(
                         {**payload, "select_chara_no": (selection + 1) % 3},
                         server.character_catalog, server.tutorial_definitions)
-                    self.assertEqual(replay["firstTeamList"], [((selection + 1) % 3) + 1])
+                    self.assertEqual(replay["firstTeamList"], [starter_ids[(selection + 1) % 3]])
                     self.assertEqual(database.player.tutorial_character(server.db, payload["user_id"]), character_id)
                     conflict = self.signed_request(
                         server, service.SAVE_CREATE_PATH, {**payload, "character_id": (selection + 1) % 3})
@@ -566,7 +578,7 @@ class MainServerTests(unittest.TestCase):
                 self.assertEqual(sum(not request.respond.called for request in requests), 1)
                 chosen = database.player.starter_selection(server.db, "concurrent")
                 self.assertIn(chosen, (0, 1))
-                self.assertEqual(database.player.tutorial_character(server.db, "concurrent"), chosen + 1)
+                self.assertEqual(database.player.tutorial_character(server.db, "concurrent"), starter_ids[chosen])
                 for selection in (True, -1, 3):
                     rejected = self.signed_request(server, service.SAVE_CREATE_PATH, {
                         "user_id": "invalid", "character_id": selection, "inviteCode": ""})
