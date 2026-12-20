@@ -47,7 +47,7 @@ def _start(tx, user, action, mode, data, catalog, char):
     pending = tx.snapshot(user, "event")
     if pending and not pending["settled"]:
         if action == pending["action"]:
-            return pending["response"]
+            return battles.snapshot_response(pending, "battleSeq" if mode == "awake" else "m_battle_sequence")
         abandon(tx, user, pending)
     if tx.training_state(user)[0]:
         raise LookupError("finish training")

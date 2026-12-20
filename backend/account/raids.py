@@ -78,7 +78,7 @@ def _start(tx, user, owner, boss, raid, data, catalog):
     if active and active["uid"] == uid:
         if (cost, helper) != (active["cost"], active["helper"]):
             raise RaidError(400)
-        return active["response"]
+        return battles.snapshot_response(active, "seq")
     if active:
         previous = tx.snapshot(active["owner"], "raid")
         if (previous and previous["boss"]["uniqueID"] == active["uid"] and previous["boss"]["hp"]

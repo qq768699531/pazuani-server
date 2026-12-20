@@ -13,6 +13,7 @@ from urllib.parse import urlencode
 import account_handler
 import character_definitions
 import character_inventory
+import database.activities
 import database.player
 import gacha
 import missions
@@ -377,6 +378,7 @@ class SimulationTests(unittest.TestCase):
         before = wallet.balance(self.db, "1")["money"]
         self.post("request_useStamina", **start, use_stamina=1)
         seq = self.post("request_battleSeq", **start, help_user_id=0)
+        self.assertIsNone(seq["puzzle_mission"])
         self.assertTrue(self.post("request_battle_return_check", return_key=seq["return_key"])["battle"])
         self.assertEqual(seq, self.post("request_battleSeq", **start, help_user_id=0))
         clear = json.dumps({"area_id": 1, "money": 999999})
@@ -810,6 +812,29 @@ class SimulationTests(unittest.TestCase):
         skill.update(em_cnattypeid=0)
         self.post("request_awake_event_special_reward")
         self.assertEqual(wallet.balance(self.db, "1")["money"], before + 75)
+
+    def test_battle_mission_projection_on_retry(self):
+        import tutorial_fixture
+
+        self.assertIsNone(tutorial_fixture.build_tutorial_battle(41)["battleSeq"]["puzzle_mission"])
+        database.player.mark_tutorial_complete(self.db, "1")
+        boss = self.post("request_bigboss_list")["bossList"][0]
+        raid = dict(uid=boss["uniqueID"], finder_id=boss["finderID"], lv=boss["lv"], use_bp=1)
+        for action, args, slot, field in (
+            ("request_bigboss_battleSeq", raid, "raid_run", "seq"),
+            ("request_awake_event_special_start", {"area_id": 1}, "event", "battleSeq"),
+            ("request_quest_event_start", {}, "event", "m_battle_sequence"),
+        ):
+            with self.subTest(action=action):
+                response = self.post(action, **args)
+                self.assertIsNone(response[field]["puzzle_mission"])
+                with database.activities.transaction(self.db) as tx:
+                    run = tx.snapshot("1", slot)
+                    run["response"][field]["puzzle_mission"] = []
+                    tx.store("1", slot, run)
+                self.assertEqual(self.post(action, **args), response)
+                with database.activities.transaction(self.db) as tx:
+                    self.assertEqual(tx.snapshot("1", slot), run)
 
     def test_raid_lifecycle(self):
         database.player.mark_tutorial_complete(self.db, "1")

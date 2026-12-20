@@ -14,6 +14,18 @@ import wallet
 RATES = {1: 1.0, 2: 2.5, 3: 4.0}
 
 
+def snapshot_response(run, field):
+    """Project the saved sequence without changing the pending run or charging again."""
+    response = run["response"]
+    sequence = response[field]
+    missions = sequence["puzzle_mission"]
+    # CPuzzleMission.writeInit reads indices 0..29 for any non-null list.
+    # GameDirector.update_puzzle_mission also indexes it during PlayerAttackCalc.
+    if missions is None or len(missions) == 30:
+        return response
+    return {**response, field: {**sequence, "puzzle_mission": None}}
+
+
 def enemy(tx, user, mode, round_no, catalog):
     """Reuse previews and unfinished encounters. Rotate on victory or raid expiry."""
     slot = "enemy." + mode

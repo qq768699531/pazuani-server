@@ -1,0 +1,52 @@
+import unittest
+from unittest import mock
+
+import character_definitions
+import character_inventory
+import database.activities
+import database.player
+import numeric_rules
+import player_progress
+from . import test_simulated_routes
+
+
+class BattleCompositionTests(unittest.TestCase):
+    setUp = test_simulated_routes.SimulationTests.setUp
+    post = test_simulated_routes.SimulationTests.post
+
+    def test_active_slots_levels_and_optional_helper(self):
+        unit = character_definitions.stock_character(self.catalog, 89, 7, db=self.db)
+        character_inventory.grant(self.db, "1", unit)
+        character_inventory.save_formation(self.db, "1", 2, [
+            {"tblId": 2, "slotList": [{"id": 89, "sn": 7}, None, {"id": 41, "sn": 0}]}])
+        rules = numeric_rules.load_commander_progression(self.db)
+        curve = player_progress.CommanderExperienceCurve(**rules["experience_formula"])
+        with database.activities.transaction(self.db) as tx:
+            tx.save_commander_experience("1", curve.threshold(4))
+            tx.save_commander_experience("2", curve.threshold(8))
+        fields = dict(help=2, discovery=41, big_boss=False)
+        tutorial = self.post("request_battle_compo", **fields)
+        self.assertEqual(tutorial["user_level"], 4)
+        self.assertEqual(tutorial["help_user_level"], 0)
+        slots = tutorial["equip_array"]
+        self.assertEqual([unit["char_id"] for unit in slots], [89, -1, 41, -1, -1])
+        self.assertEqual(slots[0]["serial_no"], 7)
+        database.player.mark_tutorial_complete(self.db, "1")
+        self.post("request_battle_compo", **fields, http=409)
+        self.post("request_request_friend", tgt_id=2)
+        self.post("request_approval_friend", "2", tgt_id=1)
+        for boss in (False, True):
+            fields["big_boss"] = boss
+            solo = self.post("request_battle_compo", **dict(fields, help=0))
+            self.assertEqual(solo, tutorial)
+            data = self.post("request_battle_compo", **fields)
+            self.assertEqual(data["equip_array"][:5], slots)
+            self.assertEqual(data["equip_array"][5]["char_id"], 73)
+            self.assertEqual(data["help_user_level"], 8)
+
+    def test_requires_real_formation_and_definitions(self):
+        fields = dict(help=0, discovery=0, big_boss=False)
+        with mock.patch.object(character_inventory, "equip_data", return_value=None):
+            self.post("request_battle_compo", **fields, http=409)
+        self.catalog = None
+        self.post("request_battle_compo", **fields, http=503)

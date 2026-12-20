@@ -14,15 +14,6 @@ def build_tutorial_equip(character_id):
     ]}}
 
 
-def build_tutorial_composition(character_id):
-    character = build_tutorial_battle(character_id)["friendChara"]
-    return {
-        "equip_array": [character] + [{"char_id": -1} for _ in range(4)],
-        "user_level": 1,
-        "help_user_level": 1,
-    }
-
-
 def build_tutorial_level_data():
     # Original client protocol keys for the local star level-up table.
     return {
@@ -123,7 +114,9 @@ def build_tutorial_battle(character_id):
             "boss_get_info": {"get_flag": False, "lv": 1, "boss_gacha_free": False},
             "atk_rate": 1.0,
             "return_key": "tutorial",
-            "puzzle_mission": [],
+            # No puzzle missions. v63000 still indexes a non-null list during
+            # battle saves and special attacks, even when the list is empty.
+            "puzzle_mission": None,
             "medal_boost_rate": 1.0,
         },
         "areaParam": {

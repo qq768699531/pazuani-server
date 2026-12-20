@@ -15,24 +15,38 @@ import friends
 import gacha
 import story_gifts
 import tutorial_catalog
-import tutorial_fixture
 import service
 from signed_result import RESPONDED, UNHANDLED
 
 
-def _add_helper(self, payload, data):
-    with database.activities.transaction(self.server.db) as tx:
+def _battle_composition(db, user, helper_id, catalog):
+    # Use the same active table and instance projection as request_equip_data.
+    with database.activities.transaction(db) as tx:
         rules = numeric_rules.load_commander_progression(tx.definition_connection())
-        data["user_level"] = commander_state.position(tx, payload["user_id"], rules).level
-        helper_id = payload["help"]
-        if helper_id <= 0:
-            return
-        helper = tx.account(helper_id)
-        if friends.is_helper(tx, payload["user_id"], helper):
-            data["help_user_level"] = commander_state.position(tx, helper, rules).level
-            party = friends._party(self.server.db, helper, self.server.character_catalog)
-            if party:
-                data["equip_array"].append(party[0])
+        level = commander_state.position(tx, user, rules).level
+        equipment = character_inventory.equip_data(db, user, catalog)
+        if equipment is None:
+            raise LookupError("missing player formation")
+        equip = equipment["equipData"]
+        slots = next((table["charaList"] for table in equip["tbl_list"]
+                      if table["tbl_id"] == equip["equip_tbl_id"]), None)
+        if (not slots or len(slots) != character_inventory.FORMATION_SLOTS
+                or all(unit["char_id"] == -1 for unit in slots)):
+            raise LookupError("invalid active formation")
+
+        # v63000 adds tutorial support itself. Zero for an absent helper is a
+        # test compatibility value. Both regular and boss battles use help.
+        helper_level = 0
+        if helper_id > 0 and not tx.tutorial_pending(user):
+            helper = tx.account(helper_id)
+            if not friends.is_helper(tx, user, helper):
+                raise LookupError("helper unavailable")
+            party = friends._party(db, helper, catalog)
+            if not party:
+                raise LookupError("helper formation empty")
+            helper_level = commander_state.position(tx, helper, rules).level
+            slots = [*slots, party[0]]
+        return {"equip_array": slots, "user_level": level, "help_user_level": helper_level}
 
 
 def dispatch(self, payload):
@@ -46,45 +60,26 @@ def dispatch(self, payload):
         data = service.tutorial_replay(payload, self.server.character_catalog,
                                       getattr(self.server, "tutorial_definitions", None), db=self.server.db)
     elif self.path == service.BATTLE_COMPO_PATH:
-        character_id = service.supported_character(self.server.db, payload)
-        if character_id is None:
-            self.error_reason = "pending_tutorial_character_missing"
-            self.respond(409, {"error": "tutorial state unavailable"})
+        user = service.parse_user_id(payload)
+        if database.player.supported_character(self.server.db, user) is None:
+            self.error_reason = "save_missing_or_tutorial_state_unsupported"
+            self.respond(409, {"error": "save unavailable"})
             return RESPONDED
         if (any(type(payload.get(key)) is not int
                 or not -(2 ** 31) <= payload[key] < 2 ** 31
                 for key in ("help", "discovery"))
                 or type(payload.get("big_boss")) is not bool):
             raise ValueError("help and discovery must be 32-bit integers; big_boss must be boolean")
-        logging.warning("Battle composition uses local test rules")
-        data = tutorial_fixture.build_tutorial_composition(character_id)
-        if self.server.character_inventory_enabled:
-            if not self.prepare_starter_inventory(payload["user_id"], character_id):
-                return RESPONDED
-            try:
-                equipment = character_inventory.equip_data(
-                    self.server.db, payload["user_id"], self.server.character_catalog)
-            except character_inventory.FormationUnavailable:
-                self.respond(409, {"error": "formation not initialized"})
-                return RESPONDED
-            except LookupError:
-                self.respond(409, {"error": "formation not initialized"})
-                return RESPONDED
-            if equipment is None:
-                self.error_reason = "equip_data_returned_none"
-                self.respond(409, {"error": "save unavailable"})
-                return RESPONDED
-            equip = equipment["equipData"]
-            selected = next((table["charaList"] for table in equip["tbl_list"]
-                             if table["tbl_id"] == equip["equip_tbl_id"]), None)
-            if (not selected or len(selected) > 5
-                    or all(character["char_id"] == -1 for character in selected)):
-                self.error_reason = "selected_formation_empty_missing_or_over_five_slots"
-                self.respond(409, {"error": "tutorial formation unavailable"})
-                return RESPONDED
-            data["equip_array"] = selected + [{"char_id": -1} for _ in range(5 - len(selected))]
-            if database.player.is_tutorial_complete(self.server.db, payload["user_id"]):
-                _add_helper(self, payload, data)
+        if not self.server.character_inventory_enabled or not self.server.character_catalog:
+            self.respond(503, {"error": "battle character data unavailable"})
+            return RESPONDED
+        try:
+            data = _battle_composition(self.server.db, user, payload["help"],
+                                       self.server.character_catalog)
+        except LookupError:
+            self.error_reason = "battle_composition_unavailable"
+            self.respond(409, {"error": "battle composition unavailable"})
+            return RESPONDED
     elif self.path == service.MISSION_BATTLE_PATH:
         if not service.record_tutorial_mission_battle(self.server.db, payload):
             self.error_reason = "pending_tutorial_missing_or_mission_result_conflict"

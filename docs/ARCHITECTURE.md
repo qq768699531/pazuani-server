@@ -31,6 +31,8 @@
 - 版本检查路径为 `GET /~app03/v63000/request_app_version.php`，正文声明整数 `app_version`。传输使用 UTF-8、RC4、Base64 和 HMAC-SHA1；携带数据的请求使用 `data` 表单字段，签名开启时还携带 `signature`，解密响应按签名、响应头、响应正文分行。完整认证和服务行为仍未知。
 - 对原版客户端调用链的分析显示，Mobage SDK 的 `PlatformListener.onLoginComplete(userId)` 经 UnityProxy 和 Unity 委托原样传入 `NetworkManager.onLoginComplete`；其 `user_id` 不等同于设备 ID 或自建账号 ID。历史修改 APK 曾固定返回 `"1"`，当前安装包是否如此尚未确认。SDK 与原服务如何创建、持久化该 ID 仍未知。
 - 创建存档的 `character_id` 是教程选择编号，不是角色 ID；红、黄、绿按钮分别为 0、2、1。按钮编号与武将的对应采用下文的测试兼容配置。
+- 无消除任务的战斗返回 `puzzle_mission: null`。v63000 的 LitJson 对列表类型保留空引用（0x7269B4）。非空引用会让 `CPuzzleMission.writeInit` 固定读取 30 项（0x6F7C30、0x6F7CB0），`GameDirector.update_puzzle_mission` 在必杀结算时也按当前任务索引读取（0x791D2C、0x791DA0）。空数组会导致越界。首领战和活动战重试仅调整响应中的无效任务列表，保留原战斗和扣费状态。
+- `request_battle_compo.php` 按当前编队槽位返回五个武将实例或空槽，统帅等级由存档经验计算。v63000 的 GameDirector 在 0x78C594 检查列表长度并在 0x78C5E8 判断空槽，教程在 0x78EC70 分支自行添加支援。普通战和首领战按 `help` 选取好友或内置助战当前队长作为第六槽，使用其实际统帅等级。未选择助战时不追加槽位，助战等级取 0 是测试兼容行为。缺失队伍或无效助战会拒绝请求。
 - 教程重播响应声明 `stockCharaList` 和整数列表 `firstTeamList`；客户端静态逻辑识别角色编号 `-1` 的空槽，并在教程分支加入支援槽。当前单角色编队、波次、棋盘、背景与敌人安排是自建测试数据，尚未完成 APK 验收。
 - 客户端声明了主页和战斗等路径，以及 `pp`、`bgno` 等字段，但不足以确定完整请求、认证和响应行为。`request_update_mobaname.php` 只携带会话、用户和设备标识，没有名称；原服务如何取得昵称未知。
 - 客户端请求 `GET /~app03/AssetBundles/v63000/Android/Message/MessageTimeStamp.txt?datetime=...` 。服务端优先从 `runtime\resource\Message\MessageTimeStamp.txt` 原字节发布该精确静态路径，已配置资源目录且加载时缺少文件则返回五行 `0`。v63000 的 `MessageManager.SetTimeStampList`（0x541370）按 LF 拆分，`RequestDownLoad`跳过 SYSTEM，读取索引 1 至 4，缺项使用 0。未配置资源目录或登记后文件被删除仍返回 404。
