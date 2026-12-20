@@ -56,13 +56,17 @@ def draw_panels(tx, user, catalog, configs, now, data):
                     defCost=cost, nowCost=cost, start_date=config.starts_at or 0,
                     end_date=config.ends_at or 0, campaignTimer=0, pictureName="")
 
-    if available("limited_friend"):
-        data["friend"].update(panel("limited_friend", 0), limited=1, numExec=1)
-    elif not available("friend"):
-        data["friend"]["numExec"] = 0
+    friend = "limited_friend" if available("limited_friend") else "friend"
+    if available(friend):
+        cost = tx.draw_cost(friend)
+        data["friend"].update(panel(friend, cost.amount, gacha.material_balance(tx, user, cost)),
+                              limited=int(friend == "limited_friend"), numExec=1)
+        if friend == "friend" and gacha.free_friend_draw(tx, user, now):
+            data["friend"]["nowCost"] = 0
     for kind in ("gold", "silver", "black", "wonder"):
         if available(kind):
-            data[kind].update(panel(kind, 1, 10), numExec=1)
+            cost = tx.draw_cost(kind)
+            data[kind].update(panel(kind, cost.amount, gacha.material_balance(tx, user, cost)), numExec=1)
     for group, (kind, count, item) in gacha.BILL_TABS.items():
         if not available(kind):
             continue
@@ -161,7 +165,7 @@ def handle(db, user, action, data, catalog, enabled):
             char = number(data, "chara_id")
             if char not in candidates:
                 raise LookupError("unavailable boss")
-            return dict(cost=30, stock=tx.value(user, "friend"), web_page_view_chara_id=char)
+            return dict(cost=tx.draw_cost("boss").amount, stock=tx.value(user, "friend"), web_page_view_chara_id=char)
         if action == "evo_chara":
             routes = character_evolution.routes(catalog)
             return {"em_id_array": [{"em_id": k} for k in sorted(tx.ownership(user)) if k in routes]}

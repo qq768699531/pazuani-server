@@ -371,6 +371,10 @@ class AdminHttpTests(unittest.TestCase):
             return next(row["enabled"] for row in read(kinds)["kinds"] if row["kind"] == kind)
 
         initial = titles()
+        gold = read(config + "?kind=gold")
+        self.assertEqual(gold["cost"], "金卷 ×1")
+        self.assertEqual(post(config, kind="gold", changes={"amount": 2}, expected=gold["revision"])["cost"], "金卷 ×2")
+        self.assertEqual(next(r["cost"] for r in read(kinds)["kinds"] if r["kind"] == "gold"), "金卷 ×2")
         self.assertEqual(post(kinds, kind="stepup", title="Festival"), {"kind": "stepup4", "title": "Festival"})
         self.assertEqual(titles(), dict(initial, stepup4="Festival"))
         self.assertFalse(enabled("stepup4"))

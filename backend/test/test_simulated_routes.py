@@ -198,6 +198,8 @@ class SimulationTests(unittest.TestCase):
 
     def test_stock_identity_across_draws_and_storage(self):
         fixtures.open_pool(self.db, "friend", self.catalog)
+        with database.activities.transaction(self.db) as tx:
+            tx.put("1", "friend", 1000)
         with mock.patch.object(gacha.random, "choices", return_value=[73, 89] * 5):
             draws = self.post("request_friend_gacha", gacha_id=1, num=10, app_time=-1, use_item=0)["chara_array"]
         units = self.post("request_mypage_chara")["stockCharaList"]
@@ -306,6 +308,8 @@ class SimulationTests(unittest.TestCase):
         self.assertEqual(character_inventory.count(self.db, "1")["num"], 1)
         self.post("request_stock_sell", chara_list=rows, expected=400)
         self.assertEqual(wallet.balance(self.db, "1")["money"], sale["new_ryo"])
+        with database.activities.transaction(self.db) as tx:
+            tx.put("1", "friend", 1000)
         with mock.patch.object(gacha.random, "choices", return_value=[73] * 10):
             draw = self.post("request_friend_gacha", gacha_id=1, num=10, app_time=-1, use_item=0)
         self.assertEqual([unit["serial_no"] for unit in draw["chara_array"]], list(range(1, 11)))
@@ -524,10 +528,40 @@ class SimulationTests(unittest.TestCase):
         self.post("request_box_gacha_reset", vc="63000", expected=400)
         self.assertEqual(draw, self.post("request_campaign_gacha", gacha_id=32, local_request_id="before"))
 
+    def grant_material(self, kind, amount):
+        with database.activities.transaction(self.db) as tx:
+            cost = tx.draw_cost(kind)
+            tx.grant_item("1", cost.item, cost.material, amount, 57 + cost.item - 14)
+
+    def test_wonder_material_and_edited_cost(self):
+        from database import admin_player
+        self.enable_tab("wonder", 89)
+        self.grant_material("wonder", 99)
+        self.grant_material("silver", 100)
+        def panel():
+            return self.post("request_gacha_param2")["wonder"]
+        self.assertEqual((panel()["nowCost"], panel()["num"]), (100, 99))
+        self.post("request_campaign_gacha", gacha_id=25, expected=2002)
+        config = admin_player.gacha_config(self.db, "wonder")
+        admin_player.update_gacha_config(self.db, {"amount": 90}, config["revision"], "wonder")
+        gacha.initialize(self.db)
+        self.assertEqual((panel()["nowCost"], panel()["num"]), (90, 99))
+        args = dict(gacha_id=25, local_request_id="repeat")
+        result = self.post("request_campaign_gacha", **args)
+        self.assertEqual(result, self.post("request_campaign_gacha", **args))
+        self.assertEqual(panel()["num"], 9)
+        with database.activities.transaction(self.db) as tx:
+            self.assertEqual(tx.item_count("1", tx.draw_cost("silver").item), 100)
+
     def test_gold_ticket_ten_draw_without_optional_daruma_types(self):
         self.enable_tab("gold", 73)
         before = len(self.post("request_stock")["stock_array"])
+        self.grant_material("gold", 9)
+        self.post("request_campaign_gacha", gacha_id=999999, expected=2002)
+        self.assertEqual(self.post("request_gacha_param2")["gold"]["num"], 9)
+        self.grant_material("gold", 1)
         result = self.post("request_campaign_gacha", gacha_id=999999)
+        self.assertEqual(self.post("request_gacha_param2")["gold"]["num"], 0)
         units = result["chara_array"]
         self.assertEqual([u["char_id"] for u in units], [73] * 10)
         self.assertEqual(len({u["serial_no"] for u in units}), 10)
@@ -551,6 +585,8 @@ class SimulationTests(unittest.TestCase):
         for group in (32, 999996):
             self.post("request_campaign_gacha", gacha_id=group, expected=400)
         self.post("request_box_gacha_reset", vc="63000", expected=400)
+        self.grant_material("medal", 100)
+        self.grant_material("tough_medal", 100)
         toggle("medal", True)
         with self.assertRaisesRegex(ValueError, "重叠"):
             toggle("tough_medal", True)
@@ -570,6 +606,10 @@ class SimulationTests(unittest.TestCase):
         self.post("request_campaign_gacha", gacha_id=12345, expected=400)
         self.enable_tab("friend", 41)
         self.enable_tab("box", 89)
+        with database.activities.transaction(self.db) as tx:
+            tx.put("1", "friend", 100)
+        for kind, amount in (("gold", 11), ("silver", 1), ("black", 1), ("wonder", 100)):
+            self.grant_material(kind, amount)
         for group, kind, key in [(16, "gold", 73), (17, "silver", 41), (25, "wonder", 89),
                                  (24, "black", 73), (33, "limited_friend", 89)]:
             self.enable_tab(kind, key)

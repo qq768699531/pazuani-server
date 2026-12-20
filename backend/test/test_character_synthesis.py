@@ -148,7 +148,10 @@ class SynthesisTests(unittest.TestCase):
         with database.core.connect(self.path) as db, db:
             db.execute(database.core._sql("create_starter_selection"), ("one", 0))
         gacha.initialize(self.path)
+        from database import activities
         fixtures.open_pool(self.path, "friend", [1])
+        with activities.transaction(self.path) as tx:
+            tx.put("one", "friend", 100)
         detail = admin.character_detail(self.path, 1)
         admin.update_characters(self.path, [{"id": 1, "expected": detail["revision"], "grace_max": 1}])
         self.catalog[1]["param"].update(em_money=234, anitama=3)

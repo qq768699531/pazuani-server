@@ -66,10 +66,12 @@ def _draw_parameters(self, user_id):
             config = configs[kind]
             box, _ = gacha.box_pool(tx, catalog, user_id, kind)
             data["box"]["medalName"] = database.gacha.MEDAL_POOLS.get(kind, "")
+            cost = tx.draw_cost(kind)
             remaining = min(10, len(box))
             data["box"].update(title=config.title, txt=config.description, numRemain=remaining,
                                start_date=config.starts_at or 0, end_date=config.ends_at or 0,
-                               boxReset=1, numExec=int(bool(remaining)), soldOut=int(not remaining), boxMode=1, nowCost=0, defCost=0)
+                               boxReset=1, numExec=int(bool(remaining)), soldOut=int(not remaining), boxMode=1,
+                               num=gacha.material_balance(tx, user_id, cost), nowCost=cost.amount, defCost=cost.amount)
     return data
 
 

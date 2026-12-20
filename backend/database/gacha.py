@@ -18,6 +18,51 @@ BOX_KINDS = ("box", *MEDAL_POOLS)
 POOL_KINDS = ("friend", *BOX_KINDS, "stepup", "boss", "paid", *EXTRA_TABS)
 
 
+class DrawCost(NamedTuple):
+    material: str
+    amount: int = 1
+    item: int | None = None
+    order: bool = False
+
+    def summary(self):
+        if not self.amount:
+            return "订单" if self.order else "免费"
+        return f"{self.material} ×{self.amount}" + (" / 订单" if self.order else "")
+
+
+# 按抽扣费。指南确认卷、神符、幻玉用量。TICKET_1–6 的用途、友情单价和强敌幻玉用量为测试兼容。
+UNIT_COSTS = {
+    "friend": DrawCost("友情点", 100), "limited_friend": DrawCost("友情点", 100),
+    "gold": DrawCost("金卷", 1, 14), "silver": DrawCost("银卷", 1, 15),
+    "black": DrawCost("黑卷", 1, 16), "wonder": DrawCost("神符", 100, 17),
+    "medal": DrawCost("幻玉", 100, 18), "tough_medal": DrawCost("强敌幻玉", 100, 19),
+    "boss": DrawCost("友情点", 30, order=True),
+}
+# 按请求扣费。十连使用一张大券，模拟订单与道具互斥。特赏共用召唤券为测试兼容。
+REQUEST_COSTS = {
+    "rare": DrawCost("小召集令状", item=3, order=True),
+    "rare_10": DrawCost("大召集令状", item=4, order=True),
+    "sengoku": DrawCost("小战国绘卷", item=24, order=True),
+    "sengoku10": DrawCost("大战国绘卷", item=29, order=True),
+    "stepup": DrawCost("特赏代用召唤券", item=3, order=True),
+    "box": DrawCost("", 0), "paid": DrawCost("", 0, order=True),
+    "absolute": DrawCost("", 0, order=True),
+}
+
+
+def draw_cost(connection, kind):
+    if kind not in UNIT_COSTS:
+        return REQUEST_COSTS["stepup" if is_step(kind) else kind]
+    row = connection.execute(_sql("draw_price"), (kind,)).fetchone()
+    return UNIT_COSTS[kind]._replace(amount=row[0]) if row else UNIT_COSTS[kind]
+
+
+def set_price(connection, kind, amount):
+    if kind not in UNIT_COSTS or type(amount) is not int or not 1 <= amount <= 214748364:
+        raise ValueError("无效的抽卡消耗数量")
+    connection.execute(_sql("set_draw_price"), (kind, amount))
+
+
 def initialize_gacha(path):
     with _write_transaction(path) as connection:
         connection.execute(
@@ -28,6 +73,7 @@ def initialize_gacha(path):
         connection.execute(_sql("create_rosters"))
         connection.execute(_sql("create_members"))
         connection.execute(_sql("create_draw_config"))
+        connection.execute(_sql("create_draw_prices"))
         # 新活动池各自登记一次。清空、编辑或删除后均保留版本，不覆盖后台操作。
         for kind, label in MEDAL_POOLS.items():
             if connection.execute(_sql("new_roster"), (kind,)).rowcount:
@@ -184,6 +230,7 @@ def delete_pool(path, kind):
     with _write_transaction(path) as connection:
         if not isinstance(kind, str) or not connection.execute(_sql("delete_draw_config"), (kind,)).rowcount:
             raise ValueError("卡池不存在")
+        connection.execute(_sql("clear_draw_price"), (kind,))
         key = roster_kind(kind)
         if not any(roster_kind(other) == key for other in read_configs(connection)):
             revision = connection.execute(_sql("roster_revision"), (key,)).fetchone()[0]

@@ -17,6 +17,7 @@ import account_server
 import character_inventory as inventory
 import database
 from database import admin_player
+import database.activities
 import database.character
 import database.core
 import database.gacha
@@ -61,6 +62,9 @@ class GachaTests(unittest.TestCase):
         inventory.initialize(self.db)
         gacha.initialize(self.db)
         fixtures.open_pool(self.db, "friend", [7])
+        with database.activities.transaction(self.db) as tx:
+            for user in ("a", "b"):
+                tx.put(user, "friend", 20000)
         self.starter = {
             "char_id": 7, "serial_no": 0, "lv": 30, "exp": 123,
             "param": {"em_id": 7, "em_name": "既有角色", "model_id": 42,
@@ -132,6 +136,8 @@ class GachaTests(unittest.TestCase):
         current = admin_player.gacha_config(path)
         admin_player.update_gacha_config(path, dict(enabled=True), current["revision"])
         gacha.initialize(path)
+        with database.activities.transaction(path) as tx:
+            tx.put("a", "friend", 1000)
         self.assertEqual(database.gacha.pools_for(path, "friend"), saved)
         with self.assertRaises(ValueError):
             database.gacha.save_pools(path, "friend", [], 0, set())
@@ -365,6 +371,21 @@ class GachaTests(unittest.TestCase):
             with self.assertRaises(sqlite3.IntegrityError):
                 gacha.draw(self.db, "a", 10, "request-1")
         self.assertEqual(inventory.count(self.db, "a"), {"num": 1})
+
+        with database.activities.transaction(self.db) as tx:
+            self.assertEqual(tx.value("a", "friend"), 20000)
+
+    def test_daily_free_single_and_friend_cost(self):
+        with patch("server_clock.unix_seconds", return_value=86400):
+            first = gacha.draw(self.db, "a", 1, "once")
+            self.assertEqual(gacha.draw(self.db, "a", 1, "once"), first)
+            gacha.draw(self.db, "a", 1, "paid")
+            gacha.draw(self.db, "a", 10, "ten")
+        with patch("server_clock.unix_seconds", return_value=172800):
+            gacha.draw(self.db, "a", 1, "next")
+        with database.activities.transaction(self.db) as tx:
+            self.assertEqual(tx.value("a", "friend"), 18900)
+            self.assertEqual(tx.value("b", "friend"), 20000)
 
     def test_invalid_starter_data_does_not_create_results(self):
         invalid = copy.deepcopy(self.starter)

@@ -12,7 +12,7 @@ import database.commander
 import database.core
 import numeric_rules
 import server_clock
-from .gacha import BOX_KINDS, DrawConfig, is_step, read_configs
+from .gacha import BOX_KINDS, UNIT_COSTS, DrawConfig, draw_cost, is_step, read_configs, set_price
 from .activities import Activities
 
 from .admin_definitions import _STATEMENTS, _user_id
@@ -176,7 +176,8 @@ def gacha_kinds(path, eligible, step_eligible):
         for kind, config in read_configs(db).items():
             allowed = step_eligible if is_step(kind) else eligible
             enabled = config.enabled_at(now) and not allowed.isdisjoint(tx.draw_weights(kind))
-            kinds.append(dict(kind=kind, title=config.title, enabled=enabled, ends_at=config.ends_at))
+            kinds.append(dict(kind=kind, title=config.title, enabled=enabled, ends_at=config.ends_at,
+                              cost=draw_cost(db, kind).summary()))
         return dict(kinds=kinds, server_time=now)
 
 
@@ -191,7 +192,12 @@ def _gacha_config(db, kind, eligible=None):
     weights = Activities(db).draw_weights(kind)
     empty = not weights or (eligible is not None and eligible.isdisjoint(weights))
     values = dict(config._asdict(), enabled=not empty and config.enabled_at(now))
-    return {"values": values, "empty": empty, "server_time": now, "revision": revision((kind, *row, empty))}
+    cost = draw_cost(db, kind)
+    if kind in UNIT_COSTS:
+        values["amount"] = cost.amount
+    return {"values": values, "empty": empty, "server_time": now,
+            "cost": cost.summary(), "material": cost.material, "item_id": cost.item,
+            "revision": revision((kind, *row, empty, cost))}
 
 
 def gacha_config(path, kind="friend", *, eligible=None):
@@ -202,7 +208,7 @@ def gacha_config(path, kind="friend", *, eligible=None):
 
 def update_gacha_config(path, changes, expected, kind="friend", *, eligible=None):
     if (not isinstance(changes, dict) or not changes
-            or not set(changes) <= {"title", "description", "starts_at", "ends_at", "enabled"}):
+            or not set(changes) <= {"title", "description", "starts_at", "ends_at", "enabled", "amount"}):
         raise ValueError("invalid gacha changes")
     with database.core.connect(path) as db:
         db.execute(_STATEMENTS["begin_write"])
@@ -230,6 +236,8 @@ def update_gacha_config(path, changes, expected, kind="friend", *, eligible=None
                     if ((end is None or config.starts_at is None or config.starts_at < end)
                             and (config.ends_at is None or start is None or start < config.ends_at)):
                         raise ValueError("活动箱开放时间与「" + config.title + "」重叠")
+            if "amount" in changes:
+                set_price(db, kind, changes["amount"])
             db.execute(_STATEMENTS["update_gacha_config"], (
                 values["title"], values["description"], start, end, int(values["enabled"]), kind))
             return _gacha_config(db, kind, eligible)

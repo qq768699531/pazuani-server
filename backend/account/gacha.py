@@ -16,7 +16,7 @@ import server_clock
 from domain.gacha import RequestConflict, allocate_serials, validate_draw
 
 MAX_INVENTORY = character_inventory.MAX_INT
-STEPUP_TICKET = 3  # The test pool accepts UserItemType.RARE_GACHA.
+STEPUP_TICKET = database.gacha.REQUEST_COSTS["stepup"].item
 
 
 # v63000 EGachaId 与 GACHA_TYPE 分属不同线路。批量数量及消耗为测试兼容规则。
@@ -28,8 +28,11 @@ CAMPAIGN = {
     33: ("limited_friend", 1), 999995: ("limited_friend", 10),
 }
 # 页签、每次发放数量、可替代订单的道具。
-BILL_TABS = {3: ("rare", 1, 3), 5: ("rare_10", 10, 4), 26: ("absolute", 1, None),
-             28: ("sengoku", 1, 24), 30: ("sengoku10", 10, 29)}
+BILL_TABS = {
+    group: (kind, count, database.gacha.REQUEST_COSTS[kind].item)
+    for group, kind, count in ((3, "rare", 1), (5, "rare_10", 10), (26, "absolute", 1),
+                               (28, "sengoku", 1), (30, "sengoku10", 10))
+}
 TICKETS = {kind: item for kind, _, item in BILL_TABS.values() if item}
 TAB_ORDER = -2
 
@@ -307,16 +310,32 @@ def _replay_draw(previous, count, mode, target, catalog):
     return previous[1]
 
 
-def _boss_pool(pool, target, receipt, progress, user_id):
-    if target not in pool:
-        raise LookupError("unavailable target")
-    if not receipt:
-        balance = progress.value(user_id, "friend")
-        if balance < 30:
-            raise LookupError("insufficient friend points")
-        progress.put(user_id, "friend", balance-30)
-    pool = [target]
-    return pool
+def free_friend_draw(tx, user, now):
+    # 指南截图为每日一次免费单抽。UTC 日界和十连不抵扣免费次数为测试兼容。
+    return tx.value(user, "gacha.friend.free_day", -1) != now // 86400
+
+
+def material_balance(tx, user, cost):
+    if cost.item is not None:
+        return tx.item_count(user, cost.item)
+    return tx.value(user, "friend") if cost.amount else 0
+
+
+def _charge_draw(tx, user, kind, count, now):
+    if kind == "friend" and count == 1 and free_friend_draw(tx, user, now):
+        tx.put(user, "gacha.friend.free_day", now // 86400)
+        return
+    cost = tx.draw_cost(kind)
+    required = cost.amount * (count if kind in database.gacha.UNIT_COSTS else 1)
+    if not required:
+        return
+    balance = material_balance(tx, user, cost)
+    if balance < required:
+        raise MissingTicket("insufficient draw materials")
+    if cost.item is None:
+        tx.put(user, "friend", balance - required)
+    elif tx.consume(user, cost.item, required) != cost.item:
+        raise MissingTicket("invalid draw material")
 
 
 def draw(db, user_id, count, request_id=None, *, catalog=None, random_pool=False,
@@ -384,15 +403,15 @@ def draw(db, user_id, count, request_id=None, *, catalog=None, random_pool=False
         if random_pool and not pool:
             raise LookupError("empty character pool")
         progress = transaction.progress
-        if not receipt and (kind in TICKETS or mode == "stepup"):
-            item = TICKETS.get(kind, STEPUP_TICKET)
-            if not progress.item_count(user_id, item) or progress.consume(user_id, item, 1) != item:
-                raise MissingTicket("missing draw ticket")
+        if not receipt:
+            _charge_draw(progress, user_id, kind, count, now)
         if mode in ("stepup", "boss"):
             if not pool or count != 1:
                 raise LookupError("draw unavailable")
             if mode == "boss":
-                pool = _boss_pool(pool, target, receipt, progress, user_id)
+                if target not in pool:
+                    raise LookupError("unavailable target")
+                pool = [target]
             elif progress.add(user_id, kind, 1) % 3 == 0:
                 best = max(catalog[k]["param"]["rarity_id"] for k in pool)
                 pool = [k for k in pool if catalog[k]["param"]["rarity_id"] == best]

@@ -14,13 +14,13 @@ function withKinds(admin) {
 it("places the switch beside Save and shows confirmed states for all pools", async () => {
   vi.useFakeTimers();
   const admin = createAdmin();
-  const values = {title: "好友", enabled: false, description: "Test"};
+  const values = {title: "好友", enabled: false, amount: 100, description: "Test"};
   admin.request = async path => {
     if (path === "/admin/api/gacha-kinds") return {server_time: 100, kinds: [
       {kind: "friend", title: "好友", enabled: false},
       {kind: "gold", title: "金券", enabled: true, ends_at: 102},
     ]};
-    if (path.includes("gacha-config")) return {values, server_time: 100, revision: "a"};
+    if (path.includes("gacha-config")) return {values, material: "友情点", cost: "友情点 ×100", server_time: 100, revision: "a"};
     return {entries: [], characters: [], revision: 1};
   };
   admin.post = vi.fn(async (_, body) => ({values: {...values, ...body.changes}, server_time: 105, revision: "b"}));
@@ -28,7 +28,8 @@ it("places the switch beside Save and shows confirmed states for all pools", asy
   try {
     await flushPromises();
     const list = wrapper.get('[aria-label="卡池列表"]');
-    expect(list.findAll("thead th").map(cell => cell.text())).toEqual(["UID", "名称", "方式", "状态"]);
+    expect(list.findAll("thead th").map(cell => cell.text())).toEqual(["UID", "名称", "消耗", "方式", "状态"]);
+    expect(list.get("tbody td:nth-child(3)").text()).toBe("友情点 ×100");
     const states = () => list.findAll("tbody tr td:last-child").map(cell => cell.get('[role="img"]').attributes("aria-label"));
     expect(states()).toEqual(["已关闭", "已启用"]);
     const actions = wrapper.get('[aria-label="卡池详情"] .atlas-actions');

@@ -34,6 +34,9 @@ const fields = computed(() => [
   {key: "enabled", type: "checkbox", toggleLabels: {on: "启用卡池", off: "关闭卡池"},
     target: props.toggleTarget, disabled: props.disabled || expired.value || config.value?.empty},
   {key: "title", label: "标题", maxlength: 100},
+  ...(config.value?.values.amount != null ? [
+    {key: "amount", label: config.value.material + " / 抽", type: "number", min: 1, max: 214748364},
+  ] : []),
   {key: "starts_at", label: "开放时间", type: "datetime-local", step: 1, serialize},
   {key: "ends_at", label: "结束时间", type: "datetime-local", step: 1, serialize},
   {key: "description", label: "说明", type: "textarea", maxlength: 1000},
@@ -65,6 +68,9 @@ onUnmounted(() => clearInterval(timer));
 <template>
   <fieldset :disabled="disabled">
     <legend>抽卡设置 <StateIcon v-if="config" :label="status" /></legend>
+    <div v-if="config?.cost" class="small mb-1">
+      消耗 {{ config.cost }} <span v-if="config.item_id != null" class="text-secondary">#{{ config.item_id }}</span>
+    </div>
     <small class="text-secondary">{{ zone }} · 留空不限时 · 自动保存</small>
     <p v-if="config?.empty" class="small mb-1">请先添加成员并保存名单，再启用卡池。</p>
     <p v-else-if="expired" class="small mb-1">更新或清空结束时间并保存后，可重新启用。</p>

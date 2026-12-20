@@ -16,6 +16,10 @@ class Activities(Friends, CommanderTransaction):
         from .gacha import config
         return config(self._connection, kind)
 
+    def draw_cost(self, kind):
+        from .gacha import draw_cost
+        return draw_cost(self._connection, kind)
+
     def draw_weights(self, kind):
         from .gacha import roster_kind
         rows = self._connection.execute(_sql("draw_weights"), (roster_kind(kind),)).fetchall()

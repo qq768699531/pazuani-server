@@ -19,7 +19,7 @@ const tabs = [
 }));
 const fixed = [
   {id: "friend", name: "好友卡池", weighted: true,
-    rule: "好友单抽和十连按权重独立抽取。"},
+    rule: "每日首次单抽免费，十连按 10 次计费。"},
   {id: "box", name: "活动箱卡池",
     rule: "从名单中随机选取最多 10 人，不重复抽取。已开启的箱子在重置后使用新名单。"},
   {id: "medal", name: "幻玉池",
@@ -33,6 +33,7 @@ const fixed = [
     rule: "普通模拟订单的单抽和十连共用权重。"},
 ];
 const fields = {id: {label: "UID"}, name: {label: "名称"},
+  cost: {label: "消耗"},
   meta: {label: "方式", icons: true, choices: {"权重": "权重", "名单": "名单"}},
   state: {label: "状态", icons: true, choices: {"已启用": "已启用", "已关闭": "已关闭"}}};
 const kinds = ref([]), current = ref(""), busy = ref(false), error = ref("");
@@ -45,9 +46,9 @@ function syncTime(seconds) {
   offset = seconds - Math.floor(Date.now() / 1000);
 }
 const rosterKey = id => id === "rare_10" ? "rare" : id;
-const types = computed(() => kinds.value.map(({kind: id, title, enabled, ends_at}) => {
+const types = computed(() => kinds.value.map(({kind: id, title, enabled, ends_at, cost}) => {
   const base = fixed.find(row => row.id === id) || special;
-  return {...base, id, name: title ? title + " · " + base.name : base.name,
+  return {...base, id, cost, name: title ? title + " · " + base.name : base.name,
     state: enabled && (ends_at == null || now.value < ends_at) ? "已启用" : "已关闭",
     roster: rosterKey(id), meta: base.weighted ? "权重" : "名单"};
 }));
@@ -57,10 +58,10 @@ const selected = computed(() => types.value.find(t => t.id === current.value));
 function choose(id) {
   if (current.value !== id) admin.navigate(() => { current.value = id; });
 }
-function configured(id, {values, server_time}) {
+function configured(id, {values, server_time, cost}) {
   syncTime(server_time);
   const item = kinds.value.find(t => t.kind === id);
-  if (item) Object.assign(item, {title: values.title, enabled: values.enabled, ends_at: values.ends_at});
+  if (item) Object.assign(item, {cost, title: values.title, enabled: values.enabled, ends_at: values.ends_at});
 }
 function cleared(roster) {
   for (const item of kinds.value) if (rosterKey(item.kind) === roster) item.enabled = false;
