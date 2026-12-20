@@ -119,7 +119,7 @@ PORTRAIT_SOURCE = SOURCE.with_name("moffani_portraits.json")
 
 @cache
 def extra_portraits():
-    """Reviewed texture matches outside CharaMaster. The names are test-compatible."""
+    """Reviewed texture matches outside CharaMaster. Names and inferred stats are test-compatible."""
     rows = json.loads(PORTRAIT_SOURCE.read_text(encoding="utf-8"), object_pairs_hook=unique)
     reserved = records().keys() | shiny_pairs().keys() | SAME_FORMS.keys() | OTHER_BASES.keys()
     reserved.update(model for model, *_ in portrait_labels())
@@ -129,8 +129,10 @@ def extra_portraits():
         if (not 0 < model < 300000 or model in reserved or model in result
                 or not row["name"].strip() or row["name"] not in row.get("nameOptions", [row["name"]])
                 or not 0 <= row["rgbMaxMae"] < 3 or not 0 <= row["alphaMae"] < 1
-                or row.get("stars", 1) not in range(1, 8)
-                or row.get("attribute", "炎") not in tuple("炎氷嵐聖魔")
+                or row.get("stars") not in range(1, 8)
+                or row.get("attribute") not in tuple("炎氷嵐聖魔")
+                or not row.get("statsBasis") or row.get("starSource") not in (
+                    "announcement", "portrait", "analogy", "template")
                 or not (row.get("textKey") or row.get("provisional"))
                 or {"number", "book_no", "model_id", "collection_no"} & row.keys()):
             raise ValueError(f"invalid supplementary portrait {raw}")
@@ -147,6 +149,8 @@ def evidence():
         links = [f"moffani_portraits.json#/{model}"]
         if "url" in row:
             links.append(row["url"])
+        if "statsUrl" in row:
+            links.append(row["statsUrl"])
         kind = "纪念版暂称" if row.get("provisional") else "纪念版配对"
         yield kind, None, model, row, links
     for model, row in records().items():

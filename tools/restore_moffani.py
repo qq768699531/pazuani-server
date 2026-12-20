@@ -1,4 +1,4 @@
-"""Apply the reviewed Moffani names, attributes and stars last. Test compatibility only."""
+"""Apply the reviewed Moffani names, attributes, stars and missing shiny skills last. Test compatibility only."""
 import argparse
 from contextlib import closing
 from pathlib import Path
@@ -9,8 +9,57 @@ import character_definitions
 from character_collection import is_costume
 from database import definitions
 import moffani
+import restore_characters
+import skill_research
 
 ROOT = Path(__file__).resolve().parents[1]
+
+
+def fill_shiny_skills(db, pairs, templates):
+    """Keep independently recorded slots. Only derive missing normal/awakened skills."""
+    skills, effects, _ = definitions._read_libraries(db)
+    next_id = max(row["id"] for row in skills + effects) + 1
+    names = {row["id"]: row["name"] for row in skills if row["kind"] == "skill"}
+    ids = {name: key for key, name in names.items()}
+    params = {row["id"]: row["param"] for row in effects if row["kind"] == "skill"}
+    slots = {model: values for model, *values in db.execute(
+        "SELECT model_id,skill_1,skill_2,skill_3,skill_4 FROM character_parameters")}
+    changes = []
+    for shiny, (base, _) in pairs.items():
+        target = slots[shiny].copy()
+        for pos, source in enumerate(slots[base]):
+            if source in templates or not names[source]:
+                continue
+            if target[pos] not in templates and names[target[pos]]:
+                continue
+            # Unlevelled reports establish the type only. Never assume LV1.
+            match = re.fullmatch(r"(.+)LV([0-9]+)", names[source])
+            if not match:
+                target[pos] = source
+                continue
+            family, level = match[1], int(match[2]) + 1
+            name = f"{family}LV{level}"
+            if name not in ids:
+                # Test compatibility: use known rate rules, otherwise retain the
+                # original parameters without extrapolating a new multiplier.
+                effect = restore_characters.skill_effect(dict(name=family, level=level))
+                if effect["em_cnattypeid"] != params[source]["em_cnattypeid"] or not any(
+                        value for key, value in effect.items() if key != "em_cnattypeid"):
+                    effect = params[source]
+                record = dict(id=next_id, name=name, effect_id=next_id,
+                              description=skill_research.lookup(name)[1])
+                definitions.insert_skill_with_effect(db, record, dict(id=next_id, param=effect))
+                params[next_id] = effect
+                ids[name] = next_id
+                next_id += 1
+            if params[ids[name]]["em_cnattypeid"] != params[source]["em_cnattypeid"]:
+                raise ValueError(f"inconsistent shiny skill type: {shiny} {name}")
+            target[pos] = ids[name]
+        if target != slots[shiny]:
+            changes.append((*target, shiny))
+    db.executemany("UPDATE character_parameters SET skill_1=?,skill_2=?,skill_3=?,skill_4=? "
+                   "WHERE model_id=?", changes)
+    return {model for *_, model in changes}
 
 
 def restore(path, *, commit=False):
@@ -23,12 +72,13 @@ def restore(path, *, commit=False):
             raise ValueError("expected v8 definition database")
         db.execute("BEGIN IMMEDIATE")
         with closing(sqlite3.connect(definitions.DEFAULT_PATH.as_uri() + "?mode=ro", uri=True)) as seed:
+            templates = {key for key, in seed.execute("SELECT id FROM skills")}
             defaults = dict(seed.execute("SELECT id,name FROM characters"))
         pairs = moffani.shiny_pairs()
         labels = {m: dict(name=title, attribute=attr)
                   for m, _, title, attr, _ in moffani.portrait_labels()}
-        labels.update(moffani.extra_portraits())
-        relevant = pairs.keys() | moffani.OTHER_BASES.keys() | moffani.SAME_FORMS.keys() | labels.keys()
+        extras = moffani.extra_portraits()
+        relevant = pairs.keys() | moffani.OTHER_BASES.keys() | moffani.SAME_FORMS.keys() | labels.keys() | extras.keys()
         current, desired = {}, {}
         for key, model, number, name, star, attr, portrait, book, label, tier in db.execute("""
                 SELECT c.id,c.model_id,c.collection_no,c.name,c.star_id,p.em_attribute,
@@ -42,6 +92,14 @@ def restore(path, *, commit=False):
                 raise ValueError(f"ambiguous or inconsistent model {model}")
             current[model] = key, name, star, attr
             if model in pairs:
+                continue
+            if model in extras:
+                match = extras[model]
+                title = match["name"] if re.fullmatch(r"Character [0-9]+", name) else name
+                # These portraits start at template star_id=0 and attribute=0.
+                rarity = star or match["stars"]
+                attribute = attr or "炎氷嵐聖魔".index(match["attribute"])
+                desired[model] = title, 0 if rarity == 1 else rarity, attribute
                 continue
             if model in labels:
                 if re.fullmatch(r"Character [0-9]+", name):
@@ -82,13 +140,14 @@ def restore(path, *, commit=False):
         db.executemany("UPDATE characters SET name=?,star_id=? WHERE id=?",
                        ((name, star, key) for name, star, _, key in changes))
         db.executemany("UPDATE character_parameters SET em_name=?,star_id=?,em_attribute=? WHERE id=?", changes)
+        skill_changes = fill_shiny_skills(db, pairs, templates)
         records, indexes = definitions.read_connection(db)
         character_definitions.parse(*records, indexes=indexes)
         if commit:
             db.commit()
         else:
             db.rollback()
-        return sorted(key for *_, key in changes)
+        return sorted({key for *_, key in changes} | {current[m][0] for m in skill_changes})
 
 
 if __name__ == "__main__":

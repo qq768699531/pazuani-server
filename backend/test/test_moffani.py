@@ -145,13 +145,37 @@ class MoffaniTests(unittest.TestCase):
             self.assertEqual(new["model_id"], model)
             for field in ("em_hpmax", "em_atmax", "em_remax"):
                 self.assertEqual(new["param"][field], item["param"][field])
-            if "stars" not in rows[model]:
-                self.assertEqual(new["star_id"], item["star_id"])
+            self.assertEqual(new["star_level"], rows[model]["stars"])
+            expected = 3 if model == 3976 else "炎氷嵐聖魔".index(rows[model]["attribute"])
+            self.assertEqual(new["param"]["em_attribute"], expected)
         with closing(sqlite3.connect(self.path)) as db:
             self.assertEqual(costs, dict(db.execute("SELECT id,cost FROM character_parameters")))
         self.assertEqual(seen, rows.keys())
         self.assertEqual(current[3976]["param"]["em_attribute"], 3)
         self.assertEqual(current[5289]["star_level"], 4)
+        self.assertEqual(restore_moffani.restore(self.path), [])
+
+    def test_shiny_skill_slots_preserve_reports_and_fill_only_gaps(self):
+        restore_fc2.restore(self.path, commit=True)
+        with closing(sqlite3.connect(self.path)) as db, db:
+            ids = dict(db.execute("SELECT name,id FROM skills"))
+            db.execute("UPDATE character_parameters SET skill_1=?,skill_2=?,skill_3=?,skill_4=? "
+                       "WHERE model_id=23", (ids["斥候の達人LV1"], ids["斥候の達人LV3"],
+                                             ids["戦術の達人LV3"], ids[""]))
+            db.execute("UPDATE character_parameters SET skill_2=?,skill_3=?,skill_4=? "
+                       "WHERE model_id=252", (ids[""], ids[""], ids[""]))
+        preview = restore_moffani.restore(self.path)
+        self.assertIn(252, preview)
+        self.assertEqual(preview, restore_moffani.restore(self.path, commit=True))
+        with closing(sqlite3.connect(self.path)) as db:
+            skills = {key: (name, kind) for key, name, kind in db.execute(
+                "SELECT id,name,em_cnattypeid FROM skills JOIN skill_effects USING(id)")}
+            slots = db.execute("SELECT skill_1,skill_2,skill_3,skill_4 FROM character_parameters "
+                               "WHERE model_id=252").fetchone()
+            self.assertEqual([skills[k][0] for k in slots],
+                             ["斥候の達人LV1", "斥候の達人LV4", "戦術の達人LV4", ""])
+            self.assertEqual(skills[slots[1]][1], skills[ids["斥候の達人LV3"]][1])
+            self.assertEqual(slots[2], ids["戦術の達人LV4"])
         self.assertEqual(restore_moffani.restore(self.path), [])
 
     def test_reject_inconsistent_model_and_seed(self):
