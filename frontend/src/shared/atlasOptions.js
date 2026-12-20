@@ -4,7 +4,10 @@ export function arrange(rows, fields, options) {
   const value = (row, key) => fields[key].get ? fields[key].get(row) : row[key];
   const filters = [];
   for (const key of Object.keys(fields)) {
-    if (options[key] != null) filters.push(row => String(value(row, key)) === options[key]);
+    if (options[key] != null) filters.push(row => {
+      const actual = value(row, key);
+      return Array.isArray(actual) ? actual.some(item => String(item) === options[key]) : String(actual) === options[key];
+    });
     const low = options[key + "_min"], high = options[key + "_max"];
     if (low == null && high == null) continue;
     const min = Number(low ?? -Infinity), max = Number(high ?? Infinity);

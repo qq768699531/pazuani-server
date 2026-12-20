@@ -85,6 +85,41 @@ class AdminHttpTests(unittest.TestCase):
         self.assertEqual(self.request("GET", path, origin="https://example.org")[0], 403)
         self.assertEqual(database.player.played_story_events(self.server.db, "player-1"), [])
 
+    def test_story_updates_validate_dependencies_and_revision(self):
+        import story_progress
+        path = "/admin/api/stories"
+
+        def update(event, requires, expected):
+            body = dict(event=event, stages=[dict(part=event, name="新章", requires=requires)],
+                        expected=expected, actors={}, dialogue={})
+            return self.request("POST", path, json.dumps(body).encode(), origin="http://192.168.1.2:53184")[0]
+
+        self.assertEqual(update(101, [[102, 1]], 0), 400)
+        self.assertEqual(update(102, [[102, 1]], 0), 400)
+        self.assertEqual(update(102, [[101, 2]], 0), 400)
+        self.assertEqual(update(102, [], 0), 200)
+        self.assertEqual(update(102, [[101, 1]], 0), 400)
+        rows = story_progress.parts(self.server.db, "player-1")
+        self.assertEqual(rows[102]["requires"], [])
+        self.assertEqual(rows[102]["stage_info"]["stage_name"], "新章")
+        self.assertEqual(rows[102]["area_param"]["area_name"], "新章")
+        self.assertEqual(story_progress.SEQUENCE[102]["requires"], [[101, 1]])
+        self.assertEqual(update(101, [[102, 1]], 1), 200)
+        self.assertEqual(update(102, [[101, 1]], 2), 400)
+
+    def test_story_editor_cannot_rename_actors(self):
+        import story_progress
+        path = "/admin/api/stories"
+        actor = dict(name="changed", model_id=514, star_id=4)
+        body = dict(event=101, expected=0, stages=[], actors={"475": actor}, dialogue={})
+        result = self.request("POST", path, json.dumps(body).encode(), origin="http://192.168.1.2:53184")
+        self.assertEqual(result[0], 400)
+        changes = story_progress.edits(self.server.db)
+        self.assertEqual(changes["revision"], 0)
+        changes["actors"]["475"] = actor
+        _, overrides = story_progress.apply_edits({}, {}, changes)
+        self.assertEqual(overrides[475]["name"], "牛若丸")
+
     def test_story_timeline(self):
         xml = """<root><TotalFrame>5</TotalFrame>
         <MessageFile>Assets/Event/Event_000100/Event_000101.txt</MessageFile>

@@ -9,7 +9,7 @@ import Pagination from "./Pagination.vue";
 
 const props = defineProps({
   fields: Object, title: String, unit: String, prefix: String, placeholder: String, empty: String,
-  selection: [String, Number], busy: Boolean, entries: {type: Array, default: () => []}, loadPage: Function,
+  selection: [String, Number], autoSelect: Boolean, busy: Boolean, entries: {type: Array, default: () => []}, loadPage: Function,
 });
 const emit = defineEmits(["select"]);
 const admin = inject("admin");
@@ -17,15 +17,20 @@ const page = ref(1), size = ref(20);
 const loading = ref(false), result = ref({entries: [], total: 0});
 const busy = computed(() => loading.value || props.busy);
 const options = ref({});
+const columns = computed(() => Object.fromEntries(Object.entries(props.fields).filter(([, field]) => !field.filterOnly)));
 const matches = computed(() => {
   const term = (options.value.search || "").toLowerCase();
-  const found = props.entries.filter(row => !term || [row.id, row.name].join(" ").toLowerCase().includes(term));
+  const found = props.entries.filter(row => !term || [row.id, row.name, row.searchText].join(" ").toLowerCase().includes(term));
   return arrange(found, props.fields, options.value);
 });
 const total = computed(() => props.loadPage ? result.value.total : matches.value.length);
 const pages = computed(() => Math.max(1, Math.ceil(total.value / size.value)));
 const rows = computed(() => props.loadPage ? result.value.entries :
   matches.value.slice((page.value - 1) * size.value, page.value * size.value));
+watch(rows, visible => {
+  if (props.autoSelect && !visible.some(row => row.id === props.selection))
+    emit("select", visible[0]?.id);
+}, {immediate: true});
 watch(pages, count => { if (page.value > count) page.value = count; });
 
 async function showPage(target, pageSize = size.value, next = options.value) {
@@ -65,11 +70,11 @@ onMounted(() => {
       </AtlasHeader>
       <div class="atlas-list" :class="prefix + '-list'">
         <table class="table table-hover align-middle mb-0" :class="{'player-table': fields.user_id}" :aria-label="unit + '列表'">
-          <AtlasOptions :fields="fields" :options="options" :busy="busy" @apply="apply" />
+          <AtlasOptions :fields="columns" :options="options" :busy="busy" @apply="apply" />
           <tbody>
             <tr v-for="row in rows" :key="row.id" class="atlas-entry" :class="{'table-primary': selection === row.id}"
               @click="!busy && emit('select', row.id)">
-              <td v-for="(field, key, index) in fields" :key="key" :class="{'text-end': index > 1}">
+              <td v-for="(field, key, index) in columns" :key="key" :class="{'text-end': index > 1}">
                 <button v-if="key === 'name' || key === 'user_id'" type="button" class="atlas-choice"
                   :aria-pressed="selection === row.id" :disabled="busy">
                   <span class="d-block" :title="row.name">{{ row.name }}</span>

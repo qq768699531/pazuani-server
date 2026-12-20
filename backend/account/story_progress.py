@@ -116,7 +116,7 @@ def _sequence():
         response = dict(advPartId=event, area_id=event, top_event_id=0,
                         start_event_id=event, end_event_id=0, home_event_id=0)
         rows[event] = dict(stage_info=stage, area_info=area, area_param=preview,
-                           response=response, requires=previous.copy(), completion=[[event, 1]],
+                           response=response, sequential=True, requires=previous[-1:], completion=[[event, 1]],
                            home_stock=False, **response)
         previous.append([event, 1])
     return rows
@@ -131,12 +131,47 @@ def schedule(path):
     return read(path)
 
 
+def edits(db):
+    definitions = getattr(db, "definitions", None)
+    if definitions:
+        try:
+            return json.loads(Path(definitions).with_name("story_edits.json").read_text(encoding="utf-8"))
+        except FileNotFoundError:
+            pass
+    return dict(revision=0, parts={}, actors={}, dialogue={})
+
+
+def apply_edits(rows, actors, changes):
+    if changes["parts"]:
+        rows = rows.copy()
+        for key, edit in changes["parts"].items():
+            part = int(key)
+            if part not in rows:
+                continue
+            row = rows[part]
+            name = edit["name"]
+            updated = dict(row, requires=edit["requires"],
+                           stage_info=dict(row["stage_info"], stage_name=name),
+                           area_info=dict(row["area_info"], area_name=name))
+            if row.get("area_param"):
+                updated["area_param"] = dict(row["area_param"], area_name=name)
+            rows[part] = updated
+    if changes["actors"]:
+        actors = actors.copy()
+        for key, value in changes["actors"].items():
+            role = int(key)
+            source = actors.get(role) or story_actors.ACTORS.get(role)
+            if source:
+                actors[role] = dict(source, model_id=value["model_id"], star_id=value["star_id"])
+    return rows, actors
+
+
 def _catalog(db):
     # A user-only database has no game-definition directory.
     definitions = getattr(db, "definitions", None)
     if definitions is None:
         return {}, {}
-    return schedule(Path(definitions).with_name("story_v63000.json"))
+    return apply_edits(*schedule(Path(definitions).with_name("story_v63000.json")), edits(db))
 
 
 def parts(db, user):

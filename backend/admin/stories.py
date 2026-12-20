@@ -1,6 +1,8 @@
-"""Read-only atlas of ordinary Event scripts from the registered game resources."""
+"""Editable atlas of ordinary Event scripts from the registered game resources."""
 from functools import lru_cache
 from pathlib import Path
+from tempfile import NamedTemporaryFile
+import json
 import logging
 import xml.etree.ElementTree as ET
 
@@ -67,6 +69,7 @@ def _script(event, xml, txt, header):
 
 
 def view(server):
+    changes = story_progress.edits(server.db)
     catalog = server.resource_catalog
     actors = story_progress.characters(server.db)
     parts = story_progress.parts(server.db, None)
@@ -76,7 +79,7 @@ def view(server):
             if row[field]:
                 by_event.setdefault(row[field], []).append(dict(
                     part=part, slot=field, stage=row["stage_info"]["stage_name"],
-                    requires=row["requires"][-1:] if parts is story_progress.SEQUENCE else row["requires"]))
+                    requires=row["requires"]))
     items = []
     for event in story_progress.STORY_IDS:
         item = dict(id=event, stages=by_event.get(event, []))
@@ -89,6 +92,128 @@ def view(server):
                 logging.warning("Story atlas Event %s unavailable (%s)", event, type(exc).__name__)
         if "dialogue" not in item:
             item.update(error="剧情资源缺失或无法解析", actors=[], dialogue=[])
+        lines = changes["dialogue"].get(str(event), {})
+        if lines:
+            item["dialogue"] = [dict(line, text=lines.get(str(line["line"]), line["text"]))
+                                for line in item["dialogue"]]
         items.append(item)
-    return dict(items=items, actors={key: {k: row[k] for k in ("name", "model_id", "star_id")}
+    return dict(revision=changes["revision"], items=items, actors={key: {k: row[k] for k in ("name", "model_id", "star_id")}
                                      for key, row in actors.items() if key > 0})
+
+
+def _string(value, limit):
+    if (not isinstance(value, str) or not value.strip() or len(value) > limit or "\0" in value
+            or len(value.encode("utf-8")) > limit * 4):
+        raise ValueError("文字为空或超出长度限制")
+    return value
+
+
+def _validate_graph(rows):
+    pending, done = set(), set()
+
+    def visit(part):
+        if part in pending:
+            raise ValueError("前置条件存在循环依赖")
+        if part in done or part not in rows:
+            return
+        pending.add(part)
+        for parent, _ in rows[part]["requires"]:
+            visit(parent)
+        pending.remove(part)
+        done.add(part)
+
+    for part in rows:
+        visit(part)
+
+
+@lru_cache(maxsize=16)
+def _rewrite(source, header, replacements):
+    path, size, _ = source
+    data, prefix = preview._read_bundle(path, size, header)
+    env = preview.UnityPy.load(data)
+    asset, = [o.read() for o in env.objects if o.type.name == "TextAsset"]
+    lines = asset.m_Script.lstrip("\ufeff").splitlines(keepends=True)
+    for number, text in replacements:
+        old = lines[number - 1]
+        lines[number - 1] = text.replace("\n", "\\n") + old[len(old.rstrip("\r\n")):]
+    asset.m_Script = ("\ufeff" if asset.m_Script.startswith("\ufeff") else "") + "".join(lines)
+    asset.save()
+    output = env.file.save()
+    check, = [o.read() for o in preview.UnityPy.load(output).objects if o.type.name == "TextAsset"]
+    if check.m_Script != asset.m_Script or (prefix and output[:29] != data[:29]):
+        raise ValueError("剧情文本资源校验失败")
+    return prefix + output[29:] if prefix else output
+
+
+def dialogue_bundle(server, event, changes=None):
+    if changes is None:
+        changes = story_progress.edits(getattr(server, "db", None))
+    lines = changes["dialogue"].get(str(event))
+    if lines:
+        return _rewrite(_source(server.resource_catalog, event, "txt"), server.preview_metadata,
+                        tuple((int(key), text) for key, text in lines.items()))
+
+
+def save(server, event, expected, stages, actors, dialogue):
+    db = server.db
+    changes = story_progress.edits(db)
+    if type(expected) is not int or expected != changes["revision"]:
+        raise ValueError("剧情已被其他操作更新，请重新打开页面后编辑")
+    if type(event) is not int or event not in story_progress.STORY_IDS:
+        raise ValueError("无效的剧情 ID")
+    rows = story_progress.parts(db, None)
+    valid = {part for part, row in rows.items() if any(row[field] == event for field in story_progress.EVENTS)}
+    if not isinstance(stages, list) or not isinstance(actors, dict) or not isinstance(dialogue, dict):
+        raise ValueError("无效的剧情内容")
+    for stage in stages:
+        if not isinstance(stage, dict) or set(stage) != {"part", "name", "requires"}:
+            raise ValueError("无效的剧情关卡")
+        part, requires = stage["part"], stage["requires"]
+        if type(part) is not int or part not in valid or not story_progress._conditions(requires):
+            raise ValueError("无效的剧情或前置条件")
+        valid.remove(part)
+        if len(set(map(tuple, requires))) != len(requires):
+            raise ValueError("前置条件重复")
+        for parent, kind in requires:
+            if ([parent, kind] not in rows[part]["requires"] and
+                    (parent not in rows or not rows[parent][story_progress.EVENTS[kind]])):
+                raise ValueError("前置剧情或触发类型不存在")
+        changes["parts"][str(part)] = dict(name=_string(stage["name"], 100).strip(), requires=requires)
+    updated, _ = story_progress.apply_edits(rows, {}, changes)
+    _validate_graph(updated)
+    if any(not isinstance(actor, dict) or set(actor) != {"model_id", "star_id"} for actor in actors.values()):
+        raise ValueError("剧情角色仅可修改模型和星级")
+    if actors or dialogue:
+        original = _script(event, _source(server.resource_catalog, event, "xml"),
+                           _source(server.resource_catalog, event, "txt"), server.preview_metadata)
+        for key, actor in actors.items():
+            if key not in {str(k) for k in original["actors"]}:
+                raise ValueError("无效的出场角色")
+            model = actor["model_id"]
+            if (type(model) is not int or type(actor["star_id"]) is not int or actor["star_id"] not in range(8)
+                    or f"{ROOT_PATH}/Android/UI/img_character/texture_char/No_{model}.assetbundle"
+                    not in server.resource_catalog.files):
+                raise ValueError("立绘资源或星级无效")
+            changes["actors"][key] = actor
+        source = {str(line["line"]): line["text"] for line in original["dialogue"]}
+        lines = changes["dialogue"].setdefault(str(event), {})
+        for key, value in dialogue.items():
+            if key not in source or len(_string(value, 2000).splitlines()) != value.count("\n") + 1 or "\r" in value:
+                raise ValueError("无效的台词行")
+            if value == source[key]:
+                lines.pop(key, None)
+            else:
+                lines[key] = value
+        if dialogue:
+            dialogue_bundle(server, event, changes)
+    changes["revision"] += 1
+    path = Path(db.definitions).with_name("story_edits.json")
+    stream = NamedTemporaryFile("w", encoding="utf-8", dir=path.parent, delete=False)
+    temp = Path(stream.name)
+    try:
+        with stream:
+            json.dump(changes, stream, ensure_ascii=False)
+        temp.replace(path)
+    finally:
+        temp.unlink(missing_ok=True)
+    return view(server)

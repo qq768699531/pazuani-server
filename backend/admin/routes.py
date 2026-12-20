@@ -219,7 +219,9 @@ class AdminHandler:
             if parsed.path == "/admin/api/stories":
                 if parsed.query:
                     raise ValueError("invalid query")
-                self.respond(200, stories.view(self.server))
+                with self.server.admin_lock:
+                    result = stories.view(self.server)
+                self.respond(200, result)
                 return
             if parsed.path == "/admin/api/atlas":
                 with self.server.admin_lock:
@@ -368,7 +370,7 @@ class AdminHandler:
             return
         try:
             if self.path not in {"/admin/api/characters", "/admin/api/player",
-                                 "/admin/api/items", "/admin/api/friends",
+                                 "/admin/api/items", "/admin/api/friends", "/admin/api/stories",
                                  *_ABILITY_ROUTES, "/admin/api/mail",
                                  "/admin/api/mail-draft", "/admin/api/player-section",
                                  "/admin/api/mail-edit", "/admin/api/gacha-config", "/admin/api/gacha-pools",
@@ -378,7 +380,7 @@ class AdminHandler:
                                  "/admin/api/skill-presets", "/admin/api/skill-type", "/admin/api/skill-level",
                                  "/admin/api/character-copy", "/admin/api/character-delete", "/admin/api/character-create"}:
                 raise LookupError("administration route not found")
-            limit = 2**21 if self.path == "/admin/api/gacha-pools" else _MAX_BODY
+            limit = 2**21 if self.path in ("/admin/api/gacha-pools", "/admin/api/stories") else _MAX_BODY
             lengths, types = self.headers.get_all("Content-Length", []), self.headers.get_all("Content-Type", [])
             if (self.headers.get_all("Transfer-Encoding") or len(lengths) != 1
                     or not re.fullmatch(r"[0-9]{1,7}", lengths[0])
@@ -398,7 +400,10 @@ class AdminHandler:
             kind, action = _ABILITY_ROUTES.get(self.path, (None, None))
             if kind and payload.get("kind") != kind:
                 raise ValueError("record type does not match route")
-            if self.path == "/admin/api/items" and set(payload) == {"item_id", "values", "expected"}:
+            if self.path == "/admin/api/stories" and set(payload) == {"event", "expected", "stages", "actors", "dialogue"}:
+                with self.server.admin_lock:
+                    result = stories.save(self.server, **payload)
+            elif self.path == "/admin/api/items" and set(payload) == {"item_id", "values", "expected"}:
                 result = items.save(self.server.db, **payload)
             elif self.path == "/admin/api/friends" and set(payload) == {"user_id", "target", "action", "expected"}:
                 result = friends.change(self.server.db, **payload)
