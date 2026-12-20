@@ -247,14 +247,12 @@ def dispatch(self, payload):
             return RESPONDED
         data = None
     elif self.path == service.SAVE_INITIALIZE_PATH:
-        user_id = payload.get("user_id")
-        if (not isinstance(user_id, str) or not user_id
-                or len(user_id.encode("utf-8")) > 256
-                or not isinstance(payload.get("device_id"), str)
-                or not payload["device_id"]):
-            raise ValueError("user_id and device_id must be nonempty strings; user_id is limited to 256 UTF-8 bytes")
-        if not database.player.tutorial_pending(self.server.db, user_id):
-            self.error_reason = "pending_tutorial_state_missing"
+        # FirstPlayDirector calls this after creation. The starter transaction
+        # already initialized the save, so retries only verify its state.
+        user_id = service.parse_user_id(payload)
+        if (database.player.tutorial_character(self.server.db, user_id) is None
+                or not character_inventory.starter_inventory_initialized(self.server.db, user_id)):
+            self.error_reason = "pending_tutorial_save_not_initialized"
             self.respond(409, {"error": "tutorial state unavailable"})
             return RESPONDED
         data = None

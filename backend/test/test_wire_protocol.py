@@ -785,7 +785,7 @@ class WireProtocolTest(unittest.TestCase):
                 composition = {**claim, "help": 0, "discovery": 0, "big_boss": False}
                 battle_path = "/~app03/v63000/request_new_tutorial.php"
                 init_path = "/~app03/v63000/request_init_savedata.php"
-                init = {"user_id": "1", "device_id": "test"}
+                init = claim
                 self.assertEqual(request(init_path, init)[0], 409)
                 self.assertEqual(request(init_path, init, signed=False)[0], 400)
                 self.assertEqual(request(init_path, init,

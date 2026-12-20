@@ -1,6 +1,6 @@
 # v63000 本地接口清单
 
-> **当前开放范围**　签名接口仅开放登录、按定义库创建存档、读取新手教程战斗、已有存档与已核对的数据查询、后台配置的首领召唤。其他新手发放、其他抽卡、其他战斗及结算等未核实入口已关闭。后台仍可维护资料。下文涉及关闭入口的内容仅记录历史实现，实际开放清单见 `backend/account/signed_dispatch.py`。
+> **当前开放范围**　签名接口仅开放登录、按定义库创建存档、核验存档初始化状态、读取新手教程战斗、已有存档与已核对的数据查询、后台配置的首领召唤。其他新手发放、其他抽卡、其他战斗及结算等未核实入口已关闭。后台仍可维护资料。下文涉及关闭入口的内容仅记录历史实现，实际开放清单见 `backend/account/signed_dispatch.py`。
 
 基于 Android v63000 的 IL2CPP URL 常量、请求方法和响应类型整理。路径前缀为 `/~app03/v63000/`，保留原有拼写及大小写。189 条路径包括 72 条原有路由和 117 条新增路由。原有路由沿用各自的权限、配置及存档要求，部分仍是教程或测试数据。
 
@@ -139,7 +139,7 @@
 | POST | `request_grace_hoju_synthesis.php` | 玩法扩展 | — | `fox_chara_id1, fox_chara_serial_no1, fox_chara_id2, fox_chara_serial_no2, chara_id, chara_serial_no, grace_id_array` |
 | POST | `request_grace_synth.php` | 原有路由 | `SynthesisResponse` | `synth_json` |
 | POST | `request_home_param.php` | 原有路由 | — | `vc` |
-| POST | `request_init_savedata.php` | 原有路由 | — | — |
+| POST | `request_init_savedata.php` | 核验待教程存档 | 空正文 | `session_id`、`user_id`、`device_id` |
 | POST | `request_invite_code.php` | 好友模拟 | `InviteCodeResponse` | — |
 | POST | `request_invitecode_check.php` | 玩法扩展 | `InviteCheckResponse` | `invite_code` |
 | POST | `request_item_param.php` | 原有路由 | `ItemParamResponse` | `itm_id` |

@@ -102,7 +102,7 @@ class UpdateMobanameTests(unittest.TestCase):
     def update_payload(self, user_id):
         return {"user_id": user_id, "session_id": "session", "device_id": "device"}
 
-    def test_published_startup_to_save_creation(self):
+    def test_published_startup_to_tutorial_battle(self):
         payload = self.update_payload("42")
         def post(path, **fields):
             return self.success_body(self.signed_request(self.server, path, {**payload, **fields}))
@@ -118,12 +118,37 @@ class UpdateMobanameTests(unittest.TestCase):
         self.assertEqual(database.player.starter_selection(self.paths, "42"), 0)
         stock = character_inventory.stock(self.paths, "42", self.characters)["stock_array"]
         self.assertEqual([row["char_id"] for row in stock], [self.tutorials[0]["character_id"]])
+        progress = post(service.TUTORIAL_PROGRESS_PATH)
+        for _ in range(2):
+            self.assertEqual(post(service.SAVE_INITIALIZE_PATH), "")
+        self.assertEqual(post(service.TUTORIAL_PROGRESS_PATH), progress)
+        self.assertEqual(character_inventory.stock(self.paths, "42", self.characters)["stock_array"], stock)
+        battle = json.loads(post(service.TUTORIAL_BATTLE_PATH, cam_mode=False))
+        self.assertEqual(battle["chara_id"], stock[0]["char_id"])
 
         with self.assertLogs(level="WARNING") as logs:
             denied = self.signed_request(self.server, service.LOGIN_BONUS_PATH, payload)
         denied.send_response.assert_called_once_with(200)
         self.assertIn(service.LOGIN_BONUS_PATH + " response_id=400 reason=feature_disabled", logs.output[0])
         self.assertNotIn("session", logs.output[0])
+
+    def test_published_save_initialization_rejects_invalid_request_and_unready_save(self):
+        def reject(payload, status, **options):
+            handler = self.signed_request(self.server, service.SAVE_INITIALIZE_PATH, payload, **options)
+            self.error_body(handler, status)
+
+        payload = self.update_payload("42")
+        for key in payload:
+            reject({k: v for k, v in payload.items() if k != key}, 400)
+        reject(payload, 400, invalid_signature=True)
+        reject(payload, 409)
+        self.assertFalse(database.player.save_exists(self.paths, "42"))
+        database.player.create_save(self.paths, "42", 1)
+        reject(payload, 409)
+        self.assertFalse(character_inventory.starter_inventory_initialized(self.paths, "42"))
+        self.assertTrue(database.player.mark_tutorial_complete(self.paths, "42"))
+        reject(payload, 409)
+        self.assertTrue(database.player.is_tutorial_complete(self.paths, "42"))
 
     def test_published_existing_player_and_expiry_sweep(self):
         user = "42"
