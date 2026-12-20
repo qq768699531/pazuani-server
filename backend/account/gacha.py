@@ -415,8 +415,10 @@ def draw(db, user_id, count, request_id=None, *, catalog=None, random_pool=False
 def response(mode, units):
     if mode == "boss":
         return dict(get_chara=units[0], first_flag=units[0]["is_first"], boss_get=True)
+    # v63000 GachaBase.getResultChara indexes every non-null daruma_type
+    # alongside chara_array. Null selects the default type for every draw.
     result = {"chara_array": units, "first_flag": [int(unit["is_first"]) for unit in units],
-              "getItemParam": None, "getItemNum": 0, "daruma_type": [], "contents_array": []}
+              "getItemParam": None, "getItemNum": 0, "daruma_type": None, "contents_array": []}
     if mode == "stepup":
         return dict(gacha_result=result, item_list=[], add_money=0, add_anitama=0, elected=True)
     return result

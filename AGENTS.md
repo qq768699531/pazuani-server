@@ -38,6 +38,8 @@
 
 ## 测试执行
 
+- 所有测试必须基于服务端。使用服务端测试环境、隔离存档、接口请求、响应、日志和数据库记录复现及验收，不操作游戏客户端进行测试。协议资料可以只读核对。涉及管理后台的前端检查仅作为服务端测试的补充。
+
 - 后端测试必须从仓库根目录执行，并设置 `PYTHONPATH` 包含 `backend/account`、`backend` 和仓库根目录。PowerShell 使用 `$env:PYTHONPATH="backend/account;backend;."`。
 - 图鉴相关回归至少运行 `backend.test.test_character_inventory` 和 `backend.test.test_character_definitions`。
 - 协议日志、未知路由和启动测试需要独立记录。它们依赖完整的测试数据库和 HTTP 生命周期，失败时不能归因到图鉴逻辑。

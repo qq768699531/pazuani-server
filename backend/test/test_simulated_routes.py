@@ -524,6 +524,17 @@ class SimulationTests(unittest.TestCase):
         self.post("request_box_gacha_reset", vc="63000", expected=400)
         self.assertEqual(draw, self.post("request_campaign_gacha", gacha_id=32, local_request_id="before"))
 
+    def test_gold_ticket_ten_draw_without_optional_daruma_types(self):
+        self.enable_tab("gold", 73)
+        before = len(self.post("request_stock")["stock_array"])
+        result = self.post("request_campaign_gacha", gacha_id=999999)
+        units = result["chara_array"]
+        self.assertEqual([u["char_id"] for u in units], [73] * 10)
+        self.assertEqual(len({u["serial_no"] for u in units}), 10)
+        self.assertEqual(result["first_flag"], [1] + [0] * 9)
+        self.assertIsNone(result["daruma_type"])
+        self.assertEqual(len(self.post("request_stock")["stock_array"]), before + 10)
+
     def test_campaign_tabs_keep_box_and_friend_separate(self):
         self.post("request_campaign_gacha", gacha_id=16, expected=400)
         self.post("request_campaign_gacha", gacha_id=12345, expected=400)
@@ -537,6 +548,7 @@ class SimulationTests(unittest.TestCase):
             args = dict(gacha_id=group, local_request_id="same")
             draw = self.post("request_campaign_gacha", **args)
             self.assertEqual(draw["chara_array"][0]["char_id"], key)
+            self.assertIsNone(draw["daruma_type"])
             self.assertEqual(draw, self.post("request_campaign_gacha", **args))
         self.assertEqual(panel["friend"]["limited"], 1)
         self.catalog[73]["resource_only"] = True
