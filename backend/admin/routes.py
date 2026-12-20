@@ -11,7 +11,7 @@ from urllib.parse import parse_qs, urlsplit
 
 from database import admin_definitions as admin_database
 from . import preview as admin_preview
-from . import atlas, resources
+from . import atlas, resources, stories
 from . import friends
 from database import admin_items as items
 from database import admin_player as player_database
@@ -215,6 +215,11 @@ class AdminHandler:
                 if not path.is_file():
                     raise LookupError("administration frontend asset not found")
                 self._admin_send(path.read_bytes(), content_type)
+                return
+            if parsed.path == "/admin/api/stories":
+                if parsed.query:
+                    raise ValueError("invalid query")
+                self.respond(200, stories.view(self.server))
                 return
             if parsed.path == "/admin/api/atlas":
                 with self.server.admin_lock:

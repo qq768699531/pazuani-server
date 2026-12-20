@@ -1,5 +1,6 @@
 <script setup>
 import { onBeforeUnmount, provide, ref } from "vue";
+import Stories from "./Stories.vue";
 import Atlas from "./characters/Atlas.vue";
 import Characters from "./characters/Characters.vue";
 import Skills from "./skills/Skills.vue";
@@ -32,7 +33,7 @@ onBeforeUnmount(() => window.removeEventListener("beforeunload", admin.beforeUnl
   </header>
   <main class="container-fluid px-2 px-lg-3 py-2">
     <nav class="nav nav-pills gap-1" aria-label="管理领域">
-      <button v-for="[id, label] in [['characters', '武将图鉴'], ['models', '模型资源库'], ['skills', '技能图鉴'], ['skillEffects', '技能效果图鉴'], ['specials', '必杀图鉴'], ['items', '道具图鉴'], ['players', '玩家管理'], ['friends', '好友管理'], ['pools', '卡池管理']]" :key="id"
+      <button v-for="[id, label] in [['characters', '武将图鉴'], ['models', '模型资源库'], ['skills', '技能图鉴'], ['skillEffects', '技能效果图鉴'], ['specials', '必杀图鉴'], ['items', '道具图鉴'], ['stories', '剧情图鉴'], ['players', '玩家管理'], ['friends', '好友管理'], ['pools', '卡池管理']]" :key="id"
         class="nav-link" :class="{active: view === id}" type="button" :aria-current="view === id ? 'page' : undefined" @click="navigate(id)">{{ label }}</button>
     </nav>
     <Characters v-if="view === 'characters'" :focus="focus" />
@@ -43,6 +44,7 @@ onBeforeUnmount(() => window.removeEventListener("beforeunload", admin.beforeUnl
     </KeepAlive>
     <KeepAlive><Skills v-if="view === 'specials'" kind="special" /></KeepAlive>
     <KeepAlive><PoolEditor v-if="view === 'pools'" /></KeepAlive>
+    <KeepAlive><Stories v-if="view === 'stories'" @open="navigate" /></KeepAlive>
     <Items v-if="view === 'items'" />
     <Friends v-if="view === 'friends'" />
     <Players v-show="view === 'players'" />

@@ -71,6 +71,35 @@ class AdminHttpTests(unittest.TestCase):
         getattr(handler, "do_" + method)()
         return handler.send_response.call_args.args[0], handler.wfile.getvalue(), handler
 
+    def test_story_atlas_is_read_only(self):
+        path = "/admin/api/stories"
+        status, body, _ = self.request("GET", path)
+        self.assertEqual(status, 200)
+        data = json.loads(body)
+        self.assertEqual(len(data["items"]), 75)
+        self.assertEqual(data["items"][0]["id"], 101)
+        self.assertEqual(data["items"][5]["stages"][0]["requires"], [[105, 1]])
+        self.assertIn("error", data["items"][0])
+        self.assertEqual(data["actors"]["6140"]["model_id"], 4710)
+        self.assertEqual(self.request("GET", path + "?user=1")[0], 400)
+        self.assertEqual(self.request("GET", path, origin="https://example.org")[0], 403)
+        self.assertEqual(database.player.played_story_events(self.server.db, "player-1"), [])
+
+    def test_story_timeline(self):
+        xml = """<root><TotalFrame>5</TotalFrame>
+        <MessageFile>Assets/Event/Event_000100/Event_000101.txt</MessageFile>
+        <Element Type="0"><ID>475</ID></Element>
+        <Element><KeyFrame Type="4"><Key Frame="3"><Value>1</Value></Key>
+        <Key Frame="1"><Value>0</Value></Key><Key Frame="5"><Value>20</Value></Key></KeyFrame>
+        <KeyFrame Type="10"><Key Frame="1"><Value>0</Value></Key>
+        <Key Frame="3"><Value>475</Value></Key></KeyFrame>
+        <KeyFrame Type="17"><Key Frame="1"><Value>？？？</Value></Key></KeyFrame></Element></root>"""
+        row = admin.stories.parse(xml, "first\\nline\nsecond", 101)
+        self.assertEqual(row["actors"], [475])
+        self.assertEqual([line["text"] for line in row["dialogue"]], ["first\nline", "second"])
+        self.assertEqual(row["dialogue"][0]["label"], "？？？")
+        self.assertEqual(row["dialogue"][1]["speaker"], 475)
+
     def test_list_options_before_pagination(self):
         def get(query):
             status, body, _ = self.request("GET", "/admin/api/" + query)
