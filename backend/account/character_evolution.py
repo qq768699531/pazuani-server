@@ -28,6 +28,11 @@ def _pairs():
         if (match and moffani.reviewed(match) and int(match["previous_no"]) == row["number"]
                 and match["previous_name"] in names and int(match["Rarity"]) == row["stars"]):
             names.add(match["Japanese"])
+        pair = moffani.shiny_pairs().get(row["model"])
+        if pair:
+            title, star, _ = moffani.base_fields(pair[0])
+            if (star or 1) == row["stars"]:
+                names.add(title + "＋")
         return [(row["number"], row["model"], name, row["stars"]) for name in names]
 
     pairs = set()

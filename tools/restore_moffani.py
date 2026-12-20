@@ -24,26 +24,45 @@ def restore(path, *, commit=False):
         db.execute("BEGIN IMMEDIATE")
         with closing(sqlite3.connect(definitions.DEFAULT_PATH.as_uri() + "?mode=ro", uri=True)) as seed:
             defaults = dict(seed.execute("SELECT id,name FROM characters"))
-        changes, seen = [], set()
+        pairs = moffani.shiny_pairs()
+        relevant = pairs.keys() | moffani.OTHER_BASES.keys()
+        current, desired = {}, {}
         for key, model, number, name, star, attr, portrait, book, label, tier in db.execute("""
                 SELECT c.id,c.model_id,c.collection_no,c.name,c.star_id,p.em_attribute,
                        p.model_id,p.book_no,p.em_name,p.star_id
                 FROM characters c LEFT JOIN character_parameters p USING(id)"""):
             row = rows.get(model)
-            if not row or not moffani.reviewed(row):
+            if model not in relevant and (not row or not moffani.reviewed(row)):
                 continue
-            if (model in seen or (model, number, name, star) != (portrait, book, label, tier)
+            if (model in current or (model, number, name, star) != (portrait, book, label, tier)
                     or is_costume(key, {"model_id": model})):
                 raise ValueError(f"ambiguous or inconsistent model {model}")
-            seen.add(model)
-            # Keep editor choices, including the explicitly selected FC2 spelling for No.116.
-            new_name = name
-            if name in (row["previous_name"], defaults.get(key)) or re.fullmatch(r"Character [0-9]+", name):
-                new_name = "幻聖果心居士" if (number, model) == (116, 116) else row["Japanese"]
-            stars = int(row["Rarity"])
-            values = new_name, 0 if stars == 1 else stars, int(row["Attribute"]) - 1
-            if values != (name, star, attr):
-                changes.append((*values, key))
+            current[model] = key, name, star, attr
+            if model in pairs:
+                continue
+            title, stars, attribute = moffani.base_fields(model)
+            known = {defaults.get(key), title}
+            if row:
+                known.update((row["previous_name"], row["Japanese"]))
+            if name not in known and not re.fullmatch(r"Character [0-9]+", name):
+                title = name
+            desired[model] = title, stars, attribute
+
+        # Resolve after all originals, regardless of database order or displaced IDs.
+        for model, (base, pair) in pairs.items():
+            key, name, _, _ = current[model]
+            title, stars, attribute = desired[base]
+            canonical = moffani.base_fields(base)[0]
+            known = {defaults.get(key), pair["previous"], canonical + "＋", canonical + "+"}
+            if base in moffani.SELECTED:
+                known.add(rows[base]["Japanese"] + "＋")
+            # An editor may have selected a spelling on the shiny form first.
+            if name not in known and not re.fullmatch(r"Character [0-9]+", name) and title == canonical:
+                title = name.rstrip("＋+")
+                desired[base] = title, stars, attribute
+            desired[model] = title + "＋", stars, attribute
+        changes = [(*values, current[model][0]) for model, values in desired.items()
+                   if current[model][1:] != values]
         db.executemany("UPDATE characters SET name=?,star_id=? WHERE id=?",
                        ((name, star, key) for name, star, _, key in changes))
         db.executemany("UPDATE character_parameters SET em_name=?,star_id=?,em_attribute=? WHERE id=?", changes)

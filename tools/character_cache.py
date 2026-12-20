@@ -57,7 +57,7 @@ class AuditCache:
         if any(Path(str(database) + suffix).exists() for suffix in ("-wal", "-journal")):
             return False
         inputs = [database, ROOT / "backend/account/character_collection.py", SOURCE_PATH,
-                  moffani.SOURCE, moffani.SOURCE.with_suffix(".py")]
+                  moffani.SOURCE, moffani.SHINY_SOURCE, moffani.SOURCE.with_suffix(".py")]
         self.snapshot = fingerprint([[(p.name, sha256(p.read_bytes()).hexdigest()) for p in inputs],
                                      sorted(self.stamps.items()), self.configured])
         if not reuse or self.snapshot != self.last:

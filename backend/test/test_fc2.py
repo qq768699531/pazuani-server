@@ -274,6 +274,7 @@ class Fc2Tests(unittest.TestCase):
     def test_wiki_names_replace_placeholders_and_reimport_keeps_the_editors_choice(self):
         rows = research_data.fc2
         options = {r["number"]: r["nameOptions"] for r in rows if r.get("nameOptions")}
+        self.assertEqual(options[576][0], "新選組・土方歳三＋")
         self.assertEqual(options[116], ["無幻果心居士", "幻聖果心居士"])
         self.assertEqual(options[312], ["無幻果心居士＋", "幻聖果心居士＋"])
         self.assertEqual(set(options), {116, 312, 576, 594, 654, 678, 682, 897, 1095, 1458, 1615, 1623, 1795, 1796})

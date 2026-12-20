@@ -35,7 +35,7 @@ class MoffaniTests(unittest.TestCase):
         for item in catalog.values():
             row = rows.get(item["model_id"])
             if row and moffani.reviewed(row):
-                expected = "幻聖果心居士" if item["model_id"] == 116 else row["Japanese"]
+                expected = moffani.SELECTED.get(item["model_id"], row["Japanese"])
                 self.assertEqual(item["name"], expected)
                 self.assertEqual(item["star_level"], int(row["Rarity"]))
                 self.assertEqual(item["param"]["em_attribute"], int(row["Attribute"]) - 1)
@@ -57,8 +57,40 @@ class MoffaniTests(unittest.TestCase):
         with closing(sqlite3.connect(self.path)) as db, db:
             db.execute("UPDATE characters SET name='指定名' WHERE id=482")
             db.execute("UPDATE character_parameters SET em_name='指定名' WHERE id=482")
-        self.assertEqual(restore_moffani.restore(self.path, commit=True), [])
-        self.assertEqual(character_definitions.load(self.path)[482]["name"], "指定名")
+        self.assertEqual(restore_moffani.restore(self.path, commit=True), [598])
+        edited = character_definitions.load(self.path)
+        self.assertEqual(edited[482]["name"], "指定名")
+        self.assertEqual(edited[598]["name"], "指定名＋")
+        with closing(sqlite3.connect(self.path)) as db, db:
+            db.execute("UPDATE characters SET name='別名＋' WHERE id=471")
+            db.execute("UPDATE character_parameters SET em_name='別名＋' WHERE id=471")
+        self.assertEqual(restore_moffani.restore(self.path, commit=True), [466])
+        self.assertEqual(character_definitions.load(self.path)[466]["name"], "別名")
+        self.assertEqual(restore_moffani.restore(self.path), [])
+
+    def test_shiny_pairs_after_fc2(self):
+        restore_fc2.restore(self.path, commit=True)
+        restore_moffani.restore(self.path, commit=True)
+        catalog = character_definitions.load(self.path)
+        models = {item["model_id"]: item for item in catalog.values()}
+        books = {item["collection_no"]: item for item in catalog.values()}
+        self.assertEqual(books[575]["name"], "試衛館・土方歳三＋")
+        self.assertEqual(books[576]["name"], "新選組・土方歳三＋")
+        self.assertEqual(books[460]["name"], "新選組・土方歳三")
+        self.assertEqual(books[312]["name"], "幻聖果心居士＋")
+        self.assertEqual(models[471]["name"], "吉岡直賢＋")
+        self.assertEqual(models[2837]["name"], "真田喜兵衛＋")
+        for no, model in ((989, 1104), (1279, 1315), (1345, 1323), (1348, 1327)):
+            self.assertEqual(books[no]["model_id"], model)
+            self.assertEqual(books[no]["star_level"], 6)
+        self.assertGreater(len(moffani.shiny_pairs()), 1400)
+        for shiny, (base, _) in moffani.shiny_pairs().items():
+            a, b = models[base], models[shiny]
+            self.assertEqual(b["name"], a["name"] + "＋", shiny)
+            self.assertEqual(b["star_level"], a["star_level"], shiny)
+            self.assertEqual(b["param"]["em_attribute"], a["param"]["em_attribute"], shiny)
+            self.assertNotEqual(b["collection_no"], a["collection_no"])
+        self.assertEqual(restore_moffani.restore(self.path), [])
 
     def test_reject_inconsistent_model_and_seed(self):
         with self.assertRaises(ValueError):

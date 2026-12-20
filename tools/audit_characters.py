@@ -277,7 +277,7 @@ def main():
             print(json.dumps(cache.report(query), ensure_ascii=False, indent=2))
             return
     items = list(catalog(args.database))
-    sources = [*research_data.evidence(), *moffani.evidence()]
+    sources = [*research_data.evidence(), *moffani.evidence(), *moffani.shiny_evidence()]
     assets = None
     if folder.is_dir():
         assets = {int(p.stem[3:]) for p in folder.glob("No_*.assetbundle") if p.stem[3:].isdigit()}
