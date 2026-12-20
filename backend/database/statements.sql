@@ -498,6 +498,9 @@ SELECT receipt, mode, sale, quantity, sub FROM local_orders WHERE user_id=? AND 
 -- name: activity_retry
 SELECT receipt, mode, sale, quantity, sub FROM local_orders
 WHERE user_id=? AND request_key IS NULL AND mode=? AND sale=? AND quantity=? AND sub=? AND created>?
+AND (mode!='item' OR NOT EXISTS (
+    SELECT 1 FROM activity_progress a WHERE a.user_id=local_orders.user_id
+    AND a.metric='item.applied.' || local_orders.receipt))
 AND (mode='item' OR NOT EXISTS (
     SELECT 1 FROM gacha_draws g WHERE g.user_id=local_orders.user_id
     AND g.request_id='bill:' || local_orders.receipt))

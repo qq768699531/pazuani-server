@@ -95,8 +95,11 @@ def apply(db, user, action, data, catalog):
         order = tx.lookup(user, receipt, mode)
         if not order:
             raise LookupError("unknown test receipt")
-    if mode == "item":
-        return {"status": "OK"}
+        if mode == "item":
+            # Test checkout grants once at creation. Acknowledgement closes
+            # the retry window without granting again or invalidating the receipt.
+            tx.put(user, "item.applied." + receipt, 1)
+            return {"status": "OK"}
     if not catalog:
         raise LookupError("unavailable pool")
     draw_mode = {"gacha": "campaign", "stepup_gacha": "stepup", "boss_gacha": "boss"}[mode]

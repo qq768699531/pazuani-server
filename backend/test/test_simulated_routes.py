@@ -410,6 +410,21 @@ class SimulationTests(unittest.TestCase):
             self.assertNotEqual(self.post("create_bill_item", **args)["id"], ids[0])
         self.assertEqual(wallet.balance(self.db, "1")["anitama"], before["anitama"] + 200)
 
+    def test_confirmed_item_order_allows_another_purchase_within_retry_window(self):
+        args = dict(sale_id=16, quantity=1, sub_id=-1)
+        with mock.patch("server_clock.unix_seconds", return_value=100):
+            for endpoint in ("apply_bill_item", "apply_bill_item_unity"):
+                receipt = self.post("create_bill_item", **args)["id"]
+                self.assertEqual(self.post("create_bill_item", **args)["id"], receipt)
+                for _ in range(2):
+                    self.assertEqual(self.post(endpoint, transaction_id=receipt), {"status": "OK"})
+            self.assertEqual(self.post("request_user_item")["user_items"][0]["num"], 2)
+            keyed = dict(args, local_request_id="explicit-order")
+            order = self.post("create_bill_item", **keyed)
+            self.post("apply_bill_item", transaction_id=order["id"])
+            self.assertEqual(self.post("create_bill_item", **keyed), order)
+            self.assertEqual(self.post("request_user_item")["user_items"][0]["num"], 3)
+
     def test_local_checkout(self):
         fixtures.open_pool(self.db, "paid", self.catalog)
         fixtures.open_pool(self.db, "boss", self.catalog)
