@@ -261,23 +261,24 @@ class DefinitionDatabaseTests(unittest.TestCase):
                 self.assertFalse((Path(directory) / missing).exists())
 
     def test_cross_database_write_transaction_locks_both_files(self):
-        with tempfile.TemporaryDirectory() as directory:
-            paths = fixtures.two_databases(directory)
-            database.player.initialize_saves(paths)
-            database.player.create_save(paths, "player", 1)
-            with database.core.connect(paths) as connection:
-                connection.execute(database.core._sql("begin_write_transaction"))
-                for path, statement, params in (
-                    (paths.users, database.core._sql("create_save_01"), ("other", 1)),
-                    (paths.definitions, definition_database._SQL["upsert_story_character"],
-                     (32000, "new", 1, 0)),
-                ):
-                    with self.subTest(path=path), closing(sqlite3.connect(path, timeout=0)) as other:
-                        with self.assertRaises(sqlite3.OperationalError):
-                            other.execute(statement, params)
-                connection.rollback()
-            self.assertTrue(database.player.save_exists(paths, "player"))
-            self.assertEqual(service.load_story_character(paths)[32000]["name"], "Character 1")
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        directory = temporary.name
+        paths = fixtures.two_databases(directory)
+        database.player.initialize_saves(paths)
+        database.player.create_save(paths, "player", 1)
+        with database.core.connect(paths) as connection:
+            connection.execute(database.core._sql("begin_write_transaction"))
+            for path, statement, params in (
+                (paths.users, database.core._sql("create_save_01"), ("other", 1)),
+                (paths.definitions, definition_database._SQL["upsert_story_character"],
+                 (32000, "new", 1, 0)),
+            ):
+                with self.subTest(path=path), closing(sqlite3.connect(path, timeout=0)) as other:
+                    self.assertRaises(sqlite3.OperationalError, other.execute, statement, params)
+            connection.rollback()
+        self.assertTrue(database.player.save_exists(paths, "player"))
+        self.assertEqual(service.load_story_character(paths)[32000]["name"], "Character 1")
 
     def test_player_mail_and_gacha_use_separate_databases(self):
         with tempfile.TemporaryDirectory() as directory:

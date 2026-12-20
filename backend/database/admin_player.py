@@ -90,37 +90,36 @@ def update_section(path, user_id, section, changes, expected):
     if (not isinstance(section, str) or section not in fields or not isinstance(changes, dict) or not changes
             or not set(changes) <= fields[section] or not isinstance(expected, str)):
         raise ValueError("invalid player section changes")
-    with database.core.connect(path) as db:
+    with database.core.connect(path) as db, db:
         db.execute(_STATEMENTS["begin_write"])
-        with db:
-            current = _sections(db, user_id)[section]
-            if current is None:
-                raise LookupError("player section is not initialized")
-            if current["revision"] != expected:
-                raise ValueError("player section changed since it was loaded")
-            values = {**current["values"], **changes}
-            transaction = _PlayerEdit(db)
-            if section == "home":
-                if values["display_name"] is not None:
-                    numeric_rules.validate_display_name(values["display_name"])
-                settings = {key: values[key] for key in _HOME if key != "display_name"}
-                numeric_rules.validate_home_settings(settings)
-                previous = transaction.home_settings(user_id)
-                transaction.update_home_settings(user_id, values["display_name"],
-                                                 settings, previous[2], previous[3])
-            elif section == "preferences":
-                for key in _PREFERENCES:
-                    _flag(values[key], key)
-                db.execute(_STATEMENTS["update_preferences"], (user_id, *(int(values[key]) for key in _PREFERENCES)))
-            elif section == "restaurant":
-                rate = values["manpuku_rate"]
-                if type(rate) not in (int, float) or not math.isfinite(rate) or not 0 <= rate <= 1:
-                    raise ValueError("invalid restaurant fullness")
-                _flag(values["realtime_countdown_end"], "restaurant countdown")
-                db.execute(_STATEMENTS["update_restaurant"], (rate, int(values["realtime_countdown_end"]), user_id))
-            else:
-                admin_progress.edit_progress(transaction, user_id, values, changes)
-            return _sections(db, user_id)[section]
+        current = _sections(db, user_id)[section]
+        if current is None:
+            raise LookupError("player section is not initialized")
+        if current["revision"] != expected:
+            raise ValueError("player section changed since it was loaded")
+        values = {**current["values"], **changes}
+        transaction = _PlayerEdit(db)
+        if section == "home":
+            if values["display_name"] is not None:
+                numeric_rules.validate_display_name(values["display_name"])
+            settings = {key: values[key] for key in _HOME if key != "display_name"}
+            numeric_rules.validate_home_settings(settings)
+            previous = transaction.home_settings(user_id)
+            transaction.update_home_settings(user_id, values["display_name"],
+                                             settings, previous[2], previous[3])
+        elif section == "preferences":
+            for key in _PREFERENCES:
+                _flag(values[key], key)
+            db.execute(_STATEMENTS["update_preferences"], (user_id, *(int(values[key]) for key in _PREFERENCES)))
+        elif section == "restaurant":
+            rate = values["manpuku_rate"]
+            if type(rate) not in (int, float) or not math.isfinite(rate) or not 0 <= rate <= 1:
+                raise ValueError("invalid restaurant fullness")
+            _flag(values["realtime_countdown_end"], "restaurant countdown")
+            db.execute(_STATEMENTS["update_restaurant"], (rate, int(values["realtime_countdown_end"]), user_id))
+        else:
+            admin_progress.edit_progress(transaction, user_id, values, changes)
+        return _sections(db, user_id)[section]
 
 
 def mail_record(row):
@@ -136,36 +135,35 @@ def update_mail(path, user_id, uid, changes, expected):
     if (not isinstance(uid, str) or not uid or not isinstance(changes, dict) or not changes
             or not set(changes) <= set(_MAIL) - {"claimed"} or not isinstance(expected, str)):
         raise ValueError("invalid mail changes")
-    with database.core.connect(path) as db:
+    with database.core.connect(path) as db, db:
         db.execute(_STATEMENTS["begin_write"])
-        with db:
-            previous = db.execute(_STATEMENTS["edit_mail"], (user_id, uid)).fetchone()
-            if previous is None:
-                raise LookupError("mail not found")
-            current = mail_record(previous)
-            if current["revision"] != expected:
-                raise ValueError("mail changed since it was loaded")
-            values = {**current, **changes}
-            if (not isinstance(values["subject"], str) or not values["subject"].strip()
-                    or len(values["subject"]) > 100 or not isinstance(values["body"], str)
-                    or len(values["body"]) > 4000):
-                raise ValueError("invalid mail text")
-            for key in ("is_html", "opened"):
-                _flag(values[key], key)
-            date = values["received_at"]
-            if not isinstance(date, str) or not re.fullmatch(
-                    r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(?:\.[0-9]{1,6})?Z", date):
-                raise ValueError("invalid mail date")
-            datetime.fromisoformat(date[:-1] + "+00:00")
-            if set(changes) & {"money", "anitama"}:
-                if current["claimed"] is not False:
-                    raise ValueError("only unclaimed mail attachments can be edited")
-                for key in ("money", "anitama"):
-                    _integer(values[key], f"mail {key}")
-                db.execute(_STATEMENTS["update_mail_reward"], (values["money"], values["anitama"], user_id, uid))
-            db.execute(_STATEMENTS["update_mail_content"], (
-                values["subject"], values["body"], date, int(values["is_html"]), int(values["opened"]), user_id, uid))
-            return mail_record(db.execute(_STATEMENTS["edit_mail"], (user_id, uid)).fetchone())
+        previous = db.execute(_STATEMENTS["edit_mail"], (user_id, uid)).fetchone()
+        if previous is None:
+            raise LookupError("mail not found")
+        current = mail_record(previous)
+        if current["revision"] != expected:
+            raise ValueError("mail changed since it was loaded")
+        values = {**current, **changes}
+        if (not isinstance(values["subject"], str) or not values["subject"].strip()
+                or len(values["subject"]) > 100 or not isinstance(values["body"], str)
+                or len(values["body"]) > 4000):
+            raise ValueError("invalid mail text")
+        for key in ("is_html", "opened"):
+            _flag(values[key], key)
+        date = values["received_at"]
+        if not isinstance(date, str) or not re.fullmatch(
+                r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(?:\.[0-9]{1,6})?Z", date):
+            raise ValueError("invalid mail date")
+        datetime.fromisoformat(date[:-1] + "+00:00")
+        if set(changes) & {"money", "anitama"}:
+            if current["claimed"] is not False:
+                raise ValueError("only unclaimed mail attachments can be edited")
+            for key in ("money", "anitama"):
+                _integer(values[key], f"mail {key}")
+            db.execute(_STATEMENTS["update_mail_reward"], (values["money"], values["anitama"], user_id, uid))
+        db.execute(_STATEMENTS["update_mail_content"], (
+            values["subject"], values["body"], date, int(values["is_html"]), int(values["opened"]), user_id, uid))
+        return mail_record(db.execute(_STATEMENTS["edit_mail"], (user_id, uid)).fetchone())
 
 
 def _gacha_config(db, kind, eligible=None):

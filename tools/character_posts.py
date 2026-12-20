@@ -204,6 +204,35 @@ def atlas_status(path):
                 for model, name, number, star, cost in rows}
 
 
+def _render_character(row, entry, candidates, atlas, characters, html, folder):
+    model = candidates.get(row["id"], {}).get(entry["name"])
+    label = [entry["name"]]
+    if entry.get("provisional"):
+        label.append("暂名")
+    if entry.get("beastForm"):
+        label.append("兽化")
+    if "attribute" in entry:
+        label.append(entry["attribute"] + "属性")
+    if "stars" in entry:
+        label.append(f'起始{entry["stars"]}星')
+    if "evolutionStars" in entry:
+        label.append(f'可进化至{entry["evolutionStars"]}星')
+    if model:
+        entry["candidateModel"] = model
+        number, stars, cost = (atlas or {}).get((model, entry["name"].replace("・", "")), (None,) * 3)
+        if number is not None:
+            entry.update(collectionNo=number, atlasStars=stars, cost=cost)
+            label.append(f"图鉴星级 {stars or '待核'} · Cost {cost or '待核'}")
+            label.append(f"已接入 No.{number} · 模型 {model}")
+        else:
+            label.append(f"候选模型 {model}")
+    characters.append(dict(source=row["url"], **entry))
+    html.append("<div>" + escape(" · ".join(label)))
+    if model and (folder / f"model-{model}.png").is_file():
+        html.append(f'<img loading="lazy" src="model-{model}.png" alt="候选立绘">')
+    html.append("</div>")
+
+
 def report(folder, rows, atlas=None):
     matches = research_data.post_matches
     candidates = research_data.artwork
@@ -225,32 +254,7 @@ def report(folder, rows, atlas=None):
         if group:
             html.append('<section class="group">')
             for entry in group:
-                model = candidates.get(row["id"], {}).get(entry["name"])
-                label = [entry["name"]]
-                if entry.get("provisional"):
-                    label.append("暂名")
-                if entry.get("beastForm"):
-                    label.append("兽化")
-                if "attribute" in entry:
-                    label.append(entry["attribute"] + "属性")
-                if "stars" in entry:
-                    label.append(f'起始{entry["stars"]}星')
-                if "evolutionStars" in entry:
-                    label.append(f'可进化至{entry["evolutionStars"]}星')
-                if model:
-                    entry["candidateModel"] = model
-                    number, stars, cost = (atlas or {}).get((model, entry["name"].replace("・", "")), (None,) * 3)
-                    if number is not None:
-                        entry.update(collectionNo=number, atlasStars=stars, cost=cost)
-                        label.append(f"图鉴星级 {stars or '待核'} · Cost {cost or '待核'}")
-                        label.append(f"已接入 No.{number} · 模型 {model}")
-                    else:
-                        label.append(f"候选模型 {model}")
-                characters.append(dict(source=row["url"], **entry))
-                html.append("<div>" + escape(" · ".join(label)))
-                if model and (folder / f"model-{model}.png").is_file():
-                    html.append(f'<img loading="lazy" src="model-{model}.png" alt="候选立绘">')
-                html.append("</div>")
+                _render_character(row, entry, candidates, atlas, characters, html, folder)
             html.append("</section>")
         for number, match in matches.items():
             if match["source"] != row["url"]:

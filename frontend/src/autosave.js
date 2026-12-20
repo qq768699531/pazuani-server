@@ -8,6 +8,15 @@ export class AutosaveQueue {
   }
   static clone(value) { return JSON.parse(JSON.stringify(value)); }
   static equal(left, right) { return JSON.stringify(left) === JSON.stringify(right); }
+  static commit(entry, snapshot, token) {
+    const canonical = entry.committed?.(snapshot, token);
+    if (canonical === undefined) return;
+    for (const key of Object.keys(snapshot)) {
+      if (AutosaveQueue.equal(entry.desired[key], snapshot[key]))
+        entry.desired[key] = AutosaveQueue.clone(canonical[key]);
+    }
+    entry.base = AutosaveQueue.clone(canonical);
+  }
   pending() { return this.busy || this.entries.size > 0; }
   stage(key, base, desired, token, save, committed) {
     let entry = this.entries.get(key);
@@ -36,13 +45,7 @@ export class AutosaveQueue {
         const token = await entry.save(entry.base, snapshot, entry.token);
         entry.base = snapshot;
         entry.token = token;
-        const canonical = entry.committed?.(snapshot, token);
-        if (canonical !== undefined) {
-          for (const key of Object.keys(snapshot))
-            if (AutosaveQueue.equal(entry.desired[key], snapshot[key]))
-              entry.desired[key] = AutosaveQueue.clone(canonical[key]);
-          entry.base = AutosaveQueue.clone(canonical);
-        }
+        AutosaveQueue.commit(entry, snapshot, token);
         entry.inFlight = false;
         if (AutosaveQueue.equal(entry.base, entry.desired)) this.entries.delete(key);
       } catch (failure) {

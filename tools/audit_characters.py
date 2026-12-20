@@ -36,13 +36,14 @@ def reported(row):
         values["attribute"] = row["attribute"].replace("火", "炎")
     if isinstance(row.get("skill"), dict):
         for i, skill in enumerate([row["skill"], *row.get("awake", [])]):
-            if skill:
-                label = skill["name"]
-                if skill.get("level") is not None:
-                    label += f"LV{skill['level']}"
-                values[f"skill_{i+1}"] = normalized(label)
-                if i and "unlock" in skill:
-                    values[f"unlock_{i}"] = skill["unlock"]
+            if not skill:
+                continue
+            label = skill["name"]
+            if skill.get("level") is not None:
+                label += f"LV{skill['level']}"
+            values[f"skill_{i+1}"] = normalized(label)
+            if i and "unlock" in skill:
+                values[f"unlock_{i}"] = skill["unlock"]
     for i, label in enumerate(row.get("skills", [])):
         if label:
             label, unlock = re.fullmatch(r"(.*?)(?:\s*\[\+(\d+)\])?", label).groups()
@@ -50,6 +51,30 @@ def reported(row):
             if i and unlock is not None:
                 values[f"unlock_{i}"] = int(unlock)
     return values
+
+
+def _check_catalog_fields(r, item, skills):
+    for left, right in (("id", "em_id"), ("name", "em_name"), ("model_id", "portrait"),
+                        ("star_id", "tier"), ("collection_no", "book_no")):
+        if r[left] != r[right]:
+            item["defects"].append(f"{left}≠{right}")
+    attr = r["em_attribute"]
+    # Test compatibility: poster cards explicitly marked なし use the empty shape.
+    valid_shape = bool(r["geo"]) or (r["geo"] == 0 and r["special"] == "なし")
+    if attr not in range(5) or item["stars"] not in range(1, 8) or not valid_shape or item["number"] <= 0:
+        item["defects"].append("无效属性、星级、必杀或编号")
+    item["attribute"] = "炎氷嵐聖魔"[attr] if attr in range(5) else None
+    if r["override_id"] is not None:
+        item["special"] = f'自定义图形 {r["geo"]}'
+    item.update({k: r[col] for k, col in STATS.items()})
+    for i in range(1, 5):
+        key = f"skill_{i}"
+        if r[key] not in skills:
+            item["defects"].append(f"{key} 引用缺失")
+        item[key] = normalized(skills.get(r[key], ""))
+    for lo, hi in zip(GROUPS["初值"], GROUPS["满级"]):
+        if item[hi] < item[lo]:
+            item["defects"].append(f"{hi}<{lo}")
 
 
 def catalog(path):
@@ -76,32 +101,48 @@ def catalog(path):
                 item["defects"].append("缺参数行")
                 yield item
                 continue
-            for left, right in (("id", "em_id"), ("name", "em_name"), ("model_id", "portrait"),
-                                ("star_id", "tier"), ("collection_no", "book_no")):
-                if r[left] != r[right]:
-                    item["defects"].append(f"{left}≠{right}")
-            attr = r["em_attribute"]
-            # Test compatibility: poster cards explicitly marked なし use the empty shape.
-            valid_shape = bool(r["geo"]) or (r["geo"] == 0 and r["special"] == "なし")
-            if attr not in range(5) or item["stars"] not in range(1, 8) or not valid_shape or number <= 0:
-                item["defects"].append("无效属性、星级、必杀或编号")
-            item["attribute"] = "炎氷嵐聖魔"[attr] if attr in range(5) else None
-            if r["override_id"] is not None:
-                item["special"] = f'自定义图形 {r["geo"]}'
-            item.update({k: r[col] for k, col in STATS.items()})
-            for i in range(1, 5):
-                key = f"skill_{i}"
-                if r[key] not in skills:
-                    item["defects"].append(f"{key} 引用缺失")
-                item[key] = normalized(skills.get(r[key], ""))
-            for lo, hi in zip(GROUPS["初值"], GROUPS["满级"]):
-                if item[hi] < item[lo]:
-                    item["defects"].append(f"{hi}<{lo}")
+            _check_catalog_fields(r, item, skills)
             yield item
 
 
 def placeholder(item):
     return not item["name"].strip() or bool(re.fullmatch(r"Character \d+", item["name"]))
+
+
+def _record_cached_fields(actual, refs, fields, kind, saved):
+    if actual and actual["state"] == "公开":
+        refs[actual["id"]].add(kind)
+        fields[actual["id"]].update(saved["fields"])
+
+
+def _compare_report(actual, model, kind, row, models, fields, issues, key):
+    covered = []
+    if model is not None and model != actual["model"]:
+        issues.append("立绘关联不同")
+    if "pair" in row:
+        anchors = models.get(row["pair"]["source"], [])
+        if len(anchors) != 1 or anchors[0]["name"] != row["pair"]["name"]:
+            issues.append("配对来源已变")
+    if kind == "同名笔记":
+        issues.append("形态待核")
+    elif (row.get("name") and actual["name"] not in row.get("nameOptions", ())
+          and normalized(row["name"]) != normalized(actual["name"])):
+        issues.append("名称占位" if placeholder(actual) else "名称不同")
+    elif kind in ("详情截图", "图鉴头像") and not row.get("name"):
+        issues.append("截图名称待核")
+        if placeholder(actual):
+            issues.append("名称占位")
+    elif row.get("name"):
+        expected = reported(row)
+        if model is None or model == actual["model"] or kind in NUMBERED:
+            fields[key].update(expected)
+            covered = list(expected)
+        for field, value in expected.items():
+            if field.startswith("unlock_"):
+                continue
+            if field != "name" and actual.get(field) != value:
+                issues.append(f"{field}={actual.get(field)}→{value}")
+    return covered
 
 
 def audit(items, sources, assets=None, cache=None):
@@ -139,9 +180,7 @@ def audit(items, sources, assets=None, cache=None):
                                         cache.stamp(actual["model"]) if actual else None)
             if saved is not None:
                 cache.add(token, saved, normalized)
-                if actual and actual["state"] == "公开":
-                    refs[actual["id"]].add(kind)
-                    fields[actual["id"]].update(saved["fields"])
+                _record_cached_fields(actual, refs, fields, kind, saved)
                 checks.append(saved["result"])
                 continue
         covered = []
@@ -159,31 +198,7 @@ def audit(items, sources, assets=None, cache=None):
         else:
             key = actual["id"]
             refs[key].add(kind)
-            if model is not None and model != actual["model"]:
-                issues.append("立绘关联不同")
-            if "pair" in row:
-                anchors = models.get(row["pair"]["source"], [])
-                if len(anchors) != 1 or anchors[0]["name"] != row["pair"]["name"]:
-                    issues.append("配对来源已变")
-            if kind == "同名笔记":
-                issues.append("形态待核")
-            elif (row.get("name") and actual["name"] not in row.get("nameOptions", ())
-                  and normalized(row["name"]) != normalized(actual["name"])):
-                issues.append("名称占位" if placeholder(actual) else "名称不同")
-            elif kind in ("详情截图", "图鉴头像") and not row.get("name"):
-                issues.append("截图名称待核")
-                if placeholder(actual):
-                    issues.append("名称占位")
-            elif row.get("name"):
-                expected = reported(row)
-                if model is None or model == actual["model"] or kind in NUMBERED:
-                    fields[key].update(expected)
-                    covered = list(expected)
-                for field, value in expected.items():
-                    if field.startswith("unlock_"):
-                        continue
-                    if field != "name" and actual.get(field) != value:
-                        issues.append(f"{field}={actual.get(field)}→{value}")
+            covered = _compare_report(actual, model, kind, row, models, fields, issues, key)
         checks.append(dict(kind=kind, no=no, name=row.get("name", row.get("nameFragment", "")),
                            current=actual["number"] if actual else None, currentName=actual["name"] if actual else "",
                            currentModel=actual["model"] if actual else None, candidate=model,

@@ -303,12 +303,13 @@ class Fc2Tests(unittest.TestCase):
             samples = [books[n] for n in record["samples"]]
             for low, high, _, _ in character_growth.PAIRS:
                 values = record["values"]
-                if high in values or low in values:
-                    ratio = statistics.median(Fraction(r[high], r[low]) for r in samples)
-                    if high in values:
-                        self.assertEqual(values[high], round(row[low] * ratio))
-                    else:
-                        self.assertEqual(values[low], round(row[high] / ratio))
+                if high not in values and low not in values:
+                    continue
+                ratio = statistics.median(Fraction(r[high], r[low]) for r in samples)
+                if high in values:
+                    self.assertEqual(values[high], round(row[low] * ratio))
+                else:
+                    self.assertEqual(values[low], round(row[high] / ratio))
         self.assertEqual(character_growth.with_estimates(dict(models[14], maxHp=999))["maxHp"], 999)
 
     def test_conflict_rolls_back_the_entire_import(self):

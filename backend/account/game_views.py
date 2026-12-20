@@ -105,6 +105,20 @@ def stepup(tx, user, catalog, config, group):
                  evoCharaModelIdList=[featured["model_id"]])
 
 
+def _open_draw_tab(tx, action, enabled, catalog):
+    now = server_clock.unix_seconds()
+    tabs = {0: "boss"} if action == "boss_get_gacha_param" else gacha.STEPS
+    for group, kind in tabs.items():
+        config = tx.draw_config(kind)
+        if enabled and config.is_open(now):
+            candidates = gacha.configured_pool(tx, catalog, kind)[0]
+            if candidates:
+                break
+    else:
+        enabled, candidates = False, []
+    return group, kind, config, candidates, enabled
+
+
 def handle(db, user, action, data, catalog, enabled):
     view = deepcopy(VIEWS.get(action, {}))
     if action == "shop_item":
@@ -119,16 +133,7 @@ def handle(db, user, action, data, catalog, enabled):
         party = []
     with database.activities.transaction(db) as tx:
         if action in ("gacha_param", "get_select_stepup_gacha", "boss_get_gacha_param"):
-            now = server_clock.unix_seconds()
-            tabs = {0: "boss"} if action == "boss_get_gacha_param" else gacha.STEPS
-            for group, kind in tabs.items():
-                config = tx.draw_config(kind)
-                if enabled and config.is_open(now):
-                    candidates = gacha.configured_pool(tx, catalog, kind)[0]
-                    if candidates:
-                        break
-            else:
-                enabled, candidates = False, []
+            group, kind, config, candidates, enabled = _open_draw_tab(tx, action, enabled, catalog)
         if not tx.save_exists(user):
             raise LookupError("missing save")
         if action == "shop_lucky_bag":

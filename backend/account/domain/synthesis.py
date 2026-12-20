@@ -1,0 +1,115 @@
+"""Test-compatible character synthesis rules, independent of inventory and storage."""
+
+import copy
+import struct
+
+from . import numeric_rules
+from .numeric_rules import MAX_CLIENT_INT as MAX_INT
+
+
+def awake_material_allowed(target, material, rules):
+    target_id = target["char_id"]
+    material_id = material["char_id"]
+    if material_id == target_id:
+        return True
+    # Original client protocol field `rarity_id` carries the star definition ID.
+    star_id = target["param"].get("rarity_id")
+    if type(star_id) is not int or not 0 <= star_id <= MAX_INT:
+        raise ValueError("invalid target star definition id")
+    game_star_id = star_id - 100 if star_id > 100 else star_id
+    if 200000 <= material_id < 300000 and material_id - 200000 == target_id:
+        return game_star_id <= 9999
+    return any(item["chara_id"] == material_id and game_star_id <= item["rarity"]
+               for item in rules["awakening_materials"])
+
+
+def _awake_level(character):
+    value = character.get("awake_param", {}).get("lv")
+    if type(value) is not int or not 0 <= value <= 99:
+        raise ValueError("invalid character awakening")
+    return value
+
+
+def _material_exp(material, target, rules):
+    def single(value):
+        return struct.unpack("f", struct.pack("f", value))[0]
+
+    value = rules["material_base_experience"] + int(
+        single(single(material["exp"]) * single(rules["material_experience_rate"])))
+    if material["param"]["em_attribute"] == target["param"]["em_attribute"]:
+        value = int(single(single(value) * 1.5))
+    if value > MAX_INT:
+        raise OverflowError("material experience exceeds client range")
+    return value
+
+
+def _apply_awakening(target, materials, rules, current, material_levels, updated):
+    if any(not awake_material_allowed(target, material, rules) for material in materials):
+        raise ValueError("invalid awakening material")
+    maximum = rules["awakening_max_level"]
+    if current >= maximum:
+        raise ValueError("character awakening is at maximum")
+    new_level = min(maximum, current + sum(level + 1 for level in material_levels))
+    for key in ("hp_up", "atk_up", "rec_up"):
+        value = target["awake_param"].get(key)
+        if type(value) is not int or not 0 <= value <= MAX_INT:
+            raise ValueError("invalid awakening attribute")
+        updated["awake_param"][key] = value + (
+            new_level - current) * rules["awakening_attribute_per_level"]
+        if updated["awake_param"][key] > MAX_INT:
+            raise OverflowError("awakening attribute exceeds client range")
+    updated["awake_param"]["lv"] = new_level
+    updated["awake_param"]["lv_max"] = new_level >= maximum
+
+
+def _apply_grace(target, materials, capability, updated):
+    if any(material["char_id"] != target["char_id"] for material in materials):
+        raise ValueError("synthesis material does not match character")
+    maximum = capability
+    current_slots = target.get("grace_num")
+    if (maximum is None or maximum <= 0 or type(current_slots) is not int
+            or not 0 <= current_slots < maximum):
+        raise ValueError("character grace capability unavailable or full")
+    if any(type(m.get("grace_num")) is not int or m["grace_num"] < 0
+           or type(m.get("isGraceSynthesis")) is not bool for m in materials):
+        raise ValueError("invalid grace material")
+    if any(m["grace_num"] == 0 and not m["isGraceSynthesis"] for m in materials):
+        raise ValueError("character is not a grace material")
+    updated["grace_num"] = min(maximum, current_slots + sum(
+        2 if material["grace_num"] > 0 else 1 for material in materials))
+    updated["param"]["em_grace_max"] = maximum
+
+
+def calculate(target, materials, mode, rules, progression, *, capability, campaign_active):
+    """Return a new character and its cost without modifying the owned instances."""
+    if mode not in ("level", "awake", "grace"):
+        raise ValueError("invalid synthesis mode")
+    updated = copy.deepcopy(target)
+    if mode == "level":
+        maximum = target["param"]["em_maxlv"]
+        if target["lv"] >= maximum:
+            raise ValueError("character is at maximum level")
+        gained = sum(_material_exp(material, target, rules) for material in materials)
+        if campaign_active:
+            gained = gained * 3 // 2
+        experience = numeric_rules.add_total_experience(target["exp"], gained)
+        updated["exp"] = experience
+        updated["lv"] = numeric_rules.character_level_for_total_experience(
+            experience, progression, maximum)
+        cost = (rules["powerup_money_per_material"] * len(materials)
+                * (1 + rules["powerup_level_cost_rate"] * (target["lv"] - 1)))
+    else:
+        current = _awake_level(target)
+        material_levels = [_awake_level(material) for material in materials]
+        cost_rate = target["awake_param"].get("cost")
+        if type(cost_rate) is not int or not 0 <= cost_rate <= MAX_INT:
+            raise ValueError("invalid awakening cost")
+        cost = cost_rate * (current + sum(level + 1 for level in material_levels))
+        if mode == "awake":
+            _apply_awakening(target, materials, rules, current, material_levels, updated)
+        else:
+            _apply_grace(target, materials, capability, updated)
+
+    if cost > MAX_INT:
+        raise OverflowError("synthesis cost exceeds client range")
+    return updated, cost

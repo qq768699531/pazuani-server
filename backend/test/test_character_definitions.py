@@ -706,6 +706,15 @@ class TutorialAcquisitionTests(unittest.TestCase):
             self.assertTrue(home_state.initialize_display_name(self.db, "user", "Player"))
             self.assertEqual(home_state.menu(self.db, "user", economy)["name"], "Configured name")
 
+    def _assert_invalid_settings_preserved(self, economy, invalid_settings, old):
+        for operation in (lambda: home_state.menu(self.db, "user", economy),
+                          lambda: home_state.initialize_display_name(self.db, "user", "Player")):
+            with self.assertRaises(ValueError):
+                operation()
+            with database.commander.commander_transaction(self.db) as transaction:
+                self.assertEqual(transaction.home_settings("user"),
+                                 (None, invalid_settings, *old[2:]))
+
     def test_home_name_validation_and_persistence_failures_leave_null_name_unchanged(self):
         self.create("user", 0)
         economy = numeric_rules.load_economy_rewards()
@@ -715,13 +724,7 @@ class TutorialAcquisitionTests(unittest.TestCase):
             with self.subTest(settings=invalid_settings):
                 with database.commander.commander_transaction(self.db) as transaction:
                     transaction.update_home_settings("user", None, invalid_settings, *old[2:])
-                for operation in (lambda: home_state.menu(self.db, "user", economy),
-                                  lambda: home_state.initialize_display_name(self.db, "user", "Player")):
-                    with self.assertRaises(ValueError):
-                        operation()
-                    with database.commander.commander_transaction(self.db) as transaction:
-                        self.assertEqual(transaction.home_settings("user"),
-                                         (None, invalid_settings, *old[2:]))
+                self._assert_invalid_settings_preserved(economy, invalid_settings, old)
         with database.commander.commander_transaction(self.db) as transaction:
             transaction.update_home_settings("user", None, *old[1:])
         invalid_rules = {**numeric_rules.load_home_menu(), "initial_display_name": ""}

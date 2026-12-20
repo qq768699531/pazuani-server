@@ -75,8 +75,7 @@ class NumericRulesTests(unittest.TestCase):
             for name in ("", " ", "bad\nname", "a" * 257, None):
                 with self.subTest(name=name):
                     definitions.save_rules(path, "home_menu_rules", {**data, "initial_display_name": name})
-                    with self.assertRaises(ValueError):
-                        numeric_rules.load_home_menu(path)
+                    self.assertRaises(ValueError, numeric_rules.load_home_menu, path)
 
     def test_commander_progression_is_uncapped_and_uses_its_own_formula(self):
         rules = numeric_rules.load_commander_progression()
@@ -209,8 +208,7 @@ class NumericRulesTests(unittest.TestCase):
                 mutate(invalid)
                 with self.subTest(case=index):
                     definitions.save_rules(path, domain, invalid)
-                    with self.assertRaises(ValueError):
-                        loader(path)
+                    self.assertRaises(ValueError, loader, path)
 
     def test_missing_and_invalid_databases_are_rejected(self):
         with tempfile.TemporaryDirectory() as directory:

@@ -53,6 +53,13 @@ def load_runtime_catalog(runtime):
     })
 
 
+def _record_disabled_resource(self, name, disabled):
+    if NAME.fullmatch(name) and name.startswith(("UI/", "QuestMap/")):
+        url = f"{ROOT_PATH}/Android/{name}.assetbundle"
+        disabled.add(url)
+        self.unavailable.setdefault(url, "resource_disabled")
+
+
 class ResourceCatalog:
     def __init__(self, source_root=None, lists=None):
         self.configured = source_root is not None and lists is not None
@@ -82,10 +89,7 @@ class ResourceCatalog:
                     continue
                 category, name = fields[:2]
                 if fields[2] != "1":
-                    if NAME.fullmatch(name) and name.startswith(("UI/", "QuestMap/")):
-                        url = f"{ROOT_PATH}/Android/{name}.assetbundle"
-                        disabled.add(url)
-                        self.unavailable.setdefault(url, "resource_disabled")
+                    _record_disabled_resource(self, name, disabled)
                     continue
                 if not category.isascii() or not category.isdecimal() or not NAME.fullmatch(name):
                     raise ValueError("invalid source catalog row")

@@ -66,13 +66,14 @@ def import_rows(db, data, quests, guides):
             if models.get(old) != key or key != old:
                 continue
             row = source[raw]
+            if section == "quests" and (name, star) != (row["name"], row["stars"]):
+                continue
+            if section != "quests" and (row.get("conflict") or key not in pristine or star
+                                        or name != displaced.get(number, f"Character {key}")):
+                continue
             if section == "quests":
-                if (name, star) != (row["name"], row["stars"]):
-                    continue
                 put(key, model, name, {})
             else:
-                if row.get("conflict") or key not in pristine or star or name != displaced.get(number, f"Character {key}"):
-                    continue
                 put(key, model, row["name"], row)
             put(donor, old, displaced.get(number, f"Character {old}"), {})
 
@@ -150,9 +151,9 @@ def restore(paths, commit=False):
             with tempfile.NamedTemporaryFile(dir=paths.definitions.parent, prefix="definitions.groups.",
                                              suffix=".bak", delete=False) as backup:
                 print("Backup", backup.name)
-            with closing(sqlite3.connect(paths.definitions.as_uri() + "?mode=ro", uri=True)) as source:
-                with closing(sqlite3.connect(backup.name)) as dest:
-                    source.backup(dest)
+            with (closing(sqlite3.connect(paths.definitions.as_uri() + "?mode=ro", uri=True)) as source,
+                  closing(sqlite3.connect(backup.name)) as dest):
+                source.backup(dest)
             db.commit()
         else:
             db.rollback()

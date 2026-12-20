@@ -52,6 +52,16 @@ def simulate(index, stage):
     return param
 
 
+def _insert_simulated_skills(db, first, size):
+    for stage in range(4):
+        for index, name in enumerate(puzzle_rules.SKILL_NAMES):
+            identifier = first + stage * size + index
+            skill = dict(id=identifier, effect_id=identifier, name=name,
+                         description=puzzle_rules.description(index))
+            definitions.insert_skill_with_effect(db, skill, dict(
+                id=identifier, param=simulate(index, stage)))
+
+
 def generate(destination):
     """Publish only a complete validated copy. Never overwrite an existing database."""
     destination = Path(destination).resolve()
@@ -64,13 +74,7 @@ def generate(destination):
             records, indexes = definitions.read_connection(db)
             size = len(puzzle_rules.SKILL_NAMES)
             first = 1 + max(row["id"] for rows in records[2:4] for row in rows)
-            for stage in range(4):
-                for index, name in enumerate(puzzle_rules.SKILL_NAMES):
-                    identifier = first + stage * size + index
-                    skill = dict(id=identifier, effect_id=identifier, name=name,
-                                 description=puzzle_rules.description(index))
-                    definitions.insert_skill_with_effect(db, skill, dict(
-                        id=identifier, param=simulate(index, stage)))
+            _insert_simulated_skills(db, first, size)
             for position, row in enumerate(sorted(records[1], key=lambda entry: entry["id"])):
                 base = first + position % size
                 other = first + (position + 37) % size

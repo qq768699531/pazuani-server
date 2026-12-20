@@ -125,6 +125,17 @@ def skill_ratios(skill):
     return effect
 
 
+def _quest_description(skill, descriptions):
+    name = skill["name"]
+    description = descriptions.get(name.split("・")[0], "")
+    if skill.get("rates"):
+        action = "体力を上げる。" if name.endswith("の円陣") else "ブロックの出現率を上げる。"
+        description = "・".join(skill["rates"]) + "属性の" + action
+    if skill.get("strength"):
+        description += f'（{skill["strength"]}）'
+    return description
+
+
 def quest_skills(rows, known):
     """Share researched level definitions across sources, including skills with unknown rates."""
     descriptions = {
@@ -148,13 +159,7 @@ def quest_skills(rows, known):
                                else puzzle_rules.description(skill_effect(skill)["em_cnattypeid"] - 1))
                 yield {**skill, "description": description}
             else:
-                name = skill["name"]
-                description = descriptions.get(name.split("・")[0], "")
-                if skill.get("rates"):
-                    action = "体力を上げる。" if name.endswith("の円陣") else "ブロックの出現率を上げる。"
-                    description = "・".join(skill["rates"]) + "属性の" + action
-                if skill.get("strength"):
-                    description += f'（{skill["strength"]}）'
+                description = _quest_description(skill, descriptions)
                 yield {**skill, "description": description}
 
 
@@ -287,6 +292,17 @@ def add_skills(db, records, entries):
     return assigned
 
 
+def _apply_artwork_stats(db, entry, target):
+    special = db.execute("SELECT id FROM specials WHERE name=?", (entry["special"],)).fetchall()
+    special_id = special[0][0] if len(special) == 1 else None
+    if special_id is not None:
+        db.execute("DELETE FROM character_special_overrides WHERE id=?", (target,))
+    db.execute("""UPDATE character_parameters SET cost=?, em_hpmax=?, em_atmax=?, em_remax=?,
+                  special_id=coalesce(?,special_id) WHERE id=?""",
+               (entry["cost"], entry["maxHp"], entry["maxAttack"], entry["maxRecovery"],
+                special_id, target))
+
+
 def apply_artwork(db, eligible, approved, quest):
     """Test-compatible artwork associations. Preserve collection numbers and player state."""
     candidates = {model: key for model, key, _ in eligible}
@@ -331,14 +347,7 @@ def apply_artwork(db, eligible, approved, quest):
                               (target, quest[str(entry["collectionNo"])]["stars"], attr)).fetchone():
                 continue
             if "cost" in entry:
-                special = db.execute("SELECT id FROM specials WHERE name=?", (entry["special"],)).fetchall()
-                special_id = special[0][0] if len(special) == 1 else None
-                if special_id is not None:
-                    db.execute("DELETE FROM character_special_overrides WHERE id=?", (target,))
-                db.execute("""UPDATE character_parameters SET cost=?, em_hpmax=?, em_atmax=?, em_remax=?,
-                              special_id=coalesce(?,special_id) WHERE id=?""",
-                           (entry["cost"], entry["maxHp"], entry["maxAttack"], entry["maxRecovery"],
-                            special_id, target))
+                _apply_artwork_stats(db, entry, target)
             for identifier, new_model in ((target, model), (key, old)):
                 db.execute("UPDATE characters SET model_id=? WHERE id=?", (new_model, identifier))
                 db.execute("UPDATE character_parameters SET model_id=? WHERE id=?", (new_model, identifier))
@@ -424,6 +433,21 @@ def restore_collection_numbers(db, rows, candidates, screens, fc2):
                           candidates, set(map(int, rows)))
 
 
+def _restore_special(db, row, attribute, model, identifier):
+    geo = row["geo"]
+    if puzzle_rules.special_text(geo, attribute) != (row["special"], row["specialText"]):
+        raise ValueError(f"special mismatch for {model}")
+    special = db.execute("""
+        SELECT s.id FROM specials s JOIN special_effects e ON e.id=s.effect_id
+        WHERE e.em_geo=? AND s.name=? AND s.description=? ORDER BY s.id LIMIT 1
+    """, (geo, *puzzle_rules.special_text(geo))).fetchone()
+    if not special:
+        raise ValueError(f"missing default special for {model}")
+    special_id = special[0]
+    db.execute("DELETE FROM character_special_overrides WHERE id=?", (identifier,))
+    return special_id
+
+
 def restore(paths, *, commit=False, rates_only=False, correct_rates=False, types_only=False, artwork=False):
     rows = deepcopy(research_data.famitsu)
     quest = research_data.quest
@@ -457,7 +481,7 @@ def restore(paths, *, commit=False, rates_only=False, correct_rates=False, types
             ORDER BY c.id
         """))
         if artwork:
-            approved = research_data.atlas
+            approved = research_data.atlas.copy()
             changed = apply_artwork(db, eligible, approved, quest)
             updated, indexes = definitions.read_connection(db)
             character_definitions.parse(*updated, indexes=indexes)
@@ -473,10 +497,11 @@ def restore(paths, *, commit=False, rates_only=False, correct_rates=False, types
             candidates[model] = identifier
         # Quest No. is the collection number. Keep the independent artwork and character IDs.
         for model, _, number in eligible:
-            if str(number) in quest:
-                if str(model) in rows:
-                    raise ValueError(f"conflicting sources for collection No.{number}")
-                rows[str(model)] = quest[str(number)]
+            if str(number) not in quest:
+                continue
+            if str(model) in rows:
+                raise ValueError(f"conflicting sources for collection No.{number}")
+            rows[str(model)] = quest[str(number)]
         records, _ = definitions.read_connection(db)
         screens = research_data.kemodrive
         for model, screen in screens.items():
@@ -511,17 +536,7 @@ def restore(paths, *, commit=False, rates_only=False, correct_rates=False, types
             attribute = puzzle_rules.ATTRIBUTES.index(row["attribute"].replace("火", "炎"))
             special_id = None
             if "geo" in row:
-                geo = row["geo"]
-                if puzzle_rules.special_text(geo, attribute) != (row["special"], row["specialText"]):
-                    raise ValueError(f"special mismatch for {model}")
-                special = db.execute("""
-                    SELECT s.id FROM specials s JOIN special_effects e ON e.id=s.effect_id
-                    WHERE e.em_geo=? AND s.name=? AND s.description=? ORDER BY s.id LIMIT 1
-                """, (geo, *puzzle_rules.special_text(geo))).fetchone()
-                if not special:
-                    raise ValueError(f"missing default special for {model}")
-                special_id = special[0]
-                db.execute("DELETE FROM character_special_overrides WHERE id=?", (identifier,))
+                special_id = _restore_special(db, row, attribute, model, identifier)
             # A reported skill set replaces placeholder abilities in all four slots.
             slots = (None,) * 4
             if row.get("skill"):
@@ -570,9 +585,9 @@ if __name__ == "__main__":
         with tempfile.NamedTemporaryFile(dir=args.runtime, suffix=".bak", prefix="definitions.research.",
                                          delete=False) as backup:
             print("Backup", backup.name)
-        with closing(sqlite3.connect(paths.definitions.as_uri() + "?mode=ro", uri=True)) as db:
-            with closing(sqlite3.connect(backup.name)) as output:
-                db.backup(output)
+        with (closing(sqlite3.connect(paths.definitions.as_uri() + "?mode=ro", uri=True)) as db,
+              closing(sqlite3.connect(backup.name)) as output):
+            db.backup(output)
     models = restore(paths, commit=args.apply, rates_only=args.rates_only, correct_rates=args.correct_rates,
                      types_only=args.types_only, artwork=args.artwork)
     print("Applied" if args.apply else "Preview", len(models), models)

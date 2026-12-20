@@ -52,6 +52,28 @@ def _party(db, key, catalog):
     return [unit for unit in team["charaList"] if unit["char_id"] != -1]
 
 
+def _friend_keys(tx, user, linked, action):
+    if action == "friend_pending":
+        keys = tx.outgoing(user)
+    else:
+        keys = list(linked)
+        if action == "stock_friend":
+            keys.extend(tx.incoming(user))
+    return keys
+
+
+def _change_friendship(db, tx, user, other, action, linked, rules, full):
+    if action in ("delete_friend", "friend_pending_delete"):
+        tx.change(user, other, action, server_clock.unix_seconds())
+        return {}
+    full = full or len(linked) >= _summary(tx, user, rules)["max_friend"]
+    ok = other in linked or (not full and tx.change(user, other, action, server_clock.unix_seconds()))
+    result = {"result": 0 if ok else 1, "status": ok, "full": full}
+    if action == "request_friend":
+        result["rem_friend"] = preferences.get(db, other)["rem_friend"]
+    return result
+
+
 def handle(db, user, action, payload, catalog):
     if action == "invite_code":
         with database.friends.transaction(db) as tx:
@@ -64,12 +86,7 @@ def handle(db, user, action, payload, catalog):
         used = [number for number in map(tx.public_id, linked)
                 if tx.value(user, f"help.{number}", -1) == day]
         if action in ("stock_friend", "battle_friend_list", "friend_pending"):
-            if action == "friend_pending":
-                keys = tx.outgoing(user)
-            else:
-                keys = list(linked)
-                if action == "stock_friend":
-                    keys.extend(tx.incoming(user))
+            keys = _friend_keys(tx, user, linked, action)
             rows = [(key, _summary(tx, key, rules)) for key in keys]
         else:
             field = {"friend_pending_delete": "friend_id", "teaminfo": "tgt_user_id"}.get(action, "tgt_id")
@@ -85,15 +102,7 @@ def handle(db, user, action, payload, catalog):
                 score, rank = tx.value(other, metric), tx.rank(other, metric)
             full = summary["num_friend"] >= summary["max_friend"]
             if action in ("approval_friend", "request_friend", "delete_friend", "friend_pending_delete"):
-                if action in ("delete_friend", "friend_pending_delete"):
-                    tx.change(user, other, action, server_clock.unix_seconds())
-                    return {}
-                full = full or len(linked) >= _summary(tx, user, rules)["max_friend"]
-                ok = other in linked or (not full and tx.change(user, other, action, server_clock.unix_seconds()))
-                result = {"result": 0 if ok else 1, "status": ok, "full": full}
-                if action == "request_friend":
-                    result["rem_friend"] = preferences.get(db, other)["rem_friend"]
-                return result
+                return _change_friendship(db, tx, user, other, action, linked, rules, full)
             rows = [(other, summary)]
 
     friends, requests, pending = [], [], []

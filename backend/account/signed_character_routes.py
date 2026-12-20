@@ -19,6 +19,55 @@ import service
 from signed_result import RESPONDED, UNHANDLED
 
 
+def _add_synthesis_data(self, user_id, data):
+    synthesis_rules = character_synthesis.load_rules(self.server.db)
+    with database.activities.transaction(self.server.db) as tx:
+        campaign = character_synthesis.campaign(tx, user_id)
+    data.update({
+        "synCamData": campaign,
+        "awakeRaccoonDog": synthesis_rules["awakening_materials"],
+        "ryo_cost_rate": 1.0,
+        "ryo_lv_rate": synthesis_rules["powerup_level_cost_rate"],
+    })
+
+
+def _draw_request(payload):
+    group, use, num, app_time = (payload.get(k) for k in ("gacha_id", "use_item", "num", "app_time"))
+    if (any(type(v) is not int for v in (group, use, num, app_time))
+            or not -1 <= app_time < 2**31
+            or ("local_request_id" in payload and not isinstance(payload["local_request_id"], str))):
+        raise ValueError("invalid gacha request")
+    if group == 1 and use == 0 and app_time == -1 and num in (1, 10):
+        mode, count = "friend", num
+    elif group in gacha.BILL_TABS and use == 1:
+        mode, count, ticket = gacha.BILL_TABS[group]
+        if not ticket or num not in (1, count):
+            raise ValueError("invalid ticket request")
+    else:
+        raise ValueError("invalid gacha request")
+    return mode, count
+
+
+def _draw_parameters(self, user_id):
+    with database.activities.transaction(self.server.db) as tx:
+        configs = {kind: tx.draw_config(kind) for kind in database.gacha.POOL_KINDS}
+        now = server_clock.unix_seconds()
+        catalog = gacha.draw_catalog(self.server)
+        for kind, config in configs.items():
+            if config.is_open(now) and not gacha.configured_pool(tx, catalog, kind)[0]:
+                configs[kind] = config._replace(enabled=0)
+        data = gacha.parameters(self.server.db, configs, now)
+        game_views.draw_panels(tx, user_id, catalog, configs, now, data)
+        config = configs["box"]
+        if config.is_open(now):
+            box, _ = gacha.box_pool(tx, catalog, user_id)
+            remaining = min(10, len(box))
+            data["box"].update(title=config.title, txt=config.description, numRemain=remaining,
+                               start_date=config.starts_at or 0, end_date=config.ends_at or 0,
+                               boxReset=1, numExec=int(bool(remaining)), soldOut=int(not remaining), boxMode=1, nowCost=0, defCost=0)
+    return data
+
+
 def dispatch(self, payload):
     if self.path in (service.CHARACTER_COUNT_PATH, service.CHARACTER_STOCK_PATH,
                        service.CHARACTER_PAGE_PATH,
@@ -49,15 +98,7 @@ def dispatch(self, payload):
                 self.respond(409, {"error": "save unavailable"})
                 return RESPONDED
             if self.path == service.CHARACTER_PAGE_PATH:
-                synthesis_rules = character_synthesis.load_rules(self.server.db)
-                with database.activities.transaction(self.server.db) as tx:
-                    campaign = character_synthesis.campaign(tx, user_id)
-                data.update({
-                    "synCamData": campaign,
-                    "awakeRaccoonDog": synthesis_rules["awakening_materials"],
-                    "ryo_cost_rate": 1.0,
-                    "ryo_lv_rate": synthesis_rules["powerup_level_cost_rate"],
-                })
+                _add_synthesis_data(self, user_id, data)
     elif self.path in (service.CHARACTER_SYNTHESIS_PATH, service.CHARACTER_AWAKE_SYNTHESIS_PATH,
                        service.CHARACTER_GRACE_SYNTHESIS_PATH):
         user_id = service.parse_user_id(payload)
@@ -166,38 +207,11 @@ def dispatch(self, payload):
             self.respond(503, {"error": "gacha test not enabled"})
             return RESPONDED
         if self.path == service.FRIEND_GACHA_PATH:
-            group, use, num, app_time = (payload.get(k) for k in ("gacha_id", "use_item", "num", "app_time"))
-            if (any(type(v) is not int for v in (group, use, num, app_time))
-                    or not -1 <= app_time < 2**31
-                    or ("local_request_id" in payload and not isinstance(payload["local_request_id"], str))):
-                raise ValueError("invalid gacha request")
-            if group == 1 and use == 0 and app_time == -1 and num in (1, 10):
-                mode, count = "friend", num
-            elif group in gacha.BILL_TABS and use == 1:
-                mode, count, ticket = gacha.BILL_TABS[group]
-                if not ticket or num not in (1, count):
-                    raise ValueError("invalid ticket request")
-            else:
-                raise ValueError("invalid gacha request")
+            mode, count = _draw_request(payload)
         if not self.prepare_starter_inventory(user_id, character_id):
             return RESPONDED
         if self.path == service.GACHA_PARAM_PATH:
-            with database.activities.transaction(self.server.db) as tx:
-                configs = {kind: tx.draw_config(kind) for kind in database.gacha.POOL_KINDS}
-                now = server_clock.unix_seconds()
-                catalog = gacha.draw_catalog(self.server)
-                for kind, config in configs.items():
-                    if config.is_open(now) and not gacha.configured_pool(tx, catalog, kind)[0]:
-                        configs[kind] = config._replace(enabled=0)
-                data = gacha.parameters(self.server.db, configs, now)
-                game_views.draw_panels(tx, user_id, catalog, configs, now, data)
-                config = configs["box"]
-                if config.is_open(now):
-                    box, _ = gacha.box_pool(tx, catalog, user_id)
-                    remaining = min(10, len(box))
-                    data["box"].update(title=config.title, txt=config.description, numRemain=remaining,
-                                       start_date=config.starts_at or 0, end_date=config.ends_at or 0,
-                                       boxReset=1, numExec=int(bool(remaining)), soldOut=int(not remaining), boxMode=1, nowCost=0, defCost=0)
+            data = _draw_parameters(self, user_id)
         else:
             try:
                 catalog = gacha.draw_catalog(self.server)

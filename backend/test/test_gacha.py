@@ -16,6 +16,7 @@ import account_handler
 import account_server
 import character_inventory as inventory
 import database
+from database import admin_player
 import database.character
 import database.core
 import database.gacha
@@ -45,28 +46,30 @@ class GachaTests(unittest.TestCase):
         inventory.initialize_starter_inventory(self.db, "a", self.starter)
         inventory.grant(self.db, "b", self.starter)
 
+    def _check_empty_pool(self, path, kind):
+        self.assertEqual(database.gacha.pools_for(path, kind), dict(revision=0, active=None, pools=[]))
+        config = admin_player.gacha_config(path, kind)
+        self.assertFalse(config["values"]["enabled"])
+        self.assertTrue(config["empty"])
+        with self.assertRaisesRegex(ValueError, "卡池为空"):
+            admin_player.update_gacha_config(path, dict(enabled=True), config["revision"], kind)
+        fixtures.open_pool(path, kind, [7])
+        opened = admin_player.gacha_config(path, kind)
+        self.assertTrue(opened["values"]["enabled"])
+        empty = [dict(name="A", entries=[])]
+        database.gacha.save_pools(path, kind, "A", empty, 1, set())
+        self.assertEqual(database.gacha.pools_for(path, kind)["pools"], empty)
+        self.assertFalse(admin_player.gacha_config(path, kind)["values"]["enabled"])
+        with self.assertRaisesRegex(ValueError, "changed since"):
+            admin_player.update_gacha_config(path, dict(enabled=True), opened["revision"], kind)
+
     def test_empty_pools_close_and_cannot_be_enabled(self):
-        from database import admin_player
         with tempfile.TemporaryDirectory() as root:
             path = fixtures.two_databases(root)
             gacha.initialize(path)
             for kind in database.gacha.POOL_KINDS:
                 with self.subTest(kind=kind):
-                    self.assertEqual(database.gacha.pools_for(path, kind), dict(revision=0, active=None, pools=[]))
-                    config = admin_player.gacha_config(path, kind)
-                    self.assertFalse(config["values"]["enabled"])
-                    self.assertTrue(config["empty"])
-                    with self.assertRaisesRegex(ValueError, "卡池为空"):
-                        admin_player.update_gacha_config(path, dict(enabled=True), config["revision"], kind)
-                    fixtures.open_pool(path, kind, [7])
-                    opened = admin_player.gacha_config(path, kind)
-                    self.assertTrue(opened["values"]["enabled"])
-                    empty = [dict(name="A", entries=[])]
-                    database.gacha.save_pools(path, kind, "A", empty, 1, set())
-                    self.assertEqual(database.gacha.pools_for(path, kind)["pools"], empty)
-                    self.assertFalse(admin_player.gacha_config(path, kind)["values"]["enabled"])
-                    with self.assertRaisesRegex(ValueError, "changed since"):
-                        admin_player.update_gacha_config(path, dict(enabled=True), opened["revision"], kind)
+                    self._check_empty_pool(path, kind)
             with database.core.connect(path) as db, db:
                 db.execute("UPDATE draw_pool_config SET enabled=1")
             gacha.initialize(path)

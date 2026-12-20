@@ -23,6 +23,18 @@ import server_clock
 from signed_result import RESPONDED, UNHANDLED
 
 
+def _equipment(self, user_id, character_id):
+    if not self.server.character_inventory_enabled:
+        return tutorial_fixture.build_tutorial_equip(character_id)
+    if not self.prepare_starter_inventory(user_id, character_id):
+        return RESPONDED
+    try:
+        return character_inventory.equip_data(self.server.db, user_id, self.server.character_catalog)
+    except (character_inventory.FormationUnavailable, LookupError):
+        self.respond(409, {"error": "formation not initialized"})
+        return RESPONDED
+
+
 def dispatch(self, payload):
     if self.path == service.USER_ITEM_PATH:
         data = service.saved_items(self.server.db, payload)
@@ -282,20 +294,9 @@ def dispatch(self, payload):
         elif self.path == service.MY_FRIENDS_PATH:
             data = friends.my_friends(self.server.db, payload["user_id"])
         elif self.path == service.EQUIP_DATA_PATH:
-            if self.server.character_inventory_enabled:
-                if not self.prepare_starter_inventory(payload["user_id"], character_id):
-                    return RESPONDED
-                try:
-                    data = character_inventory.equip_data(
-                        self.server.db, payload["user_id"], self.server.character_catalog)
-                except character_inventory.FormationUnavailable:
-                    self.respond(409, {"error": "formation not initialized"})
-                    return RESPONDED
-                except LookupError:
-                    self.respond(409, {"error": "formation not initialized"})
-                    return RESPONDED
-            else:
-                data = tutorial_fixture.build_tutorial_equip(character_id)
+            data = _equipment(self, payload["user_id"], character_id)
+            if data is RESPONDED:
+                return RESPONDED
         elif self.path == service.CHARA_BOOST_PATH:
             user = payload["user_id"]
             with database.activities.transaction(self.server.db) as tx:

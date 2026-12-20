@@ -41,6 +41,20 @@ def flatten(value, columns=()):
     return rows
 
 
+def _attach_child(objects, parent, key, item):
+    if parent not in objects or not isinstance(key, str):
+        raise ValueError("invalid structured parent")
+    container = objects[parent]
+    if isinstance(container, dict):
+        if key in container:
+            raise ValueError("duplicate structured field")
+        container[key] = item
+    elif isinstance(container, list) and key == str(len(container)):
+        container.append(item)
+    else:
+        raise ValueError("invalid structured child")
+
+
 def unflatten(rows, columns=None):
     columns = {} if columns is None else columns
     objects = {}
@@ -73,17 +87,7 @@ def unflatten(rows, columns=None):
         if index == 0:
             root = item
         else:
-            if parent not in objects or not isinstance(key, str):
-                raise ValueError("invalid structured parent")
-            container = objects[parent]
-            if isinstance(container, dict):
-                if key in container:
-                    raise ValueError("duplicate structured field")
-                container[key] = item
-            elif isinstance(container, list) and key == str(len(container)):
-                container.append(item)
-            else:
-                raise ValueError("invalid structured child")
+            _attach_child(objects, parent, key, item)
         if isinstance(item, (dict, list)):
             objects[index] = item
     if not rows:

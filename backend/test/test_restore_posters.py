@@ -106,6 +106,14 @@ class PosterTests(unittest.TestCase):
             if item.get("estimatedCost"):
                 self.assertEqual(item["cost"], {5: 18, 6: 23}[item["stars"]])
 
+    def _assert_skill_mapping(self, db):
+        for label, wire in db.execute("""SELECT name,em_cnattypeid FROM skills JOIN skill_effects e
+                                        ON e.id=effect_id WHERE name<>''"""):
+            self.assertIn(wire, range(1, 128), label)
+            index, _ = skill_research.lookup(label)
+            if index is not None:
+                self.assertEqual(index + 1, wire, label)
+
     def test_transaction_restores_edits_and_numbered_panels(self):
         import restore_characters
 
@@ -124,12 +132,7 @@ class PosterTests(unittest.TestCase):
             self.assertEqual(posters.restore(paths, True), preview)
             self.assertEqual(posters.restore(paths), [])
             with core.connect(paths) as db:
-                for label, wire in db.execute("""SELECT name,em_cnattypeid FROM skills JOIN skill_effects e
-                                                ON e.id=effect_id WHERE name<>''"""):
-                    self.assertIn(wire, range(1, 128), label)
-                    index, _ = skill_research.lookup(label)
-                    if index is not None:
-                        self.assertEqual(index + 1, wire, label)
+                self._assert_skill_mapping(db)
             catalog = character_definitions.load(paths)
             by_number = {v["collection_no"]: v for v in catalog.values()}
             self.assertEqual(by_number[4312]["model_id"], 4965)

@@ -53,6 +53,38 @@ def skill_slots(db, rows):
             db.execute(f"UPDATE character_parameters SET skill_{index}=? WHERE id=?", (ids[name], key))
 
 
+def _matched_poster(db, row, eligible, key, target, guides, number, models, model):
+    other, title, old, rarity = target
+    name, star = row["name"], row["stars"]
+    if "questNo" in row:
+        if key not in eligible or title != name or rarity != star or other != old:
+            return None
+    else:
+        guide = guides[str(number)]
+        if (guide["name"], guide["stars"]) != (name, star) or guide.get("conflict"):
+            raise ValueError(f"guide mismatch No.{number}")
+        if other not in eligible or "guideNo" in models.get(str(old), {}):
+            return None
+        row = dict(row, skills=guide["skills"])
+        if key not in eligible:
+            # Only undo the exact name-only association from the previous X import.
+            if "post" not in row or not db.execute("""SELECT 1 FROM characters c JOIN
+                    character_parameters p ON c.id=p.id JOIN seed.characters s ON s.id=c.id
+                    WHERE c.id=? AND c.name=? AND c.star_id=0 AND c.model_id=s.model_id
+                    AND c.collection_no=s.collection_no AND p.em_name=c.name""", (key, name)).fetchone():
+                return None
+            current = list(db.execute("SELECT * FROM character_parameters WHERE id=?", (key,)).fetchone())
+            seed = list(db.execute("SELECT * FROM seed.character_parameters WHERE id=?", (key,)).fetchone())
+            columns = [r[1] for r in db.execute("PRAGMA definitions.table_info(character_parameters)")]
+            seed[columns.index("em_name")] = name
+            if current != seed:
+                return None
+            eligible.add(key)
+            db.execute("UPDATE characters SET name=? WHERE id=?", (f"Character {model}", key))
+            db.execute("UPDATE character_parameters SET em_name=? WHERE id=?", (f"Character {model}", key))
+    return row
+
+
 def import_rows(db, models, guides):
     db.execute("ATTACH DATABASE ? AS seed", (definitions.DEFAULT_PATH.as_uri() + "?mode=ro",))
     db.execute("BEGIN IMMEDIATE")
@@ -82,35 +114,12 @@ def import_rows(db, models, guides):
                                 (number,)).fetchone()
             if not target or target[0] == key:
                 continue
-            other, title, old, rarity = target
+            other, _, old, _ = target
             if unique.get(old) != other:
                 continue
-            if "questNo" in row:
-                if key not in eligible or title != name or rarity != star or other != old:
-                    continue
-            else:
-                guide = guides[str(number)]
-                if (guide["name"], guide["stars"]) != (name, star) or guide.get("conflict"):
-                    raise ValueError(f"guide mismatch No.{number}")
-                if other not in eligible or "guideNo" in models.get(str(old), {}):
-                    continue
-                row = dict(row, skills=guide["skills"])
-                if key not in eligible:
-                    # Only undo the exact name-only association from the previous X import.
-                    if "post" not in row or not db.execute("""SELECT 1 FROM characters c JOIN
-                            character_parameters p ON c.id=p.id JOIN seed.characters s ON s.id=c.id
-                            WHERE c.id=? AND c.name=? AND c.star_id=0 AND c.model_id=s.model_id
-                            AND c.collection_no=s.collection_no AND p.em_name=c.name""", (key, name)).fetchone():
-                        continue
-                    current = list(db.execute("SELECT * FROM character_parameters WHERE id=?", (key,)).fetchone())
-                    seed = list(db.execute("SELECT * FROM seed.character_parameters WHERE id=?", (key,)).fetchone())
-                    columns = [r[1] for r in db.execute("PRAGMA definitions.table_info(character_parameters)")]
-                    seed[columns.index("em_name")] = name
-                    if current != seed:
-                        continue
-                    eligible.add(key)
-                    db.execute("UPDATE characters SET name=? WHERE id=?", (f"Character {model}", key))
-                    db.execute("UPDATE character_parameters SET em_name=? WHERE id=?", (f"Character {model}", key))
+            row = _matched_poster(db, row, eligible, key, target, guides, number, models, model)
+            if row is None:
+                continue
             # Leave both IDs and collection numbers intact, exchange artwork with the empty template.
             for dest, new_model in ((key, old), (other, model)):
                 db.execute("UPDATE characters SET model_id=? WHERE id=?", (new_model, dest))
@@ -149,9 +158,9 @@ def restore(paths, commit=False):
             with tempfile.NamedTemporaryFile(dir=paths.definitions.parent, prefix="definitions.posters.",
                                              suffix=".bak", delete=False) as backup:
                 print("Backup", backup.name)
-            with closing(sqlite3.connect(paths.definitions.as_uri() + "?mode=ro", uri=True)) as source:
-                with closing(sqlite3.connect(backup.name)) as dest:
-                    source.backup(dest)
+            with (closing(sqlite3.connect(paths.definitions.as_uri() + "?mode=ro", uri=True)) as source,
+                  closing(sqlite3.connect(backup.name)) as dest):
+                source.backup(dest)
             db.commit()
         else:
             db.rollback()

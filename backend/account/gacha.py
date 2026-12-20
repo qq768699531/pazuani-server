@@ -153,6 +153,27 @@ def grant_unit(transaction, user, catalog, char, *, level=None):
     return character_inventory.project_grace_capability(unit, transaction.grace_capability(char))
 
 
+def _replay_draw(previous, count, mode, target, catalog):
+    if previous[0] != count or (mode == "boss" and previous[1][0]["char_id"] != target):
+        raise RequestConflict("request id reused")
+    if catalog:
+        for unit in previous[1]:
+            puzzle_rules.project_awakening(unit["param"])
+    return previous[1]
+
+
+def _boss_pool(pool, target, receipt, progress, user_id):
+    if target not in pool:
+        raise LookupError("unavailable target")
+    if not receipt:
+        balance = progress.value(user_id, "friend")
+        if balance < 30:
+            raise LookupError("insufficient friend points")
+        progress.put(user_id, "friend", balance-30)
+    pool = [target]
+    return pool
+
+
 def draw(db, user_id, count, request_id=None, *, catalog=None, random_pool=False,
          mode="friend", target=None, receipt=None, group=1):
     """Draw from visible definitions when enabled, retaining starter-only fixture support."""
@@ -185,12 +206,7 @@ def draw(db, user_id, count, request_id=None, *, catalog=None, random_pool=False
         if request_id is not None:
             previous = transaction.previous_draw(user_id, request_id)
             if previous is not None:
-                if previous[0] != count or (mode == "boss" and previous[1][0]["char_id"] != target):
-                    raise RequestConflict("request id reused")
-                if catalog:
-                    for unit in previous[1]:
-                        puzzle_rules.project_awakening(unit["param"])
-                return previous[1]
+                return _replay_draw(previous, count, mode, target, catalog)
         if not transaction.progress.draw_config(kind).is_open(server_clock.unix_seconds()):
             raise LookupError("outside draw period")
         save = transaction.starter_character(user_id)
@@ -228,14 +244,7 @@ def draw(db, user_id, count, request_id=None, *, catalog=None, random_pool=False
             if not pool or count != 1:
                 raise LookupError("draw unavailable")
             if mode == "boss":
-                if target not in pool:
-                    raise LookupError("unavailable target")
-                if not receipt:
-                    balance = progress.value(user_id, "friend")
-                    if balance < 30:
-                        raise LookupError("insufficient friend points")
-                    progress.put(user_id, "friend", balance-30)
-                pool = [target]
+                pool = _boss_pool(pool, target, receipt, progress, user_id)
             elif progress.add(user_id, kind, 1) % 3 == 0:
                 best = max(catalog[k]["param"]["rarity_id"] for k in pool)
                 pool = [k for k in pool if catalog[k]["param"]["rarity_id"] == best]

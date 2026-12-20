@@ -8,6 +8,18 @@ FIELDS = ("stars", "attribute", "cost", "maxLevel", "hp", "attack", "recovery",
           "maxHp", "maxAttack", "maxRecovery", "special", "skills", "noAbility")
 
 
+def _add_panel_fields(panel, urls, row, links, card):
+    links.append(urls[str(panel["poster"])])
+    if "detailImage" in panel:
+        links.append(panel["detailImage"])
+    for field in FIELDS:
+        # Poster star count 0 means unknown. Zero can be real for other fields.
+        if field == "stars" and panel.get(field) == 0:
+            continue
+        if panel.get(field) is not None and field not in (card or {}).get("disputed", []):
+            row[field] = panel[field]
+
+
 @dataclass(frozen=True, slots=True)
 class CharacterSources:
     """Keep numbered reports, artwork associations and independent skill sources distinct."""
@@ -146,15 +158,7 @@ class CharacterSources:
                 if card:
                     links.extend("https://puzani.wiki.fc2.com/wiki/" + page for page in card["pages"])
                 if panel and panel["name"] == match["name"]:
-                    links.append(urls[str(panel["poster"])])
-                    if "detailImage" in panel:
-                        links.append(panel["detailImage"])
-                    for field in FIELDS:
-                        # Poster star count 0 means unknown. Zero can be real for other fields.
-                        if field == "stars" and panel.get(field) == 0:
-                            continue
-                        if panel.get(field) is not None and field not in (card or {}).get("disputed", []):
-                            row[field] = panel[field]
+                    _add_panel_fields(panel, urls, row, links, card)
                 if card:
                     row.update({field: card[field] for field in FIELDS if field in card})
                 if "skills" in row:

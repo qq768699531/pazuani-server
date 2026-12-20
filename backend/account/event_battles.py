@@ -115,6 +115,17 @@ def clear(tx, user, payload):
     return _finish(tx, user, run)
 
 
+def _award_search_points(tx, user, run):
+    before = tx.value(user, "search")
+    tx.add(user, "search", 2)
+    reward = before % 5 >= 3
+    if reward:
+        wallet.change(tx, user, money=50)
+    run["search"] = dict(get_search_point=2, search_point_total_before=before, is_reward_get=reward,
+                         reward_param=[dict(reward_name="50両", search_point=before+2)] if reward else [])
+    tx.store(user, "event", run)
+
+
 def handle(db, user, action, data, catalog):
     mode = _mode(action)
     for key in ("area_id", "em_sugoroku_id", "em_quest_id", "quest_id", "map_id", "survival_id",
@@ -156,14 +167,7 @@ def handle(db, user, action, data, catalog):
             if not run["won"]:
                 raise LookupError("lost encounter")
             if "search" not in run:
-                before = tx.value(user, "search")
-                tx.add(user, "search", 2)
-                reward = before % 5 >= 3
-                if reward:
-                    wallet.change(tx, user, money=50)
-                run["search"] = dict(get_search_point=2, search_point_total_before=before, is_reward_get=reward,
-                                     reward_param=[dict(reward_name="50両", search_point=before+2)] if reward else [])
-                tx.store(user, "event", run)
+                _award_search_points(tx, user, run)
             return run["search"]
         if action == "survival_area_clear":
             money = run["clear"]["get_money"]

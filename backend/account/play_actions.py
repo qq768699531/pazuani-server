@@ -105,6 +105,17 @@ def _evolution(tx, user, action, data, catalog):
     return {"ryo": 100}
 
 
+def _consume_grace_materials(inv, user, materials, owned):
+    for pair in materials:
+        source = inv.synthesis_character(user, *pair)
+        if (not source or not source.get("isGraceSynthesis") or source.get("favorites")
+                or inv.synthesis_character_in_formation(user, *pair)
+                or pair == (inv.starter_character(user)[0], 0)):
+            raise LookupError("protected material")
+        owned.update({g["em_grace_id"]: g for g in source["grace"]})
+        inv.synthesis_delete_character(user, *pair)
+
+
 def _equipment(tx, user, action, data, catalog):
     grace = action.startswith("grace_")
     char = number(data, "chara_id" if grace else "em_id")
@@ -123,14 +134,7 @@ def _equipment(tx, user, action, data, catalog):
                          for n in ("1", "2")}
             if len(materials) != 2 or (char, serial) in materials:
                 raise ValueError("invalid materials")
-            for pair in materials:
-                source = inv.synthesis_character(user, *pair)
-                if (not source or not source.get("isGraceSynthesis") or source.get("favorites")
-                        or inv.synthesis_character_in_formation(user, *pair)
-                        or pair == (inv.starter_character(user)[0], 0)):
-                    raise LookupError("protected material")
-                owned.update({g["em_grace_id"]: g for g in source["grace"]})
-                inv.synthesis_delete_character(user, *pair)
+            _consume_grace_materials(inv, user, materials, owned)
             if not ids or len(ids) > unit["grace_num"] or not set(g["em_grace_id"] for g in unit["grace"]) < set(ids):
                 raise LookupError("no new grace")
         if set(ids) != set(owned) or len(ids) != len(owned):

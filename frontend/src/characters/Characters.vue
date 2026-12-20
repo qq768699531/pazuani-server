@@ -41,11 +41,8 @@ async function loadList(target) {
       const total = Number(result.total) > 0 ? Number(result.total) : 0;
       if (!result.characters.length && currentPage > 1) {
         const lastPage = Math.max(1, Math.ceil(total / size));
-        const fallback = Math.min(currentPage - 1, lastPage);
-        if (fallback < currentPage) {
-          currentPage = fallback;
-          continue;
-        }
+        currentPage = Math.min(currentPage - 1, lastPage);
+        continue;
       }
       currentPage = result.page ?? currentPage;
       if (target?.focus != null) id.value = target.focus;

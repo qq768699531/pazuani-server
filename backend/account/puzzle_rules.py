@@ -432,14 +432,15 @@ def active_skills(param, level):
     # Client detail priority at 0x66B34C. Zero denotes an unconfigured stage.
     for stage in (3, 2, 1):
         threshold = param.get(AWAKE_THRESHOLDS[stage - 1], 0)
-        if 0 < threshold <= level:
-            skill = param.get(f"em_cnat{stage + 1}", {})
-            if skill.get("em_cnattypeid", 0) in range(1, len(SKILL_NAMES) + 1):
-                # Keep the normal slot even when only the awakened skill is present.
-                if not result:
-                    result.append({**base, "em_cnattypeid": 10000})
-                result.append(skill)
-            break
+        if not 0 < threshold <= level:
+            continue
+        skill = param.get(f"em_cnat{stage + 1}", {})
+        if skill.get("em_cnattypeid", 0) in range(1, len(SKILL_NAMES) + 1):
+            # Keep the normal slot even when only the awakened skill is present.
+            if not result:
+                result.append({**base, "em_cnattypeid": 10000})
+            result.append(skill)
+        break
     return result
 
 

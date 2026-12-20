@@ -84,6 +84,26 @@ def _index(rows, key, kind):
     return result
 
 
+def _resolve_character_skills(character_parameters, row, param, skills, type_indexes):
+    for field, skill_id in character_parameters["skill_ids"].items():
+        kind = "special" if field == "em_spat" else "skill"
+        if isinstance(skill_id, dict):
+            try:
+                param[field] = skill_definitions.typed_parameter(skill_id, kind, type_indexes)
+            except ValueError as error:
+                raise ValueError(f"invalid character skill association: character_id={row['id']} "
+                                 f"field={field}: {error}") from error
+            continue
+        if not _integer(skill_id) or skill_id not in skills:
+            raise ValueError(f"character skill association unavailable: character_id={row['id']} "
+                             f"field={field} skill_id={skill_id!r}")
+        skill = skills[skill_id]
+        if skill["kind"] != kind:
+            raise ValueError(f"character skill kind mismatch: character_id={row['id']} "
+                             f"field={field} skill_id={skill_id}")
+        param[field] = skill["param"]
+
+
 def parse(rows, parameters, skills, effects, stars, collections, indexes=None):
     skills = skill_definitions.parse(skills, effects, indexes)
     type_indexes = skill_definitions.type_indexes(indexes)
@@ -114,23 +134,7 @@ def parse(rows, parameters, skills, effects, stars, collections, indexes=None):
         param = dict(character_parameters["param"])
         if set(param) & {"em_spat", *SKILLS}:
             raise ValueError("skill definitions must be separate")
-        for field, skill_id in character_parameters["skill_ids"].items():
-            kind = "special" if field == "em_spat" else "skill"
-            if isinstance(skill_id, dict):
-                try:
-                    param[field] = skill_definitions.typed_parameter(skill_id, kind, type_indexes)
-                except ValueError as error:
-                    raise ValueError(f"invalid character skill association: character_id={row['id']} "
-                                     f"field={field}: {error}") from error
-                continue
-            if not _integer(skill_id) or skill_id not in skills:
-                raise ValueError(f"character skill association unavailable: character_id={row['id']} "
-                                 f"field={field} skill_id={skill_id!r}")
-            skill = skills[skill_id]
-            if skill["kind"] != kind:
-                raise ValueError(f"character skill kind mismatch: character_id={row['id']} "
-                                 f"field={field} skill_id={skill_id}")
-            param[field] = skill["param"]
+        _resolve_character_skills(character_parameters, row, param, skills, type_indexes)
         if "special_override" in character_parameters:
             override = character_parameters["special_override"]
             if (not isinstance(override, dict) or not override

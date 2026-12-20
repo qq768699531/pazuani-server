@@ -127,6 +127,29 @@ def _read_exact(stream, size):
     return chunks[0] if len(chunks) == 1 else b"".join(chunks)
 
 
+def _close_stream(stream):
+    if stream is None:
+        return
+    try:
+        stream.close()
+    except OSError:
+        pass
+
+
+def _wait_for_exit(process):
+    for action, timeout in ((None, 0.5), (process.terminate, 1), (process.kill, 1)):
+        if action:
+            try:
+                action()
+            except OSError:
+                pass
+        try:
+            process.wait(timeout=timeout)
+            return
+        except subprocess.TimeoutExpired:
+            continue
+
+
 class _ResidentWorker:
     def __init__(self, command=None):
         self._command = command
@@ -164,36 +187,11 @@ class _ResidentWorker:
         self._reader = None
         self._responses = None
         if process is not None:
-            try:
-                if process.stdin is not None:
-                    process.stdin.close()
-            except OSError:
-                pass
+            _close_stream(process.stdin)
             if process.poll() is None:
-                try:
-                    process.wait(timeout=0.5)
-                except subprocess.TimeoutExpired:
-                    try:
-                        process.terminate()
-                    except OSError:
-                        pass
-                    try:
-                        process.wait(timeout=1)
-                    except subprocess.TimeoutExpired:
-                        try:
-                            process.kill()
-                        except OSError:
-                            pass
-                        try:
-                            process.wait(timeout=1)
-                        except subprocess.TimeoutExpired:
-                            pass
-            for stream in (process.stdout, process.stderr):
-                if stream is not None:
-                    try:
-                        stream.close()
-                    except OSError:
-                        pass
+                _wait_for_exit(process)
+            _close_stream(process.stdout)
+            _close_stream(process.stderr)
         if reader is not None:
             reader.join(timeout=1)
 

@@ -326,34 +326,33 @@ def update_character_statistics(path, identifier, changes, expected):
         if not -limit <= number < limit:
             raise ValueError("character statistic out of range")
         values[key] = number
-    with database.core.connect(path) as db:
+    with database.core.connect(path) as db, db:
         db.execute(_STATEMENTS["begin_write"])
-        with db:
-            records, indexes = definition_database.read_connection(db)
-            parameter = next((row for row in records[1] if row["id"] == identifier), None)
-            if parameter is None:
-                raise LookupError("character not found")
-            if _statistics_revision(_statistics(parameter)) != expected:
-                raise ValueError("character statistics changed since they were loaded")
-            if "em_maxlv" in values and values["em_maxlv"] != parameter["param"]["em_maxlv"]:
-                maximum = values["em_maxlv"]
-                if not 1 <= maximum <= 10000:
-                    raise ValueError("character level cap must be between 1 and 10000")
-                progression = numeric_rules.load_character_progression(db)
-                initial = character_definitions.values(db)
-                if maximum < max(progression["initial_level"], initial["initial_level"]):
-                    raise ValueError("character level cap is below the initial level")
-                numeric_rules.character_max_level(progression, maximum, progression["breakthrough"]["max_tier"])
-                numeric_rules.character_cumulative_experience_for_level(maximum + 1, progression, maximum + 1)
-            param = parameter["param"]
-            if "em_hpmini" in values and param["em_hpnow"] == param["em_hpmini"]:
-                param["em_hpnow"] = values["em_hpmini"]
-            param.update(values)
-            catalog = character_definitions.parse(*records, indexes=indexes)
-            db.execute(_STATEMENTS["update_character_statistics"],
-                       (*(param[key] for key in _STATISTICS), param["em_hpnow"], identifier))
-            result = _statistics(parameter)
-            return catalog, {"values": result, "revision": _statistics_revision(result)}
+        records, indexes = definition_database.read_connection(db)
+        parameter = next((row for row in records[1] if row["id"] == identifier), None)
+        if parameter is None:
+            raise LookupError("character not found")
+        if _statistics_revision(_statistics(parameter)) != expected:
+            raise ValueError("character statistics changed since they were loaded")
+        if "em_maxlv" in values and values["em_maxlv"] != parameter["param"]["em_maxlv"]:
+            maximum = values["em_maxlv"]
+            if not 1 <= maximum <= 10000:
+                raise ValueError("character level cap must be between 1 and 10000")
+            progression = numeric_rules.load_character_progression(db)
+            initial = character_definitions.values(db)
+            if maximum < max(progression["initial_level"], initial["initial_level"]):
+                raise ValueError("character level cap is below the initial level")
+            numeric_rules.character_max_level(progression, maximum, progression["breakthrough"]["max_tier"])
+            numeric_rules.character_cumulative_experience_for_level(maximum + 1, progression, maximum + 1)
+        param = parameter["param"]
+        if "em_hpmini" in values and param["em_hpnow"] == param["em_hpmini"]:
+            param["em_hpnow"] = values["em_hpmini"]
+        param.update(values)
+        catalog = character_definitions.parse(*records, indexes=indexes)
+        db.execute(_STATEMENTS["update_character_statistics"],
+                   (*(param[key] for key in _STATISTICS), param["em_hpnow"], identifier))
+        result = _statistics(parameter)
+        return catalog, {"values": result, "revision": _statistics_revision(result)}
 
 
 def update_character_initial_values(path, identifier, changes, expected):
@@ -369,162 +368,172 @@ def update_character_initial_values(path, identifier, changes, expected):
         if number >= 2 ** 31:
             raise ValueError("character initial value out of range")
         values[key] = number
-    with database.core.connect(path) as db:
+    with database.core.connect(path) as db, db:
         db.execute(_STATEMENTS["begin_write"])
-        with db:
-            records, indexes = definition_database.read_connection(db)
-            character = next((row for row in records[0] if row["id"] == identifier), None)
-            if character is None:
-                raise LookupError("character not found")
-            parameter = next(row for row in records[1] if row["id"] == identifier)
-            if _initial_revision(character, parameter) != expected:
-                raise ValueError("character initial values changed since they were loaded")
-            if "model_id" in values and values["model_id"] != character["model_id"]:
-                model = values["model_id"]
-                if model == 0 or not any(row["model_id"] == model for row in records[0]):
-                    raise ValueError("model must be used by an existing character")
-                if db.execute(_STATEMENTS["any_player_character_history"]).fetchone()[0]:
-                    raise ValueError("model cannot be changed while player data or draw history exists")
-                if db.execute(_STATEMENTS["orphaned_story_model"],
-                              (character["model_id"], identifier, character["model_id"])).fetchone()[0]:
-                    raise ValueError("model is referenced by a story character")
-                character["model_id"] = model
-                parameter["param"]["model_id"] = model
-            if "lv" in values:
-                maximum = character_synthesis.load_rules(db)["awakening_max_level"]
-                if values["lv"] > maximum:
-                    raise ValueError("initial awakening level exceeds the configured maximum")
-                parameter["awake_param"]["lv_max"] = values["lv"] == maximum
-            parameter["awake_param"].update({key: value for key, value in values.items()
-                                             if key in _AWAKE_DEFAULTS})
-            catalog = character_definitions.parse(*records, indexes=indexes)
-            db.execute(_STATEMENTS["update_character_model"], (character["model_id"], identifier))
-            awake = parameter["awake_param"]
-            db.execute(_STATEMENTS["update_character_initial_values"],
-                       (parameter["param"]["model_id"], *(awake[key] for key in _AWAKE_DEFAULTS),
-                        int(awake["lv_max"]), identifier))
-            return catalog, {"values": _initial_values(character, parameter),
-                             "revision": _initial_revision(character, parameter)}
+        records, indexes = definition_database.read_connection(db)
+        character = next((row for row in records[0] if row["id"] == identifier), None)
+        if character is None:
+            raise LookupError("character not found")
+        parameter = next(row for row in records[1] if row["id"] == identifier)
+        if _initial_revision(character, parameter) != expected:
+            raise ValueError("character initial values changed since they were loaded")
+        if "model_id" in values and values["model_id"] != character["model_id"]:
+            model = values["model_id"]
+            if model == 0 or not any(row["model_id"] == model for row in records[0]):
+                raise ValueError("model must be used by an existing character")
+            if db.execute(_STATEMENTS["any_player_character_history"]).fetchone()[0]:
+                raise ValueError("model cannot be changed while player data or draw history exists")
+            if db.execute(_STATEMENTS["orphaned_story_model"],
+                          (character["model_id"], identifier, character["model_id"])).fetchone()[0]:
+                raise ValueError("model is referenced by a story character")
+            character["model_id"] = model
+            parameter["param"]["model_id"] = model
+        if "lv" in values:
+            maximum = character_synthesis.load_rules(db)["awakening_max_level"]
+            if values["lv"] > maximum:
+                raise ValueError("initial awakening level exceeds the configured maximum")
+            parameter["awake_param"]["lv_max"] = values["lv"] == maximum
+        parameter["awake_param"].update({key: value for key, value in values.items()
+                                         if key in _AWAKE_DEFAULTS})
+        catalog = character_definitions.parse(*records, indexes=indexes)
+        db.execute(_STATEMENTS["update_character_model"], (character["model_id"], identifier))
+        awake = parameter["awake_param"]
+        db.execute(_STATEMENTS["update_character_initial_values"],
+                   (parameter["param"]["model_id"], *(awake[key] for key in _AWAKE_DEFAULTS),
+                    int(awake["lv_max"]), identifier))
+        return catalog, {"values": _initial_values(character, parameter),
+                         "revision": _initial_revision(character, parameter)}
+
+
+def _apply_character_fields(db, change, identifier, grace_values, collection, row, parameter):
+    if "grace_max" in change:
+        maximum = change["grace_max"]
+        if maximum is not None and (type(maximum) is not int or not 0 <= maximum < 2 ** 31):
+            raise ValueError("invalid grace capability")
+        for owner, serial in db.execute(_STATEMENTS["grace_capability_conflict"], (identifier,)):
+            instance = _read_character(db, owner, identifier, serial)
+            slots = instance.get("grace_num", 0)
+            if type(slots) is not int or slots < 0:
+                raise ValueError("invalid owned instance grace count")
+            if slots > (maximum or 0):
+                raise ValueError("grace capability is below an owned instance")
+        grace_values[identifier] = maximum
+    if "collection_no" in change:
+        number = change["collection_no"]
+        if type(number) is not int or not 0 <= number < 2 ** 31:
+            raise ValueError("invalid collection number")
+        collection["collection_no"] = number
+    if "name" in change:
+        name = change["name"]
+        if (not isinstance(name, str) or not name.strip() or len(name) > 100
+                or any(ord(char) < 32 or ord(char) == 127 for char in name)):
+            raise ValueError("invalid character name")
+        row["name"] = name
+        parameter["param"]["em_name"] = name
+    if "attribute" in change:
+        attribute = change["attribute"]
+        if type(attribute) is not int or attribute not in range(5):
+            raise ValueError("invalid character attribute")
+        parameter["param"]["em_attribute"] = attribute
+    if "star_id" in change:
+        star_id = change["star_id"]
+        if type(star_id) is not int or star_id not in definition_database.STAR_LEVELS:
+            raise ValueError("star definition is not defined")
+        row["star_id"] = star_id
+        parameter["param"]["rarity_id"] = star_id
+
+
+def _apply_character_skills(change, skills, indexes, parameter):
+    for key, field in (("skill_1", "em_cnat"), ("skill_2", "em_cnat2"),
+                       ("skill_3", "em_cnat3"), ("skill_4", "em_cnat4")):
+        if key not in change:
+            continue
+        skill_id = change[key]
+        skill = skills.get(skill_id) if type(skill_id) is int else None
+        if (skill is None or skill["kind"] != "skill"
+                or not _available_skill(skill["param"]["em_cnattypeid"], indexes)):
+            raise ValueError("ordinary skill is not available")
+        parameter["skill_ids"][field] = skill_id
+    if "special" in change:
+        special = change["special"]
+        fields = {"em_geo", "em_spattribute", "em_spaticonid", "em_spateffectid"}
+        if (not isinstance(special, dict) or not special or not set(special) <= fields
+                or any(type(value) is not int or not -(2 ** 31) <= value < 2 ** 31
+                       for value in special.values())
+                or ("em_geo" in special and special["em_geo"] - 1 not in indexes["special"])):
+            raise ValueError("invalid special fields")
+        override = parameter.setdefault("special_override", {})
+        override.update(special)
+
+
+def _save_overrides(db, change, identifier, grace_values, parameter):
+    if "grace_max" in change:
+        maximum = grace_values[identifier]
+        if maximum is None:
+            db.execute(_STATEMENTS["delete_grace_capability"], (identifier,))
+        else:
+            db.execute(_STATEMENTS["update_grace_capability"], (identifier, maximum))
+    if "special" in change:
+        override = parameter["special_override"]
+        db.execute(_STATEMENTS["update_special_override"], (
+            identifier, *(override.get(key) for key in
+                          ("em_geo", "em_spattribute", "em_spaticonid", "em_spateffectid"))))
 
 
 def update_characters(path, changes):
     if not isinstance(changes, list) or not 1 <= len(changes) <= 100:
         raise ValueError("provide between 1 and 100 character changes")
     seen = set()
-    with database.core.connect(path) as db:
+    with database.core.connect(path) as db, db:
         db.execute(_STATEMENTS["begin_write"])
-        with db:
-            records, indexes = definition_database.read_connection(db)
-            catalog = character_definitions.parse(*records, indexes=indexes)
-            characters = {row["id"]: row for row in records[0]}
-            parameters = {row["id"]: row for row in records[1]}
-            collections = {row["id"]: row for row in records[5]}
-            grace_values = {}
-            skills = skill_definitions.parse(records[2], records[3], indexes)
-            for change in changes:
-                if (not isinstance(change, dict) or "id" not in change
-                        or not set(change) <= {"id", "expected", "name", "star_id", "attribute",
-                                               "skill_1", "skill_2", "skill_3", "skill_4", "special",
-                                               "collection_no", "grace_max"}
-                        or not set(change) & {"name", "star_id", "attribute", "skill_1", "skill_2",
-                                              "skill_3", "skill_4", "special", "collection_no",
-                                              "grace_max"}
-                        or type(change["id"]) is not int
-                        or change["id"] in seen):
-                    raise ValueError("invalid or duplicate character change")
-                identifier = change["id"]
-                seen.add(identifier)
-                if identifier not in catalog:
-                    raise LookupError("character not found")
-                row, parameter, collection = characters[identifier], parameters[identifier], collections[identifier]
-                grace_values[identifier] = _grace_max(db, identifier)
-                if "expected" in change and change["expected"] != _revision(
-                        row, parameter, collection, grace_values[identifier]):
-                    raise ValueError("character changed since it was loaded")
-                if "grace_max" in change:
-                    maximum = change["grace_max"]
-                    if maximum is not None and (type(maximum) is not int or not 0 <= maximum < 2 ** 31):
-                        raise ValueError("invalid grace capability")
-                    for owner, serial in db.execute(_STATEMENTS["grace_capability_conflict"], (identifier,)):
-                        instance = _read_character(db, owner, identifier, serial)
-                        slots = instance.get("grace_num", 0)
-                        if type(slots) is not int or slots < 0:
-                            raise ValueError("invalid owned instance grace count")
-                        if slots > (maximum or 0):
-                            raise ValueError("grace capability is below an owned instance")
-                    grace_values[identifier] = maximum
-                if "collection_no" in change:
-                    number = change["collection_no"]
-                    if type(number) is not int or not 0 <= number < 2 ** 31:
-                        raise ValueError("invalid collection number")
-                    collection["collection_no"] = number
-                if "name" in change:
-                    name = change["name"]
-                    if (not isinstance(name, str) or not name.strip() or len(name) > 100
-                            or any(ord(char) < 32 or ord(char) == 127 for char in name)):
-                        raise ValueError("invalid character name")
-                    row["name"] = name
-                    parameter["param"]["em_name"] = name
-                if "attribute" in change:
-                    attribute = change["attribute"]
-                    if type(attribute) is not int or attribute not in range(5):
-                        raise ValueError("invalid character attribute")
-                    parameter["param"]["em_attribute"] = attribute
-                if "star_id" in change:
-                    star_id = change["star_id"]
-                    if type(star_id) is not int or star_id not in definition_database.STAR_LEVELS:
-                        raise ValueError("star definition is not defined")
-                    row["star_id"] = star_id
-                    parameter["param"]["rarity_id"] = star_id
-                for key, field in (("skill_1", "em_cnat"), ("skill_2", "em_cnat2"),
-                                   ("skill_3", "em_cnat3"), ("skill_4", "em_cnat4")):
-                    if key not in change:
-                        continue
-                    skill_id = change[key]
-                    skill = skills.get(skill_id) if type(skill_id) is int else None
-                    if (skill is None or skill["kind"] != "skill"
-                            or not _available_skill(skill["param"]["em_cnattypeid"], indexes)):
-                        raise ValueError("ordinary skill is not available")
-                    parameter["skill_ids"][field] = skill_id
-                if "special" in change:
-                    special = change["special"]
-                    fields = {"em_geo", "em_spattribute", "em_spaticonid", "em_spateffectid"}
-                    if (not isinstance(special, dict) or not special or not set(special) <= fields
-                            or any(type(value) is not int or not -(2 ** 31) <= value < 2 ** 31
-                                   for value in special.values())
-                            or ("em_geo" in special and special["em_geo"] - 1 not in indexes["special"])):
-                        raise ValueError("invalid special fields")
-                    override = parameter.setdefault("special_override", {})
-                    override.update(special)
-            catalog = character_definitions.parse(*records, indexes=indexes)
-            for change in changes:
-                if "collection_no" in change:
-                    db.execute(_STATEMENTS["temporary_collection_number"], (-change["id"] - 1, change["id"]))
-            for change in changes:
-                identifier = change["id"]
-                row, parameter, collection = characters[identifier], parameters[identifier], collections[identifier]
-                if "grace_max" in change:
-                    maximum = grace_values[identifier]
-                    if maximum is None:
-                        db.execute(_STATEMENTS["delete_grace_capability"], (identifier,))
-                    else:
-                        db.execute(_STATEMENTS["update_grace_capability"], (identifier, maximum))
-                if "special" in change:
-                    override = parameter["special_override"]
-                    db.execute(_STATEMENTS["update_special_override"], (
-                        identifier, *(override.get(key) for key in
-                                      ("em_geo", "em_spattribute", "em_spaticonid", "em_spateffectid"))))
-                db.execute(_STATEMENTS["update_character_name"], (
-                    row["name"], row["star_id"], collection["collection_no"], identifier))
-                db.execute(_STATEMENTS["update_character_parameters"],
-                           (parameter["param"]["em_name"], parameter["param"]["em_attribute"],
-                            parameter["param"]["rarity_id"],
-                            parameter["skill_ids"]["em_cnat"], parameter["skill_ids"]["em_cnat2"],
-                            parameter["skill_ids"]["em_cnat3"], parameter["skill_ids"]["em_cnat4"],
-                            identifier))
-            return catalog, {identifier: _revision(characters[identifier], parameters[identifier], collections[identifier],
-                                                   grace_values[identifier])
-                             for identifier in seen}
+        records, indexes = definition_database.read_connection(db)
+        catalog = character_definitions.parse(*records, indexes=indexes)
+        characters = {row["id"]: row for row in records[0]}
+        parameters = {row["id"]: row for row in records[1]}
+        collections = {row["id"]: row for row in records[5]}
+        grace_values = {}
+        skills = skill_definitions.parse(records[2], records[3], indexes)
+        for change in changes:
+            if (not isinstance(change, dict) or "id" not in change
+                    or not set(change) <= {"id", "expected", "name", "star_id", "attribute",
+                                           "skill_1", "skill_2", "skill_3", "skill_4", "special",
+                                           "collection_no", "grace_max"}
+                    or not set(change) & {"name", "star_id", "attribute", "skill_1", "skill_2",
+                                          "skill_3", "skill_4", "special", "collection_no",
+                                          "grace_max"}
+                    or type(change["id"]) is not int
+                    or change["id"] in seen):
+                raise ValueError("invalid or duplicate character change")
+            identifier = change["id"]
+            seen.add(identifier)
+            if identifier not in catalog:
+                raise LookupError("character not found")
+            row, parameter, collection = characters[identifier], parameters[identifier], collections[identifier]
+            grace_values[identifier] = _grace_max(db, identifier)
+            if "expected" in change and change["expected"] != _revision(
+                    row, parameter, collection, grace_values[identifier]):
+                raise ValueError("character changed since it was loaded")
+            _apply_character_fields(db, change, identifier, grace_values, collection, row, parameter)
+            _apply_character_skills(change, skills, indexes, parameter)
+        catalog = character_definitions.parse(*records, indexes=indexes)
+        for change in changes:
+            if "collection_no" in change:
+                db.execute(_STATEMENTS["temporary_collection_number"], (-change["id"] - 1, change["id"]))
+        for change in changes:
+            identifier = change["id"]
+            row, parameter, collection = characters[identifier], parameters[identifier], collections[identifier]
+            _save_overrides(db, change, identifier, grace_values, parameter)
+            db.execute(_STATEMENTS["update_character_name"], (
+                row["name"], row["star_id"], collection["collection_no"], identifier))
+            db.execute(_STATEMENTS["update_character_parameters"],
+                       (parameter["param"]["em_name"], parameter["param"]["em_attribute"],
+                        parameter["param"]["rarity_id"],
+                        parameter["skill_ids"]["em_cnat"], parameter["skill_ids"]["em_cnat2"],
+                        parameter["skill_ids"]["em_cnat3"], parameter["skill_ids"]["em_cnat4"],
+                        identifier))
+        return catalog, {identifier: _revision(characters[identifier], parameters[identifier], collections[identifier],
+                                               grace_values[identifier])
+                         for identifier in seen}
 
 
 def list_players(path, search, page, page_size=PAGE_SIZE):
@@ -569,51 +578,54 @@ def player_detail(path, user_id):
         }
 
 
+def _update_items(db, user_id, changes):
+    items = changes["items"]
+    if not isinstance(items, list) or not 1 <= len(items) <= 100:
+        raise ValueError("invalid item changes")
+    seen = set()
+    for item in items:
+        if (not isinstance(item, dict) or set(item) != {"id", "quantity", "expected"}
+                or type(item["id"]) is not int or not -(2 ** 31) <= item["id"] < 2 ** 31
+                or type(item["quantity"]) is not int or not 0 <= item["quantity"] < 2 ** 31
+                or type(item["expected"]) is not int or not 0 <= item["expected"] < 2 ** 31
+                or item["id"] in seen):
+            raise ValueError("invalid item change")
+        seen.add(item["id"])
+        previous = db.execute(_STATEMENTS["player_item"], (user_id, item["id"])).fetchone()
+        if previous is None:
+            raise LookupError("player item not found")
+        if previous[0] != item["expected"]:
+            raise ValueError("player item changed since it was loaded")
+        if db.execute(_STATEMENTS["update_player_item"],
+                      (item["quantity"], user_id, item["id"])).rowcount != 1:
+            raise LookupError("player item not found")
+
+
 def update_player(path, user_id, changes):
     _user_id(user_id)
     if not isinstance(changes, dict) or not changes or not set(changes) <= {"wallet", "items"}:
         raise ValueError("invalid player changes")
-    with database.core.connect(path) as db:
+    with database.core.connect(path) as db, db:
         db.execute(_STATEMENTS["begin_write"])
-        with db:
-            if db.execute(_STATEMENTS["player"], (user_id,)).fetchone() is None:
-                raise LookupError("player not found")
-            if "wallet" in changes:
-                wallet = changes["wallet"]
-                if (not isinstance(wallet, dict) or set(wallet) != {"money", "anitama", "expected"}
-                        or any(type(wallet[key]) is not int or not 0 <= wallet[key] < 2 ** 31
-                               for key in ("money", "anitama"))):
-                    raise ValueError("invalid wallet")
-                previous = db.execute(_STATEMENTS["wallet"], (user_id,)).fetchone()
-                expected = wallet["expected"]
-                if expected is not None and (not isinstance(expected, dict) or set(expected) != {"money", "anitama"}
-                                              or any(type(value) is not int or not 0 <= value < 2 ** 31
-                                                     for value in expected.values())):
-                    raise ValueError("invalid expected wallet")
-                if previous != (None if expected is None else (expected["money"], expected["anitama"])):
-                    raise ValueError("wallet changed since it was loaded")
-                db.execute(_STATEMENTS["update_wallet"], (user_id, wallet["money"], wallet["anitama"]))
-            if "items" in changes:
-                items = changes["items"]
-                if not isinstance(items, list) or not 1 <= len(items) <= 100:
-                    raise ValueError("invalid item changes")
-                seen = set()
-                for item in items:
-                    if (not isinstance(item, dict) or set(item) != {"id", "quantity", "expected"}
-                            or type(item["id"]) is not int or not -(2 ** 31) <= item["id"] < 2 ** 31
-                            or type(item["quantity"]) is not int or not 0 <= item["quantity"] < 2 ** 31
-                            or type(item["expected"]) is not int or not 0 <= item["expected"] < 2 ** 31
-                            or item["id"] in seen):
-                        raise ValueError("invalid item change")
-                    seen.add(item["id"])
-                    previous = db.execute(_STATEMENTS["player_item"], (user_id, item["id"])).fetchone()
-                    if previous is None:
-                        raise LookupError("player item not found")
-                    if previous[0] != item["expected"]:
-                        raise ValueError("player item changed since it was loaded")
-                    if db.execute(_STATEMENTS["update_player_item"],
-                                  (item["quantity"], user_id, item["id"])).rowcount != 1:
-                        raise LookupError("player item not found")
+        if db.execute(_STATEMENTS["player"], (user_id,)).fetchone() is None:
+            raise LookupError("player not found")
+        if "wallet" in changes:
+            wallet = changes["wallet"]
+            if (not isinstance(wallet, dict) or set(wallet) != {"money", "anitama", "expected"}
+                    or any(type(wallet[key]) is not int or not 0 <= wallet[key] < 2 ** 31
+                           for key in ("money", "anitama"))):
+                raise ValueError("invalid wallet")
+            previous = db.execute(_STATEMENTS["wallet"], (user_id,)).fetchone()
+            expected = wallet["expected"]
+            if expected is not None and (not isinstance(expected, dict) or set(expected) != {"money", "anitama"}
+                                          or any(type(value) is not int or not 0 <= value < 2 ** 31
+                                                 for value in expected.values())):
+                raise ValueError("invalid expected wallet")
+            if previous != (None if expected is None else (expected["money"], expected["anitama"])):
+                raise ValueError("wallet changed since it was loaded")
+            db.execute(_STATEMENTS["update_wallet"], (user_id, wallet["money"], wallet["anitama"]))
+        if "items" in changes:
+            _update_items(db, user_id, changes)
 
 
 def stars():
@@ -667,26 +679,25 @@ def add_skill_presets(path, expected):
     """Explicit, additive test setup. Existing effects, assignments and inventories stay intact."""
     if not isinstance(expected, list) or not expected or any(type(i) is not int for i in expected):
         raise ValueError("invalid skill preset selection")
-    with database.core.connect(path) as db:
+    with database.core.connect(path) as db, db:
         db.execute(_STATEMENTS["begin_write"])
-        with db:
-            records, indexes = definition_database.read_connection(db)
-            skills, effects = records[2:4]
-            if expected != _missing_skills(skills, effects, indexes):
-                raise ValueError("skill types changed since they were loaded")
-            used = {row["id"] for rows in (skills, effects) for row in rows}
-            identifier = 3000
-            for index in expected:
-                while identifier in used:
-                    identifier += 1
-                skill = {"id": identifier, "kind": "skill", "effect_id": identifier,
-                         "name": puzzle_rules.SKILL_NAMES[index], "description": puzzle_rules.description(index)}
-                effect = {"id": identifier, "kind": "skill", "param": puzzle_rules.skill_preset(index)}
-                skills.append(skill)
-                effects.append(effect)
-                definition_database.insert_skill_with_effect(db, skill, effect)
+        records, indexes = definition_database.read_connection(db)
+        skills, effects = records[2:4]
+        if expected != _missing_skills(skills, effects, indexes):
+            raise ValueError("skill types changed since they were loaded")
+        used = {row["id"] for rows in (skills, effects) for row in rows}
+        identifier = 3000
+        for index in expected:
+            while identifier in used:
                 identifier += 1
-            return character_definitions.parse(*records, indexes=indexes)
+            skill = {"id": identifier, "kind": "skill", "effect_id": identifier,
+                     "name": puzzle_rules.SKILL_NAMES[index], "description": puzzle_rules.description(index)}
+            effect = {"id": identifier, "kind": "skill", "param": puzzle_rules.skill_preset(index)}
+            skills.append(skill)
+            effects.append(effect)
+            definition_database.insert_skill_with_effect(db, skill, effect)
+            identifier += 1
+        return character_definitions.parse(*records, indexes=indexes)
 
 
 # Administrative labels describe mechanics, even when the skill preset uses a named ability.
@@ -840,40 +851,39 @@ def copy_skill(path, identifier, kind, source_id, expected, *, level=None):
     if (type(source_id) is not int or not 0 <= source_id < 2 ** 31
             or kind not in ("skill", "special") or not isinstance(expected, str)):
         raise ValueError("invalid skill copy")
-    with database.core.connect(path) as db:
+    with database.core.connect(path) as db, db:
         db.execute(_STATEMENTS["begin_write"])
-        with db:
-            records, indexes = definition_database.read_connection(db)
-            source = next((row for row in records[2] if row["id"] == source_id and row["kind"] == kind), None)
-            if source is None:
-                raise LookupError("source skill not found")
-            effects = {row["id"]: row for row in records[3]}
-            if _skill_revision(source, effects) != expected:
-                raise ValueError("source skill changed since it was loaded")
-            if level is not None:
-                base = re.sub(r"\s*LV\s*[0-9]+$", "", source["name"], flags=re.IGNORECASE).strip()
-                name = f"{base}LV{level}"
-                if not base or len(name) > 100 or any(
-                        row["kind"] == "skill" and row["name"].casefold() == name.casefold() for row in records[2]):
-                    raise ValueError("invalid or duplicate skill level")
-                identifier = max(row["id"] for group in records[2:4] for row in group) + 1
-                source = {**source, "name": name}
-            if any(row["id"] == identifier for row in records[2]):
-                raise ValueError("skill identifier already exists")
-            effect = effects[source["effect_id"]]
-            allowed = (_available_skill(effect["param"]["em_cnattypeid"], indexes) if kind == "skill"
-                       else effect["param"]["em_geo"] - 1 in indexes["special"])
-            if not allowed:
-                raise ValueError("copy is unavailable for unverified skill types")
-            if identifier in effects:
-                raise ValueError("skill effect identifier already exists")
-            copied = {**source, "id": identifier, "effect_id": identifier}
-            effect = {**effect, "id": identifier, "param": dict(effect["param"])}
-            records[3].append(effect)
-            records[2].append(copied)
-            catalog = character_definitions.parse(*records, indexes=indexes)
-            definition_database.insert_skill_with_effect(db, copied, effect)
-            return catalog if level is None else (catalog, identifier)
+        records, indexes = definition_database.read_connection(db)
+        source = next((row for row in records[2] if row["id"] == source_id and row["kind"] == kind), None)
+        if source is None:
+            raise LookupError("source skill not found")
+        effects = {row["id"]: row for row in records[3]}
+        if _skill_revision(source, effects) != expected:
+            raise ValueError("source skill changed since it was loaded")
+        if level is not None:
+            base = re.sub(r"\s*LV\s*[0-9]+$", "", source["name"], flags=re.IGNORECASE).strip()
+            name = f"{base}LV{level}"
+            if not base or len(name) > 100 or any(
+                    row["kind"] == "skill" and row["name"].casefold() == name.casefold() for row in records[2]):
+                raise ValueError("invalid or duplicate skill level")
+            identifier = max(row["id"] for group in records[2:4] for row in group) + 1
+            source = {**source, "name": name}
+        if any(row["id"] == identifier for row in records[2]):
+            raise ValueError("skill identifier already exists")
+        effect = effects[source["effect_id"]]
+        allowed = (_available_skill(effect["param"]["em_cnattypeid"], indexes) if kind == "skill"
+                   else effect["param"]["em_geo"] - 1 in indexes["special"])
+        if not allowed:
+            raise ValueError("copy is unavailable for unverified skill types")
+        if identifier in effects:
+            raise ValueError("skill effect identifier already exists")
+        copied = {**source, "id": identifier, "effect_id": identifier}
+        effect = {**effect, "id": identifier, "param": dict(effect["param"])}
+        records[3].append(effect)
+        records[2].append(copied)
+        catalog = character_definitions.parse(*records, indexes=indexes)
+        definition_database.insert_skill_with_effect(db, copied, effect)
+        return catalog if level is None else (catalog, identifier)
 
 
 def delete_skill(path, identifier, kind, expected):

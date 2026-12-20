@@ -24,20 +24,22 @@ class WatchServiceTests(unittest.TestCase):
                 watchdog_runner.main()
 
     def test_admin_urls_use_only_loopback_and_explicit_valid_lan_configuration(self):
-        with tempfile.TemporaryDirectory() as directory:
-            runtime = Path(directory)
-            config = runtime / "admin-lan-host.txt"
-            with mock.patch.object(socket, "socket", side_effect=AssertionError("no sockets")):
-                self.assertEqual(server_address.admin_urls(runtime),
-                                 ("http://127.0.0.1:53184/admin/",))
-                config.write_text("192.168.10.8\n", encoding="utf-8")
-                self.assertEqual(server_address.configured_lan_host(runtime), "192.168.10.8")
-                self.assertEqual(server_address.admin_urls(runtime), (
-                    "http://127.0.0.1:53184/admin/", "http://192.168.10.8:53184/admin/"))
-                for invalid in ("0.0.0.0", "127.0.0.1", "8.8.8.8", "", "192.168.1.2:53184"):
-                    config.write_text(invalid, encoding="utf-8")
-                    with self.subTest(invalid=invalid), self.assertRaisesRegex(ValueError, "private IPv4"):
-                        server_address.admin_urls(runtime)
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        directory = temporary.name
+        runtime = Path(directory)
+        config = runtime / "admin-lan-host.txt"
+        with mock.patch.object(socket, "socket", side_effect=AssertionError("no sockets")):
+            self.assertEqual(server_address.admin_urls(runtime),
+                             ("http://127.0.0.1:53184/admin/",))
+            config.write_text("192.168.10.8\n", encoding="utf-8")
+            self.assertEqual(server_address.configured_lan_host(runtime), "192.168.10.8")
+            self.assertEqual(server_address.admin_urls(runtime), (
+                "http://127.0.0.1:53184/admin/", "http://192.168.10.8:53184/admin/"))
+            for invalid in ("0.0.0.0", "127.0.0.1", "8.8.8.8", "", "192.168.1.2:53184"):
+                config.write_text(invalid, encoding="utf-8")
+                with self.subTest(invalid=invalid), self.assertRaisesRegex(ValueError, "private IPv4"):
+                    server_address.admin_urls(runtime)
 
     @unittest.skipUnless(os.name == "nt", "需要 Windows 文件锁")
     def test_main_uses_root_derived_defaults_and_runtime_configuration(self):
@@ -83,22 +85,19 @@ class WatchServiceTests(unittest.TestCase):
             self.assertTrue((private / "service-watcher.lock").is_file())
             self.assertFalse((private / "service-watcher.stop").exists())
 
-    def test_database_statement_changes_trigger_reload(self):
-        statement_file = watchdog_runner.SERVER_DIR / "database" / "statements.sql"
-        self.assertIn(statement_file, watchdog_runner.source_snapshot())
-        reloader = watchdog_runner.ServiceReloader(Path("launcher.py"), 53184, io.StringIO())
-        event = mock.Mock(is_directory=False, event_type="modified",
-                          src_path=str(statement_file), dest_path="")
-        reloader.on_any_event(event)
-        self.assertIsNotNone(reloader.changed_at)
-
-    def test_account_route_changes_trigger_reload(self):
-        source = watchdog_runner.SERVER_DIR / "account" / "signed_character_routes.py"
-        self.assertIn(source, watchdog_runner.source_snapshot())
-        reloader = watchdog_runner.ServiceReloader(Path("launcher.py"), 53184, io.StringIO())
-        reloader.on_any_event(mock.Mock(is_directory=False, event_type="modified",
-                                        src_path=str(source), dest_path=""))
-        self.assertIsNotNone(reloader.changed_at)
+    def test_real_backend_sources_are_watched(self):
+        backend = watchdog_runner.SERVER_DIR
+        snapshot = watchdog_runner.source_snapshot()
+        for path in (backend / "database" / "statements.sql",
+                     backend / "database" / "admin_statements.sql",
+                     backend / "account" / "signed_character_routes.py",
+                     watchdog_runner.ADMIN_DIR / "routes.py"):
+            with self.subTest(path=path):
+                self.assertIn(path, snapshot)
+                reloader = watchdog_runner.ServiceReloader(Path("launcher.py"), 53184, io.StringIO())
+                reloader.on_any_event(mock.Mock(is_directory=False, event_type="modified",
+                                                src_path=str(path), dest_path=""))
+                self.assertTrue(reloader.backend_changed)
 
     def test_port_probe_uses_configured_server_host(self):
         connection = mock.MagicMock()
@@ -239,6 +238,14 @@ class WatchServiceTests(unittest.TestCase):
                 watchdog_runner.watch(Path("launcher.py"), 53184, stop, io.StringIO())
         start.assert_called_once()
 
+    def _wait_for_lock(self, ready, first):
+        deadline = time.monotonic() + 10
+        while not ready.exists() and time.monotonic() < deadline:
+            if first.poll() is not None:
+                self.fail(f"监听器提前退出: {first.stderr.read()!r}")
+            time.sleep(0.05)
+        self.assertTrue(ready.exists())
+
     def test_isolated_watchers_contend_for_control_lock(self):
         if os.name != "nt":
             self.skipTest("需要 Windows 文件锁")
@@ -273,12 +280,7 @@ watcher.main()
             env = {**os.environ, "PYTHONIOENCODING": "utf-8"}
             first = subprocess.Popen(command, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, env=env)
             try:
-                deadline = time.monotonic() + 10
-                while not ready.exists() and time.monotonic() < deadline:
-                    if first.poll() is not None:
-                        self.fail(f"监听器提前退出: {first.stderr.read()!r}")
-                    time.sleep(0.05)
-                self.assertTrue(ready.exists())
+                self._wait_for_lock(ready, first)
                 second = subprocess.run(command, capture_output=True, timeout=10, env=env)
                 self.assertNotEqual(second.returncode, 0)
                 self.assertRegex(second.stderr.decode("utf-8"), r"(PermissionError|OSError)")
@@ -293,82 +295,104 @@ watcher.main()
                     self.fail("隔离监听器未停止")
             self.assertEqual(first.returncode, 0)
 
+    def _stop_children(self, children):
+        for child in children:
+            if child.poll() is None:
+                child.kill()
+                child.wait(timeout=10)
+
     def test_real_events_reload_code_and_news_and_stop(self):
-        with tempfile.TemporaryDirectory() as directory:
-            root = Path(directory)
-            source, news = root / "service", root / "news"
-            source.mkdir()
-            news.mkdir()
-            launcher, page, main_file = source / "launcher.py", news / "index.html", root / "main.py"
-            page.write_text("first", encoding="utf-8")
-            main_file.write_text("print('main')\n", encoding="utf-8")
-            launcher.write_text("import time\nprint('started', flush=True)\ntime.sleep(60)\n", encoding="utf-8")
-            log_path, stop = root / "watch.log", root / "stop"
-            children, errors = [], []
-            real_popen = subprocess.Popen
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        directory = temporary.name
+        root = Path(directory)
+        source, news = root / "service", root / "news"
+        source.mkdir()
+        news.mkdir()
+        launcher, page, main_file = source / "launcher.py", news / "index.html", root / "main.py"
+        page.write_text("first", encoding="utf-8")
+        main_file.write_text("print('main')\n", encoding="utf-8")
+        launcher.write_text("import time\nprint('started', flush=True)\ntime.sleep(60)\n", encoding="utf-8")
+        log_path, stop = root / "watch.log", root / "stop"
+        children, errors = [], []
+        real_popen = subprocess.Popen
 
-            def start_child(*args, **kwargs):
-                child = real_popen(*args, **kwargs)
-                children.append(child)
-                return child
+        def start_child(*args, **kwargs):
+            child = real_popen(*args, **kwargs)
+            children.append(child)
+            return child
 
-            def run_watch(log):
-                try:
-                    watchdog_runner.watch(launcher, 53184, stop, log)
-                except Exception as error:
-                    errors.append(error)
+        def run_watch(log):
+            try:
+                watchdog_runner.watch(launcher, 53184, stop, log)
+            except Exception as error:
+                errors.append(error)
 
-            def wait_for_count(count):
+        def wait_for_count(count):
+            deadline = time.monotonic() + 10
+            while time.monotonic() < deadline:
+                if len(children) >= count and "started" in log_path.read_text(encoding="utf-8"):
+                    return
+                if errors:
+                    raise errors[0]
+                time.sleep(0.05)
+            self.fail(f"未观察到第 {count} 个进程")
+
+        with (log_path.open("a", encoding="utf-8", buffering=1) as log,
+              mock.patch.object(watchdog_runner, "WATCH_DIRS", (source, news)),
+              mock.patch.object(watchdog_runner, "WATCH_FILES", (main_file,)),
+              mock.patch.object(watchdog_runner, "POLL_SECONDS", 0.05),
+              mock.patch.object(watchdog_runner, "STABLE_SECONDS", 0.2),
+              mock.patch.object(watchdog_runner, "port_is_free", return_value=True),
+              mock.patch.object(watchdog_runner.subprocess, "Popen", side_effect=start_child)):
+            thread = threading.Thread(target=run_watch, args=(log,))
+            thread.start()
+            try:
+                wait_for_count(1)
+                page.write_text("second", encoding="utf-8")
+                wait_for_count(2)
+                self.assertIsNotNone(children[0].poll())
                 deadline = time.monotonic() + 10
-                while time.monotonic() < deadline:
-                    if len(children) >= count and "started" in log_path.read_text(encoding="utf-8"):
-                        return
-                    if errors:
-                        raise errors[0]
+                while log_path.read_text(encoding="utf-8").count("started") < 2 and time.monotonic() < deadline:
                     time.sleep(0.05)
-                self.fail(f"未观察到第 {count} 个进程")
+                self.assertGreaterEqual(log_path.read_text(encoding="utf-8").count("started"), 2)
+                launcher.write_text("import time\nprint('updated', flush=True)\ntime.sleep(60)\n", encoding="utf-8")
+                wait_for_count(3)
+                self.assertIsNotNone(children[1].poll())
+                deadline = time.monotonic() + 10
+                while "updated" not in log_path.read_text(encoding="utf-8") and time.monotonic() < deadline:
+                    time.sleep(0.05)
+                contents = log_path.read_text(encoding="utf-8")
+                self.assertGreaterEqual(contents.count("started"), 2)
+                self.assertIn("updated", contents)
+                main_file.write_text("print('updated main')\n", encoding="utf-8")
+                wait_for_count(4)
+                self.assertIsNotNone(children[2].poll())
+                self.assertIsNone(children[3].poll())
+            finally:
+                stop.touch()
+                thread.join(timeout=10)
+                self._stop_children(children)
+            self.assertFalse(thread.is_alive())
+            self.assertFalse(errors)
+            self.assertFalse(stop.exists())
 
-            with (log_path.open("a", encoding="utf-8", buffering=1) as log,
-                  mock.patch.object(watchdog_runner, "WATCH_DIRS", (source, news)),
-                  mock.patch.object(watchdog_runner, "WATCH_FILES", (main_file,)),
-                  mock.patch.object(watchdog_runner, "POLL_SECONDS", 0.05),
-                  mock.patch.object(watchdog_runner, "STABLE_SECONDS", 0.2),
-                  mock.patch.object(watchdog_runner, "port_is_free", return_value=True),
-                  mock.patch.object(watchdog_runner.subprocess, "Popen", side_effect=start_child)):
-                thread = threading.Thread(target=run_watch, args=(log,))
-                thread.start()
-                try:
-                    wait_for_count(1)
-                    page.write_text("second", encoding="utf-8")
-                    wait_for_count(2)
-                    self.assertIsNotNone(children[0].poll())
-                    deadline = time.monotonic() + 10
-                    while log_path.read_text(encoding="utf-8").count("started") < 2 and time.monotonic() < deadline:
-                        time.sleep(0.05)
-                    self.assertGreaterEqual(log_path.read_text(encoding="utf-8").count("started"), 2)
-                    launcher.write_text("import time\nprint('updated', flush=True)\ntime.sleep(60)\n", encoding="utf-8")
-                    wait_for_count(3)
-                    self.assertIsNotNone(children[1].poll())
-                    deadline = time.monotonic() + 10
-                    while "updated" not in log_path.read_text(encoding="utf-8") and time.monotonic() < deadline:
-                        time.sleep(0.05)
-                    contents = log_path.read_text(encoding="utf-8")
-                    self.assertGreaterEqual(contents.count("started"), 2)
-                    self.assertIn("updated", contents)
-                    main_file.write_text("print('updated main')\n", encoding="utf-8")
-                    wait_for_count(4)
-                    self.assertIsNotNone(children[2].poll())
-                    self.assertIsNone(children[3].poll())
-                finally:
-                    stop.touch()
-                    thread.join(timeout=10)
-                    for child in children:
-                        if child.poll() is None:
-                            child.kill()
-                            child.wait(timeout=10)
-                self.assertFalse(thread.is_alive())
-                self.assertFalse(errors)
-                self.assertFalse(stop.exists())
+    def _wait_for_reload(self, process, read_log, ready, count):
+        deadline = time.monotonic() + 30
+        while read_log().count(ready) < count and time.monotonic() < deadline:
+            if process.poll() is not None:
+                self.fail(f"重载时看门狗退出: {read_log()!r}")
+            time.sleep(0.1)
+        self.assertGreaterEqual(read_log().count(ready), count)
+
+    def _stop_watcher(self, process, stop):
+        if process.poll() is None:
+            stop.touch()
+            try:
+                process.wait(timeout=15)
+            except subprocess.TimeoutExpired:
+                process.kill()
+                process.wait(timeout=10)
 
     @unittest.skipUnless(os.name == "nt", "真实部署看门狗只支持 Windows")
     def test_isolated_deployment_runs_one_server_reloads_and_stops(self):
@@ -402,10 +426,10 @@ watcher.main()
             shutil.copy2(source_server.parent / watcher.name, watcher)
             env = {**os.environ, "PYTHONIOENCODING": "utf-8"}
             command = [sys.executable, "-B", str(watcher)]
-            process = subprocess.Popen(
-                command,
-                cwd=root, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
-            )
+            # Keep the watcher writing while its parent waits for reloads.
+            console = root / "console.log"
+            with console.open("wb") as output:
+                process = subprocess.Popen(command, cwd=root, env=env, stdout=output, stderr=subprocess.STDOUT)
 
             def read_log():
                 return log.read_text(encoding="utf-8", errors="replace")
@@ -423,7 +447,7 @@ watcher.main()
                 deadline = time.monotonic() + timeout
                 while time.monotonic() < deadline:
                     if process.poll() is not None:
-                        self.fail(f"看门狗提前退出: {process.stdout.read()!r}; 日志：{read_log()}")
+                        self.fail(f"看门狗提前退出: {console.read_bytes()!r}; 日志：{read_log()}")
                     try:
                         status, body = request("/news")
                         if status == 200 and text.encode() in body:
@@ -458,12 +482,7 @@ watcher.main()
                     app_source.read_text(encoding="utf-8") + "\n# isolated reload verification\n",
                     encoding="utf-8",
                 )
-                deadline = time.monotonic() + 30
-                while read_log().count(ready) < 2 and time.monotonic() < deadline:
-                    if process.poll() is not None:
-                        self.fail(f"服务代码重载时看门狗退出: {process.stdout.read()!r}")
-                    time.sleep(0.1)
-                self.assertGreaterEqual(read_log().count(ready), 2)
+                self._wait_for_reload(process, read_log, ready, 2)
 
                 page = server_dir / "news" / "index.html"
                 page.write_text(
@@ -479,16 +498,12 @@ watcher.main()
                     main_source.read_text(encoding="utf-8") + "\n# isolated entry reload verification\n",
                     encoding="utf-8",
                 )
-                deadline = time.monotonic() + 30
-                while read_log().count(ready) < 4 and time.monotonic() < deadline:
-                    if process.poll() is not None:
-                        self.fail(f"统一入口重载时看门狗退出: {process.stdout.read()!r}")
-                    time.sleep(0.1)
-                self.assertGreaterEqual(read_log().count(ready), 4)
+                self._wait_for_reload(process, read_log, ready, 4)
                 self.assertEqual(request("/~app03/v63000/request_app_version.php")[0], 503)
 
                 stop.touch()
-                output, _ = process.communicate(timeout=15)
+                process.wait(timeout=15)
+                output = console.read_bytes()
                 self.assertEqual(process.returncode, 0)
                 self.assertIn(ready.encode(), output)
                 self.assertIn("管理后台: http://127.0.0.1:53184/admin/".encode(), output)
@@ -498,15 +513,7 @@ watcher.main()
                     self.assertNotEqual(probe.connect_ex(("127.0.0.1", port)), 0)
                 self.assertIn("按请求停止", read_log())
             finally:
-                if process.poll() is None:
-                    stop.touch()
-                    try:
-                        process.wait(timeout=15)
-                    except subprocess.TimeoutExpired:
-                        process.kill()
-                        process.wait(timeout=10)
-                if process.stdout:
-                    process.stdout.close()
+                self._stop_watcher(process, stop)
 
 
 class FrontendBackendWatchTests(unittest.TestCase):
@@ -816,6 +823,13 @@ class FrontendBackendWatchTests(unittest.TestCase):
         self.assertEqual(stop.call_count, 2)
         self.assertIs(reloader.process, second_process)
 
+    def _wait_for_watch(self, ready, errors):
+        deadline = time.monotonic() + 10
+        while not ready() and time.monotonic() < deadline:
+            if errors:
+                raise errors[0]
+            time.sleep(0.02)
+
     def test_real_watch_rebuilds_when_frontend_changes_during_build_and_stops_cleanly(self):
         stop_path = self.root / "stop-marker"
         log_path = self.root / "watch.log"
@@ -861,22 +875,14 @@ class FrontendBackendWatchTests(unittest.TestCase):
             thread = threading.Thread(target=run_watch, args=(log,))
             thread.start()
             try:
-                deadline = time.monotonic() + 10
-                while len(processes) < 1 and time.monotonic() < deadline:
-                    if errors:
-                        raise errors[0]
-                    time.sleep(0.02)
+                self._wait_for_watch(lambda: len(processes) >= 1, errors)
                 self.assertEqual(len(processes), 1)
                 (self.frontend / "src" / "App.vue").write_text("<template>first</template>\n", encoding="utf-8")
                 self.assertTrue(build_started.wait(timeout=10), "前端构建未开始")
                 (self.frontend / "src" / "App.vue").write_text("<template>final</template>\n", encoding="utf-8")
                 time.sleep(0.25)
                 release_build.set()
-                deadline = time.monotonic() + 10
-                while (len(builds) < 2 or len(processes) < 3) and time.monotonic() < deadline:
-                    if errors:
-                        raise errors[0]
-                    time.sleep(0.02)
+                self._wait_for_watch(lambda: len(builds) >= 2 and len(processes) >= 3, errors)
                 self.assertGreaterEqual(len(builds), 2)
                 self.assertGreaterEqual(len(processes), 3)
                 self.assertEqual(builds[0][2], "<template>first</template>\n")

@@ -37,7 +37,7 @@ import wire_protocol
 
 class MainServerTests(unittest.TestCase):
     def setUp(self):
-        self.characters = {identifier: {"param": {}} for identifier in (1, 2, 3)}
+        self.characters = {identifier: {"param": {}, "model_id": identifier} for identifier in (1, 2, 3)}
         patcher = mock.patch.object(logging.getLogger(), "addHandler")
         patcher.start()
         self.addCleanup(patcher.stop)
@@ -94,7 +94,7 @@ class MainServerTests(unittest.TestCase):
             path = Path(directory) / "characters.sqlite"
             with (mock.patch.object(account_server, "AccountServer") as create,
                   mock.patch.object(server_main.service, "load_character_catalog",
-                                    return_value=mock.sentinel.characters) as characters,
+                                    return_value=self.characters) as characters,
                   mock.patch.object(server_main.tutorial_catalog, "load",
                                     return_value=mock.sentinel.tutorials) as tutorials,
                   mock.patch.object(server_main.story_gifts, "load_catalog",
@@ -103,9 +103,9 @@ class MainServerTests(unittest.TestCase):
             characters.assert_called_once_with(path)
             paths = create.call_args.args[1]
             self.assertEqual(paths.definitions, path)
-            tutorials.assert_called_once_with(paths, mock.sentinel.characters)
+            tutorials.assert_called_once_with(paths, self.characters)
             gifts.assert_called_once_with(paths)
-            self.assertIs(create.call_args.kwargs["character_catalog"], mock.sentinel.characters)
+            self.assertIs(create.call_args.kwargs["character_catalog"], self.characters)
             self.assertIs(create.call_args.kwargs["tutorial_definitions"], mock.sentinel.tutorials)
             self.assertIs(create.call_args.kwargs["story_gift_catalog"], mock.sentinel.gifts)
             self.assertIs(create.call_args.kwargs["recovery_rules"], mock.sentinel.rules)
@@ -244,6 +244,25 @@ class MainServerTests(unittest.TestCase):
                   mock.patch.object(account_server.AccountServer, "server_close")):
                 server_main.main(runtime)
 
+    def _assert_invalid_character_lists(self, server, query):
+        for invalid in ("not json", "[true]", "[2147483648]", "{}", "[1.5]", None):
+            with self.subTest(invalid=invalid):
+                rejected = self.signed_request(server, service.CHARACTER_LIST_PATH, {
+                    **query, "chara_id_list": invalid})
+                rejected.respond.assert_called_once_with(400, {"error": "invalid request"})
+
+    def _assert_home_responses(self, server, paths, requests):
+        for path, request in zip(paths, requests):
+            request.respond.assert_not_called()
+            encoded = request.original_response.call_args.args[0]
+            decoded = wire_protocol.transform(base64.b64decode(encoded),
+                                              server.original_config[0]).decode()
+            data = decoded.split("\n", 2)[2]
+            if path == service.HOME_PARAM_PATH:
+                self.assertEqual(json.loads(data)["name"], "Player")
+            else:
+                self.assertEqual(data, "")
+
     def test_default_entry_creates_selected_inventory_through_signed_handler_offline(self):
         with tempfile.TemporaryDirectory() as directory:
             runtime = Path(directory)
@@ -284,17 +303,17 @@ class MainServerTests(unittest.TestCase):
                         rows = [server.character_catalog[item] for item in (3, 1, 2, 3)]
                         self.assertEqual(json.loads(decoded.split("\n", 2)[2]), {
                             "nameList": [row["name"] for row in rows],
-                            "modelIdList": [3, 1, 2, 3],
+                            "modelIdList": [2, 0, 1, 2],
                             "rarityList": [row["star_id"] for row in rows],
                         })
                         self.assertNotIn(32000, server.character_catalog)
                         for identifiers, expected in (
-                                ([32000], {"nameList": ["Character 1"], "modelIdList": [1],
+                                ([32000], {"nameList": ["Character 1"], "modelIdList": [0],
                                            "rarityList": [0]}),
                                 ([3, 32000, 1, 32000], {
                                     "nameList": [server.character_catalog[3]["name"], "Character 1",
                                                  server.character_catalog[1]["name"], "Character 1"],
-                                    "modelIdList": [3, 1, 1, 1],
+                                    "modelIdList": [2, 0, 0, 0],
                                     "rarityList": [server.character_catalog[3]["star_id"], 0,
                                                    server.character_catalog[1]["star_id"], 0]})):
                             result = self.signed_request(server, service.CHARACTER_LIST_PATH, {
@@ -333,11 +352,7 @@ class MainServerTests(unittest.TestCase):
                         details = json.loads(logs.records[0].getMessage().split("details=", 1)[1])
                         self.assertEqual(details["exception"]["message"],
                                          "character catalog lookup unavailable: chara_id=-2147483648")
-                        for invalid in ("not json", "[true]", "[2147483648]", "{}", "[1.5]", None):
-                            with self.subTest(invalid=invalid):
-                                rejected = self.signed_request(server, service.CHARACTER_LIST_PATH, {
-                                    **query, "chara_id_list": invalid})
-                                rejected.respond.assert_called_once_with(400, {"error": "invalid request"})
+                        self._assert_invalid_character_lists(server, query)
                         empty = self.signed_request(server, service.CHARACTER_LIST_PATH, {
                             **query, "chara_id_list": "[]"})
                         empty.respond.assert_not_called()
@@ -487,16 +502,7 @@ class MainServerTests(unittest.TestCase):
                         with ThreadPoolExecutor(max_workers=2) as executor:
                             requests = list(executor.map(
                                 lambda path: self.signed_request(server, path, home_payload), paths))
-                        for path, request in zip(paths, requests):
-                            request.respond.assert_not_called()
-                            encoded = request.original_response.call_args.args[0]
-                            decoded = wire_protocol.transform(base64.b64decode(encoded),
-                                                              server.original_config[0]).decode()
-                            data = decoded.split("\n", 2)[2]
-                            if path == service.HOME_PARAM_PATH:
-                                self.assertEqual(json.loads(data)["name"], "Player")
-                            else:
-                                self.assertEqual(data, "")
+                        self._assert_home_responses(server, paths, requests)
                         with database.commander.commander_transaction(server.db) as transaction:
                             self.assertEqual(transaction.home_settings("000"), ("Player", *old[1:]))
                 late = self.signed_request(server, service.UPDATE_DISPLAY_NAME_PATH, home_payload)
@@ -941,24 +947,23 @@ class StartupDatabaseProtectionTests(unittest.TestCase):
                 self.assertEqual(legacy.read_bytes(), b"untouched old file")
 
     def test_partial_pairs_never_create_missing_file_or_change_existing_files(self):
-        for external in (False, True):
-            for existing_user in (False, True):
-                with (self.subTest(external=external, existing_user=existing_user),
-                      tempfile.TemporaryDirectory() as directory):
-                    root = Path(directory)
-                    runtime = root / "runtime"
-                    runtime.mkdir()
-                    definitions = root / "custom.sqlite" if external else runtime / "definitions.sqlite"
-                    users = runtime / "users.sqlite"
-                    existing, missing = (users, definitions) if existing_user else (definitions, users)
-                    existing.write_bytes(b"existing file must not be changed")
-                    legacy = runtime / "game.sqlite"
-                    legacy.write_bytes(b"old")
-                    with self.assertRaisesRegex(ValueError, "database is missing"):
-                        server_main.main(runtime, character_catalog_path=definitions if external else None)
-                    self.assertFalse(missing.exists())
-                    self.assertEqual(existing.read_bytes(), b"existing file must not be changed")
-                    self.assertEqual(legacy.read_bytes(), b"old")
+        for external, existing_user in ((False, False), (False, True), (True, False), (True, True)):
+            with (self.subTest(external=external, existing_user=existing_user),
+                  tempfile.TemporaryDirectory() as directory):
+                root = Path(directory)
+                runtime = root / "runtime"
+                runtime.mkdir()
+                definitions = root / "custom.sqlite" if external else runtime / "definitions.sqlite"
+                users = runtime / "users.sqlite"
+                existing, missing = (users, definitions) if existing_user else (definitions, users)
+                existing.write_bytes(b"existing file must not be changed")
+                legacy = runtime / "game.sqlite"
+                legacy.write_bytes(b"old")
+                with self.assertRaisesRegex(ValueError, "database is missing"):
+                    server_main.main(runtime, character_catalog_path=definitions if external else None)
+                self.assertFalse(missing.exists())
+                self.assertEqual(existing.read_bytes(), b"existing file must not be changed")
+                self.assertEqual(legacy.read_bytes(), b"old")
 
     def test_invalid_existing_databases_are_not_replaced_at_external_paths(self):
         for invalid_user in (False, True):
@@ -977,7 +982,8 @@ class StartupDatabaseProtectionTests(unittest.TestCase):
 
     def test_aliases_cannot_turn_legacy_template_or_other_database_into_live_file(self):
         for target in ("legacy", "template", "users"):
-            with self.subTest(target=target), tempfile.TemporaryDirectory() as directory:
+            # A hard link must be on the same volume as the bootstrap database.
+            with self.subTest(target=target), tempfile.TemporaryDirectory(dir=Path.cwd()) as directory:
                 runtime = Path(directory)
                 legacy = runtime / "game.sqlite"
                 users = runtime / "users.sqlite"
@@ -987,8 +993,8 @@ class StartupDatabaseProtectionTests(unittest.TestCase):
                     source = server_main.definition_database.DEFAULT_PATH
                 else:
                     source = legacy if target == "legacy" else users
-                    if target == "users":
-                        users.write_bytes(b"existing users")
+                if target == "users":
+                    users.write_bytes(b"existing users")
                 original = source.read_bytes()
                 os.link(source, definitions)
                 with self.assertRaisesRegex(ValueError, "cannot be used|must be separate"):

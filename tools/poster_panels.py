@@ -17,6 +17,30 @@ def no_special(db):
     return key
 
 
+def _check_growth(updates, current, seed, raw):
+    for prefix in ("em_hp", "em_at", "em_re"):
+        low, high = prefix + "mini", prefix + "max"
+        if low in updates and updates[low] > updates.get(high, current[high]):
+            if high in updates or current[high] != seed[high]:
+                raise ValueError(f"conflicting growth endpoints for model {raw}")
+            updates[high] = updates[low]
+    if "em_hpmini" in updates and current["em_hpnow"] in (seed["em_hpnow"], current["em_hpmini"]):
+        updates["em_hpnow"] = updates["em_hpmini"]
+
+
+def _apply_special(db, panel, specials, key, changed, current, updates):
+    if "special" in panel:
+        if panel["special"] == "なし" and "なし" not in specials:
+            if db.execute("SELECT 1 FROM specials WHERE name='なし'").fetchone():
+                raise ValueError("ambiguous empty special")
+            specials["なし"] = no_special(db)
+        special = specials.get(panel["special"])
+        if special and db.execute("DELETE FROM character_special_overrides WHERE id=?", (key,)).rowcount:
+            changed.add(key)
+        if special and special != current["special_id"]:
+            updates["special_id"] = special
+
+
 def reconcile(db, panels, previous, models, pristine):
     changed = set()
     numbers = {}
@@ -47,12 +71,10 @@ def reconcile(db, panels, previous, models, pristine):
             continue
         name, stars, original = info
         fresh = (name, stars) == (panel["name"], panel["stars"])
-        if not fresh:
-            if old:
-                if (name, stars) != (old["name"], old["stars"]):
-                    continue
-            elif key not in pristine or name != original or stars or key != int(raw):
-                continue
+        if not fresh and old and (name, stars) != (old["name"], old["stars"]):
+            continue
+        if not fresh and not old and (key not in pristine or name != original or stars or key != int(raw)):
+            continue
         def parameters(table):
             cur = db.execute(f"SELECT * FROM {table} WHERE id=?", (key,))
             return dict(zip([d[0] for d in cur.description], cur.fetchone()))
@@ -78,24 +100,8 @@ def reconcile(db, panels, previous, models, pristine):
             if current[column] != desired and (field in panel or current[column] in (default, prior)):
                 updates[column] = desired
         # Test compatibility: don't manufacture a growth curve from a Lv1 screenshot.
-        for prefix in ("em_hp", "em_at", "em_re"):
-            low, high = prefix + "mini", prefix + "max"
-            if low in updates and updates[low] > updates.get(high, current[high]):
-                if high in updates or current[high] != seed[high]:
-                    raise ValueError(f"conflicting growth endpoints for model {raw}")
-                updates[high] = updates[low]
-        if "em_hpmini" in updates and current["em_hpnow"] in (seed["em_hpnow"], current["em_hpmini"]):
-            updates["em_hpnow"] = updates["em_hpmini"]
-        if "special" in panel:
-            if panel["special"] == "なし" and "なし" not in specials:
-                if db.execute("SELECT 1 FROM specials WHERE name='なし'").fetchone():
-                    raise ValueError("ambiguous empty special")
-                specials["なし"] = no_special(db)
-            special = specials.get(panel["special"])
-            if special and db.execute("DELETE FROM character_special_overrides WHERE id=?", (key,)).rowcount:
-                changed.add(key)
-            if special and special != current["special_id"]:
-                updates["special_id"] = special
+        _check_growth(updates, current, seed, raw)
+        _apply_special(db, panel, specials, key, changed, current, updates)
         if not fresh:
             db.execute("UPDATE characters SET name=?, star_id=? WHERE id=?", (panel["name"], panel["stars"], key))
             updates.update(em_name=panel["name"], star_id=panel["stars"])

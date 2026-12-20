@@ -234,19 +234,18 @@ def read_tutorials(path):
 
 
 def save_tutorials(path, rows):
-    with closing(sqlite3.connect(_uri(path, "rw"), uri=True)) as db:
+    with closing(sqlite3.connect(_uri(path, "rw"), uri=True)) as db, db:
         db.execute(_SQL["begin_write"])
-        with db:
-            db.execute(_SQL["clear_tutorial_stories"])
-            db.execute(_SQL["clear_tutorial_selections"])
-            for row in rows:
-                db.execute(_SQL["insert_tutorial_selection"], (row["selection"], row["character_id"]))
-                for story in row["stories"]:
-                    response = story["response"]
-                    db.execute(_SQL["insert_tutorial_story"], (
-                        row["selection"], story["adv_part_id"], story["area_id"],
-                        response["top_event_id"], response["start_event_id"],
-                        response["end_event_id"], response["home_event_id"]))
+        db.execute(_SQL["clear_tutorial_stories"])
+        db.execute(_SQL["clear_tutorial_selections"])
+        for row in rows:
+            db.execute(_SQL["insert_tutorial_selection"], (row["selection"], row["character_id"]))
+            for story in row["stories"]:
+                response = story["response"]
+                db.execute(_SQL["insert_tutorial_story"], (
+                    row["selection"], story["adv_part_id"], story["area_id"],
+                    response["top_event_id"], response["start_event_id"],
+                    response["end_event_id"], response["home_event_id"]))
 
 
 _STORY_GIFT_FIELDS = ("adv_part_id", "event_type", "id", "evolveitem_id", "evolveitem_num",
@@ -376,15 +375,14 @@ def read_indexes(path=DEFAULT_PATH):
 
 
 def assign_specials(path, assignments):
-    with closing(sqlite3.connect(_uri(path, "rw"), uri=True)) as db:
-        with db:
-            for character_id, special_id in assignments:
-                if (type(character_id) is not int or type(special_id) is not int
-                        or db.execute(_SQL["has_special"], (special_id,)).fetchone() is None):
-                    raise ValueError("invalid special assignment")
-                if db.execute(_SQL["update_character_special"],
-                              (special_id, character_id)).rowcount != 1:
-                    raise ValueError(f"unknown character_id={character_id}")
+    with closing(sqlite3.connect(_uri(path, "rw"), uri=True)) as db, db:
+        for character_id, special_id in assignments:
+            if (type(character_id) is not int or type(special_id) is not int
+                    or db.execute(_SQL["has_special"], (special_id,)).fetchone() is None):
+                raise ValueError("invalid special assignment")
+            if db.execute(_SQL["update_character_special"],
+                          (special_id, character_id)).rowcount != 1:
+                raise ValueError(f"unknown character_id={character_id}")
 
 
 def assign_local_special_types(path):
@@ -392,81 +390,89 @@ def assign_local_special_types(path):
     import puzzle_rules
     import character_definitions
 
-    with closing(sqlite3.connect(_uri(path, "rw"), uri=True)) as db:
+    with closing(sqlite3.connect(_uri(path, "rw"), uri=True)) as db, db:
         db.execute(_SQL["begin_write"])
-        with db:
-            records, indexes = read_connection(db)
-            catalog = character_definitions.parse(*records, indexes=indexes)
-            parameters = {row["id"]: row for row in records[1]}
-            skills = {row["id"]: row for row in records[2]}
-            effects = {row["id"]: row for row in records[3]}
-            next_id = max((*skills, *effects)) + 1
-            generated, assignments = {}, []
-            for identifier in sorted(catalog):
-                parameter = parameters[identifier]
-                if ("em_geo" in parameter.get("special_override", {})
-                        or catalog[identifier]["param"]["em_spat"]["em_geo"] != 100):
-                    continue
-                source_id = parameter["skill_ids"]["em_spat"]
-                geo = identifier % 20 + 1
-                key = (source_id, geo)
-                if key not in generated:
-                    source = skills[source_id]
-                    source_effect = effects[source["effect_id"]]
-                    name, description = puzzle_rules.special_text(geo)
-                    skill = {**source, "id": next_id, "effect_id": next_id,
-                             "name": name, "description": description}
-                    effect = {"id": next_id, "kind": "special",
-                              "param": {**source_effect["param"], "em_geo": geo}}
-                    records[2].append(skill)
-                    records[3].append(effect)
-                    generated[key] = next_id
-                    next_id += 1
-                parameter["skill_ids"]["em_spat"] = generated[key]
-                assignments.append((parameter["skill_ids"]["em_spat"], identifier))
-            character_definitions.parse(*records, indexes=indexes)
-            for key, special_id in generated.items():
-                skill = next(row for row in records[2] if row["id"] == special_id)
-                effect = next(row for row in records[3] if row["id"] == special_id)
-                db.execute(_SQL["insert_special"], (
-                    special_id, skill["name"], skill["description"], special_id))
-                db.execute(_SQL["insert_special_effect"],
-                           (special_id, *fields.values(fields.SPECIAL, effect["param"])))
-            db.executemany(_SQL["update_character_special"], assignments)
-            return len(assignments)
+        records, indexes = read_connection(db)
+        catalog = character_definitions.parse(*records, indexes=indexes)
+        parameters = {row["id"]: row for row in records[1]}
+        skills = {row["id"]: row for row in records[2]}
+        effects = {row["id"]: row for row in records[3]}
+        next_id = max((*skills, *effects)) + 1
+        generated, assignments = {}, []
+        for identifier in sorted(catalog):
+            parameter = parameters[identifier]
+            if ("em_geo" in parameter.get("special_override", {})
+                    or catalog[identifier]["param"]["em_spat"]["em_geo"] != 100):
+                continue
+            source_id = parameter["skill_ids"]["em_spat"]
+            geo = identifier % 20 + 1
+            key = (source_id, geo)
+            if key not in generated:
+                source = skills[source_id]
+                source_effect = effects[source["effect_id"]]
+                name, description = puzzle_rules.special_text(geo)
+                skill = {**source, "id": next_id, "effect_id": next_id,
+                         "name": name, "description": description}
+                effect = {"id": next_id, "kind": "special",
+                          "param": {**source_effect["param"], "em_geo": geo}}
+                records[2].append(skill)
+                records[3].append(effect)
+                generated[key] = next_id
+                next_id += 1
+            parameter["skill_ids"]["em_spat"] = generated[key]
+            assignments.append((parameter["skill_ids"]["em_spat"], identifier))
+        character_definitions.parse(*records, indexes=indexes)
+        for key, special_id in generated.items():
+            skill = next(row for row in records[2] if row["id"] == special_id)
+            effect = next(row for row in records[3] if row["id"] == special_id)
+            db.execute(_SQL["insert_special"], (
+                special_id, skill["name"], skill["description"], special_id))
+            db.execute(_SQL["insert_special_effect"],
+                       (special_id, *fields.values(fields.SPECIAL, effect["param"])))
+        db.executemany(_SQL["update_character_special"], assignments)
+        return len(assignments)
+
+
+def _protection_skills(records):
+    available = {}
+    for record in records[2]:
+        if record["kind"] == "skill":
+            effect = next(item for item in records[3] if item["id"] == record["effect_id"])
+            if effect["param"]["em_cnattypeid"] in (56, 57):
+                available[effect["param"]["em_cnattypeid"]] = record["id"]
+    if set(available) != {56, 57}:
+        raise ValueError("the two local protection skill records are required")
+    return available
+
+
+def _fill_empty_skills(parameter, catalog, available):
+    changed = False
+    for position, field in enumerate(("em_cnat", "em_cnat2", "em_cnat3", "em_cnat4")):
+        old = catalog[parameter["id"]]["param"][field]
+        if old["em_cnattypeid"] == 0 and old["em_cnatname"] == "Default skill":
+            parameter["skill_ids"][field] = available[56 + (parameter["id"] + position) % 2]
+            changed = True
+    return changed
 
 
 def assign_local_ordinary_skills(path):
     """Fill the legacy empty slots with the two verified parameter-independent types."""
     import character_definitions
 
-    with closing(sqlite3.connect(_uri(path, "rw"), uri=True)) as db:
+    with closing(sqlite3.connect(_uri(path, "rw"), uri=True)) as db, db:
         db.execute(_SQL["begin_write"])
-        with db:
-            records, indexes = read_connection(db)
-            catalog = character_definitions.parse(*records, indexes=indexes)
-            available = {}
-            for record in records[2]:
-                if record["kind"] == "skill":
-                    effect = next(item for item in records[3] if item["id"] == record["effect_id"])
-                    if effect["param"]["em_cnattypeid"] in (56, 57):
-                        available[effect["param"]["em_cnattypeid"]] = record["id"]
-            if set(available) != {56, 57}:
-                raise ValueError("the two local protection skill records are required")
-            changes = []
-            for parameter in records[1]:
-                changed = False
-                for position, field in enumerate(("em_cnat", "em_cnat2", "em_cnat3", "em_cnat4")):
-                    old = catalog[parameter["id"]]["param"][field]
-                    if old["em_cnattypeid"] == 0 and old["em_cnatname"] == "Default skill":
-                        parameter["skill_ids"][field] = available[56 + (parameter["id"] + position) % 2]
-                        changed = True
-                if changed:
-                    changes.append((*(parameter["skill_ids"][key] for key in
-                                      ("em_cnat", "em_cnat2", "em_cnat3", "em_cnat4")), parameter["id"]))
-            character_definitions.parse(*records, indexes=indexes)
-            db.executemany(_SQL["update_local_ordinary_slots"], changes)
-            return len(changes)
+        records, indexes = read_connection(db)
+        catalog = character_definitions.parse(*records, indexes=indexes)
+        available = _protection_skills(records)
+        changes = []
+        for parameter in records[1]:
+            changed = _fill_empty_skills(parameter, catalog, available)
+            if changed:
+                changes.append((*(parameter["skill_ids"][key] for key in
+                                  ("em_cnat", "em_cnat2", "em_cnat3", "em_cnat4")), parameter["id"]))
+        character_definitions.parse(*records, indexes=indexes)
+        db.executemany(_SQL["update_local_ordinary_slots"], changes)
+        return len(changes)
 
 
 def create(path, records, indexes):

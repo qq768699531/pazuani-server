@@ -129,6 +129,14 @@ def install_skills(db, rows, *, add_only=False):
     return ids
 
 
+def _previous_skills(previous, old, ids, fields):
+    for source in [previous, *previous.get("skillReports", [])]:
+        for i, label in enumerate(source.get("skills", [])):
+            field = f"skill_{i + 1}"
+            if label and old[field] == ids.get(label.split(" [+")[0]):
+                fields[field] = old[field]
+
+
 def supplement(db, key, row, ids, specials, previous=None):
     def params(prefix):
         cursor = db.execute(f"SELECT * FROM {prefix}.character_parameters WHERE id=?", (key,))
@@ -144,11 +152,7 @@ def supplement(db, key, row, ids, specials, previous=None):
         if "special" in previous and not db.execute(
                 "SELECT 1 FROM character_special_overrides WHERE id=?", (key,)).fetchone():
             fields["special_id"] = specials[previous["special"]]
-        for source in [previous, *previous.get("skillReports", [])]:
-            for i, label in enumerate(source.get("skills", [])):
-                field = f"skill_{i + 1}"
-                if label and old[field] == ids.get(label.split(" [+")[0]):
-                    fields[field] = old[field]
+        _previous_skills(previous, old, ids, fields)
         for field, value in fields.items():
             if old[field] == value:
                 changes[field] = seed[field]
@@ -391,8 +395,8 @@ if __name__ == "__main__":
         with tempfile.NamedTemporaryFile(dir=args.runtime, prefix="definitions.fc2.", suffix=".bak",
                                          delete=False) as backup:
             print("Backup", backup.name)
-        with closing(sqlite3.connect(database.resolve(strict=True).as_uri() + "?mode=ro", uri=True)) as db:
-            with closing(sqlite3.connect(backup.name)) as output:
-                db.backup(output)
+        with (closing(sqlite3.connect(database.resolve(strict=True).as_uri() + "?mode=ro", uri=True)) as db,
+              closing(sqlite3.connect(backup.name)) as output):
+            db.backup(output)
     changed = restore(database, commit=args.apply, portraits_only=args.portraits_only)
     print("Applied" if args.apply else "Preview", len(changed), "models")

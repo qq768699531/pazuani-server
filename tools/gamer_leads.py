@@ -28,9 +28,8 @@ def verified():
     for group in ("screens", "icons", "unlisted"):
         for row in records(group):
             known.update(row[key] for key in ("post", "maxPost") if key in row)
-            for extra in row.get("additional", []):
-                if extra["url"].startswith(TOPIC):
-                    known.add(int(extra["url"][len(TOPIC):]))
+            known.update(int(extra["url"][len(TOPIC):]) for extra in row.get("additional", [])
+                         if extra["url"].startswith(TOPIC))
     return known
 
 

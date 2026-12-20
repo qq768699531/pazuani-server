@@ -276,12 +276,11 @@ class PreviewTests(unittest.TestCase):
         with mock.patch.object(admin_preview, "_PREFAB_HASH", hashlib.sha256(prefab_bytes).hexdigest()), \
                 mock.patch.object(admin_preview, "_ATLAS_HASH", hashlib.sha256(atlas_bytes).hexdigest()):
             for attribute in range(5):
-                with self.subTest(attribute=attribute):
-                    result = admin_preview.attribute_icon(root, attribute)
-                    with Image.open(io.BytesIO(result)) as image:
-                        self.assertEqual(image.size, (2, 2))
-                        self.assertEqual(image.getpixel((0, 0)),
-                                         (20 + attribute, 255 - (20 + attribute), (20 + attribute) * 7 % 256, 255))
+                with self.subTest(attribute=attribute), Image.open(
+                        io.BytesIO(admin_preview.attribute_icon(root, attribute))) as image:
+                    self.assertEqual(image.size, (2, 2))
+                    self.assertEqual(image.getpixel((0, 0)),
+                                     (20 + attribute, 255 - (20 + attribute), (20 + attribute) * 7 % 256, 255))
 
     def test_attribute_icon_rejects_unknown_missing_and_unverified_sources(self):
         with self.assertRaises(LookupError):

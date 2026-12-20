@@ -140,6 +140,20 @@ def result(tx, user, data, now):
     return result
 
 
+def _listed_bosses(tx, user, own, catalog, now):
+    if not own or not own["boss"]["hp"] or now >= own["boss"]["escapeTime"]:
+        if own:
+            tx.store(user, "raid_previous", own)
+        level = own["boss"]["lv"]+1 if own else 1
+        own = _new(tx, user, catalog, level, now)
+    bosses = [_boss(own, now, True)]
+    for friend in tx.friends(user):
+        other = tx.snapshot(friend, "raid")
+        if other and other["shared"] and other["boss"]["hp"] and other["boss"]["escapeTime"] > now:
+            bosses.append(_boss(other, now, False))
+    return own, bosses
+
+
 def handle(db, user, action, data, catalog):
     now = server_clock.unix_seconds()
     with database.activities.transaction(db) as tx:
@@ -155,16 +169,7 @@ def handle(db, user, action, data, catalog):
             raise ValueError("invalid page")
         own = tx.snapshot(user, "raid")
         if action in ("bigboss_top", "bigboss_list"):
-            if not own or not own["boss"]["hp"] or now >= own["boss"]["escapeTime"]:
-                if own:
-                    tx.store(user, "raid_previous", own)
-                level = own["boss"]["lv"]+1 if own else 1
-                own = _new(tx, user, catalog, level, now)
-            bosses = [_boss(own, now, True)]
-            for friend in tx.friends(user):
-                other = tx.snapshot(friend, "raid")
-                if other and other["shared"] and other["boss"]["hp"] and other["boss"]["escapeTime"] > now:
-                    bosses.append(_boss(other, now, False))
+            own, bosses = _listed_bosses(tx, user, own, catalog, now)
             if action == "bigboss_list":
                 start = max(0, page-1)*10
                 return dict(bossList=bosses[start:start+10], pageNo=page, pageNum=(len(bosses)+9)//10,

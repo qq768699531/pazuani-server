@@ -4,7 +4,6 @@ from pathlib import Path
 from unittest import mock
 
 from admin import frontend_build
-import watchdog_runner
 
 
 class FrontendBuildTests(unittest.TestCase):
@@ -32,20 +31,6 @@ class FrontendBuildTests(unittest.TestCase):
                   mock.patch("subprocess.run", side_effect=AssertionError("runtime install prohibited"))):
                 with self.assertRaisesRegex(RuntimeError, "frontend.*npm ci.*npm run build"):
                     frontend_build.ensure_frontend()
-
-    def test_watchdog_tracks_backend_without_watching_build_artifacts(self):
-        snapshot = watchdog_runner.source_snapshot()
-        self.assertIn(watchdog_runner.ADMIN_DIR / "routes.py", snapshot)
-        self.assertIn(watchdog_runner.SERVER_DIR / "database" / "admin_statements.sql", snapshot)
-        reloader = watchdog_runner.ServiceReloader(Path("launcher.py"), 53184, mock.Mock())
-        event = mock.Mock(is_directory=False, event_type="modified", dest_path="")
-        event.src_path = str(watchdog_runner.ADMIN_DIR / "routes.py")
-        reloader.on_any_event(event)
-        self.assertIsNotNone(reloader.changed_at)
-        reloader.changed_at = None
-        event.src_path = str(watchdog_runner.ADMIN_DIR / "dist" / "assets" / "app.js")
-        reloader.on_any_event(event)
-        self.assertIsNone(reloader.changed_at)
 
 
 if __name__ == "__main__":

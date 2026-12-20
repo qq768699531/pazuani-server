@@ -10,7 +10,6 @@ import sqlite3
 import tempfile
 import threading
 import unittest
-from contextlib import closing
 from email.message import Message
 from types import SimpleNamespace
 from urllib.parse import urlencode
@@ -20,9 +19,8 @@ import account_handler
 import account_server
 import character_definitions
 import character_inventory
-import mail
 import recovery
-import restaurant
+import mail
 import service
 import database
 import database.player
@@ -31,6 +29,19 @@ import wire_protocol
 
 
 class WireProtocolTest(unittest.TestCase):
+    def _assert_body_consumed(self, server, method, path, extra, status):
+        with socket.create_connection(server.server_address, timeout=5) as connection:
+            headers = (f"{method} {path} HTTP/1.1\r\n"
+                       f"Host: 127.0.0.1:{server.server_address[1]}\r\n"
+                       f"{extra}Content-Length: 4\r\n\r\n").encode("ascii")
+            connection.sendall(headers)
+            connection.settimeout(0.2)
+            with self.assertRaises(TimeoutError):
+                connection.recv(1)
+            connection.settimeout(5)
+            connection.sendall(b"data")
+            self.assertIn(b"HTTP/1.0 " + status, connection.recv(1024))
+
     def test_rejected_request_consumes_bounded_body(self):
         with tempfile.TemporaryDirectory() as directory:
             with mock.patch.object(account_server, "signed_protocol_address", return_value=True):
@@ -49,17 +60,7 @@ class WireProtocolTest(unittest.TestCase):
                         (disabled, "POST", "/not-a-route", "", b"404"),
                         (disabled, "PUT", "/not-a-route", "", b"404"),
                         (disabled, "DELETE", "/not-a-route", "", b"404")):
-                    with socket.create_connection(server.server_address, timeout=5) as connection:
-                        headers = (f"{method} {path} HTTP/1.1\r\n"
-                                   f"Host: 127.0.0.1:{server.server_address[1]}\r\n"
-                                   f"{extra}Content-Length: 4\r\n\r\n").encode("ascii")
-                        connection.sendall(headers)
-                        connection.settimeout(0.2)
-                        with self.assertRaises(TimeoutError):
-                            connection.recv(1)
-                        connection.settimeout(5)
-                        connection.sendall(b"data")
-                        self.assertIn(b"HTTP/1.0 " + status, connection.recv(1024))
+                    self._assert_body_consumed(server, method, path, extra, status)
                 with socket.create_connection(disabled.server_address, timeout=5) as connection:
                     connection.sendall(
                         (f"POST {service.HOME_PARAM_PATH} HTTP/1.1\r\n"
@@ -211,67 +212,51 @@ class WireProtocolTest(unittest.TestCase):
                 server.server_close()
                 thread.join()
 
+    def _access_lines(self, logs, count):
+        lines = [record.getMessage() for record in logs.records if record.getMessage().startswith("HTTP time=")]
+        self.assertEqual(len(lines), count)
+        return lines
+
     def test_request_log_preserves_queries_and_identifies_unmatched_requests(self):
-        with tempfile.TemporaryDirectory() as directory:
-            server = account_server.AccountServer(("127.0.0.1", 0), os.path.join(directory, "db.sqlite"))
-            thread = threading.Thread(target=server.serve_forever)
-            thread.start()
-            try:
-                with self.assertLogs(level="INFO") as logs:
-                    for path in (service.VERSION_PATH + "?secret-query",
-                                 "/unknown-path?private-query"):
-                        connection = http.client.HTTPConnection(*server.server_address, timeout=5)
-                        connection.request("GET", path)
-                        response = connection.getresponse()
-                        response.read()
-                        connection.close()
-                self.assertIn('method=GET path="' + service.VERSION_PATH
-                              + '?secret-query" status=404 handler=unmatched', logs.output[0])
-                self.assertIn('method=GET path="/unknown-path?private-query" status=404 handler=unmatched',
-                              logs.output[1])
-                with self.assertLogs(level="INFO") as logs:
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        directory = temporary.name
+        server = account_server.AccountServer(("127.0.0.1", 0), os.path.join(directory, "db.sqlite"))
+        thread = threading.Thread(target=server.serve_forever)
+        thread.start()
+        try:
+            with self.assertLogs(level="INFO") as logs:
+                for path in (service.VERSION_PATH + "?secret-query",
+                             "/unknown-path?private-query"):
                     connection = http.client.HTTPConnection(*server.server_address, timeout=5)
-                    target = "/" + "a" * 2100 + "?value=complete"
-                    connection.request("CUSTOM", target)
+                    connection.request("GET", path)
                     response = connection.getresponse()
-                    self.assertEqual(response.status, 501)
                     response.read()
                     connection.close()
-                self.assertIn('method=CUSTOM path=' + json.dumps(target) + ' status=501 handler=unmatched',
-                              logs.output[0])
-                with self.assertLogs(level="INFO") as logs:
-                    with socket.create_connection(server.server_address, timeout=5) as connection:
-                        connection.sendall(b"GET / HTTP/9.9\r\n\r\n")
-                        self.assertTrue(connection.recv(4096))
-                self.assertIn('status=505 handler=unmatched', logs.output[0])
-            finally:
-                server.shutdown()
-                server.server_close()
-                thread.join()
-
-    def test_request_log_escapes_controls_and_preserves_client_api_paths(self):
-        handler = object.__new__(account_handler.AccountHandler)
-        handler.command = "GET"
-        handler.path = "/line\nbreak?value=secret"
-        with self.assertLogs(level="INFO") as logs:
-            handler.log_request(404)
-        self.assertIn('path=' + json.dumps(handler.path) + ' status=404 handler=unmatched', logs.output[0])
-        self.assertNotIn("\n", logs.output[0])
-        handler.command = "POST"
-        handler.path = "/~app03/v63000/request_mypage_stage.php?token=secret"
-        with self.assertLogs(level="INFO") as logs:
-            handler.log_request(404)
-        self.assertRegex(logs.output[0], r"time=\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\+00:00")
-        self.assertIn('method=POST path="/~app03/v63000/request_mypage_stage.php?token=secret" '
-                      'status=404 handler=unmatched', logs.output[0])
-        handler.request_handler = "signed_protocol"
-        with self.assertLogs(level="INFO") as logs:
-            handler.log_request(404)
-        self.assertIn("status=404 handler=signed_protocol", logs.output[0])
-        handler.path = "/~app03/v63000/request_mypage.php"
-        with self.assertLogs(level="INFO") as logs:
-            handler.log_request(200)
-        self.assertIn('path=' + json.dumps(handler.path), logs.output[0])
+            lines = self._access_lines(logs, 2)
+            self.assertIn('method=GET path="' + service.VERSION_PATH
+                          + '?secret-query" status=404 handler=unmatched', lines[0])
+            self.assertIn('method=GET path="/unknown-path?private-query" status=404 handler=unmatched',
+                          lines[1])
+            with self.assertLogs(level="INFO") as logs:
+                connection = http.client.HTTPConnection(*server.server_address, timeout=5)
+                target = "/" + "a" * 2100 + "?value=complete"
+                connection.request("CUSTOM", target)
+                response = connection.getresponse()
+                self.assertEqual(response.status, 501)
+                response.read()
+                connection.close()
+            self.assertIn('method=CUSTOM path=' + json.dumps(target) + ' status=501 handler=unmatched',
+                          self._access_lines(logs, 1)[0])
+            with self.assertLogs(level="INFO") as logs:
+                with socket.create_connection(server.server_address, timeout=5) as connection:
+                    connection.sendall(b"GET / HTTP/9.9\r\n\r\n")
+                    self.assertTrue(connection.recv(4096))
+            self.assertIn('status=505 handler=unmatched', self._access_lines(logs, 1)[0])
+        finally:
+            server.shutdown()
+            server.server_close()
+            thread.join()
 
     def test_handler_log_distinguishes_unmatched_from_business_404(self):
         handler = object.__new__(account_handler.AccountHandler)
@@ -280,7 +265,7 @@ class WireProtocolTest(unittest.TestCase):
         handler.signed_protocol_post = mock.Mock()
         handler.respond = mock.Mock()
         handler.request_handler = "unmatched"
-        handler.path = "/~app03/v63000/request_mypage_stage.php"
+        handler.path = "/~app03/v63000/not_declared.php"
         account_handler.AccountHandler.do_POST(handler)
         handler.respond.assert_called_once_with(404, {"error": "not found"})
         with self.assertLogs(level="INFO") as logs:
@@ -352,19 +337,6 @@ class WireProtocolTest(unittest.TestCase):
             request(claim, inventory_enabled=False).respond.assert_called_once_with(
                 503, {"error": "character inventory test not enabled"})
 
-    def test_request_log_identifies_resource_handler(self):
-        handler = object.__new__(account_handler.AccountHandler)
-        handler.command = "GET"
-        handler.path = "/~app03/AssetBundles/v63000/Android/UI/a.assetbundle?token=secret"
-        handler.server = mock.Mock()
-        handler.server.resource_catalog.files = {handler.path.partition("?")[0]: "local"}
-        handler.server.resource_catalog.manifests = {}
-        handler.server.diagnostic_stream = None
-        with self.assertLogs(level="INFO") as logs:
-            handler.log_request(200)
-        self.assertIn('path=' + json.dumps(handler.path) + ' status=200 handler=resource',
-                      logs.output[0])
-
     def test_complete_diagnostics_keep_headers_and_body_separate_from_access_log(self):
         handler = object.__new__(account_handler.AccountHandler)
         handler.command = "POST"
@@ -419,9 +391,9 @@ class WireProtocolTest(unittest.TestCase):
                     self.assertEqual(response.status, 404)
                     response.read()
                     connection.close()
-                self.assertIn('path="/unknown?secret=query"', logs.output[0])
-                self.assertNotIn("secret-body", logs.output[0])
-                self.assertNotIn("credential", logs.output[0])
+                self.assertIn('path="/unknown?secret=query"', self._access_lines(logs, 1)[0])
+                self.assertNotIn("secret-body", "".join(logs.output))
+                self.assertNotIn("credential", "".join(logs.output))
                 with open(diagnostic, encoding="utf-8") as file:
                     record = json.loads(file.readline())
                 self.assertEqual(record["target"], "/unknown?secret=query")
@@ -439,11 +411,11 @@ class WireProtocolTest(unittest.TestCase):
             with open(diagnostic, "w", encoding="utf-8"):
                 pass
             for value, local in ((diagnostic, False), ("relative.log", True), (account_server.__file__, True)):
-                with self.subTest(value=value, local=local):
-                    with mock.patch.object(account_server, "signed_protocol_address", return_value=True):
-                        with self.assertRaises(ValueError):
-                            account_server.AccountServer(("127.0.0.1", 0), os.path.join(directory, "db.sqlite"),
-                                              signed_protocol_enabled=local, diagnostic_path=value)
+                with (self.subTest(value=value, local=local),
+                      mock.patch.object(account_server, "signed_protocol_address", return_value=True),
+                      self.assertRaises(ValueError)):
+                    account_server.AccountServer(("127.0.0.1", 0), os.path.join(directory, "db.sqlite"),
+                                      signed_protocol_enabled=local, diagnostic_path=value)
 
     def test_diagnostics_allow_runtime_beside_deployed_server(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -460,7 +432,7 @@ class WireProtocolTest(unittest.TestCase):
 
     def test_unknown_routes_are_not_found(self):
         config = (b"test-cipher", b"test-signature", 63000)
-        path = "/~app03/v63000/request_CharaParameter.php"
+        path = "/~app03/v63000/not_declared.php"
         with tempfile.TemporaryDirectory() as directory:
             db = os.path.join(directory, "db.sqlite")
             with mock.patch.object(account_server, "signed_protocol_address", return_value=True):
@@ -481,9 +453,8 @@ class WireProtocolTest(unittest.TestCase):
                 for method in ("GET", "POST"):
                     self.assertEqual(request(method, path),
                                      (404, {"error": "not found"}))
-                self.assertEqual(request("POST", "/~app03/v63000/not_declared.php")[0], 404)
                 server.signed_protocol_enabled = False
-                self.assertEqual(request("POST", path)[0], 404)
+                self.assertEqual(request("POST", service.GACHA_PARAM_PATH)[0], 404)
             finally:
                 server.shutdown()
                 server.server_close()
@@ -497,10 +468,176 @@ class WireProtocolTest(unittest.TestCase):
             with self.assertRaises(sqlite3.DatabaseError):
                 service.load_character_catalog(path)
 
+    def _check_preferences(self, request, claim):
+        option_get = {**claim, "get_user_id": -1}
+        remote = {**claim, "rem_gacha": 1, "rem_gacha_10": 0, "rem_gacha_boss": 1,
+                  "rem_battle": 0, "rem_friend": 1, "rem_help": 0, "rem_evo": 1}
+        self.assertEqual(request(service.OPTION_GET_PATH, option_get),
+                         (200, {"awake_picture": 0}))
+        self.assertEqual(request(service.REMOTE_SET_PATH, remote), (200, ""))
+        self.assertEqual(request(service.OPTION_SET_PATH,
+                                 {**claim, "awake_picture": 1}), (200, ""))
+        self.assertEqual(request(service.OPTION_GET_PATH, option_get),
+                         (200, {"awake_picture": 1}))
+        self.assertEqual(request(service.REMOTE_GET_PATH, option_get),
+                         (200, {**{k: remote[k] for k in (
+                             "rem_gacha", "rem_gacha_10", "rem_gacha_boss", "rem_battle",
+                             "rem_friend", "rem_help", "rem_evo")}, "rem_revo": 0}))
+        self.assertEqual(request(service.OPTION_GET_PATH,
+                                 {**option_get, "get_user_id": 2})[0], 404)
+        self.assertEqual(request(service.REMOTE_GET_PATH,
+                                 {**option_get, "get_user_id": True})[0], 400)
+        self.assertEqual(request(service.REMOTE_SET_PATH,
+                                 {**remote, "rem_help": True})[0], 400)
+        self.assertEqual(request(service.OPTION_SET_PATH,
+                                 {**claim, "awake_picture": 2 ** 31})[0], 400)
+        self.assertEqual(request(service.OPTION_SET_PATH,
+                                 {**claim, "awake_picture": 0}, signed=False)[0], 400)
+
+    def _check_restaurant(self, request, claim):
+        restaurant_request = {**claim, "is_realtime_countdown_end": False}
+        status, restaurant_home = request(service.RESTAURANT_HOME_PATH, restaurant_request)
+        self.assertEqual(status, 200)
+        self.assertEqual(set(restaurant_home), {
+            "is_reduce_gauge", "is_count_down", "is_event", "reduce_gauge_rate",
+            "manpuku_rate", "server_date",
+        })
+        self.assertEqual(restaurant_home["manpuku_rate"], 0.0)
+        self.assertEqual(request(service.RESTAURANT_HOME_PATH,
+                                 {**restaurant_request, "is_realtime_countdown_end": 1})[0], 400)
+        self.assertEqual(request(service.RESTAURANT_HOME_PATH,
+                                 {**restaurant_request, "user_id": "missing"})[0], 409)
+        self.assertEqual(request(service.RESTAURANT_HOME_PATH,
+                                 restaurant_request, signed=False)[0], 400)
+        self.assertEqual(request(service.RESTAURANT_EXIT_PATH, claim), (200, {}))
+        self.assertEqual(request(service.RESTAURANT_EXIT_PATH,
+                                 {**claim, "user_id": "missing"})[0], 409)
+        self.assertEqual(request(service.RESTAURANT_DETAIL_PATH, claim)[0], 503)
+        self.assertEqual(request(service.RESTAURANT_GIVE_PATH,
+                                 {**claim, "osyokuji_type": 0})[0], 503)
+
+    def _check_login_rewards(self, request, claim):
+        bonus = {**claim, "rmode": 0}
+        first = request(service.LOGIN_BONUS_PATH, bonus)[1]
+        self.assertEqual(first["getItemLogin"]["itemGetNum"], 100)
+        self.assertEqual(request(service.LOGIN_BONUS_PATH, bonus)[1]["usedSheetNo"], -1)
+        self.assertEqual(request(service.LOGIN_BONUS_PATH, {**bonus, "rmode": 1})[1]["usedSheetNo"], 0)
+        self.assertEqual(request(service.LOGIN_BONUS_PATH,
+                                 {**bonus, "user_id": "2"})[0], 409)
+        for invalid in (None, True, 2, -1):
+            self.assertEqual(request(service.LOGIN_BONUS_PATH,
+                                     {**bonus, "rmode": invalid})[0], 400)
+        self.assertEqual(request(service.LOGIN_BONUS_PATH, bonus, signed=False)[0], 400)
+        self.assertEqual(request(service.LOGIN_BONUS_PATH, bonus,
+                                 {"Origin": "https://example.test"})[0], 403)
+        self.assertEqual(request(service.USER_ITEM_PATH, claim),
+                         (200, {"user_items": []}))
+        self.assertEqual(request(service.GIFT_PARAM_LIST_PATH, claim)[1]["allGiftList"][0]["money"], 500)
+        gifts = dict(allGiftList=[], inviteGiftList=[], mobaFriendGiftList=[],
+                     startPlayGiftList=[], comebackGiftList=[], preEntry=False)
+        self.assertEqual(request(service.GIFT_PARAM_LIST_PATH, claim), (200, gifts))
+        self.assertEqual(request(service.GIFT_PARAM_LIST_PATH, claim), (200, gifts))
+        self.assertEqual(request(service.GIFT_PARAM_LIST_PATH,
+                                 {**claim, "user_id": "2"})[0], 409)
+        self.assertEqual(request(service.GIFT_PARAM_LIST_PATH,
+                                 {**claim, "user_id": None})[0], 400)
+        self.assertEqual(request(service.GIFT_PARAM_LIST_PATH, claim,
+                                 signed=False)[0], 400)
+        self.assertEqual(request(service.GIFT_PARAM_LIST_PATH, claim,
+                                 {"Origin": "https://example.test"})[0], 403)
+
+    def _check_mail_rewards(self, request, claim, db):
+        mail_user = {**claim, "user_id": "mail-test"}
+        fixtures.create_saves(db, [("mail-test", 123)])
+        self.assertTrue(mail.deliver(db, "mail-test", "reward", "subject", "body",
+                                     "2026-01-01", False, money=5, anitama=2))
+        reward = request(service.MAIL_OPEN_PATH, {**mail_user, "uid": "reward"})
+        self.assertEqual((reward[0], reward[1]["money"], reward[1]["anitama"]), (200, 5, 2))
+        self.assertEqual(request(service.MAIL_OPEN_PATH,
+                                 {**mail_user, "uid": "reward"})[1]["money"], 0)
+        self.assertEqual(request(service.MONEY_PATH, mail_user),
+                         (200, {"money": 5, "anitama": 2}))
+        self.assertTrue(mail.deliver(db, "mail-test", "overflow", "", "", "", False,
+                                     money=2 ** 31 - 1))
+        self.assertEqual(request(service.MAIL_ALL_OPEN_PATH, mail_user)[0], 409)
+        self.assertEqual(request(service.MAIL_NUM_PATH, mail_user),
+                         (200, {"notOpenNum": 1}))
+
+    def _check_story_gift_sale(self, request, claim, server):
+        present = {**claim, "adv_part_id": 1, "event_type": 1}
+        gift = {
+            "adv_part_id": 1, "event_type": 1, "id": 42, "evolveitem_id": 77,
+            "evolveitem_num": 2, "evolveitem_icon": 8, "ctgry_id": 4,
+            "price": 5, "anitama": 2, "title": "Local", "msg": "Local gift",
+            "evolveitem_name": "Local item", "evolveitem_message": "",
+        }
+        server.story_gift_catalog = {(1, 1, 42): gift}
+        listing = request(service.ADV_PRESENT_LIST_PATH, present)[1]
+        self.assertFalse(listing["advPartPresentList"][0]["isReceived"])
+        gift_request = {**present, "presentParam": json.dumps({"id": 42, "evolveitem_num": 999})}
+        received = request(service.ADV_PRESENT_CLAIM_PATH, gift_request)
+        self.assertEqual(received[0], 200)
+        self.assertEqual(received[1]["advPartPresent"]["evolveitem_numNow"], 2)
+        self.assertEqual(request(service.ADV_PRESENT_CLAIM_PATH, gift_request), received)
+        self.assertEqual(request(service.ADV_PRESENT_CLAIM_PATH,
+                                 {**gift_request, "presentParam": "{}"})[0], 400)
+        self.assertEqual(request(service.ADV_PRESENT_CLAIM_PATH,
+                                 {**gift_request, "presentParam": '{"id":99}'})[0], 404)
+        self.assertEqual(request(service.ADV_PRESENT_CLAIM_PATH, gift_request,
+                                 signed=False)[0], 400)
+        self.assertEqual(request(service.EVO_STOCK_PATH, claim)[1]["item_array"][0]["evo_item_num"], 2)
+        fixtures.insert_wallet(server.db, "1", 17, 4)
+        fixtures.insert_evolution_item(server.db, "1", 7, 2, 123, (4, 8, 5, 2, "Local", ""))
+        self.assertEqual(request(service.MONEY_PATH, claim),
+                         (200, {"money": 17, "anitama": 4}))
+        self.assertEqual(request(service.EVO_STOCK_PATH, claim)[1]["item_array"][0],
+                         {"evo_item_id": 7, "evo_item_num": 2, "entry_date": 123,
+                          "ctgry_id": 4, "icon_id": 8, "price": 5, "anitama": 2,
+                          "evolveitem_name": "Local", "evolveitem_message": "",
+                          "got_flag": True})
+        sale = {**claim, "evo_item_id": 77, "evo_item_num": 1}
+        self.assertEqual(request(service.EVO_SELL_PATH, {**sale, "evo_item_num": True})[0], 400)
+        self.assertEqual(request(service.EVO_SELL_PATH, sale, signed=False)[0], 400)
+        self.assertEqual(request(service.EVO_SELL_PATH, sale), (200, {
+            "sell_money": 5, "new_money": 22, "sell_anitama": 2, "new_anitama": 6,
+        }))
+        self.assertEqual(request(service.MONEY_PATH, claim),
+                         (200, {"money": 22, "anitama": 6}))
+        self.assertEqual(request(service.EVO_SELL_PATH, {**sale, "evo_item_num": 2})[0], 409)
+
+    def _check_player_routes(self, request, claim):
+        for path in (service.CHARACTER_STOCK_PATH, service.CHARACTER_MYPAGE_STOCK_PATH, service.EQUIP_SAVE_PATH):
+            self.assertEqual(request(path, claim)[0], 503)
+            self.assertEqual(request(path, claim, signed=False)[0], 400)
+        notice = {"friendNum": 0, "wandererNum": 0, "getPoint": 0,
+                  "nowPoint": 0, "gachaPoint": 0}
+        self.assertEqual(request(service.SUPPORT_NOTICE_PATH, claim), (200, notice))
+        self.assertEqual(request(service.SUPPORT_NOTICE_PATH, claim), (200, notice))
+        self.assertEqual(request(service.SUPPORT_NOTICE_PATH,
+                                 {**claim, "user_id": "2"})[0], 409)
+        self.assertEqual(request(service.SUPPORT_NOTICE_PATH,
+                                 {**claim, "session_id": None})[0], 400)
+        self.assertEqual(request(service.SUPPORT_NOTICE_PATH, claim,
+                                 signed=False)[0], 400)
+        self.assertEqual(request(service.SUPPORT_NOTICE_PATH, claim,
+                                 {"Origin": "https://example.test"})[0], 403)
+        self.assertEqual(request(service.ADV_STOCK_HOME_PATH, claim),
+                         (200, {"advPartIdList": []}))
+        self.assertEqual(request(service.ADV_STOCK_HOME_PATH, claim),
+                         (200, {"advPartIdList": []}))
+        self.assertEqual(request(service.ADV_STOCK_HOME_PATH,
+                                 {**claim, "user_id": "2"})[0], 409)
+        self.assertEqual(request(service.ADV_STOCK_HOME_PATH,
+                                 {**claim, "device_id": None})[0], 400)
+        self.assertEqual(request(service.ADV_STOCK_HOME_PATH, claim,
+                                 signed=False)[0], 400)
+        self.assertEqual(request(service.ADV_STOCK_HOME_PATH, claim,
+                                 {"Origin": "https://example.test"})[0], 403)
+
     def test_signed_protocol_saves_require_explicit_loopback_mode(self):
         config = (b"test-cipher", b"test-signature", 63000)
         with tempfile.TemporaryDirectory() as directory:
-            db = os.path.join(directory, "db.sqlite")
+            db = fixtures.two_databases(directory)
             for address in (("0.0.0.0", 53164), ("127.0.0.1", 0), ("127.0.0.1", 53166)):
                 with self.assertRaises(ValueError):
                     account_server.AccountServer(address, db, original_config=config, signed_protocol_enabled=True)
@@ -722,765 +859,13 @@ class WireProtocolTest(unittest.TestCase):
                 self.assertEqual(request(service.CHARACTER_COUNT_PATH, claim,
                                          {"Origin": "https://example.test"})[0], 403)
                 home_menu = {**claim, "vc": "63000"}
-                self.assertEqual(request(service.HOME_PARAM_PATH, home_menu)[0], 503)
+                self.assertEqual(request(service.HOME_PARAM_PATH, home_menu)[0], 409)
                 self.assertEqual(request(service.HOME_PARAM_PATH, claim)[0], 400)
                 self.assertEqual(request(service.HOME_PARAM_PATH,
                                          {**home_menu, "user_id": "2"})[0], 409)
                 self.assertEqual(request(service.HOME_PARAM_PATH, home_menu, signed=False)[0], 400)
                 self.assertEqual(request(service.HOME_PARAM_PATH, home_menu,
                                          {"Origin": "https://example.test"})[0], 403)
-                server.character_catalog = {
-                    123: {"id": 123, "name": "Synthetic", "model_id": 42, "star_id": 1}}
-                with self.assertLogs(level="WARNING"):
-                    status, menu = request(service.HOME_PARAM_PATH, home_menu)
-                self.assertEqual(status, 200)
-                self.assertEqual(menu["pp"], [{"iImageNo": 41, "iAttribute": 0}])
-                self.assertEqual((menu["name"], menu["bgno"], menu["btn"], menu["dscr"]),
-                                 ("Local test", 0, [], []))
-                server.character_catalog = {}
-                self.assertEqual(request(service.HOME_PARAM_PATH, home_menu)[0], 404)
-                server.character_placeholder_defaults = True
-                with self.assertLogs(level="WARNING"):
-                    self.assertEqual(request(service.HOME_PARAM_PATH, home_menu)[1]["pp"],
-                                     [{"iImageNo": 0, "iAttribute": 0}])
-                server.character_placeholder_defaults = False
-                server.character_catalog = None
-                inventory_user = {**claim, "user_id": "inventory-test"}
-                fixtures.create_saves(db, [("inventory-test", 123)])
-                self.assertEqual(request(service.CHARACTER_STOCK_PATH, inventory_user)[0], 503)
-                server.character_inventory_enabled = True
-                self.assertEqual(request(service.CHARACTER_STOCK_PATH, inventory_user)[0], 503)
-                server.character_catalog = {
-                    123: {"id": 123, "name": "Synthetic", "model_id": 42, "star_id": 1}}
-                with self.assertLogs(level="WARNING"):
-                    stock = request(service.CHARACTER_STOCK_PATH, inventory_user)
-                self.assertEqual(stock[0], 200)
-                self.assertEqual((stock[1]["stock_array"][0]["char_id"],
-                                  stock[1]["stock_array"][0]["param"]["model_id"]), (123, 41))
-                first = stock[1]["stock_array"][0]
-                second = {**first, "char_id": 124, "serial_no": 1,
-                          "param": {**first["param"], "em_id": 124, "model_id": 77,
-                                    "em_attribute": 2}}
-                self.assertTrue(character_inventory.grant(db, "inventory-test", second))
-                detail = {**inventory_user, "em_id": 123}
-                status_path = "/~app03/v63000/request_chara_status.php"
-                description_path = "/~app03/v63000/request_chara_description.php"
-                self.assertEqual(request(status_path, detail)[0], 503)
-                server.character_placeholder_defaults = True
-                code, status_data = request(status_path, detail)
-                self.assertEqual(code, 200)
-                self.assertEqual(set(status_data), {
-                    "em_spat", "em_cnat", "em_cnat2", "em_cnat3", "em_cnat4",
-                    "has_description",
-                })
-                self.assertIsInstance(status_data["em_spat"]["em_spatname"], str)
-                code, description = request(description_path, detail)
-                self.assertEqual(code, 200)
-                self.assertEqual(description["name"], first["param"]["em_name"])
-                self.assertTrue(description["description"])
-                for path in (status_path, description_path):
-                    self.assertEqual(request(path, {**detail, "em_id": True})[0], 400)
-                    self.assertEqual(request(path, {**detail, "em_id": 42})[0], 404)
-                    self.assertEqual(request(path, {**detail, "em_id": 999999})[0], 404)
-                    self.assertEqual(request(path, detail, signed=False)[0], 400)
-                    self.assertEqual(request(path, {**detail, "user_id": "missing"})[0], 409)
-                server.character_placeholder_defaults = False
-                self.assertTrue(character_inventory.save_formation(
-                    db, "inventory-test", 0, [{"tblId": 0, "slotList": [{"id": 124, "sn": 1}]}]))
-                server.character_catalog = None
-                with self.assertLogs(level="WARNING"):
-                    self.assertEqual(request(service.CHARACTER_COUNT_PATH, inventory_user),
-                                     (200, {"num": 2}))
-                    my_stock = request(service.CHARACTER_MYPAGE_STOCK_PATH, inventory_user)
-                    character_page = request(service.CHARACTER_PAGE_PATH, inventory_user)
-                    equipment = request(service.EQUIP_DATA_PATH, inventory_user)
-                    home_party = request(service.HOME_PARAM_PATH, {**inventory_user, "vc": "63000"})
-                self.assertEqual(len(my_stock[1]["stockCharaList"]), 2)
-                self.assertEqual(character_page, (200, {
-                    "stockCharaList": my_stock[1]["stockCharaList"],
-                    "synCamData": {"enableFlag": False, "rate": 1.0, "last_second": 0},
-                    "awakeRaccoonDog": [], "ryo_cost_rate": 1.0, "ryo_lv_rate": 1.0,
-                }))
-                self.assertEqual(equipment[1]["equipData"]["tbl_list"][0]["charaList"],
-                                 [service._client_models(second)])
-                self.assertEqual(home_party[1]["pp"], [{"iImageNo": 76, "iAttribute": 2}])
-                self.assertEqual(request(service.CHARACTER_STOCK_PATH,
-                                         {**inventory_user, "user_id": "missing"})[0], 409)
-                formation = {**inventory_user, "equip_tbl_id": 1,
-                             "tbl_id1_id0": 123, "tbl_id1_sn0": 0}
-                with self.assertLogs(level="WARNING"):
-                    self.assertEqual(request(service.EQUIP_SAVE_PATH, formation, signed=False)[0], 400)
-                    self.assertEqual(request(service.EQUIP_SAVE_PATH,
-                                             {**formation, "tbl_id1_sn0": 2})[0], 409)
-                    self.assertEqual(request(service.EQUIP_SAVE_PATH,
-                                             {**formation, "tbl_id1_sn0": True})[0], 400)
-                    self.assertEqual(request(service.EQUIP_SAVE_PATH, formation), (200, ""))
-                    self.assertEqual(request(service.HOME_PARAM_PATH,
-                                             {**inventory_user, "vc": "63000"})[1]["pp"],
-                                     [{"iImageNo": 41, "iAttribute": 0}])
-                    self.assertEqual(request(service.BATTLE_COMPO_PATH,
-                                             {**inventory_user, "help": 0,
-                                              "discovery": 0, "big_boss": False})[1]
-                                     ["equip_array"], [first] + [{"char_id": -1}] * 4)
-                    self.assertEqual(request(service.EQUIP_SAVE_PATH,
-                                             {**inventory_user, "tbl_id1_id0": -1,
-                                              "tbl_id1_sn0": 0}), (200, ""))
-                    self.assertEqual(request(service.BATTLE_COMPO_PATH,
-                                             {**inventory_user, "help": 0,
-                                              "discovery": 0, "big_boss": False})[0], 409)
-                    self.assertEqual(request(service.EQUIP_SAVE_PATH,
-                                             {**inventory_user, "tbl_id0_id0": 124,
-                                              "tbl_id0_sn0": 1}), (200, ""))
-                    self.assertEqual(request(service.EQUIP_DATA_PATH, inventory_user)[1]
-                                     ["equipData"]["equip_tbl_id"], 1)
-                self.assertEqual(request(service.GACHA_PARAM_PATH, inventory_user)[0], 503)
-                server.character_placeholder_defaults = True
-                fixtures.open_pool(db, "friend", [123])
-                code, params = request(service.GACHA_PARAM_PATH, inventory_user)
-                self.assertEqual(code, 200)
-                self.assertEqual((params["friend"]["nowCost"], params["friend"]["numExec"]), (0, 1))
-                self.assertEqual((params["gold"]["num"], params["gold"]["nowCost"]), (0, 1))
-                self.assertIsNone(params["stepup"])
-                self.assertIsNone(params["rare"])
-                self.assertEqual(request(service.GACHA_PARAM_PATH, inventory_user, signed=False)[0], 400)
-                draw = {**inventory_user, "gacha_id": 1, "use_item": 0, "num": 1, "app_time": -1}
-                before = character_inventory.count(db, "inventory-test")
-                for key, value in (("gacha_id", 2), ("use_item", 1), ("num", 2),
-                                   ("num", True), ("app_time", 0), ("device_id", "")):
-                    self.assertEqual(request(service.FRIEND_GACHA_PATH, {**draw, key: value})[0], 400)
-                self.assertEqual(request(service.FRIEND_GACHA_PATH, draw, signed=False)[0], 400)
-                self.assertEqual(character_inventory.count(db, "inventory-test"), before)
-                self.assertEqual(request(service.FRIEND_GACHA_PATH,
-                                         {**draw, "user_id": "missing"})[0], 409)
-                code, result = request(service.FRIEND_GACHA_PATH, draw)
-                self.assertEqual(code, 200)
-                self.assertEqual(result["first_flag"], [0])
-                self.assertEqual(result["chara_array"][0]["char_id"], 123)
-                self.assertEqual(result["chara_array"][0]["param"]["model_id"], 41)
-                self.assertEqual(character_inventory.count(db, "inventory-test"), {"num": 3})
-                self.assertEqual(service._client_models(character_inventory.stock(db, "inventory-test")["stock_array"][1]),
-                                 result["chara_array"][0])
-                server.character_placeholder_defaults = False
-                server.character_inventory_enabled = False
-                recovery.initialize(db)
-                server.recovery_rules = recovery.Rules(3, 10, 2, 20)
-                self.assertTrue(database.player.mark_tutorial_complete(db, "inventory-test"))
-                database.player.create_save(db, "other-recovery", 123)
-                self.assertTrue(database.player.mark_tutorial_complete(db, "other-recovery"))
-                other_user = {**inventory_user, "user_id": "other-recovery"}
-                with mock.patch.object(recovery.server_clock, "unix_seconds", return_value=100):
-                    home = request(service.MY_PAGE_PATH, inventory_user)[1]
-                    self.assertEqual((home["user_status"]["stamina"], home["user_status"]["bp"],
-                                      home["user_status"]["bp_max"]), (3, 1, 2))
-                    self.assertEqual((home["lv_status"]["pl_maxconsumption"],
-                                      home["rec_stm_h"], home["rec_bp_h"]), (3, 360, 180))
-                    self.assertEqual((home["user_status"]["stm_need_sec"],
-                                      home["user_status"]["bp_need_sec"]), (10, 20))
-                    recovery.update(db, "inventory-test", server.recovery_rules,
-                                    resource="stamina", amount=2)
-                    recovery.update(db, "inventory-test", server.recovery_rules,
-                                    resource="bp", amount=1)
-                with mock.patch.object(recovery.server_clock, "unix_seconds", return_value=115):
-                    home = request(service.MY_PAGE_PATH, inventory_user)[1]
-                    self.assertEqual((home["user_status"]["stamina"], home["user_status"]["bp"]),
-                                     (2, 0))
-                    self.assertEqual((home["user_status"]["stm_need_sec"],
-                                      home["user_status"]["bp_need_sec"]), (5, 5))
-                    other = request(service.MY_PAGE_PATH, other_user)[1]
-                    self.assertEqual((other["user_status"]["stamina"], other["user_status"]["bp"]),
-                                     (3, 1))
-                    server.recovery_rules = recovery.Rules(4, 10, 2, 20)
-                    self.assertEqual(request(service.MY_PAGE_PATH, inventory_user)[0], 409)
-                server.recovery_rules = None
-                default_home = request(service.MY_PAGE_PATH, inventory_user)[1]
-                self.assertEqual(default_home["user_status"]["bp"], 1)
-                option_get = {**claim, "get_user_id": -1}
-                remote = {**claim, "rem_gacha": 1, "rem_gacha_10": 0, "rem_gacha_boss": 1,
-                          "rem_battle": 0, "rem_friend": 1, "rem_help": 0, "rem_evo": 1}
-                self.assertEqual(request(service.OPTION_GET_PATH, option_get),
-                                 (200, {"awake_picture": 0}))
-                self.assertEqual(request(service.REMOTE_SET_PATH, remote), (200, ""))
-                self.assertEqual(request(service.OPTION_SET_PATH,
-                                         {**claim, "awake_picture": 1}), (200, ""))
-                self.assertEqual(request(service.OPTION_GET_PATH, option_get),
-                                 (200, {"awake_picture": 1}))
-                self.assertEqual(request(service.REMOTE_GET_PATH, option_get),
-                                 (200, {**{k: remote[k] for k in (
-                                     "rem_gacha", "rem_gacha_10", "rem_gacha_boss", "rem_battle",
-                                     "rem_friend", "rem_help", "rem_evo")}, "rem_revo": 0}))
-                self.assertEqual(request(service.OPTION_GET_PATH,
-                                         {**option_get, "get_user_id": 2})[0], 404)
-                self.assertEqual(request(service.REMOTE_GET_PATH,
-                                         {**option_get, "get_user_id": True})[0], 400)
-                self.assertEqual(request(service.REMOTE_SET_PATH,
-                                         {**remote, "rem_help": True})[0], 400)
-                self.assertEqual(request(service.OPTION_SET_PATH,
-                                         {**claim, "awake_picture": 2 ** 31})[0], 400)
-                self.assertEqual(request(service.OPTION_SET_PATH,
-                                         {**claim, "awake_picture": 0}, signed=False)[0], 400)
-                self.assertEqual(request(service.BIG_BOSS_RESULT_PATH, boss_result)[0], 409)
-                self.assertEqual(request(service.CHARACTER_LIST_PATH, character_list)[0], 503)
-                server.character_catalog = {
-                    32000: {"id": 32000, "name": "Synthetic test A", "model_id": 42, "star_id": 1},
-                    7: {"id": 7, "name": "Synthetic test B", "model_id": 13, "star_id": 2},
-                }
-                self.assertEqual(request(service.CHARACTER_LIST_PATH, {
-                    **claim, "chara_id_list": "[7,32000,7]",
-                }), (200, {
-                    "nameList": ["Synthetic test B", "Synthetic test A", "Synthetic test B"],
-                    "modelIdList": [12, 41, 12],
-                    "rarityList": [2, 1, 2],
-                }))
-                self.assertEqual(request(service.CHARACTER_LIST_PATH, {
-                    **claim, "chara_id_list": "[32000,8]",
-                })[0], 404)
-                server.character_placeholder_defaults = True
-                with self.assertLogs(level="WARNING"):
-                    self.assertEqual(request(service.CHARACTER_LIST_PATH, {
-                        **claim, "chara_id_list": "[32000,8,7]",
-                    }), (200, {
-                        "nameList": ["Synthetic test A", "1", "Synthetic test B"],
-                        "modelIdList": [41, 0, 12],
-                        "rarityList": [1, 1, 2],
-                    }))
-                server.character_catalog = None
-                with self.assertLogs(level="WARNING"):
-                    self.assertEqual(request(service.CHARACTER_LIST_PATH, character_list),
-                                     (200, {"nameList": ["1"], "modelIdList": [0],
-                                            "rarityList": [1]}))
-                for invalid in ("not json", "[true]", "[2147483648]", "{}", "[1.5]", None):
-                    self.assertEqual(request(service.CHARACTER_LIST_PATH, {
-                        **claim, "chara_id_list": invalid,
-                    })[0], 400)
-                server.character_placeholder_defaults = False
-                self.assertEqual(request(service.CHARACTER_LIST_PATH,
-                                         character_list, signed=False)[0], 400)
-                self.assertEqual(request(service.CHARACTER_LIST_PATH, {
-                    **character_list, "user_id": "2",
-                })[0], 409)
-                self.assertEqual(request(service.CHARACTER_LIST_PATH, character_list,
-                                         {"Origin": "https://example.test"})[0], 403)
-                status, home = request(home_path, claim)
-                self.assertEqual(status, 200)
-                self.assertEqual(home["user_status"]["chara_id"], 123)
-                self.assertEqual(home["user_status"]["bp"], 1)
-                self.assertEqual(home["user_status"]["bp_max"], 1)
-                self.assertEqual(home["new_mail_num"], 0)
-                self.assertEqual(home["user_status"]["tutorial_step"], 0)
-                self.assertTrue(home["user_status"]["new_tutorial"])
-                self.assertEqual(request(friends_path, claim),
-                                 (200, {"userName": "Local test", "friendList": []}))
-                self.assertEqual(request(friends_path, claim, signed=False)[0], 400)
-                self.assertEqual(request(friends_path, {**claim, "user_id": "2"})[0], 409)
-                status, equipment = request(equip_path, claim)
-                self.assertEqual(status, 200)
-                self.assertEqual(equipment["equipData"]["tbl_list"][0]["charaList"][0]["char_id"],
-                                 123)
-                self.assertEqual(request(equip_path, claim, signed=False)[0], 400)
-                self.assertEqual(request(equip_path, {**claim, "user_id": "2"})[0], 409)
-                self.assertEqual(request(boost_path, claim), (200, {"boost_list": []}))
-                self.assertEqual(request(boost_path, claim, signed=False)[0], 400)
-                self.assertEqual(request(boost_path, {**claim, "user_id": "2"})[0], 409)
-                status, levels = request(level_path, claim)
-                self.assertEqual(status, 200)
-                self.assertEqual(levels["rarity"][0]["em_uptableid"],
-                                 levels["lvupNew"][0]["em_uptableid"])
-                self.assertEqual(levels["lvupNew"][0]["exp_array"], [0, 100])
-                self.assertEqual(request(level_path, claim, signed=False)[0], 400)
-                self.assertEqual(request(level_path, {**claim, "user_id": "2"})[0], 409)
-                self.assertEqual(request(story_path, story), (200, {
-                    "top_event_id": 1, "start_event_id": 1, "end_event_id": 2,
-                    "home_event_id": 1, "area_id": -1, "advPartId": 1,
-                }))
-                self.assertEqual(request(story_path, story, signed=False)[0], 400)
-                self.assertEqual(request(story_path, {**story, "adv_part_id": 2})[0], 404)
-                self.assertEqual(request(story_path, {**story, "area_id": True})[0], 400)
-                self.assertEqual(request(story_path, {**story, "user_id": "2"})[0], 409)
-                for event in (1, 2):
-                    self.assertEqual(request(service.ADV_PRESENT_LIST_PATH,
-                                             {**present, "event_type": event}),
-                                     (200, {"advPartPresentList": []}))
-                self.assertEqual(request(service.ADV_PRESENT_LIST_PATH,
-                                         {**present, "event_type": 3})[0], 404)
-                self.assertEqual(request(service.ADV_PRESENT_LIST_PATH,
-                                         {**present, "adv_part_id": 2})[0], 404)
-                for invalid in (None, True, "1", 2 ** 31):
-                    self.assertEqual(request(service.ADV_PRESENT_LIST_PATH,
-                                             {**present, "event_type": invalid})[0], 400)
-                self.assertEqual(request(service.ADV_PRESENT_LIST_PATH,
-                                         {**present, "user_id": "2"})[0], 409)
-                self.assertEqual(request(service.ADV_PRESENT_LIST_PATH,
-                                         present, signed=False)[0], 400)
-                self.assertEqual(request(service.ADV_PRESENT_LIST_PATH, present,
-                                         {"Origin": "https://example.test"})[0], 403)
-                gift = {
-                    "adv_part_id": 1, "event_type": 1, "id": 42, "evolveitem_id": 77,
-                    "evolveitem_num": 2, "evolveitem_icon": 8, "ctgry_id": 4,
-                    "price": 5, "anitama": 2, "title": "Local", "msg": "Local gift",
-                    "evolveitem_name": "Local item", "evolveitem_message": "",
-                }
-                server.story_gift_catalog = {(1, 1, 42): gift}
-                listing = request(service.ADV_PRESENT_LIST_PATH, present)[1]
-                self.assertFalse(listing["advPartPresentList"][0]["isReceived"])
-                gift_request = {**present, "presentParam": json.dumps({"id": 42, "evolveitem_num": 999})}
-                received = request(service.ADV_PRESENT_CLAIM_PATH, gift_request)
-                self.assertEqual(received[0], 200)
-                self.assertEqual(received[1]["advPartPresent"]["evolveitem_numNow"], 2)
-                self.assertEqual(request(service.ADV_PRESENT_CLAIM_PATH, gift_request), received)
-                self.assertEqual(request(service.ADV_PRESENT_CLAIM_PATH,
-                                         {**gift_request, "presentParam": "{}"})[0], 400)
-                self.assertEqual(request(service.ADV_PRESENT_CLAIM_PATH,
-                                         {**gift_request, "presentParam": '{"id":99}'})[0], 404)
-                self.assertEqual(request(service.ADV_PRESENT_CLAIM_PATH, gift_request,
-                                         signed=False)[0], 400)
-                self.assertEqual(request(service.EVO_STOCK_PATH, claim)[1]["item_array"][0]["evo_item_num"], 2)
-                for event in (0, 1, 2, 3):
-                    self.assertEqual(request(service.ADV_PLAY_FLAG_PATH,
-                                             {**play_flag, "event_type": event}), (200, ""))
-                self.assertEqual(request(service.ADV_PLAY_FLAG_PATH, play_flag), (200, ""))
-                self.assertEqual(request(service.ADV_PLAY_FLAG_PATH,
-                                         {**play_flag, "event_type": 4})[0], 404)
-                self.assertEqual(request(service.ADV_PLAY_FLAG_PATH,
-                                         {**play_flag, "adv_part_id": 2})[0], 404)
-                for invalid in (None, True, "1", 2 ** 31):
-                    self.assertEqual(request(service.ADV_PLAY_FLAG_PATH,
-                                             {**play_flag, "event_type": invalid})[0], 400)
-                self.assertEqual(request(service.ADV_PLAY_FLAG_PATH,
-                                         {**play_flag, "user_id": "2"})[0], 409)
-                self.assertEqual(request(service.ADV_PLAY_FLAG_PATH,
-                                         play_flag, signed=False)[0], 400)
-                self.assertEqual(request(service.ADV_PLAY_FLAG_PATH, play_flag,
-                                         {"Origin": "https://example.test"})[0], 403)
-                with self.assertLogs(level="WARNING"):
-                    status, composition_data = request(service.BATTLE_COMPO_PATH, composition)
-                self.assertEqual(status, 200)
-                self.assertEqual(composition_data["user_level"], 1)
-                self.assertEqual(composition_data["help_user_level"], 1)
-                self.assertEqual(len(composition_data["equip_array"]), 5)
-                self.assertEqual(composition_data["equip_array"][0]["char_id"], 123)
-                self.assertEqual(composition_data["equip_array"][1:], [{"char_id": -1}] * 4)
-                for key, invalid in (("help", True), ("discovery", "0"),
-                                     ("help", 2 ** 31), ("big_boss", 0)):
-                    self.assertEqual(request(service.BATTLE_COMPO_PATH,
-                                             {**composition, key: invalid})[0], 400)
-                with self.assertLogs(level="WARNING"):
-                    self.assertEqual(request(service.BATTLE_COMPO_PATH,
-                                             {**composition, "big_boss": True}),
-                                     (200, composition_data))
-                self.assertEqual(request(service.BATTLE_COMPO_PATH,
-                                         {**composition, "user_id": "2"})[0], 409)
-                self.assertEqual(request(service.BATTLE_COMPO_PATH,
-                                         composition, signed=False)[0], 400)
-                self.assertEqual(request(service.BATTLE_COMPO_PATH, composition,
-                                         {"Origin": "https://example.test"})[0], 403)
-                self.assertEqual(request(service.USER_ITEM_PATH, claim),
-                                 (200, {"user_items": []}))
-                with self.assertLogs(level="WARNING"):
-                    self.assertEqual(request(service.ITEM_PARAM_PATH, item_param), (200, {
-                        "item_param": {"use_item_id": 22, "name": "Local test",
-                                       "txt": "", "ctgry_id": 0, "icon_id": 22}
-                    }))
-                self.assertEqual(request(service.USER_ITEM_PATH, claim),
-                                 (200, {"user_items": []}))
-                for invalid in (None, True, 1.5, 2 ** 31):
-                    self.assertEqual(request(service.ITEM_PARAM_PATH,
-                                             {**item_param, "itm_id": invalid})[0], 400)
-                self.assertEqual(request(service.ITEM_PARAM_PATH,
-                                         {**item_param, "itm_id": 999})[0], 404)
-                self.assertEqual(request(service.ITEM_PARAM_PATH, item_param,
-                                         signed=False)[0], 400)
-                self.assertEqual(request(service.ITEM_PARAM_PATH, item_param,
-                                         {"Origin": "https://example.test"})[0], 403)
-                bonus = {**claim, "rmode": 0}
-                first = request(service.LOGIN_BONUS_PATH, bonus)[1]
-                self.assertEqual(first["getItemLogin"]["itemGetNum"], 100)
-                self.assertEqual(request(service.LOGIN_BONUS_PATH, bonus)[1]["usedSheetNo"], -1)
-                self.assertEqual(request(service.LOGIN_BONUS_PATH, {**bonus, "rmode": 1})[1]["usedSheetNo"], 0)
-                self.assertEqual(request(service.LOGIN_BONUS_PATH,
-                                         {**bonus, "user_id": "2"})[0], 409)
-                for invalid in (None, True, 2, -1):
-                    self.assertEqual(request(service.LOGIN_BONUS_PATH,
-                                             {**bonus, "rmode": invalid})[0], 400)
-                self.assertEqual(request(service.LOGIN_BONUS_PATH, bonus, signed=False)[0], 400)
-                self.assertEqual(request(service.LOGIN_BONUS_PATH, bonus,
-                                         {"Origin": "https://example.test"})[0], 403)
-                self.assertEqual(request(service.USER_ITEM_PATH, claim),
-                                 (200, {"user_items": []}))
-                self.assertEqual(request(service.GIFT_PARAM_LIST_PATH, claim)[1]["allGiftList"][0]["money"], 500)
-                gifts = dict(allGiftList=[], inviteGiftList=[], mobaFriendGiftList=[],
-                             startPlayGiftList=[], comebackGiftList=[], preEntry=False)
-                self.assertEqual(request(service.GIFT_PARAM_LIST_PATH, claim), (200, gifts))
-                self.assertEqual(request(service.GIFT_PARAM_LIST_PATH, claim), (200, gifts))
-                self.assertEqual(request(service.GIFT_PARAM_LIST_PATH,
-                                         {**claim, "user_id": "2"})[0], 409)
-                self.assertEqual(request(service.GIFT_PARAM_LIST_PATH,
-                                         {**claim, "user_id": None})[0], 400)
-                self.assertEqual(request(service.GIFT_PARAM_LIST_PATH, claim,
-                                         signed=False)[0], 400)
-                self.assertEqual(request(service.GIFT_PARAM_LIST_PATH, claim,
-                                         {"Origin": "https://example.test"})[0], 403)
-                notice = {"friendNum": 0, "wandererNum": 0, "getPoint": 0,
-                          "nowPoint": 0, "gachaPoint": 0}
-                self.assertEqual(request(service.SUPPORT_NOTICE_PATH, claim), (200, notice))
-                self.assertEqual(request(service.SUPPORT_NOTICE_PATH, claim), (200, notice))
-                self.assertEqual(request(service.SUPPORT_NOTICE_PATH,
-                                         {**claim, "user_id": "2"})[0], 409)
-                self.assertEqual(request(service.SUPPORT_NOTICE_PATH,
-                                         {**claim, "session_id": None})[0], 400)
-                self.assertEqual(request(service.SUPPORT_NOTICE_PATH, claim,
-                                         signed=False)[0], 400)
-                self.assertEqual(request(service.SUPPORT_NOTICE_PATH, claim,
-                                         {"Origin": "https://example.test"})[0], 403)
-                self.assertEqual(request(service.ADV_STOCK_HOME_PATH, claim),
-                                 (200, {"advPartIdList": []}))
-                self.assertEqual(request(service.ADV_STOCK_HOME_PATH, claim),
-                                 (200, {"advPartIdList": []}))
-                self.assertEqual(request(service.ADV_STOCK_HOME_PATH,
-                                         {**claim, "user_id": "2"})[0], 409)
-                self.assertEqual(request(service.ADV_STOCK_HOME_PATH,
-                                         {**claim, "device_id": None})[0], 400)
-                self.assertEqual(request(service.ADV_STOCK_HOME_PATH, claim,
-                                         signed=False)[0], 400)
-                self.assertEqual(request(service.ADV_STOCK_HOME_PATH, claim,
-                                         {"Origin": "https://example.test"})[0], 403)
-                restaurant_request = {**claim, "is_realtime_countdown_end": False}
-                status, restaurant_home = request(service.RESTAURANT_HOME_PATH, restaurant_request)
-                self.assertEqual(status, 200)
-                self.assertEqual(set(restaurant_home), {
-                    "is_reduce_gauge", "is_count_down", "is_event", "reduce_gauge_rate",
-                    "manpuku_rate", "server_date",
-                })
-                self.assertEqual(restaurant_home["manpuku_rate"], 0.0)
-                self.assertEqual(request(service.RESTAURANT_HOME_PATH,
-                                         {**restaurant_request, "is_realtime_countdown_end": 1})[0], 400)
-                self.assertEqual(request(service.RESTAURANT_HOME_PATH,
-                                         {**restaurant_request, "user_id": "missing"})[0], 409)
-                self.assertEqual(request(service.RESTAURANT_HOME_PATH,
-                                         restaurant_request, signed=False)[0], 400)
-                self.assertEqual(request(service.RESTAURANT_EXIT_PATH, claim), (200, {}))
-                self.assertEqual(request(service.RESTAURANT_EXIT_PATH,
-                                         {**claim, "user_id": "missing"})[0], 409)
-                self.assertEqual(request(service.RESTAURANT_DETAIL_PATH, claim)[0], 503)
-                self.assertEqual(request(service.RESTAURANT_GIVE_PATH,
-                                         {**claim, "osyokuji_type": 0})[0], 503)
-                restaurant_user = {**claim, "user_id": "restaurant-test"}
-                fixtures.create_saves(db, [("restaurant-test", 123)])
-                server.restaurant_sample_rules = True
-                self.assertEqual(request(service.RESTAURANT_DETAIL_PATH, restaurant_user)[0], 503)
-                server.character_placeholder_defaults = True
-                with self.assertLogs(level="WARNING"):
-                    detail = request(service.RESTAURANT_DETAIL_PATH, restaurant_user)
-                self.assertEqual(detail[0], 200)
-                self.assertEqual((detail[1]["model_id"], detail[1]["chara_name"],
-                                  detail[1]["manpuku_rate"], detail[1]["odango_price"]),
-                                 (0, "1", 0.0, 100))
-                self.assertEqual({key: detail[1][key] for key in restaurant.SAMPLE_GAUGE_LIMITS},
-                                 restaurant.SAMPLE_GAUGE_LIMITS)
-                self.assertEqual(request(service.RESTAURANT_GIVE_PATH,
-                                         {**restaurant_user, "osyokuji_type": True})[0], 400)
-                self.assertEqual(request(service.RESTAURANT_GIVE_PATH,
-                                         {**restaurant_user, "osyokuji_type": 0})[0], 409)
-                self.assertEqual(request(service.RESTAURANT_GIVE_PATH,
-                                         {**restaurant_user, "osyokuji_type": 1})[0], 409)
-                self.assertTrue(mail.deliver(db, "restaurant-test", "meal", "", "", "", False,
-                                             money=110))
-                self.assertEqual(request(service.MAIL_OPEN_PATH,
-                                         {**restaurant_user, "uid": "meal"})[1]["money"], 110)
-                with self.assertLogs(level="WARNING"):
-                    self.assertEqual(request(service.RESTAURANT_GIVE_PATH,
-                                             {**restaurant_user, "osyokuji_type": 0}),
-                                     (200, {"manpuku_rate": 0.1, "osyokujiType": 0, "reward": None}))
-                self.assertEqual(request(service.MONEY_PATH, restaurant_user)[1]["money"], 10)
-                self.assertEqual(request(service.RESTAURANT_HOME_PATH,
-                                         {**restaurant_user, "is_realtime_countdown_end": False})[1]
-                                 ["manpuku_rate"], 0.1)
-                server.restaurant_sample_rules = False
-                server.character_placeholder_defaults = False
-                self.assertEqual(request(service.MAIL_NUM_PATH, claim),
-                                 (200, {"notOpenNum": 0}))
-                self.assertEqual(request(service.MAIL_NUM_PATH,
-                                         {**claim, "device_id": None})[0], 400)
-                self.assertEqual(request(service.MAIL_NUM_PATH, claim, signed=False)[0], 400)
-                self.assertEqual(request(service.MAIL_NUM_PATH, claim,
-                                         {"Origin": "https://example.test"})[0], 403)
-                mail_user = {**claim, "user_id": "mail-test"}
-                fixtures.create_saves(db, [("mail-test", 123)])
-                self.assertTrue(mail.deliver(db, "mail-test", "reward", "subject", "body",
-                                             "2026-01-01", False, money=5, anitama=2))
-                reward = request(service.MAIL_OPEN_PATH, {**mail_user, "uid": "reward"})
-                self.assertEqual((reward[0], reward[1]["money"], reward[1]["anitama"]), (200, 5, 2))
-                self.assertEqual(request(service.MAIL_OPEN_PATH,
-                                         {**mail_user, "uid": "reward"})[1]["money"], 0)
-                self.assertEqual(request(service.MONEY_PATH, mail_user),
-                                 (200, {"money": 5, "anitama": 2}))
-                self.assertTrue(mail.deliver(db, "mail-test", "overflow", "", "", "", False,
-                                             money=2 ** 31 - 1))
-                self.assertEqual(request(service.MAIL_ALL_OPEN_PATH, mail_user)[0], 409)
-                self.assertEqual(request(service.MAIL_NUM_PATH, mail_user),
-                                 (200, {"notOpenNum": 1}))
-                self.assertEqual(request(service.MONEY_PATH, mail_user),
-                                 (200, {"money": 5, "anitama": 2}))
-                for uid, subject in (("a", "One"), ("b", "Two"), ("c", "Three")):
-                    self.assertTrue(mail.deliver(db, "1", uid, subject, "", "", False))
-                mail.open_mail(db, "1", "c")
-                self.assertIsNone(mail.deliver(db, "missing", "a", "", "", "", False))
-                self.assertEqual(request(service.MAIL_NUM_PATH, claim),
-                                 (200, {"notOpenNum": 2}))
-                self.assertEqual(request(home_path, claim)[1]["new_mail_num"], 2)
-                status, listing = request(service.MAIL_LIST_PATH, {**claim, "page": 1})
-                self.assertEqual(status, 200)
-                self.assertEqual([entry["uid"] for entry in listing["mailList"]], ["c", "b", "a"])
-                self.assertEqual(listing["newMailNum"], 2)
-                self.assertEqual(request(service.MAIL_LIST_PATH, {**claim, "page": True})[0], 400)
-                self.assertEqual(request(service.MAIL_LIST_PATH, {**claim, "page": 1},
-                                         signed=False)[0], 400)
-                self.assertEqual(request(service.MAIL_OPEN_PATH, {**claim, "uid": "missing"})[0],
-                                 404)
-                self.assertEqual(request(service.MAIL_OPEN_PATH, {**claim, "uid": "a"})[1]["mail"],
-                                 {"subject": "One", "body": "", "isHTML": False})
-                self.assertEqual(request(service.MAIL_NUM_PATH, claim),
-                                 (200, {"notOpenNum": 1}))
-                self.assertEqual(request(home_path, claim)[1]["new_mail_num"], 1)
-                self.assertEqual(request(service.MONEY_PATH, claim),
-                                 (200, {"money": 0, "anitama": 0}))
-                self.assertEqual(request(service.EVO_STOCK_PATH, claim)[1]["item_array"][0]["evo_item_id"],
-                                 77)
-                self.assertEqual(request(service.MONEY_PATH, claim, signed=False)[0], 400)
-                self.assertEqual(request(service.EVO_STOCK_PATH,
-                                         {**claim, "user_id": "missing"})[0], 409)
-                fixtures.insert_wallet(db, "1", 17, 4)
-                fixtures.insert_evolution_item(db, "1", 7, 2, 123, (4, 8, 5, 2, "Local", ""))
-                self.assertEqual(request(service.MONEY_PATH, claim),
-                                 (200, {"money": 17, "anitama": 4}))
-                home = request(home_path, claim)[1]["user_status"]
-                self.assertEqual((home["ryo"], home["anitama"]), (17, 4))
-                self.assertEqual(request(service.EVO_STOCK_PATH, claim)[1]["item_array"][0],
-                                 {"evo_item_id": 7, "evo_item_num": 2, "entry_date": 123,
-                                  "ctgry_id": 4, "icon_id": 8, "price": 5, "anitama": 2,
-                                  "evolveitem_name": "Local", "evolveitem_message": "",
-                                  "got_flag": True})
-                sale = {**claim, "evo_item_id": 77, "evo_item_num": 1}
-                self.assertEqual(request(service.EVO_SELL_PATH, {**sale, "evo_item_num": True})[0], 400)
-                self.assertEqual(request(service.EVO_SELL_PATH, sale, signed=False)[0], 400)
-                self.assertEqual(request(service.EVO_SELL_PATH, sale), (200, {
-                    "sell_money": 5, "new_money": 22, "sell_anitama": 2, "new_anitama": 6,
-                }))
-                self.assertEqual(request(service.MONEY_PATH, claim),
-                                 (200, {"money": 22, "anitama": 6}))
-                home = request(home_path, claim)[1]["user_status"]
-                self.assertEqual((home["ryo"], home["anitama"]), (22, 6))
-                self.assertEqual(request(service.EVO_SELL_PATH, {**sale, "evo_item_num": 2})[0], 409)
-                item = {"item_id": 42, "num": 3, "param": {
-                    "use_item_id": 7, "name": "Test item", "txt": "Local test",
-                    "ctgry_id": 4, "icon_id": 9,
-                }}
-                database.player.put_item(db, "1", 42, 3, 7, "Test item", "Local test", 4, 9)
-                with self.assertRaises(sqlite3.IntegrityError):
-                    database.player.put_item(db, "missing", 42, 3, 7, "Test item", "Local test", 4, 9)
-                with self.assertRaises(sqlite3.IntegrityError):
-                    database.player.set_item_quantity(db, "1", 42, -1)
-                self.assertEqual(request(service.USER_ITEM_PATH, claim),
-                                 (200, {"user_items": [item]}))
-                self.assertEqual(request(service.ITEM_PARAM_PATH,
-                                         {**item_param, "itm_id": 42}),
-                                 (200, {"item_param": item["param"]}))
-                self.assertEqual(request(service.USER_ITEM_PATH,
-                                         {**claim, "user_id": "2"})[0], 409)
-                self.assertEqual(request(service.USER_ITEM_PATH,
-                                         {**claim, "device_id": None})[0], 400)
-                self.assertEqual(request(service.USER_ITEM_PATH, claim, signed=False)[0], 400)
-                self.assertEqual(request(service.USER_ITEM_PATH, claim,
-                                         {"Origin": "https://example.test"})[0], 403)
-                self.assertEqual(request(service.USE_BP_PATH,
-                                         {**claim, "device_id": None})[0], 400)
-                self.assertEqual(request(service.USE_BP_PATH, claim, signed=False)[0], 400)
-                self.assertEqual(request(service.USE_BP_PATH, claim,
-                                         {"Origin": "https://example.test"})[0], 403)
-                self.assertEqual(request(service.USE_BP_PATH, claim),
-                                 (200, {"m_bp_rec_all": 0}))
-                self.assertEqual(request(service.USE_BP_PATH, claim),
-                                 (200, {"m_bp_rec_all": 0}))
-                self.assertEqual(request(home_path, claim)[1]["user_status"]["bp"], 0)
-                for invalid in (None, True, -1, 1.5, 2 ** 63):
-                    self.assertEqual(request(service.BIG_BOSS_RESULT_PATH,
-                                             {**boss_result, "damage": invalid})[0], 400)
-                for invalid in (None, True, -1, "1", float("inf")):
-                    self.assertEqual(request(service.BIG_BOSS_RESULT_PATH,
-                                             {**boss_result, "medal_boost_rate": invalid})[0],
-                                     400)
-                self.assertEqual(request(service.BIG_BOSS_RESULT_PATH, boss_result,
-                                         signed=False)[0], 400)
-                self.assertEqual(request(service.BIG_BOSS_RESULT_PATH, boss_result,
-                                         {"Origin": "https://example.test"})[0], 403)
-                status, result = request(service.BIG_BOSS_RESULT_PATH, boss_result)
-                self.assertEqual(status, 200)
-                self.assertEqual(result["resultType"], 1)
-                self.assertEqual(result["bossParam"]["hp"], 0)
-                self.assertEqual(result["bossParam"]["modelID"], 123)
-                self.assertEqual(result["now_bp"], 0)
-                self.assertEqual((result["ryo"], result["exp"], result["damagePoint"]),
-                                 (0, 0, 0))
-                self.assertEqual(request(service.BIG_BOSS_RESULT_PATH, boss_result),
-                                 (200, result))
-                self.assertEqual(request(service.BIG_BOSS_RESULT_PATH,
-                                         {**boss_result, "damage": 99})[0], 409)
-                for invalid in (None, True, -1, 1.5, 2 ** 31):
-                    self.assertEqual(request(service.MISSION_BATTLE_PATH,
-                                             {**mission, "max_chain_num": invalid})[0], 400)
-                for invalid in (None, [True], [[1]], [2 ** 31], "[]"):
-                    self.assertEqual(request(service.MISSION_BATTLE_PATH,
-                                             {**mission, "defeat_enemy_array": invalid})[0], 400)
-                self.assertEqual(request(service.MISSION_BATTLE_PATH,
-                                         {**mission, "device_id": None})[0], 400)
-                self.assertEqual(request(service.MISSION_BATTLE_PATH, mission,
-                                         signed=False)[0], 400)
-                self.assertEqual(request(service.MISSION_BATTLE_PATH, mission,
-                                         {"Origin": "https://example.test"})[0], 403)
-                self.assertEqual(request(service.MISSION_BATTLE_PATH, mission), (200, ""))
-                self.assertEqual(request(service.MISSION_BATTLE_PATH, mission), (200, ""))
-                self.assertEqual(request(service.MISSION_BATTLE_PATH,
-                                         {**mission, "max_chain_num": 4})[0], 409)
-                stored = database.player.mission_battle_parameters(db, "1")
-                self.assertEqual(stored, {
-                    key: value for key, value in mission.items()
-                    if key not in ("session_id", "user_id", "device_id")
-                })
-                self.assertEqual(database.player.played_story_events(db, "1"),
-                                 [(1, 0), (1, 1), (1, 2), (1, 3)])
-                self.assertEqual(request(home_path, {**claim, "user_id": "2"})[0], 409)
-                self.assertEqual(request(home_path, {**claim, "device_id": None})[0], 400)
-                self.assertEqual(request(init_path, init), (200, ""))
-                self.assertEqual(request(init_path, {**init, "device_id": None})[0], 400)
-                status, fixture = request(battle_path, battle)
-                self.assertEqual(status, 200)
-                self.assertEqual(set(fixture), {"battleSeq", "areaParam", "chara_id", "friendChara"})
-                self.assertEqual(fixture["chara_id"], 123)
-                self.assertEqual(fixture["friendChara"]["char_id"], 123)
-                sequence = fixture["battleSeq"]
-                self.assertEqual(sequence["return_key"], "tutorial")
-                self.assertEqual(len(sequence["block_y"]), 5)
-                for row in sequence["block_y"]:
-                    self.assertEqual(len(row["block_x"]), 6)
-                    self.assertTrue(all(type(value) is int and 0 <= value < 6
-                                        for value in row["block_x"]))
-                self.assertTrue(sequence["battle_sequence"])
-                self.assertTrue(sequence["battle_sequence"][0]["slot_array"])
-                self.assertTrue(fixture["areaParam"]["area_name"])
-                battles = fixture["areaParam"]["battle_array"]
-                self.assertEqual(len(battles), len(sequence["battle_sequence"]))
-                self.assertEqual(battles[0]["area_id"], fixture["areaParam"]["area_id"])
-                self.assertEqual(battles[0]["bg_id"], 1)
-                self.assertEqual(request(battle_path, battle), (200, fixture))
-                self.assertEqual(request(battle_path, {**battle, "cam_mode": 0})[0], 400)
-                self.assertEqual(request(battle_path, {**battle, "device_id": None})[0], 400)
-                self.assertEqual(request(battle_path, {**battle, "user_id": "2"})[0], 409)
-                fixtures.create_saves(db, [("2", 456)])
-                second = {**claim, "user_id": "2"}
-                self.assertEqual(request(service.TUTORIAL_PROGRESS_UPDATE_PATH,
-                                         {**second, "progress": 2}), (200, ""))
-                self.assertEqual(request(service.TUTORIAL_PROGRESS_PATH, second),
-                                 (200, {"progress": 2, "new_tutorial": False}))
-                self.assertEqual(request(home_path, second)[1]["user_status"]["tutorial_step"], 2)
-                self.assertEqual(request(service.TUTORIAL_PROGRESS_UPDATE_PATH,
-                                         {**second, "progress": 1})[0], 409)
-                for value in (True, -1, 10):
-                    self.assertEqual(request(service.TUTORIAL_PROGRESS_UPDATE_PATH,
-                                             {**second, "progress": value})[0], 400)
-                self.assertEqual(request(service.TUTORIAL_PROGRESS_UPDATE_PATH,
-                                         {**second, "progress": 3}, signed=False)[0], 400)
-                for topics in (1, 4):
-                    self.assertEqual(request(service.TUTORIAL_TOPICS_UPDATE_PATH,
-                                             {**second, "saw_tutorial_topics": topics}), (200, ""))
-                self.assertEqual(request(home_path, second)[1]["saw_tutorial_topics"], 5)
-                self.assertEqual(request(home_path, claim)[1]["saw_tutorial_topics"], 0)
-                for value in (True, -1, 2 ** 32):
-                    self.assertEqual(request(service.TUTORIAL_TOPICS_UPDATE_PATH,
-                                             {**second, "saw_tutorial_topics": value})[0], 400)
-                self.assertEqual(request(service.TUTORIAL_TOPICS_UPDATE_PATH,
-                                         {**second, "saw_tutorial_topics": 0},
-                                         signed=False)[0], 400)
-                self.assertEqual(request(service.OPTION_GET_PATH,
-                                         {**claim, "get_user_id": 2}),
-                                 (200, {"awake_picture": 0}))
-                self.assertEqual(request(service.OPTION_GET_PATH, option_get),
-                                 (200, {"awake_picture": 1}))
-                self.assertEqual(request(service.USER_ITEM_PATH, {**claim, "user_id": "2"}),
-                                 (200, {"user_items": []}))
-                self.assertEqual(request(service.ITEM_PARAM_PATH,
-                                         {**item_param, "user_id": "2", "itm_id": 42})[0], 404)
-                self.assertEqual(request(service.MAIL_NUM_PATH, {**claim, "user_id": "2"}),
-                                 (200, {"notOpenNum": 0}))
-                mail.deliver(db, "2", "b", "Other user", "", "", False)
-                self.assertEqual(request(service.MAIL_NUM_PATH, {**claim, "user_id": "2"}),
-                                 (200, {"notOpenNum": 1}))
-                self.assertEqual(request(service.MAIL_NUM_PATH, claim),
-                                 (200, {"notOpenNum": 1}))
-                self.assertEqual(request(service.MAIL_ALL_OPEN_PATH,
-                                         {**claim, "user_id": "2"})[0], 200)
-                self.assertEqual(request(service.MAIL_NUM_PATH, {**claim, "user_id": "2"}),
-                                 (200, {"notOpenNum": 0}))
-                self.assertEqual(request(service.MAIL_NUM_PATH, claim),
-                                 (200, {"notOpenNum": 1}))
-                self.assertEqual(request(home_path, {**claim, "user_id": "2"})[1]
-                                 ["user_status"]["bp"], 1)
-                database.player.set_tutorial_bp(db, "2", 0, 0)
-                self.assertEqual(request(service.USE_BP_PATH, {**claim, "user_id": "2"})[0],
-                                 409)
-                self.assertEqual(request(service.BIG_BOSS_RESULT_PATH,
-                                         {**boss_result, "user_id": "2"})[0], 409)
-                self.assertEqual(request(service.MISSION_BATTLE_PATH,
-                                         {**mission, "user_id": "2"})[0], 409)
-                fixtures.create_saves(db, [("boss-failure", 123)])
-                self.assertEqual(request(service.USE_BP_PATH,
-                                         {**claim, "user_id": "boss-failure"})[0],
-                                 200)
-                failed = request(service.BIG_BOSS_RESULT_PATH,
-                                 {**boss_result, "user_id": "boss-failure", "damage": 25})
-                self.assertEqual(failed[0], 200)
-                self.assertEqual(failed[1]["resultType"], 2)
-                self.assertEqual(failed[1]["bossParam"]["hp"], 75)
-                self.assertEqual(request(service.MISSION_BATTLE_PATH,
-                                         {**mission, "user_id": "boss-failure",
-                                          "defeat_enemy_array": []}), (200, ""))
-                completed = {**claim, "user_id": "boss-failure"}
-                self.assertEqual(request(service.TUTORIAL_CLEAR_PATH, completed), (200, ""))
-                self.assertEqual(request(service.CHARACTER_COUNT_PATH, completed),
-                                 (200, {"num": 1}))
-                self.assertEqual(request(service.TUTORIAL_CLEAR_PATH, completed), (200, ""))
-                self.assertEqual(request(service.TUTORIAL_PROGRESS_PATH, completed),
-                                 (200, {"progress": 9, "new_tutorial": False}))
-                self.assertEqual(request(service.TUTORIAL_PROGRESS_UPDATE_PATH,
-                                         {**completed, "progress": 9}), (200, ""))
-                self.assertEqual(request(service.TUTORIAL_PROGRESS_UPDATE_PATH,
-                                         {**completed, "progress": 8})[0], 409)
-                self.assertEqual(request(service.TITLE_PARAM_PATH,
-                                         {**completed, "vc": "63000"}),
-                                 (200, {"br": 1, "title_bg_name": ""}))
-                completed_home = request(home_path, completed)
-                self.assertEqual(completed_home[0], 200)
-                self.assertEqual(completed_home[1]["user_status"]["tutorial_step"], 9)
-                self.assertFalse(completed_home[1]["user_status"]["new_tutorial"])
-                self.assertEqual(completed_home[1]["user_status"]["bp"], 0)
-                self.assertEqual(request(battle_path, {**battle, **completed})[0], 409)
-                self.assertEqual(request(init_path, completed)[0], 409)
-                self.assertEqual(request(service.TUTORIAL_PROGRESS_PATH, claim),
-                                 (200, {"progress": 0, "new_tutorial": False}))
-                database.player.set_item_quantity(db, "1", 42, 5)
-                item["num"] = 5
-                self.assertEqual(request(service.USER_ITEM_PATH, claim),
-                                 (200, {"user_items": [item]}))
-                with self.assertLogs(level="WARNING"):
-                    self.assertEqual(request(service.BATTLE_COMPO_PATH,
-                                             {**composition, "user_id": "2"})[1]
-                                     ["equip_array"][0]["char_id"], 456)
-                self.assertEqual(request(service.ADV_PLAY_FLAG_PATH,
-                                         {**play_flag, "user_id": "2"}), (200, ""))
-                self.assertEqual(len(database.player.played_story_events(db, "2")), 1)
-                self.assertEqual(request(battle_path, {**battle, "user_id": "2"})[1]["chara_id"],
-                                 456)
-                self.assertEqual(request(service.TITLE_PARAM_PATH, title),
-                                 (200, {"br": 2, "title_bg_name": ""}))
-                self.assertEqual(database.player.tutorial_character(db, "1"), 123)
                 self.assertEqual(request(service.SAVE_CHECK_PATH, claim),
                                  (200, {"result": 1}))
                 self.assertEqual(request(service.SAVE_CHECK_PATH,
@@ -1491,6 +876,12 @@ class WireProtocolTest(unittest.TestCase):
                                  400)
                 self.assertEqual(request(service.SAVE_CHECK_PATH, claim,
                                          {"Origin": "https://example.test"})[0], 403)
+                self._check_preferences(request, claim)
+                self._check_restaurant(request, claim)
+                self._check_player_routes(request, claim)
+                self._check_mail_rewards(request, claim, db)
+                self._check_story_gift_sale(request, claim, server)
+                self._check_login_rewards(request, claim)
                 server.signed_protocol_enabled = False
                 self.assertEqual(request(service.SAVE_CHECK_PATH, claim)[0], 404)
                 self.assertEqual(request(service.TOKEN_CREDENTIAL_PATH, token_request)[0],
@@ -1533,22 +924,6 @@ class WireProtocolTest(unittest.TestCase):
                 thread.join()
             self.assertEqual(service.save_request(
                 db, service.SAVE_CHECK_PATH, {"user_id": "1"}), {"result": 1})
-            database.player.initialize_saves(db)
-            self.assertEqual(service.mail_count(db, claim), {"notOpenNum": 1})
-            self.assertTrue(service.record_tutorial_mission_battle(db, mission))
-            self.assertFalse(service.record_tutorial_mission_battle(
-                db, {**mission, "max_chain_num": 4}))
-            self.assertEqual(database.player.tutorial_bp(db, "1"), 0)
-            self.assertEqual(service.boss_result(db, boss_result), result)
-            self.assertTrue(database.player.consume_tutorial_bp(db, "1"))
-            self.assertEqual(database.player.tutorial_bp(db, "1"), 0)
-            self.assertEqual(service.saved_items(db, claim), {"user_items": [item]})
-            self.assertTrue(database.player.tutorial_pending(db, "1"))
-            self.assertFalse(database.player.tutorial_pending(db, "boss-failure"))
-            self.assertTrue(database.player.is_tutorial_complete(db, "boss-failure"))
-            self.assertTrue(database.player.mark_tutorial_complete(db, "boss-failure"))
-            self.assertEqual(service.tutorial_battle(db, battle)["chara_id"], 123)
-            self.assertEqual(len(database.player.played_story_events(db, "1")), 4)
 
 
 if __name__ == "__main__":

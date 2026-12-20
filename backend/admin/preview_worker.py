@@ -81,6 +81,23 @@ def _png_chunk(tag, data):
     return b"".join((struct.pack(">I", len(data)), tag, data, struct.pack(">I", crc)))
 
 
+def _compress_scanlines(raw, height, stride, raw_size):
+    if _np is not None:
+        rows = _np.frombuffer(raw, dtype=_np.uint8).reshape(height, stride)
+        scanlines = _np.empty((height, stride + 1), dtype=_np.uint8)
+        scanlines[:, 0] = 0
+        scanlines[:, 1:] = rows
+        compressed = zlib.compress(scanlines, 0)
+    else:
+        scanlines = bytearray(raw_size)
+        for row in range(height):
+            source = row * stride
+            target = row * (stride + 1) + 1
+            scanlines[target:target + stride] = raw[source:source + stride]
+        compressed = zlib.compress(scanlines, 0)
+    return compressed
+
+
 def _encode_png(image):
     width, height = image.size
     channels = {"L": (1, 0), "LA": (2, 4), "RGB": (3, 2), "RGBA": (4, 6)}.get(image.mode)
@@ -91,19 +108,7 @@ def _encode_png(image):
         stored_size = raw_size + ((raw_size + 65534) // 65535) * 5 + 64
         if stored_size <= _MAX_PNG:
             raw = image.tobytes()
-            if _np is not None:
-                rows = _np.frombuffer(raw, dtype=_np.uint8).reshape(height, stride)
-                scanlines = _np.empty((height, stride + 1), dtype=_np.uint8)
-                scanlines[:, 0] = 0
-                scanlines[:, 1:] = rows
-                compressed = zlib.compress(scanlines, 0)
-            else:
-                scanlines = bytearray(raw_size)
-                for row in range(height):
-                    source = row * stride
-                    target = row * (stride + 1) + 1
-                    scanlines[target:target + stride] = raw[source:source + stride]
-                compressed = zlib.compress(scanlines, 0)
+            compressed = _compress_scanlines(raw, height, stride, raw_size)
             return (b"\x89PNG\r\n\x1a\n"
                     + _png_chunk(b"IHDR", struct.pack(">IIBBBBB", width, height, 8, color_type, 0, 0, 0))
                     + _png_chunk(b"IDAT", compressed)
@@ -189,6 +194,37 @@ def _write_frame(stream, status, payload):
         stream.write(payload)
 
 
+def _serve_frames(protocol_in, protocol_out):
+    while True:
+        header = _read_exact(protocol_in, 4)
+        if header is None:
+            return 0
+        length = int.from_bytes(header, "big")
+        if not 3 <= length <= _MAX_FRAME:
+            return 2
+        frame = _read_exact(protocol_in, length)
+        if frame is None:
+            return 0
+        opcode = frame[0]
+        name_length = int.from_bytes(frame[1:3], "big")
+        if 3 + name_length > len(frame):
+            return 2
+        try:
+            expected_name = frame[3:3 + name_length].decode("utf-8")
+            data = frame[3 + name_length:]
+            if opcode == 0:
+                result = _decode(data, expected_name)
+            elif opcode == 1:
+                from admin import avatars
+                result = avatars.build(*_texture(data, expected_name))
+            else:
+                return 2
+        except (Exception, MemoryError):
+            _write_frame(protocol_out, 1, b"")
+            continue
+        _write_frame(protocol_out, 0, result)
+
+
 def _resident_main():
     protocol_in = sys.stdin.buffer
     sys.stdout.flush()
@@ -199,34 +235,7 @@ def _resident_main():
             os.dup2(null.fileno(), 1)
             _prewarm()
             _write_frame(protocol_out, 0, b"")
-            while True:
-                header = _read_exact(protocol_in, 4)
-                if header is None:
-                    return 0
-                length = int.from_bytes(header, "big")
-                if not 3 <= length <= _MAX_FRAME:
-                    return 2
-                frame = _read_exact(protocol_in, length)
-                if frame is None:
-                    return 0
-                opcode = frame[0]
-                name_length = int.from_bytes(frame[1:3], "big")
-                if 3 + name_length > len(frame):
-                    return 2
-                try:
-                    expected_name = frame[3:3 + name_length].decode("utf-8")
-                    data = frame[3 + name_length:]
-                    if opcode == 0:
-                        result = _decode(data, expected_name)
-                    elif opcode == 1:
-                        from admin import avatars
-                        result = avatars.build(*_texture(data, expected_name))
-                    else:
-                        return 2
-                except (Exception, MemoryError):
-                    _write_frame(protocol_out, 1, b"")
-                    continue
-                _write_frame(protocol_out, 0, result)
+            return _serve_frames(protocol_in, protocol_out)
     finally:
         protocol_out.close()
 

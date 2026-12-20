@@ -10,6 +10,35 @@ import wallet
 STORAGE_LIMIT = 100
 
 
+def _move_character(tx, user, pair, storing):
+    if storing and (tx.synthesis_character_in_formation(user, *pair)
+                    or pair == (tx.starter_character(user)[0], 0)):
+        raise LookupError("protected character")
+    tx.move_character(user, *pair, store=storing)
+
+
+def _sale_price(tx, user, pair, unit):
+    if (unit.get("favorites") or unit.get("grace") or tx.synthesis_character_in_formation(user, *pair)
+            or pair == (tx.starter_character(user)[0], 0)):
+        raise LookupError("protected character")
+    price = unit["param"].get("em_money", 0)
+    bonus = unit["param"].get("anitama", 0)
+    if any(type(n) is not int or n < 0 for n in (price, bonus)):
+        raise ValueError("invalid sale price")
+    return price, bonus
+
+
+def _update_flags(tx, user, pair, unit, action, row):
+    if action == "update_favorites_user_stock":
+        value = row.get("favorites")
+        if type(value) is not int or value not in (0, 1):
+            raise ValueError("invalid favorite flag")
+        unit["favorites"] = value
+    else:
+        unit["new_flag"] = False
+    tx.synthesis_update_character(user, *pair, unit)
+
+
 def handle(db, user, action, payload, catalog):
     if action == "mypage_chara_storage_room_chara":
         stock = character_inventory.stock(db, user, catalog, stored=True)
@@ -62,31 +91,15 @@ def handle(db, user, action, payload, catalog):
                                               row["uid"] != unit["param"]["model_id"])):
                 raise LookupError("unknown character")
             if storing or retrieving:
-                if storing and (tx.synthesis_character_in_formation(user, *pair)
-                                or pair == (tx.starter_character(user)[0], 0)):
-                    raise LookupError("protected character")
-                tx.move_character(user, *pair, store=storing)
+                _move_character(tx, user, pair, storing)
                 continue
             if selling:
-                if (unit.get("favorites") or unit.get("grace") or tx.synthesis_character_in_formation(user, *pair)
-                        or pair == (tx.starter_character(user)[0], 0)):
-                    raise LookupError("protected character")
-                price = unit["param"].get("em_money", 0)
-                bonus = unit["param"].get("anitama", 0)
-                if any(type(n) is not int or n < 0 for n in (price, bonus)):
-                    raise ValueError("invalid sale price")
+                price, bonus = _sale_price(tx, user, pair, unit)
                 money += price
                 gems += bonus
                 tx.synthesis_delete_character(user, *pair)
                 continue
-            if action == "update_favorites_user_stock":
-                value = row.get("favorites")
-                if type(value) is not int or value not in (0, 1):
-                    raise ValueError("invalid favorite flag")
-                unit["favorites"] = value
-            else:
-                unit["new_flag"] = False
-            tx.synthesis_update_character(user, *pair, unit)
+            _update_flags(tx, user, pair, unit, action, row)
         if selling:
             balance = wallet.change(tx, user, money=money, anitama=gems)
             return {"ryo": money, "new_ryo": balance["money"],

@@ -45,7 +45,9 @@ class AdminDatabaseTests(unittest.TestCase):
             db.execute("UPDATE characters SET name='edited' WHERE id=7337")
             db.execute("UPDATE character_parameters SET em_name='edited' WHERE id=7337")
             db.commit()
+        approved = restore_characters.research_data.atlas.copy()
         preview = restore_characters.restore(self.path, artwork=True)
+        self.assertEqual(restore_characters.research_data.atlas, approved)
         self.assertNotIn(7337, preview)
         self.assertNotIn(3904, preview)  # provisional name
         self.assertNotIn(3578, preview)  # already named
@@ -193,12 +195,13 @@ class AdminDatabaseTests(unittest.TestCase):
                                      param=dict(old["param"], book_no=vacated)))
                     result = admin_database.list_characters(self.path, f"No.{number}", 1)
                     self.assertEqual([c["id"] for c in result["characters"]], [key])
-                if key != 180:
-                    self.assertEqual(param["cost"], 4 * stars)  # Existing projection of template Cost 100.
-                    for field in ("em_maxlv", "em_hpmini", "em_hpmax", "em_atmini", "em_atmax",
-                                  "em_remini", "em_remax", "em_cnat"):
-                        self.assertEqual(param[field], before[key]["param"][field])
-                    self.assertEqual(param["em_spat"]["em_geo"], before[key]["param"]["em_spat"]["em_geo"])
+                if key == 180:
+                    continue
+                self.assertEqual(param["cost"], 4 * stars)  # Existing projection of template Cost 100.
+                for field in ("em_maxlv", "em_hpmini", "em_hpmax", "em_atmini", "em_atmax",
+                              "em_remini", "em_remax", "em_cnat"):
+                    self.assertEqual(param[field], before[key]["param"][field])
+                self.assertEqual(param["em_spat"]["em_geo"], before[key]["param"]["em_spat"]["em_geo"])
         for key in (1045, 1052, 1213, 8876):
             self.assertEqual(catalog[key], before[key])
 

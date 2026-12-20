@@ -30,6 +30,35 @@ def formation_equipment(character):
 
 
 class FormationValidationTests(unittest.TestCase):
+    def _assert_invalid_character(self, field, value, actual, missing):
+        character = CharacterInventoryTests.character(41, 9)
+        parent = character["param"] if field.startswith("param.") else character
+        key = field.split(".")[-1]
+        if value is missing:
+            del parent[key]
+        else:
+            parent[key] = value
+        before = copy.deepcopy(character)
+        with mock.patch.object(database.character, "character_inventory_transaction") as context:
+            with self.assertRaisesRegex(ValueError, "invalid character instance"):
+                inventory.grant(mock.sentinel.db, "private-user", character)
+            context.assert_not_called()
+        with self.assertRaises(inventory.FormationUnavailable) as caught:
+            formation_equipment(character)
+        error = caught.exception
+        self.assertEqual(error.reason, "formation_character_not_cloneable")
+        details = error.diagnostics
+        self.assertEqual((details["selected_table_id"], details["table_id"],
+                          details["slot_position"], details["char_id"], details["serial_no"]),
+                         (7, 7, 4, 41, 9))
+        issue = next(issue for issue in details["issues"] if issue["field"] == field)
+        self.assertEqual(issue["actual"], actual)
+        self.assertEqual(issue["expected"], "string" if field == "param.em_name" else "object")
+        self.assertEqual(issue["source_path"], "character_instance." + field)
+        self.assertEqual(issue["response_path"],
+                         "equipData.tbl_list[1].charaList[1]." + field)
+        self.assertEqual(character, before)
+
     def test_missing_null_and_wrong_types_are_rejected_on_write_and_located_on_read(self):
         missing = object()
         fields = ("param", "awake_param", "param.em_name",
@@ -43,33 +72,7 @@ class FormationValidationTests(unittest.TestCase):
                 invalid_values.append(("private-value", "string"))
             for value, actual in invalid_values:
                 with self.subTest(field=field, actual=actual):
-                    character = CharacterInventoryTests.character(41, 9)
-                    parent = character["param"] if field.startswith("param.") else character
-                    key = field.split(".")[-1]
-                    if value is missing:
-                        del parent[key]
-                    else:
-                        parent[key] = value
-                    before = copy.deepcopy(character)
-                    with mock.patch.object(database.character, "character_inventory_transaction") as context:
-                        with self.assertRaisesRegex(ValueError, "invalid character instance"):
-                            inventory.grant(mock.sentinel.db, "private-user", character)
-                        context.assert_not_called()
-                    with self.assertRaises(inventory.FormationUnavailable) as caught:
-                        formation_equipment(character)
-                    error = caught.exception
-                    self.assertEqual(error.reason, "formation_character_not_cloneable")
-                    details = error.diagnostics
-                    self.assertEqual((details["selected_table_id"], details["table_id"],
-                                      details["slot_position"], details["char_id"], details["serial_no"]),
-                                     (7, 7, 4, 41, 9))
-                    issue = next(issue for issue in details["issues"] if issue["field"] == field)
-                    self.assertEqual(issue["actual"], actual)
-                    self.assertEqual(issue["expected"], "string" if field == "param.em_name" else "object")
-                    self.assertEqual(issue["source_path"], "character_instance." + field)
-                    self.assertEqual(issue["response_path"],
-                                     "equipData.tbl_list[1].charaList[1]." + field)
-                    self.assertEqual(character, before)
+                    self._assert_invalid_character(field, value, actual, missing)
 
     def test_all_independent_failures_and_nonobject_instances_are_diagnosed(self):
         character = CharacterInventoryTests.character(41, 9)

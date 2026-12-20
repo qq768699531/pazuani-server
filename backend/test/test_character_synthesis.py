@@ -13,6 +13,7 @@ import account_server
 import character_definitions
 import character_inventory
 import character_synthesis
+from domain import synthesis
 import database
 import database.character
 import database.wallet
@@ -260,9 +261,9 @@ class SynthesisTests(unittest.TestCase):
         target = {"char_id": 1, "param": {"rarity_id": 10099}}
         material = {"char_id": 200001}
         rules = character_synthesis.load_rules()
-        self.assertTrue(character_synthesis._awake_material_allowed(target, material, rules))
+        self.assertTrue(synthesis.awake_material_allowed(target, material, rules))
         target["param"]["rarity_id"] = 10100
-        self.assertFalse(character_synthesis._awake_material_allowed(target, material, rules))
+        self.assertFalse(synthesis.awake_material_allowed(target, material, rules))
 
     def test_character_page_exposes_configured_materials(self):
         self.set_materials([{"chara_id": 2, "rarity": 3}])

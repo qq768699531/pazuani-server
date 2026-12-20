@@ -52,6 +52,61 @@ def _reject_constant(_value):
     raise ValueError("non-finite JSON value")
 
 
+def _character_page(self, parsed):
+    query = parse_qs(parsed.query, keep_blank_values=True, strict_parsing=True)
+    if (set(query) - {"search", "page", "focus", "page_size"} or any(len(values) != 1 for values in query.values())
+            or not re.fullmatch(r"[0-9]{1,10}", query.get("page", ["1"])[0])):
+        raise ValueError("invalid query")
+    size = atlas.page_size(query, admin_database.CHARACTER_PAGE_SIZE)
+    page = int(query.get("page", ["1"])[0])
+    search = query.get("search", [""])[0]
+    with self.server.admin_lock:
+        excluded = atlas.excluded(self.server)
+        if "focus" in query:
+            if search:
+                raise ValueError("定位武将时不能同时搜索")
+            ids = sorted(self.server.character_catalog.keys() - set(excluded))
+            page = atlas.focus_page(ids, query["focus"][0], size)
+        result = admin_database.list_characters(self.server.db, search, page, excluded, size)
+    return result
+
+
+def _serve_gacha(self, parsed):
+    query = parse_qs(parsed.query, keep_blank_values=True, strict_parsing=True)
+    if query and (set(query) != {"kind"} or len(query["kind"]) != 1):
+        raise ValueError("无效的卡池查询")
+    kind = query.get("kind", ["friend"])[0]
+    if parsed.path == "/admin/api/gacha-config":
+        with self.server.admin_lock:
+            eligible = set(gacha.eligible_ids(gacha.draw_catalog(self.server), kind))
+            result = player_database.gacha_config(self.server.db, kind, eligible=eligible)
+        self.respond(200, result)
+        return
+    with self.server.admin_lock:
+        catalog = gacha.draw_catalog(self.server)
+        result = database.gacha.pools_for(self.server.db, kind)
+        result["characters"] = [
+            {"id": key, "name": catalog[key]["param"]["em_name"], "star": catalog[key]["star_level"]}
+            for key in sorted(gacha.eligible_ids(catalog, kind))]
+    self.respond(200, result)
+    return
+
+
+def _validate_initial_model(self, payload):
+    if isinstance(payload["changes"], dict) and "model_id" in payload["changes"]:
+        models = getattr(self.server.resource_catalog, "complete_models", None)
+        value = str(payload["changes"]["model_id"])
+        if re.fullmatch(r"[0-9]{1,10}", value) and int(value) >= atlas.COSTUME_OFFSET:
+            raise ValueError("换装资源不能作为基础模型")
+        if models is not None and (not re.fullmatch(r"[0-9]{1,10}", value) or int(value) not in models):
+            raise ValueError("武将需要完整立绘和头像")
+
+
+def _validate_base_models(*models):
+    if any(type(model) is int and model >= atlas.COSTUME_OFFSET for model in models):
+        raise ValueError("换装资源不能作为独立武将")
+
+
 class AdminHandler:
     def _local_interface_allowed(self):
         if not self.server.admin_lan_host:
@@ -164,21 +219,7 @@ class AdminHandler:
                 self.respond(200, result)
                 return
             if parsed.path == "/admin/api/characters":
-                query = parse_qs(parsed.query, keep_blank_values=True, strict_parsing=True)
-                if (set(query) - {"search", "page", "focus", "page_size"} or any(len(values) != 1 for values in query.values())
-                        or not re.fullmatch(r"[0-9]{1,10}", query.get("page", ["1"])[0])):
-                    raise ValueError("invalid query")
-                size = atlas.page_size(query, admin_database.CHARACTER_PAGE_SIZE)
-                page = int(query.get("page", ["1"])[0])
-                search = query.get("search", [""])[0]
-                with self.server.admin_lock:
-                    excluded = atlas.excluded(self.server)
-                    if "focus" in query:
-                        if search:
-                            raise ValueError("定位武将时不能同时搜索")
-                        ids = sorted(self.server.character_catalog.keys() - set(excluded))
-                        page = atlas.focus_page(ids, query["focus"][0], size)
-                    result = admin_database.list_characters(self.server.db, search, page, excluded, size)
+                result = _character_page(self, parsed)
                 self.respond(200, result)
                 return
             if parsed.path == "/admin/api/items":
@@ -214,24 +255,7 @@ class AdminHandler:
                 self.respond(200, player_database.player_state(self.server.db, query["id"][0]))
                 return
             if parsed.path in ("/admin/api/gacha-pools", "/admin/api/gacha-config"):
-                query = parse_qs(parsed.query, keep_blank_values=True, strict_parsing=True)
-                if query and (set(query) != {"kind"} or len(query["kind"]) != 1):
-                    raise ValueError("无效的卡池查询")
-                kind = query.get("kind", ["friend"])[0]
-                if parsed.path == "/admin/api/gacha-config":
-                    with self.server.admin_lock:
-                        eligible = set(gacha.eligible_ids(gacha.draw_catalog(self.server), kind))
-                        result = player_database.gacha_config(self.server.db, kind, eligible=eligible)
-                    self.respond(200, result)
-                    return
-                with self.server.admin_lock:
-                    catalog = gacha.draw_catalog(self.server)
-                    result = database.gacha.pools_for(self.server.db, kind)
-                    result["characters"] = [
-                        {"id": key, "name": catalog[key]["param"]["em_name"], "star": catalog[key]["star_level"]}
-                        for key in sorted(gacha.eligible_ids(catalog, kind))]
-                self.respond(200, result)
-                return
+                return _serve_gacha(self, parsed)
             if parsed.path in {"/admin/api/player-instances", "/admin/api/player-formation",
                                "/admin/api/player-tutorial"}:
                 query = parse_qs(parsed.query, keep_blank_values=True, strict_parsing=True)
@@ -387,29 +411,21 @@ class AdminHandler:
                     atlas.publish(self.server, catalog)
             elif self.path == "/admin/api/character-initial-values" and set(payload) == {"id", "changes", "expected"}:
                 with self.server.admin_lock:
-                    if isinstance(payload["changes"], dict) and "model_id" in payload["changes"]:
-                        models = getattr(self.server.resource_catalog, "complete_models", None)
-                        value = str(payload["changes"]["model_id"])
-                        if re.fullmatch(r"[0-9]{1,10}", value) and int(value) >= atlas.COSTUME_OFFSET:
-                            raise ValueError("换装资源不能作为基础模型")
-                        if models is not None and (not re.fullmatch(r"[0-9]{1,10}", value) or int(value) not in models):
-                            raise ValueError("武将需要完整立绘和头像")
+                    _validate_initial_model(self, payload)
                     catalog, result = admin_database.update_character_initial_values(
                         self.server.db, payload["id"], payload["changes"], payload["expected"])
                     atlas.publish(self.server, catalog)
                     result["costume_model_id"] = self.server.character_catalog[payload["id"]].get("costume_model_id")
             elif self.path == "/admin/api/character-create":
                 with self.server.admin_lock:
-                    if any(type(payload.get(k)) is int and payload[k] >= atlas.COSTUME_OFFSET for k in ("id", "model_id")):
-                        raise ValueError("换装资源不能作为独立武将")
+                    _validate_base_models(payload.get("id"), payload.get("model_id"))
                     catalog = admin_database.create_character(
                         self.server.db, payload, getattr(self.server.resource_catalog, "complete_models", None))
                     atlas.publish(self.server, catalog)
                 result = {"id": payload["id"]}
             elif self.path == "/admin/api/character-copy" and set(payload) == {"id", "source_id", "collection_no", "expected"}:
                 with self.server.admin_lock:
-                    if any(type(payload[k]) is int and payload[k] >= atlas.COSTUME_OFFSET for k in ("id", "source_id")):
-                        raise ValueError("换装资源不能作为独立武将")
+                    _validate_base_models(payload["id"], payload["source_id"])
                     catalog = admin_database.copy_character(
                         self.server.db, payload["id"], payload["source_id"], payload["collection_no"], payload["expected"])
                     atlas.publish(self.server, catalog)
