@@ -10,7 +10,7 @@ import story_progress
 
 
 def audit(export, runtime):
-    rows, actors = story_progress.read(runtime / "story_v63000.json")
+    rows, actors = story_progress.schedule(runtime / "story_v63000.json")
     assigned = {row[key] for row in rows.values() for key in story_progress.EVENTS if row[key]}
     scripts, speakers, missing, special = set(), set(), [], {}
     windows, missing_names = set(), []

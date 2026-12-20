@@ -1,4 +1,6 @@
 """Signed ADV_EVENT requests using explicit stage and area definitions."""
+import json
+from pathlib import Path
 import unittest
 from unittest.mock import patch
 
@@ -13,6 +15,36 @@ class StoryStageTests(unittest.TestCase):
 
     def stages(self):
         return self.post("request_mypage_stage", cam_mode=True, adv_event_mode=True)["stage_array"]
+
+    def test_sequential_events_follow_all_scripts_and_saved_start_receipts(self):
+        index = Path(__file__).resolve().parents[2] / "docs/evidence/event_scripts.json"
+        groups = json.loads(index.read_text(encoding="utf-8"))["groups"]
+        ids = sorted(row["event"] for group, rows in groups.items()
+                     if group.startswith("Event_") for row in rows)
+        self.assertEqual(len(ids), 75)
+        self.assertEqual(self.stages(), [])
+        for user in ("1", "2"):
+            database.player.mark_tutorial_complete(self.db, user)
+        play = "request_set_adv_part_play_flag"
+        self.post(play, adv_part_id=102, event_type=1, http=404)
+        self.post(play, adv_part_id=101, event_type=2, http=404)
+        self.post("request_adv_part_data", adv_part_id=102, area_id=-1, http=404)
+        for i, event in enumerate(ids):
+            stages = self.stages()
+            self.assertEqual([s["stage_id"] for s in stages], ids[:i+1])
+            self.assertEqual(stages[-1]["new_flag"], 1)
+            area = self.post("request_mypage_area", stage_id=event, cam_mode=True)["area_array"][0]
+            self.assertEqual(area["area_id"], event)
+            preview = self.post("request_mypage_battle_start", area_id=event, cam_mode=True)
+            self.assertEqual(preview["area_param"]["area_consumption"], 0)
+            data = self.post("request_adv_part_data", adv_part_id=event, area_id=event)
+            self.assertEqual(data["start_event_id"], event)
+            self.post(play, adv_part_id=event, event_type=1)
+        self.post(play, adv_part_id=101, event_type=1)
+        self.assertEqual(len(database.player.played_story_events(self.db, "1")), 75)
+        self.assertTrue(all(stage["clr_flag"] for stage in self.stages()))
+        other = self.post("request_mypage_stage", user="2", cam_mode=True, adv_event_mode=True)
+        self.assertEqual([s["stage_id"] for s in other["stage_array"]], [101])
 
     def test_stages_follow_defined_prerequisites_and_ids(self):
         rows = {}

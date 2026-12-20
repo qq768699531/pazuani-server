@@ -52,6 +52,8 @@ def _stories(db, user, rows=None):
         area_info = dict(row["area_info"])
         if done:
             area_info.update(clr_flag=1, new_flag=0)
+            if rows is story_progress.SEQUENCE:
+                stage_info.update(clr_flag=1, new_flag=0)
         yield stage_info, area_info, row
 
 

@@ -1,4 +1,4 @@
-"""Read explicit v63000 event assignments next to the definition database."""
+"""Sequential Event playback and explicit v63000 schedules."""
 
 import json
 from pathlib import Path
@@ -80,12 +80,63 @@ def read(path):
         raise LookupError("invalid story_v63000.json") from exc
 
 
+# Project ordering policy. Only ordinary Event scripts appear in this list.
+STORY_IDS = (
+    101, 102, 103, 104, 105,
+    201, 202, 203, 204, 205,
+    301, 302, 303, 304, 305, 306, 307, 308, 309, 310, 311, 312, 313, 314, 315, 316, 317, 318, 319,
+    401, 402, 403, 404, 405,
+    501, 502, 503, 504, 505, 506, 507, 508,
+    601, 602, 603,
+    701, 702,
+    801, 802, 803, 804, 805,
+    901, 902, 903, 904, 905,
+    1001, 1002, 1003,
+    1101, 1102, 1103, 1104, 1105, 1106,
+    1201, 1202, 1203,
+    1301, 1302, 1303,
+    1401, 1402, 1403,
+)
+
+
+def _sequence():
+    rows = {}
+    previous = []
+    for event in STORY_IDS:
+        name = f"物語 {event}"
+        stage = dict(stage_id=event, stage_name=name, adv_part_id=event, clr_flag=0,
+                     new_flag=1, cam_end_date=2147483647, event_inf=None,
+                     get_item_id=0, get_item_num=0, gacha_free=0, icon_type=0,
+                     used_key_type=0, used_key_num=0, minute_limit=0, only_onceday=0,
+                     mode_grace=0)
+        area = dict(area_id=event, area_name=name, area_consumption=0, num_battle=0,
+                    gacha_free=0, clr_flag=0, new_flag=1)
+        preview = dict(area_id=event, area_name=name, area_consumption=0,
+                       battle_array=[], gacha_free=False)
+        response = dict(advPartId=event, area_id=event, top_event_id=0,
+                        start_event_id=event, end_event_id=0, home_event_id=0)
+        rows[event] = dict(stage_info=stage, area_info=area, area_param=preview,
+                           response=response, requires=previous.copy(), completion=[[event, 1]],
+                           home_stock=False, **response)
+        previous.append([event, 1])
+    return rows
+
+
+SEQUENCE = _sequence()
+
+
+def schedule(path):
+    if not Path(path).exists():
+        return SEQUENCE, {}
+    return read(path)
+
+
 def _catalog(db):
     # A user-only database has no game-definition directory.
     definitions = getattr(db, "definitions", None)
     if definitions is None:
         return {}, {}
-    return read(Path(definitions).with_name("story_v63000.json"))
+    return schedule(Path(definitions).with_name("story_v63000.json"))
 
 
 def parts(db, user):
