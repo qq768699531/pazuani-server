@@ -50,27 +50,24 @@ def draw_panels(tx, user, catalog, configs, now, data):
     def available(kind):
         return kind in configs and configs[kind].is_open(now)
 
-    def panel(kind, cost, num=0):
+    def panel(kind, **params):
         config = configs[kind]
-        return dict(title=config.title, txt=config.description, num=num,
-                    defCost=cost, nowCost=cost, start_date=config.starts_at or 0,
-                    end_date=config.ends_at or 0, campaignTimer=0, pictureName="")
+        return dict(title=config.title, txt=config.description, start_date=config.starts_at or 0,
+                    end_date=config.ends_at or 0, campaignTimer=0, pictureName="", **params)
 
     friend = "limited_friend" if available("limited_friend") else "friend"
     if available(friend):
-        cost = tx.draw_cost(friend)
-        data["friend"].update(panel(friend, cost.amount, gacha.material_balance(tx, user, cost)),
-                              limited=int(friend == "limited_friend"), numExec=1)
-        if friend == "friend" and gacha.free_friend_draw(tx, user, now):
-            data["friend"]["nowCost"] = 0
+        params = gacha.material_panel(tx, user, friend, now)
+        data["friend"].update(panel(friend, **params), limited=int(friend == "limited_friend"),
+                              lunch=params["nowCost"] == 0)
     for kind in ("gold", "silver", "black", "wonder"):
         if available(kind):
-            cost = tx.draw_cost(kind)
-            data[kind].update(panel(kind, cost.amount, gacha.material_balance(tx, user, cost)), numExec=1)
+            data[kind].update(panel(kind, **gacha.material_panel(tx, user, kind, now)))
     for group, (kind, count, item) in gacha.BILL_TABS.items():
         if not available(kind):
             continue
-        tab = panel(kind, count * 10, tx.item_count(user, item) if item else 0)
+        tab = panel(kind, defCost=count * 10, nowCost=count * 10,
+                    num=tx.item_count(user, item) if item else 0)
         tab["maturi_txt"] = ""
         if kind in ("rare", "rare_10"):
             tab["firstTimer"] = 0
@@ -156,6 +153,15 @@ def handle(db, user, action, data, catalog, enabled):
             view.update(friend_p=tx.value(user, "friend"), syousyu=tx.item_count(user, 3),
                         daisyousyu=tx.item_count(user, 4), campaign=dict(active=enabled,
                         txt=config.description if enabled else "休止中"))
+            now = server_clock.unix_seconds()
+            configs = tx.draw_configs()
+            for pool in ("limited_friend", "friend"):
+                if (pool in configs and configs[pool].is_open(now) and catalog
+                        and gacha.configured_pool(tx, catalog, pool)[0]):
+                    params = gacha.material_panel(tx, user, pool, now)
+                    view["cost"].update(friendDef=params["defCost"], friendNow=params["nowCost"],
+                                        lunch=params["nowCost"] == 0)
+                    break
             view["cost"].update(spDef=10, spNow=10, tenDef=100, tenNow=100,
                                 firstSp=not tx.value(user, kind))
             return view

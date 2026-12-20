@@ -15,7 +15,7 @@ import recovery
 import service
 import stock_actions
 import training
-from signed_result import RESPONDED
+from signed_result import RESPONDED, draw_material_error
 from simulated_catalog import EXTRA, FRIENDS, INACTIVE, INVENTORY, PATHS, VIEWS
 
 
@@ -95,8 +95,8 @@ def dispatch(handler, payload):
             units = gacha.draw(db, user, 1, request_id, catalog=catalog, random_pool=True,
                                mode=action.removesuffix("_gacha"), target=target, group=group)
             return gacha.response(action.removesuffix("_gacha"), units)
-    except gacha.MissingTicket:
-        return _unavailable(handler, action, 2002)
+    except gacha.MissingTicket as error:
+        return draw_material_error(handler, error.kind)
     except raids.RaidError as error:
         return _unavailable(handler, action, error.code)
     except (LookupError, OverflowError, gacha.RequestConflict, recovery.RecoveryConflict):

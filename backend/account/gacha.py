@@ -143,7 +143,9 @@ def seed_guide_pools(db, catalog):
 
 
 class MissingTicket(LookupError):
-    pass
+    def __init__(self, kind, message):
+        super().__init__(message)
+        self.kind = kind
 
 
 def validate_stepup(data, *, use_item):
@@ -187,7 +189,6 @@ def parameters(db, configs=None, now=None):
     friend = {
         **unavailable, "title": config.title, "txt": config.description if config.is_open(now) else "休止中",
         "start_date": config.starts_at or 0, "end_date": config.ends_at or 0,
-        "numExec": int(config.is_open(now)),
         "defCost": 0, "nowCost": 0,
         "lunch": False, "limited": 0, "maturi_txt": "",
     }
@@ -321,6 +322,22 @@ def material_balance(tx, user, cost):
     return tx.value(user, "friend") if cost.amount else 0
 
 
+def material_panel(tx, user, kind, now):
+    """测试兼容：只展示余额足够且当前请求线路支持的单抽或十连。"""
+    cost = tx.draw_cost(kind)
+    balance = material_balance(tx, user, cost)
+    free = kind == "friend" and free_friend_draw(tx, user, now)
+    if free:
+        count = 1
+    elif balance < cost.amount:
+        count = 0
+    elif kind != "wonder" and balance >= cost.amount * 10:
+        count = 10
+    else:
+        count = 1
+    return dict(num=balance, defCost=cost.amount, nowCost=0 if free else cost.amount, numExec=count)
+
+
 def _charge_draw(tx, user, kind, count, now):
     if kind == "friend" and count == 1 and free_friend_draw(tx, user, now):
         tx.put(user, "gacha.friend.free_day", now // 86400)
@@ -331,11 +348,11 @@ def _charge_draw(tx, user, kind, count, now):
         return
     balance = material_balance(tx, user, cost)
     if balance < required:
-        raise MissingTicket("insufficient draw materials")
+        raise MissingTicket(kind, "insufficient draw materials")
     if cost.item is None:
         tx.put(user, "friend", balance - required)
     elif tx.consume(user, cost.item, required) != cost.item:
-        raise MissingTicket("invalid draw material")
+        raise MissingTicket(kind, "invalid draw material")
 
 
 def draw(db, user_id, count, request_id=None, *, catalog=None, random_pool=False,

@@ -533,6 +533,74 @@ class SimulationTests(unittest.TestCase):
             cost = tx.draw_cost(kind)
             tx.grant_item("1", cost.item, cost.material, amount, 57 + cost.item - 14)
 
+    def test_friend_shortage_after_free_draw_and_balance_changes(self):
+        self.enable_tab("friend", 41)
+        args = dict(gacha_id=1, use_item=0, app_time=-1)
+        def check(balance, count, free=False):
+            tab = self.post("request_gacha_param2")["friend"]
+            self.assertEqual((tab["num"], tab["numExec"], tab["lunch"]), (balance, count, free))
+            self.assertEqual((tab["defCost"], tab["nowCost"]), (100, 0 if free else 100))
+            costs = self.post("request_gacha_param")["cost"]
+            self.assertEqual((costs["friendDef"], costs["friendNow"], costs["lunch"]),
+                             (100, tab["nowCost"], free))
+
+        with mock.patch("server_clock.unix_seconds", return_value=1800000000):
+            check(0, 1, True)
+            self.post("request_friend_gacha", **args, num=10, expected=2002)
+            check(0, 1, True)
+            first = self.post("request_friend_gacha", **args, num=1, local_request_id="free")
+            check(0, 0)
+            self.assertEqual(first, self.post("request_friend_gacha", **args, num=1, local_request_id="free"))
+            self.post("request_friend_gacha", **args, num=1, expected=2002)
+            with database.activities.transaction(self.db) as tx:
+                tx.put("1", "friend", 99)
+            check(99, 0)
+            self.post("request_friend_gacha", **args, num=1, expected=2002)
+            check(99, 0)
+            self.assertEqual(character_inventory.count(self.db, "1")["num"], 2)
+            with database.activities.transaction(self.db) as tx:
+                tx.put("1", "friend", 1100)
+            check(1100, 10)
+            self.post("request_friend_gacha", **args, num=10)
+            check(100, 1)
+            self.post("request_friend_gacha", **args, num=1)
+            check(0, 0)
+
+    def test_campaign_shortages_disable_draws_without_spending(self):
+        for kind, group, batch in (("gold", 16, 999999), ("silver", 17, 999998), ("black", 24, 999997),
+                                   ("limited_friend", 33, 999995)):
+            self.enable_tab(kind, 73)
+            def panel():
+                return self.post("request_gacha_param2")["friend" if group == 33 else kind]
+            self.assertEqual(panel()["numExec"], 0)
+            self.post("request_campaign_gacha", gacha_id=group, expected=2002)
+            def grant(n):
+                if kind == "limited_friend":
+                    with database.activities.transaction(self.db) as tx:
+                        tx.add("1", "friend", n * 100)
+                else:
+                    self.grant_material(kind, n)
+            grant(9)
+            before = panel()
+            self.assertEqual(before["numExec"], 1)
+            self.post("request_campaign_gacha", gacha_id=batch, expected=2002)
+            self.assertEqual(panel(), before)
+            grant(1)
+            self.assertEqual(panel()["numExec"], 10)
+            self.post("request_campaign_gacha", gacha_id=batch)
+            self.assertEqual(panel()["numExec"], 0)
+
+    def test_boss_shortage_preserves_points_and_order_option(self):
+        self.enable_tab("boss", 73)
+        with database.activities.transaction(self.db) as tx:
+            tx.put("1", "friend", 29)
+        self.post("request_boss_gacha", chara_id=73, expected=2002)
+        panel = self.post("request_boss_get_gacha_param", chara_id=73)
+        self.assertEqual((panel["stock"], panel["cost"]), (29, 30))
+        order = self.post("create_bill_boss_gacha", chara_id=73)["id"]
+        self.post("apply_bill_boss_gacha", transaction_id=order)
+        self.assertEqual(self.post("request_boss_get_gacha_param", chara_id=73)["stock"], 29)
+
     def test_wonder_material_and_edited_cost(self):
         from database import admin_player
         self.enable_tab("wonder", 89)
@@ -541,11 +609,13 @@ class SimulationTests(unittest.TestCase):
         def panel():
             return self.post("request_gacha_param2")["wonder"]
         self.assertEqual((panel()["nowCost"], panel()["num"]), (100, 99))
+        self.assertEqual(panel()["numExec"], 0)
         self.post("request_campaign_gacha", gacha_id=25, expected=2002)
         config = admin_player.gacha_config(self.db, "wonder")
         admin_player.update_gacha_config(self.db, {"amount": 90}, config["revision"], "wonder")
         gacha.initialize(self.db)
         self.assertEqual((panel()["nowCost"], panel()["num"]), (90, 99))
+        self.assertEqual(panel()["numExec"], 1)
         args = dict(gacha_id=25, local_request_id="repeat")
         result = self.post("request_campaign_gacha", **args)
         self.assertEqual(result, self.post("request_campaign_gacha", **args))
@@ -679,7 +749,7 @@ class SimulationTests(unittest.TestCase):
                 self.assertEqual(result, self.post("request_friend_gacha", **args))
                 self.assertEqual([unit["char_id"] for unit in result["chara_array"]], [key] * count)
                 self.assertEqual(self.post("request_gacha_param2")[kind]["num"], 0)
-                self.post("request_friend_gacha", **dict(args, local_request_id="empty"), http=409)
+                self.post("request_friend_gacha", **dict(args, local_request_id="empty"), expected=2002)
         self.post("create_bill_gacha", gacha_id=3, num=10, expected=400)
 
     def test_extra_steps_are_independent(self):

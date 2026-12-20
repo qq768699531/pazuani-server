@@ -19,7 +19,7 @@ import server_clock
 import logging
 import service
 import story_progress
-from signed_result import RESPONDED, UNHANDLED
+from signed_result import RESPONDED, UNHANDLED, draw_material_error
 
 
 def _add_synthesis_data(self, user_id, data):
@@ -64,22 +64,17 @@ def _draw_parameters(self, user_id):
         kind = gacha.active_panel_kind(configs, now)
         if kind:
             config = configs[kind]
-            cost = tx.draw_cost(kind)
-            balance = gacha.material_balance(tx, user_id, cost)
             panel = data["box"]
-            panel.update(title=config.title, txt=config.description, num=balance,
-                         start_date=config.starts_at or 0, end_date=config.ends_at or 0,
-                         nowCost=cost.amount, defCost=cost.amount)
+            panel.update(title=config.title, txt=config.description,
+                         start_date=config.starts_at or 0, end_date=config.ends_at or 0)
             # v63000 的 boxMode 控制自动按钮，boxReset 控制同一位置的补充按钮。
             if kind == "box":
                 box, _ = gacha.box_pool(tx, catalog, user_id)
-                panel.update(boxMode=0, boxReset=1, numRemain=min(10, len(box)),
+                panel.update(boxMode=0, boxReset=1, numRemain=min(10, len(box)), nowCost=0, defCost=0,
                              numExec=int(bool(box)), soldOut=int(not box))
             else:
-                # 测试兼容：幻玉有放回抽取，仅提供服务端支持的单抽和十连。
-                draws = balance // cost.amount
                 panel.update(boxMode=1, boxReset=0, medalName=database.gacha.MEDAL_POOLS[kind],
-                             numRemain=0, soldOut=0, numExec=10 if draws >= 10 else int(draws > 0))
+                             numRemain=0, soldOut=0, **gacha.material_panel(tx, user_id, kind, now))
     return data
 
 
@@ -233,6 +228,8 @@ def dispatch(self, payload):
                 characters = gacha.draw(
                     self.server.db, user_id, count, payload.get("local_request_id"), mode=mode,
                     catalog=catalog, random_pool=True)
+            except gacha.MissingTicket as error:
+                return draw_material_error(self, error.kind)
             except gacha.RequestConflict:
                 self.respond(409, {"error": "request id conflict"})
                 return RESPONDED
