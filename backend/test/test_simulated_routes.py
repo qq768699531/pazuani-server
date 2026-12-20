@@ -683,11 +683,29 @@ class SimulationTests(unittest.TestCase):
             self.post(action, "2", uid_list=[uid], expected=mock.ANY)
         self.assertEqual(wallet.balance(self.db, "2")["money"], old + 40)
 
+    def test_sugoroku_board_has_complete_positions_and_wraps_to_start(self):
+        board = self.post("request_sugoroku")
+        cells = board["map_param"]
+        size = board["yoko_mass_max"] * board["tate_mass_max"]
+        self.assertEqual([cell["pos_id"] for cell in cells], list(range(1, size + 1)))
+        self.assertEqual([cell["index"] for cell in cells], list(range(size)))
+        self.assertEqual(board["start_pos_id"], cells[0]["pos_id"])
+        self.assertEqual(cells[0]["effect_id"], 1)
+        self.assertEqual(board["sugoroku_player"]["pos_id"], board["start_pos_id"])
+        for position in (6, size, 1):
+            self.post("request_use_bp_sugoroku")
+            for invalid in (0, size + 1):
+                self.post("request_sugoroku_user_update", pos_id=invalid, expected=2501)
+            self.post("request_sugoroku_user_update", pos_id=position)
+            player = self.post("request_sugoroku")["sugoroku_player"]
+            self.assertEqual(player["pos_id"], position)
+        self.assertEqual((player["lap_num"], player["move_cnt"]), (1, 3))
+
     def test_coin_square_only_credits_once(self):
         before = wallet.balance(self.db, "1")["money"]
         self.post("request_use_bp_sugoroku")
-        self.post("request_sugoroku_user_update", pos_id=2)
-        self.post("request_sugoroku_user_update", pos_id=2, expected=2501)
+        self.post("request_sugoroku_user_update", pos_id=3)
+        self.post("request_sugoroku_user_update", pos_id=3, expected=2501)
         self.assertEqual(wallet.balance(self.db, "1")["money"], before+20)
 
     def test_quest_abilities_use_selected_units_and_refill_only_once(self):
@@ -715,7 +733,7 @@ class SimulationTests(unittest.TestCase):
         self.assertEqual(self.post("request_quest_charge")["base_step"], 0)
         self.post("request_use_bp_quest")
         self.assertEqual(self.post("request_quest")["quest_player"]["remaining_step_num"], 6)
-        for pos in (5, 1):
+        for pos in (6, 2):
             self.post("request_use_bp_sugoroku")
             self.assertEqual(self.post("request_sugoroku_dice_throw_again", sugoroku_id=1)["dice_no_table"],
                              [1, 2, 3, 4, 5, 6])

@@ -131,6 +131,7 @@ def _quest(tx, user, action, data, view, leader, catalog):
 
 
 def _dice(tx, user, action, data, view, leader):
+    # v63000 drawInit scans positions from 1. Our test board stores zero-based route indices.
     pos = tx.value(user, "pos")
     laps = tx.value(user, "laps")
     moves = tx.value(user, "moves")
@@ -140,8 +141,8 @@ def _dice(tx, user, action, data, view, leader):
         tx.put(user, "dice", 1)
         return {"m_bp_rec_all": timer}
     if action == "sugoroku_user_update":
-        new = number(data, "pos_id")
-        if not ready or new >= SIZE or not 1 <= (new-pos) % SIZE <= 6:
+        new = number(data, "pos_id") - 1
+        if not ready or not 0 <= new < SIZE or not 1 <= (new-pos) % SIZE <= 6:
             raise LookupError("invalid roll")
         goal = new < pos
         tx.put(user, "dice", 0)
@@ -154,14 +155,15 @@ def _dice(tx, user, action, data, view, leader):
             wallet.change(tx, user, money=100)
         return dict(lap_num=laps, is_goal_reward=goal, goal_reward_name="100両" if goal else "")
     player = _player(tx, user, leader)
-    player.update(pos_id=pos, dice_throw_flag=bool(ready), lap_num=laps, move_cnt=moves)
-    path = [dict(index=i, pos_id=i, mass_id=4 if i in COINS else int(i == 0),
-                 effect_id=4 if i in COINS else 0, effect_param1=COINS.get(i, 0),
+    player.update(pos_id=pos + 1, dice_throw_flag=bool(ready), lap_num=laps, move_cnt=moves)
+    kinds = [4 if i in COINS else int(i == 0) for i in range(SIZE)]
+    path = [dict(index=i, pos_id=i + 1, mass_id=kind, effect_id=kind,
+                 effect_param1=COINS.get(i, 0),
                  effect_param2=0, effect_param3=0, effect_param4=0, effect_param5=0,
                  item_num=COINS.get(i, 0), icon_id=0, item_name="両" if i in COINS else "",
-                 item_txt="") for i in range(SIZE)]
+                 item_txt="") for i, kind in enumerate(kinds)]
     view.update(_box(tx, user, "sugoroku"), sugoroku_id=1, end_time=server_clock.week_end(), area_id=[1],
-                dice_no_table=list(range(1, 7)), yoko_mass_max=SIZE, tate_mass_max=1,
+                dice_no_table=list(range(1, 7)), start_pos_id=1, yoko_mass_max=SIZE, tate_mass_max=1,
                 map_move_rate_x=1.0, map_move_rate_y=1.0, sugoroku_player=player,
                 map_param=path, is_outside_period=False, goal_reward_name="100両")
     return view
