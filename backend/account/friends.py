@@ -52,6 +52,10 @@ def _party(db, key, catalog):
     return [unit for unit in team["charaList"] if unit["char_id"] != -1]
 
 
+def is_helper(tx, user, other):
+    return other is not None and other != user and (other in tx.friends(user) or other in tx.builtin_helpers())
+
+
 def _friend_keys(tx, user, linked, action):
     if action == "friend_pending":
         keys = tx.outgoing(user)
@@ -59,6 +63,8 @@ def _friend_keys(tx, user, linked, action):
         keys = list(linked)
         if action == "stock_friend":
             keys.extend(tx.incoming(user))
+        elif action == "battle_friend_list":
+            keys.extend(key for key in tx.builtin_helpers() if key != user and key not in linked)
     return keys
 
 
@@ -83,11 +89,12 @@ def handle(db, user, action, payload, catalog):
         linked = tx.friends(user)
         now = server_clock.unix_seconds()
         day, elapsed = divmod(now, 86400)
-        used = [number for number in map(tx.public_id, linked)
-                if tx.value(user, f"help.{number}", -1) == day]
         if action in ("stock_friend", "battle_friend_list", "friend_pending"):
             keys = _friend_keys(tx, user, linked, action)
             rows = [(key, _summary(tx, key, rules)) for key in keys]
+            used = [row["friend_id"] for key, row in rows
+                    if (key in linked or action == "battle_friend_list")
+                    and tx.value(user, f"help.{row['friend_id']}", -1) == day]
         else:
             field = {"friend_pending_delete": "friend_id", "teaminfo": "tgt_user_id"}.get(action, "tgt_id")
             target = payload.get(field)
@@ -129,6 +136,6 @@ def handle(db, user, action, payload, catalog):
     if action == "battle_friend_list":
         return {"drawList": [{"param": row, "point": 0 if busy else 10,
                               "use_timer": 86400-elapsed if busy else 0,
-                              "wanderer": False, "useCount": int(busy)}
-                             for row in friends for busy in [row["friend_id"] in used]]}
+                              "wanderer": not row["approval"], "useCount": int(busy)}
+                             for row in friends + requests for busy in [row["friend_id"] in used]]}
     return {"friends": friends, "friend_req": requests, "friendUseList": used}

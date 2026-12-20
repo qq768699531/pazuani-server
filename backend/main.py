@@ -100,6 +100,7 @@ def main(runtime=None, port=SERVER_PORT, character_catalog_path=None, recovery_r
             tutorial_definitions=tutorials,
             diagnostic_path=diagnostic_path,
         )
+        server.initialize_helpers()
         server.resource_catalog = catalog
         server.listener_host = server_host
         server.admin_lan_host = lan_host

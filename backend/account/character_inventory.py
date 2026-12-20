@@ -98,7 +98,22 @@ def acquire_starter(db, user_id, selection, character_id, catalog):
     """Create the save and acquire only its selected starter in one transaction."""
     if type(selection) is not int or selection not in (0, 1, 2):
         raise ValueError("invalid tutorial selection")
+    return _create_save(db, user_id, selection, character_id, catalog)
+
+
+def initialize_helpers(db, catalog):
+    """测试兼容：五系助战各有独立存档，不占用真实玩家的好友名额。"""
+    for character_id, name in ((1, "火丸"), (5, "雪丸"), (9, "風丸"), (13, "光丸"), (17, "影丸")):
+        row = catalog.get(character_id)
+        if not row or row.get("resource_only") or "awake_param" not in row:
+            continue
+        _create_save(db, f"helper-{character_id:02d}", None, character_id, catalog, name)
+
+
+def _create_save(db, user_id, selection, character_id, catalog, helper_name=None):
     with database.character.character_inventory_transaction(db, write=True) as transaction:
+        if helper_name and (transaction.save_exists(user_id) or transaction.account_display_name(user_id)):
+            return False
         definitions = transaction.definition_connection()
         character = character_definitions.stock_character(catalog, character_id, db=definitions)
         commander_rules = numeric_rules.load_commander_progression(definitions)
@@ -118,7 +133,7 @@ def acquire_starter(db, user_id, selection, character_id, catalog):
         rules = commander_state.recovery_rules(commander_rules["initial_level"], resource_rules)
         recovery.initialize_in_transaction(transaction, user_id, rules,
                                            resource_rules["initial_stamina"], resource_rules["initial_bp"])
-        display_name = transaction.account_display_name(user_id)
+        display_name = helper_name or transaction.account_display_name(user_id)
         if display_name is None:
             display_name = home_rules["initial_display_name"]
         else:

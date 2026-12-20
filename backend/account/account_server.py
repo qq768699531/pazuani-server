@@ -85,6 +85,9 @@ class AccountServer(ThreadingHTTPServer):
                 raise
             self.diagnostic_lock = threading.Lock()
 
+    def initialize_helpers(self):
+        character_inventory.initialize_helpers(self.db, self.character_catalog)
+
     def server_close(self):
         super().server_close()
         if self.diagnostic_stream is not None:

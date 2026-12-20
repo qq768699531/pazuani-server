@@ -62,11 +62,12 @@ def dispatch(self, payload):
             self.respond(409, {"error": "save unavailable"})
             return RESPONDED
         with database.activities.transaction(self.server.db) as tx:
-            data = {"friendNum": tx.value(user_id, "helpers"), "wandererNum": 0,
+            data = {"friendNum": tx.value(user_id, "helpers"), "wandererNum": tx.value(user_id, "wanderers"),
                     "getPoint": tx.value(user_id, "support_pending"),
                     "nowPoint": tx.value(user_id, "friend"), "gachaPoint": 0}
             tx.put(user_id, "support_pending", 0)
             tx.put(user_id, "helpers", 0)
+            tx.put(user_id, "wanderers", 0)
     elif self.path in (service.OPTION_GET_PATH, service.OPTION_SET_PATH,
                        service.REMOTE_GET_PATH, service.REMOTE_SET_PATH):
         user_id = service.parse_user_id(payload)

@@ -536,6 +536,18 @@ UPDATE training_runs SET active_key = NULL, clears = clears + 1 WHERE user_id = 
 -- name: delete_save_training_runs
 DELETE FROM training_runs WHERE user_id = ?
 
+-- name: initialize_builtin_helpers
+CREATE TABLE IF NOT EXISTS builtin_helpers (user_id TEXT PRIMARY KEY)
+
+-- name: add_builtin_helper
+INSERT INTO builtin_helpers(user_id) VALUES (?)
+
+-- name: builtin_helpers
+SELECT user_id FROM builtin_helpers JOIN player_saves USING(user_id) ORDER BY user_id
+
+-- name: delete_save_builtin_helpers
+DELETE FROM builtin_helpers WHERE user_id = ?
+
 -- name: initialize_friend_ids
 CREATE TABLE IF NOT EXISTS friend_ids (
     user_id TEXT PRIMARY KEY, public_id INTEGER UNIQUE NOT NULL CHECK(public_id BETWEEN 1 AND 2147483647)

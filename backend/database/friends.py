@@ -33,6 +33,9 @@ class Friends(InventoryTransaction):
             return user
         return None
 
+    def builtin_helpers(self):
+        return [row[0] for row in self._connection.execute(_sql("builtin_helpers"))]
+
     def friends(self, user):
         return dict(self._connection.execute(_sql("friend_list"), (user,)))
 

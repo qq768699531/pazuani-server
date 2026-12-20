@@ -20,7 +20,7 @@ import service
 from signed_result import RESPONDED, UNHANDLED
 
 
-def _add_boss_party(self, payload, data):
+def _add_helper(self, payload, data):
     with database.activities.transaction(self.server.db) as tx:
         rules = numeric_rules.load_commander_progression(tx.definition_connection())
         data["user_level"] = commander_state.position(tx, payload["user_id"], rules).level
@@ -28,7 +28,7 @@ def _add_boss_party(self, payload, data):
         if helper_id <= 0:
             return
         helper = tx.account(helper_id)
-        if helper in tx.friends(payload["user_id"]):
+        if friends.is_helper(tx, payload["user_id"], helper):
             data["help_user_level"] = commander_state.position(tx, helper, rules).level
             party = friends._party(self.server.db, helper, self.server.character_catalog)
             if party:
@@ -83,8 +83,8 @@ def dispatch(self, payload):
                 self.respond(409, {"error": "tutorial formation unavailable"})
                 return RESPONDED
             data["equip_array"] = selected + [{"char_id": -1} for _ in range(5 - len(selected))]
-            if payload["big_boss"] and database.player.is_tutorial_complete(self.server.db, payload["user_id"]):
-                _add_boss_party(self, payload, data)
+            if database.player.is_tutorial_complete(self.server.db, payload["user_id"]):
+                _add_helper(self, payload, data)
     elif self.path == service.MISSION_BATTLE_PATH:
         if not service.record_tutorial_mission_battle(self.server.db, payload):
             self.error_reason = "pending_tutorial_missing_or_mission_result_conflict"

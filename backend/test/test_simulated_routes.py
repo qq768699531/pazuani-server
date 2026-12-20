@@ -94,6 +94,47 @@ class SimulationTests(unittest.TestCase):
         self.assertEqual(self.post("request_stock"), stock)
         self.assertEqual(self.post("request_dukan"), collection)
 
+    def test_builtin_helpers_are_persistent_wanderers_not_friends(self):
+        catalog = character_definitions.load(self.db)
+        self.catalog.update({key: catalog[key] for key in (1, 5, 9, 13, 17)})
+        database.player.mark_tutorial_complete(self.db, "1")
+        character_inventory.initialize_helpers(self.db, self.catalog)
+        rows = self.post("request_battle_friend_list")["drawList"]
+        self.assertEqual([row["param"]["equip"]["char_id"] for row in rows], [1, 5, 9, 13, 17])
+        self.assertTrue(all(row["wanderer"] and not row["param"]["approval"] for row in rows))
+        self.assertEqual(len({row["param"]["name"] for row in rows}), 5)
+        self.assertEqual(len({row["param"]["friend_id"] for row in rows}), 5)
+        character_inventory.initialize_helpers(self.db, self.catalog)
+        self.assertEqual(self.post("request_battle_friend_list")["drawList"], rows)
+        self.assertEqual(self.post("request_stock_friend")["friends"], [])
+        self.assertEqual(len(self.post("request_battle_friend_list", "helper-05")["drawList"]), 4)
+        target = rows[1]["param"]["friend_id"]
+        for boss in (False, True):
+            compo = self.post("request_battle_compo", help=target, discovery=0, big_boss=boss)
+            self.assertEqual(compo["equip_array"][5]["char_id"], 5)
+        for delta in (10, 0):
+            self.assertEqual(self.post("request_support_bonus", tgtId=target)["friend_p_add"], delta)
+        notice = self.post("request_support_notice")
+        self.assertEqual((notice["friendNum"], notice["wandererNum"]), (0, 1))
+        self.assertEqual(self.post("request_support_notice")["wandererNum"], 0)
+        used = self.post("request_battle_friend_list")["drawList"][1]
+        self.assertEqual((used["point"], used["useCount"]), (0, 1))
+        self.assertEqual(self.post("request_battle_friend_list", "2")["drawList"][1]["useCount"], 0)
+        boss = self.post("request_bigboss_list")["bossList"][0]
+        self.post("request_bigboss_battleSeq", uid=boss["uniqueID"], finder_id=boss["finderID"],
+                  lv=boss["lv"], use_bp=1, helper_id=target)
+
+    def test_existing_player_with_helper_name_is_never_adopted(self):
+        character_inventory.acquire_starter(self.db, "helper-01", 1, 73, self.catalog)
+        self.catalog.update(character_definitions.load(self.db))
+        character_inventory.initialize_helpers(self.db, self.catalog)
+        rows = self.post("request_battle_friend_list")["drawList"]
+        self.assertEqual(len(rows), 4)
+        self.assertEqual(database.player.tutorial_character(self.db, "helper-01"), 73)
+        self.assertTrue(database.player.delete_save(self.db, "helper-05"))
+        character_inventory.acquire_starter(self.db, "helper-05", 1, 73, self.catalog)
+        self.assertEqual(len(self.post("request_battle_friend_list")["drawList"]), 3)
+
     def test_friend_lifecycle(self):
         self.assertEqual(self.post("request_stock_friend"), {"friends": [], "friend_req": [], "friendUseList": []})
         self.post("request_stock_friend", "missing", http=409)

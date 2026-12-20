@@ -78,8 +78,13 @@ class CharacterInventoryTransaction(InventoryTransaction, RecoveryTransaction):
 
     def create_starter_save(self, user_id, selection, character_id, initial_experience):
         self._connection.execute(_sql("create_save_01"), (user_id, character_id))
-        self._connection.execute(_sql("create_save_02"), (user_id,))
-        self._connection.execute(_sql("create_starter_selection"), (user_id, selection))
+        if selection is None:
+            # Built-in helpers never played a tutorial or chose a starter.
+            self._connection.execute(_sql("add_builtin_helper"), (user_id,))
+            self._connection.execute(_sql("update_tutorial_progress_02"), (user_id,))
+        else:
+            self._connection.execute(_sql("create_save_02"), (user_id,))
+            self._connection.execute(_sql("create_starter_selection"), (user_id, selection))
         self.initialize_commander_experience(user_id, initial_experience)
 
     def starter_inventory_initialized(self, user_id):

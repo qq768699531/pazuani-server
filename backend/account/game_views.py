@@ -30,14 +30,15 @@ def _social(tx, user, action, data):
     target = number(data, "tgtId")
     if number(data, "myId", tx.public_id(user)) != tx.public_id(user):
         raise LookupError("wrong player")
-    if tx.account(target) not in tx.friends(user):
+    other = tx.account(target)
+    if not friends.is_helper(tx, user, other):
         raise LookupError("unknown helper")
     before = tx.value(user, "friend")
     limit = shop_limits.FRIEND_POINT_LIMIT
     if tx.value(user, f"help.{target}", -1) != day:
         tx.put(user, f"help.{target}", day)
         tx.add(user, "friend", 10, limit)
-        tx.add(user, "helpers", 1)
+        tx.add(user, "helpers" if other in tx.friends(user) else "wanderers", 1)
         tx.add(user, "support_pending", tx.value(user, "friend")-before)
     new = tx.value(user, "friend")
     return dict(friend_p_add=new-before, friend_p_new=new, friend_p_max=limit)
