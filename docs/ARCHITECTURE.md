@@ -2,6 +2,12 @@
 
 启动与安全配置见[服务操作说明](../backend/SERVER.md)。新闻、资源及客户端接口由同一 HTTP 服务提供；数据库保存游戏状态。接口与数据结构以服务代码为准，不将本文作为最终协议契约。
 
+## 武将资料
+
+[武将资料文件](../backend/account/character_sources.json)统一保存原版图鉴、媒体报道、立绘参照、技能依据与帖子链接。按区段维护资料，编号、武将、模型和图片各自独立。来源未确认的关联仍按测试兼容处理。
+
+领域类 [CharacterSources](../backend/account/domain/character_sources.py) 汇总来源证据并核对立绘参照。文件读取与重复键校验由 [加载模块](../backend/account/character_sources.py) 负责。管理端从 [统一入口](../frontend/src/characters/sources.js) 引用同一份数据。觉醒门槛由独立玩法配置维护，玩家发现记录和定义库编辑仍由原事务处理。
+
 ## 后端规则与事务
 
 `backend/account/domain` 处理数值校验与计算、抽取序号分配、资源恢复和钱包余额，不读取时钟、HTTP 或数据库。`account/numeric_rules.py` 负责读取定义库并保留原计算入口。`account/recovery.py` 在写锁内取时并保存结算结果；`account/wallet.py` 复用调用方事务，不自行提交。

@@ -10,6 +10,8 @@ import time
 from urllib.parse import urlencode, urlsplit
 from urllib.request import Request, urlopen
 
+from character_sources import research_data
+
 ROOT = Path(__file__).resolve().parents[1]
 POST = re.compile(r"https://(?:www\.)?(?:x|twitter)\.com/(RacjinTweet|racjin_pazani)/status/([0-9]{15,20})\b", re.I)
 
@@ -168,10 +170,6 @@ def introductions(row):
     return result
 
 
-def artwork():
-    return json.loads((ROOT / "docs/character_artwork.json").read_text(encoding="utf-8"))
-
-
 def preview_models(folder):
     """Use the existing admin preview reader, never the player database."""
     from admin import preview
@@ -180,10 +178,10 @@ def preview_models(folder):
     runtime = ROOT / "runtime"
     root, catalog = load_runtime_catalog(runtime)
     metadata = preview.metadata_path(runtime, root)
-    matches = json.loads((ROOT / "docs/character_post_matches.json").read_text(encoding="utf-8"))
+    matches = research_data.post_matches
     try:
         models = {match["model"] for match in matches.values()}
-        models.update(model for group in artwork().values() for model in group.values())
+        models.update(model for group in research_data.artwork.values() for model in group.values())
         for model in sorted(models):
             path = folder / f"model-{model}.png"
             if not path.exists():
@@ -207,8 +205,8 @@ def atlas_status(path):
 
 
 def report(folder, rows, atlas=None):
-    matches = json.loads((ROOT / "docs/character_post_matches.json").read_text(encoding="utf-8"))
-    candidates = artwork()
+    matches = research_data.post_matches
+    candidates = research_data.artwork
     characters = []
     html = ['<!doctype html><meta charset="utf-8"><title>武将资料 · X</title>',
             '<style>body{font:16px/1.6 system-ui;margin:2em auto;max-width:1000px}'
@@ -302,7 +300,7 @@ def main():
             parser.error("--search requires X_BEARER_TOKEN and positive --pages")
         urls.update(links("\n".join(archive(args.search, token, args.pages))))
     elif not args.sources:
-        args.sources = [str(ROOT / "docs/character_posts.txt")]
+        urls.update(links("\n".join(research_data.post_urls)))
     for source in args.sources:
         text = source if source.startswith("https://") else Path(source).read_text(encoding="utf-8")
         urls.update(links(text))

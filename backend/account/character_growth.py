@@ -1,12 +1,11 @@
 """Growth endpoints for research imports. Estimates are test compatibility only."""
 
-import json
-from pathlib import Path
+from character_sources import research_data
 
 
 PAIRS = (("hp", "maxHp", "em_hp", "生命"), ("attack", "maxAttack", "em_at", "攻击"),
          ("recovery", "maxRecovery", "em_re", "回复"))
-ESTIMATES = json.loads(Path(__file__).with_name("growth_estimates.json").read_text(encoding="utf-8"))
+ESTIMATES = research_data.growth_estimates
 
 
 def validate(param):

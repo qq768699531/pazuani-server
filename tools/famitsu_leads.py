@@ -1,14 +1,14 @@
 """List public Famitsu research leads. Never write article content or game data."""
 import argparse
 import json
-from pathlib import Path
 import re
 import time
 from html.parser import HTMLParser
 from urllib.parse import urljoin, urlsplit
 from urllib.request import urlopen
 
-ROOT = Path(__file__).resolve().parents[1]
+from character_sources import research_data
+
 SITE = "https://app.famitsu.com/"
 
 
@@ -93,7 +93,7 @@ if __name__ == "__main__":
     parser.add_argument("urls", nargs="*", type=article_id)
     parser.add_argument("--limit", type=int, default=30)
     args = parser.parse_args()
-    rows = json.loads((ROOT / "frontend/src/characters/famitsu.json").read_text(encoding="utf-8"))
+    rows = research_data.famitsu
     known = {row[field] for row in rows.values() for field in ("source", "artSource") if field in row}
     for result in scan(args.urls or sorted(known), args.limit):
         print(json.dumps(result, ensure_ascii=False), flush=True)

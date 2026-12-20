@@ -2,8 +2,7 @@ import { afterEach, expect, it, vi } from "vitest";
 import { flushPromises, mount } from "@vue/test-utils";
 import Skills from "../src/skills/Skills.vue";
 import { skillSource } from "../src/skills/skillSource.js";
-import families from "../../docs/skill_types.json";
-import posters from "../../docs/character_poster_skills.json";
+import { skill_types as families, poster_skills as posters } from "../src/characters/sources.js";
 import { createAdmin } from "../src/context.js";
 
 afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals(); });

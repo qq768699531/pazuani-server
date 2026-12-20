@@ -3,13 +3,13 @@
 from collections import Counter
 from functools import cache
 from itertools import product
-import json
-from pathlib import Path
+
+from character_sources import research_data
 
 
 @cache
 def _pairs():
-    rows = json.loads(Path(__file__).with_name("fc2.json").read_text(encoding="utf-8"))
+    rows = research_data.fc2
 
     # A spelling may also be the name of a different star level (No.575/576).
     def labels(row):

@@ -4,15 +4,11 @@ import json
 from pathlib import Path
 import re
 
-from tools import portrait_matches
+from character_sources import research_data
 
 
 ROOT = Path(__file__).resolve().parents[1]
 OUTPUT = ROOT / "backend/account/awakening_rules.json"
-
-
-def read(file):
-    return json.loads((ROOT / file).read_text(encoding="utf-8"))
 
 
 def stages(labels):
@@ -26,17 +22,17 @@ def stages(labels):
 
 def build():
     books, models = {}, {}
-    for model, row in read("docs/character_panels.json").items():
+    for model, row in research_data.panels.items():
         if levels := stages(row.get("skills", [])):
             models[model] = levels
-    screens = read("docs/character_screens.json")
-    for number in read("docs/character_screen_matches.json"):
+    screens = research_data.screens
+    for number in research_data.screen_matches:
         if levels := stages(screens[number].get("skills", [])):
             books[number] = levels
-    for number, row in read("docs/character_guides.json").items():
+    for number, row in research_data.guides.items():
         if not row.get("conflict") and (levels := stages(row.get("skills", []))):
             books[number] = levels
-    for number, row in read("frontend/src/characters/quest.json").items():
+    for number, row in research_data.quest.items():
         levels = {}
         for i, slot in enumerate(row.get("awake", []), 1):
             if slot and "unlock" in slot:
@@ -45,13 +41,13 @@ def build():
                 levels[str(i)] = [label, slot["unlock"]]
         if levels:
             books[number] = levels
-    for row in read("backend/account/fc2.json"):
+    for row in research_data.fc2:
         if not row.get("ambiguous") and (levels := stages(row.get("skills", []))):
             if row.get("superseded"):
                 models[str(row["model"])] = levels
             else:
                 books[str(row["number"])] = levels
-    for model, row, _ in portrait_matches.evidence():
+    for model, row, _ in research_data.portrait_evidence():
         if levels := stages(row.get("skills", [])):
             models[str(model)] = levels
     return {"books": books, "models": models}

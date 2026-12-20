@@ -1,7 +1,6 @@
 <script setup>
 import { computed } from "vue";
-import estimates from "../../../backend/account/growth_estimates.json";
-import fc2 from "../../../backend/account/fc2.json";
+import { growth_estimates as estimates, fc2 } from "./sources.js";
 import { api } from "./api.js";
 import { useCharacterValues } from "./useCharacterValues.js";
 

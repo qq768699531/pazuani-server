@@ -1,8 +1,10 @@
-import families from "../../../docs/skill_types.json";
-import posters from "../../../docs/character_poster_skills.json";
-import urls from "../../../docs/character_poster_urls.json";
-import panels from "../../../docs/character_panels.json";
-import screens from "../../../docs/character_screens.json";
+import {
+  skill_types as families,
+  poster_skills as posters,
+  poster_urls as urls,
+  panels,
+  screens,
+} from "../characters/sources.js";
 
 const aliases = new Map(Object.entries(posters).filter(([, row]) => row.wikiName)
   .map(([name, row]) => [row.wikiName, name]));

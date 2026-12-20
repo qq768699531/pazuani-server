@@ -9,130 +9,20 @@ import re
 import sqlite3
 import unicodedata
 
+from character_sources import research_data
 from character_collection import is_costume
-from tools import portrait_matches
 from tools.character_cache import AuditCache
 
 ROOT = Path(__file__).resolve().parents[1]
 SEED = ROOT / "backend/database/definition_bootstrap_v8.sqlite"
-FORUM = "https://forum.gamer.com.tw/C.php?bsn=23829&snA="
-FAMITSU = "https://app.famitsu.com/"
-DESIGN = "https://x.com/racjin_pazani/status/"
 STATS = {"cost": "cost", "maxLevel": "em_maxlv", "hp": "em_hpmini", "attack": "em_atmini",
          "recovery": "em_remini", "maxHp": "em_hpmax", "maxAttack": "em_atmax", "maxRecovery": "em_remax"}
 GROUPS = {"初值": ("hp", "attack", "recovery"), "满级": ("maxHp", "maxAttack", "maxRecovery")}
 NUMBERED = {"FC2 图鉴", "报道编号", "图鉴截图", "详情截图", "图鉴头像", "探索表", "攻略表"}
 
 
-def unique(pairs):
-    result = {}
-    for key, value in pairs:
-        if key in result:
-            raise ValueError(f"资料键重复 {key}")
-        result[key] = value
-    return result
-
-
-def read(path):
-    return json.loads(path.read_text(encoding="utf-8-sig"), object_pairs_hook=unique)
-
-
 def normalized(text):
     return "".join(unicodedata.normalize("NFKC", text).split())
-
-
-def evidence(root):
-    """Yield source, explicit or linked number, tentative artwork, fields, citations."""
-    front = root / "frontend/src/characters"
-
-    def doc(name):
-        return read(root / f"docs/character_{name}.json")
-
-    for model, row in read(front / "famitsu.json").items():
-        # Keys are historic project associations. Never extract No. from a filename or model.
-        number = int(row["number"]) if row.get("number") else None
-        links = [FAMITSU + row[key] + "/" for key in ("source", "artSource") if key in row]
-        if row.get("growthSource"):
-            links.append(row["growthSource"])
-        if row.get("evolution"):
-            links.append("https://apk.tw/thread-298789-1-1.html")
-        if row.get("tactics"):
-            links.append(FAMITSU + "20130214_128894/")
-        if row.get("formation"):
-            links.append(FAMITSU + "20130219_131331/")
-        links.extend(f"https://apk.tw/thread-123515-{page}-1.html" for page in row.get("playerPages", []))
-        yield "报道编号" if number else "报道未编号", number, int(model), row, links
-    for row in read(root / "backend/account/fc2.json"):
-        links = ["https://puzani.wiki.fc2.com/wiki/" + page for page in row["pages"]]
-        if row.get("growthSource"):
-            links.append(row["growthSource"])
-        yield "FC2 旧号" if row.get("superseded") else "FC2 图鉴", row["number"], row.get("model"), row, links
-    for model, row in read(front / "kemodrive.json").items():
-        number = row.get("number")
-        yield ("图鉴截图" if number else "进化宣传图", number, int(model), row,
-               ["https://kemodrive.com/pazani-introduction"])
-    matches = doc("screen_matches")
-    for key, row in doc("screens").items():
-        links = [row.get("url") or FORUM + str(row["post"]), row["image"]]
-        for item in row.get("additional", []):
-            links.extend((item["url"], item["image"]))
-        if "maxImage" in row:
-            links.extend((FORUM + str(row["maxPost"]), row["maxImage"]))
-        if "currentNumber" in row:
-            yield "历史截图", row["currentNumber"], None, dict(row, originalNumber=int(key)), links
-        else:
-            yield "详情截图", int(key), matches.get(key, {}).get("model"), row, links
-    for key, row in doc("icons").items():
-        links = [FORUM + str(row["post"]), row["image"]]
-        if row.get("detailImage"):
-            links.append(row["detailImage"])
-        for item in row.get("additional", []):
-            links.extend((item["url"], item["image"]))
-        yield "图鉴头像", int(key), row["model"], row, links
-    for row in doc("unlisted"):
-        yield "同名笔记", None, None, row, [row.get("url") or FORUM + str(row["post"]), row["image"]]
-
-    extra, posters, panels = doc("supplement"), doc("posters"), doc("panels")
-    for key, row in read(front / "quest.json").items():
-        yield "探索表", int(key), row.get("model"), row, [FORUM + "221"]
-    for key, row in doc("guides").items():
-        yield "攻略表", int(key), None, row, [FORUM + str(i) for i in row["sources"]]
-    for key, row in doc("post_matches").items():
-        yield "活动配对", int(key), row["model"], row, [row["source"]]
-    for group in ("quests", "guides"):
-        for key, model in extra[group].items():
-            yield "补录配对", int(key), model, {}, [f"character_supplement.json#{group}/{key}"]
-    for model, row in doc("atlas").items():
-        yield "设计组", row.get("collectionNo"), int(model), row, [DESIGN + row["post"]]
-    for post, group in doc("artwork").items():
-        for name, model in group.items():
-            yield "立绘候选", None, model, {"name": name}, [DESIGN + post]
-    for model, row in extra["models"].items():
-        if model not in panels:
-            yield "补录", None, int(model), row, [DESIGN + row["post"]]
-    urls = doc("poster_urls")
-    # Panel revisions supersede earlier multi-stage imports. Retain non-panel guide links.
-    for model, row in {**posters, **panels}.items():
-        links = [urls[str(row[k])] for k in ("poster", "skillPoster") if k in row]
-        if "post" in row:
-            links.append(DESIGN + row["post"])
-        if "officialPost" in row:
-            links.append("https://x.com/RacjinTweet/status/" + row["officialPost"])
-        if "detailImage" in row:
-            links.append(row["detailImage"])
-        number = row.get("number") or row.get("guideNo") or row.get("questNo")
-        yield "海报" if model in panels else "攻略配对", number, int(model), row, links or ["character_posters.json"]
-        if "alternatePoster" in row:
-            yield "海报异版", None, int(model), {"name": row["name"], "stars": row["alternateStars"]}, [
-                urls[str(row["alternatePoster"])]]
-    for model, row in doc("variants").items():
-        name = row["name"]
-        paired = name[:-1] if name.endswith(("＋", "+")) else name + "＋"
-        yield "闪光配对", None, int(model), {"name": paired, "pair": row}, ["character_variants.json#" + model]
-    for row in read(front / "notes.json"):
-        yield "同名笔记", None, None, row, ["https://note.com/4ramak1/n/nafc99a29647f"]
-    for model, row, links in portrait_matches.evidence(root):
-        yield "立绘暂称" if row.get("provisional") else "立绘补录", None, model, row, links
 
 
 def reported(row):
@@ -225,7 +115,7 @@ def audit(items, sources, assets=None, cache=None):
         if kind in NUMBERED and row.get("name"):
             source_names[no].add(normalized(row["name"]))
 
-    estimates = read(ROOT / "backend/account/growth_estimates.json")
+    estimates = research_data.growth_estimates
     overview, checks = [], []
     refs, fields = defaultdict(set), defaultdict(set)
     for kind, no, model, row, links in sources:
@@ -371,7 +261,7 @@ def main():
             print(json.dumps(cache.report(query), ensure_ascii=False, indent=2))
             return
     items = list(catalog(args.database))
-    sources = list(evidence(ROOT))
+    sources = list(research_data.evidence())
     assets = None
     if folder.is_dir():
         assets = {int(p.stem[3:]) for p in folder.glob("No_*.assetbundle") if p.stem[3:].isdigit()}

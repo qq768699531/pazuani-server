@@ -1,6 +1,7 @@
 import tempfile
 import unittest
 
+from character_sources import research_data
 import character_definitions
 import character_inventory
 import database.player
@@ -16,7 +17,7 @@ class GroupTests(unittest.TestCase):
         self.assertEqual([e["name"] for e in character_posts.introductions(row)], list("甲乙丙丁"))
 
     def test_supplement(self):
-        data = groups.read("docs/character_supplement.json")
+        data = research_data.supplement
         with tempfile.TemporaryDirectory() as folder:
             paths = fixtures.two_databases(folder)
             database.player.initialize_saves(paths)
@@ -33,7 +34,7 @@ class GroupTests(unittest.TestCase):
             self.assertEqual(groups.restore(paths, True), preview)
             self.assertEqual(groups.restore(paths), [])
             with core.connect(paths) as db:
-                reviewed = groups.read("docs/character_panels.json")
+                reviewed = research_data.panels
                 owners = {number: key for key, number in numbers.items()}
                 for model, row in reviewed.items():
                     if "number" in row:
@@ -90,7 +91,7 @@ class GroupTests(unittest.TestCase):
                 for model, *slots in db.execute("SELECT model_id,skill_1,skill_2,skill_3,skill_4 FROM character_parameters"):
                     for i, label in enumerate(reviewed.get(str(model), {}).get("skills", [])):
                         self.assertTrue(skill_rows[slots[i]].strip(), (model, label))
-                variants = groups.read("docs/character_variants.json")
+                variants = research_data.variants
                 self.assertGreaterEqual(len(variants), 192)
                 self.assertEqual(catalog[445][1], "第六天魔王・織田信長＋")
                 self.assertEqual(catalog[444][2:4], (0, 100))

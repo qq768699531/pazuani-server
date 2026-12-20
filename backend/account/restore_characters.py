@@ -1,11 +1,12 @@
 """Apply researched records to matching v8 definitions regardless of ownership."""
 import argparse
+from copy import deepcopy
 from collections import Counter
 from contextlib import closing
-import json
 from pathlib import Path
 import sqlite3
 
+from character_sources import research_data
 import character_definitions
 import character_growth
 from database import core, definition_fields, definitions
@@ -289,7 +290,7 @@ def add_skills(db, records, entries):
 def apply_artwork(db, eligible, approved, quest):
     """Test-compatible artwork associations. Preserve collection numbers and player state."""
     candidates = {model: key for model, key, _ in eligible}
-    cards = json.loads((ROOT / "docs/character_post_matches.json").read_text(encoding="utf-8"))
+    cards = research_data.post_matches
     for number, card in cards.items():
         if not {"cost", "maxHp", "maxAttack", "maxRecovery", "special", "stars"} <= card.keys():
             continue
@@ -424,9 +425,8 @@ def restore_collection_numbers(db, rows, candidates, screens, fc2):
 
 
 def restore(paths, *, commit=False, rates_only=False, correct_rates=False, types_only=False, artwork=False):
-    source = ROOT / "frontend/src/characters/famitsu.json"
-    rows = json.loads(source.read_text(encoding="utf-8"))
-    quest = json.loads(source.with_name("quest.json").read_text(encoding="utf-8"))
+    rows = deepcopy(research_data.famitsu)
+    quest = research_data.quest
     known = {skill_name(row["skill"]): row["skill"] for row in rows.values() if row.get("skill")}
     levels = list(quest_skills(quest, known))
     if paths.definitions.samefile(definitions.DEFAULT_PATH):
@@ -457,7 +457,7 @@ def restore(paths, *, commit=False, rates_only=False, correct_rates=False, types
             ORDER BY c.id
         """))
         if artwork:
-            approved = json.loads((ROOT / "docs/character_atlas.json").read_text(encoding="utf-8"))
+            approved = research_data.atlas
             changed = apply_artwork(db, eligible, approved, quest)
             updated, indexes = definitions.read_connection(db)
             character_definitions.parse(*updated, indexes=indexes)
@@ -478,13 +478,13 @@ def restore(paths, *, commit=False, rates_only=False, correct_rates=False, types
                     raise ValueError(f"conflicting sources for collection No.{number}")
                 rows[str(model)] = quest[str(number)]
         records, _ = definitions.read_connection(db)
-        screens = json.loads(source.with_name("kemodrive.json").read_text(encoding="utf-8"))
+        screens = research_data.kemodrive
         for model, screen in screens.items():
             # Preserve richer reports (notably model 180's Cost and special).
             existing = rows.setdefault(model, screen)
             if any(existing[field] != screen[field] for field in ("name", "stars", "attribute")):
                 raise ValueError(f"conflicting portrait reports for model {model}")
-        fc2 = json.loads(Path(__file__).with_name("fc2.json").read_text(encoding="utf-8"))
+        fc2 = research_data.fc2
         wiki = {r["model"]: r for r in fc2 if "model" in r and not r.get("ambiguous")}
         renumbered = restore_collection_numbers(db, rows, candidates, screens, fc2)
         changed.extend(sorted(renumbered))

@@ -4,20 +4,22 @@ import ResearchRecord from "./ResearchRecord.vue";
 import { forCharacter } from "./research.js";
 import Fc2Record from "./Fc2Record.vue";
 import PortraitMatch from "./PortraitMatch.vue";
-import fc2 from "../../../backend/account/fc2.json";
-import slots from "../../../backend/account/fc2_slots.json";
+import {
+  fc2,
+  fc2_slots as slots,
+  famitsu as references,
+  kemodrive,
+  artwork,
+  post_matches as matches,
+  panels,
+  poster_urls as posterUrls,
+  poster_pages as posterPages,
+  poster_skills as posterSkills,
+  variants,
+  supplement,
+  portrait_matches as portraitMatches,
+} from "./sources.js";
 import CharacterResearch from "./CharacterResearch.vue";
-import references from "./famitsu.json";
-import kemodrive from "./kemodrive.json";
-import artwork from "../../../docs/character_artwork.json";
-import matches from "../../../docs/character_post_matches.json";
-import panels from "../../../docs/character_panels.json";
-import posterUrls from "../../../docs/character_poster_urls.json";
-import posterPages from "../../../docs/character_poster_pages.json";
-import posterSkills from "../../../docs/character_poster_skills.json";
-import variants from "../../../docs/character_variants.json";
-import supplement from "../../../docs/character_supplement.json";
-import portraitMatches from "../../../docs/character_portrait_matches.json";
 
 const props = defineProps({ number: [Number, String], model: Number, name: String });
 const records = computed(() => forCharacter(props.number, props.name));

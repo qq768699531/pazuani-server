@@ -1,6 +1,6 @@
 <script setup>
 import { api } from "./api.js";
-import fc2 from "../../../backend/account/fc2.json";
+import { fc2 } from "./sources.js";
 import { computed, inject, reactive, ref, watch } from "vue";
 import { signed, unsigned } from "../context.js";
 import PreviewImage from "../shared/PreviewImage.vue";

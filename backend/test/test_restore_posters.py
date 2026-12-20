@@ -2,6 +2,7 @@ import sqlite3
 import tempfile
 import unittest
 
+from character_sources import research_data
 import character_definitions
 import character_inventory
 import database.player
@@ -13,10 +14,10 @@ from . import fixtures
 
 class PosterTests(unittest.TestCase):
     def test_skill_sources_and_independent_levels(self):
-        rows = posters.read("character_panels.json")
-        texts = posters.read("character_poster_skills.json")
-        urls = posters.read("character_poster_urls.json")
-        pages = posters.read("character_poster_pages.json")
+        rows = research_data.panels
+        texts = research_data.poster_skills
+        urls = research_data.poster_urls
+        pages = research_data.poster_pages
         self.assertEqual({int(k) for k in urls}, {p for indices in pages.values() for p in indices})
         labels = {s.split(" [+")[0].replace(" LV", "LV") for row in rows.values()
                   for s in [*row.get("skills", []), row.get("otherAbility")] if s}
@@ -40,7 +41,7 @@ class PosterTests(unittest.TestCase):
                 self.assertIn(str(text["poster"]), urls)
         self.assertEqual(len({r["number"] for r in rows.values() if "number" in r}), 19)
         self.assertEqual(rows["5023"]["number"], 824)
-        self.assertEqual(posters.read("character_screens.json")["828"]["currentNumber"], 824)
+        self.assertEqual(research_data.screens["828"]["currentNumber"], 824)
 
     def test_skill_families_keep_qualifiers_and_a_direct_source(self):
         for family, row in skill_research.FAMILIES.items():
@@ -81,9 +82,9 @@ class PosterTests(unittest.TestCase):
         self.assertEqual(db.total_changes, before)
 
     def test_panels_and_guides(self):
-        models = posters.read("character_posters.json")
-        posters_by_id = posters.read("character_poster_urls.json")
-        guides = posters.read("character_guides.json")
+        models = research_data.posters
+        posters_by_id = research_data.poster_urls
+        guides = research_data.guides
         self.assertEqual(len(guides), 189)
         blessings = {n: row for n, row in guides.items() if 223 in row["sources"]}
         self.assertEqual(len(blessings), 36)

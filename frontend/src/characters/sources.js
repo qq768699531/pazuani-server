@@ -1,0 +1,28 @@
+import sources from "../../../backend/account/character_sources.json";
+
+export const {
+  artwork,
+  atlas,
+  famitsu,
+  fc2,
+  fc2_slots,
+  growth_estimates,
+  guides,
+  icons,
+  kemodrive,
+  notes,
+  panels,
+  portrait_matches,
+  post_matches,
+  poster_pages,
+  poster_skills,
+  poster_urls,
+  posters,
+  quest,
+  screen_matches,
+  screens,
+  skill_types,
+  supplement,
+  unlisted,
+  variants,
+} = sources;

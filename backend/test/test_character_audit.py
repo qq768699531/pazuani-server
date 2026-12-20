@@ -4,6 +4,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
+from character_sources import research_data
 from tools import audit_characters as audit
 
 
@@ -113,7 +114,7 @@ class CharacterAuditTests(unittest.TestCase):
         self.assertNotIn("cost", checks[1]["issues"])
 
     def test_awakening_and_intermediate_stats_are_not_initial_or_max_values(self):
-        cards = audit.read(audit.ROOT / "docs/character_screens.json")
+        cards = research_data.screens
         for number, row in cards.items():
             self.assertNotIn("model", row)
             self.assertIn("truth.bahamut.com.tw/", row["image"])
@@ -127,10 +128,10 @@ class CharacterAuditTests(unittest.TestCase):
                          {"skill_1": "甲", "skill_2": "乙LV1", "unlock_1": 0, "skill_3": "丙LV2"})
 
     def test_reviewed_images_agree_with_current_fc2_numbers_in_both_directions(self):
-        evidence = list(audit.evidence(audit.ROOT))
+        evidence = list(research_data.evidence())
         images = {}
         models = {}
-        screens = audit.read(audit.ROOT / "docs/character_screens.json")
+        screens = research_data.screens
         for kind, number, model, row, _ in evidence:
             if kind == "FC2 图鉴" and row.get("screenNo"):
                 self.assertEqual(number, row["screenNo"])
@@ -169,7 +170,7 @@ class CharacterAuditTests(unittest.TestCase):
                 self.assertIn(number, images)
 
     def test_no_filenames_or_compatibility_numbers_in_numbered_sources(self):
-        rows = list(audit.evidence(audit.ROOT))
+        rows = list(research_data.evidence())
         self.assertEqual({model: no for kind, no, model, _, _ in rows if kind == "图鉴截图"},
                          {180: 160, 1045: 1097, 1207: 921, 1616: 1395, 3489: 2999, 3531: 3042})
         self.assertEqual({model: no for kind, no, model, _, _ in rows if kind == "进化宣传图"},

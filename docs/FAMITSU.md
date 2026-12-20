@@ -50,7 +50,7 @@
 | [732 ふなっしー](https://app.famitsu.com/wp-content/uploads/2013/03/732.jpg) | 聖 | 4 | 6 | 20 | 274 / 274 / 74 | **574 / 474 / 274** | 星突 150% |
 | [733 武者ふなっしー](https://app.famitsu.com/wp-content/uploads/2013/03/733.jpg) | 魔 | 4 | 8 | 40 | 274 / 274 / 74 | 674 / 574 / 274 | 空烈陣 200% |
 
-将这 22 条与 [famitsu.json](../frontend/src/characters/famitsu.json) 逐项核对，编号、名称、星级、Cost、等级上限、初始三围、能力名称与等级、必杀技与威力均能对应。图鉴列出的 7 组满级三围均已记录，包括 No.732（模型 5004）的 574 / 474 / 274。
+将这 22 条与 [character_sources.json#/famitsu](../backend/account/character_sources.json)（famitsu） 逐项核对，编号、名称、星级、Cost、等级上限、初始三围、能力名称与等级、必杀技与威力均能对应。图鉴列出的 7 组满级三围均已记录，包括 No.732（模型 5004）的 574 / 474 / 274。
 
 ## 索引外
 

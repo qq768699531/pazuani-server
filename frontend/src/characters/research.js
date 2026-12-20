@@ -1,17 +1,19 @@
-import fc2 from "../../../backend/account/fc2.json";
-import slots from "../../../backend/account/fc2_slots.json";
-import quest from "./quest.json";
-import notes from "./notes.json";
-import guides from "../../../docs/character_guides.json";
-import screens from "../../../docs/character_screens.json";
-import icons from "../../../docs/character_icons.json";
-import unlisted from "../../../docs/character_unlisted.json";
-import matches from "../../../docs/character_post_matches.json";
-import portraits from "../../../docs/character_screen_matches.json";
-import supplement from "../../../docs/character_supplement.json";
-import atlas from "../../../docs/character_atlas.json";
-import panels from "../../../docs/character_panels.json";
-import posters from "../../../docs/character_posters.json";
+import {
+  fc2,
+  fc2_slots as slots,
+  quest,
+  notes,
+  guides,
+  screens,
+  icons,
+  unlisted,
+  post_matches as matches,
+  screen_matches as portraits,
+  supplement,
+  atlas,
+  panels,
+  posters,
+} from "./sources.js";
 
 export const forum = id => "https://forum.gamer.com.tw/C.php?bsn=23829&snA=" + id;
 const guideTitles = { 222: "双六表", 223: "加护表", 224: "合战表" };

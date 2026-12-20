@@ -1,12 +1,12 @@
 """Import reviewed poster panels, keeping unknown values at their test-compatible defaults."""
 import argparse
 from contextlib import closing
-import json
 from pathlib import Path
 import re
 import sqlite3
 import tempfile
 
+from character_sources import research_data
 import character_definitions
 from database import core, definitions
 from database.paths import DatabasePaths
@@ -15,10 +15,6 @@ import skill_research
 from restore_characters import add_skills
 
 ROOT = Path(__file__).resolve().parents[1]
-
-
-def read(name):
-    return json.loads((ROOT / "docs" / name).read_text(encoding="utf-8"))
 
 
 def fill_poster_descriptions(db):
@@ -67,7 +63,7 @@ def import_rows(db, models, guides):
         "SELECT model_id,min(id) FROM characters GROUP BY model_id HAVING count(*)=1")}
     # Split posters show the evolved form's maxima. Only the panel importer
     # can associate these values with the correct stage.
-    split_stats = {str(panel["statsFrom"]) for panel in read("character_panels.json").values()
+    split_stats = {str(panel["statsFrom"]) for panel in research_data.panels.values()
                    if "statsFrom" in panel}
     changed = []
     # Resolve numbered records before filling any displaced placeholder artwork.
@@ -148,7 +144,7 @@ def restore(paths, commit=False):
         raise ValueError("cannot edit the bootstrap database")
     with core.connect(paths) as db:
         before = db.total_changes
-        keys = import_rows(db, read("character_posters.json"), read("character_guides.json"))
+        keys = import_rows(db, research_data.posters, research_data.guides)
         if commit and (keys or db.total_changes > before):
             with tempfile.NamedTemporaryFile(dir=paths.definitions.parent, prefix="definitions.posters.",
                                              suffix=".bak", delete=False) as backup:

@@ -8,6 +8,8 @@ import sqlite3
 import tempfile
 import unittest
 
+from character_sources import research_data
+from domain.character_sources import CharacterSources
 import character_collection
 import character_definitions
 import character_evolution
@@ -21,7 +23,7 @@ import play_actions
 import puzzle_rules
 import restore_characters
 import skill_research
-from tools import audit_characters, build_awakening_rules, portrait_matches, restore_fc2
+from tools import audit_characters, build_awakening_rules, restore_fc2
 from . import fixtures
 
 
@@ -34,7 +36,7 @@ class Fc2Tests(unittest.TestCase):
         shutil.copyfile(definitions.DEFAULT_PATH, self.db)
 
     def test_evidence_requires_printed_number_and_unique_reviewed_model(self):
-        rows = json.loads(restore_fc2.FC2.read_text(encoding="utf-8"))
+        rows = research_data.fc2
         reviewed = restore_fc2.reviewed(rows)
         self.assertEqual(len(rows), 1047)
         self.assertEqual(len({r.get("wikiNumber", r["number"]) for r in rows}), 1025)
@@ -113,7 +115,7 @@ class Fc2Tests(unittest.TestCase):
     def test_portrait_sources_restore_all_forms_without_copying_identity(self):
         from admin.avatars import CROPS
 
-        matches = {model: row for model, row, _ in portrait_matches.evidence()}
+        matches = {model: row for model, row, _ in research_data.portrait_evidence()}
         self.assertEqual(len(matches), 128)
         self.assertEqual(matches.keys(), CROPS.keys())
         self.assertTrue(all("number" not in r and "model" not in r for r in matches.values()))
@@ -172,13 +174,13 @@ class Fc2Tests(unittest.TestCase):
         from unittest.mock import patch
         source = [(10000, dict(name="第一名"), []), (10001, dict(name="第二名", hp=500, maxHp=100), [])]
         before = self.db.read_bytes()
-        with patch.object(portrait_matches, "evidence", return_value=source):
+        with patch.object(CharacterSources, "portrait_evidence", return_value=source):
             with self.assertRaisesRegex(ValueError, "model 10001"):
                 restore_fc2.restore(self.db, portraits_only=True, commit=True)
         self.assertEqual(self.db.read_bytes(), before)
 
     def test_book_numbers_and_all_reported_slots_survive_import(self):
-        rows = json.loads(restore_fc2.FC2.read_text(encoding="utf-8"))
+        rows = research_data.fc2
         with closing(sqlite3.connect(self.db)) as db, db:
             identities = list(db.execute("SELECT id,model_id FROM characters ORDER BY id"))
             columns = {r[1] for r in db.execute("PRAGMA table_info(character_parameters)")}
@@ -190,8 +192,8 @@ class Fc2Tests(unittest.TestCase):
             self.assertEqual(list(db.execute("SELECT id,model_id FROM characters ORDER BY id")), identities)
         catalog = {r["collection_no"]: r for r in character_definitions.load(self.db).values()}
         by_model = {card["model_id"]: card for card in catalog.values()}
-        for source in ("character_icons", "character_screen_matches"):
-            for number, link in audit_characters.read(restore_fc2.ROOT / f"docs/{source}.json").items():
+        for source in ("icons", "screen_matches"):
+            for number, link in getattr(research_data, source).items():
                 card = catalog[int(number)]
                 self.assertEqual(card["model_id"], link["model"], (source, number))
                 if link.get("name"):
@@ -270,7 +272,7 @@ class Fc2Tests(unittest.TestCase):
             self.assertFalse(any(values.values()))
 
     def test_wiki_names_replace_placeholders_and_reimport_keeps_the_editors_choice(self):
-        rows = json.loads(restore_fc2.FC2.read_text(encoding="utf-8"))
+        rows = research_data.fc2
         options = {r["number"]: r["nameOptions"] for r in rows if r.get("nameOptions")}
         self.assertEqual(options[116], ["無幻果心居士", "幻聖果心居士"])
         self.assertEqual(options[312], ["無幻果心居士＋", "幻聖果心居士＋"])
@@ -292,7 +294,7 @@ class Fc2Tests(unittest.TestCase):
         self.assertEqual(character_evolution.routes(catalog)[115], 116)
 
     def test_growth_estimates_are_reproducible_and_never_override_reports(self):
-        rows = json.loads(restore_fc2.FC2.read_text(encoding="utf-8"))
+        rows = research_data.fc2
         # Growth samples refer to the original Wiki tables, even when a screenshot corrected a No.
         books = {r.get("wikiNumber", r["number"]): r for r in rows}
         models = restore_fc2.reviewed(rows)

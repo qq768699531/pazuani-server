@@ -9,6 +9,8 @@ from urllib.error import HTTPError
 from urllib.parse import parse_qs, urljoin, urlsplit
 from urllib.request import Request, urlopen
 
+from character_sources import research_data
+
 ROOT = Path(__file__).resolve().parents[1]
 BOARD = "https://forum.gamer.com.tw/B.php?bsn=23829"
 TOPIC = "https://forum.gamer.com.tw/C.php?bsn=23829&snA="
@@ -17,11 +19,10 @@ FIELDS = {"編號", "稀有度", "武將名", "常時能力", "覺醒能力1", "
 
 def verified():
     def records(key):
-        path = ROOT / "docs" / f"character_{key}.json"
-        data = json.loads(path.read_text(encoding="utf-8"))
+        data = getattr(research_data, key)
         return data if isinstance(data, list) else data.values()
 
-    known = {221}  # quest.json
+    known = {221}  # quest
     for row in records("guides"):
         known.update(row["sources"])
     for group in ("screens", "icons", "unlisted"):

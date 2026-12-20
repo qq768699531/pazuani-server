@@ -1,17 +1,15 @@
 """Reviewed ordinary skills. Effect-to-enum assignments are test compatibility data."""
 
 from functools import cache
-import json
-from pathlib import Path
 import re
 
+from character_sources import research_data
 from database import definitions
 import puzzle_rules
 
 
-DOCS = Path(__file__).resolve().parents[2] / "docs"
-FAMILIES = json.loads((DOCS / "skill_types.json").read_text(encoding="utf-8"))
-POSTERS = json.loads((DOCS / "character_poster_skills.json").read_text(encoding="utf-8"))
+FAMILIES = research_data.skill_types
+POSTERS = research_data.poster_skills
 ALIASES = {item["wikiName"]: label for label, item in POSTERS.items() if "wikiName" in item}
 
 

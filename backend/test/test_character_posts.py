@@ -4,6 +4,7 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
+from character_sources import research_data
 from tools import character_posts as posts
 
 
@@ -37,9 +38,8 @@ class CharacterPostTests(unittest.TestCase):
             self.assertIn("No.5382", page)
 
     def test_sources_cover_model_candidates(self):
-        docs = posts.ROOT / "docs"
-        matches = json.loads((docs / "character_post_matches.json").read_text(encoding="utf-8"))
-        links = posts.links((docs / "character_posts.txt").read_text(encoding="utf-8"))
+        matches = research_data.post_matches
+        links = posts.links("\n".join(research_data.post_urls))
         self.assertTrue(all(row["source"] in links.values() for row in matches.values()))
         self.assertEqual(len(set(row["model"] for row in matches.values())), len(matches))
 
@@ -68,8 +68,8 @@ class CharacterPostTests(unittest.TestCase):
         self.assertEqual(posts.introductions(row), [dict(name="真神"), dict(name="鬼一法眼")])
 
     def test_artwork_uses_source_and_name_without_assigning_collection_number(self):
-        urls = posts.links((posts.ROOT / "docs/character_posts.txt").read_text(encoding="utf-8"))
-        self.assertTrue(posts.artwork().keys() <= urls.keys())
+        urls = posts.links("\n".join(research_data.post_urls))
+        self.assertTrue(research_data.artwork.keys() <= urls.keys())
         number = "1157215008918368256"
         row = dict(id=number, author="racjin_pazani", date="2019", photos=[], url=urls[number],
                    text="武将をご紹介！左から「【炎】チュート丸と毒沼」「【聖】道化師・奇妙丸」")
@@ -80,7 +80,7 @@ class CharacterPostTests(unittest.TestCase):
                                               candidateModel=7463, source=row["url"]))
 
     def test_reviewed_entries_require_matching_source_name_and_model(self):
-        approved = json.loads((posts.ROOT / "docs/character_atlas.json").read_text(encoding="utf-8"))
-        candidates = posts.artwork()
+        approved = research_data.atlas
+        candidates = research_data.artwork
         for model, entry in approved.items():
             self.assertEqual(candidates[entry["post"]][entry["name"]], int(model))

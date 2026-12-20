@@ -1,11 +1,11 @@
 """Replay reviewed group portraits after restore_posters. Inferences are test-compatible."""
 import argparse
 from contextlib import closing
-import json
 from pathlib import Path
 import sqlite3
 import tempfile
 
+from character_sources import research_data
 import character_definitions
 from database import core, definitions
 from database.paths import DatabasePaths
@@ -14,10 +14,6 @@ from tools.restore_posters import skill_slots
 from tools.poster_panels import reconcile
 
 ROOT = Path(__file__).resolve().parents[1]
-
-
-def read(file):
-    return json.loads((ROOT / file).read_text(encoding="utf-8"))
 
 
 def import_rows(db, data, quests, guides):
@@ -94,7 +90,7 @@ def import_rows(db, data, quests, guides):
         elif info[0].startswith("Character "):
             put(key, model, row["name"], row)
     # A later reward card can complete a previously matched portrait.
-    for raw, card in read("docs/character_post_matches.json").items():
+    for raw, card in research_data.post_matches.items():
         if not {"cost", "maxHp", "maxAttack", "maxRecovery", "special", "stars"} <= card.keys():
             continue
         model = card["model"]
@@ -116,7 +112,7 @@ def import_rows(db, data, quests, guides):
                         special_id=? WHERE id=?""", (*desired, key))
             changed.add(key)
     # Reviewed sparkle pairs are a naming convention only. Never propagate stats.
-    variants = read("docs/character_variants.json")
+    variants = research_data.variants
     for raw, row in variants.items():
         target = int(raw)
         source = row["source"]
@@ -136,8 +132,8 @@ def import_rows(db, data, quests, guides):
         db.execute("UPDATE character_parameters SET em_name=? WHERE id=?", (name, key))
         changed.add(key)
     skill_slots(db, skills)
-    previous = {**read("docs/character_posters.json"), **data["models"]}
-    changed.update(reconcile(db, read("docs/character_panels.json"), previous, models, pristine))
+    previous = {**research_data.posters, **data["models"]}
+    changed.update(reconcile(db, research_data.panels, previous, models, pristine))
     records, indexes = definitions.read_connection(db)
     character_definitions.parse(*records, indexes=indexes)
     return sorted(changed)
@@ -148,8 +144,8 @@ def restore(paths, commit=False):
         raise ValueError("cannot edit the bootstrap database")
     with core.connect(paths) as db:
         before = db.total_changes
-        keys = import_rows(db, read("docs/character_supplement.json"),
-                           read("frontend/src/characters/quest.json"), read("docs/character_guides.json"))
+        keys = import_rows(db, research_data.supplement,
+                           research_data.quest, research_data.guides)
         if commit and (keys or db.total_changes > before):
             with tempfile.NamedTemporaryFile(dir=paths.definitions.parent, prefix="definitions.groups.",
                                              suffix=".bak", delete=False) as backup:

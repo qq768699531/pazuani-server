@@ -1,9 +1,6 @@
 <script setup>
 import { computed } from "vue";
-import fc2 from "../../../backend/account/fc2.json";
-import panels from "../../../docs/character_panels.json";
-import posterUrls from "../../../docs/character_poster_urls.json";
-import famitsu from "./famitsu.json";
+import { fc2, panels, poster_urls as posterUrls, famitsu } from "./sources.js";
 import { modelImage } from "../shared/resources.js";
 
 const props = defineProps({match: {type: Object, required: true}, name: String});

@@ -1,9 +1,7 @@
 <script setup>
 import { computed } from "vue";
 import { citations, describe, forum } from "./research.js";
-import portraits from "../../../docs/character_screen_matches.json";
-import supplement from "../../../docs/character_supplement.json";
-import matches from "../../../docs/character_post_matches.json";
+import { screen_matches as portraits, supplement, post_matches as matches } from "./sources.js";
 
 const props = defineProps({ row: Object, name: String, model: Number });
 const match = computed(() => props.row.source === "screen" && portraits[props.row.number]);

@@ -3,12 +3,12 @@
 import argparse
 from collections import Counter
 from contextlib import closing
-import json
 from pathlib import Path
 import re
 import sqlite3
 import tempfile
 
+from character_sources import research_data
 import character_definitions
 import character_growth
 import character_synthesis
@@ -16,13 +16,11 @@ from database import definitions
 import puzzle_rules
 import restore_characters as research
 import skill_research
-from tools import portrait_matches
 from tools.poster_panels import no_special
 from tools.restore_posters import fill_poster_descriptions
 
 
 ROOT = Path(__file__).resolve().parents[1]
-FC2 = ROOT / "backend/account/fc2.json"
 STATS = {"cost": "cost", "maxLevel": "em_maxlv", "hp": "em_hpmini", "attack": "em_atmini",
          "recovery": "em_remini", "maxHp": "em_hpmax", "maxAttack": "em_atmax", "maxRecovery": "em_remax"}
 LIMITS = {"銅たぬき": 4, "銀たぬき": 5, "金たぬき": 6, "黒たぬき": 7}
@@ -102,7 +100,7 @@ def slots(row):
 
 
 def install_skills(db, rows, *, add_only=False):
-    famitsu = json.loads((ROOT / "frontend/src/characters/famitsu.json").read_text(encoding="utf-8"))
+    famitsu = research_data.famitsu
     known = {research.skill_name(r["skill"]): r["skill"] for r in famitsu.values() if r.get("skill")}
     records, _ = definitions.read_connection(db)
     existing = {s["name"]: s for s in records[2] if s["kind"] == "skill"}
@@ -209,7 +207,7 @@ def supplement(db, key, row, ids, specials, previous=None):
 def paired_slots(db, targets, keys):
     """Test-compatible book slots for paired models without a numbered card."""
     renamed = set()
-    for row in json.loads(FC2.with_name("fc2_slots.json").read_text(encoding="utf-8")):
+    for row in research_data.fc2_slots:
         model = row["model"]
         if model in targets or model not in keys or model == row["pairedModel"]:
             raise ValueError(f"invalid paired model {model}")
@@ -251,7 +249,7 @@ def import_portraits(db):
     pristine = {r[0] for r in db.execute("""
         SELECT id FROM (SELECT * FROM character_parameters INTERSECT SELECT * FROM seed.character_parameters)
         EXCEPT SELECT id FROM character_special_overrides""")}
-    rows = {model: row for model, row, _ in portrait_matches.evidence() if keys.get(model) in pristine}
+    rows = {model: row for model, row, _ in research_data.portrait_evidence() if keys.get(model) in pristine}
     if not rows:
         return []
     ids = install_skills(db, rows.values(), add_only=True)
@@ -261,8 +259,8 @@ def import_portraits(db):
 
 def image_targets(targets, active, screens):
     """Only reviewed artwork can move a definition. Never use an image filename."""
-    links = json.loads((ROOT / "docs/character_screen_matches.json").read_text(encoding="utf-8"))
-    icons = json.loads((ROOT / "docs/character_icons.json").read_text(encoding="utf-8"))
+    links = research_data.screen_matches
+    icons = research_data.icons
     for key, link in links.items():
         if link.get("name") != screens[key].get("name") or not link.get("basis"):
             raise ValueError(f"unconfirmed screenshot for No.{key}")
@@ -282,7 +280,7 @@ def unnumbered_owners(db, active, confirmed):
 
     Only the test-compatible book slot changes. Keep the original model's data.
     """
-    panels = json.loads((ROOT / "docs/character_panels.json").read_text(encoding="utf-8"))
+    panels = research_data.panels
     owners = set()
     for model, number, name, stars, cost in db.execute(
             "SELECT model_id,book_no,em_name,star_id,cost FROM character_parameters"):
@@ -305,7 +303,7 @@ def import_rows(db, rows):
     active = reviewed(rows)
     keys = candidates(db)
     targets = {m: r["number"] for m, r in active.items() if r["number"]}
-    screens = json.loads((ROOT / "docs/character_screens.json").read_text(encoding="utf-8"))
+    screens = research_data.screens
     confirmed = image_targets(targets, active, screens)
     unavailable = (active.keys() | targets.keys()) - keys.keys()
     if unavailable:
@@ -315,10 +313,9 @@ def import_rows(db, rows):
     previous = {m: books[n] for m, n in db.execute("SELECT model_id,collection_no FROM characters")
                 if m in targets and n in books and targets[m] != n}
     changed = paired_slots(db, targets, keys)
-    variants = json.loads((ROOT / "docs/character_variants.json").read_text(encoding="utf-8"))
+    variants = research_data.variants
     inferred = {int(m): (r["name"] + "＋", 0) for m, r in variants.items() if not r["name"].endswith("＋")}
-    for file in ("character_atlas", "character_supplement"):
-        evidence = json.loads((ROOT / f"docs/{file}.json").read_text(encoding="utf-8"))
+    for evidence in (research_data.atlas, research_data.supplement):
         for model, entry in evidence.get("models", evidence).items():
             inferred[int(model)] = (entry["name"], entry.get("stars", 0))
     unnumbered = unnumbered_owners(db, active, confirmed)
@@ -366,7 +363,7 @@ def restore(path, *, commit=False, portraits_only=False):
     path = Path(path).resolve(strict=True)
     if path.samefile(definitions.DEFAULT_PATH):
         raise ValueError("cannot change the bootstrap database")
-    rows = json.loads(FC2.read_text(encoding="utf-8"))
+    rows = research_data.fc2
     with closing(sqlite3.connect(path.as_uri() + "?mode=rw", uri=True)) as db:
         if definitions._validated_version(db, path) != definitions.SCHEMA_VERSION:
             raise ValueError("FC2 requires a v8 definition database")

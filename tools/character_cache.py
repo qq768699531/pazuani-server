@@ -6,6 +6,8 @@ import os
 from pathlib import Path
 import tempfile
 
+from character_sources import SOURCE_PATH
+
 ROOT = Path(__file__).resolve().parents[1]
 
 
@@ -31,8 +33,9 @@ class AuditCache:
         self.path = path
         self.configured = folder.is_dir()
         self.stamps = portrait_stamps(folder)
-        self.version = fingerprint([sha256(Path(__file__).with_name(name).read_bytes()).hexdigest()
-                                    for name in ("character_cache.py", "audit_characters.py", "portrait_matches.py")])
+        logic = (Path(__file__), Path(__file__).with_name("audit_characters.py"),
+                 SOURCE_PATH.with_suffix(".py"), SOURCE_PATH.parent / "domain/character_sources.py")
+        self.version = fingerprint([sha256(path.read_bytes()).hexdigest() for path in logic])
         self.previous = {}
         self.snapshot = self.last = None
         self.index = {key: defaultdict(list) for key in ("number", "model", "name")}
@@ -52,10 +55,7 @@ class AuditCache:
         # In that case read the live SQLite snapshot and reuse individual rows.
         if any(Path(str(database) + suffix).exists() for suffix in ("-wal", "-journal")):
             return False
-        inputs = [database, ROOT / "backend/account/character_collection.py",
-                  ROOT / "backend/account/fc2.json", ROOT / "backend/account/growth_estimates.json",
-                  *sorted((ROOT / "docs").glob("character_*.json")),
-                  *sorted((ROOT / "frontend/src/characters").glob("*.json"))]
+        inputs = [database, ROOT / "backend/account/character_collection.py", SOURCE_PATH]
         self.snapshot = fingerprint([[(p.name, sha256(p.read_bytes()).hexdigest()) for p in inputs],
                                      sorted(self.stamps.items()), self.configured])
         if not reuse or self.snapshot != self.last:

@@ -8,9 +8,9 @@
 
 从[作品页](https://acg.gamer.com.tw/acgDetail.php?s=59972)、[哈啦板](https://forum.gamer.com.tw/B.php?bsn=23829)和[玩家图文](https://home.gamer.com.tw/artwork.php?sn=2211580)交叉检索。版面累计索引到 224 个不同主题。部分请求返回 HTTP 429，尚未逐帖读完正文与全部配图。当前[复核清单](CHARACTER_AUDIT.md#巴哈姆特资料复核)仅统计已有直接依据的资料。
 
-- [游戏截图](character_screens.json)保留画面编号、原图及发帖出处。例见[早期角色图](https://forum.gamer.com.tw/C.php?bsn=23829&snA=14)、[初始三围](https://forum.gamer.com.tw/C.php?bsn=23829&snA=50)、[觉醒截图](https://forum.gamer.com.tw/C.php?bsn=23829&snA=62)、[玩家拼图](https://forum.gamer.com.tw/C.php?bsn=23829&snA=81)及[强兵计划](https://forum.gamer.com.tw/C.php?bsn=23829&snA=204)。[已比对立绘](character_screen_matches.json)包括 No.937 对应模型 1175、No.1824 对应 2337、No.2794 对应 1667、No.3238 对应 3872、No.4016 对应 4710。
-- [圣兽帖子二楼](https://forum.gamer.com.tw/C.php?bsn=23829&snA=229#cf430)的三张图鉴列表提供 [30 个带编号头像](character_icons.json)。其中 15 项另有玩家正文名称。No.2797 的进化画面确认北方神獣・玄武、Cost 31。画面为 Lv99、觉醒 +10，不把显示三围当成未加成满级值。只有头像时仅核对编号与模型，外框属性属于测试兼容推定。
-- [未编号资料](character_unlisted.json)单列抽取、进化、觉醒等画面，保留名称与原图。进化素材和加护条件仍须独立核实。[双六、加护、合战表](POSTERS.md)合并后保留每个出处，探索表另列。
+- [游戏截图](../backend/account/character_sources.json)（screens）保留画面编号、原图及发帖出处。例见[早期角色图](https://forum.gamer.com.tw/C.php?bsn=23829&snA=14)、[初始三围](https://forum.gamer.com.tw/C.php?bsn=23829&snA=50)、[觉醒截图](https://forum.gamer.com.tw/C.php?bsn=23829&snA=62)、[玩家拼图](https://forum.gamer.com.tw/C.php?bsn=23829&snA=81)及[强兵计划](https://forum.gamer.com.tw/C.php?bsn=23829&snA=204)。[已比对立绘](../backend/account/character_sources.json)（screen_matches）包括 No.937 对应模型 1175、No.1824 对应 2337、No.2794 对应 1667、No.3238 对应 3872、No.4016 对应 4710。
+- [圣兽帖子二楼](https://forum.gamer.com.tw/C.php?bsn=23829&snA=229#cf430)的三张图鉴列表提供 [30 个带编号头像](../backend/account/character_sources.json)（icons）。其中 15 项另有玩家正文名称。No.2797 的进化画面确认北方神獣・玄武、Cost 31。画面为 Lv99、觉醒 +10，不把显示三围当成未加成满级值。只有头像时仅核对编号与模型，外框属性属于测试兼容推定。
+- [未编号资料](../backend/account/character_sources.json)（unlisted）单列抽取、进化、觉醒等画面，保留名称与原图。进化素材和加护条件仍须独立核实。[双六、加护、合战表](POSTERS.md)合并后保留每个出处，探索表另列。
 
 在仓库根目录执行下列命令可继续核对。工具从本地缓存和版面正文提取主题、表格字段及图片链接，不自动认图或写入定义库。
 
@@ -38,8 +38,8 @@ python tools/audit_characters.py --incremental
 - [2 月进化武将](https://app.famitsu.com/20130219_131331/) 给出 15 个图鉴号的初始参数及能力。No.530 的「火」按炎处理。
 - [5 月新增武将](https://app.famitsu.com/20130502_160720/) 给出 24 组初始及满级值。属性根据标题色和模型外框推定。805 的配图与模型相符，本次将模板的「高虎」改为「氏家卜全」。814、815 的地獄激报道为 200%，客户端图形表为 300%，保留两者并按客户端图形下发。
 - [晴嵐ネッキー与高坂昌信＋](https://app.famitsu.com/20130220_132067/)、[独眼竜ねこまさむね](https://app.famitsu.com/20130426_158310/) 补足模型 580、373、5011。晴嵐ネッキー的旧编号 536 与模型不同。比对旗帜、姿势、外框和脚下特效后选用 580，保留 536 和带额外光效的 581。373 的星级由后续进化表确认。
-- [BGs（bernardily）的探索表](https://forum.gamer.com.tw/C.php?bsn=23829&snA=221) 提供 90 个不同编号。quest.json 仅归纳配置事实，统一间隔符、空白及部分异体字，按编号去重。5382 采用首表的ウォークプラス。方括号保留原门槛，包括 0，缺失不补。原帖标明署名、非商业使用。
-- [あらまき的第 71 回すごろく记录](https://note.com/4ramak1/n/nafc99a29647f) 提供普通、觉醒及加护搭配。notes.json 记录特定形态的孔数和能力组合。未给出技能槽次序时只列组合。未提及加护不能推断为禁止开孔。
+- [BGs（bernardily）的探索表](https://forum.gamer.com.tw/C.php?bsn=23829&snA=221) 提供 90 个不同编号。character_sources.json#/quest 仅归纳配置事实，统一间隔符、空白及部分异体字，按编号去重。5382 采用首表的ウォークプラス。方括号保留原门槛，包括 0，缺失不补。原帖标明署名、非商业使用。
+- [あらまき的第 71 回すごろく记录](https://note.com/4ramak1/n/nafc99a29647f) 提供普通、觉醒及加护搭配。character_sources.json#/notes 记录特定形态的孔数和能力组合。未给出技能槽次序时只列组合。未提及加护不能推断为禁止开孔。
 
 ## 2013 年 3 月ふなっしー讨伐战
 
@@ -72,7 +72,7 @@ python tools/audit_characters.py --incremental
 
 ## ケモドライブ图鉴与进化宣传图
 
-[ケモドライブ介绍文章](https://kemodrive.com/pazani-introduction)「魅力的なキャラクター達」一节有六张图鉴和两张进化宣传图。[核对表](../frontend/src/characters/kemodrive.json)以客户端模型号为键。图鉴号只读画面左上角的 No.，不从图片文件名、网页附件编号或排列顺序取值。用立绘特征点筛选模型，再核对武器、服饰、姿势和闪光。星级按本张图上的星标读取，属性按描边颜色推定，属于测试兼容配置。
+[ケモドライブ介绍文章](https://kemodrive.com/pazani-introduction)「魅力的なキャラクター達」一节有六张图鉴和两张进化宣传图。[核对表](../backend/account/character_sources.json)（kemodrive）以客户端模型号为键。图鉴号只读画面左上角的 No.，不从图片文件名、网页附件编号或排列顺序取值。用立绘特征点筛选模型，再核对武器、服饰、姿势和闪光。星级按本张图上的星标读取，属性按描边颜色推定，属于测试兼容配置。
 
 | 画面 No. | 模型 | 名称 | 星级 | 推定属性 | 占位模型 → 测试兼容编号 |
 | --- | --- | --- | --- | --- | --- |
@@ -91,7 +91,7 @@ python tools/audit_characters.py --incremental
 
 ## 缺少小头像的武将
 
-[立绘补录表](character_portrait_matches.json)覆盖 128 个曾因小头像缺失而被排除的武将模型。用定义库已有的模型关联查找唯一武将，核对本体、姿势、衣饰、道具、边框和闪光效果。每个模型保留自己的武将主键、图鉴号、进化关系和发现记录。资料尚未确认这些形态的独立图鉴号。用图像推定的名称、属性和参数均属测试兼容，不能视为原服记录。
+[立绘补录表](../backend/account/character_sources.json)（portrait_matches）覆盖 128 个曾因小头像缺失而被排除的武将模型。用定义库已有的模型关联查找唯一武将，核对本体、姿势、衣饰、道具、边框和闪光效果。每个模型保留自己的武将主键、图鉴号、进化关系和发现记录。资料尚未确认这些形态的独立图鉴号。用图像推定的名称、属性和参数均属测试兼容，不能视为原服记录。
 
 - `source` 是经复核的参照模型。83 项核对到同形资料，`mirrored` 标记主体方向，其中 43 项为镜像，40 项同向，部分文字、局部配件方向不同。先核查游戏画面，再查[FC2 正文](FC2.md)，海报仅补充同名同形且无冲突的字段。对有分歧的 Cost 等字段留空。以模型 10006 为例，按参照模型 5004 关联的ふなっしー资料补齐常时技能和首个觉醒技能。原编号 No.732 仍归模型 5004。
 - 其余 45 项只按原画、官方资料或同组线索命名，依据可辨认的描边推定属性。缺少 `mirrored` 时不套用参照模型的参数。全表含 23 条 `provisional` 暂称，例如仅能辨认配饰的墨镜雏鸟和[寿司联动配图](https://gamebiz.jp/news/356248)中的五种寿司。模型 10080 只见灰色「仮」字样，未填属性。未确认的星级仍用模板值 0，未确认的技能槽清空模板技能。
@@ -110,15 +110,15 @@ python tools/restore_fc2.py --portraits-only --apply
 
 从仓库根目录设置 `$env:PYTHONPATH="backend/account;backend;."`，执行 `python backend/account/restore_characters.py` 预览。停服后追加 `--apply` 会备份定义库并在事务内核对、写入和校验。可用 `--runtime` 指定另一套双库目录。重启加载。还原优先于玩家持有状态和手工编辑。已确认的必杀会清除对应的自定义覆盖，未报道的成长数值保留现值。有常时技能资料时整组还原技能槽，未列出的觉醒槽按测试兼容规则置空，避免残留模板技能。不改写模板或玩家库存。图鉴号仅按上文列出的明确映射调整。
 
-配置来源为 [famitsu.json](../frontend/src/characters/famitsu.json)、[kemodrive.json](../frontend/src/characters/kemodrive.json) 和 [quest.json](../frontend/src/characters/quest.json)。技能说明为日文概述。[必杀攻略](https://app.famitsu.com/20130214_128894/) 与客户端图形表用于生成必杀说明。geo 从 1 开始。每种技能的 level 与觉醒 unlock 独立，技能名及等级相同但描述或参数冲突时整批回滚。rates 按目标属性逐项记录，null 表示未知。图鉴号 5918 的氷嵐聖の休息按三色分别保留，6541 的聖魔の休息按两色保留。已知目标逐色优先，缺失倍率才采用下述拟合。
+配置来源为 [character_sources.json#/famitsu](../backend/account/character_sources.json)（famitsu）、[character_sources.json#/kemodrive](../backend/account/character_sources.json)（kemodrive） 和 [character_sources.json#/quest](../backend/account/character_sources.json)（quest）。技能说明为日文概述。[必杀攻略](https://app.famitsu.com/20130214_128894/) 与客户端图形表用于生成必杀说明。geo 从 1 开始。每种技能的 level 与觉醒 unlock 独立，技能名及等级相同但描述或参数冲突时整批回滚。rates 按目标属性逐项记录，null 表示未知。图鉴号 5918 的氷嵐聖の休息按三色分别保留，6541 的聖魔の休息按两色保留。已知目标逐色优先，缺失倍率才采用下述拟合。
 
 客户端 SkillParam 无独立等级字段，每级各自绑定技能和效果记录。按客户端 PuzzleSkillType 枚举及现有字段编码，闇の刀 LV3 作用于魔（1.15），氷の旗印 LV3 针对炎（0.85）。探索步数只录入有依据的 LV1、2、4，各自增加 1、2、4 步，不插值补 LV3。毒、熔岩免疫只录入明确无效的 LV5。以上是从报道效果向客户端字段的换算，未取得原服报文对照。
 
 ### 技能图鉴的类型和出处
 
-[技能类型表](skill_types.json)按完整名称关联客户端 `PuzzleSkillType` 枚举名。[导入工具](../backend/account/skill_research.py)仅拆分末尾的 LV 等级和已核对的异写。图鉴显示从 0 开始的索引，协议值为索引加 1，空栏保留 0。各等级独立保存，常时与觉醒分栏，缺少觉醒门槛也可导入。原图描述的是效果，归入客户端枚举属于测试兼容行为。
+[技能类型表](../backend/account/character_sources.json)（skill_types）按完整名称关联客户端 `PuzzleSkillType` 枚举名。[导入工具](../backend/account/skill_research.py)仅拆分末尾的 LV 等级和已核对的异写。图鉴显示从 0 开始的索引，协议值为索引加 1，空栏保留 0。各等级独立保存，常时与觉醒分栏，缺少觉醒门槛也可导入。原图描述的是效果，归入客户端枚举属于测试兼容行为。
 
-- `posterSkill` 关联[原图说明表](character_poster_skills.json)，`images` 直接链接截图，`screens` 指向[武将截图](character_screens.json)中的图鉴号。技能详情可打开原图。比如[探索奖励海报](https://assets.st-note.com/img/1730623554-qNXMGvtwBHId81nP5ODigoCy.jpg?width=1200)分别列出了「反撃の名人LV2」「多色攻撃・炎氷嵐魔LV2」和「神気回天・嵐LV4」的发动条件或作用对象。
+- `posterSkill` 关联[原图说明表](../backend/account/character_sources.json)（poster_skills），`images` 直接链接截图，`screens` 指向[武将截图](../backend/account/character_sources.json)（screens）中的图鉴号。技能详情可打开原图。比如[探索奖励海报](https://assets.st-note.com/img/1730623554-qNXMGvtwBHId81nP5ODigoCy.jpg?width=1200)分别列出了「反撃の名人LV2」「多色攻撃・炎氷嵐魔LV2」和「神気回天・嵐LV4」的发动条件或作用对象。
 - `fc2` 按等级记录 [FC2 Wiki](https://puzani.wiki.fc2.com/wiki/能力一覧) 的页面名，`-` 表示未分级。缺少对应图片时，`guide`、`famitsu` 和 `post` 分别标记攻略表、报道和玩家记录。No.1728 的两项能力见[同期文字记录](https://hello.2ch.sc/test/read.cgi/iPhone/1393648025/825)，「大将の采配」能解除总大将限制的依据为[玩家记录](https://note.com/4ramak1/n/n97f20452d7d1)。这些文字证据与原图分开展示。
 - 同级说明缺失时只借用同系列的作用方式，跨名称时由 `basedOn` 指定直接参照。例见「小夜時雨の太刀」参照「五月雨の太刀」。`inferredType` 标出效果已有描述、相近客户端分支仍有歧义的条目，包括固定两次普通攻击和以一项能力下降换取另一项提升。[幻惑戦法的公告](https://x.com/RacjinTweet/status/1612634204658929666)未给出效果，LV4、LV5 保留现有测试兼容类型，`unverified` 标为待核，说明留空。
 - 「火の刀」与「火の刀・陣」分别对应属性伤害和按同属性人数强化。「氷消しの達人」与「氷消しの達人・極」分别判断同消门槛和同消数量。神気系列按指定属性的能力值补正归入索引 75。多色旗印只采用资料列出的受击属性。毒和熔岩的减伤与免疫使用同一类枚举，部分减伤的实际执行仍待验证。
@@ -132,7 +132,7 @@ python tools/restore_fc2.py --portraits-only --apply
 - [评测](https://app.famitsu.com/20130213_128457/)中的六张图注与模型 142、149、156、163、171、179 逐一比对。能力示例中旧 No.144 的角盔、背饰和刀姿对应 164。模型 180 的图鉴号按上文截图校正为 160。其余保留现有图鉴编号，144 的立绘不变。仅 164 有确证的 Lv85 满级 HP 3638、攻击 2866、回复 182、Cost 24 和神荒れ。战术能力 LV4 的队长攻击增量按截图修正为 0.25，533、544 共用该定义。升级仅匹配原完整拟合参数和说明。
 - [同期进化表](https://apk.tw/thread-298789-1-1.html)列出六星至七星的名称和星级，模型按造型、属性和排列比对。高坂昌信＋的 373、557 分别补四星、五星。两条旧命名记录仅在同模型同名且仍无星级时补星，不复制普通版数值。
 - [早期玩家的进化记录](https://apk.tw/thread-123515-9-1.html)、[编队 Cost](https://apk.tw/thread-123515-4-1.html)、[武田进化记录](https://apk.tw/thread-123515-10-1.html)用于推定幼名、四至五星和部分 Cost。[必杀攻略](https://app.famitsu.com/20130214_128894/)列举的是使用武将，跨形态共用属测试兼容推定。[编队图](https://app.famitsu.com/20130219_131331/)确认 180 的 Cost 22，显示的当前等级未用作上限。
-- 另核对 24 对闪光版，仅按 character_variants.json 补名。445 的主体有缩放，原坐标覆盖率 92.394%，已按盔甲、剑、鬼火及姿势单独复核。其他 23 对覆盖率均超过 99%。按原顺序先运行 restore_characters，再运行 tools/complete_characters.py。网页只保留链接。
+- 另核对 24 对闪光版，仅按 character_sources.json#/variants 补名。445 的主体有缩放，原坐标覆盖率 92.394%，已按盔甲、剑、鬼火及姿势单独复核。其他 23 对覆盖率均超过 99%。按原顺序先运行 restore_characters，再运行 tools/complete_characters.py。网页只保留链接。
 
 ## 临时倍率拟合
 
