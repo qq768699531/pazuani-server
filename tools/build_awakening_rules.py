@@ -22,7 +22,7 @@ def stages(labels):
 
 def build():
     books, models = {}, {}
-    for model, row in research_data.panels.items():
+    for model, row in {**research_data.panels, **research_data.supplement["images"]}.items():
         if levels := stages(row.get("skills", [])):
             models[model] = levels
     screens = research_data.screens

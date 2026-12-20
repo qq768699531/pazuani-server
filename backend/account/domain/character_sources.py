@@ -111,6 +111,8 @@ class CharacterSources:
         for post, group in self.artwork.items():
             for name, model in group.items():
                 yield "立绘候选", None, model, {"name": name}, [DESIGN + post]
+        for model, row in extra["images"].items():
+            yield "活动原图与截图", None, int(model), row, [row["source"]]
         for model, row in extra["models"].items():
             if model not in panels:
                 yield "补录", None, int(model), row, [DESIGN + row["post"]]

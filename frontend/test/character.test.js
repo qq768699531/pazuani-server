@@ -430,7 +430,7 @@ it("shows poster descriptions and distinguishes inferred levels and disputed boo
   expect(panel.text()).toContain("满级 HP 2061 · 攻击 2135 · 回复 253");
   expect(panel.text()).toContain("觉醒能力 · 二五式・聖連激の達人 LV1");
   expect(panel.text()).toContain("5連激で最大");
-  await panel.setProps({ model: 3957 });
+  await panel.setProps({ model: 3956 });
   expect(panel.text()).toContain("だるまのドロップ率を高める（極）");
   expect(panel.find('a[href$="d2c6321a79b5b132caf11e7f3531a156.PNG"]').exists()).toBe(true);
   await panel.setProps({ model: 5175 });
@@ -448,8 +448,9 @@ it("keeps pre-evolution abilities separate from evolved stats and shares the spe
   expect(panel.text()).toContain("觉醒能力 · 嵐の召喚");
   expect(panel.text()).not.toContain("1923");
   expect(panel.text()).toContain("必杀 · 極楽激");
-  await panel.setProps({ model: 4794 });
   expect(panel.text()).toContain("能力 · 神気血気・嵐 LV2");
+  await panel.setProps({ model: 4794 });
+  expect(panel.text()).not.toContain("神気血気・嵐");
   expect(panel.text()).toContain("满级 HP 1923 · 攻击 2133 · 回复 1043");
   expect(panel.text()).toContain("必杀 · 極楽激");
   expect(panel.text()).not.toContain("嵐の召喚");

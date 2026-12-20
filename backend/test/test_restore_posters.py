@@ -20,7 +20,7 @@ class PosterTests(unittest.TestCase):
         pages = research_data.poster_pages
         self.assertEqual({int(k) for k in urls}, {p for indices in pages.values() for p in indices})
         labels = {s.split(" [+")[0].replace(" LV", "LV") for row in rows.values()
-                  for s in [*row.get("skills", []), row.get("otherAbility")] if s}
+                  for s in [*row.get("skills", []), row.get("otherAbility"), row.get("abilityTitle"), row.get("alternateSkill")] if s}
         self.assertEqual(set(texts), labels)
         for name, text in texts.items():
             self.assertTrue(text["description"].strip(), name)

@@ -8,6 +8,7 @@ import unittest
 import character_definitions
 import character_evolution
 from database import definitions
+from character_sources import research_data
 import moffani
 from tools import restore_fc2, restore_moffani
 
@@ -149,10 +150,38 @@ class MoffaniTests(unittest.TestCase):
             expected = 3 if model == 3976 else "炎氷嵐聖魔".index(rows[model]["attribute"])
             self.assertEqual(new["param"]["em_attribute"], expected)
         with closing(sqlite3.connect(self.path)) as db:
-            self.assertEqual(costs, dict(db.execute("SELECT id,cost FROM character_parameters")))
+            for key, model, cost in db.execute("SELECT id,model_id,cost FROM character_parameters"):
+                row = research_data.supplement["images"].get(str(model), research_data.panels.get(str(model), {}))
+                matched = row.get("stars", 0) in (0, current[key]["star_id"])
+                expected = row.get("cost", costs[key]) if matched and not row.get("estimatedCost") else costs[key]
+                self.assertEqual(cost, expected, model)
         self.assertEqual(seen, rows.keys())
         self.assertEqual(current[3976]["param"]["em_attribute"], 3)
         self.assertEqual(current[5289]["star_level"], 4)
+        self.assertEqual(restore_moffani.restore(self.path), [])
+
+    def test_images_fill_each_slot_and_preserve_other_reports(self):
+        restore_fc2.restore(self.path, commit=True)
+        with closing(sqlite3.connect(self.path)) as db, db:
+            db.execute("UPDATE characters SET name='ホロケウカムイ',star_id=5 WHERE model_id=5174")
+            db.execute("UPDATE character_parameters SET em_name='ホロケウカムイ',star_id=5 WHERE model_id=5174")
+        restore_moffani.restore(self.path, commit=True)
+        models = {item["model_id"]: item["param"] for item in character_definitions.load(self.path).values()}
+        def labels(model):
+            return [models[model][field]["em_cnatname"] for field in character_definitions.SKILLS]
+
+        self.assertEqual(labels(498), ["", "斥候の達人LV1", "", ""])
+        self.assertEqual(labels(2012)[0], "円陣の理力・炎LV1")
+        self.assertEqual(labels(5031)[0], "笑顔と癒し")
+        self.assertEqual(labels(5052)[0], "くまくま白くま")
+        self.assertEqual(labels(2014), ["円陣の理力・炎LV3", "炎の円陣LV3", "反撃の達人LV2", "反撃の達人LV3"])
+        self.assertEqual(labels(569)[2], "魔＋の出会いLV3")
+        self.assertEqual(labels(7923)[1:], [f"連激の達人・八周年LV{i}" for i in (2, 3, 4)])
+        self.assertEqual([models[7923][f"awake_skill_{i}"] for i in (1, 2, 3)], [5, 15, 35])
+        self.assertEqual([models[i]["cost"] for i in (1051, 1996, 9811)], [19, 21, 25])
+        self.assertEqual(models[9811]["em_maxlv"], 100)
+        self.assertEqual(models[5174]["em_maxlv"], research_data.panels["5174"]["maxLevel"])
+        self.assertEqual(labels(8716)[:2], ["銅たぬき除け鉄鍋LV1", "銀たぬき除け鉄鍋LV1"])
         self.assertEqual(restore_moffani.restore(self.path), [])
 
     def test_shiny_skill_slots_preserve_reports_and_fill_only_gaps(self):

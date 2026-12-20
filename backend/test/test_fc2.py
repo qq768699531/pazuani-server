@@ -261,7 +261,7 @@ class Fc2Tests(unittest.TestCase):
                     self.assertEqual(param[f"awake_skill_{i}"], int(threshold[:-1]))
                 ordinary += int(i == 0)
                 total += bool(i)
-        self.assertEqual((ordinary, total, unbound), (886, 841, 11))
+        self.assertEqual((ordinary, total, unbound), (885, 842, 10))
 
     def test_multiple_color_flags_do_not_use_the_first_color_as_a_single_flag(self):
         for name, targets in (("嵐聖魔の旗印LV9", "嵐・聖・魔"), ("炎・嵐・魔の旗印LV1", "炎・嵐・魔")):

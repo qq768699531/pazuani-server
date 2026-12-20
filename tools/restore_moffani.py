@@ -11,6 +11,8 @@ from database import definitions
 import moffani
 import restore_characters
 import skill_research
+from character_sources import research_data
+from tools.restore_fc2 import install_skills, slots
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -60,6 +62,65 @@ def fill_shiny_skills(db, pairs, templates):
     db.executemany("UPDATE character_parameters SET skill_1=?,skill_2=?,skill_3=?,skill_4=? "
                    "WHERE model_id=?", changes)
     return {model for *_, model in changes}
+
+
+def fill_image_fields(db, templates):
+    """Complete independently evidenced slots after names and forms have settled."""
+    images = research_data.supplement["images"]
+    pending = {}
+    seen = set()
+    for key, model, number, name, star, cost, level, *actual in db.execute("""
+            SELECT c.id,c.model_id,c.collection_no,c.name,c.star_id,p.cost,p.em_maxlv,
+                   p.skill_1,p.skill_2,p.skill_3,p.skill_4
+            FROM characters c JOIN character_parameters p USING(id)
+            WHERE c.model_id=p.model_id AND c.collection_no=p.book_no
+              AND c.name=p.em_name AND c.star_id=p.star_id"""):
+        image = images.get(str(model))
+        panel = research_data.panels.get(str(model))
+        if panel and panel["stars"] not in (0, star):
+            panel = None
+        guide = research_data.guides.get(str(number))
+        if guide and (guide.get("conflict") or (guide["name"], guide["stars"]) != (name, star)):
+            guide = None
+        if not (image or panel or guide):
+            continue
+        if model in seen:
+            raise ValueError(f"duplicate image model {model}")
+        seen.add(model)
+        labels = [None] * 4
+        values = {}
+        for row in (guide, panel, image):
+            if not row:
+                continue
+            if row.get("noAbility"):
+                labels = [""] * 4
+            elif row.get("skills") and row["skills"][0] == "" and row is image:
+                labels[0] = ""  # Explicit なし, not an unreported slot.
+            for i, label in slots(row):
+                labels[i] = label.replace(" LV", "LV")
+            for field, column, old in (("cost", "cost", cost), ("maxLevel", "em_maxlv", level)):
+                if field in row and old == 100 and not (field == "cost" and row.get("estimatedCost")):
+                    value = row[field]
+                    if type(value) is not int or value <= 0:
+                        raise ValueError(f"invalid {field} for model {model}")
+                    if old != value:
+                        values[column] = value
+        if values or any(label is not None for label in labels):
+            pending[key] = values, labels, actual
+
+    if not pending:
+        return set()
+    ids = install_skills(db, ({"skills": labels} for _, labels, _ in pending.values()), add_only=True)
+    changed = set()
+    for key, (values, labels, actual) in pending.items():
+        for i, (old, label) in enumerate(zip(actual, labels), 1):
+            if label is not None and old != ids[label] and (old in templates or old == ids[""]):
+                values[f"skill_{i}"] = ids[label]
+        if values:
+            fields = ",".join(f"{column}=?" for column in values)
+            db.execute(f"UPDATE character_parameters SET {fields} WHERE id=?", (*values.values(), key))
+            changed.add(key)
+    return changed
 
 
 def restore(path, *, commit=False):
@@ -140,6 +201,7 @@ def restore(path, *, commit=False):
         db.executemany("UPDATE characters SET name=?,star_id=? WHERE id=?",
                        ((name, star, key) for name, star, _, key in changes))
         db.executemany("UPDATE character_parameters SET em_name=?,star_id=?,em_attribute=? WHERE id=?", changes)
+        image_changes = fill_image_fields(db, templates)
         skill_changes = fill_shiny_skills(db, pairs, templates)
         records, indexes = definitions.read_connection(db)
         character_definitions.parse(*records, indexes=indexes)
@@ -147,7 +209,7 @@ def restore(path, *, commit=False):
             db.commit()
         else:
             db.rollback()
-        return sorted({key for *_, key in changes} | {current[m][0] for m in skill_changes})
+        return sorted(image_changes | {key for *_, key in changes} | {current[m][0] for m in skill_changes})
 
 
 if __name__ == "__main__":

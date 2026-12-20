@@ -65,11 +65,16 @@ const cards = computed(() => {
       detail: match.points ? `兑换需 ${match.points} 探索点。配图对应模型 ${match.model}。` : "配图对应候选模型 " + match.model,
       caution: match.model !== model ? "与当前模型不同，立绘待核。" : "" });
   }
+  const image = supplement.images[model];
+  if (image) {
+    result.push({ title: "活动原图与截图", url: image.source, basis: "模型 " + model, row: image,
+      detail: "仅按同形态画面补录，不据此分配图鉴号。" });
+  }
   const extra = supplement.models[model];
   const row = panels[model];
   if (row) {
     const layout = {
-      split: row.screenNo ? "进化后形态，名称和满级三围按详情截图 No." + row.screenNo + " 核对。" : row.statsFrom ? "右侧进化后形态，满级数值按版面归属推定。" : "左侧进化前形态，下方列出常时与觉醒能力。",
+      split: row.screenNo ? "进化后形态，名称和满级三围按详情截图 No." + row.screenNo + " 核对。" : row.statsFrom ? "右侧进化后形态，满级数值按版面归属推定。" : "进化前形态，按星标、技能名和下方能力说明核对。",
       shadow: "进化预告，仅按标有星级的形态读取数值。",
       stages: "分阶段展示，按每段星标和角色名读取。",
       card: "独立奖励卡，按本角色的数值栏读取。",
@@ -153,6 +158,7 @@ const cards = computed(() => {
       <div v-if="card.row.special">必杀 · {{ card.row.special }}<span v-if="card.row.power"> · 威力 {{ card.row.power }}%</span></div>
       <template v-if="card.row.layout">
         <div v-if="card.row.nameOptions">名称记录 · {{ card.row.nameOptions.join(" / ") }}</div>
+        <div v-if="card.row.skillGuide">觉醒资料另见<a href="https://forum.gamer.com.tw/C.php?bsn=23829&snA=223" target="_blank" rel="noopener noreferrer">加护表 No.{{ card.row.skillGuide }}</a>，仅核对技能，不据此改号。</div>
         <div v-if="card.row.noAbility">能力 · 无</div>
         <div v-for="(skill, i) in card.abilities" :key="i" class="my-1">
           <div>{{ skill.type }} · {{ skill.label }}</div>
@@ -162,7 +168,7 @@ const cards = computed(() => {
             {{ skill.inferred ? "参照 " + skill.basedOn : "说明出处" }} ↗
           </a>
         </div>
-        <div v-if="card.row.alternateSkill" class="text-warning-emphasis">截图另列 {{ card.row.alternateSkill }}，与海报不同，待核。</div>
+        <div v-if="card.row.alternateSkill" class="text-warning-emphasis">海报另列 {{ card.row.alternateSkill }}，常时按详情截图。</div>
         <div v-if="card.row.appearanceAt">觉醒 +{{ card.row.appearanceAt }} 时{{ card.row.appearanceEffect ?? "改变外观" }}，技能解锁条件另计。</div>
         <div v-if="card.row.questPoints">探索点奖励 · {{ card.row.questPoints }} 点</div>
         <div v-if="card.row.alternatePoster != null" class="text-warning-emphasis">
@@ -175,7 +181,10 @@ const cards = computed(() => {
         <a v-if="card.row.officialPost" :href="'https://x.com/RacjinTweet/status/' + card.row.officialPost" target="_blank" rel="noopener noreferrer">官方角色介绍 ↗</a>
         <a v-if="card.row.skillPoster != null" :href="posterUrls[card.row.skillPoster]" target="_blank" rel="noopener noreferrer">能力出处 ↗</a>
       </template>
-      <div v-else-if="card.row.skills">{{ card.row.skills.filter(Boolean).join(" / ") }}</div>
+      <template v-else-if="card.row.skills">
+        <div v-for="(skill, i) in card.row.skills" :key="i">{{ i ? "觉醒 " + i : "常时" }} · {{ skill || "无" }}</div>
+      </template>
+      <div v-if="!card.row.detailImage && card.row.maxLevel">等级上限 {{ card.row.maxLevel }}</div>
       <div v-if="typeof card.row.skill === 'string'">{{ card.row.skill }}</div>
       <div v-if="card.row.slots">加护 {{ card.row.slots }} 孔</div>
       <div class="text-body-secondary mt-1">{{ card.detail }}</div>
