@@ -3,6 +3,7 @@ import json
 import sqlite3
 
 import database.friends
+import account_deletion
 import mobage_account
 import mobage_bank
 import mobage_extras
@@ -70,7 +71,10 @@ def dispatch(db, data):
             raise LookupError("login failed")
         if action in LOGIN or action == "LoginProxyLoginComplete":
             default = numeric_rules.load_home_menu(db)["initial_display_name"]
-            profile = mobage_account.login(db, device, default, data.get("user_id"))
+            if "user_id" in data:
+                raise ValueError("SDK login cannot select another account")
+            account_deletion.expire_device(db, device)
+            profile = mobage_account.login(db, device, default)
             return {**callback("addLoginListenerComp", profile["user_id"]), **profile}
         if action in LOGOUT:
             error = "LogoutCancel"
@@ -94,8 +98,7 @@ def dispatch(db, data):
             return None
         profile = mobage_account.profile(db, device, session)
         if action == "AuthorizeToken":
-            # The test game protocol expects an empty verifier. Never exchange a real token.
-            return callback("AuthorizeTokenSuccess")
+            return callback("AuthorizeTokenSuccess", account_deletion.verifier(session))
         if action in SINGLE or action in MULTIPLE:
             return users(db, action, profile, argument)
         if action == "CreateTransaction":

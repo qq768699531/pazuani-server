@@ -1457,4 +1457,4 @@ class SimulationTests(SignedRequestCase):
         self.assertEqual(wallet.balance(self.db, "1"), before)
         self.assertTrue(database.player.save_exists(self.db, "1"))
         self.post("request_quest_event_start", em_quest_id=99, expected=2502)
-        self.post("request_user_account_delete", expected=400)
+        self.post("request_user_account_delete", http=400)

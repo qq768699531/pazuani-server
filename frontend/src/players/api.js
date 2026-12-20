@@ -4,6 +4,7 @@ export const api = {
   gachaConfig: "/admin/api/gacha-config",
   mailEdit: "/admin/api/mail-edit",
   player: "/admin/api/player",
+  withdrawDeletion: "/admin/api/player-withdraw-deletion",
   playerFormation: "/admin/api/player-formation",
   playerInstance: "/admin/api/player-instance",
   playerInstances: "/admin/api/player-instances",

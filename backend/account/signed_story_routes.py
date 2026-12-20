@@ -18,7 +18,7 @@ import story_gifts
 import story_progress
 import tutorial_catalog
 import service
-from signed_result import RESPONDED, UNHANDLED
+from signed_result import business_error, RESPONDED, UNHANDLED
 
 
 def _battle_composition(db, user, helper_id, catalog):
@@ -152,10 +152,7 @@ def dispatch(self, payload):
             return raids.handle(self.server.db, payload["user_id"], action, payload, None)
         except (LookupError, recovery.RecoveryConflict, OverflowError) as error:
             code = error.code if isinstance(error, raids.RaidError) else 400
-            logging.info("Signed business error action=%s response_id=%d", action, code)
-            self.original_response(service.response(self.server.original_config, {}, response_id=code,
-                                                    description="Raid unavailable"))
-            return RESPONDED
+            return business_error(self, code, "raid_unavailable", "Raid unavailable")
     elif self.path == service.USE_BP_PATH:
         user_id = service.parse_user_id(payload)
         try:
@@ -263,7 +260,6 @@ def dispatch(self, payload):
         data = None
     elif self.path in (service.TUTORIAL_PROGRESS_PATH,
                        service.UPDATE_DISPLAY_NAME_PATH,
-                       service.ACCOUNT_DELETE_CHECK_PATH,
                        service.TITLE_PARAM_PATH):
         if not all(isinstance(payload.get(name), str)
                    for name in ("session_id", "user_id", "device_id")):
@@ -271,8 +267,6 @@ def dispatch(self, payload):
         if self.path == service.TUTORIAL_PROGRESS_PATH:
             progress = database.player.tutorial_progress(self.server.db, payload["user_id"])
             data = {"progress": progress, "new_tutorial": False}
-        elif self.path == service.ACCOUNT_DELETE_CHECK_PATH:
-            data = {"isAccountDelete": False}
         elif self.path == service.TITLE_PARAM_PATH:
             if not isinstance(payload.get("vc"), str):
                 raise ValueError("vc must be a string")

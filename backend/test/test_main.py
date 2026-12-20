@@ -517,7 +517,7 @@ class MainServerTests(unittest.TestCase):
                 for _ in range(2):
                     for path in (service.TOKEN_CREDENTIAL_PATH, service.SAVE_CHECK_PATH,
                                  service.TITLE_PARAM_PATH):
-                        login = self.signed_request(server, path, {**home_payload, "verifier": "test"})
+                        login = self.signed_request(server, path, {**home_payload, "verifier": ""})
                         login.respond.assert_not_called()
                 with database.commander.commander_transaction(server.db) as transaction:
                     self.assertIsNone(transaction.home_settings("000")[0])

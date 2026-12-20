@@ -244,7 +244,7 @@
 | POST | `request_use_bp_quest.php` | 玩法模拟 | `QuestUseBattlePointResponse` | `helper_id, help_chara_id, help_chara_awake` |
 | POST | `request_use_bp_sugoroku.php` | 玩法模拟 | — | — |
 | POST | `request_use_item.php` | 玩法扩展 | — | `item_id, num` |
-| POST | `request_user_account_delete.php` | 未开放 | — | `is_delete_cancel` |
+| POST | `request_user_account_delete.php` | 申请或撤销删号 | — | `is_delete_cancel` |
 | POST | `request_user_account_delete_check.php` | 原有路由 | `UserAccountDeleteCheckResponse` | — |
 | POST | `request_user_item.php` | 原有路由 | — | — |
 | POST | `request_user_stock_chara_setting_get.php` | 原有路由 | `UserStockCharaSettingGetResponse` | `em_id, serial_no` |

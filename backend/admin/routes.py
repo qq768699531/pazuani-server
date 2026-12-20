@@ -19,6 +19,7 @@ from database import admin_tutorial as tutorial_database
 import database.gacha
 import gacha
 import service
+import account_deletion
 from server_address import PRIVATE_NETWORKS as _PRIVATE, lan_address
 
 
@@ -261,7 +262,10 @@ class AdminHandler:
                 query = parse_qs(parsed.query, keep_blank_values=True, strict_parsing=True)
                 if set(query) != {"id"} or len(query["id"]) != 1:
                     raise ValueError("invalid query")
-                self.respond(200, admin_database.player_detail(self.server.db, query["id"][0]))
+                result = admin_database.player_detail(self.server.db, query["id"][0])
+                with database.core.connect(self.server.db) as db:
+                    result["deletion_deadline"] = account_deletion.deadline(db, result["user_id"])
+                self.respond(200, result)
                 return
             if parsed.path == "/admin/api/player-state":
                 query = parse_qs(parsed.query, keep_blank_values=True, strict_parsing=True)
@@ -372,7 +376,7 @@ class AdminHandler:
             self.respond(403, {"error": "administration origin or host not allowed"})
             return
         try:
-            if self.path not in {"/admin/api/characters", "/admin/api/player",
+            if self.path not in {"/admin/api/characters", "/admin/api/player", "/admin/api/player-withdraw-deletion",
                                  "/admin/api/items", "/admin/api/stories",
                                  *_ABILITY_ROUTES, "/admin/api/player-section",
                                  "/admin/api/mail-edit", "/admin/api/gacha-config", "/admin/api/gacha-pools",
@@ -430,6 +434,9 @@ class AdminHandler:
                         self.server.db, payload["id"], payload["changes"], payload["expected"])
                     atlas.publish(self.server, catalog)
                     result["costume_model_id"] = self.server.character_catalog[payload["id"]].get("costume_model_id")
+            elif self.path == "/admin/api/player-withdraw-deletion" and set(payload) == {"user_id", "expected"}:
+                account_deletion.withdraw(self.server.db, payload["user_id"], payload["expected"])
+                result = {"updated": 1}
             elif self.path == "/admin/api/player" and set(payload) == {"user_id", "changes"}:
                 admin_database.update_player(self.server.db, payload["user_id"], payload["changes"])
                 result = {"updated": 1}

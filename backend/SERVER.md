@@ -27,6 +27,8 @@ cd ..
 
 ### 首领召唤
 
+签名业务错误会记录 WARNING、路径、response_id 和原因。HTTP 200 仅代表传输成功。玩家管理页可在 7 天内撤销删号申请。MySQL 启动时若只缺 account_deletions，服务会创建该空表，需有建表权限。后台撤销沿用后台的受信任网络限制。
+
 新建库随主结构创建 boss_offer。已有 MySQL 主库在更新服务前，从仓库根目录设置 `$env:PYTHONPATH="backend/account;backend;."`，运行 `python tools/rds.py add-boss-offer`。该命令核对主库和表结构，仅新增空配置表，不写入价格或玩家数据。
 
 在后台「指定首领卡池」保存武将和权重，填写单抽价格与 stock，再启用。两个字段均须明确填写非负整数。关闭、缺少配置或目标不可用时，签名错误的 description 和服务端日志给出原因。名单、价格和开放时间在发放前再次检查。价格为零用直接抽取，正价用现有订单，未接入外部支付。不会扣除友情点。
@@ -70,7 +72,7 @@ MobageSDK 项目约定仅适用于隔离的测试服。创建订单会直接向�
 在仓库根目录运行 `python tools/mobage/build.py D:/Code/pazuani-mobage-test-20261219/src runtime/mobage-unsigned.apk`。输入限定为该版已解包测试工程，构建只修改临时副本。需要 JDK、Android SDK 36、Build Tools 36.0.0 和 apktool 2.11.1，可用 `--sdk` 和 `--apktool` 指定位置。输出路径必须不存在。使用测试签名安装到隔离设备，沿用上文端口转发。未更换包名，不要覆盖其他安装。
 
 - Android 端按安装生成随机设备标识，串行向 `http://127.0.0.1:53164/~app03/MobageSDK` 发送 JSON POST，字段为 `action`、`argument`、`device_id` 和 `session_id`。接口复用回环访问限制，拒绝 Origin，不需要游戏协议密钥。原版游戏请求仍需要配置密钥。
-- `CheckLoginStatus` 和 `LoginDialog` 首次登录按项目规则由用户库 mobage_accounts.user_id 自增主键发号，在同一事务中绑定设备。空库从 1 开始，数字存档和手工指定的账号占用对应编号。重启或删除记录后，已提交的自增号不会再自动分配。达到上限后停止自动发号。ID 限定为 1 至 2147483647 的十进制字符串（无前导零），手工指定时同样适用。v63000 的 GamePuzzle.Update 在构造士气请求前对 NetworkManager.m_UserID 调用 Int32.Parse（0x524804、0x5250FC），超出范围会导致开战后无法转珠。后续登录沿用并刷新会话。清除应用数据会更换设备标识。手工测试可在首次登录传入指定 `user_id`。登出使 SDK 会话失效，游戏 signed 请求独立。测试身份不具备真实认证能力。
+- `CheckLoginStatus` 和 `LoginDialog` 首次登录按项目规则由用户库 mobage_accounts.user_id 自增主键发号，在同一事务中绑定设备。空库从 1 开始，数字存档和手工指定的账号占用对应编号。重启或删除记录后，已提交的自增号不会再自动分配。达到上限后停止自动发号。ID 限定为 1 至 2147483647 的十进制字符串（无前导零），手工指定时同样适用。v63000 的 GamePuzzle.Update 在构造士气请求前对 NetworkManager.m_UserID 调用 Int32.Parse（0x524804、0x5250FC），超出范围会导致开战后无法转珠。后续登录沿用并刷新会话。清除应用数据会更换设备标识。指定 `user_id` 仅可用于直接调用服务端函数准备隔离测试，HTTP 登录不接受指定账号。登出使 SDK 会话和删号权限同时失效。测试身份不具备真实认证能力。
 - 返回的 `callback` 和字符串 `message` 交给 Unity。账号名称、好友、订单来自用户库。余额固定 100000，独立于游戏钱包。仅游戏下单接口签发测试订单。未发货的抽卡和换装订单可取消，已发货订单不可退款。重新下单需使用新幂等键。
 - 界面关闭、排行榜、文本、广告及推送等按项目规则返回空数据、关闭或错误回调，部分注册操作无回调。不展示第三方界面，不投递消息，不同步外部数据。
 

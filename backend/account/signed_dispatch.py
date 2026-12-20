@@ -6,11 +6,12 @@ import signed_player_routes
 import signed_session_routes
 import signed_story_routes
 import simulated_routes
-from signed_result import RESPONDED, UNHANDLED
+from signed_result import UNHANDLED, business_error
 
-# 仅开放已核对的登录、存档读取和明确配置的首领线路。新路由默认关闭。
+# 仅开放已核对的登录、账号管理、存档读取和明确配置的首领线路。新路由默认关闭。
 OPEN_ACTIONS = frozenset("""
 request_token_credential request_root_flag_update request_exec_asset_update request_finish_asset_update
+request_update_mobaname request_user_account_delete_check request_user_account_delete
 request_title_param request_savedata_check request_tutorial_progress request_mypage request_home_param
 request_option_get request_remote_get request_mail_num request_mail_list request_user_item
 request_item_param request_evo_item_stock request_num_stock_chara request_stock
@@ -23,10 +24,7 @@ OPEN_PATHS = frozenset(f"/~app03/v63000/{action}.php" for action in OPEN_ACTIONS
 
 def dispatch(handler, payload):
     if handler.path not in OPEN_PATHS:
-        handler.error_reason = "feature_disabled"
-        handler.original_response(service.response(handler.server.original_config, {},
-                                                  response_id=400, description="Feature disabled"))
-        return RESPONDED
+        return business_error(handler, 400, "feature_disabled", "Feature disabled")
     if handler.path in simulated_routes.PATHS:
         return simulated_routes.dispatch(handler, payload)
     for route in (signed_session_routes, signed_character_routes, signed_player_routes, signed_story_routes):

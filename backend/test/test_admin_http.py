@@ -777,6 +777,20 @@ class AdminHttpTests(unittest.TestCase):
             self.assertEqual(server.return_value.admin_lan_host, "192.168.1.2")
             server.return_value.serve_forever.assert_called_once()
 
+    def test_withdraw_deletion_checks_displayed_deadline(self):
+        with database.core.connect(self.server.db) as db, db:
+            db.execute("INSERT INTO account_deletions VALUES (?, ?)", ("player-1", 4102444800000))
+        def read():
+            return json.loads(self.request("GET", "/admin/api/player?id=player-1")[1])["deletion_deadline"]
+        def withdraw(expected):
+            return self.request("POST", "/admin/api/player-withdraw-deletion",
+                                json.dumps(dict(user_id="player-1", expected=expected)).encode(),
+                                origin="http://192.168.1.2:53184")[0]
+        self.assertEqual(withdraw(read() - 1), 400)
+        self.assertEqual(withdraw(read()), 200)
+        self.assertIsNone(read())
+        self.assertTrue(database.player.save_exists(self.server.db, "player-1"))
+
     def test_player_wallet_items_mail_and_rollback(self):
         origin = "http://192.168.1.2:53184"
         def post(path, payload):

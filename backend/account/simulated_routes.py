@@ -1,7 +1,6 @@
 """Signed v63000 local simulations. Unknown URLs never enter this dispatcher."""
 
 import database.player
-import logging
 import database.activities
 import battles
 import event_battles
@@ -15,7 +14,7 @@ import recovery
 import service
 import stock_actions
 import training
-from signed_result import RESPONDED, draw_material_error
+from signed_result import business_error, RESPONDED, draw_material_error
 from simulated_catalog import EXTRA, FRIENDS, INACTIVE, INVENTORY, PATHS, VIEWS
 
 
@@ -25,11 +24,7 @@ def _unavailable(handler, action, reason=None, description="Unavailable"):
              "tough_enemy": 2500, "sugoroku": 2501, "quest": 2502, "use_item": 2002}
     name = action.removeprefix("request_").removeprefix("use_bp_")
     code = reason or next((value for key, value in codes.items() if name.startswith(key)), 400)
-    handler.error_reason = f"business_{action}_{code}"
-    logging.info("Signed business error action=%s response_id=%d reason=%s", action, code, description)
-    handler.original_response(service.response(handler.server.original_config, {},
-                                              response_id=code, description=description))
-    return RESPONDED
+    return business_error(handler, code, f"business_{action}_{code}", description)
 
 
 def dispatch(handler, payload):

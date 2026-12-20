@@ -54,6 +54,7 @@ def main(runtime=None, port=SERVER_PORT, character_catalog_path=None, recovery_r
     if (runtime / "private" / "mysql.enabled").exists():
         from database.mysql_store import Pool
         mysql = Pool.from_runtime(runtime)
+        mysql.ensure_account_deletions()
         mysql.verify()
     db = DatabasePaths(users, definitions, mysql)
     if any(same_database(path, definition_database.DEFAULT_PATH)

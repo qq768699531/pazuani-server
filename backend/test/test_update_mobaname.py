@@ -8,6 +8,10 @@ from email.message import Message
 from urllib.parse import urlencode
 from unittest import mock
 
+import account_deletion
+import home_state
+import mobage_account
+import mobage_sdk
 import account_handler
 import account_server
 import database
@@ -87,6 +91,7 @@ class UpdateMobanameTests(unittest.TestCase):
         signature, header, body = decoded.split("\n", 2)
         self.assertEqual(signature, wire_protocol.sign(header + "\n" + body, self.signature))
         self.assertEqual(json.loads(header)["statusCode"], 200)
+        self.assertEqual(json.loads(header)["id"], 0)
         return body
 
     def error_body(self, handler, status):
@@ -95,6 +100,110 @@ class UpdateMobanameTests(unittest.TestCase):
 
     def update_payload(self, user_id):
         return {"user_id": user_id, "session_id": "session", "device_id": "device"}
+
+    def test_published_startup_to_title(self):
+        payload = self.update_payload("42")
+        def post(path, **fields):
+            return self.success_body(self.signed_request(self.server, path, {**payload, **fields}))
+        self.assertEqual(json.loads(post(service.TUTORIAL_PROGRESS_PATH))["progress"], 0)
+        self.assertEqual(post(service.UPDATE_DISPLAY_NAME_PATH), "")
+        self.assertEqual(json.loads(post(service.ACCOUNT_DELETE_CHECK_PATH)), {"isAccountDelete": False})
+        self.assertEqual(json.loads(post(service.TITLE_PARAM_PATH, vc="63000"))["br"], service.TITLE_FIRST_PLAY)
+        self.assertFalse(database.player.save_exists(self.paths, "42"))
+        with self.assertLogs(level="WARNING") as logs:
+            denied = self.signed_request(self.server, service.SAVE_CREATE_PATH, payload)
+        denied.send_response.assert_called_once_with(200)
+        self.assertIn(service.SAVE_CREATE_PATH + " response_id=400 reason=feature_disabled", logs.output[0])
+        self.assertNotIn("session", logs.output[0])
+
+    def test_published_existing_player_and_expiry_sweep(self):
+        user = "42"
+        database.player.create_save(self.paths, user, 1)
+        settings = numeric_rules.load_home_menu(self.paths)["initial_settings"]
+        home_state.save_settings(self.paths, user, "Player", settings)
+        self.assertTrue(database.player.mark_tutorial_complete(self.paths, user))
+        profile = mobage_account.login(self.paths, "phone", "Player", user)
+        payload = self.update_payload(user)
+        def post(path, **fields):
+            return self.signed_request(self.server, path, {**payload, **fields})
+        self.assertEqual(self.success_body(post(service.UPDATE_DISPLAY_NAME_PATH)), "")
+        title = json.loads(self.success_body(post(service.TITLE_PARAM_PATH, vc="63000")))
+        self.assertEqual(title["br"], service.TITLE_OPEN_HOME)
+        token = post(service.TOKEN_CREDENTIAL_PATH, verifier=account_deletion.verifier(profile["session_id"]))
+        payload.update(json.loads(self.success_body(token)))
+        self.assertEqual(self.success_body(post(service.ACCOUNT_DELETE_PATH, is_delete_cancel=False)), "")
+        mobage_account.logout(self.paths, "phone", profile["session_id"])
+        with self.assertLogs(level="WARNING"):
+            stale = post(service.ACCOUNT_DELETE_PATH, is_delete_cancel=True)
+        raw = wire_protocol.transform(base64.b64decode(stale.wfile.getvalue()), self.cipher)
+        self.assertEqual(json.loads(raw.splitlines()[1])["id"], 400)
+        with database.core.connect(self.paths) as db:
+            due = account_deletion.deadline(db, user)
+        stop = mock.Mock()
+        stop.is_set.side_effect = [False, False, True]
+        with mock.patch.object(account_deletion, "now_ms", return_value=due):
+            account_deletion.sweep(self.paths, stop)
+        self.assertFalse(database.player.save_exists(self.paths, user))
+        self.assertFalse(account_deletion.pending(self.paths, user))
+
+    def test_published_delete_and_withdraw(self):
+        user = "42"
+        database.player.create_save(self.paths, user, 1)
+        database.player.create_save(self.paths, "43", 2)
+        profile = mobage_account.login(self.paths, "sdk", "Player", user)
+        auth = mobage_sdk.dispatch(self.paths, dict(action="AuthorizeToken", device_id="sdk",
+                                                     session_id=profile["session_id"]))
+        payload = self.update_payload(user)
+        token = self.signed_request(self.server, service.TOKEN_CREDENTIAL_PATH,
+                                    dict(payload, verifier=auth["message"]))
+        payload.update(json.loads(self.success_body(token)))
+
+        def change(cancel, **fields):
+            return self.signed_request(self.server, service.ACCOUNT_DELETE_PATH,
+                                       {**payload, "is_delete_cancel": cancel, **fields})
+
+        def check():
+            response = self.signed_request(self.server, service.ACCOUNT_DELETE_CHECK_PATH, payload)
+            return json.loads(self.success_body(response))["isAccountDelete"]
+
+        with self.assertLogs(level="WARNING"):
+            self.error_body(change(0), 400)
+            for bad in (dict(user_id="43"), dict(device_id="other"), dict(session_id=service.TEST_SESSION_ID)):
+                denied = change(False, **bad)
+                raw = wire_protocol.transform(base64.b64decode(denied.wfile.getvalue()), self.cipher)
+                self.assertEqual(json.loads(raw.splitlines()[1])["id"], 400)
+        self.assertFalse(check())
+        with mock.patch.object(account_deletion, "now_ms", return_value=1000) as clock:
+            self.assertEqual(self.success_body(change(False)), "")
+            self.server = self.make_server()
+            self.assertTrue(check())
+            self.assertEqual(self.success_body(change(True)), "")
+            self.assertFalse(check())
+            self.assertEqual(self.success_body(change(False)), "")
+            clock.return_value += 604800000 - 1
+            self.assertEqual(self.success_body(change(False)), "")
+            account_deletion.expire(self.paths, user)
+            self.assertTrue(check())
+            clock.return_value += 1
+            with self.assertRaises(ValueError):
+                account_deletion.withdraw(self.paths, user, clock.return_value)
+            with database.core.connect(self.paths) as db:
+                db.execute("CREATE TRIGGER fail_delete BEFORE DELETE ON account_display_names "
+                           "BEGIN SELECT RAISE(ABORT, 'stop'); END")
+            with self.assertRaises(sqlite3.IntegrityError):
+                account_deletion.expire(self.paths, user)
+            self.assertTrue(database.player.save_exists(self.paths, user))
+            self.assertTrue(check())
+            with database.core.connect(self.paths) as db:
+                db.execute("DROP TRIGGER fail_delete")
+            new = mobage_sdk.dispatch(self.paths, dict(action="CheckLoginStatus", device_id="sdk"))
+            self.assertNotEqual(new["user_id"], user)
+            self.assertFalse(database.player.save_exists(self.paths, user))
+            self.assertTrue(database.player.save_exists(self.paths, "43"))
+            self.assertIsNone(self.display_name(user))
+            self.assertFalse(check())
+            with self.assertRaises(LookupError):
+                mobage_account.profile(self.paths, "sdk", profile["session_id"])
 
     def display_name(self, user_id):
         with database.commander.commander_transaction(self.paths) as transaction:

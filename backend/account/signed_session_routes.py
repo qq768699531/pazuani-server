@@ -1,8 +1,9 @@
 """Signed protocol routes for this business domain."""
 
+import account_deletion
 import service
 import shop_limits
-from signed_result import RESPONDED, UNHANDLED
+from signed_result import UNHANDLED, business_error
 
 
 def dispatch(self, payload):
@@ -10,7 +11,21 @@ def dispatch(self, payload):
         if not all(isinstance(payload.get(name), str)
                    for name in ("verifier", "session_id", "user_id", "device_id")):
             raise ValueError("invalid test session request")
-        data = {"session_id": service.TEST_SESSION_ID}
+        session = service.TEST_SESSION_ID
+        if payload["verifier"]:
+            session = account_deletion.exchange(self.server.db, payload)
+        data = {"session_id": session}
+    elif self.path == service.ACCOUNT_DELETE_CHECK_PATH:
+        user = service.parse_user_id(payload)
+        data = {"isAccountDelete": account_deletion.pending(self.server.db, user)}
+    elif self.path == service.ACCOUNT_DELETE_PATH:
+        user = service.parse_user_id(payload)
+        cancel = payload.get("is_delete_cancel")
+        if type(cancel) is not bool:
+            raise ValueError("expected is_delete_cancel boolean")
+        if not account_deletion.change(self.server.db, user, payload, cancel):
+            return business_error(self, 400, "account_deletion_unavailable", "Account deletion unavailable")
+        data = None
     elif self.path == service.ROOT_FLAG_UPDATE_PATH:
         data = {}
     elif self.path == service.ASSET_UPDATE_PATH:

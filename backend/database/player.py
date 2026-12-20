@@ -11,6 +11,7 @@ def initialize_saves(db):
         connection.execute(_sql("initialize_recovery_01"))
         connection.execute(_sql("initialize_home_settings"))
         connection.execute(_sql("initialize_mobage_devices"))
+        connection.execute(_sql("initialize_account_deletions"))
         connection.execute(_sql("initialize_account_display_names"))
         connection.execute(_sql("initialize_tutorial_resource_uses"))
         connection.execute(_sql("initialize_home_migrations"))
@@ -326,6 +327,14 @@ def create_save(db, user_id, character_id):
         connection.commit()
 
 def delete_save(db, user_id):
+    with connect(db) as connection:
+        connection.execute(_sql("begin_write_transaction"))
+        deleted = delete_save_rows(connection, user_id)
+        connection.commit()
+        return deleted
+
+
+def delete_save_rows(connection, user_id):
     tables = (
         "mail_rewards", "player_mail", "character_formation_slots", "character_formation_tables",
         "character_formation", "character_inventory_initializations", "character_instances", "character_settings",
@@ -336,19 +345,17 @@ def delete_save(db, user_id):
         "commander_experience", "player_home_settings", "tutorial_resource_uses", "home_state_migrations",
         "character_instance_nodes", "stored_characters", "pending_friend_requests", "friendships", "friend_ids",
         "training_runs", "draw_serials", "character_encounters", "activity_progress", "activity_gifts", "local_orders",
-        "battle_nodes", "builtin_helpers",
+        "battle_nodes", "builtin_helpers", "admin_mail_drafts",
     )
-    with connect(db) as connection:
-        connection.execute(_sql("begin_write_transaction"))
-        existing = {row[0] for row in connection.execute(
-            _sql("delete_save_01")
-        )}
-        for table in tables:
-            if table in existing:
-                connection.execute(_sql("delete_save_" + table), (user_id,))
-        deleted = connection.execute(_sql("delete_save_02"), (user_id,)).rowcount
-        connection.commit()
-        return deleted == 1
+    existing = {row[0] for row in connection.execute(
+        _sql("delete_save_01")
+    )}
+    for table in tables:
+        if table in existing:
+            connection.execute(_sql("delete_save_" + table), (user_id,))
+    deleted = connection.execute(_sql("delete_save_02"), (user_id,)).rowcount
+    return deleted == 1
+
 
 def save_exists(db, user_id):
     with connect(db) as connection:

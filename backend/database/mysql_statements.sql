@@ -495,6 +495,11 @@ CREATE TABLE IF NOT EXISTS player_home_settings (
     reduced_flag BIGINT NOT NULL
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_bin
 
+-- name: initialize_account_deletions
+CREATE TABLE IF NOT EXISTS account_deletions (
+    user_id VARCHAR(256) PRIMARY KEY, deadline BIGINT NOT NULL, INDEX (deadline)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_bin
+
 -- name: initialize_mobage_devices
 CREATE TABLE IF NOT EXISTS mobage_devices (
     device_id VARCHAR(256) PRIMARY KEY NOT NULL,

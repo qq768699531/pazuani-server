@@ -864,6 +864,11 @@ CREATE TABLE IF NOT EXISTS player_home_settings (
     bgno INTEGER NOT NULL, fpno INTEGER NOT NULL, reduced_flag INTEGER NOT NULL
 )
 
+-- name: initialize_account_deletions
+CREATE TABLE IF NOT EXISTS account_deletions (
+    user_id TEXT PRIMARY KEY NOT NULL, deadline INTEGER NOT NULL
+)
+
 -- name: initialize_mobage_devices
 CREATE TABLE IF NOT EXISTS mobage_devices (
     device_id TEXT PRIMARY KEY NOT NULL,
@@ -987,6 +992,33 @@ DELETE FROM starter_selections WHERE user_id = ?
 
 -- name: create_save_02
 INSERT INTO tutorial_pending (user_id) VALUES (?)
+
+-- name: deletion_deadline
+SELECT deadline FROM account_deletions WHERE user_id = ?
+
+-- name: deletion_schedule
+INSERT INTO account_deletions(user_id, deadline) VALUES (?, ?)
+
+-- name: deletion_remove
+DELETE FROM account_deletions WHERE user_id = ? AND deadline = ?
+
+-- name: deletion_due
+SELECT user_id FROM account_deletions WHERE deadline <= ? ORDER BY deadline
+
+-- name: active_sdk_sessions
+SELECT session_id FROM mobage_devices WHERE user_id = ? AND session_id IS NOT NULL
+
+-- name: erase_devices
+DELETE FROM mobage_devices WHERE user_id = ?
+
+-- name: erase_name
+DELETE FROM account_display_names WHERE user_id = ?
+
+-- name: erase_account
+DELETE FROM mobage_accounts WHERE user_id = ?
+
+-- name: delete_save_admin_mail_drafts
+DELETE FROM admin_mail_drafts WHERE user_id = ?
 
 -- name: delete_save_01
 SELECT name FROM sqlite_master WHERE type = 'table'

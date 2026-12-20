@@ -9,6 +9,7 @@ import threading
 from http.server import ThreadingHTTPServer
 from pathlib import Path
 
+import account_deletion
 import character_inventory
 import database
 import database.player
@@ -84,6 +85,18 @@ class AccountServer(ThreadingHTTPServer):
                 super().server_close()
                 raise
             self.diagnostic_lock = threading.Lock()
+
+    def serve_forever(self, poll_interval=0.5):
+        if not self.signed_protocol_enabled:
+            return super().serve_forever(poll_interval)
+        stop = threading.Event()
+        worker = threading.Thread(target=account_deletion.sweep, args=(self.db, stop), daemon=True)
+        worker.start()
+        try:
+            super().serve_forever(poll_interval)
+        finally:
+            stop.set()
+            worker.join()
 
     def initialize_guide_pools(self):
         gacha.seed_guide_pools(self.db, gacha.draw_catalog(self))

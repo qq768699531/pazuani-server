@@ -111,6 +111,15 @@ class Pool:
         with self.lease() as db:
             yield Session(db)
 
+    def ensure_account_deletions(self):
+        with self.lease() as db, db.cursor() as cur:
+            self._check_instance(cur)
+            cur.execute("SELECT table_name,engine FROM information_schema.tables WHERE table_schema=DATABASE()")
+            tables = dict(cur.fetchall())
+            if set(tables) == TABLES - {"account_deletions"} and set(tables.values()) == {"InnoDB"}:
+                cur.execute(MYSQL["initialize_account_deletions"])
+                db.commit()
+
     def verify(self, *, initialize=False, source=definitions.DEFAULT_PATH):
         if initialize:
             self._initialize(source)

@@ -25,6 +25,21 @@ async function load(id) {
   }
 }
 watch(() => props.id, id => load(id).catch(error => { data.value = null; admin.status.value = error.message; }), {immediate: true});
+const withdrawing = ref(false);
+async function withdrawDeletion() {
+  const record = data.value;
+  if (!record?.deletion_deadline || withdrawing.value) return;
+  withdrawing.value = true;
+  try {
+    await admin.post(api.withdrawDeletion, {user_id: record.user_id, expected: record.deletion_deadline});
+    record.deletion_deadline = null;
+    admin.status.value = "已撤销删号申请";
+  } catch (error) {
+    admin.status.value = error.message;
+  } finally {
+    withdrawing.value = false;
+  }
+}
 function stageWallet() {
   if (!data.value?.wallet) return;
   const record = data.value, userId = record.user_id;
@@ -38,6 +53,11 @@ function stageWallet() {
 <template>
   <div v-if="data">
     <h3>玩家 {{ data.user_id }} · 初始角色 {{ data.character_id }}</h3>
+    <div v-if="data.deletion_deadline" class="alert alert-warning" role="status">
+      已申请删号，7 天冷静期将于 {{ new Date(data.deletion_deadline).toLocaleString() }} 结束。届时将清除账号和存档。
+      <button type="button" class="btn btn-outline-danger btn-sm" :disabled="withdrawing"
+        @click="admin.navigate(withdrawDeletion)">撤销删号申请</button>
+    </div>
     <nav class="nav nav-tabs mb-3" aria-label="玩家数据">
       <button v-for="[key, label] in tabs" :key="key" type="button" class="nav-link"
         :class="{active: key === tab}" :aria-pressed="key === tab"

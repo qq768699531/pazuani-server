@@ -55,3 +55,9 @@
 播放标记接受该剧情的 `event_type=0至3`，按字符串 `user_id` 保存并去重；教程完成后仍允许读取剧情和记录战后/重播标记，不重新创建待教程状态。其他剧情或播放类型仍拒绝。未定义的剧情/区域返回 503，并记录 `Tutorial story unavailable reason=story_mapping_missing` 及选择、剧情和区域编号，不输出用户标识或密钥。运行资源目录须包含两事件的 `Event\xml\xml_Event_00000{1,2}.assetbundle` 和 `Event\txt\txt_Event_00000{1,2}.assetbundle`；原有资源索引按原字节发布它们，不把解出的文本替换成下载包。后续区域分支与实际 APK 播放仍未验证，不能据接口成功认定完整教程可用。
 
 剧情赠礼没有新增默认定义：现有兼容规则允许 `(adv_part_id=1, event_type=1或2)` 查询空列表，其他未配置请求及不存在的赠礼领取返回 404。
+
+## v63000 启动与账号删除
+
+- SystemTask 在资源检查后创建 INetReqTutorialProgress 和 INetUpdateMobaName。后者 req（0x6C2BD4）仅写会话、用户、设备，callback（0x6C2C88）不解析业务正文。TitleDirector 等待 INetReqUserAccountDeleteCheck 完成，读取 isAccountDelete 决定是否提示。MyPageOtherTop 同样查询状态，确认后构造 INetReqUserAccountDelete(false)，写布尔 is_delete_cancel，沿用基类回调。true 表示撤销。启动链的两个接口必须经过正式白名单。NETWORK_RESPONSE_ID.DATABASE_NO_RESOURCE 为 400，即使 HTTP 成功也要记录协议错误。
+- MobageBridge.java 将 AuthorizeTokenSuccess 的 message 交给原客户端。NetworkManager.onAuthorizeSuccess（0x6CFA94）传给 SendVerifier，MoveNext 在 0x6D54B0 读取 verifier 字段，随后读取响应 session_id。项目以当前 SDK 会话签发 verifier 和绑定游戏设备的会话，退出或重新登录后失效。空 verifier 的测试会话没有删号权限。桥接登录只按安装绑定，禁止 HTTP 自选账号。
+- 用户指定 7 天冷静期和后台撤销。已有存档申请后保存 UTC 毫秒截止时间，重复不延期。玩家管理页按显示的截止时间条件撤销。到期不可撤销，签名服务启动时及每分钟扫描，SDK 登录也检查。事务清理玩家数据、好友关系、账号名称、所有设备绑定和账号，失败回滚重试。新登录重新分配 ID。未设等待期以外的奖励或玩法。

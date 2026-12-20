@@ -11,7 +11,6 @@ mypage_chara_storage_room_chara return_chara_wating_room send_chara_storage_room
 """.split())
 INACTIVE = frozenset("""
 request_debug_cache_delete
-request_user_account_delete
 """.split())
 
 VIEWS = {'adv_part_chara_get': {'isAdvPartGet': False, 'stageNameList': [], 'charaNameList': []},

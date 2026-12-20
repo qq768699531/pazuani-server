@@ -8,6 +8,7 @@ from http.server import ThreadingHTTPServer
 import account_handler
 import database.player
 import gacha
+import mobage_account
 import mobage_billing
 import mobage_extras
 import mobage_sdk
@@ -43,7 +44,10 @@ class MobageSDKTests(unittest.TestCase):
         return json.loads(response.read())
 
     def test_login_profile_billing_and_logout(self):
-        login = self.post("CheckLoginStatus", device_id="phone", user_id="1")
+        mobage_account.login(self.db, "phone", "Player", "1")
+        self.assertEqual(self.post("CheckLoginStatus", device_id="other", user_id="1")["callback"],
+                         "addLoginListenerError")
+        login = self.post("CheckLoginStatus", device_id="phone")
         self.assertEqual((login["callback"], login["message"]), ("addLoginListenerComp", "1"))
         auth = dict(device_id="phone", session_id=login["session_id"])
         self.assertEqual(self.post("AuthorizeToken", **auth)["callback"], "AuthorizeTokenSuccess")

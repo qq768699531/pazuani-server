@@ -35,6 +35,7 @@ TUTORIAL_PROGRESS_UPDATE_PATH = "/~app03/v63000/request_tutorial_progress_update
 TUTORIAL_TOPICS_UPDATE_PATH = "/~app03/v63000/request_update_tutorial_topics.php"
 TUTORIAL_CLEAR_PATH = "/~app03/v63000/request_tutorial_clear.php"
 UPDATE_DISPLAY_NAME_PATH = "/~app03/v63000/request_update_mobaname.php"
+ACCOUNT_DELETE_PATH = "/~app03/v63000/request_user_account_delete.php"
 ACCOUNT_DELETE_CHECK_PATH = "/~app03/v63000/request_user_account_delete_check.php"
 TITLE_PARAM_PATH = "/~app03/v63000/request_title_param.php"
 SAVE_CHECK_PATH = "/~app03/v63000/request_savedata_check.php"
@@ -116,6 +117,7 @@ IMPLEMENTED_POST_PATHS = frozenset({
     TUTORIAL_TOPICS_UPDATE_PATH,
     TUTORIAL_CLEAR_PATH,
     UPDATE_DISPLAY_NAME_PATH,
+    ACCOUNT_DELETE_PATH,
     ACCOUNT_DELETE_CHECK_PATH,
     TITLE_PARAM_PATH,
     SAVE_CHECK_PATH,

@@ -6,6 +6,21 @@ import { createAdmin } from "../src/context.js";
 
 afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals(); });
 
+it("withdraws only the displayed deletion request", async () => {
+  const admin = createAdmin();
+  admin.request = vi.fn().mockResolvedValue({user_id: "one", deletion_deadline: 123456, items: [], mail: []});
+  admin.post = vi.fn().mockResolvedValue({updated: 1});
+  const wrapper = mount(PlayerEditor, {props: {id: "one"}, global: {
+    provide: {admin}, stubs: {PlayerState: true, PlayerInstances: true, PlayerFormation: true, PlayerTutorial: true},
+  }});
+  await flushPromises();
+  await wrapper.get(".alert button").trigger("click");
+  await flushPromises();
+  expect(admin.post).toHaveBeenCalledWith("/admin/api/player-withdraw-deletion", {user_id: "one", expected: 123456});
+  expect(wrapper.find(".alert").exists()).toBe(false);
+  wrapper.unmount();
+});
+
 it("persists player wallet and item changes without touching other records", async () => {
   vi.useFakeTimers();
   const player = {user_id: "one", character_id: 1, wallet: {money: 2, anitama: 1},

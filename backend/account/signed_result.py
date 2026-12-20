@@ -8,12 +8,17 @@ RESPONDED = object()
 UNHANDLED = object()
 
 
+def business_error(handler, code, reason, description):
+    handler.error_reason = reason
+    logging.warning("Signed business error path=%s response_id=%d reason=%s",
+                    handler.path.partition("?")[0], code, reason)
+    handler.original_response(service.response(handler.server.original_config, {},
+                                              response_id=code, description=description))
+    return RESPONDED
+
+
 def draw_material_error(handler, kind):
     # 余额变化后的旧页面请求沿用缺少道具的签名业务码，HTTP 保持成功。
-    handler.error_reason = f"business_gacha_{kind}_2002"
-    logging.info("Draw material unavailable kind=%s response_id=2002", kind)
     points = kind in ("friend", "limited_friend")
     message = "フレンドポイントが足りません！" if points else "アイテムが足りません！"
-    handler.original_response(service.response(handler.server.original_config, {},
-                                              response_id=2002, description=message))
-    return RESPONDED
+    return business_error(handler, 2002, f"business_gacha_{kind}_2002", message)
