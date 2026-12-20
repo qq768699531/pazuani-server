@@ -278,7 +278,7 @@ class DefinitionDatabaseTests(unittest.TestCase):
                     self.assertRaises(sqlite3.OperationalError, other.execute, statement, params)
             connection.rollback()
         self.assertTrue(database.player.save_exists(paths, "player"))
-        self.assertEqual(service.load_story_character(paths)[32000]["name"], "Character 1")
+        self.assertEqual(service.load_story_character(paths)[32000]["name"], "チュート丸")
 
     def test_player_mail_and_gacha_use_separate_databases(self):
         with tempfile.TemporaryDirectory() as directory:

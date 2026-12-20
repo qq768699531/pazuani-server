@@ -308,11 +308,11 @@ class MainServerTests(unittest.TestCase):
                         })
                         self.assertNotIn(32000, server.character_catalog)
                         for identifiers, expected in (
-                                ([32000], {"nameList": ["Character 1"], "modelIdList": [0],
+                                ([32000], {"nameList": ["チュート丸"], "modelIdList": [0],
                                            "rarityList": [0]}),
                                 ([3, 32000, 1, 32000], {
-                                    "nameList": [server.character_catalog[3]["name"], "Character 1",
-                                                 server.character_catalog[1]["name"], "Character 1"],
+                                    "nameList": [server.character_catalog[3]["name"], "チュート丸",
+                                                 server.character_catalog[1]["name"], "チュート丸"],
                                     "modelIdList": [2, 0, 0, 0],
                                     "rarityList": [server.character_catalog[3]["star_id"], 0,
                                                    server.character_catalog[1]["star_id"], 0]})):
