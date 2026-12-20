@@ -1,7 +1,6 @@
 <script setup>
 import AtlasOptions from "../shared/AtlasOptions.vue";
 import AtlasLayout from "../shared/AtlasLayout.vue";
-import AtlasSearch from "../shared/AtlasSearch.vue";
 import AtlasHeader from "../shared/AtlasHeader.vue";
 import Pagination from "../shared/Pagination.vue";
 import NewCharacter from "./NewCharacter.vue";
@@ -15,8 +14,9 @@ import { ATTRIBUTES, attributeName } from "./attributes.js";
 const props = defineProps({focus: Number});
 const creating = ref(false), pagination = ref(null), editor = ref(null);
 const DEFAULT_PAGE_SIZE = 10;
-const admin = inject("admin"), page = ref(1), search = ref(""), activeSearch = ref("");
+const admin = inject("admin"), page = ref(1);
 const options = ref({});
+const activeSearch = computed(() => options.value.search || "");
 const fields = {id: {label: "武将 ID", short: "ID"}, name: {label: "名称"}, collection_no: {label: "图鉴号"},
   attribute: {label: "属性", choices: ATTRIBUTES},
   star_level: {label: "星级", choices: Object.fromEntries([1, 2, 3, 4, 5, 6, 7].map(n => [n, n + "星"]))}};
@@ -32,9 +32,8 @@ const totalPages = computed(() => Math.max(1, Math.ceil(list.value.total / pageS
 
 async function loadList(target) {
   const requestedPage = target?.page ?? pendingQuery?.page ?? page.value;
-  const requestedSearch = target?.search ?? pendingQuery?.search ?? activeSearch.value;
   const next = target?.options ?? pendingQuery?.options ?? options.value;
-  pendingQuery = {page: requestedPage, search: requestedSearch, options: next};
+  pendingQuery = {page: requestedPage, options: next};
   const requestId = ++listRequest;
   let currentPage = requestedPage;
   listLoading.value = true;
@@ -43,7 +42,7 @@ async function loadList(target) {
     for (;;) {
       const focus = target?.focus != null ? `&focus=${target.focus}` : "";
       const limit = requestedSize.value ? `&page_size=${requestedSize.value}` : "";
-      const result = await admin.request(`${api.characters}?search=${encodeURIComponent(requestedSearch)}&page=${currentPage}${focus}${limit}${querySuffix(next)}`);
+      const result = await admin.request(`${api.characters}?search=${encodeURIComponent(next.search || "")}&page=${currentPage}${focus}${limit}${querySuffix(next)}`);
       if (requestId !== listRequest) return;
       const size = Number(result.page_size) > 0 ? Number(result.page_size) : DEFAULT_PAGE_SIZE;
       const total = Number(result.total) > 0 ? Number(result.total) : 0;
@@ -55,7 +54,6 @@ async function loadList(target) {
       currentPage = result.page ?? currentPage;
       if (target?.focus != null) id.value = target.focus;
       page.value = currentPage;
-      activeSearch.value = requestedSearch;
       options.value = next;
       list.value = {...result, total, page: currentPage, page_size: size};
       pendingQuery = null;
@@ -66,7 +64,7 @@ async function loadList(target) {
   } catch (error) {
     if (requestId === listRequest) {
       pendingQuery = null;
-      failedQuery = {page: currentPage, search: requestedSearch, options: next, focus: target?.focus};
+      failedQuery = {page: currentPage, options: next, focus: target?.focus};
       listLoading.value = false;
       listError.value = error.message;
       throw error;
@@ -78,14 +76,14 @@ function resizePage(size, target) {
   requestedSize.value = size;
   void loadList({page: target}).catch(error => { admin.status.value = error.message; });
 }
-function submitSearch(term, next = options.value) {
+function applyOptions(next) {
   if (listLoading.value) return;
   pagination.value?.reset();
-  return admin.navigate(() => loadList({page: 1, search: term, options: next}));
+  return admin.navigate(() => loadList({page: 1, options: next}));
 }
 function retryList() {
   if (listLoading.value) return;
-  const target = failedQuery || {page: page.value, search: activeSearch.value};
+  const target = failedQuery || {page: page.value};
   return admin.navigate(() => loadList(target));
 }
 function openCharacter(characterId) {
@@ -93,9 +91,8 @@ function openCharacter(characterId) {
 }
 async function created(identifier) {
   creating.value = false;
-  search.value = "";
   id.value = identifier;
-  await loadList({focus: identifier, search: "", page: 1, options: {}}).catch(error => { admin.status.value = error.message; });
+  await loadList({focus: identifier, page: 1, options: {}}).catch(error => { admin.status.value = error.message; });
 }
 onMounted(() => { loadList({focus: props.focus}).catch(error => { admin.status.value = error.message; }); });
 function saved() {
@@ -121,8 +118,6 @@ function deleted(characterId) {
           <button class="btn btn-sm btn-outline-danger" :disabled="busy || !editor?.ready" @click="editor.deleteCharacter()">删除武将</button>
         </template>
       </AtlasHeader>
-      <AtlasSearch v-model="search" input-id="character-search" label="查找武将" :busy="listLoading"
-        :applied="activeSearch" placeholder="名称、武将 ID 或图鉴号 No.5382" @search="submitSearch" />
       <div v-if="listLoading" class="visually-hidden" role="status" aria-live="polite">
         正在加载武将列表…
       </div>
@@ -133,7 +128,7 @@ function deleted(characterId) {
 
       <div class="atlas-list">
         <table class="table table-hover align-middle mb-0" aria-label="武将列表">
-          <AtlasOptions :fields="fields" :options="options" :busy="busy" @apply="submitSearch(activeSearch, $event)" />
+          <AtlasOptions :fields="fields" :options="options" :busy="busy" placeholder="名称、武将 ID 或图鉴号 No.5382" @apply="applyOptions" />
           <tbody>
             <CharacterCard v-for="character in list.characters" :key="character.id"
               :character="character" :attribute-label="attributeName(character.attribute)"
@@ -145,7 +140,7 @@ function deleted(characterId) {
           <p class="small text-body-secondary mb-3">
             {{ filtered ? '没有符合当前筛选条件的武将。' : activeSearch ? `没有名称、武将 ID 或图鉴号匹配“${activeSearch}”的武将。` : '当前数据库中没有可显示的武将记录。' }}
           </p>
-          <button v-if="activeSearch || filtered" class="btn btn-outline-primary btn-sm" type="button" @click="search = ''; submitSearch('', {})">清除筛选</button>
+          <button v-if="activeSearch || filtered" class="btn btn-outline-primary btn-sm" type="button" @click="applyOptions({})">清除筛选</button>
         </div>
       </div>
 

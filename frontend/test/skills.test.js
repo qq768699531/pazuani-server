@@ -1,3 +1,4 @@
+import { applyFilters } from "./filters.js";
 import { afterEach, expect, it, vi } from "vitest";
 import { flushPromises, mount } from "@vue/test-utils";
 import Skills from "../src/skills/Skills.vue";
@@ -106,7 +107,7 @@ for (const kind of ["skill", "special"]) {
     await flushPromises();
     expect(wrapper.findAll("tbody tr")).toHaveLength(3);
     expect(name().element.value).toBe("Name 21");
-    await wrapper.get('input[type="search"]').setValue(kind === "special" ? "kabutowari" : "Edited");
+    await applyFilters(wrapper, {search: kind === "special" ? "kabutowari" : "Edited"});
     await flushPromises();
     expect(wrapper.findAll("tbody tr")).toHaveLength(1);
     expect(name().element.value).toBe("Edited");
@@ -143,7 +144,7 @@ it("shows actual skill names, ignores example aliases and links to the assigned 
   await wrapper.get('[aria-label="技能详情"] .btn-outline-secondary').trigger("click");
   await flushPromises();
   expect(wrapper.emitted("open")).toEqual([["skillEffects", 0]]);
-  await wrapper.get('input[type="search"]').setValue("炎の休息");
+  await applyFilters(wrapper, {search: "炎の休息"});
   await flushPromises();
   expect(wrapper.findAll("tbody tr")).toHaveLength(0);
   expect(admin.post).not.toHaveBeenCalled();
@@ -205,7 +206,7 @@ it("saves and follows links across cached catalogs using references, even on ano
       @open="navigate" /></KeepAlive>`,
   }, {global: {provide: {admin}}});
   await flushPromises();
-  await wrapper.get("input[type=search]").setValue("炎の休息");
+  await applyFilters(wrapper, {search: "炎の休息"});
   await flushPromises();
   await wrapper.get(".record-text input[type=number]").setValue("3");
   const link = wrapper.get('[aria-label="技能详情"] .btn-outline-secondary');

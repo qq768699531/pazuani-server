@@ -16,7 +16,7 @@ export function arrange(rows, fields, options) {
   return result;
 }
 
-export function querySuffix(options) {
+export function querySuffix({search, ...options}) {
   const query = new URLSearchParams(options).toString();
   return query ? "&" + query : "";
 }

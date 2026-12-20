@@ -1,3 +1,4 @@
+import { applyFilters } from "./filters.js";
 import { expect, it, vi } from "vitest";
 import { flushPromises, mount, shallowMount } from "@vue/test-utils";
 import App from "../src/App.vue";
@@ -24,8 +25,7 @@ it("opens portrait-only models without requesting an avatar or granting a charac
   admin.post = vi.fn();
   const wrapper = mount(Atlas, {global: {provide: {admin}}});
   await flushPromises();
-  await wrapper.get('thead [aria-label="筛选状态"]').trigger("click");
-  await wrapper.get("thead select").setValue("pending");
+  await applyFilters(wrapper, {filter: "pending"}, "状态");
   await flushPromises();
   expect(admin.request.mock.calls.at(-1)[0]).toContain("filter=pending");
   expect(wrapper.text()).toContain("仅立绘");
@@ -57,8 +57,7 @@ it("labels only the avatars made from the same model's portrait and preserves fo
   expect(detail.get('img[alt="头像"]').attributes("src")).toMatch(/100137\/avatar$/);
   expect(detail.text()).not.toContain("补制");
   admin.request.mockResolvedValueOnce({total: 1, page_size: 12, page: 1, items: [items[1]]});
-  await wrapper.get('thead [aria-label="筛选状态"]').trigger("click");
-  await wrapper.get("thead select").setValue("generated");
+  await applyFilters(wrapper, {filter: "generated"}, "状态");
   await flushPromises();
   expect(admin.request.mock.calls.at(-1)[0]).toContain("filter=generated&page=1");
   expect(wrapper.findAll(".atlas-entry")).toHaveLength(1);

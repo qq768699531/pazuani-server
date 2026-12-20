@@ -2,7 +2,6 @@
 import AtlasOptions from "../shared/AtlasOptions.vue";
 import { arrange } from "../shared/atlasOptions.js";
 import AtlasLayout from "../shared/AtlasLayout.vue";
-import AtlasSearch from "../shared/AtlasSearch.vue";
 import AtlasHeader from "../shared/AtlasHeader.vue";
 import Pagination from "../shared/Pagination.vue";
 import { computed, inject, onActivated, onDeactivated, onMounted, ref } from "vue";
@@ -51,7 +50,7 @@ function title(row) {
   return row.name || "未配置";
 }
 const busy = ref(false), error = ref("");
-const search = ref(""), matches = ref([]), selected = ref(null);
+const matches = ref([]), selected = ref(null);
 const pageSize = ref(10), page = ref(1);
 const pages = computed(() => Math.max(1, Math.ceil(matches.value.length / pageSize.value)));
 const rows = computed(() => matches.value.slice((page.value - 1) * pageSize.value, page.value * pageSize.value));
@@ -80,6 +79,7 @@ function showPage(number, preferred) {
   selected.value = rows.value.find(row => row.id === preferred) || rows.value[0] || null;
 }
 const options = ref({});
+const search = computed(() => options.value.search || "");
 const fields = computed(() => {
   const result = {id: {label: "ID"}, name: {label: props.effectsOnly ? "效果类型" : "名称", get: row => (special && typeName(row)) || title(row)}};
   if (props.effectsOnly) {
@@ -110,9 +110,6 @@ function filter(value, number = 1, preferred) {
   matches.value = matching(value);
   showPage(number, preferred);
 }
-function searchFor(value) {
-  admin.navigate(() => filter(value));
-}
 let generation = 0;
 async function load(focus) {
   const request = ++generation;
@@ -131,7 +128,6 @@ async function load(focus) {
     } else {
       let index = matching(search.value).findIndex(row => row.id === focus);
       if (index < 0 && (search.value || Object.keys(options.value).length)) {
-        search.value = "";
         options.value = {};
         index = entries.value.findIndex(row => row.id === focus);
       }
@@ -208,14 +204,13 @@ onActivated(() => {
         <button v-if="concrete && missing.length" class="btn btn-sm btn-outline-primary"
           :disabled="busy" @click="changeLibrary(null)">补齐 {{ missing.length }} 种缺失技能</button>
       </AtlasHeader>
-      <AtlasSearch v-model="search" live :label="'查找' + label" :busy="busy" @search="searchFor"
-        :placeholder="concrete ? 'ID、技能名称或说明' : 'ID、名称、说明或枚举名'" />
       <div v-if="error" class="alert alert-danger" role="alert">{{ error }}
         <button class="btn btn-sm btn-outline-danger" @click="load(focus)">重试</button>
       </div>
       <div v-else class="atlas-list">
         <table class="table table-hover align-middle mb-0" :aria-label="label + '列表'">
-          <AtlasOptions :fields="fields" :options="options" :busy="busy" @apply="applyOptions" />
+          <AtlasOptions :fields="fields" :options="options" :busy="busy" @apply="applyOptions"
+            :placeholder="concrete ? 'ID、技能名称或说明' : 'ID、名称、说明或枚举名'" />
           <tbody><tr v-for="row in rows" :key="row.id" :class="{'table-primary': row.id === selected?.id}"
             @click="admin.navigate(() => selected = row)">
             <td class="text-secondary small">{{ row.id }}</td>

@@ -1,3 +1,4 @@
+import { applyFilters } from "./filters.js";
 import { afterEach, expect, it, vi } from "vitest";
 import { flushPromises, mount } from "@vue/test-utils";
 import Characters from "../src/characters/Characters.vue";
@@ -151,8 +152,7 @@ it("falls back to ten characters at a time through backend pages and keeps searc
   expect(wrapper.find(".character-card").text()).toContain("武将 11");
   expect(wrapper.text()).toContain("第 2 / 3 页");
 
-  await wrapper.find("#character-search").setValue("不存在");
-  await wrapper.find('form[role="search"]').trigger("submit");
+  await applyFilters(wrapper, {search: "不存在"});
   await flushPromises();
   expect(requests.at(-1)).toBe(`/admin/api/characters?search=${encodeURIComponent("不存在")}&page=1`);
   expect(wrapper.findAll(".character-card")).toHaveLength(0);
@@ -194,8 +194,7 @@ it("jumps to a valid page by submit or button together with the active search an
   const wrapper = mount(Characters, {global: {provide: {admin: createAdmin()}, stubs: {CharacterEditor: true}}});
   await flushPromises();
 
-  await wrapper.find("#character-search").setValue("武将 1");
-  await wrapper.find('form[role="search"]').trigger("submit");
+  await applyFilters(wrapper, {search: "武将 1"});
   await flushPromises();
   expect(requests.at(-1)).toBe(`/admin/api/characters?search=${encodeURIComponent("武将 1")}&page=1`);
   expect(wrapper.text()).toContain("第 1 / 2 页");

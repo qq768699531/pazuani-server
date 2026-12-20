@@ -1,3 +1,4 @@
+import { applyFilters } from "./filters.js";
 import { expect, it, vi } from "vitest";
 import { flushPromises, mount } from "@vue/test-utils";
 import { createAdmin } from "../src/context.js";
@@ -37,9 +38,9 @@ it("pages, searches and clears the item list without discarding a draft", async 
   expect(wrapper.get(".paging").text()).toContain("第 2 / 2 页");
   await wrapper.get(".atlas-list tbody button").trigger("click");
   await wrapper.get("textarea").setValue("草稿");
-  await wrapper.get('[role="search"] input').setValue("药 0");
+  await applyFilters(wrapper, {search: "药 0"});
   expect(wrapper.findAll(".atlas-entry")).toHaveLength(1);
-  await wrapper.get('[role="search"] button').trigger("click");
+  await applyFilters(wrapper, {search: ""});
   expect(wrapper.get(".paging").text()).toContain("第 1 / 2 页");
   expect(wrapper.get("textarea").element.value).toBe("草稿");
   expect(admin.unsavedPrompt.value).toBeTruthy();
