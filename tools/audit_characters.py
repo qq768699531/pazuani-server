@@ -9,6 +9,7 @@ import re
 import sqlite3
 import unicodedata
 
+import moffani
 from character_sources import research_data
 from character_collection import is_costume
 from tools.character_cache import AuditCache
@@ -276,7 +277,7 @@ def main():
             print(json.dumps(cache.report(query), ensure_ascii=False, indent=2))
             return
     items = list(catalog(args.database))
-    sources = list(research_data.evidence())
+    sources = [*research_data.evidence(), *moffani.evidence()]
     assets = None
     if folder.is_dir():
         assets = {int(p.stem[3:]) for p in folder.glob("No_*.assetbundle") if p.stem[3:].isdigit()}

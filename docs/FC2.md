@@ -36,15 +36,28 @@
 
 ## 新环境导入
 
-在仓库根目录执行，先初始化当前版本定义库。需要配合法米通等来源时先执行[基础资料导入](CHARACTER_RESEARCH.md)，最后导入 FC2。此步骤一并处理[缺少小头像的武将](CHARACTER_RESEARCH.md#缺少小头像的武将)，同立绘或镜像形态的参照记录不参与调号。无需玩家库。导入后重启服务以加载定义。
+在仓库根目录执行，先初始化当前版本定义库。需要配合法米通等来源时先执行[基础资料导入](CHARACTER_RESEARCH.md)，再导入 FC2，最后按下节叠加纪念版资料。此步骤一并处理[缺少小头像的武将](CHARACTER_RESEARCH.md#缺少小头像的武将)，同立绘或镜像形态的参照记录不参与调号。无需玩家库。导入后重启服务以加载定义。
 
 ```powershell
 $env:PYTHONPATH = "backend/account;backend;."
 python tools/restore_fc2.py
 python tools/restore_fc2.py --apply
-python tools/audit_characters.py --output runtime/character-audit
+python tools/restore_moffani.py
+python tools/restore_moffani.py --apply
+python tools/audit_characters.py --incremental --output runtime/character-audit
 ```
 
-首条命令预览并回滚。停服后执行带 `--apply` 的命令会备份定义库并提交事务。可用 `--runtime` 指定定义库目录。输出数量包括参与调号的占位条目。导入工具拒绝修改模板库，重复预览应为 0。
+两个导入工具均默认预览并回滚。停服后用 `--apply` 提交事务。FC2 工具另行备份定义库，可用 `--runtime` 指定目录。纪念版工具用 `--database` 指定定义库文件。输出数量包括参与调号的占位条目。导入工具拒绝修改模板库，重复预览应为 0。
 
 先按同形态游戏截图核实编号和可读字段，再用 Wiki 补齐名称、星级、属性、成长值、Cost、必杀和技能槽。[成长估值](../backend/account/character_sources.json)（growth_estimates）只填未报告的端点，采用样本倍率中位数。只有一端有数据，模板值会造成倒挂且没有样本时，另一端暂用同值。两者均为测试兼容行为。仅在必杀与已知客户端定义相符时绑定。审计导出可查看差异、来源链接和仍需复核的条目。
+
+
+## Moffani 1.0.2 纪念版优先
+
+[主表核对记录](../backend/account/moffani.csv)按 ImageID 排列，保留了纪念版 ID、BookNumber、SpImageID、SeriesID 和日文名。来源为 Database-decrypted/CharaMaster.json（SHA-256 `27d41d5ee7378ba96d2948a9b8a9b28bd1861ac5c8b502e92d9de47b23f64abe`）按完整 ID 连接 names.csv（SHA-256 `4b18e0d1d6ff7b16cd3c22be7ff24c6237a4f479e51f5da867d2362c7c251f81`）的 text_key。previous_* 记录本次导入前的服务端值，含占位值及推定资料，不能用作原版编号证据。
+
+跨版本关联属于测试兼容行为。5,198 条中有 5,179 条 ImageID 对应唯一 model_id。用这两个字段分别定位两版立绘，按预乘透明度缩放至 64×64 后转回 RGBA，记录 RGB 三通道中最大的平均绝对差与透明通道平均绝对差（0–255）。本批同号立绘两项均低于 3 和 1。图片名仅用于找图。其余 19 条只保留纪念版资料。SpImageID 有一图多用，仅供查询。
+
+对已核对模型优先采用纪念版日文名、Attribute 和 Rarity。属性按炎、氷、嵐、聖、魔从 1–5 转为 0–4，一星对应 star_id 0。保留 No.116 指定名与后续后台另定的名称。原有候选名和截图资料仍保留。原版图鉴号、模型、技能和成长字段不随本次导入更改。原版星级和模型均相同的已核实进化端点接受纪念版拼写，未从纪念版新增进化路线。原版名称或属性与纪念版不一致时，原版技能仍需独立核实。
+
+重建定义库时在其他资料导入完成后执行纪念版导入。可用 `python tools/audit_characters.py --model 7340` 查询两版资料。纪念版编号只出现在资料字段 moffaniBook，不作为原版编号索引。

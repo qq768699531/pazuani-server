@@ -4,6 +4,7 @@ from collections import Counter
 from functools import cache
 from itertools import product
 
+import moffani
 from character_sources import research_data
 
 
@@ -21,8 +22,13 @@ def _pairs():
              for label in labels(row) if counts[label] == 1}
 
     def identities(row):
-        return [(row["number"], row["model"], name, row["stars"])
-                for name in row.get("nameOptions", [row["name"]])]
+        names = set(row.get("nameOptions", [row["name"]]))
+        # Test compatibility: accept the reviewed spelling only on the same FC2 endpoint.
+        match = moffani.records().get(row["model"])
+        if (match and moffani.reviewed(match) and int(match["previous_no"]) == row["number"]
+                and match["previous_name"] in names and int(match["Rarity"]) == row["stars"]):
+            names.add(match["Japanese"])
+        return [(row["number"], row["model"], name, row["stars"]) for name in names]
 
     pairs = set()
     for row in rows:

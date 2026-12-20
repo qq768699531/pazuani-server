@@ -6,6 +6,7 @@ import os
 from pathlib import Path
 import tempfile
 
+import moffani
 from character_sources import SOURCE_PATH
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -55,7 +56,8 @@ class AuditCache:
         # In that case read the live SQLite snapshot and reuse individual rows.
         if any(Path(str(database) + suffix).exists() for suffix in ("-wal", "-journal")):
             return False
-        inputs = [database, ROOT / "backend/account/character_collection.py", SOURCE_PATH]
+        inputs = [database, ROOT / "backend/account/character_collection.py", SOURCE_PATH,
+                  moffani.SOURCE, moffani.SOURCE.with_suffix(".py")]
         self.snapshot = fingerprint([[(p.name, sha256(p.read_bytes()).hexdigest()) for p in inputs],
                                      sorted(self.stamps.items()), self.configured])
         if not reuse or self.snapshot != self.last:
