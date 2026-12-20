@@ -25,8 +25,9 @@ def restore(path, *, commit=False):
         with closing(sqlite3.connect(definitions.DEFAULT_PATH.as_uri() + "?mode=ro", uri=True)) as seed:
             defaults = dict(seed.execute("SELECT id,name FROM characters"))
         pairs = moffani.shiny_pairs()
-        labels = {m: (title, "炎氷嵐聖魔".index(attr))
+        labels = {m: dict(name=title, attribute=attr)
                   for m, _, title, attr, _ in moffani.portrait_labels()}
+        labels.update(moffani.extra_portraits())
         relevant = pairs.keys() | moffani.OTHER_BASES.keys() | moffani.SAME_FORMS.keys() | labels.keys()
         current, desired = {}, {}
         for key, model, number, name, star, attr, portrait, book, label, tier in db.execute("""
@@ -44,8 +45,10 @@ def restore(path, *, commit=False):
                 continue
             if model in labels:
                 if re.fullmatch(r"Character [0-9]+", name):
-                    title, attribute = labels[model]
-                    desired[model] = title, star, attribute
+                    match = labels[model]
+                    attribute = "炎氷嵐聖魔".index(match["attribute"]) if "attribute" in match else attr
+                    rarity = match.get("stars", star)
+                    desired[model] = match["name"], 0 if rarity == 1 else rarity, attribute
                 continue
             title, stars, attribute = moffani.base_fields(model)
             known = {defaults.get(key), title}

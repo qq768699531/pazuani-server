@@ -52,6 +52,16 @@ python tools/audit_characters.py --incremental --output runtime/character-audit
 先按同形态游戏截图核实编号和可读字段，再用 Wiki 补齐名称、星级、属性、成长值、Cost、必杀和技能槽。[成长估值](../backend/account/character_sources.json)（growth_estimates）只填未报告的端点，采用样本倍率中位数。只有一端有数据，模板值会造成倒挂且没有样本时，另一端暂用同值。两者均为测试兼容行为。仅在必杀与已知客户端定义相符时绑定。审计导出可查看差异、来源链接和仍需复核的条目。
 
 
+## 纪念版主表以外的立绘
+
+[补录资料](../backend/account/moffani_portraits.json)覆盖本轮 147 个公开占位条目。按原版模型定位立绘，和 Moffani 1.0.2 的 7,579 张角色立绘做 32×32 预乘透明度像素检索，保留最小均方差候选，另查水平镜像。再按下节的 64×64 方法复核。texturePathId 为纪念版纹理对象标识，textKey 为名称表完整键，两者均按字符串保存。另核对了 72 张换装立绘，不另建公开角色。
+
+图片相符仅证明资源复用。146 条可追溯到名称表，结合网页、主表同形态和立绘特征作测试兼容配对。网页只佐证其明确涉及的活动、角色或字段。没有原版编号证据时不改图鉴号。属性可按原图描边推定，未核实的星级维持原值。已有编辑名称的条目跳过。按上文的纪念版导入命令预览和应用。保留原始资源的环境可运行 `python tools/verify_moffani_portraits.py` 核对名称键、贴图校验值及立绘误差。
+
+- 模型 1743 为异色造型，暂用海賊大将・村上武吉。9030 的牌匾为入学式，暂用纪念版同构图名称并保留异写。
+- 4671 沿用镜像 10080 的图中文字「仮」，正式名称未知。4958 是四种风魔形态的共用像素图，暂用新・風魔小太郎并保留所有候选。
+- [UTAU 联动页](https://www.racjin.co.jp/pazani/chara/UTAU/index.html)两处写法均保留。模型 5109 与 5289 的星级分别来自[迷宫塔活动](https://gamebiz.jp/news/165902)和[シャクレルプラネット活动](https://www.4gamer.net/games/177/G017713/20210319036/)。
+
 ## Moffani 1.0.2 纪念版优先
 
 [主表核对记录](../backend/account/moffani.csv)按 ImageID 排列，保留了纪念版 ID、BookNumber、SpImageID、SeriesID 和日文名。来源为 Database-decrypted/CharaMaster.json（SHA-256 `27d41d5ee7378ba96d2948a9b8a9b28bd1861ac5c8b502e92d9de47b23f64abe`）按完整 ID 连接 names.csv（SHA-256 `4b18e0d1d6ff7b16cd3c22be7ff24c6237a4f479e51f5da867d2362c7c251f81`）的 text_key。previous_* 记录本次导入前的服务端值，含占位值及推定资料，不能用作原版编号证据。

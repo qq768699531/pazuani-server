@@ -92,7 +92,8 @@ class MoffaniTests(unittest.TestCase):
         self.assertEqual(models[5039]["name"], "さのまる")
         self.assertEqual(models[100035]["param"]["em_attribute"], 0)
         self.assertEqual(models[100039]["param"]["em_attribute"], 4)
-        self.assertEqual(models[1743]["name"], "Character 1743")
+        self.assertEqual(models[1743]["name"], "海賊大将・村上武吉")
+        self.assertNotIn(1743, moffani.shiny_pairs())
         for model, ref in moffani.SAME_FORMS.items():
             self.assertEqual(models[model]["name"], models[ref]["name"])
             self.assertNotIn(model, moffani.shiny_pairs())
@@ -116,6 +117,41 @@ class MoffaniTests(unittest.TestCase):
         self.assertEqual(models[7865]["name"], "指定金時")
         for shiny in (7874, 8378, 8498):
             self.assertEqual(models[shiny]["name"], "指定金時＋")
+        self.assertEqual(restore_moffani.restore(self.path), [])
+
+    def test_supplementary_portraits_preserve_ids_stats_and_editor_names(self):
+        rows = moffani.extra_portraits()
+        self.assertEqual(len(rows), 147)
+        self.assertEqual(rows[2133]["referenceModel"], 3830)
+        self.assertEqual(len(rows[4958]["nameOptions"]), 4)
+        self.assertTrue(rows[4671]["provisional"])
+        with closing(sqlite3.connect(self.path)) as db, db:
+            db.execute("UPDATE characters SET name='指定名' WHERE model_id=9030")
+            db.execute("UPDATE character_parameters SET em_name='指定名' WHERE model_id=9030")
+            db.execute("UPDATE character_parameters SET em_attribute=3 WHERE model_id=3976")
+            costs = dict(db.execute("SELECT id,cost FROM character_parameters"))
+        original = character_definitions.load(self.path)
+        restore_moffani.restore(self.path, commit=True)
+        current = character_definitions.load(self.path)
+        seen = set()
+        for key, item in original.items():
+            model = item["model_id"]
+            if model not in rows:
+                continue
+            seen.add(model)
+            new = current[key]
+            self.assertEqual(new["name"], "指定名" if model == 9030 else rows[model]["name"])
+            self.assertEqual(new["collection_no"], item["collection_no"])
+            self.assertEqual(new["model_id"], model)
+            for field in ("em_hpmax", "em_atmax", "em_remax"):
+                self.assertEqual(new["param"][field], item["param"][field])
+            if "stars" not in rows[model]:
+                self.assertEqual(new["star_id"], item["star_id"])
+        with closing(sqlite3.connect(self.path)) as db:
+            self.assertEqual(costs, dict(db.execute("SELECT id,cost FROM character_parameters")))
+        self.assertEqual(seen, rows.keys())
+        self.assertEqual(current[3976]["param"]["em_attribute"], 3)
+        self.assertEqual(current[5289]["star_level"], 4)
         self.assertEqual(restore_moffani.restore(self.path), [])
 
     def test_reject_inconsistent_model_and_seed(self):

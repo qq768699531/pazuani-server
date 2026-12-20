@@ -1,9 +1,10 @@
 """Moffani 1.0.2. Cross-version associations are test-compatible, never book assignments."""
 import csv
+import json
 from functools import cache
 from pathlib import Path
 
-from character_sources import research_data
+from character_sources import research_data, unique
 
 SOURCE = Path(__file__).with_suffix(".csv")
 
@@ -113,7 +114,41 @@ def shiny_evidence():
         yield "闪光配对", None, model, card, [f"shiny.csv#shiny={source}"]
 
 
+PORTRAIT_SOURCE = SOURCE.with_name("moffani_portraits.json")
+
+
+@cache
+def extra_portraits():
+    """Reviewed texture matches outside CharaMaster. The names are test-compatible."""
+    rows = json.loads(PORTRAIT_SOURCE.read_text(encoding="utf-8"), object_pairs_hook=unique)
+    reserved = records().keys() | shiny_pairs().keys() | SAME_FORMS.keys() | OTHER_BASES.keys()
+    reserved.update(model for model, *_ in portrait_labels())
+    result = {}
+    for raw, row in rows.items():
+        model = int(raw)
+        if (not 0 < model < 300000 or model in reserved or model in result
+                or not row["name"].strip() or row["name"] not in row.get("nameOptions", [row["name"]])
+                or not 0 <= row["rgbMaxMae"] < 3 or not 0 <= row["alphaMae"] < 1
+                or row.get("stars", 1) not in range(1, 8)
+                or row.get("attribute", "炎") not in tuple("炎氷嵐聖魔")
+                or not (row.get("textKey") or row.get("provisional"))
+                or {"number", "book_no", "model_id", "collection_no"} & row.keys()):
+            raise ValueError(f"invalid supplementary portrait {raw}")
+        if "referenceModel" in row:
+            ref = records()[row["referenceModel"]]
+            if (row["textKey"], row["name"]) != (ref["ID"], ref["Japanese"]):
+                raise ValueError(f"inconsistent portrait reference {model}")
+        result[model] = row
+    return result
+
+
 def evidence():
+    for model, row in extra_portraits().items():
+        links = [f"moffani_portraits.json#/{model}"]
+        if "url" in row:
+            links.append(row["url"])
+        kind = "纪念版暂称" if row.get("provisional") else "纪念版配对"
+        yield kind, None, model, row, links
     for model, row in records().items():
         card = dict(name=row["Japanese"], attribute="炎氷嵐聖魔"[int(row["Attribute"]) - 1],
                     stars=int(row["Rarity"]), moffaniId=int(row["ID"]), moffaniBook=int(row["BookNumber"]),
