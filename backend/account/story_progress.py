@@ -138,7 +138,7 @@ def edits(db):
             return json.loads(Path(definitions).with_name("story_edits.json").read_text(encoding="utf-8"))
         except FileNotFoundError:
             pass
-    return dict(revision=0, parts={}, actors={}, dialogue={})
+    return dict(revision=0, parts={}, actors={}, scripts={})
 
 
 def apply_edits(rows, actors, changes):

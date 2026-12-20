@@ -8,7 +8,7 @@ import xml.etree.ElementTree as ET
 
 from resource_catalog import ROOT_PATH
 import story_progress
-from . import preview
+from . import preview, story_timeline
 
 
 def _source(catalog, event, kind):
@@ -49,7 +49,7 @@ def parse(xml, text, event):
         keys = {}
         for track in element.findall(".//KeyFrame"):
             kind = track.get("Type")
-            if kind in ("4", "10", "17"):
+            if kind in ("4", "10", "15", "17"):
                 keys[kind] = {int(k.get("Frame")): k.findtext("Value") for k in track.findall("Key")}
         for frame, number in keys.get("4", {}).items():
             if not 0 <= frame < frames:
@@ -58,6 +58,7 @@ def parse(xml, text, event):
             if not 0 <= index < len(lines):
                 raise ValueError("invalid dialogue index")
             dialogue.append(dict(frame=frame, line=index + 1, speaker=int(keys["10"][frame]),
+                                 style=int(keys["15"][frame]) if frame in keys.get("15", {}) else None,
                                  label=keys.get("17", {}).get(frame), text=lines[index].replace("\\n", "\n")))
     return dict(group=message.parent.name, frames=frames, actors=list(dict.fromkeys(actors)),
                 dialogue=sorted(dialogue, key=lambda row: row["frame"]))
@@ -65,7 +66,12 @@ def parse(xml, text, event):
 
 @lru_cache(maxsize=96)
 def _script(event, xml, txt, header):
-    return parse(_text(xml, header), _text(txt, header), event)
+    return _read_script(event, _text(xml, header), _text(txt, header))
+
+
+@lru_cache(maxsize=96)
+def _read_script(event, xml, txt):
+    return dict(parse(xml, txt, event), layers=story_timeline.read_layers(ET.fromstring(xml)))
 
 
 def view(server):
@@ -83,7 +89,10 @@ def view(server):
     items = []
     for event in story_progress.STORY_IDS:
         item = dict(id=event, stages=by_event.get(event, []))
-        if catalog.configured:
+        saved = changes.get("scripts", {}).get(str(event))
+        if saved:
+            item.update(_read_script(event, **saved))
+        elif catalog.configured:
             try:
                 item.update(_script(event, _source(catalog, event, "xml"),
                                     _source(catalog, event, "txt"), server.preview_metadata))
@@ -92,10 +101,6 @@ def view(server):
                 logging.warning("Story atlas Event %s unavailable (%s)", event, type(exc).__name__)
         if "dialogue" not in item:
             item.update(error="剧情资源缺失或无法解析", actors=[], dialogue=[])
-        lines = changes["dialogue"].get(str(event), {})
-        if lines:
-            item["dialogue"] = [dict(line, text=lines.get(str(line["line"]), line["text"]))
-                                for line in item["dialogue"]]
         items.append(item)
     return dict(revision=changes["revision"], items=items, actors={key: {k: row[k] for k in ("name", "model_id", "star_id")}
                                      for key, row in actors.items() if key > 0})
@@ -127,16 +132,12 @@ def _validate_graph(rows):
 
 
 @lru_cache(maxsize=16)
-def _rewrite(source, header, replacements):
+def _rewrite(source, header, content):
     path, size, _ = source
     data, prefix = preview._read_bundle(path, size, header)
     env = preview.UnityPy.load(data)
     asset, = [o.read() for o in env.objects if o.type.name == "TextAsset"]
-    lines = asset.m_Script.lstrip("\ufeff").splitlines(keepends=True)
-    for number, text in replacements:
-        old = lines[number - 1]
-        lines[number - 1] = text.replace("\n", "\\n") + old[len(old.rstrip("\r\n")):]
-    asset.m_Script = ("\ufeff" if asset.m_Script.startswith("\ufeff") else "") + "".join(lines)
+    asset.m_Script = ("\ufeff" if asset.m_Script.startswith("\ufeff") else "") + content
     asset.save()
     output = env.file.save()
     check, = [o.read() for o in preview.UnityPy.load(output).objects if o.type.name == "TextAsset"]
@@ -145,13 +146,12 @@ def _rewrite(source, header, replacements):
     return prefix + output[29:] if prefix else output
 
 
-def dialogue_bundle(server, event, changes=None):
+def event_bundle(server, event, kind, changes=None):
     if changes is None:
         changes = story_progress.edits(getattr(server, "db", None))
-    lines = changes["dialogue"].get(str(event))
-    if lines:
-        return _rewrite(_source(server.resource_catalog, event, "txt"), server.preview_metadata,
-                        tuple((int(key), text) for key, text in lines.items()))
+    script = changes.get("scripts", {}).get(str(event))
+    if script:
+        return _rewrite(_source(server.resource_catalog, event, kind), server.preview_metadata, script[kind])
 
 
 def save(server, event, expected, stages, actors, dialogue):
@@ -180,8 +180,10 @@ def save(server, event, expected, stages, actors, dialogue):
     if any(not isinstance(actor, dict) or set(actor) != {"model_id", "star_id"} for actor in actors.values()):
         raise ValueError("剧情角色仅可修改模型和星级")
     if actors or dialogue:
-        original = _script(event, _source(server.resource_catalog, event, "xml"),
-                           _source(server.resource_catalog, event, "txt"), server.preview_metadata)
+        saved = changes.get("scripts", {}).get(str(event))
+        original = (_read_script(event, **saved) if saved else
+                    _script(event, _source(server.resource_catalog, event, "xml"),
+                            _source(server.resource_catalog, event, "txt"), server.preview_metadata))
         for key, actor in actors.items():
             if key not in {str(k) for k in original["actors"]}:
                 raise ValueError("无效的出场角色")
@@ -191,17 +193,22 @@ def save(server, event, expected, stages, actors, dialogue):
                     not in server.resource_catalog.files):
                 raise ValueError("立绘资源或星级无效")
             changes["actors"][key] = actor
-        source = {str(line["line"]): line["text"] for line in original["dialogue"]}
-        lines = changes["dialogue"].setdefault(str(event), {})
-        for key, value in dialogue.items():
-            if key not in source or len(_string(value, 2000).splitlines()) != value.count("\n") + 1 or "\r" in value:
-                raise ValueError("无效的台词行")
-            if value == source[key]:
-                lines.pop(key, None)
-            else:
-                lines[key] = value
         if dialogue:
-            dialogue_bundle(server, event, changes)
+            xml = saved["xml"] if saved else _text(
+                _source(server.resource_catalog, event, "xml"), server.preview_metadata)
+            script = story_timeline.compile_script(xml, dialogue)
+            parsed = _read_script(event, **script)
+            roles = story_progress.characters(db)
+            # Events such as 104 use NAME=1 with NAME_STRING and no CHARA definition.
+            inline = {line["speaker"] for line in original["dialogue"] if line["label"]}
+            if (any(role <= 0 or role not in roles for role in parsed["actors"])
+                    or any(line["speaker"] != -1 and line["speaker"] not in roles
+                           and not (line["speaker"] in inline and line["label"])
+                           for line in parsed["dialogue"])):
+                raise ValueError("剧情角色或说话人编号无效")
+            changes.setdefault("scripts", {})[str(event)] = script
+            for kind in ("xml", "txt"):
+                event_bundle(server, event, kind, changes)
     changes["revision"] += 1
     path = Path(db.definitions).with_name("story_edits.json")
     stream = NamedTemporaryFile("w", encoding="utf-8", dir=path.parent, delete=False)

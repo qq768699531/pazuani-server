@@ -135,6 +135,29 @@ class AdminHttpTests(unittest.TestCase):
         self.assertEqual(row["dialogue"][0]["label"], "？？？")
         self.assertEqual(row["dialogue"][1]["speaker"], 475)
 
+    def test_edit_event_timeline(self):
+        from admin import story_timeline as timeline
+        xml = """<root><TotalFrame>6</TotalFrame><MessageFile>Event_000101.txt</MessageFile>
+        <Element Type="2"><Text/><StartFrame>0</StartFrame><EndFrame>5</EndFrame><ID>0</ID></Element>
+        <Element Type="1"><Text>街</Text><StartFrame>0</StartFrame><EndFrame>6</EndFrame><ID>132</ID>
+        <KeyFrame Type="18"><Key Frame="3"><Value>133</Value></Key></KeyFrame></Element></root>"""
+        line = dict(frame=4, speaker=475, style=2, label="甲&乙", text="一\n二")
+        script = dict(frames=6, layers=timeline.read_layers(timeline.ET.fromstring(xml)),
+                      lines=[line, dict(line, frame=1, text="先")])
+        result = timeline.compile_script(xml, script)
+        parsed = admin.stories._read_script(101, **result)
+        self.assertEqual(parsed["dialogue"], [dict(line, frame=1, text="先", line=1), dict(line, line=2)])
+        self.assertEqual(parsed["layers"], script["layers"])
+        script["lines"].append(line)
+        with self.assertRaises(ValueError):
+            timeline.compile_script(xml, script)
+        script["lines"].clear()
+        result = timeline.compile_script(xml, script)
+        self.assertEqual(admin.stories._read_script(101, **result)["dialogue"], [])
+        script["layers"][1]["keys"][0]["value"] = "bad"
+        with self.assertRaises(ValueError):
+            timeline.compile_script(xml, script)
+
     def test_list_options_before_pagination(self):
         def get(query):
             status, body, _ = self.request("GET", "/admin/api/" + query)

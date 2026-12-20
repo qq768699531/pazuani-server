@@ -222,11 +222,12 @@ class ResourceHandler(account_handler.AccountHandler):
                 self.respond(403, {"error": "local access required"})
                 return
             try:
-                text = re.fullmatch(re.escape(ROOT_PATH) + r"/Android/Event/txt/txt_Event_([0-9]{6})\.assetbundle", parsed.path)
+                event = re.fullmatch(re.escape(ROOT_PATH) +
+                                     r"/Android/Event/(xml|txt)/\1_Event_([0-9]{6})\.assetbundle", parsed.path)
                 body = None
-                if text:
-                    from admin.stories import dialogue_bundle
-                    body = dialogue_bundle(self.server, int(text[1]))
+                if event:
+                    from admin.stories import event_bundle
+                    body = event_bundle(self.server, int(event[2]), event[1])
                 if body is None:
                     body = catalog.files[parsed.path].read_bytes()
             except FileNotFoundError:

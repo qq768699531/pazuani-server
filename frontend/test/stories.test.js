@@ -87,9 +87,40 @@ it("saves changes across tabs and resets the draft after saving", async () => {
   await page.get(".atlas-actions .btn-primary").trigger("click");
   await flushPromises();
   expect(post).toHaveBeenCalledWith("/admin/api/stories", {event: 102, expected: 0, actors: {},
-    stages: [{part: 102, name: "新章", requires: [[101, 1]]}], dialogue: {"1": "新台词"}});
+    stages: [{part: 102, name: "新章", requires: [[101, 1]]}], dialogue: {layers: [], lines: [
+      {frame: 2, speaker: -1, label: null, style: null, text: "新台词"}]}});
   expect(page.get(".atlas-actions .btn-primary").element.disabled).toBe(true);
   expect(page.get("h3").text()).toBe("新章");
   expect(page.get(".atlas-list").text()).toContain("新章");
   expect(page.get(".atlas-list").text()).not.toContain("新台词");
+});
+
+it("inserts a frame across dialogue and effects and edits the timeline before saving", async () => {
+  const layer = {kind: "11", params: {}, text: "", start: 1, end: 3, expanded: true,
+    keys: [{track: "16", frame: 1, value: "1"}]};
+  const row = {id: 101, stages: [], actors: [], frames: 3, layers: [layer],
+    dialogue: [0, 1].map(frame => ({frame, speaker: -1, text: "原文" + frame}))};
+  const data = {revision: 0, actors: {}, items: [row]};
+  request.mockResolvedValue(data);
+  post.mockResolvedValue(data);
+  const page = mountAtlas();
+  await flushPromises();
+  const click = text => page.findAll("button").find(b => b.text() === text).trigger("click");
+  await click("剧情对白");
+  await click("下方插入");
+  await page.findAll("textarea")[1].setValue("插入");
+  await click("删除对白");
+  await click("演出时间轴");
+  await page.get(".key-row input:not([type])").setValue("2");
+  await page.get('[aria-label="新增类型"]').setValue("1");
+  await click("新增轨道");
+  await click("＋背景 ID");
+  await click("删除关键帧");
+  await click("删除轨道");
+  await page.get(".atlas-actions .btn-primary").trigger("click");
+  await flushPromises();
+  const script = post.mock.calls.at(-1)[1].dialogue;
+  expect(script.frames).toBe(4);
+  expect(script.lines.map(l => [l.frame, l.text])).toEqual([[1,"插入"],[2,"原文1"]]);
+  expect(script.layers).toEqual([{...layer, start: 2, end: 4, keys: [{frame: 2, track: "16", value: "2"}]}]);
 });

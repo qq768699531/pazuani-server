@@ -1,5 +1,6 @@
 <script setup>
 import { computed, inject, onDeactivated, onMounted, ref, watch } from "vue";
+import StoryTimeline from "./StoryTimeline.vue";
 import TextAtlas from "./shared/TextAtlas.vue";
 import ResourcePicker from "./shared/ResourcePicker.vue";
 import ResourceCard from "./shared/ResourceCard.vue";
@@ -30,7 +31,7 @@ const entries = computed(() => items.value.map(row => ({
     ...row.dialogue.flatMap(line => [speaker(line), line.text])].join(" "),
 })));
 const current = computed(() => items.value.find(row => row.id === selected.value));
-const tabs = ["基本信息", "出场角色", "剧情对白", "前置条件"];
+const tabs = ["基本信息", "出场角色", "剧情对白", "前置条件", "演出时间轴"];
 const tab = ref(tabs[0]), revision = ref(0), draft = ref(), original = ref("");
 const dirty = computed(() => !!draft.value && JSON.stringify(draft.value) !== original.value);
 useDraftPrompt(dirty, "放弃未保存的剧情修改？");
@@ -42,7 +43,9 @@ function reset() {
       const {model_id, star_id} = actors.value[id];
       return [id, {model_id, star_id}];
     })),
-    dialogue: Object.fromEntries(row.dialogue.map(line => [line.line, line.text])),
+    script: {frames: row.frames, layers: row.layers || [],
+      lines: row.dialogue.map(({frame, speaker, text, label = null, style = null}) =>
+        ({frame, speaker, text, label, style}))},
   };
   original.value = JSON.stringify(data);
   draft.value = data && JSON.parse(original.value);
@@ -63,7 +66,7 @@ async function save() {
   try {
     receive(await admin.post("/admin/api/stories", {
       event: selected.value, expected: revision.value, stages: draft.value.stages,
-      actors: changes("actors"), dialogue: changes("dialogue"),
+      actors: changes("actors"), dialogue: JSON.stringify(before.script) === JSON.stringify(draft.value.script) ? {} : draft.value.script,
     }));
     reset();
     admin.status.value = "剧情已保存";
@@ -101,7 +104,7 @@ onMounted(load);
       <p v-if="current.error" class="text-danger" role="alert">{{ current.error }}</p>
       <fieldset v-if="draft" :disabled="busy" class="border-0 p-0">
         <template v-if="tab === tabs[0]">
-          <p>{{ current.frames || 0 }} 帧 · {{ current.actors.length }} 个角色 · {{ current.dialogue.length }} 条对白</p>
+          <p>{{ draft.script.frames || 0 }} 帧 · {{ current.actors.length }} 个角色 · {{ draft.script.lines.length }} 条对白</p>
           <div v-for="stage in draft.stages" :key="stage.part" class="mb-3">
             <label class="w-100">剧情名称 · {{ stage.part }}
               <input class="form-control my-2" v-model="stage.name" maxlength="100" required>
@@ -124,15 +127,10 @@ onMounted(load);
             <label class="col-2">星级<input class="form-control" type="number" min="0" max="7" v-model.number="draft.actors[id].star_id"></label>
           </div>
         </template>
-        <table v-else-if="tab === tabs[2]" class="table align-middle">
-          <thead><tr><th>帧</th><th>说话人</th><th>台词</th></tr></thead>
-          <tbody><tr v-for="line in current.dialogue" :key="line.frame + '-' + line.line">
-            <td class="text-secondary small">{{ line.frame }}</td>
-            <td>{{ speaker(line) }}</td>
-            <td class="line"><textarea class="form-control" lang="ja" rows="3" maxlength="2000"
-              :aria-label="'第 ' + line.frame + ' 帧台词'" v-model="draft.dialogue[line.line]"></textarea></td>
-          </tr></tbody>
-        </table>
+        <template v-else-if="tab === tabs[2] || tab === tabs[4]">
+          <StoryTimeline v-if="!current.error" :key="current.id" :script="draft.script" :actors="actors"
+            :dialogue="tab === tabs[2]" />
+        </template>
         <template v-else>
           <p class="small text-secondary">全部条件满足后开放。无前置条件时，完成教程即可开放。</p>
           <div v-for="stage in draft.stages" :key="stage.part">
@@ -150,5 +148,5 @@ onMounted(load);
 
 <style scoped>
 .model :deep(.preview-image) { width: 2rem; height: 2rem; object-fit: contain; }
-.line { white-space: pre-line; overflow-wrap: anywhere; width: 64%; }
+
 </style>
