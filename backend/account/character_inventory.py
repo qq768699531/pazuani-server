@@ -372,8 +372,11 @@ def equip_data(db, user_id, catalog=None):
                 tables.append({"tbl_id": table_id, "charaList": []})
             if position is None:
                 continue
-            response_path = (
-                f"equipData.tbl_list[{len(tables) - 1}].charaList[{len(tables[-1]['charaList'])}]")
+            slots = tables[-1]["charaList"]
+            if type(position) is not int or not len(slots) <= position < FORMATION_SLOTS:
+                raise FormationUnavailable("formation_slot_invalid", "invalid formation slot position")
+            slots.extend(_empty_slot() for _ in range(position - len(slots)))
+            response_path = f"equipData.tbl_list[{len(tables) - 1}].charaList[{position}]"
             if char_id is not None and data is None:
                 raise FormationUnavailable(
                     "formation_inventory_reference_missing", "formation character missing from inventory",
@@ -394,12 +397,10 @@ def equip_data(db, user_id, catalog=None):
                         "character_inventory._empty_slot" if data is None else "character_instance",
                         response_path,
                         character, issues))
-            tables[-1]["charaList"].append(character)
+            slots.append(character)
         if not any(table["tbl_id"] == selected[0] for table in tables):
             raise FormationUnavailable("selected_formation_missing", "selected formation missing")
         for table in tables:
-            if len(table["charaList"]) > FORMATION_SLOTS:
-                raise FormationUnavailable("formation_slot_count_exceeded", "formation exceeds client slot count")
             table["charaList"].extend(
                 _empty_slot() for _ in range(FORMATION_SLOTS - len(table["charaList"])))
         return {"equipData": {"equip_tbl_id": selected[0], "tbl_list": tables}}

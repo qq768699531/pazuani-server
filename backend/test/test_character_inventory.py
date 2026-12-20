@@ -56,7 +56,7 @@ class FormationValidationTests(unittest.TestCase):
         self.assertEqual(issue["expected"], "string" if field == "param.em_name" else "object")
         self.assertEqual(issue["source_path"], "character_instance." + field)
         self.assertEqual(issue["response_path"],
-                         "equipData.tbl_list[1].charaList[1]." + field)
+                         "equipData.tbl_list[1].charaList[4]." + field)
         self.assertEqual(character, before)
 
     def test_missing_null_and_wrong_types_are_rejected_on_write_and_located_on_read(self):
@@ -99,7 +99,9 @@ class FormationValidationTests(unittest.TestCase):
     def test_valid_instances_and_explicit_or_padded_empty_slots_are_unchanged(self):
         character = CharacterInventoryTests.character(41, 9)
         equipment = formation_equipment(character)["equipData"]
-        self.assertEqual(equipment["tbl_list"][1]["charaList"][1], character)
+        slots = equipment["tbl_list"][1]["charaList"]
+        self.assertEqual([slot["char_id"] for slot in slots], [-1, -1, -1, -1, 41])
+        self.assertEqual(slots[4], character)
         for table in equipment["tbl_list"]:
             self.assertEqual(len(table["charaList"]), 5)
             for slot in table["charaList"]:

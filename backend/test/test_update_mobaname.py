@@ -132,6 +132,17 @@ class UpdateMobanameTests(unittest.TestCase):
         self.assertIn(service.LOGIN_BONUS_PATH + " response_id=400 reason=feature_disabled", logs.output[0])
         self.assertNotIn("session", logs.output[0])
 
+    def test_equip_data_requires_inventory_and_definitions(self):
+        payload = self.update_payload("42")
+        self.success_body(self.signed_request(self.server, service.SAVE_CREATE_PATH, {
+            **payload, "character_id": 0, "inviteCode": "",
+        }))
+        for enabled, catalog in ((False, self.characters), (True, None)):
+            self.server.character_inventory_enabled = enabled
+            self.server.character_catalog = catalog
+            handler = self.signed_request(self.server, service.EQUIP_DATA_PATH, payload)
+            self.error_body(handler, 503)
+
     def test_published_save_initialization_rejects_invalid_request_and_unready_save(self):
         def reject(payload, status, **options):
             handler = self.signed_request(self.server, service.SAVE_INITIALIZE_PATH, payload, **options)

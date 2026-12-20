@@ -106,6 +106,44 @@ class PublishedRoutesTests(SignedRequestCase):
         self.assertEqual(self.post("request_stock"), before)
         self.post("request_dukan")
 
+    def test_equip_data_preserves_saved_tables_positions_and_instances(self):
+        action = "request_equip_data"
+        second = character_definitions.stock_character(self.catalog, 73, 8, db=self.db)
+        character_inventory.grant(self.db, "1", second)
+        character_inventory.save_formation(self.db, "1", 1, [
+            {"tblId": 1, "slotList": [{"id": 73, "sn": 8}, None, {"id": 41, "sn": 0}]},
+        ])
+        before = self.post("request_stock")
+        equip = self.post(action)["equipData"]
+        self.assertEqual(self.post(action), {"equipData": equip})
+        self.assertEqual(equip["equip_tbl_id"], 1)
+        first, active = equip["tbl_list"]
+        self.assertEqual((first["tbl_id"], active["tbl_id"]), (0, 1))
+        self.assertEqual([c["char_id"] for c in first["charaList"]], [41, -1, -1, -1, -1])
+        self.assertEqual([c["char_id"] for c in active["charaList"]], [73, -1, 41, -1, -1])
+        leader = active["charaList"][0]
+        self.assertEqual((leader["serial_no"], leader["uid"], leader["param"]["model_id"]), (8, 28, 27))
+        self.assertEqual(self.post("request_stock"), before)
+        other = self.post(action, user="2")["equipData"]
+        self.assertEqual(other["equip_tbl_id"], 0)
+        self.assertEqual(other["tbl_list"][0]["charaList"][0]["serial_no"], 0)
+
+    def test_equip_data_rejects_missing_or_invalid_formation_without_rebuilding(self):
+        action = "request_equip_data"
+        self.post(action, user="", http=400)
+        self.post(action, user="missing", http=409)
+        database.player.create_save(self.db, "uninitialized", 41)
+        self.post(action, user="uninitialized", http=409)
+        self.assertFalse(character_inventory.starter_inventory_initialized(self.db, "uninitialized"))
+        with database.core.connect(self.db) as db:
+            db.execute("DELETE FROM character_formation WHERE user_id='1'")
+            db.execute("UPDATE character_formation_slots SET serial_no=99 WHERE user_id='2' AND position=0")
+            db.execute("UPDATE character_formation_slots SET position=5 WHERE user_id='guest' AND position=0")
+            db.commit()
+        for user in ("1", "2", "guest"):
+            self.post(action, user=user, http=409)
+            self.assertEqual(character_inventory.count(self.db, user), {"num": 1})
+
     def test_my_friend_data_reads_only_accepted_friends_and_their_settings(self):
         action = "request_my_friend_data"
         with database.friends.transaction(self.db) as tx:

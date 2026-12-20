@@ -16,23 +16,10 @@ import numeric_rules
 import preferences
 import recovery
 import restaurant
-import tutorial_fixture
 import wallet
 import service
 import server_clock
 from signed_result import RESPONDED, UNHANDLED
-
-
-def _equipment(self, user_id, character_id):
-    if not self.server.character_inventory_enabled:
-        return tutorial_fixture.build_tutorial_equip(character_id)
-    if not self.prepare_starter_inventory(user_id, character_id):
-        return RESPONDED
-    try:
-        return character_inventory.equip_data(self.server.db, user_id, self.server.character_catalog)
-    except (character_inventory.FormationUnavailable, LookupError):
-        self.respond(409, {"error": "formation not initialized"})
-        return RESPONDED
 
 
 def dispatch(self, payload):
@@ -295,8 +282,19 @@ def dispatch(self, payload):
                 self.respond(409, {"error": "friend data unavailable"})
                 return RESPONDED
         elif self.path == service.EQUIP_DATA_PATH:
-            data = _equipment(self, payload["user_id"], character_id)
-            if data is RESPONDED:
+            if not self.server.character_inventory_enabled or not self.server.character_catalog:
+                self.error_reason = "character_inventory_not_configured"
+                self.respond(503, {"error": "character inventory unavailable"})
+                return RESPONDED
+            user = payload["user_id"]
+            if not character_inventory.starter_inventory_initialized(self.server.db, user):
+                self.error_reason = "starter_inventory_not_initialized"
+                self.respond(409, {"error": "character inventory unavailable"})
+                return RESPONDED
+            data = character_inventory.equip_data(self.server.db, user, self.server.character_catalog)
+            if data is None:
+                self.error_reason = "save_unavailable"
+                self.respond(409, {"error": "save unavailable"})
                 return RESPONDED
         elif self.path == service.CHARA_BOOST_PATH:
             user = payload["user_id"]

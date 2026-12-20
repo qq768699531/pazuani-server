@@ -9,13 +9,6 @@ TUTORIAL_ITEM_PARAMETERS = {
 }
 
 
-def build_tutorial_equip(character_id):
-    character = build_tutorial_battle(character_id)["friendChara"]
-    return {"equipData": {"equip_tbl_id": 0, "tbl_list": [
-        {"tbl_id": 0, "charaList": [character]}
-    ]}}
-
-
 def build_tutorial_level_data():
     # Original client protocol keys for the local star level-up table.
     return {

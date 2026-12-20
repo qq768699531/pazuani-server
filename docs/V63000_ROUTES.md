@@ -116,7 +116,7 @@
 | POST | `request_delete_friend.php` | 好友模拟 | — | `tgt_id` |
 | POST | `request_dukan.php` | 原有路由 | `CharaCollectionResponse` | — |
 | POST | `request_equip.php` | 原有路由 | — | `equip_tbl_id` |
-| POST | `request_equip_data.php` | 原有路由 | `EquipDataResponse` | — |
+| POST | `request_equip_data.php` | 已开放编队查询 | `EquipDataResponse` | `session_id`、`user_id`、`device_id` |
 | POST | `request_evo_chara.php` | 玩法模拟 | `EvoCharaResponse` | — |
 | POST | `request_evo_chara_id.php` | 玩法扩展 | `EvoCharaIdResponse` | `em_id, awake_lv` |
 | POST | `request_evo_compo.php` | 玩法扩展 | `EvoCompoResponse` | `src_id, dst_id, src_sn, material_array` |
