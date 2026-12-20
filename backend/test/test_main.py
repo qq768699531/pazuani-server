@@ -202,15 +202,16 @@ class MainServerTests(unittest.TestCase):
                 self.assertEqual(request(get_path, {**other, "em_id": 1, "serial_no": 0}), defaults)
                 self.assertFalse(request(get_path, {**query, "em_id": 2})["auto_sell"])
                 self.assertIsNone(request(update_path, {**user, "em_id": 1,
-                                                       "auto_sell": True, "auto_awake": True}))
+                                                       "auto_sell": False, "auto_awake": True}))
                 character_inventory.initialize(server.db)
                 self.assertEqual(request(get_path, query),
-                                 {**defaults, "auto_sell": True, "auto_awake": True,
+                                 {**defaults, "auto_sell": False, "auto_awake": True,
                                   "manpuku_rate": 0.75})
                 for path, payload in (
                     (get_path, {**query, "serial_no": True}),
                     (get_path, {**query, "serial_no": -1}),
                     (get_path, {**query, "em_id": 2 ** 31}),
+                    (update_path, {**user, "em_id": 1, "auto_sell": True, "auto_awake": True}),
                     (update_path, {**user, "em_id": 1, "auto_sell": 1, "auto_awake": False}),
                 ):
                     rejected = self.signed_request(server, path, payload)

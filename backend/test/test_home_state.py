@@ -57,14 +57,31 @@ class HomeStateTests(unittest.TestCase):
         recovery.update(self.db, "a", rules, resource="stamina", amount=10, now=100)
         data = self.project(now=250)
         self.assertEqual((data["user_status"]["stamina"], data["user_status"]["stm_need_sec"]),
-                         (91, 150))
+                         (91, 30))
         with database.commander.commander_transaction(self.db) as transaction:
             commander_state.award_in_transaction(
                 transaction, "a", 121, self.commander, self.resources, now=250)
         data = self.project(now=300)
         self.assertEqual((data["user_status"]["lv"], data["lv_status"]["pl_maxconsumption"],
                           data["user_status"]["stamina"], data["user_status"]["bp_max"]),
-                         (3, 102, 91, 3))
+                         (3, 102, 92, 3))
+        self.assertEqual(data["lv_status"]["pl_maxfriend"], 50)
+        self.assertEqual(data["rec_stm_h"], 20)
+
+    def test_level_bonus_stops_at_six_and_does_not_bank_recovery_time(self):
+        rules = commander_state.recovery_rules(2, self.resources)
+        with database.commander.commander_transaction(self.db) as tx:
+            recovery.initialize_in_transaction(tx, "a", rules, 50, 1, now=100)
+            for amount, expected in ((121, 5), (0, 5), (500, 6)):
+                commander_state.award_in_transaction(tx, "a", amount, self.commander,
+                                                     self.resources, now=3700)
+                self.assertEqual(tx.read("a")[2], expected)
+        rules = commander_state.recovery_rules(self.project(now=7400)["user_status"]["lv"], self.resources)
+        state = recovery.update(self.db, "a", rules, resource="bp", amount=2, now=7500)
+        self.assertEqual((state["bp"], state["bp_full"]), (4, 0))
+        state = recovery.update(self.db, "a", rules, resource="bp", amount=2, now=8000)
+        self.assertEqual((state["bp"], state["bp_next"]), (2, 3600))
+        self.assertEqual(self.project(now=11600)["user_status"]["bp"], 3)
 
     def test_missing_wallet_and_protocol_overflow_are_explicit(self):
         with database.commander.commander_transaction(self.db) as transaction:

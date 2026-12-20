@@ -12,6 +12,11 @@ class Rules:
     bp_max: int
     bp_interval: int
 
+    @property
+    def bp_storage_limit(self):
+        # 指南 0.30：升级奖励可额外积存一整条斗志。
+        return 2 * self.bp_max
+
     def __post_init__(self):
         if any(type(value) is not int or not 1 <= value <= MAX_INT for value in (
                 self.stamina_max, self.stamina_interval, self.bp_max, self.bp_interval)):
@@ -30,12 +35,13 @@ class RecoveryConflict(Exception):
         super().__init__(message)
 
 
-def _advance(value, anchor, maximum, interval, now):
-    if not 0 <= value <= maximum or now < anchor:
+def _advance(value, anchor, maximum, interval, now, *, limit=None):
+    limit = maximum if limit is None else limit
+    if not 0 <= value <= limit or now < anchor:
         raise RecoveryConflict(
             "invalid recovery state or clock",
-            reason="recovery_balance_invalid" if not 0 <= value <= maximum else "recovery_clock_invalid")
-    if value == maximum:
+            reason="recovery_balance_invalid" if not 0 <= value <= limit else "recovery_clock_invalid")
+    if value >= maximum:
         return value, anchor
     gained = (now - anchor) // interval
     if gained >= maximum - value:
@@ -64,7 +70,7 @@ def settle(rules, existing, initial_bp, resource, amount, now):
         stamina, stamina_anchor = _advance(
             existing[0], existing[1], rules.stamina_max, rules.stamina_interval, now)
         bp, bp_anchor = _advance(
-            existing[2], existing[3], rules.bp_max, rules.bp_interval, now)
+            existing[2], existing[3], rules.bp_max, rules.bp_interval, now, limit=rules.bp_storage_limit)
     if resource == "stamina":
         if amount > stamina:
             raise LookupError("insufficient stamina")
@@ -74,7 +80,7 @@ def settle(rules, existing, initial_bp, resource, amount, now):
     elif resource == "bp":
         if amount > bp:
             raise LookupError("insufficient BP")
-        if bp == rules.bp_max:
+        if bp >= rules.bp_max:
             bp_anchor = now
         bp -= amount
     return (stamina, stamina_anchor, bp, bp_anchor), {
@@ -83,7 +89,7 @@ def settle(rules, existing, initial_bp, resource, amount, now):
         "stamina_full": 0 if stamina == rules.stamina_max else (
             stamina_anchor + (rules.stamina_max - stamina) * rules.stamina_interval - now),
         "bp": bp, "bp_max": rules.bp_max,
-        "bp_next": 0 if bp == rules.bp_max else bp_anchor + rules.bp_interval - now,
-        "bp_full": 0 if bp == rules.bp_max else (
+        "bp_next": 0 if bp >= rules.bp_max else bp_anchor + rules.bp_interval - now,
+        "bp_full": 0 if bp >= rules.bp_max else (
             bp_anchor + (rules.bp_max - bp) * rules.bp_interval - now),
     }

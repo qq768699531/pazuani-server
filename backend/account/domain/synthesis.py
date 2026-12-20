@@ -7,11 +7,17 @@ from . import numeric_rules
 from .numeric_rules import MAX_CLIENT_INT as MAX_INT
 
 
+def same_form(target, material):
+    return (target["char_id"] == material["char_id"]
+            and all(target["param"][field] == material["param"][field]
+                    for field in ("book_no", "em_name", "rarity_id")))
+
+
 def awake_material_allowed(target, material, rules):
     target_id = target["char_id"]
     material_id = material["char_id"]
     if material_id == target_id:
-        return True
+        return same_form(target, material)
     # Original client protocol field `rarity_id` carries the star definition ID.
     star_id = target["param"].get("rarity_id")
     if type(star_id) is not int or not 0 <= star_id <= MAX_INT:
@@ -63,7 +69,7 @@ def _apply_awakening(target, materials, rules, current, material_levels, updated
 
 
 def _apply_grace(target, materials, capability, updated):
-    if any(material["char_id"] != target["char_id"] for material in materials):
+    if any(not same_form(target, material) for material in materials):
         raise ValueError("synthesis material does not match character")
     maximum = capability
     current_slots = target.get("grace_num")
@@ -107,6 +113,10 @@ def calculate(target, materials, mode, rules, progression, *, capability, campai
         cost = cost_rate * (current + sum(level + 1 for level in material_levels))
         if mode == "awake":
             _apply_awakening(target, materials, rules, current, material_levels, updated)
+            # Guide 0.30: each identical copy opens one configured slot, unlike raccoons.
+            if capability and target["grace_num"] < capability:
+                copies = sum(same_form(target, material) for material in materials)
+                updated["grace_num"] = min(capability, target["grace_num"] + copies)
         else:
             _apply_grace(target, materials, capability, updated)
 

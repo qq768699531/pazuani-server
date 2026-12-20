@@ -8,8 +8,10 @@ def initialize_character_inventory(path):
     with connect(path) as connection:
         connection.executescript(_sql("initialize_character_inventory_01"))
         connection.execute(_sql("initialize_draw_serials"))
+        connection.execute(_sql("initialize_character_encounters"))
         connection.execute(_sql("backfill_character_history"))
         connection.execute(_sql("initialize_character_settings"))
+        connection.executescript(_sql("initialize_restaurant_01"))
         connection.commit()
 
 
@@ -159,6 +161,11 @@ class CharacterInventoryTransaction(InventoryTransaction, RecoveryTransaction):
         if any(slot is not None and not self.owns_character(user_id, slot["id"], slot["sn"])
                for slot in slots):
             raise sqlite3.IntegrityError("character not owned")
+        if table_id == 0:
+            # 指南 0.30：更换第一队总大将重置饱腹度，保留当天领奖记录。
+            leader = (slots[0] if slots else None) or {}
+            self._connection.execute(_sql("reset_changed_restaurant_leader"),
+                                     (user_id, leader.get("id"), leader.get("sn")))
         self._connection.execute(
             _sql("characterinventorytransaction_replace_formation_01"), (user_id, table_id)
         )

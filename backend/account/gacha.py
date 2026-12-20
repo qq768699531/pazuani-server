@@ -4,7 +4,12 @@ import random
 
 import character_inventory
 import character_definitions
+import character_synthesis
+import database.character
 import database.gacha
+import stock_actions
+import wallet
+from domain import synthesis
 import numeric_rules
 import puzzle_rules
 import server_clock
@@ -27,7 +32,98 @@ BILL_TABS = {3: ("rare", 1, 3), 5: ("rare_10", 10, 4), 26: ("absolute", 1, None)
              28: ("sengoku", 1, 24), 30: ("sengoku10", 10, 29)}
 TICKETS = {kind: item for kind, _, item in BILL_TABS.values() if item}
 TAB_ORDER = -2
-STEPS = dict(enumerate(database.gacha.STEP_KINDS, 1))
+
+
+def step_kind(group):
+    if type(group) is not int or not 1 <= group < 2**31:
+        raise LookupError("invalid step-up group")
+    return "stepup" if group == 1 else f"stepup{group}"
+
+
+def steps(configs):
+    groups = ((database.gacha.step_number(k), k) for k in configs if database.gacha.is_step(k))
+    return dict(sorted(groups))
+
+
+# 测试兼容候选，按武将 ID 匹配，星级用于排除未导入资料的占位定义。
+GUIDE_POOLS = {
+    "rare": {
+        146: 4,  # 山県昌景
+        153: 4,  # 柿崎景家
+        160: 4,  # 鬼庭綱元
+        168: 4,  # 丹羽長秀
+        176: 4,  # 加藤清正
+        185: 4,  # 服部半蔵
+        144: 5,  # 飯富虎昌
+        151: 5,  # 宇佐美定満
+        159: 5,  # 片倉景綱
+        166: 5,  # 柴田勝家
+        171: 5,  # 羽柴秀吉
+        183: 5,  # 井伊直政
+        172: 6,  # 関白・豊臣秀吉
+        182: 6,  # 本多忠勝
+    },
+    "friend": {
+        1: 3,  # 慶次郎
+        5: 3,  # 弁丸
+        9: 3,  # 五右衛門
+        13: 3,  # 茶々
+        17: 3,  # 風魔忍者
+    },
+    "black": {
+        4: 6,  # 炎槍・前田慶次
+        8: 6,  # 名将・真田幸村
+        12: 6,  # 大盗賊・石川五右衛門
+        16: 6,  # 救世済民・顕如
+        20: 6,  # 五代目風魔小太郎
+        871: 6,  # 濃姫
+    },
+    "gold": {
+        1038: 6,  # 大友宗麟＋
+        142: 5,  # 武田信玄
+        149: 5,  # 上杉謙信
+        156: 5,  # 伊達政宗
+        163: 5,  # 織田信長
+        179: 5,  # 徳川家康
+    },
+    "silver": {
+        152: 5,  # 直江兼続
+        175: 5,  # 石田三成
+        474: 5,  # 明智光秀
+        828: 5,  # 浅井長政
+        831: 5,  # お市
+        1002: 5,  # 毛利元就
+    },
+    "wonder": {
+        1664: 6,  # 朱雀
+        1666: 6,  # 青龍
+        1668: 6,  # 白虎
+        1670: 6,  # 麒麟
+        1672: 6,  # 玄武
+        200015: 7,  # ジョカ・炎
+        200016: 7,  # ジョカ・氷
+        200017: 7,  # ジョカ・嵐
+        200018: 7,  # ジョカ・聖
+        200019: 7,  # ジョカ・魔
+        200029: 7,  # 八岐大蛇・炎
+        200030: 7,  # 八岐大蛇・氷
+        200031: 7,  # 八岐大蛇・嵐
+        200032: 7,  # 八岐大蛇・聖
+        200033: 7,  # 八岐大蛇・魔
+    },
+}
+
+
+def seed_guide_pools(db, catalog):
+    """仅为未编辑的卡池写入完整候选名单，保持关闭。"""
+    available = set(pool_ids(catalog))
+    complete = {}
+    for kind, roster in GUIDE_POOLS.items():
+        if all(key in available and catalog[key].get("star_level") == stars
+               for key, stars in roster.items()):
+            complete[kind] = roster
+    if complete:
+        database.gacha.seed_rosters(db, complete)
 
 
 class MissingTicket(LookupError):
@@ -36,7 +132,7 @@ class MissingTicket(LookupError):
 
 def validate_stepup(data, *, use_item):
     group, real = data.get("gacha_id"), data.get("real_gacha_id")
-    if type(group) is not int or type(real) is not int or group != real or group not in STEPS:
+    if type(group) is not int or type(real) is not int or group != real or not 1 <= group < 2**31:
         raise LookupError("unknown step-up pool")
     if data.get("isUseItem", use_item) is not use_item or data.get("select_stepup", True) is not True:
         raise LookupError("inconsistent step-up request")
@@ -46,7 +142,7 @@ def order_pool(mode, sale, quantity):
     if mode == "boss_gacha":
         return "boss", 1
     if mode == "stepup_gacha":
-        return STEPS[sale], 1
+        return step_kind(sale), 1
     if sale == 1:
         return "paid", quantity
     if sale not in BILL_TABS:
@@ -68,9 +164,10 @@ def parameters(db, configs=None, now=None):
         "defCost": 1, "nowCost": 1, "campaignTimer": 0,
         "pictureName": "", "start_date": 0, "end_date": 0, "numExec": 0,
     }
-    configs = configs or database.gacha.configs(db)
+    if configs is None:
+        configs = database.gacha.configs(db)
     now = server_clock.unix_seconds() if now is None else now
-    config = configs["friend"]
+    config = configs.get("friend", database.gacha.DrawConfig("休止中", "", None, None, 0))
     friend = {
         **unavailable, "title": config.title, "txt": config.description if config.is_open(now) else "休止中",
         "start_date": config.starts_at or 0, "end_date": config.ends_at or 0,
@@ -108,7 +205,7 @@ def pool_ids(catalog):
 
 def eligible_ids(catalog, kind):
     keys = pool_ids(catalog)
-    if kind in database.gacha.STEP_KINDS:
+    if database.gacha.is_step(kind):
         return [key for key in keys if catalog[key]["param"]["rarity_id"] > 0]
     return keys
 
@@ -119,13 +216,13 @@ def configured_pool(tx, catalog, kind):
     if not configured:
         return [], {}
     keys = [key for key in eligible_ids(catalog, kind) if key in configured]
-    if kind in database.gacha.STEP_KINDS:
-        keys = sorted(keys, key=lambda key: (-catalog[key]["param"]["rarity_id"], key))[:5]
+    if database.gacha.is_step(kind):
+        keys = sorted(keys, key=lambda key: (-catalog[key]["param"]["rarity_id"], key))
     return keys, configured
 
 
 def box_pool(tx, catalog, user):
-    # 已开启的箱子保留原顺序，仅移除已不可用的定义；重置后采用新方案。
+    # 已开启的箱子保留原顺序，仅移除已不可用的定义；重置后采用新名单。
     candidates, _ = configured_pool(tx, catalog, "box")
     box = tx.snapshot(user, "box")
     if box is None or not candidates:
@@ -151,6 +248,36 @@ def grant_unit(transaction, user, catalog, char, *, level=None):
     data = character_inventory._encode_character(unit)
     transaction.add_character(user, char, serial, data)
     return character_inventory.project_grace_capability(unit, transaction.grace_capability(char))
+
+
+def _apply_draw_settings(transaction, user, unit):
+    """测试兼容行为。按序号选择首个可觉醒的据点同款，自动觉醒免手续费，无目标则保留新卡。"""
+    char, serial = unit["char_id"], unit["serial_no"]
+    sell, awaken = transaction.character_settings(user, char)
+    if not sell and not awaken:
+        return
+    db = transaction.definition_connection()
+    inv = database.character.CharacterInventoryTransaction(db)
+    if sell:
+        price, bonus = stock_actions._sale_price(inv, user, (char, serial), unit)
+        wallet.change(inv, user, money=price, anitama=bonus)
+    else:
+        rules = character_synthesis.load_rules(db)
+        for target in transaction.awakening_targets(user, char, serial):
+            if (not synthesis.same_form(target, unit)
+                    or target["awake_param"]["lv"] >= rules["awakening_max_level"]):
+                continue
+            updated, _ = synthesis.calculate(target, [unit], "awake", rules, None,
+                                              capability=transaction.grace_capability(char),
+                                              campaign_active=False)
+            updated["skill"] = puzzle_rules.active_skills(unit["param"], updated["awake_param"]["lv"])
+            inv.synthesis_update_character(user, char, target["serial_no"],
+                                            character_inventory._encode_character(updated))
+            break
+        else:
+            return
+    inv.synthesis_delete_character(user, char, serial)
+    unit["auto_sell_awake_ret"] = True
 
 
 def _replay_draw(previous, count, mode, target, catalog):
@@ -183,7 +310,7 @@ def draw(db, user_id, count, request_id=None, *, catalog=None, random_pool=False
     elif mode == "campaign":
         kind, count = CAMPAIGN[group]
     elif mode == "stepup":
-        kind = STEPS[group]
+        kind = step_kind(group)
     elif mode in ("friend", "boss") or mode in TICKETS:
         kind = mode
     else:
@@ -264,7 +391,10 @@ def draw(db, user_id, count, request_id=None, *, catalog=None, random_pool=False
         results = []
         for char_id in picks:
             if catalog:
-                results.append(grant_unit(transaction, user_id, catalog, char_id))
+                unit = grant_unit(transaction, user_id, catalog, char_id)
+                if kind == "friend":
+                    _apply_draw_settings(transaction, user_id, unit)
+                results.append(unit)
                 continue
             total, last_serial = transaction.inventory_capacity(user_id, char_id)
             serial_no = allocate_serials(total, last_serial if last_serial is not None else -1,

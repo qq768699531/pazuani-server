@@ -1,28 +1,27 @@
 <script setup>
-import { inject, shallowRef } from "vue";
+import { computed, inject, onMounted, ref } from "vue";
+import { api } from "./api.js";
 import TextAtlas from "../shared/TextAtlas.vue";
 import PoolPlans from "./PoolPlans.vue";
 
 const admin = inject("admin");
-const steps = ["阶梯卡池", "阶梯二卡池", "阶梯三卡池"].map((name, index) => ({
-  id: index ? "stepup" + (index + 1) : "stepup", name, weighted: true, limit: 5,
-  rule: "每个页签独立计数。召唤券和订单共用进度，每第三抽只在最高稀有度的成员中按权重抽取。",
-}));
+const special = {name: "特赏卡池", weighted: true,
+  rule: "客户端只展示前 5 人，抽取使用完整名单。各特赏池独立计数。召唤券和订单共用进度，每第三抽只在最高稀有度的成员中按权重抽取。"};
 const tabs = [
-  ["gold", "金"], ["silver", "银"], ["black", "黑"], ["wonder", "奇迹"],
-  ["rare", "稀有"], ["rare_10", "稀有十连"], ["absolute", "必得"],
+  ["gold", "金券"], ["silver", "银券"], ["black", "黑券"], ["wonder", "神符"],
+  ["rare", "普通常驻单抽"], ["rare_10", "普通常驻十连"], ["absolute", "必得"],
   ["sengoku", "战国"], ["sengoku10", "战国十连"], ["limited_friend", "限定好友"],
 ].map(([id, label]) => ({
   id, name: label + "卡池", weighted: true,
-  rule: id === "limited_friend" ? "开放时在好友页展示，普通好友方案不变。"
+  rule: id === "limited_friend" ? "开放时在好友页展示，普通好友名单不变。"
+    : id === "rare" || id === "rare_10" ? "普通常驻单抽与十连共用名单和权重，开放时间和开关分别设置。"
     : label.endsWith("十连") ? "每次按本页权重独立抽取 10 次。" : "按本页权重抽取。",
 }));
-const types = [
+const fixed = [
   {id: "friend", name: "好友卡池", weighted: true,
     rule: "好友单抽和十连按权重独立抽取。"},
   {id: "box", name: "活动箱卡池",
-    rule: "从名单中随机选取最多 10 人，不重复抽取。已开启的箱子在重置后使用新方案。"},
-  ...steps,
+    rule: "从名单中随机选取最多 10 人，不重复抽取。已开启的箱子在重置后使用新名单。"},
   ...tabs,
   {id: "boss", name: "指定首领卡池",
     rule: "仅允许指定名单中的武将。好友点和订单均直接获得指定目标。"},
@@ -31,19 +30,73 @@ const types = [
 ];
 const fields = {id: {label: "卡池 ID"}, name: {label: "名称"},
   meta: {label: "方式", choices: {"权重": "权重", "名单": "名单"}}};
-const entries = types.map(({id, name, weighted}) => ({id, name, meta: weighted ? "权重" : "名单"}));
-const selected = shallowRef(types[0]);
+const kinds = ref([]), current = ref(""), busy = ref(false), error = ref("");
+const creating = ref(false), title = ref(""), kind = ref("stepup");
+const types = computed(() => kinds.value.map(({kind: id, title}) => {
+  const base = fixed.find(row => row.id === id) || special;
+  return {...base, id, name: title ? title + " · " + base.name : base.name,
+    roster: id === "rare_10" ? "rare" : id, meta: base.weighted ? "权重" : "名单"};
+}));
+const available = computed(() => fixed.filter(t => !types.value.some(row => row.id === t.id)));
+const rosters = computed(() => [...new Set(types.value.map(t => t.roster))]);
+const selected = computed(() => types.value.find(t => t.id === current.value));
 function choose(id) {
-  const type = types.find(row => row.id === id);
-  if (selected.value !== type) admin.navigate(() => { selected.value = type; });
+  if (current.value !== id) admin.navigate(() => { current.value = id; });
 }
+function rename(id, title) {
+  const item = kinds.value.find(t => t.kind === id);
+  if (item) item.title = title;
+}
+async function refresh(payload) {
+  busy.value = true;
+  error.value = "";
+  try {
+    let next = current.value;
+    if (payload) {
+      const result = await admin.post(api.gachaKinds, payload);
+      if (payload.delete) {
+        kinds.value = kinds.value.filter(t => t.kind !== payload.delete);
+      } else {
+        next = result.kind;
+        kinds.value.push(result);
+        title.value = "";
+        kind.value = "stepup";
+        creating.value = false;
+      }
+    }
+    kinds.value = (await admin.request(api.gachaKinds)).kinds;
+    current.value = kinds.value.some(t => t.kind === next) ? next
+      : kinds.value.find(t => t.kind === "friend")?.kind ?? kinds.value[0]?.kind ?? "";
+  } catch (reason) { error.value = reason.message; }
+  finally { busy.value = false; }
+}
+function remove(id) {
+  if (confirm(`确定删除「${selected.value.name}」(${id})？此操作无法撤销。`))
+    admin.navigate(() => refresh({delete: id}));
+}
+onMounted(() => refresh());
 </script>
 
 <template>
+  <p v-if="error" class="alert alert-danger" role="alert">{{ error }}
+    <button class="btn btn-sm btn-outline-danger" @click="refresh()">刷新</button>
+  </p>
+  <form v-if="creating" class="d-flex gap-2 align-items-center flex-wrap mb-2" @submit.prevent="admin.navigate(() => refresh({kind, title}))">
+    <select v-model="kind" aria-label="新卡池类型" class="form-select w-auto">
+      <option value="stepup">独立特赏卡池</option>
+      <option v-for="item in available" :key="item.id" :value="item.id">{{ item.name }}</option>
+    </select>
+    <input v-model.trim="title" aria-label="新卡池名称" placeholder="卡池名称" required maxlength="100" class="form-control w-auto">
+    <button class="btn btn-primary" :disabled="busy || !title">创建卡池</button>
+    <button type="button" class="btn btn-outline-secondary" @click="creating = false">取消</button>
+  </form>
   <TextAtlas title="卡池管理" unit="卡池" prefix="pool" placeholder="卡池名称或 ID"
-    :fields="fields" :entries="entries" :selection="selected.id" @select="choose">
-    <KeepAlive>
-      <PoolPlans :key="selected.id" :type="selected" />
+    :fields="fields" :entries="types" :selection="current" :busy="busy" empty="暂无卡池，请新增卡池" @select="choose">
+    <template #actions>
+      <button class="btn btn-sm btn-outline-primary" :disabled="busy || creating" @click="creating = true">新增卡池</button>
+    </template>
+    <KeepAlive v-for="id in rosters" :key="id">
+      <PoolPlans v-if="selected?.roster === id" :type="selected" @renamed="rename" @remove="remove" />
     </KeepAlive>
   </TextAtlas>
 </template>

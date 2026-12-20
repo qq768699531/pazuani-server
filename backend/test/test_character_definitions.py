@@ -839,7 +839,7 @@ class TutorialAcquisitionTests(unittest.TestCase):
         new = commander_state.recovery_rules(2, resource_rules)
         state = recovery.update(self.db, "user", new, now=250)
         self.assertEqual((state["stamina"], state["stamina_max"], state["stamina_next"], state["bp_max"]),
-                         (90, 101, 150, 3))
+                         (90, 101, 30, 3))
 
     def test_replay_returns_actual_character_without_mutating_any_inventory(self):
         self.create("user", 0)
@@ -996,11 +996,11 @@ class TutorialAcquisitionTests(unittest.TestCase):
             handler = request(service.MY_PAGE_PATH, payload, self.tutorials)
             handler.send_response.assert_called_once_with(200)
             plaintext = wire_protocol.transform(base64.b64decode(handler.wfile.getvalue()), config[0]).decode()
-            self.assertEqual(json.loads(plaintext.split("\n", 2)[2])["user_status"]["bp"], 2)
+            self.assertEqual(json.loads(plaintext.split("\n", 2)[2])["user_status"]["bp"], 5)
         update_name = request(service.UPDATE_DISPLAY_NAME_PATH, payload, self.tutorials)
         update_name.send_response.assert_called_once_with(200)
         boss = {**payload, "damage": 10, "medal_boost_rate": 1.0}
-        self.assertEqual(service.boss_result(self.db, boss)["now_bp"], 2)
+        self.assertEqual(service.boss_result(self.db, boss)["now_bp"], 5)
         mission = {key: 0 for key in database.player._MISSION_COUNTERS}
         mission["defeat_enemy_array"] = []
         self.assertTrue(database.player.record_tutorial_mission_battle(self.db, "user", mission))

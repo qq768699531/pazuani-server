@@ -373,6 +373,8 @@ class Fc2Tests(unittest.TestCase):
             self.assertEqual(result["lv"], expected)
         for sn, level in ((0, 1), (1, 40)):
             unit = character_definitions.stock_character(catalog, 3, sn)
+            if sn == 1:
+                unit["lv"] = unit["param"]["em_maxlv"]
             unit["awake_param"]["lv"] = level
             character_inventory.grant(paths, "new", unit)
         self.assertEqual(game_views.handle(paths, "new", "evo_chara", {}, catalog, True),
@@ -387,6 +389,10 @@ class Fc2Tests(unittest.TestCase):
         with self.assertRaises(LookupError):
             play_actions.handle(paths, "new", "evo_compo",
                                 dict(data, material_array=[dict(item_type=1, item_id=3, item_sn=9)]), catalog)
+        with self.assertRaisesRegex(ValueError, "maximum level"):
+            play_actions.handle(paths, "new", "evo_compo",
+                                dict(data, src_sn=0, material_array=[dict(item_type=1, item_id=3, item_sn=1)]),
+                                catalog)
         play_actions.handle(paths, "new", "evo_compo", data, catalog)
         with database.character.character_inventory_transaction(paths) as tx:
             self.assertIsNone(tx.synthesis_character("new", 3, 1))

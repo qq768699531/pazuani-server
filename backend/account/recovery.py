@@ -51,7 +51,7 @@ def increase_stamina_limit_in_transaction(transaction, user_id, old_rules, new_r
     if existing[4:] == new_policy:
         return
     if (existing[4:] != old_policy or not 0 <= existing[0] <= old_rules.stamina_max
-            or not 0 <= existing[2] <= old_rules.bp_max):
+            or not 0 <= existing[2] <= old_rules.bp_storage_limit):
         raise RecoveryConflict("invalid recovery state or policy transition")
     stamina, anchor = existing[0], existing[1]
     if now - anchor >= (old_rules.stamina_max - stamina) * old_rules.stamina_interval:

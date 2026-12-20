@@ -28,6 +28,27 @@ from . import fixtures
 
 
 class GachaTests(unittest.TestCase):
+    def test_guide_rosters_require_complete_definitions_and_preserve_edits(self):
+        catalog = {key: {"star_level": stars, "model_id": key, "param": {}, "awake_param": {}}
+                   for roster in gacha.GUIDE_POOLS.values() for key, stars in roster.items()}
+        original = database.gacha.pools_for(self.db, "friend")
+        catalog[1038]["resource_only"] = True
+        gacha.seed_guide_pools(self.db, catalog)
+        self.assertEqual(database.gacha.pools_for(self.db, "gold")["entries"], [])
+        del catalog[1038]["resource_only"]
+        gacha.seed_guide_pools(self.db, catalog)
+        gacha.seed_guide_pools(self.db, catalog)
+        self.assertEqual(database.gacha.pools_for(self.db, "friend"), original)
+        for kind, count in (("black", 6), ("silver", 6), ("gold", 6), ("wonder", 15), ("rare", 14), ("rare_10", 14)):
+            state = database.gacha.pools_for(self.db, kind)
+            self.assertEqual(state["revision"], 1)
+            self.assertFalse(database.gacha.configs(self.db)[kind].enabled)
+            entries = state["entries"]
+            self.assertEqual(len(entries), count)
+            self.assertEqual({row["weight"] for row in entries}, {1})
+            if kind == "gold":
+                self.assertIn({"id": 1038, "weight": 1}, entries)
+
     def setUp(self):
         self.db = str(Path.cwd() / (".gacha-test-" + uuid.uuid4().hex + ".sqlite"))
         self.addCleanup(self.cleanup_database)
@@ -47,7 +68,7 @@ class GachaTests(unittest.TestCase):
         inventory.grant(self.db, "b", self.starter)
 
     def _check_empty_pool(self, path, kind):
-        self.assertEqual(database.gacha.pools_for(path, kind), dict(revision=0, active=None, pools=[]))
+        self.assertEqual(database.gacha.pools_for(path, kind), dict(revision=0, entries=[]))
         config = admin_player.gacha_config(path, kind)
         self.assertFalse(config["values"]["enabled"])
         self.assertTrue(config["empty"])
@@ -56,9 +77,9 @@ class GachaTests(unittest.TestCase):
         fixtures.open_pool(path, kind, [7])
         opened = admin_player.gacha_config(path, kind)
         self.assertTrue(opened["values"]["enabled"])
-        empty = [dict(name="A", entries=[])]
-        database.gacha.save_pools(path, kind, "A", empty, 1, set())
-        self.assertEqual(database.gacha.pools_for(path, kind)["pools"], empty)
+        empty = []
+        database.gacha.save_pools(path, kind, empty, 1, set())
+        self.assertEqual(database.gacha.pools_for(path, kind)["entries"], empty)
         self.assertFalse(admin_player.gacha_config(path, kind)["values"]["enabled"])
         with self.assertRaisesRegex(ValueError, "changed since"):
             admin_player.update_gacha_config(path, dict(enabled=True), opened["revision"], kind)
@@ -68,6 +89,8 @@ class GachaTests(unittest.TestCase):
             path = fixtures.two_databases(root)
             gacha.initialize(path)
             for kind in database.gacha.POOL_KINDS:
+                if kind == "rare_10":
+                    continue  # Same roster and revision as rare.
                 with self.subTest(kind=kind):
                     self._check_empty_pool(path, kind)
             with database.core.connect(path) as db, db:
@@ -75,29 +98,18 @@ class GachaTests(unittest.TestCase):
             gacha.initialize(path)
             self.assertFalse(any(c.enabled for c in database.gacha.configs(path).values()))
 
-    def test_migrate_friend_plans_once_and_validate_pool_rules(self):
-        import sqlite3
-        with tempfile.TemporaryDirectory() as root:
-            path = str(Path(root) / "legacy.sqlite")
-            with sqlite3.connect(path) as db:
-                db.executescript("""
-                    CREATE TABLE friend_pool_settings(id INTEGER PRIMARY KEY, active TEXT, revision INTEGER);
-                    INSERT INTO friend_pool_settings VALUES(1,'A',7);
-                    CREATE TABLE friend_pool_entries(pool TEXT, char_id INTEGER, weight INTEGER);
-                    INSERT INTO friend_pool_entries VALUES('A',7,4);
-                """)
-            db.close()
-            gacha.initialize(path)
-            old = database.gacha.friend_pools(path)
-            self.assertEqual((old["revision"], old["active"], old["pools"][0]["entries"]), (7, "A", [{"id": 7, "weight": 4}]))
-            database.gacha.save_friend_pools(path, None, [], 7, set())
-            gacha.initialize(path)
-            self.assertEqual(database.gacha.friend_pools(path), dict(revision=8, active=None, pools=[]))
-            for kind, count, weight in (("stepup", 6, 1), ("stepup2", 6, 1), ("stepup3", 6, 1),
-                                        ("boss", 1, 2), ("box", 1, 2)):
-                entries = [dict(id=i, weight=weight) for i in range(1, count+1)]
-                with self.assertRaises(ValueError):
-                    database.gacha.save_pools(path, kind, "A", [dict(name="A", entries=entries)], 0, set(range(1, 7)))
+    def test_deleted_pools_stay_deleted_and_step_ids_are_never_reused(self):
+        for kind in database.gacha.POOL_KINDS:
+            database.gacha.delete_pool(self.db, kind)
+        gacha.initialize(self.db)
+        self.assertEqual(database.gacha.configs(self.db), {})
+        self.assertFalse(gacha.parameters(self.db)["gachaPossible"])
+        self.assertEqual(database.gacha.create_pool(self.db, "春")["kind"], "stepup4")
+        for kind in ("boss", "box"):
+            database.gacha.create_pool(self.db, kind, kind)
+            revision = database.gacha.pools_for(self.db, kind)["revision"]
+            with self.assertRaises(ValueError):
+                database.gacha.save_pools(self.db, kind, [dict(id=1, weight=2)], revision, {1})
 
     def test_friend_pool_revision_validation_and_retry(self):
         from .test_character_definitions import definition, parse_rows
@@ -109,25 +121,25 @@ class GachaTests(unittest.TestCase):
         gacha.initialize(path)
         inventory.initialize_starter_inventory(path, "a", self.starter)
         catalog = parse_rows([definition(7, 42), definition(9, 77, 9)])
-        pools = [{"name": "A", "entries": [{"id": 9, "weight": 3}, {"id": 7, "weight": 1}]}]
-        saved = database.gacha.save_friend_pools(path, "A", pools, 0, {7, 9})
+        roster = [{"id": 9, "weight": 3}, {"id": 7, "weight": 1}]
+        saved = database.gacha.save_pools(path, "friend", roster, 0, {7, 9})
         from database import admin_player
         current = admin_player.gacha_config(path)
         admin_player.update_gacha_config(path, dict(enabled=True), current["revision"])
         gacha.initialize(path)
-        self.assertEqual(database.gacha.friend_pools(path), saved)
+        self.assertEqual(database.gacha.pools_for(path, "friend"), saved)
         with self.assertRaises(ValueError):
-            database.gacha.save_friend_pools(path, None, [], 0, set())
+            database.gacha.save_pools(path, "friend", [], 0, set())
         for entries in ([{"id": 8, "weight": 1}], [{"id": 7, "weight": True}],
-                        [{"id": 7, "weight": 0}], pools[0]["entries"] * 2):
+                        [{"id": 7, "weight": 0}], roster * 2):
             with self.assertRaises(ValueError):
-                database.gacha.save_friend_pools(path, "A", [{"name": "A", "entries": entries}], 1, {7, 9})
-        self.assertEqual(database.gacha.friend_pools(path), saved)
+                database.gacha.save_pools(path, "friend", entries, 1, {7, 9})
+        self.assertEqual(database.gacha.pools_for(path, "friend"), saved)
         with patch.object(gacha.random, "choices", return_value=[9]) as choose:
             result = gacha.draw(path, "a", 1, "retry", catalog=catalog, random_pool=True)
             choose.assert_called_once_with([7, 9], weights=[1, 3], k=1)
-        pools[0]["entries"].pop(0)
-        database.gacha.save_friend_pools(path, "A", pools, 1, {7, 9})
+        roster.pop(0)
+        database.gacha.save_pools(path, "friend", roster, 1, {7, 9})
         self.assertEqual(gacha.draw(path, "a", 1, "retry", catalog=catalog, random_pool=True), result)
         self.assertEqual({x["char_id"] for x in gacha.draw(
             path, "a", 10, "new", catalog=catalog, random_pool=True)}, {7})

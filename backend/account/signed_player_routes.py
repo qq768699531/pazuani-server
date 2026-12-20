@@ -10,7 +10,6 @@ import home_state
 import friends
 import training
 import story_progress
-import json
 import logging
 import mail
 import numeric_rules
@@ -138,20 +137,15 @@ def dispatch(self, payload):
                 self.error_reason = "save_missing_or_tutorial_state_unsupported"
                 self.respond(409, {"error": "save unavailable"})
                 return RESPONDED
+            if self.server.character_catalog is None:
+                self.respond(503, {"error": "character catalog not configured"})
+                return RESPONDED
             try:
-                characters = service.character_list(
-                    {"chara_id_list": json.dumps([character_id])},
-                    self.server.character_catalog, self.server.character_placeholder_defaults)
+                data = restaurant.details(self.server.db, user_id, self.server.character_catalog,
+                                          allow_sample_defaults=True)
             except LookupError:
                 self.respond(404, {"error": "character data unavailable"})
                 return RESPONDED
-            if characters is None:
-                self.respond(503, {"error": "character catalog not configured"})
-                return RESPONDED
-            catalog = {character_id: {"name": characters["nameList"][0],
-                                      "model_id": characters["modelIdList"][0]}}
-            data = restaurant.details(self.server.db, user_id, catalog,
-                                      allow_sample_defaults=True)
         else:
             try:
                 data = restaurant.give(self.server.db, user_id, payload.get("osyokuji_type"),

@@ -7,32 +7,43 @@ import AtlasHeader from "../shared/AtlasHeader.vue";
 import { api } from "./api.js";
 
 const {type} = defineProps({type: {type: Object, required: true}});
+const emit = defineEmits(["renamed", "remove"]);
 const admin = inject("admin");
 const weighted = type.weighted;
 const settings = ref(null);
-const pools = ref([]), characters = ref([]), active = ref(-1), current = ref(0);
+const entries = ref([]), characters = ref([]);
+const query = ref(""), candidate = ref(null);
+const members = computed(() => new Set(entries.value.map(e => e.id)));
+const candidates = computed(() => {
+  const term = query.value.trim().toLowerCase();
+  return characters.value.filter(c => !members.value.has(c.id)
+    && (!term || String(c.id) === term || c.name.toLowerCase().includes(term)));
+});
+watch(query, () => { candidate.value = null; });
+function add() {
+  if (candidate.value == null || members.value.has(candidate.value)) return;
+  entries.value.push({id: candidate.value, weight: 1});
+  memberPage.value = pages(entries.value.length);
+  candidate.value = null;
+}
 const loaded = ref(false), busy = ref(false);
 const original = ref(""), revision = ref(0), message = ref("");
-const pool = computed(() => pools.value[current.value]);
 const catalog = computed(() => new Map(characters.value.map(c => [c.id, c])));
 const pageSize = 50;
 const memberPage = ref(1);
 const pages = count => Math.max(1, Math.ceil(count / pageSize));
 const slice = (rows, page) => rows.slice((page - 1) * pageSize, page * pageSize);
-watch(pool, () => { memberPage.value = 1; });
-watch(() => pool.value?.entries.length || 0, n => { memberPage.value = Math.min(memberPage.value, pages(n)); });
-const total = computed(() => pool.value?.entries.reduce((sum, e) =>
+watch(() => entries.value.length, n => { memberPage.value = Math.min(memberPage.value, pages(n)); });
+const total = computed(() => entries.value.reduce((sum, e) =>
   sum + (catalog.value.has(e.id) ? Number(e.weight) : 0), 0) || 0);
-const snapshot = () => JSON.stringify([active.value, pools.value]);
+const snapshot = () => JSON.stringify(entries.value);
 const dirty = computed(() => loaded.value && snapshot() !== original.value);
 function protect(event) {
   if (dirty.value || busy.value) { event.preventDefault(); event.returnValue = ""; }
 }
 function accept(data) {
-  pools.value = data.pools;
+  entries.value = data.entries;
   revision.value = data.revision;
-  active.value = data.pools.findIndex(p => p.name === data.active);
-  current.value = Math.max(0, Math.min(current.value, data.pools.length - 1));
   original.value = snapshot();
   loaded.value = true;
 }
@@ -42,7 +53,6 @@ async function load() {
     const data = await admin.request(type.id === "friend" ? api.pools : `${api.pools}?kind=${type.id}`);
     characters.value = data.characters;
     accept(data);
-    current.value = Math.max(0, active.value);
     message.value = "";
   } catch (error) { message.value = error.message; }
   finally { busy.value = false; }
@@ -50,26 +60,15 @@ async function load() {
 onMounted(() => { window.addEventListener("beforeunload", protect); load(); });
 onBeforeUnmount(() => window.removeEventListener("beforeunload", protect));
 async function save() {
-  for (const [i, p] of pools.value.entries()) {
-    if (!p.name.trim() || p.entries.some(e => !catalog.value.has(e.id)
+  if (entries.value.some(e => !catalog.value.has(e.id)
       || !Number.isInteger(e.weight) || e.weight < 1 || e.weight > 1000000)) {
-      current.value = i;
-      message.value = "请检查名称和权重。失效成员需另行维护。";
-      return;
-    }
-  }
-  if (new Set(pools.value.map(p => p.name)).size !== pools.value.length) {
-    message.value = "方案名称不能重复";
+    message.value = "请移除失效成员，并将权重设为 1 到 1000000 的整数。";
     return;
   }
   busy.value = true;
   try {
-    const selected = pool.value?.name;
-    accept(await admin.post(api.pools, {...(type.id === "friend" ? {} : {kind: type.id}),
-      active: pools.value[active.value]?.name ?? null,
-      pools: pools.value, expected: revision.value}));
+    accept(await admin.post(api.pools, {kind: type.id, entries: entries.value, revision: revision.value}));
     message.value = "";
-    current.value = Math.max(0, pools.value.findIndex(p => p.name === selected));
     await settings.value?.load?.();
     admin.status.value = type.name + "已保存";
   } catch (error) { message.value = error.message; }
@@ -78,49 +77,44 @@ async function save() {
 </script>
 <template>
   <section aria-label="卡池详情">
-    <AtlasHeader :title="type.name" unit="方案" :total="pools.length">
-      <button class="btn btn-primary" :disabled="busy || !dirty" @click="admin.queue?.pending() ? admin.navigate(save) : save()">保存全部方案</button>
+    <AtlasHeader :title="type.name" unit="成员" :total="entries.length">
+      <button class="btn btn-outline-danger" :disabled="busy" @click="emit('remove', type.id)">删除卡池</button>
+      <button class="btn btn-primary" :disabled="busy || !dirty" @click="admin.queue?.pending() ? admin.navigate(save) : save()">保存名单</button>
     </AtlasHeader>
     <p class="text-body-secondary small">{{ type.rule }}</p>
-    <GachaConfig ref="settings" :kind="type.id" :disabled="busy" />
-    <label>保存后选用的方案
-      <select class="form-select" v-model="active" :disabled="busy || !loaded">
-        <option :value="-1">不选用方案（关闭卡池）</option>
-        <option v-for="(p,i) in pools" :key="i" :value="i">{{ p.name || '未命名方案' }}</option>
-      </select>
-    </label>
-    <div class="small">
-      <span v-if="busy">处理中…</span>
-      <span v-else-if="loaded" :class="dirty ? 'text-warning-emphasis' : 'text-success'">
-        {{ dirty ? '有未保存的修改' : active < 0 ? '未选用方案' : '当前选用 · ' + pools[active].name }}
-      </span>
-    </div>
+    <GachaConfig :key="type.id" ref="settings" :kind="type.id" :disabled="busy"
+      @renamed="(id, title) => emit('renamed', id, title)" />
     <p v-if="message" class="alert alert-danger mt-2" role="alert">{{ message }}</p>
-    <nav v-if="pools.length" class="nav nav-tabs mt-3" aria-label="编辑方案">
-      <button v-for="(p,i) in pools" :key="i" class="nav-link text-break" :class="{active:current === i}"
-        :aria-pressed="current === i" :disabled="busy" @click="current = i">
-        {{ p.name || '未命名方案' }} · {{ p.entries.length }} 人{{ i === active ? ' · 已选用' : '' }}
-      </button>
-    </nav>
-    <fieldset v-if="loaded && pool" :disabled="busy">
-      <label>方案名称<input v-model.trim="pool.name" maxlength="50"></label>
-      <h3>方案名单 · {{ pool.entries.length }} 人<span v-if="weighted"> · 总权重 {{ total }}</span></h3>
-      <p v-if="!pool.entries.length">暂无成员。</p>
+    <p v-if="busy" role="status">处理中…</p>
+    <p v-else-if="dirty" class="small text-warning-emphasis" role="status">名单有未保存的修改</p>
+    <fieldset v-if="loaded" :disabled="busy">
+      <legend class="h6">卡池名单<span v-if="weighted"> · 总权重 {{ total }}</span></legend>
+      <div class="d-flex gap-2 flex-wrap align-items-center mb-2">
+        <input v-model="query" type="search" class="form-control w-auto" placeholder="武将名称或 ID" aria-label="搜索可添加武将">
+        <select v-model="candidate" class="form-select w-auto" aria-label="待添加武将">
+          <option :value="null">{{ candidates.length ? '选择武将' : '无可添加武将' }}</option>
+          <option v-for="c in candidates.slice(0, 100)" :key="c.id" :value="c.id">#{{ c.id }} · {{ c.name }} · ★{{ c.star }}</option>
+        </select>
+        <button type="button" class="btn btn-outline-primary" :disabled="candidate == null" @click="add">添加成员</button>
+        <small v-if="candidates.length > 100">显示前 100 人，可搜索其余武将。</small>
+      </div>
+      <p v-if="!entries.length">名单为空，保存后将关闭卡池。</p>
       <div v-else :key="memberPage" class="scroll">
         <table class="table align-middle">
-          <thead class="sticky-top"><tr><th>武将</th><template v-if="weighted"><th>权重</th><th>{{ type.id.startsWith("stepup") ? "非保底概率" : "单次概率" }}</th></template></tr></thead>
-          <tbody><tr v-for="e in slice(pool.entries, memberPage)" :key="e.id">
+          <thead class="sticky-top"><tr><th>武将</th><template v-if="weighted"><th>权重</th><th>{{ type.id.startsWith("stepup") ? "非保底概率" : "单次概率" }}</th></template><th>操作</th></tr></thead>
+          <tbody><tr v-for="e in slice(entries, memberPage)" :key="e.id">
             <td :class="{'text-danger': !catalog.has(e.id)}"><ResourceCard kind="character" :entry="catalog.get(e.id) || {id: e.id, name: '已失效', image: ''}" /></td>
             <td v-if="weighted"><input v-model.number="e.weight" class="form-control" type="number" min="1" max="1000000"
               :aria-label="'权重 ' + e.id"></td>
             <td v-if="weighted">{{ total && catalog.has(e.id) && e.weight > 0 ? (100 * e.weight / total).toFixed(4) + '%' : '—' }}</td>
+            <td><button type="button" class="btn btn-sm btn-outline-danger" :aria-label="'移除 ' + e.id"
+              @click="entries.splice(entries.indexOf(e), 1)">移除</button></td>
           </tr></tbody>
         </table>
       </div>
-      <Pagination v-if="pool.entries.length > pageSize" :prefix="type.id + '-members'" label="方案成员"
-        :page="memberPage" :pages="pages(pool.entries.length)" :load="value => memberPage = value" />
+      <Pagination v-if="entries.length > pageSize" :prefix="type.id + '-members'" label="卡池成员"
+        :page="memberPage" :pages="pages(entries.length)" :load="value => memberPage = value" />
     </fieldset>
-    <p v-else-if="loaded" class="text-body-secondary text-center my-4">暂无方案</p>
   </section>
 </template>
 <style scoped>

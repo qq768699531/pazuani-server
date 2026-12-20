@@ -2,82 +2,143 @@ import { expect, it, vi } from "vitest";
 import { flushPromises, mount } from "@vue/test-utils";
 import PoolEditor from "../src/players/PoolEditor.vue";
 
-it("uses one settings fieldset and disables it while loading plans", async () => {
+function withKinds(admin) {
+  const request = admin.request;
+  admin.request = vi.fn(path => path === "/admin/api/gacha-kinds"
+    ? {kinds: ["friend", "box", "stepup", "rare", "rare_10", "stepup3", "limited_friend"]
+      .map(kind => ({kind, title: kind}))} : request(path));
+  return admin;
+}
+
+it("uses one settings fieldset and disables it while loading roster", async () => {
   let finish;
-  const plans = new Promise(resolve => { finish = resolve; });
+  const roster = new Promise(resolve => { finish = resolve; });
   const admin = {queue: {entries: new Map()}, request: async path => path.includes("gacha-config")
     ? {server_time: 100, revision: "a", values: {enabled: false, title: "Pool", description: "Test"}}
-    : plans};
-  const wrapper = mount(PoolEditor, {global: {provide: {admin}}});
+    : roster};
+  const wrapper = mount(PoolEditor, {global: {provide: {admin: withKinds(admin)}}});
   await flushPromises();
   expect(wrapper.text()).not.toContain("重新读取");
   expect(wrapper.text()).not.toContain("客户端类型与测试兼容说明");
   expect(wrapper.findAll("fieldset")).toHaveLength(1);
   expect(wrapper.get("fieldset").element.disabled).toBe(true);
-  finish({pools: [], revision: 0, active: null, characters: []});
+  finish({entries: [], revision: 0, characters: []});
   await flushPromises();
   expect(wrapper.get("fieldset").element.disabled).toBe(false);
   wrapper.unmount();
 });
 
-it("edits a weighted pool separately from the active selection and publishes explicitly", async () => {
-  const admin = {request: async () => ({pools: [{name: "Old", entries: [{id: 7, weight: 1}, {id: 9, weight: 1}]}], revision: 2, active: null,
+it("edits members and weights, preserving the draft on conflict", async () => {
+  const admin = {request: async () => ({entries: [{id: 7, weight: 1}], revision: 2,
     characters: [{id: 7, name: "A", star: 1}, {id: 9, name: "B", star: 2}]}),
-    status: {}, post: vi.fn(async (_, data) => ({...data, revision: 3}))};
-  const wrapper = mount(PoolEditor, {global: {provide: {admin}, stubs: {GachaConfig: true}}});
+    status: {}, post: vi.fn(async (_, data) => ({...data, revision: 3}))
+      .mockRejectedValueOnce(new Error("版本冲突"))};
+  const wrapper = mount(PoolEditor, {global: {provide: {admin: withKinds(admin)}, stubs: {GachaConfig: true}}});
   await flushPromises();
   const click = text => wrapper.findAll("button").find(b => b.text().includes(text)).trigger("click");
-  expect(wrapper.text()).toContain("不选用方案（关闭卡池）");
-  await wrapper.get("input[maxlength]").setValue("Demo");
-  await wrapper.get('input[type="number"]').setValue("3");
+  expect(wrapper.text()).not.toContain("方案");
+  await wrapper.get('[aria-label="搜索可添加武将"]').setValue("B");
+  await wrapper.get('[aria-label="待添加武将"]').setValue("9");
+  await click("添加成员");
+  expect(wrapper.findAll("select option")).toHaveLength(1);
+  await wrapper.get('[aria-label="权重 7"]').setValue("3");
   expect(wrapper.text()).toContain("75.0000%");
   expect(admin.post).not.toHaveBeenCalled();
-  await wrapper.get("select").setValue("0");
-  await click("保存全部方案");
+  await click("保存名单");
   await flushPromises();
-  expect(admin.post).toHaveBeenCalledWith("/admin/api/gacha-pools", {active: "Demo", expected: 2,
-    pools: [{name: "Demo", entries: [{id: 7, weight: 3}, {id: 9, weight: 1}]}]});
-  expect(wrapper.text()).toContain("当前选用 · Demo");
+  expect(wrapper.text()).toContain("版本冲突");
+  expect(wrapper.text()).toContain("75.0000%");
+  await click("保存名单");
+  await flushPromises();
+  expect(admin.post).toHaveBeenCalledWith("/admin/api/gacha-pools", {kind: "friend", revision: 2,
+    entries: [{id: 7, weight: 3}, {id: 9, weight: 1}]});
+  expect(wrapper.text()).not.toContain("未保存");
   wrapper.unmount();
 });
 
 it("keeps separate drafts, lists and save targets for each draw type", async () => {
-  const admin = {navigate: action => action(), request: vi.fn(async () => ({pools: [{name: "Old", entries: [{id: 1, weight: 1}]}], revision: 0, active: null,
+  const admin = {navigate: action => action(), request: vi.fn(async () => ({entries: [{id: 1, weight: 1}], revision: 0,
     characters: Array.from({length: 6}, (_, i) => ({id: i + 1, name: "A", star: 2}))})),
     status: {}, post: vi.fn(async (_, data) => ({...data, revision: 1}))};
-  const wrapper = mount(PoolEditor, {global: {provide: {admin}, stubs: {GachaConfig: true}}});
+  const wrapper = mount(PoolEditor, {global: {provide: {admin: withKinds(admin)}, stubs: {GachaConfig: true}}});
   await flushPromises();
   async function click(text) {
     await wrapper.findAll("button").find(b => b.text().includes(text)).trigger("click");
     await flushPromises();
   }
-  await wrapper.get("input[maxlength]").setValue("好友草稿");
+  await wrapper.get('[aria-label="权重 1"]').setValue("8");
   await click("活动箱卡池");
   expect(admin.request).toHaveBeenLastCalledWith("/admin/api/gacha-pools?kind=box");
-  await wrapper.get("input[maxlength]").setValue("活动");
+  await click("移除");
   expect(wrapper.find('input[type="number"]').exists()).toBe(false);
-  await click("保存全部方案");
-  expect(admin.post).toHaveBeenCalledWith("/admin/api/gacha-pools", expect.objectContaining({kind: "box"}));
-  await click("阶梯卡池");
-  for (const [name, kind] of [["稀有十连", "rare_10"], ["阶梯三", "stepup3"], ["限定好友", "limited_friend"]]) {
+  await click("保存名单");
+  expect(admin.post).toHaveBeenCalledWith("/admin/api/gacha-pools", {kind: "box", entries: [], revision: 0});
+  await click("stepup ·");
+  for (const [name, kind] of [["普通常驻十连", "rare_10"], ["stepup3", "stepup3"], ["限定好友", "limited_friend"]]) {
     await click(name);
     expect(admin.request).toHaveBeenLastCalledWith("/admin/api/gacha-pools?kind=" + kind);
   }
+  await click("普通常驻单抽卡池");
+  await wrapper.get('[aria-label="权重 1"]').setValue("5");
+  await click("普通常驻十连");
+  expect(wrapper.text()).toContain("共用名单");
+  expect(wrapper.get('[aria-label="权重 1"]').element.value).toBe("5");
   await click("好友卡池");
-  expect(wrapper.get("input[maxlength]").element.value).toBe("好友草稿");
+  expect(wrapper.get('[aria-label="权重 1"]').element.value).toBe("8");
   wrapper.unmount();
 });
 
-it("shows page two without membership controls", async () => {
+it("returns to page one after removing the last member on page two", async () => {
   const characters = Array.from({length: 51}, (_, i) => ({id: i+1, name: "A", star: 2}));
-  const admin = {navigate: action => action(), request: async () => ({revision: 0, active: null, characters,
-    pools: [{name: "A", entries: characters.map(({id}) => ({id, weight: 1}))}]})};
-  const wrapper = mount(PoolEditor, {global: {provide: {admin}, stubs: {GachaConfig: true}}});
+  const admin = {navigate: action => action(), request: async () => ({revision: 0, characters,
+    entries: characters.map(({id}) => ({id, weight: 1}))})};
+  const wrapper = mount(PoolEditor, {global: {provide: {admin: withKinds(admin)}, stubs: {GachaConfig: true}}});
   await flushPromises();
   await wrapper.get("#friend-members-page-input").setValue("2");
-  await wrapper.get('[aria-label="方案成员列表分页"] form.page-jump').trigger("submit");
+  await wrapper.get('[aria-label="卡池成员列表分页"] form.page-jump').trigger("submit");
   await flushPromises();
   expect(wrapper.get("fieldset tbody tr").text()).toContain("#51");
-  expect(wrapper.text()).not.toMatch(/新建方案|删除方案|添加|移除/);
+  await wrapper.get('[aria-label="移除 51"]').trigger("click");
+  await flushPromises();
+  expect(wrapper.get("fieldset tbody tr").text()).toContain("#1");
+  expect(wrapper.find("#friend-members-page-input").exists()).toBe(false);
+  wrapper.unmount();
+});
+
+it("creates and deletes an independent special pool, then restores a missing fixed pool", async () => {
+  let kinds = [];
+  const admin = {navigate: fn => fn(), request: async path => path.endsWith("gacha-kinds")
+    ? {kinds: [...kinds]} : {revision: 0, characters: [], entries: []},
+    post: vi.fn(async (_, data) => {
+      if (data.delete) { kinds = []; return {deleted: data.delete}; }
+      const item = {kind: data.kind === "stepup" ? "stepup4" : data.kind, title: data.title};
+      kinds.push(item);
+      return item;
+    })};
+  const wrapper = mount(PoolEditor, {global: {provide: {admin}, stubs: {GachaConfig: true}}});
+  await flushPromises();
+  async function click(text) {
+    await wrapper.findAll("button").find(b => b.text() === text).trigger("click");
+    await flushPromises();
+  }
+  async function create(kind) {
+    await click("新增卡池");
+    await wrapper.get('[aria-label="新卡池类型"]').setValue(kind);
+    await wrapper.get('[aria-label="新卡池名称"]').setValue("春祭");
+    await wrapper.get("form").trigger("submit");
+    await flushPromises();
+    expect(admin.post).toHaveBeenLastCalledWith("/admin/api/gacha-kinds", {kind, title: "春祭"});
+  }
+  await create("stepup");
+  expect(wrapper.get('[aria-label="卡池详情"]').text()).toContain("春祭 · 特赏卡池");
+  const confirm = vi.spyOn(window, "confirm").mockReturnValueOnce(false).mockReturnValueOnce(true);
+  await click("删除卡池");
+  expect(admin.post).toHaveBeenCalledTimes(1);
+  await click("删除卡池");
+  expect(admin.post).toHaveBeenLastCalledWith("/admin/api/gacha-kinds", {delete: "stepup4"});
+  expect(wrapper.text()).toContain("暂无卡池");
+  await create("friend");
+  expect(wrapper.text()).toContain("春祭 · 好友卡池");
+  confirm.mockRestore();
   wrapper.unmount();
 });

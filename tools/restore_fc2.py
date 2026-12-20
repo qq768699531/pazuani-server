@@ -119,7 +119,7 @@ def install_skills(db, rows, *, add_only=False):
         if skill["name"] in ("命の召喚", "命の休息") and entry["description"] in (
                 "", puzzle_rules.description(3), puzzle_rules.description(14)):
             db.execute("UPDATE skills SET description=? WHERE id=?", (skill["description"], entry["id"]))
-        if skill["name"] in ("命の休息", "梨汁ブシャー:;:.,*;", "戦術の達人", "交渉の達人", "斥候の達人", "登用の達人", "鋼鉄の槍"):
+        if skill["name"] in ("命の召喚", "命の休息", "梨汁ブシャー:;:.,*;", "戦術の達人", "交渉の達人", "斥候の達人", "登用の達人", "鋼鉄の槍"):
             effect = research.skill_effect(skill)
             if effects[entry["effect_id"]] != effect:
                 research._write_effect(db, entry["effect_id"], effect)

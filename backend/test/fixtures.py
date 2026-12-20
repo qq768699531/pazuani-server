@@ -24,7 +24,8 @@ def two_databases(directory):
 def open_pool(path, kind, keys):
     from database import admin_player, gacha
     entries = [dict(id=k, weight=1) for k in keys]
-    gacha.save_pools(path, kind, "A", [dict(name="A", entries=entries)], 0, set(keys))
+    revision = gacha.pools_for(path, kind)["revision"]
+    gacha.save_pools(path, kind, entries, revision, set(keys))
     config = admin_player.gacha_config(path, kind)
     admin_player.update_gacha_config(path, dict(enabled=True), config["revision"], kind)
 

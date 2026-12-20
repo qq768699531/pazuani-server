@@ -1,4 +1,4 @@
-"""餐厅每日减少 20% 饱食度，首次吃饱时结算当日奖励。"""
+"""指南 0.30 的腹時計按日重置。UTC 日界、降幅、增量及奖励为测试兼容规则。"""
 
 import database
 import database.restaurant
@@ -6,7 +6,8 @@ import server_clock
 import wallet
 
 
-SAMPLE_ODANGO_PRICE = 100
+ODANGO_PRICE = 50_000_000
+SAMPLE_REDUCTION = 0.2
 SAMPLE_GAINS = (0.1, 0.2, 0.3, 0.4, 0.5)
 SAMPLE_GAUGE_LIMITS = {
     "gauge_red_white_limit": 100, "gauge_red_limit": 80,
@@ -37,13 +38,55 @@ def _require_sample_rules(allow_sample_defaults):
 
 def _fullness(tx, user, rate, day):
     previous = tx.value(user, "meal.day", day)
-    reduced = min(rate, max(0, day-previous) * 0.2)
+    # 当天仍有时间重置腹時計，仅扣除完整错过的日期。
+    reduced = min(rate, max(0, day - previous - 1) * SAMPLE_REDUCTION)
     return round(rate-reduced, 6), round(reduced, 6)
+
+
+def _visit(tx, user, rate, day):
+    current, reduced = _fullness(tx, user, rate, day)
+    if reduced:
+        tx.update_restaurant_fullness(user, current)
+    tx.put(user, "meal.day", day)
+    return current, reduced
+
+
+def _claim_full_reward(tx, user, rate, day):
+    if rate < 1 or tx.value(user, "meal.paid", -1) >= day:
+        return rate, None
+    wallet.change(tx, user, anitama=1)
+    tx.put(user, "meal.paid", day)
+    reward = dict(name="あに魂", num=1, icon_id=0, isAnitama=True)
+    return round(rate - SAMPLE_REDUCTION, 6), reward
+
+
+def _bonus(param, rate):
+    # 测试兼容：每 20% 饱腹增加 1% 三围上限，原版倍率未确认。
+    tier = int(rate * 100) // 20
+    return {key: param.get(field, 0) * tier // 100 for key, field in (
+        ("hp_max", "em_hpmax"), ("attack_max", "em_atmax"), ("recovery_max", "em_remax"))}
+
+
+def apply_battle_bonus(tx, user, tables, slots):
+    """测试兼容：仅修改本次出战的副本参数，跨队按同一实例匹配，不重置腹時計。"""
+    first = next((t["charaList"] for t in tables if t["tbl_id"] == 0), None)
+    state = tx.state(user)
+    if not first or first[0]["char_id"] == -1 or not state or not state[0]:
+        return
+    rate, _ = _fullness(tx, user, state[0], server_clock.unix_seconds() // 86400)
+    for unit in slots:
+        if (unit["char_id"], unit["serial_no"]) == (first[0]["char_id"], first[0]["serial_no"]):
+            param = unit["param"]
+            bonus = _bonus(param, rate)
+            for prefix, key in (("em_hp", "hp_max"), ("em_at", "attack_max"), ("em_re", "recovery_max")):
+                for suffix in ("mini", "max"):
+                    field = prefix + suffix
+                    param[field] = min(MAX_INT, param[field] + bonus[key])
 
 
 def details(db, user_id, character_catalog, *, allow_sample_defaults=False):
     _require_sample_rules(allow_sample_defaults)
-    with database.restaurant.restaurant_transaction(db) as transaction:
+    with database.restaurant.restaurant_transaction(db, write=True) as transaction:
         row = transaction.restaurant_details(user_id)
         if row is None:
             return None
@@ -56,15 +99,20 @@ def details(db, user_id, character_catalog, *, allow_sample_defaults=False):
                 or not 0 < character["model_id"] <= MAX_INT):
             raise ValueError("invalid restaurant character data")
         day = server_clock.unix_seconds() // 86400
-        rate, reduced = _fullness(transaction, user_id, row[1], day)
+        rate, reduced = _visit(transaction, user_id, row[1], day)
+        rate, reward = _claim_full_reward(transaction, user_id, rate, day)
+        if reward:
+            transaction.update_restaurant_fullness(user_id, rate)
+            reduced = SAMPLE_REDUCTION
+        bonus = _bonus(character.get("param", {}), rate)
         return {
             "manpuku_rate": rate,
             "model_id": character["model_id"], "chara_name": character["name"],
             **SAMPLE_GAUGE_LIMITS,
-            "odango_price": SAMPLE_ODANGO_PRICE,
+            "odango_price": ODANGO_PRICE,
             "is_reward_get": transaction.value(user_id, "meal.paid", -1) == day, "is_reduce_gauge": bool(reduced),
-            "reduce_gauge_rate": reduced, "reward": None,
-            "add_param": {"hp_max": 0, "attack_max": 0, "recovery_max": 0},
+            "reduce_gauge_rate": reduced, "reward": reward,
+            "add_param": bonus,
         }
 
 
@@ -81,7 +129,7 @@ def give(db, user_id, osyokuji_type, *, allow_sample_defaults=False):
         if current >= 1:
             raise AlreadyFull("restaurant already full")
         if osyokuji_type == 0:
-            changed = transaction.spend_money(user_id, SAMPLE_ODANGO_PRICE)
+            changed = transaction.spend_money(user_id, ODANGO_PRICE)
             if not changed:
                 raise InsufficientMoney("insufficient restaurant money")
         else:
@@ -89,13 +137,9 @@ def give(db, user_id, osyokuji_type, *, allow_sample_defaults=False):
             if not changed:
                 raise InsufficientItems("insufficient restaurant items")
         rate = min(1.0, round(current + SAMPLE_GAINS[osyokuji_type], 6))
-        transaction.update_restaurant_fullness(user_id, rate)
         transaction.put(user_id, "meal.day", day)
-        reward = None
-        if rate == 1 and transaction.value(user_id, "meal.paid", -1) < day:
-            wallet.change(transaction, user_id, anitama=1)
-            transaction.put(user_id, "meal.paid", day)
-            reward = dict(name="あに魂", num=1, icon_id=0, isAnitama=True)
+        rate, reward = _claim_full_reward(transaction, user_id, rate, day)
+        transaction.update_restaurant_fullness(user_id, rate)
         return {"manpuku_rate": rate, "osyokujiType": osyokuji_type, "reward": reward}
 
 
@@ -119,10 +163,11 @@ def home(db, user_id, is_realtime_countdown_end, *, now=None):
         if not transaction.save_exists(user_id):
             return None
         rate = transaction.record_restaurant_home(user_id, server_date, int(is_realtime_countdown_end))
-        rate, reduced = _fullness(transaction, user_id, rate, int(now.timestamp()) // 86400)
+        day = int(now.timestamp()) // 86400
+        rate, reduced = _fullness(transaction, user_id, rate, day)
         return {
             "is_reduce_gauge": bool(reduced),
-            "is_count_down": rate > 0 and transaction.value(user_id, "meal.day") > 0,
+            "is_count_down": rate > 0 and transaction.value(user_id, "meal.day", day) < day,
             "is_event": False,
             "reduce_gauge_rate": reduced,
             "manpuku_rate": float(rate),
@@ -131,9 +176,12 @@ def home(db, user_id, is_realtime_countdown_end, *, now=None):
 
 
 def exit_restaurant(db, user_id, *, now=None):
+    now = now or server_clock.utc_now()
     server_date = _server_date(now)
     with database.restaurant.restaurant_transaction(db, write=True) as transaction:
         if not transaction.save_exists(user_id):
             return None
         transaction.record_restaurant_exit(user_id, server_date)
+        rate = transaction.state(user_id)[0]
+        _visit(transaction, user_id, rate, int(now.timestamp()) // 86400)
         return {}

@@ -66,6 +66,12 @@ def skill_ratios(skill):
     name = skill["name"]
     estimate = estimated_rate(skill)
     level = skill.get("level")
+    # Guide 0.30 (召休). Some poster and FC2 entries have only a name and level.
+    # Apply the same test-compatible estimate as for explicit, unmeasured colors.
+    block_rate = name.endswith(("の休息", "の召喚"))
+    targets = name.split("の")[0].replace("・", "")
+    if block_rate and not skill.get("rates") and estimate is not None and targets and set(targets) <= {*COLORS, "命"}:
+        skill = dict(skill, rates=dict.fromkeys(targets, estimate))
     # FC2 能力一覧 lists these levels individually.
     if type(level) is int and 1 <= level <= 5:
         if name == "交渉の達人":
@@ -99,7 +105,7 @@ def skill_ratios(skill):
             effect["em_cnat_" + field] = {2: 1.5, 3: 1.75, 4: 2.0}[level] if attr == name[5:] else 1.0
     elif skill.get("rates"):
         rates = {key: estimate if value is None else value for key, value in skill["rates"].items()}
-        if name.endswith(("の休息", "の召喚", "の円陣")) and set(name.split("の")[0]) != rates.keys():
+        if (block_rate or name.endswith("の円陣")) and set(targets) != rates.keys():
             raise ValueError("incomplete target attributes")
         if None in rates.values():
             return effect
@@ -117,6 +123,13 @@ def skill_ratios(skill):
             return effect
         if any(type(value) not in (int, float) or not 0 <= value < float("inf") for value in rates.values()):
             raise ValueError("invalid attribute multiplier")
+        if block_rate:
+            # FallInit (0x5290B4, 0x5293E8) reads pink as integer percentage points.
+            # Summon adds to the base weight, rest retains a fraction of it.
+            pink = rates.pop("命", 1.0)
+            if (index == 3 and pink < 1) or (index == 14 and pink > 1):
+                raise ValueError("invalid recovery block multiplier")
+            effect["em_cnat_pink"] = round(100 * (pink - 1 if index == 3 else pink))
         if not rates.keys() <= COLORS.keys():
             raise ValueError("unknown target attribute")
         effect["em_cnattypeid"] = index + 1

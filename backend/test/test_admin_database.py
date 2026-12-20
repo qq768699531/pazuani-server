@@ -317,6 +317,24 @@ class AdminDatabaseTests(unittest.TestCase):
         for key in (606, 613, 732, 733, 5029, 100035, 100036, 100037, 100039):
             self.assertEqual(catalog[key], before[key])
 
+    def test_recovery_blocks_use_integer_percentages_and_preserve_other_colors(self):
+        import puzzle_rules
+        import restore_characters
+
+        for name, wire, pink, colors in (
+            ("命の召喚", 4, 15, [0] * 5),
+            ("命の休息", 15, 85, [1] * 5),
+            ("嵐・命の休息", 15, 85, [1, 1, 0.85, 1, 1]),
+            ("炎の休息", 15, 100, [0.85, 1, 1, 1, 1]),
+            ("炎の召喚", 4, 0, [0.15, 0, 0, 0, 0]),
+        ):
+            with self.subTest(name=name):
+                effect = restore_characters.skill_effect(dict(name=name, level=3))
+                self.assertIs(type(effect["em_cnat_pink"]), int)
+                self.assertEqual((effect["em_cnattypeid"], effect["em_cnat_pink"]), (wire, pink))
+                self.assertEqual([effect[key] for key in puzzle_rules.COLOR_FIELDS], colors)
+        self.assertEqual(puzzle_rules.skill_preset(14)["em_cnat_pink"], 100)
+
     def test_independent_skill_levels_and_multiple_colors(self):
         import restore_characters
         import puzzle_rules

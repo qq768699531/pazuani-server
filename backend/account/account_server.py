@@ -85,6 +85,9 @@ class AccountServer(ThreadingHTTPServer):
                 raise
             self.diagnostic_lock = threading.Lock()
 
+    def initialize_guide_pools(self):
+        gacha.seed_guide_pools(self.db, gacha.draw_catalog(self))
+
     def initialize_helpers(self):
         character_inventory.initialize_helpers(self.db, self.character_catalog)
 

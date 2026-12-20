@@ -130,6 +130,44 @@ class SynthesisTests(unittest.TestCase):
             for source in (catalog, character_definitions.load(self.path)):
                 self.assertEqual(source[1]["param"]["em_grace_max"], limit or 0)
 
+    def test_duplicate_awakening_opens_slots_but_raccoons_do_not(self):
+        detail = admin.character_detail(self.path, 1)
+        admin.update_characters(self.path, [{"id": 1, "expected": detail["revision"], "grace_max": 2}])
+        self.set_materials([{"chara_id": 2, "rarity": 10}])
+        character_inventory.grant(self.path, "one", character_definitions.stock_character(self.catalog, 2, 7))
+        result = character_synthesis.synthesize(self.path, "one", (1, 0), [(2, 7), (1, 1)], "awake")
+        self.assertEqual(result["new_param"]["grace_num"], 1)
+        result = character_synthesis.synthesize(self.path, "one", (1, 0), [(1, 2)], "awake")
+        self.assertEqual(result["new_param"]["grace_num"], 2)
+        self.assertEqual(result["new_param"]["awake_param"]["lv"], 3)
+
+    def test_friend_draw_settings_consume_only_new_copies_once(self):
+        import gacha
+        import restaurant
+        restaurant.initialize(self.path)
+        with database.core.connect(self.path) as db, db:
+            db.execute(database.core._sql("create_starter_selection"), ("one", 0))
+        gacha.initialize(self.path)
+        fixtures.open_pool(self.path, "friend", [1])
+        detail = admin.character_detail(self.path, 1)
+        admin.update_characters(self.path, [{"id": 1, "expected": detail["revision"], "grace_max": 1}])
+        self.catalog[1]["param"].update(em_money=234, anitama=3)
+
+        def draw(key):
+            return gacha.draw(self.path, "one", 1, key, catalog=self.catalog, random_pool=True)[0]
+
+        self.assertTrue(database.character.update_character_settings(self.path, "one", 1, False, True))
+        first = draw("awake")
+        self.assertTrue(first["auto_sell_awake_ret"])
+        self.assertTrue(database.character.update_character_settings(self.path, "one", 1, True, False))
+        self.assertTrue(draw("awake")["auto_sell_awake_ret"])
+        for _ in range(2):
+            self.assertTrue(draw("sell")["auto_sell_awake_ret"])
+        self.assertEqual(database.wallet.read_wallet_balance(self.path, "one"), (100234, 13))
+        units = character_inventory.stock(self.path, "one", self.catalog)["stock_array"]
+        self.assertEqual([(c["serial_no"], c["grace_num"], c["awake_param"]["lv"])
+                          for c in units], [(0, 1, 1), (1, 0, 0), (2, 0, 0)])
+
     def test_grace_is_explicitly_configured_and_per_instance(self):
         self.change(1, isGraceSynthesis=True)
         with self.assertRaises(ValueError):

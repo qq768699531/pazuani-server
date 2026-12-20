@@ -381,6 +381,8 @@ def character_setting_request(payload, catalog, *, update=False):
     if update:
         if any(type(payload.get(key)) is not bool for key in ("auto_sell", "auto_awake")):
             raise ValueError("invalid character settings")
+        if payload["auto_sell"] and payload["auto_awake"]:
+            raise ValueError("conflicting character settings")
         return user_id, character_id, payload["auto_sell"], payload["auto_awake"]
     serial_no = payload.get("serial_no")
     if type(serial_no) is not int or not 0 <= serial_no < 2 ** 31:

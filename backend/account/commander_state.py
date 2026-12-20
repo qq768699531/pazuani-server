@@ -3,6 +3,7 @@
 import numeric_rules
 import player_progress
 import recovery
+import server_clock
 
 
 def _curve(rules):
@@ -28,8 +29,16 @@ def award_in_transaction(transaction, user_id, amount, commander_rules, resource
     current = _curve(commander_rules).gain(previous.experience, amount)
     old_rules = recovery_rules(previous.level, resource_rules)
     new_rules = recovery_rules(current.level, resource_rules)
-    if old_rules.stamina_max != new_rules.stamina_max and transaction.read(user_id) is not None:
-        recovery.increase_stamina_limit_in_transaction(
-            transaction, user_id, old_rules, new_rules, now=now)
+    gained = current.level - previous.level
+    if gained and transaction.read(user_id) is not None:
+        now = server_clock.unix_seconds() if now is None else now
+        state = recovery.update_in_transaction(transaction, user_id, old_rules, now=now)
+        if old_rules.stamina_max != new_rules.stamina_max:
+            recovery.increase_stamina_limit_in_transaction(
+                transaction, user_id, old_rules, new_rules, now=now)
+        # 测试兼容：跨级按每级加三点，先结算自然恢复，再发奖励。
+        bp = min(new_rules.bp_storage_limit, state["bp"] + gained * 3)
+        stamina, anchor, _, _, *policy = transaction.read(user_id)
+        transaction.save(user_id, stamina, anchor, bp, now, tuple(policy))
     transaction.save_commander_experience(user_id, current.experience)
     return current

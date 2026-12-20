@@ -66,7 +66,7 @@ def _sections(db, user_id):
             "revision": revision(preferences)},
         "progress": None if experience is None or resources is None else {
             "values": {"experience": str(experience), "stamina": resources[0], "bp": resources[2]},
-            "limits": {"stamina_max": resources[4], "bp_max": resources[6]},
+            "limits": {"stamina_max": resources[4], "bp_max": 2 * resources[6]},
             "revision": revision([str(experience), resources])},
         "restaurant": None if restaurant is None else {
             "values": {"manpuku_rate": restaurant[0], "realtime_countdown_end": bool(restaurant[3])},
@@ -199,7 +199,7 @@ def update_gacha_config(path, changes, expected, kind="friend", *, eligible=None
             values = {**current["values"], **changes}
             _flag(values["enabled"], "gacha enabled")
             if values["enabled"] and current["empty"]:
-                raise ValueError("卡池为空，请先保存并选用含可用武将的方案")
+                raise ValueError("卡池为空，请先添加可抽取的武将并保存")
             start, end = values["starts_at"], values["ends_at"]
             if any(t is not None and (type(t) is not int or not 0 <= t < 2**31) for t in (start, end)):
                 raise ValueError("开放时间超出客户端范围")

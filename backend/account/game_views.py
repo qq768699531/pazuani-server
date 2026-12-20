@@ -48,7 +48,7 @@ def _social(tx, user, action, data):
 def draw_panels(tx, user, catalog, configs, now, data):
     # 测试兼容规则。仅展示开放且仍有可用定义的页签。
     def available(kind):
-        return configs[kind].is_open(now)
+        return kind in configs and configs[kind].is_open(now)
 
     def panel(kind, cost, num=0):
         config = configs[kind]
@@ -76,7 +76,7 @@ def draw_panels(tx, user, catalog, configs, now, data):
             tab["gacha_id"] = group
         data[kind] = tab
     steps = []
-    for group, kind in gacha.STEPS.items():
+    for group, kind in gacha.steps(configs).items():
         if configs[kind].is_open(now):
             tab = stepup(tx, user, catalog, configs[kind], group)
             if tab:
@@ -85,7 +85,7 @@ def draw_panels(tx, user, catalog, configs, now, data):
 
 
 def stepup(tx, user, catalog, config, group):
-    kind = gacha.STEPS[group]
+    kind = gacha.step_kind(group)
     pool = gacha.configured_pool(tx, catalog, kind)[0]
     if not pool:
         # The APK treats any non-null list as an active panel and reads stepup[0].
@@ -93,7 +93,7 @@ def stepup(tx, user, catalog, config, group):
     featured = catalog[pool[0]]["param"]
     # StepUpGacha.setParam reads all five string slots, even for a smaller pool.
     items = [f'★{catalog[key]["param"]["rarity_id"]} {catalog[key]["param"]["em_name"]}'
-             for key in pool]
+             for key in pool[:5]]
     items.extend([""] * (5 - len(items)))
     step = tx.value(user, kind) % 3 + 1
     return dict(num=tx.item_count(user, gacha.STEPUP_TICKET), title=config.title,
@@ -109,15 +109,16 @@ def stepup(tx, user, catalog, config, group):
 
 def _open_draw_tab(tx, action, enabled, catalog):
     now = server_clock.unix_seconds()
-    tabs = {0: "boss"} if action == "boss_get_gacha_param" else gacha.STEPS
+    configs = tx.draw_configs()
+    tabs = {0: "boss"} if action == "boss_get_gacha_param" else gacha.steps(configs)
     for group, kind in tabs.items():
-        config = tx.draw_config(kind)
-        if enabled and config.is_open(now):
+        config = configs.get(kind)
+        if enabled and config and config.is_open(now):
             candidates = gacha.configured_pool(tx, catalog, kind)[0]
             if candidates:
                 break
     else:
-        enabled, candidates = False, []
+        return 0, "stepup", None, [], False
     return group, kind, config, candidates, enabled
 
 

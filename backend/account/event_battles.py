@@ -64,6 +64,7 @@ def _start(tx, user, action, mode, data, catalog, char):
         battles.spend(tx, user, "stamina", cost)
     name = {"awake": "覚醒", "survival": "生き残り戦", "tough": "強敵",
             "sugoroku": "すごろく"}[mode]
+    tx.encounter(user, char)
     seq, area = battles.build(catalog, char, name, level, hp, cost, rate)
     if mode == "awake":
         response = dict(battleSeq=seq, areaParam=area, advPartId=0, afterBattleAdvPartId=0)

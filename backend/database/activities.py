@@ -8,12 +8,17 @@ from . import structured_values
 
 
 class Activities(Friends, CommanderTransaction):
+    def draw_configs(self):
+        from .gacha import read_configs
+        return read_configs(self._connection)
+
     def draw_config(self, kind):
         from .gacha import config
         return config(self._connection, kind)
 
     def draw_weights(self, kind):
-        rows = self._connection.execute(_sql("active_draw_weights"), (kind,)).fetchall()
+        from .gacha import roster_kind
+        rows = self._connection.execute(_sql("draw_weights"), (roster_kind(kind),)).fetchall()
         return dict(rows)
 
     def snapshot(self, user, slot):
@@ -71,6 +76,10 @@ class Activities(Friends, CommanderTransaction):
 
     def party_members(self, user):
         return self._connection.execute(_sql("activity_party_members"), (user,)).fetchall()
+
+    def encounter(self, user, char):
+        # Keep encounters separate from acquisition serials and first-copy flags.
+        self._connection.execute(_sql("record_character_encounter"), (user, char))
 
     def ownership(self, user):
         return dict(self._connection.execute(_sql("activity_ownership"), (user,)))

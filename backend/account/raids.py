@@ -86,6 +86,7 @@ def _start(tx, user, owner, boss, raid, data, catalog):
             raise RaidError(400)
     if helper > 0 and not friends.is_helper(tx, user, tx.account(helper)):
         raise RaidError(400)
+    tx.encounter(user, raid["char"])
     battles.spend(tx, user, "bp", cost)
     seq, area = battles.build(catalog, raid["char"], "妖魔討伐", boss["lv"], boss["hp"], cost,
                               battles.RATES[cost], enemy_param=raid["battle_param"])

@@ -53,7 +53,7 @@ def _draw_request(payload):
 
 def _draw_parameters(self, user_id):
     with database.activities.transaction(self.server.db) as tx:
-        configs = {kind: tx.draw_config(kind) for kind in database.gacha.POOL_KINDS}
+        configs = tx.draw_configs()
         now = server_clock.unix_seconds()
         catalog = gacha.draw_catalog(self.server)
         for kind, config in configs.items():
@@ -61,8 +61,8 @@ def _draw_parameters(self, user_id):
                 configs[kind] = config._replace(enabled=0)
         data = gacha.parameters(self.server.db, configs, now)
         game_views.draw_panels(tx, user_id, catalog, configs, now, data)
-        config = configs["box"]
-        if config.is_open(now):
+        config = configs.get("box")
+        if config and config.is_open(now):
             box, _ = gacha.box_pool(tx, catalog, user_id)
             remaining = min(10, len(box))
             data["box"].update(title=config.title, txt=config.description, numRemain=remaining,
@@ -175,7 +175,7 @@ def dispatch(self, payload):
                 self.respond(409, {"error": "starter character unavailable"})
                 return RESPONDED
             character_id, serial_no = args[1:]
-            is_restaurant = row[0] == character_id and serial_no == 0
+            is_restaurant = row[8:10] == (character_id, serial_no)
             data = {
                 "auto_sell": bool(row[4]), "auto_awake": bool(row[5]),
                 "is_high_resolution": bool(row[6]), "is_own": bool(row[3]),

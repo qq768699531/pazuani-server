@@ -152,6 +152,8 @@ def _evolution(tx, user, action, data, catalog):
                 or (sn == 0 and inv.starter_character(user)[0] == src)):
             raise LookupError("protected unit")
         if sn == source_sn:
+            if unit["lv"] != row["param"]["em_maxlv"]:
+                raise ValueError("evolution requires maximum level")
             awake = character_evolution.awakening(row, catalog[dst], unit["awake_param"]["lv"], rules)
         inv.synthesis_delete_character(user, src, sn)
     wallet.change(tx, user, money=-100)

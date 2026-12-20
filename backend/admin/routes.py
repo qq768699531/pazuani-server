@@ -72,25 +72,34 @@ def _character_page(self, parsed):
     return result
 
 
+def _require_pool(path, kind):
+    if not isinstance(kind, str) or kind not in database.gacha.configs(path):
+        raise ValueError("未知卡池类型")
+
+
 def _serve_gacha(self, parsed):
     query = parse_qs(parsed.query, keep_blank_values=True, strict_parsing=True)
-    if query and (set(query) != {"kind"} or len(query["kind"]) != 1):
-        raise ValueError("无效的卡池查询")
-    kind = query.get("kind", ["friend"])[0]
-    if parsed.path == "/admin/api/gacha-config":
-        with self.server.admin_lock:
-            eligible = set(gacha.eligible_ids(gacha.draw_catalog(self.server), kind))
-            result = player_database.gacha_config(self.server.db, kind, eligible=eligible)
-        self.respond(200, result)
-        return
     with self.server.admin_lock:
-        catalog = gacha.draw_catalog(self.server)
-        result = database.gacha.pools_for(self.server.db, kind)
-        result["characters"] = [
-            {"id": key, "name": catalog[key]["param"]["em_name"], "star": catalog[key]["star_level"]}
-            for key in sorted(gacha.eligible_ids(catalog, kind))]
+        if parsed.path == "/admin/api/gacha-kinds":
+            if query:
+                raise ValueError("无效的卡池查询")
+            configs = database.gacha.configs(self.server.db)
+            result = {"kinds": [{"kind": key, "title": config.title} for key, config in configs.items()]}
+        else:
+            if query and (set(query) != {"kind"} or len(query["kind"]) != 1):
+                raise ValueError("无效的卡池查询")
+            kind = query.get("kind", ["friend"])[0]
+            _require_pool(self.server.db, kind)
+            catalog = gacha.draw_catalog(self.server)
+            eligible = set(gacha.eligible_ids(catalog, kind))
+            if parsed.path == "/admin/api/gacha-config":
+                result = player_database.gacha_config(self.server.db, kind, eligible=eligible)
+            else:
+                result = database.gacha.pools_for(self.server.db, kind)
+                result["characters"] = [
+                    {"id": key, "name": catalog[key]["param"]["em_name"], "star": catalog[key]["star_level"]}
+                    for key in sorted(eligible)]
     self.respond(200, result)
-    return
 
 
 def _validate_initial_model(self, payload):
@@ -259,7 +268,7 @@ class AdminHandler:
                     raise ValueError("invalid query")
                 self.respond(200, player_database.player_state(self.server.db, query["id"][0]))
                 return
-            if parsed.path in ("/admin/api/gacha-pools", "/admin/api/gacha-config"):
+            if parsed.path in ("/admin/api/gacha-pools", "/admin/api/gacha-config", "/admin/api/gacha-kinds"):
                 return _serve_gacha(self, parsed)
             if parsed.path in {"/admin/api/player-instances", "/admin/api/player-formation",
                                "/admin/api/player-tutorial"}:
@@ -366,7 +375,7 @@ class AdminHandler:
                                  "/admin/api/items", "/admin/api/stories",
                                  *_ABILITY_ROUTES, "/admin/api/player-section",
                                  "/admin/api/mail-edit", "/admin/api/gacha-config", "/admin/api/gacha-pools",
-                                 "/admin/api/player-instance",
+                                 "/admin/api/gacha-kinds", "/admin/api/player-instance",
                                  "/admin/api/player-formation", "/admin/api/player-tutorial",
                                  "/admin/api/character-statistics", "/admin/api/character-initial-values",
                                  "/admin/api/skill-type"}:
@@ -429,15 +438,31 @@ class AdminHandler:
             elif self.path == "/admin/api/mail-edit" and set(payload) == {"user_id", "uid", "changes", "expected"}:
                 result = player_database.update_mail(self.server.db, payload["user_id"],
                     payload["uid"], payload["changes"], payload["expected"])
-            elif self.path == "/admin/api/gacha-pools" and set(payload) - {"kind"} == {"active", "pools", "expected"}:
-                kind = payload.get("kind", "friend")
+            elif self.path == "/admin/api/gacha-kinds":
                 with self.server.admin_lock:
+                    if set(payload) == {"delete"}:
+                        kind = payload["delete"]
+                        _require_pool(self.server.db, kind)
+                        database.gacha.delete_pool(self.server.db, kind)
+                        result = {"deleted": kind}
+                    elif set(payload) in ({"title"}, {"title", "kind"}):
+                        kind = payload.get("kind", "stepup")
+                        if not isinstance(kind, str) or not isinstance(payload["title"], str):
+                            raise ValueError("请检查卡池类型和标题")
+                        result = database.gacha.create_pool(self.server.db, payload["title"], kind)
+                    else:
+                        raise ValueError("invalid request fields")
+            elif self.path == "/admin/api/gacha-pools" and set(payload) == {"kind", "entries", "revision"}:
+                kind = payload["kind"]
+                with self.server.admin_lock:
+                    _require_pool(self.server.db, kind)
+                    eligible = set(gacha.eligible_ids(gacha.draw_catalog(self.server), kind))
                     result = database.gacha.save_pools(
-                        self.server.db, kind, payload["active"], payload["pools"], payload["expected"],
-                        set(gacha.eligible_ids(gacha.draw_catalog(self.server), kind)), existing_only=True)
+                        self.server.db, kind, payload["entries"], payload["revision"], eligible)
             elif self.path == "/admin/api/gacha-config" and set(payload) - {"kind"} == {"changes", "expected"}:
                 kind = payload.get("kind", "friend")
                 with self.server.admin_lock:
+                    _require_pool(self.server.db, kind)
                     eligible = set(gacha.eligible_ids(gacha.draw_catalog(self.server), kind))
                     result = player_database.update_gacha_config(
                         self.server.db, payload["changes"], payload["expected"], kind, eligible=eligible)

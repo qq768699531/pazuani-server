@@ -1,4 +1,5 @@
 export const api = {
+  gachaKinds: "/admin/api/gacha-kinds",
   pools: "/admin/api/gacha-pools",
   gachaConfig: "/admin/api/gacha-config",
   mailEdit: "/admin/api/mail-edit",

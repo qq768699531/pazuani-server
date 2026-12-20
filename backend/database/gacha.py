@@ -6,10 +6,9 @@ from .paths import DatabasePaths
 from . import structured_values
 from .activities import Activities
 
-STEP_KINDS = ("stepup", "stepup2", "stepup3")
-# 每个页签独立配置，初始不选用方案。
+# 固定客户端入口与三期初始特赏。后续特赏编号不复用。
 EXTRA_TABS = {
-    "gold": "金", "silver": "银", "black": "黑", "wonder": "奇迹",
+    "gold": "金", "silver": "银", "black": "黑", "wonder": "不可思議ガチャ",
     "rare": "稀有", "rare_10": "稀有十连", "absolute": "必得",
     "sengoku": "战国", "sengoku10": "战国十连", "limited_friend": "限定好友",
     "stepup2": "阶梯二", "stepup3": "阶梯三",
@@ -24,21 +23,18 @@ def initialize_gacha(path):
         )
         connection.execute(_sql("initialize_gacha_result_nodes"))
         connection.execute(_sql("initialize_draw_serials"))
-        # 旧好友表只导入一次，保留方案顺序、启用选择和版本。
-        for statement in ("create_friend_pool_settings", "default_friend_pool_settings", "create_friend_pool_entries",
-                          "create_draw_pool_settings", "create_draw_pool_entries",
-                          "import_friend_entries", "import_friend_settings",
-                          "create_draw_plans", "import_draw_plans"):
-            connection.execute(_sql(statement))
-        connection.executemany(_sql("default_draw_pool_settings"), [(kind,) for kind in POOL_KINDS])
+        connection.execute(_sql("create_rosters"))
+        connection.execute(_sql("create_members"))
+        connection.execute(_sql("create_draw_config"))
+        # 即使所有池都已删除，仍保留版本和特赏编号，重启不重建。
+        if connection.execute(_sql("roster_revision"), ("friend",)).fetchone():
+            connection.execute(_sql("close_empty_draw_pools"))
+            return
+        connection.executemany(_sql("new_roster"), [(roster_kind(k),) for k in POOL_KINDS])
         if not isinstance(path, DatabasePaths):
             connection.execute(_sql("initialize_gacha_config"))
             connection.execute(_sql("initialize_gacha_config_default"))
 
-        # 测试兼容迁移。仅继承旧好友文案，后续每种抽取独立维护。
-        connection.execute(_sql("create_draw_config"))
-        if "enabled" not in {row[1] for row in connection.execute(_sql("draw_config_columns"))}:
-            connection.execute(_sql("add_draw_switch"))
         connection.execute(_sql("seed_friend_config"))
         connection.executemany(_sql("seed_extra_tab"), EXTRA_TABS.items())
         connection.executemany(_sql("seed_draw_config"), [
@@ -71,10 +67,14 @@ def config(connection, kind):
     return DrawConfig(*row)
 
 
+def read_configs(connection):
+    return {kind: DrawConfig(*row) for kind, *row in connection.execute(_sql("list_draw_configs"))}
+
+
 def configs(path):
     with connect(path) as connection, connection:
         connection.execute(_sql("begin_pool_snapshot"))
-        return {kind: config(connection, kind) for kind in POOL_KINDS}
+        return read_configs(connection)
 
 
 class GachaTransaction:
@@ -104,6 +104,14 @@ class GachaTransaction:
 
     def starter_character(self, user_id):
         return _starter_character(self._connection, user_id)
+
+    def character_settings(self, user_id, character_id):
+        return self._connection.execute(_sql("draw_character_settings"),
+                                        (user_id, character_id)).fetchone() or (False, False)
+
+    def awakening_targets(self, user_id, character_id, serial):
+        for (sn,) in self._connection.execute(_sql("draw_awakening_targets"), (user_id, character_id, serial)):
+            yield _read_character(self._connection, user_id, character_id, sn)
 
     def first_owned_character(self, user_id, character_id):
         row = self._connection.execute(
@@ -137,81 +145,96 @@ def gacha_transaction(path):
         yield GachaTransaction(connection)
 
 
+def roster_kind(kind):
+    return "rare" if kind == "rare_10" else kind
+
+
+def is_step(kind):
+    return kind == "stepup" or (kind.startswith("stepup") and kind[6:].isdecimal())
+
+
+def step_number(kind):
+    return 1 if kind == "stepup" else int(kind[6:])
+
+
+def create_pool(path, title, kind="stepup"):
+    if not isinstance(title, str) or not title.strip() or not title.isprintable() or len(title) > 100:
+        raise ValueError("请填写有效卡池名称")
+    with _write_transaction(path) as connection:
+        if kind == "stepup":
+            numbers = [step_number(row[0]) for row in connection.execute(_sql("stepup_numbers"))]
+            group = max(numbers, default=0) + 1
+            if group >= 2**31:
+                raise ValueError("特赏编号已用尽")
+            kind = f"stepup{group}"
+        elif kind not in POOL_KINDS or is_step(kind) or kind in read_configs(connection):
+            raise ValueError("卡池入口无效或已存在")
+        connection.execute(_sql("new_roster"), (roster_kind(kind),))
+        connection.execute(_sql("seed_extra_tab"), (kind, title.strip()))
+        return {"kind": kind, "title": title.strip()}
+
+
+def delete_pool(path, kind):
+    with _write_transaction(path) as connection:
+        if not isinstance(kind, str) or not connection.execute(_sql("delete_draw_config"), (kind,)).rowcount:
+            raise ValueError("卡池不存在")
+        key = roster_kind(kind)
+        if not any(roster_kind(other) == key for other in read_configs(connection)):
+            revision = connection.execute(_sql("roster_revision"), (key,)).fetchone()[0]
+            connection.execute(_sql("replace_draw_settings"), (key, revision))
+            connection.execute(_sql("clear_draw_entries"), (key,))
+        return {"deleted": kind}
+
+
 def _read_pools(connection, kind):
-    active, revision = connection.execute(_sql("draw_pool_settings"), (kind,)).fetchone()
-    pools = {}
-    for name, char_id, weight in connection.execute(_sql("draw_pool_entries"), (kind,)):
-        entries = pools.setdefault(name, [])
-        if char_id is not None:
-            entries.append({"id": char_id, "weight": weight})
-    return {"revision": revision, "active": active,
-            "pools": [{"name": name, "entries": entries} for name, entries in pools.items()]}
+    if not isinstance(kind, str) or not connection.execute(_sql("draw_config"), (kind,)).fetchone():
+        raise ValueError("卡池不存在")
+    key = roster_kind(kind)
+    revision = connection.execute(_sql("roster_revision"), (key,)).fetchone()[0]
+    entries = [{"id": char, "weight": weight}
+               for char, weight in connection.execute(_sql("draw_weights"), (key,))]
+    return {"revision": revision, "entries": entries}
 
 
 def pools_for(path, kind):
-    if kind not in POOL_KINDS:
-        raise ValueError("未知卡池类型")
-    with connect(path) as connection:
-        with connection:
-            connection.execute(_sql("begin_pool_snapshot"))
-            return _read_pools(connection, kind)
+    with connect(path) as connection, connection:
+        connection.execute(_sql("begin_pool_snapshot"))
+        return _read_pools(connection, kind)
 
 
-def friend_pools(path):
-    return pools_for(path, "friend")
+def _replace(connection, kind, rows, expected):
+    key = roster_kind(kind)
+    if connection.execute(_sql("replace_draw_settings"), (key, expected)).rowcount != 1:
+        raise ValueError("卡池已被修改，请重新读取后再编辑")
+    connection.execute(_sql("clear_draw_entries"), (key,))
+    connection.executemany(_sql("insert_draw_entry"), ((key, char, weight) for char, weight in rows))
+    connection.execute(_sql("close_empty_draw_pools"))
 
 
-def save_friend_pools(path, active, pools, expected, eligible):
-    return save_pools(path, "friend", active, pools, expected, eligible)
-
-
-def save_pools(path, kind, active, pools, expected, eligible, *, existing_only=False):
-    if kind not in POOL_KINDS:
-        raise ValueError("未知卡池类型")
-    if (type(expected) is not int or not 0 <= expected < 2**53
-            or not isinstance(pools, list) or len(pools) > 32):
-        raise ValueError("卡池版本无效或方案超过 32 个")
-    names, rows = set(), []
-    for pool in pools:
-        if not isinstance(pool, dict) or set(pool) != {"name", "entries"}:
-            raise ValueError("卡池格式无效")
-        name, entries = pool["name"], pool["entries"]
-        if (not isinstance(name, str) or not 1 <= len(name) <= 50 or name != name.strip()
-                or not name.isprintable() or name in names):
-            raise ValueError("卡池名称无效或重复")
-        names.add(name)
-        if not isinstance(entries, list):
-            raise ValueError("卡池成员格式无效")
-        if kind in STEP_KINDS and len(entries) > 5:
-            raise ValueError("阶梯召唤最多展示 5 名武将")
-        seen = set()
-        for entry in entries:
-            if not isinstance(entry, dict) or set(entry) != {"id", "weight"}:
-                raise ValueError("卡池条目无效")
-            key, weight = entry["id"], entry["weight"]
-            if type(key) is not int or key not in eligible or key in seen:
-                raise ValueError("武将不可用或重复，请重新读取并检查名单")
-            if type(weight) is not int or not 1 <= weight <= 1000000:
-                raise ValueError("权重须为 1 至 1000000 的整数")
-            seen.add(key)
-            if kind in ("box", "boss") and weight != 1:
-                raise ValueError("该卡池仅支持名单")
-            rows.append((kind, name, key, weight))
-    if active is not None and (not isinstance(active, str) or active not in names):
-        raise ValueError("生效方案不存在")
+def seed_rosters(path, rosters):
     with _write_transaction(path) as connection:
-        if connection.execute(_sql("replace_draw_settings"), (active, kind, expected)).rowcount != 1:
-            raise ValueError("卡池已被修改，请重新读取后再编辑")
-        if existing_only:
-            # The editor submits plans in their original order, including when renaming them.
-            def members(plans):
-                return [{entry["id"] for entry in plan["entries"]} for plan in plans]
+        available = {roster_kind(kind) for kind in read_configs(connection)}
+        for kind, roster in rosters.items():
+            if kind in available and connection.execute(_sql("roster_revision"), (kind,)).fetchone()[0] == 0:
+                _replace(connection, kind, ((char, 1) for char in roster), 0)
 
-            if members(pools) != members(_read_pools(connection, kind)["pools"]):
-                raise ValueError("后台不能增删卡池方案或成员")
-        connection.execute(_sql("clear_draw_plans"), (kind,))
-        connection.executemany(_sql("insert_draw_plan"), [(kind, p["name"]) for p in pools])
-        connection.execute(_sql("clear_draw_entries"), (kind,))
-        connection.executemany(_sql("insert_draw_entry"), rows)
-        connection.execute(_sql("close_empty_draw_pools"))
+
+def save_pools(path, kind, entries, expected, eligible):
+    if type(expected) is not int or not 0 <= expected < 2**53 or not isinstance(entries, list):
+        raise ValueError("卡池版本或名单无效")
+    rows = {}
+    for entry in entries:
+        if not isinstance(entry, dict) or set(entry) != {"id", "weight"}:
+            raise ValueError("卡池条目无效")
+        key, weight = entry["id"], entry["weight"]
+        if type(key) is not int or key not in eligible or key in rows:
+            raise ValueError("武将不可用或重复，请重新读取并检查名单")
+        if type(weight) is not int or not 1 <= weight <= 1000000:
+            raise ValueError("权重须为 1 至 1000000 的整数")
+        if kind in ("box", "boss") and weight != 1:
+            raise ValueError("该卡池仅支持名单")
+        rows[key] = weight
+    with _write_transaction(path) as connection:
+        _read_pools(connection, kind)
+        _replace(connection, kind, rows.items(), expected)
         return _read_pools(connection, kind)

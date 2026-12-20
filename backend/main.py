@@ -102,6 +102,7 @@ def main(runtime=None, port=SERVER_PORT, character_catalog_path=None, recovery_r
         )
         server.initialize_helpers()
         server.resource_catalog = catalog
+        server.initialize_guide_pools()
         server.listener_host = server_host
         server.admin_lan_host = lan_host
         server.admin_lock = threading.Lock()

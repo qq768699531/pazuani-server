@@ -330,7 +330,7 @@ def delete_save(db, user_id):
         "tutorial_boss_results", "tutorial_mission_battles", "tutorial_mission_enemies", "starter_selections",
         "commander_experience", "player_home_settings", "tutorial_resource_uses", "home_state_migrations",
         "character_instance_nodes", "stored_characters", "pending_friend_requests", "friendships", "friend_ids",
-        "training_runs", "draw_serials", "activity_progress", "activity_gifts", "local_orders",
+        "training_runs", "draw_serials", "character_encounters", "activity_progress", "activity_gifts", "local_orders",
         "battle_nodes", "builtin_helpers",
     )
     with connect(db) as connection:

@@ -9,7 +9,8 @@ import logging
 import numeric_rules
 import recovery
 import raids
-import database.activities
+import database.restaurant
+import restaurant
 import commander_state
 import friends
 import gacha
@@ -22,7 +23,7 @@ from signed_result import RESPONDED, UNHANDLED
 
 def _battle_composition(db, user, helper_id, catalog):
     # Use the same active table and instance projection as request_equip_data.
-    with database.activities.transaction(db) as tx:
+    with database.restaurant.restaurant_transaction(db, write=True) as tx:
         rules = numeric_rules.load_commander_progression(tx.definition_connection())
         level = commander_state.position(tx, user, rules).level
         equipment = character_inventory.equip_data(db, user, catalog)
@@ -35,6 +36,8 @@ def _battle_composition(db, user, helper_id, catalog):
                 or all(unit["char_id"] == -1 for unit in slots)):
             raise LookupError("invalid active formation")
 
+        restaurant.apply_battle_bonus(tx, user, equip["tbl_list"], slots)
+
         # v63000 adds tutorial support itself. Zero for an absent helper is a
         # test compatibility value. Both regular and boss battles use help.
         helper_level = 0
@@ -46,6 +49,7 @@ def _battle_composition(db, user, helper_id, catalog):
             if not party:
                 raise LookupError("helper formation empty")
             helper_level = commander_state.position(tx, helper, rules).level
+            tx.encounter(user, party[0]["char_id"])
             slots = [*slots, party[0]]
         return {"equip_array": slots, "user_level": level, "help_user_level": helper_level}
 

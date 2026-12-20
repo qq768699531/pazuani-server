@@ -38,8 +38,8 @@ ATTRIBUTES = ("炎", "氷", "嵐", "聖", "魔")
 # See SERVER.md for the source lists. Keep attribute-specific names out of generic presets.
 SKILL_EXAMPLES = {
     0: "闇の刀", 1: "氷の旗印", 2: "風の衣",
-    3: "・".join(color + "の召喚" for color in ATTRIBUTES),
-    14: "炎の休息", 30: "炎の円陣・嵐の円陣・氷の円陣・魔の円陣",
+    3: "・".join(color + "の召喚" for color in (*ATTRIBUTES, "命")),
+    14: "炎の休息・命の休息", 30: "炎の円陣・嵐の円陣・氷の円陣・魔の円陣",
     109: "ウォータームーブ", 112: "エンカウントダウン", 118: "アンロック・ブロンズ",
 }
 SKILL_NAMES = (
@@ -379,6 +379,8 @@ def preset_ratios(index):
         factor = 0.9 if index in (1, 14, 16, 18) else 0.1 if index == 2 else 1.1
         for color in ("red", "blue", "green", "yellow", "purple"):
             values["em_cnat_" + color] = factor
+    if index == 14:
+        values["em_cnat_pink"] = 100  # Five attack colors only. FallInit skips pink at 100.
     if index in (4, 62):
         values["em_cnat_leaderat"] = 1.1
     if index in (6, 62):

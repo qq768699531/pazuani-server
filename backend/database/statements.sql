@@ -66,10 +66,6 @@ CREATE TABLE IF NOT EXISTS draw_pool_config (
     kind TEXT PRIMARY KEY, title TEXT NOT NULL, description TEXT NOT NULL,
     starts_at INTEGER, ends_at INTEGER, enabled INTEGER NOT NULL DEFAULT 0 CHECK(enabled IN (0,1)),
     CHECK (starts_at < ends_at))
--- name: draw_config_columns
-PRAGMA table_info(draw_pool_config)
--- name: add_draw_switch
-ALTER TABLE draw_pool_config ADD COLUMN enabled INTEGER NOT NULL DEFAULT 1 CHECK(enabled IN (0,1))
 -- name: seed_friend_config
 INSERT OR IGNORE INTO draw_pool_config(kind, enabled, title, description)
 SELECT 'friend', 0,
@@ -77,14 +73,14 @@ SELECT 'friend', 0,
        CASE description WHEN '所持済み初期キャラのコピー' THEN '対象の武将から抽選' ELSE description END
 FROM gacha_config WHERE id=1
 -- name: seed_extra_tab
-INSERT OR IGNORE INTO draw_pool_config(kind, title, description, enabled) VALUES (?, ?, '按选用方案抽取', 0)
+INSERT OR IGNORE INTO draw_pool_config(kind, title, description, enabled) VALUES (?, ?, '対象の武将から抽選', 0)
 -- name: seed_draw_config
 INSERT OR IGNORE INTO draw_pool_config(kind, title, description, enabled) VALUES (?, ?, ?, 0)
 -- name: close_empty_draw_pools
 UPDATE draw_pool_config SET enabled=0
 WHERE enabled=1 AND NOT EXISTS (
-    SELECT 1 FROM draw_pool_settings s JOIN draw_pool_entries e ON e.kind=s.kind AND e.pool=s.active
-    WHERE s.kind=draw_pool_config.kind
+    SELECT 1 FROM draw_members e
+    WHERE e.kind=CASE draw_pool_config.kind WHEN 'rare_10' THEN 'rare' ELSE draw_pool_config.kind END
 )
 -- name: draw_config
 SELECT title, description, starts_at, ends_at, enabled FROM draw_pool_config WHERE kind=?
@@ -99,13 +95,23 @@ INSERT INTO character_instances (user_id, char_id, serial_no, lv, exp) VALUES (?
 CREATE TABLE IF NOT EXISTS character_settings (user_id TEXT NOT NULL, char_id INTEGER NOT NULL CHECK(typeof(char_id) = 'integer' AND char_id BETWEEN 0 AND 2147483647), auto_sell INTEGER NOT NULL DEFAULT 0 CHECK(auto_sell IN (0, 1)), auto_awake INTEGER NOT NULL DEFAULT 0 CHECK(auto_awake IN (0, 1)), is_high_resolution INTEGER NOT NULL DEFAULT 0 CHECK(is_high_resolution IN (0, 1)), PRIMARY KEY(user_id, char_id))
 
 -- name: read_character_settings
-SELECT s.character_id, EXISTS(SELECT 1 FROM starter_selections t WHERE t.user_id = s.user_id), EXISTS(SELECT 1 FROM character_instances i WHERE i.user_id = s.user_id AND i.char_id = s.character_id AND i.serial_no = 0), EXISTS(SELECT 1 FROM character_instances i WHERE i.user_id = s.user_id AND i.char_id = ? AND i.serial_no = ?), COALESCE(c.auto_sell, 0), COALESCE(c.auto_awake, 0), COALESCE(c.is_high_resolution, 0), COALESCE(r.manpuku_rate, 0) FROM player_saves s LEFT JOIN character_settings c ON c.user_id = s.user_id AND c.char_id = ? LEFT JOIN restaurant_state r ON r.user_id = s.user_id WHERE s.user_id = ?
+SELECT s.character_id, EXISTS(SELECT 1 FROM starter_selections t WHERE t.user_id = s.user_id), EXISTS(SELECT 1 FROM character_instances i WHERE i.user_id = s.user_id AND i.char_id = s.character_id AND i.serial_no = 0), EXISTS(SELECT 1 FROM character_instances i WHERE i.user_id = s.user_id AND i.char_id = ? AND i.serial_no = ?), COALESCE(c.auto_sell, 0), COALESCE(c.auto_awake, 0), COALESCE(c.is_high_resolution, 0), COALESCE(r.manpuku_rate, 0), f.char_id, f.serial_no FROM player_saves s LEFT JOIN character_formation_slots f ON f.user_id = s.user_id AND f.tbl_id = 0 AND f.position = 0 LEFT JOIN character_settings c ON c.user_id = s.user_id AND c.char_id = ? LEFT JOIN restaurant_state r ON r.user_id = s.user_id WHERE s.user_id = ?
 
 -- name: update_character_settings
 INSERT INTO character_settings (user_id, char_id, auto_sell, auto_awake) VALUES (?, ?, ?, ?) ON CONFLICT(user_id, char_id) DO UPDATE SET auto_sell = excluded.auto_sell, auto_awake = excluded.auto_awake
 
 -- name: gachatransaction_previous_draw_01
 SELECT count, id FROM gacha_draws WHERE user_id = ? AND request_id = ?
+
+-- name: draw_character_settings
+SELECT auto_sell, auto_awake FROM character_settings WHERE user_id = ? AND char_id = ?
+
+-- name: draw_awakening_targets
+SELECT i.serial_no FROM character_instances i
+WHERE i.user_id = ? AND i.char_id = ? AND i.serial_no < ?
+AND NOT EXISTS (SELECT 1 FROM stored_characters r WHERE (r.user_id,r.char_id,r.serial_no) =
+    (i.user_id,i.char_id,i.serial_no))
+ORDER BY i.serial_no
 
 -- name: gachatransaction_first_owned_character_01
 SELECT serial_no FROM character_instances WHERE user_id = ? AND char_id = ? ORDER BY serial_no LIMIT 1
@@ -137,8 +143,20 @@ WHERE excluded.last_serial > draw_serials.last_serial
 -- name: collection_owned
 SELECT DISTINCT char_id FROM character_instances WHERE user_id = ?
 
+-- name: initialize_character_encounters
+CREATE TABLE IF NOT EXISTS character_encounters (
+    user_id TEXT NOT NULL, char_id INTEGER NOT NULL, PRIMARY KEY(user_id, char_id)
+)
+
+-- name: record_character_encounter
+INSERT OR IGNORE INTO character_encounters VALUES (?, ?)
+
+-- name: delete_save_character_encounters
+DELETE FROM character_encounters WHERE user_id = ?
+
 -- name: collection_history
-SELECT char_id FROM draw_serials WHERE user_id = ?
+SELECT char_id FROM draw_serials WHERE user_id = ?1
+UNION SELECT char_id FROM character_encounters WHERE user_id = ?1
 
 -- name: gachatransaction_record_draw_01
 INSERT INTO gacha_draws (user_id, request_id, count) VALUES (?, ?, ?)
@@ -245,10 +263,18 @@ CREATE TABLE IF NOT EXISTS restaurant_state (
 SELECT manpuku_rate, last_home_at, last_exit_at, realtime_countdown_end FROM restaurant_state WHERE user_id = ?
 
 -- name: restauranttransaction_restaurant_details_01
-SELECT s.character_id, COALESCE(r.manpuku_rate, 0) FROM player_saves s LEFT JOIN restaurant_state r ON r.user_id = s.user_id WHERE s.user_id = ?
+SELECT f.char_id, COALESCE(r.manpuku_rate, 0)
+FROM character_formation_slots f
+JOIN character_instances i ON i.user_id=f.user_id AND i.char_id=f.char_id AND i.serial_no=f.serial_no
+LEFT JOIN restaurant_state r ON r.user_id=f.user_id
+WHERE f.user_id=? AND f.tbl_id=0 AND f.position=0
 
 -- name: restauranttransaction_restaurant_fullness_01
-SELECT COALESCE(r.manpuku_rate, 0) FROM player_saves s LEFT JOIN restaurant_state r ON r.user_id = s.user_id WHERE s.user_id = ?
+SELECT COALESCE(r.manpuku_rate, 0)
+FROM character_formation_slots f
+JOIN character_instances i ON i.user_id=f.user_id AND i.char_id=f.char_id AND i.serial_no=f.serial_no
+LEFT JOIN restaurant_state r ON r.user_id=f.user_id
+WHERE f.user_id=? AND f.tbl_id=0 AND f.position=0
 
 -- name: restauranttransaction_spend_money_01
 UPDATE player_wallets SET money = money - ? WHERE user_id = ? AND money >= ?
@@ -384,6 +410,14 @@ SELECT equip_tbl_id FROM character_formation WHERE user_id = ?
 
 -- name: characterinventorytransaction_owns_character_01
 SELECT 1 FROM character_instances WHERE user_id = ? AND char_id = ? AND serial_no = ?
+
+-- name: reset_changed_restaurant_leader
+UPDATE restaurant_state SET manpuku_rate=0
+WHERE user_id=? AND NOT EXISTS (
+    SELECT 1 FROM character_formation_slots f
+    WHERE f.user_id=restaurant_state.user_id AND f.tbl_id=0 AND f.position=0
+      AND f.char_id IS ? AND f.serial_no IS ?
+)
 
 -- name: characterinventorytransaction_replace_formation_01
 INSERT OR IGNORE INTO character_formation_tables VALUES (?, ?)
@@ -961,50 +995,30 @@ PRAGMA user_version = 3
 -- name: initialize_admin_mail_drafts
 CREATE TABLE IF NOT EXISTS admin_mail_drafts (user_id TEXT PRIMARY KEY, subject TEXT NOT NULL, body TEXT NOT NULL, money INTEGER NOT NULL, anitama INTEGER NOT NULL, revision INTEGER NOT NULL)
 
--- name: create_friend_pool_settings
-CREATE TABLE IF NOT EXISTS friend_pool_settings (id INTEGER PRIMARY KEY CHECK(id=1), active TEXT, revision INTEGER NOT NULL)
--- name: default_friend_pool_settings
-INSERT OR IGNORE INTO friend_pool_settings VALUES (1, NULL, 0)
--- name: create_friend_pool_entries
-CREATE TABLE IF NOT EXISTS friend_pool_entries (
-    pool TEXT NOT NULL, char_id INTEGER NOT NULL, weight INTEGER NOT NULL CHECK(weight BETWEEN 1 AND 1000000),
-    PRIMARY KEY(pool, char_id))
--- name: create_draw_pool_settings
-CREATE TABLE IF NOT EXISTS draw_pool_settings (kind TEXT PRIMARY KEY, active TEXT, revision INTEGER NOT NULL)
--- name: create_draw_pool_entries
-CREATE TABLE IF NOT EXISTS draw_pool_entries (
-    kind TEXT NOT NULL, pool TEXT NOT NULL, char_id INTEGER NOT NULL,
-    weight INTEGER NOT NULL CHECK(weight BETWEEN 1 AND 1000000), PRIMARY KEY(kind, pool, char_id))
--- name: import_friend_entries
-INSERT INTO draw_pool_entries SELECT 'friend', pool, char_id, weight FROM friend_pool_entries
-WHERE NOT EXISTS (SELECT 1 FROM draw_pool_settings WHERE kind='friend') ORDER BY rowid
--- name: import_friend_settings
-INSERT OR IGNORE INTO draw_pool_settings SELECT 'friend', active, revision FROM friend_pool_settings
--- name: default_draw_pool_settings
-INSERT OR IGNORE INTO draw_pool_settings VALUES (?, NULL, 0)
--- name: draw_pool_settings
-SELECT active, revision FROM draw_pool_settings WHERE kind=?
--- name: create_draw_plans
-CREATE TABLE IF NOT EXISTS draw_pool_plans (kind TEXT NOT NULL, pool TEXT NOT NULL, PRIMARY KEY(kind, pool))
--- name: import_draw_plans
-INSERT OR IGNORE INTO draw_pool_plans SELECT kind, pool FROM draw_pool_entries GROUP BY kind, pool ORDER BY MIN(rowid)
--- name: clear_draw_plans
-DELETE FROM draw_pool_plans WHERE kind=?
--- name: insert_draw_plan
-INSERT INTO draw_pool_plans(kind, pool) VALUES (?, ?)
--- name: draw_pool_entries
-SELECT p.pool, e.char_id, e.weight FROM draw_pool_plans p
-LEFT JOIN draw_pool_entries e ON e.kind=p.kind AND e.pool=p.pool
-WHERE p.kind=? ORDER BY p.rowid, e.rowid
--- name: active_draw_weights
-SELECT e.char_id, e.weight FROM draw_pool_settings s JOIN draw_pool_entries e
-ON e.kind=s.kind AND e.pool=s.active WHERE s.kind=? AND s.active IS NOT NULL
+-- name: create_rosters
+CREATE TABLE IF NOT EXISTS draw_rosters (kind TEXT PRIMARY KEY, revision INTEGER NOT NULL)
+-- name: create_members
+CREATE TABLE IF NOT EXISTS draw_members (
+    kind TEXT NOT NULL, char_id INTEGER NOT NULL, weight INTEGER NOT NULL CHECK(weight BETWEEN 1 AND 1000000),
+    PRIMARY KEY(kind, char_id))
+-- name: new_roster
+INSERT OR IGNORE INTO draw_rosters VALUES (?, 0)
+-- name: roster_revision
+SELECT revision FROM draw_rosters WHERE kind=?
+-- name: draw_weights
+SELECT char_id, weight FROM draw_members WHERE kind=? ORDER BY rowid
 -- name: replace_draw_settings
-UPDATE draw_pool_settings SET active=?, revision=revision+1 WHERE kind=? AND revision=?
+UPDATE draw_rosters SET revision=revision+1 WHERE kind=? AND revision=?
 -- name: clear_draw_entries
-DELETE FROM draw_pool_entries WHERE kind=?
+DELETE FROM draw_members WHERE kind=?
 -- name: insert_draw_entry
-INSERT INTO draw_pool_entries VALUES (?, ?, ?, ?)
+INSERT INTO draw_members VALUES (?, ?, ?)
+-- name: list_draw_configs
+SELECT kind, title, description, starts_at, ends_at, enabled FROM draw_pool_config ORDER BY rowid
+-- name: delete_draw_config
+DELETE FROM draw_pool_config WHERE kind=?
+-- name: stepup_numbers
+SELECT kind FROM draw_rosters WHERE kind LIKE 'stepup%'
 -- name: begin_pool_snapshot
 BEGIN
 

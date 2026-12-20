@@ -103,7 +103,7 @@ class AdminHttpTests(unittest.TestCase):
         rows = story_progress.parts(self.server.db, "player-1")
         self.assertEqual(rows[102]["requires"], [[101, 1]])
         self.assertEqual(rows[102]["stage_info"]["stage_name"], "新章")
-        self.assertEqual(rows[102]["area_param"]["area_name"], "新章")
+        self.assertEqual(rows[102]["area_info"]["area_name"], "新章")
         self.assertEqual(story_progress.SEQUENCE[102]["requires"], [[101, 1]])
         self.assertEqual(update(101, [[102, 1]], 1), 400)
 
@@ -348,28 +348,72 @@ class AdminHttpTests(unittest.TestCase):
         self.assertEqual(read(two)["friends"], [])
 
 
+    def test_create_edit_and_remove_gacha_kinds(self):
+        kinds = "/admin/api/gacha-kinds"
+        config = "/admin/api/gacha-config"
+        pools = "/admin/api/gacha-pools"
+
+        def read(url):
+            status, body, _ = self.request("GET", url)
+            self.assertEqual(status, 200)
+            return json.loads(body)
+
+        def post(url, **payload):
+            status, body, _ = self.request("POST", url, json.dumps(payload).encode(),
+                                           origin="http://192.168.1.2:53184")
+            self.assertEqual(status, 200)
+            return json.loads(body)
+
+        def titles():
+            return {row["kind"]: row["title"] for row in read(kinds)["kinds"]}
+
+        initial = titles()
+        self.assertEqual(post(kinds, kind="stepup", title="Festival"), {"kind": "stepup4", "title": "Festival"})
+        self.assertEqual(titles(), dict(initial, stepup4="Festival"))
+        query = "?kind=stepup4"
+        current = read(pools + query)
+        self.assertEqual(current["entries"], [])
+        entries = [{"id": current["characters"][0]["id"], "weight": 7}]
+        post(pools, kind="stepup4", entries=entries, revision=current["revision"])
+        settings = read(config + query)
+        post(config, kind="stepup4", expected=settings["revision"], changes={"title": "Spring", "enabled": True})
+        self.assertEqual(titles()["stepup4"], "Spring")
+        self.assertEqual(read(pools + query)["entries"], entries)
+        self.assertTrue(read(config + query)["values"]["enabled"])
+        self.assertEqual(post(kinds, delete="stepup4"), {"deleted": "stepup4"})
+        self.assertEqual(titles(), initial)
+        self.assertEqual(post(kinds, kind="stepup", title="Summer")["kind"], "stepup5")
+        self.assertEqual(read(pools + "?kind=stepup5")["entries"], [])
+        self.assertEqual(post(kinds, delete="gold"), {"deleted": "gold"})
+        self.assertNotIn("gold", titles())
+        self.assertEqual(post(kinds, kind="gold", title="Gold")["kind"], "gold")
+        self.assertEqual(titles()["gold"], "Gold")
+
     def test_friend_pool_management(self):
         path = "/admin/api/gacha-pools"
         current = json.loads(self.request("GET", path)[1])
         self.assertEqual(next(c for c in current["characters"] if c["id"] == 1)["star"], 1)
         key = current["characters"][0]["id"]
-        body = json.dumps({"expected": current["revision"], "active": "Demo", "pools": [
-            {"name": "Demo", "entries": [{"id": key, "weight": 10}]}]}).encode()
-        self.assertEqual(self.request("POST", path, body)[0], 403)
-        def save(payload):
-            return self.request("POST", path, json.dumps(payload).encode(), origin="http://192.168.1.2:53184")[0]
+        entries = [{"id": key, "weight": 10}]
+        payload = dict(kind="friend", revision=current["revision"], entries=entries)
+        self.assertEqual(self.request("POST", path, json.dumps(payload).encode())[0], 403)
 
-        payload = json.loads(body)
-        self.assertEqual(save(payload), 400)
-        seeded = database.gacha.save_friend_pools(self.server.db, None,
-            [{"name": "Old", "entries": [{"id": key, "weight": 1}]}], current["revision"], {key})
-        payload["expected"] = seeded["revision"]
-        self.assertEqual(save(dict(payload, active=None, pools=[])), 400)
-        self.assertEqual(save(dict(payload, pools=[{"name": "Demo", "entries": []}])), 400)
+        def save(data):
+            return self.request("POST", path, json.dumps(data).encode(), origin="http://192.168.1.2:53184")[0]
+
+        self.assertEqual(current["entries"], [])
+        self.assertNotIn("pools", current)
+        self.assertNotIn("active", current)
+        self.assertEqual(save(dict(payload, entries=entries * 2)), 400)
+        self.assertEqual(save(dict(payload, entries=[{"id": key, "weight": 0}])), 400)
         self.assertEqual(save(payload), 200)
         self.assertEqual(save(payload), 400)
-        self.assertEqual(json.loads(self.request("GET", path)[1])["pools"], payload["pools"])
-        self.assertEqual(json.loads(self.request("GET", path)[1])["active"], "Demo")
+        for next_entries in ([{"id": key, "weight": 3}], []):
+            current = json.loads(self.request("GET", path)[1])
+            self.assertEqual(current["entries"], payload["entries"])
+            payload.update(revision=current["revision"], entries=next_entries)
+            self.assertEqual(save(payload), 200)
+        self.assertEqual(json.loads(self.request("GET", path)[1])["entries"], [])
 
     def test_typed_pool_management(self):
         path = "/admin/api/gacha-pools"
@@ -380,14 +424,18 @@ class AdminHttpTests(unittest.TestCase):
             url = path + "?kind=" + kind
             current = json.loads(self.request("GET", url)[1])
             entry = {"id": current["characters"][0]["id"], "weight": 1}
-            payload = dict(kind=kind, expected=0, active="A", pools=[dict(name="A", entries=[entry])])
-            self.assertEqual(self.request("POST", path, json.dumps(payload).encode(), origin=origin)[0], 400)
-            seeded = database.gacha.save_pools(self.server.db, kind, None, payload["pools"], 0, {entry["id"]})
-            payload["expected"] = seeded["revision"]
+            payload = dict(kind=kind, revision=current["revision"], entries=[entry])
             for status in (200, 400):
                 self.assertEqual(self.request("POST", path, json.dumps(payload).encode(), origin=origin)[0], status)
-            self.assertEqual(json.loads(self.request("GET", url)[1])["active"], "A")
-        self.assertIsNone(json.loads(self.request("GET", path)[1])["active"])
+            saved = json.loads(self.request("GET", url)[1])
+            self.assertEqual(saved["entries"], [entry])
+            if kind == "rare_10":
+                single = json.loads(self.request("GET", path + "?kind=rare")[1])
+                self.assertEqual(single["entries"], saved["entries"])
+                self.assertEqual(single["revision"], saved["revision"])
+                payload["kind"] = "rare"
+                self.assertEqual(self.request("POST", path, json.dumps(payload).encode(), origin=origin)[0], 400)
+        self.assertEqual(json.loads(self.request("GET", path)[1])["entries"], [])
 
     def test_read_edit_and_immediate_catalog_refresh(self):
         code, content, _ = self.request("GET", "/admin/")

@@ -27,7 +27,7 @@ def edit_progress(transaction, user_id, values, changes):
         for key in ("stamina", "bp"):
             if key not in changes:
                 values[key] = settled[key]
-    for key, label, limit in (("stamina", "stamina", rules.stamina_max), ("bp", "BP", rules.bp_max)):
+    for key, label, limit in (("stamina", "stamina", rules.stamina_max), ("bp", "BP", rules.bp_storage_limit)):
         if type(values[key]) is not int or not 0 <= values[key] <= limit:
             raise ValueError(f"invalid {label}")
     previous = transaction.read(user_id)

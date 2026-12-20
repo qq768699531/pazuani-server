@@ -154,6 +154,7 @@ def _story_battle(db, user, action, payload, catalog, info):
         # The client reports mission counters after settlement without an area ID.
         if tx.training_state(user)[0]:
             tx.put(user, "run.story_reporting", 1)
+        tx.encounter(user, run["char"])
         tx.store(user, "story.battle", run)
         return seq
 
@@ -262,6 +263,7 @@ def handle(db, user, action, payload, catalog):
             reward = dict(key=key, char=enemy, skill_rates=rates,
                           drop=random.random() < chance)
             tx.store(user, "training.reward", reward)
+        tx.encounter(user, enemy)
         sequence, _ = battles.build(catalog, enemy, NAME, difficulty, 100*difficulty, COST, key=key)
         # Test compatibility: v63000 treats a lone final enemy with
         # em_race != 1 as a raid and waits for useBp instead of useStamina.
