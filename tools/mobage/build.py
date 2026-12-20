@@ -109,7 +109,16 @@ def patch_copy(src):
     # Keep Unity initialization, the test login callback and subsequent WebView setup.
     start = text.index("\n", text.index("->setActivity(Landroid/app/Activity;)V"))
     stop = text.index("    invoke-static {}, Lcom/mobage/android/unity3d/UnityProxy;->CheckLoginStatus()V", start)
-    text = text[:start] + "\n" + text[stop:]
+    # The SDK block also defines the boolean used by WebView and ProgressBar.
+    enabled = "    const/4 v1, 0x1"
+    if text[start:stop].splitlines().count(enabled) != 1:
+        raise ValueError("unexpected onCreate boolean initialization")
+    end = text.index(".end method", stop)
+    ui = text[stop:end]
+    for setter in ("WebSettings;->setJavaScriptEnabled", "ProgressBar;->setIndeterminate"):
+        if not re.search(r"invoke-virtual \{\w+, v1\}, Landroid/\w+/" + setter + r"\(Z\)V", ui):
+            raise ValueError("unexpected onCreate register use: " + setter)
+    text = text[:start] + "\n" + enabled + "\n" + text[stop:]
     if re.search(r"invoke-.*Lcom/mobage/(?!android/unity3d/UnityProxy;)", text):
         raise ValueError("unexpected SDK lifecycle call")
     activity.write_text(text, encoding="utf-8")
