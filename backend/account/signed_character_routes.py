@@ -265,14 +265,16 @@ def dispatch(self, payload):
             self.respond(409, {"error": "save unavailable"})
             return RESPONDED
     elif self.path == service.CHARACTER_LIST_PATH:
-        if service.supported_character(self.server.db, payload) is None:
+        starter_id = service.supported_character(self.server.db, payload)
+        if starter_id is None:
             self.error_reason = "save_missing_or_tutorial_state_unsupported"
             self.respond(409, {"error": "tutorial state unavailable"})
             return RESPONDED
         try:
             data = service.character_list(payload, self.server.character_catalog,
                                           self.server.character_placeholder_defaults,
-                                          getattr(self.server, "story_characters", None))
+                                          getattr(self.server, "story_characters", None),
+                                          starter_id=starter_id)
         except KeyError as error:
             self.error_reason = "character_catalog_response_field_missing"
             if len(error.args) == 1 and error.args[0] in ("name", "model_id", "star_id"):

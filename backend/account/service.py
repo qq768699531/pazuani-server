@@ -219,7 +219,8 @@ def load_story_character(catalog_path=character_definitions.DEFAULT_CATALOG):
     return {row["id"]: row}
 
 
-def character_list(payload, catalog, allow_sample_defaults=False, story_characters=None):
+def character_list(payload, catalog, allow_sample_defaults=False, story_characters=None,
+                   *, starter_id=None):
     value = payload.get("chara_id_list")
     if not isinstance(value, str):
         raise ValueError("invalid character identifiers")
@@ -238,7 +239,11 @@ def character_list(payload, catalog, allow_sample_defaults=False, story_characte
         if item in catalog:
             rows.append(catalog[item])
         elif story_characters is not None and item in story_characters:
-            rows.append(story_characters[item])
+            row = story_characters[item]
+            if item == 32000 and starter_id is not None:
+                # 测试兼容行为：教程对白沿用剧情名称，立绘跟随存档的初始武将。
+                row = dict(row, model_id=catalog[starter_id]["model_id"])
+            rows.append(row)
         else:
             raise LookupError(f"character catalog lookup unavailable: chara_id={item}")
     return {

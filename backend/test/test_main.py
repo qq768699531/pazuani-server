@@ -304,6 +304,22 @@ class MainServerTests(unittest.TestCase):
                     team = json.loads(decoded.split("\n", 2)[2])
                     self.assertEqual(team["firstTeamList"], [character_id])
                     self.assertEqual([row["char_id"] for row in team["stockCharaList"]], [character_id])
+                    for path, extra in (
+                            (service.MY_PAGE_PATH, {}),
+                            (service.CHARACTER_LIST_PATH, {"chara_id_list": "[32000,1,32000]"})):
+                        result = self.signed_request(server, path, {**payload, **extra})
+                        result.respond.assert_not_called()
+                        encoded = result.original_response.call_args.args[0]
+                        decoded = wire_protocol.transform(base64.b64decode(encoded),
+                                                          server.original_config[0]).decode()
+                        data = json.loads(decoded.split("\n", 2)[2])
+                        if path == service.MY_PAGE_PATH:
+                            self.assertEqual(data["user_status"]["chara_id"], character_id)
+                        else:
+                            model = server.character_catalog[character_id]["model_id"] - 1
+                            self.assertEqual(data["modelIdList"], [model, 0, model])
+                            self.assertEqual(data["nameList"][0], "チュート丸")
+                            self.assertEqual(server.story_characters[32000]["model_id"], 1)
                     if selection == 0:
                         query = {**payload, "session_id": "private-session",
                                  "device_id": "private-device", "chara_id_list": "[3,1,2,3]"}
