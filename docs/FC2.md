@@ -42,8 +42,8 @@
 $env:PYTHONPATH = "backend/account;backend;."
 python tools/restore_fc2.py
 python tools/restore_fc2.py --apply
-python tools/restore_moffani.py
-python tools/restore_moffani.py --apply
+python tools/restore_character_reference.py
+python tools/restore_character_reference.py --apply
 python tools/audit_characters.py --incremental --output runtime/character-audit
 ```
 
@@ -54,22 +54,22 @@ python tools/audit_characters.py --incremental --output runtime/character-audit
 
 ## 纪念版主表以外的立绘
 
-[补录资料](../backend/account/moffani_portraits.json)覆盖本轮 147 个公开占位条目。按原版模型定位立绘，和 Moffani 1.0.2 的 7,579 张角色立绘做 32×32 预乘透明度像素检索，保留最小均方差候选，另查水平镜像。再按下节的 64×64 方法复核。texturePathId 为纪念版纹理对象标识，textKey 为名称表完整键，两者均按字符串保存。另核对了 72 张换装立绘，不另建公开角色。
+[补录资料](../backend/account/character_reference_portraits.json)覆盖本轮 147 个公开占位条目。按原版模型定位立绘，和 纪念版 1.0.2 的 7,579 张角色立绘做 32×32 预乘透明度像素检索，保留最小均方差候选，另查水平镜像。再按下节的 64×64 方法复核。texturePathId 为纪念版纹理对象标识，textKey 为名称表完整键，两者均按字符串保存。另核对了 72 张换装立绘，不另建公开角色。
 
 图片相符仅证明资源复用。146 条可追溯到名称表，结合网页、主表同形态和立绘特征作待核实配对。网页只佐证其明确涉及的活动、角色或字段。没有原版编号证据时不改图鉴号。属性按原图描边或参照形态推定。已有定名仍补星级和属性，仅填模板零值，保留非零编辑值。一星和炎属性也编码为零，无法与未填值区分。
 
-每条的 statsBasis 说明依据。starSource 中 announcement 为 2 条公告明示，portrait 为 76 条对应造型推定，analogy 为 68 条同系列或相近形态类比，template 为模型 4671 的占位值（一星炎，仍待核实）。推定与占位值只用于按上文的纪念版导入命令预览和应用。保留原始资源的环境可运行 `python tools/verify_moffani_portraits.py` 核对名称键、贴图校验值及立绘误差。
+每条的 statsBasis 说明依据。starSource 中 announcement 为 2 条公告明示，portrait 为 76 条对应造型推定，analogy 为 68 条同系列或相近形态类比，template 为模型 4671 的占位值（一星炎，仍待核实）。推定与占位值只用于按上文的纪念版导入命令预览和应用。保留原始资源的环境可运行 `python tools/verify_character_reference_portraits.py --reference <含 names.csv 和 textures.csv 的目录>` 核对名称键、贴图校验值及立绘误差。
 
 - 模型 1743 为异色造型，暂用海賊大将・村上武吉。9030 的牌匾为入学式，暂用纪念版同构图名称并保留异写。
 - 4671 沿用镜像 10080 的图中文字「仮」，正式名称未知。4958 是四种风魔形态的共用像素图，暂用新・風魔小太郎并保留所有候选。
 - [UTAU 联动页](https://www.racjin.co.jp/pazani/chara/UTAU/index.html)两处写法均保留。模型 5109 与 5289 的星级分别来自[迷宫塔活动](https://gamebiz.jp/news/165902)和[シャクレルプラネット活动](https://www.4gamer.net/games/177/G017713/20210319036/)。
 
-## Moffani 1.0.2 纪念版优先
+## 纪念版 1.0.2 参考资料
 
-[主表核对记录](../backend/account/moffani.csv)按 ImageID 排列，保留了纪念版 ID、BookNumber、SpImageID、SeriesID 和日文名。来源为 Database-decrypted/CharaMaster.json（SHA-256 `27d41d5ee7378ba96d2948a9b8a9b28bd1861ac5c8b502e92d9de47b23f64abe`）按完整 ID 连接 names.csv（SHA-256 `4b18e0d1d6ff7b16cd3c22be7ff24c6237a4f479e51f5da867d2362c7c251f81`）的 text_key。previous_* 记录本次导入前的服务端值，含占位值及推定资料，不能用作原版编号证据。
+[主表核对记录](../backend/account/character_reference.csv)按 ImageID 排列，保留了纪念版 ID、BookNumber、SpImageID、SeriesID 和日文名。来源为 Database-decrypted/CharaMaster.json（SHA-256 `27d41d5ee7378ba96d2948a9b8a9b28bd1861ac5c8b502e92d9de47b23f64abe`）按完整 ID 连接 names.csv（SHA-256 `4b18e0d1d6ff7b16cd3c22be7ff24c6237a4f479e51f5da867d2362c7c251f81`）的 text_key。previous_* 记录本次导入前的服务端值，含占位值及推定资料，不能用作原版编号证据。
 
 跨版本关联属于项目约定。5,198 条中有 5,179 条 ImageID 对应唯一 model_id。用这两个字段分别定位两版立绘，按预乘透明度缩放至 64×64 后转回 RGBA，记录 RGB 三通道中最大的平均绝对差与透明通道平均绝对差（0–255）。本批同号立绘两项均低于 3 和 1。图片名仅用于找图。其余 19 条只保留纪念版资料。SpImageID 有一图多用，仅供查询。
 
 对已核对模型优先采用纪念版日文名、Attribute 和 Rarity。属性按炎、氷、嵐、聖、魔从 1–5 转为 0–4，一星对应 star_id 0。保留 No.116、No.576 及其配对的指定名和后续后台另定的名称。最后按[闪光配对](CHARACTER_VARIANTS.md)统一同形态名称、属性和星级。原有候选名和截图资料仍保留。原版图鉴号、模型和成长字段不随本次导入更改。闪光版空缺技能按配对规则补入。原版星级和模型均相同的已核实进化端点接受纪念版拼写，未从纪念版新增进化路线。原版名称或属性与纪念版不一致时，原版技能仍需独立核实。
 
-重建定义库时在其他资料导入完成后执行纪念版导入。可用 `python tools/audit_characters.py --model 7340` 查询两版资料。纪念版编号只出现在资料字段 moffaniBook，不作为原版编号索引。
+重建定义库时在其他资料导入完成后执行纪念版导入。可用 `python tools/audit_characters.py --model 7340` 查询两版资料。纪念版编号只出现在资料字段 referenceBook，不作为原版编号索引。

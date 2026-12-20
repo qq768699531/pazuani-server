@@ -1,4 +1,5 @@
 """Check reviewed cross-version names and artwork offline, without opening a player DB."""
+import argparse
 import csv
 from hashlib import sha256
 from io import BytesIO
@@ -7,7 +8,7 @@ from pathlib import Path
 from PIL import Image, ImageChops, ImageStat
 
 from admin import preview
-import moffani
+import character_reference
 from resource_catalog import load_runtime_catalog
 
 
@@ -15,8 +16,7 @@ def thumbnail(image):
     return image.convert("RGBA").convert("RGBa").resize((64, 64), Image.Resampling.LANCZOS).convert("RGBA")
 
 
-def verify(runtime):
-    folder = runtime / "moff102"
+def verify(runtime, folder):
     with (folder / "names.csv").open(encoding="utf-8-sig", newline="") as stream:
         names = {r["text_key"]: r["Japanese"] for r in csv.DictReader(stream)}
     with (folder / "textures.csv").open(encoding="utf-8-sig", newline="") as stream:
@@ -29,12 +29,12 @@ def verify(runtime):
             textures[row["path_id"]] = row
     root, catalog = load_runtime_catalog(runtime)
     meta = preview.metadata_path(runtime, root)
-    matches = moffani.extra_portraits()
+    matches = character_reference.extra_portraits()
     for model, row in matches.items():
         if "textKey" in row and names[row["textKey"]] != row["name"]:
             raise ValueError(f"name mismatch for model {model}")
         if "sharedTextKeys" in row:
-            shared = {r["ID"] for r in moffani.records().values() if r["SpImageID"] == str(model)}
+            shared = {r["ID"] for r in character_reference.records().values() if r["SpImageID"] == str(model)}
             if (shared != set(row["sharedTextKeys"])
                     or [names[key] for key in row["sharedTextKeys"]] != row["nameOptions"]):
                 raise ValueError(f"shared portrait mismatch for model {model}")
@@ -52,4 +52,7 @@ def verify(runtime):
 
 
 if __name__ == "__main__":
-    print("Verified", verify(Path(__file__).resolve().parents[1] / "runtime"), "portraits")
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--reference", type=Path, required=True, help="directory containing names.csv and textures.csv")
+    args = parser.parse_args()
+    print("Verified", verify(Path(__file__).resolve().parents[1] / "runtime", args.reference), "portraits")

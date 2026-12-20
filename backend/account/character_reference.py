@@ -1,4 +1,4 @@
-"""Moffani 1.0.2. Cross-version associations are provisional, never book assignments."""
+"""Commemorative edition 1.0.2. Cross-version associations are provisional, never book assignments."""
 import csv
 import json
 from functools import cache
@@ -19,12 +19,12 @@ def records():
                 ("ImageID", "ID", "BookNumber", "Attribute", "Rarity"))
             if (min(model, key, book) <= 0 or model in rows or key in ids or book in books
                     or not row["Japanese"].strip() or attr not in range(1, 6) or stars not in range(1, 8)):
-                raise ValueError(f"invalid Moffani record {model}")
+                raise ValueError(f"invalid commemorative edition record {model}")
             ids.add(key)
             books.add(book)
             rows[model] = row
     if len(rows) != 5198:
-        raise ValueError("incomplete Moffani 1.0.2 table")
+        raise ValueError("incomplete commemorative edition 1.0.2 table")
     return rows
 
 
@@ -99,7 +99,7 @@ def shiny_evidence():
     for model, mirror in SAME_FORMS.items():
         name, star, attr = base_fields(model)
         card = dict(name=name, stars=star or 1, attribute="炎氷嵐聖魔"[attr], mirror=mirror)
-        yield "同形态立绘", None, model, card, [f"moffani.csv#ImageID={mirror}"]
+        yield "同形态立绘", None, model, card, [f"{SOURCE.name}#ImageID={mirror}"]
     for model, mirror, name, attr, provisional in portrait_labels():
         section = "famitsu" if mirror == 100038 else "portrait_matches"
         card = dict(name=name, attribute=attr, mirror=mirror, provisional=provisional)
@@ -114,7 +114,7 @@ def shiny_evidence():
         yield "闪光配对", None, model, card, [f"shiny.csv#shiny={source}"]
 
 
-PORTRAIT_SOURCE = SOURCE.with_name("moffani_portraits.json")
+PORTRAIT_SOURCE = SOURCE.with_name("character_reference_portraits.json")
 
 
 @cache
@@ -146,7 +146,7 @@ def extra_portraits():
 
 def evidence():
     for model, row in extra_portraits().items():
-        links = [f"moffani_portraits.json#/{model}"]
+        links = [f"{PORTRAIT_SOURCE.name}#/{model}"]
         if "url" in row:
             links.append(row["url"])
         if "statsUrl" in row:
@@ -155,6 +155,6 @@ def evidence():
         yield kind, None, model, row, links
     for model, row in records().items():
         card = dict(name=row["Japanese"], attribute="炎氷嵐聖魔"[int(row["Attribute"]) - 1],
-                    stars=int(row["Rarity"]), moffaniId=int(row["ID"]), moffaniBook=int(row["BookNumber"]),
+                    stars=int(row["Rarity"]), referenceId=int(row["ID"]), referenceBook=int(row["BookNumber"]),
                     spImageId=int(row["SpImageID"]), seriesId=int(row["SeriesID"]))
-        yield "纪念版立绘", None, model, card, [f"moffani.csv#ImageID={model}"]
+        yield "纪念版立绘", None, model, card, [f"{SOURCE.name}#ImageID={model}"]

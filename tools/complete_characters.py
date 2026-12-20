@@ -112,7 +112,7 @@ def import_rows(db, data, quests, guides):
             db.execute("""UPDATE character_parameters SET cost=?,em_hpmax=?,em_atmax=?,em_remax=?,
                         special_id=? WHERE id=?""", (*desired, key))
             changed.add(key)
-    # Pre-panel names only. restore_moffani applies the final pair fields after FC2.
+    # Pre-panel names only. restore_character_reference applies the final pair fields after FC2.
     variants = research_data.variants
     for raw, row in variants.items():
         target = int(raw)

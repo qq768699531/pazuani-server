@@ -1,4 +1,4 @@
-"""Apply the reviewed Moffani names, attributes, stars and missing shiny skills last. Provisional only."""
+"""Apply the reviewed commemorative edition names, attributes, stars and missing shiny skills last. Provisional only."""
 import argparse
 from contextlib import closing
 from pathlib import Path
@@ -8,7 +8,7 @@ import sqlite3
 import character_definitions
 from character_collection import is_costume
 from database import definitions
-import moffani
+import character_reference
 import restore_characters
 import skill_research
 from character_sources import research_data
@@ -127,7 +127,7 @@ def restore(path, *, commit=False):
     path = Path(path).resolve(strict=True)
     if path.samefile(definitions.DEFAULT_PATH):
         raise ValueError("cannot edit the bootstrap database")
-    rows = moffani.records()
+    rows = character_reference.records()
     with closing(sqlite3.connect(path.as_uri() + "?mode=rw", uri=True)) as db:
         if definitions._validated_version(db, path) != definitions.SCHEMA_VERSION:
             raise ValueError("expected v8 definition database")
@@ -135,18 +135,18 @@ def restore(path, *, commit=False):
         with closing(sqlite3.connect(definitions.DEFAULT_PATH.as_uri() + "?mode=ro", uri=True)) as seed:
             templates = {key for key, in seed.execute("SELECT id FROM skills")}
             defaults = dict(seed.execute("SELECT id,name FROM characters"))
-        pairs = moffani.shiny_pairs()
+        pairs = character_reference.shiny_pairs()
         labels = {m: dict(name=title, attribute=attr)
-                  for m, _, title, attr, _ in moffani.portrait_labels()}
-        extras = moffani.extra_portraits()
-        relevant = pairs.keys() | moffani.OTHER_BASES.keys() | moffani.SAME_FORMS.keys() | labels.keys() | extras.keys()
+                  for m, _, title, attr, _ in character_reference.portrait_labels()}
+        extras = character_reference.extra_portraits()
+        relevant = pairs.keys() | character_reference.OTHER_BASES.keys() | character_reference.SAME_FORMS.keys() | labels.keys() | extras.keys()
         current, desired = {}, {}
         for key, model, number, name, star, attr, portrait, book, label, tier in db.execute("""
                 SELECT c.id,c.model_id,c.collection_no,c.name,c.star_id,p.em_attribute,
                        p.model_id,p.book_no,p.em_name,p.star_id
                 FROM characters c LEFT JOIN character_parameters p USING(id)"""):
             row = rows.get(model)
-            if model not in relevant and (not row or not moffani.reviewed(row)):
+            if model not in relevant and (not row or not character_reference.reviewed(row)):
                 continue
             if (model in current or (model, number, name, star) != (portrait, book, label, tier)
                     or is_costume(key, {"model_id": model})):
@@ -169,9 +169,9 @@ def restore(path, *, commit=False):
                     rarity = match.get("stars", star)
                     desired[model] = match["name"], 0 if rarity == 1 else rarity, attribute
                 continue
-            title, stars, attribute = moffani.base_fields(model)
+            title, stars, attribute = character_reference.base_fields(model)
             known = {defaults.get(key), title}
-            if model in moffani.MISLABELED:
+            if model in character_reference.MISLABELED:
                 known.add(title + "＋")
             if row:
                 known.update((row["previous_name"], row["Japanese"]))
@@ -183,9 +183,9 @@ def restore(path, *, commit=False):
         for model, (base, pair) in pairs.items():
             key, name, _, _ = current[model]
             title, stars, attribute = desired[base]
-            canonical = moffani.base_fields(base)[0]
+            canonical = character_reference.base_fields(base)[0]
             known = {defaults.get(key), pair["previous"], canonical + "＋", canonical + "+"}
-            if base in moffani.SELECTED:
+            if base in character_reference.SELECTED:
                 known.add(rows[base]["Japanese"] + "＋")
             # An editor may have selected a spelling on the shiny form first.
             if name not in known and not re.fullmatch(r"Character [0-9]+", name) and title == canonical:

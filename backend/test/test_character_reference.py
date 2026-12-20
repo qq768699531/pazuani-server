@@ -9,11 +9,11 @@ import character_definitions
 import character_evolution
 from database import definitions
 from character_sources import research_data
-import moffani
-from tools import restore_fc2, restore_moffani
+import character_reference
+from tools import restore_fc2, restore_character_reference
 
 
-class MoffaniTests(unittest.TestCase):
+class CharacterReferenceTests(unittest.TestCase):
     def setUp(self):
         folder = tempfile.TemporaryDirectory()
         self.addCleanup(folder.cleanup)
@@ -21,22 +21,22 @@ class MoffaniTests(unittest.TestCase):
         shutil.copyfile(definitions.DEFAULT_PATH, self.path)
 
     def test_full_catalog_and_independent_book_numbers(self):
-        rows = moffani.records()
+        rows = character_reference.records()
         self.assertEqual(len(rows), 5198)
-        self.assertEqual(sum(map(moffani.reviewed, rows.values())), 5179)
+        self.assertEqual(sum(map(character_reference.reviewed, rows.values())), 5179)
         self.assertEqual(rows[7340]["BookNumber"], "17255")
-        self.assertFalse(moffani.reviewed(rows[9963]))
-        self.assertTrue(all(no is None for _, no, *_ in moffani.evidence()))
+        self.assertFalse(character_reference.reviewed(rows[9963]))
+        self.assertTrue(all(no is None for _, no, *_ in character_reference.evidence()))
         before = self.path.read_bytes()
-        preview = restore_moffani.restore(self.path)
+        preview = restore_character_reference.restore(self.path)
         self.assertEqual(before, self.path.read_bytes())
-        self.assertEqual(preview, restore_moffani.restore(self.path, commit=True))
-        self.assertEqual(restore_moffani.restore(self.path), [])
+        self.assertEqual(preview, restore_character_reference.restore(self.path, commit=True))
+        self.assertEqual(restore_character_reference.restore(self.path), [])
         catalog = character_definitions.load(self.path)
         for item in catalog.values():
             row = rows.get(item["model_id"])
-            if row and moffani.reviewed(row):
-                expected = moffani.SELECTED.get(item["model_id"], row["Japanese"])
+            if row and character_reference.reviewed(row):
+                expected = character_reference.SELECTED.get(item["model_id"], row["Japanese"])
                 self.assertEqual(item["name"], expected)
                 self.assertEqual(item["star_level"], int(row["Rarity"]))
                 self.assertEqual(item["param"]["em_attribute"], int(row["Attribute"]) - 1)
@@ -48,7 +48,7 @@ class MoffaniTests(unittest.TestCase):
     def test_fc2_routes_and_editor_names(self):
         restore_fc2.restore(self.path, commit=True)
         original = character_definitions.load(self.path)
-        restore_moffani.restore(self.path, commit=True)
+        restore_character_reference.restore(self.path, commit=True)
         current = character_definitions.load(self.path)
         self.assertEqual(character_evolution.routes(current), character_evolution.routes(original))
         self.assertEqual(current[2]["name"], "修業中の慶次郎")
@@ -58,20 +58,20 @@ class MoffaniTests(unittest.TestCase):
         with closing(sqlite3.connect(self.path)) as db, db:
             db.execute("UPDATE characters SET name='指定名' WHERE id=482")
             db.execute("UPDATE character_parameters SET em_name='指定名' WHERE id=482")
-        self.assertEqual(restore_moffani.restore(self.path, commit=True), [598])
+        self.assertEqual(restore_character_reference.restore(self.path, commit=True), [598])
         edited = character_definitions.load(self.path)
         self.assertEqual(edited[482]["name"], "指定名")
         self.assertEqual(edited[598]["name"], "指定名＋")
         with closing(sqlite3.connect(self.path)) as db, db:
             db.execute("UPDATE characters SET name='別名＋' WHERE id=471")
             db.execute("UPDATE character_parameters SET em_name='別名＋' WHERE id=471")
-        self.assertEqual(restore_moffani.restore(self.path, commit=True), [466])
+        self.assertEqual(restore_character_reference.restore(self.path, commit=True), [466])
         self.assertEqual(character_definitions.load(self.path)[466]["name"], "別名")
-        self.assertEqual(restore_moffani.restore(self.path), [])
+        self.assertEqual(restore_character_reference.restore(self.path), [])
 
     def test_shiny_pairs_after_fc2(self):
         restore_fc2.restore(self.path, commit=True)
-        restore_moffani.restore(self.path, commit=True)
+        restore_character_reference.restore(self.path, commit=True)
         catalog = character_definitions.load(self.path)
         models = {item["model_id"]: item for item in catalog.values()}
         books = {item["collection_no"]: item for item in catalog.values()}
@@ -84,44 +84,44 @@ class MoffaniTests(unittest.TestCase):
         for no, model in ((989, 1104), (1279, 1315), (1345, 1323), (1348, 1327)):
             self.assertEqual(books[no]["model_id"], model)
             self.assertEqual(books[no]["star_level"], 6)
-        self.assertGreaterEqual(len(moffani.shiny_pairs()), 1652)
+        self.assertGreaterEqual(len(character_reference.shiny_pairs()), 1652)
         for base, shiny in ((517, 585), (1439, 1454), (2997, 3006), (7911, 7916),
                             (7910, 7917), (7232, 7238), (7542, 7548), (200009, 200014)):
-            self.assertEqual(moffani.shiny_pairs()[shiny][0], base)
+            self.assertEqual(character_reference.shiny_pairs()[shiny][0], base)
         self.assertEqual(models[200010]["name"], "赤鬼＋")
         self.assertEqual(models[100132]["name"], "徳川家康・極")
         self.assertEqual(models[5039]["name"], "さのまる")
         self.assertEqual(models[100035]["param"]["em_attribute"], 0)
         self.assertEqual(models[100039]["param"]["em_attribute"], 4)
         self.assertEqual(models[1743]["name"], "海賊大将・村上武吉")
-        self.assertNotIn(1743, moffani.shiny_pairs())
-        for model, ref in moffani.SAME_FORMS.items():
+        self.assertNotIn(1743, character_reference.shiny_pairs())
+        for model, ref in character_reference.SAME_FORMS.items():
             self.assertEqual(models[model]["name"], models[ref]["name"])
-            self.assertNotIn(model, moffani.shiny_pairs())
-        for shiny, (base, _) in moffani.shiny_pairs().items():
+            self.assertNotIn(model, character_reference.shiny_pairs())
+        for shiny, (base, _) in character_reference.shiny_pairs().items():
             a, b = models[base], models[shiny]
             self.assertEqual(b["name"], a["name"] + "＋", shiny)
             self.assertEqual(b["star_level"], a["star_level"], shiny)
             self.assertEqual(b["param"]["em_attribute"], a["param"]["em_attribute"], shiny)
             self.assertNotEqual(b["collection_no"], a["collection_no"])
-        self.assertEqual(restore_moffani.restore(self.path), [])
+        self.assertEqual(restore_character_reference.restore(self.path), [])
 
     def test_previous_ordinary_mislabels_and_duplicate_shiny_choice(self):
         with closing(sqlite3.connect(self.path)) as db, db:
             for model, name in ((7232, "新・犬川荘助＋"), (8378, "指定金時＋")):
                 db.execute("UPDATE characters SET name=? WHERE model_id=?", (name, model))
                 db.execute("UPDATE character_parameters SET em_name=? WHERE model_id=?", (name, model))
-        restore_moffani.restore(self.path, commit=True)
+        restore_character_reference.restore(self.path, commit=True)
         models = {item["model_id"]: item for item in character_definitions.load(self.path).values()}
         self.assertEqual(models[7232]["name"], "新・犬川荘助")
         self.assertEqual(models[7238]["name"], "新・犬川荘助＋")
         self.assertEqual(models[7865]["name"], "指定金時")
         for shiny in (7874, 8378, 8498):
             self.assertEqual(models[shiny]["name"], "指定金時＋")
-        self.assertEqual(restore_moffani.restore(self.path), [])
+        self.assertEqual(restore_character_reference.restore(self.path), [])
 
     def test_supplementary_portraits_preserve_ids_stats_and_editor_names(self):
-        rows = moffani.extra_portraits()
+        rows = character_reference.extra_portraits()
         self.assertEqual(len(rows), 147)
         self.assertEqual(rows[2133]["referenceModel"], 3830)
         self.assertEqual(len(rows[4958]["nameOptions"]), 4)
@@ -132,7 +132,7 @@ class MoffaniTests(unittest.TestCase):
             db.execute("UPDATE character_parameters SET em_attribute=3 WHERE model_id=3976")
             costs = dict(db.execute("SELECT id,cost FROM character_parameters"))
         original = character_definitions.load(self.path)
-        restore_moffani.restore(self.path, commit=True)
+        restore_character_reference.restore(self.path, commit=True)
         current = character_definitions.load(self.path)
         seen = set()
         for key, item in original.items():
@@ -158,14 +158,14 @@ class MoffaniTests(unittest.TestCase):
         self.assertEqual(seen, rows.keys())
         self.assertEqual(current[3976]["param"]["em_attribute"], 3)
         self.assertEqual(current[5289]["star_level"], 4)
-        self.assertEqual(restore_moffani.restore(self.path), [])
+        self.assertEqual(restore_character_reference.restore(self.path), [])
 
     def test_images_fill_each_slot_and_preserve_other_reports(self):
         restore_fc2.restore(self.path, commit=True)
         with closing(sqlite3.connect(self.path)) as db, db:
             db.execute("UPDATE characters SET name='ホロケウカムイ',star_id=5 WHERE model_id=5174")
             db.execute("UPDATE character_parameters SET em_name='ホロケウカムイ',star_id=5 WHERE model_id=5174")
-        restore_moffani.restore(self.path, commit=True)
+        restore_character_reference.restore(self.path, commit=True)
         models = {item["model_id"]: item["param"] for item in character_definitions.load(self.path).values()}
         def labels(model):
             return [models[model][field]["em_cnatname"] for field in character_definitions.SKILLS]
@@ -182,7 +182,7 @@ class MoffaniTests(unittest.TestCase):
         self.assertEqual(models[9811]["em_maxlv"], 100)
         self.assertEqual(models[5174]["em_maxlv"], research_data.panels["5174"]["maxLevel"])
         self.assertEqual(labels(8716)[:2], ["銅たぬき除け鉄鍋LV1", "銀たぬき除け鉄鍋LV1"])
-        self.assertEqual(restore_moffani.restore(self.path), [])
+        self.assertEqual(restore_character_reference.restore(self.path), [])
 
     def test_shiny_skill_slots_preserve_reports_and_fill_only_gaps(self):
         restore_fc2.restore(self.path, commit=True)
@@ -193,9 +193,9 @@ class MoffaniTests(unittest.TestCase):
                                              ids["戦術の達人LV3"], ids[""]))
             db.execute("UPDATE character_parameters SET skill_2=?,skill_3=?,skill_4=? "
                        "WHERE model_id=252", (ids[""], ids[""], ids[""]))
-        preview = restore_moffani.restore(self.path)
+        preview = restore_character_reference.restore(self.path)
         self.assertIn(252, preview)
-        self.assertEqual(preview, restore_moffani.restore(self.path, commit=True))
+        self.assertEqual(preview, restore_character_reference.restore(self.path, commit=True))
         with closing(sqlite3.connect(self.path)) as db:
             skills = {key: (name, kind) for key, name, kind in db.execute(
                 "SELECT id,name,em_cnattypeid FROM skills JOIN skill_effects USING(id)")}
@@ -205,14 +205,14 @@ class MoffaniTests(unittest.TestCase):
                              ["斥候の達人LV1", "斥候の達人LV4", "戦術の達人LV4", ""])
             self.assertEqual(skills[slots[1]][1], skills[ids["斥候の達人LV3"]][1])
             self.assertEqual(slots[2], ids["戦術の達人LV4"])
-        self.assertEqual(restore_moffani.restore(self.path), [])
+        self.assertEqual(restore_character_reference.restore(self.path), [])
 
     def test_reject_inconsistent_model_and_seed(self):
         with self.assertRaises(ValueError):
-            restore_moffani.restore(definitions.DEFAULT_PATH, commit=True)
+            restore_character_reference.restore(definitions.DEFAULT_PATH, commit=True)
         with closing(sqlite3.connect(self.path)) as db, db:
             db.execute("UPDATE character_parameters SET model_id=2 WHERE id=1")
         before = self.path.read_bytes()
         with self.assertRaisesRegex(ValueError, "inconsistent model"):
-            restore_moffani.restore(self.path, commit=True)
+            restore_character_reference.restore(self.path, commit=True)
         self.assertEqual(self.path.read_bytes(), before)

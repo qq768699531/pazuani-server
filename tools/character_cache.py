@@ -6,7 +6,7 @@ import os
 from pathlib import Path
 import tempfile
 
-import moffani
+import character_reference
 from character_sources import SOURCE_PATH
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -57,7 +57,7 @@ class AuditCache:
         if any(Path(str(database) + suffix).exists() for suffix in ("-wal", "-journal")):
             return False
         inputs = [database, ROOT / "backend/account/character_collection.py", SOURCE_PATH,
-                  moffani.PORTRAIT_SOURCE, moffani.SOURCE, moffani.SHINY_SOURCE, moffani.SOURCE.with_suffix(".py")]
+                  character_reference.PORTRAIT_SOURCE, character_reference.SOURCE, character_reference.SHINY_SOURCE, character_reference.SOURCE.with_suffix(".py")]
         self.snapshot = fingerprint([[(p.name, sha256(p.read_bytes()).hexdigest()) for p in inputs],
                                      sorted(self.stamps.items()), self.configured])
         if not reuse or self.snapshot != self.last:

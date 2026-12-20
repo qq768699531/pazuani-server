@@ -8,12 +8,11 @@ from pathlib import Path
 import re
 import xml.etree.ElementTree as ET
 
-import moffani
+import character_reference
 
 
-def render(source, runtime):
+def render(source, runtime, edition):
     export = source / "Pazuani-6.3.0/evidence/unity-recovery/unity-export/ExportedProject/Assets/Resources/event/xml"
-    edition = source / "Moffani-1.0.2"
     master = json.loads((edition / "Database-decrypted/CharaMaster.json").read_text(encoding="utf-8-sig"))
     cards = {row["ID"]: row for row in master}
     with (edition / "names.csv").open(encoding="utf-8-sig", newline="") as stream:
@@ -41,9 +40,9 @@ def render(source, runtime):
             continue
         card = cards[key]
         model, stars = card["ImageID"], card["Rarity"]
-        row = moffani.records()[model]
+        row = character_reference.records()[model]
         if (int(row["ID"]) != key or row["Japanese"] != name or int(row["Rarity"]) != stars
-                or not moffani.reviewed(row)):
+                or not character_reference.reviewed(row)):
             raise ValueError(f"unverified Event role {role}")
         if any(int(n) != stars for label in labels for n in re.findall(r"☆(\d)", label)):
             raise ValueError(f"Event rarity mismatch {role}")
@@ -59,8 +58,9 @@ if __name__ == "__main__":
     parser.add_argument("--source", type=Path, default=Path("../pazuani-decompile"))
     parser.add_argument("--runtime", type=Path, default=Path("runtime"))
     parser.add_argument("--output", type=Path, help="write generated CSV, otherwise verify the checked-in file")
+    parser.add_argument("--reference", type=Path, required=True, help="directory containing Database-decrypted and names.csv")
     args = parser.parse_args()
-    data = render(args.source, args.runtime)
+    data = render(args.source, args.runtime, args.reference)
     if args.output:
         args.output.write_bytes(data.encode("utf-8"))
     elif data != Path("backend/account/story_actors.csv").read_text(encoding="utf-8"):

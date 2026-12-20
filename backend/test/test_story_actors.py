@@ -4,7 +4,7 @@ import unittest
 
 from character_sources import research_data
 
-import moffani
+import character_reference
 import story_actors
 import story_progress
 from . import test_simulated_routes
@@ -18,8 +18,8 @@ class StoryActorTests(unittest.TestCase):
         self.assertEqual(len(story_actors.CARDS), 192)
         self.assertFalse({1, 5, 9, 32000}.intersection(story_actors.ACTORS))
         for key, actor in story_actors.CARDS.items():
-            row = moffani.records()[actor["model_id"]]
-            self.assertTrue(moffani.reviewed(row))
+            row = character_reference.records()[actor["model_id"]]
+            self.assertTrue(character_reference.reviewed(row))
             self.assertEqual(int(row["ID"]), (1 << 48) + key + 1)
             self.assertEqual((actor["name"], actor["star_id"]), (row["Japanese"], int(row["Rarity"])))
 
