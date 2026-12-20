@@ -1,5 +1,5 @@
-"""MySQL 8 player store. Definitions stay in a separate SQLite connection."""
-from contextlib import closing, contextmanager
+"""MySQL 8 player and definition store with shared transactions."""
+from contextlib import contextmanager
 from functools import lru_cache
 import json
 from queue import Empty, Full, LifoQueue
@@ -10,14 +10,18 @@ import threading
 import pymysql
 from pymysql.constants import CLIENT
 
-from . import core, definitions
+from . import core, definitions, mysql_definitions
 
 MYSQL = core._load_statements("mysql_statements.sql")
 SCHEMA = [part.strip() for sql in MYSQL.values() if sql.startswith("CREATE TABLE")
           for part in sql.split(";") if part.strip()]
-TABLES = {sql.split()[5] for sql in SCHEMA}
+PLAYER_TABLES = {sql.split()[5] for sql in SCHEMA}
+TABLES = PLAYER_TABLES | mysql_definitions.TABLES
 NAMES = {sql: key for key, sql in core._STATEMENTS.items()}
-DEFINITION_TABLES = definitions._REQUIRED_TABLES | {"monster_definitions", "resource_only_characters"}
+NAMES[definitions._SQL["upsert_story_character"]] = "upsert_story_character"
+for name, statement in core._load_statements("admin_statements.sql").items():
+    if name in MYSQL:
+        NAMES[statement] = name
 PRIMARY = "pazuani"
 BACKUP = "pazuani-backup"
 
@@ -32,14 +36,6 @@ def _bind(sql):
         return "%s"
     query = re.sub(r"\?(\d*)", marker, sql.replace("%", "%%"))
     return query, indexes
-
-
-@lru_cache(maxsize=1024)
-def _definition_sql(sql):
-    tables = set(re.findall(r"\b(?:FROM|JOIN|UPDATE|INTO)\s+(\w+)", sql, re.I))
-    if tables & DEFINITION_TABLES and tables & TABLES:
-        raise ValueError("cross-store query")
-    return bool(tables & DEFINITION_TABLES)
 
 
 class Pool:
@@ -111,37 +107,53 @@ class Pool:
                 break
 
     @contextmanager
-    def connection(self, path):
-        with self.lease() as db, closing(sqlite3.connect(path.as_uri() + "?mode=rw", uri=True,
-                                                       timeout=10)) as catalog:
-            yield Session(db, catalog)
+    def connection(self):
+        with self.lease() as db:
+            yield Session(db)
 
-    def verify(self, *, initialize=False):
+    def verify(self, *, initialize=False, source=definitions.DEFAULT_PATH):
+        if initialize:
+            self._initialize(source)
         with self.lease() as db, db.cursor() as cur:
-            cur.execute("SELECT DATABASE(), VERSION()")
-            name, version = cur.fetchone()
-            if name != self.database or not version.startswith("8."):
-                raise ValueError("unexpected MySQL instance")
+            self._check_instance(cur)
             cur.execute("SELECT table_name,engine FROM information_schema.tables WHERE table_schema=DATABASE()")
             tables = dict(cur.fetchall())
-            if initialize and not tables:
-                if self.database not in (PRIMARY, "pazuani_test"):
-                    raise ValueError("unexpected initialization target")
+            if set(tables) != TABLES or any(v != "InnoDB" for v in tables.values()):
+                raise ValueError("unexpected or incomplete MySQL schema")
+            cur.execute("SELECT 1 FROM story_edits WHERE id=1")
+            if not cur.fetchone():
+                raise ValueError("missing story settings")
+
+    def _check_instance(self, cur):
+        cur.execute("SELECT DATABASE(), VERSION()")
+        name, version = cur.fetchone()
+        if name != self.database or not version.startswith("8."):
+            raise ValueError("unexpected MySQL instance")
+
+    def _initialize(self, source):
+        if self.database not in (PRIMARY, "pazuani_test"):
+            raise ValueError("unexpected initialization target")
+        with self.lease() as db, db.cursor() as cur:
+            self._check_instance(cur)
+            cur.execute("SELECT table_name,engine FROM information_schema.tables WHERE table_schema=DATABASE()")
+            tables = dict(cur.fetchall())
+            if not tables:
                 for sql in SCHEMA:
                     cur.execute(sql)
                 db.commit()
                 cur.execute("SELECT table_name,engine FROM information_schema.tables WHERE table_schema=DATABASE()")
                 tables = dict(cur.fetchall())
-            if set(tables) != TABLES or any(v != "InnoDB" for v in tables.values()):
-                raise ValueError("unexpected or incomplete MySQL schema")
+        if set(tables) == PLAYER_TABLES and set(tables.values()) == {"InnoDB"}:
+            mysql_definitions.import_catalog(self, source)
 
 
 class Session:
-    def __init__(self, db, catalog):
+    mysql = True
+    statements = MYSQL
+
+    def __init__(self, db):
         self.db = db
-        self.catalog = catalog
         self.write = False
-        self.writer = None
 
     def __enter__(self):
         return self
@@ -154,15 +166,11 @@ class Session:
 
     def commit(self):
         self.db.commit()
-        self.catalog.commit()
         self.write = False
-        self.writer = None
 
     def rollback(self):
         self.db.rollback()
-        self.catalog.rollback()
         self.write = False
-        self.writer = None
 
     def _query(self, sql, args=(), *, many=False):
         query, indexes = _bind(sql)
@@ -185,29 +193,17 @@ class Session:
         key = NAMES.get(sql)
         if sql in ("BEGIN", "BEGIN IMMEDIATE"):
             self.write = sql == "BEGIN IMMEDIATE"
-            self.catalog.execute("BEGIN")
             return
         if key in ("register_save_account", "register_named_account", "register_mobage_accounts"):
             return
         if sql.startswith("CREATE TABLE"):
             return self.executescript(sql)
-        if key == "seed_friend_config":
-            args = self.catalog.execute(sql[sql.index("SELECT"):]).fetchone()[2:]
-        elif _definition_sql(sql):
-            if not sql.startswith("SELECT"):
-                self._mark_writer("definitions")
-            method = self.catalog.executemany if many else self.catalog.execute
-            return method(sql, args)
-
         query = MYSQL.get(key, sql)
-        if query.startswith(("INSERT", "UPDATE", "DELETE")):
-            self._mark_writer("users")
-        elif self.write and query.startswith("SELECT") and key != "delete_save_01":
+        if self.write and query.startswith("SELECT") and key != "delete_save_01":
             query += " FOR UPDATE"
 
         if key == "mobage_device" and self.write:
             # Lock this device before allocating a number, including its first login.
-            self._mark_writer("users")
             self._query("INSERT INTO mobage_devices (device_id,user_id) VALUES (?, '') "
                         "ON DUPLICATE KEY UPDATE device_id=device_id", args)
             query = "SELECT user_id,session_id FROM mobage_devices WHERE device_id=? AND user_id<>'' FOR UPDATE"
@@ -231,8 +227,3 @@ class Session:
             if key == "create_mobage_account" and exc.args[0] in (1062, 1264, 1467, 167):
                 raise LookupError("Mobage user ID range exhausted") from None
             raise
-
-    def _mark_writer(self, target):
-        if self.writer and self.writer != target:
-            raise ValueError("mixed writes across databases")
-        self.writer = target

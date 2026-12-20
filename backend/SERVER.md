@@ -37,9 +37,9 @@ v63000 的 MyPageBossGet 在 0x5BDAAC 附近按区域和武将 ID 请求参数�
 
 签名接口 `request_stock_friend.php` 返回好友、收到的申请和助战使用记录。待审批数量与 `request_friend_top.php`、主页共用同一份数据。发送、撤回、批准及删除操作持久化到玩家库。启动时不再创建内置助战存档。
 
-## RDS MySQL 玩家库
+## RDS MySQL 玩家和游戏定义库
 
-本机部署使用 MySQL 8.0 和 InnoDB，游戏资料仍由 `runtime/definitions.sqlite` 提供。没有启用标记的独立测试环境继续使用 SQLite。已启用时连接、证书或表检查失败会终止启动，绝不改用旧存档。新环境不导入旧玩家数据。
+本机部署使用 MySQL 8.0 和 InnoDB，玩家、武将、技能、规则、教程、剧情关卡、出场角色与后台剧情编辑共用主库。没有启用标记的独立测试环境继续使用 SQLite。已启用时连接、证书或表检查失败会终止启动，绝不改用旧存档。新环境不导入旧玩家数据。
 
 1. 安装 `python -m pip install -r backend/requirements.txt`。先准备好定义库、空的 `pazuani` 和 `pazuani-backup`。两个库均使用 utf8mb4。日常业务仅访问主库。
 2. 在 `runtime/private/mysql.json` 填写 `{"host":"实例外网前缀.mysql.rds.aliyuncs.com","port":3306,"user":"pazuani"}`。密码单独保存为同目录的 UTF-8 文件 `mysql-password.txt`，云端 CA 为 `ApsaraDB-CA-Chain.pem`。仅允许服务账号读取。公网连接检查证书链和主机名。切换 ECS 前需配置对应内网域名及其证书。
@@ -54,9 +54,11 @@ if ($LASTEXITCODE -ne 0) { throw "MySQL 检查失败" }
 New-Item -ItemType File -Path runtime/private/mysql.enabled
 ```
 
-账号由数据库 INT AUTO_INCREMENT 分配。连接池按需建立，空闲保留至多 5 条，同时最多 10 条。写事务的玩家查询使用行锁。单次事务只允许修改一种存储，断线时不会自动重放写操作。
+已有玩家库升级时，暂停后台编辑，保留 `runtime/definitions.sqlite`，执行上述 initialize 和 check。首次初始化会将当前定义及同目录的剧情配置、编辑记录导入临时表，逐行比对后一次性发布。没有运行定义库的新环境使用仓库模板和默认剧情。已有云端定义不会被覆盖。清理旧库前运行 `python tools/rds.py compare` 再次逐行核对，并确认服务已使用 MySQL。运行时无需 SQLite 文件。剧情脚本资源包仍由资源目录提供。
 
-停服并确认没有其他写入后，使用同一 PYTHONPATH 执行 `python tools/rds.py backup`，只向空备份库复制主库表。反向恢复用 `python tools/rds.py restore`，要求主库为空。需具备源库读取权限以及目标库建表、写入、修改和重命名权限。完整复制并核对行数后才统一发布表。若中途中断，目标中可能保留 pending_ 前缀的表，需检查后再处理。该副本与主库在同一实例，不能替代实例级备份。定义库、资源和凭据不在复制范围内。
+账号由数据库 INT AUTO_INCREMENT 分配。连接池按需建立，空闲保留至多 5 条，同时最多 10 条。写事务的玩家查询使用行锁。断线时不会自动重放写操作。
+
+停服并确认没有其他写入后，使用同一 PYTHONPATH 执行 `python tools/rds.py backup`，只向空备份库复制主库表。反向恢复用 `python tools/rds.py restore`，要求主库为空。需具备源库读取权限以及目标库建表、写入、修改和重命名权限。完整复制并核对行数后才统一发布表。若中途中断，目标中可能保留 pending_ 前缀的表，需检查后再处理。该副本与主库在同一实例，不能替代实例级备份。复制包含游戏定义，资源和凭据需单独管理。
 
 自动化集成测试只连接 127.0.0.1 的专用 `pazuani_test`。设置 `PAZUANI_TEST_MYSQL_PORT`、`PAZUANI_TEST_MYSQL_USER`、`PAZUANI_TEST_MYSQL_PASSWORD` 后运行 `python -m unittest backend.test.test_mysql_store`。不要使用生产凭据。
 
@@ -175,6 +177,8 @@ MobageSDK 项目约定仅适用于隔离的测试服。创建订单会直接向�
 原版协议的受限兼容模式只能用于受信任的本机环境，不可通过代理暴露。
 
 独立看门狗使用 watchdog 监听 `backend` 源码/配置（排除 `server_address.py`、测试、`admin\dist`/`admin\assets`、缓存、日志和临时文件）及 `frontend` 源码/配置（排除 `node_modules`、`dist`、测试、缓存、日志、临时文件和看门狗自身），变更经防抖合并。后端变更经 Python 语法检查后先停旧进程再启动新进程，保持固定端口、单实例和统一入口；看门狗本身、监听地址定义 `server_address.py`、测试文件及生成产物不触发重载，修改监听地址定义后须重启看门狗。前端源码或配置变化时在 `frontend` 工作目录执行 `npm run build`（当前 Vite 配置输出 `backend\admin\dist`，`backend\admin\dist` 与 `frontend\dist` 的生成改动均被忽略以避免循环）；构建成功后再重启同一服务。前后端在防抖窗口内同时变化时只构建一次并只重启一次。构建失败会在窗口和日志中显示原始构建输出及退出码，保留当前服务和源码，不重启，也不在无新变更时循环重试；修正源码再次保存后会自动重试构建。构建进行中又发生变更时，会在当前构建结束后按防抖再次构建，确保最终源码被重新构建。后端语法错误等异常仍会直接显示并使看门狗退出，子进程也会停止，修正后需重新启动。`runtime\private\service-watcher.stop` 标记会让看门狗停止服务并退出；停止成功后才删除标记。若存在残留停止标记，先确认服务已停止，再手动删除该标记。异常退出或启动失败不会循环重试；看门狗退出时其子进程也会被终止。系统重启后须自行再次启动。
+
+### 未启用 MySQL 时的 SQLite 测试环境
 
 角色、技能、成长及合成规则、教程、故事角色和剧情赠礼定义保存在 `runtime\definitions.sqlite`；存档、库存、邮件和后台邮件草稿保存在 `runtime\users.sqlite`。两个新库均不存在时，从 `database\definition_bootstrap_v8.sqlite` 初始化定义库并创建空用户库。即使目录内有旧 `runtime\game.sqlite`，也可这样开始全新游戏：旧文件不读取、不修改、不删除、不参与业务，旧存档和后台编辑未迁移。旧文件只是闲置遗留文件，不是第二套有效存档；新游戏与后台只读写新双库。
 

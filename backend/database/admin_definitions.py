@@ -13,7 +13,6 @@ import database
 import database.core
 from database import definitions as definition_database
 from database import definition_fields
-from database.paths import DatabasePaths
 import numeric_rules
 import skill_definitions
 import puzzle_rules
@@ -95,10 +94,12 @@ def _list_page(db, kind, columns, sort, desc, filters, page, size):
     # Only internal SQL fragments and allowlisted columns enter the statement.
     if sort not in columns:
         raise ValueError("invalid sort")
-    source = _STATEMENTS[kind + "_source"]
+    overrides = getattr(db, "statements", {})
+    source = overrides.get(kind + "_source", _STATEMENTS[kind + "_source"])
     order = columns[sort] + (" DESC" if desc else " ASC")
     count = _STATEMENTS["count_" + kind + "s"].format(source=source)
-    select = _STATEMENTS["list_" + kind + "s"].format(source=source, order=order)
+    name = "list_" + kind + "s"
+    select = overrides.get(name, _STATEMENTS[name]).format(source=source, order=order)
     total = db.execute(count, filters).fetchone()[0]
     return total, db.execute(select, (*filters, size, (page - 1) * size))
 
@@ -114,7 +115,7 @@ def list_characters(path, search, page, excluded=(), page_size=CHARACTER_PAGE_SI
         number = search.strip().casefold().removeprefix("no.").strip()
         filters = (search, number, json.dumps(list(excluded)), attribute, star_level,
                    json.dumps(definition_database.STAR_LEVELS), id_min, id_max, collection_no_min, collection_no_max)
-        columns = {"id": "c.id", "name": "c.name COLLATE NOCASE", "collection_no": "c.collection_no",
+        columns = {"id": "c.id", "name": "lower(c.name)", "collection_no": "c.collection_no",
                    "attribute": "p.em_attribute", "star_level": "display_level"}
         total, rows = _list_page(db, "character", columns, sort, desc, filters, page, page_size)
         characters = []
@@ -578,7 +579,7 @@ _TYPE_LABELS = {
 
 def _type_rows(db, indexes):
     labels = {}
-    if db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='skill_type_labels'").fetchone():
+    if getattr(db, "mysql", False) or db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='skill_type_labels'").fetchone():
         labels = {i: (name, description) for i, name, description in db.execute(
             "SELECT type_index, name, description FROM skill_type_labels")}
     rows = []
@@ -589,11 +590,6 @@ def _type_rows(db, indexes):
     return rows
 
 
-def _type_database(path):
-    target = path.definitions if isinstance(path, DatabasePaths) else Path(path)
-    return target.resolve(strict=True).as_uri()
-
-
 def update_skill_type(path, identifier, name, description, expected):
     """Only edit admin metadata. Enum values and per-skill effects are independent."""
     if (type(identifier) is not int or identifier not in range(len(puzzle_rules.SKILL_NAMES))
@@ -601,18 +597,23 @@ def update_skill_type(path, identifier, name, description, expected):
             or not isinstance(description, str) or len(description) > 1000
             or any(ord(c) < 32 and c not in "\n\t" for c in name + description)):
         raise ValueError("invalid skill type text")
-    with database.core.connect(_type_database(path) + "?mode=rw") as db, db:
+    with definition_database._connection(path, "rw") as db, db:
         db.execute(_STATEMENTS["begin_write"])
         if not db.execute("SELECT 1 FROM skill_types WHERE type_index=?", (identifier,)).fetchone():
             raise LookupError("unknown skill type")
         current = _type_rows(db, [identifier])[0]
         if expected != {key: current[key] for key in ("name", "description")}:
             raise ValueError("skill type changed since it was loaded")
-        db.execute("""CREATE TABLE IF NOT EXISTS skill_type_labels (
-            type_index INTEGER PRIMARY KEY, name TEXT NOT NULL, description TEXT NOT NULL)""")
-        db.execute("""INSERT INTO skill_type_labels VALUES (?, ?, ?)
-                      ON CONFLICT(type_index) DO UPDATE SET name=excluded.name, description=excluded.description""",
-                   (identifier, name, description))
+        if getattr(db, "mysql", False):
+            db.execute("""INSERT INTO skill_type_labels VALUES (?, ?, ?)
+                          ON DUPLICATE KEY UPDATE name=VALUES(name), description=VALUES(description)""",
+                       (identifier, name, description))
+        else:
+            db.execute("""CREATE TABLE IF NOT EXISTS skill_type_labels (
+                type_index INTEGER PRIMARY KEY, name TEXT NOT NULL, description TEXT NOT NULL)""")
+            db.execute("""INSERT INTO skill_type_labels VALUES (?, ?, ?)
+                          ON CONFLICT(type_index) DO UPDATE SET name=excluded.name, description=excluded.description""",
+                       (identifier, name, description))
 
 
 def skill_library(path, kind=None):
@@ -634,7 +635,7 @@ def skill_library(path, kind=None):
         references[row["effect_id"]].append(row["id"])
     metadata = {}
     if kind != "special":
-        with database.core.connect(_type_database(path) + "?mode=ro") as db:
+        with definition_database._connection(path) as db:
             metadata["skill_types"] = _type_rows(db, indexes["skill"])
         metadata.update(missing_skills=_missing_skills(skills, effects, indexes),
                         skill_names=puzzle_rules.SKILL_NAMES, skill_examples=puzzle_rules.SKILL_EXAMPLES)

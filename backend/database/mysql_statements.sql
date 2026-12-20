@@ -77,7 +77,11 @@ INSERT INTO daily_draw_limits(kind,free_singles) VALUES (?,?)
 ON DUPLICATE KEY UPDATE free_singles=VALUES(free_singles)
 
 -- name: seed_friend_config
-INSERT IGNORE INTO draw_pool_config(kind, enabled, title, description) VALUES ('friend', 0, ?, ?)
+INSERT IGNORE INTO draw_pool_config(kind, enabled, title, description)
+SELECT 'friend', 0,
+       CASE title WHEN 'ローカル無料テスト' THEN '無料テスト' ELSE title END,
+       CASE description WHEN '所持済み初期キャラのコピー' THEN '対象の武将から抽選' ELSE description END
+FROM gacha_config WHERE id=1
 
 -- name: seed_extra_tab
 INSERT IGNORE INTO draw_pool_config(kind, title, description, enabled) VALUES (?, ?, '対象の武将から抽選', 0)
@@ -578,3 +582,34 @@ WHERE f.user_id=? AND s.position BETWEEN 0 AND 4
 AND NOT EXISTS (SELECT 1 FROM stored_characters r
                 WHERE (r.user_id,r.char_id,r.serial_no)=(s.user_id,s.char_id,s.serial_no))
 ORDER BY s.position
+
+-- name: character_source
+FROM characters c JOIN character_parameters p ON p.id = c.id
+LEFT JOIN stars s ON s.star_id = c.star_id
+LEFT JOIN character_special_overrides o ON o.id = c.id
+WHERE (?1 = '' OR instr(lower(c.name), lower(?1)) > 0 OR CAST(c.id AS CHAR) = ?1 OR CAST(c.collection_no AS CHAR) = ?2)
+AND c.id NOT IN (SELECT excluded_id FROM JSON_TABLE(?3, '$[*]' COLUMNS (excluded_id BIGINT PATH '$')) AS exclusions)
+AND (?4 IS NULL OR p.em_attribute = ?4)
+AND (?5 IS NULL OR COALESCE(CAST(JSON_EXTRACT(?6, CONCAT('$."', c.star_id, '"')) AS SIGNED), s.star_level) = ?5)
+AND (?7 IS NULL OR c.id >= ?7) AND (?8 IS NULL OR c.id <= ?8)
+AND (?9 IS NULL OR c.collection_no >= ?9) AND (?10 IS NULL OR c.collection_no <= ?10)
+
+-- name: list_characters
+SELECT c.id, c.name, c.star_id,
+       COALESCE(CAST(JSON_EXTRACT(?6, CONCAT('$."', c.star_id, '"')) AS SIGNED), s.star_level) AS display_level, p.em_attribute,
+       p.special_id, p.skill_1, p.skill_2, p.skill_3, p.skill_4,
+       o.geo, o.attribute, o.icon_id, o.effect_id, c.collection_no
+{source}
+ORDER BY {order}, c.id LIMIT ? OFFSET ?
+
+-- name: update_grace_capability
+INSERT INTO character_grace_capabilities (char_id, max_slots) VALUES (?, ?)
+ON DUPLICATE KEY UPDATE max_slots=VALUES(max_slots)
+
+-- name: update_special_override
+INSERT INTO character_special_overrides (id, geo, attribute, icon_id, effect_id) VALUES (?, ?, ?, ?, ?)
+ON DUPLICATE KEY UPDATE geo=VALUES(geo), attribute=VALUES(attribute),
+icon_id=VALUES(icon_id), effect_id=VALUES(effect_id)
+
+-- name: upsert_story_character
+INSERT INTO story_characters (id, name, model_id, star_id) VALUES (?, ?, ?, ?) ON DUPLICATE KEY UPDATE name=VALUES(name), model_id=VALUES(model_id), star_id=VALUES(star_id)

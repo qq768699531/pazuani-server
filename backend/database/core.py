@@ -89,7 +89,7 @@ def sqlite_diagnostic(error):
 def connect(path, *, isolation_level=""):
     if isinstance(path, DatabasePaths):
         if path.mysql is not None:
-            with path.mysql.connection(path.definitions) as connection:
+            with path.mysql.connection() as connection:
                 yield connection
             return
         users = path.users.resolve(strict=True).as_uri() + "?mode=rw"

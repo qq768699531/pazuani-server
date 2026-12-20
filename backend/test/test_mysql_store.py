@@ -1,7 +1,6 @@
 """RDS integration checks run only on a disposable MySQL 8 loopback schema."""
 import os
 from pathlib import Path
-import shutil
 import sqlite3
 import tempfile
 import unittest
@@ -36,7 +35,19 @@ class MySQLTests(unittest.TestCase):
         pool.verify(initialize=True)
         with tempfile.TemporaryDirectory() as root:
             paths = DatabasePaths(Path(root) / "users.sqlite", Path(root) / "definitions.sqlite", pool)
-            shutil.copyfile(definitions.DEFAULT_PATH, paths.definitions)
+            import story_progress
+            self.assertTrue(definitions.read(paths)[0])
+            self.assertTrue(story_progress.parts(paths, None))
+            self.assertGreater(len(story_progress.characters(paths)), 1)
+            domain = "character_initial_values"
+            rules = definitions.read_rules(paths, domain)
+            with self.assertRaises(RuntimeError):
+                with database.core._write_transaction(paths) as db:
+                    definitions.write_rules(db, domain, {"mixed": [1, 0.5, "text"]})
+                    self.assertEqual(definitions.read_rules(db, domain), {"mixed": [1, 0.5, "text"]})
+                    raise RuntimeError("abort")
+            self.assertEqual(definitions.read_rules(paths, domain), rules)
+            self.assertFalse(paths.definitions.exists())
             database.player.initialize_saves(paths)
             prefix = uuid.uuid4().hex
             def login(index):

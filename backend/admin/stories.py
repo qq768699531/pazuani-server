@@ -3,6 +3,7 @@ from functools import lru_cache
 from pathlib import Path
 from tempfile import NamedTemporaryFile
 import json
+import database.core
 import logging
 import xml.etree.ElementTree as ET
 
@@ -210,6 +211,13 @@ def save(server, event, expected, stages, actors, dialogue):
             for kind in ("xml", "txt"):
                 event_bundle(server, event, kind, changes)
     changes["revision"] += 1
+    if getattr(db, "mysql", None):
+        with database.core._write_transaction(db) as conn:
+            changed = conn.execute("UPDATE story_edits SET revision=?,payload=? WHERE id=1 AND revision=?",
+                                   (changes["revision"], json.dumps(changes, ensure_ascii=False), expected))
+            if changed.rowcount != 1:
+                raise ValueError("剧情已被其他操作更新，请重新打开页面后编辑")
+        return view(server)
     path = Path(db.definitions).with_name("story_edits.json")
     stream = NamedTemporaryFile("w", encoding="utf-8", dir=path.parent, delete=False)
     temp = Path(stream.name)

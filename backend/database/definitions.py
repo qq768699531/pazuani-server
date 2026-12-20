@@ -1,6 +1,7 @@
 """Semantic access to character, skill and star definitions."""
 
 import math
+import json
 import os
 import sqlite3
 import tempfile
@@ -59,6 +60,12 @@ def _uri(path, mode):
     return Path(path).resolve(strict=True).as_uri() + "?mode=" + mode
 
 
+def _connection(path, mode="ro"):
+    if isinstance(path, DatabasePaths) and path.mysql is not None:
+        return path.mysql.connection()
+    return closing(sqlite3.connect(_uri(path, mode), uri=True))
+
+
 def _connect_readonly(path):
     return sqlite3.connect(_uri(path, "ro"), uri=True)
 
@@ -105,13 +112,13 @@ def initialize(path, template=DEFAULT_PATH):
         if not path.exists():
             _install_template(source, path)
             return
-        with closing(_connect_readonly(path)) as current:
+        with _connection(path) as current:
             version = _validated_version(current, path, target)
             if version == target:
                 return
             _backup_definitions(current, path, version)
         # SQLite 在单个写事务中替换整库，失败时保留原定义。
-        with closing(sqlite3.connect(_uri(path, "rw"), uri=True)) as destination:
+        with _connection(path, "rw") as destination:
             source.backup(destination)
 
 
@@ -137,12 +144,12 @@ def insert_skill_with_effect(db, row, effect):
 
 
 def read_client_symbols(path):
-    with closing(_connect_readonly(path)) as db:
+    with _connection(path) as db:
         return db.execute(_SQL["select_client_symbols"]).fetchall()
 
 
 def read_skill_library(path):
-    with closing(_connect_readonly(path)) as db:
+    with _connection(path) as db:
         db.execute(_SQL["begin_read"])
         return _read_libraries(db)
 
@@ -185,18 +192,18 @@ def read_connection(db):
 
 
 def read(path):
-    with closing(_connect_readonly(path)) as db:
+    with _connection(path) as db:
         db.execute(_SQL["begin_read"])
         return read_connection(db)
 
 
 def has_model(path, model_id):
-    with closing(_connect_readonly(path)) as db:
+    with _connection(path) as db:
         return db.execute(_SQL["has_model"], (model_id,)).fetchone() is not None
 
 
 def read_story_characters(path):
-    with closing(_connect_readonly(path)) as db:
+    with _connection(path) as db:
         return [dict(zip(("id", "name", "model_id", "star_id"), row))
                 for row in db.execute(_SQL["select_story_characters"])]
 
@@ -208,7 +215,7 @@ def save_story_character(path, row):
             or type(row["model_id"]) is not int
             or type(row["star_id"]) is not int or not 0 <= row["star_id"] < 2 ** 31):
         raise ValueError("invalid story character definition")
-    with closing(sqlite3.connect(_uri(path, "rw"), uri=True)) as db:
+    with _connection(path, "rw") as db:
         db.execute(_SQL["begin_write"])
         with db:
             if db.execute(_SQL["has_model"], (row["model_id"],)).fetchone() is None:
@@ -218,7 +225,7 @@ def save_story_character(path, row):
 
 
 def read_tutorials(path):
-    with closing(_connect_readonly(path)) as db:
+    with _connection(path) as db:
         db.execute(_SQL["begin_read"])
         rows = [{"selection": selection, "character_id": character_id, "stories": []}
                 for selection, character_id in db.execute(_SQL["select_tutorial_selections"])]
@@ -234,7 +241,7 @@ def read_tutorials(path):
 
 
 def save_tutorials(path, rows):
-    with closing(sqlite3.connect(_uri(path, "rw"), uri=True)) as db, db:
+    with _connection(path, "rw") as db, db:
         db.execute(_SQL["begin_write"])
         db.execute(_SQL["clear_tutorial_stories"])
         db.execute(_SQL["clear_tutorial_selections"])
@@ -254,12 +261,12 @@ _STORY_GIFT_FIELDS = ("adv_part_id", "event_type", "id", "evolveitem_id", "evolv
 
 
 def read_story_gifts(path):
-    with closing(_connect_readonly(path)) as db:
+    with _connection(path) as db:
         return [dict(zip(_STORY_GIFT_FIELDS, row)) for row in db.execute(_SQL["select_story_gift_definitions"])]
 
 
 def save_story_gifts(path, rows):
-    with closing(sqlite3.connect(_uri(path, "rw"), uri=True)) as db:
+    with _connection(path, "rw") as db:
         db.execute(_SQL["begin_write"])
         with db:
             db.execute(_SQL["clear_story_gift_definitions"])
@@ -346,10 +353,13 @@ def _decode_rule_rows(rows):
 def read_rules(path, domain):
     if domain not in _RULE_TABLES:
         raise ValueError("unknown rule domain")
-    if hasattr(path, "execute"):
-        return _decode_rule_rows(path.execute(_SQL["select_" + domain]))
-    with closing(_connect_readonly(path)) as db:
-        return _decode_rule_rows(db.execute(_SQL["select_" + domain]))
+    if not hasattr(path, "execute"):
+        with _connection(path) as db:
+            return read_rules(db, domain)
+    rows = path.execute(_SQL["select_" + domain])
+    if getattr(path, "mysql", False):
+        rows = ((key, kind, json.loads(value)) for key, kind, value in rows)
+    return _decode_rule_rows(rows)
 
 
 def write_rules(db, domain, value):
@@ -357,25 +367,28 @@ def write_rules(db, domain, value):
     if domain not in _RULE_TABLES:
         raise ValueError("unknown rule domain")
     rows = list(_rule_rows(value))
+    if getattr(db, "mysql", False):
+        rows = [(key, kind, json.dumps(item, ensure_ascii=False, allow_nan=False))
+                for key, kind, item in rows]
     db.execute(_SQL["clear_" + domain])
     db.executemany(_SQL["insert_" + domain], rows)
 
 
 def save_rules(path, domain, value):
-    with closing(sqlite3.connect(_uri(path, "rw"), uri=True)) as db:
+    with _connection(path, "rw") as db:
         db.execute(_SQL["begin_write"])
         with db:
             write_rules(db, domain, value)
 
 
 def read_indexes(path=DEFAULT_PATH):
-    with closing(_connect_readonly(path)) as db:
+    with _connection(path) as db:
         return {kind: [row[0] for row in db.execute(_SQL["select_local_" + kind + "_types"])]
                 for kind in ("skill", "special")}
 
 
 def assign_specials(path, assignments):
-    with closing(sqlite3.connect(_uri(path, "rw"), uri=True)) as db, db:
+    with _connection(path, "rw") as db, db:
         for character_id, special_id in assignments:
             if (type(character_id) is not int or type(special_id) is not int
                     or db.execute(_SQL["has_special"], (special_id,)).fetchone() is None):
@@ -390,7 +403,7 @@ def assign_local_special_types(path):
     import puzzle_rules
     import character_definitions
 
-    with closing(sqlite3.connect(_uri(path, "rw"), uri=True)) as db, db:
+    with _connection(path, "rw") as db, db:
         db.execute(_SQL["begin_write"])
         records, indexes = read_connection(db)
         catalog = character_definitions.parse(*records, indexes=indexes)
@@ -459,7 +472,7 @@ def assign_local_ordinary_skills(path):
     """Fill the legacy empty slots with the two verified parameter-independent types."""
     import character_definitions
 
-    with closing(sqlite3.connect(_uri(path, "rw"), uri=True)) as db, db:
+    with _connection(path, "rw") as db, db:
         db.execute(_SQL["begin_write"])
         records, indexes = read_connection(db)
         catalog = character_definitions.parse(*records, indexes=indexes)

@@ -1,9 +1,10 @@
-"""Provision the player schema and copy it only to an empty destination."""
+"""Provision the player and definition schema and copy it only to an empty destination."""
 import argparse
 from contextlib import closing
 from pathlib import Path
 
-from database.mysql_store import Pool, PRIMARY, BACKUP, TABLES, MYSQL
+from database import mysql_definitions
+from database.mysql_store import Pool, PRIMARY, BACKUP, TABLES, PLAYER_TABLES, MYSQL
 
 
 def copy_empty(pool, *, restore=False):
@@ -56,7 +57,7 @@ def add_boss_offer(pool):
             raise ValueError("unexpected MySQL instance")
         cur.execute("SELECT table_name,engine FROM information_schema.tables WHERE table_schema=DATABASE()")
         tables = dict(cur.fetchall())
-        if set(tables) not in (TABLES, TABLES - {"boss_offer"}) or set(tables.values()) != {"InnoDB"}:
+        if set(tables) not in (TABLES, TABLES - {"boss_offer"}, PLAYER_TABLES, PLAYER_TABLES - {"boss_offer"}) or set(tables.values()) != {"InnoDB"}:
             raise ValueError("unexpected player schema")
         if "boss_offer" not in tables:
             cur.execute(MYSQL["create_boss_offer"])
@@ -64,22 +65,34 @@ def add_boss_offer(pool):
                     "WHERE table_schema=DATABASE() AND table_name='boss_offer' ORDER BY ordinal_position")
         if list(cur.fetchall()) != [("id", "int"), ("price", "int"), ("stock", "int")]:
             raise ValueError("unexpected boss_offer columns")
-    pool.verify()
+    if set(tables) | {"boss_offer"} == TABLES:
+        pool.verify()
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("action", choices=("check", "initialize", "backup", "restore", "add-boss-offer"))
+    parser.add_argument("action", choices=("check", "compare", "initialize", "backup", "restore", "add-boss-offer"))
     parser.add_argument("--runtime", type=Path, default=Path(__file__).resolve().parents[1] / "runtime")
     args = parser.parse_args()
     with closing(Pool.from_runtime(args.runtime)) as pool:
-        if args.action == "add-boss-offer":
+        source = args.runtime / "definitions.sqlite"
+        if args.action == "compare":
+            pool.verify()
+            counts = mysql_definitions.import_catalog(pool, source, check_only=True)
+            print(f"Verified {sum(counts.values())} rows in {len(counts)} definition tables")
+        elif args.action == "add-boss-offer":
             add_boss_offer(pool)
         elif args.action in ("backup", "restore"):
             copy_empty(pool, restore=args.action == "restore")
         else:
-            pool.verify(initialize=args.action == "initialize")
-        print(f"{args.action} OK ({len(TABLES)} tables)")
+            if args.action == "initialize" and source.is_file():
+                pool.verify(initialize=True, source=source)
+            else:
+                pool.verify(initialize=args.action == "initialize")
+        if args.action == "add-boss-offer":
+            print("boss_offer OK")
+        else:
+            print(f"{args.action} OK ({len(TABLES)} tables)")
 
 
 if __name__ == "__main__":

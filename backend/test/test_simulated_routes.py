@@ -154,7 +154,8 @@ class SimulationTests(SignedRequestCase):
     """Exercise archived handlers in isolation. PublishedRoutesTests covers public access."""
 
     def setUp(self):
-        super().setUp()
+        # Story and battle suites also reuse this fixture as an unbound method.
+        SignedRequestCase.setUp(self)
         self.enterContext(mock.patch("signed_dispatch.OPEN_PATHS", service.IMPLEMENTED_POST_PATHS))
 
     def test_raid_uses_public_character_snapshot_discovers_only_at_battle_start(self):
