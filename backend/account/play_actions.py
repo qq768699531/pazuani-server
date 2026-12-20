@@ -12,6 +12,7 @@ import database.character
 import database.gacha
 import gacha
 import server_clock
+import shop_catalog
 import missions
 import wallet
 from event_boards import number
@@ -40,27 +41,66 @@ def _grant(tx, user, catalog, char, level=1):
     return gacha.grant_unit(draws, user, catalog, char, level=level)
 
 
-def _exchange(tx, user, action, data, catalog):
-    offers = sorted(gacha.pool_ids(catalog), key=lambda i: (-catalog[i]["star_id"], i))[:6]
-    if action == "exchange_anitama_execute":
-        char = number(data, "em_id")
-        if char not in offers:
-            raise LookupError("unknown offer")
-        after = wallet.change(tx, user, anitama=-50)
-        _grant(tx, user, catalog, char)
-        tx.add(user, f"exchange.{char}", 1)
-        return dict(anitama=50, new_anitama=after["anitama"])
-    items = []
-    for i, char in enumerate(offers):
+# Test compatibility: prices and contents are provisional. EPage uses 0/1/2.
+# Execute carries only em_id, so item offers need distinct IDs across all tabs.
+_EVOLUTION_OFFER = 1_000_001
+_ITEM_BASE = 2_000_000
+_MATERIAL = (4, 8, 0, 0, "進化素材", "交換所の進化素材")
+_PRICE = 50
+
+
+def _offers(catalog):
+    offers = {}
+    for kind, name, _ in shop_catalog.ITEMS:
+        offers[_ITEM_BASE + kind] = (2, kind, name, shop_catalog.ICONS[kind], 0, 0)
+    offers[_EVOLUTION_OFFER] = (1, _EVOLUTION_OFFER, _MATERIAL[4], _MATERIAL[1], 0, 0)
+    chars = sorted(gacha.pool_ids(catalog), key=lambda i: (-catalog[i]["star_id"], i))
+    for char in [key for key in chars if key not in offers][:6]:
         param = catalog[char]["param"]
-        count = tx.value(user, f"exchange.{char}")
-        items.append(dict(em_id=char, em_price=50, em_exchange_type=1, em_item_type=1,
-                          em_item_id=char, em_item_level=1, em_item_awake=0, em_item_num=1,
-                          em_item_limit=0, em_item_rank=1, item_exchange_num=count, start_date=1,
-                          end_date=2147483647, attribute=param["em_attribute"], rare=param["rarity_id"],
-                          icon_id=param["model_id"], sort_id=i+1, new_flag=not count,
-                          name=param["em_name"], em_picture_name=""))
-    return dict(m_exchange_list=items, m_user_anitama=(tx.wallet_balance(user) or (0,0))[1])
+        offers[char] = (0, char, param["em_name"], param["model_id"],
+                        param["em_attribute"], param["rarity_id"])
+    return offers
+
+
+def _exchange(tx, user, action, data, catalog):
+    offers = _offers(catalog)
+    if action == "exchange_anitama_execute":
+        key = number(data, "em_id")
+        if key not in offers:
+            raise LookupError("unknown offer")
+        page, item, name, icon, _, _ = offers[key]
+        after = wallet.change(tx, user, anitama=-_PRICE)
+        if page == 0:
+            _grant(tx, user, catalog, item)
+        elif page == 1:
+            row = tx.evolution_item_details(user, item)
+            if row is None:
+                tx.add_gift_item(user, item, 1, server_clock.unix_seconds(), _MATERIAL)
+            elif row[1:] != _MATERIAL or row[0] >= 2**31 - 1:
+                raise LookupError("incompatible evolution item or quantity")
+            else:
+                tx.set_gift_item_count(user, item, row[0] + 1)
+        else:
+            tx.grant_item(user, item, name, 1, icon)
+        tx.add(user, f"exchange.{key}", 1)
+        return dict(anitama=_PRICE, new_anitama=after["anitama"])
+
+    page = number(data, "exchange_type", 0)
+    if page not in (0, 1, 2):
+        raise ValueError("invalid exchange page")
+    items = []
+    for key, (tab, item, name, icon, attribute, rare) in offers.items():
+        if tab != page:
+            continue
+        count = tx.value(user, f"exchange.{key}")
+        # CPanelBase.setRemain hides the counter only for negative limits.
+        items.append(dict(em_id=key, em_price=_PRICE, em_exchange_type=page, em_item_type=page + 1,
+                          em_item_id=item, em_item_level=1, em_item_awake=0, em_item_num=1,
+                          em_item_limit=-1, em_item_rank=1, item_exchange_num=count, start_date=1,
+                          end_date=2147483647, attribute=attribute, rare=rare,
+                          icon_id=icon, sort_id=len(items) + 1, new_flag=not count,
+                          name=name, em_picture_name=""))
+    return dict(m_exchange_list=items, m_user_anitama=(tx.wallet_balance(user) or (0, 0))[1])
 
 
 def _evolution(tx, user, action, data, catalog):
