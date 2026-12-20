@@ -317,8 +317,10 @@ def dispatch(self, payload):
         elif self.path == service.CHARA_LEVEL_PATH:
             data = character_synthesis.level_data(self.server.character_catalog, self.server.db)
         else:
-            data = service.tutorial_story(
-                self.server.db, payload, getattr(self.server, "tutorial_definitions", None))
+            data = training.stage_story(self.server.db, payload)
+            if data is None:
+                data = service.tutorial_story(
+                    self.server.db, payload, getattr(self.server, "tutorial_definitions", None))
     else:
         return UNHANDLED
     return data

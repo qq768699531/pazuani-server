@@ -22,6 +22,7 @@ import wallet
 
 ACTIONS = {"mypage_area", "mypage_battle_start", "battle_return_check", "battleSeq", "useStamina", "battle_clr"}
 AREA = 1
+ADV_PART_ID = 0
 COST = 1
 NAME = "演習場"
 # Local simulation only. Roll once when creating the battle sequence.
@@ -35,8 +36,19 @@ def stage(db, user):
             "cam_end_date": 0, "event_inf": None, "clr_flag": int(clears > 0),
             "new_flag": int(not clears), "gacha_free": 0, "icon_type": 0, "used_key_type": 0,
             "used_key_num": 0, "minute_limit": 0, "only_onceday": 0, "mode_grace": 0,
-            "adv_part_id": 0, **{"only_" + day: 0 for day in
+            "adv_part_id": ADV_PART_ID, **{"only_" + day: 0 for day in
                                ("monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday")}}
+
+
+def stage_story(db, payload):
+    """The training stage has no story, but MyPageBattle still waits for its response."""
+    part, area = payload.get("adv_part_id"), payload.get("area_id")
+    if (type(part) is not int or type(area) is not int or (part, area) != (ADV_PART_ID, AREA)
+            or not database.player.is_tutorial_complete(db, payload["user_id"])):
+        return None
+    # MyPageBattle.IsAdvPartStartEventPlay requires both IDs to be positive.
+    return dict(advPartId=part, area_id=area, top_event_id=0, start_event_id=0,
+                end_event_id=0, home_event_id=0)
 
 
 def _settle(tx, user, rules, resources, clears, catalog, key):
