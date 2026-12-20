@@ -61,9 +61,11 @@ function choose(item) {
       <span class="small ms-auto">选择</span>
     </button>
     <dialog v-if="opened" ref="dialog" class="resource-dialog shadow" :aria-label="title" @close="opened = false; result = selected = null">
-      <div class="d-flex align-items-center gap-2 mb-3">
+      <div class="resource-heading d-flex align-items-center gap-2">
         <strong>{{ title }}</strong>
-        <button class="btn-close ms-auto" type="button" aria-label="关闭" @click="dialog.close()"></button>
+        <button class="btn btn-outline-secondary ms-auto flex-shrink-0" type="button" aria-label="关闭" @click="dialog.close()">
+          <span aria-hidden="true">×</span> 关闭
+        </button>
       </div>
       <div class="input-group mb-2">
         <input v-model="query" class="form-control" type="search" autofocus :maxlength="choices ? 100 : 10"
@@ -99,11 +101,12 @@ function choose(item) {
 </template>
 
 <style scoped>
-.resource-trigger { width: 100%; display: flex; align-items: center; gap: .5rem; justify-content: space-between; }
-.resource-dialog { width: min(48rem, 94vw); max-height: 90dvh; padding: 1rem; border: 1px solid var(--bs-border-color); border-radius: .6rem; }
+.resource-trigger { width: 100%; display: flex; align-items: center; gap: .35rem; padding: .25rem .45rem; justify-content: space-between; }
+.resource-dialog { width: min(48rem, 94vw); max-height: 90dvh; padding: 0 .75rem .75rem; border: 1px solid var(--bs-border-color); border-radius: .6rem; }
+.resource-heading { position: sticky; top: 0; z-index: 5; padding: .6rem 0; background: var(--bs-body-bg); }
 .resource-dialog::backdrop { background: #17213666; }
-.resource-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(13rem,100%),1fr)); gap: .5rem; overflow: auto; max-height: 48dvh; }
-.resource-grid button { min-width: 0; text-align: left; }
+.resource-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(10.75rem,100%),1fr)); gap: .35rem; overflow: auto; max-height: 48dvh; }
+.resource-grid button { min-width: 0; min-height: 2.75rem; padding: .25rem .4rem; font-size: .8125rem; line-height: 1.25; text-align: left; }
 .resource-grid button[aria-pressed=true] { background: var(--bs-primary-bg-subtle); color: var(--bs-primary-text-emphasis); border-color: var(--bs-primary); }
 .resource-dialog :deep(.preview-image) { max-height: 6rem; max-width: 7rem; object-fit: contain; }
 </style>

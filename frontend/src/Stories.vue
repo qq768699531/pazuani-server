@@ -159,6 +159,6 @@ onMounted(load);
 </template>
 
 <style scoped>
-.model :deep(.preview-image) { width: 3.5rem; height: 3.5rem; object-fit: contain; }
+.model :deep(.preview-image) { width: 2rem; height: 2rem; object-fit: contain; }
 .line { white-space: pre-line; overflow-wrap: anywhere; width: 64%; }
 </style>

@@ -3,6 +3,24 @@ import { expect, it } from "vitest";
 import { mount, flushPromises } from "@vue/test-utils";
 import ResourcePicker from "../src/shared/ResourcePicker.vue";
 
+it("closes a model preview without committing or retaining the temporary choice", async () => {
+  const admin = {request: async () => ({items: [{id: 7, images: [], selectable: true}], total: 1})};
+  const page = mount(ResourcePicker, {props: {kind: "model", value: 3}, global: {provide: {admin}}});
+  await page.get(".resource-trigger").trigger("click");
+  await flushPromises();
+  await page.get('[data-choice="7"]').trigger("click");
+  const close = page.get('dialog button[aria-label="关闭"]');
+  expect(close.text()).toContain("关闭");
+  await close.trigger("click");
+  expect(page.find("dialog").exists()).toBe(false);
+  expect(page.emitted("choose")).toBeUndefined();
+  expect(page.get(".resource-trigger").attributes("data-value")).toBe("3");
+  await page.get(".resource-trigger").trigger("click");
+  await flushPromises();
+  expect(page.get('[data-choice="7"]').attributes("aria-pressed")).toBe("false");
+  page.unmount();
+});
+
 it("pages, searches and preserves instance values and selection restrictions", async () => {
   const choices = Array.from({length: 23}, (_, id) => ({
     id, value: id + ":7", name: "武将" + id, selectable: id !== 21,
