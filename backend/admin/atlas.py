@@ -47,7 +47,11 @@ def page_size(args, default):
     return int(raw)
 
 
-def list_options(query, **ranges):
+def range_fields(*columns):
+    return {key + suffix for key in columns for suffix in ("_min", "_max")}
+
+
+def list_options(query, *, intervals=(), **ranges):
     options = {}
     if "sort" in query:
         options["sort"] = query["sort"][0]
@@ -55,6 +59,8 @@ def list_options(query, **ranges):
         if "sort" not in query or query["desc"] != ["1"]:
             raise ValueError("invalid order")
         options["desc"] = True
+    for key in range_fields(*intervals):
+        ranges[key] = (0, 2147483647)
     for key, (low, high) in ranges.items():
         if key not in query:
             continue
@@ -62,12 +68,18 @@ def list_options(query, **ranges):
         if not (1 <= len(value) <= 10 and value.isascii() and value.isdecimal() and low <= int(value) <= high):
             raise ValueError("invalid filter")
         options[key] = int(value)
+    for key in intervals:
+        if options.get(key + "_min", 0) > options.get(key + "_max", 2147483647):
+            raise ValueError("invalid filter range")
     return options
 
 
 def view(server, query):
-    args = parse_qs(query, keep_blank_values=True, strict_parsing=True, max_num_fields=9)
-    if not args.keys() <= {"kind", "search", "filter", "page", "focus", "page_size", "sort", "desc", "images"} or any(len(v) != 1 for v in args.values()):
+    intervals = ("id", "links")
+    allowed = {"kind", "search", "filter", "page", "focus", "page_size", "sort", "desc", "images"}
+    allowed.update(range_fields(*intervals))
+    args = parse_qs(query, keep_blank_values=True, strict_parsing=True, max_num_fields=len(allowed))
+    if not args.keys() <= allowed or any(len(v) != 1 for v in args.values()):
         raise ValueError("invalid atlas query")
     kind = args.get("kind", [""])[0]
     term = args.get("search", [""])[0].strip().casefold()
@@ -78,7 +90,7 @@ def view(server, query):
         raise ValueError("invalid atlas page or search")
     if kind != "models" or mode not in ("all", "pending", "portrait", "complete", "linked", "generated"):
         raise ValueError("invalid atlas kind or filter")
-    options = list_options(args, images=(0, 2))
+    options = list_options(args, intervals=intervals, images=(0, 2))
     order = {
         "id": lambda row: row["id"],
         "name": lambda row: next((c["name"].casefold() for c in row["characters"] + row["links"]), ""),
@@ -105,6 +117,10 @@ def view(server, query):
         parts = artwork.get(key, set())
         characters = by_model.get(key, [])
         refs = links.get(key, [])
+        if not options.get("id_min", 0) <= key <= options.get("id_max", 2147483647):
+            continue
+        if not options.get("links_min", 0) <= len(characters) + len(refs) <= options.get("links_max", 2147483647):
+            continue
         if term and term not in str(key) and not any(
                 term in c["name"].casefold() or term == str(c["id"]) for c in characters + refs):
             continue

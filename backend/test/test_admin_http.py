@@ -88,12 +88,28 @@ class AdminHttpTests(unittest.TestCase):
         for found in result["characters"]:
             self.assertEqual((found["attribute"], found["star_level"]), (row["attribute"], row["star_level"]))
         self.assertEqual(get(query + "&sort=id&desc=1")["characters"][0], row)
+        low = second["characters"][0]["id"]
+        bounds = f"characters?id_min={low}&id_max={row['id']}&page_size=1"
+        self.assertEqual(get(bounds)["total"], 2)
+        self.assertEqual(get(bounds + "&page=2")["characters"], [row])
+        number = row["collection_no"]
+        exact = query + f"&collection_no_min={number}&collection_no_max={number}"
+        self.assertEqual(get(exact)["characters"], [row])
+        self.assertEqual(get(exact + f"&id_max={low}")["total"], 0)
+        self.assertEqual(get(f"characters?id_min={row['id']}")["total"], 1)
+        self.assertEqual(get("players?character_id_min=2")["players"][0]["user_id"], "player-2")
         players = get("players?search=player&sort=character_id&desc=1&page_size=1")
         self.assertEqual(players["players"][0]["user_id"], "player-2")
         self.assertEqual(get("players?character_id=1")["total"], 1)
         models = get("atlas?kind=models&images=0&sort=id&desc=1&page_size=2")
         self.assertGreater(models["items"][0]["id"], models["items"][1]["id"])
-        for invalid in ("characters?sort=unknown", "characters?star_level=8", "characters?attribute=5",
+        model = models["items"][0]
+        self.assertEqual(get(f"atlas?kind=models&id_min={model['id']}&id_max={model['id']}")["items"], [model])
+        self.assertEqual(get("atlas?kind=models&links_max=0")["total"], 0)
+        for invalid in ("characters?id_min=3&id_max=2", "characters?collection_no_max=2147483648",
+                        "characters?id_min=-1", "characters?id_max=2.5", "characters?id_min=1&id_min=2",
+                        "players?character_id_min=2&character_id_max=0", "atlas?kind=models&links_min=-1",
+                        "characters?sort=unknown", "characters?star_level=8", "characters?attribute=5",
                         "players?desc=1", "players?character_id=-1", "atlas?kind=models&sort=name&desc=2"):
             self.assertEqual(self.request("GET", "/admin/api/" + invalid)[0], 400)
 

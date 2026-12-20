@@ -17,10 +17,10 @@ const DEFAULT_PAGE_SIZE = 10;
 const admin = inject("admin"), page = ref(1);
 const options = ref({});
 const activeSearch = computed(() => options.value.search || "");
-const fields = {id: {label: "武将 ID", short: "ID"}, name: {label: "名称"}, collection_no: {label: "图鉴号"},
+const fields = {id: {number: true, label: "武将 ID", short: "ID"}, name: {label: "名称"}, collection_no: {label: "图鉴号", number: true},
   attribute: {label: "属性", choices: ATTRIBUTES},
   star_level: {label: "星级", choices: Object.fromEntries([1, 2, 3, 4, 5, 6, 7].map(n => [n, n + "星"]))}};
-const filtered = computed(() => options.value.attribute != null || options.value.star_level != null);
+const filtered = computed(() => Object.keys(options.value).some(key => !["sort", "desc", "search"].includes(key)));
 const list = ref({characters: [], total: 0, page_size: DEFAULT_PAGE_SIZE});
 const listLoading = ref(false), listError = ref("");
 const busy = computed(() => listLoading.value || admin.definitionBusy.value);

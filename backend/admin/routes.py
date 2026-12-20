@@ -54,7 +54,9 @@ def _reject_constant(_value):
 
 def _character_page(self, parsed):
     query = parse_qs(parsed.query, keep_blank_values=True, strict_parsing=True)
-    if (set(query) - {"search", "page", "focus", "page_size", "sort", "desc", "attribute", "star_level"} or any(len(values) != 1 for values in query.values())
+    intervals = ("id", "collection_no")
+    allowed = {"search", "page", "focus", "page_size", "sort", "desc", "attribute", "star_level"}
+    if (set(query) - allowed - atlas.range_fields(*intervals) or any(len(values) != 1 for values in query.values())
             or not re.fullmatch(r"[0-9]{1,10}", query.get("page", ["1"])[0])):
         raise ValueError("invalid query")
     size = atlas.page_size(query, admin_database.CHARACTER_PAGE_SIZE)
@@ -62,7 +64,7 @@ def _character_page(self, parsed):
     search = query.get("search", [""])[0]
     with self.server.admin_lock:
         excluded = atlas.excluded(self.server)
-        options = atlas.list_options(query, attribute=(0, 4), star_level=(1, 7))
+        options = atlas.list_options(query, intervals=intervals, attribute=(0, 4), star_level=(1, 7))
         if "focus" in query:
             if search or options:
                 raise ValueError("定位武将时不能同时搜索、筛选或排序")
@@ -236,13 +238,14 @@ class AdminHandler:
                 return
             if parsed.path == "/admin/api/players":
                 query = parse_qs(parsed.query, keep_blank_values=True, strict_parsing=True)
-                if (set(query) - {"search", "page", "page_size", "sort", "desc", "character_id"} or any(len(values) != 1 for values in query.values())
+                allowed = {"search", "page", "page_size", "sort", "desc", "character_id"}
+                if (set(query) - allowed - atlas.range_fields("character_id") or any(len(values) != 1 for values in query.values())
                         or not re.fullmatch(r"[0-9]{1,10}", query.get("page", ["1"])[0])):
                     raise ValueError("invalid query")
                 self.respond(200, admin_database.list_players(
                     self.server.db, query.get("search", [""])[0], int(query.get("page", ["1"])[0]),
                     atlas.page_size(query, admin_database.PAGE_SIZE),
-                    **atlas.list_options(query, character_id=(0, 2147483647))))
+                    **atlas.list_options(query, intervals=("character_id",), character_id=(0, 2147483647))))
                 return
             if parsed.path == "/admin/api/player":
                 query = parse_qs(parsed.query, keep_blank_values=True, strict_parsing=True)

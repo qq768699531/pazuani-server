@@ -81,7 +81,7 @@ function showPage(number, preferred) {
 const options = ref({});
 const search = computed(() => options.value.search || "");
 const fields = computed(() => {
-  const result = {id: {label: "ID"}, name: {label: props.effectsOnly ? "效果类型" : "名称", get: row => (special && typeName(row)) || title(row)}};
+  const result = {id: {number: true, label: "ID"}, name: {label: props.effectsOnly ? "效果类型" : "名称", get: row => (special && typeName(row)) || title(row)}};
   if (props.effectsOnly) {
     result.count = {label: "技能数", get: row => linkedSkills(row).length, number: true};
   } else {

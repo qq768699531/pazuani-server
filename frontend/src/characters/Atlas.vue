@@ -20,9 +20,9 @@ const labels = {pending: "未关联", portrait: "仅立绘", complete: "立绘�
   generated: "补制头像", linked: "已关联"};
 
 const options = ref({});
-const fields = {id: {label: "模型 ID", short: "ID"}, name: {label: "名称"},
+const fields = {id: {number: true, label: "模型 ID", short: "ID"}, name: {label: "名称"},
   filter: {label: "状态", choices: labels, sortable: false}, images: {label: "资源数",
-  choices: ["无资源", "1 项", "2 项"]}, links: {label: "关联数"}};
+  choices: ["无资源", "1 项", "2 项"]}, links: {label: "关联数", number: true}};
 const requestedSize = ref(null);
 function resizePage(size, target) {
   requestedSize.value = size;

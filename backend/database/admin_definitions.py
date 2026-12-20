@@ -111,7 +111,8 @@ def _list_page(db, kind, columns, sort, desc, filters, page, size):
 
 
 def list_characters(path, search, page, excluded=(), page_size=CHARACTER_PAGE_SIZE, *,
-                    sort="id", desc=False, attribute=None, star_level=None):
+                    sort="id", desc=False, attribute=None, star_level=None,
+                    id_min=None, id_max=None, collection_no_min=None, collection_no_max=None):
     if (not isinstance(search, str) or len(search) > 100
             or type(page) is not int or not 1 <= page <= 2 ** 31):
         raise ValueError("invalid search or page")
@@ -119,7 +120,7 @@ def list_characters(path, search, page, excluded=(), page_size=CHARACTER_PAGE_SI
         db.execute(_STATEMENTS["begin_read"])
         number = search.strip().casefold().removeprefix("no.").strip()
         filters = (search, number, json.dumps(list(excluded)), attribute, star_level,
-                   json.dumps(definition_database.STAR_LEVELS))
+                   json.dumps(definition_database.STAR_LEVELS), id_min, id_max, collection_no_min, collection_no_max)
         columns = {"id": "c.id", "name": "c.name COLLATE NOCASE", "collection_no": "c.collection_no",
                    "attribute": "p.em_attribute", "star_level": "display_level"}
         total, rows = _list_page(db, "character", columns, sort, desc, filters, page, page_size)
@@ -551,14 +552,15 @@ def update_characters(path, changes):
 
 
 def list_players(path, search, page, page_size=PAGE_SIZE, *,
-                 sort="user_id", desc=False, character_id=None):
+                 sort="user_id", desc=False, character_id=None, character_id_min=None, character_id_max=None):
     if (not isinstance(search, str) or len(search) > 100
             or type(page) is not int or not 1 <= page <= 2 ** 31):
         raise ValueError("invalid search or page")
     with database.core.connect(path) as db:
         db.execute(_STATEMENTS["begin_read"])
         columns = {"user_id": "user_id", "character_id": "character_id"}
-        total, rows = _list_page(db, "player", columns, sort, desc, (search, character_id), page, page_size)
+        filters = (search, character_id, character_id_min, character_id_max)
+        total, rows = _list_page(db, "player", columns, sort, desc, filters, page, page_size)
         return {"total": total, "page": page, "page_size": page_size,
                 "players": [{"user_id": row[0], "character_id": row[1]} for row in rows]}
 

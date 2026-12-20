@@ -42,12 +42,21 @@ it("sends combined character options on subsequent pages", async () => {
   await flushPromises();
   await sort(wrapper, "图鉴号");
   await sort(wrapper, "图鉴号");
-  await applyFilters(wrapper, {attribute: "0", star_level: "5"}, "属性");
+  const invalid = await filterDialog(wrapper, "武将 ID");
+  await invalid.get('[name="id_min"]').setValue("20");
+  await invalid.get('[name="id_max"]').setValue("10");
+  await invalid.get("form").trigger("submit");
+  expect(invalid.get('[role="alert"]').text()).toContain("最小值不能大于最大值");
+  expect(admin.request).toHaveBeenCalledTimes(3);
+  await invalid.get(".btn-close").trigger("click");
+  const ranges = {id_min: "0", id_max: "100", collection_no_min: "38", collection_no_max: "50"};
+  await applyFilters(wrapper, {...ranges, attribute: "0", star_level: "5"}, "图鉴号");
+  expect(wrapper.findAll(".has-filter")).toHaveLength(4);
   await wrapper.findAll("button").find(button => button.text() === "下一页").trigger("click");
   await flushPromises();
   const url = new URL(admin.request.mock.calls.at(-1)[0], "http://localhost");
   expect(Object.fromEntries(url.searchParams)).toMatchObject({
-    page: "2", sort: "collection_no", desc: "1", attribute: "0", star_level: "5",
+    ...ranges, page: "2", sort: "collection_no", desc: "1", attribute: "0", star_level: "5",
   });
   wrapper.unmount();
 });
@@ -56,9 +65,12 @@ it("keeps numeric filters accessible in an empty table and cycles back to defaul
   const fields = {id: {label: "ID"}, name: {label: "名称"}, icon: {label: "图标", number: true}};
   const entries = [{id: 2, name: "B", icon: 0}, {id: 1, name: "A", icon: 1}];
   const wrapper = mount(TextAtlas, {props: {entries, fields}, global: {provide: {admin: createAdmin()}}});
-  await applyFilters(wrapper, {icon: "8"}, "图标");
+  await applyFilters(wrapper, {icon_max: "0"}, "图标");
+  expect(wrapper.findAll("tbody tr")).toHaveLength(1);
+  expect(wrapper.get("tbody button").text()).toBe("B");
+  await applyFilters(wrapper, {icon_min: "8", icon_max: ""}, "图标");
   expect(wrapper.findAll("tbody tr")).toHaveLength(0);
-  await applyFilters(wrapper, {icon: ""}, "图标");
+  await applyFilters(wrapper, {icon_min: ""}, "图标");
   expect(wrapper.findAll("tbody tr")).toHaveLength(2);
   await sort(wrapper, "ID");
   expect(wrapper.get("tbody button").text()).toBe("A");

@@ -23,6 +23,8 @@ WHERE (?1 = '' OR instr(lower(c.name), lower(?1)) > 0 OR CAST(c.id AS TEXT) = ?1
 AND c.id NOT IN (SELECT value FROM json_each(?3))
 AND (?4 IS NULL OR p.em_attribute = ?4)
 AND (?5 IS NULL OR COALESCE(json_extract(?6, '$."' || c.star_id || '"'), s.star_level) = ?5)
+AND (?7 IS NULL OR c.id >= ?7) AND (?8 IS NULL OR c.id <= ?8)
+AND (?9 IS NULL OR c.collection_no >= ?9) AND (?10 IS NULL OR c.collection_no <= ?10)
 -- name: grace_capability
 SELECT max_slots FROM character_grace_capabilities WHERE char_id=?
 -- name: update_grace_capability
@@ -91,6 +93,7 @@ SELECT count(*) {source}
 FROM player_saves
 WHERE (?1 = '' OR instr(lower(user_id), lower(?1)) > 0)
 AND (?2 IS NULL OR character_id = ?2)
+AND (?3 IS NULL OR character_id >= ?3) AND (?4 IS NULL OR character_id <= ?4)
 -- name: player
 SELECT user_id, character_id FROM player_saves WHERE user_id = ?
 -- name: wallet
