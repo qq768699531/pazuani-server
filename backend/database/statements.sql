@@ -1225,3 +1225,22 @@ WHERE f.user_id=? AND s.position BETWEEN 0 AND 4
 AND NOT EXISTS (SELECT 1 FROM stored_characters r
                 WHERE (r.user_id,r.char_id,r.serial_no)=(s.user_id,s.char_id,s.serial_no))
 ORDER BY s.position
+
+-- name: initialize_login_rewards
+CREATE TABLE IF NOT EXISTS login_rewards (
+    period CHAR(7) NOT NULL,
+    ordinal INTEGER NOT NULL CHECK(ordinal BETWEEN 1 AND 31),
+    kind VARCHAR(16) NOT NULL,
+    amount INTEGER NOT NULL CHECK(amount > 0),
+    revision CHAR(32) NOT NULL,
+    PRIMARY KEY(period, ordinal)
+)
+
+-- name: login_rewards_month
+SELECT ordinal,kind,amount,revision FROM login_rewards WHERE period=? ORDER BY ordinal
+
+-- name: login_rewards_clear
+DELETE FROM login_rewards WHERE period=?
+
+-- name: login_rewards_insert
+INSERT INTO login_rewards(period,ordinal,kind,amount,revision) VALUES (?,?,?,?,?)

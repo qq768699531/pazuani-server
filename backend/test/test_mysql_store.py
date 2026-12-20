@@ -20,7 +20,7 @@ class MySQLTests(unittest.TestCase):
         from database.mysql_store import MYSQL, Pool, TABLES
         pool = mock.MagicMock()
         cursor = pool.lease.return_value.__enter__.return_value.cursor.return_value.__enter__.return_value
-        additions = {"chara_boost", "chara_boost_revision"}
+        additions = {"chara_boost", "chara_boost_revision", "login_rewards"}
         for missing in (additions, additions | {"character_instances"}, set()):
             cursor.reset_mock()
             cursor.fetchall.return_value = [(t, "InnoDB") for t in TABLES - missing]

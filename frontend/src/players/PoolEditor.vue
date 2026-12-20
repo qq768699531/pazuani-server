@@ -1,4 +1,5 @@
 <script setup>
+import ResourcePicker from "../shared/ResourcePicker.vue";
 import { computed, inject, onMounted, onUnmounted, ref } from "vue";
 import { api } from "./api.js";
 import TextAtlas from "../shared/TextAtlas.vue";
@@ -108,10 +109,9 @@ onUnmounted(() => clearInterval(timer));
     <button class="btn btn-sm btn-outline-danger" @click="refresh()">刷新</button>
   </p>
   <form v-if="creating" class="d-flex gap-2 align-items-center flex-wrap mb-2" @submit.prevent="admin.navigate(() => refresh({kind, title}))">
-    <select v-model="kind" aria-label="新卡池类型" class="form-select w-auto">
-      <option value="stepup">独立特赏卡池</option>
-      <option v-for="item in available" :key="item.id" :value="item.id">{{ item.name }}</option>
-    </select>
+    <ResourcePicker kind="pool" label="新卡池类型" :value="kind"
+      :choices="[{value: 'stepup', name: '独立特赏卡池'}, ...available.map(v => ({value: v.id, name: v.name}))]"
+      @choose="kind = $event" />
     <input v-model.trim="title" aria-label="新卡池名称" placeholder="卡池名称" required maxlength="100" class="form-control w-auto">
     <button class="btn btn-primary" :disabled="busy || !title">创建卡池</button>
     <button type="button" class="btn btn-outline-secondary" @click="creating = false">取消</button>

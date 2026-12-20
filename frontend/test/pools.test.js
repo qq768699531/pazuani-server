@@ -1,3 +1,4 @@
+import { chooseResource } from "./filters.js";
 import { expect, it, vi } from "vitest";
 import { flushPromises, mount } from "@vue/test-utils";
 import { createAdmin } from "../src/context.js";
@@ -143,10 +144,9 @@ it("edits members and weights, preserving the draft on conflict", async () => {
   await flushPromises();
   const click = text => wrapper.findAll("button").find(b => b.text().includes(text)).trigger("click");
   expect(wrapper.text()).not.toContain("方案");
-  await wrapper.get('[aria-label="搜索可添加武将"]').setValue("B");
-  await wrapper.get('[aria-label="待添加武将"]').setValue("9");
+  await chooseResource(wrapper.get(".resource-picker"), 9);
   await click("添加成员");
-  expect(wrapper.findAll("select option")).toHaveLength(1);
+  expect(wrapper.find("select").exists()).toBe(false);
   await wrapper.get('[aria-label="权重 7"]').setValue("3");
   expect(wrapper.text()).toContain("75.0000%");
   expect(admin.post).not.toHaveBeenCalled();
@@ -234,7 +234,7 @@ it("creates and deletes an independent special pool, then restores a missing fix
   }
   async function create(kind) {
     await click("新增卡池");
-    await wrapper.get('[aria-label="新卡池类型"]').setValue(kind);
+    await chooseResource(wrapper.get("form .resource-picker"), kind);
     await wrapper.get('[aria-label="新卡池名称"]').setValue("春祭");
     await wrapper.get("form").trigger("submit");
     await flushPromises();

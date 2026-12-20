@@ -89,9 +89,9 @@ it("saves all twenty special types and other edited fields, then reloads them", 
   await flushPromises();
   expect(wrapper.findAll('input[name="special"]')).toHaveLength(20);
   expect(wrapper.text()).not.toMatch(/星级\s*ID|自动保存|切换标签/);
-  const stars = wrapper.find("select");
-  expect(stars.findAll("option").map(option => option.text())).toEqual(["1星", "2星"]);
-  await stars.setValue("0");
+  const stars = wrapper.find(".star-options");
+  expect(stars.findAll("button").map(option => option.text())).toEqual(["1星", "2星"]);
+  await stars.findAll("button")[1].trigger("click");
   await wrapper.find('input[maxlength="100"]').setValue("Edited");
   await wrapper.findAll('input[type="number"]')[0].setValue("90000");
   await wrapper.find('input[name="attribute"][value="3"]').setValue();
@@ -183,7 +183,7 @@ it("groups detail editing into visible tabs and keeps unsaved form and nested ch
   expect(wrapper.find(".attribute-badge img").attributes("src")).toBe("/admin/api/attribute-icons/0");
   expect(wrapper.find(".attribute-badge img").attributes("alt")).toBe("属性 FLAME");
   expect(wrapper.find(".attribute-badge").text()).toBe("");
-  expect(wrapper.findAll("#detail-panel-basic select")).toHaveLength(1);
+  expect(wrapper.find("#detail-panel-basic select").exists()).toBe(false);
   await wrapper.find('input[maxlength="100"]').setValue("Draft");
   expect(wrapper.find(".character-identity h2").text()).toBe("Draft");
 

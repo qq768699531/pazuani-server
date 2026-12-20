@@ -1,3 +1,4 @@
+import { chooseResource } from "./filters.js";
 import { expect, it, vi } from "vitest";
 import { flushPromises, mount } from "@vue/test-utils";
 import { createAdmin } from "../src/context.js";
@@ -17,7 +18,7 @@ it("validates, protects and saves the full boost schedule with its revision", as
   };
   await click("新增");
   expect(admin.unsavedPrompt.value).toBeTruthy();
-  await view.get("select").setValue("41");
+  await chooseResource(view.get(".resource-picker"), 41);
   const dates = view.findAll('[type="datetime-local"]');
   await dates[0].setValue("2027-01-01T00:00");
   await dates[1].setValue("2027-01-02T00:00");

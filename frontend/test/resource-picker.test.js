@@ -42,3 +42,20 @@ it("pages, searches and preserves instance values and selection restrictions", a
   expect(page.find("dialog").exists()).toBe(false);
   page.unmount();
 });
+
+it("renders only one page of a large character catalog and finds the last entry", async () => {
+  const choices = Array.from({length: 10000}, (_, i) => ({id: i+1, name: "武将" + (i+1)}));
+  const page = mount(ResourcePicker, {
+    props: {label: "武将", kind: "character", choices}, global: {provide: {admin: {}}}
+  });
+  expect(page.find("select").exists()).toBe(false);
+  expect(page.findAll("[data-choice]")).toHaveLength(0);
+  await page.get(".resource-trigger").trigger("click");
+  await flushPromises();
+  expect(page.findAll("[data-choice]")).toHaveLength(20);
+  await page.get("input[type=search]").setValue("武将10000");
+  expect(page.findAll("[data-choice]")).toHaveLength(1);
+  await page.get('[data-choice="10000"]').trigger("click");
+  expect(page.emitted("choose")).toEqual([[10000]]);
+  page.unmount();
+});

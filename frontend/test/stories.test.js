@@ -112,7 +112,7 @@ it("inserts a frame across dialogue and effects and edits the timeline before sa
   await click("删除对白");
   await click("演出时间轴");
   await page.get(".key-row input:not([type])").setValue("2");
-  await page.get('[aria-label="新增类型"]').setValue("1");
+  await chooseResource(page.findAll(".resource-picker").find(p => p.find('[aria-label="选择新增类型"]').exists()), 1);
   await click("新增轨道");
   await click("＋背景 ID");
   await click("删除关键帧");

@@ -96,7 +96,7 @@ class PublishedRoutesTests(SignedRequestCase):
         self.assertFalse(signed_dispatch.OPEN_PATHS - service.IMPLEMENTED_POST_PATHS)
         self.assertIn(service.SAVE_CREATE_PATH, signed_dispatch.OPEN_PATHS)
         self.assertTrue({service.CHARACTER_SYNTHESIS_PATH,
-                         service.FRIEND_GACHA_PATH, service.LOGIN_BONUS_PATH}.isdisjoint(signed_dispatch.OPEN_PATHS))
+                         service.FRIEND_GACHA_PATH, service.GIFT_PARAM_LIST_PATH}.isdisjoint(signed_dispatch.OPEN_PATHS))
         self.assertEqual(self.post("request_savedata_check"), {"result": 1})
         self.post("request_savedata_create", user="new", character_id=0, inviteCode="", http=503)
         self.assertFalse(database.player.save_exists(self.db, "new"))
@@ -605,6 +605,10 @@ class SimulationTests(SignedRequestCase):
         self.assertEqual(character_inventory.count(self.db, "1")["num"], 11)
 
     def test_daily_and_welcome_rewards(self):
+        from database import login_rewards
+        database.player.mark_tutorial_complete(self.db, "1")
+        rows = [dict(kind="money", amount=n) for n in range(100, 1650, 50)]
+        login_rewards.save(self.db, "1970-01", rows, "")
         before = wallet.balance(self.db, "1")["money"]
         def login(mode=0):
             return self.post("request_loginbonus_itemget", rmode=mode)

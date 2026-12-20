@@ -5,7 +5,7 @@ import { modelImage, specialIcon } from "./resources.js";
 
 const props = defineProps({kind: {type: String, required: true}, entry: {type: Object, required: true},
   compact: Boolean});
-const labels = {character: "武将", skill: "技能", effect: "技能效果", special: "必杀", model: "模型", item: "道具", story: "剧情"};
+const labels = {filter: "选项", pool: "卡池", character: "武将", skill: "技能", effect: "技能效果", special: "必杀", model: "模型", item: "道具", story: "剧情"};
 const image = computed(() => {
   const {id, images, icon, attribute, image} = props.entry;
   if (image != null) return image;

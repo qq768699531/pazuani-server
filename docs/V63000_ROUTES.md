@@ -1,6 +1,6 @@
 # v63000 本地接口清单
 
-> **当前开放范围**　签名接口仅开放登录、按定义库创建存档、核验存档初始化状态、读取新手教程战斗、已有存档与已核对的数据查询、后台配置的首领召唤。其他新手发放、其他抽卡、其他战斗及结算等未核实入口已关闭。后台仍可维护资料。下文涉及关闭入口的内容仅记录历史实现，实际开放清单见 `backend/account/signed_dispatch.py`。
+> **当前开放范围**　签名接口仅开放登录、按定义库创建存档、核验存档初始化状态、读取新手教程战斗、已有存档与已核对的数据查询、后台配置的首领召唤和按月登录奖励。其他新手发放、其他抽卡、其他战斗及结算等未核实入口已关闭。后台仍可维护资料。下文涉及关闭入口的内容仅记录历史实现，实际开放清单见 `backend/account/signed_dispatch.py`。
 
 基于 Android v63000 的 IL2CPP URL 常量、请求方法和响应类型整理。路径前缀为 `/~app03/v63000/`，保留原有拼写及大小写。189 条路径包括 72 条原有路由和 117 条新增路由。原有路由沿用各自的权限、配置及存档要求，部分仍是教程或测试数据。
 
@@ -50,7 +50,7 @@
 
 ### 本地规则与边界
 
-- 每个存档首次请求礼物时发 500 两，包括已有存档。登录奖励按 UTC 日期领取一次，六次循环发 100、150、200、250、300、500 两，查看模式不领取。用餐处以第一队总大将为准。漏访一天减 20 个百分点，满腹领奖后再减 20 个百分点，每天最多发 1 魂玉。幅度与奖励为待核实值。
+- 礼包接口仍关闭。[登录奖励](LOGIN_BONUS.md)按 UTC 自然月独立配置，完成教程后每天可领一次，查看模式不领取。用餐处以第一队总大将为准。漏访一天减 20 个百分点，满腹领奖后再减 20 个百分点，每天最多发 1 魂玉。幅度与奖励为待核实值。
 - 七日周期从 Unix 纪元起算。演习通关后按持有列表选择本期特效武将，向客户端下发攻击倍率 1.2。演习通过三次后，周期最后两天强化经验为 1.5 倍，向下取整。主页只列已配置且满足前置条件的未读首页剧情。
 - 189 条路径的索引测试检查路由登记。静态协议确认、教程数据和资源目录没有改成随机内容。未配置的召唤页、缺少资料的技能、第三方邀请及回归礼仍有限制，删除账号与调试清缓存保持关闭。
 
@@ -143,7 +143,7 @@
 | POST | `request_invite_code.php` | 好友模拟 | `InviteCodeResponse` | — |
 | POST | `request_invitecode_check.php` | 玩法扩展 | `InviteCheckResponse` | `invite_code` |
 | POST | `request_item_param.php` | 原有路由 | `ItemParamResponse` | `itm_id` |
-| POST | `request_loginbonus_itemget.php` | 原有路由 | — | `rmode` |
+| POST | `request_loginbonus_itemget.php` | 已开放 | `INetLoginBonusItemGetParam.ResponseParam` | `rmode` |
 | POST | `request_lvup_param.php` | 原有路由 | `CharacterLvupResponse` | — |
 | POST | `request_mail_all_open.php` | 原有路由 | `MailAllOpenResponse` | — |
 | POST | `request_mail_list.php` | 原有路由 | `MailListResponse` | `page` |

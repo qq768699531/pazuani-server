@@ -17,11 +17,11 @@ const emit = defineEmits(["stage"]);
     <label>名称
       <input v-model="form.name" class="form-control" required maxlength="100" @input="emit('stage')">
     </label>
-    <label>星级
-      <select v-model="form.star_id" class="form-select" @change="emit('stage')">
-        <option v-for="star in data.stars" :key="star.star_id" :value="star.star_id">{{ star.star_level }}星</option>
-      </select>
-    </label>
+    <div class="star-options d-flex gap-1 flex-wrap align-items-center" role="group" aria-label="星级">星级
+      <button v-for="star in data.stars" :key="star.star_id" type="button" class="btn btn-outline-primary"
+        :aria-pressed="form.star_id === star.star_id" :class="{active: form.star_id === star.star_id}"
+        @click="form.star_id = star.star_id; emit('stage')">{{ star.star_level }}星</button>
+    </div>
   </div>
 
   <fieldset class="choice-group attribute-options">

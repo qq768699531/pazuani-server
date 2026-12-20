@@ -1,4 +1,5 @@
 <script setup>
+import ResourcePicker from "./shared/ResourcePicker.vue";
 import { computed, ref, watch } from "vue";
 
 const props = defineProps({script: Object, actors: Object, dialogue: Boolean});
@@ -22,6 +23,14 @@ const layer = computed(() => props.script.layers[index.value]);
 const actorIds = computed(() => Object.keys(props.actors));
 const cast = computed(() => [...new Set([...props.script.layers.filter(l => l.kind === "0").map(l => Number(l.params.ID)),
   ...props.script.lines.map(l => l.speaker).filter(id => id > 0)])]);
+const actorsList = computed(() => actorIds.value.map(id => ({id, name: props.actors[id].name})));
+const speakers = computed(() => [{value: -1, name: "旁白"}, {value: 0, name: "自定义"},
+  ...cast.value.map(id => ({id, name: props.actors[id]?.name || "原脚本署名"}))]);
+const layers = computed(() => props.script.layers.map((l,i) => ({
+  value: i, name: [i+1, kinds[l.kind], l.kind === "0" ? props.actors[l.params.ID]?.name : l.text,
+    l.params.ID ? "#" + l.params.ID : ""].join(" "),
+  detail: "帧 " + l.start + "–" + l.end + " · " + l.keys.length + " 个关键帧",
+})));
 function insert(i) {
   const {lines, layers} = props.script;
   const frame = i ? lines[i - 1].frame + 1 : 0;
@@ -87,15 +96,13 @@ function removeLayer() {
       </div>
       <div class="toolbar">
         <label>帧 <input type="number" min="0" :max="script.frames-1" v-model.number="line.frame"></label>
-        <label>说话人 <select v-model="line.speaker" @change="line.label = null">
-          <option :value="-1">旁白</option><option :value="0">自定义</option>
-          <option v-for="id in cast" :key="id" :value="id">{{ actors[id]?.name || "原脚本署名" }} #{{ id }}</option>
-        </select></label>
+        <ResourcePicker kind="story" label="说话人" :value="line.speaker" :choices="speakers"
+                        @choose="line.speaker = $event; line.label = null" />
         <label>显示名 <input :value="line.label" placeholder="跟随角色" maxlength="200"
           @input="line.label = $event.target.value || null"></label>
-        <label>窗口 <select v-model="line.style"><option :value="null">默认</option>
-          <option v-for="v in [-1,0,1,2,3,4,5]" :key="v" :value="v">{{ v }}</option>
-        </select></label>
+        <ResourcePicker kind="story" label="窗口" :value="line.style ?? 'default'"
+          :choices="[{value: 'default', name: '默认'}, ...[-1,0,1,2,3,4,5].map(value => ({value, name: '窗口 ' + value}))]"
+          @choose="line.style = $event === 'default' ? null : $event" />
       </div>
       <textarea class="form-control" rows="2" maxlength="2000" placeholder="输入台词" required
         :aria-label="'第 ' + line.frame + ' 帧台词'" v-model="line.text"></textarea>
@@ -104,17 +111,12 @@ function removeLayer() {
   </template>
   <template v-else>
     <div class="toolbar">
-      <select aria-label="新增类型" v-model="kind">
-        <option v-for="id in Object.keys(kinds).filter(v => v !== '2')" :key="id" :value="id">{{ kinds[id] }}</option>
-      </select>
+      <ResourcePicker kind="story" label="新增类型" :value="kind"
+        :choices="Object.keys(kinds).filter(v => v !== '2').map(value => ({value, name: kinds[value]}))"
+        @choose="kind = $event" />
       <button class="btn btn-sm btn-primary" @click="addLayer">新增轨道</button>
     </div>
-    <select class="form-select mb-2" aria-label="演出轨道" v-model="index">
-      <option v-for="(l,i) in script.layers" :key="i" :value="i">
-        {{ i+1 }} · {{ kinds[l.kind] }} {{ l.kind === '0' ? actors[l.params.ID]?.name : l.text }}
-        {{ l.params.ID ? '#' + l.params.ID : '' }} · 帧 {{ l.start }}–{{ l.end }} · {{ l.keys.length }} 个关键帧
-      </option>
-    </select>
+    <ResourcePicker class="mb-2" kind="story" label="演出轨道" :value="index" :choices="layers" @choose="index = $event" />
     <article v-if="layer">
       <div class="toolbar">
         <strong>{{ kinds[layer.kind] }}</strong>
@@ -124,12 +126,11 @@ function removeLayer() {
         <label>开始帧 <input type="number" min="0" v-model.number="layer.start"></label>
         <label>结束帧 <input type="number" min="0" v-model.number="layer.end"></label>
         <label>名称 <input v-model="layer.text" maxlength="200"></label>
-        <label v-for="(_,field) in layer.params" :key="field">{{ fields[field] }}
-          <select v-if="field === 'ID' && layer.kind === '0'" v-model="layer.params.ID">
-            <option v-for="id in actorIds" :key="id" :value="id">{{ actors[id].name }} #{{ id }}</option>
-          </select>
-          <input v-else v-model="layer.params[field]">
-        </label>
+        <div v-for="(_,field) in layer.params" :key="field">
+          <ResourcePicker v-if="field === 'ID' && layer.kind === '0'" kind="story" label="出演角色"
+                          :choices="actorsList" :value="layer.params.ID" @choose="layer.params.ID = $event" />
+          <label v-else>{{ fields[field] }} <input v-model="layer.params[field]"></label>
+        </div>
       </div>
       <p class="small text-secondary">演出预览。资源编号须在客户端存在。动画编号、循环和隐藏部件尚无普通剧情实例，需实机核对。</p>
       <div class="toolbar">
@@ -148,9 +149,9 @@ function removeLayer() {
 article { border: 1px solid var(--bs-border-color); border-radius: .6rem; padding: .8rem; margin-bottom: .8rem; }
 .toolbar { display: flex; align-items: center; flex-wrap: wrap; gap: .5rem; margin-bottom: .65rem; font-size: .875rem; }
 strong { margin-right: auto; }
-input, select:not(.form-select), button:not(.btn) { padding: .25rem .45rem; border: 1px solid var(--bs-border-color);
+input, button:not(.btn) { padding: .25rem .45rem; border: 1px solid var(--bs-border-color);
   border-radius: .35rem; background: var(--bs-body-bg); color: inherit; max-width: 100%; }
-input, select:not(.form-select) { width: 10rem; }
+input { width: 10rem; }
 input[type=number] { width: 5.5rem; }
 button:not(.btn):enabled:hover { background: var(--bs-tertiary-bg); border-color: var(--bs-primary); }
 button:disabled { opacity: .45; }

@@ -5,6 +5,7 @@ from . import chara_boost
 def initialize_saves(db):
     chara_boost.initialize(db)
     with connect(db) as connection:
+        connection.execute(_sql("initialize_login_rewards"))
         connection.execute(_sql("initialize_tutorial_mission_enemies"))
         connection.execute(_sql("initialize_admin_mail_drafts"))
         connection.execute(_sql("initialize_starter_selections"))

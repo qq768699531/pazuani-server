@@ -71,6 +71,30 @@ class AdminHttpTests(unittest.TestCase):
         getattr(handler, "do_" + method)()
         return handler.send_response.call_args.args[0], handler.wfile.getvalue(), handler
 
+    def test_login_reward_month_is_atomic_and_revision_checked(self):
+        path = "/admin/api/login-rewards"
+        def get():
+            status, data, _ = self.request("GET", path + "?month=2028-02")
+            self.assertEqual(status, 200)
+            return json.loads(data)
+        def post(rows, revision="", status=200):
+            body = json.dumps(dict(month="2028-02", rows=rows, expected=revision)).encode()
+            code, data, _ = self.request("POST", path, body, origin="http://192.168.1.2:53184")
+            self.assertEqual(code, status, data[:200])
+            return json.loads(data)
+        empty = get()
+        self.assertEqual(empty["rows"], [])
+        rows = [dict(kind="friend", amount=1)] * 29
+        post(rows[:-1], status=400)
+        post(rows[:-1]+[dict(kind="money", amount=True)], status=400)
+        post(rows[:-1]+[dict(kind="character", amount=1)], status=400)
+        self.assertEqual(get(), empty)
+        saved = post(rows)
+        self.assertEqual(saved["rows"], rows)
+        post([], status=409)
+        self.assertEqual(get(), saved)
+        self.assertEqual(post([], saved["revision"]), empty)
+
     def test_character_boost_schedule_revision_and_validation(self):
         path = "/admin/api/chara-boost"
 

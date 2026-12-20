@@ -19,6 +19,7 @@ import restaurant
 import wallet
 import service
 import character_boost
+import login_bonus
 from signed_result import RESPONDED, UNHANDLED
 
 
@@ -30,7 +31,14 @@ def dispatch(self, payload):
             self.respond(409, {"error": "save unavailable"})
             return RESPONDED
     elif self.path == service.LOGIN_BONUS_PATH:
-        data = service.login_bonus(self.server.db, payload)
+        try:
+            data = login_bonus.request(self.server.db, service.parse_user_id(payload), payload.get("rmode"))
+        except login_bonus.Unavailable:
+            self.respond(503, {"error": "login reward schedule unavailable"})
+            return RESPONDED
+        except OverflowError:
+            self.respond(409, {"error": "login reward state exceeds client range"})
+            return RESPONDED
         if data is None:
             self.error_reason = "login_bonus_returned_none"
             self.respond(409, {"error": "save unavailable"})

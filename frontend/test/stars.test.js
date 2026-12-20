@@ -12,9 +12,9 @@ it("keeps star selection in character editing without a definition manager", () 
   const panel = mount(CharacterBasicPanel, {
     props: { form: {star_id: 0}, data: {stars, skill_choices: []}, attributes: [] },
   });
-  const select = panel.get("select");
-  expect(select.findAll("option").map(option => option.text())).toEqual(
+  const select = panel.get(".star-options");
+  expect(select.findAll("button").map(option => option.text())).toEqual(
     ["1星", "2星", "3星", "4星", "5星", "6星", "7星"]);
-  expect(select.element.value).toBe("0");
+  expect(select.get("[aria-pressed=true]").text()).toBe("1星");
   panel.unmount();
 });

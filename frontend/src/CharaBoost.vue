@@ -1,4 +1,5 @@
 <script setup>
+import ResourcePicker from "./shared/ResourcePicker.vue";
 import { computed, inject, onMounted, onUnmounted, ref } from "vue";
 import { useDraftPrompt } from "./shared/useDraftPrompt.js";
 
@@ -6,7 +7,7 @@ const admin = inject("admin"), path = "/admin/api/chara-boost";
 const modes = {normal_stage: "普通关卡", bigboss_stage: "讨伐", survival_stage: "生存", tough_enemy_stage: "强敌"};
 const rows = ref([]), saved = ref("[]"), revision = ref(null), characters = ref([]);
 const current = ref(0), row = computed(() => rows.value[current.value]);
-const search = ref(""), filter = ref(""), busy = ref(false), error = ref("");
+const filter = ref(""), busy = ref(false), error = ref("");
 const now = ref(0), dirty = computed(() => JSON.stringify(rows.value) !== saved.value);
 const prompt = "武将加成有未保存的修改，放弃修改吗？";
 useDraftPrompt(dirty, prompt);
@@ -14,7 +15,6 @@ const names = computed(() => new Map(characters.value.map(c => [c.id, c.name])))
 function matches(id, text) {
   return (id + " " + names.value.get(id)).toLowerCase().includes(text.trim().toLowerCase());
 }
-const choices = computed(() => characters.value.filter(c => c.id === row.value?.chara_id || matches(c.id, search.value)));
 function display(seconds) {
   return new Date(seconds * 1000).toISOString().slice(0, 19);
 }
@@ -27,12 +27,12 @@ function add() {
   rows.value.push({chara_id: "", start_date: "", end_date: "", atk_rate: "",
     ...Object.fromEntries(Object.keys(modes).map(key => [key, false]))});
   current.value = rows.value.length - 1;
-  search.value = filter.value = "";
+  filter.value = "";
 }
 function remove() {
   rows.value.splice(current.value, 1);
   current.value = Math.max(0, current.value - 1);
-  search.value = filter.value = "";
+  filter.value = "";
 }
 function serialize() {
   const result = [];
@@ -42,7 +42,7 @@ function serialize() {
     const end_date = Date.parse(item.end_date + "Z") / 1000;
     function fail(message) {
       current.value = index;
-      search.value = filter.value = "";
+      filter.value = "";
       throw new Error("第 " + (index + 1) + " 项：" + message);
     }
     if (!names.value.has(chara_id)) fail("请选择武将");
@@ -73,7 +73,7 @@ async function sync(save = false) {
     revision.value = data.revision;
     saved.value = JSON.stringify(rows.value);
     current.value = index >= 0 ? index : 0;
-    filter.value = search.value = "";
+    filter.value = "";
     now.value = data.now * 1000;
     const offset = now.value - Date.now();
     clearInterval(timer);
@@ -109,7 +109,7 @@ onUnmounted(() => {
         <template v-for="(item, index) in rows" :key="index">
           <li v-if="matches(item.chara_id, filter)">
             <button class="btn" :class="index === current ? 'btn-primary' : 'btn-light'"
-              @click="current = index; search = ''">
+              @click="current = index">
               {{ index + 1 }} · {{ item.chara_id }} {{ names.get(item.chara_id) || '待选择' }}
               <span class="float-end">{{ state(item) }}</span>
               <small class="d-block">{{ item.start_date.replace('T', ' ') }} {{ item.atk_rate ? '× ' + item.atk_rate : '' }}</small>
@@ -122,12 +122,8 @@ onUnmounted(() => {
     <section v-if="row">
       <h2>编辑加成 · {{ current + 1 }}</h2>
       <fieldset :disabled="busy">
-        <label>查找武将<input type="search" v-model="search" placeholder="武将 ID 或名称"></label>
-        <label>武将<select v-model="row.chara_id">
-          <option disabled value="">请选择武将</option>
-          <option v-if="row.chara_id && !names.has(row.chara_id)" disabled :value="row.chara_id">{{ row.chara_id }} · 已不可用</option>
-          <option v-for="c in choices" :key="c.id" :value="c.id">{{ c.id }} · {{ c.name }}</option>
-        </select></label>
+        <ResourcePicker kind="character" label="武将" :choices="characters" :value="row.chara_id"
+                        :disabled="busy" @choose="row.chara_id = $event" />
         <div class="d-flex flex-wrap gap-3">
           <label>开始时间（UTC）<input type="datetime-local" step="1" v-model="row.start_date"></label>
           <label>结束时间（UTC，不含）<input type="datetime-local" step="1" v-model="row.end_date"></label>

@@ -1,4 +1,5 @@
 <script setup>
+import ResourcePicker from "../shared/ResourcePicker.vue";
 import StateIcon from "../shared/StateIcon.vue";
 import ResourceCard from "../shared/ResourceCard.vue";
 import { computed, inject, onMounted, onBeforeUnmount, ref, watch } from "vue";
@@ -13,14 +14,10 @@ const admin = inject("admin");
 const weighted = type.weighted;
 const settings = ref(null), toggleTarget = ref(null);
 const entries = ref([]), characters = ref([]);
-const query = ref(""), candidate = ref(null);
+const candidate = ref(null);
 const members = computed(() => new Set(entries.value.map(e => e.id)));
-const candidates = computed(() => {
-  const term = query.value.trim().toLowerCase();
-  return characters.value.filter(c => !members.value.has(c.id)
-    && (!term || String(c.id) === term || c.name.toLowerCase().includes(term)));
-});
-watch(query, () => { candidate.value = null; });
+const candidates = computed(() => characters.value.filter(c => !members.value.has(c.id))
+  .map(c => ({...c, detail: "★" + c.star})));
 function add() {
   if (candidate.value == null || members.value.has(candidate.value)) return;
   entries.value.push({id: candidate.value, weight: 1});
@@ -93,13 +90,10 @@ async function save() {
     <fieldset v-if="loaded" :disabled="busy">
       <legend class="h6">卡池名单<span v-if="weighted"> · 总权重 {{ total }}</span></legend>
       <div class="d-flex gap-2 flex-wrap align-items-center mb-2">
-        <input v-model="query" type="search" class="form-control w-auto" placeholder="武将名称或 ID" aria-label="搜索可添加武将">
-        <select v-model="candidate" class="form-select w-auto" aria-label="待添加武将">
-          <option :value="null">{{ candidates.length ? '选择武将' : '无可添加武将' }}</option>
-          <option v-for="c in candidates.slice(0, 100)" :key="c.id" :value="c.id">#{{ c.id }} · {{ c.name }} · ★{{ c.star }}</option>
-        </select>
+        <ResourcePicker kind="character" label="待添加武将" :value="candidate" :choices="candidates"
+                        :disabled="busy || !candidates.length" @choose="candidate = $event" />
         <button type="button" class="btn btn-outline-primary" :disabled="candidate == null" @click="add">添加成员</button>
-        <small v-if="candidates.length > 100">显示前 100 人，可搜索其余武将。</small>
+        <small v-if="!candidates.length">无可添加武将</small>
       </div>
       <p v-if="!entries.length">名单为空，保存后将关闭卡池。</p>
       <div v-else :key="memberPage" class="scroll">

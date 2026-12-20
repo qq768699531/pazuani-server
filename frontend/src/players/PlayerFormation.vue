@@ -37,9 +37,11 @@ function stage() {
     <p v-if="error">{{ error }}</p>
     <div v-if="values">
       <p>每槽只能引用该玩家持有的实例，同一队不可重复；当前队至少保留一个角色。</p>
-      <label>当前编队 <select v-model="values.equip_tbl_id" @change="stage">
-        <option v-for="table in values.tables" :key="table.tblId" :value="table.tblId">{{ table.tblId }}</option>
-      </select></label>
+      <div class="d-flex gap-1 align-items-center flex-wrap">当前编队
+        <button v-for="table in values.tables" :key="table.tblId" type="button" class="btn btn-outline-primary"
+                :aria-pressed="values.equip_tbl_id === table.tblId" :class="{active: values.equip_tbl_id === table.tblId}"
+                @click="values.equip_tbl_id = table.tblId; stage()">{{ table.tblId }}</button>
+      </div>
       <fieldset v-for="table in values.tables" :key="table.tblId"><legend>编队 {{ table.tblId }}</legend>
         <div v-for="(slot, index) in table.slotList" :key="index">槽 {{ index + 1 }}
           <ResourcePicker kind="character" :choices="options" :value="choice(slot)" :label="'编队槽 ' + (index + 1)"

@@ -641,3 +641,13 @@ icon_id=VALUES(icon_id), effect_id=VALUES(effect_id)
 
 -- name: upsert_story_character
 INSERT INTO story_characters (id, name, model_id, star_id) VALUES (?, ?, ?, ?) ON DUPLICATE KEY UPDATE name=VALUES(name), model_id=VALUES(model_id), star_id=VALUES(star_id)
+
+-- name: initialize_login_rewards
+CREATE TABLE IF NOT EXISTS login_rewards (
+    period CHAR(7) NOT NULL,
+    ordinal INTEGER NOT NULL CHECK(ordinal BETWEEN 1 AND 31),
+    kind VARCHAR(16) NOT NULL,
+    amount INTEGER NOT NULL CHECK(amount > 0),
+    revision CHAR(32) NOT NULL,
+    PRIMARY KEY(period, ordinal)
+) ENGINE=InnoDB

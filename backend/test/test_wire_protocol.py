@@ -517,12 +517,17 @@ class WireProtocolTest(unittest.TestCase):
         self.assertEqual(request(service.RESTAURANT_GIVE_PATH,
                                  {**claim, "osyokuji_type": 0})[0], 503)
 
-    def _check_login_rewards(self, request, claim):
+    def _check_login_rewards(self, request, claim, db):
+        from database import login_rewards
+        import server_clock
+        month = server_clock.utc_now().strftime("%Y-%m")
+        database.player.mark_tutorial_complete(db, claim["user_id"])
+        login_rewards.save(db, month, [dict(kind="money", amount=100)] * login_rewards.month_length(month), "")
         bonus = {**claim, "rmode": 0}
         first = request(service.LOGIN_BONUS_PATH, bonus)[1]
         self.assertEqual(first["getItemLogin"]["itemGetNum"], 100)
         self.assertEqual(request(service.LOGIN_BONUS_PATH, bonus)[1]["usedSheetNo"], -1)
-        self.assertEqual(request(service.LOGIN_BONUS_PATH, {**bonus, "rmode": 1})[1]["usedSheetNo"], 0)
+        self.assertEqual(request(service.LOGIN_BONUS_PATH, {**bonus, "rmode": 1})[1]["usedSheetNo"], 1)
         self.assertEqual(request(service.LOGIN_BONUS_PATH,
                                  {**bonus, "user_id": "2"})[0], 409)
         for invalid in (None, True, 2, -1):
@@ -883,7 +888,7 @@ class WireProtocolTest(unittest.TestCase):
                 self._check_player_routes(request, claim)
                 self._check_mail_rewards(request, claim, db)
                 self._check_story_gift_sale(request, claim, server)
-                self._check_login_rewards(request, claim)
+                self._check_login_rewards(request, claim, db)
                 server.signed_protocol_enabled = False
                 self.assertEqual(request(service.SAVE_CHECK_PATH, claim)[0], 404)
                 self.assertEqual(request(service.TOKEN_CREDENTIAL_PATH, token_request)[0],

@@ -81,12 +81,17 @@ function apply() {
               :name="key" :value="value" :pressed="draft[key] === value"
               @click="draft[key] = draft[key] === value ? '' : value" />
           </div>
-          <label v-else class="mt-3">{{ field.label }}
-            <select :name="key" :value="draft[key] ?? ''" @change="draft[key] = $event.target.value">
-              <option value="">全部</option>
-              <option v-for="(text, value) in field.choices" :key="value" :value="String(value)">{{ text }}</option>
-            </select>
-          </label>
+          <div v-else class="mt-3 d-flex gap-1 flex-wrap align-items-center" role="group" :aria-label="field.label">
+            {{ field.label }}
+            <ResourcePicker v-if="Object.keys(field.choices).length > 20" kind="filter" :label="field.label"
+              :choices="resourceChoices(field)" :value="draft[key] ?? ''" @choose="draft[key] = $event" />
+            <template v-else>
+              <button v-for="(text, value) in {'': '全部', ...field.choices}" :key="value"
+                type="button" class="btn btn-outline-secondary" :name="key" :value="value"
+                :class="{active: String(draft[key] ?? '') === value}" :aria-pressed="String(draft[key] ?? '') === value"
+                @click="draft[key] = value">{{ text }}</button>
+            </template>
+          </div>
         </template>
         <div class="d-flex align-items-center gap-2 mt-4">
           <button type="button" class="btn btn-link me-auto px-0" :disabled="busy"

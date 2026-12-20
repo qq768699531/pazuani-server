@@ -18,6 +18,7 @@ from database import admin_inventory as inventory_database
 from database import admin_tutorial as tutorial_database
 import character_boost
 import database.chara_boost
+import database.login_rewards
 import database.gacha
 import gacha
 import service
@@ -275,6 +276,12 @@ class AdminHandler:
                     raise ValueError("invalid query")
                 self.respond(200, player_database.player_state(self.server.db, query["id"][0]))
                 return
+            if parsed.path == "/admin/api/login-rewards":
+                query = parse_qs(parsed.query, keep_blank_values=True, strict_parsing=True)
+                if set(query) != {"month"} or len(query["month"]) != 1:
+                    raise ValueError("请选择一个月份")
+                self.respond(200, database.login_rewards.get(self.server.db, query["month"][0]))
+                return
             if parsed.path == "/admin/api/chara-boost":
                 if parsed.query:
                     raise ValueError("query not allowed")
@@ -390,6 +397,7 @@ class AdminHandler:
                                  *_ABILITY_ROUTES, "/admin/api/player-section",
                                  "/admin/api/mail-edit", "/admin/api/gacha-config", "/admin/api/gacha-pools",
                                  "/admin/api/gacha-kinds", "/admin/api/chara-boost", "/admin/api/player-instance",
+                                 "/admin/api/login-rewards",
                                  "/admin/api/player-formation", "/admin/api/player-tutorial",
                                  "/admin/api/character-statistics", "/admin/api/character-initial-values",
                                  "/admin/api/skill-type"}:
@@ -455,6 +463,13 @@ class AdminHandler:
             elif self.path == "/admin/api/mail-edit" and set(payload) == {"user_id", "uid", "changes", "expected"}:
                 result = player_database.update_mail(self.server.db, payload["user_id"],
                     payload["uid"], payload["changes"], payload["expected"])
+            elif self.path == "/admin/api/login-rewards" and set(payload) == {"month", "rows", "expected"}:
+                try:
+                    with self.server.admin_lock:
+                        result = database.login_rewards.save(self.server.db, **payload)
+                except database.login_rewards.RevisionConflict:
+                    self.respond(409, {"error": "该月奖励已变更，请重新加载后再保存"})
+                    return
             elif self.path == "/admin/api/chara-boost" and set(payload) == {"rows", "expected"}:
                 try:
                     with self.server.admin_lock:
