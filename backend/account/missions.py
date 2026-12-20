@@ -12,7 +12,7 @@ LINES = ((0,1,2), (3,4,5), (6,7,8), (0,3,6), (1,4,7), (2,5,8), (0,4,8), (2,4,6))
 
 def report(db, user, data):
     with database.activities.transaction(db) as tx:
-        if not tx.training_state(user)[0]:
+        if not tx.training_state(user)[0] or tx.value(user, "run.story_reporting"):
             # Late reports must not alter a completed run or trigger a client retry.
             return True
         for key, _, quota in GOALS:

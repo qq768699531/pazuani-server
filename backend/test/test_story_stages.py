@@ -4,7 +4,9 @@ from pathlib import Path
 import unittest
 from unittest.mock import patch
 
+import database.activities
 import database.player
+import missions
 import story_progress
 from . import test_simulated_routes
 
@@ -45,6 +47,53 @@ class StoryStageTests(unittest.TestCase):
         self.assertTrue(all(stage["clr_flag"] for stage in self.stages()))
         other = self.post("request_mypage_stage", user="2", cam_mode=True, adv_event_mode=True)
         self.assertEqual([s["stage_id"] for s in other["stage_array"]], [101])
+
+    def test_story_playback_enters_free_replayable_battle(self):
+        for user in ("1", "2"):
+            database.player.mark_tutorial_complete(self.db, user)
+        args = dict(area_id=101, cam_mode=True)
+        self.post("request_battleSeq", area_id=102, cam_mode=True, expected=400)
+        preview = self.post("request_mypage_battle_start", **args)["area_param"]
+        self.assertEqual((preview["area_id"], preview["area_consumption"], preview["area_ryo"]), (101, 0, 0))
+        battle, = preview["battle_array"]
+        self.assertEqual((battle["stage_id"], battle["area_id"]), (101, 101))
+        self.post("request_adv_part_data", adv_part_id=101, area_id=101)
+        self.post("request_set_adv_part_play_flag", adv_part_id=101, event_type=1)
+        seq = self.post("request_battleSeq", **args, help_user_id=0)
+        slot = seq["battle_sequence"][0]["slot_array"][0]
+        self.assertEqual((slot["chara_id"], slot["param"]["em_race"]), (battle["target_id"], 1))
+        self.assertFalse(seq["boss_get_info"]["get_flag"])
+        key = dict(return_key=seq["return_key"])
+        self.assertTrue(self.post("request_battle_return_check", **key)["battle"])
+        self.assertFalse(self.post("request_battle_return_check", "2", **key)["battle"])
+        self.post("request_useStamina", **args, use_stamina=1, http=400)
+        for _ in range(2):
+            self.post("request_useStamina", **args, use_stamina=-1)
+            self.assertEqual(seq, self.post("request_battleSeq", **args, help_user_id=0))
+        self.post("request_battle_clr", btlclr_json='{"area_id":102}', expected=400)
+        clear = dict(btlclr_json='{"area_id":101,"money":999}')
+        self.post("request_battle_clr", "2", **clear, expected=400)
+        result = self.post("request_battle_clr", **clear)
+        self.assertEqual((result["now_stamina"], result["now_bp"]), (100, 3))
+        self.assertEqual((result["get_money"], result["get_exp"], result["chara_array"]), (0, 0, []))
+        self.assertFalse(self.post("request_battle_return_check", **key)["battle"])
+        self.post("request_battle_clr", **clear, expected=400)
+        self.assertNotEqual(self.post("request_battleSeq", **args)["return_key"], seq["return_key"])
+        self.assertEqual([row["stage_id"] for row in self.stages()], [101, 102])
+
+    def test_story_mission_report_does_not_replace_pending_training_counters(self):
+        database.player.mark_tutorial_complete(self.db, "1")
+        training = self.post("request_battleSeq", area_id=1, cam_mode=False)
+        self.post("request_battleSeq", area_id=101, cam_mode=True)
+        self.post("request_battle_clr", btlclr_json='{"area_id":101}')
+        report = dict.fromkeys((key for key, _, _ in missions.GOALS), 3)
+        self.post("request_mission_update_battle_param", **report, defeat_enemy_array=[])
+        with database.activities.transaction(self.db) as tx:
+            self.assertEqual(tx.value("1", "run.max_chain_num"), 0)
+        self.assertEqual(self.post("request_battleSeq", area_id=1, cam_mode=False), training)
+        self.post("request_mission_update_battle_param", **report, defeat_enemy_array=[])
+        with database.activities.transaction(self.db) as tx:
+            self.assertEqual(tx.value("1", "run.max_chain_num"), 3)
 
     def test_stages_follow_defined_prerequisites_and_ids(self):
         rows = {}

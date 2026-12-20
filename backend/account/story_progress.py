@@ -48,7 +48,7 @@ def _parse(raw):
         if part in rows or key in assignments:
             raise ValueError("duplicate story mapping")
         assignments.add(key)
-        rows[part] = {**row, **response}
+        rows[part] = {**row, **response, "sequential": False}
 
     for group in raw["characters"]:
         if not isinstance(group, dict):
@@ -109,13 +109,11 @@ def _sequence():
                      get_item_id=0, get_item_num=0, gacha_free=0, icon_type=0,
                      used_key_type=0, used_key_num=0, minute_limit=0, only_onceday=0,
                      mode_grace=0)
-        area = dict(area_id=event, area_name=name, area_consumption=0, num_battle=0,
+        area = dict(area_id=event, area_name=name, area_consumption=0, num_battle=1,
                     gacha_free=0, clr_flag=0, new_flag=1)
-        preview = dict(area_id=event, area_name=name, area_consumption=0,
-                       battle_array=[], gacha_free=False)
         response = dict(advPartId=event, area_id=event, top_event_id=0,
                         start_event_id=event, end_event_id=0, home_event_id=0)
-        rows[event] = dict(stage_info=stage, area_info=area, area_param=preview,
+        rows[event] = dict(stage_info=stage, area_info=area,
                            response=response, sequential=True, requires=previous[-1:], completion=[[event, 1]],
                            home_stock=False, **response)
         previous.append([event, 1])

@@ -108,11 +108,54 @@ def _settle(tx, user, rules, resources, clears, catalog, key):
             rule = rules[key]
             level[field] = min(rule["cap"], rule["base"] + rule["per_level"] * (current.level - 1))
         levels.append(level)
-    return {"clr_num": clears + 1, "lv_param": levels, "chara_array": units, "evo_item_array": [],
+    return _clear_response(state, clears + 1, levels, units, money, xp)
+
+
+def _clear_response(state, count, levels, units, money, xp):
+    return {"clr_num": count, "lv_param": levels, "chara_array": units, "evo_item_array": [],
             "first_flag": [int(u["is_first"]) for u in units], "stage_clr_bonus": None,
             "survivla_get_item": [], "get_money": money,
             "get_exp": xp, "now_stamina": state["stamina"], "now_bp": state["bp"],
             "get_item_array": [], "grace_array": [], "puzzle_mission_rewward": {"exp_rate": 1, "money_rate": 1}}
+
+
+def _story_battle(db, user, action, payload, catalog, info):
+    """Test compatibility: MoveBattle follows START even for script-only stories."""
+    area = info["area_id"]
+    with database.activities.transaction(db) as tx:
+        run = tx.snapshot(user, "story.battle")
+        if run and run["area"] != area:
+            run = None
+        if action == "battle_clr":
+            if not run or payload.get("b_survival") or payload.get("b_sugoroku"):
+                raise LookupError("no matching story battle")
+            tx.store(user, "story.battle", None)
+            return _clear_response(battles.spend(tx, user), 1, [], [], 0, 0)
+        if action == "useStamina":
+            cost = payload.get("use_stamina")
+            if type(cost) is not int or cost not in (-1, 0):
+                raise ValueError("invalid story stamina cost")
+            if not run:
+                raise LookupError("story sequence missing")
+            return {}
+
+        if not run:
+            enemy = battles.enemy(tx, user, "story", area, catalog)
+            run = dict(area=area, char=enemy, key=uuid.uuid4().hex)
+        if run["char"] not in catalog:
+            raise LookupError("story enemy unavailable")
+        seq, preview = battles.build(catalog, run["char"], info["area_name"], 1, 1, 0, key=run["key"])
+        if action == "mypage_battle_start":
+            preview.update(area_id=area, area_ryo=0)
+            preview["battle_array"][0].update(stage_id=area, area_id=area)
+            return {"area_param": preview}
+        # Ordinary enemy type so the client confirms stamina instead of raid BP.
+        seq["battle_sequence"][0]["slot_array"][0]["param"]["em_race"] = 1
+        # The client reports mission counters after settlement without an area ID.
+        if tx.training_state(user)[0]:
+            tx.put(user, "run.story_reporting", 1)
+        tx.store(user, "story.battle", run)
+        return seq
 
 
 def handle(db, user, action, payload, catalog):
@@ -127,7 +170,9 @@ def handle(db, user, action, payload, catalog):
                 current = tx.snapshot(raid["owner"], "raid")
                 bigboss = bool(current and current["boss"]["uniqueID"] == raid["uid"]
                                and current["boss"]["hp"] and current["boss"]["escapeTime"] > server_clock.unix_seconds())
-            battle = bool(key and key == requested or event and not event["settled"] and event["key"] == requested)
+            story = tx.snapshot(user, "story.battle")
+            battle = bool(key and key == requested or story and story["key"] == requested
+                          or event and not event["settled"] and event["key"] == requested)
             return {"battle": battle, "bigboss": bigboss}
     if not database.player.is_tutorial_complete(db, user):
         raise LookupError("training locked")
@@ -154,10 +199,13 @@ def handle(db, user, action, payload, catalog):
         area = result.get("area_id")
     else:
         area = payload.get("area_id")
-    if type(area) is int and payload.get("cam_mode") is True:
+    # The clear request supplies area_id inside btlclr_json without cam_mode.
+    if type(area) is int and (payload.get("cam_mode") is True or action == "battle_clr" and area != AREA):
         rows = story_progress.parts(db, user)
         for _, info, row in _stories(db, user, rows):
             if info["area_id"] == area:
+                if row.get("sequential"):
+                    return _story_battle(db, user, action, payload, catalog, info)
                 if action == "mypage_battle_start" and row.get("area_param"):
                     return {"area_param": row["area_param"]}
                 # A sequence alone cannot establish stamina and settlement rules.
@@ -193,6 +241,8 @@ def handle(db, user, action, payload, catalog):
             requested_cost = payload.get("use_stamina")
             if type(requested_cost) is not int or requested_cost not in (-1, COST):
                 raise ValueError("invalid stamina cost")
+        if tx.value(user, "run.story_reporting"):
+            tx.put(user, "run.story_reporting", 0)
         if not key:
             event = tx.snapshot(user, "event")
             event_battles.abandon(tx, user, event)
