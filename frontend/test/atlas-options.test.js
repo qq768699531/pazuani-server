@@ -30,7 +30,7 @@ it("combines zero-valued filters and numeric sorting across local pages, clearin
   const reset = await filterDialog(wrapper);
   await reset.get(".btn-link").trigger("click");
   expect(wrapper.get(".atlas-entry button").text()).toBe("item 0");
-  expect(wrapper.find(".has-filter").exists()).toBe(false);
+  expect(wrapper.get('header [aria-label="筛选"]').classes()).toContain("btn-outline-secondary");
   expect(wrapper.find("[aria-sort]").exists()).toBe(false);
   wrapper.unmount();
 });
@@ -45,6 +45,7 @@ it("sends combined character options on subsequent pages", async () => {
   expect(wrapper.findAll('header [aria-haspopup="dialog"]')).toHaveLength(1);
   expect(wrapper.find('thead [aria-haspopup="dialog"]').exists()).toBe(false);
   const trigger = wrapper.get('header [aria-label="筛选"]');
+  expect(trigger.classes()).toContain("btn-outline-secondary");
   expect(trigger.find("svg").exists()).toBe(true);
   expect(trigger.text()).toBe("");
   const invalid = await filterDialog(wrapper);
@@ -57,7 +58,7 @@ it("sends combined character options on subsequent pages", async () => {
   const ranges = {id_min: "0", id_max: "100", collection_no_min: "38", collection_no_max: "50"};
   await applyFilters(wrapper, {...ranges, attribute: "0", star_level: "5"});
   expect(trigger.text()).toBe("");
-  expect(wrapper.findAll(".has-filter")).toHaveLength(4);
+  expect(trigger.classes()).toContain("btn-primary");
   await wrapper.findAll("button").find(button => button.text() === "下一页").trigger("click");
   await flushPromises();
   const url = new URL(admin.request.mock.calls.at(-1)[0], "http://localhost");

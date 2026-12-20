@@ -5,6 +5,7 @@ const props = defineProps({ fields: Object, options: Object, busy: Boolean, plac
 const emit = defineEmits(["apply"]);
 const dialog = ref(null), draft = ref(null);
 const filters = computed(() => Object.entries(props.fields).filter(([, field]) => field.choices || field.number));
+const filtered = computed(() => Object.keys(props.options).some(key => key !== "sort" && key !== "desc"));
 
 async function open() {
   draft.value = {...props.options};
@@ -29,7 +30,8 @@ function apply() {
 </script>
 
 <template>
-  <button type="button" class="btn btn-sm btn-outline-secondary" :disabled="busy"
+  <button type="button" class="btn btn-sm" :disabled="busy"
+    :class="filtered ? 'btn-primary' : 'btn-outline-secondary'"
     aria-haspopup="dialog" aria-label="筛选" title="筛选" @click="open">
     <svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true">
       <path d="M1.5 2h13L9.5 8v5l-3 1V8Z" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/>

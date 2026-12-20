@@ -152,7 +152,10 @@ it("falls back to ten characters at a time through backend pages and keeps searc
   expect(wrapper.find(".character-card").text()).toContain("武将 11");
   expect(wrapper.text()).toContain("第 2 / 3 页");
 
+  const headings = wrapper.findAll("thead th").map(th => th.classes());
   await applyFilters(wrapper, {search: "不存在"});
+  expect(wrapper.findAll("thead th").map(th => th.classes())).toEqual(headings);
+  expect(wrapper.get('header [aria-label="筛选"]').classes()).toContain("btn-primary");
   await flushPromises();
   expect(requests.at(-1)).toBe(`/admin/api/characters?search=${encodeURIComponent("不存在")}&page=1`);
   expect(wrapper.findAll(".character-card")).toHaveLength(0);

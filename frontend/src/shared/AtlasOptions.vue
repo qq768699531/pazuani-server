@@ -1,9 +1,6 @@
 <script setup>
-import { computed } from "vue";
-
 const props = defineProps({ fields: Object, options: Object, busy: Boolean });
 const emit = defineEmits(["apply"]);
-const keywordColumn = computed(() => props.fields.user_id ? "user_id" : "name");
 
 function sort(key) {
   const { sort, desc, ...next } = props.options;
@@ -11,19 +8,13 @@ function sort(key) {
   else if (!desc) Object.assign(next, {sort: key, desc: "1"});
   emit("apply", next);
 }
-function condition(key) {
-  const low = props.options[key + "_min"], high = props.options[key + "_max"];
-  if (low != null || high != null) return (low ?? "不限") + " – " + (high ?? "不限");
-  return props.options[key === keywordColumn.value ? "search" : key];
-}
 </script>
 
 <template>
   <thead class="atlas-columns">
     <tr>
       <th v-for="(field, key, index) in fields" :key="key" scope="col"
-        :class="{'text-end': index > 1, 'has-filter': condition(key) != null}"
-        :title="field.choices?.[condition(key)] ?? condition(key)"
+        :class="{'text-end': index > 1}"
         :aria-sort="options.sort === key ? (options.desc ? 'descending' : 'ascending') : undefined">
         <div class="column-actions" :class="{'justify-content-end': index > 1}">
           <button v-if="field.sortable !== false" type="button" class="column-sort" :disabled="busy"

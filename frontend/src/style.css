@@ -81,7 +81,6 @@ summary { cursor: pointer; font-weight: 500; overflow-wrap: anywhere; }
 .atlas-columns [aria-sort] .column-sort svg {
   background: var(--bs-primary); color: white; border-radius: .25rem; padding: 1px;
 }
-.atlas-columns .has-filter { --bs-table-bg: var(--bs-primary-bg-subtle); }
 .atlas-filters {
   width: min(26rem, calc(100vw - 2rem)); max-height: 90dvh; padding: 1.25rem; margin: auto;
   border: 1px solid var(--bs-border-color); border-radius: .875rem;
