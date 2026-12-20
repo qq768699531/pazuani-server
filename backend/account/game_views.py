@@ -169,7 +169,8 @@ def handle(db, user, action, data, catalog, enabled):
         if action == "boss_get_gacha_param":
             char = number(data, "chara_id")
             if char not in candidates:
-                raise LookupError("unavailable boss")
+                # 测试兼容：战后可查询未开放或名单外的目标，空面板不授予抽取资格。
+                return view
             panel = gacha.material_panel(tx, user, "boss", server_clock.unix_seconds())
             return dict(cost=panel["nowCost"], stock=panel["num"], web_page_view_chara_id=char)
         if action == "evo_chara":

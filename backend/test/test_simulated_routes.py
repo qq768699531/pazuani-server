@@ -606,6 +606,15 @@ class SimulationTests(unittest.TestCase):
             self.post("request_campaign_gacha", gacha_id=batch)
             self.assertEqual(panel()["numExec"], 0)
 
+    def assert_boss_panel_unavailable(self):
+        panel = self.post("request_boss_get_gacha_param", area_id=1, chara_id=73)
+        self.assertEqual(panel, dict(cost=0, stock=0, web_page_view_chara_id=0))
+
+    def test_boss_panel_without_configured_roster(self):
+        self.assert_boss_panel_unavailable()
+        self.post("request_boss_gacha", area_id=1, chara_id=73, expected=400)
+        self.post("create_bill_boss_gacha", area_id=1, chara_id=73, expected=400)
+
     def test_boss_shortage_preserves_points_and_order_option(self):
         self.enable_tab("boss", 73)
         with database.activities.transaction(self.db) as tx:
@@ -941,7 +950,7 @@ class SimulationTests(unittest.TestCase):
         self.post("request_box_gacha_reset", vc="63000", expected=400)
         self.post("request_campaign_gacha", gacha_id=1, expected=400)
         schedule("boss", enabled=False)
-        self.post("request_boss_get_gacha_param", chara_id=73, expected=400)
+        self.assert_boss_panel_unavailable()
         self.post("create_bill_boss_gacha", chara_id=73, expected=400)
         order = self.post("create_bill_gacha", gacha_id=1, num=1)["id"]
         result = self.post("apply_bill_gacha", transaction_id=order)
@@ -972,7 +981,7 @@ class SimulationTests(unittest.TestCase):
         self.assertEqual(self.post("apply_bill_gacha", transaction_id=order), result)
         with database.activities.transaction(self.db) as tx:
             tx.put("1", "friend", 30)
-        self.post("request_boss_get_gacha_param", chara_id=73, expected=400)
+        self.assert_boss_panel_unavailable()
         self.post("create_bill_boss_gacha", chara_id=73, expected=400)
         self.post("request_boss_gacha", chara_id=73, expected=400)
         self.assertEqual(self.post("request_boss_gacha", chara_id=89)["get_chara"]["char_id"], 89)
