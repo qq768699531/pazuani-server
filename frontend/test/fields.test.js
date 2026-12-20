@@ -83,7 +83,8 @@ it("loads and saves real gacha configuration rather than mutating its read-only 
   const wrapper = mount(GachaConfig, {props: {kind: "box"}, global: {provide: {admin}}});
   await flushPromises();
   expect(fetch.mock.calls[0][0]).toContain("?kind=box");
-  expect(wrapper.get('input[type="checkbox"]').element.checked).toBe(true);
+  const toggle = wrapper.get("button");
+  expect(toggle.text()).toBe("关闭卡池");
   expect(wrapper.text()).not.toContain("库存");
   const start = wrapper.get('input[type="datetime-local"]');
   await start.setValue("2030-05-06T10:30");
@@ -92,17 +93,25 @@ it("loads and saves real gacha configuration rather than mutating its read-only 
   await start.setValue("");
   await vi.advanceTimersByTimeAsync(5000);
   expect(writes[1]).toEqual({kind: "box", changes: {starts_at: null}, expected: "b"});
+  await toggle.trigger("click");
+  await vi.advanceTimersByTimeAsync(5000);
+  expect(toggle.text()).toBe("启用卡池");
+  expect(writes[2]).toEqual({kind: "box", changes: {enabled: false}, expected: "b"});
+  await toggle.trigger("click");
+  await vi.advanceTimersByTimeAsync(5000);
+  expect(toggle.text()).toBe("关闭卡池");
+  expect(writes[3]).toEqual({kind: "box", changes: {enabled: true}, expected: "b"});
   wrapper.unmount();
 });
 
-it("keeps an empty pool closed until an available plan has been saved", async () => {
+it("keeps an empty pool closed until an available roster has been saved", async () => {
   const admin = createAdmin();
   admin.request = async () => ({server_time: 100, revision: "a", empty: true,
     values: {enabled: false, title: "Box", description: "Pool", starts_at: null, ends_at: null}});
   const wrapper = mount(GachaConfig, {props: {kind: "box"}, global: {provide: {admin}}});
   await flushPromises();
   expect(wrapper.text()).toContain("空池已关闭");
-  expect(wrapper.get('input[type="checkbox"]').element.disabled).toBe(true);
+  expect(wrapper.get("button").element.disabled).toBe(true);
   wrapper.unmount();
 });
 
@@ -119,7 +128,8 @@ it("turns off an expired pool without writing from the browser", async () => {
   expect(wrapper.text()).toContain("开放中");
   await vi.advanceTimersByTimeAsync(1000);
   expect(wrapper.text()).toContain("已到期");
-  expect(wrapper.get('input[type="checkbox"]').element.checked).toBe(false);
+  expect(wrapper.get("button").text()).toBe("启用卡池");
+  expect(wrapper.get("button").element.disabled).toBe(true);
   expect(admin.post).not.toHaveBeenCalled();
   wrapper.unmount();
 });

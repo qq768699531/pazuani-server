@@ -7,7 +7,7 @@ import AtlasHeader from "../shared/AtlasHeader.vue";
 import { api } from "./api.js";
 
 const {type} = defineProps({type: {type: Object, required: true}});
-const emit = defineEmits(["renamed", "remove"]);
+const emit = defineEmits(["renamed", "busy"]);
 const admin = inject("admin");
 const weighted = type.weighted;
 const settings = ref(null);
@@ -27,6 +27,7 @@ function add() {
   candidate.value = null;
 }
 const loaded = ref(false), busy = ref(false);
+watch(busy, value => emit("busy", type.roster, value));
 const original = ref(""), revision = ref(0), message = ref("");
 const catalog = computed(() => new Map(characters.value.map(c => [c.id, c])));
 const pageSize = 50;
@@ -78,7 +79,6 @@ async function save() {
 <template>
   <section aria-label="卡池详情">
     <AtlasHeader :title="type.name" unit="成员" :total="entries.length">
-      <button class="btn btn-outline-danger" :disabled="busy" @click="emit('remove', type.id)">删除卡池</button>
       <button class="btn btn-primary" :disabled="busy || !dirty" @click="admin.queue?.pending() ? admin.navigate(save) : save()">保存名单</button>
     </AtlasHeader>
     <p class="text-body-secondary small">{{ type.rule }}</p>

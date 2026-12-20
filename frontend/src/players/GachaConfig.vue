@@ -30,7 +30,7 @@ const status = computed(() => {
   return saved.value.starts_at != null && now.value < saved.value.starts_at ? "未开始" : "开放中";
 });
 const fields = computed(() => [
-  {key: "enabled", label: "启用卡池", type: "checkbox", disabled: expired.value || config.value?.empty},
+  {key: "enabled", type: "checkbox", toggleLabels: {on: "启用卡池", off: "关闭卡池"}, disabled: expired.value || config.value?.empty},
   {key: "title", label: "标题", maxlength: 100},
   {key: "starts_at", label: "开放时间", type: "datetime-local", step: 1, serialize},
   {key: "ends_at", label: "结束时间", type: "datetime-local", step: 1, serialize},

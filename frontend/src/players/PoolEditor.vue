@@ -31,6 +31,7 @@ const fixed = [
 const fields = {id: {label: "卡池 ID"}, name: {label: "名称"},
   meta: {label: "方式", choices: {"权重": "权重", "名单": "名单"}}};
 const kinds = ref([]), current = ref(""), busy = ref(false), error = ref("");
+const rosterBusy = ref({});
 const creating = ref(false), title = ref(""), kind = ref("stepup");
 const types = computed(() => kinds.value.map(({kind: id, title}) => {
   const base = fixed.find(row => row.id === id) || special;
@@ -94,9 +95,11 @@ onMounted(() => refresh());
     :fields="fields" :entries="types" :selection="current" :busy="busy" empty="暂无卡池，请新增卡池" @select="choose">
     <template #actions>
       <button class="btn btn-sm btn-outline-primary" :disabled="busy || creating" @click="creating = true">新增卡池</button>
+      <button class="btn btn-sm btn-outline-danger" :disabled="busy || creating || !selected || rosterBusy[selected.roster]"
+        @click="remove(selected.id)">删除卡池</button>
     </template>
     <KeepAlive v-for="id in rosters" :key="id">
-      <PoolPlans v-if="selected?.roster === id" :type="selected" @renamed="rename" @remove="remove" />
+      <PoolPlans v-if="selected?.roster === id" :type="selected" @renamed="rename" @busy="(roster, value) => rosterBusy[roster] = value" />
     </KeepAlive>
   </TextAtlas>
 </template>

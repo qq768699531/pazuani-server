@@ -55,12 +55,20 @@ function stage() {
 </script>
 <template>
   <form class="row g-2" @submit.prevent>
-    <label v-for="field in fields" :key="field.key" class="col-12 col-md-6 col-xl-4">{{ field.label }}
+    <template v-for="field in fields" :key="field.key">
+      <div v-if="field.toggleLabels" class="col-12">
+        <button type="button" class="btn btn-sm" :class="form[field.key] ? 'btn-outline-secondary' : 'btn-success'"
+          :disabled="field.disabled" @click="form[field.key] = !form[field.key]; stage()">
+          {{ form[field.key] ? field.toggleLabels.off : field.toggleLabels.on }}
+        </button>
+      </div>
+      <label v-else class="col-12 col-md-6 col-xl-4">{{ field.label }}
       <textarea v-if="field.type === 'textarea'" v-model="form[field.key]" class="form-control" :maxlength="field.maxlength" @input="stage"></textarea>
       <input v-else-if="field.type === 'checkbox'" v-model="form[field.key]" class="form-check-input ms-2" type="checkbox" :disabled="field.disabled" @change="stage">
       <input v-else v-model="form[field.key]" class="form-control" :type="field.type === 'decimal' ? 'number' : field.type || 'text'"
         :min="field.min ?? 0" :max="field.max ?? 2147483647" :step="field.type === 'decimal' ? 'any' : field.step"
         :maxlength="field.maxlength" @input="stage">
-    </label>
+      </label>
+    </template>
   </form>
 </template>

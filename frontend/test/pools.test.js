@@ -129,6 +129,9 @@ it("creates and deletes an independent special pool, then restores a missing fix
     await flushPromises();
     expect(admin.post).toHaveBeenLastCalledWith("/admin/api/gacha-kinds", {kind, title: "春祭"});
   }
+  const actions = wrapper.get('[aria-label="卡池管理操作"]');
+  expect(actions.findAll("button").map(b => b.text())).toEqual(["新增卡池", "删除卡池"]);
+  expect(actions.findAll("button")[1].element.disabled).toBe(true);
   await create("stepup");
   expect(wrapper.get('[aria-label="卡池详情"]').text()).toContain("春祭 · 特赏卡池");
   const confirm = vi.spyOn(window, "confirm").mockReturnValueOnce(false).mockReturnValueOnce(true);
