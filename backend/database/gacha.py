@@ -13,7 +13,9 @@ EXTRA_TABS = {
     "sengoku": "战国", "sengoku10": "战国十连", "limited_friend": "限定好友",
     "stepup2": "阶梯二", "stepup3": "阶梯三",
 }
-POOL_KINDS = ("friend", "box", "stepup", "boss", "paid", *EXTRA_TABS)
+MEDAL_POOLS = {"medal": "幻玉", "tough_medal": "強敵幻玉"}
+BOX_KINDS = ("box", *MEDAL_POOLS)
+POOL_KINDS = ("friend", *BOX_KINDS, "stepup", "boss", "paid", *EXTRA_TABS)
 
 
 def initialize_gacha(path):
@@ -26,6 +28,10 @@ def initialize_gacha(path):
         connection.execute(_sql("create_rosters"))
         connection.execute(_sql("create_members"))
         connection.execute(_sql("create_draw_config"))
+        # 新活动池各自登记一次。清空、编辑或删除后均保留版本，不覆盖后台操作。
+        for kind, label in MEDAL_POOLS.items():
+            if connection.execute(_sql("new_roster"), (kind,)).rowcount:
+                connection.execute(_sql("seed_draw_config"), (kind, label + "ガチャ", "強化・覚醒用武将"))
         # 即使所有池都已删除，仍保留版本和特赏编号，重启不重建。
         if connection.execute(_sql("roster_revision"), ("friend",)).fetchone():
             connection.execute(_sql("close_empty_draw_pools"))
@@ -231,7 +237,7 @@ def save_pools(path, kind, entries, expected, eligible):
             raise ValueError("武将不可用或重复，请重新读取并检查名单")
         if type(weight) is not int or not 1 <= weight <= 1000000:
             raise ValueError("权重须为 1 至 1000000 的整数")
-        if kind in ("box", "boss") and weight != 1:
+        if (kind in BOX_KINDS or kind == "boss") and weight != 1:
             raise ValueError("该卡池仅支持名单")
         rows[key] = weight
     with _write_transaction(path) as connection:

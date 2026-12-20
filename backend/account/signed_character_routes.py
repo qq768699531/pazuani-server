@@ -61,9 +61,11 @@ def _draw_parameters(self, user_id):
                 configs[kind] = config._replace(enabled=0)
         data = gacha.parameters(self.server.db, configs, now)
         game_views.draw_panels(tx, user_id, catalog, configs, now, data)
-        config = configs.get("box")
-        if config and config.is_open(now):
-            box, _ = gacha.box_pool(tx, catalog, user_id)
+        kind = gacha.open_box(configs, now)
+        if kind:
+            config = configs[kind]
+            box, _ = gacha.box_pool(tx, catalog, user_id, kind)
+            data["box"]["medalName"] = database.gacha.MEDAL_POOLS.get(kind, "")
             remaining = min(10, len(box))
             data["box"].update(title=config.title, txt=config.description, numRemain=remaining,
                                start_date=config.starts_at or 0, end_date=config.ends_at or 0,

@@ -46,7 +46,20 @@ def steps(configs):
 
 
 # 测试兼容候选，按武将 ID 匹配，星级用于排除未导入资料的占位定义。
+# 测试兼容素材名单。普通五色强化猫可在两个活动池中分别获得。
+_COLOR_CATS = {1381: 5, 1382: 5, 1383: 5, 426: 5, 1384: 5}
 GUIDE_POOLS = {
+    "medal": {
+        **_COLOR_CATS,
+        1385: 3, 1386: 3, 1387: 3, 1388: 3, 1389: 3,  # 五色ちびねこ
+        425: 4,  # 銀ねこ
+        788: 4, 789: 5,  # 銅・銀たぬき
+    },
+    "tough_medal": {
+        **_COLOR_CATS,
+        3091: 6, 3092: 6, 3093: 6, 424: 6, 3094: 6,  # 五色上級ねこ
+        789: 5, 790: 6, 791: 7,  # 銀・金・黒たぬき
+    },
     "rare": {
         146: 4,  # 山県昌景
         153: 4,  # 柿崎景家
@@ -221,10 +234,15 @@ def configured_pool(tx, catalog, kind):
     return keys, configured
 
 
-def box_pool(tx, catalog, user):
+def open_box(configs, now):
+    return next((kind for kind in database.gacha.BOX_KINDS
+                 if kind in configs and configs[kind].is_open(now)), None)
+
+
+def box_pool(tx, catalog, user, kind):
     # 已开启的箱子保留原顺序，仅移除已不可用的定义；重置后采用新名单。
-    candidates, _ = configured_pool(tx, catalog, "box")
-    box = tx.snapshot(user, "box")
+    candidates, _ = configured_pool(tx, catalog, kind)
+    box = tx.snapshot(user, kind)
     if box is None or not candidates:
         return candidates, False
     valid = set(pool_ids(catalog))
@@ -334,7 +352,10 @@ def draw(db, user_id, count, request_id=None, *, catalog=None, random_pool=False
             previous = transaction.previous_draw(user_id, request_id)
             if previous is not None:
                 return _replay_draw(previous, count, mode, target, catalog)
-        if not transaction.progress.draw_config(kind).is_open(server_clock.unix_seconds()):
+        now = server_clock.unix_seconds()
+        if kind == "box":
+            kind = open_box(transaction.progress.draw_configs(), now)
+        if not kind or not transaction.progress.draw_config(kind).is_open(now):
             raise LookupError("outside draw period")
         save = transaction.starter_character(user_id)
         if save is None:
@@ -356,8 +377,8 @@ def draw(db, user_id, count, request_id=None, *, catalog=None, random_pool=False
 
         pool, configured = [], None
         if random_pool:
-            if kind == "box":
-                pool, opened = box_pool(transaction.progress, catalog, user_id)
+            if kind in database.gacha.BOX_KINDS:
+                pool, opened = box_pool(transaction.progress, catalog, user_id, kind)
             else:
                 pool, configured = configured_pool(transaction.progress, catalog, kind)
         if random_pool and not pool:
@@ -375,14 +396,14 @@ def draw(db, user_id, count, request_id=None, *, catalog=None, random_pool=False
             elif progress.add(user_id, kind, 1) % 3 == 0:
                 best = max(catalog[k]["param"]["rarity_id"] for k in pool)
                 pool = [k for k in pool if catalog[k]["param"]["rarity_id"] == best]
-        if kind == "box":
+        if kind in database.gacha.BOX_KINDS:
             if not random_pool:
                 raise LookupError("campaign requires a pool")
             box = pool if opened else random.sample(pool, min(10, len(pool)))
             if count > len(box):
                 raise LookupError("insufficient box contents")
             picks = [box.pop() for _ in range(count)]
-            progress.store(user_id, "box", box)
+            progress.store(user_id, kind, box)
         elif configured is not None and mode != "boss":
             picks = random.choices(pool, weights=[configured[key] for key in pool], k=count)
         else:

@@ -39,13 +39,18 @@ class GachaTests(unittest.TestCase):
         gacha.seed_guide_pools(self.db, catalog)
         gacha.seed_guide_pools(self.db, catalog)
         self.assertEqual(database.gacha.pools_for(self.db, "friend"), original)
-        for kind, count in (("black", 6), ("silver", 6), ("gold", 6), ("wonder", 15), ("rare", 14), ("rare_10", 14)):
+        for kind, count in (("black", 6), ("silver", 6), ("gold", 6), ("wonder", 15), ("rare", 14), ("rare_10", 14),
+                            ("medal", 13), ("tough_medal", 13)):
             state = database.gacha.pools_for(self.db, kind)
             self.assertEqual(state["revision"], 1)
             self.assertFalse(database.gacha.configs(self.db)[kind].enabled)
             entries = state["entries"]
             self.assertEqual(len(entries), count)
             self.assertEqual({row["weight"] for row in entries}, {1})
+            if kind in database.gacha.MEDAL_POOLS:
+                ids = {entry["id"] for entry in entries}
+                self.assertEqual(791 in ids, kind == "tough_medal")
+                self.assertEqual(1385 in ids, kind == "medal")
             if kind == "gold":
                 self.assertIn({"id": 1038, "weight": 1}, entries)
 

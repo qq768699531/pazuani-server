@@ -535,6 +535,36 @@ class SimulationTests(unittest.TestCase):
         self.assertIsNone(result["daruma_type"])
         self.assertEqual(len(self.post("request_stock")["stock_array"]), before + 10)
 
+    def test_medal_pools_start_closed_and_keep_separate_boxes(self):
+        from database import admin_player
+
+        def toggle(kind, enabled):
+            state = admin_player.gacha_config(self.db, kind)
+            admin_player.update_gacha_config(self.db, {"enabled": enabled}, state["revision"], kind)
+
+        for kind, key in (("medal", 73), ("tough_medal", 89)):
+            database.gacha.save_pools(self.db, kind, [{"id": key, "weight": 1}], 0, {key})
+        gacha.initialize(self.db)
+        panel = self.post("request_gacha_param2")
+        self.assertFalse(panel["gachaPossible"])
+        self.assertEqual(panel["box"]["numExec"], 0)
+        for group in (32, 999996):
+            self.post("request_campaign_gacha", gacha_id=group, expected=400)
+        self.post("request_box_gacha_reset", vc="63000", expected=400)
+        toggle("medal", True)
+        with self.assertRaisesRegex(ValueError, "重叠"):
+            toggle("tough_medal", True)
+        self.assertEqual(self.post("request_gacha_param2")["box"]["medalName"], "幻玉")
+        self.assertEqual(self.post("request_campaign_gacha", gacha_id=32)["chara_array"][0]["char_id"], 73)
+        toggle("medal", False)
+        toggle("tough_medal", True)
+        self.assertEqual(self.post("request_gacha_param2")["box"]["medalName"], "強敵幻玉")
+        self.assertEqual(self.post("request_campaign_gacha", gacha_id=32)["chara_array"][0]["char_id"], 89)
+        self.post("request_box_gacha_reset", vc="63000")
+        toggle("tough_medal", False)
+        toggle("medal", True)
+        self.assertEqual(self.post("request_gacha_param2")["box"]["numRemain"], 0)
+
     def test_campaign_tabs_keep_box_and_friend_separate(self):
         self.post("request_campaign_gacha", gacha_id=16, expected=400)
         self.post("request_campaign_gacha", gacha_id=12345, expected=400)

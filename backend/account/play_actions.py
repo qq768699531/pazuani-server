@@ -255,12 +255,13 @@ def handle(db, user, action, data, catalog, *, resources=None):
         if action == "box_gacha_reset":
             if data.get("vc") != "63000":
                 raise ValueError("invalid version")
-            if not tx.draw_config("box").is_open(server_clock.unix_seconds()):
+            kind = gacha.open_box(tx.draw_configs(), server_clock.unix_seconds())
+            if not kind:
                 raise LookupError("outside draw period")
-            pool, _ = gacha.configured_pool(tx, catalog, "box")
+            pool, _ = gacha.configured_pool(tx, catalog, kind)
             if not pool:
                 raise LookupError("empty box pool")
-            tx.store(user, "box", None)
+            tx.store(user, kind, None)
             return {"numRemain_": min(10, len(pool))}
         if action == "unlock_keybattle":
             stage = number(data, "val00")

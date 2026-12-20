@@ -12,7 +12,7 @@ import database.commander
 import database.core
 import numeric_rules
 import server_clock
-from .gacha import DrawConfig
+from .gacha import BOX_KINDS, DrawConfig, read_configs
 from .activities import Activities
 
 from .admin_definitions import _STATEMENTS, _user_id
@@ -208,6 +208,14 @@ def update_gacha_config(path, changes, expected, kind="friend", *, eligible=None
             if any(not isinstance(values[key], str) or not values[key].strip() or len(values[key]) > maximum
                    for key, maximum in (("title", 100), ("description", 1000))):
                 raise ValueError("请检查卡池标题和说明")
+            # v63000 只有一个活动箱入口。测试兼容规则允许错峰配置，避免抽到另一池。
+            if kind in BOX_KINDS and values["enabled"]:
+                for other, config in read_configs(db).items():
+                    if other == kind or other not in BOX_KINDS or not config.enabled:
+                        continue
+                    if ((end is None or config.starts_at is None or config.starts_at < end)
+                            and (config.ends_at is None or start is None or start < config.ends_at)):
+                        raise ValueError("活动箱开放时间与「" + config.title + "」重叠")
             db.execute(_STATEMENTS["update_gacha_config"], (
                 values["title"], values["description"], start, end, int(values["enabled"]), kind))
             return _gacha_config(db, kind, eligible)
