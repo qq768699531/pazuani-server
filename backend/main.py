@@ -77,8 +77,6 @@ def main(runtime=None, port=SERVER_PORT, character_catalog_path=None, recovery_r
     if mysql is None:
         definition_database.initialize(db.definitions)
         database.core.initialize_user_database(db.users)
-    else:
-        logging.info("玩家数据和游戏定义使用 MySQL")
     characters = service.load_character_catalog(db if mysql else db.definitions)
     tutorials = tutorial_catalog.load(db, characters)
     story_characters = service.load_story_character(db)
