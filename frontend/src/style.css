@@ -121,7 +121,7 @@ summary { cursor: pointer; font-weight: 500; overflow-wrap: anywhere; }
 .item-fields label > input:not([type="checkbox"]), .item-fields label > textarea { width: 100%; }
 .character-fields { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: .75rem 1rem; }
 .basic-fields { grid-template-columns: 1fr 2fr 1fr; }
-.basic-fields.new-fields, .parameter-fields { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.parameter-fields { grid-template-columns: repeat(4, minmax(0, 1fr)); }
 .skill-fields { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .character-fields label, .model-editor label { margin: 0; min-width: 0; }
 .character-fields small { display: block; margin-top: .25rem; }
@@ -148,12 +148,12 @@ summary { cursor: pointer; font-weight: 500; overflow-wrap: anywhere; }
 .special-choice:has(:focus-visible) { outline: 3px solid rgba(var(--bs-primary-rgb), .4); outline-offset: 2px; }
 @container (max-width: 34rem) {
   .special-type-grid { grid-template-columns: repeat(auto-fit, minmax(min(100%, 5rem), 1fr)); }
-  .character-fields, .basic-fields.new-fields { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .character-fields { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .skill-fields, .model-editor { grid-template-columns: minmax(0, 1fr); }
   .model-preview img { height: 9rem; }
 }
 @container (max-width: 22rem) {
-  .character-fields, .basic-fields.new-fields { grid-template-columns: minmax(0, 1fr); }
+  .character-fields { grid-template-columns: minmax(0, 1fr); }
 }
 .resource-choices { display: flex; flex-wrap: wrap; gap: .35rem; }
 #status { max-height: 2.5rem; overflow: auto; overflow-wrap: anywhere; }

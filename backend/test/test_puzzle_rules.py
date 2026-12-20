@@ -46,7 +46,7 @@ class PuzzleRulesTests(unittest.TestCase):
             before = character_definitions.load(db)
             stock = character_definitions.stock_character(before, 1)
             missing = admin.skill_library(db)["missing_skills"]
-            self.assertEqual(admin.add_skill_presets(db, missing), before)
+            self.assertEqual(fixtures.add_skill_presets(db, missing), before)
             rows = admin.skill_library(db)["records"]
             skills = {row["param"]["em_cnattypeid"]: row for row in rows if row["kind"] == "skill"}
             self.assertEqual(set(skills), set(range(1, 128)))
@@ -56,7 +56,7 @@ class PuzzleRulesTests(unittest.TestCase):
             self.assertIn("増やす", skills[56]["description"])
             self.assertIn("減らす", skills[57]["description"])
             self.assertIn("千両箱", skills[10]["description"])
-            admin.copy_skill(db, 99999, "skill", skills[127]["id"], skills[127]["revision"])
+            fixtures.copy_skill(db, 99999, "skill", skills[127]["id"], skills[127]["revision"])
             updated, _ = admin.update_characters(db, [dict(
                 id=1, skill_1=skills[1]["id"], skill_2=skills[21]["id"], skill_3=skills[34]["id"],
                 skill_4=99999, special={"em_geo": 20})])

@@ -172,12 +172,8 @@ def save(server, event, expected, stages, actors, dialogue):
         if type(part) is not int or part not in valid or not story_progress._conditions(requires):
             raise ValueError("无效的剧情或前置条件")
         valid.remove(part)
-        if len(set(map(tuple, requires))) != len(requires):
-            raise ValueError("前置条件重复")
-        for parent, kind in requires:
-            if ([parent, kind] not in rows[part]["requires"] and
-                    (parent not in rows or not rows[parent][story_progress.EVENTS[kind]])):
-                raise ValueError("前置剧情或触发类型不存在")
+        if requires != rows[part]["requires"]:
+            raise ValueError("后台不能增删剧情前置条件")
         changes["parts"][str(part)] = dict(name=_string(stage["name"], 100).strip(), requires=requires)
     updated, _ = story_progress.apply_edits(rows, {}, changes)
     _validate_graph(updated)

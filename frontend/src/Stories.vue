@@ -49,13 +49,6 @@ function reset() {
 }
 watch(current, () => { reset(); if (detail.value) detail.value.scrollTop = 0; });
 onDeactivated(reset);
-const choices = computed(() => items.value.flatMap(row => row.stages.map(stage => ({
-  id: stage.part, name: stage.stage, detail: slots[stage.slot], value: stage.part + ":" + Object.keys(slots).indexOf(stage.slot),
-}))));
-function available(stage) {
-  const used = new Set(stage.requires.map(pair => pair.join(":")));
-  return choices.value.filter(c => c.id !== stage.part && !used.has(c.value));
-}
 function receive(data) {
   revision.value = data.revision;
   actors.value = data.actors;
@@ -141,15 +134,12 @@ onMounted(load);
           </tr></tbody>
         </table>
         <template v-else>
-          <p class="small text-secondary">全部条件满足后开放。移除所有条件后，完成教程即可开放。</p>
+          <p class="small text-secondary">全部条件满足后开放。无前置条件时，完成教程即可开放。</p>
           <div v-for="stage in draft.stages" :key="stage.part">
             <h3>{{ stage.name }}</h3>
-            <div v-for="([id, kind], index) in stage.requires" :key="id + '-' + kind" class="d-flex align-items-center gap-3 mb-2">
+            <div v-for="[id, kind] in stage.requires" :key="id + '-' + kind" class="d-flex align-items-center gap-3 mb-2">
               <span>剧情 {{ id }} · {{ kinds[kind] }}</span>
-              <button class="btn btn-outline-danger" @click="stage.requires.splice(index, 1)">移除</button>
             </div>
-            <ResourcePicker kind="story" label="添加前置条件" :choices="available(stage)"
-              @choose="stage.requires.push($event.split(':').map(Number))" />
           </div>
           <p v-if="!draft.stages.length">未配置关卡</p>
         </template>

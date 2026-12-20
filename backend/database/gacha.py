@@ -165,7 +165,7 @@ def save_friend_pools(path, active, pools, expected, eligible):
     return save_pools(path, "friend", active, pools, expected, eligible)
 
 
-def save_pools(path, kind, active, pools, expected, eligible):
+def save_pools(path, kind, active, pools, expected, eligible, *, existing_only=False):
     if kind not in POOL_KINDS:
         raise ValueError("未知卡池类型")
     if (type(expected) is not int or not 0 <= expected < 2**53
@@ -202,6 +202,13 @@ def save_pools(path, kind, active, pools, expected, eligible):
     with _write_transaction(path) as connection:
         if connection.execute(_sql("replace_draw_settings"), (active, kind, expected)).rowcount != 1:
             raise ValueError("卡池已被修改，请重新读取后再编辑")
+        if existing_only:
+            # The editor submits plans in their original order, including when renaming them.
+            def members(plans):
+                return [{entry["id"] for entry in plan["entries"]} for plan in plans]
+
+            if members(pools) != members(_read_pools(connection, kind)["pools"]):
+                raise ValueError("后台不能增删卡池方案或成员")
         connection.execute(_sql("clear_draw_plans"), (kind,))
         connection.executemany(_sql("insert_draw_plan"), [(kind, p["name"]) for p in pools])
         connection.execute(_sql("clear_draw_entries"), (kind,))

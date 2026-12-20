@@ -7,19 +7,22 @@ import Friends from "../src/friends/Friends.vue";
 
 it("guards unsaved edits and uses the saved revision for the next item change", async () => {
   const admin = createAdmin(() => {});
-  admin.request = async () => ({items: []});
+  admin.request = async () => ({items: [{item_id: 0, revision: "v0",
+    values: {use_item_id: 0, name: "Old", txt: "", ctgry_id: 0, icon_id: 0}}]});
   admin.post = vi.fn(async (_, body) => ({...body, revision: "v1"}));
   const view = mount(Items, {global: {provide: {admin}}});
   await flushPromises();
   expect(view.text()).not.toContain("重新读取");
   expect(view.get(".list-panel h2").text()).toBe("道具图鉴");
-  expect(view.get(".atlas-actions").findAll("button").map(b => b.text())).toEqual(["保存", "新增道具", "删除记录"]);
-  await view.get('form input[type="number"]').setValue("0");
-  await view.get('form input:not([type])').setValue("Potion");
+  expect(view.get(".atlas-actions").findAll("button").map(b => b.text())).toEqual(["保存"]);
+  expect(view.find("#item-form").exists()).toBe(false);
+  await view.get(".atlas-list tbody button").trigger("click");
+  expect(view.get("#item-form input").element.disabled).toBe(true);
+  await view.get('#item-form input:not([disabled]):not([type])').setValue("Potion");
   expect(admin.unsavedPrompt.value).toBeTruthy();
   await view.get("#item-form").trigger("submit");
   await flushPromises();
-  expect(admin.post.mock.calls[0][1]).toMatchObject({item_id: 0, expected: null});
+  expect(admin.post.mock.calls[0][1]).toMatchObject({item_id: 0, expected: "v0"});
   expect(admin.unsavedPrompt.value).toBe("");
   await view.get("textarea").setValue("New");
   await view.get("#item-form").trigger("submit");
@@ -47,7 +50,7 @@ it("pages, searches and clears the item list without discarding a draft", async 
   wrapper.unmount();
 });
 
-it("opens the selected player and approves an incoming request", async () => {
+it("opens the selected player and displays incoming requests read-only", async () => {
   const admin = createAdmin(() => {});
   const state = {incoming: ["two"], outgoing: [], friends: [], capacity: 5, revision: "old"};
   admin.request = vi.fn(async path => path.includes("players?")
@@ -59,9 +62,6 @@ it("opens the selected player and approves an incoming request", async () => {
   await flushPromises();
   expect(view.text()).not.toContain("重新读取");
   expect(admin.request).toHaveBeenLastCalledWith("/admin/api/friends?id=a%26b");
-  await view.findAll("button").find(button => button.text() === "同意").trigger("click");
-  await flushPromises();
-  expect(admin.post).toHaveBeenCalledWith("/admin/api/friends",
-    {user_id: "a&b", target: "two", action: "approve", expected: "old"});
-  expect(view.text()).toContain("解除好友");
+  expect(view.text()).toContain("two");
+  expect(view.find("fieldset button").exists()).toBe(false);
 });

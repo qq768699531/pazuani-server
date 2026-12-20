@@ -74,7 +74,7 @@ it("saves changes across tabs and resets the draft after saving", async () => {
   const row = {id: 102, stages: [stage], actors: [], dialogue: [{line: 1, frame: 2, speaker: -1, text: "原文"}]};
   request.mockResolvedValue({revision: 0, actors: {}, items: [row]});
   post.mockResolvedValue({revision: 1, actors: {}, items: [{...row,
-    stages: [{...stage, stage: "新章", requires: []}], dialogue: [{...row.dialogue[0], text: "新台词"}]}]});
+    stages: [{...stage, stage: "新章", requires: [[101, 1]]}], dialogue: [{...row.dialogue[0], text: "新台词"}]}]});
   const page = mountAtlas();
   await flushPromises();
   expect(page.text()).not.toContain("刷新");
@@ -82,11 +82,12 @@ it("saves changes across tabs and resets the draft after saving", async () => {
   await page.findAll(".detail-tabs button")[2].trigger("click");
   await page.get("textarea").setValue("新台词");
   await page.findAll(".detail-tabs button")[3].trigger("click");
-  await page.get("fieldset button").trigger("click");
+  expect(page.find("fieldset button").exists()).toBe(false);
+  expect(page.get("fieldset").text()).toContain("剧情 101");
   await page.get(".atlas-actions .btn-primary").trigger("click");
   await flushPromises();
   expect(post).toHaveBeenCalledWith("/admin/api/stories", {event: 102, expected: 0, actors: {},
-    stages: [{part: 102, name: "新章", requires: []}], dialogue: {"1": "新台词"}});
+    stages: [{part: 102, name: "新章", requires: [[101, 1]]}], dialogue: {"1": "新台词"}});
   expect(page.get(".atlas-actions .btn-primary").element.disabled).toBe(true);
   expect(page.get("h3").text()).toBe("新章");
   expect(page.get(".atlas-list").text()).toContain("新章");

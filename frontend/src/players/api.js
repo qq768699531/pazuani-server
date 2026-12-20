@@ -1,8 +1,6 @@
 export const api = {
   pools: "/admin/api/gacha-pools",
   gachaConfig: "/admin/api/gacha-config",
-  mail: "/admin/api/mail",
-  mailDraft: "/admin/api/mail-draft",
   mailEdit: "/admin/api/mail-edit",
   player: "/admin/api/player",
   playerFormation: "/admin/api/player-formation",

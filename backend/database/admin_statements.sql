@@ -49,21 +49,10 @@ UPDATE character_parameters SET model_id=?, awake_hp_up=?, awake_atk_up=?, awake
 -- name: orphaned_story_model
 SELECT EXISTS(SELECT 1 FROM story_characters WHERE model_id=?)
    AND NOT EXISTS(SELECT 1 FROM characters WHERE id<>? AND model_id=?)
--- name: delete_skill_effect
-DELETE FROM skill_effects WHERE id=?
 -- name: update_skill_effect
 UPDATE skill_effects SET em_cnattypeid=?, em_cnat_pink=?, em_cnat_countup=?, em_cnat_ci=?, em_cnat_red=?, em_cnat_blue=?, em_cnat_green=?, em_cnat_yellow=?, em_cnat_purple=?, em_cnat_leaderat=?, em_cnat_friendat=?, em_cnat_leaderdf=?, em_cnat_dropdaruma=?, em_cnat_dropitem=?, em_cnat_dropbox=?, em_cnat_bossget=?, em_cnat_cf=? WHERE id=?
 -- name: update_special_effect
 UPDATE special_effects SET em_geo=?, em_spattribute=?, em_spaticonid=?, em_spateffectid=? WHERE id=?
--- name: insert_character_copy
-INSERT INTO characters VALUES (?, ?, ?, ?, ?, ?, 1)
--- name: insert_character_parameter_copy
-INSERT INTO character_parameters VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
--- name: character_definition_references
-SELECT EXISTS(SELECT 1 FROM tutorial_selections WHERE character_id = ?)
-    OR EXISTS(SELECT 1 FROM character_parameters WHERE id <> ? AND costume_change_id = ?)
-    OR (EXISTS(SELECT 1 FROM story_characters WHERE model_id = ?)
-        AND NOT EXISTS(SELECT 1 FROM characters WHERE id <> ? AND model_id = ?))
 -- name: any_player_character_history
 SELECT EXISTS(SELECT 1 FROM player_saves)
     OR EXISTS(SELECT 1 FROM character_instances)
@@ -74,12 +63,6 @@ SELECT EXISTS(SELECT 1 FROM player_saves)
     OR EXISTS(SELECT 1 FROM gacha_result_nodes)
     OR EXISTS(SELECT 1 FROM starter_selections)
     OR EXISTS(SELECT 1 FROM tutorial_mission_enemies)
--- name: delete_character_definition
-DELETE FROM characters WHERE id = ?
--- name: delete_character_parameter
-DELETE FROM character_parameters WHERE id = ?
--- name: delete_character_override
-DELETE FROM character_special_overrides WHERE id = ?
 -- name: update_special_override
 INSERT INTO character_special_overrides (id, geo, attribute, icon_id, effect_id) VALUES (?, ?, ?, ?, ?)
 ON CONFLICT(id) DO UPDATE SET geo=excluded.geo, attribute=excluded.attribute,
@@ -99,8 +82,7 @@ SELECT user_id, character_id FROM player_saves WHERE user_id = ?
 -- name: wallet
 SELECT money, anitama FROM player_wallets WHERE user_id = ?
 -- name: update_wallet
-INSERT INTO player_wallets (user_id, money, anitama) VALUES (?, ?, ?)
-ON CONFLICT(user_id) DO UPDATE SET money = excluded.money, anitama = excluded.anitama
+UPDATE player_wallets SET money = ?, anitama = ? WHERE user_id = ?
 -- name: player_items
 SELECT i.item_id, COALESCE(m.name, i.name), i.num FROM player_items i
 LEFT JOIN item_master m ON m.item_id=i.item_id AND m.use_item_id=i.use_item_id
@@ -117,29 +99,11 @@ WHERE m.user_id = ? ORDER BY m.received_at DESC, m.uid DESC LIMIT 100
 UPDATE skills SET name = ?, description = ? WHERE id = ?
 -- name: update_special_text
 UPDATE specials SET name = ?, description = ? WHERE id = ?
--- name: delete_special_effect
-DELETE FROM special_effects WHERE id=?
--- name: skill_references
-SELECT EXISTS(SELECT 1 FROM character_parameters
-WHERE special_id = ? OR skill_1 = ? OR skill_2 = ? OR skill_3 = ? OR skill_4 = ?
-OR awake_skill_change = ?)
--- name: delete_skill
-DELETE FROM skills WHERE id = ?
--- name: delete_special
-DELETE FROM specials WHERE id = ?
--- name: mail_draft
-SELECT subject, body, money, anitama, revision FROM admin_mail_drafts WHERE user_id = ?
--- name: update_mail_draft
-INSERT INTO admin_mail_drafts (user_id, subject, body, money, anitama, revision) VALUES (?, ?, ?, ?, ?, ?)
-ON CONFLICT(user_id) DO UPDATE SET subject=excluded.subject, body=excluded.body,
-money=excluded.money, anitama=excluded.anitama, revision=excluded.revision
 -- name: player_preferences
 SELECT awake_picture, rem_gacha, rem_gacha_10, rem_gacha_boss, rem_battle, rem_friend, rem_help, rem_evo FROM player_preferences WHERE user_id = ?
 -- name: update_preferences
-INSERT INTO player_preferences VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
-ON CONFLICT(user_id) DO UPDATE SET awake_picture=excluded.awake_picture, rem_gacha=excluded.rem_gacha,
-rem_gacha_10=excluded.rem_gacha_10, rem_gacha_boss=excluded.rem_gacha_boss, rem_battle=excluded.rem_battle,
-rem_friend=excluded.rem_friend, rem_help=excluded.rem_help, rem_evo=excluded.rem_evo
+UPDATE player_preferences SET awake_picture=?, rem_gacha=?, rem_gacha_10=?, rem_gacha_boss=?,
+rem_battle=?, rem_friend=?, rem_help=?, rem_evo=? WHERE user_id=?
 -- name: player_restaurant
 SELECT manpuku_rate, last_home_at, last_exit_at, realtime_countdown_end FROM restaurant_state WHERE user_id = ?
 -- name: update_restaurant

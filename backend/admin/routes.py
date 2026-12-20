@@ -5,7 +5,6 @@ import json
 import logging
 import re
 import sqlite3
-from datetime import datetime
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
@@ -19,7 +18,6 @@ from database import admin_inventory as inventory_database
 from database import admin_tutorial as tutorial_database
 import database.gacha
 import gacha
-import mail
 import service
 from server_address import PRIVATE_NETWORKS as _PRIVATE, lan_address
 
@@ -35,7 +33,7 @@ _MAX_BODY = 32768
 _ABILITY_ROUTES = {
     f"/admin/api/{kind}{suffix}": (kind, action)
     for kind in ("skill", "special")
-    for suffix, action in (("s", "record"), ("-effect", "effect"), ("-copy", "copy"), ("-delete", "delete"))
+    for suffix, action in (("s", "record"), ("-effect", "effect"))
 }
 
 
@@ -103,11 +101,6 @@ def _validate_initial_model(self, payload):
             raise ValueError("换装资源不能作为基础模型")
         if models is not None and (not re.fullmatch(r"[0-9]{1,10}", value) or int(value) not in models):
             raise ValueError("武将需要完整立绘和头像")
-
-
-def _validate_base_models(*models):
-    if any(type(model) is int and model >= atlas.COSTUME_OFFSET for model in models):
-        raise ValueError("换装资源不能作为独立武将")
 
 
 class AdminHandler:
@@ -370,15 +363,13 @@ class AdminHandler:
             return
         try:
             if self.path not in {"/admin/api/characters", "/admin/api/player",
-                                 "/admin/api/items", "/admin/api/friends", "/admin/api/stories",
-                                 *_ABILITY_ROUTES, "/admin/api/mail",
-                                 "/admin/api/mail-draft", "/admin/api/player-section",
+                                 "/admin/api/items", "/admin/api/stories",
+                                 *_ABILITY_ROUTES, "/admin/api/player-section",
                                  "/admin/api/mail-edit", "/admin/api/gacha-config", "/admin/api/gacha-pools",
                                  "/admin/api/player-instance",
                                  "/admin/api/player-formation", "/admin/api/player-tutorial",
                                  "/admin/api/character-statistics", "/admin/api/character-initial-values",
-                                 "/admin/api/skill-presets", "/admin/api/skill-type", "/admin/api/skill-level",
-                                 "/admin/api/character-copy", "/admin/api/character-delete", "/admin/api/character-create"}:
+                                 "/admin/api/skill-type"}:
                 raise LookupError("administration route not found")
             limit = 2**21 if self.path in ("/admin/api/gacha-pools", "/admin/api/stories") else _MAX_BODY
             lengths, types = self.headers.get_all("Content-Length", []), self.headers.get_all("Content-Type", [])
@@ -405,8 +396,6 @@ class AdminHandler:
                     result = stories.save(self.server, **payload)
             elif self.path == "/admin/api/items" and set(payload) == {"item_id", "values", "expected"}:
                 result = items.save(self.server.db, **payload)
-            elif self.path == "/admin/api/friends" and set(payload) == {"user_id", "target", "action", "expected"}:
-                result = friends.change(self.server.db, **payload)
             elif self.path == "/admin/api/characters" and set(payload) == {"changes"}:
                 changes = payload["changes"]
                 if not isinstance(changes, list) or len(changes) != 1:
@@ -431,26 +420,6 @@ class AdminHandler:
                         self.server.db, payload["id"], payload["changes"], payload["expected"])
                     atlas.publish(self.server, catalog)
                     result["costume_model_id"] = self.server.character_catalog[payload["id"]].get("costume_model_id")
-            elif self.path == "/admin/api/character-create":
-                with self.server.admin_lock:
-                    _validate_base_models(payload.get("id"), payload.get("model_id"))
-                    catalog = admin_database.create_character(
-                        self.server.db, payload, getattr(self.server.resource_catalog, "complete_models", None))
-                    atlas.publish(self.server, catalog)
-                result = {"id": payload["id"]}
-            elif self.path == "/admin/api/character-copy" and set(payload) == {"id", "source_id", "collection_no", "expected"}:
-                with self.server.admin_lock:
-                    _validate_base_models(payload["id"], payload["source_id"])
-                    catalog = admin_database.copy_character(
-                        self.server.db, payload["id"], payload["source_id"], payload["collection_no"], payload["expected"])
-                    atlas.publish(self.server, catalog)
-                result = {"created": 1}
-            elif self.path == "/admin/api/character-delete" and set(payload) == {"id", "expected"}:
-                with self.server.admin_lock:
-                    catalog = admin_database.delete_character(
-                        self.server.db, payload["id"], payload["expected"])
-                    atlas.publish(self.server, catalog)
-                result = {"deleted": 1}
             elif self.path == "/admin/api/player" and set(payload) == {"user_id", "changes"}:
                 admin_database.update_player(self.server.db, payload["user_id"], payload["changes"])
                 result = {"updated": 1}
@@ -465,7 +434,7 @@ class AdminHandler:
                 with self.server.admin_lock:
                     result = database.gacha.save_pools(
                         self.server.db, kind, payload["active"], payload["pools"], payload["expected"],
-                        set(gacha.eligible_ids(gacha.draw_catalog(self.server), kind)))
+                        set(gacha.eligible_ids(gacha.draw_catalog(self.server), kind)), existing_only=True)
             elif self.path == "/admin/api/gacha-config" and set(payload) - {"kind"} == {"changes", "expected"}:
                 kind = payload.get("kind", "friend")
                 with self.server.admin_lock:
@@ -487,12 +456,6 @@ class AdminHandler:
                     admin_database.update_skill_type(self.server.db, payload["id"], payload["name"],
                                                      payload["description"], payload["expected"])
                 result = {"updated": 1}
-            elif self.path == "/admin/api/skill-level" and set(payload) == {"source_id", "level", "expected"}:
-                with self.server.admin_lock:
-                    catalog, identifier = admin_database.copy_skill(
-                        self.server.db, None, "skill", payload["source_id"], payload["expected"], level=payload["level"])
-                    atlas.publish(self.server, catalog)
-                result = {"id": identifier}
             elif action == "record" and set(payload) == {"id", "kind", "name", "description", "expected"}:
                 with self.server.admin_lock:
                     catalog, revision = admin_database.update_skill_text(
@@ -505,46 +468,6 @@ class AdminHandler:
                     catalog, result = admin_database.update_skill_effect(
                         self.server.db, payload["id"], payload["kind"], payload["changes"], payload["expected"])
                     atlas.publish(self.server, catalog)
-            elif self.path == "/admin/api/skill-presets" and set(payload) == {"expected"}:
-                with self.server.admin_lock:
-                    catalog = admin_database.add_skill_presets(
-                        self.server.db, payload["expected"])
-                    atlas.publish(self.server, catalog)
-                result = {"created": len(payload["expected"])}
-            elif action == "copy" and set(payload) == {"id", "kind", "source_id", "expected"}:
-                with self.server.admin_lock:
-                    catalog = admin_database.copy_skill(
-                        self.server.db, payload["id"], payload["kind"], payload["source_id"], payload["expected"])
-                    atlas.publish(self.server, catalog)
-                result = {"created": 1}
-            elif action == "delete" and set(payload) == {"id", "kind", "expected"}:
-                with self.server.admin_lock:
-                    catalog = admin_database.delete_skill(
-                        self.server.db, payload["id"], payload["kind"], payload["expected"])
-                    atlas.publish(self.server, catalog)
-                result = {"deleted": 1}
-            elif self.path == "/admin/api/mail-draft" and set(payload) == {"user_id", "draft", "expected"}:
-                revision = admin_database.update_mail_draft(self.server.db, payload["user_id"],
-                                                            payload["draft"], payload["expected"])
-                result = {"revision": revision}
-            elif (self.path == "/admin/api/mail"
-                  and set(payload) == {"user_id", "uid", "subject", "body", "received_at", "money", "anitama"}):
-                admin_database._user_id(payload["user_id"])
-                if (not isinstance(payload["uid"], str) or not re.fullmatch(r"[A-Za-z0-9_-]{1,128}", payload["uid"])
-                        or not isinstance(payload["subject"], str) or not 1 <= len(payload["subject"]) <= 100
-                        or not isinstance(payload["body"], str) or len(payload["body"]) > 4000
-                        or not isinstance(payload["received_at"], str)
-                        or not re.fullmatch(r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(?:\.[0-9]{1,6})?Z", payload["received_at"])):
-                    raise ValueError("invalid mail fields")
-                try:
-                    datetime.fromisoformat(payload["received_at"][:-1] + "+00:00")
-                except ValueError:
-                    raise ValueError("invalid mail date") from None
-                if mail.deliver(self.server.db, payload["user_id"], payload["uid"], payload["subject"],
-                                payload["body"], payload["received_at"], False,
-                                money=payload["money"], anitama=payload["anitama"]) is None:
-                    raise LookupError("player not found")
-                result = {"delivered": 1}
             else:
                 raise ValueError("invalid request fields")
             self.respond(200, result)

@@ -15,7 +15,7 @@ import CharacterSources from "./CharacterSources.vue";
 import CharacterSkillPanel from "./CharacterSkillPanel.vue";
 
 const props = defineProps({ id: { type: Number, required: true } });
-const emit = defineEmits(["saved", "deleted"]);
+const emit = defineEmits(["saved"]);
 const admin = inject("admin");
 const data = ref(null);
 const loading = ref(false), loadError = ref(""), retry = ref(0);
@@ -33,8 +33,6 @@ function updateModel(result) {
   data.value.model_id = model;
   data.value.costume_model_id = result.costume_model_id;
 }
-const ready = computed(() => !loading.value && data.value?.id === props.id);
-defineExpose({ready, deleteCharacter});
 const activeTab = ref("basic");
 const tabs = [
   { id: "basic", label: "基础信息" },
@@ -96,19 +94,6 @@ function stage() {
     record.revision = revision;
     emit("saved", id, revision);
   });
-}
-async function deleteCharacter() {
-  if (!ready.value || admin.definitionBusy.value) return;
-  if (admin.queue.pending()) { admin.status.value = "请先保存未完成的修改"; return; }
-  try {
-    admin.definitionBusy.value = true;
-    const source = await admin.request(`${api.characters}/${props.id}`);
-    if (!confirm(`确定删除武将 ${source.id}“${source.name}”？此操作无法撤销。`)) return;
-    await admin.post(api.characterDelete, {id: source.id, expected: source.copy_revision});
-    admin.status.value = "武将定义已删除";
-    emit("deleted", source.id);
-  } catch (error) { admin.status.value = error.message; }
-  finally { admin.definitionBusy.value = false; }
 }
 </script>
 

@@ -4,7 +4,6 @@ import AtlasFilters from "../shared/AtlasFilters.vue";
 import AtlasLayout from "../shared/AtlasLayout.vue";
 import AtlasHeader from "../shared/AtlasHeader.vue";
 import Pagination from "../shared/Pagination.vue";
-import NewCharacter from "./NewCharacter.vue";
 import { api } from "./api.js";
 import { computed, inject, onMounted, ref } from "vue";
 import CharacterEditor from "./CharacterEditor.vue";
@@ -13,7 +12,7 @@ import { querySuffix } from "../shared/atlasOptions.js";
 import { ATTRIBUTES, attributeName } from "./attributes.js";
 
 const props = defineProps({focus: Number});
-const creating = ref(false), pagination = ref(null), editor = ref(null);
+const pagination = ref(null);
 const DEFAULT_PAGE_SIZE = 10;
 const admin = inject("admin"), page = ref(1);
 const options = ref({});
@@ -88,20 +87,11 @@ function retryList() {
   return admin.navigate(() => loadList(target));
 }
 function openCharacter(characterId) {
-  return admin.navigate(() => { creating.value = false; id.value = characterId; });
-}
-async function created(identifier) {
-  creating.value = false;
-  id.value = identifier;
-  await loadList({focus: identifier, page: 1, options: {}}).catch(error => { admin.status.value = error.message; });
+  return admin.navigate(() => { id.value = characterId; });
 }
 onMounted(() => { loadList({focus: props.focus}).catch(error => { admin.status.value = error.message; }); });
 function saved() {
   void loadList().catch(error => { admin.status.value = error.message; });
-}
-function deleted(characterId) {
-  if (id.value === characterId) id.value = null;
-  void loadList().catch(error => { admin.status.value = `武将已删除，但刷新列表失败：${error.message}`; });
 }
 </script>
 
@@ -112,15 +102,7 @@ function deleted(characterId) {
         <template #filters>
           <AtlasFilters :fields="fields" :options="options" :busy="busy" placeholder="名称、武将 ID 或图鉴号 No.5382" @apply="applyOptions" />
         </template>
-        <template v-if="creating">
-          <button class="btn btn-sm btn-primary" type="submit" form="new-character" :disabled="busy || !editor?.ready">创建武将</button>
-          <button class="btn btn-sm btn-outline-secondary" :disabled="busy" @click="admin.navigate(() => creating = false)">取消</button>
-        </template>
-        <template v-else>
-          <button class="btn btn-sm btn-primary" :disabled="busy || !admin.canSave.value" @click="admin.queue.tick()">保存</button>
-          <button class="btn btn-sm btn-outline-primary" :disabled="busy" @click="admin.navigate(() => creating = true)">新增武将</button>
-          <button class="btn btn-sm btn-outline-danger" :disabled="busy || !editor?.ready" @click="editor.deleteCharacter()">删除武将</button>
-        </template>
+        <button class="btn btn-sm btn-primary" :disabled="busy || !admin.canSave.value" @click="admin.queue.tick()">保存</button>
       </AtlasHeader>
       <div v-if="listLoading" class="visually-hidden" role="status" aria-live="polite">
         正在加载武将列表…
@@ -151,8 +133,7 @@ function deleted(characterId) {
       <Pagination v-if="list.total" ref="pagination" prefix="character" label="武将" :page="page"
         :pages="totalPages" :busy="listLoading" :load="number => loadList({page: number})" />
     </template>
-    <NewCharacter v-if="creating" ref="editor" @created="created" />
-    <CharacterEditor v-else-if="id !== null" ref="editor" :id="id" @saved="saved" @deleted="deleted" />
+    <CharacterEditor v-if="id !== null" :id="id" @saved="saved" />
     <section v-else aria-label="武将详情"><p class="text-body-secondary text-center py-5">请选择左侧武将</p></section>
   </AtlasLayout>
 </template>

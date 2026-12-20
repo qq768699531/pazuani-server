@@ -61,8 +61,8 @@ def _sections(db, user_id):
     sections = {
         "home": None if home is None else {
             "values": {"display_name": home[0], **home[1]}, "revision": revision(home)},
-        "preferences": {
-            "values": {key: bool(value) for key, value in zip(_PREFERENCES, preferences or (0,) * 8)},
+        "preferences": None if preferences is None else {
+            "values": {key: bool(value) for key, value in zip(_PREFERENCES, preferences)},
             "revision": revision(preferences)},
         "progress": None if experience is None or resources is None else {
             "values": {"experience": str(experience), "stamina": resources[0], "bp": resources[2]},
@@ -110,7 +110,7 @@ def update_section(path, user_id, section, changes, expected):
         elif section == "preferences":
             for key in _PREFERENCES:
                 _flag(values[key], key)
-            db.execute(_STATEMENTS["update_preferences"], (user_id, *(int(values[key]) for key in _PREFERENCES)))
+            db.execute(_STATEMENTS["update_preferences"], (*(int(values[key]) for key in _PREFERENCES), user_id))
         elif section == "restaurant":
             rate = values["manpuku_rate"]
             if type(rate) not in (int, float) or not math.isfinite(rate) or not 0 <= rate <= 1:

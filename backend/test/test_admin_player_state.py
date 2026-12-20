@@ -40,6 +40,7 @@ class PlayerStateTests(unittest.TestCase):
         self.catalog = character_definitions.load(self.path)
 
     def test_existing_home_preferences_and_restaurant_roundtrip_and_conflicts(self):
+        preferences.set_picture(self.path, "one", 0)
         home_state.save_settings(self.path, "one", "Original",
                                  dict(numeric_rules.load_home_menu()["initial_settings"]))
         with database.restaurant.restaurant_transaction(self.path, write=True) as transaction:
@@ -58,7 +59,9 @@ class PlayerStateTests(unittest.TestCase):
         after = state.player_state(self.path, "one")
         self.assertEqual(after["home"]["values"]["display_name"], "Edited")
         self.assertEqual(preferences.get(self.path, "one")["rem_gacha"], 1)
-        self.assertFalse(state.player_state(self.path, "two")["preferences"]["values"]["rem_gacha"])
+        self.assertIsNone(state.player_state(self.path, "two")["preferences"])
+        with self.assertRaises(LookupError):
+            state.update_section(self.path, "two", "preferences", {"rem_gacha": True}, "missing")
         self.assertIsNone(state.player_state(self.path, "two")["home"])
         with self.assertRaises(LookupError):
             state.update_section(self.path, "two", "home", {"display_name": "new"}, "missing")

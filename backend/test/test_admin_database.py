@@ -615,7 +615,7 @@ class AdminDatabaseTests(unittest.TestCase):
         library = admin_database.skill_library(self.path)
         effect = next(item for item in library["effects"] if item["kind"] == "skill" and item["references"])
         source = next(item for item in library["records"] if item["id"] in effect["references"])
-        admin_database.copy_skill(self.path, 99998, "skill", source["id"], source["revision"])
+        fixtures.copy_skill(self.path, 99998, "skill", source["id"], source["revision"])
         before = definition_database.read(self.path)[0]
         self.assertNotEqual(next(r["effect_id"] for r in before[2] if r["id"] == 99998), effect["id"])
         catalog, result = admin_database.update_skill_effect(
@@ -647,50 +647,6 @@ class AdminDatabaseTests(unittest.TestCase):
         self.assertEqual(updated["values"]["em_spattribute"], "-2147483648")
         self.assertEqual(next(row for row in admin_database.skill_library(self.path)["effects"]
                               if row["id"] == special["id"])["revision"], updated["revision"])
-
-    def test_character_copy_preserves_template_and_checks_conflicts(self):
-        source = admin_database.character_detail(self.path, 1)
-        with self.assertRaisesRegex(ValueError, "changed"):
-            admin_database.copy_character(self.path, 99998, 1, 99998, "stale")
-        with self.assertRaisesRegex(ValueError, "duplicate collection number"):
-            admin_database.copy_character(self.path, 99998, 1, source["collection_no"], source["copy_revision"])
-        before = character_definitions.load(self.path)
-        catalog = admin_database.copy_character(self.path, 99998, 1, 99998, source["copy_revision"])
-        self.assertEqual(catalog[1], before[1])
-        self.assertEqual(catalog[99998]["model_id"], before[1]["model_id"])
-        self.assertEqual(catalog[99998]["param"]["em_id"], 99998)
-        self.assertEqual(catalog[99998]["collection_no"], 99998)
-        self.assertEqual(character_definitions.load(self.path)[99998], catalog[99998])
-        self.assertEqual(admin_database.character_detail(self.path, 99998)["grace_max"], source["grace_max"])
-        with self.assertRaisesRegex(ValueError, "identifier already exists"):
-            admin_database.copy_character(self.path, 99998, 1, 99997, source["copy_revision"])
-
-    def test_character_delete_rejects_references_and_player_history(self):
-        gacha.initialize(self.path)
-        source = admin_database.character_detail(self.path, 1)
-        admin_database.copy_character(self.path, 99998, 1, 99998, source["copy_revision"])
-        copied = admin_database.character_detail(self.path, 99998)
-        with self.assertRaisesRegex(ValueError, "changed"):
-            admin_database.delete_character(self.path, 99998, "stale")
-        tutorials = definition_database.read_tutorials(self.path)
-        definition_database.save_tutorials(self.path, tutorials + [
-            {"selection": 99998, "character_id": 99998, "stories": []}])
-        with self.assertRaisesRegex(ValueError, "referenced"):
-            admin_database.delete_character(self.path, 99998, copied["copy_revision"])
-        definition_database.save_tutorials(self.path, tutorials)
-        rules = character_synthesis.load_rules(self.path)
-        rules["awakening_materials"].append({"chara_id": 99998, "rarity": 1})
-        definition_database.save_rules(self.path, "character_synthesis_rules", rules)
-        with self.assertRaisesRegex(ValueError, "awakening"):
-            admin_database.delete_character(self.path, 99998, copied["copy_revision"])
-        rules["awakening_materials"].pop()
-        definition_database.save_rules(self.path, "character_synthesis_rules", rules)
-        database.player.create_save(self.path, "player", 1)
-        with self.assertRaisesRegex(ValueError, "player data"):
-            admin_database.delete_character(self.path, 99998, copied["copy_revision"])
-        database.player.delete_save(self.path, "player")
-        admin_database.delete_character(self.path, 99998, copied["copy_revision"])
-        self.assertNotIn(99998, character_definitions.load(self.path))
 
     def test_fixed_star_choices_round_trip_without_changing_the_star_table(self):
         def stored():
@@ -740,16 +696,16 @@ class AdminDatabaseTests(unittest.TestCase):
                          if row["kind"] == "special" and row["id"] == skill["id"])
         self.assertEqual(unchanged, skill)
 
-    def test_skill_copy_and_delete_protect_references_and_versions(self):
+    def test_skill_fixture_preserves_parameters_and_checks_versions(self):
         gacha.initialize(self.path)
         library = admin_database.skill_library(self.path)["records"]
         source = next(row for row in library if row["kind"] == "skill"
                       and row["param"]["em_cnattypeid"] in (56, 57))
         with self.assertRaisesRegex(ValueError, "changed"):
-            admin_database.copy_skill(self.path, 99998, "skill", source["id"], "stale")
-        admin_database.copy_skill(self.path, 99998, "skill", source["id"], source["revision"])
+            fixtures.copy_skill(self.path, 99998, "skill", source["id"], "stale")
+        fixtures.copy_skill(self.path, 99998, "skill", source["id"], source["revision"])
         special = next(row for row in library if row["kind"] == "special" and 1 <= row["param"]["em_geo"] <= 20)
-        admin_database.copy_skill(self.path, 99997, "special", special["id"], special["revision"])
+        fixtures.copy_skill(self.path, 99997, "special", special["id"], special["revision"])
         import sqlite3
         from contextlib import closing
         with closing(sqlite3.connect(self.path.definitions)) as db, db:
@@ -758,30 +714,9 @@ class AdminDatabaseTests(unittest.TestCase):
         library = admin_database.skill_library(self.path)["records"]
         unverified = next(row for row in library if row["kind"] == "special" and row["param"]["em_geo"] == 100)
         with self.assertRaisesRegex(ValueError, "unverified"):
-            admin_database.copy_skill(self.path, 99996, "special", unverified["id"], unverified["revision"])
+            fixtures.copy_skill(self.path, 99996, "special", unverified["id"], unverified["revision"])
         copied = next(row for row in admin_database.skill_library(self.path)["records"] if row["id"] == 99998)
         self.assertEqual(copied["param"], source["param"])
-        with self.assertRaisesRegex(ValueError, "changed"):
-            admin_database.delete_skill(self.path, 99998, "skill", "stale")
-        detail = admin_database.character_detail(self.path, 1)
-        linked_id = detail["skill_ids"]["em_cnat"]
-        linked = next(row for row in library if row["id"] == linked_id)
-        with self.assertRaisesRegex(ValueError, "referenced"):
-            admin_database.delete_skill(self.path, linked_id, linked["kind"], linked["revision"])
-        database.player.create_save(self.path, "player", 1)
-        catalog = character_definitions.load(self.path)
-        character_inventory.initialize_starter_inventory(
-            self.path, "player", character_definitions.stock_character(catalog, 1))
-        with self.assertRaisesRegex(ValueError, "player data"):
-            admin_database.delete_skill(self.path, 99998, "skill", copied["revision"])
-        database.player.delete_save(self.path, "player")
-        admin_database.delete_skill(self.path, 99998, "skill", copied["revision"])
-        self.assertNotIn(99998, {e["id"] for e in definition_database.read(self.path)[0][3]})
-        special_copy = next(row for row in admin_database.skill_library(self.path)["records"] if row["id"] == 99997)
-        self.assertEqual(next(s["effect_id"] for s in definition_database.read(self.path)[0][2] if s["id"] == 99997), 99997)
-        admin_database.delete_skill(self.path, 99997, "special", special_copy["revision"])
-        self.assertNotIn(99997, {e["id"] for e in definition_database.read(self.path)[0][3]})
-        self.assertFalse(any(row["id"] == 99998 for row in admin_database.skill_library(self.path)["records"]))
 
     def test_skill_text_updates_copy_revision(self):
         source = next(row for row in admin_database.skill_library(self.path)["records"]
@@ -790,8 +725,8 @@ class AdminDatabaseTests(unittest.TestCase):
             self.path, source["id"], source["kind"], "New name", source["description"],
             {"name": source["name"], "description": source["description"]})
         with self.assertRaisesRegex(ValueError, "changed"):
-            admin_database.copy_skill(self.path, 99998, "skill", source["id"], source["revision"])
-        admin_database.copy_skill(self.path, 99998, "skill", source["id"], revision)
+            fixtures.copy_skill(self.path, 99998, "skill", source["id"], source["revision"])
+        fixtures.copy_skill(self.path, 99998, "skill", source["id"], revision)
 
     def test_all_special_types_and_four_slots_survive_reinitialization(self):
         before = character_definitions.load(self.path)

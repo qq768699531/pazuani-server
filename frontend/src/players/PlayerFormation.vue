@@ -2,9 +2,8 @@
 import { api } from "./api.js";
 import ResourcePicker from "../shared/ResourcePicker.vue";
 import { computed, inject, onMounted, ref } from "vue";
-import { unsigned } from "../context.js";
 const props = defineProps({userId: String});
-const admin = inject("admin"), data = ref(null), values = ref(null), error = ref(""), tableId = ref("");
+const admin = inject("admin"), data = ref(null), values = ref(null), error = ref("");
 const clone = value => JSON.parse(JSON.stringify(value));
 let base, revision;
 async function load() {
@@ -32,13 +31,6 @@ function stage() {
     return (await admin.post(api.playerFormation, {user_id: props.userId, changes, expected})).revision;
   }, (saved, token) => { base = saved; revision = token; });
 }
-function addTable() {
-  try {
-    const id = unsigned(tableId.value, "编队编号");
-    if (values.value.tables.some(table => table.tblId === id)) throw new Error("编队编号已存在");
-    values.value.tables.push({tblId: id, slotList: Array(5).fill(null)}); stage();
-  } catch (failure) { admin.status.value = failure.message; }
-}
 </script>
 <template>
   <section><h3>五槽编队</h3>
@@ -54,8 +46,6 @@ function addTable() {
             @choose="setSlot(table, index, $event)" />
         </div>
       </fieldset>
-      <label>新编队编号 <input v-model="tableId" type="number" min="0" max="2147483647"></label>
-      <button class="btn btn-outline-primary btn-sm" type="button" @click="addTable">添加编队</button>
     </div>
   </section>
 </template>

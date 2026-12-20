@@ -700,13 +700,8 @@ SELECT item_id, use_item_id, name, txt, ctgry_id, icon_id FROM item_master ORDER
 -- name: get_item_master
 SELECT item_id, use_item_id, name, txt, ctgry_id, icon_id FROM item_master WHERE item_id = ?
 
--- name: save_item_master
-INSERT INTO item_master (item_id, use_item_id, name, txt, ctgry_id, icon_id) VALUES (?, ?, ?, ?, ?, ?)
-ON CONFLICT(item_id) DO UPDATE SET use_item_id=excluded.use_item_id,
-    name=excluded.name, txt=excluded.txt, ctgry_id=excluded.ctgry_id, icon_id=excluded.icon_id
-
--- name: delete_item_master
-DELETE FROM item_master WHERE item_id = ?
+-- name: update_item_master
+UPDATE item_master SET use_item_id=?, name=?, txt=?, ctgry_id=?, icon_id=? WHERE item_id=?
 
 -- name: items_01
 SELECT i.item_id, i.num, i.use_item_id, COALESCE(m.name, i.name), COALESCE(m.txt, i.txt),

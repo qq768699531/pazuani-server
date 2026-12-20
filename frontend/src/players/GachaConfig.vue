@@ -62,7 +62,7 @@ onUnmounted(() => clearInterval(timer));
   <fieldset>
     <legend>抽卡设置 <span v-if="config" class="badge" :class="status === '开放中' ? 'text-bg-success' : 'text-bg-secondary'">{{ status }}</span></legend>
     <small class="text-secondary">{{ zone }} · 留空不限时 · 自动保存</small>
-    <p v-if="config?.empty" class="small mb-1">请先添加武将、选用方案并保存，再启用卡池。</p>
+    <p v-if="config?.empty" class="small mb-1">请先选用已有成员的方案并保存，再启用卡池。</p>
     <p v-else-if="expired" class="small mb-1">更新或清空结束时间并保存后，可重新启用。</p>
     <p v-if="error" role="alert">{{ error }}</p>
     <EditableFields v-if="config" :queue-key="key" :record="config" :fields="fields"

@@ -25,9 +25,8 @@ it("links every reviewed family, poster and spelling variant to its evidence", (
   for (const label of labels) expect(skillSource(label)?.url, label).toMatch(/^https:\/\//);
 });
 
-it("adds only the missing skill types after confirmation", async () => {
+it("does not offer creation for missing skill types", async () => {
   const writes = [];
-  vi.stubGlobal("confirm", vi.fn(() => true));
   vi.stubGlobal("fetch", vi.fn(async (url, options) => {
     if (options) writes.push([url, JSON.parse(options.body)]);
     return {ok: true, json: async () => ({records: [], effects: [], missing_skills: writes.length ? [] : [0, 126],
@@ -35,10 +34,8 @@ it("adds only the missing skill types after confirmation", async () => {
   }));
   const wrapper = mount(Skills, {global: {provide: {admin: createAdmin()}}});
   await flushPromises();
-  await wrapper.findAll("button").find(b => b.text().includes("补齐")).trigger("click");
-  await flushPromises();
-  expect(writes).toEqual([["/admin/api/skill-presets", {expected: [0, 126]}]]);
-  expect(wrapper.text()).not.toContain("补齐 2 种");
+  expect(wrapper.text()).not.toMatch(/补齐|删除|新增等级/);
+  expect(writes).toEqual([]);
   wrapper.unmount();
 });
 
@@ -112,10 +109,7 @@ for (const kind of ["skill", "special"]) {
     expect(wrapper.findAll("tbody tr")).toHaveLength(1);
     expect(name().element.value).toBe("Edited");
     expect(kind === "special" ? wrapper.get(".effect-fields input").element.value : wrapper.get(".effect-fields .resource-trigger").attributes("data-value")).toBe("2");
-    vi.stubGlobal("confirm", vi.fn(() => true));
-    await wrapper.get(".btn-outline-danger").trigger("click");
-    await flushPromises();
-    expect(admin.post).toHaveBeenLastCalledWith(`/admin/api/${kind}-delete`, {kind, id: 1, expected: "updated"});
+    expect(wrapper.text()).not.toMatch(/新增等级|删除|补齐/);
     wrapper.unmount();
   });
 }
@@ -167,18 +161,6 @@ it("groups concrete skills by type, includes unused types and only edits type me
     id: 0, kind: "skillType", name: "Attack", description: "Rule 0", expected: {name: "強化", description: "Rule 0"},
   });
   expect(wrapper.text()).toContain("暂无关联技能");
-  wrapper.unmount();
-});
-
-it("creates a separate level from the selected version", async () => {
-  const {wrapper, admin} = atlas();
-  vi.stubGlobal("prompt", () => "3");
-  await flushPromises();
-  admin.post.mockResolvedValueOnce({id: 21});
-  await wrapper.findAll("button").find(button => button.text() === "新增等级").trigger("click");
-  await flushPromises();
-  expect(admin.post).toHaveBeenCalledWith("/admin/api/skill-level", {source_id: 1, level: 3, expected: "r0"});
-  expect(wrapper.get(".record-text input").element.value).toBe("Name 21");
   wrapper.unmount();
 });
 

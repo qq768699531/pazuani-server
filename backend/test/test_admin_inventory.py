@@ -114,6 +114,7 @@ class ExistingPlayerDomainTests(unittest.TestCase):
         self.assertEqual(sorted(result), ["conflict", "saved"])
 
     def test_formation_roundtrip_five_slots_ownership_and_failed_batch_rollback(self):
+        character_inventory.save_formation(self.path, "one", 0, [{"tblId": 2, "slotList": [None] * 5}])
         previous = admin.formation(self.path, "one")
         slots = [None, None, None, None, {"id": 2, "sn": 0}]
         result = admin.update_formation(self.path, "one", {

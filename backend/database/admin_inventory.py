@@ -146,6 +146,11 @@ def update_formation(path, user_id, changes, expected):
                    or len(table["slotList"]) != 5 for table in tables):
                 raise ValueError("each formation must have exactly five slots")
             transaction = database.character.CharacterInventoryTransaction(db)
+            existing = {table["tblId"] for table in current["values"]["tables"]}
+            selected_id = changes.get("equip_tbl_id", current["values"]["equip_tbl_id"])
+            if (type(selected_id) is not int or selected_id not in existing
+                    or any(type(table.get("tblId")) is not int or table["tblId"] not in existing for table in tables)):
+                raise ValueError("only existing formations can be edited")
             character_inventory.save_formation_in_transaction(
                 transaction, user_id, changes.get("equip_tbl_id"), tables)
             result = _formation(db, user_id)

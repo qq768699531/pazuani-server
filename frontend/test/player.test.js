@@ -6,11 +6,10 @@ import { createAdmin } from "../src/context.js";
 
 afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals(); });
 
-it("persists player wallet, item, and draft changes without touching other records", async () => {
+it("persists player wallet and item changes without touching other records", async () => {
   vi.useFakeTimers();
   const player = {user_id: "one", character_id: 1, wallet: {money: 2, anitama: 1},
-    items: [{id: 7, name: "Item", quantity: 3}], mail: [], draws: [], draft: null};
-  let revision = 0;
+    items: [{id: 7, name: "Item", quantity: 3}], mail: [], draws: []};
   const writes = [];
   vi.stubGlobal("fetch", vi.fn(async (path, options) => {
     if (!options) return {ok: true, json: async () => path.includes("player-state")
@@ -21,8 +20,7 @@ it("persists player wallet, item, and draft changes without touching other recor
       player.wallet = {money: body.changes.wallet.money, anitama: body.changes.wallet.anitama};
     }
     if (body.changes?.items) player.items[0].quantity = body.changes.items[0].quantity;
-    if (body.draft) player.draft = {...body.draft, revision: ++revision};
-    return {ok: true, json: async () => ({revision})};
+    return {ok: true, json: async () => ({})};
   }));
   const admin = createAdmin();
   const global = {provide: {admin}, stubs: {PlayerInstances: true, PlayerFormation: true, PlayerTutorial: true}};
@@ -42,17 +40,14 @@ it("persists player wallet, item, and draft changes without touching other recor
   await vi.advanceTimersByTimeAsync(5000);
   await flushPromises();
   expect(tabs[5].classes()).toContain("active");
-  await inputs[3].setValue("Draft");
-  await vi.advanceTimersByTimeAsync(5000);
-  expect(writes).toHaveLength(3);
+  expect(wrapper.text()).not.toMatch(/发送邮件|确认投递/);
+  expect(writes).toHaveLength(2);
   expect(player.wallet).toEqual({money: 12, anitama: 1});
   expect(player.items[0].quantity).toBe(8);
-  expect(player.draft.subject).toBe("Draft");
   wrapper.unmount();
   const reopened = mount(PlayerEditor, {props: {id: "one"}, global});
   await flushPromises();
   expect(reopened.findAll("input")[0].element.value).toBe("12");
-  expect(reopened.findAll("input")[3].element.value).toBe("Draft");
   reopened.unmount();
 });
 

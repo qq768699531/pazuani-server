@@ -56,7 +56,6 @@ const pages = computed(() => Math.max(1, Math.ceil(matches.value.length / pageSi
 const rows = computed(() => matches.value.slice((page.value - 1) * pageSize.value, page.value * pageSize.value));
 const effect = computed(() => bySkill.value.get(selected.value?.id));
 const source = computed(() => concrete && selected.value?.name && skillSource(selected.value.name));
-const missing = computed(() => data.value.missing_skills || []);
 
 function network(row) {
   if (props.effectsOnly) return row.id + 1;
@@ -149,38 +148,6 @@ function effectSaved(item, result) {
     for (const [key, value] of Object.entries(result.values)) row.param[key] = Number(value);
   }
 }
-async function addLevel() {
-  if (busy.value || admin.definitionBusy.value) return;
-  const source = selected.value;
-  const level = prompt("输入新等级。新技能沿用当前说明与参数，请按该等级单独校准。");
-  if (level === null) return;
-  if (!/^[1-9][0-9]*$/.test(level) || Number(level) >= 2 ** 31) {
-    admin.status.value = "请输入有效的正整数等级";
-    return;
-  }
-  busy.value = admin.definitionBusy.value = true;
-  try {
-    const result = await admin.post(api.level, {source_id: source.id, level: Number(level), expected: source.revision});
-    await load(result.id);
-    admin.status.value = "新等级已创建，请核对本级说明和参数";
-  } catch (failure) { admin.status.value = failure.message; }
-  finally { busy.value = admin.definitionBusy.value = false; }
-}
-async function changeLibrary(record) {
-  if (busy.value || admin.definitionBusy.value) return;
-  if (admin.queue.pending()) { admin.status.value = "请先保存未完成的修改"; return; }
-  const prompt = record ? `确定删除${label} #${record.id}「${record.name}」及其独立参数？` :
-    `补齐 ${missing.value.length} 种测试兼容技能？将保留已有配招。`;
-  if (!confirm(prompt)) return;
-  busy.value = admin.definitionBusy.value = true;
-  try {
-    if (record) await admin.post(api.remove, {id: record.id, kind: props.kind, expected: record.revision});
-    else await admin.post(api.presets, {expected: missing.value});
-    await load();
-    admin.status.value = record ? label + "已删除" : "技能已补齐";
-  } catch (failure) { admin.status.value = failure.message; }
-  finally { busy.value = admin.definitionBusy.value = false; }
-}
 // The two cached views keep separate filters but must pick up each other's saves.
 let inactive = false;
 onMounted(() => load(props.focus));
@@ -201,12 +168,6 @@ onActivated(() => {
             :placeholder="concrete ? 'ID、技能名称或说明' : 'ID、名称、说明或枚举名'" />
         </template>
         <button class="btn btn-sm btn-primary" :disabled="busy || !admin.canSave.value" @click="admin.queue.tick()">保存</button>
-        <button v-if="concrete" class="btn btn-sm btn-outline-primary"
-          :disabled="busy || !!error || !selected || !typeName(selected)" @click="admin.navigate(addLevel)">新增等级</button>
-        <button v-if="!effectsOnly" class="btn btn-sm btn-outline-danger" :disabled="busy || !!error || !selected"
-          @click="changeLibrary(selected)">删除{{ label }}</button>
-        <button v-if="concrete && missing.length" class="btn btn-sm btn-outline-primary"
-          :disabled="busy" @click="changeLibrary(null)">补齐 {{ missing.length }} 种缺失技能</button>
       </AtlasHeader>
       <div v-if="error" class="alert alert-danger" role="alert">{{ error }}
         <button class="btn btn-sm btn-outline-danger" @click="load(focus)">重试</button>

@@ -97,15 +97,15 @@ class AdminHttpTests(unittest.TestCase):
         self.assertEqual(update(101, [[102, 1]], 0), 400)
         self.assertEqual(update(102, [[102, 1]], 0), 400)
         self.assertEqual(update(102, [[101, 2]], 0), 400)
-        self.assertEqual(update(102, [], 0), 200)
+        self.assertEqual(update(102, [], 0), 400)
+        self.assertEqual(update(102, [[101, 1]], 0), 200)
         self.assertEqual(update(102, [[101, 1]], 0), 400)
         rows = story_progress.parts(self.server.db, "player-1")
-        self.assertEqual(rows[102]["requires"], [])
+        self.assertEqual(rows[102]["requires"], [[101, 1]])
         self.assertEqual(rows[102]["stage_info"]["stage_name"], "新章")
         self.assertEqual(rows[102]["area_param"]["area_name"], "新章")
         self.assertEqual(story_progress.SEQUENCE[102]["requires"], [[101, 1]])
-        self.assertEqual(update(101, [[102, 1]], 1), 200)
-        self.assertEqual(update(102, [[101, 1]], 2), 400)
+        self.assertEqual(update(101, [[102, 1]], 1), 400)
 
     def test_story_editor_cannot_rename_actors(self):
         import story_progress
@@ -272,16 +272,6 @@ class AdminHttpTests(unittest.TestCase):
 
         origin = "http://192.168.1.2:53184"
         self.assertEqual(self.request("POST", "/admin/api/bundle-editor", b"{}", origin=origin)[0], 404)
-        def create(model_id, expected):
-            item = dict(id=99990, name="新增", model_id=model_id, star_id=2, collection_no=99990, attribute=2)
-            status, raw, _ = self.request("POST", "/admin/api/character-create", json.dumps(item).encode(), origin=origin)
-            self.assertEqual(status, expected, raw)
-
-        create(2, 400)
-        create(1, 200)
-        create(1, 400)
-        focused = json.loads(self.request("GET", "/admin/api/characters?focus=99990")[1])
-        self.assertIn(99990, [c["id"] for c in focused["characters"]])
         self.assertEqual(get("kind=models&filter=generated")["items"], [linked])
 
     def test_item_master_override_and_fallback(self):
@@ -294,7 +284,12 @@ class AdminHttpTests(unittest.TestCase):
 
         values = dict(use_item_id=0, name="Potion", txt="Heal", ctgry_id=1, icon_id=45)
         self.assertEqual(save(dict(values, icon_id=True)), 400)
-        self.assertEqual(save(values), 200)
+        self.assertEqual(save(values), 404)
+        with database.core.connect(db) as connection, connection:
+            connection.execute("INSERT INTO item_master (item_id,use_item_id,name,txt,ctgry_id,icon_id) "
+                               "VALUES (7,0,'Old','',1,45)")
+        original, = json.loads(self.request("GET", path)[1])["items"]
+        self.assertEqual(save(values, original["revision"]), 200)
         self.assertEqual(save(values), 400)
         row, = json.loads(self.request("GET", path)[1])["items"]
         self.assertEqual(row["values"], values)
@@ -305,11 +300,11 @@ class AdminHttpTests(unittest.TestCase):
         self.assertEqual(database.player.item_parameters(db, "player-1", 7), (0, "Item", "", 0, 0))
         self.assertEqual(save(None, row["revision"]), 400)
         row, = json.loads(self.request("GET", path)[1])["items"]
-        self.assertEqual(save(None, row["revision"]), 200)
+        self.assertEqual(save(None, row["revision"]), 400)
+        self.assertEqual(json.loads(self.request("GET", path)[1])["items"], [row])
         self.assertEqual(database.player.items(db, "player-1"), [(7, 3, 0, "Item", "", 0, 0)])
-        self.assertIsNone(database.player.item_parameters(db, "player-2", 7)[0])
 
-    def test_friend_admin_lifecycle(self):
+    def test_friend_admin_is_read_only(self):
         path = "/admin/api/friends"
         one, two = "player-1", "player-2"
 
@@ -324,25 +319,9 @@ class AdminHttpTests(unittest.TestCase):
             return self.request("POST", path, body, origin="http://192.168.1.2:53184")[0]
 
         before = read(two)
-        self.assertEqual(change(one, one, "request"), 400)
-        self.assertEqual(change(one, "missing", "request"), 404)
-        self.assertEqual(change(one, two, "approve"), 400)
-        self.assertEqual(change(one, two, "request"), 200)
-        self.assertEqual(read(two)["incoming"], [one])
-        self.assertEqual(read(one)["outgoing"], [two])
-        self.assertEqual(change(two, one, "approve", before["revision"]), 400)
-        self.assertEqual(change(two, one, "reject"), 200)
-        self.assertEqual(change(one, two, "request"), 200)
-        self.assertEqual(change(one, two, "cancel"), 200)
-        self.assertEqual(read(two)["incoming"], [])
-        self.assertEqual(change(one, two, "request"), 200)
-        with mock.patch("friends.limits", return_value=(1, 10, 0)):
-            self.assertEqual(change(two, one, "approve"), 400)
-        self.assertEqual(change(two, one, "approve"), 200)
-        self.assertEqual(read(one)["friends"][0]["user_id"], two)
-        self.assertEqual(read(two)["friends"][0]["user_id"], one)
-        self.assertEqual(read(one)["outgoing"], [])
-        self.assertEqual(change(one, two, "remove"), 200)
+        for action in ("request", "approve", "reject", "cancel", "remove"):
+            self.assertEqual(change(one, two, action), 404)
+        self.assertEqual(read(two), before)
         self.assertEqual(read(two)["friends"], [])
 
 
@@ -354,8 +333,19 @@ class AdminHttpTests(unittest.TestCase):
         body = json.dumps({"expected": current["revision"], "active": "Demo", "pools": [
             {"name": "Demo", "entries": [{"id": key, "weight": 10}]}]}).encode()
         self.assertEqual(self.request("POST", path, body)[0], 403)
-        for status in (200, 400):
-            self.assertEqual(self.request("POST", path, body, origin="http://192.168.1.2:53184")[0], status)
+        def save(payload):
+            return self.request("POST", path, json.dumps(payload).encode(), origin="http://192.168.1.2:53184")[0]
+
+        payload = json.loads(body)
+        self.assertEqual(save(payload), 400)
+        seeded = database.gacha.save_friend_pools(self.server.db, None,
+            [{"name": "Old", "entries": [{"id": key, "weight": 1}]}], current["revision"], {key})
+        payload["expected"] = seeded["revision"]
+        self.assertEqual(save(dict(payload, active=None, pools=[])), 400)
+        self.assertEqual(save(dict(payload, pools=[{"name": "Demo", "entries": []}])), 400)
+        self.assertEqual(save(payload), 200)
+        self.assertEqual(save(payload), 400)
+        self.assertEqual(json.loads(self.request("GET", path)[1])["pools"], payload["pools"])
         self.assertEqual(json.loads(self.request("GET", path)[1])["active"], "Demo")
 
     def test_typed_pool_management(self):
@@ -368,6 +358,9 @@ class AdminHttpTests(unittest.TestCase):
             current = json.loads(self.request("GET", url)[1])
             entry = {"id": current["characters"][0]["id"], "weight": 1}
             payload = dict(kind=kind, expected=0, active="A", pools=[dict(name="A", entries=[entry])])
+            self.assertEqual(self.request("POST", path, json.dumps(payload).encode(), origin=origin)[0], 400)
+            seeded = database.gacha.save_pools(self.server.db, kind, None, payload["pools"], 0, {entry["id"]})
+            payload["expected"] = seeded["revision"]
             for status in (200, 400):
                 self.assertEqual(self.request("POST", path, json.dumps(payload).encode(), origin=origin)[0], status)
             self.assertEqual(json.loads(self.request("GET", url)[1])["active"], "A")
@@ -511,23 +504,15 @@ class AdminHttpTests(unittest.TestCase):
         self.assertEqual(after["records"], before["records"])
         self.assertEqual(after["effects"], before["effects"])
         request = dict(source_id=source["id"], level=2, expected=source["revision"])
-        self.assertEqual(post("skill-level", {**request, "level": 0})[0], 400)
-        code, raw, _ = post("skill-level", request)
-        self.assertEqual(code, 200)
-        new_id = json.loads(raw)["id"]
-        self.assertEqual(post("skill-level", request)[0], 400)
-        rows = library()
-        new = next(row for row in rows["records"] if row["id"] == new_id)
-        self.assertEqual(new["name"], source["name"] + "LV2")
-        self.assertEqual(post("skills", dict(id=source["id"], kind="skill", name=new["name"],
-                         description=source["description"], expected={k: source[k] for k in ("name", "description")}))[0], 400)
-        self.assertEqual(new["param"]["em_cnattypeid"], index + 1)
-        effect = next(row for row in rows["effects"] if new_id in row["references"])
-        self.assertEqual(post("skill-effect", dict(id=effect["id"], kind="skill",
-                         changes={"em_cnat_blue": "0.7"}, expected=effect["revision"]))[0], 200)
-        final = {row["id"]: row for row in library()["records"]}
-        self.assertEqual(final[source["id"]], source)
-        self.assertEqual(final[new_id]["param"]["em_cnat_blue"], 0.7)
+        self.assertEqual(post("skill-level", request)[0], 404)
+        self.assertEqual(library(), after)
+
+    def test_content_creation_and_deletion_routes_are_absent(self):
+        for route in ("character-create", "character-copy", "character-delete", "skill-level", "skill-presets",
+                      "skill-copy", "skill-delete", "special-copy", "special-delete", "mail-draft", "mail"):
+            with self.subTest(route=route):
+                self.assertEqual(self.request("POST", "/admin/api/" + route, b"{}",
+                                              origin="http://192.168.1.2:53184")[0], 404)
 
     def test_skill_effect_write_refreshes_catalog_and_rejects_stale_revision(self):
         library = json.loads(self.request("GET", "/admin/api/skills")[1])
@@ -542,57 +527,6 @@ class AdminHttpTests(unittest.TestCase):
         self.assertEqual(json.loads(raw)["values"]["em_cnat_red"], "0.375")
         self.assertEqual(self.server.character_catalog, character_definitions.load(self.server.db))
         self.assertEqual(self.request("POST", "/admin/api/skill-effect", body, origin=origin)[0], 400)
-
-    def test_skill_presets_are_additive_and_reject_stale_requests(self):
-        before = json.loads(self.request("GET", "/admin/api/skills")[1])
-        self.assertEqual(len(before["missing_skills"]), 125)
-        body = json.dumps({"expected": before["missing_skills"]}).encode()
-        def create():
-            return self.request("POST", "/admin/api/skill-presets", body, origin="http://192.168.1.2:53184")[0]
-        self.assertEqual(create(), 200)
-        self.assertEqual(create(), 400)
-        after = json.loads(self.request("GET", "/admin/api/skills")[1])
-        self.assertEqual(after["missing_skills"], [])
-        skills = [r for r in after["records"] if r["kind"] == "skill"]
-        self.assertEqual({r["param"]["em_cnattypeid"] for r in skills}, set(range(1, 128)))
-        self.assertEqual(self.server.character_catalog, character_definitions.load(self.server.db))
-
-    def test_skill_copy_and_delete_refresh_catalog(self):
-        origin = "http://192.168.1.2:53184"
-        def post(path, payload):
-            return self.request("POST", path, json.dumps(payload).encode(), origin=origin)[0]
-        library = json.loads(self.request("GET", "/admin/api/skills")[1])["records"]
-        source = next(row for row in library if row["kind"] == "skill"
-                      and row["param"]["em_cnattypeid"] in (56, 57))
-        payload = {"id": 99998, "kind": "skill", "source_id": source["id"], "expected": source["revision"]}
-        self.assertEqual(post("/admin/api/skill-copy", payload), 200)
-        copied = next(row for row in json.loads(self.request("GET", "/admin/api/skills")[1])["records"]
-                      if row["id"] == 99998)
-        self.assertEqual(post("/admin/api/skill-delete", {
-            "id": 99998, "kind": "skill", "expected": copied["revision"]}), 400)
-        database.player.delete_save(self.server.db, "player-1")
-        database.player.delete_save(self.server.db, "player-2")
-        self.assertEqual(post("/admin/api/skill-delete", {
-            "id": 99998, "kind": "skill", "expected": copied["revision"]}), 200)
-
-    def test_character_copy_requires_version_and_refreshes_catalog(self):
-        detail = json.loads(self.request("GET", "/admin/api/characters/1")[1])
-        payload = {"id": 99998, "source_id": 1, "collection_no": 99998,
-                   "expected": detail["copy_revision"]}
-        body = json.dumps(payload).encode()
-        origin = "http://192.168.1.2:53184"
-        self.assertEqual(self.request("POST", "/admin/api/character-copy", body, origin=origin)[0], 200)
-        self.assertEqual(self.server.character_catalog[99998]["param"]["em_id"], 99998)
-        self.assertEqual(self.request("POST", "/admin/api/character-copy", body, origin=origin)[0], 400)
-
-    def test_character_delete_rejects_player_data(self):
-        detail = json.loads(self.request("GET", "/admin/api/characters/1")[1])
-        payload = {"id": 1, "expected": detail["copy_revision"]}
-        code, raw, _ = self.request("POST", "/admin/api/character-delete", json.dumps(payload).encode(),
-                                    origin="http://192.168.1.2:53184")
-        self.assertEqual(code, 400)
-        self.assertIn("player data", json.loads(raw)["error"])
-        self.assertIn(1, self.server.character_catalog)
 
     def test_batch_writes_are_unavailable_and_missing_preview(self):
         self.assertEqual(self.request("POST", "/admin/api/player-instances", b'{}',
@@ -650,7 +584,7 @@ class AdminHttpTests(unittest.TestCase):
             code, raw, _ = self.request("GET", "/admin/api/characters/1/portrait")
         self.assertEqual((code, raw), (200, b"PNG"))
 
-    def test_revision_required_and_mail_drafts_survive_reopen(self):
+    def test_character_revision_required(self):
         origin = "http://192.168.1.2:53184"
         def post(path, payload):
             return self.request("POST", path, json.dumps(payload).encode(), origin=origin)
@@ -659,14 +593,6 @@ class AdminHttpTests(unittest.TestCase):
         change = {"id": 1, "name": "first", "expected": detail["revision"]}
         self.assertEqual(post("/admin/api/characters", {"changes": [change]})[0], 200)
         self.assertEqual(post("/admin/api/characters", {"changes": [dict(change, name="stale")]})[0], 400)
-        draft = {"subject": "Draft", "body": "Body", "money": 3, "anitama": 2}
-        code, raw, _ = post("/admin/api/mail-draft", {"user_id": "player-1", "draft": draft, "expected": None})
-        self.assertEqual(code, 200)
-        revision = json.loads(raw)["revision"]
-        self.assertEqual(post("/admin/api/mail-draft", {"user_id": "player-1", "draft": draft, "expected": None})[0], 400)
-        definition_database.initialize(self.server.db)
-        stored = json.loads(self.request("GET", "/admin/api/player?id=player-1")[1])["draft"]
-        self.assertEqual(stored, dict(draft, revision=revision))
 
     def test_collection_fields_roundtrip_and_reject_stale_writes(self):
         origin = "http://192.168.1.2:53184"
@@ -685,6 +611,7 @@ class AdminHttpTests(unittest.TestCase):
         def post(path, payload):
             return self.request("POST", path, json.dumps(payload).encode(),
                                 origin="http://192.168.1.2:53184")[0]
+        preferences.set_picture(self.server.db, "player-1", 0)
         current = json.loads(self.request("GET", "/admin/api/player-state?id=player-1")[1])
         self.assertEqual(post("/admin/api/player-section", {
             "user_id": "player-1", "section": "preferences", "changes": {"rem_battle": True},
@@ -734,8 +661,8 @@ class AdminHttpTests(unittest.TestCase):
         form = json.loads(self.request("GET", "/admin/api/player-formation?id=player-1")[1])
         self.assertEqual(post("/admin/api/player-formation", {"user_id": "player-1",
             "changes": {"tables": [{"tblId": 3, "slotList": [{"id": 1, "sn": 0}] + [None] * 4}],
-                        "equip_tbl_id": 3}, "expected": form["revision"]})[0], 200)
-        self.assertEqual(character_inventory.equip_data(self.server.db, "player-1")["equipData"]["equip_tbl_id"], 3)
+                        "equip_tbl_id": 3}, "expected": form["revision"]})[0], 400)
+        self.assertEqual(json.loads(self.request("GET", "/admin/api/player-formation?id=player-1")[1]), form)
         tutorial = json.loads(self.request("GET", "/admin/api/player-tutorial?id=player-1")[1])
         self.assertEqual(post("/admin/api/player-tutorial", {"user_id": "player-1", "changes": {"progress": 9},
             "expected": tutorial["revision"], "confirmed_complete": False})[0], 400)
@@ -770,7 +697,11 @@ class AdminHttpTests(unittest.TestCase):
         self.assertEqual(code, 200)
         self.assertEqual(json.loads(raw)["total"], 2)
         self.assertEqual(post("/admin/api/player", {"user_id": "player-1", "changes": {
-            "wallet": {"money": 100, "anitama": 20, "expected": None}, "items": [{"id": 7, "quantity": 9, "expected": 3}]}}), 200)
+            "wallet": {"money": 100, "anitama": 20, "expected": None}}}), 404)
+        with database.core.connect(self.server.db) as connection, connection:
+            connection.execute("INSERT INTO player_wallets VALUES ('player-1', 0, 0)")
+        self.assertEqual(post("/admin/api/player", {"user_id": "player-1", "changes": {
+            "wallet": {"money": 100, "anitama": 20, "expected": {"money": 0, "anitama": 0}}, "items": [{"id": 7, "quantity": 9, "expected": 3}]}}), 200)
         self.assertEqual(post("/admin/api/player", {"user_id": "player-1", "changes": {
             "wallet": {"money": 200, "anitama": 30, "expected": {"money": 100, "anitama": 20}},
             "items": [{"id": 999, "quantity": 1, "expected": 0}]}}), 404)
@@ -785,8 +716,9 @@ class AdminHttpTests(unittest.TestCase):
         self.assertIsNone(other["wallet"])
         message = {"user_id": "player-1", "uid": "message_1", "subject": "Hello", "body": "Body",
                    "received_at": "2026-01-02T03:04:05.000Z", "money": 5, "anitama": 1}
-        self.assertEqual(post("/admin/api/mail", message), 200)
-        self.assertEqual(post("/admin/api/mail", message), 200)
+        self.assertEqual(post("/admin/api/mail", message), 404)
+        mail.deliver(self.server.db, "player-1", "message_1", "Hello", "Body", message["received_at"], False,
+                     money=5, anitama=1)
         player = json.loads(self.request("GET", "/admin/api/player?id=player-1")[1])
         self.assertEqual(len(player["mail"]), 1)
         self.assertFalse(player["mail"][0]["claimed"])

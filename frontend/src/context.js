@@ -13,7 +13,7 @@ export const unsigned = (value, label) => integer(value, 0, 2147483647, label);
 export const signed = (value, label) => integer(value, -2147483648, 2147483647, label);
 
 export function createAdmin(schedule) {
-  const status = ref(""), mailSending = ref(false), pendingMail = ref(null), definitionBusy = ref(false);
+  const status = ref(""), definitionBusy = ref(false);
   const unsavedPrompt = ref("");
   let nextNavigation = null;
   const canSave = ref(false);
@@ -30,7 +30,6 @@ export function createAdmin(schedule) {
     }
   }, schedule);
   function navigate(action) {
-    if (mailSending.value) { status.value = "邮件投递中，请等待结果后切换"; return; }
     if (definitionBusy.value) { status.value = "定义操作进行中，请等待结果后切换"; return; }
     if (unsavedPrompt.value && !confirm(unsavedPrompt.value)) return;
     if (queue.pending()) {
@@ -41,10 +40,10 @@ export function createAdmin(schedule) {
     Promise.resolve().then(action).catch(error => { status.value = error.message; });
   }
   function beforeUnload(event) {
-    if (unsavedPrompt.value || queue.pending() || mailSending.value || pendingMail.value || definitionBusy.value) {
+    if (unsavedPrompt.value || queue.pending() || definitionBusy.value) {
       event.preventDefault();
       event.returnValue = "";
     }
   }
-  return {queue, canSave, status, unsavedPrompt, navigate, mailSending, pendingMail, definitionBusy, beforeUnload, request, post};
+  return {queue, canSave, status, unsavedPrompt, navigate, definitionBusy, beforeUnload, request, post};
 }
