@@ -83,13 +83,39 @@ class MoffaniTests(unittest.TestCase):
         for no, model in ((989, 1104), (1279, 1315), (1345, 1323), (1348, 1327)):
             self.assertEqual(books[no]["model_id"], model)
             self.assertEqual(books[no]["star_level"], 6)
-        self.assertGreater(len(moffani.shiny_pairs()), 1400)
+        self.assertGreaterEqual(len(moffani.shiny_pairs()), 1652)
+        for base, shiny in ((517, 585), (1439, 1454), (2997, 3006), (7911, 7916),
+                            (7910, 7917), (7232, 7238), (7542, 7548), (200009, 200014)):
+            self.assertEqual(moffani.shiny_pairs()[shiny][0], base)
+        self.assertEqual(models[200010]["name"], "赤鬼＋")
+        self.assertEqual(models[100132]["name"], "徳川家康・極")
+        self.assertEqual(models[5039]["name"], "さのまる")
+        self.assertEqual(models[100035]["param"]["em_attribute"], 0)
+        self.assertEqual(models[100039]["param"]["em_attribute"], 4)
+        self.assertEqual(models[1743]["name"], "Character 1743")
+        for model, ref in moffani.SAME_FORMS.items():
+            self.assertEqual(models[model]["name"], models[ref]["name"])
+            self.assertNotIn(model, moffani.shiny_pairs())
         for shiny, (base, _) in moffani.shiny_pairs().items():
             a, b = models[base], models[shiny]
             self.assertEqual(b["name"], a["name"] + "＋", shiny)
             self.assertEqual(b["star_level"], a["star_level"], shiny)
             self.assertEqual(b["param"]["em_attribute"], a["param"]["em_attribute"], shiny)
             self.assertNotEqual(b["collection_no"], a["collection_no"])
+        self.assertEqual(restore_moffani.restore(self.path), [])
+
+    def test_previous_ordinary_mislabels_and_duplicate_shiny_choice(self):
+        with closing(sqlite3.connect(self.path)) as db, db:
+            for model, name in ((7232, "新・犬川荘助＋"), (8378, "指定金時＋")):
+                db.execute("UPDATE characters SET name=? WHERE model_id=?", (name, model))
+                db.execute("UPDATE character_parameters SET em_name=? WHERE model_id=?", (name, model))
+        restore_moffani.restore(self.path, commit=True)
+        models = {item["model_id"]: item for item in character_definitions.load(self.path).values()}
+        self.assertEqual(models[7232]["name"], "新・犬川荘助")
+        self.assertEqual(models[7238]["name"], "新・犬川荘助＋")
+        self.assertEqual(models[7865]["name"], "指定金時")
+        for shiny in (7874, 8378, 8498):
+            self.assertEqual(models[shiny]["name"], "指定金時＋")
         self.assertEqual(restore_moffani.restore(self.path), [])
 
     def test_reject_inconsistent_model_and_seed(self):

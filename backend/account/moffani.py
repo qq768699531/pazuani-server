@@ -3,6 +3,8 @@ import csv
 from functools import cache
 from pathlib import Path
 
+from character_sources import research_data
+
 SOURCE = Path(__file__).with_suffix(".csv")
 
 
@@ -43,7 +45,28 @@ OTHER_BASES = {
 }
 
 
+# Same form in the original client, independently matched to a reviewed portrait.
+SAME_FORMS = {
+    7232: 7542, 7233: 7543, 7234: 7544, 7235: 7545, 7236: 7546, 7237: 7547,
+    7894: 8079, 8583: 8877, 8584: 8878, 8720: 8961, 8721: 8962, 8722: 8963,
+    9001: 9192, 9158: 9553, 9159: 9554, 9160: 9555, 9161: 9556, 100132: 100138,
+}
+# Copies of a shiny portrait do not establish an additional ordinary form.
+SHINY_COPIES = {8378: 7874, 8379: 7875, 8498: 7874, 8499: 7875}
+MISLABELED = {7232, 7234, 7235, 7237}
+
+
+def portrait_labels():
+    # Reverse only visually checked references. No rarity or gameplay stats inferred.
+    for mirror in (10029, 10030, 10065, 10101, 10102, 10103, 10104, 10105):
+        row = research_data.portrait_matches[str(mirror)]
+        yield row["source"], mirror, row["name"], row["attribute"], row.get("provisional", False)
+    for model, attr in ((100035, "炎"), (100036, "氷"), (100037, "嵐"), (100039, "魔")):
+        yield model, 100038, research_data.famitsu["100038"]["name"], attr, False
+
+
 def base_fields(model):
+    model = SAME_FORMS.get(model, model)
     if model in OTHER_BASES:
         return OTHER_BASES[model]
     row = records()[model]
@@ -58,20 +81,36 @@ def shiny_pairs():
         for row in csv.DictReader(stream):
             base, shiny = int(row["base"]), int(row["shiny"])
             if (base == shiny or min(base, shiny) <= 0 or {base, shiny} & used
-                    or shiny in records() or base not in OTHER_BASES and not reviewed(records()[base])):
+                    or shiny in records() or shiny in SAME_FORMS or shiny in OTHER_BASES
+                    or base not in OTHER_BASES and not reviewed(records()[SAME_FORMS.get(base, base)])):
                 raise ValueError(f"invalid shiny pair {base}, {shiny}")
             pairs[shiny] = base, row
             used.update((base, shiny))
+    for copy, source in SHINY_COPIES.items():
+        if copy in used or copy in records() or source not in pairs:
+            raise ValueError(f"invalid shiny copy {copy}")
+        base, _ = pairs[source]
+        pairs[copy] = base, dict(previous="", basis="copy", mirror=source)
     return pairs
 
 
 def shiny_evidence():
+    for model, mirror in SAME_FORMS.items():
+        name, star, attr = base_fields(model)
+        card = dict(name=name, stars=star or 1, attribute="炎氷嵐聖魔"[attr], mirror=mirror)
+        yield "同形态立绘", None, model, card, [f"moffani.csv#ImageID={mirror}"]
+    for model, mirror, name, attr, provisional in portrait_labels():
+        section = "famitsu" if mirror == 100038 else "portrait_matches"
+        card = dict(name=name, attribute=attr, mirror=mirror, provisional=provisional)
+        yield ("立绘暂称" if provisional else "同形态立绘"), None, model, card, [
+            f"character_sources.json#/{section}/{mirror}"]
     for model, (base, row) in shiny_pairs().items():
         name, star, attr = base_fields(base)
         card = dict(name=name + "＋", attribute="炎氷嵐聖魔"[attr], pair=dict(row, source=base, name=name))
         if star or base in records():
             card["stars"] = star or 1
-        yield "闪光配对", None, model, card, [f"shiny.csv#shiny={model}"]
+        source = row.get("mirror", model)
+        yield "闪光配对", None, model, card, [f"shiny.csv#shiny={source}"]
 
 
 def evidence():

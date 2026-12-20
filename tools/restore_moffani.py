@@ -25,7 +25,9 @@ def restore(path, *, commit=False):
         with closing(sqlite3.connect(definitions.DEFAULT_PATH.as_uri() + "?mode=ro", uri=True)) as seed:
             defaults = dict(seed.execute("SELECT id,name FROM characters"))
         pairs = moffani.shiny_pairs()
-        relevant = pairs.keys() | moffani.OTHER_BASES.keys()
+        labels = {m: (title, "炎氷嵐聖魔".index(attr))
+                  for m, _, title, attr, _ in moffani.portrait_labels()}
+        relevant = pairs.keys() | moffani.OTHER_BASES.keys() | moffani.SAME_FORMS.keys() | labels.keys()
         current, desired = {}, {}
         for key, model, number, name, star, attr, portrait, book, label, tier in db.execute("""
                 SELECT c.id,c.model_id,c.collection_no,c.name,c.star_id,p.em_attribute,
@@ -40,8 +42,15 @@ def restore(path, *, commit=False):
             current[model] = key, name, star, attr
             if model in pairs:
                 continue
+            if model in labels:
+                if re.fullmatch(r"Character [0-9]+", name):
+                    title, attribute = labels[model]
+                    desired[model] = title, star, attribute
+                continue
             title, stars, attribute = moffani.base_fields(model)
             known = {defaults.get(key), title}
+            if model in moffani.MISLABELED:
+                known.add(title + "＋")
             if row:
                 known.update((row["previous_name"], row["Japanese"]))
             if name not in known and not re.fullmatch(r"Character [0-9]+", name):
@@ -60,6 +69,10 @@ def restore(path, *, commit=False):
             if name not in known and not re.fullmatch(r"Character [0-9]+", name) and title == canonical:
                 title = name.rstrip("＋+")
                 desired[base] = title, stars, attribute
+
+        # Finish the whole group after processing spelling choices on duplicate portraits.
+        for model, (base, _) in pairs.items():
+            title, stars, attribute = desired[base]
             desired[model] = title + "＋", stars, attribute
         changes = [(*values, current[model][0]) for model, values in desired.items()
                    if current[model][1:] != values]
