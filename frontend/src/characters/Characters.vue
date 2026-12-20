@@ -1,5 +1,6 @@
 <script setup>
 import AtlasOptions from "../shared/AtlasOptions.vue";
+import AtlasFilters from "../shared/AtlasFilters.vue";
 import AtlasLayout from "../shared/AtlasLayout.vue";
 import AtlasHeader from "../shared/AtlasHeader.vue";
 import Pagination from "../shared/Pagination.vue";
@@ -108,6 +109,9 @@ function deleted(characterId) {
   <AtlasLayout :page-size="pageSize" @resize-page="resizePage" label="武将图鉴" list-class="character-list-panel" :page="page" :selection="id" :busy="listLoading">
     <template #list>
       <AtlasHeader title="武将图鉴" heading-id="character-list-title" unit="武将" :total="list.total">
+        <template #filters>
+          <AtlasFilters :fields="fields" :options="options" :busy="busy" placeholder="名称、武将 ID 或图鉴号 No.5382" @apply="applyOptions" />
+        </template>
         <template v-if="creating">
           <button class="btn btn-sm btn-primary" type="submit" form="new-character" :disabled="busy || !editor?.ready">创建武将</button>
           <button class="btn btn-sm btn-outline-secondary" :disabled="busy" @click="admin.navigate(() => creating = false)">取消</button>
@@ -128,7 +132,7 @@ function deleted(characterId) {
 
       <div class="atlas-list">
         <table class="table table-hover align-middle mb-0" aria-label="武将列表">
-          <AtlasOptions :fields="fields" :options="options" :busy="busy" placeholder="名称、武将 ID 或图鉴号 No.5382" @apply="applyOptions" />
+          <AtlasOptions :fields="fields" :options="options" :busy="busy" @apply="applyOptions" />
           <tbody>
             <CharacterCard v-for="character in list.characters" :key="character.id"
               :character="character" :attribute-label="attributeName(character.attribute)"

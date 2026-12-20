@@ -25,7 +25,7 @@ it("opens portrait-only models without requesting an avatar or granting a charac
   admin.post = vi.fn();
   const wrapper = mount(Atlas, {global: {provide: {admin}}});
   await flushPromises();
-  await applyFilters(wrapper, {filter: "pending"}, "状态");
+  await applyFilters(wrapper, {filter: "pending"});
   await flushPromises();
   expect(admin.request.mock.calls.at(-1)[0]).toContain("filter=pending");
   expect(wrapper.text()).toContain("仅立绘");
@@ -57,7 +57,7 @@ it("labels only the avatars made from the same model's portrait and preserves fo
   expect(detail.get('img[alt="头像"]').attributes("src")).toMatch(/100137\/avatar$/);
   expect(detail.text()).not.toContain("补制");
   admin.request.mockResolvedValueOnce({total: 1, page_size: 12, page: 1, items: [items[1]]});
-  await applyFilters(wrapper, {filter: "generated"}, "状态");
+  await applyFilters(wrapper, {filter: "generated"});
   await flushPromises();
   expect(admin.request.mock.calls.at(-1)[0]).toContain("filter=generated&page=1");
   expect(wrapper.findAll(".atlas-entry")).toHaveLength(1);

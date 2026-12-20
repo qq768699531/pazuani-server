@@ -1,5 +1,6 @@
 <script setup>
 import AtlasOptions from "./AtlasOptions.vue";
+import AtlasFilters from "./AtlasFilters.vue";
 import { computed, inject, onMounted, ref, watch } from "vue";
 import { arrange } from "./atlasOptions.js";
 import AtlasLayout from "./AtlasLayout.vue";
@@ -57,11 +58,14 @@ onMounted(() => {
   <AtlasLayout :label="title" :busy="busy" :selection="selection" :page="page" :page-size="size" @resize-page="resizePage">
     <template #list>
       <AtlasHeader :title="title" :unit="unit" :total="total">
+        <template #filters>
+          <AtlasFilters :fields="fields" :options="options" :busy="busy" :placeholder="placeholder" @apply="apply" />
+        </template>
         <template v-if="$slots.actions" #default><slot name="actions" /></template>
       </AtlasHeader>
       <div class="atlas-list" :class="prefix + '-list'">
         <table class="table table-hover align-middle mb-0" :class="{'player-table': fields.user_id}" :aria-label="unit + '列表'">
-          <AtlasOptions :fields="fields" :options="options" :busy="busy" :placeholder="placeholder" @apply="apply" />
+          <AtlasOptions :fields="fields" :options="options" :busy="busy" @apply="apply" />
           <tbody>
             <tr v-for="row in rows" :key="row.id" class="atlas-entry" :class="{'table-primary': selection === row.id}"
               @click="!busy && emit('select', row.id)">

@@ -1,5 +1,6 @@
 <script setup>
 import AtlasOptions from "../shared/AtlasOptions.vue";
+import AtlasFilters from "../shared/AtlasFilters.vue";
 import { arrange } from "../shared/atlasOptions.js";
 import AtlasLayout from "../shared/AtlasLayout.vue";
 import AtlasHeader from "../shared/AtlasHeader.vue";
@@ -196,6 +197,10 @@ onActivated(() => {
     :page-size="pageSize" @resize-page="resizePage" :label="label + '图鉴'" :page="page" :busy="busy" :selection="selected?.id">
     <template #list>
       <AtlasHeader :title="label + '图鉴'" :unit="label" :total="matches.length">
+        <template #filters>
+          <AtlasFilters :fields="fields" :options="options" :busy="busy" @apply="applyOptions"
+            :placeholder="concrete ? 'ID、技能名称或说明' : 'ID、名称、说明或枚举名'" />
+        </template>
         <button class="btn btn-sm btn-primary" :disabled="busy || !admin.canSave.value" @click="admin.queue.tick()">保存</button>
         <button v-if="concrete" class="btn btn-sm btn-outline-primary"
           :disabled="busy || !!error || !selected || !typeName(selected)" @click="admin.navigate(addLevel)">新增等级</button>
@@ -209,8 +214,7 @@ onActivated(() => {
       </div>
       <div v-else class="atlas-list">
         <table class="table table-hover align-middle mb-0" :aria-label="label + '列表'">
-          <AtlasOptions :fields="fields" :options="options" :busy="busy" @apply="applyOptions"
-            :placeholder="concrete ? 'ID、技能名称或说明' : 'ID、名称、说明或枚举名'" />
+          <AtlasOptions :fields="fields" :options="options" :busy="busy" @apply="applyOptions" />
           <tbody><tr v-for="row in rows" :key="row.id" :class="{'table-primary': row.id === selected?.id}"
             @click="admin.navigate(() => selected = row)">
             <td class="text-secondary small">{{ row.id }}</td>

@@ -15,7 +15,7 @@ it("combines zero-valued filters and numeric sorting across local pages, clearin
   const wrapper = mount(TextAtlas, {props: {entries, fields: {id: {label: "ID"}, name: {label: "名称"}, group: {label: "分类", choices: ["甲", "乙"]}}},
     global: {provide: {admin: createAdmin()}}});
   expect(wrapper.find('[role="search"]').exists()).toBe(false);
-  await applyFilters(wrapper, {search: "item", group: "0"}, "分类");
+  await applyFilters(wrapper, {search: "item", group: "0"});
   expect(wrapper.find("thead select").exists()).toBe(false);
   const dialog = await filterDialog(wrapper);
   expect(dialog.get("input").element.value).toBe("item");
@@ -42,7 +42,12 @@ it("sends combined character options on subsequent pages", async () => {
   await flushPromises();
   await sort(wrapper, "图鉴号");
   await sort(wrapper, "图鉴号");
-  const invalid = await filterDialog(wrapper, "武将 ID");
+  expect(wrapper.findAll('header [aria-haspopup="dialog"]')).toHaveLength(1);
+  expect(wrapper.find('thead [aria-haspopup="dialog"]').exists()).toBe(false);
+  const trigger = wrapper.get('header [aria-label="筛选"]');
+  expect(trigger.find("svg").exists()).toBe(true);
+  expect(trigger.text()).toBe("");
+  const invalid = await filterDialog(wrapper);
   await invalid.get('[name="id_min"]').setValue("20");
   await invalid.get('[name="id_max"]').setValue("10");
   await invalid.get("form").trigger("submit");
@@ -50,7 +55,8 @@ it("sends combined character options on subsequent pages", async () => {
   expect(admin.request).toHaveBeenCalledTimes(3);
   await invalid.get(".btn-close").trigger("click");
   const ranges = {id_min: "0", id_max: "100", collection_no_min: "38", collection_no_max: "50"};
-  await applyFilters(wrapper, {...ranges, attribute: "0", star_level: "5"}, "图鉴号");
+  await applyFilters(wrapper, {...ranges, attribute: "0", star_level: "5"});
+  expect(trigger.text()).toBe("");
   expect(wrapper.findAll(".has-filter")).toHaveLength(4);
   await wrapper.findAll("button").find(button => button.text() === "下一页").trigger("click");
   await flushPromises();
@@ -65,12 +71,12 @@ it("keeps numeric filters accessible in an empty table and cycles back to defaul
   const fields = {id: {label: "ID"}, name: {label: "名称"}, icon: {label: "图标", number: true}};
   const entries = [{id: 2, name: "B", icon: 0}, {id: 1, name: "A", icon: 1}];
   const wrapper = mount(TextAtlas, {props: {entries, fields}, global: {provide: {admin: createAdmin()}}});
-  await applyFilters(wrapper, {icon_max: "0"}, "图标");
+  await applyFilters(wrapper, {icon_max: "0"});
   expect(wrapper.findAll("tbody tr")).toHaveLength(1);
   expect(wrapper.get("tbody button").text()).toBe("B");
-  await applyFilters(wrapper, {icon_min: "8", icon_max: ""}, "图标");
+  await applyFilters(wrapper, {icon_min: "8", icon_max: ""});
   expect(wrapper.findAll("tbody tr")).toHaveLength(0);
-  await applyFilters(wrapper, {icon_min: ""}, "图标");
+  await applyFilters(wrapper, {icon_min: ""});
   expect(wrapper.findAll("tbody tr")).toHaveLength(2);
   await sort(wrapper, "ID");
   expect(wrapper.get("tbody button").text()).toBe("A");

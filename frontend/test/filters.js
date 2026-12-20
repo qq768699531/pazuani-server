@@ -9,14 +9,14 @@ if (!HTMLDialogElement.prototype.showModal) {
   };
 }
 
-export async function filterDialog(wrapper, label = "关键词") {
-  await wrapper.get(`thead [aria-label="筛选${label}"]`).trigger("click");
+export async function filterDialog(wrapper) {
+  await wrapper.get(`header [aria-haspopup="dialog"]`).trigger("click");
   await flushPromises();
   return new DOMWrapper(document.querySelector("dialog.atlas-filters[open]"));
 }
 
-export async function applyFilters(wrapper, values, label) {
-  const dialog = await filterDialog(wrapper, label);
+export async function applyFilters(wrapper, values) {
+  const dialog = await filterDialog(wrapper);
   for (const [name, value] of Object.entries(values)) {
     await dialog.get(`[name="${name}"]`).setValue(value);
   }

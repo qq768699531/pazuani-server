@@ -1,5 +1,6 @@
 <script setup>
 import AtlasOptions from "../shared/AtlasOptions.vue";
+import AtlasFilters from "../shared/AtlasFilters.vue";
 import AtlasLayout from "../shared/AtlasLayout.vue";
 import { computed, inject, onMounted, ref } from "vue";
 import AtlasHeader from "../shared/AtlasHeader.vue";
@@ -52,11 +53,15 @@ onMounted(() => load(1, props.focus));
   <AtlasLayout :page-size="result.page_size" @resize-page="resizePage" label="模型资源库"
     :page="page" :busy="busy" :selection="model?.id">
     <template #list>
-      <AtlasHeader title="模型资源库" unit="模型" :total="result.total" />
+      <AtlasHeader title="模型资源库" unit="模型" :total="result.total">
+        <template #filters>
+          <AtlasFilters :fields="fields" :options="options" :busy="busy"
+            placeholder="名称或编号" @apply="next => navigate(() => load(1, null, next))" />
+        </template>
+      </AtlasHeader>
       <div class="atlas-list" :key="page">
         <table class="table table-hover align-middle mb-0" aria-label="模型列表">
-          <AtlasOptions :fields="fields" :options="options" :busy="busy"
-            placeholder="名称或编号" @apply="next => navigate(() => load(1, null, next))" />
+          <AtlasOptions :fields="fields" :options="options" :busy="busy" @apply="next => navigate(() => load(1, null, next))" />
           <tbody>
             <tr v-for="row in result.items" :key="row.id" class="atlas-entry"
               :class="{'table-primary': model?.id === row.id}" @click="navigate(() => model = row)">
