@@ -126,7 +126,7 @@ it("falls back to ten characters at a time through backend pages and keeps searc
   await flushPromises();
   expect(requests[0]).toBe("/admin/api/characters?search=&page=1");
   expect(wrapper.findAll(".atlas-list tbody tr.character-card")).toHaveLength(10);
-  expect(wrapper.findAll(".atlas-list th").map(cell => cell.text())).toEqual(["ID", "名称", "图鉴号", "属性 / 星级"]);
+  expect(wrapper.findAll(".atlas-list th").map(cell => cell.text())).toEqual(["ID", "名称", "图鉴号", "属性", "星级"]);
   expect(wrapper.text()).toContain("共 23 个武将");
   expect(wrapper.text()).not.toMatch(/批量操作|已勾选/);
   expect(wrapper.find('.character-card input[type="checkbox"]').exists()).toBe(false);
@@ -138,6 +138,10 @@ it("falls back to ten characters at a time through backend pages and keeps searc
   expect(wrapper.find(".character-card .attribute-icon img").attributes("src")).toBe("/admin/api/attribute-icons/0");
   expect(wrapper.find(".character-card .attribute-icon img").attributes("alt")).toBe("属性 FLAME");
   expect(wrapper.find(".character-card .attribute-icon img").attributes("title")).toBe("属性 FLAME");
+  const cells = wrapper.get(".character-card").findAll("td");
+  expect(cells).toHaveLength(5);
+  expect(cells[3].find(".attribute-icon").exists()).toBe(true);
+  expect(cells[4].text()).toMatch(/^\d+星$/);
   expect(wrapper.find(".character-card .character-meta").text()).not.toContain("FLAME");
 
   await wrapper.findAll("button").find(button => button.text() === "下一页").trigger("click");

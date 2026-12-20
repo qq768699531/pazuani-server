@@ -35,7 +35,7 @@ it("pages, searches and clears the item list without discarding a draft", async 
   await wrapper.get(".paging .btn-group button:nth-child(3)").trigger("click");
   await flushPromises();
   expect(wrapper.get(".paging").text()).toContain("第 2 / 2 页");
-  await wrapper.get(".atlas-list button").trigger("click");
+  await wrapper.get(".atlas-list tbody button").trigger("click");
   await wrapper.get("textarea").setValue("草稿");
   await wrapper.get('[role="search"] input').setValue("药 0");
   expect(wrapper.findAll(".atlas-entry")).toHaveLength(1);
@@ -54,7 +54,7 @@ it("opens the selected player and approves an incoming request", async () => {
   admin.post = vi.fn(async () => ({...state, incoming: [], friends: [{user_id: "two", since: 1}]}));
   const view = mount(Friends, {global: {provide: {admin}}});
   await flushPromises();
-  await view.get(".atlas-list button").trigger("click");
+  await view.get(".atlas-list tbody button").trigger("click");
   await flushPromises();
   expect(view.text()).not.toContain("重新读取");
   expect(admin.request).toHaveBeenLastCalledWith("/admin/api/friends?id=a%26b");

@@ -1,75 +1,69 @@
 <script setup>
-import { computed, ref, watch } from "vue";
+import { nextTick, ref } from "vue";
 
 const props = defineProps({ fields: Object, options: Object, busy: Boolean });
 const emit = defineEmits(["apply"]);
-const open = ref(false), draft = ref({});
-const filters = computed(() => Object.entries(props.fields).filter(([, field]) => field.choices || field.number));
-const summary = computed(() => {
-  const { sort, desc } = props.options;
-  const parts = sort ? [props.fields[sort].label + (desc ? " ↓" : " ↑")] : [];
-  for (const [key, field] of filters.value) {
-    const value = props.options[key];
-    if (value != null) parts.push(field.label + " " + (field.choices?.[value] ?? value));
-  }
-  return parts.join(" · ");
-});
-function toggle() {
-  draft.value = {...props.options};
-  open.value = !open.value;
+const editing = ref(null);
+
+function sort(key) {
+  const { sort, desc, ...next } = props.options;
+  if (sort !== key) next.sort = key;
+  else if (!desc) Object.assign(next, {sort: key, desc: "1"});
+  editing.value = null;
+  emit("apply", next);
 }
-watch(() => props.options, () => { open.value = false; });
-function apply() {
-  const options = {};
-  if (draft.value.sort) {
-    options.sort = draft.value.sort;
-    if (draft.value.desc) options.desc = "1";
-  }
-  for (const [key] of filters.value) {
-    const value = draft.value[key];
-    if (value != null && value !== "") options[key] = String(value);
-  }
-  emit("apply", options);
+function toggle(key, event) {
+  const cell = event.currentTarget.closest("th");
+  if (props.options[key] != null) return cell.querySelector("select, input").focus();
+  editing.value = editing.value === key ? null : key;
+  if (editing.value) nextTick(() => cell.querySelector("select, input")?.focus());
+}
+function filter(key, input) {
+  if (!input.reportValidity()) return;
+  const next = {...props.options};
+  if (input.value === "") delete next[key];
+  else next[key] = input.type === "number" ? String(input.valueAsNumber) : input.value;
+  editing.value = null;
+  // Keep the applied value until navigation and the request succeed.
+  input.value = props.options[key] ?? "";
+  if (next[key] !== props.options[key]) emit("apply", next);
 }
 </script>
 
 <template>
-  <div class="mb-2">
-    <div class="d-flex align-items-center gap-2">
-      <button type="button" class="btn btn-sm text-start flex-grow-1"
-        :class="summary ? 'btn-outline-primary' : 'btn-outline-secondary'"
-        :aria-expanded="open" :disabled="busy" @click="toggle">
-        {{ open ? '▾' : '▸' }} 排序与筛选<span v-if="summary"> · {{ summary }}</span>
-      </button>
-      <button v-if="summary" type="button" class="btn btn-sm btn-link text-nowrap" :disabled="busy"
-        @click="emit('apply', {})">重置</button>
-    </div>
-    <form v-if="open" class="mt-2" aria-label="排序与筛选" @submit.prevent="apply">
-      <fieldset class="row g-2 small" :disabled="busy">
-        <label class="col-6">排序依据
-          <select v-model="draft.sort" class="form-select form-select-sm" aria-label="排序依据">
-            <option :value="undefined">默认顺序</option>
-            <option v-for="(field, key) in fields" :key="key" :value="key">{{ field.label }}</option>
-          </select>
-        </label>
-        <label class="col-6">顺序
-          <select v-model="draft.desc" class="form-select form-select-sm" aria-label="顺序" :disabled="!draft.sort">
-            <option :value="undefined">升序</option><option value="1">降序</option>
-          </select>
-        </label>
-        <label v-for="[key, field] in filters" :key="key" class="col-6">{{ field.label }}
-          <input v-if="field.number" v-model="draft[key]" type="number" min="0" max="2147483647"
-            class="form-control form-control-sm" :aria-label="'筛选' + field.label" placeholder="全部">
-          <select v-else v-model="draft[key]" class="form-select form-select-sm" :aria-label="'筛选' + field.label">
-            <option :value="undefined">全部</option>
+  <thead class="atlas-columns">
+    <tr>
+      <th v-for="(field, key, index) in fields" :key="key" scope="col"
+        :class="{'text-end': index > 1, 'has-filter': options[key] != null}"
+        :aria-sort="options.sort === key ? (options.desc ? 'descending' : 'ascending') : undefined">
+        <div class="column-actions" :class="{'justify-content-end': index > 1}">
+          <button v-if="field.sortable !== false" type="button" class="column-sort" :disabled="busy"
+            :aria-label="'按' + field.label + '排序'" :title="'按' + field.label + '排序，依次切换升序、降序和默认顺序'"
+            @click="sort(key)">{{ field.short || field.label }}</button>
+          <span v-else>{{ field.label }}</span>
+          <button v-if="field.choices || field.number" type="button" class="column-filter" :disabled="busy"
+            :title="'筛选' + field.label" :aria-label="'筛选' + field.label"
+            :aria-expanded="editing === key || options[key] != null"
+            @click="toggle(key, $event)">
+            <svg width="13" height="13" viewBox="0 0 16 16" aria-hidden="true">
+              <path d="M1 2h14L9.5 8v5L6.5 15V8Z" stroke="currentColor" stroke-linejoin="round"/>
+            </svg>
+          </button>
+        </div>
+        <template v-if="editing === key || options[key] != null">
+          <select v-if="field.choices" class="column-value" :aria-label="field.label + '条件'"
+            :value="options[key] ?? ''" :disabled="busy" @change="filter(key, $event.target)" @keydown.esc="editing = null">
+            <option value="">全部</option>
             <option v-for="(text, value) in field.choices" :key="value" :value="String(value)">{{ text }}</option>
           </select>
-        </label>
-        <div class="col-12 text-end">
-          <button type="button" class="btn btn-sm btn-link" @click="open = false">取消</button>
-          <button type="submit" class="btn btn-sm btn-primary">应用</button>
-        </div>
-      </fieldset>
-    </form>
-  </div>
+          <input v-else type="number" min="0" max="2147483647" class="column-value"
+            :aria-label="field.label + '条件'" placeholder="全部" :disabled="busy" :value="options[key] ?? ''"
+            @change="filter(key, $event.target)" @keydown.enter.prevent="$event.target.blur()"
+            @keydown.esc="$event.target.value = options[key] ?? ''; editing = null">
+        </template>
+        <button v-if="index === 0 && Object.keys(options).length" type="button" class="column-reset"
+          :disabled="busy" title="重置排序和筛选" aria-label="重置排序和筛选" @click="editing = null; emit('apply', {})">重置</button>
+      </th>
+    </tr>
+  </thead>
 </template>

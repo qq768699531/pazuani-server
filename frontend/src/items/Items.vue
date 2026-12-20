@@ -6,13 +6,13 @@ const admin = inject("admin");
 const rows = ref([]), loading = ref(false);
 const fields = computed(() => {
   const choices = key => Object.fromEntries(rows.value.map(row => [row.values[key], row.values[key]]));
-  return {id: {label: "道具 ID"}, name: {label: "名称"},
-    ctgry_id: {label: "分类 ID", choices: choices("ctgry_id")},
-    use_item_id: {label: "使用类型 ID", choices: choices("use_item_id")},
-    icon_id: {label: "图标 ID", number: true}};
+  return {id: {label: "道具 ID", short: "ID"}, name: {label: "名称"},
+    ctgry_id: {label: "分类 ID", short: "分类", choices: choices("ctgry_id")},
+    use_item_id: {label: "使用类型 ID", short: "类型", choices: choices("use_item_id")},
+    icon_id: {label: "图标 ID", short: "图标", number: true}};
 });
 const entries = computed(() => rows.value.map(row => ({
-  ...row.values, id: row.item_id, name: row.values.name, meta: "#" + row.item_id,
+  ...row.values, id: row.item_id,
 })));
 const empty = () => ({item_id: "", revision: null,
   values: {use_item_id: 0, name: "", txt: "", ctgry_id: 0, icon_id: 0}});

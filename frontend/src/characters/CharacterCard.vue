@@ -23,11 +23,9 @@ const emit = defineEmits(["open"]);
       </button>
     </td>
     <td class="text-end small">{{ character.collection_no }}</td>
-    <td>
-      <span class="character-meta d-flex align-items-center justify-content-end gap-1 small text-nowrap">
-        <AttributeIcon :attribute="character.attribute" :label="attributeLabel" />
-        {{ character.star_level }}星
-      </span>
+    <td class="character-meta text-end">
+      <AttributeIcon :attribute="character.attribute" :label="attributeLabel" />
     </td>
+    <td class="text-end small">{{ character.star_level }}星</td>
   </tr>
 </template>

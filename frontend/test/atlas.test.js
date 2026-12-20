@@ -24,7 +24,8 @@ it("opens portrait-only models without requesting an avatar or granting a charac
   admin.post = vi.fn();
   const wrapper = mount(Atlas, {global: {provide: {admin}}});
   await flushPromises();
-  await wrapper.get("select").setValue("pending");
+  await wrapper.get('thead [aria-label="筛选状态"]').trigger("click");
+  await wrapper.get("thead select").setValue("pending");
   await flushPromises();
   expect(admin.request.mock.calls.at(-1)[0]).toContain("filter=pending");
   expect(wrapper.text()).toContain("仅立绘");
@@ -46,7 +47,7 @@ it("labels only the avatars made from the same model's portrait and preserves fo
   await flushPromises();
   expect(admin.request.mock.calls[0][0]).toContain("kind=models");
   expect(admin.request.mock.calls[0][0]).toContain("focus=100138");
-  expect(wrapper.get('.atlas-entry[aria-pressed="true"]').text()).toContain("补制头像");
+  expect(wrapper.get('.atlas-entry.table-primary').text()).toContain("补制头像");
   const detail = wrapper.get('[aria-label="模型详情"]');
   expect(detail.get('img[alt="头像"]').attributes("src")).toMatch(/100138\/avatar$/);
   expect(detail.text()).toContain("同模型立绘补制");
@@ -56,7 +57,8 @@ it("labels only the avatars made from the same model's portrait and preserves fo
   expect(detail.get('img[alt="头像"]').attributes("src")).toMatch(/100137\/avatar$/);
   expect(detail.text()).not.toContain("补制");
   admin.request.mockResolvedValueOnce({total: 1, page_size: 12, page: 1, items: [items[1]]});
-  await wrapper.get("select").setValue("generated");
+  await wrapper.get('thead [aria-label="筛选状态"]').trigger("click");
+  await wrapper.get("thead select").setValue("generated");
   await flushPromises();
   expect(admin.request.mock.calls.at(-1)[0]).toContain("filter=generated&page=1");
   expect(wrapper.findAll(".atlas-entry")).toHaveLength(1);

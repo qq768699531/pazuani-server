@@ -17,7 +17,7 @@ const creating = ref(false), pagination = ref(null), editor = ref(null);
 const DEFAULT_PAGE_SIZE = 10;
 const admin = inject("admin"), page = ref(1), search = ref(""), activeSearch = ref("");
 const options = ref({});
-const fields = {id: {label: "武将 ID"}, name: {label: "名称"}, collection_no: {label: "图鉴号"},
+const fields = {id: {label: "武将 ID", short: "ID"}, name: {label: "名称"}, collection_no: {label: "图鉴号"},
   attribute: {label: "属性", choices: ATTRIBUTES},
   star_level: {label: "星级", choices: Object.fromEntries([1, 2, 3, 4, 5, 6, 7].map(n => [n, n + "星"]))}};
 const filtered = computed(() => options.value.attribute != null || options.value.star_level != null);
@@ -123,7 +123,6 @@ function deleted(characterId) {
       </AtlasHeader>
       <AtlasSearch v-model="search" input-id="character-search" label="查找武将" :busy="listLoading"
         :applied="activeSearch" placeholder="名称、武将 ID 或图鉴号 No.5382" @search="submitSearch" />
-      <AtlasOptions :fields="fields" :options="options" :busy="busy" @apply="submitSearch(activeSearch, $event)" />
       <div v-if="listLoading" class="visually-hidden" role="status" aria-live="polite">
         正在加载武将列表…
       </div>
@@ -132,23 +131,22 @@ function deleted(characterId) {
         <button class="btn btn-sm btn-outline-danger" type="button" @click="retryList">重试</button>
       </div>
 
-      <div v-if="!list.characters.length && !listLoading && !listError" class="empty-state text-center py-3">
-        <p class="fw-semibold mb-1">{{ activeSearch || filtered ? '未找到匹配的武将' : '暂无武将定义' }}</p>
-        <p class="small text-body-secondary mb-3">
-          {{ filtered ? '没有符合当前筛选条件的武将。' : activeSearch ? `没有名称、武将 ID 或图鉴号匹配“${activeSearch}”的武将。` : '当前数据库中没有可显示的武将记录。' }}
-        </p>
-        <button v-if="activeSearch || filtered" class="btn btn-outline-primary btn-sm" type="button" @click="search = ''; submitSearch('', {})">清除筛选</button>
-      </div>
-
-      <div v-else class="atlas-list">
+      <div class="atlas-list">
         <table class="table table-hover align-middle mb-0" aria-label="武将列表">
-          <thead><tr><th>ID</th><th>名称</th><th class="text-end">图鉴号</th><th class="text-end">属性 / 星级</th></tr></thead>
+          <AtlasOptions :fields="fields" :options="options" :busy="busy" @apply="submitSearch(activeSearch, $event)" />
           <tbody>
             <CharacterCard v-for="character in list.characters" :key="character.id"
               :character="character" :attribute-label="attributeName(character.attribute)"
               :active="id === character.id" @open="openCharacter(character.id)" />
           </tbody>
         </table>
+        <div v-if="!list.characters.length && !listLoading && !listError" class="empty-state text-center py-3">
+          <p class="fw-semibold mb-1">{{ activeSearch || filtered ? '未找到匹配的武将' : '暂无武将定义' }}</p>
+          <p class="small text-body-secondary mb-3">
+            {{ filtered ? '没有符合当前筛选条件的武将。' : activeSearch ? `没有名称、武将 ID 或图鉴号匹配“${activeSearch}”的武将。` : '当前数据库中没有可显示的武将记录。' }}
+          </p>
+          <button v-if="activeSearch || filtered" class="btn btn-outline-primary btn-sm" type="button" @click="search = ''; submitSearch('', {})">清除筛选</button>
+        </div>
       </div>
 
       <Pagination v-if="list.total" ref="pagination" prefix="character" label="武将" :page="page"

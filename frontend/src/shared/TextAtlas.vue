@@ -67,12 +67,22 @@ onMounted(() => {
       </AtlasHeader>
       <AtlasSearch v-model="query" :live="!loadPage" :applied="applied" :busy="busy"
         :label="'查找' + unit" :placeholder="placeholder" @search="search" />
-      <AtlasOptions :fields="fields" :options="options" :busy="busy" @apply="apply" />
-      <div class="atlas-list" :class="prefix + '-list'" :aria-label="unit + '列表'">
-        <button v-for="row in rows" :key="row.id" class="atlas-entry text-entry" type="button"
-          :aria-pressed="selection === row.id" :disabled="busy" @click="emit('select', row.id)">
-          <strong :title="row.name">{{ row.name }}</strong><small>{{ row.meta }}</small>
-        </button>
+      <div class="atlas-list" :class="prefix + '-list'">
+        <table class="table table-hover align-middle mb-0" :class="{'player-table': fields.user_id}" :aria-label="unit + '列表'">
+          <AtlasOptions :fields="fields" :options="options" :busy="busy" @apply="apply" />
+          <tbody>
+            <tr v-for="row in rows" :key="row.id" class="atlas-entry" :class="{'table-primary': selection === row.id}"
+              @click="!busy && emit('select', row.id)">
+              <td v-for="(field, key, index) in fields" :key="key" :class="{'text-end': index > 1}">
+                <button v-if="key === 'name' || key === 'user_id'" type="button" class="atlas-choice"
+                  :aria-pressed="selection === row.id" :disabled="busy">
+                  <span class="d-block" :title="row.name">{{ row.name }}</span>
+                </button>
+                <small v-else :title="String(row[key] ?? '')">{{ row[key] }}</small>
+              </td>
+            </tr>
+          </tbody>
+        </table>
         <p v-if="!rows.length && !busy" class="text-secondary text-center my-4">
           {{ applied || Object.keys(options).length ? "没有匹配记录" : empty }}
         </p>

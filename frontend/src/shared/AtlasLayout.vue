@@ -18,7 +18,7 @@ let observer, timer, lastSize;
 function measure() {
   if (props.busy) return;
   const list = panel.value.querySelector(".atlas-list");
-  const rows = list?.querySelectorAll("tbody tr, :scope > .atlas-entry");
+  const rows = list?.querySelectorAll("tbody tr");
   if (!rows?.length) return;
   const height = rows[0].getBoundingClientRect().height;
   const available = list.clientHeight - (list.querySelector("thead")?.getBoundingClientRect().height || 0);
@@ -42,7 +42,7 @@ function observeList() {
   const list = panel.value.querySelector(".atlas-list");
   if (!list) return;
   observer.observe(list);
-  for (const el of list.querySelectorAll("thead, tbody tr:first-child, :scope > .atlas-entry:first-child"))
+  for (const el of list.querySelectorAll("thead, tbody tr:first-child"))
     observer.observe(el);
 }
 onMounted(() => {

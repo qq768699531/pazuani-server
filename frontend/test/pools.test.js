@@ -84,11 +84,11 @@ it("removes the correct member on page two and returns to the last remaining pag
   await wrapper.get("#friend-members-page-input").setValue("2");
   await wrapper.get('[aria-label="方案成员列表分页"] form.page-jump').trigger("submit");
   await flushPromises();
-  expect(wrapper.get("tbody tr").text()).toContain("#51");
-  await wrapper.get("tbody button").trigger("click");
+  expect(wrapper.get("fieldset tbody tr").text()).toContain("#51");
+  await wrapper.get("fieldset tbody button").trigger("click");
   await flushPromises();
-  expect(wrapper.findAll("tbody tr")).toHaveLength(50);
-  expect(wrapper.get("tbody tr").text()).toContain("#1");
+  expect(wrapper.findAll("fieldset tbody tr")).toHaveLength(50);
+  expect(wrapper.get("fieldset tbody tr").text()).toContain("#1");
   expect(wrapper.find("#friend-members-page-input").exists()).toBe(false);
   wrapper.unmount();
 });

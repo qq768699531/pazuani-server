@@ -81,7 +81,7 @@ function showPage(number, preferred) {
 }
 const options = ref({});
 const fields = computed(() => {
-  const result = {id: {label: "ID"}, name: {label: "名称", get: row => (special && typeName(row)) || title(row)}};
+  const result = {id: {label: "ID"}, name: {label: props.effectsOnly ? "效果类型" : "名称", get: row => (special && typeName(row)) || title(row)}};
   if (props.effectsOnly) {
     result.count = {label: "技能数", get: row => linkedSkills(row).length, number: true};
   } else {
@@ -210,15 +210,12 @@ onActivated(() => {
       </AtlasHeader>
       <AtlasSearch v-model="search" live :label="'查找' + label" :busy="busy" @search="searchFor"
         :placeholder="concrete ? 'ID、技能名称或说明' : 'ID、名称、说明或枚举名'" />
-      <AtlasOptions :fields="fields" :options="options" :busy="busy" @apply="applyOptions" />
       <div v-if="error" class="alert alert-danger" role="alert">{{ error }}
         <button class="btn btn-sm btn-outline-danger" @click="load(focus)">重试</button>
       </div>
-      <p v-else-if="!rows.length" class="text-body-secondary text-center py-4">{{ busy ? '正在加载…' : '没有匹配记录' }}</p>
       <div v-else class="atlas-list">
         <table class="table table-hover align-middle mb-0" :aria-label="label + '列表'">
-          <thead><tr><th>ID</th><th>{{ effectsOnly ? '效果类型' : '名称' }}</th>
-            <th class="text-end">{{ effectsOnly ? '技能数' : concrete ? '类型 ID' : '网络值' }}</th></tr></thead>
+          <AtlasOptions :fields="fields" :options="options" :busy="busy" @apply="applyOptions" />
           <tbody><tr v-for="row in rows" :key="row.id" :class="{'table-primary': row.id === selected?.id}"
             @click="admin.navigate(() => selected = row)">
             <td class="text-secondary small">{{ row.id }}</td>
@@ -242,6 +239,7 @@ onActivated(() => {
             </td>
           </tr></tbody>
         </table>
+        <p v-if="!rows.length" class="text-body-secondary text-center py-4">{{ busy ? '正在加载…' : '没有匹配记录' }}</p>
       </div>
       <Pagination v-if="rows.length" :prefix="effectsOnly ? 'skill-effect' : kind" :label="label" :page="page" :pages="pages"
         :busy="busy" :load="showPage" />

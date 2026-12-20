@@ -10,7 +10,7 @@ const fields = {user_id: {label: "玩家 ID"}, character_id: {label: "初始角�
 async function loadPage(page, search, size, options) {
   const list = await admin.request(`${api.players}?search=${encodeURIComponent(search)}&page=${page}&page_size=${size}${querySuffix(options)}`);
   return {total: list.total, page_size: list.page_size, entries: list.players.map(player => ({
-    id: player.user_id, name: player.user_id, meta: "初始角色 " + player.character_id,
+    id: player.user_id, name: player.user_id, character_id: player.character_id,
   }))};
 }
 </script>
