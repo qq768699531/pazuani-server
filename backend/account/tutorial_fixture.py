@@ -1,5 +1,7 @@
 """仅供客户端回环测试的虚构教程战斗数据。"""
 
+import tutorial_catalog
+
 # 教程查询物品 22；图集存在 item_22，原版参数与对应关系尚未确认。
 TUTORIAL_ITEM_ID = 22
 TUTORIAL_ITEM_PARAMETERS = {
@@ -85,52 +87,12 @@ def build_tutorial_battle(character_id):
         "em_defrate": 1.0,
         "atk_num": 1,
     }
-    rates = {f"block_{color}_reat": 1.0 for color in (
-        "red", "blue", "green", "yellow", "purple", "pink"
-    )}
-    return {
-        "battleSeq": {
-            "battle_sequence": [{
-                "slot_array": [{
-                    "chara_id": character_id,
-                    "lv": 1,
-                    "em_startcnt": 3,
-                    "em_serif_start": "",
-                    "em_serif_common": "",
-                    "em_serif_dead": "",
-                    "param": character.copy(),
-                    "slot": 0,
-                    "boss": False,
-                }],
-                "tile": {"block_count_num": 1, "block_rate_array": [rates]},
-                "drop_array": [],
-                "drop_array_survival": [],
-            }],
-            "block_y": [{"block_x": [(x + 2 * y) % 6 for x in range(6)]}
-                        for y in range(5)],
-            "use_block_flags": {f"use_{color}": True for color in (
-                "red", "blue", "green", "yellow", "purple", "pink"
-            )},
-            "boss_get_info": {"get_flag": False, "lv": 1, "boss_gacha_free": False},
-            "atk_rate": 1.0,
-            "return_key": "tutorial",
-            # No puzzle missions. v63000 still indexes a non-null list during
-            # battle saves and special attacks, even when the list is empty.
-            "puzzle_mission": None,
-            "medal_boost_rate": 1.0,
-        },
-        "areaParam": {
-            "area_id": 1,
-            "area_name": "Local test",
-            "battle_array": [{"area_id": 1, "bg_id": 1}],
-        },
-        "chara_id": character_id,
-        "friendChara": {
-            "char_id": character_id,
-            "lv": 1,
-            "param": character.copy(),
-            "awake_param": {},
-            "grace": [],
-            "skill": [],
-        },
+    friend = {
+        "char_id": character_id,
+        "lv": 1,
+        "param": character.copy(),
+        "awake_param": {},
+        "grace": [],
+        "skill": [],
     }
+    return tutorial_catalog.battle_response(friend, character_id, character)

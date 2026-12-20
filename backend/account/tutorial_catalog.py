@@ -72,3 +72,49 @@ def story(catalog, selection, adv_part_id, area_id):
         if row["adv_part_id"] == adv_part_id and row["area_id"] == area_id:
             return copy.deepcopy(row["response"])
     raise StoryUnavailable(selection, adv_part_id, area_id)
+
+
+def battle_response(friend, enemy_id, enemy_param):
+    """用户指定的单波教程配置，响应字段见 v63000 NewTutorialResponse。"""
+    rates = {f"block_{color}_reat": 1.0 for color in (
+        "red", "blue", "green", "yellow", "purple", "pink"
+    )}
+    return {
+        "battleSeq": {
+            "battle_sequence": [{
+                "slot_array": [{
+                    "chara_id": enemy_id,
+                    "lv": friend["lv"],
+                    "em_startcnt": max(1, enemy_param["em_cnt"]),
+                    "em_serif_start": "",
+                    "em_serif_common": "",
+                    "em_serif_dead": "",
+                    "param": copy.deepcopy(enemy_param),
+                    "slot": 0,
+                    "boss": False,
+                }],
+                "tile": {"block_count_num": 1, "block_rate_array": [rates]},
+                "drop_array": [],
+                "drop_array_survival": [],
+            }],
+            "block_y": [{"block_x": [(x + 2 * y) % 6 for x in range(6)]}
+                        for y in range(5)],
+            "use_block_flags": {f"use_{color}": True for color in (
+                "red", "blue", "green", "yellow", "purple", "pink"
+            )},
+            "boss_get_info": {"get_flag": False, "lv": 1, "boss_gacha_free": False},
+            "atk_rate": 1.0,
+            "return_key": "tutorial",
+            # No puzzle missions. v63000 still indexes a non-null list during
+            # battle saves and special attacks, even when the list is empty.
+            "puzzle_mission": None,
+            "medal_boost_rate": 1.0,
+        },
+        "areaParam": {
+            "area_id": 1,
+            "area_name": "チュートリアル",
+            "battle_array": [{"area_id": 1, "bg_id": 1}],
+        },
+        "chara_id": friend["char_id"],
+        "friendChara": friend,
+    }

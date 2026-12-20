@@ -105,6 +105,40 @@ class PublishedRoutesTests(SignedRequestCase):
         self.assertEqual(self.post("request_stock"), before)
         self.post("request_dukan")
 
+    def test_new_tutorial_reads_pending_save_without_granting_or_completing(self):
+        def read():
+            return self.post("request_new_tutorial", user="2", cam_mode=False)
+
+        stock = self.post("request_stock", user="2")
+        balance = wallet.balance(self.db, "2")
+        battle = read()
+        self.assertEqual(battle, read())
+        self.assertEqual(battle["chara_id"], 73)
+        self.assertEqual(battle["friendChara"]["char_id"], 73)
+        self.assertEqual(battle["areaParam"], {
+            "area_id": 1, "area_name": "チュートリアル", "battle_array": [{"area_id": 1, "bg_id": 1}],
+        })
+        sequence = battle["battleSeq"]
+        self.assertIsNone(sequence["puzzle_mission"])
+        self.assertEqual([len(row["block_x"]) for row in sequence["block_y"]], [6] * 5)
+        wave, = sequence["battle_sequence"]
+        enemy, = wave["slot_array"]
+        self.assertEqual(enemy["chara_id"], 89)
+        # The signed response converts model file 52 to client index 51.
+        self.assertEqual(enemy["param"], dict(self.catalog[89]["param"], model_id=51, costume_change_id=-1))
+        self.assertEqual(self.post("request_stock", user="2"), stock)
+        self.assertEqual(wallet.balance(self.db, "2"), balance)
+        self.assertEqual(database.player.tutorial_character(self.db, "2"), 73)
+
+    def test_new_tutorial_rejects_unsupported_state_mode_and_missing_enemy(self):
+        for user in ("1", "missing"):
+            self.post("request_new_tutorial", user=user, cam_mode=False, http=409)
+        for fields in ({}, {"cam_mode": 0}, {"cam_mode": True}):
+            self.post("request_new_tutorial", user="2", http=400, **fields)
+        self.catalog = {73: self.catalog[73]}
+        self.post("request_new_tutorial", user="2", cam_mode=False, http=503)
+        self.assertEqual(database.player.tutorial_character(self.db, "2"), 73)
+
     def test_boss_config_and_weighted_draw(self):
         from database import admin_player
         args = dict(chara_id=73, area_id=1, chara_lv=1)

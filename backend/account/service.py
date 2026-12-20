@@ -305,22 +305,17 @@ def tutorial_battle(db, payload, catalog=None):
     user_id = payload.get("user_id")
     if (not all(isinstance(payload.get(name), str) and payload[name]
                 for name in ("session_id", "user_id", "device_id"))
-            or len(user_id.encode("utf-8")) > 256 or type(payload.get("cam_mode")) is not bool):
+            or len(user_id.encode("utf-8")) > 256 or payload.get("cam_mode") is not False):
         raise ValueError("invalid tutorial battle request")
     character_id = database.player.tutorial_character(db, user_id)
     if character_id is None:
         return None
     character = character_definitions.stock_character(catalog, character_id, db=db)
-    battle = tutorial_fixture.build_tutorial_battle(character_id)
-    battle["friendChara"] = character
-    slot = battle["battleSeq"]["battle_sequence"][0]["slot_array"][0]
     candidates = sorted(key for key in gacha.pool_ids(catalog) if key != character_id)
-    enemy = candidates[character_id % len(candidates)] if candidates else character_id
-    slot["chara_id"] = enemy
-    slot["param"] = catalog[enemy]["param"].copy()
-    slot["lv"] = character["lv"]
-    slot["em_startcnt"] = max(1, slot["param"]["em_cnt"])
-    return battle
+    if not candidates:
+        raise LookupError("tutorial enemy definition unavailable")
+    enemy = candidates[character_id % len(candidates)]
+    return tutorial_catalog.battle_response(character, enemy, catalog[enemy]["param"])
 
 
 def tutorial_character(db, payload):
