@@ -49,21 +49,38 @@ _MATERIAL = (4, 8, 0, 0, "進化素材", "交換所の進化素材")
 _PRICE = 50
 
 
-def _offers(catalog):
+# Verified against the dedicated exchange artwork. Keys are model IDs, not offer IDs.
+_EXCHANGE_PICTURES = {
+    7628: "character_37", 7632: "character_39", 7634: "character_43",
+    8155: "character_44", 8412: "character_49", 8642: "character_50",
+}
+
+
+def _offers(catalog, resources):
     offers = {}
     for kind, name, _ in shop_catalog.ITEMS:
         offers[_ITEM_BASE + kind] = (2, kind, name, shop_catalog.ICONS[kind], 0, 0)
     offers[_EVOLUTION_OFFER] = (1, _EVOLUTION_OFFER, _MATERIAL[4], _MATERIAL[1], 0, 0)
-    chars = sorted(gacha.pool_ids(catalog), key=lambda i: (-catalog[i]["star_id"], i))
-    for char in [key for key in chars if key not in offers][:6]:
+    by_model = {}
+    for key in sorted(gacha.pool_ids(catalog)):
+        if key not in offers:
+            by_model.setdefault(catalog[key]["model_id"], key)
+    for model, picture in _EXCHANGE_PICTURES.items():
+        char = by_model.get(model)
+        if char is None:
+            continue
+        if resources is not None and resources.configured:
+            from resource_catalog import ROOT_PATH
+            if f"{ROOT_PATH}/Android/UI/img_kakeracharacter/{picture}.assetbundle" not in resources.files:
+                continue
         param = catalog[char]["param"]
-        offers[char] = (0, char, param["em_name"], param["model_id"],
+        offers[char] = (0, char, param["em_name"], model,
                         param["em_attribute"], param["rarity_id"])
     return offers
 
 
-def _exchange(tx, user, action, data, catalog):
-    offers = _offers(catalog)
+def _exchange(tx, user, action, data, catalog, resources):
+    offers = _offers(catalog, resources)
     if action == "exchange_anitama_execute":
         key = number(data, "em_id")
         if key not in offers:
@@ -99,7 +116,7 @@ def _exchange(tx, user, action, data, catalog):
                           em_item_limit=-1, em_item_rank=1, item_exchange_num=count, start_date=1,
                           end_date=2147483647, attribute=attribute, rare=rare,
                           icon_id=icon, sort_id=len(items) + 1, new_flag=not count,
-                          name=name, em_picture_name=""))
+                          name=name, em_picture_name=_EXCHANGE_PICTURES[icon] if page == 0 else ""))
     return dict(m_exchange_list=items, m_user_anitama=(tx.wallet_balance(user) or (0, 0))[1])
 
 
@@ -218,10 +235,10 @@ def _mission(tx, user, action, data):
     return {}
 
 
-def handle(db, user, action, data, catalog):
+def handle(db, user, action, data, catalog, *, resources=None):
     with database.activities.transaction(db) as tx:
         if action.startswith("exchange_anitama"):
-            return _exchange(tx, user, action, data, catalog)
+            return _exchange(tx, user, action, data, catalog, resources)
         if action.startswith("evo_"):
             return _evolution(tx, user, action, data, catalog)
         if action in ("costume_change_bill_apply", "costume_change_bill_unity"):

@@ -61,7 +61,8 @@ def dispatch(handler, payload):
                 return _unavailable(handler, action)
             if action.startswith("costume_change") and not enabled:
                 return _unavailable(handler, action)
-            return play_actions.handle(db, user, action, payload, catalog)
+            return play_actions.handle(db, user, action, payload, catalog,
+                                       resources=getattr(server, "resource_catalog", None))
         if action == "use_item":
             with database.activities.transaction(db) as tx:
                 return battles.use_item(tx, user, payload)

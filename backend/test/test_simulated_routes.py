@@ -977,6 +977,7 @@ class SimulationTests(unittest.TestCase):
             row.update(name=name, model_id=model, star_id=stars, star_level=stars)
             row["param"].update(em_name=name, model_id=model, rarity_id=stars)
 
+    @mock.patch.dict("play_actions._EXCHANGE_PICTURES", {1: "test_picture"})
     def test_exchange_and_evolution(self):
         self._set_evolution_pair()
         self.post("create_bill_item", sale_id=1, quantity=1, sub_id=-1)

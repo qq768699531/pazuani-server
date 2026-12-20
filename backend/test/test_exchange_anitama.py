@@ -1,4 +1,9 @@
 import unittest
+from types import SimpleNamespace
+from unittest import mock
+
+import play_actions
+from resource_catalog import ROOT_PATH
 
 import database.activities
 import evolution_inventory
@@ -13,6 +18,25 @@ class ExchangeAnitamaTests(unittest.TestCase):
     def offers(self, page, user="1"):
         return self.post("request_exchange_anitama", user, exchange_type=page)["m_exchange_list"]
 
+    def test_picture_matches_model_and_missing_bundle_disables_exchange(self):
+        unit = self.catalog[73]
+        unit["model_id"] = unit["param"]["model_id"] = 7628
+        with database.activities.transaction(self.db) as tx:
+            tx.put("1", "exchange.165", 1)
+        row, = self.offers(0)
+        self.assertEqual((row["em_id"], row["em_item_id"], row["em_picture_name"],
+                          row["item_exchange_num"]), (73, 73, "character_37", 0))
+        resources = SimpleNamespace(configured=True, files={})
+        def request(action, **payload):
+            return play_actions.handle(self.db, "1", action, payload, self.catalog, resources=resources)
+        self.assertEqual(request("exchange_anitama")["m_exchange_list"], [])
+        with self.assertRaises(LookupError):
+            request("exchange_anitama_execute", em_id=73)
+        resources.files[f"{ROOT_PATH}/Android/UI/img_kakeracharacter/character_37.assetbundle"] = True
+        self.assertEqual(request("exchange_anitama")["m_exchange_list"], [row])
+        self.assertTrue(all(not entry["em_picture_name"] for page in (1, 2) for entry in self.offers(page)))
+
+    @mock.patch.dict("play_actions._EXCHANGE_PICTURES", {28: "test_picture"})
     def test_fresh_tabs_and_repeated_exchange_are_independent(self):
         evolution_inventory.initialize(self.db)
         pages = [self.offers(page) for page in range(3)]
