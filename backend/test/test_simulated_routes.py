@@ -366,6 +366,26 @@ class SimulationTests(unittest.TestCase):
         self.post("request_battleSeq", **params, help_user_id=0)
         self.assertEqual(self.post("request_battle_clr", btlclr_json='{"area_id":1}')["get_exp"], 22)
 
+    def test_training_uses_normal_battle_and_accepts_stamina_confirmation(self):
+        database.player.mark_tutorial_complete(self.db, "1")
+        start = dict(area_id=1, cam_mode=False)
+        for entry in self.catalog.values():
+            entry["param"]["em_race"] = 2
+        seq = self.post("request_battleSeq", **start, help_user_id=0)
+        slot = seq["battle_sequence"][0]["slot_array"][0]
+        self.assertEqual(slot["param"]["em_race"], 1)
+        self.assertEqual(self.catalog[slot["chara_id"]]["param"]["em_race"], 2)
+        self.assertEqual(seq["boss_get_info"]["boss_param"]["em_race"], 2)
+        self.post("request_useBp", expected=2008)
+        for cost in (-2, 0, 2, True, -1.0, "-1", None):
+            with self.subTest(cost=cost):
+                self.post("request_useStamina", **start, use_stamina=cost, http=400)
+        for _ in range(2):
+            self.post("request_useStamina", **start, use_stamina=-1)
+        self.assertEqual(seq, self.post("request_battleSeq", **start, help_user_id=0))
+        result = self.post("request_battle_clr", btlclr_json='{"area_id":1}')
+        self.assertEqual((result["now_stamina"], result["now_bp"]), (99, 3))
+
     def test_training_spends_and_settles_once(self):
         params = {"cam_mode": False, "adv_event_mode": False}
         self.assertEqual(self.post("request_mypage_stage", **params)["stage_array"], [])

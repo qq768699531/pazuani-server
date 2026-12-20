@@ -187,9 +187,12 @@ def handle(db, user, action, payload, catalog):
             if payload.get("b_survival", 0) or payload.get("b_sugoroku", 0):
                 raise ValueError("wrong training mode")
             return _settle(tx, user, rules, resources, clears, catalog, key)
-        if action == "useStamina" and (type(payload.get("use_stamina")) is not int
-                                       or payload["use_stamina"] != COST):
-            raise ValueError("invalid stamina cost")
+        if action == "useStamina":
+            # v63000 sends -1 for ordinary battles. Test compatibility:
+            # charge the configured COST once per run below.
+            requested_cost = payload.get("use_stamina")
+            if type(requested_cost) is not int or requested_cost not in (-1, COST):
+                raise ValueError("invalid stamina cost")
         if not key:
             event = tx.snapshot(user, "event")
             event_battles.abandon(tx, user, event)
@@ -210,5 +213,8 @@ def handle(db, user, action, payload, catalog):
                           drop=random.random() < chance)
             tx.store(user, "training.reward", reward)
         sequence, _ = battles.build(catalog, enemy, NAME, difficulty, 100*difficulty, COST, key=key)
+        # Test compatibility: v63000 treats a lone final enemy with
+        # em_race != 1 as a raid and waits for useBp instead of useStamina.
+        sequence["battle_sequence"][0]["slot_array"][0]["param"]["em_race"] = 1
         sequence["boss_get_info"].update(get_flag=reward["drop"], boss_param=catalog[enemy]["param"])
         return sequence
