@@ -1,5 +1,5 @@
 <script setup>
-import { computed, inject, onMounted, ref } from "vue";
+import { computed, inject, onMounted, onUnmounted, ref } from "vue";
 import { api } from "./api.js";
 import TextAtlas from "../shared/TextAtlas.vue";
 import PoolPlans from "./PoolPlans.vue";
@@ -33,14 +33,23 @@ const fixed = [
     rule: "普通模拟订单的单抽和十连共用权重。"},
 ];
 const fields = {id: {label: "卡池 ID"}, name: {label: "名称"},
-  meta: {label: "方式", choices: {"权重": "权重", "名单": "名单"}}};
+  meta: {label: "方式", choices: {"权重": "权重", "名单": "名单"}},
+  state: {label: "开关状态", choices: {"已启用": "已启用", "已关闭": "已关闭"}}};
 const kinds = ref([]), current = ref(""), busy = ref(false), error = ref("");
 const rosterBusy = ref({});
 const creating = ref(false), title = ref(""), kind = ref("stepup");
-const types = computed(() => kinds.value.map(({kind: id, title}) => {
+const now = ref(0);
+let offset = 0, timer;
+function syncTime(seconds) {
+  now.value = seconds;
+  offset = seconds - Math.floor(Date.now() / 1000);
+}
+const rosterKey = id => id === "rare_10" ? "rare" : id;
+const types = computed(() => kinds.value.map(({kind: id, title, enabled, ends_at}) => {
   const base = fixed.find(row => row.id === id) || special;
   return {...base, id, name: title ? title + " · " + base.name : base.name,
-    roster: id === "rare_10" ? "rare" : id, meta: base.weighted ? "权重" : "名单"};
+    state: enabled && (ends_at == null || now.value < ends_at) ? "已启用" : "已关闭",
+    roster: rosterKey(id), meta: base.weighted ? "权重" : "名单"};
 }));
 const available = computed(() => fixed.filter(t => !types.value.some(row => row.id === t.id)));
 const rosters = computed(() => [...new Set(types.value.map(t => t.roster))]);
@@ -48,9 +57,13 @@ const selected = computed(() => types.value.find(t => t.id === current.value));
 function choose(id) {
   if (current.value !== id) admin.navigate(() => { current.value = id; });
 }
-function rename(id, title) {
+function configured(id, {values, server_time}) {
+  syncTime(server_time);
   const item = kinds.value.find(t => t.kind === id);
-  if (item) item.title = title;
+  if (item) Object.assign(item, {title: values.title, enabled: values.enabled, ends_at: values.ends_at});
+}
+function cleared(roster) {
+  for (const item of kinds.value) if (rosterKey(item.kind) === roster) item.enabled = false;
 }
 async function refresh(payload) {
   busy.value = true;
@@ -69,7 +82,9 @@ async function refresh(payload) {
         creating.value = false;
       }
     }
-    kinds.value = (await admin.request(api.gachaKinds)).kinds;
+    const list = await admin.request(api.gachaKinds);
+    syncTime(list.server_time);
+    kinds.value = list.kinds;
     current.value = kinds.value.some(t => t.kind === next) ? next
       : kinds.value.find(t => t.kind === "friend")?.kind ?? kinds.value[0]?.kind ?? "";
   } catch (reason) { error.value = reason.message; }
@@ -79,7 +94,11 @@ function remove(id) {
   if (confirm(`确定删除「${selected.value.name}」(${id})？此操作无法撤销。`))
     admin.navigate(() => refresh({delete: id}));
 }
-onMounted(() => refresh());
+onMounted(() => {
+  refresh();
+  timer = setInterval(() => { now.value = Math.floor(Date.now() / 1000) + offset; }, 1000);
+});
+onUnmounted(() => clearInterval(timer));
 </script>
 
 <template>
@@ -103,7 +122,7 @@ onMounted(() => refresh());
         @click="remove(selected.id)">删除卡池</button>
     </template>
     <KeepAlive v-for="id in rosters" :key="id">
-      <PoolPlans v-if="selected?.roster === id" :type="selected" @renamed="rename" @busy="(roster, value) => rosterBusy[roster] = value" />
+      <PoolPlans v-if="selected?.roster === id" :type="selected" @configured="configured" @cleared="cleared" @busy="(roster, value) => rosterBusy[roster] = value" />
     </KeepAlive>
   </TextAtlas>
 </template>

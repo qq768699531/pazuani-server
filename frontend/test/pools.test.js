@@ -1,14 +1,47 @@
 import { expect, it, vi } from "vitest";
 import { flushPromises, mount } from "@vue/test-utils";
+import { createAdmin } from "../src/context.js";
 import PoolEditor from "../src/players/PoolEditor.vue";
 
 function withKinds(admin) {
   const request = admin.request;
   admin.request = vi.fn(path => path === "/admin/api/gacha-kinds"
-    ? {kinds: ["friend", "box", "stepup", "rare", "rare_10", "stepup3", "limited_friend"]
+    ? {server_time: 100, kinds: ["friend", "box", "stepup", "rare", "rare_10", "stepup3", "limited_friend"]
       .map(kind => ({kind, title: kind}))} : request(path));
   return admin;
 }
+
+it("places the switch beside Save and shows confirmed states for all pools", async () => {
+  vi.useFakeTimers();
+  const admin = createAdmin();
+  const values = {title: "好友", enabled: false, description: "Test"};
+  admin.request = async path => {
+    if (path === "/admin/api/gacha-kinds") return {server_time: 100, kinds: [
+      {kind: "friend", title: "好友", enabled: false},
+      {kind: "gold", title: "金券", enabled: true, ends_at: 102},
+    ]};
+    if (path.includes("gacha-config")) return {values, server_time: 100, revision: "a"};
+    return {entries: [], characters: [], revision: 1};
+  };
+  admin.post = vi.fn(async (_, body) => ({values: {...values, ...body.changes}, server_time: 105, revision: "b"}));
+  const wrapper = mount(PoolEditor, {global: {provide: {admin}}});
+  try {
+    await flushPromises();
+    const list = wrapper.get('[aria-label="卡池列表"]');
+    expect(list.get("thead").text()).toContain("开关状态");
+    const states = () => list.findAll("tbody tr td:last-child").map(cell => cell.text());
+    expect(states()).toEqual(["已关闭", "已启用"]);
+    const actions = wrapper.get('[aria-label="卡池详情"] .atlas-actions');
+    expect(actions.findAll("button").map(b => b.text())).toEqual(["启用卡池", "保存名单"]);
+    await actions.get("button").trigger("click");
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(states()).toEqual(["已启用", "已关闭"]);
+    expect(actions.get("button").text()).toBe("关闭卡池");
+  } finally {
+    wrapper.unmount();
+    vi.useRealTimers();
+  }
+});
 
 it("uses one settings fieldset and disables it while loading roster", async () => {
   let finish;

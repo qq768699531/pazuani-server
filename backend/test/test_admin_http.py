@@ -367,9 +367,13 @@ class AdminHttpTests(unittest.TestCase):
         def titles():
             return {row["kind"]: row["title"] for row in read(kinds)["kinds"]}
 
+        def enabled(kind):
+            return next(row["enabled"] for row in read(kinds)["kinds"] if row["kind"] == kind)
+
         initial = titles()
         self.assertEqual(post(kinds, kind="stepup", title="Festival"), {"kind": "stepup4", "title": "Festival"})
         self.assertEqual(titles(), dict(initial, stepup4="Festival"))
+        self.assertFalse(enabled("stepup4"))
         query = "?kind=stepup4"
         current = read(pools + query)
         self.assertEqual(current["entries"], [])
@@ -380,6 +384,13 @@ class AdminHttpTests(unittest.TestCase):
         self.assertEqual(titles()["stepup4"], "Spring")
         self.assertEqual(read(pools + query)["entries"], entries)
         self.assertTrue(read(config + query)["values"]["enabled"])
+        self.assertTrue(enabled("stepup4"))
+        settings = read(config + query)
+        post(config, kind="stepup4", expected=settings["revision"],
+             changes={"starts_at": settings["server_time"] + 3600})
+        self.assertTrue(enabled("stepup4"))
+        post(pools, kind="stepup4", entries=[], revision=read(pools + query)["revision"])
+        self.assertFalse(enabled("stepup4"))
         self.assertEqual(post(kinds, delete="stepup4"), {"deleted": "stepup4"})
         self.assertEqual(titles(), initial)
         self.assertEqual(post(kinds, kind="stepup", title="Summer")["kind"], "stepup5")

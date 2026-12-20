@@ -12,7 +12,7 @@ import database.commander
 import database.core
 import numeric_rules
 import server_clock
-from .gacha import BOX_KINDS, DrawConfig, read_configs
+from .gacha import BOX_KINDS, DrawConfig, is_step, read_configs
 from .activities import Activities
 
 from .admin_definitions import _STATEMENTS, _user_id
@@ -164,6 +164,20 @@ def update_mail(path, user_id, uid, changes, expected):
         db.execute(_STATEMENTS["update_mail_content"], (
             values["subject"], values["body"], date, int(values["is_html"]), int(values["opened"]), user_id, uid))
         return mail_record(db.execute(_STATEMENTS["edit_mail"], (user_id, uid)).fetchone())
+
+
+def gacha_kinds(path, eligible, step_eligible):
+    """Use the same effective switch as the editor, including scheduled pools."""
+    with database.core.connect(path) as db, db:
+        db.execute(_STATEMENTS["begin_read"])
+        now = server_clock.unix_seconds()
+        tx = Activities(db)
+        kinds = []
+        for kind, config in read_configs(db).items():
+            allowed = step_eligible if is_step(kind) else eligible
+            enabled = config.enabled_at(now) and not allowed.isdisjoint(tx.draw_weights(kind))
+            kinds.append(dict(kind=kind, title=config.title, enabled=enabled, ends_at=config.ends_at))
+        return dict(kinds=kinds, server_time=now)
 
 
 def _gacha_config(db, kind, eligible=None):

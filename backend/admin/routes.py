@@ -83,8 +83,9 @@ def _serve_gacha(self, parsed):
         if parsed.path == "/admin/api/gacha-kinds":
             if query:
                 raise ValueError("无效的卡池查询")
-            configs = database.gacha.configs(self.server.db)
-            result = {"kinds": [{"kind": key, "title": config.title} for key, config in configs.items()]}
+            catalog = gacha.draw_catalog(self.server)
+            result = player_database.gacha_kinds(
+                self.server.db, set(gacha.pool_ids(catalog)), set(gacha.eligible_ids(catalog, "stepup")))
         else:
             if query and (set(query) != {"kind"} or len(query["kind"]) != 1):
                 raise ValueError("无效的卡池查询")

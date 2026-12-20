@@ -3,8 +3,8 @@ import { computed, inject, onMounted, onUnmounted, ref } from "vue";
 import EditableFields from "../shared/EditableFields.vue";
 import { api } from "./api.js";
 
-const emit = defineEmits(["renamed"]);
-const props = defineProps({kind: {type: String, required: true}});
+const emit = defineEmits(["configured"]);
+const props = defineProps({kind: {type: String, required: true}, toggleTarget: Object, disabled: Boolean});
 const admin = inject("admin"), config = ref(null), error = ref("");
 const key = "gacha-config-" + props.kind;
 const zone = Intl.DateTimeFormat().resolvedOptions().timeZone;
@@ -30,7 +30,8 @@ const status = computed(() => {
   return saved.value.starts_at != null && now.value < saved.value.starts_at ? "未开始" : "开放中";
 });
 const fields = computed(() => [
-  {key: "enabled", type: "checkbox", toggleLabels: {on: "启用卡池", off: "关闭卡池"}, disabled: expired.value || config.value?.empty},
+  {key: "enabled", type: "checkbox", toggleLabels: {on: "启用卡池", off: "关闭卡池"},
+    target: props.toggleTarget, disabled: props.disabled || expired.value || config.value?.empty},
   {key: "title", label: "标题", maxlength: 100},
   {key: "starts_at", label: "开放时间", type: "datetime-local", step: 1, serialize},
   {key: "ends_at", label: "结束时间", type: "datetime-local", step: 1, serialize},
@@ -45,7 +46,7 @@ function syncClock() {
 function accept(data) {
   const values = data.values;
   saved.value = values;
-  emit("renamed", props.kind, values.title);
+  emit("configured", props.kind, data);
   offset = data.server_time - Math.floor(Date.now() / 1000);
   config.value = {...data, values: {...values, starts_at: display(values.starts_at), ends_at: display(values.ends_at)}};
   syncClock();
@@ -61,7 +62,7 @@ onMounted(() => { load(); timer = setInterval(syncClock, 1000); });
 onUnmounted(() => clearInterval(timer));
 </script>
 <template>
-  <fieldset>
+  <fieldset :disabled="disabled">
     <legend>抽卡设置 <span v-if="config" class="badge" :class="status === '开放中' ? 'text-bg-success' : 'text-bg-secondary'">{{ status }}</span></legend>
     <small class="text-secondary">{{ zone }} · 留空不限时 · 自动保存</small>
     <p v-if="config?.empty" class="small mb-1">请先添加成员并保存名单，再启用卡池。</p>

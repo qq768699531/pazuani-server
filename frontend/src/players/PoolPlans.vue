@@ -7,10 +7,10 @@ import AtlasHeader from "../shared/AtlasHeader.vue";
 import { api } from "./api.js";
 
 const {type} = defineProps({type: {type: Object, required: true}});
-const emit = defineEmits(["renamed", "busy"]);
+const emit = defineEmits(["configured", "busy", "cleared"]);
 const admin = inject("admin");
 const weighted = type.weighted;
-const settings = ref(null);
+const settings = ref(null), toggleTarget = ref(null);
 const entries = ref([]), characters = ref([]);
 const query = ref(""), candidate = ref(null);
 const members = computed(() => new Set(entries.value.map(e => e.id)));
@@ -70,6 +70,7 @@ async function save() {
   try {
     accept(await admin.post(api.pools, {kind: type.id, entries: entries.value, revision: revision.value}));
     message.value = "";
+    if (!entries.value.length) emit("cleared", type.roster);
     await settings.value?.load?.();
     admin.status.value = type.name + "已保存";
   } catch (error) { message.value = error.message; }
@@ -79,11 +80,12 @@ async function save() {
 <template>
   <section aria-label="卡池详情">
     <AtlasHeader :title="type.name" unit="成员" :total="entries.length">
+      <span ref="toggleTarget" class="d-inline-flex"></span>
       <button class="btn btn-primary" :disabled="busy || !dirty" @click="admin.queue?.pending() ? admin.navigate(save) : save()">保存名单</button>
     </AtlasHeader>
     <p class="text-body-secondary small">{{ type.rule }}</p>
     <GachaConfig :key="type.id" ref="settings" :kind="type.id" :disabled="busy"
-      @renamed="(id, title) => emit('renamed', id, title)" />
+      :toggle-target="toggleTarget" @configured="(id, data) => emit('configured', id, data)" />
     <p v-if="message" class="alert alert-danger mt-2" role="alert">{{ message }}</p>
     <p v-if="busy" role="status">处理中…</p>
     <p v-else-if="dirty" class="small text-warning-emphasis" role="status">名单有未保存的修改</p>
