@@ -346,7 +346,7 @@ def _decode_rule_rows(rows):
 def read_rules(path, domain):
     if domain not in _RULE_TABLES:
         raise ValueError("unknown rule domain")
-    if isinstance(path, sqlite3.Connection):
+    if hasattr(path, "execute"):
         return _decode_rule_rows(path.execute(_SQL["select_" + domain]))
     with closing(_connect_readonly(path)) as db:
         return _decode_rule_rows(db.execute(_SQL["select_" + domain]))

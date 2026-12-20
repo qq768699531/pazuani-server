@@ -126,15 +126,15 @@ UPDATE draw_pool_config SET title=?, description=?, starts_at=?, ends_at=?, enab
 -- name: count_instances
 SELECT COUNT(*) FROM character_instances WHERE user_id=?
 -- name: list_instances
-SELECT i.lv, i.char_id, i.serial_no, c.name, p.em_maxlv, g.max_slots FROM character_instances i
-LEFT JOIN characters c ON c.id=i.char_id LEFT JOIN character_parameters p ON p.id=i.char_id
-LEFT JOIN character_grace_capabilities g ON g.char_id=i.char_id
-WHERE i.user_id=? ORDER BY i.char_id,i.serial_no LIMIT ? OFFSET ?
+SELECT lv, char_id, serial_no FROM character_instances
+WHERE user_id=? ORDER BY char_id,serial_no LIMIT ? OFFSET ?
 -- name: instance
-SELECT i.lv, i.char_id, i.serial_no, c.name, p.em_maxlv, g.max_slots FROM character_instances i
-LEFT JOIN characters c ON c.id=i.char_id LEFT JOIN character_parameters p ON p.id=i.char_id
-LEFT JOIN character_grace_capabilities g ON g.char_id=i.char_id
-WHERE i.user_id=? AND i.char_id=? AND i.serial_no=?
+SELECT lv, char_id, serial_no FROM character_instances
+WHERE user_id=? AND char_id=? AND serial_no=?
 -- name: owned_choices
-SELECT i.char_id, i.serial_no, c.name FROM character_instances i
-LEFT JOIN characters c ON c.id=i.char_id WHERE i.user_id=? ORDER BY i.char_id,i.serial_no
+SELECT char_id, serial_no FROM character_instances WHERE user_id=? ORDER BY char_id,serial_no
+-- name: instance_definition
+SELECT c.name, p.em_maxlv, g.max_slots FROM characters c
+LEFT JOIN character_parameters p ON p.id=c.id
+LEFT JOIN character_grace_capabilities g ON g.char_id=c.id
+WHERE c.id=?

@@ -10,11 +10,11 @@ USER_APPLICATION_ID = 1348093269
 USER_SCHEMA_VERSION = 3
 TUTORIAL_CLEAR = 9
 
-def _load_statements():
+def _load_statements(filename="statements.sql"):
     statements = {}
     name = None
     lines = []
-    for line in Path(__file__).with_name("statements.sql").read_text(encoding="utf-8").splitlines():
+    for line in Path(__file__).with_name(filename).read_text(encoding="utf-8").splitlines():
         if line.startswith("-- name: "):
             if name is not None:
                 statements[name] = "\n".join(lines).strip()
@@ -88,6 +88,10 @@ def sqlite_diagnostic(error):
 @contextmanager
 def connect(path, *, isolation_level=""):
     if isinstance(path, DatabasePaths):
+        if path.mysql is not None:
+            with path.mysql.connection(path.definitions) as connection:
+                yield connection
+            return
         users = path.users.resolve(strict=True).as_uri() + "?mode=rw"
         definitions = path.definitions.resolve(strict=True).as_uri() + "?mode=rw"
     else:

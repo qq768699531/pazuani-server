@@ -20,6 +20,10 @@ def _read_character(connection, user_id, character_id, serial_no):
         return None
     nodes = connection.execute(
         _sql("select_character_nodes"), (user_id, character_id, serial_no)).fetchall()
+    return _decode_character(character_id, serial_no, row, nodes)
+
+
+def _decode_character(character_id, serial_no, row, nodes):
     value = structured_values.unflatten(
         nodes, dict(zip(_CHARACTER_COLUMNS, (character_id, serial_no, *row))))
     if (not isinstance(value, dict)

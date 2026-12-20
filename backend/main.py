@@ -42,11 +42,6 @@ def main(runtime=None, port=SERVER_PORT, character_catalog_path=None, recovery_r
     ensure_frontend()
     lan_host = configured_lan_host(runtime)
     server_host = "0.0.0.0" if lan_host else SERVER_HOST
-    logging.basicConfig(
-        filename=runtime / f"resource-candidate-{port}.log",
-        encoding="utf-8", level=logging.INFO, format="%(levelname)s: %(message)s",
-    )
-    logging.getLogger().addHandler(logging.StreamHandler(sys.stdout))
     resource_root, catalog = load_runtime_catalog(runtime)
     cipher_key = runtime / "original-cipher.key"
     signature_key = runtime / "original-signature.key"
@@ -55,21 +50,34 @@ def main(runtime=None, port=SERVER_PORT, character_catalog_path=None, recovery_r
     original_config = service.load_config(cipher_key, signature_key, 63000) if cipher_key.exists() else None
     definitions = Path(character_catalog_path) if character_catalog_path is not None else runtime / "definitions.sqlite"
     users = runtime / "users.sqlite"
-    db = DatabasePaths(users, definitions)
+    mysql = None
+    if (runtime / "private" / "mysql.enabled").exists():
+        from database.mysql_store import Pool
+        mysql = Pool.from_runtime(runtime)
+        mysql.verify()
+    db = DatabasePaths(users, definitions, mysql)
     if any(same_database(path, definition_database.DEFAULT_PATH)
            for path in (db.users, db.definitions)):
         raise ValueError("the bootstrap database cannot be used as the live database")
     legacy = runtime / "game.sqlite"
     if any(same_database(path, legacy) for path in (db.users, db.definitions)):
         raise ValueError("legacy game.sqlite cannot be used as a live two-database file")
-    if users.exists() and not db.definitions.exists():
+    if (mysql or users.exists()) and not db.definitions.exists():
         raise ValueError("user database exists but definition database is missing; "
                          "verify the deployment pair before restarting; no database was created")
-    if db.definitions.exists() and not users.exists():
+    if not mysql and db.definitions.exists() and not users.exists():
         raise ValueError("definition database exists but user database is missing; "
                          "verify the deployment pair before restarting; no database was created")
+    logging.basicConfig(
+        filename=runtime / f"resource-candidate-{port}.log",
+        encoding="utf-8", level=logging.INFO, format="%(levelname)s: %(message)s",
+    )
+    logging.getLogger().addHandler(logging.StreamHandler(sys.stdout))
     definition_database.initialize(db.definitions)
-    database.core.initialize_user_database(db.users)
+    if mysql is None:
+        database.core.initialize_user_database(db.users)
+    else:
+        logging.info("玩家数据使用 MySQL，游戏定义使用 SQLite")
     characters = service.load_character_catalog(db.definitions)
     tutorials = tutorial_catalog.load(db, characters)
     story_characters = service.load_story_character(db)
@@ -123,6 +131,8 @@ def main(runtime=None, port=SERVER_PORT, character_catalog_path=None, recovery_r
         try:
             if server is not None:
                 server.server_close()
+            if mysql:
+                mysql.close()
         finally:
             admin_preview.shutdown()
             account_server.signed_protocol_address = signed_protocol_address

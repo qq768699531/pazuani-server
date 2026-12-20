@@ -68,7 +68,7 @@ CREATE TABLE IF NOT EXISTS draw_pool_config (
     CHECK (starts_at < ends_at))
 -- name: create_daily_draw_limits
 CREATE TABLE IF NOT EXISTS daily_draw_limits (
-    kind TEXT PRIMARY KEY REFERENCES draw_pool_config(kind) ON DELETE CASCADE,
+    kind TEXT PRIMARY KEY,
     free_singles INTEGER NOT NULL CHECK(free_singles BETWEEN 0 AND 2147483647))
 -- name: clear_daily_draw_limit
 DELETE FROM daily_draw_limits WHERE kind=?
@@ -392,9 +392,12 @@ INSERT INTO character_formation VALUES (?, 0)
 INSERT INTO character_inventory_initializations VALUES (?)
 
 -- name: characterinventorytransaction_character_stock_01
-SELECT char_id, serial_no FROM character_instances i WHERE user_id = ?
-AND EXISTS(SELECT 1 FROM stored_characters r WHERE (r.user_id,r.char_id,r.serial_no) =
-    (i.user_id,i.char_id,i.serial_no)) = ? ORDER BY char_id, serial_no
+SELECT i.char_id, i.serial_no, i.lv, i.exp, n.node, n.parent, n.field, n.kind, n.value
+FROM character_instances i LEFT JOIN character_instance_nodes n
+ON (n.user_id,n.char_id,n.serial_no) = (i.user_id,i.char_id,i.serial_no)
+WHERE i.user_id = ? AND EXISTS(SELECT 1 FROM stored_characters r
+    WHERE (r.user_id,r.char_id,r.serial_no) = (i.user_id,i.char_id,i.serial_no)) = ?
+ORDER BY i.char_id, i.serial_no, n.node
 
 -- name: in_storage
 SELECT 1 FROM stored_characters WHERE user_id = ? AND char_id = ? AND serial_no = ?

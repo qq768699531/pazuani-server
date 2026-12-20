@@ -11,7 +11,7 @@ cd ..
 
 缓存完整时可用 `npm ci --offline`。构建会清空并重建 `backend\admin\dist`，该目录不再提交到 Git。首次拉取取消跟踪的版本时 Git 可能移除旧产物，不要在运行中的部署目录直接拉取或构建。更新时先构建成功，再停服、替换脚本和后端（含完整新 dist），保留 `runtime`，然后重启。后端进程不会安装前端依赖或自动构建；自动构建由看门狗在部署包含 `frontend` 时执行。
 
-将根目录的 `watchdog_runner.py` 和完整 `backend` 目录一起复制到不随会话删除的位置，然后运行看门狗。若部署位置同时保留完整 `frontend` 目录且已预先执行 `npm ci`，看门狗也会监听前端源码/配置并自动运行 `npm run build`；未部署 `frontend` 时只监听后端，不执行前端构建，也不会自动安装依赖。看门狗会在 `backend` 的上一级目录创建 `runtime`、私有控制目录和日志；SQLite 数据库在首次启动时由 Python 内置 `sqlite3` 自动创建表，此后同一路径保存游戏状态。无需安装独立 SQLite 服务或预先创建数据库文件。
+将根目录的 `watchdog_runner.py` 和完整 `backend` 目录一起复制到不随会话删除的位置，然后运行看门狗。若部署位置同时保留完整 `frontend` 目录且已预先执行 `npm ci`，看门狗也会监听前端源码/配置并自动运行 `npm run build`；未部署 `frontend` 时只监听后端，不执行前端构建，也不会自动安装依赖。看门狗会在 `backend` 的上一级目录创建 `runtime`、私有控制目录和日志；未启用 MySQL 时，SQLite 数据库在首次启动时由 Python 内置 `sqlite3` 自动创建表，此后同一路径保存游戏状态。无需安装独立 SQLite 服务或预先创建数据库文件。
 
 数据库采用当前结构，不自动迁移旧数据，也不自动删除数据库文件；旧运行库需由操作者核实后单独处理。signed 身份及约束见[架构说明](../docs/ARCHITECTURE.md)。日志与游戏日期使用 UTC。
 
@@ -26,6 +26,30 @@ cd ..
 测试兼容行为下，战后查询 `request_boss_get_gacha_param` 时，若指定召唤池未开放或目标不在可抽名单内，返回成功，`cost`、`stock` 和 `web_page_view_chara_id` 均为 0。此时下单和抽取仍会被拒绝。
 
 签名接口 `request_stock_friend.php` 返回好友、收到的申请和助战使用记录。待审批数量与 `request_friend_top.php`、主页共用同一份数据。发送、撤回、批准及删除操作持久化到玩家库。按测试兼容规则，服务启动时为武将 ID 1、5、9、13、17 分别创建独立的助战存档（helper-01、helper-05、helper-09、helper-13、helper-17）。已有存档或已登记的同名账号跳过，不覆盖玩家数据。内置存档只作为游侠追加到战斗助战列表，不自动添加好友。普通战斗和首领战按所选存档当前编队的队长助战，每名游侠每日首次助战增加 10 友情点，通知单独统计游侠人数。
+
+## RDS MySQL 玩家库
+
+本机部署使用 MySQL 8.0 和 InnoDB，游戏资料仍由 `runtime/definitions.sqlite` 提供。没有启用标记的独立测试环境继续使用 SQLite。已启用时连接、证书或表检查失败会终止启动，绝不改用旧存档。新环境不导入旧玩家数据。
+
+1. 安装 `python -m pip install -r backend/requirements.txt`。先准备好定义库、空的 `pazuani` 和 `pazuani-backup`。两个库均使用 utf8mb4。日常业务仅访问主库。
+2. 在 `runtime/private/mysql.json` 填写 `{"host":"实例外网前缀.mysql.rds.aliyuncs.com","port":3306,"user":"pazuani"}`。密码单独保存为同目录的 UTF-8 文件 `mysql-password.txt`，云端 CA 为 `ApsaraDB-CA-Chain.pem`。仅允许服务账号读取。公网连接检查证书链和主机名。切换 ECS 前需配置对应内网域名及其证书。
+3. 在仓库根目录执行下方命令。初始化只向空主库建表，不清库。确认成功后创建启用标记并重启服务。
+
+```powershell
+$env:PYTHONPATH="backend/account;backend;."
+python tools/rds.py initialize
+if ($LASTEXITCODE -ne 0) { throw "MySQL 初始化失败" }
+python tools/rds.py check
+if ($LASTEXITCODE -ne 0) { throw "MySQL 检查失败" }
+New-Item -ItemType File -Path runtime/private/mysql.enabled
+```
+
+账号由数据库 INT AUTO_INCREMENT 分配。连接池按需建立，空闲保留至多 5 条，同时最多 10 条。写事务的玩家查询使用行锁。单次事务只允许修改一种存储，断线时不会自动重放写操作。
+
+停服并确认没有其他写入后，使用同一 PYTHONPATH 执行 `python tools/rds.py backup`，只向空备份库复制主库表。反向恢复用 `python tools/rds.py restore`，要求主库为空。需具备源库读取权限以及目标库建表、写入、修改和重命名权限。完整复制并核对行数后才统一发布表。若中途中断，目标中可能保留 pending_ 前缀的表，需检查后再处理。该副本与主库在同一实例，不能替代实例级备份。定义库、资源和凭据不在复制范围内。
+
+自动化集成测试只连接 127.0.0.1 的专用 `pazuani_test`。设置 `PAZUANI_TEST_MYSQL_PORT`、`PAZUANI_TEST_MYSQL_USER`、`PAZUANI_TEST_MYSQL_PASSWORD` 后运行 `python -m unittest backend.test.test_mysql_store`。不要使用生产凭据。
+
 
 ## MobageSDK
 

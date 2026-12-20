@@ -1,8 +1,9 @@
 import sqlite3
+from itertools import groupby
 from contextlib import contextmanager
 from .core import _require_save, _sql, _write_transaction, connect
 from .recovery import RecoveryTransaction
-from .inventory import InventoryTransaction, _add_character, _starter_character, _read_character, _update_character
+from .inventory import InventoryTransaction, _add_character, _starter_character, _read_character, _update_character, _decode_character
 
 def initialize_character_inventory(path):
     with connect(path) as connection:
@@ -132,11 +133,12 @@ class CharacterInventoryTransaction(InventoryTransaction, RecoveryTransaction):
 
     def character_stock(self, user_id, *, stored=False):
         rows = self._connection.execute(
-            _sql("characterinventorytransaction_character_stock_01"),
-            (user_id, stored),
-        ).fetchall()
-        return [(_read_character(self._connection, user_id, char_id, serial_no), char_id, serial_no)
-                for char_id, serial_no in rows]
+            _sql("characterinventorytransaction_character_stock_01"), (user_id, stored))
+        stock = []
+        for (char_id, serial, lv, exp), group in groupby(rows, key=lambda row: row[:4]):
+            nodes = (row[4:] for row in group)
+            stock.append((_decode_character(char_id, serial, (lv, exp), nodes), char_id, serial))
+        return stock
 
     def character_count(self, user_id):
         return self._connection.execute(

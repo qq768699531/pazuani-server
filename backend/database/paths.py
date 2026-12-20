@@ -2,6 +2,10 @@
 
 from dataclasses import dataclass
 from pathlib import Path
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from .mysql_store import Pool
 
 
 def same_database(left, right):
@@ -13,6 +17,7 @@ def same_database(left, right):
 class DatabasePaths:
     users: Path
     definitions: Path
+    mysql: "Pool | None" = None
 
     def __post_init__(self):
         users = Path(self.users).resolve()

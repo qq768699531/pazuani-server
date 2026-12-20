@@ -18,6 +18,10 @@ def _require_player(db, user_id):
         raise LookupError("player not found")
 
 
+def _definition(db, char_id):
+    return db.execute(_STATEMENTS["instance_definition"], (char_id,)).fetchone() or (None, None, None)
+
+
 def _instance(row):
     data = row[0]
     character_inventory._encode_character(data)
@@ -48,7 +52,7 @@ def instances(path, user_id, page=1):
         return {
             "total": db.execute(_STATEMENTS["count_instances"], (user_id,)).fetchone()[0],
             "page": page, "page_size": PAGE_SIZE,
-            "instances": [_instance((_read_character(db, user_id, row[1], row[2]), *row[1:]))
+            "instances": [_instance((_read_character(db, user_id, row[1], row[2]), *row[1:], *_definition(db, row[1])))
                           for row in db.execute(
                               _STATEMENTS["list_instances"], (user_id, PAGE_SIZE, (page - 1) * PAGE_SIZE))],
         }
@@ -81,7 +85,7 @@ def update_instances(path, user_id, changes):
             row = db.execute(_STATEMENTS["instance"], (user_id, *key)).fetchone()
             if row is None:
                 raise LookupError("character instance not owned")
-            row = (_read_character(db, user_id, *key), *row[1:])
+            row = (_read_character(db, user_id, *key), *row[1:], *_definition(db, key[0]))
             current = _instance(row)
             if current["revision"] != change["expected"]:
                 raise ValueError("character instance changed since it was loaded")
@@ -123,7 +127,7 @@ def formation(path, user_id):
     with database.core.connect(path) as db:
         db.execute(_STATEMENTS["begin_read"])
         result = _formation(db, user_id)
-        result["choices"] = [{"id": row[0], "sn": row[1], "name": row[2]}
+        result["choices"] = [{"id": row[0], "sn": row[1], "name": _definition(db, row[0])[0]}
                              for row in db.execute(_STATEMENTS["owned_choices"], (user_id,))]
         return result
 

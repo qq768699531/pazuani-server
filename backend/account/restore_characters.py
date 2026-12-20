@@ -469,7 +469,7 @@ def restore(paths, *, commit=False, rates_only=False, correct_rates=False, types
     if paths.definitions.samefile(definitions.DEFAULT_PATH):
         raise ValueError("cannot change the bootstrap database")
     changed = []
-    with core.connect(paths) as db:
+    with core.connect(paths.definitions.as_uri() + '?mode=rw') as db:
         db.execute("ATTACH DATABASE ? AS seed", (definitions.DEFAULT_PATH.as_uri() + "?mode=ro",))
         db.execute("BEGIN IMMEDIATE")
         if rates_only or correct_rates or types_only:
