@@ -237,15 +237,15 @@ def configured_pool(tx, catalog, kind):
     return keys, configured
 
 
-def open_box(configs, now):
-    return next((kind for kind in database.gacha.BOX_KINDS
+def active_panel_kind(configs, now):
+    return next((kind for kind in database.gacha.SHARED_PANEL_KINDS
                  if kind in configs and configs[kind].is_open(now)), None)
 
 
-def box_pool(tx, catalog, user, kind):
+def box_pool(tx, catalog, user):
     # 已开启的箱子保留原顺序，仅移除已不可用的定义；重置后采用新名单。
-    candidates, _ = configured_pool(tx, catalog, kind)
-    box = tx.snapshot(user, kind)
+    candidates, _ = configured_pool(tx, catalog, "box")
+    box = tx.snapshot(user, "box")
     if box is None or not candidates:
         return candidates, False
     valid = set(pool_ids(catalog))
@@ -373,7 +373,7 @@ def draw(db, user_id, count, request_id=None, *, catalog=None, random_pool=False
                 return _replay_draw(previous, count, mode, target, catalog)
         now = server_clock.unix_seconds()
         if kind == "box":
-            kind = open_box(transaction.progress.draw_configs(), now)
+            kind = active_panel_kind(transaction.progress.draw_configs(), now)
         if not kind or not transaction.progress.draw_config(kind).is_open(now):
             raise LookupError("outside draw period")
         save = transaction.starter_character(user_id)
@@ -394,10 +394,12 @@ def draw(db, user_id, count, request_id=None, *, catalog=None, random_pool=False
             if original["char_id"] != char_id or original["serial_no"] != source[0]:
                 raise ValueError("inconsistent character instance")
 
+        if not random_pool and kind in database.gacha.SHARED_PANEL_KINDS:
+            raise LookupError("campaign requires a pool")
         pool, configured = [], None
         if random_pool:
-            if kind in database.gacha.BOX_KINDS:
-                pool, opened = box_pool(transaction.progress, catalog, user_id, kind)
+            if kind == "box":
+                pool, opened = box_pool(transaction.progress, catalog, user_id)
             else:
                 pool, configured = configured_pool(transaction.progress, catalog, kind)
         if random_pool and not pool:
@@ -415,9 +417,7 @@ def draw(db, user_id, count, request_id=None, *, catalog=None, random_pool=False
             elif progress.add(user_id, kind, 1) % 3 == 0:
                 best = max(catalog[k]["param"]["rarity_id"] for k in pool)
                 pool = [k for k in pool if catalog[k]["param"]["rarity_id"] == best]
-        if kind in database.gacha.BOX_KINDS:
-            if not random_pool:
-                raise LookupError("campaign requires a pool")
+        if kind == "box":
             box = pool if opened else random.sample(pool, min(10, len(pool)))
             if count > len(box):
                 raise LookupError("insufficient box contents")

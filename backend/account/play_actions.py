@@ -255,8 +255,8 @@ def handle(db, user, action, data, catalog, *, resources=None):
         if action == "box_gacha_reset":
             if data.get("vc") != "63000":
                 raise ValueError("invalid version")
-            kind = gacha.open_box(tx.draw_configs(), server_clock.unix_seconds())
-            if not kind:
+            kind = gacha.active_panel_kind(tx.draw_configs(), server_clock.unix_seconds())
+            if kind != "box":
                 raise LookupError("outside draw period")
             pool, _ = gacha.configured_pool(tx, catalog, kind)
             if not pool:

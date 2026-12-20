@@ -61,17 +61,25 @@ def _draw_parameters(self, user_id):
                 configs[kind] = config._replace(enabled=0)
         data = gacha.parameters(self.server.db, configs, now)
         game_views.draw_panels(tx, user_id, catalog, configs, now, data)
-        kind = gacha.open_box(configs, now)
+        kind = gacha.active_panel_kind(configs, now)
         if kind:
             config = configs[kind]
-            box, _ = gacha.box_pool(tx, catalog, user_id, kind)
-            data["box"]["medalName"] = database.gacha.MEDAL_POOLS.get(kind, "")
             cost = tx.draw_cost(kind)
-            remaining = min(10, len(box))
-            data["box"].update(title=config.title, txt=config.description, numRemain=remaining,
-                               start_date=config.starts_at or 0, end_date=config.ends_at or 0,
-                               boxReset=1, numExec=int(bool(remaining)), soldOut=int(not remaining), boxMode=1,
-                               num=gacha.material_balance(tx, user_id, cost), nowCost=cost.amount, defCost=cost.amount)
+            balance = gacha.material_balance(tx, user_id, cost)
+            panel = data["box"]
+            panel.update(title=config.title, txt=config.description, num=balance,
+                         start_date=config.starts_at or 0, end_date=config.ends_at or 0,
+                         nowCost=cost.amount, defCost=cost.amount)
+            # v63000 的 boxMode 控制自动按钮，boxReset 控制同一位置的补充按钮。
+            if kind == "box":
+                box, _ = gacha.box_pool(tx, catalog, user_id)
+                panel.update(boxMode=0, boxReset=1, numRemain=min(10, len(box)),
+                             numExec=int(bool(box)), soldOut=int(not box))
+            else:
+                # 测试兼容：幻玉有放回抽取，仅提供服务端支持的单抽和十连。
+                draws = balance // cost.amount
+                panel.update(boxMode=1, boxReset=0, medalName=database.gacha.MEDAL_POOLS[kind],
+                             numRemain=0, soldOut=0, numExec=10 if draws >= 10 else int(draws > 0))
     return data
 
 

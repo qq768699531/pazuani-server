@@ -14,8 +14,8 @@ EXTRA_TABS = {
     "stepup2": "阶梯二", "stepup3": "阶梯三",
 }
 MEDAL_POOLS = {"medal": "幻玉", "tough_medal": "強敵幻玉"}
-BOX_KINDS = ("box", *MEDAL_POOLS)
-POOL_KINDS = ("friend", *BOX_KINDS, "stepup", "boss", "paid", *EXTRA_TABS)
+SHARED_PANEL_KINDS = ("box", *MEDAL_POOLS)
+POOL_KINDS = ("friend", *SHARED_PANEL_KINDS, "stepup", "boss", "paid", *EXTRA_TABS)
 
 
 class DrawCost(NamedTuple):
@@ -284,7 +284,7 @@ def save_pools(path, kind, entries, expected, eligible):
             raise ValueError("武将不可用或重复，请重新读取并检查名单")
         if type(weight) is not int or not 1 <= weight <= 1000000:
             raise ValueError("权重须为 1 至 1000000 的整数")
-        if (kind in BOX_KINDS or kind == "boss") and weight != 1:
+        if kind in ("box", "boss") and weight != 1:
             raise ValueError("该卡池仅支持名单")
         rows[key] = weight
     with _write_transaction(path) as connection:

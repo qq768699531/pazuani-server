@@ -6,7 +6,7 @@ import PoolEditor from "../src/players/PoolEditor.vue";
 function withKinds(admin) {
   const request = admin.request;
   admin.request = vi.fn(path => path === "/admin/api/gacha-kinds"
-    ? {server_time: 100, kinds: ["friend", "box", "stepup", "rare", "rare_10", "stepup3", "limited_friend"]
+    ? {server_time: 100, kinds: ["friend", "box", "stepup", "rare", "rare_10", "stepup3", "limited_friend", "medal", "tough_medal"]
       .map(kind => ({kind, title: kind}))} : request(path));
   return admin;
 }
@@ -107,6 +107,11 @@ it("keeps separate drafts, lists and save targets for each draw type", async () 
   expect(wrapper.find('input[type="number"]').exists()).toBe(false);
   await click("保存名单");
   expect(admin.post).toHaveBeenCalledWith("/admin/api/gacha-pools", {kind: "box", entries: [], revision: 0});
+  for (const kind of ["medal", "tough_medal"]) {
+    await click(kind + " ·");
+    expect(admin.request).toHaveBeenLastCalledWith("/admin/api/gacha-pools?kind=" + kind);
+    expect(wrapper.get('[aria-label="权重 1"]').element.value).toBe("1");
+  }
   await click("stepup ·");
   for (const [name, kind] of [["普通常驻十连", "rare_10"], ["stepup3", "stepup3"], ["限定好友", "limited_friend"]]) {
     await click(name);

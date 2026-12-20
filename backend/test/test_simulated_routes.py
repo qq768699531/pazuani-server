@@ -569,7 +569,7 @@ class SimulationTests(unittest.TestCase):
         self.assertIsNone(result["daruma_type"])
         self.assertEqual(len(self.post("request_stock")["stock_array"]), before + 10)
 
-    def test_medal_pools_start_closed_and_keep_separate_boxes(self):
+    def test_medal_pools_use_weights_and_materials_without_boxes(self):
         from database import admin_player
 
         def toggle(kind, enabled):
@@ -577,7 +577,7 @@ class SimulationTests(unittest.TestCase):
             admin_player.update_gacha_config(self.db, {"enabled": enabled}, state["revision"], kind)
 
         for kind, key in (("medal", 73), ("tough_medal", 89)):
-            database.gacha.save_pools(self.db, kind, [{"id": key, "weight": 1}], 0, {key})
+            database.gacha.save_pools(self.db, kind, [{"id": key, "weight": 7}], 0, {key})
         gacha.initialize(self.db)
         panel = self.post("request_gacha_param2")
         self.assertFalse(panel["gachaPossible"])
@@ -585,21 +585,41 @@ class SimulationTests(unittest.TestCase):
         for group in (32, 999996):
             self.post("request_campaign_gacha", gacha_id=group, expected=400)
         self.post("request_box_gacha_reset", vc="63000", expected=400)
-        self.grant_material("medal", 100)
-        self.grant_material("tough_medal", 100)
+        def check_panel(name, balance, count):
+            panel = self.post("request_gacha_param2")["box"]
+            self.assertEqual((panel["boxMode"], panel["boxReset"]), (1, 0))
+            self.assertEqual((panel["numRemain"], panel["soldOut"]), (0, 0))
+            self.assertEqual((panel["medalName"], panel["num"], panel["numExec"]), (name, balance, count))
+
         toggle("medal", True)
         with self.assertRaisesRegex(ValueError, "重叠"):
             toggle("tough_medal", True)
-        self.assertEqual(self.post("request_gacha_param2")["box"]["medalName"], "幻玉")
+        check_panel("幻玉", 0, 0)
+        self.post("request_box_gacha_reset", vc="63000", expected=400)
+        self.grant_material("medal", 1100)
+        self.grant_material("tough_medal", 200)
+        check_panel("幻玉", 1100, 10)
+        args = dict(gacha_id=999996, local_request_id="medal-ten")
+        with mock.patch.object(gacha.random, "choices", wraps=gacha.random.choices) as choose:
+            result = self.post("request_campaign_gacha", **args)
+            choose.assert_called_once_with([73], weights=[7], k=10)
+        self.assertEqual([c["char_id"] for c in result["chara_array"]], [73] * 10)
+        self.assertEqual(self.post("request_campaign_gacha", **args), result)
+        check_panel("幻玉", 100, 1)
+        self.post("request_campaign_gacha", gacha_id=999996, expected=2002)
         self.assertEqual(self.post("request_campaign_gacha", gacha_id=32)["chara_array"][0]["char_id"], 73)
+        check_panel("幻玉", 0, 0)
+        self.post("request_campaign_gacha", gacha_id=32, expected=2002)
         toggle("medal", False)
         toggle("tough_medal", True)
-        self.assertEqual(self.post("request_gacha_param2")["box"]["medalName"], "強敵幻玉")
-        self.assertEqual(self.post("request_campaign_gacha", gacha_id=32)["chara_array"][0]["char_id"], 89)
-        self.post("request_box_gacha_reset", vc="63000")
-        toggle("tough_medal", False)
-        toggle("medal", True)
-        self.assertEqual(self.post("request_gacha_param2")["box"]["numRemain"], 0)
+        check_panel("強敵幻玉", 200, 1)
+        self.post("request_box_gacha_reset", vc="63000", expected=400)
+        for _ in range(2):
+            self.assertEqual(self.post("request_campaign_gacha", gacha_id=32)["chara_array"][0]["char_id"], 89)
+        check_panel("強敵幻玉", 0, 0)
+        with database.activities.transaction(self.db) as tx:
+            for kind in ("medal", "tough_medal", "box"):
+                self.assertIsNone(tx.snapshot("1", kind))
 
     def test_campaign_tabs_keep_box_and_friend_separate(self):
         self.post("request_campaign_gacha", gacha_id=16, expected=400)
@@ -1143,6 +1163,8 @@ class SimulationTests(unittest.TestCase):
 
     def test_box(self):
         fixtures.open_pool(self.db, "box", self.catalog)
+        panel = self.post("request_gacha_param2")["box"]
+        self.assertEqual((panel["boxMode"], panel["boxReset"], panel["numRemain"]), (0, 1, 3))
         draws = [self.post("request_campaign_gacha", gacha_id=1)["chara_array"][0]["char_id"]
                  for _ in range(3)]
         self.assertEqual(set(draws), set(self.catalog))
