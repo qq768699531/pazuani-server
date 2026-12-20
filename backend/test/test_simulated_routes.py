@@ -386,6 +386,15 @@ class SimulationTests(unittest.TestCase):
         self.assertEqual(wallet.balance(self.db, "1")["money"], before + 50)
         self.assertEqual(self.post("request_mypage_stage", **params)["stage_array"][0]["clr_flag"], 1)
 
+    def test_regular_shop_items_do_not_restart_expired_sales_on_refresh(self):
+        items = self.post("request_mypage")["shop_items"]
+        self.assertTrue(items)
+        for item in items:
+            self.assertIsNone(item["sale_info"])
+            self.assertGreater(item["price"], 0)
+        for _ in range(2):
+            self.assertEqual(self.post("request_shop_item")["shop_items"], items)
+
     def test_receipt_retry_window_and_concurrent_orders(self):
         from concurrent.futures import ThreadPoolExecutor
         args = dict(sale_id=0, quantity=1, sub_id=-1)

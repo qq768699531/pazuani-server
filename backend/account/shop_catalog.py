@@ -7,9 +7,10 @@ BAGS = {1: ("演習応援袋", 100, ((0, 2), (11, 2))), 2: ("召喚福袋", 300,
 
 
 def items():
+    # The client starts the sale timer for any non-null SaleInfo, even if end_date is zero.
     return [dict(sale_item_id=(1, 5, 46, 16)[i], ctgry_id=1, name=name, price=price, use_item_id=kind,
                  set_num=1, description=name + " ×1", icon_id=ICONS[kind], version=1,
-                 sale_info={"end_date": 0, "price": price})
+                 sale_info=None)
             for i, (kind, name, price) in enumerate(ITEMS)]
 
 
