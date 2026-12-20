@@ -2,7 +2,6 @@
 import battles
 import puzzle_rules
 import database.activities
-import wallet
 
 ACTIONS = frozenset("""awake_event_reward awake_event_special_reward awake_event_special_start awake_event_start use_bp_awake_event
 quest_event_start quest_event_start_symbol_encount quest_user_update_for_lose quest_user_update_for_result
@@ -64,7 +63,7 @@ def _start(tx, user, action, mode, data, catalog, char):
     else:
         battles.spend(tx, user, "stamina", cost)
     name = {"awake": "覚醒", "survival": "生き残り戦", "tough": "強敵",
-            "quest": "探索", "sugoroku": "すごろく"}[mode]
+            "sugoroku": "すごろく"}[mode]
     seq, area = battles.build(catalog, char, name, level, hp, cost, rate)
     if mode == "awake":
         response = dict(battleSeq=seq, areaParam=area, advPartId=0, afterBattleAdvPartId=0)
@@ -110,24 +109,17 @@ def clear(tx, user, payload):
     for flag, mode in (("b_survival", "survival"), ("b_sugoroku", "sugoroku")):
         if bool(payload.get(flag, 0)) != (run["mode"] == mode):
             raise LookupError("event mismatch")
+    if run["mode"] == "quest":
+        raise LookupError("unavailable Quest settlement")
     if run["mode"] == "tough" and not run["settled"]:
         raise LookupError("awaiting damage")
     return _finish(tx, user, run)
 
 
-def _award_search_points(tx, user, run):
-    before = tx.value(user, "search")
-    tx.add(user, "search", 2)
-    reward = before % 5 >= 3
-    if reward:
-        wallet.change(tx, user, money=50)
-    run["search"] = dict(get_search_point=2, search_point_total_before=before, is_reward_get=reward,
-                         reward_param=[dict(reward_name="50両", search_point=before+2)] if reward else [])
-    tx.store(user, "event", run)
-
-
 def handle(db, user, action, data, catalog):
     mode = _mode(action)
+    if mode == "quest":
+        raise LookupError("Quest encounter definitions unavailable")
     for key in ("area_id", "em_sugoroku_id", "em_quest_id", "quest_id", "map_id", "survival_id",
                 "tough_enemy_id", "em_tough_enemy_id", "difficulty", "em_difficulty"):
         if key in data and (type(data[key]) is not int or data[key] != 1):
@@ -155,20 +147,7 @@ def handle(db, user, action, data, catalog):
             raise ValueError("invalid damage")
         if mode == "tough" and damage is None:
             raise ValueError("missing damage")
-        if action == "quest_user_update_symbol_encount":
-            if damage is None:
-                raise ValueError("missing damage")
-            if not run["settled"]:
-                run["damage"] = min(500, damage)
-                tx.store(user, "event", run)
-            return {}
         _finish(tx, user, run, damage, action.endswith("_lose"))
-        if action == "quest_user_update_for_result":
-            if not run["won"]:
-                raise LookupError("lost encounter")
-            if "search" not in run:
-                _award_search_points(tx, user, run)
-            return run["search"]
         if action == "survival_area_clear":
             money = run["clear"]["get_money"]
             return dict(m_get_reward=[dict(em_times=tx.value(user, "survival.wins"), em_stage_num=1,

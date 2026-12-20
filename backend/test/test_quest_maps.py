@@ -1,0 +1,104 @@
+"""Signed requests with isolated QuestParam fixtures."""
+import json
+from pathlib import Path
+import unittest
+from unittest.mock import patch
+
+import quest_map_assets
+import wallet
+from . import test_simulated_routes
+
+
+class QuestTests(unittest.TestCase):
+    post = test_simulated_routes.SimulationTests.post
+
+    def setUp(self):
+        test_simulated_routes.SimulationTests.setUp(self)
+        self.path = Path(self.db.definitions).with_name("quest_v63000.json")
+        clock = patch("server_clock.unix_seconds", return_value=1900000000)
+        clock.start()
+        self.addCleanup(clock.stop)
+        grid = quest_map_assets.QuestMap(128, 128, bytes([200, 50, 7, 13]) + bytes([13])*16380,
+                                        (7, 13, 50, 200))
+        mock_map = patch("quest_maps.load_map", return_value=grid)
+        self.load_map = mock_map.start()
+        self.addCleanup(mock_map.stop)
+        self.param = dict(map_id=50, quest_id=31, start_pos_id_x=1, start_pos_id_y=1,
+                          is_outside_period=False, end_time=2000000000,
+                          quest_player=dict(pos_id_x=1, pos_id_y=1, hp_rate=1.0, remaining_step_num=12,
+                                            user_name="source", search_point=2, movable_flag_array=[3],
+                                            damage_reduce_rate_array=[0, 0], key_num_array=[0]*5,
+                                            encount_adjust_rate=0, auto_recover_rate=0),
+                          quest_map_mass=[dict(mass_type=k, image_no=img, move_flag=flag,
+                                               damage_value=0, ene_encount_rate=0, ene_encount_table_id=0)
+                                          for k, img, flag in ((7, 7, 5), (13, 13, 0), (50, 12, 3), (200, 1, 0))],
+                          quest_map_obj=[dict(type=40, map_id=50, pos_id_x=1, pos_id_y=1, name="start",
+                                              uid=1, icon_id=0, param1=0, param2=0, param3=0, param4=0, param5=0)],
+                          quest_search_point=[dict(search_point_id=1, get_point=3)])
+
+        self.initial = self.param["quest_player"].copy()
+
+    def write(self):
+        source = {"quest": self.param, "initial_player": self.initial, "boards": {"7": "board"}}
+        self.path.write_text(json.dumps(source), encoding="utf8")
+
+    def test_explicit_map_and_moves(self):
+        self.write()
+        before = wallet.balance(self.db, "1")
+        self.assertEqual(self.post("request_quest_init"), dict(map_id=50, is_outside_period=False))
+        view = self.post("request_quest")
+        self.load_map.assert_called_with(50, self.path.parent)
+        self.assertEqual(view["quest_map_mass"], self.param["quest_map_mass"])
+        self.assertNotEqual(view["quest_player"]["user_name"], "source")
+        ids = dict(map_id=50, quest_id=31)
+        self.assertEqual(self.post("request_quest_user_move", **ids)["remaining_step_num"], 11)
+        update = dict(ids, old_pos_id_x=1, old_pos_id_y=1, pos_id_x=2, pos_id_y=1)
+        for field, value in (("map_id", 1), ("quest_id", 1), ("pos_id_x", 0), ("pos_id_x", 3)):
+            self.post("request_quest_user_update", **{**update, field: value}, expected=2502)
+        self.post("request_quest_user_update", **update)
+        self.post("request_quest_user_update", **update, expected=2502)
+        self.post("request_quest_user_update", **dict(update, old_pos_id_x=2, pos_id_x=3), expected=2502)
+        player = self.post("request_quest")["quest_player"]
+        self.assertEqual((player["pos_id_x"], player["remaining_step_num"], player["search_point"]), (2, 11, 5))
+        self.assertEqual(self.post("request_quest", "2")["quest_player"]["pos_id_x"], 1)
+        self.assertEqual(wallet.balance(self.db, "1"), before)
+
+    def test_do_not_replay_captured_account(self):
+        self.param.update(unknown="private", quest_present=["private"], quest_friend=["private"])
+        self.param["quest_player"].update(user_id="private", pos_id_x=7, search_point=5000,
+                                          remaining_step_num=999, equip={"secret": "private"})
+        self.param["quest_map_obj"].append(dict(self.param["quest_map_obj"][0], type=1, name="private"))
+        self.param["quest_map_mass"][0]["secret"] = "private"
+        self.path.write_text(json.dumps(self.param), encoding="utf8")
+        self.post("request_quest", expected=2502)
+        self.write()
+        result = self.post("request_quest")
+        self.assertNotIn("private", json.dumps(result))
+        player = result["quest_player"]
+        self.assertEqual((player["pos_id_x"], player["search_point"], player["remaining_step_num"]), (1, 2, 12))
+        self.initial["pos_id_x"] = 7
+        self.write()
+        self.post("request_quest_init", expected=2502)
+
+    def test_period_end_blocks_progress(self):
+        self.write()
+        self.assertEqual(self.post("request_quest_board", board_id=7), {"text": "board"})
+        for end_time in (1900000000, 1899999999):
+            self.param["end_time"] = end_time
+            self.write()
+            self.assertTrue(self.post("request_quest_init")["is_outside_period"])
+            self.assertTrue(self.post("request_quest")["is_outside_period"])
+            self.post("request_quest_user_move", expected=2502)
+            self.post("request_quest_user_update", old_pos_id_x=1, old_pos_id_y=1,
+                      pos_id_x=2, pos_id_y=1, expected=2502)
+            self.post("request_quest_board", board_id=7, expected=2502)
+            self.assertEqual(self.post("request_quest")["quest_player"]["pos_id_x"], 1)
+
+    def test_reject_missing_image_or_mass(self):
+        self.post("request_quest_init", expected=2502)
+        self.param["quest_map_mass"][-1]["image_no"] = 200
+        self.write()
+        self.post("request_quest", expected=2502)
+        self.param["quest_map_mass"].pop()
+        self.write()
+        self.post("request_quest", expected=2502)

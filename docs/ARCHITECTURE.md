@@ -48,7 +48,7 @@
 
 默认配置为三个选择定义 `(adv_part_id=1, area_id=-1)`，四事件为 TOP/START→1、END/HOME→2。这是用户明确授权的自建规则，允许重复播放，不是还原的原服映射。原客户端静态调用确认初始教程使用此请求键及 START/END；已解事件 1 引用 Tutorial001（战前），事件 2 引用 Tutorial002（战后），调试事件 900001 不参与映射。客户端没有通用的零或负事件 ID 跳过机制，不能用这些值代替未知事件。
 
-演习场采用无剧情的测试兼容规则。已完成教程的玩家请求 `(adv_part_id=0, area_id=1)` 时，返回区域 1、`advPartId=0` 和四个为 0 的事件编号。v63000 的 `MyPageBattle.Update` 仍会请求并等待剧情响应（0x5B811C、0x5B813C）。仅当 `advPartId` 和 `start_event_id` 均为正才可能播放开场（0x5BAB70），战后事件另检查 `end_event_id`（0x5B8810）。其余请求继续按所选武将的剧情配置查找。
+[物语战](STORY_V63000.md) 先按关卡与区域查找明确的剧情配置。原有独立演习场没有绑定事件时，已完成教程的玩家请求 `(adv_part_id=0, area_id=1)` 时，返回区域 1、`advPartId=0` 和四个为 0 的事件编号。v63000 的 `MyPageBattle.Update` 仍会请求并等待剧情响应（0x5B811C、0x5B813C）。仅当 `advPartId` 和 `start_event_id` 均为正才可能播放开场（0x5BAB70），战后事件另检查 `end_event_id`（0x5B8810）。其余请求继续按所选武将的剧情配置查找。
 
 播放标记接受该剧情的 `event_type=0至3`，按字符串 `user_id` 保存并去重；教程完成后仍允许读取剧情和记录战后/重播标记，不重新创建待教程状态。其他剧情或播放类型仍拒绝。未定义的剧情/区域返回 503，并记录 `Tutorial story unavailable reason=story_mapping_missing` 及选择、剧情和区域编号，不输出用户标识或密钥。运行资源目录须包含两事件的 `Event\xml\xml_Event_00000{1,2}.assetbundle` 和 `Event\txt\txt_Event_00000{1,2}.assetbundle`；原有资源索引按原字节发布它们，不把解出的文本替换成下载包。后续区域分支与实际 APK 播放仍未验证，不能据接口成功认定完整教程可用。
 

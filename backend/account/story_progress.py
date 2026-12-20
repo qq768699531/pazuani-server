@@ -1,0 +1,165 @@
+"""Read explicit v63000 event assignments next to the definition database."""
+
+import json
+from pathlib import Path
+
+import database.player
+from tutorial_catalog import STORY_FIELDS
+
+EVENTS = ("top_event_id", "start_event_id", "end_event_id", "home_event_id")
+
+
+def _number(value, low=0):
+    return type(value) is int and low <= value < 2 ** 31
+
+
+def _conditions(values):
+    return isinstance(values, list) and all(
+        isinstance(item, list) and len(item) == 2 and _number(item[0], 1)
+        and _number(item[1]) and item[1] < len(EVENTS) for item in values)
+
+
+def _parse(raw):
+    if not isinstance(raw, dict) or not all(isinstance(raw.get(k), list) for k in ("parts", "characters")):
+        raise ValueError("expected parts and characters arrays")
+    rows, actors = {}, {}
+    assignments = set()
+    for row in raw["parts"]:
+        if not isinstance(row, dict):
+            raise ValueError("invalid story part")
+        stage, area, response = (row.get(k) for k in ("stage_info", "area_info", "response"))
+        if (not all(isinstance(obj, dict) for obj in (stage, area, response))
+                or set(response) != STORY_FIELDS or not all(_number(v) for v in response.values())
+                or not _number(response["advPartId"], 1)
+                or not _number(stage.get("stage_id"), 1) or not _number(stage.get("adv_part_id"))
+                or not _number(area.get("area_id"), 1) or area["area_id"] != response["area_id"]
+                or not isinstance(stage.get("stage_name"), str) or not isinstance(area.get("area_name"), str)
+                or not _number(area.get("area_consumption")) or not _number(area.get("num_battle"))
+                or not _conditions(row.get("requires")) or not _conditions(row.get("completion"))
+                or type(row.get("home_stock")) is not bool
+                or row["home_stock"] and not response["home_event_id"]):
+            raise ValueError("invalid v63000 stage, area or event assignment")
+        chara_ids = row.get("acquired_chara_ids", [])
+        if not isinstance(chara_ids, list) or not all(_number(key, 1) for key in chara_ids):
+            raise ValueError("invalid story acquisition character IDs")
+        part = response["advPartId"]
+        key = (stage["adv_part_id"], area["area_id"])
+        if part in rows or key in assignments:
+            raise ValueError("duplicate story mapping")
+        assignments.add(key)
+        rows[part] = {**row, **response}
+
+    for group in raw["characters"]:
+        if not isinstance(group, dict):
+            raise ValueError("invalid story actor response")
+        columns = [group.get(k) for k in ("chara_id_list", "nameList", "modelIdList", "rarityList")]
+        if isinstance(columns[0], str):
+            columns[0] = json.loads(columns[0])
+        if not all(isinstance(c, list) and len(c) == len(columns[0]) for c in columns):
+            raise ValueError("inconsistent story actor lists")
+        for key, name, model, star in zip(*columns):
+            if (not _number(key, 1) or not isinstance(name, str) or not name.strip()
+                    or not _number(model) or not _number(star)):
+                raise ValueError("invalid story actor")
+            # Captures use client indices. service.response converts back once.
+            actor = dict(id=key, name=name, model_id=model + 1, star_id=star)
+            if actors.setdefault(key, actor) != actor:
+                raise ValueError("conflicting story actor")
+    return rows, actors
+
+
+def read(path):
+    try:
+        raw = Path(path).read_text(encoding="utf-8-sig")
+    except FileNotFoundError:
+        return {}, {}
+    try:
+        return _parse(json.loads(raw))
+    except (ValueError, RecursionError) as exc:
+        raise LookupError("invalid story_v63000.json") from exc
+
+
+def _catalog(db):
+    # A user-only database has no game-definition directory.
+    definitions = getattr(db, "definitions", None)
+    if definitions is None:
+        return {}, {}
+    return read(Path(definitions).with_name("story_v63000.json"))
+
+
+def parts(db, user):
+    return _catalog(db)[0]
+
+
+def characters(db):
+    return _catalog(db)[1]
+
+
+def completed(row, played):
+    return bool(row["completion"]) and all(tuple(key) in played for key in row["completion"])
+
+
+def unlocked(db, user, played, rows=None):
+    if not database.player.is_tutorial_complete(db, user):
+        return ()
+    if rows is None:
+        rows = parts(db, user)
+    return tuple(part for part, row in rows.items()
+                 if all(tuple(key) in played for key in row["requires"]))
+
+
+def acquired(db, user, data, owned, catalog):
+    # INetReqAdvPartCharaGet.req writes ToJson(list) as a JSON string.
+    ids = data.get("chara_id_list")
+    if isinstance(ids, str):
+        try:
+            ids = json.loads(ids)
+        except RecursionError:
+            raise ValueError("invalid character list") from None
+    if not isinstance(ids, list) or not all(_number(key, 1) for key in ids):
+        raise ValueError("invalid character list")
+    rows = parts(db, user)
+    played = database.player.played_story_events(db, user)
+    stages = {}
+    for part in unlocked(db, user, played, rows):
+        row = rows[part]
+        stage = row["stage_info"]
+        # The stage reward item ID does not establish a character association.
+        for key in row.get("acquired_chara_ids", ()):
+            stages.setdefault(key, {})[stage["stage_id"]] = stage["stage_name"]
+    stage_names, chara_names = [], []
+    for key in dict.fromkeys(ids):
+        if key not in owned or key not in (catalog or {}) or key not in stages:
+            continue
+        for name in stages[key].values():
+            stage_names.append(name)
+            chara_names.append(catalog[key]["param"]["em_name"])
+    return dict(isAdvPartGet=bool(stage_names), stageNameList=stage_names, charaNameList=chara_names)
+
+
+class StoryLocked(LookupError):
+    pass
+
+
+def lookup(db, payload):
+    part, area = payload.get("adv_part_id"), payload.get("area_id")
+    if type(part) is not int:
+        raise ValueError("adv_part_id must be an integer")
+    if type(area) is not int:
+        raise ValueError("area_id must be an integer")
+    user = payload["user_id"]
+    rows = parts(db, user)
+    # MyPageBattle requests the stage part and area. EventPlayTask requests
+    # the returned advPartId again with INetReqAdvPartData's default area.
+    if area == -1:
+        row = rows.get(part)
+    else:
+        row = next((item for item in rows.values() if item["area_id"] == area
+                    and item["stage_info"]["adv_part_id"] == part), None)
+    if row is None:
+        if part in rows:
+            raise StoryLocked("story area unavailable")
+        return None
+    if row["advPartId"] not in unlocked(db, user, database.player.played_story_events(db, user), rows):
+        raise StoryLocked("story part unavailable")
+    return {key: row[key] for key in STORY_FIELDS}

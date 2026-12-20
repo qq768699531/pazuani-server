@@ -469,21 +469,6 @@ def party_abilities(tx, user, catalog):
             yield skill["em_cnattypeid"] - 1, skill, param
 
 
-def quest_abilities(tx, user, catalog):
-    """Test compatibility for the single exploration map. Never stack duplicate rates."""
-    result = {"steps": 0, "reduce": [0, 0], "recover": 0, "encounter": 0}
-    for index, skill, param in party_abilities(tx, user, catalog):
-        if index in (110, 111):
-            result["reduce"][index - 110] = 100
-        elif index in (108, 112, 113):
-            key = {108: "steps", 112: "encounter", 113: "recover"}[index]
-            limit = 6 if index == 108 else 100
-            result[key] = max(result[key], min(limit, skill["em_cnat_ci"]))
-        elif index == 118 and "unlock" not in result:
-            result["unlock"] = (param["em_name"], skill["em_cnatname"])
-    return result
-
-
 def reward_rates(tx, user, catalog):
     """Snapshot server-defined rates as integer basis points before the battle."""
     rates = {}

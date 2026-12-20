@@ -12,6 +12,7 @@ import missions
 import server_clock
 import shop_catalog
 import shop_limits
+import story_progress
 from event_boards import number
 from simulated_catalog import VIEWS
 
@@ -164,15 +165,9 @@ def handle(db, user, action, data, catalog, enabled):
             routes = character_evolution.routes(catalog)
             return {"em_id_array": [{"em_id": k} for k in sorted(tx.ownership(user)) if k in routes]}
         if action == "adv_part_chara_get":
-            ids = data.get("chara_id_list", [])
-            if not isinstance(ids, list) or any(type(k) is not int for k in ids):
-                raise ValueError("invalid character list")
-            owned = tx.ownership(user)
-            names = [catalog[k]["param"]["em_name"] for k in dict.fromkeys(ids)
-                     if k in owned and k in (catalog or {})]
-            return dict(isAdvPartGet=bool(names), stageNameList=["演習場"]*len(names), charaNameList=names)
+            return story_progress.acquired(db, user, data, tx.ownership(user), catalog)
         if action.startswith(("quest", "sugoroku", "use_bp_")):
-            return event_boards.handle(tx, user, action, data, view, party[0] if party else None, catalog)
+            return event_boards.handle(db, tx, user, action, data, view, party[0] if party else None)
         if action == "awake_event":
             char = battles.enemy(tx, user, "awake", tx.value(user, "awake.wins"), catalog)
             return event_views.handle(tx, user, action, data, view, party, catalog[char]["param"])

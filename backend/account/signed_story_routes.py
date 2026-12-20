@@ -14,6 +14,7 @@ import commander_state
 import friends
 import gacha
 import story_gifts
+import story_progress
 import tutorial_catalog
 import service
 from signed_result import RESPONDED, UNHANDLED
@@ -47,6 +48,26 @@ def _battle_composition(db, user, helper_id, catalog):
             helper_level = commander_state.position(tx, helper, rules).level
             slots = [*slots, party[0]]
         return {"equip_array": slots, "user_level": level, "help_user_level": helper_level}
+
+
+def _story_event_available(server, user_id, part, kind, *, gifts=False):
+    if not 0 <= kind < len(story_progress.EVENTS):
+        return False
+    field = story_progress.EVENTS[kind]
+    db = server.db
+    parts = story_progress.parts(db, user_id)
+    if part in parts:
+        played = set(database.player.played_story_events(db, user_id))
+        return parts[part][field] > 0 and part in story_progress.unlocked(db, user_id, played, parts)
+    if gifts and any(key[:2] == (part, kind) for key in server.story_gift_catalog):
+        return True
+    selection = database.player.starter_selection(db, user_id)
+    if selection is None:
+        raise LookupError("persisted tutorial starter selection unavailable")
+    tutorials = getattr(server, "tutorial_definitions", None)
+    tutorial_catalog.character(tutorials, selection)
+    return any(story["adv_part_id"] == part and story["response"][field] > 0
+               for story in tutorials[selection]["stories"])
 
 
 def dispatch(self, payload):
@@ -155,8 +176,7 @@ def dispatch(self, payload):
                for key in ("adv_part_id", "event_type")):
             raise ValueError("adv_part_id and event_type must be 32-bit integers")
         story = (payload["adv_part_id"], payload["event_type"])
-        configured = any(key[:2] == story for key in self.server.story_gift_catalog)
-        if not configured and story not in ((1, 1), (1, 2)):
+        if not _story_event_available(self.server, payload["user_id"], *story, gifts=True):
             self.error_reason = "story_gift_mapping_missing"
             self.respond(404, {"error": "not found"})
             return RESPONDED
@@ -206,17 +226,12 @@ def dispatch(self, payload):
             self.error_reason = "story_play_save_missing"
             self.respond(409, {"error": "save unavailable"})
             return RESPONDED
-        selection = database.player.starter_selection(self.server.db, user_id)
-        tutorials = getattr(self.server, "tutorial_definitions", None)
-        if selection is None:
-            raise LookupError("persisted tutorial starter selection unavailable")
-        tutorial_catalog.character(tutorials, selection)
-        if payload["event_type"] not in (0, 1, 2, 3):
+        part, kind = payload["adv_part_id"], payload["event_type"]
+        if kind not in (0, 1, 2, 3):
             self.error_reason = "story_event_type_not_supported"
             self.respond(404, {"error": "not found"})
             return RESPONDED
-        if not any(story["adv_part_id"] == payload["adv_part_id"]
-                   for story in tutorials[selection]["stories"]):
+        if not _story_event_available(self.server, user_id, part, kind):
             self.error_reason = "story_adv_part_mapping_missing"
             self.respond(404, {"error": "not found"})
             return RESPONDED

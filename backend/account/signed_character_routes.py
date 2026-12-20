@@ -1,5 +1,7 @@
 """Signed protocol routes for this business domain."""
 
+from collections import ChainMap
+
 import character_collection
 import character_detail_simulation
 import character_formation_protocol
@@ -16,6 +18,7 @@ import gacha
 import server_clock
 import logging
 import service
+import story_progress
 from signed_result import RESPONDED, UNHANDLED
 
 
@@ -270,8 +273,12 @@ def dispatch(self, payload):
             self.error_reason = "save_missing_or_tutorial_state_unsupported"
             self.respond(409, {"error": "tutorial state unavailable"})
             return RESPONDED
+        actors = story_progress.characters(self.server.db)
+        catalog = self.server.character_catalog
+        if actors and catalog is not None:
+            catalog = ChainMap(actors, catalog)
         try:
-            data = service.character_list(payload, self.server.character_catalog,
+            data = service.character_list(payload, catalog,
                                           self.server.character_placeholder_defaults,
                                           getattr(self.server, "story_characters", None),
                                           starter_id=starter_id)

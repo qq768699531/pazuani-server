@@ -17,6 +17,7 @@ import database.player
 import numeric_rules
 import recovery
 import server_clock
+import story_progress
 import wallet
 
 
@@ -38,6 +39,33 @@ def stage(db, user):
             "used_key_num": 0, "minute_limit": 0, "only_onceday": 0, "mode_grace": 0,
             "adv_part_id": ADV_PART_ID, **{"only_" + day: 0 for day in
                                ("monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday")}}
+
+
+def _stories(db, user, rows=None):
+    if rows is None:
+        rows = story_progress.parts(db, user)
+    played = set(database.player.played_story_events(db, user))
+    for part in story_progress.unlocked(db, user, played, rows):
+        row = rows[part]
+        done = story_progress.completed(row, played)
+        stage_info = dict(row["stage_info"])
+        area_info = dict(row["area_info"])
+        if done:
+            area_info.update(clr_flag=1, new_flag=0)
+        yield stage_info, area_info, row
+
+
+def stages(db, user, campaign, story):
+    # MyPageBattle.CreateINetReqMyPageStage sets both flags for ADV_EVENT.
+    if story:
+        result = {}
+        for info, _, _ in _stories(db, user):
+            result.setdefault(info["stage_id"], info)
+        return list(result.values())
+    info = stage(db, user)
+    if campaign:
+        info.update(stage_name="探索演習", cam_end_date=2147483647)
+    return [info]
 
 
 def stage_story(db, payload):
@@ -102,6 +130,12 @@ def handle(db, user, action, payload, catalog):
     if not database.player.is_tutorial_complete(db, user):
         raise LookupError("training locked")
     if action == "mypage_area":
+        if payload.get("cam_mode") is True and type(payload.get("stage_id")) is int:
+            rows = story_progress.parts(db, user)
+            areas = [area for stage_info, area, _ in _stories(db, user, rows)
+                     if stage_info["stage_id"] == payload["stage_id"]]
+            if areas or any(row["stage_info"]["stage_id"] == payload["stage_id"] for row in rows.values()):
+                return {"bSDCampaign": False, "area_array": areas}
         if payload.get("stage_id") != AREA or type(payload.get("cam_mode")) is not bool:
             return {"bSDCampaign": False, "area_array": []}
         info = stage(db, user)
@@ -118,6 +152,16 @@ def handle(db, user, action, payload, catalog):
         area = result.get("area_id")
     else:
         area = payload.get("area_id")
+    if type(area) is int and payload.get("cam_mode") is True:
+        rows = story_progress.parts(db, user)
+        for _, info, row in _stories(db, user, rows):
+            if info["area_id"] == area:
+                if action == "mypage_battle_start" and row.get("area_param"):
+                    return {"area_param": row["area_param"]}
+                # A sequence alone cannot establish stamina and settlement rules.
+                raise LookupError("story battle unavailable")
+        if any(row["area_info"]["area_id"] == area for row in rows.values()):
+            raise LookupError("story area locked")
     if type(area) is not int or area != AREA or type(payload.get("cam_mode", False)) is not bool:
         raise ValueError("invalid training area")
     with database.activities.transaction(db) as tx:

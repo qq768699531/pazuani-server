@@ -9,6 +9,7 @@ import evolution_inventory
 import home_state
 import friends
 import training
+import story_progress
 import json
 import logging
 import mail
@@ -108,13 +109,13 @@ def dispatch(self, payload):
             self.respond(409, {"error": "save unavailable"})
             return RESPONDED
         db = self.server.db
-        selection = database.player.starter_selection(db, user_id)
-        tutorials = getattr(self.server, "tutorial_definitions", None) or {}
-        played = {key for key, _ in database.player.played_story_events(db, user_id)}
-        stories = tutorials.get(selection, {}).get("stories", [])
-        data = {"advPartIdList": sorted({r["adv_part_id"] for r in stories
-                                      if r["area_id"] == 0 and r["adv_part_id"] > 0
-                                      and r["adv_part_id"] not in played})}
+        played = set(database.player.played_story_events(db, user_id))
+        parts = story_progress.parts(db, user_id)
+        data = {"advPartIdList": [
+            part for part in story_progress.unlocked(db, user_id, played, parts)
+            if parts[part]["home_stock"] and parts[part]["home_event_id"] > 0
+            and (part, 3) not in played
+        ]}
     elif self.path in (service.RESTAURANT_HOME_PATH, service.RESTAURANT_EXIT_PATH):
         user_id = service.parse_user_id(payload)
         if self.path == service.RESTAURANT_HOME_PATH:
@@ -256,10 +257,10 @@ def dispatch(self, payload):
             self.respond(409, {"error": "save unavailable"})
             return RESPONDED
         stages = []
-        if not payload["adv_event_mode"] and database.player.is_tutorial_complete(self.server.db, user_id):
-            stages = [training.stage(self.server.db, user_id)]
-            if payload["cam_mode"]:
-                stages[0].update(stage_name="探索演習", cam_end_date=2147483647)
+        if database.player.is_tutorial_complete(self.server.db, user_id):
+            stages = training.stages(self.server.db, user_id, payload["cam_mode"], payload["adv_event_mode"])
+            if payload["adv_event_mode"] and not stages:
+                logging.warning("No unlocked story stages. Check runtime/story_v63000.json and prerequisites.")
         data = {"stage_array": stages, "survival_info": None, "grace_road_info": None}
     elif self.path in (service.MY_PAGE_PATH, service.MY_FRIENDS_PATH,
                        service.EQUIP_DATA_PATH, service.CHARA_BOOST_PATH,
@@ -317,7 +318,14 @@ def dispatch(self, payload):
         elif self.path == service.CHARA_LEVEL_PATH:
             data = character_synthesis.level_data(self.server.character_catalog, self.server.db)
         else:
-            data = training.stage_story(self.server.db, payload)
+            try:
+                data = story_progress.lookup(self.server.db, payload)
+            except story_progress.StoryLocked:
+                self.error_reason = "story_part_unavailable"
+                self.respond(404, {"error": "story part unavailable"})
+                return RESPONDED
+            if data is None:
+                data = training.stage_story(self.server.db, payload)
             if data is None:
                 data = service.tutorial_story(
                     self.server.db, payload, getattr(self.server, "tutorial_definitions", None))

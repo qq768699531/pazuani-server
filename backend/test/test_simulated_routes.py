@@ -738,7 +738,8 @@ class SimulationTests(unittest.TestCase):
         self.assertEqual(self.post("request_stock_friend")["friendUseList"], [2])
         self.assertEqual(self.post("request_battle_friend_list")["drawList"][0]["useCount"], 1)
         old = wallet.balance(self.db, "2")["money"]
-        for mode, field in (("quest", "send_user_id"), ("sugoroku", "friend_id")):
+        self.post("request_quest_user_add_present", send_user_id=2, em_num=50000, expected=2502)
+        for mode, field in (("sugoroku", "friend_id"),):
             for _ in range(2):
                 self.post(f"request_{mode}_user_add_present", **{field: 2}, em_num=50000)
             action = f"request_{mode}_user_get_present"
@@ -748,7 +749,7 @@ class SimulationTests(unittest.TestCase):
             self.post(action, "2", uid_list=[uid, uid], expected=mock.ANY)
             self.post(action, "2", uid_list=[uid])
             self.post(action, "2", uid_list=[uid], expected=mock.ANY)
-        self.assertEqual(wallet.balance(self.db, "2")["money"], old + 40)
+        self.assertEqual(wallet.balance(self.db, "2")["money"], old + 20)
 
     def test_sugoroku_board_has_complete_positions_and_wraps_to_start(self):
         board = self.post("request_sugoroku")
@@ -775,31 +776,11 @@ class SimulationTests(unittest.TestCase):
         self.post("request_sugoroku_user_update", pos_id=3, expected=2501)
         self.assertEqual(wallet.balance(self.db, "1")["money"], before+20)
 
-    def test_quest_abilities_use_selected_units_and_refill_only_once(self):
-        skill = self.catalog[41]["param"]["em_cnat"]
-        skill.update(em_cnattypeid=111)
-        self.assertEqual(self.post("request_quest")["quest_player"]["damage_reduce_rate_array"], [100, 0])
-        skill.update(em_cnattypeid=109, em_cnat_ci=2)
-        for i in range(6):
-            self.post("request_quest_user_update", old_pos_id_x=0, old_pos_id_y=i, pos_id_x=0, pos_id_y=i+1)
-        self.post("request_use_bp_quest")
-        self.post("request_use_bp_quest")
-        self.assertEqual(self.post("request_quest_charge")["bonus_step"], 2)
-        self.assertEqual(self.post("request_quest")["quest_player"]["remaining_step_num"], 8)
-
     def test_boards(self):
         old = wallet.balance(self.db, "1")["money"]
-        for i in range(6):
-            self.post("request_quest_user_move", quest_id=1, map_id=1)
-            args = dict(old_pos_id_x=i, old_pos_id_y=0, pos_id_x=i+1, pos_id_y=0)
-            if i == 1:
-                self.post("request_quest_user_update", **args, expected=2502)
-                self.post("request_quest_open_door", pos_id_x=2, pos_id_y=0, obj_type=7)
-            self.post("request_quest_user_update", **args)
-            self.post("request_quest_user_update", **args, expected=2502)
-        self.assertEqual(self.post("request_quest_charge")["base_step"], 0)
-        self.post("request_use_bp_quest")
-        self.assertEqual(self.post("request_quest")["quest_player"]["remaining_step_num"], 6)
+        self.post("request_quest_user_move", quest_id=1, map_id=1, expected=2502)
+        self.post("request_quest_open_door", pos_id_x=2, pos_id_y=0, obj_type=7, expected=2502)
+        self.post("request_quest_user_update", old_pos_id_x=0, old_pos_id_y=0, expected=2502)
         for pos in (6, 2):
             self.post("request_use_bp_sugoroku")
             self.assertEqual(self.post("request_sugoroku_dice_throw_again", sugoroku_id=1)["dice_no_table"],
@@ -807,7 +788,7 @@ class SimulationTests(unittest.TestCase):
             self.post("request_sugoroku_user_update", pos_id=pos)
             self.post("request_sugoroku_user_update", pos_id=pos, expected=2501)
         self.assertEqual(self.post("request_sugoroku")["sugoroku_player"]["lap_num"], 1)
-        self.assertEqual(wallet.balance(self.db, "1")["money"], old + 150)
+        self.assertEqual(wallet.balance(self.db, "1")["money"], old + 100)
 
     def test_raid_and_event_use_entry_skill_rates(self):
         database.player.mark_tutorial_complete(self.db, "1")
@@ -838,7 +819,7 @@ class SimulationTests(unittest.TestCase):
         for action, args, slot, field in (
             ("request_bigboss_battleSeq", raid, "raid_run", "seq"),
             ("request_awake_event_special_start", {"area_id": 1}, "event", "battleSeq"),
-            ("request_quest_event_start", {}, "event", "m_battle_sequence"),
+            ("request_sugoroku_event_start", {}, "event", "m_battle_sequence"),
         ):
             with self.subTest(action=action):
                 response = self.post(action, **args)
@@ -934,7 +915,7 @@ class SimulationTests(unittest.TestCase):
         self.assertEqual(self.post("request_tough_enemy_ready")["m_toughEnemyInfo"]["m_hp"], 200)
         self.post("request_tough_enemy_event_start", area_id=1)
         self.post("request_tough_enemy_user_update", damage=250)
-        for mode in ("sugoroku", "survival", "quest"):
+        for mode in ("sugoroku", "survival"):
             seq = self.post(f"request_{mode}_event_start")
             self.assertEqual(seq["m_area_param"]["area_id"], 1)
             flags = dict(b_survival=int(mode=="survival"), b_sugoroku=int(mode=="sugoroku"))
@@ -943,14 +924,13 @@ class SimulationTests(unittest.TestCase):
             if mode == "survival":
                 self.post("request_survival_user_update", times=999)
                 self.assertEqual(self.post("request_survival_area_clear")["m_get_reward"][0]["em_times"], 1)
-        self.assertEqual(self.post("request_quest_user_update_for_result")["get_search_point"], 2)
-        self.post("request_quest_event_start_symbol_encount")
-        self.post("request_quest_user_update_symbol_encount", damage=100)
-        self.post("request_quest_user_update_for_lose")
-        self.assertEqual(wallet.balance(self.db, "1")["money"], before + 250)
+        for action in ("user_update_for_result", "event_start_symbol_encount",
+                       "user_update_symbol_encount", "user_update_for_lose"):
+            self.post("request_quest_" + action, expected=2502)
+        self.assertEqual(wallet.balance(self.db, "1")["money"], before + 200)
         self.post("request_sugoroku_event_start")
-        self.post("request_quest_event_start")
-        self.assertEqual(wallet.balance(self.db, "1")["money"], before + 250)
+        self.post("request_quest_event_start", expected=2502)
+        self.assertEqual(wallet.balance(self.db, "1")["money"], before + 200)
 
     def test_owned_actions(self):
         self.assertEqual(self.post("request_invitecode_check", invite_code="2")["result"], 0)
@@ -1044,9 +1024,15 @@ class SimulationTests(unittest.TestCase):
             if name.endswith("_present") or name in ("quest_open_door", "quest_user_update", "support_bonus"):
                 continue  # covered in the stateful tests
             with self.subTest(name=name):
+                if name.startswith("quest") or name == "use_bp_quest":
+                    self.post("request_" + name, expected=2502)
+                    continue
                 response = self.post("request_" + name, **arguments.get(name, {}))
                 self.assertEqual(set(response), set(view))
-                self.assertNotEqual(response, view)
+                if name == "adv_part_chara_get":
+                    self.assertEqual(response, dict(isAdvPartGet=False, stageNameList=[], charaNameList=[]))
+                else:
+                    self.assertNotEqual(response, view)
         before = wallet.balance(self.db, "1")
         for name in simulated_catalog.INACTIVE:
             with self.subTest(name=name):
