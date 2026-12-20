@@ -288,7 +288,7 @@ def main():
     parser.add_argument("--illustrations", action="store_true", help="scan public illustration indexes by account")
     parser.add_argument("--search", help="optional paid full-archive search with X_BEARER_TOKEN")
     parser.add_argument("--pages", type=int, default=1)
-    parser.add_argument("--output", type=Path, default=ROOT / "runtime/x-research")
+    parser.add_argument("--output", type=Path, default=ROOT / "research/x-research")
     args = parser.parse_args()
     if args.pages < 1:
         parser.error("--pages must be positive")

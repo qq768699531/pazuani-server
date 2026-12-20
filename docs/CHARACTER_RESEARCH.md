@@ -21,7 +21,7 @@ python tools/gamer_leads.py --limit 5
 python tools/audit_characters.py --incremental
 ```
 
-默认缓存为 `runtime/character-audit/gamer`。离线模式可读取已缓存的 JSON 或本地 HTML。联网模式默认跳过已核实且没有缓存的主题，`--limit` 约束新增主题请求数。可追加主题号限定范围，仅在需要复查变动页面时对指定主题使用 `--refresh`。遇到 HTTP 429 时停止访问，稍后从缓存续查。核实结论写回相应来源表，再刷新审计索引。
+默认缓存为 `research/character-audit/gamer`。离线模式可读取已缓存的 JSON 或本地 HTML。联网模式默认跳过已核实且没有缓存的主题，`--limit` 约束新增主题请求数。可追加主题号限定范围，仅在需要复查变动页面时对指定主题使用 `--refresh`。遇到 HTTP 429 时停止访问，稍后从缓存续查。核实结论写回相应来源表，再刷新审计索引。
 
 ## 来源与证据
 

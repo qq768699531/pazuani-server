@@ -1,6 +1,6 @@
 # X 武将资料采集
 
-在仓库根目录设置 $env:PYTHONPATH="backend/account;backend;." 后运行 `python tools/character_posts.py`，读取 [官方帖子清单](../backend/account/character_sources.json)（post_urls），将正文、发布时间、原帖地址、图片地址和图片保存到 `runtime/x-research`。打开 index.html 可检索和核对，index.json 供后续处理。再次运行会复用完整记录，失败的链接会打印到控制台并返回非零退出码。
+在仓库根目录设置 $env:PYTHONPATH="backend/account;backend;." 后运行 `python tools/character_posts.py`，读取 [官方帖子清单](../backend/account/character_sources.json)（post_urls），将正文、发布时间、原帖地址、图片地址和图片保存到 `research/x-research`。打开 index.html 可检索和核对，index.json 供后续处理。再次运行会复用完整记录，失败的链接会打印到控制台并返回非零退出码。
 
 ## 批量采集
 

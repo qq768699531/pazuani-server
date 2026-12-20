@@ -44,7 +44,7 @@ python tools/restore_fc2.py
 python tools/restore_fc2.py --apply
 python tools/restore_character_reference.py
 python tools/restore_character_reference.py --apply
-python tools/audit_characters.py --incremental --output runtime/character-audit
+python tools/audit_characters.py --incremental --output research/character-audit
 ```
 
 两个导入工具均默认预览并回滚。停服后用 `--apply` 提交事务。FC2 工具另行备份定义库，可用 `--runtime` 指定目录。纪念版工具用 `--database` 指定定义库文件。输出数量包括参与调号的占位条目。导入工具拒绝修改模板库，重复预览应为 0。

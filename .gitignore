@@ -65,6 +65,10 @@ db.sqlite3-journal
 # Server runtime data, credentials, and diagnostics
 /runtime/
 
+# Offline research, client builds, signing material and backups
+/research/
+/artifacts/
+
 # Flask stuff:
 instance/
 .webassets-cache

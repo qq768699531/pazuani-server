@@ -8,6 +8,12 @@
 
 独立游戏服务，提供新闻、资源及游戏客户端接口。
 
+以下目录均由 Git 忽略。部署时只需要其中的 `runtime/`。
+
+- `runtime/` 存放服务配置、密钥、数据库、资源清单、资源和运行日志。启动与资源加载路径见 `backend/main.py` 和 `backend/account/resource_catalog.py`。
+- `research/` 存放离线核对资料、增量索引、抓取缓存和导出表。已有的 `runtime/character-audit` 和 `runtime/x-research` 可原名移到此处复用。
+- `artifacts/` 存放客户端构建产物、调试签名材料、测试截图和离线备份。请勿公开或部署此目录。
+
 后台武将编辑固定提供 1 至 7 星。项目规则沿用一星 ID 0，二至七星使用同数值 ID。二、三星的原版映射尚未确认，读取时补齐，不改写已有星级表。卡池按星数显示和筛选。
 
 武将编队 Cost 由客户端 `UICommonCharaList.CharaDataChara.GetCost()` 的重写方法（RVA `0x753F68`）读取 `CharacterParamResponse.cost`（偏移 `0x2C`）。原版定价表尚未确认。项目规则将 v8 定义库中的 `cost = 100` 视为占位值，按 `star_level × 4` 返回独立的 `param.cost`，五名五星武将合计 100。其余配置值直接使用。默认星级 ID 0 对应一星，Cost 为 4。该规则不改变 `rarity_id`、觉醒费用 `awake_param.cost` 或历史库存记录。

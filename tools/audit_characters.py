@@ -260,6 +260,8 @@ def write_csv(path, rows):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--database", type=Path, default=ROOT / "runtime/definitions.sqlite")
+    parser.add_argument("--cache", type=Path, default=ROOT / "research/character-audit/index.json",
+                        help="增量索引文件路径")
     parser.add_argument("--output", type=Path, help="将全表及逐条差异导出为 UTF-8 CSV")
     parser.add_argument("--incremental", action="store_true", help="复用本机立绘配对与资料索引，核对变化项")
     lookup = parser.add_mutually_exclusive_group()
@@ -272,7 +274,7 @@ def main():
     folder = args.database.parent / "resource/UI/img_character/texture_char"
     cache = None
     if args.incremental or query:
-        cache = AuditCache(args.database.parent / "character-audit/index.json", folder)
+        cache = AuditCache(args.cache, folder)
         if cache.unchanged(args.database, reuse=not args.output):
             print(json.dumps(cache.report(query), ensure_ascii=False, indent=2))
             return
