@@ -14,6 +14,7 @@ import mobage_account
 import mobage_sdk
 import account_handler
 import account_server
+import character_inventory
 import database
 import database.commander
 import database.definitions as definition_database
@@ -101,7 +102,7 @@ class UpdateMobanameTests(unittest.TestCase):
     def update_payload(self, user_id):
         return {"user_id": user_id, "session_id": "session", "device_id": "device"}
 
-    def test_published_startup_to_title(self):
+    def test_published_startup_to_save_creation(self):
         payload = self.update_payload("42")
         def post(path, **fields):
             return self.success_body(self.signed_request(self.server, path, {**payload, **fields}))
@@ -110,10 +111,18 @@ class UpdateMobanameTests(unittest.TestCase):
         self.assertEqual(json.loads(post(service.ACCOUNT_DELETE_CHECK_PATH)), {"isAccountDelete": False})
         self.assertEqual(json.loads(post(service.TITLE_PARAM_PATH, vc="63000"))["br"], service.TITLE_FIRST_PLAY)
         self.assertFalse(database.player.save_exists(self.paths, "42"))
+        self.assertEqual(json.loads(post(service.SAVE_CHECK_PATH)), {"result": 0})
+        for _ in range(2):
+            self.assertEqual(json.loads(post(service.SAVE_CREATE_PATH, character_id=0, inviteCode="")), {})
+        self.assertEqual(json.loads(post(service.SAVE_CHECK_PATH)), {"result": 1})
+        self.assertEqual(database.player.starter_selection(self.paths, "42"), 0)
+        stock = character_inventory.stock(self.paths, "42", self.characters)["stock_array"]
+        self.assertEqual([row["char_id"] for row in stock], [self.tutorials[0]["character_id"]])
+
         with self.assertLogs(level="WARNING") as logs:
-            denied = self.signed_request(self.server, service.SAVE_CREATE_PATH, payload)
+            denied = self.signed_request(self.server, service.LOGIN_BONUS_PATH, payload)
         denied.send_response.assert_called_once_with(200)
-        self.assertIn(service.SAVE_CREATE_PATH + " response_id=400 reason=feature_disabled", logs.output[0])
+        self.assertIn(service.LOGIN_BONUS_PATH + " response_id=400 reason=feature_disabled", logs.output[0])
         self.assertNotIn("session", logs.output[0])
 
     def test_published_existing_player_and_expiry_sweep(self):
@@ -209,8 +218,7 @@ class UpdateMobanameTests(unittest.TestCase):
         with database.commander.commander_transaction(self.paths) as transaction:
             return transaction.account_display_name(user_id)
 
-    @mock.patch("signed_dispatch.OPEN_PATHS", service.IMPLEMENTED_POST_PATHS)
-    def test_isolated_update_persists_without_save_and_initializes_created_save(self):
+    def test_published_update_persists_without_save_and_initializes_created_save(self):
         payload = self.update_payload("new-player")
         updated = self.signed_request(self.server, service.UPDATE_DISPLAY_NAME_PATH, payload)
         self.assertEqual(self.success_body(updated), "")

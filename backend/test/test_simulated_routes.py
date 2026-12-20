@@ -90,10 +90,11 @@ class PublishedRoutesTests(SignedRequestCase):
     def test_access_policy(self):
         import signed_dispatch
         self.assertFalse(signed_dispatch.OPEN_PATHS - service.IMPLEMENTED_POST_PATHS)
-        self.assertTrue({service.SAVE_CREATE_PATH, service.CHARACTER_SYNTHESIS_PATH,
+        self.assertIn(service.SAVE_CREATE_PATH, signed_dispatch.OPEN_PATHS)
+        self.assertTrue({service.CHARACTER_SYNTHESIS_PATH,
                          service.FRIEND_GACHA_PATH, service.LOGIN_BONUS_PATH}.isdisjoint(signed_dispatch.OPEN_PATHS))
         self.assertEqual(self.post("request_savedata_check"), {"result": 1})
-        self.post("request_savedata_create", user="new", character_id=0, inviteCode="", expected=400)
+        self.post("request_savedata_create", user="new", character_id=0, inviteCode="", http=503)
         self.assertFalse(database.player.save_exists(self.db, "new"))
         before = self.post("request_stock")
         for path in service.IMPLEMENTED_POST_PATHS - signed_dispatch.OPEN_PATHS:
