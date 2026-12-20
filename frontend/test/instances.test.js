@@ -1,3 +1,4 @@
+import { chooseResource } from "./filters.js";
 import { afterEach, expect, it, vi } from "vitest";
 import { flushPromises, mount } from "@vue/test-utils";
 import InstanceRecord from "../src/players/InstanceRecord.vue";
@@ -77,7 +78,7 @@ it("persists one five-slot formation table and selection with a revision check",
   const wrapper = mount(PlayerFormation, {props: {userId: "one"}, global: {provide: {admin}}});
   await flushPromises();
   expect(wrapper.text()).not.toMatch(/重读|重新读取/);
-  await wrapper.findAll("select")[2].setValue("2:0");
+  await chooseResource(wrapper.findAll(".resource-picker")[1], "2:0");
   await vi.advanceTimersByTimeAsync(5000);
   expect(writes).toHaveLength(1);
   expect(writes[0].expected).toBe("start");
@@ -85,7 +86,7 @@ it("persists one five-slot formation table and selection with a revision check",
   wrapper.unmount();
   const reopened = mount(PlayerFormation, {props: {userId: "one"}, global: {provide: {admin}}});
   await flushPromises();
-  expect(reopened.findAll("select")[2].element.value).toBe("2:0");
+  expect(reopened.findAll(".resource-trigger")[1].attributes("data-value")).toBe("2:0");
   reopened.unmount();
 });
 

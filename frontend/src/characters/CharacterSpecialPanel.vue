@@ -1,6 +1,5 @@
 <script setup>
-import { specialIcon } from "../shared/resources.js";
-import PreviewImage from "../shared/PreviewImage.vue";
+import ResourceCard from "../shared/ResourceCard.vue";
 
 defineProps({
   form: { type: Object, required: true },
@@ -16,8 +15,8 @@ const emit = defineEmits(["stage"]);
       <label v-for="index in data.special_types" :key="index" class="special-choice"
         :id="form.em_geo === index + 1 ? 'special-icon' : undefined">
         <input v-model="form.em_geo" type="radio" class="visually-hidden" name="special" :value="index + 1" @change="emit('stage')">
-        <PreviewImage :src="specialIcon(index, form.attribute)" :alt="`类型 ${index} 图标`" compact />
-        <span>{{ data.special_rules?.[index]?.name || `类型 ${index}` }}</span>
+        <ResourceCard kind="special" compact :entry="{id: index, icon: index, attribute: form.attribute,
+          name: data.special_rules?.[index]?.name || '类型 ' + index}" />
       </label>
     </div>
     <div v-if="data.special_rules?.[form.em_geo - 1]" class="form-hint mt-2">

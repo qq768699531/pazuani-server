@@ -5,9 +5,8 @@ import AtlasLayout from "../shared/AtlasLayout.vue";
 import { computed, inject, onMounted, ref } from "vue";
 import AtlasHeader from "../shared/AtlasHeader.vue";
 import Pagination from "../shared/Pagination.vue";
-import PreviewImage from "../shared/PreviewImage.vue";
+import ResourceCard from "../shared/ResourceCard.vue";
 import ModelDetails from "./ModelDetails.vue";
-import { modelImage } from "../shared/resources.js";
 
 const props = defineProps({focus: Number});
 const emit = defineEmits(["open"]);
@@ -69,9 +68,8 @@ onMounted(() => load(1, props.focus));
               <td>
                 <button type="button" :disabled="busy" class="atlas-choice d-flex align-items-center gap-1"
                   :aria-label="'选择模型 ' + row.id" :aria-pressed="model?.id === row.id">
-                  <PreviewImage v-if="row.images.length"
-                    :src="modelImage(row.id, row.images.includes('avatar') ? 'avatar' : 'portrait')" alt="" compact />
-                  <span :title="row.characters[0]?.name || row.links[0]?.name">{{ row.characters[0]?.name || row.links[0]?.name }}</span>
+                  <ResourceCard kind="model" compact :entry="{id: row.id, images: row.images,
+                    name: row.characters[0]?.name || row.links[0]?.name}" />
                 </button>
               </td>
               <td class="text-end small">{{ row.pending ? '未关联' : '已关联' }}

@@ -1,4 +1,5 @@
 <script setup>
+import ResourceCard from "./ResourceCard.vue";
 import AtlasOptions from "./AtlasOptions.vue";
 import AtlasFilters from "./AtlasFilters.vue";
 import { computed, inject, onMounted, ref, watch } from "vue";
@@ -8,7 +9,7 @@ import AtlasHeader from "./AtlasHeader.vue";
 import Pagination from "./Pagination.vue";
 
 const props = defineProps({
-  fields: Object, title: String, unit: String, prefix: String, placeholder: String, empty: String,
+  cardKind: String, fields: Object, title: String, unit: String, prefix: String, placeholder: String, empty: String,
   selection: [String, Number], autoSelect: Boolean, busy: Boolean, entries: {type: Array, default: () => []}, loadPage: Function,
 });
 const emit = defineEmits(["select"]);
@@ -77,7 +78,8 @@ onMounted(() => {
               <td v-for="(field, key, index) in columns" :key="key" :class="{'text-end': index > 1}">
                 <button v-if="key === 'name' || key === 'user_id'" type="button" class="atlas-choice"
                   :aria-pressed="selection === row.id" :disabled="busy">
-                  <span class="d-block" :title="row.name">{{ row.name }}</span>
+                  <ResourceCard v-if="cardKind" :kind="cardKind" :entry="row" compact />
+                  <span v-else class="d-block" :title="row.name">{{ row.name }}</span>
                 </button>
                 <small v-else :title="String(row[key] ?? '')">{{ row[key] }}</small>
               </td>

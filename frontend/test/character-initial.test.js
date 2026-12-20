@@ -1,3 +1,4 @@
+import "./filters.js";
 import { afterEach, expect, it, vi } from "vitest";
 import { flushPromises, mount } from "@vue/test-utils";
 import CharacterInitialValues from "../src/characters/CharacterInitialValues.vue";

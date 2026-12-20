@@ -1,4 +1,5 @@
 <script setup>
+import ResourceCard from "../shared/ResourceCard.vue";
 import { api } from "./api.js";
 import { inject, ref } from "vue";
 import { unsigned } from "../context.js";
@@ -15,7 +16,7 @@ function stage() {
 }
 </script>
 <template>
-  <label>{{ item.id }} {{ item.name }}
+  <label><ResourceCard kind="item" :entry="item" />
     <input v-model="quantity" type="number" min="0" max="2147483647" :aria-label="`道具 ${item.id} 数量`" @input="stage">
   </label>
 </template>

@@ -224,6 +224,8 @@ class AdminHttpTests(unittest.TestCase):
         atlas.publish(self.server, self.server.character_catalog)
         choices = json.loads(self.request("GET", "/admin/api/resources?kind=model&q=2")[1])
         self.assertFalse(next(r for r in choices["items"] if r["id"] == 2)["selectable"])
+        portraits = json.loads(self.request("GET", "/admin/api/resources?kind=portrait&q=2")[1])
+        self.assertEqual(portraits["items"], [{"id": 2, "images": ["portrait"], "selectable": True}])
         models = get("kind=models")["items"]
         self.assertEqual(get("kind=models&page_size=1&page=2")["items"], models[1:2])
         self.assertEqual(get(f"kind=models&page_size=1&focus={models[1]['id']}")["page"], 2)

@@ -1,4 +1,5 @@
 <script setup>
+import ResourcePicker from "../shared/ResourcePicker.vue";
 import AttributeIcon from "./AttributeIcon.vue";
 
 defineProps({
@@ -15,9 +16,10 @@ const emit = defineEmits(["stage"]);
     <label>图鉴 ID
       <input v-model="form.collection_no" class="form-control" type="number" min="0" max="2147483647" required @input="emit('stage')">
     </label>
-    <label v-if="creating">模型 ID
+    <div v-if="creating">模型 ID
       <input v-model="form.model_id" class="form-control" type="number" min="1" max="2147483647" required>
-    </label>
+      <ResourcePicker kind="model" @choose="form.model_id = Number($event)" />
+    </div>
     <label>名称
       <input v-model="form.name" class="form-control" required maxlength="100" @input="emit('stage')">
     </label>

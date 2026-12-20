@@ -1,4 +1,5 @@
 <script setup>
+import ResourcePicker from "./ResourcePicker.vue";
 import { computed, nextTick, ref } from "vue";
 
 const props = defineProps({ fields: Object, options: Object, busy: Boolean, placeholder: String });
@@ -11,6 +12,12 @@ async function open() {
   draft.value = {...props.options};
   await nextTick();
   dialog.value?.showModal();
+}
+function resourceChoices(field) {
+  return [{name: "全部", value: ""}, ...Object.entries(field.choices).map(([id, name]) => ({
+    id, name, icon: field.resource === "special" ? Number(id) - 1 : undefined,
+    image: field.images?.[id],
+  }))];
 }
 function reversed(key) {
   const low = draft.value[key + "_min"], high = draft.value[key + "_max"];
@@ -62,6 +69,11 @@ function apply() {
             </div>
             <small v-if="reversed(key)" role="alert" class="text-danger">最小值不能大于最大值</small>
           </fieldset>
+          <div v-else-if="field.resource" class="mt-3">
+            {{ field.label }}
+            <ResourcePicker :kind="field.resource" :label="field.label" :value="draft[key] ?? ''"
+              :choices="resourceChoices(field)" @choose="draft[key] = $event" />
+          </div>
           <label v-else class="mt-3">{{ field.label }}
             <select :name="key" :value="draft[key] ?? ''" @change="draft[key] = $event.target.value">
               <option value="">全部</option>

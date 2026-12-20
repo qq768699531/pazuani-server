@@ -23,3 +23,10 @@ export async function applyFilters(wrapper, values) {
   await dialog.get("form").trigger("submit");
   await flushPromises();
 }
+
+export async function chooseResource(picker, value) {
+  await picker.get(".resource-trigger").trigger("click");
+  await flushPromises();
+  await picker.get(`[data-choice="${value}"]`).trigger("click");
+  await flushPromises();
+}

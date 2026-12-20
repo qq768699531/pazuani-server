@@ -1,7 +1,8 @@
 <script setup>
 import { computed, inject, onDeactivated, onMounted, ref, watch } from "vue";
 import TextAtlas from "./shared/TextAtlas.vue";
-import PreviewImage from "./shared/PreviewImage.vue";
+import ResourcePicker from "./shared/ResourcePicker.vue";
+import ResourceCard from "./shared/ResourceCard.vue";
 import { modelImage } from "./shared/resources.js";
 import { useDraftPrompt } from "./shared/useDraftPrompt.js";
 const admin = inject("admin");
@@ -17,8 +18,9 @@ const fields = computed(() => ({
   name: {label: "名称"},
   group: {label: "剧情分组", filterOnly: true,
     choices: Object.fromEntries(items.value.filter(row => row.group).map(row => [row.group, row.group]))},
-  actors: {label: "出场角色", filterOnly: true,
-    choices: Object.fromEntries(Object.entries(actors.value).map(([id, actor]) => [id, id + " · " + actor.name]))},
+  actors: {label: "出场角色", filterOnly: true, resource: "character",
+    images: Object.fromEntries(Object.entries(actors.value).map(([id, actor]) => [id, modelImage(actor.model_id)])),
+    choices: Object.fromEntries(Object.entries(actors.value).map(([id, actor]) => [id, actor.name]))},
   count: {label: "对白数量", short: "对白", number: true},
   frames: {label: "帧数", number: true},
 }));
@@ -47,18 +49,12 @@ function reset() {
 }
 watch(current, () => { reset(); if (detail.value) detail.value.scrollTop = 0; });
 onDeactivated(reset);
-const choices = computed(() => items.value.flatMap(row => row.stages.map(s => ({
-  part: s.part, kind: Object.keys(slots).indexOf(s.slot), label: row.id + " · " + s.stage + " · " + slots[s.slot],
+const choices = computed(() => items.value.flatMap(row => row.stages.map(stage => ({
+  id: stage.part, name: stage.stage, detail: slots[stage.slot], value: stage.part + ":" + Object.keys(slots).indexOf(stage.slot),
 }))));
 function available(stage) {
-  return choices.value.filter(c => c.part !== stage.part &&
-    !stage.requires.some(([id, kind]) => id === c.part && kind === c.kind));
-}
-function add(stage, select) {
-  if (!select.value) return;
-  const {part, kind} = available(stage)[Number(select.value)];
-  stage.requires.push([part, kind]);
-  select.value = "";
+  const used = new Set(stage.requires.map(pair => pair.join(":")));
+  return choices.value.filter(c => c.id !== stage.part && !used.has(c.value));
 }
 function receive(data) {
   revision.value = data.revision;
@@ -126,11 +122,12 @@ onMounted(load);
           <div v-for="id in current.actors" :key="id" class="row g-2 align-items-end border-bottom pb-2 mb-2">
             <button class="col-auto btn btn-outline-secondary model" :disabled="dirty"
               @click="$emit('open', 'models', actors[id].model_id)">
-              <PreviewImage compact :src="modelImage(actors[id].model_id)" :alt="actors[id].name" />
-              <small class="d-block">模型详情</small>
+              <ResourceCard kind="character" :entry="{id, name: actors[id].name, image: modelImage(actors[id].model_id)}" />
             </button>
-            <div class="col">{{ actors[id].name }}<small class="d-block text-secondary">角色 ID {{ id }}</small></div>
-            <label class="col-3">模型 ID<input class="form-control" type="number" min="1" v-model.number="draft.actors[id].model_id"></label>
+            <div class="col">
+              <ResourcePicker kind="model" portrait-only :value="draft.actors[id].model_id"
+                @choose="draft.actors[id].model_id = Number($event)" />
+            </div>
             <label class="col-2">星级<input class="form-control" type="number" min="0" max="7" v-model.number="draft.actors[id].star_id"></label>
           </div>
         </template>
@@ -151,10 +148,8 @@ onMounted(load);
               <span>剧情 {{ id }} · {{ kinds[kind] }}</span>
               <button class="btn btn-outline-danger" @click="stage.requires.splice(index, 1)">移除</button>
             </div>
-            <select class="form-select" aria-label="添加前置条件" @change="add(stage, $event.target)">
-              <option value="">添加前置条件</option>
-              <option v-for="(c, index) in available(stage)" :key="c.label" :value="index">{{ c.label }}</option>
-            </select>
+            <ResourcePicker kind="story" label="添加前置条件" :choices="available(stage)"
+              @choose="stage.requires.push($event.split(':').map(Number))" />
           </div>
           <p v-if="!draft.stages.length">未配置关卡</p>
         </template>

@@ -1,7 +1,6 @@
 <script setup>
-import { api } from "./api.js";
 import AttributeIcon from "./AttributeIcon.vue";
-import PreviewImage from "../shared/PreviewImage.vue";
+import ResourceCard from "../shared/ResourceCard.vue";
 
 defineProps({
   character: { type: Object, required: true },
@@ -17,9 +16,7 @@ const emit = defineEmits(["open"]);
     <td>
       <button class="atlas-choice d-flex align-items-center gap-2" type="button"
         :aria-label="`编辑武将 ${character.id} ${character.name}`" :aria-pressed="active">
-        <PreviewImage :src="`${api.characters}/${character.id}/avatar`" alt="" compact loading="lazy" />
-        <span :title="character.name">{{ character.name }}
-        </span>
+        <ResourceCard kind="character" :entry="character" compact />
       </button>
     </td>
     <td class="text-end small">{{ character.collection_no }}</td>

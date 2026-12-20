@@ -54,7 +54,7 @@ async function save(remove = false) {
 }
 </script>
 <template>
-  <TextAtlas title="道具图鉴" unit="道具" prefix="item" placeholder="道具 ID 或名称" empty="暂无道具记录"
+  <TextAtlas card-kind="item" title="道具图鉴" unit="道具" prefix="item" placeholder="道具 ID 或名称" empty="暂无道具记录"
     :fields="fields" :entries="entries" :selection="draft.revision ? draft.item_id : null"
     :busy="loading || admin.definitionBusy.value" @select="choose">
     <template #actions>

@@ -81,8 +81,9 @@ it("jumps pages and opens linked records by definition ID instead of model ID", 
   expect(wrapper.text()).toContain("第 2 / 2 页");
   const links = wrapper.get('[aria-label="关联记录"]').findAll("button");
   expect(links).toHaveLength(3);
-  expect(links.map(button => button.text())).toEqual([
-    "武将 #90 武将甲 · 觉醒模型", "武将 #91 武将乙 · 换装模型", "武将 #30 武将 · 基础模型"]);
+  expect(links.map(button => button.get(".resource-id").text())).toEqual(["武将 #90", "武将 #91", "武将 #30"]);
+  expect(links.map(button => button.get(".resource-name").text())).toEqual(["武将甲", "武将乙", "武将"]);
+  expect(links.map(button => button.get(".resource-note").text())).toEqual(["觉醒模型", "换装模型", "基础模型"]);
   admin.post = vi.fn();
   for (const button of links) await button.trigger("click");
   expect(wrapper.emitted("open")).toEqual([["characters", 90], ["characters", 91], ["characters", 30]]);

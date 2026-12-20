@@ -41,12 +41,17 @@ def choices(db, catalog, query):
     kind = args.get("kind", [""])[0]
     search = args.get("q", [""])[0]
     page = args.get("page", ["1"])[0]
-    if (kind not in ("model", "special") or not args.keys() <= {"kind", "q", "page"}
+    if (kind not in ("model", "special", "portrait") or not args.keys() <= {"kind", "q", "page"}
             or any(len(values) != 1 for values in args.values())
             or not re.fullmatch("[0-9]{0,10}", search) or not re.fullmatch("[1-9][0-9]{0,5}", page)):
         raise ValueError("invalid resource query")
-    allowed = admin_definitions.resource_ids(db, kind)
-    images = _model_images(catalog) if kind == "model" else {}
+    images = _model_images(catalog) if kind in ("model", "portrait") else {}
+    if kind == "portrait":
+        # Event actors may also use scene art and costume portraits without avatars.
+        images = {key: ["portrait"] for key, parts in images.items() if "portrait" in parts}
+        allowed = set(images)
+    else:
+        allowed = admin_definitions.resource_ids(db, kind)
     ids = sorted(i for i in allowed.union(images) if search in str(i))
     complete = getattr(catalog, "complete_models", None)
     if kind == "model":

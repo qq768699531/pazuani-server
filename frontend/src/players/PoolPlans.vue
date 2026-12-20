@@ -1,4 +1,5 @@
 <script setup>
+import ResourceCard from "../shared/ResourceCard.vue";
 import { computed, inject, onMounted, onBeforeUnmount, ref, watch } from "vue";
 import GachaConfig from "./GachaConfig.vue";
 import Pagination from "../shared/Pagination.vue";
@@ -139,7 +140,7 @@ async function save() {
           </div>
           <button class="btn btn-sm btn-outline-primary" :disabled="!matches.length || matches.length > room" @click="add(matches)">添加全部匹配项</button>
           <ul :key="candidatePage" class="scroll mt-2"><li v-for="c in slice(matches, candidatePage)" :key="c.id">
-            <button class="btn btn-light btn-sm" :disabled="room <= 0" @click="add([c])">＋ {{ c.star }}★ · {{ c.name }} #{{ c.id }}</button>
+            <button class="btn btn-light btn-sm" :disabled="room <= 0" @click="add([c])">＋ <ResourceCard kind="character" :entry="{...c, detail: c.star + '★'}" /></button>
           </li></ul>
           <Pagination v-if="matches.length > pageSize" :prefix="type.id + '-candidates'" label="候选武将"
             :page="candidatePage" :pages="pages(matches.length)" :load="value => candidatePage = value" />
@@ -151,7 +152,7 @@ async function save() {
             <table class="table align-middle">
               <thead class="sticky-top"><tr><th>武将</th><template v-if="weighted"><th>权重</th><th>{{ type.id.startsWith("stepup") ? "非保底概率" : "单次概率" }}</th></template><th>操作</th></tr></thead>
               <tbody><tr v-for="(e,i) in slice(pool.entries, memberPage)" :key="e.id">
-                <td :class="{'text-danger': !catalog.has(e.id)}">{{ catalog.get(e.id)?.name ?? '已失效' }} #{{ e.id }}</td>
+                <td :class="{'text-danger': !catalog.has(e.id)}"><ResourceCard kind="character" :entry="catalog.get(e.id) || {id: e.id, name: '已失效', image: ''}" /></td>
                 <td v-if="weighted"><input v-model.number="e.weight" class="form-control" type="number" min="1" max="1000000"
                   :aria-label="'权重 ' + e.id"></td>
                 <td v-if="weighted">{{ total && catalog.has(e.id) && e.weight > 0 ? (100 * e.weight / total).toFixed(4) + '%' : '—' }}</td>

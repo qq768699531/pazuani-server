@@ -1,6 +1,7 @@
 <script setup>
 import { api } from "./api.js";
-import { inject, onMounted, ref } from "vue";
+import ResourcePicker from "../shared/ResourcePicker.vue";
+import { computed, inject, onMounted, ref } from "vue";
 import { unsigned } from "../context.js";
 const props = defineProps({userId: String});
 const admin = inject("admin"), data = ref(null), values = ref(null), error = ref(""), tableId = ref("");
@@ -13,6 +14,9 @@ async function load() {
 }
 onMounted(() => load().catch(failure => { error.value = failure.message; }));
 const choice = slot => slot === null ? "" : `${slot.id}:${slot.sn}`;
+const options = computed(() => [{value: "", name: "空槽"}, ...(data.value?.choices || []).map(row => ({
+  id: row.id, value: choice(row), name: row.name || "定义缺失", detail: "副本序号 " + row.sn,
+}))]);
 function setSlot(table, index, value) {
   if (!value) table.slotList[index] = null;
   else { const [id, sn] = value.split(":").map(Number); table.slotList[index] = {id, sn}; }
@@ -45,12 +49,10 @@ function addTable() {
         <option v-for="table in values.tables" :key="table.tblId" :value="table.tblId">{{ table.tblId }}</option>
       </select></label>
       <fieldset v-for="table in values.tables" :key="table.tblId"><legend>编队 {{ table.tblId }}</legend>
-        <label v-for="(slot, index) in table.slotList" :key="index">槽 {{ index + 1 }}
-          <select :value="choice(slot)" @change="setSlot(table, index, $event.target.value)">
-            <option value="">空槽</option>
-            <option v-for="owned in data.choices" :key="choice(owned)" :value="choice(owned)">{{ owned.name || '定义缺失' }} · {{ owned.id }}/{{ owned.sn }}</option>
-          </select>
-        </label>
+        <div v-for="(slot, index) in table.slotList" :key="index">槽 {{ index + 1 }}
+          <ResourcePicker kind="character" :choices="options" :value="choice(slot)" :label="'编队槽 ' + (index + 1)"
+            @choose="setSlot(table, index, $event)" />
+        </div>
       </fieldset>
       <label>新编队编号 <input v-model="tableId" type="number" min="0" max="2147483647"></label>
       <button class="btn btn-outline-primary btn-sm" type="button" @click="addTable">添加编队</button>

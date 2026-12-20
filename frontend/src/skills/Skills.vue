@@ -7,8 +7,7 @@ import AtlasHeader from "../shared/AtlasHeader.vue";
 import Pagination from "../shared/Pagination.vue";
 import { computed, inject, onActivated, onDeactivated, onMounted, ref } from "vue";
 import { libraries } from "./api.js";
-import { specialIcon } from "../shared/resources.js";
-import PreviewImage from "../shared/PreviewImage.vue";
+import ResourceCard from "../shared/ResourceCard.vue";
 import SkillRecord from "./SkillRecord.vue";
 import SkillEffect from "./SkillEffect.vue";
 import { skillSource } from "./skillSource.js";
@@ -88,8 +87,8 @@ const fields = computed(() => {
   } else {
     const get = row => special ? network(row) : network(row) - 1;
     const choices = Object.fromEntries(entries.value.map(row =>
-      [get(row), [get(row), typeName(row)].filter(v => v != null).join(" · ")]));
-    result.type = {label: special ? "网络值" : "类型 ID", get, choices};
+      [get(row), typeName(row) || "未配置"]));
+    result.type = {label: special ? "网络值" : "类型 ID", get, choices, resource: special ? "special" : "effect"};
   }
   return result;
 });
@@ -221,14 +220,10 @@ onActivated(() => {
             <td>
               <button type="button" :disabled="busy" :aria-pressed="row.id === selected?.id"
                 class="atlas-choice d-flex align-items-center gap-2">
-                <PreviewImage v-if="special && typeName(row)" compact alt="" loading="lazy"
-                  :src="specialIcon(network(row) - 1)" />
-                <span :title="[typeName(row), title(row), effectsOnly && symbol(row)].filter(Boolean).join(' · ')">{{ special ? typeName(row) || row.name : title(row) }}
-                  <small v-if="effectsOnly" class="d-block text-secondary text-break">{{ symbol(row) }}</small>
-                  <small v-if="special && typeName(row) && title(row) !== typeName(row)" class="d-block text-secondary">
-                    {{ row.name }}
-                  </small>
-                </span>
+                <ResourceCard :kind="special ? 'special' : effectsOnly ? 'effect' : 'skill'" compact
+                  :entry="{id: row.id, name: special ? typeName(row) || row.name : title(row),
+                    icon: special && typeName(row) ? network(row) - 1 : undefined,
+                    detail: effectsOnly ? symbol(row) : special && typeName(row) && title(row) !== typeName(row) ? row.name : ''}" />
               </button>
             </td>
             <td class="text-end small">
@@ -264,7 +259,7 @@ onActivated(() => {
           <div class="d-flex flex-wrap gap-2">
             <button v-for="skill in linkedSkills(selected)" :key="skill.id" type="button"
               class="btn btn-sm btn-outline-primary" :disabled="busy" @click="emit('open', 'skills', skill.id)">
-              #{{ skill.id }} · {{ title(skill) }}
+              <ResourceCard kind="skill" :entry="{id: skill.id, name: title(skill)}" />
             </button>
             <span v-if="!linkedSkills(selected).length" class="text-secondary">暂无关联技能</span>
           </div>
@@ -272,7 +267,7 @@ onActivated(() => {
         <template v-else>
           <button v-if="concrete && typeName(selected)" type="button" class="btn btn-outline-secondary my-2" :disabled="busy"
             @click="admin.navigate(() => emit('open', 'skillEffects', network(selected) - 1))">
-            查看效果类型 #{{ network(selected) - 1 }} · {{ typeName(selected) }}
+            <ResourceCard kind="effect" :entry="{id: network(selected) - 1, name: typeName(selected)}" />
           </button>
           <SkillEffect v-if="effect" :effect="effect" :types="types"
             :rules="data.special_rules" :disabled="busy" @saved="effectSaved" />

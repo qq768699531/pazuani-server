@@ -2,7 +2,7 @@ import { afterEach, expect, it, vi } from "vitest";
 import { enableAutoUnmount, flushPromises, mount } from "@vue/test-utils";
 import Stories from "../src/Stories.vue";
 import { createAdmin } from "../src/context.js";
-import { applyFilters, filterDialog } from "./filters.js";
+import { applyFilters, filterDialog, chooseResource } from "./filters.js";
 
 enableAutoUnmount(afterEach);
 const request = vi.fn(), post = vi.fn();
@@ -28,7 +28,7 @@ it("searches actor names and dialogue and opens the matched model", async () => 
   }
   await page.findAll(".detail-tabs button")[1].trigger("click");
   expect(page.get("fieldset").text()).toContain("牛若丸");
-  expect(page.findAll("fieldset input").map(input => input.attributes("type"))).toEqual(["number", "number"]);
+  expect(page.findAll("fieldset input").map(input => input.attributes("type"))).toEqual(["number"]);
   await page.get(".model").trigger("click");
   expect(page.emitted("open")[0]).toEqual(["models", 514]);
   await applyFilters(page, {group: "A"});
@@ -48,7 +48,11 @@ it("shares filtering, sorting, page navigation and selection with the text atlas
   await page.get(".paging button:nth-child(3)").trigger("click");
   await flushPromises();
   expect(detail()).toContain("121");
-  await applyFilters(page, {id_min: 106, id_max: 112, group: "A", actors: 475, frames_min: 57, count_max: 1});
+  await applyFilters(page, {id_min: 106, id_max: 112, group: "A", frames_min: 57, count_max: 1});
+  const filters = await filterDialog(page);
+  await chooseResource(filters.get(".resource-picker"), 475);
+  await filters.get("form").trigger("submit");
+  await flushPromises();
   expect(page.findAll(".atlas-list tbody tr")).toHaveLength(2);
   expect(detail()).toContain("108");
   const sort = '[aria-label="按事件 ID排序"]';

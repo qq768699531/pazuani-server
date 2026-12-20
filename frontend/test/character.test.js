@@ -1,3 +1,4 @@
+import { chooseResource } from "./filters.js";
 import { afterEach, expect, it, vi } from "vitest";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
@@ -92,7 +93,7 @@ it("saves all twenty special types and other edited fields, then reloads them", 
   await wrapper.find('input[maxlength="100"]').setValue("Edited");
   await wrapper.findAll('input[type="number"]')[0].setValue("90000");
   await wrapper.find('input[name="attribute"][value="3"]').setValue();
-  await wrapper.findAll("select")[4].setValue("2001");
+  await chooseResource(wrapper.findAll(".skill-fields .resource-picker")[3], 2001);
   await wrapper.findAll('input[type="number"]')[1].setValue("4");
   for (let index = 0; index < 20; index++) {
     await wrapper.find(`input[name="special"][value="${index + 1}"]`).setValue();
@@ -186,7 +187,7 @@ it("groups detail editing into visible tabs and keeps unsaved form and nested ch
 
   await tabs[1].trigger("click");
   expect(shown(wrapper, "#detail-panel-skills")).toBe(true);
-  expect(wrapper.findAll("#detail-panel-skills select")).toHaveLength(4);
+  expect(wrapper.findAll("#detail-panel-skills .resource-trigger")).toHaveLength(4);
   expect(wrapper.get("#detail-panel-skills").text()).not.toMatch(/武将资料|拟合/);
   expect(shown(wrapper, "#detail-panel-special")).toBe(false);
   expect(wrapper.text()).not.toMatch(/复制武将|确认新增|■|□/);

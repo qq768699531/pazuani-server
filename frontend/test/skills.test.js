@@ -1,4 +1,4 @@
-import { applyFilters } from "./filters.js";
+import { applyFilters, chooseResource } from "./filters.js";
 import { afterEach, expect, it, vi } from "vitest";
 import { flushPromises, mount } from "@vue/test-utils";
 import Skills from "../src/skills/Skills.vue";
@@ -88,7 +88,7 @@ for (const kind of ["skill", "special"]) {
       expect(groups[0].text()).not.toContain("必杀图标");
       expect(groups[1].text()).toContain("兜割");
     } else {
-      await wrapper.get(".effect-fields select").setValue("2");
+      await chooseResource(wrapper.get(".effect-fields .resource-picker"), "2");
     }
     await wrapper.findAll(".atlas-choice")[1].trigger("click");
     await flushPromises();
@@ -101,7 +101,7 @@ for (const kind of ["skill", "special"]) {
     expect(name().element).toBe(nameField);
     expect(name().element.value).toBe("Name 2");
     expect(detail.scrollTop).toBe(115);
-    expect(wrapper.get(".effect-fields input, .effect-fields select").element.value).toBe("1");
+    expect(kind === "special" ? wrapper.get(".effect-fields input").element.value : wrapper.get(".effect-fields .resource-trigger").attributes("data-value")).toBe("1");
     await wrapper.get('[aria-label="页码"]').setValue("3");
     await wrapper.get("form.page-jump").trigger("submit");
     await flushPromises();
@@ -111,7 +111,7 @@ for (const kind of ["skill", "special"]) {
     await flushPromises();
     expect(wrapper.findAll("tbody tr")).toHaveLength(1);
     expect(name().element.value).toBe("Edited");
-    expect(wrapper.get(".effect-fields input, .effect-fields select").element.value).toBe("2");
+    expect(kind === "special" ? wrapper.get(".effect-fields input").element.value : wrapper.get(".effect-fields .resource-trigger").attributes("data-value")).toBe("2");
     vi.stubGlobal("confirm", vi.fn(() => true));
     await wrapper.get(".btn-outline-danger").trigger("click");
     await flushPromises();
@@ -125,11 +125,11 @@ it("keeps the current skill visible on conflict until retry succeeds", async () 
   const {wrapper, admin} = atlas();
   await flushPromises();
   admin.post.mockRejectedValueOnce(new Error("conflict"));
-  await wrapper.get(".effect-fields select").setValue("2");
+  await chooseResource(wrapper.get(".effect-fields .resource-picker"), "2");
   await wrapper.findAll("button").find(b => b.text() === "下一页").trigger("click");
   await vi.advanceTimersByTimeAsync(5000);
   expect(wrapper.text()).toContain("第 1 / 3 页");
-  expect(wrapper.get(".effect-fields select").element.value).toBe("2");
+  expect(wrapper.get(".effect-fields .resource-trigger").attributes("data-value")).toBe("2");
   await vi.advanceTimersByTimeAsync(5000);
   await flushPromises();
   expect(wrapper.text()).toContain("第 2 / 3 页");
@@ -218,7 +218,8 @@ it("saves and follows links across cached catalogs using references, even on ano
   await flushPromises();
   expect(wrapper.text()).toContain("第 2 / 13 页");
   const back = wrapper.get('[aria-label="技能效果详情"] .btn-outline-primary');
-  expect(back.text()).toContain("#51 · 炎の休息LV3");
+  expect(back.text()).toContain("#51");
+  expect(back.text()).toContain("炎の休息LV3");
   await back.trigger("click");
   await flushPromises();
   expect(wrapper.get(".record-text input").element.value).toBe("炎の休息LV3");

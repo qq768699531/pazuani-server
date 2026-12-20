@@ -1,8 +1,7 @@
 <script setup>
 import { libraries } from "./api.js";
 import ResourcePicker from "../shared/ResourcePicker.vue";
-import PreviewImage from "../shared/PreviewImage.vue";
-import { specialIcon } from "../shared/resources.js";
+import ResourceCard from "../shared/ResourceCard.vue";
 import { computed, inject, reactive, watch } from "vue";
 
 const props = defineProps({rules: Array, types: Array, effect: {type: Object, required: true}, disabled: Boolean});
@@ -29,6 +28,11 @@ const labels = {
   em_cnat_dropdaruma: "达摩掉落", em_cnat_dropitem: "道具掉落", em_cnat_dropbox: "宝箱掉落",
   em_cnat_countup: "计数参数", em_cnat_bossget: "首领获取", em_cnat_ci: "整数参数", em_cnat_cf: "倍率参数",
 };
+const effectChoices = computed(() => [
+  {value: "0", name: "未启用"},
+  ...(String(form.em_cnattypeid) === "10000" ? [{value: "10000", name: "未配置（10000）"}] : []),
+  ...(props.types || []).map(type => ({...type, value: String(type.id + 1)})),
+]);
 let base, revision;
 watch(() => props.effect, effect => {
   for (const key of Object.keys(form)) delete form[key];
@@ -61,31 +65,28 @@ function stage() {
     <p class="form-hint">修改会影响使用此记录的武将。</p>
     <p v-if="hint" class="alert alert-info py-2">{{ hint }}</p>
     <div class="effect-fields">
-      <label v-for="(_, key) in effect.values" :key="key">
+      <div v-for="(_, key) in effect.values" :key="key">
         {{ labels[key] || key }} <small class="text-secondary">{{ key }}</small>
-        <select v-if="key === 'em_cnattypeid'" v-model="form[key]" class="form-select" @change="stage">
-          <option value="0">未启用</option>
-          <option v-if="form[key] === '10000'" value="10000">未配置（10000）</option>
-          <option v-for="type in types" :key="type.id" :value="String(type.id + 1)">
-            #{{ type.id }} · {{ type.name }}
-          </option>
-        </select>
-        <input v-else v-model="form[key]" inputmode="decimal" maxlength="64" required :disabled="disabled" @input="stage">
-      </label>
+        <ResourcePicker v-if="key === 'em_cnattypeid'" kind="effect" label="技能效果" :value="form[key]"
+          :choices="effectChoices" :disabled="disabled" @choose="form[key] = $event; stage()" />
+        <input v-else :aria-label="labels[key] || key" v-model="form[key]" inputmode="decimal" maxlength="64" required :disabled="disabled" @input="stage">
+      </div>
     </div>
   </fieldset>
-  <ResourcePicker v-if="effect.kind === 'special'" kind="special" :disabled="disabled"
+  <fieldset v-if="effect.kind === 'special'" class="choice-group">
+  <ResourcePicker kind="special" :disabled="disabled"
     @choose="form.em_geo = $event; stage()">
     <div v-if="rule" class="special-preview d-flex align-items-center gap-2 mb-2">
-      <PreviewImage :src="specialIcon(Number(form.em_geo) - 1)" alt="必杀类型图标" />
-      <strong>{{ rule.name }}</strong> · 基础倍率 ×{{ rule.rate }}
+      <ResourceCard kind="special" :entry="{id: Number(form.em_geo) - 1, icon: Number(form.em_geo) - 1,
+        name: rule.name, detail: '基础倍率 ×' + rule.rate}" />
     </div>
   </ResourcePicker>
+  </fieldset>
 </template>
 
 <style scoped>
 .effect-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 15rem), 1fr)); gap: .25rem 1rem; }
-.effect-fields label > input { width: 100%; }
-.effect-fields label { font-size: .9rem; margin: .2rem 0; }
+.effect-fields > div > input { width: 100%; }
+.effect-fields > div { font-size: .9rem; margin: .2rem 0; }
 .special-preview img { object-fit: contain; width: 3rem; height: 3rem; }
 </style>

@@ -1,4 +1,5 @@
 <script setup>
+import ResourceCard from "../shared/ResourceCard.vue";
 import { computed } from "vue";
 import PreviewImage from "../shared/PreviewImage.vue";
 import { modelImage } from "../shared/resources.js";
@@ -27,7 +28,7 @@ const associations = computed(() => [
     <button v-for="row in associations" :key="row.id + row.usage" type="button"
       class="btn btn-sm btn-outline-primary text-start" :disabled="busy || !row.playable"
       @click="emit('open', 'characters', row.id)">
-      武将 #{{ row.id }} {{ row.name }} · {{ row.usage }}
+      <ResourceCard kind="character" :entry="{id: row.id, name: row.name, detail: row.usage, image: row.playable ? undefined : ''}" />
     </button>
   </div>
   <p v-else class="text-body-secondary">暂无关联</p>
