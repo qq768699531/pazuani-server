@@ -19,7 +19,6 @@ import {
   supplement,
   portrait_matches as portraitMatches,
 } from "./sources.js";
-import CharacterResearch from "./CharacterResearch.vue";
 
 const props = defineProps({ number: [Number, String], model: Number, name: String });
 const records = computed(() => forCharacter(props.number, props.name));
@@ -214,6 +213,5 @@ const cards = computed(() => {
       <div v-if="reference.hp == null && reference.maxHp != null" class="text-warning-emphasis">仅确认满级数值，初始数值待核。</div>
       <div v-else-if="reference.hp != null && !reference.maxHp" class="text-warning-emphasis">本篇未列满级数值，补充依据见图鉴和成长数值。</div>
     </aside>
-    <CharacterResearch :collection-no="number" />
   </div>
 </template>

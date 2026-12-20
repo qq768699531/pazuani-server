@@ -1,42 +1,14 @@
 import {
-  fc2,
-  fc2_slots as slots,
   quest,
   notes,
   guides,
   screens,
   icons,
   unlisted,
-  post_matches as matches,
-  screen_matches as portraits,
-  supplement,
-  atlas,
-  panels,
-  posters,
 } from "./sources.js";
 
 export const forum = id => "https://forum.gamer.com.tw/C.php?bsn=23829&snA=" + id;
 const guideTitles = { 222: "双六表", 223: "加护表", 224: "合战表" };
-const guideMatches = new Set(Object.keys(supplement.guides).map(Number));
-const questMatches = new Set([...Object.keys(supplement.quests), ...Object.keys(matches)].map(Number));
-for (const row of [...Object.values(posters), ...Object.values(panels)]) {
-  if (row.guideNo) guideMatches.add(row.guideNo);
-  if (row.questNo) questMatches.add(row.questNo);
-}
-for (const row of Object.values(atlas)) {
-  if (row.collectionNo && quest[row.collectionNo]?.name === row.name) questMatches.add(row.collectionNo);
-}
-
-// A shared number does not resolve a different form or a conflicting source.
-const linkedScreens = new Set(slots.map(row => row.number));
-for (const row of fc2) {
-  if (!row.model || row.superseded) continue;
-  const names = row.nameOptions ?? [row.name];
-  if (names.includes(screens[row.number]?.name)) linkedScreens.add(row.number);
-  if (names.includes(guides[row.number]?.name)) guideMatches.add(row.number);
-  if (names.includes(quest[row.number]?.name)) questMatches.add(row.number);
-  if (screens[row.wikiNumber]?.currentNumber === row.number) linkedScreens.add(row.wikiNumber);
-}
 function numbered(rows, source) {
   return Object.entries(rows).map(([number, row]) => ({ ...row, number: Number(number), source }));
 }
@@ -44,15 +16,6 @@ const records = [
   ...numbered(quest, "quest"), ...numbered(guides, "guide"), ...numbered(screens, "screen"),
   ...numbered(icons, "icon"), ...notes.map(row => ({ ...row, source: "notes" })),
   ...unlisted.map(row => ({ ...row, source: "unlisted" })),
-];
-export const pending = [
-  ...fc2.filter(row => !row.model).map(row => ({ ...row, source: "fc2" })),
-  ...records.filter(row => {
-    if (row.source === "quest") return !row.model && !questMatches.has(row.number);
-    if (row.source === "guide") return row.conflict || !guideMatches.has(row.number);
-    if (row.source === "screen") return !portraits[row.number] && !linkedScreens.has(row.number);
-    return !row.model;
-  }),
 ];
 
 export function forCharacter(number, name) {

@@ -125,7 +125,6 @@ it("falls back to ten characters at a time through backend pages and keeps searc
   const wrapper = mount(Characters, {global: {provide: {admin: createAdmin()}, stubs: {CharacterEditor: true}}});
   await flushPromises();
   expect(requests[0]).toBe("/admin/api/characters?search=&page=1");
-  expect(wrapper.findComponent({ name: "CharacterResearch" }).exists()).toBe(false);
   expect(wrapper.findAll(".atlas-list tbody tr.character-card")).toHaveLength(10);
   expect(wrapper.findAll(".atlas-list th").map(cell => cell.text())).toEqual(["ID", "名称", "图鉴号", "属性 / 星级"]);
   expect(wrapper.text()).toContain("共 23 个武将");

@@ -3,7 +3,6 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { mount, flushPromises } from "@vue/test-utils";
 import CharacterSources from "../src/characters/CharacterSources.vue";
-import CharacterResearch from "../src/characters/CharacterResearch.vue";
 import CharacterEditor from "../src/characters/CharacterEditor.vue";
 import { createAdmin } from "../src/context.js";
 
@@ -188,7 +187,6 @@ it("groups detail editing into visible tabs and keeps unsaved form and nested ch
   await tabs[1].trigger("click");
   expect(shown(wrapper, "#detail-panel-skills")).toBe(true);
   expect(wrapper.findAll("#detail-panel-skills select")).toHaveLength(4);
-  expect(wrapper.findComponent(CharacterResearch).exists()).toBe(false);
   expect(wrapper.get("#detail-panel-skills").text()).not.toMatch(/武将资料|拟合/);
   expect(shown(wrapper, "#detail-panel-special")).toBe(false);
   expect(wrapper.text()).not.toMatch(/复制武将|确认新增|■|□/);
@@ -301,21 +299,6 @@ it("shows validation and conflict errors in the current tab, keeps the draft, an
   expect(admin.queue.pending()).toBe(false);
 });
 
-it("counts only unresolved records, including distinct forms with the same number", async () => {
-  const wrapper = mountAttached(CharacterResearch);
-  const summary = () => wrapper.get("summary").text();
-  const initial = summary();
-  expect(initial).toMatch(/^武将资料 · 仅未匹配 · 已编号 \d+ 条 · 原文未编号 \d+ 条$/);
-  for (const [term, numbered, unnumbered] of [
-    ["No.5382", 0, 0], ["No.1395", 1, 0], ["No.1026", 2, 0], ["岡崎城主", 1, 1],
-  ]) {
-    await wrapper.get("input").setValue(term);
-    expect(summary()).toBe(`武将资料 · 仅未匹配 · 已编号 ${numbered} 条 · 原文未编号 ${unnumbered} 条`);
-  }
-  await wrapper.get("input").setValue("");
-  expect(summary()).toBe(initial);
-});
-
 it("matches printed Famitsu numbers even when artwork and book number differ", async () => {
   const admin = createAdmin();
   admin.request = vi.fn(async () => ({...tabbedState(), id: 574, model_id: 574, collection_no: 530}));
@@ -325,16 +308,12 @@ it("matches printed Famitsu numbers even when artwork and book number differ", a
   await wrapper.get("#detail-tab-sources").trigger("click");
   const reference = wrapper.get("#detail-panel-sources aside");
   expect(wrapper.get("#detail-panel-sources").text()).not.toContain("以下为网页资料");
-  expect(wrapper.get("#detail-panel-sources details").findAll("article")).toHaveLength(0);
-  wrapper.get("details").element.open = true;
-  await wrapper.get("details").trigger("toggle");
+  const sources = wrapper.get("#detail-panel-sources");
+  expect(sources.text()).not.toContain("武将资料");
+  expect(sources.find('input[type="search"]').exists()).toBe(false);
   expect(reference.get("a").attributes("href")).toBe("https://app.famitsu.com/20130219_131331/");
   expect(reference.text()).toContain("炎の召喚LV2");
   expect(reference.text()).toContain("空烈陣");
-  await wrapper.get('input[aria-label="查询武将资料"]').setValue("No.5382");
-  expect(wrapper.get("details").text()).toContain("没有符合条件的未匹配资料");
-  await wrapper.get('input[aria-label="查询武将资料"]').setValue("岡崎城主");
-  expect(wrapper.get("details").text()).toContain("加护 2 孔");
   expect(reference.text()).toContain("甲山の猛虎・飯富虎昌");
   expect(reference.text()).toContain("初始 HP 1324 · 攻击 1352 · 回复 95");
   expect(wrapper.get('input[maxlength="100"]').element.value).toBe("Original");
@@ -580,27 +559,4 @@ it("shows the selected Wiki name and lets the editor switch to the other spellin
   await choices[0].trigger("click");
   expect(panel.get('input[maxlength="100"]').element.value).toBe("無幻果心居士");
   expect(admin.queue.stage).toHaveBeenCalledTimes(1);
-});
-
-it("paginates only unresolved records and resets the page limit after searching", async () => {
-  const panel = mountAttached(CharacterResearch, { props: { collectionNo: 1 } });
-  const [numbered, unnumbered] = panel.get("summary").text().match(/\d+/g).map(Number);
-  expect(panel.findAll("article")).toHaveLength(0);
-  panel.element.open = true;
-  await panel.trigger("toggle");
-  expect(panel.findAll("article")).toHaveLength(30);
-  expect(panel.get("button").text()).toBe(`查看更多（剩余 ${numbered + unnumbered - 30} 条）`);
-  await panel.get("button").trigger("click");
-  expect(panel.findAll("article")).toHaveLength(60);
-  await panel.get("input").setValue("嵐の神酒");
-  expect(panel.text()).toContain("No.1706 お月見風魔小太郎");
-  for (const term of ["幻聖果心居士", "無幻果心居士", "織田氏家紋", "Ｎｏ．００４"]) {
-    await panel.get("input").setValue(term);
-    expect(panel.findAll("article")).toHaveLength(0);
-  }
-  await panel.get("input").setValue("");
-  expect(panel.findAll("article")).toHaveLength(30);
-  panel.element.open = false;
-  await panel.trigger("toggle");
-  expect(panel.findAll("article")).toHaveLength(0);
 });

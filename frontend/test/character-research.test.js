@@ -1,6 +1,5 @@
 import { expect, it } from "vitest";
 import { mount } from "@vue/test-utils";
-import CharacterResearch from "../src/characters/CharacterResearch.vue";
 import CharacterSources from "../src/characters/CharacterSources.vue";
 import PortraitMatch from "../src/characters/PortraitMatch.vue";
 
@@ -46,75 +45,22 @@ it("keeps the printed quest number as a note only on the corrected chest entry",
   expect(panel.text()).toContain("チュート丸と宝箱");
   expect(panel.text()).toContain("探索表原记 No.4607，经确认更正为 No.4697");
   expect(panel.text()).toContain("ウォークプラスLV1[+30]");
-  const search = panel.getComponent(CharacterResearch);
-  search.element.open = true;
-  await search.trigger("toggle");
-  for (const term of ["4607", "4697", "チュート丸と宝箱"]) {
-    await search.get("input").setValue(term);
-    expect(search.text()).not.toContain("チュート丸と宝箱");
-  }
   panel.unmount();
 });
 
-it("keeps matched skills and thresholds on the source card and out of search", async () => {
+it("keeps matched skills and thresholds on the source card", async () => {
   const panel = mount(CharacterSources, {props: {number: 5382, model: 8107, name: "炭鉱夫・龍造寺隆信"}});
-  const search = panel.getComponent(CharacterResearch);
-  search.element.open = true;
-  await search.trigger("toggle");
   expect(panel.get("article").text()).toMatch(/炭鉱夫・龍造寺隆信\s+· 6 星\s+· 炎/);
   expect(panel.get("article").text()).toContain("觉醒 1 · マグマプロテクションLV3[+10]（大）");
   expect(panel.get("article").text()).toContain("觉醒 3 · マグマプロテクションLV5[+99]");
-  expect(search.text()).not.toContain("查看当前图鉴号");
-  for (const term of ["５３８２", "炭鉱夫・龍造寺隆信", "No.5918"]) {
-    await search.get("input").setValue(term);
-    expect(search.findAll("article")).toHaveLength(0);
-  }
   await panel.setProps({number: 5918, model: 8685, name: "夏の国の貴族・遠山金四郎"});
   expect(panel.get("article").text()).toContain("氷嵐聖の休息LV1[+0]");
   expect(panel.get("article").text()).toContain("氷 拟合×0.95 / 嵐 拟合×0.95 / 聖 拟合×0.95");
-  await search.get("input").setValue("5647");
-  expect(search.get("article").text()).toContain("[+0]");
-  await search.get("input").setValue("建礼門院");
-  expect(search.text()).toContain("属性待核");
-  expect(search.find("img").exists()).toBe(false);
   panel.unmount();
 });
 
-it("filters each form independently and follows the current number only for shortcut searches", async () => {
-  const panel = mount(CharacterResearch, {props: {collectionNo: "1395"}});
-  panel.element.open = true;
-  await panel.trigger("toggle");
-  await panel.get("button").trigger("click");
-  expect(panel.get("input").element.value).toBe("No.1395");
-  expect(panel.findAll("article")).toHaveLength(1);
-  expect(panel.text()).toContain("母・お市");
-  expect(panel.text()).not.toContain("武振彦命・伊達政宗");
-  await panel.setProps({collectionNo: 1026});
-  expect(panel.get("input").element.value).toBe("No.1026");
-  expect(panel.findAll("article")).toHaveLength(2);
-  expect(panel.text()).toContain("維新の三傑・大久保利通＋");
-  expect(panel.text()).toContain("一休宗純");
-  await panel.setProps({collectionNo: 5382});
-  expect(panel.find("button").exists()).toBe(false);
-  expect(panel.findAll("article")).toHaveLength(0);
-  await panel.get("input").setValue("Ｎｏ．０５６４７");
-  await panel.setProps({collectionNo: 1395});
-  expect(panel.get("input").element.value).toBe("Ｎｏ．０５６４７");
-  expect(panel.get("article").text()).toContain("秋の国の貴族");
-  await panel.get("input").setValue("No.564");
-  expect(panel.findAll("article")).toHaveLength(0);
-  panel.unmount();
-});
-
-it("keeps unresolved guide conflicts searchable without duplicating the matched quest", async () => {
-  const panel = mount(CharacterResearch);
-  panel.element.open = true;
-  await panel.trigger("toggle");
-  await panel.get("input").setValue("No.4626");
-  expect(panel.findAll("article")).toHaveLength(1);
-  expect(panel.text()).toContain("島津宗家・島津貴久");
-  expect(panel.text()).not.toContain("第五軍団騎士・加藤清正");
-  await panel.get("input").setValue("姫いしきりん");
+it("links unnumbered evidence by character name", () => {
+  const panel = mount(CharacterSources, {props: {name: "姫いしきりん"}});
   expect(panel.get('a[href*="artwork.php"]').attributes("href")).toBe("https://home.gamer.com.tw/artwork.php?sn=2211580");
   expect(panel.text()).toContain("笑顔と癒し");
   expect(panel.text()).not.toContain("No.");
@@ -138,13 +84,6 @@ it("links the grace guide and numbered icon evidence without treating evolution 
   expect(card.text()).not.toMatch(/初始 HP|满级 HP/);
   expect(card.get('a[href$="41289453093c19bcb3ba096129eedc62.JPG"]').text()).toContain("图鉴截图");
   expect(card.get('a[href$="8ac221c7ffc594697777d9b49b7ab6fc.JPG"]').text()).toContain("进化画面");
-  const search = panel.getComponent(CharacterResearch);
-  search.element.open = true;
-  await search.trigger("toggle");
-  for (const term of ["No.2797", "No.904", "No.1824", "No.3238", "No.1937", "No.2067", "No.4013", "No.4016", "No.828"]) {
-    await search.get("input").setValue(term);
-    expect(search.findAll("article")).toHaveLength(0);
-  }
   panel.unmount();
 });
 

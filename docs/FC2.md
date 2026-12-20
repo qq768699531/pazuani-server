@@ -1,6 +1,6 @@
 # FC2 武将图鉴、觉醒与进化
 
-[FC2 Wiki](https://puzani.wiki.fc2.com/) 是玩家整理的分期资料。[武将资料表](../backend/account/character_sources.json)（fc2）收录 41 个页面，合并同形态资料后共 1,047 条，原表涉及 1,025 个明确标注的 No.。后台「来源依据」在当前武将的卡片上展示已匹配资料及原文链接。展开「武将资料」只查看未匹配记录，可按编号、名称、技能或素材查询。
+[FC2 Wiki](https://puzani.wiki.fc2.com/) 是玩家整理的分期资料。[武将资料表](../backend/account/character_sources.json)（fc2）收录 41 个页面，合并同形态资料后共 1,047 条，原表涉及 1,025 个明确标注的 No.。后台「来源依据」在当前武将的卡片上展示已匹配资料及原文链接。
 
 ## 编号与模型
 
