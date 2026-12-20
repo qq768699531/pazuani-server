@@ -1,4 +1,5 @@
 <script setup>
+import StateIcon from "./shared/StateIcon.vue";
 import { onBeforeUnmount, provide, ref } from "vue";
 import Stories from "./Stories.vue";
 import Atlas from "./characters/Atlas.vue";
@@ -28,7 +29,11 @@ onBeforeUnmount(() => window.removeEventListener("beforeunload", admin.beforeUnl
   <header class="navbar navbar-dark bg-dark">
     <div class="container-fluid flex-nowrap px-3">
       <h1 class="navbar-brand mb-0">游戏管理后台</h1>
-      <p id="status" class="small text-light mb-0" role="status" aria-live="polite">{{ admin.status.value }}</p>
+      <p id="status" class="small text-light mb-0" role="status" aria-live="polite">
+        <StateIcon v-if="['待保存', '保存中', '保存后切换'].includes(admin.status.value)" :label="admin.status.value" />
+        <StateIcon v-else-if="/已保存$|^已保存道具$/.test(admin.status.value)" icon="done" :label="admin.status.value" />
+        <template v-else>{{ admin.status.value }}</template>
+      </p>
     </div>
   </header>
   <main class="container-fluid px-2 px-lg-3 py-2">

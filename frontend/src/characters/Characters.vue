@@ -1,4 +1,5 @@
 <script setup>
+import StateIcon from "../shared/StateIcon.vue";
 import AtlasOptions from "../shared/AtlasOptions.vue";
 import AtlasFilters from "../shared/AtlasFilters.vue";
 import AtlasLayout from "../shared/AtlasLayout.vue";
@@ -105,7 +106,7 @@ function saved() {
         <button class="btn btn-sm btn-primary" :disabled="busy || !admin.canSave.value" @click="admin.queue.tick()">保存</button>
       </AtlasHeader>
       <div v-if="listLoading" class="visually-hidden" role="status" aria-live="polite">
-        正在加载武将列表…
+        <StateIcon label="正在加载武将列表…" icon="busy" />
       </div>
       <div v-else-if="listError" class="alert alert-danger py-2 px-3 small mb-2 d-flex flex-wrap align-items-center gap-2" role="alert">
         <span class="flex-grow-1">加载武将列表失败：{{ listError }}</span>

@@ -1,4 +1,5 @@
 <script setup>
+import StateIcon from "./StateIcon.vue";
 import { ref, watch, onBeforeUnmount } from "vue";
 const props = defineProps({ src: { type: String, default: "" }, alt: { type: String, required: true }, title: { type: String, default: "" }, compact: Boolean });
 const reason = ref("");
@@ -46,6 +47,7 @@ async function failed(event) {
   <span v-else class="preview-fallback"
     :title="src && reason && compact ? reason : (title || undefined)"
     :aria-label="reason ? `${alt}：${reason}` : undefined">
-    {{ src ? (compact ? "缺图" : reason) : "没有可预览的必杀类型。" }}
+    <StateIcon v-if="src && compact" label="缺图" :title="reason" />
+    <template v-else>{{ src ? reason : "没有可预览的必杀类型。" }}</template>
   </span>
 </template>

@@ -95,7 +95,9 @@ it("loads and saves real gacha configuration rather than mutating its read-only 
   expect(writes[1]).toEqual({kind: "box", changes: {starts_at: null}, expected: "b"});
   await toggle.trigger("click");
   await vi.advanceTimersByTimeAsync(5000);
-  expect(toggle.text()).toBe("启用卡池");
+  expect(toggle.attributes("aria-pressed")).toBe("false");
+  expect(toggle.attributes("title")).toBe("启用卡池");
+  expect(toggle.get("svg path").attributes("d")).toBeTruthy();
   expect(writes[2]).toEqual({kind: "box", changes: {enabled: false}, expected: "b"});
   await toggle.trigger("click");
   await vi.advanceTimersByTimeAsync(5000);

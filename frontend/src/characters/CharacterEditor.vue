@@ -1,4 +1,5 @@
 <script setup>
+import StateIcon from "../shared/StateIcon.vue";
 import { api } from "./api.js";
 import { fc2 } from "./sources.js";
 import { computed, inject, reactive, ref, watch } from "vue";
@@ -103,7 +104,7 @@ function stage() {
       加载武将 #{{ id }} 失败：{{ loadError }}
       <button type="button" class="btn btn-sm btn-outline-danger" @click="retry++">重试</button>
     </div>
-    <p v-else-if="!data" role="status" class="text-body-secondary text-center py-5">正在加载武将…</p>
+    <p v-else-if="!data" role="status" class="text-body-secondary text-center py-5"><StateIcon label="正在加载武将…" icon="busy" /></p>
     <form v-else :inert="loading" :class="{'opacity-50': loading}" @submit.prevent>
       <fieldset :disabled="loading || admin.definitionBusy.value" class="detail-form">
         <header class="character-detail-header">
@@ -156,10 +157,8 @@ function stage() {
             <figure class="model-preview">
               <PreviewImage :key="data.model_id" :src="preview('portrait')" alt="角色大立绘" />
               <figcaption v-if="data.costume_model_id">
-                <label class="form-check form-switch">
-                  <input v-model="costume" type="checkbox" role="switch" class="form-check-input" aria-label="换装预览">
-                  换装预览 #{{ data.costume_model_id }}
-                </label>
+                <StateIcon label="换装预览" icon="shirt" :pressed="costume" @click="costume = !costume" />
+                #{{ data.costume_model_id }}
               </figcaption>
             </figure>
           </CharacterInitialValues>

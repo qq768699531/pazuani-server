@@ -1,4 +1,5 @@
 <script setup>
+import StateIcon from "./shared/StateIcon.vue";
 import { computed, inject, onDeactivated, onMounted, ref, watch } from "vue";
 import StoryTimeline from "./StoryTimeline.vue";
 import TextAtlas from "./shared/TextAtlas.vue";
@@ -94,7 +95,7 @@ onMounted(load);
       <button class="btn btn-outline-secondary" :disabled="busy || !dirty" @click="reset">取消</button>
     </template>
     <p v-if="error" role="alert" class="text-danger">{{ error }}</p>
-    <p v-else-if="busy && !items.length" role="status">正在读取剧情…</p>
+    <p v-else-if="busy && !items.length" role="status"><StateIcon label="正在读取剧情…" icon="busy" /></p>
     <section v-else-if="current" ref="detail" aria-label="剧情详情">
       <h2 class="h5">{{ current.stages[0]?.stage || "物語 " + current.id }} <small class="text-secondary">{{ current.group }}</small></h2>
       <nav class="nav nav-tabs detail-tabs mb-3" aria-label="剧情内容">

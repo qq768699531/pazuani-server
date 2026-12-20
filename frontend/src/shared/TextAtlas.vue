@@ -1,4 +1,5 @@
 <script setup>
+import StateIcon from "./StateIcon.vue";
 import ResourceCard from "./ResourceCard.vue";
 import AtlasOptions from "./AtlasOptions.vue";
 import AtlasFilters from "./AtlasFilters.vue";
@@ -81,6 +82,7 @@ onMounted(() => {
                   <ResourceCard v-if="cardKind" :kind="cardKind" :entry="row" compact />
                   <span v-else class="d-block" :title="row.name">{{ row.name }}</span>
                 </button>
+                <StateIcon v-else-if="field.icons" :label="row[key]" />
                 <small v-else :title="String(row[key] ?? '')">{{ row[key] }}</small>
               </td>
             </tr>

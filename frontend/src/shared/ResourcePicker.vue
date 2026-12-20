@@ -1,4 +1,5 @@
 <script setup>
+import StateIcon from "./StateIcon.vue";
 import { computed, inject, nextTick, ref, watch } from "vue";
 import ResourceCard from "./ResourceCard.vue";
 import PreviewImage from "./PreviewImage.vue";
@@ -74,7 +75,7 @@ function choose(item) {
         <button v-if="!choices" class="btn btn-outline-primary" type="button" :disabled="busy" @click="load(1)">搜索</button>
       </div>
       <div class="d-flex align-items-center gap-2 mb-2">
-        <span class="small me-auto">{{ busy ? "读取中…" : "共 " + total + " 项 · 第 " + page + " 页" }}</span>
+        <span class="small me-auto"><StateIcon v-if="busy" label="读取中…" icon="busy" /><template v-else>共 {{ total }} 项 · 第 {{ page }} 页</template></span>
         <button type="button" class="btn btn-outline-secondary" :disabled="busy || page === 1" @click="load(page - 1)">上一页</button>
         <button type="button" class="btn btn-outline-secondary" :disabled="busy || !more" @click="load(page + 1)">下一页</button>
       </div>
@@ -86,7 +87,7 @@ function choose(item) {
           :aria-pressed="String(choices ? value : selected?.id) === String(valueOf(item))"
           @click="choices ? choose(item) : selected = item">
           <ResourceCard :kind="kind" :entry="item" />
-          <small v-if="item.selectable === false">{{ choices ? "不可选" : "仅预览" }}</small>
+          <small v-if="item.selectable === false"><StateIcon :label="choices ? '不可选' : '仅预览'" /></small>
         </button>
       </div>
       <div v-if="selected" class="d-flex align-items-center gap-2 mt-2">

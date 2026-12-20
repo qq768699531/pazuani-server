@@ -1,4 +1,5 @@
 <script setup>
+import StateIcon from "../shared/StateIcon.vue";
 import ResourceCard from "../shared/ResourceCard.vue";
 import { computed, inject, onMounted, onBeforeUnmount, ref, watch } from "vue";
 import GachaConfig from "./GachaConfig.vue";
@@ -87,8 +88,8 @@ async function save() {
     <GachaConfig :key="type.id" ref="settings" :kind="type.id" :disabled="busy"
       :toggle-target="toggleTarget" @configured="(id, data) => emit('configured', id, data)" />
     <p v-if="message" class="alert alert-danger mt-2" role="alert">{{ message }}</p>
-    <p v-if="busy" role="status">处理中…</p>
-    <p v-else-if="dirty" class="small text-warning-emphasis" role="status">名单有未保存的修改</p>
+    <p v-if="busy" role="status"><StateIcon label="处理中…" icon="busy" /></p>
+    <p v-else-if="dirty" class="small text-warning-emphasis" role="status"><StateIcon label="名单有未保存的修改" icon="edit" /></p>
     <fieldset v-if="loaded" :disabled="busy">
       <legend class="h6">卡池名单<span v-if="weighted"> · 总权重 {{ total }}</span></legend>
       <div class="d-flex gap-2 flex-wrap align-items-center mb-2">

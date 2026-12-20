@@ -18,7 +18,9 @@ export async function filterDialog(wrapper) {
 export async function applyFilters(wrapper, values) {
   const dialog = await filterDialog(wrapper);
   for (const [name, value] of Object.entries(values)) {
-    await dialog.get(`[name="${name}"]`).setValue(value);
+    const option = dialog.find(`button[name="${name}"][value="${value}"]`);
+    if (option.exists()) await option.trigger("click");
+    else await dialog.get(`[name="${name}"]`).setValue(value);
   }
   await dialog.get("form").trigger("submit");
   await flushPromises();

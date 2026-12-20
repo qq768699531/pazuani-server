@@ -1,4 +1,5 @@
 <script setup>
+import StateIcon from "./StateIcon.vue";
 import { inject, reactive, watch } from "vue";
 import { integer } from "../context.js";
 
@@ -22,6 +23,11 @@ watch(() => props.record, record => {
   base = snapshot();
   revision = record.revision;
 }, {immediate: true});
+function toggle(field) {
+  const next = !Number(form[field.key]);
+  form[field.key] = field.type === "checkbox" ? next : Number(next);
+  stage();
+}
 function stage() {
   admin.queue.stage(props.queueKey, base, snapshot(), revision, async (previous, next, expected) => {
     const changes = {};
@@ -57,14 +63,19 @@ function stage() {
   <form class="row g-2" @submit.prevent>
     <template v-for="field in fields" :key="field.key">
       <Teleport v-if="field.toggleLabels" :to="field.target" :disabled="!field.target">
-        <button type="button" class="btn" :class="form[field.key] ? 'btn-outline-secondary' : 'btn-success'"
-          :disabled="field.disabled" @click="form[field.key] = !form[field.key]; stage()">
-          {{ form[field.key] ? field.toggleLabels.off : field.toggleLabels.on }}
-        </button>
+        <StateIcon :label="form[field.key] ? field.toggleLabels.off : field.toggleLabels.on"
+          :pressed="!!form[field.key]" :icon="form[field.key] ? 'on' : 'off'"
+          :disabled="field.disabled" @click="toggle(field)" />
       </Teleport>
+      <div v-else-if="field.type === 'checkbox' || (field.type === 'number' && field.max === 1)"
+        class="col-auto d-flex align-items-center gap-2">
+        <StateIcon :pressed="!!Number(form[field.key])" :icon="Number(form[field.key]) ? 'on' : 'off'"
+          :label="field.label || field.key" :disabled="field.disabled"
+          @click="toggle(field)" />
+        {{ field.label }}
+      </div>
       <label v-else class="col-12 col-md-6 col-xl-4">{{ field.label }}
       <textarea v-if="field.type === 'textarea'" v-model="form[field.key]" class="form-control" :maxlength="field.maxlength" @input="stage"></textarea>
-      <input v-else-if="field.type === 'checkbox'" v-model="form[field.key]" class="form-check-input ms-2" type="checkbox" :disabled="field.disabled" @change="stage">
       <input v-else v-model="form[field.key]" class="form-control" :type="field.type === 'decimal' ? 'number' : field.type || 'text'"
         :min="field.min ?? 0" :max="field.max ?? 2147483647" :step="field.type === 'decimal' ? 'any' : field.step"
         :maxlength="field.maxlength" @input="stage">

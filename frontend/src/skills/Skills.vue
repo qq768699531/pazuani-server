@@ -1,4 +1,5 @@
 <script setup>
+import StateIcon from "../shared/StateIcon.vue";
 import AtlasOptions from "../shared/AtlasOptions.vue";
 import AtlasFilters from "../shared/AtlasFilters.vue";
 import { arrange } from "../shared/atlasOptions.js";
@@ -194,7 +195,7 @@ onActivated(() => {
             </td>
           </tr></tbody>
         </table>
-        <p v-if="!rows.length" class="text-body-secondary text-center py-4">{{ busy ? '正在加载…' : '没有匹配记录' }}</p>
+        <p v-if="!rows.length" class="text-body-secondary text-center py-4"><StateIcon v-if="busy" label="正在加载…" icon="busy" /><template v-else>没有匹配记录</template></p>
       </div>
       <Pagination v-if="rows.length" :prefix="effectsOnly ? 'skill-effect' : kind" :label="label" :page="page" :pages="pages"
         :busy="busy" :load="showPage" />

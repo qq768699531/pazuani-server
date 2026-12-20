@@ -29,12 +29,12 @@ it("reconciles server-derived XP without overwriting an edit made during the slo
   expect(writes).toHaveLength(0);
   await wrapper.findAll("input")[0].setValue("2");
   await vi.advanceTimersByTimeAsync(5000);
-  await wrapper.findAll("input")[2].setValue("1");
+  await wrapper.get('button[aria-label="收藏"]').trigger("click");
   await vi.advanceTimersByTimeAsync(10000);
   expect(writes).toHaveLength(1);
   release(); await flushPromises();
   expect(wrapper.findAll("input")[1].element.value).toBe("100");
-  expect(wrapper.findAll("input")[2].element.value).toBe("1");
+  expect(wrapper.get('button[aria-label="收藏"]').attributes("aria-pressed")).toBe("true");
   await vi.advanceTimersByTimeAsync(5000);
   expect(writes[1].changes).toEqual({favorites: 1});
   expect(writes[1].expected).toBe("saved-1");

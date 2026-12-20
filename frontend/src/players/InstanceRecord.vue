@@ -13,7 +13,7 @@ const fields = computed(() => [
   ...("grace_num" in props.record.values && props.record.grace_max != null
     ? [{key: "grace_num", label: "已开加护槽", type: "number", max: props.record.grace_max}] : []),
   ...("isGraceSynthesis" in props.record.values ? [{key: "isGraceSynthesis", label: "可作为加护素材", type: "checkbox"}] : []),
-  ...("favorites" in props.record.values ? [{key: "favorites", label: "收藏（0/1）", type: "number", max: 1}] : []),
+  ...("favorites" in props.record.values ? [{key: "favorites", label: "收藏", type: "number", max: 1}] : []),
   ...("new_flag" in props.record.values ? [{key: "new_flag", label: "新获得标记", type: "checkbox"}] : []),
 ]);
 </script>

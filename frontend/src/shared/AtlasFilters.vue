@@ -1,4 +1,5 @@
 <script setup>
+import StateIcon from "./StateIcon.vue";
 import ResourcePicker from "./ResourcePicker.vue";
 import { computed, nextTick, ref } from "vue";
 
@@ -73,6 +74,12 @@ function apply() {
             {{ field.label }}
             <ResourcePicker :kind="field.resource" :label="field.label" :value="draft[key] ?? ''"
               :choices="resourceChoices(field)" @choose="draft[key] = $event" />
+          </div>
+          <div v-else-if="field.icons" role="group" :aria-label="field.label" class="mt-3 d-flex align-items-center gap-2 flex-wrap">
+            {{ field.label }}
+            <StateIcon v-for="(text, value) in field.choices" :key="value" :label="text"
+              :name="key" :value="value" :pressed="draft[key] === value"
+              @click="draft[key] = draft[key] === value ? '' : value" />
           </div>
           <label v-else class="mt-3">{{ field.label }}
             <select :name="key" :value="draft[key] ?? ''" @change="draft[key] = $event.target.value">

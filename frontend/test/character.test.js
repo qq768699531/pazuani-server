@@ -44,11 +44,13 @@ it("previews both costume images without saving or changing the base model", asy
   const toggle = wrapper.get('[aria-label="换装预览"]');
   const sources = () => [".model-preview img", "#avatar img"].map(selector => wrapper.get(selector).attributes("src"));
   const base = sources();
-  await toggle.setValue(true);
+  await toggle.trigger("click");
+  expect(toggle.attributes("aria-pressed")).toBe("true");
   expect(sources()).toEqual(["portrait", "avatar"].map(part => `/admin/api/resources/model/300530/${part}`));
-  await toggle.setValue(false);
+  await toggle.trigger("click");
   expect(sources()).toEqual(base);
-  await toggle.setValue(true);
+  await toggle.trigger("click");
+  expect(toggle.attributes("aria-pressed")).toBe("true");
   expect(admin.queue.pending()).toBeFalsy();
   await wrapper.setProps({id: 2});
   await flushPromises();

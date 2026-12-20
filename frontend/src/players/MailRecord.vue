@@ -1,4 +1,5 @@
 <script setup>
+import StateIcon from "../shared/StateIcon.vue";
 import { api } from "./api.js";
 import { computed } from "vue";
 import EditableFields from "../shared/EditableFields.vue";
@@ -17,7 +18,9 @@ const fields = computed(() => [
 </script>
 <template>
   <details>
-    <summary>{{ record.uid }} · {{ record.subject }} · {{ record.claimed === null ? '无附件记录' : record.claimed ? '附件已领取（不可重复发放）' : '附件未领取' }}</summary>
+    <summary>{{ record.uid }} · {{ record.subject }}
+      <StateIcon :label="record.claimed === null ? '无附件记录' : record.claimed ? '附件已领取（不可重复发放）' : '附件未领取'"
+        :icon="record.claimed ? 'done' : undefined" /></summary>
     <EditableFields :record="{values: record, revision: record.revision}" :fields="fields"
       :queue-key="`mail:${userId}:${record.uid}`" :endpoint="api.mailEdit" :identity="{user_id: userId, uid: record.uid}" />
   </details>

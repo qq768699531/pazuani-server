@@ -1,4 +1,5 @@
 <script setup>
+import StateIcon from "../shared/StateIcon.vue";
 import { api } from "./api.js";
 import TextAtlas from "../shared/TextAtlas.vue";
 import { computed, inject, onMounted, ref, watch, onUnmounted } from "vue";
@@ -56,7 +57,7 @@ async function save() {
     </template>
     <p v-if="!draft" class="text-body-secondary">请选择道具</p>
     <section v-else aria-label="道具详情">
-      <h2>编辑道具{{ dirty ? " · 未保存" : "" }}</h2>
+      <h2>编辑道具 <StateIcon v-if="dirty" label="未保存" /></h2>
       <p class="form-hint">道具 ID 和使用类型均匹配时更新库存显示，数量和消耗规则保持不变。</p>
       <form id="item-form" @submit.prevent="save()">
         <fieldset class="item-fields" :disabled="loading || admin.definitionBusy.value">

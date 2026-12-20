@@ -1,4 +1,5 @@
 <script setup>
+import StateIcon from "../shared/StateIcon.vue";
 import AtlasOptions from "../shared/AtlasOptions.vue";
 import AtlasFilters from "../shared/AtlasFilters.vue";
 import AtlasLayout from "../shared/AtlasLayout.vue";
@@ -21,7 +22,7 @@ const labels = {pending: "未关联", portrait: "仅立绘", complete: "立绘�
 
 const options = ref({});
 const fields = {id: {number: true, label: "模型 ID", short: "ID"}, name: {label: "名称"},
-  filter: {label: "状态", choices: labels, sortable: false}, images: {label: "资源数",
+  filter: {label: "状态", icons: true, choices: labels, sortable: false}, images: {label: "资源数",
   choices: ["无资源", "1 项", "2 项"]}, links: {label: "关联数", number: true}};
 const requestedSize = ref(null);
 function resizePage(size, target) {
@@ -72,9 +73,10 @@ onMounted(() => load(1, props.focus));
                     name: row.characters[0]?.name || row.links[0]?.name}" />
                 </button>
               </td>
-              <td class="text-end small">{{ row.pending ? '未关联' : '已关联' }}
-                <small class="d-block text-secondary">{{ row.generated_avatar ? '补制头像' : row.images.length === 2 ? '完整' :
-                  row.images.includes('portrait') ? '仅立绘' : row.images.length ? '仅头像' : '无资源' }}</small>
+              <td class="text-end small">
+                <StateIcon :label="row.pending ? '未关联' : '已关联'" />
+                <StateIcon class="ms-1" :label="row.generated_avatar ? '补制头像' : row.images.length === 2 ? '完整' :
+                  row.images.includes('portrait') ? '仅立绘' : row.images.length ? '仅头像' : '无资源'" />
               </td>
               <td class="text-end small">{{ row.images.length }}</td>
               <td class="text-end small">{{ row.characters.length + row.links.length }}</td>

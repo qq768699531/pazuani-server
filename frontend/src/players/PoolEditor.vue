@@ -33,8 +33,8 @@ const fixed = [
     rule: "普通模拟订单的单抽和十连共用权重。"},
 ];
 const fields = {id: {label: "卡池 ID"}, name: {label: "名称"},
-  meta: {label: "方式", choices: {"权重": "权重", "名单": "名单"}},
-  state: {label: "开关状态", choices: {"已启用": "已启用", "已关闭": "已关闭"}}};
+  meta: {label: "方式", icons: true, choices: {"权重": "权重", "名单": "名单"}},
+  state: {label: "开关状态", icons: true, choices: {"已启用": "已启用", "已关闭": "已关闭"}}};
 const kinds = ref([]), current = ref(""), busy = ref(false), error = ref("");
 const rosterBusy = ref({});
 const creating = ref(false), title = ref(""), kind = ref("stepup");

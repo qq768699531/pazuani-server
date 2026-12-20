@@ -19,9 +19,10 @@ const sections = [
     {key: "stamina", label: "士气", type: "number"},
     {key: "bp", label: "斗志", type: "number"},
   ]},
-  {key: "preferences", title: "显示与通知偏好", fields: [
-    "awake_picture", "rem_gacha", "rem_gacha_10", "rem_gacha_boss", "rem_battle", "rem_friend", "rem_help", "rem_evo",
-  ].map(key => ({key, label: key, type: "checkbox"}))},
+  {key: "preferences", title: "显示与通知偏好", fields: Object.entries({
+    awake_picture: "觉醒图", rem_gacha: "抽卡", rem_gacha_10: "十连", rem_gacha_boss: "强敌抽卡",
+    rem_battle: "战斗", rem_friend: "好友", rem_help: "援助", rem_evo: "进化",
+  }).map(([key, label]) => ({key, label, type: "checkbox"}))},
   {key: "restaurant", title: "食堂状态", fields: [
     {key: "manpuku_rate", label: "饱腹度（0–1）", type: "decimal", min: 0, max: 1},
     {key: "realtime_countdown_end", label: "实时倒计时已结束", type: "checkbox"},
