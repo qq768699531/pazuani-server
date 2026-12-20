@@ -23,6 +23,7 @@ import missions
 import mobage_account
 import preferences
 import service
+import tutorial_catalog
 import simulated_catalog
 import wallet
 import wire_protocol
@@ -46,6 +47,7 @@ class SignedRequestCase(unittest.TestCase):
         h = object.__new__(account_handler.AccountHandler)
         h.server = SimpleNamespace(db=self.db, character_inventory_enabled=True,
                                    character_placeholder_defaults=True,
+                                   tutorial_definitions=getattr(self, "tutorial_definitions", None),
                                    character_catalog=self.catalog, original_config=self.config)
         h.path = "/~app03/v63000/" + action + ".php"
         cipher, signing, _ = self.config
@@ -106,6 +108,30 @@ class PublishedRoutesTests(SignedRequestCase):
                 self.assertEqual(self.last_header["description"], "Feature disabled")
         self.assertEqual(self.post("request_stock"), before)
         self.post("request_dukan")
+
+    def test_signed_story_queries_use_selection_and_saved_unlocks_without_progress(self):
+        action = "request_adv_part_data"
+        rows = definitions.tutorial_rows()
+        self.tutorial_definitions = tutorial_catalog.parse(rows, self.catalog)
+        for index, user in enumerate(("1", "2", "guest")):
+            result = self.post(action, user, adv_part_id=6, area_id=-1)
+            self.assertEqual(result, rows[index]["stories"][0]["response"])
+            self.assertEqual(database.player.played_story_events(self.db, user), [])
+        self.post(action, "2", adv_part_id=101, area_id=101, http=404)
+        self.post(action, adv_part_id=0, area_id=1, http=404)
+        self.post(action, adv_part_id=101, area_id=102, http=404)
+        self.post(action, adv_part_id=101, area_id=True, http=400)
+        self.post(action, "missing", adv_part_id=101, area_id=-1, http=409)
+        first = self.post(action, adv_part_id=101, area_id=101)
+        self.assertEqual(first, dict(advPartId=101, area_id=101, top_event_id=0,
+                                     start_event_id=101, end_event_id=0, home_event_id=0))
+        self.assertEqual(self.post(action, adv_part_id=101, area_id=-1), first)
+        self.post(action, adv_part_id=102, area_id=-1, http=404)
+        self.assertEqual(database.player.played_story_events(self.db, "1"), [])
+        database.player.record_story_played(self.db, "1", 101, 1)
+        self.assertEqual(self.post(action, adv_part_id=102, area_id=-1)["start_event_id"], 102)
+        self.assertEqual(database.player.played_story_events(self.db, "1"), [(101, 1)])
+        self.post("request_set_adv_part_play_flag", adv_part_id=102, event_type=1, expected=400)
 
     def test_signed_level_table_uses_defined_stars_and_cumulative_thresholds(self):
         action = "request_lvup_param"

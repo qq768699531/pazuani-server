@@ -36,6 +36,14 @@ class StoryLookupTests(unittest.TestCase):
         self.assertTrue(story_progress.completed(self.row, {(83, 2)}))
         self.assertEqual(database.player.played_story_events(self.db, "1"), [(1, 2)])
 
+    def test_schedule_without_any_event_cannot_return_success(self):
+        self.response.update(start_event_id=0, end_event_id=0)
+        self.row["requires"] = []
+        self.write([self.row], [])
+        database.player.mark_tutorial_complete(self.db, "1")
+        self.post("request_adv_part_data", adv_part_id=21, area_id=11, http=404)
+        self.post("request_adv_part_data", adv_part_id=83, area_id=-1, http=404)
+
     def test_explicit_stage_zero_takes_priority_over_training(self):
         self.row["stage_info"]["adv_part_id"] = 0
         self.row["area_info"]["area_id"] = self.response["area_id"] = 1

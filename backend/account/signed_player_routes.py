@@ -313,15 +313,18 @@ def dispatch(self, payload):
         else:
             try:
                 data = story_progress.lookup(self.server.db, payload)
+                if data is None:
+                    # The training stage has no verified event assignment.
+                    if (payload["adv_part_id"], payload["area_id"]) == (training.ADV_PART_ID, training.AREA):
+                        raise story_progress.StoryLocked("training story unassigned")
+                    data = service.tutorial_story(
+                        self.server.db, payload, getattr(self.server, "tutorial_definitions", None))
+                if not any(data[field] > 0 for field in story_progress.EVENTS):
+                    raise story_progress.StoryLocked("no assigned event")
             except story_progress.StoryLocked:
                 self.error_reason = "story_part_unavailable"
                 self.respond(404, {"error": "story part unavailable"})
                 return RESPONDED
-            if data is None:
-                data = training.stage_story(self.server.db, payload)
-            if data is None:
-                data = service.tutorial_story(
-                    self.server.db, payload, getattr(self.server, "tutorial_definitions", None))
     else:
         return UNHANDLED
     return data
