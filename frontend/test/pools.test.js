@@ -28,7 +28,7 @@ it("places the switch beside Save and shows confirmed states for all pools", asy
   try {
     await flushPromises();
     const list = wrapper.get('[aria-label="卡池列表"]');
-    expect(list.get("thead").text()).toContain("开关状态");
+    expect(list.findAll("thead th").map(cell => cell.text())).toEqual(["UID", "名称", "方式", "状态"]);
     const states = () => list.findAll("tbody tr td:last-child").map(cell => cell.get('[role="img"]').attributes("aria-label"));
     expect(states()).toEqual(["已关闭", "已启用"]);
     const actions = wrapper.get('[aria-label="卡池详情"] .atlas-actions');
