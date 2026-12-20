@@ -639,6 +639,39 @@ class SimulationTests(unittest.TestCase):
         self.assertIsNone(result["daruma_type"])
         self.assertEqual(len(self.post("request_stock")["stock_array"]), before + 10)
 
+    def test_shared_panel_switch_requires_current_confirmation(self):
+        from database import admin_player
+
+        def config(kind):
+            return admin_player.gacha_config(self.db, kind)
+
+        def save(kind, **changes):
+            return admin_player.update_gacha_config(self.db, changes, config(kind)["revision"], kind)
+
+        for kind in ("medal", "tough_medal", "box"):
+            database.gacha.save_pools(self.db, kind, [{"id": 73, "weight": 1}], 0, {73})
+        with mock.patch("server_clock.unix_seconds", return_value=100):
+            save("medal", enabled=True)
+            target = config("tough_medal")
+            self.assertEqual(target["conflicts"], {"medal": config("medal")["values"]["title"]})
+            with self.assertRaisesRegex(ValueError, "重叠"):
+                save("tough_medal", enabled=True)
+            save("medal", ends_at=200)
+            save("box", enabled=True, starts_at=200)
+            save("tough_medal", ends_at=200)
+            with self.assertRaisesRegex(ValueError, "重新确认"):
+                save("tough_medal", enabled=True, switch_token=target["switch_token"])
+            self.assertTrue(config("medal")["values"]["enabled"])
+            self.assertFalse(config("tough_medal")["values"]["enabled"])
+            result = save("tough_medal", enabled=True, switch_token=config("tough_medal")["switch_token"])
+            self.assertEqual(result["closed"], ["medal"])
+            self.assertTrue(result["values"]["enabled"])
+            self.assertFalse(config("medal")["values"]["enabled"])
+            self.assertTrue(config("box")["values"]["enabled"])
+            self.assertEqual(self.post("request_gacha_param2")["box"]["medalName"], "強敵幻玉")
+        with mock.patch("server_clock.unix_seconds", return_value=200):
+            self.assertEqual(self.post("request_gacha_param2")["box"]["boxMode"], 0)
+
     def test_medal_pools_use_weights_and_materials_without_boxes(self):
         from database import admin_player
 

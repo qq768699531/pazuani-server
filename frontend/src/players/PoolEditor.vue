@@ -58,7 +58,8 @@ const selected = computed(() => types.value.find(t => t.id === current.value));
 function choose(id) {
   if (current.value !== id) admin.navigate(() => { current.value = id; });
 }
-function configured(id, {values, server_time, cost}) {
+function configured(id, {values, server_time, cost, closed = []}) {
+  for (const other of kinds.value) if (closed.includes(other.kind)) other.enabled = false;
   syncTime(server_time);
   const item = kinds.value.find(t => t.kind === id);
   if (item) Object.assign(item, {cost, title: values.title, enabled: values.enabled, ends_at: values.ends_at});

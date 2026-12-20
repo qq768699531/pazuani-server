@@ -181,6 +181,16 @@ def gacha_kinds(path, eligible, step_eligible):
         return dict(kinds=kinds, server_time=now)
 
 
+def _panel_conflicts(db, kind, start, end, now):
+    # v63000 仅有一个 box 面板。测试兼容规则允许错峰，切换前须确认重叠的池。
+    if kind not in SHARED_PANEL_KINDS:
+        return {}
+    return {other: config for other, config in read_configs(db).items()
+            if other != kind and other in SHARED_PANEL_KINDS and config.enabled_at(now)
+            and (end is None or config.starts_at is None or config.starts_at < end)
+            and (config.ends_at is None or start is None or start < config.ends_at)}
+
+
 def _gacha_config(db, kind, eligible=None):
     if not isinstance(kind, str):
         raise ValueError("未知卡池类型")
@@ -195,7 +205,10 @@ def _gacha_config(db, kind, eligible=None):
     cost = draw_cost(db, kind)
     if kind in UNIT_COSTS:
         values["amount"] = cost.amount
+    conflicts = _panel_conflicts(db, kind, config.starts_at, config.ends_at, now)
     return {"values": values, "empty": empty, "server_time": now,
+            "conflicts": {other: row.title for other, row in conflicts.items()},
+            "switch_token": revision((kind, conflicts)) if conflicts else None,
             "cost": cost.summary(), "material": cost.material, "item_id": cost.item,
             "revision": revision((kind, *row, empty, cost))}
 
@@ -208,7 +221,7 @@ def gacha_config(path, kind="friend", *, eligible=None):
 
 def update_gacha_config(path, changes, expected, kind="friend", *, eligible=None):
     if (not isinstance(changes, dict) or not changes
-            or not set(changes) <= {"title", "description", "starts_at", "ends_at", "enabled", "amount"}):
+            or not set(changes) <= {"title", "description", "starts_at", "ends_at", "enabled", "amount", "switch_token"}):
         raise ValueError("invalid gacha changes")
     with database.core.connect(path) as db:
         db.execute(_STATEMENTS["begin_write"])
@@ -228,16 +241,18 @@ def update_gacha_config(path, changes, expected, kind="friend", *, eligible=None
             if any(not isinstance(values[key], str) or not values[key].strip() or len(values[key]) > maximum
                    for key, maximum in (("title", 100), ("description", 1000))):
                 raise ValueError("请检查卡池标题和说明")
-            # v63000 的幻玉和活动箱共用一个显示入口。测试兼容规则允许错峰配置，避免抽到另一池。
-            if kind in SHARED_PANEL_KINDS and values["enabled"]:
-                for other, config in read_configs(db).items():
-                    if other == kind or other not in SHARED_PANEL_KINDS or not config.enabled:
-                        continue
-                    if ((end is None or config.starts_at is None or config.starts_at < end)
-                            and (config.ends_at is None or start is None or start < config.ends_at)):
-                        raise ValueError("共用入口的开放时间与「" + config.title + "」重叠")
+            conflicts = _panel_conflicts(db, kind, start, end, current["server_time"]) if values["enabled"] else {}
+            if "switch_token" in changes:
+                if (set(changes) != {"enabled", "switch_token"} or not conflicts
+                        or changes["switch_token"] != current["switch_token"]):
+                    raise ValueError("共用入口的卡池已变化，请重新确认")
+                db.executemany(_STATEMENTS["close_shared_pool"], [(other,) for other in conflicts])
+            elif conflicts:
+                raise ValueError("共用入口的开放时间与「" + next(iter(conflicts.values())).title + "」重叠")
             if "amount" in changes:
                 set_price(db, kind, changes["amount"])
             db.execute(_STATEMENTS["update_gacha_config"], (
                 values["title"], values["description"], start, end, int(values["enabled"]), kind))
-            return _gacha_config(db, kind, eligible)
+            result = _gacha_config(db, kind, eligible)
+            result["closed"] = list(conflicts)
+            return result

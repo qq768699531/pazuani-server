@@ -1,6 +1,6 @@
 <script setup>
 import StateIcon from "../shared/StateIcon.vue";
-import { computed, inject, onMounted, onUnmounted, ref } from "vue";
+import { computed, inject, onActivated, onMounted, onUnmounted, ref } from "vue";
 import EditableFields from "../shared/EditableFields.vue";
 import { api } from "./api.js";
 
@@ -31,8 +31,6 @@ const status = computed(() => {
   return saved.value.starts_at != null && now.value < saved.value.starts_at ? "未开始" : "开放中";
 });
 const fields = computed(() => [
-  {key: "enabled", type: "checkbox", toggleLabels: {on: "启用卡池", off: "关闭卡池"},
-    target: props.toggleTarget, disabled: props.disabled || expired.value || config.value?.empty},
   {key: "title", label: "标题", maxlength: 100},
   ...(config.value?.values.amount != null ? [
     {key: "amount", label: config.value.material + " / 抽", type: "number", min: 1, max: 214748364},
@@ -55,6 +53,34 @@ function accept(data) {
   config.value = {...data, values: {...values, starts_at: display(values.starts_at), ends_at: display(values.ends_at)}};
   syncClock();
 }
+const switching = ref(false);
+async function toggle() {
+  if (switching.value || props.disabled) return;
+  switching.value = true;
+  admin.definitionBusy.value = true;
+  error.value = "";
+  try {
+    await admin.queue.tick();
+    if (admin.queue.pending()) {
+      error.value = "请先完成当前设置的保存。";
+      return;
+    }
+    const current = config.value;
+    const changes = {enabled: !current.values.enabled};
+    if (changes.enabled && current.switch_token) {
+      const names = Object.entries(current.conflicts).map(([id, title]) => title + " (" + id + ")").join("、");
+      if (!confirm("共用入口的开放时间重叠。立即关闭「" + names + "」并启用「" + current.values.title + "」？")) return;
+      changes.switch_token = current.switch_token;
+    }
+    accept(await admin.post(api.gachaConfig, {kind: props.kind, changes, expected: current.revision}));
+  } catch (reason) {
+    await load();
+    error.value = reason.message;
+  } finally {
+    switching.value = false;
+    admin.definitionBusy.value = false;
+  }
+}
 async function load() {
   error.value = "";
   try {
@@ -62,11 +88,17 @@ async function load() {
   } catch (reason) { error.value = reason.message; }
 }
 defineExpose({load});
+onActivated(() => { if (config.value && !admin.queue.entries.has(key)) load(); });
 onMounted(() => { load(); timer = setInterval(syncClock, 1000); });
 onUnmounted(() => clearInterval(timer));
 </script>
 <template>
-  <fieldset :disabled="disabled">
+  <Teleport v-if="config" :to="toggleTarget" :disabled="!toggleTarget">
+    <StateIcon :label="config.values.enabled ? '关闭卡池' : '启用卡池'"
+      :pressed="config.values.enabled" :icon="config.values.enabled ? 'on' : 'off'"
+      :disabled="disabled || switching || expired || config.empty" @click="toggle" />
+  </Teleport>
+  <fieldset :disabled="disabled || switching">
     <legend>抽卡设置 <StateIcon v-if="config" :label="status" /></legend>
     <div v-if="config?.cost" class="small mb-1">
       消耗 {{ config.cost }} <span v-if="config.item_id != null" class="text-secondary">#{{ config.item_id }}</span>

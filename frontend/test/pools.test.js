@@ -3,6 +3,51 @@ import { flushPromises, mount } from "@vue/test-utils";
 import { createAdmin } from "../src/context.js";
 import PoolEditor from "../src/players/PoolEditor.vue";
 
+it("confirms a shared panel switch and leaves navigation free after a rejected save", async () => {
+  vi.useFakeTimers();
+  const confirm = vi.fn().mockReturnValueOnce(false).mockReturnValue(true);
+  vi.stubGlobal("confirm", confirm);
+  const admin = createAdmin();
+  const values = {title: "强敌幻玉", enabled: false, description: "Test"};
+  admin.request = async path => {
+    if (path === "/admin/api/gacha-kinds") return {server_time: 100, kinds: [
+      {kind: "tough_medal", title: "强敌幻玉", enabled: false},
+      {kind: "medal", title: "幻玉", enabled: true},
+    ]};
+    if (path.includes("gacha-config")) return {values, server_time: 100, revision: "a",
+      conflicts: {medal: "幻玉"}, switch_token: "token"};
+    return {entries: [], characters: [], revision: 1};
+  };
+  admin.post = vi.fn().mockRejectedValueOnce(new Error("请重新确认")).mockResolvedValue({
+    values: {...values, enabled: true}, server_time: 101, closed: ["medal"], revision: "b",
+  });
+  const wrapper = mount(PoolEditor, {global: {provide: {admin}}});
+  try {
+    await flushPromises();
+    const toggle = wrapper.get('[aria-label="启用卡池"]');
+    await toggle.trigger("click");
+    await flushPromises();
+    expect(confirm.mock.calls[0][0]).toContain("幻玉 (medal)");
+    expect(admin.post).not.toHaveBeenCalled();
+    await toggle.trigger("click");
+    await vi.advanceTimersByTimeAsync(15000);
+    expect(wrapper.text()).toContain("请重新确认");
+    expect(admin.post).toHaveBeenCalledTimes(1);
+    expect(admin.queue.pending()).toBe(false);
+    expect(admin.definitionBusy.value).toBe(false);
+    await toggle.trigger("click");
+    await flushPromises();
+    expect(admin.post).toHaveBeenLastCalledWith("/admin/api/gacha-config", {
+      kind: "tough_medal", changes: {enabled: true, switch_token: "token"}, expected: "a",
+    });
+    expect(wrapper.findAll("tbody tr td:last-child").map(cell => cell.text())).toEqual(["已启用", "已关闭"]);
+  } finally {
+    wrapper.unmount();
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+  }
+});
+
 function withKinds(admin) {
   const request = admin.request;
   admin.request = vi.fn(path => path === "/admin/api/gacha-kinds"

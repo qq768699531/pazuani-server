@@ -62,12 +62,7 @@ function stage() {
 <template>
   <form class="row g-2" @submit.prevent>
     <template v-for="field in fields" :key="field.key">
-      <Teleport v-if="field.toggleLabels" :to="field.target" :disabled="!field.target">
-        <StateIcon :label="form[field.key] ? field.toggleLabels.off : field.toggleLabels.on"
-          :pressed="!!form[field.key]" :icon="form[field.key] ? 'on' : 'off'"
-          :disabled="field.disabled" @click="toggle(field)" />
-      </Teleport>
-      <div v-else-if="field.type === 'checkbox' || (field.type === 'number' && field.max === 1)"
+      <div v-if="field.type === 'checkbox' || (field.type === 'number' && field.max === 1)"
         class="col-auto d-flex align-items-center gap-2">
         <StateIcon :pressed="!!Number(form[field.key])" :icon="Number(form[field.key]) ? 'on' : 'off'"
           :label="field.label || field.key" :disabled="field.disabled"

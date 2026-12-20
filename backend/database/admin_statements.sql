@@ -119,6 +119,8 @@ UPDATE player_mail SET subject=?, body=?, received_at=?, is_html=?, opened=? WHE
 UPDATE mail_rewards SET money=?, anitama=? WHERE user_id=? AND uid=? AND claimed=0
 -- name: gacha_config
 SELECT title, description, starts_at, ends_at, enabled FROM draw_pool_config WHERE kind=?
+-- name: close_shared_pool
+UPDATE draw_pool_config SET enabled=0 WHERE kind=?
 -- name: update_gacha_config
 UPDATE draw_pool_config SET title=?, description=?, starts_at=?, ends_at=?, enabled=? WHERE kind=?
 -- name: count_instances
