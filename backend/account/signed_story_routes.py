@@ -50,23 +50,28 @@ def _battle_composition(db, user, helper_id, catalog):
         return {"equip_array": slots, "user_level": level, "help_user_level": helper_level}
 
 
-def _story_event_available(server, user_id, part, kind, *, gifts=False):
-    if not 0 <= kind < len(story_progress.EVENTS):
+def _story_event_available(server, user_id, part, event_type, *, gifts=False):
+    def matches(response):
+        # v63000 sends m_eventId for both present routes and m_eventKind for play flags.
+        if gifts:
+            return any(response[field] == event_type for field in story_progress.EVENTS)
+        return response[story_progress.EVENTS[event_type]] > 0
+
+    if gifts and event_type <= 0:
         return False
-    field = story_progress.EVENTS[kind]
     db = server.db
     parts = story_progress.parts(db, user_id)
     if part in parts:
         played = set(database.player.played_story_events(db, user_id))
-        return parts[part][field] > 0 and part in story_progress.unlocked(db, user_id, played, parts)
-    if gifts and any(key[:2] == (part, kind) for key in server.story_gift_catalog):
+        return matches(parts[part]) and part in story_progress.unlocked(db, user_id, played, parts)
+    if gifts and any(key[:2] == (part, event_type) for key in server.story_gift_catalog):
         return True
     selection = database.player.starter_selection(db, user_id)
     if selection is None:
         raise LookupError("persisted tutorial starter selection unavailable")
     tutorials = getattr(server, "tutorial_definitions", None)
     tutorial_catalog.character(tutorials, selection)
-    return any(story["adv_part_id"] == part and story["response"][field] > 0
+    return any(story["adv_part_id"] == part and matches(story["response"])
                for story in tutorials[selection]["stories"])
 
 

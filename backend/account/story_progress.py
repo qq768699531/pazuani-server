@@ -4,6 +4,7 @@ import json
 from pathlib import Path
 
 import database.player
+import story_actors
 from tutorial_catalog import STORY_FIELDS
 
 EVENTS = ("top_event_id", "start_event_id", "end_event_id", "home_event_id")
@@ -92,7 +93,10 @@ def parts(db, user):
 
 
 def characters(db):
-    return _catalog(db)[1]
+    # EventPlayTask filters only -1. NAME=0 has its own NAME_STRING in
+    # the same frame and no CHARA. Keep the parallel arrays aligned.
+    inline = {0: dict(name="", model_id=0, star_id=0)}
+    return inline | story_actors.ACTORS | _catalog(db)[1]
 
 
 def completed(row, played):

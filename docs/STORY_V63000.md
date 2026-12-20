@@ -8,6 +8,24 @@
 
 资源 XML 的 `MessageFile` 可以证实脚本引用。脚本目录、资源名和编号顺序都不能确定原服关卡、事件配对及开放条件。录入时应逐项保留原始响应，并用已确认的服务器配置或对应请求记录补充条件。缺少依据时应留空整个条目，避免用猜测补齐字段。请勿把会话、签名、设备信息或其他玩家标识放入定义。
 
+## 客户端触发和事件编号
+
+`MyPageBattleTypeTask.Type.ADV_EVENT` 为 2。`MyPageBattle.CreateINetReqMyPageStage` 在 0x5B9374 至 0x5B938C 同时置 `cam_mode` 和 `adv_event_mode` 为真。进入区域后，0x5BAB58 至 0x5BAB84 同时检查物语战标记、正数 `advPartId` 和正数 `start_event_id`。战后入口另检查 `end_event_id`，0x5B8830 缓存的是 `advPartId`。首页从待播列表启动 HOME（0x5A0448），其他活动可触发 TOP。在该入口，`MyPageBattle.Update` 的流程如下。
+
+1. 选区请求使用 `stage_id`，预览使用 `area_id`。0x5B8EE0 和 0x5B8070 将非普通战的 `cam_mode` 置为真。两个请求均不再传 `adv_event_mode`。
+2. 0x5B8130 至 0x5B8148 等待战斗预览与剧情查询同时完成。无开场时 0x5B883C 跳往 0x5B8CBC。有开场时 0x5B84AC 检查 `EventPlayTask.IsEnd`，0x5B84CC 跳往 0x5B8CC4。两条路径均在 0x5B8CC8 调用 `MoveBattle`。没有发现物语战在开场播放后直接结束关卡的分支。
+3. 0x653094 至 0x6530B8、0x653288 再次按 START 和正数 `end_event_id` 设置战后剧情号。`MyPageDirector` 在 0x5C9798 至 0x5C97B4 读取这一编号并用 END 启动播放。
+
+武将获取提示查询可见于 `MyPageArmyTop.CharaGetEnd`（0x546C48）、`MyPageCharaAwake.checkAdvPartOpenInit`（0x54C64C）、`MyPageGachaTask`（0x58507C 和 0x585BAC）、`MyPageBossGet`（0x5BE304 和 0x5BE3B0）。这些调用只提供武将列表，客户端回包类型仅有 `isAdvPartGet`、`stageNameList` 和 `charaNameList`。没有提供由角色号反推出关卡号、区域号或后续事件编号的换算规则。
+
+`EventPlayTask.Update` 在 0x652A4C 至 0x652A5C 以区域 -1 查询实际剧情号，在 0x652EF4 至 0x652F1C、0x65359C 至 0x6535D4 按触发类型取对应事件号。下面三个接口的 `event_type` 含义不同。
+
+| 接口 | 客户端传值和证据 |
+| --- | --- |
+| `request_adv_part_present_item_list.php` | 预加载礼物。0x652EB4 读取 `m_advPartId` 和 `m_eventId`，0x652ED4 构造请求。已开放的有效脚本没有礼物时返回空列表。 |
+| `request_adv_part_present_item_user_add.php` | 领取礼物。0x6554B4 把同一对编号交给 `EventElementPresent`，0x77FF48 至 0x77FF70 构造请求，0x6C09DC 取事件号写入。礼物目录按实际剧情号、事件号和礼物 ID 匹配。 |
+| `request_set_adv_part_play_flag.php` | 播放回执。0x652A74 至 0x652A98 读取 `m_advPartId`、`m_eventKind`。回执只使用 0 至 3 的触发类型，领取礼物不会产生播放记录。 |
+
 ## parts 数组
 
 每条记录对应一次关卡与区域的剧情查询。关卡可包含多个区域，按配置顺序展示。所有编号均为整数。
@@ -27,6 +45,12 @@
 
 `request_adv_part_chara_get.php` 使用客户端传入的 `chara_id_list`。0x6C0530 和 0x6C0540 分别调用 `ToJson` 与 `Write(string)`。服务按请求顺序匹配当前持有且明确关联可用关卡的武将，按武将与关卡去重，成对返回 `stageNameList` 和 `charaNameList`。无匹配时 `isAdvPartGet` 为假，两个数组均为空。不会把关卡奖励 `get_item_id`、剧情角色号或模型号当作武将关联。
 
+## 剧情角色
+
+[脚本索引](evidence/EVENT_SCRIPTS.md)覆盖 75 个普通脚本。192 个普通出演角色由 `tools/build_story_actors.py` 根据文本主键生成，另有 [8 个场景专用映射](STORY_ACTOR_ART.md)。这两部分独立于关卡配置，实录对照可以覆盖同号角色。仅有出演记录不产生武将获取条件。
+
+`EventPlayTask` 在 0x654014 只排除 -1，0x652E78 起单独请求窗口名称。NAME 为 0 和 1 的帧均带 NAME_STRING。0 没有出演角色，响应保留空名称和零值以对齐三个数组，显示文字取同帧脚本。1 仍按武将资料查询。审计会检查同帧名称。
+
 ## characters 数组
 
 每条记录把 `request_chara_name_model_id_list.php` 的请求字段 `chara_id_list` 和同次响应的 `nameList`、`modelIdList`、`rarityList` 放在同一个对象内。请求列表允许 JSON 字符串或整数数组，四列须等长并按原顺序一一对应。模型取客户端原始索引，服务在内部转换资源编号，返回时再转换一次。剧情角色配置只应用于该查询接口，不写入图鉴或库存。对同一剧情角色的冲突定义会被拒绝。
@@ -40,4 +64,4 @@ $env:PYTHONPATH="backend/account;backend;."
 python tools/audit_story.py "../pazuani-decompile/Pazuani-6.3.0/evidence/unity-recovery/unity-export/ExportedProject/Assets/Resources/event"
 ```
 
-审计读取导出 XML、TXT、运行资源包与配置，不写数据库。可用 `--runtime` 指定其他运行目录。报告把教程和调试脚本单列。若存在缺失资源、未分配脚本、配置中未知的事件或缺少剧情角色对照，工具返回非零退出码。角色统计涵盖画面和对话窗口中的正数引用。资源齐全仍需核实原服剧情配置和客户端实际播放。
+审计读取导出 XML、TXT、运行资源包与配置，不写数据库。可用 `--runtime` 指定其他运行目录。报告把教程和调试脚本单列。若存在缺失资源、未分配脚本、配置中未知的事件或缺少剧情角色对照，工具返回非零退出码。角色统计涵盖画面和对话窗口中除 -1 外的引用。资源齐全仍需核实原服剧情配置和客户端实际播放。

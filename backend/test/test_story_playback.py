@@ -6,6 +6,7 @@ from unittest import mock
 
 import character_inventory
 import database.player
+import database.inventory
 import service
 import signed_player_routes
 import signed_story_routes
@@ -22,6 +23,7 @@ class StoryPlaybackTests(unittest.TestCase):
         database.player.initialize_saves(self.db)
         character_inventory.initialize(self.db)
         story_gifts.initialize(self.db)
+        database.inventory.initialize_evolution_inventory(self.db)
         for user in ("1", "2"):
             character_inventory.acquire_starter(
                 self.db, user, 0, 41, test_character_definitions.catalog())
@@ -82,8 +84,31 @@ class StoryPlaybackTests(unittest.TestCase):
         self.assertEqual(database.player.played_story_events(self.db, "1"), [])
 
     def test_empty_gift_list_and_locked_gift(self):
-        self.assertEqual(self.request(service.ADV_PRESENT_LIST_PATH), {"advPartPresentList": []})
-        self.server.story_gift_catalog[(103, 1, 42)] = {}
-        self.request(service.ADV_PRESENT_LIST_PATH, 103, status=404)
-        self.request(service.ADV_PRESENT_CLAIM_PATH, 103, presentParam='{"id":42}', status=404)
+        listing = service.ADV_PRESENT_LIST_PATH
+        for event_id in (101, 102, 105):
+            self.assertEqual(self.request(listing, 101, event_id), {"advPartPresentList": []})
+        for invalid in (0, 1, 2, 3, 103):
+            self.request(listing, 101, invalid, status=404)
+        self.assertEqual(self.request(listing, 6, 21), {"advPartPresentList": []})
+        self.request(listing, 6, 1, status=404)
+        self.server.story_gift_catalog[(103, 104, 42)] = {}
+        self.request(listing, 103, 104, status=404)
+        self.request(service.ADV_PRESENT_CLAIM_PATH, 103, 104, presentParam='{"id":42}', status=404)
         self.assertEqual(database.player.played_story_events(self.db, "1"), [])
+
+    def test_gifts_use_script_id_and_play_flags_use_event_kind(self):
+        gift = dict(adv_part_id=101, event_type=102, id=42, evolveitem_id=77, evolveitem_num=2,
+                    evolveitem_icon=8, ctgry_id=4, price=5, anitama=2, title="title", msg="gift",
+                    evolveitem_name="item", evolveitem_message="")
+        self.server.story_gift_catalog = story_gifts.parse_catalog([gift])
+        listing = service.ADV_PRESENT_LIST_PATH
+        self.assertFalse(self.request(listing, 101, 102)["advPartPresentList"][0]["isReceived"])
+        for _ in range(2):
+            result = self.request(service.ADV_PRESENT_CLAIM_PATH, 101, 102, presentParam='{"id":42}')
+            self.assertEqual(result["advPartPresent"]["evolveitem_numNow"], 2)
+        self.assertTrue(self.request(listing, 101, 102)["advPartPresentList"][0]["isReceived"])
+        self.assertFalse(self.request(listing, 101, 102, user="2")["advPartPresentList"][0]["isReceived"])
+        self.request(service.ADV_PLAY_FLAG_PATH, 101, 102, status=404)
+        self.assertEqual(database.player.played_story_events(self.db, "1"), [])
+        self.request(service.ADV_PLAY_FLAG_PATH, 101, 2)
+        self.assertEqual(database.player.played_story_events(self.db, "1"), [(101, 2)])
