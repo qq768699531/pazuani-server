@@ -39,9 +39,9 @@ const emit = defineEmits(["stage"]);
         <input v-model="form.em_spateffectid" class="form-control" type="number" min="-2147483648" max="2147483647" required @input="emit('stage')">
       </label>
       <label>加护槽上限
-        <input v-model="form.grace_max" class="form-control" type="number" min="0" max="2147483647" placeholder="未配置" @input="emit('stage')">
+        <input v-model="form.grace_max" class="form-control" type="number" min="0" max="2" placeholder="未配置" @input="emit('stage')">
       </label>
     </div>
-    <p class="form-hint mb-0">加护槽留空或填 0 时不开放。</p>
+    <p class="form-hint mb-0">加护槽上限为 0 至 2，留空默认为 0。</p>
   </fieldset>
 </template>

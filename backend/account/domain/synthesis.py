@@ -67,7 +67,7 @@ def _apply_grace(target, materials, capability, updated):
         raise ValueError("synthesis material does not match character")
     maximum = capability
     current_slots = target.get("grace_num")
-    if (maximum is None or maximum <= 0 or type(current_slots) is not int
+    if (type(maximum) is not int or not 1 <= maximum <= 2 or type(current_slots) is not int
             or not 0 <= current_slots < maximum):
         raise ValueError("character grace capability unavailable or full")
     if any(type(m.get("grace_num")) is not int or m["grace_num"] < 0

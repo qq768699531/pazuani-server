@@ -268,12 +268,13 @@ it("shows validation and conflict errors in the current tab, keeps the draft, an
   await tabs[2].trigger("click");
   expect(shown(wrapper, "#detail-panel-special")).toBe(true);
   const grace = wrapper.find('#detail-panel-special input[placeholder="未配置"]');
-  await grace.setValue("-1");
+  expect(grace.attributes("max")).toBe("2");
+  await grace.setValue("3");
   await vi.advanceTimersByTimeAsync(5000);
   await flushPromises();
   expect(writes).toHaveLength(0);
   expect(admin.status.value).toContain("加护槽上限超出范围");
-  expect(grace.element.value).toBe("-1");
+  expect(grace.element.value).toBe("3");
   expect(admin.queue.pending()).toBe(true);
 
   await grace.setValue("2");

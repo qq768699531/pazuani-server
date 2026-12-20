@@ -62,6 +62,8 @@ def _parameters(source):
         limit = 2 ** 63 if key in PARAM_LONGS else 2 ** 31
         if type(param[key]) is not int or not -limit <= param[key] < limit:
             raise ValueError("invalid provisional character attribute")
+    if not 0 <= param["em_grace_max"] <= 2:
+        raise ValueError("invalid grace capability")
     for key in PARAM_DOUBLES:
         if (type(param[key]) not in (int, float) or not -1e308 <= param[key] <= 1e308
                 or not math.isfinite(param[key])):

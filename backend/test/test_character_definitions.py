@@ -47,6 +47,7 @@ def definition(character_id=41, model_id=17, collection_no=3):
                   "em_name": "Test character", "em_race_name": "", "has_description": False})
     for key in definitions.PARAM_INTS | definitions.PARAM_LONGS:
         param[key] = 100
+    param["em_grace_max"] = 0
     for key in definitions.PARAM_DOUBLES:
         param[key] = 100.0
     param["em_spat"] = {key: 0 for key in character_detail.SPECIAL_INTS}

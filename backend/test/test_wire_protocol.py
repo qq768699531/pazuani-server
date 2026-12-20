@@ -325,7 +325,8 @@ class WireProtocolTest(unittest.TestCase):
             self.assertEqual(signature, wire_protocol.sign(header + "\n" + body, config[1]))
             entries = json.loads(body)["chara_array"]
             self.assertEqual(entries[0], {
-                "param": dict(character["param"], model_id=6, costume_change_id=-1), "collection_no": 7,
+                "param": dict(character["param"], model_id=6, costume_change_id=-1,
+                              em_grace_max=0), "collection_no": 7,
                 "got_flag": True, "find_flag": True,
             })
             self.assertEqual(len(entries), 1)

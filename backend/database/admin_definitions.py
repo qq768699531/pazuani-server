@@ -423,7 +423,7 @@ def update_character_initial_values(path, identifier, changes, expected):
 def _apply_character_fields(db, change, identifier, grace_values, collection, row, parameter):
     if "grace_max" in change:
         maximum = change["grace_max"]
-        if maximum is not None and (type(maximum) is not int or not 0 <= maximum < 2 ** 31):
+        if maximum is not None and (type(maximum) is not int or not 0 <= maximum <= 2):
             raise ValueError("invalid grace capability")
         for owner, serial in db.execute(_STATEMENTS["grace_capability_conflict"], (identifier,)):
             instance = _read_character(db, owner, identifier, serial)
@@ -433,6 +433,7 @@ def _apply_character_fields(db, change, identifier, grace_values, collection, ro
             if slots > (maximum or 0):
                 raise ValueError("grace capability is below an owned instance")
         grace_values[identifier] = maximum
+        parameter["param"]["em_grace_max"] = maximum or 0
     if "collection_no" in change:
         number = change["collection_no"]
         if type(number) is not int or not 0 <= number < 2 ** 31:
@@ -542,7 +543,7 @@ def update_characters(path, changes):
                 row["name"], row["star_id"], collection["collection_no"], identifier))
             db.execute(_STATEMENTS["update_character_parameters"],
                        (parameter["param"]["em_name"], parameter["param"]["em_attribute"],
-                        parameter["param"]["rarity_id"],
+                        parameter["param"]["rarity_id"], parameter["param"]["em_grace_max"],
                         parameter["skill_ids"]["em_cnat"], parameter["skill_ids"]["em_cnat2"],
                         parameter["skill_ids"]["em_cnat3"], parameter["skill_ids"]["em_cnat4"],
                         identifier))

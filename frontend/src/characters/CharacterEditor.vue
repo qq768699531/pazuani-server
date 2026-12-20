@@ -2,7 +2,7 @@
 import { api } from "./api.js";
 import { fc2 } from "./sources.js";
 import { computed, inject, reactive, ref, watch } from "vue";
-import { signed, unsigned } from "../context.js";
+import { integer, signed, unsigned } from "../context.js";
 import PreviewImage from "../shared/PreviewImage.vue";
 import { modelImage } from "../shared/resources.js";
 import AttributeIcon from "./AttributeIcon.vue";
@@ -86,7 +86,7 @@ function stage() {
     for (const key of ["attribute", "skill_1", "skill_2", "skill_3", "skill_4"])
       if (next[key] !== previous[key]) change[key] = unsigned(next[key], key);
     if (next.collection_no !== previous.collection_no) change.collection_no = unsigned(next.collection_no, "图鉴 ID");
-    if (next.grace_max !== previous.grace_max) change.grace_max = next.grace_max === "" ? null : unsigned(next.grace_max, "加护槽上限");
+    if (next.grace_max !== previous.grace_max) change.grace_max = next.grace_max === "" ? null : integer(next.grace_max, 0, 2, "加护槽上限");
     for (const key of specialFields)
       if (next[key] !== previous[key]) special[key] = signed(next[key], key);
     if (Object.keys(special).length) change.special = special;

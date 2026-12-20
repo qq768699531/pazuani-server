@@ -205,10 +205,10 @@ def _empty_slot():
 
 def project_grace_capability(character, maximum):
     projected = copy.deepcopy(character)
-    if maximum is not None and (type(maximum) is not int or maximum < 0):
+    if maximum is not None and (type(maximum) is not int or not 0 <= maximum <= 2):
         raise ValueError("invalid grace capability")
     current = projected.get("grace_num", 0)
-    if type(current) is not int or current < 0 or (maximum is not None and current > maximum):
+    if type(current) is not int or not 0 <= current <= 2 or (maximum is not None and current > maximum):
         raise ValueError("character grace slots exceed configured capability")
     projected["param"]["em_grace_max"] = current if maximum is None else maximum
     return projected
