@@ -1,4 +1,5 @@
 <script setup>
+import AtlasOptions from "../shared/AtlasOptions.vue";
 import AtlasLayout from "../shared/AtlasLayout.vue";
 import AtlasSearch from "../shared/AtlasSearch.vue";
 import AtlasHeader from "../shared/AtlasHeader.vue";
@@ -8,12 +9,18 @@ import { api } from "./api.js";
 import { computed, inject, onMounted, ref } from "vue";
 import CharacterEditor from "./CharacterEditor.vue";
 import CharacterCard from "./CharacterCard.vue";
-import { attributeName } from "./attributes.js";
+import { querySuffix } from "../shared/atlasOptions.js";
+import { ATTRIBUTES, attributeName } from "./attributes.js";
 
 const props = defineProps({focus: Number});
 const creating = ref(false), pagination = ref(null), editor = ref(null);
 const DEFAULT_PAGE_SIZE = 10;
 const admin = inject("admin"), page = ref(1), search = ref(""), activeSearch = ref("");
+const options = ref({});
+const fields = {id: {label: "武将 ID"}, name: {label: "名称"}, collection_no: {label: "图鉴号"},
+  attribute: {label: "属性", choices: ATTRIBUTES},
+  star_level: {label: "星级", choices: Object.fromEntries([1, 2, 3, 4, 5, 6, 7].map(n => [n, n + "星"]))}};
+const filtered = computed(() => options.value.attribute != null || options.value.star_level != null);
 const list = ref({characters: [], total: 0, page_size: DEFAULT_PAGE_SIZE});
 const listLoading = ref(false), listError = ref("");
 const busy = computed(() => listLoading.value || admin.definitionBusy.value);
@@ -26,7 +33,8 @@ const totalPages = computed(() => Math.max(1, Math.ceil(list.value.total / pageS
 async function loadList(target) {
   const requestedPage = target?.page ?? pendingQuery?.page ?? page.value;
   const requestedSearch = target?.search ?? pendingQuery?.search ?? activeSearch.value;
-  pendingQuery = {page: requestedPage, search: requestedSearch};
+  const next = target?.options ?? pendingQuery?.options ?? options.value;
+  pendingQuery = {page: requestedPage, search: requestedSearch, options: next};
   const requestId = ++listRequest;
   let currentPage = requestedPage;
   listLoading.value = true;
@@ -35,7 +43,7 @@ async function loadList(target) {
     for (;;) {
       const focus = target?.focus != null ? `&focus=${target.focus}` : "";
       const limit = requestedSize.value ? `&page_size=${requestedSize.value}` : "";
-      const result = await admin.request(`${api.characters}?search=${encodeURIComponent(requestedSearch)}&page=${currentPage}${focus}${limit}`);
+      const result = await admin.request(`${api.characters}?search=${encodeURIComponent(requestedSearch)}&page=${currentPage}${focus}${limit}${querySuffix(next)}`);
       if (requestId !== listRequest) return;
       const size = Number(result.page_size) > 0 ? Number(result.page_size) : DEFAULT_PAGE_SIZE;
       const total = Number(result.total) > 0 ? Number(result.total) : 0;
@@ -48,6 +56,7 @@ async function loadList(target) {
       if (target?.focus != null) id.value = target.focus;
       page.value = currentPage;
       activeSearch.value = requestedSearch;
+      options.value = next;
       list.value = {...result, total, page: currentPage, page_size: size};
       pendingQuery = null;
       failedQuery = null;
@@ -57,7 +66,7 @@ async function loadList(target) {
   } catch (error) {
     if (requestId === listRequest) {
       pendingQuery = null;
-      failedQuery = {page: currentPage, search: requestedSearch, focus: target?.focus};
+      failedQuery = {page: currentPage, search: requestedSearch, options: next, focus: target?.focus};
       listLoading.value = false;
       listError.value = error.message;
       throw error;
@@ -69,10 +78,10 @@ function resizePage(size, target) {
   requestedSize.value = size;
   void loadList({page: target}).catch(error => { admin.status.value = error.message; });
 }
-function submitSearch(term) {
+function submitSearch(term, next = options.value) {
   if (listLoading.value) return;
   pagination.value?.reset();
-  return admin.navigate(() => loadList({page: 1, search: term}));
+  return admin.navigate(() => loadList({page: 1, search: term, options: next}));
 }
 function retryList() {
   if (listLoading.value) return;
@@ -86,7 +95,7 @@ async function created(identifier) {
   creating.value = false;
   search.value = "";
   id.value = identifier;
-  await loadList({focus: identifier, search: "", page: 1}).catch(error => { admin.status.value = error.message; });
+  await loadList({focus: identifier, search: "", page: 1, options: {}}).catch(error => { admin.status.value = error.message; });
 }
 onMounted(() => { loadList({focus: props.focus}).catch(error => { admin.status.value = error.message; }); });
 function saved() {
@@ -114,6 +123,7 @@ function deleted(characterId) {
       </AtlasHeader>
       <AtlasSearch v-model="search" input-id="character-search" label="查找武将" :busy="listLoading"
         :applied="activeSearch" placeholder="名称、武将 ID 或图鉴号 No.5382" @search="submitSearch" />
+      <AtlasOptions :fields="fields" :options="options" :busy="busy" @apply="submitSearch(activeSearch, $event)" />
       <div v-if="listLoading" class="visually-hidden" role="status" aria-live="polite">
         正在加载武将列表…
       </div>
@@ -123,11 +133,11 @@ function deleted(characterId) {
       </div>
 
       <div v-if="!list.characters.length && !listLoading && !listError" class="empty-state text-center py-3">
-        <p class="fw-semibold mb-1">{{ activeSearch ? '未找到匹配的武将' : '暂无武将定义' }}</p>
+        <p class="fw-semibold mb-1">{{ activeSearch || filtered ? '未找到匹配的武将' : '暂无武将定义' }}</p>
         <p class="small text-body-secondary mb-3">
-          {{ activeSearch ? `没有名称、武将 ID 或图鉴号匹配“${activeSearch}”的武将。` : '当前数据库中没有可显示的武将记录。' }}
+          {{ filtered ? '没有符合当前筛选条件的武将。' : activeSearch ? `没有名称、武将 ID 或图鉴号匹配“${activeSearch}”的武将。` : '当前数据库中没有可显示的武将记录。' }}
         </p>
-        <button v-if="activeSearch" class="btn btn-outline-primary btn-sm" type="button" @click="search = ''; submitSearch('')">清除筛选</button>
+        <button v-if="activeSearch || filtered" class="btn btn-outline-primary btn-sm" type="button" @click="search = ''; submitSearch('', {})">清除筛选</button>
       </div>
 
       <div v-else class="atlas-list">

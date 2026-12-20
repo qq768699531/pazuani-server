@@ -71,6 +71,32 @@ class AdminHttpTests(unittest.TestCase):
         getattr(handler, "do_" + method)()
         return handler.send_response.call_args.args[0], handler.wfile.getvalue(), handler
 
+    def test_list_options_before_pagination(self):
+        def get(query):
+            status, body, _ = self.request("GET", "/admin/api/" + query)
+            self.assertEqual(status, 200, body[:200])
+            return json.loads(body)
+
+        first = get("characters?sort=id&desc=1&page_size=1")
+        row, = first["characters"]
+        second = get("characters?sort=id&desc=1&page_size=1&page=2")
+        self.assertGreater(row["id"], second["characters"][0]["id"])
+        query = f"characters?attribute={row['attribute']}&star_level={row['star_level']}"
+        result = get(query + "&sort=star_level")
+        self.assertGreater(result["total"], 0)
+        self.assertLess(result["total"], first["total"])
+        for found in result["characters"]:
+            self.assertEqual((found["attribute"], found["star_level"]), (row["attribute"], row["star_level"]))
+        self.assertEqual(get(query + "&sort=id&desc=1")["characters"][0], row)
+        players = get("players?search=player&sort=character_id&desc=1&page_size=1")
+        self.assertEqual(players["players"][0]["user_id"], "player-2")
+        self.assertEqual(get("players?character_id=1")["total"], 1)
+        models = get("atlas?kind=models&images=0&sort=id&desc=1&page_size=2")
+        self.assertGreater(models["items"][0]["id"], models["items"][1]["id"])
+        for invalid in ("characters?sort=unknown", "characters?star_level=8", "characters?attribute=5",
+                        "players?desc=1", "players?character_id=-1", "atlas?kind=models&sort=name&desc=2"):
+            self.assertEqual(self.request("GET", "/admin/api/" + invalid)[0], 400)
+
     def test_costume_art_is_linked_to_the_base_character(self):
         from admin import atlas
 

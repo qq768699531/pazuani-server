@@ -1,0 +1,22 @@
+const collator = new Intl.Collator("ja", {numeric: true, sensitivity: "base"});
+
+export function arrange(rows, fields, options) {
+  const value = (row, key) => fields[key].get ? fields[key].get(row) : row[key];
+  const filters = Object.keys(fields).filter(key => options[key] != null);
+  const result = rows.filter(row => filters.every(key => String(value(row, key)) === options[key]));
+  if (options.sort) {
+    const key = options.sort;
+    result.sort((a, b) => {
+      const left = value(a, key), right = value(b, key);
+      const order = typeof left === "number" && typeof right === "number"
+        ? left - right : collator.compare(left ?? "", right ?? "");
+      return options.desc ? -order : order;
+    });
+  }
+  return result;
+}
+
+export function querySuffix(options) {
+  const query = new URLSearchParams(options).toString();
+  return query ? "&" + query : "";
+}

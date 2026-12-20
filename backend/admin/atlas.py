@@ -47,9 +47,27 @@ def page_size(args, default):
     return int(raw)
 
 
+def list_options(query, **ranges):
+    options = {}
+    if "sort" in query:
+        options["sort"] = query["sort"][0]
+    if "desc" in query:
+        if "sort" not in query or query["desc"] != ["1"]:
+            raise ValueError("invalid order")
+        options["desc"] = True
+    for key, (low, high) in ranges.items():
+        if key not in query:
+            continue
+        value = query[key][0]
+        if not (1 <= len(value) <= 10 and value.isascii() and value.isdecimal() and low <= int(value) <= high):
+            raise ValueError("invalid filter")
+        options[key] = int(value)
+    return options
+
+
 def view(server, query):
-    args = parse_qs(query, keep_blank_values=True, strict_parsing=True, max_num_fields=6)
-    if not args.keys() <= {"kind", "search", "filter", "page", "focus", "page_size"} or any(len(v) != 1 for v in args.values()):
+    args = parse_qs(query, keep_blank_values=True, strict_parsing=True, max_num_fields=9)
+    if not args.keys() <= {"kind", "search", "filter", "page", "focus", "page_size", "sort", "desc", "images"} or any(len(v) != 1 for v in args.values()):
         raise ValueError("invalid atlas query")
     kind = args.get("kind", [""])[0]
     term = args.get("search", [""])[0].strip().casefold()
@@ -60,6 +78,15 @@ def view(server, query):
         raise ValueError("invalid atlas page or search")
     if kind != "models" or mode not in ("all", "pending", "portrait", "complete", "linked", "generated"):
         raise ValueError("invalid atlas kind or filter")
+    options = list_options(args, images=(0, 2))
+    order = {
+        "id": lambda row: row["id"],
+        "name": lambda row: next((c["name"].casefold() for c in row["characters"] + row["links"]), ""),
+        "images": lambda row: len(row["images"]),
+        "links": lambda row: len(row["characters"]) + len(row["links"]),
+    }.get(options.get("sort", "id"))
+    if order is None:
+        raise ValueError("invalid model sort")
     resources = server.preview_catalog
     artwork = _model_images(resources) if getattr(resources, "configured", False) else {}
     generated = getattr(resources, "generated_avatars", ())
@@ -89,9 +116,11 @@ def view(server, query):
             tags.add("complete")
         if key in generated:
             tags.add("generated")
-        if mode in tags:
+        if mode in tags and ("images" not in options or len(parts) == options["images"]):
             rows.append(dict(id=key, images=sorted(parts), generated_avatar=key in generated,
                              characters=characters, links=refs, pending=not linked))
+    if "sort" in options:
+        rows.sort(key=order, reverse=options.get("desc", False))
     if "focus" in args:
         page = focus_page([row["id"] for row in rows], args["focus"][0], size)
     start = (page - 1) * size

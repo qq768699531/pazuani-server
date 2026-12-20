@@ -7,19 +7,22 @@ SELECT DISTINCT model_id FROM characters WHERE model_id BETWEEN 1 AND 2147483647
 -- name: resource_specials
 SELECT type_index + 1 FROM special_types WHERE type_index BETWEEN 0 AND 19
 -- name: list_characters
-SELECT c.id, c.name, c.star_id, s.star_level, p.em_attribute,
+SELECT c.id, c.name, c.star_id,
+       COALESCE(json_extract(?6, '$."' || c.star_id || '"'), s.star_level) AS display_level, p.em_attribute,
        p.special_id, p.skill_1, p.skill_2, p.skill_3, p.skill_4,
        o.geo, o.attribute, o.icon_id, o.effect_id, c.collection_no
+{source}
+ORDER BY {order}, c.id LIMIT ? OFFSET ?
+-- name: count_characters
+SELECT count(*) {source}
+-- name: character_source
 FROM characters c JOIN character_parameters p ON p.id = c.id
 LEFT JOIN stars s ON s.star_id = c.star_id
 LEFT JOIN character_special_overrides o ON o.id = c.id
-WHERE (? = '' OR instr(lower(c.name), lower(?)) > 0 OR CAST(c.id AS TEXT) = ? OR CAST(c.collection_no AS TEXT) = ?)
-AND c.id NOT IN (SELECT value FROM json_each(?))
-ORDER BY c.id LIMIT ? OFFSET ?
--- name: count_characters
-SELECT count(*) FROM characters
-WHERE (? = '' OR instr(lower(name), lower(?)) > 0 OR CAST(id AS TEXT) = ? OR CAST(collection_no AS TEXT) = ?)
-AND id NOT IN (SELECT value FROM json_each(?))
+WHERE (?1 = '' OR instr(lower(c.name), lower(?1)) > 0 OR CAST(c.id AS TEXT) = ?1 OR CAST(c.collection_no AS TEXT) = ?2)
+AND c.id NOT IN (SELECT value FROM json_each(?3))
+AND (?4 IS NULL OR p.em_attribute = ?4)
+AND (?5 IS NULL OR COALESCE(json_extract(?6, '$."' || c.star_id || '"'), s.star_level) = ?5)
 -- name: grace_capability
 SELECT max_slots FROM character_grace_capabilities WHERE char_id=?
 -- name: update_grace_capability
@@ -80,12 +83,14 @@ INSERT INTO character_special_overrides (id, geo, attribute, icon_id, effect_id)
 ON CONFLICT(id) DO UPDATE SET geo=excluded.geo, attribute=excluded.attribute,
 icon_id=excluded.icon_id, effect_id=excluded.effect_id
 -- name: list_players
-SELECT user_id, character_id FROM player_saves
-WHERE (? = '' OR instr(lower(user_id), lower(?)) > 0)
-ORDER BY user_id LIMIT ? OFFSET ?
+SELECT user_id, character_id {source}
+ORDER BY {order}, user_id LIMIT ? OFFSET ?
 -- name: count_players
-SELECT count(*) FROM player_saves
-WHERE (? = '' OR instr(lower(user_id), lower(?)) > 0)
+SELECT count(*) {source}
+-- name: player_source
+FROM player_saves
+WHERE (?1 = '' OR instr(lower(user_id), lower(?1)) > 0)
+AND (?2 IS NULL OR character_id = ?2)
 -- name: player
 SELECT user_id, character_id FROM player_saves WHERE user_id = ?
 -- name: wallet

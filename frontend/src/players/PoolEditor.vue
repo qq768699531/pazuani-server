@@ -29,6 +29,8 @@ const types = [
   {id: "paid", name: "普通订单卡池", weighted: true,
     rule: "普通模拟订单的单抽和十连共用权重。"},
 ];
+const fields = {id: {label: "卡池 ID"}, name: {label: "名称"},
+  meta: {label: "方式", choices: {"权重": "权重", "名单": "名单"}}};
 const entries = types.map(({id, name, weighted}) => ({id, name, meta: weighted ? "权重" : "名单"}));
 const selected = shallowRef(types[0]);
 function choose(id) {
@@ -39,7 +41,7 @@ function choose(id) {
 
 <template>
   <TextAtlas title="卡池管理" unit="卡池" prefix="pool" placeholder="卡池名称或 ID"
-    :entries="entries" :selection="selected.id" @select="choose">
+    :fields="fields" :entries="entries" :selection="selected.id" @select="choose">
     <KeepAlive>
       <PoolPlans :key="selected.id" :type="selected" />
     </KeepAlive>

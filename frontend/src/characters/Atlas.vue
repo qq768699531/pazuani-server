@@ -1,4 +1,5 @@
 <script setup>
+import AtlasOptions from "../shared/AtlasOptions.vue";
 import AtlasLayout from "../shared/AtlasLayout.vue";
 import { computed, inject, onMounted, ref } from "vue";
 import AtlasSearch from "../shared/AtlasSearch.vue";
@@ -19,21 +20,25 @@ const pages = computed(() => Math.max(1, Math.ceil(result.value.total / result.v
 const labels = {all: "全部模型", pending: "未关联", portrait: "仅立绘", complete: "立绘和头像",
   generated: "补制头像", linked: "已关联"};
 
+const options = ref({});
+const fields = {id: {label: "模型 ID"}, name: {label: "名称"}, images: {label: "资源数",
+  choices: ["无资源", "1 项", "2 项"]}, links: {label: "关联数"}};
 const requestedSize = ref(null);
 function resizePage(size, target) {
   requestedSize.value = size;
   return load(target, applied.value, filter.value, model.value?.id);
 }
-async function load(target = 1, term = applied.value, mode = filter.value, focus = null) {
+async function load(target = 1, term = applied.value, mode = filter.value, focus = null, next = options.value) {
   busy.value = true;
   error.value = "";
   try {
-    const query = new URLSearchParams({kind: "models", search: term, filter: mode, page: target});
+    const query = new URLSearchParams({kind: "models", search: term, filter: mode, page: target, ...next});
     if (requestedSize.value) query.set("page_size", requestedSize.value);
     if (focus != null) query.set("focus", focus);
     const data = await admin.request(`${endpoint}?${query}`);
-    if (target > 1 && !data.items.length) return await load(1, term, mode);
+    if (target > 1 && !data.items.length) return await load(1, term, mode, null, next);
     result.value = data;
+    options.value = next;
     filter.value = mode;
     page.value = data.page ?? target;
     applied.value = term;
@@ -56,6 +61,8 @@ onMounted(() => load(1, "", "all", props.focus));
         @change="load(1, applied, $event.target.value)">
         <option v-for="(label, key) in labels" :key="key" :value="key">{{ label }}</option>
       </select>
+      <AtlasOptions :fields="fields" :options="options" :busy="busy"
+        @apply="next => navigate(() => load(1, applied, filter, null, next))" />
       <div class="atlas-list" :key="page">
         <button v-for="row in result.items" :key="row.id" type="button" :disabled="busy"
           class="atlas-entry" :aria-pressed="model?.id === row.id" @click="navigate(() => model = row)">

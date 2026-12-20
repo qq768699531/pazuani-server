@@ -98,17 +98,31 @@ def _initial_revision(character, parameter):
                                      sort_keys=True, allow_nan=False).encode("ascii")).hexdigest()
 
 
-def list_characters(path, search, page, excluded=(), page_size=CHARACTER_PAGE_SIZE):
+def _list_page(db, kind, columns, sort, desc, filters, page, size):
+    # Only internal SQL fragments and allowlisted columns enter the statement.
+    if sort not in columns:
+        raise ValueError("invalid sort")
+    source = _STATEMENTS[kind + "_source"]
+    order = columns[sort] + (" DESC" if desc else " ASC")
+    count = _STATEMENTS["count_" + kind + "s"].format(source=source)
+    select = _STATEMENTS["list_" + kind + "s"].format(source=source, order=order)
+    total = db.execute(count, filters).fetchone()[0]
+    return total, db.execute(select, (*filters, size, (page - 1) * size))
+
+
+def list_characters(path, search, page, excluded=(), page_size=CHARACTER_PAGE_SIZE, *,
+                    sort="id", desc=False, attribute=None, star_level=None):
     if (not isinstance(search, str) or len(search) > 100
             or type(page) is not int or not 1 <= page <= 2 ** 31):
         raise ValueError("invalid search or page")
     with database.core.connect(path) as db:
         db.execute(_STATEMENTS["begin_read"])
         number = search.strip().casefold().removeprefix("no.").strip()
-        filters = (search, search, search, number, json.dumps(list(excluded)))
-        total = db.execute(_STATEMENTS["count_characters"], filters).fetchone()[0]
-        rows = db.execute(_STATEMENTS["list_characters"],
-                          (*filters, page_size, (page - 1) * page_size))
+        filters = (search, number, json.dumps(list(excluded)), attribute, star_level,
+                   json.dumps(definition_database.STAR_LEVELS))
+        columns = {"id": "c.id", "name": "c.name COLLATE NOCASE", "collection_no": "c.collection_no",
+                   "attribute": "p.em_attribute", "star_level": "display_level"}
+        total, rows = _list_page(db, "character", columns, sort, desc, filters, page, page_size)
         characters = []
         for row in rows:
             param = {"em_attribute": row[4]}
@@ -120,7 +134,7 @@ def list_characters(path, search, page, excluded=(), page_size=CHARACTER_PAGE_SI
             if override:
                 parameter["special_override"] = override
             character = {"id": row[0], "name": row[1], "star_id": row[2],
-                         "star_level": definition_database.STAR_LEVELS.get(row[2], row[3]), "attribute": param["em_attribute"],
+                         "star_level": row[3], "attribute": param["em_attribute"],
                          "collection_no": row[14]}
             character["revision"] = _revision(character, parameter, {
                 "collection_no": row[14]}, _grace_max(db, row[0]))
@@ -536,14 +550,15 @@ def update_characters(path, changes):
                          for identifier in seen}
 
 
-def list_players(path, search, page, page_size=PAGE_SIZE):
+def list_players(path, search, page, page_size=PAGE_SIZE, *,
+                 sort="user_id", desc=False, character_id=None):
     if (not isinstance(search, str) or len(search) > 100
             or type(page) is not int or not 1 <= page <= 2 ** 31):
         raise ValueError("invalid search or page")
     with database.core.connect(path) as db:
         db.execute(_STATEMENTS["begin_read"])
-        total = db.execute(_STATEMENTS["count_players"], (search, search)).fetchone()[0]
-        rows = db.execute(_STATEMENTS["list_players"], (search, search, page_size, (page - 1) * page_size))
+        columns = {"user_id": "user_id", "character_id": "character_id"}
+        total, rows = _list_page(db, "player", columns, sort, desc, (search, character_id), page, page_size)
         return {"total": total, "page": page, "page_size": page_size,
                 "players": [{"user_id": row[0], "character_id": row[1]} for row in rows]}
 

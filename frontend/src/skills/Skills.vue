@@ -1,4 +1,6 @@
 <script setup>
+import AtlasOptions from "../shared/AtlasOptions.vue";
+import { arrange } from "../shared/atlasOptions.js";
 import AtlasLayout from "../shared/AtlasLayout.vue";
 import AtlasSearch from "../shared/AtlasSearch.vue";
 import AtlasHeader from "../shared/AtlasHeader.vue";
@@ -77,12 +79,32 @@ function showPage(number, preferred) {
   page.value = Math.min(pages.value, Math.max(1, number));
   selected.value = rows.value.find(row => row.id === preferred) || rows.value[0] || null;
 }
+const options = ref({});
+const fields = computed(() => {
+  const result = {id: {label: "ID"}, name: {label: "名称", get: row => (special && typeName(row)) || title(row)}};
+  if (props.effectsOnly) {
+    result.count = {label: "技能数", get: row => linkedSkills(row).length, number: true};
+  } else {
+    const get = row => special ? network(row) : network(row) - 1;
+    const choices = Object.fromEntries(entries.value.map(row =>
+      [get(row), [get(row), typeName(row)].filter(v => v != null).join(" · ")]));
+    result.type = {label: special ? "网络值" : "类型 ID", get, choices};
+  }
+  return result;
+});
+function applyOptions(next) {
+  admin.navigate(() => {
+    options.value = next;
+    filter(search.value);
+  });
+}
 function matching(value) {
   const term = value.trim().toLowerCase();
-  return entries.value.filter(row => !term ||
+  const found = entries.value.filter(row => !term ||
     [row.id, title(row), row.description, ...(special || props.effectsOnly ? [typeName(row), symbol(row)] : []),
       ...(props.effectsOnly ? linkedSkills(row).flatMap(skill => [skill.id, skill.description]) : [])]
       .join(" ").toLowerCase().includes(term));
+  return arrange(found, fields.value, options.value);
 }
 function filter(value, number = 1, preferred) {
   matches.value = matching(value);
@@ -108,8 +130,9 @@ async function load(focus) {
       filter(search.value, page.value, selected.value?.id);
     } else {
       let index = matching(search.value).findIndex(row => row.id === focus);
-      if (index < 0 && search.value) {
+      if (index < 0 && (search.value || Object.keys(options.value).length)) {
         search.value = "";
+        options.value = {};
         index = entries.value.findIndex(row => row.id === focus);
       }
       filter(search.value, Math.floor(index / pageSize.value) + 1, focus);
@@ -187,6 +210,7 @@ onActivated(() => {
       </AtlasHeader>
       <AtlasSearch v-model="search" live :label="'查找' + label" :busy="busy" @search="searchFor"
         :placeholder="concrete ? 'ID、技能名称或说明' : 'ID、名称、说明或枚举名'" />
+      <AtlasOptions :fields="fields" :options="options" :busy="busy" @apply="applyOptions" />
       <div v-if="error" class="alert alert-danger" role="alert">{{ error }}
         <button class="btn btn-sm btn-outline-danger" @click="load(focus)">重试</button>
       </div>
