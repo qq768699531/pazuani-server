@@ -27,7 +27,8 @@ def open_pool(path, kind, keys):
     revision = gacha.pools_for(path, kind)["revision"]
     gacha.save_pools(path, kind, entries, revision, set(keys))
     config = admin_player.gacha_config(path, kind)
-    admin_player.update_gacha_config(path, dict(enabled=True), config["revision"], kind)
+    changes = dict(enabled=True, price=0, stock=0) if kind == "boss" else dict(enabled=True)
+    admin_player.update_gacha_config(path, changes, config["revision"], kind)
 
 
 def create_saves(path, saves):

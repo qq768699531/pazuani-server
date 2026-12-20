@@ -67,7 +67,7 @@ def skill_ratios(skill):
     estimate = estimated_rate(skill)
     level = skill.get("level")
     # Guide 0.30 (召休). Some poster and FC2 entries have only a name and level.
-    # Apply the same test-compatible estimate as for explicit, unmeasured colors.
+    # Apply the same provisional estimate as for explicit, unmeasured colors.
     block_rate = name.endswith(("の休息", "の召喚"))
     targets = name.split("の")[0].replace("・", "")
     if block_rate and not skill.get("rates") and estimate is not None and targets and set(targets) <= {*COLORS, "命"}:
@@ -80,7 +80,7 @@ def skill_ratios(skill):
             effect.update(em_cnattypeid=12, em_cnat_countup=level)
             return effect
     if name == "鋼鉄の槍" and level in (1, 2, 3, 4):
-        # FC2 能力一覧. Test-compatible all-color DAMAGE_UP encoding.
+        # FC2 能力一覧. Provisional all-color DAMAGE_UP encoding.
         effect["em_cnattypeid"] = 1
         for color in COLORS.values():
             effect["em_cnat_" + color] = (105, 107, 110, 112)[level - 1] / 100
@@ -99,7 +99,7 @@ def skill_ratios(skill):
     elif skill.get("immune"):
         effect["em_cnattypeid"] = {"ポイズンプロテクション": 111, "マグマプロテクション": 112}[name]
     elif name.startswith("属性特攻・") and level in (2, 3, 4) and name[5:] in COLORS:
-        # FC2 five attribute reviews. Index 38 and client color ratios are test compatibility.
+        # FC2 five attribute reviews. Index 38 and client color ratios are provisional.
         effect["em_cnattypeid"] = 39
         for attr, field in COLORS.items():
             effect["em_cnat_" + field] = {2: 1.5, 3: 1.75, 4: 2.0}[level] if attr == name[5:] else 1.0
@@ -317,7 +317,7 @@ def _apply_artwork_stats(db, entry, target):
 
 
 def apply_artwork(db, eligible, approved, quest):
-    """Test-compatible artwork associations. Preserve collection numbers and player state."""
+    """Provisional artwork associations. Preserve collection numbers and player state."""
     candidates = {model: key for model, key, _ in eligible}
     cards = research_data.post_matches
     for number, card in cards.items():
@@ -428,7 +428,7 @@ def assign_numbers(db, targets, candidates, reserved=(), inferred=None, unnumber
         if original in free:
             pending[model] = original
             free.remove(original)
-    # Test compatibility only. Unidentified rows have no verified book number.
+    # Provisional only. Unidentified rows have no verified book number.
     remaining = sorted(displaced - pending.keys(), key=lambda m: by_model[m][-1])
     pending.update(zip(remaining, sorted(free)))
     assignments = [(number, candidates[model]) for model, number in pending.items()]

@@ -100,7 +100,8 @@ class UpdateMobanameTests(unittest.TestCase):
         with database.commander.commander_transaction(self.paths) as transaction:
             return transaction.account_display_name(user_id)
 
-    def test_update_persists_without_save_and_initializes_created_save(self):
+    @mock.patch("signed_dispatch.OPEN_PATHS", service.IMPLEMENTED_POST_PATHS)
+    def test_isolated_update_persists_without_save_and_initializes_created_save(self):
         payload = self.update_payload("new-player")
         updated = self.signed_request(self.server, service.UPDATE_DISPLAY_NAME_PATH, payload)
         self.assertEqual(self.success_body(updated), "")
@@ -138,7 +139,8 @@ class UpdateMobanameTests(unittest.TestCase):
         with database.commander.commander_transaction(self.paths) as transaction:
             self.assertEqual(transaction.home_settings("new-player")[0], "Custom name")
 
-    def test_account_display_names_are_isolated_per_user_across_reload(self):
+    @mock.patch("signed_dispatch.OPEN_PATHS", service.IMPLEMENTED_POST_PATHS)
+    def test_isolated_account_display_names_are_isolated_per_user_across_reload(self):
         self.set_initial_name("Name A")
         self.assertEqual(self.success_body(self.signed_request(
             self.server, service.UPDATE_DISPLAY_NAME_PATH, self.update_payload("user-a"))), "")
@@ -160,7 +162,8 @@ class UpdateMobanameTests(unittest.TestCase):
                 reloaded, service.HOME_PARAM_PATH, {**self.update_payload(user_id), "vc": "63000"})
             self.assertEqual(json.loads(self.success_body(home))["name"], expected)
 
-    def test_invalid_input_signature_and_storage_failure_do_not_write(self):
+    @mock.patch("signed_dispatch.OPEN_PATHS", service.IMPLEMENTED_POST_PATHS)
+    def test_isolated_invalid_input_signature_and_storage_failure_do_not_write(self):
         cases = (
             (service.UPDATE_DISPLAY_NAME_PATH, {"user_id": "missing-session", "device_id": "device"}, True, None),
             (service.UPDATE_DISPLAY_NAME_PATH,

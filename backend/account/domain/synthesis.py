@@ -1,4 +1,4 @@
-"""Test-compatible character synthesis rules, independent of inventory and storage."""
+"""Provisional character synthesis rules, independent of inventory and storage."""
 
 import copy
 import struct

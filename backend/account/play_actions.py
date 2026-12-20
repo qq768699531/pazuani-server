@@ -41,7 +41,7 @@ def _grant(tx, user, catalog, char, level=1):
     return gacha.grant_unit(draws, user, catalog, char, level=level)
 
 
-# Test compatibility: prices and contents are provisional. EPage uses 0/1/2.
+# prices and contents are provisional. EPage uses 0/1/2.
 # Execute carries only em_id, so item offers need distinct IDs across all tabs.
 _EVOLUTION_OFFER = 1_000_001
 _ITEM_BASE = 2_000_000
@@ -121,7 +121,7 @@ def _exchange(tx, user, action, data, catalog, resources):
 
 
 def _evolution(tx, user, action, data, catalog):
-    # Test compatibility: one duplicate and 100 ryo until material item IDs are verified.
+    # one duplicate and 100 ryo until material item IDs are verified.
     src = number(data, "em_id" if action == "evo_chara_id" else "src_id")
     if src not in tx.ownership(user) or src not in catalog:
         raise LookupError("unknown source")

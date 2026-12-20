@@ -48,7 +48,7 @@ const fields = [
       </label>
     </div>
     <p v-if="invalid.length" class="text-danger" role="alert">{{ invalid.join("、") }}的初始值应在 0 和最大值之间。</p>
-    <p v-if="notes.length" class="form-hint text-warning-emphasis">测试兼容 · {{ notes.join("，") }}。</p>
+    <p v-if="notes.length" class="form-hint text-warning-emphasis">待核实 · {{ notes.join("，") }}。</p>
     <p class="form-hint">修改上限不会重算已有实例的等级和经验。Cost 为 100 时按星级 × 4 换算。</p>
   </fieldset>
 </template>

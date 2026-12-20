@@ -27,7 +27,7 @@ import wire_protocol
 from . import fixtures, test_character_definitions as definitions
 
 
-class SimulationTests(unittest.TestCase):
+class SignedRequestCase(unittest.TestCase):
     def setUp(self):
         temp = tempfile.TemporaryDirectory()
         self.addCleanup(temp.cleanup)
@@ -73,7 +73,89 @@ class SimulationTests(unittest.TestCase):
             self.assertNotEqual(json.loads(header)["id"], 0)
         else:
             self.assertEqual(json.loads(header)["id"], expected)
+        self.last_header = json.loads(header)
         return json.loads(data) if data else None
+
+
+class PublishedRoutesTests(SignedRequestCase):
+    def setUp(self):
+        super().setUp()
+        database.player.mark_tutorial_complete(self.db, "1")
+
+    def configure(self, **changes):
+        from database import admin_player
+        before = admin_player.gacha_config(self.db, "boss")
+        return admin_player.update_gacha_config(self.db, changes, before["revision"], "boss")
+
+    def test_access_policy(self):
+        import signed_dispatch
+        self.assertFalse(signed_dispatch.OPEN_PATHS - service.IMPLEMENTED_POST_PATHS)
+        self.assertTrue({service.SAVE_CREATE_PATH, service.CHARACTER_SYNTHESIS_PATH,
+                         service.FRIEND_GACHA_PATH, service.LOGIN_BONUS_PATH}.isdisjoint(signed_dispatch.OPEN_PATHS))
+        self.assertEqual(self.post("request_savedata_check"), {"result": 1})
+        self.post("request_savedata_create", user="new", character_id=0, inviteCode="", expected=400)
+        self.assertFalse(database.player.save_exists(self.db, "new"))
+        before = self.post("request_stock")
+        for path in service.IMPLEMENTED_POST_PATHS - signed_dispatch.OPEN_PATHS:
+            action = path.split("/")[-1].removesuffix(".php")
+            with self.subTest(action=action):
+                self.post(action, expected=400)
+                self.assertEqual(self.last_header["description"], "Feature disabled")
+        self.assertEqual(self.post("request_stock"), before)
+        self.post("request_dukan")
+
+    def test_boss_config_and_weighted_draw(self):
+        from database import admin_player
+        args = dict(chara_id=73, area_id=1, chara_lv=1)
+        panel = "request_boss_get_gacha_param"
+        self.post(panel, **args, expected=400)
+        self.assertIn("not configured", self.last_header["description"])
+        database.gacha.save_pools(self.db, "boss", [{"id": 73, "weight": 4}, {"id": 89, "weight": 7}],
+                                  0, set(self.catalog))
+        for invalid in (dict(enabled=True), dict(price=True), dict(stock=-1), dict(price=2**31)):
+            with self.assertRaises(ValueError):
+                self.configure(**invalid)
+        first = self.configure(price=0)
+        self.configure(stock=17, enabled=True)
+        with self.assertRaises(ValueError):
+            admin_player.update_gacha_config(self.db, {"stock": 1}, first["revision"], "boss")
+        self.assertEqual(self.post(panel, **args), dict(cost=0, stock=17, web_page_view_chara_id=73))
+        self.post(panel, chara_id=41, expected=400)
+        self.post("create_bill_boss_gacha", **args, expected=400)
+        with mock.patch("gacha.random.choices", return_value=[89]) as pick:
+            result = self.post("request_boss_gacha", **args, local_request_id="first")
+            self.assertFalse(result["boss_get"])
+            self.assertEqual(result["get_chara"]["char_id"], 89)
+            self.assertEqual(result, self.post("request_boss_gacha", **args, local_request_id="first"))
+            pick.assert_called_once()
+            self.post("request_boss_gacha", chara_id=89, local_request_id="first", expected=400)
+            self.assertEqual(dict(zip(pick.call_args.args[0], pick.call_args.kwargs["weights"])), {73: 4, 89: 7})
+        self.configure(price=120)
+        self.assertEqual(self.post(panel, **args)["cost"], 120)
+        self.post("request_boss_gacha", **args, expected=400)
+        order = self.post("create_bill_boss_gacha", **args)["id"]
+        with mock.patch("gacha.random.choices", return_value=[73]) as pick:
+            hit = self.post("apply_bill_boss_gacha", transaction_id=order)
+            self.assertTrue(hit["boss_get"])
+            self.assertEqual(hit, self.post("apply_bill_boss_gacha", transaction_id=order))
+            pick.assert_called_once()
+        next_order = self.post("create_bill_boss_gacha", **args)["id"]
+        self.assertNotEqual(order, next_order)
+        self.configure(price=121)
+        self.post("apply_bill_boss_gacha", transaction_id=next_order, expected=400)
+        self.assertEqual(self.post(panel, **args)["stock"], 17)
+        self.assertEqual(character_inventory.count(self.db, "1")["num"], 3)
+        self.configure(enabled=False)
+        self.post(panel, **args, expected=400)
+        self.assertIn("closed", self.last_header["description"])
+
+
+class SimulationTests(SignedRequestCase):
+    """Exercise archived handlers in isolation. PublishedRoutesTests covers public access."""
+
+    def setUp(self):
+        super().setUp()
+        self.enterContext(mock.patch("signed_dispatch.OPEN_PATHS", service.IMPLEMENTED_POST_PATHS))
 
     def test_raid_uses_public_character_snapshot_discovers_only_at_battle_start(self):
         database.player.mark_tutorial_complete(self.db, "1")
@@ -508,6 +590,9 @@ class SimulationTests(unittest.TestCase):
         self.post("create_bill_item", **dict(args, quantity=3), expected=400)
         self.post("create_bill_item", sale_id=60, quantity=1, sub_id=1)
         self.assertEqual(self.post("request_shop_lucky_bag")["m_bag_list"][0]["purchase_num"], 1)
+        from database import admin_player
+        row = admin_player.gacha_config(self.db, "boss")
+        admin_player.update_gacha_config(self.db, {"price": 120}, row["revision"], "boss")
         for mode in ("gacha", "boss_gacha", "stepup_gacha"):
             args = {"chara_id": 73} if mode == "boss_gacha" else {"gacha_id": 1}
             if mode == "gacha":
@@ -605,26 +690,6 @@ class SimulationTests(unittest.TestCase):
             self.assertEqual(panel()["numExec"], 10)
             self.post("request_campaign_gacha", gacha_id=batch)
             self.assertEqual(panel()["numExec"], 0)
-
-    def assert_boss_panel_unavailable(self):
-        panel = self.post("request_boss_get_gacha_param", area_id=1, chara_id=73)
-        self.assertEqual(panel, dict(cost=0, stock=0, web_page_view_chara_id=0))
-
-    def test_boss_panel_without_configured_roster(self):
-        self.assert_boss_panel_unavailable()
-        self.post("request_boss_gacha", area_id=1, chara_id=73, expected=400)
-        self.post("create_bill_boss_gacha", area_id=1, chara_id=73, expected=400)
-
-    def test_boss_shortage_preserves_points_and_order_option(self):
-        self.enable_tab("boss", 73)
-        with database.activities.transaction(self.db) as tx:
-            tx.put("1", "friend", 29)
-        self.post("request_boss_gacha", chara_id=73, expected=2002)
-        panel = self.post("request_boss_get_gacha_param", chara_id=73)
-        self.assertEqual((panel["stock"], panel["cost"]), (29, 30))
-        order = self.post("create_bill_boss_gacha", chara_id=73)["id"]
-        self.post("apply_bill_boss_gacha", transaction_id=order)
-        self.assertEqual(self.post("request_boss_get_gacha_param", chara_id=73)["stock"], 29)
 
     def set_daily_free(self, kind, count):
         from database import admin_player
@@ -950,7 +1015,7 @@ class SimulationTests(unittest.TestCase):
         self.post("request_box_gacha_reset", vc="63000", expected=400)
         self.post("request_campaign_gacha", gacha_id=1, expected=400)
         schedule("boss", enabled=False)
-        self.assert_boss_panel_unavailable()
+        self.post("request_boss_get_gacha_param", chara_id=73, expected=400)
         self.post("create_bill_boss_gacha", chara_id=73, expected=400)
         order = self.post("create_bill_gacha", gacha_id=1, num=1)["id"]
         result = self.post("apply_bill_gacha", transaction_id=order)
@@ -981,7 +1046,7 @@ class SimulationTests(unittest.TestCase):
         self.assertEqual(self.post("apply_bill_gacha", transaction_id=order), result)
         with database.activities.transaction(self.db) as tx:
             tx.put("1", "friend", 30)
-        self.assert_boss_panel_unavailable()
+        self.post("request_boss_get_gacha_param", chara_id=73, expected=400)
         self.post("create_bill_boss_gacha", chara_id=73, expected=400)
         self.post("request_boss_gacha", chara_id=73, expected=400)
         self.assertEqual(self.post("request_boss_gacha", chara_id=89)["get_chara"]["char_id"], 89)
@@ -1072,8 +1137,8 @@ class SimulationTests(unittest.TestCase):
             self.assertEqual(draw, self.post("request_stepup_gacha", **args))
         self.assertEqual(draw["gacha_result"]["chara_array"][0]["param"]["rarity_id"],
                          max(row["param"]["rarity_id"] for row in self.catalog.values()))
-        self.assertEqual(self.post("request_boss_gacha", chara_id=73)["get_chara"]["char_id"], 73)
-        self.assertEqual(self.post("request_gacha_param")["friend_p"], 140)
+        self.post("request_boss_gacha", chara_id=73)
+        self.assertEqual(self.post("request_gacha_param")["friend_p"], 170)
 
     def test_friend_gifts_and_support(self):
         self.post("request_request_friend", tgt_id=2)
@@ -1376,6 +1441,9 @@ class SimulationTests(unittest.TestCase):
                     self.post("request_" + name, expected=2502)
                     continue
                 response = self.post("request_" + name, **arguments.get(name, {}))
+                if name == "boss_get_gacha_param":
+                    self.assertEqual(response, dict(cost=0, stock=0, web_page_view_chara_id=41))
+                    continue
                 self.assertEqual(set(response), set(view))
                 if name == "adv_part_chara_get":
                     self.assertEqual(response, dict(isAdvPartGet=False, stageNameList=[], charaNameList=[]))

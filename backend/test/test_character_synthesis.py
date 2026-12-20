@@ -320,7 +320,8 @@ class SynthesisTests(unittest.TestCase):
         target["param"]["rarity_id"] = 10100
         self.assertFalse(synthesis.awake_material_allowed(target, material, rules))
 
-    def test_character_page_exposes_configured_materials(self):
+    @mock.patch("signed_dispatch.OPEN_PATHS", service.IMPLEMENTED_POST_PATHS)
+    def test_isolated_character_page_exposes_configured_materials(self):
         self.set_materials([{"chara_id": 2, "rarity": 3}])
         handler = SimpleNamespace(
             server=SimpleNamespace(db=self.path, original_config=(b"cipher", b"key", 63000),
@@ -339,7 +340,8 @@ class SynthesisTests(unittest.TestCase):
         self.assertEqual(handler.original_response.call_args.args[0]["awakeRaccoonDog"],
                          [{"chara_id": 2, "rarity": 3}])
 
-    def test_signed_awakening_consumes_mixed_materials(self):
+    @mock.patch("signed_dispatch.OPEN_PATHS", service.IMPLEMENTED_POST_PATHS)
+    def test_isolated_signed_awakening_consumes_mixed_materials(self):
         self.set_materials([{"chara_id": 2, "rarity": 3}])
         character_inventory.grant(self.path, "one", character_definitions.stock_character(self.catalog, 2, 7))
         handler = SimpleNamespace(
@@ -371,7 +373,8 @@ class SynthesisTests(unittest.TestCase):
                              __import__("numeric_rules").character_cumulative_experience_for_level(
                                  level, rules, 101))
 
-    def test_signed_handler_uses_synthesis_path_without_listener(self):
+    @mock.patch("signed_dispatch.OPEN_PATHS", service.IMPLEMENTED_POST_PATHS)
+    def test_isolated_signed_handler_uses_synthesis_path_without_listener(self):
         handler = SimpleNamespace(
             server=SimpleNamespace(db=self.path, original_config=(b"cipher", b"key", 63000),
                                    character_inventory_enabled=True),

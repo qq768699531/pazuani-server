@@ -8,7 +8,7 @@ from tools.restore_posters import fill_poster_descriptions, skill_slots
 
 
 def no_special(db):
-    """Test compatibility for an explicit なし in the special field. No puzzle shape."""
+    """an explicit なし in the special field. No puzzle shape."""
     records, _ = definitions.read_connection(db)
     key = 1 + max(r["id"] for group in records[2:4] for r in group)
     definitions.insert_skill_with_effect(
@@ -99,7 +99,7 @@ def reconcile(db, panels, previous, models, pristine):
             desired = panel.get(field, default)
             if current[column] != desired and (field in panel or current[column] in (default, prior)):
                 updates[column] = desired
-        # Test compatibility: don't manufacture a growth curve from a Lv1 screenshot.
+        # don't manufacture a growth curve from a Lv1 screenshot.
         _check_growth(updates, current, seed, raw)
         _apply_special(db, panel, specials, key, changed, current, updates)
         if not fresh:

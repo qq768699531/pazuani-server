@@ -1,4 +1,4 @@
-"""Moffani 1.0.2. Cross-version associations are test-compatible, never book assignments."""
+"""Moffani 1.0.2. Cross-version associations are provisional, never book assignments."""
 import csv
 import json
 from functools import cache
@@ -32,7 +32,7 @@ def reviewed(row):
     return bool(row["previous_no"]) and 0 <= float(row["rgb_mae_max"]) < 3 and 0 <= float(row["alpha_mae"]) < 1
 
 
-# Test-compatible portrait matches. The columns are model IDs, never book numbers.
+# Provisional portrait matches. The columns are model IDs, never book numbers.
 SHINY_SOURCE = SOURCE.with_name("shiny.csv")
 SELECTED = {116: "幻聖果心居士", 504: "新選組・土方歳三"}
 # Original and mirrored forms absent from the commemorative edition.
@@ -119,7 +119,7 @@ PORTRAIT_SOURCE = SOURCE.with_name("moffani_portraits.json")
 
 @cache
 def extra_portraits():
-    """Reviewed texture matches outside CharaMaster. Names and inferred stats are test-compatible."""
+    """Reviewed texture matches outside CharaMaster. Names and inferred stats are provisional."""
     rows = json.loads(PORTRAIT_SOURCE.read_text(encoding="utf-8"), object_pairs_hook=unique)
     reserved = records().keys() | shiny_pairs().keys() | SAME_FORMS.keys() | OTHER_BASES.keys()
     reserved.update(model for model, *_ in portrait_labels())

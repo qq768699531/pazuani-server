@@ -1,4 +1,4 @@
-"""Load test-compatible synthesis rules and commit inventory and wallet changes atomically."""
+"""Load provisional synthesis rules and commit inventory and wallet changes atomically."""
 
 import server_clock
 import character_inventory

@@ -1,4 +1,4 @@
-"""Apply the reviewed Moffani names, attributes, stars and missing shiny skills last. Test compatibility only."""
+"""Apply the reviewed Moffani names, attributes, stars and missing shiny skills last. Provisional only."""
 import argparse
 from contextlib import closing
 from pathlib import Path
@@ -42,7 +42,7 @@ def fill_shiny_skills(db, pairs, templates):
             family, level = match[1], int(match[2]) + 1
             name = f"{family}LV{level}"
             if name not in ids:
-                # Test compatibility: use known rate rules, otherwise retain the
+                # use known rate rules, otherwise retain the
                 # original parameters without extrapolating a new multiplier.
                 effect = restore_characters.skill_effect(dict(name=family, level=level))
                 if effect["em_cnattypeid"] != params[source]["em_cnattypeid"] or not any(

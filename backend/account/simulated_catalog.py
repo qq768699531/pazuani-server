@@ -69,7 +69,7 @@ VIEWS = {'adv_part_chara_get': {'isAdvPartGet': False, 'stageNameList': [], 'cha
                  'isStartEvent': False,
                  'isEndEvent': False,
                  'remaining_num': 0},
- 'boss_get_gacha_param': {'cost': 0, 'stock': 0, 'web_page_view_chara_id': 0},
+ 'boss_get_gacha_param': {},
  'evo_chara': {'em_id_array': []},
  'gacha_param': {'friend_p': 0,
                  'syousyu': 0,

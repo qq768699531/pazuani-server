@@ -395,7 +395,7 @@ def _read_bundle(path, size, header):
 
 
 def generate_avatar(path, model, metadata):
-    """Test compatibility. Validate the rebuilt Unity asset before publishing it."""
+    """Validate the rebuilt Unity asset before publishing it."""
     _require_dependencies(character=True)
     data, prefix = _read_bundle(path, path.stat().st_size, metadata)
     bundle = _resident_call(1, f"No_{model}", data)

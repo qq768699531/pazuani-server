@@ -3,7 +3,7 @@
 import copy
 
 
-# Test compatibility with paired v63000 artwork. IDs here are file numbers.
+# paired v63000 artwork. IDs here are file numbers.
 COSTUME_OFFSET = 300000
 
 

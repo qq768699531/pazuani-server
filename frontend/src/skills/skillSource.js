@@ -30,7 +30,7 @@ export function skillSource(name) {
   if (!row?.type) return;
   const level = label.slice(family.length) || "-";
   if (row.unverified) return {url: row.announcement, title: "公告仅列名称", note: "效果与类型待核"};
-  const note = row.inferredType ? "类型为测试兼容推定" : "";
+  const note = row.inferredType ? "类型为资料推定" : "";
   const poster = posters[label];
   if (poster && !poster.inferred) return {url: posterUrl(poster), title: "原图", note};
   const direct = reference(row, level);

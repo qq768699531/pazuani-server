@@ -135,29 +135,29 @@ class CharacterProjectionTests(unittest.TestCase):
             stock = character_inventory.stock(mock.sentinel.db, "user", catalog)
         return equipment["equipData"]["tbl_list"][0]["charaList"][0], stock["stock_array"][0]
 
-    def test_team_cost_uses_star_level_and_preserves_explicit_cost_and_awakening(self):
+    def test_team_cost_is_independent_of_star_level_and_awakening(self):
         docs = records([definition(), definition(73, 18, 4)])
         docs[1][1]["param"]["cost"] = 17
         for level in range(1, 8):
             docs[4][0]["star_level"] = level
             catalog = definitions.parse(*docs)
             unit = definitions.stock_character(catalog, 41)
-            self.assertEqual(unit["param"]["cost"], level * 4)
+            self.assertEqual(unit["param"]["cost"], 100)
             self.assertEqual(unit["param"]["rarity_id"], 2)
             self.assertEqual(unit["awake_param"]["cost"], 100)
             self.assertEqual(catalog[73]["param"]["cost"], 17)
         self.assertEqual(docs[1][0]["param"]["cost"], 100)
-        docs[4][0]["star_level"] = 2 ** 30
+        docs[1][0]["param"]["cost"] = -1
         with self.assertRaisesRegex(ValueError, "team cost"):
             definitions.parse(*docs)
 
     def test_saved_cost_is_refreshed_for_stock_and_formation(self):
         saved = definitions.stock_character(self.catalog, 1)
-        saved["param"]["cost"] = 100
+        saved["param"]["cost"] = 27
         formation, stock = self.read(saved, self.catalog)
         self.assertEqual(formation, stock)
-        self.assertEqual(stock["param"]["cost"], 12)
-        self.assertEqual(saved["param"]["cost"], 100)
+        self.assertEqual(stock["param"]["cost"], self.catalog[1]["param"]["cost"])
+        self.assertEqual(saved["param"]["cost"], 27)
 
     def test_incomplete_skill_objects_are_rejected_even_with_a_catalog(self):
         for field in ("em_spat", "em_cnat", "em_cnat2"):
@@ -853,7 +853,8 @@ class TutorialAcquisitionTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             service.tutorial_replay(payload, self.characters, self.tutorials)
 
-    def test_signed_routes_and_missing_mapping(self):
+    @mock.patch("signed_dispatch.OPEN_PATHS", service.IMPLEMENTED_POST_PATHS)
+    def test_isolated_signed_routes_and_missing_mapping(self):
         config = (b"example-cipher", b"example-signature", 63000)
 
         def request(path, payload, tutorials):

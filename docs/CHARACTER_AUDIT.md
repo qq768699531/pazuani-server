@@ -2,7 +2,7 @@
 
 ## 当前核对结果
 
-v8 保留 7,547 条角色定义的主键和模型，按游戏图像明示的编号和[核对后的 FC2 记录](FC2.md)分配图鉴号，同步主表与参数表。常时和三个觉醒槽逐项核对，门槛由玩法配置提供。成长审计覆盖所有初值、满级值和测试兼容估值。
+v8 保留 7,547 条角色定义的主键和模型，按游戏图像明示的编号和[核对后的 FC2 记录](FC2.md)分配图鉴号，同步主表与参数表。常时和三个觉醒槽逐项核对，门槛由玩法配置提供。成长审计覆盖所有初值、满级值和估值。
 
 按统一武将图鉴重新核对，模板中有 7,475 条独立武将定义、72 条换装记录。定义审计只区分这两类。实际公开范围仍取决于服务端可用资源，玩家能看到的条目还取决于发现记录。原来因小头像缺失而遗漏的 [128 个模型](CHARACTER_RESEARCH.md#缺少小头像的武将)全部纳入资料检查。未见对应图鉴号的补录只计入间接资料，保留原先对图鉴号的独立核对。
 
@@ -60,7 +60,7 @@ v8 保留 7,547 条角色定义的主键和模型，按游戏图像明示的编�
 
 ## 首批截图与复查方法（历史记录）
 
-[截图索引](../backend/account/character_sources.json)（screens）以图鉴号为键。来源为夏攸的[觉醒说明](https://forum.gamer.com.tw/C.php?bsn=23829&snA=65)、禪龍的[新手心得](https://forum.gamer.com.tw/C.php?bsn=23829&snA=66)、[输出武将前篇](https://forum.gamer.com.tw/C.php?bsn=23829&snA=67)、[后篇](https://forum.gamer.com.tw/C.php?bsn=23829&snA=68)、[武将评价](https://forum.gamer.com.tw/C.php?bsn=23829&snA=74)和[另组详情图](https://forum.gamer.com.tw/C.php?bsn=23829&snA=145)。只保存字段和原图链接。属性按头像外框推断，属于测试兼容线索。小字未辨清时留空或只记名称片段。
+[截图索引](../backend/account/character_sources.json)（screens）以图鉴号为键。来源为夏攸的[觉醒说明](https://forum.gamer.com.tw/C.php?bsn=23829&snA=65)、禪龍的[新手心得](https://forum.gamer.com.tw/C.php?bsn=23829&snA=66)、[输出武将前篇](https://forum.gamer.com.tw/C.php?bsn=23829&snA=67)、[后篇](https://forum.gamer.com.tw/C.php?bsn=23829&snA=68)、[武将评价](https://forum.gamer.com.tw/C.php?bsn=23829&snA=74)和[另组详情图](https://forum.gamer.com.tw/C.php?bsn=23829&snA=145)。只保存字段和原图链接。属性按头像外框推断，属于待核实线索。小字未辨清时留空或只记名称片段。
 
 - 18 个编号有 Lv1，3 个有满级，8 个只见 Lv30。No.2681 有两张图，分别为 [Lv1](https://truth.bahamut.com.tw/s01/201605/59b70ddeb7e192708e331ec8c953e6ed.PNG) 和 [Lv80](https://truth.bahamut.com.tw/s01/201607/59dbe5086440f64c099dbbfecc51158a.PNG)。对应三围为 1975/1485/138 和 3397/2749/217，库中同号为兼続。No.2875 的画面为喜多川歌麿，库中为忍・藤林長門守。上述名称和数值仍需与实际版本核对。
 - `observation` 仅记录中间等级。三围按画面括号外读取，`awakening` 是拍摄时的觉醒值，`firstUnlock` 是画面明示的第一门槛。未见觉醒栏时不推测技能槽。未将这些卡片接入自动导入。
@@ -89,6 +89,6 @@ python tools/audit_characters.py --name チュート丸と宝箱
 
 仓库根目录设置 `$env:PYTHONPATH="backend/account;backend;."` 后执行 `python tools/audit_characters.py --output runtime/character-audit`。默认只读 `runtime/definitions.sqlite`，可用 `--database` 指定其他 v8 定义库。省略 `--output` 仅打印汇总。运行时不联网，不访问玩家库。资源文件按同目录的 `resource/UI/img_character/texture_char` 核对，目录缺失时汇总值为 null。统计会随资料和定义库变化。
 
-- `catalog.csv` 每条定义一行。按 `issues` 筛选结构和成长异常，按 `placeholder` 筛选占位名。`numbered` 表示有同号来源，允许存在冲突。`indirect` 为其他线索。`gaps` 表示同名且可关联的资料中缺哪些字段，含测试兼容推定时仍需查看原始来源。
+- `catalog.csv` 每条定义一行。按 `issues` 筛选结构和成长异常，按 `placeholder` 筛选占位名。`numbered` 表示有同号来源，允许存在冲突。`indirect` 为其他线索。`gaps` 表示同名且可关联的资料中缺哪些字段，含资料推定时仍需查看原始来源。
 - `review.csv` 仅列有明确编号且需核实的资料。`no` 为资料编号，`currentName` 是库内该号名称，`sameName` 是同名所在号，仅供查重。身份冲突时停止跨角色数值对比。`issues` 中箭头左侧为库值，右侧为资料值。
 - `evidence.csv` 含全部关联和未关联资料。`candidate` 仅为项目立绘候选，未编号记录的 `no` 保持空白。`data` 保存该条字段，`sources` 提供出处。初次核对记录中的差异以重新运行的结果为准。

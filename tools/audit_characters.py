@@ -60,7 +60,7 @@ def _check_catalog_fields(r, item, skills):
         if r[left] != r[right]:
             item["defects"].append(f"{left}≠{right}")
     attr = r["em_attribute"]
-    # Test compatibility: poster cards explicitly marked なし use the empty shape.
+    # poster cards explicitly marked なし use the empty shape.
     valid_shape = bool(r["geo"]) or (r["geo"] == 0 and r["special"] == "なし")
     if attr not in range(5) or item["stars"] not in range(1, 8) or not valid_shape or item["number"] <= 0:
         item["defects"].append("无效属性、星级、必杀或编号")
@@ -84,7 +84,7 @@ def catalog(path):
         db.execute("BEGIN")
         skills = dict(db.execute("SELECT id,name FROM skills"))
         stars = dict(db.execute("SELECT star_id,star_level FROM stars"))
-        # Match the server's v8 read-time test compatibility mapping.
+        # Match the server's v8 read-time provisional mapping.
         stars.update({0: 1, 2: 2, 3: 3, 4: 4, 5: 5, 6: 6, 7: 7})
         query = """SELECT c.id,c.name,c.model_id,c.collection_no,c.star_id,
                    p.id AS parameter_id,p.model_id AS portrait,p.star_id AS tier,p.*,
@@ -298,7 +298,7 @@ def main():
         "资源数": len(assets) if assets is not None else None,
         "未关联立绘资源": sorted(assets - {r["model"] for r in items}) if assets is not None else None,
         "公开占位名称": sum(r["placeholder"] for r in public),
-        "测试兼容成长估值": sum(bool(r["estimated"]) for r in overview),
+        "待核实成长估值": sum(bool(r["estimated"]) for r in overview),
         "定义异常行": sum(bool(r["issues"]) for r in overview),
         "公开且无编号资料": sum(not r["numbered"] for r in public),
         "资料条数": dict(Counter(r["kind"] for r in checks)),

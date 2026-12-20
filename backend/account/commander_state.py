@@ -36,7 +36,7 @@ def award_in_transaction(transaction, user_id, amount, commander_rules, resource
         if old_rules.stamina_max != new_rules.stamina_max:
             recovery.increase_stamina_limit_in_transaction(
                 transaction, user_id, old_rules, new_rules, now=now)
-        # 测试兼容：跨级按每级加三点，先结算自然恢复，再发奖励。
+        # 跨级按每级加三点，先结算自然恢复，再发奖励。
         bp = min(new_rules.bp_storage_limit, state["bp"] + gained * 3)
         stamina, anchor, _, _, *policy = transaction.read(user_id)
         transaction.save(user_id, stamina, anchor, bp, now, tuple(policy))

@@ -23,7 +23,7 @@ const associations = computed(() => [
       <figcaption>{{ part === 'portrait' ? '立绘' : '头像' }}</figcaption>
     </figure>
   </div>
-  <p v-if="model.generated_avatar" class="small text-secondary">小头像由同模型立绘补制，仅用于测试兼容。</p>
+  <p v-if="model.generated_avatar" class="small text-secondary">小头像由同模型立绘补制，非原始头像。</p>
   <h3>关联记录</h3>
   <div v-if="associations.length" class="d-flex flex-wrap gap-2" role="group" aria-label="关联记录">
     <button v-for="row in associations" :key="row.id + row.usage" type="button"

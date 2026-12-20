@@ -1,4 +1,4 @@
-"""v63000 Event XML. New track defaults are test compatibility choices."""
+"""v63000 Event XML. New track defaults are provisional choices."""
 import re
 import xml.etree.ElementTree as ET
 

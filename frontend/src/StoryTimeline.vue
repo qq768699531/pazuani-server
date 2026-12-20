@@ -5,7 +5,7 @@ const props = defineProps({script: Object, actors: Object, dialogue: Boolean});
 const kinds = {0: "角色", 1: "背景", 2: "对白窗口", 4: "背景音乐", 5: "音效", 6: "等待", 9: "特效", 11: "淡入淡出"};
 const fields = {ID: "资源 ID", SpriteID: "图像 ID", PositionType: "定位方式", CharaID: "目标角色 ID",
   Time: "持续时间", WaitTime: "等待时间", Param1: "参数 1", Volume: "音量"};
-// 测试兼容默认值。动画等未见实例的参数保留原始编号。
+// 编辑器默认值。动画等未见实例的参数保留原始编号。
 const tracks = {
   0: ["位置", "(0.00, 250.00)"], 1: ["缩放", "(1.00, 1.00)"], 2: ["旋转", "0"],
   3: ["颜色", "(1, 1, 1, 1)"], 6: ["动画编号", "0"], 8: ["等待", "10"],
@@ -131,7 +131,7 @@ function removeLayer() {
           <input v-else v-model="layer.params[field]">
         </label>
       </div>
-      <p class="small text-secondary">测试兼容演出。资源编号须在客户端存在。动画编号、循环和隐藏部件尚无普通剧情实例，需实机核对。</p>
+      <p class="small text-secondary">演出预览。资源编号须在客户端存在。动画编号、循环和隐藏部件尚无普通剧情实例，需实机核对。</p>
       <div class="toolbar">
         <button v-for="id in options[layer.kind]" :key="id" @click="addKey(id)">＋{{ tracks[id][0] }}</button>
       </div>

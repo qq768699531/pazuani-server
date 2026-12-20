@@ -148,7 +148,8 @@ class MainServerTests(unittest.TestCase):
         handler.do_POST()
         return handler
 
-    def test_character_settings_through_default_entry_offline(self):
+    @mock.patch("signed_dispatch.OPEN_PATHS", service.IMPLEMENTED_POST_PATHS)
+    def test_isolated_character_settings_through_default_entry_offline(self):
         with tempfile.TemporaryDirectory() as directory:
             runtime = Path(directory)
             (runtime / "original-cipher.key").write_bytes(b"offline-test-cipher")
@@ -264,7 +265,8 @@ class MainServerTests(unittest.TestCase):
             else:
                 self.assertEqual(data, "")
 
-    def test_default_entry_creates_selected_inventory_through_signed_handler_offline(self):
+    @mock.patch("signed_dispatch.OPEN_PATHS", service.IMPLEMENTED_POST_PATHS)
+    def test_isolated_default_entry_creates_selected_inventory_through_signed_handler_offline(self):
         with tempfile.TemporaryDirectory() as directory:
             runtime = Path(directory)
             (runtime / "original-cipher.key").write_bytes(b"offline-test-cipher")
@@ -663,7 +665,8 @@ class MainServerTests(unittest.TestCase):
                     server_main.main(directory)
             create.assert_not_called()
 
-    def test_story_diagnostics_distinguish_missing_selection_mapping_and_invalid_fields(self):
+    @mock.patch("signed_dispatch.OPEN_PATHS", service.IMPLEMENTED_POST_PATHS)
+    def test_isolated_story_diagnostics_distinguish_missing_selection_mapping_and_invalid_fields(self):
         server = SimpleNamespace(db=mock.sentinel.db, original_config=(b"cipher", b"signature", 63000),
                                  tutorial_definitions={})
         payload = {"user_id": "private-user", "session_id": "private-session",

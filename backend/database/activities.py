@@ -16,6 +16,10 @@ class Activities(Friends, CommanderTransaction):
         from .gacha import config
         return config(self._connection, kind)
 
+    def boss_offer(self):
+        from .gacha import boss_offer
+        return boss_offer(self._connection)
+
     def draw_cost(self, kind):
         from .gacha import draw_cost
         return draw_cost(self._connection, kind)

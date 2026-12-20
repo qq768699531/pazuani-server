@@ -1,4 +1,4 @@
-"""Test compatibility for the Android UnityProxy callback boundary only."""
+"""the Android UnityProxy callback boundary only."""
 import json
 import sqlite3
 

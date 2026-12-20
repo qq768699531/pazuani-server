@@ -197,7 +197,7 @@ class AdminDatabaseTests(unittest.TestCase):
                     self.assertEqual([c["id"] for c in result["characters"]], [key])
                 if key == 180:
                     continue
-                self.assertEqual(param["cost"], 4 * stars)  # Existing projection of template Cost 100.
+                self.assertEqual(param["cost"], 100)
                 for field in ("em_maxlv", "em_hpmini", "em_hpmax", "em_atmini", "em_atmax",
                               "em_remini", "em_remax", "em_cnat"):
                     self.assertEqual(param[field], before[key]["param"][field])
@@ -296,8 +296,7 @@ class AdminDatabaseTests(unittest.TestCase):
                 param = row["param"]
                 self.assertEqual((row["name"], param["em_name"], row["star_level"], param["em_attribute"]),
                                  (name, name, stars, attribute))
-                # Cost 100 stays in the database. The existing client projection uses four per star.
-                self.assertEqual((costs[key], param["cost"]), (100, 4 * stars))
+                self.assertEqual((costs[key], param["cost"]), (100, 100))
                 skill = param["em_cnat"]
                 self.assertEqual((skill["em_cnatname"], skill["em_cnattypeid"]), (ability, 1))
                 for color in restore_characters.COLORS.values():

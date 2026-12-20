@@ -3,7 +3,7 @@ import argparse
 from contextlib import closing
 from pathlib import Path
 
-from database.mysql_store import Pool, PRIMARY, BACKUP, TABLES
+from database.mysql_store import Pool, PRIMARY, BACKUP, TABLES, MYSQL
 
 
 def copy_empty(pool, *, restore=False):
@@ -47,13 +47,35 @@ def copy_empty(pool, *, restore=False):
             f"`{target}`.`pending_{name}` TO `{target}`.`{name}`" for name in sorted(TABLES)))
 
 
+def add_boss_offer(pool):
+    """Only provision the empty offer table on a verified primary schema."""
+    with pool.lease() as db, db.cursor() as cur:
+        cur.execute("SELECT DATABASE(), VERSION()")
+        name, version = cur.fetchone()
+        if name != PRIMARY or not version.startswith("8."):
+            raise ValueError("unexpected MySQL instance")
+        cur.execute("SELECT table_name,engine FROM information_schema.tables WHERE table_schema=DATABASE()")
+        tables = dict(cur.fetchall())
+        if set(tables) not in (TABLES, TABLES - {"boss_offer"}) or set(tables.values()) != {"InnoDB"}:
+            raise ValueError("unexpected player schema")
+        if "boss_offer" not in tables:
+            cur.execute(MYSQL["create_boss_offer"])
+        cur.execute("SELECT column_name,data_type FROM information_schema.columns "
+                    "WHERE table_schema=DATABASE() AND table_name='boss_offer' ORDER BY ordinal_position")
+        if list(cur.fetchall()) != [("id", "int"), ("price", "int"), ("stock", "int")]:
+            raise ValueError("unexpected boss_offer columns")
+    pool.verify()
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("action", choices=("check", "initialize", "backup", "restore"))
+    parser.add_argument("action", choices=("check", "initialize", "backup", "restore", "add-boss-offer"))
     parser.add_argument("--runtime", type=Path, default=Path(__file__).resolve().parents[1] / "runtime")
     args = parser.parse_args()
     with closing(Pool.from_runtime(args.runtime)) as pool:
-        if args.action in ("backup", "restore"):
+        if args.action == "add-boss-offer":
+            add_boss_offer(pool)
+        elif args.action in ("backup", "restore"):
             copy_empty(pool, restore=args.action == "restore")
         else:
             pool.verify(initialize=args.action == "initialize")

@@ -56,7 +56,7 @@ const cards = computed(() => {
     result.push({ title: row.number ? "ケモドライブ · 图鉴截图" : "ケモドライブ · 进化宣传图",
       url: introduction, basis: row.number ? `${byNumber} · 模型 ${candidate}` : byModel, row,
       detail: row.basis + "属性按立绘描边推定。",
-      caution: !row.number ? "宣传图未标图鉴号，保留测试兼容编号。"
+      caution: !row.number ? "宣传图未标图鉴号，保留待核实编号。"
         : !sameModel ? "截图立绘与当前模型不同，请核对。" : "" });
   }
   const match = matches[number];
@@ -118,7 +118,7 @@ const cards = computed(() => {
     <ResearchRecord v-for="row in records" :key="row.source + row.name + row.number" :row="row" :name="name" :model="model" />
     <PortraitMatch v-if="portraitMatches[model]" :match="portraitMatches[model]" :name="name" />
     <p v-if="pairedSlot" class="text-warning-emphasis">
-      图鉴号 No.{{ pairedSlot.number }} · 立绘按同组普通与闪光版推定（测试兼容），配对模型 {{ pairedSlot.pairedModel }}。
+      图鉴号 No.{{ pairedSlot.number }} · 立绘按同组普通与闪光版推定（待核实），配对模型 {{ pairedSlot.pairedModel }}。
     </p>
     <p v-if="!portraitMatches[model] && !pairedSlot && !reference && !portrait && !paired && !kemodrive[model] && !records.length && !cards.length && !wiki.length" class="mb-0 text-body-secondary">{{ variant ? "此名称依据立绘推定，暂无直接网页来源。" : "暂无匹配的网页来源。" }}</p>
     <p v-if="portrait?.number && portrait !== byBook" class="mb-0 text-warning-emphasis">
@@ -162,7 +162,7 @@ const cards = computed(() => {
         <div v-if="card.row.noAbility">能力 · 无</div>
         <div v-for="(skill, i) in card.abilities" :key="i" class="my-1">
           <div>{{ skill.type }} · {{ skill.label }}</div>
-          <span v-if="skill.inferred" class="text-warning-emphasis">测试兼容推定 · </span>
+          <span v-if="skill.inferred" class="text-warning-emphasis">资料推定 · </span>
           <span lang="ja">{{ skill.description }}</span>
           <a v-if="skill.inferred || skill.url !== card.url" :href="skill.url" target="_blank" rel="noopener noreferrer">
             {{ skill.inferred ? "参照 " + skill.basedOn : "说明出处" }} ↗
@@ -205,7 +205,7 @@ const cards = computed(() => {
       <div v-if="reference.number">旧图鉴 No.{{ reference.number }} · 按图鉴号匹配</div>
       <div v-else class="text-warning-emphasis">原资料未标图鉴号，仅按立绘推定关联，待核。</div>
       <div v-if="reference.basis" class="text-body-secondary">{{ reference.basis }}</div>
-      <div v-if="reference.compat" class="text-warning-emphasis">测试兼容命名，按五色立绘与攻略通称推定。技能中的「～」表示目标属性未确认。</div>
+      <div v-if="reference.compat" class="text-warning-emphasis">暂定名称，按五色立绘与攻略通称推定。技能中的「～」表示目标属性未确认。</div>
       {{ reference.attribute }}{{ reference.inferred ? "（按配色推定）" : "" }} · {{ reference.stars ? reference.stars + "星" : "星级未知" }}
       <span v-if="reference.cost != null"> · Cost {{ reference.cost }}</span>
       <span v-if="reference.maxLevel != null"> · 等级上限 {{ reference.maxLevel }}</span>

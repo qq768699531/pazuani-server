@@ -23,7 +23,7 @@ def _pairs():
 
     def identities(row):
         names = set(row.get("nameOptions", [row["name"]]))
-        # Test compatibility: accept the reviewed spelling only on the same FC2 endpoint.
+        # accept the reviewed spelling only on the same FC2 endpoint.
         match = moffani.records().get(row["model"])
         if (match and moffani.reviewed(match) and int(match["previous_no"]) == row["number"]
                 and match["previous_name"] in names and int(match["Rarity"]) == row["stars"]):
@@ -53,7 +53,7 @@ def routes(catalog):
 
 
 def awakening(source, target, level, rules):
-    """FC2 覚醒合成. Attribute gains use the server's test-compatible synthesis rate."""
+    """FC2 覚醒合成. Attribute gains use the server's provisional synthesis rate."""
     maximum = rules["awakening_max_level"]
     if type(level) is not int or not 0 <= level <= maximum:
         raise ValueError("invalid evolution awakening")

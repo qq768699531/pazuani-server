@@ -61,6 +61,17 @@ CREATE TABLE IF NOT EXISTS gacha_config (id INTEGER PRIMARY KEY CHECK(id = 1), e
 -- name: initialize_gacha_config_default
 INSERT OR IGNORE INTO gacha_config VALUES (1, 1, 'ローカル無料テスト', '所持済み初期キャラのコピー', 2147483647)
 
+-- name: create_boss_offer
+CREATE TABLE IF NOT EXISTS boss_offer (
+    id INTEGER PRIMARY KEY CHECK(id=1),
+    price INTEGER CHECK(price BETWEEN 0 AND 2147483647),
+    stock INTEGER CHECK(stock BETWEEN 0 AND 2147483647))
+-- name: boss_offer
+SELECT price,stock FROM boss_offer WHERE id=1
+-- name: clear_boss_offer
+DELETE FROM boss_offer WHERE id=1
+-- name: insert_boss_offer
+INSERT INTO boss_offer(id,price,stock) VALUES(1,?,?)
 -- name: create_draw_config
 CREATE TABLE IF NOT EXISTS draw_pool_config (
     kind TEXT PRIMARY KEY, title TEXT NOT NULL, description TEXT NOT NULL,

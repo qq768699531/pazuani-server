@@ -1,4 +1,4 @@
-"""指南 0.30 的腹時計按日重置。UTC 日界、降幅、增量及奖励为测试兼容规则。"""
+"""指南 0.30 的腹時計按日重置。UTC 日界、降幅、增量及奖励为项目规则。"""
 
 import database
 import database.restaurant
@@ -61,14 +61,14 @@ def _claim_full_reward(tx, user, rate, day):
 
 
 def _bonus(param, rate):
-    # 测试兼容：每 20% 饱腹增加 1% 三围上限，原版倍率未确认。
+    # 每 20% 饱腹增加 1% 三围上限，原版倍率未确认。
     tier = int(rate * 100) // 20
     return {key: param.get(field, 0) * tier // 100 for key, field in (
         ("hp_max", "em_hpmax"), ("attack_max", "em_atmax"), ("recovery_max", "em_remax"))}
 
 
 def apply_battle_bonus(tx, user, tables, slots):
-    """测试兼容：仅修改本次出战的副本参数，跨队按同一实例匹配，不重置腹時計。"""
+    """仅修改本次出战的副本参数，跨队按同一实例匹配，不重置腹時計。"""
     first = next((t["charaList"] for t in tables if t["tbl_id"] == 0), None)
     state = tx.state(user)
     if not first or first[0]["char_id"] == -1 or not state or not state[0]:

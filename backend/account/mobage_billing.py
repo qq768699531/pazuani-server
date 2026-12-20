@@ -64,18 +64,22 @@ def create(db, user, action, data, catalog):
         if not tx.save_exists(user):
             raise LookupError("missing save")
         now = server_clock.unix_seconds()
+        if mode == "boss_gacha":
+            sale, _, _, _ = gacha.boss_pool(tx, catalog, sub, now)
+            if not sale:
+                raise gacha.BossUnavailable("Free Boss draw does not use an order")
         order = (mode, sale, quantity, sub)
         old = tx.receipt(user, key, order, now-RETRY_SECONDS)
         if old:
             if old[1:] != order:
                 raise LookupError("order conflict")
             return {"id": old[0]}
-        if mode != "item":
+        if mode not in ("item", "boss_gacha"):
             kind, _ = gacha.order_pool(mode, sale, quantity)
             if not tx.draw_config(kind).is_open(now):
                 raise LookupError("outside draw period")
             pool, _ = gacha.configured_pool(tx, catalog, kind)
-            if not pool or (kind == "boss" and sub not in pool):
+            if not pool:
                 raise LookupError("unavailable draw")
         order_id = "local-" + uuid.uuid4().hex
         tx.record(user, order_id, key, order, now)
@@ -105,4 +109,4 @@ def apply(db, user, action, data, catalog):
     draw_mode = {"gacha": "campaign", "stepup_gacha": "stepup", "boss_gacha": "boss"}[mode]
     units = gacha.draw(db, user, order[1], catalog=catalog, random_pool=True,
                        mode=draw_mode, target=order[2], receipt=receipt)
-    return gacha.response(draw_mode, units)
+    return gacha.response(draw_mode, units, target=order[2])

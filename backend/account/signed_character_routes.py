@@ -128,8 +128,8 @@ def dispatch(self, payload):
             self.error_reason = "save_missing_or_tutorial_state_unsupported"
             self.respond(409, {"error": "save unavailable"})
             return RESPONDED
-        if not self.server.character_inventory_enabled or not self.server.character_placeholder_defaults:
-            self.respond(503, {"error": "character detail simulation not enabled"})
+        if not self.server.character_inventory_enabled:
+            self.respond(503, {"error": "character inventory unavailable"})
             return RESPONDED
         if not self.prepare_starter_inventory(user_id, character_id):
             return RESPONDED

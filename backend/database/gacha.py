@@ -26,20 +26,21 @@ class DrawCost(NamedTuple):
     daily_free: int | None = None
 
     def summary(self):
+        if self.material == "未配置":
+            return self.material
         if not self.amount:
             return "订单" if self.order else "零消耗"
         return f"{self.material} ×{self.amount}" + (" / 订单" if self.order else "")
 
 
-# 按抽扣费。指南确认卷、神符、幻玉用量。TICKET_1–6 的用途、友情单价和强敌幻玉用量为测试兼容。
+# 按抽扣费。指南确认卷、神符、幻玉用量。TICKET_1–6 的用途、友情单价和强敌幻玉用量为
 UNIT_COSTS = {
     "friend": DrawCost("友情点", 100), "limited_friend": DrawCost("友情点", 100),
     "gold": DrawCost("金卷", 1, 14), "silver": DrawCost("银卷", 1, 15),
     "black": DrawCost("黑卷", 1, 16), "wonder": DrawCost("神符", 100, 17),
     "medal": DrawCost("幻玉", 100, 18), "tough_medal": DrawCost("强敌幻玉", 100, 19),
-    "boss": DrawCost("友情点", 30, order=True),
 }
-# 按请求扣费。十连使用一张大券，模拟订单与道具互斥。特赏共用召唤券为测试兼容。
+# 按请求扣费。十连使用一张大券，模拟订单与道具互斥。特赏共用召唤券为
 REQUEST_COSTS = {
     "rare": DrawCost("小召集令状", item=3, order=True),
     "rare_10": DrawCost("大召集令状", item=4, order=True),
@@ -55,7 +56,21 @@ def supports_free_singles(kind):
     return kind in UNIT_COSTS or kind in ("rare", "sengoku") or is_step(kind)
 
 
+def boss_offer(connection):
+    return connection.execute(_sql("boss_offer")).fetchone() or (None, None)
+
+
+def set_boss_offer(connection, price, stock):
+    connection.execute(_sql("clear_boss_offer"))
+    connection.execute(_sql("insert_boss_offer"), (price, stock))
+
+
 def draw_cost(connection, kind):
+    if kind == "boss":
+        price, stock = boss_offer(connection)
+        if price is None or stock is None:
+            return DrawCost("未配置", 0)
+        return DrawCost("平台币", price, order=price > 0)
     cost = UNIT_COSTS.get(kind) or REQUEST_COSTS["stepup" if is_step(kind) else kind]
     if not supports_free_singles(kind):
         return cost
@@ -80,6 +95,7 @@ def initialize_gacha(path):
         connection.execute(_sql("create_members"))
         connection.execute(_sql("create_draw_config"))
         connection.execute(_sql("create_daily_draw_limits"))
+        connection.execute(_sql("create_boss_offer"))
         # 新活动池各自登记一次。清空、编辑或删除后均保留版本，不覆盖后台操作。
         for kind, label in MEDAL_POOLS.items():
             if connection.execute(_sql("new_roster"), (kind,)).rowcount:
@@ -236,6 +252,8 @@ def delete_pool(path, kind):
     with _write_transaction(path) as connection:
         if not isinstance(kind, str) or not connection.execute(_sql("delete_draw_config"), (kind,)).rowcount:
             raise ValueError("卡池不存在")
+        if kind == "boss":
+            connection.execute(_sql("clear_boss_offer"))
         connection.execute(_sql("clear_daily_draw_limit"), (kind,))
         key = roster_kind(kind)
         if not any(roster_kind(other) == key for other in read_configs(connection)):
@@ -290,7 +308,7 @@ def save_pools(path, kind, entries, expected, eligible):
             raise ValueError("武将不可用或重复，请重新读取并检查名单")
         if type(weight) is not int or not 1 <= weight <= 1000000:
             raise ValueError("权重须为 1 至 1000000 的整数")
-        if kind in ("box", "boss") and weight != 1:
+        if kind == "box" and weight != 1:
             raise ValueError("该卡池仅支持名单")
         rows[key] = weight
     with _write_transaction(path) as connection:

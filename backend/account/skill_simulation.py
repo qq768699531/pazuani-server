@@ -13,7 +13,7 @@ import puzzle_rules
 
 
 def simulate(index, stage):
-    """Test compatibility values for base and three awakening grades."""
+    """Provisional values for base and three awakening grades."""
     if type(stage) is not int or stage not in range(4):
         raise ValueError("invalid awakening stage")
     param = puzzle_rules.skill_preset(index)

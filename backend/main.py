@@ -101,16 +101,14 @@ def main(runtime=None, port=SERVER_PORT, character_catalog_path=None, recovery_r
             signed_protocol_enabled=True,
             character_catalog=characters,
             story_characters=story_characters,
-            character_placeholder_defaults=True,
+            character_placeholder_defaults=False,
             story_gift_catalog=gifts,
-            restaurant_sample_rules=True, character_inventory_enabled=True,
+            restaurant_sample_rules=False, character_inventory_enabled=True,
             recovery_rules=recovery_rules,
             tutorial_definitions=tutorials,
             diagnostic_path=diagnostic_path,
         )
-        server.initialize_helpers()
         server.resource_catalog = catalog
-        server.initialize_guide_pools()
         server.listener_host = server_host
         server.admin_lan_host = lan_host
         server.admin_lock = threading.Lock()

@@ -1,4 +1,4 @@
-"""Pazuani client types. Japanese labels and ordinary parameter presets are test compatibility data."""
+"""Pazuani client types. Japanese labels and ordinary parameter presets are provisional data."""
 
 import copy
 import json
@@ -202,7 +202,7 @@ def display_special(param, attribute):
     return {**param, "em_spatname": name, "em_spatinst": description}
 
 
-# Short paraphrases of published effects. Other entries are test compatibility text.
+# Short paraphrases of published effects. Other entries are provisional text.
 # Sources and limits of the type mapping are documented in SERVER.md.
 _DESCRIPTIONS = {
     0: "対象属性の武将が与えるダメージを増やす。",
@@ -369,7 +369,7 @@ def skill_preset(index):
     return encode_generated_rates(preset_ratios(index))
 
 
-# Test compatibility settings, never used to calculate a second award or damage on the server.
+# Provisional settings, never used to calculate a second award or damage on the server.
 def preset_ratios(index):
     if type(index) is not int or index not in range(len(SKILL_NAMES)):
         raise ValueError("unknown skill type")
@@ -426,7 +426,7 @@ def project_awakening(param):
 
 
 def active_skills(param, level):
-    """Test compatibility for assembling StockChara.skill from the four definitions."""
+    """assembling StockChara.skill from the four definitions."""
     base = param.get("em_cnat", {})
     result = [base] if base.get("em_cnattypeid", 0) in range(1, len(SKILL_NAMES) + 1) else []
     if type(level) is not int or level < 0:
@@ -455,7 +455,7 @@ def project_skills(character, source):
     character["skill"] = copy.deepcopy(active_skills(param, character["awake_param"].get("lv", 0)))
 
 
-# Test compatibility only. Use the strongest active ability per reward category.
+# Provisional only. Use the strongest active ability per reward category.
 _REWARD_FIELDS = {
     9: ("money", "em_cnat_dropbox"),
     12: ("boss", "em_cnat_bossget"),

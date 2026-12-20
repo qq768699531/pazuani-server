@@ -46,7 +46,7 @@ def _social(tx, user, action, data):
 
 
 def draw_panels(tx, user, catalog, configs, now, data):
-    # 测试兼容规则。仅展示开放且仍有可用定义的页签。
+    # 项目规则。仅展示开放且仍有可用定义的页签。
     def available(kind):
         return kind in configs and configs[kind].is_open(now)
 
@@ -107,10 +107,10 @@ def stepup(tx, user, catalog, config, group, now):
                  evoCharaModelIdList=[featured["model_id"]])
 
 
-def _open_draw_tab(tx, action, enabled, catalog):
+def _open_draw_tab(tx, enabled, catalog):
     now = server_clock.unix_seconds()
     configs = tx.draw_configs()
-    tabs = {0: "boss"} if action == "boss_get_gacha_param" else gacha.steps(configs)
+    tabs = gacha.steps(configs)
     for group, kind in tabs.items():
         config = configs.get(kind)
         if enabled and config and config.is_open(now):
@@ -135,8 +135,8 @@ def handle(db, user, action, data, catalog, enabled):
     else:
         party = []
     with database.activities.transaction(db) as tx:
-        if action in ("gacha_param", "get_select_stepup_gacha", "boss_get_gacha_param"):
-            group, kind, config, candidates, enabled = _open_draw_tab(tx, action, enabled, catalog)
+        if action in ("gacha_param", "get_select_stepup_gacha"):
+            group, kind, config, candidates, enabled = _open_draw_tab(tx, enabled, catalog)
         if not tx.save_exists(user):
             raise LookupError("missing save")
         if action == "shop_lucky_bag":
@@ -168,11 +168,8 @@ def handle(db, user, action, data, catalog, enabled):
             return {"select_step_up_gacha_id": group if enabled else 0}
         if action == "boss_get_gacha_param":
             char = number(data, "chara_id")
-            if char not in candidates:
-                # 测试兼容：战后可查询未开放或名单外的目标，空面板不授予抽取资格。
-                return view
-            panel = gacha.material_panel(tx, user, "boss", server_clock.unix_seconds())
-            return dict(cost=panel["nowCost"], stock=panel["num"], web_page_view_chara_id=char)
+            price, stock, _, _ = gacha.boss_pool(tx, catalog, char, server_clock.unix_seconds())
+            return dict(cost=price, stock=stock, web_page_view_chara_id=char)
         if action == "evo_chara":
             routes = character_evolution.routes(catalog)
             return {"em_id_array": [{"em_id": k} for k in sorted(tx.ownership(user)) if k in routes]}

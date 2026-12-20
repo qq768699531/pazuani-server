@@ -39,7 +39,7 @@ def _battle_composition(db, user, helper_id, catalog):
         restaurant.apply_battle_bonus(tx, user, equip["tbl_list"], slots)
 
         # v63000 adds tutorial support itself. Zero for an absent helper is a
-        # test compatibility value. Both regular and boss battles use help.
+        # provisional value. Both regular and boss battles use help.
         helper_level = 0
         if helper_id > 0 and not tx.tutorial_pending(user):
             helper = tx.account(helper_id)

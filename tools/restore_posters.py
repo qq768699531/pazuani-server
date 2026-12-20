@@ -1,4 +1,4 @@
-"""Import reviewed poster panels, keeping unknown values at their test-compatible defaults."""
+"""Import reviewed poster panels, keeping unknown values at their provisional defaults."""
 import argparse
 from contextlib import closing
 from pathlib import Path

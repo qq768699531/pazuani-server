@@ -102,7 +102,7 @@ def acquire_starter(db, user_id, selection, character_id, catalog):
 
 
 def initialize_helpers(db, catalog):
-    """测试兼容：五系助战各有独立存档，不占用真实玩家的好友名额。"""
+    """五系助战各有独立存档，不占用真实玩家的好友名额。"""
     for character_id, name in ((1, "火丸"), (5, "雪丸"), (9, "風丸"), (13, "光丸"), (17, "影丸")):
         row = catalog.get(character_id)
         if not row or row.get("resource_only") or "awake_param" not in row:

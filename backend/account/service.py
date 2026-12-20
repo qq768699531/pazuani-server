@@ -241,7 +241,7 @@ def character_list(payload, catalog, allow_sample_defaults=False, story_characte
         elif story_characters is not None and item in story_characters:
             row = story_characters[item]
             if item == 32000 and starter_id is not None:
-                # 测试兼容行为：教程对白沿用剧情名称，立绘跟随存档的初始武将。
+                # 项目约定：教程对白沿用剧情名称，立绘跟随存档的初始武将。
                 row = dict(row, model_id=catalog[starter_id]["model_id"])
             rows.append(row)
         else:

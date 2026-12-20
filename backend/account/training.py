@@ -120,7 +120,7 @@ def _clear_response(state, count, levels, units, money, xp):
 
 
 def _story_battle(db, user, action, payload, catalog, info):
-    """Test compatibility: MoveBattle follows START even for script-only stories."""
+    """MoveBattle follows START even for script-only stories."""
     area = info["area_id"]
     with database.activities.transaction(db) as tx:
         run = tx.snapshot(user, "story.battle")
@@ -237,7 +237,7 @@ def handle(db, user, action, payload, catalog):
                 raise ValueError("wrong training mode")
             return _settle(tx, user, rules, resources, clears, catalog, key)
         if action == "useStamina":
-            # v63000 sends -1 for ordinary battles. Test compatibility:
+            # v63000 sends -1 for ordinary battles. Provisional:
             # charge the configured COST once per run below.
             requested_cost = payload.get("use_stamina")
             if type(requested_cost) is not int or requested_cost not in (-1, COST):
@@ -265,7 +265,7 @@ def handle(db, user, action, payload, catalog):
             tx.store(user, "training.reward", reward)
         tx.encounter(user, enemy)
         sequence, _ = battles.build(catalog, enemy, NAME, difficulty, 100*difficulty, COST, key=key)
-        # Test compatibility: v63000 treats a lone final enemy with
+        # v63000 treats a lone final enemy with
         # em_race != 1 as a raid and waits for useBp instead of useStamina.
         sequence["battle_sequence"][0]["slot_array"][0]["param"]["em_race"] = 1
         sequence["boss_get_info"].update(get_flag=reward["drop"], boss_param=catalog[enemy]["param"])

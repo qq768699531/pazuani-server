@@ -19,7 +19,7 @@ it("loads portrait evidence by model without claiming the reference book number"
 it("distinguishes mirrored artwork, same-direction artwork and related forms", async () => {
   const panel = mount(PortraitMatch, {props: {match: {source: 5004, mirrored: true, name: "ふなっしー"}}});
   expect(panel.text()).toContain("镜像立绘推定");
-  expect(panel.text()).toContain("测试兼容");
+  expect(panel.text()).toContain("仅作立绘比对参考");
   expect(panel.text()).toContain("参照模型 5004");
   expect(panel.get("details").text()).toContain("参照形态 No.732");
   expect(panel.get("details").text()).toContain("觉醒 1 · 金運上昇なっしー!");

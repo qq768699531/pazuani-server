@@ -1,4 +1,4 @@
-"""Test-compatible avatar framing for reviewed v63000 portrait resources only.
+"""Provisional avatar framing for reviewed v63000 portrait resources only.
 
 Coordinates are (center x, center y, diameter) on the 144-unit square used
 for the review sheet. Keys identify model resources, never book numbers.

@@ -27,8 +27,8 @@ const fixed = [
   {id: "tough_medal", name: "强敌幻玉池", weighted: true,
     rule: "消耗强敌幻玉，按权重抽取，可重复获得。与活动箱、幻玉池共用入口，开放时间不可重叠。"},
   ...tabs,
-  {id: "boss", name: "指定首领卡池",
-    rule: "仅允许指定名单中的武将。好友点和订单均直接获得指定目标。"},
+  {id: "boss", name: "指定首领卡池", weighted: true,
+    rule: "目标须在名单内。每次按权重抽取一名武将，可重复获得。抽中目标时获得首领。"},
   {id: "paid", name: "普通订单卡池", weighted: true,
     rule: "普通模拟订单的单抽和十连共用权重。"},
 ];

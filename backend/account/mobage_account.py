@@ -1,4 +1,4 @@
-"""Mobage SDK test compatibility only. Device IDs do not authenticate players."""
+"""Mobage SDK account records. Device IDs do not authenticate players."""
 
 import uuid
 

@@ -1,4 +1,4 @@
-"""多类型抽取测试兼容实现，规则和概率均不代表原版服务。"""
+"""多类型抽取实现，规则和概率均不代表原版服务。"""
 
 import random
 
@@ -18,7 +18,7 @@ from domain.gacha import RequestConflict, allocate_serials, validate_draw
 MAX_INVENTORY = character_inventory.MAX_INT
 
 
-# v63000 EGachaId 与 GACHA_TYPE 分属不同线路。批量数量及消耗为测试兼容规则。
+# v63000 EGachaId 与 GACHA_TYPE 分属不同线路。批量数量及消耗为项目规则。
 CAMPAIGN = {
     1: ("box", 1), 32: ("box", 1), 999996: ("box", 10),
     16: ("gold", 1), 999999: ("gold", 10),
@@ -47,8 +47,8 @@ def steps(configs):
     return dict(sorted(groups))
 
 
-# 测试兼容候选，按武将 ID 匹配，星级用于排除未导入资料的占位定义。
-# 测试兼容素材名单。普通五色强化猫可在两个活动池中分别获得。
+# 待核实候选，按武将 ID 匹配，星级用于排除未导入资料的占位定义。
+# 待核实素材名单。普通五色强化猫可在两个活动池中分别获得。
 _COLOR_CATS = {1381: 5, 1382: 5, 1383: 5, 426: 5, 1384: 5}
 GUIDE_POOLS = {
     "medal": {
@@ -226,8 +226,25 @@ def eligible_ids(catalog, kind):
     return keys
 
 
+class BossUnavailable(LookupError):
+    """A signed business error that identifies the missing Boss configuration."""
+
+
+def boss_pool(tx, catalog, target, now):
+    price, stock = tx.boss_offer()
+    if price is None or stock is None:
+        raise BossUnavailable("Boss price or stock not configured")
+    config = tx.draw_configs().get("boss")
+    if not config or not config.is_open(now):
+        raise BossUnavailable("Boss pool closed")
+    pool, weights = configured_pool(tx, catalog, "boss")
+    if target not in pool:
+        raise BossUnavailable("Boss target unavailable")
+    return price, stock, pool, weights
+
+
 def configured_pool(tx, catalog, kind):
-    """测试兼容规则。面板、订单及发放共用资格筛选，不改变其他玩法的候选集。"""
+    """项目规则。面板、订单及发放共用资格筛选，不改变其他玩法的候选集。"""
     configured = tx.draw_weights(kind)
     if not configured:
         return [], {}
@@ -272,7 +289,7 @@ def grant_unit(transaction, user, catalog, char, *, level=None):
 
 
 def _apply_draw_settings(transaction, user, unit):
-    """测试兼容行为。按序号选择首个可觉醒的据点同款，自动觉醒免手续费，无目标则保留新卡。"""
+    """项目约定。按序号选择首个可觉醒的据点同款，自动觉醒免手续费，无目标则保留新卡。"""
     char, serial = unit["char_id"], unit["serial_no"]
     sell, awaken = transaction.character_settings(user, char)
     if not sell and not awaken:
@@ -301,8 +318,8 @@ def _apply_draw_settings(transaction, user, unit):
     unit["auto_sell_awake_ret"] = True
 
 
-def _replay_draw(previous, count, mode, target, catalog):
-    if previous[0] != count or (mode == "boss" and previous[1][0]["char_id"] != target):
+def _replay_draw(previous, count, catalog):
+    if previous[0] != count:
         raise RequestConflict("request id reused")
     if catalog:
         for unit in previous[1]:
@@ -311,7 +328,7 @@ def _replay_draw(previous, count, mode, target, catalog):
 
 
 def remaining_free_singles(tx, user, kind, cost, now):
-    # 测试兼容：每池按 UTC 日记录已用次数，调整上限不重置进度。
+    # 每池按 UTC 日记录已用次数，调整上限不重置进度。
     if not cost.daily_free:
         return 0
     if tx.value(user, f"gacha.{kind}.free_day", -1) != now // 86400:
@@ -321,7 +338,7 @@ def remaining_free_singles(tx, user, kind, cost, now):
 
 
 def ticket_draws(tx, user, kind, now):
-    # 测试兼容：券入口只有 num，表示可用的非订单抽取次数，不向库存写入代用券。
+    # 券入口只有 num，表示可用的非订单抽取次数，不向库存写入代用券。
     cost = tx.draw_cost(kind)
     free = remaining_free_singles(tx, user, kind, cost, now)
     return min(2**31 - 1, tx.item_count(user, cost.item) + free)
@@ -334,7 +351,7 @@ def material_balance(tx, user, cost):
 
 
 def material_panel(tx, user, kind, now):
-    """测试兼容：只展示余额足够且当前请求线路支持的单抽或十连。"""
+    """只展示余额足够且当前请求线路支持的单抽或十连。"""
     cost = tx.draw_cost(kind)
     balance = material_balance(tx, user, cost)
     free = remaining_free_singles(tx, user, kind, cost, now) > 0
@@ -404,11 +421,20 @@ def draw(db, user_id, count, request_id=None, *, catalog=None, random_pool=False
         if request_id is not None:
             previous = transaction.previous_draw(user_id, request_id)
             if previous is not None:
-                return _replay_draw(previous, count, mode, target, catalog)
+                if mode == "boss" and not receipt and transaction.progress.value(user_id, request_id) != target:
+                    raise RequestConflict("Boss target changed")
+                return _replay_draw(previous, count, catalog)
         now = server_clock.unix_seconds()
         if kind == "box":
             kind = active_panel_kind(transaction.progress.draw_configs(), now)
-        if not kind or not transaction.progress.draw_config(kind).is_open(now):
+        pool, configured = [], None
+        if mode == "boss":
+            price, _, pool, configured = boss_pool(transaction.progress, catalog, target, now)
+            if not random_pool or count != 1 or bool(price) != bool(receipt):
+                raise BossUnavailable("Boss payment route mismatch")
+            if receipt and order[0] != price:
+                raise BossUnavailable("Boss price changed")
+        elif not kind or not transaction.progress.draw_config(kind).is_open(now):
             raise LookupError("outside draw period")
         save = transaction.starter_character(user_id)
         if save is None:
@@ -430,8 +456,7 @@ def draw(db, user_id, count, request_id=None, *, catalog=None, random_pool=False
 
         if not random_pool and kind in database.gacha.SHARED_PANEL_KINDS:
             raise LookupError("campaign requires a pool")
-        pool, configured = [], None
-        if random_pool:
+        if random_pool and mode != "boss":
             if kind == "box":
                 pool, opened = box_pool(transaction.progress, catalog, user_id)
             else:
@@ -439,16 +464,12 @@ def draw(db, user_id, count, request_id=None, *, catalog=None, random_pool=False
         if random_pool and not pool:
             raise LookupError("empty character pool")
         progress = transaction.progress
-        if not receipt:
+        if not receipt and mode != "boss":
             _charge_draw(progress, user_id, kind, count, now)
-        if mode in ("stepup", "boss"):
+        if mode == "stepup":
             if not pool or count != 1:
                 raise LookupError("draw unavailable")
-            if mode == "boss":
-                if target not in pool:
-                    raise LookupError("unavailable target")
-                pool = [target]
-            elif progress.add(user_id, kind, 1) % 3 == 0:
+            if progress.add(user_id, kind, 1) % 3 == 0:
                 best = max(catalog[k]["param"]["rarity_id"] for k in pool)
                 pool = [k for k in pool if catalog[k]["param"]["rarity_id"] == best]
         if kind == "box":
@@ -457,7 +478,7 @@ def draw(db, user_id, count, request_id=None, *, catalog=None, random_pool=False
                 raise LookupError("insufficient box contents")
             picks = [box.pop() for _ in range(count)]
             progress.store(user_id, kind, box)
-        elif configured is not None and mode != "boss":
+        elif configured is not None:
             picks = random.choices(pool, weights=[configured[key] for key in pool], k=count)
         else:
             picks = random.choices(pool, k=count) if pool else [char_id] * count
@@ -481,14 +502,16 @@ def draw(db, user_id, count, request_id=None, *, catalog=None, random_pool=False
             data = character_inventory._encode_character(character)
             transaction.add_character(user_id, char_id, serial_no, data)
             results.append(data)
+        if mode == "boss" and not receipt and request_id:
+            transaction.progress.put(user_id, request_id, target)
         transaction.record_draw(user_id, request_id, count,
                                 [character_inventory._encode_character(unit) for unit in results])
         return results
 
 
-def response(mode, units):
+def response(mode, units, *, target=None):
     if mode == "boss":
-        return dict(get_chara=units[0], first_flag=units[0]["is_first"], boss_get=True)
+        return dict(get_chara=units[0], first_flag=units[0]["is_first"], boss_get=units[0]["char_id"] == target)
     # v63000 GachaBase.getResultChara indexes every non-null daruma_type
     # alongside chara_array. Null selects the default type for every draw.
     result = {"chara_array": units, "first_flag": [int(unit["is_first"]) for unit in units],

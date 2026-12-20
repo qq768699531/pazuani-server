@@ -51,7 +51,7 @@ it("labels only the avatars made from the same model's portrait and preserves fo
   const detail = wrapper.get('[aria-label="模型详情"]');
   expect(detail.get('img[alt="头像"]').attributes("src")).toMatch(/100138\/avatar$/);
   expect(detail.text()).toContain("同模型立绘补制");
-  expect(detail.text()).toContain("测试兼容");
+  expect(detail.text()).toContain("非原始头像");
   await wrapper.get(".atlas-entry").trigger("click");
   await flushPromises();
   expect(detail.get('img[alt="头像"]').attributes("src")).toMatch(/100137\/avatar$/);

@@ -15,7 +15,7 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import org.json.JSONObject;
 
-/** Test compatibility only. Serialize SDK calls so login precedes dependent requests. */
+/** Provisional only. Serialize SDK calls so login precedes dependent requests. */
 public final class MobageBridge {
     private static final ExecutorService queue = Executors.newSingleThreadExecutor();
     private static volatile WeakReference<Activity> activity = new WeakReference<>(null);

@@ -40,7 +40,7 @@ const materials = computed(() => {
     <div v-if="row.alias">其他表记 · {{ row.alias }}</div>
     <div v-if="row.ambiguous" class="text-warning-emphasis">同号异名或版本冲突，仅供核对。</div>
     <div v-else-if="row.model" class="text-body-secondary">
-      模型 {{ row.model }} · {{ association[row.basis] ?? "图鉴头像比对" }}<span v-if="['series', 'pair'].includes(row.basis)">（测试兼容）</span>
+      模型 {{ row.model }} · {{ association[row.basis] ?? "图鉴头像比对" }}<span v-if="['series', 'pair'].includes(row.basis)">（待核实）</span>
       <span v-if="row.pairedModel && row.retained"> · 配对模型 {{ row.pairedModel }} · 主体保留 {{ (row.retained * 100).toFixed(3) }}%</span>
       <span v-if="model != null && row.model !== model" class="text-warning-emphasis"> · 当前模型不同</span>
     </div>

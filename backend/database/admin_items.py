@@ -1,4 +1,4 @@
-"""Test-compatible item metadata overrides. Inventory quantities and use types stay intact."""
+"""Provisional item metadata overrides. Inventory quantities and use types stay intact."""
 
 from .admin_player import revision
 from .core import _sql, _write_transaction, connect

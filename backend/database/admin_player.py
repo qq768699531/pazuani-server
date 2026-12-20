@@ -12,7 +12,7 @@ import database.commander
 import database.core
 import numeric_rules
 import server_clock
-from .gacha import SHARED_PANEL_KINDS, DrawConfig, draw_cost, is_step, read_configs, set_daily_free
+from .gacha import boss_offer, set_boss_offer, SHARED_PANEL_KINDS, DrawConfig, draw_cost, is_step, read_configs, set_daily_free
 from .activities import Activities
 
 from .admin_definitions import _STATEMENTS, _user_id
@@ -176,13 +176,15 @@ def gacha_kinds(path, eligible, step_eligible):
         for kind, config in read_configs(db).items():
             allowed = step_eligible if is_step(kind) else eligible
             enabled = config.enabled_at(now) and not allowed.isdisjoint(tx.draw_weights(kind))
+            if kind == "boss" and None in boss_offer(db):
+                enabled = False
             kinds.append(dict(kind=kind, title=config.title, enabled=enabled, ends_at=config.ends_at,
                               cost=draw_cost(db, kind).summary()))
         return dict(kinds=kinds, server_time=now)
 
 
 def _panel_conflicts(db, kind, start, end, now):
-    # v63000 仅有一个 box 面板。测试兼容规则允许错峰，切换前须确认重叠的池。
+    # v63000 仅有一个 box 面板。项目规则允许错峰，切换前须确认重叠的池。
     if kind not in SHARED_PANEL_KINDS:
         return {}
     return {other: config for other, config in read_configs(db).items()
@@ -203,6 +205,11 @@ def _gacha_config(db, kind, eligible=None):
     empty = not weights or (eligible is not None and eligible.isdisjoint(weights))
     values = dict(config._asdict(), enabled=not empty and config.enabled_at(now))
     cost = draw_cost(db, kind)
+    if kind == "boss":
+        price, stock = boss_offer(db)
+        values.update(price=price, stock=stock)
+        if price is None or stock is None:
+            values["enabled"] = False
     if cost.daily_free is not None:
         values["daily_free"] = cost.daily_free
     conflicts = _panel_conflicts(db, kind, config.starts_at, config.ends_at, now)
@@ -210,7 +217,7 @@ def _gacha_config(db, kind, eligible=None):
             "conflicts": {other: row.title for other, row in conflicts.items()},
             "switch_token": revision((kind, conflicts)) if conflicts else None,
             "cost": cost.summary(), "material": cost.material, "item_id": cost.item,
-            "revision": revision((kind, *row, empty, cost))}
+            "revision": revision((kind, *row, empty, cost, values))}
 
 
 def gacha_config(path, kind="friend", *, eligible=None):
@@ -220,8 +227,10 @@ def gacha_config(path, kind="friend", *, eligible=None):
 
 
 def update_gacha_config(path, changes, expected, kind="friend", *, eligible=None):
-    if (not isinstance(changes, dict) or not changes
-            or not set(changes) <= {"title", "description", "starts_at", "ends_at", "enabled", "daily_free", "switch_token"}):
+    fields = {"title", "description", "starts_at", "ends_at", "enabled", "daily_free", "switch_token"}
+    if kind == "boss":
+        fields.update(("price", "stock"))
+    if not isinstance(changes, dict) or not changes or not set(changes) <= fields:
         raise ValueError("invalid gacha changes")
     with database.core.connect(path) as db:
         db.execute(_STATEMENTS["begin_write"])
@@ -249,6 +258,14 @@ def update_gacha_config(path, changes, expected, kind="friend", *, eligible=None
                 db.executemany(_STATEMENTS["close_shared_pool"], [(other,) for other in conflicts])
             elif conflicts:
                 raise ValueError("共用入口的开放时间与「" + next(iter(conflicts.values())).title + "」重叠")
+            if kind == "boss":
+                for field in ("price", "stock"):
+                    if field in changes:
+                        _integer(changes[field], field)
+                if values["enabled"] and None in (values["price"], values["stock"]):
+                    raise ValueError("请先填写首领召唤价格和 stock")
+                if {"price", "stock"} & changes.keys():
+                    set_boss_offer(db, values["price"], values["stock"])
             if "daily_free" in changes:
                 set_daily_free(db, kind, changes["daily_free"])
             db.execute(_STATEMENTS["update_gacha_config"], (

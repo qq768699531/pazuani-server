@@ -32,6 +32,10 @@ const status = computed(() => {
 });
 const fields = computed(() => [
   {key: "title", label: "标题", maxlength: 100},
+  ...(props.kind === "boss" ? [
+    {key: "price", label: "单抽价格（平台币，0 为免费）", type: "number", min: 0, max: 2147483647},
+    {key: "stock", label: "stock（原值返回，不扣减）", type: "number", min: 0, max: 2147483647},
+  ] : []),
   ...(config.value?.values.daily_free != null ? [
     {key: "daily_free", label: "每日免费单抽次数", type: "number", min: 0, max: 2147483647},
   ] : []),
@@ -100,6 +104,7 @@ onUnmounted(() => clearInterval(timer));
   </Teleport>
   <fieldset :disabled="disabled || switching">
     <legend>抽卡设置 <StateIcon v-if="config" :label="status" /></legend>
+    <p v-if="kind !== 'boss'" class="small text-warning-emphasis">此入口已停用。后台保存的配置不会开放客户端抽取。</p>
     <div v-if="config?.cost" class="small mb-1">
       消耗 {{ config.cost }} <span v-if="config.item_id != null" class="text-secondary">#{{ config.item_id }}</span>
     </div>

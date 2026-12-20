@@ -1,4 +1,4 @@
-"""Growth endpoints for research imports. Estimates are test compatibility only."""
+"""Growth endpoints for research imports. Estimates are provisional only."""
 
 from character_sources import research_data
 

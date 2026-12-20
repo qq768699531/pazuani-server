@@ -56,7 +56,7 @@ def handle(db, user, action, payload, catalog):
             unit = tx.synthesis_character(user, key, serial)
         if not unit:
             raise LookupError("unknown costume target")
-        # Test compatibility: offer the base and paired artwork without charging.
+        # offer the base and paired artwork without charging.
         row = catalog[key]
         models = [row["model_id"]]
         if row.get("costume_model_id"):

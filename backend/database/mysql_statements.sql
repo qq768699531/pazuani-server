@@ -51,6 +51,11 @@ CREATE TABLE IF NOT EXISTS gacha_result_nodes (
     PRIMARY KEY (draw_id, node)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_bin
 
+-- name: create_boss_offer
+CREATE TABLE IF NOT EXISTS boss_offer (
+    id INTEGER PRIMARY KEY CHECK(id=1),
+    price INTEGER CHECK(price BETWEEN 0 AND 2147483647),
+    stock INTEGER CHECK(stock BETWEEN 0 AND 2147483647)) ENGINE=InnoDB
 -- name: create_draw_config
 CREATE TABLE IF NOT EXISTS draw_pool_config (
     sequence_no BIGINT AUTO_INCREMENT UNIQUE,

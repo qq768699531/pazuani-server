@@ -16,7 +16,7 @@ DEFAULT_PATH = Path(__file__).with_name("definition_bootstrap_v8.sqlite")
 APPLICATION_ID = 1348092994
 SCHEMA_VERSION = 8
 
-# 测试兼容映射。v8 的一星 ID 为 0，二星和三星仅在读取时补齐。
+# 待核实映射。v8 的一星 ID 为 0，二星和三星仅在读取时补齐。
 STAR_LEVELS = {0: 1, 2: 2, 3: 3, 4: 4, 5: 5, 6: 6, 7: 7}
 
 

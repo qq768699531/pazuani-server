@@ -1,4 +1,4 @@
-"""Reviewed ordinary skills. Effect-to-enum assignments are test compatibility data."""
+"""Reviewed ordinary skills. Effect-to-enum assignments are provisional data."""
 
 from functools import cache
 import re

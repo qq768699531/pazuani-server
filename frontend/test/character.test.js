@@ -436,7 +436,7 @@ it("shows poster descriptions and distinguishes inferred levels and disputed boo
   expect(panel.text()).toContain("だるまのドロップ率を高める（極）");
   expect(panel.find('a[href$="d2c6321a79b5b132caf11e7f3531a156.PNG"]').exists()).toBe(true);
   await panel.setProps({ model: 5175 });
-  expect(panel.text()).toContain("测试兼容推定");
+  expect(panel.text()).toContain("资料推定");
   await panel.setProps({ model: 5273, number: 5155, name: "小松美羽・狛犬画" });
   expect(panel.text()).toContain("初始 HP 735 · 攻击 768 · 回复 256");
   expect(panel.text()).not.toContain("满级 HP");

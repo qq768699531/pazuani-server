@@ -635,7 +635,8 @@ class WireProtocolTest(unittest.TestCase):
         self.assertEqual(request(service.ADV_STOCK_HOME_PATH, claim,
                                  {"Origin": "https://example.test"})[0], 403)
 
-    def test_signed_protocol_saves_require_explicit_loopback_mode(self):
+    @mock.patch("signed_dispatch.OPEN_PATHS", service.IMPLEMENTED_POST_PATHS)
+    def test_isolated_signed_protocol_saves_require_explicit_loopback_mode(self):
         config = (b"test-cipher", b"test-signature", 63000)
         with tempfile.TemporaryDirectory() as directory:
             db = fixtures.two_databases(directory)

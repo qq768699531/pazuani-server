@@ -1,4 +1,4 @@
-"""Import reviewed FC2 book entries after the other research patches (test compatibility)."""
+"""Import reviewed FC2 book entries after the other research patches (provisional)."""
 
 import argparse
 from collections import Counter
@@ -83,7 +83,7 @@ def ability(label, known):
     if name == "名称未詳・高HP回避":
         item["description"] = "HPが高いほど攻撃を回避しやすくなる。"
     if re.fullmatch(r"[炎氷嵐聖魔]の(休息|召喚|円陣)", name):
-        item["rates"] = {name[0]: None}  # Existing test-compatible estimate.
+        item["rates"] = {name[0]: None}  # Existing provisional estimate.
     if not item["description"]:
         item["description"] = skill_research.lookup(label)[1]
     return item
@@ -173,7 +173,7 @@ def supplement(db, key, row, ids, specials, previous=None):
         if field in row or (field in effective and changes.get(column, old[column]) == seed[column]):
             changes[column] = effective[field]
     identity = f"collection No.{row['number']}" if "number" in row else f"model {old['model_id']}"
-    # Test compatibility: a missing endpoint uses the reported endpoint if
+    # a missing endpoint uses the reported endpoint if
     # the template would invert growth. Never replace a manual endpoint.
     for _, _, prefix, _ in character_growth.PAIRS:
         low, high = prefix + "mini", prefix + "max"
@@ -209,7 +209,7 @@ def supplement(db, key, row, ids, specials, previous=None):
 
 
 def paired_slots(db, targets, keys):
-    """Test-compatible book slots for paired models without a numbered card."""
+    """Provisional book slots for paired models without a numbered card."""
     renamed = set()
     for row in research_data.fc2_slots:
         model = row["model"]
@@ -248,7 +248,7 @@ def special_ids(db, rows):
 
 
 def import_portraits(db):
-    """Test compatibility. Apply unnumbered evidence only to untouched definitions."""
+    """Apply unnumbered evidence only to untouched definitions."""
     keys = candidates(db)
     pristine = {r[0] for r in db.execute("""
         SELECT id FROM (SELECT * FROM character_parameters INTERSECT SELECT * FROM seed.character_parameters)
@@ -282,7 +282,7 @@ def image_targets(targets, active, screens):
 def unnumbered_owners(db, active, confirmed):
     """Allow a screenshot to displace a known poster or superseded Wiki entry.
 
-    Only the test-compatible book slot changes. Keep the original model's data.
+    Only the provisional book slot changes. Keep the original model's data.
     """
     panels = research_data.panels
     owners = set()

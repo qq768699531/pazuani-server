@@ -1,4 +1,4 @@
-"""Replay reviewed group portraits after restore_posters. Inferences are test-compatible."""
+"""Replay reviewed group portraits after restore_posters. Inferences are provisional."""
 import argparse
 from contextlib import closing
 from pathlib import Path

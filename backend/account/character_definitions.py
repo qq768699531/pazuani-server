@@ -149,9 +149,7 @@ def parse(rows, parameters, skills, effects, stars, collections, indexes=None):
         param = _parameters(param)
         character_growth.validate(param)
         param["em_spat"] = puzzle_rules.display_special(param["em_spat"], param["em_attribute"])
-        # 测试兼容：v8 的统一占位值按星级换算，五名五星武将恰好用满初始 100 点。
-        if param["cost"] == 100:
-            param["cost"] = 4 * star["star_level"]
+        # v63000 CharacterParamResponse.cost (0x2c) 与 rarity_id 独立，按定义原值返回。
         if not _integer(param["cost"]):
             raise ValueError("invalid character team cost")
         if (param["em_id"] != row["id"] or param["model_id"] != row["model_id"]

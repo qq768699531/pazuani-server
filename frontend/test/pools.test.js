@@ -3,6 +3,33 @@ import { flushPromises, mount } from "@vue/test-utils";
 import { createAdmin } from "../src/context.js";
 import PoolEditor from "../src/players/PoolEditor.vue";
 
+it("saves the Boss price and raw stock independently of the weighted roster", async () => {
+  const admin = createAdmin();
+  const values = {title: "首领", enabled: false, price: null, stock: null, description: "首领召唤"};
+  admin.request = async path => {
+    if (path === "/admin/api/gacha-kinds") return {server_time: 100, kinds: [{kind: "boss", title: "首领"}]};
+    if (path.includes("gacha-config")) return {values, server_time: 100, revision: "a"};
+    return {entries: [], characters: [], revision: 1};
+  };
+  admin.post = vi.fn(async (_, body) => ({values: {...values, ...body.changes}, server_time: 100, revision: "b"}));
+  const wrapper = mount(PoolEditor, {global: {provide: {admin}}});
+  try {
+    await flushPromises();
+    expect(wrapper.text()).toContain("权重");
+    const fields = wrapper.findAll('fieldset input[type="number"]');
+    expect(fields).toHaveLength(2);
+    await fields[0].setValue("0");
+    await fields[1].setValue("31");
+    await admin.queue.tick();
+    await flushPromises();
+    expect(admin.post).toHaveBeenCalledWith("/admin/api/gacha-config", {
+      kind: "boss", changes: {price: 0, stock: 31}, expected: "a",
+    });
+  } finally {
+    wrapper.unmount();
+  }
+});
+
 it("confirms a shared panel switch and leaves navigation free after a rejected save", async () => {
   vi.useFakeTimers();
   const confirm = vi.fn().mockReturnValueOnce(false).mockReturnValue(true);
@@ -98,7 +125,7 @@ it("uses one settings fieldset and disables it while loading roster", async () =
   const wrapper = mount(PoolEditor, {global: {provide: {admin: withKinds(admin)}}});
   await flushPromises();
   expect(wrapper.text()).not.toContain("重新读取");
-  expect(wrapper.text()).not.toContain("客户端类型与测试兼容说明");
+  expect(wrapper.text()).not.toContain("客户端类型与规则说明");
   expect(wrapper.findAll("fieldset")).toHaveLength(1);
   expect(wrapper.get("fieldset").element.disabled).toBe(true);
   finish({entries: [], revision: 0, characters: []});

@@ -7,7 +7,7 @@ from .resources import _model_images
 
 
 def publish(server, catalog):
-    """测试兼容。缺图武将保留定义，补齐同模型的立绘和头像后即可公开。"""
+    """缺图武将保留定义，补齐同模型的立绘和头像后即可公开。"""
     complete = getattr(server.resource_catalog, "complete_models", None)
     projected = {}
     for key, row in catalog.items():

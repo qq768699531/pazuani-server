@@ -22,7 +22,7 @@ const basis = computed(() => {
   <article class="border-top py-2" aria-label="立绘比对">
     <strong>{{ basis }}推定 · {{ match.name }}{{ match.provisional ? "（描述暂名）" : "" }}</strong>
     <span v-if="match.attribute"> · 推定属性 {{ match.attribute }}</span>
-    <div class="text-warning-emphasis">仅用于测试兼容。图鉴号须另据原始资料核对。</div>
+    <div class="text-warning-emphasis">仅作立绘比对参考。图鉴号须另据原始资料核对。</div>
     <div v-if="name && name !== match.name" class="text-warning-emphasis">当前名称与立绘推定名称不同。</div>
     <div v-if="match.note">{{ match.note }}</div>
     <a v-if="match.url" :href="match.url" target="_blank" rel="noopener noreferrer">来源网页 ↗</a>

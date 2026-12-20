@@ -1,4 +1,4 @@
-"""Test compatibility for Mobage Bank callbacks. No external funds or payments."""
+"""Mobage Bank callbacks. No external funds or payments."""
 import json
 import re
 

@@ -17,7 +17,7 @@ class RaidError(LookupError):
 
 
 def _new(tx, user, catalog, level, now):
-    # 测试兼容。讨伐从公开武将中选敌，协战和重试沿用生成时的武将参数。
+    # 讨伐从公开武将中选敌，协战和重试沿用生成时的武将参数。
     char = battles.enemy(tx, user, "raid", level, catalog)
     param = catalog[char]["param"]
     number = tx.public_id(user)

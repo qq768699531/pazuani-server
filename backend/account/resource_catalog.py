@@ -162,7 +162,7 @@ class ResourceCatalog:
         self.complete_models = frozenset(models)
 
     def _supply_avatars(self, portraits, avatar_urls, disabled, recorded):
-        """Test compatibility for reviewed portrait-only resources."""
+        """reviewed portrait-only resources."""
 
         directory = self.source_root / AVATARS
         metadata = None

@@ -117,7 +117,10 @@ class GachaTests(unittest.TestCase):
         for kind in ("boss", "box"):
             database.gacha.create_pool(self.db, kind, kind)
             revision = database.gacha.pools_for(self.db, kind)["revision"]
-            with self.assertRaises(ValueError):
+            if kind == "box":
+                with self.assertRaises(ValueError):
+                    database.gacha.save_pools(self.db, kind, [dict(id=1, weight=2)], revision, {1})
+            else:
                 database.gacha.save_pools(self.db, kind, [dict(id=1, weight=2)], revision, {1})
 
     def test_friend_pool_revision_validation_and_retry(self):
@@ -255,8 +258,7 @@ class GachaTests(unittest.TestCase):
         self.assertNotEqual(first, second)
         self.assertEqual([call.args[2] for call in recorded.call_args_list], [None, None])
 
-    def test_signed_handler_retries_without_opening_a_listener(self):
-        from .test_character_definitions import definition, parse_rows
+    def test_disabled_friend_draw_does_not_grant(self):
         directory = tempfile.TemporaryDirectory()
         self.addCleanup(directory.cleanup)
         path = fixtures.two_databases(directory.name)
@@ -287,19 +289,9 @@ class GachaTests(unittest.TestCase):
             account_handler.AccountHandler.signed_protocol_post(handler)
 
         request(payload)
-        handler.respond.assert_called_with(409, {"error": "gacha unavailable"})
+        handler.original_response.assert_called_with(service.response(
+            config, {}, response_id=400, description="Feature disabled"))
         self.assertEqual(inventory.count(path, "a"), {"num": 1})
-        handler.server.character_catalog = parse_rows([definition(7, 42), definition(9, 77, 9)])
-        with self.assertNoLogs(level="WARNING"):
-            request(payload)
-            first = handler.original_response.call_args.args[0]
-            request(payload)
-            self.assertEqual(handler.original_response.call_args.args[0], first)
-        self.assertEqual(inventory.count(path, "a"), {"num": 2})
-        request({**payload, "num": 10})
-        handler.respond.assert_called_with(409, {"error": "request id conflict"})
-        request({**payload, "local_request_id": None})
-        handler.respond.assert_called_with(400, {"error": "invalid request"})
 
     def test_bad_arguments_missing_save_and_missing_starter_fail(self):
         for count in (0, 2, -1, 11, True, 1.0, "1", None, 2 ** 31):

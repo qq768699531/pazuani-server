@@ -19,16 +19,16 @@ from signed_result import RESPONDED, draw_material_error
 from simulated_catalog import EXTRA, FRIENDS, INACTIVE, INVENTORY, PATHS, VIEWS
 
 
-def _unavailable(handler, action, reason=None):
+def _unavailable(handler, action, reason=None, description="Unavailable"):
     # NETWORK_RESPONSE_ID from v63000. Avoid granting unverified rewards.
     codes = {"bigboss": 2010, "awake_event": 2011, "survival": 2012, "exchange_anitama": 2013,
              "tough_enemy": 2500, "sugoroku": 2501, "quest": 2502, "use_item": 2002}
     name = action.removeprefix("request_").removeprefix("use_bp_")
     code = reason or next((value for key, value in codes.items() if name.startswith(key)), 400)
     handler.error_reason = f"business_{action}_{code}"
-    logging.info("Signed business error action=%s response_id=%d", action, code)
+    logging.info("Signed business error action=%s response_id=%d reason=%s", action, code, description)
     handler.original_response(service.response(handler.server.original_config, {},
-                                              response_id=code, description="Unavailable"))
+                                              response_id=code, description=description))
     return RESPONDED
 
 
@@ -51,6 +51,10 @@ def dispatch(handler, payload):
     try:
         enabled = getattr(server, "character_inventory_enabled", False) and getattr(
             server, "character_placeholder_defaults", False)
+        if action in {"boss_get_gacha_param", "boss_gacha", "create_bill_boss_gacha", "apply_bill_boss_gacha"}:
+            enabled = getattr(server, "character_inventory_enabled", False)
+            if not enabled:
+                raise gacha.BossUnavailable("Boss inventory unavailable")
         if action.startswith("bigboss_"):
             return raids.handle(db, user, action, payload, catalog)
         if action in event_battles.ACTIONS:
@@ -94,7 +98,9 @@ def dispatch(handler, payload):
                 raise ValueError("invalid draw key")
             units = gacha.draw(db, user, 1, request_id, catalog=catalog, random_pool=True,
                                mode=action.removesuffix("_gacha"), target=target, group=group)
-            return gacha.response(action.removesuffix("_gacha"), units)
+            return gacha.response(action.removesuffix("_gacha"), units, target=target)
+    except gacha.BossUnavailable as error:
+        return _unavailable(handler, action, description=str(error))
     except gacha.MissingTicket as error:
         return draw_material_error(handler, error.kind)
     except raids.RaidError as error:
