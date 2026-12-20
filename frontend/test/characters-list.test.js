@@ -184,7 +184,7 @@ function pagedResponse(path, all) {
   })};
 }
 
-it("jumps to a valid page by submit or button together with the active search and reports the new page", async () => {
+it("jumps to a valid page by submit or button with active filters and no success message", async () => {
   const requests = [];
   const all = characterFixture();
   vi.stubGlobal("fetch", vi.fn(async path => {
@@ -207,7 +207,7 @@ it("jumps to a valid page by submit or button together with the active search an
   expect(wrapper.findAll(".character-card")).toHaveLength(1);
   expect(wrapper.find(".character-card").text()).toContain("武将 19");
   expect(wrapper.text()).toContain("第 2 / 2 页");
-  expect(wrapper.find("#character-page-feedback").text()).toBe("已跳转到第 2 页");
+  expect(wrapper.find("#character-page-feedback").text()).toBe("");
   expect(input.element.value).toBe("");
 
   await input.setValue("1");
@@ -217,7 +217,8 @@ it("jumps to a valid page by submit or button together with the active search an
   expect(wrapper.findAll(".character-card")).toHaveLength(10);
   expect(wrapper.find(".character-card").text()).toContain("武将 1");
   expect(wrapper.text()).toContain("第 1 / 2 页");
-  expect(wrapper.find("#character-page-feedback").text()).toBe("已跳转到第 1 页");
+  expect(wrapper.find("#character-page-feedback").text()).toBe("");
+  expect(input.element.value).toBe("");
   wrapper.unmount();
 });
 

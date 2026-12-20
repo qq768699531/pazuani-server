@@ -1,5 +1,5 @@
 <script setup>
-import { inject, nextTick, ref, watch } from "vue";
+import { inject, ref, watch } from "vue";
 const props = defineProps({prefix: String, label: String, page: Number, pages: Number, busy: Boolean, load: Function});
 const admin = inject("admin");
 const pageInput = ref(""), jumpMessage = ref(""), jumpError = ref(false), jumpTone = ref("secondary");
@@ -43,7 +43,7 @@ function jumpToPage() {
     return;
   }
   clearJumpMessage();
-  return admin.navigate(async () => {
+  return admin.navigate(() => {
     if (props.busy) return;
     if (target > props.pages) {
       setJumpMessage(`页码超出范围，请输入 1–${props.pages} 之间的页码`);
@@ -53,12 +53,7 @@ function jumpToPage() {
       setJumpMessage(`当前已在第 ${target} 页`, "body-secondary");
       return;
     }
-    await props.load(target);
-    await nextTick();
-    if (props.page === target) {
-      pageInput.value = "";
-      setJumpMessage(`已跳转到第 ${target} 页`, "success");
-    }
+    return props.load(target);
   });
 }
 </script>
@@ -79,6 +74,6 @@ function jumpToPage() {
       <button class="btn btn-sm btn-outline-primary" type="submit" :disabled="busy" @click.prevent="jumpToPage">跳转</button>
     </form>
   </div>
-  <p :id="prefix + '-page-feedback'" class="small mt-1 mb-0" :class="`text-${jumpTone}`"
+  <p v-show="jumpMessage" :id="prefix + '-page-feedback'" class="small mt-1 mb-0" :class="`text-${jumpTone}`"
     :role="jumpError ? 'alert' : 'status'" aria-live="polite">{{ jumpMessage }}</p>
 </template>
