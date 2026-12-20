@@ -15,14 +15,20 @@ def _name(tx, user):
 
 
 def my_friends(db, user):
-    with database.friends.transaction(db) as tx:
-        ids = [(key, tx.public_id(key)) for key in tx.friends(user)]
-        name = _name(tx, user)
+    records = database.friends.my_friend_data(db, user)
+    if not records:
+        raise LookupError("missing player home settings")
+    name = records[0][0]
+    numeric_rules.validate_display_name(name)
     rows = []
-    for key, number in ids:
-        flags = preferences.get(db, key)
-        if flags:
-            rows.append({"id": number, **{k: flags[k] for k in preferences.REMOTE_FIELDS}})
+    for _, other, number, *values in records:
+        if other is None:  # The outer join preserves the caller with no friends.
+            continue
+        if type(number) is not int or not 0 < number < 2**31:
+            raise LookupError("missing or invalid public friend ID")
+        if any(type(value) is not int or not -(2**31) <= value < 2**31 for value in values):
+            raise ValueError("invalid friend preferences")
+        rows.append({"id": number, **dict(zip(preferences.REMOTE_FIELDS, values, strict=True))})
     return {"userName": name, "friendList": rows}
 
 

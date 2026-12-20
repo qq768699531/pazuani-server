@@ -3,8 +3,14 @@
 from contextlib import contextmanager
 import secrets
 
-from .core import _sql, _write_transaction
+from .core import _sql, _write_transaction, connect
 from .inventory import InventoryTransaction
+
+
+def my_friend_data(db, user):
+    """Read both sides of accepted friendships and their settings in one snapshot."""
+    with connect(db) as connection:
+        return connection.execute(_sql("my_friend_data"), (user,)).fetchall()
 
 
 class Friends(InventoryTransaction):
@@ -65,6 +71,9 @@ class Friends(InventoryTransaction):
             if not self.cancel(other, user):
                 return False
             self.cancel(user, other)
+            # Allocate both public IDs in the same transaction as acceptance.
+            for member in pair:
+                self.public_id(member)
             self._connection.execute(_sql("friend_accept"), (*pair, now))
         else:
             raise ValueError("unknown friendship operation")

@@ -288,7 +288,12 @@ def dispatch(self, payload):
                 self.respond(409, {"error": "save unavailable"})
                 return RESPONDED
         elif self.path == service.MY_FRIENDS_PATH:
-            data = friends.my_friends(self.server.db, payload["user_id"])
+            try:
+                data = friends.my_friends(self.server.db, payload["user_id"])
+            except (LookupError, ValueError):
+                self.error_reason = "persisted_friend_data_unavailable"
+                self.respond(409, {"error": "friend data unavailable"})
+                return RESPONDED
         elif self.path == service.EQUIP_DATA_PATH:
             data = _equipment(self, payload["user_id"], character_id)
             if data is RESPONDED:

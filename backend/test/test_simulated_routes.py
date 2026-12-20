@@ -14,6 +14,7 @@ import account_handler
 import character_definitions
 import character_inventory
 import database.activities
+import database.friends
 import database.player
 import database.restaurant
 import gacha
@@ -104,6 +105,50 @@ class PublishedRoutesTests(SignedRequestCase):
                 self.assertEqual(self.last_header["description"], "Feature disabled")
         self.assertEqual(self.post("request_stock"), before)
         self.post("request_dukan")
+
+    def test_my_friend_data_reads_only_accepted_friends_and_their_settings(self):
+        action = "request_my_friend_data"
+        with database.friends.transaction(self.db) as tx:
+            _, settings, descriptions, buttons = tx.home_settings("2")
+            tx.update_home_settings("2", "名前", settings, descriptions, buttons)
+            tx.change("guest", "2", "request_friend", 1)
+            tx.change("1", "2", "request_friend", 2)
+        empty = {"userName": "名前", "friendList": []}
+        self.assertEqual(self.post(action, "2"), empty)
+        with database.core.connect(self.db) as db:
+            self.assertEqual(db.execute("SELECT COUNT(*) FROM friend_ids").fetchone()[0], 0)
+        with database.friends.transaction(self.db) as tx:
+            self.assertTrue(tx.change("2", "guest", "approval_friend", 3))
+        with database.core.connect(self.db) as db:
+            ids = dict(db.execute("SELECT user_id, public_id FROM friend_ids"))
+        self.assertEqual(set(ids), {"2", "guest"})
+        defaults = dict.fromkeys(preferences.REMOTE_FIELDS, 0)
+        self.assertEqual(self.post(action, "guest")["friendList"], [{"id": 2, **defaults}])
+        flags = dict(defaults, rem_gacha=1, rem_help=1, rem_evo=1)
+        preferences.set_remote(self.db, "guest", flags)
+        for _ in range(2):
+            self.assertEqual(self.post(action, "2"), {
+                "userName": "名前", "friendList": [{"id": ids["guest"], **flags}]})
+        self.assertEqual(self.post(action, "1")["friendList"], [])
+        with database.friends.transaction(self.db) as tx:
+            self.assertEqual(tx.incoming("2"), ["1"])
+            tx.change("guest", "2", "delete_friend", 4)
+        self.assertEqual(self.post(action, "2"), empty)
+
+    def test_my_friend_data_rejects_missing_state_without_creating_it(self):
+        action = "request_my_friend_data"
+        self.post(action, user="", http=400)
+        self.post(action, user="missing", http=409)
+        with database.core.connect(self.db) as db:
+            db.execute("INSERT INTO friendships(first_id, second_id, since) VALUES ('1', '2', 1)")
+            db.execute("UPDATE player_home_settings SET display_name=NULL WHERE user_id='guest'")
+            db.commit()
+        self.post(action, user="1", http=409)
+        self.post(action, user="guest", http=409)
+        with database.core.connect(self.db) as db:
+            self.assertEqual(db.execute("SELECT COUNT(*) FROM friend_ids").fetchone()[0], 0)
+            self.assertIsNone(db.execute(
+                "SELECT display_name FROM player_home_settings WHERE user_id='guest'").fetchone()[0])
 
     def test_new_tutorial_reads_pending_save_without_granting_or_completing(self):
         def read():

@@ -155,7 +155,7 @@
 | POST | `request_mission_update_battle_param.php` | 原有路由 | — | `max_chain_num, sp_attack_num, enemy_dead_num, delete_block_fire_num, delete_block_ice_num, delete_block_storm_num, delete_block_holy_num, delete_block_magic_num, delete_block_life_num, defeat_enemy_array` |
 | POST | `request_mission_userdata_update.php` | 玩法扩展 | — | `em_difficulty, em_special_mission_id, em_new_sheet, em_mission_line_status_0, em_mission_line_status_1, em_mission_line_status_2, em_mission_line_status_3, em_mission_line_status_4, em_mission_line_status_5, em_mission_line_status_6, em_mission_line_status_7, em_mission_line, em_reward_line1, em_reward_line3, em_reward_line5, em_reward_complete, em_mission_complete, em_mission_complete_num` |
 | POST | `request_moba_req.php` | 玩法模拟 | `MobatomoReqResponse` | `mobafriend` |
-| POST | `request_my_friend_data.php` | 原有路由 | `MyFriendDataResponse` | — |
+| POST | `request_my_friend_data.php` | 已开放好友数据查询 | `MyFriendDataResponse` | `session_id`、`user_id`、`device_id` |
 | POST | `request_mypage.php` | 原有路由 | `MyPageResponse` | — |
 | POST | `request_mypage_area.php` | 训练模拟 | `MyPageAreaResponse` | `stage_id, cam_mode` |
 | POST | `request_mypage_battle_start.php` | 训练模拟 | `MyPageBattleResponse` | `area_id, cam_mode` |

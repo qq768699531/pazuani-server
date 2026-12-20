@@ -657,6 +657,22 @@ INSERT INTO friend_ids(user_id, public_id) VALUES (?, ?) ON CONFLICT(public_id) 
 SELECT second_id, since FROM friendships WHERE first_id = ?1
 UNION ALL SELECT first_id, since FROM friendships WHERE second_id = ?1 ORDER BY 2, 1
 
+-- name: my_friend_data
+SELECT h.display_name, f.other_id, i.public_id,
+       COALESCE(p.rem_gacha, 0), COALESCE(p.rem_gacha_10, 0), COALESCE(p.rem_gacha_boss, 0),
+       COALESCE(p.rem_battle, 0), COALESCE(p.rem_friend, 0), COALESCE(p.rem_help, 0), COALESCE(p.rem_evo, 0)
+FROM player_home_settings h
+LEFT JOIN (
+    SELECT second_id AS other_id, since FROM friendships WHERE first_id = ?1
+    UNION ALL
+    SELECT first_id AS other_id, since FROM friendships WHERE second_id = ?1
+) f ON 1 = 1
+LEFT JOIN player_saves s ON s.user_id = f.other_id
+LEFT JOIN friend_ids i ON i.user_id = s.user_id
+LEFT JOIN player_preferences p ON p.user_id = s.user_id
+WHERE h.user_id = ?1
+ORDER BY f.since, f.other_id
+
 -- name: friend_incoming
 SELECT sender_id FROM pending_friend_requests WHERE recipient_id = ? ORDER BY sender_id
 
