@@ -495,6 +495,29 @@ CREATE TABLE IF NOT EXISTS player_home_settings (
     reduced_flag BIGINT NOT NULL
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_bin
 
+-- name: initialize_chara_boost_revision
+CREATE TABLE IF NOT EXISTS chara_boost_revision (
+    id INTEGER PRIMARY KEY CHECK(id = 1),
+    revision BIGINT NOT NULL CHECK(revision >= 0)
+) ENGINE=InnoDB
+
+-- name: initialize_chara_boost
+CREATE TABLE IF NOT EXISTS chara_boost (
+    chara_id INTEGER NOT NULL CHECK(chara_id > 0),
+    start_date INTEGER NOT NULL,
+    end_date INTEGER NOT NULL,
+    atk_rate DOUBLE NOT NULL CHECK(atk_rate > 1),
+    normal_stage INTEGER NOT NULL CHECK(normal_stage IN (0, 1)),
+    bigboss_stage INTEGER NOT NULL CHECK(bigboss_stage IN (0, 1)),
+    survival_stage INTEGER NOT NULL CHECK(survival_stage IN (0, 1)),
+    tough_enemy_stage INTEGER NOT NULL CHECK(tough_enemy_stage IN (0, 1)),
+    PRIMARY KEY(chara_id, start_date),
+    CHECK(start_date < end_date)
+) ENGINE=InnoDB
+
+-- name: seed_chara_boost_revision
+INSERT IGNORE INTO chara_boost_revision(id, revision) VALUES (1, 0)
+
 -- name: initialize_account_deletions
 CREATE TABLE IF NOT EXISTS account_deletions (
     user_id VARCHAR(256) PRIMARY KEY, deadline BIGINT NOT NULL, INDEX (deadline)

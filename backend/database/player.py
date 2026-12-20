@@ -1,7 +1,9 @@
 from .core import TUTORIAL_CLEAR, _require_save, _sql, connect
 from .inventory import inventory_transaction
+from . import chara_boost
 
 def initialize_saves(db):
+    chara_boost.initialize(db)
     with connect(db) as connection:
         connection.execute(_sql("initialize_tutorial_mission_enemies"))
         connection.execute(_sql("initialize_admin_mail_drafts"))

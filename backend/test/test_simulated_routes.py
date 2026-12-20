@@ -14,6 +14,7 @@ import account_handler
 import character_definitions
 import character_inventory
 import database.activities
+import database.chara_boost
 import database.friends
 import database.player
 import database.restaurant
@@ -143,6 +144,34 @@ class PublishedRoutesTests(SignedRequestCase):
         for user in ("1", "2", "guest"):
             self.post(action, user=user, http=409)
             self.assertEqual(character_inventory.count(self.db, user), {"num": 1})
+
+    def test_boost_schedule_is_global_and_uses_half_open_intervals(self):
+        action = "request_chara_boost_data"
+        self.post(action, user="missing", http=409)
+        self.post(action, user="", http=400)
+        self.assertEqual(self.post(action), {"boost_list": []})
+        before = self.post("request_stock")
+        first = dict(chara_id=89, start_date=100, end_date=200, atk_rate=1.25,
+                     normal_stage=True, bigboss_stage=False, survival_stage=False, tough_enemy_stage=True)
+        second = dict(first, start_date=200, end_date=300, atk_rate=2, normal_stage=False,
+                      bigboss_stage=True, survival_stage=True)
+        other = dict(first, chara_id=73)
+        _, expected = database.chara_boost.read(self.db)
+        database.chara_boost.save(self.db, [second, first, other], expected)
+        database.chara_boost.initialize(self.db)
+        for now, rows in ((99, []), (100, [other, first]), (199, [other, first]),
+                          (200, [second]), (300, [])):
+            with self.subTest(now=now), mock.patch("server_clock.unix_seconds", return_value=now):
+                expected_rows = [dict(row, awake_stage=False, sugoroku_dice=False, sugoroku_dice_weak=0,
+                                      quest_move=False, quest_encount=False, quest_boss_kill=False,
+                                      quest_poison_damage=False, quest_magma_damage=False, medal=False)
+                                 for row in rows]
+                for user in ("1", "2", "guest"):
+                    self.assertEqual(self.post(action, user=user), {"boost_list": expected_rows})
+        self.assertEqual(self.post("request_stock"), before)
+        self.catalog[89]["resource_only"] = True
+        with mock.patch("server_clock.unix_seconds", return_value=101):
+            self.post(action, http=503)
 
     def test_my_friend_data_reads_only_accepted_friends_and_their_settings(self):
         action = "request_my_friend_data"
@@ -537,7 +566,7 @@ class SimulationTests(SignedRequestCase):
         self.assertFalse(self.post("request_gift_param_list")["allGiftList"])
         self.assertEqual(wallet.balance(self.db, "1")["money"], before+750)
 
-    def test_progress_unlocks_boost_and_campaign(self):
+    def test_progress_unlocks_campaign_without_creating_boosts(self):
         database.player.mark_tutorial_complete(self.db, "1")
         self.assertFalse(self.post("request_chara_boost_data")["boost_list"])
         with mock.patch("training.random.random", return_value=1):
@@ -545,7 +574,7 @@ class SimulationTests(SignedRequestCase):
                 self.post("request_battleSeq", area_id=1)
                 self.post("request_battle_clr", btlclr_json='{"area_id":1}')
         with mock.patch("server_clock.unix_seconds", return_value=604799):
-            self.assertEqual(self.post("request_chara_boost_data")["boost_list"][0]["chara_id"], 41)
+            self.assertEqual(self.post("request_chara_boost_data"), {"boost_list": []})
             self.assertEqual(self.post("request_syn_cam")["rate"], 1.5)
         with mock.patch("server_clock.unix_seconds", return_value=604800):
             self.assertEqual(self.post("request_syn_cam")["rate"], 1.0)

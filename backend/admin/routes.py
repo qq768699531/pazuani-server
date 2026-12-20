@@ -16,6 +16,8 @@ from database import admin_items as items
 from database import admin_player as player_database
 from database import admin_inventory as inventory_database
 from database import admin_tutorial as tutorial_database
+import character_boost
+import database.chara_boost
 import database.gacha
 import gacha
 import service
@@ -273,6 +275,13 @@ class AdminHandler:
                     raise ValueError("invalid query")
                 self.respond(200, player_database.player_state(self.server.db, query["id"][0]))
                 return
+            if parsed.path == "/admin/api/chara-boost":
+                if parsed.query:
+                    raise ValueError("query not allowed")
+                with self.server.admin_lock:
+                    result = character_boost.admin_data(self.server)
+                self.respond(200, result)
+                return
             if parsed.path in ("/admin/api/gacha-pools", "/admin/api/gacha-config", "/admin/api/gacha-kinds"):
                 return _serve_gacha(self, parsed)
             if parsed.path in {"/admin/api/player-instances", "/admin/api/player-formation",
@@ -380,12 +389,12 @@ class AdminHandler:
                                  "/admin/api/items", "/admin/api/stories",
                                  *_ABILITY_ROUTES, "/admin/api/player-section",
                                  "/admin/api/mail-edit", "/admin/api/gacha-config", "/admin/api/gacha-pools",
-                                 "/admin/api/gacha-kinds", "/admin/api/player-instance",
+                                 "/admin/api/gacha-kinds", "/admin/api/chara-boost", "/admin/api/player-instance",
                                  "/admin/api/player-formation", "/admin/api/player-tutorial",
                                  "/admin/api/character-statistics", "/admin/api/character-initial-values",
                                  "/admin/api/skill-type"}:
                 raise LookupError("administration route not found")
-            limit = 2**21 if self.path in ("/admin/api/gacha-pools", "/admin/api/stories") else _MAX_BODY
+            limit = 2**21 if self.path in ("/admin/api/gacha-pools", "/admin/api/stories", "/admin/api/chara-boost") else _MAX_BODY
             lengths, types = self.headers.get_all("Content-Length", []), self.headers.get_all("Content-Type", [])
             if (self.headers.get_all("Transfer-Encoding") or len(lengths) != 1
                     or not re.fullmatch(r"[0-9]{1,7}", lengths[0])
@@ -446,6 +455,13 @@ class AdminHandler:
             elif self.path == "/admin/api/mail-edit" and set(payload) == {"user_id", "uid", "changes", "expected"}:
                 result = player_database.update_mail(self.server.db, payload["user_id"],
                     payload["uid"], payload["changes"], payload["expected"])
+            elif self.path == "/admin/api/chara-boost" and set(payload) == {"rows", "expected"}:
+                try:
+                    with self.server.admin_lock:
+                        result = character_boost.admin_data(self.server, payload)
+                except database.chara_boost.RevisionConflict:
+                    self.respond(409, {"error": "武将加成配置已变更，请重新加载后再保存"})
+                    return
             elif self.path == "/admin/api/gacha-kinds":
                 with self.server.admin_lock:
                     if set(payload) == {"delete"}:

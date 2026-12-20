@@ -880,6 +880,50 @@ CREATE TABLE IF NOT EXISTS player_home_settings (
     bgno INTEGER NOT NULL, fpno INTEGER NOT NULL, reduced_flag INTEGER NOT NULL
 )
 
+-- name: initialize_chara_boost_revision
+CREATE TABLE IF NOT EXISTS chara_boost_revision (
+    id INTEGER PRIMARY KEY CHECK(id = 1),
+    revision BIGINT NOT NULL CHECK(revision >= 0)
+)
+
+-- name: initialize_chara_boost
+CREATE TABLE IF NOT EXISTS chara_boost (
+    chara_id INTEGER NOT NULL CHECK(chara_id > 0),
+    start_date INTEGER NOT NULL,
+    end_date INTEGER NOT NULL,
+    atk_rate DOUBLE NOT NULL CHECK(atk_rate > 1),
+    normal_stage INTEGER NOT NULL CHECK(normal_stage IN (0, 1)),
+    bigboss_stage INTEGER NOT NULL CHECK(bigboss_stage IN (0, 1)),
+    survival_stage INTEGER NOT NULL CHECK(survival_stage IN (0, 1)),
+    tough_enemy_stage INTEGER NOT NULL CHECK(tough_enemy_stage IN (0, 1)),
+    PRIMARY KEY(chara_id, start_date),
+    CHECK(start_date < end_date)
+)
+
+-- name: seed_chara_boost_revision
+INSERT OR IGNORE INTO chara_boost_revision(id, revision) VALUES (1, 0)
+
+-- name: chara_boost_revision
+SELECT revision FROM chara_boost_revision WHERE id = 1
+
+-- name: chara_boost_all
+SELECT chara_id, start_date, end_date, atk_rate, normal_stage, bigboss_stage, survival_stage, tough_enemy_stage
+FROM chara_boost ORDER BY chara_id, start_date
+
+-- name: chara_boost_active
+SELECT chara_id, start_date, end_date, atk_rate, normal_stage, bigboss_stage, survival_stage, tough_enemy_stage
+FROM chara_boost WHERE start_date <= ? AND end_date > ? ORDER BY chara_id, start_date
+
+-- name: chara_boost_clear
+DELETE FROM chara_boost
+
+-- name: chara_boost_insert
+INSERT INTO chara_boost(chara_id, start_date, end_date, atk_rate, normal_stage, bigboss_stage, survival_stage, tough_enemy_stage)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+
+-- name: chara_boost_advance
+UPDATE chara_boost_revision SET revision = revision + 1 WHERE id = 1
+
 -- name: initialize_account_deletions
 CREATE TABLE IF NOT EXISTS account_deletions (
     user_id TEXT PRIMARY KEY NOT NULL, deadline INTEGER NOT NULL

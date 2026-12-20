@@ -101,7 +101,7 @@
 | POST | `request_boss_get_persuasion.php` | 玩法扩展 | `BossGetPersuasionResponse` | `itemNo, charId, charLv` |
 | POST | `request_box_gacha_reset.php` | 玩法扩展 | `INetBoxGachaReset.ResponseParam` | `vc` |
 | POST | `request_campaign_gacha.php` | 抽卡模拟 | `GachaGetResponse` | `gacha_id` |
-| POST | `request_chara_boost_data.php` | 原有路由 | `CharaBoostResponse` | — |
+| POST | `request_chara_boost_data.php` | 已开放全服武将加成 | `CharaBoostResponse` | `session_id`、`user_id`、`device_id` |
 | POST | `request_chara_costume_list.php` | 库存模拟 | `MyPageCharaCostumeListResponse` | `em_id, serial_no, awake` |
 | POST | `request_chara_description.php` | 原有路由 | `MyPageCharaDescriptionResponse` | `em_id` |
 | POST | `request_chara_name_model_id_list.php` | 原有路由 | `MyPageCharaNameModelIdListResponse` | `chara_id_list` |

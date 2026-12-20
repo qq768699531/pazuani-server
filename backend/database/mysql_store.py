@@ -111,13 +111,17 @@ class Pool:
         with self.lease() as db:
             yield Session(db)
 
-    def ensure_account_deletions(self):
+    def ensure_runtime_tables(self):
         with self.lease() as db, db.cursor() as cur:
             self._check_instance(cur)
             cur.execute("SELECT table_name,engine FROM information_schema.tables WHERE table_schema=DATABASE()")
             tables = dict(cur.fetchall())
-            if set(tables) == TABLES - {"account_deletions"} and set(tables.values()) == {"InnoDB"}:
-                cur.execute(MYSQL["initialize_account_deletions"])
+            missing = TABLES - set(tables)
+            provisionable = {"account_deletions", "chara_boost", "chara_boost_revision"}
+            if (missing and missing <= provisionable and set(tables) <= TABLES
+                    and set(tables.values()) == {"InnoDB"}):
+                for table in sorted(missing):
+                    cur.execute(MYSQL["initialize_" + table])
                 db.commit()
 
     def verify(self, *, initialize=False, source=definitions.DEFAULT_PATH):

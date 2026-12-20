@@ -18,7 +18,7 @@ import recovery
 import restaurant
 import wallet
 import service
-import server_clock
+import character_boost
 from signed_result import RESPONDED, UNHANDLED
 
 
@@ -297,21 +297,12 @@ def dispatch(self, payload):
                 self.respond(409, {"error": "save unavailable"})
                 return RESPONDED
         elif self.path == service.CHARA_BOOST_PATH:
-            user = payload["user_id"]
-            with database.activities.transaction(self.server.db) as tx:
-                owned = sorted(set(tx.ownership(user)).intersection(self.server.character_catalog or {}))
-                clears = tx.training_state(user)[1]
-            boosts = []
-            if clears and owned:
-                end = server_clock.week_end()
-                featured = owned[(end // 604800) % len(owned)]
-                boosts.append(dict(chara_id=featured, start_date=end-604800, end_date=end,
-                                   atk_rate=1.2, normal_stage=True, bigboss_stage=True,
-                                   survival_stage=True, awake_stage=True, tough_enemy_stage=True,
-                                   sugoroku_dice=False, sugoroku_dice_weak=0, quest_move=False,
-                                   quest_encount=False, quest_boss_kill=False, quest_poison_damage=False,
-                                   quest_magma_damage=False, medal=False))
-            data = {"boost_list": boosts}
+            try:
+                data = character_boost.response(self.server.db, self.server.character_catalog)
+            except ValueError:
+                self.error_reason = "invalid_character_boost_configuration"
+                self.respond(503, {"error": "character boost configuration unavailable"})
+                return RESPONDED
         elif self.path == service.CHARA_LEVEL_PATH:
             data = character_synthesis.level_data(self.server.character_catalog, self.server.db)
         else:

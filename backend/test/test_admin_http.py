@@ -71,6 +71,46 @@ class AdminHttpTests(unittest.TestCase):
         getattr(handler, "do_" + method)()
         return handler.send_response.call_args.args[0], handler.wfile.getvalue(), handler
 
+    def test_character_boost_schedule_revision_and_validation(self):
+        path = "/admin/api/chara-boost"
+
+        def get():
+            status, data, _ = self.request("GET", path)
+            self.assertEqual(status, 200)
+            return json.loads(data)
+
+        def save(rows, revision, status=200):
+            body = json.dumps(dict(rows=rows, expected=revision)).encode()
+            code, data, _ = self.request("POST", path, body, origin="http://192.168.1.2:53184")
+            self.assertEqual(code, status, data[:200])
+            return json.loads(data)
+
+        initial = get()
+        self.assertEqual(initial["rows"], [])
+        self.assertEqual(self.request("GET", path + "?user=1")[0], 400)
+        self.assertEqual(self.request("POST", path, b"{}", origin="https://example.org")[0], 403)
+        self.assertIs(type(initial["now"]), int)
+        hero = initial["characters"][0]
+        self.assertEqual(hero["name"], self.server.character_catalog[hero["id"]]["name"])
+        first = dict(chara_id=hero["id"], start_date=100, end_date=200, atk_rate=1.5,
+                     normal_stage=True, bigboss_stage=False, survival_stage=False, tough_enemy_stage=False)
+        second = dict(first, start_date=200, end_date=300, normal_stage=False, bigboss_stage=True)
+        saved = save([second, first], initial["revision"])
+        self.assertEqual(saved["rows"], [first, second])
+        self.assertNotEqual(saved["revision"], initial["revision"])
+        save([], initial["revision"], 409)
+        for changes in (dict(chara_id=True), dict(chara_id=2147483647), dict(atk_rate=1),
+                        dict(atk_rate=1e100), dict(atk_rate="2"), dict(start_date=-1),
+                        dict(start_date=100), dict(start_date=300), dict(end_date=2**31),
+                        dict(normal_stage=1), dict(bigboss_stage=False), dict(medal=True)):
+            with self.subTest(changes=changes):
+                save([first, dict(second, **changes)], saved["revision"], 400)
+        self.assertEqual(get()["rows"], [first, second])
+        edited = save([dict(first, atk_rate=2)], saved["revision"])
+        self.assertEqual(get()["rows"], [dict(first, atk_rate=2)])
+        save([], edited["revision"])
+        self.assertEqual(get()["rows"], [])
+
     def test_story_atlas_is_read_only(self):
         path = "/admin/api/stories"
         status, body, _ = self.request("GET", path)
