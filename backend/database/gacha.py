@@ -23,10 +23,11 @@ class DrawCost(NamedTuple):
     amount: int = 1
     item: int | None = None
     order: bool = False
+    daily_free: int | None = None
 
     def summary(self):
         if not self.amount:
-            return "订单" if self.order else "免费"
+            return "订单" if self.order else "零消耗"
         return f"{self.material} ×{self.amount}" + (" / 订单" if self.order else "")
 
 
@@ -50,17 +51,22 @@ REQUEST_COSTS = {
 }
 
 
+def supports_free_singles(kind):
+    return kind in UNIT_COSTS or kind in ("rare", "sengoku") or is_step(kind)
+
+
 def draw_cost(connection, kind):
-    if kind not in UNIT_COSTS:
-        return REQUEST_COSTS["stepup" if is_step(kind) else kind]
-    row = connection.execute(_sql("draw_price"), (kind,)).fetchone()
-    return UNIT_COSTS[kind]._replace(amount=row[0]) if row else UNIT_COSTS[kind]
+    cost = UNIT_COSTS.get(kind) or REQUEST_COSTS["stepup" if is_step(kind) else kind]
+    if not supports_free_singles(kind):
+        return cost
+    row = connection.execute(_sql("daily_draw_limit"), (kind,)).fetchone()
+    return cost._replace(daily_free=row[0] if row else int(kind == "friend"))
 
 
-def set_price(connection, kind, amount):
-    if kind not in UNIT_COSTS or type(amount) is not int or not 1 <= amount <= 214748364:
-        raise ValueError("无效的抽卡消耗数量")
-    connection.execute(_sql("set_draw_price"), (kind, amount))
+def set_daily_free(connection, kind, count):
+    if not supports_free_singles(kind) or type(count) is not int or not 0 <= count < 2**31:
+        raise ValueError("无效的每日免费单抽次数")
+    connection.execute(_sql("set_daily_draw_limit"), (kind, count))
 
 
 def initialize_gacha(path):
@@ -73,7 +79,7 @@ def initialize_gacha(path):
         connection.execute(_sql("create_rosters"))
         connection.execute(_sql("create_members"))
         connection.execute(_sql("create_draw_config"))
-        connection.execute(_sql("create_draw_prices"))
+        connection.execute(_sql("create_daily_draw_limits"))
         # 新活动池各自登记一次。清空、编辑或删除后均保留版本，不覆盖后台操作。
         for kind, label in MEDAL_POOLS.items():
             if connection.execute(_sql("new_roster"), (kind,)).rowcount:
@@ -230,7 +236,7 @@ def delete_pool(path, kind):
     with _write_transaction(path) as connection:
         if not isinstance(kind, str) or not connection.execute(_sql("delete_draw_config"), (kind,)).rowcount:
             raise ValueError("卡池不存在")
-        connection.execute(_sql("clear_draw_price"), (kind,))
+        connection.execute(_sql("clear_daily_draw_limit"), (kind,))
         key = roster_kind(kind)
         if not any(roster_kind(other) == key for other in read_configs(connection)):
             revision = connection.execute(_sql("roster_revision"), (key,)).fetchone()[0]

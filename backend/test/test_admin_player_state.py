@@ -124,8 +124,8 @@ class PlayerStateTests(unittest.TestCase):
         fixtures.open_pool(self.path, "friend", [1])
         original = state.gacha_config(self.path)
         from unittest.mock import patch
-        self.assertEqual(set(original["values"]), {"title", "description", "starts_at", "ends_at", "enabled", "amount"})
-        for invalid in ({"amount": 0}, {"amount": True}, {"amount": 214748365}, {"enabled": 1}, {"max_inventory": 2}, {"starts_at": True},
+        self.assertEqual(set(original["values"]), {"title", "description", "starts_at", "ends_at", "enabled", "daily_free"})
+        for invalid in ({"amount": 0}, {"daily_free": True}, {"daily_free": -1}, {"daily_free": 2147483648}, {"enabled": 1}, {"max_inventory": 2}, {"starts_at": True},
                         {"starts_at": 100, "ends_at": 100}, {"ends_at": -1}):
             with self.assertRaises(ValueError):
                 state.update_gacha_config(self.path, invalid, original["revision"])

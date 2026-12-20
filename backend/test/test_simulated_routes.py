@@ -601,27 +601,73 @@ class SimulationTests(unittest.TestCase):
         self.post("apply_bill_boss_gacha", transaction_id=order)
         self.assertEqual(self.post("request_boss_get_gacha_param", chara_id=73)["stock"], 29)
 
-    def test_wonder_material_and_edited_cost(self):
+    def set_daily_free(self, kind, count):
         from database import admin_player
+        config = admin_player.gacha_config(self.db, kind)
+        return admin_player.update_gacha_config(self.db, {"daily_free": count}, config["revision"], kind)
+
+    def test_daily_free_limit_is_independent_of_price_and_scoped_to_user_pool_day(self):
         self.enable_tab("wonder", 89)
         self.grant_material("wonder", 99)
-        self.grant_material("silver", 100)
-        def panel():
-            return self.post("request_gacha_param2")["wonder"]
-        self.assertEqual((panel()["nowCost"], panel()["num"]), (100, 99))
-        self.assertEqual(panel()["numExec"], 0)
-        self.post("request_campaign_gacha", gacha_id=25, expected=2002)
-        config = admin_player.gacha_config(self.db, "wonder")
-        admin_player.update_gacha_config(self.db, {"amount": 90}, config["revision"], "wonder")
+        self.enable_tab("gold", 73)
+        self.set_daily_free("gold", 1)
+        self.set_daily_free("wonder", 2)
         gacha.initialize(self.db)
-        self.assertEqual((panel()["nowCost"], panel()["num"]), (90, 99))
-        self.assertEqual(panel()["numExec"], 1)
-        args = dict(gacha_id=25, local_request_id="repeat")
-        result = self.post("request_campaign_gacha", **args)
-        self.assertEqual(result, self.post("request_campaign_gacha", **args))
-        self.assertEqual(panel()["num"], 9)
+
+        def check(free, stock=99):
+            panel = self.post("request_gacha_param2")["wonder"]
+            self.assertEqual((panel["defCost"], panel["nowCost"], panel["num"]), (100, 0 if free else 100, stock))
+            self.assertEqual(panel["numExec"], int(free or stock >= 100))
+
+        with mock.patch("server_clock.unix_seconds", return_value=1800000000):
+            check(True)
+            args = dict(gacha_id=25, local_request_id="repeat")
+            result = self.post("request_campaign_gacha", **args)
+            self.assertEqual(result, self.post("request_campaign_gacha", **args))
+            check(True)
+            self.set_daily_free("wonder", 1)
+            check(False)
+            self.set_daily_free("wonder", 2)
+            self.post("request_campaign_gacha", gacha_id=25)
+            check(False)
+            self.post("request_campaign_gacha", gacha_id=25, expected=2002)
+            self.post("request_campaign_gacha", user="2", gacha_id=25)
+            self.post("request_campaign_gacha", gacha_id=16)
+            self.grant_material("wonder", 1)
+            check(False, 100)
+            self.post("request_campaign_gacha", gacha_id=25)
+            check(False, 0)
+        with mock.patch("server_clock.unix_seconds", return_value=1800086400):
+            check(True, 0)
+
+    def test_zero_limit_disables_free_friend_draw_but_box_cost_stays_zero(self):
+        self.enable_tab("friend", 41)
+        self.enable_tab("box", 89)
+        self.set_daily_free("friend", 0)
+        with self.assertRaises(ValueError):
+            self.set_daily_free("box", 1)
+        panel = self.post("request_gacha_param2")
+        self.assertEqual((panel["friend"]["nowCost"], panel["friend"]["lunch"]), (100, False))
+        self.assertEqual(panel["box"]["nowCost"], 0)
+        self.post("request_friend_gacha", gacha_id=1, num=1, use_item=0, app_time=-1, expected=2002)
+        self.post("request_campaign_gacha", gacha_id=32)
+
+    def test_free_singles_do_not_pay_for_batches_or_orders(self):
+        self.enable_tab("gold", 73)
+        self.set_daily_free("gold", 1)
+        self.grant_material("gold", 10)
+        self.post("request_campaign_gacha", gacha_id=999999)
+        self.post("request_campaign_gacha", gacha_id=16)
+        self.post("request_campaign_gacha", gacha_id=16, expected=2002)
+        self.enable_tab("rare", 41)
+        self.set_daily_free("rare", 1)
+        receipt = self.post("create_bill_gacha", gacha_id=3, num=1)["id"]
+        self.post("apply_bill_gacha", transaction_id=receipt)
+        self.assertEqual(self.post("request_gacha_param2")["rare"]["num"], 1)
+        self.post("request_friend_gacha", gacha_id=3, num=1, use_item=1, app_time=-1)
+        self.assertEqual(self.post("request_gacha_param2")["rare"]["num"], 0)
         with database.activities.transaction(self.db) as tx:
-            self.assertEqual(tx.item_count("1", tx.draw_cost("silver").item), 100)
+            self.assertEqual(tx.item_count("1", 3), 0)
 
     def test_gold_ticket_ten_draw_without_optional_daruma_types(self):
         self.enable_tab("gold", 73)

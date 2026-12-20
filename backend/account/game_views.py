@@ -58,8 +58,7 @@ def draw_panels(tx, user, catalog, configs, now, data):
     friend = "limited_friend" if available("limited_friend") else "friend"
     if available(friend):
         params = gacha.material_panel(tx, user, friend, now)
-        data["friend"].update(panel(friend, **params), limited=int(friend == "limited_friend"),
-                              lunch=params["nowCost"] == 0)
+        data["friend"].update(panel(friend, **params), limited=int(friend == "limited_friend"))
     for kind in ("gold", "silver", "black", "wonder"):
         if available(kind):
             data[kind].update(panel(kind, **gacha.material_panel(tx, user, kind, now)))
@@ -67,7 +66,7 @@ def draw_panels(tx, user, catalog, configs, now, data):
         if not available(kind):
             continue
         tab = panel(kind, defCost=count * 10, nowCost=count * 10,
-                    num=tx.item_count(user, item) if item else 0)
+                    num=gacha.ticket_draws(tx, user, kind, now) if item else 0)
         tab["maturi_txt"] = ""
         if kind in ("rare", "rare_10"):
             tab["firstTimer"] = 0
@@ -79,13 +78,13 @@ def draw_panels(tx, user, catalog, configs, now, data):
     steps = []
     for group, kind in gacha.steps(configs).items():
         if configs[kind].is_open(now):
-            tab = stepup(tx, user, catalog, configs[kind], group)
+            tab = stepup(tx, user, catalog, configs[kind], group, now)
             if tab:
                 steps.append(tab)
     data["stepup"] = steps or None
 
 
-def stepup(tx, user, catalog, config, group):
+def stepup(tx, user, catalog, config, group, now):
     kind = gacha.step_kind(group)
     pool = gacha.configured_pool(tx, catalog, kind)[0]
     if not pool:
@@ -97,7 +96,7 @@ def stepup(tx, user, catalog, config, group):
              for key in pool[:5]]
     items.extend([""] * (5 - len(items)))
     step = tx.value(user, kind) % 3 + 1
-    return dict(num=tx.item_count(user, gacha.STEPUP_TICKET), title=config.title,
+    return dict(num=gacha.ticket_draws(tx, user, kind, now), title=config.title,
                  txt=config.description, defCost=10,
                  nowCost=10, campaignTimer=0, pictureName="", start_date=config.starts_at or 1, end_date=config.ends_at or server_clock.week_end(),
                  step=step, stepMax=step == 3, nextStepMax=step == 2, select_stepup=True,
@@ -160,7 +159,7 @@ def handle(db, user, action, data, catalog, enabled):
                         and gacha.configured_pool(tx, catalog, pool)[0]):
                     params = gacha.material_panel(tx, user, pool, now)
                     view["cost"].update(friendDef=params["defCost"], friendNow=params["nowCost"],
-                                        lunch=params["nowCost"] == 0)
+                                        lunch=params["lunch"])
                     break
             view["cost"].update(spDef=10, spNow=10, tenDef=100, tenNow=100,
                                 firstSp=not tx.value(user, kind))
@@ -171,7 +170,8 @@ def handle(db, user, action, data, catalog, enabled):
             char = number(data, "chara_id")
             if char not in candidates:
                 raise LookupError("unavailable boss")
-            return dict(cost=tx.draw_cost("boss").amount, stock=tx.value(user, "friend"), web_page_view_chara_id=char)
+            panel = gacha.material_panel(tx, user, "boss", server_clock.unix_seconds())
+            return dict(cost=panel["nowCost"], stock=panel["num"], web_page_view_chara_id=char)
         if action == "evo_chara":
             routes = character_evolution.routes(catalog)
             return {"em_id_array": [{"em_id": k} for k in sorted(tx.ownership(user)) if k in routes]}

@@ -16,7 +16,6 @@ import server_clock
 from domain.gacha import RequestConflict, allocate_serials, validate_draw
 
 MAX_INVENTORY = character_inventory.MAX_INT
-STEPUP_TICKET = database.gacha.REQUEST_COSTS["stepup"].item
 
 
 # v63000 EGachaId 与 GACHA_TYPE 分属不同线路。批量数量及消耗为测试兼容规则。
@@ -311,9 +310,21 @@ def _replay_draw(previous, count, mode, target, catalog):
     return previous[1]
 
 
-def free_friend_draw(tx, user, now):
-    # 指南截图为每日一次免费单抽。UTC 日界和十连不抵扣免费次数为测试兼容。
-    return tx.value(user, "gacha.friend.free_day", -1) != now // 86400
+def remaining_free_singles(tx, user, kind, cost, now):
+    # 测试兼容：每池按 UTC 日记录已用次数，调整上限不重置进度。
+    if not cost.daily_free:
+        return 0
+    if tx.value(user, f"gacha.{kind}.free_day", -1) != now // 86400:
+        return cost.daily_free
+    used = tx.value(user, f"gacha.{kind}.free_used")
+    return max(0, cost.daily_free - used)
+
+
+def ticket_draws(tx, user, kind, now):
+    # 测试兼容：券入口只有 num，表示可用的非订单抽取次数，不向库存写入代用券。
+    cost = tx.draw_cost(kind)
+    free = remaining_free_singles(tx, user, kind, cost, now)
+    return min(2**31 - 1, tx.item_count(user, cost.item) + free)
 
 
 def material_balance(tx, user, cost):
@@ -326,7 +337,7 @@ def material_panel(tx, user, kind, now):
     """测试兼容：只展示余额足够且当前请求线路支持的单抽或十连。"""
     cost = tx.draw_cost(kind)
     balance = material_balance(tx, user, cost)
-    free = kind == "friend" and free_friend_draw(tx, user, now)
+    free = remaining_free_singles(tx, user, kind, cost, now) > 0
     if free:
         count = 1
     elif balance < cost.amount:
@@ -335,17 +346,23 @@ def material_panel(tx, user, kind, now):
         count = 10
     else:
         count = 1
-    return dict(num=balance, defCost=cost.amount, nowCost=0 if free else cost.amount, numExec=count)
+    params = dict(num=balance, defCost=cost.amount, nowCost=0 if free else cost.amount, numExec=count)
+    if kind in ("friend", "limited_friend"):
+        params["lunch"] = free
+    return params
 
 
 def _charge_draw(tx, user, kind, count, now):
-    if kind == "friend" and count == 1 and free_friend_draw(tx, user, now):
-        tx.put(user, "gacha.friend.free_day", now // 86400)
-        return
     cost = tx.draw_cost(kind)
     required = cost.amount * (count if kind in database.gacha.UNIT_COSTS else 1)
     if not required:
         return
+    if count == 1 and cost.daily_free:
+        remaining = remaining_free_singles(tx, user, kind, cost, now)
+        if remaining:
+            tx.put(user, f"gacha.{kind}.free_day", now // 86400)
+            tx.put(user, f"gacha.{kind}.free_used", cost.daily_free - remaining + 1)
+            return
     balance = material_balance(tx, user, cost)
     if balance < required:
         raise MissingTicket(kind, "insufficient draw materials")

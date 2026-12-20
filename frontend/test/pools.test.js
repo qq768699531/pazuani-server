@@ -59,7 +59,7 @@ function withKinds(admin) {
 it("places the switch beside Save and shows confirmed states for all pools", async () => {
   vi.useFakeTimers();
   const admin = createAdmin();
-  const values = {title: "好友", enabled: false, amount: 100, description: "Test"};
+  const values = {title: "好友", enabled: false, daily_free: 1, description: "Test"};
   admin.request = async path => {
     if (path === "/admin/api/gacha-kinds") return {server_time: 100, kinds: [
       {kind: "friend", title: "好友", enabled: false},

@@ -32,8 +32,8 @@ const status = computed(() => {
 });
 const fields = computed(() => [
   {key: "title", label: "标题", maxlength: 100},
-  ...(config.value?.values.amount != null ? [
-    {key: "amount", label: config.value.material + " / 抽", type: "number", min: 1, max: 214748364},
+  ...(config.value?.values.daily_free != null ? [
+    {key: "daily_free", label: "每日免费单抽次数", type: "number", min: 0, max: 2147483647},
   ] : []),
   {key: "starts_at", label: "开放时间", type: "datetime-local", step: 1, serialize},
   {key: "ends_at", label: "结束时间", type: "datetime-local", step: 1, serialize},

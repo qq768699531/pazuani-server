@@ -66,17 +66,17 @@ CREATE TABLE IF NOT EXISTS draw_pool_config (
     kind TEXT PRIMARY KEY, title TEXT NOT NULL, description TEXT NOT NULL,
     starts_at INTEGER, ends_at INTEGER, enabled INTEGER NOT NULL DEFAULT 0 CHECK(enabled IN (0,1)),
     CHECK (starts_at < ends_at))
--- name: create_draw_prices
-CREATE TABLE IF NOT EXISTS draw_prices (
+-- name: create_daily_draw_limits
+CREATE TABLE IF NOT EXISTS daily_draw_limits (
     kind TEXT PRIMARY KEY REFERENCES draw_pool_config(kind) ON DELETE CASCADE,
-    amount INTEGER NOT NULL CHECK(amount BETWEEN 1 AND 214748364))
--- name: clear_draw_price
-DELETE FROM draw_prices WHERE kind=?
--- name: draw_price
-SELECT amount FROM draw_prices WHERE kind=?
--- name: set_draw_price
-INSERT INTO draw_prices(kind,amount) VALUES (?,?)
-ON CONFLICT(kind) DO UPDATE SET amount=excluded.amount
+    free_singles INTEGER NOT NULL CHECK(free_singles BETWEEN 0 AND 2147483647))
+-- name: clear_daily_draw_limit
+DELETE FROM daily_draw_limits WHERE kind=?
+-- name: daily_draw_limit
+SELECT free_singles FROM daily_draw_limits WHERE kind=?
+-- name: set_daily_draw_limit
+INSERT INTO daily_draw_limits(kind,free_singles) VALUES (?,?)
+ON CONFLICT(kind) DO UPDATE SET free_singles=excluded.free_singles
 -- name: seed_friend_config
 INSERT OR IGNORE INTO draw_pool_config(kind, enabled, title, description)
 SELECT 'friend', 0,

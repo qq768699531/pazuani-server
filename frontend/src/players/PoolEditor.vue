@@ -19,7 +19,7 @@ const tabs = [
 }));
 const fixed = [
   {id: "friend", name: "好友卡池", weighted: true,
-    rule: "每日首次单抽免费，十连按 10 次计费。"},
+    rule: "免费次数仅用于单抽，十连按 10 次计费。"},
   {id: "box", name: "活动箱卡池",
     rule: "从名单中随机选取最多 10 人，不重复抽取。已开启的箱子在重置后使用新名单。"},
   {id: "medal", name: "幻玉池", weighted: true,

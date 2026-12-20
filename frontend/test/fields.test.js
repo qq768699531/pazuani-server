@@ -106,6 +106,26 @@ it("loads and saves real gacha configuration rather than mutating its read-only 
   wrapper.unmount();
 });
 
+it("edits daily free singles without editing the material cost", async () => {
+  vi.useFakeTimers();
+  const admin = createAdmin();
+  const record = {server_time: 100, revision: "a", cost: "神符 ×100", material: "神符",
+    values: {enabled: true, daily_free: 0, title: "神符", description: "Test"}};
+  admin.request = async () => record;
+  admin.post = vi.fn(async (_, body) => ({...record, values: {...record.values, ...body.changes}, revision: "b"}));
+  const wrapper = mount(GachaConfig, {props: {kind: "wonder"}, global: {provide: {admin}}});
+  await flushPromises();
+  expect(wrapper.text()).toContain("每日免费单抽次数");
+  expect(wrapper.findAll('input[type="number"]')).toHaveLength(1);
+  await wrapper.get('input[type="number"]').setValue("2");
+  await vi.advanceTimersByTimeAsync(5000);
+  expect(admin.post).toHaveBeenCalledWith("/admin/api/gacha-config", {
+    kind: "wonder", changes: {daily_free: 2}, expected: "a",
+  });
+  expect(wrapper.text()).toContain("神符 ×100");
+  wrapper.unmount();
+});
+
 it("keeps an empty pool closed until an available roster has been saved", async () => {
   const admin = createAdmin();
   admin.request = async () => ({server_time: 100, revision: "a", empty: true,
