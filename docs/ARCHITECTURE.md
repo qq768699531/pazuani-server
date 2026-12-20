@@ -1,5 +1,13 @@
 # 服务架构与兼容边界
 
+### 002 武将升级经验表
+
+签名请求 `request_lvup_param.php` 需已有可读取的存档。v63000 ARM64 的 INetReqCharaLvupParam.req（0x6A2520）调用公共会话参数构造器，无额外业务参数。callback（0x6A25D0）成功后将 CharacterLvupResponse 写到 0x30。查询只读，不消耗素材、不改变等级，合成入口仍关闭。
+
+CharacterLvupResponse.getExp（0x6D6CD0）按 rarity_id 查 rarity，再按 em_uptableid 查 lvupNew。等级低于 2 或未匹配时返回 0。LvupNew.getExp（0x6D6BAC）读 exp_array[等级−2] 后加 1，下标超出时取末项。getExpRate（0x6D6FE8）用本级与下级累计门槛计算进度，差值非正时返回 1。服务端沿用共享表 0，从 2 级写到最高 em_maxlv 的下一档，各项为累计门槛减 1。多出的一档供计算进度，不提高武将等级上限。
+
+用户指定沿用项目武将成长公式和素材配置，按定义库 star_level 生成 ★N，star_id 仅用作 rarity_id。上述配置不代表原服数值。目录缺失、星级冲突或累计门槛超出客户端有符号整数范围时返回 HTTP 503。
+
 > **当前开放范围**　签名接口仅开放登录、按定义库创建存档、核验存档初始化状态、读取新手教程战斗、已有存档与已核对的数据查询、后台配置的首领召唤。其他新手发放、其他抽卡、其他战斗及结算等未核实入口已关闭。后台仍可维护资料。下文涉及关闭入口的内容仅记录历史实现，实际开放清单见 `backend/account/signed_dispatch.py`。
 
 启动与安全配置见[服务操作说明](../backend/SERVER.md)。新闻、资源及客户端接口由同一 HTTP 服务提供；数据库保存游戏状态。接口与数据结构以服务代码为准，不将本文作为最终协议契约。

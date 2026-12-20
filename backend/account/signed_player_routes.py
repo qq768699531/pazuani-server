@@ -304,7 +304,12 @@ def dispatch(self, payload):
                 self.respond(503, {"error": "character boost configuration unavailable"})
                 return RESPONDED
         elif self.path == service.CHARA_LEVEL_PATH:
-            data = character_synthesis.level_data(self.server.character_catalog, self.server.db)
+            try:
+                data = character_synthesis.level_data(self.server.character_catalog, self.server.db)
+            except (LookupError, ValueError, OverflowError):
+                self.error_reason = "invalid_character_level_configuration"
+                self.respond(503, {"error": "character level configuration unavailable"})
+                return RESPONDED
         else:
             try:
                 data = story_progress.lookup(self.server.db, payload)

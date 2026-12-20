@@ -107,6 +107,33 @@ class PublishedRoutesTests(SignedRequestCase):
         self.assertEqual(self.post("request_stock"), before)
         self.post("request_dukan")
 
+    def test_signed_level_table_uses_defined_stars_and_cumulative_thresholds(self):
+        action = "request_lvup_param"
+        self.post(action, user="missing", http=409)
+        before = self.post("request_stock")
+        data = self.post(action)
+        self.assertEqual(self.post(action, user="2"), data)
+        self.assertEqual(self.post("request_stock"), before)
+        star, = data["rarity"]
+        table, = data["lvupNew"]
+        self.assertEqual((star["rarity_id"], star["rarity_name"]), (2, "★3"))
+        self.assertEqual(star["em_uptableid"], table["em_uptableid"])
+        thresholds = table["exp_array"]
+        self.assertEqual(len(thresholds), 50)
+        total = 0
+        for offset, value in enumerate(thresholds):
+            total += 100 + 10 * offset + offset ** 2
+            self.assertEqual(value + 1, total)
+
+    def test_level_table_rejects_inconsistent_or_unrepresentable_configuration(self):
+        action = "request_lvup_param"
+        with mock.patch.dict(self.catalog[41], star_level=4):
+            self.post(action, http=503)
+        with mock.patch.dict(self.catalog[41]["param"], em_maxlv=10000):
+            self.post(action, http=503)
+        self.catalog.clear()
+        self.post(action, http=503)
+
     def test_equip_data_preserves_saved_tables_positions_and_instances(self):
         action = "request_equip_data"
         second = character_definitions.stock_character(self.catalog, 73, 8, db=self.db)

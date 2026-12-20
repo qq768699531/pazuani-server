@@ -57,20 +57,28 @@ def level_data(catalog, path=None):
         raise LookupError("character catalog unavailable")
     rules = load_rules(path)
     progression = numeric_rules.load_character_progression(path)
-    maximum = max(character["param"]["em_maxlv"] for character in catalog.values())
-    if type(maximum) is not int or not 1 <= maximum <= 10000:
-        raise ValueError("invalid maximum character level")
+    stars = {}
+    maximum = 0
+    for character in catalog.values():
+        cap = character["param"]["em_maxlv"]
+        if type(cap) is not int or not 1 <= cap <= 10000:
+            raise ValueError("invalid maximum character level")
+        maximum = max(maximum, cap)
+        star_id, level = character["star_id"], character["star_level"]
+        if (type(star_id) is not int or not 0 <= star_id <= MAX_INT
+                or type(level) is not int or not 1 <= level <= MAX_INT
+                or stars.setdefault(star_id, level) != level):
+            raise ValueError("invalid character star definition")
+    # v63000 LvupNew.getExp (0x6D6BAC) adds one at index lv-2.
+    # getExpRate (0x6D6FE8) also queries lv+1 at the highest level.
     experience = [numeric_rules.character_cumulative_experience_for_level(
         level, progression, maximum + 1) - 1 for level in range(2, maximum + 2)]
-    star_ids = sorted({character["star_id"] for character in catalog.values()})
-    # `rarity`, `rarity_id` and `rarity_name` are original client protocol keys
-    # for this level-up table; internal catalog values are star definition IDs.
     return {
         "rarity": [{
             "rarity_id": star_id, "em_uptableid": 0, "em_getexprate": rules["material_experience_rate"],
             "em_base_exp": rules["material_base_experience"],
-            "em_needmoneypu": rules["powerup_money_per_material"], "rarity_name": "Local",
-        } for star_id in star_ids],
+            "em_needmoneypu": rules["powerup_money_per_material"], "rarity_name": f"★{stars[star_id]}",
+        } for star_id in sorted(stars)],
         "lvupNew": [{"em_uptableid": 0, "exp_array": experience}],
     }
 
