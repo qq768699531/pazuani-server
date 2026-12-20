@@ -140,6 +140,15 @@ class InventoryTransaction:
         return self._connection.execute(
             _sql("home_display_name_initialize"), (display_name, user_id)).rowcount
 
+    def mobage_device(self, device_id):
+        return self._connection.execute(_sql("mobage_device"), (device_id,)).fetchone()
+
+    def mobage_login(self, device_id, user_id, session_id):
+        self._connection.execute(_sql("mobage_login"), (device_id, user_id, session_id))
+
+    def mobage_logout(self, device_id, session_id):
+        return self._connection.execute(_sql("mobage_logout"), (device_id, session_id)).rowcount
+
     def account_display_name(self, user_id):
         row = self._connection.execute(
             _sql("account_display_name_read"), (user_id,)).fetchone()

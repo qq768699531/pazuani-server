@@ -247,7 +247,9 @@ def handle(db, user, action, data, catalog, *, resources=None):
             order = tx.snapshot(user, "costume_bill")
             if not order or data.get("transaction_id") != order["id"]:
                 raise LookupError("unknown costume order")
-            return _equipment(tx, user, "costume_change", order, catalog)
+            result = _equipment(tx, user, "costume_change", order, catalog)
+            tx.put(user, "costume.closed." + order["id"], 1)
+            return result
         if action.startswith(("grace_", "costume_change")):
             return _equipment(tx, user, action, data, catalog)
         if action == "box_gacha_reset":

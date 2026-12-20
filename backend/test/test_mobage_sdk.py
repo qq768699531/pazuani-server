@@ -1,0 +1,77 @@
+import http.client
+import json
+import tempfile
+import threading
+import unittest
+from http.server import ThreadingHTTPServer
+
+import account_handler
+import database.player
+import gacha
+import mobage_billing
+import mobage_extras
+import mobage_sdk
+import wallet
+from . import fixtures
+
+
+class MobageSDKTests(unittest.TestCase):
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.db = fixtures.two_databases(temp.name)
+        fixtures.create_saves(self.db, [("1", 41)])
+        gacha.initialize(self.db)
+        wallet.initialize(self.db)
+        server = ThreadingHTTPServer(("127.0.0.1", 0), account_handler.AccountHandler)
+        server.db = self.db
+        server.signed_protocol_enabled = True
+        self.server = server
+        thread = threading.Thread(target=server.serve_forever, args=(0.02,))
+        thread.start()
+        self.addCleanup(server.server_close)
+        self.addCleanup(thread.join)
+        self.addCleanup(server.shutdown)
+
+    def post(self, action, status=200, headers=None, **kwargs):
+        conn = http.client.HTTPConnection(*self.server.server_address, timeout=5)
+        self.addCleanup(conn.close)
+        conn.request("POST", mobage_sdk.PATH, json.dumps(dict(action=action, **kwargs)),
+                     {"Content-Type": "application/json", **(headers or {})})
+        response = conn.getresponse()
+        self.assertEqual(response.status, status)
+        return json.loads(response.read())
+
+    def test_login_profile_billing_and_logout(self):
+        login = self.post("CheckLoginStatus", device_id="phone", user_id="1")
+        self.assertEqual((login["callback"], login["message"]), ("addLoginListenerComp", "1"))
+        auth = dict(device_id="phone", session_id=login["session_id"])
+        self.assertEqual(self.post("AuthorizeToken", **auth)["callback"], "AuthorizeTokenSuccess")
+        profile = json.loads(self.post("GetCurrentUser", **auth)["message"])
+        self.assertEqual(profile["nickname"], login["nickname"])
+        self.assertEqual(json.loads(self.post("GetFriends", **auth)["message"])["entry"], [])
+        self.assertEqual(self.post("getBalance", **auth)["message"], "100000")
+        order = mobage_billing.create(self.db, "1", "create_bill_item",
+                                      dict(sale_id=1, quantity=1, sub_id=-1), None)
+        result = self.post("ContinueTransaction", argument=order["id"], **auth)
+        self.assertEqual(result["callback"], "TransactionWithDialogCompleteSuccess")
+        self.assertEqual(json.loads(result["message"])["id"], order["id"])
+        self.assertEqual(self.post("ContinueTransaction", argument="invalid", **auth)["callback"],
+                         "TransactionWithDialogCompleteError")
+        self.assertEqual(self.post("Logout", **auth)["callback"], "LogoutComp")
+        self.assertEqual(self.post("getBalance", **auth)["callback"], "OnGetBalanceError")
+        self.assertEqual(self.post("LoginDialog", device_id="phone")["message"], "1")
+
+    def test_isolation_and_compatibility_callbacks(self):
+        self.post("Initialize", headers={"Origin": "https://example.org"}, status=403)
+        self.post("Initialize", headers={"Content-Type": "text/plain"}, status=400)
+        self.post("Unknown", status=404)
+        self.post([], status=400)
+        for action in mobage_extras.ACTIONS:
+            with self.subTest(action=action):
+                result = mobage_sdk.dispatch(self.db, dict(action=action))
+                self.assertIsInstance(result["callback"], str)
+                self.assertIsInstance(result["message"], str)
+        self.assertEqual(self.post("showBankUi")["callback"], "OnDialogComplete")
+        self.server.signed_protocol_enabled = False
+        self.post("CheckLoginStatus", device_id="other", status=404)

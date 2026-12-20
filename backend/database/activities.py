@@ -66,6 +66,9 @@ class Activities(Friends, CommanderTransaction):
     def record(self, user, receipt, key, order, now):
         self._connection.execute(_sql("activity_record"), (user, receipt, key, *order, now))
 
+    def bank_order(self, user, receipt):
+        return self._connection.execute(_sql("bank_order"), (user, receipt)).fetchone()
+
     def lookup(self, user, receipt, mode):
         return self._connection.execute(_sql("activity_lookup"), (user, receipt, mode)).fetchone()
 

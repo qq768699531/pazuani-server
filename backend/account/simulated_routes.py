@@ -8,7 +8,7 @@ import event_battles
 import raids
 import play_actions
 import game_views
-import local_mobage
+import mobage_billing
 import friends
 import gacha
 import recovery
@@ -67,9 +67,9 @@ def dispatch(handler, payload):
             with database.activities.transaction(db) as tx:
                 return battles.use_item(tx, user, payload)
         if action.startswith("create_bill_"):
-            return local_mobage.create(db, user, action, payload, catalog if enabled else None)
-        if action in local_mobage.APPLY:
-            return local_mobage.apply(db, user, action, payload, catalog if enabled else None)
+            return mobage_billing.create(db, user, action, payload, catalog if enabled else None)
+        if action in mobage_billing.APPLY:
+            return mobage_billing.apply(db, user, action, payload, catalog if enabled else None)
         if action in VIEWS or (action in EXTRA and not action.endswith("_gacha")):
             return game_views.handle(db, user, action, payload, catalog, enabled)
         if action in training.ACTIONS:

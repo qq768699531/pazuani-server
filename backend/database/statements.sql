@@ -532,6 +532,9 @@ SELECT receipt, mode, sale, quantity, sub FROM local_orders WHERE user_id=? AND 
 -- name: activity_retry
 SELECT receipt, mode, sale, quantity, sub FROM local_orders
 WHERE user_id=? AND request_key IS NULL AND mode=? AND sale=? AND quantity=? AND sub=? AND created>?
+AND NOT EXISTS (
+    SELECT 1 FROM activity_progress a WHERE a.user_id=local_orders.user_id
+    AND a.metric='bank.canceled.' || local_orders.receipt)
 AND (mode!='item' OR NOT EXISTS (
     SELECT 1 FROM activity_progress a WHERE a.user_id=local_orders.user_id
     AND a.metric='item.applied.' || local_orders.receipt))
@@ -545,6 +548,26 @@ INSERT INTO local_orders VALUES (?, ?, ?, ?, ?, ?, ?, ?)
 
 -- name: activity_lookup
 SELECT sale, quantity, sub FROM local_orders WHERE user_id=? AND receipt=? AND mode=?
+AND NOT EXISTS (
+    SELECT 1 FROM activity_progress a WHERE a.user_id=local_orders.user_id
+    AND a.metric='bank.canceled.' || local_orders.receipt)
+
+-- name: bank_order
+WITH orders AS (
+    SELECT o.receipt, o.mode, o.created,
+        CASE WHEN canceled.value IS NOT NULL THEN 'canceled'
+             WHEN applied.value IS NOT NULL OR g.id IS NOT NULL THEN 'closed'
+             ELSE 'open' END AS state
+    FROM local_orders o
+    LEFT JOIN activity_progress canceled ON canceled.user_id=o.user_id
+        AND canceled.metric='bank.canceled.' || o.receipt
+    LEFT JOIN activity_progress applied ON applied.user_id=o.user_id
+        AND applied.metric='item.applied.' || o.receipt
+    LEFT JOIN gacha_draws g ON g.user_id=o.user_id AND g.request_id='bill:' || o.receipt
+    WHERE o.user_id=?1 AND (?2 IS NULL OR o.receipt=?2)
+)
+SELECT receipt, mode, state FROM orders WHERE ?2 IS NOT NULL OR state='open'
+ORDER BY created, receipt LIMIT 1
 
 -- name: activity_grant
 INSERT INTO player_items(user_id,item_id,num,use_item_id,name,txt,ctgry_id,icon_id)
@@ -815,6 +838,23 @@ CREATE TABLE IF NOT EXISTS player_home_settings (
     user_id TEXT PRIMARY KEY, display_name TEXT, msn INTEGER NOT NULL, neko INTEGER NOT NULL,
     bgno INTEGER NOT NULL, fpno INTEGER NOT NULL, reduced_flag INTEGER NOT NULL
 )
+
+-- name: initialize_mobage_devices
+CREATE TABLE IF NOT EXISTS mobage_devices (
+    device_id TEXT PRIMARY KEY NOT NULL,
+    user_id TEXT NOT NULL,
+    session_id TEXT UNIQUE
+)
+
+-- name: mobage_device
+SELECT user_id, session_id FROM mobage_devices WHERE device_id = ?
+
+-- name: mobage_login
+INSERT INTO mobage_devices(device_id, user_id, session_id) VALUES (?, ?, ?)
+ON CONFLICT(device_id) DO UPDATE SET session_id = excluded.session_id
+
+-- name: mobage_logout
+UPDATE mobage_devices SET session_id = NULL WHERE device_id = ? AND session_id = ?
 
 -- name: initialize_account_display_names
 CREATE TABLE IF NOT EXISTS account_display_names (

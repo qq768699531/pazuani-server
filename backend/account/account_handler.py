@@ -18,6 +18,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 import character_inventory
 import home_state
 import news
+import mobage_sdk
 import recovery
 import server_clock
 import database
@@ -197,6 +198,9 @@ class AccountHandler(BaseHTTPRequestHandler):
 
     def do_POST(self):
         self.receive_body()
+        if self.path == mobage_sdk.PATH:
+            self.request_handler = "mobage_sdk"
+            return mobage_sdk.post(self)
         if self.path in service.IMPLEMENTED_POST_PATHS:
             self.request_handler = "signed_protocol"
             self.signed_protocol_post()
