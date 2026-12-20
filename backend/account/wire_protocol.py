@@ -45,7 +45,7 @@ def decode_request(data, signature, cipher_key, signature_key):
 
 def _stamina_fields(pairs):
     # NetworkManager.RequestUseStamina writes the session's string user_id
-    # followed by a second integer user_id for the helper.
+    # followed by the same user_id parsed as Int32 by GamePuzzle.Update.
     data = {}
     for key, value in pairs:
         if key == "user_id" and key in data and isinstance(data[key], str) and type(value) is int:

@@ -857,6 +857,38 @@ CREATE TABLE IF NOT EXISTS mobage_devices (
     session_id TEXT UNIQUE
 )
 
+-- name: initialize_mobage_accounts
+CREATE TABLE IF NOT EXISTS mobage_accounts (
+    user_id INTEGER PRIMARY KEY AUTOINCREMENT CHECK (user_id BETWEEN 1 AND 2147483647)
+)
+
+-- name: create_mobage_account
+INSERT OR IGNORE INTO mobage_accounts DEFAULT VALUES
+
+-- name: register_mobage_accounts
+INSERT OR IGNORE INTO mobage_accounts (user_id)
+SELECT user_id
+FROM (
+    SELECT user_id FROM mobage_devices
+    UNION ALL SELECT user_id FROM account_display_names
+    UNION ALL SELECT user_id FROM player_saves
+)
+WHERE user_id NOT GLOB '*[^0-9]*' AND CAST(user_id AS INTEGER) BETWEEN 1 AND 2147483647
+
+-- name: register_save_account
+CREATE TRIGGER IF NOT EXISTS register_save_account AFTER INSERT ON player_saves
+WHEN NEW.user_id NOT GLOB '*[^0-9]*' AND CAST(NEW.user_id AS INTEGER) BETWEEN 1 AND 2147483647
+BEGIN
+    INSERT INTO mobage_accounts (user_id) VALUES (NEW.user_id) ON CONFLICT DO NOTHING;
+END
+
+-- name: register_named_account
+CREATE TRIGGER IF NOT EXISTS register_named_account AFTER INSERT ON account_display_names
+WHEN NEW.user_id NOT GLOB '*[^0-9]*' AND CAST(NEW.user_id AS INTEGER) BETWEEN 1 AND 2147483647
+BEGIN
+    INSERT INTO mobage_accounts (user_id) VALUES (NEW.user_id) ON CONFLICT DO NOTHING;
+END
+
 -- name: mobage_device
 SELECT user_id, session_id FROM mobage_devices WHERE device_id = ?
 

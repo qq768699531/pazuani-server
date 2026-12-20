@@ -140,6 +140,12 @@ class InventoryTransaction:
         return self._connection.execute(
             _sql("home_display_name_initialize"), (display_name, user_id)).rowcount
 
+    def create_mobage_account(self):
+        cursor = self._connection.execute(_sql("create_mobage_account"))
+        if not cursor.rowcount:
+            raise LookupError("Mobage user ID range exhausted")
+        return str(cursor.lastrowid)
+
     def mobage_device(self, device_id):
         return self._connection.execute(_sql("mobage_device"), (device_id,)).fetchone()
 

@@ -1,10 +1,19 @@
 """Mobage SDK test compatibility only. Device IDs do not authenticate players."""
 
-import secrets
 import uuid
 
 from database.inventory import inventory_transaction
 from domain.numeric_rules import validate_display_name
+
+
+# GamePuzzle.Update parses NetworkManager.m_UserID as Int32 before useStamina.
+MAX_USER_ID = 2**31 - 1
+
+
+def _user_id(value):
+    if (not isinstance(value, str) or not value.isascii() or not value.isdecimal()
+            or value.startswith("0") or len(value) > 10 or int(value) > MAX_USER_ID):
+        raise ValueError("invalid Mobage user ID")
 
 
 def _identifier(value):
@@ -22,8 +31,6 @@ def _profile(tx, user_id, session_id):
 def login(db, device_id, default_display_name, user_id=None):
     """The first login may select an existing test account. Never modify saves."""
     _identifier(device_id)
-    if user_id is not None:
-        _identifier(user_id)
     validate_display_name(default_display_name)
     with inventory_transaction(db, write=True) as tx:
         current = tx.mobage_device(device_id)
@@ -32,7 +39,8 @@ def login(db, device_id, default_display_name, user_id=None):
                 raise LookupError("device already bound")
             user_id = current[0]
         elif user_id is None:
-            user_id = str(secrets.randbelow(2**63 - 1) + 1)
+            user_id = tx.create_mobage_account()
+        _user_id(user_id)
         session_id = uuid.uuid4().hex
         tx.mobage_login(device_id, user_id, session_id)
         tx.initialize_account_display_name(user_id, default_display_name)

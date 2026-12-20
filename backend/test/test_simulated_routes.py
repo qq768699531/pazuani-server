@@ -18,6 +18,7 @@ import database.player
 import database.restaurant
 import gacha
 import missions
+import mobage_account
 import preferences
 import service
 import simulated_catalog
@@ -48,7 +49,9 @@ class SimulationTests(unittest.TestCase):
         cipher, signing, _ = self.config
         text = json.dumps(dict(user_id=user, session_id="s", device_id="d", **args))
         if action == "request_useStamina":
-            text = text[:-1] + ', "user_id": 2}'
+            parsed = int(user)
+            self.assertTrue(0 < parsed < 2**31)
+            text = text[:-1] + ', "user_id": ' + str(parsed) + '}'
         body = urlencode({"signature": wire_protocol.sign(text, signing),
                           "data": base64.b64encode(wire_protocol.transform(text.encode(), cipher))}).encode()
         h.headers = Message()
@@ -390,6 +393,19 @@ class SimulationTests(unittest.TestCase):
         self.post("request_useStamina", **params, use_stamina=1)
         self.post("request_battleSeq", **params, help_user_id=0)
         self.assertEqual(self.post("request_battle_clr", btlclr_json='{"area_id":1}')["get_exp"], 22)
+
+    def test_mobage_largest_generated_id_can_confirm_training(self):
+        mobage_account.login(self.db, "other", "Other", "2147483646")
+        user = mobage_account.login(self.db, "phone", "Player")["user_id"]
+        self.assertEqual(user, "2147483647")
+        character_inventory.acquire_starter(self.db, user, 0, 41, self.catalog)
+        database.player.mark_tutorial_complete(self.db, user)
+        start = dict(area_id=1, cam_mode=False)
+        self.post("request_mypage_battle_start", user, **start)
+        self.post("request_battleSeq", user, **start, help_user_id=0)
+        self.post("request_useStamina", user, **start, use_stamina=-1)
+        result = self.post("request_battle_clr", user, btlclr_json='{"area_id":1}')
+        self.assertEqual((result["now_stamina"], result["now_bp"]), (99, 3))
 
     def test_training_uses_normal_battle_and_accepts_stamina_confirmation(self):
         database.player.mark_tutorial_complete(self.db, "1")

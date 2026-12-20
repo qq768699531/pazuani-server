@@ -17,6 +17,10 @@ def initialize_saves(db):
         connection.execute(
             _sql("initialize_saves_01")
         )
+        connection.execute(_sql("initialize_mobage_accounts"))
+        connection.execute(_sql("register_mobage_accounts"))
+        connection.execute(_sql("register_save_account"))
+        connection.execute(_sql("register_named_account"))
         connection.execute(_sql("initialize_pending_friend_requests"))
         connection.execute(_sql("initialize_friendships"))
         connection.execute(_sql("initialize_friend_ids"))
