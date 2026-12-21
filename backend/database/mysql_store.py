@@ -117,7 +117,8 @@ class Pool:
             cur.execute("SELECT table_name,engine FROM information_schema.tables WHERE table_schema=DATABASE()")
             tables = dict(cur.fetchall())
             missing = TABLES - set(tables)
-            provisionable = {"account_deletions", "chara_boost", "chara_boost_revision", "login_rewards"}
+            provisionable = {"account_deletions", "chara_boost", "chara_boost_revision", "login_rewards",
+                       "gift_campaigns", "gift_rewards", "gift_revision", "gift_materials"}
             if (missing and missing <= provisionable and set(tables) <= TABLES
                     and set(tables.values()) == {"InnoDB"}):
                 for table in sorted(missing):

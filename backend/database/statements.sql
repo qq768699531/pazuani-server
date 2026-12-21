@@ -1244,3 +1244,76 @@ DELETE FROM login_rewards WHERE period=?
 
 -- name: login_rewards_insert
 INSERT INTO login_rewards(period,ordinal,kind,amount,revision) VALUES (?,?,?,?,?)
+
+-- name: initialize_gift_revision
+CREATE TABLE IF NOT EXISTS gift_revision (
+    id INTEGER PRIMARY KEY, revision BIGINT NOT NULL
+)
+
+-- name: initialize_gift_materials
+CREATE TABLE IF NOT EXISTS gift_materials (
+    id INTEGER PRIMARY KEY, category INTEGER NOT NULL, icon INTEGER NOT NULL,
+    price INTEGER NOT NULL, anitama INTEGER NOT NULL, name TEXT NOT NULL, description TEXT NOT NULL
+)
+
+-- name: initialize_gift_campaigns
+CREATE TABLE IF NOT EXISTS gift_campaigns (
+    id CHAR(32) PRIMARY KEY, position_no INTEGER NOT NULL, kind VARCHAR(16) NOT NULL,
+    title TEXT NOT NULL, msg TEXT NOT NULL, starts INTEGER NOT NULL, ends INTEGER NOT NULL,
+    offline_days INTEGER NOT NULL
+)
+
+-- name: initialize_gift_rewards
+CREATE TABLE IF NOT EXISTS gift_rewards (
+    campaign CHAR(32) NOT NULL, ordinal INTEGER NOT NULL, kind VARCHAR(16) NOT NULL,
+    resource_id INTEGER NOT NULL, amount INTEGER NOT NULL, unit_level INTEGER NOT NULL,
+    PRIMARY KEY(campaign, ordinal)
+)
+
+-- name: seed_gift_revision
+INSERT OR IGNORE INTO gift_revision(id,revision) VALUES(1,0)
+
+-- name: gift_revision
+SELECT revision FROM gift_revision WHERE id=1
+
+-- name: gift_advance
+UPDATE gift_revision SET revision=revision+1 WHERE id=1
+
+-- name: gift_campaigns
+SELECT id,kind,title,msg,starts,ends,offline_days FROM gift_campaigns ORDER BY position_no
+
+-- name: gift_active
+SELECT id,kind,title,msg,starts,ends,offline_days FROM gift_campaigns WHERE starts<=? AND ends>? ORDER BY position_no
+
+-- name: gift_qualified
+SELECT id FROM gift_campaigns WHERE kind='return' AND starts<=? AND ends>? AND offline_days<=?
+
+-- name: gift_rewards
+SELECT kind,resource_id,amount,unit_level FROM gift_rewards WHERE campaign=? ORDER BY ordinal
+
+-- name: gift_materials
+SELECT id,category,icon,price,anitama,name,description FROM gift_materials ORDER BY id
+
+-- name: gift_clear_campaigns
+DELETE FROM gift_campaigns
+
+-- name: gift_clear_rewards
+DELETE FROM gift_rewards
+
+-- name: gift_clear_materials
+DELETE FROM gift_materials
+
+-- name: gift_insert_campaign
+INSERT INTO gift_campaigns VALUES (?,?,?,?,?,?,?,?)
+
+-- name: gift_insert_reward
+INSERT INTO gift_rewards VALUES (?,?,?,?,?,?)
+
+-- name: gift_insert_material
+INSERT INTO gift_materials VALUES (?,?,?,?,?,?,?)
+
+-- name: gift_item_balance
+SELECT num,use_item_id FROM player_items WHERE user_id=? AND item_id=?
+
+-- name: seed_item_definition
+INSERT INTO item_master (item_id,use_item_id,name,txt,ctgry_id,icon_id) VALUES (?,?,?,?,?,?) ON CONFLICT(item_id) DO NOTHING

@@ -96,7 +96,7 @@ class PublishedRoutesTests(SignedRequestCase):
         self.assertFalse(signed_dispatch.OPEN_PATHS - service.IMPLEMENTED_POST_PATHS)
         self.assertIn(service.SAVE_CREATE_PATH, signed_dispatch.OPEN_PATHS)
         self.assertTrue({service.CHARACTER_SYNTHESIS_PATH,
-                         service.FRIEND_GACHA_PATH, service.GIFT_PARAM_LIST_PATH}.isdisjoint(signed_dispatch.OPEN_PATHS))
+                         service.FRIEND_GACHA_PATH, service.SUPPORT_NOTICE_PATH}.isdisjoint(signed_dispatch.OPEN_PATHS))
         self.assertEqual(self.post("request_savedata_check"), {"result": 1})
         self.post("request_savedata_create", user="new", character_id=0, inviteCode="", http=503)
         self.assertFalse(database.player.save_exists(self.db, "new"))
@@ -604,7 +604,7 @@ class SimulationTests(SignedRequestCase):
         self.post("request_stock_sell", chara_list=rows, expected=400)
         self.assertEqual(character_inventory.count(self.db, "1")["num"], 11)
 
-    def test_daily_and_welcome_rewards(self):
+    def test_daily_and_unconfigured_gifts(self):
         from database import login_rewards
         database.player.mark_tutorial_complete(self.db, "1")
         rows = [dict(kind="money", amount=n) for n in range(100, 1650, 50)]
@@ -619,9 +619,8 @@ class SimulationTests(SignedRequestCase):
             self.assertEqual(login(1)["nextDaySec"], 1)
         with mock.patch("server_clock.unix_seconds", return_value=86400):
             self.assertEqual(login()["countLoginTotal"], 2)
-        self.assertEqual(self.post("request_gift_param_list")["allGiftList"][0]["money"], 500)
         self.assertFalse(self.post("request_gift_param_list")["allGiftList"])
-        self.assertEqual(wallet.balance(self.db, "1")["money"], before+750)
+        self.assertEqual(wallet.balance(self.db, "1")["money"], before+250)
 
     def test_progress_unlocks_campaign_without_creating_boosts(self):
         database.player.mark_tutorial_complete(self.db, "1")

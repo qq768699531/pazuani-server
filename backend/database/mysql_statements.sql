@@ -651,3 +651,34 @@ CREATE TABLE IF NOT EXISTS login_rewards (
     revision CHAR(32) NOT NULL,
     PRIMARY KEY(period, ordinal)
 ) ENGINE=InnoDB
+
+-- name: initialize_gift_revision
+CREATE TABLE IF NOT EXISTS gift_revision (
+    id INTEGER PRIMARY KEY, revision BIGINT NOT NULL
+) ENGINE=InnoDB
+
+-- name: initialize_gift_materials
+CREATE TABLE IF NOT EXISTS gift_materials (
+    id INTEGER PRIMARY KEY, category INTEGER NOT NULL, icon INTEGER NOT NULL,
+    price INTEGER NOT NULL, anitama INTEGER NOT NULL, name TEXT NOT NULL, description TEXT NOT NULL
+) ENGINE=InnoDB
+
+-- name: initialize_gift_campaigns
+CREATE TABLE IF NOT EXISTS gift_campaigns (
+    id CHAR(32) PRIMARY KEY, position_no INTEGER NOT NULL, kind VARCHAR(16) NOT NULL,
+    title TEXT NOT NULL, msg TEXT NOT NULL, starts INTEGER NOT NULL, ends INTEGER NOT NULL,
+    offline_days INTEGER NOT NULL
+) ENGINE=InnoDB
+
+-- name: initialize_gift_rewards
+CREATE TABLE IF NOT EXISTS gift_rewards (
+    campaign CHAR(32) NOT NULL, ordinal INTEGER NOT NULL, kind VARCHAR(16) NOT NULL,
+    resource_id INTEGER NOT NULL, amount INTEGER NOT NULL, unit_level INTEGER NOT NULL,
+    PRIMARY KEY(campaign, ordinal)
+) ENGINE=InnoDB
+
+-- name: seed_gift_revision
+INSERT IGNORE INTO gift_revision(id,revision) VALUES(1,0)
+
+-- name: seed_item_definition
+INSERT INTO item_master (item_id,use_item_id,name,txt,ctgry_id,icon_id) VALUES (?,?,?,?,?,?) ON DUPLICATE KEY UPDATE item_id=item_id

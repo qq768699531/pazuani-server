@@ -2,7 +2,7 @@
 
 from datetime import datetime, timezone
 
-from database import activities, login_rewards, mail
+from database import activities, login_rewards, mail, gift_store
 import server_clock
 import shop_limits
 import wallet
@@ -55,6 +55,8 @@ def request(db, user, mode):
         now = server_clock.unix_seconds()
         today = datetime.fromtimestamp(now, timezone.utc)
         day, elapsed = divmod(now, 86400)
+        if state[1] and mode == 0:
+            gift_store.login(tx, user, now)
         month = today.strftime("%Y-%m")
         try:
             rows = login_rewards.schedule(tx.definition_connection(), month)["rows"] if state[1] else []

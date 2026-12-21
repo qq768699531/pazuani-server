@@ -420,19 +420,6 @@ def item_parameters(db, payload):
     }}
 
 
-def welcome_gifts(db, user):
-    gifts = []
-    with database.activities.transaction(db) as tx:
-        if not tx.value(user, "welcome"):
-            balance = wallet.change(tx, user, money=500)
-            tx.put(user, "welcome", 1)
-            gifts.append(dict(title="開始記念", msg="500両を獲得しました", money=500,
-                              moneyNow=balance["money"], friendpoints=0,
-                              friendpointsNow=tx.value(user, "friend"), anitama=0))
-    return dict(allGiftList=gifts, inviteGiftList=[], mobaFriendGiftList=[],
-                startPlayGiftList=[], comebackGiftList=[], preEntry=False)
-
-
 def mail_count(db, payload):
     count = database.player.unopened_mail_count(db, parse_user_id(payload))
     return {"notOpenNum": count} if count is not None else None

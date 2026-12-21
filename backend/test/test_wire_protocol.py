@@ -538,7 +538,6 @@ class WireProtocolTest(unittest.TestCase):
                                  {"Origin": "https://example.test"})[0], 403)
         self.assertEqual(request(service.USER_ITEM_PATH, claim),
                          (200, {"user_items": []}))
-        self.assertEqual(request(service.GIFT_PARAM_LIST_PATH, claim)[1]["allGiftList"][0]["money"], 500)
         gifts = dict(allGiftList=[], inviteGiftList=[], mobaFriendGiftList=[],
                      startPlayGiftList=[], comebackGiftList=[], preEntry=False)
         self.assertEqual(request(service.GIFT_PARAM_LIST_PATH, claim), (200, gifts))

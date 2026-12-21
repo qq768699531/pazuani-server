@@ -165,12 +165,8 @@ def mypage(db, user_id, commander_rules, resource_rules, *, now=None, catalog=No
     stock_count = character_inventory.count(db, user_id)
     if mail_count is None or stock_count is None:
         raise HomeUnavailable("inventory_or_mail_unavailable")
-    limits = shop_limits.player_limits(stock_count["num"])
     with database.activities.transaction(db) as tx:
-        limits["storage"] = max(limits["storage"], min(shop_limits.ROOM_LIMIT,
-                                shop_limits.INITIAL_STORAGE + tx.value(user_id, "capacity")))
-        limits["evo_item_max"] = min(shop_limits.EVO_ITEM_LIMIT,
-                                     limits["evo_item_max"] + tx.value(user_id, "evo_capacity"))
+        limits = shop_limits.saved_limits(tx, user_id, stock_count["num"])
     data["user_status"].update({
         **limits,
         "chara_id": leader["char_id"],

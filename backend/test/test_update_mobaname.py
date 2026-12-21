@@ -127,9 +127,9 @@ class UpdateMobanameTests(unittest.TestCase):
         self.assertEqual(battle["chara_id"], stock[0]["char_id"])
 
         with self.assertLogs(level="WARNING") as logs:
-            denied = self.signed_request(self.server, service.GIFT_PARAM_LIST_PATH, payload)
+            denied = self.signed_request(self.server, service.SUPPORT_NOTICE_PATH, payload)
         denied.send_response.assert_called_once_with(200)
-        self.assertIn(service.GIFT_PARAM_LIST_PATH + " response_id=400 reason=feature_disabled", logs.output[0])
+        self.assertIn(service.SUPPORT_NOTICE_PATH + " response_id=400 reason=feature_disabled", logs.output[0])
         self.assertNotIn("session", logs.output[0])
 
     def test_equip_data_requires_inventory_and_definitions(self):

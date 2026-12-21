@@ -17,6 +17,8 @@ from database import admin_player as player_database
 from database import admin_inventory as inventory_database
 from database import admin_tutorial as tutorial_database
 import character_boost
+import gifts
+from database import gift_store
 import database.chara_boost
 import database.login_rewards
 import database.gacha
@@ -276,6 +278,9 @@ class AdminHandler:
                     raise ValueError("invalid query")
                 self.respond(200, player_database.player_state(self.server.db, query["id"][0]))
                 return
+            if parsed.path == "/admin/api/gifts":
+                self.respond(200, gifts.admin(self.server))
+                return
             if parsed.path == "/admin/api/login-rewards":
                 query = parse_qs(parsed.query, keep_blank_values=True, strict_parsing=True)
                 if set(query) != {"month"} or len(query["month"]) != 1:
@@ -397,7 +402,7 @@ class AdminHandler:
                                  *_ABILITY_ROUTES, "/admin/api/player-section",
                                  "/admin/api/mail-edit", "/admin/api/gacha-config", "/admin/api/gacha-pools",
                                  "/admin/api/gacha-kinds", "/admin/api/chara-boost", "/admin/api/player-instance",
-                                 "/admin/api/login-rewards",
+                                 "/admin/api/login-rewards", "/admin/api/gifts",
                                  "/admin/api/player-formation", "/admin/api/player-tutorial",
                                  "/admin/api/character-statistics", "/admin/api/character-initial-values",
                                  "/admin/api/skill-type"}:
@@ -463,6 +468,13 @@ class AdminHandler:
             elif self.path == "/admin/api/mail-edit" and set(payload) == {"user_id", "uid", "changes", "expected"}:
                 result = player_database.update_mail(self.server.db, payload["user_id"],
                     payload["uid"], payload["changes"], payload["expected"])
+            elif self.path == "/admin/api/gifts" and set(payload) == {"rows", "materials", "expected"}:
+                try:
+                    with self.server.admin_lock:
+                        result = gifts.admin(self.server, payload)
+                except gift_store.Conflict:
+                    self.respond(409, {"error": "礼包配置已变更，请重新加载"})
+                    return
             elif self.path == "/admin/api/login-rewards" and set(payload) == {"month", "rows", "expected"}:
                 try:
                     with self.server.admin_lock:

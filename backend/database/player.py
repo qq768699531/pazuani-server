@@ -2,9 +2,23 @@ from .core import TUTORIAL_CLEAR, _require_save, _sql, connect
 from .inventory import inventory_transaction
 from . import chara_boost
 
+
+# 来源和暂定字段见 docs/GIFTS.md。库存 ID、名称、图标、日文说明。
+ITEM_DEFINITIONS = (
+    (0, "士気回復薬", 45, "士気を最大まで回復させます。"),
+    (3, "召集令状", 48, "１枚でレアガチャを１回無料で回せます。"),
+    (4, "大召集令状", 49, "１枚で１０連レアガチャを１回無料で回せます。"),
+    (24, "戦国絵巻", 147, "３連の戦国ガチャを回せるガチャ券です。"),
+    (29, "大戦国絵巻", 189, "１０連戦国ガチャを回せるガチャ券です。"),
+)
+
+
 def initialize_saves(db):
     chara_boost.initialize(db)
     with connect(db) as connection:
+        for name in ("gift_revision", "gift_campaigns", "gift_rewards", "gift_materials"):
+            connection.execute(_sql("initialize_" + name))
+        connection.execute(_sql("seed_gift_revision"))
         connection.execute(_sql("initialize_login_rewards"))
         connection.execute(_sql("initialize_tutorial_mission_enemies"))
         connection.execute(_sql("initialize_admin_mail_drafts"))
@@ -30,6 +44,10 @@ def initialize_saves(db):
         connection.execute(_sql("initialize_friend_ids"))
         connection.execute(_sql("initialize_builtin_helpers"))
         connection.execute(_sql("initialize_item_master"))
+        # 用户暂定 use_item_id、ctgry_id 均取库存 ID。不得覆盖已编辑的定义。
+        connection.executemany(_sql("seed_item_definition"), [
+            (key, key, name, description, key, icon) for key, name, icon, description in ITEM_DEFINITIONS
+        ])
         connection.execute(_sql("initialize_training"))
         connection.execute(_sql("initialize_local_orders"))
         connection.execute(_sql("initialize_activity"))

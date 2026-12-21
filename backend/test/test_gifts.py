@@ -1,0 +1,157 @@
+from concurrent.futures import ThreadPoolExecutor
+from types import SimpleNamespace
+from unittest import mock
+
+import character_inventory
+import evolution_inventory
+import gifts
+import wallet
+from database import activities, admin_items, core, mail, player
+from .test_simulated_routes import SignedRequestCase
+
+
+def reward(kind, amount, key=0, level=0):
+    return dict(kind=kind, amount=amount, id=key, level=level)
+
+
+def campaign(*rewards, days=0):
+    return dict(id="", kind="return" if days else "all", title="", msg="", starts=86400,
+                ends=864000, days=days, rewards=list(rewards))
+
+
+class GiftTests(SignedRequestCase):
+    def setUp(self):
+        super().setUp()
+        player.mark_tutorial_complete(self.db, "1")
+        evolution_inventory.initialize(self.db)
+        mail.initialize_mail_rewards(self.db)
+        with core.connect(self.db) as conn, conn:
+            conn.execute("INSERT INTO item_master VALUES (7,3,'薬','説明',1,45)")
+        self.server = SimpleNamespace(db=self.db, character_catalog=self.catalog)
+        self.clock = self.enterContext(mock.patch("server_clock.unix_seconds", return_value=86400))
+        self.material = dict(id=9, category=1, icon=8, price=4, anitama=0, name="石", description="素材")
+
+    def save(self, *rows):
+        return gifts.admin(self.server, dict(rows=list(rows), materials=[self.material],
+                           expected=gifts.admin(self.server)["revision"]))
+
+    def claim(self, user="1"):
+        return self.post("request_gift_param_list", user)
+
+    def login(self, day):
+        self.clock.return_value = day * 86400
+        return self.post("request_loginbonus_itemget", rmode=0)
+
+    def test_empty_boundaries_tutorial_concurrency_and_edits(self):
+        before = wallet.balance(self.db, "1")
+        self.assertFalse(self.claim()["allGiftList"])
+        self.assertEqual(wallet.balance(self.db, "1"), before)
+        saved = self.save(campaign(reward("money", 8)), campaign(reward("anitama", 2)))
+        self.clock.return_value = 86399
+        self.assertFalse(self.claim()["allGiftList"])
+        self.clock.return_value = 86400
+        self.assertFalse(self.claim("2")["allGiftList"])
+        with ThreadPoolExecutor(4) as pool:
+            results = list(pool.map(lambda _: self.claim()["allGiftList"], range(4)))
+        self.assertEqual(sorted(map(len, results)), [0, 0, 0, 2])
+        self.assertEqual(wallet.balance(self.db, "1"), dict(money=before["money"]+8, anitama=before["anitama"]+2))
+        saved["rows"][0]["rewards"][0]["amount"] = 19
+        self.save(*saved["rows"])
+        self.assertFalse(self.claim()["allGiftList"])
+        player.mark_tutorial_complete(self.db, "2")
+        self.clock.return_value = 864000
+        self.assertFalse(self.claim("2")["allGiftList"])
+
+    def test_return_utc_no_calendar_delayed_claim_and_requalification(self):
+        self.save(campaign(reward("item", 2, 7), days=3))
+        self.login(1)
+        self.assertFalse(self.claim()["comebackGiftList"])
+        self.clock.return_value = 3*86400-1
+        self.post("request_loginbonus_itemget", rmode=0)
+        self.login(4)
+        self.assertFalse(self.claim()["comebackGiftList"])
+        self.login(7)
+        self.login(7)
+        self.login(8)
+        entry, = self.claim()["comebackGiftList"]
+        self.assertEqual(entry, dict(use_item_id=3, use_item_num=2, use_item_numNow=2,
+                                     use_item_name="薬", use_item_icon=45))
+        self.assertFalse(self.claim()["comebackGiftList"])
+        self.assertEqual(player.items(self.db, "1")[0][:3], (7, 2, 3))
+        saved = gifts.admin(self.server)["rows"]
+        saved[0]["ends"] = 15*86400
+        self.save(*saved)
+        self.login(11)
+        self.assertEqual(self.claim()["comebackGiftList"][0]["use_item_numNow"], 4)
+        self.login(14)
+        self.clock.return_value = 15*86400
+        self.assertFalse(self.claim()["comebackGiftList"])
+
+    def test_combination_capacity_expansion_and_inventory(self):
+        self.save(campaign(reward("money", 3), reward("character", 2, 73, 2),
+                           reward("material", 99, 9), reward("material", 1, 9), reward("item", 3, 7)),
+                  campaign(reward("friend", 2)))
+        before = wallet.balance(self.db, "1")
+        entry, = self.claim()["allGiftList"]
+        self.assertEqual(entry["friendpoints"], 2)
+        self.assertEqual(wallet.balance(self.db, "1"), before)
+        self.assertEqual(character_inventory.count(self.db, "1")["num"], 1)
+        with activities.transaction(self.db) as tx:
+            tx.put("1", "evo_capacity", 1)
+        rows = self.claim()["allGiftList"]
+        self.assertEqual(len(rows), 5)
+        self.assertEqual(rows[1]["em_icon"], self.catalog[73]["model_id"])
+        self.assertEqual(rows[3]["evolveitem_numNow"], 100)
+        self.assertEqual(rows[4]["use_item_numNow"], 3)
+        units = character_inventory.stock(self.db, "1", self.catalog)["stock_array"]
+        self.assertEqual([r["lv"] for r in units if r["char_id"] == 73], [2, 2])
+        self.assertFalse(self.claim()["allGiftList"])
+
+    def test_army_expansion(self):
+        self.save(campaign(reward("character", 2, 73, 1)))
+        with mock.patch("shop_limits.INITIAL_STORAGE", 2):
+            self.assertFalse(self.claim()["allGiftList"])
+            with activities.transaction(self.db) as tx:
+                tx.put("1", "capacity", 1)
+            self.assertEqual(self.claim()["allGiftList"][0]["em_num"], 2)
+
+    def test_mail_rollback_and_friend_cap(self):
+        self.save(campaign(reward("friend", 20), reward("money", wallet.MAX_INT),
+                           reward("anitama", wallet.MAX_INT)))
+        with activities.transaction(self.db) as tx:
+            tx.put("1", "friend", 99995)
+            wallet.change(tx, "1", money=1, anitama=1)
+        with mock.patch.object(mail.MailTransaction, "add_mail_reward", side_effect=OverflowError):
+            self.post("request_gift_param_list", http=503)
+        self.assertEqual(self.post("request_mail_num")["notOpenNum"], 0)
+        entry, = self.claim()["allGiftList"]
+        self.assertEqual((entry["friendpoints"], entry["friendpointsNow"]), (4, 99999))
+        self.assertFalse(self.claim()["allGiftList"])
+        self.assertEqual(self.post("request_mail_num")["notOpenNum"], 2)
+
+    def test_item_definitions_do_not_grant_or_replace_edits(self):
+        for key, name, icon in [(0, "士気回復薬", 45), (3, "召集令状", 48), (4, "大召集令状", 49),
+                                (24, "戦国絵巻", 147), (29, "大戦国絵巻", 189)]:
+            params = self.post("request_item_param", itm_id=key)["item_param"]
+            self.assertEqual((params["name"], params["icon_id"]), (name, icon))
+            self.assertEqual((params["use_item_id"], params["ctgry_id"]), (key, key))
+            self.assertTrue(params["txt"])
+        self.assertEqual(self.post("request_user_item")["user_items"], [])
+        record = next(r for r in admin_items.catalog(self.db)["items"] if r["item_id"] == 24)
+        admin_items.save(self.db, 24, dict(record["values"], txt="編集済み"), record["revision"])
+        player.initialize_saves(self.db)
+        self.assertEqual(self.post("request_item_param", itm_id=24)["item_param"]["txt"], "編集済み")
+        self.save(campaign(reward("item", 1, 0)), campaign(reward("item", 1, 24), days=2))
+        self.login(1)
+        self.login(3)
+        data = self.claim()
+        self.assertEqual(data["allGiftList"][0]["use_item_id"], 0)
+        self.assertEqual(data["comebackGiftList"][0]["use_item_name"], "戦国絵巻")
+        self.assertEqual([r[0] for r in player.items(self.db, "1")], [0, 24])
+
+    def test_invalid_definitions(self):
+        for row in [campaign(), campaign(reward("money", 1), days=1), campaign(reward("item", 1, 666)),
+                    campaign(reward("character", 1, 73, 99999)), campaign(reward("money", True))]:
+            with self.assertRaises(ValueError):
+                self.save(row)
+        self.assertFalse(gifts.admin(self.server)["rows"])

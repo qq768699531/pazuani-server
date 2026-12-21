@@ -71,6 +71,25 @@ class AdminHttpTests(unittest.TestCase):
         getattr(handler, "do_" + method)()
         return handler.send_response.call_args.args[0], handler.wfile.getvalue(), handler
 
+    def test_gift_config_revision_and_recreation(self):
+        path = "/admin/api/gifts"
+        def save(rows, version, expected=200):
+            body = json.dumps(dict(rows=rows, materials=[], expected=version)).encode()
+            code, data, _ = self.request("POST", path, body, origin="http://192.168.1.2:53184")
+            self.assertEqual(code, expected, data[:200])
+            return json.loads(data)
+        initial = json.loads(self.request("GET", path)[1])
+        self.assertFalse(initial["rows"])
+        row = dict(id="", kind="all", title="礼", msg="", starts=0, ends=2, days=0,
+                   rewards=[dict(kind="money", amount=8, id=0, level=0)])
+        saved = save([row], initial["revision"])
+        self.assertTrue(saved["rows"][0]["id"])
+        save([], initial["revision"], 409)
+        cleared = save([], saved["revision"])
+        save(saved["rows"], cleared["revision"], 400)
+        new = save([row], cleared["revision"])
+        self.assertNotEqual(new["rows"][0]["id"], saved["rows"][0]["id"])
+
     def test_login_reward_month_is_atomic_and_revision_checked(self):
         path = "/admin/api/login-rewards"
         def get():
@@ -375,10 +394,13 @@ class AdminHttpTests(unittest.TestCase):
         with database.core.connect(db) as connection, connection:
             connection.execute("INSERT INTO item_master (item_id,use_item_id,name,txt,ctgry_id,icon_id) "
                                "VALUES (7,0,'Old','',1,45)")
-        original, = json.loads(self.request("GET", path)[1])["items"]
+        def selected():
+            return next(r for r in json.loads(self.request("GET", path)[1])["items"] if r["item_id"] == 7)
+
+        original = selected()
         self.assertEqual(save(values, original["revision"]), 200)
         self.assertEqual(save(values), 400)
-        row, = json.loads(self.request("GET", path)[1])["items"]
+        row = selected()
         self.assertEqual(row["values"], values)
         self.assertEqual(database.player.items(db, "player-1"), [(7, 3, 0, "Potion", "Heal", 1, 45)])
         self.assertEqual(database.player.item_parameters(db, "player-2", 7), (0, "Potion", "Heal", 1, 45))
@@ -386,9 +408,9 @@ class AdminHttpTests(unittest.TestCase):
         self.assertEqual(save(dict(values, use_item_id=1), row["revision"]), 200)
         self.assertEqual(database.player.item_parameters(db, "player-1", 7), (0, "Item", "", 0, 0))
         self.assertEqual(save(None, row["revision"]), 400)
-        row, = json.loads(self.request("GET", path)[1])["items"]
+        row = selected()
         self.assertEqual(save(None, row["revision"]), 400)
-        self.assertEqual(json.loads(self.request("GET", path)[1])["items"], [row])
+        self.assertEqual(selected(), row)
         self.assertEqual(database.player.items(db, "player-1"), [(7, 3, 0, "Item", "", 0, 0)])
 
     def test_friend_admin_is_read_only(self):

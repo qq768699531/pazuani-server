@@ -20,6 +20,7 @@ import wallet
 import service
 import character_boost
 import login_bonus
+import gifts
 from signed_result import RESPONDED, UNHANDLED
 
 
@@ -45,11 +46,14 @@ def dispatch(self, payload):
             return RESPONDED
     elif self.path == service.GIFT_PARAM_LIST_PATH:
         user_id = service.parse_user_id(payload)
-        if database.player.supported_character(self.server.db, user_id) is None:
-            self.error_reason = "save_missing_or_tutorial_state_unsupported"
+        try:
+            data = gifts.request(self.server.db, user_id, self.server.character_catalog)
+        except (LookupError, ValueError, OverflowError):
+            self.respond(503, {"error": "gift configuration or inventory unavailable"})
+            return RESPONDED
+        if data is None:
             self.respond(409, {"error": "save unavailable"})
             return RESPONDED
-        data = service.welcome_gifts(self.server.db, user_id)
     elif self.path == service.SUPPORT_NOTICE_PATH:
         user_id = service.parse_user_id(payload)
         if database.player.supported_character(self.server.db, user_id) is None:
