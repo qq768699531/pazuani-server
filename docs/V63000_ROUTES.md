@@ -6,6 +6,8 @@
 
 **下一项为 008 饭屋首页** `request_restaurant_home.php`，当前关闭。对照原版客户端调用、倒计时参数、响应读取和状态变化，核对[现有入口](../backend/account/signed_player_routes.py)的访问记录、跨日处理和饱腹度衰减。待定规则用交互选项确认后再实施，其余未审核线路保持关闭。
 
+后续可按[全部接口依赖与建议实现顺序](V63000_IMPLEMENTATION_ORDER.md)选择下一项，保留原审核编号。
+
 沿用[原始审核清单](file:///C:/Users/Administrator/.codex/visualizations/2026/12/20/01a2941e-a65f-7940-a837-28b1303ca46e/v63000-review.md)编号。每次覆盖本节的当前进度和下一项，历史细节保留在专题文档和 Git 提交中。后续会话只需读取本节及 [AGENTS.md](../AGENTS.md)，按需查阅相关资料。
 
 ## 路由索引
