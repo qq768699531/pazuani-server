@@ -67,7 +67,7 @@ class RestaurantTests(unittest.TestCase):
         result = restaurant.home(self.db, "a", True, now=tomorrow)
         self.assertEqual(result["manpuku_rate"], 0.75)
         self.assertFalse(result["is_reduce_gauge"])
-        self.assertFalse(result["is_count_down"])
+        self.assertTrue(result["is_count_down"])
         self.assertEqual(self.state("a"), (0.75, "2026-12-14 15:59:58", None, 1))
         restaurant.home(self.db, "a", False, now=tomorrow)
         self.assertEqual(self.state("a")[0], 0.75)
@@ -259,17 +259,56 @@ class RestaurantTests(unittest.TestCase):
 
         self.assertFalse(home(0)["is_count_down"])
         self.assertTrue(home(1)["is_count_down"])
+        first_home = home(2)
+        self.assertEqual((first_home["manpuku_rate"], first_home["reduce_gauge_rate"]), (0.5, 0.2))
+        self.assertTrue(first_home["is_count_down"])
         self.assertEqual(home(2)["manpuku_rate"], 0.3)
         with mock.patch("server_clock.unix_seconds", return_value=int(self.now.timestamp()) + 172800):
             first = restaurant.details(self.db, "a", self.catalog, allow_sample_defaults=True)
-            self.assertEqual(first["reduce_gauge_rate"], 0.2)
+            self.assertEqual(first["reduce_gauge_rate"], 0.0)
             second = restaurant.details(self.db, "a", self.catalog, allow_sample_defaults=True)
             self.assertFalse(second["is_reduce_gauge"])
         self.assertFalse(home(2)["is_count_down"])
         restaurant.exit_restaurant(self.db, "a", now=self.now + timedelta(days=3))
         self.assertFalse(home(3)["is_count_down"])
         self.assertEqual(home(4)["manpuku_rate"], 0.3)
+        last = home(7)
+        self.assertEqual((last["manpuku_rate"], last["reduce_gauge_rate"]), (0.3, 0.3))
+        self.assertFalse(last["is_count_down"])
         self.assertEqual(home(7)["manpuku_rate"], 0)
+
+    def test_home_settles_each_missed_utc_day_once_without_resetting_meal(self):
+        self.set_fullness("a", 0.95)
+        restaurant.exit_restaurant(self.db, "a", now=self.now)
+        midnight = datetime(2026, 12, 15, tzinfo=timezone.utc)
+        before = restaurant.home(self.db, "a", True, now=midnight - timedelta(seconds=1))
+        self.assertTrue(before["is_count_down"])
+        self.assertFalse(before["is_reduce_gauge"])
+        with ThreadPoolExecutor(max_workers=4) as pool:
+            replies = list(pool.map(lambda flag: restaurant.home(
+                self.db, "a", flag, now=midnight), [False, True] * 4))
+        self.assertEqual(sum(r["is_reduce_gauge"] for r in replies), 1)
+        for reply in replies:
+            self.assertTrue(reply["is_count_down"])
+            self.assertAlmostEqual(reply["manpuku_rate"] - reply["reduce_gauge_rate"], 0.75)
+        self.assertEqual(self.state("a")[0], 0.75)
+        later = restaurant.home(self.db, "a", False, now=midnight + timedelta(days=2))
+        self.assertEqual((later["manpuku_rate"], later["reduce_gauge_rate"]), (0.75, 0.4))
+        self.assertEqual(self.state("a")[0], 0.35)
+        self.assertIsNone(restaurant.home(self.db, "b", True, now=midnight))
+        self.assertIsNone(self.state("b"))
+
+    def test_failed_decay_rolls_back_home_timestamp_and_fullness(self):
+        self.set_fullness("a", 0.6)
+        restaurant.exit_restaurant(self.db, "a", now=self.now)
+        before = self.state("a")
+        later = self.now + timedelta(days=2)
+        with mock.patch.object(database.restaurant.RestaurantTransaction, "put",
+                               side_effect=sqlite3.IntegrityError("rejected")):
+            with self.assertRaises(sqlite3.IntegrityError):
+                restaurant.home(self.db, "a", True, now=later)
+        self.assertEqual(self.state("a"), before)
+        self.assertEqual(restaurant.home(self.db, "a", True, now=later)["reduce_gauge_rate"], 0.2)
 
     def test_meal_decay_and_daily_reward(self):
         self.seed_food(money=500_000_000)

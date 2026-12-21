@@ -111,6 +111,26 @@ class PublishedRoutesTests(SignedRequestCase):
         self.assertEqual(self.post("request_stock"), before)
         self.post("request_dukan")
 
+    def test_signed_restaurant_home_requires_boolean_and_uses_saved_leader(self):
+        action = "request_restaurant_home"
+        self.post(action, http=400)
+        self.post(action, is_realtime_countdown_end=1, http=400)
+        self.post(action, "missing", is_realtime_countdown_end=False, http=409)
+        with database.restaurant.restaurant_transaction(self.db, write=True) as tx:
+            tx.update_restaurant_fullness("1", 0.7)
+            tx.put("1", "meal.day", 20000)
+        from datetime import datetime, timezone
+        with mock.patch("server_clock.utc_now", return_value=datetime.fromtimestamp(20002 * 86400, timezone.utc)):
+            result = self.post(action, is_realtime_countdown_end=True)
+            self.assertEqual(result, dict(is_reduce_gauge=True, reduce_gauge_rate=0.2,
+                                          manpuku_rate=0.7, is_count_down=True, is_event=False,
+                                          server_date="2024-10-06 00:00:00"))
+            self.assertEqual(self.post(action, is_realtime_countdown_end=False),
+                             dict(result, manpuku_rate=0.5, is_reduce_gauge=False, reduce_gauge_rate=0.0))
+            self.assertEqual(self.post(action, "2", is_realtime_countdown_end=False)["manpuku_rate"], 0)
+        for other in ("request_restaurant", "request_restaurant_exit", "request_restaurant_give"):
+            self.post(other, expected=400)
+
     def test_signed_story_queries_use_selection_and_saved_unlocks_without_progress(self):
         action = "request_adv_part_data"
         rows = definitions.tutorial_rows()

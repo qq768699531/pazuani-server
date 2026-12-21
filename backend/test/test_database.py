@@ -149,7 +149,9 @@ class DatabaseTest(unittest.TestCase):
             preferences.set_picture(path, "a", 1)
             mail.deliver(path, "a", "m", "subject", "body", "date", False, money=1)
             database.player.put_item(path, "a", 5, 2, 0, "", "", 0, 0)
-            restaurant.home(path, "a", False)
+            with database.restaurant.restaurant_transaction(path, write=True) as tx:
+                tx.record_restaurant_home("a", "2026-12-13 00:00:00", 0)
+                tx.put("a", "meal.decay_through", 20000)
             self.assertTrue(database.player.delete_save(path, "a"))
             self.assertFalse(database.player.delete_save(path, "a"))
             self.assertIsNone(wallet.balance(path, "a"))
@@ -160,4 +162,6 @@ class DatabaseTest(unittest.TestCase):
             self.assertEqual(wallet.balance(path, "a"), {"money": 0, "anitama": 0})
             self.assertEqual(mail.count(path, "a"), {"notOpenNum": 0})
             self.assertEqual(database.player.items(path, "a"), [])
-            self.assertEqual(restaurant.home(path, "a", False)["manpuku_rate"], 0)
+            with database.restaurant.restaurant_transaction(path) as tx:
+                self.assertIsNone(tx.state("a"))
+                self.assertIsNone(tx.value("a", "meal.decay_through", None))

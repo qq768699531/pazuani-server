@@ -883,7 +883,12 @@ class WireProtocolTest(unittest.TestCase):
                 self.assertEqual(request(service.SAVE_CHECK_PATH, claim,
                                          {"Origin": "https://example.test"})[0], 403)
                 self._check_preferences(request, claim)
-                self._check_restaurant(request, claim)
+                self.assertEqual(request(service.RESTAURANT_HOME_PATH,
+                                         {**claim, "is_realtime_countdown_end": False})[0], 409)
+                fixtures.create_saves(db, [("restaurant-test", 7)])
+                starter = character_definitions.stock_character(character_definitions.load(db), 7, db=db)
+                character_inventory.initialize_starter_inventory(db, "restaurant-test", starter)
+                self._check_restaurant(request, {**claim, "user_id": "restaurant-test"})
                 self._check_player_routes(request, claim)
                 self._check_mail_rewards(request, claim, db)
                 self._check_story_gift_sale(request, claim, server)

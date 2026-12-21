@@ -7,6 +7,7 @@ import wallet
 
 
 ODANGO_PRICE = 50_000_000
+DAILY_DECAY = 0.2
 SAMPLE_REDUCTION = 0.2
 SAMPLE_GAINS = (0.1, 0.2, 0.3, 0.4, 0.5)
 SAMPLE_GAUGE_LIMITS = {
@@ -37,10 +38,12 @@ def _require_sample_rules(allow_sample_defaults):
 
 
 def _fullness(tx, user, rate, day):
-    previous = tx.value(user, "meal.day", day)
-    # 当天仍有时间重置腹時計，仅扣除完整错过的日期。
-    reduced = min(rate, max(0, day - previous - 1) * SAMPLE_REDUCTION)
-    return round(rate-reduced, 6), round(reduced, 6)
+    # 首页只结算到昨天，进出饭屋或喂食才重置今天的腹時計。
+    previous = max(tx.value(user, "meal.day", -1), tx.value(user, "meal.decay_through", -1))
+    if previous < 0 or previous >= day - 1:
+        return rate, 0.0
+    reduced = min(rate, round((day - previous - 1) * DAILY_DECAY, 6))
+    return round(rate - reduced, 6), reduced
 
 
 def _visit(tx, user, rate, day):
@@ -157,17 +160,24 @@ def _server_date(now):
 def home(db, user_id, is_realtime_countdown_end, *, now=None):
     if type(is_realtime_countdown_end) is not bool:
         raise ValueError("invalid restaurant countdown flag")
-    now = now or server_clock.utc_now()
-    server_date = _server_date(now)
     with database.restaurant.restaurant_transaction(db, write=True) as transaction:
-        if not transaction.save_exists(user_id):
+        if not transaction.save_exists(user_id) or transaction.restaurant_fullness(user_id) is None:
             return None
+        if now is None:
+            now = server_clock.utc_now()
+        server_date = _server_date(now)
         rate = transaction.record_restaurant_home(user_id, server_date, int(is_realtime_countdown_end))
         day = int(now.timestamp()) // 86400
-        rate, reduced = _fullness(transaction, user_id, rate, day)
+        current, reduced = _fullness(transaction, user_id, rate, day)
+        if reduced:
+            transaction.update_restaurant_fullness(user_id, current)
+        countdown = current > 0 and transaction.value(user_id, "meal.day", -1) < day
+        if (countdown or reduced) and transaction.value(user_id, "meal.decay_through", -1) < day - 1:
+            transaction.put(user_id, "meal.decay_through", day - 1)
+        # MyPageHomeMenuTop 0x5A05B4–0x5A05D4 自行从原值减去本次降幅。
         return {
             "is_reduce_gauge": bool(reduced),
-            "is_count_down": rate > 0 and transaction.value(user_id, "meal.day", day) < day,
+            "is_count_down": countdown,
             "is_event": False,
             "reduce_gauge_rate": reduced,
             "manpuku_rate": float(rate),

@@ -2,9 +2,9 @@
 
 ## 签名接口审核进度
 
-已审核至 **007 首页待播剧情**，按用户决定暂缓，等 017 播放回执及必要的播放依赖就绪后一起开放。见[首页待播剧情审核记录](STORY_V63000.md#007-首页待播剧情暂缓)。[006 助战通知](SUPPORT_NOTICE.md)仍等 066。最近开放的是 005 全员与回归礼包（`a267c18`）。[签名白名单](../backend/account/signed_dispatch.py)已开放 **41/187**，剩余 146 个。
+已审核至 **008 饭屋首页**，已开放 `request_restaurant_home.php`，见[饭屋首页审核记录](RESTAURANT_HOME.md)。[006 助战通知](SUPPORT_NOTICE.md)等 066，[007 首页待播剧情](STORY_V63000.md#007-首页待播剧情暂缓)等 017 和必要的播放依赖。[签名白名单](../backend/account/signed_dispatch.py)已开放 **42/187**，剩余 145 个。
 
-**下一项为 008 饭屋首页** `request_restaurant_home.php`，当前关闭。对照原版客户端调用、倒计时参数、响应读取和状态变化，核对[现有入口](../backend/account/signed_player_routes.py)的访问记录、跨日处理和饱腹度衰减。待定规则用交互选项确认后再实施，其余未审核线路保持关闭。
+**下一项建议 074 退出饭屋** `request_restaurant_exit.php`，当前关闭。按依赖顺序核对原版退出调用、重复请求、跨日结算与腹時計重置，随后处理 072、073、009。待定规则用交互选项确认后再实施。
 
 后续可按[全部接口依赖与建议实现顺序](V63000_IMPLEMENTATION_ORDER.md)选择下一项，保留原审核编号。
 
