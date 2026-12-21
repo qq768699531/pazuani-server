@@ -128,8 +128,20 @@ class PublishedRoutesTests(SignedRequestCase):
             self.assertEqual(self.post(action, is_realtime_countdown_end=False),
                              dict(result, manpuku_rate=0.5, is_reduce_gauge=False, reduce_gauge_rate=0.0))
             self.assertEqual(self.post(action, "2", is_realtime_countdown_end=False)["manpuku_rate"], 0)
-        for other in ("request_restaurant", "request_restaurant_exit", "request_restaurant_give"):
+        for other in ("request_restaurant", "request_restaurant_give"):
             self.post(other, expected=400)
+
+    def test_restaurant_exit_stays_closed_until_entry_is_recorded(self):
+        with database.restaurant.restaurant_transaction(self.db, write=True) as tx:
+            tx.update_restaurant_fullness("1", 0.7)
+            tx.put("1", "meal.day", 20000)
+            before = tx.state("1")
+        for _ in range(2):
+            self.post("request_restaurant_exit", expected=400)
+            self.assertEqual(self.last_header["description"], "Feature disabled")
+        with database.restaurant.restaurant_transaction(self.db) as tx:
+            self.assertEqual(tx.state("1"), before)
+            self.assertEqual(tx.value("1", "meal.day"), 20000)
 
     def test_signed_story_queries_use_selection_and_saved_unlocks_without_progress(self):
         action = "request_adv_part_data"
