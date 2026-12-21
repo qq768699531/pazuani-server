@@ -46,6 +46,20 @@ v63000 播放 START 后仍会调用 `MoveBattle`。默认顺序物语采用项�
 | `request_adv_part_present_item_user_add.php` | 领取礼物。0x6554B4 把同一对编号交给 `EventElementPresent`，0x77FF48 至 0x77FF70 构造请求，0x6C09DC 取事件号写入。礼物目录按实际剧情号、事件号和礼物 ID 匹配。 |
 | `request_set_adv_part_play_flag.php` | 播放回执。0x652A74 至 0x652A98 读取 `m_advPartId`、`m_eventKind`。回执只使用 0 至 3 的触发类型，领取礼物不会产生播放记录。 |
 
+## 007 首页待播剧情（暂缓）
+
+用户决定等 017 播放回执及必要的播放依赖就绪后一起开放。当前签名入口关闭，即使默认排期没有推送，也不会返回成功的空列表。
+
+### Android v63000 首页流程
+
+- `INetReqAdvPartAllUserStockHome_methods.txt` 第 9–46 行显示回调号为 71，`request_adv_part_all_user_stock_home.php` 只使用通用会话、用户和设备参数，解析为 `AdvPartAllUserStockHomeResponse`。同目录 `MyPageHomeMenuTop_methods.txt` 第 1749–1752、1799–1815、1920–1952 行显示主页等待请求结束，再读取整数列表 `advPartIdList`。空列表跳过首页剧情。
+- ARM64 `libil2cpp.so` 0x5A03D4–0x5A0448 检查数量至少为 1，取索引 0 的实际剧情号，以类型 3（HOME）创建 `EventPlayTask`。0x5A0480–0x5A0488 调用 0x8C1544 移除索引 0，列表长度减一并前移后续元素。这只改变本次响应的内存列表，不能据此写入玩家播放记录。
+- 播放任务以实际剧情号和区域 -1 复查 003，按 HOME 取 `home_event_id`。重新开放前须核对 015 赠礼预加载及脚本需要的角色、赠礼等依赖。017 提交实际剧情号和触发类型 3，详见上文 `EventPlayTask.Update` 的地址和参数。017 关闭期间，刷新首页可能再次取到同一条剧情。
+
+### 现有项目筛选规则
+
+[首页查询](../backend/account/signed_player_routes.py)检查存档，按[剧情排期](../backend/account/story_progress.py)顺序读取普通剧情。教程完成且满足全部 `requires` 后，仅列出 `home_stock=true`、`home_event_id>0` 且该存档没有对应 HOME 回执的 `response.advPartId`。其他类型回执不能消耗首页待播项。查询不写入进度。默认顺序物语全部关闭推送，教程映射中的 HOME 事件也不会自动入队。以上筛选和顺序沿用项目配置，原服排期未知。
+
 ## parts 数组
 
 每条记录对应一次关卡与区域的剧情查询。关卡可包含多个区域，按配置顺序展示。所有编号均为整数。

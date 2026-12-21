@@ -2,9 +2,9 @@
 
 ## 签名接口审核进度
 
-已审核至 **006 助战通知**，本项暂缓，等 066 助战奖励有真实结算来源后一起开放。见 [助战通知审核记录](SUPPORT_NOTICE.md)。最近开放的是 005 全员与回归礼包（`a267c18`）。[签名白名单](../backend/account/signed_dispatch.py)已开放 **41/187**，剩余 146 个。
+已审核至 **007 首页待播剧情**，按用户决定暂缓，等 017 播放回执及必要的播放依赖就绪后一起开放。见[首页待播剧情审核记录](STORY_V63000.md#007-首页待播剧情暂缓)。[006 助战通知](SUPPORT_NOTICE.md)仍等 066。最近开放的是 005 全员与回归礼包（`a267c18`）。[签名白名单](../backend/account/signed_dispatch.py)已开放 **41/187**，剩余 146 个。
 
-**下一项为 007 首页待播剧情** `request_adv_part_all_user_stock_home.php`，当前关闭。对照原版主页调用、响应读取和播放条件，核对[现有筛选](../backend/account/signed_player_routes.py)使用的解锁条件、首页事件配置及已播放记录。待定规则用交互选项确认后再实施，006 和 008 及后续保持关闭。
+**下一项为 008 饭屋首页** `request_restaurant_home.php`，当前关闭。对照原版客户端调用、倒计时参数、响应读取和状态变化，核对[现有入口](../backend/account/signed_player_routes.py)的访问记录、跨日处理和饱腹度衰减。待定规则用交互选项确认后再实施，其余未审核线路保持关闭。
 
 沿用[原始审核清单](file:///C:/Users/Administrator/.codex/visualizations/2026/12/20/01a2941e-a65f-7940-a837-28b1303ca46e/v63000-review.md)编号。每次覆盖本节的当前进度和下一项，历史细节保留在专题文档和 Git 提交中。后续会话只需读取本节及 [AGENTS.md](../AGENTS.md)，按需查阅相关资料。
 

@@ -96,7 +96,9 @@ class PublishedRoutesTests(SignedRequestCase):
         self.assertFalse(signed_dispatch.OPEN_PATHS - service.IMPLEMENTED_POST_PATHS)
         self.assertIn(service.SAVE_CREATE_PATH, signed_dispatch.OPEN_PATHS)
         self.assertTrue({service.CHARACTER_SYNTHESIS_PATH,
-                         service.FRIEND_GACHA_PATH, service.SUPPORT_NOTICE_PATH}.isdisjoint(signed_dispatch.OPEN_PATHS))
+                         service.FRIEND_GACHA_PATH, service.SUPPORT_NOTICE_PATH,
+                         service.ADV_STOCK_HOME_PATH, service.ADV_PLAY_FLAG_PATH,
+                         service.ADV_PRESENT_LIST_PATH}.isdisjoint(signed_dispatch.OPEN_PATHS))
         self.assertEqual(self.post("request_savedata_check"), {"result": 1})
         self.post("request_savedata_create", user="new", character_id=0, inviteCode="", http=503)
         self.assertFalse(database.player.save_exists(self.db, "new"))
