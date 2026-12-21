@@ -128,7 +128,7 @@ class PublishedRoutesTests(SignedRequestCase):
             self.assertEqual(self.post(action, is_realtime_countdown_end=False),
                              dict(result, manpuku_rate=0.5, is_reduce_gauge=False, reduce_gauge_rate=0.0))
             self.assertEqual(self.post(action, "2", is_realtime_countdown_end=False)["manpuku_rate"], 0)
-        self.post("request_restaurant_give", expected=400)
+        self.post("request_restaurant_give", osyokuji_type=0, http=409)
 
     def test_signed_restaurant_visit_and_exit(self):
         enter, leave = "request_restaurant", "request_restaurant_exit"
@@ -145,7 +145,31 @@ class PublishedRoutesTests(SignedRequestCase):
         self.post(leave, "2", http=409)
         self.assertEqual(self.post(leave), {})
         self.assertEqual(self.post(leave), {})
-        self.post("request_restaurant_give", expected=400)
+        self.post("request_restaurant_give", osyokuji_type=0, http=409)
+
+    def test_signed_meals_use_saved_inventory_and_share_full_reward(self):
+        action = "request_restaurant_give"
+        self.post(action, http=400)
+        for invalid in (True, "1", -1, 5, 1.0):
+            self.post(action, osyokuji_type=invalid, http=400)
+        database.player.put_item(self.db, "1", 54, 2, 51, "meal", "", 0, 0)
+        with database.restaurant.restaurant_transaction(self.db, write=True) as tx:
+            tx.update_wallet_balance("1", 50_000_000, 0)
+        self.post(action, osyokuji_type=4, http=409)
+        self.post("request_restaurant")
+        self.post(action, osyokuji_type=1, http=409)
+        self.assertEqual(self.post(action, osyokuji_type=0, price=1),
+                         dict(manpuku_rate=0.1, osyokujiType=0, reward=None))
+        self.post(action, osyokuji_type=0, http=409)
+        self.assertEqual(self.post(action, osyokuji_type=4)["manpuku_rate"], 0.6)
+        self.assertEqual(self.post(action, osyokuji_type=4), dict(
+            manpuku_rate=0.8, osyokujiType=4,
+            reward=dict(name="あに玉", num=1, icon_id=183, isAnitama=True)))
+        self.assertEqual(wallet.balance(self.db, "1"), dict(money=0, anitama=1))
+        items = self.post("request_user_item")["user_items"]
+        self.assertEqual(next(i["num"] for i in items if i["item_id"] == 54), 0)
+        self.assertIsNone(self.post("request_restaurant")["reward"])
+        self.assertEqual(self.post("request_restaurant_exit"), {})
 
     def test_signed_story_queries_use_selection_and_saved_unlocks_without_progress(self):
         action = "request_adv_part_data"

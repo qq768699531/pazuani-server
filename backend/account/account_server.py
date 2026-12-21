@@ -29,7 +29,7 @@ class AccountServer(ThreadingHTTPServer):
 
     def __init__(self, address, db, original_config=None, signed_protocol_enabled=False,
                  character_catalog=None, character_placeholder_defaults=False, story_gift_catalog=None,
-                 restaurant_sample_rules=False, character_inventory_enabled=False,
+                 character_inventory_enabled=False,
                  recovery_rules=None, tutorial_definitions=None, diagnostic_path=None,
                  story_characters=None):
         self.db = db
@@ -39,7 +39,6 @@ class AccountServer(ThreadingHTTPServer):
         self.story_characters = story_characters
         self.tutorial_definitions = tutorial_definitions
         self.character_placeholder_defaults = character_placeholder_defaults
-        self.restaurant_sample_rules = restaurant_sample_rules
         self.character_inventory_enabled = character_inventory_enabled
         self.recovery_rules = recovery_rules
         self.story_gift_catalog = story_gift_catalog if story_gift_catalog is not None else {}
@@ -48,8 +47,6 @@ class AccountServer(ThreadingHTTPServer):
             raise ValueError("signed protocol mode requires 127.0.0.1:53164 or 127.0.0.1:53165")
         if character_placeholder_defaults and not signed_protocol_enabled:
             raise ValueError("character test defaults require restricted compatibility mode")
-        if restaurant_sample_rules and not signed_protocol_enabled:
-            raise ValueError("restaurant test defaults require restricted compatibility mode")
         if character_inventory_enabled and not signed_protocol_enabled:
             raise ValueError("character inventory test requires restricted compatibility mode")
         if recovery_rules is not None and (not signed_protocol_enabled or not isinstance(recovery_rules, recovery.Rules)):

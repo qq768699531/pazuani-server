@@ -102,7 +102,7 @@ def main(runtime=None, port=SERVER_PORT, character_catalog_path=None, recovery_r
             story_characters=story_characters,
             character_placeholder_defaults=False,
             story_gift_catalog=gifts,
-            restaurant_sample_rules=False, character_inventory_enabled=True,
+            character_inventory_enabled=True,
             recovery_rules=recovery_rules,
             tutorial_definitions=tutorials,
             diagnostic_path=diagnostic_path,

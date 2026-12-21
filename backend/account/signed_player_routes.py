@@ -140,12 +140,11 @@ def dispatch(self, payload):
             return RESPONDED
     elif self.path == service.RESTAURANT_GIVE_PATH:
         user_id = service.parse_user_id(payload)
-        if not self.server.restaurant_sample_rules:
-            self.respond(503, {"error": "restaurant test rules not enabled"})
-            return RESPONDED
         try:
-            data = restaurant.give(self.server.db, user_id, payload.get("osyokuji_type"),
-                                   allow_sample_defaults=True)
+            data = restaurant.give(self.server.db, user_id, payload.get("osyokuji_type"))
+        except restaurant.InvalidMealRules:
+            self.respond(503, {"error": "restaurant configuration unavailable"})
+            return RESPONDED
         except restaurant.InsufficientMoney:
             self.respond(409, {"error": "insufficient restaurant money"})
             return RESPONDED
@@ -156,10 +155,9 @@ def dispatch(self, payload):
             self.respond(409, {"error": "restaurant already full"})
             return RESPONDED
         if data is None:
-            self.error_reason = "restaurant_give_returned_none"
-            self.respond(409, {"error": "save unavailable"})
+            self.error_reason = "restaurant_visit_unavailable"
+            self.respond(409, {"error": "restaurant visit unavailable"})
             return RESPONDED
-        logging.warning("Restaurant uses synthetic test rules")
     elif self.path == service.MAIL_NUM_PATH:
         data = service.mail_count(self.server.db, payload)
         if data is None:

@@ -12,7 +12,8 @@ import wallet
 ODANGO_PRICE = 50_000_000
 DAILY_DECAY = 0.2
 FULL_REWARD_COST = 0.2
-SAMPLE_GAINS = (0.1, 0.2, 0.3, 0.4, 0.5)
+# MyPageRestaurantTop.UpdateRestaurantItemIcon 0x63BC00，按按钮枚举映射 UserItem.item_id。
+FOOD_ITEMS = {1: 51, 2: 52, 3: 53, 4: 54}
 GAUGE_FIELDS = ("gauge_red_white_limit", "gauge_red_limit", "gauge_orange_limit",
                 "gauge_yellow_limit", "gauge_white_limit", "gauge_black_limit")
 MAX_INT = 2 ** 31 - 1
@@ -30,11 +31,8 @@ class AlreadyFull(LookupError):
     pass
 
 
-def _require_sample_rules(allow_sample_defaults):
-    if type(allow_sample_defaults) is not bool:
-        raise ValueError("invalid restaurant test mode")
-    if not allow_sample_defaults:
-        raise LookupError("restaurant rules unavailable outside restricted compatibility mode")
+class InvalidMealRules(ValueError):
+    pass
 
 
 def _fullness(tx, user, rate, day):
@@ -138,30 +136,43 @@ def details(db, user_id, character_catalog):
         }
 
 
-def give(db, user_id, osyokuji_type, *, allow_sample_defaults=False):
-    _require_sample_rules(allow_sample_defaults)
+def _saved_visit(tx, user):
+    if not tx.save_exists(user):
+        return None
+    row = tx.restaurant_details(user)
+    if (row is None or row[0] != tx.value(user, "meal.leader", -1)
+            or row[1] != tx.value(user, "meal.serial", -1)):
+        return None
+    return row[2], tx.value(user, "meal.inside", -1)
+
+
+def give(db, user_id, osyokuji_type):
     if type(osyokuji_type) is not int or not 0 <= osyokuji_type <= 4:
         raise ValueError("invalid restaurant meal")
-    with database.restaurant.restaurant_transaction(db, write=True) as transaction:
-        row = transaction.restaurant_fullness(user_id)
-        if row is None:
+    try:
+        gain = numeric_rules.load_economy_rewards(db)["restaurant"]["fullness_gains"][osyokuji_type]
+    except (ValueError, LookupError) as error:
+        raise InvalidMealRules("invalid restaurant configuration") from error
+    if gain <= 0:
+        raise InvalidMealRules("missing restaurant fullness gain")
+    with database.restaurant.restaurant_transaction(db, write=True) as tx:
+        visit = _saved_visit(tx, user_id)
+        if visit is None or visit[1] != 1:
             return None
         day = server_clock.unix_seconds() // 86400
-        current, _ = _fullness(transaction, user_id, row[0], day)
+        current, _ = _fullness(tx, user_id, visit[0], day)
         if current >= 1:
             raise AlreadyFull("restaurant already full")
         if osyokuji_type == 0:
-            changed = transaction.spend_money(user_id, ODANGO_PRICE)
-            if not changed:
+            if not tx.spend_money(user_id, ODANGO_PRICE):
                 raise InsufficientMoney("insufficient restaurant money")
-        else:
-            changed = transaction.consume_item(user_id, 50 + osyokuji_type)
-            if not changed:
-                raise InsufficientItems("insufficient restaurant items")
-        rate = min(1.0, round(current + SAMPLE_GAINS[osyokuji_type], 6))
-        transaction.put(user_id, "meal.day", day)
-        rate, reward = _claim_full_reward(transaction, user_id, rate, day)
-        transaction.update_restaurant_fullness(user_id, rate)
+        elif not tx.consume_item(user_id, FOOD_ITEMS[osyokuji_type]):
+            raise InsufficientItems("insufficient restaurant items")
+        rate = min(1.0, round(current + gain, 6))
+        tx.put(user_id, "meal.day", day)
+        rate, reward = _claim_full_reward(tx, user_id, rate, day)
+        tx.update_restaurant_fullness(user_id, rate)
+        # 073 的目标值直接写入饱腹条，不走 072 的扣减动画。
         return {"manpuku_rate": rate, "osyokujiType": osyokuji_type, "reward": reward}
 
 
@@ -206,13 +217,10 @@ def home(db, user_id, is_realtime_countdown_end, *, now=None):
 
 def exit_restaurant(db, user_id, *, now=None):
     with database.restaurant.restaurant_transaction(db, write=True) as tx:
-        if not tx.save_exists(user_id):
+        visit = _saved_visit(tx, user_id)
+        if visit is None:
             return None
-        row = tx.restaurant_details(user_id)
-        if (row is None or row[0] != tx.value(user_id, "meal.leader", -1)
-                or row[1] != tx.value(user_id, "meal.serial", -1)):
-            return None
-        inside = tx.value(user_id, "meal.inside", -1)
+        rate, inside = visit
         if inside == 0:
             return {}
         if inside != 1:
@@ -220,6 +228,6 @@ def exit_restaurant(db, user_id, *, now=None):
         if now is None:
             now = server_clock.utc_now()
         tx.record_restaurant_exit(user_id, _server_date(now))
-        _visit(tx, user_id, row[2], int(now.timestamp()) // 86400)
+        _visit(tx, user_id, rate, int(now.timestamp()) // 86400)
         tx.put(user_id, "meal.inside", 0)
         return {}

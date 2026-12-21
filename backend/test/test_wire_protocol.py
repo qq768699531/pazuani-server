@@ -513,12 +513,16 @@ class WireProtocolTest(unittest.TestCase):
         self.assertEqual(request(service.RESTAURANT_EXIT_PATH, claim)[0], 409)
         self.assertEqual(request(service.RESTAURANT_DETAIL_PATH, claim, signed=False)[0], 400)
         self.assertEqual(request(service.RESTAURANT_DETAIL_PATH, claim)[0], 200)
+        meal = {**claim, "osyokuji_type": 2}
+        self.assertEqual(request(service.RESTAURANT_GIVE_PATH, meal, signed=False)[0], 400)
+        self.assertEqual(request(service.RESTAURANT_GIVE_PATH, meal),
+                         (200, dict(manpuku_rate=0.3, osyokujiType=2, reward=None)))
         self.assertEqual(request(service.RESTAURANT_EXIT_PATH, claim), (200, {}))
         self.assertEqual(request(service.RESTAURANT_EXIT_PATH, claim), (200, {}))
         self.assertEqual(request(service.RESTAURANT_EXIT_PATH,
                                  {**claim, "user_id": "missing"})[0], 409)
         self.assertEqual(request(service.RESTAURANT_GIVE_PATH,
-                                 {**claim, "osyokuji_type": 0})[0], 503)
+                                 {**claim, "osyokuji_type": 0})[0], 409)
 
     def _check_login_rewards(self, request, claim, db):
         from database import login_rewards
@@ -652,8 +656,6 @@ class WireProtocolTest(unittest.TestCase):
                     account_server.AccountServer(address, db, original_config=config, signed_protocol_enabled=True)
             with self.assertRaises(ValueError):
                 account_server.AccountServer(("127.0.0.1", 0), db, character_placeholder_defaults=True)
-            with self.assertRaises(ValueError):
-                account_server.AccountServer(("127.0.0.1", 0), db, restaurant_sample_rules=True)
             with self.assertRaises(ValueError):
                 account_server.AccountServer(("127.0.0.1", 0), db, character_inventory_enabled=True)
             with self.assertRaises(ValueError):
@@ -892,6 +894,7 @@ class WireProtocolTest(unittest.TestCase):
                 catalog = character_definitions.load(db)
                 starter = character_definitions.stock_character(catalog, 7, db=db)
                 character_inventory.initialize_starter_inventory(db, "restaurant-test", starter)
+                database.player.put_item(db, "restaurant-test", 52, 1, 0, "meal", "", 0, 0)
                 visit = {**claim, "user_id": "restaurant-test"}
                 self.assertEqual(request(service.RESTAURANT_DETAIL_PATH, visit)[0], 503)
                 with mock.patch.object(server, "character_catalog", catalog):
