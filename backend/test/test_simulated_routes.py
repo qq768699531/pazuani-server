@@ -128,20 +128,24 @@ class PublishedRoutesTests(SignedRequestCase):
             self.assertEqual(self.post(action, is_realtime_countdown_end=False),
                              dict(result, manpuku_rate=0.5, is_reduce_gauge=False, reduce_gauge_rate=0.0))
             self.assertEqual(self.post(action, "2", is_realtime_countdown_end=False)["manpuku_rate"], 0)
-        for other in ("request_restaurant", "request_restaurant_give"):
-            self.post(other, expected=400)
+        self.post("request_restaurant_give", expected=400)
 
-    def test_restaurant_exit_stays_closed_until_entry_is_recorded(self):
+    def test_signed_restaurant_visit_and_exit(self):
+        enter, leave = "request_restaurant", "request_restaurant_exit"
+        self.post(leave, http=409)
+        self.post(enter, "missing", http=409)
         with database.restaurant.restaurant_transaction(self.db, write=True) as tx:
             tx.update_restaurant_fullness("1", 0.7)
-            tx.put("1", "meal.day", 20000)
-            before = tx.state("1")
-        for _ in range(2):
-            self.post("request_restaurant_exit", expected=400)
-            self.assertEqual(self.last_header["description"], "Feature disabled")
-        with database.restaurant.restaurant_transaction(self.db) as tx:
-            self.assertEqual(tx.state("1"), before)
-            self.assertEqual(tx.value("1", "meal.day"), 20000)
+        detail = self.post(enter)
+        self.assertEqual(detail["model_id"], 16)
+        self.assertEqual(detail["chara_name"], self.catalog[41]["name"])
+        self.assertEqual(detail["manpuku_rate"], 0.7)
+        self.assertEqual(detail["add_param"], dict(hp_max=5, attack_max=5, recovery_max=5))
+        self.assertEqual(detail["odango_price"], 50_000_000)
+        self.post(leave, "2", http=409)
+        self.assertEqual(self.post(leave), {})
+        self.assertEqual(self.post(leave), {})
+        self.post("request_restaurant_give", expected=400)
 
     def test_signed_story_queries_use_selection_and_saved_unlocks_without_progress(self):
         action = "request_adv_part_data"

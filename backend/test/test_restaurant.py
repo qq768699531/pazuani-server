@@ -1,5 +1,4 @@
 import json
-import os
 import sqlite3
 import tempfile
 import unittest
@@ -21,7 +20,7 @@ class RestaurantTests(unittest.TestCase):
     def setUp(self):
         directory = tempfile.TemporaryDirectory()
         self.addCleanup(directory.cleanup)
-        self.db = os.path.join(directory.name, "restaurant.sqlite")
+        self.db = fixtures.two_databases(directory.name)
         self.now = datetime(2026, 12, 13, 15, 59, 58, tzinfo=timezone.utc)
         clock = mock.patch("server_clock.unix_seconds", return_value=int(self.now.timestamp()))
         clock.start()
@@ -34,7 +33,7 @@ class RestaurantTests(unittest.TestCase):
                         "param": {"em_id": 1, "em_name": "角色一", "em_spat": {}, "em_cnat": {}, "em_cnat2": {}}}
         character_inventory.initialize_starter_inventory(self.db, "a", self.starter)
         self.catalog = {
-            1: {"name": "角色一", "model_id": 7},
+            1: {"name": "角色一", "model_id": 7, "param": dict(em_hpmax=100, em_atmax=80, em_remax=40)},
             2: {"name": "角色二", "model_id": 8},
         }
 
@@ -76,14 +75,16 @@ class RestaurantTests(unittest.TestCase):
     def test_exit_persists_without_changing_fullness_or_home_state(self):
         restaurant.home(self.db, "a", True, now=self.now)
         self.set_fullness("a", 0.5)
+        self.assertIsNone(restaurant.exit_restaurant(self.db, "a", now=self.now))
+        restaurant.details(self.db, "a", self.catalog)
         later = self.now + timedelta(seconds=1)
         self.assertEqual(restaurant.exit_restaurant(self.db, "a", now=later), {})
         self.assertEqual(restaurant.exit_restaurant(self.db, "a", now=later), {})
         self.assertEqual(self.state("a"), (
             0.5, "2026-12-13 15:59:58", "2026-12-13 15:59:59", 1,
         ))
-        self.assertEqual(restaurant.exit_restaurant(self.db, "b", now=later), {})
-        self.assertEqual(self.state("b"), (0, None, "2026-12-13 15:59:59", 0))
+        self.assertIsNone(restaurant.exit_restaurant(self.db, "b", now=later))
+        self.assertIsNone(self.state("b"))
 
     def test_missing_save_and_bad_input_do_not_create_state(self):
         self.assertIsNone(restaurant.home(self.db, "missing", False, now=self.now))
@@ -92,6 +93,7 @@ class RestaurantTests(unittest.TestCase):
         for flag in (0, 1, "false", None, [], {}):
             with self.subTest(flag=flag), self.assertRaises(ValueError):
                 restaurant.home(self.db, "a", flag, now=self.now)
+        restaurant.details(self.db, "a", self.catalog)
         for now in (self.now.replace(tzinfo=None), "2026-12-13", 1):
             with self.subTest(now=now), self.assertRaises(ValueError):
                 restaurant.home(self.db, "a", False, now=now)
@@ -133,18 +135,16 @@ class RestaurantTests(unittest.TestCase):
             balance = transaction.wallet_balance(user_id)
         return balance, [(row[0], row[1]) for row in database.player.items(self.db, user_id)]
 
-    def test_detail_requires_explicit_test_rules_and_character_catalog(self):
-        with self.assertRaises(LookupError):
-            restaurant.details(self.db, "a", self.catalog)
+    def test_detail_requires_character_catalog_and_give_stays_restricted(self):
         with self.assertRaises(LookupError):
             restaurant.give(self.db, "a", 0)
         for catalog in (None, {}):
             with self.subTest(catalog=catalog), self.assertRaises(LookupError):
-                restaurant.details(self.db, "a", catalog, allow_sample_defaults=True)
+                restaurant.details(self.db, "a", catalog)
         for character in ({"name": "", "model_id": 1}, {"name": "x", "model_id": True}):
             with self.subTest(character=character), self.assertRaises(ValueError):
-                restaurant.details(self.db, "a", {1: character}, allow_sample_defaults=True)
-        result = restaurant.details(self.db, "a", self.catalog, allow_sample_defaults=True)
+                restaurant.details(self.db, "a", {1: character})
+        result = restaurant.details(self.db, "a", self.catalog)
         self.assertEqual(result, {
             "manpuku_rate": 0.0, "model_id": 7, "chara_name": "角色一",
             "gauge_red_white_limit": 100, "gauge_red_limit": 80,
@@ -152,12 +152,12 @@ class RestaurantTests(unittest.TestCase):
             "gauge_white_limit": 20, "gauge_black_limit": 0,
             "odango_price": 50_000_000, "is_reward_get": False, "is_reduce_gauge": False,
             "reduce_gauge_rate": 0.0, "reward": None,
-            "add_param": {"hp_max": 0, "attack_max": 0, "recovery_max": 0},
+            "add_param": {"hp_max": 5, "attack_max": 4, "recovery_max": 2},
         })
         self.assertEqual(json.loads(json.dumps(result, allow_nan=False)), result)
         self.assertIsNone(self.state("a"))
         self.assertIsNone(restaurant.details(
-            self.db, "missing", self.catalog, allow_sample_defaults=True,
+            self.db, "missing", self.catalog,
         ))
         self.assertIsNone(restaurant.give(
             self.db, "missing", 0, allow_sample_defaults=True,
@@ -179,7 +179,7 @@ class RestaurantTests(unittest.TestCase):
                 })
                 self.assertEqual(dict(self.resources()[1])[50 + meal], 1)
                 self.assertEqual(restaurant.details(
-                    self.db, "a", self.catalog, allow_sample_defaults=True,
+                    self.db, "a", self.catalog,
                 )["manpuku_rate"], gain)
                 self.assertEqual(restaurant.home(
                     self.db, "a", False, now=self.now,
@@ -189,12 +189,13 @@ class RestaurantTests(unittest.TestCase):
     def test_fullness_cap_preserves_visits_and_grants_once(self):
         self.seed_food(money=50_000_000, anitama=3)
         restaurant.home(self.db, "a", True, now=self.now)
-        restaurant.exit_restaurant(self.db, "a", now=self.now)
+        restaurant.details(self.db, "a", self.catalog)
+        self.assertEqual(restaurant.exit_restaurant(self.db, "a", now=self.now), {})
         self.set_fullness("a", 0.9)
         result = restaurant.give(self.db, "a", 4, allow_sample_defaults=True)
         self.assertEqual(result, {
             "manpuku_rate": 0.8, "osyokujiType": 4,
-            "reward": dict(name="あに魂", num=1, icon_id=0, isAnitama=True),
+            "reward": dict(name="あに玉", num=1, icon_id=183, isAnitama=True),
         })
         self.assertEqual(self.resources()[0], (50_000_000, 4))
         self.assertEqual(dict(self.resources()[1])[54], 1)
@@ -210,8 +211,8 @@ class RestaurantTests(unittest.TestCase):
             with self.subTest(meal=meal), self.assertRaises(LookupError):
                 restaurant.give(self.db, "a", meal, allow_sample_defaults=True)
         self.assertEqual(self.resources(), before)
-        self.assertTrue(restaurant.details(
-            self.db, "a", self.catalog, allow_sample_defaults=True,
+        self.assertFalse(restaurant.details(
+            self.db, "a", self.catalog,
         )["is_reward_get"])
         self.assertEqual(restaurant.home(
             self.db, "a", True, now=self.now + timedelta(days=1),
@@ -220,21 +221,41 @@ class RestaurantTests(unittest.TestCase):
     def test_full_on_entry_pays_once_and_reduces_gauge(self):
         self.set_fullness("a", 1)
         self.seed_food()
-        first = restaurant.details(self.db, "a", self.catalog, allow_sample_defaults=True)
-        self.assertEqual(first["reward"]["num"], 1)
+        first = restaurant.details(self.db, "a", self.catalog)
+        self.assertEqual(first["reward"], dict(name="あに玉", num=1, icon_id=183, isAnitama=True))
+        self.assertTrue(first["is_reward_get"])
+        self.assertEqual(first["manpuku_rate"], 1.0)
+        self.assertEqual(self.state("a")[0], 0.8)
         self.assertEqual(first["reduce_gauge_rate"], 0.2)
-        again = restaurant.details(self.db, "a", self.catalog, allow_sample_defaults=True)
+        again = restaurant.details(self.db, "a", self.catalog)
         self.assertIsNone(again["reward"])
+        self.assertFalse(again["is_reward_get"])
         self.assertEqual(again["manpuku_rate"], 0.8)
         self.assertEqual(self.resources()[0], (0, 1))
+
+    def test_bonus_rounds_like_the_client_and_missed_day_precedes_reward(self):
+        param = dict(em_hpmax=519, em_atmax=319, em_remax=119)
+        self.catalog[1]["param"] = param
+        self.set_fullness("a", 1)
+        with database.restaurant.restaurant_transaction(self.db, write=True) as tx:
+            tx.put("a", "meal.day", int(self.now.timestamp()) // 86400 - 2)
+        result = restaurant.details(self.db, "a", self.catalog)
+        self.assertEqual(result["manpuku_rate"], 0.8)
+        self.assertFalse(result["is_reward_get"])
+        self.assertIsNone(result["reward"])
+        self.assertEqual(result["reduce_gauge_rate"], 0)
+        self.assertEqual(result["add_param"], dict(hp_max=25, attack_max=15, recovery_max=5))
+        self.assertEqual(restaurant._bonus(param, 0.5), dict(hp_max=13, attack_max=8, recovery_max=3))
+        # ARM64 FMUL 的单精度结果是 15.000000953674316，FCVTPS 向上取整为 16。
+        self.assertEqual(restaurant._bonus(param, 0.6), dict(hp_max=16, attack_max=9, recovery_max=3))
 
     def test_first_team_leader_identity_and_bonus(self):
         self.seed_food()
         character_inventory.grant(self.db, "a", dict(self.starter, serial_no=1))
         restaurant.give(self.db, "a", 4, allow_sample_defaults=True)
         self.catalog[1]["param"] = dict(em_hpmax=500, em_atmax=300, em_remax=100)
-        detail = restaurant.details(self.db, "a", self.catalog, allow_sample_defaults=True)
-        self.assertEqual(detail["add_param"], dict(hp_max=10, attack_max=6, recovery_max=2))
+        detail = restaurant.details(self.db, "a", self.catalog)
+        self.assertEqual(detail["add_param"], dict(hp_max=25, attack_max=15, recovery_max=5))
 
         def team(table, serial):
             return {"tblId": table, "slotList": [{"id": 1, "sn": serial}]}
@@ -243,6 +264,10 @@ class RestaurantTests(unittest.TestCase):
         self.assertEqual(self.state("a")[0], 0.5)
         character_inventory.save_formation(self.db, "a", None, [team(0, 1)])
         self.assertEqual(self.state("a")[0], 0)
+        self.assertIsNone(restaurant.exit_restaurant(self.db, "a", now=self.now))
+        character_inventory.save_formation(self.db, "a", None, [team(0, 0)])
+        self.assertIsNone(restaurant.exit_restaurant(self.db, "a", now=self.now))
+        character_inventory.save_formation(self.db, "a", None, [team(0, 1)])
         row = database.character.read_character_settings(self.db, "a", 1, 1)
         self.assertEqual(row[8:10], (1, 1))
         character_inventory.save_formation(self.db, "a", None, [{"tblId": 0, "slotList": []}])
@@ -264,9 +289,9 @@ class RestaurantTests(unittest.TestCase):
         self.assertTrue(first_home["is_count_down"])
         self.assertEqual(home(2)["manpuku_rate"], 0.3)
         with mock.patch("server_clock.unix_seconds", return_value=int(self.now.timestamp()) + 172800):
-            first = restaurant.details(self.db, "a", self.catalog, allow_sample_defaults=True)
+            first = restaurant.details(self.db, "a", self.catalog)
             self.assertEqual(first["reduce_gauge_rate"], 0.0)
-            second = restaurant.details(self.db, "a", self.catalog, allow_sample_defaults=True)
+            second = restaurant.details(self.db, "a", self.catalog)
             self.assertFalse(second["is_reduce_gauge"])
         self.assertFalse(home(2)["is_count_down"])
         restaurant.exit_restaurant(self.db, "a", now=self.now + timedelta(days=3))
@@ -279,7 +304,8 @@ class RestaurantTests(unittest.TestCase):
 
     def test_home_settles_each_missed_utc_day_once_without_resetting_meal(self):
         self.set_fullness("a", 0.95)
-        restaurant.exit_restaurant(self.db, "a", now=self.now)
+        restaurant.details(self.db, "a", self.catalog)
+        self.assertEqual(restaurant.exit_restaurant(self.db, "a", now=self.now), {})
         midnight = datetime(2026, 12, 15, tzinfo=timezone.utc)
         before = restaurant.home(self.db, "a", True, now=midnight - timedelta(seconds=1))
         self.assertTrue(before["is_count_down"])
@@ -300,7 +326,8 @@ class RestaurantTests(unittest.TestCase):
 
     def test_failed_decay_rolls_back_home_timestamp_and_fullness(self):
         self.set_fullness("a", 0.6)
-        restaurant.exit_restaurant(self.db, "a", now=self.now)
+        restaurant.details(self.db, "a", self.catalog)
+        self.assertEqual(restaurant.exit_restaurant(self.db, "a", now=self.now), {})
         before = self.state("a")
         later = self.now + timedelta(days=2)
         with mock.patch.object(database.restaurant.RestaurantTransaction, "put",
@@ -317,7 +344,7 @@ class RestaurantTests(unittest.TestCase):
                 restaurant.give(self.db, "a", 0, allow_sample_defaults=True)
         with mock.patch("server_clock.unix_seconds", return_value=172800):
             for _ in range(2):
-                detail = restaurant.details(self.db, "a", self.catalog, allow_sample_defaults=True)
+                detail = restaurant.details(self.db, "a", self.catalog)
                 self.assertEqual(detail["manpuku_rate"], 0.8)
             self.assertTrue(restaurant.give(self.db, "a", 4, allow_sample_defaults=True)["reward"])
         self.assertEqual(self.resources()[0], (0, 2))
@@ -379,6 +406,57 @@ class RestaurantTests(unittest.TestCase):
         result = restaurant.give(self.db, "a", 1, allow_sample_defaults=True)
         self.assertIsNone(result["reward"])
         self.assertIsNone(self.resources()[0])
+
+    def test_cross_day_exit_retry_does_not_reset_new_day(self):
+        self.set_fullness("a", 0.9)
+        restaurant.details(self.db, "a", self.catalog)
+        later = self.now + timedelta(days=2)
+        with ThreadPoolExecutor(max_workers=4) as pool:
+            results = list(pool.map(lambda _: restaurant.exit_restaurant(self.db, "a", now=later), range(6)))
+        self.assertEqual(results, [{}] * 6)
+        before = self.state("a")
+        self.assertEqual(before, (0.7, None, "2026-12-15 15:59:58", 0))
+        tomorrow = later + timedelta(days=1)
+        self.assertEqual(restaurant.exit_restaurant(self.db, "a", now=tomorrow), {})
+        self.assertEqual(self.state("a"), before)
+        self.assertTrue(restaurant.home(self.db, "a", False, now=tomorrow)["is_count_down"])
+
+    def test_daily_full_reward_overflow_retry_and_concurrency(self):
+        self.seed_food(anitama=restaurant.MAX_INT)
+        self.set_fullness("a", 1)
+        result = restaurant.details(self.db, "a", self.catalog)
+        self.assertIsNone(result["reward"])
+        self.assertFalse(result["is_reduce_gauge"])
+        self.assertEqual(self.state("a")[0], 1)
+        with database.restaurant.restaurant_transaction(self.db, write=True) as tx:
+            wallet.change(tx, "a", anitama=-1)
+        with ThreadPoolExecutor(max_workers=4) as pool:
+            replies = list(pool.map(lambda _: restaurant.details(self.db, "a", self.catalog), range(6)))
+        self.assertEqual(sum(r["is_reward_get"] for r in replies), 1)
+        self.assertTrue(all(r["is_reward_get"] == (r["reward"] is not None) for r in replies))
+        self.assertEqual(self.state("a")[0], 0.8)
+        self.assertEqual(self.resources()[0][1], restaurant.MAX_INT)
+
+    def test_visit_rollback_and_home_then_exit(self):
+        self.seed_food()
+        self.set_fullness("a", 1)
+        with mock.patch.object(database.restaurant.RestaurantTransaction, "update_restaurant_fullness",
+                               side_effect=sqlite3.IntegrityError("rejected")):
+            with self.assertRaises(sqlite3.IntegrityError):
+                restaurant.details(self.db, "a", self.catalog)
+        self.assertEqual(self.resources()[0], (0, 0))
+        self.assertIsNone(restaurant.exit_restaurant(self.db, "a", now=self.now))
+        self.assertTrue(restaurant.details(self.db, "a", self.catalog)["is_reward_get"])
+        later = self.now + timedelta(days=2)
+        self.assertTrue(restaurant.home(self.db, "a", False, now=later)["is_reduce_gauge"])
+        with mock.patch.object(database.restaurant.RestaurantTransaction, "put",
+                               side_effect=sqlite3.IntegrityError("rejected")):
+            with self.assertRaises(sqlite3.IntegrityError):
+                restaurant.exit_restaurant(self.db, "a", now=later)
+        self.assertIsNone(self.state("a")[2])
+        self.assertEqual(restaurant.exit_restaurant(self.db, "a", now=later), {})
+        self.assertEqual(self.state("a")[0], 0.6)
+        self.assertEqual(self.resources()[0], (0, 1))
 
     def test_concurrent_fullness_crossing_cannot_debit_after_full(self):
         self.seed_food(num=4)

@@ -1,10 +1,10 @@
 # v63000 接口实现顺序
 
-按 074 审核后的状态编排。**下一项为 072 饭屋详情，与 074 一起开放**。优先让新存档能完成教程，再接通剧情、普通战和助战。邮件领取、设置、好友和武将管理可以独立推进。未获确认的规则仍逐项确认，排序不会修改白名单。
+按 072、074 联审后的状态编排。**下一项为 073 喂食**。优先让新存档能完成教程，再接通剧情、普通战和助战。邮件领取、设置、好友和武将管理可以独立推进。未获确认的规则仍逐项确认，排序不会修改白名单。
 
 ## 如何使用
 
-- [路由索引](V63000_ROUTES.md)共 189 条。前两条是 GET，其余 187 条为签名 POST。基础部分列出已开放的 42 条 POST。后续表按依赖更新顺位，列出 145 条关闭项，其中 144 条待实现或复核，151 保留关闭。原号沿用 6fb99a1 审核清单，001–005 已开放。
+- [路由索引](V63000_ROUTES.md)共 189 条。前两条是 GET，其余 187 条为签名 POST。基础部分列出已开放的 44 条 POST。后续表按依赖更新顺位，列出 143 条关闭项，其中 142 条待实现或复核，151 保留关闭。原号沿用 6fb99a1 审核清单，001–005 已开放。
 - 表内三位数字引用原号，表示建议先具备的能力。无编号的条件来自存档、资源、配置或已有接口。顺序按开发风险和复用关系安排，不能据此认定客户端必然按该顺序发请求。并列分支可以独立核实，遇到缺失数据可跳到不依赖它的条目。
 - 客户端列给出 Android v63000 的请求定位，格式为类名和行号，文件在 `evidence/unity-recovery/cpp2il-recovery/types/Assembly-CSharp/method_dumps/<类名>_methods.txt`。仅定位 URL，未命中标为待查。具体调用、参数、回包、分支和状态须逐项复核。表内未注明已确认的条件均为工程分析或待查项。
 - 当前开放范围取自 [signed_dispatch.py](../backend/account/signed_dispatch.py)，存档和定义边界见[架构记录](ARCHITECTURE.md)。即使已有历史实现，也不能以模拟规则或空成功响应开放。基础组内按核对顺序排列，独立功能之间没有强制先后。
@@ -13,7 +13,7 @@
 
 | 联验范围 | 实施和开放条件 |
 | --- | --- |
-| 008 → 072 与 074 → 073 → 009 | [饭屋入口](../backend/account/signed_player_routes.py)的详情和喂食依赖测试开关。[战斗编队](../backend/account/signed_story_routes.py)会应用饭屋加成。先确认共同时间规则和加成来源，首页已独立开放，退出须有进店记录，详情与退出联验后再处理喂食。 |
+| 008 → 072 与 074 → 073 → 009 | [饭屋入口](../backend/account/signed_player_routes.py)已开放首页、详情和退出。喂食仍有测试规则，需核实消耗和满腹奖励，再联验[战斗编队](../backend/account/signed_story_routes.py)加成。 |
 | 011、013、028、108 | 先核实教程进度能否直接写到完成值，防止绕过剧情和战斗。028、108 在教程完成前后分流，教程分支先做，讨伐分支等 103 联验。未验分支须独立拒绝。004 已开放，但新存档仍需真实完成教程。 |
 | 003、014–017、007 | 教程映射可先于 013 验证。普通剧情再用完成教程的存档验证。015 查礼物用脚本号，017 记录触发类型。按[007 决定](STORY_V63000.md#007-首页待播剧情暂缓)，017 与必要依赖就绪后一起开放首页推送。 |
 | 004、005 → 069、070 | 从真实邮件验证附件入账。单领和批领共享已领取状态，避免重发。027 当前只读余额，不能代替入账。 |
@@ -43,9 +43,9 @@
 
 `request_chara_boost_data.php` → `request_lvup_param.php` → `request_adv_part_data.php` → `request_loginbonus_itemget.php` → `request_gift_param_list.php`
 
-### 顺位 1 已开放 008 饭屋首页
+### 顺位 1–3 已开放 008 首页、072 详情与 074 退出
 
-`request_restaurant_home.php` 见[审核记录](RESTAURANT_HOME.md)。
+`request_restaurant_home.php` → `request_restaurant.php` → `request_restaurant_exit.php` 见[饭屋审核记录](RESTAURANT_HOME.md)。
 
 ## 关闭项的实施顺序
 
@@ -53,8 +53,6 @@
 
 | 顺位 | 原号 | 用途与接口 | 前置能力与验收重点 | 客户端 |
 | ---: | --- | --- | --- | --- |
-| 2 | 072 | 饭屋详情 `request_restaurant.php` | 008 记录进店，核对食物目录和加成明细，解除测试规则依赖 | INetReqRestaurant:9 |
-| 3 | 074 | 退出饭屋 `request_restaurant_exit.php` | 072 [暂缓至有进店记录](RESTAURANT_HOME.md#074-退出饭屋暂缓)，与详情一起开放 | INetReqRestaurantExit:9 |
 | 4 | 073 | 喂食 `request_restaurant_give.php` | 072 074 喂食成本、加成上限和重复提交 | INetReqRestaurantGive:9 |
 | 5 | 009 | 战斗编队 `request_battle_compo.php` | 008 已存编队、统帅等级、饭屋加成，教程支援单独核对 | INetReqBattleCompo:9 |
 

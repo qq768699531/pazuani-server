@@ -122,44 +122,41 @@ def dispatch(self, payload):
         else:
             data = restaurant.exit_restaurant(self.server.db, user_id)
         if data is None:
-            self.error_reason = "restaurant_home_or_exit_returned_none"
-            self.respond(409, {"error": "save unavailable"})
+            self.error_reason = "restaurant_leader_or_visit_unavailable"
+            self.respond(409, {"error": "restaurant leader or visit unavailable"})
             return RESPONDED
-    elif self.path in (service.RESTAURANT_DETAIL_PATH, service.RESTAURANT_GIVE_PATH):
+    elif self.path == service.RESTAURANT_DETAIL_PATH:
+        user_id = service.parse_user_id(payload)
+        if self.server.character_catalog is None:
+            self.respond(503, {"error": "character catalog not configured"})
+            return RESPONDED
+        try:
+            data = restaurant.details(self.server.db, user_id, self.server.character_catalog)
+        except (LookupError, ValueError):
+            self.respond(503, {"error": "restaurant configuration unavailable"})
+            return RESPONDED
+        if data is None:
+            self.respond(409, {"error": "restaurant leader unavailable"})
+            return RESPONDED
+    elif self.path == service.RESTAURANT_GIVE_PATH:
         user_id = service.parse_user_id(payload)
         if not self.server.restaurant_sample_rules:
             self.respond(503, {"error": "restaurant test rules not enabled"})
             return RESPONDED
-        if self.path == service.RESTAURANT_DETAIL_PATH:
-            character_id = database.player.supported_character(self.server.db, user_id)
-            if character_id is None:
-                self.error_reason = "save_missing_or_tutorial_state_unsupported"
-                self.respond(409, {"error": "save unavailable"})
-                return RESPONDED
-            if self.server.character_catalog is None:
-                self.respond(503, {"error": "character catalog not configured"})
-                return RESPONDED
-            try:
-                data = restaurant.details(self.server.db, user_id, self.server.character_catalog,
-                                          allow_sample_defaults=True)
-            except LookupError:
-                self.respond(404, {"error": "character data unavailable"})
-                return RESPONDED
-        else:
-            try:
-                data = restaurant.give(self.server.db, user_id, payload.get("osyokuji_type"),
-                                       allow_sample_defaults=True)
-            except restaurant.InsufficientMoney:
-                self.respond(409, {"error": "insufficient restaurant money"})
-                return RESPONDED
-            except restaurant.InsufficientItems:
-                self.respond(409, {"error": "insufficient restaurant items"})
-                return RESPONDED
-            except restaurant.AlreadyFull:
-                self.respond(409, {"error": "restaurant already full"})
-                return RESPONDED
+        try:
+            data = restaurant.give(self.server.db, user_id, payload.get("osyokuji_type"),
+                                   allow_sample_defaults=True)
+        except restaurant.InsufficientMoney:
+            self.respond(409, {"error": "insufficient restaurant money"})
+            return RESPONDED
+        except restaurant.InsufficientItems:
+            self.respond(409, {"error": "insufficient restaurant items"})
+            return RESPONDED
+        except restaurant.AlreadyFull:
+            self.respond(409, {"error": "restaurant already full"})
+            return RESPONDED
         if data is None:
-            self.error_reason = "restaurant_detail_or_give_returned_none"
+            self.error_reason = "restaurant_give_returned_none"
             self.respond(409, {"error": "save unavailable"})
             return RESPONDED
         logging.warning("Restaurant uses synthetic test rules")

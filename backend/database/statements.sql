@@ -285,7 +285,7 @@ CREATE TABLE IF NOT EXISTS restaurant_state (
 SELECT manpuku_rate, last_home_at, last_exit_at, realtime_countdown_end FROM restaurant_state WHERE user_id = ?
 
 -- name: restauranttransaction_restaurant_details_01
-SELECT f.char_id, COALESCE(r.manpuku_rate, 0)
+SELECT f.char_id, f.serial_no, COALESCE(r.manpuku_rate, 0)
 FROM character_formation_slots f
 JOIN character_instances i ON i.user_id=f.user_id AND i.char_id=f.char_id AND i.serial_no=f.serial_no
 LEFT JOIN restaurant_state r ON r.user_id=f.user_id
@@ -435,6 +435,14 @@ SELECT equip_tbl_id FROM character_formation WHERE user_id = ?
 
 -- name: characterinventorytransaction_owns_character_01
 SELECT 1 FROM character_instances WHERE user_id = ? AND char_id = ? AND serial_no = ?
+
+-- name: invalidate_restaurant_visit
+DELETE FROM activity_progress
+WHERE user_id=? AND metric IN ('meal.leader','meal.serial','meal.inside')
+AND NOT EXISTS (
+    SELECT 1 FROM character_formation_slots f WHERE f.user_id=activity_progress.user_id
+    AND f.tbl_id=0 AND f.position=0 AND f.char_id=? AND f.serial_no=?
+)
 
 -- name: reset_changed_restaurant_leader
 UPDATE restaurant_state SET manpuku_rate=0

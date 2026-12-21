@@ -1,6 +1,9 @@
 """指南 0.30 的腹時計按日重置。UTC 日界、降幅、增量及奖励为项目规则。"""
 
-import database
+from ctypes import c_float
+from math import ceil
+
+import numeric_rules
 import database.restaurant
 import server_clock
 import wallet
@@ -8,13 +11,10 @@ import wallet
 
 ODANGO_PRICE = 50_000_000
 DAILY_DECAY = 0.2
-SAMPLE_REDUCTION = 0.2
+FULL_REWARD_COST = 0.2
 SAMPLE_GAINS = (0.1, 0.2, 0.3, 0.4, 0.5)
-SAMPLE_GAUGE_LIMITS = {
-    "gauge_red_white_limit": 100, "gauge_red_limit": 80,
-    "gauge_orange_limit": 60, "gauge_yellow_limit": 40,
-    "gauge_white_limit": 20, "gauge_black_limit": 0,
-}
+GAUGE_FIELDS = ("gauge_red_white_limit", "gauge_red_limit", "gauge_orange_limit",
+                "gauge_yellow_limit", "gauge_white_limit", "gauge_black_limit")
 MAX_INT = 2 ** 31 - 1
 
 
@@ -57,17 +57,31 @@ def _visit(tx, user, rate, day):
 def _claim_full_reward(tx, user, rate, day):
     if rate < 1 or tx.value(user, "meal.paid", -1) >= day:
         return rate, None
-    wallet.change(tx, user, anitama=1)
+    try:
+        wallet.change(tx, user, anitama=1)
+    except OverflowError:
+        return rate, None
     tx.put(user, "meal.paid", day)
-    reward = dict(name="あに魂", num=1, icon_id=0, isAnitama=True)
-    return round(rate - SAMPLE_REDUCTION, 6), reward
+    reward = dict(name="あに玉", num=1, icon_id=183, isAnitama=True)
+    return round(rate - FULL_REWARD_COST, 6), reward
+
+
+def _bonus_limits(param):
+    # 用户指定满腹上限取定义最大值的 5%，客户端再按饱腹率计算。
+    limits = {}
+    for key, field in (("hp_max", "em_hpmax"), ("attack_max", "em_atmax"),
+                       ("recovery_max", "em_remax")):
+        value = param.get(field) if isinstance(param, dict) else None
+        if type(value) is not int or value < 0 or value // 20 > MAX_INT:
+            raise ValueError("invalid restaurant bonus definition")
+        limits[key] = value // 20
+    return limits
 
 
 def _bonus(param, rate):
-    # 每 20% 饱腹增加 1% 三围上限，原版倍率未确认。
-    tier = int(rate * 100) // 20
-    return {key: param.get(field, 0) * tier // 100 for key, field in (
-        ("hp_max", "em_hpmax"), ("attack_max", "em_atmax"), ("recovery_max", "em_remax"))}
+    # v63000 0x63B2F8–0x63B344 使用单精度乘法并向上取整。
+    return {key: ceil(c_float(c_float(rate).value * c_float(limit).value).value)
+            for key, limit in _bonus_limits(param).items()}
 
 
 def apply_battle_bonus(tx, user, tables, slots):
@@ -87,35 +101,40 @@ def apply_battle_bonus(tx, user, tables, slots):
                     param[field] = min(MAX_INT, param[field] + bonus[key])
 
 
-def details(db, user_id, character_catalog, *, allow_sample_defaults=False):
-    _require_sample_rules(allow_sample_defaults)
-    with database.restaurant.restaurant_transaction(db, write=True) as transaction:
-        row = transaction.restaurant_details(user_id)
+def details(db, user_id, character_catalog):
+    rules = numeric_rules.load_economy_rewards(db)["restaurant"]
+    with database.restaurant.restaurant_transaction(db, write=True) as tx:
+        if not tx.save_exists(user_id):
+            return None
+        row = tx.restaurant_details(user_id)
         if row is None:
             return None
-        character = None if character_catalog is None else character_catalog.get(row[0])
+        char_id, serial, rate = row
+        character = character_catalog.get(char_id) if character_catalog is not None else None
         if character is None:
             raise LookupError("restaurant character data unavailable")
-        if (not isinstance(character, dict)
-                or not isinstance(character.get("name"), str) or not character["name"]
-                or type(character.get("model_id")) is not int
+        if (not isinstance(character, dict) or not isinstance(character.get("name"), str)
+                or not character["name"] or type(character.get("model_id")) is not int
                 or not 0 < character["model_id"] <= MAX_INT):
             raise ValueError("invalid restaurant character data")
+        limits = _bonus_limits(character.get("param"))
         day = server_clock.unix_seconds() // 86400
-        rate, reduced = _visit(transaction, user_id, row[1], day)
-        rate, reward = _claim_full_reward(transaction, user_id, rate, day)
+        settled, _ = _visit(tx, user_id, rate, day)
+        current, reward = _claim_full_reward(tx, user_id, settled, day)
         if reward:
-            transaction.update_restaurant_fullness(user_id, rate)
-            reduced = SAMPLE_REDUCTION
-        bonus = _bonus(character.get("param", {}), rate)
+            tx.update_restaurant_fullness(user_id, current)
+        tx.put(user_id, "meal.leader", char_id)
+        tx.put(user_id, "meal.serial", serial)
+        tx.put(user_id, "meal.inside", 1)
+        # 0x63ABD8 只有本次发奖才走弹窗，随后 0x63AC38 从显示值扣除奖励消耗。
         return {
-            "manpuku_rate": rate,
+            "manpuku_rate": float(settled),
             "model_id": character["model_id"], "chara_name": character["name"],
-            **SAMPLE_GAUGE_LIMITS,
+            **dict(zip(GAUGE_FIELDS, rules["gauge_thresholds"], strict=True)),
             "odango_price": ODANGO_PRICE,
-            "is_reward_get": transaction.value(user_id, "meal.paid", -1) == day, "is_reduce_gauge": bool(reduced),
-            "reduce_gauge_rate": reduced, "reward": reward,
-            "add_param": bonus,
+            "is_reward_get": reward is not None, "is_reduce_gauge": reward is not None,
+            "reduce_gauge_rate": FULL_REWARD_COST if reward else 0.0,
+            "reward": reward, "add_param": limits,
         }
 
 
@@ -186,12 +205,21 @@ def home(db, user_id, is_realtime_countdown_end, *, now=None):
 
 
 def exit_restaurant(db, user_id, *, now=None):
-    now = now or server_clock.utc_now()
-    server_date = _server_date(now)
-    with database.restaurant.restaurant_transaction(db, write=True) as transaction:
-        if not transaction.save_exists(user_id):
+    with database.restaurant.restaurant_transaction(db, write=True) as tx:
+        if not tx.save_exists(user_id):
             return None
-        transaction.record_restaurant_exit(user_id, server_date)
-        rate = transaction.state(user_id)[0]
-        _visit(transaction, user_id, rate, int(now.timestamp()) // 86400)
+        row = tx.restaurant_details(user_id)
+        if (row is None or row[0] != tx.value(user_id, "meal.leader", -1)
+                or row[1] != tx.value(user_id, "meal.serial", -1)):
+            return None
+        inside = tx.value(user_id, "meal.inside", -1)
+        if inside == 0:
+            return {}
+        if inside != 1:
+            return None
+        if now is None:
+            now = server_clock.utc_now()
+        tx.record_restaurant_exit(user_id, _server_date(now))
+        _visit(tx, user_id, row[2], int(now.timestamp()) // 86400)
+        tx.put(user_id, "meal.inside", 0)
         return {}

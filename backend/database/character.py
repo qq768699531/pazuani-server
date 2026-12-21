@@ -166,8 +166,10 @@ class CharacterInventoryTransaction(InventoryTransaction, RecoveryTransaction):
         if table_id == 0:
             # 指南 0.30：更换第一队总大将重置饱腹度，保留当天领奖记录。
             leader = (slots[0] if slots else None) or {}
-            self._connection.execute(_sql("reset_changed_restaurant_leader"),
-                                     (user_id, leader.get("id"), leader.get("sn")))
+            identity = (user_id, leader.get("id"), leader.get("sn"))
+            self._connection.execute(_sql("reset_changed_restaurant_leader"), identity)
+            # 即使换回原实例，旧进店资格也不能复活。
+            self._connection.execute(_sql("invalidate_restaurant_visit"), identity)
         self._connection.execute(
             _sql("characterinventorytransaction_replace_formation_01"), (user_id, table_id)
         )
