@@ -49,12 +49,15 @@ def instances(path, user_id, page=1):
     with database.core.connect(path) as db:
         db.execute(_STATEMENTS["begin_read"])
         _require_player(db, user_id)
+        rows = db.execute(_STATEMENTS["list_instances"],
+                          (user_id, PAGE_SIZE, (page - 1) * PAGE_SIZE)).fetchall()
+        definitions = {row[0]: row[9:] for row in rows}
+        decoded = database.character.CharacterInventoryTransaction.decode_instances(row[:9] for row in rows)
         return {
             "total": db.execute(_STATEMENTS["count_instances"], (user_id,)).fetchone()[0],
             "page": page, "page_size": PAGE_SIZE,
-            "instances": [_instance((_read_character(db, user_id, row[1], row[2]), *row[1:], *_definition(db, row[1])))
-                          for row in db.execute(
-                              _STATEMENTS["list_instances"], (user_id, PAGE_SIZE, (page - 1) * PAGE_SIZE))],
+            "instances": [_instance((data, key, serial, *definitions[key]))
+                          for data, key, serial in decoded],
         }
 
 
@@ -127,8 +130,8 @@ def formation(path, user_id):
     with database.core.connect(path) as db:
         db.execute(_STATEMENTS["begin_read"])
         result = _formation(db, user_id)
-        result["choices"] = [{"id": row[0], "sn": row[1], "name": _definition(db, row[0])[0]}
-                             for row in db.execute(_STATEMENTS["owned_choices"], (user_id,))]
+        result["choices"] = [{"id": key, "sn": serial, "name": name}
+                             for key, serial, name in db.execute(_STATEMENTS["owned_choices"], (user_id,))]
         return result
 
 

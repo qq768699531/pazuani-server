@@ -134,10 +134,10 @@ class CharacterInventoryTransaction(InventoryTransaction, RecoveryTransaction):
     def character_stock(self, user_id, *, stored=False):
         rows = self._connection.execute(
             _sql("characterinventorytransaction_character_stock_01"), (user_id, stored))
-        return self._decode_instances(rows)
+        return self.decode_instances(rows)
 
     @staticmethod
-    def _decode_instances(rows):
+    def decode_instances(rows):
         stock = []
         for (char_id, serial, lv, exp), group in groupby(rows, key=lambda row: row[:4]):
             nodes = (row[4:] for row in group)
@@ -207,7 +207,7 @@ class CharacterInventoryTransaction(InventoryTransaction, RecoveryTransaction):
             _sql("characterinventorytransaction_formation_data_01"), (user_id,)
         ).fetchall()
         nodes = self._connection.execute(_sql("formation_instances"), (user_id,))
-        instances = {(key, serial): data for data, key, serial in self._decode_instances(nodes)}
+        instances = {(key, serial): data for data, key, serial in self.decode_instances(nodes)}
         # A single instance may occupy several tables. Each slot can be buffed independently.
         return [(table, pos, key, serial, deepcopy(instances.get((key, serial))))
                 for table, pos, key, serial in rows]

@@ -122,13 +122,26 @@ UPDATE draw_pool_config SET title=?, description=?, starts_at=?, ends_at=?, enab
 -- name: count_instances
 SELECT COUNT(*) FROM character_instances WHERE user_id=?
 -- name: list_instances
-SELECT lv, char_id, serial_no FROM character_instances
-WHERE user_id=? ORDER BY char_id,serial_no LIMIT ? OFFSET ?
+SELECT i.char_id, i.serial_no, i.lv, i.exp, n.node, n.parent, n.field, n.kind, n.value,
+       c.name, p.em_maxlv, g.max_slots
+FROM (SELECT user_id, char_id, serial_no, lv, exp FROM character_instances
+      WHERE user_id=? ORDER BY char_id,serial_no LIMIT ? OFFSET ?) i
+LEFT JOIN character_instance_nodes n
+    ON (n.user_id,n.char_id,n.serial_no) = (i.user_id,i.char_id,i.serial_no)
+LEFT JOIN characters c ON c.id=i.char_id
+LEFT JOIN character_parameters p ON p.id=c.id
+LEFT JOIN character_grace_capabilities g ON g.char_id=c.id
+ORDER BY i.char_id,i.serial_no,n.node
 -- name: instance
 SELECT lv, char_id, serial_no FROM character_instances
 WHERE user_id=? AND char_id=? AND serial_no=?
 -- name: owned_choices
-SELECT char_id, serial_no FROM character_instances WHERE user_id=? ORDER BY char_id,serial_no
+SELECT i.char_id, i.serial_no, c.name
+FROM character_instances i LEFT JOIN characters c ON c.id=i.char_id
+WHERE i.user_id=? AND NOT EXISTS (
+    SELECT 1 FROM stored_characters s
+    WHERE (s.user_id,s.char_id,s.serial_no) = (i.user_id,i.char_id,i.serial_no))
+ORDER BY i.char_id,i.serial_no
 -- name: instance_definition
 SELECT c.name, p.em_maxlv, g.max_slots FROM characters c
 LEFT JOIN character_parameters p ON p.id=c.id

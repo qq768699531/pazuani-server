@@ -42,6 +42,40 @@ class ExistingPlayerDomainTests(unittest.TestCase):
         return {"char_id": row["char_id"], "serial_no": row["serial_no"],
                 "expected": row["revision"], "changes": values}
 
+    def test_admin_inventory_reads_are_bounded_and_storage_is_not_selectable(self):
+        from contextlib import contextmanager
+        connect = database.core.connect
+        statements = []
+
+        @contextmanager
+        def traced(path):
+            with connect(path) as db:
+                db.set_trace_callback(statements.append)
+                yield db
+
+        def read(operation, limit, *args):
+            statements.clear()
+            with mock.patch.object(database.core, "connect", traced):
+                result = operation(self.path, "one", *args)
+            self.assertEqual(sum(s.lstrip().upper().startswith("SELECT") for s in statements), limit)
+            return result
+
+        before = read(admin.instances, 3)["instances"]
+        read(admin.formation, 5)
+        for serial in range(1, 50):
+            character_inventory.grant(self.path, "one", character_definitions.stock_character(self.catalog, 2, serial))
+        with database.character.character_inventory_transaction(self.path, write=True, auto_commit=True) as tx:
+            tx.move_character("one", 2, 0, store=True)
+        page = read(admin.instances, 3)
+        self.assertEqual(page["total"], 51)
+        self.assertEqual(len(page["instances"]), 50)
+        self.assertEqual(page["instances"][:2], before)
+        self.assertEqual([row["serial_no"] for row in read(admin.instances, 3, 2)["instances"]], [49])
+        choices = read(admin.formation, 5)["choices"]
+        self.assertEqual(len(choices), 50)
+        self.assertNotIn((2, 0), [(row["id"], row["sn"]) for row in choices])
+        self.assertEqual(choices[-1]["name"], before[1]["name"])
+
     def test_legacy_zero_uids_are_distinct_and_stable(self):
         with database.core.connect(self.path) as db:
             db.execute("UPDATE character_instance_nodes SET value='0' WHERE field='uid'")

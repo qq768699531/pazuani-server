@@ -97,3 +97,4 @@ CharacterLvupResponse.getExp（0x6D6CD0）按 rarity_id 查 rarity，再按 em_u
 - 01　v63000 dump.cs 66205–66244、71431–71454 区分报价、召唤与武将结果。用户指定首领下单不实际扣费、不赠币，确认后真实入库并返回原协议结果。保留资格、价格、取消与收据幂等检查。
 - 02　首领面板、召唤和后台依次读取指定卡池、权重与报价。面板只读，发放共享锁定配置，编辑独占锁定配置。
 - 03　INetRestaurantHome、INetReqRestaurant、Give 和 Exit（dump.cs 69123–69198）沿用 docs/RESTAURANT_HOME.md 的显示和结算规则。用户指定后台饱腹度为今天有效值，结清至当前 UTC 日，保留进店资格与领奖日。仅编辑倒计时不改变日期。
+- 04　INetReqEquipData（dump.cs 67867）和仓库列表 INetReqMyPageCharaStorageRoomChara（67501）分开读取。后台库存按实例分页后加载节点，编队候选沿用保存校验的仓库排除规则，保留原有五槽和实例序号。
