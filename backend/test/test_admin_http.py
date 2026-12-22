@@ -384,7 +384,7 @@ class AdminHttpTests(unittest.TestCase):
         self.assertEqual(self.request("POST", "/admin/api/bundle-editor", b"{}", origin=origin)[0], 404)
         self.assertEqual(get("kind=models&filter=generated")["items"], [linked])
 
-    def test_item_master_override_and_fallback(self):
+    def test_item_master_override_and_type_conflict(self):
         path = "/admin/api/items"
         db = self.server.db
 
@@ -409,13 +409,14 @@ class AdminHttpTests(unittest.TestCase):
         self.assertEqual(database.player.items(db, "player-1"), [(7, 3, 0, "Potion", "Heal", 1, 45)])
         self.assertEqual(database.player.item_parameters(db, "player-2", 7), (0, "Potion", "Heal", 1, 45))
         self.assertEqual(database.player.items(db, "player-2"), [])
-        self.assertEqual(save(dict(values, use_item_id=1), row["revision"]), 200)
-        self.assertEqual(database.player.item_parameters(db, "player-1", 7), (0, "Item", "", 0, 0))
+        self.assertEqual(save(dict(values, use_item_id=1), row["revision"]), 400)
+        self.assertEqual(selected(), row)
+        self.assertEqual(database.player.item_parameters(db, "player-1", 7), (0, "Potion", "Heal", 1, 45))
         self.assertEqual(save(None, row["revision"]), 400)
         row = selected()
         self.assertEqual(save(None, row["revision"]), 400)
         self.assertEqual(selected(), row)
-        self.assertEqual(database.player.items(db, "player-1"), [(7, 3, 0, "Item", "", 0, 0)])
+        self.assertEqual(database.player.items(db, "player-1"), [(7, 3, 0, "Potion", "Heal", 1, 45)])
 
     def test_friend_admin_is_read_only(self):
         path = "/admin/api/friends"
