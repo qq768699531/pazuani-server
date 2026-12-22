@@ -281,23 +281,46 @@ def box_pool(tx, catalog, user):
     return [key for key in box if key in valid], True
 
 
+class GrantBatch:
+    """One player, one transaction, consecutive grants without intervening removals."""
+
+    def __init__(self, transaction, user, catalog):
+        self.tx = transaction
+        self.user = user
+        self.catalog = catalog
+        self.initial = None
+        self.progression = None
+        self.last = {}
+        self.grace = {}
+        self.total = 0
+
+    def grant(self, char, *, level=None):
+        row = (self.catalog or {}).get(char)
+        if not row or row.get("resource_only") or row.get("model_id", 0) <= 0:
+            raise LookupError("unavailable character")
+        if char not in self.last:
+            self.total, self.last[char] = self.tx.inventory_capacity(self.user, char)
+            self.grace[char] = self.tx.grace_capability(char)
+        previous = self.last[char]
+        serial = allocate_serials(self.total, previous if previous is not None else -1, 1, MAX_INVENTORY)[0]
+        if self.initial is None:
+            self.initial = character_definitions.values(self.tx.grant_definitions())
+        unit = character_definitions.new_instance(self.catalog, char, serial, self.initial)
+        if level is not None:
+            if self.progression is None:
+                self.progression = numeric_rules.load_character_progression(self.tx.grant_definitions())
+            unit["exp"] = numeric_rules.character_cumulative_experience_for_level(
+                level, self.progression, unit["param"]["em_maxlv"])
+            unit["lv"] = level
+        unit["is_first"] = previous is None
+        self.tx.add_character(self.user, char, serial, character_inventory._encode_character(unit))
+        self.total += 1
+        self.last[char] = serial
+        return character_inventory.project_grace_capability(unit, self.grace[char])
+
+
 def grant_unit(transaction, user, catalog, char, *, level=None):
-    """Resolve a server-selected definition and persist one copy in the caller's transaction."""
-    row = (catalog or {}).get(char)
-    if not row or row.get("resource_only") or row.get("model_id", 0) <= 0:
-        raise LookupError("unavailable character")
-    total, previous = transaction.inventory_capacity(user, char)
-    serial = allocate_serials(total, previous if previous is not None else -1, 1, MAX_INVENTORY)[0]
-    db = transaction.grant_definitions()
-    unit = character_definitions.stock_character(catalog, char, serial, db=db)
-    if level is not None:
-        unit["exp"] = numeric_rules.character_cumulative_experience_for_level(
-            level, numeric_rules.load_character_progression(db), unit["param"]["em_maxlv"])
-        unit["lv"] = level
-    unit["is_first"] = previous is None
-    data = character_inventory._encode_character(unit)
-    transaction.add_character(user, char, serial, data)
-    return character_inventory.project_grace_capability(unit, transaction.grace_capability(char))
+    return GrantBatch(transaction, user, catalog).grant(char, level=level)
 
 
 def _apply_draw_settings(transaction, user, unit):

@@ -116,7 +116,7 @@ def fits(tx, user, rewards, items, materials):
     return True
 
 
-def grant(tx, user, r, catalog, items, materials, now, uid, title):
+def grant(tx, user, r, characters, items, materials, now, uid, title):
     conn = tx.definition_connection()
     kind, key, amount = r["kind"], r["id"], r["amount"]
     if kind in ("friend", "money", "anitama"):
@@ -130,9 +130,8 @@ def grant(tx, user, r, catalog, items, materials, now, uid, title):
             return dict(money=result.amount, moneyNow=result.balance)
         return dict(anitama=result.amount)
     if kind == "character":
-        draws = GachaTransaction(conn)
         for _ in range(amount):
-            unit = gacha.grant_unit(draws, user, catalog, key, level=r["level"])
+            unit = characters.grant(key, level=r["level"])
         p = unit["param"]
         return dict(em_id=p["em_id"], em_lv=r["level"], em_num=amount, em_name=p["em_name"],
                     em_attribute=p["em_attribute"], em_icon=p["model_id"])
@@ -169,6 +168,7 @@ def request(db, user, catalog):
         if not rows:
             return result
         items, materials = store.items(conn), material_map(store.materials(conn))
+        characters = gacha.GrantBatch(GachaTransaction(tx.definition_connection()), user, catalog)
         for row in rows:
             key = row["id"]
             everyone = row["kind"] == "all"
@@ -179,7 +179,7 @@ def request(db, user, catalog):
                 if not fits(tx, user, row["rewards"], items, materials):
                     break
                 for index, reward in enumerate(row["rewards"]):
-                    entry = grant(tx, user, reward, catalog, items, materials, now,
+                    entry = grant(tx, user, reward, characters, items, materials, now,
                                   f"gift-{key}-{seq}-{index}", row["title"])
                     if entry is not None:
                         if everyone:

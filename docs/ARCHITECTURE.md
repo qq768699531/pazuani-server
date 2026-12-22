@@ -115,3 +115,4 @@ CharacterLvupResponse.getExp（0x6D6CD0）按 rarity_id 查 rarity，再按 em_u
 - 02　INetReqGiftParamList 和 GiftParamListResponse（dump.cs 67005、72769）一次返回多项奖励。后台下调武将等级上限前锁定礼包版本并核对未结束活动，复用发布和领取的等级校验。已到期活动在重新排期时重新校验。
 - 03　武将数值编辑只锁目标参数行，锁定后从同一快照重建目录。玩家实例编辑先按武将编号共享读取定义，再按需共享读取成长或觉醒规则，保留实例写锁和原版本检查。仅调整存储访问顺序，客户端字段不变。
 - 04　原版 6.3.0 ARM64 的 GlobalWork.IsStockCharaOver（0x731694–0x7316A8）判断 m_numStockChara > user_status.storage，MyPageBattle.Update 在 0x5B71C0 调用。普通抽卡另用 IsStockCharaOverLitleTooMuch。MyPageBossGet.Update 0x5BD2AC–0x5BD350 依报价创建召唤请求，未见上述判断。用户指定首领允许超额，主页分别返回实有数与扩容后的真实容量，礼包仍检查空间，已兑现重试不重复入库。
+- 05　礼包武将授予批次只存活于一个玩家的一次领取事务。初始值与成长规则按需读取一次，每种武将独立维护序号、加护与首次获得标志。仍按原活动顺序返回 em_num 和 em_lv，领取失败整批回滚。

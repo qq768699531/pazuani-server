@@ -201,12 +201,15 @@ def load(path):
 
 
 def stock_character(catalog, character_id, serial_no=0, *, db=None):
+    return new_instance(catalog, character_id, serial_no, values(db))
+
+
+def new_instance(catalog, character_id, serial_no, defaults):
     if catalog is None or character_id not in catalog or "param" not in catalog[character_id]:
         raise LookupError(f"complete character definition unavailable: character_id={character_id}")
     if not _integer(serial_no):
         raise ValueError("invalid character serial number")
     param = copy.deepcopy(catalog[character_id]["param"])
-    defaults = values(db)
     return {
         "auto_sell_awake_ret": False, "char_id": character_id, "serial_no": serial_no,
         "lv": defaults["initial_level"], "exp": defaults["initial_experience"], "param": param,

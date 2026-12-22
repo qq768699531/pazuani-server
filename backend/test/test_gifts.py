@@ -180,6 +180,45 @@ class GiftTests(SignedRequestCase):
         rows[1]["rewards"][0]["level"] -= 1
         self.save(*rows)
 
+    def test_character_grants_share_rules_only_within_one_claim(self):
+        from database import definitions
+        from database.gacha import GachaTransaction
+        self.save(campaign(reward("character", 1, 73, 1), reward("character", 1, 89, 2)),
+                  campaign(reward("character", 10, 73, 2)))
+        with (mock.patch.object(definitions, "read_rules", wraps=definitions.read_rules) as reads,
+              mock.patch.object(GachaTransaction, "inventory_capacity", autospec=True,
+                                side_effect=GachaTransaction.inventory_capacity) as capacity):
+            self.assertEqual([r["em_num"] for r in self.claim()["allGiftList"]], [1, 1, 10])
+            self.assertEqual(capacity.call_count, 2)
+            self.assertEqual([c.args[1] for c in reads.call_args_list],
+                             ["character_initial_values", "character_progression_rules"])
+            self.save(campaign(reward("character", 1, 73, 1)))
+            self.claim()
+            self.assertEqual(reads.call_count, 4)
+        units = [r for r in character_inventory.stock(self.db, "1", self.catalog)["stock_array"]
+                 if r["char_id"] == 73]
+        self.assertEqual([r["serial_no"] for r in units], list(range(12)))
+        self.assertEqual([r["is_first"] for r in units], [True] + [False] * 11)
+        self.assertEqual([r["lv"] for r in units], [1] + [2] * 10 + [1])
+
+    def test_batch_failure_rolls_back_serials_and_discovery(self):
+        from database import character
+        from database.gacha import GachaTransaction
+        before = character.collection_state(self.db, "1")
+        self.save(campaign(reward("character", 2, 73, 1)))
+        original = GachaTransaction.add_character
+
+        def fail_second(tx, user, key, serial, data):
+            if serial == 1:
+                raise ValueError("second grant failed")
+            original(tx, user, key, serial, data)
+
+        with mock.patch.object(GachaTransaction, "add_character", fail_second):
+            self.post("request_gift_param_list", http=503)
+        self.assertEqual(character.collection_state(self.db, "1"), before)
+        self.assertEqual(self.claim()["allGiftList"][0]["em_num"], 2)
+        self.assertFalse(self.claim()["allGiftList"])
+
     def test_army_expansion(self):
         self.save(campaign(reward("character", 2, 73, 1)))
         with mock.patch("shop_limits.INITIAL_STORAGE", 2):
