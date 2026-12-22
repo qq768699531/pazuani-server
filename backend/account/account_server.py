@@ -31,7 +31,7 @@ class AccountServer(ThreadingHTTPServer):
                  character_catalog=None, character_placeholder_defaults=False, story_gift_catalog=None,
                  character_inventory_enabled=False,
                  recovery_rules=None, tutorial_definitions=None, diagnostic_path=None,
-                 story_characters=None):
+                 story_characters=None, *, configured_address=None):
         self.db = db
         self.original_config = original_config
         self.signed_protocol_enabled = signed_protocol_enabled
@@ -43,8 +43,12 @@ class AccountServer(ThreadingHTTPServer):
         self.recovery_rules = recovery_rules
         self.story_gift_catalog = story_gift_catalog if story_gift_catalog is not None else {}
         self.diagnostic_stream = None
-        if signed_protocol_enabled and not signed_protocol_address(address):
-            raise ValueError("signed protocol mode requires 127.0.0.1:53164 or 127.0.0.1:53165")
+        if signed_protocol_enabled:
+            if configured_address is None:
+                if not signed_protocol_address(address):
+                    raise ValueError("signed protocol mode requires 127.0.0.1:53164 or 127.0.0.1:53165")
+            elif address != configured_address:
+                raise ValueError("signed protocol listener does not match configuration")
         if character_placeholder_defaults and not signed_protocol_enabled:
             raise ValueError("character test defaults require restricted compatibility mode")
         if character_inventory_enabled and not signed_protocol_enabled:

@@ -1,7 +1,5 @@
 """Transactional edits of existing player state and local draw configuration."""
 
-import hashlib
-import json
 import math
 import re
 from datetime import datetime
@@ -15,13 +13,13 @@ import server_clock
 from .gacha import boss_offer, set_boss_offer, SHARED_PANEL_KINDS, DrawConfig, draw_cost, is_step, read_configs, set_daily_free
 from .activities import Activities
 
+from .admin_records import MAIL_FIELDS, mail_record, revision
 from .admin_definitions import _STATEMENTS, _user_id
 
 
 _PREFERENCES = ("awake_picture", "rem_gacha", "rem_gacha_10", "rem_gacha_boss",
                 "rem_battle", "rem_friend", "rem_help", "rem_evo")
 _HOME = ("display_name", "msn", "neko", "bgno", "fpno", "reduced_flag")
-_MAIL = ("subject", "body", "received_at", "is_html", "opened", "money", "anitama", "claimed")
 
 
 class _PlayerEdit(database.commander.CommanderTransaction):
@@ -34,11 +32,6 @@ class _PlayerEdit(database.commander.CommanderTransaction):
             stamina, bp, stamina_anchor, bp_anchor, maximum, user_id))
 
 
-def revision(value):
-    return hashlib.sha256(json.dumps(value, sort_keys=True, ensure_ascii=False,
-                                     allow_nan=False).encode("utf-8")).hexdigest()
-
-
 def _integer(value, label, maximum=2 ** 31 - 1):
     if type(value) is not int or not 0 <= value <= maximum:
         raise ValueError(f"invalid {label}")
@@ -49,62 +42,82 @@ def _flag(value, label):
         raise ValueError(f"invalid {label}")
 
 
-def _sections(db, user_id):
+_FIELDS = {
+    "home": set(_HOME),
+    "preferences": set(_PREFERENCES),
+    "progress": {"experience", "stamina", "bp"},
+    "restaurant": {"manpuku_rate", "realtime_countdown_end"},
+}
+
+
+def _require_player(db, user_id):
     if db.execute(_STATEMENTS["player"], (user_id,)).fetchone() is None:
         raise LookupError("player not found")
-    transaction = database.commander.CommanderTransaction(db)
-    home = transaction.home_settings(user_id)
-    resources = transaction.read(user_id)
-    experience = transaction.commander_experience(user_id)
-    preferences = db.execute(_STATEMENTS["player_preferences"], (user_id,)).fetchone()
-    restaurant = db.execute(_STATEMENTS["player_restaurant"], (user_id,)).fetchone()
-    sections = {
-        "home": None if home is None else {
-            "values": {"display_name": home[0], **home[1]}, "revision": revision(home)},
-        "preferences": None if preferences is None else {
-            "values": {key: bool(value) for key, value in zip(_PREFERENCES, preferences)},
-            "revision": revision(preferences)},
-        "progress": None if experience is None or resources is None else {
+
+
+def _home_section(row):
+    if row is None:
+        return None
+    return {"values": {"display_name": row[0], **row[1]}, "revision": revision(row)}
+
+
+def _section(db, transaction, user_id, section):
+    if section == "home":
+        return _home_section(transaction.home_settings(user_id))
+    if section == "progress":
+        resources = transaction.read(user_id)
+        experience = transaction.commander_experience(user_id)
+        if experience is None or resources is None:
+            return None
+        return {
             "values": {"experience": str(experience), "stamina": resources[0], "bp": resources[2]},
             "limits": {"stamina_max": resources[4], "bp_max": 2 * resources[6]},
-            "revision": revision([str(experience), resources])},
-        "restaurant": None if restaurant is None else {
-            "values": {"manpuku_rate": restaurant[0], "realtime_countdown_end": bool(restaurant[3])},
-            "revision": revision(restaurant)},
-    }
-    return sections
+            "revision": revision([str(experience), resources])}
+    row = db.execute(_STATEMENTS["player_" + section], (user_id,)).fetchone()
+    if row is None:
+        return None
+    if section == "preferences":
+        values = {key: bool(value) for key, value in zip(_PREFERENCES, row, strict=True)}
+    elif section == "restaurant":
+        values = {"manpuku_rate": row[0], "realtime_countdown_end": bool(row[3])}
+    else:
+        raise ValueError("invalid player section")
+    return {"values": values, "revision": revision(row)}
 
 
 def player_state(path, user_id):
     _user_id(user_id)
     with database.core.connect(path) as db:
         db.execute(_STATEMENTS["begin_read"])
-        return _sections(db, user_id)
+        _require_player(db, user_id)
+        transaction = database.commander.CommanderTransaction(db)
+        return {key: _section(db, transaction, user_id, key) for key in _FIELDS}
 
 
 def update_section(path, user_id, section, changes, expected):
     _user_id(user_id)
-    fields = {"home": set(_HOME), "preferences": set(_PREFERENCES),
-              "progress": {"experience", "stamina", "bp"},
-              "restaurant": {"manpuku_rate", "realtime_countdown_end"}}
-    if (not isinstance(section, str) or section not in fields or not isinstance(changes, dict) or not changes
-            or not set(changes) <= fields[section] or not isinstance(expected, str)):
+    if (not isinstance(section, str) or section not in _FIELDS or not isinstance(changes, dict) or not changes
+            or not set(changes) <= _FIELDS[section] or not isinstance(expected, str)):
         raise ValueError("invalid player section changes")
     with database.core.connect(path) as db, db:
         db.execute(_STATEMENTS["begin_write"])
-        current = _sections(db, user_id)[section]
+        _require_player(db, user_id)
+        transaction = _PlayerEdit(db)
+        if section == "home":
+            previous = transaction.home_settings(user_id)
+            current = _home_section(previous)
+        else:
+            current = _section(db, transaction, user_id, section)
         if current is None:
             raise LookupError("player section is not initialized")
         if current["revision"] != expected:
             raise ValueError("player section changed since it was loaded")
         values = {**current["values"], **changes}
-        transaction = _PlayerEdit(db)
         if section == "home":
             if values["display_name"] is not None:
                 numeric_rules.validate_display_name(values["display_name"])
             settings = {key: values[key] for key in _HOME if key != "display_name"}
             numeric_rules.validate_home_settings(settings)
-            previous = transaction.home_settings(user_id)
             transaction.update_home_settings(user_id, values["display_name"],
                                              settings, previous[2], previous[3])
         elif section == "preferences":
@@ -119,21 +132,13 @@ def update_section(path, user_id, section, changes, expected):
             db.execute(_STATEMENTS["update_restaurant"], (rate, int(values["realtime_countdown_end"]), user_id))
         else:
             admin_progress.edit_progress(transaction, user_id, values, changes)
-        return _sections(db, user_id)[section]
-
-
-def mail_record(row):
-    values = dict(zip(_MAIL, row))
-    for key in ("is_html", "opened"):
-        values[key] = bool(values[key])
-    values["claimed"] = None if row[7] is None else bool(row[7])
-    return {**values, "revision": revision(row)}
+        return _section(db, transaction, user_id, section)
 
 
 def update_mail(path, user_id, uid, changes, expected):
     _user_id(user_id)
     if (not isinstance(uid, str) or not uid or not isinstance(changes, dict) or not changes
-            or not set(changes) <= set(_MAIL) - {"claimed"} or not isinstance(expected, str)):
+            or not set(changes) <= set(MAIL_FIELDS) - {"claimed"} or not isinstance(expected, str)):
         raise ValueError("invalid mail changes")
     with database.core.connect(path) as db, db:
         db.execute(_STATEMENTS["begin_write"])

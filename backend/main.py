@@ -90,12 +90,11 @@ def main(runtime=None, port=SERVER_PORT, character_catalog_path=None, recovery_r
     preview_catalog = catalog
     preview_metadata = admin_preview.metadata_path(runtime, resource_root)
     preview_atlas_root = admin_preview.atlas_root(runtime, resource_root)
-    signed_protocol_address = account_server.signed_protocol_address
-    account_server.signed_protocol_address = lambda address: address == (server_host, port)
+    listener = (server_host, port)
     server = None
     try:
         server = account_server.AccountServer(
-            (server_host, port), db,
+            listener, db, configured_address=listener,
             original_config=original_config,
             signed_protocol_enabled=True,
             character_catalog=characters,
@@ -132,7 +131,6 @@ def main(runtime=None, port=SERVER_PORT, character_catalog_path=None, recovery_r
                 mysql.close()
         finally:
             admin_preview.shutdown()
-            account_server.signed_protocol_address = signed_protocol_address
 
 
 if __name__ == "__main__":

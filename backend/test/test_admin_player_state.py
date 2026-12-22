@@ -86,6 +86,33 @@ class PlayerStateTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "changed since"):
             state.update_section(self.path, "one", "progress", {"bp": 0}, before["revision"])
 
+    def test_preference_update_reads_only_its_section(self):
+        preferences.set_picture(self.path, "one", 0)
+        before = state.player_state(self.path, "one")["preferences"]
+        queries = []
+        with database.core.connect(self.path) as conn:
+            conn.set_trace_callback(queries.append)
+            with mock.patch.object(database.core, "connect", return_value=conn):
+                saved = state.update_section(self.path, "one", "preferences", {"rem_gacha": True},
+                                             before["revision"])
+        self.assertEqual(saved, state.player_state(self.path, "one")["preferences"])
+        reads = [q.lower() for q in queries if q.lstrip().upper().startswith("SELECT")]
+        self.assertEqual(sum("player_preferences" in q for q in reads), 2)
+        self.assertEqual(len(reads), 3, reads)
+
+    def test_mail_without_reward_roundtrips_detail_version(self):
+        mail.deliver(self.path, "one", "text", "Greetings", "Body", "2026-01-01T00:00:00Z", True)
+        with database.core.connect(self.path) as conn, conn:
+            conn.execute("DELETE FROM mail_rewards WHERE user_id=? AND uid=?", ("one", "text"))
+        row = admin_database.player_detail(self.path, "one")["mail"][0]
+        self.assertIsNone(row["claimed"])
+        self.assertTrue(row["is_html"])
+        self.assertFalse(row["opened"])
+        saved = state.update_mail(self.path, "one", "text", {"body": "Edited"}, row["revision"])
+        self.assertEqual({"uid": "text", **saved}, admin_database.player_detail(self.path, "one")["mail"][0])
+        with self.assertRaisesRegex(ValueError, "only unclaimed"):
+            state.update_mail(self.path, "one", "text", {"money": 1}, saved["revision"])
+
     def test_mail_edit_preserves_claims_and_rejects_stale_content(self):
         mail.deliver(self.path, "one", "mail", "Subject", "Body", "2026-01-01T00:00:00Z", False, money=5)
         row = admin_database.player_detail(self.path, "one")["mail"][0]

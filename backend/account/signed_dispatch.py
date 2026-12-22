@@ -6,7 +6,7 @@ import signed_player_routes
 import signed_session_routes
 import signed_story_routes
 import simulated_routes
-from signed_result import UNHANDLED, business_error
+from signed_result import RESPONDED, UNHANDLED, business_error
 
 # 仅开放已核对的登录、账号管理、存档创建与读取和明确配置的首领线路。新路由默认关闭。
 OPEN_ACTIONS = frozenset("""
@@ -25,15 +25,31 @@ request_boss_get_gacha_param request_boss_gacha create_bill_boss_gacha apply_bil
 OPEN_PATHS = frozenset(f"/~app03/v63000/{action}.php" for action in OPEN_ACTIONS)
 
 
-def dispatch(handler, payload):
-    if handler.path not in OPEN_PATHS:
-        return business_error(handler, 400, "feature_disabled", "Feature disabled")
-    if handler.path in simulated_routes.PATHS:
-        return simulated_routes.dispatch(handler, payload)
-    for route in (signed_session_routes, signed_character_routes, signed_player_routes, signed_story_routes):
-        result = route.dispatch(handler, payload)
-        if result is not UNHANDLED:
-            return result
+def _save(handler, payload):
     return service.save_request(
         handler.server.db, handler.path, payload, handler.server.character_catalog,
         getattr(handler.server, "tutorial_definitions", None))
+
+
+_ROUTES = {
+    "session": signed_session_routes.dispatch,
+    "character": signed_character_routes.dispatch,
+    "player": signed_player_routes.dispatch,
+    "story": signed_story_routes.dispatch,
+    "catalog": simulated_routes.dispatch,
+    "save": _save,
+}
+if OPEN_PATHS - service.IMPLEMENTED_POST_PATHS or service.SIGNED_GROUPS.keys() != _ROUTES.keys():
+    raise ValueError("inconsistent signed route configuration")
+
+
+def dispatch(handler, payload):
+    if handler.path not in OPEN_PATHS:
+        return business_error(handler, 400, "feature_disabled", "Feature disabled")
+    route = _ROUTES.get(service.SIGNED_OWNERS.get(handler.path))
+    result = UNHANDLED if route is None else route(handler, payload)
+    if result is UNHANDLED:
+        handler.error_reason = "signed_route_unhandled"
+        handler.respond(503, {"error": "service unavailable"})
+        return RESPONDED
+    return result

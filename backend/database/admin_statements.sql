@@ -92,7 +92,7 @@ UPDATE player_items SET num = ? WHERE user_id = ? AND item_id = ?
 -- name: player_item
 SELECT num FROM player_items WHERE user_id = ? AND item_id = ?
 -- name: player_mail
-SELECT m.uid, m.subject, m.received_at, m.opened, r.money, r.anitama, r.claimed, m.body, m.is_html
+SELECT m.uid, m.subject, m.body, m.received_at, m.is_html, m.opened, r.money, r.anitama, r.claimed
 FROM player_mail m LEFT JOIN mail_rewards r ON r.user_id = m.user_id AND r.uid = m.uid
 WHERE m.user_id = ? ORDER BY m.received_at DESC, m.uid DESC LIMIT 100
 -- name: update_skill_text

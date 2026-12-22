@@ -46,7 +46,7 @@ class SignedRequestCase(unittest.TestCase):
     def post(self, action, user="1", *, expected=0, http=200, **args):
         h = object.__new__(account_handler.AccountHandler)
         h.server = SimpleNamespace(db=self.db, character_inventory_enabled=True,
-                                   character_placeholder_defaults=True,
+                                   character_placeholder_defaults=getattr(self, "placeholder_defaults", True),
                                    tutorial_definitions=getattr(self, "tutorial_definitions", None),
                                    character_catalog=self.catalog, original_config=self.config)
         h.path = "/~app03/v63000/" + action + ".php"
@@ -90,6 +90,22 @@ class PublishedRoutesTests(SignedRequestCase):
         from database import admin_player
         before = admin_player.gacha_config(self.db, "boss")
         return admin_player.update_gacha_config(self.db, changes, before["revision"], "boss")
+
+    def test_route_ownership_and_unhandled_requests(self):
+        import signed_dispatch
+        from signed_result import UNHANDLED
+        with self.assertRaisesRegex(ValueError, "duplicate signed route"):
+            service._route_owners({"first": [service.SAVE_CHECK_PATH], "second": [service.SAVE_CHECK_PATH]})
+        self.assertEqual({p for p, owner in service.SIGNED_OWNERS.items() if owner == "save"},
+                         {service.SAVE_CHECK_PATH, service.SAVE_CREATE_PATH})
+        with self.assertRaisesRegex(ValueError, "not a save request"):
+            service.save_request(self.db, service.USER_ITEM_PATH, {"user_id": "1"})
+        self.post("request_unknown_route", http=404)
+        with mock.patch.object(service, "save_request", side_effect=AssertionError("unexpected save")):
+            with mock.patch.dict(signed_dispatch._ROUTES, player=mock.Mock(return_value=UNHANDLED)):
+                self.post("request_user_item", http=503)
+            with mock.patch.dict(service.SIGNED_OWNERS, {service.USER_ITEM_PATH: "missing"}):
+                self.post("request_user_item", http=503)
 
     def test_access_policy(self):
         import signed_dispatch
@@ -367,6 +383,7 @@ class PublishedRoutesTests(SignedRequestCase):
         self.assertEqual(database.player.tutorial_character(self.db, "2"), 73)
 
     def test_boss_config_and_weighted_draw(self):
+        self.placeholder_defaults = False
         from database import admin_player
         args = dict(chara_id=73, area_id=1, chara_lv=1)
         panel = "request_boss_get_gacha_param"
@@ -397,7 +414,11 @@ class PublishedRoutesTests(SignedRequestCase):
         self.post("request_boss_gacha", **args, expected=400)
         order = self.post("create_bill_boss_gacha", **args)["id"]
         with mock.patch("gacha.random.choices", return_value=[73]) as pick:
-            hit = self.post("apply_bill_boss_gacha", transaction_id=order)
+            from concurrent.futures import ThreadPoolExecutor
+            with ThreadPoolExecutor(max_workers=2) as pool:
+                hits = list(pool.map(lambda _: self.post("apply_bill_boss_gacha", transaction_id=order), range(2)))
+            hit = hits[0]
+            self.assertEqual(hits[1], hit)
             self.assertTrue(hit["boss_get"])
             self.assertEqual(hit, self.post("apply_bill_boss_gacha", transaction_id=order))
             pick.assert_called_once()

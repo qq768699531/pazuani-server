@@ -1,5 +1,11 @@
 # 服务架构与兼容边界
 
+## 服务端入口与后台编辑约束
+
+- 原版 6.3.0 的 dump.cs 第 66704–66739、71022 行区分 INetCheckSaveData 和 INetCreateSaveData。检查读取 SavedataCheckResponse.result 判断存档是否存在，创建携带选择与邀请码。v63000 的 routes.json 单列两条请求。签名路径按处理组唯一登记，开放表独立控制。未知路径维持 HTTP 404，已登记未开放维持签名错误 400。已放行却无处理逻辑属于服务端配置故障，返回 HTTP 503，不查询存档。
+- 监听配置只适用于本次启动，独立启动 AccountServer 仍受原回环地址限制。后台邮件详情和编辑按相同顺序计算版本，uid 不参与版本。玩家分区写入仅核对目标及必要依赖，保留事务和冲突检查。这些是项目内部约束。
+- 原版 dump.cs 第 66205–66244、71431–71454 行的 INetReqBossGachaParam 与 INetReqBillBossGacha 区分面板与召唤，面板读取价格、库存和展示角色，召唤读取 get_chara、first_flag 和 boss_get。四条首领线路共用库存启用检查，不依赖其他抽取的测试开关。免费请求仍按原请求键校验目标，付费仍按订单与收据兑现。重放先于新抽取，不更改卡池、费用或历史记录。
+
 ### 002 武将升级经验表
 
 签名请求 `request_lvup_param.php` 需已有可读取的存档。v63000 ARM64 的 INetReqCharaLvupParam.req（0x6A2520）调用公共会话参数构造器，无额外业务参数。callback（0x6A25D0）成功后将 CharacterLvupResponse 写到 0x30。查询只读，不消耗素材、不改变等级，合成入口仍关闭。

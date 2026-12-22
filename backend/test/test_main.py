@@ -45,6 +45,13 @@ class MainServerTests(unittest.TestCase):
         patcher.start()
         self.addCleanup(patcher.stop)
 
+    def test_configured_address_does_not_replace_default_listener_policy(self):
+        with self.assertRaisesRegex(ValueError, "does not match configuration"):
+            account_server.AccountServer(("127.0.0.1", 53184), None, signed_protocol_enabled=True,
+                                         configured_address=("127.0.0.1", 53185))
+        with self.assertRaisesRegex(ValueError, "signed protocol mode requires"):
+            account_server.AccountServer(("127.0.0.1", 53184), None, signed_protocol_enabled=True)
+
     def test_launcher_initializes_real_server_with_configured_runtime(self):
         with tempfile.TemporaryDirectory() as directory:
             runtime = Path(directory)
@@ -52,8 +59,13 @@ class MainServerTests(unittest.TestCase):
             (runtime / "resource" / "UI" / "sample.assetbundle").write_bytes(b"resource")
             for name in ("AssetList.txt", "AssetListTutorial.txt"):
                 (runtime / name).write_text("0,UI/sample,1,\n", encoding="ascii")
-            with (mock.patch.object(account_server, "signed_protocol_address"),
-                  mock.patch.object(account_server.AccountServer, "serve_forever") as serve,
+            original = account_server.signed_protocol_address
+
+            def check_listener():
+                self.assertIs(account_server.signed_protocol_address, original)
+                self.assertFalse(original(("127.0.0.1", 0)))
+
+            with (mock.patch.object(account_server.AccountServer, "serve_forever", side_effect=check_listener) as serve,
                   mock.patch.object(server_main.logging, "basicConfig")):
                 server_main.main(runtime, port=0)
             serve.assert_called_once()
@@ -62,8 +74,7 @@ class MainServerTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             runtime = Path(directory)
             server = mock.Mock()
-            with (mock.patch.object(account_server, "signed_protocol_address"),
-                  mock.patch.object(account_server, "AccountServer", return_value=server) as create,
+            with (mock.patch.object(account_server, "AccountServer", return_value=server) as create,
                   mock.patch.object(server_main, "load_runtime_catalog",
                                     return_value=(None, mock.sentinel.catalog)),
                   mock.patch.object(server_main.logging, "basicConfig"),

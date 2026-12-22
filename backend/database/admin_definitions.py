@@ -16,6 +16,7 @@ from database import definition_fields
 import numeric_rules
 import skill_definitions
 import puzzle_rules
+from .admin_records import mail_record
 from .inventory import _read_character
 
 
@@ -439,8 +440,6 @@ def _user_id(user_id):
 
 
 def player_detail(path, user_id):
-    from .admin_player import mail_record
-
     _user_id(user_id)
     with database.core.connect(path) as db:
         db.execute(_STATEMENTS["begin_read"])
@@ -454,8 +453,7 @@ def player_detail(path, user_id):
             "user_id": player[0], "character_id": player[1],
             "wallet": None if wallet is None else {"money": wallet[0], "anitama": wallet[1]},
             "items": [{"id": row[0], "name": row[1], "quantity": row[2]} for row in items],
-            "mail": [{"uid": row[0], **mail_record(
-                (row[1], row[7], row[2], row[8], row[3], row[4], row[5], row[6]))} for row in mails],
+            "mail": [{"uid": row[0], **mail_record(row[1:])} for row in mails],
         }
 
 
