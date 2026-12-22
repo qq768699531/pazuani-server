@@ -46,6 +46,33 @@ class RestaurantTests(unittest.TestCase):
         with database.restaurant.restaurant_transaction(self.db, write=True) as transaction:
             transaction.update_restaurant_fullness(user_id, rate)
 
+    def test_admin_fullness_is_effective_today_without_reopening_rewards(self):
+        from database import admin_player
+        import preferences
+        preferences.initialize(self.db)
+        self.set_fullness("a", 0.3)
+        day = int(self.now.timestamp()) // 86400
+        with database.restaurant.restaurant_transaction(self.db, write=True) as tx:
+            tx.put("a", "meal.day", day - 3)
+            tx.put("a", "meal.paid", day)
+        section = admin_player.player_state(self.db, "a")["restaurant"]
+        section = admin_player.update_section(
+            self.db, "a", "restaurant", {"realtime_countdown_end": True}, section["revision"])
+        with database.restaurant.restaurant_transaction(self.db) as tx:
+            self.assertIsNone(tx.value("a", "meal.decay_through", None))
+        admin_player.update_section(self.db, "a", "restaurant", {"manpuku_rate": 1}, section["revision"])
+        self.assertEqual(restaurant.home(self.db, "a", False, now=self.now)["reduce_gauge_rate"], 0)
+        self.assertEqual(self.state("a")[0], 1)
+        previous = admin_player.player_state(self.db, "a")["restaurant"]
+        self.assertFalse(restaurant.details(self.db, "a", self.catalog)["is_reward_get"])
+        with self.assertRaisesRegex(ValueError, "changed since"):
+            admin_player.update_section(self.db, "a", "restaurant", {"manpuku_rate": 0.1}, previous["revision"])
+        current = admin_player.player_state(self.db, "a")["restaurant"]
+        admin_player.update_section(self.db, "a", "restaurant", {"manpuku_rate": 0.7}, current["revision"])
+        self.assertEqual(restaurant.exit_restaurant(self.db, "a", now=self.now), {})
+        self.assertAlmostEqual(restaurant.home(self.db, "a", False, now=self.now + timedelta(days=2))[
+            "reduce_gauge_rate"], 0.2)
+
     def test_home_has_exact_wire_fields_and_parseable_utc_date(self):
         local_time = self.now.astimezone(timezone(timedelta(hours=8)))
         result = restaurant.home(self.db, "a", False, now=local_time)

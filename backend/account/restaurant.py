@@ -35,6 +35,13 @@ class InvalidMealRules(ValueError):
     pass
 
 
+def edit_saved_state(tx, user, rate, countdown, *, fullness_changed):
+    tx.edit_state(user, rate, countdown)
+    if fullness_changed:
+        # 用户指定今天的有效值。只结清旧衰减，不模拟进店或修改领奖资格。
+        tx.put(user, "meal.decay_through", server_clock.unix_seconds() // 86400)
+
+
 def _fullness(tx, user, rate, day):
     # 首页只结算到昨天，进出饭屋或喂食才重置今天的腹時計。
     previous = max(tx.value(user, "meal.day", -1), tx.value(user, "meal.decay_through", -1))

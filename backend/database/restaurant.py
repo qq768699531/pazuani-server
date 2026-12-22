@@ -12,6 +12,16 @@ class RestaurantTransaction(Activities):
             _sql("restauranttransaction_state_01"), (user_id,)
         ).fetchone()
 
+    def edit_snapshot(self, user):
+        state = self.state(user)
+        if state is None:
+            return None
+        metrics = self._connection.execute(_sql("restaurant_edit_metrics"), (user,)).fetchall()
+        return state, metrics
+
+    def edit_state(self, user, rate, countdown):
+        self._connection.execute(_sql("restaurant_edit_state"), (rate, int(countdown), user))
+
     def restaurant_details(self, user_id):
         return self._connection.execute(
             _sql("restauranttransaction_restaurant_details_01"), (user_id,),

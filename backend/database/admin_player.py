@@ -10,6 +10,8 @@ import database.commander
 import database.core
 import numeric_rules
 import server_clock
+import restaurant
+from .restaurant import RestaurantTransaction
 from .gacha import boss_configuration, boss_cost, boss_offer, set_boss_offer, SHARED_PANEL_KINDS, DrawConfig, draw_cost, is_step, read_configs, set_daily_free
 from .activities import Activities
 
@@ -73,13 +75,18 @@ def _section(db, transaction, user_id, section):
             "values": {"experience": str(experience), "stamina": resources[0], "bp": resources[2]},
             "limits": {"stamina_max": resources[4], "bp_max": 2 * resources[6]},
             "revision": revision([str(experience), resources])}
+    if section == "restaurant":
+        snapshot = RestaurantTransaction(db).edit_snapshot(user_id)
+        if snapshot is None:
+            return None
+        state, _ = snapshot
+        values = {"manpuku_rate": state[0], "realtime_countdown_end": bool(state[3])}
+        return {"values": values, "revision": revision(snapshot)}
     row = db.execute(_STATEMENTS["player_" + section], (user_id,)).fetchone()
     if row is None:
         return None
     if section == "preferences":
         values = {key: bool(value) for key, value in zip(_PREFERENCES, row, strict=True)}
-    elif section == "restaurant":
-        values = {"manpuku_rate": row[0], "realtime_countdown_end": bool(row[3])}
     else:
         raise ValueError("invalid player section")
     return {"values": values, "revision": revision(row)}
@@ -129,7 +136,9 @@ def update_section(path, user_id, section, changes, expected):
             if type(rate) not in (int, float) or not math.isfinite(rate) or not 0 <= rate <= 1:
                 raise ValueError("invalid restaurant fullness")
             _flag(values["realtime_countdown_end"], "restaurant countdown")
-            db.execute(_STATEMENTS["update_restaurant"], (rate, int(values["realtime_countdown_end"]), user_id))
+            restaurant.edit_saved_state(
+                RestaurantTransaction(db), user_id, rate, values["realtime_countdown_end"],
+                fullness_changed="manpuku_rate" in changes)
         else:
             admin_progress.edit_progress(transaction, user_id, values, changes)
         return _section(db, transaction, user_id, section)

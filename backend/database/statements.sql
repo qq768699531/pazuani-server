@@ -275,6 +275,14 @@ CREATE TABLE IF NOT EXISTS restaurant_state (
         CHECK(realtime_countdown_end IN (0, 1))
 );
 
+-- name: restaurant_edit_metrics
+SELECT metric, value FROM activity_progress WHERE user_id = ?
+AND metric IN ('meal.day','meal.decay_through','meal.paid','meal.leader','meal.serial','meal.inside')
+ORDER BY metric
+
+-- name: restaurant_edit_state
+UPDATE restaurant_state SET manpuku_rate = ?, realtime_countdown_end = ? WHERE user_id = ?
+
 -- name: restauranttransaction_state_01
 SELECT manpuku_rate, last_home_at, last_exit_at, realtime_countdown_end FROM restaurant_state WHERE user_id = ?
 

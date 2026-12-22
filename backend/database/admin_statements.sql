@@ -104,10 +104,6 @@ SELECT awake_picture, rem_gacha, rem_gacha_10, rem_gacha_boss, rem_battle, rem_f
 -- name: update_preferences
 UPDATE player_preferences SET awake_picture=?, rem_gacha=?, rem_gacha_10=?, rem_gacha_boss=?,
 rem_battle=?, rem_friend=?, rem_help=?, rem_evo=? WHERE user_id=?
--- name: player_restaurant
-SELECT manpuku_rate, last_home_at, last_exit_at, realtime_countdown_end FROM restaurant_state WHERE user_id = ?
--- name: update_restaurant
-UPDATE restaurant_state SET manpuku_rate = ?, realtime_countdown_end = ? WHERE user_id = ?
 -- name: update_recovery
 UPDATE player_recovery SET stamina = ?, bp = ?, stamina_anchor = ?, bp_anchor = ?, stamina_max = ? WHERE user_id = ?
 -- name: edit_mail
