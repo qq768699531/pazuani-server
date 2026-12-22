@@ -123,6 +123,11 @@ def snapshot_reader(connection):
     return connection.reader() if getattr(connection, "mysql", False) else connection
 
 
+def shared_reader(connection):
+    """Hold configuration stable until the surrounding grant commits."""
+    return connection.reader(shared=True) if getattr(connection, "mysql", False) else connection
+
+
 def _require_save(connection, user_id):
     if connection.execute(
         _sql("_require_save_01"), (user_id,)

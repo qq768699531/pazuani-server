@@ -162,7 +162,7 @@ def request(db, user, catalog):
         if not state[1]:
             return result
         now = server_clock.unix_seconds()
-        conn = tx.definition_connection()
+        conn = store.claim_reader(tx.definition_connection())
         rows = store.campaigns(conn, now)
         if not rows:
             return result

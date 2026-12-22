@@ -38,6 +38,25 @@ class MySQLTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             reader.execute("DELETE FROM player_saves")
 
+    def test_reward_config_shared_but_admin_and_player_updates_exclusive(self):
+        from unittest.mock import MagicMock
+        from database import core, gift_store, login_rewards
+        from database.gacha import GachaTransaction
+        from database.mysql_store import Session
+        db = Session(MagicMock())
+        db.execute(core._sql("begin_write_transaction"))
+        config = gift_store.claim_reader(db)
+        GachaTransaction(db).grace_capability(7)
+        gift_store.campaigns(config, 100)
+        gift_store.items(config)
+        gift_store.materials(config)
+        login_rewards.schedule(config, "2026-12")
+        login_rewards.schedule(db, "2026-12")
+        gift_store.item_balance(db, "1", 2)
+        calls = db.db.cursor.return_value.execute.call_args_list
+        self.assertEqual([call.args[0].split()[-1] for call in calls],
+                         ["SHARE"] * 6 + ["UPDATE"] * 2)
+
     def test_remote_requires_ca(self):
         from database.mysql_store import Pool
         with self.assertRaises(ValueError):

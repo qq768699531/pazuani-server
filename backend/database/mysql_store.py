@@ -161,13 +161,16 @@ class Pool:
 class _Reader:
     mysql = True
 
-    def __init__(self, session):
+    def __init__(self, session, shared):
         self.session = session
+        self.shared = shared
 
     def execute(self, sql, args=()):
         query = MYSQL.get(getattr(sql, "name", None), sql)
         if not query.lstrip().upper().startswith("SELECT"):
             raise ValueError("expected SELECT")
+        if self.shared:
+            query += " FOR SHARE"
         return self.session._query(query, args)
 
 
@@ -196,8 +199,8 @@ class Session:
         self.db.rollback()
         self.write = False
 
-    def reader(self):
-        return _Reader(self)
+    def reader(self, *, shared=False):
+        return _Reader(self, shared)
 
     def _query(self, sql, args=(), *, many=False):
         query, indexes = _bind(sql)

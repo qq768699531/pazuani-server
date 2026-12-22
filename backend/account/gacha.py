@@ -276,7 +276,7 @@ def grant_unit(transaction, user, catalog, char, *, level=None):
         raise LookupError("unavailable character")
     total, previous = transaction.inventory_capacity(user, char)
     serial = allocate_serials(total, previous if previous is not None else -1, 1, MAX_INVENTORY)[0]
-    db = transaction.definition_connection()
+    db = transaction.grant_definitions()
     unit = character_definitions.stock_character(catalog, char, serial, db=db)
     if level is not None:
         unit["exp"] = numeric_rules.character_cumulative_experience_for_level(

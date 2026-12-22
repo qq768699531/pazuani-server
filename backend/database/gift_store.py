@@ -1,7 +1,7 @@
 """Gift configuration and daily eligibility. Callers own the write transaction."""
 from uuid import uuid4
 
-from .core import _sql
+from .core import _sql, shared_reader
 
 CAMPAIGN = ("id", "kind", "title", "msg", "starts", "ends", "days")
 REWARD = ("kind", "id", "amount", "level")
@@ -19,10 +19,17 @@ def login(tx, user, now):
         return
     tx.put(user, "gift.login", day)
     if previous >= 0:
-        conn = tx.definition_connection()
+        conn = shared_reader(tx.definition_connection())
         for campaign, in conn.execute(_sql("gift_qualified"), (now, now, day - previous)).fetchall():
             key = "gift.earned." + campaign
             tx.put(user, key, tx.value(user, key) + 1)
+
+
+def claim_reader(connection):
+    # Take the revision first, as admin publication does, before items and campaigns.
+    reader = shared_reader(connection)
+    revision(reader)
+    return reader
 
 
 def campaigns(conn, now=None):

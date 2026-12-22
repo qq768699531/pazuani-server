@@ -1,6 +1,6 @@
 from contextlib import contextmanager
 from typing import NamedTuple
-from .core import _require_save, _sql, _write_transaction, connect
+from .core import _require_save, _sql, _write_transaction, connect, shared_reader
 from .inventory import _add_character, _grace_capability, _starter_character, _read_character, normalize_character_uid
 from .paths import DatabasePaths, MySQLDatabase
 from . import structured_values
@@ -156,8 +156,11 @@ class GachaTransaction:
         self._connection = connection
         self.progress = Activities(connection)
 
+    def grant_definitions(self):
+        return shared_reader(self._connection)
+
     def grace_capability(self, character_id):
-        return _grace_capability(self._connection, character_id)
+        return _grace_capability(self.grant_definitions(), character_id)
 
     def definition_connection(self):
         return self._connection
