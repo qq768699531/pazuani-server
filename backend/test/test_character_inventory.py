@@ -201,8 +201,7 @@ class CharacterInventoryTests(unittest.TestCase):
         entries = character_collection.from_ids({8}, {7}, catalog)["chara_array"]
         self.assertEqual([(e["param"]["em_id"], e["got_flag"], e["find_flag"]) for e in entries],
                          [(7, False, True)])
-        with self.assertRaises(LookupError):
-            character_collection.detail_stock({"stock_array": [{"char_id": 8}]}, catalog, (), 8)
+        self.assertFalse(character_collection.is_public(8, catalog[8]))
 
     def test_serial_and_discovery_survive_consumption_without_startup_backfill(self):
         inventory.grant(self.db, "a", self.character(7, 8))
@@ -233,16 +232,6 @@ class CharacterInventoryTests(unittest.TestCase):
         self.assertTrue(normal[0]["got_flag"])
         self.assertEqual(len(normal), 1)
         self.assertEqual(len(stock["stock_array"]), 1)
-
-    def test_collection_detail_view_does_not_grant_character(self):
-        catalog = {9: {"param": {"em_id": 9, "em_name": "Named", "model_id": 4, "rarity_id": 3},
-                       "collection_no": 8}}
-        stock = {"stock_array": [{"char_id": 7, "param": {"em_id": 7, "model_id": 2}}]}
-        view = character_collection.detail_stock(stock, catalog, (), 9)
-        self.assertEqual(view["stock_array"][1]["param"]["em_id"], 9)
-        self.assertEqual(len(stock["stock_array"]), 1)
-        with self.assertRaises(LookupError):
-            character_collection.detail_stock(stock, catalog, (), 10)
 
     def test_test_starter_bootstrap_is_atomic_and_does_not_replace_state(self):
         starter = self.character(1, 0)

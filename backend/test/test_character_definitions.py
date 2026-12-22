@@ -515,8 +515,10 @@ class CharacterDefinitionTests(unittest.TestCase):
         entries[-1]["param"]["model_id"] = 0
         self.assertEqual(characters[41]["param"]["model_id"], 17)
         self.assertEqual(stock, before)
-        view = character_collection.detail_stock(stock, characters, (), 73)
-        self.assertEqual(view["stock_array"][-1]["param"]["em_id"], 73)
+        characters[73]["description"] = "紹介"
+        characters[73]["param"]["has_description"] = True
+        view = character_detail.public_detail({"em_id": 73}, characters, want_status=False)
+        self.assertEqual(view, {"name": characters[73]["param"]["em_name"], "description": "紹介"})
         self.assertEqual(stock, before)
         with self.assertRaises(LookupError):
             character_collection.from_stock(stock)

@@ -107,6 +107,31 @@ class PublishedRoutesTests(SignedRequestCase):
             with mock.patch.dict(service.SIGNED_OWNERS, {service.USER_ITEM_PATH: "missing"}):
                 self.post("request_user_item", http=503)
 
+    def test_details_require_public_definition_not_inventory_or_synthetic_text(self):
+        from .test_character_detail import fixture
+        self.placeholder_defaults = False
+        state = database.character.collection_state(self.db, "1")
+        row = self.catalog[73]
+        row["param"].update(fixture()[5]["status"])
+        with mock.patch.object(character_inventory, "stock", side_effect=AssertionError("full inventory")):
+            self.post("request_chara_description", em_id=41, http=404)
+            self.post("request_chara_description", em_id=73, http=404)
+            data = self.post("request_chara_status", em_id=73)
+            self.assertFalse(data["has_description"])
+            self.assertEqual(self.post("request_chara_status", "2", em_id=73), data)
+            self.assertEqual(data["em_spat"], row["param"]["em_spat"])
+            row["description"] = "verified fixture"
+            self.assertEqual(self.post("request_chara_description", em_id=73),
+                             {"name": row["param"]["em_name"], "description": "verified fixture"})
+            self.assertTrue(self.post("request_chara_status", em_id=73)["has_description"])
+            row["param"]["em_spat"]["em_geo"] = 100
+            self.post("request_chara_status", em_id=73, http=404)
+            self.catalog[41]["resource_only"] = True
+            for key in (41, 300001, 999):
+                for action in ("request_chara_description", "request_chara_status"):
+                    self.post(action, em_id=key, http=404)
+        self.assertEqual(database.character.collection_state(self.db, "1"), state)
+
     def test_access_policy(self):
         import signed_dispatch
         self.assertFalse(signed_dispatch.OPEN_PATHS - service.IMPLEMENTED_POST_PATHS)
@@ -661,7 +686,7 @@ class SimulationTests(SignedRequestCase):
 
         check_collection({41}, {41})
         self.catalog[73]["param"]["em_name"] = "武将73"
-        self.assertEqual(self.post("request_chara_description", em_id=73)["name"], "武将73")
+        self.post("request_chara_description", em_id=73, http=404)
         check_collection({41}, {41})
         with mock.patch.object(gacha.random, "sample", return_value=[41, 89, 73]):
             result = self.post("request_campaign_gacha", gacha_id=1, local_request_id="campaign")
@@ -673,6 +698,10 @@ class SimulationTests(SignedRequestCase):
         self.post("request_send_chara_storage_room", chara_list=rows)
         stored = self.post("request_mypage_chara_storage_room_chara")["stockCharaList"]
         self.assertFalse(stored[0]["new_flag"])
+        from .test_character_detail import fixture
+        self.catalog[73]["param"].update(fixture()[5]["status"])
+        self.assertEqual(self.post("request_chara_status", em_id=73)["em_spat"],
+                         self.catalog[73]["param"]["em_spat"])
         check_collection({41, 73}, {41, 73})
         self.assertEqual(character_inventory.count(self.db, "1")["num"], 1)
         self.post("request_stock_sell", chara_list=rows, expected=400)

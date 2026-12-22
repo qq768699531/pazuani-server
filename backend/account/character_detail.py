@@ -3,6 +3,8 @@
 import copy
 import math
 
+import character_collection
+
 
 MIN_INT = -(2 ** 31)
 MAX_INT = 2 ** 31 - 1
@@ -82,3 +84,35 @@ def description(payload, catalog):
                    for key in ("name", "description"))):
         raise ValueError("invalid character description")
     return copy.deepcopy(value)
+
+
+def public_detail(payload, catalog, *, want_status):
+    """INetReqCharaStatus and INetReqCharaDescription both select by em_id."""
+    key = payload.get("em_id")
+    if not _integer(key) or key < 0:
+        raise ValueError("invalid character identifier")
+    row = (catalog or {}).get(key)
+    if not character_collection.is_public(key, row):
+        raise LookupError("character detail unavailable")
+    param = row.get("param")
+    if not isinstance(param, dict) or param.get("em_id") != key:
+        raise LookupError("character identity unavailable")
+    text = row.get("description")
+    available = param.get("has_description") is True and isinstance(text, str) and bool(text.strip())
+    if not want_status:
+        if not available:
+            raise LookupError("character description unavailable")
+        return description(payload, {key: {"description": {"name": param["em_name"], "description": text}}})
+
+    fields = {field: param.get(field) for field in STATUS_FIELDS}
+    fields["has_description"] = available
+    try:
+        result = status(payload, {key: {"status": fields}})
+    except ValueError as error:
+        raise LookupError("incomplete character status") from error
+    special = result["em_spat"]
+    if (special["em_geo"] == 100 or special["em_spatname"] == "Default special"
+            or any(result[field]["em_cnatname"] == "Default skill"
+                   for field in ("em_cnat", "em_cnat2", "em_cnat3", "em_cnat4"))):
+        raise LookupError("unverified character skills")
+    return result

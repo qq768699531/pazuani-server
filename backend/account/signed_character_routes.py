@@ -3,7 +3,7 @@
 from collections import ChainMap
 
 import character_collection
-import character_detail_simulation
+import character_detail
 import character_formation_protocol
 import character_inventory
 import character_synthesis
@@ -16,7 +16,6 @@ import game_views
 import database.player
 import gacha
 import server_clock
-import logging
 import service
 import story_progress
 from signed_result import RESPONDED, UNHANDLED, draw_material_error
@@ -133,31 +132,12 @@ def dispatch(self, payload):
             return RESPONDED
         if not self.prepare_starter_inventory(user_id, character_id):
             return RESPONDED
-        stock = character_inventory.stock(self.server.db, user_id, self.server.character_catalog)
-        if stock is None:
-            self.error_reason = "character_stock_returned_none"
-            self.respond(409, {"error": "save unavailable"})
-            return RESPONDED
-        if type(payload.get("em_id")) is not int:
-            raise ValueError("invalid character identifier")
-        entry = (self.server.character_catalog or {}).get(payload["em_id"])
-        if character_collection.is_costume(payload["em_id"], entry or {}):
-            self.respond(404, {"error": "character detail unavailable"})
-            return RESPONDED
-        if entry and not entry.get("resource_only"):
-            resources = getattr(self.server, "resource_catalog", None)
-            paths = () if resources is None else resources.files
-            stock = character_collection.detail_stock(
-                stock, self.server.character_catalog, paths, payload.get("em_id"))
         try:
-            if self.path == service.CHARACTER_STATUS_PATH:
-                data = character_detail_simulation.status(payload, {}, stock)
-            else:
-                data = character_detail_simulation.description(payload, {}, stock)
+            data = character_detail.public_detail(
+                payload, self.server.character_catalog, want_status=self.path == service.CHARACTER_STATUS_PATH)
         except LookupError:
             self.respond(404, {"error": "character detail unavailable"})
             return RESPONDED
-        logging.warning("Character details use synthetic test data")
     elif self.path in (service.CHARACTER_SETTING_GET_PATH, service.CHARACTER_SETTING_UPDATE_PATH):
         update = self.path == service.CHARACTER_SETTING_UPDATE_PATH
         args = service.character_setting_request(payload, self.server.character_catalog, update=update)
