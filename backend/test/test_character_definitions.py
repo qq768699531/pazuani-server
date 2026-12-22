@@ -548,6 +548,26 @@ class TutorialAcquisitionTests(unittest.TestCase):
         return {"user_id": user_id, "session_id": "test", "device_id": "test",
                 "cam_mode": False, "adv_part_id": 6, "area_id": -1}
 
+    def test_mypage_reads_one_snapshot_and_commits_before_formatting(self):
+        self.create("user", 0)
+        commander = numeric_rules.load_commander_progression(self.db)
+        resources = numeric_rules.load_recovery_rules(self.db)
+        with (mock.patch.object(database.core, "connect", wraps=database.core.connect) as connect,
+              mock.patch.object(database.character, "connect", side_effect=AssertionError("inventory lease")),
+              mock.patch.object(database.player, "connect", side_effect=AssertionError("summary lease"))):
+            page = home_state.mypage(self.db, "user", commander, resources, now=100, catalog=self.characters)
+            self.assertEqual(connect.call_count, 1)
+        self.assertEqual(page["numStockChara"], 1)
+        self.assertEqual(page["user_status"]["tutorial_step"], database.player.tutorial_progress(self.db, "user"))
+        self.assertEqual(page["new_mail_num"], database.player.unopened_mail_count(self.db, "user"))
+        with (mock.patch.object(home_state.shop_catalog, "items", side_effect=ValueError("format")),
+              mock.patch.object(database.commander.CommanderTransaction, "save",
+                                autospec=True, side_effect=database.commander.CommanderTransaction.save) as save,
+              self.assertRaisesRegex(ValueError, "format")):
+            home_state.mypage(self.db, "user", commander, resources, now=500, catalog=self.characters)
+        with database.commander.commander_transaction(self.db) as tx:
+            self.assertEqual(tx.read("user")[:4], save.call_args.args[2:6])
+
     def test_mypage_handler_accepts_new_formation_with_matching_catalog(self):
         self.create("user", 0)
         saved = character_inventory.stock(self.db, "user")["stock_array"][0]

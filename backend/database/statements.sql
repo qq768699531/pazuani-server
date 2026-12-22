@@ -712,6 +712,19 @@ INSERT INTO friendships(first_id, second_id, since) VALUES (?, ?, ?)
 -- name: friend_remove
 DELETE FROM friendships WHERE first_id = ? AND second_id = ?
 
+-- name: mypage_summary
+SELECT (SELECT COUNT(*) FROM player_mail WHERE user_id = s.user_id AND opened = 0),
+       (SELECT COUNT(*) FROM pending_friend_requests WHERE recipient_id = s.user_id),
+       (SELECT COUNT(*) FROM character_instances i WHERE i.user_id = s.user_id
+        AND NOT EXISTS (SELECT 1 FROM stored_characters r
+                        WHERE (r.user_id,r.char_id,r.serial_no) = (i.user_id,i.char_id,i.serial_no))),
+       p.progress, c.user_id IS NOT NULL, COALESCE(t.seen, 0)
+FROM player_saves s
+LEFT JOIN tutorial_pending p ON p.user_id = s.user_id
+LEFT JOIN tutorial_completed c ON c.user_id = s.user_id
+LEFT JOIN tutorial_topics t ON t.user_id = s.user_id
+WHERE s.user_id = ?
+
 -- name: incoming_friend_request_count
 SELECT (SELECT COUNT(*) FROM pending_friend_requests WHERE recipient_id = s.user_id)
 FROM player_saves AS s WHERE s.user_id = ?

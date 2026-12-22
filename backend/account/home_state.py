@@ -29,38 +29,42 @@ class HomeUnavailable(LookupError):
 
 def project(db, user_id, commander_rules, resource_rules, *, now=None):
     with database.commander.commander_transaction(db) as transaction:
-        if transaction.commander_experience(user_id) is None:
-            raise HomeUnavailable("commander_progress_requires_migration")
-        progress = commander_state.position(transaction, user_id, commander_rules)
-        balance = transaction.wallet_balance(user_id)
-        if balance is None:
-            raise HomeUnavailable("wallet_missing")
-        rules = commander_state.recovery_rules(progress.level, resource_rules)
-        user = {"lv": progress.level, "exp": progress.experience,
-                "ryo": balance[0], "anitama": balance[1], "bp_max": rules.bp_max}
-        level = {"pl_beforexp": progress.before_experience,
-                 "pl_nextexp": progress.next_experience,
-                 "pl_maxconsumption": rules.stamina_max}
-        for field, key in (("pl_maxcost", "max_team_cost"), ("pl_maxfriend", "max_friends")):
-            growth = commander_rules[key]
-            level[field] = min(growth["cap"], growth["base"] + growth["per_level"] * (progress.level - 1))
-        if any(type(value) is not int or not 0 <= value <= MAX_INT
-               for value in (*user.values(), *level.values())):
-            raise OverflowError("home progress exceeds client integer range")
-        result = {"user_status": user, "lv_status": level}
-        if transaction.read(user_id) is None:
-            raise HomeUnavailable("recovery_state_requires_migration")
-        resources = recovery.update_in_transaction(transaction, user_id, rules, now=now)
-        if resources is None:
-            raise HomeUnavailable("recovery_state_unavailable")
-        user.update({
-            "stamina": resources["stamina"], "bp": resources["bp"],
-            "stm_need_sec": resources["stamina_next"] or rules.stamina_interval,
-            "bp_need_sec": resources["bp_next"] or rules.bp_interval,
-        })
-        result.update({"rec_stm_h": 3600 // rules.stamina_interval,
-                       "rec_bp_h": 3600 // rules.bp_interval})
-        return result
+        return _project_in_transaction(transaction, user_id, commander_rules, resource_rules, now)
+
+
+def _project_in_transaction(transaction, user_id, commander_rules, resource_rules, now):
+    if transaction.commander_experience(user_id) is None:
+        raise HomeUnavailable("commander_progress_requires_migration")
+    progress = commander_state.position(transaction, user_id, commander_rules)
+    balance = transaction.wallet_balance(user_id)
+    if balance is None:
+        raise HomeUnavailable("wallet_missing")
+    rules = commander_state.recovery_rules(progress.level, resource_rules)
+    user = {"lv": progress.level, "exp": progress.experience,
+            "ryo": balance[0], "anitama": balance[1], "bp_max": rules.bp_max}
+    level = {"pl_beforexp": progress.before_experience,
+             "pl_nextexp": progress.next_experience,
+             "pl_maxconsumption": rules.stamina_max}
+    for field, key in (("pl_maxcost", "max_team_cost"), ("pl_maxfriend", "max_friends")):
+        growth = commander_rules[key]
+        level[field] = min(growth["cap"], growth["base"] + growth["per_level"] * (progress.level - 1))
+    if any(type(value) is not int or not 0 <= value <= MAX_INT
+           for value in (*user.values(), *level.values())):
+        raise OverflowError("home progress exceeds client integer range")
+    result = {"user_status": user, "lv_status": level}
+    if transaction.read(user_id) is None:
+        raise HomeUnavailable("recovery_state_requires_migration")
+    resources = recovery.update_in_transaction(transaction, user_id, rules, now=now)
+    if resources is None:
+        raise HomeUnavailable("recovery_state_unavailable")
+    user.update({
+        "stamina": resources["stamina"], "bp": resources["bp"],
+        "stm_need_sec": resources["stamina_next"] or rules.stamina_interval,
+        "bp_need_sec": resources["bp_next"] or rules.bp_interval,
+    })
+    result.update({"rec_stm_h": 3600 // rules.stamina_interval,
+                   "rec_bp_h": 3600 // rules.bp_interval})
+    return result
 
 
 def save_settings(db, user_id, display_name, settings):
@@ -154,34 +158,33 @@ def menu(db, user_id, economy_rules, catalog=None):
 
 def mypage(db, user_id, commander_rules, resource_rules, *, now=None, catalog=None):
     now = server_clock.unix_seconds() if now is None else now
-    equipment = character_inventory.equip_data(db, user_id, catalog)
-    if equipment is None:
-        return None
-    tables = equipment["equipData"]
-    selected = next(table for table in tables["tbl_list"] if table["tbl_id"] == tables["equip_tbl_id"])
-    leader = next((character for character in selected["charaList"] if character["char_id"] != -1), None)
-    if leader is None:
-        raise HomeUnavailable("formation_has_no_character")
-    data = project(db, user_id, commander_rules, resource_rules, now=now)
-    mail_count = database.player.unopened_mail_count(db, user_id)
-    friend_requests = database.player.incoming_friend_request_count(db, user_id)
-    if friend_requests is None:
-        raise HomeUnavailable("save_missing")
-    stock_count = character_inventory.count(db, user_id)
-    if mail_count is None or stock_count is None:
-        raise HomeUnavailable("inventory_or_mail_unavailable")
-    with database.activities.transaction(db) as tx:
-        limits = shop_limits.saved_limits(tx, user_id, stock_count["num"])
+    # v63000 MyPageResponse. Lock progress and recovery before opening the read snapshot.
+    with database.commander.commander_transaction(db) as tx:
+        if not tx.save_exists(user_id):
+            return None
+        data = _project_in_transaction(tx, user_id, commander_rules, resource_rules, now)
+        reader = database.core.snapshot_reader(tx.definition_connection())
+        equipment = character_inventory.equip_data_in_transaction(
+            database.character.CharacterInventoryTransaction(reader), user_id, catalog)
+        if equipment is None:
+            raise HomeUnavailable("save_missing")
+        tables = equipment["equipData"]
+        selected = next(table for table in tables["tbl_list"] if table["tbl_id"] == tables["equip_tbl_id"])
+        leader = next((unit for unit in selected["charaList"] if unit["char_id"] != -1), None)
+        if leader is None:
+            raise HomeUnavailable("formation_has_no_character")
+        summary = database.player.mypage_summary(reader, user_id)
+        if summary is None:
+            raise HomeUnavailable("save_missing")
+        limits = shop_limits.saved_limits(database.activities.Activities(reader), user_id, summary["numStockChara"])
+
+    # Response formatting must not undo committed resource recovery.
     data["user_status"].update({
-        **limits,
-        "chara_id": leader["char_id"],
-        "tutorial_step": database.player.tutorial_progress(db, user_id),
-        "new_tutorial": not database.player.is_tutorial_complete(db, user_id),
+        **limits, "chara_id": leader["char_id"],
+        "tutorial_step": summary.pop("tutorial_step"), "new_tutorial": summary.pop("new_tutorial"),
     })
     data.update({
-        "numEquipTable": len(tables["tbl_list"]), "numStockChara": stock_count["num"],
-        "new_mail_num": mail_count, "saw_tutorial_topics": database.player.tutorial_topics(db, user_id),
-        "num_friend_request": friend_requests,
+        **summary, "numEquipTable": len(tables["tbl_list"]),
         "campaign": {"cam_anitama": []}, "shop_items": shop_catalog.items(), "medal_boost_text": "",
         "now_unix_time": now,
     })

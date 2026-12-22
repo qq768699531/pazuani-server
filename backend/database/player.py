@@ -232,6 +232,17 @@ def item_parameters(db, user_id, item_id):
             (item_id, user_id)
         ).fetchone()
 
+def mypage_summary(reader, user_id):
+    row = reader.execute(_sql("mypage_summary"), (user_id,)).fetchone()
+    if row is None:
+        return None
+    mail, requests, stock, progress, complete, topics = row
+    if progress is None:
+        progress = TUTORIAL_CLEAR if complete else 0
+    return {"new_mail_num": mail, "num_friend_request": requests, "numStockChara": stock,
+            "saw_tutorial_topics": topics, "tutorial_step": progress, "new_tutorial": not complete}
+
+
 def incoming_friend_request_count(db, user_id):
     with connect(db) as connection:
         row = connection.execute(_sql("incoming_friend_request_count"), (user_id,)).fetchone()
