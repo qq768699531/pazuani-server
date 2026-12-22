@@ -42,6 +42,19 @@ def campaigns(conn, now=None):
     return rows
 
 
+def validate_character_level(level, maximum):
+    if not 1 <= level <= maximum:
+        raise ValueError(f"武将奖励等级 {level} 超出范围 1–{maximum}")
+
+
+def check_scheduled_levels(reader, character, maximum, now):
+    for campaign, ordinal, level in reader.execute(_sql("scheduled_character_rewards"), (now, character)):
+        try:
+            validate_character_level(level, maximum)
+        except ValueError as error:
+            raise ValueError(f"活动 {campaign} 第 {ordinal + 1} 项武将 {character}，{error}") from error
+
+
 def materials(conn):
     return [dict(zip(MATERIAL, row, strict=True)) for row in conn.execute(_sql("gift_materials"))]
 

@@ -13,6 +13,8 @@ import database.core
 from database import definitions as definition_database
 from database import definition_fields
 import numeric_rules
+import server_clock
+from . import gift_store
 import skill_definitions
 import puzzle_rules
 from .admin_records import mail_record
@@ -190,6 +192,10 @@ def update_character_statistics(path, identifier, changes, expected):
         values[key] = number
     with database.core.connect(path) as db, db:
         db.execute(_STATEMENTS["begin_write"])
+        if "em_maxlv" in values:
+            # Match the grant path: pin the campaign revision before the catalog.
+            reader = database.core.shared_reader(db)
+            gift_store.revision(reader)
         records, indexes = definition_database.read_connection(db)
         parameter = next((row for row in records[1] if row["id"] == identifier), None)
         if parameter is None:
@@ -200,6 +206,8 @@ def update_character_statistics(path, identifier, changes, expected):
             maximum = values["em_maxlv"]
             if not 1 <= maximum <= 10000:
                 raise ValueError("character level cap must be between 1 and 10000")
+            if maximum < parameter["param"]["em_maxlv"]:
+                gift_store.check_scheduled_levels(reader, identifier, maximum, server_clock.unix_seconds())
             progression = numeric_rules.load_character_progression(db)
             initial = character_definitions.values(db)
             if maximum < max(progression["initial_level"], initial["initial_level"]):

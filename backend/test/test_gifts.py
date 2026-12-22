@@ -150,6 +150,36 @@ class GiftTests(SignedRequestCase):
         self.save(campaign(reward("material", 1, 9)))
         self.assertEqual(self.claim()["allGiftList"][0]["evolveitem_numNow"], 2)
 
+    def test_level_cut_checks_active_and_future_character_rewards(self):
+        from database import admin_definitions as admin
+        import character_definitions
+        self.catalog = self.server.character_catalog = character_definitions.load(self.db)
+        detail = admin.character_detail(self.db, 1)
+        maximum = int(detail["statistics"]["em_maxlv"])
+        gift = campaign(reward("character", 1, 1, maximum))
+        rows = self.save(campaign(reward("money", 8)), gift)["rows"]
+
+        def reduce_level():
+            return admin.update_character_statistics(
+                self.db, 1, {"em_maxlv": str(maximum - 1)}, detail["statistics_revision"])
+
+        for day in (0, 1):
+            self.clock.return_value = day * 86400
+            with self.assertRaisesRegex(ValueError, rows[1]["id"]):
+                reduce_level()
+        self.catalog = character_definitions.load(self.db)
+        self.assertEqual(self.catalog[1]["param"]["em_maxlv"], maximum)
+        self.assertEqual(len(self.claim()["allGiftList"]), 2)
+        self.assertFalse(self.claim()["allGiftList"])
+        self.clock.return_value = gift["ends"]
+        self.catalog, _ = reduce_level()
+        self.server.character_catalog = self.catalog
+        rows[1]["ends"] += 86400
+        with self.assertRaisesRegex(ValueError, "等级"):
+            self.save(*rows)
+        rows[1]["rewards"][0]["level"] -= 1
+        self.save(*rows)
+
     def test_army_expansion(self):
         self.save(campaign(reward("character", 2, 73, 1)))
         with mock.patch("shop_limits.INITIAL_STORAGE", 2):

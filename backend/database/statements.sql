@@ -1339,6 +1339,12 @@ SELECT id,kind,title,msg,starts,ends,offline_days FROM gift_campaigns WHERE star
 -- name: gift_qualified
 SELECT id FROM gift_campaigns WHERE kind='return' AND starts<=? AND ends>? AND offline_days<=?
 
+-- name: scheduled_character_rewards
+SELECT c.id,r.ordinal,r.unit_level FROM gift_campaigns c
+JOIN gift_rewards r ON r.campaign=c.id
+WHERE c.ends>? AND r.kind='character' AND r.resource_id=?
+ORDER BY c.position_no,r.ordinal
+
 -- name: gift_rewards
 SELECT kind,resource_id,amount,unit_level FROM gift_rewards WHERE campaign=? ORDER BY ordinal
 

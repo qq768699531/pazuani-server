@@ -112,3 +112,4 @@ CharacterLvupResponse.getExp（0x6D6CD0）按 rarity_id 查 rarity，再按 em_u
 ## 第六轮架构复核
 
 - 01　v63000 dump.cs 73354、67867、71783 的稀有度、编队和主页读取共用实例身份。后台变更星级前检查所有持有实例（含仓库），有持有者时拒绝整批编辑。MySQL 入库在同一事务共享锁下复核星级，避免写入旧目录快照。不清档。
+- 02　INetReqGiftParamList 和 GiftParamListResponse（dump.cs 67005、72769）一次返回多项奖励。后台下调武将等级上限前锁定礼包版本并核对未结束活动，复用发布和领取的等级校验。已到期活动在重新排期时重新校验。

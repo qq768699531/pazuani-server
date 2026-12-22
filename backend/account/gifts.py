@@ -59,8 +59,9 @@ def validate(rows, catalog, items, materials):
                 raise ValueError("回归礼包只能配置使用道具")
             if kind == "character":
                 unit = catalog.get(key)
-                if not available(key, unit) or not 1 <= r["level"] <= unit["param"]["em_maxlv"]:
-                    raise ValueError("武将不可用或等级超出范围")
+                if not available(key, unit):
+                    raise ValueError("武将不可用")
+                store.validate_character_level(r["level"], unit["param"]["em_maxlv"])
             elif r["level"] or not (
                     (kind == "item" and key in items and items[key][1].strip())
                     or (kind == "material" and key in materials)
