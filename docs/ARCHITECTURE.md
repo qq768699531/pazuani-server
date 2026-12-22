@@ -91,3 +91,7 @@ CharacterLvupResponse.getExp（0x6D6CD0）按 rarity_id 查 rarity，再按 em_u
 - SystemTask 在资源检查后创建 INetReqTutorialProgress 和 INetUpdateMobaName。后者 req（0x6C2BD4）仅写会话、用户、设备，callback（0x6C2C88）不解析业务正文。TitleDirector 等待 INetReqUserAccountDeleteCheck 完成，读取 isAccountDelete 决定是否提示。MyPageOtherTop 同样查询状态，确认后构造 INetReqUserAccountDelete(false)，写布尔 is_delete_cancel，沿用基类回调。true 表示撤销。启动链的两个接口必须经过正式白名单。NETWORK_RESPONSE_ID.DATABASE_NO_RESOURCE 为 400，即使 HTTP 成功也要记录协议错误。
 - MobageBridge.java 将 AuthorizeTokenSuccess 的 message 交给原客户端。NetworkManager.onAuthorizeSuccess（0x6CFA94）传给 SendVerifier，MoveNext 在 0x6D54B0 读取 verifier 字段，随后读取响应 session_id。项目以当前 SDK 会话签发 verifier 和绑定游戏设备的会话，退出或重新登录后失效。空 verifier 的测试会话没有删号权限。桥接登录只按安装绑定，禁止 HTTP 自选账号。
 - 用户指定 7 天冷静期和后台撤销。已有存档申请后保存 UTC 毫秒截止时间，重复不延期。玩家管理页按显示的截止时间条件撤销。到期不可撤销，签名服务启动时及每分钟扫描，SDK 登录也检查。事务清理玩家数据、好友关系、账号名称、所有设备绑定和账号，失败回滚重试。新登录重新分配 ID。未设等待期以外的奖励或玩法。
+
+## 第四轮架构复核
+
+- 01　v63000 dump.cs 66205–66244、71431–71454 区分报价、召唤与武将结果。用户指定首领下单不实际扣费、不赠币，确认后真实入库并返回原协议结果。保留资格、价格、取消与收据幂等检查。

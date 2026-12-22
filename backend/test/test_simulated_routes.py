@@ -412,7 +412,11 @@ class PublishedRoutesTests(SignedRequestCase):
         self.configure(price=120)
         self.assertEqual(self.post(panel, **args)["cost"], 120)
         self.post("request_boss_gacha", **args, expected=400)
+        balance = wallet.balance(self.db, "1")
         order = self.post("create_bill_boss_gacha", **args)["id"]
+        self.assertEqual(self.post("create_bill_boss_gacha", **args)["id"], order)
+        self.assertEqual(wallet.balance(self.db, "1"), balance)
+        self.assertEqual(character_inventory.count(self.db, "1")["num"], 2)
         with mock.patch("gacha.random.choices", return_value=[73]) as pick:
             from concurrent.futures import ThreadPoolExecutor
             with ThreadPoolExecutor(max_workers=2) as pool:
@@ -422,10 +426,22 @@ class PublishedRoutesTests(SignedRequestCase):
             self.assertTrue(hit["boss_get"])
             self.assertEqual(hit, self.post("apply_bill_boss_gacha", transaction_id=order))
             pick.assert_called_once()
+        self.assertEqual(wallet.balance(self.db, "1"), balance)
+        import mobage_bank
+        canceled = self.post("create_bill_boss_gacha", **args)["id"]
+        other_balance = wallet.balance(self.db, "2")
+        self.post("apply_bill_boss_gacha", user="2", transaction_id=canceled, expected=400)
+        self.assertEqual(wallet.balance(self.db, "2"), other_balance)
+        self.assertEqual(character_inventory.count(self.db, "2")["num"], 1)
+        mobage_bank.handle(self.db, "1", mobage_bank.CANCEL, {"transaction_id": canceled})
+        self.post("apply_bill_boss_gacha", transaction_id=canceled, expected=400)
+        self.assertEqual(wallet.balance(self.db, "1"), balance)
         next_order = self.post("create_bill_boss_gacha", **args)["id"]
+        self.assertNotEqual(canceled, next_order)
         self.assertNotEqual(order, next_order)
         self.configure(price=121)
         self.post("apply_bill_boss_gacha", transaction_id=next_order, expected=400)
+        self.assertEqual(wallet.balance(self.db, "1"), balance)
         self.assertEqual(self.post(panel, **args)["stock"], 17)
         self.assertEqual(character_inventory.count(self.db, "1")["num"], 3)
         self.configure(enabled=False)

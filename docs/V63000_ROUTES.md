@@ -49,7 +49,7 @@
 - 阶梯模拟池从资源齐全且稀有度编号为正的可见武将中，按稀有度编号降序、武将编号升序取前五名。普通轮等概率有放回抽取，第三轮在最高档内等概率抽取。券抽和模拟订单共用进度。详情页固定读取五个 items 字符串，缺项补空字符串。名单与概率均为本地规则。
 - 探索从 [QuestParam 和 QuestMap](QUEST_V63000.md) 读取地图与地形。缺少定义时返回业务码 2502。
 - 双六采用待核实棋盘。v63000 的 drawInit 按 1 起算的位置匹配格子，当前地图的 pos_id 为 1 至 8，起点为 1，路线 index 为 0 至 7。每次消耗 1 斗志，前进 1 至 6 格，落到位置 3、5、7 分别得 20、40、60 两，绕过起点奖励 100 两。地图坐标和资源匹配尚未实机验证。双六每天可向每位好友送 20 两，收件人按编号领取，重复领取整批回滚。
-- 本地订单只适用于隔离测试环境。创建订单返回 `local-` 加 32 位十六进制编号。每份道具订单奖励 1000 两和 100 魂玉（anitama），同时发道具、扩容或福袋。每笔抽卡订单同样先发 1000 两和 100 魂玉，确认时入库武将。道具确认返回 `{"status":"OK"}`。订单归属、商品类别和抽卡结果持久化。删除存档同时清理订单。模拟货币没有真实价值。
+- 用户指定首领召唤保留非零报价和下单流程，无实际扣费或赠币。创建返回订单编号，确认时实际入库并按收据重放。其余模拟订单只适用于隔离测试环境。创建订单返回 `local-` 加 32 位十六进制编号。每份道具订单奖励 1000 两和 100 魂玉（anitama），同时发道具、扩容或福袋。其余模拟抽卡订单同样先发 1000 两和 100 魂玉，确认时入库武将。道具确认返回 `{"status":"OK"}`。订单归属、商品类别和抽卡结果持久化。删除存档同时清理订单。模拟货币没有真实价值。
 - 推荐传唯一 `local_request_id`。无此字段时，同一账号和商品参数的请求在首单后 60 秒内共用交易号，已确认的道具和抽卡订单不再参与此合并。道具在创建测试订单时发放，重复确认同一交易号不会再次发放。超过时间窗口可再次入账。[MobageSDK 测试包](../backend/SERVER.md#mobagesdk) 将 `MobageBankDebit.continueTransaction` 交给服务端验证收据、归属及状态，未接入桥接的客户端仍可能循环。商店底部的硬币余额由客户端调用 `Mobage.Bank.Account.GetBalance` 取得，失败时显示 Error。商品和道具列表不提供该余额。
 
 ## 讨伐和活动
@@ -72,12 +72,12 @@
 
 | 方法 | 文件名 | 状态 | 响应类型线索 | 请求字段线索 |
 | --- | --- | --- | --- | --- |
-| POST | `apply_bill_boss_gacha.php` | 本地订单 | `BossGachaResponse` | `transaction_id` |
+| POST | `apply_bill_boss_gacha.php` | 首领订单（免扣费兑现） | `BossGachaResponse` | `transaction_id` |
 | POST | `apply_bill_gacha.php` | 本地订单 | `GachaGetResponse` | `transaction_id` |
 | POST | `apply_bill_item.php` | 本地订单 | `ApplyBankTransactionResponse` | `transaction_id` |
 | POST | `apply_bill_item_unity.php` | 本地订单 | `ApplyBankTransactionResponse` | `transaction_id` |
 | POST | `apply_bill_stepup_gacha.php` | 本地订单 | `StepUpGachaResponse` | `transaction_id` |
-| POST | `create_bill_boss_gacha.php` | 本地订单 | `CreateBankTransactionResponse` | `chara_id, area_id` |
+| POST | `create_bill_boss_gacha.php` | 首领订单（免扣费创建） | `CreateBankTransactionResponse` | `chara_id, area_id` |
 | POST | `create_bill_gacha.php` | 本地订单 | `CreateBankTransactionResponse` | `gacha_id, num` |
 | POST | `create_bill_item.php` | 本地订单 | `CreateBankTransactionResponse` | `sale_id, quantity, sub_id` |
 | POST | `create_bill_stepup_gacha.php` | 本地订单 | `CreateBankTransactionResponse` | `gacha_id, isUseItem, select_stepup, real_gacha_id` |

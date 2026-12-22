@@ -1,4 +1,4 @@
-"""Mobage test double. Test receipts never authorize real purchases."""
+"""Mobage order receipts. Boss orders settle without payment by project rule."""
 import re
 import uuid
 
@@ -85,7 +85,9 @@ def create(db, user, action, data, catalog):
         tx.record(user, order_id, key, order, now)
         if mode == "item":
             _grant(tx, user, sale, quantity, sub)
-        else:
+        elif mode in ("gacha", "stepup_gacha"):
+            # Only archived draw simulations grant test currency. Boss fulfillment
+            # occurs once on apply_bill_boss_gacha without any wallet movement.
             wallet.change(tx, user, money=1000, anitama=100)
         return {"id": order_id}
 
