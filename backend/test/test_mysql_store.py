@@ -57,6 +57,70 @@ class MySQLTests(unittest.TestCase):
         self.assertEqual([call.args[0].split()[-1] for call in calls],
                          ["SHARE"] * 6 + ["UPDATE"] * 2)
 
+    def test_pool_close_wakes_waiter_and_discards_late_return(self):
+        from concurrent.futures import ThreadPoolExecutor
+        from threading import Event
+        from unittest.mock import patch
+        from database import core, mysql_store
+        pool = mysql_store.Pool(host="127.0.0.1", port=3306, database="test", user="x", password="x", limit=1)
+        waiting = Event()
+        wait = pool._condition.wait
+
+        def signal_wait(timeout):
+            waiting.set()
+            return wait(timeout)
+
+        def borrow():
+            with pool.lease():
+                self.fail("closed pool issued a lease")
+
+        with patch.object(mysql_store.pymysql, "connect") as connect, ThreadPoolExecutor(1) as executor:
+            with pool.lease() as db, patch.object(pool._condition, "wait", signal_wait):
+                other = executor.submit(borrow)
+                self.assertTrue(waiting.wait(2))
+                pool.close()
+                with self.assertRaisesRegex(core.StorageError, "closed"):
+                    other.result(timeout=2)
+                db.close.assert_not_called()
+            pool.close()
+            db.close.assert_called_once_with()
+            with self.assertRaisesRegex(core.StorageError, "closed"):
+                borrow()
+            connect.assert_called_once()
+
+    def test_close_during_connect_never_admits_new_borrower(self):
+        from unittest.mock import MagicMock, patch
+        from database import core, mysql_store
+        pool = mysql_store.Pool(host="127.0.0.1", port=3306, database="test", user="x", password="x")
+        db = MagicMock()
+
+        def connect(**options):
+            self.assertIn("REPEATABLE READ", options["init_command"])
+            pool.close()
+            return db
+
+        with patch.object(mysql_store.pymysql, "connect", connect), self.assertRaisesRegex(core.StorageError, "closed"):
+            with pool.lease():
+                self.fail("admitted borrower after close")
+        db.close.assert_called_once_with()
+
+    def test_pool_discards_failed_lease_and_closes_idle_once(self):
+        from unittest.mock import MagicMock, patch
+        from database import mysql_store
+        pool = mysql_store.Pool(host="127.0.0.1", port=3306, database="test", user="x", password="x", limit=1)
+        failed, idle = MagicMock(), MagicMock()
+        with patch.object(mysql_store.pymysql, "connect", side_effect=[failed, idle]):
+            with self.assertRaises(ValueError), pool.lease():
+                raise ValueError
+            failed.close.assert_called_once_with()
+            with pool.lease():
+                pass
+            with pool.lease() as reused:
+                self.assertIs(reused, idle)
+            pool.close()
+            pool.close()
+            idle.close.assert_called_once_with()
+
     def test_remote_requires_ca(self):
         from database.mysql_store import Pool
         with self.assertRaises(ValueError):

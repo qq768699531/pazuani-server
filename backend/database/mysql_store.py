@@ -2,7 +2,6 @@
 from contextlib import contextmanager
 from functools import lru_cache
 import json
-from queue import Empty, Full, LifoQueue
 import re
 import threading
 
@@ -50,8 +49,10 @@ class Pool:
                              init_command="SET SESSION TRANSACTION ISOLATION LEVEL REPEATABLE READ",
                              connect_timeout=6, read_timeout=20, write_timeout=20,
                              client_flag=CLIENT.FOUND_ROWS, **options)
-        self._idle = LifoQueue(maxsize=min(5, limit))
-        self._slots = threading.BoundedSemaphore(limit)
+        self._idle = []
+        self._available = limit
+        self._condition = threading.Condition()
+        self._closed = False
 
     @classmethod
     def from_runtime(cls, runtime):
@@ -68,40 +69,53 @@ class Pool:
 
     @contextmanager
     def lease(self):
-        if not self._slots.acquire(timeout=10):
-            raise core.StorageError("MySQL pool busy")
-        db = None
+        with self._condition:
+            if not self._condition.wait_for(lambda: self._closed or self._available > 0, timeout=10):
+                raise core.StorageError("MySQL pool busy")
+            if self._closed:
+                raise core.StorageError("MySQL pool closed")
+            self._available -= 1
+            db = self._idle.pop() if self._idle else None
         try:
-            try:
-                db = self._idle.get_nowait()
-                db.ping(reconnect=False)
-            except (Empty, pymysql.Error):
-                if db and db.open:
-                    db.close()
+            if db is not None:
+                try:
+                    db.ping(reconnect=False)
+                except pymysql.Error:
+                    if db.open:
+                        db.close()
+                    db = None
+            if db is None:
                 db = pymysql.connect(**self._options)
+            with self._condition:
+                if self._closed:
+                    raise core.StorageError("MySQL pool closed")
             yield db
-            # A SELECT can leave a repeatable-read snapshot even if the last
-            # status packet did not report a transaction.
+            # SELECT can leave a repeatable-read snapshot even without a status flag.
             db.rollback()
-            try:
-                self._idle.put_nowait(db)
-                db = None
-            except Full:
-                pass
+            with self._condition:
+                if not self._closed and len(self._idle) < 5:
+                    self._idle.append(db)
+                    db = None
         except pymysql.Error as exc:
             category = core.StorageConflict if isinstance(exc, pymysql.IntegrityError) else core.StorageError
             raise category(f"MySQL error {exc.args[0]}") from None
         finally:
-            self._slots.release()
-            if db and db.open:
-                db.close()
+            try:
+                if db is not None and db.open:
+                    db.close()
+            finally:
+                with self._condition:
+                    self._available += 1
+                    self._condition.notify()
 
     def close(self):
-        while True:
-            try:
-                self._idle.get_nowait().close()
-            except Empty:
-                break
+        """Stop admission immediately. In-flight borrowers close their own connections."""
+        with self._condition:
+            self._closed = True
+            idle, self._idle = self._idle, []
+            self._condition.notify_all()
+        for db in idle:
+            db.close()
 
     @contextmanager
     def connection(self):
