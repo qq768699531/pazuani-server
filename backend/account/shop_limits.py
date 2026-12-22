@@ -14,12 +14,10 @@ def startup_limits():
     return {"val05": ROOM_LIMIT, "val06": FRIEND_POINT_LIMIT, "val07": EVO_ITEM_LIMIT}
 
 
-def player_limits(stock_count):
-    # Existing local saves may already hold more than the initial capacity.
-    return {"storage": max(INITIAL_STORAGE, stock_count), "evo_item_max": INITIAL_EVO_ITEM_MAX}
-
-def saved_limits(tx, user, stock_count):
-    limits = player_limits(stock_count)
-    limits["storage"] = max(limits["storage"], min(ROOM_LIMIT, INITIAL_STORAGE + tx.value(user, "capacity")))
-    limits["evo_item_max"] = min(EVO_ITEM_LIMIT, INITIAL_EVO_ITEM_MAX + tx.value(user, "evo_capacity"))
-    return limits
+def saved_limits(tx, user):
+    # GlobalWork.IsStockCharaOver compares the actual count with storage.
+    # A boss grant may exceed storage without purchasing an expansion.
+    return {
+        "storage": min(ROOM_LIMIT, INITIAL_STORAGE + tx.value(user, "capacity")),
+        "evo_item_max": min(EVO_ITEM_LIMIT, INITIAL_EVO_ITEM_MAX + tx.value(user, "evo_capacity")),
+    }

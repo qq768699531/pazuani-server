@@ -441,6 +441,8 @@ def draw(db, user_id, count, request_id=None, *, catalog=None, random_pool=False
             kind = active_panel_kind(transaction.progress.draw_configs(), now)
         pool, configured = [], None
         if mode == "boss":
+            # Boss grants can exceed storage. The client checks overflow on
+            # battle entry, independently of this panel's configured stock.
             price, _, pool, configured = boss_pool(transaction.progress, catalog, target, now)
             if not random_pool or count != 1 or bool(price) != bool(receipt):
                 raise BossUnavailable("Boss payment route mismatch")

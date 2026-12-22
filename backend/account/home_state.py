@@ -195,7 +195,7 @@ def _mypage_snapshot(db, user_id, commander_rules, resource_rules, now, catalog)
         summary = database.player.mypage_summary(reader, user_id)
         if summary is None:
             raise HomeUnavailable("save_missing")
-        limits = shop_limits.saved_limits(database.activities.Activities(reader), user_id, summary["numStockChara"])
+        limits = shop_limits.saved_limits(database.activities.Activities(reader), user_id)
 
         return data, leader["char_id"], len(tables["tbl_list"]), summary, limits
 

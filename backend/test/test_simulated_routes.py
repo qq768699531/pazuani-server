@@ -425,6 +425,24 @@ class PublishedRoutesTests(SignedRequestCase):
         self.post("request_new_tutorial", user="2", cam_mode=False, http=503)
         self.assertEqual(database.player.tutorial_character(self.db, "2"), 73)
 
+    def test_boss_overflow_does_not_expand_home_capacity(self):
+        self.placeholder_defaults = False
+        args = dict(chara_id=73, area_id=1, chara_lv=1)
+        database.gacha.save_pools(self.db, "boss", [{"id": 73, "weight": 1}], 0, set(self.catalog))
+        self.configure(price=0, stock=17, enabled=True)
+        with mock.patch("shop_limits.INITIAL_STORAGE", 1):
+            first = self.post("request_boss_gacha", **args, local_request_id="full")
+            self.assertEqual(self.post("request_boss_gacha", **args, local_request_id="full"), first)
+            self.configure(price=120)
+            receipt = self.post("create_bill_boss_gacha", **args)["id"]
+            paid = self.post("apply_bill_boss_gacha", transaction_id=receipt)
+            self.assertEqual(self.post("apply_bill_boss_gacha", transaction_id=receipt), paid)
+            page = self.post("request_mypage")
+            self.assertEqual((page["numStockChara"], page["user_status"]["storage"]), (3, 1))
+            with database.activities.transaction(self.db) as tx:
+                tx.put("1", "capacity", 1)
+            self.assertEqual(self.post("request_mypage")["user_status"]["storage"], 2)
+
     def test_boss_config_and_weighted_draw(self):
         self.placeholder_defaults = False
         from database import admin_player

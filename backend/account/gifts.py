@@ -92,7 +92,7 @@ def fits(tx, user, rewards, items, materials):
     counts = {}
     units = sum(r["amount"] for r in rewards if r["kind"] == "character")
     stock = CharacterInventoryTransaction(conn).character_count(user) if units else 0
-    limits = shop_limits.saved_limits(tx, user, stock)
+    limits = shop_limits.saved_limits(tx, user)
     if stock + units > limits["storage"]:
         return False
     for r in rewards:
