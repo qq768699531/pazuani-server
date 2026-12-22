@@ -1,10 +1,10 @@
 # v63000 接口实现顺序
 
-按 073 审核后的状态编排。**下一项为 009 战斗编队**。优先让新存档能完成教程，再接通剧情、普通战和助战。邮件领取、设置、好友和武将管理可以独立推进。未获确认的规则仍逐项确认，排序不会修改白名单。
+009 战斗编队待证。已接入 012、027、036、037、067、068，见[原版核对记录](V63000_TDD.md)。优先让新存档能完成教程，再接通剧情、普通战和助战。邮件领取、设置、好友和武将管理可以独立推进。未获确认的规则仍逐项确认，排序不会修改白名单。
 
 ## 如何使用
 
-- [路由索引](V63000_ROUTES.md)共 189 条。前两条是 GET，其余 187 条为签名 POST。基础部分列出已开放的 45 条 POST。后续表按依赖更新顺位，列出 142 条关闭项，其中 141 条待实现或复核，151 保留关闭。原号沿用 6fb99a1 审核清单，001–005 已开放。
+- [路由索引](V63000_ROUTES.md)共 189 条。前两条是 GET，其余 187 条为签名 POST。基础部分列出已开放的 45 条 POST。后续表保留原顺位，含 6 条已开放、135 条待实现或复核，151 保留关闭。原号沿用 6fb99a1 审核清单，001–005 已开放。
 - 表内三位数字引用原号，表示建议先具备的能力。无编号的条件来自存档、资源、配置或已有接口。顺序按开发风险和复用关系安排，不能据此认定客户端必然按该顺序发请求。并列分支可以独立核实，遇到缺失数据可跳到不依赖它的条目。
 - 客户端列给出 Android v63000 的请求定位，格式为类名和行号，文件在 `evidence/unity-recovery/cpp2il-recovery/types/Assembly-CSharp/method_dumps/<类名>_methods.txt`。仅定位 URL，未命中标为待查。具体调用、参数、回包、分支和状态须逐项复核。表内未注明已确认的条件均为工程分析或待查项。
 - 当前开放范围取自 [signed_dispatch.py](../backend/account/signed_dispatch.py)，存档和定义边界见[架构记录](ARCHITECTURE.md)。即使已有历史实现，也不能以模拟规则或空成功响应开放。基础组内按核对顺序排列，独立功能之间没有强制先后。
@@ -18,7 +18,7 @@
 | 003、014–017、007 | 教程映射可先于 013 验证。普通剧情再用完成教程的存档验证。015 查礼物用脚本号，017 记录触发类型。按[007 决定](STORY_V63000.md#007-首页待播剧情暂缓)，017 与必要依赖就绪后一起开放首页推送。 |
 | 004、005 → 069、070 | 从真实邮件验证附件入账。单领和批领共享已领取状态，避免重发。027 当前只读余额，不能代替入账。 |
 | 021、022–026、066、006 | 先建单场记录再联验扣费、恢复、结算。结算未就绪时不独立开放扣费。026 的普通战分支再接任务。按[006 决定](SUPPORT_NOTICE.md)，066 与 006 一起开放。 |
-| 035、052、075、079、083 → 089–098 | 先做目录、持有权和非付费路径。付费分支按商品、普通抽取、阶梯、换装分别联验创建与确认。平台凭据和履约依据不足时继续关闭。 |
+| 052、075、079、083 → 089–098 | 先做目录、持有权和非付费路径。付费分支按商品、普通抽取、阶梯、换装分别联验创建与确认。平台凭据和履约依据不足时继续关闭。 |
 | 103、115、119、124、132、146 | 各模式复用战斗记录、扣费与重试验证方法，单独核实活动消耗、战果和奖励。探索地图另见[资源核对](QUEST_V63000.md)。 |
 
 ## 基础接口
@@ -47,7 +47,7 @@
 
 `request_restaurant_home.php` → `request_restaurant.php` → `request_restaurant_give.php` → `request_restaurant_exit.php` 见[饭屋审核记录](RESTAURANT_HOME.md)。
 
-## 关闭项的实施顺序
+## 后续接口的实施顺序
 
 ### 01 饭屋状态与战斗编队
 
@@ -60,7 +60,7 @@
 | 顺位 | 原号 | 用途与接口 | 前置能力与验收重点 | 客户端 |
 | ---: | --- | --- | --- | --- |
 | 6 | 010 | 教程重播选将 `request_tutorial_init_chara_id.php` | 009 初选编号、重播队伍，不重复发放 | INetReqTutorialInitCharaId:9 |
-| 7 | 012 | 教程提示更新 `request_update_tutorial_topics.php` | 已有教程提示位，确认跨设备合并 | INetReqUpdateTutorialTopics:9 |
+| 7 | 012 | 已开放 · 教程提示更新 `request_update_tutorial_topics.php` | 已有教程提示位，确认跨设备合并 | INetReqUpdateTutorialTopics:9 |
 | 8 | 011 | 教程进度更新 `request_tutorial_progress_update.php` | 010 教程检查点，防止直接越过完成条件 | INetReqTutorialProgressUpdate:9 |
 | 9 | 014 | 剧情角色 `request_adv_part_chara_get.php` | 003 剧本角色、模型和名称映射 | INetReqAdvPartCharaGet:9 |
 | 10 | 015 | 剧情赠礼列表 `request_adv_part_present_item_list.php` | 003 按实际剧情号和脚本事件号查礼物 | INetReqAdvPartPresentItemList:9 |
@@ -76,11 +76,11 @@
 
 | 顺位 | 原号 | 用途与接口 | 前置能力与验收重点 | 客户端 |
 | ---: | --- | --- | --- | --- |
-| 18 | 027 | 更新货币 `request_update_money.php` | 存档钱包，核实余额读取和客户端刷新 | INetReqMoney:9 |
+| 18 | 027 | 已开放 · 更新货币 `request_update_money.php` | 存档钱包，核实余额读取和客户端刷新 | INetReqMoney:9 |
 | 19 | 069 | 打开邮件 `request_mail_open.php` | 027 邮件归属、有效期、附件容量和已领凭据 | INetReqMailOpen:9 |
 | 20 | 070 | 批量打开邮件 `request_mail_all_open.php` | 069 批量领取的部分失败规则及与单领并发 | INetReqMailAllOpen:9 |
-| 21 | 067 | 选项更新 `request_option_set.php` | 选项读取与写入字段对照 | INetReqOptionSet:9 |
-| 22 | 068 | 通知设置 `request_remote_set.php` | 通知偏好与可写范围 | INetReqRemoteSet:9 |
+| 21 | 067 | 已开放 · 选项更新 `request_option_set.php` | 选项读取与写入字段对照 | INetReqOptionSet:9 |
+| 22 | 068 | 已开放 · 通知设置 `request_remote_set.php` | 通知偏好与可写范围 | INetReqRemoteSet:9 |
 | 23 | 071 | 使用道具 `request_use_item.php` | 道具库存、作用目标、效果与消耗原子性 | INetReqUseItem:19 |
 
 ### 04 武将管理与仓库
@@ -89,8 +89,8 @@
 | ---: | --- | --- | --- | --- |
 | 24 | 030 | 武将参数 `request_CharaParameter.php` | 武将定义、属性公式和等级边界 | 待查 |
 | 25 | 031 | 武将页 `request_mypage_chara.php` | 030 当前库存、队伍与容量 | INetReqvMyPageChara:9 |
-| 26 | 036 | 收藏 `request_update_favorites_user_stock.php` | 031 按实例收藏，后续消耗检查 | INetUpdateFavoritesUserStock:9 |
-| 27 | 037 | 已读标记 `request_update_newflag_user_stock.php` | 031 按实例清除新标记 | INetReqUpdateCharaNewFlag:9 |
+| 26 | 036 | 已开放 · 收藏 `request_update_favorites_user_stock.php` | 031 按实例收藏，后续消耗检查 | INetUpdateFavoritesUserStock:9 |
+| 27 | 037 | 已开放 · 已读标记 `request_update_newflag_user_stock.php` | 031 按实例清除新标记 | INetReqUpdateCharaNewFlag:9 |
 | 28 | 033 | 单武将设置 `request_user_stock_chara_setting_update.php` | 031 对照设置读取，先明确自动出售和觉醒的生效点 | INetReqUserStockCharaSettingUpdate:9 |
 | 29 | 032 | 保存编队 `request_equip.php` | 009 031 编队归属、空槽和队长校验 | INetSetEquip:9 |
 | 30 | 038 | 寄存列表 `request_mypage_chara_storage_room_chara.php` | 031 仓库容量与寄存状态 | INetReqMyPageCharaStorageRoomChara:9 |
@@ -98,7 +98,7 @@
 | 32 | 039 | 取回武将 `request_return_chara_wating_room.php` | 038 040 取回容量和重复取回 | INetReqCharaReturnWatingRoom:9 |
 | 33 | 034 | 出售武将 `request_stock_sell.php` | 027 032 036 038 保护实例、核价、保留历史发现 | INetReqCharaSell:9 |
 | 34 | 050 | 出售进化材料 `request_sell_evo_item.php` | 027 进化材料库存与售价 | INetReqSellEvoItem:9 |
-| 35 | 035 | 扩容 `request_stock_add.php` | 031 扩容上限和费用，付费分支等订单 | INetReqGetChara:9 |
+| 35 | 035 | 武将追加待核 `request_stock_add.php` | 031 MyPageChara:249 与 MyPageCharaEvolution:71 可见固定参数 381、13，须核实调用可达性与授权来源，禁止直接发卡 | INetReqGetChara:9 |
 | 36 | 051 | 换装列表 `request_chara_costume_list.php` | 031 外观资源、适用形态和持有权 | INetReqCharaCostumeList:9 |
 | 37 | 052 | 换装 `request_costume_change.php` | 051 只使用已有权益，付费另验 | INetReqCostumeChange:9 |
 | 38 | 053 | 取消换装 `request_costume_change_cancel.php` | 052 恢复原外观并核对模型索引 | INetReqCostumeChangeCancel:9 |

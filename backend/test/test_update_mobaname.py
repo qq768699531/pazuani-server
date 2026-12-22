@@ -102,6 +102,49 @@ class UpdateMobanameTests(unittest.TestCase):
     def update_payload(self, user_id):
         return {"user_id": user_id, "session_id": "session", "device_id": "device"}
 
+    def test_client_settings_and_stock_survive_new_session(self):
+        payload = self.update_payload("42")
+
+        def post(path, **fields):
+            request = self.signed_request(self.server, path, {**payload, **fields})
+            body = self.success_body(request)
+            return json.loads(body) if body else None
+
+        def login():
+            profile = mobage_account.login(self.paths, "sdk", "Player", "42")
+            auth = mobage_sdk.dispatch(self.paths, dict(action="AuthorizeToken", device_id="sdk",
+                                                         session_id=profile["session_id"]))
+            payload.update(post(service.TOKEN_CREDENTIAL_PATH, verifier=auth["message"]))
+            return profile["session_id"]
+
+        session = login()
+        post(service.UPDATE_DISPLAY_NAME_PATH)
+        post(service.SAVE_CREATE_PATH, character_id=0, inviteCode="")
+        post(service.SAVE_INITIALIZE_PATH)
+        balance = post(service.MONEY_PATH)
+        post(service.OPTION_SET_PATH, awake_picture=1)
+        post(service.REMOTE_SET_PATH, rem_gacha=1, rem_gacha_10=1, rem_gacha_boss=1,
+             rem_battle=1, rem_friend=1, rem_help=1, rem_evo=1)
+        post(service.TUTORIAL_TOPICS_UPDATE_PATH, saw_tutorial_topics=9)
+        unit = post(service.CHARACTER_STOCK_PATH)["stock_array"][0]
+        row = dict(chara_id=unit["char_id"], serial_no=unit["serial_no"], uid=unit["uid"])
+        post("/~app03/v63000/request_update_favorites_user_stock.php",
+             chara_list=json.dumps([dict(row, favorites=1)]), isStorageRoom=False)
+        post("/~app03/v63000/request_update_newflag_user_stock.php",
+             chara_list=json.dumps([row]), isStorageRoom=False)
+
+        mobage_account.logout(self.paths, "sdk", session)
+        self.server = self.make_server()
+        self.assertNotEqual(login(), session)
+        self.assertEqual(post(service.OPTION_GET_PATH, get_user_id=-1)["awake_picture"], 1)
+        remote = post(service.REMOTE_GET_PATH, get_user_id=-1)
+        self.assertEqual((remote["rem_gacha"], remote["rem_friend"], remote["rem_help"]), (1, 1, 1))
+        self.assertEqual(post(service.MONEY_PATH), balance)
+        self.assertEqual(post(service.MY_PAGE_PATH)["saw_tutorial_topics"], 9)
+        saved = post(service.CHARACTER_STOCK_PATH)["stock_array"][0]
+        self.assertEqual((saved["char_id"], saved["serial_no"], saved["favorites"], saved["new_flag"]),
+                         (unit["char_id"], unit["serial_no"], 1, False))
+
     def test_published_startup_to_tutorial_battle(self):
         payload = self.update_payload("42")
         def post(path, **fields):

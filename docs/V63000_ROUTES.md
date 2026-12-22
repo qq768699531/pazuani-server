@@ -4,9 +4,9 @@
 
 ## 签名接口审核进度
 
-已审核并开放 **073 喂食**，见[饭屋喂食记录](RESTAURANT_HOME.md#073-喂食)。[006 助战通知](SUPPORT_NOTICE.md)等 066，[007 首页待播剧情](STORY_V63000.md#007-首页待播剧情暂缓)等 017 和必要的播放依赖。[签名白名单](../backend/account/signed_dispatch.py)已开放 **45/187**，剩余 142 个。
+本轮开放 012 教程提示、027 余额、036 收藏、037 已读、067 立绘设置、068 通知偏好。[签名白名单](../backend/account/signed_dispatch.py)已开放 **51/187**，剩余 136 个。见[测试和原版证据](V63000_TDD.md#首批接入与证据边界)。
 
-**下一项为 009 战斗编队** `request_battle_compo.php`，当前关闭。核对教程、普通战与首领战的编队、统帅等级、助战选择和饭屋加成，验证同一实例跨队时不叠加、不写回库存。待定规则用交互选项确认后再实施。
+009 战斗编队待[玩家问卷](V63000_PLAYER_QUESTIONS.md)第 01–06 题与原版资料交叉核实。006 等 066，007 等 017 及播放依赖。证据不足的分支继续关闭，下一步核对 010 教程重播与 014 剧情角色。
 
 后续可按[全部接口依赖与建议实现顺序](V63000_IMPLEMENTATION_ORDER.md)选择下一项，保留原审核编号。
 
@@ -180,7 +180,7 @@
 | POST | `request_new_tutorial.php` | 原有路由 | `NewTutorialResponse` | `cam_mode` |
 | POST | `request_num_stock_chara.php` | 原有路由 | `NumStockCharaResponse` | — |
 | POST | `request_option_get.php` | 原有路由 | `OptionGetResponse` | `get_user_id` |
-| POST | `request_option_set.php` | 原有路由 | — | `awake_picture` |
+| POST | `request_option_set.php` | 已开放 | — | `awake_picture` |
 | POST | `request_quest.php` | 玩法模拟 | `QuestParam` | `helper_id, help_chara_id, help_chara_awake` |
 | POST | `request_quest_board.php` | 玩法模拟 | `QuestBoardParam` | `board_id` |
 | POST | `request_quest_charge.php` | 玩法模拟 | `QuestChargeParam` | `quest_id, helper_id, help_chara_id, help_chara_awake` |
@@ -196,7 +196,7 @@
 | POST | `request_quest_user_update_for_result.php` | 玩法扩展 | `QuestUserUpdateForResultParam` | `quest_id, set_hp_rate, is_symbol_encount, obj_type` |
 | POST | `request_quest_user_update_symbol_encount.php` | 玩法扩展 | — | `quest_id, map_id, pos_id_x, pos_id_y, obj_type, damage` |
 | POST | `request_remote_get.php` | 原有路由 | `RemoteGetResponse` | `get_user_id` |
-| POST | `request_remote_set.php` | 原有路由 | — | `rem_gacha, rem_gacha_10, rem_gacha_boss, rem_battle, rem_friend, rem_help, rem_evo` |
+| POST | `request_remote_set.php` | 已开放 | — | `rem_gacha, rem_gacha_10, rem_gacha_boss, rem_battle, rem_friend, rem_help, rem_evo` |
 | POST | `request_request_friend.php` | 好友模拟 | `FriendRequestResponse` | `tgt_id` |
 | POST | `request_restaurant.php` | 原有路由 | `RestaurantParam` | — |
 | POST | `request_restaurant_exit.php` | 原有路由 | — | — |
@@ -247,11 +247,11 @@
 | POST | `request_tutorial_progress.php` | 原有路由 | `TutorialProgressResponse` | — |
 | POST | `request_tutorial_progress_update.php` | 原有路由 | — | `progress` |
 | POST | `request_unlock_keybattle.php` | 玩法扩展 | `INetUnlockKeyBattle.ResponseParam` | `val00` |
-| POST | `request_update_favorites_user_stock.php` | 库存模拟 | — | `chara_list, isStorageRoom` |
+| POST | `request_update_favorites_user_stock.php` | 已开放 | — | `chara_list, isStorageRoom` |
 | POST | `request_update_mobaname.php` | 原有路由 | — | — |
-| POST | `request_update_money.php` | 原有路由 | `GetMoneyResponse` | — |
-| POST | `request_update_newflag_user_stock.php` | 库存模拟 | — | `chara_list, isStorageRoom` |
-| POST | `request_update_tutorial_topics.php` | 原有路由 | — | `saw_tutorial_topics` |
+| POST | `request_update_money.php` | 已开放 | `GetMoneyResponse` | — |
+| POST | `request_update_newflag_user_stock.php` | 已开放 | — | `chara_list, isStorageRoom` |
+| POST | `request_update_tutorial_topics.php` | 已开放 | — | `saw_tutorial_topics` |
 | POST | `request_useBp.php` | 原有路由 | — | — |
 | POST | `request_useStamina.php` | 训练模拟 | — | `area_id, user_id, cam_mode, use_stamina` |
 | POST | `request_use_bp_awake_event.php` | 玩法扩展 | — | — |

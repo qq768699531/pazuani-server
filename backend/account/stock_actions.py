@@ -87,9 +87,15 @@ def handle(db, user, action, payload, catalog):
                 raise ValueError("invalid character identity")
             seen.add(pair)
             unit = tx.synthesis_character(user, *pair, stored=stored)
-            if not unit or ("uid" in row and (type(row["uid"]) is not int or
-                                              row["uid"] != unit["param"]["model_id"])):
+            if not unit:
                 raise LookupError("unknown character")
+            if "uid" in row:
+                # v63000 waiting-room flag requests use CharaData's default uid (0).
+                uid = row["uid"]
+                flag_default = uid == 0 and action in (
+                    "update_favorites_user_stock", "update_newflag_user_stock")
+                if type(uid) is not int or (not flag_default and uid != unit["param"]["model_id"]):
+                    raise LookupError("unknown character")
             if storing or retrieving:
                 _move_character(tx, user, pair, storing)
                 continue
