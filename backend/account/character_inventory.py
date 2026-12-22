@@ -169,6 +169,7 @@ def stock(db, user_id, catalog=None, *, response_key="stock_array", stored=False
         if not transaction.save_exists(user_id):
             return None
         rows = transaction.character_stock(user_id, stored=stored)
+        capabilities = None
         characters = []
         for data, char_id, serial_no in rows:
             character = data
@@ -176,7 +177,9 @@ def stock(db, user_id, catalog=None, *, response_key="stock_array", stored=False
             projected = _project_character(character, char_id, serial_no, catalog, None,
                                            None, None, path)
             if "em_grace_max" in projected["param"]:
-                projected = project_grace_capability(projected, transaction.grace_capability(char_id))
+                if capabilities is None:
+                    capabilities = transaction.grace_capabilities(user_id)
+                projected = project_grace_capability(projected, capabilities.get(char_id))
             characters.append(projected)
         return {"stock_array": characters}
 
@@ -369,7 +372,9 @@ def equip_data_in_transaction(transaction, user_id, catalog):
     selected = transaction.selected_formation(user_id)
     if selected is None:
         raise FormationUnavailable("formation_not_initialized", "formation not initialized")
+    # INetReqEquipData keeps each table and its five positions, including empty slots.
     rows = transaction.formation_data(user_id)
+    capabilities = None
     tables = []
     for table_id, position, char_id, serial_no, data in rows:
         if not tables or tables[-1]["tbl_id"] != table_id:
@@ -391,7 +396,9 @@ def equip_data_in_transaction(transaction, user_id, catalog):
         character = _empty_slot() if data is None else _project_character(
             data, char_id, serial_no, catalog, selected[0], table_id, position, response_path)
         if data is not None and "em_grace_max" in character["param"]:
-            character = project_grace_capability(character, transaction.grace_capability(char_id))
+            if capabilities is None:
+                capabilities = transaction.grace_capabilities(user_id)
+            character = project_grace_capability(character, capabilities.get(char_id))
         issues = _clone_issues(character)
         if issues:
             raise FormationUnavailable(

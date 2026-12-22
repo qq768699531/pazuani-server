@@ -468,7 +468,23 @@ SELECT 1 FROM character_formation_tables WHERE user_id = ? AND tbl_id = ?
 INSERT INTO character_formation VALUES (?, ?) ON CONFLICT(user_id) DO UPDATE SET equip_tbl_id = excluded.equip_tbl_id
 
 -- name: characterinventorytransaction_formation_data_01
-SELECT t.tbl_id, s.position, s.char_id, s.serial_no, c.lv FROM character_formation_tables t LEFT JOIN character_formation_slots s ON s.user_id = t.user_id AND s.tbl_id = t.tbl_id LEFT JOIN character_instances c ON c.user_id = s.user_id AND c.char_id = s.char_id AND c.serial_no = s.serial_no WHERE t.user_id = ? ORDER BY t.tbl_id, s.position
+SELECT t.tbl_id, s.position, s.char_id, s.serial_no
+FROM character_formation_tables t LEFT JOIN character_formation_slots s
+ON s.user_id = t.user_id AND s.tbl_id = t.tbl_id
+WHERE t.user_id = ? ORDER BY t.tbl_id, s.position
+
+-- name: formation_instances
+SELECT i.char_id, i.serial_no, i.lv, i.exp, n.node, n.parent, n.field, n.kind, n.value
+FROM (SELECT DISTINCT user_id, char_id, serial_no FROM character_formation_slots
+      WHERE user_id = ? AND char_id IS NOT NULL) f
+JOIN character_instances i USING (user_id, char_id, serial_no)
+LEFT JOIN character_instance_nodes n
+ON (n.user_id,n.char_id,n.serial_no) = (i.user_id,i.char_id,i.serial_no)
+ORDER BY i.char_id, i.serial_no, n.node
+
+-- name: owned_grace_capabilities
+SELECT DISTINCT g.char_id, g.max_slots FROM character_instances i
+JOIN character_grace_capabilities g ON g.char_id = i.char_id WHERE i.user_id = ?
 
 -- name: initialize_saves_01
 CREATE TABLE IF NOT EXISTS player_saves (user_id TEXT PRIMARY KEY, character_id INTEGER NOT NULL)

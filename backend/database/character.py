@@ -1,3 +1,4 @@
+from copy import deepcopy
 import sqlite3
 from itertools import groupby
 from contextlib import contextmanager
@@ -134,6 +135,10 @@ class CharacterInventoryTransaction(InventoryTransaction, RecoveryTransaction):
     def character_stock(self, user_id, *, stored=False):
         rows = self._connection.execute(
             _sql("characterinventorytransaction_character_stock_01"), (user_id, stored))
+        return self._decode_instances(rows)
+
+    @staticmethod
+    def _decode_instances(rows):
         stock = []
         for (char_id, serial, lv, exp), group in groupby(rows, key=lambda row: row[:4]):
             nodes = (row[4:] for row in group)
@@ -202,9 +207,15 @@ class CharacterInventoryTransaction(InventoryTransaction, RecoveryTransaction):
         rows = self._connection.execute(
             _sql("characterinventorytransaction_formation_data_01"), (user_id,)
         ).fetchall()
-        return [(table_id, position, char_id, serial_no,
-                 None if owned is None else _read_character(self._connection, user_id, char_id, serial_no))
-                for table_id, position, char_id, serial_no, owned in rows]
+        nodes = self._connection.execute(_sql("formation_instances"), (user_id,))
+        instances = {(key, serial): data for data, key, serial in self._decode_instances(nodes)}
+        # A single instance may occupy several tables. Each slot can be buffed independently.
+        return [(table, pos, key, serial, deepcopy(instances.get((key, serial))))
+                for table, pos, key, serial in rows]
+
+    def grace_capabilities(self, user_id):
+        return dict(self._connection.execute(_sql("owned_grace_capabilities"), (user_id,)))
+
 
 @contextmanager
 def character_inventory_transaction(path, *, write=False, snapshot=False, auto_commit=False):

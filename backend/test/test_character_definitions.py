@@ -123,7 +123,7 @@ class CharacterProjectionTests(unittest.TestCase):
         self.transaction = mock.Mock()
         self.transaction.save_exists.return_value = True
         self.transaction.selected_formation.return_value = (0,)
-        self.transaction.grace_capability.return_value = None
+        self.transaction.grace_capabilities.return_value = {}
 
     def read(self, character=None, catalog=None, row_id=1, serial_no=0):
         stored = self.character if character is None else character
@@ -135,6 +135,23 @@ class CharacterProjectionTests(unittest.TestCase):
             equipment = character_inventory.equip_data(mock.sentinel.db, "user", catalog)
             stock = character_inventory.stock(mock.sentinel.db, "user", catalog)
         return equipment["equipData"]["tbl_list"][0]["charaList"][0], stock["stock_array"][0]
+
+    def test_grace_capabilities_loaded_once_per_projection(self):
+        self.transaction.grace_capabilities.return_value = {1: 2}
+        self.transaction.formation_data.return_value = [
+            (table, 0, 1, 0, copy.deepcopy(self.character)) for table in range(3)]
+        data = character_inventory.equip_data_in_transaction(self.transaction, "user", self.catalog)
+        self.transaction.grace_capabilities.assert_called_once_with("user")
+        for table in data["equipData"]["tbl_list"]:
+            self.assertEqual(table["charaList"][0]["param"]["em_grace_max"], 2)
+        self.transaction.grace_capabilities.reset_mock()
+        self.transaction.character_stock.return_value = [
+            (dict(self.character, serial_no=serial), 1, serial) for serial in range(3)]
+        with mock.patch.object(database.character, "character_inventory_transaction") as context:
+            context.return_value.__enter__.return_value = self.transaction
+            stock = character_inventory.stock(mock.sentinel.db, "user", self.catalog)
+        self.transaction.grace_capabilities.assert_called_once_with("user")
+        self.assertEqual([unit["param"]["em_grace_max"] for unit in stock["stock_array"]], [2, 2, 2])
 
     def test_team_cost_is_independent_of_star_level_and_awakening(self):
         docs = records([definition(), definition(73, 18, 4)])

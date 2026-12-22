@@ -300,6 +300,24 @@ class CharacterInventoryTests(unittest.TestCase):
         self.assertEqual(inventory.equip_data(self.db, "a"), before)
         self.assertIsNone(inventory.save_formation(self.db, "missing", 0, [self.table(0, one)]))
 
+    def test_repeated_slots_share_reads_but_never_mutations(self):
+        slots = []
+        for serial in range(1, 6):
+            inventory.grant(self.db, "a", self.character(7, serial))
+            slots.append({"id": 7, "sn": serial})
+        for size, width in ((1, 1), (1, 5), (3, 5)):
+            tables = [self.table(n, *slots[:width]) for n in range(size)]
+            inventory.save_formation(self.db, "a", 0, tables)
+            with database.character.character_inventory_transaction(self.db, snapshot=True) as tx:
+                queries = []
+                tx.definition_connection().set_trace_callback(queries.append)
+                rows = tx.formation_data("a")
+                self.assertEqual(len(queries), 2)
+                self.assertEqual(sum(row[4] is not None for row in rows), size * width)
+                if size > 1:
+                    rows[0][4]["param"]["model_id"] = 99
+                    self.assertEqual(rows[5][4]["param"]["model_id"], 7)
+
     def test_missing_formation_character_is_not_reported_as_empty_slot(self):
         inventory.grant(self.db, "a", self.character())
         inventory.save_formation(self.db, "a", 0, [self.table(0, {"id": 7, "sn": 1}, None)])
