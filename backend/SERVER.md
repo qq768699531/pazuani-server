@@ -72,7 +72,9 @@ New-Item -ItemType File -Path runtime/private/mysql.enabled
 
 停服并确认没有其他写入后，使用同一 PYTHONPATH 执行 `python tools/rds.py backup`，只向空备份库复制主库表。反向恢复用 `python tools/rds.py restore`，要求主库为空。需具备源库读取权限以及目标库建表、写入、修改和重命名权限。完整复制并核对行数后才统一发布表。若中途中断，目标中可能保留 pending_ 前缀的表，需检查后再处理。该副本与主库在同一实例，不能替代实例级备份。复制包含游戏定义，资源和凭据需单独管理。
 
-自动化集成测试只连接 127.0.0.1 的专用 `pazuani_test`。设置 `PAZUANI_TEST_MYSQL_PORT`、`PAZUANI_TEST_MYSQL_USER`、`PAZUANI_TEST_MYSQL_PASSWORD` 后运行 `python -m unittest backend.test.test_mysql_store`。不要使用生产凭据。
+常规回归无需独立 MySQL 环境。 `backend.test.test_mysql_store` 只检查建表范围、参数绑定和连接配置，不连接数据库。
+
+真实 MySQL 集成测试仅在显式指定模块时运行，会向 127.0.0.1 的专用 `pazuani_test` 库写入测试数据。设置 `PAZUANI_TEST_MYSQL_PORT`、`PAZUANI_TEST_MYSQL_USER`、`PAZUANI_TEST_MYSQL_PASSWORD` 后，从仓库根目录按下文设置 PYTHONPATH，运行 `python -m unittest -v backend.test.mysql_integration`。不要使用生产凭据。
 
 
 ## MobageSDK
@@ -235,7 +237,7 @@ python -m skill_simulation runtime/skills-simulated.sqlite
 
 新模板中 7547 个角色均已确定性自建配招：四个普通槽只用已具备完整安全参数的索引 55/56，必杀按稳定角色 ID 的余数分配全部 20 种类型（`em_geo = id % 20 + 1`）。这不是原版角色到技能的映射。后台可独立修改所有槽；三个额外必杀协议整数与类型分开持久保存，其原版含义和有效组合仍未确认，保留的旧整数不代表原版参数。初始化模板已清除不存在于客户端提取类型中的旧占位记录（`em_cnattypeid=0` 的 `Default skill` 与 `em_geo=100` 的 `Default special` 及其效果），不保留无效索引或孤立引用；正常启动也不再输出临时定义或越界技能索引提示。
 
-在 `backend` 目录运行 `python -m unittest discover -s test -t . -v` 可执行服务端测试。
+在仓库根目录打开 PowerShell，设置 `$env:PYTHONPATH="backend/account;backend;."`，运行 `python -m unittest discover -s backend/test -t . -v` 执行服务端常规回归。
 
 角色、教程映射和可选赠礼定义的配置入口及已知限制见[架构说明](../docs/ARCHITECTURE.md)。
 
