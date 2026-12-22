@@ -123,8 +123,10 @@ class AccountHandler(BaseHTTPRequestHandler):
                 "decoded_payload": getattr(self, "diagnostic_payload", None),
             }, ensure_ascii=True, separators=(",", ":"))
             with server.diagnostic_lock:
-                diagnostic.write(record + "\n")
-                diagnostic.flush()
+                # A request that exceeded the drain timeout may finish after close.
+                if not diagnostic.closed:
+                    diagnostic.write(record + "\n")
+                    diagnostic.flush()
 
     def respond(self, status, payload=None):
         if status >= 400:

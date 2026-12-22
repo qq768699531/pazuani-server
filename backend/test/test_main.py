@@ -38,6 +38,80 @@ import service
 import wire_protocol
 
 
+class RequestDrainTests(unittest.TestCase):
+    def test_close_waits_for_http_response_and_diagnostic(self):
+        from http.client import HTTPConnection
+        from threading import Event
+        entered, release, draining = Event(), Event(), Event()
+
+        class Handler(account_handler.AccountHandler):
+            def do_GET(self):
+                entered.set()
+                if not release.wait(5):
+                    raise TimeoutError
+                self.send_response(204)
+                self.end_headers()
+
+        server = account_server.AccountServer(("127.0.0.1", 0), None)
+        self.addCleanup(server.server_close)
+        server.RequestHandlerClass = Handler
+        stream = io.StringIO()
+        stream.write = mock.Mock(wraps=stream.write)
+        stream.flush = mock.Mock(wraps=stream.flush)
+        stream.close = mock.Mock(wraps=stream.close)
+        server.diagnostic_stream = stream
+        client = HTTPConnection(*server.server_address, timeout=5)
+        self.addCleanup(client.close)
+        wait_for = server._requests.wait_for
+
+        def observe(predicate, timeout):
+            draining.set()
+            return wait_for(predicate, timeout)
+
+        with ThreadPoolExecutor(2) as workers, mock.patch.object(server._requests, "wait_for", observe):
+            server.timeout = 4
+            listener = workers.submit(server.handle_request)
+            try:
+                client.request("GET", "/drain")
+                self.assertTrue(entered.wait(3))
+                listener.result(timeout=3)
+                close = workers.submit(server.server_close)
+                self.assertTrue(draining.wait(3))
+                self.assertFalse(close.done())
+                stream.close.assert_not_called()
+            finally:
+                release.set()
+            self.assertEqual(client.getresponse().status, 204)
+            close.result(timeout=3)
+        server.server_close()
+        stream.write.assert_called_once()
+        stream.flush.assert_called_once()
+        stream.close.assert_called_once()
+        self.assertTrue(stream.closed)
+
+    def test_shutdown_timeout_logs_count_and_closes_diagnostics(self):
+        server = account_server.AccountServer(("127.0.0.1", 0), None)
+        self.addCleanup(server.server_close)
+        server.drain_timeout = 0
+        server.diagnostic_stream = stream = io.StringIO()
+        stream.close = mock.Mock(wraps=stream.close)
+        request, other = socket.socketpair()
+        self.addCleanup(other.close)
+        self.addCleanup(request.close)
+        server._active.add(request)
+        with self.assertLogs(level="WARNING") as logs:
+            server.server_close()
+        self.assertIn("1 active requests", logs.output[0])
+        handler = object.__new__(account_handler.AccountHandler)
+        handler.server = server
+        handler.path = "/late"
+        handler.command = "GET"
+        handler.log_request(200)
+        server.shutdown_request(request)
+        self.assertFalse(server._active)
+        stream.close.assert_called_once()
+
+
 class MainServerTests(unittest.TestCase):
     def setUp(self):
         self.characters = {identifier: {"param": {}, "model_id": identifier} for identifier in (1, 5, 9)}

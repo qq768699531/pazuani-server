@@ -26,6 +26,7 @@ from account_handler import AccountHandler, _logged_errors, error_diagnostic, si
 
 class AccountServer(ThreadingHTTPServer):
     daemon_threads = True
+    drain_timeout = 10  # Matches AccountHandler socket timeout.
 
     def __init__(self, address, db, original_config=None, signed_protocol_enabled=False,
                  character_catalog=None, character_placeholder_defaults=False, story_gift_catalog=None,
@@ -43,6 +44,10 @@ class AccountServer(ThreadingHTTPServer):
         self.recovery_rules = recovery_rules
         self.story_gift_catalog = story_gift_catalog if story_gift_catalog is not None else {}
         self.diagnostic_stream = None
+        self.diagnostic_lock = threading.Lock()
+        self._requests = threading.Condition()
+        self._active = set()
+        self._closing = False
         if signed_protocol_enabled:
             if configured_address is None:
                 if not signed_protocol_address(address):
@@ -85,7 +90,6 @@ class AccountServer(ThreadingHTTPServer):
             except OSError:
                 super().server_close()
                 raise
-            self.diagnostic_lock = threading.Lock()
 
     def serve_forever(self, poll_interval=0.5):
         if not self.signed_protocol_enabled:
@@ -105,10 +109,34 @@ class AccountServer(ThreadingHTTPServer):
     def initialize_helpers(self):
         character_inventory.initialize_helpers(self.db, self.character_catalog)
 
+    def process_request(self, request, client_address):
+        # Register before spawning. A worker might not start until after close begins.
+        with self._requests:
+            if not self._closing:
+                self._active.add(request)
+                super().process_request(request, client_address)
+                return
+        self.shutdown_request(request)
+
+    def shutdown_request(self, request):
+        # ThreadingMixIn and the accept loop both reach this on a failed request.
+        try:
+            super().shutdown_request(request)
+        finally:
+            with self._requests:
+                self._active.discard(request)
+                self._requests.notify_all()
+
     def server_close(self):
+        with self._requests:
+            self._closing = True
         super().server_close()
-        if self.diagnostic_stream is not None:
-            self.diagnostic_stream.close()
+        with self._requests:
+            if not self._requests.wait_for(lambda: not self._active, timeout=self.drain_timeout):
+                logging.warning("HTTP shutdown timed out with %d active requests", len(self._active))
+        with self.diagnostic_lock:
+            if self.diagnostic_stream is not None and not self.diagnostic_stream.closed:
+                self.diagnostic_stream.close()
 
     def handle_error(self, request, client_address):
         error = sys.exc_info()[1]
