@@ -98,3 +98,4 @@ CharacterLvupResponse.getExp（0x6D6CD0）按 rarity_id 查 rarity，再按 em_u
 - 02　首领面板、召唤和后台依次读取指定卡池、权重与报价。面板只读，发放共享锁定配置，编辑独占锁定配置。
 - 03　INetRestaurantHome、INetReqRestaurant、Give 和 Exit（dump.cs 69123–69198）沿用 docs/RESTAURANT_HOME.md 的显示和结算规则。用户指定后台饱腹度为今天有效值，结清至当前 UTC 日，保留进店资格与领奖日。仅编辑倒计时不改变日期。
 - 04　INetReqEquipData（dump.cs 67867）和仓库列表 INetReqMyPageCharaStorageRoomChara（67501）分开读取。后台库存按实例分页后加载节点，编队候选沿用保存校验的仓库排除规则，保留原有五槽和实例序号。
+- 05　MyPageResponse（dump.cs 71783）同一请求读取体力、BP、编队和统计。沿用 4355b73 的提交规则，快照失败回滚，响应组装失败保留恢复。同一时点重试不得重复恢复。

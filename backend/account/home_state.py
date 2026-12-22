@@ -158,6 +158,25 @@ def menu(db, user_id, economy_rules, catalog=None):
 
 def mypage(db, user_id, commander_rules, resource_rules, *, now=None, catalog=None):
     now = server_clock.unix_seconds() if now is None else now
+    snapshot = _mypage_snapshot(db, user_id, commander_rules, resource_rules, now, catalog)
+    if snapshot is None:
+        return None
+    data, leader_id, table_count, summary, limits = snapshot
+    # Response formatting must not undo committed resource recovery.
+    data["user_status"].update({
+        **limits, "chara_id": leader_id,
+        "tutorial_step": summary.pop("tutorial_step"), "new_tutorial": summary.pop("new_tutorial"),
+    })
+    data.update({
+        **summary, "numEquipTable": table_count,
+        "campaign": {"cam_anitama": []}, "shop_items": shop_catalog.items(), "medal_boost_text": "",
+        "now_unix_time": now,
+    })
+    return data
+
+
+def _mypage_snapshot(db, user_id, commander_rules, resource_rules, now, catalog):
+    """Recovery commits only with a valid formation, summary and capacity snapshot."""
     # v63000 MyPageResponse. Lock progress and recovery before opening the read snapshot.
     with database.commander.commander_transaction(db) as tx:
         if not tx.save_exists(user_id):
@@ -178,17 +197,7 @@ def mypage(db, user_id, commander_rules, resource_rules, *, now=None, catalog=No
             raise HomeUnavailable("save_missing")
         limits = shop_limits.saved_limits(database.activities.Activities(reader), user_id, summary["numStockChara"])
 
-    # Response formatting must not undo committed resource recovery.
-    data["user_status"].update({
-        **limits, "chara_id": leader["char_id"],
-        "tutorial_step": summary.pop("tutorial_step"), "new_tutorial": summary.pop("new_tutorial"),
-    })
-    data.update({
-        **summary, "numEquipTable": len(tables["tbl_list"]),
-        "campaign": {"cam_anitama": []}, "shop_items": shop_catalog.items(), "medal_boost_text": "",
-        "now_unix_time": now,
-    })
-    return data
+        return data, leader["char_id"], len(tables["tbl_list"]), summary, limits
 
 
 def consume_tutorial_bp(db, user_id, commander_rules, resource_rules, *, now=None):

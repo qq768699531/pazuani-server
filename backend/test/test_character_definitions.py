@@ -548,7 +548,7 @@ class TutorialAcquisitionTests(unittest.TestCase):
         return {"user_id": user_id, "session_id": "test", "device_id": "test",
                 "cam_mode": False, "adv_part_id": 6, "area_id": -1}
 
-    def test_mypage_reads_one_snapshot_and_commits_before_formatting(self):
+    def test_mypage_reads_one_snapshot(self):
         self.create("user", 0)
         commander = numeric_rules.load_commander_progression(self.db)
         resources = numeric_rules.load_recovery_rules(self.db)
@@ -560,13 +560,35 @@ class TutorialAcquisitionTests(unittest.TestCase):
         self.assertEqual(page["numStockChara"], 1)
         self.assertEqual(page["user_status"]["tutorial_step"], database.player.tutorial_progress(self.db, "user"))
         self.assertEqual(page["new_mail_num"], database.player.unopened_mail_count(self.db, "user"))
-        with (mock.patch.object(home_state.shop_catalog, "items", side_effect=ValueError("format")),
-              mock.patch.object(database.commander.CommanderTransaction, "save",
-                                autospec=True, side_effect=database.commander.CommanderTransaction.save) as save,
-              self.assertRaisesRegex(ValueError, "format")):
-            home_state.mypage(self.db, "user", commander, resources, now=500, catalog=self.characters)
+
+    def test_mypage_recovery_commit_point_and_retry(self):
+        self.create("user", 0)
+        commander = numeric_rules.load_commander_progression(self.db)
+        resources = numeric_rules.load_recovery_rules(self.db)
         with database.commander.commander_transaction(self.db) as tx:
-            self.assertEqual(tx.read("user")[:4], save.call_args.args[2:6])
+            tx.save("user", 50, 100, 2, 100, tx.read("user")[4:])
+
+        def state():
+            with database.commander.commander_transaction(self.db) as tx:
+                return tx.read("user")[:4]
+
+        def request():
+            return home_state.mypage(self.db, "user", commander, resources, now=4000, catalog=self.characters)
+
+        for owner, name in ((character_inventory, "equip_data_in_transaction"),
+                            (database.player, "mypage_summary"), (home_state.shop_limits, "saved_limits")):
+            with mock.patch.object(owner, name, side_effect=ValueError("snapshot")), self.assertRaisesRegex(
+                    ValueError, "snapshot"):
+                request()
+            self.assertEqual(state(), (50, 100, 2, 100))
+        with mock.patch.object(home_state.shop_catalog, "items", side_effect=ValueError("format")), \
+                self.assertRaisesRegex(ValueError, "format"):
+            request()
+        committed = state()
+        self.assertEqual(committed, (71, 3880, 3, 4000))
+        user = request()["user_status"]
+        self.assertEqual((user["stamina"], user["bp"]), (71, 3))
+        self.assertEqual(state(), committed)
 
     def test_mypage_handler_accepts_new_formation_with_matching_catalog(self):
         self.create("user", 0)
