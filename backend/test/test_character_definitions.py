@@ -700,8 +700,10 @@ class TutorialAcquisitionTests(unittest.TestCase):
             transaction.update_home_settings("user", None, *old[1:])
         rules = {**numeric_rules.load_home_menu(), "initial_display_name": "Configured name"}
         economy = numeric_rules.load_economy_rewards()
-        with mock.patch.object(numeric_rules, "load_home_menu", return_value=rules):
+        with mock.patch.object(numeric_rules, "load_home_menu", return_value=rules) as load, \
+                mock.patch.object(database.character, "connect", side_effect=AssertionError("nested lease")):
             self.assertEqual(home_state.menu(self.db, "user", economy)["name"], "Configured name")
+            self.assertTrue(hasattr(load.call_args.args[0], "execute"))
         with database.commander.commander_transaction(self.db) as transaction:
             self.assertEqual(transaction.home_settings("user"), ("Configured name", *old[1:]))
         with mock.patch.object(database.commander.CommanderTransaction, "initialize_home_display_name",
@@ -736,7 +738,7 @@ class TutorialAcquisitionTests(unittest.TestCase):
                 home_state.menu(self.db, "user", economy)
         with database.commander.commander_transaction(self.db) as transaction:
             self.assertEqual(transaction.home_settings("user"), (None, *old[1:]))
-        with mock.patch.object(character_inventory, "home_party",
+        with mock.patch.object(character_inventory, "home_party_from_equipment",
                                side_effect=LookupError("formation unavailable")):
             with self.assertRaisesRegex(LookupError, "formation unavailable"):
                 home_state.menu(self.db, "user", economy)

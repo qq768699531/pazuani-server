@@ -23,6 +23,21 @@ class MySQLTests(unittest.TestCase):
         self.assertEqual(_bind("SELECT ?2,?1,?2,? WHERE 'x' LIKE 'x%'"),
                          ("SELECT %s,%s,%s,%s WHERE 'x' LIKE 'x%%'", [1, 0, 1, 2]))
 
+    def test_snapshot_reader_preserves_outer_update_locks(self):
+        from unittest.mock import MagicMock
+        from database import core
+        from database.mysql_store import Session
+        raw = MagicMock()
+        db = Session(raw)
+        db.execute(core._sql("begin_write_transaction"))
+        reader = core.snapshot_reader(db)
+        reader.execute(core._sql("_require_save_01"), ("1",))
+        db.execute(core._sql("_require_save_01"), ("1",))
+        first, second = raw.cursor.return_value.execute.call_args_list
+        self.assertEqual(first.args[0] + " FOR UPDATE", second.args[0])
+        with self.assertRaises(ValueError):
+            reader.execute("DELETE FROM player_saves")
+
     def test_remote_requires_ca(self):
         from database.mysql_store import Pool
         with self.assertRaises(ValueError):

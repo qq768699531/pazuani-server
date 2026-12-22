@@ -411,7 +411,11 @@ def equip_data_in_transaction(transaction, user_id, catalog):
 
 
 def home_party(db, user_id, catalog=None):
-    equipment = equip_data(db, user_id, catalog)
+    return home_party_from_equipment(equip_data(db, user_id, catalog))
+
+
+def home_party_from_equipment(equipment):
+    # v63000 INetHomeParam.ResponsePartyParam reads iImageNo and iAttribute per slot.
     if equipment is None:
         return None
     data = equipment["equipData"]

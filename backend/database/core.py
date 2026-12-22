@@ -118,6 +118,11 @@ def connect(path, *, isolation_level=""):
             connection.execute(_sql("attach_definitions"), (definitions,))
         yield connection
 
+def snapshot_reader(connection):
+    """Read on the caller's transaction without expanding its update locks."""
+    return connection.reader() if getattr(connection, "mysql", False) else connection
+
+
 def _require_save(connection, user_id):
     if connection.execute(
         _sql("_require_save_01"), (user_id,)

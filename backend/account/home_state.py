@@ -6,6 +6,8 @@ import json
 import character_inventory
 import commander_state
 import database
+import database.character
+import database.core
 import database.commander
 import database.player
 import numeric_rules
@@ -132,7 +134,10 @@ def menu(db, user_id, economy_rules, catalog=None):
         if row is None:
             raise HomeUnavailable("home_settings_missing")
         name, settings, descriptions, buttons = _menu_settings(row)
-        party = character_inventory.home_party(db, user_id, catalog)
+        reader = database.core.snapshot_reader(transaction.definition_connection())
+        equipment = character_inventory.equip_data_in_transaction(
+            database.character.CharacterInventoryTransaction(reader), user_id, catalog)
+        party = character_inventory.home_party_from_equipment(equipment)
         if party is None:
             return None
         fields = ("gauge_red_white_limit", "gauge_red_limit", "gauge_orange_limit",
@@ -142,7 +147,7 @@ def menu(db, user_id, economy_rules, catalog=None):
             account_name = _account_display_name(transaction, user_id)
             name = _initialize_display_name(
                 transaction, user_id, name,
-                account_name or numeric_rules.load_home_menu(db)["initial_display_name"])
+                account_name or numeric_rules.load_home_menu(reader)["initial_display_name"])
         return {"name": name, **settings, **dict(zip(fields, thresholds)),
                 "dscr": descriptions, "btn": buttons, "pp": party}
 

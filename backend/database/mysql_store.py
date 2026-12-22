@@ -47,6 +47,7 @@ class Pool:
         self.database = database
         self._options = dict(host=host, port=port, user=user, password=password,
                              database=database, charset="utf8mb4", autocommit=False,
+                             init_command="SET SESSION TRANSACTION ISOLATION LEVEL REPEATABLE READ",
                              connect_timeout=6, read_timeout=20, write_timeout=20,
                              client_flag=CLIENT.FOUND_ROWS, **options)
         self._idle = LifoQueue(maxsize=min(5, limit))
@@ -157,6 +158,19 @@ class Pool:
             mysql_definitions.import_catalog(self, source)
 
 
+class _Reader:
+    mysql = True
+
+    def __init__(self, session):
+        self.session = session
+
+    def execute(self, sql, args=()):
+        query = MYSQL.get(getattr(sql, "name", None), sql)
+        if not query.lstrip().upper().startswith("SELECT"):
+            raise ValueError("expected SELECT")
+        return self.session._query(query, args)
+
+
 class Session:
     mysql = True
     statements = MYSQL
@@ -181,6 +195,9 @@ class Session:
     def rollback(self):
         self.db.rollback()
         self.write = False
+
+    def reader(self):
+        return _Reader(self)
 
     def _query(self, sql, args=(), *, many=False):
         query, indexes = _bind(sql)
