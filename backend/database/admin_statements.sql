@@ -53,6 +53,8 @@ SELECT EXISTS(SELECT 1 FROM story_characters WHERE model_id=?)
 UPDATE skill_effects SET em_cnattypeid=?, em_cnat_pink=?, em_cnat_countup=?, em_cnat_ci=?, em_cnat_red=?, em_cnat_blue=?, em_cnat_green=?, em_cnat_yellow=?, em_cnat_purple=?, em_cnat_leaderat=?, em_cnat_friendat=?, em_cnat_leaderdf=?, em_cnat_dropdaruma=?, em_cnat_dropitem=?, em_cnat_dropbox=?, em_cnat_bossget=?, em_cnat_cf=? WHERE id=?
 -- name: update_special_effect
 UPDATE special_effects SET em_geo=?, em_spattribute=?, em_spaticonid=?, em_spateffectid=? WHERE id=?
+-- name: affected_star_owners
+SELECT COUNT(DISTINCT user_id) FROM character_instances WHERE char_id=?
 -- name: any_player_character_history
 SELECT EXISTS(SELECT 1 FROM player_saves)
     OR EXISTS(SELECT 1 FROM character_instances)

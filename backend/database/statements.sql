@@ -110,6 +110,9 @@ SELECT title, description, starts_at, ends_at, enabled FROM draw_pool_config WHE
 -- name: _starter_character_01
 SELECT character_id FROM player_saves WHERE user_id = ?
 
+-- name: grant_character_star
+SELECT star_id FROM characters WHERE id=?
+
 -- name: _add_character_01
 INSERT INTO character_instances (user_id, char_id, serial_no, lv, exp) VALUES (?, ?, ?, ?, ?)
 

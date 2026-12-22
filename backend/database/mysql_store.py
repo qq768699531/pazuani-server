@@ -195,6 +195,17 @@ class Session:
     def __init__(self, db):
         self.db = db
         self.write = False
+        self._grant_stars = {}
+
+    def check_grant_star(self, key, star):
+        # Only cache rows protected by this transaction's shared locks.
+        if key not in self._grant_stars:
+            row = self.reader(shared=True).execute(core._sql("grant_character_star"), (key,)).fetchone()
+            if row is None:
+                raise LookupError("character definition missing")
+            self._grant_stars[key] = row[0]
+        if self._grant_stars[key] != star:
+            raise LookupError("character rarity changed during grant")
 
     def __enter__(self):
         return self
@@ -207,10 +218,12 @@ class Session:
 
     def commit(self):
         self.db.commit()
+        self._grant_stars.clear()
         self.write = False
 
     def rollback(self):
         self.db.rollback()
+        self._grant_stars.clear()
         self.write = False
 
     def reader(self, *, shared=False):

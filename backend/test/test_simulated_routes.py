@@ -107,6 +107,24 @@ class PublishedRoutesTests(SignedRequestCase):
             with mock.patch.dict(service.SIGNED_OWNERS, {service.USER_ITEM_PATH: "missing"}):
                 self.post("request_user_item", http=503)
 
+    def test_star_change_preserves_existing_stock_and_home(self):
+        from database import admin_definitions as admin
+        self.catalog = character_definitions.load(self.db)
+        character_inventory.acquire_starter(self.db, "9", 0, 1, self.catalog)
+        database.player.mark_tutorial_complete(self.db, "9")
+        before = admin.character_detail(self.db, 1)
+        old = self.catalog[1]["star_id"]
+        other = self.catalog[2]["name"]
+        with self.assertRaisesRegex(ValueError, "仍由 1 名玩家持有"):
+            admin.update_characters(self.db, [
+                dict(id=2, name="changed"),
+                dict(id=1, star_id=7 if old != 7 else 2, expected=before["revision"])])
+        self.catalog, _ = admin.update_characters(self.db, [dict(id=1, star_id=old)])
+        self.assertEqual(self.catalog[2]["name"], other)
+        for action in ("request_stock", "request_mypage_chara_stockchara",
+                       "request_equip_data", "request_mypage"):
+            self.post(action, "9")
+
     def test_details_require_public_definition_not_inventory_or_synthetic_text(self):
         from .test_character_detail import fixture
         self.placeholder_defaults = False

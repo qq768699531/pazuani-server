@@ -23,6 +23,23 @@ class MySQLTests(unittest.TestCase):
         self.assertEqual(_bind("SELECT ?2,?1,?2,? WHERE 'x' LIKE 'x%'"),
                          ("SELECT %s,%s,%s,%s WHERE 'x' LIKE 'x%%'", [1, 0, 1, 2]))
 
+    def test_grant_rechecks_rarity_once_per_locked_transaction(self):
+        from unittest.mock import MagicMock
+        from database.mysql_store import Session
+        db = Session(MagicMock())
+        cursor = db.db.cursor.return_value
+        cursor.fetchone.side_effect = [(2,), (3,), None]
+        db.check_grant_star(1, 2)
+        db.check_grant_star(1, 2)
+        cursor.execute.assert_called_once()
+        self.assertTrue(cursor.execute.call_args.args[0].endswith(" FOR SHARE"))
+        db.commit()
+        with self.assertRaises(LookupError):
+            db.check_grant_star(1, 2)
+        db.rollback()
+        with self.assertRaises(LookupError):
+            db.check_grant_star(1, 3)
+
     def test_snapshot_reader_preserves_outer_update_locks(self):
         from unittest.mock import MagicMock
         from database import core

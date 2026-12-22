@@ -66,6 +66,9 @@ def _starter_character(connection, user_id):
 def _add_character(connection, user_id, character_id, serial_no, data):
     _require_save(connection, user_id)
     value, rows = _character_value(data, character_id, serial_no)
+    # A request may hold a catalog loaded before a concurrent publication.
+    if getattr(connection, "mysql", False):
+        connection.check_grant_star(character_id, value["param"]["rarity_id"])
     connection.execute(
         _sql("_add_character_01"),
         (user_id, character_id, serial_no, value["lv"], value["exp"]),

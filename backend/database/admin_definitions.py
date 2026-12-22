@@ -302,6 +302,13 @@ def _apply_character_fields(db, change, identifier, grace_values, collection, ro
         star_id = change["star_id"]
         if type(star_id) is not int or star_id not in definition_database.STAR_LEVELS:
             raise ValueError("star definition is not defined")
+        if star_id != row["star_id"]:
+            # read_connection already locked the definitions. The first consistent
+            # read sees all grants committed before that lock, including storage.
+            owners = database.core.snapshot_reader(db).execute(
+                _STATEMENTS["affected_star_owners"], (identifier,)).fetchone()[0]
+            if owners:
+                raise ValueError(f"武将 {identifier} 仍由 {owners} 名玩家持有，不能更改星级")
         row["star_id"] = star_id
         parameter["param"]["rarity_id"] = star_id
 

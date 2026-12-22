@@ -76,6 +76,14 @@ class ExistingPlayerDomainTests(unittest.TestCase):
         self.assertNotIn((2, 0), [(row["id"], row["sn"]) for row in choices])
         self.assertEqual(choices[-1]["name"], before[1]["name"])
 
+    def test_stored_character_still_protects_star(self):
+        from database import admin_definitions
+        with database.character.character_inventory_transaction(self.path, write=True, auto_commit=True) as tx:
+            tx.move_character("one", 2, 0, store=True)
+        star = self.catalog[2]["star_id"]
+        with self.assertRaisesRegex(ValueError, "仍由 1 名玩家持有"):
+            admin_definitions.update_characters(self.path, [dict(id=2, star_id=7 if star != 7 else 2)])
+
     def test_legacy_zero_uids_are_distinct_and_stable(self):
         with database.core.connect(self.path) as db:
             db.execute("UPDATE character_instance_nodes SET value='0' WHERE field='uid'")
