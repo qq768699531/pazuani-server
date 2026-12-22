@@ -17,7 +17,8 @@ it("guards unsaved edits and uses the saved revision for the next item change", 
   expect(view.get(".atlas-actions").findAll("button").map(b => b.text())).toEqual(["保存"]);
   expect(view.find("#item-form").exists()).toBe(false);
   await view.get(".atlas-list tbody button").trigger("click");
-  expect(view.get("#item-form input").element.disabled).toBe(true);
+  expect(view.findAll("#item-form input:disabled").map(field => field.element.value)).toEqual(["0", "0"]);
+  expect(view.findAll("#item-form input[type=number]")).toHaveLength(2);
   await view.get('#item-form input:not([disabled]):not([type])').setValue("Potion");
   expect(admin.unsavedPrompt.value).toBeTruthy();
   await view.get("#item-form").trigger("submit");

@@ -840,11 +840,8 @@ SELECT item_id, use_item_id, name, txt, ctgry_id, icon_id FROM item_master ORDER
 -- name: get_item_master
 SELECT item_id, use_item_id, name, txt, ctgry_id, icon_id FROM item_master WHERE item_id = ?
 
--- name: conflicting_item_type
-SELECT 1 FROM player_items WHERE item_id = ? AND use_item_id <> ? LIMIT 1
-
 -- name: update_item_master
-UPDATE item_master SET use_item_id=?, name=?, txt=?, ctgry_id=?, icon_id=? WHERE item_id=?
+UPDATE item_master SET name=?, txt=?, ctgry_id=?, icon_id=? WHERE item_id=?
 
 -- name: items_01
 SELECT i.item_id, i.num, i.use_item_id, COALESCE(m.name, i.name), COALESCE(m.txt, i.txt),

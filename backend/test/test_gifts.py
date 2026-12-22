@@ -264,19 +264,21 @@ class GiftTests(SignedRequestCase):
         self.assertEqual(data["comebackGiftList"][0]["use_item_name"], "戦国絵巻")
         self.assertEqual([r[0] for r in player.items(self.db, "1")], [0, 24])
 
-    def test_item_type_conflict_does_not_break_other_campaigns(self):
+    def test_item_type_fixed_before_grant_and_after_depletion(self):
         record = next(r for r in admin_items.catalog(self.db)["items"] if r["item_id"] == 7)
-        updated = admin_items.save(self.db, 7, dict(record["values"], use_item_id=4), record["revision"])
-        self.save(campaign(reward("item", 1, 7)))
-        self.assertEqual(self.claim()["allGiftList"][0]["use_item_id"], 4)
-        with self.assertRaisesRegex(ValueError, "库存冲突"):
-            admin_items.save(self.db, 7, record["values"], updated["revision"])
-        admin_items.save(self.db, 7, dict(updated["values"], name="編集"), updated["revision"])
+        for quantity in (None, 1, 0):
+            if quantity is not None:
+                player.set_item_quantity(self.db, "1", 7, quantity)
+            with self.assertRaisesRegex(ValueError, "使用类型固定"):
+                admin_items.save(self.db, 7, dict(record["values"], use_item_id=4), record["revision"])
+            self.save(campaign(reward("item", 1, 7)))
+            self.assertEqual(self.claim()["allGiftList"][0]["use_item_id"], 3)
+        admin_items.save(self.db, 7, dict(record["values"], name="編集"), record["revision"])
         self.save(campaign(reward("money", 8)), campaign(reward("item", 1, 7)))
         balance = wallet.balance(self.db, "1")
         self.assertEqual(len(self.claim()["allGiftList"]), 2)
         self.assertEqual(wallet.balance(self.db, "1")["money"], balance["money"] + 8)
-        self.assertEqual(player.items(self.db, "1")[0][:4], (7, 2, 4, "編集"))
+        self.assertEqual(player.items(self.db, "1")[0][:4], (7, 2, 3, "編集"))
 
     def test_claim_and_type_edit_agree_on_committed_type(self):
         record = next(r for r in admin_items.catalog(self.db)["items"] if r["item_id"] == 7)
@@ -285,14 +287,10 @@ class GiftTests(SignedRequestCase):
             claim = pool.submit(self.claim)
             edit = pool.submit(admin_items.save, self.db, 7, dict(record["values"], use_item_id=4),
                                record["revision"])
-            granted = claim.result()["allGiftList"][0]["use_item_id"]
-            if granted == 3:
-                with self.assertRaisesRegex(ValueError, "库存冲突"):
-                    edit.result()
-            else:
-                self.assertEqual(edit.result()["values"]["use_item_id"], 4)
-                self.assertEqual(granted, 4)
-        self.assertEqual(player.items(self.db, "1")[0][2], granted)
+            with self.assertRaisesRegex(ValueError, "使用类型固定"):
+                edit.result()
+            self.assertEqual(claim.result()["allGiftList"][0]["use_item_id"], 3)
+        self.assertEqual(player.items(self.db, "1")[0][2], 3)
 
     def test_invalid_definitions(self):
         for row in [campaign(), campaign(reward("money", 1), days=1), campaign(reward("item", 1, 666)),

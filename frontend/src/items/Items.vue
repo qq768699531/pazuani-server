@@ -58,13 +58,14 @@ async function save() {
     <p v-if="!draft" class="text-body-secondary">请选择道具</p>
     <section v-else aria-label="道具详情">
       <h2>编辑道具 <StateIcon v-if="dirty" label="未保存" /></h2>
-      <p class="form-hint">道具 ID 和使用类型均匹配时更新库存显示，数量和消耗规则保持不变。</p>
+      <p class="form-hint">道具 ID 和使用类型固定。修改名称、说明、分类和图标不会改变持有数量。</p>
       <form id="item-form" @submit.prevent="save()">
         <fieldset class="item-fields" :disabled="loading || admin.definitionBusy.value">
           <label>道具 ID<input :value="draft.item_id" disabled></label>
           <label>名称<input v-model="draft.values.name" required maxlength="128"></label>
           <label>说明<textarea v-model="draft.values.txt" maxlength="2048"></textarea></label>
-          <label v-for="[field, label] in [['use_item_id', '使用类型 ID'], ['ctgry_id', '分类 ID'], ['icon_id', '图标 ID']]" :key="field">
+          <label>使用类型 ID<input :value="draft.values.use_item_id" disabled></label>
+          <label v-for="[field, label] in [['ctgry_id', '分类 ID'], ['icon_id', '图标 ID']]" :key="field">
             {{ label }}<input v-model="draft.values[field]" type="number" required min="0" max="2147483647">
           </label>
         </fieldset>

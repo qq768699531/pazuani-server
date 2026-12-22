@@ -1,7 +1,7 @@
 """Provisional item metadata overrides. Inventory quantities and use types stay intact."""
 
 from .admin_player import revision
-from .core import _sql, _write_transaction, connect, snapshot_reader
+from .core import _sql, _write_transaction, connect
 
 
 _FIELDS = ("use_item_id", "name", "txt", "ctgry_id", "icon_id")
@@ -40,13 +40,8 @@ def save(db, item_id, values, expected):
             raise LookupError("item not found")
         if expected != revision(current):
             raise ValueError("道具已变更，请重新读取")
-        # Gift grants hold a shared lock on item_master through commit. Take the
-        # inventory snapshot after locking the definition, without locking all players.
         if current[1] != values["use_item_id"]:
-            conflict = snapshot_reader(connection).execute(
-                _sql("conflicting_item_type"), (item_id, values["use_item_id"])).fetchone()
-            if conflict:
-                raise ValueError(f"道具 {item_id} 的使用类型与玩家库存冲突，无法保存")
+            raise ValueError(f"道具 {item_id} 的使用类型固定，不能修改")
         row = (item_id, *(values[key] for key in _FIELDS))
-        connection.execute(_sql("update_item_master"), (*row[1:], item_id))
+        connection.execute(_sql("update_item_master"), (*row[2:], item_id))
         return _record(row)
