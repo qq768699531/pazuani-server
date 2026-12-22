@@ -168,6 +168,14 @@ def character_detail(path, character_id):
     }
 
 
+def _statistics_catalog(db, identifier):
+    # The published catalog is rebuilt from one snapshot after locking the row
+    # we actually edit. No earlier snapshot reads in this transaction.
+    if db.execute(_STATEMENTS["lock_character_statistics"], (identifier,)).fetchone() is None:
+        raise LookupError("character not found")
+    return definition_database.read_connection(database.core.snapshot_reader(db))
+
+
 def update_character_statistics(path, identifier, changes, expected):
     if (type(identifier) is not int or not 0 <= identifier < 2 ** 31
             or not isinstance(changes, dict) or not changes
@@ -192,11 +200,11 @@ def update_character_statistics(path, identifier, changes, expected):
         values[key] = number
     with database.core.connect(path) as db, db:
         db.execute(_STATEMENTS["begin_write"])
+        reader = database.core.shared_reader(db)
         if "em_maxlv" in values:
             # Match the grant path: pin the campaign revision before the catalog.
-            reader = database.core.shared_reader(db)
             gift_store.revision(reader)
-        records, indexes = definition_database.read_connection(db)
+        records, indexes = _statistics_catalog(db, identifier)
         parameter = next((row for row in records[1] if row["id"] == identifier), None)
         if parameter is None:
             raise LookupError("character not found")
@@ -208,8 +216,8 @@ def update_character_statistics(path, identifier, changes, expected):
                 raise ValueError("character level cap must be between 1 and 10000")
             if maximum < parameter["param"]["em_maxlv"]:
                 gift_store.check_scheduled_levels(reader, identifier, maximum, server_clock.unix_seconds())
-            progression = numeric_rules.load_character_progression(db)
-            initial = character_definitions.values(db)
+            progression = numeric_rules.load_character_progression(reader)
+            initial = character_definitions.values(reader)
             if maximum < max(progression["initial_level"], initial["initial_level"]):
                 raise ValueError("character level cap is below the initial level")
             numeric_rules.character_max_level(progression, maximum, progression["breakthrough"]["max_tier"])

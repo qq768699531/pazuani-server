@@ -40,6 +40,31 @@ class MySQLTests(unittest.TestCase):
         with self.assertRaises(LookupError):
             db.check_grant_star(1, 3)
 
+    def test_admin_locks_target_definitions_before_shared_growth_rules(self):
+        from unittest.mock import MagicMock, patch
+        from database import admin_inventory, admin_definitions, definitions
+        from database.mysql_store import Session
+        import numeric_rules
+        db = Session(MagicMock())
+        db.execute(admin_inventory._STATEMENTS["begin_write"])
+        execute = db.db.cursor.return_value.execute
+        admin_definitions._statistics_catalog(db, 3)
+        self.assertIn("WHERE id=%s FOR UPDATE", execute.call_args_list[0].args[0])
+        for call in execute.call_args_list[1:]:
+            self.assertNotIn("FOR UPDATE", call.args[0])
+        execute.reset_mock()
+        changes = [dict(char_id=k, changes={"favorites": 1}) for k in (3, 1, 3)]
+        admin_inventory._edit_definitions(db, changes)
+        self.assertEqual([call.args[1] for call in execute.call_args_list], [(1,), (3,)])
+        execute.reset_mock()
+        changes[0]["changes"] = {"lv": 2}
+        with patch.object(numeric_rules, "load_character_progression",
+                          side_effect=lambda reader: reader.execute(definitions._SQL["select_character_progression_rules"])):
+            admin_inventory._edit_definitions(db, changes)
+        self.assertEqual(execute.call_count, 3)
+        self.assertIn("character_progression_rules", execute.call_args.args[0])
+        self.assertTrue(all(call.args[0].endswith(" FOR SHARE") for call in execute.call_args_list))
+
     def test_snapshot_reader_preserves_outer_update_locks(self):
         from unittest.mock import MagicMock
         from database import core

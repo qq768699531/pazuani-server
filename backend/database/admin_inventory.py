@@ -61,40 +61,52 @@ def instances(path, user_id, page=1):
         }
 
 
+def _edit_definitions(db, changes):
+    # Lock target definitions in stable order before reading any growth rules.
+    reader = database.core.shared_reader(db)
+    keys = sorted({change["char_id"] for change in changes})
+    definitions = {key: _definition(reader, key) for key in keys}
+    fields = {field for change in changes for field in change["changes"]}
+    rules = numeric_rules.load_character_progression(reader) if fields & {"lv", "exp"} else None
+    limit = character_synthesis.load_rules(reader)["awakening_max_level"] if "awake_lv" in fields else None
+    return definitions, rules, limit
+
+
 def update_instances(path, user_id, changes):
     _user_id(user_id)
     if not isinstance(changes, list) or not 1 <= len(changes) <= 100:
         raise ValueError("provide between 1 and 100 instance changes")
     seen, results = set(), []
+    for change in changes:
+        if (not isinstance(change, dict)
+                or set(change) != {"char_id", "serial_no", "expected", "changes"}
+                or not character_inventory._integer(change["char_id"])
+                or not character_inventory._integer(change["serial_no"])
+                or not isinstance(change["expected"], str)
+                or not isinstance(change["changes"], dict) or not change["changes"]
+                or not set(change["changes"]) <= {"lv", "exp", "favorites", "new_flag",
+                                                 "awake_lv", "hp_up", "atk_up", "rec_up",
+                                                 "grace_num", "isGraceSynthesis"}):
+            raise ValueError("invalid instance change")
+        key = (change["char_id"], change["serial_no"])
+        if key in seen:
+            raise ValueError("duplicate instance change")
+        seen.add(key)
     with database.core.connect(path) as db, db:
         db.execute(_STATEMENTS["begin_write"])
-        rules = numeric_rules.load_character_progression(db)
+        definitions, rules, limit = _edit_definitions(db, changes)
         _require_player(db, user_id)
         for change in changes:
-            if (not isinstance(change, dict)
-                    or set(change) != {"char_id", "serial_no", "expected", "changes"}
-                    or not character_inventory._integer(change["char_id"])
-                    or not character_inventory._integer(change["serial_no"])
-                    or not isinstance(change["expected"], str)
-                    or not isinstance(change["changes"], dict) or not change["changes"]
-                    or not set(change["changes"]) <= {"lv", "exp", "favorites", "new_flag",
-                                                     "awake_lv", "hp_up", "atk_up", "rec_up",
-                                                     "grace_num", "isGraceSynthesis"}):
-                raise ValueError("invalid instance change")
             key = (change["char_id"], change["serial_no"])
-            if key in seen:
-                raise ValueError("duplicate instance change")
-            seen.add(key)
             row = db.execute(_STATEMENTS["instance"], (user_id, *key)).fetchone()
             if row is None:
                 raise LookupError("character instance not owned")
-            row = (_read_character(db, user_id, *key), *row[1:], *_definition(db, key[0]))
+            row = (_read_character(db, user_id, *key), *row[1:], *definitions[key[0]])
             current = _instance(row)
             if current["revision"] != change["expected"]:
                 raise ValueError("character instance changed since it was loaded")
             edits = change["changes"]
             data = row[0]
-            limit = character_synthesis.load_rules(db)["awakening_max_level"] if "awake_lv" in edits else None
             character_instance.apply_edits(data, edits, current, rules, limit)
             encoded = character_inventory._encode_character(data)
             _update_character(db, user_id, *key, encoded)

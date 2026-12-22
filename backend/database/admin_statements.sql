@@ -144,6 +144,8 @@ WHERE i.user_id=? AND NOT EXISTS (
     SELECT 1 FROM stored_characters s
     WHERE (s.user_id,s.char_id,s.serial_no) = (i.user_id,i.char_id,i.serial_no))
 ORDER BY i.char_id,i.serial_no
+-- name: lock_character_statistics
+SELECT id FROM character_parameters WHERE id=?
 -- name: instance_definition
 SELECT c.name, p.em_maxlv, g.max_slots FROM characters c
 LEFT JOIN character_parameters p ON p.id=c.id
