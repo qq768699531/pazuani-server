@@ -119,7 +119,8 @@ class WatchServiceTests(unittest.TestCase):
             watchdog_runner.start_service(Path("launcher.py"), watchdog_runner.PORT, io.StringIO())
         self.assertEqual(start.call_args.args[0],
                          [sys.executable, "-B", "-u", str(Path("launcher.py"))])
-        self.assertNotIn("env", start.call_args.kwargs)
+        self.assertIs(start.call_args.kwargs["stdin"], subprocess.PIPE)
+        self.assertEqual(start.call_args.kwargs["env"]["PAZUANI_WATCHDOG_PIPE"], "1")
         log.assert_not_called()
 
     def test_child_startup_failure_preserves_exit_code_without_logging_pid(self):
@@ -199,6 +200,22 @@ class WatchServiceTests(unittest.TestCase):
             stop.assert_not_called()
             start.assert_not_called()
         self.assertIs(reloader.process, child)
+
+    def test_stop_waits_for_clean_exit_before_resorting_to_termination(self):
+        child = mock.Mock()
+        child.poll.return_value = None
+        child.wait.return_value = 0
+        watchdog_runner.stop_service(child)
+        self.assertEqual(child.method_calls, [
+            mock.call.poll(), mock.call.stdin.close(), mock.call.wait(timeout=15),
+        ])
+        child.reset_mock()
+        child.wait.side_effect = [subprocess.TimeoutExpired("service", 15), -1]
+        watchdog_runner.stop_service(child)
+        self.assertEqual(child.method_calls, [
+            mock.call.poll(), mock.call.stdin.close(), mock.call.wait(timeout=15),
+            mock.call.terminate(), mock.call.wait(timeout=10),
+        ])
 
     def test_stop_timeout_propagates_original_error(self):
         child = mock.Mock(pid=10)
@@ -312,7 +329,7 @@ watcher.main()
         launcher, page, main_file = source / "launcher.py", news / "index.html", root / "main.py"
         page.write_text("first", encoding="utf-8")
         main_file.write_text("print('main')\n", encoding="utf-8")
-        launcher.write_text("import time\nprint('started', flush=True)\ntime.sleep(60)\n", encoding="utf-8")
+        launcher.write_text("import time\nprint('started', flush=True)\nimport sys; sys.stdin.buffer.read(1)\n", encoding="utf-8")
         log_path, stop = root / "watch.log", root / "stop"
         children, errors = [], []
         real_popen = subprocess.Popen
@@ -356,7 +373,7 @@ watcher.main()
                 while log_path.read_text(encoding="utf-8").count("started") < 2 and time.monotonic() < deadline:
                     time.sleep(0.05)
                 self.assertGreaterEqual(log_path.read_text(encoding="utf-8").count("started"), 2)
-                launcher.write_text("import time\nprint('updated', flush=True)\ntime.sleep(60)\n", encoding="utf-8")
+                launcher.write_text("import time\nprint('updated', flush=True)\nimport sys; sys.stdin.buffer.read(1)\n", encoding="utf-8")
                 wait_for_count(3)
                 self.assertIsNotNone(children[1].poll())
                 deadline = time.monotonic() + 10
@@ -421,6 +438,9 @@ watcher.main()
             private = runtime / "private"
             assets = runtime / "resource"
             (private).mkdir(parents=True)
+            (private / "enable-diagnostics").touch()
+            diagnostics = private / "requests.jsonl"
+            diagnostics.touch()
             (assets / "UI").mkdir(parents=True)
             (assets / "UI" / "sample.assetbundle").write_bytes(b"isolated test resource")
             for name in ("AssetList.txt", "AssetListTutorial.txt"):
@@ -484,11 +504,25 @@ watcher.main()
                 self.assertEqual(request("/~app03/v63000/request_app_version.php")[0], 503)
 
                 app_source = server_dir / "account" / "account_handler.py"
-                app_source.write_text(
-                    app_source.read_text(encoding="utf-8") + "\n# isolated reload verification\n",
-                    encoding="utf-8",
-                )
+                with socket.create_connection(("127.0.0.1", port), timeout=10) as pending:
+                    # Hold the last header until the old listener has stopped accepting.
+                    pending.sendall(b"GET /news HTTP/1.0\r\nHost: 127.0.0.1:53184\r\nX-Request: drain-test\r\n")
+                    app_source.write_text(
+                        app_source.read_text(encoding="utf-8") + "\n# isolated reload verification\n",
+                        encoding="utf-8",
+                    )
+                    deadline = time.monotonic() + 8
+                    while "已停止接收新请求" not in read_log():
+                        if time.monotonic() >= deadline:
+                            self.fail(read_log())
+                        time.sleep(0.05)
+                    pending.sendall(b"\r\n")
+                    with http.client.HTTPResponse(pending) as response:
+                        response.begin()
+                        self.assertEqual(response.status, 200)
+                        self.assertIn("ローカル実装".encode(), response.read())
                 self._wait_for_reload(process, read_log, ready, 2)
+                self.assertEqual(diagnostics.read_text(encoding="utf-8").count("drain-test"), 1)
 
                 page = server_dir / "news" / "index.html"
                 page.write_text(

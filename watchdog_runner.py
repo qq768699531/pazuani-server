@@ -301,20 +301,31 @@ def start_service(launcher, port, log_stream):
         raise RuntimeError(f"端口 {port} 已被占用，未启动服务")
     process = subprocess.Popen(
         [sys.executable, "-B", "-u", str(launcher)], cwd=SERVER_DIR,
-        stdin=subprocess.DEVNULL, stdout=log_stream, stderr=subprocess.STDOUT,
+        env={**os.environ, "PAZUANI_WATCHDOG_PIPE": "1"},
+        stdin=subprocess.PIPE, stdout=log_stream, stderr=subprocess.STDOUT,
         close_fds=True,
     )
     time.sleep(1)
     if process.poll() is not None:
+        process.stdin.close()
         raise RuntimeError(f"服务启动失败，退出码 {process.returncode}")
     return process
 
 
 def stop_service(process):
-    if process.poll() is not None:
+    exited = process.poll() is not None
+    process.stdin.close()  # EOF requests a normal shutdown even when the watcher exits.
+    if exited:
         raise RuntimeError(f"服务已意外退出，退出码 {process.returncode}")
-    process.terminate()
-    process.wait(timeout=10)
+    try:
+        code = process.wait(timeout=15)
+    except subprocess.TimeoutExpired:
+        logging.warning("自动监听：等待正常关闭超时，强制停止服务")
+        process.terminate()
+        process.wait(timeout=10)
+    else:
+        if code:
+            raise RuntimeError(f"服务关闭失败，退出码 {code}")
     logging.info("自动监听：服务已停止")
 
 
@@ -422,6 +433,7 @@ def watch(launcher, port, stop_path, log_stream):
         reloader.process = start_service(launcher, port, log_stream)
         while True:
             if reloader.process.poll() is not None:
+                reloader.process.stdin.close()
                 code = reloader.process.returncode
                 reloader.process = None
                 raise RuntimeError(f"服务意外退出，退出码 {code}；不自动重试")

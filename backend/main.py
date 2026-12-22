@@ -3,6 +3,7 @@
 from contextlib import closing, contextmanager
 import logging
 import ipaddress
+import os
 import sys
 import threading
 from pathlib import Path
@@ -65,6 +66,13 @@ def _run(runtime, port, recovery_rules, open_database):
         _serve(runtime, port, recovery_rules, db, lan_host, server_host, resource_root, catalog, original_config)
 
 
+def _shutdown_on_watchdog_exit(server):
+    # Only the watcher owns the write end. Never read a manual launcher's console.
+    while os.read(sys.stdin.fileno(), 1):
+        pass
+    server.shutdown()
+
+
 def _serve(runtime, port, recovery_rules, db, lan_host, server_host, resource_root, catalog, original_config):
     logging.basicConfig(
         filename=runtime / f"resource-candidate-{port}.log",
@@ -116,7 +124,12 @@ def _serve(runtime, port, recovery_rules, db, lan_host, server_host, resource_ro
             logging.info("管理后台: %s", url)
         logging.info("服务器接入地址: %s",
                      SERVER_URL._replace(netloc=f"{SERVER_HOST}:{port}").geturl())
+        watched = os.environ.pop("PAZUANI_WATCHDOG_PIPE", None) == "1"
+        if watched:
+            threading.Thread(target=_shutdown_on_watchdog_exit, args=(server,), daemon=True).start()
         server.serve_forever()
+        if watched:
+            logging.info("自动监听：已停止接收新请求")
     finally:
         try:
             if server is not None:
