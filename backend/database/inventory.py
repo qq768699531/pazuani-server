@@ -151,7 +151,12 @@ class InventoryTransaction:
         return str(cursor.lastrowid)
 
     def mobage_device(self, device_id):
-        return self._connection.execute(_sql("mobage_device"), (device_id,)).fetchone()
+        conn = self._connection
+        if getattr(conn, "mysql", False) and conn.write:
+            # Lock first login before allocating the account ID, including a new device.
+            conn.execute(conn.statements["lock_login_device"], (device_id,))
+            return conn.execute(conn.statements["bound_login_device"], (device_id,)).fetchone()
+        return conn.execute(_sql("mobage_device"), (device_id,)).fetchone()
 
     def mobage_login(self, device_id, user_id, session_id):
         self._connection.execute(_sql("mobage_login"), (device_id, user_id, session_id))

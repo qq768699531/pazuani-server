@@ -5,6 +5,8 @@ import character_definitions
 import character_inventory
 import database.activities
 import database.player
+import database.restaurant
+import database.character
 import numeric_rules
 import player_progress
 from . import test_simulated_routes
@@ -39,14 +41,18 @@ class BattleCompositionTests(unittest.TestCase):
             fields["big_boss"] = boss
             solo = self.post("request_battle_compo", **dict(fields, help=0))
             self.assertEqual(solo, tutorial)
-            data = self.post("request_battle_compo", **fields)
+            with (mock.patch.object(database.restaurant, "connect", wraps=database.restaurant.connect) as lease,
+                  mock.patch.object(database.character, "connect", side_effect=AssertionError("nested lease")),
+                  mock.patch.object(database.player, "connect", side_effect=AssertionError("player lease"))):
+                data = self.post("request_battle_compo", **fields)
+                lease.assert_called_once_with(self.db)
             self.assertEqual(data["equip_array"][:5], slots)
             self.assertEqual(data["equip_array"][5]["char_id"], 73)
             self.assertEqual(data["help_user_level"], 8)
 
     def test_requires_real_formation_and_definitions(self):
         fields = dict(help=0, discovery=0, big_boss=False)
-        with mock.patch.object(character_inventory, "equip_data", return_value=None):
+        with mock.patch.object(character_inventory, "equip_data_in_transaction", return_value=None):
             self.post("request_battle_compo", **fields, http=409)
         self.catalog = None
         self.post("request_battle_compo", **fields, http=503)

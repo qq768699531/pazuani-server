@@ -1,5 +1,6 @@
 """Sequential Event playback and explicit v63000 schedules."""
 
+from dataclasses import dataclass
 import json
 from pathlib import Path
 
@@ -167,7 +168,14 @@ def apply_edits(rows, actors, changes):
     return rows, actors
 
 
-def _catalog(db):
+@dataclass(frozen=True)
+class StoryCatalog:
+    parts: dict
+    actors: dict
+    edits: dict
+
+
+def catalog(db):
     if getattr(db, "mysql", None):
         with database.core.connect(db) as conn:
             rows = {key: json.loads(payload) for key, payload in
@@ -175,24 +183,24 @@ def _catalog(db):
             actors = {key: json.loads(payload) for key, payload in
                       conn.execute("SELECT id,payload FROM story_actors")}
             changes = json.loads(conn.execute("SELECT payload FROM story_edits WHERE id=1").fetchone()[0])
-            return apply_edits(rows, actors, changes)
-    # A user-only database has no game-definition directory.
-    definitions = getattr(db, "definitions", None)
-    if definitions is None:
-        return {}, {}
-    return apply_edits(*schedule(Path(definitions).with_name("story_v63000.json")), edits(db))
+    else:
+        definitions = getattr(db, "definitions", None)
+        rows, actors = schedule(Path(definitions).with_name("story_v63000.json")) if definitions else ({}, {})
+        changes = edits(db)
+    rows, actors = apply_edits(rows, actors, changes)
+    if not getattr(db, "mysql", None):
+        actors = story_actors.ACTORS | actors
+    # EventPlayTask only filters -1. NAME=0 has its own inline NAME_STRING.
+    inline = {0: dict(name="", model_id=0, star_id=0)}
+    return StoryCatalog(rows, inline | actors, changes)
 
 
 def parts(db, user):
-    return _catalog(db)[0]
+    return catalog(db).parts
 
 
 def characters(db):
-    # EventPlayTask filters only -1. NAME=0 has its own NAME_STRING in
-    # the same frame and no CHARA. Keep the parallel arrays aligned.
-    inline = {0: dict(name="", model_id=0, star_id=0)}
-    actors = _catalog(db)[1]
-    return inline | actors if getattr(db, "mysql", None) else inline | story_actors.ACTORS | actors
+    return catalog(db).actors
 
 
 def completed(row, played):

@@ -5,7 +5,6 @@ import hashlib
 import json
 import math
 import re
-from pathlib import Path
 
 import character_definitions
 import character_synthesis
@@ -27,25 +26,7 @@ _RATES = ("em_hprate", "em_atrate", "em_rerate", "em_defrate")
 _STATISTICS = ("em_hpmini", "em_hpmax", "em_atmini", "em_atmax", "em_remini", "em_remax", "em_maxlv",
                *_RATES, "cost")
 _AWAKE_DEFAULTS = ("hp_up", "atk_up", "rec_up", "lv", "cost")
-_STATEMENTS = {}
-_name = None
-_lines = []
-for _line in Path(__file__).with_name("admin_statements.sql").read_text(encoding="utf-8").splitlines():
-    if _line.startswith("-- name: "):
-        if _name is not None:
-            _STATEMENTS[_name] = "\n".join(_lines).strip()
-        _name, _lines = _line.removeprefix("-- name: ").strip(), []
-        if not _name or _name in _STATEMENTS:
-            raise ValueError("invalid admin statement")
-    elif _name is None:
-        if _line.strip():
-            raise ValueError("admin statement file must start with a name")
-    else:
-        _lines.append(_line)
-if _name is not None:
-    _STATEMENTS[_name] = "\n".join(_lines).strip()
-if not _STATEMENTS or any(not statement for statement in _STATEMENTS.values()):
-    raise ValueError("empty admin statement")
+_STATEMENTS = database.core._load_statements("admin_statements.sql")
 
 
 def _revision(row, parameter, collection, grace_max=None):

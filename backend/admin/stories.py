@@ -76,10 +76,9 @@ def _read_script(event, xml, txt):
 
 
 def view(server):
-    changes = story_progress.edits(server.db)
+    snapshot = story_progress.catalog(server.db)
+    changes, actors, parts = snapshot.edits, snapshot.actors, snapshot.parts
     catalog = server.resource_catalog
-    actors = story_progress.characters(server.db)
-    parts = story_progress.parts(server.db, None)
     by_event = {}
     for part, row in parts.items():
         for field in story_progress.EVENTS:
@@ -157,12 +156,13 @@ def event_bundle(server, event, kind, changes=None):
 
 def save(server, event, expected, stages, actors, dialogue):
     db = server.db
-    changes = story_progress.edits(db)
+    snapshot = story_progress.catalog(db)
+    changes = snapshot.edits
     if type(expected) is not int or expected != changes["revision"]:
         raise ValueError("剧情已被其他操作更新，请重新打开页面后编辑")
     if type(event) is not int or event not in story_progress.STORY_IDS:
         raise ValueError("无效的剧情 ID")
-    rows = story_progress.parts(db, None)
+    rows = snapshot.parts
     valid = {part for part, row in rows.items() if any(row[field] == event for field in story_progress.EVENTS)}
     if not isinstance(stages, list) or not isinstance(actors, dict) or not isinstance(dialogue, dict):
         raise ValueError("无效的剧情内容")
@@ -199,7 +199,7 @@ def save(server, event, expected, stages, actors, dialogue):
                 _source(server.resource_catalog, event, "xml"), server.preview_metadata)
             script = story_timeline.compile_script(xml, dialogue)
             parsed = _read_script(event, **script)
-            roles = story_progress.characters(db)
+            roles = snapshot.actors
             # Events such as 104 use NAME=1 with NAME_STRING and no CHARA definition.
             inline = {line["speaker"] for line in original["dialogue"] if line["label"]}
             if (any(role <= 0 or role not in roles for role in parsed["actors"])

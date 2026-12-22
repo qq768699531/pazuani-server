@@ -99,7 +99,8 @@ def _validate(param, grid):
 
 
 def _read(db):
-    path = Path(getattr(db, "definitions", db)).with_name("quest_v63000.json")
+    directory = db.runtime if getattr(db, "mysql", None) else Path(getattr(db, "definitions", db)).parent
+    path = directory / "quest_v63000.json"
     try:
         if path.is_symlink():
             raise ValueError("linked quest definition")

@@ -41,8 +41,8 @@ class StartupTest(unittest.TestCase):
             port = sock.getsockname()[1]
         server_dir = Path(__file__).resolve().parents[1]
         command = [sys.executable, "-B", "-c",
-                   "import sys; sys.path.insert(0, sys.argv[1]); import main; "
-                   "main.main(sys.argv[2], int(sys.argv[3]))", str(server_dir), str(runtime), str(port)]
+                   "import sys; sys.path.insert(0, sys.argv[1]); from test.isolated_server import run; "
+                   "run(sys.argv[2], int(sys.argv[3]))", str(server_dir), str(runtime), str(port)]
         with subprocess.Popen(command, cwd=server_dir, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE) as process:
             try:
                 yield port, self._wait_for_news(process, port)
@@ -50,7 +50,35 @@ class StartupTest(unittest.TestCase):
                 if process.poll() is None:
                     process.terminate()
 
-    def test_fresh_runtime_starts_without_database_keys_or_resource_files(self):
+    def test_production_requires_mysql_and_closes_pool_on_failure(self):
+        import main
+        from unittest.mock import patch
+        with tempfile.TemporaryDirectory() as directory:
+            runtime = Path(directory)
+            with patch.object(main, "ensure_frontend"), patch.object(main, "_serve") as serve:
+                with self.assertRaisesRegex(FileNotFoundError, "MySQL required"):
+                    main.main(runtime)
+                (runtime / "private").mkdir()
+                (runtime / "private" / "mysql.enabled").touch()
+                with self.assertRaises(FileNotFoundError):
+                    main.main(runtime)
+                with patch.object(main.Pool, "from_runtime", side_effect=ConnectionError):
+                    with self.assertRaises(ConnectionError):
+                        main.main(runtime)
+                with patch.object(main.Pool, "from_runtime") as factory:
+                    pool = factory.return_value
+                    pool.verify.side_effect = ValueError("incomplete MySQL schema")
+                    with self.assertRaisesRegex(ValueError, "schema"):
+                        main.main(runtime)
+                    pool.close.assert_called_once()
+                    serve.assert_not_called()
+                    pool.verify.side_effect = None
+                    main.main(runtime)
+                    self.assertIs(serve.call_args.args[3].mysql, pool)
+                    self.assertEqual(pool.close.call_count, 2)
+            self.assertFalse(list(runtime.glob("*.sqlite")))
+
+    def test_isolated_http_without_protocol_keys_or_resource_files(self):
         with tempfile.TemporaryDirectory() as directory:
             runtime = Path(directory) / "runtime"
             with self._running_server(runtime) as (port, _):

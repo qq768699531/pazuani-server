@@ -2,6 +2,7 @@
 
 import character_inventory
 import database
+import database.character
 import database.player
 import home_state
 import json
@@ -21,37 +22,37 @@ import service
 from signed_result import business_error, RESPONDED, UNHANDLED
 
 
-def _battle_composition(db, user, helper_id, catalog):
-    # Use the same active table and instance projection as request_equip_data.
-    with database.restaurant.restaurant_transaction(db, write=True) as tx:
-        rules = numeric_rules.load_commander_progression(tx.definition_connection())
-        level = commander_state.position(tx, user, rules).level
-        equipment = character_inventory.equip_data(db, user, catalog)
-        if equipment is None:
-            raise LookupError("missing player formation")
-        equip = equipment["equipData"]
-        slots = next((table["charaList"] for table in equip["tbl_list"]
-                      if table["tbl_id"] == equip["equip_tbl_id"]), None)
-        if (not slots or len(slots) != character_inventory.FORMATION_SLOTS
-                or all(unit["char_id"] == -1 for unit in slots)):
-            raise LookupError("invalid active formation")
+def _battle_composition(tx, user, helper_id, catalog):
+    inventory = database.character.CharacterInventoryTransaction(tx.definition_connection())
+    rules = numeric_rules.load_commander_progression(tx.definition_connection())
+    level = commander_state.position(tx, user, rules).level
+    equipment = character_inventory.equip_data_in_transaction(inventory, user, catalog)
+    if equipment is None:
+        raise LookupError("missing player formation")
+    equip = equipment["equipData"]
+    slots = next((table["charaList"] for table in equip["tbl_list"]
+                  if table["tbl_id"] == equip["equip_tbl_id"]), None)
+    if (not slots or len(slots) != character_inventory.FORMATION_SLOTS
+            or all(unit["char_id"] == -1 for unit in slots)):
+        raise LookupError("invalid active formation")
 
-        restaurant.apply_battle_bonus(tx, user, equip["tbl_list"], slots)
+    restaurant.apply_battle_bonus(tx, user, equip["tbl_list"], slots)
 
-        # v63000 adds tutorial support itself. Zero for an absent helper is a
-        # provisional value. Both regular and boss battles use help.
-        helper_level = 0
-        if helper_id > 0 and not tx.tutorial_pending(user):
-            helper = tx.account(helper_id)
-            if not friends.is_helper(tx, user, helper):
-                raise LookupError("helper unavailable")
-            party = friends._party(db, helper, catalog)
-            if not party:
-                raise LookupError("helper formation empty")
-            helper_level = commander_state.position(tx, helper, rules).level
-            tx.encounter(user, party[0]["char_id"])
-            slots = [*slots, party[0]]
-        return {"equip_array": slots, "user_level": level, "help_user_level": helper_level}
+    # v63000 adds tutorial support itself. Zero for an absent helper is a
+    # provisional value. Both regular and boss battles use help.
+    helper_level = 0
+    if helper_id > 0 and not tx.tutorial_pending(user):
+        helper = tx.account(helper_id)
+        if not friends.is_helper(tx, user, helper):
+            raise LookupError("helper unavailable")
+        party = friends.party_from_equipment(
+            character_inventory.equip_data_in_transaction(inventory, helper, catalog))
+        if not party:
+            raise LookupError("helper formation empty")
+        helper_level = commander_state.position(tx, helper, rules).level
+        tx.encounter(user, party[0]["char_id"])
+        slots = [*slots, party[0]]
+    return {"equip_array": slots, "user_level": level, "help_user_level": helper_level}
 
 
 def _story_event_available(server, user_id, part, event_type, *, gifts=False):
@@ -91,25 +92,26 @@ def dispatch(self, payload):
                                       getattr(self.server, "tutorial_definitions", None), db=self.server.db)
     elif self.path == service.BATTLE_COMPO_PATH:
         user = service.parse_user_id(payload)
-        if database.player.supported_character(self.server.db, user) is None:
-            self.error_reason = "save_missing_or_tutorial_state_unsupported"
-            self.respond(409, {"error": "save unavailable"})
-            return RESPONDED
-        if (any(type(payload.get(key)) is not int
-                or not -(2 ** 31) <= payload[key] < 2 ** 31
-                for key in ("help", "discovery"))
-                or type(payload.get("big_boss")) is not bool):
-            raise ValueError("help and discovery must be 32-bit integers; big_boss must be boolean")
-        if not self.server.character_inventory_enabled or not self.server.character_catalog:
-            self.respond(503, {"error": "battle character data unavailable"})
-            return RESPONDED
-        try:
-            data = _battle_composition(self.server.db, user, payload["help"],
-                                       self.server.character_catalog)
-        except LookupError:
-            self.error_reason = "battle_composition_unavailable"
-            self.respond(409, {"error": "battle composition unavailable"})
-            return RESPONDED
+        # Snapshot reads avoid locking both players' inventories. Only encounter() writes.
+        with database.restaurant.restaurant_transaction(self.server.db) as tx:
+            if database.player.supported_character_in_transaction(tx.definition_connection(), user) is None:
+                self.error_reason = "save_missing_or_tutorial_state_unsupported"
+                self.respond(409, {"error": "save unavailable"})
+                return RESPONDED
+            if (any(type(payload.get(key)) is not int
+                    or not -(2 ** 31) <= payload[key] < 2 ** 31
+                    for key in ("help", "discovery"))
+                    or type(payload.get("big_boss")) is not bool):
+                raise ValueError("help and discovery must be 32-bit integers; big_boss must be boolean")
+            if not self.server.character_inventory_enabled or not self.server.character_catalog:
+                self.respond(503, {"error": "battle character data unavailable"})
+                return RESPONDED
+            try:
+                data = _battle_composition(tx, user, payload["help"], self.server.character_catalog)
+            except LookupError:
+                self.error_reason = "battle_composition_unavailable"
+                self.respond(409, {"error": "battle composition unavailable"})
+                return RESPONDED
     elif self.path == service.MISSION_BATTLE_PATH:
         if not service.record_tutorial_mission_battle(self.server.db, payload):
             self.error_reason = "pending_tutorial_missing_or_mission_result_conflict"

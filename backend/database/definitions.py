@@ -9,7 +9,8 @@ import threading
 from contextlib import closing
 from pathlib import Path
 
-from database.paths import DatabasePaths
+from database import core
+from database.paths import DatabasePaths, MySQLDatabase
 from database import definition_fields as fields
 
 
@@ -21,28 +22,7 @@ SCHEMA_VERSION = 8
 STAR_LEVELS = {0: 1, 2: 2, 3: 3, 4: 4, 5: 5, 6: 6, 7: 7}
 
 
-def _statements():
-    statements, name, lines = {}, None, []
-    for line in Path(__file__).with_name("definition_statements.sql").read_text(encoding="utf-8").splitlines():
-        if line.startswith("-- name: "):
-            if name is not None:
-                statements[name] = "\n".join(lines).strip()
-            name, lines = line.removeprefix("-- name: ").strip(), []
-            if not name or name in statements:
-                raise ValueError("invalid definition statement name")
-        elif name is None:
-            if line.strip():
-                raise ValueError("definition statements must start with a name")
-        else:
-            lines.append(line)
-    if name is not None:
-        statements[name] = "\n".join(lines).strip()
-    if not statements or any(not value for value in statements.values()):
-        raise ValueError("empty definition statement")
-    return statements
-
-
-_SQL = _statements()
+_SQL = core._load_statements("definition_statements.sql")
 _INITIALIZE_LOCK = threading.Lock()
 _RULE_TABLES = frozenset(("commander_progression_rules", "character_progression_rules",
                           "character_synthesis_rules", "character_initial_values", "recovery_rules",
@@ -61,7 +41,7 @@ def _uri(path, mode):
 
 
 def _connection(path, mode="ro"):
-    if isinstance(path, DatabasePaths) and path.mysql is not None:
+    if isinstance(path, MySQLDatabase):
         return path.mysql.connection()
     return closing(sqlite3.connect(_uri(path, mode), uri=True))
 

@@ -50,7 +50,10 @@ def _summary(tx, user, rules):
 
 
 def _party(db, key, catalog):
-    data = character_inventory.equip_data(db, key, catalog)
+    return party_from_equipment(character_inventory.equip_data(db, key, catalog))
+
+
+def party_from_equipment(data):
     if not data:
         raise LookupError("missing friend formation")
     equip = data["equipData"]

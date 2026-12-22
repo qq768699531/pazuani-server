@@ -3,12 +3,28 @@ import os
 import re
 import tempfile
 from pathlib import Path
-from database.paths import DatabasePaths
+from database.paths import DatabasePaths, MySQLDatabase
 from contextlib import closing, contextmanager
 
 USER_APPLICATION_ID = 1348093269
 USER_SCHEMA_VERSION = 3
 TUTORIAL_CLEAR = 9
+
+class StorageError(Exception):
+    """Database failure without driver details in the protocol."""
+
+
+class StorageConflict(StorageError):
+    pass
+
+
+class Statement(str):
+    """Keep the SQL identifier when passed through a DB-API compatible connection."""
+    def __new__(cls, name, text):
+        instance = super().__new__(cls, text)
+        instance.name = name
+        return instance
+
 
 def _load_statements(filename="statements.sql"):
     statements = {}
@@ -31,7 +47,7 @@ def _load_statements(filename="statements.sql"):
         statements[name] = "\n".join(lines).strip()
     if not statements or any(not statement for statement in statements.values()):
         raise ValueError("database statement file is empty or incomplete")
-    return statements
+    return {key: Statement(key, text) for key, text in statements.items()}
 
 _STATEMENTS = _load_statements()
 
@@ -87,11 +103,11 @@ def sqlite_diagnostic(error):
 
 @contextmanager
 def connect(path, *, isolation_level=""):
+    if isinstance(path, MySQLDatabase):
+        with path.mysql.connection() as connection:
+            yield connection
+        return
     if isinstance(path, DatabasePaths):
-        if path.mysql is not None:
-            with path.mysql.connection() as connection:
-                yield connection
-            return
         users = path.users.resolve(strict=True).as_uri() + "?mode=rw"
         definitions = path.definitions.resolve(strict=True).as_uri() + "?mode=rw"
     else:

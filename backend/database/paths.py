@@ -1,4 +1,4 @@
-"""Explicit paths for the user and game-definition databases."""
+"""Production database and isolated file pairs for tests and offline tools."""
 
 from dataclasses import dataclass
 from pathlib import Path
@@ -17,7 +17,6 @@ def same_database(left, right):
 class DatabasePaths:
     users: Path
     definitions: Path
-    mysql: "Pool | None" = None
 
     def __post_init__(self):
         users = Path(self.users).resolve()
@@ -26,3 +25,9 @@ class DatabasePaths:
             raise ValueError("user and definition databases must be separate")
         object.__setattr__(self, "users", users)
         object.__setattr__(self, "definitions", definitions)
+
+
+@dataclass(frozen=True)
+class MySQLDatabase:
+    mysql: "Pool"
+    runtime: Path

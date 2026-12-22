@@ -3,6 +3,7 @@ import json
 import tempfile
 import threading
 import unittest
+from .isolated_server import run as run_isolated
 import struct
 from email.message import Message
 from pathlib import Path
@@ -155,8 +156,11 @@ class AdminHttpTests(unittest.TestCase):
         self.assertEqual(get()["rows"], [])
 
     def test_story_atlas_is_read_only(self):
+        import story_progress
         path = "/admin/api/stories"
-        status, body, _ = self.request("GET", path)
+        with mock.patch.object(story_progress, "catalog", wraps=story_progress.catalog) as load:
+            status, body, _ = self.request("GET", path)
+            load.assert_called_once_with(self.server.db)
         self.assertEqual(status, 200)
         data = json.loads(body)
         self.assertEqual(len(data["items"]), 75)
@@ -858,7 +862,7 @@ class AdminHttpTests(unittest.TestCase):
             with (mock.patch.object(main.account_server, "AccountServer") as server,
                   mock.patch.object(main.logging, "basicConfig"),
                   mock.patch.object(main.logging.getLogger(), "addHandler")):
-                main.main(path)
+                run_isolated(path)
             self.assertEqual(server.call_args.args[0], ("0.0.0.0", 53184))
             self.assertEqual(server.return_value.admin_lan_host, "192.168.1.2")
             server.return_value.serve_forever.assert_called_once()

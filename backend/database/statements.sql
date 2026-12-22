@@ -1299,6 +1299,10 @@ SELECT id FROM gift_campaigns WHERE kind='return' AND starts<=? AND ends>? AND o
 -- name: gift_rewards
 SELECT kind,resource_id,amount,unit_level FROM gift_rewards WHERE campaign=? ORDER BY ordinal
 
+-- name: gift_inventory_materials
+SELECT DISTINCT evo_item_id, ctgry_id, icon_id, price, anitama, evolveitem_name, evolveitem_message
+FROM evolution_items
+
 -- name: gift_materials
 SELECT id,category,icon,price,anitama,name,description FROM gift_materials ORDER BY id
 

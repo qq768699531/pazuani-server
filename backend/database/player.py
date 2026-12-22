@@ -155,11 +155,13 @@ def tutorial_character(db, user_id):
 
 def supported_character(db, user_id):
     with connect(db) as connection:
-        row = connection.execute(
-            _sql("supported_character_01"),
-            (user_id,)
-        ).fetchone()
+        return supported_character_in_transaction(connection, user_id)
+
+
+def supported_character_in_transaction(connection, user_id):
+    row = connection.execute(_sql("supported_character_01"), (user_id,)).fetchone()
     return row[0] if row else None
+
 
 def starter_selection(db, user_id):
     with connect(db) as connection:

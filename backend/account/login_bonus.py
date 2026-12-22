@@ -2,10 +2,9 @@
 
 from datetime import datetime, timezone
 
-from database import activities, login_rewards, mail, gift_store
+from database import activities, login_rewards, gift_store
+import automatic_rewards
 import server_clock
-import shop_limits
-import wallet
 
 
 # MyPageLoginEventWinTask uses a private switch, not GlobalWork.UserItemType.
@@ -23,26 +22,12 @@ class Unavailable(Exception):
 def _grant(tx, user, today, row):
     kind, amount = row["kind"], row["amount"]
     item_type, icon, name = ITEMS[kind]
-    common = 0
-    if kind == "friend":
-        before = tx.value(user, "friend")
-        amount = min(amount, max(0, shop_limits.FRIEND_POINT_LIMIT - before))
-        if not amount:
-            return None
-        common = tx.put(user, "friend", before + amount)
-    else:
-        delta = {kind: amount}
-        try:
-            wallet.change(tx, user, **delta)
-        except OverflowError:
-            # Both mail and login would add the currency on the client. Report it only at mail open.
-            inbox = mail.MailTransaction(tx.definition_connection())
-            inbox.deliver_mail(user, "login-" + today.date().isoformat(), "ログインボーナス",
-                               f"{name} × {amount}", today.strftime("%Y-%m-%dT%H:%M:%SZ"), 0,
-                               delta.get("money", 0), delta.get("anitama", 0))
-            return None
-    return dict(itemType=item_type, itemIconNo=icon, itemGetNum=amount,
-                commonVar00=common, szItemName=name)
+    result = automatic_rewards.credit(tx, user, kind, amount, uid="login-" + today.date().isoformat(),
+                                      title="ログインボーナス", timestamp=today)
+    if result is None:
+        return None
+    return dict(itemType=item_type, itemIconNo=icon, itemGetNum=result.amount,
+                commonVar00=result.balance if kind == "friend" else 0, szItemName=name)
 
 
 def request(db, user, mode):

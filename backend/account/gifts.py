@@ -1,14 +1,14 @@
 """v63000 automatic gift grants. See docs/GIFTS.md for evidence and project rules."""
 from datetime import datetime, timezone
 
-from database import activities, gift_store as store, mail
+from database import activities, gift_store as store
 from database.character import CharacterInventoryTransaction
 from database.gacha import GachaTransaction
 import character_collection
 import gacha
 import server_clock
 import shop_limits
-import wallet
+import automatic_rewards
 
 
 def number(n, minimum=0):
@@ -101,7 +101,7 @@ def fits(tx, user, rewards, items, materials):
         if pair not in counts:
             if kind == "material":
                 held = tx.evolution_item_details(user, key)
-                if held and tuple(held[1:]) != materials[key]:
+                if held and store.material_conflicts(held[1:], materials[key]):
                     raise ValueError("conflicting material definition")
             else:
                 held = store.item_balance(conn, user, key)
@@ -117,23 +117,16 @@ def fits(tx, user, rewards, items, materials):
 def grant(tx, user, r, catalog, items, materials, now, uid, title):
     conn = tx.definition_connection()
     kind, key, amount = r["kind"], r["id"], r["amount"]
-    if kind == "friend":
-        before = tx.value(user, "friend")
-        amount = min(amount, shop_limits.FRIEND_POINT_LIMIT - before)
-        if amount <= 0:
+    if kind in ("friend", "money", "anitama"):
+        result = automatic_rewards.credit(tx, user, kind, amount, uid=uid, title=title or "全員プレゼント",
+                                          timestamp=datetime.fromtimestamp(now, timezone.utc))
+        if result is None:
             return None
-        return dict(friendpoints=amount, friendpointsNow=tx.put(user, "friend", before + amount))
-    if kind in ("money", "anitama"):
-        delta = {kind: amount}
-        try:
-            balance = wallet.change(tx, user, **delta)
-        except OverflowError:
-            label = "両" if kind == "money" else "あに玉"
-            stamp = datetime.fromtimestamp(now, timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
-            mail.MailTransaction(conn).deliver_mail(user, uid, title or "全員プレゼント",
-                f"{label} × {amount}", stamp, 0, delta.get("money", 0), delta.get("anitama", 0))
-            return None
-        return dict(money=amount, moneyNow=balance["money"]) if kind == "money" else delta
+        if kind == "friend":
+            return dict(friendpoints=result.amount, friendpointsNow=result.balance)
+        if kind == "money":
+            return dict(money=result.amount, moneyNow=result.balance)
+        return dict(anitama=result.amount)
     if kind == "character":
         draws = GachaTransaction(conn)
         for _ in range(amount):

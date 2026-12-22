@@ -27,3 +27,55 @@ class MySQLTests(unittest.TestCase):
         from database.mysql_store import Pool
         with self.assertRaises(ValueError):
             Pool(host="example.invalid", port=3306, user="test", password="test", database="test")
+
+    def test_login_lock_and_inventory_statements_use_operation_names(self):
+        from unittest.mock import MagicMock
+        from database import core
+        from database.inventory import InventoryTransaction
+        from database.activities import Activities
+        from database.mysql_store import Session
+        raw = MagicMock()
+        db = Session(raw)
+        cursor = raw.cursor.return_value
+        db.execute(core.Statement("begin_write_transaction", "different transaction spelling"))
+        InventoryTransaction(db).mobage_device("device")
+        calls = cursor.execute.call_args_list
+        self.assertIn("ON DUPLICATE KEY", calls[0].args[0])
+        self.assertTrue(calls[1].args[0].endswith("FOR UPDATE"))
+        self.assertEqual(calls[1].args[0].count("FOR UPDATE"), 1)
+        cursor.fetchone.return_value = (2147483647, 7)
+        with self.assertRaisesRegex(LookupError, "incompatible"):
+            Activities(db).grant_item("1", 7, "item", 1, 2)
+        self.assertIn("FOR UPDATE", calls[-1].args[0])
+        cursor.rowcount = 0
+        with self.assertRaisesRegex(LookupError, "missing item"):
+            Activities(db).consume("1", 7, 1)
+        self.assertNotIn("RETURNING", calls[-1].args[0])
+        self.assertEqual(calls[-1].args[1], (1, "1", 7, 1))
+        cursor.rowcount = 1
+        cursor.fetchone.return_value = (45,)
+        self.assertEqual(Activities(db).consume("1", 7, 1), 45)
+        self.assertEqual(calls[-1].args[1], ("1", 7))
+        self.assertIn("FOR UPDATE", calls[-1].args[0])
+        db.rollback()
+        self.assertFalse(db.write)
+        db.execute(core.Statement("create_mobage_account", "unrelated formatting"))
+        self.assertIn("INSERT INTO mobage_accounts", calls[-1].args[0])
+
+    def test_story_catalog_loads_three_queries_in_one_lease(self):
+        from unittest.mock import MagicMock
+        from pathlib import Path
+        import story_progress
+        from database.paths import MySQLDatabase
+        pool = MagicMock()
+        db = MySQLDatabase(pool, Path("."))
+        conn = pool.connection.return_value.__enter__.return_value
+        edits = MagicMock()
+        edits.fetchone.return_value = ('{"revision":7,"parts":{},"actors":{},"scripts":{}}',)
+        conn.execute.side_effect = [[(1, '{"stage_info":{}}')], [(2, '{"name":"A"}')], edits]
+        snapshot = story_progress.catalog(db)
+        pool.connection.assert_called_once_with()
+        self.assertEqual(conn.execute.call_count, 3)
+        self.assertEqual(snapshot.edits["revision"], 7)
+        self.assertIn(1, snapshot.parts)
+        self.assertEqual(snapshot.actors[2]["name"], "A")

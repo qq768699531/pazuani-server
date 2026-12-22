@@ -8,6 +8,7 @@ import sqlite3
 import sys
 import tempfile
 import unittest
+from .isolated_server import run as run_isolated
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import ExitStack
 from email.message import Message
@@ -31,6 +32,8 @@ import database.core
 import database.player
 import database.restaurant
 import main as server_main
+from database.paths import DatabasePaths
+from database import definitions as definition_database
 import service
 import wire_protocol
 
@@ -67,7 +70,7 @@ class MainServerTests(unittest.TestCase):
 
             with (mock.patch.object(account_server.AccountServer, "serve_forever", side_effect=check_listener) as serve,
                   mock.patch.object(server_main.logging, "basicConfig")):
-                server_main.main(runtime, port=0)
+                run_isolated(runtime, port=0)
             serve.assert_called_once()
 
     def test_launcher_uses_configured_runtime_and_closes_server(self):
@@ -81,7 +84,7 @@ class MainServerTests(unittest.TestCase):
                   mock.patch.object(server_main.service, "load_config", return_value=()),
                   mock.patch.object(server_main.service, "load_character_catalog", return_value=self.characters),
                   mock.patch.object(server_main.story_gifts, "load_catalog", return_value={})):
-                server_main.main(runtime)
+                run_isolated(runtime)
             self.assertEqual(create.call_args.args[0], ("127.0.0.1", 53184))
             self.assertTrue(create.call_args.kwargs["signed_protocol_enabled"])
             self.assertEqual(server.resource_catalog, mock.sentinel.catalog)
@@ -96,7 +99,7 @@ class MainServerTests(unittest.TestCase):
             with (mock.patch.object(server_main, "SERVER_DIR", server_dir),
                   mock.patch.object(account_server, "AccountServer") as create,
                   mock.patch.object(server_main.service, "load_character_catalog", return_value=self.characters)):
-                server_main.main()
+                run_isolated()
             self.assertEqual(create.call_args.args[1].users,
                              server_dir.parent / "runtime" / "users.sqlite")
 
@@ -110,8 +113,8 @@ class MainServerTests(unittest.TestCase):
                                     return_value=mock.sentinel.tutorials) as tutorials,
                   mock.patch.object(server_main.story_gifts, "load_catalog",
                                     return_value=mock.sentinel.gifts) as gifts):
-                server_main.main(directory, character_catalog_path=path, recovery_rules=mock.sentinel.rules)
-            characters.assert_called_once_with(path)
+                run_isolated(directory, character_catalog_path=path, recovery_rules=mock.sentinel.rules)
+            characters.assert_called_once_with(create.call_args.args[1])
             paths = create.call_args.args[1]
             self.assertEqual(paths.definitions, path)
             tutorials.assert_called_once_with(paths, self.characters)
@@ -130,7 +133,7 @@ class MainServerTests(unittest.TestCase):
                   mock.patch.object(server_main.service, "load_config", return_value=()),
                   mock.patch.object(server_main.service, "load_character_catalog", return_value=self.characters),
                   mock.patch.object(server_main.story_gifts, "load_catalog", return_value={})):
-                server_main.main(directory)
+                run_isolated(directory)
             stream.assert_called_once_with(server_main.sys.stdout)
             get_logger.return_value.addHandler.assert_called_once_with(stream.return_value)
 
@@ -255,7 +258,7 @@ class MainServerTests(unittest.TestCase):
             with (mock.patch.object(account_server.ThreadingHTTPServer, "__init__", return_value=None),
                   mock.patch.object(account_server.AccountServer, "serve_forever", autospec=True, side_effect=exercise),
                   mock.patch.object(account_server.AccountServer, "server_close")):
-                server_main.main(runtime)
+                run_isolated(runtime)
 
     def _assert_invalid_character_lists(self, server, query):
         for invalid in ("not json", "[true]", "[2147483648]", "{}", "[1.5]", None):
@@ -664,7 +667,7 @@ class MainServerTests(unittest.TestCase):
                   mock.patch.object(account_server.AccountServer, "serve_forever", autospec=True,
                                     side_effect=exercise) as serve,
                   mock.patch.object(account_server.AccountServer, "server_close")):
-                server_main.main(runtime)
+                run_isolated(runtime)
             serve.assert_called_once()
 
     def test_default_mapping_requires_its_referenced_characters(self):
@@ -673,7 +676,7 @@ class MainServerTests(unittest.TestCase):
                   mock.patch.object(server_main.service, "load_character_catalog",
                                     return_value={1: {"param": {}}})):
                 with self.assertRaisesRegex(ValueError, "invalid tutorial selection mapping"):
-                    server_main.main(directory)
+                    run_isolated(directory)
             create.assert_not_called()
 
     @mock.patch("signed_dispatch.OPEN_PATHS", service.IMPLEMENTED_POST_PATHS)
@@ -777,7 +780,7 @@ class MainServerTests(unittest.TestCase):
             gifts = stack.enter_context(mock.patch.object(
                 server_main.story_gifts, "load_catalog", wraps=server_main.story_gifts.load_catalog))
             with self.assertLogs(level="INFO") as logs:
-                server_main.main(runtime)
+                run_isolated(runtime)
             self.assertEqual([record.getMessage() for record in logs.records], [
                 "管理后台: http://127.0.0.1:53184/admin/",
                 "服务器接入地址: http://127.0.0.1:53184",
@@ -788,7 +791,7 @@ class MainServerTests(unittest.TestCase):
             gifts.assert_called_once()
             for initialize in schema_calls:
                 initialize.assert_called_once_with(
-                    server_main.DatabasePaths(runtime / "users.sqlite", runtime / "definitions.sqlite"))
+                    DatabasePaths(runtime / "users.sqlite", runtime / "definitions.sqlite"))
             serve.assert_called_once()
 
     def test_failed_definition_load_does_not_log_addresses(self):
@@ -798,7 +801,7 @@ class MainServerTests(unittest.TestCase):
                                     side_effect=ValueError("invalid test catalog")),
                   self.assertNoLogs(level="INFO")):
                 with self.assertRaisesRegex(ValueError, "invalid test catalog"):
-                    server_main.main(directory)
+                    run_isolated(directory)
             create.assert_not_called()
 
     def test_listener_failure_does_not_log_addresses_and_preserves_reason(self):
@@ -807,15 +810,15 @@ class MainServerTests(unittest.TestCase):
                                     side_effect=OSError("port bind failed")),
                   self.assertNoLogs(level="INFO")):
                 with self.assertRaisesRegex(OSError, "port bind failed"):
-                    server_main.main(directory)
+                    run_isolated(directory)
 
     def test_launcher_creates_database_without_external_resource_or_key_files(self):
         with tempfile.TemporaryDirectory() as directory:
             runtime = Path(directory) / "runtime"
             with (mock.patch.object(account_server.AccountServer, "serve_forever"),
                   mock.patch.object(server_main.logging, "basicConfig")):
-                server_main.main(runtime)
-            db = server_main.DatabasePaths(runtime / "users.sqlite", runtime / "definitions.sqlite")
+                run_isolated(runtime)
+            db = DatabasePaths(runtime / "users.sqlite", runtime / "definitions.sqlite")
             self.assertTrue(db.users.is_file())
             self.assertTrue(db.definitions.is_file())
             import database
@@ -830,7 +833,7 @@ class MainServerTests(unittest.TestCase):
             key = runtime / "original-cipher.key"
             key.write_bytes(b"existing key material")
             with self.assertRaisesRegex(FileNotFoundError, "both original protocol key files"):
-                server_main.main(runtime)
+                run_isolated(runtime)
             self.assertEqual(key.read_bytes(), b"existing key material")
 
     def test_protocol_keys_are_loaded_from_runtime(self):
@@ -839,18 +842,18 @@ class MainServerTests(unittest.TestCase):
             (runtime / "original-cipher.key").write_bytes(b"cipher")
             (runtime / "original-signature.key").write_bytes(b"signature")
             with mock.patch.object(account_server, "AccountServer") as create:
-                server_main.main(runtime)
+                run_isolated(runtime)
             self.assertEqual(create.call_args.kwargs["original_config"], (b"cipher", b"signature", 63000))
             (runtime / "original-cipher.key").write_bytes(b"")
             with self.assertRaisesRegex(ValueError, "must not be empty"):
-                server_main.main(runtime)
+                run_isolated(runtime)
 
     def test_partial_resource_catalog_configuration_fails_clearly(self):
         with tempfile.TemporaryDirectory() as directory:
             runtime = Path(directory)
             (runtime / "resource").mkdir()
             with self.assertRaisesRegex(FileNotFoundError, "both asset lists"):
-                server_main.main(runtime)
+                run_isolated(runtime)
 
     def test_private_diagnostics_file_is_passed_explicitly(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -859,13 +862,13 @@ class MainServerTests(unittest.TestCase):
             private.mkdir()
             (private / "enable-diagnostics").touch()
             with self.assertRaisesRegex(FileNotFoundError, "诊断日志文件不存在"):
-                server_main.main(runtime)
+                run_isolated(runtime)
             diagnostic = private / "requests.jsonl"
             diagnostic.touch()
             user_file = private / "collection-test-user.txt"
             user_file.write_text("test-user", encoding="utf-8")
             with mock.patch.object(account_server, "AccountServer") as create:
-                server_main.main(runtime)
+                run_isolated(runtime)
             self.assertEqual(create.call_args.kwargs["diagnostic_path"], diagnostic)
             self.assertNotIn("collection_user_path", create.call_args.kwargs)
 
@@ -919,7 +922,7 @@ class StartupDatabaseProtectionTests(unittest.TestCase):
                 server = mock.Mock()
                 with (mock.patch.object(account_server, "AccountServer", return_value=server) as create,
                       self.assertLogs(level="INFO") as logs):
-                    server_main.main(runtime)
+                    run_isolated(runtime)
                 host = "0.0.0.0" if lan else "127.0.0.1"
                 self.assertEqual(create.call_args.args[0], (host, 53184))
                 self.assertEqual(server.listener_host, host)
@@ -937,7 +940,7 @@ class StartupDatabaseProtectionTests(unittest.TestCase):
             (runtime / "admin-lan-host.txt").write_text("0.0.0.0", encoding="utf-8")
             with mock.patch.object(account_server, "AccountServer") as create:
                 with self.assertRaisesRegex(ValueError, "private IPv4"):
-                    server_main.main(runtime)
+                    run_isolated(runtime)
             create.assert_not_called()
             self.assertFalse((runtime / "users.sqlite").exists())
             self.assertFalse((runtime / "definitions.sqlite").exists())
@@ -950,7 +953,7 @@ class StartupDatabaseProtectionTests(unittest.TestCase):
             original = b"legacy contents must never be opened as SQLite"
             legacy.write_bytes(original)
             with self.assertLogs(level="INFO") as logs:
-                server_main.main(runtime)
+                run_isolated(runtime)
             messages = "\n".join(logs.output)
             self.assertNotIn("旧 game.sqlite", messages)
             self.assertNotIn("新用户库为空", messages)
@@ -959,7 +962,7 @@ class StartupDatabaseProtectionTests(unittest.TestCase):
                 "服务器接入地址: http://127.0.0.1:53184",
             ])
             self.assertEqual(legacy.read_bytes(), original)
-            paths = server_main.DatabasePaths(runtime / "users.sqlite", runtime / "definitions.sqlite")
+            paths = DatabasePaths(runtime / "users.sqlite", runtime / "definitions.sqlite")
             self.assertFalse(database.player.save_exists(paths, "legacy-user"))
             database.player.create_save(paths, "new-user", 1)
             self.assertTrue(database.player.save_exists(paths, "new-user"))
@@ -972,21 +975,21 @@ class StartupDatabaseProtectionTests(unittest.TestCase):
                 runtime = root / "runtime"
                 runtime.mkdir()
                 definition_path = root / "custom.sqlite" if external else None
-                server_main.main(runtime, character_catalog_path=definition_path)
-                paths = server_main.DatabasePaths(
+                run_isolated(runtime, character_catalog_path=definition_path)
+                paths = DatabasePaths(
                     runtime / "users.sqlite", definition_path or runtime / "definitions.sqlite")
                 database.player.create_save(paths, "keep-player", 1)
-                story = server_main.definition_database.read_story_characters(paths)[0]
+                story = definition_database.read_story_characters(paths)[0]
                 story["name"] = "Edited in admin"
-                server_main.definition_database.save_story_character(paths, story)
+                definition_database.save_story_character(paths, story)
                 original = {path: path.read_bytes() for path in (paths.users, paths.definitions)}
                 legacy = runtime / "game.sqlite"
                 legacy.write_bytes(b"untouched old file")
                 with self.assertNoLogs(level="WARNING"):
-                    server_main.main(runtime, character_catalog_path=definition_path)
+                    run_isolated(runtime, character_catalog_path=definition_path)
                 self.assertEqual({path: path.read_bytes() for path in original}, original)
                 self.assertTrue(database.player.save_exists(paths, "keep-player"))
-                self.assertEqual(server_main.definition_database.read_story_characters(paths)[0], story)
+                self.assertEqual(definition_database.read_story_characters(paths)[0], story)
                 self.assertEqual(legacy.read_bytes(), b"untouched old file")
 
     def test_partial_pairs_never_create_missing_file_or_change_existing_files(self):
@@ -1003,7 +1006,7 @@ class StartupDatabaseProtectionTests(unittest.TestCase):
                 legacy = runtime / "game.sqlite"
                 legacy.write_bytes(b"old")
                 with self.assertRaisesRegex(ValueError, "database is missing"):
-                    server_main.main(runtime, character_catalog_path=definitions if external else None)
+                    run_isolated(runtime, character_catalog_path=definitions if external else None)
                 self.assertFalse(missing.exists())
                 self.assertEqual(existing.read_bytes(), b"existing file must not be changed")
                 self.assertEqual(legacy.read_bytes(), b"old")
@@ -1015,12 +1018,12 @@ class StartupDatabaseProtectionTests(unittest.TestCase):
                 runtime = root / "runtime"
                 runtime.mkdir()
                 definitions = root / "custom.sqlite"
-                server_main.main(runtime, character_catalog_path=definitions)
+                run_isolated(runtime, character_catalog_path=definitions)
                 users = runtime / "users.sqlite"
                 (users if invalid_user else definitions).write_bytes(b"unrecognized existing file")
                 original = {path: path.read_bytes() for path in (users, definitions)}
                 with self.assertRaises(sqlite3.DatabaseError):
-                    server_main.main(runtime, character_catalog_path=definitions)
+                    run_isolated(runtime, character_catalog_path=definitions)
                 self.assertEqual({path: path.read_bytes() for path in original}, original)
 
     def test_aliases_cannot_turn_legacy_template_or_other_database_into_live_file(self):
@@ -1033,7 +1036,7 @@ class StartupDatabaseProtectionTests(unittest.TestCase):
                 definitions = runtime / "definitions.sqlite"
                 legacy.write_bytes(b"old")
                 if target == "template":
-                    source = server_main.definition_database.DEFAULT_PATH
+                    source = definition_database.DEFAULT_PATH
                 else:
                     source = legacy if target == "legacy" else users
                 if target == "users":
@@ -1041,7 +1044,7 @@ class StartupDatabaseProtectionTests(unittest.TestCase):
                 original = source.read_bytes()
                 os.link(source, definitions)
                 with self.assertRaisesRegex(ValueError, "cannot be used|must be separate"):
-                    server_main.main(runtime)
+                    run_isolated(runtime)
                 self.assertEqual(source.read_bytes(), original)
                 self.assertEqual(definitions.read_bytes(), original)
                 self.assertEqual(legacy.read_bytes(), b"old")

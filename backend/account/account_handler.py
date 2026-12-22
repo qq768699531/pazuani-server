@@ -6,6 +6,7 @@ import json
 import logging
 import re
 import sqlite3
+from database.core import StorageError
 import sys
 import threading
 import traceback
@@ -306,7 +307,7 @@ class AccountHandler(BaseHTTPRequestHandler):
             self.respond(503, {"error": "character or tutorial definition unavailable"})
         except (ValueError, UnicodeError, OverflowError):
             self.respond(400, {"error": "invalid request"})
-        except sqlite3.Error:
+        except (sqlite3.Error, StorageError):
             self.respond(500, {"error": "service unavailable"})
 
     def do_GET(self):

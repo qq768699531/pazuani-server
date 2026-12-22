@@ -1,5 +1,6 @@
 """组合启动账号、新闻、资源和游戏接口。"""
 
+from contextlib import closing, contextmanager
 import logging
 import ipaddress
 import sys
@@ -13,14 +14,12 @@ import account_server
 from admin import atlas, routes as admin
 from admin import preview as admin_preview
 from admin.frontend_build import ensure_frontend
-from database import definitions as definition_database
-import database
-import database.core
+from database.mysql_store import Pool
 import service
 import story_gifts
 import tutorial_catalog
 from resource_catalog import ResourceHandler, load_runtime_catalog
-from database.paths import DatabasePaths, same_database
+from database.paths import MySQLDatabase
 from server_address import SERVER_HOST, SERVER_PORT, SERVER_URL, admin_urls, configured_lan_host
 
 
@@ -36,7 +35,21 @@ class ServerHandler(admin.AdminHandler, ResourceHandler):
         return super().loopback_access(allow_adb_reverse)
 
 
-def main(runtime=None, port=SERVER_PORT, character_catalog_path=None, recovery_rules=None):
+@contextmanager
+def _mysql_database(runtime):
+    if not (runtime / "private" / "mysql.enabled").is_file():
+        raise FileNotFoundError("MySQL required: missing runtime/private/mysql.enabled")
+    with closing(Pool.from_runtime(runtime)) as pool:
+        pool.ensure_runtime_tables()
+        pool.verify()
+        yield MySQLDatabase(pool, runtime)
+
+
+def main(runtime=None, port=SERVER_PORT, recovery_rules=None):
+    return _run(runtime, port, recovery_rules, _mysql_database)
+
+
+def _run(runtime, port, recovery_rules, open_database):
     runtime = Path(runtime if runtime is not None else SERVER_DIR.parent / "runtime").resolve()
     runtime.mkdir(parents=True, exist_ok=True)
     ensure_frontend()
@@ -48,36 +61,17 @@ def main(runtime=None, port=SERVER_PORT, character_catalog_path=None, recovery_r
     if cipher_key.exists() != signature_key.exists():
         raise FileNotFoundError("both original protocol key files must be present together")
     original_config = service.load_config(cipher_key, signature_key, 63000) if cipher_key.exists() else None
-    definitions = Path(character_catalog_path) if character_catalog_path is not None else runtime / "definitions.sqlite"
-    users = runtime / "users.sqlite"
-    mysql = None
-    if (runtime / "private" / "mysql.enabled").exists():
-        from database.mysql_store import Pool
-        mysql = Pool.from_runtime(runtime)
-        mysql.ensure_runtime_tables()
-        mysql.verify()
-    db = DatabasePaths(users, definitions, mysql)
-    if any(same_database(path, definition_database.DEFAULT_PATH)
-           for path in (db.users, db.definitions)):
-        raise ValueError("the bootstrap database cannot be used as the live database")
-    legacy = runtime / "game.sqlite"
-    if any(same_database(path, legacy) for path in (db.users, db.definitions)):
-        raise ValueError("legacy game.sqlite cannot be used as a live two-database file")
-    if not mysql and users.exists() and not db.definitions.exists():
-        raise ValueError("user database exists but definition database is missing; "
-                         "verify the deployment pair before restarting; no database was created")
-    if not mysql and db.definitions.exists() and not users.exists():
-        raise ValueError("definition database exists but user database is missing; "
-                         "verify the deployment pair before restarting; no database was created")
+    with open_database(runtime) as db:
+        _serve(runtime, port, recovery_rules, db, lan_host, server_host, resource_root, catalog, original_config)
+
+
+def _serve(runtime, port, recovery_rules, db, lan_host, server_host, resource_root, catalog, original_config):
     logging.basicConfig(
         filename=runtime / f"resource-candidate-{port}.log",
         encoding="utf-8", level=logging.INFO, format="%(levelname)s: %(message)s",
     )
     logging.getLogger().addHandler(logging.StreamHandler(sys.stdout))
-    if mysql is None:
-        definition_database.initialize(db.definitions)
-        database.core.initialize_user_database(db.users)
-    characters = service.load_character_catalog(db if mysql else db.definitions)
+    characters = service.load_character_catalog(db)
     tutorials = tutorial_catalog.load(db, characters)
     story_characters = service.load_story_character(db)
     private = runtime / "private"
@@ -127,8 +121,6 @@ def main(runtime=None, port=SERVER_PORT, character_catalog_path=None, recovery_r
         try:
             if server is not None:
                 server.server_close()
-            if mysql:
-                mysql.close()
         finally:
             admin_preview.shutdown()
 

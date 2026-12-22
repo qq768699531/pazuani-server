@@ -360,50 +360,54 @@ def _project_character(character, char_id, serial_no, catalog, selected, table_i
 
 def equip_data(db, user_id, catalog=None):
     with database.character.character_inventory_transaction(db, snapshot=True) as transaction:
-        if not transaction.save_exists(user_id):
-            return None
-        selected = transaction.selected_formation(user_id)
-        if selected is None:
-            raise FormationUnavailable("formation_not_initialized", "formation not initialized")
-        rows = transaction.formation_data(user_id)
-        tables = []
-        for table_id, position, char_id, serial_no, data in rows:
-            if not tables or tables[-1]["tbl_id"] != table_id:
-                tables.append({"tbl_id": table_id, "charaList": []})
-            if position is None:
-                continue
-            slots = tables[-1]["charaList"]
-            if type(position) is not int or not len(slots) <= position < FORMATION_SLOTS:
-                raise FormationUnavailable("formation_slot_invalid", "invalid formation slot position")
-            slots.extend(_empty_slot() for _ in range(position - len(slots)))
-            response_path = f"equipData.tbl_list[{len(tables) - 1}].charaList[{position}]"
-            if char_id is not None and data is None:
-                raise FormationUnavailable(
-                    "formation_inventory_reference_missing", "formation character missing from inventory",
-                    diagnostics=_formation_diagnostics(
-                        selected[0], table_id, position, char_id, serial_no, "character_instance",
-                        response_path,
-                        None, [{"field": "$", "expected": "inventory row", "actual": "missing"}]))
-            character = _empty_slot() if data is None else _project_character(
-                data, char_id, serial_no, catalog, selected[0], table_id, position, response_path)
-            if data is not None and "em_grace_max" in character["param"]:
-                character = project_grace_capability(character, transaction.grace_capability(char_id))
-            issues = _clone_issues(character)
-            if issues:
-                raise FormationUnavailable(
-                    "formation_character_not_cloneable", "formation character is not cloneable",
-                    diagnostics=_formation_diagnostics(
-                        selected[0], table_id, position, char_id, serial_no,
-                        "character_inventory._empty_slot" if data is None else "character_instance",
-                        response_path,
-                        character, issues))
-            slots.append(character)
-        if not any(table["tbl_id"] == selected[0] for table in tables):
-            raise FormationUnavailable("selected_formation_missing", "selected formation missing")
-        for table in tables:
-            table["charaList"].extend(
-                _empty_slot() for _ in range(FORMATION_SLOTS - len(table["charaList"])))
-        return {"equipData": {"equip_tbl_id": selected[0], "tbl_list": tables}}
+        return equip_data_in_transaction(transaction, user_id, catalog)
+
+
+def equip_data_in_transaction(transaction, user_id, catalog):
+    if not transaction.save_exists(user_id):
+        return None
+    selected = transaction.selected_formation(user_id)
+    if selected is None:
+        raise FormationUnavailable("formation_not_initialized", "formation not initialized")
+    rows = transaction.formation_data(user_id)
+    tables = []
+    for table_id, position, char_id, serial_no, data in rows:
+        if not tables or tables[-1]["tbl_id"] != table_id:
+            tables.append({"tbl_id": table_id, "charaList": []})
+        if position is None:
+            continue
+        slots = tables[-1]["charaList"]
+        if type(position) is not int or not len(slots) <= position < FORMATION_SLOTS:
+            raise FormationUnavailable("formation_slot_invalid", "invalid formation slot position")
+        slots.extend(_empty_slot() for _ in range(position - len(slots)))
+        response_path = f"equipData.tbl_list[{len(tables) - 1}].charaList[{position}]"
+        if char_id is not None and data is None:
+            raise FormationUnavailable(
+                "formation_inventory_reference_missing", "formation character missing from inventory",
+                diagnostics=_formation_diagnostics(
+                    selected[0], table_id, position, char_id, serial_no, "character_instance",
+                    response_path,
+                    None, [{"field": "$", "expected": "inventory row", "actual": "missing"}]))
+        character = _empty_slot() if data is None else _project_character(
+            data, char_id, serial_no, catalog, selected[0], table_id, position, response_path)
+        if data is not None and "em_grace_max" in character["param"]:
+            character = project_grace_capability(character, transaction.grace_capability(char_id))
+        issues = _clone_issues(character)
+        if issues:
+            raise FormationUnavailable(
+                "formation_character_not_cloneable", "formation character is not cloneable",
+                diagnostics=_formation_diagnostics(
+                    selected[0], table_id, position, char_id, serial_no,
+                    "character_inventory._empty_slot" if data is None else "character_instance",
+                    response_path,
+                    character, issues))
+        slots.append(character)
+    if not any(table["tbl_id"] == selected[0] for table in tables):
+        raise FormationUnavailable("selected_formation_missing", "selected formation missing")
+    for table in tables:
+        table["charaList"].extend(
+            _empty_slot() for _ in range(FORMATION_SLOTS - len(table["charaList"])))
+    return {"equipData": {"equip_tbl_id": selected[0], "tbl_list": tables}}
 
 
 def home_party(db, user_id, catalog=None):

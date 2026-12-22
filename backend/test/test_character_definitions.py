@@ -5,6 +5,7 @@ import json
 import os
 import tempfile
 import unittest
+from .isolated_server import run as run_isolated
 from concurrent.futures import ThreadPoolExecutor
 from email.message import Message
 from pathlib import Path
@@ -295,8 +296,9 @@ class ProvisionalCharacterCatalogTests(unittest.TestCase):
                       mock.patch.object(service, "load_character_catalog",
                                         side_effect=(original_loader if configured is None
                                                      else lambda path: explicit)) as load):
-                    server_main.main(directory, character_catalog_path=configured)
-                load.assert_called_once_with(expected_path)
+                    run_isolated(directory, character_catalog_path=configured)
+                load.assert_called_once_with(create.call_args.args[1])
+                self.assertEqual(create.call_args.args[1].definitions, expected_path)
                 loaded = create.call_args.kwargs["character_catalog"]
                 if use_explicit:
                     self.assertEqual(set(loaded), {41, 73, 89})

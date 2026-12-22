@@ -411,6 +411,12 @@ watcher.main()
                 server_dir,
                 ignore=shutil.ignore_patterns("test_*.py", "__pycache__", ".gitignore", ".gdignore"),
             )
+            # Only the disposable deployment launches the isolated HTTP fixture.
+            launcher = server_dir / "main.py"
+            source = launcher.read_text(encoding="utf-8")
+            launcher.write_text(source.replace('if __name__ == "__main__":\n    main()',
+                                               'if __name__ == "__main__":\n    from test.isolated_server import run\n    run()'),
+                                encoding="utf-8")
             runtime = root / "runtime"
             private = runtime / "private"
             assets = runtime / "resource"

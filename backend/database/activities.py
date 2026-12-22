@@ -48,7 +48,13 @@ class Activities(Friends, CommanderTransaction):
         return self._connection.execute(_sql("activity_rank"), (metric, score)).fetchone()[0] if score else 0
 
     def consume(self, user, item, count):
-        row = self._connection.execute(_sql("consume_recovery_item"), (count, user, item)).fetchone()
+        conn = self._connection
+        result = conn.execute(_sql("consume_recovery_item"), (count, user, item))
+        if getattr(conn, "mysql", False):
+            if not result.rowcount:
+                raise LookupError("missing item")
+            result = conn.execute(conn.statements["consumed_item_type"], (user, item))
+        row = result.fetchone()
         if not row:
             raise LookupError("missing item")
         return row[0]
@@ -81,8 +87,13 @@ class Activities(Friends, CommanderTransaction):
         return self._connection.execute(_sql("activity_lookup"), (user, receipt, mode)).fetchone()
 
     def grant_item(self, user, kind, name, count, icon):
-        if not self._connection.execute(_sql("activity_grant"),
-                                        (user, kind, count, kind, name, name, icon)).rowcount:
+        conn = self._connection
+        if getattr(conn, "mysql", False):
+            held = conn.execute(conn.statements["grant_balance"], (user, kind)).fetchone()
+            if held and (held[1] != kind or held[0] + count > 2147483647):
+                raise LookupError("incompatible item or quantity")
+        args = (user, kind, count, kind, name, name, icon)
+        if not conn.execute(_sql("activity_grant"), args).rowcount:
             raise LookupError("incompatible item or quantity")
 
     def party_members(self, user):

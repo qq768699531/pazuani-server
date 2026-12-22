@@ -682,3 +682,16 @@ INSERT IGNORE INTO gift_revision(id,revision) VALUES(1,0)
 
 -- name: seed_item_definition
 INSERT INTO item_master (item_id,use_item_id,name,txt,ctgry_id,icon_id) VALUES (?,?,?,?,?,?) ON DUPLICATE KEY UPDATE item_id=item_id
+
+-- name: lock_login_device
+INSERT INTO mobage_devices (device_id,user_id) VALUES (?, '')
+ON DUPLICATE KEY UPDATE device_id=device_id
+
+-- name: bound_login_device
+SELECT user_id,session_id FROM mobage_devices WHERE device_id=? AND user_id<>'' FOR UPDATE
+
+-- name: consumed_item_type
+SELECT use_item_id FROM player_items WHERE user_id=? AND item_id=?
+
+-- name: grant_balance
+SELECT num,use_item_id FROM player_items WHERE user_id=? AND item_id=? FOR UPDATE

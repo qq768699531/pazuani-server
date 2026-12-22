@@ -107,6 +107,20 @@ class GiftTests(SignedRequestCase):
         self.assertEqual([r["lv"] for r in units if r["char_id"] == 73], [2, 2])
         self.assertFalse(self.claim()["allGiftList"])
 
+    def test_material_conflict_rejected_before_publication_even_after_removal(self):
+        self.save(campaign(reward("material", 1, 9)))
+        self.claim()
+        before = gifts.admin(self.server, dict(rows=[], materials=[],
+                                                expected=gifts.admin(self.server)["revision"]))
+        self.assertEqual(before["materials"], [])
+        self.material["description"] = "新版说明"
+        with self.assertRaisesRegex(ValueError, "9 .*description"):
+            self.save(campaign(reward("material", 1, 9)))
+        self.assertEqual(gifts.admin(self.server), before)
+        self.material["description"] = "素材"
+        self.save(campaign(reward("material", 1, 9)))
+        self.assertEqual(self.claim()["allGiftList"][0]["evolveitem_numNow"], 2)
+
     def test_army_expansion(self):
         self.save(campaign(reward("character", 2, 73, 1)))
         with mock.patch("shop_limits.INITIAL_STORAGE", 2):
@@ -128,6 +142,9 @@ class GiftTests(SignedRequestCase):
         self.assertEqual((entry["friendpoints"], entry["friendpointsNow"]), (4, 99999))
         self.assertFalse(self.claim()["allGiftList"])
         self.assertEqual(self.post("request_mail_num")["notOpenNum"], 2)
+        with mail.mail_transaction(self.db) as tx:
+            self.assertCountEqual([row[1:] for row in tx.unclaimed_rewards("1", None)],
+                                  [(wallet.MAX_INT, 0), (0, wallet.MAX_INT)])
 
     def test_item_definitions_do_not_grant_or_replace_edits(self):
         for key, name, icon in [(0, "士気回復薬", 45), (3, "召集令状", 48), (4, "大召集令状", 49),

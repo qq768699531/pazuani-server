@@ -2,6 +2,7 @@ import collections
 import sqlite3
 import tempfile
 import unittest
+from .isolated_server import run as run_isolated
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import closing
 from pathlib import Path
@@ -202,7 +203,7 @@ class DefinitionDatabaseTests(unittest.TestCase):
             with (mock.patch.object(server_main.account_server, "AccountServer") as server,
                   mock.patch.object(server_main.logging, "basicConfig"),
                   mock.patch.object(server_main.logging.getLogger(), "addHandler")):
-                server_main.main(directory)
+                run_isolated(directory)
             paths = server.call_args.args[1]
             self.assertEqual(paths.users, Path(directory) / "users.sqlite")
             self.assertEqual(paths.definitions, Path(directory) / "definitions.sqlite")
@@ -240,7 +241,7 @@ class DefinitionDatabaseTests(unittest.TestCase):
             with (mock.patch.object(server_main.account_server, "AccountServer") as server,
                   mock.patch.object(server_main.logging, "basicConfig"),
                   mock.patch.object(server_main.logging.getLogger(), "addHandler")):
-                server_main.main(directory)
+                run_isolated(directory)
             self.assertEqual(path.read_bytes(), original)
             paths = server.call_args.args[1]
             self.assertTrue(paths.users.is_file())
@@ -255,8 +256,8 @@ class DefinitionDatabaseTests(unittest.TestCase):
             with self.subTest(existing=existing), tempfile.TemporaryDirectory() as directory:
                 path = Path(directory) / existing
                 path.write_bytes(b"existing data")
-                with self.assertRaisesRegex(ValueError, "database .* missing"):
-                    server_main.main(directory)
+                with self.assertRaisesRegex(ValueError, "database is missing"):
+                    run_isolated(directory)
                 self.assertEqual(path.read_bytes(), b"existing data")
                 self.assertFalse((Path(directory) / missing).exists())
 

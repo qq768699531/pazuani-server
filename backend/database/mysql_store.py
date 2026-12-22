@@ -4,7 +4,6 @@ from functools import lru_cache
 import json
 from queue import Empty, Full, LifoQueue
 import re
-import sqlite3
 import threading
 
 import pymysql
@@ -17,11 +16,8 @@ SCHEMA = [part.strip() for sql in MYSQL.values() if sql.startswith("CREATE TABLE
           for part in sql.split(";") if part.strip()]
 PLAYER_TABLES = {sql.split()[5] for sql in SCHEMA}
 TABLES = PLAYER_TABLES | mysql_definitions.TABLES
-NAMES = {sql: key for key, sql in core._STATEMENTS.items()}
-NAMES[definitions._SQL["upsert_story_character"]] = "upsert_story_character"
-for name, statement in core._load_statements("admin_statements.sql").items():
-    if name in MYSQL:
-        NAMES[statement] = name
+_WRITES = {"begin_write", "begin_write_transaction"}
+_READS = {"begin_read", "inventory_transaction_01", "begin_pool_snapshot"}
 PRIMARY = "pazuani"
 BACKUP = "pazuani-backup"
 
@@ -72,7 +68,7 @@ class Pool:
     @contextmanager
     def lease(self):
         if not self._slots.acquire(timeout=10):
-            raise sqlite3.OperationalError("MySQL pool busy")
+            raise core.StorageError("MySQL pool busy")
         db = None
         try:
             try:
@@ -92,7 +88,7 @@ class Pool:
             except Full:
                 pass
         except pymysql.Error as exc:
-            category = sqlite3.IntegrityError if isinstance(exc, pymysql.IntegrityError) else sqlite3.OperationalError
+            category = core.StorageConflict if isinstance(exc, pymysql.IntegrityError) else core.StorageError
             raise category(f"MySQL error {exc.args[0]}") from None
         finally:
             self._slots.release()
@@ -197,44 +193,31 @@ class Session:
 
     def executescript(self, sql):
         # DDL was provisioned before the service started. MySQL DDL commits implicitly.
-        if not MYSQL.get(NAMES.get(sql), "").startswith("CREATE TABLE"):
+        if not MYSQL.get(getattr(sql, "name", None), "").startswith("CREATE TABLE"):
             raise ValueError("unknown schema initialization")
 
     def executemany(self, sql, args):
         return self.execute(sql, args, many=True)
 
     def execute(self, sql, args=(), *, many=False):
-        key = NAMES.get(sql)
-        if sql in ("BEGIN", "BEGIN IMMEDIATE"):
-            self.write = sql == "BEGIN IMMEDIATE"
+        key = getattr(sql, "name", None)
+        if key in _WRITES or key in _READS:
+            self.write = key in _WRITES
             return
         if key in ("register_save_account", "register_named_account", "register_mobage_accounts"):
             return
         if sql.startswith("CREATE TABLE"):
             return self.executescript(sql)
         query = MYSQL.get(key, sql)
-        if self.write and query.startswith("SELECT") and key != "delete_save_01":
+        if (self.write and query.lstrip().upper().startswith("SELECT")
+                and key not in {"delete_save_01", "gift_inventory_materials"}
+                and not query.rstrip().upper().endswith("FOR UPDATE")):
             query += " FOR UPDATE"
 
-        if key == "mobage_device" and self.write:
-            # Lock this device before allocating a number, including its first login.
-            self._query("INSERT INTO mobage_devices (device_id,user_id) VALUES (?, '') "
-                        "ON DUPLICATE KEY UPDATE device_id=device_id", args)
-            query = "SELECT user_id,session_id FROM mobage_devices WHERE device_id=? AND user_id<>'' FOR UPDATE"
         if key in ("create_save_01", "account_display_name_initialize"):
             user = args[0]
             if re.fullmatch(r"[1-9][0-9]{0,9}", user) and int(user) <= 2147483647:
                 self._query("INSERT IGNORE INTO mobage_accounts(user_id) VALUES (?)", (user,))
-        if key == "consume_recovery_item":
-            result = self._query(query, args)
-            if result.rowcount:
-                return self._query("SELECT use_item_id FROM player_items WHERE user_id=? AND item_id=?", args[1:])
-            return self._query("SELECT 1 WHERE FALSE")
-        if key == "activity_grant":
-            row = self._query("SELECT num,use_item_id FROM player_items WHERE user_id=? AND item_id=? FOR UPDATE",
-                              args[:2]).fetchone()
-            if row and (row[1] != args[3] or row[0] + args[2] > 2147483647):
-                raise LookupError("incompatible item or quantity")
         try:
             return self._query(query, args, many=many)
         except pymysql.Error as exc:

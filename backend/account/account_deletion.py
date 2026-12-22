@@ -3,6 +3,7 @@
 import hmac
 import logging
 import sqlite3
+from database.core import StorageError
 import time
 
 from database import player
@@ -110,8 +111,8 @@ def sweep(path, stop):
                     return
                 try:
                     expire(path, user)
-                except sqlite3.Error:
+                except (sqlite3.Error, StorageError):
                     logging.exception("Account deletion rolled back")
-        except sqlite3.Error:
+        except (sqlite3.Error, StorageError):
             logging.exception("Account deletion scan failed")
         stop.wait(60)

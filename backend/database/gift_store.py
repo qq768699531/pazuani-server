@@ -55,9 +55,25 @@ def revision(conn):
     return str(conn.execute(_sql("gift_revision")).fetchone()[0])
 
 
+def material_conflicts(held, configured):
+    return [field for field, old, new in zip(MATERIAL[1:], held, configured, strict=True) if old != new]
+
+
+def _check_materials(conn, definitions):
+    if not definitions:
+        return
+    proposed = {row["id"]: tuple(row[k] for k in MATERIAL[1:]) for row in definitions}
+    for key, *held in conn.execute(_sql("gift_inventory_materials")):
+        if key in proposed:
+            conflicts = material_conflicts(held, proposed[key])
+            if conflicts:
+                raise ValueError(f"进化素材 {key} 与玩家库存冲突，字段 {', '.join(conflicts)}")
+
+
 def replace(conn, rows, definitions, expected):
     if revision(conn) != expected:
         raise Conflict
+    _check_materials(conn, definitions)
     existing = {row["id"]: row["kind"] for row in campaigns(conn)}
     for row in rows:
         if row["id"] == "":
