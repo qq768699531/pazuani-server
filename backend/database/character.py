@@ -11,7 +11,6 @@ def initialize_character_inventory(path):
         connection.executescript(_sql("initialize_character_inventory_01"))
         connection.execute(_sql("initialize_draw_serials"))
         connection.execute(_sql("initialize_character_encounters"))
-        connection.execute(_sql("backfill_character_history"))
         connection.execute(_sql("initialize_character_settings"))
         connection.executescript(_sql("initialize_restaurant_01"))
         connection.commit()

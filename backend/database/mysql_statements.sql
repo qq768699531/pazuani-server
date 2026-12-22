@@ -111,11 +111,6 @@ CREATE TABLE IF NOT EXISTS draw_serials (
 INSERT INTO draw_serials VALUES (?, ?, ?)
 ON DUPLICATE KEY UPDATE last_serial = GREATEST(last_serial, VALUES(last_serial))
 
--- name: backfill_character_history
-INSERT INTO draw_serials(user_id, char_id, last_serial)
-SELECT user_id, char_id, MAX(serial_no) FROM character_instances GROUP BY user_id, char_id
-ON DUPLICATE KEY UPDATE last_serial = GREATEST(draw_serials.last_serial, VALUES(last_serial))
-
 -- name: initialize_character_encounters
 CREATE TABLE IF NOT EXISTS character_encounters (
     user_id VARCHAR(256) NOT NULL,

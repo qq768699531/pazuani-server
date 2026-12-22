@@ -71,6 +71,7 @@ def _add_character(connection, user_id, character_id, serial_no, data):
         (user_id, character_id, serial_no, value["lv"], value["exp"]),
     )
     _write_character_nodes(connection, user_id, character_id, serial_no, rows)
+    # INetReqDukan discovery survives consumption. Record every acquisition before commit.
     connection.execute(_sql("remember_draw_serial"), (user_id, character_id, serial_no))
 
 def _grace_capability(connection, character_id):

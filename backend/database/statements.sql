@@ -156,12 +156,6 @@ ON CONFLICT(user_id, char_id) DO UPDATE SET last_serial = MAX(last_serial, exclu
 -- name: delete_save_draw_serials
 DELETE FROM draw_serials WHERE user_id = ?
 
--- name: backfill_character_history
-INSERT INTO draw_serials(user_id, char_id, last_serial)
-SELECT user_id, char_id, MAX(serial_no) FROM character_instances GROUP BY user_id, char_id
-ON CONFLICT(user_id, char_id) DO UPDATE SET last_serial = excluded.last_serial
-WHERE excluded.last_serial > draw_serials.last_serial
-
 -- name: collection_owned
 SELECT DISTINCT char_id FROM character_instances WHERE user_id = ?
 

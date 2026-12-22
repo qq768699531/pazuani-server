@@ -204,6 +204,24 @@ class CharacterInventoryTests(unittest.TestCase):
         with self.assertRaises(LookupError):
             character_collection.detail_stock({"stock_array": [{"char_id": 8}]}, catalog, (), 8)
 
+    def test_serial_and_discovery_survive_consumption_without_startup_backfill(self):
+        inventory.grant(self.db, "a", self.character(7, 8))
+        inventory.grant(self.db, "a", self.character(7, 2))
+        with database.character.character_inventory_transaction(self.db, write=True, auto_commit=True) as tx:
+            tx.synthesis_delete_character("a", 7, 8)
+            tx.synthesis_delete_character("a", 7, 2)
+        self.assertEqual(database.character.collection_state(self.db, "a"), (set(), {7}))
+        statements = []
+        with closing(sqlite3.connect(self.db)) as conn:
+            conn.set_trace_callback(statements.append)
+            with mock.patch.object(database.character, "connect") as connect:
+                connect.return_value.__enter__.return_value = conn
+                inventory.initialize(self.db)
+            self.assertFalse(any("MAX(SERIAL_NO)" in sql.upper() for sql in statements))
+            self.assertEqual(conn.execute("SELECT last_serial FROM draw_serials WHERE user_id='a' "
+                                          "AND char_id=7").fetchone(), (8,))
+        self.assertEqual(database.character.collection_state(self.db, "a"), (set(), {7}))
+
     def test_collection_history_does_not_change_stock(self):
         stock = {"stock_array": [{"char_id": 7, "param": {"em_id": 7, "model_id": 2}}]}
         catalog = {7: {"param": stock["stock_array"][0]["param"], "collection_no": 7},
