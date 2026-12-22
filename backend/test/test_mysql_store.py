@@ -38,6 +38,26 @@ class MySQLTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             reader.execute("DELETE FROM player_saves")
 
+    def test_starter_insert_loser_reads_current_state_without_initializing(self):
+        from unittest.mock import MagicMock
+        from database import core, definitions
+        from database.character import CharacterInventoryTransaction
+        from database.mysql_store import Session
+        db = Session(MagicMock())
+        db.execute(core._sql("begin_write_transaction"))
+        tx = CharacterInventoryTransaction(db)
+        cursor = db.db.cursor.return_value
+        cursor.rowcount = 0
+        cursor.fetchone.side_effect = [None, (41, 0, 1)]
+        self.assertIsNone(tx.starter_state("user"))
+        self.assertFalse(tx.begin_starter_save("user", 0, 41))
+        self.assertEqual(tx.starter_state("user", current=True), (41, 0, 1))
+        tx.initial_definitions().execute(definitions._SQL["select_home_menu_rules"])
+        first, insert, reread, config = [call.args[0] for call in cursor.execute.call_args_list]
+        self.assertTrue(insert.startswith("INSERT IGNORE INTO player_saves"))
+        self.assertEqual(first + " FOR UPDATE", reread)
+        self.assertTrue(config.endswith(" FOR SHARE"))
+
     def test_reward_config_shared_but_admin_and_player_updates_exclusive(self):
         from unittest.mock import MagicMock
         from database import core, gift_store, login_rewards

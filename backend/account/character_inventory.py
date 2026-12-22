@@ -112,23 +112,27 @@ def initialize_helpers(db, catalog):
 
 def _create_save(db, user_id, selection, character_id, catalog, helper_name=None):
     with database.character.character_inventory_transaction(db, write=True) as transaction:
-        if helper_name and (transaction.save_exists(user_id) or transaction.account_display_name(user_id)):
+        state = transaction.starter_state(user_id)
+        if helper_name and (state is not None or transaction.account_display_name(user_id)):
             return False
-        definitions = transaction.definition_connection()
+        if state is None and not transaction.begin_starter_save(user_id, selection, character_id):
+            if helper_name:
+                return False
+            state = transaction.starter_state(user_id, current=True)
+            if state is None:
+                raise InventoryConflict("starter save was not created")
+        if state is not None:
+            if state != (character_id, selection, 1):
+                raise InventoryConflict("starter selection conflicts with existing save")
+            return True
+        definitions = transaction.initial_definitions()
         character = character_definitions.stock_character(catalog, character_id, db=definitions)
         commander_rules = numeric_rules.load_commander_progression(definitions)
         initial_wallet = numeric_rules.load_economy_rewards(definitions)
         resource_rules = numeric_rules.load_recovery_rules(definitions)
         home_rules = numeric_rules.load_home_menu(definitions)
         data = _encode_character(character)
-        if transaction.save_exists(user_id):
-            if (transaction.starter_selection(user_id) != selection
-                    or transaction.starter_character(user_id)[0] != character["char_id"]
-                    or not transaction.starter_inventory_initialized(user_id)):
-                raise InventoryConflict("starter selection conflicts with existing save")
-            return True
-        transaction.create_starter_save(
-            user_id, selection, character["char_id"], commander_rules["initial_total_experience"])
+        transaction.initialize_commander_experience(user_id, commander_rules["initial_total_experience"])
         transaction.create_wallet(user_id, initial_wallet["initial_money"], initial_wallet["initial_anitama"])
         rules = commander_state.recovery_rules(commander_rules["initial_level"], resource_rules)
         recovery.initialize_in_transaction(transaction, user_id, rules,

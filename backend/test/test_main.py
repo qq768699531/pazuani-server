@@ -313,7 +313,8 @@ class MainServerTests(unittest.TestCase):
                 missing.respond.assert_called_once_with(409, {"error": "save unavailable"})
                 database.player.create_save(server.db, "no-selection", 1)
                 with database.character.character_inventory_transaction(server.db, write=True) as transaction:
-                    transaction.create_starter_save("no-instance", 0, 1, 0)
+                    transaction.begin_starter_save("no-instance", 0, 1)
+                    transaction.initialize_commander_experience("no-instance", 0)
                     transaction.commit()
                 for broken_user in ("no-selection", "no-instance"):
                     for path, payload in (
@@ -802,7 +803,7 @@ class MainServerTests(unittest.TestCase):
             database.player.initialize_saves(db)
             try:
                 with database.character.character_inventory_transaction(db, write=True) as transaction:
-                    transaction.create_starter_save("private-user", 3, 1, 0)
+                    transaction.begin_starter_save("private-user", 3, 1)
             except sqlite3.IntegrityError as error:
                 database_error = error
             else:

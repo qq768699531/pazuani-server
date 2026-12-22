@@ -904,6 +904,12 @@ INSERT INTO tutorial_mission_battles VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 -- name: record_story_played_01
 INSERT INTO story_played (user_id, adv_part_id, event_type) VALUES (?, ?, ?) ON CONFLICT (user_id, adv_part_id, event_type) DO NOTHING
 
+-- name: starter_state
+SELECT s.character_id, t.selection, i.user_id IS NOT NULL
+FROM player_saves s LEFT JOIN starter_selections t ON t.user_id=s.user_id
+LEFT JOIN character_inventory_initializations i ON i.user_id=s.user_id
+WHERE s.user_id=?
+
 -- name: create_save_01
 INSERT INTO player_saves (user_id, character_id) VALUES (?, ?) ON CONFLICT(user_id) DO NOTHING
 

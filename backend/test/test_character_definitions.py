@@ -705,6 +705,19 @@ class TutorialAcquisitionTests(unittest.TestCase):
         self.create("user", 1)
         self.assertEqual(database.player.tutorial_character(self.db, "user"), 73)
 
+    def test_existing_save_does_not_depend_on_new_player_rules(self):
+        self.create("user", 0)
+        with mock.patch.object(database.character.CharacterInventoryTransaction, "initial_definitions",
+                               side_effect=AssertionError("retry must not read rules")):
+            self.assertEqual(self.create("user", 0), {})
+            with self.assertRaises(character_inventory.InventoryConflict):
+                self.create("user", 1)
+        with mock.patch.object(numeric_rules, "load_home_menu", side_effect=ValueError("missing rules")):
+            with self.assertRaisesRegex(ValueError, "missing rules"):
+                self.create("fresh", 0)
+        self.assertFalse(database.player.save_exists(self.db, "fresh"))
+        self.assertEqual(character_inventory.count(self.db, "user"), {"num": 1})
+
     def test_failed_acquisition_rolls_back_save_selection_stock_and_formation(self):
         with mock.patch.object(database.character.CharacterInventoryTransaction, "initialize_starter_formation",
                                side_effect=RuntimeError("test interruption")):

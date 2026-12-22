@@ -2,7 +2,7 @@ from copy import deepcopy
 import sqlite3
 from itertools import groupby
 from contextlib import contextmanager
-from .core import _require_save, _sql, _write_transaction, connect
+from .core import _require_save, _sql, _write_transaction, connect, shared_reader, snapshot_reader
 from .recovery import RecoveryTransaction
 from .inventory import InventoryTransaction, _add_character, _starter_character, _read_character, _update_character, _decode_character
 
@@ -79,8 +79,18 @@ class CharacterInventoryTransaction(InventoryTransaction, RecoveryTransaction):
         row = self._connection.execute(_sql("starter_selection"), (user_id,)).fetchone()
         return None if row is None else row[0]
 
-    def create_starter_save(self, user_id, selection, character_id, initial_experience):
-        self._connection.execute(_sql("create_save_01"), (user_id, character_id))
+    def initial_definitions(self):
+        return shared_reader(self._connection)
+
+    def starter_state(self, user_id, *, current=False):
+        reader = self._connection if current else snapshot_reader(self._connection)
+        return reader.execute(_sql("starter_state"), (user_id,)).fetchone()
+
+    def begin_starter_save(self, user_id, selection, character_id):
+        # A concurrent insert may have completed since our snapshot. Only the
+        # transaction which inserted the save may initialize its dependent rows.
+        if self._connection.execute(_sql("create_save_01"), (user_id, character_id)).rowcount != 1:
+            return False
         if selection is None:
             # Built-in helpers never played a tutorial or chose a starter.
             self._connection.execute(_sql("add_builtin_helper"), (user_id,))
@@ -88,7 +98,7 @@ class CharacterInventoryTransaction(InventoryTransaction, RecoveryTransaction):
         else:
             self._connection.execute(_sql("create_save_02"), (user_id,))
             self._connection.execute(_sql("create_starter_selection"), (user_id, selection))
-        self.initialize_commander_experience(user_id, initial_experience)
+        return True
 
     def starter_inventory_initialized(self, user_id):
         return self._connection.execute(
