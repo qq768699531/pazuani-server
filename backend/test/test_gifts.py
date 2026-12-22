@@ -87,6 +87,35 @@ class GiftTests(SignedRequestCase):
         self.clock.return_value = 15*86400
         self.assertFalse(self.claim()["comebackGiftList"])
 
+    def test_reopen_only_renews_expired_return_eligibility(self):
+        rows = self.save(campaign(reward("money", 8)), campaign(reward("item", 2, 7), days=3))["rows"]
+        all_id, old_id = (row["id"] for row in rows)
+        self.login(1)
+        self.assertTrue(self.claim()["allGiftList"])
+        self.login(4)
+        self.assertTrue(self.claim()["comebackGiftList"])
+        self.login(7)
+        rows[1]["ends"] = 11 * 86400
+        rows = self.save(*rows)["rows"]
+        self.assertEqual(rows[1]["id"], old_id)
+        self.clock.return_value = 11 * 86400
+        self.assertFalse(self.claim()["comebackGiftList"])
+        for row in rows:
+            row.update(starts=12 * 86400, ends=18 * 86400)
+        renewed = self.save(*rows)["rows"]
+        self.assertEqual(renewed[0]["id"], all_id)
+        self.assertNotEqual(renewed[1]["id"], old_id)
+        with activities.transaction(self.db) as tx:
+            for prefix in ("gift.earned.", "gift.claimed."):
+                self.assertIsNone(tx.value("1", prefix + old_id, None))
+        self.clock.return_value = 12 * 86400
+        result = self.claim()
+        self.assertFalse(result["comebackGiftList"])
+        self.assertFalse(result["allGiftList"])
+        self.login(12)
+        self.assertEqual(self.claim()["comebackGiftList"][0]["use_item_numNow"], 4)
+        self.assertFalse(self.claim()["comebackGiftList"])
+
     def test_combination_capacity_expansion_and_inventory(self):
         self.save(campaign(reward("money", 3), reward("character", 2, 73, 2),
                            reward("material", 99, 9), reward("material", 1, 9), reward("item", 3, 7)),

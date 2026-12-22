@@ -77,16 +77,23 @@ def _check_materials(conn, definitions):
                 raise ValueError(f"进化素材 {key} 与玩家库存冲突，字段 {', '.join(conflicts)}")
 
 
-def replace(conn, rows, definitions, expected):
+def replace(conn, rows, definitions, expected, *, now):
     if revision(conn) != expected:
         raise Conflict
     _check_materials(conn, definitions)
-    existing = {row["id"]: row["kind"] for row in campaigns(conn)}
+    existing = {row["id"]: row for row in campaigns(conn)}
     for row in rows:
-        if row["id"] == "":
+        key = row["id"]
+        if not key:
             row["id"] = uuid4().hex
-        elif existing.pop(row["id"], None) != row["kind"]:
+            continue
+        old = existing.pop(key, None)
+        if old is None or old["kind"] != row["kind"]:
             raise ValueError("活动编号重复、失效或更改了礼包类型")
+        # Only a return campaign reopened after expiry starts a new earning period.
+        if old["kind"] == "return" and old["ends"] <= now < row["ends"]:
+            conn.execute(_sql("gift_retire_eligibility"), ("gift.earned." + key, "gift.claimed." + key))
+            row["id"] = uuid4().hex
     for key in ("gift_clear_rewards", "gift_clear_campaigns", "gift_clear_materials"):
         conn.execute(_sql(key))
     for mat in definitions:

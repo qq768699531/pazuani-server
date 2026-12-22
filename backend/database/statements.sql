@@ -1343,6 +1343,9 @@ SELECT id,category,icon,price,anitama,name,description FROM gift_materials ORDER
 -- name: gift_clear_campaigns
 DELETE FROM gift_campaigns
 
+-- name: gift_retire_eligibility
+DELETE FROM activity_progress WHERE metric IN (?, ?)
+
 -- name: gift_clear_rewards
 DELETE FROM gift_rewards
 

@@ -76,7 +76,8 @@ def admin(server, changes=None):
         items = store.items(conn)
         if changes is not None:
             validate(changes["rows"], catalog, items, material_map(changes["materials"]))
-            store.replace(conn, changes["rows"], changes["materials"], changes["expected"])
+            store.replace(conn, changes["rows"], changes["materials"], changes["expected"],
+                          now=server_clock.unix_seconds())
             version = store.revision(conn)
         rows, materials = store.campaigns(conn), store.materials(conn)
     return dict(revision=version, rows=rows, materials=materials,
