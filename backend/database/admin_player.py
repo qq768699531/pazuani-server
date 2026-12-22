@@ -10,7 +10,7 @@ import database.commander
 import database.core
 import numeric_rules
 import server_clock
-from .gacha import boss_offer, set_boss_offer, SHARED_PANEL_KINDS, DrawConfig, draw_cost, is_step, read_configs, set_daily_free
+from .gacha import boss_configuration, boss_cost, boss_offer, set_boss_offer, SHARED_PANEL_KINDS, DrawConfig, draw_cost, is_step, read_configs, set_daily_free
 from .activities import Activities
 
 from .admin_records import MAIL_FIELDS, mail_record, revision
@@ -201,17 +201,20 @@ def _panel_conflicts(db, kind, start, end, now):
 def _gacha_config(db, kind, eligible=None):
     if not isinstance(kind, str):
         raise ValueError("未知卡池类型")
-    row = db.execute(_STATEMENTS["gacha_config"], (kind,)).fetchone()
-    if row is None:
-        raise ValueError("未知卡池类型")
-    config = DrawConfig(*row)
+    if kind == "boss":
+        config, weights, (price, stock) = boss_configuration(db)
+        cost = boss_cost(price, stock)
+    else:
+        row = db.execute(_STATEMENTS["gacha_config"], (kind,)).fetchone()
+        if row is None:
+            raise ValueError("未知卡池类型")
+        config = DrawConfig(*row)
+        weights = Activities(db).draw_weights(kind)
+        cost = draw_cost(db, kind)
     now = server_clock.unix_seconds()
-    weights = Activities(db).draw_weights(kind)
     empty = not weights or (eligible is not None and eligible.isdisjoint(weights))
     values = dict(config._asdict(), enabled=not empty and config.enabled_at(now))
-    cost = draw_cost(db, kind)
     if kind == "boss":
-        price, stock = boss_offer(db)
         values.update(price=price, stock=stock)
         if price is None or stock is None:
             values["enabled"] = False
@@ -222,7 +225,7 @@ def _gacha_config(db, kind, eligible=None):
             "conflicts": {other: row.title for other, row in conflicts.items()},
             "switch_token": revision((kind, conflicts)) if conflicts else None,
             "cost": cost.summary(), "material": cost.material, "item_id": cost.item,
-            "revision": revision((kind, *row, empty, cost, values))}
+            "revision": revision((kind, *config, empty, cost, values))}
 
 
 def gacha_config(path, kind="friend", *, eligible=None):

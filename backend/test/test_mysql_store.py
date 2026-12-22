@@ -121,6 +121,31 @@ class MySQLTests(unittest.TestCase):
             pool.close()
             idle.close.assert_called_once_with()
 
+    def test_boss_reads_one_pool_in_publication_order(self):
+        from unittest.mock import MagicMock
+        from database import core, gacha, admin_player, activities
+        from database.mysql_store import Session
+        for mode, suffix in (("panel", ""), ("grant", " FOR SHARE"), ("admin", " FOR UPDATE")):
+            raw = MagicMock()
+            db = Session(raw)
+            cursor = raw.cursor.return_value
+            cursor.fetchone.side_effect = [("Boss", "", None, None, 1), (120, 17)]
+            if mode != "panel":
+                db.execute(core._sql("begin_write_transaction"))
+            if mode == "grant":
+                activities.Activities(db).boss_configuration()
+            elif mode == "admin":
+                admin_player._gacha_config(db, "boss")
+            else:
+                gacha.boss_configuration(db)
+            calls = cursor.execute.call_args_list
+            self.assertEqual(len(calls), 3)
+            for call, table in zip(calls, ("draw_pool_config", "draw_members", "boss_offer")):
+                sql, args = call.args
+                self.assertIn("FROM " + table + " WHERE", sql)
+                self.assertEqual(args, () if table == "boss_offer" else ("boss",))
+                self.assertEqual(sql.partition(" FOR ")[1] + sql.partition(" FOR ")[2], suffix)
+
     def test_remote_requires_ca(self):
         from database.mysql_store import Pool
         with self.assertRaises(ValueError):

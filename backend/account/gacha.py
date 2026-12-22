@@ -230,14 +230,23 @@ class BossUnavailable(LookupError):
     """A signed business error that identifies the missing Boss configuration."""
 
 
+def boss_panel(db, user, catalog, target):
+    configuration = database.gacha.boss_panel_configuration(db, user)
+    price, stock, _, _ = _boss_pool(configuration, catalog, target, server_clock.unix_seconds())
+    return dict(cost=price, stock=stock, web_page_view_chara_id=target)
+
+
 def boss_pool(tx, catalog, target, now):
-    price, stock = tx.boss_offer()
+    return _boss_pool(tx.boss_configuration(), catalog, target, now)
+
+
+def _boss_pool(configuration, catalog, target, now):
+    config, weights, (price, stock) = configuration
     if price is None or stock is None:
         raise BossUnavailable("Boss price or stock not configured")
-    config = tx.draw_configs().get("boss")
     if not config or not config.is_open(now):
         raise BossUnavailable("Boss pool closed")
-    pool, weights = configured_pool(tx, catalog, "boss")
+    pool, weights = _eligible_pool(weights, catalog, "boss")
     if target not in pool:
         raise BossUnavailable("Boss target unavailable")
     return price, stock, pool, weights
@@ -245,7 +254,10 @@ def boss_pool(tx, catalog, target, now):
 
 def configured_pool(tx, catalog, kind):
     """项目规则。面板、订单及发放共用资格筛选，不改变其他玩法的候选集。"""
-    configured = tx.draw_weights(kind)
+    return _eligible_pool(tx.draw_weights(kind), catalog, kind)
+
+
+def _eligible_pool(configured, catalog, kind):
     if not configured:
         return [], {}
     keys = [key for key in eligible_ids(catalog, kind) if key in configured]

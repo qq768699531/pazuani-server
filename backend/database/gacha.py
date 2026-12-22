@@ -65,12 +65,15 @@ def set_boss_offer(connection, price, stock):
     connection.execute(_sql("insert_boss_offer"), (price, stock))
 
 
+def boss_cost(price, stock):
+    if price is None or stock is None:
+        return DrawCost("未配置", 0)
+    return DrawCost("平台币", price, order=price > 0)
+
+
 def draw_cost(connection, kind):
     if kind == "boss":
-        price, stock = boss_offer(connection)
-        if price is None or stock is None:
-            return DrawCost("未配置", 0)
-        return DrawCost("平台币", price, order=price > 0)
+        return boss_cost(*boss_offer(connection))
     cost = UNIT_COSTS.get(kind) or REQUEST_COSTS["stepup" if is_step(kind) else kind]
     if not supports_free_singles(kind):
         return cost
@@ -139,6 +142,21 @@ def config(connection, kind):
     if not row:
         raise LookupError("draw configuration unavailable")
     return DrawConfig(*row)
+
+
+def boss_configuration(connection):
+    # Keep the same acquisition order for readers and editors.
+    settings = config(connection, "boss")
+    weights = dict(connection.execute(_sql("draw_weights"), ("boss",)))
+    return settings, weights, boss_offer(connection)
+
+
+def boss_panel_configuration(path, user):
+    with connect(path) as connection:
+        connection.execute(_sql("begin_pool_snapshot"))
+        if not Activities(connection).save_exists(user):
+            raise LookupError("missing save")
+        return boss_configuration(connection)
 
 
 def read_configs(connection):

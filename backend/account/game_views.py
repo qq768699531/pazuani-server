@@ -123,6 +123,8 @@ def _open_draw_tab(tx, enabled, catalog):
 
 
 def handle(db, user, action, data, catalog, enabled):
+    if action == "boss_get_gacha_param":
+        return gacha.boss_panel(db, user, catalog, number(data, "chara_id"))
     view = deepcopy(VIEWS.get(action, {}))
     if action == "shop_item":
         return {"shop_items": shop_catalog.items()}
@@ -166,10 +168,6 @@ def handle(db, user, action, data, catalog, enabled):
             return view
         if action == "get_select_stepup_gacha":
             return {"select_step_up_gacha_id": group if enabled else 0}
-        if action == "boss_get_gacha_param":
-            char = number(data, "chara_id")
-            price, stock, _, _ = gacha.boss_pool(tx, catalog, char, server_clock.unix_seconds())
-            return dict(cost=price, stock=stock, web_page_view_chara_id=char)
         if action == "evo_chara":
             routes = character_evolution.routes(catalog)
             return {"em_id_array": [{"em_id": k} for k in sorted(tx.ownership(user)) if k in routes]}
