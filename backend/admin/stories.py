@@ -1,9 +1,7 @@
 """Editable atlas of ordinary Event scripts from the registered game resources."""
 from functools import lru_cache
 from pathlib import Path
-from tempfile import NamedTemporaryFile
-import json
-import database.core
+from database import story_store
 import logging
 import xml.etree.ElementTree as ET
 
@@ -148,7 +146,7 @@ def _rewrite(source, header, content):
 
 def event_bundle(server, event, kind, changes=None):
     if changes is None:
-        changes = story_progress.edits(getattr(server, "db", None))
+        changes = story_store.edits(getattr(server, "db", None))
     script = changes.get("scripts", {}).get(str(event))
     if script:
         return _rewrite(_source(server.resource_catalog, event, kind), server.preview_metadata, script[kind])
@@ -210,21 +208,5 @@ def save(server, event, expected, stages, actors, dialogue):
             changes.setdefault("scripts", {})[str(event)] = script
             for kind in ("xml", "txt"):
                 event_bundle(server, event, kind, changes)
-    changes["revision"] += 1
-    if getattr(db, "mysql", None):
-        with database.core._write_transaction(db) as conn:
-            changed = conn.execute("UPDATE story_edits SET revision=?,payload=? WHERE id=1 AND revision=?",
-                                   (changes["revision"], json.dumps(changes, ensure_ascii=False), expected))
-            if changed.rowcount != 1:
-                raise ValueError("剧情已被其他操作更新，请重新打开页面后编辑")
-        return view(server)
-    path = Path(db.definitions).with_name("story_edits.json")
-    stream = NamedTemporaryFile("w", encoding="utf-8", dir=path.parent, delete=False)
-    temp = Path(stream.name)
-    try:
-        with stream:
-            json.dump(changes, stream, ensure_ascii=False)
-        temp.replace(path)
-    finally:
-        temp.unlink(missing_ok=True)
+    story_store.save(db, changes, expected)
     return view(server)

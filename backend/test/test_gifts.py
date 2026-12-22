@@ -150,6 +150,24 @@ class GiftTests(SignedRequestCase):
         self.save(campaign(reward("material", 1, 9)))
         self.assertEqual(self.claim()["allGiftList"][0]["evolveitem_numNow"], 2)
 
+    def test_collection_edit_protects_pending_gifts(self):
+        from database import admin_definitions as admin
+        import character_definitions
+        self.catalog = self.server.character_catalog = character_definitions.load(self.db)
+        rows = self.save(campaign(reward("money", 8)), campaign(reward("character", 1, 1, 1)))["rows"]
+        change = dict(id=1, expected=admin.character_detail(self.db, 1)["revision"], collection_no=0)
+        for day in (0, 1):
+            self.clock.return_value = day * 86400
+            with self.assertRaisesRegex(ValueError, rows[1]["id"]):
+                admin.update_characters(self.db, [change])
+        self.catalog = character_definitions.load(self.db)
+        self.assertGreater(self.catalog[1]["collection_no"], 0)
+        self.assertEqual(len(self.claim()["allGiftList"]), 2)
+        self.assertFalse(self.claim()["allGiftList"])
+        self.clock.return_value = rows[1]["ends"]
+        updated, _ = admin.update_characters(self.db, [change])
+        self.assertEqual(updated[1]["collection_no"], 0)
+
     def test_level_cut_checks_active_and_future_character_rewards(self):
         from database import admin_definitions as admin
         import character_definitions

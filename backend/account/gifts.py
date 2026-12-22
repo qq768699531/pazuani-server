@@ -20,7 +20,7 @@ def text(s):
 
 
 def available(key, row):
-    return (row and not row.get("resource_only") and row.get("collection_no", 0) > 0
+    return (row and not row.get("resource_only") and store.valid_collection_number(row.get("collection_no", 0))
             and row.get("model_id", 0) > 0 and "param" in row and "awake_param" in row
             and not character_collection.is_costume(key, row))
 
@@ -71,8 +71,7 @@ def validate(rows, catalog, items, materials):
 
 def admin(server, changes=None):
     catalog = server.character_catalog or {}
-    with activities.transaction(server.db) as tx:
-        conn = tx.definition_connection()
+    with store.admin_configuration(server.db, publish=changes is not None) as conn:
         version = store.revision(conn)
         items = store.items(conn)
         if changes is not None:

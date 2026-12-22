@@ -21,6 +21,7 @@ def encode(value):
 
 def source_rows(db, source):
     import story_progress
+    from . import story_store
     import story_actors
 
     available = {r[0] for r in db.execute("SELECT name FROM sqlite_master WHERE type='table'")}
@@ -42,7 +43,7 @@ def source_rows(db, source):
             rows = [(path, kind, encode(value)) for path, kind, value in rows]
         result[table] = rows
     schedule, roles = story_progress.schedule(source.with_name("story_v63000.json"))
-    changes = story_progress.edits(DatabasePaths(source.with_name("users.sqlite"), source))
+    changes = story_store.edits(DatabasePaths(source.with_name("users.sqlite"), source))
     result["story_schedule"] = [(key, i, encode(row)) for i, (key, row) in enumerate(schedule.items())]
     result["story_actors"] = [(key, encode(row)) for key, row in (story_actors.ACTORS | roles).items()]
     result["story_edits"] = [(1, changes["revision"], encode(changes))]

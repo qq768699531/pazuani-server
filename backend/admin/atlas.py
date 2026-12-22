@@ -23,6 +23,14 @@ def publish(server, catalog):
             row = dict(row, resource_only=unavailable)
         projected[key] = row
     server.character_catalog = projected
+    return projected
+
+
+def edit(server, write, *args):
+    """Publish only a committed catalog. Readers keep their existing snapshot."""
+    with server.admin_lock:
+        catalog, result = write(server.db, *args)
+        return publish(server, catalog), result
 
 
 def excluded(server):

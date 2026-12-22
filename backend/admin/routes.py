@@ -90,7 +90,7 @@ def _serve_gacha(self, parsed):
         if parsed.path == "/admin/api/gacha-kinds":
             if query:
                 raise ValueError("无效的卡池查询")
-            catalog = gacha.draw_catalog(self.server)
+            catalog = self.server.character_catalog
             result = player_database.gacha_kinds(
                 self.server.db, set(gacha.pool_ids(catalog)), set(gacha.eligible_ids(catalog, "stepup")))
         else:
@@ -98,7 +98,7 @@ def _serve_gacha(self, parsed):
                 raise ValueError("无效的卡池查询")
             kind = query.get("kind", ["friend"])[0]
             _require_pool(self.server.db, kind)
-            catalog = gacha.draw_catalog(self.server)
+            catalog = self.server.character_catalog
             eligible = set(gacha.eligible_ids(catalog, kind))
             if parsed.path == "/admin/api/gacha-config":
                 result = player_database.gacha_config(self.server.db, kind, eligible=eligible)
@@ -441,22 +441,16 @@ class AdminHandler:
                 if (not isinstance(change, dict) or not isinstance(change.get("expected"), str)
                         or not re.fullmatch(r"[0-9a-f]{64}", change["expected"])):
                     raise ValueError("character revision required")
-                with self.server.admin_lock:
-                    catalog, revisions = admin_database.update_characters(self.server.db, changes)
-                    atlas.publish(self.server, catalog)
+                _, revisions = atlas.edit(self.server, admin_database.update_characters, changes)
                 result = {"updated": len(changes), "revisions": revisions}
             elif self.path == "/admin/api/character-statistics" and set(payload) == {"id", "changes", "expected"}:
-                with self.server.admin_lock:
-                    catalog, result = admin_database.update_character_statistics(
-                        self.server.db, payload["id"], payload["changes"], payload["expected"])
-                    atlas.publish(self.server, catalog)
+                _, result = atlas.edit(self.server, admin_database.update_character_statistics,
+                                       payload["id"], payload["changes"], payload["expected"])
             elif self.path == "/admin/api/character-initial-values" and set(payload) == {"id", "changes", "expected"}:
-                with self.server.admin_lock:
-                    _validate_initial_model(self, payload)
-                    catalog, result = admin_database.update_character_initial_values(
-                        self.server.db, payload["id"], payload["changes"], payload["expected"])
-                    atlas.publish(self.server, catalog)
-                    result["costume_model_id"] = self.server.character_catalog[payload["id"]].get("costume_model_id")
+                _validate_initial_model(self, payload)
+                catalog, result = atlas.edit(self.server, admin_database.update_character_initial_values,
+                                             payload["id"], payload["changes"], payload["expected"])
+                result["costume_model_id"] = catalog[payload["id"]].get("costume_model_id")
             elif self.path == "/admin/api/player-withdraw-deletion" and set(payload) == {"user_id", "expected"}:
                 account_deletion.withdraw(self.server.db, payload["user_id"], payload["expected"])
                 result = {"updated": 1}
@@ -508,14 +502,14 @@ class AdminHandler:
                 kind = payload["kind"]
                 with self.server.admin_lock:
                     _require_pool(self.server.db, kind)
-                    eligible = set(gacha.eligible_ids(gacha.draw_catalog(self.server), kind))
+                    eligible = set(gacha.eligible_ids(self.server.character_catalog, kind))
                     result = database.gacha.save_pools(
                         self.server.db, kind, payload["entries"], payload["revision"], eligible)
             elif self.path == "/admin/api/gacha-config" and set(payload) - {"kind"} == {"changes", "expected"}:
                 kind = payload.get("kind", "friend")
                 with self.server.admin_lock:
                     _require_pool(self.server.db, kind)
-                    eligible = set(gacha.eligible_ids(gacha.draw_catalog(self.server), kind))
+                    eligible = set(gacha.eligible_ids(self.server.character_catalog, kind))
                     result = player_database.update_gacha_config(
                         self.server.db, payload["changes"], payload["expected"], kind, eligible=eligible)
             elif self.path == "/admin/api/player-instance" and set(payload) == {"user_id", "char_id", "serial_no", "changes", "expected"}:
@@ -534,17 +528,13 @@ class AdminHandler:
                                                      payload["description"], payload["expected"])
                 result = {"updated": 1}
             elif action == "record" and set(payload) == {"id", "kind", "name", "description", "expected"}:
-                with self.server.admin_lock:
-                    catalog, revision = admin_database.update_skill_text(
-                        self.server.db, payload["id"], payload["kind"], payload["name"],
-                        payload["description"], payload["expected"])
-                    atlas.publish(self.server, catalog)
+                _, revision = atlas.edit(self.server, admin_database.update_skill_text,
+                                         payload["id"], payload["kind"], payload["name"],
+                                         payload["description"], payload["expected"])
                 result = {"updated": 1, "revision": revision}
             elif action == "effect" and set(payload) == {"id", "kind", "changes", "expected"}:
-                with self.server.admin_lock:
-                    catalog, result = admin_database.update_skill_effect(
-                        self.server.db, payload["id"], payload["kind"], payload["changes"], payload["expected"])
-                    atlas.publish(self.server, catalog)
+                _, result = atlas.edit(self.server, admin_database.update_skill_effect,
+                                       payload["id"], payload["kind"], payload["changes"], payload["expected"])
             else:
                 raise ValueError("invalid request fields")
             self.respond(200, result)

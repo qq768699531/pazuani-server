@@ -155,6 +155,16 @@ class AdminHttpTests(unittest.TestCase):
         save([], edited["revision"])
         self.assertEqual(get()["rows"], [])
 
+    def test_story_storage_rejects_same_revision_twice(self):
+        from database import story_store
+        db = self.server.db
+        original = story_store.edits(db)
+        revision = original["revision"]
+        story_store.save(db, original, revision)
+        with self.assertRaisesRegex(ValueError, "剧情已被"):
+            story_store.save(db, original, revision)
+        self.assertEqual(story_store.edits(db), dict(original, revision=revision + 1))
+
     def test_story_atlas_is_read_only(self):
         import story_progress
         path = "/admin/api/stories"
@@ -201,7 +211,8 @@ class AdminHttpTests(unittest.TestCase):
         body = dict(event=101, expected=0, stages=[], actors={"475": actor}, dialogue={})
         result = self.request("POST", path, json.dumps(body).encode(), origin="http://192.168.1.2:53184")
         self.assertEqual(result[0], 400)
-        changes = story_progress.edits(self.server.db)
+        from database import story_store
+        changes = story_store.edits(self.server.db)
         self.assertEqual(changes["revision"], 0)
         changes["actors"]["475"] = actor
         _, overrides = story_progress.apply_edits({}, {}, changes)
@@ -286,6 +297,25 @@ class AdminHttpTests(unittest.TestCase):
                         "characters?sort=unknown", "characters?star_level=8", "characters?attribute=5",
                         "players?desc=1", "players?character_id=-1", "atlas?kind=models&sort=name&desc=2"):
             self.assertEqual(self.request("GET", "/admin/api/" + invalid)[0], 400)
+
+    def test_catalog_edit_matches_restart_and_conflict_keeps_snapshot(self):
+        from admin import atlas
+        from database import admin_definitions as definitions
+        server = self.server
+        server.resource_catalog.complete_models = {1, 300001}
+        original = server.character_catalog
+        detail = definitions.character_detail(server.db, 1)
+        change = dict(id=1, expected=detail["revision"], name="Updated")
+        current, _ = atlas.edit(server, definitions.update_characters, [change])
+        self.assertIsNot(original, current)
+        self.assertEqual(current[1]["name"], "Updated")
+        self.assertEqual(current[1]["costume_model_id"], 300001)
+        self.assertEqual(gacha.pool_ids(current), [1])
+        with self.assertRaises(ValueError):
+            atlas.edit(server, definitions.update_characters, [change])
+        self.assertIs(server.character_catalog, current)
+        atlas.publish(server, character_definitions.load(server.db))
+        self.assertEqual(current, server.character_catalog)
 
     def test_costume_art_is_linked_to_the_base_character(self):
         from admin import atlas

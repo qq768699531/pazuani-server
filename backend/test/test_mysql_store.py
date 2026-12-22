@@ -18,6 +18,26 @@ class MySQLTests(unittest.TestCase):
             self.assertEqual(created, [MYSQL["initialize_" + name] for name in sorted(additions)]
                              if missing == additions else [])
 
+    def test_gift_admin_view_uses_one_nonlocking_snapshot(self):
+        from types import SimpleNamespace
+        from unittest.mock import MagicMock, patch
+        from database.mysql_store import Session
+        import gifts
+        session = Session(MagicMock())
+        cursor = session.db.cursor.return_value
+        cursor.fetchone.return_value = (3,)
+        cursor.__iter__.return_value = []
+        with patch("database.core.connect") as connect:
+            connect.return_value.__enter__.return_value = session
+            result = gifts.admin(SimpleNamespace(db=None, character_catalog={}))
+            connect.assert_called_once()
+        self.assertEqual(result["revision"], "3")
+        queries = [call.args[0] for call in cursor.execute.call_args_list]
+        self.assertEqual(len(queries), 4)
+        for query in queries:
+            self.assertNotIn("FOR UPDATE", query)
+            self.assertNotIn("FOR SHARE", query)
+
     def test_placeholder_order(self):
         from database.mysql_store import _bind
         self.assertEqual(_bind("SELECT ?2,?1,?2,? WHERE 'x' LIKE 'x%'"),
@@ -246,6 +266,23 @@ class MySQLTests(unittest.TestCase):
         self.assertFalse(db.write)
         db.execute(core.Statement("create_mobage_account", "unrelated formatting"))
         self.assertIn("INSERT INTO mobage_accounts", calls[-1].args[0])
+
+    def test_story_conflict_rolls_back_conditional_update(self):
+        import json
+        from unittest.mock import MagicMock
+        from database import story_store
+        from database.paths import MySQLDatabase
+        from pathlib import Path
+        pool = MagicMock()
+        db = MySQLDatabase(pool, Path("."))
+        conn = pool.connection.return_value.__enter__.return_value
+        conn.execute.return_value.rowcount = 0
+        with self.assertRaisesRegex(ValueError, "剧情已被"):
+            story_store.save(db, dict(revision=7, parts={}, actors={}, scripts={}), 7)
+        sql, (version, raw, expected) = conn.execute.call_args.args
+        self.assertIn("WHERE id=1 AND revision=?", sql)
+        self.assertEqual((version, json.loads(raw)["revision"], expected), (8, 8, 7))
+        self.assertIs(conn.__exit__.call_args.args[0], ValueError)
 
     def test_story_catalog_loads_three_queries_in_one_lease(self):
         from unittest.mock import MagicMock

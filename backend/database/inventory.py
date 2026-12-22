@@ -23,6 +23,27 @@ def _read_character(connection, user_id, character_id, serial_no):
     return _decode_character(character_id, serial_no, row, nodes)
 
 
+def check_grace_capacity(connection, character_id, maximum):
+    """Lock every owner, including storage. Bound the larger node reads by batch."""
+    owners = connection.execute(_sql("grace_instances"), (character_id,))
+    while batch := owners.fetchmany(100):
+        nodes = {(user, serial): [] for user, serial, _, _ in batch}
+        pairs = ",".join("(?,?)" for _ in nodes)
+        args = (character_id, *(item for pair in nodes for item in pair))
+        rows = connection.execute(
+            "SELECT user_id, serial_no, node, parent, field, kind, value FROM character_instance_nodes "
+            f"WHERE char_id=? AND (user_id, serial_no) IN ({pairs}) ORDER BY user_id, serial_no, node", args)
+        for user, serial, *node in rows:
+            nodes[user, serial].append(node)
+        for user, serial, level, experience in batch:
+            instance = _decode_character(character_id, serial, (level, experience), nodes[user, serial])
+            slots = instance.get("grace_num", 0)
+            if type(slots) is not int or slots < 0:
+                raise ValueError("invalid owned instance grace count")
+            if slots > maximum:
+                raise ValueError("grace capability is below an owned instance")
+
+
 def _decode_character(character_id, serial_no, row, nodes):
     value = structured_values.unflatten(
         nodes, dict(zip(_CHARACTER_COLUMNS, (character_id, serial_no, *row))))

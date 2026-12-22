@@ -203,16 +203,6 @@ def parameters(db, configs=None, now=None):
     }
 
 
-def draw_catalog(server):
-    """Keep starter/owned definitions available for projection even if art is missing."""
-    catalog = getattr(server, "character_catalog", None)
-    models = getattr(getattr(server, "resource_catalog", None), "complete_models", None)
-    if models is None or not catalog:
-        return catalog
-    return {key: row if row.get("model_id") in models else dict(row, resource_only=True)
-            for key, row in catalog.items()}
-
-
 def pool_ids(catalog):
     return [key for key, row in (catalog or {}).items()
             if key > 0 and not row.get("resource_only") and row.get("model_id", 0) > 0
@@ -425,12 +415,10 @@ def _charge_draw(tx, user, kind, count, now):
 
 
 def draw(db, user_id, count, request_id=None, *, catalog=None, random_pool=False,
-         mode="friend", target=None, receipt=None, group=1):
+         mode="friend", target=None, group=1):
     """Draw from visible definitions when enabled, retaining starter-only fixture support."""
     validate_draw(user_id, count, request_id)
-    if receipt:
-        request_id = "bill:" + receipt
-    elif mode == "campaign":
+    if mode == "campaign":
         kind, count = CAMPAIGN[group]
     elif mode == "stepup":
         kind = step_kind(group)
@@ -438,112 +426,125 @@ def draw(db, user_id, count, request_id=None, *, catalog=None, random_pool=False
         kind = mode
     else:
         raise ValueError("unknown draw")
-    if not receipt and mode != "friend" and request_id is not None:
+    if mode != "friend" and request_id is not None:
         prefix = "campaign" if kind == "box" else kind
         request_id = f"{prefix}:{request_id}"
 
     with database.gacha.gacha_transaction(db) as transaction:
-        if receipt:
-            product = "gacha" if mode == "campaign" else mode + "_gacha"
-            order = transaction.progress.lookup(user_id, receipt, product)
-            if not order or order[1:] != (count, target):
-                raise LookupError("unmatched draw order")
-            # 历史普通订单曾接受任意 sale。仅新页签订单使用专用 sub 标识。
-            if product == "gacha" and target != TAB_ORDER:
-                kind = "paid"
-            else:
-                kind, count = order_pool(product, order[0], count)
-        if request_id is not None:
-            previous = transaction.previous_draw(user_id, request_id)
-            if previous is not None:
-                if mode == "boss" and not receipt and transaction.progress.value(user_id, request_id) != target:
-                    raise RequestConflict("Boss target changed")
-                return _replay_draw(previous, count, catalog)
-        now = server_clock.unix_seconds()
-        if kind == "box":
-            kind = active_panel_kind(transaction.progress.draw_configs(), now)
-        pool, configured = [], None
-        if mode == "boss":
-            # Boss grants can exceed storage. The client checks overflow on
-            # battle entry, independently of this panel's configured stock.
-            price, _, pool, configured = boss_pool(transaction.progress, catalog, target, now)
-            if not random_pool or count != 1 or bool(price) != bool(receipt):
-                raise BossUnavailable("Boss payment route mismatch")
-            if receipt and order[0] != price:
-                raise BossUnavailable("Boss price changed")
-        elif not kind or not transaction.progress.draw_config(kind).is_open(now):
-            raise LookupError("outside draw period")
-        save = transaction.starter_character(user_id)
-        if save is None:
-            raise LookupError("save not found")
-        char_id = save[0]
-        if not character_inventory._integer(char_id):
-            raise ValueError("invalid starter character id")
-        if not random_pool:
-            if char_id not in transaction.progress.draw_weights(kind):
-                raise LookupError("starter outside draw pool")
-            source = transaction.first_owned_character(user_id, char_id)
-            if source is None:
-                raise LookupError("starter character not owned")
-            original = character_inventory._project_character(
-                source[1], char_id, source[0], catalog, None, None, None, "gacha.starter")
-            character_inventory._encode_character(original)
-            if original["char_id"] != char_id or original["serial_no"] != source[0]:
-                raise ValueError("inconsistent character instance")
+        return _draw(transaction, user_id, count, request_id, catalog, random_pool, mode, target, kind)
 
-        if not random_pool and kind in database.gacha.SHARED_PANEL_KINDS:
-            raise LookupError("campaign requires a pool")
-        if random_pool and mode != "boss":
-            if kind == "box":
-                pool, opened = box_pool(transaction.progress, catalog, user_id)
-            else:
-                pool, configured = configured_pool(transaction.progress, catalog, kind)
-        if random_pool and not pool:
-            raise LookupError("empty character pool")
-        progress = transaction.progress
-        if not receipt and mode != "boss":
-            _charge_draw(progress, user_id, kind, count, now)
-        if mode == "stepup":
-            if not pool or count != 1:
-                raise LookupError("draw unavailable")
-            if progress.add(user_id, kind, 1) % 3 == 0:
-                best = max(catalog[k]["param"]["rarity_id"] for k in pool)
-                pool = [k for k in pool if catalog[k]["param"]["rarity_id"] == best]
-        if kind == "box":
-            box = pool if opened else random.sample(pool, min(10, len(pool)))
-            if count > len(box):
-                raise LookupError("insufficient box contents")
-            picks = [box.pop() for _ in range(count)]
-            progress.store(user_id, kind, box)
-        elif configured is not None:
-            picks = random.choices(pool, weights=[configured[key] for key in pool], k=count)
+
+def fulfill_order(db, user, product, receipt, catalog):
+    """Read the order once under the same lock as replay and inventory writes."""
+    mode = {"gacha": "campaign", "stepup_gacha": "stepup", "boss_gacha": "boss"}[product]
+    with database.gacha.gacha_transaction(db) as transaction:
+        order = transaction.progress.lookup(user, receipt, product)
+        if not order:
+            raise LookupError("unknown test receipt")
+        if not catalog:
+            raise LookupError("unavailable pool")
+        sale, count, target = order
+        validate_draw(user, count, None)
+        if product == "gacha" and target != TAB_ORDER:
+            kind = "paid"
         else:
-            picks = random.choices(pool, k=count) if pool else [char_id] * count
+            kind, count = order_pool(product, sale, count)
+        units = _draw(transaction, user, count, "bill:" + receipt, catalog, True, mode, target, kind, sale=sale)
+        return response(mode, units, target=target)
 
-        results = []
-        for char_id in picks:
-            if catalog:
-                unit = grant_unit(transaction, user_id, catalog, char_id)
-                if kind == "friend":
-                    _apply_draw_settings(transaction, user_id, unit)
-                results.append(unit)
-                continue
-            total, last_serial = transaction.inventory_capacity(user_id, char_id)
-            serial_no = allocate_serials(total, last_serial if last_serial is not None else -1,
-                                         1, MAX_INVENTORY)[0]
-            character = {
-                "char_id": char_id, "serial_no": serial_no, "lv": 1, "exp": 0,
-                "param": original["param"], "awake_param": {}, "grace": [], "skill": [],
-                "new_flag": True,
-            }
-            data = character_inventory._encode_character(character)
-            transaction.add_character(user_id, char_id, serial_no, data)
-            results.append(data)
-        if mode == "boss" and not receipt and request_id:
-            transaction.progress.put(user_id, request_id, target)
-        transaction.record_draw(user_id, request_id, count,
-                                [character_inventory._encode_character(unit) for unit in results])
-        return results
+
+def _draw(transaction, user_id, count, request_id, catalog, random_pool, mode, target, kind, *, sale=None):
+    if request_id is not None:
+        previous = transaction.previous_draw(user_id, request_id)
+        if previous is not None:
+            if mode == "boss" and sale is None and transaction.progress.value(user_id, request_id) != target:
+                raise RequestConflict("Boss target changed")
+            return _replay_draw(previous, count, catalog)
+    now = server_clock.unix_seconds()
+    if kind == "box":
+        kind = active_panel_kind(transaction.progress.draw_configs(), now)
+    pool, configured = [], None
+    if mode == "boss":
+        # Boss grants can exceed storage. The client checks overflow on
+        # battle entry, independently of this panel's configured stock.
+        price, _, pool, configured = boss_pool(transaction.progress, catalog, target, now)
+        if not random_pool or count != 1 or bool(price) != (sale is not None):
+            raise BossUnavailable("Boss payment route mismatch")
+        if sale is not None and sale != price:
+            raise BossUnavailable("Boss price changed")
+    elif not kind or not transaction.progress.draw_config(kind).is_open(now):
+        raise LookupError("outside draw period")
+    save = transaction.starter_character(user_id)
+    if save is None:
+        raise LookupError("save not found")
+    char_id = save[0]
+    if not character_inventory._integer(char_id):
+        raise ValueError("invalid starter character id")
+    if not random_pool:
+        if char_id not in transaction.progress.draw_weights(kind):
+            raise LookupError("starter outside draw pool")
+        source = transaction.first_owned_character(user_id, char_id)
+        if source is None:
+            raise LookupError("starter character not owned")
+        original = character_inventory._project_character(
+            source[1], char_id, source[0], catalog, None, None, None, "gacha.starter")
+        character_inventory._encode_character(original)
+        if original["char_id"] != char_id or original["serial_no"] != source[0]:
+            raise ValueError("inconsistent character instance")
+
+    if not random_pool and kind in database.gacha.SHARED_PANEL_KINDS:
+        raise LookupError("campaign requires a pool")
+    if random_pool and mode != "boss":
+        if kind == "box":
+            pool, opened = box_pool(transaction.progress, catalog, user_id)
+        else:
+            pool, configured = configured_pool(transaction.progress, catalog, kind)
+    if random_pool and not pool:
+        raise LookupError("empty character pool")
+    progress = transaction.progress
+    if sale is None and mode != "boss":
+        _charge_draw(progress, user_id, kind, count, now)
+    if mode == "stepup":
+        if not pool or count != 1:
+            raise LookupError("draw unavailable")
+        if progress.add(user_id, kind, 1) % 3 == 0:
+            best = max(catalog[k]["param"]["rarity_id"] for k in pool)
+            pool = [k for k in pool if catalog[k]["param"]["rarity_id"] == best]
+    if kind == "box":
+        box = pool if opened else random.sample(pool, min(10, len(pool)))
+        if count > len(box):
+            raise LookupError("insufficient box contents")
+        picks = [box.pop() for _ in range(count)]
+        progress.store(user_id, kind, box)
+    elif configured is not None:
+        picks = random.choices(pool, weights=[configured[key] for key in pool], k=count)
+    else:
+        picks = random.choices(pool, k=count) if pool else [char_id] * count
+
+    results = []
+    for char_id in picks:
+        if catalog:
+            unit = grant_unit(transaction, user_id, catalog, char_id)
+            if kind == "friend":
+                _apply_draw_settings(transaction, user_id, unit)
+            results.append(unit)
+            continue
+        total, last_serial = transaction.inventory_capacity(user_id, char_id)
+        serial_no = allocate_serials(total, last_serial if last_serial is not None else -1,
+                                     1, MAX_INVENTORY)[0]
+        character = {
+            "char_id": char_id, "serial_no": serial_no, "lv": 1, "exp": 0,
+            "param": original["param"], "awake_param": {}, "grace": [], "skill": [],
+            "new_flag": True,
+        }
+        data = character_inventory._encode_character(character)
+        transaction.add_character(user_id, char_id, serial_no, data)
+        results.append(data)
+    if mode == "boss" and sale is None and request_id:
+        transaction.progress.put(user_id, request_id, target)
+    transaction.record_draw(user_id, request_id, count,
+                            [character_inventory._encode_character(unit) for unit in results])
+    return results
 
 
 def response(mode, units, *, target=None):

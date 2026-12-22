@@ -1,6 +1,9 @@
 """Gift configuration and daily eligibility. Callers own the write transaction."""
 from uuid import uuid4
 
+from contextlib import contextmanager
+
+from . import core
 from .core import _sql, shared_reader
 
 CAMPAIGN = ("id", "kind", "title", "msg", "starts", "ends", "days")
@@ -25,6 +28,17 @@ def login(tx, user, now):
             tx.put(user, key, tx.value(user, key) + 1)
 
 
+@contextmanager
+def admin_configuration(db, *, publish):
+    if publish:
+        with core._write_transaction(db) as conn:
+            yield conn
+    else:
+        with core.connect(db) as conn, conn:
+            conn.execute(_sql("begin_gift_snapshot"))
+            yield core.snapshot_reader(conn)
+
+
 def claim_reader(connection):
     # Take the revision first, as admin publication does, before items and campaigns.
     reader = shared_reader(connection)
@@ -47,10 +61,17 @@ def validate_character_level(level, maximum):
         raise ValueError(f"武将奖励等级 {level} 超出范围 1–{maximum}")
 
 
-def check_scheduled_levels(reader, character, maximum, now):
+def valid_collection_number(number):
+    return number > 0
+
+
+def check_scheduled_rewards(reader, character, now, *, maximum=None, collection_no=None):
     for campaign, ordinal, level in reader.execute(_sql("scheduled_character_rewards"), (now, character)):
         try:
-            validate_character_level(level, maximum)
+            if collection_no is not None and not valid_collection_number(collection_no):
+                raise ValueError("礼包武将需要正数图鉴号")
+            if maximum is not None:
+                validate_character_level(level, maximum)
         except ValueError as error:
             raise ValueError(f"活动 {campaign} 第 {ordinal + 1} 项武将 {character}，{error}") from error
 

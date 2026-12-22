@@ -365,6 +365,9 @@ CREATE TABLE IF NOT EXISTS character_formation_slots (
 -- name: character_grace_capability
 SELECT max_slots FROM character_grace_capabilities WHERE char_id = ?
 
+-- name: grace_instances
+SELECT user_id, serial_no, lv, exp FROM character_instances WHERE char_id=? ORDER BY user_id, serial_no
+
 -- name: synthesis_character
 SELECT lv, exp FROM character_instances WHERE user_id = ? AND char_id = ? AND serial_no = ?
 
@@ -1320,6 +1323,9 @@ CREATE TABLE IF NOT EXISTS gift_rewards (
 
 -- name: seed_gift_revision
 INSERT OR IGNORE INTO gift_revision(id,revision) VALUES(1,0)
+
+-- name: begin_gift_snapshot
+BEGIN
 
 -- name: gift_revision
 SELECT revision FROM gift_revision WHERE id=1

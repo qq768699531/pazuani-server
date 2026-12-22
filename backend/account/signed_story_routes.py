@@ -14,7 +14,6 @@ import database.restaurant
 import restaurant
 import commander_state
 import friends
-import gacha
 import story_gifts
 import story_progress
 import tutorial_catalog
@@ -82,7 +81,7 @@ def _story_event_available(server, user_id, part, event_type, *, gifts=False):
 
 def dispatch(self, payload):
     if self.path == service.TUTORIAL_BATTLE_PATH:
-        data = service.tutorial_battle(self.server.db, payload, gacha.draw_catalog(self.server))
+        data = service.tutorial_battle(self.server.db, payload, self.server.character_catalog)
         if data is None:
             self.error_reason = "pending_tutorial_character_missing"
             self.respond(409, {"error": "tutorial state unavailable"})

@@ -16,7 +16,7 @@ SCHEMA = [part.strip() for sql in MYSQL.values() if sql.startswith("CREATE TABLE
 PLAYER_TABLES = {sql.split()[5] for sql in SCHEMA}
 TABLES = PLAYER_TABLES | mysql_definitions.TABLES
 _WRITES = {"begin_write", "begin_write_transaction"}
-_READS = {"begin_read", "inventory_transaction_01", "begin_pool_snapshot"}
+_READS = {"begin_read", "inventory_transaction_01", "begin_pool_snapshot", "begin_gift_snapshot"}
 PRIMARY = "pazuani"
 BACKUP = "pazuani-backup"
 

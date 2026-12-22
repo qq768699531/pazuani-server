@@ -35,7 +35,7 @@ BOSS_ACTIONS = frozenset({
 def _boss_request(server, user, action, payload):
     if not getattr(server, "character_inventory_enabled", False):
         raise gacha.BossUnavailable("Boss inventory unavailable")
-    catalog = gacha.draw_catalog(server)
+    catalog = server.character_catalog
     db = server.db
     if action == "boss_get_gacha_param":
         return game_views.handle(db, user, action, payload, catalog, True)
@@ -80,10 +80,6 @@ def dispatch(handler, payload):
         if action in BOSS_ACTIONS:
             return _boss_request(server, user, action, payload)
         catalog = getattr(server, "character_catalog", None)
-        if ("gacha" in action or action.startswith("bigboss_") or action in event_battles.ACTIONS
-                or action in training.ACTIONS or action in ("awake_event", "evo_chara_id", "evo_compo", "exchange_anitama",
-                                            "exchange_anitama_execute", "stock_add", "boss_get_persuasion")):
-            catalog = gacha.draw_catalog(server)
         enabled = getattr(server, "character_inventory_enabled", False) and getattr(
             server, "character_placeholder_defaults", False)
         if action.startswith("bigboss_"):

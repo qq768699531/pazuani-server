@@ -130,6 +130,21 @@ class SynthesisTests(unittest.TestCase):
             for source in (catalog, character_definitions.load(self.path)):
                 self.assertEqual(source[1]["param"]["em_grace_max"], limit or 0)
 
+    def test_grace_check_batches_across_owners_and_checks_last_instance(self):
+        from database.inventory import check_grace_capacity, _add_character
+        with database.core._write_transaction(self.path) as db:
+            for serial in range(3, 98):
+                unit = character_definitions.stock_character(self.catalog, 1, serial)
+                unit["grace_num"] = 2 if serial == 97 else 0
+                _add_character(db, "two", 1, serial, unit)
+            queries = []
+            db.set_trace_callback(queries.append)
+            check_grace_capacity(db, 1, 2)
+            db.set_trace_callback(None)
+            self.assertEqual(len(queries), 3)
+            with self.assertRaisesRegex(ValueError, "below an owned"):
+                check_grace_capacity(db, 1, 1)
+
     def test_duplicate_awakening_opens_slots_but_raccoons_do_not(self):
         detail = admin.character_detail(self.path, 1)
         admin.update_characters(self.path, [{"id": 1, "expected": detail["revision"], "grace_max": 2}])

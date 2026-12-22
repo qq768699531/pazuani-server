@@ -18,7 +18,7 @@ from . import gift_store
 import skill_definitions
 import puzzle_rules
 from .admin_records import mail_record
-from .inventory import _read_character
+from .inventory import check_grace_capacity
 
 
 PAGE_SIZE = 50
@@ -215,7 +215,8 @@ def update_character_statistics(path, identifier, changes, expected):
             if not 1 <= maximum <= 10000:
                 raise ValueError("character level cap must be between 1 and 10000")
             if maximum < parameter["param"]["em_maxlv"]:
-                gift_store.check_scheduled_levels(reader, identifier, maximum, server_clock.unix_seconds())
+                gift_store.check_scheduled_rewards(reader, identifier, server_clock.unix_seconds(),
+                                                   maximum=maximum)
             progression = numeric_rules.load_character_progression(reader)
             initial = character_definitions.values(reader)
             if maximum < max(progression["initial_level"], initial["initial_level"]):
@@ -288,19 +289,16 @@ def _apply_character_fields(db, change, identifier, grace_values, collection, ro
         maximum = change["grace_max"]
         if maximum is not None and (type(maximum) is not int or not 0 <= maximum <= 2):
             raise ValueError("invalid grace capability")
-        for owner, serial in db.execute(_STATEMENTS["grace_capability_conflict"], (identifier,)):
-            instance = _read_character(db, owner, identifier, serial)
-            slots = instance.get("grace_num", 0)
-            if type(slots) is not int or slots < 0:
-                raise ValueError("invalid owned instance grace count")
-            if slots > (maximum or 0):
-                raise ValueError("grace capability is below an owned instance")
+        check_grace_capacity(db, identifier, maximum or 0)
         grace_values[identifier] = maximum
         parameter["param"]["em_grace_max"] = maximum or 0
     if "collection_no" in change:
         number = change["collection_no"]
         if type(number) is not int or not 0 <= number < 2 ** 31:
             raise ValueError("invalid collection number")
+        if number != collection["collection_no"] and not gift_store.valid_collection_number(number):
+            gift_store.check_scheduled_rewards(database.core.shared_reader(db), identifier,
+                                               server_clock.unix_seconds(), collection_no=number)
         collection["collection_no"] = number
     if "name" in change:
         name = change["name"]
@@ -372,6 +370,9 @@ def update_characters(path, changes):
     seen = set()
     with database.core.connect(path) as db, db:
         db.execute(_STATEMENTS["begin_write"])
+        if any(isinstance(change, dict) and change.get("collection_no") == 0 for change in changes):
+            # Lock the revision before definitions, in the same order as claims.
+            gift_store.revision(database.core.shared_reader(db))
         records, indexes = definition_database.read_connection(db)
         catalog = character_definitions.parse(*records, indexes=indexes)
         characters = {row["id"]: row for row in records[0]}

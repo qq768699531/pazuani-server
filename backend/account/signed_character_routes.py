@@ -54,7 +54,7 @@ def _draw_parameters(self, user_id):
     with database.activities.transaction(self.server.db) as tx:
         configs = tx.draw_configs()
         now = server_clock.unix_seconds()
-        catalog = gacha.draw_catalog(self.server)
+        catalog = self.server.character_catalog
         for kind, config in configs.items():
             if config.is_open(now) and not gacha.configured_pool(tx, catalog, kind)[0]:
                 configs[kind] = config._replace(enabled=0)
@@ -204,7 +204,7 @@ def dispatch(self, payload):
             data = _draw_parameters(self, user_id)
         else:
             try:
-                catalog = gacha.draw_catalog(self.server)
+                catalog = self.server.character_catalog
                 characters = gacha.draw(
                     self.server.db, user_id, count, payload.get("local_request_id"), mode=mode,
                     catalog=catalog, random_pool=True)

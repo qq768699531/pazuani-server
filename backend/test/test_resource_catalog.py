@@ -65,7 +65,9 @@ class ResourceCatalogTests(unittest.TestCase):
             self.assertEqual(catalog.complete_models, {2969})
             records = {i: dict(model_id=i, param={}, awake_param={}) for i in (2969, 4916)}
             server = SimpleNamespace(resource_catalog=catalog, character_catalog=records)
-            self.assertEqual(gacha.pool_ids(gacha.draw_catalog(server)), [2969])
+            from admin import atlas
+            atlas.publish(server, records)
+            self.assertEqual(gacha.pool_ids(server.character_catalog), [2969])
             self.assertEqual(gacha.pool_ids(records), [2969, 4916])
 
     def test_reviewed_avatar_is_persisted_and_shared_by_preview_and_download(self):

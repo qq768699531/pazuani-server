@@ -485,7 +485,10 @@ class PublishedRoutesTests(SignedRequestCase):
             hit = hits[0]
             self.assertEqual(hits[1], hit)
             self.assertTrue(hit["boss_get"])
-            self.assertEqual(hit, self.post("apply_bill_boss_gacha", transaction_id=order))
+            from database.activities import Activities
+            with mock.patch.object(Activities, "lookup", autospec=True, side_effect=Activities.lookup) as lookup:
+                self.assertEqual(hit, self.post("apply_bill_boss_gacha", transaction_id=order))
+                lookup.assert_called_once_with(mock.ANY, "1", order, "boss_gacha")
             pick.assert_called_once()
         self.assertEqual(wallet.balance(self.db, "1"), balance)
         import mobage_bank

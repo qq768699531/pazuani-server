@@ -32,8 +32,6 @@ INSERT INTO character_grace_capabilities (char_id, max_slots) VALUES (?, ?)
 ON CONFLICT(char_id) DO UPDATE SET max_slots=excluded.max_slots
 -- name: delete_grace_capability
 DELETE FROM character_grace_capabilities WHERE char_id=?
--- name: grace_capability_conflict
-SELECT user_id, serial_no FROM character_instances WHERE char_id=?
 -- name: update_character_name
 UPDATE characters SET name = ?, star_id = ?, collection_no = ? WHERE id = ?
 -- name: temporary_collection_number

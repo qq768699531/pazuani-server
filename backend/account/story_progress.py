@@ -5,6 +5,7 @@ import json
 from pathlib import Path
 
 import database.player
+from database import story_store
 import story_actors
 from tutorial_catalog import STORY_FIELDS
 
@@ -130,19 +131,6 @@ def schedule(path):
     return read(path)
 
 
-def edits(db):
-    if getattr(db, "mysql", None):
-        with database.core.connect(db) as conn:
-            return json.loads(conn.execute("SELECT payload FROM story_edits WHERE id=1").fetchone()[0])
-    definitions = getattr(db, "definitions", None)
-    if definitions:
-        try:
-            return json.loads(Path(definitions).with_name("story_edits.json").read_text(encoding="utf-8"))
-        except FileNotFoundError:
-            pass
-    return dict(revision=0, parts={}, actors={}, scripts={})
-
-
 def apply_edits(rows, actors, changes):
     if changes["parts"]:
         rows = rows.copy()
@@ -176,17 +164,7 @@ class StoryCatalog:
 
 
 def catalog(db):
-    if getattr(db, "mysql", None):
-        with database.core.connect(db) as conn:
-            rows = {key: json.loads(payload) for key, payload in
-                    conn.execute("SELECT part_id,payload FROM story_schedule ORDER BY position")}
-            actors = {key: json.loads(payload) for key, payload in
-                      conn.execute("SELECT id,payload FROM story_actors")}
-            changes = json.loads(conn.execute("SELECT payload FROM story_edits WHERE id=1").fetchone()[0])
-    else:
-        definitions = getattr(db, "definitions", None)
-        rows, actors = schedule(Path(definitions).with_name("story_v63000.json")) if definitions else ({}, {})
-        changes = edits(db)
+    rows, actors, changes = story_store.snapshot(db, schedule)
     rows, actors = apply_edits(rows, actors, changes)
     if not getattr(db, "mysql", None):
         actors = story_actors.ACTORS | actors

@@ -97,18 +97,11 @@ def apply(db, user, action, data, catalog):
     if not isinstance(receipt, str) or not re.fullmatch(r"local-[0-9a-f]{32}", receipt):
         raise ValueError("invalid test receipt")
     mode = action.removeprefix("apply_bill_").removesuffix("_unity")
+    if mode != "item":
+        return gacha.fulfill_order(db, user, mode, receipt, catalog)
     with database.activities.transaction(db) as tx:
-        order = tx.lookup(user, receipt, mode)
-        if not order:
+        if not tx.lookup(user, receipt, mode):
             raise LookupError("unknown test receipt")
-        if mode == "item":
-            # Test checkout grants once at creation. Acknowledgement closes
-            # the retry window without granting again or invalidating the receipt.
-            tx.put(user, "item.applied." + receipt, 1)
-            return {"status": "OK"}
-    if not catalog:
-        raise LookupError("unavailable pool")
-    draw_mode = {"gacha": "campaign", "stepup_gacha": "stepup", "boss_gacha": "boss"}[mode]
-    units = gacha.draw(db, user, order[1], catalog=catalog, random_pool=True,
-                       mode=draw_mode, target=order[2], receipt=receipt)
-    return gacha.response(draw_mode, units, target=order[2])
+        # Acknowledgement closes the retry window without granting again.
+        tx.put(user, "item.applied." + receipt, 1)
+        return {"status": "OK"}
