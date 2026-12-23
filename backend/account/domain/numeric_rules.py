@@ -323,9 +323,10 @@ def _validate_recovery(data):
     _integer(data["initial_stamina"], "initial stamina")
     _integer(data["initial_bp"], "initial BP")
     stamina = data["stamina_cap_formula"]
-    _keys(stamina, ("base", "per_commander_level"), "stamina cap formula")
+    _keys(stamina, ("base", "levels_per_step", "points_per_step"), "stamina cap formula")
     _integer(stamina["base"], "stamina cap base", minimum=1)
-    _integer(stamina["per_commander_level"], "stamina cap per commander level")
+    _integer(stamina["levels_per_step"], "commander levels per stamina step", minimum=1)
+    _integer(stamina["points_per_step"], "stamina points per step", minimum=1)
     _integer(data["stamina_seconds_per_point"], "stamina recovery interval",
              minimum=1, maximum=3600)
     _integer(data["bp_cap"], "BP cap", minimum=1)
@@ -353,7 +354,8 @@ def stamina_cap_for_commander_level(commander_level, recovery_rules):
     if type(commander_level) is not int or commander_level < 1:
         raise ValueError("invalid commander level for stamina cap")
     formula = recovery_rules["stamina_cap_formula"]
-    cap = formula["base"] + formula["per_commander_level"] * (commander_level - 1)
+    steps = (commander_level - 1) // formula["levels_per_step"]
+    cap = formula["base"] + formula["points_per_step"] * steps
     if cap > MAX_CLIENT_INT:
         raise OverflowError("stamina cap exceeds client range")
     return cap

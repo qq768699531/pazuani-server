@@ -568,7 +568,7 @@ class TutorialAcquisitionTests(unittest.TestCase):
         commander = numeric_rules.load_commander_progression(self.db)
         resources = numeric_rules.load_recovery_rules(self.db)
         with database.commander.commander_transaction(self.db) as tx:
-            tx.save("user", 50, 100, 2, 100, tx.read("user")[4:])
+            tx.save("user", 5, 100, 2, 100, tx.read("user")[4:])
 
         def state():
             with database.commander.commander_transaction(self.db) as tx:
@@ -582,14 +582,14 @@ class TutorialAcquisitionTests(unittest.TestCase):
             with mock.patch.object(owner, name, side_effect=ValueError("snapshot")), self.assertRaisesRegex(
                     ValueError, "snapshot"):
                 request()
-            self.assertEqual(state(), (50, 100, 2, 100))
+            self.assertEqual(state(), (5, 100, 2, 100))
         with mock.patch.object(home_state.shop_catalog, "items", side_effect=ValueError("format")), \
                 self.assertRaisesRegex(ValueError, "format"):
             request()
         committed = state()
-        self.assertEqual(committed, (71, 3880, 3, 4000))
+        self.assertEqual(committed, (20, 4000, 3, 4000))
         user = request()["user_status"]
-        self.assertEqual((user["stamina"], user["bp"]), (71, 3))
+        self.assertEqual((user["stamina"], user["bp"]), (20, 3))
         self.assertEqual(state(), committed)
 
     def test_mypage_handler_accepts_new_formation_with_matching_catalog(self):
@@ -904,20 +904,20 @@ class TutorialAcquisitionTests(unittest.TestCase):
         with self.assertRaises(RuntimeError):
             with database.commander.commander_transaction(self.db) as transaction:
                 updated = commander_state.award_in_transaction(
-                    transaction, "user", 100, commander_rules, resource_rules, now=250)
-                self.assertEqual(updated.level, 2)
+                    transaction, "user", 365, commander_rules, resource_rules, now=250)
+                self.assertEqual(updated.level, 4)
                 raise RuntimeError("reward failed")
         with database.inventory.inventory_transaction(self.db) as transaction:
             self.assertEqual(transaction.commander_experience("user"), 0)
-        self.assertEqual(recovery.update(self.db, "user", old, now=250)["stamina"], 90)
+        self.assertEqual(recovery.update(self.db, "user", old, now=250)["stamina"], 10)
         with database.commander.commander_transaction(self.db) as transaction:
             updated = commander_state.award_in_transaction(
-                transaction, "user", 100, commander_rules, resource_rules, now=250)
-            self.assertEqual((updated.level, updated.experience), (2, 100))
-        new = commander_state.recovery_rules(2, resource_rules)
+                transaction, "user", 365, commander_rules, resource_rules, now=250)
+            self.assertEqual((updated.level, updated.experience), (4, 365))
+        new = commander_state.recovery_rules(4, resource_rules)
         state = recovery.update(self.db, "user", new, now=250)
         self.assertEqual((state["stamina"], state["stamina_max"], state["stamina_next"], state["bp_max"]),
-                         (90, 101, 30, 3))
+                         (10, 25, 30, 3))
 
     def test_replay_returns_actual_character_without_mutating_any_inventory(self):
         self.create("user", 0)
@@ -1054,7 +1054,7 @@ class TutorialAcquisitionTests(unittest.TestCase):
         self.assertEqual((home["user_status"]["lv"], home["user_status"]["exp"],
                           home["user_status"]["ryo"], home["user_status"]["bp_max"]), (2, 100, 1000, 3))
         self.assertEqual((home["lv_status"]["pl_maxconsumption"], home["numEquipTable"],
-                          home["numStockChara"]), (101, 1, 1))
+                          home["numStockChara"]), (20, 1, 1))
         initial_home = request(service.HOME_PARAM_PATH, {**payload, "vc": "63000"}, self.tutorials)
         initial_home.send_response.assert_called_once_with(200)
         plaintext = wire_protocol.transform(base64.b64decode(initial_home.wfile.getvalue()), config[0]).decode()

@@ -74,7 +74,7 @@ class StoryStageTests(unittest.TestCase):
         clear = dict(btlclr_json='{"area_id":101,"money":999}')
         self.post("request_battle_clr", "2", **clear, expected=400)
         result = self.post("request_battle_clr", **clear)
-        self.assertEqual((result["now_stamina"], result["now_bp"]), (100, 3))
+        self.assertEqual((result["now_stamina"], result["now_bp"]), (20, 3))
         self.assertEqual((result["get_money"], result["get_exp"], result["chara_array"]), (0, 0, []))
         self.assertFalse(self.post("request_battle_return_check", **key)["battle"])
         self.post("request_battle_clr", **clear, expected=400)

@@ -35,17 +35,17 @@ class HomeStateTests(unittest.TestCase):
             self.project()
         with database.commander.commander_transaction(self.db) as transaction:
             rules = commander_state.recovery_rules(2, self.resources)
-            recovery.initialize_in_transaction(transaction, "a", rules, 50, 2, now=100)
+            recovery.initialize_in_transaction(transaction, "a", rules, 10, 2, now=100)
         data = self.project()
         self.assertEqual({key: data["user_status"][key] for key in ("lv", "exp", "ryo", "anitama", "bp_max")}, {
             "lv": 2, "exp": 100, "ryo": 456, "anitama": 12, "bp_max": 3,
         })
-        self.assertEqual(data["lv_status"]["pl_maxconsumption"], 101)
+        self.assertEqual(data["lv_status"]["pl_maxconsumption"], 20)
         self.assertEqual(data["lv_status"]["pl_beforexp"], 100)
         self.assertEqual(data["lv_status"]["pl_nextexp"], 221)
-        self.assertEqual((data["user_status"]["stamina"], data["user_status"]["bp"]), (50, 2))
+        self.assertEqual((data["user_status"]["stamina"], data["user_status"]["bp"]), (10, 2))
         with database.commander.commander_transaction(self.db) as transaction:
-            self.assertEqual(transaction.read("a")[:4], (50, 100, 2, 100))
+            self.assertEqual(transaction.read("a")[:4], (10, 100, 2, 100))
         with self.assertRaisesRegex(LookupError, "migration"):
             self.project("b")
         with database.commander.commander_transaction(self.db) as transaction:
@@ -57,21 +57,21 @@ class HomeStateTests(unittest.TestCase):
         recovery.update(self.db, "a", rules, resource="stamina", amount=10, now=100)
         data = self.project(now=250)
         self.assertEqual((data["user_status"]["stamina"], data["user_status"]["stm_need_sec"]),
-                         (91, 30))
+                         (10, 30))
         with database.commander.commander_transaction(self.db) as transaction:
             commander_state.award_in_transaction(
                 transaction, "a", 121, self.commander, self.resources, now=250)
         data = self.project(now=300)
         self.assertEqual((data["user_status"]["lv"], data["lv_status"]["pl_maxconsumption"],
                           data["user_status"]["stamina"], data["user_status"]["bp_max"]),
-                         (3, 102, 92, 3))
+                         (3, 20, 30, 3))
         self.assertEqual(data["lv_status"]["pl_maxfriend"], 50)
         self.assertEqual(data["rec_stm_h"], 20)
 
     def test_level_bonus_stops_at_six_and_does_not_bank_recovery_time(self):
         rules = commander_state.recovery_rules(2, self.resources)
         with database.commander.commander_transaction(self.db) as tx:
-            recovery.initialize_in_transaction(tx, "a", rules, 50, 1, now=100)
+            recovery.initialize_in_transaction(tx, "a", rules, 10, 1, now=100)
             for amount, expected in ((121, 5), (0, 5), (500, 6)):
                 commander_state.award_in_transaction(tx, "a", amount, self.commander,
                                                      self.resources, now=3700)
@@ -97,7 +97,7 @@ class HomeStateTests(unittest.TestCase):
 
     def test_incompatible_recovery_policy_is_not_silently_migrated(self):
         database.player.mark_tutorial_complete(self.db, "a")
-        old = commander_state.recovery_rules(1, self.resources)
+        old = commander_state.recovery_rules(4, self.resources)
         recovery.update(self.db, "a", old, now=100)
         with self.assertRaises(recovery.RecoveryConflict):
             self.project(now=200)
@@ -107,7 +107,7 @@ class HomeStateTests(unittest.TestCase):
     def test_formal_bp_is_shared_by_tutorial_spending_retries_and_home(self):
         rules = commander_state.recovery_rules(2, self.resources)
         with database.commander.commander_transaction(self.db) as transaction:
-            recovery.initialize_in_transaction(transaction, "a", rules, 50, 3, now=100)
+            recovery.initialize_in_transaction(transaction, "a", rules, 10, 3, now=100)
         database.player.set_tutorial_bp(self.db, "a", 0, 1)
         with ThreadPoolExecutor(max_workers=4) as pool:
             results = list(pool.map(lambda _: home_state.consume_tutorial_bp(
@@ -124,7 +124,7 @@ class HomeStateTests(unittest.TestCase):
     def test_tutorial_resource_receipt_failure_rolls_back_spend(self):
         rules = commander_state.recovery_rules(2, self.resources)
         with database.commander.commander_transaction(self.db) as transaction:
-            recovery.initialize_in_transaction(transaction, "a", rules, 50, 3, now=100)
+            recovery.initialize_in_transaction(transaction, "a", rules, 10, 3, now=100)
         with mock.patch.object(database.commander.CommanderTransaction, "record_tutorial_resource_use",
                                side_effect=RuntimeError("receipt failed")):
             with self.assertRaises(RuntimeError):

@@ -858,7 +858,7 @@ class SimulationTests(SignedRequestCase):
         self.post("request_battleSeq", user, **start, help_user_id=0)
         self.post("request_useStamina", user, **start, use_stamina=-1)
         result = self.post("request_battle_clr", user, btlclr_json='{"area_id":1}')
-        self.assertEqual((result["now_stamina"], result["now_bp"]), (99, 3))
+        self.assertEqual((result["now_stamina"], result["now_bp"]), (19, 3))
 
     def test_training_uses_normal_battle_and_accepts_stamina_confirmation(self):
         database.player.mark_tutorial_complete(self.db, "1")
@@ -878,7 +878,7 @@ class SimulationTests(SignedRequestCase):
             self.post("request_useStamina", **start, use_stamina=-1)
         self.assertEqual(seq, self.post("request_battleSeq", **start, help_user_id=0))
         result = self.post("request_battle_clr", btlclr_json='{"area_id":1}')
-        self.assertEqual((result["now_stamina"], result["now_bp"]), (99, 3))
+        self.assertEqual((result["now_stamina"], result["now_bp"]), (19, 3))
 
     def test_training_spends_and_settles_once(self):
         params = {"cam_mode": False, "adv_event_mode": False}
@@ -897,7 +897,7 @@ class SimulationTests(SignedRequestCase):
         self.assertEqual(seq, self.post("request_battleSeq", **start, help_user_id=0))
         clear = json.dumps({"area_id": 1, "money": 999999})
         result = self.post("request_battle_clr", btlclr_json=clear)
-        self.assertEqual((result["get_money"], result["get_exp"], result["now_stamina"]), (50, 10, 99))
+        self.assertEqual((result["get_money"], result["get_exp"], result["now_stamina"]), (50, 10, 19))
         self.post("request_battle_clr", btlclr_json=clear, expected=400)
         self.assertEqual(wallet.balance(self.db, "1")["money"], before + 50)
         self.assertEqual(self.post("request_mypage_stage", **params)["stage_array"][0]["clr_flag"], 1)

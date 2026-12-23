@@ -121,6 +121,9 @@ class UpdateMobanameTests(unittest.TestCase):
         post(service.UPDATE_DISPLAY_NAME_PATH)
         post(service.SAVE_CREATE_PATH, character_id=0, inviteCode="")
         post(service.SAVE_INITIALIZE_PATH)
+        initial = post(service.MY_PAGE_PATH)
+        self.assertEqual((initial["user_status"]["lv"], initial["user_status"]["stamina"],
+                          initial["lv_status"]["pl_maxconsumption"]), (1, 20, 20))
         balance = post(service.MONEY_PATH)
         post(service.OPTION_SET_PATH, awake_picture=1)
         post(service.REMOTE_SET_PATH, rem_gacha=1, rem_gacha_10=1, rem_gacha_boss=1,
@@ -140,7 +143,10 @@ class UpdateMobanameTests(unittest.TestCase):
         remote = post(service.REMOTE_GET_PATH, get_user_id=-1)
         self.assertEqual((remote["rem_gacha"], remote["rem_friend"], remote["rem_help"]), (1, 1, 1))
         self.assertEqual(post(service.MONEY_PATH), balance)
-        self.assertEqual(post(service.MY_PAGE_PATH)["saw_tutorial_topics"], 9)
+        restored = post(service.MY_PAGE_PATH)
+        self.assertEqual(restored["saw_tutorial_topics"], 9)
+        self.assertEqual((restored["user_status"]["stamina"],
+                          restored["lv_status"]["pl_maxconsumption"]), (20, 20))
         saved = post(service.CHARACTER_STOCK_PATH)["stock_array"][0]
         self.assertEqual((saved["char_id"], saved["serial_no"], saved["favorites"], saved["new_flag"]),
                          (unit["char_id"], unit["serial_no"], 1, False))

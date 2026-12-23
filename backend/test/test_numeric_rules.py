@@ -26,10 +26,10 @@ class NumericRulesTests(unittest.TestCase):
         self.assertNotIn("initial_attributes", character)
         recovery = numeric_rules.load_recovery_rules()
         self.assertEqual(recovery["stamina_cap_formula"], {
-            "base": 100, "per_commander_level": 1,
+            "base": 20, "levels_per_step": 3, "points_per_step": 5,
         })
-        self.assertEqual(numeric_rules.stamina_cap_for_commander_level(1, recovery), 100)
-        self.assertEqual(numeric_rules.stamina_cap_for_commander_level(100, recovery), 199)
+        self.assertEqual(numeric_rules.stamina_cap_for_commander_level(1, recovery), 20)
+        self.assertEqual(numeric_rules.stamina_cap_for_commander_level(100, recovery), 185)
         self.assertEqual(recovery["bp_cap"], 3)
         economy = numeric_rules.load_economy_rewards()
         self.assertEqual((economy["initial_money"], economy["initial_anitama"]), (1000, 100))
@@ -194,6 +194,10 @@ class NumericRulesTests(unittest.TestCase):
              lambda data: data.update(stamina_seconds_per_point=3599)),
             ("recovery_rules", numeric_rules.load_recovery_rules,
              lambda data: data.update(bp_cap=4)),
+            ("recovery_rules", numeric_rules.load_recovery_rules,
+             lambda data: data["stamina_cap_formula"].update(levels_per_step=0)),
+            ("recovery_rules", numeric_rules.load_recovery_rules,
+             lambda data: data["stamina_cap_formula"].update(points_per_step=-1)),
             ("economy_rules", numeric_rules.load_economy_rewards,
              lambda data: data.update(initial_money=True)),
             ("economy_rules", numeric_rules.load_economy_rewards,
