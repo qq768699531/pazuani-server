@@ -21,5 +21,6 @@ def ensure_frontend():
         actual = {name: hashlib.sha256((_DIST / name).read_bytes()).hexdigest() for name in files}
         if actual != manifest:
             raise RuntimeError(error)
+        return sorted(files | {"checksums.json"})
     except (OSError, ValueError) as exc:
         raise RuntimeError(error) from exc

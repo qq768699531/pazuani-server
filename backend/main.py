@@ -9,7 +9,7 @@ import threading
 from pathlib import Path
 
 SERVER_DIR = Path(__file__).resolve().parent
-sys.path.insert(0, str(SERVER_DIR / "account"))
+sys.path[:0] = [str(SERVER_DIR / "account"), str(SERVER_DIR)]
 
 import account_server
 from admin import atlas, routes as admin

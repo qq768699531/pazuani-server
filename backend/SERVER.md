@@ -1,3 +1,14 @@
+# 独立部署包
+
+在构建机完成下文的前端构建后，从仓库根目录运行 <code>python tools/package_server.py artifacts/server.zip</code>。输出必须为新文件。打包器校验后台发布文件，收录 Python 服务、SQL、规则、已构建后台、两份预加载清单、包内地图、图集、解码元数据和资源包。ZIP 含游戏资产，仅用于私有服务器部署。
+
+1. 将 ZIP 解压到目标机独立目录。使用 Python 3.12 环境，在解压目录执行 <code>python -m pip install -r backend/requirements.txt</code>。无需 Git、Node.js、开发机目录、前端源码、测试库或自定义 PYTHONPATH。
+2. 在目标机创建 runtime/private，按下文 MySQL 说明配置 mysql.json、mysql-password.txt、ApsaraDB-CA-Chain.pem 和 mysql.enabled，连接已初始化的 MySQL。数据库初始化工具留在构建机。将匹配的 original-cipher.key 和 original-signature.key 放在 runtime 下。以上文件均不随包传输。使用目标机的访问权限保护凭据。
+3. 从解压目录运行 <code>python -E -P -B backend/main.py</code>。从其他目录启动时传入该入口的绝对路径。Windows 还可使用看门狗。程序从自身位置定位 backend 与 runtime，保持回环监听。发布包不启用诊断、局域网后台或活动配置。目标机需要对 runtime 的日志、资源版本和补制头像目录有写权限。
+4. 更新时先停服，保留目标机私有配置、密钥、可选的 quest_v63000.json 和最新的 resource-versions.json。迁移已有服务时将它们带到新目录，首次发布才从 0 建立基线。用新包替换代码及完整资源集合，避免残留已下架的文件。预加载增量规则见下文。
+
+此次只改变服务部署位置。v63000 的资源清单、包名及缓存判断沿用下文的原版调用依据。QuestMap 仍按 map_id 加载部署目录内的三位编号包，见仓库 docs/QUEST_V63000.md。管理后台图集固定取同一部署目录，不再读取指向其他机器目录的配置。
+
 # Windows 服务启动
 
 > **当前开放范围**　签名接口仅开放登录、按定义库创建存档、核验存档初始化状态、读取新手教程战斗、已有存档与已核对的数据查询、后台配置的首领召唤和按月登录奖励。其他新手发放、其他抽卡、其他战斗及结算等未核实入口已关闭。后台仍可维护资料。下文涉及关闭入口的内容仅记录历史实现，实际开放清单见 `backend/account/signed_dispatch.py`。
@@ -197,7 +208,7 @@ MobageSDK 项目约定仅适用于隔离的测试服。创建订单会直接向�
 
 必杀图鉴仅对 `em_geo` 为 1–20 的必杀展示对应类型图标（属性 0 示例），普通技能没有已确认的图标映射。
 
-必杀图标与角色 bundle 是不同素材：仍需单独提供已核验的 `runtime\resource\GameObject\UI_common_2.prefab` 和 `runtime\resource\Texture2D\UI_common_2.png`，后台固定从部署根下 `runtime\resource` 读取，无需额外配置；旧的 `runtime\preview-unity-assets-root.txt` 仅保留作显式覆盖，不需要创建。类型 0–19 使用已核验的图集矩形并按角色属性乘色；无法确认已有资源目录中有可替代的图集。后台武将属性图标复用同一份已核验 prefab 与图集，原样裁取 `mark_honoo`、`mark_koori`、`mark_arashi`、`mark_sei`、`mark_ma` 对应属性 0–4，不额外需要其他文件；缺失或校验失败时返回明确错误，不替代为伪造图标。预览依赖包含在 `backend\requirements.txt`。
+必杀图标与角色 bundle 是不同素材：仍需单独提供已核验的 `runtime\resource\GameObject\UI_common_2.prefab` 和 `runtime\resource\Texture2D\UI_common_2.png`，后台固定从部署根下 `runtime\resource` 读取，无需额外配置；不读取外部图集目录配置。类型 0–19 使用已核验的图集矩形并按角色属性乘色；无法确认已有资源目录中有可替代的图集。后台武将属性图标复用同一份已核验 prefab 与图集，原样裁取 `mark_honoo`、`mark_koori`、`mark_arashi`、`mark_sei`、`mark_ma` 对应属性 0–4，不额外需要其他文件；缺失或校验失败时返回明确错误，不替代为伪造图标。预览依赖包含在 `backend\requirements.txt`。
 
 先启动模拟器或通过 USB 连接设备，执行 `adb devices`，确认只有一台设备且状态为 `device`。在服务器所在电脑上执行 `adb reverse tcp:53164 tcp:53184`，把设备端的 `53164` 转到服务器端的 `53184`。执行 `adb reverse --list` 检查转发记录。如果连接了多台设备，在两条命令的 `adb` 后加上 `-s <设备序列号>`，使用 `adb devices` 列出的实际序列号。命令报错时请检查设备授权及连接。设备断开重连后需重新检查转发，缺失时重新设置。服务不会执行 ADB 或修改转发，也无法确认设备或转发状态。
 

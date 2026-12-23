@@ -8,7 +8,6 @@ from admin import preview
 
 
 MAP_IDS = tuple(range(1, 51))
-_RUNTIME = Path(__file__).resolve().parents[2] / "runtime"
 
 
 @dataclass(frozen=True)
@@ -34,7 +33,7 @@ def _parse(data):
     return QuestMap(width, height, tiles, tuple(sorted(set(tiles))))
 
 
-def load_map(map_id, runtime=_RUNTIME):
+def load_map(map_id, runtime):
     if type(map_id) is not int or map_id not in MAP_IDS:
         raise ValueError("unknown quest map")
     root = Path(runtime).resolve() / "resource"

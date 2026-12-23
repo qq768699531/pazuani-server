@@ -320,13 +320,10 @@ def metadata_path(runtime, resource_root):
 
 def atlas_root(runtime, resource_root):
     del resource_root
-    configured = Path(runtime) / "preview-unity-assets-root.txt"
-    if configured.exists():
-        value = configured.read_text(encoding="utf-8").strip()
-        if not value:
-            raise ValueError("preview Unity assets root is empty")
-        return Path(value)
-    return Path(runtime) / "resource"
+    root = Path(runtime).resolve() / "resource"
+    if root.resolve() != root:
+        raise ValueError("unexpected preview resource link")
+    return root
 
 
 def _header(path, size, modified_ns):

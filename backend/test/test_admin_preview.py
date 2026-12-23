@@ -347,16 +347,11 @@ class PreviewTests(unittest.TestCase):
         self.assertEqual(admin_preview.metadata_path(root, None), root / "preview-global-metadata.dat")
         self.assertEqual(admin_preview.atlas_root(root, None), root / "resource")
 
-    def test_atlas_root_defaults_to_runtime_resource_and_keeps_explicit_override(self):
+    def test_atlas_is_always_in_the_deployment(self):
         root = Path(self.directory.name).resolve()
+        (root / "preview-unity-assets-root.txt").write_text(str(root.parent), encoding="utf-8")
         self.assertEqual(admin_preview.atlas_root(root, None), root / "resource")
         self.assertEqual(admin_preview.atlas_root(root, root / "elsewhere"), root / "resource")
-        override = root / "preview-unity-assets-root.txt"
-        override.write_text("custom-root\n", encoding="utf-8")
-        self.assertEqual(admin_preview.atlas_root(root, root / "resource"), Path("custom-root"))
-        override.write_text("  \n", encoding="utf-8")
-        with self.assertRaisesRegex(ValueError, "empty"):
-            admin_preview.atlas_root(root, root / "resource")
 
     def test_default_atlas_root_reports_missing_atlas(self):
         root = Path(self.directory.name)
@@ -364,15 +359,14 @@ class PreviewTests(unittest.TestCase):
         with self.assertRaisesRegex(admin_preview.PreviewError, "atlas_missing"):
             admin_preview.special_icon(admin_preview.atlas_root(root, None), 0, 0)
 
-    def test_explicit_override_can_select_reviewed_atlas(self):
+    def test_deployed_atlas_is_validated(self):
         root = Path(self.directory.name).resolve()
-        prefab = root / "GameObject" / "UI_common_2.prefab"
-        atlas = root / "Texture2D" / "UI_common_2.png"
-        prefab.parent.mkdir()
-        atlas.parent.mkdir()
+        prefab = root / "resource" / "GameObject" / "UI_common_2.prefab"
+        atlas = root / "resource" / "Texture2D" / "UI_common_2.png"
+        prefab.parent.mkdir(parents=True)
+        atlas.parent.mkdir(parents=True)
         prefab.write_bytes(b"bad")
         atlas.write_bytes(b"bad")
-        (root / "preview-unity-assets-root.txt").write_text(str(root), encoding="utf-8")
         with self.assertRaisesRegex(admin_preview.PreviewError, "atlas_invalid"):
             admin_preview.special_icon(admin_preview.atlas_root(root, None), 0, 0)
 
