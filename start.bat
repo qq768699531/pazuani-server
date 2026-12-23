@@ -15,7 +15,7 @@ echo Usage: start.bat [configure^|check^|serve] 1>&2
 exit /b 2
 
 :run
-pushd "%~dp0backend" || exit /b 1
+pushd "%~dp0src" || exit /b 1
 python -E -B -m game %action% --runtime "..\runtime"
 set "result=%errorlevel%"
 popd

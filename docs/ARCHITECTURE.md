@@ -10,7 +10,7 @@
 ## 服务端入口与后台编辑约束
 
 - 原版 6.3.0 的 dump.cs 第 66704–66739、71022 行区分 INetCheckSaveData 和 INetCreateSaveData。检查读取 SavedataCheckResponse.result 判断存档是否存在，创建携带选择与邀请码。v63000 的 routes.json 单列两条请求。签名路径按处理组唯一登记，开放表独立控制。未知路径维持 HTTP 404，已登记未开放维持签名错误 400。已放行却无处理逻辑属于服务端配置故障，返回 HTTP 503，不查询存档。
-- 监听配置只适用于本次启动，独立启动 AccountServer 仍受原回环地址限制。后台邮件详情和编辑按相同顺序计算版本，uid 不参与版本。玩家分区写入仅核对目标及必要依赖，保留事务和冲突检查。这些是项目内部约束。
+- 服务启动时读取持久配置，游戏、资源与后台共用同一监听地址和来源范围。后台邮件详情和编辑按相同顺序计算版本，uid 不参与版本。玩家分区写入仅核对目标及必要依赖，保留事务和冲突检查。这些是项目内部约束。
 - 原版 dump.cs 第 66205–66244、71431–71454 行的 INetReqBossGachaParam 与 INetReqBillBossGacha 区分面板与召唤，面板读取价格、库存和展示角色，召唤读取 get_chara、first_flag 和 boss_get。四条首领线路共用库存启用检查，不依赖其他抽取的测试开关。免费请求仍按原请求键校验目标，付费仍按订单与收据兑现。重放先于新抽取，不更改卡池、费用或历史记录。
 
 ### 002 武将升级经验表
@@ -21,25 +21,25 @@ CharacterLvupResponse.getExp（0x6D6CD0）按 rarity_id 查 rarity，再按 em_u
 
 用户指定沿用项目武将成长公式和素材配置，按定义库 star_level 生成 ★N，star_id 仅用作 rarity_id。上述配置不代表原服数值。目录缺失、星级冲突或累计门槛超出客户端有符号整数范围时返回 HTTP 503。
 
-> **当前开放范围**　签名接口仅开放登录、按定义库创建存档、核验存档初始化状态、读取新手教程战斗、已有存档与已核对的数据查询、后台配置的首领召唤和按月登录奖励。其他新手发放、其他抽卡、其他战斗及结算等未核实入口已关闭。后台仍可维护资料。下文涉及关闭入口的内容仅记录历史实现，实际开放清单见 `backend/game/signed_dispatch.py`。
+> **当前开放范围**　签名接口仅开放登录、按定义库创建存档、核验存档初始化状态、读取新手教程战斗、已有存档与已核对的数据查询、后台配置的首领召唤和按月登录奖励。其他新手发放、其他抽卡、其他战斗及结算等未核实入口已关闭。后台仍可维护资料。下文涉及关闭入口的内容仅记录历史实现，实际开放清单见 `src/game/signed_dispatch.py`。
 
-启动与安全配置见[服务操作说明](../backend/SERVER.md)。新闻、资源及客户端接口由同一 HTTP 服务提供；数据库保存游戏状态。接口与数据结构以服务代码为准，不将本文作为最终协议契约。
+启动与安全配置见[服务操作说明](SERVER.md)。新闻、资源及客户端接口由同一 HTTP 服务提供；数据库保存游戏状态。接口与数据结构以服务代码为准，不将本文作为最终协议契约。
 
 ## 武将资料
 
-[武将资料文件](../backend/game/character_sources.json)统一保存原版图鉴、媒体报道、立绘参照、技能依据与帖子链接。按区段维护资料，编号、武将、模型和图片各自独立。来源未确认的关联仍按待核实处理。
+[武将资料文件](../src/game/character_sources.json)统一保存原版图鉴、媒体报道、立绘参照、技能依据与帖子链接。按区段维护资料，编号、武将、模型和图片各自独立。来源未确认的关联仍按待核实处理。
 
-领域类 [CharacterSources](../backend/game/domain/character_sources.py) 汇总来源证据并核对立绘参照。文件读取与重复键校验由 [加载模块](../backend/game/character_sources.py) 负责。管理端从 [统一入口](../frontend/src/characters/sources.js) 引用同一份数据。觉醒门槛由独立玩法配置维护，玩家发现记录和定义库编辑仍由原事务处理。
+领域类 [CharacterSources](../src/game/domain/character_sources.py) 汇总来源证据并核对立绘参照。文件读取与重复键校验由 [加载模块](../src/game/character_sources.py) 负责。管理端从 [统一入口](../src/game/admin/frontend/src/characters/sources.js) 引用同一份数据。觉醒门槛由独立玩法配置维护，玩家发现记录和定义库编辑仍由原事务处理。
 
 ## 后端规则与事务
 
-`backend/game/domain` 处理数值校验与计算、抽取序号分配、资源恢复和钱包余额，不读取时钟、HTTP 或数据库。`account/numeric_rules.py` 负责读取定义库并保留原计算入口。`account/recovery.py` 在写锁内取时并保存结算结果；`account/wallet.py` 复用调用方事务，不自行提交。
+`src/game/domain` 处理数值校验与计算、抽取序号分配、资源恢复和钱包余额，不读取时钟、HTTP 或数据库。`src/game/numeric_rules.py` 负责读取定义库并保留原计算入口。`src/game/recovery.py` 在写锁内取时并保存结算结果；`src/game/wallet.py` 复用调用方事务，不自行提交。
 
-管理端修改经验时，`database/admin_player.py` 在同一写事务内检查版本并提供读写接口，`account/admin_progress.py` 协调经验变更、按旧上限结算和保留未编辑资源的计时。其他管理区段仍通过现有数据库模块处理。
+管理端修改经验时，`database/admin_player.py` 在同一写事务内检查版本并提供读写接口，`src/game/admin_progress.py` 协调经验变更、按旧上限结算和保留未编辑资源的计时。其他管理区段仍通过现有数据库模块处理。
 
 ## 自建规则与数据安全
 
-- 原版协议兼容功能只适用于受信任的本机环境，不验证 Mobage、账号或会话；不能通过代理暴露。协议共享签名不认证玩家身份，`user_id` 可被冒用。固定测试会话、空 OAuth 占位、设备状态响应，以及教程、抽取、餐厅、邮件、剧情赠礼等测试规则都不是原服务规则。未完成的认证、战斗和养成等不能据此视为可用或 APK 可玩。
+- 后端只接受配置的代理转发。代理校验不验证 Mobage、账号或会话，后台也没有登录验证。协议共享签名不认证玩家身份，`user_id` 可被冒用。固定测试会话、空 OAuth 占位、设备状态响应，以及教程、抽取、餐厅、邮件、剧情赠礼等测试规则都不是原服务规则。未完成的认证、战斗和养成等不能据此视为可用或 APK 可玩。
 - 原客户端没有已确认的抽取幂等标识；未携带自建 `local_request_id` 时重复请求会再次授予角色。餐厅喂食请求也没有幂等标识，重复请求会再次扣款或消耗物品。教程 BP 和首领结算的本地去重只适用于当前单场教程，不能推广到多场战斗。
 - 按项目规则，图鉴仅展示存档中当前持有或曾经获得的公开武将。角色属性可暂定 100，但不是原版数据。角色等级有上限，统帅没有游戏等级上限。
 - 角色设置按用户及角色类型保存，自动卖出、自动觉醒和高清默认关闭；现有客户端更新请求只保存前两项，高清尚无对应写入接口。[饭屋](RESTAURANT_HOME.md)按第一队队长实例核验，详情登记进店并结算满腹奖励，喂食限在店期间并与详情共享每日奖励，首次退出消费进店资格。
@@ -56,7 +56,7 @@ CharacterLvupResponse.getExp（0x6D6CD0）按 rarity_id 查 rarity，再按 em_u
 以下保留迁移说明中对离线客户端声明和静态逻辑的观察；仓库未随附可定位到具体文件或偏移的原始证据，不能将本地测试响应视为原服务证据：
 
 - 版本检查路径为 `GET /~app03/v63000/request_app_version.php`，正文声明整数 `app_version`。传输使用 UTF-8、RC4、Base64 和 HMAC-SHA1；携带数据的请求使用 `data` 表单字段，签名开启时还携带 `signature`，解密响应按签名、响应头、响应正文分行。完整认证和服务行为仍未知。
-- 对原版客户端调用链的分析显示，Mobage SDK 的 `PlatformListener.onLoginComplete(userId)` 经 UnityProxy 和 Unity 委托原样传入 `NetworkManager.onLoginComplete`；其 `user_id` 不等同于设备 ID 或自建账号 ID。20261219 测试包固定返回 `"1"`。新构建的测试包从测试服获取绑定的 ID，见 [SDK 接入说明](../backend/SERVER.md#mobagesdk)。SDK 与原服务如何创建、持久化该 ID 仍未知。
+- 对原版客户端调用链的分析显示，Mobage SDK 的 `PlatformListener.onLoginComplete(userId)` 经 UnityProxy 和 Unity 委托原样传入 `NetworkManager.onLoginComplete`；其 `user_id` 不等同于设备 ID 或自建账号 ID。20261219 测试包固定返回 `"1"`。新构建的测试包从测试服获取绑定的 ID，见 [SDK 接入说明](SERVER.md#mobagesdk)。SDK 与原服务如何创建、持久化该 ID 仍未知。
 - 创建存档的 `character_id` 是教程选择编号，不是角色 ID；红、黄、绿按钮分别为 0、2、1。v63000 的 `INetCreateSaveData.req`（0x6A51E8）把选择和 `inviteCode` 传给 `NetworkManager.RequestSavedataCreate`（0x6CFD7C），回调（0x6A5254）检查响应头，不读取业务正文。按用户确认的定义库配置，创档事务初始化所选武将、编队、钱包、体力、BP 和首页设置，成功返回 `{}`。同一选择和武将重试不重复发放，选择冲突拒绝，不发邀请码奖励。
 - v63000 的 `MyPageDirector` 持有 `INetReqMyFriendData`。其 `req`（0x6BCDFC）调用 `CreateJsonText4SessionID_UserID(true)`，通过 `BaseRequest` 发送签名请求。回调（0x6BCEB0）在正文引用非空时反序列化 `MyFriendDataResponse` 并写入 `GlobalWork.m_myFriendData`（0x6BCF60）。`friendList` 的元素 `MyFriendDataWk` 包含整数 `id` 和七项 `rem_*`。
 - 按用户确认的规则，`request_my_friend_data.php` 的 `userName` 取本人存档显示名，列表只含已确认的双向关系、好友公开号和该好友的七项设置，未设置默认关闭。好友关系确认时在同一事务登记双方公开号。查询不分配编号、不写设置，无好友返回空列表，缺失存档名、好友存档或公开号返回 409。好友申请、审批、删除等签名接口仍关闭。
@@ -74,7 +74,7 @@ CharacterLvupResponse.getExp（0x6D6CD0）按 rarity_id 查 rarity，再按 em_u
 
 ## 外部定义
 
-正式入口从同一个 MySQL 主库读取玩家状态、角色、技能、规则、教程映射和剧情赠礼。数据结构和校验分别以 [角色定义](../backend/game/character_definitions.py)、[教程映射](../backend/game/tutorial_catalog.py) 和 [剧情赠礼](../backend/game/story_gifts.py) 为准；已领取的赠礼配置不得更改。
+正式入口从同一个 MySQL 主库读取玩家状态、角色、技能、规则、教程映射和剧情赠礼。数据结构和校验分别以 [角色定义](../src/game/character_definitions.py)、[教程映射](../src/game/tutorial_catalog.py) 和 [剧情赠礼](../src/game/story_gifts.py) 为准；已领取的赠礼配置不得更改。
 
 空库初始化由离线工具执行。正式启动不会创建用户库或定义库文件。教程建档采用用户确认的自建映射，原服对应关系未核实。模板选择 0、1、2 分别对应慶次郎（图鉴 1）、弁丸（图鉴 5）、五右衛門（图鉴 9）。模板中对应武将 ID 分别为 1、5、9，建档只授予所选武将；缺少所引用角色时拒绝加载，不自动改选。
 
@@ -107,7 +107,7 @@ CharacterLvupResponse.getExp（0x6D6CD0）按 rarity_id 查 rarity，再按 em_u
 - 02　dump.cs 67519–67555、73547–73573 按 em_id 读取名称与正文，状态读取必杀、四个技能字段和 has_description。公开详情不依赖库存或发现记录。当前目录无武将传记正文，描述缺失或技能不完整时返回 404，不生成占位文本。
 - 03　回归资格与领取仍由 004、005 联动，用户指定仅过期重排的回归活动重新编号。详见 docs/GIFTS.md。
 - 04　INetCreateSaveData（dump.cs 66722）选择值与武将编号分开校验。重试核对初始选择、角色和初始化标志，只有插入新存档的事务读取初始配置。缺配置时同事务回滚。
-- 05 服务通过 start.bat 或 game 模块在前台运行。退出时关闭共用监听器，等待在途请求，关闭数据库连接池。配置变更后手动重启。
+- 05 发布版通过 python server.py 在前台运行，开发机可用 start.bat。退出时关闭共用监听器，等待在途请求，关闭数据库连接池。配置变更后手动重启。
 
 ## 第六轮架构复核
 

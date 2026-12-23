@@ -15,7 +15,7 @@ from game.character_collection import is_costume
 from tools.character_cache import AuditCache
 
 ROOT = Path(__file__).resolve().parents[1]
-SEED = ROOT / "backend/database/definition_bootstrap_v8.sqlite"
+SEED = ROOT / "src/database/definition_bootstrap_v8.sqlite"
 STATS = {"cost": "cost", "maxLevel": "em_maxlv", "hp": "em_hpmini", "attack": "em_atmini",
          "recovery": "em_remini", "maxHp": "em_hpmax", "maxAttack": "em_atmax", "maxRecovery": "em_remax"}
 GROUPS = {"初值": ("hp", "attack", "recovery"), "满级": ("maxHp", "maxAttack", "maxRecovery")}

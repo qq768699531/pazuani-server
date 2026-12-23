@@ -8,7 +8,7 @@ from game.character_sources import research_data
 
 
 ROOT = Path(__file__).resolve().parents[1]
-OUTPUT = ROOT / "backend/game/awakening_rules.json"
+OUTPUT = ROOT / "src/game/awakening_rules.json"
 
 
 def stages(labels):

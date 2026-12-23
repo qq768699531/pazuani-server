@@ -12,13 +12,13 @@ v8 保留 7,547 条角色定义的主键和模型，按游戏图像明示的编�
 
 | 资料 | 条数 | 复核范围 |
 | --- | ---: | --- |
-| [详情截图](../backend/game/character_sources.json)（screens） | 87 | 按画面 No. 汇总，同一条可有初始、满级和觉醒补图，保留历史编号 |
-| [图鉴头像](../backend/game/character_sources.json)（icons） | 30 | 逐个核对头像与模型，只有头像时不补角色名称或三围 |
-| [未编号截图](../backend/game/character_sources.json)（unlisted） | 7 | 按原图、名称和画面类型留查，不按同名调号 |
-| [双六、加护、合战表](../backend/game/character_sources.json)（guides） | 189 | 各表按编号合并，保留冲突与技能槽次序 |
-| [探索表](../backend/game/character_sources.json)（quest） | 90 | 使用经确认的更正号，原号单独记录 |
+| [详情截图](../src/game/character_sources.json)（screens） | 87 | 按画面 No. 汇总，同一条可有初始、满级和觉醒补图，保留历史编号 |
+| [图鉴头像](../src/game/character_sources.json)（icons） | 30 | 逐个核对头像与模型，只有头像时不补角色名称或三围 |
+| [未编号截图](../src/game/character_sources.json)（unlisted） | 7 | 按原图、名称和画面类型留查，不按同名调号 |
+| [双六、加护、合战表](../src/game/character_sources.json)（guides） | 189 | 各表按编号合并，保留冲突与技能槽次序 |
+| [探索表](../src/game/character_sources.json)（quest） | 90 | 使用经确认的更正号，原号单独记录 |
 
-各组有重叠，例如 No.2794 同时有头像和详情图，不能把表内各项相加作为独立武将数。[详情截图的模型比对](../backend/game/character_sources.json)（screen_matches）另存立绘依据。例如 No.1824 的無頼力士・雷電与模型 2337 的双手、腰带、前垂和闪电相符。画面未显示的字段不从同系列推断。Lv1 记初始值，明确满级的记满级值，中间等级保存在 `observation`，括号中的加成不计入基础三围。
+各组有重叠，例如 No.2794 同时有头像和详情图，不能把表内各项相加作为独立武将数。[详情截图的模型比对](../src/game/character_sources.json)（screen_matches）另存立绘依据。例如 No.1824 的無頼力士・雷電与模型 2337 的双手、腰带、前垂和闪电相符。画面未显示的字段不从同系列推断。Lv1 记初始值，明确满级的记满级值，中间等级保存在 `observation`，括号中的加成不计入基础三围。
 
 [No.2830 满级截图](https://truth.bahamut.com.tw/s01/201605/c23606bf2cacbbfd7d82506950245f40.PNG)确认模型 3435 为六星親分・国定忠治＋，满级三围 2682、3440、136。已撤销沿用前阶名称及由回复 83 推算初值的处理。
 
@@ -60,7 +60,7 @@ v8 保留 7,547 条角色定义的主键和模型，按游戏图像明示的编�
 
 ## 首批截图与复查方法（历史记录）
 
-[截图索引](../backend/game/character_sources.json)（screens）以图鉴号为键。来源为夏攸的[觉醒说明](https://forum.gamer.com.tw/C.php?bsn=23829&snA=65)、禪龍的[新手心得](https://forum.gamer.com.tw/C.php?bsn=23829&snA=66)、[输出武将前篇](https://forum.gamer.com.tw/C.php?bsn=23829&snA=67)、[后篇](https://forum.gamer.com.tw/C.php?bsn=23829&snA=68)、[武将评价](https://forum.gamer.com.tw/C.php?bsn=23829&snA=74)和[另组详情图](https://forum.gamer.com.tw/C.php?bsn=23829&snA=145)。只保存字段和原图链接。属性按头像外框推断，属于待核实线索。小字未辨清时留空或只记名称片段。
+[截图索引](../src/game/character_sources.json)（screens）以图鉴号为键。来源为夏攸的[觉醒说明](https://forum.gamer.com.tw/C.php?bsn=23829&snA=65)、禪龍的[新手心得](https://forum.gamer.com.tw/C.php?bsn=23829&snA=66)、[输出武将前篇](https://forum.gamer.com.tw/C.php?bsn=23829&snA=67)、[后篇](https://forum.gamer.com.tw/C.php?bsn=23829&snA=68)、[武将评价](https://forum.gamer.com.tw/C.php?bsn=23829&snA=74)和[另组详情图](https://forum.gamer.com.tw/C.php?bsn=23829&snA=145)。只保存字段和原图链接。属性按头像外框推断，属于待核实线索。小字未辨清时留空或只记名称片段。
 
 - 18 个编号有 Lv1，3 个有满级，8 个只见 Lv30。No.2681 有两张图，分别为 [Lv1](https://truth.bahamut.com.tw/s01/201605/59b70ddeb7e192708e331ec8c953e6ed.PNG) 和 [Lv80](https://truth.bahamut.com.tw/s01/201607/59dbe5086440f64c099dbbfecc51158a.PNG)。对应三围为 1975/1485/138 和 3397/2749/217，库中同号为兼続。No.2875 的画面为喜多川歌麿，库中为忍・藤林長門守。上述名称和数值仍需与实际版本核对。
 - `observation` 仅记录中间等级。三围按画面括号外读取，`awakening` 是拍摄时的觉醒值，`firstUnlock` 是画面明示的第一门槛。未见觉醒栏时不推测技能槽。未将这些卡片接入自动导入。
@@ -74,7 +74,7 @@ v8 保留 7,547 条角色定义的主键和模型，按游戏图像明示的编�
 在仓库根目录执行以下命令。首次运行将已核实的立绘配对、参照方向、资料正文、候选名称、链接和审计结果写入定义库同目录的 `character-audit/index.json`。后续只处理变化的资料、定义和受影响的关联。检索命令也会先刷新索引。
 
 ```powershell
-$env:PYTHONPATH="backend;."
+$env:PYTHONPATH="src;."
 python tools/audit_characters.py --incremental
 python tools/audit_characters.py --number 4697
 python tools/audit_characters.py --model 10006
@@ -87,7 +87,7 @@ python tools/audit_characters.py --name チュート丸と宝箱
 
 ## 复跑与查看
 
-仓库根目录设置 `$env:PYTHONPATH="backend;."` 后执行 `python tools/audit_characters.py --output research/character-audit`。默认只读 `runtime/definitions.sqlite`，可用 `--database` 指定其他 v8 定义库。增量索引默认写入 `research/character-audit/index.json`，核对其他库时可用 `--cache` 指定独立索引文件。省略 `--output` 仅打印汇总。运行时不联网，不访问玩家库。资源文件按同目录的 `resource/UI/img_character/texture_char` 核对，目录缺失时汇总值为 null。统计会随资料和定义库变化。
+仓库根目录设置 `$env:PYTHONPATH="src;."` 后执行 `python tools/audit_characters.py --output research/character-audit`。默认只读 `runtime/definitions.sqlite`，可用 `--database` 指定其他 v8 定义库。增量索引默认写入 `research/character-audit/index.json`，核对其他库时可用 `--cache` 指定独立索引文件。省略 `--output` 仅打印汇总。运行时不联网，不访问玩家库。资源文件按同目录的 `resource/UI/img_character/texture_char` 核对，目录缺失时汇总值为 null。统计会随资料和定义库变化。
 
 - `catalog.csv` 每条定义一行。按 `issues` 筛选结构和成长异常，按 `placeholder` 筛选占位名。`numbered` 表示有同号来源，允许存在冲突。`indirect` 为其他线索。`gaps` 表示同名且可关联的资料中缺哪些字段，含资料推定时仍需查看原始来源。
 - `review.csv` 仅列有明确编号且需核实的资料。`no` 为资料编号，`currentName` 是库内该号名称，`sameName` 是同名所在号，仅供查重。身份冲突时停止跨角色数值对比。`issues` 中箭头左侧为库值，右侧为资料值。

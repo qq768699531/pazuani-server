@@ -1,5 +1,0 @@
-__pycache__/
-*.py[cod]
-*.sqlite*
-!/database/definition_bootstrap_v7.sqlite
-*.db*

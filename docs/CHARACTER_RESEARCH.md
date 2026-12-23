@@ -8,14 +8,14 @@
 
 从[作品页](https://acg.gamer.com.tw/acgDetail.php?s=59972)、[哈啦板](https://forum.gamer.com.tw/B.php?bsn=23829)和[玩家图文](https://home.gamer.com.tw/artwork.php?sn=2211580)交叉检索。版面累计索引到 224 个不同主题。部分请求返回 HTTP 429，尚未逐帖读完正文与全部配图。当前[复核清单](CHARACTER_AUDIT.md#巴哈姆特资料复核)仅统计已有直接依据的资料。
 
-- [游戏截图](../backend/game/character_sources.json)（screens）保留画面编号、原图及发帖出处。例见[早期角色图](https://forum.gamer.com.tw/C.php?bsn=23829&snA=14)、[初始三围](https://forum.gamer.com.tw/C.php?bsn=23829&snA=50)、[觉醒截图](https://forum.gamer.com.tw/C.php?bsn=23829&snA=62)、[玩家拼图](https://forum.gamer.com.tw/C.php?bsn=23829&snA=81)及[强兵计划](https://forum.gamer.com.tw/C.php?bsn=23829&snA=204)。[已比对立绘](../backend/game/character_sources.json)（screen_matches）包括 No.937 对应模型 1175、No.1824 对应 2337、No.2794 对应 1667、No.3238 对应 3872、No.4016 对应 4710。
-- [圣兽帖子二楼](https://forum.gamer.com.tw/C.php?bsn=23829&snA=229#cf430)的三张图鉴列表提供 [30 个带编号头像](../backend/game/character_sources.json)（icons）。其中 15 项另有玩家正文名称。No.2797 的进化画面确认北方神獣・玄武、Cost 31。画面为 Lv99、觉醒 +10，不把显示三围当成未加成满级值。只有头像时仅核对编号与模型，外框属性属于资料推定。
-- [未编号资料](../backend/game/character_sources.json)（unlisted）单列抽取、进化、觉醒等画面，保留名称与原图。进化素材和加护条件仍须独立核实。[双六、加护、合战表](POSTERS.md)合并后保留每个出处，探索表另列。
+- [游戏截图](../src/game/character_sources.json)（screens）保留画面编号、原图及发帖出处。例见[早期角色图](https://forum.gamer.com.tw/C.php?bsn=23829&snA=14)、[初始三围](https://forum.gamer.com.tw/C.php?bsn=23829&snA=50)、[觉醒截图](https://forum.gamer.com.tw/C.php?bsn=23829&snA=62)、[玩家拼图](https://forum.gamer.com.tw/C.php?bsn=23829&snA=81)及[强兵计划](https://forum.gamer.com.tw/C.php?bsn=23829&snA=204)。[已比对立绘](../src/game/character_sources.json)（screen_matches）包括 No.937 对应模型 1175、No.1824 对应 2337、No.2794 对应 1667、No.3238 对应 3872、No.4016 对应 4710。
+- [圣兽帖子二楼](https://forum.gamer.com.tw/C.php?bsn=23829&snA=229#cf430)的三张图鉴列表提供 [30 个带编号头像](../src/game/character_sources.json)（icons）。其中 15 项另有玩家正文名称。No.2797 的进化画面确认北方神獣・玄武、Cost 31。画面为 Lv99、觉醒 +10，不把显示三围当成未加成满级值。只有头像时仅核对编号与模型，外框属性属于资料推定。
+- [未编号资料](../src/game/character_sources.json)（unlisted）单列抽取、进化、觉醒等画面，保留名称与原图。进化素材和加护条件仍须独立核实。[双六、加护、合战表](POSTERS.md)合并后保留每个出处，探索表另列。
 
 在仓库根目录执行下列命令可继续核对。工具从本地缓存和版面正文提取主题、表格字段及图片链接，不自动认图或写入定义库。
 
 ```powershell
-$env:PYTHONPATH="backend;."
+$env:PYTHONPATH="src;."
 python tools/gamer_leads.py --offline
 python tools/gamer_leads.py --limit 5
 python tools/audit_characters.py --incremental
@@ -72,7 +72,7 @@ python tools/audit_characters.py --incremental
 
 ## ケモドライブ图鉴与进化宣传图
 
-[ケモドライブ介绍文章](https://kemodrive.com/pazani-introduction)「魅力的なキャラクター達」一节有六张图鉴和两张进化宣传图。[核对表](../backend/game/character_sources.json)（kemodrive）以客户端模型号为键。图鉴号只读画面左上角的 No.，不从图片文件名、网页附件编号或排列顺序取值。用立绘特征点筛选模型，再核对武器、服饰、姿势和闪光。星级按本张图上的星标读取，属性按描边颜色推定，属于待核实配置。
+[ケモドライブ介绍文章](https://kemodrive.com/pazani-introduction)「魅力的なキャラクター達」一节有六张图鉴和两张进化宣传图。[核对表](../src/game/character_sources.json)（kemodrive）以客户端模型号为键。图鉴号只读画面左上角的 No.，不从图片文件名、网页附件编号或排列顺序取值。用立绘特征点筛选模型，再核对武器、服饰、姿势和闪光。星级按本张图上的星标读取，属性按描边颜色推定，属于待核实配置。
 
 | 画面 No. | 模型 | 名称 | 星级 | 推定属性 | 占位模型 → 待核实编号 |
 | --- | --- | --- | --- | --- | --- |
@@ -91,7 +91,7 @@ python tools/audit_characters.py --incremental
 
 ## 缺少小头像的武将
 
-[立绘补录表](../backend/game/character_sources.json)（portrait_matches）覆盖 128 个曾因小头像缺失而被排除的武将模型。用定义库已有的模型关联查找唯一武将，核对本体、姿势、衣饰、道具、边框和闪光效果。每个模型保留自己的武将主键、图鉴号、进化关系和发现记录。资料尚未确认这些形态的独立图鉴号。用图像推定的名称、属性和参数均属待核实，不能视为原服记录。
+[立绘补录表](../src/game/character_sources.json)（portrait_matches）覆盖 128 个曾因小头像缺失而被排除的武将模型。用定义库已有的模型关联查找唯一武将，核对本体、姿势、衣饰、道具、边框和闪光效果。每个模型保留自己的武将主键、图鉴号、进化关系和发现记录。资料尚未确认这些形态的独立图鉴号。用图像推定的名称、属性和参数均属待核实，不能视为原服记录。
 
 - `source` 是经复核的参照模型。83 项核对到同形资料，`mirrored` 标记主体方向，其中 43 项为镜像，40 项同向，部分文字、局部配件方向不同。先核查游戏画面，再查[FC2 正文](FC2.md)，海报仅补充同名同形且无冲突的字段。对有分歧的 Cost 等字段留空。以模型 10006 为例，按参照模型 5004 关联的ふなっしー资料补齐常时技能和首个觉醒技能。原编号 No.732 仍归模型 5004。
 - 其余 45 项只按原画、官方资料或同组线索命名，依据可辨认的描边推定属性。缺少 `mirrored` 时不套用参照模型的参数。全表含 23 条 `provisional` 暂称，例如仅能辨认配饰的墨镜雏鸟和[寿司联动配图](https://gamebiz.jp/news/356248)中的五种寿司。模型 10080 只见灰色「仮」字样，未填属性。未确认的星级仍用模板值 0，未确认的技能槽清空模板技能。
@@ -101,29 +101,29 @@ python tools/audit_characters.py --incremental
 新环境执行 [FC2 导入](FC2.md#新环境导入)时一并补录。仅需这一批时，在仓库根目录运行下列命令。预览回滚，停服后追加 `--apply` 事务写入，重启后加载。只处理参数与模板一致且不含自定义必杀覆盖的唯一武将，重复执行保留已编辑条目，不访问玩家库。
 
 ```powershell
-$env:PYTHONPATH = "backend;."
+$env:PYTHONPATH = "src;."
 python tools/restore_fc2.py --portraits-only
 python tools/restore_fc2.py --portraits-only --apply
 ```
 
 ## 应用到运行库
 
-从仓库根目录设置 `$env:PYTHONPATH="backend;."`，执行 `python backend/game/restore_characters.py` 预览。停服后追加 `--apply` 会备份定义库并在事务内核对、写入和校验。可用 `--runtime` 指定另一套双库目录。重启加载。还原优先于玩家持有状态和手工编辑。已确认的必杀会清除对应的自定义覆盖，未报道的成长数值保留现值。有常时技能资料时整组还原技能槽，未列出的觉醒槽按项目规则置空，避免残留模板技能。不改写模板或玩家库存。图鉴号仅按上文列出的明确映射调整。
+从仓库根目录设置 `$env:PYTHONPATH="src;."`，执行 `python src/game/restore_characters.py` 预览。停服后追加 `--apply` 会备份定义库并在事务内核对、写入和校验。可用 `--runtime` 指定另一套双库目录。重启加载。还原优先于玩家持有状态和手工编辑。已确认的必杀会清除对应的自定义覆盖，未报道的成长数值保留现值。有常时技能资料时整组还原技能槽，未列出的觉醒槽按项目规则置空，避免残留模板技能。不改写模板或玩家库存。图鉴号仅按上文列出的明确映射调整。
 
-配置来源为 [character_sources.json#/famitsu](../backend/game/character_sources.json)（famitsu）、[character_sources.json#/kemodrive](../backend/game/character_sources.json)（kemodrive） 和 [character_sources.json#/quest](../backend/game/character_sources.json)（quest）。技能说明为日文概述。[必杀攻略](https://app.famitsu.com/20130214_128894/) 与客户端图形表用于生成必杀说明。geo 从 1 开始。每种技能的 level 与觉醒 unlock 独立，技能名及等级相同但描述或参数冲突时整批回滚。rates 按目标属性逐项记录，null 表示未知。图鉴号 5918 的氷嵐聖の休息按三色分别保留，6541 的聖魔の休息按两色保留。已知目标逐色优先，缺失倍率才采用下述拟合。
+配置来源为 [character_sources.json#/famitsu](../src/game/character_sources.json)（famitsu）、[character_sources.json#/kemodrive](../src/game/character_sources.json)（kemodrive） 和 [character_sources.json#/quest](../src/game/character_sources.json)（quest）。技能说明为日文概述。[必杀攻略](https://app.famitsu.com/20130214_128894/) 与客户端图形表用于生成必杀说明。geo 从 1 开始。每种技能的 level 与觉醒 unlock 独立，技能名及等级相同但描述或参数冲突时整批回滚。rates 按目标属性逐项记录，null 表示未知。图鉴号 5918 的氷嵐聖の休息按三色分别保留，6541 的聖魔の休息按两色保留。已知目标逐色优先，缺失倍率才采用下述拟合。
 
 客户端 SkillParam 无独立等级字段，每级各自绑定技能和效果记录。按客户端 PuzzleSkillType 枚举及现有字段编码，闇の刀 LV3 作用于魔（1.15），氷の旗印 LV3 针对炎（0.85）。探索步数只录入有依据的 LV1、2、4，各自增加 1、2、4 步，不插值补 LV3。毒、熔岩免疫只录入明确无效的 LV5。以上是从报道效果向客户端字段的换算，未取得原服报文对照。
 
 ### 技能图鉴的类型和出处
 
-[技能类型表](../backend/game/character_sources.json)（skill_types）按完整名称关联客户端 `PuzzleSkillType` 枚举名。[导入工具](../backend/game/skill_research.py)仅拆分末尾的 LV 等级和已核对的异写。图鉴显示从 0 开始的索引，协议值为索引加 1，空栏保留 0。各等级独立保存，常时与觉醒分栏，缺少觉醒门槛也可导入。原图描述的是效果，归入客户端枚举属于项目约定。
+[技能类型表](../src/game/character_sources.json)（skill_types）按完整名称关联客户端 `PuzzleSkillType` 枚举名。[导入工具](../src/game/skill_research.py)仅拆分末尾的 LV 等级和已核对的异写。图鉴显示从 0 开始的索引，协议值为索引加 1，空栏保留 0。各等级独立保存，常时与觉醒分栏，缺少觉醒门槛也可导入。原图描述的是效果，归入客户端枚举属于项目约定。
 
-- `posterSkill` 关联[原图说明表](../backend/game/character_sources.json)（poster_skills），`images` 直接链接截图，`screens` 指向[武将截图](../backend/game/character_sources.json)（screens）中的图鉴号。技能详情可打开原图。比如[探索奖励海报](https://assets.st-note.com/img/1730623554-qNXMGvtwBHId81nP5ODigoCy.jpg?width=1200)分别列出了「反撃の名人LV2」「多色攻撃・炎氷嵐魔LV2」和「神気回天・嵐LV4」的发动条件或作用对象。
+- `posterSkill` 关联[原图说明表](../src/game/character_sources.json)（poster_skills），`images` 直接链接截图，`screens` 指向[武将截图](../src/game/character_sources.json)（screens）中的图鉴号。技能详情可打开原图。比如[探索奖励海报](https://assets.st-note.com/img/1730623554-qNXMGvtwBHId81nP5ODigoCy.jpg?width=1200)分别列出了「反撃の名人LV2」「多色攻撃・炎氷嵐魔LV2」和「神気回天・嵐LV4」的发动条件或作用对象。
 - `fc2` 按等级记录 [FC2 Wiki](https://puzani.wiki.fc2.com/wiki/能力一覧) 的页面名，`-` 表示未分级。缺少对应图片时，`guide`、`famitsu` 和 `post` 分别标记攻略表、报道和玩家记录。No.1728 的两项能力见[同期文字记录](https://hello.2ch.sc/test/read.cgi/iPhone/1393648025/825)，「大将の采配」能解除总大将限制的依据为[玩家记录](https://note.com/4ramak1/n/n97f20452d7d1)。这些文字证据与原图分开展示。
 - 同级说明缺失时只借用同系列的作用方式，跨名称时由 `basedOn` 指定直接参照。例见「小夜時雨の太刀」参照「五月雨の太刀」。`inferredType` 标出效果已有描述、相近客户端分支仍有歧义的条目，包括固定两次普通攻击和以一项能力下降换取另一项提升。[幻惑戦法的公告](https://x.com/RacjinTweet/status/1612634204658929666)未给出效果，LV4、LV5 保留现有待核实类型，`unverified` 标为待核，说明留空。
 - 「火の刀」与「火の刀・陣」分别对应属性伤害和按同属性人数强化。「氷消しの達人」与「氷消しの達人・極」分别判断同消门槛和同消数量。神気系列按指定属性的能力值补正归入索引 75。多色旗印只采用资料列出的受击属性。毒和熔岩的减伤与免疫使用同一类枚举，部分减伤的实际执行仍待验证。
 
-在根目录执行 `python backend/game/restore_characters.py --types-only` 预览，追加 `--apply` 写入。只处理名称唯一、参数未设且说明可核对的独立技能，补齐空说明或更正与错配类型一起生成的默认说明。重复名称、共享效果、自定义说明和已配置数值的记录会跳过。类型与参数独立核对，本次分类不补造概率、倍率、次数或解锁条件。手动清空全部参数且文案未变的记录与导入记录无法区分。
+在根目录执行 `python src/game/restore_characters.py --types-only` 预览，追加 `--apply` 写入。只处理名称唯一、参数未设且说明可核对的独立技能，补齐空说明或更正与错配类型一起生成的默认说明。重复名称、共享效果、自定义说明和已配置数值的记录会跳过。类型与参数独立核对，本次分类不补造概率、倍率、次数或解锁条件。手动清空全部参数且文案未变的记录与导入记录无法区分。
 
 未编号笔记只供查询。缺少端点时按 [FC2 的待核实成长规则](FC2.md)处理，后台区分原文值与估值。
 
@@ -157,4 +157,4 @@ python tools/restore_fc2.py --portraits-only --apply
 
 《小动物指南》0.30「召休」说明命色也参与掉落。v63000 的 FallInit 对命色使用整数百分数。0x5290B4 的召喚按增量乘 10 再应用叠加系数，0x5293E8 的休息按保留百分比计算，100 表示不变。具名且有 LV1 至 LV5 的召休缺少实测倍率时，每级 5 个百分点沿用估值。未提供等级时不推断倍率。六色等权及技能叠加由客户端处理，服务端不再修改棋盘权重。
 
-已导入旧倍率的库执行 `python backend/game/restore_characters.py --correct-rates` 预览，加 `--apply` 备份后转换。只转换名称、说明和整组参数均与旧生成值一致的记录。手工编辑直接填写客户端单位。校准覆盖上述分支，未验证所有类型的战斗表现。
+已导入旧倍率的库执行 `python src/game/restore_characters.py --correct-rates` 预览，加 `--apply` 备份后转换。只转换名称、说明和整组参数均与旧生成值一致的记录。手工编辑直接填写客户端单位。校准覆盖上述分支，未验证所有类型的战斗表现。

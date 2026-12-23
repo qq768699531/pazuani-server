@@ -47,10 +47,10 @@
 
 - 所有测试必须基于服务端。使用服务端测试环境、隔离存档、接口请求、响应、日志和数据库记录复现及验收，不操作游戏客户端进行测试。协议资料可以只读核对。涉及管理后台的前端检查仅作为服务端测试的补充。
 
-- 后端测试必须从仓库根目录执行，并设置 `PYTHONPATH` 包含 `backend` 和仓库根目录。PowerShell 使用 `$env:PYTHONPATH="backend;."`。
-- 图鉴相关回归至少运行 `backend.test.test_character_inventory` 和 `backend.test.test_character_definitions`。
+- 后端测试必须从仓库根目录执行，并设置 `PYTHONPATH` 包含 `src` 和仓库根目录。PowerShell 使用 `$env:PYTHONPATH="src;."`。
+- 图鉴相关回归至少运行 `tests.test_character_inventory` 和 `tests.test_character_definitions`。
 - 协议日志、未知路由和启动测试需要独立记录。它们依赖完整的测试数据库和 HTTP 生命周期，失败时不能归因到图鉴逻辑。
-- 提交前统一跑一次回归。先运行 `python -m compileall -q backend/game backend/database`，再将受影响的测试模块去重后一起运行。涉及前端时可并行运行前端测试和构建。后续修正只补跑失败项及新改动影响的用例，避免每改一条资料就重复整套回归。
+- 提交前统一跑一次回归。先运行 `python -m compileall -q src/game src/database`，再将受影响的测试模块去重后一起运行。涉及前端时可并行运行前端测试和构建。后续修正只补跑失败项及新改动影响的用例，避免每改一条资料就重复整套回归。
 
 ## 玩家编辑与卡池管理
 

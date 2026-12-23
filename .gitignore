@@ -69,6 +69,13 @@ db.sqlite3-journal
 /research/
 /artifacts/
 
+# Server source and admin build inputs
+/src/**/*.sqlite*
+!/src/database/definition_bootstrap_v8.sqlite
+/src/**/*.db*
+/src/game/admin/assets/
+/src/game/admin/frontend/node_modules/
+
 # Flask stuff:
 instance/
 .webassets-cache
