@@ -3,13 +3,13 @@ import unittest
 from pathlib import Path
 
 from database import admin_definitions as admin_database
-import character_definitions
-import character_collection
-import character_inventory
-import character_synthesis
+from game import character_definitions
+from game import character_collection
+from game import character_inventory
+from game import character_synthesis
 import database
 import database.player
-import gacha
+from game import gacha
 from database import definitions as definition_database
 from . import fixtures
 
@@ -38,7 +38,7 @@ class AdminDatabaseTests(unittest.TestCase):
         character_inventory.initialize(self.path)
 
     def test_reviewed_artwork_only_changes_untouched_templates(self):
-        import restore_characters
+        from game import restore_characters
         from database import core
 
         with core.connect(self.path) as db:
@@ -61,7 +61,7 @@ class AdminDatabaseTests(unittest.TestCase):
         self.assertEqual(restore_characters.restore(self.path, artwork=True), [])
 
     def test_reviewed_artwork_preserves_quest_number_and_skills(self):
-        import restore_characters
+        from game import restore_characters
 
         restore_characters.restore(self.path, commit=True)
         before = character_definitions.load(self.path)
@@ -84,8 +84,8 @@ class AdminDatabaseTests(unittest.TestCase):
 
     def test_resource_choices_and_special_link(self):
         from types import SimpleNamespace
-        from admin import resources
-        from resource_catalog import ROOT_PATH
+        from game.admin import resources
+        from game.resource_catalog import ROOT_PATH
 
         prefix = ROOT_PATH + "/Android/UI/img_character/texture_char/No_"
         catalog = SimpleNamespace(files={prefix + name for name in (
@@ -134,8 +134,8 @@ class AdminDatabaseTests(unittest.TestCase):
         self.assertEqual(character_definitions.load(self.path)[1], result[1])
 
     def test_generated_rates_match_client_operations_and_migrate_once(self):
-        import puzzle_rules
-        import restore_characters as restore
+        from game import puzzle_rules
+        from game import restore_characters as restore
 
         for index, key in [(0, "red"), (1, "blue"), (3, "yellow"), (4, "leaderat"),
                            (5, "leaderdf"), (6, "friendat")]:
@@ -155,7 +155,7 @@ class AdminDatabaseTests(unittest.TestCase):
         self.assertEqual(catalog[373]["param"]["em_cnat"]["em_cnat_leaderat"], 1.15)
 
     def test_kemodrive_screens_follow_models_and_preserve_unreported_fields(self):
-        import restore_characters
+        from game import restore_characters
 
         # The same portrait can belong to a different character after an artwork exchange.
         with database.core.connect(self.path) as db, db:
@@ -206,7 +206,7 @@ class AdminDatabaseTests(unittest.TestCase):
             self.assertEqual(catalog[key], before[key])
 
     def test_kemodrive_number_conflict_rolls_back(self):
-        import restore_characters
+        from game import restore_characters
 
         admin_database.update_characters(self.path, [{"id": 1063, "name": "Another character"}])
         before = character_definitions.load(self.path)
@@ -217,7 +217,7 @@ class AdminDatabaseTests(unittest.TestCase):
             self.assertEqual(after[key], before[key])
 
     def test_famitsu_screen_and_evolution_supplement(self):
-        import restore_characters as restore
+        from game import restore_characters as restore
 
         before = character_definitions.load(self.path)
         restore.restore(self.path, commit=True)
@@ -271,7 +271,7 @@ class AdminDatabaseTests(unittest.TestCase):
         self.assertEqual(catalog[544]["param"]["em_cnat"]["em_cnat_leaderat"], 0.25)
 
     def test_famitsu_ranking_matches_artwork_without_renumbering(self):
-        import restore_characters
+        from game import restore_characters
 
         # Separate the artwork from both the character ID and its book number.
         with database.core.connect(self.path) as db, db:
@@ -317,8 +317,8 @@ class AdminDatabaseTests(unittest.TestCase):
             self.assertEqual(catalog[key], before[key])
 
     def test_recovery_blocks_use_integer_percentages_and_preserve_other_colors(self):
-        import puzzle_rules
-        import restore_characters
+        from game import puzzle_rules
+        from game import restore_characters
 
         for name, wire, pink, colors in (
             ("命の召喚", 4, 15, [0] * 5),
@@ -335,8 +335,8 @@ class AdminDatabaseTests(unittest.TestCase):
         self.assertEqual(puzzle_rules.skill_preset(14)["em_cnat_pink"], 100)
 
     def test_independent_skill_levels_and_multiple_colors(self):
-        import restore_characters
-        import puzzle_rules
+        from game import restore_characters
+        from game import puzzle_rules
 
         mixed = {"name": "氷嵐聖の休息", "level": 3, "rates": {"氷": 0.7, "嵐": 0.8, "聖": 0.9}}
         fields = restore_characters.skill_effect(mixed)
@@ -368,7 +368,7 @@ class AdminDatabaseTests(unittest.TestCase):
             self.assertEqual([skill["em_cnat_ci"] for skill in stock["skill"]], steps)
 
     def test_restore_missing_skill_types(self):
-        import restore_characters as restore
+        from game import restore_characters as restore
         from database import core
 
         restore.restore(self.path, commit=True)
@@ -397,7 +397,7 @@ class AdminDatabaseTests(unittest.TestCase):
         self.assertEqual(character_definitions.load(self.path)[801]["param"]["em_cnat"]["em_cnattypeid"], 23)
 
     def test_quest_numbers_are_collection_numbers(self):
-        import restore_characters
+        from game import restore_characters
         before = character_definitions.load(self.path)
         admin_database.update_characters(self.path, [{"id": 7340, "name": "Custom"}])
         changed = restore_characters.restore(self.path, commit=True)
@@ -429,7 +429,7 @@ class AdminDatabaseTests(unittest.TestCase):
         self.assertEqual(admin_database.list_characters(self.path, "No.5382", 1, [8070])["total"], 0)
 
     def test_research_patch_and_team_cost(self):
-        import restore_characters
+        from game import restore_characters
 
         before = character_definitions.load(self.path)
         self.assertIn(801, restore_characters.restore(self.path))
@@ -552,7 +552,7 @@ class AdminDatabaseTests(unittest.TestCase):
         admin_database.update_character_statistics(
             self.path, 1, {"em_maxlv": str(maximum + 1)}, updated["revision"])
         self.assertEqual(character_definitions.load(self.path)[1]["param"]["em_maxlv"], maximum + 1)
-        import restore_characters
+        from game import restore_characters
         self.assertIn(1, restore_characters.restore(self.path, commit=True))
         self.assertEqual(character_definitions.load(self.path)[1]["param"]["em_maxlv"], 20)
 

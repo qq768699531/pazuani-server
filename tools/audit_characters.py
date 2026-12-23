@@ -9,9 +9,9 @@ import re
 import sqlite3
 import unicodedata
 
-import character_reference
-from character_sources import research_data
-from character_collection import is_costume
+from game import character_reference
+from game.character_sources import research_data
+from game.character_collection import is_costume
 from tools.character_cache import AuditCache
 
 ROOT = Path(__file__).resolve().parents[1]

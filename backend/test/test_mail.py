@@ -7,8 +7,8 @@ from unittest import mock
 import database
 import database.inventory
 import database.mail
-import mail
-import wallet
+from game import mail
+from game import wallet
 from . import fixtures
 
 

@@ -1,6 +1,6 @@
 import unittest
 
-import boss_settlement
+from game import boss_settlement
 
 
 class BossSettlementTests(unittest.TestCase):

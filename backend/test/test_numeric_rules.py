@@ -2,7 +2,7 @@ import sqlite3
 import tempfile
 import unittest
 
-import numeric_rules
+from game import numeric_rules
 from database import definitions
 from . import fixtures
 

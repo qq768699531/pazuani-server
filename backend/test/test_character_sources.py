@@ -3,7 +3,7 @@ from pathlib import Path
 import tempfile
 import unittest
 
-from character_sources import SOURCE_PATH, load_sources, research_data
+from game.character_sources import SOURCE_PATH, load_sources, research_data
 
 
 class CharacterSourceTests(unittest.TestCase):

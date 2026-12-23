@@ -3,7 +3,7 @@ from datetime import datetime, timezone
 from unittest import mock
 
 from database import activities, login_rewards, mail, player
-import wallet
+from game import wallet
 from .test_simulated_routes import SignedRequestCase
 
 
@@ -12,7 +12,7 @@ class LoginRewardTests(SignedRequestCase):
         super().setUp()
         mail.initialize_mail_rewards(self.db)
         player.mark_tutorial_complete(self.db, "1")
-        self.clock = self.enterContext(mock.patch("server_clock.unix_seconds"))
+        self.clock = self.enterContext(mock.patch("game.server_clock.unix_seconds"))
         self.time(1)
 
     def time(self, day, month=2):

@@ -3,13 +3,13 @@
 import json
 from unittest import mock
 
-import character_definitions
-import character_inventory
-import commander_state
+from game import character_definitions
+from game import character_inventory
+from game import commander_state
 import database.admin_player
 import database.commander
-import numeric_rules
-import recovery
+from game import numeric_rules
+from game import recovery
 from backend.test import fixtures, test_simulated_routes
 
 
@@ -18,7 +18,7 @@ class ClientContractTests(test_simulated_routes.SignedRequestCase):
         # Isolated save with one full bar in reserve, as reported in B06.
         with database.commander.commander_transaction(self.db) as tx:
             tx.save("1", 40, 100, 6, 100, (20, 180, 3, 3600))
-        with mock.patch("server_clock.unix_seconds", return_value=4000):
+        with mock.patch("game.server_clock.unix_seconds", return_value=4000):
             page = self.post("request_mypage")
             self.assertEqual(page["lv_status"]["pl_maxconsumption"], 20)
             self.assertEqual(page["user_status"]["stamina"], 40)
@@ -39,7 +39,7 @@ class ClientContractTests(test_simulated_routes.SignedRequestCase):
         # The level cap rises at 4 and 7. Neither transition grants stamina.
         steps = ((100, 2, 40, 20), (121, 3, 40, 20), (144, 4, 40, 25),
                  (169, 5, 50, 25), (196, 6, 50, 25), (225, 7, 50, 30))
-        with mock.patch("server_clock.unix_seconds", return_value=2000000000):
+        with mock.patch("game.server_clock.unix_seconds", return_value=2000000000):
             for xp, level, balance, cap in steps:
                 with self.subTest(level=level):
                     with database.commander.commander_transaction(self.db) as tx:
@@ -55,13 +55,13 @@ class ClientContractTests(test_simulated_routes.SignedRequestCase):
         with database.commander.commander_transaction(self.db) as tx:
             tx.save("1", 40, 100, 3, 100, (20, 180, 3, 3600))
             commander_state.award_in_transaction(tx, "1", 365, progression, rules, now=4000)
-        with mock.patch("server_clock.unix_seconds", return_value=4500):
+        with mock.patch("game.server_clock.unix_seconds", return_value=4500):
             page = self.post("request_mypage")
             self.assertEqual(page["lv_status"]["pl_maxconsumption"], 25)
             self.assertEqual(page["user_status"]["stamina"], 40)
 
     def test_spent_overflow_starts_a_fresh_recovery_interval(self):
-        with mock.patch("server_clock.unix_seconds", return_value=2000000000) as clock:
+        with mock.patch("game.server_clock.unix_seconds", return_value=2000000000) as clock:
             progress = database.admin_player.player_state(self.db, "1")["progress"]
             database.admin_player.update_section(
                 self.db, "1", "progress", {"stamina": 21}, progress["revision"])

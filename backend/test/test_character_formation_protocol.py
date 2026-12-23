@@ -4,8 +4,8 @@ import tempfile
 import unittest
 from contextlib import closing
 
-import character_formation_protocol as protocol
-import character_inventory as inventory
+from game import character_formation_protocol as protocol
+from game import character_inventory as inventory
 from . import fixtures
 
 

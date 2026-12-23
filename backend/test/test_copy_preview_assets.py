@@ -4,7 +4,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from admin import copy_preview_assets
+from game.admin import copy_preview_assets
 
 
 class CopyPreviewAssetsTests(unittest.TestCase):

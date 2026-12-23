@@ -1,6 +1,6 @@
 # FC2 武将图鉴、觉醒与进化
 
-[FC2 Wiki](https://puzani.wiki.fc2.com/) 是玩家整理的分期资料。[武将资料表](../backend/account/character_sources.json)（fc2）收录 41 个页面，合并同形态资料后共 1,047 条，原表涉及 1,025 个明确标注的 No.。后台「来源依据」在当前武将的卡片上展示已匹配资料及原文链接。
+[FC2 Wiki](https://puzani.wiki.fc2.com/) 是玩家整理的分期资料。[武将资料表](../backend/game/character_sources.json)（fc2）收录 41 个页面，合并同形态资料后共 1,047 条，原表涉及 1,025 个明确标注的 No.。后台「来源依据」在当前武将的卡片上展示已匹配资料及原文链接。
 
 ## 编号与模型
 
@@ -10,13 +10,13 @@
 - No.1026 和 1745 各有两套待核资料，分列保存。No.1395 的武振彦命・伊達政宗已有截图和模型，母・お市仍待核。只保留未匹配条目时按记录逐条判断，不能整号排除。
 - 14 条记录有多个候选名称。首次导入时，[No.116](https://puzani.wiki.fc2.com/wiki/武将No.061～120) 按用户指定采用「幻聖果心居士」，并保留「無幻果心居士」。[No.312 画面](https://truth.bahamut.com.tw/s01/201309/7d84ad44237ab03629f9b7f4de0946d2.PNG)为「無幻果心居士＋」，同时保留「幻聖果心居士＋」。未指定名称的先显示第一候选，重新导入保留后台定名。
 - 1,012 条记录有模型关联，其中 5 条仅保留旧号。按关联依据划分，562 条按头像比对，9 条结合立绘文字或海报核对，197 条按普通与闪光形态配对，244 条依同系列推定。另有 11 条仅按编号写入资料，保留模型待核提示。24 条同号或版本冲突记录仅供复核。No.1806 的六星属性保留，原本推定的模型 2327 已由[七星 No.2303 截图](https://truth.bahamut.com.tw/s01/201704/27eb24366e74bf7980c7604b5d7cddd6.PNG)确认，六星立绘另待核对。
-- 有模型证据时，按核对后的图鉴号批量调整归属。No.237 和 379 对应模型 270 和 366，No.342 和 382 对应模型 249 和 369。No.813 的立绘红旗印有「ファミ通」。立绘推定属于项目约定，参考[名将原型表](https://puzani.wiki.fc2.com/wiki/登場済みの名将一覧)和普通、闪光形态的配对关系。[未收录独立资料的配对槽位](../backend/account/character_sources.json)（fc2_slots）单独保存。
-- [截图与立绘比对](../backend/account/character_sources.json)（screen_matches）及[图鉴头像](../backend/account/character_sources.json)（icons）一并参与调号。只有头像而没有名称的资料只校正编号。缺少模型证据的无歧义 Wiki 资料沿用该号的模型并在后台标注。只调整图鉴号，保留各武将主键及模型。模板占位、未编辑的海报和推定形态可接收腾出的号码，遇到手工改动冲突则整批回滚。查看图鉴不会发放武将或建立发现记录。
+- 有模型证据时，按核对后的图鉴号批量调整归属。No.237 和 379 对应模型 270 和 366，No.342 和 382 对应模型 249 和 369。No.813 的立绘红旗印有「ファミ通」。立绘推定属于项目约定，参考[名将原型表](https://puzani.wiki.fc2.com/wiki/登場済みの名将一覧)和普通、闪光形态的配对关系。[未收录独立资料的配对槽位](../backend/game/character_sources.json)（fc2_slots）单独保存。
+- [截图与立绘比对](../backend/game/character_sources.json)（screen_matches）及[图鉴头像](../backend/game/character_sources.json)（icons）一并参与调号。只有头像而没有名称的资料只校正编号。缺少模型证据的无歧义 Wiki 资料沿用该号的模型并在后台标注。只调整图鉴号，保留各武将主键及模型。模板占位、未编辑的海报和推定形态可接收腾出的号码，遇到手工改动冲突则整批回滚。查看图鉴不会发放武将或建立发现记录。
 - 常时技能与每一栏觉醒技能分别导入。No.207 的觉醒技能为鋼鉄の槍LV2，No.145 的三个觉醒槽依次为地獄の劫火LV1、LV2、LV3。技能条目与门槛分别处理。
 
 ## 玩法依据
 
-[能力一览](https://puzani.wiki.fc2.com/wiki/能力一覧)列出各级战术、交涉和斥候的效果。[炎系评价](https://puzani.wiki.fc2.com/wiki/☆6☆7武将評価%28炎%29)等五系页面补充觉醒门槛和属性特攻。[玩法配置](../backend/account/awakening_rules.json)由 `python tools/build_awakening_rules.py` 从资料生成。门槛只在内存中按图鉴、阶段及技能名匹配，供客户端协议和战斗组装使用。定义库与玩家数据均不存门槛。未列明等级时保留技能，项目规则不自动激活。客户端类型与参数映射为项目约定，尚未逐项实机验证。
+[能力一览](https://puzani.wiki.fc2.com/wiki/能力一覧)列出各级战术、交涉和斥候的效果。[炎系评价](https://puzani.wiki.fc2.com/wiki/☆6☆7武将評価%28炎%29)等五系页面补充觉醒门槛和属性特攻。[玩法配置](../backend/game/awakening_rules.json)由 `python tools/build_awakening_rules.py` 从资料生成。门槛只在内存中按图鉴、阶段及技能名匹配，供客户端协议和战斗组装使用。定义库与玩家数据均不存门槛。未列明等级时保留技能，项目规则不自动激活。客户端类型与参数映射为项目约定，尚未逐项实机验证。
 
 | 能力 | 采用的效果 |
 | --- | --- |
@@ -28,7 +28,7 @@
 
 [No.721–780](https://puzani.wiki.fc2.com/wiki/武将No.721～780)与[觉醒合成](https://puzani.wiki.fc2.com/wiki/覚醒合成)给出四种狸的顺序与使用条件。No.739–742 分别为铜、银、金、黑狸，可用于不超过 4、5、6、7 星的目标。铜和黑的自身星级见原文，银和金的自身星级按四档顺序与使用条件推定。合成规则和 `awakeRaccoonDog` 使用定义库中实际的角色主键。
 
-[进化路线](../backend/account/character_evolution.py)只开放两端名称在相应星级唯一、已关联模型、前后形态互指且增加一星的 231 组记录。运行时核对两端图鉴号、模型、名称和星级。切换同一条目的候选名称不影响进化，例如 No.115 白上忍可进化至 No.116 的任一候选名称。[No.001–060](https://puzani.wiki.fc2.com/wiki/武将No.001～060)中的慶次郎按 No.001 → 002 → 003 → 004 进化。没有依据的路线不开放。
+[进化路线](../backend/game/character_evolution.py)只开放两端名称在相应星级唯一、已关联模型、前后形态互指且增加一星的 231 组记录。运行时核对两端图鉴号、模型、名称和星级。切换同一条目的候选名称不影响进化，例如 No.115 白上忍可进化至 No.116 的任一候选名称。[No.001–060](https://puzani.wiki.fc2.com/wiki/武将No.001～060)中的慶次郎按 No.001 → 002 → 003 → 004 进化。没有依据的路线不开放。
 
 觉醒值按进化前星级计算。四星及以下保留三分之一，五星升六星保留二分之一，六星升七星保留四分之三，均向下取整。后两种情形原值为正时至少保留 1。预览使用请求中的觉醒值，结算读取库存中主武将的实际值，按目标技能门槛重新计算技能。
 
@@ -39,7 +39,7 @@
 在仓库根目录执行，先初始化当前版本定义库。需要配合法米通等来源时先执行[基础资料导入](CHARACTER_RESEARCH.md)，再导入 FC2，最后按下节叠加纪念版资料。此步骤一并处理[缺少小头像的武将](CHARACTER_RESEARCH.md#缺少小头像的武将)，同立绘或镜像形态的参照记录不参与调号。无需玩家库。导入后重启服务以加载定义。
 
 ```powershell
-$env:PYTHONPATH = "backend/account;backend;."
+$env:PYTHONPATH = "backend;."
 python tools/restore_fc2.py
 python tools/restore_fc2.py --apply
 python tools/restore_character_reference.py
@@ -49,12 +49,12 @@ python tools/audit_characters.py --incremental --output research/character-audit
 
 两个导入工具均默认预览并回滚。停服后用 `--apply` 提交事务。FC2 工具另行备份定义库，可用 `--runtime` 指定目录。纪念版工具用 `--database` 指定定义库文件。输出数量包括参与调号的占位条目。导入工具拒绝修改模板库，重复预览应为 0。
 
-先按同形态游戏截图核实编号和可读字段，再用 Wiki 补齐名称、星级、属性、成长值、Cost、必杀和技能槽。[成长估值](../backend/account/character_sources.json)（growth_estimates）只填未报告的端点，采用样本倍率中位数。只有一端有数据，模板值会造成倒挂且没有样本时，另一端暂用同值。两者均为项目约定。仅在必杀与已知客户端定义相符时绑定。审计导出可查看差异、来源链接和仍需复核的条目。
+先按同形态游戏截图核实编号和可读字段，再用 Wiki 补齐名称、星级、属性、成长值、Cost、必杀和技能槽。[成长估值](../backend/game/character_sources.json)（growth_estimates）只填未报告的端点，采用样本倍率中位数。只有一端有数据，模板值会造成倒挂且没有样本时，另一端暂用同值。两者均为项目约定。仅在必杀与已知客户端定义相符时绑定。审计导出可查看差异、来源链接和仍需复核的条目。
 
 
 ## 纪念版主表以外的立绘
 
-[补录资料](../backend/account/character_reference_portraits.json)覆盖本轮 147 个公开占位条目。按原版模型定位立绘，和 纪念版 1.0.2 的 7,579 张角色立绘做 32×32 预乘透明度像素检索，保留最小均方差候选，另查水平镜像。再按下节的 64×64 方法复核。texturePathId 为纪念版纹理对象标识，textKey 为名称表完整键，两者均按字符串保存。另核对了 72 张换装立绘，不另建公开角色。
+[补录资料](../backend/game/character_reference_portraits.json)覆盖本轮 147 个公开占位条目。按原版模型定位立绘，和 纪念版 1.0.2 的 7,579 张角色立绘做 32×32 预乘透明度像素检索，保留最小均方差候选，另查水平镜像。再按下节的 64×64 方法复核。texturePathId 为纪念版纹理对象标识，textKey 为名称表完整键，两者均按字符串保存。另核对了 72 张换装立绘，不另建公开角色。
 
 图片相符仅证明资源复用。146 条可追溯到名称表，结合网页、主表同形态和立绘特征作待核实配对。网页只佐证其明确涉及的活动、角色或字段。没有原版编号证据时不改图鉴号。属性按原图描边或参照形态推定。已有定名仍补星级和属性，仅填模板零值，保留非零编辑值。一星和炎属性也编码为零，无法与未填值区分。
 
@@ -66,7 +66,7 @@ python tools/audit_characters.py --incremental --output research/character-audit
 
 ## 纪念版 1.0.2 参考资料
 
-[主表核对记录](../backend/account/character_reference.csv)按 ImageID 排列，保留了纪念版 ID、BookNumber、SpImageID、SeriesID 和日文名。来源为 Database-decrypted/CharaMaster.json（SHA-256 `27d41d5ee7378ba96d2948a9b8a9b28bd1861ac5c8b502e92d9de47b23f64abe`）按完整 ID 连接 names.csv（SHA-256 `4b18e0d1d6ff7b16cd3c22be7ff24c6237a4f479e51f5da867d2362c7c251f81`）的 text_key。previous_* 记录本次导入前的服务端值，含占位值及推定资料，不能用作原版编号证据。
+[主表核对记录](../backend/game/character_reference.csv)按 ImageID 排列，保留了纪念版 ID、BookNumber、SpImageID、SeriesID 和日文名。来源为 Database-decrypted/CharaMaster.json（SHA-256 `27d41d5ee7378ba96d2948a9b8a9b28bd1861ac5c8b502e92d9de47b23f64abe`）按完整 ID 连接 names.csv（SHA-256 `4b18e0d1d6ff7b16cd3c22be7ff24c6237a4f479e51f5da867d2362c7c251f81`）的 text_key。previous_* 记录本次导入前的服务端值，含占位值及推定资料，不能用作原版编号证据。
 
 跨版本关联属于项目约定。5,198 条中有 5,179 条 ImageID 对应唯一 model_id。用这两个字段分别定位两版立绘，按预乘透明度缩放至 64×64 后转回 RGBA，记录 RGB 三通道中最大的平均绝对差与透明通道平均绝对差（0–255）。本批同号立绘两项均低于 3 和 1。图片名仅用于找图。其余 19 条只保留纪念版资料。SpImageID 有一图多用，仅供查询。
 

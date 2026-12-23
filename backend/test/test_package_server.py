@@ -16,7 +16,7 @@ class PackageTests(unittest.TestCase):
             bundle = "resource/UI/img_character/texture_char/No_1.assetbundle"
             excluded = {"private/mysql-password.txt", "original-cipher.key", "original-signature.key",
                         "private/requests.jsonl", "resource-versions.json", "users.sqlite",
-                        "resource/UI/notes.txt", "resource/other/file.assetbundle", "admin-lan-host.txt"}
+                        "resource/UI/notes.txt", "resource/other/file.assetbundle", "private/listeners.json"}
             for name in excluded | {bundle}:
                 path = root / name
                 path.parent.mkdir(parents=True, exist_ok=True)
@@ -37,10 +37,20 @@ class PackageTests(unittest.TestCase):
             with ZipFile(archive) as package:
                 self.assertFalse(any(name.endswith(".sqlite") or name.startswith("backend/test/")
                                      for name in package.namelist()))
+                self.assertIn("start.bat", package.namelist())
+                self.assertIn("backend/game/admin/dist/index.html", package.namelist())
+                self.assertFalse(any(name.startswith("backend/admin/") for name in package.namelist()))
                 package.extractall(deployed)
-            result = subprocess.run([sys.executable, "-E", "-P", "-B", str(deployed / "backend/main.py")],
-                                    cwd=root, capture_output=True, timeout=30)
+            if sys.platform == "win32":
+                for action in ([], ["check"]):
+                    result = subprocess.run([str(deployed / "start.bat"), *action], cwd=root,
+                                            capture_output=True, timeout=30)
+                    self.assertNotEqual(result.returncode, 0)
+                    self.assertIn(b"listeners.json", result.stderr)
+            result = subprocess.run([sys.executable, "-E", "-B", "-m", "game", "serve",
+                                     "--runtime", str(deployed / "runtime")],
+                                    cwd=deployed / "backend", capture_output=True, timeout=30)
             self.assertNotEqual(result.returncode, 0)
-            self.assertIn(b"MySQL required: missing runtime/private/mysql.enabled", result.stderr)
-            self.assertTrue((deployed / "runtime").is_dir())
+            self.assertIn(b"listeners.json", result.stderr)
+            self.assertFalse((deployed / "runtime").exists())
             self.assertFalse((root / "runtime").exists())

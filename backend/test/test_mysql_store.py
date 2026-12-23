@@ -22,7 +22,7 @@ class MySQLTests(unittest.TestCase):
         from types import SimpleNamespace
         from unittest.mock import MagicMock, patch
         from database.mysql_store import Session
-        import gifts
+        from game import gifts
         session = Session(MagicMock())
         cursor = session.db.cursor.return_value
         cursor.fetchone.return_value = (3,)
@@ -64,7 +64,7 @@ class MySQLTests(unittest.TestCase):
         from unittest.mock import MagicMock, patch
         from database import admin_inventory, admin_definitions, definitions
         from database.mysql_store import Session
-        import numeric_rules
+        from game import numeric_rules
         db = Session(MagicMock())
         db.execute(admin_inventory._STATEMENTS["begin_write"])
         execute = db.db.cursor.return_value.execute
@@ -287,7 +287,7 @@ class MySQLTests(unittest.TestCase):
     def test_story_catalog_loads_three_queries_in_one_lease(self):
         from unittest.mock import MagicMock
         from pathlib import Path
-        import story_progress
+        from game import story_progress
         from database.paths import MySQLDatabase
         pool = MagicMock()
         db = MySQLDatabase(pool, Path("."))

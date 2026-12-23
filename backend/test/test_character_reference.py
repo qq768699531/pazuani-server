@@ -5,11 +5,11 @@ import sqlite3
 import tempfile
 import unittest
 
-import character_definitions
-import character_evolution
+from game import character_definitions
+from game import character_evolution
 from database import definitions
-from character_sources import research_data
-import character_reference
+from game.character_sources import research_data
+from game import character_reference
 from tools import restore_fc2, restore_character_reference
 
 

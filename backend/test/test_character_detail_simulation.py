@@ -3,9 +3,9 @@ import os
 import tempfile
 import unittest
 
-import character_detail
+from game import character_detail
 from . import character_detail_simulation
-import character_inventory
+from game import character_inventory
 from . import fixtures
 from .test_character_detail import fixture
 

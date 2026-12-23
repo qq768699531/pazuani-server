@@ -11,9 +11,9 @@ from types import SimpleNamespace
 from unittest import mock
 from PIL import Image
 
-from admin import preview as admin_preview
-from admin import preview_worker
-from resource_catalog import ResourceCatalog
+from game.admin import preview as admin_preview
+from game.admin import preview_worker
+from game.resource_catalog import ResourceCatalog
 
 
 def fixture(kind):
@@ -153,7 +153,7 @@ class PreviewTests(unittest.TestCase):
         self.assertLessEqual(cache._bytes, 10)
 
     def test_reviewed_avatar_crops_preserve_alpha_and_frame_the_subject(self):
-        from admin import avatars
+        from game.admin import avatars
 
         self.assertEqual(len(avatars.CROPS), 128)
         for crop in avatars.CROPS.values():
@@ -194,7 +194,7 @@ class PreviewTests(unittest.TestCase):
             admin_preview.generate_avatar(self.bundle, 4916, self.metadata)
 
     def test_avatar_bundle_uses_its_own_cab_and_path_with_the_original_pointer(self):
-        from admin import avatars
+        from game.admin import avatars
 
         texture = mock.Mock(m_Name="No_4916", image=Image.new("RGBA", (256, 256), "blue"))
         texture.object_reader.path_id = 19
@@ -420,7 +420,7 @@ class PreviewTests(unittest.TestCase):
                 preview_worker._decode(b"data", "No_1")
 
     def test_worker_memory_limit_blocks_large_allocation(self):
-        code = ("from admin.preview_worker import _limit_resources; "
+        code = ("from game.admin.preview_worker import _limit_resources; "
                 "_limit_resources(); "
                 "bytearray(600 * 1024 * 1024)")
         result = subprocess.run([sys.executable, "-c", code], capture_output=True, timeout=20)

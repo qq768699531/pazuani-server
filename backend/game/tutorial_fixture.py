@@ -1,0 +1,91 @@
+"""仅供客户端回环测试的虚构教程战斗数据。"""
+
+from game import tutorial_catalog
+
+# 教程查询物品 22；图集存在 item_22，原版参数与对应关系尚未确认。
+TUTORIAL_ITEM_ID = 22
+TUTORIAL_ITEM_PARAMETERS = {
+    "use_item_id": 22, "name": "Local test", "txt": "", "ctgry_id": 0, "icon_id": 22,
+}
+
+
+def build_tutorial_level_data():
+    # Original client protocol keys for the local star level-up table.
+    return {
+        "rarity": [{
+            "rarity_id": 0,
+            "em_uptableid": 0,
+            "em_getexprate": 1.0,
+            "rarity_name": "Local test",
+        }],
+        "lvupNew": [{"em_uptableid": 0, "exp_array": [0, 100]}],
+    }
+
+
+def build_tutorial_story():
+    return {
+        "top_event_id": 1,
+        "start_event_id": 1,
+        "end_event_id": 2,
+        "home_event_id": 1,
+        "area_id": -1,
+        "advPartId": 1,
+    }
+
+
+def build_tutorial_boss_result(damage, bp, character_id):
+    hp = max(0, 100 - damage)
+    return {
+        "resultType": 1 if hp == 0 else 2,
+        "ryo": 0,
+        "exp": 0,
+        "lv_param": [{
+            "pl_lv": 1, "pl_nextexp": 100, "pl_maxconsumption": 0,
+            "pl_maxcost": 0, "pl_maxfriend": 0,
+        }],
+        "findPoint": 0,
+        "damagePoint": 0,
+        "beforeTotalPoint": 0,
+        "bossParam": {
+            "name": "Local test", "lv": 1, "modelID": character_id, "attributeID": 0,
+            "raceName": "", "hp": hp, "hpMax": 100, "currentTime": 0,
+            "escapeTime": 0, "escaped": False, "finderID": 0,
+            "finderName": "Local test", "helpUsable": False, "uniqueID": "local-tutorial",
+        },
+        "activeBoss": 0,
+        "now_stamina": 0,
+        "now_bp": bp,
+    }
+
+
+def build_tutorial_battle(character_id):
+    character = {
+        "em_id": character_id,
+        "model_id": character_id,
+        "em_name": "Local test",
+        "em_race_name": "",
+        "em_attribute": 0,
+        "em_cnt": 3,
+        "em_maxlv": 1,
+        "em_hpmini": 100,
+        "em_hpmax": 100,
+        "em_hprate": 1.0,
+        "em_atmini": 10,
+        "em_atmax": 10,
+        "em_atrate": 1.0,
+        "em_remini": 5,
+        "em_remax": 5,
+        "em_rerate": 1.0,
+        "em_def": 0,
+        "em_defrate": 1.0,
+        "atk_num": 1,
+    }
+    friend = {
+        "char_id": character_id,
+        "lv": 1,
+        "param": character.copy(),
+        "awake_param": {},
+        "grace": [],
+        "skill": [],
+    }
+    return tutorial_catalog.battle_response(friend, character_id, character)

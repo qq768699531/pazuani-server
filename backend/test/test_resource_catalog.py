@@ -7,11 +7,12 @@ from http.client import HTTPConnection
 from http.server import HTTPServer
 from threading import Thread
 import unittest
+from .isolated_server import endpoint
 from pathlib import Path
 from types import SimpleNamespace
 from unittest import mock
 
-from resource_catalog import (
+from game.resource_catalog import (
     MESSAGE_TIMESTAMP_PATH, ROOT_PATH, ResourceCatalog, ResourceHandler, load_runtime_catalog,
 )
 
@@ -41,7 +42,7 @@ class ResourceCatalogTests(unittest.TestCase):
             self.assertIn(f"{ROOT_PATH}/Android/Event/xml/xml_Event_000001.assetbundle", catalog.files)
 
     def test_on_demand_bundles_do_not_expand_preload_or_override_disabled(self):
-        import gacha
+        from game import gacha
 
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
@@ -70,14 +71,14 @@ class ResourceCatalogTests(unittest.TestCase):
             self.assertEqual(catalog.complete_models, {2969})
             records = {i: dict(model_id=i, param={}, awake_param={}) for i in (2969, 4916)}
             server = SimpleNamespace(resource_catalog=catalog, character_catalog=records)
-            from admin import atlas
+            from game.admin import atlas
             atlas.publish(server, records)
             self.assertEqual(gacha.pool_ids(server.character_catalog), [2969])
             self.assertEqual(gacha.pool_ids(records), [2969, 4916])
 
     def test_reviewed_avatar_is_persisted_and_shared_by_preview_and_download(self):
-        from admin import preview, resources
-        from resource_catalog import AVATARS, PORTRAITS
+        from game.admin import preview, resources
+        from game.resource_catalog import AVATARS, PORTRAITS
 
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory).resolve()
@@ -127,8 +128,8 @@ class ResourceCatalogTests(unittest.TestCase):
                 make.assert_not_called()
 
     def test_new_avatar_directory_and_concurrent_original(self):
-        from admin import preview
-        from resource_catalog import AVATARS, PORTRAITS
+        from game.admin import preview
+        from game.resource_catalog import AVATARS, PORTRAITS
 
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory).resolve()
@@ -166,7 +167,7 @@ class ResourceCatalogTests(unittest.TestCase):
                 ResourceCatalog(root, {"AssetList_android.txt": index})
 
     def test_model_image_index_is_reused_for_catalog_instance(self):
-        from admin import resources
+        from game.admin import resources
 
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
@@ -275,6 +276,7 @@ class ResourceCatalogTests(unittest.TestCase):
             index = root / "list.txt"
             index.write_text("0,UI/sample,1,\n", encoding="ascii")
             server.resource_catalog = ResourceCatalog(root, {"AssetList_android.txt": index})
+            server.game_endpoint = endpoint(server.server_port)
             thread = Thread(target=server.serve_forever, args=(0.01,), daemon=True)
             thread.start()
             try:
@@ -319,7 +321,7 @@ class ResourceCatalogTests(unittest.TestCase):
         handler.send_header = mock.Mock()
         handler.end_headers = mock.Mock()
         handler.wfile = io.BytesIO()
-        handler.loopback_access = mock.Mock(return_value=None)
+        handler.game_access = mock.Mock(return_value=None)
         handler.do_GET()
         return handler
 

@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import { readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { resolve } from "node:path";
 
-const dist = resolve(import.meta.dirname, "../backend/admin/dist");
+const dist = resolve(import.meta.dirname, "../backend/game/admin/dist");
 const notice = resolve(dist, "THIRD_PARTY_NOTICES.txt");
 writeFileSync(notice, readFileSync(notice, "utf8").replaceAll("\r\n", "\n"));
 const assets = readdirSync(resolve(dist, "assets")).map(name => `assets/${name}`);

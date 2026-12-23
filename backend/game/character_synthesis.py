@@ -1,0 +1,126 @@
+"""Load provisional synthesis rules and commit inventory and wallet changes atomically."""
+
+from game import server_clock
+from game import character_inventory
+from game import puzzle_rules
+import database
+import database.character
+from database import definitions as definition_database
+from game import numeric_rules
+from game.domain import synthesis
+from game.domain.numeric_rules import MAX_CLIENT_INT as MAX_INT
+
+
+def campaign(tx, user):
+    # The last two days of each local event cycle, after three training clears.
+    now = server_clock.unix_seconds()
+    left = server_clock.week_end(now) - now
+    active = left <= 172800 and tx.training_state(user)[1] >= 3
+    return dict(enableFlag=active, rate=1.5 if active else 1.0, last_second=left if active else 0)
+
+
+def load_rules(path=None):
+    rules = definition_database.read_rules(path or definition_database.DEFAULT_PATH,
+                                           "character_synthesis_rules")
+    integer_fields = ("material_base_experience", "material_experience_rate",
+                      "powerup_money_per_material", "powerup_level_cost_rate",
+                      "awakening_max_level", "awakening_attribute_per_level")
+    if (not isinstance(rules, dict) or set(rules) != set(integer_fields) | {"awakening_materials"}
+            or any(type(rules[k]) is not int or not 0 <= rules[k] <= MAX_INT for k in integer_fields)
+            or not 1 <= rules["awakening_max_level"] <= 99):
+        raise ValueError("invalid synthesis rules")
+    materials = rules["awakening_materials"]
+    # This list is also returned as the original client `awakeRaccoonDog`
+    # payload, so each item keeps the protocol key `rarity` for its star limit.
+    if (not isinstance(materials, list)
+            or any(not isinstance(item, dict) or set(item) != {"chara_id", "rarity"}
+                   or any(type(item[key]) is not int or not 0 <= item[key] <= MAX_INT
+                          for key in ("chara_id", "rarity")) for item in materials)
+            or len({item["chara_id"] for item in materials}) != len(materials)):
+        raise ValueError("invalid awakening materials")
+    return rules
+
+
+def _read_character(transaction, user_id, identity):
+    encoded = transaction.synthesis_character(user_id, *identity)
+    if encoded is None:
+        raise LookupError("synthesis character not owned")
+    data = encoded
+    character_inventory._encode_character(data)
+    if (data["char_id"], data["serial_no"]) != identity:
+        raise ValueError("synthesis character identity mismatch")
+    return data
+
+
+def level_data(catalog, path=None):
+    if not catalog:
+        raise LookupError("character catalog unavailable")
+    rules = load_rules(path)
+    progression = numeric_rules.load_character_progression(path)
+    stars = {}
+    maximum = 0
+    for character in catalog.values():
+        cap = character["param"]["em_maxlv"]
+        if type(cap) is not int or not 1 <= cap <= 10000:
+            raise ValueError("invalid maximum character level")
+        maximum = max(maximum, cap)
+        star_id, level = character["star_id"], character["star_level"]
+        if (type(star_id) is not int or not 0 <= star_id <= MAX_INT
+                or type(level) is not int or not 1 <= level <= MAX_INT
+                or stars.setdefault(star_id, level) != level):
+            raise ValueError("invalid character star definition")
+    # v63000 LvupNew.getExp (0x6D6BAC) adds one at index lv-2.
+    # getExpRate (0x6D6FE8) also queries lv+1 at the highest level.
+    experience = [numeric_rules.character_cumulative_experience_for_level(
+        level, progression, maximum + 1) - 1 for level in range(2, maximum + 2)]
+    return {
+        "rarity": [{
+            "rarity_id": star_id, "em_uptableid": 0, "em_getexprate": rules["material_experience_rate"],
+            "em_base_exp": rules["material_base_experience"],
+            "em_needmoneypu": rules["powerup_money_per_material"], "rarity_name": f"★{stars[star_id]}",
+        } for star_id in sorted(stars)],
+        "lvupNew": [{"em_uptableid": 0, "exp_array": experience}],
+    }
+
+
+def synthesize(path, user_id, target_id, material_ids, mode, *, catalog=None):
+    if mode not in ("level", "awake", "grace"):
+        raise ValueError("invalid synthesis mode")
+    with database.character.character_inventory_transaction(path, write=True) as transaction:
+        rules = load_rules(transaction.definition_connection())
+        progression = numeric_rules.load_character_progression(transaction.definition_connection())
+        if not transaction.save_exists(user_id):
+            raise LookupError("player save unavailable")
+        target = _read_character(transaction, user_id, target_id)
+        capability = transaction.grace_capability(target["char_id"])
+        materials = []
+        for identity in material_ids:
+            material = _read_character(transaction, user_id, identity)
+            if transaction.synthesis_character_in_formation(user_id, *identity):
+                raise ValueError("synthesis material is in a formation")
+            if material.get("favorites") or material.get("grace"):
+                raise ValueError("synthesis material is protected")
+            materials.append(material)
+        if not materials or len(material_ids) != len(set(material_ids)) or target_id in material_ids:
+            raise ValueError("invalid synthesis materials")
+
+        updated, cost = synthesis.calculate(
+            target, materials, mode, rules, progression, capability=capability,
+            campaign_active=mode == "level" and campaign(transaction, user_id)["enableFlag"])
+        wallet = transaction.wallet_balance(user_id)
+        if wallet is None or wallet[0] < cost:
+            raise ValueError("insufficient synthesis money")
+        encoded = character_inventory._encode_character(updated)
+        response_character = character_inventory.project_grace_capability(updated, capability)
+        if catalog is not None:
+            source = catalog[target["char_id"]]["param"]
+            response_character["param"]["cost"] = source["cost"]
+            puzzle_rules.project_skills(response_character, source)
+        else:
+            puzzle_rules.project_awakening(response_character["param"])
+        transaction.update_wallet_balance(user_id, wallet[0] - cost, wallet[1])
+        transaction.synthesis_update_character(user_id, *target_id, encoded)
+        for identity in material_ids:
+            transaction.synthesis_delete_character(user_id, *identity)
+        transaction.commit()
+        return {"new_param": response_character, "bonus_id": 0, "new_ryo": wallet[0] - cost}

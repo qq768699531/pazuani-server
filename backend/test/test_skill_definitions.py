@@ -3,10 +3,10 @@ import tempfile
 import unittest
 from pathlib import Path
 
-import character_definitions
-import character_detail
+from game import character_definitions
+from game import character_detail
 from database import definitions as definition_database
-import skill_definitions
+from game import skill_definitions
 
 
 class SkillDefinitionTests(unittest.TestCase):

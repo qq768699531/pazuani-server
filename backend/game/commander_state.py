@@ -1,0 +1,48 @@
+"""Persisted commander XP with provisional, configuration-driven progression."""
+
+from game import numeric_rules
+from game import player_progress
+from game import recovery
+from game import server_clock
+
+
+def _curve(rules):
+    return player_progress.CommanderExperienceCurve(**rules["experience_formula"])
+
+
+def position(transaction, user_id, rules):
+    experience = transaction.commander_experience(user_id)
+    if experience is None:
+        raise LookupError("commander experience unavailable")
+    return _curve(rules).gain(experience, 0)
+
+
+def recovery_rules(level, rules):
+    return recovery.Rules(
+        numeric_rules.stamina_cap_for_commander_level(level, rules),
+        rules["stamina_seconds_per_point"], rules["bp_cap"], rules["bp_seconds_per_point"])
+
+
+def award_in_transaction(transaction, user_id, amount, commander_rules, resource_rules, *, now=None):
+    """Call within the same transaction as the reward and its idempotency record."""
+    previous = position(transaction, user_id, commander_rules)
+    current = _curve(commander_rules).gain(previous.experience, amount)
+    old_rules = recovery_rules(previous.level, resource_rules)
+    new_rules = recovery_rules(current.level, resource_rules)
+    gained = current.level - previous.level
+    if gained and transaction.read(user_id) is not None:
+        now = server_clock.unix_seconds() if now is None else now
+        state = recovery.update_in_transaction(transaction, user_id, old_rules, now=now)
+        if old_rules.stamina_max != new_rules.stamina_max:
+            recovery.increase_stamina_limit_in_transaction(
+                transaction, user_id, old_rules, new_rules, now=now)
+        # 跨级按每级加三点，先结算自然恢复，再发奖励。
+        bp = min(new_rules.bp_storage_limit, state["bp"] + gained * 3)
+        stamina, anchor, _, _, *policy = transaction.read(user_id)
+        # B06 confirms a single level with an unchanged natural cap.
+        if gained == 1 and old_rules.stamina_max == new_rules.stamina_max:
+            stamina = min(new_rules.stamina_storage_limit, stamina + new_rules.stamina_max)
+            anchor = now
+        transaction.save(user_id, stamina, anchor, bp, now, tuple(policy))
+    transaction.save_commander_experience(user_id, current.experience)
+    return current

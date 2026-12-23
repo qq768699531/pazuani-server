@@ -9,9 +9,9 @@ import database
 import database.inventory
 import database.player
 from database import definitions as definition_database
-import evolution_inventory
-import story_gifts
-import wallet
+from game import evolution_inventory
+from game import story_gifts
+from game import wallet
 from . import fixtures
 
 

@@ -4,14 +4,14 @@ import math
 import re
 from datetime import datetime
 
-import admin_progress
-from domain.recovery import Rules
+from game import admin_progress
+from game.domain.recovery import Rules
 import database
 import database.commander
 import database.core
-import numeric_rules
-import server_clock
-import restaurant
+from game import numeric_rules
+from game import server_clock
+from game import restaurant
 from .restaurant import RestaurantTransaction
 from .gacha import boss_configuration, boss_cost, boss_offer, set_boss_offer, SHARED_PANEL_KINDS, DrawConfig, draw_cost, is_step, read_configs, set_daily_free
 from .activities import Activities

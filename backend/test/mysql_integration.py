@@ -10,7 +10,7 @@ import database.core
 import database.player
 from database import definitions
 from database.paths import MySQLDatabase
-import mobage_account
+from game import mobage_account
 
 
 class MySQLIntegrationTests(unittest.TestCase):
@@ -24,7 +24,7 @@ class MySQLIntegrationTests(unittest.TestCase):
         pool.verify(initialize=True)
         with tempfile.TemporaryDirectory() as root:
             paths = MySQLDatabase(pool, Path(root))
-            import story_progress
+            from game import story_progress
             self.assertTrue(definitions.read(paths)[0])
             self.assertTrue(story_progress.parts(paths, None))
             self.assertGreater(len(story_progress.characters(paths)), 1)

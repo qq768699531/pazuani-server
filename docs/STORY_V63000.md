@@ -58,7 +58,7 @@ v63000 播放 START 后仍会调用 `MoveBattle`。默认顺序物语采用项�
 
 ### 现有项目筛选规则
 
-[首页查询](../backend/account/signed_player_routes.py)检查存档，按[剧情排期](../backend/account/story_progress.py)顺序读取普通剧情。教程完成且满足全部 `requires` 后，仅列出 `home_stock=true`、`home_event_id>0` 且该存档没有对应 HOME 回执的 `response.advPartId`。其他类型回执不能消耗首页待播项。查询不写入进度。默认顺序物语全部关闭推送，教程映射中的 HOME 事件也不会自动入队。以上筛选和顺序沿用项目配置，原服排期未知。
+[首页查询](../backend/game/signed_player_routes.py)检查存档，按[剧情排期](../backend/game/story_progress.py)顺序读取普通剧情。教程完成且满足全部 `requires` 后，仅列出 `home_stock=true`、`home_event_id>0` 且该存档没有对应 HOME 回执的 `response.advPartId`。其他类型回执不能消耗首页待播项。查询不写入进度。默认顺序物语全部关闭推送，教程映射中的 HOME 事件也不会自动入队。以上筛选和顺序沿用项目配置，原服排期未知。
 
 ## parts 数组
 
@@ -94,7 +94,7 @@ v63000 播放 START 后仍会调用 `MoveBattle`。默认顺序物语采用项�
 在仓库根目录运行以下 PowerShell 命令。
 
 ```powershell
-$env:PYTHONPATH="backend/account;backend;."
+$env:PYTHONPATH="backend;."
 python tools/audit_story.py "../pazuani-decompile/Pazuani-6.3.0/evidence/unity-recovery/unity-export/ExportedProject/Assets/Resources/event"
 ```
 

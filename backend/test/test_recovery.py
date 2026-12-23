@@ -6,7 +6,7 @@ from contextlib import contextmanager
 from threading import Event
 from unittest import mock
 
-import recovery
+from game import recovery
 import database
 import database.core
 import database.player

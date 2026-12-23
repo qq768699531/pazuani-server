@@ -8,7 +8,7 @@ from pathlib import Path
 import re
 import xml.etree.ElementTree as ET
 
-import character_reference
+from game import character_reference
 
 
 def render(source, runtime, edition):
@@ -63,5 +63,5 @@ if __name__ == "__main__":
     data = render(args.source, args.runtime, args.reference)
     if args.output:
         args.output.write_bytes(data.encode("utf-8"))
-    elif data != Path("backend/account/story_actors.csv").read_text(encoding="utf-8"):
+    elif data != Path("backend/game/story_actors.csv").read_text(encoding="utf-8"):
         raise SystemExit("story_actors.csv differs from original resources")

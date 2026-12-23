@@ -2,12 +2,18 @@
 from contextlib import contextmanager
 from pathlib import Path
 
-import main
+from game import launcher as main
 from database import core, definitions
 from database.paths import DatabasePaths, same_database
 
 
-def run(runtime=None, port=main.SERVER_PORT, character_catalog_path=None, recovery_rules=None):
+def endpoint(port, host="127.0.0.1", network="127.0.0.0/8"):
+    from game.config import Endpoint
+    import ipaddress
+    return Endpoint((host, port), (f"http://{host}:{port}",), (ipaddress.IPv4Network(network),))
+
+
+def run(runtime=None, port=53184, character_catalog_path=None, recovery_rules=None):
     @contextmanager
     def open_pair(directory):
         source = Path(character_catalog_path) if character_catalog_path is not None else directory / "definitions.sqlite"
@@ -21,4 +27,5 @@ def run(runtime=None, port=main.SERVER_PORT, character_catalog_path=None, recove
         core.initialize_user_database(db.users)
         yield db
 
-    return main._run(runtime, port, recovery_rules, open_pair)
+    settings = main.Settings(endpoint(port), endpoint(port))
+    return main._run(runtime, settings, recovery_rules, open_pair)

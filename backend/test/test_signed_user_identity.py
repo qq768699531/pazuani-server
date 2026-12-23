@@ -8,12 +8,12 @@ from types import SimpleNamespace
 from urllib.parse import urlencode
 from unittest import mock
 
-import account_handler
-import account_server
+from game import account_handler
+from game import account_server
 import database
 import database.player
-import service
-import wire_protocol
+from game import service
+from game import wire_protocol
 
 
 class SignedUserIdentityTests(unittest.TestCase):

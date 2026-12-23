@@ -1,6 +1,6 @@
 import unittest
 
-from player_progress import CommanderExperienceCurve, CommanderExperiencePosition, CommanderProgress
+from game.player_progress import CommanderExperienceCurve, CommanderExperiencePosition, CommanderProgress
 
 
 class CommanderProgressTests(unittest.TestCase):

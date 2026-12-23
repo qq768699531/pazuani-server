@@ -8,21 +8,21 @@ import sqlite3
 import tempfile
 import unittest
 
-from character_sources import research_data
-from domain.character_sources import CharacterSources
-import character_collection
-import character_definitions
-import character_evolution
-import character_growth
-import character_inventory
-import character_synthesis
+from game.character_sources import research_data
+from game.domain.character_sources import CharacterSources
+from game import character_collection
+from game import character_definitions
+from game import character_evolution
+from game import character_growth
+from game import character_inventory
+from game import character_synthesis
 import database.character
 from database import definitions, wallet
-import game_views
-import play_actions
-import puzzle_rules
-import restore_characters
-import skill_research
+from game import game_views
+from game import play_actions
+from game import puzzle_rules
+from game import restore_characters
+from game import skill_research
 from tools import audit_characters, build_awakening_rules, restore_fc2
 from . import fixtures
 
@@ -113,7 +113,7 @@ class Fc2Tests(unittest.TestCase):
         self.assertEqual(restore_fc2.restore(self.db), [])
 
     def test_portrait_sources_restore_all_forms_without_copying_identity(self):
-        from admin.avatars import CROPS
+        from game.admin.avatars import CROPS
 
         matches = {model: row for model, row, _ in research_data.portrait_evidence()}
         self.assertEqual(len(matches), 128)

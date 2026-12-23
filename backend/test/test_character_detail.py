@@ -1,7 +1,7 @@
 import copy
 import unittest
 
-import character_detail
+from game import character_detail
 
 
 def fixture():

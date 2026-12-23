@@ -2,10 +2,10 @@ from concurrent.futures import ThreadPoolExecutor
 from types import SimpleNamespace
 from unittest import mock
 
-import character_inventory
-import evolution_inventory
-import gifts
-import wallet
+from game import character_inventory
+from game import evolution_inventory
+from game import gifts
+from game import wallet
 from database import activities, admin_items, core, mail, player
 from .test_simulated_routes import SignedRequestCase
 
@@ -28,7 +28,7 @@ class GiftTests(SignedRequestCase):
         with core.connect(self.db) as conn, conn:
             conn.execute("INSERT INTO item_master VALUES (7,3,'薬','説明',1,45)")
         self.server = SimpleNamespace(db=self.db, character_catalog=self.catalog)
-        self.clock = self.enterContext(mock.patch("server_clock.unix_seconds", return_value=86400))
+        self.clock = self.enterContext(mock.patch("game.server_clock.unix_seconds", return_value=86400))
         self.material = dict(id=9, category=1, icon=8, price=4, anitama=0, name="石", description="素材")
 
     def save(self, *rows):
@@ -152,7 +152,7 @@ class GiftTests(SignedRequestCase):
 
     def test_collection_edit_protects_pending_gifts(self):
         from database import admin_definitions as admin
-        import character_definitions
+        from game import character_definitions
         self.catalog = self.server.character_catalog = character_definitions.load(self.db)
         rows = self.save(campaign(reward("money", 8)), campaign(reward("character", 1, 1, 1)))["rows"]
         change = dict(id=1, expected=admin.character_detail(self.db, 1)["revision"], collection_no=0)
@@ -170,7 +170,7 @@ class GiftTests(SignedRequestCase):
 
     def test_level_cut_checks_active_and_future_character_rewards(self):
         from database import admin_definitions as admin
-        import character_definitions
+        from game import character_definitions
         self.catalog = self.server.character_catalog = character_definitions.load(self.db)
         detail = admin.character_detail(self.db, 1)
         maximum = int(detail["statistics"]["em_maxlv"])
@@ -239,7 +239,7 @@ class GiftTests(SignedRequestCase):
 
     def test_army_expansion(self):
         self.save(campaign(reward("character", 2, 73, 1)))
-        with mock.patch("shop_limits.INITIAL_STORAGE", 2):
+        with mock.patch("game.shop_limits.INITIAL_STORAGE", 2):
             self.assertFalse(self.claim()["allGiftList"])
             with activities.transaction(self.db) as tx:
                 tx.put("1", "capacity", 1)

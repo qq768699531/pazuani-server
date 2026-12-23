@@ -2,12 +2,12 @@ import unittest
 from types import SimpleNamespace
 from unittest import mock
 
-import play_actions
-from resource_catalog import ROOT_PATH
+from game import play_actions
+from game.resource_catalog import ROOT_PATH
 
 import database.activities
-import evolution_inventory
-import wallet
+from game import evolution_inventory
+from game import wallet
 from . import test_simulated_routes
 
 
@@ -36,7 +36,7 @@ class ExchangeAnitamaTests(unittest.TestCase):
         self.assertEqual(request("exchange_anitama")["m_exchange_list"], [row])
         self.assertTrue(all(not entry["em_picture_name"] for page in (1, 2) for entry in self.offers(page)))
 
-    @mock.patch.dict("play_actions._EXCHANGE_PICTURES", {28: "test_picture"})
+    @mock.patch.dict("game.play_actions._EXCHANGE_PICTURES", {28: "test_picture"})
     def test_fresh_tabs_and_repeated_exchange_are_independent(self):
         evolution_inventory.initialize(self.db)
         pages = [self.offers(page) for page in range(3)]

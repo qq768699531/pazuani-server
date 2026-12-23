@@ -1,0 +1,222 @@
+"""Explicit character, skill, effect, star and collection definitions."""
+
+import copy
+import logging
+import math
+
+from game import character_growth
+from database import definitions as definition_database
+from game.character_collection import is_costume
+from game import skill_definitions
+from game import puzzle_rules
+
+
+DEFAULT_CATALOG = definition_database.DEFAULT_PATH
+# `rarity_id` is the original client protocol field name for the character's
+# star definition ID; the internal catalog keeps it inside the protocol `param`.
+PARAM_IDENTIFIERS = frozenset((
+    "em_id", "rarity_id", "named", "model_id", "em_attribute", "em_race", "em_crest",
+    "em_darumadroprateid", "em_itemdroprateid", "em_shadow", "atk_effect", "book_no", "em_maxlv",
+    "awake_skill_1", "awake_skill_2", "awake_skill_3", "awake_skill_change",
+    "costume_change_id", "grace_slot_get_list_id",
+))
+PARAM_INTS = frozenset((
+    "cost", "em_cnt", "em_atmini", "em_atmax", "em_remini", "em_remax",
+    "em_money", "em_exp", "em_def", "atk_num", "anitama", "anitama_awake", "em_grace_max",
+))
+PARAM_LONGS = frozenset(("em_hpmini", "em_hpmax", "em_hpnow"))
+PARAM_DOUBLES = frozenset(("em_hprate", "em_atrate", "em_rerate", "em_defrate"))
+PARAM_STRINGS = frozenset(("em_name", "em_race_name"))
+SKILLS = ("em_cnat", "em_cnat2", "em_cnat3", "em_cnat4")
+SKILL_IDENTIFIERS = frozenset(("em_cnattypeid", "em_cnat_ci"))
+
+
+def values(path=None):
+    data = definition_database.read_rules(path or DEFAULT_CATALOG, "character_initial_values")
+    keys = {"initial_level", "initial_experience"}
+    if (not isinstance(data, dict) or set(data) != keys
+            or any(not _integer(data[key]) for key in keys) or data["initial_level"] == 0):
+        raise ValueError("invalid provisional character values")
+    return data
+
+
+def _integer(value):
+    return type(value) is int and 0 <= value < 2 ** 31
+
+
+def _signed_integer(value):
+    return type(value) is int and -(2 ** 31) <= value < 2 ** 31
+
+
+def _parameters(source):
+    required = PARAM_IDENTIFIERS | PARAM_STRINGS | {"has_description", "em_spat", *SKILLS}
+    numeric = PARAM_INTS | PARAM_LONGS | PARAM_DOUBLES
+    if (not isinstance(source, dict) or set(source) != required | numeric
+            or any(not _signed_integer(source[key]) for key in PARAM_IDENTIFIERS)
+            or source["em_maxlv"] < 1
+            or any(not isinstance(source[key], str) for key in PARAM_STRINGS)
+            or not source["em_name"].strip() or type(source["has_description"]) is not bool):
+        raise ValueError("incomplete character identity")
+    param = dict(source)
+    for key in PARAM_INTS | PARAM_LONGS:
+        limit = 2 ** 63 if key in PARAM_LONGS else 2 ** 31
+        if type(param[key]) is not int or not -limit <= param[key] < limit:
+            raise ValueError("invalid provisional character attribute")
+    if not 0 <= param["em_grace_max"] <= 2:
+        raise ValueError("invalid grace capability")
+    for key in PARAM_DOUBLES:
+        if (type(param[key]) not in (int, float) or not -1e308 <= param[key] <= 1e308
+                or not math.isfinite(param[key])):
+            raise ValueError("invalid provisional character attribute")
+        param[key] = float(param[key])
+    param["em_spat"] = dict(param["em_spat"])
+    for key in SKILLS:
+        param[key] = dict(param[key])
+    return param
+
+
+def _index(rows, key, kind):
+    if not isinstance(rows, list) or not rows:
+        raise ValueError(f"{kind} definitions must be a nonempty list")
+    result = {}
+    for row in rows:
+        if (not isinstance(row, dict) or not _integer(row.get(key)) or row[key] in result):
+            raise ValueError(f"invalid {kind} definition")
+        result[row[key]] = row
+    return result
+
+
+def _resolve_character_skills(character_parameters, row, param, skills, type_indexes):
+    for field, skill_id in character_parameters["skill_ids"].items():
+        kind = "special" if field == "em_spat" else "skill"
+        if isinstance(skill_id, dict):
+            try:
+                param[field] = skill_definitions.typed_parameter(skill_id, kind, type_indexes)
+            except ValueError as error:
+                raise ValueError(f"invalid character skill association: character_id={row['id']} "
+                                 f"field={field}: {error}") from error
+            continue
+        if not _integer(skill_id) or skill_id not in skills:
+            raise ValueError(f"character skill association unavailable: character_id={row['id']} "
+                             f"field={field} skill_id={skill_id!r}")
+        skill = skills[skill_id]
+        if skill["kind"] != kind:
+            raise ValueError(f"character skill kind mismatch: character_id={row['id']} "
+                             f"field={field} skill_id={skill_id}")
+        param[field] = skill["param"]
+
+
+def parse(rows, parameters, skills, effects, stars, collections, indexes=None):
+    skills = skill_definitions.parse(skills, effects, indexes)
+    type_indexes = skill_definitions.type_indexes(indexes)
+    characters = _index(rows, "id", "character")
+    parameters = _index(parameters, "id", "character parameters")
+    stars = _index(stars, "star_id", "star")
+    collections = _index(collections, "id", "collection")
+    if set(characters) != set(parameters) or set(characters) != set(collections):
+        raise ValueError("incomplete character definition associations")
+    catalog, numbers = {}, set()
+    for row in characters.values():
+        if (set(row) != {"id", "name", "model_id", "star_id", "awake_model_id"}
+                or any(not _integer(row[key]) for key in ("id", "model_id", "star_id", "awake_model_id"))
+                or not isinstance(row["name"], str) or not row["name"].strip()
+                or row["star_id"] not in stars):
+            raise ValueError("invalid character definition")
+        star = stars[row["star_id"]]
+        if (set(star) != {"star_id", "star_level"} or not _integer(star["star_level"])
+                or star["star_level"] == 0):
+            raise ValueError("invalid character star definition")
+        character_parameters = parameters[row["id"]]
+        if (set(character_parameters) not in ({"id", "param", "skill_ids", "awake_param"},
+                                              {"id", "param", "skill_ids", "awake_param", "special_override"})
+                or not isinstance(character_parameters["param"], dict)
+                or not isinstance(character_parameters["skill_ids"], dict)
+                or set(character_parameters["skill_ids"]) != {"em_spat", *SKILLS}):
+            raise ValueError("invalid character parameter definition")
+        param = dict(character_parameters["param"])
+        if set(param) & {"em_spat", *SKILLS}:
+            raise ValueError("skill definitions must be separate")
+        _resolve_character_skills(character_parameters, row, param, skills, type_indexes)
+        if "special_override" in character_parameters:
+            override = character_parameters["special_override"]
+            if (not isinstance(override, dict) or not override
+                    or not set(override) <= {"em_geo", "em_spattribute", "em_spaticonid", "em_spateffectid"}
+                    or any(not _signed_integer(value) for value in override.values())
+                    or ("em_geo" in override and override["em_geo"] - 1 not in type_indexes["special"])):
+                raise ValueError(f"invalid special override: character_id={row['id']}")
+            param["em_spat"] = {**param["em_spat"], **override}
+        puzzle_rules.project_awakening(param)
+        param = _parameters(param)
+        character_growth.validate(param)
+        param["em_spat"] = puzzle_rules.display_special(param["em_spat"], param["em_attribute"])
+        # v63000 CharacterParamResponse.cost (0x2c) 与 rarity_id 独立，按定义原值返回。
+        if not _integer(param["cost"]):
+            raise ValueError("invalid character team cost")
+        if (param["em_id"] != row["id"] or param["model_id"] != row["model_id"]
+                or param["rarity_id"] != row["star_id"] or param["em_name"] != row["name"]):
+            raise ValueError("conflicting character definition")
+        collection = collections[row["id"]]
+        if set(collection) != {"id", "collection_no"} or not _integer(collection["collection_no"]):
+            raise ValueError("invalid collection number")
+        if collection["collection_no"] in numbers:
+            raise ValueError(f"duplicate collection number: {collection['collection_no']}")
+        awake = character_parameters["awake_param"]
+        awake_fields = {"hp_up", "atk_up", "rec_up", "sp_up", "lv", "cost", "sell", "awake_model_id"}
+        if (not isinstance(awake, dict) or set(awake) != awake_fields | {"lv_max"}
+                or any(not _integer(awake[field]) for field in awake_fields)
+                or type(awake["lv_max"]) is not bool or awake["awake_model_id"] != row["awake_model_id"]):
+            raise ValueError("invalid awake parameters")
+        catalog[row["id"]] = {**row, "param": param,
+                              "collection_no": collection["collection_no"],
+                              "awake_param": dict(awake),
+                              "star_level": star["star_level"]}
+        if is_costume(row["id"], row):
+            catalog[row["id"]]["resource_only"] = True
+        numbers.add(collection["collection_no"])
+    return catalog
+
+
+def load(path):
+    if not path:
+        return None
+    records, indexes = definition_database.read(path)
+    catalog = parse(*records, indexes=indexes)
+    special_effects = {row["id"]: row["param"] for row in records[3] if row["kind"] == "special"}
+    placeholders = {row["id"] for row in records[2]
+                    if (row["kind"], row["name"], row["description"]) in {
+                        ("special", "Default special", "Default special attack."),
+                        ("skill", "Default skill", "Default skill."),
+                    } or (row["kind"] == "special"
+                          and special_effects[row["effect_id"]]["em_geo"] == 100)}
+    affected = sum(
+        any(type(skill_id) is int and skill_id in placeholders
+            for skill_id in row["skill_ids"].values())
+        for row in records[1]
+    )
+    if affected:
+        logging.warning("Character catalog contains known provisional skill placeholders: "
+                        "characters=%d; these are not original skills or mappings. "
+                        "Other entries are not verified by this check.", affected)
+    return catalog
+
+
+def stock_character(catalog, character_id, serial_no=0, *, db=None):
+    return new_instance(catalog, character_id, serial_no, values(db))
+
+
+def new_instance(catalog, character_id, serial_no, defaults):
+    if catalog is None or character_id not in catalog or "param" not in catalog[character_id]:
+        raise LookupError(f"complete character definition unavailable: character_id={character_id}")
+    if not _integer(serial_no):
+        raise ValueError("invalid character serial number")
+    param = copy.deepcopy(catalog[character_id]["param"])
+    return {
+        "auto_sell_awake_ret": False, "char_id": character_id, "serial_no": serial_no,
+        "lv": defaults["initial_level"], "exp": defaults["initial_experience"], "param": param,
+        "awake_param": copy.deepcopy(catalog[character_id]["awake_param"]),
+        "entry_date": 0, "new_flag": True, "favorites": 0, "awake": 0,
+        "grace": [], "grace_num": 0,
+        "skill": copy.deepcopy(puzzle_rules.active_skills(param, catalog[character_id]["awake_param"]["lv"])),
+        "costume_change_id": param["costume_change_id"], "is_first": True,
+        "isGraceSynthesis": False, "uid": param["model_id"],
+    }

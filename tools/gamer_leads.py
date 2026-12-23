@@ -9,7 +9,7 @@ from urllib.error import HTTPError
 from urllib.parse import parse_qs, urljoin, urlsplit
 from urllib.request import Request, urlopen
 
-from character_sources import research_data
+from game.character_sources import research_data
 
 ROOT = Path(__file__).resolve().parents[1]
 BOARD = "https://forum.gamer.com.tw/B.php?bsn=23829"

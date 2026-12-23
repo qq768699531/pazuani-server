@@ -7,11 +7,11 @@ from concurrent.futures import ThreadPoolExecutor
 from contextlib import closing
 from unittest import mock
 
-import character_inventory as inventory
+from game import character_inventory as inventory
 import database
 import database.character
-import character_collection
-import tutorial_fixture
+from game import character_collection
+from game import tutorial_fixture
 from . import fixtures
 
 

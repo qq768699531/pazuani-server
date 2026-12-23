@@ -4,25 +4,26 @@ import json
 import sqlite3
 import tempfile
 import unittest
+from .isolated_server import endpoint
 from email.message import Message
 from urllib.parse import urlencode
 from unittest import mock
 
-import account_deletion
-import home_state
-import mobage_account
-import mobage_sdk
-import account_handler
-import account_server
-import character_inventory
+from game import account_deletion
+from game import home_state
+from game import mobage_account
+from game import mobage_sdk
+from game import account_handler
+from game import account_server
+from game import character_inventory
 import database
 import database.commander
 import database.definitions as definition_database
 import database.player
-import numeric_rules
-import service
-import tutorial_catalog
-import wire_protocol
+from game import numeric_rules
+from game import service
+from game import tutorial_catalog
+from game import wire_protocol
 from . import fixtures
 
 
@@ -56,6 +57,7 @@ class UpdateMobanameTests(unittest.TestCase):
                 character_inventory_enabled=True,
             )
         server.server_address = ("127.0.0.1", 53164)
+        server.game_endpoint = endpoint(53164)
         server.RequestHandlerClass = account_handler.AccountHandler
         return server
 
@@ -341,7 +343,7 @@ class UpdateMobanameTests(unittest.TestCase):
         with database.commander.commander_transaction(self.paths) as transaction:
             self.assertEqual(transaction.home_settings("new-player")[0], "Custom name")
 
-    @mock.patch("signed_dispatch.OPEN_PATHS", service.IMPLEMENTED_POST_PATHS)
+    @mock.patch("game.signed_dispatch.OPEN_PATHS", service.IMPLEMENTED_POST_PATHS)
     def test_isolated_account_display_names_are_isolated_per_user_across_reload(self):
         self.set_initial_name("Name A")
         self.assertEqual(self.success_body(self.signed_request(
@@ -364,7 +366,7 @@ class UpdateMobanameTests(unittest.TestCase):
                 reloaded, service.HOME_PARAM_PATH, {**self.update_payload(user_id), "vc": "63000"})
             self.assertEqual(json.loads(self.success_body(home))["name"], expected)
 
-    @mock.patch("signed_dispatch.OPEN_PATHS", service.IMPLEMENTED_POST_PATHS)
+    @mock.patch("game.signed_dispatch.OPEN_PATHS", service.IMPLEMENTED_POST_PATHS)
     def test_isolated_invalid_input_signature_and_storage_failure_do_not_write(self):
         cases = (
             (service.UPDATE_DISPLAY_NAME_PATH, {"user_id": "missing-session", "device_id": "device"}, True, None),
@@ -386,7 +388,7 @@ class UpdateMobanameTests(unittest.TestCase):
                         invalid_signature=not valid_signature, origin=origin)
                 expected = 403 if origin else 400
                 self.assertEqual(self.error_body(handler, expected), {
-                    "error": "local access required" if origin else "invalid request",
+                    "error": "access denied" if origin else "invalid request",
                 })
         for user_id in ("missing-session", "", "bad-device", "x" * 257, "unsigned", "cross-origin"):
             self.assertIsNone(self.display_name(user_id))

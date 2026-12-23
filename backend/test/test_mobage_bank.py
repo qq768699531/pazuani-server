@@ -5,7 +5,7 @@ import database.gacha
 import unittest
 
 import database.activities
-import mobage_bank
+from game import mobage_bank
 from . import fixtures
 
 

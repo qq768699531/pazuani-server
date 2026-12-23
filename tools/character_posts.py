@@ -10,7 +10,7 @@ import time
 from urllib.parse import urlencode, urlsplit
 from urllib.request import Request, urlopen
 
-from character_sources import research_data
+from game.character_sources import research_data
 
 ROOT = Path(__file__).resolve().parents[1]
 POST = re.compile(r"https://(?:www\.)?(?:x|twitter)\.com/(RacjinTweet|racjin_pazani)/status/([0-9]{15,20})\b", re.I)
@@ -172,8 +172,8 @@ def introductions(row):
 
 def preview_models(folder):
     """Use the existing admin preview reader, never the player database."""
-    from admin import preview
-    from resource_catalog import load_runtime_catalog
+    from game.admin import preview
+    from game.resource_catalog import load_runtime_catalog
 
     runtime = ROOT / "runtime"
     root, catalog = load_runtime_catalog(runtime)

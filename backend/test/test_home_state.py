@@ -4,13 +4,13 @@ import unittest
 from concurrent.futures import ThreadPoolExecutor
 from unittest import mock
 
-import commander_state
+from game import commander_state
 import database
 import database.commander
 import database.player
-import home_state
-import numeric_rules
-import recovery
+from game import home_state
+from game import numeric_rules
+from game import recovery
 from . import fixtures
 
 

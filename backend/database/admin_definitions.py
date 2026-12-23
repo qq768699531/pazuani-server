@@ -6,17 +6,17 @@ import json
 import math
 import re
 
-import character_definitions
-import character_synthesis
+from game import character_definitions
+from game import character_synthesis
 import database
 import database.core
 from database import definitions as definition_database
 from database import definition_fields
-import numeric_rules
-import server_clock
+from game import numeric_rules
+from game import server_clock
 from . import gift_store
-import skill_definitions
-import puzzle_rules
+from game import skill_definitions
+from game import puzzle_rules
 from .admin_records import mail_record
 from .inventory import check_grace_capacity
 

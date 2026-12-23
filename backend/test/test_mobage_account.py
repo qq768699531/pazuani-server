@@ -5,7 +5,7 @@ from pathlib import Path
 
 import database.core
 import database.player
-import mobage_account as sdk
+from game import mobage_account as sdk
 
 
 class MobageAccountTests(unittest.TestCase):

@@ -9,15 +9,15 @@ import database
 import database.core
 import database.inventory
 import database.player
-import character_inventory
-import evolution_inventory
-import gacha
-import mail
-import preferences
-import recovery
-import restaurant
-import story_gifts
-import wallet
+from game import character_inventory
+from game import evolution_inventory
+from game import gacha
+from game import mail
+from game import preferences
+from game import recovery
+from game import restaurant
+from game import story_gifts
+from game import wallet
 from . import fixtures
 
 

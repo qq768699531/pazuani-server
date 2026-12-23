@@ -4,8 +4,8 @@ from pathlib import Path
 import unittest
 from unittest.mock import patch
 
-import quest_map_assets
-import wallet
+from game import quest_map_assets
+from game import wallet
 from . import test_simulated_routes
 
 
@@ -15,12 +15,12 @@ class QuestTests(unittest.TestCase):
     def setUp(self):
         test_simulated_routes.SimulationTests.setUp(self)
         self.path = Path(self.db.definitions).with_name("quest_v63000.json")
-        clock = patch("server_clock.unix_seconds", return_value=1900000000)
+        clock = patch("game.server_clock.unix_seconds", return_value=1900000000)
         clock.start()
         self.addCleanup(clock.stop)
         grid = quest_map_assets.QuestMap(128, 128, bytes([200, 50, 7, 13]) + bytes([13])*16380,
                                         (7, 13, 50, 200))
-        mock_map = patch("quest_maps.load_map", return_value=grid)
+        mock_map = patch("game.quest_maps.load_map", return_value=grid)
         self.load_map = mock_map.start()
         self.addCleanup(mock_map.stop)
         self.param = dict(map_id=50, quest_id=31, start_pos_id_x=1, start_pos_id_y=1,

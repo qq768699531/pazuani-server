@@ -1,6 +1,8 @@
 """MySQL 8 player and definition store with shared transactions."""
 from contextlib import contextmanager
 from functools import lru_cache
+import ipaddress
+import ssl
 import json
 import re
 import threading
@@ -33,15 +35,37 @@ def _bind(sql):
     return query, indexes
 
 
+def _loopback(host):
+    try:
+        return ipaddress.ip_address(host).is_loopback
+    except ValueError:
+        return False
+
+
+def mysql_options(private, config, password):
+    if not isinstance(config, dict) or set(config) - {"port"} != {"host", "user"}:
+        raise ValueError("mysql.json requires host and user")
+    host, port, user = config["host"], config.get("port", 3306), config["user"]
+    if (not isinstance(host, str) or not re.fullmatch(r"[A-Za-z0-9.:-]+", host)
+            or not isinstance(user, str) or not user.strip() or not password
+            or type(port) is not int or not 1 <= port <= 65535):
+        raise ValueError("invalid MySQL settings")
+    ca = None
+    if not _loopback(host):
+        ca = private / "mysql-ca.pem"
+        ssl.create_default_context(cafile=str(ca))
+    return dict(host=host, port=port, user=user, password=password, database=PRIMARY, ca=ca)
+
+
 class Pool:
     """Bound concurrent leases. Discard broken connections without replaying writes."""
     def __init__(self, *, host, port, database, user, password, ca=None, limit=10):
         if not password or not 1 <= limit <= 10:
             raise ValueError("invalid MySQL settings")
         options = {}
-        if host != "127.0.0.1":
+        if not _loopback(host) or ca:
             if not ca:
-                raise ValueError("RDS CA required")
+                raise ValueError("MySQL CA required")
             options.update(ssl_ca=str(ca), ssl_verify_cert=True, ssl_verify_identity=True)
         self.database = database
         self._options = dict(host=host, port=port, user=user, password=password,
@@ -58,14 +82,8 @@ class Pool:
     def from_runtime(cls, runtime):
         private = runtime / "private"
         config = json.loads((private / "mysql.json").read_text(encoding="utf-8-sig"))
-        host = config["host"]
-        if not re.fullmatch(r"[a-z0-9-]+\.mysql\.rds\.aliyuncs\.com", host):
-            raise ValueError("invalid RDS hostname")
         password = (private / "mysql-password.txt").read_text(encoding="utf-8-sig").rstrip("\r\n")
-        ca = private / "ApsaraDB-CA-Chain.pem"
-        if not ca.is_file():
-            raise FileNotFoundError(ca)
-        return cls(host=host, port=config.get("port", 3306), user=config["user"], database=PRIMARY, password=password, ca=ca)
+        return cls(**mysql_options(private, config, password))
 
     @contextmanager
     def lease(self):

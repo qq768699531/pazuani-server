@@ -1,14 +1,14 @@
 import unittest
 from unittest import mock
 
-import character_definitions
-import character_inventory
+from game import character_definitions
+from game import character_inventory
 import database.activities
 import database.player
 import database.restaurant
 import database.character
-import numeric_rules
-import player_progress
+from game import numeric_rules
+from game import player_progress
 from . import test_simulated_routes
 
 

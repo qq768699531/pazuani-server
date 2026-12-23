@@ -1,17 +1,36 @@
-# 独立部署包
+# 独立服务部署
 
-在构建机完成下文的前端构建后，从仓库根目录运行 <code>python tools/package_server.py artifacts/server.zip</code>。输出必须为新文件。打包器校验后台发布文件，收录 Python 服务、SQL、规则、已构建后台、两份预加载清单、包内地图、图集、解码元数据和资源包。ZIP 含游戏资产，仅用于私有服务器部署。
+game 提供游戏协议、SDK、新闻和资源。子包 game.admin 在同一端口提供 /admin/ 和管理接口。database 管理 MySQL 8 连接池、事务与定义。同一 HTTP 监听器按路径分流，默认端口 80。访问 /admin 会跳转到 /admin/。游戏和管理端共享进程、角色目录和连接池，分别检查 TCP 对端地址。原版 v63000 的资源下载和业务请求路径未变，见下文原版清单及 SDK 请求依据。客户端需使用部署时指定的游戏地址。
 
-1. 将 ZIP 解压到目标机独立目录。使用 Python 3.12 环境，在解压目录执行 <code>python -m pip install -r backend/requirements.txt</code>。无需 Git、Node.js、开发机目录、前端源码、测试库或自定义 PYTHONPATH。
-2. 在目标机创建 runtime/private，按下文 MySQL 说明配置 mysql.json、mysql-password.txt、ApsaraDB-CA-Chain.pem 和 mysql.enabled，连接已初始化的 MySQL。数据库初始化工具留在构建机。将匹配的 original-cipher.key 和 original-signature.key 放在 runtime 下。以上文件均不随包传输。使用目标机的访问权限保护凭据。
-3. 从解压目录运行 <code>python -E -P -B backend/main.py</code>。从其他目录启动时传入该入口的绝对路径。Windows 还可使用看门狗。程序从自身位置定位 backend 与 runtime，保持回环监听。发布包不启用诊断、局域网后台或活动配置。目标机需要对 runtime 的日志、资源版本和补制头像目录有写权限。
-4. 更新时先停服，保留目标机私有配置、密钥、可选的 quest_v63000.json 和最新的 resource-versions.json。迁移已有服务时将它们带到新目录，首次发布才从 0 建立基线。用新包替换代码及完整资源集合，避免残留已下架的文件。预加载增量规则见下文。
+## 配置与启动
 
-此次只改变服务部署位置。v63000 的资源清单、包名及缓存判断沿用下文的原版调用依据。QuestMap 仍按 map_id 加载部署目录内的三位编号包，见仓库 docs/QUEST_V63000.md。管理后台图集固定取同一部署目录，不再读取指向其他机器目录的配置。
+构建机完成后台构建后，在仓库根目录运行 <code>python tools/package_server.py artifacts/release.zip</code>。将新 ZIP 解压到目标机的独立目录，仅用于私有服务。包内含代码、后台和资源，不含凭据、数据库、日志、监听配置或版本记录。使用 Python 3.12。使用虚拟环境时先激活。
+
+Windows 使用发布包时，在解压目录执行以下命令。首次配置前准备好下文要求的 CA 和协议密钥。已有配置时直接运行 start.bat，Ctrl+C 停止。脚本从自身目录定位 backend 和 runtime，配置或源码变化后手动重启。
+
+    python -m pip install -r backend/requirements.txt
+    .\start.bat configure
+    .\start.bat check
+    .\start.bat
+
+也可以按标准 Python 包安装后通过控制台入口运行。
+
+    python -m pip install ./backend
+    pazuani-server configure --runtime ./runtime
+    pazuani-server check --runtime ./runtime
+    pazuani-server serve --runtime ./runtime
+
+也可安装 backend/requirements.txt 后从 backend 目录执行 <code>python -m game serve --runtime ../runtime</code>，其他子命令同理。切换工作目录时使用绝对运行目录。
+
+- configure 交互写入 runtime/private 下的 listeners.json、mysql.json 和 mysql-password.txt，覆盖现有同名配置。密码隐藏输入。只允许服务账号读取私有目录。管理网页没有配置读写入口。
+- listeners.json 包含 bind（监听 IPv4）、hosts（允许的域名或 IP 数组，不含协议和端口）、game_networks 和 admin_networks（允许的 IPv4 CIDR 数组）。port 可选，默认 80。命令行输入数组时用空格分隔。按 TCP 对端校验来源，不信任转发头。服务使用 HTTP，不终止 TLS。绑定 80 需确保该端口可用且进程有相应权限。
+- 管理后台没有独立登录，只允许受信任的管理设备访问。写请求必须提供与 Host 一致的已配置 Origin。游戏请求不接受浏览器 Origin。现有测试会话和玩家身份校验仍有限制，游戏端也应只允许受信任的网络。
+- mysql.json 必填 host 和 user。数据库仅由后端主动连接，不提供 HTTP 入口。默认使用 MySQL 端口 3306，非标准端口可在文件中指定 port。支持自建及云端 MySQL 8，主库名称 pazuani，使用 InnoDB。除回环 IP 外必须在 configure 前将可信 CA 放到 runtime/private/mysql-ca.pem，连接时验证证书链和主机名。check 校验配置、后台文件、数据库连接及表结构，不建表。全新空库须先按下文由构建机初始化。配置缺失不会切换到文件数据库。
+- 在 runtime 下单独提供 original-cipher.key 和 original-signature.key。搬迁时保留最新的 resource-versions.json、私有配置、密钥及可选的 quest_v63000.json。更新代码时重新安装包，整组替换资源及两份清单，不覆盖服务器的版本记录。
 
 # Windows 服务启动
 
-> **当前开放范围**　签名接口仅开放登录、按定义库创建存档、核验存档初始化状态、读取新手教程战斗、已有存档与已核对的数据查询、后台配置的首领召唤和按月登录奖励。其他新手发放、其他抽卡、其他战斗及结算等未核实入口已关闭。后台仍可维护资料。下文涉及关闭入口的内容仅记录历史实现，实际开放清单见 `backend/account/signed_dispatch.py`。
+> **当前开放范围**　签名接口仅开放登录、按定义库创建存档、核验存档初始化状态、读取新手教程战斗、已有存档与已核对的数据查询、后台配置的首领召唤和按月登录奖励。其他新手发放、其他抽卡、其他战斗及结算等未核实入口已关闭。后台仍可维护资料。下文涉及关闭入口的内容仅记录历史实现，实际开放清单见 `backend/game/signed_dispatch.py`。
 
 ## 登录奖励
 
@@ -32,9 +51,7 @@ npm run build
 cd ..
 ```
 
-缓存完整时可用 `npm ci --offline`。构建会清空并重建 `backend\admin\dist`，该目录不再提交到 Git。首次拉取取消跟踪的版本时 Git 可能移除旧产物，不要在运行中的部署目录直接拉取或构建。更新时先构建成功，再停服、替换脚本和后端（含完整新 dist），保留 `runtime`，然后重启。后端进程不会安装前端依赖或自动构建；自动构建由看门狗在部署包含 `frontend` 时执行。
-
-将根目录的 `watchdog_runner.py` 和完整 `backend` 目录一起复制到不随会话删除的位置，然后运行看门狗。若部署位置同时保留完整 `frontend` 目录且已预先执行 `npm ci`，看门狗也会监听前端源码/配置并自动运行 `npm run build`；未部署 `frontend` 时只监听后端，不执行前端构建，也不会自动安装依赖。看门狗会在 `backend` 的上一级目录创建 `runtime`、私有控制目录和日志；启动前须完成下文的 MySQL 配置。
+缓存完整时可用 `npm ci --offline`。构建会清空并重建 `backend\game\admin\dist`，该目录不再提交到 Git。首次拉取取消跟踪的版本时 Git 可能移除旧产物，不要在运行中的部署目录直接拉取或构建。更新时先构建成功，再停服、替换脚本和后端（含完整新 dist），保留 `runtime`，然后重启。后端进程不会安装前端依赖或自动构建。
 
 数据库采用当前结构，不自动迁移旧数据，也不自动删除数据库文件；旧运行库需由操作者核实后单独处理。signed 身份及约束见[架构说明](../docs/ARCHITECTURE.md)。日志与游戏日期使用 UTC。
 
@@ -50,7 +67,7 @@ cd ..
 
 签名业务错误会记录 WARNING、路径、response_id 和原因。HTTP 200 仅代表传输成功。玩家管理页可在 7 天内撤销删号申请。MySQL 启动时若只缺 account_deletions，服务会创建该空表，需有建表权限。后台撤销沿用后台的受信任网络限制。
 
-新建库随主结构创建 boss_offer。已有 MySQL 主库在更新服务前，从仓库根目录设置 `$env:PYTHONPATH="backend/account;backend;."`，运行 `python tools/rds.py add-boss-offer`。该命令核对主库和表结构，仅新增空配置表，不写入价格或玩家数据。
+新建库随主结构创建 boss_offer。已有 MySQL 主库在更新服务前，从仓库根目录设置 `$env:PYTHONPATH="backend;."`，运行 `python tools/rds.py add-boss-offer`。该命令核对主库和表结构，仅新增空配置表，不写入价格或玩家数据。
 
 在后台「指定首领卡池」保存武将和权重，填写单抽价格与 stock，再启用。两个字段均须明确填写非负整数。关闭、缺少配置或目标不可用时，签名错误的 description 和服务端日志给出原因。名单、价格和开放时间在发放前再次检查。价格为零用直接抽取，正价用现有订单，未接入外部支付。不会扣除友情点。
 
@@ -60,21 +77,17 @@ v63000 的 MyPageBossGet 在 0x5BDAAC 附近按区域和武将 ID 请求参数�
 
 签名接口 `request_stock_friend.php` 返回好友、收到的申请和助战使用记录。待审批数量与 `request_friend_top.php`、主页共用同一份数据。发送、撤回、批准及删除操作持久化到玩家库。启动时不再创建内置助战存档。
 
-## RDS MySQL 玩家和游戏定义库
-
-本机部署使用 MySQL 8.0 和 InnoDB，玩家、武将、技能、规则、教程、剧情关卡、出场角色与后台剧情编辑共用主库。正式入口必须存在 runtime/private/mysql.enabled。标记、配置、证书缺失或连接和表检查失败时中止启动，不创建文件存档。新环境不导入旧玩家数据。
+## MySQL 8 玩家和游戏定义库
 
 1. 安装 `python -m pip install -r backend/requirements.txt`。先准备好定义库、空的 `pazuani` 和 `pazuani-backup`。两个库均使用 utf8mb4。日常业务仅访问主库。
-2. 在 `runtime/private/mysql.json` 填写 `{"host":"实例外网前缀.mysql.rds.aliyuncs.com","port":3306,"user":"pazuani"}`。密码单独保存为同目录的 UTF-8 文件 `mysql-password.txt`，云端 CA 为 `ApsaraDB-CA-Chain.pem`。仅允许服务账号读取。公网连接检查证书链和主机名。切换 ECS 前需配置对应内网域名及其证书。
-3. 在仓库根目录执行下方命令。初始化只向空主库建表，不清库。确认成功后创建启用标记并重启服务。
+2. 在构建机按相同格式配置运行目录后，从仓库根目录执行下方命令。初始化只向空主库建表，不清库。
 
 ```powershell
-$env:PYTHONPATH="backend/account;backend;."
+$env:PYTHONPATH="backend;."
 python tools/rds.py initialize
 if ($LASTEXITCODE -ne 0) { throw "MySQL 初始化失败" }
 python tools/rds.py check
 if ($LASTEXITCODE -ne 0) { throw "MySQL 检查失败" }
-New-Item -ItemType File -Path runtime/private/mysql.enabled
 ```
 
 已有玩家库升级时，暂停后台编辑，保留 `runtime/definitions.sqlite`，执行上述 initialize 和 check。首次初始化会将当前定义及同目录的剧情配置、编辑记录导入临时表，逐行比对后一次性发布。没有运行定义库的新环境使用仓库模板和默认剧情。已有云端定义不会被覆盖。清理旧库前运行 `python tools/rds.py compare` 再次逐行核对，并确认服务已使用 MySQL。运行时无需 SQLite 文件。剧情脚本资源包仍由资源目录提供。
@@ -87,14 +100,13 @@ New-Item -ItemType File -Path runtime/private/mysql.enabled
 
 真实 MySQL 集成测试仅在显式指定模块时运行，会向 127.0.0.1 的专用 `pazuani_test` 库写入测试数据。设置 `PAZUANI_TEST_MYSQL_PORT`、`PAZUANI_TEST_MYSQL_USER`、`PAZUANI_TEST_MYSQL_PASSWORD` 后，从仓库根目录按下文设置 PYTHONPATH，运行 `python -m unittest -v backend.test.mysql_integration`。不要使用生产凭据。
 
-
 ## MobageSDK
 
 MobageSDK 项目约定仅适用于隔离的测试服。创建订单会直接向当前存档发放游戏货币和对应商品。道具订单确认返回成功，抽卡订单确认发放武将。同一交易号可重试。原版客户端需要使用带有 UnityProxy 桥接的测试包。详见[模拟规则](../docs/V63000_ROUTES.md)。不连接真实支付平台，不扣款。
 
 在仓库根目录运行 `python tools/mobage/build.py D:/Code/pazuani-mobage-test-20261219/src runtime/mobage-unsigned.apk`。输入限定为该版已解包测试工程，构建只修改临时副本。需要 JDK、Android SDK 36、Build Tools 36.0.0 和 apktool 2.11.1，可用 `--sdk` 和 `--apktool` 指定位置。输出路径必须不存在。使用测试签名安装到隔离设备，沿用上文端口转发。未更换包名，不要覆盖其他安装。
 
-- Android 端按安装生成随机设备标识，串行向 `http://127.0.0.1:53164/~app03/MobageSDK` 发送 JSON POST，字段为 `action`、`argument`、`device_id` 和 `session_id`。接口复用回环访问限制，拒绝 Origin，不需要游戏协议密钥。原版游戏请求仍需要配置密钥。
+- Android 端按安装生成随机设备标识，串行向 `/~app03/MobageSDK` 发送 JSON POST，字段为 `action`、`argument`、`device_id` 和 `session_id`。接口复用回环访问限制，拒绝 Origin，不需要游戏协议密钥。原版游戏请求仍需要配置密钥。
 - `CheckLoginStatus` 和 `LoginDialog` 首次登录按项目规则由用户库 mobage_accounts.user_id 自增主键发号，在同一事务中绑定设备。空库从 1 开始，数字存档和手工指定的账号占用对应编号。重启或删除记录后，已提交的自增号不会再自动分配。达到上限后停止自动发号。ID 限定为 1 至 2147483647 的十进制字符串（无前导零），手工指定时同样适用。v63000 的 GamePuzzle.Update 在构造士气请求前对 NetworkManager.m_UserID 调用 Int32.Parse（0x524804、0x5250FC），超出范围会导致开战后无法转珠。后续登录沿用并刷新会话。清除应用数据会更换设备标识。指定 `user_id` 仅可用于直接调用服务端函数准备隔离测试，HTTP 登录不接受指定账号。登出使 SDK 会话和删号权限同时失效。测试身份不具备真实认证能力。
 - 返回的 `callback` 和字符串 `message` 交给 Unity。账号名称、好友、订单来自用户库。余额固定 100000，独立于游戏钱包。仅游戏下单接口签发测试订单。未发货的抽卡和换装订单可取消，已发货订单不可退款。重新下单需使用新幂等键。
 - 界面关闭、排行榜、文本、广告及推送等按项目规则返回空数据、关闭或错误回调，部分注册操作无回调。不展示第三方界面，不投递消息，不同步外部数据。
@@ -110,31 +122,16 @@ MobageSDK 项目约定仅适用于隔离的测试服。创建订单会直接向�
 按用户指定的发布规则，首次启动以当前预加载包为版本 0 的基线。单个包的内容变化才将该包版本加一。教程和普通清单共享版本，同类别同路径只列一次。切换路径、修改文件时间或重启不会导致全量更新。下架后仍保留记录，恢复旧内容也按当前已发布内容判断。已有版本 0 的客户端若在首次建立基线前已经拿到了不同内容，服务无法从版本号识别这种差异。请先用此前发布的原包建立基线，再更新资源。
 
 - 单一发布进程在启动时按逻辑路径计算 SHA-256，清单校验完成后原子替换 `runtime/resource-versions.json`。首次生成后务必持久化，损坏时停止启动。文件丢失会被视为首次发布，不能删除或随旧程序回滚。部署前检查版本记录和原包，停服替换资源后重启。运行中覆盖清单内的包会返回 503，避免新内容带着旧版本发出。
-- 本机、局域网主机和云主机迁移流程相同。停掉旧进程，复制两份清单、resource 目录及最新版本记录，保留相同资源 URL，按目标主机配置数据库和凭据。先从回环地址检查两份清单和资源，再切换流量。避免多个实例独立更新版本记录。更换域名可能影响客户端缓存键。
+- 本机、局域网主机和云主机迁移流程相同。停掉旧进程，复制两份清单、resource 目录及最新版本记录，保留相同资源 URL，按目标主机配置数据库和凭据。先从允许的来源检查两份清单和资源，再切换流量。避免多个实例独立更新版本记录。更换域名可能影响客户端缓存键。
 - 原版 6.3.0 ARM64 的 ResourcePath.SetResourcePath 在 0x6FED60–0x6FED90 将第四列读为 Int64。SystemIO.RequestDownLoad 在 0x6FFD9C–0x6FFDFC 对类型 1 检查文件及 PlayerPrefs，文件存在、已存版本不低于清单且未强制下载时跳过。下载协程通过 WWW 取包，在 0x703E58–0x703F1C 写文件并保存版本。缺失或强制下载仍需完整文件。只更新变化的包，不做包内差分。
 - 清单和资源按实际响应字节提供 ETag，允许私有缓存，每次复用前校验。If-None-Match 命中返回 304 空正文，动态剧情按编辑后字节校验。消息时间戳保持 no-store。未确认原版 WWW 会发条件请求，清单外的按需包、无条件 GET 仍可能完整传输。不能用服务端的下载历史代替客户端缓存。
-- 部署位置与访问权限分开处理。本次保留回环访问限制。管理后台可走 SSH 隧道，禁止把整个端口反代到公网。对外开放前先完成逐请求身份和玩家归属校验，隔离测试会话、诊断及管理路由，再配置 HTTPS 和游戏路由白名单。20 Mbps 主机可先对资源流量设置合计 15 Mbps 的预算，监测资源 200/304 数量和业务延迟后调整。当前未启用公网入口或限速。
-
-### 可选的 GitHub Pages 分流方案（未启用）
-
-原版 6.3.0 的 SystemIO.GetAssetBundleURL（0x6FFBB4）拼接资源地址，ResourcePath.GetAssetListPath（0x6FE80C）区分教程和服务器数据。清单行没有独立下载域名。若采用 Pages，游戏服务保留清单及动态剧情，先验证客户端能否跟随跨域 HTTPS 重定向。仅将已确认发布的静态包请求重定向到对应文件，让玩家直接下载。由游戏服务抓取再转发仍消耗服务器出带宽。未验证前不切换入口。
-
-- [GitHub Pages 限制](https://docs.github.com/en/pages/getting-started-with-github-pages/github-pages-limits)为发布站点最多 1 GB，每月带宽软限制 100 GB。当前非 Event 文件约 1.04 GB，优先考虑仅分流两份清单去重后的预加载包（约 144 MB）。其余按需资源仍由游戏服务提供。发布前确认资源可公开分发，只导出登记且有权公开的文件，禁止发布整个 runtime。
-- 可用内容摘要构造每个包的独立 URL，避免一个包变化导致全部 URL 失效。先发布变化的包并从 Pages 核实内容，再切换对应清单版本和跳转映射。保留在途请求需要的旧包，清理前检查站点容量。不要将账户、签名请求、后台、密钥或玩家信息传给 Pages。
+- 部署位置与访问权限分开处理。按监听配置限制访问。管理后台可走 SSH 隧道，禁止把整个端口反代到公网。对外开放前先完成逐请求身份和玩家归属校验，隔离测试会话和诊断，限制管理路径，再配置 HTTPS 和游戏路由白名单。20 Mbps 主机可先对资源流量设置合计 15 Mbps 的预算，监测资源 200/304 数量和业务延迟后调整。当前未内置限速。
 
 资源 URL 按登记的原路径精确匹配，区分大小写，不转换反斜线或百分号转义，不公开未匹配的本地文件。原版客户端实际请求的静态文件 `runtime\resource\Message\MessageTimeStamp.txt` 按原字节发布到 `/~app03/AssetBundles/v63000/Android/Message/MessageTimeStamp.txt`，仅该固定路径允许带缓存参数查询；它必须位于固定资源根目录内，越界链接会被拒绝，已配置资源目录且加载时缺少该文件时，按客户端默认值返回五行 `0`（LF 分隔），不扫描或公开其余 `Message` 目录文件。资源 404 的 `HTTP error details` 保留实际路径（不含查询和片段），并以 `handler=resource`、`reason_code` 区分 `resource_catalog_not_configured`（未配置）、`resource_not_registered`（未登记）、`resource_disabled`（清单未启用）、`resource_file_missing`（启用项对应文件缺失，包括加载后被删除）；未登记不代表磁盘没有文件。文件不会因缺图而替换为其它人物、大图或空成功响应。
 
-完整请求诊断默认关闭。需要诊断时，在受限目录中预先创建空的 `runtime\private\requests.jsonl` 和 `runtime\private\enable-diagnostics` 标记，再启动看门狗。该日志可能包含凭据，须严格限制访问并在使用后安全处理。
+完整请求诊断默认关闭。需要诊断时，在受限目录中预先创建空的 `runtime\private\requests.jsonl` 和 `runtime\private\enable-diagnostics` 标记，再启动服务。该日志可能包含凭据，须严格限制访问并在使用后安全处理。
 
-安装 Python 3.11 或更新版本，并在项目根目录运行 `python -m pip install -r backend\requirements.txt` 安装依赖。在项目根目录运行 `python -u watchdog_runner.py` 启动唯一服务（从其他目录启动时请使用脚本的绝对路径），新闻页面、资源、后台及游戏接口共用同一端口。看门狗不接受命令行参数，会根据自身位置推导服务入口、运行目录、日志和私有控制目录。若需要前端自动构建，须预先安装 Node.js 20.19+ 或 22.12+ 并在 `frontend` 执行 `npm ci`；看门狗不执行 `npm ci`，不新增常驻端口或服务，也不读取新增环境变量。窗口实时显示服务及看门狗日志，日志同时写入运行目录；未捕获异常由 Python 直接显示在窗口中。关闭看门狗窗口会停止服务。端口被其他进程占用时不会启动，重复运行入口不会创建第二个实例。默认监听回环地址，端口固定为 `53184`。
-
-部署根目录脚本和完整 `backend` 目录即可通过原端口访问 `/admin/`。启动时仅按 `backend\admin\dist\checksums.json` 校验入口、脚本、样式和许可文件，不读取前端源码，不需要 Node.js、联网或第二个服务。校验失败时请整体替换 dist。Vue 和 Bootstrap CSS 均本地打包，MIT 许可见 dist 内的 `THIRD_PARTY_NOTICES.txt`。
-
-顶层 `frontend\src` 按角色、技能、玩家组织 Vue 页面和 API 路径，通过同源 HTTP 与 `backend\admin` 交互。开发者可在安装依赖后于 `frontend` 运行 `npm test`。后端静态包测试前须先完成构建。运行时校验不检测源码是否已重新构建。
-
-后台默认通过 `http://127.0.0.1:53184/admin/` 访问。需要局域网访问时，在启动前创建 `runtime\admin-lan-host.txt`，其中只写服务器的一个私有 IPv4 地址，然后从该网络访问 `http://该地址:53184/admin/`。该选项使用 `0.0.0.0` 监听同一端口，并在应用层拒绝发往回环地址及指定地址以外的请求；操作系统防火墙仍需限制其他网络。游戏签名接口继续限制回环访问；局域网监听不能与完整请求诊断同时启用。删除该配置并重启可恢复仅回环监听。
-
-看门狗正常启动时只显示简明地址与转发提示：监听就绪后输出 `管理后台: http://127.0.0.1:53184/admin/`（显式配置局域网地址时另加对应 `管理后台: http://<该地址>:53184/admin/`，不显示通配监听地址）和 `服务器接入地址: http://127.0.0.1:53184`，另输出一行设备转发命令 `设备转发: adb reverse tcp:53164 tcp:53184`。不再输出 PID、启动耗时、旧库迁移或开发说明；真实配置/构建/启动失败及其完整原因仍直接显示。后台与服务器接入地址均在监听就绪后输出，局域网后台地址的可达性仍取决于对应网卡和防火墙。
+顶层 `frontend\src` 按角色、技能、玩家组织 Vue 页面和 API 路径，通过同源 HTTP 与 `backend\game\admin` 交互。开发者可在安装依赖后于 `frontend` 运行 `npm test`。后端静态包测试前须先完成构建。运行时校验不检测源码是否已重新构建。
 
 **后台没有登录保护**：能访问指定地址的受信任内网设备都能读取、修改后台数据。Host、Origin 和 JSON 校验只用于降低浏览器跨站写入风险，不是身份验证；不要对公网或不受信任网络开放。
 
@@ -196,13 +193,13 @@ MobageSDK 项目约定仅适用于隔离的测试服。创建订单会直接向�
 
 服务从 `runtime/resource` 和两份资源清单按武将定义的 `model_id` 查找 `UI/img_character/texture_char/No_<model_id>.assetbundle` 和 `UI/img_character_s/texture_char_s/S_No_<model_id>.assetbundle`。替换资源或清单后须重启。
 
-**小头像补制**采用项目规则。v63000 资源有 128 个模型缺少小头像。[取景表](admin/avatars.py)逐一记录主体中心和直径，坐标以 144 × 144 的立绘预览为准。启动时，服务只为表内已登记立绘、缺少头像且头像未禁用的模型生成文件。首次补图时需对头像目录有写权限。
+**小头像补制**采用项目规则。v63000 资源有 128 个模型缺少小头像。[取景表](game/admin/avatars.py)逐一记录主体中心和直径，坐标以 144 × 144 的立绘预览为准。启动时，服务只为表内已登记立绘、缺少头像且头像未禁用的模型生成文件。首次补图时需对头像目录有写权限。
 
 每个模型生成一个独立的 `runtime/resource/UI/img_character_s/texture_char_s/S_No_<model_id>.assetbundle`。受限进程将同模型立绘裁成 128 × 128 透明圆形贴图，封装为 `CAB-S_No_<model_id>` 和 `S_No_<model_id>` 纹理。重新解码并核对尺寸后才写入，已有文件不会被覆盖。客户端下载和后台预览读取同一个文件，补制包只按需下载。目录中的 `.generated-avatars.json` 记录文件摘要，用于重启后识别补制来源，不对外发布。
 
 重启会复用已有包。若找到原版头像，替换对应文件后重启，文件摘要变化时自动取消补制标记。若需重制，移走对应补制包后重启。立绘来自部署者提供的资源，仓库只保存处理代码和取景参数，不附带图像或再分发授权。
 
-[补录资料](../backend/account/character_sources.json)（portrait_matches）与取景分开管理。后台武将的「来源依据」展示参照形态、资料链接和暂称。原版具体获取途径和缺失头像构图尚未确认。武将、模型和图鉴编号分别核对，同形态对照不合并图鉴号或库存。
+[补录资料](../backend/game/character_sources.json)（portrait_matches）与取景分开管理。后台武将的「来源依据」展示参照形态、资料链接和暂称。原版具体获取途径和缺失头像构图尚未确认。武将、模型和图鉴编号分别核对，同形态对照不合并图鉴号或库存。
 
 普通 UnityFS 不需要 metadata。type-7 启动时优先选择 `runtime\preview-global-metadata.dat`，不存在时直接使用 `runtime\resource\il2cpp\Metadata\global-metadata.dat`，无需复制。服务校验已知版本及所需 header，不修改或分发该文件；缺失或版本不符会分别提示。旧 `runtime\preview-metadata-path.txt` 不再使用。只支持可由当前 UnityPy 解码、未外置流式数据且尺寸受限的纹理；并非所有 bundle 都受支持。解码在服务启动时预热的常驻受限进程中执行，不再为每个请求新建子进程；进程内存上限仍为 512 MiB，单请求超时 20 秒，超时或异常会终止该进程并在后续请求重建；无法启用操作系统内存限制时拒绝解码。所有预览均按需从文件解码。成功的预览图与通过校验的 metadata header 会按路径、大小及纳秒级修改/变更时间缓存在服务进程内存中（预览图最多 64 MiB、64 项，header 最多 8 项）；源文件或 metadata 变化后自动失效，失败结果不缓存，服务重启即清空。
 
@@ -210,15 +207,7 @@ MobageSDK 项目约定仅适用于隔离的测试服。创建订单会直接向�
 
 必杀图标与角色 bundle 是不同素材：仍需单独提供已核验的 `runtime\resource\GameObject\UI_common_2.prefab` 和 `runtime\resource\Texture2D\UI_common_2.png`，后台固定从部署根下 `runtime\resource` 读取，无需额外配置；不读取外部图集目录配置。类型 0–19 使用已核验的图集矩形并按角色属性乘色；无法确认已有资源目录中有可替代的图集。后台武将属性图标复用同一份已核验 prefab 与图集，原样裁取 `mark_honoo`、`mark_koori`、`mark_arashi`、`mark_sei`、`mark_ma` 对应属性 0–4，不额外需要其他文件；缺失或校验失败时返回明确错误，不替代为伪造图标。预览依赖包含在 `backend\requirements.txt`。
 
-先启动模拟器或通过 USB 连接设备，执行 `adb devices`，确认只有一台设备且状态为 `device`。在服务器所在电脑上执行 `adb reverse tcp:53164 tcp:53184`，把设备端的 `53164` 转到服务器端的 `53184`。执行 `adb reverse --list` 检查转发记录。如果连接了多台设备，在两条命令的 `adb` 后加上 `-s <设备序列号>`，使用 `adb devices` 列出的实际序列号。命令报错时请检查设备授权及连接。设备断开重连后需重新检查转发，缺失时重新设置。服务不会执行 ADB 或修改转发，也无法确认设备或转发状态。
-
-连接设备或配置转发本身不会产生服务请求日志。打开游戏并触发访问后，窗口中出现 `HTTP` 日志才表示服务收到了请求；日志中的状态码反映处理结果，但不能证明请求来自哪个设备。若没有请求日志，请检查目标设备状态、转发及游戏是否请求设备端 `53164`；若有错误状态码，请结合日志排查。普通请求日志保留完整请求目标及查询字符串，仅将控制字符作 JSON 转义；查询可能含凭据或个人信息，必须限制访问，不要直接分享原始日志。请求头和正文仍需单独启用完整诊断。
-
 错误响应会额外记录 `HTTP error details=...`，包括处理器、状态及可安全输出的异常原因；无法确认不含私密数据的异常消息会被隐藏。SQLite 错误记录错误类别及可确认来自内置定义的 CHECK 约束，不记录参数。教程剧情错误还记录数字查找键，编队克隆失败记录字段路径和类型，无需启用完整诊断。部分底层接口只返回失败或空值，日志只能报告相应操作结果或可能原因，不能断定更细的根因。`request_mypage.php` 返回 409 时，查看其中的 `reason_code`；先核实状态，不要删除存档、补发角色或免费补满资源。需要求助时只提供运行提交号及检查过的错误详情，不要提供完整 HTTP 查询、诊断文件或数据库。库存实例的校验规则见[架构说明](../docs/ARCHITECTURE.md)。
-
-原版协议的受限兼容模式只能用于受信任的本机环境，不可通过代理暴露。
-
-独立看门狗使用 watchdog 监听 `backend` 源码/配置（排除 `server_address.py`、测试、`admin\dist`/`admin\assets`、缓存、日志和临时文件）及 `frontend` 源码/配置（排除 `node_modules`、`dist`、测试、缓存、日志、临时文件和看门狗自身），变更经防抖合并。后端变更经 Python 语法检查后先停旧进程再启动新进程，保持固定端口、单实例和统一入口；看门狗本身、监听地址定义 `server_address.py`、测试文件及生成产物不触发重载，修改监听地址定义后须重启看门狗。前端源码或配置变化时在 `frontend` 工作目录执行 `npm run build`（当前 Vite 配置输出 `backend\admin\dist`，`backend\admin\dist` 与 `frontend\dist` 的生成改动均被忽略以避免循环）；构建成功后再重启同一服务。前后端在防抖窗口内同时变化时只构建一次并只重启一次。构建失败会在窗口和日志中显示原始构建输出及退出码，保留当前服务和源码，不重启，也不在无新变更时循环重试；修正源码再次保存后会自动重试构建。构建进行中又发生变更时，会在当前构建结束后按防抖再次构建，确保最终源码被重新构建。后端语法错误等异常仍会直接显示并使看门狗退出，子进程也会停止，修正后需重新启动。`runtime\private\service-watcher.stop` 标记会让看门狗停止服务并退出；停止成功后才删除标记。若存在残留停止标记，先确认服务已停止，再手动删除该标记。异常退出或启动失败不会循环重试；看门狗退出时其子进程也会被终止。系统重启后须自行再次启动。
 
 ### 隔离测试与离线导入
 
@@ -243,7 +232,7 @@ MobageSDK 项目约定仅适用于隔离的测试服。创建订单会直接向�
 在仓库根目录使用 PowerShell 生成独立测试定义库。目标文件已存在时会拒绝覆盖。
 
 ```powershell
-$env:PYTHONPATH="$PWD\backend\account;$PWD\backend;$PWD"
+$env:PYTHONPATH="$PWD\backend\game;$PWD\backend;$PWD"
 python -m skill_simulation runtime/skills-simulated.sqlite
 ```
 
@@ -263,7 +252,7 @@ python -m skill_simulation runtime/skills-simulated.sqlite
 
 新模板中 7547 个角色均已确定性自建配招：四个普通槽只用已具备完整安全参数的索引 55/56，必杀按稳定角色 ID 的余数分配全部 20 种类型（`em_geo = id % 20 + 1`）。这不是原版角色到技能的映射。后台可独立修改所有槽；三个额外必杀协议整数与类型分开持久保存，其原版含义和有效组合仍未确认，保留的旧整数不代表原版参数。初始化模板已清除不存在于客户端提取类型中的旧占位记录（`em_cnattypeid=0` 的 `Default skill` 与 `em_geo=100` 的 `Default special` 及其效果），不保留无效索引或孤立引用；正常启动也不再输出临时定义或越界技能索引提示。
 
-在仓库根目录打开 PowerShell，设置 `$env:PYTHONPATH="backend/account;backend;."`，运行 `python -m unittest discover -s backend/test -t . -v` 执行服务端常规回归。
+在仓库根目录打开 PowerShell，设置 `$env:PYTHONPATH="backend;."`，运行 `python -m unittest discover -s backend/test -t . -v` 执行服务端常规回归。
 
 角色、教程映射和可选赠礼定义的配置入口及已知限制见[架构说明](../docs/ARCHITECTURE.md)。
 

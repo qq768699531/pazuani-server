@@ -5,13 +5,13 @@ from pathlib import Path
 import re
 import sqlite3
 
-import character_definitions
-from character_collection import is_costume
+from game import character_definitions
+from game.character_collection import is_costume
 from database import definitions
-import character_reference
-import restore_characters
-import skill_research
-from character_sources import research_data
+from game import character_reference
+from game import restore_characters
+from game import skill_research
+from game.character_sources import research_data
 from tools.restore_fc2 import install_skills, slots
 
 ROOT = Path(__file__).resolve().parents[1]

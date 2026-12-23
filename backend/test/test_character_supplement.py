@@ -1,12 +1,12 @@
 import tempfile
 import unittest
 
-from character_sources import research_data
-import character_definitions
-import character_inventory
+from game.character_sources import research_data
+from game import character_definitions
+from game import character_inventory
 import database.player
 from database import core
-import restore_characters
+from game import restore_characters
 from tools import character_posts, complete_characters as groups, restore_posters
 from . import fixtures
 

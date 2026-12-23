@@ -5,20 +5,20 @@ from contextlib import closing
 from pathlib import Path
 from unittest import mock
 
-import character_definitions
-import character_inventory
+from game import character_definitions
+from game import character_inventory
 import database
 import database.commander
 import database.player
 import database.restaurant
 from database import definitions as definition_database
-import gacha
-import home_state
-import mail
-import numeric_rules
-import preferences
-import recovery
-import server_clock
+from game import gacha
+from game import home_state
+from game import mail
+from game import numeric_rules
+from game import preferences
+from game import recovery
+from game import server_clock
 from database import admin_definitions as admin_database
 from database import admin_player as state
 from . import fixtures
@@ -71,7 +71,7 @@ class PlayerStateTests(unittest.TestCase):
             transaction.initialize_commander_experience("one", 0)
             rules = numeric_rules.load_recovery_rules()
             commander = numeric_rules.load_commander_progression()
-            import commander_state
+            from game import commander_state
             policy = commander_state.recovery_rules(commander["initial_level"], rules)
             recovery.initialize_in_transaction(transaction, "one", policy, 1, 0)
         before = state.player_state(self.path, "one")["progress"]
@@ -132,7 +132,7 @@ class PlayerStateTests(unittest.TestCase):
     def test_editing_one_resource_or_same_level_xp_preserves_other_balances_and_partial_timers(self):
         with database.commander.commander_transaction(self.path) as transaction:
             transaction.initialize_commander_experience("one", 0)
-            import commander_state
+            from game import commander_state
             rules = commander_state.recovery_rules(
                 numeric_rules.load_commander_progression()["initial_level"],
                 numeric_rules.load_recovery_rules())
@@ -163,11 +163,11 @@ class PlayerStateTests(unittest.TestCase):
         gacha.initialize(self.path)
         self.assertEqual(state.gacha_config(self.path)["revision"], current["revision"])
         self.assertEqual(gacha.parameters(self.path)["friend"]["title"], "Custom")
-        with patch("server_clock.unix_seconds", return_value=99), self.assertRaises(LookupError):
+        with patch("game.server_clock.unix_seconds", return_value=99), self.assertRaises(LookupError):
             gacha.draw(self.path, "one", 1, "early", catalog=self.catalog)
-        with patch("server_clock.unix_seconds", return_value=100):
+        with patch("game.server_clock.unix_seconds", return_value=100):
             result = gacha.draw(self.path, "one", 1, "request", catalog=self.catalog)
-        with patch("server_clock.unix_seconds", return_value=200):
+        with patch("game.server_clock.unix_seconds", return_value=200):
             self.assertEqual(gacha.draw(self.path, "one", 1, "request", catalog=self.catalog), result)
             with self.assertRaisesRegex(LookupError, "outside draw period"):
                 gacha.draw(self.path, "one", 1, "new", catalog=self.catalog)

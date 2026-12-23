@@ -10,22 +10,23 @@ import sqlite3
 import tempfile
 import threading
 import unittest
+from .isolated_server import endpoint
 from email.message import Message
 from types import SimpleNamespace
 from urllib.parse import urlencode
 from unittest import mock
 
-import account_handler
-import account_server
-import character_definitions
-import character_inventory
-import recovery
-import mail
-import service
+from game import account_handler
+from game import account_server
+from game import character_definitions
+from game import character_inventory
+from game import recovery
+from game import mail
+from game import service
 import database
 import database.player
 from . import fixtures
-import wire_protocol
+from game import wire_protocol
 
 
 class WireProtocolTest(unittest.TestCase):
@@ -49,6 +50,7 @@ class WireProtocolTest(unittest.TestCase):
                 enabled = account_server.AccountServer(
                     ("127.0.0.1", 0), os.path.join(directory, "enabled.sqlite"),
                     original_config=(b"cipher", b"signature", 63000), signed_protocol_enabled=True)
+            enabled.game_endpoint = endpoint(enabled.server_address[1])
             servers = (disabled, enabled)
             threads = [threading.Thread(target=server.serve_forever) for server in servers]
             for thread in threads:
@@ -155,6 +157,7 @@ class WireProtocolTest(unittest.TestCase):
             config = (b"test-cipher", b"test-signature", 63000)
             server = account_server.AccountServer(("127.0.0.1", 0), os.path.join(directory, "db.sqlite"),
                                        original_config=config)
+            server.game_endpoint = endpoint(server.server_address[1])
             thread = threading.Thread(target=server.serve_forever)
             thread.start()
             try:
@@ -222,6 +225,7 @@ class WireProtocolTest(unittest.TestCase):
         self.addCleanup(temporary.cleanup)
         directory = temporary.name
         server = account_server.AccountServer(("127.0.0.1", 0), os.path.join(directory, "db.sqlite"))
+        server.game_endpoint = endpoint(server.server_address[1])
         thread = threading.Thread(target=server.serve_forever)
         thread.start()
         try:
@@ -381,6 +385,7 @@ class WireProtocolTest(unittest.TestCase):
             with mock.patch.object(account_server, "signed_protocol_address", return_value=True):
                 server = account_server.AccountServer(("127.0.0.1", 0), db, signed_protocol_enabled=True,
                                            diagnostic_path=diagnostic)
+            server.game_endpoint = endpoint(server.server_address[1])
             thread = threading.Thread(target=server.serve_forever)
             thread.start()
             try:
@@ -439,6 +444,7 @@ class WireProtocolTest(unittest.TestCase):
             with mock.patch.object(account_server, "signed_protocol_address", return_value=True):
                 server = account_server.AccountServer(("127.0.0.1", 0), db, original_config=config,
                                            signed_protocol_enabled=True)
+            server.game_endpoint = endpoint(server.server_address[1])
             thread = threading.Thread(target=server.serve_forever)
             thread.start()
 
@@ -526,7 +532,7 @@ class WireProtocolTest(unittest.TestCase):
 
     def _check_login_rewards(self, request, claim, db):
         from database import login_rewards
-        import server_clock
+        from game import server_clock
         month = server_clock.utc_now().strftime("%Y-%m")
         database.player.mark_tutorial_complete(db, claim["user_id"])
         login_rewards.save(db, month, [dict(kind="money", amount=100)] * login_rewards.month_length(month), "")
@@ -646,12 +652,12 @@ class WireProtocolTest(unittest.TestCase):
         self.assertEqual(request(service.ADV_STOCK_HOME_PATH, claim,
                                  {"Origin": "https://example.test"})[0], 403)
 
-    @mock.patch("signed_dispatch.OPEN_PATHS", service.IMPLEMENTED_POST_PATHS)
+    @mock.patch("game.signed_dispatch.OPEN_PATHS", service.IMPLEMENTED_POST_PATHS)
     def test_isolated_signed_protocol_saves_require_explicit_loopback_mode(self):
         config = (b"test-cipher", b"test-signature", 63000)
         with tempfile.TemporaryDirectory() as directory:
             db = fixtures.two_databases(directory)
-            for address in (("0.0.0.0", 53164), ("127.0.0.1", 0), ("127.0.0.1", 53166)):
+            for address in (("not-an-ip", 3000), ("127.0.0.1", 0), ("127.0.0.1", 65536)):
                 with self.assertRaises(ValueError):
                     account_server.AccountServer(address, db, original_config=config, signed_protocol_enabled=True)
             with self.assertRaises(ValueError):
@@ -660,11 +666,12 @@ class WireProtocolTest(unittest.TestCase):
                 account_server.AccountServer(("127.0.0.1", 0), db, character_inventory_enabled=True)
             with self.assertRaises(ValueError):
                 account_server.AccountServer(("127.0.0.1", 0), db, recovery_rules=recovery.Rules(3, 10, 2, 20))
-            self.assertTrue(account_server.signed_protocol_address(("127.0.0.1", 53164)))
+            self.assertTrue(account_server.signed_protocol_address(("0.0.0.0", 8081)))
             self.assertTrue(account_server.signed_protocol_address(("127.0.0.1", 53165)))
             with mock.patch.object(account_server, "signed_protocol_address", return_value=True):
                 server = account_server.AccountServer(("127.0.0.1", 0), db, original_config=config,
                                            signed_protocol_enabled=True)
+            server.game_endpoint = endpoint(server.server_address[1])
             thread = threading.Thread(target=server.serve_forever)
             thread.start()
             listen_address = server.server_address
@@ -773,19 +780,8 @@ class WireProtocolTest(unittest.TestCase):
                                          signed=False)[0], 400)
                 self.assertEqual(request(service.TITLE_PARAM_PATH, title,
                                          {"Origin": "https://example.test"})[0], 403)
-                server.server_address = ("127.0.0.1", 53165)
-                try:
-                    self.assertEqual(request(service.ASSET_UPDATE_PATH, claim,
-                                             {"Host": "127.0.0.1:53164"}),
-                                     (200, {"val01": 0, "val02": 0, "val05": 1200,
-                                            "val06": 99999, "val07": 999}))
-                    self.assertEqual(request(service.ASSET_UPDATE_PATH, claim,
-                                             {"Host": "example.test:53164"})[0], 400)
-                    self.assertEqual(request(service.ASSET_UPDATE_PATH, claim,
-                                             {"Host": "127.0.0.1:53164",
-                                              "Origin": "https://example.test"})[0], 403)
-                finally:
-                    server.server_address = listen_address
+                self.assertEqual(request(service.ASSET_UPDATE_PATH, claim,
+                                         {"Host": "example.test:53164"})[0], 400)
                 self.assertEqual(request(service.TOKEN_CREDENTIAL_PATH, token_request,
                                          {"Origin": "https://example.test"})[0], 403)
                 self.assertEqual(request(service.SAVE_CHECK_PATH, claim),

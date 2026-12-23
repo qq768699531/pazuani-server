@@ -6,8 +6,8 @@ from unittest.mock import patch
 
 import database.activities
 import database.player
-import missions
-import story_progress
+from game import missions
+from game import story_progress
 from . import test_simulated_routes
 
 

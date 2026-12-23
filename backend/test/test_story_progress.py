@@ -2,7 +2,7 @@ import json
 import unittest
 
 import database.player
-import story_progress
+from game import story_progress
 from . import test_simulated_routes
 
 

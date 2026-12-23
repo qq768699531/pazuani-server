@@ -21,19 +21,19 @@ CharacterLvupResponse.getExp（0x6D6CD0）按 rarity_id 查 rarity，再按 em_u
 
 用户指定沿用项目武将成长公式和素材配置，按定义库 star_level 生成 ★N，star_id 仅用作 rarity_id。上述配置不代表原服数值。目录缺失、星级冲突或累计门槛超出客户端有符号整数范围时返回 HTTP 503。
 
-> **当前开放范围**　签名接口仅开放登录、按定义库创建存档、核验存档初始化状态、读取新手教程战斗、已有存档与已核对的数据查询、后台配置的首领召唤和按月登录奖励。其他新手发放、其他抽卡、其他战斗及结算等未核实入口已关闭。后台仍可维护资料。下文涉及关闭入口的内容仅记录历史实现，实际开放清单见 `backend/account/signed_dispatch.py`。
+> **当前开放范围**　签名接口仅开放登录、按定义库创建存档、核验存档初始化状态、读取新手教程战斗、已有存档与已核对的数据查询、后台配置的首领召唤和按月登录奖励。其他新手发放、其他抽卡、其他战斗及结算等未核实入口已关闭。后台仍可维护资料。下文涉及关闭入口的内容仅记录历史实现，实际开放清单见 `backend/game/signed_dispatch.py`。
 
 启动与安全配置见[服务操作说明](../backend/SERVER.md)。新闻、资源及客户端接口由同一 HTTP 服务提供；数据库保存游戏状态。接口与数据结构以服务代码为准，不将本文作为最终协议契约。
 
 ## 武将资料
 
-[武将资料文件](../backend/account/character_sources.json)统一保存原版图鉴、媒体报道、立绘参照、技能依据与帖子链接。按区段维护资料，编号、武将、模型和图片各自独立。来源未确认的关联仍按待核实处理。
+[武将资料文件](../backend/game/character_sources.json)统一保存原版图鉴、媒体报道、立绘参照、技能依据与帖子链接。按区段维护资料，编号、武将、模型和图片各自独立。来源未确认的关联仍按待核实处理。
 
-领域类 [CharacterSources](../backend/account/domain/character_sources.py) 汇总来源证据并核对立绘参照。文件读取与重复键校验由 [加载模块](../backend/account/character_sources.py) 负责。管理端从 [统一入口](../frontend/src/characters/sources.js) 引用同一份数据。觉醒门槛由独立玩法配置维护，玩家发现记录和定义库编辑仍由原事务处理。
+领域类 [CharacterSources](../backend/game/domain/character_sources.py) 汇总来源证据并核对立绘参照。文件读取与重复键校验由 [加载模块](../backend/game/character_sources.py) 负责。管理端从 [统一入口](../frontend/src/characters/sources.js) 引用同一份数据。觉醒门槛由独立玩法配置维护，玩家发现记录和定义库编辑仍由原事务处理。
 
 ## 后端规则与事务
 
-`backend/account/domain` 处理数值校验与计算、抽取序号分配、资源恢复和钱包余额，不读取时钟、HTTP 或数据库。`account/numeric_rules.py` 负责读取定义库并保留原计算入口。`account/recovery.py` 在写锁内取时并保存结算结果；`account/wallet.py` 复用调用方事务，不自行提交。
+`backend/game/domain` 处理数值校验与计算、抽取序号分配、资源恢复和钱包余额，不读取时钟、HTTP 或数据库。`account/numeric_rules.py` 负责读取定义库并保留原计算入口。`account/recovery.py` 在写锁内取时并保存结算结果；`account/wallet.py` 复用调用方事务，不自行提交。
 
 管理端修改经验时，`database/admin_player.py` 在同一写事务内检查版本并提供读写接口，`account/admin_progress.py` 协调经验变更、按旧上限结算和保留未编辑资源的计时。其他管理区段仍通过现有数据库模块处理。
 
@@ -74,7 +74,7 @@ CharacterLvupResponse.getExp（0x6D6CD0）按 rarity_id 查 rarity，再按 em_u
 
 ## 外部定义
 
-正式入口从同一个 MySQL 主库读取玩家状态、角色、技能、规则、教程映射和剧情赠礼。数据结构和校验分别以 [角色定义](../backend/account/character_definitions.py)、[教程映射](../backend/account/tutorial_catalog.py) 和 [剧情赠礼](../backend/account/story_gifts.py) 为准；已领取的赠礼配置不得更改。
+正式入口从同一个 MySQL 主库读取玩家状态、角色、技能、规则、教程映射和剧情赠礼。数据结构和校验分别以 [角色定义](../backend/game/character_definitions.py)、[教程映射](../backend/game/tutorial_catalog.py) 和 [剧情赠礼](../backend/game/story_gifts.py) 为准；已领取的赠礼配置不得更改。
 
 空库初始化由离线工具执行。正式启动不会创建用户库或定义库文件。教程建档采用用户确认的自建映射，原服对应关系未核实。模板选择 0、1、2 分别对应慶次郎（图鉴 1）、弁丸（图鉴 5）、五右衛門（图鉴 9）。模板中对应武将 ID 分别为 1、5、9，建档只授予所选武将；缺少所引用角色时拒绝加载，不自动改选。
 
@@ -107,7 +107,7 @@ CharacterLvupResponse.getExp（0x6D6CD0）按 rarity_id 查 rarity，再按 em_u
 - 02　dump.cs 67519–67555、73547–73573 按 em_id 读取名称与正文，状态读取必杀、四个技能字段和 has_description。公开详情不依赖库存或发现记录。当前目录无武将传记正文，描述缺失或技能不完整时返回 404，不生成占位文本。
 - 03　回归资格与领取仍由 004、005 联动，用户指定仅过期重排的回归活动重新编号。详见 docs/GIFTS.md。
 - 04　INetCreateSaveData（dump.cs 66722）选择值与武将编号分开校验。重试核对初始选择、角色和初始化标志，只有插入新存档的事务读取初始配置。缺配置时同事务回滚。
-- 05 自动监听器关闭子进程专用标准输入管道，请求 HTTP 服务停止接收并按现有流程等待在途请求（最多 10 秒）、释放资源。父进程最多等待 15 秒，超时后强制终止并再等待最多 10 秒。未确认退出时禁止拉起新服务。手动启动不读取控制台，不增加客户端协议入口。
+- 05 服务通过 start.bat 或 game 模块在前台运行。退出时关闭共用监听器，等待在途请求，关闭数据库连接池。配置变更后手动重启。
 
 ## 第六轮架构复核
 

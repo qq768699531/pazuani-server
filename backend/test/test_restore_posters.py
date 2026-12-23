@@ -2,12 +2,12 @@ import sqlite3
 import tempfile
 import unittest
 
-from character_sources import research_data
-import character_definitions
-import character_inventory
+from game.character_sources import research_data
+from game import character_definitions
+from game import character_inventory
 import database.player
 from database import core
-import skill_research
+from game import skill_research
 from tools import restore_posters as posters
 from . import fixtures
 
@@ -115,7 +115,7 @@ class PosterTests(unittest.TestCase):
                 self.assertEqual(index + 1, wire, label)
 
     def test_transaction_restores_edits_and_numbered_panels(self):
-        import restore_characters
+        from game import restore_characters
 
         with tempfile.TemporaryDirectory() as folder:
             paths = fixtures.two_databases(folder)

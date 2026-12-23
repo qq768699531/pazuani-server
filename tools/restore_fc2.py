@@ -8,14 +8,14 @@ import re
 import sqlite3
 import tempfile
 
-from character_sources import research_data
-import character_definitions
-import character_growth
-import character_synthesis
+from game.character_sources import research_data
+from game import character_definitions
+from game import character_growth
+from game import character_synthesis
 from database import definitions
-import puzzle_rules
-import restore_characters as research
-import skill_research
+from game import puzzle_rules
+from game import restore_characters as research
+from game import skill_research
 from tools.poster_panels import no_special
 from tools.restore_posters import fill_poster_descriptions
 

@@ -6,14 +6,14 @@ from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
 from unittest import mock
 
-import character_inventory
+from game import character_inventory
 import database
 import database.definitions
 import database.inventory
 import database.player
 import database.restaurant
-import restaurant
-import wallet
+from game import restaurant
+from game import wallet
 from . import fixtures
 
 
@@ -23,7 +23,7 @@ class RestaurantTests(unittest.TestCase):
         self.addCleanup(directory.cleanup)
         self.db = fixtures.two_databases(directory.name)
         self.now = datetime(2026, 12, 13, 15, 59, 58, tzinfo=timezone.utc)
-        clock = mock.patch("server_clock.unix_seconds", return_value=int(self.now.timestamp()))
+        clock = mock.patch("game.server_clock.unix_seconds", return_value=int(self.now.timestamp()))
         clock.start()
         self.addCleanup(clock.stop)
         fixtures.create_saves(self.db, [("a", 1), ("b", 2)])
@@ -48,7 +48,7 @@ class RestaurantTests(unittest.TestCase):
 
     def test_admin_fullness_is_effective_today_without_reopening_rewards(self):
         from database import admin_player
-        import preferences
+        from game import preferences
         preferences.initialize(self.db)
         self.set_fullness("a", 0.3)
         day = int(self.now.timestamp()) // 86400
@@ -323,7 +323,7 @@ class RestaurantTests(unittest.TestCase):
         self.assertEqual((first_home["manpuku_rate"], first_home["reduce_gauge_rate"]), (0.5, 0.2))
         self.assertTrue(first_home["is_count_down"])
         self.assertEqual(home(2)["manpuku_rate"], 0.3)
-        with mock.patch("server_clock.unix_seconds", return_value=int(self.now.timestamp()) + 172800):
+        with mock.patch("game.server_clock.unix_seconds", return_value=int(self.now.timestamp()) + 172800):
             first = restaurant.details(self.db, "a", self.catalog)
             self.assertEqual(first["reduce_gauge_rate"], 0.0)
             second = restaurant.details(self.db, "a", self.catalog)
@@ -374,11 +374,11 @@ class RestaurantTests(unittest.TestCase):
 
     def test_meal_decay_and_daily_reward(self):
         self.seed_food(money=500_000_000)
-        with mock.patch("server_clock.unix_seconds", return_value=86400):
+        with mock.patch("game.server_clock.unix_seconds", return_value=86400):
             restaurant.details(self.db, "a", self.catalog)
             for _ in range(10):
                 restaurant.give(self.db, "a", 0)
-        with mock.patch("server_clock.unix_seconds", return_value=172800):
+        with mock.patch("game.server_clock.unix_seconds", return_value=172800):
             for _ in range(2):
                 detail = restaurant.details(self.db, "a", self.catalog)
                 self.assertEqual(detail["manpuku_rate"], 0.8)
@@ -514,7 +514,7 @@ class RestaurantTests(unittest.TestCase):
         self.set_fullness("a", 0.6)
         restaurant.details(self.db, "a", self.catalog)
         later = self.now + timedelta(days=2)
-        with mock.patch("server_clock.unix_seconds", return_value=int(later.timestamp())):
+        with mock.patch("game.server_clock.unix_seconds", return_value=int(later.timestamp())):
             self.assertEqual(restaurant.give(self.db, "a", 1)["manpuku_rate"], 0.6)
             self.assertFalse(restaurant.home(self.db, "a", False, now=later)["is_count_down"])
             self.assertEqual(restaurant.give(self.db, "a", 1)["manpuku_rate"], 0.8)

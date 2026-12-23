@@ -6,14 +6,14 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from unittest import mock
 
-import character_definitions
-import character_inventory
+from game import character_definitions
+from game import character_inventory
 import database
 import database.character
 import database.player
 import database.wallet
 from database import definitions as definition_database
-import numeric_rules
+from game import numeric_rules
 from database import admin_inventory as admin
 from database import admin_tutorial as tutorials
 from . import fixtures

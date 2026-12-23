@@ -3,8 +3,8 @@ import unittest
 from types import SimpleNamespace
 from unittest import mock
 
-import account_handler
-import account_server
+from game import account_handler
+from game import account_server
 
 
 class NewsRouteTests(unittest.TestCase):
@@ -12,7 +12,7 @@ class NewsRouteTests(unittest.TestCase):
         return SimpleNamespace(
             path=path,
             server=SimpleNamespace(signed_protocol_enabled=enabled),
-            loopback_access=mock.Mock(return_value=access),
+            game_access=mock.Mock(return_value=access),
             send_response=mock.Mock(),
             send_header=mock.Mock(),
             end_headers=mock.Mock(),

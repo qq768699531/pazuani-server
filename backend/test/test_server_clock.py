@@ -1,7 +1,7 @@
 import unittest
 from datetime import datetime, timedelta, timezone
 
-import server_clock
+from game import server_clock
 
 
 class ServerClockTests(unittest.TestCase):

@@ -3,16 +3,17 @@ import json
 import tempfile
 import threading
 import unittest
+from .isolated_server import endpoint
 from http.server import ThreadingHTTPServer
 
-import account_handler
+from game import account_handler
 import database.player
-import gacha
-import mobage_account
-import mobage_billing
-import mobage_extras
-import mobage_sdk
-import wallet
+from game import gacha
+from game import mobage_account
+from game import mobage_billing
+from game import mobage_extras
+from game import mobage_sdk
+from game import wallet
 from . import fixtures
 
 
@@ -28,6 +29,7 @@ class MobageSDKTests(unittest.TestCase):
         server.db = self.db
         server.signed_protocol_enabled = True
         self.server = server
+        server.game_endpoint = endpoint(server.server_address[1])
         thread = threading.Thread(target=server.serve_forever, args=(0.02,))
         thread.start()
         self.addCleanup(server.server_close)

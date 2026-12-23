@@ -1,9 +1,9 @@
 """Reconcile reviewed panel layouts with the earlier poster and evolution imports."""
 import re
 
-import puzzle_rules
+from game import puzzle_rules
 from database import definition_fields, definitions
-from restore_characters import assign_numbers
+from game.restore_characters import assign_numbers
 from tools.restore_posters import fill_poster_descriptions, skill_slots
 
 

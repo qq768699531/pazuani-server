@@ -380,8 +380,8 @@ def assign_specials(path, assignments):
 
 def assign_local_special_types(path):
     """Replace only the old type-100 assignment; never modify explicit type overrides."""
-    import puzzle_rules
-    import character_definitions
+    from game import puzzle_rules
+    from game import character_definitions
 
     with _connection(path, "rw") as db, db:
         db.execute(_SQL["begin_write"])
@@ -450,7 +450,7 @@ def _fill_empty_skills(parameter, catalog, available):
 
 def assign_local_ordinary_skills(path):
     """Fill the legacy empty slots with the two verified parameter-independent types."""
-    import character_definitions
+    from game import character_definitions
 
     with _connection(path, "rw") as db, db:
         db.execute(_SQL["begin_write"])

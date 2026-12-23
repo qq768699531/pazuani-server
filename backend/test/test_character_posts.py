@@ -4,7 +4,7 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-from character_sources import research_data
+from game.character_sources import research_data
 from tools import character_posts as posts
 
 

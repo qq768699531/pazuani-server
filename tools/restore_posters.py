@@ -6,13 +6,13 @@ import re
 import sqlite3
 import tempfile
 
-from character_sources import research_data
-import character_definitions
+from game.character_sources import research_data
+from game import character_definitions
 from database import core, definitions
 from database.paths import DatabasePaths
-import puzzle_rules
-import skill_research
-from restore_characters import add_skills
+from game import puzzle_rules
+from game import skill_research
+from game.restore_characters import add_skills
 
 ROOT = Path(__file__).resolve().parents[1]
 

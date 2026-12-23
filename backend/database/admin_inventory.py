@@ -1,12 +1,12 @@
 """Management of owned instances and formations, never character definitions."""
 
-import character_inventory
-import character_synthesis
+from game import character_inventory
+from game import character_synthesis
 import database
 import database.character
 import database.core
-import numeric_rules
-from domain import character_instance
+from game import numeric_rules
+from game.domain import character_instance
 
 from .admin_definitions import PAGE_SIZE, _STATEMENTS, _user_id
 from .admin_player import revision

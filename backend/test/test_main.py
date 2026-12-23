@@ -18,24 +18,24 @@ from unittest import mock
 from urllib.parse import urlencode
 
 SERVER_DIR = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(SERVER_DIR / "account"))
+from .isolated_server import endpoint
 
-import account_handler
-import account_server
-import tutorial_fixture
-import character_inventory
-import character_definitions
+from game import account_handler
+from game import account_server
+from game import tutorial_fixture
+from game import character_inventory
+from game import character_definitions
 import database
 import database.character
 import database.commander
 import database.core
 import database.player
 import database.restaurant
-import main as server_main
+from game import launcher as server_main
 from database.paths import DatabasePaths
 from database import definitions as definition_database
-import service
-import wire_protocol
+from game import service
+from game import wire_protocol
 
 
 class RequestDrainTests(unittest.TestCase):
@@ -127,7 +127,7 @@ class MainServerTests(unittest.TestCase):
             account_server.AccountServer(("127.0.0.1", 53184), None, signed_protocol_enabled=True,
                                          configured_address=("127.0.0.1", 53185))
         with self.assertRaisesRegex(ValueError, "signed protocol mode requires"):
-            account_server.AccountServer(("127.0.0.1", 53184), None, signed_protocol_enabled=True)
+            account_server.AccountServer(("127.0.0.1", 0), None, signed_protocol_enabled=True)
 
     def test_launcher_initializes_real_server_with_configured_runtime(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -198,7 +198,7 @@ class MainServerTests(unittest.TestCase):
             self.assertIs(create.call_args.kwargs["story_gift_catalog"], mock.sentinel.gifts)
             self.assertIs(create.call_args.kwargs["recovery_rules"], mock.sentinel.rules)
 
-    def test_direct_watcher_enables_console_logging(self):
+    def test_direct_start_enables_console_logging(self):
         with tempfile.TemporaryDirectory() as directory:
             with (mock.patch.object(account_server, "AccountServer"),
                   mock.patch.object(server_main.logging, "basicConfig"),
@@ -236,7 +236,7 @@ class MainServerTests(unittest.TestCase):
         handler.do_POST()
         return handler
 
-    @mock.patch("signed_dispatch.OPEN_PATHS", service.IMPLEMENTED_POST_PATHS)
+    @mock.patch("game.signed_dispatch.OPEN_PATHS", service.IMPLEMENTED_POST_PATHS)
     def test_isolated_character_settings_through_default_entry_offline(self):
         with tempfile.TemporaryDirectory() as directory:
             runtime = Path(directory)
@@ -354,7 +354,7 @@ class MainServerTests(unittest.TestCase):
             else:
                 self.assertEqual(data, "")
 
-    @mock.patch("signed_dispatch.OPEN_PATHS", service.IMPLEMENTED_POST_PATHS)
+    @mock.patch("game.signed_dispatch.OPEN_PATHS", service.IMPLEMENTED_POST_PATHS)
     def test_isolated_default_entry_creates_selected_inventory_through_signed_handler_offline(self):
         with tempfile.TemporaryDirectory() as directory:
             runtime = Path(directory)
@@ -754,7 +754,7 @@ class MainServerTests(unittest.TestCase):
                     run_isolated(directory)
             create.assert_not_called()
 
-    @mock.patch("signed_dispatch.OPEN_PATHS", service.IMPLEMENTED_POST_PATHS)
+    @mock.patch("game.signed_dispatch.OPEN_PATHS", service.IMPLEMENTED_POST_PATHS)
     def test_isolated_story_diagnostics_distinguish_missing_selection_mapping_and_invalid_fields(self):
         server = SimpleNamespace(db=mock.sentinel.db, original_config=(b"cipher", b"signature", 63000),
                                  tutorial_definitions={})
@@ -962,17 +962,17 @@ class MainServerTests(unittest.TestCase):
                     account_server.AccountServer(("127.0.0.1", 53184), root / "save.sqlite",
                                       signed_protocol_enabled=True, diagnostic_path="relative.log")
 
-    def test_reverse_access_remains_loopback_only(self):
+    def test_access_matches_configured_authority_only(self):
         handler = object.__new__(server_main.ServerHandler)
-        handler.server = SimpleNamespace(server_address=("127.0.0.1", 53184), listener_host="127.0.0.1")
+        handler.server = SimpleNamespace(game_endpoint=endpoint(9123))
         handler.client_address = ("127.0.0.1", 1234)
         handler.headers = Message()
-        handler.headers["Host"] = "localhost:53164"
-        self.assertIsNone(handler.loopback_access(allow_adb_reverse=True))
+        handler.headers["Host"] = "127.0.0.1:9123"
+        self.assertIsNone(handler.game_access())
         handler.headers.replace_header("Host", "127.0.0.1:53164")
-        self.assertIsNone(handler.loopback_access(allow_adb_reverse=True))
+        self.assertEqual(handler.game_access(), 400)
         handler.headers["Origin"] = "https://example.invalid"
-        self.assertEqual(handler.loopback_access(allow_adb_reverse=True), 403)
+        self.assertEqual(handler.game_access(), 403)
 
 
 class StartupDatabaseProtectionTests(unittest.TestCase):
@@ -988,37 +988,13 @@ class StartupDatabaseProtectionTests(unittest.TestCase):
         stack.enter_context(mock.patch.object(server_main.logging, "basicConfig"))
         stack.enter_context(mock.patch.object(logging.getLogger(), "addHandler"))
 
-    def test_admin_address_configuration_matches_listener_and_access_configuration(self):
-        for lan in (None, "192.168.10.8"):
-            with self.subTest(lan=lan), tempfile.TemporaryDirectory() as directory:
-                runtime = Path(directory)
-                if lan:
-                    (runtime / "admin-lan-host.txt").write_text(lan, encoding="utf-8")
-                server = mock.Mock()
-                with (mock.patch.object(account_server, "AccountServer", return_value=server) as create,
-                      self.assertLogs(level="INFO") as logs):
-                    run_isolated(runtime)
-                host = "0.0.0.0" if lan else "127.0.0.1"
-                self.assertEqual(create.call_args.args[0], (host, 53184))
-                self.assertEqual(server.listener_host, host)
-                self.assertEqual(server.admin_lan_host, lan)
-                expected = ["管理后台: http://127.0.0.1:53184/admin/"]
-                if lan:
-                    expected.append(f"管理后台: http://{lan}:53184/admin/")
-                expected.append("服务器接入地址: http://127.0.0.1:53184")
-                self.assertEqual([record.getMessage() for record in logs.records], expected)
-                self.assertNotIn("0.0.0.0", "\n".join(logs.output))
-
-    def test_invalid_admin_lan_configuration_fails_before_databases_or_listener(self):
-        with tempfile.TemporaryDirectory() as directory:
-            runtime = Path(directory)
-            (runtime / "admin-lan-host.txt").write_text("0.0.0.0", encoding="utf-8")
-            with mock.patch.object(account_server, "AccountServer") as create:
-                with self.assertRaisesRegex(ValueError, "private IPv4"):
-                    run_isolated(runtime)
-            create.assert_not_called()
-            self.assertFalse((runtime / "users.sqlite").exists())
-            self.assertFalse((runtime / "definitions.sqlite").exists())
+    def test_one_listener_serves_both_roles(self):
+        with tempfile.TemporaryDirectory() as directory, mock.patch.object(account_server, "AccountServer") as create:
+            run_isolated(directory, port=8001)
+            server = create.return_value
+            self.assertEqual(create.call_args.args[0], ("127.0.0.1", 8001))
+            self.assertEqual(server.admin_endpoint, endpoint(8001))
+            self.assertEqual(server.game_endpoint, endpoint(8001))
 
     def test_legacy_only_directory_starts_fresh_without_reading_or_changing_legacy(self):
         with tempfile.TemporaryDirectory() as directory:

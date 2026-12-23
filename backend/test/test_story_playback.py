@@ -4,14 +4,14 @@ import unittest
 from types import SimpleNamespace
 from unittest import mock
 
-import character_inventory
+from game import character_inventory
 import database.player
 import database.inventory
-import service
-import signed_player_routes
-import signed_story_routes
-import story_gifts
-from signed_result import RESPONDED
+from game import service
+from game import signed_player_routes
+from game import signed_story_routes
+from game import story_gifts
+from game.signed_result import RESPONDED
 from . import fixtures, test_character_definitions
 
 

@@ -8,17 +8,17 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest import mock
 
-import account_handler
-import account_server
-import character_definitions
-import character_inventory
-import character_synthesis
-from domain import synthesis
+from game import account_handler
+from game import account_server
+from game import character_definitions
+from game import character_inventory
+from game import character_synthesis
+from game.domain import synthesis
 import database
 import database.character
 import database.wallet
 from database import definitions as definition_database
-import service
+from game import service
 from database import admin_definitions as admin
 from database import admin_inventory as inventory_database
 from . import fixtures
@@ -64,7 +64,7 @@ class SynthesisTests(unittest.TestCase):
 
     def test_awakening_refreshes_battle_list_and_party_rates_for_selected_serial(self):
         from database import activities
-        import puzzle_rules
+        from game import puzzle_rules
         detail = admin.character_detail(self.path, 1)
         revision = detail["statistics_revision"]
         with self.assertRaises(ValueError):
@@ -157,8 +157,8 @@ class SynthesisTests(unittest.TestCase):
         self.assertEqual(result["new_param"]["awake_param"]["lv"], 3)
 
     def test_friend_draw_settings_consume_only_new_copies_once(self):
-        import gacha
-        import restaurant
+        from game import gacha
+        from game import restaurant
         restaurant.initialize(self.path)
         with database.core.connect(self.path) as db, db:
             db.execute(database.core._sql("create_starter_selection"), ("one", 0))
@@ -335,7 +335,7 @@ class SynthesisTests(unittest.TestCase):
         target["param"]["rarity_id"] = 10100
         self.assertFalse(synthesis.awake_material_allowed(target, material, rules))
 
-    @mock.patch("signed_dispatch.OPEN_PATHS", service.IMPLEMENTED_POST_PATHS)
+    @mock.patch("game.signed_dispatch.OPEN_PATHS", service.IMPLEMENTED_POST_PATHS)
     def test_isolated_character_page_exposes_configured_materials(self):
         self.set_materials([{"chara_id": 2, "rarity": 3}])
         handler = SimpleNamespace(
@@ -355,7 +355,7 @@ class SynthesisTests(unittest.TestCase):
         self.assertEqual(handler.original_response.call_args.args[0]["awakeRaccoonDog"],
                          [{"chara_id": 2, "rarity": 3}])
 
-    @mock.patch("signed_dispatch.OPEN_PATHS", service.IMPLEMENTED_POST_PATHS)
+    @mock.patch("game.signed_dispatch.OPEN_PATHS", service.IMPLEMENTED_POST_PATHS)
     def test_isolated_signed_awakening_consumes_mixed_materials(self):
         self.set_materials([{"chara_id": 2, "rarity": 3}])
         character_inventory.grant(self.path, "one", character_definitions.stock_character(self.catalog, 2, 7))
@@ -382,13 +382,13 @@ class SynthesisTests(unittest.TestCase):
 
     def test_level_table_matches_cumulative_rule(self):
         data = character_synthesis.level_data(self.catalog)
-        rules = __import__("numeric_rules").load_character_progression()
+        rules = __import__("game.numeric_rules", fromlist=["numeric_rules"]).load_character_progression()
         for level in (2, 3, 100):
             self.assertEqual(data["lvupNew"][0]["exp_array"][level - 2] + 1,
-                             __import__("numeric_rules").character_cumulative_experience_for_level(
+                             __import__("game.numeric_rules", fromlist=["numeric_rules"]).character_cumulative_experience_for_level(
                                  level, rules, 101))
 
-    @mock.patch("signed_dispatch.OPEN_PATHS", service.IMPLEMENTED_POST_PATHS)
+    @mock.patch("game.signed_dispatch.OPEN_PATHS", service.IMPLEMENTED_POST_PATHS)
     def test_isolated_signed_handler_uses_synthesis_path_without_listener(self):
         handler = SimpleNamespace(
             server=SimpleNamespace(db=self.path, original_config=(b"cipher", b"key", 63000),

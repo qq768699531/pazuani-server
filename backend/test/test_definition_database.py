@@ -8,20 +8,20 @@ from contextlib import closing
 from pathlib import Path
 from unittest import mock
 
-import character_definitions
-import character_inventory
+from game import character_definitions
+from game import character_inventory
 import database
 import database.core
 import database.gacha
 import database.mail
 import database.player
 from database import definitions as definition_database
-import gacha
-import mail
-import main as server_main
-import service
-import tutorial_catalog
-import wallet
+from game import gacha
+from game import mail
+from game import launcher as server_main
+from game import service
+from game import tutorial_catalog
+from game import wallet
 from . import fixtures
 
 

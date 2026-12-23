@@ -4,11 +4,11 @@ import json
 from pathlib import Path
 import re
 
-from character_sources import research_data
+from game.character_sources import research_data
 
 
 ROOT = Path(__file__).resolve().parents[1]
-OUTPUT = ROOT / "backend/account/awakening_rules.json"
+OUTPUT = ROOT / "backend/game/awakening_rules.json"
 
 
 def stages(labels):

@@ -1,4 +1,4 @@
-"""Import reviewed SQLite definitions once. Never replace published RDS data."""
+"""Import reviewed SQLite definitions once. Never replace published MySQL data."""
 from collections import Counter
 from contextlib import closing
 import json
@@ -20,9 +20,9 @@ def encode(value):
 
 
 def source_rows(db, source):
-    import story_progress
+    from game import story_progress
     from . import story_store
-    import story_actors
+    from game import story_actors
 
     available = {r[0] for r in db.execute("SELECT name FROM sqlite_master WHERE type='table'")}
     if not definitions._REQUIRED_TABLES <= available or available - TABLES or available & STORY:

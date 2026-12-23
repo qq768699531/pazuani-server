@@ -10,23 +10,23 @@ from types import SimpleNamespace
 from unittest import mock
 from urllib.parse import urlencode
 
-import account_handler
-import character_definitions
-import character_inventory
+from game import account_handler
+from game import character_definitions
+from game import character_inventory
 import database.activities
 import database.chara_boost
 import database.friends
 import database.player
 import database.restaurant
-import gacha
-import missions
-import mobage_account
-import preferences
-import service
-import tutorial_catalog
-import simulated_catalog
-import wallet
-import wire_protocol
+from game import gacha
+from game import missions
+from game import mobage_account
+from game import preferences
+from game import service
+from game import tutorial_catalog
+from game import simulated_catalog
+from game import wallet
+from game import wire_protocol
 from . import fixtures, test_character_definitions as definitions
 
 
@@ -92,8 +92,8 @@ class PublishedRoutesTests(SignedRequestCase):
         return admin_player.update_gacha_config(self.db, changes, before["revision"], "boss")
 
     def test_route_ownership_and_unhandled_requests(self):
-        import signed_dispatch
-        from signed_result import UNHANDLED
+        from game import signed_dispatch
+        from game.signed_result import UNHANDLED
         with self.assertRaisesRegex(ValueError, "duplicate signed route"):
             service._route_owners({"first": [service.SAVE_CHECK_PATH], "second": [service.SAVE_CHECK_PATH]})
         self.assertEqual({p for p, owner in service.SIGNED_OWNERS.items() if owner == "save"},
@@ -151,7 +151,7 @@ class PublishedRoutesTests(SignedRequestCase):
         self.assertEqual(database.character.collection_state(self.db, "1"), state)
 
     def test_access_policy(self):
-        import signed_dispatch
+        from game import signed_dispatch
         self.assertFalse(signed_dispatch.OPEN_PATHS - service.IMPLEMENTED_POST_PATHS)
         self.assertIn(service.SAVE_CREATE_PATH, signed_dispatch.OPEN_PATHS)
         self.assertTrue({service.CHARACTER_SYNTHESIS_PATH,
@@ -179,7 +179,7 @@ class PublishedRoutesTests(SignedRequestCase):
             tx.update_restaurant_fullness("1", 0.7)
             tx.put("1", "meal.day", 20000)
         from datetime import datetime, timezone
-        with mock.patch("server_clock.utc_now", return_value=datetime.fromtimestamp(20002 * 86400, timezone.utc)):
+        with mock.patch("game.server_clock.utc_now", return_value=datetime.fromtimestamp(20002 * 86400, timezone.utc)):
             result = self.post(action, is_realtime_countdown_end=True)
             self.assertEqual(result, dict(is_reduce_gauge=True, reduce_gauge_rate=0.2,
                                           manpuku_rate=0.7, is_count_down=True, is_event=False,
@@ -335,7 +335,7 @@ class PublishedRoutesTests(SignedRequestCase):
         database.chara_boost.initialize(self.db)
         for now, rows in ((99, []), (100, [other, first]), (199, [other, first]),
                           (200, [second]), (300, [])):
-            with self.subTest(now=now), mock.patch("server_clock.unix_seconds", return_value=now):
+            with self.subTest(now=now), mock.patch("game.server_clock.unix_seconds", return_value=now):
                 expected_rows = [dict(row, awake_stage=False, sugoroku_dice=False, sugoroku_dice_weak=0,
                                       quest_move=False, quest_encount=False, quest_boss_kill=False,
                                       quest_poison_damage=False, quest_magma_damage=False, medal=False)
@@ -344,7 +344,7 @@ class PublishedRoutesTests(SignedRequestCase):
                     self.assertEqual(self.post(action, user=user), {"boost_list": expected_rows})
         self.assertEqual(self.post("request_stock"), before)
         self.catalog[89]["resource_only"] = True
-        with mock.patch("server_clock.unix_seconds", return_value=101):
+        with mock.patch("game.server_clock.unix_seconds", return_value=101):
             self.post(action, http=503)
 
     def test_my_friend_data_reads_only_accepted_friends_and_their_settings(self):
@@ -430,7 +430,7 @@ class PublishedRoutesTests(SignedRequestCase):
         args = dict(chara_id=73, area_id=1, chara_lv=1)
         database.gacha.save_pools(self.db, "boss", [{"id": 73, "weight": 1}], 0, set(self.catalog))
         self.configure(price=0, stock=17, enabled=True)
-        with mock.patch("shop_limits.INITIAL_STORAGE", 1):
+        with mock.patch("game.shop_limits.INITIAL_STORAGE", 1):
             first = self.post("request_boss_gacha", **args, local_request_id="full")
             self.assertEqual(self.post("request_boss_gacha", **args, local_request_id="full"), first)
             self.configure(price=120)
@@ -462,7 +462,7 @@ class PublishedRoutesTests(SignedRequestCase):
         self.assertEqual(self.post(panel, **args), dict(cost=0, stock=17, web_page_view_chara_id=73))
         self.post(panel, chara_id=41, expected=400)
         self.post("create_bill_boss_gacha", **args, expected=400)
-        with mock.patch("gacha.random.choices", return_value=[89]) as pick:
+        with mock.patch("game.gacha.random.choices", return_value=[89]) as pick:
             result = self.post("request_boss_gacha", **args, local_request_id="first")
             self.assertFalse(result["boss_get"])
             self.assertEqual(result["get_chara"]["char_id"], 89)
@@ -478,7 +478,7 @@ class PublishedRoutesTests(SignedRequestCase):
         self.assertEqual(self.post("create_bill_boss_gacha", **args)["id"], order)
         self.assertEqual(wallet.balance(self.db, "1"), balance)
         self.assertEqual(character_inventory.count(self.db, "1")["num"], 2)
-        with mock.patch("gacha.random.choices", return_value=[73]) as pick:
+        with mock.patch("game.gacha.random.choices", return_value=[73]) as pick:
             from concurrent.futures import ThreadPoolExecutor
             with ThreadPoolExecutor(max_workers=2) as pool:
                 hits = list(pool.map(lambda _: self.post("apply_bill_boss_gacha", transaction_id=order), range(2)))
@@ -491,7 +491,7 @@ class PublishedRoutesTests(SignedRequestCase):
                 lookup.assert_called_once_with(mock.ANY, "1", order, "boss_gacha")
             pick.assert_called_once()
         self.assertEqual(wallet.balance(self.db, "1"), balance)
-        import mobage_bank
+        from game import mobage_bank
         canceled = self.post("create_bill_boss_gacha", **args)["id"]
         other_balance = wallet.balance(self.db, "2")
         self.post("apply_bill_boss_gacha", user="2", transaction_id=canceled, expected=400)
@@ -519,7 +519,7 @@ class SimulationTests(SignedRequestCase):
     def setUp(self):
         # Story and battle suites also reuse this fixture as an unbound method.
         SignedRequestCase.setUp(self)
-        self.enterContext(mock.patch("signed_dispatch.OPEN_PATHS", service.IMPLEMENTED_POST_PATHS))
+        self.enterContext(mock.patch("game.signed_dispatch.OPEN_PATHS", service.IMPLEMENTED_POST_PATHS))
 
     def test_raid_uses_public_character_snapshot_discovers_only_at_battle_start(self):
         database.player.mark_tutorial_complete(self.db, "1")
@@ -692,7 +692,7 @@ class SimulationTests(SignedRequestCase):
         self.assertEqual(self.catalog[2968]["param"]["model_id"], 2968)
 
     def test_costume_list_change_and_cancel_use_wire_indices(self):
-        from admin import atlas
+        from game.admin import atlas
 
         server = SimpleNamespace(resource_catalog=SimpleNamespace(complete_models={17, 28, 52, 300017}),
                                  preview_catalog=SimpleNamespace(configured=False))
@@ -779,12 +779,12 @@ class SimulationTests(SignedRequestCase):
         before = wallet.balance(self.db, "1")["money"]
         def login(mode=0):
             return self.post("request_loginbonus_itemget", rmode=mode)
-        with mock.patch("server_clock.unix_seconds", return_value=86399):
+        with mock.patch("game.server_clock.unix_seconds", return_value=86399):
             self.assertIsNone(login(1)["getItemLogin"])
             self.assertEqual(login()["getItemLogin"]["itemGetNum"], 100)
             self.assertEqual(login()["usedSheetNo"], -1)
             self.assertEqual(login(1)["nextDaySec"], 1)
-        with mock.patch("server_clock.unix_seconds", return_value=86400):
+        with mock.patch("game.server_clock.unix_seconds", return_value=86400):
             self.assertEqual(login()["countLoginTotal"], 2)
         self.assertFalse(self.post("request_gift_param_list")["allGiftList"])
         self.assertEqual(wallet.balance(self.db, "1")["money"], before+250)
@@ -792,14 +792,14 @@ class SimulationTests(SignedRequestCase):
     def test_progress_unlocks_campaign_without_creating_boosts(self):
         database.player.mark_tutorial_complete(self.db, "1")
         self.assertFalse(self.post("request_chara_boost_data")["boost_list"])
-        with mock.patch("training.random.random", return_value=1):
+        with mock.patch("game.training.random.random", return_value=1):
             for i in range(3):
                 self.post("request_battleSeq", area_id=1)
                 self.post("request_battle_clr", btlclr_json='{"area_id":1}')
-        with mock.patch("server_clock.unix_seconds", return_value=604799):
+        with mock.patch("game.server_clock.unix_seconds", return_value=604799):
             self.assertEqual(self.post("request_chara_boost_data"), {"boost_list": []})
             self.assertEqual(self.post("request_syn_cam")["rate"], 1.5)
-        with mock.patch("server_clock.unix_seconds", return_value=604800):
+        with mock.patch("game.server_clock.unix_seconds", return_value=604800):
             self.assertEqual(self.post("request_syn_cam")["rate"], 1.0)
 
     def test_enemy_preview_retry_and_actual_grant(self):
@@ -811,7 +811,7 @@ class SimulationTests(SignedRequestCase):
             self.assertEqual(preview["area_ryo"], 50 if roll < .3 else 55)
             self.assertNotEqual(char, previous)
             previous = char
-            with mock.patch("training.random.random", return_value=roll) as rng:
+            with mock.patch("game.training.random.random", return_value=roll) as rng:
                 seq = self.post("request_battleSeq", area_id=1)
                 self.assertEqual(seq, self.post("request_battleSeq", area_id=1))
                 rng.assert_called_once()
@@ -915,18 +915,18 @@ class SimulationTests(SignedRequestCase):
         from concurrent.futures import ThreadPoolExecutor
         args = dict(sale_id=0, quantity=1, sub_id=-1)
         before = wallet.balance(self.db, "1")
-        with mock.patch("server_clock.unix_seconds", return_value=100):
+        with mock.patch("game.server_clock.unix_seconds", return_value=100):
             with ThreadPoolExecutor(max_workers=4) as pool:
                 ids = list(pool.map(lambda _: self.post("create_bill_item", **args)["id"], range(6)))
         self.assertEqual(len(set(ids)), 1)
         self.assertEqual(wallet.balance(self.db, "1")["money"], before["money"] + 1000)
-        with mock.patch("server_clock.unix_seconds", return_value=160):
+        with mock.patch("game.server_clock.unix_seconds", return_value=160):
             self.assertNotEqual(self.post("create_bill_item", **args)["id"], ids[0])
         self.assertEqual(wallet.balance(self.db, "1")["anitama"], before["anitama"] + 200)
 
     def test_confirmed_item_order_allows_another_purchase_within_retry_window(self):
         args = dict(sale_id=16, quantity=1, sub_id=-1)
-        with mock.patch("server_clock.unix_seconds", return_value=100):
+        with mock.patch("game.server_clock.unix_seconds", return_value=100):
             for endpoint in ("apply_bill_item", "apply_bill_item_unity"):
                 receipt = self.post("create_bill_item", **args)["id"]
                 self.assertEqual(self.post("create_bill_item", **args)["id"], receipt)
@@ -1016,7 +1016,7 @@ class SimulationTests(SignedRequestCase):
             self.assertEqual((costs["friendDef"], costs["friendNow"], costs["lunch"]),
                              (100, tab["nowCost"], free))
 
-        with mock.patch("server_clock.unix_seconds", return_value=1800000000):
+        with mock.patch("game.server_clock.unix_seconds", return_value=1800000000):
             check(0, 1, True)
             self.post("request_friend_gacha", **args, num=10, expected=2002)
             check(0, 1, True)
@@ -1080,7 +1080,7 @@ class SimulationTests(SignedRequestCase):
             self.assertEqual((panel["defCost"], panel["nowCost"], panel["num"]), (100, 0 if free else 100, stock))
             self.assertEqual(panel["numExec"], int(free or stock >= 100))
 
-        with mock.patch("server_clock.unix_seconds", return_value=1800000000):
+        with mock.patch("game.server_clock.unix_seconds", return_value=1800000000):
             check(True)
             args = dict(gacha_id=25, local_request_id="repeat")
             result = self.post("request_campaign_gacha", **args)
@@ -1098,7 +1098,7 @@ class SimulationTests(SignedRequestCase):
             check(False, 100)
             self.post("request_campaign_gacha", gacha_id=25)
             check(False, 0)
-        with mock.patch("server_clock.unix_seconds", return_value=1800086400):
+        with mock.patch("game.server_clock.unix_seconds", return_value=1800086400):
             check(True, 0)
 
     def test_zero_limit_disables_free_friend_draw_but_box_cost_stays_zero(self):
@@ -1157,7 +1157,7 @@ class SimulationTests(SignedRequestCase):
 
         for kind in ("medal", "tough_medal", "box"):
             database.gacha.save_pools(self.db, kind, [{"id": 73, "weight": 1}], 0, {73})
-        with mock.patch("server_clock.unix_seconds", return_value=100):
+        with mock.patch("game.server_clock.unix_seconds", return_value=100):
             save("medal", enabled=True)
             target = config("tough_medal")
             self.assertEqual(target["conflicts"], {"medal": config("medal")["values"]["title"]})
@@ -1176,7 +1176,7 @@ class SimulationTests(SignedRequestCase):
             self.assertFalse(config("medal")["values"]["enabled"])
             self.assertTrue(config("box")["values"]["enabled"])
             self.assertEqual(self.post("request_gacha_param2")["box"]["medalName"], "強敵幻玉")
-        with mock.patch("server_clock.unix_seconds", return_value=200):
+        with mock.patch("game.server_clock.unix_seconds", return_value=200):
             self.assertEqual(self.post("request_gacha_param2")["box"]["boxMode"], 0)
 
     def test_medal_pools_use_weights_and_materials_without_boxes(self):
@@ -1591,7 +1591,7 @@ class SimulationTests(SignedRequestCase):
         self.assertEqual(wallet.balance(self.db, "1")["money"], before + 75)
 
     def test_battle_mission_projection_on_retry(self):
-        import tutorial_fixture
+        from game import tutorial_fixture
 
         self.assertIsNone(tutorial_fixture.build_tutorial_battle(41)["battleSeq"]["puzzle_mission"])
         database.player.mark_tutorial_complete(self.db, "1")
@@ -1676,7 +1676,7 @@ class SimulationTests(SignedRequestCase):
         self.post("request_bigboss_result", "2", damage=50, medal_boost_rate=1)
         self.assertEqual(self.post("request_bigboss_ready", **target)["bossParam"]["hp"], 450)
         self.assertEqual(self.post("request_bigboss_history", **target)["historys"][0]["user_id"], 2)
-        with mock.patch("server_clock.unix_seconds", return_value=boss["escapeTime"]):
+        with mock.patch("game.server_clock.unix_seconds", return_value=boss["escapeTime"]):
             self.post("request_bigboss_ready", **target, expected=2009)
 
     def test_event_battles(self):
@@ -1753,7 +1753,7 @@ class SimulationTests(SignedRequestCase):
             row.update(name=name, model_id=model, star_id=stars, star_level=stars)
             row["param"].update(em_name=name, model_id=model, rarity_id=stars)
 
-    @mock.patch.dict("play_actions._EXCHANGE_PICTURES", {1: "test_picture"})
+    @mock.patch.dict("game.play_actions._EXCHANGE_PICTURES", {1: "test_picture"})
     def test_exchange_and_evolution(self):
         self._set_evolution_pair()
         self.catalog[73]["param"]["em_maxlv"] = 1

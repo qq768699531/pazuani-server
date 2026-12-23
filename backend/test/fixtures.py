@@ -1,7 +1,7 @@
 """共享测试数据准备。"""
 
-import character_definitions
-import puzzle_rules
+from game import character_definitions
+from game import puzzle_rules
 from database import definitions as definition_database
 from database.admin_definitions import _STATEMENTS, _available_skill, _missing_skills, _skill_revision
 import database

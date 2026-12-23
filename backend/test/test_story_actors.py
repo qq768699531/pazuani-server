@@ -2,11 +2,11 @@ import json
 from pathlib import Path
 import unittest
 
-from character_sources import research_data
+from game.character_sources import research_data
 
-import character_reference
-import story_actors
-import story_progress
+from game import character_reference
+from game import story_actors
+from game import story_progress
 from . import test_simulated_routes
 
 

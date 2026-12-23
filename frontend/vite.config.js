@@ -6,7 +6,7 @@ export default defineConfig({
   base: "/admin/",
   plugins: [vue()],
   build: {
-    outDir: resolve(import.meta.dirname, "../backend/admin/dist"),
+    outDir: resolve(import.meta.dirname, "../backend/game/admin/dist"),
     emptyOutDir: true,
     rollupOptions: { output: { manualChunks: { vue: ["vue"] } } },
   },

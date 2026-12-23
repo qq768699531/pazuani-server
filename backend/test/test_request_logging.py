@@ -5,9 +5,9 @@ from email.message import Message
 from types import SimpleNamespace
 from unittest import mock
 
-import account_handler
-import account_server
-import resource_catalog
+from game import account_handler
+from game import account_server
+from game import resource_catalog
 
 
 class RequestLoggingTests(unittest.TestCase):

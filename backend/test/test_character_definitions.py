@@ -13,14 +13,14 @@ from types import SimpleNamespace
 from unittest import mock
 from urllib.parse import urlencode
 
-import account_handler
-import account_server
-import character_collection
-import character_definitions as definitions
-import character_detail
-import character_inventory
-import commander_state
-import home_state
+from game import account_handler
+from game import account_server
+from game import character_collection
+from game import character_definitions as definitions
+from game import character_detail
+from game import character_inventory
+from game import commander_state
+from game import home_state
 import database
 import database.character
 import database.commander
@@ -29,16 +29,16 @@ import database.inventory
 import database.mail
 import database.player
 from database import definitions as definition_database
-import gacha
-import main as server_main
-import numeric_rules
-import recovery
-import service
-import skill_definitions
+from game import gacha
+from game import launcher as server_main
+from game import numeric_rules
+from game import recovery
+from game import service
+from game import skill_definitions
 from . import fixtures
-import tutorial_catalog
-import tutorial_fixture
-import wire_protocol
+from game import tutorial_catalog
+from game import tutorial_fixture
+from game import wire_protocol
 
 
 def definition(character_id=41, model_id=17, collection_no=3):
@@ -931,7 +931,7 @@ class TutorialAcquisitionTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             service.tutorial_replay(payload, self.characters, self.tutorials)
 
-    @mock.patch("signed_dispatch.OPEN_PATHS", service.IMPLEMENTED_POST_PATHS)
+    @mock.patch("game.signed_dispatch.OPEN_PATHS", service.IMPLEMENTED_POST_PATHS)
     def test_isolated_signed_routes_and_missing_mapping(self):
         config = (b"example-cipher", b"example-signature", 63000)
 

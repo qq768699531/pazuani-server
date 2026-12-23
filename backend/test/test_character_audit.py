@@ -4,7 +4,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from character_sources import research_data
+from game.character_sources import research_data
 from tools import audit_characters as audit
 
 

@@ -12,9 +12,9 @@ from types import SimpleNamespace
 from unittest.mock import Mock, patch
 from urllib.parse import urlencode
 
-import account_handler
-import account_server
-import character_inventory as inventory
+from game import account_handler
+from game import account_server
+from game import character_inventory as inventory
 import database
 from database import admin_player
 import database.activities
@@ -22,9 +22,9 @@ import database.character
 import database.core
 import database.gacha
 import database.player
-import gacha
-import service
-import wire_protocol
+from game import gacha
+from game import service
+from game import wire_protocol
 from . import fixtures
 
 
@@ -368,12 +368,12 @@ class GachaTests(unittest.TestCase):
             self.assertEqual(tx.value("a", "friend"), 20000)
 
     def test_daily_free_single_and_friend_cost(self):
-        with patch("server_clock.unix_seconds", return_value=86400):
+        with patch("game.server_clock.unix_seconds", return_value=86400):
             first = gacha.draw(self.db, "a", 1, "once")
             self.assertEqual(gacha.draw(self.db, "a", 1, "once"), first)
             gacha.draw(self.db, "a", 1, "paid")
             gacha.draw(self.db, "a", 10, "ten")
-        with patch("server_clock.unix_seconds", return_value=172800):
+        with patch("game.server_clock.unix_seconds", return_value=172800):
             gacha.draw(self.db, "a", 1, "next")
         with database.activities.transaction(self.db) as tx:
             self.assertEqual(tx.value("a", "friend"), 18900)

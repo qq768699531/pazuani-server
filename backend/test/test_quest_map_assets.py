@@ -2,7 +2,7 @@ import struct
 import tempfile
 import unittest
 
-import quest_map_assets as maps
+from game import quest_map_assets as maps
 
 
 class QuestAssetsTests(unittest.TestCase):

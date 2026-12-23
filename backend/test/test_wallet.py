@@ -5,7 +5,7 @@ from concurrent.futures import ThreadPoolExecutor
 
 import database
 import database.inventory
-import wallet
+from game import wallet
 from . import fixtures
 
 

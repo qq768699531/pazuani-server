@@ -2,7 +2,7 @@
 
 import copy
 
-import character_detail
+from game import character_detail
 
 
 _SKILL_KEYS = ("em_cnat", "em_cnat2", "em_cnat3", "em_cnat4")

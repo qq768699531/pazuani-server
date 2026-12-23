@@ -8,7 +8,7 @@ from zipfile import ZIP_DEFLATED, ZIP_STORED, ZipFile
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "backend"))
-from admin.frontend_build import ensure_frontend
+from game.admin.frontend_build import ensure_frontend
 
 
 def runtime_files(root):
@@ -24,20 +24,20 @@ def runtime_files(root):
 
 
 def paths(root, frontend):
-    yield from ("LICENSE", "watchdog_runner.py", "backend/main.py", "backend/server_address.py",
-                "backend/requirements.txt", "backend/SERVER.md", "backend/news/index.html")
+    yield from ("LICENSE", "start.bat", "backend/pyproject.toml",
+                "backend/requirements.txt", "backend/SERVER.md", "backend/game/news/index.html")
     backend = root / "backend"
-    for name in ("account", "account/domain", "admin", "database", "news"):
+    for name in ("game", "game/domain", "game/admin", "database", "game/news"):
         for path in sorted((backend / name).glob("*.py")):
             if path.name not in {"restore_characters.py", "skill_simulation.py", "copy_preview_assets.py"}:
                 yield path.relative_to(root).as_posix()
     for name in ("awakening_rules.json", "character_reference.csv", "character_reference_portraits.json",
                  "character_sources.json", "shiny.csv", "story_actors.csv"):
-        yield "backend/account/" + name
+        yield "backend/game/" + name
     for name in ("admin_statements", "definition_statements", "mysql_definitions", "mysql_statements", "statements"):
         yield f"backend/database/{name}.sql"
     for name in frontend:
-        yield "backend/admin/dist/" + name
+        yield "backend/game/admin/dist/" + name
     for name in runtime_files(root / "runtime"):
         yield "runtime/" + name
 

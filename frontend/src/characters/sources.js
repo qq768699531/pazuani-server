@@ -1,4 +1,4 @@
-import sources from "../../../backend/account/character_sources.json";
+import sources from "../../../backend/game/character_sources.json";
 
 export const {
   artwork,

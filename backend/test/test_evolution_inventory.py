@@ -5,8 +5,8 @@ import unittest
 from concurrent.futures import ThreadPoolExecutor
 import database
 import database.inventory
-import evolution_inventory
-import wallet
+from game import evolution_inventory
+from game import wallet
 from unittest import mock
 from . import fixtures
 

@@ -41,9 +41,9 @@ class StartupTest(unittest.TestCase):
             port = sock.getsockname()[1]
         server_dir = Path(__file__).resolve().parents[1]
         command = [sys.executable, "-B", "-c",
-                   "import sys; sys.path.insert(0, sys.argv[1]); from test.isolated_server import run; "
-                   "run(sys.argv[2], int(sys.argv[3]))", str(server_dir), str(runtime), str(port)]
-        with subprocess.Popen(command, cwd=server_dir, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE) as process:
+                   "import sys; from backend.test.isolated_server import run; "
+                   "run(sys.argv[1], int(sys.argv[2]))", str(runtime), str(port)]
+        with subprocess.Popen(command, cwd=server_dir.parent, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE) as process:
             try:
                 yield port, self._wait_for_news(process, port)
             finally:
@@ -51,15 +51,17 @@ class StartupTest(unittest.TestCase):
                     process.terminate()
 
     def test_production_requires_mysql_and_closes_pool_on_failure(self):
-        import main
+        from game import launcher as main
         from unittest.mock import patch
         with tempfile.TemporaryDirectory() as directory:
             runtime = Path(directory)
             with patch.object(main, "ensure_frontend"), patch.object(main, "_serve") as serve:
-                with self.assertRaisesRegex(FileNotFoundError, "MySQL required"):
+                with self.assertRaises(FileNotFoundError):
                     main.main(runtime)
                 (runtime / "private").mkdir()
-                (runtime / "private" / "mysql.enabled").touch()
+                from .test_config import settings_data
+                import json
+                (runtime / "private/listeners.json").write_text(json.dumps(settings_data()), encoding="utf-8")
                 with self.assertRaises(FileNotFoundError):
                     main.main(runtime)
                 with patch.object(main.Pool, "from_runtime", side_effect=ConnectionError):

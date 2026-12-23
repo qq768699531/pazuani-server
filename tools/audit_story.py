@@ -5,8 +5,8 @@ import json
 from pathlib import Path
 import xml.etree.ElementTree as ET
 
-import story_actors
-import story_progress
+from game import story_actors
+from game import story_progress
 
 
 def audit(export, runtime):

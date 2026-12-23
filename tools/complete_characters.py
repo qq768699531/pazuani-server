@@ -5,11 +5,11 @@ from pathlib import Path
 import sqlite3
 import tempfile
 
-from character_sources import research_data
-import character_definitions
+from game.character_sources import research_data
+from game import character_definitions
 from database import core, definitions
 from database.paths import DatabasePaths
-import puzzle_rules
+from game import puzzle_rules
 from tools.restore_posters import skill_slots
 from tools.poster_panels import reconcile
 

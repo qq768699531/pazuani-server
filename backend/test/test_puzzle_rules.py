@@ -1,12 +1,12 @@
 from pathlib import Path
 import tempfile
-import skill_simulation
+from game import skill_simulation
 import unittest
 from unittest.mock import Mock
 
-import character_definitions
-import character_inventory
-import puzzle_rules
+from game import character_definitions
+from game import character_inventory
+from game import puzzle_rules
 from database import admin_definitions as admin
 from . import fixtures
 

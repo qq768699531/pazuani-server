@@ -3,7 +3,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from admin import frontend_build
+from game.admin import frontend_build
 
 
 class FrontendBuildTests(unittest.TestCase):

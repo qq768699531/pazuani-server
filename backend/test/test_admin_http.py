@@ -10,21 +10,22 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest import mock
 
-from admin import routes as admin
-from admin import preview as admin_preview
-import character_definitions
-import character_inventory
+from game.admin import routes as admin
+from game.admin import preview as admin_preview
+from game import character_definitions
+from game import character_inventory
 import database
 import database.player
 import database.restaurant
 from database import definitions as definition_database
-import gacha
-import main
-import mail
-import preferences
-import service
-import wallet
-from resource_catalog import load_runtime_catalog
+from game import gacha
+from game import launcher as main
+from .isolated_server import endpoint
+from game import mail
+from game import preferences
+from game import service
+from game import wallet
+from game.resource_catalog import load_runtime_catalog
 from . import fixtures
 
 
@@ -44,7 +45,7 @@ class AdminHttpTests(unittest.TestCase):
         database.player.create_save(path, "player-2", 2)
         database.player.put_item(path, "player-1", 7, 3, 0, "Item", "", 0, 0)
         self.server = SimpleNamespace(
-            db=path, server_address=("0.0.0.0", 53184), admin_lan_host="192.168.1.2",
+            db=path, server_address=("0.0.0.0", 53184), admin_endpoint=endpoint(53184, "192.168.1.2", "192.168.1.0/24"),
             admin_lock=threading.Lock(), preview_lock=threading.Lock(), character_catalog=character_definitions.load(path),
             resource_catalog=SimpleNamespace(configured=False, files={}, manifests={}), preview_metadata=None, preview_atlas_root=None,
             preview_catalog=SimpleNamespace(configured=False),
@@ -166,7 +167,7 @@ class AdminHttpTests(unittest.TestCase):
         self.assertEqual(story_store.edits(db), dict(original, revision=revision + 1))
 
     def test_story_atlas_is_read_only(self):
-        import story_progress
+        from game import story_progress
         path = "/admin/api/stories"
         with mock.patch.object(story_progress, "catalog", wraps=story_progress.catalog) as load:
             status, body, _ = self.request("GET", path)
@@ -183,7 +184,7 @@ class AdminHttpTests(unittest.TestCase):
         self.assertEqual(database.player.played_story_events(self.server.db, "player-1"), [])
 
     def test_story_updates_validate_dependencies_and_revision(self):
-        import story_progress
+        from game import story_progress
         path = "/admin/api/stories"
 
         def update(event, requires, expected):
@@ -205,7 +206,7 @@ class AdminHttpTests(unittest.TestCase):
         self.assertEqual(update(101, [[102, 1]], 1), 400)
 
     def test_story_editor_cannot_rename_actors(self):
-        import story_progress
+        from game import story_progress
         path = "/admin/api/stories"
         actor = dict(name="changed", model_id=514, star_id=4)
         body = dict(event=101, expected=0, stages=[], actors={"475": actor}, dialogue={})
@@ -234,7 +235,7 @@ class AdminHttpTests(unittest.TestCase):
         self.assertEqual(row["dialogue"][1]["speaker"], 475)
 
     def test_edit_event_timeline(self):
-        from admin import story_timeline as timeline
+        from game.admin import story_timeline as timeline
         xml = """<root><TotalFrame>6</TotalFrame><MessageFile>Event_000101.txt</MessageFile>
         <Element Type="2"><Text/><StartFrame>0</StartFrame><EndFrame>5</EndFrame><ID>0</ID></Element>
         <Element Type="1"><Text>街</Text><StartFrame>0</StartFrame><EndFrame>6</EndFrame><ID>132</ID>
@@ -299,7 +300,7 @@ class AdminHttpTests(unittest.TestCase):
             self.assertEqual(self.request("GET", "/admin/api/" + invalid)[0], 400)
 
     def test_catalog_edit_matches_restart_and_conflict_keeps_snapshot(self):
-        from admin import atlas
+        from game.admin import atlas
         from database import admin_definitions as definitions
         server = self.server
         server.resource_catalog.complete_models = {1, 300001}
@@ -318,7 +319,7 @@ class AdminHttpTests(unittest.TestCase):
         self.assertEqual(current, server.character_catalog)
 
     def test_costume_art_is_linked_to_the_base_character(self):
-        from admin import atlas
+        from game.admin import atlas
 
         complete = {1, 300001}
         self.server.resource_catalog.complete_models = complete
@@ -346,9 +347,9 @@ class AdminHttpTests(unittest.TestCase):
             self.assertEqual(self.request("POST", endpoint, body, origin="http://192.168.1.2:53184")[0], 404)
 
     def test_completed_portrait_is_a_character_and_respects_discovery(self):
-        from admin import atlas
-        from resource_catalog import ROOT_PATH
-        import character_collection
+        from game.admin import atlas
+        from game.resource_catalog import ROOT_PATH
+        from game import character_collection
 
         def get(query):
             status, raw, _ = self.request("GET", "/admin/api/atlas?" + query)
@@ -879,24 +880,10 @@ class AdminHttpTests(unittest.TestCase):
             "expected": tutorial["revision"], "confirmed_complete": True})[0], 200)
         self.assertTrue(database.player.is_tutorial_complete(self.server.db, "player-1"))
 
-    def test_lan_configuration_requires_private_ipv4(self):
-        self.assertEqual(admin.lan_address("192.168.1.2"), "192.168.1.2")
-        for value in ("0.0.0.0", "127.0.0.1", "8.8.8.8", "localhost", "::1"):
-            with self.subTest(value=value), self.assertRaises(ValueError):
-                admin.lan_address(value)
-        self.assertEqual(self.request("GET", service.VERSION_PATH)[0], 403)
-
-    def test_explicit_lan_configuration_keeps_same_port(self):
-        with tempfile.TemporaryDirectory() as directory:
-            path = Path(directory)
-            (path / "admin-lan-host.txt").write_text("192.168.1.2", encoding="utf-8")
-            with (mock.patch.object(main.account_server, "AccountServer") as server,
-                  mock.patch.object(main.logging, "basicConfig"),
-                  mock.patch.object(main.logging.getLogger(), "addHandler")):
-                run_isolated(path)
-            self.assertEqual(server.call_args.args[0], ("0.0.0.0", 53184))
-            self.assertEqual(server.return_value.admin_lan_host, "192.168.1.2")
-            server.return_value.serve_forever.assert_called_once()
+    def test_management_rejects_unregistered_subpaths(self):
+        self.assertEqual(self.request("GET", "/admin" + service.VERSION_PATH)[0], 404)
+        self.assertEqual(self.request("POST", "/admin" + service.HOME_PARAM_PATH,
+                                      origin="http://192.168.1.2:53184")[0], 404)
 
     def test_withdraw_deletion_checks_displayed_deadline(self):
         with database.core.connect(self.server.db) as db, db:
