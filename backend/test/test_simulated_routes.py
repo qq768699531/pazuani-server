@@ -43,7 +43,7 @@ class SignedRequestCase(unittest.TestCase):
             character_inventory.acquire_starter(self.db, user, i, (41, 73, 89)[i], self.catalog)
         self.config = (b"local-cipher", b"local-signature", 63000)
 
-    def post(self, action, user="1", *, expected=0, http=200, **args):
+    def post(self, action, user="1", *, expected=0, http=200, session_id="s", **args):
         h = object.__new__(account_handler.AccountHandler)
         h.server = SimpleNamespace(db=self.db, character_inventory_enabled=True,
                                    character_placeholder_defaults=getattr(self, "placeholder_defaults", True),
@@ -51,7 +51,7 @@ class SignedRequestCase(unittest.TestCase):
                                    character_catalog=self.catalog, original_config=self.config)
         h.path = "/~app03/v63000/" + action + ".php"
         cipher, signing, _ = self.config
-        text = json.dumps(dict(user_id=user, session_id="s", device_id="d", **args))
+        text = json.dumps(dict(user_id=user, session_id=session_id, device_id="d", **args))
         if action == "request_useStamina":
             parsed = int(user)
             self.assertTrue(0 < parsed < 2**31)

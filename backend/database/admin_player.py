@@ -5,6 +5,7 @@ import re
 from datetime import datetime
 
 import admin_progress
+from domain.recovery import Rules
 import database
 import database.commander
 import database.core
@@ -71,9 +72,10 @@ def _section(db, transaction, user_id, section):
         experience = transaction.commander_experience(user_id)
         if experience is None or resources is None:
             return None
+        policy = Rules(*resources[4:])
         return {
             "values": {"experience": str(experience), "stamina": resources[0], "bp": resources[2]},
-            "limits": {"stamina_max": resources[4], "bp_max": 2 * resources[6]},
+            "limits": {"stamina_max": policy.stamina_storage_limit, "bp_max": policy.bp_storage_limit},
             "revision": revision([str(experience), resources])}
     if section == "restaurant":
         snapshot = RestaurantTransaction(db).edit_snapshot(user_id)

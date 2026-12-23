@@ -39,6 +39,10 @@ def award_in_transaction(transaction, user_id, amount, commander_rules, resource
         # 跨级按每级加三点，先结算自然恢复，再发奖励。
         bp = min(new_rules.bp_storage_limit, state["bp"] + gained * 3)
         stamina, anchor, _, _, *policy = transaction.read(user_id)
+        # B06 confirms a single level with an unchanged natural cap.
+        if gained == 1 and old_rules.stamina_max == new_rules.stamina_max:
+            stamina = min(new_rules.stamina_storage_limit, stamina + new_rules.stamina_max)
+            anchor = now
         transaction.save(user_id, stamina, anchor, bp, now, tuple(policy))
     transaction.save_commander_experience(user_id, current.experience)
     return current

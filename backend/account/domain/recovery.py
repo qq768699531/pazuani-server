@@ -13,6 +13,10 @@ class Rules:
     bp_interval: int
 
     @property
+    def stamina_storage_limit(self):
+        return min(MAX_INT, 2 * self.stamina_max)
+
+    @property
     def bp_storage_limit(self):
         # 指南 0.30：升级奖励可额外积存一整条斗志。
         return 2 * self.bp_max
@@ -68,13 +72,14 @@ def settle(rules, existing, initial_bp, resource, amount, now):
             raise RecoveryConflict("recovery rules changed for existing save",
                                    reason="recovery_policy_mismatch")
         stamina, stamina_anchor = _advance(
-            existing[0], existing[1], rules.stamina_max, rules.stamina_interval, now)
+            existing[0], existing[1], rules.stamina_max, rules.stamina_interval, now,
+            limit=rules.stamina_storage_limit)
         bp, bp_anchor = _advance(
             existing[2], existing[3], rules.bp_max, rules.bp_interval, now, limit=rules.bp_storage_limit)
     if resource == "stamina":
         if amount > stamina:
             raise LookupError("insufficient stamina")
-        if stamina == rules.stamina_max:
+        if stamina >= rules.stamina_max:
             stamina_anchor = now
         stamina -= amount
     elif resource == "bp":
@@ -85,8 +90,8 @@ def settle(rules, existing, initial_bp, resource, amount, now):
         bp -= amount
     return (stamina, stamina_anchor, bp, bp_anchor), {
         "stamina": stamina, "stamina_max": rules.stamina_max,
-        "stamina_next": 0 if stamina == rules.stamina_max else stamina_anchor + rules.stamina_interval - now,
-        "stamina_full": 0 if stamina == rules.stamina_max else (
+        "stamina_next": 0 if stamina >= rules.stamina_max else stamina_anchor + rules.stamina_interval - now,
+        "stamina_full": 0 if stamina >= rules.stamina_max else (
             stamina_anchor + (rules.stamina_max - stamina) * rules.stamina_interval - now),
         "bp": bp, "bp_max": rules.bp_max,
         "bp_next": 0 if bp >= rules.bp_max else bp_anchor + rules.bp_interval - now,
