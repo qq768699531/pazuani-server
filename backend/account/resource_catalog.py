@@ -1,5 +1,6 @@
 """Exact manifest entries and known v63000 on-demand bundle families."""
 
+import hashlib
 import logging
 import pathlib
 import re
@@ -7,6 +8,7 @@ from urllib.parse import urlsplit
 
 import account_handler
 from admin import avatars
+from resource_versions import ResourceVersions
 
 
 ROOT_PATH = "/~app03/AssetBundles/v63000"
@@ -50,7 +52,7 @@ def load_runtime_catalog(runtime):
     return root, ResourceCatalog(root, {
         "AssetListTutorial.txt": lists[1],
         "AssetList_android.txt": lists[0],
-    })
+    }, version_path=runtime / "resource-versions.json")
 
 
 def _record_disabled_resource(self, name, disabled):
@@ -61,7 +63,8 @@ def _record_disabled_resource(self, name, disabled):
 
 
 class ResourceCatalog:
-    def __init__(self, source_root=None, lists=None):
+    def __init__(self, source_root=None, lists=None, *, version_path=None):
+        self.preload_digests = {}
         self.configured = source_root is not None and lists is not None
         self.unavailable = {}
         self.complete_models = None
@@ -77,9 +80,11 @@ class ResourceCatalog:
         self.files = {}
         self.manifests = {}
         recorded = avatars.recorded_bundles(source_root / AVATARS)
+        versions = ResourceVersions(version_path)
         disabled = set()
         for manifest_name, source_list in lists.items():
             lines = []
+            seen = set()
             source_list = pathlib.Path(source_list)
             if source_list.stat().st_size > MAX_LIST_SIZE:
                 raise ValueError("source catalog is too large")
@@ -95,6 +100,10 @@ class ResourceCatalog:
                     raise ValueError("invalid source catalog row")
                 if not name.startswith("UI/"):
                     continue
+                key = (int(category), name)
+                if key in seen:
+                    continue
+                seen.add(key)
                 file = source_root.joinpath(*name.split("/")).with_suffix(".assetbundle")
                 if not file.is_file():
                     self.unavailable[f"{ROOT_PATH}/Android/{name}.assetbundle"] = "resource_file_missing"
@@ -104,8 +113,10 @@ class ResourceCatalog:
                     raise ValueError("resource outside source root")
                 if file.name in recorded and file.parent == source_root / AVATARS:
                     continue  # Generated bundles stay on-demand even after a restart.
-                self.files[f"{ROOT_PATH}/Android/{name}.assetbundle"] = file
-                lines.append(f"{int(category)},{name},1,0,{file.stat().st_size}\n")
+                url = f"{ROOT_PATH}/Android/{name}.assetbundle"
+                self.files[url] = file
+                version, size, self.preload_digests[url] = versions.register(name, file)
+                lines.append(f"{int(category)},{name},1,{version},{size}\n")
             if not lines:
                 raise ValueError("no locally available resources")
             self.manifests[f"{ROOT_PATH}/{manifest_name}"] = "".join(lines).encode("ascii")
@@ -130,7 +141,7 @@ class ResourceCatalog:
             # v63000 MessageManager splits on LF and defaults missing timestamps
             # to zero. Index 0 is reserved for SYSTEM, indices 1..4 are parsed.
             self.manifests[MESSAGE_TIMESTAMP_PATH] = b"0\n0\n0\n0\n0"
-
+        versions.publish()
 
     def _register_on_demand(self, disabled, recorded):
         prefix = f"{ROOT_PATH}/Android/"
@@ -210,7 +221,7 @@ class ResourceHandler(account_handler.AccountHandler):
             if self.loopback_access(allow_adb_reverse=True):
                 self.respond(403, {"error": "local access required"})
                 return
-            self.send_resource(catalog.manifests[parsed.path], "text/plain; charset=utf-8")
+            self.send_resource(parsed.path, catalog.manifests[parsed.path], "text/plain; charset=utf-8")
         elif parsed.path in catalog.files:
             self.request_handler = "resource"
             is_timestamp = parsed.path == MESSAGE_TIMESTAMP_PATH
@@ -235,7 +246,7 @@ class ResourceHandler(account_handler.AccountHandler):
                 self.respond(404, {"error": "not found"})
                 return
             self.send_resource(
-                body, "text/plain; charset=utf-8" if is_timestamp else "application/octet-stream")
+                parsed.path, body, "text/plain; charset=utf-8" if is_timestamp else "application/octet-stream")
         elif parsed.path == ROOT_PATH or parsed.path.startswith(ROOT_PATH + "/"):
             self.request_handler = "resource"
             self.error_reason = (catalog.unavailable.get(parsed.path, "resource_not_registered")
@@ -244,12 +255,30 @@ class ResourceHandler(account_handler.AccountHandler):
         else:
             super().do_GET()
 
-    def send_resource(self, body, content_type):
-        self.send_response(200)
-        self.send_header("Content-Type", content_type)
-        self.send_header("Content-Length", str(len(body)))
-        self.send_header("Cache-Control", "no-store")
+    def send_resource(self, path, body, content_type):
+        # MessageTimeStamp is a freshness probe with a client-supplied query.
+        etag = None
+        matched = False
+        if path != MESSAGE_TIMESTAMP_PATH:
+            digest = hashlib.sha256(body).hexdigest()
+            expected = self.server.resource_catalog.preload_digests.get(path)
+            if expected is not None and expected != digest:
+                self.error_reason = "resource_changed_since_startup"
+                self.respond(503, {"error": "resource changed since startup"})
+                return
+            etag = f'"{digest}"'
+            matched = any(tag.strip() in ("*", etag, "W/" + etag)
+                          for value in self.headers.get_all("If-None-Match", [])
+                          for tag in value.split(","))
+        self.send_response(304 if matched else 200)
+        if etag:
+            self.send_header("ETag", etag)
+        self.send_header("Cache-Control", "private, no-cache" if etag else "no-store")
+        if not matched:
+            self.send_header("Content-Type", content_type)
+            self.send_header("Content-Length", str(len(body)))
         self.send_header("Connection", "close")
         self.end_headers()
-        self.wfile.write(body)
+        if not matched:
+            self.wfile.write(body)
         self.close_connection = True

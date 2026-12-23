@@ -1,6 +1,11 @@
 import io
 import json
+import shutil
 import tempfile
+from email.message import Message
+from http.client import HTTPConnection
+from http.server import HTTPServer
+from threading import Thread
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
@@ -225,9 +230,89 @@ class ResourceCatalogTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "fixed runtime paths"):
                 load_runtime_catalog(runtime)
 
+    def test_preload_versions_follow_content_across_deployments(self):
+        with tempfile.TemporaryDirectory() as directory:
+            runtime = Path(directory) / "original"
+            ui = runtime / "resource" / "UI"
+            ui.mkdir(parents=True)
+            for asset in ("first", "other"):
+                (ui / (asset + ".assetbundle")).write_bytes(b"abc")
+            for name in ("AssetList.txt", "AssetListTutorial.txt"):
+                (runtime / name).write_text("0,UI/first,1,\n0,UI/first,1,\n0,UI/other,1,\n", encoding="ascii")
+
+            def check(version):
+                _, catalog = load_runtime_catalog(runtime)
+                for name in ("AssetList_android.txt", "AssetListTutorial.txt"):
+                    self.assertEqual(catalog.manifests[f"{ROOT_PATH}/{name}"],
+                                     f"0,UI/first,1,{version},3\n0,UI/other,1,0,3\n".encode())
+                return catalog
+
+            check(0)
+            runtime = shutil.copytree(runtime, Path(directory) / "moved")
+            asset = runtime / "resource/UI/first.assetbundle"
+            asset.touch()
+            old = check(0)
+            asset.write_bytes(b"xyz")
+            with self.assertLogs(level="WARNING"):
+                self.request(old, ROOT_PATH + "/Android/UI/first.assetbundle").send_response.assert_called_once_with(503)
+            check(1)
+            check(1)
+            asset.unlink()
+            load_runtime_catalog(runtime)
+            asset.write_bytes(b"abc")
+            check(2)
+            index = runtime / "resource-versions.json"
+            index.write_text('{"UI/first":["invalid",2]}', encoding="ascii")
+            with self.assertRaisesRegex(ValueError, "invalid resource version"):
+                load_runtime_catalog(runtime)
+
+    def test_conditional_resource_download_over_http(self):
+        with tempfile.TemporaryDirectory() as directory, HTTPServer(("127.0.0.1", 0), ResourceHandler) as server:
+            root = Path(directory)
+            (root / "UI").mkdir()
+            asset = root / "UI/sample.assetbundle"
+            asset.write_bytes(b"original")
+            index = root / "list.txt"
+            index.write_text("0,UI/sample,1,\n", encoding="ascii")
+            server.resource_catalog = ResourceCatalog(root, {"AssetList_android.txt": index})
+            thread = Thread(target=server.serve_forever, args=(0.01,), daemon=True)
+            thread.start()
+            try:
+                def get(path, tag=""):
+                    conn = HTTPConnection(*server.server_address, timeout=5)
+                    try:
+                        conn.request("GET", ROOT_PATH + path, headers={"If-None-Match": tag} if tag else {})
+                        reply = conn.getresponse()
+                        return reply.status, reply.headers, reply.read()
+                    finally:
+                        conn.close()
+
+                for path in ("/AssetList_android.txt", "/Android/UI/sample.assetbundle"):
+                    status, headers, body = get(path)
+                    self.assertEqual(status, 200)
+                    self.assertTrue(body)
+                    self.assertEqual(headers["Cache-Control"], "private, no-cache")
+                    tag = headers["ETag"]
+                    for condition in (tag, '"other", W/' + tag, "*"):
+                        status, headers, body = get(path, condition)
+                        self.assertEqual((status, headers["ETag"], body), (304, tag, b""))
+                    self.assertEqual(get(path, '"stale"')[0], 200)
+                asset.write_bytes(b"modified")
+                server.resource_catalog = ResourceCatalog(root, {"AssetList_android.txt": index})
+                status, headers, body = get(path, tag)
+                self.assertEqual((status, body), (200, b"modified"))
+                self.assertNotEqual(headers["ETag"], tag)
+                asset.unlink()
+                with self.assertLogs(level="WARNING"):
+                    self.assertEqual(get(path, "*")[0], 404)
+            finally:
+                server.shutdown()
+                thread.join()
+
     def request(self, catalog, target):
         handler = object.__new__(ResourceHandler)
         handler.server = SimpleNamespace(resource_catalog=catalog)
+        handler.headers = Message()
         handler.path = target
         handler.request_handler = "unmatched"
         handler.send_response = mock.Mock()
