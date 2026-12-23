@@ -57,7 +57,7 @@ def save(db, rows, expected):
         last_end[chara_id] = end
         values.append((chara_id, start, end, row["atk_rate"], *(int(row[k]) for k in STAGES)))
     with _write_transaction(db) as connection:
-        # SQLite uses BEGIN IMMEDIATE. The MySQL adapter locks this singleton FOR UPDATE.
+        # The MySQL adapter locks this singleton FOR UPDATE.
         if _revision(connection) != expected:
             raise RevisionConflict("character boost schedule changed")
         connection.execute(_sql("chara_boost_clear"))

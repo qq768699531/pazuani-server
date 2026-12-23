@@ -1,9 +1,8 @@
 """Apply the reviewed commemorative edition names, attributes, stars and missing shiny skills last. Provisional only."""
 import argparse
-from contextlib import closing
 from pathlib import Path
 import re
-import sqlite3
+from tools.research_db import configured, research_transaction
 
 from game import character_definitions
 from game.character_collection import is_costume
@@ -124,17 +123,12 @@ def fill_image_fields(db, templates):
 
 
 def restore(path, *, commit=False):
-    path = Path(path).resolve(strict=True)
-    if path.samefile(definitions.DEFAULT_PATH):
-        raise ValueError("cannot edit the bootstrap database")
+    from database.mysql_definitions import seed_data
     rows = character_reference.records()
-    with closing(sqlite3.connect(path.as_uri() + "?mode=rw", uri=True)) as db:
-        if definitions._validated_version(db, path) != definitions.SCHEMA_VERSION:
-            raise ValueError("expected v8 definition database")
-        db.execute("BEGIN IMMEDIATE")
-        with closing(sqlite3.connect(definitions.DEFAULT_PATH.as_uri() + "?mode=ro", uri=True)) as seed:
-            templates = {key for key, in seed.execute("SELECT id FROM skills")}
-            defaults = dict(seed.execute("SELECT id,name FROM characters"))
+    seed = seed_data()
+    templates = {row[0] for row in seed["skills"]["rows"]}
+    defaults = {row[0]: row[1] for row in seed["characters"]["rows"]}
+    with research_transaction(path) as db:
         pairs = character_reference.shiny_pairs()
         labels = {m: dict(name=title, attribute=attr)
                   for m, _, title, attr, _ in character_reference.portrait_labels()}
@@ -214,8 +208,9 @@ def restore(path, *, commit=False):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--database", type=Path, default=ROOT / "runtime/definitions.sqlite")
+    parser.add_argument("--runtime", type=Path, default=ROOT / "runtime")
     parser.add_argument("--apply", action="store_true")
     args = parser.parse_args()
-    changed = restore(args.database, commit=args.apply)
+    with configured(args.runtime) as db:
+        changed = restore(db, commit=args.apply)
     print("Applied" if args.apply else "Preview", len(changed), "characters")

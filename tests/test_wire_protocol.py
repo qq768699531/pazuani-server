@@ -6,10 +6,10 @@ import io
 import json
 import os
 import socket
-import sqlite3
 import tempfile
 import threading
 import unittest
+from tests.mysql_instance import test_db
 from .isolated_server import endpoint
 from email.message import Message
 from types import SimpleNamespace
@@ -46,9 +46,9 @@ class WireProtocolTest(unittest.TestCase):
     def test_rejected_request_consumes_bounded_body(self):
         with tempfile.TemporaryDirectory() as directory:
             with mock.patch.object(account_server, "signed_protocol_address", return_value=True):
-                disabled = account_server.AccountServer(("127.0.0.1", 0), os.path.join(directory, "disabled.sqlite"))
+                disabled = account_server.AccountServer(("127.0.0.1", 0), test_db(directory))
                 enabled = account_server.AccountServer(
-                    ("127.0.0.1", 0), os.path.join(directory, "enabled.sqlite"),
+                    ("127.0.0.1", 0), test_db(directory),
                     original_config=(b"cipher", b"signature", 63000), signed_protocol_enabled=True)
             enabled.game_endpoint = endpoint(enabled.server_address[1])
             servers = (disabled, enabled)
@@ -155,7 +155,7 @@ class WireProtocolTest(unittest.TestCase):
     def test_original_version_http_envelope(self):
         with tempfile.TemporaryDirectory() as directory:
             config = (b"test-cipher", b"test-signature", 63000)
-            server = account_server.AccountServer(("127.0.0.1", 0), os.path.join(directory, "db.sqlite"),
+            server = account_server.AccountServer(("127.0.0.1", 0), test_db(directory),
                                        original_config=config)
             server.game_endpoint = endpoint(server.server_address[1])
             thread = threading.Thread(target=server.serve_forever)
@@ -224,7 +224,7 @@ class WireProtocolTest(unittest.TestCase):
         temporary = tempfile.TemporaryDirectory()
         self.addCleanup(temporary.cleanup)
         directory = temporary.name
-        server = account_server.AccountServer(("127.0.0.1", 0), os.path.join(directory, "db.sqlite"))
+        server = account_server.AccountServer(("127.0.0.1", 0), test_db(directory))
         server.game_endpoint = endpoint(server.server_address[1])
         thread = threading.Thread(target=server.serve_forever)
         thread.start()
@@ -285,7 +285,7 @@ class WireProtocolTest(unittest.TestCase):
     def test_character_collection_signed_request(self):
         config = (b"example-cipher", b"example-signature", 63000)
         with tempfile.TemporaryDirectory() as directory:
-            db = fixtures.two_databases(directory)
+            db = test_db(directory)
             database.player.initialize_saves(db)
             character_inventory.initialize(db)
             database.player.create_save(db, "1", 7)
@@ -367,10 +367,10 @@ class WireProtocolTest(unittest.TestCase):
 
     def test_complete_diagnostics_require_local_mode_and_external_file(self):
         with self.assertRaises(ValueError):
-            account_server.AccountServer(("127.0.0.1", 0), "unused.sqlite", diagnostic_path="relative.log")
+            account_server.AccountServer(("127.0.0.1", 0), None, diagnostic_path="relative.log")
         with mock.patch.object(account_server, "signed_protocol_address", return_value=True):
             with self.assertRaises(ValueError):
-                account_server.AccountServer(("127.0.0.1", 0), "unused.sqlite",
+                account_server.AccountServer(("127.0.0.1", 0), None,
                                   signed_protocol_enabled=True, diagnostic_path=account_server.__file__)
 
     def test_diagnostics_are_opt_in_and_isolated_from_access_log(self):
@@ -378,7 +378,7 @@ class WireProtocolTest(unittest.TestCase):
             diagnostic = os.path.join(directory, "requests.jsonl")
             with open(diagnostic, "w", encoding="utf-8"):
                 pass
-            db = os.path.join(directory, "db.sqlite")
+            db = test_db(directory)
             server = account_server.AccountServer(("127.0.0.1", 0), db)
             self.assertIsNone(server.diagnostic_stream)
             server.server_close()
@@ -420,7 +420,7 @@ class WireProtocolTest(unittest.TestCase):
                 with (self.subTest(value=value, local=local),
                       mock.patch.object(account_server, "signed_protocol_address", return_value=True),
                       self.assertRaises(ValueError)):
-                    account_server.AccountServer(("127.0.0.1", 0), os.path.join(directory, "db.sqlite"),
+                    account_server.AccountServer(("127.0.0.1", 0), test_db(directory),
                                       signed_protocol_enabled=local, diagnostic_path=value)
 
     def test_diagnostics_allow_runtime_beside_deployed_server(self):
@@ -431,7 +431,7 @@ class WireProtocolTest(unittest.TestCase):
                 pass
             with (mock.patch.object(account_server, "__file__", source),
                   mock.patch.object(account_server, "signed_protocol_address", return_value=True)):
-                server = account_server.AccountServer(("127.0.0.1", 0), os.path.join(directory, "db.sqlite"),
+                server = account_server.AccountServer(("127.0.0.1", 0), test_db(directory),
                                            signed_protocol_enabled=True, diagnostic_path=diagnostic)
                 server.server_close()
             self.assertTrue(server.diagnostic_stream.closed)
@@ -440,7 +440,7 @@ class WireProtocolTest(unittest.TestCase):
         config = (b"test-cipher", b"test-signature", 63000)
         path = "/~app03/v63000/not_declared.php"
         with tempfile.TemporaryDirectory() as directory:
-            db = os.path.join(directory, "db.sqlite")
+            db = test_db(directory)
             with mock.patch.object(account_server, "signed_protocol_address", return_value=True):
                 server = account_server.AccountServer(("127.0.0.1", 0), db, original_config=config,
                                            signed_protocol_enabled=True)
@@ -469,10 +469,10 @@ class WireProtocolTest(unittest.TestCase):
 
     def test_character_catalog_rejects_invalid_entries(self):
         with tempfile.TemporaryDirectory() as directory:
-            path = os.path.join(directory, "characters.sqlite")
-            with open(path, "wb") as file:
-                file.write(b"not a database")
-            with self.assertRaises(sqlite3.DatabaseError):
+            path = test_db(directory)
+            with path.mysql.connection() as session, session:
+                session.execute("DELETE FROM character_parameters WHERE id=1")
+            with self.assertRaises(ValueError):
                 service.load_character_catalog(path)
 
     def _check_preferences(self, request, claim):
@@ -656,7 +656,7 @@ class WireProtocolTest(unittest.TestCase):
     def test_isolated_signed_protocol_saves_require_explicit_loopback_mode(self):
         config = (b"test-cipher", b"test-signature", 63000)
         with tempfile.TemporaryDirectory() as directory:
-            db = fixtures.two_databases(directory)
+            db = test_db(directory)
             for address in (("not-an-ip", 3000), ("127.0.0.1", 0), ("127.0.0.1", 65536)):
                 with self.assertRaises(ValueError):
                     account_server.AccountServer(address, db, original_config=config, signed_protocol_enabled=True)

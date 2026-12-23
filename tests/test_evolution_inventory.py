@@ -1,10 +1,10 @@
-import os
-import sqlite3
 import tempfile
 import unittest
 from concurrent.futures import ThreadPoolExecutor
 import database
 import database.inventory
+from database.core import StorageConflict
+from tests.mysql_instance import test_db
 from game import evolution_inventory
 from game import wallet
 from unittest import mock
@@ -15,7 +15,7 @@ class EvolutionInventoryTests(unittest.TestCase):
     def setUp(self):
         self.directory = tempfile.TemporaryDirectory()
         self.addCleanup(self.directory.cleanup)
-        self.db = os.path.join(self.directory.name, "inventory.sqlite")
+        self.db = test_db(self.directory.name)
         fixtures.create_saves(self.db, [("a", 1), ("b", 1)])
         wallet.initialize(self.db)
         evolution_inventory.initialize(self.db)
@@ -63,8 +63,8 @@ class EvolutionInventoryTests(unittest.TestCase):
         self.seed_item()
         self.seed_wallet()
         with mock.patch.object(database.inventory.InventoryTransaction, "update_wallet_balance",
-                               side_effect=sqlite3.IntegrityError("rejected")):
-            with self.assertRaises(sqlite3.IntegrityError):
+                               side_effect=StorageConflict("rejected")):
+            with self.assertRaises(StorageConflict):
                 evolution_inventory.sell(self.db, "a", 7, 1)
         self.assertEqual(evolution_inventory.stock(self.db, "a")["item_array"][0]["evo_item_num"], 3)
 

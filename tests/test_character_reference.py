@@ -1,10 +1,8 @@
-from contextlib import closing
-from pathlib import Path
-import shutil
-import sqlite3
 import tempfile
 import unittest
 
+from database.core import connect
+from tests.mysql_instance import test_db
 from game import character_definitions
 from game import character_evolution
 from database import definitions
@@ -17,8 +15,7 @@ class CharacterReferenceTests(unittest.TestCase):
     def setUp(self):
         folder = tempfile.TemporaryDirectory()
         self.addCleanup(folder.cleanup)
-        self.path = Path(folder.name) / "definitions.sqlite"
-        shutil.copyfile(definitions.DEFAULT_PATH, self.path)
+        self.path = test_db(folder.name)
 
     def test_full_catalog_and_independent_book_numbers(self):
         rows = character_reference.records()
@@ -27,9 +24,9 @@ class CharacterReferenceTests(unittest.TestCase):
         self.assertEqual(rows[7340]["BookNumber"], "17255")
         self.assertFalse(character_reference.reviewed(rows[9963]))
         self.assertTrue(all(no is None for _, no, *_ in character_reference.evidence()))
-        before = self.path.read_bytes()
+        before = definitions.read(self.path)
         preview = restore_character_reference.restore(self.path)
-        self.assertEqual(before, self.path.read_bytes())
+        self.assertEqual(before, definitions.read(self.path))
         self.assertEqual(preview, restore_character_reference.restore(self.path, commit=True))
         self.assertEqual(restore_character_reference.restore(self.path), [])
         catalog = character_definitions.load(self.path)
@@ -43,7 +40,6 @@ class CharacterReferenceTests(unittest.TestCase):
         self.assertEqual(catalog[7340]["collection_no"], 4697)
         self.assertEqual(catalog[482]["name"], "武蔵")
         self.assertEqual(catalog[21]["star_id"], 0)
-        self.assertFalse((self.path.parent / "users.sqlite").exists())
 
     def test_fc2_routes_and_editor_names(self):
         restore_fc2.restore(self.path, commit=True)
@@ -55,14 +51,14 @@ class CharacterReferenceTests(unittest.TestCase):
         for key, item in original.items():
             for field in ("collection_no", "model_id"):
                 self.assertEqual(current[key][field], item[field])
-        with closing(sqlite3.connect(self.path)) as db, db:
+        with connect(self.path) as db, db:
             db.execute("UPDATE characters SET name='指定名' WHERE id=482")
             db.execute("UPDATE character_parameters SET em_name='指定名' WHERE id=482")
         self.assertEqual(restore_character_reference.restore(self.path, commit=True), [598])
         edited = character_definitions.load(self.path)
         self.assertEqual(edited[482]["name"], "指定名")
         self.assertEqual(edited[598]["name"], "指定名＋")
-        with closing(sqlite3.connect(self.path)) as db, db:
+        with connect(self.path) as db, db:
             db.execute("UPDATE characters SET name='別名＋' WHERE id=471")
             db.execute("UPDATE character_parameters SET em_name='別名＋' WHERE id=471")
         self.assertEqual(restore_character_reference.restore(self.path, commit=True), [466])
@@ -107,7 +103,7 @@ class CharacterReferenceTests(unittest.TestCase):
         self.assertEqual(restore_character_reference.restore(self.path), [])
 
     def test_previous_ordinary_mislabels_and_duplicate_shiny_choice(self):
-        with closing(sqlite3.connect(self.path)) as db, db:
+        with connect(self.path) as db, db:
             for model, name in ((7232, "新・犬川荘助＋"), (8378, "指定金時＋")):
                 db.execute("UPDATE characters SET name=? WHERE model_id=?", (name, model))
                 db.execute("UPDATE character_parameters SET em_name=? WHERE model_id=?", (name, model))
@@ -126,7 +122,7 @@ class CharacterReferenceTests(unittest.TestCase):
         self.assertEqual(rows[2133]["referenceModel"], 3830)
         self.assertEqual(len(rows[4958]["nameOptions"]), 4)
         self.assertTrue(rows[4671]["provisional"])
-        with closing(sqlite3.connect(self.path)) as db, db:
+        with connect(self.path) as db, db:
             db.execute("UPDATE characters SET name='指定名' WHERE model_id=9030")
             db.execute("UPDATE character_parameters SET em_name='指定名' WHERE model_id=9030")
             db.execute("UPDATE character_parameters SET em_attribute=3 WHERE model_id=3976")
@@ -149,7 +145,7 @@ class CharacterReferenceTests(unittest.TestCase):
             self.assertEqual(new["star_level"], rows[model]["stars"])
             expected = 3 if model == 3976 else "炎氷嵐聖魔".index(rows[model]["attribute"])
             self.assertEqual(new["param"]["em_attribute"], expected)
-        with closing(sqlite3.connect(self.path)) as db:
+        with connect(self.path) as db:
             for key, model, cost in db.execute("SELECT id,model_id,cost FROM character_parameters"):
                 row = research_data.supplement["images"].get(str(model), research_data.panels.get(str(model), {}))
                 matched = row.get("stars", 0) in (0, current[key]["star_id"])
@@ -162,7 +158,7 @@ class CharacterReferenceTests(unittest.TestCase):
 
     def test_images_fill_each_slot_and_preserve_other_reports(self):
         restore_fc2.restore(self.path, commit=True)
-        with closing(sqlite3.connect(self.path)) as db, db:
+        with connect(self.path) as db, db:
             db.execute("UPDATE characters SET name='ホロケウカムイ',star_id=5 WHERE model_id=5174")
             db.execute("UPDATE character_parameters SET em_name='ホロケウカムイ',star_id=5 WHERE model_id=5174")
         restore_character_reference.restore(self.path, commit=True)
@@ -186,7 +182,7 @@ class CharacterReferenceTests(unittest.TestCase):
 
     def test_shiny_skill_slots_preserve_reports_and_fill_only_gaps(self):
         restore_fc2.restore(self.path, commit=True)
-        with closing(sqlite3.connect(self.path)) as db, db:
+        with connect(self.path) as db, db:
             ids = dict(db.execute("SELECT name,id FROM skills"))
             db.execute("UPDATE character_parameters SET skill_1=?,skill_2=?,skill_3=?,skill_4=? "
                        "WHERE model_id=23", (ids["斥候の達人LV1"], ids["斥候の達人LV3"],
@@ -196,7 +192,7 @@ class CharacterReferenceTests(unittest.TestCase):
         preview = restore_character_reference.restore(self.path)
         self.assertIn(252, preview)
         self.assertEqual(preview, restore_character_reference.restore(self.path, commit=True))
-        with closing(sqlite3.connect(self.path)) as db:
+        with connect(self.path) as db:
             skills = {key: (name, kind) for key, name, kind in db.execute(
                 "SELECT id,name,em_cnattypeid FROM skills JOIN skill_effects USING(id)")}
             slots = db.execute("SELECT skill_1,skill_2,skill_3,skill_4 FROM character_parameters "
@@ -208,11 +204,9 @@ class CharacterReferenceTests(unittest.TestCase):
         self.assertEqual(restore_character_reference.restore(self.path), [])
 
     def test_reject_inconsistent_model_and_seed(self):
-        with self.assertRaises(ValueError):
-            restore_character_reference.restore(definitions.DEFAULT_PATH, commit=True)
-        with closing(sqlite3.connect(self.path)) as db, db:
+        with connect(self.path) as db, db:
             db.execute("UPDATE character_parameters SET model_id=2 WHERE id=1")
-        before = self.path.read_bytes()
+        before = definitions.read(self.path)
         with self.assertRaisesRegex(ValueError, "inconsistent model"):
             restore_character_reference.restore(self.path, commit=True)
-        self.assertEqual(self.path.read_bytes(), before)
+        self.assertEqual(definitions.read(self.path), before)

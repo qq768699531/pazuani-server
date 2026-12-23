@@ -1,6 +1,5 @@
 """Signed requests with isolated QuestParam fixtures."""
 import json
-from pathlib import Path
 import unittest
 from unittest.mock import patch
 
@@ -14,7 +13,7 @@ class QuestTests(unittest.TestCase):
 
     def setUp(self):
         test_simulated_routes.SimulationTests.setUp(self)
-        self.path = Path(self.db.definitions).with_name("quest_v63000.json")
+        self.path = self.db.runtime / "quest_v63000.json"
         clock = patch("game.server_clock.unix_seconds", return_value=1900000000)
         clock.start()
         self.addCleanup(clock.stop)

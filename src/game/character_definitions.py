@@ -11,7 +11,6 @@ from game import skill_definitions
 from game import puzzle_rules
 
 
-DEFAULT_CATALOG = definition_database.DEFAULT_PATH
 # `rarity_id` is the original client protocol field name for the character's
 # star definition ID; the internal catalog keeps it inside the protocol `param`.
 PARAM_IDENTIFIERS = frozenset((
@@ -31,8 +30,8 @@ SKILLS = ("em_cnat", "em_cnat2", "em_cnat3", "em_cnat4")
 SKILL_IDENTIFIERS = frozenset(("em_cnattypeid", "em_cnat_ci"))
 
 
-def values(path=None):
-    data = definition_database.read_rules(path or DEFAULT_CATALOG, "character_initial_values")
+def values(path):
+    data = definition_database.read_rules(path, "character_initial_values")
     keys = {"initial_level", "initial_experience"}
     if (not isinstance(data, dict) or set(data) != keys
             or any(not _integer(data[key]) for key in keys) or data["initial_level"] == 0):
@@ -106,7 +105,7 @@ def _resolve_character_skills(character_parameters, row, param, skills, type_ind
         param[field] = skill["param"]
 
 
-def parse(rows, parameters, skills, effects, stars, collections, indexes=None):
+def parse(rows, parameters, skills, effects, stars, collections, indexes):
     skills = skill_definitions.parse(skills, effects, indexes)
     type_indexes = skill_definitions.type_indexes(indexes)
     characters = _index(rows, "id", "character")
@@ -200,7 +199,7 @@ def load(path):
     return catalog
 
 
-def stock_character(catalog, character_id, serial_no=0, *, db=None):
+def stock_character(catalog, character_id, serial_no=0, *, db):
     return new_instance(catalog, character_id, serial_no, values(db))
 
 

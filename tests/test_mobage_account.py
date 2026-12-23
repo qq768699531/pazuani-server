@@ -1,10 +1,10 @@
 import tempfile
 import unittest
 from concurrent.futures import ThreadPoolExecutor
-from pathlib import Path
 
 import database.core
 import database.player
+from tests.mysql_instance import test_db
 from game import mobage_account as sdk
 
 
@@ -12,7 +12,7 @@ class MobageAccountTests(unittest.TestCase):
     def setUp(self):
         temp = tempfile.TemporaryDirectory()
         self.addCleanup(temp.cleanup)
-        self.db = Path(temp.name) / "users.sqlite"
+        self.db = test_db(temp.name)
         database.player.initialize_saves(self.db)
 
     def test_login_persists_binding_and_name_without_creating_save(self):

@@ -4,6 +4,8 @@ import unittest
 from types import SimpleNamespace
 from unittest import mock
 
+from tests.fixtures import publish_story
+from tests.mysql_instance import test_db
 from game import character_inventory
 import database.player
 import database.inventory
@@ -19,18 +21,19 @@ class StoryPlaybackTests(unittest.TestCase):
     def setUp(self):
         temp = tempfile.TemporaryDirectory()
         self.addCleanup(temp.cleanup)
-        self.db = fixtures.two_databases(temp.name)
+        self.db = test_db(temp.name)
         database.player.initialize_saves(self.db)
         character_inventory.initialize(self.db)
         story_gifts.initialize(self.db)
         database.inventory.initialize_evolution_inventory(self.db)
+        fixtures.publish_rarities(self.db, test_character_definitions.catalog())
         for user in ("1", "2"):
             character_inventory.acquire_starter(
                 self.db, user, 0, 41, test_character_definitions.catalog())
             database.player.mark_tutorial_complete(self.db, user)
         self.server = SimpleNamespace(db=self.db, story_gift_catalog={},
                                       tutorial_definitions={0: test_character_definitions.tutorial_rows()[0]})
-        self.path = self.db.definitions.with_name("story_v63000.json")
+        self.path = self.db.runtime / "story_v63000.json"
         rows = []
         for part, area, home in ((101, 11, 105), (103, 12, 106)):
             rows.append(dict(
@@ -40,6 +43,7 @@ class StoryPlaybackTests(unittest.TestCase):
                               end_event_id=part + 1, home_event_id=home),
                 home_stock=part == 101, requires=[] if part == 101 else [[101, 2]], completion=[]))
         self.path.write_text(json.dumps(dict(parts=rows, characters=[])), encoding="utf-8")
+        publish_story(self.db, self.path)
 
     def request(self, path, part=101, kind=1, *, user="1", status=200, **extra):
         handler = SimpleNamespace(path=path, server=self.server, respond=mock.Mock())
@@ -78,6 +82,7 @@ class StoryPlaybackTests(unittest.TestCase):
 
     def test_absent_schedule_does_not_produce_events(self):
         self.path.write_text('{"parts":[],"characters":[]}', encoding="utf-8")
+        publish_story(self.db, self.path)
         self.assertEqual(self.request(service.ADV_STOCK_HOME_PATH)["advPartIdList"], [])
         self.request(service.ADV_PLAY_FLAG_PATH, status=404)
         self.request(service.ADV_PRESENT_LIST_PATH, status=404)

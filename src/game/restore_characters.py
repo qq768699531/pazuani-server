@@ -2,15 +2,13 @@
 import argparse
 from copy import deepcopy
 from collections import Counter
-from contextlib import closing
 from pathlib import Path
-import sqlite3
+from tools.research_db import configured, research_transaction, parameter_columns
 
 from game.character_sources import research_data
 from game import character_definitions
 from game import character_growth
-from database import core, definition_fields, definitions
-from database.paths import DatabasePaths
+from database import definition_fields, definitions
 from game import puzzle_rules
 from game import skill_research
 
@@ -355,7 +353,7 @@ def apply_artwork(db, eligible, approved, quest):
             if owners[old] != 1 or str(old) in approved:
                 continue
             if not db.execute("""SELECT 1 FROM characters c JOIN character_parameters p ON p.id=c.id
-                    JOIN seed.characters s ON s.id=c.id AND s.model_id=c.model_id
+                    JOIN seed_characters s ON s.id=c.id AND s.model_id=c.model_id
                     WHERE c.id=? AND c.star_id=? AND p.em_attribute=?""",
                               (target, quest[str(entry["collectionNo"])]["stars"], attr)).fetchone():
                 continue
@@ -383,7 +381,7 @@ def assign_numbers(db, targets, candidates, reserved=(), inferred=None, unnumber
     for key, model, no, name, stars, book, original in db.execute("""
             SELECT c.id,c.model_id,c.collection_no,c.name,c.star_id,p.book_no,s.collection_no
             FROM characters c JOIN character_parameters p ON c.id=p.id
-            LEFT JOIN seed.characters s ON s.id=c.id AND s.model_id=c.model_id"""):
+            LEFT JOIN seed_characters s ON s.id=c.id AND s.model_id=c.model_id"""):
         owners[no] = model
         by_model[model] = key, no, name, stars, book, original
     pending = {}
@@ -397,13 +395,13 @@ def assign_numbers(db, targets, candidates, reserved=(), inferred=None, unnumber
     # Only known unnumbered records may retain imported stats when displaced.
     incoming = set(pending.values())
     displaced = {owners[n] for n in incoming if n in owners} - pending.keys()
-    columns = ",".join(r[1] for r in db.execute("PRAGMA table_info(character_parameters)")
-                       if r[1] not in ("book_no", "em_name", "star_id"))
+    columns = ",".join(column for column in parameter_columns(db)
+                       if column not in ("book_no", "em_name", "star_id"))
     for model in displaced:
         key, current, name, stars, book, original = by_model[model]
         # A title from the seed, a poster or a paired form has no priority
         # over a printed No. Keep that title and every other field on its model.
-        seed = db.execute("SELECT name,star_id FROM seed.characters WHERE id=?", (key,)).fetchone()
+        seed = db.execute("SELECT name,star_id FROM seed_characters WHERE id=?", (key,)).fetchone()
         expected = (inferred or {}).get(model)
         if (model in reserved or candidates.get(model) != key or original is None
                 or book != current
@@ -411,7 +409,7 @@ def assign_numbers(db, targets, candidates, reserved=(), inferred=None, unnumber
                 or (model not in unnumbered and (
                     (name, stars) not in (seed, expected)
                     or db.execute(f"""SELECT {columns} FROM character_parameters WHERE id=?
-                                      EXCEPT SELECT {columns} FROM seed.character_parameters WHERE id=?""",
+                                      EXCEPT SELECT {columns} FROM seed_character_parameters WHERE id=?""",
                                   (key, key)).fetchone()))):
             raise ValueError(f"conflicting character for collection No.{current}")
     free = {by_model[m][1] for m in pending} - incoming
@@ -466,12 +464,8 @@ def restore(paths, *, commit=False, rates_only=False, correct_rates=False, types
     quest = research_data.quest
     known = {skill_name(row["skill"]): row["skill"] for row in rows.values() if row.get("skill")}
     levels = list(quest_skills(quest, known))
-    if paths.definitions.samefile(definitions.DEFAULT_PATH):
-        raise ValueError("cannot change the bootstrap database")
     changed = []
-    with core.connect(paths.definitions.as_uri() + '?mode=rw') as db:
-        db.execute("ATTACH DATABASE ? AS seed", (definitions.DEFAULT_PATH.as_uri() + "?mode=ro",))
-        db.execute("BEGIN IMMEDIATE")
+    with research_transaction(paths) as db:
         if rates_only or correct_rates or types_only:
             records, _ = definitions.read_connection(db)
             entries = [*known.values(), *levels]
@@ -489,7 +483,7 @@ def restore(paths, *, commit=False, rates_only=False, correct_rates=False, types
         # Match original identities even after edits or reviewed artwork exchanges.
         eligible = list(db.execute("""
             SELECT c.model_id, c.id, c.collection_no FROM characters c
-            JOIN seed.characters s ON s.id=c.id
+            JOIN seed_characters s ON s.id=c.id
             JOIN character_parameters p ON p.id=c.id AND p.model_id=c.model_id
             ORDER BY c.id
         """))
@@ -592,15 +586,7 @@ if __name__ == "__main__":
     mode.add_argument("--rates-only", action="store_true", help="fill inactive researched multipliers")
     parser.add_argument("--runtime", type=Path, default=ROOT / "runtime")
     args = parser.parse_args()
-    paths = DatabasePaths(args.runtime / "users.sqlite", args.runtime / "definitions.sqlite")
-    if args.apply:
-        import tempfile
-        with tempfile.NamedTemporaryFile(dir=args.runtime, suffix=".bak", prefix="definitions.research.",
-                                         delete=False) as backup:
-            print("Backup", backup.name)
-        with (closing(sqlite3.connect(paths.definitions.as_uri() + "?mode=ro", uri=True)) as db,
-              closing(sqlite3.connect(backup.name)) as output):
-            db.backup(output)
-    models = restore(paths, commit=args.apply, rates_only=args.rates_only, correct_rates=args.correct_rates,
+    with configured(args.runtime) as paths:
+        models = restore(paths, commit=args.apply, rates_only=args.rates_only, correct_rates=args.correct_rates,
                      types_only=args.types_only, artwork=args.artwork)
     print("Applied" if args.apply else "Preview", len(models), models)

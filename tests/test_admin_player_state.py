@@ -1,17 +1,16 @@
 import tempfile
 import unittest
-import sqlite3
-from contextlib import closing
-from pathlib import Path
 from unittest import mock
 
+from tests.fixtures import trace_sql
+from database.core import connect
+from tests.mysql_instance import seed_db, test_db
 from game import character_definitions
 from game import character_inventory
 import database
 import database.commander
 import database.player
 import database.restaurant
-from database import definitions as definition_database
 from game import gacha
 from game import home_state
 from game import mail
@@ -28,7 +27,7 @@ class PlayerStateTests(unittest.TestCase):
     def setUp(self):
         directory = tempfile.TemporaryDirectory()
         self.addCleanup(directory.cleanup)
-        self.path = fixtures.two_databases(directory.name)
+        self.path = test_db(directory.name)
         database.player.initialize_saves(self.path)
         database.restaurant.initialize_restaurant(self.path)
         preferences.initialize(self.path)
@@ -42,7 +41,7 @@ class PlayerStateTests(unittest.TestCase):
     def test_existing_home_preferences_and_restaurant_roundtrip_and_conflicts(self):
         preferences.set_picture(self.path, "one", 0)
         home_state.save_settings(self.path, "one", "Original",
-                                 dict(numeric_rules.load_home_menu()["initial_settings"]))
+                                 dict(numeric_rules.load_home_menu(seed_db())["initial_settings"]))
         with database.restaurant.restaurant_transaction(self.path, write=True) as transaction:
             transaction.update_restaurant_fullness("one", 0.2)
         before = state.player_state(self.path, "one")
@@ -55,7 +54,7 @@ class PlayerStateTests(unittest.TestCase):
             self.assertEqual({key: result["values"][key] for key in changes}, changes)
             with self.assertRaisesRegex(ValueError, "changed since"):
                 state.update_section(self.path, "one", section, changes, previous["revision"])
-        definition_database.initialize(self.path)
+        self.path.mysql.verify()
         after = state.player_state(self.path, "one")
         self.assertEqual(after["home"]["values"]["display_name"], "Edited")
         self.assertEqual(preferences.get(self.path, "one")["rem_gacha"], 1)
@@ -69,8 +68,8 @@ class PlayerStateTests(unittest.TestCase):
     def test_progress_updates_xp_and_resources_in_one_transaction_without_rewards(self):
         with database.commander.commander_transaction(self.path) as transaction:
             transaction.initialize_commander_experience("one", 0)
-            rules = numeric_rules.load_recovery_rules()
-            commander = numeric_rules.load_commander_progression()
+            rules = numeric_rules.load_recovery_rules(seed_db())
+            commander = numeric_rules.load_commander_progression(seed_db())
             from game import commander_state
             policy = commander_state.recovery_rules(commander["initial_level"], rules)
             recovery.initialize_in_transaction(transaction, "one", policy, 1, 0)
@@ -91,8 +90,7 @@ class PlayerStateTests(unittest.TestCase):
         before = state.player_state(self.path, "one")["preferences"]
         queries = []
         with database.core.connect(self.path) as conn:
-            conn.set_trace_callback(queries.append)
-            with mock.patch.object(database.core, "connect", return_value=conn):
+            with trace_sql(conn, queries), mock.patch.object(database.core, "connect", return_value=conn):
                 saved = state.update_section(self.path, "one", "preferences", {"rem_gacha": True},
                                              before["revision"])
         self.assertEqual(saved, state.player_state(self.path, "one")["preferences"])
@@ -134,8 +132,8 @@ class PlayerStateTests(unittest.TestCase):
             transaction.initialize_commander_experience("one", 0)
             from game import commander_state
             rules = commander_state.recovery_rules(
-                numeric_rules.load_commander_progression()["initial_level"],
-                numeric_rules.load_recovery_rules())
+                numeric_rules.load_commander_progression(seed_db())["initial_level"],
+                numeric_rules.load_recovery_rules(seed_db()))
             recovery.initialize_in_transaction(transaction, "one", rules, 1, 0, now=100)
         previous = state.player_state(self.path, "one")["progress"]
         with mock.patch.object(server_clock, "unix_seconds", return_value=200):
@@ -147,7 +145,7 @@ class PlayerStateTests(unittest.TestCase):
 
     def test_gacha_config_reaches_actual_parameters_draw_and_retry(self):
         character_inventory.initialize_starter_inventory(
-            self.path, "one", character_definitions.stock_character(self.catalog, 1))
+            self.path, "one", character_definitions.stock_character(self.catalog, 1, db=seed_db()))
         fixtures.open_pool(self.path, "friend", [1])
         original = state.gacha_config(self.path)
         from unittest.mock import patch
@@ -173,12 +171,10 @@ class PlayerStateTests(unittest.TestCase):
                 gacha.draw(self.path, "one", 1, "new", catalog=self.catalog)
         state.update_gacha_config(self.path, {"starts_at": None, "ends_at": None, "enabled": True}, current["revision"])
         gacha.draw(self.path, "one", 1, "new", catalog=self.catalog)
-        for path, expected in ((self.path.users, 0), (self.path.definitions, 1)):
-            with closing(sqlite3.connect(path)) as db:
-                count = db.execute(
-                    "SELECT count(*) FROM sqlite_master WHERE type='table' AND name='gacha_config'"
-                ).fetchone()[0]
-                self.assertEqual(count, expected)
+        with connect(self.path) as db:
+            count = db.execute("SELECT count(*) FROM information_schema.tables "
+                               "WHERE table_schema=DATABASE() AND table_name='gacha_config'").fetchone()[0]
+            self.assertEqual(count, 1)
         self.assertEqual(character_inventory.count(self.path, "one")["num"], 3)
 
 

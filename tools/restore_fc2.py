@@ -2,11 +2,9 @@
 
 import argparse
 from collections import Counter
-from contextlib import closing
 from pathlib import Path
 import re
-import sqlite3
-import tempfile
+from tools.research_db import configured, research_transaction
 
 from game.character_sources import research_data
 from game import character_definitions
@@ -54,7 +52,7 @@ def reviewed(rows):
 def candidates(db):
     result = {}
     for key, model in db.execute("""
-            SELECT c.id,c.model_id FROM characters c JOIN seed.characters s ON s.id=c.id
+            SELECT c.id,c.model_id FROM characters c JOIN seed_characters s ON s.id=c.id
             JOIN character_parameters p ON p.id=c.id AND p.em_id=c.id AND p.model_id=c.model_id
                 AND p.em_name=c.name AND p.star_id=c.star_id AND c.collection_no=p.book_no
             WHERE c.model_id IN
@@ -138,11 +136,11 @@ def _previous_skills(previous, old, ids, fields):
 
 
 def supplement(db, key, row, ids, specials, previous=None):
-    def params(prefix):
-        cursor = db.execute(f"SELECT * FROM {prefix}.character_parameters WHERE id=?", (key,))
+    def params(table):
+        cursor = db.execute(f"SELECT * FROM {table} WHERE id=?", (key,))
         return dict(zip((column[0] for column in cursor.description), cursor.fetchone()))
 
-    old, seed = params("main"), params("seed")
+    old, seed = params("character_parameters"), params("seed_character_parameters")
     # A model moved away from another identified card must not inherit its
     # name, stats or ability. Clear only values attributable to that card.
     changes = {}
@@ -218,7 +216,7 @@ def paired_slots(db, targets, keys):
         key = keys[model]
         character = db.execute("""
             SELECT c.name,c.collection_no,s.name FROM characters c
-            JOIN seed.characters s ON s.id=c.id AND s.model_id=c.model_id WHERE c.id=?
+            JOIN seed_characters s ON s.id=c.id AND s.model_id=c.model_id WHERE c.id=?
         """, (key,)).fetchone()
         if not character:
             raise ValueError(f"inconsistent paired model {model}")
@@ -251,7 +249,7 @@ def import_portraits(db):
     """Apply unnumbered evidence only to untouched definitions."""
     keys = candidates(db)
     pristine = {r[0] for r in db.execute("""
-        SELECT id FROM (SELECT * FROM character_parameters INTERSECT SELECT * FROM seed.character_parameters)
+        SELECT id FROM (SELECT * FROM character_parameters INTERSECT SELECT * FROM seed_character_parameters) AS matching
         EXCEPT SELECT id FROM character_special_overrides""")}
     rows = {model: row for model, row, _ in research_data.portrait_evidence() if keys.get(model) in pristine}
     if not rows:
@@ -364,15 +362,8 @@ def import_rows(db, rows):
 
 
 def restore(path, *, commit=False, portraits_only=False):
-    path = Path(path).resolve(strict=True)
-    if path.samefile(definitions.DEFAULT_PATH):
-        raise ValueError("cannot change the bootstrap database")
     rows = research_data.fc2
-    with closing(sqlite3.connect(path.as_uri() + "?mode=rw", uri=True)) as db:
-        if definitions._validated_version(db, path) != definitions.SCHEMA_VERSION:
-            raise ValueError("FC2 requires a v8 definition database")
-        db.execute("ATTACH DATABASE ? AS seed", (definitions.DEFAULT_PATH.as_uri() + "?mode=ro",))
-        db.execute("BEGIN IMMEDIATE")
+    with research_transaction(path) as db:
         result = [] if portraits_only else import_rows(db, rows)
         result.extend(import_portraits(db))
         updated, indexes = definitions.read_connection(db)
@@ -390,13 +381,6 @@ if __name__ == "__main__":
     parser.add_argument("--apply", action="store_true")
     parser.add_argument("--portraits-only", action="store_true", help="only fill reviewed missing-avatar forms")
     args = parser.parse_args()
-    database = args.runtime / "definitions.sqlite"
-    if args.apply:
-        with tempfile.NamedTemporaryFile(dir=args.runtime, prefix="definitions.fc2.", suffix=".bak",
-                                         delete=False) as backup:
-            print("Backup", backup.name)
-        with (closing(sqlite3.connect(database.resolve(strict=True).as_uri() + "?mode=ro", uri=True)) as db,
-              closing(sqlite3.connect(backup.name)) as output):
-            db.backup(output)
-    changed = restore(database, commit=args.apply, portraits_only=args.portraits_only)
+    with configured(args.runtime) as database:
+        changed = restore(database, commit=args.apply, portraits_only=args.portraits_only)
     print("Applied" if args.apply else "Preview", len(changed), "models")

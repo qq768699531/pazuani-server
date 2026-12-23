@@ -1,8 +1,8 @@
 import copy
-import os
 import tempfile
 import unittest
 
+from tests.mysql_instance import test_db
 from game import character_detail
 from . import character_detail_simulation
 from game import character_inventory
@@ -70,19 +70,19 @@ class CharacterDetailSimulationTests(unittest.TestCase):
 
     def test_inventory_connection_is_user_scoped(self):
         with tempfile.TemporaryDirectory() as directory:
-            db = os.path.join(directory, "stock.sqlite")
+            db = test_db(directory)
             fixtures.create_saves(db, [("owner", 0), ("other", 0)])
             character_inventory.initialize(db)
-            character = stock()["stock_array"][0]
+            character = stock(1)["stock_array"][0]
             character.update({"lv": 1, "exp": 0, "awake_param": {}})
-            character["param"].update({"em_spat": {}, "em_cnat": {}, "em_cnat2": {}})
+            character["param"].update({"rarity_id": 0, "em_spat": {}, "em_cnat": {}, "em_cnat2": {}})
             character_inventory.grant(db, "owner", character)
             owner_stock = character_inventory.stock(db, "owner")
             other_stock = character_inventory.stock(db, "other")
             self.assertEqual(character_detail_simulation.description(
-                {"em_id": 0}, {}, owner_stock)["name"], "1")
+                {"em_id": 1}, {}, owner_stock)["name"], "1")
             with self.assertRaises(LookupError):
-                character_detail_simulation.description({"em_id": 0}, {}, other_stock)
+                character_detail_simulation.description({"em_id": 1}, {}, other_stock)
 
 
 if __name__ == "__main__":

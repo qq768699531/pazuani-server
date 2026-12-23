@@ -1,4 +1,4 @@
-import sqlite3
+from .core import StorageConflict
 from contextlib import contextmanager
 from .core import _require_save, _sql, _write_transaction, connect
 from .inventory import InventoryTransaction
@@ -28,7 +28,7 @@ class MailTransaction(InventoryTransaction):
         if self._connection.execute(
             _sql("mailtransaction_add_mail_reward_01"), (user_id, uid)
         ).fetchone() is None:
-            raise sqlite3.IntegrityError("mail not found")
+            raise StorageConflict("mail not found")
         self._connection.execute(
             _sql("mailtransaction_add_mail_reward_02"),
             (user_id, uid, money, anitama)

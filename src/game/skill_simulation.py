@@ -1,12 +1,6 @@
 """Generate an isolated test catalog. No original server tuning or assignments are implied."""
 
-import argparse
-from contextlib import closing
-import os
-from pathlib import Path
-import sqlite3
-import tempfile
-
+from database import core
 from game import character_definitions
 from database import definitions
 from game import puzzle_rules
@@ -62,15 +56,10 @@ def _insert_simulated_skills(db, first, size):
                 id=identifier, param=simulate(index, stage)))
 
 
-def generate(destination):
-    """Publish only a complete validated copy. Never overwrite an existing database."""
-    destination = Path(destination).resolve()
-    if destination.exists():
-        raise FileExistsError(destination)
-    with tempfile.TemporaryDirectory(dir=destination.parent) as folder:
-        path = Path(folder) / "definitions.sqlite"
-        definitions.initialize(path)
-        with closing(sqlite3.connect(path)) as db, db:
+def generate(database):
+    """Return a simulated catalog in memory. Roll back every test assignment."""
+    with core.connect(database) as db:
+        try:
             records, indexes = definitions.read_connection(db)
             size = len(puzzle_rules.SKILL_NAMES)
             first = 1 + max(row["id"] for rows in records[2:4] for row in rows)
@@ -83,11 +72,6 @@ def generate(destination):
                            (base, other + size, other + 2 * size, other + 3 * size, row["id"]))
             updated, indexes = definitions.read_connection(db)
             catalog = character_definitions.parse(*updated, indexes=indexes)
-        os.link(path, destination)
-        return len(catalog)
-
-
-if __name__ == "__main__":
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("destination", type=Path)
-    print("Simulated characters:", generate(parser.parse_args().destination))
+            return catalog
+        finally:
+            db.rollback()

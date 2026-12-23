@@ -1,6 +1,6 @@
 # Pazuani Server
 
-发布包只含 `game/`、`database/` 和 `server.py`。资源在 `game/assets/`，配置、日志和资源版本记录保存在发布目录外。完成首次配置后运行 `python server.py`。详见[部署说明](docs/SERVER.md)和 [Nginx 示例](docs/nginx.conf.example)。
+发布包只含 `game/`、`database/` 和 `server.py`。资源在 `game/assets/`，配置、日志和资源版本记录保存在发布目录外。首次部署用 `python server.py configure` 配置 MySQL 8 和代理，用 `python server.py initialize` 初始化空库。日常运行 `python server.py`。详见[部署说明](docs/SERVER.md)和 [Nginx 示例](docs/nginx.conf.example)。
 
 **后台尚无登录保护。** 游戏、资源和 `/admin/` 共用 Nginx 入口和来源范围。任何获准访问游戏的人都能修改后台数据。
 
@@ -14,10 +14,11 @@
 
 独立游戏服务，提供新闻、资源及游戏客户端接口。
 
+离线研究资料、增量索引、抓取缓存和导出表统一放在同级项目的 `../pazuani-decompile/research/`。服务启动和打包无需此目录。
+
 以下目录均由 Git 忽略。不要将这些目录整组上传。
 
 - `runtime/` 存放服务配置、密钥、数据库、资源清单、资源和运行日志。启动与资源加载路径见 `src/game/launcher.py` 和 `src/game/resource_catalog.py`。
-- `research/` 存放离线核对资料、增量索引、抓取缓存和导出表。已有的 `runtime/character-audit` 和 `runtime/x-research` 可原名移到此处复用。
 - `artifacts/` 存放客户端构建产物、调试签名材料、测试截图和离线备份。请勿公开或部署此目录。
 
 后台武将编辑固定提供 1 至 7 星。项目规则沿用一星 ID 0，二至七星使用同数值 ID。二、三星的原版映射尚未确认，读取时补齐，不改写已有星级表。卡池按星数显示和筛选。

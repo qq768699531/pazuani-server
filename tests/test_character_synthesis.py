@@ -1,10 +1,10 @@
-import copy
 import json
 import tempfile
 import unittest
 from concurrent.futures import ThreadPoolExecutor
+from tests.fixtures import trace_sql
+from tests.mysql_instance import seed_db, test_db
 from email.message import Message
-from pathlib import Path
 from types import SimpleNamespace
 from unittest import mock
 
@@ -28,7 +28,7 @@ class SynthesisTests(unittest.TestCase):
     def setUp(self):
         directory = tempfile.TemporaryDirectory()
         self.addCleanup(directory.cleanup)
-        self.path = fixtures.two_databases(directory.name)
+        self.path = test_db(directory.name)
         fixtures.create_saves(self.path, [("one", 1), ("two", 1)])
         character_inventory.initialize(self.path)
         database.wallet.initialize_wallets(self.path)
@@ -37,7 +37,7 @@ class SynthesisTests(unittest.TestCase):
         self.catalog = character_definitions.load(self.path)
         for user in ("one", "two"):
             for serial in range(3):
-                character = character_definitions.stock_character(self.catalog, 1, serial)
+                character = character_definitions.stock_character(self.catalog, 1, serial, db=seed_db())
                 character_inventory.grant(self.path, user, character)
 
     def change(self, serial, **changes):
@@ -134,13 +134,12 @@ class SynthesisTests(unittest.TestCase):
         from database.inventory import check_grace_capacity, _add_character
         with database.core._write_transaction(self.path) as db:
             for serial in range(3, 98):
-                unit = character_definitions.stock_character(self.catalog, 1, serial)
+                unit = character_definitions.stock_character(self.catalog, 1, serial, db=seed_db())
                 unit["grace_num"] = 2 if serial == 97 else 0
                 _add_character(db, "two", 1, serial, unit)
             queries = []
-            db.set_trace_callback(queries.append)
-            check_grace_capacity(db, 1, 2)
-            db.set_trace_callback(None)
+            with trace_sql(db, queries):
+                check_grace_capacity(db, 1, 2)
             self.assertEqual(len(queries), 3)
             with self.assertRaisesRegex(ValueError, "below an owned"):
                 check_grace_capacity(db, 1, 1)
@@ -149,7 +148,7 @@ class SynthesisTests(unittest.TestCase):
         detail = admin.character_detail(self.path, 1)
         admin.update_characters(self.path, [{"id": 1, "expected": detail["revision"], "grace_max": 2}])
         self.set_materials([{"chara_id": 2, "rarity": 10}])
-        character_inventory.grant(self.path, "one", character_definitions.stock_character(self.catalog, 2, 7))
+        character_inventory.grant(self.path, "one", character_definitions.stock_character(self.catalog, 2, 7, db=seed_db()))
         result = character_synthesis.synthesize(self.path, "one", (1, 0), [(2, 7), (1, 1)], "awake")
         self.assertEqual(result["new_param"]["grace_num"], 1)
         result = character_synthesis.synthesize(self.path, "one", (1, 0), [(1, 2)], "awake")
@@ -244,7 +243,7 @@ class SynthesisTests(unittest.TestCase):
         self.assertEqual(database.wallet.read_wallet_balance(self.path, "one"), (99900, 10))
 
     def test_unconfigured_capability_preserves_existing_slots_without_opening_more(self):
-        character = character_definitions.stock_character(self.catalog, 1, 0)
+        character = character_definitions.stock_character(self.catalog, 1, 0, db=seed_db())
         character["grace_num"] = 2
         projected = character_inventory.project_grace_capability(character, None)
         self.assertEqual(projected["param"]["em_grace_max"], 2)
@@ -267,7 +266,7 @@ class SynthesisTests(unittest.TestCase):
         self.assertEqual(inventory_database.instances(self.path, "one")["instances"], rows)
 
     def test_configured_material_star_limit_and_atomic_consumption(self):
-        material = character_definitions.stock_character(self.catalog, 2, 7)
+        material = character_definitions.stock_character(self.catalog, 2, 7, db=seed_db())
         character_inventory.grant(self.path, "one", material)
         character_inventory.grant(self.path, "two", material)
         self.set_target_star_id(102)
@@ -290,7 +289,7 @@ class SynthesisTests(unittest.TestCase):
 
     def test_special_material_requires_ownership_and_cannot_bypass_protection(self):
         self.set_materials([{"chara_id": 2, "rarity": 10}])
-        material = character_definitions.stock_character(self.catalog, 2, 7)
+        material = character_definitions.stock_character(self.catalog, 2, 7, db=seed_db())
         character_inventory.grant(self.path, "two", material)
         with self.assertRaises(LookupError):
             character_synthesis.synthesize(self.path, "one", (1, 0), [(2, 7)], "awake")
@@ -313,7 +312,7 @@ class SynthesisTests(unittest.TestCase):
 
     def test_dedicated_material_matches_only_its_target(self):
         for char_id in (200001, 200002):
-            material = character_definitions.stock_character(self.catalog, 2, 7)
+            material = character_definitions.stock_character(self.catalog, 2, 7, db=seed_db())
             material["char_id"] = material["param"]["em_id"] = char_id
             character_inventory.grant(self.path, "one", material)
         with self.assertRaises(ValueError):
@@ -330,7 +329,7 @@ class SynthesisTests(unittest.TestCase):
     def test_dedicated_material_respects_client_star_limit(self):
         target = {"char_id": 1, "param": {"rarity_id": 10099}}
         material = {"char_id": 200001}
-        rules = character_synthesis.load_rules()
+        rules = character_synthesis.load_rules(seed_db())
         self.assertTrue(synthesis.awake_material_allowed(target, material, rules))
         target["param"]["rarity_id"] = 10100
         self.assertFalse(synthesis.awake_material_allowed(target, material, rules))
@@ -358,7 +357,7 @@ class SynthesisTests(unittest.TestCase):
     @mock.patch("game.signed_dispatch.OPEN_PATHS", service.IMPLEMENTED_POST_PATHS)
     def test_isolated_signed_awakening_consumes_mixed_materials(self):
         self.set_materials([{"chara_id": 2, "rarity": 3}])
-        character_inventory.grant(self.path, "one", character_definitions.stock_character(self.catalog, 2, 7))
+        character_inventory.grant(self.path, "one", character_definitions.stock_character(self.catalog, 2, 7, db=seed_db()))
         handler = SimpleNamespace(
             server=SimpleNamespace(db=self.path, original_config=(b"cipher", b"key", 63000),
                                    character_inventory_enabled=True),
@@ -381,8 +380,8 @@ class SynthesisTests(unittest.TestCase):
         self.assertEqual(len(inventory_database.instances(self.path, "one")["instances"]), 2)
 
     def test_level_table_matches_cumulative_rule(self):
-        data = character_synthesis.level_data(self.catalog)
-        rules = __import__("game.numeric_rules", fromlist=["numeric_rules"]).load_character_progression()
+        data = character_synthesis.level_data(self.catalog, self.path)
+        rules = __import__("game.numeric_rules", fromlist=["numeric_rules"]).load_character_progression(self.path)
         for level in (2, 3, 100):
             self.assertEqual(data["lvupNew"][0]["exp_array"][level - 2] + 1,
                              __import__("game.numeric_rules", fromlist=["numeric_rules"]).character_cumulative_experience_for_level(

@@ -1,7 +1,7 @@
-import sqlite3
 import tempfile
 import unittest
 
+from tests.mysql_instance import test_db
 from game.character_sources import research_data
 from game import character_definitions
 from game import character_inventory
@@ -9,7 +9,6 @@ import database.player
 from database import core
 from game import skill_research
 from tools import restore_posters as posters
-from . import fixtures
 
 
 class PosterTests(unittest.TestCase):
@@ -64,12 +63,15 @@ class PosterTests(unittest.TestCase):
         self.assertTrue(skill_research.lookup("小夜時雨の太刀LV2")[1].startswith("（推定）"))
 
     def test_fill_only_unique_empty_descriptions(self):
-        db = sqlite3.connect(":memory:")
-        self.addCleanup(db.close)
-        db.execute("CREATE TABLE skills(id INTEGER PRIMARY KEY, name TEXT, description TEXT)")
-        db.executemany("INSERT INTO skills(name,description) VALUES (?,?)", [
+        import tempfile
+        from database.core import connect
+        from tests.mysql_instance import test_db
+        db = self.enterContext(connect(test_db(self.enterContext(tempfile.TemporaryDirectory()))))
+        db.execute("DELETE FROM skills")
+        db.executemany("INSERT INTO skills(id,name,description,effect_id) VALUES (?,?,?,?)",
+                       [(i,n,d,i) for i,(n,d) in enumerate([
             ("山に籠る者LV1", ""), ("山に籠る者LV2", ""), ("山に籠る者LV3", "custom"),
-            ("山に籠る者LV9", ""), ("鷹の爪団総統", ""), ("聖の召喚LV3", ""), ("聖の召喚LV3", "")])
+            ("山に籠る者LV9", ""), ("鷹の爪団総統", ""), ("聖の召喚LV3", ""), ("聖の召喚LV3", "")])])
         posters.fill_poster_descriptions(db)
         results = [r[0] for r in db.execute("SELECT description FROM skills ORDER BY id")]
         self.assertIn("8連激", results[0])
@@ -77,9 +79,8 @@ class PosterTests(unittest.TestCase):
         self.assertEqual(results[2:4], ["custom", ""])
         self.assertTrue(results[4])
         self.assertEqual(results[5:], ["", ""])
-        before = db.total_changes
         posters.fill_poster_descriptions(db)
-        self.assertEqual(db.total_changes, before)
+        self.assertEqual(results, [r[0] for r in db.execute("SELECT description FROM skills ORDER BY id")])
 
     def test_panels_and_guides(self):
         models = research_data.posters
@@ -118,7 +119,7 @@ class PosterTests(unittest.TestCase):
         from game import restore_characters
 
         with tempfile.TemporaryDirectory() as folder:
-            paths = fixtures.two_databases(folder)
+            paths = test_db(folder)
             database.player.initialize_saves(paths)
             character_inventory.initialize(paths)
             restore_characters.restore(paths, commit=True)

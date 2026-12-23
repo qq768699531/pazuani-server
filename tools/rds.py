@@ -75,20 +75,16 @@ def main():
     parser.add_argument("--runtime", type=Path, default=Path(__file__).resolve().parents[1] / "runtime")
     args = parser.parse_args()
     with closing(Pool.from_runtime(args.runtime)) as pool:
-        source = args.runtime / "definitions.sqlite"
         if args.action == "compare":
             pool.verify()
-            counts = mysql_definitions.import_catalog(pool, source, check_only=True)
+            counts = mysql_definitions.import_catalog(pool, check_only=True)
             print(f"Verified {sum(counts.values())} rows in {len(counts)} definition tables")
         elif args.action == "add-boss-offer":
             add_boss_offer(pool)
         elif args.action in ("backup", "restore"):
             copy_empty(pool, restore=args.action == "restore")
         else:
-            if args.action == "initialize" and source.is_file():
-                pool.verify(initialize=True, source=source)
-            else:
-                pool.verify(initialize=args.action == "initialize")
+            pool.verify(initialize=args.action == "initialize")
         if args.action == "add-boss-offer":
             print("boss_offer OK")
         else:

@@ -1,10 +1,10 @@
-import os
 import tempfile
 import unittest
 from concurrent.futures import ThreadPoolExecutor
 
 import database
 import database.inventory
+from tests.mysql_instance import test_db
 from game import wallet
 from . import fixtures
 
@@ -13,7 +13,7 @@ class WalletChangeTests(unittest.TestCase):
     def setUp(self):
         directory = tempfile.TemporaryDirectory()
         self.addCleanup(directory.cleanup)
-        self.db = os.path.join(directory.name, "wallet.sqlite")
+        self.db = test_db(directory.name)
         fixtures.create_saves(self.db, [("a", 1), ("b", 2)])
         wallet.initialize(self.db)
 

@@ -1,14 +1,14 @@
-import os
-import sqlite3
 import tempfile
 import unittest
-from contextlib import closing
 from pathlib import Path
 
 import database
 import database.core
 import database.inventory
 import database.player
+from database.core import StorageError
+from database.core import StorageConflict, connect
+from tests.mysql_instance import test_db
 from game import character_inventory
 from game import evolution_inventory
 from game import gacha
@@ -24,7 +24,7 @@ from . import fixtures
 class DatabaseTest(unittest.TestCase):
     def test_pending_friend_requests_count_only_incoming_and_follow_save_lifetime(self):
         with tempfile.TemporaryDirectory() as directory:
-            db = Path(directory) / "users.sqlite"
+            db = test_db(directory)
             fixtures.create_saves(db, [("a", 1), ("b", 1), ("c", 1)])
             add = database.player.add_pending_friend_request
             count = database.player.incoming_friend_request_count
@@ -42,31 +42,30 @@ class DatabaseTest(unittest.TestCase):
             database.player.create_save(db, "a", 1)
             self.assertEqual([count(db, user) for user in "abc"], [0, 1, 0])
 
-    def test_older_user_schema_is_rejected_without_overwrite(self):
+    def test_unexpected_schema_is_rejected_without_overwrite(self):
         with tempfile.TemporaryDirectory() as directory:
-            path = Path(directory) / "users.sqlite"
-            with closing(sqlite3.connect(path)) as db:
-                with db:
-                    db.execute("PRAGMA application_id = 1348093269")
-                    db.execute("PRAGMA user_version = 2")
-                    db.execute("CREATE TABLE preserved (value TEXT)")
+            path = test_db(directory)
+            with connect(path) as db:
+                db.execute("CREATE TABLE preserved (value TEXT)")
+                try:
                     db.execute("INSERT INTO preserved VALUES ('keep')")
-            with self.assertRaisesRegex(ValueError, "unrecognized user database"):
-                database.core.initialize_user_database(path)
-            with closing(sqlite3.connect(path)) as db:
-                self.assertEqual(db.execute("PRAGMA user_version").fetchone()[0], 2)
-                self.assertEqual(db.execute("SELECT value FROM preserved").fetchone()[0], "keep")
+                    db.commit()
+                    with self.assertRaisesRegex(ValueError, "incomplete MySQL"):
+                        path.mysql.verify()
+                    self.assertEqual(db.execute("SELECT value FROM preserved").fetchone()[0], "keep")
+                finally:
+                    db.execute("DROP TABLE preserved")
 
     def test_tutorial_mission_fields_are_relational_and_idempotent(self):
         with tempfile.TemporaryDirectory() as directory:
-            path = fixtures.two_databases(directory)
+            path = test_db(directory)
             fixtures.create_saves(path, [("one", 1), ("two", 2)])
             for user in ("one", "two"):
                 database.player.set_tutorial_bp(path, user, 0, 1)
                 self.assertEqual(database.player.record_tutorial_boss_result(path, user, 8, 1.0), 0)
             mission = {key: index for index, key in enumerate(database.player._MISSION_COUNTERS)}
             mission["defeat_enemy_array"] = [-(2 ** 31), 0, 2 ** 31 - 1]
-            with self.assertRaises(OverflowError):
+            with self.assertRaises(StorageError):
                 database.player.record_tutorial_mission_battle(
                     path, "two", {**mission, "defeat_enemy_array": [1, 2 ** 64]})
             self.assertIsNone(database.player.mission_battle_parameters(path, "two"))
@@ -81,14 +80,14 @@ class DatabaseTest(unittest.TestCase):
                 self.assertEqual(connection.execute(
                     "SELECT count(*) FROM tutorial_mission_enemies WHERE user_id = ?", ("one",)
                 ).fetchone()[0], 0)
-                self.assertNotIn("parameters", {row[1] for row in connection.execute(
-                    "PRAGMA table_info(tutorial_mission_battles)")})
-                self.assertNotIn("settings", {row[1] for row in connection.execute(
-                    "PRAGMA table_info(player_home_settings)")})
+                self.assertNotIn("parameters", {row[0] for row in connection.execute(
+                    "SHOW COLUMNS FROM tutorial_mission_battles")})
+                self.assertNotIn("settings", {row[0] for row in connection.execute(
+                    "SHOW COLUMNS FROM player_home_settings")})
 
     def test_tutorial_state_persists(self):
         with tempfile.TemporaryDirectory() as directory:
-            path = os.path.join(directory, "test.sqlite")
+            path = test_db(directory)
             database.player.initialize_saves(path)
             database.player.create_save(path, "1", 42)
             database.player.initialize_saves(path)
@@ -110,11 +109,11 @@ class DatabaseTest(unittest.TestCase):
 
     def test_missing_save_is_rejected_and_uncommitted_writes_roll_back(self):
         with tempfile.TemporaryDirectory() as directory:
-            path = os.path.join(directory, "test.sqlite")
+            path = test_db(directory)
             database.player.initialize_saves(path)
             preferences.initialize(path)
             wallet.initialize(path)
-            with self.assertRaises(sqlite3.IntegrityError):
+            with self.assertRaises(StorageConflict):
                 preferences.set_picture(path, "missing", 1)
             database.player.create_save(path, "1", 42)
             with self.assertRaises(RuntimeError):
@@ -126,7 +125,7 @@ class DatabaseTest(unittest.TestCase):
 
     def test_save_identifiers_are_bound_as_data(self):
         with tempfile.TemporaryDirectory() as directory:
-            path = os.path.join(directory, "test.sqlite")
+            path = test_db(directory)
             special_user = "player' OR 1=1 --"
             fixtures.create_saves(path, [(special_user, 1), ("other", 2)])
             database.player.put_item(path, special_user, 4, 3, 0, "", "", 0, 0)
@@ -137,7 +136,7 @@ class DatabaseTest(unittest.TestCase):
 
     def test_schema_has_no_foreign_keys_and_delete_cleans_player_data(self):
         with tempfile.TemporaryDirectory() as directory:
-            path = os.path.join(directory, "test.sqlite")
+            path = test_db(directory)
             fixtures.create_saves(path, [("a", 1), ("b", 2)])
             for module in (character_inventory, evolution_inventory, gacha, mail, preferences,
                            recovery, restaurant, story_gifts, wallet):

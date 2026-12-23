@@ -1,8 +1,8 @@
-import os
 import tempfile
 import unittest
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
+from tests.mysql_instance import test_db
 from threading import Event
 from unittest import mock
 
@@ -15,7 +15,7 @@ class RecoveryTests(unittest.TestCase):
     def setUp(self):
         self.directory = tempfile.TemporaryDirectory()
         self.addCleanup(self.directory.cleanup)
-        self.db = os.path.join(self.directory.name, "game.sqlite")
+        self.db = test_db(self.directory.name)
         database.player.initialize_saves(self.db)
         recovery.initialize(self.db)
         self.rules = recovery.Rules(3, 10, 2, 20)
@@ -136,13 +136,18 @@ class RecoveryTests(unittest.TestCase):
             with self.assertRaises(LookupError):
                 recovery.increase_stamina_limit_in_transaction(transaction, "missing", old, new, now=105)
 
+    def drop_battle_table(self):
+        with database.core.connect(self.db) as db:
+            db.execute("DROP TABLE battle_test")
+
     def test_outer_transaction_controls_commit_and_rollback(self):
         recovery.update(self.db, "a", self.rules, now=100)
         with database.core.connect(self.db) as connection:
             connection.execute("CREATE TABLE battle_test (user_id TEXT NOT NULL)")
+            self.addCleanup(self.drop_battle_table)
         with self.assertRaisesRegex(RuntimeError, "battle failed"):
             with database.core.connect(self.db) as connection:
-                connection.execute("BEGIN IMMEDIATE")
+                connection.execute("START TRANSACTION")
                 with connection:
                     transaction = database.recovery.RecoveryTransaction(connection)
                     state = recovery.update_in_transaction(
@@ -155,7 +160,7 @@ class RecoveryTests(unittest.TestCase):
             self.assertEqual(connection.execute("SELECT COUNT(*) FROM battle_test").fetchone()[0], 0)
 
         with database.core.connect(self.db) as connection:
-            connection.execute("BEGIN IMMEDIATE")
+            connection.execute("START TRANSACTION")
             with connection:
                 transaction = database.recovery.RecoveryTransaction(connection)
                 state = recovery.update_in_transaction(

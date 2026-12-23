@@ -1,37 +1,36 @@
 import copy
-import sqlite3
 import tempfile
 import unittest
 from concurrent.futures import ThreadPoolExecutor
-from pathlib import Path
 from unittest import mock
 
+from tests.fixtures import trace_sql
+from database.core import StorageConflict, connect
+from tests.mysql_instance import seed_db, test_db
 from game import character_definitions
 from game import character_inventory
 import database
 import database.character
 import database.player
 import database.wallet
-from database import definitions as definition_database
 from game import numeric_rules
 from database import admin_inventory as admin
 from database import admin_tutorial as tutorials
-from . import fixtures
 
 
 class ExistingPlayerDomainTests(unittest.TestCase):
     def setUp(self):
         directory = tempfile.TemporaryDirectory()
         self.addCleanup(directory.cleanup)
-        self.path = fixtures.two_databases(directory.name)
+        self.path = test_db(directory.name)
         database.player.initialize_saves(self.path)
         character_inventory.initialize(self.path)
         self.catalog = character_definitions.load(self.path)
         for user, character in (("one", 1), ("two", 3)):
             database.player.create_save(self.path, user, character)
             character_inventory.initialize_starter_inventory(
-                self.path, user, character_definitions.stock_character(self.catalog, character))
-        second = character_definitions.stock_character(self.catalog, 2)
+                self.path, user, character_definitions.stock_character(self.catalog, character, db=seed_db()))
+        second = character_definitions.stock_character(self.catalog, 2, db=seed_db())
         second["opaque_state"] = {"keep": [1, 2, 3]}
         character_inventory.grant(self.path, "one", second)
 
@@ -50,8 +49,8 @@ class ExistingPlayerDomainTests(unittest.TestCase):
         @contextmanager
         def traced(path):
             with connect(path) as db:
-                db.set_trace_callback(statements.append)
-                yield db
+                with trace_sql(db, statements):
+                    yield db
 
         def read(operation, limit, *args):
             statements.clear()
@@ -63,7 +62,7 @@ class ExistingPlayerDomainTests(unittest.TestCase):
         before = read(admin.instances, 3)["instances"]
         read(admin.formation, 5)
         for serial in range(1, 50):
-            character_inventory.grant(self.path, "one", character_definitions.stock_character(self.catalog, 2, serial))
+            character_inventory.grant(self.path, "one", character_definitions.stock_character(self.catalog, 2, serial, db=seed_db()))
         with database.character.character_inventory_transaction(self.path, write=True, auto_commit=True) as tx:
             tx.move_character("one", 2, 0, store=True)
         page = read(admin.instances, 3)
@@ -103,7 +102,7 @@ class ExistingPlayerDomainTests(unittest.TestCase):
         record = self.records()[0]
         result = admin.update_instances(self.path, "one", [self.change(record, lv=5)])["instances"][0]
         expected_xp = numeric_rules.character_cumulative_experience_for_level(
-            5, numeric_rules.load_character_progression(), record["max_level"])
+            5, numeric_rules.load_character_progression(seed_db()), record["max_level"])
         self.assertEqual(result["values"]["exp"], expected_xp)
         stored = character_inventory.stock(self.path, "one", self.catalog)
         expected = copy.deepcopy(before)
@@ -113,7 +112,7 @@ class ExistingPlayerDomainTests(unittest.TestCase):
         self.assertEqual(formation["equipData"]["tbl_list"][0]["charaList"][0]["lv"], 5)
         result = admin.update_instances(self.path, "one", [self.change(result, exp=0)])["instances"][0]
         self.assertEqual(result["values"]["lv"], 1)
-        definition_database.initialize(self.path)
+        self.path.mysql.verify()
         database.player.initialize_saves(self.path)
         character_inventory.initialize(self.path)
         self.assertEqual(self.records()[0], result)
@@ -161,7 +160,7 @@ class ExistingPlayerDomainTests(unittest.TestCase):
         slots = [None, None, None, None, {"id": 2, "sn": 0}]
         result = admin.update_formation(self.path, "one", {
             "tables": [{"tblId": 2, "slotList": slots}], "equip_tbl_id": 2}, previous["revision"])
-        definition_database.initialize(self.path)
+        self.path.mysql.verify()
         self.assertEqual(admin.formation(self.path, "one")["values"], result["values"])
         self.assertEqual(character_inventory.home_party(self.path, "one", self.catalog)[4]["iImageNo"], 2)
         self.assertEqual(character_inventory.equip_data(self.path, "one")["equipData"]["equip_tbl_id"], 2)
@@ -175,8 +174,8 @@ class ExistingPlayerDomainTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "changed since"):
             admin.update_formation(self.path, "one", {"equip_tbl_id": 0}, previous["revision"])
         with mock.patch.object(database.character.CharacterInventoryTransaction, "select_formation",
-                               side_effect=sqlite3.IntegrityError("injected")):
-            with self.assertRaises(sqlite3.IntegrityError):
+                               side_effect=StorageConflict("injected")):
+            with self.assertRaises(StorageConflict):
                 admin.update_formation(self.path, "one", {"equip_tbl_id": 0,
                     "tables": [{"tblId": 0, "slotList": slots}]}, result["revision"])
         self.assertEqual(admin.formation(self.path, "one")["values"], result["values"])
@@ -198,7 +197,7 @@ class ExistingPlayerDomainTests(unittest.TestCase):
         self.assertTrue(database.player.is_tutorial_complete(self.path, "one"))
         with self.assertRaises(ValueError):
             tutorials.update_tutorial(self.path, "one", {"progress": 0}, state["revision"])
-        definition_database.initialize(self.path)
+        self.path.mysql.verify()
         database.player.initialize_saves(self.path)
         self.assertEqual(tutorials.tutorial(self.path, "one"), state)
         self.assertEqual(database.player.played_story_events(self.path, "one"), events)

@@ -36,9 +36,6 @@ def initialize_saves(db):
             _sql("initialize_saves_01")
         )
         connection.execute(_sql("initialize_mobage_accounts"))
-        connection.execute(_sql("register_mobage_accounts"))
-        connection.execute(_sql("register_save_account"))
-        connection.execute(_sql("register_named_account"))
         connection.execute(_sql("initialize_pending_friend_requests"))
         connection.execute(_sql("initialize_friendships"))
         connection.execute(_sql("initialize_friend_ids"))
@@ -220,10 +217,7 @@ def mission_battle_parameters(db, user_id):
 
 def played_story_events(db, user_id):
     with connect(db) as connection:
-        return connection.execute(
-            _sql("played_story_events_01"),
-            (user_id,)
-        ).fetchall()
+        return list(connection.execute(_sql("played_story_events_01"), (user_id,)))
 
 def item_parameters(db, user_id, item_id):
     with connect(db) as connection:

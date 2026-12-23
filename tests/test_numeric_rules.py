@@ -1,15 +1,14 @@
-import sqlite3
 import tempfile
 import unittest
 
+from tests.mysql_instance import seed_db, test_db
 from game import numeric_rules
 from database import definitions
-from . import fixtures
 
 
 class NumericRulesTests(unittest.TestCase):
     def test_domain_files_contain_data_only_and_load_separately(self):
-        commander = numeric_rules.load_commander_progression()
+        commander = numeric_rules.load_commander_progression(seed_db())
         self.assertEqual((commander["initial_level"], commander["initial_total_experience"]),
                          (1, 0))
         self.assertEqual(commander["experience_formula"], {
@@ -17,25 +16,25 @@ class NumericRulesTests(unittest.TestCase):
         })
         self.assertNotIn("max_level", commander)
         self.assertNotIn("level_cap", commander)
-        character = numeric_rules.load_character_progression()
+        character = numeric_rules.load_character_progression(seed_db())
         self.assertNotIn("base_max_level", character)
         self.assertEqual(character["experience_formula"], {
             "base": 100, "linear": 10, "quadratic": 1,
         })
         self.assertEqual(character["attribute_growth_basis_points_per_level"], 100)
         self.assertNotIn("initial_attributes", character)
-        recovery = numeric_rules.load_recovery_rules()
+        recovery = numeric_rules.load_recovery_rules(seed_db())
         self.assertEqual(recovery["stamina_cap_formula"], {
             "base": 20, "levels_per_step": 3, "points_per_step": 5,
         })
         self.assertEqual(numeric_rules.stamina_cap_for_commander_level(1, recovery), 20)
         self.assertEqual(numeric_rules.stamina_cap_for_commander_level(100, recovery), 185)
         self.assertEqual(recovery["bp_cap"], 3)
-        economy = numeric_rules.load_economy_rewards()
+        economy = numeric_rules.load_economy_rewards(seed_db())
         self.assertEqual((economy["initial_money"], economy["initial_anitama"]), (1000, 100))
-        boss = numeric_rules.load_boss_combat()
+        boss = numeric_rules.load_boss_combat(seed_db())
         self.assertEqual(boss["encounter_overrides"], {})
-        home = numeric_rules.load_home_menu()
+        home = numeric_rules.load_home_menu(seed_db())
 
         self.assertEqual(home["initial_display_name"], "Player")
         for domain in (commander, character, recovery, economy, boss, home["initial_settings"]):
@@ -52,14 +51,14 @@ class NumericRulesTests(unittest.TestCase):
         return [value]
 
     def test_loaded_rules_are_immutable(self):
-        rules = numeric_rules.load_commander_progression()
+        rules = numeric_rules.load_commander_progression(seed_db())
         with self.assertRaises(TypeError):
             rules["initial_level"] = 2
         with self.assertRaises(TypeError):
             rules["experience_formula"]["base"] = 1
 
     def test_home_settings_reject_unsafe_background_and_flag_values(self):
-        settings = numeric_rules.load_home_menu()["initial_settings"]
+        settings = numeric_rules.load_home_menu(seed_db())["initial_settings"]
         for key, value in (("bgno", 10), ("bgno", -1), ("neko", True),
                            ("fpno", 2), ("reduced_flag", 2), ("msn", -1)):
             with self.subTest(key=key, value=value), self.assertRaises(ValueError):
@@ -69,16 +68,16 @@ class NumericRulesTests(unittest.TestCase):
 
     def test_initial_display_name_is_validated_when_loading_home_rules(self):
         data = {"initial_display_name": "Player",
-                "initial_settings": dict(numeric_rules.load_home_menu()["initial_settings"])}
+                "initial_settings": dict(numeric_rules.load_home_menu(seed_db())["initial_settings"])}
         with tempfile.TemporaryDirectory() as directory:
-            path = fixtures.two_databases(directory)
+            path = test_db(directory)
             for name in ("", " ", "bad\nname", "a" * 257, None):
                 with self.subTest(name=name):
                     definitions.save_rules(path, "home_menu_rules", {**data, "initial_display_name": name})
                     self.assertRaises(ValueError, numeric_rules.load_home_menu, path)
 
     def test_commander_progression_is_uncapped_and_uses_its_own_formula(self):
-        rules = numeric_rules.load_commander_progression()
+        rules = numeric_rules.load_commander_progression(seed_db())
         formula = rules["experience_formula"]
         level_101_xp = numeric_rules.commander_cumulative_experience_for_level(101, formula)
         self.assertEqual(numeric_rules.commander_level_for_total_experience(
@@ -95,7 +94,7 @@ class NumericRulesTests(unittest.TestCase):
             103, formula), 100 + 20 * 102 + 102 ** 2)
 
     def test_experience_boundaries_and_overflow_are_explicit(self):
-        rules = numeric_rules.load_commander_progression()
+        rules = numeric_rules.load_commander_progression(seed_db())
         formula = rules["experience_formula"]
         self.assertEqual(numeric_rules.commander_cumulative_experience_for_level(
             1, formula), 0)
@@ -120,10 +119,10 @@ class NumericRulesTests(unittest.TestCase):
                 high_level, formula={"base": 1, "linear": 0, "quadratic": 1})
         with self.assertRaises(OverflowError):
             numeric_rules.commander_cumulative_experience_for_level(high_level, flat_cost)
-        self.assertNotIn("level_cap", numeric_rules.load_commander_progression())
+        self.assertNotIn("level_cap", numeric_rules.load_commander_progression(seed_db()))
 
     def test_character_progression_has_its_own_cap_formula_and_growth(self):
-        progression = numeric_rules.load_character_progression()
+        progression = numeric_rules.load_character_progression(seed_db())
         self.assertEqual(numeric_rules.character_max_level(progression, 120), 120)
         self.assertEqual(numeric_rules.character_max_level(progression, 120, 4), 160)
         self.assertEqual(numeric_rules.character_cumulative_experience_for_level(
@@ -168,7 +167,7 @@ class NumericRulesTests(unittest.TestCase):
             numeric_rules.character_max_level(progression, 0)
 
     def test_reinforcement_and_breakthrough_cost_formulas(self):
-        progression = numeric_rules.load_character_progression()
+        progression = numeric_rules.load_character_progression(seed_db())
         self.assertEqual(numeric_rules.character_reinforcement_cost(1, progression), {
             "required_level": 10, "material_count": 1, "money_cost": 100,
         })
@@ -206,21 +205,22 @@ class NumericRulesTests(unittest.TestCase):
              lambda data: data["scoring"].update(boost_rate_max=0.5)),
         )
         with tempfile.TemporaryDirectory() as directory:
-            path = fixtures.two_databases(directory)
+            path = test_db(directory)
             for index, (domain, loader, mutate) in enumerate(cases):
-                invalid = definitions.read_rules(definitions.DEFAULT_PATH, domain)
+                invalid = definitions.read_rules(seed_db(), domain)
                 mutate(invalid)
                 with self.subTest(case=index):
                     definitions.save_rules(path, domain, invalid)
                     self.assertRaises(ValueError, loader, path)
 
-    def test_missing_and_invalid_databases_are_rejected(self):
+    def test_invalid_rule_data_is_rejected(self):
+        from database.core import connect
         with tempfile.TemporaryDirectory() as directory:
-            with self.assertRaises(FileNotFoundError):
-                numeric_rules.load_commander_progression(directory + "\\missing.sqlite")
-            with tempfile.NamedTemporaryFile(dir=directory) as file:
-                with self.assertRaises(sqlite3.DatabaseError):
-                    numeric_rules.load_commander_progression(file.name)
+            db = test_db(directory)
+            with connect(db) as conn, conn:
+                conn.execute("DELETE FROM commander_progression_rules")
+            with self.assertRaises(ValueError):
+                numeric_rules.load_commander_progression(db)
 
 
 if __name__ == "__main__":

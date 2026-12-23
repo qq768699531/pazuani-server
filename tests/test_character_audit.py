@@ -1,9 +1,9 @@
-import shutil
-import sqlite3
 import tempfile
 import unittest
 from pathlib import Path
 
+from database.core import connect
+from tests.mysql_instance import seed_db, test_db
 from game.character_sources import research_data
 from tools import audit_characters as audit
 
@@ -63,9 +63,8 @@ class IncrementalAuditTests(unittest.TestCase):
         self.assertEqual(cache.find("number", "4607")[0]["sameName"], "4607 / 4697")
         self.assertNotIn("同号异名", cache.find("number", "4697")[0]["issues"])
 
-    def test_fast_lookup_rejects_changed_inputs_journals_and_damaged_cache(self):
-        db = self.root / "definitions.sqlite"
-        db.write_bytes(b"original")
+    def test_fast_lookup_rejects_changed_inputs_and_damaged_cache(self):
+        db = self.items
         cache = audit.AuditCache(self.path, self.root)
         self.assertFalse(cache.unchanged(db))
         audit.audit(self.items, self.sources, cache=cache)
@@ -73,11 +72,7 @@ class IncrementalAuditTests(unittest.TestCase):
         warm = audit.AuditCache(self.path, self.root)
         self.assertTrue(warm.unchanged(db))
         self.assertEqual(warm.find("number", "4697"), cache.find("number", "4697"))
-        db.write_bytes(b"modified")
-        self.assertFalse(audit.AuditCache(self.path, self.root).unchanged(db))
-        db.write_bytes(b"original")
-        (self.root / "definitions.sqlite-wal").touch()
-        self.assertFalse(audit.AuditCache(self.path, self.root).unchanged(db))
+        self.assertFalse(audit.AuditCache(self.path, self.root).unchanged(db + [{"id": 12}]))
         self.path.write_bytes(b'{"truncated":')
         self.assertEqual(self.refresh()[1]["复用"], 0)
 
@@ -188,20 +183,16 @@ class CharacterAuditTests(unittest.TestCase):
 
     def test_read_only_audit_uses_character_identity_and_reports_missing_parameters(self):
         with tempfile.TemporaryDirectory() as folder:
-            path = Path(folder) / "definitions.sqlite"
-            shutil.copyfile(audit.SEED, path)
-            db = sqlite3.connect(path)
-            with db:
+            path = test_db(folder)
+            with connect(path) as db, db:
                 db.execute("UPDATE characters SET collection_visible=0 WHERE id=3")
                 db.execute("UPDATE character_parameters SET book_no=77, em_hpmini=120 WHERE id=1")
                 db.execute("DELETE FROM character_parameters WHERE id=2")
-            db.close()
-            before = path.read_bytes()
             items = list(audit.catalog(path))
             overview, _ = audit.audit(items, [], {2, 3})
-            self.assertEqual(before, path.read_bytes())
+            self.assertEqual(items, list(audit.catalog(path)))
             by_id = {r["id"]: r for r in overview}
-            self.assertEqual(len(by_id), len(list(audit.catalog(audit.SEED))))
+            self.assertEqual(len(by_id), len(list(audit.catalog(seed_db()))))
             self.assertIn("book_no", by_id[1]["issues"])
             self.assertIn("maxHp<hp", by_id[1]["issues"])
             self.assertIn("缺立绘文件", by_id[1]["issues"])

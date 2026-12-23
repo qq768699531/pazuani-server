@@ -88,8 +88,7 @@ def _add_character(connection, user_id, character_id, serial_no, data):
     _require_save(connection, user_id)
     value, rows = _character_value(data, character_id, serial_no)
     # A request may hold a catalog loaded before a concurrent publication.
-    if getattr(connection, "mysql", False):
-        connection.check_grant_star(character_id, value["param"]["rarity_id"])
+    connection.check_grant_star(character_id, value["param"]["rarity_id"])
     connection.execute(
         _sql("_add_character_01"),
         (user_id, character_id, serial_no, value["lv"], value["exp"]),
@@ -177,7 +176,7 @@ class InventoryTransaction:
 
     def mobage_device(self, device_id):
         conn = self._connection
-        if getattr(conn, "mysql", False) and conn.write:
+        if conn.write:
             # Lock first login before allocating the account ID, including a new device.
             conn.execute(conn.statements["lock_login_device"], (device_id,))
             return conn.execute(conn.statements["bound_login_device"], (device_id,)).fetchone()

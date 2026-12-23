@@ -2,6 +2,7 @@ import json
 import unittest
 
 import database.player
+from tests.fixtures import publish_story
 from game import story_progress
 from . import test_simulated_routes
 
@@ -11,7 +12,7 @@ class StoryLookupTests(unittest.TestCase):
 
     def setUp(self):
         test_simulated_routes.SimulationTests.setUp(self)
-        self.path = self.db.definitions.with_name("story_v63000.json")
+        self.path = self.db.runtime / "story_v63000.json"
         self.response = dict(advPartId=83, area_id=11, top_event_id=0, start_event_id=202,
                              end_event_id=205, home_event_id=0)
         self.row = dict(stage_info=dict(stage_id=77, stage_name="stage", adv_part_id=21),
@@ -20,6 +21,7 @@ class StoryLookupTests(unittest.TestCase):
 
     def write(self, parts, characters):
         self.path.write_text(json.dumps(dict(parts=parts, characters=characters)), encoding="utf-8")
+        publish_story(self.db, self.path)
 
     def test_no_inferred_events_or_progress(self):
         self.assertEqual(story_progress.read(self.path), ({}, {}))
@@ -86,6 +88,5 @@ class StoryLookupTests(unittest.TestCase):
     def test_invalid_assignments_do_not_replace_each_other(self):
         for parts, actors in (([self.row, self.row], []), ([dict(self.row, requires=None)], []),
                               ([], [dict(chara_id_list=[1], nameList=[], modelIdList=[], rarityList=[])])):
-            self.write(parts, actors)
             with self.assertRaises(LookupError):
-                story_progress.read(self.path)
+                self.write(parts, actors)

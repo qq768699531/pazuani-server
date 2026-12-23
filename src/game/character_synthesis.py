@@ -19,8 +19,8 @@ def campaign(tx, user):
     return dict(enableFlag=active, rate=1.5 if active else 1.0, last_second=left if active else 0)
 
 
-def load_rules(path=None):
-    rules = definition_database.read_rules(path or definition_database.DEFAULT_PATH,
+def load_rules(path):
+    rules = definition_database.read_rules(path,
                                            "character_synthesis_rules")
     integer_fields = ("material_base_experience", "material_experience_rate",
                       "powerup_money_per_material", "powerup_level_cost_rate",
@@ -52,7 +52,7 @@ def _read_character(transaction, user_id, identity):
     return data
 
 
-def level_data(catalog, path=None):
+def level_data(catalog, path):
     if not catalog:
         raise LookupError("character catalog unavailable")
     rules = load_rules(path)

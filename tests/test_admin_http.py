@@ -3,8 +3,8 @@ import json
 import tempfile
 import threading
 import unittest
-from .isolated_server import run as run_isolated
 import struct
+from tests.mysql_instance import seed_db, test_db
 from email.message import Message
 from pathlib import Path
 from types import SimpleNamespace
@@ -17,7 +17,6 @@ from game import character_inventory
 import database
 import database.player
 import database.restaurant
-from database import definitions as definition_database
 from game import gacha
 from game import launcher as main
 from .isolated_server import endpoint
@@ -33,7 +32,7 @@ class AdminHttpTests(unittest.TestCase):
     def setUp(self):
         self.directory = tempfile.TemporaryDirectory()
         self.addCleanup(self.directory.cleanup)
-        path = fixtures.two_databases(self.directory.name)
+        path = test_db(self.directory.name)
         database.player.initialize_saves(path)
         wallet.initialize(path)
         mail.initialize(path)
@@ -854,7 +853,7 @@ class AdminHttpTests(unittest.TestCase):
 
     def test_existing_instance_formation_and_tutorial_management_handlers(self):
         character_inventory.initialize_starter_inventory(self.server.db, "player-1",
-            character_definitions.stock_character(self.server.character_catalog, 1))
+            character_definitions.stock_character(self.server.character_catalog, 1, db=seed_db()))
         def post(path, payload):
             return self.request("POST", path, json.dumps(payload).encode(),
                                 origin="http://192.168.1.2:53184")

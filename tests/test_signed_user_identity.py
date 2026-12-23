@@ -1,8 +1,8 @@
 import base64
 import json
-import os
 import tempfile
 import unittest
+from tests.mysql_instance import test_db
 from email.message import Message
 from types import SimpleNamespace
 from urllib.parse import urlencode
@@ -19,7 +19,7 @@ from game import wire_protocol
 class SignedUserIdentityTests(unittest.TestCase):
     def test_signed_user_id_is_the_save_key_without_device_mapping(self):
         with tempfile.TemporaryDirectory() as directory:
-            db = os.path.join(directory, "test.sqlite")
+            db = test_db(directory)
             database.player.initialize_saves(db)
             database.player.create_save(db, "alice", 42)
             database.player.create_save(db, "001", 42)
@@ -68,7 +68,7 @@ class SignedUserIdentityTests(unittest.TestCase):
 
     def test_signed_initialization_creates_usable_save(self):
         with tempfile.TemporaryDirectory() as directory:
-            db = os.path.join(directory, "test.sqlite")
+            db = test_db(directory)
             with (mock.patch.object(account_server, "signed_protocol_address", return_value=True),
                   mock.patch.object(account_server.ThreadingHTTPServer, "__init__", return_value=None)):
                 account_server.AccountServer(("127.0.0.1", 53164), db, signed_protocol_enabled=True)

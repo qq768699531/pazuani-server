@@ -11,6 +11,7 @@ from urllib.parse import urlencode, urlsplit
 from urllib.request import Request, urlopen
 
 from game.character_sources import research_data
+from tools.research_paths import RESEARCH
 
 ROOT = Path(__file__).resolve().parents[1]
 POST = re.compile(r"https://(?:www\.)?(?:x|twitter)\.com/(RacjinTweet|racjin_pazani)/status/([0-9]{15,20})\b", re.I)
@@ -193,10 +194,10 @@ def preview_models(folder):
 
 def atlas_status(path):
     """Read back actual template associations without creating a database."""
-    import sqlite3
-    from contextlib import closing
+    from tools.research_db import configured
+    from database import core
 
-    with closing(sqlite3.connect(path.resolve(strict=True).as_uri() + "?mode=ro", uri=True)) as db:
+    with configured(path) as database, core.connect(database) as db:
         rows = db.execute("""SELECT c.model_id, c.name, c.collection_no, c.star_id, p.cost FROM characters c
                              JOIN character_parameters p ON p.id=c.id AND p.model_id=c.model_id
                              AND p.em_name=c.name""")
@@ -288,7 +289,8 @@ def main():
     parser.add_argument("--illustrations", action="store_true", help="scan public illustration indexes by account")
     parser.add_argument("--search", help="optional paid full-archive search with X_BEARER_TOKEN")
     parser.add_argument("--pages", type=int, default=1)
-    parser.add_argument("--output", type=Path, default=ROOT / "research/x-research")
+    parser.add_argument("--runtime", type=Path, default=ROOT / "runtime")
+    parser.add_argument("--output", type=Path, default=RESEARCH / "x-research")
     args = parser.parse_args()
     if args.pages < 1:
         parser.error("--pages must be positive")
@@ -316,7 +318,7 @@ def main():
     if args.models:
         preview_models(args.output)
     cached = sorted(args.output.glob("[0-9]*.json"), reverse=True)
-    atlas = atlas_status(ROOT / "runtime/definitions.sqlite") if args.atlas else None
+    atlas = atlas_status(args.runtime) if args.atlas else None
     report(args.output, [json.loads(p.read_text(encoding="utf-8")) for p in cached if p.stem.isdigit()], atlas)
     print(f"{len(rows)}/{len(urls)} posts, {sum(len(r['photos']) for r in rows)} photos", args.output)
     return int(len(rows) != len(urls))

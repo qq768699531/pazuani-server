@@ -1,5 +1,3 @@
-import os
-import sqlite3
 import tempfile
 import unittest
 from concurrent.futures import ThreadPoolExecutor
@@ -8,7 +6,8 @@ from unittest import mock
 import database
 import database.inventory
 import database.player
-from database import definitions as definition_database
+from database.core import StorageConflict
+from tests.mysql_instance import test_db
 from game import evolution_inventory
 from game import story_gifts
 from game import wallet
@@ -27,7 +26,7 @@ class StoryGiftsTest(unittest.TestCase):
     def setUp(self):
         self.directory = tempfile.TemporaryDirectory()
         self.addCleanup(self.directory.cleanup)
-        self.db = fixtures.two_databases(self.directory.name)
+        self.db = test_db(self.directory.name)
         database.player.initialize_saves(self.db)
         wallet.initialize(self.db)
         evolution_inventory.initialize(self.db)
@@ -62,8 +61,8 @@ class StoryGiftsTest(unittest.TestCase):
 
     def test_claim_insert_failure_rolls_back_inventory(self):
         with mock.patch.object(database.inventory.InventoryTransaction, "record_story_gift_claim",
-                               side_effect=sqlite3.IntegrityError("rejected")):
-            with self.assertRaises(sqlite3.IntegrityError):
+                               side_effect=StorageConflict("rejected")):
+            with self.assertRaises(StorageConflict):
                 story_gifts.claim(self.db, "a", 1, 1, 42, self.catalog)
         self.assertEqual(evolution_inventory.stock(self.db, "a"), {"item_array": []})
         self.assertFalse(story_gifts.list_gifts(self.db, "a", 1, 1, self.catalog)
@@ -84,7 +83,7 @@ class StoryGiftsTest(unittest.TestCase):
             with self.assertRaises(ValueError):
                 story_gifts.save_catalog(self.db, entries)
         story_gifts.save_catalog(self.db, [GIFT])
-        definition_database.initialize(self.db)
+        self.db.mysql.verify()
         self.assertEqual(story_gifts.load_catalog(self.db), self.catalog)
 
 

@@ -5,7 +5,6 @@ import ipaddress
 import json
 import logging
 import re
-import sqlite3
 from database.core import StorageError
 import sys
 import threading
@@ -158,8 +157,6 @@ class AccountHandler(BaseHTTPRequestHandler):
             details["reason"] = payload["error"]
         if error is not None:
             details["exception"] = error_diagnostic(error, error.__traceback__)
-            if isinstance(error, sqlite3.Error):
-                details["exception"]["sqlite"] = database.core.sqlite_diagnostic(error)
             if isinstance(error, tutorial_catalog.StoryUnavailable):
                 details["selection"] = error.selection
             if isinstance(error, (character_inventory.FormationUnavailable,
@@ -294,7 +291,7 @@ class AccountHandler(BaseHTTPRequestHandler):
             self.respond(503, {"error": "character or tutorial definition unavailable"})
         except (ValueError, UnicodeError, OverflowError):
             self.respond(400, {"error": "invalid request"})
-        except (sqlite3.Error, StorageError):
+        except StorageError:
             self.respond(500, {"error": "service unavailable"})
 
     def do_GET(self):

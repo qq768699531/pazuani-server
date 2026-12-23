@@ -1,15 +1,12 @@
 """Import reviewed poster panels, keeping unknown values at their provisional defaults."""
 import argparse
-from contextlib import closing
 from pathlib import Path
 import re
-import sqlite3
-import tempfile
+from tools.research_db import configured, research_transaction, parameter_columns
 
 from game.character_sources import research_data
 from game import character_definitions
-from database import core, definitions
-from database.paths import DatabasePaths
+from database import definitions
 from game import puzzle_rules
 from game import skill_research
 from game.restore_characters import add_skills
@@ -69,13 +66,13 @@ def _matched_poster(db, row, eligible, key, target, guides, number, models, mode
         if key not in eligible:
             # Only undo the exact name-only association from the previous X import.
             if "post" not in row or not db.execute("""SELECT 1 FROM characters c JOIN
-                    character_parameters p ON c.id=p.id JOIN seed.characters s ON s.id=c.id
+                    character_parameters p ON c.id=p.id JOIN seed_characters s ON s.id=c.id
                     WHERE c.id=? AND c.name=? AND c.star_id=0 AND c.model_id=s.model_id
                     AND c.collection_no=s.collection_no AND p.em_name=c.name""", (key, name)).fetchone():
                 return None
             current = list(db.execute("SELECT * FROM character_parameters WHERE id=?", (key,)).fetchone())
-            seed = list(db.execute("SELECT * FROM seed.character_parameters WHERE id=?", (key,)).fetchone())
-            columns = [r[1] for r in db.execute("PRAGMA definitions.table_info(character_parameters)")]
+            seed = list(db.execute("SELECT * FROM seed_character_parameters WHERE id=?", (key,)).fetchone())
+            columns = [column for column in parameter_columns(db)]
             seed[columns.index("em_name")] = name
             if current != seed:
                 return None
@@ -86,11 +83,11 @@ def _matched_poster(db, row, eligible, key, target, guides, number, models, mode
 
 
 def import_rows(db, models, guides):
-    db.execute("ATTACH DATABASE ? AS seed", (definitions.DEFAULT_PATH.as_uri() + "?mode=ro",))
-    db.execute("BEGIN IMMEDIATE")
+
+
     eligible = {r[0] for r in db.execute("""SELECT c.id FROM
         characters c JOIN character_parameters p ON c.id=p.id AND c.model_id=p.model_id
-        WHERE c.name='Character '||c.model_id AND c.star_id=0""")}
+        WHERE c.name=CONCAT('Character ',c.model_id) AND c.star_id=0""")}
     unique = {m: key for m, key in db.execute(
         "SELECT model_id,min(id) FROM characters GROUP BY model_id HAVING count(*)=1")}
     # Split posters show the evolved form's maxima. Only the panel importer
@@ -149,18 +146,9 @@ def import_rows(db, models, guides):
 
 
 def restore(paths, commit=False):
-    if paths.definitions.samefile(definitions.DEFAULT_PATH):
-        raise ValueError("cannot edit the bootstrap database")
-    with core.connect(paths) as db:
-        before = db.total_changes
+    with research_transaction(paths) as db:
         keys = import_rows(db, research_data.posters, research_data.guides)
-        if commit and (keys or db.total_changes > before):
-            with tempfile.NamedTemporaryFile(dir=paths.definitions.parent, prefix="definitions.posters.",
-                                             suffix=".bak", delete=False) as backup:
-                print("Backup", backup.name)
-            with (closing(sqlite3.connect(paths.definitions.as_uri() + "?mode=ro", uri=True)) as source,
-                  closing(sqlite3.connect(backup.name)) as dest):
-                source.backup(dest)
+        if commit:
             db.commit()
         else:
             db.rollback()
@@ -170,6 +158,7 @@ def restore(paths, commit=False):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--apply", action="store_true")
+    parser.add_argument("--runtime", type=Path, default=ROOT / "runtime")
     args = parser.parse_args()
-    paths = DatabasePaths(ROOT / "runtime/users.sqlite", ROOT / "runtime/definitions.sqlite")
-    print("Applied" if args.apply else "Preview", len(restore(paths, args.apply)))
+    with configured(args.runtime) as paths:
+        print("Applied" if args.apply else "Preview", len(restore(paths, args.apply)))

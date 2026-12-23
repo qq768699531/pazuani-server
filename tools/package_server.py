@@ -37,8 +37,9 @@ def paths(root, frontend):
     for name in ("awakening_rules.json", "character_reference.csv", "character_reference_portraits.json",
                  "character_sources.json", "shiny.csv", "story_actors.csv"):
         yield "src/game/" + name, "game/" + name
-    for name in ("admin_statements", "definition_statements", "mysql_definitions", "mysql_statements", "statements"):
+    for name in ("admin_statements", "definition_statements", "mysql_definitions", "statements"):
         yield f"src/database/{name}.sql", f"database/{name}.sql"
+    yield "src/database/seed.json", "database/seed.json"
     for name in frontend:
         yield "src/game/admin/dist/" + name, "game/admin/dist/" + name
     for name in runtime_files(root / "runtime"):

@@ -4,6 +4,8 @@ import copy
 
 from game import character_detail
 from database import definitions as definition_database
+
+
 def _identifier(value):
     return type(value) is int and 0 <= value < 2 ** 31
 
@@ -20,9 +22,7 @@ def _index(rows, kind):
     return result
 
 
-def type_indexes(rows=None):
-    if rows is None:
-        rows = definition_database.read_indexes()
+def type_indexes(rows):
     if not isinstance(rows, dict) or set(rows) != {"skill", "special"}:
         raise ValueError("invalid skill type indexes")
     result = {}
@@ -55,7 +55,7 @@ def typed_parameter(reference, kind, indexes):
     return param
 
 
-def parse(skills, effects, indexes=None):
+def parse(skills, effects, indexes):
     """Validate the entire library, including entries no character references yet."""
     skills, effects = _index(skills, "skill"), _index(effects, "skill effect")
     type_indexes(indexes)

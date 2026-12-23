@@ -2,6 +2,7 @@ import json
 from pathlib import Path
 import unittest
 
+from tests.fixtures import publish_story
 from game.character_sources import research_data
 
 from game import character_reference
@@ -73,7 +74,8 @@ class StoryActorTests(unittest.TestCase):
 
     def test_capture_takes_precedence_without_mutating_shared_roles(self):
         response = dict(chara_id_list="[475]", nameList=["capture"], modelIdList=[9], rarityList=[1])
-        path = self.db.definitions.with_name("story_v63000.json")
+        path = self.db.runtime / "story_v63000.json"
         path.write_text(json.dumps(dict(parts=[], characters=[response])), encoding="utf-8")
+        publish_story(self.db, path)
         self.assertEqual(story_progress.characters(self.db)[475]["model_id"], 10)
         self.assertEqual(story_actors.ACTORS[475]["model_id"], 514)

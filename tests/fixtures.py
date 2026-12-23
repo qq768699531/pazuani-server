@@ -5,20 +5,10 @@ from game import puzzle_rules
 from database import definitions as definition_database
 from database.admin_definitions import _STATEMENTS, _available_skill, _missing_skills, _skill_revision
 import database
-from pathlib import Path
 import database.core
 import database.definitions
 import database.inventory
 import database.player
-from database.paths import DatabasePaths
-
-
-def two_databases(directory):
-    path = Path(directory)
-    paths = DatabasePaths(path / "users.sqlite", path / "definitions.sqlite")
-    database.definitions.initialize(paths.definitions)
-    database.core.initialize_user_database(paths.users)
-    return paths
 
 
 def open_pool(path, kind, keys):
@@ -111,3 +101,73 @@ def copy_skill(path, identifier, kind, source_id, expected):
         catalog = character_definitions.parse(*records, indexes=indexes)
         definition_database.insert_skill_with_effect(db, copied, effect)
         return catalog
+
+
+def replace_catalog(path, records, indexes):
+    """Replace definitions only in a disposable MySQL test schema."""
+    from database import definition_fields as fields
+    if not path.mysql.database.startswith("isolated_"):
+        raise ValueError("expected a disposable schema")
+    _SQL = definition_database._SQL
+    characters, parameters, skills, effects, stars, collections = records
+    collection = {row["id"]: row for row in collections}
+    with database.core.connect(path) as db, db:
+        for table in ("characters", "character_parameters", "character_special_overrides",
+                      "skills", "specials", "skill_effects", "special_effects", "stars",
+                      "skill_types", "special_types"):
+            db.execute(f"DELETE FROM {table}")
+        db.executemany(_SQL["insert_character"], (
+            (r["id"], r["name"], r["model_id"], r["star_id"], r["awake_model_id"],
+             collection[r["id"]]["collection_no"])
+            for r in characters))
+        db.executemany(_SQL["insert_parameter"], (
+            (r["id"], *fields.values(fields.CHARACTER, r["param"]),
+             *fields.values(fields.AWAKE, r["awake_param"]),
+             *(r["skill_ids"][key] for key in ("em_spat", "em_cnat", "em_cnat2",
+                                                "em_cnat3", "em_cnat4"))) for r in parameters))
+        db.executemany(_SQL["insert_character_special_override"], (
+            (r["id"], *(r["special_override"].get(key) for key in
+                        ("em_geo", "em_spattribute", "em_spaticonid", "em_spateffectid")))
+            for r in parameters if "special_override" in r))
+        for kind in ("skill", "special"):
+            db.executemany(_SQL["insert_" + kind], (
+                (r["id"], r["name"], r["description"], r["effect_id"])
+                for r in skills if r["kind"] == kind))
+            db.executemany(_SQL["insert_" + kind + "_effect"], (
+                (r["id"], *fields.values(
+                    fields.SKILL if kind == "skill" else fields.SPECIAL, r["param"]))
+                for r in effects if r["kind"] == kind))
+            db.executemany(_SQL["insert_" + kind + "_type"], ((i,) for i in indexes[kind]))
+        db.executemany(_SQL["insert_star"], ((r["star_id"], r["star_level"]) for r in stars))
+
+
+def publish_rarities(db, catalog):
+    with database.core.connect(db) as session, session:
+        for key, record in catalog.items():
+            star = record["param"]["rarity_id"]
+            session.execute("UPDATE characters SET star_id=? WHERE id=?", (star, key))
+            session.execute("UPDATE character_parameters SET star_id=? WHERE id=?", (star, key))
+
+
+def publish_story(db, source):
+    from game import story_progress, story_actors
+    import json
+    parts, actors = story_progress.schedule(source)
+    with database.core.connect(db) as session, session:
+        session.execute("DELETE FROM story_schedule")
+        session.execute("DELETE FROM story_actors")
+        session.executemany("INSERT INTO story_schedule VALUES (?,?,?)",
+                            [(key, pos, json.dumps(value)) for pos, (key, value) in enumerate(parts.items())])
+        session.executemany("INSERT INTO story_actors VALUES (?,?)",
+                            [(key, json.dumps(value)) for key, value in (story_actors.ACTORS | actors).items()])
+
+
+def trace_sql(session, statements):
+    from unittest.mock import patch
+    query = session._query
+
+    def record(sql, *args, **kwargs):
+        statements.append(sql)
+        return query(sql, *args, **kwargs)
+
+    return patch.object(session, "_query", side_effect=record)

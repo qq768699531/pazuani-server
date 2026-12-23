@@ -5,11 +5,11 @@
 - 早期[海报表](../src/game/character_sources.json)（posters）中六项缺失的 Cost 参照同版公告 18、23、28 的组合，标记 estimatedCost。后续以对应形态截图为准。[ホロケウカムイ](https://www.4gamer.net/games/177/G017713/20200501043/SS/011.jpg)和[紅鏡緋色 SingVer](https://www.4gamer.net/games/177/G017713/20190920050/SS/014.jpg)分别确认为 20 和 24。
 - BGs（bernardily）的[双六表](https://forum.gamer.com.tw/C.php?bsn=23829&snA=222)、[加护表](https://forum.gamer.com.tw/C.php?bsn=23829&snA=223)和[合战表](https://forum.gamer.com.tw/C.php?bsn=23829&snA=224)分别提供 30、36、130 个编号。[技能资料](../src/game/character_sources.json)（guides）按号合并后有 189 条，保留所有出处。加护表有 34 个独立新增编号，No.5072 和 6673 另见合战表。表格没有 Cost 列，属性按底色推定。常时与三个觉醒栏保留原顺序、空位和明示门槛。No.4626、4627 的岛津贵久记录与探索表冲突，不能按进化顺序移到其他编号。
 - 仅将已找到立绘依据的条目写入武将定义。按已核对的图鉴号移入目标模板，原模板保留为替换后的占位项。No.4311 至 4313 依据 No.4310 的同角色连续立绘、星级与技能成长推定。其他未确认关联的表格资料保留待核。技能仅关联同名同级或补入文字定义，未知倍率不自行拟定。
-- 仓库根目录设置 `$env:PYTHONPATH="src;."` 后执行 `python tools/restore_posters.py` 预览。加 `--apply` 备份并事务写入。针对已导入探索表和 X 资料的定义库，按唯一模型和既有条目核对。不会启动服务器或写入玩家存档。
+- 仓库根目录设置 `$env:PYTHONPATH="src;."` 后执行 `python tools/restore_posters.py` 预览。加 `--apply` 提交 MySQL 事务。针对已导入探索表和 X 资料的定义库，按唯一模型和既有条目核对。不会启动服务器或写入玩家存档。
 
 ## 按海报版式复核
 
-旧的 character_sources.json#/posters 和 character_sources.json#/supplement 保留作迁移基线。按既有顺序完成导入后执行 `python tools/complete_characters.py` 预览，追加 `--apply` 在备份和事务中按 character_sources.json#/panels 纠正关联。来源页使用复核表，poster 和 skillPoster 均指向原链接索引。以下为待核实处理，版面推断有待游戏截图验证。
+旧的 character_sources.json#/posters 和 character_sources.json#/supplement 保留作迁移基线。按既有顺序完成导入后执行 `python tools/complete_characters.py` 预览，追加 `--apply` 在事务中按 character_sources.json#/panels 纠正关联。来源页使用复核表，poster 和 skillPoster 均指向原链接索引。以下为待核实处理，版面推断有待游戏截图验证。
 
 - split 依照左右立绘分栏。左侧保留进化前 Cost 和下方能力、觉醒能力。右侧只绑定右栏明示的技能和满级 HP、攻击、回复，statsFrom 记录旧数值来源模型。进化前误填数值仅在仍与旧导入值一致时恢复模板。100 是模板占位。海报没有标明进化后的技能时不推算等级。
 - stages 按各阶段独立星级、能力和数值读取。明确为同角色的形态按 sharedFrom 共用必杀。合体或不同角色不跨角色传播。

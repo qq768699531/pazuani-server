@@ -21,7 +21,7 @@ python tools/gamer_leads.py --limit 5
 python tools/audit_characters.py --incremental
 ```
 
-默认缓存为 `research/character-audit/gamer`。离线模式可读取已缓存的 JSON 或本地 HTML。联网模式默认跳过已核实且没有缓存的主题，`--limit` 约束新增主题请求数。可追加主题号限定范围，仅在需要复查变动页面时对指定主题使用 `--refresh`。遇到 HTTP 429 时停止访问，稍后从缓存续查。核实结论写回相应来源表，再刷新审计索引。
+默认缓存为 `../pazuani-decompile/research/character-audit/gamer`。离线模式可读取已缓存的 JSON 或本地 HTML。联网模式默认跳过已核实且没有缓存的主题，`--limit` 约束新增主题请求数。可追加主题号限定范围，仅在需要复查变动页面时对指定主题使用 `--refresh`。遇到 HTTP 429 时停止访问，稍后从缓存续查。核实结论写回相应来源表，再刷新审计索引。
 
 ## 来源与证据
 
@@ -108,7 +108,7 @@ python tools/restore_fc2.py --portraits-only --apply
 
 ## 应用到运行库
 
-从仓库根目录设置 `$env:PYTHONPATH="src;."`，执行 `python src/game/restore_characters.py` 预览。停服后追加 `--apply` 会备份定义库并在事务内核对、写入和校验。可用 `--runtime` 指定另一套双库目录。重启加载。还原优先于玩家持有状态和手工编辑。已确认的必杀会清除对应的自定义覆盖，未报道的成长数值保留现值。有常时技能资料时整组还原技能槽，未列出的觉醒槽按项目规则置空，避免残留模板技能。不改写模板或玩家库存。图鉴号仅按上文列出的明确映射调整。
+从仓库根目录设置 `$env:PYTHONPATH="src;."`，执行 `python src/game/restore_characters.py` 预览。停服后追加 `--apply` 在 MySQL 事务内核对、写入和校验。可用 `--runtime` 指定另一套 MySQL 配置目录。重启加载。还原优先于玩家持有状态和手工编辑。已确认的必杀会清除对应的自定义覆盖，未报道的成长数值保留现值。有常时技能资料时整组还原技能槽，未列出的觉醒槽按项目规则置空，避免残留模板技能。不改写模板或玩家库存。图鉴号仅按上文列出的明确映射调整。
 
 配置来源为 [character_sources.json#/famitsu](../src/game/character_sources.json)（famitsu）、[character_sources.json#/kemodrive](../src/game/character_sources.json)（kemodrive） 和 [character_sources.json#/quest](../src/game/character_sources.json)（quest）。技能说明为日文概述。[必杀攻略](https://app.famitsu.com/20130214_128894/) 与客户端图形表用于生成必杀说明。geo 从 1 开始。每种技能的 level 与觉醒 unlock 独立，技能名及等级相同但描述或参数冲突时整批回滚。rates 按目标属性逐项记录，null 表示未知。图鉴号 5918 的氷嵐聖の休息按三色分别保留，6541 的聖魔の休息按两色保留。已知目标逐色优先，缺失倍率才采用下述拟合。
 
@@ -157,4 +157,4 @@ python tools/restore_fc2.py --portraits-only --apply
 
 《小动物指南》0.30「召休」说明命色也参与掉落。v63000 的 FallInit 对命色使用整数百分数。0x5290B4 的召喚按增量乘 10 再应用叠加系数，0x5293E8 的休息按保留百分比计算，100 表示不变。具名且有 LV1 至 LV5 的召休缺少实测倍率时，每级 5 个百分点沿用估值。未提供等级时不推断倍率。六色等权及技能叠加由客户端处理，服务端不再修改棋盘权重。
 
-已导入旧倍率的库执行 `python src/game/restore_characters.py --correct-rates` 预览，加 `--apply` 备份后转换。只转换名称、说明和整组参数均与旧生成值一致的记录。手工编辑直接填写客户端单位。校准覆盖上述分支，未验证所有类型的战斗表现。
+已导入旧倍率的库执行 `python src/game/restore_characters.py --correct-rates` 预览，加 `--apply` 提交转换。只转换名称、说明和整组参数均与旧生成值一致的记录。手工编辑直接填写客户端单位。校准覆盖上述分支，未验证所有类型的战斗表现。

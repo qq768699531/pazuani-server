@@ -1,5 +1,5 @@
-from pathlib import Path
 import tempfile
+from tests.mysql_instance import seed_db, test_db
 from game import skill_simulation
 import unittest
 from unittest.mock import Mock
@@ -42,9 +42,9 @@ class PuzzleRulesTests(unittest.TestCase):
 
     def test_effects_reach_all_four_slots_and_existing_party_without_rewriting_stock(self):
         with tempfile.TemporaryDirectory() as folder:
-            db = fixtures.two_databases(folder)
+            db = test_db(folder)
             before = character_definitions.load(db)
-            stock = character_definitions.stock_character(before, 1)
+            stock = character_definitions.stock_character(before, 1, db=seed_db())
             missing = admin.skill_library(db)["missing_skills"]
             self.assertEqual(fixtures.add_skill_presets(db, missing), before)
             rows = admin.skill_library(db)["records"]
@@ -97,12 +97,12 @@ class PuzzleRulesTests(unittest.TestCase):
 
     def test_simulation_covers_every_type_at_each_grade_and_never_overwrites(self):
         with tempfile.TemporaryDirectory() as folder:
-            target = Path(folder) / "simulated.sqlite"
-            count = skill_simulation.generate(target)
-            with self.assertRaises(FileExistsError):
-                skill_simulation.generate(target)
-            catalog = character_definitions.load(target)
-            self.assertEqual(len(catalog), count)
+            from tests.mysql_instance import test_db
+            target = test_db(folder)
+            before = character_definitions.load(target)
+            catalog = skill_simulation.generate(target)
+            self.assertEqual(character_definitions.load(target), before)
+            self.assertEqual(len(before), len(catalog))
             for slot in character_definitions.SKILLS:
                 self.assertEqual({row["param"][slot]["em_cnattypeid"] for row in catalog.values()},
                                  set(range(1, 128)))

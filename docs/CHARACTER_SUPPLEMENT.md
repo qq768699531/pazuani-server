@@ -1,6 +1,6 @@
 # 合照与进化形态补录
 
-在基础资料、X 图鉴和海报导入完成后，从仓库根目录设置 PYTHONPATH 包含 src 和仓库根目录。执行 `python tools/complete_characters.py` 预览，追加 `--apply` 备份并提交定义库事务。无需启动服务。
+在基础资料、X 图鉴和海报导入完成后，从仓库根目录设置 PYTHONPATH 包含 src 和仓库根目录。执行 `python tools/complete_characters.py` 预览，追加 `--apply` 提交 MySQL 事务。无需启动服务。
 
 character_sources.json#/supplement 的 quests 和 guides 以图鉴号为键，值是立绘模型。前者参照 character_sources.json#/quest 和 character_sources.json#/post_matches，未列在后者的配对按图标、同组立绘与连续进化形态推断。后者使用 character_sources.json#/guides 的属性、技能和解锁门槛。换图不改图鉴号或玩家记录。models 按模型编号补录，只有模型的资料不能证明当前占位图鉴号就是原版编号。
 

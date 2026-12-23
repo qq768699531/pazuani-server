@@ -2,104 +2,18 @@
 
 import math
 import json
-import os
-import sqlite3
-import tempfile
-import threading
-from contextlib import closing
-from pathlib import Path
-
 from database import core
-from database.paths import DatabasePaths, MySQLDatabase
 from database import definition_fields as fields
 
-
-DEFAULT_PATH = Path(__file__).with_name("definition_bootstrap_v8.sqlite")
-APPLICATION_ID = 1348092994
-SCHEMA_VERSION = 8
 
 # 待核实映射。v8 的一星 ID 为 0，二星和三星仅在读取时补齐。
 STAR_LEVELS = {0: 1, 2: 2, 3: 3, 4: 4, 5: 5, 6: 6, 7: 7}
 
 
 _SQL = core._load_statements("definition_statements.sql")
-_INITIALIZE_LOCK = threading.Lock()
 _RULE_TABLES = frozenset(("commander_progression_rules", "character_progression_rules",
                           "character_synthesis_rules", "character_initial_values", "recovery_rules",
                           "economy_rules", "boss_combat_rules", "home_menu_rules"))
-_REQUIRED_TABLES = _RULE_TABLES | frozenset((
-    "characters", "character_parameters", "skills", "skill_effects", "specials", "special_effects",
-    "stars", "skill_types", "special_types", "character_special_overrides",
-    "character_grace_capabilities", "story_characters", "tutorial_selections", "tutorial_stories",
-    "story_gift_definitions", "gacha_config", "client_symbols"))
-
-
-def _uri(path, mode):
-    if isinstance(path, DatabasePaths):
-        path = path.definitions
-    return Path(path).resolve(strict=True).as_uri() + "?mode=" + mode
-
-
-def _connection(path, mode="ro"):
-    if isinstance(path, MySQLDatabase):
-        return path.mysql.connection()
-    return closing(sqlite3.connect(_uri(path, mode), uri=True))
-
-
-def _connect_readonly(path):
-    return sqlite3.connect(_uri(path, "ro"), uri=True)
-
-
-def _validated_version(db, path, target=None):
-    if db.execute(_SQL["application_id"]).fetchone()[0] != APPLICATION_ID:
-        raise ValueError(f"unrecognized definition database: {path}")
-    version = db.execute(_SQL["schema_version"]).fetchone()[0]
-    if db.execute(_SQL["integrity_check"]).fetchall() != [("ok",)]:
-        raise ValueError(f"invalid definition database: {path}")
-    required = _REQUIRED_TABLES if target is None or version == target else {"characters", "skills", "specials"}
-    if not required <= {row[0] for row in db.execute(_SQL["table_names"])}:
-        raise ValueError(f"incomplete definition database: {path}")
-    return version
-
-
-def _install_template(source, path):
-    fd, temporary = tempfile.mkstemp(prefix=".game-init-", suffix=".sqlite", dir=path.parent)
-    os.close(fd)
-    try:
-        with closing(sqlite3.connect(temporary)) as destination:
-            source.backup(destination)
-        os.link(temporary, path)
-    finally:
-        Path(temporary).unlink(missing_ok=True)
-
-
-def _backup_definitions(db, path, version):
-    fd, backup = tempfile.mkstemp(prefix=f"{path.name}.v{version}.", suffix=".bak", dir=path.parent)
-    os.close(fd)
-    with closing(sqlite3.connect(backup)) as destination:
-        db.backup(destination)
-
-
-def initialize(path, template=DEFAULT_PATH):
-    if isinstance(path, DatabasePaths):
-        path = path.definitions
-    path = Path(path)
-    with _INITIALIZE_LOCK, closing(_connect_readonly(template)) as source:
-        source.execute(_SQL["begin_read"])
-        target = _validated_version(source, template)
-        if template == DEFAULT_PATH and target != SCHEMA_VERSION:
-            raise ValueError(f"unrecognized definition database: {template}")
-        if not path.exists():
-            _install_template(source, path)
-            return
-        with _connection(path) as current:
-            version = _validated_version(current, path, target)
-            if version == target:
-                return
-            _backup_definitions(current, path, version)
-        # SQLite 在单个写事务中替换整库，失败时保留原定义。
-        with _connection(path, "rw") as destination:
-            source.backup(destination)
 
 
 def _read_libraries(db):
@@ -124,12 +38,12 @@ def insert_skill_with_effect(db, row, effect):
 
 
 def read_client_symbols(path):
-    with _connection(path) as db:
+    with core.connect(path) as db:
         return db.execute(_SQL["select_client_symbols"]).fetchall()
 
 
 def read_skill_library(path):
-    with _connection(path) as db:
+    with core.connect(path) as db:
         db.execute(_SQL["begin_read"])
         return _read_libraries(db)
 
@@ -172,18 +86,18 @@ def read_connection(db):
 
 
 def read(path):
-    with _connection(path) as db:
+    with core.connect(path) as db:
         db.execute(_SQL["begin_read"])
         return read_connection(db)
 
 
 def has_model(path, model_id):
-    with _connection(path) as db:
+    with core.connect(path) as db:
         return db.execute(_SQL["has_model"], (model_id,)).fetchone() is not None
 
 
 def read_story_characters(path):
-    with _connection(path) as db:
+    with core.connect(path) as db:
         return [dict(zip(("id", "name", "model_id", "star_id"), row))
                 for row in db.execute(_SQL["select_story_characters"])]
 
@@ -195,7 +109,7 @@ def save_story_character(path, row):
             or type(row["model_id"]) is not int
             or type(row["star_id"]) is not int or not 0 <= row["star_id"] < 2 ** 31):
         raise ValueError("invalid story character definition")
-    with _connection(path, "rw") as db:
+    with core.connect(path) as db:
         db.execute(_SQL["begin_write"])
         with db:
             if db.execute(_SQL["has_model"], (row["model_id"],)).fetchone() is None:
@@ -205,7 +119,7 @@ def save_story_character(path, row):
 
 
 def read_tutorials(path):
-    with _connection(path) as db:
+    with core.connect(path) as db:
         db.execute(_SQL["begin_read"])
         rows = [{"selection": selection, "character_id": character_id, "stories": []}
                 for selection, character_id in db.execute(_SQL["select_tutorial_selections"])]
@@ -221,7 +135,7 @@ def read_tutorials(path):
 
 
 def save_tutorials(path, rows):
-    with _connection(path, "rw") as db, db:
+    with core.connect(path) as db, db:
         db.execute(_SQL["begin_write"])
         db.execute(_SQL["clear_tutorial_stories"])
         db.execute(_SQL["clear_tutorial_selections"])
@@ -241,12 +155,12 @@ _STORY_GIFT_FIELDS = ("adv_part_id", "event_type", "id", "evolveitem_id", "evolv
 
 
 def read_story_gifts(path):
-    with _connection(path) as db:
+    with core.connect(path) as db:
         return [dict(zip(_STORY_GIFT_FIELDS, row)) for row in db.execute(_SQL["select_story_gift_definitions"])]
 
 
 def save_story_gifts(path, rows):
-    with _connection(path, "rw") as db:
+    with core.connect(path) as db:
         db.execute(_SQL["begin_write"])
         with db:
             db.execute(_SQL["clear_story_gift_definitions"])
@@ -334,11 +248,10 @@ def read_rules(path, domain):
     if domain not in _RULE_TABLES:
         raise ValueError("unknown rule domain")
     if not hasattr(path, "execute"):
-        with _connection(path) as db:
+        with core.connect(path) as db:
             return read_rules(db, domain)
     rows = path.execute(_SQL["select_" + domain])
-    if getattr(path, "mysql", False):
-        rows = ((key, kind, json.loads(value)) for key, kind, value in rows)
+    rows = ((key, kind, json.loads(value)) for key, kind, value in rows)
     return _decode_rule_rows(rows)
 
 
@@ -346,29 +259,27 @@ def write_rules(db, domain, value):
     """Replace one rule set inside the caller's definition transaction."""
     if domain not in _RULE_TABLES:
         raise ValueError("unknown rule domain")
-    rows = list(_rule_rows(value))
-    if getattr(db, "mysql", False):
-        rows = [(key, kind, json.dumps(item, ensure_ascii=False, allow_nan=False))
-                for key, kind, item in rows]
+    rows = [(key, kind, json.dumps(item, ensure_ascii=False, allow_nan=False))
+            for key, kind, item in _rule_rows(value)]
     db.execute(_SQL["clear_" + domain])
     db.executemany(_SQL["insert_" + domain], rows)
 
 
 def save_rules(path, domain, value):
-    with _connection(path, "rw") as db:
+    with core.connect(path) as db:
         db.execute(_SQL["begin_write"])
         with db:
             write_rules(db, domain, value)
 
 
-def read_indexes(path=DEFAULT_PATH):
-    with _connection(path) as db:
+def read_indexes(path):
+    with core.connect(path) as db:
         return {kind: [row[0] for row in db.execute(_SQL["select_local_" + kind + "_types"])]
                 for kind in ("skill", "special")}
 
 
 def assign_specials(path, assignments):
-    with _connection(path, "rw") as db, db:
+    with core.connect(path) as db, db:
         for character_id, special_id in assignments:
             if (type(character_id) is not int or type(special_id) is not int
                     or db.execute(_SQL["has_special"], (special_id,)).fetchone() is None):
@@ -383,7 +294,7 @@ def assign_local_special_types(path):
     from game import puzzle_rules
     from game import character_definitions
 
-    with _connection(path, "rw") as db, db:
+    with core.connect(path) as db, db:
         db.execute(_SQL["begin_write"])
         records, indexes = read_connection(db)
         catalog = character_definitions.parse(*records, indexes=indexes)
@@ -452,7 +363,7 @@ def assign_local_ordinary_skills(path):
     """Fill the legacy empty slots with the two verified parameter-independent types."""
     from game import character_definitions
 
-    with _connection(path, "rw") as db, db:
+    with core.connect(path) as db, db:
         db.execute(_SQL["begin_write"])
         records, indexes = read_connection(db)
         catalog = character_definitions.parse(*records, indexes=indexes)
@@ -466,47 +377,3 @@ def assign_local_ordinary_skills(path):
         character_definitions.parse(*records, indexes=indexes)
         db.executemany(_SQL["update_local_ordinary_slots"], changes)
         return len(changes)
-
-
-def create(path, records, indexes):
-    path = Path(path)
-    characters, parameters, skills, effects, stars, collections = records
-    collection = {row["id"]: row for row in collections}
-    fd = os.open(path, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
-    os.close(fd)
-    with closing(sqlite3.connect(path)) as db:
-        with db:
-            db.execute(_SQL["begin_read"])
-            db.execute(_SQL["set_application_id"])
-            db.execute(_SQL["set_schema_version"])
-            for name in ("client_symbols", "characters", "character_parameters", "skills", "skill_effects",
-                         "specials", "special_effects", "stars", "skill_types", "special_types",
-                         "character_special_overrides", "character_grace_capabilities", "story_characters",
-                         "tutorial_selections", "tutorial_stories", "story_gift_definitions", "gacha_config",
-                         *_RULE_TABLES):
-                db.execute(_SQL["create_" + name])
-            db.executemany(_SQL["insert_client_symbol"], read_client_symbols(DEFAULT_PATH))
-            db.execute(_SQL["initialize_gacha_config_default"])
-            db.executemany(_SQL["insert_character"], (
-                (r["id"], r["name"], r["model_id"], r["star_id"], r["awake_model_id"],
-                 collection[r["id"]]["collection_no"])
-                for r in characters))
-            db.executemany(_SQL["insert_parameter"], (
-                (r["id"], *fields.values(fields.CHARACTER, r["param"]),
-                 *fields.values(fields.AWAKE, r["awake_param"]),
-                 *(r["skill_ids"][key] for key in ("em_spat", "em_cnat", "em_cnat2",
-                                                    "em_cnat3", "em_cnat4"))) for r in parameters))
-            db.executemany(_SQL["insert_character_special_override"], (
-                (r["id"], *(r["special_override"].get(key) for key in
-                            ("em_geo", "em_spattribute", "em_spaticonid", "em_spateffectid")))
-                for r in parameters if "special_override" in r))
-            for kind in ("skill", "special"):
-                db.executemany(_SQL["insert_" + kind], (
-                    (r["id"], r["name"], r["description"], r["effect_id"])
-                    for r in skills if r["kind"] == kind))
-                db.executemany(_SQL["insert_" + kind + "_effect"], (
-                    (r["id"], *fields.values(
-                        fields.SKILL if kind == "skill" else fields.SPECIAL, r["param"]))
-                    for r in effects if r["kind"] == kind))
-                db.executemany(_SQL["insert_" + kind + "_type"], ((i,) for i in indexes[kind]))
-            db.executemany(_SQL["insert_star"], ((r["star_id"], r["star_level"]) for r in stars))

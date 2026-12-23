@@ -164,10 +164,8 @@ class StoryCatalog:
 
 
 def catalog(db):
-    rows, actors, changes = story_store.snapshot(db, schedule)
+    rows, actors, changes = story_store.snapshot(db)
     rows, actors = apply_edits(rows, actors, changes)
-    if not getattr(db, "mysql", None):
-        actors = story_actors.ACTORS | actors
     # EventPlayTask only filters -1. NAME=0 has its own inline NAME_STRING.
     inline = {0: dict(name="", model_id=0, star_id=0)}
     return StoryCatalog(rows, inline | actors, changes)

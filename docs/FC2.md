@@ -44,10 +44,10 @@ python tools/restore_fc2.py
 python tools/restore_fc2.py --apply
 python tools/restore_character_reference.py
 python tools/restore_character_reference.py --apply
-python tools/audit_characters.py --incremental --output research/character-audit
+python tools/audit_characters.py --incremental --output ../pazuani-decompile/research/character-audit
 ```
 
-两个导入工具均默认预览并回滚。停服后用 `--apply` 提交事务。FC2 工具另行备份定义库，可用 `--runtime` 指定目录。纪念版工具用 `--database` 指定定义库文件。输出数量包括参与调号的占位条目。导入工具拒绝修改模板库，重复预览应为 0。
+两个导入工具均默认预览并回滚。停服后用 `--apply` 提交事务。两个工具均可用 `--runtime` 指定 MySQL 配置目录。输出数量包括参与调号的占位条目。重复预览应为 0。
 
 先按同形态游戏截图核实编号和可读字段，再用 Wiki 补齐名称、星级、属性、成长值、Cost、必杀和技能槽。[成长估值](../src/game/character_sources.json)（growth_estimates）只填未报告的端点，采用样本倍率中位数。只有一端有数据，模板值会造成倒挂且没有样本时，另一端暂用同值。两者均为项目约定。仅在必杀与已知客户端定义相符时绑定。审计导出可查看差异、来源链接和仍需复核的条目。
 

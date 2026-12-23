@@ -15,7 +15,7 @@ class PackageTests(unittest.TestCase):
             root = Path(directory)
             bundle = "resource/UI/img_character/texture_char/No_1.assetbundle"
             excluded = {"private/mysql-password.txt", "original-cipher.key", "original-signature.key",
-                        "private/requests.jsonl", "resource-versions.json", "users.sqlite",
+                        "private/requests.jsonl", "resource-versions.json", "backup.sql",
                         "resource/UI/notes.txt", "resource/other/file.assetbundle", "private/listeners.json"}
             for name in excluded | {bundle}:
                 path = root / name
@@ -35,11 +35,11 @@ class PackageTests(unittest.TestCase):
                 with self.assertRaises(FileExistsError):
                     package_server.build(archive)
             with ZipFile(archive) as package:
-                self.assertFalse(any(name.endswith(".sqlite") or name.startswith("tests/")
+                self.assertFalse(any(name.startswith("tests/")
                                      for name in package.namelist()))
                 self.assertEqual({name.split("/")[0] for name in package.namelist()},
                                  {"game", "database", "server.py"})
-                for entry in ("game/requirements.txt", "game/__main__.py", "database/mysql_store.py",
+                for entry in ("database/seed.json", "game/requirements.txt", "game/__main__.py", "database/mysql_store.py",
                               "game/admin/dist/index.html"):
                     self.assertIn(entry, package.namelist())
                 self.assertFalse(any(name.startswith("game/admin/frontend/") for name in package.namelist()))

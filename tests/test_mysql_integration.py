@@ -1,6 +1,4 @@
-"""RDS integration checks run only on a disposable MySQL 8 loopback schema."""
-import os
-from pathlib import Path
+"""Concurrency and rollback checks on a disposable MySQL 8 instance."""
 import tempfile
 import unittest
 import uuid
@@ -8,22 +6,16 @@ from concurrent.futures import ThreadPoolExecutor
 
 import database.core
 import database.player
+from tests.mysql_instance import test_db
 from database import definitions
-from database.paths import MySQLDatabase
 from game import mobage_account
 
 
 class MySQLIntegrationTests(unittest.TestCase):
-    @unittest.skipUnless(os.environ.get("PAZUANI_TEST_MYSQL_PASSWORD"), "needs isolated MySQL")
     def test_concurrent_login_and_rollback(self):
-        from database.mysql_store import Pool
-        pool = Pool(host="127.0.0.1", port=int(os.environ["PAZUANI_TEST_MYSQL_PORT"]),
-                    user=os.environ["PAZUANI_TEST_MYSQL_USER"], database="pazuani_test",
-                    password=os.environ["PAZUANI_TEST_MYSQL_PASSWORD"])
-        self.addCleanup(pool.close)
-        pool.verify(initialize=True)
         with tempfile.TemporaryDirectory() as root:
-            paths = MySQLDatabase(pool, Path(root), Path(root))
+            paths = test_db(root)
+            pool = paths.mysql
             from game import story_progress
             self.assertTrue(definitions.read(paths)[0])
             self.assertTrue(story_progress.parts(paths, None))
@@ -43,7 +35,6 @@ class MySQLIntegrationTests(unittest.TestCase):
                     self.assertEqual(definitions.read_rules(db, domain), {"mixed": [1, 0.5, "text"]})
                     raise RuntimeError("abort")
             self.assertEqual(definitions.read_rules(paths, domain), rules)
-            self.assertFalse((Path(root) / "definitions.sqlite").exists())
             database.player.initialize_saves(paths)
             prefix = uuid.uuid4().hex
             def login(index):
@@ -52,7 +43,6 @@ class MySQLIntegrationTests(unittest.TestCase):
                 ids = list(workers.map(login, range(10)))
                 self.assertEqual(len(set(ids)), 10)
                 self.assertEqual(len(set(workers.map(login, [20] * 6))), 1)
-            self.assertFalse((Path(root) / "users.sqlite").exists())
             with self.assertRaises(RuntimeError):
                 with database.core._write_transaction(paths) as db:
                     db.execute(database.core._sql("create_save_01"), (ids[0], 1))

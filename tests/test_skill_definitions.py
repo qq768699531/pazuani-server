@@ -1,9 +1,9 @@
 import copy
 import tempfile
 import unittest
-from pathlib import Path
 
-from game import character_definitions
+from tests.fixtures import replace_catalog
+from tests.mysql_instance import seed_db, test_db
 from game import character_detail
 from database import definitions as definition_database
 from game import skill_definitions
@@ -12,7 +12,7 @@ from game import skill_definitions
 class SkillDefinitionTests(unittest.TestCase):
     def setUp(self):
         skills, effects, self.indexes = definition_database.read_skill_library(
-            character_definitions.DEFAULT_CATALOG)
+            seed_db())
         self.special_id = 2002
         self.skill_id = 2000
         ids = (self.special_id, self.skill_id)
@@ -22,8 +22,8 @@ class SkillDefinitionTests(unittest.TestCase):
     def test_skill_library_loads_without_any_character_data_and_expands_independent_copies(self):
         before = copy.deepcopy((self.skills, self.effects))
         with tempfile.TemporaryDirectory() as directory:
-            path = Path(directory, "game.sqlite")
-            definition_database.create(path, ([], [], self.skills, self.effects, [], []), self.indexes)
+            path = test_db(directory)
+            replace_catalog(path, ([], [], self.skills, self.effects, [], []), self.indexes)
             catalog = skill_definitions.load(path)
         special = catalog[self.special_id]["param"]
         skill = catalog[self.skill_id]["param"]
@@ -35,20 +35,20 @@ class SkillDefinitionTests(unittest.TestCase):
         self.assertEqual((self.skills, self.effects), before)
         self.skills.append({**self.skills[1], "id": 99, "name": "Independent skill"})
         with self.assertRaisesRegex(ValueError, "must own its effect"):
-            skill_definitions.parse(self.skills, self.effects)
+            skill_definitions.parse(self.skills, self.effects, self.indexes)
         self.skills[-1]["effect_id"] = 99
         self.effects.append({**self.effects[1], "id": 99})
-        catalog = skill_definitions.parse(self.skills, self.effects)
+        catalog = skill_definitions.parse(self.skills, self.effects, self.indexes)
         catalog[99]["param"]["em_cnat_red"] = 200.0
         self.assertEqual(catalog[self.skill_id]["param"]["em_cnat_red"], 1.0)
 
     def test_unknown_effect_and_kind_mismatch_are_explicit_even_for_unreferenced_skills(self):
         self.skills.append({**self.skills[1], "id": 99, "effect_id": 998})
         with self.assertRaisesRegex(ValueError, "skill_id=99 effect_id=998"):
-            skill_definitions.parse(self.skills, self.effects)
+            skill_definitions.parse(self.skills, self.effects, self.indexes)
         self.skills[-1]["effect_id"] = self.special_id
         with self.assertRaisesRegex(ValueError, f"kind mismatch: skill_id=99 effect_id={self.special_id}"):
-            skill_definitions.parse(self.skills, self.effects)
+            skill_definitions.parse(self.skills, self.effects, self.indexes)
 
     def test_effect_index_values_are_validated_without_startup_warnings(self):
         for field, raw in (
@@ -61,12 +61,12 @@ class SkillDefinitionTests(unittest.TestCase):
             effect = effects[1] if field == "em_cnattypeid" else effects[0]
             effect["param"][field] = raw
             with self.subTest(field=field, raw=raw), self.assertNoLogs(level="WARNING"):
-                result = skill_definitions.parse(self.skills, effects)
+                result = skill_definitions.parse(self.skills, effects, self.indexes)
                 self.assertEqual(result[effect["id"]]["param"][field], raw)
 
     def test_bundled_template_skill_library_holds_only_valid_indexes_without_orphans(self):
         skills, effects, indexes = definition_database.read_skill_library(
-            character_definitions.DEFAULT_CATALOG)
+            seed_db())
         skill_network = {index + 1 for index in indexes["skill"]}
         special_network = {index + 1 for index in indexes["special"]}
         for effect in effects:
@@ -83,8 +83,8 @@ class SkillDefinitionTests(unittest.TestCase):
         self.assertEqual({row["id"] for row in skills}, set(library))
 
     def test_all_recovered_indexes_encode_to_complete_client_parameters(self):
-        indexes = skill_definitions.type_indexes()
-        library = skill_definitions.parse(self.skills, self.effects)
+        indexes = skill_definitions.type_indexes(self.indexes)
+        library = skill_definitions.parse(self.skills, self.effects, self.indexes)
         for kind, skill_id, field in (("skill", self.skill_id, "em_cnattypeid"),
                                       ("special", self.special_id, "em_geo")):
             param = dict(library[skill_id]["param"])
@@ -98,8 +98,8 @@ class SkillDefinitionTests(unittest.TestCase):
             self.assertEqual(result[field], 0)
 
     def test_indexed_parameters_reject_unknown_types_and_invalid_protocol_fields(self):
-        indexes = skill_definitions.type_indexes()
-        library = skill_definitions.parse(self.skills, self.effects)
+        indexes = skill_definitions.type_indexes(self.indexes)
+        library = skill_definitions.parse(self.skills, self.effects, self.indexes)
         param = dict(library[self.skill_id]["param"])
         del param["em_cnattypeid"]
         for reference in (
@@ -133,7 +133,7 @@ class SkillDefinitionTests(unittest.TestCase):
             else:
                 skills[0]["name" if change == "nonstring_name" else "description"] = None
             with self.subTest(change=change), self.assertRaises(ValueError):
-                skill_definitions.parse(skills, effects)
+                skill_definitions.parse(skills, effects, self.indexes)
 
     def test_all_effects_validate_field_shape_types_and_finiteness_before_character_resolution(self):
         for change in ("missing_special", "fractional_int", "boolean_double", "nan", "extra"):
@@ -150,4 +150,4 @@ class SkillDefinitionTests(unittest.TestCase):
             else:
                 effects[-1]["param"]["comment"] = "not protocol data"
             with self.subTest(change=change), self.assertRaises(ValueError):
-                skill_definitions.parse(self.skills, effects)
+                skill_definitions.parse(self.skills, effects, self.indexes)

@@ -5,6 +5,7 @@ from pathlib import Path
 import re
 import tempfile
 import unittest
+from tests.mysql_instance import seed_db, test_db
 from email.message import Message
 from types import SimpleNamespace
 from unittest import mock
@@ -34,11 +35,12 @@ class SignedRequestCase(unittest.TestCase):
     def setUp(self):
         temp = tempfile.TemporaryDirectory()
         self.addCleanup(temp.cleanup)
-        self.db = fixtures.two_databases(temp.name)
+        self.db = test_db(temp.name)
         for init in (database.player.initialize_saves, character_inventory.initialize,
                      preferences.initialize, gacha.initialize):
             init(self.db)
         self.catalog = definitions.catalog()
+        fixtures.publish_rarities(self.db, self.catalog)
         for i, user in enumerate(("1", "2", "guest")):
             character_inventory.acquire_starter(self.db, user, i, (41, 73, 89)[i], self.catalog)
         self.config = (b"local-cipher", b"local-signature", 63000)
@@ -679,6 +681,7 @@ class SimulationTests(SignedRequestCase):
     def test_avatar_and_portrait_follow_actual_inventory(self):
         database.player.mark_tutorial_complete(self.db, "1")
         self.catalog.update(definitions.parse_rows([definitions.definition(2968, 2968, 2398)]))
+        fixtures.publish_rarities(self.db, self.catalog)
         fixtures.open_pool(self.db, "friend", [2968])
         with mock.patch.object(gacha.random, "choices", return_value=[2968]):
             self.post("request_friend_gacha", gacha_id=1, num=1, app_time=-1, use_item=0)
@@ -1430,6 +1433,7 @@ class SimulationTests(SignedRequestCase):
         self.assertEqual(self.post("request_campaign_gacha", gacha_id=1)["chara_array"][0]["char_id"], 73)
         self.catalog[73]["param"]["rarity_id"] = 3
         self.catalog[89]["param"]["rarity_id"] = 4
+        fixtures.publish_rarities(self.db, self.catalog)
         self.assertEqual(self.post("request_gacha_param2")["stepup"][0]["chara_model_id"] + 1, 52)
         for i in range(3):
             order = self.post("create_bill_stepup_gacha", gacha_id=1, real_gacha_id=1,
@@ -1445,6 +1449,7 @@ class SimulationTests(SignedRequestCase):
         for i in range(100, 106):
             self.catalog[i]["param"].update(rarity_id=i-98, em_name=f"武将{i}")
         self.catalog[105]["resource_only"] = True
+        fixtures.publish_rarities(self.db, self.catalog)
         fixtures.open_pool(self.db, "stepup", [41, 100, 101, 102, 103, 104])
         panel = self.post("request_gacha_param2")["stepup"][0]
         self.assertEqual(panel["items"], [f"★{i-98} 武将{i}" for i in range(104, 100, -1)] +
@@ -1739,6 +1744,7 @@ class SimulationTests(SignedRequestCase):
             self.post("request_costume_change_bill_" + route, transaction_id=bill["id"])
         self.post("request_stock_add", chara_id=41, chara_lv=13, expected=400)
         self.catalog.update(definitions.parse_rows([definitions.definition(381, 381, 8)]))
+        fixtures.publish_rarities(self.db, self.catalog)
         for _ in range(2):
             self.post("request_stock_add", chara_id=381, chara_lv=13)
         self.assertEqual(character_inventory.count(self.db, "1")["num"], 2)
@@ -1752,6 +1758,7 @@ class SimulationTests(SignedRequestCase):
             row = self.catalog[key]
             row.update(name=name, model_id=model, star_id=stars, star_level=stars)
             row["param"].update(em_name=name, model_id=model, rarity_id=stars)
+        fixtures.publish_rarities(self.db, self.catalog)
 
     @mock.patch.dict("game.play_actions._EXCHANGE_PICTURES", {1: "test_picture"})
     def test_exchange_and_evolution(self):
@@ -1786,7 +1793,7 @@ class SimulationTests(SignedRequestCase):
     def test_known_routes_and_inactive_modes(self):
         self._set_evolution_pair()
         self.assertEqual(self.post("request_evo_chara"), {"em_id_array": []})
-        unit = character_definitions.stock_character(self.catalog, 73)
+        unit = character_definitions.stock_character(self.catalog, 73, db=seed_db())
         character_inventory.grant(self.db, "1", unit)
         self.assertEqual(self.post("request_evo_chara"), {"em_id_array": [{"em_id": 73}]})
         fixtures.open_pool(self.db, "stepup", self.catalog)

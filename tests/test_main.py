@@ -2,12 +2,11 @@ import base64
 import json
 import io
 import logging
-import os
 import socket
-import sqlite3
-import sys
 import tempfile
 import unittest
+from database.core import StorageConflict, StorageError
+from tests.mysql_instance import seed_db, test_db
 from .isolated_server import run as run_isolated
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import ExitStack
@@ -32,7 +31,6 @@ import database.core
 import database.player
 import database.restaurant
 from game import launcher as server_main
-from database.paths import DatabasePaths
 from database import definitions as definition_database
 from game import service
 from game import wire_protocol
@@ -174,12 +172,11 @@ class MainServerTests(unittest.TestCase):
                   mock.patch.object(account_server, "AccountServer") as create,
                   mock.patch.object(server_main.service, "load_character_catalog", return_value=self.characters)):
                 run_isolated()
-            self.assertEqual(create.call_args.args[1].users,
-                             server_dir.parent / "runtime" / "users.sqlite")
+            self.assertEqual(create.call_args.args[1].runtime,
+                             server_dir.parent / "runtime")
 
     def test_explicit_definition_arguments_reach_server(self):
         with tempfile.TemporaryDirectory() as directory:
-            path = Path(directory) / "characters.sqlite"
             with (mock.patch.object(account_server, "AccountServer") as create,
                   mock.patch.object(server_main.service, "load_character_catalog",
                                     return_value=self.characters) as characters,
@@ -187,10 +184,10 @@ class MainServerTests(unittest.TestCase):
                                     return_value=mock.sentinel.tutorials) as tutorials,
                   mock.patch.object(server_main.story_gifts, "load_catalog",
                                     return_value=mock.sentinel.gifts) as gifts):
-                run_isolated(directory, character_catalog_path=path, recovery_rules=mock.sentinel.rules)
+                run_isolated(directory, recovery_rules=mock.sentinel.rules)
             characters.assert_called_once_with(create.call_args.args[1])
             paths = create.call_args.args[1]
-            self.assertEqual(paths.definitions, path)
+            self.assertEqual(paths.runtime, Path(directory))
             tutorials.assert_called_once_with(paths, self.characters)
             gifts.assert_called_once_with(paths)
             self.assertIs(create.call_args.kwargs["character_catalog"], self.characters)
@@ -278,7 +275,7 @@ class MainServerTests(unittest.TestCase):
                 self.assertEqual(request(get_path, query), {**defaults, "manpuku_rate": 0.75})
                 character_inventory.grant(
                     server.db, user["user_id"],
-                    character_definitions.stock_character(server.character_catalog, 1, serial_no=1))
+                    character_definitions.stock_character(server.character_catalog, 1, serial_no=1, db=seed_db()))
                 self.assertEqual(request(get_path, {**query, "serial_no": 1}),
                                  {**defaults, "is_restaurant": False})
                 self.assertEqual(request(get_path, {**query, "serial_no": 2}),
@@ -540,7 +537,7 @@ class MainServerTests(unittest.TestCase):
                     self.assertEqual(battle["friendChara"]["char_id"], character_id)
                     replay = service.tutorial_replay(
                         {**payload, "select_chara_no": (selection + 1) % 3},
-                        server.character_catalog, server.tutorial_definitions)
+                        server.character_catalog, server.tutorial_definitions, db=server.db)
                     self.assertEqual(replay["firstTeamList"], [starter_ids[(selection + 1) % 3]])
                     self.assertEqual(database.player.tutorial_character(server.db, payload["user_id"]), character_id)
                     conflict = self.signed_request(
@@ -671,7 +668,7 @@ class MainServerTests(unittest.TestCase):
                 rollback = {"user_id": "rollback", "session_id": "test", "device_id": "test",
                             "character_id": 0, "inviteCode": ""}
                 with mock.patch.object(database.character.CharacterInventoryTransaction, "create_wallet",
-                                       side_effect=sqlite3.IntegrityError("private-rollback")):
+                                       side_effect=StorageConflict("private-rollback")):
                     failed = self.signed_request(server, service.SAVE_CREATE_PATH, rollback)
                 failed.respond.assert_called_once_with(500, {"error": "service unavailable"})
                 self.assertFalse(database.player.save_exists(server.db, "rollback"))
@@ -756,7 +753,7 @@ class MainServerTests(unittest.TestCase):
 
     @mock.patch("game.signed_dispatch.OPEN_PATHS", service.IMPLEMENTED_POST_PATHS)
     def test_isolated_story_diagnostics_distinguish_missing_selection_mapping_and_invalid_fields(self):
-        server = SimpleNamespace(db=mock.sentinel.db, original_config=(b"cipher", b"signature", 63000),
+        server = SimpleNamespace(db=seed_db(), original_config=(b"cipher", b"signature", 63000),
                                  tutorial_definitions={})
         payload = {"user_id": "private-user", "session_id": "private-session",
                    "device_id": "private-device", "adv_part_id": 1, "area_id": -1}
@@ -790,36 +787,14 @@ class MainServerTests(unittest.TestCase):
         self.assertNotIn("private-", logs.output[0])
 
         with (mock.patch.object(service, "supported_character",
-                                side_effect=sqlite3.OperationalError("private-sql-parameters")),
+                                side_effect=StorageError("private-sql-parameters")),
               self.assertLogs(level="WARNING") as logs):
             handler = self.signed_request(server, service.ADV_PART_PATH, payload)
         handler.respond.assert_called_once_with(500, {"error": "service unavailable"})
         details = json.loads(logs.records[0].getMessage().split("details=", 1)[1])
-        self.assertEqual(details["exception"]["type"], "OperationalError")
+        self.assertEqual(details["exception"]["type"], "StorageError")
         self.assertNotIn("private-sql-parameters", logs.output[0])
 
-        with tempfile.TemporaryDirectory() as directory:
-            db = str(Path(directory) / "temporary.sqlite")
-            database.player.initialize_saves(db)
-            try:
-                with database.character.character_inventory_transaction(db, write=True) as transaction:
-                    transaction.begin_starter_save("private-user", 3, 1)
-            except sqlite3.IntegrityError as error:
-                database_error = error
-            else:
-                self.fail("expected SQLite CHECK constraint failure")
-            with (mock.patch.object(service, "supported_character", side_effect=database_error),
-                  self.assertLogs(level="WARNING") as logs):
-                handler = self.signed_request(server, service.ADV_PART_PATH, payload)
-            handler.respond.assert_called_once_with(500, {"error": "service unavailable"})
-            details = json.loads(logs.records[0].getMessage().split("details=", 1)[1])
-            sqlite = details["exception"]["sqlite"]
-            self.assertEqual(sqlite["name"], "SQLITE_CONSTRAINT_CHECK")
-            self.assertIn("selection", sqlite["check"])
-            self.assertNotIn("private-user", logs.output[0])
-            forged = sqlite3.IntegrityError("CHECK constraint failed: private-sql-parameters")
-            forged.sqlite_errorname = "SQLITE_CONSTRAINT_CHECK"
-            self.assertNotIn("check", database.core.sqlite_diagnostic(forged))
 
     def test_startup_logs_only_addresses_after_listener_ready_without_services(self):
         initializers = (
@@ -866,7 +841,7 @@ class MainServerTests(unittest.TestCase):
             gifts.assert_called_once()
             for initialize in schema_calls:
                 initialize.assert_called_once_with(
-                    DatabasePaths(runtime / "users.sqlite", runtime / "definitions.sqlite"))
+                    test_db(runtime))
             serve.assert_called_once()
 
     def test_failed_definition_load_does_not_log_addresses(self):
@@ -893,9 +868,8 @@ class MainServerTests(unittest.TestCase):
             with (mock.patch.object(account_server.AccountServer, "serve_forever"),
                   mock.patch.object(server_main.logging, "basicConfig")):
                 run_isolated(runtime)
-            db = DatabasePaths(runtime / "users.sqlite", runtime / "definitions.sqlite")
-            self.assertTrue(db.users.is_file())
-            self.assertTrue(db.definitions.is_file())
+            db = test_db(runtime)
+            db.mysql.verify()
             import database
             database.player.create_save(db, "signed-user", 42)
             self.assertTrue(database.player.save_exists(db, "signed-user"))
@@ -954,12 +928,12 @@ class MainServerTests(unittest.TestCase):
             diagnostic.touch()
             with (mock.patch.object(account_server, "signed_protocol_address", return_value=True),
                   mock.patch.object(account_server.ThreadingHTTPServer, "__init__", return_value=None)):
-                server = account_server.AccountServer(("127.0.0.1", 53184), root / "save.sqlite",
+                server = account_server.AccountServer(("127.0.0.1", 53184), test_db(root),
                                            signed_protocol_enabled=True, diagnostic_path=diagnostic)
                 self.assertIsNotNone(server.diagnostic_stream)
                 server.diagnostic_stream.close()
                 with self.assertRaisesRegex(ValueError, "diagnostic log requires"):
-                    account_server.AccountServer(("127.0.0.1", 53184), root / "save.sqlite",
+                    account_server.AccountServer(("127.0.0.1", 53184), test_db(root),
                                       signed_protocol_enabled=True, diagnostic_path="relative.log")
 
     def test_access_matches_configured_authority_only(self):
@@ -979,8 +953,6 @@ class StartupDatabaseProtectionTests(unittest.TestCase):
     def setUp(self):
         stack = ExitStack()
         self.addCleanup(stack.close)
-        stack.enter_context(mock.patch.object(socket, "socket",
-                                             side_effect=AssertionError("no sockets in startup tests")))
         stack.enter_context(mock.patch.object(account_server.ThreadingHTTPServer, "__init__",
                                              return_value=None))
         stack.enter_context(mock.patch.object(account_server.AccountServer, "serve_forever"))
@@ -996,112 +968,14 @@ class StartupDatabaseProtectionTests(unittest.TestCase):
             self.assertEqual(server.trusted_proxies, ("127.0.0.1",))
             self.assertEqual(server.game_endpoint, endpoint(8001))
 
-    def test_legacy_only_directory_starts_fresh_without_reading_or_changing_legacy(self):
+    def test_restart_preserves_save_and_admin_edits(self):
         with tempfile.TemporaryDirectory() as directory:
-            runtime = Path(directory) / "nested" / "runtime"
-            runtime.mkdir(parents=True)
-            legacy = runtime / "game.sqlite"
-            original = b"legacy contents must never be opened as SQLite"
-            legacy.write_bytes(original)
-            with self.assertLogs(level="INFO") as logs:
-                run_isolated(runtime)
-            messages = "\n".join(logs.output)
-            self.assertNotIn("旧 game.sqlite", messages)
-            self.assertNotIn("新用户库为空", messages)
-            self.assertEqual([record.getMessage() for record in logs.records], [
-                "管理后台: http://127.0.0.1:53184/admin/",
-                "服务器接入地址: http://127.0.0.1:53184",
-            ])
-            self.assertEqual(legacy.read_bytes(), original)
-            paths = DatabasePaths(runtime / "users.sqlite", runtime / "definitions.sqlite")
-            self.assertFalse(database.player.save_exists(paths, "legacy-user"))
-            database.player.create_save(paths, "new-user", 1)
-            self.assertTrue(database.player.save_exists(paths, "new-user"))
-            self.assertEqual(legacy.read_bytes(), original)
-
-    def test_restart_preserves_both_databases_and_admin_edits_at_any_configured_path(self):
-        for external in (False, True):
-            with self.subTest(external=external), tempfile.TemporaryDirectory() as directory:
-                root = Path(directory)
-                runtime = root / "runtime"
-                runtime.mkdir()
-                definition_path = root / "custom.sqlite" if external else None
-                run_isolated(runtime, character_catalog_path=definition_path)
-                paths = DatabasePaths(
-                    runtime / "users.sqlite", definition_path or runtime / "definitions.sqlite")
-                database.player.create_save(paths, "keep-player", 1)
-                story = definition_database.read_story_characters(paths)[0]
-                story["name"] = "Edited in admin"
-                definition_database.save_story_character(paths, story)
-                original = {path: path.read_bytes() for path in (paths.users, paths.definitions)}
-                legacy = runtime / "game.sqlite"
-                legacy.write_bytes(b"untouched old file")
-                with self.assertNoLogs(level="WARNING"):
-                    run_isolated(runtime, character_catalog_path=definition_path)
-                self.assertEqual({path: path.read_bytes() for path in original}, original)
-                self.assertTrue(database.player.save_exists(paths, "keep-player"))
-                self.assertEqual(definition_database.read_story_characters(paths)[0], story)
-                self.assertEqual(legacy.read_bytes(), b"untouched old file")
-
-    def test_partial_pairs_never_create_missing_file_or_change_existing_files(self):
-        for external, existing_user in ((False, False), (False, True), (True, False), (True, True)):
-            with (self.subTest(external=external, existing_user=existing_user),
-                  tempfile.TemporaryDirectory() as directory):
-                root = Path(directory)
-                runtime = root / "runtime"
-                runtime.mkdir()
-                definitions = root / "custom.sqlite" if external else runtime / "definitions.sqlite"
-                users = runtime / "users.sqlite"
-                existing, missing = (users, definitions) if existing_user else (definitions, users)
-                existing.write_bytes(b"existing file must not be changed")
-                legacy = runtime / "game.sqlite"
-                legacy.write_bytes(b"old")
-                with self.assertRaisesRegex(ValueError, "database is missing"):
-                    run_isolated(runtime, character_catalog_path=definitions if external else None)
-                self.assertFalse(missing.exists())
-                self.assertEqual(existing.read_bytes(), b"existing file must not be changed")
-                self.assertEqual(legacy.read_bytes(), b"old")
-
-    def test_invalid_existing_databases_are_not_replaced_at_external_paths(self):
-        for invalid_user in (False, True):
-            with self.subTest(invalid_user=invalid_user), tempfile.TemporaryDirectory() as directory:
-                root = Path(directory)
-                runtime = root / "runtime"
-                runtime.mkdir()
-                definitions = root / "custom.sqlite"
-                run_isolated(runtime, character_catalog_path=definitions)
-                users = runtime / "users.sqlite"
-                (users if invalid_user else definitions).write_bytes(b"unrecognized existing file")
-                original = {path: path.read_bytes() for path in (users, definitions)}
-                with self.assertRaises(sqlite3.DatabaseError):
-                    run_isolated(runtime, character_catalog_path=definitions)
-                self.assertEqual({path: path.read_bytes() for path in original}, original)
-
-    def test_aliases_cannot_turn_legacy_template_or_other_database_into_live_file(self):
-        for target in ("legacy", "template", "users"):
-            # A hard link must be on the same volume as the bootstrap database.
-            with self.subTest(target=target), tempfile.TemporaryDirectory(dir=Path.cwd()) as directory:
-                runtime = Path(directory)
-                legacy = runtime / "game.sqlite"
-                users = runtime / "users.sqlite"
-                definitions = runtime / "definitions.sqlite"
-                legacy.write_bytes(b"old")
-                if target == "template":
-                    source = definition_database.DEFAULT_PATH
-                else:
-                    source = legacy if target == "legacy" else users
-                if target == "users":
-                    users.write_bytes(b"existing users")
-                original = source.read_bytes()
-                os.link(source, definitions)
-                with self.assertRaisesRegex(ValueError, "cannot be used|must be separate"):
-                    run_isolated(runtime)
-                self.assertEqual(source.read_bytes(), original)
-                self.assertEqual(definitions.read_bytes(), original)
-                self.assertEqual(legacy.read_bytes(), b"old")
-                if target != "users":
-                    self.assertFalse(users.exists())
-
-
-if __name__ == "__main__":
-    unittest.main()
+            run_isolated(directory)
+            db = test_db(directory)
+            database.player.create_save(db, "restart", 1)
+            story = server_main.service.load_story_character(db)[32000]
+            story["name"] = "Edited story character"
+            definition_database.save_story_character(db, story)
+            run_isolated(directory)
+            self.assertTrue(database.player.save_exists(db, "restart"))
+            self.assertEqual(server_main.service.load_story_character(db)[32000], story)

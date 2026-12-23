@@ -2,6 +2,7 @@
 import unittest
 
 
+from database.core import connect
 class MySQLTests(unittest.TestCase):
     def test_runtime_table_provisioning_is_limited_to_known_additions(self):
         from unittest import mock
@@ -117,7 +118,7 @@ class MySQLTests(unittest.TestCase):
         tx.initial_definitions().execute(definitions._SQL["select_home_menu_rules"])
         first, insert, reread, config = [call.args[0] for call in cursor.execute.call_args_list]
         self.assertTrue(insert.startswith("INSERT IGNORE INTO player_saves"))
-        self.assertEqual(first + " FOR UPDATE", reread)
+        self.assertEqual(first + " FOR SHARE", reread)
         self.assertTrue(config.endswith(" FOR SHARE"))
 
     def test_reward_config_shared_but_admin_and_player_updates_exclusive(self):

@@ -1,9 +1,9 @@
 """组合启动账号、新闻、资源和游戏接口。"""
 
+import argparse
 from contextlib import closing, contextmanager
 import ipaddress
 import logging
-import argparse
 import sys
 import threading
 from pathlib import Path
@@ -137,17 +137,17 @@ def _serve(runtime, settings, recovery_rules, db, resource_root, catalog, origin
 
 def cli(*, assets=None, default_runtime=None):
     parser = argparse.ArgumentParser(prog="pazuani-server", description="Pazuani server")
-    parser.add_argument("command", nargs="?", default="serve", choices=("configure", "check", "serve"))
+    parser.add_argument("command", nargs="?", default="serve", choices=("configure", "initialize", "check", "serve"))
     parser.add_argument("--runtime", required=default_runtime is None, default=default_runtime, type=Path)
     args = parser.parse_args()
     runtime = args.runtime.resolve()
     if args.command == "configure":
         configure(runtime)
-    elif args.command == "check":
+    elif args.command in ("initialize", "check"):
         Settings.load(runtime)
         ensure_frontend()
         with closing(Pool.from_runtime(runtime)) as pool:
-            pool.verify()
+            pool.verify(initialize=args.command == "initialize")
         print("HTTP configuration, admin and MySQL verified")
     else:
         try:

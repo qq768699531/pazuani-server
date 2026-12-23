@@ -4,7 +4,6 @@ import ipaddress
 import json
 import logging
 import re
-import sqlite3
 from database.core import StorageError
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
@@ -357,7 +356,7 @@ class AdminHandler:
                 self._admin_send(data, "image/png")
                 return
             raise LookupError("administration route not found")
-        except (ValueError, LookupError, OSError, sqlite3.Error, StorageError) as error:
+        except (ValueError, LookupError, OSError, StorageError) as error:
             self._admin_failure(error)
 
     def do_POST(self):
@@ -508,5 +507,5 @@ class AdminHandler:
             else:
                 raise ValueError("invalid request fields")
             self.respond(200, result)
-        except (ValueError, OverflowError, LookupError, UnicodeError, OSError, sqlite3.Error, StorageError) as error:
+        except (ValueError, OverflowError, LookupError, UnicodeError, OSError, StorageError) as error:
             self._admin_failure(error)

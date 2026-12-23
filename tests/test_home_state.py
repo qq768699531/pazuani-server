@@ -1,9 +1,9 @@
-import os
 import tempfile
 import unittest
 from concurrent.futures import ThreadPoolExecutor
 from unittest import mock
 
+from tests.mysql_instance import seed_db, test_db
 from game import commander_state
 import database
 import database.commander
@@ -18,11 +18,11 @@ class HomeStateTests(unittest.TestCase):
     def setUp(self):
         self.directory = tempfile.TemporaryDirectory()
         self.addCleanup(self.directory.cleanup)
-        self.db = os.path.join(self.directory.name, "home.sqlite")
+        self.db = test_db(self.directory.name)
         fixtures.create_saves(self.db, [("a", 41), ("b", 73)])
         recovery.initialize(self.db)
-        self.commander = numeric_rules.load_commander_progression()
-        self.resources = numeric_rules.load_recovery_rules()
+        self.commander = numeric_rules.load_commander_progression(seed_db())
+        self.resources = numeric_rules.load_recovery_rules(seed_db())
         with database.commander.commander_transaction(self.db) as transaction:
             transaction.initialize_commander_experience("a", 100)
             transaction.create_wallet("a", 456, 12)
@@ -137,7 +137,7 @@ class HomeStateTests(unittest.TestCase):
         snapshot = {
             "experience": 0, "money": 25, "anitama": 2, "stamina": 20, "bp": 1,
             "stamina_anchor": 100, "bp_anchor": 100, "display_name": "Saved player",
-            "settings": dict(numeric_rules.load_home_menu()["initial_settings"]),
+            "settings": dict(numeric_rules.load_home_menu(seed_db())["initial_settings"]),
         }
         with mock.patch.object(database.commander.CommanderTransaction, "record_home_migration",
                                side_effect=RuntimeError("migration interrupted")):

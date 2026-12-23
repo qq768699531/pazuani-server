@@ -1,6 +1,5 @@
 """the Android UnityProxy callback boundary only."""
 import json
-import sqlite3
 from database.core import StorageError
 
 import database.friends
@@ -129,7 +128,7 @@ def post(handler):
         result = dispatch(handler.server.db, data)
     except (ValueError, RecursionError):
         return handler.respond(400, {"error": "invalid request"})
-    except (sqlite3.Error, StorageError):
+    except StorageError:
         return handler.respond(503, {"error": "service unavailable"})
     if result is None:
         return handler.respond(404, {"error": "unknown SDK method"})

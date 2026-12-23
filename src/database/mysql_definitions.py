@@ -1,62 +1,26 @@
-"""Import reviewed SQLite definitions once. Never replace published MySQL data."""
+"""Publish the reviewed seed into empty MySQL definition tables."""
+
 from collections import Counter
-from contextlib import closing
 import json
 from pathlib import Path
-import sqlite3
 
-from . import definitions
-from .paths import DatabasePaths
-
+SEED = Path(__file__).with_name("seed.json")
 DDL = [part.strip() for part in Path(__file__).with_suffix(".sql").read_text(encoding="utf8").split(";")
        if part.strip()]
 TABLES = {sql.split()[2] for sql in DDL}
-EXTRA = {"monster_definitions", "resource_only_characters", "skill_type_labels"}
-STORY = {"story_schedule", "story_actors", "story_edits"}
 
 
-def encode(value):
-    return json.dumps(value, ensure_ascii=False, allow_nan=False, separators=(",", ":"))
+def seed_data():
+    data = json.loads(SEED.read_bytes())
+    if data.keys() != TABLES:
+        raise ValueError("unexpected seed tables")
+    return data
 
 
-def source_rows(db, source):
-    from game import story_progress
-    from . import story_store
-    from game import story_actors
-
-    available = {r[0] for r in db.execute("SELECT name FROM sqlite_master WHERE type='table'")}
-    if not definitions._REQUIRED_TABLES <= available or available - TABLES or available & STORY:
-        raise ValueError("unexpected definition tables")
-    result = {}
-    columns = {}
-    for table in sorted(TABLES - STORY):
-        if table not in available:
-            if table not in EXTRA:
-                raise ValueError("missing definition table")
-            result[table] = []
-            continue
-        cursor = db.execute(f"SELECT * FROM `{table}`")
-        columns[table] = [field[0] for field in cursor.description]
-        rows = cursor.fetchall()
-        if table in definitions._RULE_TABLES:
-            definitions._decode_rule_rows(rows)
-            rows = [(path, kind, encode(value)) for path, kind, value in rows]
-        result[table] = rows
-    schedule, roles = story_progress.schedule(source.with_name("story_v63000.json"))
-    changes = story_store.edits(DatabasePaths(source.with_name("users.sqlite"), source))
-    result["story_schedule"] = [(key, i, encode(row)) for i, (key, row) in enumerate(schedule.items())]
-    result["story_actors"] = [(key, encode(row)) for key, row in (story_actors.ACTORS | roles).items()]
-    result["story_edits"] = [(1, changes["revision"], encode(changes))]
-    return result, columns
-
-
-def import_catalog(pool, source, *, check_only=False):
-    source = Path(source).resolve(strict=True)
-    with closing(sqlite3.connect(source.as_uri() + "?mode=ro", uri=True)) as db:
-        db.execute("BEGIN")
-        if definitions._validated_version(db, source, definitions.SCHEMA_VERSION) != definitions.SCHEMA_VERSION:
-            raise ValueError("unexpected definition version")
-        data, columns = source_rows(db, source)
+def import_catalog(pool, *, check_only=False):
+    seed = seed_data()
+    data = {key: [tuple(row) for row in entry["rows"]] for key, entry in seed.items()}
+    columns = {key: entry["columns"] for key, entry in seed.items() if entry["columns"]}
     with pool.lease() as conn, conn.cursor() as cur:
         cur.execute("SELECT table_name FROM information_schema.tables WHERE table_schema=DATABASE()")
         existing = {row[0] for row in cur}

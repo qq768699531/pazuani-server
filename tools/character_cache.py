@@ -51,15 +51,11 @@ class AuditCache:
             pass
         self.rows = {}
 
-    def unchanged(self, database, *, reuse=True):
-        # A WAL can change the logical contents without touching the main file.
-        # In that case read the live SQLite snapshot and reuse individual rows.
-        if any(Path(str(database) + suffix).exists() for suffix in ("-wal", "-journal")):
-            return False
-        inputs = [database, ROOT / "src/game/character_collection.py", SOURCE_PATH,
+    def unchanged(self, items, *, reuse=True):
+        inputs = [ROOT / "src/game/character_collection.py", SOURCE_PATH,
                   character_reference.PORTRAIT_SOURCE, character_reference.SOURCE, character_reference.SHINY_SOURCE, character_reference.SOURCE.with_suffix(".py")]
         self.snapshot = fingerprint([[(p.name, sha256(p.read_bytes()).hexdigest()) for p in inputs],
-                                     sorted(self.stamps.items()), self.configured])
+                                     sorted(self.stamps.items()), self.configured, items])
         if not reuse or self.snapshot != self.last:
             return False
         self.rows, self.index = self.previous, self.previous_index

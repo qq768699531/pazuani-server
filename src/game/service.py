@@ -177,7 +177,7 @@ def load_character_catalog(path):
     return character_definitions.load(path)
 
 
-def load_story_character(catalog_path=character_definitions.DEFAULT_CATALOG):
+def load_story_character(catalog_path):
     rows = definition_database.read_story_characters(catalog_path)
     if len(rows) != 1:
         raise ValueError("invalid story character definition")
@@ -298,7 +298,7 @@ def tutorial_character(db, payload):
     return database.player.tutorial_character(db, user_id)
 
 
-def tutorial_replay(payload, catalog, tutorials, *, db=None):
+def tutorial_replay(payload, catalog, tutorials, *, db):
     parse_user_id(payload)
     character_id = tutorial_catalog.character(tutorials, payload.get("select_chara_no"))
     character = character_definitions.stock_character(catalog, character_id, db=db)

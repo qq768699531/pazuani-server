@@ -1,7 +1,6 @@
 """v63000 QuestParam definitions and movement over the client's QuestMap."""
 import json
 import logging
-from pathlib import Path
 
 from game import server_clock
 from game.quest_map_assets import load_map
@@ -99,14 +98,13 @@ def _validate(param, grid):
 
 
 def _read(db):
-    directory = db.runtime if getattr(db, "mysql", None) else Path(getattr(db, "definitions", db)).parent
-    path = directory / "quest_v63000.json"
+    path = db.runtime / "quest_v63000.json"
     try:
         if path.is_symlink():
             raise ValueError("linked quest definition")
         source = json.loads(path.read_text(encoding="utf-8-sig"))
         param = _project(source)
-        grid = load_map(param["map_id"], db.assets if getattr(db, "mysql", None) else path.parent)
+        grid = load_map(param["map_id"], db.assets)
         masses = _validate(param, grid)
         if param["end_time"] <= server_clock.unix_seconds():
             param["is_outside_period"] = True

@@ -2,7 +2,6 @@ from contextlib import contextmanager
 from typing import NamedTuple
 from .core import _require_save, _sql, _write_transaction, connect, shared_reader
 from .inventory import _add_character, _grace_capability, _starter_character, _read_character, normalize_character_uid
-from .paths import DatabasePaths, MySQLDatabase
 from . import structured_values
 from .activities import Activities
 
@@ -108,10 +107,6 @@ def initialize_gacha(path):
             connection.execute(_sql("close_empty_draw_pools"))
             return
         connection.executemany(_sql("new_roster"), [(roster_kind(k),) for k in POOL_KINDS])
-        if not isinstance(path, (DatabasePaths, MySQLDatabase)):
-            connection.execute(_sql("initialize_gacha_config"))
-            connection.execute(_sql("initialize_gacha_config_default"))
-
         connection.execute(_sql("seed_friend_config"))
         connection.executemany(_sql("seed_extra_tab"), EXTRA_TABS.items())
         connection.executemany(_sql("seed_draw_config"), [
@@ -184,6 +179,8 @@ class GachaTransaction:
         return self._connection
 
     def previous_draw(self, user_id, request_id):
+        # Serialize retries on the existing player row before looking for a new receipt.
+        _require_save(self._connection, user_id)
         row = self._connection.execute(
             _sql("gachatransaction_previous_draw_01"),
             (user_id, request_id),

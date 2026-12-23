@@ -1,21 +1,22 @@
 """Read-only audit of collection numbers, source coverage and definition values."""
 import argparse
 from collections import Counter, defaultdict
-from contextlib import closing
 import csv
 import json
 from pathlib import Path
 import re
-import sqlite3
+from database import core
+from database.mysql_definitions import seed_data
+from tools.research_db import configured
 import unicodedata
 
 from game import character_reference
 from game.character_sources import research_data
 from game.character_collection import is_costume
 from tools.character_cache import AuditCache
+from tools.research_paths import RESEARCH
 
 ROOT = Path(__file__).resolve().parents[1]
-SEED = ROOT / "src/database/definition_bootstrap_v8.sqlite"
 STATS = {"cost": "cost", "maxLevel": "em_maxlv", "hp": "em_hpmini", "attack": "em_atmini",
          "recovery": "em_remini", "maxHp": "em_hpmax", "maxAttack": "em_atmax", "maxRecovery": "em_remax"}
 GROUPS = {"初值": ("hp", "attack", "recovery"), "满级": ("maxHp", "maxAttack", "maxRecovery")}
@@ -79,9 +80,8 @@ def _check_catalog_fields(r, item, skills):
 
 
 def catalog(path):
-    with closing(sqlite3.connect(path.resolve().as_uri() + "?mode=ro", uri=True)) as db:
-        db.row_factory = sqlite3.Row
-        db.execute("BEGIN")
+    with core.connect(path) as db:
+        db.execute("START TRANSACTION READ ONLY")
         skills = dict(db.execute("SELECT id,name FROM skills"))
         stars = dict(db.execute("SELECT star_id,star_level FROM stars"))
         # Match the server's v8 read-time provisional mapping.
@@ -93,7 +93,11 @@ def catalog(path):
                    LEFT JOIN specials s ON s.id=p.special_id LEFT JOIN special_effects e ON e.id=s.effect_id
                    LEFT JOIN character_special_overrides o ON o.id=c.id
                    ORDER BY c.collection_no,c.id"""
-        for r in db.execute(query):
+        result = db.execute(query)
+        fields = [field[0] for field in result.description]
+        for row in result:
+            # The character identity takes precedence over duplicate columns from the optional parameter row.
+            r = dict(zip(reversed(fields), reversed(row)))
             number, model = r["collection_no"], r["model_id"]
             state = "换装" if is_costume(r["id"], {"model_id": model}) else "公开"
             item = dict(id=r["id"], number=number, model=model, state=state, name=r["name"],
@@ -259,8 +263,8 @@ def write_csv(path, rows):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--database", type=Path, default=ROOT / "runtime/definitions.sqlite")
-    parser.add_argument("--cache", type=Path, default=ROOT / "research/character-audit/index.json",
+    parser.add_argument("--runtime", type=Path, default=ROOT / "runtime")
+    parser.add_argument("--cache", type=Path, default=RESEARCH / "character-audit/index.json",
                         help="增量索引文件路径")
     parser.add_argument("--output", type=Path, help="将全表及逐条差异导出为 UTF-8 CSV")
     parser.add_argument("--incremental", action="store_true", help="复用本机立绘配对与资料索引，核对变化项")
@@ -271,14 +275,15 @@ def main():
     args = parser.parse_args()
     query = next(((key, normalized(str(value))) for key in ("number", "model", "name")
                   if (value := getattr(args, key)) is not None), None)
-    folder = args.database.parent / "resource/UI/img_character/texture_char"
+    folder = args.runtime / "resource/UI/img_character/texture_char"
+    with configured(args.runtime) as database:
+        items = list(catalog(database))
     cache = None
     if args.incremental or query:
         cache = AuditCache(args.cache, folder)
-        if cache.unchanged(args.database, reuse=not args.output):
+        if cache.unchanged(items, reuse=not args.output):
             print(json.dumps(cache.report(query), ensure_ascii=False, indent=2))
             return
-    items = list(catalog(args.database))
     sources = [*research_data.evidence(), *character_reference.evidence(), *character_reference.shiny_evidence()]
     assets = None
     if folder.is_dir():
@@ -290,7 +295,7 @@ def main():
         return
     numbers = [r for r in checks if r["kind"] in NUMBERED]
     public = [r for r in overview if r["state"] == "公开"]
-    seed = {r["id"] for r in catalog(SEED)}
+    seed = {row[0] for row in seed_data()["characters"]["rows"]}
     ids = {r["id"] for r in items}
     print(json.dumps({
         **({"增量": summary} if summary is not None else {}),

@@ -12,10 +12,11 @@
 
     python -m pip install -r game/requirements.txt
     python server.py configure
+    python server.py initialize
     python server.py check
     python server.py
 
-日常只需最后一条命令，Ctrl+C 停止。所有命令可追加 `--runtime /var/lib/pazuani` 指向同一个持久目录。更新时停服并替换整个 current 目录，保留 runtime。凭据、运行配置、日志、数据库及资源版本记录均不在发布包内。
+initialize 仅用于新建库。已有数据库可跳过此命令。日常只需最后一条命令，Ctrl+C 停止。所有命令可追加 `--runtime /var/lib/pazuani` 指向同一个持久目录。更新时停服并替换整个 current 目录，保留 runtime。凭据、运行配置、日志、数据库及资源版本记录均不在发布包内。
 
 ## Nginx 与访问范围
 
@@ -35,7 +36,7 @@
 - trusted_proxies 只填实际连接后端的代理 IPv4 地址。Nginx 必须[覆盖来源与协议请求头](https://nginx.org/en/docs/http/ngx_http_proxy_module.html#proxy_set_header)。后端校验 TCP 对端、唯一的 X-Real-IP、X-Forwarded-Proto 和 Host，不采信 X-Forwarded-For。networks 是共用的客户端 IPv4 CIDR 列表。命令行输入列表时用空格分隔。
 - 管理写请求仍须提供与公开地址一致的 Origin，游戏请求不接受浏览器 Origin。Nginx 不直接发布磁盘目录，资源由游戏服务处理条件请求。
 - configure 交互写入 runtime/private 下的 listeners.json、mysql.json 和 mysql-password.txt，覆盖现有同名配置。密码隐藏输入。只允许服务账号读取私有目录。管理网页没有配置读写入口。
-- mysql.json 必填 host 和 user。数据库仅由后端主动连接，不提供 HTTP 入口。默认使用 MySQL 端口 3306，非标准端口可在文件中指定 port。支持自建及云端 MySQL 8，主库名称 pazuani，使用 InnoDB。除回环 IP 外必须在 configure 前将可信 CA 放到 runtime/private/mysql-ca.pem，连接时验证证书链和主机名。check 校验配置、后台文件、数据库连接及表结构，不建表。全新空库须先按下文由构建机初始化。配置缺失不会切换到文件数据库。
+- mysql.json 必填 host 和 user。数据库仅由后端主动连接，不提供 HTTP 入口。默认使用 MySQL 端口 3306，非标准端口可在文件中指定 port。支持自建及云端 MySQL 8，主库名称 pazuani，使用 InnoDB。除回环 IP 外必须在 configure 前将可信 CA 放到 runtime/private/mysql-ca.pem，连接时验证证书链和主机名。check 校验配置、后台文件、数据库连接及表结构，不建表。全新空库先用 initialize 初始化。配置缺失不会切换到文件数据库。
 - 在 runtime 下单独提供 original-cipher.key 和 original-signature.key。搬迁时保留最新的 resource-versions.json、私有配置、密钥及可选的 quest_v63000.json。更新代码时重新安装包，整组替换资源及两份清单，不覆盖服务器的版本记录。
 
 ## 服务运行说明
@@ -69,7 +70,7 @@ Pop-Location
 
 游戏状态保存在 MySQL，日志和部署配置保存在 `runtime`，不提交到仓库。限制该目录仅授权用户和系统访问。
 
-新闻无需密钥文件即可启动。`original-cipher.key` 和 `original-signature.key` 是游戏客户端协议的加密/签名密钥，不是 SQLite 凭据或 APK 构建签名；它们必须是与目标协议匹配的一对可信密钥。不要生成伪造值，也不要从备份恢复。默认不配置时服务正常启动，该协议的版本/签名接口明确返回 503；只提供其中一个密钥时拒绝启动。固定测试 APK 的签名流程不受影响。
+新闻无需密钥文件即可启动。`original-cipher.key` 和 `original-signature.key` 是游戏客户端协议的加密/签名密钥，与 MySQL 凭据和 APK 构建签名各自独立；它们必须是与目标协议匹配的一对可信密钥。不要生成伪造值，也不要从备份恢复。默认不配置时服务正常启动，该协议的版本/签名接口明确返回 503；只提供其中一个密钥时拒绝启动。固定测试 APK 的签名流程不受影响。
 
 完整路径和支持范围见 [v63000 本地接口清单](V63000_ROUTES.md)。普通和活动关卡复用本地演习场，默认顺序物语在播放后进入零消耗、零奖励的待核实战斗。妖魔讨伐支持准备、好友求援、开战、恢复、结算与历史。活动战提供本地单路线。排查通信错误时同时核对 HTTP 状态和签名业务码，业务错误日志使用 `Signed business error`。
 
@@ -89,26 +90,17 @@ v63000 的 MyPageBossGet 在 0x5BDAAC 附近按区域和武将 ID 请求参数�
 
 ## MySQL 8 玩家和游戏定义库
 
-1. 安装 `python -m pip install -r requirements.txt`。先准备好定义库、空的 `pazuani` 和 `pazuani-backup`。两个库均使用 utf8mb4。日常业务仅访问主库。
-2. 在构建机按相同格式配置运行目录后，从仓库根目录执行下方命令。初始化只向空主库建表，不清库。
+先创建空的 `pazuani` 数据库，字符集使用 utf8mb4。执行备份时另备空的 `pazuani-backup`。发布包内的 `python server.py initialize` 和仓库工具 `python tools/rds.py initialize` 使用同一套初始化逻辑。新库需要建表、写入和重命名权限。
 
-```powershell
-$env:PYTHONPATH="src;."
-python tools/rds.py initialize
-if ($LASTEXITCODE -ne 0) { throw "MySQL 初始化失败" }
-python tools/rds.py check
-if ($LASTEXITCODE -ne 0) { throw "MySQL 检查失败" }
-```
+初始化数据 `database/seed.json` 来自仓库 v8 定义模板和原有初始化器的默认剧情，共 31 张定义表、15,989 条记录。这是项目数据，并非原服数据库。首次初始化先建玩家表，再将定义导入临时表，逐行核对后一次性发布。已有完整定义不会被覆盖。日常读写以 MySQL 为准。
 
-已有玩家库升级时，暂停后台编辑，保留 `runtime/definitions.sqlite`，执行上述 initialize 和 check。首次初始化会将当前定义及同目录的剧情配置、编辑记录导入临时表，逐行比对后一次性发布。没有运行定义库的新环境使用仓库模板和默认剧情。已有云端定义不会被覆盖。清理旧库前运行 `python tools/rds.py compare` 再次逐行核对，并确认服务已使用 MySQL。运行时无需 SQLite 文件。剧情脚本资源包仍由资源目录提供。
+开发机在仓库根目录设置 `$env:PYTHONPATH="src;."` 后，可用 `python tools/rds.py check` 校验结构，或在全新库上用 `python tools/rds.py compare` 对照初始数据。已有编辑的库可能与初始数据不同。研究工具使用 `--runtime` 指向含 MySQL 配置的运行目录，预览后回滚，显式传入 `--apply` 才提交。需要对照模板的工具使用连接内临时表，需要 CREATE TEMPORARY TABLES 权限。
 
 账号由数据库 INT AUTO_INCREMENT 分配。连接池按需建立，空闲保留至多 5 条，同时最多 10 条。写事务的玩家查询使用行锁。断线时不会自动重放写操作。
 
 停服并确认没有其他写入后，使用同一 PYTHONPATH 执行 `python tools/rds.py backup`，只向空备份库复制主库表。反向恢复用 `python tools/rds.py restore`，要求主库为空。需具备源库读取权限以及目标库建表、写入、修改和重命名权限。完整复制并核对行数后才统一发布表。若中途中断，目标中可能保留 pending_ 前缀的表，需检查后再处理。该副本与主库在同一实例，不能替代实例级备份。复制包含游戏定义，资源和凭据需单独管理。
 
-常规回归无需独立 MySQL 环境。 `tests.test_mysql_store` 只检查建表范围、参数绑定和连接配置，不连接数据库。
-
-真实 MySQL 集成测试仅在显式指定模块时运行，会向 127.0.0.1 的专用 `pazuani_test` 库写入测试数据。设置 `PAZUANI_TEST_MYSQL_PORT`、`PAZUANI_TEST_MYSQL_USER`、`PAZUANI_TEST_MYSQL_PASSWORD` 后，从仓库根目录按下文设置 PYTHONPATH，运行 `python -m unittest -v tests.mysql_integration`。不要使用生产凭据。
+服务端回归需要 MySQL 8 的 `mysqld` 可执行文件。加入 PATH 或设置 `PAZUANI_TEST_MYSQLD` 为可执行文件的完整路径。测试自行创建临时数据目录、随机密码和回环端口，启动独立实例。退出时关闭实例并清理数据。无需已运行的服务或业务凭据。常规回归包括并发登录和事务回滚。
 
 ## MobageSDK
 
@@ -149,7 +141,7 @@ MobageSDK 项目约定仅适用于隔离的测试服。创建订单会直接向�
 
 后台列表点击列标题依次切换升序、降序和默认顺序，点击列内漏斗打开筛选弹窗，名称或玩家 ID 列的漏斗定位关键词。武将属性和星级分列显示。多项条件与已应用的关键词同时生效，先筛选和排序再分页。全部重置同时清除关键词、筛选和排序。武将 ID 和图鉴号可独立设置范围，并与属性和星级组合。范围包含上下限，任一端可留空，两端相同表示精确匹配。模型 ID、关联数、玩家的初始角色 ID、道具 ID、图标 ID、技能及必杀 ID 和技能数也支持范围筛选。道具、卡池、技能、必杀和技能效果使用各自的字段。
 
-武将详情分为「基础信息」「技能」「必杀」「成长数值」「模型」「觉醒」「来源依据」。基础信息编辑图鉴号、名称、星级和属性。技能页配置常时技能和三个觉醒槽，解锁等级在成长数值中设置。必杀页配置类型、协议参数和加护槽上限。大立绘、换装预览和资源选择在模型页，觉醒初始值单独编辑。两个页签共用一份草稿和版本号。来源依据展示当前武将的报道、截图和原文链接。修改等级上限不重算已有实例的等级和经验。成长率按原始协议值保存，游戏效果和计算规则尚未验证。修改定义会刷新服务内数据，直接修改 SQLite 文件则需要重新加载服务。
+武将详情分为「基础信息」「技能」「必杀」「成长数值」「模型」「觉醒」「来源依据」。基础信息编辑图鉴号、名称、星级和属性。技能页配置常时技能和三个觉醒槽，解锁等级在成长数值中设置。必杀页配置类型、协议参数和加护槽上限。大立绘、换装预览和资源选择在模型页，觉醒初始值单独编辑。两个页签共用一份草稿和版本号。来源依据展示当前武将的报道、截图和原文链接。修改等级上限不重算已有实例的等级和经验。成长率按原始协议值保存，游戏效果和计算规则尚未验证。修改定义会刷新服务内数据，直接修改 MySQL 数据则需要重新加载服务。
 
 武将觉醒初始生命、攻击、回复、等级和费用系数可按当前服务器规则编辑，只影响之后授予的实例，不改现有玩家实例；达到配置的最高觉醒等级时自动设置满级标志。模型仅允许换成已有武将使用的非零模型，存在玩家数据或抽卡历史、或会导致剧情模型失去引用时拒绝更换；可选模型不保证资源存在。觉醒模型、特殊加成和出售值的实际语义尚未核实，不开放编辑。
 
@@ -215,13 +207,13 @@ MobageSDK 项目约定仅适用于隔离的测试服。创建订单会直接向�
 
 必杀图鉴仅对 `em_geo` 为 1–20 的必杀展示对应类型图标（属性 0 示例），普通技能没有已确认的图标映射。
 
-必杀图标与角色 bundle 是不同素材：仍需单独提供已核验的 `game\assets\resource\GameObject\UI_common_2.prefab` 和 `game\assets\resource\Texture2D\UI_common_2.png`，后台固定从部署根下 `runtime\resource` 读取，无需额外配置；不读取外部图集目录配置。类型 0–19 使用已核验的图集矩形并按角色属性乘色；无法确认已有资源目录中有可替代的图集。后台武将属性图标复用同一份已核验 prefab 与图集，原样裁取 `mark_honoo`、`mark_koori`、`mark_arashi`、`mark_sei`、`mark_ma` 对应属性 0–4，不额外需要其他文件；缺失或校验失败时返回明确错误，不替代为伪造图标。预览依赖包含在 `requirements.txt`。
+必杀图标与角色 bundle 是不同素材：仍需单独提供已核验的 `game\assets\resource\GameObject\UI_common_2.prefab` 和 `game\assets\resource\Texture2D\UI_common_2.png`，后台固定从发布包内 `game/assets/resource` 读取，无需额外配置；不读取外部图集目录配置。类型 0–19 使用已核验的图集矩形并按角色属性乘色；无法确认已有资源目录中有可替代的图集。后台武将属性图标复用同一份已核验 prefab 与图集，原样裁取 `mark_honoo`、`mark_koori`、`mark_arashi`、`mark_sei`、`mark_ma` 对应属性 0–4，不额外需要其他文件；缺失或校验失败时返回明确错误，不替代为伪造图标。预览依赖包含在 `requirements.txt`。
 
-错误响应会额外记录 `HTTP error details=...`，包括处理器、状态及可安全输出的异常原因；无法确认不含私密数据的异常消息会被隐藏。SQLite 错误记录错误类别及可确认来自内置定义的 CHECK 约束，不记录参数。教程剧情错误还记录数字查找键，编队克隆失败记录字段路径和类型，无需启用完整诊断。部分底层接口只返回失败或空值，日志只能报告相应操作结果或可能原因，不能断定更细的根因。`request_mypage.php` 返回 409 时，查看其中的 `reason_code`；先核实状态，不要删除存档、补发角色或免费补满资源。需要求助时只提供运行提交号及检查过的错误详情，不要提供完整 HTTP 查询、诊断文件或数据库。库存实例的校验规则见[架构说明](ARCHITECTURE.md)。
+错误响应会额外记录 `HTTP error details=...`，包括处理器、状态及可安全输出的异常原因；无法确认不含私密数据的异常消息会被隐藏。数据库错误只记录脱敏信息。教程剧情错误还记录数字查找键，编队克隆失败记录字段路径和类型，无需启用完整诊断。部分底层接口只返回失败或空值，日志只能报告相应操作结果或可能原因，不能断定更细的根因。`request_mypage.php` 返回 409 时，查看其中的 `reason_code`；先核实状态，不要删除存档、补发角色或免费补满资源。需要求助时只提供运行提交号及检查过的错误详情，不要提供完整 HTTP 查询、诊断文件或数据库。库存实例的校验规则见[架构说明](ARCHITECTURE.md)。
 
 ### 隔离测试与离线导入
 
-正式启动只访问 MySQL。测试目录的 isolated_server 独立提供临时 SQLite 双库，验证 HTTP 生命周期与事务，不会由正式入口加载。初始化和比对工具仍可离线读取 SQLite 定义模板。
+正式启动、研究工具和服务端回归均使用 MySQL 8。
 
 角色实例的身份、等级和经验使用独立字段；未知扩展、技能、加护及抽卡幂等结果保存在有序、带类型的关联记录中，不存储 JSON 文本。协议仍使用原有 JSON。
 
@@ -239,14 +231,7 @@ MobageSDK 项目约定仅适用于隔离的测试服。创建订单会直接向�
 
 ### 独立技能模拟库
 
-在仓库根目录使用 PowerShell 生成独立测试定义库。目标文件已存在时会拒绝覆盖。
-
-```powershell
-$env:PYTHONPATH="$PWD\src;$PWD"
-python -m game.skill_simulation runtime/skills-simulated.sqlite
-```
-
-仅在隔离测试环境中将生成文件作为 main 的 character_catalog_path 使用。生成器以仓库模板为源，不读取运行库中的自定义角色或玩家数据。启动服务时用户库仍由 runtime 参数决定，应使用独立的测试用户库。
+测试用 `game.skill_simulation.generate` 在隔离 MySQL 事务内构建模拟技能目录，返回内存数据后回滚，不进入发布包。
 
 待核实方案按角色 ID 升序，从 0 开始的序号对 127 取余作为基础技能索引，副技能向后偏移 37 种循环选取。等级 1、5、10 切换副技能的三个档位，同一时刻最多两槽。模拟强化倍率依次为 1.10、1.15、1.20、1.30，减伤倍率为 0.90、0.85、0.80、0.70，概率样例为 10%、15%、20%、30%。开关类能力不叠加额外倍率。技能说明标出模拟触发时机，实际战斗由客户端判定，不能据此推断原服数值或所有玩法已开放。
 

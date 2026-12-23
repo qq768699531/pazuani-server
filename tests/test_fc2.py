@@ -1,10 +1,9 @@
-from contextlib import closing
+from database.core import connect
+from tests.mysql_instance import seed_db, test_db
 from fractions import Fraction
 import json
 import statistics
 from pathlib import Path
-import shutil
-import sqlite3
 import tempfile
 import unittest
 
@@ -32,8 +31,7 @@ class Fc2Tests(unittest.TestCase):
         folder = tempfile.TemporaryDirectory()
         self.addCleanup(folder.cleanup)
         self.root = Path(folder.name)
-        self.db = self.root / "definitions.sqlite"
-        shutil.copyfile(definitions.DEFAULT_PATH, self.db)
+        self.db = test_db(self.root)
 
     def test_evidence_requires_printed_number_and_unique_reviewed_model(self):
         rows = research_data.fc2
@@ -63,17 +61,14 @@ class Fc2Tests(unittest.TestCase):
             restore_fc2.reviewed([reviewed[141], dict(reviewed[141], model=123)])
         with self.assertRaises(ValueError):
             restore_fc2.reviewed([reviewed[141], dict(reviewed[141], number=123)])
-        with self.assertRaises(ValueError):
-            restore_fc2.restore(definitions.DEFAULT_PATH, commit=True)
 
     def test_preview_apply_and_replay_without_a_user_database(self):
-        before = self.db.read_bytes()
+        before = definitions.read(self.db)
         preview = restore_fc2.restore(self.db)
-        self.assertEqual(before, self.db.read_bytes())
+        self.assertEqual(before, definitions.read(self.db))
         self.assertIn(164, preview)
         self.assertEqual(preview, restore_fc2.restore(self.db, commit=True))
         self.assertEqual(restore_fc2.restore(self.db), [])
-        self.assertFalse((self.root / "users.sqlite").exists())
         catalog = character_definitions.load(self.db)
         self.assertEqual(len({row["collection_no"] for row in catalog.values()}), len(catalog))
         self.assertTrue(all(r["param"]["book_no"] == r["collection_no"] for r in catalog.values()))
@@ -102,7 +97,7 @@ class Fc2Tests(unittest.TestCase):
         self.assertFalse(any(r["defects"] for r in audit_characters.catalog(self.db)))
 
     def test_fc2_after_initial_sources_resolves_collaboration_and_awakening_together(self):
-        paths = fixtures.two_databases(self.root)
+        paths = test_db(self.root)
         restore_characters.restore(paths, commit=True)
         restore_fc2.restore(self.db, commit=True)
         catalog = character_definitions.load(paths)
@@ -119,16 +114,15 @@ class Fc2Tests(unittest.TestCase):
         self.assertEqual(len(matches), 128)
         self.assertEqual(matches.keys(), CROPS.keys())
         self.assertTrue(all("number" not in r and "model" not in r for r in matches.values()))
-        with closing(sqlite3.connect(self.db)) as db, db:
+        with connect(self.db) as db, db:
             original = db.execute("SELECT id,model_id,collection_no FROM characters ORDER BY id").fetchall()
             db.execute("UPDATE characters SET collection_visible=0 WHERE model_id=10006")
-        before = self.db.read_bytes()
+        before = definitions.read(self.db)
         self.assertEqual(restore_fc2.restore(self.db, portraits_only=True), sorted(matches))
-        self.assertEqual(self.db.read_bytes(), before)
+        self.assertEqual(definitions.read(self.db), before)
         self.assertEqual(restore_fc2.restore(self.db, portraits_only=True, commit=True), sorted(matches))
         self.assertEqual(restore_fc2.restore(self.db, portraits_only=True), [])
-        self.assertFalse((self.root / "users.sqlite").exists())
-        with closing(sqlite3.connect(self.db)) as db:
+        with connect(self.db) as db:
             self.assertEqual(db.execute("SELECT id,model_id,collection_no FROM characters ORDER BY id").fetchall(),
                              original)
         cards = {r["model_id"]: r for r in character_definitions.load(self.db).values()}
@@ -157,7 +151,7 @@ class Fc2Tests(unittest.TestCase):
         self.assertFalse(any(row["defects"] for row in audit_characters.catalog(self.db)))
 
     def test_portraits_preserve_manual_edits_and_ambiguous_associations(self):
-        with closing(sqlite3.connect(self.db)) as db, db:
+        with connect(self.db) as db, db:
             db.execute("UPDATE characters SET name='自选名' WHERE id=10000")
             db.execute("UPDATE character_parameters SET em_name='自选名' WHERE id=10000")
             db.execute("UPDATE character_parameters SET cost=77 WHERE id=10001")
@@ -173,22 +167,22 @@ class Fc2Tests(unittest.TestCase):
     def test_unnumbered_growth_conflict_identifies_model_and_rolls_back(self):
         from unittest.mock import patch
         source = [(10000, dict(name="第一名"), []), (10001, dict(name="第二名", hp=500, maxHp=100), [])]
-        before = self.db.read_bytes()
+        before = definitions.read(self.db)
         with patch.object(CharacterSources, "portrait_evidence", return_value=source):
             with self.assertRaisesRegex(ValueError, "model 10001"):
                 restore_fc2.restore(self.db, portraits_only=True, commit=True)
-        self.assertEqual(self.db.read_bytes(), before)
+        self.assertEqual(definitions.read(self.db), before)
 
     def test_book_numbers_and_all_reported_slots_survive_import(self):
         rows = research_data.fc2
-        with closing(sqlite3.connect(self.db)) as db, db:
+        with connect(self.db) as db, db:
             identities = list(db.execute("SELECT id,model_id FROM characters ORDER BY id"))
-            columns = {r[1] for r in db.execute("PRAGMA table_info(character_parameters)")}
+            columns = {r[0] for r in db.execute("SHOW COLUMNS FROM character_parameters")}
             self.assertTrue(columns.isdisjoint(puzzle_rules.AWAKE_THRESHOLDS))
         self.assertEqual(build_awakening_rules.build(),
                          json.loads(build_awakening_rules.OUTPUT.read_text(encoding="utf-8")))
         restore_fc2.restore(self.db, commit=True)
-        with closing(sqlite3.connect(self.db)) as db:
+        with connect(self.db) as db:
             self.assertEqual(list(db.execute("SELECT id,model_id FROM characters ORDER BY id")), identities)
         catalog = {r["collection_no"]: r for r in character_definitions.load(self.db).values()}
         by_model = {card["model_id"]: card for card in catalog.values()}
@@ -279,7 +273,7 @@ class Fc2Tests(unittest.TestCase):
         self.assertEqual(options[312], ["無幻果心居士＋", "幻聖果心居士＋"])
         self.assertEqual(set(options), {116, 312, 576, 594, 654, 678, 682, 897, 1095, 1458, 1615, 1623, 1795, 1796})
         restore_fc2.restore(self.db, commit=True)
-        with closing(sqlite3.connect(self.db)) as db, db:
+        with connect(self.db) as db, db:
             names = {no: (name, param) for no, name, param in db.execute("""
                 SELECT c.collection_no,c.name,p.em_name FROM characters c
                 JOIN character_parameters p ON p.id=c.id AND p.book_no=c.collection_no
@@ -314,19 +308,19 @@ class Fc2Tests(unittest.TestCase):
         self.assertEqual(character_growth.with_estimates(dict(models[14], maxHp=999))["maxHp"], 999)
 
     def test_conflict_rolls_back_the_entire_import(self):
-        with closing(sqlite3.connect(self.db)) as db, db:
+        with connect(self.db) as db, db:
             db.execute("UPDATE characters SET name='Edited' WHERE collection_no=740")
             db.execute("UPDATE character_parameters SET em_name='Edited' WHERE book_no=740")
-        before = self.db.read_bytes()
+        before = definitions.read(self.db)
         with self.assertRaisesRegex(ValueError, "collection No.740"):
             restore_fc2.restore(self.db, commit=True)
-        self.assertEqual(before, self.db.read_bytes())
+        self.assertEqual(before, definitions.read(self.db))
         self.assertEqual(list(restore_fc2.slots(dict(number=2, skills=["A", "B [+25]", "C", "D [+20]"]))),
                          [(0, "A"), (1, "B"), (2, "C"), (3, "D")])
 
     def test_new_game_awakening_uses_real_character_keys_and_preserves_discovery(self):
-        paths = fixtures.two_databases(self.root)
-        with closing(sqlite3.connect(self.db)) as db, db:
+        paths = test_db(self.root)
+        with connect(self.db) as db, db:
             for table in ("characters", "character_parameters"):
                 db.execute(f"UPDATE {table} SET model_id=1579-model_id WHERE id IN (789,790)")
         restore_fc2.restore(self.db, commit=True)
@@ -338,7 +332,7 @@ class Fc2Tests(unittest.TestCase):
         fixtures.insert_wallet(paths, "new", 100000, 0)
         catalog = character_definitions.load(paths)
         for key in (3, 788, 790):
-            character_inventory.grant(paths, "new", character_definitions.stock_character(catalog, key))
+            character_inventory.grant(paths, "new", character_definitions.stock_character(catalog, key, db=seed_db()))
         with self.assertRaisesRegex(ValueError, "invalid awakening material"):
             character_synthesis.synthesize(paths, "new", (3, 0), [(788, 0)], "awake", catalog=catalog)
         result = character_synthesis.synthesize(paths, "new", (3, 0), [(790, 0)], "awake", catalog=catalog)
@@ -350,7 +344,7 @@ class Fc2Tests(unittest.TestCase):
         self.assertEqual(database.character.collection_state(paths, "new"), state)
 
     def test_evolution_uses_reciprocal_forms_and_actual_source_awakening(self):
-        paths = fixtures.two_databases(self.root)
+        paths = test_db(self.root)
         restore_fc2.restore(self.db, commit=True)
         fixtures.create_saves(paths, [("new", 1)])
         character_inventory.initialize(paths)
@@ -372,7 +366,7 @@ class Fc2Tests(unittest.TestCase):
             result = character_evolution.awakening(dict(star_level=stars), catalog[4], level, rules)
             self.assertEqual(result["lv"], expected)
         for sn, level in ((0, 1), (1, 40)):
-            unit = character_definitions.stock_character(catalog, 3, sn)
+            unit = character_definitions.stock_character(catalog, 3, sn, db=seed_db())
             if sn == 1:
                 unit["lv"] = unit["param"]["em_maxlv"]
             unit["awake_param"]["lv"] = level

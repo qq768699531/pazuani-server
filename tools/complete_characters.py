@@ -1,14 +1,11 @@
 """Replay reviewed group portraits after restore_posters. Inferences are provisional."""
 import argparse
-from contextlib import closing
 from pathlib import Path
-import sqlite3
-import tempfile
+from tools.research_db import configured, research_transaction, parameter_columns
 
 from game.character_sources import research_data
 from game import character_definitions
-from database import core, definitions
-from database.paths import DatabasePaths
+from database import definitions
 from game import puzzle_rules
 from tools.restore_posters import skill_slots
 from tools.poster_panels import reconcile
@@ -17,16 +14,16 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 def import_rows(db, data, quests, guides):
-    db.execute("ATTACH DATABASE ? AS seed", (definitions.DEFAULT_PATH.as_uri() + "?mode=ro",))
-    db.execute("BEGIN IMMEDIATE")
+
+
     models = {m: key for m, key in db.execute(
         "SELECT model_id,min(id) FROM characters GROUP BY model_id HAVING count(*)=1")}
     # Ignore the artwork column when checking displaced, otherwise untouched templates.
-    columns = [r[1] for r in db.execute("PRAGMA definitions.table_info(character_parameters)")
-               if r[1] not in ("model_id", "em_name")]
+    columns = [column for column in parameter_columns(db)
+               if column not in ("model_id", "em_name")]
     fields = ",".join(columns)
     pristine = {r[0] for r in db.execute(f"""SELECT id FROM
-        (SELECT {fields} FROM character_parameters INTERSECT SELECT {fields} FROM seed.character_parameters)""")}
+        (SELECT {fields} FROM character_parameters INTERSECT SELECT {fields} FROM seed_character_parameters) AS matching""")}
     changed = set()
     skills = []
 
@@ -141,19 +138,10 @@ def import_rows(db, data, quests, guides):
 
 
 def restore(paths, commit=False):
-    if paths.definitions.samefile(definitions.DEFAULT_PATH):
-        raise ValueError("cannot edit the bootstrap database")
-    with core.connect(paths) as db:
-        before = db.total_changes
+    with research_transaction(paths) as db:
         keys = import_rows(db, research_data.supplement,
                            research_data.quest, research_data.guides)
-        if commit and (keys or db.total_changes > before):
-            with tempfile.NamedTemporaryFile(dir=paths.definitions.parent, prefix="definitions.groups.",
-                                             suffix=".bak", delete=False) as backup:
-                print("Backup", backup.name)
-            with (closing(sqlite3.connect(paths.definitions.as_uri() + "?mode=ro", uri=True)) as source,
-                  closing(sqlite3.connect(backup.name)) as dest):
-                source.backup(dest)
+        if commit:
             db.commit()
         else:
             db.rollback()
@@ -163,6 +151,7 @@ def restore(paths, commit=False):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--apply", action="store_true")
+    parser.add_argument("--runtime", type=Path, default=ROOT / "runtime")
     args = parser.parse_args()
-    paths = DatabasePaths(ROOT / "runtime/users.sqlite", ROOT / "runtime/definitions.sqlite")
-    print("Applied" if args.apply else "Preview", len(restore(paths, args.apply)))
+    with configured(args.runtime) as paths:
+        print("Applied" if args.apply else "Preview", len(restore(paths, args.apply)))

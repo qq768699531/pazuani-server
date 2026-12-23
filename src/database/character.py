@@ -1,5 +1,5 @@
 from copy import deepcopy
-import sqlite3
+from .core import StorageConflict
 from itertools import groupby
 from contextlib import contextmanager
 from .core import _require_save, _sql, _write_transaction, connect, shared_reader, snapshot_reader
@@ -83,7 +83,9 @@ class CharacterInventoryTransaction(InventoryTransaction, RecoveryTransaction):
         return shared_reader(self._connection)
 
     def starter_state(self, user_id, *, current=False):
-        reader = self._connection if current else snapshot_reader(self._connection)
+        # Concurrent INSERT IGNORE losers already hold shared locks on this row.
+        # A locking read sees the committed winner without a lock upgrade.
+        reader = shared_reader(self._connection) if current else snapshot_reader(self._connection)
         return reader.execute(_sql("starter_state"), (user_id,)).fetchone()
 
     def begin_starter_save(self, user_id, selection, character_id):
@@ -122,7 +124,7 @@ class CharacterInventoryTransaction(InventoryTransaction, RecoveryTransaction):
 
     def initialize_starter_formation(self, user_id, character_id, serial_no):
         if not self.owns_character(user_id, character_id, serial_no):
-            raise sqlite3.IntegrityError("character not owned")
+            raise StorageConflict("character not owned")
         self._connection.execute(_sql("characterinventorytransaction_initialize_starter_formation_01"), (user_id,))
         self._connection.execute(
             _sql("characterinventorytransaction_initialize_starter_formation_02"),
@@ -176,7 +178,7 @@ class CharacterInventoryTransaction(InventoryTransaction, RecoveryTransaction):
         _require_save(self._connection, user_id)
         if any(slot is not None and not self.owns_character(user_id, slot["id"], slot["sn"])
                for slot in slots):
-            raise sqlite3.IntegrityError("character not owned")
+            raise StorageConflict("character not owned")
         if table_id == 0:
             # 指南 0.30：更换第一队总大将重置饱腹度，保留当天领奖记录。
             leader = (slots[0] if slots else None) or {}
@@ -206,7 +208,7 @@ class CharacterInventoryTransaction(InventoryTransaction, RecoveryTransaction):
 
     def select_formation(self, user_id, table_id):
         if not self.formation_exists(user_id, table_id):
-            raise sqlite3.IntegrityError("formation not found")
+            raise StorageConflict("formation not found")
         self._connection.execute(
             _sql("characterinventorytransaction_select_formation_01"),
             (user_id, table_id),

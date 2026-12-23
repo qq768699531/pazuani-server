@@ -47,7 +47,7 @@ def reconcile(db, panels, previous, models, pristine):
     pending = []
     # The old importer created tiers 4–7 only. Keep existing custom tiers intact.
     if any(panel["stars"] == 3 for panel in panels.values()):
-        db.execute("INSERT OR IGNORE INTO stars(star_id,star_level) VALUES (3,3)")
+        db.execute("INSERT IGNORE INTO stars(star_id,star_level) VALUES (3,3)")
         if db.execute("SELECT star_level FROM stars WHERE star_id=3").fetchone()[0] != 3:
             raise ValueError("star_id 3 is already assigned to a different tier")
     for geo, old in puzzle_rules.SPECIAL_TEMPLATE_NAMES.items():
@@ -64,7 +64,7 @@ def reconcile(db, panels, previous, models, pristine):
             continue
         old = previous.get(raw, {})
         info = db.execute("""SELECT c.name,c.star_id,s.name FROM characters c
-            JOIN character_parameters p ON c.id=p.id JOIN seed.characters s ON c.id=s.id
+            JOIN character_parameters p ON c.id=p.id JOIN seed_characters s ON c.id=s.id
             WHERE c.id=? AND c.name=p.em_name
             AND c.model_id=p.model_id AND c.star_id=p.star_id""", (key,)).fetchone()
         if not info:
@@ -80,7 +80,7 @@ def reconcile(db, panels, previous, models, pristine):
             return dict(zip([d[0] for d in cur.description], cur.fetchone()))
 
         current = parameters("character_parameters")
-        seed = parameters("seed.character_parameters")
+        seed = parameters("seed_character_parameters")
         updates = {}
         if "number" in panel:
             numbers[int(raw)] = panel["number"]

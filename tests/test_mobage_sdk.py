@@ -3,6 +3,7 @@ import json
 import tempfile
 import threading
 import unittest
+from tests.mysql_instance import test_db
 from .isolated_server import endpoint
 from http.server import ThreadingHTTPServer
 
@@ -21,7 +22,7 @@ class MobageSDKTests(unittest.TestCase):
     def setUp(self):
         temp = tempfile.TemporaryDirectory()
         self.addCleanup(temp.cleanup)
-        self.db = fixtures.two_databases(temp.name)
+        self.db = test_db(temp.name)
         fixtures.create_saves(self.db, [("1", 41)])
         gacha.initialize(self.db)
         wallet.initialize(self.db)

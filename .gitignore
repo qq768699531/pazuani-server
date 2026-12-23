@@ -59,19 +59,14 @@ cover/
 # Django stuff:
 *.log
 local_settings.py
-db.sqlite3
-db.sqlite3-journal
 
 # Server runtime data, credentials, and diagnostics
 /runtime/
 
-# Offline research, client builds, signing material and backups
-/research/
+# Client builds, signing material and backups
 /artifacts/
 
 # Server source and admin build inputs
-/src/**/*.sqlite*
-!/src/database/definition_bootstrap_v8.sqlite
 /src/**/*.db*
 /src/game/admin/assets/
 /src/game/admin/frontend/node_modules/

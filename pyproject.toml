@@ -26,5 +26,5 @@ namespaces = false
 [tool.setuptools.package-data]
 game = ["*.csv", "*.json"]
 "game.news" = ["index.html"]
-database = ["*.sql"]
+database = ["*.sql", "seed.json"]
 "game.admin" = ["dist/*.html", "dist/*.json", "dist/*.txt", "dist/assets/*.css", "dist/assets/*.js"]

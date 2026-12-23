@@ -581,9 +581,7 @@ _TYPE_LABELS = {
 
 
 def _type_rows(db, indexes):
-    labels = {}
-    if getattr(db, "mysql", False) or db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='skill_type_labels'").fetchone():
-        labels = {i: (name, description) for i, name, description in db.execute(
+    labels = {i: (name, description) for i, name, description in db.execute(
             "SELECT type_index, name, description FROM skill_type_labels")}
     rows = []
     for index in indexes:
@@ -600,23 +598,16 @@ def update_skill_type(path, identifier, name, description, expected):
             or not isinstance(description, str) or len(description) > 1000
             or any(ord(c) < 32 and c not in "\n\t" for c in name + description)):
         raise ValueError("invalid skill type text")
-    with definition_database._connection(path, "rw") as db, db:
+    with database.core.connect(path) as db, db:
         db.execute(_STATEMENTS["begin_write"])
         if not db.execute("SELECT 1 FROM skill_types WHERE type_index=?", (identifier,)).fetchone():
             raise LookupError("unknown skill type")
         current = _type_rows(db, [identifier])[0]
         if expected != {key: current[key] for key in ("name", "description")}:
             raise ValueError("skill type changed since it was loaded")
-        if getattr(db, "mysql", False):
-            db.execute("""INSERT INTO skill_type_labels VALUES (?, ?, ?)
-                          ON DUPLICATE KEY UPDATE name=VALUES(name), description=VALUES(description)""",
-                       (identifier, name, description))
-        else:
-            db.execute("""CREATE TABLE IF NOT EXISTS skill_type_labels (
-                type_index INTEGER PRIMARY KEY, name TEXT NOT NULL, description TEXT NOT NULL)""")
-            db.execute("""INSERT INTO skill_type_labels VALUES (?, ?, ?)
-                          ON CONFLICT(type_index) DO UPDATE SET name=excluded.name, description=excluded.description""",
-                       (identifier, name, description))
+        db.execute("""INSERT INTO skill_type_labels VALUES (?, ?, ?)
+                      ON DUPLICATE KEY UPDATE name=VALUES(name), description=VALUES(description)""",
+                   (identifier, name, description))
 
 
 def skill_library(path, kind=None):
@@ -638,7 +629,7 @@ def skill_library(path, kind=None):
         references[row["effect_id"]].append(row["id"])
     metadata = {}
     if kind != "special":
-        with definition_database._connection(path) as db:
+        with database.core.connect(path) as db:
             metadata["skill_types"] = _type_rows(db, indexes["skill"])
         metadata.update(missing_skills=_missing_skills(skills, effects, indexes),
                         skill_names=puzzle_rules.SKILL_NAMES, skill_examples=puzzle_rules.SKILL_EXAMPLES)

@@ -1,5 +1,3 @@
-import os
-import sqlite3
 import tempfile
 import unittest
 from concurrent.futures import ThreadPoolExecutor
@@ -7,6 +5,8 @@ from unittest import mock
 import database
 import database.inventory
 import database.mail
+from database.core import StorageConflict
+from tests.mysql_instance import test_db
 from game import mail
 from game import wallet
 from . import fixtures
@@ -16,7 +16,7 @@ class MailTests(unittest.TestCase):
     def setUp(self):
         self.directory = tempfile.TemporaryDirectory()
         self.addCleanup(self.directory.cleanup)
-        self.db = os.path.join(self.directory.name, "mail.sqlite")
+        self.db = test_db(self.directory.name)
         fixtures.create_saves(self.db, [("a", 1), ("b", 2)])
         wallet.initialize(self.db)
         mail.initialize(self.db)
@@ -81,10 +81,10 @@ class MailTests(unittest.TestCase):
         self.insert_mail("b", "other")
         def fail_second(transaction, user_id):
             transaction.mark_mail_opened(user_id, "one")
-            raise sqlite3.IntegrityError("rejected")
+            raise StorageConflict("rejected")
 
         with mock.patch.object(database.mail.MailTransaction, "mark_all_mail_opened", fail_second):
-            with self.assertRaises(sqlite3.IntegrityError):
+            with self.assertRaises(StorageConflict):
                 mail.open_all(self.db, "a")
         self.assertEqual(mail.count(self.db, "a"), {"notOpenNum": 2})
         expected = {"money": 0, "anitama": 0, "gachaPossible": False,
@@ -152,8 +152,8 @@ class MailTests(unittest.TestCase):
         self.assertEqual(mail.count(self.db, "a"), {"notOpenNum": 1})
         fixtures.update_wallet(self.db, "a", 0, 0)
         with mock.patch.object(database.mail.MailTransaction, "mark_mail_opened",
-                               side_effect=sqlite3.IntegrityError("rejected")):
-            with self.assertRaises(sqlite3.IntegrityError):
+                               side_effect=StorageConflict("rejected")):
+            with self.assertRaises(StorageConflict):
                 mail.open_mail(self.db, "a", "gift")
         self.assertEqual(wallet.balance(self.db, "a"), {"money": 0, "anitama": 0})
         self.assertEqual(mail.count(self.db, "a"), {"notOpenNum": 1})
@@ -172,8 +172,8 @@ class MailTests(unittest.TestCase):
     def test_delivery_atomic_and_concurrent_idempotency(self):
         args = (self.db, "a", "gift", "subject", "body", "date", False)
         with mock.patch.object(database.mail.MailTransaction, "add_mail_reward",
-                               side_effect=sqlite3.IntegrityError("rejected")):
-            with self.assertRaises(sqlite3.IntegrityError):
+                               side_effect=StorageConflict("rejected")):
+            with self.assertRaises(StorageConflict):
                 mail.deliver(*args, money=3)
         self.assertEqual(mail.count(self.db, "a"), {"notOpenNum": 0})
         with ThreadPoolExecutor(max_workers=8) as executor:

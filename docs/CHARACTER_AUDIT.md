@@ -71,7 +71,7 @@ v8 保留 7,547 条角色定义的主键和模型，按游戏图像明示的编�
 
 ## 日常增量核对
 
-在仓库根目录执行以下命令。首次运行将已核实的立绘配对、参照方向、资料正文、候选名称、链接和审计结果写入定义库同目录的 `character-audit/index.json`。后续只处理变化的资料、定义和受影响的关联。检索命令也会先刷新索引。
+在仓库根目录执行以下命令。首次运行将已核实的立绘配对、参照方向、资料正文、候选名称、链接和审计结果写入`../pazuani-decompile/research/character-audit/index.json`。后续只处理变化的资料、定义和受影响的关联。检索命令也会先刷新索引。
 
 ```powershell
 $env:PYTHONPATH="src;."
@@ -82,12 +82,12 @@ python tools/audit_characters.py --name チュート丸と宝箱
 ```
 
 - 「核对」统计本次重算的定义和资料行，「失效」包含被替换或删除的旧结果。按涉及的图鉴号或模型查明细。模型查询也列出将它作为立绘参照的条目，名称按规范化后的全名或候选名匹配。
-- 定义库与资料文件按内容判断变化。存在 SQLite 日志时读取当前事务快照。立绘文件只检查大小和时间戳，不解包。更换立绘后需复查受影响的配对，保留时间戳的同尺寸替换应主动更新该文件的修改时间。缓存不自动识别新图片，不把相似度当作编号或名称证据。
-- 修订结论时更新对应资料文件后再运行增量核对。缓存损坏或工具版本变化时自动重建。加 `--output research/character-audit` 可按当前结果导出完整 CSV。省略增量和检索选项可独立做全量复核。
+- 从 MySQL 只读事务读取当前图鉴，以查询结果和资料内容判断变化。立绘文件只检查大小和时间戳，不解包。更换立绘后需复查受影响的配对，保留时间戳的同尺寸替换应主动更新该文件的修改时间。缓存不自动识别新图片，不把相似度当作编号或名称证据。
+- 修订结论时更新对应资料文件后再运行增量核对。缓存损坏或工具版本变化时自动重建。加 `--output ../pazuani-decompile/research/character-audit` 可按当前结果导出完整 CSV。省略增量和检索选项可独立做全量复核。
 
 ## 复跑与查看
 
-仓库根目录设置 `$env:PYTHONPATH="src;."` 后执行 `python tools/audit_characters.py --output research/character-audit`。默认只读 `runtime/definitions.sqlite`，可用 `--database` 指定其他 v8 定义库。增量索引默认写入 `research/character-audit/index.json`，核对其他库时可用 `--cache` 指定独立索引文件。省略 `--output` 仅打印汇总。运行时不联网，不访问玩家库。资源文件按同目录的 `resource/UI/img_character/texture_char` 核对，目录缺失时汇总值为 null。统计会随资料和定义库变化。
+仓库根目录设置 `$env:PYTHONPATH="src;."` 后执行 `python tools/audit_characters.py --output ../pazuani-decompile/research/character-audit`。默认读取 `runtime/private` 中的 MySQL 配置，可用 `--runtime` 指定其他运行目录。增量索引默认写入 `../pazuani-decompile/research/character-audit/index.json`，核对其他库时可用 `--cache` 指定独立索引文件。省略 `--output` 仅打印汇总。审计只查询定义，不抓取外部资料。资源文件按同目录的 `resource/UI/img_character/texture_char` 核对，目录缺失时汇总值为 null。统计会随资料和定义库变化。
 
 - `catalog.csv` 每条定义一行。按 `issues` 筛选结构和成长异常，按 `placeholder` 筛选占位名。`numbered` 表示有同号来源，允许存在冲突。`indirect` 为其他线索。`gaps` 表示同名且可关联的资料中缺哪些字段，含资料推定时仍需查看原始来源。
 - `review.csv` 仅列有明确编号且需核实的资料。`no` 为资料编号，`currentName` 是库内该号名称，`sameName` 是同名所在号，仅供查重。身份冲突时停止跨角色数值对比。`issues` 中箭头左侧为库值，右侧为资料值。

@@ -1,12 +1,12 @@
 import copy
-import os
-import sqlite3
 import tempfile
 import unittest
 from concurrent.futures import ThreadPoolExecutor
-from contextlib import closing
 from unittest import mock
 
+from tests.fixtures import trace_sql
+from database.core import StorageConflict, connect
+from tests.mysql_instance import test_db
 from game import character_inventory as inventory
 import database
 import database.character
@@ -114,7 +114,7 @@ class CharacterInventoryTests(unittest.TestCase):
     def setUp(self):
         self.directory = tempfile.TemporaryDirectory()
         self.addCleanup(self.directory.cleanup)
-        self.db = os.path.join(self.directory.name, "characters.sqlite")
+        self.db = test_db(self.directory.name)
         fixtures.create_saves(self.db, [("a", 1), ("b", 1)])
         inventory.initialize(self.db)
         inventory.initialize(self.db)
@@ -122,7 +122,7 @@ class CharacterInventoryTests(unittest.TestCase):
     @staticmethod
     def character(char_id=7, serial_no=1):
         return {"char_id": char_id, "serial_no": serial_no, "lv": 1, "exp": 0,
-                "param": {"em_id": char_id, "em_name": "例", "model_id": 7,
+                "param": {"rarity_id": 0, "em_id": char_id, "em_name": "例", "model_id": 7,
                           "em_spat": {}, "em_cnat": {}, "em_cnat2": {}},
                 "awake_param": {},
                 "skill": [], "grace": [], "new_flag": True}
@@ -143,7 +143,7 @@ class CharacterInventoryTests(unittest.TestCase):
         self.assertIsNone(inventory.stock(self.db, "missing"))
         self.assertIsNone(inventory.count(self.db, "missing"))
         self.assertIsNone(inventory.grant(self.db, "missing", first))
-        with self.assertRaises(sqlite3.IntegrityError):
+        with self.assertRaises(StorageConflict):
             inventory.grant(self.db, "a", first)
 
     def test_collection_uses_distinct_owned_character_parameters(self):
@@ -211,10 +211,9 @@ class CharacterInventoryTests(unittest.TestCase):
             tx.synthesis_delete_character("a", 7, 2)
         self.assertEqual(database.character.collection_state(self.db, "a"), (set(), {7}))
         statements = []
-        with closing(sqlite3.connect(self.db)) as conn:
-            conn.set_trace_callback(statements.append)
-            with mock.patch.object(database.character, "connect") as connect:
-                connect.return_value.__enter__.return_value = conn
+        with connect(self.db) as conn:
+            with mock.patch.object(database.character, "connect") as opened, trace_sql(conn, statements):
+                opened.return_value.__enter__.return_value = conn
                 inventory.initialize(self.db)
             self.assertFalse(any("MAX(SERIAL_NO)" in sql.upper() for sql in statements))
             self.assertEqual(conn.execute("SELECT last_serial FROM draw_serials WHERE user_id='a' "
@@ -317,8 +316,8 @@ class CharacterInventoryTests(unittest.TestCase):
             inventory.save_formation(self.db, "a", 0, tables)
             with database.character.character_inventory_transaction(self.db, snapshot=True) as tx:
                 queries = []
-                tx.definition_connection().set_trace_callback(queries.append)
-                rows = tx.formation_data("a")
+                with trace_sql(tx.definition_connection(), queries):
+                    rows = tx.formation_data("a")
                 self.assertEqual(len(queries), 2)
                 self.assertEqual(sum(row[4] is not None for row in rows), size * width)
                 if size > 1:
@@ -328,7 +327,7 @@ class CharacterInventoryTests(unittest.TestCase):
     def test_missing_formation_character_is_not_reported_as_empty_slot(self):
         inventory.grant(self.db, "a", self.character())
         inventory.save_formation(self.db, "a", 0, [self.table(0, {"id": 7, "sn": 1}, None)])
-        with closing(sqlite3.connect(self.db)) as connection, connection:
+        with connect(self.db) as connection, connection:
             connection.execute("DELETE FROM character_instances WHERE user_id = ? AND char_id = ?",
                                ("a", 7))
         with self.assertRaisesRegex(LookupError, "missing from inventory") as error:
@@ -368,11 +367,11 @@ class CharacterInventoryTests(unittest.TestCase):
 
         def fail_second(transaction, user_id, table_id, slots):
             if table_id == 1:
-                raise sqlite3.IntegrityError("rejected")
+                raise StorageConflict("rejected")
             return replace(transaction, user_id, table_id, slots)
 
         with mock.patch.object(database.character.CharacterInventoryTransaction, "replace_formation", fail_second):
-            with self.assertRaises(sqlite3.IntegrityError):
+            with self.assertRaises(StorageConflict):
                 inventory.save_formation(self.db, "a", 0, [self.table(0, None), self.table(1, None)])
         self.assertEqual(inventory.equip_data(self.db, "a"), before)
 
@@ -380,7 +379,7 @@ class CharacterInventoryTests(unittest.TestCase):
         def attempt(_):
             try:
                 return inventory.grant(self.db, "a", self.character())
-            except sqlite3.IntegrityError:
+            except StorageConflict:
                 return False
 
         with ThreadPoolExecutor(max_workers=2) as executor:

@@ -1,13 +1,12 @@
 import base64
 import copy
 import json
-import sqlite3
 import tempfile
 import unittest
-import uuid
 from concurrent.futures import ThreadPoolExecutor
+from database.core import StorageConflict
+from tests.mysql_instance import test_db
 from email.message import Message
-from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import Mock, patch
 from urllib.parse import urlencode
@@ -56,8 +55,10 @@ class GachaTests(unittest.TestCase):
                 self.assertIn({"id": 1038, "weight": 1}, entries)
 
     def setUp(self):
-        self.db = str(Path.cwd() / (".gacha-test-" + uuid.uuid4().hex + ".sqlite"))
-        self.addCleanup(self.cleanup_database)
+        import tempfile
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        self.db = test_db(directory.name)
         fixtures.create_saves(self.db, [("a", 7), ("b", 7), ("empty", 8)])
         inventory.initialize(self.db)
         gacha.initialize(self.db)
@@ -67,7 +68,7 @@ class GachaTests(unittest.TestCase):
                 tx.put(user, "friend", 20000)
         self.starter = {
             "char_id": 7, "serial_no": 0, "lv": 30, "exp": 123,
-            "param": {"em_id": 7, "em_name": "既有角色", "model_id": 42,
+            "param": {"rarity_id": 0, "em_id": 7, "em_name": "既有角色", "model_id": 42,
                       "em_spat": {}, "em_cnat": {}, "em_cnat2": {},
                       "detail": {"known": [1, 2]}},
             "awake_param": {"level": 9}, "grace": [3], "skill": [4],
@@ -95,7 +96,7 @@ class GachaTests(unittest.TestCase):
 
     def test_empty_pools_close_and_cannot_be_enabled(self):
         with tempfile.TemporaryDirectory() as root:
-            path = fixtures.two_databases(root)
+            path = test_db(root)
             gacha.initialize(path)
             for kind in database.gacha.POOL_KINDS:
                 if kind == "rare_10":
@@ -127,12 +128,13 @@ class GachaTests(unittest.TestCase):
         from .test_character_definitions import definition, parse_rows
         directory = tempfile.TemporaryDirectory()
         self.addCleanup(directory.cleanup)
-        path = fixtures.two_databases(directory.name)
+        path = test_db(directory.name)
         fixtures.create_saves(path, [("a", 7)])
         inventory.initialize(path)
         gacha.initialize(path)
         inventory.initialize_starter_inventory(path, "a", self.starter)
         catalog = parse_rows([definition(7, 42), definition(9, 77, 9)])
+        fixtures.publish_rarities(path, catalog)
         roster = [{"id": 9, "weight": 3}, {"id": 7, "weight": 1}]
         saved = database.gacha.save_pools(path, "friend", roster, 0, {7, 9})
         from database import admin_player
@@ -160,9 +162,6 @@ class GachaTests(unittest.TestCase):
         with self.assertRaises(LookupError):
             gacha.draw(path, "a", 1, "empty", catalog={9: catalog[9]}, random_pool=True)
 
-    def cleanup_database(self):
-        for suffix in ("", "-journal", "-wal", "-shm"):
-            Path(self.db + suffix).unlink(missing_ok=True)
 
     def test_draw_persists_clean_instances_and_preserves_formation_and_other_user(self):
         formation = inventory.equip_data(self.db, "a")
@@ -218,7 +217,7 @@ class GachaTests(unittest.TestCase):
         self.assertEqual(json.dumps(actual, ensure_ascii=False), json.dumps(extra, ensure_ascii=False))
         self.assertEqual(inventory.stock(self.db, "b")["stock_array"], [self.starter])
         with database.core.connect(self.db) as db:
-            columns = {row[1] for row in db.execute("PRAGMA table_info(character_instances)")}
+            columns = {row[0] for row in db.execute("SHOW COLUMNS FROM character_instances")}
             self.assertNotIn("data", columns)
             self.assertGreater(db.execute("SELECT COUNT(*) FROM character_instance_nodes").fetchone()[0], 0)
         with self.assertRaises(ValueError):
@@ -242,7 +241,7 @@ class GachaTests(unittest.TestCase):
         self.assertEqual(gacha.draw(self.db, "a", 1, "saved"), drawn)
         self.assertTrue(database.player.delete_save(self.db, "a"))
         with database.core.connect(self.db) as db:
-            columns = {row[1] for row in db.execute("PRAGMA table_info(gacha_draws)")}
+            columns = {row[0] for row in db.execute("SHOW COLUMNS FROM gacha_draws")}
             self.assertNotIn("result", columns)
             self.assertGreater(db.execute("SELECT count(*) FROM gacha_result_nodes").fetchone()[0], 0)
             self.assertEqual(db.execute(
@@ -261,7 +260,7 @@ class GachaTests(unittest.TestCase):
     def test_disabled_friend_draw_does_not_grant(self):
         directory = tempfile.TemporaryDirectory()
         self.addCleanup(directory.cleanup)
-        path = fixtures.two_databases(directory.name)
+        path = test_db(directory.name)
         fixtures.create_saves(path, [("a", 7)])
         inventory.initialize(path)
         gacha.initialize(path)
@@ -347,11 +346,11 @@ class GachaTests(unittest.TestCase):
 
         def fail_fifth(transaction, user_id, character_id, serial_no, data):
             if serial_no == 5:
-                raise sqlite3.IntegrityError("rejected")
+                raise StorageConflict("rejected")
             return add_character(transaction, user_id, character_id, serial_no, data)
 
         with patch.object(database.gacha.GachaTransaction, "add_character", fail_fifth):
-            with self.assertRaises(sqlite3.IntegrityError):
+            with self.assertRaises(StorageConflict):
                 gacha.draw(self.db, "a", 10)
         self.assertEqual(inventory.stock(self.db, "a"), before)
         self.assertEqual(inventory.equip_data(self.db, "a"), formation)
@@ -359,8 +358,8 @@ class GachaTests(unittest.TestCase):
 
     def test_request_record_failure_rolls_back_inventory(self):
         with patch.object(database.gacha.GachaTransaction, "record_draw",
-                          side_effect=sqlite3.IntegrityError("rejected")):
-            with self.assertRaises(sqlite3.IntegrityError):
+                          side_effect=StorageConflict("rejected")):
+            with self.assertRaises(StorageConflict):
                 gacha.draw(self.db, "a", 10, "request-1")
         self.assertEqual(inventory.count(self.db, "a"), {"num": 1})
 

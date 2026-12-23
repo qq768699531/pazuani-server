@@ -4,7 +4,7 @@ from functools import cache
 import re
 
 from game.character_sources import research_data
-from database import definitions
+from database.mysql_definitions import seed_data
 from game import puzzle_rules
 
 
@@ -15,7 +15,7 @@ ALIASES = {item["wikiName"]: label for label, item in POSTERS.items() if "wikiNa
 
 @cache
 def indexes():
-    symbols = {name: value for kind, value, name in definitions.read_client_symbols(definitions.DEFAULT_PATH)
+    symbols = {name: value for kind, value, name in seed_data()["client_symbols"]["rows"]
                if kind == "PuzzleSkillType"}
     return {family: symbols[row["type"]] for family, row in FAMILIES.items()}
 

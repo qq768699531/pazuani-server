@@ -10,9 +10,9 @@ import threading
 import pymysql
 from pymysql.constants import CLIENT
 
-from . import core, definitions, mysql_definitions
+from . import core, mysql_definitions
 
-MYSQL = core._load_statements("mysql_statements.sql")
+MYSQL = core._STATEMENTS
 SCHEMA = [part.strip() for sql in MYSQL.values() if sql.startswith("CREATE TABLE")
           for part in sql.split(";") if part.strip()]
 PLAYER_TABLES = {sql.split()[5] for sql in SCHEMA}
@@ -25,7 +25,7 @@ BACKUP = "pazuani-backup"
 
 @lru_cache(maxsize=1024)
 def _bind(sql):
-    """Translate SQLite numbered and anonymous parameters, never their values."""
+    """Translate numbered and anonymous parameters, never their values."""
     indexes = []
     def marker(match):
         index = int(match[1]) - 1 if match[1] else max(indexes, default=-1) + 1
@@ -154,9 +154,9 @@ class Pool:
                     cur.execute(MYSQL["initialize_" + table])
                 db.commit()
 
-    def verify(self, *, initialize=False, source=definitions.DEFAULT_PATH):
+    def verify(self, *, initialize=False):
         if initialize:
-            self._initialize(source)
+            self._initialize()
         with self.lease() as db, db.cursor() as cur:
             self._check_instance(cur)
             cur.execute("SELECT table_name,engine FROM information_schema.tables WHERE table_schema=DATABASE()")
@@ -173,7 +173,7 @@ class Pool:
         if name != self.database or not version.startswith("8."):
             raise ValueError("unexpected MySQL instance")
 
-    def _initialize(self, source):
+    def _initialize(self):
         if self.database not in (PRIMARY, "pazuani_test"):
             raise ValueError("unexpected initialization target")
         with self.lease() as db, db.cursor() as cur:
@@ -187,12 +187,10 @@ class Pool:
                 cur.execute("SELECT table_name,engine FROM information_schema.tables WHERE table_schema=DATABASE()")
                 tables = dict(cur.fetchall())
         if set(tables) == PLAYER_TABLES and set(tables.values()) == {"InnoDB"}:
-            mysql_definitions.import_catalog(self, source)
+            mysql_definitions.import_catalog(self)
 
 
 class _Reader:
-    mysql = True
-
     def __init__(self, session, shared):
         self.session = session
         self.shared = shared
@@ -207,7 +205,6 @@ class _Reader:
 
 
 class Session:
-    mysql = True
     statements = MYSQL
 
     def __init__(self, db):
@@ -269,9 +266,7 @@ class Session:
         if key in _WRITES or key in _READS:
             self.write = key in _WRITES
             return
-        if key in ("register_save_account", "register_named_account", "register_mobage_accounts"):
-            return
-        if sql.startswith("CREATE TABLE"):
+        if key and sql.startswith("CREATE TABLE"):
             return self.executescript(sql)
         query = MYSQL.get(key, sql)
         if (self.write and query.lstrip().upper().startswith("SELECT")

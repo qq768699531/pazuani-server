@@ -10,8 +10,8 @@ from urllib.parse import parse_qs, urljoin, urlsplit
 from urllib.request import Request, urlopen
 
 from game.character_sources import research_data
+from tools.research_paths import RESEARCH
 
-ROOT = Path(__file__).resolve().parents[1]
 BOARD = "https://forum.gamer.com.tw/B.php?bsn=23829"
 TOPIC = "https://forum.gamer.com.tw/C.php?bsn=23829&snA="
 FIELDS = {"編號", "稀有度", "武將名", "常時能力", "覺醒能力1", "覺醒能力2", "覺醒能力3"}
@@ -155,7 +155,7 @@ def scan(cache, topics=(), limit=10, offline=False, refresh=False):
 if __name__ == "__main__":
     cli = argparse.ArgumentParser(description=__doc__)
     cli.add_argument("topics", nargs="*", type=int, help="限定 snA，省略时自动遍历版面")
-    cli.add_argument("--cache", type=Path, default=ROOT / "research/character-audit/gamer")
+    cli.add_argument("--cache", type=Path, default=RESEARCH / "character-audit/gamer")
     cli.add_argument("--limit", type=int, default=10, help="本次最多联网读取的主题数，默认 10")
     mode = cli.add_mutually_exclusive_group()
     mode.add_argument("--offline", action="store_true", help="只读缓存，支持 b页号.html 和 t主题号.html")

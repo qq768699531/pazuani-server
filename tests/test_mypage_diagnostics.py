@@ -1,6 +1,7 @@
 import json
 import io
 import unittest
+from tests.mysql_instance import seed_db
 from email.message import Message
 from types import SimpleNamespace
 from unittest import mock
@@ -37,9 +38,9 @@ class MyPageDiagnosticsTests(unittest.TestCase):
               mock.patch.object(service, "response", return_value=b"response"),
               mock.patch.object(account_server.database.player, "save_exists", return_value=save_exists),
               mock.patch.object(numeric_rules, "load_commander_progression",
-                                return_value=numeric_rules.load_commander_progression()),
+                                return_value=numeric_rules.load_commander_progression(seed_db())),
               mock.patch.object(numeric_rules, "load_recovery_rules",
-                                return_value=numeric_rules.load_recovery_rules()),
+                                return_value=numeric_rules.load_recovery_rules(seed_db())),
               mock.patch.object(home_state, "mypage", side_effect=error, return_value=result)):
             capture = self.assertLogs(level="WARNING") if expect_warning else self.assertNoLogs(level="WARNING")
             with capture as logs:

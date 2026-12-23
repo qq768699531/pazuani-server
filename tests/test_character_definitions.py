@@ -2,9 +2,11 @@ import copy
 import base64
 import io
 import json
-import os
 import tempfile
 import unittest
+from tests.fixtures import replace_catalog
+from database.core import connect
+from tests.mysql_instance import seed_db, test_db
 from .isolated_server import run as run_isolated
 from concurrent.futures import ThreadPoolExecutor
 from email.message import Message
@@ -95,7 +97,7 @@ def records(rows):
 
 
 def parse_rows(rows):
-    return definitions.parse(*records(rows))
+    return definitions.parse(*records(rows), indexes=definition_database.read_indexes(seed_db()))
 
 
 def catalog():
@@ -118,7 +120,7 @@ class CharacterProjectionTests(unittest.TestCase):
         row["param"]["em_cnat"]["em_cnatname"] = "Skill one"
         row["param"]["em_cnat2"]["em_cnatname"] = "Skill two"
         self.catalog = parse_rows([row, definition(2, 2, 2)])
-        self.character = definitions.stock_character(self.catalog, 1)
+        self.character = definitions.stock_character(self.catalog, 1, db=seed_db())
         self.character.update(lv=7, exp=13, favorites=1)
         self.transaction = mock.Mock()
         self.transaction.save_exists.return_value = True
@@ -158,8 +160,8 @@ class CharacterProjectionTests(unittest.TestCase):
         docs[1][1]["param"]["cost"] = 17
         for level in range(1, 8):
             docs[4][0]["star_level"] = level
-            catalog = definitions.parse(*docs)
-            unit = definitions.stock_character(catalog, 41)
+            catalog = definitions.parse(*docs, indexes=definition_database.read_indexes(seed_db()))
+            unit = definitions.stock_character(catalog, 41, db=seed_db())
             self.assertEqual(unit["param"]["cost"], 100)
             self.assertEqual(unit["param"]["rarity_id"], 2)
             self.assertEqual(unit["awake_param"]["cost"], 100)
@@ -167,10 +169,10 @@ class CharacterProjectionTests(unittest.TestCase):
         self.assertEqual(docs[1][0]["param"]["cost"], 100)
         docs[1][0]["param"]["cost"] = -1
         with self.assertRaisesRegex(ValueError, "team cost"):
-            definitions.parse(*docs)
+            definitions.parse(*docs, indexes=definition_database.read_indexes(seed_db()))
 
     def test_saved_cost_is_refreshed_for_stock_and_formation(self):
-        saved = definitions.stock_character(self.catalog, 1)
+        saved = definitions.stock_character(self.catalog, 1, db=seed_db())
         saved["param"]["cost"] = 27
         formation, stock = self.read(saved, self.catalog)
         self.assertEqual(formation, stock)
@@ -215,7 +217,7 @@ class CharacterProjectionTests(unittest.TestCase):
                            "complete_character_definition_unavailable"))
 
     def test_existing_skill_snapshot_is_resolved_against_current_character_definition(self):
-        complete = definitions.stock_character(self.catalog, 1)
+        complete = definitions.stock_character(self.catalog, 1, db=seed_db())
         complete["param"]["em_cnat"]["em_cnatname"] = "Outdated"
         complete["lv"], complete["exp"] = 9, 123
         original = copy.deepcopy(complete)
@@ -229,20 +231,20 @@ class CharacterProjectionTests(unittest.TestCase):
         documents = records([definition(1, 1, 1)])
         documents[1][0]["skill_ids"]["em_cnat"] = 999
         with self.assertRaisesRegex(ValueError, "character_id=1 field=em_cnat skill_id=999"):
-            definitions.parse(*documents)
+            definitions.parse(*documents, indexes=definition_database.read_indexes(seed_db()))
         documents = records([definition(1, 1, 1)])
         documents[2][1]["effect_id"] = 998
         with self.assertRaisesRegex(ValueError, "skill_id=1 effect_id=998"):
-            definitions.parse(*documents)
+            definitions.parse(*documents, indexes=definition_database.read_indexes(seed_db()))
         documents = records([definition(1, 1, 1)])
         documents[1][0]["skill_ids"]["em_spat"] = 1
         with self.assertRaisesRegex(ValueError, "kind mismatch: character_id=1 field=em_spat skill_id=1"):
-            definitions.parse(*documents)
+            definitions.parse(*documents, indexes=definition_database.read_indexes(seed_db()))
 
     def test_catalog_cannot_replace_an_invalid_inventory_instance(self):
         bad = copy.deepcopy(self.character)
         del bad["param"]["em_spat"]
-        for catalog in (None, self.catalog, service.load_character_catalog(definitions.DEFAULT_CATALOG)):
+        for catalog in (None, self.catalog, service.load_character_catalog(seed_db())):
             with self.assertRaises(character_inventory.FormationUnavailable) as caught:
                 self.read(bad, catalog)
             details = caught.exception.diagnostics
@@ -255,7 +257,7 @@ class CharacterProjectionTests(unittest.TestCase):
 class ProvisionalCharacterCatalogTests(unittest.TestCase):
     def test_direct_index_references_expand_complete_parameters(self):
         documents = list(records([definition(), definition(73, 28, 1)]))
-        library = skill_definitions.parse(documents[2], documents[3])
+        library = skill_definitions.parse(documents[2], documents[3], definition_database.read_indexes(seed_db()))
         selected = (("em_spat", 0), ("em_cnat", 126), ("em_cnat2", 0),
                     ("em_cnat3", None), ("em_cnat4", 40))
         for field, index in selected:
@@ -268,13 +270,13 @@ class ProvisionalCharacterCatalogTests(unittest.TestCase):
             param[prefix + "inst"] = "Example description"
             documents[1][0]["skill_ids"][field] = {"type_index": index, "param": param}
 
-        catalog = definitions.parse(*documents)
+        catalog = definitions.parse(*documents, indexes=definition_database.read_indexes(seed_db()))
         self.assertEqual(len(documents[2]), 10)
         for field, index in selected:
             type_field = "em_geo" if field == "em_spat" else "em_cnattypeid"
             self.assertEqual(catalog[41]["param"][field][type_field],
                              0 if index is None else index + 1)
-        stock = definitions.stock_character(catalog, 41)
+        stock = definitions.stock_character(catalog, 41, db=seed_db())
         character_inventory._encode_character(stock)
         status = {field: catalog[41]["param"][field] for field in character_detail.STATUS_FIELDS}
         self.assertEqual(character_detail.status({"em_id": 41}, {41: {"status": status}}), status)
@@ -285,7 +287,7 @@ class ProvisionalCharacterCatalogTests(unittest.TestCase):
     def test_load_reports_referenced_known_placeholders_without_claiming_other_entries(self):
         documents = list(records([definition(), definition(73, 28, 1)]))
         documents[2][0].update(name="Default special", description="Default special attack.")
-        indexes = definition_database.read_indexes()
+        indexes = definition_database.read_indexes(seed_db())
         with (mock.patch.object(definition_database, "read", return_value=(documents, indexes)),
               self.assertLogs(level="WARNING") as logs):
             catalog = definitions.load("catalog")
@@ -299,39 +301,27 @@ class ProvisionalCharacterCatalogTests(unittest.TestCase):
               self.assertNoLogs(level="WARNING")):
             definitions.load("catalog")
 
-    def test_launcher_loads_bundled_defaults_or_explicit_catalog_without_starting_a_server(self):
-        explicit = catalog()
-        for use_explicit in (False, True):
-            with tempfile.TemporaryDirectory() as directory:
-                configured = Path(directory) / "explicit.sqlite" if use_explicit else None
-                expected_path = configured if use_explicit else Path(directory) / "definitions.sqlite"
-                original_loader = service.load_character_catalog
-                with (mock.patch.object(server_main.account_server, "AccountServer") as create,
-                      mock.patch.object(server_main.logging, "basicConfig"),
-                      mock.patch.object(server_main.logging, "getLogger"),
-                      mock.patch.object(server_main.tutorial_catalog, "load"),
-                      mock.patch.object(service, "load_character_catalog",
-                                        side_effect=(original_loader if configured is None
-                                                     else lambda path: explicit)) as load):
-                    run_isolated(directory, character_catalog_path=configured)
-                load.assert_called_once_with(create.call_args.args[1])
-                self.assertEqual(create.call_args.args[1].definitions, expected_path)
-                loaded = create.call_args.kwargs["character_catalog"]
-                if use_explicit:
-                    self.assertEqual(set(loaded), {41, 73, 89})
-                else:
-                    self.assertEqual(len(loaded), 7547)
-                character_inventory._encode_character(
-                    definitions.stock_character(loaded, next(iter(loaded))))
+    def test_launcher_loads_configured_mysql_catalog(self):
+        with tempfile.TemporaryDirectory() as directory:
+            with (mock.patch.object(server_main.account_server, "AccountServer") as create,
+                  mock.patch.object(server_main.logging, "basicConfig"),
+                  mock.patch.object(server_main.logging, "getLogger"),
+                  mock.patch.object(service, "load_character_catalog", wraps=service.load_character_catalog) as load):
+                run_isolated(directory)
+            db = create.call_args.args[1]
+            load.assert_called_once_with(db)
+            loaded = create.call_args.kwargs["character_catalog"]
+            self.assertEqual(len(loaded), 7547)
+            character_inventory._encode_character(definitions.stock_character(loaded, next(iter(loaded)), db=db))
 
     def test_bundled_catalog_exactly_covers_local_resource_id_convention(self):
         with self.assertNoLogs(level="INFO"):
-            catalog = definitions.load(definitions.DEFAULT_CATALOG)
+            catalog = definitions.load(seed_db())
         self.assertEqual(len(catalog), 7547)
         self.assertTrue(all(identifier == row["model_id"] for identifier, row in catalog.items()))
         for character_id, row in catalog.items():
             with self.subTest(character_id=character_id):
-                character = definitions.stock_character(catalog, character_id)
+                character = definitions.stock_character(catalog, character_id, db=seed_db())
                 character_inventory._encode_character(character)
                 status = {field: row["param"][field] for field in character_detail.STATUS_FIELDS}
                 character_detail.status({"em_id": character_id}, {character_id: {"status": status}})
@@ -339,7 +329,7 @@ class ProvisionalCharacterCatalogTests(unittest.TestCase):
                     self.assertTrue(character["param"][field])
         for unknown in (0, 2 ** 31 - 1):
             with self.subTest(unknown=unknown), self.assertRaises(LookupError):
-                definitions.stock_character(catalog, unknown)
+                definitions.stock_character(catalog, unknown, db=seed_db())
 
 class CharacterDefinitionTests(unittest.TestCase):
     def test_character_list_uses_character_id_not_collection_or_model_id(self):
@@ -357,14 +347,14 @@ class CharacterDefinitionTests(unittest.TestCase):
     def test_story_character_does_not_override_explicit_catalog(self):
         characters = {32000: {"name": "Explicit", "model_id": 28, "star_id": 2}}
         self.assertEqual(service.character_list(
-            {"chara_id_list": "[32000]"}, characters, story_characters=service.load_story_character()),
+            {"chara_id_list": "[32000]"}, characters, story_characters=service.load_story_character(seed_db())),
             {"nameList": ["Explicit"], "modelIdList": [28], "rarityList": [2]})
 
     def test_story_character_rejects_model_not_in_resource_manifest(self):
         invalid = {"id": 32000, "name": "NPC", "model_id": 2147483647, "star_id": 0}
         with mock.patch.object(definition_database, "read_story_characters", return_value=[invalid]):
             with self.assertRaisesRegex(ValueError, "invalid story character definition"):
-                service.load_story_character()
+                service.load_story_character(seed_db())
 
     def test_shared_skill_validation_does_not_repeat_for_each_character(self):
         one = records([definition()])
@@ -374,10 +364,10 @@ class CharacterDefinitionTests(unittest.TestCase):
             two[index].extend(extra[index])
         two[1][1]["skill_ids"] = copy.deepcopy(one[1][0]["skill_ids"])
         with mock.patch.object(character_detail, "_parameters", wraps=character_detail._parameters) as validate:
-            definitions.parse(*one)
+            definitions.parse(*one, indexes=definition_database.read_indexes(seed_db()))
             one_count = validate.call_count
             validate.reset_mock()
-            catalog = definitions.parse(*two)
+            catalog = definitions.parse(*two, indexes=definition_database.read_indexes(seed_db()))
             self.assertEqual(validate.call_count, one_count)
         original = copy.deepcopy(catalog[73])
         catalog[41]["param"]["em_cnat"]["em_cnat_red"] = 999.0
@@ -387,8 +377,8 @@ class CharacterDefinitionTests(unittest.TestCase):
         documents = records([definition(), definition(73, 28, 1)])
         documents[2][5]["name"] = "Second special"
         with tempfile.TemporaryDirectory() as directory:
-            output = Path(directory) / "catalog.sqlite"
-            definition_database.create(output, documents, definition_database.read_indexes())
+            output = test_db(directory)
+            replace_catalog(output, documents, definition_database.read_indexes(seed_db()))
             with self.assertNoLogs(level="INFO"):
                 first = definitions.load(output)
             special = documents[1][1]["skill_ids"]["em_spat"]
@@ -404,7 +394,7 @@ class CharacterDefinitionTests(unittest.TestCase):
         shared["em_cnat2"] = shared["em_cnat"]
         documents[1][1]["skill_ids"]["em_cnat2"] = shared["em_cnat"]
         before = copy.deepcopy(documents)
-        first = definitions.parse(*documents)
+        first = definitions.parse(*documents, indexes=definition_database.read_indexes(seed_db()))
         expected = copy.deepcopy(first)
         self.assertEqual(documents, before)
         first[41]["param"]["em_cnat"]["em_cnat_red"] = 999.0
@@ -413,7 +403,7 @@ class CharacterDefinitionTests(unittest.TestCase):
         self.assertEqual(first[41]["param"]["em_cnat2"], expected[41]["param"]["em_cnat2"])
         self.assertEqual(first[73], expected[73])
         self.assertEqual(documents, before)
-        self.assertEqual(definitions.parse(*documents), expected)
+        self.assertEqual(definitions.parse(*documents, indexes=definition_database.read_indexes(seed_db())), expected)
 
     def test_complete_parameters_preserve_types_and_editable_values(self):
         row = definition()
@@ -432,7 +422,7 @@ class CharacterDefinitionTests(unittest.TestCase):
                          | definitions.PARAM_LONGS | definitions.PARAM_DOUBLES
                          | definitions.PARAM_STRINGS | {"has_description", "em_spat", *definitions.SKILLS})
         self.assertEqual(parsed["star_level"], 3)
-        character = definitions.stock_character({41: parsed}, 41)
+        character = definitions.stock_character({41: parsed}, 41, db=seed_db())
         self.assertEqual((character["lv"], character["exp"], character["grace"], character["skill"]),
                          (1, 0, [], []))
         character["param"]["em_cnat"]["em_cnat_pink"] = 1
@@ -441,7 +431,7 @@ class CharacterDefinitionTests(unittest.TestCase):
         changed["param"]["em_atmini"] = 120
         changed["param"]["em_atmax"] = 180
         changed["param"]["em_cnat"]["em_cnat_red"] = 130.0
-        instance = definitions.stock_character(parse_rows([changed]), 41)
+        instance = definitions.stock_character(parse_rows([changed]), 41, db=seed_db())
         self.assertEqual((instance["param"]["em_atmini"], instance["param"]["em_cnat"]["em_cnat_red"]),
                          (120, 130.0))
 
@@ -473,9 +463,9 @@ class CharacterDefinitionTests(unittest.TestCase):
             with self.subTest(change=change), self.assertRaises(ValueError):
                 parse_rows(rows)
         with self.assertRaises(LookupError):
-            definitions.stock_character(catalog(), 1)
+            definitions.stock_character(catalog(), 1, db=seed_db())
         with self.assertRaises(ValueError):
-            definitions.parse([], [], [], [], [], [])
+            definitions.parse([], [], [], [], [], [], indexes=definition_database.read_indexes(seed_db()))
 
     def test_database_requires_verified_associations(self):
         documents = records([definition(), definition(73, 28, 1)])
@@ -484,23 +474,23 @@ class CharacterDefinitionTests(unittest.TestCase):
         documents[2][6]["name"] = "Second skill"
         documents[3][6]["param"]["em_cnat_red"] = 170.0
         with tempfile.TemporaryDirectory() as directory:
-            path = Path(directory) / "catalog.sqlite"
-            indexes = definition_database.read_indexes()
-            definition_database.create(path, documents, indexes)
+            path = test_db(directory)
+            indexes = definition_database.read_indexes(seed_db())
+            replace_catalog(path, documents, indexes)
             actual = service.load_character_catalog(path)
             self.assertEqual(actual[41]["param"]["em_cnat"]["em_cnatname"], "First skill")
             self.assertEqual(actual[41]["param"]["em_cnat"]["em_cnat_red"], 130.0)
             self.assertEqual(actual[73]["param"]["em_cnat"]["em_cnatname"], "Second skill")
             self.assertEqual(actual[73]["param"]["em_cnat"]["em_cnat_red"], 170.0)
             documents[2][1]["effect_id"] = 99999
-            invalid = Path(directory) / "invalid.sqlite"
-            definition_database.create(invalid, documents, indexes)
+            invalid = test_db(Path(directory) / "invalid")
+            replace_catalog(invalid, documents, indexes)
             with self.assertRaises(ValueError):
                 service.load_character_catalog(invalid)
 
     def test_collection_shows_unowned_without_granting_or_inventing_ids(self):
         characters = catalog()
-        owned = definitions.stock_character(characters, 41)
+        owned = definitions.stock_character(characters, 41, db=seed_db())
         stock = {"stock_array": [owned]}
         before = copy.deepcopy(stock)
         result = character_collection.from_stock(
@@ -530,10 +520,11 @@ class TutorialAcquisitionTests(unittest.TestCase):
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
         self.addCleanup(self.temp.cleanup)
-        self.db = fixtures.two_databases(self.temp.name)
+        self.db = test_db(self.temp.name)
         database.player.initialize_saves(self.db)
         character_inventory.initialize(self.db)
         self.characters = catalog()
+        fixtures.publish_rarities(self.db, self.characters)
         self.tutorials = tutorial_catalog.parse(tutorial_rows(), self.characters)
 
     def create(self, user_id, selection):
@@ -618,10 +609,10 @@ class TutorialAcquisitionTests(unittest.TestCase):
         self.assertEqual(character_inventory.stock(self.db, "user")["stock_array"][0]["char_id"], 41)
 
     def test_mypage_rejects_incomplete_character_without_writing(self):
-        self.characters = definitions.load(definitions.DEFAULT_CATALOG)
+        self.characters = definitions.load(seed_db())
         self.tutorials[0]["character_id"] = 1
         self.create("user", 0)
-        incomplete = definitions.stock_character(self.characters, 1)
+        incomplete = definitions.stock_character(self.characters, 1, db=seed_db())
         for field in ("em_spat", "em_cnat", "em_cnat2"):
             del incomplete["param"][field]
         encoded = json.dumps(incomplete)
@@ -736,14 +727,14 @@ class TutorialAcquisitionTests(unittest.TestCase):
     def test_new_save_uses_configured_resources_and_home_reads_saved_name_and_model(self):
         self.create("user", 0)
         self.create("other", 1)
-        resource_rules = numeric_rules.load_recovery_rules()
+        resource_rules = numeric_rules.load_recovery_rules(seed_db())
         with database.commander.commander_transaction(self.db) as transaction:
             saved = transaction.read("user")
             self.assertEqual((saved[0], saved[1], saved[2], saved[3]),
                              (resource_rules["initial_stamina"], 100, resource_rules["initial_bp"], 100))
-        economy = numeric_rules.load_economy_rewards()
+        economy = numeric_rules.load_economy_rewards(seed_db())
         self.assertEqual(home_state.menu(self.db, "user", economy)["name"], "Player")
-        settings = {**numeric_rules.load_home_menu()["initial_settings"], "bgno": 7}
+        settings = {**numeric_rules.load_home_menu(seed_db())["initial_settings"], "bgno": 7}
         home_state.save_settings(self.db, "user", "Chosen name", settings)
         self.create("user", 0)
         menu = home_state.menu(self.db, "user", economy)
@@ -754,14 +745,14 @@ class TutorialAcquisitionTests(unittest.TestCase):
         adjusted = {"restaurant": {"gauge_thresholds": [90, 70, 50, 30, 10, 0]}}
         self.assertEqual(home_state.menu(self.db, "user", adjusted)["gauge_red_white_limit"], 90)
         self.assertEqual(home_state.menu(self.db, "other", economy)["name"], "Player")
-        commander_rules = numeric_rules.load_commander_progression()
+        commander_rules = numeric_rules.load_commander_progression(seed_db())
         home_state.consume_tutorial_bp(self.db, "user", commander_rules, resource_rules, now=100)
         self.create("user", 0)
         self.assertEqual(home_state.project(
             self.db, "user", commander_rules, resource_rules, now=100)["user_status"]["bp"], 2)
 
     def test_new_save_uses_editable_initial_display_name(self):
-        rules = {**numeric_rules.load_home_menu(), "initial_display_name": "Configured name"}
+        rules = {**numeric_rules.load_home_menu(seed_db()), "initial_display_name": "Configured name"}
         with mock.patch.object(numeric_rules, "load_home_menu", return_value=rules):
             self.create("user", 0)
         with database.commander.commander_transaction(self.db) as transaction:
@@ -772,8 +763,8 @@ class TutorialAcquisitionTests(unittest.TestCase):
         with database.commander.commander_transaction(self.db) as transaction:
             old = transaction.home_settings("user")
             transaction.update_home_settings("user", None, *old[1:])
-        rules = {**numeric_rules.load_home_menu(), "initial_display_name": "Configured name"}
-        economy = numeric_rules.load_economy_rewards()
+        rules = {**numeric_rules.load_home_menu(seed_db()), "initial_display_name": "Configured name"}
+        economy = numeric_rules.load_economy_rewards(seed_db())
         with mock.patch.object(numeric_rules, "load_home_menu", return_value=rules) as load, \
                 mock.patch.object(database.character, "connect", side_effect=AssertionError("nested lease")):
             self.assertEqual(home_state.menu(self.db, "user", economy)["name"], "Configured name")
@@ -796,7 +787,7 @@ class TutorialAcquisitionTests(unittest.TestCase):
 
     def test_home_name_validation_and_persistence_failures_leave_null_name_unchanged(self):
         self.create("user", 0)
-        economy = numeric_rules.load_economy_rewards()
+        economy = numeric_rules.load_economy_rewards(seed_db())
         with database.commander.commander_transaction(self.db) as transaction:
             old = transaction.home_settings("user")
         for invalid_settings in ({**old[1], "bgno": -1}, {**old[1], "reduced_flag": 2}):
@@ -806,7 +797,7 @@ class TutorialAcquisitionTests(unittest.TestCase):
                 self._assert_invalid_settings_preserved(economy, invalid_settings, old)
         with database.commander.commander_transaction(self.db) as transaction:
             transaction.update_home_settings("user", None, *old[1:])
-        invalid_rules = {**numeric_rules.load_home_menu(), "initial_display_name": ""}
+        invalid_rules = {**numeric_rules.load_home_menu(seed_db()), "initial_display_name": ""}
         with mock.patch.object(numeric_rules, "load_home_menu", return_value=invalid_rules):
             with self.assertRaises(ValueError):
                 home_state.menu(self.db, "user", economy)
@@ -834,8 +825,8 @@ class TutorialAcquisitionTests(unittest.TestCase):
 
     def test_concurrent_home_and_custom_name_write_preserve_custom_name(self):
         self.create("user", 0)
-        settings = numeric_rules.load_home_menu()["initial_settings"]
-        economy = numeric_rules.load_economy_rewards()
+        settings = numeric_rules.load_home_menu(seed_db())["initial_settings"]
+        economy = numeric_rules.load_economy_rewards(seed_db())
         with database.commander.commander_transaction(self.db) as transaction:
             old = transaction.home_settings("user")
             transaction.update_home_settings("user", None, *old[1:])
@@ -897,8 +888,8 @@ class TutorialAcquisitionTests(unittest.TestCase):
         recovery.initialize(self.db)
         self.create("user", 0)
         database.player.mark_tutorial_complete(self.db, "user")
-        commander_rules = numeric_rules.load_commander_progression()
-        resource_rules = numeric_rules.load_recovery_rules()
+        commander_rules = numeric_rules.load_commander_progression(seed_db())
+        resource_rules = numeric_rules.load_recovery_rules(seed_db())
         old = commander_state.recovery_rules(1, resource_rules)
         recovery.update(self.db, "user", old, resource="stamina", amount=10, now=100)
         with self.assertRaises(RuntimeError):
@@ -922,14 +913,14 @@ class TutorialAcquisitionTests(unittest.TestCase):
     def test_replay_returns_actual_character_without_mutating_any_inventory(self):
         self.create("user", 0)
         payload = {**self.payload("user"), "select_chara_no": 2}
-        replay = service.tutorial_replay(payload, self.characters, self.tutorials)
+        replay = service.tutorial_replay(payload, self.characters, self.tutorials, db=self.db)
         self.assertEqual(replay["firstTeamList"], [89])
         self.assertEqual(replay["stockCharaList"][0]["char_id"], 89)
         self.assertEqual(character_inventory.stock(self.db, "user")["stock_array"][0]["char_id"], 41)
         self.assertEqual(database.player.starter_selection(self.db, "user"), 0)
         payload["select_chara_no"] = True
         with self.assertRaises(ValueError):
-            service.tutorial_replay(payload, self.characters, self.tutorials)
+            service.tutorial_replay(payload, self.characters, self.tutorials, db=self.db)
 
     @mock.patch("game.signed_dispatch.OPEN_PATHS", service.IMPLEMENTED_POST_PATHS)
     def test_isolated_signed_routes_and_missing_mapping(self):
@@ -1034,8 +1025,8 @@ class TutorialAcquisitionTests(unittest.TestCase):
         recovery.initialize(self.db)
         with database.commander.commander_transaction(self.db) as transaction:
             commander_state.award_in_transaction(
-                transaction, "user", 100, numeric_rules.load_commander_progression(),
-                numeric_rules.load_recovery_rules())
+                transaction, "user", 100, numeric_rules.load_commander_progression(seed_db()),
+                numeric_rules.load_recovery_rules(seed_db()))
         handler = request(service.MY_PAGE_PATH, payload, self.tutorials)
         handler.send_response.assert_called_once_with(200)
         plaintext = wire_protocol.transform(base64.b64decode(handler.wfile.getvalue()), config[0]).decode()
@@ -1059,7 +1050,7 @@ class TutorialAcquisitionTests(unittest.TestCase):
         initial_home.send_response.assert_called_once_with(200)
         plaintext = wire_protocol.transform(base64.b64decode(initial_home.wfile.getvalue()), config[0]).decode()
         self.assertEqual(json.loads(plaintext.split("\n", 2)[2])["name"], "Player")
-        settings = numeric_rules.load_home_menu()["initial_settings"]
+        settings = numeric_rules.load_home_menu(seed_db())["initial_settings"]
         home_state.save_settings(self.db, "user", "Stored player", settings)
         with (mock.patch.object(tutorial_fixture, "build_home_menu",
                                 side_effect=AssertionError("home fixture must not run"), create=True),

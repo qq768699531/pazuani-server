@@ -1,9 +1,7 @@
-import os
-import sqlite3
 import tempfile
 import unittest
-from contextlib import closing
 
+from tests.mysql_instance import test_db
 from game import character_formation_protocol as protocol
 from game import character_inventory as inventory
 from . import fixtures
@@ -13,12 +11,12 @@ class FormationProtocolTests(unittest.TestCase):
     def setUp(self):
         self.directory = tempfile.TemporaryDirectory()
         self.addCleanup(self.directory.cleanup)
-        self.db = os.path.join(self.directory.name, "formations.sqlite")
+        self.db = test_db(self.directory.name)
         fixtures.create_saves(self.db, [("a", 7), ("b", 7)])
         inventory.initialize(self.db)
         inventory.grant(self.db, "a", {
             "char_id": 7, "serial_no": 2, "lv": 1, "exp": 0,
-            "param": {"em_id": 7, "em_name": "test",
+            "param": {"rarity_id": 0, "em_id": 7, "em_name": "test",
                       "em_spat": {}, "em_cnat": {}, "em_cnat2": {}}, "awake_param": {},
         })
         inventory.save_formation(

@@ -1,11 +1,12 @@
 import json
-import sqlite3
 import tempfile
 import unittest
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
 from unittest import mock
 
+from database.core import StorageConflict
+from tests.mysql_instance import test_db
 from game import character_inventory
 import database
 import database.definitions
@@ -21,7 +22,7 @@ class RestaurantTests(unittest.TestCase):
     def setUp(self):
         directory = tempfile.TemporaryDirectory()
         self.addCleanup(directory.cleanup)
-        self.db = fixtures.two_databases(directory.name)
+        self.db = test_db(directory.name)
         self.now = datetime(2026, 12, 13, 15, 59, 58, tzinfo=timezone.utc)
         clock = mock.patch("game.server_clock.unix_seconds", return_value=int(self.now.timestamp()))
         clock.start()
@@ -31,7 +32,7 @@ class RestaurantTests(unittest.TestCase):
         restaurant.initialize(self.db)
         character_inventory.initialize(self.db)
         self.starter = {"char_id": 1, "serial_no": 0, "lv": 1, "exp": 0, "awake_param": {},
-                        "param": {"em_id": 1, "em_name": "角色一", "em_spat": {}, "em_cnat": {}, "em_cnat2": {}}}
+                        "param": {"rarity_id": 0, "em_id": 1, "em_name": "角色一", "em_spat": {}, "em_cnat": {}, "em_cnat2": {}}}
         character_inventory.initialize_starter_inventory(self.db, "a", self.starter)
         self.catalog = {
             1: {"name": "角色一", "model_id": 7, "param": dict(em_hpmax=100, em_atmax=80, em_remax=40)},
@@ -131,8 +132,8 @@ class RestaurantTests(unittest.TestCase):
 
     def test_atomic_failure_and_concurrent_first_visits(self):
         with mock.patch.object(database.restaurant.RestaurantTransaction, "record_restaurant_home",
-                               side_effect=sqlite3.IntegrityError("rejected")):
-            with self.assertRaises(sqlite3.IntegrityError):
+                               side_effect=StorageConflict("rejected")):
+            with self.assertRaises(StorageConflict):
                 restaurant.home(self.db, "a", False, now=self.now)
         self.assertIsNone(self.state("a"))
         with ThreadPoolExecutor(max_workers=4) as executor:
@@ -146,7 +147,7 @@ class RestaurantTests(unittest.TestCase):
         restaurant.home(self.db, "a", False, now=self.now)
         restaurant.initialize(self.db)
         for rate in (-0.01, 1.01, "bad"):
-            with self.subTest(rate=rate), self.assertRaises(sqlite3.IntegrityError):
+            with self.subTest(rate=rate), self.assertRaises(StorageConflict):
                 self.set_fullness("a", rate)
         self.assertTrue(database.player.delete_save(self.db, "a"))
         self.assertIsNone(self.state("a"))
@@ -366,8 +367,8 @@ class RestaurantTests(unittest.TestCase):
         before = self.state("a")
         later = self.now + timedelta(days=2)
         with mock.patch.object(database.restaurant.RestaurantTransaction, "put",
-                               side_effect=sqlite3.IntegrityError("rejected")):
-            with self.assertRaises(sqlite3.IntegrityError):
+                               side_effect=StorageConflict("rejected")):
+            with self.assertRaises(StorageConflict):
                 restaurant.home(self.db, "a", True, now=later)
         self.assertEqual(self.state("a"), before)
         self.assertEqual(restaurant.home(self.db, "a", True, now=later)["reduce_gauge_rate"], 0.2)
@@ -404,9 +405,9 @@ class RestaurantTests(unittest.TestCase):
         self.set_fullness("a", 0.9)
         before = self.resources()
         with mock.patch.object(database.restaurant.RestaurantTransaction, "update_restaurant_fullness",
-                               side_effect=sqlite3.IntegrityError("rejected")):
+                               side_effect=StorageConflict("rejected")):
             for meal in (0, 4):
-                with self.subTest(meal=meal), self.assertRaises(sqlite3.IntegrityError):
+                with self.subTest(meal=meal), self.assertRaises(StorageConflict):
                     restaurant.give(self.db, "a", meal)
         self.assertEqual(self.resources(), before)
         self.assertEqual(self.state("a")[0], 0.9)
@@ -478,8 +479,8 @@ class RestaurantTests(unittest.TestCase):
         self.seed_food()
         self.set_fullness("a", 1)
         with mock.patch.object(database.restaurant.RestaurantTransaction, "update_restaurant_fullness",
-                               side_effect=sqlite3.IntegrityError("rejected")):
-            with self.assertRaises(sqlite3.IntegrityError):
+                               side_effect=StorageConflict("rejected")):
+            with self.assertRaises(StorageConflict):
                 restaurant.details(self.db, "a", self.catalog)
         self.assertEqual(self.resources()[0], (0, 0))
         self.assertIsNone(restaurant.exit_restaurant(self.db, "a", now=self.now))
@@ -487,8 +488,8 @@ class RestaurantTests(unittest.TestCase):
         later = self.now + timedelta(days=2)
         self.assertTrue(restaurant.home(self.db, "a", False, now=later)["is_reduce_gauge"])
         with mock.patch.object(database.restaurant.RestaurantTransaction, "put",
-                               side_effect=sqlite3.IntegrityError("rejected")):
-            with self.assertRaises(sqlite3.IntegrityError):
+                               side_effect=StorageConflict("rejected")):
+            with self.assertRaises(StorageConflict):
                 restaurant.exit_restaurant(self.db, "a", now=later)
         self.assertIsNone(self.state("a")[2])
         self.assertEqual(restaurant.exit_restaurant(self.db, "a", now=later), {})

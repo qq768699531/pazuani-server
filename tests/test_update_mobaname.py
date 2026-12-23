@@ -1,9 +1,10 @@
 import base64
 import io
 import json
-import sqlite3
 import tempfile
 import unittest
+from database.core import StorageConflict, StorageError
+from tests.mysql_instance import test_db
 from .isolated_server import endpoint
 from email.message import Message
 from urllib.parse import urlencode
@@ -24,17 +25,16 @@ from game import numeric_rules
 from game import service
 from game import tutorial_catalog
 from game import wire_protocol
-from . import fixtures
 
 
 class UpdateMobanameTests(unittest.TestCase):
     def setUp(self):
         self.temporary = tempfile.TemporaryDirectory()
         self.addCleanup(self.temporary.cleanup)
-        self.paths = fixtures.two_databases(self.temporary.name)
+        self.paths = test_db(self.temporary.name)
         self.cipher, self.signature = b"test-cipher", b"test-signature"
         self.config = (self.cipher, self.signature, 63000)
-        self.characters = service.load_character_catalog(self.paths.definitions)
+        self.characters = service.load_character_catalog(self.paths)
         self.tutorials = tutorial_catalog.load(self.paths, self.characters)
         self.set_initial_name("Synced Player")
         self.server = self.make_server()
@@ -285,8 +285,8 @@ class UpdateMobanameTests(unittest.TestCase):
                 account_deletion.withdraw(self.paths, user, clock.return_value)
             with database.core.connect(self.paths) as db:
                 db.execute("CREATE TRIGGER fail_delete BEFORE DELETE ON account_display_names "
-                           "BEGIN SELECT RAISE(ABORT, 'stop'); END")
-            with self.assertRaises(sqlite3.IntegrityError):
+                           "FOR EACH ROW SIGNAL SQLSTATE '23000' SET MYSQL_ERRNO=1062, MESSAGE_TEXT='stop'")
+            with self.assertRaises(StorageConflict):
                 account_deletion.expire(self.paths, user)
             self.assertTrue(database.player.save_exists(self.paths, user))
             self.assertTrue(check())
@@ -395,7 +395,7 @@ class UpdateMobanameTests(unittest.TestCase):
 
         with (mock.patch.object(database.commander.CommanderTransaction,
                                 "initialize_account_display_name",
-                                side_effect=sqlite3.OperationalError("private sql")),
+                                side_effect=StorageError("private sql")),
               self.assertLogs(level="WARNING") as logs):
             failed = self.signed_request(
                 self.server, service.UPDATE_DISPLAY_NAME_PATH, self.update_payload("db-failed"))

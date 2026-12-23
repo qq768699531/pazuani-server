@@ -36,5 +36,5 @@ def complete_maxima(db, key, model, row, wiki):
             continue
         column = prefix + "max"
         db.execute(f"""UPDATE character_parameters SET {column}=? WHERE id=?
-                       AND {column}=(SELECT {column} FROM seed.character_parameters WHERE id=?)""",
+                       AND {column}=(SELECT {column} FROM seed_character_parameters WHERE id=?)""",
                    (other[high], key, key))

@@ -1,7 +1,8 @@
 import tempfile
 import unittest
-from pathlib import Path
 
+from database.core import connect
+from tests.mysql_instance import seed_db, test_db
 from database import admin_definitions as admin_database
 from game import character_definitions
 from game import character_collection
@@ -33,7 +34,7 @@ class AdminDatabaseTests(unittest.TestCase):
     def setUp(self):
         self.directory = tempfile.TemporaryDirectory()
         self.addCleanup(self.directory.cleanup)
-        self.path = fixtures.two_databases(self.directory.name)
+        self.path = test_db(self.directory.name)
         database.player.initialize_saves(self.path)
         character_inventory.initialize(self.path)
 
@@ -374,7 +375,7 @@ class AdminDatabaseTests(unittest.TestCase):
         restore.restore(self.path, commit=True)
         with core.connect(self.path) as db:
             self.assertEqual(db.execute("""SELECT name FROM skills JOIN skill_effects e
-                ON e.id=effect_id WHERE em_cnattypeid=0""").fetchall(), [("",)])
+                ON e.id=effect_id WHERE em_cnattypeid=0""").fetchall(), (("",),))
             for name, wire in (("背水の陣LV3", 23), ("闘気・炎LV6", 76), ("ウォータームーブ", 110)):
                 self.assertEqual(db.execute("""SELECT em_cnattypeid FROM skills JOIN skill_effects e
                     ON e.id=effect_id WHERE name=?""", (name,)).fetchone()[0], wire)
@@ -548,7 +549,7 @@ class AdminDatabaseTests(unittest.TestCase):
         self.assertEqual(catalog[1]["param"]["em_maxlv"], maximum)
         database.player.create_save(self.path, "player", 1)
         character_inventory.initialize_starter_inventory(
-            self.path, "player", character_definitions.stock_character(catalog, 1))
+            self.path, "player", character_definitions.stock_character(catalog, 1, db=seed_db()))
         admin_database.update_character_statistics(
             self.path, 1, {"em_maxlv": str(maximum + 1)}, updated["revision"])
         self.assertEqual(character_definitions.load(self.path)[1]["param"]["em_maxlv"], maximum + 1)
@@ -560,7 +561,7 @@ class AdminDatabaseTests(unittest.TestCase):
         catalog = character_definitions.load(self.path)
         database.player.create_save(self.path, "player", 1)
         character_inventory.initialize_starter_inventory(
-            self.path, "player", character_definitions.stock_character(catalog, 1))
+            self.path, "player", character_definitions.stock_character(catalog, 1, db=seed_db()))
         stock = character_inventory.stock(self.path, "player", catalog)
         before = catalog[1]["awake_param"].copy()
         detail = admin_database.character_detail(self.path, 1)
@@ -723,9 +724,7 @@ class AdminDatabaseTests(unittest.TestCase):
         fixtures.copy_skill(self.path, 99998, "skill", source["id"], source["revision"])
         special = next(row for row in library if row["kind"] == "special" and 1 <= row["param"]["em_geo"] <= 20)
         fixtures.copy_skill(self.path, 99997, "special", special["id"], special["revision"])
-        import sqlite3
-        from contextlib import closing
-        with closing(sqlite3.connect(self.path.definitions)) as db, db:
+        with connect(self.path) as db, db:
             db.execute("INSERT INTO special_effects VALUES (1, 100, 0, 0, 0)")
             db.execute("INSERT INTO specials VALUES (1, 'Legacy special', 'Unused legacy placeholder.', 1)")
         library = admin_database.skill_library(self.path)["records"]
@@ -752,7 +751,7 @@ class AdminDatabaseTests(unittest.TestCase):
                     "skill_3": 2000, "skill_4": 2001} for number in range(1, 21)]
         changes[0]["special"].update({"em_spattribute": 4, "em_spaticonid": 8, "em_spateffectid": 12})
         catalog, _ = admin_database.update_characters(self.path, changes)
-        definition_database.initialize(self.path)
+        self.path.mysql.verify()
         reloaded = character_definitions.load(self.path)
         for number in range(1, 21):
             param = reloaded[number]["param"]
@@ -780,7 +779,7 @@ class AdminDatabaseTests(unittest.TestCase):
         character_inventory.initialize(self.path)
         before = character_definitions.load(self.path)
         character_inventory.initialize_starter_inventory(
-            self.path, "player", character_definitions.stock_character(before, 1))
+            self.path, "player", character_definitions.stock_character(before, 1, db=seed_db()))
         stock = character_inventory.stock(self.path, "player", before)
         formation = character_inventory.equip_data(self.path, "player", before)
         before_param = before[1]["param"]
@@ -798,7 +797,7 @@ class AdminDatabaseTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "duplicate collection number"):
             admin_database.update_characters(self.path, [
                 {"id": 1, "name": "rolled back"}, {"id": 2, "collection_no": 90000}])
-        definition_database.initialize(self.path)
+        self.path.mysql.verify()
         reloaded = character_definitions.load(self.path)
         self.assertEqual(reloaded[1], changed[1])
         self.assertNotIn("collection_visible", reloaded[1])

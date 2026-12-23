@@ -1,10 +1,10 @@
 import json
-from pathlib import Path
 import tempfile
 import database.gacha
 import unittest
 
 import database.activities
+from tests.mysql_instance import test_db
 from game import mobage_bank
 from . import fixtures
 
@@ -13,7 +13,7 @@ class MobageBankTests(unittest.TestCase):
     def setUp(self):
         directory = tempfile.TemporaryDirectory()
         self.addCleanup(directory.cleanup)
-        self.db = Path(directory.name) / "users.sqlite"
+        self.db = test_db(directory.name)
         database.gacha.initialize_gacha(self.db)
         fixtures.create_saves(self.db, [("1", 41), ("2", 73)])
 
