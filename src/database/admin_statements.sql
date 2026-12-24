@@ -14,7 +14,7 @@ SELECT type_index + 1 FROM special_types WHERE type_index BETWEEN 0 AND 19
 SELECT c.id, c.name, c.star_id,
        COALESCE(CAST(JSON_EXTRACT(?6, CONCAT('$."', c.star_id, '"')) AS SIGNED), s.star_level) AS display_level, p.em_attribute,
        p.special_id, p.skill_1, p.skill_2, p.skill_3, p.skill_4,
-       o.geo, o.attribute, o.icon_id, o.effect_id, c.collection_no
+       o.geo, o.attribute, o.icon_id, o.effect_id, c.collection_no, g.max_slots
 {source}
 ORDER BY {order}, c.id LIMIT ? OFFSET ?
 
@@ -25,6 +25,7 @@ SELECT count(*) {source}
 FROM characters c JOIN character_parameters p ON p.id = c.id
 LEFT JOIN stars s ON s.star_id = c.star_id
 LEFT JOIN character_special_overrides o ON o.id = c.id
+LEFT JOIN character_grace_capabilities g ON g.char_id = c.id
 WHERE (?1 = '' OR instr(lower(c.name), lower(?1)) > 0 OR CAST(c.id AS CHAR) = ?1 OR CAST(c.collection_no AS CHAR) = ?2)
 AND c.id NOT IN (SELECT excluded_id FROM JSON_TABLE(?3, '$[*]' COLUMNS (excluded_id BIGINT PATH '$')) AS exclusions)
 AND (?4 IS NULL OR p.em_attribute = ?4)

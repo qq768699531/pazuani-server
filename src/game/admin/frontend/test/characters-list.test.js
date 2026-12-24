@@ -161,9 +161,12 @@ it("falls back to ten characters at a time through backend pages and keeps searc
   expect(wrapper.findAll(".character-card")).toHaveLength(0);
   expect(wrapper.find(".empty-state").text()).toContain("未找到匹配的武将");
 
+  const beforeClear = requests.length;
   await wrapper.findAll("button").find(button => button.text() === "清除筛选").trigger("click");
   await flushPromises();
-  expect(requests.at(-1)).toBe("/admin/api/characters?search=&page=1");
+  expect(requests).toHaveLength(beforeClear);
+  expect(wrapper.find(".character-card").text()).toContain("武将 1");
+  expect(wrapper.text()).toContain("第 1 / 3 页");
   expect(wrapper.findAll(".character-card")).toHaveLength(10);
   wrapper.unmount();
 });
@@ -214,9 +217,10 @@ it("jumps to a valid page by submit or button with active filters and no success
   expect(input.element.value).toBe("");
 
   await input.setValue("1");
+  const beforeReturn = requests.length;
   await wrapper.find(".page-jump button[type='submit']").trigger("click");
   await flushPromises();
-  expect(requests.at(-1)).toBe(`/admin/api/characters?search=${encodeURIComponent("武将 1")}&page=1`);
+  expect(requests).toHaveLength(beforeReturn);
   expect(wrapper.findAll(".character-card")).toHaveLength(10);
   expect(wrapper.find(".character-card").text()).toContain("武将 1");
   expect(wrapper.text()).toContain("第 1 / 2 页");

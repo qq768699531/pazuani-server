@@ -48,13 +48,16 @@ def read_skill_library(path):
         return _read_libraries(db)
 
 
-def read_connection(db):
-    rows = db.execute(_SQL["select_characters"]).fetchall()
+def read_connection(db, *, character_id=None):
+    """Read one admin detail or the full catalog with libraries in the same snapshot."""
+    rows = db.execute(_SQL["select_characters"], (character_id,)).fetchall()
+    if character_id is not None and not rows:
+        raise LookupError("character not found")
     characters = [dict(zip(("id", "name", "model_id", "star_id", "awake_model_id"), row[:5]))
                   for row in rows]
     collections = [{"id": row[0], "collection_no": row[5]} for row in rows]
     parameters = []
-    for row in db.execute(_SQL["select_parameters"]):
+    for row in db.execute(_SQL["select_parameters"], (character_id,)):
         param_end = 1 + len(fields.CHARACTER)
         awake_end = param_end + len(fields.AWAKE)
         param = dict(zip(fields.CHARACTER, row[1:param_end]))
@@ -70,7 +73,7 @@ def read_connection(db):
                            "skill_ids": dict(zip(("em_spat", "em_cnat", "em_cnat2",
                                                   "em_cnat3", "em_cnat4"), row[awake_end:]))})
     by_id = {row["id"]: row for row in parameters}
-    for row in db.execute(_SQL["select_character_special_overrides"]):
+    for row in db.execute(_SQL["select_character_special_overrides"], (character_id,)):
         if row[0] not in by_id:
             raise ValueError(f"unknown special override character_id={row[0]}")
         by_id[row[0]]["special_override"] = {

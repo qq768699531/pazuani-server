@@ -113,10 +113,10 @@ INSERT INTO boss_combat_rules (path, kind, value) VALUES (?, ?, ?)
 INSERT INTO home_menu_rules (path, kind, value) VALUES (?, ?, ?)
 
 -- name: select_characters
-SELECT id, name, model_id, star_id, awake_model_id, collection_no FROM characters ORDER BY id
+SELECT id, name, model_id, star_id, awake_model_id, collection_no FROM characters WHERE (?1 IS NULL OR id = ?1) ORDER BY id
 
 -- name: select_parameters
-SELECT id, named, em_attribute, em_race, em_crest, cost, em_cnt, em_maxlv, em_hpmini, em_hpmax, em_hpnow, em_hprate, em_atmini, em_atmax, em_atrate, em_remini, em_remax, em_rerate, em_darumadroprateid, em_itemdroprateid, em_money, em_exp, em_def, em_defrate, em_shadow, atk_effect, atk_num, anitama, anitama_awake, em_grace_max, awake_skill_change, costume_change_id, grace_slot_get_list_id, em_race_name, has_description, em_id, em_name, model_id, star_id, book_no, awake_hp_up, awake_atk_up, awake_rec_up, awake_sp_up, awake_lv, awake_lv_max, awake_cost, awake_sell, awake_awake_model_id, special_id, skill_1, skill_2, skill_3, skill_4 FROM character_parameters ORDER BY id
+SELECT id, named, em_attribute, em_race, em_crest, cost, em_cnt, em_maxlv, em_hpmini, em_hpmax, em_hpnow, em_hprate, em_atmini, em_atmax, em_atrate, em_remini, em_remax, em_rerate, em_darumadroprateid, em_itemdroprateid, em_money, em_exp, em_def, em_defrate, em_shadow, atk_effect, atk_num, anitama, anitama_awake, em_grace_max, awake_skill_change, costume_change_id, grace_slot_get_list_id, em_race_name, has_description, em_id, em_name, model_id, star_id, book_no, awake_hp_up, awake_atk_up, awake_rec_up, awake_sp_up, awake_lv, awake_lv_max, awake_cost, awake_sell, awake_awake_model_id, special_id, skill_1, skill_2, skill_3, skill_4 FROM character_parameters WHERE (?1 IS NULL OR id = ?1) ORDER BY id
 
 -- name: select_skills
 SELECT id, name, description, effect_id FROM skills ORDER BY id
@@ -140,7 +140,7 @@ SELECT type_index FROM skill_types ORDER BY type_index
 SELECT type_index FROM special_types ORDER BY type_index
 
 -- name: select_character_special_overrides
-SELECT id, geo, attribute, icon_id, effect_id FROM character_special_overrides ORDER BY id
+SELECT id, geo, attribute, icon_id, effect_id FROM character_special_overrides WHERE (?1 IS NULL OR id = ?1) ORDER BY id
 
 -- name: select_local_skill_types
 SELECT type_index FROM skill_types ORDER BY type_index

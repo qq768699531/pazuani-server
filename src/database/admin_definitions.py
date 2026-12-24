@@ -116,7 +116,7 @@ def list_characters(path, search, page, excluded=(), page_size=CHARACTER_PAGE_SI
                          "star_level": row[3], "attribute": param["em_attribute"],
                          "collection_no": row[14]}
             character["revision"] = _revision(character, parameter, {
-                "collection_no": row[14]}, _grace_max(db, row[0]))
+                "collection_no": row[14]}, row[15])
             characters.append(character)
         return {"total": total, "page": page, "page_size": page_size, "characters": characters}
 
@@ -130,7 +130,7 @@ def character_detail(path, character_id):
         raise ValueError("invalid character id")
     with database.core.connect(path) as db:
         db.execute(_STATEMENTS["begin_read"])
-        records, indexes = definition_database.read_connection(db)
+        records, indexes = definition_database.read_connection(db, character_id=character_id)
         grace_max = _grace_max(db, character_id)
     catalog = character_definitions.parse(*records, indexes=indexes)
     if character_id not in catalog:

@@ -119,6 +119,21 @@ class AdminDatabaseTests(unittest.TestCase):
         self.assertEqual(len(last["characters"]), first["total"] - (last_page - 1) * first["page_size"])
         self.assertEqual(admin_database.list_characters(self.path, "1", 1)["characters"][0]["id"], 1)
 
+    def test_single_character_snapshot_and_list_revision(self):
+        with connect(self.path) as db:
+            db.execute("INSERT INTO character_grace_capabilities (char_id,max_slots) VALUES (?,?)", (1, 2))
+            db.commit()
+            records, indexes = definition_database.read_connection(db, character_id=1)
+            for i in (0, 1, 5):
+                self.assertEqual([row["id"] for row in records[i]], [1])
+            self.assertTrue(indexes["skill"])
+        page = admin_database.list_characters(self.path, "", 1)
+        for row in page["characters"][:2]:
+            detail = admin_database.character_detail(self.path, row["id"])
+            self.assertEqual(row["revision"], detail["revision"])
+        with self.assertRaises(LookupError):
+            admin_database.character_detail(self.path, 2147483647)
+
     def test_search_detail_and_edit_character(self):
         page = admin_database.list_characters(self.path, "1", 1)
         self.assertEqual(page["characters"][0]["id"], 1)

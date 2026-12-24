@@ -1,7 +1,7 @@
 import { ref } from "vue";
 import { AutosaveQueue } from "./autosave.js";
 
-import { request, post } from "./http.js";
+import { createClient } from "./http.js";
 
 export function integer(value, minimum, maximum, label) {
   if (!/^-?\d+$/.test(String(value))) throw new Error(`${label}必须是整数`);
@@ -13,6 +13,7 @@ export const unsigned = (value, label) => integer(value, 0, 2147483647, label);
 export const signed = (value, label) => integer(value, -2147483648, 2147483647, label);
 
 export function createAdmin(schedule) {
+  const {request, post} = createClient();
   const status = ref(""), definitionBusy = ref(false);
   const unsavedPrompt = ref("");
   let nextNavigation = null;
