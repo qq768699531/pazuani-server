@@ -4,58 +4,38 @@
 
 > **后台没有登录保护。** 按项目要求，游戏和后台共用访问范围。允许所有 IPv4 时，任何人都能查看、修改玩家及运营数据。同源检查不能认证管理员。部分游戏接口仍信任客户端身份，测试 SDK 可发放物品。
 
-## Ubuntu 一键部署
+## 服务端发布包
 
-准备 Ubuntu 24.04、systemd、系统 Python 3.12 和空闲的 TCP 80。使用 root 或可执行免密 sudo 的 SSH 账号。开发机需要 Python 3.12、OpenSSH、完整的 runtime 资源，重建前端时还需要下文的 Node.js 和 npm。脚本沿用 OpenSSH 配置、主机密钥校验和 1Password SSH Agent。首次连接请核对服务器指纹。
+在仓库根目录执行 `python tools/package_server.py artifacts/pazuani-server.zip`，输出路径须为新文件。打包前按下文构建管理后台，并备齐仓库 `runtime/` 中的两份清单、资源目录和预览素材。发布包自带管理网页和游戏资源，启动时无需 Node.js 或源码仓库。
 
-在仓库根目录执行以下任一命令。可使用 SSH 别名，默认从 SSH HostName 取得对外地址。若玩家使用域名访问，用 `--host` 指定该域名。
+运行环境需提供 Python 3.12 或更高版本、`game/requirements.txt` 中的依赖和 MySQL 8。安装目录、依赖安装方式、进程管理和网络入口由服务器自行安排。默认状态目录是解压目录同级的 `runtime/`，可在以下命令后追加 `--runtime 路径` 指定同一个持久目录。
 
-    python tools/deploy.py root@203.0.113.10
-    python tools/deploy.py ubuntu@203.0.113.10:2222 --host play.example.org
-    python tools/deploy.py my-server
+| 命令 | 用途 |
+| --- | --- |
+| `python server.py configure` | 交互配置监听地址、访问范围和 MySQL 连接 |
+| `python server.py initialize` | 在已创建的空库中初始化表和定义 |
+| `python server.py check` | 校验配置、管理网页和数据库 |
+| `python server.py` | 启动服务 |
 
-脚本不安装 Nginx，不改防火墙、安全组或 SSH 配置。服务直接监听 `0.0.0.0:80`，使用明文 HTTP。外部访问取决于主机网络和入站规则。首次生成的 networks 允许所有 IPv4，开放公网前请注意上方后台风险。直连配置使用 `trusted_proxies: []`，按 TCP 对端校验来源，忽略转发头，仍校验 Host。手工 configure 时代理地址留空即可。
+更新时替换发布目录，保留状态目录和数据库。资源清单按文件内容维护版本，搬迁时一并保留 `resource-versions.json`。
 
-首次部署会安装缺少的 Python 虚拟环境组件。没有数据库配置时使用本机 MySQL 8，按需安装 mysql-server，创建 pazuani 库和仅限本机的用户，随机密码只在服务器生成。若已存在同名库或用户，脚本停止，避免接管现有数据。自备数据库请预先在 `/srv/pazuani/runtime/private/` 配置下文所列 MySQL 文件，并确保 pazuani 系统用户可读。首次发布对空库执行 initialize，更新时只执行 check。
+## 监听与访问范围
 
-协议密钥需单独放入服务器的 `/srv/pazuani/runtime/`，确保 pazuani 用户可读。两份均缺失时签名接口不可用。补齐后执行 `sudo systemctl restart pazuani`。部署不会上传开发机的私有配置、密钥、日志或版本记录。
-
-更新时重新执行同一命令。按发布白名单逐文件核对 SHA-256，只上传新增或变化的文件，未变化的文件通过硬链接复用。切换 `/srv/pazuani/current` 后重启服务，在服务器本机检查新闻、后台与资源清单。检查失败时尝试恢复旧程序和服务配置，数据库及 runtime 不回滚。访问范围如有限制，需允许本机 127.0.0.1 进行检查。服务以 pazuani 用户运行，systemd 授予绑定低端口的能力，成功后设置开机启动。
-
-    sudo systemctl status pazuani
-    sudo journalctl -u pazuani -n 100
-
-## 手动构建和启动
-
-在开发机按下文构建后台，确认仓库 `runtime/` 已备齐两份资源清单、资源目录和预览素材。回到仓库根目录执行 `python tools/package_server.py artifacts/release.zip`，输出须为新文件。服务器无需 Node.js 或源码仓库。开发时可使用仓库根目录的 `start.bat`。
-
-例如解压到 `/srv/pazuani/current/`，状态默认存放在同级的 `/srv/pazuani/runtime/`，与工作目录无关。先准备 MySQL 8、CA、协议密钥和 Python 3.12 虚拟环境。在解压目录执行以下命令。
-
-    python -m pip install -r game/requirements.txt
-    python server.py configure
-    python server.py initialize
-    python server.py check
-    python server.py
-
-initialize 仅用于新建库。已有数据库可跳过此命令。日常只需最后一条命令，Ctrl+C 停止。所有命令可追加 `--runtime /var/lib/pazuani` 指向同一个持久目录。更新时停服并替换整个 current 目录，保留 runtime。凭据、运行配置、日志、数据库及资源版本记录均不在发布包内。
-
-## 可选的 Nginx 与访问范围
-
-将 [Nginx 示例](nginx.conf.example) 放入 http 配置上下文，替换域名、证书路径与后端地址。示例由 Nginx 终止 HTTPS，代理源 IP 假定为 `10.0.0.10`。用防火墙限制后端端口只接受代理连接。上线前执行 `nginx -t` 并验证客户端支持对应协议和域名。对应的 `runtime/private/listeners.json` 如下。
+HTTP 直连时在 configure 中将代理地址留空。以下 `runtime/private/listeners.json` 示例只允许指定网段，请按实际情况填写地址和访问范围。
 
 ```json
 {
-  "bind": "10.0.0.20",
-  "port": 8080,
-  "public_origin": "https://play.example.org",
-  "trusted_proxies": ["10.0.0.10"],
-  "networks": ["0.0.0.0/0"]
+  "bind": "0.0.0.0",
+  "port": 80,
+  "public_origin": "http://play.example.org",
+  "trusted_proxies": [],
+  "networks": ["192.0.2.0/24"]
 }
 ```
 
-- 后端 port 省略时为 80。同机部署可用独立内网端口避免监听冲突。public_origin 填外部 HTTP 或 HTTPS 地址，非标准端口须写明，不带路径。
-- trusted_proxies 只填实际连接后端的代理 IPv4 地址。Nginx 必须[覆盖来源与协议请求头](https://nginx.org/en/docs/http/ngx_http_proxy_module.html#proxy_set_header)。后端校验 TCP 对端、唯一的 X-Real-IP、X-Forwarded-Proto 和 Host，不采信 X-Forwarded-For。networks 是共用的客户端 IPv4 CIDR 列表。命令行输入列表时用空格分隔。
-- 管理写请求仍须提供与公开地址一致的 Origin，游戏请求不接受浏览器 Origin。Nginx 不直接发布磁盘目录，资源由游戏服务处理条件请求。
+- port 省略时为 80。public_origin 填外部地址，非标准端口须写明，不带路径。networks 是游戏、资源和管理端共用的客户端 IPv4 CIDR 列表。
+- trusted_proxies 为空时按 TCP 对端校验来源，忽略转发头，仅支持 HTTP。指定代理 IPv4 后只接受这些代理的连接，代理须覆盖 X-Real-IP 和 X-Forwarded-Proto。两种模式均校验 Host。
+- 管理写请求仍须提供与公开地址一致的 Origin，游戏请求不接受浏览器 Origin。资源由游戏服务处理条件请求。
 - configure 交互写入 runtime/private 下的 listeners.json、mysql.json 和 mysql-password.txt，覆盖现有同名配置。密码隐藏输入。只允许服务账号读取私有目录。管理网页没有配置读写入口。
 - mysql.json 必填 host 和 user。数据库仅由后端主动连接，不提供 HTTP 入口。默认使用 MySQL 端口 3306，非标准端口可在文件中指定 port。支持自建及云端 MySQL 8，主库名称 pazuani，使用 InnoDB。除回环 IP 外必须在 configure 前将可信 CA 放到 runtime/private/mysql-ca.pem，连接时验证证书链和主机名。check 校验配置、后台文件、数据库连接及表结构，不建表。全新空库先用 initialize 初始化。配置缺失不会切换到文件数据库。
 - 在 runtime 下单独提供 original-cipher.key 和 original-signature.key。搬迁时保留最新的 resource-versions.json、私有配置、密钥及可选的 quest_v63000.json。更新代码时重新安装包，整组替换资源及两份清单，不覆盖服务器的版本记录。

@@ -1,6 +1,6 @@
 # Pazuani Server
 
-在仓库根目录执行 `python tools/deploy.py root@服务器IP`，通过 SSH 部署到 Ubuntu 24.04。systemd 启动游戏服务，直接监听 HTTP 80，无需 Nginx。首次部署和增量更新使用同一命令。详见[部署说明](docs/SERVER.md)。
+服务端发布包只含 `server.py`、`game/` 和 `database/`。资源随包提供，配置、密钥、日志和资源版本记录由运行环境单独保存。配置完成后执行 `python server.py`，默认端口为 80。详见[服务端说明](docs/SERVER.md)。
 
 **后台尚无登录保护。** 游戏、资源和 `/admin/` 共用入口和来源范围。任何获准访问游戏的人都能修改后台数据。
 
