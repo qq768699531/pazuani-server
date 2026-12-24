@@ -24,19 +24,22 @@ from game.config import Settings, configure
 
 
 class ServerHandler(admin.AdminHandler, ResourceHandler):
-    """Validate the proxy and public origin before dispatching any HTTP route."""
+    """Use the TCP peer directly unless a proxy is explicitly configured."""
 
     def parse_request(self):
         if not super().parse_request():
             return False
         peer = self.connection.getpeername()[0]
-        if peer not in self.server.trusted_proxies:
-            self.send_error(403)
-            return False
         policy = self.server.game_endpoint
-        clients = self.headers.get_all("X-Real-IP", [])
         hosts = self.headers.get_all("Host", [])
-        schemes = self.headers.get_all("X-Forwarded-Proto", [])
+        if self.server.trusted_proxies:
+            if peer not in self.server.trusted_proxies:
+                self.send_error(403)
+                return False
+            clients = self.headers.get_all("X-Real-IP", [])
+            schemes = self.headers.get_all("X-Forwarded-Proto", [])
+        else:
+            clients, schemes = [peer], ["http"]
         if (len(clients) != 1 or len(hosts) != 1 or len(schemes) != 1
                 or f"{schemes[0]}://{policy.authority(hosts[0])}" not in policy.origins):
             self.send_error(400)

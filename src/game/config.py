@@ -1,4 +1,4 @@
-"""Shared HTTP listener behind a trusted reverse proxy."""
+"""Shared HTTP listener for direct HTTP or a trusted reverse proxy."""
 
 from dataclasses import dataclass
 import ipaddress
@@ -42,13 +42,17 @@ class Settings:
         address = str(ipaddress.IPv4Address(bind)), port
         for field in ("trusted_proxies", "networks"):
             values = data[field]
-            if not isinstance(values, list) or not values or not all(isinstance(v, str) and v for v in values):
-                raise ValueError(f"{field} must be a non-empty list of strings")
+            if not isinstance(values, list) or not all(isinstance(v, str) and v for v in values):
+                raise ValueError(f"{field} must be a list of strings")
+        if not data["networks"]:
+            raise ValueError("networks cannot be empty")
         proxies = tuple(str(ipaddress.IPv4Address(ip)) for ip in data["trusted_proxies"])
         origin = data["public_origin"]
         if not isinstance(origin, str) or not re.fullmatch(r"https?://[a-zA-Z0-9.-]+(?::[0-9]{1,5})?", origin):
             raise ValueError("public_origin requires an HTTP(S) origin without a path")
         url = urlsplit(origin)
+        if not proxies and url.scheme != "http":
+            raise ValueError("Direct connections require an HTTP origin")
         if not all(re.fullmatch(r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?", label)
                    for label in url.hostname.split(".")) or url.port == 0:
             raise ValueError("invalid public origin")
@@ -71,7 +75,7 @@ def configure(runtime):
     data = dict(bind=input("HTTP bind IPv4: ").strip(),
                 port=int(input("HTTP port [80]: ").strip() or "80"),
                 public_origin=input("Public HTTP(S) origin: ").strip(),
-                trusted_proxies=input("Trusted proxy IPv4 addresses (space separated): ").split(),
+                trusted_proxies=input("Trusted proxy IPv4 addresses (blank for direct HTTP): ").split(),
                 networks=input("Game and admin source CIDRs (space separated): ").split())
     Settings.parse(data)
     mysql = dict(host=input("MySQL host: ").strip(), user=input("MySQL user: ").strip())

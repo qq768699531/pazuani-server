@@ -1,10 +1,31 @@
 # 服务部署
 
-发布包顶层只有 `server.py`、`game/` 和 `database/`。游戏、资源和 `game.admin` 共用一个 HTTP 监听器，后端连接 MySQL 8。Nginx 原样转发 v63000 请求路径。`/admin` 跳转到 `/admin/`。
+发布包顶层只有 `server.py`、`game/` 和 `database/`。游戏、资源和 `game.admin` 共用一个 HTTP 监听器，后端连接 MySQL 8。`/admin` 跳转到 `/admin/`。
 
 > **后台没有登录保护。** 按项目要求，游戏和后台共用访问范围。允许所有 IPv4 时，任何人都能查看、修改玩家及运营数据。同源检查不能认证管理员。部分游戏接口仍信任客户端身份，测试 SDK 可发放物品。
 
-## 构建和启动
+## Ubuntu 一键部署
+
+准备 Ubuntu 24.04、systemd、系统 Python 3.12 和空闲的 TCP 80。使用 root 或可执行免密 sudo 的 SSH 账号。开发机需要 Python 3.12、OpenSSH、完整的 runtime 资源，重建前端时还需要下文的 Node.js 和 npm。脚本沿用 OpenSSH 配置、主机密钥校验和 1Password SSH Agent。首次连接请核对服务器指纹。
+
+在仓库根目录执行以下任一命令。可使用 SSH 别名，默认从 SSH HostName 取得对外地址。若玩家使用域名访问，用 `--host` 指定该域名。
+
+    python tools/deploy.py root@203.0.113.10
+    python tools/deploy.py ubuntu@203.0.113.10:2222 --host play.example.org
+    python tools/deploy.py my-server
+
+脚本不安装 Nginx，不改防火墙、安全组或 SSH 配置。服务直接监听 `0.0.0.0:80`，使用明文 HTTP。外部访问取决于主机网络和入站规则。首次生成的 networks 允许所有 IPv4，开放公网前请注意上方后台风险。直连配置使用 `trusted_proxies: []`，按 TCP 对端校验来源，忽略转发头，仍校验 Host。手工 configure 时代理地址留空即可。
+
+首次部署会安装缺少的 Python 虚拟环境组件。没有数据库配置时使用本机 MySQL 8，按需安装 mysql-server，创建 pazuani 库和仅限本机的用户，随机密码只在服务器生成。若已存在同名库或用户，脚本停止，避免接管现有数据。自备数据库请预先在 `/srv/pazuani/runtime/private/` 配置下文所列 MySQL 文件，并确保 pazuani 系统用户可读。首次发布对空库执行 initialize，更新时只执行 check。
+
+协议密钥需单独放入服务器的 `/srv/pazuani/runtime/`，确保 pazuani 用户可读。两份均缺失时签名接口不可用。补齐后执行 `sudo systemctl restart pazuani`。部署不会上传开发机的私有配置、密钥、日志或版本记录。
+
+更新时重新执行同一命令。按发布白名单逐文件核对 SHA-256，只上传新增或变化的文件，未变化的文件通过硬链接复用。切换 `/srv/pazuani/current` 后重启服务，在服务器本机检查新闻、后台与资源清单。检查失败时尝试恢复旧程序和服务配置，数据库及 runtime 不回滚。访问范围如有限制，需允许本机 127.0.0.1 进行检查。服务以 pazuani 用户运行，systemd 授予绑定低端口的能力，成功后设置开机启动。
+
+    sudo systemctl status pazuani
+    sudo journalctl -u pazuani -n 100
+
+## 手动构建和启动
 
 在开发机按下文构建后台，确认仓库 `runtime/` 已备齐两份资源清单、资源目录和预览素材。回到仓库根目录执行 `python tools/package_server.py artifacts/release.zip`，输出须为新文件。服务器无需 Node.js 或源码仓库。开发时可使用仓库根目录的 `start.bat`。
 
@@ -18,7 +39,7 @@
 
 initialize 仅用于新建库。已有数据库可跳过此命令。日常只需最后一条命令，Ctrl+C 停止。所有命令可追加 `--runtime /var/lib/pazuani` 指向同一个持久目录。更新时停服并替换整个 current 目录，保留 runtime。凭据、运行配置、日志、数据库及资源版本记录均不在发布包内。
 
-## Nginx 与访问范围
+## 可选的 Nginx 与访问范围
 
 将 [Nginx 示例](nginx.conf.example) 放入 http 配置上下文，替换域名、证书路径与后端地址。示例由 Nginx 终止 HTTPS，代理源 IP 假定为 `10.0.0.10`。用防火墙限制后端端口只接受代理连接。上线前执行 `nginx -t` 并验证客户端支持对应协议和域名。对应的 `runtime/private/listeners.json` 如下。
 

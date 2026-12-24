@@ -29,10 +29,42 @@ class ConfigTests(TestCase):
         self.assertFalse(settings.game.accepts("192.0.2.2", "play.example:1234"))
         self.assertFalse(settings.game.accepts("198.51.100.1", "play.example"))
         for field, value in (("port", 0), ("port", True), ("networks", []), ("bind", "invalid"),
-                             ("public_origin", "https://example.org/path"), ("trusted_proxies", []),
+                             ("public_origin", "https://example.org/path"), ("trusted_proxies", None),
                              ("trusted_proxies", ["0.0.0.0/0"])):
             with self.subTest(field=field), self.assertRaises(ValueError):
                 Settings.parse(dict(settings_data(), **{field: value}))
+
+    def test_direct_http_ignores_forwarded_identity(self):
+        with self.assertRaises(ValueError):
+            Settings.parse(dict(settings_data(), trusted_proxies=[], public_origin="https://play.example"))
+        with HTTPServer(("127.0.0.1", 0), launcher.ServerHandler) as game:
+            settings = Settings.parse(dict(settings_data(), trusted_proxies=[], networks=["127.0.0.1/32"]))
+            game.trusted_proxies = settings.trusted_proxies
+            game.game_endpoint = settings.game
+            game.resource_catalog = ResourceCatalog()
+            game.original_config = None
+            game.signed_protocol_enabled = True
+            thread = Thread(target=game.serve_forever, args=(0.02,))
+            thread.start()
+            def get(path, **headers):
+                conn = http.client.HTTPConnection(*game.server_address, timeout=3)
+                try:
+                    conn.request("GET", path, headers={"Host": "play.example", **headers})
+                    return conn.getresponse().status
+                finally:
+                    conn.close()
+            try:
+                self.assertEqual(get("/news"), 200)
+                self.assertEqual(get("/admin/"), 200)
+                forged = {"X-Real-IP": "192.0.2.1", "X-Forwarded-Proto": "https"}
+                self.assertEqual(get("/news", **forged), 200)
+                with self.assertLogs(level="WARNING"):
+                    self.assertEqual(get("/news", Host="other.example"), 400)
+                    game.game_endpoint = Settings.parse(dict(settings_data(), trusted_proxies=[])).game
+                    self.assertEqual(get("/admin/", **forged), 403)
+            finally:
+                game.shutdown()
+                thread.join()
 
     def test_configure_and_check_without_enable_file(self):
         with tempfile.TemporaryDirectory() as tmp:

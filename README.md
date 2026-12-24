@@ -1,8 +1,8 @@
 # Pazuani Server
 
-发布包只含 `game/`、`database/` 和 `server.py`。资源在 `game/assets/`，配置、日志和资源版本记录保存在发布目录外。首次部署用 `python server.py configure` 配置 MySQL 8 和代理，用 `python server.py initialize` 初始化空库。日常运行 `python server.py`。详见[部署说明](docs/SERVER.md)和 [Nginx 示例](docs/nginx.conf.example)。
+在仓库根目录执行 `python tools/deploy.py root@服务器IP`，通过 SSH 部署到 Ubuntu 24.04。systemd 启动游戏服务，直接监听 HTTP 80，无需 Nginx。首次部署和增量更新使用同一命令。详见[部署说明](docs/SERVER.md)。
 
-**后台尚无登录保护。** 游戏、资源和 `/admin/` 共用 Nginx 入口和来源范围。任何获准访问游戏的人都能修改后台数据。
+**后台尚无登录保护。** 游戏、资源和 `/admin/` 共用入口和来源范围。任何获准访问游戏的人都能修改后台数据。
 
 开发目录为 `src/game`、`src/database` 和 `tests`，管理网页源码在 `src/game/admin/frontend`。开发机可使用 `start.bat`。
 
