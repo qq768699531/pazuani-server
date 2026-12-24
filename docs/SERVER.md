@@ -1,8 +1,17 @@
 # 服务部署
 
-发布包顶层只有 `server.py`、`game/` 和 `database/`。游戏、资源和 `game.admin` 共用一个 HTTP 监听器，后端连接 MySQL 8。`/admin` 跳转到 `/admin/`。
+发布包顶层只有 `server.py`、`game/` 和 `database/`。游戏和资源共用 HTTP 监听器，管理门户通过 HTTPS 提供服务。后端连接 MySQL 8。
 
-> **后台没有登录保护。** 按项目要求，游戏和后台共用访问范围。允许所有 IPv4 时，任何人都能查看、修改玩家及运营数据。同源检查不能认证管理员。部分游戏接口仍信任客户端身份，测试 SDK 可发放物品。
+> 门户鉴权仅保护管理入口。部分游戏接口仍信任客户端身份，测试 SDK 可发放物品。
+
+## 管理门户
+
+1. 先初始化游戏库并备份。游戏监听绑定回环地址，trusted_proxies 只列可信代理。生成两个独立的随机密钥（分别用 Python 的 secrets.token_urlsafe(56)），写入 runtime/private/django.key 和 wiki-gateway.key，仅服务账号可读。游戏启动时读取网关密钥，缺少时拒绝管理请求。
+2. 单独安装 game/admin/portal/requirements.txt，使用支持 VERIFY_IDENTITY 的 MySQL 客户端库。从发布根目录运行，设置 PAZUANI_RUNTIME 为持久目录绝对路径，DJANGO_SETTINGS_MODULE 为 game.admin.portal.settings。依次执行 `python -m django check`、`python -m django migrate --noinput`、`python -m django collectstatic --noinput`。门户直接沿用原 MySQL 配置，独立管理 auth_、django_、wiki_ 表。游戏仅排除明确列出的表。tools/rds.py backup 只复制游戏表到空库，完整备份需另外导出整个 pazuani 数据库。
+3. 初次安装用 `python -m django createsuperuser` 建立超级用户。在 /admin/accounts/ 设置站点、创建「资料编辑」「管理员」两组并分配成员。首次进入 /admin/wiki/ 由超级用户创建首页并赋予资料编辑组读写权限。Wiki 文章有修订记录。游戏数据继续由 Vue 调用原保存接口，沿用游戏校验和冲突检测。
+4. 在回环地址运行 WSGI 应用 game.admin.portal.wsgi:application。Nginx 只把 HTTPS /admin/ 转发到 WSGI，覆盖 Host、X-Forwarded-For 和 X-Forwarded-Proto，清除客户端的 X-Pazuani-Gateway。WSGI 只信任本机代理。HTTP /admin/ 浏览跳转到 HTTPS，拒绝明文 POST。其余 HTTP 转到游戏，清除网关头。证书自动续期后重载 Nginx。更新发布包后同时重启两个进程。
+
+访客和未分组账号只能浏览 /admin/ 公开图鉴。资料编辑可使用 /admin/editor/ 维护武将、技能、剧情、道具和图鉴资料。管理员还可维护玩家和运营数据。仅超级用户可管理账号和组。登录和改密入口分别为 /admin/login/ 与 /admin/password/。
 
 ## 服务端发布包
 

@@ -40,7 +40,8 @@ class PackageTests(unittest.TestCase):
                 self.assertEqual({name.split("/")[0] for name in package.namelist()},
                                  {"game", "database", "server.py"})
                 for entry in ("database/seed.json", "game/requirements.txt", "game/__main__.py", "database/mysql_store.py",
-                              "game/admin/dist/index.html"):
+                              "game/admin/dist/index.html", "game/admin/portal/templates/wiki/base.html",
+                              "game/admin/portal/requirements.txt", "game/admin/portal/wsgi.py"):
                     self.assertIn(entry, package.namelist())
                 self.assertFalse(any(name.startswith("game/admin/frontend/") for name in package.namelist()))
                 self.assertNotIn("game/skill_research.py", package.namelist())

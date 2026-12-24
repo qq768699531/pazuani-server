@@ -6,6 +6,7 @@ import ipaddress
 import json
 import logging
 import re
+import secrets
 from database.core import StorageError
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
@@ -148,6 +149,11 @@ def _validate_initial_model(self, payload):
 
 class AdminHandler:
     def _admin_access(self, write=False):
+        gateway = getattr(self.server, "admin_gateway", None)
+        if gateway is not None:
+            keys = self.headers.get_all("X-Pazuani-Gateway", [])
+            if not gateway or len(keys) != 1 or not keys[0].isascii() or not secrets.compare_digest(keys[0], gateway):
+                return False
         policy = self.server.game_endpoint
         bind = policy.address[0]
         if not ipaddress.IPv4Address(bind).is_unspecified and self.connection.getsockname()[0] != bind:
@@ -201,6 +207,18 @@ class AdminHandler:
             self.respond(403, {"error": "administration origin or host not allowed"})
             return
         try:
+            if parsed.path == "/admin/api/public-catalog":
+                if not getattr(self.server, "admin_gateway", None):
+                    raise LookupError("catalog unavailable")
+                self.respond(200, atlas.public_page(self.server, parsed.query))
+                return
+            public = re.fullmatch(r"/admin/catalog/([1-9][0-9]{0,9})/(avatar|portrait)", parsed.path)
+            if public:
+                key = int(public[1])
+                row = self.server.character_catalog.get(key)
+                if not getattr(self.server, "admin_gateway", None) or not atlas.public_character(key, row):
+                    raise LookupError("character not found")
+                parsed = parsed._replace(path=f"/admin/api/characters/{key}/{public[2]}")
             if parsed.path == "/admin":
                 if parsed.query:
                     raise ValueError("query not allowed")

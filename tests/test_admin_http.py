@@ -72,6 +72,19 @@ class AdminHttpTests(unittest.TestCase):
         getattr(handler, "do_" + method)()
         return handler.send_response.call_args.args[0], handler.wfile.getvalue(), handler
 
+    def test_private_gateway_and_public_projection(self):
+        self.server.admin_gateway = ""
+        path = "/admin/api/public-catalog"
+        self.assertEqual(self.request("GET", path)[0], 403)
+        self.server.admin_gateway = "a" * 64
+        header = [("X-Pazuani-Gateway", self.server.admin_gateway)]
+        self.assertEqual(self.request("GET", "/admin/api/players")[0], 403)
+        self.assertEqual(self.request("GET", path, extra_headers=header * 2)[0], 403)
+        code, data, _ = self.request("GET", path, extra_headers=header)
+        self.assertEqual(code, 200, data[:200])
+        self.assertEqual(set(json.loads(data)["items"][0]),
+                         {"id", "number", "name", "stars", "avatar", "portrait"})
+
     def test_gift_config_revision_and_recreation(self):
         path = "/admin/api/gifts"
         def save(rows, version, expected=200):

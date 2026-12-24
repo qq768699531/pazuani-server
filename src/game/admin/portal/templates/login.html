@@ -1,0 +1,10 @@
+{% extends "portal.html" %}
+{% block wiki_pagetitle %}登录{% endblock %}
+{% block wiki_contents %}
+<form class="panel" method="post">{% csrf_token %}
+  <h1 class="h3 mb-4">登录图鉴后台</h1>
+  {{ form.as_p }}
+  <input type="hidden" name="next" value="{{ next }}">
+  <button class="btn btn-primary">登录</button>
+</form>
+{% endblock %}

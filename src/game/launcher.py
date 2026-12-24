@@ -116,6 +116,10 @@ def _serve(runtime, settings, recovery_rules, db, resource_root, catalog, origin
             diagnostic_path=diagnostic_path,
         )
         server.resource_catalog = catalog
+        gateway = private / "wiki-gateway.key"
+        server.admin_gateway = gateway.read_text().strip() if gateway.exists() else ""
+        if gateway.exists() and len(server.admin_gateway) < 50:
+            raise ValueError("Invalid Wiki gateway key")
         server.trusted_proxies = settings.trusted_proxies
         server.game_endpoint = settings.game
         server.admin_lock = threading.Lock()

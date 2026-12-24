@@ -29,11 +29,14 @@ def paths(root, frontend):
     yield "src/server.py", "server.py"
     yield "src/game/news/index.html", "game/news/index.html"
     source = root / "src"
-    for name in ("game", "game/domain", "game/admin", "database", "game/news"):
+    for name in ("game", "game/domain", "game/admin", "game/admin/portal", "database", "game/news"):
         for path in sorted((source / name).glob("*.py")):
             if path.name not in {"restore_characters.py", "skill_research.py", "skill_simulation.py",
                                  "copy_preview_assets.py"}:
                 yield path.relative_to(root).as_posix(), path.relative_to(source).as_posix()
+    yield "src/game/admin/portal/requirements.txt", "game/admin/portal/requirements.txt"
+    for path in sorted((source / "game/admin/portal/templates").rglob("*.html")):
+        yield path.relative_to(root).as_posix(), path.relative_to(source).as_posix()
     for name in ("awakening_rules.json", "character_reference.csv", "character_reference_portraits.json",
                  "character_sources.json", "shiny.csv", "story_actors.csv"):
         yield "src/game/" + name, "game/" + name

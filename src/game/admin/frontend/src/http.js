@@ -7,7 +7,10 @@ export async function request(path, options) {
   return decode(await fetch(path, options));
 }
 export function post(path, payload) {
-  return request(path, {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(payload)});
+  const headers = {"Content-Type": "application/json"};
+  const csrf = document.querySelector('meta[name="csrf-token"]')?.content;
+  if (csrf) headers["X-CSRFToken"] = csrf;
+  return request(path, {method: "POST", headers, body: JSON.stringify(payload)});
 }
 
 const characterWrites = /^\/admin\/api\/(characters|character-statistics|character-initial-values|skill-type|skills|specials|skill-effect|special-effect)$/;

@@ -2,7 +2,7 @@
 
 服务端发布包只含 `server.py`、`game/` 和 `database/`。资源随包提供，配置、密钥、日志和资源版本记录由运行环境单独保存。配置完成后执行 `python server.py`，默认端口为 80。详见[服务端说明](docs/SERVER.md)。
 
-**后台尚无登录保护。** 游戏、资源和 `/admin/` 共用入口和来源范围。任何获准访问游戏的人都能修改后台数据。
+**后台通过 HTTPS 使用 Django 登录与 django-wiki。** 访客可浏览公开武将图鉴。登录后按用户组授予资料编辑或管理权限，玩家数据仅限管理员。游戏与资源继续使用 HTTP。部署步骤见[管理门户](docs/SERVER.md#管理门户)。
 
 开发目录为 `src/game`、`src/database` 和 `tests`，管理网页源码在 `src/game/admin/frontend`。开发机可使用 `start.bat`。
 

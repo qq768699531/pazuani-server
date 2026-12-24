@@ -58,6 +58,32 @@ def excluded(server):
     return [key for key, row in server.character_catalog.items() if row.get("resource_only")]
 
 
+def public_character(key, row):
+    return bool(row and not row.get("resource_only") and not is_costume(key, row)
+                and row.get("collection_no", 0) > 0)
+
+
+def public_page(server, query):
+    from .image_versions import manifest
+
+    args = parse_qs(query, keep_blank_values=True, max_num_fields=2, strict_parsing=True)
+    term = args.get("q", [""])[0].strip().casefold()
+    page = int(args.get("page", ["1"])[0])
+    if len(term) > 100 or not 1 <= page <= 1000000 or set(args) - {"q", "page"}:
+        raise ValueError("invalid catalog request")
+    manifest(server)
+    rows = [(row["collection_no"], key, row) for key, row in server.character_catalog.items()
+            if public_character(key, row) and (term in row["name"].casefold()
+                                              or term == str(row["collection_no"]))]
+    rows.sort()
+    start = (page - 1) * 24
+    return {"total": len(rows), "page": page, "more": start + 24 < len(rows),
+            "items": [{"id": key, "number": number, "name": row["name"], "stars": row["star_level"],
+                       "avatar": server.image_versions["avatar"].get(row["model_id"]),
+                       "portrait": server.image_versions["portrait"].get(row["model_id"])}
+                      for number, key, row in rows[start:start + 24]]}
+
+
 def focus_page(ids, raw, size):
     if not raw.isascii() or not raw.isdigit() or len(raw) > 10:
         raise ValueError("无效的关联编号")
