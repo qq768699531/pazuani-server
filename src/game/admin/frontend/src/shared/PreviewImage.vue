@@ -1,8 +1,10 @@
 <script setup>
 import StateIcon from "./StateIcon.vue";
-import { ref, watch, onBeforeUnmount } from "vue";
+import { computed, ref, watch, onBeforeUnmount } from "vue";
+import { imageURL } from "./imageVersions.js";
 const props = defineProps({ src: { type: String, default: "" }, alt: { type: String, required: true }, title: { type: String, default: "" }, compact: Boolean });
 const reason = ref("");
+const url = computed(() => imageURL(props.src));
 const messages = {
   resource_root_missing: "资源目录或资源清单未配置；请检查 runtime/resource 和两份 AssetList 清单。",
   resource_missing: "角色模型 ID 无效，无法查找素材。",
@@ -19,14 +21,14 @@ const messages = {
   dependency_missing: "预览依赖不可用；请按服务说明安装 requirements.txt 并重启服务。",
 };
 let request;
-watch(() => props.src, () => {
+watch(url, () => {
   request?.abort();
   reason.value = "";
 });
 onBeforeUnmount(() => request?.abort());
 async function failed(event) {
   const src = event.currentTarget.getAttribute("src");
-  if (src !== props.src) return;
+  if (src !== url.value) return;
   reason.value = "预览加载失败；请检查服务及网络。";
   request?.abort();
   const controller = new AbortController();
@@ -35,7 +37,7 @@ async function failed(event) {
     const response = await fetch(src, { signal: controller.signal });
     if (response.ok) return;
     const data = await response.json();
-    if (!controller.signal.aborted && props.src === src)
+    if (!controller.signal.aborted && url.value === src)
       reason.value = messages[data.reason_code] || "预览加载失败；请检查服务及网络。";
   } catch (error) {
     if (!controller.signal.aborted) reason.value = "预览加载失败；请检查服务及网络。";
@@ -43,7 +45,7 @@ async function failed(event) {
 }
 </script>
 <template>
-  <img v-if="src && !reason" :key="src" class="preview-image" :src="src" :alt="alt" :title="title || undefined" @error="failed">
+  <img v-if="url && !reason" :key="url" class="preview-image" :src="url" :alt="alt" :title="title || undefined" @error="failed">
   <span v-else class="preview-fallback"
     :title="src && reason && compact ? reason : (title || undefined)"
     :aria-label="reason ? `${alt}：${reason}` : undefined">

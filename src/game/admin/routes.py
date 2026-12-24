@@ -11,7 +11,7 @@ from urllib.parse import parse_qs, urlsplit
 
 from database import admin_definitions as admin_database
 from . import preview as admin_preview
-from . import atlas, resources, stories
+from . import atlas, image_versions, resources, stories
 from . import friends
 from database import admin_items as items
 from database import admin_player as player_database
@@ -34,6 +34,7 @@ _ASSET = re.compile(r"/admin/assets/([A-Za-z0-9_-]+-[A-Za-z0-9_-]+\.(js|css))\Z"
 _DETAIL = re.compile(r"/admin/api/characters/([0-9]{1,10})\Z")
 _STAR_DETAIL = re.compile(r"/admin/api/stars/([0-9]{1,10})\Z")
 _PREVIEW = re.compile(r"/admin/api/characters/([0-9]{1,10})/(portrait|avatar)\Z")
+_MODEL_PREVIEW = re.compile(r"/admin/api/resources/model/([1-9][0-9]{0,9})/(portrait|avatar)\Z")
 _SPECIAL_ICON = re.compile(r"/admin/api/special-types/([0-9]{1,2})/icon\Z")
 _ATTRIBUTE_ICON = re.compile(r"/admin/api/attribute-icons/([0-9]{1,2})\Z")
 _MAX_BODY = 32768
@@ -144,10 +145,10 @@ class AdminHandler:
             return
         super().log_request(code, size)
 
-    def _admin_send(self, data, content_type):
+    def _admin_send(self, data, content_type, *, immutable=False):
         # Hash the rendered PNG, including crop and tint, rather than its source bundle.
         digest = hashlib.sha256(data).hexdigest() if content_type == "image/png" else None
-        send_content(self, data, content_type, digest=digest, headers=(
+        send_content(self, data, content_type, digest=digest, immutable=immutable, headers=(
             ("X-Content-Type-Options", "nosniff"),
             ("Content-Security-Policy", "default-src 'self'; img-src 'self'; "
              "style-src 'self'; script-src 'self'; base-uri 'none'; frame-ancestors 'none'"),
@@ -184,6 +185,12 @@ class AdminHandler:
                 self.end_headers()
                 return
             asset = _ASSET.fullmatch(parsed.path)
+            if parsed.path == "/admin/api/image-versions":
+                if not re.fullmatch(r"v=[0-9a-f]{24}", parsed.query):
+                    raise ValueError("invalid manifest version")
+                version, data = image_versions.manifest(self.server)
+                self._admin_send(data, "application/json", immutable=parsed.query == "v=" + version)
+                return
             notice = parsed.path == "/admin/THIRD_PARTY_NOTICES.txt"
             if parsed.path == "/admin/" or asset or notice:
                 if parsed.query:
@@ -194,7 +201,13 @@ class AdminHandler:
                                 "text/javascript; charset=utf-8" if asset[2] == "js" else "text/css; charset=utf-8")
                 if not path.is_file():
                     raise LookupError("administration frontend asset not found")
-                self._admin_send(path.read_bytes(), content_type)
+                data = path.read_bytes()
+                if parsed.path == "/admin/" and self.server.preview_catalog.configured:
+                    version, _ = image_versions.manifest(self.server)
+                    preload = (f'<link rel="preload" as="fetch" crossorigin id="image-versions" '
+                               f'href="/admin/api/image-versions?v={version}">')
+                    data = data.replace(b"</head>", preload.encode() + b"</head>", 1)
+                self._admin_send(data, content_type)
                 return
             if parsed.path == "/admin/api/stories":
                 if parsed.query:
@@ -301,34 +314,48 @@ class AdminHandler:
                 self.respond(200, admin_database.list_stars(
                     query.get("search", [""])[0], int(query.get("page", ["1"])[0])))
                 return
-            match = _ATTRIBUTE_ICON.fullmatch(parsed.path)
-            if match:
-                if parsed.query:
-                    raise ValueError("query not allowed")
-                with self.server.preview_lock:
-                    data = admin_preview.attribute_icon(self.server.preview_atlas_root, int(match[1]))
-                self._admin_send(data, "image/png")
-                return
-            match = _SPECIAL_ICON.fullmatch(parsed.path)
-            if match:
+            attribute = _ATTRIBUTE_ICON.fullmatch(parsed.path)
+            special = _SPECIAL_ICON.fullmatch(parsed.path)
+            model = _MODEL_PREVIEW.fullmatch(parsed.path)
+            character_match = _PREVIEW.fullmatch(parsed.path)
+            if attribute or special or model or character_match:
                 query = parse_qs(parsed.query, keep_blank_values=True, strict_parsing=True)
+                versions = query.pop("v", [])
+                if versions and (len(versions) != 1 or not re.fullmatch(r"[0-9a-f]{24}", versions[0])):
+                    raise ValueError("invalid image version")
+                if query and not special:
+                    raise ValueError("query not allowed")
+            if attribute:
+                with self.server.preview_lock:
+                    data = admin_preview.attribute_icon(self.server.preview_atlas_root, int(attribute[1]))
+                self._admin_send(data, "image/png", immutable=versions == [image_versions.digest(data)])
+                return
+            if special:
                 if (set(query) != {"attribute"} or len(query["attribute"]) != 1
                         or not re.fullmatch(r"-?[0-9]{1,10}", query["attribute"][0])):
                     raise ValueError("invalid character attribute")
                 with self.server.preview_lock:
-                    data = admin_preview.special_icon(self.server.preview_atlas_root, int(match[1]),
+                    data = admin_preview.special_icon(self.server.preview_atlas_root, int(special[1]),
                                                       int(query["attribute"][0]))
-                self._admin_send(data, "image/png")
+                self._admin_send(data, "image/png", immutable=versions == [image_versions.digest(data)])
+                return
+            if character_match or (model and int(model[1]) < 2 ** 31):
+                match = character_match or model
+                character = (self.server.character_catalog.get(int(match[1])) if character_match
+                             else {"model_id": int(match[1])})
+                if character is None:
+                    raise LookupError("character not found")
+                immutable = False
+                if versions:
+                    image_versions.manifest(self.server)
+                    immutable = versions[0] == self.server.image_versions[match[2]].get(character["model_id"])
+                with self.server.preview_lock:
+                    data = admin_preview.character_image(self.server.preview_catalog, character, match[2],
+                                                          self.server.preview_metadata)
+                self._admin_send(data, "image/png", immutable=immutable)
                 return
             if parsed.query:
                 raise ValueError("query not allowed")
-            match = re.fullmatch(r"/admin/api/resources/model/([1-9][0-9]{0,9})/(portrait|avatar)", parsed.path)
-            if match and int(match[1]) < 2 ** 31:
-                with self.server.preview_lock:
-                    data = admin_preview.character_image(self.server.preview_catalog, {"model_id": int(match[1])},
-                                                         match[2], self.server.preview_metadata)
-                self._admin_send(data, "image/png")
-                return
             match = _STAR_DETAIL.fullmatch(parsed.path)
             if match:
                 self.respond(200, admin_database.star_definition(int(match[1])))
@@ -342,16 +369,6 @@ class AdminHandler:
                 detail = admin_database.character_detail(self.server.db, key)
                 detail["costume_model_id"] = row.get("costume_model_id")
                 self.respond(200, detail)
-                return
-            match = _PREVIEW.fullmatch(parsed.path)
-            if match:
-                character = self.server.character_catalog.get(int(match[1]))
-                if character is None:
-                    raise LookupError("character not found")
-                with self.server.preview_lock:
-                    data = admin_preview.character_image(self.server.preview_catalog, character, match[2],
-                                                          self.server.preview_metadata)
-                self._admin_send(data, "image/png")
                 return
             raise LookupError("administration route not found")
         except (ValueError, LookupError, OSError, StorageError) as error:

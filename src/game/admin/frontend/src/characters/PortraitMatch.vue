@@ -2,6 +2,7 @@
 import { computed } from "vue";
 import { fc2, panels, poster_urls as posterUrls, famitsu } from "./sources.js";
 import { modelImage } from "../shared/resources.js";
+import { imageURL } from "../shared/imageVersions.js";
 
 const props = defineProps({match: {type: Object, required: true}, name: String});
 const wiki = computed(() => props.match.source && fc2.find(row =>
@@ -28,7 +29,7 @@ const basis = computed(() => {
     <a v-if="match.url" :href="match.url" target="_blank" rel="noopener noreferrer">来源网页 ↗</a>
     <template v-if="match.source">
       <div class="mt-1">
-        <a :href="modelImage(match.source)" target="_blank" rel="noopener noreferrer">参照模型 {{ match.source }} ↗</a>
+        <a :href="imageURL(modelImage(match.source))" target="_blank" rel="noopener noreferrer">参照模型 {{ match.source }} ↗</a>
         <span v-if="reference"> · {{ reference.name }}</span>
       </div>
       <div class="d-flex flex-wrap gap-2">

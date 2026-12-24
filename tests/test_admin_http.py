@@ -775,6 +775,48 @@ class AdminHttpTests(unittest.TestCase):
         self.assertEqual((code, data), (200, b"ATTR"))
         self.assertEqual(image.call_args.args[1], 4)
 
+    def test_image_manifest_and_immutable_urls_follow_content(self):
+        import re
+        from game.resource_catalog import ROOT_PATH
+        from game.admin import image_versions
+        avatar = Path(self.directory.name) / "avatar"
+        avatar.write_bytes(b"aaa")
+        prefix = ROOT_PATH + "/Android/UI/"
+        catalog = self.server.preview_catalog = SimpleNamespace(configured=True, preload_digests={}, files={
+            prefix + "img_character_s/texture_char_s/S_No_1.assetbundle": avatar,
+            prefix + "img_character/texture_char/No_1.assetbundle": Path(__file__),
+        })
+        _, page, _ = self.request("GET", "/admin/")
+        path = re.search(rb'href="(/admin/api/image-versions\?v=[a-f0-9]+)"', page)[1].decode()
+        status, body, handler = self.request("GET", path)
+        self.assertEqual(status, 200)
+        immutable = "private, max-age=31536000, immutable"
+        handler.send_header.assert_any_call("Cache-Control", immutable)
+        versions = json.loads(body)
+        tag = versions["avatar"]["1"]
+        self.assertEqual(versions["characters"]["1"], 1)
+        with mock.patch.object(admin_preview, "character_image", return_value=b"PNG"):
+            for url in ("/admin/api/characters/1/avatar", "/admin/api/resources/model/1/avatar"):
+                status, data, handler = self.request("GET", url + "?v=" + tag)
+                self.assertEqual((status, data), (200, b"PNG"))
+                handler.send_header.assert_any_call("Cache-Control", immutable)
+                self.assertEqual(self.request("GET", url + "?v=x")[0], 400)
+                self.assertEqual(self.request("GET", url + "?v=" + tag + "&v=" + tag)[0], 400)
+            avatar.write_bytes(b"bbb")
+            self.server.image_versions = image_versions.build(catalog, None)
+            self.server.character_catalog = self.server.character_catalog.copy()
+            _, new_body, handler = self.request("GET", path)
+            handler.send_header.assert_any_call("Cache-Control", "no-store")
+            updated = json.loads(new_body)
+            self.assertNotEqual(updated["avatar"], versions["avatar"])
+            self.assertEqual(updated["portrait"], versions["portrait"])
+            _, _, handler = self.request("GET", url + "?v=" + tag)
+            handler.send_header.assert_any_call("Cache-Control", "private, no-cache")
+        with mock.patch.object(admin_preview, "special_icon", return_value=b"icon"):
+            url = "/admin/api/special-types/1/icon?attribute=2&v=" + image_versions.digest(b"icon")
+            _, _, handler = self.request("GET", url)
+            handler.send_header.assert_any_call("Cache-Control", immutable)
+
     def test_preview_revalidates_rendered_bytes_and_checks_access_first(self):
         for path, method in (
             ("/admin/api/characters/1/avatar", "character_image"),

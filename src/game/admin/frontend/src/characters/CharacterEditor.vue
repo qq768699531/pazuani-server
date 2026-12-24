@@ -6,6 +6,7 @@ import { computed, inject, reactive, ref, watch } from "vue";
 import { integer, signed, unsigned } from "../context.js";
 import PreviewImage from "../shared/PreviewImage.vue";
 import { modelImage } from "../shared/resources.js";
+import { setCharacterModel } from "../shared/imageVersions.js";
 import AttributeIcon from "./AttributeIcon.vue";
 import { ATTRIBUTES, attributeName } from "./attributes.js";
 import CharacterStatistics from "./CharacterStatistics.vue";
@@ -32,6 +33,7 @@ function updateModel(result) {
   const model = Number(result.values.model_id);
   if (model !== data.value.model_id) costume.value = false;
   data.value.model_id = model;
+  setCharacterModel(data.value.id, model);
   data.value.costume_model_id = result.costume_model_id;
 }
 const activeTab = ref("basic");
@@ -60,6 +62,7 @@ watch([() => props.id, retry], async ([id], _, onCleanup) => {
     if (controller.signal.aborted) return;
     costume.value = false;
     data.value = result;
+    setCharacterModel(id, result.model_id);
     Object.assign(form, {name: result.name, star_id: result.star_id, attribute: result.attribute,
       collection_no: result.collection_no,
       grace_max: result.grace_max ?? "",
