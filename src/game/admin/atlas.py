@@ -1,5 +1,6 @@
 """Server-only atlas policy. Costume artwork stays linked to its base character."""
 from collections import defaultdict
+import secrets
 from urllib.parse import parse_qs
 
 from game.character_collection import COSTUME_OFFSET, is_costume
@@ -26,10 +27,30 @@ def publish(server, catalog):
     return projected
 
 
-def edit(server, write, *args):
+def versions(server):
+    # A new process must not reuse browser entries after an offline database import.
+    if not hasattr(server, "character_versions"):
+        token = secrets.token_hex(12)
+        vars(server).setdefault("character_versions", {"list": token, "detail": token, "ids": {}})
+    return server.character_versions
+
+
+def changed(server, ids=(), *, listing=False):
+    """Publish a new snapshot under admin_lock after the database commit."""
+    previous = versions(server)
+    token = secrets.token_hex(12)
+    server.character_versions = {
+        "list": token if listing else previous["list"],
+        "detail": previous["detail"] if ids else token,
+        "ids": {**previous["ids"], **{str(key): token for key in ids}} if ids else {},
+    }
+
+
+def edit(server, write, *args, ids=(), listing=False):
     """Publish only a committed catalog. Readers keep their existing snapshot."""
     with server.admin_lock:
         catalog, result = write(server.db, *args)
+        changed(server, ids, listing=listing)
         return publish(server, catalog), result
 
 

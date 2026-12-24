@@ -15,6 +15,7 @@ import Players from "./players/Players.vue";
 import { createAdmin } from "./context.js";
 
 const admin = createAdmin();
+onBeforeUnmount(admin.watchVersions());
 provide("admin", admin);
 const view = ref("characters");
 const focus = ref();

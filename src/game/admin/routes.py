@@ -1,6 +1,7 @@
 """Management routes for the /admin subtree."""
 
 import hashlib
+import html
 import ipaddress
 import json
 import logging
@@ -58,8 +59,7 @@ def _reject_constant(_value):
     raise ValueError("non-finite JSON value")
 
 
-def _character_page(self, parsed):
-    query = parse_qs(parsed.query, keep_blank_values=True, strict_parsing=True)
+def _character_page(self, query):
     intervals = ("id", "collection_no")
     allowed = {"search", "page", "focus", "page_size", "sort", "desc", "attribute", "star_level"}
     if (set(query) - allowed - atlas.range_fields(*intervals) or any(len(values) != 1 for values in query.values())
@@ -68,16 +68,41 @@ def _character_page(self, parsed):
     size = atlas.page_size(query, admin_database.CHARACTER_PAGE_SIZE)
     page = int(query.get("page", ["1"])[0])
     search = query.get("search", [""])[0]
+    excluded = atlas.excluded(self.server)
+    options = atlas.list_options(query, intervals=intervals, attribute=(0, 4), star_level=(1, 7))
+    if "focus" in query:
+        if search or options:
+            raise ValueError("定位武将时不能同时搜索、筛选或排序")
+        ids = sorted(self.server.character_catalog.keys() - set(excluded))
+        page = atlas.focus_page(ids, query["focus"][0], size)
+    return admin_database.list_characters(self.server.db, search, page, excluded, size, **options)
+
+
+def _serve_characters(self, parsed, match):
+    query = parse_qs(parsed.query, keep_blank_values=True, strict_parsing=True)
+    requested = query.pop("v", [])
+    if requested and (len(requested) != 1 or not re.fullmatch(r"[0-9a-f]{24}", requested[0])):
+        raise ValueError("invalid character version")
+    if match and query:
+        raise ValueError("query not allowed")
     with self.server.admin_lock:
-        excluded = atlas.excluded(self.server)
-        options = atlas.list_options(query, intervals=intervals, attribute=(0, 4), star_level=(1, 7))
-        if "focus" in query:
-            if search or options:
-                raise ValueError("定位武将时不能同时搜索、筛选或排序")
-            ids = sorted(self.server.character_catalog.keys() - set(excluded))
-            page = atlas.focus_page(ids, query["focus"][0], size)
-        result = admin_database.list_characters(self.server.db, search, page, excluded, size, **options)
-    return result
+        versions = atlas.versions(self.server)
+        if match:
+            key = int(match[1])
+            row = self.server.character_catalog.get(key, {})
+            version = versions["ids"].get(str(key), versions["detail"])
+        else:
+            version = versions["list"]
+            result = _character_page(self, query)
+    if match:
+        if atlas.is_costume(key, row):
+            raise LookupError("换装资源请从对应武将查看")
+        result = admin_database.character_detail(self.server.db, key)
+        result["costume_model_id"] = row.get("costume_model_id")
+    if requested == [version] and versions is atlas.versions(self.server):
+        self._admin_send(json.dumps(result, separators=(",", ":")).encode(), "application/json", immutable=True)
+    else:
+        self.respond(200, result)
 
 
 def _require_pool(path, kind):
@@ -202,6 +227,10 @@ class AdminHandler:
                 if not path.is_file():
                     raise LookupError("administration frontend asset not found")
                 data = path.read_bytes()
+                if parsed.path == "/admin/":
+                    versions = html.escape(json.dumps(atlas.versions(self.server), separators=(",", ":")))
+                    meta = f'<meta name="character-versions" content="{versions}">'
+                    data = data.replace(b"</head>", meta.encode() + b"</head>", 1)
                 if parsed.path == "/admin/" and self.server.preview_catalog.configured:
                     version, _ = image_versions.manifest(self.server)
                     preload = (f'<link rel="preload" as="fetch" crossorigin id="image-versions" '
@@ -221,10 +250,12 @@ class AdminHandler:
                     result = atlas.view(self.server, parsed.query)
                 self.respond(200, result)
                 return
-            if parsed.path == "/admin/api/characters":
-                result = _character_page(self, parsed)
-                self.respond(200, result)
+            if parsed.path == "/admin/api/character-versions" and not parsed.query:
+                self.respond(200, atlas.versions(self.server))
                 return
+            detail = _DETAIL.fullmatch(parsed.path)
+            if parsed.path == "/admin/api/characters" or detail:
+                return _serve_characters(self, parsed, detail)
             if parsed.path == "/admin/api/items":
                 if parsed.query:
                     raise ValueError("query not allowed")
@@ -360,16 +391,6 @@ class AdminHandler:
             if match:
                 self.respond(200, admin_database.star_definition(int(match[1])))
                 return
-            match = _DETAIL.fullmatch(parsed.path)
-            if match:
-                key = int(match[1])
-                row = self.server.character_catalog.get(key, {})
-                if atlas.is_costume(key, row):
-                    raise LookupError("换装资源请从对应武将查看")
-                detail = admin_database.character_detail(self.server.db, key)
-                detail["costume_model_id"] = row.get("costume_model_id")
-                self.respond(200, detail)
-                return
             raise LookupError("administration route not found")
         except (ValueError, LookupError, OSError, StorageError) as error:
             self._admin_failure(error)
@@ -425,15 +446,18 @@ class AdminHandler:
                 if (not isinstance(change, dict) or not isinstance(change.get("expected"), str)
                         or not re.fullmatch(r"[0-9a-f]{64}", change["expected"])):
                     raise ValueError("character revision required")
-                _, revisions = atlas.edit(self.server, admin_database.update_characters, changes)
+                _, revisions = atlas.edit(self.server, admin_database.update_characters, changes,
+                                          ids=[change.get("id")], listing=True)
                 result = {"updated": len(changes), "revisions": revisions}
             elif self.path == "/admin/api/character-statistics" and set(payload) == {"id", "changes", "expected"}:
                 _, result = atlas.edit(self.server, admin_database.update_character_statistics,
-                                       payload["id"], payload["changes"], payload["expected"])
+                                       payload["id"], payload["changes"], payload["expected"], ids=[payload["id"]])
             elif self.path == "/admin/api/character-initial-values" and set(payload) == {"id", "changes", "expected"}:
                 _validate_initial_model(self, payload)
                 catalog, result = atlas.edit(self.server, admin_database.update_character_initial_values,
-                                             payload["id"], payload["changes"], payload["expected"])
+                                             payload["id"], payload["changes"], payload["expected"],
+                                             ids=[payload["id"]], listing=isinstance(payload["changes"], dict)
+                                             and "model_id" in payload["changes"])
                 result["costume_model_id"] = catalog[payload["id"]].get("costume_model_id")
             elif self.path == "/admin/api/player-withdraw-deletion" and set(payload) == {"user_id", "expected"}:
                 account_deletion.withdraw(self.server.db, payload["user_id"], payload["expected"])
@@ -510,6 +534,7 @@ class AdminHandler:
                 with self.server.admin_lock:
                     admin_database.update_skill_type(self.server.db, payload["id"], payload["name"],
                                                      payload["description"], payload["expected"])
+                    atlas.changed(self.server)
                 result = {"updated": 1}
             elif action == "record" and set(payload) == {"id", "kind", "name", "description", "expected"}:
                 _, revision = atlas.edit(self.server, admin_database.update_skill_text,
@@ -521,6 +546,9 @@ class AdminHandler:
                                        payload["id"], payload["kind"], payload["changes"], payload["expected"])
             else:
                 raise ValueError("invalid request fields")
+            if action or self.path in {"/admin/api/characters", "/admin/api/character-statistics",
+                                      "/admin/api/character-initial-values", "/admin/api/skill-type"}:
+                result = {**result, "character_versions": atlas.versions(self.server)}
             self.respond(200, result)
         except (ValueError, OverflowError, LookupError, UnicodeError, OSError, StorageError) as error:
             self._admin_failure(error)

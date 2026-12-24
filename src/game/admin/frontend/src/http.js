@@ -1,56 +1,95 @@
-export async function request(path, options) {
-  const response = await fetch(path, options);
+async function decode(response) {
   const payload = await response.json();
   if (!response.ok) throw new Error(payload.error || `HTTP ${response.status}`);
   return payload;
+}
+export async function request(path, options) {
+  return decode(await fetch(path, options));
 }
 export function post(path, payload) {
   return request(path, {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(payload)});
 }
 
-// Keep editor snapshots private to this tab. Writes may affect skills and multiple pages.
-export function createClient() {
+const characterWrites = /^\/admin\/api\/(characters|character-statistics|character-initial-values|skill-type|skills|specials|skill-effect|special-effect)$/;
+
+export function createClient(initial = JSON.parse(document.querySelector('meta[name="character-versions"]')?.content || "null")) {
+  let versions = initial;
   const cache = new Map();
   const pending = new Map();
   let generation = 0;
-  function invalidate() {
+  let channel;
+  function update(next) {
     generation++;
-    cache.clear();
+    versions = next;
+    if (!next) cache.clear();
     pending.clear();
   }
+  async function refresh() {
+    const previous = generation;
+    try {
+      const next = await request("/admin/api/character-versions");
+      if (previous === generation) update(next);
+    } catch {
+      if (previous === generation) update(null);
+    }
+  }
+  function watchVersions() {
+    const visible = () => { if (!document.hidden) void refresh(); };
+    document.addEventListener("visibilitychange", visible);
+    if (typeof BroadcastChannel !== "undefined") {
+      channel = new BroadcastChannel("admin-character-versions");
+      channel.onmessage = refresh;
+    }
+    return () => {
+      document.removeEventListener("visibilitychange", visible);
+      channel?.close();
+    };
+  }
   async function read(path, options) {
-    if (!/^\/admin\/api\/characters(?:\?.*|\/\d+)$/.test(path) ||
+    const match = path.match(/^\/admin\/api\/characters(?:\?.*|\/(\d+))?$/);
+    if (!match ||
         (options && Object.keys(options).some(key => key !== "signal"))) {
       return request(path, options);
     }
     const signal = options?.signal;
     signal?.throwIfAborted();
-    const entry = cache.get(path);
-    if (entry && entry.until > Date.now()) return structuredClone(entry.data);
-    cache.delete(path);
+    const token = match[1] ? versions?.ids[match[1]] ?? versions?.detail : versions?.list;
+    const url = token ? path + (path.includes("?") ? "&" : "?") + "v=" + token : path;
+    if (cache.has(url)) return structuredClone(cache.get(url));
     // Requests with an AbortSignal must remain independently cancellable.
-    if (!signal && pending.has(path)) return structuredClone(await pending.get(path));
+    if (!signal && pending.has(url)) return structuredClone(await pending.get(url));
     const version = generation;
-    const response = request(path, options);
-    if (!signal) pending.set(path, response);
-    try {
-      const data = await response;
+    const response = fetch(url, options).then(async result => {
+      const data = await decode(result);
       if (version === generation && !signal?.aborted) {
-        cache.set(path, {data: structuredClone(data), until: Date.now() + 15000});
-        if (cache.size > 12) cache.delete(cache.keys().next().value);
+        if (result.headers?.get("Cache-Control")?.includes("no-store")) {
+          if (token) void refresh();
+        } else {
+          cache.set(url, structuredClone(data));
+          if (cache.size > 12) cache.delete(cache.keys().next().value);
+        }
       }
       return data;
+    });
+    if (!signal) pending.set(url, response);
+    try {
+      return await response;
     } finally {
-      if (pending.get(path) === response) pending.delete(path);
+      if (pending.get(url) === response) pending.delete(url);
     }
   }
   async function write(path, payload) {
-    invalidate();
+    if (!characterWrites.test(path)) return post(path, payload);
     try {
-      return await post(path, payload);
-    } finally {
-      invalidate();
+      const result = await post(path, payload);
+      update(result.character_versions ?? null);
+      channel?.postMessage("changed");
+      return result;
+    } catch (error) {
+      update(null);
+      void refresh();
+      throw error;
     }
   }
-  return {request: read, post: write};
+  return {request: read, post: write, watchVersions};
 }

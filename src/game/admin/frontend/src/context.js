@@ -13,7 +13,7 @@ export const unsigned = (value, label) => integer(value, 0, 2147483647, label);
 export const signed = (value, label) => integer(value, -2147483648, 2147483647, label);
 
 export function createAdmin(schedule) {
-  const {request, post} = createClient();
+  const {request, post, watchVersions} = createClient();
   const status = ref(""), definitionBusy = ref(false);
   const unsavedPrompt = ref("");
   let nextNavigation = null;
@@ -46,5 +46,5 @@ export function createAdmin(schedule) {
       event.returnValue = "";
     }
   }
-  return {queue, canSave, status, unsavedPrompt, navigate, definitionBusy, beforeUnload, request, post};
+  return {queue, canSave, status, unsavedPrompt, navigate, definitionBusy, beforeUnload, request, post, watchVersions};
 }

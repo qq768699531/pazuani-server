@@ -617,6 +617,36 @@ class AdminHttpTests(unittest.TestCase):
                          origin="http://192.168.1.2:53184", content_type="text/plain")[0], 400)
         self.assertNotEqual(character_definitions.load(self.server.db)[1]["name"], "bad")
 
+    def test_character_cache_versions_scope_and_stale_urls(self):
+        def versions():
+            return json.loads(self.request("GET", "/admin/api/character-versions")[1])
+        before = versions()
+        page = "/admin/api/characters?page=1&v=" + before["list"]
+        url = "/admin/api/characters/1?v=" + before["detail"]
+        immutable = "private, max-age=31536000, immutable"
+        for path in (page, url):
+            status, body, handler = self.request("GET", path)
+            self.assertEqual(status, 200)
+            handler.send_header.assert_any_call("Cache-Control", immutable)
+            self.assertEqual(self.request("GET", path + "&v=bad")[0], 400)
+        detail = json.loads(body)
+        payload = {"id": 1, "changes": {"hp_up": "123"}, "expected": detail["initial_revision"]}
+        status, body, _ = self.request("POST", "/admin/api/character-initial-values",
+                                       json.dumps(payload).encode(), origin="http://192.168.1.2:53184")
+        self.assertEqual(status, 200)
+        after = versions()
+        self.assertEqual(json.loads(body)["character_versions"], after)
+        self.assertEqual(before["list"], after["list"])
+        self.assertEqual(before["detail"], after["detail"])
+        self.assertEqual(set(after["ids"]), {"1"})
+        self.request("GET", url)[2].send_header.assert_any_call("Cache-Control", "no-store")
+        self.request("GET", page)[2].send_header.assert_any_call("Cache-Control", immutable)
+        payload = {"changes": [{"id": 1, "name": "Renamed", "expected": detail["revision"]}]}
+        self.assertEqual(self.request("POST", "/admin/api/characters", json.dumps(payload).encode(),
+                                      origin="http://192.168.1.2:53184")[0], 200)
+        self.assertNotEqual(versions()["list"], after["list"])
+        self.request("GET", page)[2].send_header.assert_any_call("Cache-Control", "no-store")
+
     def test_character_statistics_require_revision_and_refresh_catalog(self):
         detail = json.loads(self.request("GET", "/admin/api/characters/1")[1])
         payload = {"id": 1, "changes": {"em_hpmini": "4294967296"},

@@ -42,6 +42,7 @@ class ConfigTests(TestCase):
             game.trusted_proxies = settings.trusted_proxies
             game.game_endpoint = settings.game
             game.resource_catalog = ResourceCatalog()
+            game.preview_catalog = game.resource_catalog
             game.original_config = None
             game.signed_protocol_enabled = True
             thread = Thread(target=game.serve_forever, args=(0.02,))
@@ -107,6 +108,7 @@ class ConfigTests(TestCase):
         with HTTPServer(("127.0.0.1", 0), launcher.ServerHandler) as game:
             game.trusted_proxies = ("127.0.0.1",)
             game.resource_catalog = ResourceCatalog()
+            game.preview_catalog = game.resource_catalog
             game.game_endpoint = endpoint(game.server_port)
             game.original_config = None
             game.signed_protocol_enabled = True
