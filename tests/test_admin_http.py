@@ -775,6 +775,31 @@ class AdminHttpTests(unittest.TestCase):
         self.assertEqual((code, data), (200, b"ATTR"))
         self.assertEqual(image.call_args.args[1], 4)
 
+    def test_preview_revalidates_rendered_bytes_and_checks_access_first(self):
+        for path, method in (
+            ("/admin/api/characters/1/avatar", "character_image"),
+            ("/admin/api/characters/1/portrait", "character_image"),
+            ("/admin/api/resources/model/1/avatar", "character_image"),
+            ("/admin/api/attribute-icons/1", "attribute_icon"),
+            ("/admin/api/special-types/0/icon?attribute=2", "special_icon"),
+        ):
+            with self.subTest(path=path), mock.patch.object(admin_preview, method, return_value=b"one") as image:
+                status, data, handler = self.request("GET", path)
+                self.assertEqual((status, data), (200, b"one"))
+                headers = dict(call.args for call in handler.send_header.call_args_list)
+                self.assertEqual(headers["Cache-Control"], "private, no-cache")
+                tag = headers["ETag"]
+                conditional = [("If-None-Match", '"old", W/' + tag)]
+                status, data, handler = self.request("GET", path, extra_headers=conditional)
+                self.assertEqual((status, data), (304, b""))
+                handler.send_header.assert_any_call("ETag", tag)
+                self.assertEqual(self.request("GET", path, extra_headers=conditional, client="192.0.2.1")[0], 403)
+                self.assertEqual(image.call_count, 2)
+                image.return_value = b"two"
+                status, data, handler = self.request("GET", path, extra_headers=conditional)
+                self.assertEqual((status, data), (200, b"two"))
+                self.assertNotEqual(dict(call.args for call in handler.send_header.call_args_list)["ETag"], tag)
+
     def test_preview_uses_runtime_catalog_and_reports_real_failure(self):
         root = Path(self.directory.name) / "preview-runtime"
         bundle = root / "resource" / "UI" / "img_character" / "texture_char" / "No_1.assetbundle"

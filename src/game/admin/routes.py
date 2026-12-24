@@ -1,5 +1,6 @@
 """Management routes for the /admin subtree."""
 
+import hashlib
 import ipaddress
 import json
 import logging
@@ -25,6 +26,7 @@ import database.gacha
 from game import gacha
 from game import service
 from game import account_deletion
+from game.http_content import send_content
 
 
 _DIST = Path(__file__).with_name("dist")
@@ -143,17 +145,13 @@ class AdminHandler:
         super().log_request(code, size)
 
     def _admin_send(self, data, content_type):
-        self.send_response(200)
-        self.send_header("Content-Type", content_type)
-        self.send_header("Content-Length", str(len(data)))
-        self.send_header("Cache-Control", "no-store")
-        self.send_header("X-Content-Type-Options", "nosniff")
-        self.send_header("Content-Security-Policy", "default-src 'self'; img-src 'self'; "
-                         "style-src 'self'; script-src 'self'; base-uri 'none'; frame-ancestors 'none'")
-        self.send_header("Connection", "close")
-        self.end_headers()
-        self.wfile.write(data)
-        self.close_connection = True
+        # Hash the rendered PNG, including crop and tint, rather than its source bundle.
+        digest = hashlib.sha256(data).hexdigest() if content_type == "image/png" else None
+        send_content(self, data, content_type, digest=digest, headers=(
+            ("X-Content-Type-Options", "nosniff"),
+            ("Content-Security-Policy", "default-src 'self'; img-src 'self'; "
+             "style-src 'self'; script-src 'self'; base-uri 'none'; frame-ancestors 'none'"),
+        ))
 
     def _admin_failure(self, error):
         if isinstance(error, admin_preview.PreviewError):

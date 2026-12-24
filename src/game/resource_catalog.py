@@ -7,6 +7,7 @@ import re
 from urllib.parse import urlsplit
 
 from game import account_handler
+from game.http_content import send_content
 from game.admin import avatars
 from game.resource_versions import ResourceVersions
 
@@ -258,8 +259,7 @@ class ResourceHandler(account_handler.AccountHandler):
 
     def send_resource(self, path, body, content_type):
         # MessageTimeStamp is a freshness probe with a client-supplied query.
-        etag = None
-        matched = False
+        digest = None
         if path != MESSAGE_TIMESTAMP_PATH:
             digest = hashlib.sha256(body).hexdigest()
             expected = self.server.resource_catalog.preload_digests.get(path)
@@ -267,19 +267,4 @@ class ResourceHandler(account_handler.AccountHandler):
                 self.error_reason = "resource_changed_since_startup"
                 self.respond(503, {"error": "resource changed since startup"})
                 return
-            etag = f'"{digest}"'
-            matched = any(tag.strip() in ("*", etag, "W/" + etag)
-                          for value in self.headers.get_all("If-None-Match", [])
-                          for tag in value.split(","))
-        self.send_response(304 if matched else 200)
-        if etag:
-            self.send_header("ETag", etag)
-        self.send_header("Cache-Control", "private, no-cache" if etag else "no-store")
-        if not matched:
-            self.send_header("Content-Type", content_type)
-            self.send_header("Content-Length", str(len(body)))
-        self.send_header("Connection", "close")
-        self.end_headers()
-        if not matched:
-            self.wfile.write(body)
-        self.close_connection = True
+        send_content(self, body, content_type, digest=digest)
