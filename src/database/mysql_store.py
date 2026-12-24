@@ -21,16 +21,6 @@ _WRITES = {"begin_write", "begin_write_transaction"}
 _READS = {"begin_read", "inventory_transaction_01", "begin_pool_snapshot", "begin_gift_snapshot"}
 PRIMARY = "pazuani"
 BACKUP = "pazuani-backup"
-PORTAL_TABLES = frozenset("""
-    auth_group auth_group_permissions auth_permission auth_user auth_user_groups auth_user_user_permissions
-    django_admin_log django_content_type django_session django_site django_migrations
-    wiki_article wiki_articleforobject wiki_articleplugin wiki_articlerevision wiki_reusableplugin
-    wiki_reusableplugin_articles wiki_revisionplugin wiki_revisionpluginrevision wiki_simpleplugin wiki_urlpath
-""".split())
-
-
-def game_tables(cursor):
-    return {name: engine for name, engine in cursor.fetchall() if name not in PORTAL_TABLES}
 
 
 @lru_cache(maxsize=1024)
@@ -154,7 +144,7 @@ class Pool:
         with self.lease() as db, db.cursor() as cur:
             self._check_instance(cur)
             cur.execute("SELECT table_name,engine FROM information_schema.tables WHERE table_schema=DATABASE()")
-            tables = game_tables(cur)
+            tables = dict(cur.fetchall())
             missing = TABLES - set(tables)
             provisionable = {"account_deletions", "chara_boost", "chara_boost_revision", "login_rewards",
                        "gift_campaigns", "gift_rewards", "gift_revision", "gift_materials"}
@@ -170,7 +160,7 @@ class Pool:
         with self.lease() as db, db.cursor() as cur:
             self._check_instance(cur)
             cur.execute("SELECT table_name,engine FROM information_schema.tables WHERE table_schema=DATABASE()")
-            tables = game_tables(cur)
+            tables = dict(cur.fetchall())
             if set(tables) != TABLES or any(v != "InnoDB" for v in tables.values()):
                 raise ValueError("unexpected or incomplete MySQL schema")
             cur.execute("SELECT 1 FROM story_edits WHERE id=1")
@@ -189,13 +179,13 @@ class Pool:
         with self.lease() as db, db.cursor() as cur:
             self._check_instance(cur)
             cur.execute("SELECT table_name,engine FROM information_schema.tables WHERE table_schema=DATABASE()")
-            tables = game_tables(cur)
+            tables = dict(cur.fetchall())
             if not tables:
                 for sql in SCHEMA:
                     cur.execute(sql)
                 db.commit()
                 cur.execute("SELECT table_name,engine FROM information_schema.tables WHERE table_schema=DATABASE()")
-                tables = game_tables(cur)
+                tables = dict(cur.fetchall())
         if set(tables) == PLAYER_TABLES and set(tables.values()) == {"InnoDB"}:
             mysql_definitions.import_catalog(self)
 

@@ -7,7 +7,7 @@
 ## 管理门户
 
 1. 先初始化游戏库并备份。游戏监听绑定回环地址，trusted_proxies 只列可信代理。生成两个独立的随机密钥（分别用 Python 的 secrets.token_urlsafe(56)），写入 runtime/private/django.key 和 wiki-gateway.key，仅服务账号可读。游戏启动时读取网关密钥，缺少时拒绝管理请求。
-2. 单独安装 game/admin/portal/requirements.txt，使用支持 VERIFY_IDENTITY 的 MySQL 客户端库。从发布根目录运行，设置 PAZUANI_RUNTIME 为持久目录绝对路径，DJANGO_SETTINGS_MODULE 为 game.admin.portal.settings。依次执行 `python -m django check`、`python -m django migrate --noinput`、`python -m django collectstatic --noinput`。门户直接沿用原 MySQL 配置，独立管理 auth_、django_、wiki_ 表。游戏仅排除明确列出的表。tools/rds.py backup 只复制游戏表到空库，完整备份需另外导出整个 pazuani 数据库。
+2. 预先创建独立的 MySQL 库 `pazuani-wiki`，授予同一服务账号建表、迁移与读写权限。单独安装 game/admin/portal/requirements.txt，使用支持 VERIFY_IDENTITY 的 MySQL 客户端库。从发布根目录运行，设置 PAZUANI_RUNTIME 为持久目录绝对路径，DJANGO_SETTINGS_MODULE 为 game.admin.portal.settings。依次执行 `python -m django check`、`python -m django migrate --noinput`、`python -m django collectstatic --noinput`。门户沿用原 MySQL 主机、账号与 TLS 配置，账号、权限、会话、Wiki 文章及迁移记录只存放在 `pazuani-wiki`。游戏只使用 `pazuani`。tools/rds.py backup 仅备份游戏库到空的 `pazuani-backup`，门户需单独备份。
 3. 初次安装用 `python -m django createsuperuser` 建立超级用户。在 /admin/accounts/ 设置站点、创建「资料编辑」「管理员」两组并分配成员。首次进入 /admin/wiki/ 由超级用户创建首页并赋予资料编辑组读写权限。Wiki 文章有修订记录。游戏数据继续由 Vue 调用原保存接口，沿用游戏校验和冲突检测。
 4. 在回环地址运行 WSGI 应用 game.admin.portal.wsgi:application。Nginx 只把 HTTPS /admin/ 转发到 WSGI，覆盖 Host、X-Forwarded-For 和 X-Forwarded-Proto，清除客户端的 X-Pazuani-Gateway。WSGI 只信任本机代理。HTTP /admin/ 浏览跳转到 HTTPS，拒绝明文 POST。其余 HTTP 转到游戏，清除网关头。证书自动续期后重载 Nginx。更新发布包后同时重启两个进程。
 

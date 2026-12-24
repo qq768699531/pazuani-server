@@ -19,7 +19,7 @@ options = {"charset": "utf8mb4", "connect_timeout": 8}
 if mysql["host"] not in ("127.0.0.1", "::1"):
     options.update(ssl={"ca": str(PRIVATE / "mysql-ca.pem")}, ssl_mode="VERIFY_IDENTITY")
 DATABASES = {"default": {
-    "ENGINE": "django.db.backends.mysql", "NAME": "pazuani", "USER": mysql["user"],
+    "ENGINE": "django.db.backends.mysql", "NAME": "pazuani-wiki", "USER": mysql["user"],
     "HOST": mysql["host"], "PORT": mysql.get("port", 3306), "OPTIONS": options,
     "PASSWORD": (PRIVATE / "mysql-password.txt").read_text(encoding="utf-8-sig").rstrip("\r\n"),
     "CONN_MAX_AGE": 60, "CONN_HEALTH_CHECKS": True,

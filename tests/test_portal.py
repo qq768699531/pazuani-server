@@ -7,7 +7,7 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-from database.mysql_store import Pool, PORTAL_TABLES, TABLES
+from database.mysql_store import Pool, TABLES
 from tests.mysql_instance import instance
 
 
@@ -18,6 +18,7 @@ class PortalTests(unittest.TestCase):
         db = instance()
         with db.admin.cursor() as cur:
             cur.execute("CREATE DATABASE pazuani CHARACTER SET utf8mb4")
+            cur.execute("CREATE DATABASE `pazuani-wiki` CHARACTER SET utf8mb4")
         pool = Pool(**db.options, database="pazuani")
         cls.addClassCleanup(pool.close)
         pool.verify(initialize=True)
@@ -44,8 +45,19 @@ class PortalTests(unittest.TestCase):
         cls.addClassCleanup(connection.close)
         call_command("migrate", interactive=False, verbosity=0)
         pool.verify()
-        assert set(connection.introspection.table_names()) == TABLES | PORTAL_TABLES
         cls.pool = pool
+
+    def test_separate_schemas(self):
+        from django.db import connection
+        with connection.cursor() as cur:
+            cur.execute("SELECT DATABASE()")
+            self.assertEqual(cur.fetchone()[0], "pazuani-wiki")
+        tables = set(connection.introspection.table_names())
+        self.assertTrue({"auth_user", "django_session", "wiki_article"} <= tables)
+        self.assertTrue(tables.isdisjoint(TABLES))
+        with instance().admin.cursor() as cur:
+            cur.execute("SHOW TABLES FROM pazuani")
+            self.assertEqual({row[0] for row in cur}, TABLES)
 
     def test_game_backup_excludes_portal(self):
         from tools.rds import copy_empty
