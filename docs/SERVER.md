@@ -6,6 +6,10 @@
 
 ## 管理门户
 
+8080 原样代理到 Directus，使用 [Directus 默认首页](https://directus.com/docs/configuration/general)。不设置 ROOT_REDIRECT 覆盖，不重写工作室路径、静态资源或前端脚本。443 继续隔离管理接口。
+
+当前部署仍使用双库。已选定的同库方案及迁移前检查见 [93 张游戏表管理审查](DIRECTUS_TABLE_AUDIT.md)。
+
 1. 先备份并初始化游戏库。游戏监听 127.0.0.1，trusted_proxies 只列可信代理。把独立随机密钥（可用 secrets.token_urlsafe(56)）写入 runtime/private/wiki-gateway.key，仅服务账号可读。游戏服务启动时加载，缺少时拒绝管理请求。
 2. 独立部署 Directus 12.8.0 和 Node.js 26。配置 DB_CLIENT=mysql、DB_DATABASE=pazuani-wiki、独立 SECRET、PUBLIC_URL 为包含 :8080 的 HTTPS 外网地址、HOST=127.0.0.1、PORT=8101、SESSION_COOKIE_SECURE=true、REFRESH_TOKEN_COOKIE_SECURE=true。沿用服务器 MySQL 主机和凭据，设置 DB_SSL__CA_FILE、DB_SSL__REJECT_UNAUTHORIZED=true、DB_SSL__VERIFY_IDENTITY=true。MySQL 迁移连接应开启 explicit_defaults_for_timestamp，允许多个连接。对空库使用官方 bootstrap 初始化，首次通过私有输入提供 ADMIN_EMAIL 与 ADMIN_PASSWORD。游戏库 pazuani 不接入 Directus 数据模型。tools/rds.py backup 只处理游戏库，管理库独立备份。
 3. 将发布包 game/admin/directus 下的两个扩展目录安装到 EXTENSIONS_PATH。PAZUANI_PRIVATE 指向游戏私有配置目录。在 Directus 配置「资料编辑」「游戏管理员」角色，授予应用访问权限，不授予系统管理权限。把两个角色 UUID 分别设为 PAZUANI_EDITOR_ROLE、PAZUANI_MANAGER_ROLE。重启后在项目设置的模块栏启用 pazuani。Directus 系统管理员可管理账号及全部游戏数据。扩展按服务端身份校验每次请求。
