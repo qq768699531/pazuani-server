@@ -1,5 +1,0 @@
-Django==5.2.20
-wiki==0.13.0
-mysqlclient==2.3.2
-waitress==3.0.2
-whitenoise==6.12.0

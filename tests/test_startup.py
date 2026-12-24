@@ -59,7 +59,7 @@ class StartupTest(unittest.TestCase):
         from unittest.mock import patch
         with tempfile.TemporaryDirectory() as directory:
             runtime = Path(directory)
-            with patch.object(main, "ensure_frontend"), patch.object(main, "_serve") as serve:
+            with patch.object(main, "_serve") as serve:
                 with self.assertRaises(FileNotFoundError):
                     main.main(runtime)
                 (runtime / "private").mkdir()

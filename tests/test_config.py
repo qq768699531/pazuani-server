@@ -56,13 +56,13 @@ class ConfigTests(TestCase):
                     conn.close()
             try:
                 self.assertEqual(get("/news"), 200)
-                self.assertEqual(get("/admin/"), 200)
+                self.assertEqual(get("/admin/api/character-versions"), 200)
                 forged = {"X-Real-IP": "192.0.2.1", "X-Forwarded-Proto": "https"}
                 self.assertEqual(get("/news", **forged), 200)
                 with self.assertLogs(level="WARNING"):
                     self.assertEqual(get("/news", Host="other.example"), 400)
                     game.game_endpoint = Settings.parse(dict(settings_data(), trusted_proxies=[])).game
-                    self.assertEqual(get("/admin/", **forged), 403)
+                    self.assertEqual(get("/admin/api/character-versions", **forged), 403)
             finally:
                 game.shutdown()
                 thread.join()
@@ -117,11 +117,11 @@ class ConfigTests(TestCase):
             try:
                 host = f"127.0.0.1:{game.server_port}"
                 self.assertEqual(get(game, "/admin", host), 303)
-                self.assertEqual(get(game, "/admin/", host), 200)
+                self.assertEqual(get(game, "/admin/api/character-versions", host), 200)
                 self.assertEqual(get(game, "/news", host), 200)
                 game.game_endpoint = endpoint(game.server_port, network="192.0.2.0/24")
                 with self.assertLogs(level="WARNING"):
-                    self.assertEqual(get(game, "/admin/", host), 403)
+                    self.assertEqual(get(game, "/admin/api/character-versions", host), 403)
                     self.assertEqual(get(game, "/news", host), 403)
                     self.assertEqual(get(game, VERSION_PATH, "other.example"), 400)
                     settings = Settings.parse(dict(settings_data(), public_origin="https://play.example:443",
@@ -133,14 +133,14 @@ class ConfigTests(TestCase):
                     self.assertEqual(get(game, "/news", host, **headers), 200)
                     self.assertEqual(get(game, "/admin", host, **headers), 303)
                     headers["X-Real-IP"] = "198.51.100.1"
-                    self.assertEqual(get(game, "/admin/", host, **headers), 403)
+                    self.assertEqual(get(game, "/admin/api/character-versions", host, **headers), 403)
                     headers["X-Real-IP"] = "192.0.2.1"
-                    self.assertEqual(get(game, "/admin/", host, **headers), 200)
+                    self.assertEqual(get(game, "/admin/api/character-versions", host, **headers), 200)
                     for bad in ({"X-Real-IP": "192.0.2.1, 192.0.2.2"}, {"x-real-ip": "192.0.2.1"},
                                 {"X-Forwarded-Proto": "http"}, {"x-forwarded-proto": "https"}):
-                        self.assertEqual(get(game, "/admin/", host, **(headers | bad)), 400)
+                        self.assertEqual(get(game, "/admin/api/character-versions", host, **(headers | bad)), 400)
                     game.trusted_proxies = ("198.51.100.9",)
-                    self.assertEqual(get(game, "/admin/", host, **headers), 403)
+                    self.assertEqual(get(game, "/admin/api/character-versions", host, **headers), 403)
                     self.assertEqual(get(game, "/news", host, **headers), 403)
             finally:
                 game.shutdown()

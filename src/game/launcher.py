@@ -13,7 +13,6 @@ SERVER_DIR = Path(__file__).resolve().parents[1]
 from game import account_server
 from game.admin import atlas, routes as admin
 from game.admin import preview as admin_preview
-from game.admin.frontend_build import ensure_frontend
 from database.mysql_store import Pool
 from game import service
 from game import story_gifts
@@ -69,7 +68,6 @@ def main(runtime=None, recovery_rules=None, *, assets=None):
 def _run(runtime, settings, recovery_rules, open_database, *, assets=None):
     runtime = Path(runtime if runtime is not None else SERVER_DIR.parent / "runtime").resolve()
     runtime.mkdir(parents=True, exist_ok=True)
-    ensure_frontend()
     resource_root, catalog = load_runtime_catalog(runtime, assets=assets)
     cipher_key = runtime / "original-cipher.key"
     signature_key = runtime / "original-signature.key"
@@ -119,7 +117,7 @@ def _serve(runtime, settings, recovery_rules, db, resource_root, catalog, origin
         gateway = private / "wiki-gateway.key"
         server.admin_gateway = gateway.read_text().strip() if gateway.exists() else ""
         if gateway.exists() and len(server.admin_gateway) < 50:
-            raise ValueError("Invalid Wiki gateway key")
+            raise ValueError("Invalid admin gateway key")
         server.trusted_proxies = settings.trusted_proxies
         server.game_endpoint = settings.game
         server.admin_lock = threading.Lock()
@@ -152,10 +150,9 @@ def cli(*, assets=None, default_runtime=None):
         configure(runtime)
     elif args.command in ("initialize", "check"):
         Settings.load(runtime)
-        ensure_frontend()
         with closing(Pool.from_runtime(runtime)) as pool:
             pool.verify(initialize=args.command == "initialize")
-        print("HTTP configuration, admin and MySQL verified")
+        print("HTTP configuration and MySQL verified")
     else:
         try:
             main(runtime, assets=assets)

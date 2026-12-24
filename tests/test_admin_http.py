@@ -591,15 +591,9 @@ class AdminHttpTests(unittest.TestCase):
     def test_read_edit_and_immediate_catalog_refresh(self):
         code, content, _ = self.request("GET", "/admin/")
         self.assertEqual(code, 200)
-        self.assertIn(b"/admin/assets/", content)
-        import re
-        assets = re.findall(rb'["\'](/admin/assets/[A-Za-z0-9_-]+-[A-Za-z0-9_-]+\.(?:js|css))["\']', content)
-        self.assertTrue(assets)
-        for path in assets:
-            self.assertEqual(self.request("GET", path.decode())[0], 200)
-        code, license_text, _ = self.request("GET", "/admin/THIRD_PARTY_NOTICES.txt")
-        self.assertEqual(code, 200)
-        self.assertIn(b"The MIT License", license_text)
+        self.assertIn(b"/pazuani/catalog/", content)
+        self.assertIn(b"/admin/pazuani", content)
+        self.assertNotIn(b"<script", content)
         self.assertEqual(self.request("GET", "/admin/assets/../../private.js")[0], 404)
         code, raw, _ = self.request("GET", "/admin/api/characters?search=1&page=1")
         self.assertEqual(code, 200)
@@ -829,8 +823,9 @@ class AdminHttpTests(unittest.TestCase):
             prefix + "img_character_s/texture_char_s/S_No_1.assetbundle": avatar,
             prefix + "img_character/texture_char/No_1.assetbundle": Path(__file__),
         })
-        _, page, _ = self.request("GET", "/admin/")
-        path = re.search(rb'href="(/admin/api/image-versions\?v=[a-f0-9]+)"', page)[1].decode()
+        code, data, _ = self.request("GET", "/admin/api/studio-versions")
+        self.assertEqual(code, 200)
+        path = "/admin/api/image-versions?v=" + json.loads(data)["images"]
         status, body, handler = self.request("GET", path)
         self.assertEqual(status, 200)
         immutable = "private, max-age=31536000, immutable"

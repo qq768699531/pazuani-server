@@ -1,21 +1,20 @@
 # 服务部署
 
-发布包顶层只有 `server.py`、`game/` 和 `database/`。游戏和资源共用 HTTP 监听器，管理门户通过 HTTPS 提供服务。后端连接 MySQL 8。
+发布包顶层只有 `server.py`、`game/` 和 `database/`。游戏和资源共用回环 HTTP 监听器。公网游戏使用 HTTPS 443，管理使用 HTTPS 8080。后端连接 MySQL 8。
 
 > 门户鉴权仅保护管理入口。部分游戏接口仍信任客户端身份，测试 SDK 可发放物品。
 
 ## 管理门户
 
-1. 先初始化游戏库并备份。游戏监听绑定回环地址，trusted_proxies 只列可信代理。生成两个独立的随机密钥（分别用 Python 的 secrets.token_urlsafe(56)），写入 runtime/private/django.key 和 wiki-gateway.key，仅服务账号可读。游戏启动时读取网关密钥，缺少时拒绝管理请求。
-2. 预先创建独立的 MySQL 库 `pazuani-wiki`，授予同一服务账号建表、迁移与读写权限。单独安装 game/admin/portal/requirements.txt，使用支持 VERIFY_IDENTITY 的 MySQL 客户端库。从发布根目录运行，设置 PAZUANI_RUNTIME 为持久目录绝对路径，DJANGO_SETTINGS_MODULE 为 game.admin.portal.settings。依次执行 `python -m django check`、`python -m django migrate --noinput`、`python -m django collectstatic --noinput`。门户沿用原 MySQL 主机、账号与 TLS 配置，账号、权限、会话、Wiki 文章及迁移记录只存放在 `pazuani-wiki`。游戏只使用 `pazuani`。tools/rds.py backup 仅备份游戏库到空的 `pazuani-backup`，门户需单独备份。
-3. 初次安装用 `python -m django createsuperuser` 建立超级用户。在 /admin/accounts/ 设置站点、创建「资料编辑」「管理员」两组并分配成员。首次进入 /admin/wiki/ 由超级用户创建首页并赋予资料编辑组读写权限。Wiki 文章有修订记录。游戏数据继续由 Vue 调用原保存接口，沿用游戏校验和冲突检测。
-4. 在回环地址运行 WSGI 应用 game.admin.portal.wsgi:application。Nginx 只把 HTTPS /admin/ 转发到 WSGI，覆盖 Host、X-Forwarded-For 和 X-Forwarded-Proto，清除客户端的 X-Pazuani-Gateway。WSGI 只信任本机代理。HTTP /admin/ 浏览跳转到 HTTPS，拒绝明文 POST。其余 HTTP 转到游戏，清除网关头。证书自动续期后重载 Nginx。更新发布包后同时重启两个进程。
-
-访客和未分组账号只能浏览 /admin/ 公开图鉴。资料编辑可使用 /admin/editor/ 维护武将、技能、剧情、道具和图鉴资料。管理员还可维护玩家和运营数据。仅超级用户可管理账号和组。登录和改密入口分别为 /admin/login/ 与 /admin/password/。
+1. 先备份并初始化游戏库。游戏监听 127.0.0.1，trusted_proxies 只列可信代理。把独立随机密钥（可用 secrets.token_urlsafe(56)）写入 runtime/private/wiki-gateway.key，仅服务账号可读。游戏服务启动时加载，缺少时拒绝管理请求。
+2. 独立部署 Directus 12.8.0 和 Node.js 26。配置 DB_CLIENT=mysql、DB_DATABASE=pazuani-wiki、独立 SECRET、PUBLIC_URL 为包含 :8080 的 HTTPS 外网地址、HOST=127.0.0.1、PORT=8101、SESSION_COOKIE_SECURE=true、REFRESH_TOKEN_COOKIE_SECURE=true。沿用服务器 MySQL 主机和凭据，设置 DB_SSL__CA_FILE、DB_SSL__REJECT_UNAUTHORIZED=true、DB_SSL__VERIFY_IDENTITY=true。MySQL 迁移连接应开启 explicit_defaults_for_timestamp，允许多个连接。对空库使用官方 bootstrap 初始化，首次通过私有输入提供 ADMIN_EMAIL 与 ADMIN_PASSWORD。游戏库 pazuani 不接入 Directus 数据模型。tools/rds.py backup 只处理游戏库，管理库独立备份。
+3. 将发布包 game/admin/directus 下的两个扩展目录安装到 EXTENSIONS_PATH。PAZUANI_PRIVATE 指向游戏私有配置目录。在 Directus 配置「资料编辑」「游戏管理员」角色，授予应用访问权限，不授予系统管理权限。把两个角色 UUID 分别设为 PAZUANI_EDITOR_ROLE、PAZUANI_MANAGER_ROLE。重启后在项目设置的模块栏启用 pazuani。Directus 系统管理员可管理账号及全部游戏数据。扩展按服务端身份校验每次请求。
+4. Nginx 的 80 端口除 ACME 验证外，通过 308 将原路径及参数转到 HTTPS 443。443 只代理游戏和资源，/admin 与 /pazuani/ 返回 404，移除 Cookie、Authorization 与网关密钥头。现网游戏回环仍按内部 http 来源校验，Nginx 终止 TLS 后将 X-Forwarded-Proto 设为对应的 http。8080 使用同一 IP 的证书并仅转发给 Directus，Host 与 X-Forwarded-Host 包含 :8080，覆盖 X-Real-IP、X-Forwarded-Proto、X-Forwarded-Port 和 X-Forwarded-For，移除客户端网关密钥头。保留证书续期和代理压缩。服务只允许写入 Directus 的 uploads 与 node_modules/.directus 缓存目录。禁止客户端直连内部服务。
+5. 在 8080 端口，/admin/pazuani 进入游戏管理，/pazuani/catalog 提供访客图鉴。资料编辑能维护武将、技能、必杀、道具、剧情，查看模型和星级。游戏管理员另有玩家、好友、卡池、武将加成、登录奖励和礼包入口。数据由 /pazuani/api/ 转发至游戏 /admin/api/，所有游戏修改沿用事务、版本控制及缓存刷新。Directus 集合修订记录不覆盖这些游戏写入。
 
 ## 服务端发布包
 
-在仓库根目录执行 `python tools/package_server.py artifacts/pazuani-server.zip`，输出路径须为新文件。打包前按下文构建管理后台，并备齐仓库 `runtime/` 中的两份清单、资源目录和预览素材。发布包自带管理网页和游戏资源，启动时无需 Node.js 或源码仓库。
+在仓库根目录执行 `python tools/package_server.py artifacts/pazuani-server.zip`，输出路径须为新文件。打包前备齐仓库 `runtime/` 中的两份清单、资源目录和预览素材。发布包自带 Directus 扩展和游戏资源，Python 进程独立启动。
 
 运行环境需提供 Python 3.12 或更高版本、`game/requirements.txt` 中的依赖和 MySQL 8。安装目录、依赖安装方式、进程管理和网络入口由服务器自行安排。默认状态目录是解压目录同级的 `runtime/`，可在以下命令后追加 `--runtime 路径` 指定同一个持久目录。
 
@@ -23,7 +22,7 @@
 | --- | --- |
 | `python server.py configure` | 交互配置监听地址、访问范围和 MySQL 连接 |
 | `python server.py initialize` | 在已创建的空库中初始化表和定义 |
-| `python server.py check` | 校验配置、管理网页和数据库 |
+| `python server.py check` | 校验配置和数据库 |
 | `python server.py` | 启动服务 |
 
 更新时替换发布目录，保留状态目录和数据库。资源清单按文件内容维护版本，搬迁时一并保留 `resource-versions.json`。
@@ -46,14 +45,12 @@ HTTP 直连时在 configure 中将代理地址留空。以下 `runtime/private/l
 - trusted_proxies 为空时按 TCP 对端校验来源，忽略转发头，仅支持 HTTP。指定代理 IPv4 后只接受这些代理的连接，代理须覆盖 X-Real-IP 和 X-Forwarded-Proto。两种模式均校验 Host。
 - 管理写请求仍须提供与公开地址一致的 Origin，游戏请求不接受浏览器 Origin。资源由游戏服务处理条件请求。
 - configure 交互写入 runtime/private 下的 listeners.json、mysql.json 和 mysql-password.txt，覆盖现有同名配置。密码隐藏输入。只允许服务账号读取私有目录。管理网页没有配置读写入口。
-- mysql.json 必填 host 和 user。数据库仅由后端主动连接，不提供 HTTP 入口。默认使用 MySQL 端口 3306，非标准端口可在文件中指定 port。支持自建及云端 MySQL 8，主库名称 pazuani，使用 InnoDB。除回环 IP 外必须在 configure 前将可信 CA 放到 runtime/private/mysql-ca.pem，连接时验证证书链和主机名。check 校验配置、后台文件、数据库连接及表结构，不建表。全新空库先用 initialize 初始化。配置缺失不会切换到文件数据库。
+- mysql.json 必填 host 和 user。数据库仅由后端主动连接，不提供 HTTP 入口。默认使用 MySQL 端口 3306，非标准端口可在文件中指定 port。支持自建及云端 MySQL 8，主库名称 pazuani，使用 InnoDB。除回环 IP 外必须在 configure 前将可信 CA 放到 runtime/private/mysql-ca.pem，连接时验证证书链和主机名。check 校验配置、数据库连接及表结构，不建表。全新空库先用 initialize 初始化。配置缺失不会切换到文件数据库。
 - 在 runtime 下单独提供 original-cipher.key 和 original-signature.key。搬迁时保留最新的 resource-versions.json、私有配置、密钥及可选的 quest_v63000.json。更新代码时重新安装包，整组替换资源及两份清单，不覆盖服务器的版本记录。
 
 ## 后台缓存
 
-武将列表和详情使用独立版本号。管理页 HTML 提供当前版本，浏览器按带版本的 URL 私有缓存一年，标签页额外保留最近 12 份结果。相同筛选条件与页码的并发请求共用一次读取。无版本或旧版本请求返回实时数据并标记 no-store。玩家数据、存档、发放和写请求始终不缓存。
-
-后台成功保存基础资料时刷新列表和该武将详情的版本。成长数值仅刷新该武将详情，换模型还会刷新列表。技能库变更会更新所有详情的版本。同浏览器的标签页通过 BroadcastChannel 通知变更，切回页面时读取轻量版本清单，不定时轮询。版本变化在下一次读取时生效，保留未保存的编辑与原有冲突检测。其他设备的修改可通过重新打开管理页查看。版本由单个服务进程维护，直接改库或离线导入后需重启服务并刷新管理页，重启会生成新版本。
+武将列表和详情使用独立版本号。扩展启动、手动刷新、保存后及无待保存内容的标签页重新激活时读取轻量版本清单。列表与详情的请求带上 v 参数，版本命中时可使用一年期私有缓存。离线导入后重启游戏并刷新管理页。
 
 后台详情只查询目标武将及其关联定义。列表通过一次关联查询获取各武将的恩惠上限，列表与详情沿用同一套版本校验。完整图鉴加载与保存后的全量校验保持不变。
 
@@ -77,16 +74,8 @@ HTTP 直连时在 configure 中将代理地址留空。以下 `runtime/private/l
 
 初始列表为空。配置对全服生效，不要求玩家持有该武将。删除活动后同样需要保存。保存成功后的下一次 `request_chara_boost_data.php` 查询即按新配置返回，已加载的客户端何时刷新由原版请求时机决定。若发生版本冲突，请先记录未保存的修改，再重新读取。
 
-首次检出和每次更新后，在构建副本中使用 Node.js 20.19+ 或 22.12+，从仓库根目录依次执行以下命令（任一步失败都应停止部署）：
+更新时替换发布包和扩展并重启对应服务。运行 `node --test tests/directus.test.mjs` 校验扩展权限。
 
-```powershell
-Push-Location src/game/admin/frontend
-npm ci
-npm run build
-Pop-Location
-```
-
-缓存完整时可用 `npm ci --offline`。构建会清空并重建 `src\game\admin\dist`，该目录不再提交到 Git。首次拉取取消跟踪的版本时 Git 可能移除旧产物，不要在运行中的部署目录直接拉取或构建。更新时先构建成功，再停服、替换脚本和后端（含完整新 dist），保留 `runtime`，然后重启。后端进程不会安装前端依赖或自动构建。
 
 数据库采用当前结构，不自动迁移旧数据，也不自动删除数据库文件；旧运行库需由操作者核实后单独处理。signed 身份及约束见[架构说明](ARCHITECTURE.md)。日志与游戏日期使用 UTC。
 
@@ -157,11 +146,11 @@ MobageSDK 项目约定仅适用于隔离的测试服。创建订单会直接向�
 
 完整请求诊断默认关闭。需要诊断时，在受限目录中预先创建空的 `runtime\private\requests.jsonl` 和 `runtime\private\enable-diagnostics` 标记，再启动服务。该日志可能包含凭据，须严格限制访问并在使用后安全处理。
 
-前端 `src/game/admin/frontend/src` 按角色、技能、玩家组织 Vue 页面和 API 路径，通过同源 HTTP 与 `src\game\admin` 交互。开发者可在安装依赖后于 `src/game/admin/frontend` 运行 `npm test`。后端静态包测试前须先完成构建。运行时校验不检测源码是否已重新构建。
+管理界面由 Directus 加载扩展，使用平台内置的会话和 API 客户端。
 
 **后台没有登录保护**：能访问指定地址的受信任内网设备都能读取、修改后台数据。Host、Origin 和 JSON 校验只用于降低浏览器跨站写入风险，不是身份验证；不要对公网或不受信任网络开放。
 
-后台各列表共用筛选、选中状态和自适应分页。管理后台仅允许查看和在线编辑已有记录。新增、复制、补齐与删除操作不提供管理接口。星级定义和剧情前置条件只读。武将、技能、技能效果和必杀保留五秒自动保存，点击「保存」可立即提交待保存的修改。切换对象前等待保存，切换后保留详情窗口、当前页签和可用的滚动位置。
+玩家列表与编辑区分栏，切换玩家或页签时先提交待保存修改。资料编辑和活动配置使用显式保存。技能、技能类型和效果共享一次读取，刷新或保存后失效。星级与剧情前置关系只读。
 
 后台列表点击列标题依次切换升序、降序和默认顺序，点击列内漏斗打开筛选弹窗，名称或玩家 ID 列的漏斗定位关键词。武将属性和星级分列显示。多项条件与已应用的关键词同时生效，先筛选和排序再分页。全部重置同时清除关键词、筛选和排序。武将 ID 和图鉴号可独立设置范围，并与属性和星级组合。范围包含上下限，任一端可留空，两端相同表示精确匹配。模型 ID、关联数、玩家的初始角色 ID、道具 ID、图标 ID、技能及必杀 ID 和技能数也支持范围筛选。道具、卡池、技能、必杀和技能效果使用各自的字段。
 
@@ -188,7 +177,7 @@ MobageSDK 项目约定仅适用于隔离的测试服。创建订单会直接向�
 - **道具图鉴**采用项目规则。用户库的独立表初始为空，支持按 ID 或名称搜索并修改已有记录，手动保存并检查版本。库存的道具 ID 和使用类型都匹配时，列表及详情使用主表的名称、说明、分类和图标。已有存档即使未持有也能查询已配置的道具参数。此操作不会发放道具、修改数量、消耗规则或商店价格。
 - **卡池管理**中每池直接维护一份名单。输入名称新建特赏池，或重建已删除的固定入口。选择卡池可编辑名称、说明、时间、开关，增删成员和修改权重。名单单独保存，清空时自动关闭。特赏编号递增且删除后不复用。删除固定入口后可重新创建。已完成的抽取凭据保留。
 - [《小动物指南 0.30》候选名单](GUIDE_030.md)仅作为资料保留，启动时不填入卡池。以下为项目规则。特赏券与订单各按所属池累计进度，第三抽在该池最高稀有度中按权重抽取。面板最多展示五名，抽取使用完整名单。活动箱不放回选取最多十人，重置后才使用新名单。
-- 后台 `/admin/api/gacha-kinds` 列出、创建或删除卡池。`/admin/api/gacha-pools` 用 `kind` 读取名单，提交 `kind`、`revision` 和 `entries` 保存，普通常驻单抽与十连共享名单版本。每种卡池通过 `/admin/api/gacha-config` 独立维护开关、标题、说明与开放时间，使用相同的 kind 参数。项目规则按 UTC 秒判断，包含 starts_at，不含 ends_at，任一边界为空表示该端无限制，默认不限时。关闭开关后不会按计划开放。到期即视为禁用，后台和抽取接口按服务端时间判定，无需定时写库。重新开放需更新或清空结束时间并启用。后台使用浏览器本地时区。旧版开关及库存限制不再生效。好友、阶梯和活动箱面板读取各自文案，首领和普通订单没有对应文案字段，仅供后台识别。关闭期间拒绝新抽取、下单和重置，成功重试仍返回原结果。
+- 后台 `/admin/api/gacha-kinds` 列出、创建或删除卡池。`/admin/api/gacha-pools` 用 `kind` 读取名单，提交 `kind`、`revision` 和 `entries` 保存，普通常驻单抽与十连共享名单版本。每种卡池通过 `/admin/api/gacha-config` 独立维护开关、标题、说明与开放时间，使用相同的 kind 参数。项目规则按 UTC 秒判断，包含 starts_at，不含 ends_at，任一边界为空表示该端无限制，默认不限时。关闭开关后不会按计划开放。到期即视为禁用，后台和抽取接口按服务端时间判定，无需定时写库。重新开放需更新或清空结束时间并启用。后台使用 UTC。旧版开关及库存限制不再生效。好友、阶梯和活动箱面板读取各自文案，首领和普通订单没有对应文案字段，仅供后台识别。关闭期间拒绝新抽取、下单和重置，成功重试仍返回原结果。
 
 以下数量、成本、券种和阶梯编号为项目规则，未确认原版概率。必得按所配置名单发放一人，不额外推断星级。
 

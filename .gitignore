@@ -69,7 +69,6 @@ local_settings.py
 # Server source and admin build inputs
 /src/**/*.db*
 /src/game/admin/assets/
-/src/game/admin/frontend/node_modules/
 
 # Flask stuff:
 instance/

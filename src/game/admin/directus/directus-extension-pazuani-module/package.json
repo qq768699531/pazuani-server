@@ -1,0 +1,12 @@
+{
+  "name": "directus-extension-pazuani-module",
+  "version": "1.0.0",
+  "type": "module",
+  "private": true,
+  "directus:extension": {
+    "type": "module",
+    "path": "index.js",
+    "source": "index.js",
+    "host": "^12.8.0"
+  }
+}

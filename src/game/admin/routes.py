@@ -1,19 +1,17 @@
 """Management routes for the /admin subtree."""
 
 import hashlib
-import html
 import ipaddress
 import json
 import logging
 import re
 import secrets
 from database.core import StorageError
-from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
 from database import admin_definitions as admin_database
 from . import preview as admin_preview
-from . import atlas, image_versions, resources, stories
+from . import atlas, public, image_versions, resources, stories
 from . import friends
 from database import admin_items as items
 from database import admin_player as player_database
@@ -31,8 +29,6 @@ from game import account_deletion
 from game.http_content import send_content
 
 
-_DIST = Path(__file__).with_name("dist")
-_ASSET = re.compile(r"/admin/assets/([A-Za-z0-9_-]+-[A-Za-z0-9_-]+\.(js|css))\Z")
 _DETAIL = re.compile(r"/admin/api/characters/([0-9]{1,10})\Z")
 _STAR_DETAIL = re.compile(r"/admin/api/stars/([0-9]{1,10})\Z")
 _PREVIEW = re.compile(r"/admin/api/characters/([0-9]{1,10})/(portrait|avatar)\Z")
@@ -182,7 +178,7 @@ class AdminHandler:
         send_content(self, data, content_type, digest=digest, immutable=immutable, headers=(
             ("X-Content-Type-Options", "nosniff"),
             ("Content-Security-Policy", "default-src 'self'; img-src 'self'; "
-             "style-src 'self'; script-src 'self'; base-uri 'none'; frame-ancestors 'none'"),
+             "style-src 'self' 'unsafe-inline'; script-src 'none'; base-uri 'none'; frame-ancestors 'none'"),
         ))
 
     def _admin_failure(self, error):
@@ -212,13 +208,13 @@ class AdminHandler:
                     raise LookupError("catalog unavailable")
                 self.respond(200, atlas.public_page(self.server, parsed.query))
                 return
-            public = re.fullmatch(r"/admin/catalog/([1-9][0-9]{0,9})/(avatar|portrait)", parsed.path)
-            if public:
-                key = int(public[1])
+            picture = re.fullmatch(r"/admin/catalog/([1-9][0-9]{0,9})/(avatar|portrait)", parsed.path)
+            if picture:
+                key = int(picture[1])
                 row = self.server.character_catalog.get(key)
                 if not getattr(self.server, "admin_gateway", None) or not atlas.public_character(key, row):
                     raise LookupError("character not found")
-                parsed = parsed._replace(path=f"/admin/api/characters/{key}/{public[2]}")
+                parsed = parsed._replace(path=f"/admin/api/characters/{key}/{picture[2]}")
             if parsed.path == "/admin":
                 if parsed.query:
                     raise ValueError("query not allowed")
@@ -227,34 +223,14 @@ class AdminHandler:
                 self.send_header("Content-Length", "0")
                 self.end_headers()
                 return
-            asset = _ASSET.fullmatch(parsed.path)
             if parsed.path == "/admin/api/image-versions":
                 if not re.fullmatch(r"v=[0-9a-f]{24}", parsed.query):
                     raise ValueError("invalid manifest version")
                 version, data = image_versions.manifest(self.server)
                 self._admin_send(data, "application/json", immutable=parsed.query == "v=" + version)
                 return
-            notice = parsed.path == "/admin/THIRD_PARTY_NOTICES.txt"
-            if parsed.path == "/admin/" or asset or notice:
-                if parsed.query:
-                    raise ValueError("query not allowed")
-                path = (_DIST / "THIRD_PARTY_NOTICES.txt" if notice else
-                        _DIST / "index.html" if asset is None else _DIST / "assets" / asset[1])
-                content_type = ("text/plain; charset=utf-8" if notice else "text/html; charset=utf-8" if asset is None else
-                                "text/javascript; charset=utf-8" if asset[2] == "js" else "text/css; charset=utf-8")
-                if not path.is_file():
-                    raise LookupError("administration frontend asset not found")
-                data = path.read_bytes()
-                if parsed.path == "/admin/":
-                    versions = html.escape(json.dumps(atlas.versions(self.server), separators=(",", ":")))
-                    meta = f'<meta name="character-versions" content="{versions}">'
-                    data = data.replace(b"</head>", meta.encode() + b"</head>", 1)
-                if parsed.path == "/admin/" and self.server.preview_catalog.configured:
-                    version, _ = image_versions.manifest(self.server)
-                    preload = (f'<link rel="preload" as="fetch" crossorigin id="image-versions" '
-                               f'href="/admin/api/image-versions?v={version}">')
-                    data = data.replace(b"</head>", preload.encode() + b"</head>", 1)
-                self._admin_send(data, content_type)
+            if parsed.path == "/admin/":
+                self._admin_send(public.catalog(self.server, parsed.query), "text/html; charset=utf-8")
                 return
             if parsed.path == "/admin/api/stories":
                 if parsed.query:
@@ -267,6 +243,10 @@ class AdminHandler:
                 with self.server.admin_lock:
                     result = atlas.view(self.server, parsed.query)
                 self.respond(200, result)
+                return
+            if parsed.path == "/admin/api/studio-versions" and not parsed.query:
+                version, _ = image_versions.manifest(self.server)
+                self.respond(200, dict(atlas.versions(self.server), images=version))
                 return
             if parsed.path == "/admin/api/character-versions" and not parsed.query:
                 self.respond(200, atlas.versions(self.server))

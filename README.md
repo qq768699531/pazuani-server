@@ -2,9 +2,9 @@
 
 服务端发布包只含 `server.py`、`game/` 和 `database/`。资源随包提供，配置、密钥、日志和资源版本记录由运行环境单独保存。配置完成后执行 `python server.py`，默认端口为 80。详见[服务端说明](docs/SERVER.md)。
 
-**后台通过 HTTPS 使用 Django 登录与 django-wiki。** 访客可浏览公开武将图鉴。登录后按用户组授予资料编辑或管理权限，玩家数据仅限管理员。游戏与资源继续使用 HTTP。部署步骤见[管理门户](docs/SERVER.md#管理门户)。
+**后台通过 HTTPS 使用 Directus 数据工作室与游戏管理扩展。** 访客可浏览公开武将图鉴。登录后按角色授予资料编辑或管理权限，玩家数据仅限管理员。公网游戏入口为 HTTPS 443，HTTP 80 以 308 跳转到 443。Directus 管理端和访客图鉴使用 HTTPS 8080。部署步骤见[管理门户](docs/SERVER.md#管理门户)。
 
-开发目录为 `src/game`、`src/database` 和 `tests`，管理网页源码在 `src/game/admin/frontend`。开发机可使用 `start.bat`。
+开发目录为 `src/game`、`src/database` 和 `tests`，管理网页源码在 `src/game/admin/directus`。开发机可使用 `start.bat`。
 
 > **当前开放范围**　签名接口仅开放登录、名称初始化、删号申请与撤销、按定义库创建存档、核验存档初始化状态、读取新手教程战斗、已有存档与已核对的数据查询、后台配置的首领召唤和按月登录奖励。其他新手发放、其他抽卡、其他战斗及结算等未核实入口已关闭。后台仍可维护资料。下文涉及关闭入口的内容仅记录历史实现，实际开放清单见 `src/game/signed_dispatch.py`。
 
