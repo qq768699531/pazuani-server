@@ -1,30 +1,6 @@
 import { h, inject, watch, resolveComponent, ref, onBeforeUnmount } from 'vue';
 import { useApi } from '@directus/extensions-sdk';
 
-// Studio authentication is carried by its API client, including image reads.
-const Portrait = {
-  props:['model'],
-  setup(props) {
-    const api = useApi(), image = ref(''), label = ref('查看立绘');
-    let live = true;
-    onBeforeUnmount(() => {
-      live = false;
-      if (image.value) URL.revokeObjectURL(image.value);
-    });
-    async function open() {
-      label.value = '加载中';
-      try {
-        const result = await api.get('/pazuani/api/resources/model/'+props.model+'/portrait',{responseType:'blob'});
-        if (live) image.value = URL.createObjectURL(result.data);
-      } catch { label.value = '立绘不可用，点击重试'; }
-    }
-    open();
-    return () => image.value
-      ? h('img',{src:image.value,style:'width:260px;max-width:100%;height:auto',alt:'模型 '+props.model})
-      : h('button',{type:'button',onClick:open,disabled:label.value==='加载中'},label.value+' #'+props.model);
-  }
-};
-
 // Keep the roster as one edit. A paged list avoids rendering thousands of
 // inputs, and the picker only offers characters eligible for this pool.
 const Roster = {
@@ -137,13 +113,6 @@ export default {
         if (props.collection === 'draw_pool_config') {
           const row=values.value;
           return row.form_revision ? h(Roster,{key:row.kind,row,onChange:event=>emit('setFieldValue',event)}) : null;
-        }
-        if (props.collection === 'characters' && props.value != null) {
-          const row = values.value;
-          const models = [row.model_id, row.costume_model_id, row.awake_model_id]
-            .filter(model => /^[1-9][0-9]{0,9}$/.test(String(model)));
-          return h('div',{style:'display:flex;gap:12px;flex-wrap:wrap'},['#'+props.value,
-            ...Array.from(new Set(models),model=>h(Portrait,{key:model,model}))]);
         }
         const effects = {skills:'skill_effects', specials:'special_effects'}[props.collection];
         if (effects && props.value != null)

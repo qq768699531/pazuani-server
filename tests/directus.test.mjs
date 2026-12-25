@@ -80,7 +80,8 @@ test('ability commands separate text, type metadata and shared effect changes', 
 test('character form preserves bigint text and requires a version', () => {
   const _original = 'a'.repeat(64);
   assert.equal(characterCommand('1',{name:'no version'}), null);
-  assert.throws(()=>characterCommand('1',{_original,avatar:'other'}));
+  for (const field of ['avatar','portrait','costume_avatar','costume_portrait'])
+    assert.throws(()=>characterCommand('1',{_original,[field]:'other'}));
   assert.throws(()=>characterCommand('1',{_original,em_hpmax:2**53}));
   assert.deepEqual(characterCommand('1',{_original,em_hpmax:'9007199254740993',grace_max:'',star_id:1}),
     {route:'characters',command:{id:1,expected:_original,

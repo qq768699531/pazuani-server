@@ -246,7 +246,16 @@ def verify(url, env, game):
             assert response.read(8) == b"\x89PNG\r\n\x1a\n"
         api("/files/" + uid, user, "DELETE", expected=403)
         row = api(path, user)
-        assert row["avatar"] == uid
+        assert row["avatar"] == uid and row["portrait"] == file_id(1, "portrait")
+        assert row["costume_avatar"] is None and row["costume_portrait"] is None
+        pairs = api("/items/characters?fields=id,model_id,portrait.id,costume_avatar.id,costume_portrait.id"
+                    "&filter[costume_avatar][_nnull]=true&limit=100", user)
+        assert len(pairs) == 72, len(pairs)
+        for pair in pairs:
+            model = pair["model_id"]
+            assert pair["portrait"]["id"] == file_id(model, "portrait")
+            assert pair["costume_avatar"]["id"] == file_id(model + 300000)
+            assert pair["costume_portrait"]["id"] == file_id(model + 300000, "portrait")
         versions = atlas.versions(game)
         body = dict(_original=row["form_revision"], name=f"hero {index}", em_hpmax=str(2**53+1+index),
                     awake_hp_up=str(3+index))
@@ -403,6 +412,13 @@ def verify_forms(url, env, game):
         page.locator('img[src*="/assets/d1a70a01-"]').first.wait_for()
         page.wait_for_function("""() => document.querySelector('img[src*="/assets/d1a70a01-"]')?.naturalWidth > 1""")
         print("Native cards OK", page.locator('img[src*="/assets/d1a70a01-"]').count())
+        page.goto(url + "/admin/content/characters/530")
+        for key in ("avatar", "portrait", "costume_avatar", "costume_portrait"):
+            image = page.locator(f'[data-field="{key}"] img').first
+            image.wait_for()
+            page.wait_for_function("img => img.naturalWidth > 1", arg=image.element_handle())
+            assert "system-large-contain" in image.get_attribute("src")
+        print("Native costume images OK")
         verify_resources(page, url)
         page.goto(url + "/admin/content/story_schedule/101")
         title = page.locator('[data-field="payload"] input').first
@@ -446,7 +462,7 @@ def verify_forms(url, env, game):
                     inputs = page.locator("input:not([disabled]):not([readonly])").filter(visible=True)
                     assert inputs.count() >= 30, inputs.count()
                     hp = inputs.nth(17)
-                    page.locator('img[alt="模型 1"]').first.wait_for()
+                    page.locator('[data-field="portrait"] img').first.wait_for()
                     assert hp.input_value() in ("9007199254740994", "9007199254740995")
                     hp.fill("9007199254740995")
                 field.fill(value)

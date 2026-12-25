@@ -76,7 +76,8 @@ export function characterCommand(id, body) {
   const { _original, ...changes } = body;
   if (typeof _original !== 'string' || !/^[a-f0-9]{64}$/.test(_original)) return null;
   if (!Object.keys(changes).length) throw Error('没有武将修改');
-  if (Object.hasOwn(changes,'avatar')) throw Error('小头像由模型自动关联');
+  if (['avatar','portrait','costume_avatar','costume_portrait'].some(key => Object.hasOwn(changes,key)))
+    throw Error('武将图片由模型自动关联');
   for (const [field,value] of Object.entries(changes)) {
     if (field === 'grace_max' && (value === null || value === '')) changes[field] = null;
     else if (typeof value === 'number' && Number.isSafeInteger(value)) changes[field] = String(value);

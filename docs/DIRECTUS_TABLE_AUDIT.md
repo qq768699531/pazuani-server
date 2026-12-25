@@ -120,7 +120,7 @@
 |67|[character_progression_rules](../src/database/mysql_definitions.sql#L67)|`path`|隐藏|规|等级曲线和经验阈值须整套验证，核库存及奖励引用|
 |68|[character_special_overrides](../src/database/mysql_definitions.sql#L71)|`id`|业务操作|将|按武将核必杀类型、属性、图标和效果覆盖，与参数一起发布|
 |69|[character_synthesis_rules](../src/database/mysql_definitions.sql#L77)|`path`|隐藏|规|合成规则完整解码校验，消耗和结果在玩法事务内复核|
-|70|[characters](../src/database/mysql_definitions.sql#L81)|`id`|业务操作|将|已接入原生卡片、单条表单和模型资源共享书签，avatar 由 model_id 虚拟生成并只读关联文件库，参数、加护和必杀覆盖同事务保存。核名称、图鉴号来源与礼包引用，持有含仓库时禁改星级，换模型须核资源、玩家、抽取及剧情引用，不开放显示开关|
+|70|[characters](../src/database/mysql_definitions.sql#L81)|`id`|业务操作|将|已接入原生卡片、单条表单和模型资源共享书签，原图和换装的头像、立绘由 model_id 虚拟生成并只读关联文件库，参数、加护和必杀覆盖同事务保存。核名称、图鉴号来源与礼包引用，持有含仓库时禁改星级，换模型须核资源、玩家、抽取及剧情引用，不开放显示开关|
 |71|[client_symbols](../src/database/mysql_definitions.sql#L89)|`enum_name,value`|只读|规|枚举名和值成对定位，保留协议符号，不允许任意新增取值|
 |72|[commander_progression_rules](../src/database/mysql_definitions.sql#L94)|`path`|隐藏|规|统帅曲线须与经验、好友容量及士气上限联验|
 |73|[economy_rules](../src/database/mysql_definitions.sql#L98)|`path`|隐藏|规|经济上限和货币规则整组核验，不允许用规则编辑代替资产操作|
