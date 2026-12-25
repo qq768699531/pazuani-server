@@ -78,10 +78,10 @@ def configure(runtime):
                 trusted_proxies=input("Trusted proxy IPv4 addresses (blank for direct HTTP): ").split(),
                 networks=input("Game and admin source CIDRs (space separated): ").split())
     Settings.parse(data)
-    mysql = dict(host=input("MySQL host: ").strip(), user=input("MySQL user: ").strip())
+    mysql = dict(host="127.0.0.1", user=input("MySQL user: ").strip())
     password = getpass("MySQL password: ")
     private = runtime / "private"
-    mysql_options(private, mysql, password)
+    mysql_options(mysql, password)
     private.mkdir(mode=0o700, parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(dir=private) as tmp:
         entries = {"listeners.json": json.dumps(data, indent=2), "mysql.json": json.dumps(mysql, indent=2),

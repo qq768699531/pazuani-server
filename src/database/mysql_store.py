@@ -2,7 +2,6 @@
 from contextlib import contextmanager
 from functools import lru_cache
 import ipaddress
-import ssl
 import json
 import re
 import threading
@@ -35,9 +34,13 @@ def _bind(sql):
     return query, indexes
 
 
+def directus_table(name):
+    return name.startswith("directus_") or name == "ai_prompts"
+
+
 def game_tables(rows):
     """Only explicit provisioning/check commands inspect the database schema."""
-    return {name: engine for name, engine in rows if not name.startswith("directus_")}
+    return {name: engine for name, engine in rows if not directus_table(name)}
 
 
 def _loopback(host):
@@ -47,37 +50,30 @@ def _loopback(host):
         return False
 
 
-def mysql_options(private, config, password):
+def mysql_options(config, password):
     if not isinstance(config, dict) or set(config) - {"port"} != {"host", "user"}:
         raise ValueError("mysql.json requires host and user")
     host, port, user = config["host"], config.get("port", 3306), config["user"]
-    if (not isinstance(host, str) or not re.fullmatch(r"[A-Za-z0-9.:-]+", host)
+    if (not isinstance(host, str) or not _loopback(host)
             or not isinstance(user, str) or not user.strip() or not password
             or type(port) is not int or not 1 <= port <= 65535):
         raise ValueError("invalid MySQL settings")
-    ca = None
-    if not _loopback(host):
-        ca = private / "mysql-ca.pem"
-        ssl.create_default_context(cafile=str(ca))
-    return dict(host=host, port=port, user=user, password=password, database=PRIMARY, ca=ca)
+    return dict(host=host, port=port, user=user, password=password, database=PRIMARY)
 
 
 class Pool:
     """Bound concurrent leases. Discard broken connections without replaying writes."""
-    def __init__(self, *, host, port, database, user, password, ca=None, limit=10):
+    def __init__(self, *, host, port, database, user, password, limit=10):
         if not password or not 1 <= limit <= 10:
             raise ValueError("invalid MySQL settings")
-        options = {}
-        if not _loopback(host) or ca:
-            if not ca:
-                raise ValueError("MySQL CA required")
-            options.update(ssl_ca=str(ca), ssl_verify_cert=True, ssl_verify_identity=True)
+        if not _loopback(host):
+            raise ValueError("game MySQL must use a loopback address")
         self.database = database
         self._options = dict(host=host, port=port, user=user, password=password,
                              database=database, charset="utf8mb4", autocommit=False,
                              init_command="SET SESSION TRANSACTION ISOLATION LEVEL REPEATABLE READ",
                              connect_timeout=6, read_timeout=20, write_timeout=20,
-                             client_flag=CLIENT.FOUND_ROWS, **options)
+                             client_flag=CLIENT.FOUND_ROWS)
         self._idle = []
         self._available = limit
         self._condition = threading.Condition()
@@ -88,7 +84,7 @@ class Pool:
         private = runtime / "private"
         config = json.loads((private / "mysql.json").read_text(encoding="utf-8-sig"))
         password = (private / "mysql-password.txt").read_text(encoding="utf-8-sig").rstrip("\r\n")
-        return cls(**mysql_options(private, config, password))
+        return cls(**mysql_options(config, password))
 
     @contextmanager
     def lease(self):

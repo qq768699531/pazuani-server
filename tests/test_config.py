@@ -71,7 +71,7 @@ class ConfigTests(TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             runtime = Path(tmp)
             inputs = ["192.0.2.1", "", "http://game.example", "192.0.2.2", "192.0.2.0/24",
-                      "127.0.0.1", "app"]
+                      "app"]
             with mock.patch("builtins.input", side_effect=inputs), mock.patch("getpass.getpass", return_value="secret"):
                 configure(runtime)
             self.assertEqual(Settings.load(runtime).game.address, ("192.0.2.1", 80))
@@ -84,14 +84,8 @@ class ConfigTests(TestCase):
             self.assertEqual(Pool.from_runtime(runtime)._options["port"], 3306)
             mysql = private / "mysql.json"
             mysql.write_text(json.dumps(dict(host="db.example.org", port=3306, user="game")))
-            with self.assertRaises(FileNotFoundError):
+            with self.assertRaises(ValueError):
                 Pool.from_runtime(runtime)
-            with mock.patch("database.mysql_store.ssl.create_default_context") as context:
-                pool = Pool.from_runtime(runtime)
-                context.assert_called_once_with(cafile=str(private / "mysql-ca.pem"))
-                self.assertTrue(pool._options["ssl_verify_identity"])
-                self.assertTrue(pool._options["ssl_verify_cert"])
-                pool.close()
 
     def test_game_and_admin_share_port_and_proxy_policy(self):
         def get(server, path, host, **extra):

@@ -73,12 +73,12 @@ class StartupTest(unittest.TestCase):
                         main.main(runtime)
                 with patch.object(main.Pool, "from_runtime") as factory:
                     pool = factory.return_value
-                    pool.verify.side_effect = ValueError("incomplete MySQL schema")
-                    with self.assertRaisesRegex(ValueError, "schema"):
+                    serve.side_effect = ConnectionError("catalog read failed")
+                    with self.assertRaisesRegex(ConnectionError, "catalog read"):
                         main.main(runtime)
                     pool.close.assert_called_once()
-                    serve.assert_not_called()
-                    pool.verify.side_effect = None
+                    pool.verify.assert_not_called()
+                    serve.side_effect = None
                     main.main(runtime)
                     self.assertIs(serve.call_args.args[3].mysql, pool)
                     self.assertEqual(pool.close.call_count, 2)

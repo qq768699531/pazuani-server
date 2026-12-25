@@ -18,7 +18,7 @@ from database.paths import MySQLDatabase
 
 
 class Instance:
-    def __init__(self):
+    def __init__(self, *, binlog=False):
         exe = os.environ.get("PAZUANI_TEST_MYSQLD") or shutil.which("mysqld")
         if not exe:
             raise RuntimeError("Set PAZUANI_TEST_MYSQLD to a MySQL 8 mysqld executable")
@@ -41,7 +41,8 @@ class Instance:
         init.write_text(f"ALTER USER 'root'@'localhost' IDENTIFIED BY '{password}';\n"
                         "CREATE DATABASE pazuani_test;\n", encoding="ascii")
         self.process = subprocess.Popen(cmd + ["--bind-address=127.0.0.1", f"--port={port}",
-            "--mysqlx=OFF", "--skip-log-bin", "--innodb-flush-log-at-trx-commit=2",
+            "--mysqlx=OFF", "--log-bin=mysql-bin" if binlog else "--skip-log-bin",
+            "--innodb-flush-log-at-trx-commit=2",
             "--init-file=" + str(init), "--console"], stdout=subprocess.DEVNULL)
         for _ in range(300):
             if self.process.poll() is not None:

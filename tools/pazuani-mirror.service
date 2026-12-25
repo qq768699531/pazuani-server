@@ -1,0 +1,21 @@
+[Unit]
+Description=Pazuani local MySQL to RDS recovery copy
+After=mysql.service network.target
+Wants=mysql.service
+StartLimitIntervalSec=0
+
+[Service]
+User=pazmirror
+Group=pazmirror
+UMask=0077
+ExecStart=/srv/pazuani/venv/bin/python -Bu /usr/local/lib/pazmirror.py run /var/lib/pazmirror
+Restart=always
+RestartSec=15
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/var/lib/pazmirror
+
+[Install]
+WantedBy=multi-user.target

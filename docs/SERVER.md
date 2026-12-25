@@ -11,7 +11,7 @@
 Directus 与游戏共用 pazuani。原生集合为 stars、chara_boost、login_rewards、gift_campaigns、player_saves、draw_pool_config、story_schedule、characters、item_master、skill_type_labels、skills、skill_effects、specials、special_effects。其余表的管理边界见 [93 张游戏表管理审查](DIRECTUS_TABLE_AUDIT.md)。
 
 1. 先备份并初始化游戏库。游戏监听 127.0.0.1，trusted_proxies 只列可信代理。把独立随机密钥（可用 secrets.token_urlsafe(56)）写入 runtime/private/wiki-gateway.key，仅服务账号可读。游戏服务启动时加载，缺少时拒绝管理请求。
-2. 独立部署 Directus 12.8.0 和 Node.js 26。配置 DB_CLIENT=mysql、DB_DATABASE=pazuani、独立 SECRET、PUBLIC_URL 为包含 :8080 的 HTTPS 外网地址、HOST=127.0.0.1、PORT=8101、SESSION_COOKIE_SECURE=true、REFRESH_TOKEN_COOKIE_SECURE=true。沿用服务器 MySQL 主机和凭据，设置 DB_SSL__CA_FILE、DB_SSL__REJECT_UNAUTHORIZED=true、DB_SSL__VERIFY_IDENTITY=true。MySQL 迁移连接应开启 explicit_defaults_for_timestamp，允许多个连接。在启动前设置 DB_EXCLUDE_TABLES，列出十四个原生集合之外的全部游戏表。不要让旧的 Django 排除设置覆盖它。tools/rds.py backup 只处理游戏表，directus_ 系统表及 uploads 单独备份。
+2. 独立部署 Directus 12.8.0 和 Node.js 26。配置 DB_CLIENT=mysql、DB_DATABASE=pazuani、独立 SECRET、PUBLIC_URL 为包含 :8080 的 HTTPS 外网地址、HOST=127.0.0.1、PORT=8101、SESSION_COOKIE_SECURE=true、REFRESH_TOKEN_COOKIE_SECURE=true。与游戏共用 127.0.0.1 上的 MySQL，移除旧的云端 DB_SSL__* 设置。MySQL 迁移连接应开启 explicit_defaults_for_timestamp，允许多个连接。在启动前设置 DB_EXCLUDE_TABLES，列出十四个原生集合之外的全部游戏表。不要让旧的 Django 排除设置覆盖它。tools/rds.py backup 只处理游戏表，directus_ 系统表及 uploads 单独备份。
 3. 将发布包 game/admin/directus 下的七个扩展目录安装到 EXTENSIONS_PATH。PAZUANI_PRIVATE 指向游戏私有配置目录。在 Directus 配置「资料编辑」「游戏管理员」角色，授予应用访问权限，不授予系统管理权限。把两个角色 UUID 分别设为 PAZUANI_EDITOR_ROLE、PAZUANI_MANAGER_ROLE。重启后在项目设置的模块栏启用 content 和 pazuani。Directus 系统管理员可管理账号及全部游戏数据。扩展按服务端身份校验每次请求。
 4. Nginx 的 80 端口除 ACME 验证外，通过 308 将原路径及参数转到 HTTPS 443。443 只代理游戏和资源，/admin 与 /pazuani/ 返回 404，移除 Cookie、Authorization 与网关密钥头。现网游戏回环仍按内部 http 来源校验，Nginx 终止 TLS 后将 X-Forwarded-Proto 设为对应的 http。8080 使用同一 IP 的证书并仅转发给 Directus，Host 与 X-Forwarded-Host 包含 :8080，覆盖 X-Real-IP、X-Forwarded-Proto、X-Forwarded-Port 和 X-Forwarded-For，移除客户端网关密钥头。保留证书续期和代理压缩。服务只允许写入 Directus 的 uploads 与 node_modules/.directus 缓存目录。禁止客户端直连内部服务。
 5. 在 8080 端口，/admin/pazuani 进入游戏管理，/pazuani/catalog 提供访客图鉴。资料编辑能维护武将、技能、必杀、道具、剧情，查看模型和星级。游戏管理员另有玩家（含好友）、卡池、武将加成、登录奖励和礼包入口。道具在 /admin/content/item_master 中使用原生列表、表单和修订历史。武将、剧情、技能与必杀使用下述原生表单。其余管理数据由 /pazuani/api/ 转发至游戏 /admin/api/，所有游戏修改沿用事务、版本控制及缓存刷新。Directus 集合修订记录不覆盖这些游戏写入。
@@ -125,7 +125,7 @@ HTTP 直连时在 configure 中将代理地址留空。以下 `runtime/private/l
 - trusted_proxies 为空时按 TCP 对端校验来源，忽略转发头，仅支持 HTTP。指定代理 IPv4 后只接受这些代理的连接，代理须覆盖 X-Real-IP 和 X-Forwarded-Proto。两种模式均校验 Host。
 - 管理写请求仍须提供与公开地址一致的 Origin，游戏请求不接受浏览器 Origin。资源由游戏服务处理条件请求。
 - configure 交互写入 runtime/private 下的 listeners.json、mysql.json 和 mysql-password.txt，覆盖现有同名配置。密码隐藏输入。只允许服务账号读取私有目录。管理网页没有配置读写入口。
-- mysql.json 必填 host 和 user。数据库仅由后端主动连接，不提供 HTTP 入口。默认使用 MySQL 端口 3306，非标准端口可在文件中指定 port。支持自建及云端 MySQL 8，主库名称 pazuani，使用 InnoDB。除回环 IP 外必须在 configure 前将可信 CA 放到 runtime/private/mysql-ca.pem，连接时验证证书链和主机名。check 校验配置、数据库连接及表结构，不建表。全新空库先用 initialize 初始化。配置缺失不会切换到文件数据库。
+- mysql.json 必填 host 和 user。数据库仅由后端主动连接，不提供 HTTP 入口。默认使用 MySQL 端口 3306，非标准端口可在文件中指定 port。游戏服务仅接受回环 IP，configure 固定为 127.0.0.1。主库使用本机 MySQL 8 的 pazuani 库与 InnoDB。已有云端数据时按[单机主库与云端恢复](MYSQL_MIRROR.md)执行首次克隆。check 校验配置、数据库连接及表结构，不建表。全新空库先用 initialize 初始化。配置缺失不会切换到文件数据库。
 - 在 runtime 下单独提供 original-cipher.key 和 original-signature.key。搬迁时保留最新的 resource-versions.json、私有配置、密钥及可选的 quest_v63000.json。更新代码时重新安装包，整组替换资源及两份清单，不覆盖服务器的版本记录。
 
 ## 后台缓存

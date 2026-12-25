@@ -14,8 +14,9 @@ class MySQLTests(unittest.TestCase):
 
     def test_explicit_schema_check_separates_directus_from_game_tables(self):
         from database.mysql_store import game_tables
-        rows = [("directus_users", "InnoDB"), ("player_saves", "InnoDB"), ("unknown", "InnoDB")]
-        self.assertEqual(game_tables(rows), dict(rows[1:]))
+        rows = [("directus_users", "InnoDB"), ("ai_prompts", "InnoDB"),
+                ("player_saves", "InnoDB"), ("unknown", "InnoDB")]
+        self.assertEqual(game_tables(rows), dict(rows[2:]))
 
     def test_gift_admin_view_uses_one_nonlocking_snapshot(self):
         from types import SimpleNamespace
@@ -227,7 +228,7 @@ class MySQLTests(unittest.TestCase):
                 self.assertEqual(args, () if table == "boss_offer" else ("boss",))
                 self.assertEqual(sql.partition(" FOR ")[1] + sql.partition(" FOR ")[2], suffix)
 
-    def test_remote_requires_ca(self):
+    def test_game_rejects_remote_mysql(self):
         from database.mysql_store import Pool
         with self.assertRaises(ValueError):
             Pool(host="example.invalid", port=3306, user="test", password="test", database="test")

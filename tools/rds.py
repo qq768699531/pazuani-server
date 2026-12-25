@@ -4,7 +4,7 @@ from contextlib import closing
 from pathlib import Path
 
 from database import mysql_definitions
-from database.mysql_store import Pool, PRIMARY, BACKUP, TABLES, PLAYER_TABLES, MYSQL, game_tables
+from database.mysql_store import Pool, PRIMARY, BACKUP, TABLES, PLAYER_TABLES, MYSQL, game_tables, directus_table
 
 
 def copy_empty(pool, *, restore=False):
@@ -18,7 +18,7 @@ def copy_empty(pool, *, restore=False):
                     "WHERE table_schema IN (%s,%s)", (source, target))
         tables = set()
         for schema, name, engine in cur:
-            if schema == PRIMARY and name.startswith("directus_"):
+            if schema == PRIMARY and directus_table(name):
                 continue
             if schema == target:
                 raise ValueError("destination must be empty")
