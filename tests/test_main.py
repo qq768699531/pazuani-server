@@ -799,15 +799,7 @@ class MainServerTests(unittest.TestCase):
     def test_startup_logs_only_addresses_after_listener_ready_without_services(self):
         initializers = (
             (account_server.database.player, "initialize_saves"),
-            (account_handler.character_inventory, "initialize"),
             (account_server.gacha, "initialize"),
-            (account_server.preferences, "initialize"),
-            (account_server.restaurant, "initialize"),
-            (account_server.wallet, "initialize"),
-            (account_server.mail, "initialize"),
-            (account_server.evolution_inventory, "initialize"),
-            (account_server.story_gifts, "initialize"),
-            (account_server.recovery, "initialize"),
         )
         with tempfile.TemporaryDirectory() as directory, ExitStack() as stack:
             runtime = Path(directory)
@@ -815,8 +807,8 @@ class MainServerTests(unittest.TestCase):
             (runtime / "resource" / "UI" / "sample.assetbundle").write_bytes(b"resource")
             for name in ("AssetList.txt", "AssetListTutorial.txt"):
                 (runtime / name).write_text("0,UI/sample,1,\n", encoding="ascii")
-            schema_calls = [stack.enter_context(mock.patch.object(module, name))
-                            for module, name in initializers]
+            seed_calls = [stack.enter_context(mock.patch.object(module, name))
+                          for module, name in initializers]
             stack.enter_context(mock.patch.object(account_server.ThreadingHTTPServer, "__init__",
                                                  return_value=None))
             serve = stack.enter_context(mock.patch.object(account_server.AccountServer, "serve_forever"))
@@ -839,7 +831,7 @@ class MainServerTests(unittest.TestCase):
             characters.assert_called_once()
             tutorials.assert_called_once()
             gifts.assert_called_once()
-            for initialize in schema_calls:
+            for initialize in seed_calls:
                 initialize.assert_called_once_with(
                     test_db(runtime))
             serve.assert_called_once()

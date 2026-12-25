@@ -88,16 +88,6 @@ def set_daily_free(connection, kind, count):
 
 def initialize_gacha(path):
     with _write_transaction(path) as connection:
-        connection.execute(
-            _sql("initialize_gacha_01")
-        )
-        connection.execute(_sql("initialize_gacha_result_nodes"))
-        connection.execute(_sql("initialize_draw_serials"))
-        connection.execute(_sql("create_rosters"))
-        connection.execute(_sql("create_members"))
-        connection.execute(_sql("create_draw_config"))
-        connection.execute(_sql("create_daily_draw_limits"))
-        connection.execute(_sql("create_boss_offer"))
         # 新活动池各自登记一次。清空、编辑或删除后均保留版本，不覆盖后台操作。
         for kind, label in MEDAL_POOLS.items():
             if connection.execute(_sql("new_roster"), (kind,)).rowcount:

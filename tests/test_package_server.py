@@ -41,6 +41,8 @@ class PackageTests(unittest.TestCase):
                                  {"game", "database", "server.py"})
                 for entry in ("database/seed.json", "game/requirements.txt", "game/__main__.py", "database/mysql_store.py",
                               "game/admin/directus/directus-extension-pazuani-module/index.js",
+                              "game/admin/directus/directus-extension-pazuani-hook/index.js",
+                              "game/admin/directus/directus-extension-pazuani-interface/index.js",
                               "game/admin/directus/directus-extension-pazuani-endpoint/package.json"):
                     self.assertIn(entry, package.namelist())
                 self.assertFalse(any(name.startswith("game/admin/frontend/") for name in package.namelist()))

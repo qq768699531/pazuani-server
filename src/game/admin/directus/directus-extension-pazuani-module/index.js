@@ -2,7 +2,7 @@ import { h, ref, computed, onMounted, onBeforeUnmount, resolveComponent } from '
 import { useApi } from '@directus/extensions-sdk';
 
 const library = {characters:'武将图鉴', atlas:'模型资源', skills:'技能', effects:'技能效果', types:'技能类型',
-  specials:'必杀', items:'道具', stories:'剧情', stars:'星级'};
+  specials:'必杀', stories:'剧情', stars:'星级'};
 const operations = {pools:'卡池管理', boost:'武将加成', calendar:'登录奖励', gifts:'礼包管理'};
 const people = {players:'玩家存档', friends:'好友关系'};
 const labels = {...library, ...operations, ...people};
@@ -138,7 +138,7 @@ const Studio = {
           skillLibrary ??= await get(route);
           source=skillLibrary;
         } else source=await get(route);
-        list=source[({effects:'effects',types:'skill_types',pools:'kinds',stars:'stars',stories:'items',items:'items'})[key]||'records'];
+        list=source[({effects:'effects',types:'skill_types',pools:'kinds',stars:'stars',stories:'items'})[key]||'records'];
         list=list.filter(r=>[r.id,r.name,r.description,r.item_id,r.values?.name,r.kind,r.title,r.group,r.stages?.[0]?.stage]
           .some(v=>v!=null && String(v).toLowerCase().includes(search.toLowerCase())));
         total.value=list.length;
@@ -165,7 +165,6 @@ const Studio = {
         previews.value=[r.id];
         note.value=[...r.characters,...r.links].map(c=>'#'+c.id+' '+c.name+' '+(c.usage||'')).join(' · ') || '未关联武将';
       }
-      if(key==='items') block('道具 #'+r.item_id,r.values,(_,values)=>send('items',{item_id:r.item_id,values,expected:r.revision}));
       if(['types','skills','specials'].includes(key)) {
         const text=pick(r,['name','description']);
         block('名称与说明',text,(_,v)=>send(key==='types'?'skill-type':key,{id:r.id,kind:r.kind,...v,expected:text}));
@@ -467,7 +466,7 @@ const Studio = {
       default:()=>h('div',{class:'pz'},[
         h('style',css),
         h('fieldset',{disabled:busy.value},[
-          h('div',{class:'pz-nav'},[nav('内容',library),admin.value&&nav('运营',operations),admin.value&&nav('玩家',people)]),
+          h('div',{class:'pz-nav'},[nav('内容',library),h(resolveComponent('router-link'),{to:'/content/item_master'},()=> '道具'),admin.value&&nav('运营',operations),admin.value&&nav('玩家',people)]),
           line(h('h2',labels[area.value]),
             area.value==='calendar'&&input(month.value,v=>{if(v)navigate(()=>{month.value=v;return load();});},{type:'month'}),
             h('a',{href:'/pazuani/catalog',target:'_blank',rel:'noopener'},'公开图鉴 ↗'),

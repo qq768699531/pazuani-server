@@ -12,8 +12,6 @@ STAGES = ("normal_stage", "bigboss_stage", "survival_stage", "tough_enemy_stage"
 
 def initialize(db):
     with _write_transaction(db) as connection:
-        connection.execute(_sql("initialize_chara_boost_revision"))
-        connection.execute(_sql("initialize_chara_boost"))
         connection.execute(_sql("seed_chara_boost_revision"))
 
 

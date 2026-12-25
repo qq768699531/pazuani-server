@@ -16,67 +16,11 @@ ITEM_DEFINITIONS = (
 def initialize_saves(db):
     chara_boost.initialize(db)
     with connect(db) as connection:
-        for name in ("gift_revision", "gift_campaigns", "gift_rewards", "gift_materials"):
-            connection.execute(_sql("initialize_" + name))
         connection.execute(_sql("seed_gift_revision"))
-        connection.execute(_sql("initialize_login_rewards"))
-        connection.execute(_sql("initialize_tutorial_mission_enemies"))
-        connection.execute(_sql("initialize_admin_mail_drafts"))
-        connection.execute(_sql("initialize_starter_selections"))
-        connection.execute(_sql("initialize_commander_experience"))
-        connection.execute(_sql("initialize_wallets_01"))
-        connection.execute(_sql("initialize_recovery_01"))
-        connection.execute(_sql("initialize_home_settings"))
-        connection.execute(_sql("initialize_mobage_devices"))
-        connection.execute(_sql("initialize_account_deletions"))
-        connection.execute(_sql("initialize_account_display_names"))
-        connection.execute(_sql("initialize_tutorial_resource_uses"))
-        connection.execute(_sql("initialize_home_migrations"))
-        connection.execute(
-            _sql("initialize_saves_01")
-        )
-        connection.execute(_sql("initialize_mobage_accounts"))
-        connection.execute(_sql("initialize_pending_friend_requests"))
-        connection.execute(_sql("initialize_friendships"))
-        connection.execute(_sql("initialize_friend_ids"))
-        connection.execute(_sql("initialize_builtin_helpers"))
-        connection.execute(_sql("initialize_item_master"))
         # 用户暂定 use_item_id、ctgry_id 均取库存 ID。不得覆盖已编辑的定义。
         connection.executemany(_sql("seed_item_definition"), [
             (key, key, name, description, key, icon) for key, name, icon, description in ITEM_DEFINITIONS
         ])
-        connection.execute(_sql("initialize_training"))
-        connection.execute(_sql("initialize_local_orders"))
-        connection.execute(_sql("initialize_activity"))
-        connection.execute(_sql("initialize_battle_nodes"))
-        connection.execute(_sql("initialize_activity_gifts"))
-        connection.execute(
-            _sql("initialize_saves_02")
-        )
-        connection.execute(
-            _sql("initialize_saves_03")
-        )
-        connection.execute(
-            _sql("initialize_saves_04")
-        )
-        connection.execute(
-            _sql("initialize_saves_05")
-        )
-        connection.execute(
-            _sql("initialize_saves_06")
-        )
-        connection.execute(
-            _sql("initialize_saves_07")
-        )
-        connection.execute(
-            _sql("initialize_saves_08")
-        )
-        connection.execute(
-            _sql("initialize_saves_09")
-        )
-        connection.execute(
-            _sql("initialize_saves_10")
-        )
         connection.commit()
 
 def tutorial_pending(db, user_id):

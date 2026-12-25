@@ -35,6 +35,11 @@ def _bind(sql):
     return query, indexes
 
 
+def game_tables(rows):
+    """Only explicit provisioning/check commands inspect the database schema."""
+    return {name: engine for name, engine in rows if not name.startswith("directus_")}
+
+
 def _loopback(host):
     try:
         return ipaddress.ip_address(host).is_loopback
@@ -140,27 +145,13 @@ class Pool:
         with self.lease() as db:
             yield Session(db)
 
-    def ensure_runtime_tables(self):
-        with self.lease() as db, db.cursor() as cur:
-            self._check_instance(cur)
-            cur.execute("SELECT table_name,engine FROM information_schema.tables WHERE table_schema=DATABASE()")
-            tables = dict(cur.fetchall())
-            missing = TABLES - set(tables)
-            provisionable = {"account_deletions", "chara_boost", "chara_boost_revision", "login_rewards",
-                       "gift_campaigns", "gift_rewards", "gift_revision", "gift_materials"}
-            if (missing and missing <= provisionable and set(tables) <= TABLES
-                    and set(tables.values()) == {"InnoDB"}):
-                for table in sorted(missing):
-                    cur.execute(MYSQL["initialize_" + table])
-                db.commit()
-
     def verify(self, *, initialize=False):
         if initialize:
             self._initialize()
         with self.lease() as db, db.cursor() as cur:
             self._check_instance(cur)
             cur.execute("SELECT table_name,engine FROM information_schema.tables WHERE table_schema=DATABASE()")
-            tables = dict(cur.fetchall())
+            tables = game_tables(cur.fetchall())
             if set(tables) != TABLES or any(v != "InnoDB" for v in tables.values()):
                 raise ValueError("unexpected or incomplete MySQL schema")
             cur.execute("SELECT 1 FROM story_edits WHERE id=1")
@@ -179,13 +170,13 @@ class Pool:
         with self.lease() as db, db.cursor() as cur:
             self._check_instance(cur)
             cur.execute("SELECT table_name,engine FROM information_schema.tables WHERE table_schema=DATABASE()")
-            tables = dict(cur.fetchall())
+            tables = game_tables(cur.fetchall())
             if not tables:
                 for sql in SCHEMA:
                     cur.execute(sql)
                 db.commit()
                 cur.execute("SELECT table_name,engine FROM information_schema.tables WHERE table_schema=DATABASE()")
-                tables = dict(cur.fetchall())
+                tables = game_tables(cur.fetchall())
         if set(tables) == PLAYER_TABLES and set(tables.values()) == {"InnoDB"}:
             mysql_definitions.import_catalog(self)
 

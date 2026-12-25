@@ -55,8 +55,6 @@ class ServerHandler(admin.AdminHandler, ResourceHandler):
 @contextmanager
 def _mysql_database(runtime, assets):
     with closing(Pool.from_runtime(runtime)) as pool:
-        pool.ensure_runtime_tables()
-        pool.verify()
         yield MySQLDatabase(pool, runtime, assets)
 
 

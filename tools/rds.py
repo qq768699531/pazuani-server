@@ -4,7 +4,7 @@ from contextlib import closing
 from pathlib import Path
 
 from database import mysql_definitions
-from database.mysql_store import Pool, PRIMARY, BACKUP, TABLES, PLAYER_TABLES, MYSQL
+from database.mysql_store import Pool, PRIMARY, BACKUP, TABLES, PLAYER_TABLES, MYSQL, game_tables
 
 
 def copy_empty(pool, *, restore=False):
@@ -18,6 +18,8 @@ def copy_empty(pool, *, restore=False):
                     "WHERE table_schema IN (%s,%s)", (source, target))
         tables = set()
         for schema, name, engine in cur:
+            if schema == PRIMARY and name.startswith("directus_"):
+                continue
             if schema == target:
                 raise ValueError("destination must be empty")
             if engine != "InnoDB":
@@ -56,7 +58,7 @@ def add_boss_offer(pool):
         if name != PRIMARY or not version.startswith("8."):
             raise ValueError("unexpected MySQL instance")
         cur.execute("SELECT table_name,engine FROM information_schema.tables WHERE table_schema=DATABASE()")
-        tables = dict(cur.fetchall())
+        tables = game_tables(cur.fetchall())
         if set(tables) not in (TABLES, TABLES - {"boss_offer"}, PLAYER_TABLES, PLAYER_TABLES - {"boss_offer"}) or set(tables.values()) != {"InnoDB"}:
             raise ValueError("unexpected player schema")
         if "boss_offer" not in tables:

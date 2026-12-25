@@ -13,14 +13,8 @@ from game import account_deletion
 from game import character_inventory
 import database
 import database.player
-from game import evolution_inventory
 from game import gacha
-from game import mail
-from game import preferences
 from game import recovery
-from game import restaurant
-from game import story_gifts
-from game import wallet
 from game.account_handler import AccountHandler, _logged_errors, error_diagnostic
 
 
@@ -76,15 +70,7 @@ class AccountServer(ThreadingHTTPServer):
                 raise ValueError("diagnostic log must be an existing file outside the repository")
         if signed_protocol_enabled:
             database.player.initialize_saves(db)
-            character_inventory.initialize(db)
             gacha.initialize(db)
-            preferences.initialize(db)
-            restaurant.initialize(db)
-            wallet.initialize(db)
-            mail.initialize(db)
-            evolution_inventory.initialize(db)
-            story_gifts.initialize(db)
-            recovery.initialize(db)
         if ":" in address[0]:
             self.address_family = socket.AF_INET6
         super().__init__(address, AccountHandler)
