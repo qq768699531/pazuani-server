@@ -19,6 +19,8 @@ import uuid
 
 from database import player, restaurant, inventory
 from game import preferences, home_state, numeric_rules
+from tools.directus_avatars import configure as configure_avatars
+from tools.render_avatars import render, file_id
 from tools.directus_resources import configure as configure_resources
 from tools.directus_operations import configure as configure_operations
 from tools.directus_players import configure as configure_players
@@ -65,7 +67,7 @@ def studio():
 
 @contextmanager
 def run_studio(mysql, db, temp, lab, extensions):
-    for kind in ("interface", "hook", "module", "endpoint", "layout", "players", "operations", "models"):
+    for kind in ("interface", "hook", "module", "endpoint", "players", "operations", "models"):
         name = "directus-extension-pazuani-" + kind
         shutil.copytree(ROOT / "src/game/admin/directus" / name, extensions / name)
     with socket.socket() as sock:
@@ -73,6 +75,9 @@ def run_studio(mysql, db, temp, lab, extensions):
         port = sock.getsockname()[1]
     url = f"http://127.0.0.1:{port}"
     pwd = secrets.token_hex(18)
+    uploads = ROOT / "artifacts/avatar-test-uploads"
+    uploads.mkdir(exist_ok=True)
+    cache = ROOT / "artifacts/avatar-test-cache"
     cli = ["node", "node_modules/directus/cli.js"]
     with ThreadingHTTPServer(("127.0.0.1", 0), ServerHandler) as game:
         game.db = db
@@ -87,7 +92,7 @@ def run_studio(mysql, db, temp, lab, extensions):
         (temp / "listeners.json").write_text(json.dumps(dict(
             bind="127.0.0.1", port=game.server_port, public_origin=game.game_endpoint.origins[0])))
         env = dict(os.environ, SECRET=secrets.token_hex(36), HOST="127.0.0.1", PORT=str(port),
-                   PUBLIC_URL=url, DB_CLIENT="mysql", DB_HOST="127.0.0.1", DB_PORT=str(mysql.options["port"]),
+                   PUBLIC_URL=url, STORAGE_LOCAL_ROOT=str(uploads), DB_CLIENT="mysql", DB_HOST="127.0.0.1", DB_PORT=str(mysql.options["port"]),
                    DB_USER="root", DB_PASSWORD=mysql.options["password"], DB_DATABASE="pazuani_test",
                    DB_EXCLUDE_TABLES=",".join(k for k in EXCLUDED if k not in ("characters", "story_schedule", "draw_pool_config", "player_saves", "chara_boost", "login_rewards", "gift_campaigns", "stars")), TELEMETRY="false", CACHE_ENABLED="false",
                    ADMIN_EMAIL="admin@example.org", ADMIN_PASSWORD=pwd, PAZUANI_PRIVATE=str(temp),
@@ -117,6 +122,14 @@ def run_studio(mysql, db, temp, lab, extensions):
             c.execute("DELETE FROM stars WHERE star_id=2")
             conn.commit()
         configure_resources(mysql.template, apply=True)
+        render(mysql.template, ROOT / "runtime", cache)
+        configure_avatars(mysql.template, cache, uploads, apply=True)
+        configure_avatars(mysql.template, cache, uploads, apply=True, sync=True)
+        with mysql.template.lease() as conn, conn.cursor() as c:
+            c.execute("UPDATE characters SET model_id=999999 WHERE id=1")
+            c.execute("SELECT avatar FROM characters WHERE id=1")
+            assert c.fetchone()[0] == file_id(999999)
+            conn.rollback()
         mysql.template.verify()
         threading.Thread(target=game.serve_forever, daemon=True).start()
         process = subprocess.Popen(cli + ["start"], env=env, cwd=lab)
@@ -224,11 +237,20 @@ def verify(url, env, game):
         api(path, expected=403)
         listing = api("/items/characters?limit=1", user)
         assert len(listing) == 1 and "name" in listing[0]
+        card = api("/items/characters?fields=id,model_id,avatar.id,avatar.type&sort=id&limit=1", user)[0]
+        uid = file_id(card["model_id"])
+        assert card["avatar"] == {"id": uid, "type": "image/png"}
+        asset = "/assets/" + uid + "?key=system-medium-contain"
+        api(asset, expected=403)
+        with urlopen(Request(url + asset, headers={"Authorization": "Bearer " + user})) as response:
+            assert response.read(8) == b"\x89PNG\r\n\x1a\n"
+        api("/files/" + uid, user, "DELETE", expected=403)
         row = api(path, user)
+        assert row["avatar"] == uid
         versions = atlas.versions(game)
         body = dict(_original=row["form_revision"], name=f"hero {index}", em_hpmax=str(2**53+1+index),
                     awake_hp_up=str(3+index))
-        for bad in (dict(skill_1="-1"), dict(collection_visible="1"), dict(awake_lv="999")):
+        for bad in (dict(avatar=file_id(2)), dict(skill_1="-1"), dict(collection_visible="1"), dict(awake_lv="999")):
             api(path, user, "PATCH", {**body, **bad}, 400)
         assert atlas.versions(game) is versions
         updated = api(path, user, "PATCH", body)
@@ -355,7 +377,7 @@ def verify_resources(page, url):
     root.get_by_text("下一页",exact=True).click()
     expect(root.locator("nav span")).to_contain_text("2 /")
     page.goto(url+"/admin/content/characters")
-    page.locator(".pz-grid img").first.wait_for()
+    page.locator('img[src*="/assets/d1a70a01-"]').first.wait_for()
     page.goto(url+"/admin/content/stars")
     page.locator("tbody tr").first.wait_for()
     expect(page.locator("tbody tr")).to_have_count(7)
@@ -378,8 +400,9 @@ def verify_forms(url, env, game):
             page.goto(url + "/admin/content/characters")
         assert listing.value.status == 200 and listing.value.json()["data"]
         page.wait_for_load_state("networkidle")
-        page.locator(".pz-grid img").first.wait_for()
-        print("Gallery OK", page.locator(".pz-grid img").count())
+        page.locator('img[src*="/assets/d1a70a01-"]').first.wait_for()
+        page.wait_for_function("""() => document.querySelector('img[src*="/assets/d1a70a01-"]')?.naturalWidth > 1""")
+        print("Native cards OK", page.locator('img[src*="/assets/d1a70a01-"]').count())
         verify_resources(page, url)
         page.goto(url + "/admin/content/story_schedule/101")
         title = page.locator('[data-field="payload"] input').first

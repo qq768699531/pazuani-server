@@ -35,6 +35,7 @@ class PackageTests(unittest.TestCase):
                 with self.assertRaises(FileExistsError):
                     package_server.build(archive)
             with ZipFile(archive) as package:
+                self.assertFalse(any("directus-extension-pazuani-layout/" in f for f in package.namelist()))
                 self.assertFalse(any(name.startswith("tests/")
                                      for name in package.namelist()))
                 self.assertEqual({name.split("/")[0] for name in package.namelist()},
@@ -42,7 +43,6 @@ class PackageTests(unittest.TestCase):
                 for entry in ("database/seed.json", "game/requirements.txt", "game/__main__.py", "database/mysql_store.py",
                               "game/admin/directus/directus-extension-pazuani-module/index.js",
                               "game/admin/directus/directus-extension-pazuani-hook/index.js",
-                              "game/admin/directus/directus-extension-pazuani-layout/index.js",
                               "game/admin/directus/directus-extension-pazuani-players/index.js",
                               "game/admin/directus/directus-extension-pazuani-operations/index.js",
                               "game/admin/directus/directus-extension-pazuani-models/index.js",

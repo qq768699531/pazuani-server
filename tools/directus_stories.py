@@ -92,9 +92,6 @@ def configure(pool, *, apply=False):
         layout = {"tabular": {"fields": ["part_id", "payload"], "sort": ["position"]}}
         c.execute("""INSERT INTO directus_presets (collection,layout,layout_query)
             VALUES ('story_schedule','tabular',%s)""", (json.dumps(layout),))
-        c.execute("""UPDATE directus_presets SET layout='pazuani-gallery'
-            WHERE collection='characters' AND bookmark IS NULL AND layout='tabular'""")
-        print("Gallery presets", c.rowcount)
         db.commit()
 
 

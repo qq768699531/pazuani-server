@@ -76,6 +76,7 @@ export function characterCommand(id, body) {
   const { _original, ...changes } = body;
   if (typeof _original !== 'string' || !/^[a-f0-9]{64}$/.test(_original)) return null;
   if (!Object.keys(changes).length) throw Error('没有武将修改');
+  if (Object.hasOwn(changes,'avatar')) throw Error('小头像由模型自动关联');
   for (const [field,value] of Object.entries(changes)) {
     if (field === 'grace_max' && (value === null || value === '')) changes[field] = null;
     else if (typeof value === 'number' && Number.isSafeInteger(value)) changes[field] = String(value);
@@ -141,7 +142,7 @@ function registerAbilities({init, filter}, {services, env}) {
         try {
           const options = {accountability:actor, schema:req.schema};
           const items = new services.ItemsService(collection,options);
-          const current = await items.readOne(id);
+          let current = await items.readOne(id);
           const respond = async () => {
             const data = await gameRequest(env,req,{route:(story ? 'story-form/' : 'character-form/')+id});
             if (!data.form_revision) return reject(400,'无法读取资料');
@@ -159,7 +160,10 @@ function registerAbilities({init, filter}, {services, env}) {
           catch { return reject(502,'游戏服务未确认保存，请刷新后核对'); }
           if (story && failure?.form_revision) return res.json({data:{...current,...failure}});
           if (failure) return reject(...failure);
-          if (character) return await respond();
+          if (character) {
+            current = await items.readOne(id);
+            return await respond();
+          }
           res.json({data:await items.readOne(id,req.sanitizedQuery)});
         } catch (error) { next(error); }
       }

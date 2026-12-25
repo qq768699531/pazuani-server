@@ -26,8 +26,8 @@ def configure(pool, *, apply=False):
                 raise ValueError("existing stars metadata in " + table)
         c.execute("""SELECT layout FROM directus_presets WHERE collection='characters'
                      AND user IS NULL AND role IS NULL AND bookmark IS NULL""")
-        if c.fetchone() != ("pazuani-gallery",):
-            raise ValueError("missing character gallery")
+        if c.fetchone() != ("tabular",):
+            raise ValueError("missing character preset")
         c.execute("""SELECT 1 FROM directus_presets WHERE collection='characters' AND user IS NULL
                      AND role IS NULL AND (bookmark='模型资源' OR layout='pazuani-models')""")
         if c.fetchone():
