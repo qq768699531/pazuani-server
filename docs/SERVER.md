@@ -8,10 +8,10 @@
 
 8080 原样代理到 Directus，使用 [Directus 默认首页](https://directus.com/docs/configuration/general)。不设置 ROOT_REDIRECT 覆盖，不重写工作室路径、静态资源或前端脚本。443 继续隔离管理接口。
 
-Directus 与游戏共用 pazuani。原生集合为 story_schedule、characters、item_master、skill_type_labels、skills、skill_effects、specials、special_effects。其余表的管理边界见 [93 张游戏表管理审查](DIRECTUS_TABLE_AUDIT.md)。
+Directus 与游戏共用 pazuani。原生集合为 draw_pool_config、story_schedule、characters、item_master、skill_type_labels、skills、skill_effects、specials、special_effects。其余表的管理边界见 [93 张游戏表管理审查](DIRECTUS_TABLE_AUDIT.md)。
 
 1. 先备份并初始化游戏库。游戏监听 127.0.0.1，trusted_proxies 只列可信代理。把独立随机密钥（可用 secrets.token_urlsafe(56)）写入 runtime/private/wiki-gateway.key，仅服务账号可读。游戏服务启动时加载，缺少时拒绝管理请求。
-2. 独立部署 Directus 12.8.0 和 Node.js 26。配置 DB_CLIENT=mysql、DB_DATABASE=pazuani、独立 SECRET、PUBLIC_URL 为包含 :8080 的 HTTPS 外网地址、HOST=127.0.0.1、PORT=8101、SESSION_COOKIE_SECURE=true、REFRESH_TOKEN_COOKIE_SECURE=true。沿用服务器 MySQL 主机和凭据，设置 DB_SSL__CA_FILE、DB_SSL__REJECT_UNAUTHORIZED=true、DB_SSL__VERIFY_IDENTITY=true。MySQL 迁移连接应开启 explicit_defaults_for_timestamp，允许多个连接。在启动前设置 DB_EXCLUDE_TABLES，列出八个原生集合之外的全部游戏表。不要让旧的 Django 排除设置覆盖它。tools/rds.py backup 只处理游戏表，directus_ 系统表及 uploads 单独备份。
+2. 独立部署 Directus 12.8.0 和 Node.js 26。配置 DB_CLIENT=mysql、DB_DATABASE=pazuani、独立 SECRET、PUBLIC_URL 为包含 :8080 的 HTTPS 外网地址、HOST=127.0.0.1、PORT=8101、SESSION_COOKIE_SECURE=true、REFRESH_TOKEN_COOKIE_SECURE=true。沿用服务器 MySQL 主机和凭据，设置 DB_SSL__CA_FILE、DB_SSL__REJECT_UNAUTHORIZED=true、DB_SSL__VERIFY_IDENTITY=true。MySQL 迁移连接应开启 explicit_defaults_for_timestamp，允许多个连接。在启动前设置 DB_EXCLUDE_TABLES，列出九个原生集合之外的全部游戏表。不要让旧的 Django 排除设置覆盖它。tools/rds.py backup 只处理游戏表，directus_ 系统表及 uploads 单独备份。
 3. 将发布包 game/admin/directus 下的五个扩展目录安装到 EXTENSIONS_PATH。PAZUANI_PRIVATE 指向游戏私有配置目录。在 Directus 配置「资料编辑」「游戏管理员」角色，授予应用访问权限，不授予系统管理权限。把两个角色 UUID 分别设为 PAZUANI_EDITOR_ROLE、PAZUANI_MANAGER_ROLE。重启后在项目设置的模块栏启用 content 和 pazuani。Directus 系统管理员可管理账号及全部游戏数据。扩展按服务端身份校验每次请求。
 4. Nginx 的 80 端口除 ACME 验证外，通过 308 将原路径及参数转到 HTTPS 443。443 只代理游戏和资源，/admin 与 /pazuani/ 返回 404，移除 Cookie、Authorization 与网关密钥头。现网游戏回环仍按内部 http 来源校验，Nginx 终止 TLS 后将 X-Forwarded-Proto 设为对应的 http。8080 使用同一 IP 的证书并仅转发给 Directus，Host 与 X-Forwarded-Host 包含 :8080，覆盖 X-Real-IP、X-Forwarded-Proto、X-Forwarded-Port 和 X-Forwarded-For，移除客户端网关密钥头。保留证书续期和代理压缩。服务只允许写入 Directus 的 uploads 与 node_modules/.directus 缓存目录。禁止客户端直连内部服务。
 5. 在 8080 端口，/admin/pazuani 进入游戏管理，/pazuani/catalog 提供访客图鉴。资料编辑能维护武将、技能、必杀、道具、剧情，查看模型和星级。游戏管理员另有玩家、好友、卡池、武将加成、登录奖励和礼包入口。道具在 /admin/content/item_master 中使用原生列表、表单和修订历史。武将、剧情、技能与必杀使用下述原生表单。其余管理数据由 /pazuani/api/ 转发至游戏 /admin/api/，所有游戏修改沿用事务、版本控制及缓存刷新。Directus 集合修订记录不覆盖这些游戏写入。
@@ -20,7 +20,7 @@ Directus 与游戏共用 pazuani。原生集合为 story_schedule、characters�
 
 - 游戏进程启动只读取业务数据和补齐初始记录，不检查全库表清单、不执行 DDL。结构管理使用显式的 initialize、check 和数据库部署工具。客户端 6.3.0 的 INetReqUseItem_methods.txt 构造及 req 只提交使用请求的 item_id、num 等参数。库存和使用类型映射、礼包展示和发放依据见 [礼包规则](GIFTS.md)。这次只变更管理入口，不开放使用接口或改变游戏回包。
 - 从旧双库切换时，先保留旧服务配置、扩展和原库。仓库根目录设置 PYTHONPATH 包含 src 和根目录，运行 `python tools/directus_merge.py --runtime runtime` 预检。目标必须只有游戏表，来源必须是 pazuani-wiki 的 33 张系统表。停止 Directus 后再加 `--apply` 执行一次。工具在目标库重建系统表及外键，逐表核对复制行数，配置 content、道具字段和角色权限，不改游戏表。DDL 隐式提交，若中断须先核对目标系统表，禁止盲目重跑。
-- 设置 EXTENSIONS_MUST_LOAD=true，确认五个扩展均启用。DB_EXCLUDE_TABLES 是逗号分隔的游戏表名（道具试点 92 张，技能与必杀上线后 87 张，武将上线后 86 张，剧情上线后 85 张），新增表时同步更新。用 Directus 的 getSchema 验证非系统集合与已部署清单一致。排除列表只约束 Directus 数据模型，数据库账号授权须另行管理。若需回切，停后台、恢复旧连接和旧扩展再启动，保留支持同库的游戏服务。切换后的账号、策略及修订不会同步回旧库。
+- 设置 EXTENSIONS_MUST_LOAD=true，确认五个扩展均启用。DB_EXCLUDE_TABLES 是逗号分隔的游戏表名（道具试点 92 张，技能与必杀上线后 87 张，武将上线后 86 张，剧情上线后 85 张，卡池上线后 84 张），新增表时同步更新。用 Directus 的 getSchema 验证非系统集合与已部署清单一致。排除列表只约束 Directus 数据模型，数据库账号授权须另行管理。若需回切，停后台、恢复旧连接和旧扩展再启动，保留支持同库的游戏服务。切换后的账号、策略及修订不会同步回旧库。
 - 两个业务角色在道具集合仅授予 read、update。Directus 12.8 基础集合权限用全部字段，编号和使用类型在表单中只读，服务端 Hook 限定 name、txt、ctgry_id、icon_id。旧网关的 items 通道已关闭。核验时需检查未登录访问、批量写入、创建、删除、修改使用类型均被拒绝。
 - 原生表单通过 setFieldValue 将打开时的五列原值作为 _original 随改动一起提交。单条 PATCH 在外层事务中锁行，核对原值并调用 ItemsService，保留权限校验、活动和修订。_original 不入库。道具资料按请求读库，不需要刷新武将目录。升级 Directus 后用隔离库以资料编辑登录，打开编号 0，连续两次修改名称并按 Ctrl+S 留在页面，确认两次均为 200，第二次原值为第一次保存的名称。另一会话拿旧值保存应返回 409。正式库不做试写。
 
@@ -55,6 +55,14 @@ Directus 与游戏共用 pazuani。原生集合为 story_schedule、characters�
 - 打开 /admin/content/story_schedule。列表将 payload 显示为当前生效的篇章名，支持按名称和篇章号快速搜索。编辑时的名称、角色、对白和图层经游戏服务校验后，只写 story_edits。前置条件和事件关联固定。角色模型及星级是共享配置，角色名称不可改。对白使用重复列表逐条编辑，时间轴为 JSON。
 - 全部剧情共享一个版本。保存时先验证图、角色与脚本，编译并回读 XML、TXT 资源，再按版本条件提交。重新读取覆盖层，脚本解析和资源包重写缓存按内容命中，游戏资源按新字节生成 ETag。不会覆盖原始资源，也不生成 Directus 修订。
 - 武将图鉴布局 pazuani-gallery 使用 Directus 的列表查询与筛选，按模型加载头像，打开原生表单后自动预览立绘。安装时切换未命名的表格视图，保留书签和筛选。可从布局菜单切回表格。
+
+### 卡池原生集合
+
+原版 6.3.0 的 `INetReqBillGacha_methods.txt` 第 7–59 行、`INetReqBillStepUpGacha_methods.txt` 第 7–48 行和 `INetReqBillBossGacha_methods.txt` 第 7–49 行区分普通、特赏和首领抽取的入参及响应。特赏传入 gacha_id、isUseItem、select_stepup、real_gacha_id。后台编号、权重及共用入口切换沿用项目规则，不更改原请求和历史凭据。
+
+- 在剧情集合上线后执行 `python tools/directus_pools.py --runtime runtime` 预检，停止后台后加 `--apply` 登记集合。仅将 draw_pool_config 从排除清单移出，更新 Python 服务和扩展。名单、版本、每日免费次数、首领配置及历史表不单独开放。
+- 游戏管理员使用 /admin/content/draw_pool_config。新建时只选入口并填写标题。特赏由服务器分配编号，固定入口不得重复。打开单条表单后按名称或编号搜索可用武将，整组保存名单和设置。百分比表示当前名单的权重占比，实际抽取还会核对资格、保底和活动箱状态。共享面板的重叠切换需确认并单独保存启用开关。
+- 保存版本覆盖创建序号、配置、面板冲突和名单版本。原生单条删除确认也携带打开时的版本，禁止批量写入。Python 持有管理锁，在同一事务内验证名单与配置，失败时整组回滚。列表和详情按请求读取生效状态，Directus 响应缓存保持关闭。游戏在抽取事务内读取权重并按当前目录过滤，无需重建武将缓存。既有活动箱按原重置规则更新。游戏服务写入不生成 Directus 修订。
 
 ### 首页与昵称并发回归
 
@@ -223,7 +231,7 @@ MobageSDK 项目约定仅适用于隔离的测试服。创建订单会直接向�
 已有编队可选择已持有实例、修改五个槽位及当前队伍。同队实例不可重复，当前队伍至少有一个角色。一次保存可原子修改多队，归属、五槽、版本冲突或选队校验失败时全部回滚。教程进度按既有规则只前进，已读提示位只增不减；选择 9 完成时须确认且仍由全局周期保存，不会触发奖励或修改历史幂等凭据。
 
 - **道具图鉴**采用项目规则。用户库的独立表初始为空，支持按 ID 或名称搜索并修改已有记录，手动保存并检查版本。库存的道具 ID 和使用类型都匹配时，列表及详情使用主表的名称、说明、分类和图标。已有存档即使未持有也能查询已配置的道具参数。此操作不会发放道具、修改数量、消耗规则或商店价格。
-- **卡池管理**中每池直接维护一份名单。输入名称新建特赏池，或重建已删除的固定入口。选择卡池可编辑名称、说明、时间、开关，增删成员和修改权重。名单单独保存，清空时自动关闭。特赏编号递增且删除后不复用。删除固定入口后可重新创建。已完成的抽取凭据保留。
+- **卡池管理**中每池直接维护一份名单。输入名称新建特赏池，或重建已删除的固定入口。选择卡池可编辑名称、说明、时间、开关，增删成员和修改权重。名单、权重和配置一起保存，清空时自动关闭关联入口。特赏编号递增且删除后不复用。删除固定入口后可重新创建。已完成的抽取凭据保留。
 - [《小动物指南 0.30》候选名单](GUIDE_030.md)仅作为资料保留，启动时不填入卡池。以下为项目规则。特赏券与订单各按所属池累计进度，第三抽在该池最高稀有度中按权重抽取。面板最多展示五名，抽取使用完整名单。活动箱不放回选取最多十人，重置后才使用新名单。
 - 后台 `/admin/api/gacha-kinds` 列出、创建或删除卡池。`/admin/api/gacha-pools` 用 `kind` 读取名单，提交 `kind`、`revision` 和 `entries` 保存，普通常驻单抽与十连共享名单版本。每种卡池通过 `/admin/api/gacha-config` 独立维护开关、标题、说明与开放时间，使用相同的 kind 参数。项目规则按 UTC 秒判断，包含 starts_at，不含 ends_at，任一边界为空表示该端无限制，默认不限时。关闭开关后不会按计划开放。到期即视为禁用，后台和抽取接口按服务端时间判定，无需定时写库。重新开放需更新或清空结束时间并启用。后台使用 UTC。旧版开关及库存限制不再生效。好友、阶梯和活动箱面板读取各自文案，首领和普通订单没有对应文案字段，仅供后台识别。关闭期间拒绝新抽取、下单和重置，成功重试仍返回原结果。
 

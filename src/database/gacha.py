@@ -258,20 +258,24 @@ def create_pool(path, title, kind="stepup"):
 
 def delete_pool(path, kind):
     with _write_transaction(path) as connection:
-        if not isinstance(kind, str) or not connection.execute(_sql("delete_draw_config"), (kind,)).rowcount:
-            raise ValueError("卡池不存在")
-        if kind == "boss":
-            connection.execute(_sql("clear_boss_offer"))
-        connection.execute(_sql("clear_daily_draw_limit"), (kind,))
-        key = roster_kind(kind)
-        if not any(roster_kind(other) == key for other in read_configs(connection)):
-            revision = connection.execute(_sql("roster_revision"), (key,)).fetchone()[0]
-            connection.execute(_sql("replace_draw_settings"), (key, revision))
-            connection.execute(_sql("clear_draw_entries"), (key,))
-        return {"deleted": kind}
+        return delete_locked(connection, kind)
 
 
-def _read_pools(connection, kind):
+def delete_locked(connection, kind):
+    if not isinstance(kind, str) or not connection.execute(_sql("delete_draw_config"), (kind,)).rowcount:
+        raise ValueError("卡池不存在")
+    if kind == "boss":
+        connection.execute(_sql("clear_boss_offer"))
+    connection.execute(_sql("clear_daily_draw_limit"), (kind,))
+    key = roster_kind(kind)
+    if not any(roster_kind(other) == key for other in read_configs(connection)):
+        revision = connection.execute(_sql("roster_revision"), (key,)).fetchone()[0]
+        connection.execute(_sql("replace_draw_settings"), (key, revision))
+        connection.execute(_sql("clear_draw_entries"), (key,))
+    return {"deleted": kind}
+
+
+def read_roster(connection, kind):
     if not isinstance(kind, str) or not connection.execute(_sql("draw_config"), (kind,)).fetchone():
         raise ValueError("卡池不存在")
     key = roster_kind(kind)
@@ -284,7 +288,7 @@ def _read_pools(connection, kind):
 def pools_for(path, kind):
     with connect(path) as connection, connection:
         connection.execute(_sql("begin_pool_snapshot"))
-        return _read_pools(connection, kind)
+        return read_roster(connection, kind)
 
 
 def _replace(connection, kind, rows, expected):
@@ -305,6 +309,11 @@ def seed_rosters(path, rosters):
 
 
 def save_pools(path, kind, entries, expected, eligible):
+    with _write_transaction(path) as connection:
+        return replace_roster(connection, kind, entries, expected, eligible)
+
+
+def replace_roster(connection, kind, entries, expected, eligible):
     if type(expected) is not int or not 0 <= expected < 2**53 or not isinstance(entries, list):
         raise ValueError("卡池版本或名单无效")
     rows = {}
@@ -319,7 +328,6 @@ def save_pools(path, kind, entries, expected, eligible):
         if kind == "box" and weight != 1:
             raise ValueError("该卡池仅支持名单")
         rows[key] = weight
-    with _write_transaction(path) as connection:
-        _read_pools(connection, kind)
-        _replace(connection, kind, rows.items(), expected)
-        return _read_pools(connection, kind)
+    read_roster(connection, kind)
+    _replace(connection, kind, rows.items(), expected)
+    return read_roster(connection, kind)

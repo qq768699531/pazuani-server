@@ -42,7 +42,7 @@
 |4|[gacha_draws](../src/database/statements.sql#L59)|`id`|只读|库|抽取凭据按玩家和请求去重，保留原请求号、次数，限制凭据展示|
 |5|[gacha_result_nodes](../src/database/statements.sql#L65)|`draw_id,node`|隐藏|库|结果树按抽取号、父子节点和类型完整回放，不随卡池重算|
 |6|[boss_offer](../src/database/statements.sql#L85)|`id`|业务操作|组|首领召唤价格与 stock 随对应池配置一起核验，保留库存语义|
-|7|[draw_pool_config](../src/database/statements.sql#L100)|`kind`|业务操作|组|入口、标题、开放期、共享面板冲突、启用前可抽名单及配置版本，特赏增删走原命令|
+|7|[draw_pool_config](../src/database/statements.sql#L100)|`kind`|业务操作|组|已接入原生集合，只授予游戏管理员。入口、标题、开放期、共享面板冲突和名单版本整组核验，特赏增删走原命令|
 |8|[daily_draw_limits](../src/database/statements.sql#L111)|`kind`|业务操作|组|每日免费单抽次数随池保存，区分免费额度和友情点，不能改历史消耗|
 |9|[character_settings](../src/database/statements.sql#L158)|`user_id,char_id`|只读|库|按玩家及武将展示自动出售、觉醒和高清标志，不代替单实例属性|
 |10|[draw_serials](../src/database/statements.sql#L192)|`user_id,char_id`|隐藏|库|同玩家同武将的实例流水分配，禁止倒退或复用已分配编号|

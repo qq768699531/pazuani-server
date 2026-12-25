@@ -15,6 +15,7 @@ from game import restaurant
 from .restaurant import RestaurantTransaction
 from .gacha import boss_configuration, boss_cost, boss_offer, set_boss_offer, SHARED_PANEL_KINDS, DrawConfig, draw_cost, is_step, read_configs, set_daily_free
 from .activities import Activities
+from . import gacha as pool_store
 
 from .admin_records import MAIL_FIELDS, mail_record, revision
 from .admin_definitions import _STATEMENTS, _user_id
@@ -246,49 +247,95 @@ def gacha_config(path, kind="friend", *, eligible=None):
 
 
 def update_gacha_config(path, changes, expected, kind="friend", *, eligible=None):
+    with database.core._write_transaction(path) as db:
+        return _update_config(db, changes, expected, kind, eligible)
+
+
+def _update_config(db, changes, expected, kind, eligible):
     fields = {"title", "description", "starts_at", "ends_at", "enabled", "daily_free", "switch_token"}
     if kind == "boss":
         fields.update(("price", "stock"))
     if not isinstance(changes, dict) or not changes or not set(changes) <= fields:
         raise ValueError("invalid gacha changes")
-    with database.core.connect(path) as db:
-        db.execute(_STATEMENTS["begin_write"])
-        with db:
-            current = _gacha_config(db, kind, eligible)
-            if current["revision"] != expected:
-                raise ValueError("gacha configuration changed since it was loaded")
-            values = {**current["values"], **changes}
-            _flag(values["enabled"], "gacha enabled")
-            if values["enabled"] and current["empty"]:
-                raise ValueError("卡池为空，请先添加可抽取的武将并保存")
-            start, end = values["starts_at"], values["ends_at"]
-            if any(t is not None and (type(t) is not int or not 0 <= t < 2**31) for t in (start, end)):
-                raise ValueError("开放时间超出客户端范围")
-            if start is not None and end is not None and start >= end:
-                raise ValueError("结束时间必须晚于开放时间")
-            if any(not isinstance(values[key], str) or not values[key].strip() or len(values[key]) > maximum
-                   for key, maximum in (("title", 100), ("description", 1000))):
-                raise ValueError("请检查卡池标题和说明")
-            conflicts = _panel_conflicts(db, kind, start, end, current["server_time"]) if values["enabled"] else {}
-            if "switch_token" in changes:
-                if (set(changes) != {"enabled", "switch_token"} or not conflicts
-                        or changes["switch_token"] != current["switch_token"]):
-                    raise ValueError("共用入口的卡池已变化，请重新确认")
-                db.executemany(_STATEMENTS["close_shared_pool"], [(other,) for other in conflicts])
-            elif conflicts:
-                raise ValueError("共用入口的开放时间与「" + next(iter(conflicts.values())).title + "」重叠")
-            if kind == "boss":
-                for field in ("price", "stock"):
-                    if field in changes:
-                        _integer(changes[field], field)
-                if values["enabled"] and None in (values["price"], values["stock"]):
-                    raise ValueError("请先填写首领召唤价格和 stock")
-                if {"price", "stock"} & changes.keys():
-                    set_boss_offer(db, values["price"], values["stock"])
-            if "daily_free" in changes:
-                set_daily_free(db, kind, changes["daily_free"])
-            db.execute(_STATEMENTS["update_gacha_config"], (
-                values["title"], values["description"], start, end, int(values["enabled"]), kind))
-            result = _gacha_config(db, kind, eligible)
-            result["closed"] = list(conflicts)
-            return result
+    current = _gacha_config(db, kind, eligible)
+    if current["revision"] != expected:
+        raise ValueError("gacha configuration changed since it was loaded")
+    values = {**current["values"], **changes}
+    _flag(values["enabled"], "gacha enabled")
+    if values["enabled"] and current["empty"]:
+        raise ValueError("卡池为空，请先添加可抽取的武将并保存")
+    start, end = values["starts_at"], values["ends_at"]
+    if any(t is not None and (type(t) is not int or not 0 <= t < 2**31) for t in (start, end)):
+        raise ValueError("开放时间超出客户端范围")
+    if start is not None and end is not None and start >= end:
+        raise ValueError("结束时间必须晚于开放时间")
+    if any(not isinstance(values[key], str) or not values[key].strip() or len(values[key]) > maximum
+           for key, maximum in (("title", 100), ("description", 1000))):
+        raise ValueError("请检查卡池标题和说明")
+    conflicts = _panel_conflicts(db, kind, start, end, current["server_time"]) if values["enabled"] else {}
+    if "switch_token" in changes:
+        if (set(changes) != {"enabled", "switch_token"} or not conflicts
+                or changes["switch_token"] != current["switch_token"]):
+            raise ValueError("共用入口的卡池已变化，请重新确认")
+        db.executemany(_STATEMENTS["close_shared_pool"], [(other,) for other in conflicts])
+    elif conflicts:
+        raise ValueError("共用入口的开放时间与「" + next(iter(conflicts.values())).title + "」重叠")
+    if kind == "boss":
+        for field in ("price", "stock"):
+            if field in changes:
+                _integer(changes[field], field)
+        if values["enabled"] and None in (values["price"], values["stock"]):
+            raise ValueError("请先填写首领召唤价格和 stock")
+        if {"price", "stock"} & changes.keys():
+            set_boss_offer(db, values["price"], values["stock"])
+    if "daily_free" in changes:
+        set_daily_free(db, kind, changes["daily_free"])
+    db.execute(_STATEMENTS["update_gacha_config"], (
+        values["title"], values["description"], start, end, int(values["enabled"]), kind))
+    result = _gacha_config(db, kind, eligible)
+    result["closed"] = list(conflicts)
+    return result
+
+
+def _pool_form(db, kind, eligible):
+    config = _gacha_config(db, kind, eligible)
+    roster = pool_store.read_roster(db, kind)
+    sequence = db.execute("SELECT sequence_no FROM draw_pool_config WHERE kind=?", (kind,)).fetchone()[0]
+    token = revision((sequence, config["revision"], config["switch_token"], roster["revision"]))
+    return dict(config["values"], kind=kind, sequence_no=sequence, form_revision=token,
+                entries=roster["entries"], cost=config["cost"], empty=bool(config["empty"]),
+                conflicts=config["conflicts"])
+
+
+def pool_form(path, kind, eligible):
+    with database.core.connect(path) as db, db:
+        db.execute(_STATEMENTS["begin_read"])
+        return _pool_form(db, kind, eligible)
+
+
+def edit_pool(path, kind, expected, changes, eligible, *, delete=False):
+    """Lock and version the config and shared roster together before any writes."""
+    with database.core._write_transaction(path) as db:
+        current = _pool_form(db, kind, eligible)
+        if current["form_revision"] != expected:
+            raise ValueError("pool changed since it was loaded")
+        if delete:
+            return pool_store.delete_locked(db, kind)
+        if not isinstance(changes, dict) or not changes:
+            raise ValueError("卡池修改不能为空")
+        settings = dict(changes)
+        if "entries" in settings:
+            roster = pool_store.read_roster(db, kind)
+            pool_store.replace_roster(db, kind, settings.pop("entries"), roster["revision"], eligible)
+        if settings:
+            # An empty roster can close both rare tabs. Validate the new effective
+            # state inside the same transaction so filling and enabling is atomic.
+            config = _gacha_config(db, kind, eligible)
+            if "confirm_switch" in settings:
+                if settings.pop("confirm_switch") is not True or settings != {"enabled": True} or not config["switch_token"]:
+                    raise ValueError("请单独确认共用入口切换")
+                settings["switch_token"] = config["switch_token"]
+            elif "switch_token" in settings:
+                raise ValueError("请在表单中确认切换")
+            _update_config(db, settings, config["revision"], kind, eligible)
+        return _pool_form(db, kind, eligible)

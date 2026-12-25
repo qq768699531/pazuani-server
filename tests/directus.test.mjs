@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { registerHooks } from 'node:module';
 import extension, { allowed } from '../src/game/admin/directus/directus-extension-pazuani-endpoint/index.js';
-import register, { abilityCommand, characterCommand, storyCommand, checkedChanges } from '../src/game/admin/directus/directus-extension-pazuani-hook/index.js';
+import register, { abilityCommand, characterCommand, storyCommand, poolCommand, checkedChanges } from '../src/game/admin/directus/directus-extension-pazuani-hook/index.js';
 
 test('Studio snapshots follow save-and-stay, including item zero', async () => {
   // Exercise the real field component with the form events observed in Studio 12.8.
@@ -92,10 +92,24 @@ test('story revision zero survives the first edit and stale submissions require 
     {route:'stories',command:{part:101,expected:'0',changes:{payload:'title'}}});
 });
 
+test('pool commands require a loaded version and normalize only supported fields', () => {
+  const _original='a'.repeat(64);
+  assert.equal(poolCommand('rare',{enabled:1}),null);
+  for (const change of [{kind:'friend'},{enabled:2},{starts_at:'-1'},{switch_token:'x'}])
+    assert.throws(()=>poolCommand('rare',{_original,...change}));
+  assert.deepEqual(poolCommand('rare',{_original,starts_at:'',enabled:1,daily_free:'0'}),
+    {route:'gacha-pools',command:{kind:'rare',expected:_original,changes:{starts_at:null,enabled:true,daily_free:0}}});
+  for (const path of ['gacha-kinds','gacha-config','gacha-pools']) {
+    assert.equal(allowed('admin','POST',path),false);
+    assert.equal(allowed('editor','GET',path),false);
+  }
+  assert.equal(allowed('admin','GET','gacha-pools'),true);
+});
+
 test('default writes cannot bypass protected collection handlers', () => {
   const filters = {};
   register({init:()=>{},filter:(event,fn)=>{ filters[event]=fn; }},{});
-  for (const table of ['story_schedule','characters','item_master','skills','skill_type_labels','specials','skill_effects','special_effects'])
+  for (const table of ['draw_pool_config','story_schedule','characters','item_master','skills','skill_type_labels','specials','skill_effects','special_effects'])
     for (const action of ['create','update','delete'])
       assert.throws(()=>filters[table+'.items.'+action]({}, {}, {database:{}}), {status:403});
 });
@@ -106,7 +120,7 @@ test('game access is enforced server-side even without Studio', () => {
     assert.equal(allowed(role,'GET','characters'),false);
     assert.equal(allowed(role,'POST','characters'),false);
   }
-  for(const route of ['players','player','friends','gifts','gacha-config','chara-boost','player-state']) {
+  for(const route of ['players','player','friends','gifts','chara-boost','player-state']) {
     assert.equal(allowed('editor','GET',route),false);
     assert.equal(allowed('editor','POST',route),false);
     assert.equal(allowed('admin','GET',route),true);

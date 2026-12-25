@@ -3,12 +3,12 @@ import { join } from 'node:path';
 
 const definitions = /^(?:characters(?:\/[0-9]+(?:\/(?:avatar|portrait))?)?|studio-versions|character-versions|image-versions|attribute-icons\/[0-9]+|special-types\/[0-9]+\/icon|resources(?:\/model\/[0-9]+\/(?:avatar|portrait))?|stars(?:\/[0-9]+)?|atlas)$/;
 const management = new Set(('friends players player player-state player-instances player-formation player-tutorial player-withdraw-deletion ' +
-  'player-section player-instance mail-edit gacha-kinds gacha-config gacha-pools chara-boost gifts login-rewards').split(' '));
+  'player-section player-instance mail-edit chara-boost gifts login-rewards').split(' '));
 
 export function allowed(access, method, route) {
   if (!['admin', 'editor'].includes(access) || !['GET', 'POST'].includes(method)) return false;
   if (method === 'GET' && definitions.test(route)) return true;
-  return access === 'admin' && management.has(route);
+  return access === 'admin' && (management.has(route) || (method==='GET' && route==='gacha-pools'));
 }
 
 export default {

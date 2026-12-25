@@ -107,6 +107,12 @@ def _require_pool(path, kind):
         raise ValueError("未知卡池类型")
 
 
+def _pool_form(self, kind):
+    _require_pool(self.server.db, kind)
+    eligible = set(gacha.eligible_ids(self.server.character_catalog, kind))
+    return player_database.pool_form(self.server.db, kind, eligible)
+
+
 def _serve_gacha(self, parsed):
     query = parse_qs(parsed.query, keep_blank_values=True, strict_parsing=True)
     with self.server.admin_lock:
@@ -324,6 +330,12 @@ class AdminHandler:
                     result = character_boost.admin_data(self.server)
                 self.respond(200, result)
                 return
+            pool = re.fullmatch(r"/admin/api/pool-form/([a-z0-9_]{1,96})", parsed.path)
+            if pool and not parsed.query:
+                with self.server.admin_lock:
+                    result = _pool_form(self, pool[1])
+                self.respond(200, result)
+                return
             if parsed.path in ("/admin/api/gacha-pools", "/admin/api/gacha-config", "/admin/api/gacha-kinds"):
                 return _serve_gacha(self, parsed)
             if parsed.path in {"/admin/api/player-instances", "/admin/api/player-formation",
@@ -529,6 +541,16 @@ class AdminHandler:
                         result = database.gacha.create_pool(self.server.db, payload["title"], kind)
                     else:
                         raise ValueError("invalid request fields")
+            elif self.path == "/admin/api/gacha-pools" and set(payload) in (
+                    {"kind", "expected", "changes"}, {"kind", "expected", "delete"}):
+                kind = payload["kind"]
+                if "delete" in payload and payload["delete"] is not True:
+                    raise ValueError("无效的删除请求")
+                with self.server.admin_lock:
+                    _require_pool(self.server.db, kind)
+                    eligible = set(gacha.eligible_ids(self.server.character_catalog, kind))
+                    result = player_database.edit_pool(self.server.db, kind, payload["expected"],
+                                                       payload.get("changes"), eligible, delete="delete" in payload)
             elif self.path == "/admin/api/gacha-pools" and set(payload) == {"kind", "entries", "revision"}:
                 kind = payload["kind"]
                 with self.server.admin_lock:

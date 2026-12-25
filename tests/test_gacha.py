@@ -77,6 +77,49 @@ class GachaTests(unittest.TestCase):
         inventory.initialize_starter_inventory(self.db, "a", self.starter)
         inventory.grant(self.db, "b", self.starter)
 
+    def test_native_pool_version_and_shared_roster(self):
+        def read(kind):
+            return admin_player.pool_form(self.db, kind, {7})
+
+        def save(row, **changes):
+            return admin_player.edit_pool(self.db, row["kind"], row["form_revision"], changes, {7})
+
+        ten = read("rare_10")
+        entries = [dict(id=7, weight=9)]
+        single = save(read("rare"), entries=entries, enabled=True)
+        with self.assertRaisesRegex(ValueError, "changed"):
+            save(ten, enabled=True)
+        ten = save(read("rare_10"), enabled=True)
+        self.assertEqual(ten["entries"], entries)
+        with self.assertRaises(ValueError):
+            save(ten, entries=[], starts_at=3, ends_at=2)
+        self.assertEqual(read("rare_10"), ten)
+        self.assertEqual(read("rare"), single)
+        save(ten, entries=[])
+        self.assertFalse(read("rare")["enabled"])
+        self.assertFalse(read("rare_10")["enabled"])
+        self.assertFalse(read("rare")["entries"])
+
+    def test_native_pool_switch_requires_current_confirmation(self):
+        def read(kind):
+            return admin_player.pool_form(self.db, kind, {7})
+
+        def save(row, **changes):
+            return admin_player.edit_pool(self.db, row["kind"], row["form_revision"], changes, {7})
+
+        entries = [dict(id=7, weight=1)]
+        box = save(read("box"), entries=entries, enabled=True)
+        medal = save(read("medal"), entries=entries)
+        with self.assertRaises(ValueError):
+            save(medal, enabled=True)
+        new_box = save(box, title="New title")
+        with self.assertRaisesRegex(ValueError, "changed"):
+            save(medal, enabled=True, confirm_switch=True)
+        self.assertEqual(read("box"), new_box)
+        save(read("medal"), enabled=True, confirm_switch=True)
+        self.assertFalse(read("box")["enabled"])
+        self.assertTrue(read("medal")["enabled"])
+
     def _check_empty_pool(self, path, kind):
         self.assertEqual(database.gacha.pools_for(path, kind), dict(revision=0, entries=[]))
         config = admin_player.gacha_config(path, kind)

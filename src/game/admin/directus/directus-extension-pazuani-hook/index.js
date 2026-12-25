@@ -49,13 +49,15 @@ function gameRequest(env, req, {route, command}) {
       signal:AbortSignal.timeout(55000),
       headers:{ Host:origin.host, Origin:origin.origin, 'Content-Type':'application/json',
         'Content-Length':Buffer.byteLength(body || ''), 'X-Pazuani-Gateway':key,
-        'X-Forwarded-Proto':origin.protocol.slice(0,-1), 'X-Real-IP':req.get('X-Real-IP') || '127.0.0.1' }
+        'X-Forwarded-Proto':origin.protocol.slice(0,-1), 'X-Real-IP':req?.get('X-Real-IP') || '127.0.0.1' }
     }, response => {
       let raw = '';
       response.setEncoding('utf8');
       response.on('error',reject).on('data',chunk => { raw += chunk; }).on('end',() => {
         try {
           const result = JSON.parse(raw);
+          if (response.statusCode === 200 && ((route==='gacha-kinds' && (result.kind || result.kinds)) ||
+              (route==='gacha-pools' && result.deleted))) return resolve(result);
           if (response.statusCode === 200 && result.form_revision) return resolve(result);
           if (response.statusCode === 200 && result.character_versions) return resolve(null);
           if (response.statusCode === 400 && result.error) {
@@ -195,8 +197,104 @@ export function checkedChanges(body, current) {
   return changes;
 }
 
+const pools = 'draw_pool_config';
+const revision = value => typeof value === 'string' && /^[a-f0-9]{64}$/.test(value);
+
+export function poolCommand(kind, body) {
+  const {_original,...changes} = body;
+  if (!revision(_original)) return null;
+  if (!Object.keys(changes).length) throw Error('没有卡池修改');
+  for (const [key, value] of Object.entries(changes)) {
+    if (['title','description','entries'].includes(key)) continue;
+    if (['enabled','confirm_switch'].includes(key)) {
+      if (![true,false,0,1,'0','1'].includes(value)) throw Error('开关无效');
+      changes[key] = [true,1,'1'].includes(value);
+    } else if (['starts_at','ends_at'].includes(key) && (value === null || value === '')) {
+      changes[key] = null;
+    } else if (['starts_at','ends_at','daily_free','price','stock'].includes(key) && number(value)) {
+      changes[key] = Number(value);
+    } else throw Error('请检查卡池字段和整数范围');
+  }
+  return {route:'gacha-pools', command:{kind,expected:_original,changes}};
+}
+
+function registerPools({init,filter},{services,env,database}) {
+  // The stored switch alone cannot represent expired or unavailable pools.
+  filter(pools+'.items.read',async rows=>{
+    if (!rows.some(row=>Object.hasOwn(row,'enabled') && row.kind)) return rows;
+    const {kinds}=await gameRequest(env,null,{route:'gacha-kinds'});
+    const active=new Map(kinds.map(pool=>[pool.kind,Number(pool.enabled)]));
+    return rows.map(row=>Object.hasOwn(row,'enabled') && active.has(row.kind)
+      ? {...row,enabled:active.get(row.kind)} : row);
+  });
+  for (const action of ['create','update','delete'])
+    filter(pools+'.items.'+action, () => {
+      throw Object.assign(Error('卡池仅允许单条操作'),{name:'DirectusError',code:'FORBIDDEN',status:403});
+    });
+  init('routes.before',({app}) => {
+    const path = '/items/'+pools;
+    async function handle(req,res,next) {
+      const reject = (status,message) => res.status(status).json({errors:[{message}]});
+      const actor = req.accountability, kind = req.params.id;
+      const create = req.method === 'POST', remove = req.method === 'DELETE';
+      if (!actor?.user || !(actor.admin || (actor.role && actor.role === env.PAZUANI_MANAGER_ROLE)) ||
+          (req.method !== 'GET' && req.get('Origin') !== new URL(env.PUBLIC_URL).origin))
+        return reject(403,'需要游戏管理员权限');
+      if (!create && !/^[a-z0-9_]{1,96}$/.test(kind)) return reject(400,'卡池入口无效');
+      if ((create || req.method === 'PATCH') && (!req.is('application/json') || !req.body || Array.isArray(req.body)))
+        return reject(400,'仅支持单个卡池');
+      const options = {accountability:actor,schema:req.schema};
+      const items = new services.ItemsService(pools,options);
+      try {
+        let op;
+        if (create) {
+          // Only the dedicated manager policy grants unrestricted pool creation.
+          if (!actor.admin && !await database('directus_access as a')
+            .join('directus_permissions as p','p.policy','a.policy')
+            .where({'a.role':actor.role,'p.collection':pools,'p.action':'create','p.fields':'*'}).first())
+            return reject(403,'无新建权限');
+          const {kind,title,...rest}=req.body;
+          if (typeof kind !== 'string' || typeof title !== 'string' ||
+              Object.keys(rest).some(k=>k!=='enabled' || ![0,'0',false].includes(rest[k])))
+            return reject(400,'请仅填写入口与名称，新建后再配置名单');
+          op={route:'gacha-kinds',command:{kind,title}};
+        } else {
+          await items.readOne(kind,{fields:['kind']});
+          if (req.method==='GET') op={route:'pool-form/'+kind};
+          else {
+            const perm = await new services.PermissionsService(options).getItemPermissions(pools,kind);
+            if (!perm[remove?'delete':'update'].access) return reject(403,'无操作权限');
+            if (remove) {
+              const expected=req.get('X-Pazuani-Revision');
+              if (!revision(expected)) return reject(409,'请从最新卡池表单确认删除');
+              op={route:'gacha-pools',command:{kind,expected,delete:true}};
+            } else {
+              try { op=poolCommand(kind,req.body); }
+              catch(error){ return reject(400,error.message); }
+              if (!op) return reject(409,'请重新打开卡池');
+            }
+          }
+        }
+        let result;
+        try { result=await gameRequest(env,req,op); }
+        catch { return reject(502,'游戏服务未确认操作，请刷新核对'); }
+        if (Array.isArray(result)) return reject(...result);
+        if (remove) return res.status(204).end();
+        if (create) result=await items.readOne(result.kind);
+        else result.enabled=result.enabled?1:0;
+        res.set('Cache-Control','private, no-store').json({data:result});
+      } catch(error) { next(error); }
+    }
+    app.post(path,handle);
+    app.get(path+'/:id',handle);
+    app.patch(path+'/:id',handle);
+    app.delete(path+'/:id',handle);
+  });
+}
+
 export default function register(events, context) {
   registerAbilities(events, context);
+  registerPools(events, context);
   const { init, filter } = events;
   const { database, services } = context;
   const approved = new WeakSet();

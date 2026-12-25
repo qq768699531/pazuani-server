@@ -4,7 +4,7 @@ import { useApi } from '@directus/extensions-sdk';
 const library = {atlas:'模型资源', stars:'星级'};
 const native = {story_schedule:'剧情资料', characters:'武将资料', item_master:'道具', skill_type_labels:'技能类型', skills:'技能', skill_effects:'技能效果',
   specials:'必杀', special_effects:'必杀效果'};
-const operations = {pools:'卡池管理', boost:'武将加成', calendar:'登录奖励', gifts:'礼包管理'};
+const operations = {boost:'武将加成', calendar:'登录奖励', gifts:'礼包管理'};
 const people = {players:'玩家存档', friends:'好友关系'};
 const labels = {...library, ...operations, ...people};
 const tabs = {state:'资料与进度',wallet:'钱包和道具',instances:'武将库存',formation:'编队',tutorial:'教程',mail:'邮件',friends:'好友'};
@@ -62,10 +62,10 @@ const Studio = {
     const access = ref('guest'), area = ref('atlas'), query = ref(''), page = ref(1);
     const rows = ref([]), total = ref(0), selected = ref(null), blocks = ref([]), note = ref('');
     const tab = ref('state'), month = ref(new Date().toISOString().slice(0,7)), subpage = ref(1);
-    const busy = ref(false), error = ref(''), status = ref(''), poolName = ref(''), poolKind = ref('stepup');
+    const busy = ref(false), error = ref(''), status = ref('');
     const roster = ref([]), lookup = ref(''), versions = ref({}), images = ref({}), previews = ref([]);
     const size = 30;
-    let source = {}, timer;
+    let timer;
     const admin = computed(()=>access.value==='admin');
     const isPlayer = computed(()=>['players','friends'].includes(area.value));
     const single = computed(()=>['boost','calendar','gifts'].includes(area.value));
@@ -131,8 +131,8 @@ const Studio = {
         total.value=data.total;
         list=data.players||data.items;
       } else {
-        source=await get(key==='pools'?'gacha-kinds':key);
-        list=source[({pools:'kinds',stars:'stars'})[key]||'records'];
+        const source=await get(key);
+        list=source[({stars:'stars'})[key]||'records'];
         list=list.filter(r=>[r.id,r.name,r.description,r.item_id,r.values?.name,r.kind,r.title,r.group]
           .some(v=>v!=null && String(v).toLowerCase().includes(search.toLowerCase())));
         total.value=list.length;
@@ -157,7 +157,6 @@ const Studio = {
         note.value=[...r.characters,...r.links].map(c=>'#'+c.id+' '+c.name+' '+(c.usage||'')).join(' · ') || '未关联武将';
       }
       if(key==='stars') note.value=Object.entries(await get('stars/'+r.star_id)).map(([k,v])=>k+' · '+JSON.stringify(v)).join('  ');
-      if(key==='pools') await pool(r.kind);
       if(isPlayer.value) await player(r.user_id);
     }
     async function refresh() {
@@ -214,19 +213,6 @@ const Studio = {
       }
       if(!blocks.value.length) note.value='没有已初始化的记录';
     }
-    async function pool(kind) {
-      const [config,members]=await Promise.all([get('gacha-config',{kind}),get('gacha-pools',{kind})]);
-      roster.value=members.characters;
-      note.value=[config.cost,config.empty?'名单为空，保存名单后才可启用':'',kind==='rare_10'?'与普通单抽共用名单':''].filter(Boolean).join(' · ');
-      block('卡池设置',config.values,changes=>{
-        if(changes.enabled && config.switch_token) {
-          if(!confirm('启用将关闭 '+Object.values(config.conflicts).join('、')+'，确认切换？')) throw Error('已取消');
-          changes.switch_token=config.switch_token;
-        }
-        return send('gacha-config',{kind,changes,expected:config.revision});
-      });
-      block('名单与权重',{entries:members.entries},(_,v)=>send('gacha-pools',{kind,entries:v.entries,revision:members.revision}),'members');
-    }
     async function campaign(key) {
       const route=({boost:'chara-boost',calendar:'login-rewards',gifts:'gifts'})[key];
       const r=await get(route,key==='calendar'?{month:month.value}:undefined);
@@ -259,16 +245,6 @@ const Studio = {
       const options=roster.value.filter(r=>String(r.id).includes(q)||r.name?.toLowerCase().includes(q)).slice(0,12);
       return h('div',[input(lookup.value,v=>lookup.value=v,{placeholder:'搜索武将名称或 ID'}),
         line(...options.map(r=>button('+ '+r.name+' #'+r.id,()=>add(r))))]);
-    }
-    function members(v) {
-      const entries=v.entries, index=new Map(roster.value.map(r=>[r.id,r.name]));
-      const sum=entries.reduce((n,e)=>n+Number(e.weight),0);
-      return [rosterPicker(r=>{
-        if(entries.some(e=>e.id===r.id)){error.value='该武将已在名单中';return;}
-        entries.unshift({id:r.id,weight:1});
-      }),hint(entries.length+' 人 · 权重合计 '+sum),
-        ...entries.map((e,i)=>line(h('span',(index.get(e.id)||'未找到')+' #'+e.id),
-          field(e,'weight'),hint(sum?(100*e.weight/sum).toFixed(3)+'%':'—'),remove(entries,i)))];
     }
     function schedule(v) {
       const [year,m]=month.value.split('-').map(Number), count=new Date(Date.UTC(year,m,0)).getUTCDate();
@@ -310,7 +286,6 @@ const Studio = {
       const v=b.data;
       let content;
       switch(b.mode) {
-        case 'members': content=members(v);break;
         case 'calendar':content=schedule(v);break;
         case 'gifts':case 'boost':content=campaigns(v);break;
         case 'formation':content=formation(v,b.choices);break;
@@ -328,18 +303,6 @@ const Studio = {
     const pager=(n,count,go)=>count>1?line(button('上一页',()=>go(n-1),'',n<=1),hint(n+' / '+count),
       button('下一页',()=>go(n+1),'',n>=count)):null;
     const search=()=>navigate(()=>{page.value=1;return load();});
-    function newPool() {
-      const options={stepup:'独立特赏',gold:'金券',silver:'银券',black:'黑券',wonder:'神符',rare:'普通常驻单抽',
-        rare_10:'普通常驻十连',absolute:'必得',sengoku:'战国',sengoku10:'战国十连',limited_friend:'限定好友',
-        friend:'好友',box:'活动箱',boss:'指定首领',medal:'幻玉',tough_medal:'强敌幻玉',paid:'普通订单'};
-      for(const r of source.kinds||[]) if(r.kind!=='stepup') delete options[r.kind];
-      return line(select(options,poolKind.value,v=>poolKind.value=v),
-        input(poolName.value,v=>poolName.value=v,{placeholder:'新卡池名称'}),
-        button('新建卡池',()=>navigate(async()=>{
-          await send('gacha-kinds',{kind:poolKind.value,title:poolName.value.trim()});
-          poolName.value='';poolKind.value='stepup';query.value='';page.value=1;await load();
-        }),'',!poolName.value.trim()));
-    }
     const Photo={
       props:['model','part','tag'],
       setup(p){
@@ -376,10 +339,7 @@ const Studio = {
       const r=selected.value;
       if(!r&&!single.value) return hint(rows.value.length?'选择左侧记录查看详情。':'没有匹配的记录');
       return h('div',{class:'pz-main',key:area.value+id(r||{})+tab.value},[
-        r&&line(h('h2',title(r)+' · '+id(r)),area.value==='pools'&&button('删除卡池',()=>navigate(async()=>{
-          if(!confirm('永久删除卡池 '+r.title+' ('+r.kind+')？'))return;
-          await send('gacha-kinds',{delete:r.kind});await load();
-        }),'danger')),
+        r&&line(h('h2',title(r)+' · '+id(r))),
         area.value==='players'&&line(...Object.entries(tabs).map(([k,label])=>button(label,
           ()=>navigate(()=>{tab.value=k;subpage.value=1;return detail(r);}),tab.value===k?'active':''))),
         note.value&&hint(note.value),
@@ -410,7 +370,7 @@ const Studio = {
       default:()=>h('div',{class:'pz'},[
         h('style',css),
         h('fieldset',{disabled:busy.value},[
-          h('div',{class:'pz-nav'},[nav('内容',library),...Object.entries(native).map(([collection,label])=>h(resolveComponent('router-link'),{to:'/content/'+collection},()=>label)),admin.value&&nav('运营',operations),admin.value&&nav('玩家',people)]),
+          h('div',{class:'pz-nav'},[nav('内容',library),...Object.entries(native).map(([collection,label])=>h(resolveComponent('router-link'),{to:'/content/'+collection},()=>label)),admin.value&&nav('运营',operations),admin.value&&h(resolveComponent('router-link'),{to:'/content/draw_pool_config'},()=>'卡池管理'),admin.value&&nav('玩家',people)]),
           line(h('h2',labels[area.value]),
             area.value==='calendar'&&input(month.value,v=>{if(v)navigate(()=>{month.value=v;return load();});},{type:'month'}),
             h('a',{href:'/pazuani/catalog',target:'_blank',rel:'noopener'},'公开图鉴 ↗'),
@@ -418,7 +378,6 @@ const Studio = {
             button('保存修改',saveAll,'primary',!pending())),
           h('div',{class:'pz-state '+(error.value?'error':''),role:'status'},
             busy.value?'处理中…':error.value||(pending()?(area.value==='players'?'待保存 · 切换前自动提交':'待保存'):status.value)),
-          area.value==='pools'&&newPool(),
           single.value?main():h('div',{class:'pz-grid'},[list(),main()])
         ])
       ])

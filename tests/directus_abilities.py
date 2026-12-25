@@ -18,7 +18,8 @@ from urllib.request import Request, urlopen
 import uuid
 
 from database import player
-from game import character_definitions
+from game import character_definitions, gacha
+from tools.directus_pools import configure as configure_pools
 from game.admin import atlas, preview, stories
 from game.resource_catalog import load_runtime_catalog
 from tools.directus_stories import configure as configure_stories
@@ -38,6 +39,7 @@ def studio():
     mysql = instance()
     db = seed_db()
     player.initialize_saves(db)
+    gacha.initialize(db)
     lab = ROOT / "artifacts/directus-lab"
     temp = Path(mysql.temp.name)
     with tempfile.TemporaryDirectory(dir=lab) as directory:
@@ -71,7 +73,7 @@ def run_studio(mysql, db, temp, lab, extensions):
         env = dict(os.environ, SECRET=secrets.token_hex(36), HOST="127.0.0.1", PORT=str(port),
                    PUBLIC_URL=url, DB_CLIENT="mysql", DB_HOST="127.0.0.1", DB_PORT=str(mysql.options["port"]),
                    DB_USER="root", DB_PASSWORD=mysql.options["password"], DB_DATABASE="pazuani_test",
-                   DB_EXCLUDE_TABLES=",".join(k for k in EXCLUDED if k not in ("characters", "story_schedule")), TELEMETRY="false", CACHE_ENABLED="false",
+                   DB_EXCLUDE_TABLES=",".join(k for k in EXCLUDED if k not in ("characters", "story_schedule", "draw_pool_config")), TELEMETRY="false", CACHE_ENABLED="false",
                    ADMIN_EMAIL="admin@example.org", ADMIN_PASSWORD=pwd, PAZUANI_PRIVATE=str(temp),
                    EXTENSIONS_PATH="./" + extensions.name, EXTENSIONS_MUST_LOAD="true", PM2_HOME=str(temp / "pm2"))
         with mysql.admin.cursor() as cur:
@@ -92,6 +94,7 @@ def run_studio(mysql, db, temp, lab, extensions):
         configure(mysql.template, apply=True)
         configure_characters(mysql.template, apply=True)
         configure_stories(mysql.template, apply=True)
+        configure_pools(mysql.template, apply=True)
         mysql.template.verify()
         threading.Thread(target=game.serve_forever, daemon=True).start()
         process = subprocess.Popen(cli + ["start"], env=env, cwd=lab)
@@ -115,8 +118,10 @@ def run_studio(mysql, db, temp, lab, extensions):
 
 
 def verify(url, env, game):
-    def api(path, token=None, method="GET", data=None, expected=200):
+    def api(path, token=None, method="GET", data=None, expected=200, version=None):
         headers = {"Content-Type": "application/json", "Origin": url}
+        if version:
+            headers["X-Pazuani-Revision"] = version
         if token:
             headers["Authorization"] = "Bearer " + token
         request = Request(url + path, method=method, headers=headers,
@@ -124,7 +129,7 @@ def verify(url, env, game):
         try:
             with urlopen(request, timeout=30) as response:
                 assert response.status == expected
-                return json.load(response)["data"]
+                return json.load(response)["data"] if expected != 204 else None
         except HTTPError as error:
             if error.code != expected:
                 raise AssertionError((path, error.code, error.read()[:300])) from error
@@ -138,6 +143,36 @@ def verify(url, env, game):
         api("/users", admin, "POST", dict(email=email, password=env["ADMIN_PASSWORD"], role=env[key]))
         user = login(email)
         api("/items/player_wallets", user, expected=403)
+        pools = "/items/draw_pool_config"
+        create = {"kind": "stepup", "title": "Test festival"}
+        api(pools, expected=403)
+        if index == 0:
+            api(pools, user, expected=403)
+            api(pools + "/friend", user, expected=403)
+            api(pools, user, "POST", create, 403)
+            api(pools + "/friend", user, "PATCH", {}, 403)
+            api(pools + "/friend", user, "DELETE", expected=403)
+        else:
+            created = api(pools, user, "POST", create)
+            assert created["kind"] == "stepup4"
+            url4 = pools + "/stepup4"
+            new = api(url4, user)
+            assert not new["enabled"] and new["entries"] == []
+            key4 = gacha.eligible_ids(game.character_catalog, "stepup")[0]
+            entries = [{"id": key4, "weight": 7}]
+            edit = dict(_original=new["form_revision"], enabled=1, entries=entries, daily_free="2")
+            for invalid in (dict(starts_at="20", ends_at="10"), dict(entries=[]), dict(entries=entries*2),
+                            dict(entries=[dict(id=key4, weight=0)]), dict(sequence_no=123)):
+                api(url4, user, "PATCH", edit | invalid, 400)
+            assert api(url4, user) == new
+            saved = api(url4, user, "PATCH", edit)
+            assert saved["enabled"] and saved["entries"] == entries and saved["daily_free"] == 2
+            api(url4, user, "PATCH", edit, 409)
+            api(url4, user, "DELETE", expected=409, version=new["form_revision"])
+            api(pools, user, "PATCH", dict(keys=["stepup4"], data={"title":"bulk"}), 403)
+            api(url4, user, "DELETE", expected=204, version=saved["form_revision"])
+            assert api(pools, user, "POST", create)["kind"] == "stepup5"
+            print("Pool API OK")
         path = "/items/characters/1"
         api(path, expected=403)
         listing = api("/items/characters?limit=1", user)
@@ -329,7 +364,58 @@ def verify_forms(url, env, game):
                 if path == "characters/1":
                     assert hp.input_value() == "9007199254740995"
                 print("Form OK", path)
+        verify_pool_form(browser, url, env)
         browser.close()
+
+
+def verify_pool_form(browser, url, env):
+    from playwright.sync_api import expect
+    page = browser.new_page()
+    page.set_default_timeout(10000)
+    page.on("pageerror", lambda error: print("Pool browser error", error.stack[:500]))
+    page.goto(url + "/admin/login")
+    page.locator("input[type=email]").fill("staff1@example.org")
+    page.locator("input[type=password]").fill(env["ADMIN_PASSWORD"])
+    page.locator("input[type=password]").press("Enter")
+    page.wait_for_url("**/content**")
+    page.goto(url + "/admin/content/draw_pool_config/stepup5")
+    page.wait_for_load_state("networkidle")
+    page.locator('[data-field="enabled"] .v-select').first.click()
+    page.get_by_text("启用", exact=True).last.click()
+    page.locator(".pz-roster button").first.click()
+    weight = page.locator(".pz-roster input[type=number]").first
+    weight.fill("9")
+    title = page.locator('[data-field="title"] input').first
+    title.fill("Spring")
+    with page.expect_response(lambda r:r.request.method=="PATCH" and "/items/draw_pool_config/" in r.url) as saved:
+        page.keyboard.press("Control+s")
+    assert saved.value.json()["data"]["enabled"] == 1, saved.value.text()[:300]
+    assert saved.value.status == 200 and saved.value.json()["data"]["entries"][0]["weight"] == 9
+    page.reload()
+    expect(title).to_have_value("Spring")
+    expect(weight).to_have_value("9")
+    print("Pool form OK")
+    page.goto(url + "/admin/content/draw_pool_config/+")
+    page.wait_for_load_state("networkidle")
+    assert not page.locator(".pz-roster").count()
+    page.locator('[data-field="kind"] .v-select').first.click()
+    page.get_by_text("独立特赏",exact=False).last.click()
+    title.fill("New step")
+    title.blur()
+    expect(page.locator('[data-field="kind"] input').first).to_have_value("独立特赏（自动分配编号）")
+    expect(title).to_have_value("New step")
+    with page.expect_response(lambda r:r.request.method=="POST" and "/items/draw_pool_config" in r.url) as created:
+        page.get_by_role("button", name="Save", exact=True).first.click()
+    print("Pool create",created.value.status,created.value.text()[:250])
+    assert created.value.status == 200 and created.value.json()["data"]["kind"] == "stepup6"
+    page.goto(url + "/admin/content/draw_pool_config/stepup6")
+    page.locator(".pz-roster").wait_for()
+    page.wait_for_load_state("networkidle")
+    page.locator('button:has([data-icon="delete"])').first.click()
+    with page.expect_response(lambda r: r.request.method == "DELETE" and "/items/draw_pool_config/stepup6" in r.url) as deleted:
+        page.get_by_role("button",name="Delete",exact=True).last.click()
+    assert deleted.value.status == 204, deleted.value.text()[:200]
+    print("Pool deletion OK")
 
 
 if __name__ == "__main__":
