@@ -146,7 +146,7 @@
 |88|[tutorial_selections](../src/database/mysql_definitions.sql#L192)|`selection`|只读|启|初选映射须指向有效武将，与教程剧情及发放一致|
 |89|[tutorial_stories](../src/database/mysql_definitions.sql#L195)|`selection,adv_part_id,area_id`|只读|启|按选项、篇章和区域核各事件引用，不能独立调整入口|
 |90|[skill_type_labels](../src/database/mysql_definitions.sql#L203)|`type_index`|表单|标|限已有类型索引，核名称、描述和旧版本，仅经类型文案入口保存|
-|91|[story_schedule](../src/database/mysql_definitions.sql#L205)|`part_id`|只读|剧|按 position 读取基础篇章，禁止直接修改前置关系和 JSON|
+|91|[story_schedule](../src/database/mysql_definitions.sql#L205)|`part_id`|只读|剧|作为原生剧情列表和表单入口，按 position 读取基础篇章，编辑只写 story_edits，禁止直接修改前置关系和 JSON|
 |92|[story_actors](../src/database/mysql_definitions.sql#L207)|`id`|只读|剧|基础角色按 ID 解析，仅在编辑层覆盖出场模型和星级|
 |93|[story_edits](../src/database/mysql_definitions.sql#L209)|`id`|业务操作|剧|单例 ID 1，版本条件更新，核剧情图、前置不变、出场资源、星级、说话人及对白编译|
 

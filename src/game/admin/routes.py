@@ -232,6 +232,12 @@ class AdminHandler:
             if parsed.path == "/admin/":
                 self._admin_send(public.catalog(self.server, parsed.query), "text/html; charset=utf-8")
                 return
+            story = re.fullmatch(r"/admin/api/story-form/([0-9]{1,10})", parsed.path)
+            if story and not parsed.query:
+                with self.server.admin_lock:
+                    result = stories.form(self.server, int(story[1]))
+                self.respond(200, result)
+                return
             if parsed.path == "/admin/api/stories":
                 if parsed.query:
                     raise ValueError("invalid query")
@@ -442,7 +448,10 @@ class AdminHandler:
             kind, action = _ABILITY_ROUTES.get(self.path, (None, None))
             if kind and payload.get("kind") != kind:
                 raise ValueError("record type does not match route")
-            if self.path == "/admin/api/stories" and set(payload) == {"event", "expected", "stages", "actors", "dialogue"}:
+            if self.path == "/admin/api/stories" and set(payload) == {"part", "expected", "changes"}:
+                with self.server.admin_lock:
+                    result = stories.save_form(self.server, **payload)
+            elif self.path == "/admin/api/stories" and set(payload) == {"event", "expected", "stages", "actors", "dialogue"}:
                 with self.server.admin_lock:
                     result = stories.save(self.server, **payload)
             elif self.path == "/admin/api/items" and set(payload) == {"item_id", "values", "expected"}:

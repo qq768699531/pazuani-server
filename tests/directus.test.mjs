@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { registerHooks } from 'node:module';
 import extension, { allowed } from '../src/game/admin/directus/directus-extension-pazuani-endpoint/index.js';
-import register, { abilityCommand, characterCommand, checkedChanges } from '../src/game/admin/directus/directus-extension-pazuani-hook/index.js';
+import register, { abilityCommand, characterCommand, storyCommand, checkedChanges } from '../src/game/admin/directus/directus-extension-pazuani-hook/index.js';
 
 test('Studio snapshots follow save-and-stay, including item zero', async () => {
   // Exercise the real field component with the form events observed in Studio 12.8.
@@ -86,10 +86,16 @@ test('character form preserves bigint text and requires a version', () => {
       changes:{em_hpmax:'9007199254740993',grace_max:null,star_id:'1'}}});
 });
 
+test('story revision zero survives the first edit and stale submissions require reload', () => {
+  assert.equal(storyCommand('101',{payload:'no version'}),null);
+  assert.deepEqual(storyCommand('101',{_original:'0',payload:'title'}),
+    {route:'stories',command:{part:101,expected:'0',changes:{payload:'title'}}});
+});
+
 test('default writes cannot bypass protected collection handlers', () => {
   const filters = {};
   register({init:()=>{},filter:(event,fn)=>{ filters[event]=fn; }},{});
-  for (const table of ['characters','item_master','skills','skill_type_labels','specials','skill_effects','special_effects'])
+  for (const table of ['story_schedule','characters','item_master','skills','skill_type_labels','specials','skill_effects','special_effects'])
     for (const action of ['create','update','delete'])
       assert.throws(()=>filters[table+'.items.'+action]({}, {}, {database:{}}), {status:403});
 });
@@ -108,8 +114,8 @@ test('game access is enforced server-side even without Studio', () => {
   for(const route of ['characters','character-statistics','character-initial-values'])
     assert.equal(allowed('admin','POST',route),false);
   for(const route of ['stories']) {
-    assert.equal(allowed('editor','GET',route),true);
-    assert.equal(allowed('editor','POST',route),true);
+    assert.equal(allowed('editor','GET',route),false);
+    assert.equal(allowed('editor','POST',route),false);
   }
   for(const route of ['items','../players','characters/../player','%2Fplayer','private','users','/items']) {
     assert.equal(allowed('admin','GET',route),false);

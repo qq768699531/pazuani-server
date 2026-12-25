@@ -19,7 +19,9 @@ import uuid
 
 from database import player
 from game import character_definitions
-from game.admin import atlas
+from game.admin import atlas, preview, stories
+from game.resource_catalog import load_runtime_catalog
+from tools.directus_stories import configure as configure_stories
 from game.launcher import ServerHandler
 from tests.isolated_server import endpoint
 from tests.mysql_instance import instance, seed_db
@@ -45,7 +47,7 @@ def studio():
 
 @contextmanager
 def run_studio(mysql, db, temp, lab, extensions):
-    for kind in ("interface", "hook", "module", "endpoint"):
+    for kind in ("interface", "hook", "module", "endpoint", "layout"):
         name = "directus-extension-pazuani-" + kind
         shutil.copytree(ROOT / "src/game/admin/directus" / name, extensions / name)
     with socket.socket() as sock:
@@ -69,7 +71,7 @@ def run_studio(mysql, db, temp, lab, extensions):
         env = dict(os.environ, SECRET=secrets.token_hex(36), HOST="127.0.0.1", PORT=str(port),
                    PUBLIC_URL=url, DB_CLIENT="mysql", DB_HOST="127.0.0.1", DB_PORT=str(mysql.options["port"]),
                    DB_USER="root", DB_PASSWORD=mysql.options["password"], DB_DATABASE="pazuani_test",
-                   DB_EXCLUDE_TABLES=",".join(k for k in EXCLUDED if k != "characters"), TELEMETRY="false", CACHE_ENABLED="false",
+                   DB_EXCLUDE_TABLES=",".join(k for k in EXCLUDED if k not in ("characters", "story_schedule")), TELEMETRY="false", CACHE_ENABLED="false",
                    ADMIN_EMAIL="admin@example.org", ADMIN_PASSWORD=pwd, PAZUANI_PRIVATE=str(temp),
                    EXTENSIONS_PATH="./" + extensions.name, EXTENSIONS_MUST_LOAD="true", PM2_HOME=str(temp / "pm2"))
         with mysql.admin.cursor() as cur:
@@ -89,6 +91,7 @@ def run_studio(mysql, db, temp, lab, extensions):
             copy_studio(conn, apply=True)
         configure(mysql.template, apply=True)
         configure_characters(mysql.template, apply=True)
+        configure_stories(mysql.template, apply=True)
         mysql.template.verify()
         threading.Thread(target=game.serve_forever, daemon=True).start()
         process = subprocess.Popen(cli + ["start"], env=env, cwd=lab)
@@ -222,14 +225,42 @@ def verify(url, env, game):
     finally:
         game.admin_gateway = gateway
     print("Native permissions, gameplay and snapshots OK", flush=True)
+    root, catalog = load_runtime_catalog(Path(instance().temp.name), assets=ROOT / "runtime")
+    game.resource_catalog = game.preview_catalog = catalog
+    game.preview_lock = threading.Lock()
+    game.preview_metadata = preview.metadata_path(root.parent, root)
+    path = "/items/story_schedule/101"
+    api(path, expected=403)
+    api("/items/story_edits/1", user, expected=403)
+    row = api(path, user)
+    assert row["form_revision"] == "0" and row["lines"] and row["actors"]
+    old = dict(_original=row["form_revision"], payload="edited story")
+    for bad in (dict(requires="[]"), dict(event=102), dict(frames="0"), dict(layers="not json"),
+                dict(lines=[row["lines"][0]] * 2), dict(actors=[]),
+                dict(actors=[dict(row["actors"][0], name="bad")])):
+        api(path, user, "PATCH", {**old, **bad}, 400)
+    assert api(path, user) == row
+    lines = [dict(line, text="edited line") for line in row["lines"]]
+    actors = [dict(row["actors"][0], star_id=4)]
+    updated = api(path, user, "PATCH", dict(old, lines=lines, actors=actors))
+    assert updated["form_revision"] == "1" and updated["actors"] == actors and updated["lines"] == lines
+    assert api(path, user) == updated
+    assert api("/items/story_schedule?search=edited", user)[0]["payload"] == "edited story"
+    assert stories.event_bundle(game, 101, "txt")
+    api(path, user, "PATCH", old, 409)
+    api(path, user, "DELETE", expected=403)
+    api("/items/story_schedule", user, "PATCH", dict(keys=[101], data={"payload":"bulk"}), 403)
+    print("Story API OK")
     return admin
 
 
 def verify_forms(url, env, game):
-    from playwright.sync_api import sync_playwright
+    from playwright.sync_api import expect, sync_playwright
     with sync_playwright() as playwright:
         browser = playwright.chromium.launch(executable_path=os.environ.get("PAZUANI_TEST_BROWSER"))
         page = browser.new_page()
+        page.on("pageerror", lambda error: print("Studio error", error.stack[:600]))
+        page.set_default_timeout(12000)
         page.goto(url + "/admin/login")
         page.locator("input[type=email]").fill("staff0@example.org")
         page.locator("input[type=password]").fill(env["ADMIN_PASSWORD"])
@@ -239,6 +270,35 @@ def verify_forms(url, env, game):
             page.goto(url + "/admin/content/characters")
         assert listing.value.status == 200 and listing.value.json()["data"]
         page.wait_for_load_state("networkidle")
+        page.locator(".pz-grid img").first.wait_for()
+        print("Gallery OK", page.locator(".pz-grid img").count())
+        page.goto(url + "/admin/content/story_schedule/101")
+        title = page.locator('[data-field="payload"] input').first
+        title.wait_for()
+        page.wait_for_load_state("networkidle")
+        assert page.get_by_text("edited line", exact=False).count() >= 1
+        page.get_by_text("edited line", exact=False).first.click()
+        line = page.locator(".v-drawer textarea").filter(visible=True).first
+        line.fill("browser edited")
+        page.locator(".v-drawer").get_by_role("button", name="Save", exact=True).last.click()
+        page.get_by_text("browser edited", exact=False).first.wait_for()
+        line.wait_for(state="hidden")
+        print("Title before",title.input_value())
+        assert title.input_value() == "edited story"
+        for name in ("new story", "renamed"):
+            title.fill(name)
+            with page.expect_response(lambda r: r.request.method == "PATCH" and "/items/story_schedule/101" in r.url) as saved:
+                page.keyboard.press("Control+s")
+            assert saved.value.status == 200, saved.value.text()[:200]
+            print("Saved keys", list(saved.value.request.post_data_json), saved.value.json()["data"]["payload"])
+            assert saved.value.json()["data"]["payload"] == name
+            assert saved.value.json()["data"]["lines"][0]["text"] == "browser edited"
+            page.wait_for_load_state("networkidle")
+            expect(title).to_have_value(name)
+        page.reload()
+        expect(title).to_have_value("renamed")
+        page.get_by_text("browser edited", exact=False).first.wait_for()
+        print("Form OK story_schedule")
         for path, values in (("characters/1", ["hero first", "hero second"]), ("skill_type_labels/0", ["first label", "second label"]),
                              ("skills/2000", ["skill edit"]), ("specials/2002", ["special edit"]),
                              ("skill_effects/2000", ["56"]), ("special_effects/2002", ["3"])):
@@ -254,7 +314,7 @@ def verify_forms(url, env, game):
                     inputs = page.locator("input:not([disabled]):not([readonly])").filter(visible=True)
                     assert inputs.count() >= 30, inputs.count()
                     hp = inputs.nth(17)
-                    assert page.get_by_role("button", name="查看立绘 #1", exact=True).count() == 1
+                    page.locator('img[alt="模型 1"]').first.wait_for()
                     assert hp.input_value() in ("9007199254740994", "9007199254740995")
                     hp.fill("9007199254740995")
                 field.fill(value)
@@ -265,7 +325,7 @@ def verify_forms(url, env, game):
                 page.wait_for_load_state("networkidle")
                 version = "list" if path == "characters/1" else "detail"
                 assert before[version] != atlas.versions(game)[version]
-                assert field.input_value() == value
+                expect(field).to_have_value(value)
                 if path == "characters/1":
                     assert hp.input_value() == "9007199254740995"
                 print("Form OK", path)

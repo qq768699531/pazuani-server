@@ -1,8 +1,8 @@
 import { h, ref, computed, onMounted, onBeforeUnmount, resolveComponent } from 'vue';
 import { useApi } from '@directus/extensions-sdk';
 
-const library = {atlas:'模型资源', stories:'剧情', stars:'星级'};
-const native = {characters:'武将资料', item_master:'道具', skill_type_labels:'技能类型', skills:'技能', skill_effects:'技能效果',
+const library = {atlas:'模型资源', stars:'星级'};
+const native = {story_schedule:'剧情资料', characters:'武将资料', item_master:'道具', skill_type_labels:'技能类型', skills:'技能', skill_effects:'技能效果',
   specials:'必杀', special_effects:'必杀效果'};
 const operations = {pools:'卡池管理', boost:'武将加成', calendar:'登录奖励', gifts:'礼包管理'};
 const people = {players:'玩家存档', friends:'好友关系'};
@@ -132,8 +132,8 @@ const Studio = {
         list=data.players||data.items;
       } else {
         source=await get(key==='pools'?'gacha-kinds':key);
-        list=source[({pools:'kinds',stars:'stars',stories:'items'})[key]||'records'];
-        list=list.filter(r=>[r.id,r.name,r.description,r.item_id,r.values?.name,r.kind,r.title,r.group,r.stages?.[0]?.stage]
+        list=source[({pools:'kinds',stars:'stars'})[key]||'records'];
+        list=list.filter(r=>[r.id,r.name,r.description,r.item_id,r.values?.name,r.kind,r.title,r.group]
           .some(v=>v!=null && String(v).toLowerCase().includes(search.toLowerCase())));
         total.value=list.length;
         list=list.slice((page.value-1)*size,page.value*size);
@@ -141,7 +141,7 @@ const Studio = {
       rows.value=list;
     }
     const id = r=>r.user_id??r.item_id??r.id??r.star_id??r.kind;
-    const title = r=>r.name||r.title||r.values?.name||r.user_id||r.stages?.[0]?.stage||
+    const title = r=>r.name||r.title||r.values?.name||r.user_id||
       (area.value==='atlas'?'模型 '+r.id:labels[area.value]+' '+id(r));
     async function reloadDetail() {
       const k=selected.value && id(selected.value);
@@ -156,7 +156,6 @@ const Studio = {
         previews.value=[r.id];
         note.value=[...r.characters,...r.links].map(c=>'#'+c.id+' '+c.name+' '+(c.usage||'')).join(' · ') || '未关联武将';
       }
-      if(key==='stories') story(r);
       if(key==='stars') note.value=Object.entries(await get('stars/'+r.star_id)).map(([k,v])=>k+' · '+JSON.stringify(v)).join('  ');
       if(key==='pools') await pool(r.kind);
       if(isPlayer.value) await player(r.user_id);
@@ -166,16 +165,6 @@ const Studio = {
       const digest=versions.value.images;
       if(digest && images.value.version!==digest)
         images.value={...await get('image-versions',{v:digest}),version:digest};
-    }
-    function story(r) {
-      if(r.error) {note.value=r.error;return;}
-      const stages=[...new Map(r.stages.map(s=>[s.part,{part:s.part,name:s.stage,requires:s.requires}])).values()];
-      const actors=Object.fromEntries(r.actors.map(k=>[k,pick(source.actors[k],['model_id','star_id'])]));
-      const dialogue={frames:r.frames,layers:r.layers||[],lines:r.dialogue.map(({frame,speaker,text,label=null,style=null})=>
-        ({frame,speaker,text,label,style}))};
-      block('剧情事件 '+r.id,{stages,actors,dialogue},(changes,v)=>send('stories',{
-        event:r.id,expected:source.revision,stages:v.stages,actors:diff(actors,v.actors),dialogue:changes.dialogue||{}
-      }),'story');
     }
     async function player(user_id) {
       const t=area.value==='friends'?'friends':tab.value;
@@ -332,18 +321,6 @@ const Studio = {
           }
         }))];break;
         case 'pager':return pager(subpage.value,b.pages,n=>navigate(()=>{subpage.value=n;return detail(selected.value);}));
-        case 'story':content=[
-          ...v.stages.map(s=>line(h('span','关卡 '+s.part),field(s,'name'),hint('前置 '+s.requires.join('、')))),
-          ...Object.entries(v.actors).map(([k,a])=>line(h('b',source.actors[k].name+' #'+k),fields(a))),
-          field(v.dialogue,'frames'),
-          ...v.dialogue.lines.map((r,i)=>h('div',{class:'pz-row'},[line(field(r,'frame'),field(r,'speaker'),field(r,'label'),
-            remove(v.dialogue.lines,i)),field(r,'text')])),
-          button('+ 对白',()=>v.dialogue.lines.push({frame:null,speaker:-1,text:'',label:null,style:null})),
-          h('details',[h('summary','时间轴与图层'),h('textarea',{style:'width:100%;min-height:240px',
-            value:JSON.stringify(v.dialogue.layers,null,2),onChange:e=>{
-              try{const layers=JSON.parse(e.target.value);if(!Array.isArray(layers)) throw Error();v.dialogue.layers=layers;error.value='';}
-              catch{error.value='图层格式有误，未应用';}
-            }})])];break;
         default:content=[fields(v)];
       }
       return h('section',[line(h('h3',b.title),dirty(b)&&hint('待保存')),...content]);

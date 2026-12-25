@@ -2,6 +2,7 @@
 from functools import lru_cache
 from pathlib import Path
 from database import story_store
+import json
 import logging
 import xml.etree.ElementTree as ET
 
@@ -152,7 +153,76 @@ def event_bundle(server, event, kind, changes=None):
         return _rewrite(_source(server.resource_catalog, event, kind), server.preview_metadata, script[kind])
 
 
-def save(server, event, expected, stages, actors, dialogue):
+def _event(row):
+    events = [row[field] for field in story_progress.EVENTS if row[field]]
+    if len(events) != 1 or events[0] not in story_progress.STORY_IDS:
+        raise ValueError("篇章未对应单个普通剧情事件")
+    return events[0]
+
+
+def form(server, part, snapshot=None):
+    snapshot = snapshot or story_progress.catalog(server.db)
+    if type(part) is not int or part not in snapshot.parts:
+        raise ValueError("剧情篇章不存在")
+    row = snapshot.parts[part]
+    event = _event(row)
+    saved = snapshot.edits.get("scripts", {}).get(str(event))
+    catalog = server.resource_catalog
+    script = (_read_script(event, **saved) if saved else
+              _script(event, _source(catalog, event, "xml"), _source(catalog, event, "txt"), server.preview_metadata))
+    actors = []
+    for key in script["actors"]:
+        role = snapshot.actors.get(key)
+        if not role:
+            raise ValueError("出场角色不存在")
+        actors.append(dict(role_id=key, name=role["name"], model_id=role["model_id"], star_id=role["star_id"]))
+    return dict(form_revision=str(snapshot.edits["revision"]), payload=row["stage_info"]["stage_name"],
+                event=str(event), requires=json.dumps(row["requires"]), actors=actors, frames=str(script["frames"]),
+                layers=json.dumps(script["layers"], ensure_ascii=False, indent=2),
+                lines=[{k: line[k] for k in ("frame", "speaker", "label", "style", "text")}
+                       for line in script["dialogue"]])
+
+
+def save_form(server, part, expected, changes):
+    if (not isinstance(changes, dict) or not changes
+            or not set(changes) <= {"payload", "actors", "frames", "layers", "lines"}):
+        raise ValueError("只能修改篇章名称、角色模型与星级、帧数、对白和时间轴")
+    snapshot = story_progress.catalog(server.db)
+    original = form(server, part, snapshot)
+    if expected != original["form_revision"]:
+        raise ValueError("剧情已被其他操作更新，请重新打开页面后编辑")
+    stages, actors, dialogue = [], {}, {}
+    if "payload" in changes:
+        stages.append(dict(part=part, name=changes["payload"], requires=snapshot.parts[part]["requires"]))
+    if "actors" in changes:
+        rows = changes["actors"]
+        if not isinstance(rows, list) or len(rows) != len(original["actors"]):
+            raise ValueError("不能增删出场角色")
+        for old, new in zip(original["actors"], rows):
+            if (not isinstance(new, dict) or set(new) != set(old) or new["name"] != old["name"]
+                    or new["role_id"] != old["role_id"] or any(type(new[k]) is not int
+                    for k in ("role_id", "model_id", "star_id"))):
+                raise ValueError("剧情角色仅可修改模型和星级")
+            if new != old:
+                actors[str(old["role_id"])] = dict(model_id=new["model_id"], star_id=new["star_id"])
+    if changes.keys() & {"frames", "layers", "lines"}:
+        data = original | changes
+        frames, layers, lines = data["frames"], data["layers"], data["lines"]
+        if (not isinstance(frames, str) or not frames.isascii() or not frames.isdecimal()
+                or not isinstance(layers, str) or not isinstance(lines, list)):
+            raise ValueError("剧情帧数、时间轴或对白格式无效")
+        try:
+            layers = json.loads(layers)
+        except (ValueError, RecursionError):
+            raise ValueError("时间轴必须为有效 JSON") from None
+        if any(not isinstance(line, dict) for line in lines):
+            raise ValueError("对白格式无效")
+        dialogue = dict(frames=int(frames), layers=layers,
+                        lines=[dict({"label": None, "style": None}, **line) for line in lines])
+    return save(server, int(original["event"]), int(expected), stages, actors, dialogue, form_part=part)
+
+
+def save(server, event, expected, stages, actors, dialogue, *, form_part=None):
     db = server.db
     snapshot = story_progress.catalog(db)
     changes = snapshot.edits
@@ -209,4 +279,4 @@ def save(server, event, expected, stages, actors, dialogue):
             for kind in ("xml", "txt"):
                 event_bundle(server, event, kind, changes)
     story_store.save(db, changes, expected)
-    return view(server)
+    return view(server) if form_part is None else form(server, form_part)

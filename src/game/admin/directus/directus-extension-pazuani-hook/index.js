@@ -56,10 +56,10 @@ function gameRequest(env, req, {route, command}) {
       response.on('error',reject).on('data',chunk => { raw += chunk; }).on('end',() => {
         try {
           const result = JSON.parse(raw);
-          if (!command && response.statusCode === 200 && result.form_revision) return resolve(result);
+          if (response.statusCode === 200 && result.form_revision) return resolve(result);
           if (response.statusCode === 200 && result.character_versions) return resolve(null);
           if (response.statusCode === 400 && result.error) {
-            const conflict = result.error.endsWith('changed since it was loaded');
+            const conflict = result.error.endsWith('changed since it was loaded') || result.error.startsWith('剧情已被其他操作更新');
             return resolve([conflict ? 409 : 400, conflict ? '资料已变更，请重新读取' : result.error]);
           }
           reject(Error('Game rejected the update'));
@@ -82,14 +82,49 @@ export function characterCommand(id, body) {
   return {route:'characters',command:{id:Number(id),changes,expected:_original}};
 }
 
+export function storyCommand(id, body) {
+  const { _original, ...changes } = body;
+  if (typeof _original !== 'string' || !/^(0|[1-9][0-9]*)$/.test(_original)) return null;
+  return {route:'stories',command:{part:Number(id),expected:_original,changes}};
+}
+
+// The physical payload is the immutable schedule. Project only its current
+// title in Studio, including overrides, for list reads and quick search.
+function registerSchedule(filter) {
+  async function titles(database) {
+    const edits = await database('story_edits').select('payload').where({id:1}).first();
+    const {parts} = JSON.parse(edits.payload);
+    const rows = await database('story_schedule').select('part_id','payload');
+    return new Map(rows.map(row => [String(row.part_id),parts[row.part_id]?.name ??
+      JSON.parse(row.payload).stage_info.stage_name]));
+  }
+  filter('story_schedule.items.read',async (rows,meta,{database}) => {
+    if (!rows.some(row => Object.hasOwn(row,'payload'))) return rows;
+    const names = await titles(database);
+    return rows.map(row => Object.hasOwn(row,'payload') ?
+      {...row,payload:names.get(String(row.part_id)) ?? JSON.parse(row.payload).stage_info.stage_name} : row);
+  });
+  filter('story_schedule.items.query',async (query,meta,{database}) => {
+    if (!query.search) return query;
+    const {search,...rest} = query;
+    const term = search.toLowerCase();
+    const ids = [...await titles(database)].filter(([id,name]) =>
+      id.includes(term) || name.toLowerCase().includes(term)).map(([id])=>id);
+    const match = {part_id:{_in:ids}};
+    return {...rest,filter:rest.filter ? {_and:[rest.filter,match]} : match};
+  });
+}
+
 function registerAbilities({init, filter}, {services, env}) {
-  for (const collection of [...Object.keys(abilities), 'characters']) {
+  registerSchedule(filter);
+  for (const collection of [...Object.keys(abilities), 'characters', 'story_schedule']) {
     for (const action of ['create','update','delete']) {
       filter(collection+'.items.'+action, () => {
         throw Object.assign(Error('请通过单条资料表单编辑'), {name:'DirectusError',code:'FORBIDDEN',status:403});
       });
     }
     init('routes.before', ({app}) => {
+      const story = collection === 'story_schedule';
       const character = collection === 'characters';
       const path = '/items/'+collection+'/:id';
       async function handle(req,res,next) {
@@ -106,26 +141,27 @@ function registerAbilities({init, filter}, {services, env}) {
           const items = new services.ItemsService(collection,options);
           const current = await items.readOne(id);
           const respond = async () => {
-            const data = await gameRequest(env,req,{route:'character-form/'+id});
-            if (!data.form_revision) return reject(400,'无法读取武将资料');
+            const data = await gameRequest(env,req,{route:(story ? 'story-form/' : 'character-form/')+id});
+            if (!data.form_revision) return reject(400,'无法读取资料');
             res.set('Cache-Control','private, no-store').json({data:{...current,...data}});
           };
           if (!write) return await respond();
           const permissions = await new services.PermissionsService(options).getItemPermissions(collection,id);
           if (!permissions.update.access) return reject(403,'无更新权限');
           let operation;
-          try { operation = character ? characterCommand(id,req.body) : abilityCommand(collection,id,req.body,current); }
+          try { operation = story ? storyCommand(id,req.body) : character ? characterCommand(id,req.body) : abilityCommand(collection,id,req.body,current); }
           catch (error) { return reject(400,error.message); }
           if (!operation) return reject(409,'资料已变更，请重新读取');
           let failure;
           try { failure = await gameRequest(env,req,operation); }
           catch { return reject(502,'游戏服务未确认保存，请刷新后核对'); }
+          if (story && failure?.form_revision) return res.json({data:{...current,...failure}});
           if (failure) return reject(...failure);
           if (character) return await respond();
           res.json({data:await items.readOne(id,req.sanitizedQuery)});
         } catch (error) { next(error); }
       }
-      if (character) app.get(path, handle);
+      if (character || story) app.get(path, handle);
       app.patch(path, handle);
     });
   }
