@@ -21,6 +21,7 @@ from database import player, restaurant, inventory
 from game import preferences, home_state, numeric_rules
 from tools.directus_avatars import configure as configure_avatars
 from tools.render_avatars import render, file_id
+from game.admin.catalog_files import CatalogFiles
 from tools.directus_resources import configure as configure_resources
 from tools.directus_operations import configure as configure_operations
 from tools.directus_players import configure as configure_players
@@ -125,6 +126,7 @@ def run_studio(mysql, db, temp, lab, extensions):
         render(mysql.template, ROOT / "runtime", cache)
         configure_avatars(mysql.template, cache, uploads, apply=True)
         configure_avatars(mysql.template, cache, uploads, apply=True, sync=True)
+        game.catalog_files = CatalogFiles(mysql.template, uploads)
         with mysql.template.lease() as conn, conn.cursor() as c:
             c.execute("UPDATE characters SET model_id=999999 WHERE id=1")
             c.execute("SELECT avatar FROM characters WHERE id=1")
@@ -172,6 +174,13 @@ def verify(url, env, game):
     def login(email):
         return api("/auth/login", method="POST", data=dict(email=email, password=env["ADMIN_PASSWORD"]))["access_token"]
 
+    import re
+    with urlopen(url + "/pazuani/catalog") as response:
+        paths = re.findall(r'src="(/pazuani/catalog/[0-9]+/avatar[?]thumb=[0-9a-f]{24})"', response.read().decode())
+    assert len(paths) == 24
+    with urlopen(url + paths[0]) as response:
+        assert response.headers["Content-Type"] == "image/webp"
+        assert response.read()[8:12] == b"WEBP"
     admin = login(env["ADMIN_EMAIL"])
     for index, key in enumerate(("PAZUANI_EDITOR_ROLE", "PAZUANI_MANAGER_ROLE")):
         email = f"staff{index}@example.org"

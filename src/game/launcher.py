@@ -4,6 +4,7 @@ import argparse
 from contextlib import closing, contextmanager
 import ipaddress
 import logging
+import os
 import sys
 import threading
 from pathlib import Path
@@ -12,6 +13,7 @@ SERVER_DIR = Path(__file__).resolve().parents[1]
 
 from game import account_server
 from game.admin import atlas, routes as admin
+from game.admin.catalog_files import CatalogFiles
 from game.admin import preview as admin_preview
 from database.mysql_store import Pool
 from game import service
@@ -112,6 +114,8 @@ def _serve(runtime, settings, recovery_rules, db, resource_root, catalog, origin
             diagnostic_path=diagnostic_path,
         )
         server.resource_catalog = catalog
+        server.catalog_files = CatalogFiles(db.mysql, os.environ.get(
+            "PAZUANI_DIRECTUS_UPLOADS", runtime.parent / "directus" / "app" / "uploads"))
         gateway = private / "wiki-gateway.key"
         server.admin_gateway = gateway.read_text().strip() if gateway.exists() else ""
         if gateway.exists() and len(server.admin_gateway) < 50:

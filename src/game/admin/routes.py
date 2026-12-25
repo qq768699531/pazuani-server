@@ -180,7 +180,7 @@ class AdminHandler:
 
     def _admin_send(self, data, content_type, *, immutable=False):
         # Hash the rendered PNG, including crop and tint, rather than its source bundle.
-        digest = hashlib.sha256(data).hexdigest() if content_type == "image/png" else None
+        digest = hashlib.sha256(data).hexdigest() if content_type.startswith("image/") else None
         send_content(self, data, content_type, digest=digest, immutable=immutable, headers=(
             ("X-Content-Type-Options", "nosniff"),
             ("Content-Security-Policy", "default-src 'self'; img-src 'self'; "
@@ -220,7 +220,10 @@ class AdminHandler:
                 row = self.server.character_catalog.get(key)
                 if not getattr(self.server, "admin_gateway", None) or not atlas.public_character(key, row):
                     raise LookupError("character not found")
-                parsed = parsed._replace(path=f"/admin/api/characters/{key}/{picture[2]}")
+                data, mime, immutable = self.server.catalog_files.picture(
+                    key, row["model_id"], picture[2], parsed.query)
+                self._admin_send(data, mime, immutable=immutable)
+                return
             if parsed.path == "/admin":
                 if parsed.query:
                     raise ValueError("query not allowed")

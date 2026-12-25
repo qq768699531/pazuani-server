@@ -72,7 +72,71 @@ class AdminHttpTests(unittest.TestCase):
         getattr(handler, "do_" + method)()
         return handler.send_response.call_args.args[0], handler.wfile.getvalue(), handler
 
+    def catalog_files(self, color="red"):
+        from PIL import Image
+        from hashlib import sha256
+        from game.admin.catalog_files import CatalogFiles, thumb_version
+        from tools.render_avatars import file_id
+
+        root = Path(self.directory.name)
+        self.server.character_catalog = {1: self.server.character_catalog[1]}
+        model = self.server.character_catalog[1]["model_id"]
+        buffer = io.BytesIO()
+        Image.new("RGBA", (128, 128), color).save(buffer, "PNG")
+        data = buffer.getvalue()
+        digest = sha256(data).hexdigest()
+        entry = {}
+        for kind in ("avatar", "portrait"):
+            name = file_id(model, kind) + "-" + digest + ".png"
+            (root / name).write_bytes(data)
+            entry[kind] = name
+        pool = mock.MagicMock()
+        cursor = pool.lease.return_value.__enter__.return_value.cursor.return_value.__enter__.return_value
+        cursor.fetchall.return_value = [(1, model, entry["avatar"], entry["portrait"])]
+        self.server.catalog_files = CatalogFiles(pool, root)
+        entry["version"] = thumb_version(entry["avatar"])
+        return entry, data
+
+    def test_public_thumbnails_follow_library_versions_and_visibility(self):
+        from game.admin.catalog_files import _thumbnail
+        _thumbnail.cache_clear()
+        entry, png = self.catalog_files()
+        self.server.admin_gateway = "a" * 64
+
+        def get(path, *extra):
+            return self.request("GET", path, extra_headers=[("X-Pazuani-Gateway", "a" * 64), *extra])
+
+        url = "/admin/catalog/1/avatar?thumb=" + entry["version"]
+        with mock.patch.object(admin_preview, "character_image", side_effect=AssertionError):
+            page = get("/admin/")[1]
+            self.assertIn(b'fetchpriority="high"', page)
+            self.assertIn(url.replace("/admin/", "/pazuani/").encode(), page)
+            self.assertEqual(_thumbnail.cache_info().misses, 0)
+            code, data, handler = get(url)
+            self.assertEqual(code, 200)
+            self.assertEqual(data[8:12], b"WEBP")
+            headers = dict(call.args for call in handler.send_header.call_args_list)
+            self.assertEqual(headers["Content-Type"], "image/webp")
+            self.assertIn("immutable", headers["Cache-Control"])
+            self.assertEqual(get(url, ("If-None-Match", headers["ETag"]))[:2], (304, b""))
+            self.assertEqual(_thumbnail.cache_info().misses, 1)
+            self.assertEqual(_thumbnail.cache_info().hits, 1)
+            self.assertEqual(get("/admin/catalog/1/portrait")[1], png)
+            self.server.catalog_files.pool.lease.assert_called_once()
+            self.assertFalse(list(Path(self.directory.name).glob("*.webp")))
+            self.assertEqual(get(url + "&file=other")[0], 400)
+            self.assertEqual(get(url.replace("avatar", "portrait"))[0], 400)
+            changed, _ = self.catalog_files("blue")
+            self.assertIn(changed["version"].encode(), get("/admin/")[1])
+            _, updated, handler = get(url)
+            self.assertNotEqual(updated, data)
+            self.assertNotIn("immutable", dict(call.args for call in handler.send_header.call_args_list)["Cache-Control"])
+            self.server.character_catalog[1]["resource_only"] = True
+            self.assertEqual(get(url)[0], 404)
+            self.assertEqual(get("/admin/catalog/1/portrait")[0], 404)
+
     def test_private_gateway_and_public_projection(self):
+        self.catalog_files()
         self.server.admin_gateway = ""
         path = "/admin/api/public-catalog"
         self.assertEqual(self.request("GET", path)[0], 403)
@@ -590,6 +654,7 @@ class AdminHttpTests(unittest.TestCase):
         self.assertEqual(json.loads(self.request("GET", path)[1])["entries"], [])
 
     def test_read_edit_and_immediate_catalog_refresh(self):
+        self.catalog_files()
         code, content, _ = self.request("GET", "/admin/")
         self.assertEqual(code, 200)
         self.assertIn(b"/pazuani/catalog/", content)

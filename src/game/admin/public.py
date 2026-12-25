@@ -6,7 +6,7 @@ from .atlas import public_page
 
 
 def catalog(server, query):
-    result = public_page(server, query)
+    result = public_page(server, query, thumbnails=True)
     q = parse_qs(query).get("q", [""])[0]
     page = result["page"]
 
@@ -15,11 +15,12 @@ def catalog(server, query):
         return f'<a href="?{params}">{title}</a>'
 
     cards = []
-    for row in result["items"]:
+    for i, row in enumerate(result["items"]):
+        priority = 'fetchpriority="high"' if i < 6 else 'loading="lazy"'
         base = f'/pazuani/catalog/{row["id"]}'
         cards.append(f"""<a class="card" href="{base}/portrait?v={row['portrait']}" target="_blank" rel="noopener">
         <small>No.{row['number']} · {row['stars']} 星</small>
-        <img loading="lazy" width="100" height="100" src="{base}/avatar?v={row['avatar']}" alt="">
+        <img {priority} decoding="async" width="100" height="100" src="{base}/avatar?thumb={row['avatar']}" alt="">
         <b>{escape(row['name'])}</b></a>""")
     return f"""<!doctype html><html lang="zh-Hans"><meta charset="utf-8">
     <meta name="viewport" content="width=device-width,initial-scale=1"><title>武将图鉴 · Pazuani</title>
