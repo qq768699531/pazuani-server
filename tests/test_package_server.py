@@ -45,6 +45,7 @@ class PackageTests(unittest.TestCase):
                               "game/admin/directus/directus-extension-pazuani-layout/index.js",
                               "game/admin/directus/directus-extension-pazuani-players/index.js",
                               "game/admin/directus/directus-extension-pazuani-operations/index.js",
+                              "game/admin/directus/directus-extension-pazuani-models/index.js",
                               "game/admin/directus/directus-extension-pazuani-interface/index.js",
                               "game/admin/directus/directus-extension-pazuani-endpoint/package.json"):
                     self.assertIn(entry, package.namelist())

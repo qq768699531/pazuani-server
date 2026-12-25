@@ -109,7 +109,7 @@ test('pool commands require a loaded version and normalize only supported fields
 test('default writes cannot bypass protected collection handlers', () => {
   const filters = {};
   register({init:()=>{},filter:(event,fn)=>{ filters[event]=fn; }},{});
-  for (const table of ['chara_boost','login_rewards','gift_campaigns','player_saves','draw_pool_config','story_schedule','characters','item_master','skills','skill_type_labels','specials','skill_effects','special_effects'])
+  for (const table of ['stars','chara_boost','login_rewards','gift_campaigns','player_saves','draw_pool_config','story_schedule','characters','item_master','skills','skill_type_labels','specials','skill_effects','special_effects'])
     for (const action of ['create','update','delete'])
       assert.throws(()=>filters[table+'.items.'+action]({}, {}, {database:{}}), {status:403});
 });
@@ -133,6 +133,11 @@ test('game access is enforced server-side even without Studio', () => {
   }
   for(const route of ['items','../players','characters/../player','%2Fplayer','private','users','/items']) {
     assert.equal(allowed('admin','GET',route),false);
+  }
+  for(const route of ['atlas','stars','stars/2','studio-versions','image-versions','resources/model/15/portrait']){
+    assert.equal(allowed('guest','GET',route),false);
+    assert.equal(allowed('editor','GET',route),true);
+    assert.equal(allowed('admin','POST',route),false);
   }
   assert.equal(allowed('admin','DELETE','characters'),false);
   assert.equal(allowed('editor','GET','resources/model/15/avatar'),true);

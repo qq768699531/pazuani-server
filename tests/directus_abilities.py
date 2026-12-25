@@ -19,11 +19,12 @@ import uuid
 
 from database import player, restaurant, inventory
 from game import preferences, home_state, numeric_rules
+from tools.directus_resources import configure as configure_resources
 from tools.directus_operations import configure as configure_operations
 from tools.directus_players import configure as configure_players
 from game import character_definitions, character_inventory, gacha
 from tools.directus_pools import configure as configure_pools
-from game.admin import atlas, preview, stories
+from game.admin import atlas, preview, stories, image_versions
 from game.resource_catalog import load_runtime_catalog
 from tools.directus_stories import configure as configure_stories
 from game.launcher import ServerHandler
@@ -64,7 +65,7 @@ def studio():
 
 @contextmanager
 def run_studio(mysql, db, temp, lab, extensions):
-    for kind in ("interface", "hook", "module", "endpoint", "layout", "players", "operations"):
+    for kind in ("interface", "hook", "module", "endpoint", "layout", "players", "operations", "models"):
         name = "directus-extension-pazuani-" + kind
         shutil.copytree(ROOT / "src/game/admin/directus" / name, extensions / name)
     with socket.socket() as sock:
@@ -88,7 +89,7 @@ def run_studio(mysql, db, temp, lab, extensions):
         env = dict(os.environ, SECRET=secrets.token_hex(36), HOST="127.0.0.1", PORT=str(port),
                    PUBLIC_URL=url, DB_CLIENT="mysql", DB_HOST="127.0.0.1", DB_PORT=str(mysql.options["port"]),
                    DB_USER="root", DB_PASSWORD=mysql.options["password"], DB_DATABASE="pazuani_test",
-                   DB_EXCLUDE_TABLES=",".join(k for k in EXCLUDED if k not in ("characters", "story_schedule", "draw_pool_config", "player_saves", "chara_boost", "login_rewards", "gift_campaigns")), TELEMETRY="false", CACHE_ENABLED="false",
+                   DB_EXCLUDE_TABLES=",".join(k for k in EXCLUDED if k not in ("characters", "story_schedule", "draw_pool_config", "player_saves", "chara_boost", "login_rewards", "gift_campaigns", "stars")), TELEMETRY="false", CACHE_ENABLED="false",
                    ADMIN_EMAIL="admin@example.org", ADMIN_PASSWORD=pwd, PAZUANI_PRIVATE=str(temp),
                    EXTENSIONS_PATH="./" + extensions.name, EXTENSIONS_MUST_LOAD="true", PM2_HOME=str(temp / "pm2"))
         with mysql.admin.cursor() as cur:
@@ -112,6 +113,10 @@ def run_studio(mysql, db, temp, lab, extensions):
         configure_pools(mysql.template, apply=True)
         configure_players(mysql.template, apply=True)
         configure_operations(mysql.template, apply=True)
+        with mysql.template.lease() as conn, conn.cursor() as c:
+            c.execute("DELETE FROM stars WHERE star_id=2")
+            conn.commit()
+        configure_resources(mysql.template, apply=True)
         mysql.template.verify()
         threading.Thread(target=game.serve_forever, daemon=True).start()
         process = subprocess.Popen(cli + ["start"], env=env, cwd=lab)
@@ -160,6 +165,13 @@ def verify(url, env, game):
         api("/users", admin, "POST", dict(email=email, password=env["ADMIN_PASSWORD"], role=env[key]))
         user = login(email)
         api("/items/player_wallets", user, expected=403)
+        api("/items/stars", expected=403)
+        levels = api("/items/stars?sort=star_level", user)
+        assert [(int(r["star_id"]),int(r["star_level"])) for r in levels] == [(0,1), *[(i,i) for i in range(2,8)]]
+        for actor in (user, admin):
+            api("/items/stars/2", actor, "PATCH", dict(star_level=4), 403)
+            api("/items/stars/2", actor, "DELETE", expected=403)
+            api("/items/stars", actor, "POST", dict(star_id=8,star_level=8), 403)
         saves = "/items/player_saves"
         api(saves, expected=403)
         if index == 0:
@@ -298,6 +310,8 @@ def verify(url, env, game):
     root, catalog = load_runtime_catalog(Path(instance().temp.name), assets=ROOT / "runtime")
     game.resource_catalog = game.preview_catalog = catalog
     game.preview_lock = threading.Lock()
+    game.preview_atlas_root = None
+    image_versions.manifest(game)
     game.preview_metadata = preview.metadata_path(root.parent, root)
     path = "/items/story_schedule/101"
     api(path, expected=403)
@@ -324,6 +338,30 @@ def verify(url, env, game):
     return admin
 
 
+def verify_resources(page, url):
+    from playwright.sync_api import expect
+    page.goto(url + "/admin/pazuani")
+    page.get_by_role("link", name="模型资源",exact=True).first.click()
+    root = page.locator(".pz-models")
+    expect(root.locator(".model-cards button")).to_have_count(24,timeout=25000)
+    root.locator(".model-cards img").first.wait_for()
+    root.locator("aside img").first.wait_for()
+    expect(root.locator('aside a[href*="/content/characters/"]').first).to_be_visible()
+    root.locator(".model-cards button").nth(1).click()
+    expect(root.locator(".model-cards button").nth(1)).to_have_attribute("aria-pressed","true")
+    with page.expect_response(lambda r:"/api/atlas?" in r.url and "resource_state=complete" in r.url) as listing:
+        root.locator("select").select_option("complete")
+    assert listing.value.status==200
+    root.get_by_text("下一页",exact=True).click()
+    expect(root.locator("nav span")).to_contain_text("2 /")
+    page.goto(url+"/admin/content/characters")
+    page.locator(".pz-grid img").first.wait_for()
+    page.goto(url+"/admin/content/stars")
+    page.locator("tbody tr").first.wait_for()
+    expect(page.locator("tbody tr")).to_have_count(7)
+    print("Model gallery and stars OK")
+
+
 def verify_forms(url, env, game):
     from playwright.sync_api import expect, sync_playwright
     with sync_playwright() as playwright:
@@ -342,6 +380,7 @@ def verify_forms(url, env, game):
         page.wait_for_load_state("networkidle")
         page.locator(".pz-grid img").first.wait_for()
         print("Gallery OK", page.locator(".pz-grid img").count())
+        verify_resources(page, url)
         page.goto(url + "/admin/content/story_schedule/101")
         title = page.locator('[data-field="payload"] input').first
         title.wait_for()

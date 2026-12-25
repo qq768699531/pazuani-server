@@ -140,8 +140,9 @@ class DefinitionDatabaseTests(unittest.TestCase):
                     self.assertIn("star_id", columns)
                     self.assertNotIn("rarity", columns)
                     self.assertNotIn("rarity_id", columns)
-                self.assertIn((0, 1), db.execute(
-                    "SELECT star_id, star_level FROM stars").fetchall())
+                self.assertEqual(list(db.execute(
+                    "SELECT star_id, star_level FROM stars ORDER BY star_id").fetchall()),
+                    [(0, 1), (2, 2), (3, 3), (4, 4), (5, 5), (6, 6), (7, 7)])
 
     def test_player_mail_and_gacha_share_mysql_transactions(self):
         with tempfile.TemporaryDirectory() as directory:

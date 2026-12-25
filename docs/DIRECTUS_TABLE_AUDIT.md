@@ -120,7 +120,7 @@
 |67|[character_progression_rules](../src/database/mysql_definitions.sql#L67)|`path`|隐藏|规|等级曲线和经验阈值须整套验证，核库存及奖励引用|
 |68|[character_special_overrides](../src/database/mysql_definitions.sql#L71)|`id`|业务操作|将|按武将核必杀类型、属性、图标和效果覆盖，与参数一起发布|
 |69|[character_synthesis_rules](../src/database/mysql_definitions.sql#L77)|`path`|隐藏|规|合成规则完整解码校验，消耗和结果在玩法事务内复核|
-|70|[characters](../src/database/mysql_definitions.sql#L81)|`id`|业务操作|将|已接入原生单条表单，参数、加护和必杀覆盖同事务保存。核名称、图鉴号来源与礼包引用，持有含仓库时禁改星级，换模型须核资源、玩家、抽取及剧情引用，不开放显示开关|
+|70|[characters](../src/database/mysql_definitions.sql#L81)|`id`|业务操作|将|已接入原生单条表单和模型资源共享书签，参数、加护和必杀覆盖同事务保存。核名称、图鉴号来源与礼包引用，持有含仓库时禁改星级，换模型须核资源、玩家、抽取及剧情引用，不开放显示开关|
 |71|[client_symbols](../src/database/mysql_definitions.sql#L89)|`enum_name,value`|只读|规|枚举名和值成对定位，保留协议符号，不允许任意新增取值|
 |72|[commander_progression_rules](../src/database/mysql_definitions.sql#L94)|`path`|隐藏|规|统帅曲线须与经验、好友容量及士气上限联验|
 |73|[economy_rules](../src/database/mysql_definitions.sql#L98)|`path`|隐藏|规|经济上限和货币规则整组核验，不允许用规则编辑代替资产操作|
@@ -140,7 +140,7 @@
 |82|[special_effects](../src/database/mysql_definitions.sql#L157)|`id`|业务操作|技|核必杀类型、属性和效果整数字段，保留共享效果版本校验|
 |83|[special_types](../src/database/mysql_definitions.sql#L163)|`type_index`|只读|规|必杀类型索引仅供关联选择，不开放新增类型|
 |84|[specials](../src/database/mysql_definitions.sql#L165)|`id`|表单|技|仅名称和描述，核原文、长度及控制字符，重解析目录，保留独立命名空间|
-|85|[stars](../src/database/mysql_definitions.sql#L170)|`star_id`|只读|规|同时核对 STAR_LEVELS 映射，原表不能完整替代现有星级选择器|
+|85|[stars](../src/database/mysql_definitions.sql#L170)|`star_id`|只读|规|已接入只读集合，按 STAR_LEVELS 补齐缺失映射。武将改星级仍核持有者|
 |86|[story_characters](../src/database/mysql_definitions.sql#L173)|`id`|只读|启|剧情角色与可玩武将分开，核模型、星级和剧情引用|
 |87|[story_gift_definitions](../src/database/mysql_definitions.sql#L178)|`adv_part_id,event_type,id`|只读|启|按剧情、事件和礼物 ID 核素材定义及领取摘要，不更改历史发放|
 |88|[tutorial_selections](../src/database/mysql_definitions.sql#L192)|`selection`|只读|启|初选映射须指向有效武将，与教程剧情及发放一致|

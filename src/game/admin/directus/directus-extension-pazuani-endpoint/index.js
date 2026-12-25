@@ -39,6 +39,13 @@ export default {
       }
       const url = new URL('http://127.0.0.1:' + (game.port || 80) + '/admin/' + path);
       if (!write) url.search = new URL(req.originalUrl, 'http://127.0.0.1').search;
+      // Directus reserves filter for its structured query language.
+      if (path==='api/atlas' && url.searchParams.has('resource_state')) {
+        const modes=url.searchParams.getAll('resource_state');
+        if(modes.length!==1 || url.searchParams.has('filter')) return res.sendStatus(400);
+        url.searchParams.set('filter',modes[0]);
+        url.searchParams.delete('resource_state');
+      }
       try {
         const { request } = await import('node:http');
         const upstream = request(url, { method: req.method, headers, signal: AbortSignal.timeout(55000) }, response => {

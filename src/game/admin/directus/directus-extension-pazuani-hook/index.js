@@ -295,6 +295,10 @@ function registerPools({init,filter},{services,env,database}) {
 export default function register(events, context) {
   registerAbilities(events, context);
   registerPools(events, context);
+  for (const action of ['create','update','delete'])
+    events.filter('stars.items.'+action, () => {
+      throw Object.assign(Error('星级映射只读，请在武将资料中选择星级'),{name:'DirectusError',code:'FORBIDDEN',status:403});
+    });
   // A single row cannot carry the version or invariants of an entire publication.
   for (const collection of ['chara_boost','login_rewards','gift_campaigns'])
     for (const action of ['create','update','delete'])
