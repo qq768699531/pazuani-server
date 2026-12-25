@@ -33,7 +33,7 @@ def paths(root):
             if path.name not in {"restore_characters.py", "skill_research.py", "skill_simulation.py",
                                  "copy_preview_assets.py"}:
                 yield path.relative_to(root).as_posix(), path.relative_to(source).as_posix()
-    for extension in ("module", "endpoint", "hook", "interface", "layout", "players"):
+    for extension in ("module", "endpoint", "hook", "interface", "layout", "players", "operations"):
         for filename in ("index.js", "package.json"):
             path = source / "game/admin/directus" / ("directus-extension-pazuani-" + extension) / filename
             yield path.relative_to(root).as_posix(), path.relative_to(source).as_posix()

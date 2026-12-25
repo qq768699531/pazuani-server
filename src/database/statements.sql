@@ -1066,6 +1066,7 @@ CREATE TABLE IF NOT EXISTS chara_boost_revision (
 
 -- name: initialize_chara_boost
 CREATE TABLE IF NOT EXISTS chara_boost (
+    id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
     chara_id INTEGER NOT NULL CHECK(chara_id > 0),
     start_date INTEGER NOT NULL,
     end_date INTEGER NOT NULL,
@@ -1074,7 +1075,7 @@ CREATE TABLE IF NOT EXISTS chara_boost (
     bigboss_stage INTEGER NOT NULL CHECK(bigboss_stage IN (0, 1)),
     survival_stage INTEGER NOT NULL CHECK(survival_stage IN (0, 1)),
     tough_enemy_stage INTEGER NOT NULL CHECK(tough_enemy_stage IN (0, 1)),
-    PRIMARY KEY(chara_id, start_date),
+    UNIQUE KEY uq_chara_boost(chara_id, start_date),
     CHECK(start_date < end_date)
 ) ENGINE=InnoDB
 
@@ -1092,12 +1093,18 @@ FROM chara_boost ORDER BY chara_id, start_date
 SELECT chara_id, start_date, end_date, atk_rate, normal_stage, bigboss_stage, survival_stage, tough_enemy_stage
 FROM chara_boost WHERE start_date <= ? AND end_date > ? ORDER BY chara_id, start_date
 
--- name: chara_boost_clear
-DELETE FROM chara_boost
+-- name: chara_boost_keys
+SELECT chara_id, start_date FROM chara_boost
+
+-- name: chara_boost_remove
+DELETE FROM chara_boost WHERE chara_id=? AND start_date=?
 
 -- name: chara_boost_insert
 INSERT INTO chara_boost(chara_id, start_date, end_date, atk_rate, normal_stage, bigboss_stage, survival_stage, tough_enemy_stage)
 VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+ON DUPLICATE KEY UPDATE end_date=VALUES(end_date), atk_rate=VALUES(atk_rate),
+    normal_stage=VALUES(normal_stage), bigboss_stage=VALUES(bigboss_stage),
+    survival_stage=VALUES(survival_stage), tough_enemy_stage=VALUES(tough_enemy_stage)
 
 -- name: chara_boost_advance
 UPDATE chara_boost_revision SET revision = revision + 1 WHERE id = 1
@@ -1398,12 +1405,13 @@ ORDER BY s.position
 
 -- name: initialize_login_rewards
 CREATE TABLE IF NOT EXISTS login_rewards (
+    id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
     period CHAR(7) NOT NULL,
     ordinal INTEGER NOT NULL CHECK(ordinal BETWEEN 1 AND 31),
     kind VARCHAR(16) NOT NULL,
     amount INTEGER NOT NULL CHECK(amount > 0),
     revision CHAR(32) NOT NULL,
-    PRIMARY KEY(period, ordinal)
+    UNIQUE KEY uq_login_rewards(period, ordinal)
 ) ENGINE=InnoDB
 
 -- name: login_rewards_month
@@ -1414,6 +1422,7 @@ DELETE FROM login_rewards WHERE period=?
 
 -- name: login_rewards_insert
 INSERT INTO login_rewards(period,ordinal,kind,amount,revision) VALUES (?,?,?,?,?)
+ON DUPLICATE KEY UPDATE kind=VALUES(kind), amount=VALUES(amount), revision=VALUES(revision)
 
 -- name: initialize_gift_revision
 CREATE TABLE IF NOT EXISTS gift_revision (

@@ -19,6 +19,7 @@ import uuid
 
 from database import player, restaurant, inventory
 from game import preferences, home_state, numeric_rules
+from tools.directus_operations import configure as configure_operations
 from tools.directus_players import configure as configure_players
 from game import character_definitions, character_inventory, gacha
 from tools.directus_pools import configure as configure_pools
@@ -63,7 +64,7 @@ def studio():
 
 @contextmanager
 def run_studio(mysql, db, temp, lab, extensions):
-    for kind in ("interface", "hook", "module", "endpoint", "layout", "players"):
+    for kind in ("interface", "hook", "module", "endpoint", "layout", "players", "operations"):
         name = "directus-extension-pazuani-" + kind
         shutil.copytree(ROOT / "src/game/admin/directus" / name, extensions / name)
     with socket.socket() as sock:
@@ -87,7 +88,7 @@ def run_studio(mysql, db, temp, lab, extensions):
         env = dict(os.environ, SECRET=secrets.token_hex(36), HOST="127.0.0.1", PORT=str(port),
                    PUBLIC_URL=url, DB_CLIENT="mysql", DB_HOST="127.0.0.1", DB_PORT=str(mysql.options["port"]),
                    DB_USER="root", DB_PASSWORD=mysql.options["password"], DB_DATABASE="pazuani_test",
-                   DB_EXCLUDE_TABLES=",".join(k for k in EXCLUDED if k not in ("characters", "story_schedule", "draw_pool_config", "player_saves")), TELEMETRY="false", CACHE_ENABLED="false",
+                   DB_EXCLUDE_TABLES=",".join(k for k in EXCLUDED if k not in ("characters", "story_schedule", "draw_pool_config", "player_saves", "chara_boost", "login_rewards", "gift_campaigns")), TELEMETRY="false", CACHE_ENABLED="false",
                    ADMIN_EMAIL="admin@example.org", ADMIN_PASSWORD=pwd, PAZUANI_PRIVATE=str(temp),
                    EXTENSIONS_PATH="./" + extensions.name, EXTENSIONS_MUST_LOAD="true", PM2_HOME=str(temp / "pm2"))
         with mysql.admin.cursor() as cur:
@@ -110,6 +111,7 @@ def run_studio(mysql, db, temp, lab, extensions):
         configure_stories(mysql.template, apply=True)
         configure_pools(mysql.template, apply=True)
         configure_players(mysql.template, apply=True)
+        configure_operations(mysql.template, apply=True)
         mysql.template.verify()
         threading.Thread(target=game.serve_forever, daemon=True).start()
         process = subprocess.Popen(cli + ["start"], env=env, cwd=lab)
@@ -170,6 +172,12 @@ def verify(url, env, game):
                 api(saves, actor, "POST", dict(user_id="extra", character_id=1), 403)
                 api(saves+"/player-a", actor, "PATCH", dict(character_id=2), 403)
                 api(saves+"/player-a", actor, "DELETE", expected=403)
+        for table in ("chara_boost","login_rewards","gift_campaigns"):
+            path = "/items/" + table
+            api(path, expected=403)
+            api(path, user, expected=200 if index else 403)
+            api(path, user, "POST", {"id":1}, expected=403)
+            api(path, admin, "POST", {"id":1}, expected=403)
         pools = "/items/draw_pool_config"
         create = {"kind": "stepup", "title": "Test festival"}
         api(pools, expected=403)
@@ -391,9 +399,85 @@ def verify_forms(url, env, game):
                 if path == "characters/1":
                     assert hp.input_value() == "9007199254740995"
                 print("Form OK", path)
+        verify_operations(browser, url, env)
         verify_player_form(browser, url, env, game)
         verify_pool_form(browser, url, env)
         browser.close()
+
+
+def verify_operations(browser, url, env):
+    from playwright.sync_api import expect
+    page = browser.new_page()
+    page.set_default_timeout(10000)
+    errors = []
+    page.on("pageerror", lambda error: errors.append(error.message))
+    page.goto(url + "/admin/login")
+    page.locator("input[type=email]").fill("staff1@example.org")
+    page.locator("input[type=password]").fill(env["ADMIN_PASSWORD"])
+    page.locator("input[type=password]").press("Enter")
+    page.wait_for_url("**/content**")
+    root = page.locator(".pz-ops")
+    def open_form(table):
+        page.goto(url + "/admin/content/" + table)
+        page.wait_for_load_state("networkidle")
+        expect(root.locator(".error")).to_have_count(0)
+    def click(label):
+        root.get_by_role("button", name=label, exact=True).first.click()
+    def fill(field, value):
+        if field in ("start_date", "end_date", "starts", "ends"):
+            for segment, digits in zip(("year", "month", "day"), value.split("-")):
+                part = root.locator(f'[data-field="{field}"] [data-reka-date-field-segment="{segment}"]').first
+                part.click()
+                part.press_sequentially(digits)
+            root.locator(".op-tools").click(position={"x":2, "y":2})
+            return
+        control = root.locator(f'[data-field="{field}"] input').first
+        control.fill(value)
+        control.blur()
+    def publish(route):
+        with page.expect_response(lambda r:r.request.method=="POST" and "/pazuani/api/"+route in r.url) as result:
+            click("保存修改")
+        assert result.value.status == 200, result.value.text()[:180]
+        expect(root.get_by_text("已保存",exact=True)).to_be_visible()
+        return result.value.json()
+    open_form("login_rewards")
+    click("配置全月")
+    root.locator('[data-field="kind"] .v-select').first.click()
+    page.get_by_text("金币",exact=True).last.click()
+    fill("amount","18")
+    click("首项填充空白")
+    result = publish("login-rewards")
+    assert 28 <= len(result["rows"]) <= 31 and all(r=={"kind":"money","amount":18} for r in result["rows"])
+    page.once("dialog",lambda d:d.accept())
+    click("清空当月")
+    assert not publish("login-rewards")["rows"]
+    print("Calendar OK")
+    open_form("chara_boost")
+    root.locator("button").filter(has_text="#").first.click()
+    fill("atk_rate","1.5")
+    fill("start_date","2028-01-01")
+    fill("end_date","2028-01-02")
+    root.locator('[data-field="normal_stage"] .v-checkbox').first.click()
+    boost = publish("chara-boost")["rows"][0]
+    assert boost["start_date"] == 1830340800  # Studio 12.8 date picker defaults to 12:00 UTC.
+    assert boost["normal_stage"] and boost["atk_rate"]==1.5
+    assert boost["end_date"]-boost["start_date"]==86400
+    click("移除")
+    assert not publish("chara-boost")["rows"]
+    print("Boost OK")
+    open_form("gift_campaigns")
+    click("+ 全员礼包")
+    fill("title","Test")
+    click("+ 金币")
+    fill("amount","10")
+    fill("starts","2028-01-01")
+    fill("ends","2028-01-02")
+    gift = publish("gifts")["rows"][0]
+    assert gift["id"] and gift["title"]=="Test" and gift["rewards"][0]["amount"]==10
+    click("移除")
+    assert not publish("gifts")["rows"]
+    assert not errors, errors
+    print("Gifts OK")
 
 
 def verify_player_form(browser, url, env, game):

@@ -58,8 +58,9 @@ def save(db, month, rows, expected):
     with _write_transaction(db) as conn:
         if schedule(conn, month)["revision"] != expected:
             raise RevisionConflict
-        conn.execute(_sql("login_rewards_clear"), (month,))
-        if rows:
+        if not rows:
+            conn.execute(_sql("login_rewards_clear"), (month,))
+        else:
             version = uuid.uuid4().hex
             conn.executemany(_sql("login_rewards_insert"), [
                 (month, day, row["kind"], row["amount"], version)

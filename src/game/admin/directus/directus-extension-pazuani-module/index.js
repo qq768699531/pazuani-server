@@ -4,35 +4,10 @@ import { useApi } from '@directus/extensions-sdk';
 const library = {atlas:'模型资源', stars:'星级'};
 const native = {story_schedule:'剧情资料', characters:'武将资料', item_master:'道具', skill_type_labels:'技能类型', skills:'技能', skill_effects:'技能效果',
   specials:'必杀', special_effects:'必杀效果'};
-const operations = {boost:'武将加成', calendar:'登录奖励', gifts:'礼包管理'};
-const labels = {...library,...operations};
-const names = {
-  name:'名称', id:'编号',title:'标题',description:'说明',txt:'描述',model_id:'模型 ID',star_id:'星级 ID',attribute:'属性',
-  collection_no:'图鉴编号',grace_max:'加护槽上限',skill_1:'常时技能',skill_2:'觉醒技能一',skill_3:'觉醒技能二',skill_4:'觉醒技能三',
-  em_geo:'必杀类型',em_spattribute:'必杀属性',em_spaticonid:'图标',em_spateffectid:'特效',em_cnattypeid:'技能类型',
-  em_hpmini:'初始生命',em_hpmax:'最大生命',em_atmini:'初始攻击',em_atmax:'最大攻击',em_remini:'初始回复',em_remax:'最大回复',
-  em_maxlv:'等级上限',em_hprate:'生命成长',em_atrate:'攻击成长',em_rerate:'回复成长',em_defrate:'防御成长',
-  cost:'费用',lv:'等级',exp:'经验',awake_lv:'觉醒值',hp_up:'生命加成',atk_up:'攻击加成',rec_up:'回复加成',
-  use_item_id:'使用道具 ID',ctgry_id:'类别 ID',icon_id:'图标 ID',money:'金币',anitama:'魂玉',quantity:'数量',
-  display_name:'玩家名称',experience:'统帅总经验',stamina:'士气',bp:'斗志',bgno:'背景编号',msn:'任务显示编号',
-  manpuku_rate:'饱腹度',realtime_countdown_end:'实时倒计时已结束',subject:'主题',body:'正文',opened:'已读',
-  received_at:'接收时间 UTC',is_html:'HTML 邮件',progress:'教程进度',topics:'提示位',price:'价格',stock:'库存',
-  starts_at:'开放时间',ends_at:'结束时间',enabled:'启用',daily_free:'每日免费单抽',weight:'权重',amount:'数量',
-  kind:'类型',chara_id:'武将 ID',start_date:'开始时间',end_date:'结束时间',atk_rate:'攻击倍率',normal_stage:'普通关卡',
-  bigboss_stage:'讨伐',survival_stage:'生存',tough_enemy_stage:'强敌',starts:'开始时间',ends:'结束时间',msg:'消息',
-  days:'离线天数',level:'等级',category:'类别',icon:'图标',text:'对白',frame:'帧',speaker:'说话人',label:'显示名',
-  equip_tbl_id:'当前队伍',grace_num:'已开加护槽',new_flag:'新获得',isGraceSynthesis:'可作加护素材',favorites:'收藏',
-};
-const currencies = {money:'金币',anitama:'魂玉',friend:'友情点'};
-const rewards = {...currencies,character:'武将',item:'道具',material:'进化素材'};
-const copy = value => JSON.parse(JSON.stringify(value));
-const diff = (a,b) => Object.fromEntries(Object.entries(b).filter(([k,v]) => JSON.stringify(a[k]) !== JSON.stringify(v)));
-const pick = (o, keys) => Object.fromEntries(keys.filter(k=>Object.hasOwn(o,k)).map(k=>[k,o[k]]));
+const operations = {chara_boost:'武将加成',login_rewards:'登录奖励',gift_campaigns:'礼包管理',draw_pool_config:'卡池管理',player_saves:'玩家管理'};
 const button = (text, action, cls='', disabled=false) => h('button',{type:'button',class:cls,disabled,onClick:action},text);
 const line = (...children) => h('div',{class:'pz-line'},children);
 const hint = text => h('p',{class:'pz-hint'},text);
-const select = (options,value,change) => h('select',{value,onChange:e=>change(e.target.value)},
-  Object.entries(options).map(([v,label])=>h('option',{value:v},label)));
 const input = (value,change,extra={}) => h('input',{value,onInput:e=>change(e.target.value),...extra});
 const css = `
 .pz{--ink:var(--theme--foreground,#26384c);color:var(--ink);font-size:14px;padding:0 24px 50px}
@@ -57,51 +32,22 @@ const Studio = {
   setup() {
     const api = useApi();
     const access = ref('guest'), area = ref('atlas'), query = ref(''), page = ref(1);
-    const rows = ref([]), total = ref(0), selected = ref(null), blocks = ref([]), note = ref('');
-    const month = ref(new Date().toISOString().slice(0,7));
-    const busy = ref(false), error = ref(''), status = ref('');
-    const roster = ref([]), lookup = ref(''), versions = ref({}), images = ref({}), previews = ref([]);
+    const rows = ref([]), total = ref(0), selected = ref(null), note = ref('');
+    const busy = ref(false), error = ref('');
+    const versions = ref({}), images = ref({}), previews = ref([]);
     const size = 30;
     const admin = computed(()=>access.value==='admin');
-    const single = computed(()=>['boost','calendar','gifts'].includes(area.value));
     const get = async (path,params) => (await api.get('/pazuani/api/'+path,{params})).data;
-    const send = async (path,body) => (await api.post('/pazuani/api/'+path,body)).data;
-    const dirty = block => JSON.stringify(block.base)!==JSON.stringify(block.data);
-    const pending = () => blocks.value.some(dirty);
     async function run(fn) {
       if (busy.value) return;
-      busy.value=true; error.value=''; status.value='';
+      busy.value=true; error.value='';
       try { await fn(); }
       catch(e) { error.value=e.response?.data?.error || e.response?.data?.errors?.[0]?.message || e.message; }
       finally { busy.value=false; }
     }
-    function block(title,values,save,mode='',extra={}) {
-      blocks.value.push({title,base:copy(values),data:copy(values),save,mode,...extra});
-    }
-    function navigate(fn) {
-      return run(async()=>{
-        if (pending() && !confirm('放弃尚未保存的修改？')) return;
-        await fn();
-      });
-    }
-    function saveAll() {
-      run(async()=>{
-        const changed = blocks.value.filter(dirty);
-        for (const b of changed) {
-          await b.save(diff(b.base,b.data),copy(b.data));
-          b.base=copy(b.data);
-        }
-        await reloadDetail();
-        status.value='已保存 · '+changed.length+' 项';
-      });
-    }
-    function clear() {
-      blocks.value=[];note.value='';roster.value=[];lookup.value='';previews.value=[];
-    }
     async function load() {
-      clear();selected.value=null;rows.value=[];total.value=0;
+      selected.value=null;note.value='';previews.value=[];rows.value=[];total.value=0;
       const key=area.value, search=query.value.trim();
-      if(single.value) return campaign(key);
       let data, list;
       if(key==='atlas') {
         const args={search,page:page.value,page_size:size,kind:'models'};
@@ -120,7 +66,7 @@ const Studio = {
     }
     const id = r=>r.user_id??r.item_id??r.id??r.star_id??r.kind;
     const title = r=>r.name||r.title||r.values?.name||r.user_id||
-      (area.value==='atlas'?'模型 '+r.id:labels[area.value]+' '+id(r));
+      (area.value==='atlas'?'模型 '+r.id:library[area.value]+' '+id(r));
     async function reloadDetail() {
       const k=selected.value && id(selected.value);
       await load();
@@ -128,7 +74,7 @@ const Studio = {
       if(row) await detail(row);
     }
     async function detail(r) {
-      clear();selected.value=r;
+      note.value='';previews.value=[];selected.value=r;
       const key=area.value;
       if(key==='atlas') {
         previews.value=[r.id];
@@ -142,79 +88,9 @@ const Studio = {
       if(digest && images.value.version!==digest)
         images.value={...await get('image-versions',{v:digest}),version:digest};
     }
-    async function campaign(key) {
-      const route=({boost:'chara-boost',calendar:'login-rewards',gifts:'gifts'})[key];
-      const r=await get(route,key==='calendar'?{month:month.value}:undefined);
-      roster.value=r.characters||[];
-      const data=pick(r,['rows','materials']);
-      block(labels[key],data,(_,v)=>send(route,{...v,expected:r.revision,...(r.month?{month:r.month}:{})}),key);
-    }
-    function field(o,k,options,custom) {
-      const value=o[k], label=custom||names[k]||k;
-      const change=v=>{o[k]=v;};
-      let control;
-      const long=['description','msg','body','txt','text'].includes(k);
-      if(k==='star_id') options={0:'1 星',2:'2 星',3:'3 星',4:'4 星',5:'5 星',6:'6 星',7:'7 星'};
-      if(k==='attribute') options=['FLAME','ICE','STORM','HOLY','MAGIC'];
-      if(options) control=select(options,value,v=>change(typeof value==='number'?Number(v):v));
-      else if(typeof value==='boolean') control=select({1:'是',0:'否'},value?1:0,v=>change(v==='1'));
-      else if(['starts','ends','starts_at','ends_at','start_date','end_date'].includes(k)) {
-        control=input(value==null?'':new Date(value*1000).toISOString().slice(0,19),
-          v=>change(v?Date.parse(v+'Z')/1000:null),{type:'datetime-local',step:1,title:'UTC'});
-      } else if(long) control=h('textarea',{value,onInput:e=>change(e.target.value)});
-      else if(typeof value==='number'||value===null&&['id','level','amount','grace_max','frame','category','icon','price','stock','atk_rate','anitama','days','chara_id'].includes(k))
-        control=input(value,v=>change(v===''?null:Number(v)),{type:'number',step:'any'});
-      else control=input(value,v=>change(v));
-      return h('label',{key:k,class:long?'wide':'',title:k},[label,control]);
-    }
-    const fields=(o,omit=[])=>h('div',{class:'pz-fields'},Object.keys(o).filter(k=>!omit.includes(k)).map(k=>field(o,k)));
-    const remove=(list,i)=>button('移除',()=>list.splice(i,1),'danger');
-    function rosterPicker(add) {
-      const q=lookup.value.toLowerCase().trim();
-      const options=roster.value.filter(r=>String(r.id).includes(q)||r.name?.toLowerCase().includes(q)).slice(0,12);
-      return h('div',[input(lookup.value,v=>lookup.value=v,{placeholder:'搜索武将名称或 ID'}),
-        line(...options.map(r=>button('+ '+r.name+' #'+r.id,()=>add(r))))]);
-    }
-    function schedule(v) {
-      const [year,m]=month.value.split('-').map(Number), count=new Date(Date.UTC(year,m,0)).getUTCDate();
-      return [line(button('配置全月',()=>{
-        if(!v.rows.length) v.rows=Array.from({length:count},()=>({kind:'',amount:null}));
-      },'',!!v.rows.length),button('应用首日到全月',()=>v.rows=v.rows.map(()=>copy(v.rows[0])),'',!v.rows.length),
-        button('清空当月',()=>{if(confirm('确认清空奖励？保存后生效。')) v.rows=[];},'danger')),
-        ...v.rows.map((r,i)=>line(h('b','第 '+(i+1)+' 天'),field(r,'kind',{'':'选择奖励',...currencies}),field(r,'amount')))];
-    }
-    function campaigns(v) {
-      const rows=v.rows;
-      if(area.value==='boost')return [
-        rosterPicker(r=>rows.unshift({chara_id:r.id,start_date:null,end_date:null,atk_rate:null,
-          normal_stage:false,bigboss_stage:false,survival_stage:false,tough_enemy_stage:false})),
-        ...rows.map((r,i)=>h('div',{class:'pz-row'},[fields(r),remove(rows,i)]))];
-      return [
-        line(...['all','return'].map(kind=>button(kind==='all'?'+ 全员礼包':'+ 回归礼包',()=>
-          rows.unshift({id:'',kind,title:'',msg:'',days:kind==='all'?0:null,starts:null,ends:null,rewards:[]})))),
-        ...rows.map((r,i)=>h('section',[
-          line(h('h3',r.kind==='all'?'全员礼包':'回归礼包'),remove(rows,i)),
-          fields(r,['kind','rewards',...(r.kind==='all'?['days']:['title','msg'])]),
-          line(...Object.entries(r.kind==='all'?rewards:{item:'道具'}).map(([kind,label])=>
-            button('+ '+label,()=>r.rewards.push({kind,id:currencies[kind]?0:null,amount:null,level:kind==='character'?null:0})))),
-          ...r.rewards.map((item,j)=>line(h('b',rewards[item.kind]),field(item,'amount'),
-            !currencies[item.kind]&&field(item,'id'),item.kind==='character'&&field(item,'level'),remove(r.rewards,j)))])),
-        h('h3','进化素材'),button('+ 素材',()=>v.materials.push({id:null,category:null,icon:null,price:null,anitama:null,name:'',description:''})),
-        ...v.materials.map((r,i)=>h('div',{class:'pz-row'},[fields(r),remove(v.materials,i)]))];
-    }
-    function renderBlock(b) {
-      const v=b.data;
-      let content;
-      switch(b.mode) {
-        case 'calendar':content=schedule(v);break;
-        case 'gifts':case 'boost':content=campaigns(v);break;
-        default:content=[fields(v)];
-      }
-      return h('section',[line(h('h3',b.title),dirty(b)&&hint('待保存')),...content]);
-    }
     const pager=(n,count,go)=>count>1?line(button('上一页',()=>go(n-1),'',n<=1),hint(n+' / '+count),
       button('下一页',()=>go(n+1),'',n>=count)):null;
-    const search=()=>navigate(()=>{page.value=1;return load();});
+    const search=()=>run(()=>{page.value=1;return load();});
     const Photo={
       props:['model','part','tag'],
       setup(p){
@@ -240,54 +116,48 @@ const Studio = {
           input(query.value,v=>query.value=v,{placeholder:'名称或编号',type:'search',style:'flex:1'}),
           h('button',{type:'submit'},'查询')]),
         hint('共 '+total.value+' 条'),
-        pager(page.value,Math.ceil(total.value/size),n=>navigate(()=>{page.value=n;return load();})),
+        pager(page.value,Math.ceil(total.value/size),n=>run(()=>{page.value=n;return load();})),
         ...rows.value.map(r=>button([
           area.value==='atlas'?photo(r.id,'avatar'):null,
           h('span',[title(r),h('small',['#'+id(r),r.star_level?'★ '+r.star_level:'',r.collection_no?'图鉴 '+r.collection_no:'',
             r.enabled===true?'已启用':r.enabled===false?'已关闭':'',r.character_id?'初始武将 '+r.character_id:''].filter(Boolean).join(' · '))])
-        ],()=>navigate(()=>{return detail(r);}),selected.value===r?'active':''))]);
+        ],()=>run(()=>{return detail(r);}),selected.value===r?'active':''))]);
     }
     function main() {
       const r=selected.value;
-      if(!r&&!single.value) return hint(rows.value.length?'选择左侧记录查看详情。':'没有匹配的记录');
+      if(!r) return hint(rows.value.length?'选择左侧记录查看详情。':'没有匹配的记录');
       return h('div',{class:'pz-main',key:area.value+id(r||{})},[
         r&&line(h('h2',title(r)+' · '+id(r))),
         note.value&&hint(note.value),
         previews.value.length>0&&line(...previews.value.map(model=>h('div',[photo(model,'portrait'),hint('模型 '+model)]))),
-        ...blocks.value.map(renderBlock)
       ]);
     }
-    function prevent(e){if(pending()){e.preventDefault();e.returnValue='';}}
     const activate=()=>{
-      if(!document.hidden&&!pending()&&!busy.value&&access.value!=='guest') refresh().catch(()=>{});
+      if(!document.hidden&&!busy.value&&access.value!=='guest') refresh().catch(()=>{});
     };
     onMounted(()=>run(async()=>{
       access.value=(await api.get('/pazuani/access')).data.access;
       if(access.value==='guest'){error.value='此账号未获得游戏管理权限。';return;}
       await refresh();
       await load();
-      window.addEventListener('beforeunload',prevent);
       document.addEventListener('visibilitychange',activate);
     }));
     onBeforeUnmount(()=>{
-      window.removeEventListener('beforeunload',prevent);
       document.removeEventListener('visibilitychange',activate);
     });
     const nav=(name,links)=>line(h('small',name),...Object.entries(links).map(([k,label])=>
-      button(label,()=>navigate(()=>{area.value=k;query.value='';page.value=1;return load();}),area.value===k?'active':'')));
+      button(label,()=>run(()=>{area.value=k;query.value='';page.value=1;return load();}),area.value===k?'active':'')));
     return ()=>h(resolveComponent('private-view'),{title:'游戏管理'},{
       default:()=>h('div',{class:'pz'},[
         h('style',css),
         h('fieldset',{disabled:busy.value},[
-          h('div',{class:'pz-nav'},[nav('内容',library),...Object.entries(native).map(([collection,label])=>h(resolveComponent('router-link'),{to:'/content/'+collection},()=>label)),admin.value&&nav('运营',operations),admin.value&&h(resolveComponent('router-link'),{to:'/content/draw_pool_config'},()=>'卡池管理'),admin.value&&h(resolveComponent('router-link'),{to:'/content/player_saves'},()=>'玩家管理')]),
-          line(h('h2',labels[area.value]),
-            area.value==='calendar'&&input(month.value,v=>{if(v)navigate(()=>{month.value=v;return load();});},{type:'month'}),
+          h('div',{class:'pz-nav'},[nav('内容',library),...Object.entries(admin.value?{...native,...operations}:native).map(([collection,label])=>h(resolveComponent('router-link'),{to:'/content/'+collection},()=>label))]),
+          line(h('h2',library[area.value]),
             h('a',{href:'/pazuani/catalog',target:'_blank',rel:'noopener'},'公开图鉴 ↗'),
-            button('刷新',()=>navigate(async()=>{await refresh();await reloadDetail();})),
-            button('保存修改',saveAll,'primary',!pending())),
+            button('刷新',()=>run(async()=>{await refresh();await reloadDetail();}))),
           h('div',{class:'pz-state '+(error.value?'error':''),role:'status'},
-            busy.value?'处理中…':error.value||(pending()?'待保存':status.value)),
-          single.value?main():h('div',{class:'pz-grid'},[list(),main()])
+            busy.value?'处理中…':error.value),
+          h('div',{class:'pz-grid'},[list(),main()])
         ])
       ])
     });

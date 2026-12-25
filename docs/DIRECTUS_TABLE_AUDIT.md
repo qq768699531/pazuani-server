@@ -9,12 +9,12 @@
 |管理方式|单主键|联合主键|合计|允许的入口|
 |---|---:|---:|---:|---|
 |表单|6|0|6|优先用原生字段和表单，限指定字段。先接通版本校验与保存，再开写权限|
-|业务操作|21|10|31|原生列表、关联选择、操作表单能用则用，Python 执行完整命令，业务表禁直接增删改|
+|业务操作|23|8|31|原生列表、关联选择、操作表单能用则用，Python 执行完整命令，业务表禁直接增删改|
 |只读|16|12|28|按角色开放查询，敏感数据只提供脱敏摘要，禁止写入|
 |隐藏|23|5|28|业务角色无集合权限，不展示、不导出、不配置关联穿透|
-|总计|66|27|93|当前没有可无条件放开 CRUD 的游戏表|
+|总计|68|25|93|当前没有可无条件放开 CRUD 的游戏表|
 
-[Directus 集合限制](https://directus.com/docs/guides/data-model/collections)包含联合主键。27 张联合主键表保留原键。10 张业务操作表按所属对象成组提交，12 张查询表经现有或新增的受限只读接口展示，5 张隐藏表无需映射。不要让 Studio 把联合键的第一列当成唯一键。仅为展示不改表，不依赖跨库视图。单主键也要验证字符键、BIGINT 精度、类型和缺省值，尤其是玩家 ID、统帅经验和武将生命值。
+[Directus 集合限制](https://directus.com/docs/guides/data-model/collections)包含联合主键。武将加成和登录奖励已按用户要求改为自增主键，原键保留唯一约束。其余 25 张联合主键表保留原键。8 张业务操作表按所属对象成组提交，12 张查询表经现有或新增的受限只读接口展示，5 张隐藏表无需映射。不要让 Studio 把联合键的第一列当成唯一键。仅为展示不改表，不依赖跨库视图。单主键也要验证字符键、BIGINT 精度、类型和缺省值，尤其是玩家 ID、统帅经验和武将生命值。
 
 ### 缓存与生效范围
 
@@ -93,21 +93,21 @@
 |45|[commander_experience](../src/database/statements.sql#L1044)|`user_id`|业务操作|库|经验合法且可映射到等级，与恢复上限、锚点一起重算|
 |46|[player_home_settings](../src/database/statements.sql#L1051)|`user_id`|表单|库|显示名与首页字段走原校验，保留关联状态和分区版本，勿直接覆盖其他来源|
 |47|[chara_boost_revision](../src/database/statements.sql#L1062)|`id`|隐藏|组|加成单例版本加锁，整组保存成功才递增，包括清空|
-|48|[chara_boost](../src/database/statements.sql#L1068)|`chara_id,start_date`|业务操作|组|核武将可用性、倍率、关卡标志和起止时间，同武将区间不重叠，按当前时刻查询|
-|49|[account_deletions](../src/database/statements.sql#L1106)|`user_id`|业务操作|库|只提供带原版本的撤销注销操作，核申请及期限，不直接删除账号|
-|50|[mobage_devices](../src/database/statements.sql#L1111)|`device_id`|隐藏|库|设备绑定与会话标识仅认证流程使用，禁止浏览、导出和修订|
-|51|[mobage_accounts](../src/database/statements.sql#L1118)|`user_id`|隐藏|库|账号身份仅由账号生命周期维护，不映射为 Directus 用户|
-|52|[account_display_names](../src/database/statements.sql#L1136)|`user_id`|只读|库|账号显示名与玩家首页分开，限制可见范围，不开放直接改名|
-|53|[tutorial_resource_uses](../src/database/statements.sql#L1163)|`user_id`|隐藏|库|教程资源消耗及伤害快照与结算绑定，防重复处理|
-|54|[home_state_migrations](../src/database/statements.sql#L1181)|`user_id`|隐藏|库|快照摘要仅内部使用，不增加旧档兼容或人工迁移|
-|55|[admin_mail_drafts](../src/database/statements.sql#L1335)|`user_id`|隐藏|库|草稿版本、正文和金额不等于已发邮件，不新增发送入口|
-|56|[draw_rosters](../src/database/statements.sql#L1343)|`kind`|隐藏|组|按池锁定并比较名单版本，不允许单改 revision|
-|57|[draw_members](../src/database/statements.sql#L1347)|`kind,char_id`|业务操作|组|同池去重、核资格与顺序，权重 1–1000000，遵守仅名单池限制，抽取时再过滤|
-|58|[login_rewards](../src/database/statements.sql#L1400)|`period,ordinal`|业务操作|组|YYYY-MM 按实际天数配置完整月或清空，核奖励类型、数量及整月版本|
-|59|[gift_revision](../src/database/statements.sql#L1419)|`id`|隐藏|组|礼包整组版本仅由保存事务更新，冲突整组拒绝|
-|60|[gift_materials](../src/database/statements.sql#L1424)|`id`|业务操作|组|素材 ID、类别、图标、价格及名称须与既有库存一致，随礼包保存|
-|61|[gift_campaigns](../src/database/statements.sql#L1430)|`id`|业务操作|组|活动编号、类型、顺序、时间和回归天数一起校验，保留 UTC 登录日期口径|
-|62|[gift_rewards](../src/database/statements.sql#L1437)|`campaign,ordinal`|业务操作|组|核顺序、类型、数量、资源引用、武将正图鉴号和等级，保留整包延期、溢出邮件与领取去重|
+|48|[chara_boost](../src/database/statements.sql#L1068)|`id`|业务操作|组|原生集合，武将与起始时间唯一。核武将可用性、倍率、关卡标志和起止时间，同武将区间不重叠，按当前时刻查询|
+|49|[account_deletions](../src/database/statements.sql#L1113)|`user_id`|业务操作|库|只提供带原版本的撤销注销操作，核申请及期限，不直接删除账号|
+|50|[mobage_devices](../src/database/statements.sql#L1118)|`device_id`|隐藏|库|设备绑定与会话标识仅认证流程使用，禁止浏览、导出和修订|
+|51|[mobage_accounts](../src/database/statements.sql#L1125)|`user_id`|隐藏|库|账号身份仅由账号生命周期维护，不映射为 Directus 用户|
+|52|[account_display_names](../src/database/statements.sql#L1143)|`user_id`|只读|库|账号显示名与玩家首页分开，限制可见范围，不开放直接改名|
+|53|[tutorial_resource_uses](../src/database/statements.sql#L1170)|`user_id`|隐藏|库|教程资源消耗及伤害快照与结算绑定，防重复处理|
+|54|[home_state_migrations](../src/database/statements.sql#L1188)|`user_id`|隐藏|库|快照摘要仅内部使用，不增加旧档兼容或人工迁移|
+|55|[admin_mail_drafts](../src/database/statements.sql#L1342)|`user_id`|隐藏|库|草稿版本、正文和金额不等于已发邮件，不新增发送入口|
+|56|[draw_rosters](../src/database/statements.sql#L1350)|`kind`|隐藏|组|按池锁定并比较名单版本，不允许单改 revision|
+|57|[draw_members](../src/database/statements.sql#L1354)|`kind,char_id`|业务操作|组|同池去重、核资格与顺序，权重 1–1000000，遵守仅名单池限制，抽取时再过滤|
+|58|[login_rewards](../src/database/statements.sql#L1407)|`id`|业务操作|组|原生集合，月份与登录次数唯一。YYYY-MM 按实际天数配置完整月或清空，核奖励类型、数量及整月版本|
+|59|[gift_revision](../src/database/statements.sql#L1428)|`id`|隐藏|组|礼包整组版本仅由保存事务更新，冲突整组拒绝|
+|60|[gift_materials](../src/database/statements.sql#L1433)|`id`|业务操作|组|素材 ID、类别、图标、价格及名称须与既有库存一致，随礼包保存|
+|61|[gift_campaigns](../src/database/statements.sql#L1439)|`id`|业务操作|组|原生集合，活动编号、类型、顺序、时间和回归天数一起校验，保留 UTC 登录日期口径|
+|62|[gift_rewards](../src/database/statements.sql#L1446)|`campaign,ordinal`|业务操作|组|核顺序、类型、数量、资源引用、武将正图鉴号和等级，保留整包延期、溢出邮件与领取去重|
 
 ## 规则、武将与基础定义
 

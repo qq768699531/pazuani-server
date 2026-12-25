@@ -58,7 +58,10 @@ def save(db, rows, expected):
         # The MySQL adapter locks this singleton FOR UPDATE.
         if _revision(connection) != expected:
             raise RevisionConflict("character boost schedule changed")
-        connection.execute(_sql("chara_boost_clear"))
+        # Keep Directus record IDs for unchanged business keys.
+        removed = set(connection.execute(_sql("chara_boost_keys"))) - {v[:2] for v in values}
+        if removed:
+            connection.executemany(_sql("chara_boost_remove"), sorted(removed))
         if values:
             connection.executemany(_sql("chara_boost_insert"), values)
         connection.execute(_sql("chara_boost_advance"))
