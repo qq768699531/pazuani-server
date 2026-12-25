@@ -57,8 +57,8 @@ def configure(pool, *, apply=False):
             (collection,icon,display_template,translations,accountability,sort)
             VALUES ('characters','person','{{collection_no}} · {{name}}',%s,NULL,7)""", (labels("武将资料"),))
         for index, (key, label) in enumerate(FIELDS.items(), 1):
-            hidden = key in ("form_revision", "collection_visible")
-            fixed = hidden or key in ("id", "awake_model_id")
+            hidden = key in ("form_revision", "collection_visible", "awake_model_id")
+            fixed = hidden or key == "id"
             interface = "pazuani-item-identity" if key == "id" else "input"
             c.execute("""INSERT INTO directus_fields
                 (collection,field,special,interface,readonly,hidden,sort,width,translations,required,note)

@@ -41,7 +41,7 @@ Directus 与游戏共用 pazuani。原生集合为 stars、chara_boost、login_r
 
 ### 武将资料原生表单
 
-原版 6.3.0 的 `MyPageCharaStatusDetailTask_methods.txt` 第 57–64 行读取库存实例的参数与技能，194–197、470–472 行读取名称，290–298 行读取觉醒参数，508–511 行区分技能槽。后台只编辑定义，不改库存实例、发现记录和解锁条件。图鉴号、模型 ID 与武将 ID 独立维护，换装不单独编辑。
+原版 6.3.0 的 `MyPageCharaStatusDetailTask_methods.txt` 第 57–64 行读取库存实例的参数与技能，194–197、470–472 行读取名称，290–298 行读取觉醒参数，508–511 行区分技能槽。后台只编辑定义，不改库存实例、发现记录和解锁条件。图鉴号、模型 ID 与武将 ID 独立维护，觉醒图不单独编辑。
 
 - 在技能集合上线后运行 `python tools/directus_characters.py --runtime runtime` 预检，停止 Directus 后加 `--apply` 注册元数据。仅从排除清单移出 characters，保留其他关联表的排除配置，部署配套服务和扩展。脚本不写武将数据，不变更表结构。
 - 列表直接读取 characters。单条详情通过 Hook 校验角色和行权限后向游戏服务获取同一快照，成长、技能、加护、必杀覆盖和觉醒使用 Directus 别名字段及标准输入框。生命值以十进制文本传输，避免浏览器丢失 64 位整数精度。字段编号请对照技能和星级资料。
@@ -54,14 +54,15 @@ Directus 与游戏共用 pazuani。原生集合为 stars、chara_boost、login_r
 - 在武将集合上线后执行 `python tools/directus_stories.py --runtime runtime` 预检。检查所有普通篇章各自对应一个事件，且完整覆盖 75 个事件。停止后台后加 `--apply` 写入 Directus 元数据，从排除清单移出 story_schedule，更新游戏服务和五个扩展。保持 story_edits、story_actors 等表隐藏。
 - 打开 /admin/content/story_schedule。列表将 payload 显示为当前生效的篇章名，支持按名称和篇章号快速搜索。编辑时的名称、角色、对白和图层经游戏服务校验后，只写 story_edits。前置条件和事件关联固定。角色模型及星级是共享配置，角色名称不可改。对白使用重复列表逐条编辑，时间轴为 JSON。
 - 全部剧情共享一个版本。保存时先验证图、角色与脚本，编译并回读 XML、TXT 资源，再按版本条件提交。重新读取覆盖层，脚本解析和资源包重写缓存按内容命中，游戏资源按新字节生成 ETag。不会覆盖原始资源，也不生成 Directus 修订。
-- 武将资料使用原生 cards，图像来源选「小头像」，按图鉴号排序。表单以两行显示小头像、立绘及对应的换装图。avatar、portrait、costume_avatar、costume_portrait 是 MySQL 只读隐形虚拟列，按数据库 model_id 生成文件 UUID，原有种子导入与游戏字段投影不变。模型修改仍走游戏校验与缓存刷新，重新读取时自动关联。安装时对全局和个人的未命名视图追加独立武将筛选，保留原排序、附加筛选和模型资源书签。清空筛选仍可查看底层记录。
+- 武将资料使用原生 cards，图像来源选「小头像」，按图鉴号排序。表单以两行显示小头像、立绘及对应的觉醒图。avatar、portrait、costume_avatar、costume_portrait 是 MySQL 只读隐形虚拟列，按数据库 model_id 生成文件 UUID，原有种子导入与游戏字段投影不变。模型修改仍走游戏校验与缓存刷新，重新读取时自动关联。安装时对全局和个人的未命名视图追加独立武将筛选，保留原排序、附加筛选和模型资源书签。清空筛选仍可查看底层记录。
+- Directus 12.8 的禁用图片控件使用 `mix-blend-mode: luminosity`。安装工具在项目自定义 CSS 中仅对武将四个图片字段恢复 `normal`，保留只读、禁止上传和替换、保存时拒绝改图的限制。更新已有项目时可在事务中单独调用 `tools.directus_avatars.install_image_display`，无需重建关联或重新解码。
 - 安装星级与模型书签后，用 `python tools/directus_avatars.py --runtime runtime --assets current/game/assets --cache directus/avatar-sync/cache --uploads directus/app/uploads` 预检，目录须与实际资源和 Directus local 存储一致。备份视图和扩展，加 `--apply` 安装或从单头像版本升级，更新 hook 和 interface，移除 directus-extension-pazuani-layout 后重启后台。先校验并发布文件，再注册虚拟列，最后在同一事务内更新 Directus 元数据。批量导入直接写本地 PNG 和 directus_files 元数据，使用专用文件夹「武将小头像」和「武将立绘」。当前基础权限按整张表生效，仅给资料编辑和游戏管理员增加文件读取权限。文件库须专用于可共享的游戏图片，勿放私密文件，安装与同步检测到其他文件夹的文件会停止。
-- 更新资源后用同一命令加 `--sync --apply`。将两个 Python 工具放入 directus/avatar-sync/tools，按部署路径安装并启用 tools/pazuani-avatar-sync.service，游戏服务启动后自动同步。全量解码可先用 `python tools/render_avatars.py --runtime runtime --assets current/game/assets --target directus/avatar-sync/cache --workers 3` 独立暂存，再用安装命令核验。按资源包和解码元数据摘要重用预览，PNG 变化后更换磁盘文件名并刷新 modified_on，文件 ID 不变。缓存和 uploads 需可写。同步任务只读游戏资源。换装关联沿用 atlas.publish 的模型配对规则，取原模型号加 300000 且已有完整资源的记录，未配对的两列为 NULL。配对清单取自建列时核验的模型集合。增删换装配对时须重跑安装命令更新生成列表达式，日常同步不会改表。
-- 安卓 6.3.0 的 Common/Utility_methods.txt 中 GetSCharaFilePath、LoadSCharaTex（1290、1543–1588）按模型定位小头像，检查本地资源，缺失时请求资源包。MyPageCharaStatusDetailTask_methods.txt 的 AddSCharaTexCache（581）记录头像缓存入口。同文件 GetLCharaFilePath、LoadLCharaTex（1302、1489–1534）按模型号定位立绘包并请求加载。StockChara_methods.txt（113–151）区分 costume_change_id 与 awake_model_id。用户确认本次接入的是 72 个换装模型，不改觉醒参数。游戏仍下发原 AssetBundle，Directus 的 PNG 仅供后台展示。
+- 更新资源后用同一命令加 `--sync --apply`。将两个 Python 工具放入 directus/avatar-sync/tools，按部署路径安装并启用 tools/pazuani-avatar-sync.service，游戏服务启动后自动同步。全量解码可先用 `python tools/render_avatars.py --runtime runtime --assets current/game/assets --target directus/avatar-sync/cache --workers 3` 独立暂存，再用安装命令核验。按资源包和解码元数据摘要重用预览，PNG 变化后更换磁盘文件名并刷新 modified_on，文件 ID 不变。缓存和 uploads 需可写。同步任务只读游戏资源。觉醒图片关联沿用 atlas.publish 的模型配对规则，取原模型号加 300000 且已有完整资源的记录，未配对的两列为 NULL。配对清单取自建列时核验的模型集合。增删觉醒图片配对时须重跑安装命令更新生成列表达式，日常同步不会改表。
+- 安卓 6.3.0 的 Common/Utility_methods.txt 中 GetSCharaFilePath、LoadSCharaTex（1290、1543–1588）按模型定位小头像，检查本地资源，缺失时请求资源包。MyPageCharaStatusDetailTask_methods.txt 的 AddSCharaTexCache（581）记录头像缓存入口。同文件 GetLCharaFilePath、LoadLCharaTex（1302、1489–1534）按模型号定位立绘包并请求加载。StockChara_methods.txt（113–151）区分 costume_change_id 与 awake_model_id。按用户更正，后台将这 72 组配对图标为觉醒图片。保留已有虚拟列名以维持关联，隐藏表单中的 awake_model_id。游戏切图门槛未定，不修改玩家状态、协议及游戏选图规则。游戏仍下发原 AssetBundle，Directus 的 PNG 仅供后台展示。
 
 ### 模型资源与星级
 
-- 在武将集合的「模型资源」共享书签中查看模型，保留原有武将图鉴和个人视图。模型来自 atlas 的资源清单、基础模型和换装、觉醒引用的并集。按模型编号、武将名称或武将 ID 检索，使用资源状态筛选。点击卡片预览立绘，点击关联武将进入原生表单。未关联资源不会创建武将。头像和立绘按摘要取图，页面回到前台或点击刷新时重新核对清单版本。
+- 在武将集合的「模型资源」共享书签中查看模型，保留原有武将图鉴和个人视图。模型来自 atlas 的资源清单、基础模型和觉醒图片引用的并集。按模型编号、武将名称或武将 ID 检索，使用资源状态筛选。点击卡片预览立绘，点击关联武将进入原生表单。未关联资源不会创建武将。头像和立绘按摘要取图，页面回到前台或点击刷新时重新核对清单版本。
 - 星级集合 stars 只读，按显示星数排序。ID 0 对应一星，ID 2 到 7 对应同值星数。武将编辑仍走原服务端校验和目录发布。固定映射来自数据库定义模块的 STAR_LEVELS，用户同意补齐缺失映射。登记工具发现冲突即停止。
 - 运营集合部署后，仓库根目录把 src 和根目录加入 PYTHONPATH，运行 `python tools/directus_resources.py --runtime runtime` 预检。备份旧扩展和配置，停止后台后加 `--apply`，同一事务补齐星级、注册原生只读字段和权限、创建武将集合书签。只从 DB_EXCLUDE_TABLES 移除 stars。安装 models 布局并更新 module、hook 和新环境用的 seed.json。启动 Directus 后核对两种角色与访客权限。原管理模块仅提供导航。
 
@@ -231,7 +232,7 @@ MobageSDK 项目约定仅适用于隔离的测试服。创建订单会直接向�
 
 后台列表点击列标题依次切换升序、降序和默认顺序，点击列内漏斗打开筛选弹窗，名称或玩家 ID 列的漏斗定位关键词。武将属性和星级分列显示。多项条件与已应用的关键词同时生效，先筛选和排序再分页。全部重置同时清除关键词、筛选和排序。武将 ID 和图鉴号可独立设置范围，并与属性和星级组合。范围包含上下限，任一端可留空，两端相同表示精确匹配。模型 ID、关联数、玩家的初始角色 ID、道具 ID、图标 ID、技能及必杀 ID 和技能数也支持范围筛选。道具、卡池、技能、必杀和技能效果使用各自的字段。
 
-武将详情分为「基础信息」「技能」「必杀」「成长数值」「模型」「觉醒」「来源依据」。基础信息编辑图鉴号、名称、星级和属性。技能页配置常时技能和三个觉醒槽，解锁等级在成长数值中设置。必杀页配置类型、协议参数和加护槽上限。大立绘、换装预览和资源选择在模型页，觉醒初始值单独编辑。两个页签共用一份草稿和版本号。来源依据展示当前武将的报道、截图和原文链接。修改等级上限不重算已有实例的等级和经验。成长率按原始协议值保存，游戏效果和计算规则尚未验证。修改定义会刷新服务内数据，直接修改 MySQL 数据则需要重新加载服务。
+武将详情采用 Directus 原生表单。基础和觉醒的小头像、立绘按模型自动关联，只读显示。修改等级上限不重算已有实例的等级和经验。成长率按原始协议值保存，游戏效果和计算规则尚未验证。修改定义会刷新服务内数据，直接修改 MySQL 数据则需要重新加载服务。
 
 武将觉醒初始生命、攻击、回复、等级和费用系数可按当前服务器规则编辑，只影响之后授予的实例，不改现有玩家实例；达到配置的最高觉醒等级时自动设置满级标志。模型仅允许换成已有武将使用的非零模型，存在玩家数据或抽卡历史、或会导致剧情模型失去引用时拒绝更换；可选模型不保证资源存在。觉醒模型、特殊加成和出售值的实际语义尚未核实，不开放编辑。
 
@@ -275,7 +276,7 @@ MobageSDK 项目约定仅适用于隔离的测试服。创建订单会直接向�
 
 原版只有武将图鉴。妖魔讨伐是战斗玩法。客户端 v63000 的 GameCockpit.EnemyLoad 在 0x7B6AEC、0x7B6AF8 读取 BattleSlot.param.model_id，在 0x7B6CAC 调用 GetLCharaFilePath。这条路径只读取大立绘，无法据此判定具体关卡、镜像关系或武将的获取途径。
 
-- 模型资源库只提供预览和关联查询。武将基础、换装或觉醒模型可跳转到对应武将，换装不单独进入图鉴。选择「补制头像」可查看已登记的补制头像，包括之前启动时生成的文件，也可查询 `GET /admin/api/atlas?kind=models&filter=generated`。条目的 `generated_avatar` 表示头像来源。
+- 模型资源库只提供预览和关联查询。基础模型和觉醒模型可跳转到对应武将，觉醒图不单独进入图鉴。选择「补制头像」可查看已登记的补制头像，包括之前启动时生成的文件，也可查询 `GET /admin/api/atlas?kind=models&filter=generated`。条目的 `generated_avatar` 表示头像来源。
 - 项目规则要求配置了资源目录的服务同时有可用的立绘和头像。缺图且补制失败的武将仍保留定义，暂不进入公开图鉴和后续抽取。未配置资源目录时按武将定义判断。
 - 妖魔讨伐沿用待核实选敌规则。新讨伐从可用武将中选取对手，按讨伐等级设置生命、攻击和防御。协战和重试沿用创建时的武将参数，战斗不会自动授予或发现该武将。
 

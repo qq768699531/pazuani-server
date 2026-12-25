@@ -259,7 +259,9 @@ def verify(url, env, game):
         versions = atlas.versions(game)
         body = dict(_original=row["form_revision"], name=f"hero {index}", em_hpmax=str(2**53+1+index),
                     awake_hp_up=str(3+index))
-        for bad in (dict(avatar=file_id(2)), dict(skill_1="-1"), dict(collection_visible="1"), dict(awake_lv="999")):
+        for field in ("avatar", "portrait", "costume_avatar", "costume_portrait"):
+            api(path, user, "PATCH", {**body, field: file_id(2)}, 400)
+        for bad in (dict(skill_1="-1"), dict(collection_visible="1"), dict(awake_lv="999")):
             api(path, user, "PATCH", {**body, **bad}, 400)
         assert atlas.versions(game) is versions
         updated = api(path, user, "PATCH", body)
@@ -418,7 +420,12 @@ def verify_forms(url, env, game):
             image.wait_for()
             page.wait_for_function("img => img.naturalWidth > 1", arg=image.element_handle())
             assert "system-large-contain" in image.get_attribute("src")
-        print("Native costume images OK")
+            expect(image).to_have_css("mix-blend-mode", "normal")
+            expect(page.locator(f'[data-field="{key}"] .image-preview.disabled')).to_be_visible()
+        expect(page.locator('[data-field="awake_model_id"]')).to_have_count(0)
+        for key, label in (("costume_avatar", "觉醒小头像"), ("costume_portrait", "觉醒立绘")):
+            expect(page.locator(f'[data-field="{key}"]')).to_contain_text(label)
+        print("Native awakening images OK")
         verify_resources(page, url)
         page.goto(url + "/admin/content/story_schedule/101")
         title = page.locator('[data-field="payload"] input').first

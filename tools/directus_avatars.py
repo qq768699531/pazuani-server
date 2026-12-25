@@ -84,6 +84,39 @@ def provision_columns(c, expressions, columns):
         c.execute("ALTER TABLE characters " + ", ".join(clauses))
 
 
+# Directus 12.8 applies luminosity blending to disabled file-image controls.
+# Target only these previews, leaving the native readonly behavior intact.
+IMAGE_CSS = (
+    '[data-collection="characters"]:is('
+    + ", ".join(f'[data-field="{field}"]' for field in FIELDS)
+    + ') .image-preview.disabled:not(.non-editable) img { mix-blend-mode: normal; }'
+)
+
+
+def image_labels(field):
+    label = ("觉醒" if field.startswith("costume_") else "") + ART[field.split("_")[-1]][2]
+    return json.dumps([dict(language=k, translation=label) for k in ("zh-CN", "en-US")])
+
+
+def install_image_display(c):
+    # The paired artwork is labeled 觉醒 by project decision. The client protocol
+    # retains its independent awake_model_id and costume_change_id fields.
+    c.execute("""UPDATE directus_fields SET hidden=1
+                 WHERE collection='characters' AND field='awake_model_id' AND readonly=1""")
+    for field in ("costume_avatar", "costume_portrait"):
+        c.execute("""UPDATE directus_fields SET translations=%s
+                     WHERE collection='characters' AND field=%s AND readonly=1 AND interface='file-image'""",
+                  (image_labels(field), field))
+    c.execute("SELECT id,custom_css FROM directus_settings FOR UPDATE")
+    settings = c.fetchall()
+    if len(settings) != 1:
+        raise ValueError("expected a single Directus project")
+    key, css = settings[0]
+    if IMAGE_CSS not in (css or ""):
+        c.execute("UPDATE directus_settings SET custom_css=%s WHERE id=%s",
+                  ((css + "\n" if css else "") + IMAGE_CSS, key))
+
+
 def install_cards(c, policies, registered):
     if not registered:
         for policy in policies:
@@ -98,13 +131,13 @@ def install_cards(c, policies, registered):
             c.execute("UPDATE directus_fields SET sort=%s WHERE collection='characters' AND field=%s",
                       (index, field))
             continue
-        label = ("换装" if field.startswith("costume_") else "") + ART[field.split("_")[-1]][2]
         c.execute("""INSERT INTO directus_fields
             (collection,field,special,interface,display,readonly,hidden,sort,width,translations)
             VALUES ('characters',%s,'file','file-image','image',1,0,%s,'half',%s)""",
-                  (field, index, json.dumps([dict(language=k, translation=label) for k in ("zh-CN","en-US")])))
+                  (field, index, image_labels(field)))
         c.execute("""INSERT INTO directus_relations (many_collection,many_field,one_collection)
                      VALUES ('characters',%s,'directus_files')""", (field,))
+    install_image_display(c)
     c.execute("""UPDATE directus_fields SET options=%s
                  WHERE collection='characters' AND field IN ('avatar','portrait','costume_avatar','costume_portrait')""",
               (json.dumps(dict(crop=False, enableCreate=False, enableSelect=False)),))

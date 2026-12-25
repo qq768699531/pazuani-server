@@ -330,7 +330,7 @@ class AdminHttpTests(unittest.TestCase):
         atlas.publish(server, character_definitions.load(server.db))
         self.assertEqual(current, server.character_catalog)
 
-    def test_costume_art_is_linked_to_the_base_character(self):
+    def test_awakening_art_is_linked_to_the_base_character(self):
         from game.admin import atlas
 
         complete = {1, 300001}
@@ -345,6 +345,7 @@ class AdminHttpTests(unittest.TestCase):
         model = atlas.view(self.server, "kind=models&search=300001")["items"][0]
         self.assertEqual(model["characters"], [])
         self.assertEqual(model["links"][0]["id"], 1)
+        self.assertEqual(model["links"][0]["usage"], "觉醒模型")
         self.assertEqual(gacha.pool_ids(self.server.character_catalog), [1])
         complete.remove(300001)
         atlas.publish(self.server, self.server.character_catalog)

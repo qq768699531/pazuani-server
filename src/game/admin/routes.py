@@ -93,7 +93,7 @@ def _serve_characters(self, parsed, match):
             result = _character_page(self, query)
     if match:
         if atlas.is_costume(key, row):
-            raise LookupError("换装资源请从对应武将查看")
+            raise LookupError("觉醒图片请从对应武将查看")
         result = admin_database.character_detail(self.server.db, key)
         result["costume_model_id"] = row.get("costume_model_id")
     if requested == [version] and versions is atlas.versions(self.server):
@@ -144,7 +144,7 @@ def _validate_initial_model(self, payload):
         models = getattr(self.server.resource_catalog, "complete_models", None)
         value = str(payload["changes"]["model_id"])
         if re.fullmatch(r"[0-9]{1,10}", value) and int(value) >= atlas.COSTUME_OFFSET:
-            raise ValueError("换装资源不能作为基础模型")
+            raise ValueError("觉醒图片不能作为基础模型")
         if models is not None and (not re.fullmatch(r"[0-9]{1,10}", value) or int(value) not in models):
             raise ValueError("武将需要完整立绘和头像")
 
@@ -268,7 +268,7 @@ class AdminHandler:
                 key = int(form[1])
                 row = self.server.character_catalog.get(key, {})
                 if atlas.is_costume(key, row):
-                    raise LookupError("换装资源请从对应武将查看")
+                    raise LookupError("觉醒图片请从对应武将查看")
                 form_data = admin_database.character_detail(self.server.db, key, form=True)
                 if str(row.get("model_id")) == form_data["model_id"]:
                     form_data["costume_model_id"] = row.get("costume_model_id")

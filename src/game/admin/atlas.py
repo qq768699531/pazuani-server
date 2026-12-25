@@ -1,4 +1,4 @@
-"""Server-only atlas policy. Costume artwork stays linked to its base character."""
+"""Server-only atlas policy. Awakening artwork stays linked to its base character."""
 from collections import defaultdict
 import secrets
 from urllib.parse import parse_qs
@@ -162,10 +162,12 @@ def view(server, query):
         if is_costume(key, row):
             continue
         character = dict(id=key, name=row["name"], playable=not row.get("resource_only"))
-        by_model[row["model_id"]].append(character)
-        for field, usage in (("costume_model_id", "换装模型"), ("awake_model_id", "觉醒模型")):
-            if row.get(field):
-                links[row[field]].append(dict(character, kind="characters", usage=usage))
+        model = row["model_id"]
+        by_model[model].append(character)
+        # Admin artwork pairing does not set the in-game awakening state.
+        for linked_model in {row.get("costume_model_id"), row.get("awake_model_id")}:
+            if linked_model and linked_model != model:
+                links[linked_model].append(dict(character, kind="characters", usage="觉醒模型"))
 
     rows = []
     for key in sorted(artwork.keys() | by_model.keys() | links.keys()):
