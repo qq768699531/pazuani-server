@@ -113,13 +113,15 @@ def initialize_display_name(db, user_id, default_display_name):
     """Persist the account name independently and initialize a save's missing name."""
     numeric_rules.validate_display_name(default_display_name)
     with database.commander.commander_transaction(db) as transaction:
+        # Lock the save before the account name, as menu() does.
+        has_save = transaction.save_exists(user_id)
         name = _account_display_name(transaction, user_id)
         if name is None:
             transaction.initialize_account_display_name(user_id, default_display_name)
             name = _account_display_name(transaction, user_id)
             if name is None:
                 raise HomeUnavailable("account_display_name_initialization_failed")
-        if not transaction.save_exists(user_id):
+        if not has_save:
             return True
         row = transaction.home_settings(user_id)
         if row is None:

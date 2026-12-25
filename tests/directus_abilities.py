@@ -1,0 +1,226 @@
+"""Opt-in Directus 12.8 + MySQL 8 + real game gateway integration test."""
+from contextlib import contextmanager
+from concurrent.futures import ThreadPoolExecutor
+from http.server import ThreadingHTTPServer
+import json
+import os
+from pathlib import Path
+import secrets
+import shutil
+import socket
+import subprocess
+import sys
+import tempfile
+import threading
+import time
+from urllib.error import HTTPError
+from urllib.request import Request, urlopen
+import uuid
+
+from database import player
+from game import character_definitions
+from game.admin import atlas
+from game.launcher import ServerHandler
+from tests.isolated_server import endpoint
+from tests.mysql_instance import instance, seed_db
+from tools.directus_abilities import configure, EXCLUDED
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "tools"))
+from directus_merge import copy_studio
+
+
+@contextmanager
+def studio():
+    mysql = instance()
+    db = seed_db()
+    player.initialize_saves(db)
+    lab = ROOT / "artifacts/directus-lab"
+    temp = Path(mysql.temp.name)
+    with tempfile.TemporaryDirectory(dir=lab) as directory:
+        with run_studio(mysql, db, temp, lab, Path(directory)) as args:
+            yield args
+
+
+@contextmanager
+def run_studio(mysql, db, temp, lab, extensions):
+    for kind in ("interface", "hook", "module", "endpoint"):
+        name = "directus-extension-pazuani-" + kind
+        shutil.copytree(ROOT / "src/game/admin/directus" / name, extensions / name)
+    with socket.socket() as sock:
+        sock.bind(("127.0.0.1", 0))
+        port = sock.getsockname()[1]
+    url = f"http://127.0.0.1:{port}"
+    pwd = secrets.token_hex(18)
+    cli = ["node", "node_modules/directus/cli.js"]
+    with ThreadingHTTPServer(("127.0.0.1", 0), ServerHandler) as game:
+        game.db = db
+        game.trusted_proxies = ()
+        game.admin_lock = threading.Lock()
+        game.game_endpoint = endpoint(game.server_port)
+        game.admin_gateway = secrets.token_hex(36)
+        game.resource_catalog = None
+        game.diagnostic_path = None
+        atlas.publish(game, character_definitions.load(db))
+        (temp / "wiki-gateway.key").write_text(game.admin_gateway)
+        (temp / "listeners.json").write_text(json.dumps(dict(
+            bind="127.0.0.1", port=game.server_port, public_origin=game.game_endpoint.origins[0])))
+        env = dict(os.environ, SECRET=secrets.token_hex(36), HOST="127.0.0.1", PORT=str(port),
+                   PUBLIC_URL=url, DB_CLIENT="mysql", DB_HOST="127.0.0.1", DB_PORT=str(mysql.options["port"]),
+                   DB_USER="root", DB_PASSWORD=mysql.options["password"], DB_DATABASE="pazuani_test",
+                   DB_EXCLUDE_TABLES=",".join(EXCLUDED), TELEMETRY="false", CACHE_ENABLED="false",
+                   ADMIN_EMAIL="admin@example.org", ADMIN_PASSWORD=pwd, PAZUANI_PRIVATE=str(temp),
+                   EXTENSIONS_PATH="./" + extensions.name, EXTENSIONS_MUST_LOAD="true", PM2_HOME=str(temp / "pm2"))
+        with mysql.admin.cursor() as cur:
+            cur.execute("CREATE DATABASE `pazuani-wiki`")
+        subprocess.run(cli + ["bootstrap"], env=dict(env, DB_DATABASE="pazuani-wiki"), cwd=lab, check=True)
+        with mysql.admin.cursor() as cur:
+            cur.execute("INSERT IGNORE INTO `pazuani-wiki`.directus_settings(id) VALUES (1)")
+            for name, key in (("资料编辑", "PAZUANI_EDITOR_ROLE"), ("游戏管理员", "PAZUANI_MANAGER_ROLE")):
+                role, policy, access = (str(uuid.uuid4()) for _ in range(3))
+                cur.execute("INSERT INTO `pazuani-wiki`.directus_roles(id,name) VALUES (%s,%s)", (role, name))
+                cur.execute("INSERT INTO `pazuani-wiki`.directus_policies(id,name,app_access) VALUES (%s,%s,1)",
+                            (policy, name))
+                cur.execute("INSERT INTO `pazuani-wiki`.directus_access(id,role,policy) VALUES (%s,%s,%s)",
+                            (access, role, policy))
+                env[key] = role
+        with mysql.template.lease() as conn:
+            copy_studio(conn, apply=True)
+        configure(mysql.template, apply=True)
+        mysql.template.verify()
+        threading.Thread(target=game.serve_forever, daemon=True).start()
+        process = subprocess.Popen(cli + ["start"], env=env, cwd=lab)
+        try:
+            for _ in range(90):
+                if process.poll() is not None:
+                    raise RuntimeError("Directus stopped")
+                try:
+                    with urlopen(url + "/server/ping", timeout=2) as response:
+                        if response.status == 200:
+                            break
+                except OSError:
+                    time.sleep(1)
+            else:
+                raise TimeoutError("Directus did not start")
+            yield url, env, game
+        finally:
+            process.terminate()
+            game.shutdown()
+            process.wait(timeout=30)
+
+
+def verify(url, env, game):
+    def api(path, token=None, method="GET", data=None, expected=200):
+        headers = {"Content-Type": "application/json", "Origin": url}
+        if token:
+            headers["Authorization"] = "Bearer " + token
+        request = Request(url + path, method=method, headers=headers,
+                          data=json.dumps(data).encode() if data is not None else None)
+        try:
+            with urlopen(request, timeout=30) as response:
+                assert response.status == expected
+                return json.load(response)["data"]
+        except HTTPError as error:
+            if error.code != expected:
+                raise AssertionError((path, error.code, error.read()[:300])) from error
+
+    def login(email):
+        return api("/auth/login", method="POST", data=dict(email=email, password=env["ADMIN_PASSWORD"]))["access_token"]
+
+    admin = login(env["ADMIN_EMAIL"])
+    for index, key in enumerate(("PAZUANI_EDITOR_ROLE", "PAZUANI_MANAGER_ROLE")):
+        email = f"staff{index}@example.org"
+        api("/users", admin, "POST", dict(email=email, password=env["ADMIN_PASSWORD"], role=env[key]))
+        user = login(email)
+        api("/items/player_wallets", user, expected=403)
+        for collection, pk, field, value in (
+                ("skill_type_labels", 0, "name", f"type {index}"),
+                ("skills", 2000, "description", f"skill {index}"),
+                ("specials", 2002, "name", f"special {index}"),
+                ("skill_effects", 2000, "em_cnat_red", 0.25 + index),
+                ("special_effects", 2002, "em_spaticonid", 5 + index)):
+            path = f"/items/{collection}/{pk}"
+            api(path, expected=403)
+            old = api(path, user)
+            versions, catalog = atlas.versions(game), game.character_catalog
+            body = {"_original": old, field: value}
+            updated = api(path, user, "PATCH", body)
+            assert str(updated[field]) == str(value)
+            assert atlas.versions(game)["detail"] != versions["detail"]
+            assert (catalog is game.character_catalog) == (collection == "skill_type_labels")
+            assert game.character_catalog == character_definitions.load(game.db)
+            versions = atlas.versions(game)
+            api(path, user, "PATCH", body, 409)
+            api(path, user, "PATCH", {"_original": updated, "id": 55}, 400)
+            api(path, user, "DELETE", expected=403)
+            api("/items/" + collection, user, "PATCH", dict(keys=[pk], data={field:value}), 403)
+            assert atlas.versions(game) is versions
+    row = api("/items/special_effects/2002", user)
+    api("/items/special_effects/2002", user, "PATCH", dict(_original=row, em_geo=-1), 400)
+    assert api("/items/special_effects/2002", user) == row
+    assert atlas.versions(game) is versions
+    path = "/items/skill_effects/2000"
+    old = api(path, user)
+    def concurrent_edit(value):
+        try:
+            api(path, user, "PATCH", {"_original": old, "em_cnat_red": value})
+            return 200
+        except AssertionError as error:
+            if isinstance(error.__cause__, HTTPError):
+                return error.__cause__.code
+            raise
+    with ThreadPoolExecutor(max_workers=2) as executor:
+        assert sorted(executor.map(concurrent_edit, (0.375, 0.625))) == [200, 409]
+    assert game.character_catalog == character_definitions.load(game.db)
+    assert api(path, user)["em_cnat_red"] in (0.375, 0.625)
+    versions = atlas.versions(game)
+    old = api("/items/skills/2000", user)
+    gateway = game.admin_gateway
+    try:
+        game.admin_gateway = secrets.token_hex(36)
+        api("/items/skills/2000", user, "PATCH", dict(_original=old, name="fail closed"), 502)
+        assert api("/items/skills/2000", user) == old
+        assert atlas.versions(game) is versions
+    finally:
+        game.admin_gateway = gateway
+    print("Native permissions, gameplay and snapshots OK", flush=True)
+    return admin
+
+
+def verify_forms(url, env, game):
+    from playwright.sync_api import sync_playwright
+    with sync_playwright() as playwright:
+        browser = playwright.chromium.launch(executable_path=os.environ.get("PAZUANI_TEST_BROWSER"))
+        page = browser.new_page()
+        page.goto(url + "/admin/login")
+        page.locator("input[type=email]").fill("staff0@example.org")
+        page.locator("input[type=password]").fill(env["ADMIN_PASSWORD"])
+        page.locator("input[type=password]").press("Enter")
+        page.wait_for_url("**/content**")
+        for path, values in (("skill_type_labels/0", ["first label", "second label"]),
+                             ("skills/2000", ["skill edit"]), ("specials/2002", ["special edit"]),
+                             ("skill_effects/2000", ["56"]), ("special_effects/2002", ["3"])):
+            page.goto(url + "/admin/content/" + path)
+            field = page.locator("input:not([disabled]):not([readonly])").filter(visible=True).first
+            field.wait_for()
+            page.wait_for_load_state("networkidle")
+            for value in values:
+                if field.input_value() == value:
+                    value = "55"
+                before = atlas.versions(game)
+                field.fill(value)
+                with page.expect_response(lambda r: r.request.method == "PATCH" and "/items/" + path in r.url) as saved:
+                    page.keyboard.press("Control+s")
+                assert saved.value.status == 200, (path, saved.value.text())
+                assert "_original" in saved.value.request.post_data_json
+                page.wait_for_load_state("networkidle")
+                assert before["detail"] != atlas.versions(game)["detail"]
+                assert field.input_value() == value
+                print("Form OK", path)
+        browser.close()
+
+
+if __name__ == "__main__":
+    with studio() as args:
+        verify(*args)
+        verify_forms(*args)

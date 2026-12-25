@@ -1,8 +1,9 @@
 import { h, ref, computed, onMounted, onBeforeUnmount, resolveComponent } from 'vue';
 import { useApi } from '@directus/extensions-sdk';
 
-const library = {characters:'武将图鉴', atlas:'模型资源', skills:'技能', effects:'技能效果', types:'技能类型',
-  specials:'必杀', stories:'剧情', stars:'星级'};
+const library = {characters:'武将图鉴', atlas:'模型资源', stories:'剧情', stars:'星级'};
+const native = {item_master:'道具', skill_type_labels:'技能类型', skills:'技能', skill_effects:'技能效果',
+  specials:'必杀', special_effects:'必杀效果'};
 const operations = {pools:'卡池管理', boost:'武将加成', calendar:'登录奖励', gifts:'礼包管理'};
 const people = {players:'玩家存档', friends:'好友关系'};
 const labels = {...library, ...operations, ...people};
@@ -65,7 +66,7 @@ const Studio = {
     const busy = ref(false), error = ref(''), status = ref(''), poolName = ref(''), poolKind = ref('stepup');
     const roster = ref([]), lookup = ref(''), versions = ref({}), images = ref({}), previews = ref([]);
     const size = 30;
-    let source = {}, timer, skillLibrary;
+    let source = {}, timer;
     const admin = computed(()=>access.value==='admin');
     const isPlayer = computed(()=>['players','friends'].includes(area.value));
     const single = computed(()=>['boost','calendar','gifts'].includes(area.value));
@@ -132,13 +133,8 @@ const Studio = {
         total.value=data.total;
         list=data.players||data.characters||data.items;
       } else {
-        const route=({effects:'skills',types:'skills',pools:'gacha-kinds'})[key]||key;
-        // The three skill views share one multi-megabyte response.
-        if(route==='skills') {
-          skillLibrary ??= await get(route);
-          source=skillLibrary;
-        } else source=await get(route);
-        list=source[({effects:'effects',types:'skill_types',pools:'kinds',stars:'stars',stories:'items'})[key]||'records'];
+        source=await get(key==='pools'?'gacha-kinds':key);
+        list=source[({pools:'kinds',stars:'stars',stories:'items'})[key]||'records'];
         list=list.filter(r=>[r.id,r.name,r.description,r.item_id,r.values?.name,r.kind,r.title,r.group,r.stages?.[0]?.stage]
           .some(v=>v!=null && String(v).toLowerCase().includes(search.toLowerCase())));
         total.value=list.length;
@@ -151,7 +147,6 @@ const Studio = {
       (area.value==='atlas'?'模型 '+r.id:labels[area.value]+' '+id(r));
     async function reloadDetail() {
       const k=selected.value && id(selected.value);
-      skillLibrary=undefined;
       if (area.value==='characters') await refresh();
       await load();
       const row=rows.value.find(r=>id(r)===k);
@@ -164,14 +159,6 @@ const Studio = {
       if(key==='atlas') {
         previews.value=[r.id];
         note.value=[...r.characters,...r.links].map(c=>'#'+c.id+' '+c.name+' '+(c.usage||'')).join(' · ') || '未关联武将';
-      }
-      if(['types','skills','specials'].includes(key)) {
-        const text=pick(r,['name','description']);
-        block('名称与说明',text,(_,v)=>send(key==='types'?'skill-type':key,{id:r.id,kind:r.kind,...v,expected:text}));
-      }
-      if(['effects','skills','specials'].includes(key)) {
-        const effect=source.effects.find(e=>e.id===r.id);
-        if(effect) edit('效果参数',effect.kind+'-effect',{id:effect.id,kind:effect.kind},effect);
       }
       if(key==='stories') story(r);
       if(key==='stars') note.value=Object.entries(await get('stars/'+r.star_id)).map(([k,v])=>k+' · '+JSON.stringify(v)).join('  ');
@@ -444,8 +431,7 @@ const Studio = {
     }
     function prevent(e){if(pending()){e.preventDefault();e.returnValue='';}}
     const activate=()=>{
-      if(document.hidden) skillLibrary=undefined;
-      else if(!pending()&&!busy.value&&access.value!=='guest') refresh().catch(()=>{});
+      if(!document.hidden&&!pending()&&!busy.value&&access.value!=='guest') refresh().catch(()=>{});
     };
     onMounted(()=>run(async()=>{
       access.value=(await api.get('/pazuani/access')).data.access;
@@ -466,7 +452,7 @@ const Studio = {
       default:()=>h('div',{class:'pz'},[
         h('style',css),
         h('fieldset',{disabled:busy.value},[
-          h('div',{class:'pz-nav'},[nav('内容',library),h(resolveComponent('router-link'),{to:'/content/item_master'},()=> '道具'),admin.value&&nav('运营',operations),admin.value&&nav('玩家',people)]),
+          h('div',{class:'pz-nav'},[nav('内容',library),...Object.entries(native).map(([collection,label])=>h(resolveComponent('router-link'),{to:'/content/'+collection},()=>label)),admin.value&&nav('运营',operations),admin.value&&nav('玩家',people)]),
           line(h('h2',labels[area.value]),
             area.value==='calendar'&&input(month.value,v=>{if(v)navigate(()=>{month.value=v;return load();});},{type:'month'}),
             h('a',{href:'/pazuani/catalog',target:'_blank',rel:'noopener'},'公开图鉴 ↗'),

@@ -774,6 +774,24 @@ class AdminHttpTests(unittest.TestCase):
         self.assertEqual(self.server.character_catalog, character_definitions.load(self.server.db))
         self.assertEqual(self.request("POST", "/admin/api/skill-effect", body, origin=origin)[0], 400)
 
+    def test_studio_effect_snapshot_rechecks_all_fields_inside_transaction(self):
+        effect = json.loads(self.request("GET", "/admin/api/skills")[1])["effects"][0]
+        original = {field: float(value) for field, value in effect["values"].items()}
+
+        def write(expected, **changes):
+            body = dict(id=effect["id"], kind="skill", expected=expected, changes=changes)
+            return self.request("POST", "/admin/api/skill-effect", json.dumps(body).encode(),
+                                origin="http://192.168.1.2:53184")[0]
+
+        self.assertEqual(write(original, em_cnat_red="0.375"), 200)
+        snapshot = self.server.character_catalog
+        versions = self.server.character_versions
+        self.assertEqual(write(original, em_cnat_blue="0.25"), 400)
+        self.assertEqual(write({"em_cnat_red": 0.375}, em_cnat_blue="0.25"), 400)
+        self.assertIs(self.server.character_catalog, snapshot)
+        self.assertIs(self.server.character_versions, versions)
+        self.assertEqual(snapshot, character_definitions.load(self.server.db))
+
     def test_batch_writes_are_unavailable_and_missing_preview(self):
         self.assertEqual(self.request("POST", "/admin/api/player-instances", b'{}',
                          origin="http://192.168.1.2:53184")[0], 404)

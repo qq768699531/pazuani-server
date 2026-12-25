@@ -8,21 +8,40 @@
 
 8080 原样代理到 Directus，使用 [Directus 默认首页](https://directus.com/docs/configuration/general)。不设置 ROOT_REDIRECT 覆盖，不重写工作室路径、静态资源或前端脚本。443 继续隔离管理接口。
 
-Directus 与游戏共用 pazuani。第一批仅开放 item_master 原生集合。其余表的管理边界见 [93 张游戏表管理审查](DIRECTUS_TABLE_AUDIT.md)。
+Directus 与游戏共用 pazuani。原生集合为 item_master、skill_type_labels、skills、skill_effects、specials、special_effects。其余表的管理边界见 [93 张游戏表管理审查](DIRECTUS_TABLE_AUDIT.md)。
 
 1. 先备份并初始化游戏库。游戏监听 127.0.0.1，trusted_proxies 只列可信代理。把独立随机密钥（可用 secrets.token_urlsafe(56)）写入 runtime/private/wiki-gateway.key，仅服务账号可读。游戏服务启动时加载，缺少时拒绝管理请求。
-2. 独立部署 Directus 12.8.0 和 Node.js 26。配置 DB_CLIENT=mysql、DB_DATABASE=pazuani、独立 SECRET、PUBLIC_URL 为包含 :8080 的 HTTPS 外网地址、HOST=127.0.0.1、PORT=8101、SESSION_COOKIE_SECURE=true、REFRESH_TOKEN_COOKIE_SECURE=true。沿用服务器 MySQL 主机和凭据，设置 DB_SSL__CA_FILE、DB_SSL__REJECT_UNAUTHORIZED=true、DB_SSL__VERIFY_IDENTITY=true。MySQL 迁移连接应开启 explicit_defaults_for_timestamp，允许多个连接。在启动前设置 DB_EXCLUDE_TABLES，列出除 item_master 之外的全部游戏表。不要让旧的 Django 排除设置覆盖它。tools/rds.py backup 只处理游戏表，directus_ 系统表及 uploads 单独备份。
+2. 独立部署 Directus 12.8.0 和 Node.js 26。配置 DB_CLIENT=mysql、DB_DATABASE=pazuani、独立 SECRET、PUBLIC_URL 为包含 :8080 的 HTTPS 外网地址、HOST=127.0.0.1、PORT=8101、SESSION_COOKIE_SECURE=true、REFRESH_TOKEN_COOKIE_SECURE=true。沿用服务器 MySQL 主机和凭据，设置 DB_SSL__CA_FILE、DB_SSL__REJECT_UNAUTHORIZED=true、DB_SSL__VERIFY_IDENTITY=true。MySQL 迁移连接应开启 explicit_defaults_for_timestamp，允许多个连接。在启动前设置 DB_EXCLUDE_TABLES，列出六个原生集合之外的全部游戏表。不要让旧的 Django 排除设置覆盖它。tools/rds.py backup 只处理游戏表，directus_ 系统表及 uploads 单独备份。
 3. 将发布包 game/admin/directus 下的四个扩展目录安装到 EXTENSIONS_PATH。PAZUANI_PRIVATE 指向游戏私有配置目录。在 Directus 配置「资料编辑」「游戏管理员」角色，授予应用访问权限，不授予系统管理权限。把两个角色 UUID 分别设为 PAZUANI_EDITOR_ROLE、PAZUANI_MANAGER_ROLE。重启后在项目设置的模块栏启用 content 和 pazuani。Directus 系统管理员可管理账号及全部游戏数据。扩展按服务端身份校验每次请求。
 4. Nginx 的 80 端口除 ACME 验证外，通过 308 将原路径及参数转到 HTTPS 443。443 只代理游戏和资源，/admin 与 /pazuani/ 返回 404，移除 Cookie、Authorization 与网关密钥头。现网游戏回环仍按内部 http 来源校验，Nginx 终止 TLS 后将 X-Forwarded-Proto 设为对应的 http。8080 使用同一 IP 的证书并仅转发给 Directus，Host 与 X-Forwarded-Host 包含 :8080，覆盖 X-Real-IP、X-Forwarded-Proto、X-Forwarded-Port 和 X-Forwarded-For，移除客户端网关密钥头。保留证书续期和代理压缩。服务只允许写入 Directus 的 uploads 与 node_modules/.directus 缓存目录。禁止客户端直连内部服务。
-5. 在 8080 端口，/admin/pazuani 进入游戏管理，/pazuani/catalog 提供访客图鉴。资料编辑能维护武将、技能、必杀、道具、剧情，查看模型和星级。游戏管理员另有玩家、好友、卡池、武将加成、登录奖励和礼包入口。道具在 /admin/content/item_master 中使用原生列表、表单和修订历史。其他管理数据由 /pazuani/api/ 转发至游戏 /admin/api/，所有游戏修改沿用事务、版本控制及缓存刷新。Directus 集合修订记录不覆盖这些游戏写入。
+5. 在 8080 端口，/admin/pazuani 进入游戏管理，/pazuani/catalog 提供访客图鉴。资料编辑能维护武将、技能、必杀、道具、剧情，查看模型和星级。游戏管理员另有玩家、好友、卡池、武将加成、登录奖励和礼包入口。道具在 /admin/content/item_master 中使用原生列表、表单和修订历史。技能与必杀使用下述原生表单。其余管理数据由 /pazuani/api/ 转发至游戏 /admin/api/，所有游戏修改沿用事务、版本控制及缓存刷新。Directus 集合修订记录不覆盖这些游戏写入。
 
 ### 道具试点与同库切换
 
 - 游戏进程启动只读取业务数据和补齐初始记录，不检查全库表清单、不执行 DDL。结构管理使用显式的 initialize、check 和数据库部署工具。客户端 6.3.0 的 INetReqUseItem_methods.txt 构造及 req 只提交使用请求的 item_id、num 等参数。库存和使用类型映射、礼包展示和发放依据见 [礼包规则](GIFTS.md)。这次只变更管理入口，不开放使用接口或改变游戏回包。
 - 从旧双库切换时，先保留旧服务配置、扩展和原库。仓库根目录设置 PYTHONPATH 包含 src 和根目录，运行 `python tools/directus_merge.py --runtime runtime` 预检。目标必须只有游戏表，来源必须是 pazuani-wiki 的 33 张系统表。停止 Directus 后再加 `--apply` 执行一次。工具在目标库重建系统表及外键，逐表核对复制行数，配置 content、道具字段和角色权限，不改游戏表。DDL 隐式提交，若中断须先核对目标系统表，禁止盲目重跑。
-- 设置 EXTENSIONS_MUST_LOAD=true，确认四个扩展均启用。DB_EXCLUDE_TABLES 是逗号分隔的 92 个游戏表名，新增表时同步更新。用 Directus 的 getSchema 验证非系统集合恰为 item_master。排除列表只约束 Directus 数据模型，数据库账号授权须另行管理。若需回切，停后台、恢复旧连接和旧扩展再启动，保留支持同库的游戏服务。切换后的账号、策略及修订不会同步回旧库。
-- 两个业务角色仅授予道具集合 read、update。Directus 12.8 基础集合权限用全部字段，编号和使用类型在表单中只读，服务端 Hook 限定 name、txt、ctgry_id、icon_id。旧网关的 items 通道已关闭。核验时需检查未登录访问、批量写入、创建、删除、修改使用类型均被拒绝。
+- 设置 EXTENSIONS_MUST_LOAD=true，确认四个扩展均启用。DB_EXCLUDE_TABLES 是逗号分隔的游戏表名（道具试点 92 张，技能与必杀上线后 87 张），新增表时同步更新。用 Directus 的 getSchema 验证非系统集合与已部署清单一致。排除列表只约束 Directus 数据模型，数据库账号授权须另行管理。若需回切，停后台、恢复旧连接和旧扩展再启动，保留支持同库的游戏服务。切换后的账号、策略及修订不会同步回旧库。
+- 两个业务角色在道具集合仅授予 read、update。Directus 12.8 基础集合权限用全部字段，编号和使用类型在表单中只读，服务端 Hook 限定 name、txt、ctgry_id、icon_id。旧网关的 items 通道已关闭。核验时需检查未登录访问、批量写入、创建、删除、修改使用类型均被拒绝。
 - 原生表单通过 setFieldValue 将打开时的五列原值作为 _original 随改动一起提交。单条 PATCH 在外层事务中锁行，核对原值并调用 ItemsService，保留权限校验、活动和修订。_original 不入库。道具资料按请求读库，不需要刷新武将目录。升级 Directus 后用隔离库以资料编辑登录，打开编号 0，连续两次修改名称并按 Ctrl+S 留在页面，确认两次均为 200，第二次原值为第一次保存的名称。另一会话拿旧值保存应返回 409。正式库不做试写。
+
+### 技能类型、技能与必杀原生表单
+
+原版 6.3.0 的 `MyPageCharaStatusDetailTask_methods.txt` 第 59–64、508–511 行读取武将详情中的必杀和技能槽，974–977 行读取必杀类型，1216–1227、1340–1351 行把名称和说明写入界面。类型索引与协议值的转换见 `game/puzzle_rules.py`，不把类型文案当成武将技能名。标签表首次填充复用原后台的 `_type_rows`，包括既有项目还原文案，保留人工编辑，不新增原服规则。
+
+|内容入口|可编辑内容|保存后生效范围|
+|---|---|---|
+|技能类型 skill_type_labels|已有类型的名称与说明，类型索引固定|只更新详情版本，不改类型枚举、技能数值或武将目录|
+|技能 skills、必杀 specials|名称与说明，按 effect_id 链接对应效果|校验完整目录，提交后发布新武将快照并更新全局详情版本|
+|技能效果 skill_effects、必杀效果 special_effects|现有共享效果的协议字段|按类型校验数值范围及枚举，刷新所有引用者的详情|
+
+1. 已完成同库切换的环境先执行 `python tools/directus_abilities.py --runtime runtime` 预检。暂时停止 Directus，用 `--apply` 在同一事务内写入缺失标签、五个集合、字段、列表和两个独立策略的 read、update 权限。工具不会改表结构，检测到已有配置会拒绝重复安装。
+2. 更新 Python 服务和全部扩展，DB_EXCLUDE_TABLES 使用 `tools.directus_abilities.EXCLUDED` 的逗号拼接结果，关闭 Directus API 响应缓存。保留原本的可信回环配置、同源校验和网关密钥。若回切，先停止后台，恢复原扩展和排除列表再启动。保留已写入的标签及定义，避免覆盖后续编辑。
+3. 保存时只允许同源单条 PATCH。Hook 检查当前角色、集合更新权限及原始快照，然后经私有接口调用游戏服务。Python 在事务内重验原文或完整效果值，拒绝过期编辑、非法类型和重复技能等级。网关异常不改走普通 CRUD。五个集合的写入不生成 Directus 修订，不能用修订回滚游戏资料。旧 Vue 资料页面及通用转发入口已撤下。
+4. 隔离验收需要临时 MySQL 8、Node 26、`artifacts/directus-lab` 下的 Directus 12.8.0 和 Python Playwright。可设置 PAZUANI_TEST_BROWSER 指向 Edge，执行 `python -m tests.directus_abilities`。它会新建临时双库并合库，检查两个角色、访客隔离、并发冲突、网关异常、发布版本与实际浏览器表单，退出时关闭测试实例。线上仅核对六个集合、权限、数量和入口，不提交测试文案。
+
+### 首页与昵称并发回归
+
+原版 6.3.0 的 `INetUpdateMobaName_methods.txt` 第 17–43 行与 `INetHomeParam_methods.txt` 第 276–335、407–454 行对应独立请求。服务端并发处理时，昵称初始化与首页都先锁定同一玩家存档，再读取账号昵称，避免两者互等造成 MySQL 1213。没有存档时仍初始化账号昵称，不创建存档。
 
 ## 服务端发布包
 
@@ -162,7 +181,7 @@ MobageSDK 项目约定仅适用于隔离的测试服。创建订单会直接向�
 
 **后台没有登录保护**：能访问指定地址的受信任内网设备都能读取、修改后台数据。Host、Origin 和 JSON 校验只用于降低浏览器跨站写入风险，不是身份验证；不要对公网或不受信任网络开放。
 
-玩家列表与编辑区分栏，切换玩家或页签时先提交待保存修改。资料编辑和活动配置使用显式保存。技能、技能类型和效果共享一次读取，刷新或保存后失效。星级与剧情前置关系只读。
+玩家列表与编辑区分栏，切换玩家或页签时先提交待保存修改。资料编辑和活动配置使用显式保存。技能、技能类型和效果由各自的原生集合读取。星级与剧情前置关系只读。
 
 后台列表点击列标题依次切换升序、降序和默认顺序，点击列内漏斗打开筛选弹窗，名称或玩家 ID 列的漏斗定位关键词。武将属性和星级分列显示。多项条件与已应用的关键词同时生效，先筛选和排序再分页。全部重置同时清除关键词、筛选和排序。武将 ID 和图鉴号可独立设置范围，并与属性和星级组合。范围包含上下限，任一端可留空，两端相同表示精确匹配。模型 ID、关联数、玩家的初始角色 ID、道具 ID、图标 ID、技能及必杀 ID 和技能数也支持范围筛选。道具、卡池、技能、必杀和技能效果使用各自的字段。
 

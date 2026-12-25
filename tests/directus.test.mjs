@@ -2,14 +2,14 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { registerHooks } from 'node:module';
 import extension, { allowed } from '../src/game/admin/directus/directus-extension-pazuani-endpoint/index.js';
-import register, { checkedChanges } from '../src/game/admin/directus/directus-extension-pazuani-hook/index.js';
+import register, { abilityCommand, checkedChanges } from '../src/game/admin/directus/directus-extension-pazuani-hook/index.js';
 
 test('Studio snapshots follow save-and-stay, including item zero', async () => {
   // Exercise the real field component with the form events observed in Studio 12.8.
   const hooks = registerHooks({
     resolve(name, context, next) {
       if (name !== 'vue') return next(name, context);
-      const stub = `export const h=()=>{}, inject=()=>null;
+      const stub = `export const h=()=>{}, resolveComponent=()=>{}, inject=()=>null;
         export let change;
         export function watch(values, callback) { change=callback; }`;
       return { shortCircuit:true, url:'data:text/javascript,'+encodeURIComponent(stub) };
@@ -54,11 +54,33 @@ test('native item editing requires a complete original and protects identifiers'
     assert.throws(()=>save(changes));
 });
 
-test('default item writes cannot bypass the locked update', () => {
+test('ability commands separate text, type metadata and shared effect changes', () => {
+  const text = {name:'A', description:'B'};
+  for (const [collection, route, kind] of [['skill_type_labels','skill-type','skillType'],
+    ['skills','skills','skill'],['specials','specials','special']]) {
+    assert.deepEqual(abilityCommand(collection,'0',{_original:text,name:'C'},text),
+      {route,command:{kind,id:0,expected:text,name:'C',description:'B'}});
+    assert.throws(()=>abilityCommand(collection,'0',{_original:text,effect_id:4},text));
+    assert.equal(abilityCommand(collection,'0',{_original:text,name:'C'},{...text,name:'D'}),null);
+  }
+  const original = {id:4, em_cnat_red:0.375, em_cnattypeid:'56'};
+  const patch = {_original:original, em_cnat_red:0.5};
+  assert.deepEqual(abilityCommand('skill_effects','4',patch,original),
+    {route:'skill-effect',command:{id:4,kind:'skill',expected:{em_cnat_red:0.375,em_cnattypeid:56},
+      changes:{em_cnat_red:'0.5'}}});
+  assert.equal(abilityCommand('skill_effects','4',patch,{...original,em_cnattypeid:7}),null);
+  for (const route of ['skills','specials','skill-effect','special-effect','skill-type']) {
+    assert.equal(allowed('admin','POST',route),false);
+    assert.equal(allowed('editor','GET',route),false);
+  }
+});
+
+test('default writes cannot bypass protected collection handlers', () => {
   const filters = {};
   register({init:()=>{},filter:(event,fn)=>{ filters[event]=fn; }},{});
-  for (const action of ['create','update','delete'])
-    assert.throws(()=>filters['item_master.items.'+action]({}, {}, {database:{}}), {status:403});
+  for (const table of ['item_master','skills','skill_type_labels','specials','skill_effects','special_effects'])
+    for (const action of ['create','update','delete'])
+      assert.throws(()=>filters[table+'.items.'+action]({}, {}, {database:{}}), {status:403});
 });
 
 test('game access is enforced server-side even without Studio', () => {
@@ -72,7 +94,7 @@ test('game access is enforced server-side even without Studio', () => {
     assert.equal(allowed('editor','POST',route),false);
     assert.equal(allowed('admin','GET',route),true);
   }
-  for(const route of ['characters','skills','specials','stories']) {
+  for(const route of ['characters','stories']) {
     assert.equal(allowed('editor','GET',route),true);
     assert.equal(allowed('editor','POST',route),true);
   }

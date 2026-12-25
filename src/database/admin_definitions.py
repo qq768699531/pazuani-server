@@ -653,7 +653,7 @@ def update_skill_effect(path, identifier, kind, changes, expected):
     integer_fields = set(fields[:4]) if kind == "skill" else set(fields)
     if (type(identifier) is not int or not 0 <= identifier < 2 ** 31
             or kind not in ("skill", "special") or not isinstance(changes, dict) or not changes
-            or not set(changes) <= set(fields) or not isinstance(expected, str)):
+            or not set(changes) <= set(fields) or not isinstance(expected, (str, dict))):
         raise ValueError("invalid skill effect changes")
     values = {}
     for key, value in changes.items():
@@ -675,7 +675,15 @@ def update_skill_effect(path, identifier, kind, changes, expected):
                            if row["id"] == identifier and row["kind"] == kind), None)
             if effect is None:
                 raise LookupError("skill effect not found")
-            if _effect_revision(effect) != expected:
+            # Studio carries the original scalar fields. Compare under the same
+            # locks as the revision-based API, including untouched shared fields.
+            if isinstance(expected, dict):
+                matches = (set(expected) == set(fields)
+                           and all(type(value) in (int, float) and effect["param"][key] == value
+                                   for key, value in expected.items()))
+            else:
+                matches = _effect_revision(effect) == expected
+            if not matches:
                 raise ValueError("skill effect changed since it was loaded")
             if "em_geo" in values and values["em_geo"] - 1 not in indexes["special"]:
                 raise ValueError("unknown special type")

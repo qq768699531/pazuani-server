@@ -1,8 +1,8 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
-const definitions = /^(?:characters(?:\/[0-9]+(?:\/(?:avatar|portrait))?)?|studio-versions|character-versions|image-versions|attribute-icons\/[0-9]+|special-types\/[0-9]+\/icon|resources(?:\/model\/[0-9]+\/(?:avatar|portrait))?|stars(?:\/[0-9]+)?|atlas|skills|specials|stories)$/;
-const edits = new Set('characters character-statistics character-initial-values skills skill-type skill-effect specials special-effect stories'.split(' '));
+const definitions = /^(?:characters(?:\/[0-9]+(?:\/(?:avatar|portrait))?)?|studio-versions|character-versions|image-versions|attribute-icons\/[0-9]+|special-types\/[0-9]+\/icon|resources(?:\/model\/[0-9]+\/(?:avatar|portrait))?|stars(?:\/[0-9]+)?|atlas|stories)$/;
+const edits = new Set('characters character-statistics character-initial-values stories'.split(' '));
 const management = new Set(('friends players player player-state player-instances player-formation player-tutorial player-withdraw-deletion ' +
   'player-section player-instance mail-edit gacha-kinds gacha-config gacha-pools chara-boost gifts login-rewards').split(' '));
 
