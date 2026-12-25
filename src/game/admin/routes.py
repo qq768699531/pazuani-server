@@ -251,6 +251,17 @@ class AdminHandler:
             if parsed.path == "/admin/api/character-versions" and not parsed.query:
                 self.respond(200, atlas.versions(self.server))
                 return
+            form = re.fullmatch(r"/admin/api/character-form/([0-9]{1,10})", parsed.path)
+            if form and not parsed.query:
+                key = int(form[1])
+                row = self.server.character_catalog.get(key, {})
+                if atlas.is_costume(key, row):
+                    raise LookupError("换装资源请从对应武将查看")
+                form_data = admin_database.character_detail(self.server.db, key, form=True)
+                if str(row.get("model_id")) == form_data["model_id"]:
+                    form_data["costume_model_id"] = row.get("costume_model_id")
+                self.respond(200, form_data)
+                return
             detail = _DETAIL.fullmatch(parsed.path)
             if parsed.path == "/admin/api/characters" or detail:
                 return _serve_characters(self, parsed, detail)
@@ -436,6 +447,11 @@ class AdminHandler:
                     result = stories.save(self.server, **payload)
             elif self.path == "/admin/api/items" and set(payload) == {"item_id", "values", "expected"}:
                 result = items.save(self.server.db, **payload)
+            elif self.path == "/admin/api/characters" and set(payload) == {"id", "changes", "expected"}:
+                _validate_initial_model(self, payload)
+                _, result = atlas.edit(self.server, admin_database.update_character_form,
+                                       payload["id"], payload["changes"], payload["expected"],
+                                       ids=[payload["id"]], listing=True)
             elif self.path == "/admin/api/characters" and set(payload) == {"changes"}:
                 changes = payload["changes"]
                 if not isinstance(changes, list) or len(changes) != 1:

@@ -2,14 +2,16 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { registerHooks } from 'node:module';
 import extension, { allowed } from '../src/game/admin/directus/directus-extension-pazuani-endpoint/index.js';
-import register, { abilityCommand, checkedChanges } from '../src/game/admin/directus/directus-extension-pazuani-hook/index.js';
+import register, { abilityCommand, characterCommand, checkedChanges } from '../src/game/admin/directus/directus-extension-pazuani-hook/index.js';
 
 test('Studio snapshots follow save-and-stay, including item zero', async () => {
   // Exercise the real field component with the form events observed in Studio 12.8.
   const hooks = registerHooks({
     resolve(name, context, next) {
+      if (name === '@directus/extensions-sdk')
+        return {shortCircuit:true,url:'data:text/javascript,export const useApi=()=>{}'};
       if (name !== 'vue') return next(name, context);
-      const stub = `export const h=()=>{}, resolveComponent=()=>{}, inject=()=>null;
+      const stub = `export const h=()=>{}, ref=()=>{}, onBeforeUnmount=()=>{}, resolveComponent=()=>{}, inject=()=>null;
         export let change;
         export function watch(values, callback) { change=callback; }`;
       return { shortCircuit:true, url:'data:text/javascript,'+encodeURIComponent(stub) };
@@ -75,10 +77,19 @@ test('ability commands separate text, type metadata and shared effect changes', 
   }
 });
 
+test('character form preserves bigint text and requires a version', () => {
+  const _original = 'a'.repeat(64);
+  assert.equal(characterCommand('1',{name:'no version'}), null);
+  assert.throws(()=>characterCommand('1',{_original,em_hpmax:2**53}));
+  assert.deepEqual(characterCommand('1',{_original,em_hpmax:'9007199254740993',grace_max:'',star_id:1}),
+    {route:'characters',command:{id:1,expected:_original,
+      changes:{em_hpmax:'9007199254740993',grace_max:null,star_id:'1'}}});
+});
+
 test('default writes cannot bypass protected collection handlers', () => {
   const filters = {};
   register({init:()=>{},filter:(event,fn)=>{ filters[event]=fn; }},{});
-  for (const table of ['item_master','skills','skill_type_labels','specials','skill_effects','special_effects'])
+  for (const table of ['characters','item_master','skills','skill_type_labels','specials','skill_effects','special_effects'])
     for (const action of ['create','update','delete'])
       assert.throws(()=>filters[table+'.items.'+action]({}, {}, {database:{}}), {status:403});
 });
@@ -94,7 +105,9 @@ test('game access is enforced server-side even without Studio', () => {
     assert.equal(allowed('editor','POST',route),false);
     assert.equal(allowed('admin','GET',route),true);
   }
-  for(const route of ['characters','stories']) {
+  for(const route of ['characters','character-statistics','character-initial-values'])
+    assert.equal(allowed('admin','POST',route),false);
+  for(const route of ['stories']) {
     assert.equal(allowed('editor','GET',route),true);
     assert.equal(allowed('editor','POST',route),true);
   }

@@ -916,6 +916,33 @@ class AdminHttpTests(unittest.TestCase):
             code, raw, _ = self.request("GET", "/admin/api/characters/1/portrait")
         self.assertEqual((code, raw), (200, b"PNG"))
 
+    def test_native_character_form_is_atomic(self):
+        def read():
+            code, raw, _ = self.request("GET", "/admin/api/character-form/1")
+            self.assertEqual(code, 200, raw)
+            return json.loads(raw)
+
+        before = read()
+
+        def save(status, **changes):
+            body = json.dumps(dict(id=1, expected=before["form_revision"], changes=changes)).encode()
+            code, raw, _ = self.request("POST", "/admin/api/characters", body, origin="http://192.168.1.2:53184")
+            self.assertEqual(code, status, raw)
+
+        catalog = self.server.character_catalog
+        for bad in (dict(awake_lv="999"), dict(em_maxlv="0"), dict(skill_1="-1"),
+                    dict(model_id="300001"), dict(model_id="0"), dict(collection_visible="1"), dict(em_hpmax=str(2**63))):
+            save(400, name="rejected", **bad)
+        self.assertIs(catalog, self.server.character_catalog)
+        self.assertEqual(read(), before)
+        changes = dict(name="saved", em_hpmax=str(2**53+1), awake_hp_up="3", em_spaticonid="5", grace_max="1")
+        save(200, **changes)
+        current = read()
+        self.assertEqual({k: current[k] for k in changes}, changes)
+        save(400, name="stale")
+        self.assertEqual(read(), current)
+        self.assertEqual(self.server.character_catalog[1]["name"], "saved")
+
     def test_character_revision_required(self):
         origin = "http://192.168.1.2:53184"
         def post(path, payload):

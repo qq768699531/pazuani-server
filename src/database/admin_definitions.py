@@ -125,7 +125,7 @@ def _available_skill(raw, indexes):
     return type(raw) is int and 1 <= raw <= len(puzzle_rules.SKILL_NAMES) and raw - 1 in indexes["skill"]
 
 
-def character_detail(path, character_id):
+def character_detail(path, character_id, *, form=False):
     if type(character_id) is not int or character_id < 0:
         raise ValueError("invalid character id")
     with database.core.connect(path) as db:
@@ -139,6 +139,8 @@ def character_detail(path, character_id):
     parameter = next(item for item in records[1] if item["id"] == character_id)
     character = next(item for item in records[0] if item["id"] == character_id)
     collection = next(item for item in records[5] if item["id"] == character_id)
+    if form:
+        return _form(character, parameter, collection, grace_max, row)
     skills = skill_definitions.parse(records[2], records[3], indexes)
     choices = []
     for identifier, skill in skills.items():
@@ -168,19 +170,7 @@ def character_detail(path, character_id):
     }
 
 
-def _statistics_catalog(db, identifier):
-    # The published catalog is rebuilt from one snapshot after locking the row
-    # we actually edit. No earlier snapshot reads in this transaction.
-    if db.execute(_STATEMENTS["lock_character_statistics"], (identifier,)).fetchone() is None:
-        raise LookupError("character not found")
-    return definition_database.read_connection(database.core.snapshot_reader(db))
-
-
-def update_character_statistics(path, identifier, changes, expected):
-    if (type(identifier) is not int or not 0 <= identifier < 2 ** 31
-            or not isinstance(changes, dict) or not changes
-            or not set(changes) <= set(_STATISTICS) or not isinstance(expected, str)):
-        raise ValueError("invalid character statistics")
+def _stat_values(changes):
     values = {}
     for key, value in changes.items():
         if key in _RATES:
@@ -198,6 +188,101 @@ def update_character_statistics(path, identifier, changes, expected):
         if not -limit <= number < limit:
             raise ValueError("character statistic out of range")
         values[key] = number
+    return values
+
+
+def _initial_changes(changes):
+    values = {}
+    for key, value in changes.items():
+        if not isinstance(value, str) or len(value) > 10 or not re.fullmatch(r"[0-9]+", value):
+            raise ValueError("invalid character initial value")
+        number = int(value)
+        if number >= 2 ** 31:
+            raise ValueError("character initial value out of range")
+        values[key] = number
+    return values
+
+
+def _apply_statistics(reader, identifier, parameter, values):
+    if "em_maxlv" in values and values["em_maxlv"] != parameter["param"]["em_maxlv"]:
+        maximum = values["em_maxlv"]
+        if not 1 <= maximum <= 10000:
+            raise ValueError("character level cap must be between 1 and 10000")
+        if maximum < parameter["param"]["em_maxlv"]:
+            gift_store.check_scheduled_rewards(reader, identifier, server_clock.unix_seconds(),
+                                               maximum=maximum)
+        progression = numeric_rules.load_character_progression(reader)
+        initial = character_definitions.values(reader)
+        if maximum < max(progression["initial_level"], initial["initial_level"]):
+            raise ValueError("character level cap is below the initial level")
+        numeric_rules.character_max_level(progression, maximum, progression["breakthrough"]["max_tier"])
+        numeric_rules.character_cumulative_experience_for_level(maximum + 1, progression, maximum + 1)
+    param = parameter["param"]
+    if "em_hpmini" in values and param["em_hpnow"] == param["em_hpmini"]:
+        param["em_hpnow"] = values["em_hpmini"]
+    param.update(values)
+
+
+def _save_statistics(db, identifier, param):
+    db.execute(_STATEMENTS["update_character_statistics"],
+               (*(param[key] for key in _STATISTICS), param["em_hpnow"], identifier))
+
+
+def _apply_initial(db, identifier, character, parameter, values, characters):
+    if "model_id" in values and values["model_id"] != character["model_id"]:
+        model = values["model_id"]
+        if model == 0 or not any(row["model_id"] == model for row in characters):
+            raise ValueError("model must be used by an existing character")
+        if db.execute(_STATEMENTS["any_player_character_history"]).fetchone()[0]:
+            raise ValueError("model cannot be changed while player data or draw history exists")
+        if db.execute(_STATEMENTS["orphaned_story_model"],
+                      (character["model_id"], identifier, character["model_id"])).fetchone()[0]:
+            raise ValueError("model is referenced by a story character")
+        character["model_id"] = model
+        parameter["param"]["model_id"] = model
+    if "lv" in values:
+        maximum = character_synthesis.load_rules(db)["awakening_max_level"]
+        if values["lv"] > maximum:
+            raise ValueError("initial awakening level exceeds the configured maximum")
+        parameter["awake_param"]["lv_max"] = values["lv"] == maximum
+    parameter["awake_param"].update({key: value for key, value in values.items()
+                                     if key in _AWAKE_DEFAULTS})
+
+
+def _save_initial(db, identifier, character, parameter):
+    db.execute(_STATEMENTS["update_character_model"], (character["model_id"], identifier))
+    awake = parameter["awake_param"]
+    db.execute(_STATEMENTS["update_character_initial_values"],
+               (parameter["param"]["model_id"], *(awake[key] for key in _AWAKE_DEFAULTS),
+                int(awake["lv_max"]), identifier))
+
+
+def _save_character(db, change, identifier, grace_values, row, parameter, collection):
+    _save_overrides(db, change, identifier, grace_values, parameter)
+    db.execute(_STATEMENTS["update_character_name"], (
+        row["name"], row["star_id"], collection["collection_no"], identifier))
+    db.execute(_STATEMENTS["update_character_parameters"],
+               (parameter["param"]["em_name"], parameter["param"]["em_attribute"],
+                parameter["param"]["rarity_id"], parameter["param"]["em_grace_max"],
+                parameter["skill_ids"]["em_cnat"], parameter["skill_ids"]["em_cnat2"],
+                parameter["skill_ids"]["em_cnat3"], parameter["skill_ids"]["em_cnat4"],
+                identifier))
+
+
+def _statistics_catalog(db, identifier):
+    # The published catalog is rebuilt from one snapshot after locking the row
+    # we actually edit. No earlier snapshot reads in this transaction.
+    if db.execute(_STATEMENTS["lock_character_statistics"], (identifier,)).fetchone() is None:
+        raise LookupError("character not found")
+    return definition_database.read_connection(database.core.snapshot_reader(db))
+
+
+def update_character_statistics(path, identifier, changes, expected):
+    if (type(identifier) is not int or not 0 <= identifier < 2 ** 31
+            or not isinstance(changes, dict) or not changes
+            or not set(changes) <= set(_STATISTICS) or not isinstance(expected, str)):
+        raise ValueError("invalid character statistics")
+    values = _stat_values(changes)
     with database.core.connect(path) as db, db:
         db.execute(_STATEMENTS["begin_write"])
         reader = database.core.shared_reader(db)
@@ -210,26 +295,9 @@ def update_character_statistics(path, identifier, changes, expected):
             raise LookupError("character not found")
         if _statistics_revision(_statistics(parameter)) != expected:
             raise ValueError("character statistics changed since they were loaded")
-        if "em_maxlv" in values and values["em_maxlv"] != parameter["param"]["em_maxlv"]:
-            maximum = values["em_maxlv"]
-            if not 1 <= maximum <= 10000:
-                raise ValueError("character level cap must be between 1 and 10000")
-            if maximum < parameter["param"]["em_maxlv"]:
-                gift_store.check_scheduled_rewards(reader, identifier, server_clock.unix_seconds(),
-                                                   maximum=maximum)
-            progression = numeric_rules.load_character_progression(reader)
-            initial = character_definitions.values(reader)
-            if maximum < max(progression["initial_level"], initial["initial_level"]):
-                raise ValueError("character level cap is below the initial level")
-            numeric_rules.character_max_level(progression, maximum, progression["breakthrough"]["max_tier"])
-            numeric_rules.character_cumulative_experience_for_level(maximum + 1, progression, maximum + 1)
-        param = parameter["param"]
-        if "em_hpmini" in values and param["em_hpnow"] == param["em_hpmini"]:
-            param["em_hpnow"] = values["em_hpmini"]
-        param.update(values)
+        _apply_statistics(reader, identifier, parameter, values)
         catalog = character_definitions.parse(*records, indexes=indexes)
-        db.execute(_STATEMENTS["update_character_statistics"],
-                   (*(param[key] for key in _STATISTICS), param["em_hpnow"], identifier))
+        _save_statistics(db, identifier, parameter["param"])
         result = _statistics(parameter)
         return catalog, {"values": result, "revision": _statistics_revision(result)}
 
@@ -239,14 +307,7 @@ def update_character_initial_values(path, identifier, changes, expected):
             or not isinstance(changes, dict) or not changes
             or not set(changes) <= {"model_id", *_AWAKE_DEFAULTS} or not isinstance(expected, str)):
         raise ValueError("invalid character initial values")
-    values = {}
-    for key, value in changes.items():
-        if not isinstance(value, str) or len(value) > 10 or not re.fullmatch(r"[0-9]+", value):
-            raise ValueError("invalid character initial value")
-        number = int(value)
-        if number >= 2 ** 31:
-            raise ValueError("character initial value out of range")
-        values[key] = number
+    values = _initial_changes(changes)
     with database.core.connect(path) as db, db:
         db.execute(_STATEMENTS["begin_write"])
         records, indexes = definition_database.read_connection(db)
@@ -256,30 +317,9 @@ def update_character_initial_values(path, identifier, changes, expected):
         parameter = next(row for row in records[1] if row["id"] == identifier)
         if _initial_revision(character, parameter) != expected:
             raise ValueError("character initial values changed since they were loaded")
-        if "model_id" in values and values["model_id"] != character["model_id"]:
-            model = values["model_id"]
-            if model == 0 or not any(row["model_id"] == model for row in records[0]):
-                raise ValueError("model must be used by an existing character")
-            if db.execute(_STATEMENTS["any_player_character_history"]).fetchone()[0]:
-                raise ValueError("model cannot be changed while player data or draw history exists")
-            if db.execute(_STATEMENTS["orphaned_story_model"],
-                          (character["model_id"], identifier, character["model_id"])).fetchone()[0]:
-                raise ValueError("model is referenced by a story character")
-            character["model_id"] = model
-            parameter["param"]["model_id"] = model
-        if "lv" in values:
-            maximum = character_synthesis.load_rules(db)["awakening_max_level"]
-            if values["lv"] > maximum:
-                raise ValueError("initial awakening level exceeds the configured maximum")
-            parameter["awake_param"]["lv_max"] = values["lv"] == maximum
-        parameter["awake_param"].update({key: value for key, value in values.items()
-                                         if key in _AWAKE_DEFAULTS})
+        _apply_initial(db, identifier, character, parameter, values, records[0])
         catalog = character_definitions.parse(*records, indexes=indexes)
-        db.execute(_STATEMENTS["update_character_model"], (character["model_id"], identifier))
-        awake = parameter["awake_param"]
-        db.execute(_STATEMENTS["update_character_initial_values"],
-                   (parameter["param"]["model_id"], *(awake[key] for key in _AWAKE_DEFAULTS),
-                    int(awake["lv_max"]), identifier))
+        _save_initial(db, identifier, character, parameter)
         return catalog, {"values": _initial_values(character, parameter),
                          "revision": _initial_revision(character, parameter)}
 
@@ -364,6 +404,78 @@ def _save_overrides(db, change, identifier, grace_values, parameter):
                           ("em_geo", "em_spattribute", "em_spaticonid", "em_spateffectid"))))
 
 
+_SPECIAL = ("em_geo", "em_spattribute", "em_spaticonid", "em_spateffectid")
+_SLOTS = ("em_cnat", "em_cnat2", "em_cnat3", "em_cnat4")
+
+
+def _form(row, parameter, collection, grace, parsed):
+    special = parsed["param"]["em_spat"]
+    data = dict(name=row["name"], star_id=str(row["star_id"]), collection_no=str(collection["collection_no"]),
+                attribute=str(parameter["param"]["em_attribute"]), grace_max=None if grace is None else str(grace),
+                model_id=str(row["model_id"]), **_statistics(parameter))
+    data.update({f"skill_{i}": str(parameter["skill_ids"][key]) for i, key in enumerate(_SLOTS, 1)})
+    data.update({key: str(special[key]) for key in _SPECIAL})
+    data.update({"awake_" + key: str(parameter["awake_param"][key]) for key in _AWAKE_DEFAULTS})
+    revision = [data, _revision(row, parameter, collection, grace), _initial_revision(row, parameter)]
+    data["form_revision"] = hashlib.sha256(json.dumps(revision, sort_keys=True).encode()).hexdigest()
+    return data
+
+
+def update_character_form(path, identifier, changes, expected):
+    from game.character_collection import is_costume
+
+    if (type(identifier) is not int or not 0 <= identifier < 2 ** 31 or not isinstance(expected, str)
+            or not isinstance(changes, dict) or not changes):
+        raise ValueError("invalid character form")
+    basic, initial, stats, special = {}, {}, {}, {}
+    for key, value in changes.items():
+        if key == "name" or (key == "grace_max" and value is None):
+            basic[key] = value
+        elif not isinstance(value, str):
+            raise ValueError("invalid character field")
+        elif key in _STATISTICS:
+            stats[key] = value
+        elif key == "model_id" or key in {"awake_" + k for k in _AWAKE_DEFAULTS}:
+            initial[key.removeprefix("awake_")] = value
+        elif key in (*_SPECIAL, "skill_1", "skill_2", "skill_3", "skill_4",
+                     "attribute", "grace_max", "star_id", "collection_no") and re.fullmatch(r"-?[0-9]{1,10}", value):
+            (special if key in _SPECIAL else basic)[key] = int(value)
+        else:
+            raise ValueError("unknown or invalid character field")
+    if special:
+        basic["special"] = special
+    stats, initial = _stat_values(stats), _initial_changes(initial)
+    with database.core.connect(path) as db, db:
+        db.execute(_STATEMENTS["begin_write"])
+        reader = database.core.shared_reader(db)
+        if basic.get("collection_no") == 0 or "em_maxlv" in stats:
+            gift_store.revision(reader)
+        records, indexes = definition_database.read_connection(db)
+        catalog = character_definitions.parse(*records, indexes=indexes)
+        if identifier not in catalog or is_costume(identifier, catalog[identifier]):
+            raise ValueError("not an editable character")
+        row, parameter, collection = (next(r for r in records[i] if r["id"] == identifier) for i in (0, 1, 5))
+        grace = {identifier: _grace_max(db, identifier)}
+        current = _form(row, parameter, collection, grace[identifier], catalog[identifier])
+        if current["form_revision"] != expected:
+            raise ValueError("character changed since it was loaded")
+        if basic:
+            _apply_character_fields(db, basic, identifier, grace, collection, row, parameter)
+            _apply_character_skills(basic, skill_definitions.parse(records[2], records[3], indexes), indexes, parameter)
+        if stats:
+            _apply_statistics(reader, identifier, parameter, stats)
+        if initial:
+            _apply_initial(db, identifier, row, parameter, initial, records[0])
+        catalog = character_definitions.parse(*records, indexes=indexes)
+        if basic:
+            _save_character(db, basic, identifier, grace, row, parameter, collection)
+        if stats:
+            _save_statistics(db, identifier, parameter["param"])
+        if initial:
+            _save_initial(db, identifier, row, parameter)
+        return catalog, {"updated": 1}
+
+
 def update_characters(path, changes):
     if not isinstance(changes, list) or not 1 <= len(changes) <= 100:
         raise ValueError("provide between 1 and 100 character changes")
@@ -409,15 +521,7 @@ def update_characters(path, changes):
         for change in changes:
             identifier = change["id"]
             row, parameter, collection = characters[identifier], parameters[identifier], collections[identifier]
-            _save_overrides(db, change, identifier, grace_values, parameter)
-            db.execute(_STATEMENTS["update_character_name"], (
-                row["name"], row["star_id"], collection["collection_no"], identifier))
-            db.execute(_STATEMENTS["update_character_parameters"],
-                       (parameter["param"]["em_name"], parameter["param"]["em_attribute"],
-                        parameter["param"]["rarity_id"], parameter["param"]["em_grace_max"],
-                        parameter["skill_ids"]["em_cnat"], parameter["skill_ids"]["em_cnat2"],
-                        parameter["skill_ids"]["em_cnat3"], parameter["skill_ids"]["em_cnat4"],
-                        identifier))
+            _save_character(db, change, identifier, grace_values, row, parameter, collection)
         return catalog, {identifier: _revision(characters[identifier], parameters[identifier], collections[identifier],
                                                grace_values[identifier])
                          for identifier in seen}

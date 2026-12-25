@@ -36,19 +36,19 @@ export function abilityCommand(collection, id, body, current) {
 
 // Python owns the write transaction, catalog validation and publication.
 // Never let the generic Directus update execute a second write.
-function saveAbility(env, req, {route, command}) {
+function gameRequest(env, req, {route, command}) {
   const read = name => readFileSync(join(env.PAZUANI_PRIVATE, name), 'utf8').replace(/^\uFEFF/, '').trim();
   const game = JSON.parse(read('listeners.json'));
   const key = read('wiki-gateway.key');
   if (game.bind !== '127.0.0.1' || key.length < 50) throw Error('Invalid gateway configuration');
   const origin = new URL(game.public_origin);
   return new Promise((resolve, reject) => {
-    const body = JSON.stringify(command);
+    const body = command ? JSON.stringify(command) : undefined;
     const upstream = request({
-      host:game.bind, port:game.port || 80, path:'/admin/api/'+route, method:'POST',
+      host:game.bind, port:game.port || 80, path:'/admin/api/'+route, method:command ? 'POST' : 'GET',
       signal:AbortSignal.timeout(55000),
       headers:{ Host:origin.host, Origin:origin.origin, 'Content-Type':'application/json',
-        'Content-Length':Buffer.byteLength(body), 'X-Pazuani-Gateway':key,
+        'Content-Length':Buffer.byteLength(body || ''), 'X-Pazuani-Gateway':key,
         'X-Forwarded-Proto':origin.protocol.slice(0,-1), 'X-Real-IP':req.get('X-Real-IP') || '127.0.0.1' }
     }, response => {
       let raw = '';
@@ -56,6 +56,7 @@ function saveAbility(env, req, {route, command}) {
       response.on('error',reject).on('data',chunk => { raw += chunk; }).on('end',() => {
         try {
           const result = JSON.parse(raw);
+          if (!command && response.statusCode === 200 && result.form_revision) return resolve(result);
           if (response.statusCode === 200 && result.character_versions) return resolve(null);
           if (response.statusCode === 400 && result.error) {
             const conflict = result.error.endsWith('changed since it was loaded');
@@ -69,39 +70,63 @@ function saveAbility(env, req, {route, command}) {
   });
 }
 
+export function characterCommand(id, body) {
+  const { _original, ...changes } = body;
+  if (typeof _original !== 'string' || !/^[a-f0-9]{64}$/.test(_original)) return null;
+  if (!Object.keys(changes).length) throw Error('没有武将修改');
+  for (const [field,value] of Object.entries(changes)) {
+    if (field === 'grace_max' && (value === null || value === '')) changes[field] = null;
+    else if (typeof value === 'number' && Number.isSafeInteger(value)) changes[field] = String(value);
+    else if (typeof value !== 'string') throw Error('武将字段格式无效');
+  }
+  return {route:'characters',command:{id:Number(id),changes,expected:_original}};
+}
+
 function registerAbilities({init, filter}, {services, env}) {
-  for (const collection of Object.keys(abilities)) {
+  for (const collection of [...Object.keys(abilities), 'characters']) {
     for (const action of ['create','update','delete']) {
       filter(collection+'.items.'+action, () => {
         throw Object.assign(Error('请通过单条资料表单编辑'), {name:'DirectusError',code:'FORBIDDEN',status:403});
       });
     }
     init('routes.before', ({app}) => {
-      app.patch('/items/'+collection+'/:id', async (req,res,next) => {
+      const character = collection === 'characters';
+      const path = '/items/'+collection+'/:id';
+      async function handle(req,res,next) {
+        const write = req.method === 'PATCH';
         const reject = (status,message) => res.status(status).json({errors:[{message}]});
         const actor = req.accountability;
         if (!actor?.user || (!actor.admin && !(actor.role && [env.PAZUANI_EDITOR_ROLE,env.PAZUANI_MANAGER_ROLE].includes(actor.role)))
-            || req.get('Origin') !== new URL(env.PUBLIC_URL).origin) return reject(403,'需要游戏资料编辑权限');
+            || (write && req.get('Origin') !== new URL(env.PUBLIC_URL).origin)) return reject(403,'需要游戏资料编辑权限');
         const id = req.params.id;
-        if (!number(id) || !req.is('application/json') || !req.body || Array.isArray(req.body))
+        if (!number(id) || (write && (!req.is('application/json') || !req.body || Array.isArray(req.body))))
           return reject(400,'资料参数无效');
         try {
           const options = {accountability:actor, schema:req.schema};
-          const permissions = await new services.PermissionsService(options).getItemPermissions(collection,id);
-          if (!permissions.update.access) return reject(403,'无更新权限');
           const items = new services.ItemsService(collection,options);
           const current = await items.readOne(id);
+          const respond = async () => {
+            const data = await gameRequest(env,req,{route:'character-form/'+id});
+            if (!data.form_revision) return reject(400,'无法读取武将资料');
+            res.set('Cache-Control','private, no-store').json({data:{...current,...data}});
+          };
+          if (!write) return await respond();
+          const permissions = await new services.PermissionsService(options).getItemPermissions(collection,id);
+          if (!permissions.update.access) return reject(403,'无更新权限');
           let operation;
-          try { operation = abilityCommand(collection,id,req.body,current); }
+          try { operation = character ? characterCommand(id,req.body) : abilityCommand(collection,id,req.body,current); }
           catch (error) { return reject(400,error.message); }
           if (!operation) return reject(409,'资料已变更，请重新读取');
           let failure;
-          try { failure = await saveAbility(env,req,operation); }
+          try { failure = await gameRequest(env,req,operation); }
           catch { return reject(502,'游戏服务未确认保存，请刷新后核对'); }
           if (failure) return reject(...failure);
+          if (character) return await respond();
           res.json({data:await items.readOne(id,req.sanitizedQuery)});
         } catch (error) { next(error); }
-      });
+      }
+      if (character) app.get(path, handle);
+      app.patch(path, handle);
     });
   }
 }

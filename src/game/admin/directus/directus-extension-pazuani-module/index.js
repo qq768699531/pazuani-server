@@ -1,8 +1,8 @@
 import { h, ref, computed, onMounted, onBeforeUnmount, resolveComponent } from 'vue';
 import { useApi } from '@directus/extensions-sdk';
 
-const library = {characters:'武将图鉴', atlas:'模型资源', stories:'剧情', stars:'星级'};
-const native = {item_master:'道具', skill_type_labels:'技能类型', skills:'技能', skill_effects:'技能效果',
+const library = {atlas:'模型资源', stories:'剧情', stars:'星级'};
+const native = {characters:'武将资料', item_master:'道具', skill_type_labels:'技能类型', skills:'技能', skill_effects:'技能效果',
   specials:'必杀', special_effects:'必杀效果'};
 const operations = {pools:'卡池管理', boost:'武将加成', calendar:'登录奖励', gifts:'礼包管理'};
 const people = {players:'玩家存档', friends:'好友关系'};
@@ -28,7 +28,6 @@ const names = {
 };
 const currencies = {money:'金币',anitama:'魂玉',friend:'友情点'};
 const rewards = {...currencies,character:'武将',item:'道具',material:'进化素材'};
-const specialKeys = ['em_geo','em_spattribute','em_spaticonid','em_spateffectid'];
 const copy = value => JSON.parse(JSON.stringify(value));
 const diff = (a,b) => Object.fromEntries(Object.entries(b).filter(([k,v]) => JSON.stringify(a[k]) !== JSON.stringify(v)));
 const pick = (o, keys) => Object.fromEntries(keys.filter(k=>Object.hasOwn(o,k)).map(k=>[k,o[k]]));
@@ -60,7 +59,7 @@ const css = `
 const Studio = {
   setup() {
     const api = useApi();
-    const access = ref('guest'), area = ref('characters'), query = ref(''), page = ref(1);
+    const access = ref('guest'), area = ref('atlas'), query = ref(''), page = ref(1);
     const rows = ref([]), total = ref(0), selected = ref(null), blocks = ref([]), note = ref('');
     const tab = ref('state'), month = ref(new Date().toISOString().slice(0,7)), subpage = ref(1);
     const busy = ref(false), error = ref(''), status = ref(''), poolName = ref(''), poolKind = ref('stepup');
@@ -125,13 +124,12 @@ const Studio = {
       const key=area.value, search=query.value.trim();
       if(single.value) return campaign(key);
       let data, list;
-      if(['characters','atlas','players','friends'].includes(key)) {
+      if(['atlas','players','friends'].includes(key)) {
         const args={search,page:page.value,page_size:size};
         if(key==='atlas') args.kind='models';
-        if(key==='characters' && versions.value.list) args.v=versions.value.list;
         data=await get(isPlayer.value?'players':key,args);
         total.value=data.total;
-        list=data.players||data.characters||data.items;
+        list=data.players||data.items;
       } else {
         source=await get(key==='pools'?'gacha-kinds':key);
         list=source[({pools:'kinds',stars:'stars',stories:'items'})[key]||'records'];
@@ -147,7 +145,6 @@ const Studio = {
       (area.value==='atlas'?'模型 '+r.id:labels[area.value]+' '+id(r));
     async function reloadDetail() {
       const k=selected.value && id(selected.value);
-      if (area.value==='characters') await refresh();
       await load();
       const row=rows.value.find(r=>id(r)===k);
       if(row) await detail(row);
@@ -155,7 +152,6 @@ const Studio = {
     async function detail(r) {
       clear();selected.value=r;
       const key=area.value;
-      if(key==='characters') return character(r.id);
       if(key==='atlas') {
         previews.value=[r.id];
         note.value=[...r.characters,...r.links].map(c=>'#'+c.id+' '+c.name+' '+(c.usage||'')).join(' · ') || '未关联武将';
@@ -170,21 +166,6 @@ const Studio = {
       const digest=versions.value.images;
       if(digest && images.value.version!==digest)
         images.value={...await get('image-versions',{v:digest}),version:digest};
-    }
-    async function character(id) {
-      const v=versions.value, r=await get('characters/'+id,{v:v.ids?.[id]||v.detail});
-      previews.value=[r.model_id,r.costume_model_id,r.awake_model_id].filter(Boolean);
-      const data={...pick(r,['name','collection_no','star_id','attribute','grace_max']),...pick(r.special,specialKeys)};
-      ['em_cnat','em_cnat2','em_cnat3','em_cnat4'].forEach((k,i)=>{data['skill_'+(i+1)]=r.skill_ids[k];});
-      block('基础信息与技能',data,changes=>{
-        const special=pick(changes,specialKeys);
-        for(const k of specialKeys) delete changes[k];
-        if(Object.keys(special).length) changes.special=special;
-        return send('characters',{changes:[{id,expected:r.revision,...changes}]});
-      });
-      edit('成长数值','character-statistics',{id},{values:r.statistics,revision:r.statistics_revision});
-      edit('模型与觉醒','character-initial-values',{id},{values:r.initial_values,revision:r.initial_revision});
-      note.value=[r.special.em_spatname,r.special.em_spatinst].filter(Boolean).join(' · ');
     }
     function story(r) {
       if(r.error) {note.value=r.error;return;}
@@ -409,7 +390,7 @@ const Studio = {
         hint('共 '+total.value+' 条'),
         pager(page.value,Math.ceil(total.value/size),n=>navigate(()=>{page.value=n;return load();})),
         ...rows.value.map(r=>button([
-          area.value==='characters'?photo(images.value.characters?.[r.id],'avatar'):area.value==='atlas'?photo(r.id,'avatar'):null,
+          area.value==='atlas'?photo(r.id,'avatar'):null,
           h('span',[title(r),h('small',['#'+id(r),r.star_level?'★ '+r.star_level:'',r.collection_no?'图鉴 '+r.collection_no:'',
             r.enabled===true?'已启用':r.enabled===false?'已关闭':'',r.character_id?'初始武将 '+r.character_id:''].filter(Boolean).join(' · '))])
         ],()=>navigate(()=>{subpage.value=1;return detail(r);}),selected.value===r?'active':''))]);

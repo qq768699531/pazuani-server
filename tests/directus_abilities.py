@@ -24,6 +24,7 @@ from game.launcher import ServerHandler
 from tests.isolated_server import endpoint
 from tests.mysql_instance import instance, seed_db
 from tools.directus_abilities import configure, EXCLUDED
+from tools.directus_characters import configure as configure_characters
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "tools"))
@@ -68,7 +69,7 @@ def run_studio(mysql, db, temp, lab, extensions):
         env = dict(os.environ, SECRET=secrets.token_hex(36), HOST="127.0.0.1", PORT=str(port),
                    PUBLIC_URL=url, DB_CLIENT="mysql", DB_HOST="127.0.0.1", DB_PORT=str(mysql.options["port"]),
                    DB_USER="root", DB_PASSWORD=mysql.options["password"], DB_DATABASE="pazuani_test",
-                   DB_EXCLUDE_TABLES=",".join(EXCLUDED), TELEMETRY="false", CACHE_ENABLED="false",
+                   DB_EXCLUDE_TABLES=",".join(k for k in EXCLUDED if k != "characters"), TELEMETRY="false", CACHE_ENABLED="false",
                    ADMIN_EMAIL="admin@example.org", ADMIN_PASSWORD=pwd, PAZUANI_PRIVATE=str(temp),
                    EXTENSIONS_PATH="./" + extensions.name, EXTENSIONS_MUST_LOAD="true", PM2_HOME=str(temp / "pm2"))
         with mysql.admin.cursor() as cur:
@@ -87,6 +88,7 @@ def run_studio(mysql, db, temp, lab, extensions):
         with mysql.template.lease() as conn:
             copy_studio(conn, apply=True)
         configure(mysql.template, apply=True)
+        configure_characters(mysql.template, apply=True)
         mysql.template.verify()
         threading.Thread(target=game.serve_forever, daemon=True).start()
         process = subprocess.Popen(cli + ["start"], env=env, cwd=lab)
@@ -133,6 +135,25 @@ def verify(url, env, game):
         api("/users", admin, "POST", dict(email=email, password=env["ADMIN_PASSWORD"], role=env[key]))
         user = login(email)
         api("/items/player_wallets", user, expected=403)
+        path = "/items/characters/1"
+        api(path, expected=403)
+        listing = api("/items/characters?limit=1", user)
+        assert len(listing) == 1 and "name" in listing[0]
+        row = api(path, user)
+        versions = atlas.versions(game)
+        body = dict(_original=row["form_revision"], name=f"hero {index}", em_hpmax=str(2**53+1+index),
+                    awake_hp_up=str(3+index))
+        for bad in (dict(skill_1="-1"), dict(collection_visible="1"), dict(awake_lv="999")):
+            api(path, user, "PATCH", {**body, **bad}, 400)
+        assert atlas.versions(game) is versions
+        updated = api(path, user, "PATCH", body)
+        assert all(updated[k] == body[k] for k in body if k != "_original")
+        assert atlas.versions(game)["list"] != versions["list"]
+        assert game.character_catalog == character_definitions.load(game.db)
+        api(path, user, "PATCH", body, 409)
+        api(path, user, "DELETE", expected=403)
+        api("/items/characters", user, "PATCH", dict(keys=[1], data={"name":"bulk"}), 403)
+        print("Character API OK", index)
         for collection, pk, field, value in (
                 ("skill_type_labels", 0, "name", f"type {index}"),
                 ("skills", 2000, "description", f"skill {index}"),
@@ -155,6 +176,23 @@ def verify(url, env, game):
             api(path, user, "DELETE", expected=403)
             api("/items/" + collection, user, "PATCH", dict(keys=[pk], data={field:value}), 403)
             assert atlas.versions(game) is versions
+    path = "/items/characters/1"
+    row = api(path, user)
+
+    def edit_character(name):
+        try:
+            api(path, user, "PATCH", {"_original": row["form_revision"], "name": name})
+            return 200
+        except AssertionError as error:
+            if isinstance(error.__cause__, HTTPError):
+                return error.__cause__.code
+            raise
+
+    with ThreadPoolExecutor(max_workers=2) as executor:
+        assert sorted(executor.map(edit_character, ("hero A", "hero B"))) == [200, 409]
+    assert api(path, user)["name"] == game.character_catalog[1]["name"]
+    assert atlas.versions(game)["list"] != versions["list"]
+    versions = atlas.versions(game)
     row = api("/items/special_effects/2002", user)
     api("/items/special_effects/2002", user, "PATCH", dict(_original=row, em_geo=-1), 400)
     assert api("/items/special_effects/2002", user) == row
@@ -197,7 +235,11 @@ def verify_forms(url, env, game):
         page.locator("input[type=password]").fill(env["ADMIN_PASSWORD"])
         page.locator("input[type=password]").press("Enter")
         page.wait_for_url("**/content**")
-        for path, values in (("skill_type_labels/0", ["first label", "second label"]),
+        with page.expect_response(lambda r: "/items/characters?" in r.url and "aggregate" not in r.url) as listing:
+            page.goto(url + "/admin/content/characters")
+        assert listing.value.status == 200 and listing.value.json()["data"]
+        page.wait_for_load_state("networkidle")
+        for path, values in (("characters/1", ["hero first", "hero second"]), ("skill_type_labels/0", ["first label", "second label"]),
                              ("skills/2000", ["skill edit"]), ("specials/2002", ["special edit"]),
                              ("skill_effects/2000", ["56"]), ("special_effects/2002", ["3"])):
             page.goto(url + "/admin/content/" + path)
@@ -208,14 +250,24 @@ def verify_forms(url, env, game):
                 if field.input_value() == value:
                     value = "55"
                 before = atlas.versions(game)
+                if path == "characters/1":
+                    inputs = page.locator("input:not([disabled]):not([readonly])").filter(visible=True)
+                    assert inputs.count() >= 30, inputs.count()
+                    hp = inputs.nth(17)
+                    assert page.get_by_role("button", name="查看立绘 #1", exact=True).count() == 1
+                    assert hp.input_value() in ("9007199254740994", "9007199254740995")
+                    hp.fill("9007199254740995")
                 field.fill(value)
                 with page.expect_response(lambda r: r.request.method == "PATCH" and "/items/" + path in r.url) as saved:
                     page.keyboard.press("Control+s")
                 assert saved.value.status == 200, (path, saved.value.text())
                 assert "_original" in saved.value.request.post_data_json
                 page.wait_for_load_state("networkidle")
-                assert before["detail"] != atlas.versions(game)["detail"]
+                version = "list" if path == "characters/1" else "detail"
+                assert before[version] != atlas.versions(game)[version]
                 assert field.input_value() == value
+                if path == "characters/1":
+                    assert hp.input_value() == "9007199254740995"
                 print("Form OK", path)
         browser.close()
 
