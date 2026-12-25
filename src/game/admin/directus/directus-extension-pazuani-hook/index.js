@@ -295,6 +295,18 @@ function registerPools({init,filter},{services,env,database}) {
 export default function register(events, context) {
   registerAbilities(events, context);
   registerPools(events, context);
+  // Saves are game-owned. Even Studio administrators must use versioned commands.
+  for (const action of ['create','update','delete'])
+    events.filter('player_saves.items.'+action, () => {
+      throw Object.assign(Error('存档只读，请使用玩家分栏中的业务表单'),
+        {name:'DirectusError',code:'FORBIDDEN',status:403});
+    });
+  events.init('routes.before',({app})=>{
+    app.use('/items/player_saves',(req,res,next)=>{
+      res.set('Cache-Control','private, no-store');
+      next();
+    });
+  });
   const { init, filter } = events;
   const { database, services } = context;
   const approved = new WeakSet();

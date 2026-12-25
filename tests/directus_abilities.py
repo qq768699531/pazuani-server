@@ -17,8 +17,10 @@ from urllib.error import HTTPError
 from urllib.request import Request, urlopen
 import uuid
 
-from database import player
-from game import character_definitions, gacha
+from database import player, restaurant, inventory
+from game import preferences, home_state, numeric_rules
+from tools.directus_players import configure as configure_players
+from game import character_definitions, character_inventory, gacha
 from tools.directus_pools import configure as configure_pools
 from game.admin import atlas, preview, stories
 from game.resource_catalog import load_runtime_catalog
@@ -40,6 +42,18 @@ def studio():
     db = seed_db()
     player.initialize_saves(db)
     gacha.initialize(db)
+    restaurant.initialize_restaurant(db)
+    preferences.initialize(db)
+    character_inventory.initialize(db)
+    catalog = character_definitions.load(db)
+    for uid in ("player-a", "player-b"):
+        player.create_save(db, uid, 1)
+        character_inventory.initialize_starter_inventory(db, uid, character_definitions.stock_character(catalog, 1, db=db))
+        with inventory.inventory_transaction(db, write=True) as tx:
+            tx.create_wallet(uid, 10, 0)
+            tx.commit()
+        preferences.set_picture(db, uid, 0)
+        home_state.save_settings(db, uid, "Original", dict(numeric_rules.load_home_menu(db)["initial_settings"]))
     lab = ROOT / "artifacts/directus-lab"
     temp = Path(mysql.temp.name)
     with tempfile.TemporaryDirectory(dir=lab) as directory:
@@ -49,7 +63,7 @@ def studio():
 
 @contextmanager
 def run_studio(mysql, db, temp, lab, extensions):
-    for kind in ("interface", "hook", "module", "endpoint", "layout"):
+    for kind in ("interface", "hook", "module", "endpoint", "layout", "players"):
         name = "directus-extension-pazuani-" + kind
         shutil.copytree(ROOT / "src/game/admin/directus" / name, extensions / name)
     with socket.socket() as sock:
@@ -73,7 +87,7 @@ def run_studio(mysql, db, temp, lab, extensions):
         env = dict(os.environ, SECRET=secrets.token_hex(36), HOST="127.0.0.1", PORT=str(port),
                    PUBLIC_URL=url, DB_CLIENT="mysql", DB_HOST="127.0.0.1", DB_PORT=str(mysql.options["port"]),
                    DB_USER="root", DB_PASSWORD=mysql.options["password"], DB_DATABASE="pazuani_test",
-                   DB_EXCLUDE_TABLES=",".join(k for k in EXCLUDED if k not in ("characters", "story_schedule", "draw_pool_config")), TELEMETRY="false", CACHE_ENABLED="false",
+                   DB_EXCLUDE_TABLES=",".join(k for k in EXCLUDED if k not in ("characters", "story_schedule", "draw_pool_config", "player_saves")), TELEMETRY="false", CACHE_ENABLED="false",
                    ADMIN_EMAIL="admin@example.org", ADMIN_PASSWORD=pwd, PAZUANI_PRIVATE=str(temp),
                    EXTENSIONS_PATH="./" + extensions.name, EXTENSIONS_MUST_LOAD="true", PM2_HOME=str(temp / "pm2"))
         with mysql.admin.cursor() as cur:
@@ -95,6 +109,7 @@ def run_studio(mysql, db, temp, lab, extensions):
         configure_characters(mysql.template, apply=True)
         configure_stories(mysql.template, apply=True)
         configure_pools(mysql.template, apply=True)
+        configure_players(mysql.template, apply=True)
         mysql.template.verify()
         threading.Thread(target=game.serve_forever, daemon=True).start()
         process = subprocess.Popen(cli + ["start"], env=env, cwd=lab)
@@ -143,6 +158,18 @@ def verify(url, env, game):
         api("/users", admin, "POST", dict(email=email, password=env["ADMIN_PASSWORD"], role=env[key]))
         user = login(email)
         api("/items/player_wallets", user, expected=403)
+        saves = "/items/player_saves"
+        api(saves, expected=403)
+        if index == 0:
+            api(saves, user, expected=403)
+            api("/pazuani/api/player-state?id=player-a", user, expected=403)
+        else:
+            rows = api(saves+"?search=player-a", user)
+            assert len(rows) == 1 and rows[0]["user_id"] == "player-a"
+            for actor in (user, admin):
+                api(saves, actor, "POST", dict(user_id="extra", character_id=1), 403)
+                api(saves+"/player-a", actor, "PATCH", dict(character_id=2), 403)
+                api(saves+"/player-a", actor, "DELETE", expected=403)
         pools = "/items/draw_pool_config"
         create = {"kind": "stepup", "title": "Test festival"}
         api(pools, expected=403)
@@ -364,8 +391,63 @@ def verify_forms(url, env, game):
                 if path == "characters/1":
                     assert hp.input_value() == "9007199254740995"
                 print("Form OK", path)
+        verify_player_form(browser, url, env, game)
         verify_pool_form(browser, url, env)
         browser.close()
+
+
+def verify_player_form(browser, url, env, game):
+    from playwright.sync_api import expect
+    page = browser.new_page()
+    page.set_default_timeout(10000)
+    page.on("pageerror", lambda error: print("Player browser error", error.stack[:500]))
+    page.goto(url + "/admin/login")
+    page.locator("input[type=email]").fill("staff1@example.org")
+    page.locator("input[type=password]").fill(env["ADMIN_PASSWORD"])
+    page.locator("input[type=password]").press("Enter")
+    page.wait_for_url("**/content**")
+    page.goto(url + "/admin/content/player_saves")
+    root = page.locator(".pz-players")
+    root.get_by_text("player-a", exact=False).first.click()
+    title = root.locator('[data-field="display_name"] input').first
+    expect(title).to_have_value("Original")
+    title.fill("Changed")
+    title.blur()
+    with page.expect_response(lambda r: "/pazuani/api/player-section" in r.url) as saved:
+        root.get_by_text("钱包和道具", exact=True).click()
+    assert saved.value.status == 200, saved.value.text()[:200]
+    money = root.locator('[data-field="money"] input').first
+    expect(money).to_have_value("10")
+    money.fill("15")
+    money.blur()
+    with page.expect_response(lambda r: r.request.method=="POST" and r.url.endswith("/api/player")) as paid:
+        root.get_by_text("资料与进度", exact=True).click()
+    assert paid.value.status == 200, paid.value.text()[:200]
+    with inventory.inventory_transaction(game.db) as tx:
+        assert tuple(tx.wallet_balance("player-a")) == (15, 0)
+        assert tuple(tx.wallet_balance("player-b")) == (10, 0)
+    expect(title).to_have_value("Changed")
+    root.locator("aside button").filter(has_text="player-b").click()
+    expect(title).to_have_value("Original")
+    title.fill("Conflict")
+    title.blur()
+    home_state.save_settings(game.db, "player-b", "Other", dict(numeric_rules.load_home_menu(game.db)["initial_settings"]))
+    with page.expect_response(lambda r: "/pazuani/api/player-section" in r.url) as conflict:
+        root.locator("aside button").filter(has_text="player-a").click()
+    assert conflict.value.status in (400, 409)
+    expect(title).to_have_value("Conflict")
+    expect(root.locator("h2")).to_have_text("player-b")
+    page.once("dialog", lambda dialog: dialog.accept())
+    root.get_by_text("重新读取", exact=True).click()
+    expect(title).to_have_value("Other")
+    for label, route in [("武将库存", "player-instances"), ("编队", "player-formation"),
+                         ("教程", "player-tutorial"), ("邮件", "player"), ("好友", "friends")]:
+        with page.expect_response(lambda r: "/pazuani/api/" + route + "?" in r.url) as detail:
+            root.get_by_text(label, exact=True).click()
+        assert detail.value.status == 200, (label, detail.value.text()[:180])
+        expect(root.locator("fieldset")).to_be_enabled()
+        expect(root.locator(".error")).to_have_count(0)
+    print("Player form OK")
 
 
 def verify_pool_form(browser, url, env):

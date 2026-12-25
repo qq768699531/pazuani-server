@@ -129,4 +129,7 @@ CharacterLvupResponse.getExp（0x6D6CD0）按 rarity_id 查 rarity，再按 em_u
 
 ## 后台身份与游戏协议
 
-按用户指定的后台权限，Directus 负责登录、会话和角色。游戏扩展只向回环地址转发许可的业务接口，写入还要求 HTTPS 同源和 JSON。同库后开放卡池、剧情、武将、道具、技能类型文案、技能、技能效果、必杀和必杀效果九个原生集合。道具使用 Directus 带锁单行更新。卡池、剧情、武将、技能与必杀的 Hook 校验权限后调用游戏服务，由 Python 独占写入、校验和缓存发布。其余游戏表通过 DB_EXCLUDE_TABLES 排除。公开图鉴按定义投影，不查询玩家。原客户端 v63000 的签名入口和存档发现状态仍由 signed_dispatch 与原图鉴逻辑处理。后台权限不会改变原客户端参数、回包或发现状态，详见 [部署说明](SERVER.md#管理门户)。
+按用户指定的后台权限，Directus 负责登录、会话和角色。游戏扩展只向回环地址转发许可的业务接口，写入还要求 HTTPS 同源和 JSON。同库后开放玩家存档、卡池、剧情、武将、道具、技能类型文案、技能、技能效果、必杀和必杀效果十个原生集合。道具使用 Directus 带锁单行更新。卡池、剧情、武将、技能与必杀的 Hook 校验权限后调用游戏服务，由 Python 独占写入、校验和缓存发布。其余游戏表通过 DB_EXCLUDE_TABLES 排除。公开图鉴按定义投影，不查询玩家。原客户端 v63000 的签名入口和存档发现状态仍由 signed_dispatch 与原图鉴逻辑处理。后台权限不会改变原客户端参数、回包或发现状态，详见 [部署说明](SERVER.md#管理门户)。
+
+
+玩家管理沿用原版 6.3.0 的数据边界。只读核对 `INetReqMyPage_methods.txt`，请求以 CreateJsonText4SessionID_UserID(true) 构造身份，回调解析 MyPageResponse，涉及教程重放分支、GlobalWork.m_myPageResponse 和 user_status。后台分栏和自动保存由项目指定。Directus 通过 useItems 读取 player_saves 两列，按原列表范围展示，业务表单使用原管理接口校验存档、版本和权限，不调用客户端主页请求，不补建缺失分区。

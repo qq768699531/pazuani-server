@@ -109,7 +109,7 @@ test('pool commands require a loaded version and normalize only supported fields
 test('default writes cannot bypass protected collection handlers', () => {
   const filters = {};
   register({init:()=>{},filter:(event,fn)=>{ filters[event]=fn; }},{});
-  for (const table of ['draw_pool_config','story_schedule','characters','item_master','skills','skill_type_labels','specials','skill_effects','special_effects'])
+  for (const table of ['player_saves','draw_pool_config','story_schedule','characters','item_master','skills','skill_type_labels','specials','skill_effects','special_effects'])
     for (const action of ['create','update','delete'])
       assert.throws(()=>filters[table+'.items.'+action]({}, {}, {database:{}}), {status:403});
 });

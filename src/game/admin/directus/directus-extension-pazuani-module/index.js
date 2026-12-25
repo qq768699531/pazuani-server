@@ -5,10 +5,7 @@ const library = {atlas:'模型资源', stars:'星级'};
 const native = {story_schedule:'剧情资料', characters:'武将资料', item_master:'道具', skill_type_labels:'技能类型', skills:'技能', skill_effects:'技能效果',
   specials:'必杀', special_effects:'必杀效果'};
 const operations = {boost:'武将加成', calendar:'登录奖励', gifts:'礼包管理'};
-const people = {players:'玩家存档', friends:'好友关系'};
-const labels = {...library, ...operations, ...people};
-const tabs = {state:'资料与进度',wallet:'钱包和道具',instances:'武将库存',formation:'编队',tutorial:'教程',mail:'邮件',friends:'好友'};
-const sections = {home:'首页设置',progress:'统帅进度',preferences:'通知偏好',restaurant:'食堂'};
+const labels = {...library,...operations};
 const names = {
   name:'名称', id:'编号',title:'标题',description:'说明',txt:'描述',model_id:'模型 ID',star_id:'星级 ID',attribute:'属性',
   collection_no:'图鉴编号',grace_max:'加护槽上限',skill_1:'常时技能',skill_2:'觉醒技能一',skill_3:'觉醒技能二',skill_4:'觉醒技能三',
@@ -61,13 +58,11 @@ const Studio = {
     const api = useApi();
     const access = ref('guest'), area = ref('atlas'), query = ref(''), page = ref(1);
     const rows = ref([]), total = ref(0), selected = ref(null), blocks = ref([]), note = ref('');
-    const tab = ref('state'), month = ref(new Date().toISOString().slice(0,7)), subpage = ref(1);
+    const month = ref(new Date().toISOString().slice(0,7));
     const busy = ref(false), error = ref(''), status = ref('');
     const roster = ref([]), lookup = ref(''), versions = ref({}), images = ref({}), previews = ref([]);
     const size = 30;
-    let timer;
     const admin = computed(()=>access.value==='admin');
-    const isPlayer = computed(()=>['players','friends'].includes(area.value));
     const single = computed(()=>['boost','calendar','gifts'].includes(area.value));
     const get = async (path,params) => (await api.get('/pazuani/api/'+path,{params})).data;
     const send = async (path,body) => (await api.post('/pazuani/api/'+path,body)).data;
@@ -83,35 +78,19 @@ const Studio = {
     function block(title,values,save,mode='',extra={}) {
       blocks.value.push({title,base:copy(values),data:copy(values),save,mode,...extra});
     }
-    function edit(title,route,identity,record) {
-      block(title,record.values, changes=>send(route,{...identity,changes,expected:record.revision}));
-    }
-    async function persist(b) {
-      if (!dirty(b)) return;
-      await b.save(diff(b.base,b.data),copy(b.data));
-      b.base=copy(b.data);
-    }
     function navigate(fn) {
-      clearTimeout(timer);
       return run(async()=>{
-        if (pending()) {
-          if (area.value==='players') {
-            for (const b of blocks.value) await persist(b);
-          } else if (!confirm('放弃尚未保存的修改？')) return;
-        }
+        if (pending() && !confirm('放弃尚未保存的修改？')) return;
         await fn();
       });
     }
-    function stage() {
-      if (area.value!=='players') return;
-      clearTimeout(timer);
-      timer=setTimeout(()=>{if(pending()) saveAll();},5000);
-    }
     function saveAll() {
-      clearTimeout(timer);
       run(async()=>{
         const changed = blocks.value.filter(dirty);
-        for (const b of changed) await persist(b);
+        for (const b of changed) {
+          await b.save(diff(b.base,b.data),copy(b.data));
+          b.base=copy(b.data);
+        }
         await reloadDetail();
         status.value='已保存 · '+changed.length+' 项';
       });
@@ -120,16 +99,15 @@ const Studio = {
       blocks.value=[];note.value='';roster.value=[];lookup.value='';previews.value=[];
     }
     async function load() {
-      clear();selected.value=null;rows.value=[];total.value=0;subpage.value=1;
+      clear();selected.value=null;rows.value=[];total.value=0;
       const key=area.value, search=query.value.trim();
       if(single.value) return campaign(key);
       let data, list;
-      if(['atlas','players','friends'].includes(key)) {
-        const args={search,page:page.value,page_size:size};
-        if(key==='atlas') args.kind='models';
-        data=await get(isPlayer.value?'players':key,args);
+      if(key==='atlas') {
+        const args={search,page:page.value,page_size:size,kind:'models'};
+        data=await get(key,args);
         total.value=data.total;
-        list=data.players||data.items;
+        list=data.items;
       } else {
         const source=await get(key);
         list=source[({stars:'stars'})[key]||'records'];
@@ -157,61 +135,12 @@ const Studio = {
         note.value=[...r.characters,...r.links].map(c=>'#'+c.id+' '+c.name+' '+(c.usage||'')).join(' · ') || '未关联武将';
       }
       if(key==='stars') note.value=Object.entries(await get('stars/'+r.star_id)).map(([k,v])=>k+' · '+JSON.stringify(v)).join('  ');
-      if(isPlayer.value) await player(r.user_id);
     }
     async function refresh() {
       versions.value=await get('studio-versions');
       const digest=versions.value.images;
       if(digest && images.value.version!==digest)
         images.value={...await get('image-versions',{v:digest}),version:digest};
-    }
-    async function player(user_id) {
-      const t=area.value==='friends'?'friends':tab.value;
-      const args={id:user_id};
-      if(t==='state'){
-        const data=await get('player-state',args);
-        for(const [section,name] of Object.entries(sections)){
-          if(data[section]) edit(name,'player-section',{user_id,section},data[section]);
-        }
-      } else if (t==='friends'){
-        const data=await get('friends',args);
-        note.value='好友上限 '+data.capacity;
-        for(const [k,name] of Object.entries({friends:'好友',incoming:'收到的申请',outgoing:'发出的申请'}))
-          block(name,{list:data[k]},null,'read');
-      } else if(t==='wallet'||t==='mail'){
-        const r=await get('player',args);
-        if(r.deletion_deadline) block('删号申请',{deadline:r.deletion_deadline},null,'withdraw');
-        if(t==='wallet'){
-          if(r.wallet) block('钱包',r.wallet,(_,v)=>send('player',{user_id,changes:{wallet:{...v,expected:r.wallet}}}));
-          for(const item of r.items) block(item.name+' #'+item.id,{quantity:item.quantity},(_,v)=>
-            send('player',{user_id,changes:{items:[{id:item.id,quantity:v.quantity,expected:item.quantity}]}}));
-        } else for(const m of r.mail){
-          const fields=['subject','body','received_at','is_html','opened'];
-          if(m.claimed===false) fields.push('money','anitama');
-          edit('邮件 '+m.uid,'mail-edit',{user_id,uid:m.uid},{values:pick(m,fields),revision:m.revision});
-        }
-      } else if(t==='instances'){
-        const r=await get('player-instances',{...args,page:subpage.value});
-        note.value='共 '+r.total+' 个实例';
-        for(const obj of r.instances)
-          edit((obj.name||'武将')+' #'+obj.char_id+' · 副本 '+obj.serial_no,'player-instance',
-            {user_id,char_id:obj.char_id,serial_no:obj.serial_no},obj);
-        blocks.value.push({mode:'pager',pages:Math.ceil(r.total/r.page_size)});
-      } else if(t==='tutorial'){
-        const r=await get('player-tutorial',args);
-        block('教程进度',r.values,changes=>{
-          const complete=changes.progress===9 && !r.completed;
-          if(complete&&!confirm('永久完成教程？不会发放奖励。')) throw Error('已取消');
-          return send('player-tutorial',{user_id,changes,expected:r.revision,confirmed_complete:complete});
-        });
-      } else if(t==='formation'){
-        const r=await get('player-formation',args);
-        block('五槽编队',r.values,changes=>{
-          if(changes.tables) changes.tables=changes.tables.filter((v,i)=>JSON.stringify(v)!==JSON.stringify(r.values.tables[i]));
-          return send('player-formation',{user_id,changes,expected:r.revision});
-        },'formation',{choices:r.choices});
-      }
-      if(!blocks.value.length) note.value='没有已初始化的记录';
     }
     async function campaign(key) {
       const route=({boost:'chara-boost',calendar:'login-rewards',gifts:'gifts'})[key];
@@ -222,7 +151,7 @@ const Studio = {
     }
     function field(o,k,options,custom) {
       const value=o[k], label=custom||names[k]||k;
-      const change=v=>{o[k]=v;stage();};
+      const change=v=>{o[k]=v;};
       let control;
       const long=['description','msg','body','txt','text'].includes(k);
       if(k==='star_id') options={0:'1 星',2:'2 星',3:'3 星',4:'4 星',5:'5 星',6:'6 星',7:'7 星'};
@@ -273,29 +202,12 @@ const Studio = {
         h('h3','进化素材'),button('+ 素材',()=>v.materials.push({id:null,category:null,icon:null,price:null,anitama:null,name:'',description:''})),
         ...v.materials.map((r,i)=>h('div',{class:'pz-row'},[fields(r),remove(v.materials,i)]))];
     }
-    function formation(v,choices) {
-      const options={'':'空槽'};
-      for(const c of choices) options[c.id+':'+c.sn]=(c.name||c.id)+' · '+c.sn;
-      return [field(v,'equip_tbl_id'),...v.tables.map(t=>line(h('b','队伍 '+t.tblId),
-        ...t.slotList.map((slot,i)=>select(options,slot?slot.id+':'+slot.sn:'',value=>{
-          const [id,sn]=value.split(':').map(Number);
-          t.slotList[i]=value?{id,sn}:null;stage();
-        }))))];
-    }
     function renderBlock(b) {
       const v=b.data;
       let content;
       switch(b.mode) {
         case 'calendar':content=schedule(v);break;
         case 'gifts':case 'boost':content=campaigns(v);break;
-        case 'formation':content=formation(v,b.choices);break;
-        case 'read':content=v.list.length?v.list.map(row=>hint(Object.entries(row).map(([k,x])=>k+' '+x).join(' · '))):[hint('暂无记录')];break;
-        case 'withdraw':content=[hint(v.deadline),button('撤销删号申请',()=>navigate(async()=>{
-          if(confirm('确认撤销该玩家的删号申请？')){
-            await send('player-withdraw-deletion',{user_id:selected.value.user_id,expected:v.deadline});await reloadDetail();
-          }
-        }))];break;
-        case 'pager':return pager(subpage.value,b.pages,n=>navigate(()=>{subpage.value=n;return detail(selected.value);}));
         default:content=[fields(v)];
       }
       return h('section',[line(h('h3',b.title),dirty(b)&&hint('待保存')),...content]);
@@ -333,15 +245,13 @@ const Studio = {
           area.value==='atlas'?photo(r.id,'avatar'):null,
           h('span',[title(r),h('small',['#'+id(r),r.star_level?'★ '+r.star_level:'',r.collection_no?'图鉴 '+r.collection_no:'',
             r.enabled===true?'已启用':r.enabled===false?'已关闭':'',r.character_id?'初始武将 '+r.character_id:''].filter(Boolean).join(' · '))])
-        ],()=>navigate(()=>{subpage.value=1;return detail(r);}),selected.value===r?'active':''))]);
+        ],()=>navigate(()=>{return detail(r);}),selected.value===r?'active':''))]);
     }
     function main() {
       const r=selected.value;
       if(!r&&!single.value) return hint(rows.value.length?'选择左侧记录查看详情。':'没有匹配的记录');
-      return h('div',{class:'pz-main',key:area.value+id(r||{})+tab.value},[
+      return h('div',{class:'pz-main',key:area.value+id(r||{})},[
         r&&line(h('h2',title(r)+' · '+id(r))),
-        area.value==='players'&&line(...Object.entries(tabs).map(([k,label])=>button(label,
-          ()=>navigate(()=>{tab.value=k;subpage.value=1;return detail(r);}),tab.value===k?'active':''))),
         note.value&&hint(note.value),
         previews.value.length>0&&line(...previews.value.map(model=>h('div',[photo(model,'portrait'),hint('模型 '+model)]))),
         ...blocks.value.map(renderBlock)
@@ -360,7 +270,6 @@ const Studio = {
       document.addEventListener('visibilitychange',activate);
     }));
     onBeforeUnmount(()=>{
-      clearTimeout(timer);
       window.removeEventListener('beforeunload',prevent);
       document.removeEventListener('visibilitychange',activate);
     });
@@ -370,14 +279,14 @@ const Studio = {
       default:()=>h('div',{class:'pz'},[
         h('style',css),
         h('fieldset',{disabled:busy.value},[
-          h('div',{class:'pz-nav'},[nav('内容',library),...Object.entries(native).map(([collection,label])=>h(resolveComponent('router-link'),{to:'/content/'+collection},()=>label)),admin.value&&nav('运营',operations),admin.value&&h(resolveComponent('router-link'),{to:'/content/draw_pool_config'},()=>'卡池管理'),admin.value&&nav('玩家',people)]),
+          h('div',{class:'pz-nav'},[nav('内容',library),...Object.entries(native).map(([collection,label])=>h(resolveComponent('router-link'),{to:'/content/'+collection},()=>label)),admin.value&&nav('运营',operations),admin.value&&h(resolveComponent('router-link'),{to:'/content/draw_pool_config'},()=>'卡池管理'),admin.value&&h(resolveComponent('router-link'),{to:'/content/player_saves'},()=>'玩家管理')]),
           line(h('h2',labels[area.value]),
             area.value==='calendar'&&input(month.value,v=>{if(v)navigate(()=>{month.value=v;return load();});},{type:'month'}),
             h('a',{href:'/pazuani/catalog',target:'_blank',rel:'noopener'},'公开图鉴 ↗'),
             button('刷新',()=>navigate(async()=>{await refresh();await reloadDetail();})),
             button('保存修改',saveAll,'primary',!pending())),
           h('div',{class:'pz-state '+(error.value?'error':''),role:'status'},
-            busy.value?'处理中…':error.value||(pending()?(area.value==='players'?'待保存 · 切换前自动提交':'待保存'):status.value)),
+            busy.value?'处理中…':error.value||(pending()?'待保存':status.value)),
           single.value?main():h('div',{class:'pz-grid'},[list(),main()])
         ])
       ])

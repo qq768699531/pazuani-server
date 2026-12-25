@@ -63,7 +63,7 @@
 
 |序号|表与建表依据|主键|管理|缓存|校验及边界|
 |---:|---|---|---|---|---|
-|23|[player_saves](../src/database/statements.sql#L569)|`user_id`|只读|库|玩家列表及详情入口，限定用户范围，不允许用 CRUD 建档或删档|
+|23|[player_saves](../src/database/statements.sql#L569)|`user_id`|只读|库|已接入 Directus 玩家分栏，游戏管理员只读两列，禁止直接写存档，分区操作走游戏服务|
 |24|[pending_friend_requests](../src/database/statements.sql#L573)|`recipient_id,sender_id`|只读|库|好友申请按收发双方查询，处理时须核申请方向与双方关系|
 |25|[friendships](../src/database/statements.sql#L580)|`first_id,second_id`|只读|库|按成对关系查询，保留双方关联和建立时间，禁止单边写入|
 |26|[battle_nodes](../src/database/statements.sql#L587)|`user_id,slot,node`|隐藏|库|战斗快照按玩家、槽和节点重建，不提供修改结算的入口|
