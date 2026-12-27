@@ -113,7 +113,7 @@ class LoginRewardTests(SignedRequestCase):
             self.assertEqual(len(messages), month-1)
             with mail.mail_transaction(self.db) as tx:
                 row, = tx.unclaimed_rewards("1", messages[0]["uid"])
-                self.assertEqual(row[1:], (wallet.MAX_INT, 0) if month == 2 else (0, wallet.MAX_INT))
+                self.assertEqual(row[1:], (wallet.MAX_INT, 0, None, 0) if month == 2 else (0, wallet.MAX_INT, None, 0))
             self.post("request_mail_open", uid=messages[0]["uid"], http=409)
             self.assertEqual(self.post("request_mail_num")["notOpenNum"], month-1)
             self.assertEqual(self.post("request_update_money"), before)

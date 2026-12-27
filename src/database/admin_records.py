@@ -4,7 +4,7 @@ import hashlib
 import json
 
 
-MAIL_FIELDS = ("subject", "body", "received_at", "is_html", "opened", "money", "anitama", "claimed")
+MAIL_FIELDS = ("subject", "body", "received_at", "is_html", "opened", "money", "anitama")
 
 
 def revision(value):
@@ -13,7 +13,7 @@ def revision(value):
 
 
 def mail_record(row):
-    values = dict(zip(MAIL_FIELDS, row, strict=True))
+    values = dict(zip((*MAIL_FIELDS, "claimed", "item_id", "item_num"), row, strict=True))
     for key in ("is_html", "opened"):
         values[key] = bool(values[key])
     values["claimed"] = None if values["claimed"] is None else bool(values["claimed"])

@@ -10,6 +10,7 @@ from email.message import Message
 from urllib.parse import urlencode
 from unittest import mock
 
+from game import server_clock
 from game import account_deletion
 from game import home_state
 from game import mobage_account
@@ -212,9 +213,15 @@ class UpdateMobanameTests(unittest.TestCase):
 
         # This player has used only the signed requests since account creation.
         # Do not grant stamina, unlock areas, edit pools or insert a capture.
-        for area in (2001, 2002, 2003):
+        # Reach Takeda Shingen on the published route. Allow natural recovery
+        # between battles without editing player state or injecting rewards.
+        start = server_clock.unix_seconds()
+        clock = self.enterContext(mock.patch("game.server_clock.unix_seconds", return_value=start))
+        for area in range(2001, 2027):
+            clock.return_value += 86400
+            stage = action("mypage_stage", cam_mode=False, adv_event_mode=False)["stage_array"][-1]
             args = dict(area_id=area, cam_mode=False)
-            areas = action("mypage_area", stage_id=201, cam_mode=False)["area_array"]
+            areas = action("mypage_area", stage_id=stage["stage_id"], cam_mode=False)["area_array"]
             self.assertEqual(areas[-1]["area_id"], area)
             action("mypage_battle_start", **args)
             seq = action("battleSeq", **args, help_user_id=-1)
@@ -229,7 +236,7 @@ class UpdateMobanameTests(unittest.TestCase):
                 recipe = dict(char_id=1, serial_no=0, material=[material])
                 self.assertGreater(action("synth", synth_json=json.dumps(recipe))["new_param"]["exp"], 0)
         self.assertTrue(seq["boss_get_info"]["boss_gacha_free"])
-        boss = dict(area_id=2003, chara_id=163, chara_lv=3)
+        boss = dict(area_id=2026, chara_id=142, chara_lv=27)
         self.assertEqual(action("boss_get_gacha_param", **boss)["cost"], 0)
         reward = action("boss_gacha", **boss)["get_chara"]
         self.assertIn(reward["char_id"], (142, 149, 156, 163))

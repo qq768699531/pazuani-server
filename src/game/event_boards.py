@@ -2,16 +2,39 @@
 
 import json
 import secrets
+from datetime import datetime, timezone
 
+from database import gift_store
 from database.character import CharacterInventoryTransaction
-from game import character_inventory, friends, numeric_rules, server_clock, wallet
+from database.mail import MailTransaction
+from game import battles, character_inventory, friends, numeric_rules, server_clock, wallet
 
 COINS = {3: 20, 5: 40, 7: 60}
 GIFT = 20
 SIZE = 8
 AGAIN = 4
 PRESENT = 6
+BP_ONE, BP_FULL = 2, 8
 DICE = "sugoroku.die"
+# 71st Sugoroku player log, October 2024. See docs/BOARD_EVENTS.md.
+KEY_LAPS = {2: 25, 5: 26, 20: 26, 40: 27, 55: 27}
+
+
+def mail_prize(tx, user, uid, title, body, amount, *, item_id=None):
+    # v63000 mypage_msg 892–893 and 960–961 distinguish mail prizes from instant pickups.
+    now = datetime.fromtimestamp(server_clock.unix_seconds(), timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    mailbox = MailTransaction(tx.definition_connection())
+    mailbox.deliver_mail(user, uid, title, body, now, 0, amount, 0, item_id=item_id, item_num=int(item_id is not None))
+
+
+def _lap_prize(tx, lap):
+    key = KEY_LAPS.get(lap)
+    if key is None:
+        return "100両", 100, None
+    item = gift_store.items(tx.definition_connection()).get(key)
+    if not item or item[0] != key or not item[1].strip():
+        raise LookupError("missing lap key definition")
+    return f"{item[1]}×1", 0, key
 
 
 def number(data, key, default=None):
@@ -107,12 +130,24 @@ def roll(tx, user):
 
 
 def _cell(pos):
-    effect = {1: 1, AGAIN: 7, PRESENT: 10}.get(pos, 4 if pos in COINS else 0)
+    effect = {1: 1, AGAIN: 7, PRESENT: 10, BP_ONE: 8, BP_FULL: 9}.get(pos, 4 if pos in COINS else 0)
     money = GIFT if pos == PRESENT else COINS.get(pos, 0)
     return dict(index=pos-1, pos_id=pos, mass_id=effect, effect_id=effect,
-                effect_param1=COINS.get(pos, 0), effect_param2=0,
+                effect_param1=1 if pos == BP_ONE else COINS.get(pos, 0), effect_param2=0,
                 effect_param3=money if pos == PRESENT else 0, effect_param4=0, effect_param5=0,
                 item_num=money, icon_id=4 if money else 0, item_name="両" if money else "", item_txt="")
+
+
+def _restore_bp(tx, user, pos):
+    # Settle elapsed time first and leave any over-cap balance intact.
+    battles.spend(tx, user)
+    stamina, anchor, bp, bp_anchor, *policy = tx.read(user)
+    maximum = policy[2]
+    if bp < maximum:
+        bp = maximum if pos == BP_FULL else bp+1
+        if bp == maximum:
+            bp_anchor = server_clock.unix_seconds()
+        tx.save(user, stamina, anchor, bp, bp_anchor, tuple(policy))
 
 
 def handle(tx, user, action, data, catalog, area):
@@ -147,10 +182,15 @@ def handle(tx, user, action, data, catalog, area):
             offer(tx, user, "sugoroku.gift")
         if new in COINS:
             wallet.change(tx, user, money=COINS[new])
+        if new in (BP_ONE, BP_FULL):
+            _restore_bp(tx, user, new)
+        name = ""
         if goal:
             laps = tx.add(user, "sugoroku.laps", 1)
-            wallet.change(tx, user, money=100)
-        return dict(lap_num=laps, is_goal_reward=goal, goal_reward_name="100両" if goal else "")
+            name, money, key = _lap_prize(tx, laps)
+            mail_prize(tx, user, f"sugoroku-1-{laps}", "すごろく周回報酬", f"{laps}周目達成の報酬#n{name}",
+                       money, item_id=key)
+        return dict(lap_num=laps, is_goal_reward=goal, goal_reward_name=name)
     if action != "sugoroku":
         raise LookupError("invalid board action")
     tx.put(user, "sugoroku.joined", 1)
@@ -162,4 +202,4 @@ def handle(tx, user, action, data, catalog, area):
                 map_move_rate_x=1.0, map_move_rate_y=1.0, map_move_end_left=0.0, map_move_end_right=0.0,
                 map_move_end_up=0.0, map_move_end_down=0.0, sugoroku_player=identity,
                 map_param=[_cell(p) for p in range(1, SIZE+1)], is_outside_period=False,
-                is_goal_reward=False, goal_reward_name="100両")
+                is_goal_reward=False, goal_reward_name=_lap_prize(tx, laps+1)[0])

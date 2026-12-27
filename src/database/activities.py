@@ -98,6 +98,9 @@ class Activities(Friends, CommanderTransaction):
     def party_members(self, user):
         return self._connection.execute(_sql("activity_party_members"), (user,)).fetchall()
 
+    def party_grace_effects(self, user):
+        return self._connection.execute(_sql("activity_party_grace_effects"), (user,)).fetchall()
+
     def encounter(self, user, char):
         # Keep encounters separate from acquisition serials and first-copy flags.
         self._connection.execute(_sql("record_character_encounter"), (user, char))

@@ -2,9 +2,10 @@
 
 import json
 import tempfile
+from unittest.mock import patch
 
 import database.player
-from game import character_definitions, tutorial_catalog
+from game import character_definitions, server_clock, tutorial_catalog
 from tests.mysql_instance import test_db
 from tests.test_simulated_routes import SignedRequestCase
 
@@ -60,7 +61,11 @@ class CampaignEvolutionTests(SignedRequestCase):
         # Three separate groups of five guaranteed recruits. All intermediates
         # stay below their cap, and the starter consumes all three in one batch.
         materials = []
+        # Wait a day between groups so the higher original costs come from natural recovery.
+        start = server_clock.unix_seconds()
+        clock = self.enterContext(patch("game.server_clock.unix_seconds", return_value=start))
         for _ in range(3):
+            clock.return_value += 86400
             trained, = self.clear(2001)["chara_array"]
             for _ in range(4):
                 recruit, = self.clear(2001)["chara_array"]
@@ -76,6 +81,7 @@ class CampaignEvolutionTests(SignedRequestCase):
         self.evolve(starter, missing, expected=400)
         self.assertEqual((self.materials(), self.post("request_update_money")), before)
 
+        clock.return_value += 86400
         self.clear(2002)
         self.clear(2003)
         preview = self.post("request_evo_chara_id", em_id=1, awake_lv=0)

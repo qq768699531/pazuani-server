@@ -121,8 +121,17 @@ class PuzzleRulesTests(unittest.TestCase):
             self.assertEqual([skill_simulation.simulate(20, i)["em_cnat_cf"] for i in range(4)],
                              [1.1, 1.15, 1.2, 1.3])
 
+    def test_grace_drop_boost_uses_the_best_active_rate_once(self):
+        tx = Mock()
+        tx.party_grace_effects.return_value = []
+        tx.party_members.return_value = [(1, 0), (2, 0), (3, 0)]
+        catalog = {i: {"param": {"em_cnat": {"em_cnattypeid": 101, "em_cnat_cf": factor}}}
+                   for i, factor in enumerate((1.05, 1.15, 1.10), 1)}
+        self.assertEqual(puzzle_rules.reward_rates(tx, "player", catalog), {"grace": 11500})
+
     def test_reward_limits_and_strongest_only(self):
         tx = Mock()
+        tx.party_grace_effects.return_value = []
         tx.party_members.return_value = [(member, 0) for member in range(5)]
         def member(raw, **fields):
             return {"param": {"em_cnat": dict(em_cnattypeid=raw, **fields)}}

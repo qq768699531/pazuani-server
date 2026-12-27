@@ -49,7 +49,7 @@
 |11|[character_encounters](../src/database/statements.sql#L210)|`user_id,char_id`|只读|库|历史发现与在库分离，消耗后保留发现，查看不补写|
 |12|[evolution_items](../src/database/statements.sql#L229)|`user_id,evo_item_id`|只读|库|素材数量、类别、图标和来源一致，发放时核对库存元数据|
 |13|[story_gift_claims](../src/database/statements.sql#L242)|`user_id,adv_part_id,event_type,gift_id`|只读|库|四列领取键与礼包内容摘要绑定，禁止删除凭据触发重领|
-|14|[mail_rewards](../src/database/statements.sql#L294)|`user_id,uid`|业务操作|库|邮件与附件联查，只有未领取附件允许改金额，禁止重置领取位|
+|14|[mail_rewards](../src/database/statements.sql#L299)|`user_id,uid`|业务操作|库|邮件与附件联查，只有未领取附件允许改金额，禁止重置领取位。道具编号关联 item_master.item_id，与数量一同只读，见[附件说明](MAIL_LIVE.md)|
 |15|[restaurant_state](../src/database/statements.sql#L334)|`user_id`|业务操作|库|饱腹度须有限且在 0–1，计时开关及修改时间交餐厅逻辑处理|
 |16|[stored_characters](../src/database/statements.sql#L388)|`user_id,char_id,serial_no`|只读|库|仓库位置必须关联持有实例，出入库需核容量和编队引用|
 |17|[character_instances](../src/database/statements.sql#L394)|`user_id,char_id,serial_no`|业务操作|库|已持有实例按原版本编辑，批内去重，等级、经验、觉醒、加护等按定义核验|

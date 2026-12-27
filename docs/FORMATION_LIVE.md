@@ -24,10 +24,10 @@ Android 6.3.0 的普通合战在 `MyPageBattle.Update` 0x5B8084、0x5B811C 请�
 
 战后 `MyPageResultFriendRequest.Update` 0x5F7490–0x5F74EC 先发 066，再检查武将持有量。0x5F7804 仅对**负数** ID 跳过查询好友，转入 `CONFIRM_DUMMY_INIT`，在 0x5F74F8–0x5F7578 读取所选行的名称、武将、统帅上限和登录时间。ID 为 0 仍会查询好友。
 
-实测 2001 单人通关后仍显示好友申请提示。0x5F753C–0x5F7578 把 `!wanderer` 传给确认窗，保留真实关系状态。点击「是」时 0x68BED8–0x68BEE8 返回 `FRIEND_REQUEST`，负 ID 的 `CONFIRM_DUMMY_WAIT` 在 0x5F781C–0x5F782C 只等待窗口关闭，随后 0x5F7968 直接结束。只有真实候选路径 0x5F7610 才读取该结果并决定是否发申请。
+在 Android 6.3.0 上实测，单人战斗的候选若标记为流浪人，结果页仍弹出给「助っ人無し」发送好友申请的确认窗。`MyPageResultFriendRequest` 0x5F78C0 根据 `wanderer` 决定是否提供申请，0x5F753C–0x5F7578 把 `!wanderer` 传给确认窗。现将单人选项标为非流浪人，保持 `approval=0`。原客户端的战前编队确认将其归到「フレンド」，战后显示零点结算并可直接确认。首次通关仍可能显示客户端的通用好友教学。无新增好友关系、库存实例或好友点。
 
 实测无月奖励表时曾显示「999日前」。`UICommonFriendPanel.CreatePickUpPanel` 0x7626FC–0x76273C 用当前 Unix 秒数减去 `last_login`，最多显示 999 天。按项目约定，以完成教程后 [004 登录](LOGIN_BONUS.md) 的 `rmode=0` 记录服务端登录时间，未配置当月奖励时仍记录时间，不计签到或发奖。原版 MyPageLoginEventWinTask 0x67A1C4 发送 0，MyPageOtherLoginBonus 0x605A5C 发送 1。后者仅查看，不刷新时间。验证见 [test_login_rewards.py](../tests/test_login_rewards.py)。
 
 没有任何可用助战时，021 提供一项 `friend_id=-1`。MyPageRaidHelper 同样依赖列表选择，构造 INetReqBattleFriendList(true)，首领战沿用这项选择且不写普通助战计时。已有候选时保持候选和顺序。列表及结算面板使用本人活动队长展示，009 的第六槽为空，队长不会重复参战。此项不占好友名额，不注册账号或公开号。只有普通战已支付并通关才可消费一次零点 066 收据。
 
-[法米通攻略](https://app.famitsu.com/20130214_128894/)可确认所选助战武将的战斗作用，未查到原服空名单截图或回包。负数分支由客户端确认，选用 -1、显示本人队长、`wanderer=true` 与零点为项目推断。显示名「助っ人無し」拼自原版日文 `mypage_msg.txt` 第 34、706 行。隔离服务端签名测试见 [test_campaign_protocol.py](../tests/test_campaign_protocol.py)。
+[法米通攻略](https://app.famitsu.com/20130214_128894/)可确认所选助战武将的战斗作用，未查到原服空名单截图或回包。负数分支由客户端确认，选用 -1、显示本人队长、`wanderer=false` 与零点为项目推断。显示名「助っ人無し」拼自原版日文 `mypage_msg.txt` 第 34、706 行。隔离服务端签名测试见 [test_campaign_protocol.py](../tests/test_campaign_protocol.py)。

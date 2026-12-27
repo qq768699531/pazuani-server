@@ -92,7 +92,7 @@ def _support_status(tx, user, helper, linked, now, *, listed=False):
 
 def support_offer(tx, user, helper):
     if helper == NO_HELPER:
-        return dict(tgtId=NO_HELPER, isFriend=False, point=0)
+        return dict(tgtId=NO_HELPER, isFriend=True, point=0)
     if helper <= 0:
         return None
     other = tx.registered_account(helper)
@@ -116,7 +116,7 @@ def support_bonus(db, user, payload):
     with database.activities.transaction(db) as tx:
         if payload["tgtId"] == NO_HELPER:
             # 066 precedes the client's negative-ID branch even when fighting alone.
-            if (not tx.save_exists(user) or payload["isFriend"] or payload["point"] != 0
+            if (not tx.save_exists(user) or not payload["isFriend"] or payload["point"] != 0
                     or tx.snapshot(user, "support.battle") != support_offer(tx, user, NO_HELPER)):
                 raise LookupError("no matching solo battle")
             tx.store(user, "support.battle", None)
@@ -262,7 +262,10 @@ def handle(db, user, action, payload, catalog):
         candidates = []
         for row in friends + requests:
             points, timer = (0, 0) if payload["big_boss"] else offers[row["friend_id"]]
-            candidates.append(dict(param=row, point=points, use_timer=timer, wanderer=not row["approval"],
+            # MyPageResultFriendRequest 0x5F78C0 offers a friend request for
+            # wanderers, even the negative solo ID. 066 sends !wanderer.
+            wanderer = row["friend_id"] != NO_HELPER and not row["approval"]
+            candidates.append(dict(param=row, point=points, use_timer=timer, wanderer=wanderer,
                                    useCount=int(timer > 0)))
         return {"drawList": candidates}
     used = [number for number, (_, timer) in offers.items() if timer]

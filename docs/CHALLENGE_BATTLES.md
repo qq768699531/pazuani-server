@@ -22,13 +22,15 @@ MyPageSurvivalTop 0x64FE54 取 em_need_morale 和 stage_data[0]，0x64D5FC 首�
 
 目前由炎、氷、嵐足轻组成三关，首战扣 3 士气，续战与 useStamina 确认不重扣。每关一次发放 50、55、60 両，末关另发铜钥匙和小型说服道具。结算仅加 10 经验并显示已取得奖励。每次完成后可重新挑战。原版仅发现 survival_stage 和 survival_reward 的 URL、回调枚举和数据类型，未发现单独请求入口，因此提供与顶层活动一致的 SurvivalStage、SurvivalReward 只读视图。
 
-强敌和生存活动各用 ID 1，列表期限暂取 2038 年 Unix Int32 上限。每场允许恢复 24 小时，生存续关继承第一关时间。过期无法续战或领未发奖励，之前已入账的奖励和有效伤害保留。MyPageSurvivalHelper 0x64D1F4、MyPageToughEnemyHelper 0x69C0E8 均取普通助战列表。暂按强敌击杀和生存完整通关各签发一次原 066 资格，沿用[编队与助战规则](FORMATION_LIVE.md)。
+强敌和生存活动各用 ID 1，生存横幅与加护横幅按项目 UTC 周期显示，结束时自动进入下一期。每场允许恢复 24 小时，生存续关继承第一关时间。过期无法续战或领未发奖励，之前已入账的奖励和有效伤害保留。MyPageSurvivalHelper 0x64D1F4、MyPageToughEnemyHelper 0x69C0E8 均取普通助战列表。暂按强敌击杀和生存完整通关各签发一次原 066 资格，沿用[编队与助战规则](FORMATION_LIVE.md)。
 
 ## 钥匙合战和首领捕获
 
 [2024 年すごろく玩家记录](https://note.com/4ramak1/n/nafc99a29647f)可确认銅ダルマの鍵存在。MyPageBattle 0x5B86BC–0x5B89D0 的 used_key_type=1 读取道具 25，0x5B8694 以 stage_id 发 val00。INetUnlockKeyBattle 0x6CB3B8 判 iResultNo 为零时解锁成功。暂定活动 632 用一把钥匙开 30 分钟，重复请求不消耗。关卡 63201 可重复花 2 士气挑战三支足轻，胜利发三名对应武将、150 両和 25 经验。开打扣费后过期仍可结算。
 
-普通区域 2003、2006、2009、2012 的末波首领分别为 163、149、156、142。只有当前首领卡池可抽取该目标才下发 BossGetInfo.get_flag。第一次挑战暂定必出现，重玩 20%，使用队伍的首领获取加成。预览和未付费重取序列保留抽选，真正完成付费战斗才保存 battle.capture。MyPageBossGet 在 0x5BDAAC 请求抽取面板，抽取及首次免费规则见[服务端说明](SERVER.md)。
+[银钥匙狸狩](SILVER_BATTLE.md)可用一把銀ダルマの鍵开启 60 分钟，重复挑战 25 或 35 士气关，获得强化猫和觉醒用狸。金钥匙开[加护花道](GRACE_ROAD.md)。
+
+普通区域 2026、2056、2061 的末波首领分别为 142、149、156。只有当前首领卡池可抽取该目标才下发 BossGetInfo.get_flag。第一次挑战暂定必出现，重玩 20%，使用队伍的首领获取加成。预览和未付费重取序列保留抽选，真正完成付费战斗才保存 battle.capture。MyPageBossGet 在 0x5BDAAC 请求抽取面板，抽取及首次免费规则见[服务端说明](SERVER.md)。
 
 INetReqBossGetPersuasion 0x6BB78C 发送 itemNo、charId、charLv，读取 success。未找到 v63000 直接调用这个构造函数的界面入口。暂按说服物品 5、6、7 的成功率分别为 25%、50%、100%，仅可尝试最近一次付费普通通关捕获的首领，验证武将 ID、等级、卡池和库存容量。道具扣除、资格消费及成功时发放库存实例在同一事务内。
 

@@ -80,7 +80,7 @@ class AccountAndInventoryTests(SignedRequestCase):
         self.post("request_costume_change_cancel", **target)
         self.assertEqual(options()["costume_change_id"], -1)
 
-    def test_grace_materials_are_atomic_and_reordering_does_not_grant_new_abilities(self):
+    def test_grace_synthesis_flag_does_not_turn_an_ordinary_card_into_a_fox(self):
         unit = self.post("request_stock")["stock_array"][0]
         with database.character.character_inventory_transaction(self.db, write=True, auto_commit=True) as tx:
             main = tx.synthesis_character("1", 41, 0)
@@ -91,14 +91,8 @@ class AccountAndInventoryTests(SignedRequestCase):
                                       grace=[{"em_grace_id": sn}]))
         target = dict(chara_id=unit["char_id"], chara_serial_no=0)
         pair = dict(fox_chara_id1=41, fox_chara_serial_no1=1, fox_chara_id2=41, fox_chara_serial_no2=2)
-        self.post("request_grace_hoju_synthesis", **target, **pair, grace_id_array="[1,99]", expected=400)
+        self.post("request_grace_hoju_synthesis", **target, **pair, grace_id_array="[1,2]", expected=400)
         self.assertEqual(self.post("request_num_stock_chara")["num"], 3)
-        self.post("request_grace_hoju_synthesis", **target, **pair, grace_id_array="[1,2]")
-        self.post("request_grace_equip", **target, grace_id_array="[2,1]")
-        self.post("request_grace_equip", **target, grace_id_array="[2,2]", expected=400)
-        with database.character.character_inventory_transaction(self.db, snapshot=True) as tx:
-            self.assertEqual([e["em_grace_id"] for e in tx.synthesis_character("1", 41, 0)["grace"]], [2, 1])
-        self.assertEqual(self.post("request_num_stock_chara")["num"], 1)
 
 
 class MissionTests(SignedRequestCase):

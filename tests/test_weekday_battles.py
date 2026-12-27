@@ -16,7 +16,7 @@ class WeekdayTests(SignedRequestCase):
 
     def event(self):
         result = self.post("request_mypage_stage", cam_mode=True, adv_event_mode=False)
-        event, = (s for s in result["stage_array"] if s["stage_id"] != 632)
+        event, = (s for s in result["stage_array"] if s["stage_id"] in range(640, 647))
         areas = self.post("request_mypage_area", stage_id=event["stage_id"], cam_mode=True)["area_array"]
         self.assertEqual(len(areas), 3)
         return event, areas

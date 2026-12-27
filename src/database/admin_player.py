@@ -150,7 +150,7 @@ def update_section(path, user_id, section, changes, expected):
 def update_mail(path, user_id, uid, changes, expected):
     _user_id(user_id)
     if (not isinstance(uid, str) or not uid or not isinstance(changes, dict) or not changes
-            or not set(changes) <= set(MAIL_FIELDS) - {"claimed"} or not isinstance(expected, str)):
+            or not set(changes) <= set(MAIL_FIELDS) or not isinstance(expected, str)):
         raise ValueError("invalid mail changes")
     with database.core.connect(path) as db, db:
         db.execute(_STATEMENTS["begin_write"])
@@ -167,6 +167,11 @@ def update_mail(path, user_id, uid, changes, expected):
             raise ValueError("invalid mail text")
         for key in ("is_html", "opened"):
             _flag(values[key], key)
+        # Both claim queries require an unread message. Only a player claim
+        # may mark a pending attachment read, including newly added currency.
+        if (values["opened"] and current["claimed"] is False
+                and (values["money"] or values["anitama"] or values["item_num"])):
+            raise ValueError("cannot mark mail with unclaimed attachments as read")
         date = values["received_at"]
         if not isinstance(date, str) or not re.fullmatch(
                 r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(?:\.[0-9]{1,6})?Z", date):

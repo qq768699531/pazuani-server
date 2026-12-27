@@ -121,7 +121,8 @@ class AdminDatabaseTests(unittest.TestCase):
 
     def test_single_character_snapshot_and_list_revision(self):
         with connect(self.path) as db:
-            db.execute("INSERT INTO character_grace_capabilities (char_id,max_slots) VALUES (?,?)", (1, 2))
+            db.execute("INSERT INTO character_grace_capabilities (char_id,max_slots) VALUES (?,?) "
+                       "ON DUPLICATE KEY UPDATE max_slots=2", (1, 2))
             db.commit()
             records, indexes = definition_database.read_connection(db, character_id=1)
             for i in (0, 1, 5):

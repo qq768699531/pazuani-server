@@ -380,7 +380,7 @@ class MainServerTests(unittest.TestCase):
                     stock = character_inventory.stock(
                         server.db, payload["user_id"], server.character_catalog)["stock_array"]
                     self.assertEqual([row["char_id"] for row in stock], [character_id])
-                    expected_param = dict(server.character_catalog[character_id]["param"], em_grace_max=0)
+                    expected_param = server.character_catalog[character_id]["param"]
                     self.assertEqual(stock[0]["param"], expected_param)
                     self.assertEqual(server.character_catalog[character_id]["collection_no"],
                                      (1, 5, 9)[selection])

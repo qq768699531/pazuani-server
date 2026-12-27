@@ -6,12 +6,30 @@ from concurrent.futures import ThreadPoolExecutor
 
 import database.core
 import database.player
-from tests.mysql_instance import test_db
+from tests.mysql_instance import instance, test_db
 from database import definitions
 from game import mobage_account
 
 
 class MySQLIntegrationTests(unittest.TestCase):
+    def test_explicit_schema_check_rejects_currency_only_mail_attachments(self):
+        from database.mysql_store import Pool, TABLES
+        # A separate schema in the disposable test instance. Never alter its template.
+        server = instance()
+        name = "mail_schema_" + uuid.uuid4().hex
+        with server.admin.cursor() as cur:
+            cur.execute(f"CREATE DATABASE {name}")
+            for table in TABLES - {"mail_rewards"}:
+                cur.execute(f"CREATE TABLE {name}.`{table}` LIKE pazuani_test.`{table}`")
+            cur.execute(f"INSERT INTO {name}.story_edits SELECT * FROM pazuani_test.story_edits")
+            cur.execute(f"CREATE TABLE {name}.mail_rewards (user_id VARCHAR(256),uid VARCHAR(256),"
+                        "money BIGINT,anitama BIGINT,claimed BIGINT,PRIMARY KEY(user_id,uid)) ENGINE=InnoDB")
+        pool = Pool(**server.options, database=name)
+        self.addCleanup(pool.close)
+        with self.assertRaisesRegex(ValueError, "mail_rewards"):
+            pool.verify()
+        server.template.verify()
+
     def test_concurrent_login_and_rollback(self):
         with tempfile.TemporaryDirectory() as root:
             paths = test_db(root)

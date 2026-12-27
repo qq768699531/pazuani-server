@@ -4,9 +4,10 @@ import json
 import uuid
 
 import database.activities
+import database.character
 import database.player
 from game import battle_drops, battles, challenge_battles, event_battles, friends, normal_battles
-from game import puzzle_rules, server_clock, story_progress, weekday_battles
+from game import grace_battles, puzzle_rules, server_clock, stage_rewards, story_progress, weekday_battles
 
 
 ACTIONS = {"mypage_area", "mypage_battle_start", "battle_return_check", "battleSeq", "useStamina", "battle_clr"}
@@ -37,7 +38,16 @@ def stages(db, user, campaign, story, catalog):
         return list(result.values())
     if campaign:
         with database.activities.transaction(db) as tx:
-            return normal_battles.campaign(tx, user, catalog)
+            result = normal_battles.campaign(tx, user, catalog)
+            try:
+                rows = grace_battles.rows(catalog)
+            except LookupError:
+                return result
+            stage, = normal_battles.listing(tx, user, rows)
+            # MyPageBattle.StageInit renders the first entry as the grace banner.
+            # A later non-zero mode still activates the banner but opens row zero.
+            stage.update(mode_grace=1, cam_end_date=server_clock.week_end())
+            return [stage, *result, grace_battles.flower_stage(tx, user, catalog)]
     if story:
         raise LookupError("missing battle schedule")
     rows = normal_battles.schedule(db, user, catalog)
@@ -64,6 +74,18 @@ def _helper(tx, user, payload, run):
     return helper
 
 
+def _lineup(tx, user):
+    """Bind the reward skills to the deployed instances before any debit."""
+    inv = database.character.CharacterInventoryTransaction(tx.definition_connection())
+    selected = inv.selected_formation(user)
+    if not selected:
+        return []
+    return [[position, char, serial, unit["lv"], unit["awake_param"]["lv"],
+             unit["grace_num"], [item["em_grace_id"] for item in unit["grace"]]]
+            for table, position, char, serial, unit in inv.formation_data(user)
+            if table == selected[0] and unit is not None]
+
+
 def _ordinary_battle(db, user, action, payload, catalog, area):
     with database.activities.transaction(db) as tx:
         # Lock an existing player row before reading a possibly absent run.
@@ -79,19 +101,20 @@ def _ordinary_battle(db, user, action, payload, catalog, area):
                 elif replay["area"] == area:
                     return _confirm_tutorial(tx, user, replay, payload)
         paid = tx.snapshot(user, "normal.battle")
+        road = area in grace_battles.AREAS
+        if road and action != "battle_clr" and not payload["cam_mode"]:
+            raise LookupError("grace campaign required")
         if area in weekday_battles.AREAS and action != "battle_clr":
             if not payload["cam_mode"] or (
                     not (paid and paid["area"] == area) and area // 100 != weekday_battles.today()[0]):
                 raise LookupError("closed weekday battle")
-        if area == normal_battles.KEY_AREA and action != "battle_clr":
-            if payload["cam_mode"] is not True or (
-                    not (paid and paid["area"] == area) and not normal_battles.key_open(tx, user)):
-                raise LookupError("closed key battle")
+        if area in normal_battles.KEY_AREAS and action != "battle_clr" and not payload["cam_mode"]:
+            raise LookupError("key campaign required")
         if action == "battle_clr":
             if not paid or paid["area"] != area:
                 raise LookupError("no paid battle")
             money, xp = puzzle_rules.rewards(paid, paid["money"], paid["exp"])
-            units, materials = battle_drops.grant(tx, user, paid["sequence"], catalog, apply_settings=True)
+            units, materials = battle_drops.grant(tx, user, paid["sequence"], catalog, apply_settings=not road)
             award = battles.award(tx, user, money, xp)
             friends.record_support(tx, user, paid["support"])
             count = tx.add(user, f"battle.clear.{area}", 1)
@@ -100,13 +123,20 @@ def _ordinary_battle(db, user, action, payload, catalog, area):
             tx.store(user, "battle.capture", paid["capture"])
             tx.store(user, "normal.battle", None)
             tx.store(user, "battle.mission", dict(key=paid["key"], area=area, ordinary=True))
-            return _clear_response(dict(stamina=award["now_stamina"], bp=award["now_bp"]),
-                                   count, award["lv_param"], units, money, xp, materials)
+            result = _clear_response(dict(stamina=award["now_stamina"], bp=award["now_bp"]),
+                                     count, award["lv_param"], units, money, xp, materials)
+            if road:
+                result["grace_array"] = grace_battles.settle(tx, user, paid, units)
+            if count == 1 and "first_clear_item" in paid:
+                result["stage_clr_bonus"] = stage_rewards.grant(tx, user, paid["first_clear_item"])
+            return result
         # A different area's pending sequence must not evict a paid encounter.
         # The client stores one battle save. Replace it only after a new debit.
         active = paid is not None and paid["area"] == area
         run = paid if active else tx.snapshot(user, "normal.ready")
-        if not active and run and "ends" in run and run["ends"] <= server_clock.unix_seconds():
+        if not active and run and (
+                "ends" in run and run["ends"] <= server_clock.unix_seconds()
+                or run["lineup"] != _lineup(tx, user)):
             run = None
         if action == "useStamina":
             if not run or run["area"] != area:
@@ -128,10 +158,14 @@ def _ordinary_battle(db, user, action, payload, catalog, area):
             _helper(tx, user, payload, run)
             tx.store(user, "battle.mission", None)
             return run["sequence"]
-        if area in weekday_battles.AREAS:
+        if area == grace_battles.FLOWER_AREA:
+            row = grace_battles.flower_battle(tx, user, catalog)
+        elif road:
+            row = grace_battles.rows(catalog)[area]
+        elif area in weekday_battles.AREAS:
             row = normal_battles.weekday_rows(tx, area // 100, catalog)[area]
-        elif area == normal_battles.KEY_AREA:
-            row = normal_battles.key_battle(tx, user, catalog)
+        elif area in normal_battles.KEY_AREAS:
+            row = normal_battles.key_rows(tx, user, catalog, normal_battles.KEY_AREAS[area], area=area)[area]
         else:
             row = normal_battles.schedule(db, user, catalog).get(area)
         if row is None:
@@ -139,6 +173,7 @@ def _ordinary_battle(db, user, action, payload, catalog, area):
         if row.get("locked") or any(not tx.value(user, f"battle.clear.{key}") for key in row["requires"]):
             raise LookupError("locked area")
         rates = puzzle_rules.reward_rates(tx, user, catalog)
+        row, rates = normal_battles.apply_bonus(row, rates)
         row = battle_drops.apply_rates(row, rates)
         preview = normal_battles.preview(row)
         offer = normal_battles.capture_offer(tx, user, row, catalog, rates)
@@ -147,7 +182,8 @@ def _ordinary_battle(db, user, action, payload, catalog, area):
         if action == "mypage_battle_start":
             return {"area_param": preview}
         helper = _helper(tx, user, payload, None)
-        if not tx.party_members(user) or battles.spend(tx, user)["stamina"] < row["area_consumption"]:
+        lineup = _lineup(tx, user)
+        if not lineup or lineup[0][0] != 0 or battles.spend(tx, user)["stamina"] < row["area_consumption"]:
             raise LookupError("missing team or stamina")
         key = uuid.uuid4().hex
         seq = normal_battles.sequence(row, catalog, key)
@@ -156,11 +192,14 @@ def _ordinary_battle(db, user, action, payload, catalog, area):
         run = dict(area=area, key=key, helper=helper, sequence=seq, preview=preview,
                    support=friends.support_offer(tx, user, helper),
                    cost=row["area_consumption"], money=row["money"], exp=row["exp"],
-                   skill_rates=rates, capture=capture)
-        if area in weekday_battles.AREAS:
+                   lineup=lineup, skill_rates=rates, capture=capture)
+        if "first_clear_item" in row:
+            run["first_clear_item"] = row["first_clear_item"]
+        if area in weekday_battles.AREAS or area == grace_battles.FLOWER_AREA or area in normal_battles.KEY_AREAS:
             run["ends"] = row["ends"]
-        for enemy in row["enemies"]:
-            tx.encounter(user, enemy["chara_id"])
+        for wave in seq["battle_sequence"]:
+            for unit in wave["slot_array"]:
+                tx.encounter(user, unit["chara_id"])
         tx.store(user, "normal.ready", run)
         tx.store(user, "battle.mission", None)
         return seq
@@ -262,7 +301,7 @@ def handle(db, user, action, payload, catalog):
             normal = tx.snapshot(user, "normal.battle")
             ready = tx.snapshot(user, "normal.ready")
             if ready and ("ends" in ready and ready["ends"] <= server_clock.unix_seconds()
-                          or ready["area"] == normal_battles.KEY_AREA and not normal_battles.key_open(tx, user)):
+                          or ready["lineup"] != _lineup(tx, user)):
                 ready = None
             battle = any(run and run["key"] == requested for run in (normal, story, ready))
             for slot in ("board.battle", "tough.battle", "survival.battle"):
@@ -278,15 +317,26 @@ def handle(db, user, action, payload, catalog):
         raise ValueError("invalid battle mode")
     if action == "mypage_area":
         if payload.get("cam_mode") is True and type(payload.get("stage_id")) is int:
+            if payload["stage_id"] == grace_battles.FLOWER_STAGE:
+                with database.activities.transaction(db) as tx:
+                    row = grace_battles.flower_battle(tx, user, catalog)
+                    areas = normal_battles.listing(tx, user, {row["area_id"]: row}, row["stage_id"])
+                    return {"bSDCampaign": False, "area_array": areas}
+            if payload["stage_id"] == grace_battles.STAGE:
+                with database.activities.transaction(db) as tx:
+                    rows = grace_battles.rows(catalog)
+                    areas = normal_battles.listing(tx, user, rows, payload["stage_id"])
+                    return {"bSDCampaign": False, "area_array": areas}
             if payload["stage_id"] in weekday_battles.STAGES:
                 with database.activities.transaction(db) as tx:
                     rows = normal_battles.weekday_rows(tx, payload["stage_id"], catalog)
                     areas = normal_battles.listing(tx, user, rows, payload["stage_id"])
                     return {"bSDCampaign": False, "area_array": areas}
-            if payload["stage_id"] == normal_battles.KEY_STAGE:
+            if payload["stage_id"] in normal_battles.KEY_STAGES:
                 with database.activities.transaction(db) as tx:
-                    row = normal_battles.key_battle(tx, user, catalog)
-                    areas = normal_battles.listing(tx, user, {row["area_id"]: row}, row["stage_id"])
+                    entry = normal_battles.KEY_STAGES[payload["stage_id"]]
+                    rows = normal_battles.key_rows(tx, user, catalog, entry)
+                    areas = normal_battles.listing(tx, user, rows, entry.stage)
                     return {"bSDCampaign": False, "area_array": areas}
             rows = story_progress.parts(db, user)
             areas = [area for stage_info, area, _ in _stories(db, user, rows)
@@ -328,7 +378,7 @@ def handle(db, user, action, payload, catalog):
             return event_battles.quest_stamina(tx, user, payload)
     if action == "battle_clr" and (payload.get("b_survival") or payload.get("b_sugoroku")):
         raise LookupError("unsupported battle mode")
-    if area == normal_battles.KEY_AREA or area in weekday_battles.AREAS:
+    if area in normal_battles.KEY_AREAS or area in weekday_battles.AREAS or area in grace_battles.AREAS:
         return _ordinary_battle(db, user, action, payload, catalog, area)
     if payload.get("cam_mode") is True or action == "battle_clr" and area in story_progress.STORY_IDS:
         rows = story_progress.parts(db, user)

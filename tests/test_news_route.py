@@ -24,7 +24,7 @@ class NewsRouteTests(unittest.TestCase):
         handler = self.handler("/news?id=17")
         account_handler.AccountHandler.do_GET(handler)
         handler.send_response.assert_called_once_with(200)
-        self.assertIn("ローカル実装".encode(), handler.wfile.getvalue())
+        self.assertIn("加護宝珠合成".encode(), handler.wfile.getvalue())
         handler.path = "/unknown"
         account_handler.AccountHandler.do_GET(handler)
         handler.respond.assert_called_once_with(404, {"error": "not found"})

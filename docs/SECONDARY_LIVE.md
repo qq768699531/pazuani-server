@@ -14,7 +14,7 @@ MyPageResponse 和 MyPageCampaignResponse（dump.cs 第 71783 行起）、MyPage
 
 - INetReqUserStockCharaSettingUpdate 保存武将种类级别设置。`mypage_msg.txt` 第 907–912 行说明自动出售与自动觉醒互斥。MyPageCommonDarumaResult.Obj.SetChara 和 MyPageResult.add_chara_icon 读取 `auto_sell_awake_ret`。普通抽取和合战掉落仅处理刚发放的实例。按已有项目规则，自动出售按单卡售价入账，觉醒按实例序号选首个可用同款目标，免手续费，无目标保留新卡。设置不触发批量清库存。
 - MyPageCharaCostumeChangeTask 第 230、239、544、889、929、987 行和 INetReqCharaCostumeList 确认模型列表及当前外观。仅有实际持有的实例可操作，模型列表限基础和已配对的外观，协议序号按客户端下标处理。取消恢复默认。未接换装支付。
-- MyPageCharaKagoHouju 第 2645–2700 行、INetReqGraceEquip 第 37–45 行和 INetReqGraceHojuSynthesis 第 31–69 行按武将实例和 JSON 字符串传入加护列表。[玩家加护资料](https://www.taptap.cn/moment/294808331845896209)可辅助理解属性效果，不能确定全部配方。暂只对实际具有槽位和加护的实例开放排序。合成要求两个不同且可消耗的素材，校验效果来源、保护状态与槽位，失败整笔回滚。未取得合法素材定义时不会自动创建宝珠。新服仍缺完整宝珠来源及效果表。
+- [加护与宝珠](GRACE_LIVE.md)支持战后候选装备、保留原效果、排序和替换。加护宝珠合成按实际选择消耗一只或两只附有宝珠的狐狸，校验实例和保护状态。
 - 独立合成活动查询与武将页使用[同一周期和倍率](WEEKDAY_BATTLES.md)。`request_CharaParameter` 读取已发布定义，不创建武将。
 
 ## 社交与不可达分支

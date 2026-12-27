@@ -11,7 +11,7 @@ from game import battles, character_definitions, character_inventory, wallet
 from tests.test_simulated_routes import SignedRequestCase
 
 
-class BoardEvents(SignedRequestCase):
+class BoardEventCase(SignedRequestCase):
     placeholder_defaults = False
 
     def setUp(self):
@@ -48,6 +48,15 @@ class BoardEvents(SignedRequestCase):
             name = mode + "_start"
         return self.act(name, area_id=area, cam_mode=True, help_user_id=-1, **options)
 
+    def quest_step(self, x, y, kind=0, **kwargs):
+        player = self.act("quest")["quest_player"]
+        return self.act("quest_user_update", quest_id=1, map_id=1, pos_id_x=x, pos_id_y=y,
+                        old_pos_id_x=player["pos_id_x"], old_pos_id_y=player["pos_id_y"],
+                        obj_type=kind, search_point_id_list="[1]", set_hp_rate=1.0,
+                        friendStepItemIdList="[]", friendStepItemNumList="[]", **kwargs)
+
+
+class BoardEvents(BoardEventCase):
     def test_awakening_paid_win_real_unit_synthesis_and_reward_threshold(self):
         home = self.act("mypage")
         self.assertEqual((home["quest_id"], home["sugoroku_id"], home["insessionAwakeEvent"]), (1, 1, 1))
@@ -142,6 +151,10 @@ class BoardEvents(SignedRequestCase):
         board = self.roll(6)
         money = self.money()
         self.assertTrue(self.land(board, 1, 1)["is_goal_reward"])
+        self.assertEqual(self.money(), money)
+        reward, = self.act("mail_list", page=1)["mailList"]
+        self.assertEqual(self.act("mail_open", uid=reward["uid"])["money"], 100)
+        self.assertEqual(self.act("mail_open", uid=reward["uid"])["money"], 0)
         self.assertEqual(self.money(), money+100)
 
     def test_dice_again_only_once_on_special_cell(self):
@@ -156,12 +169,22 @@ class BoardEvents(SignedRequestCase):
         self.land(board, 7)
         self.act("sugoroku_dice_throw_again", sugoroku_id=1, expected=2501)
 
-    def quest_step(self, x, y, kind=0, **kwargs):
-        player = self.act("quest")["quest_player"]
-        return self.act("quest_user_update", quest_id=1, map_id=1, pos_id_x=x, pos_id_y=y,
-                        old_pos_id_x=player["pos_id_x"], old_pos_id_y=player["pos_id_y"],
-                        obj_type=kind, search_point_id_list="[1]", set_hp_rate=1.0,
-                        friendStepItemIdList="[]", friendStepItemNumList="[]", **kwargs)
+    def test_bp_recovery_cells_restore_only_after_valid_landing(self):
+        before = self.bp()
+        board = self.roll(1)
+        self.assertEqual(board["map_param"][1]["effect_id"], 8)
+        self.assertEqual(board["map_param"][1]["effect_param1"], 1)
+        self.land(board, 8, expected=2501)
+        self.assertEqual(self.bp(), before-1)
+        self.land(board, 2)
+        self.assertEqual(self.bp(), before)
+        self.land(board, 2, expected=2501)
+        self.land(self.roll(1), 3)
+        board = self.roll(5)
+        self.assertEqual(board["map_param"][7]["effect_id"], 9)
+        self.assertEqual(self.bp(), before-2)
+        self.land(board, 8)
+        self.assertEqual(self.bp(), before)
 
     def test_quest_map_steps_charge_key_door_and_reward(self):
         self.assertEqual(self.act("quest_init"), dict(map_id=1, is_outside_period=False))
@@ -185,6 +208,10 @@ class BoardEvents(SignedRequestCase):
         self.assertGreater(self.money(), money)
         milestone = self.quest_step(66, 64)
         self.assertEqual(milestone["reward_param"], [dict(search_point=10, reward_name="20両")])
+        self.assertEqual(self.money(), money+20)
+        reward, = self.act("mail_list", page=1)["mailList"]
+        self.assertEqual(self.act("mail_open", uid=reward["uid"])["money"], 20)
+        self.assertEqual(self.act("mail_open", uid=reward["uid"])["money"], 0)
         paid = self.money()
         self.assertEqual(paid, money+40)
         self.quest_step(67, 64, 19, expected=2502)
@@ -205,17 +232,25 @@ class BoardEvents(SignedRequestCase):
         self.quest_step(64, 63, 29, is_symbol_encount=True)
         response = self.act("quest_event_start_symbol_encount", **symbol, **start)
         self.assertEqual(response["m_area_param"]["area_id"], 62004)
+        self.assertEqual(response["m_area_param"]["battle_array"][0]["drop_item"], 1.0)
+        self.assertEqual(response["m_battle_sequence"]["battle_sequence"][0]["drop_array"],
+                         [dict(type=5, slot=0, val1=1001, val2=-1)])
         update = dict(quest_id=1, is_symbol_encount=True, obj_type=29, set_hp_rate=0.75)
         self.act("quest_user_update_for_result", **update, expected=2502)
         self.act("quest_user_update_symbol_encount", **symbol, quest_id=1, damage=10)
         self.act("quest_user_update_symbol_encount", **symbol, quest_id=1, damage=10)
         self.act("quest_user_update_for_lose", quest_id=1)
         self.clear(62004, expected=400)
+        self.assertEqual(self.act("evo_item_stock")["item_array"], [])
         self.quest_step(64, 63, 29, is_symbol_encount=True)
         retry = self.act("quest_event_start_symbol_encount", **symbol, **start)
         hp = lambda battle: battle["m_battle_sequence"]["battle_sequence"][0]["slot_array"][0]["param"]["em_hpnow"]
         self.assertEqual(hp(retry), hp(response)-10)
-        self.clear(62004)
+        result = self.clear(62004)
+        self.assertEqual(result, self.clear(62004))
+        self.assertEqual(result["evo_item_array"][0]["evolveitem_name"], "炎丸薬")
+        item, = self.act("evo_item_stock")["item_array"]
+        self.assertEqual((item["evo_item_id"], item["evo_item_num"]), (1001, 1))
         points = self.act("quest_user_update_for_result", **update)
         self.assertGreater(points["get_search_point"], 0)
         self.assertEqual(points, self.act("quest_user_update_for_result", **update))

@@ -1,0 +1,151 @@
+"""v63000 bundled map progression through signed requests and disposable MySQL."""
+
+from collections import deque
+from unittest.mock import patch
+
+from game import puzzle_rules, quest_map_assets, server_clock
+from tests import test_board_events
+
+
+def _pos(row):
+    return row["pos_id_x"], row["pos_id_y"]
+
+
+def _walk(grid, blocked, start, goal):
+    todo = deque([(start, [])])
+    seen = {start}
+    while todo:
+        (x, y), path = todo.popleft()
+        if (x, y) == goal:
+            return path
+        for nx, ny in ((x+1, y), (x-1, y), (x, y+1), (x, y-1)):
+            if (nx, ny) not in seen and (1 <= nx <= grid.width and 1 <= ny <= grid.height
+                    and grid.at(nx-1, ny-1) not in blocked):
+                todo.append(((nx, ny), path + [(nx, ny)]))
+                seen.add((nx, ny))
+    raise AssertionError(f"unreachable {start} -> {goal}")
+
+
+class QuestCampaign(test_board_events.BoardEventCase):
+    def test_quest_result_accepts_the_single_solo_support_callback_after_victory(self):
+        self.quest_step(64, 63, 29, is_symbol_encount=True)
+        self.act("quest_event_start_symbol_encount", help_user_id=-1, cam_mode=True, em_quest_id=1,
+                 map_id=1, pos_id_x=64, pos_id_y=63, obj_type=29)
+        bonus = dict(myId=7, tgtId=-1, isFriend=True, point=0)
+        self.act("support_bonus", **bonus, expected=400)
+        result = self.clear(62004)
+        self.act("quest_user_update_for_result", quest_id=1, is_symbol_encount=True, obj_type=29, set_hp_rate=1.0)
+        self.assertEqual(self.act("support_bonus", **bonus)["friend_p_add"], 0)
+        self.assertEqual(self.clear(62004), result)
+        self.act("support_bonus", **bonus, expected=400)
+
+    def test_base_encounters_and_active_party_abilities(self):
+        self.assertEqual(self.act("quest")["quest_player"]["encount_adjust_rate"], 100)
+        with patch.dict(self.catalog[1]["param"], em_cnat=puzzle_rules.skill_preset(112)):
+            self.assertEqual(self.act("quest")["quest_player"]["encount_adjust_rate"], 90)
+        self.quest_step(64, 63, 29, is_symbol_encount=True)
+        self.act("quest_event_start_symbol_encount", help_user_id=-1, cam_mode=True, em_quest_id=1,
+                 map_id=1, pos_id_x=64, pos_id_y=63, obj_type=29)
+        self.clear(62004)
+        self.act("quest_user_update_for_result", quest_id=1, is_symbol_encount=True, obj_type=29, set_hp_rate=0.85)
+        with patch.dict(self.catalog[1]["param"], em_cnat=puzzle_rules.skill_preset(113)):
+            self.assertEqual(self.act("quest")["quest_player"]["auto_recover_rate"], 10)
+            self.quest_step(64, 64)
+            self.assertEqual(self.act("quest")["quest_player"]["hp_rate"], 0.95)
+            self.quest_step(64, 63)
+            self.assertEqual(self.act("quest")["quest_player"]["hp_rate"], 1)
+
+    def test_charge_uses_active_walk_bonus_and_requires_matching_quote(self):
+        bp = self.bp()
+        with patch.dict(self.catalog[1]["param"], em_cnat=puzzle_rules.skill_preset(108)):
+            quote = self.act("quest_charge", quest_id=1)
+            self.assertEqual((quote["base_step"], quote["bonus_step"]), (5, 1))
+        self.act("use_bp_quest", expected=2502)
+        self.assertEqual(self.bp(), bp)
+        with patch.dict(self.catalog[1]["param"], em_cnat=puzzle_rules.skill_preset(108)):
+            self.act("quest_charge", quest_id=1)
+            self.act("use_bp_quest")
+            self.act("use_bp_quest", expected=2502)
+        self.assertEqual(self.bp(), bp-1)
+        self.assertEqual(self.act("quest")["quest_player"]["remaining_step_num"], 11)
+
+    def test_all_fifty_maps_reached_in_order_with_matching_keys_doors_and_symbols(self):
+        now = server_clock.unix_seconds()
+        stages = set()
+        for n in range(1, 51):
+            with self.subTest(map_id=n), patch("game.server_clock.unix_seconds", return_value=now+n*86400):
+                self.assertEqual(self.act("quest_init")["map_id"], n)
+                param = self.act("quest")
+                grid = quest_map_assets.load_map(n, self.db.assets)
+                blocked = {m["mass_type"] for m in param["quest_map_mass"] if m["move_flag"]}
+                objects = {o["type"]: o for o in param["quest_map_obj"]}
+                color = (n-1) % 5
+                player = param["quest_player"]
+                here, left = _pos(player), player["remaining_step_num"]
+                self.assertEqual(param["map_id"], n)
+                self.assertTrue(all(obj["map_id"] == n for obj in objects.values()))
+                self.assertEqual(len({_pos(obj) for obj in objects.values()}), len(objects))
+                self.assertTrue(self.act("quest_board", board_id=objects[41]["param1"])["text"])
+                for obj in objects.values():
+                    _walk(grid, blocked, here, _pos(obj))
+                stages.add(tuple(_pos(o) for o in objects.values()))
+                for kind in (13+color, 8+color, 19, 29+color):
+                    dest = _pos(objects[kind])
+                    for x, y in _walk(grid, blocked, here, dest):
+                        if not left:
+                            left += self.act("quest_charge", quest_id=1)["base_step"]
+                            self.act("use_bp_quest")
+                        slot = kind if (x, y) == dest else 0
+                        cell = dict(map_id=n, pos_id_x=x, pos_id_y=y, obj_type=slot)
+                        if slot == 8+color:
+                            self.assertTrue(self.act("quest_open_door", quest_id=1, **cell)["is_open"])
+                        self.act("quest_user_update", quest_id=1, old_pos_id_x=here[0], old_pos_id_y=here[1],
+                                 is_symbol_encount=slot==29+color, search_point_id_list="[1]", set_hp_rate=1.0,
+                                 friendStepItemIdList="[]", friendStepItemNumList="[]", **cell)
+                        here, left = (x, y), left-1
+                self.act("quest_event_start_symbol_encount", help_user_id=-1, cam_mode=True, em_quest_id=1, **cell)
+                self.clear(62004)
+                self.act("quest_user_update_for_result", quest_id=1, is_symbol_encount=True,
+                         obj_type=29+color, set_hp_rate=0.75)
+                self.assertEqual(self.act("quest")["quest_player"]["remaining_step_num"], left)
+            if n < 50 and self.act("quest_init")["map_id"] != n+1:
+                self.fail(f"unable to leave map {n}")
+        self.assertEqual(self.act("quest_init")["map_id"], 50)
+        self.assertEqual(len(stages), 50)
+
+    def _battle_at_gate(self):
+        self.quest_step(65, 64, 13)
+        self.act("quest_open_door", quest_id=1, map_id=1, pos_id_x=66, pos_id_y=64, obj_type=8)
+        self.assertEqual(self.act("quest_init")["map_id"], 1)
+        self.quest_step(64, 64)
+        self.quest_step(64, 63, 29, is_symbol_encount=True)
+        self.act("quest_event_start_symbol_encount", help_user_id=-1, cam_mode=True, em_quest_id=1,
+                 map_id=1, pos_id_x=64, pos_id_y=63, obj_type=29)
+        self.assertEqual(self.act("quest_init")["map_id"], 1)
+        self.clear(62004)
+
+    def test_disconnect_after_clear_can_advance_without_losing_or_repeating_rewards(self):
+        self._battle_at_gate()
+        self.assertEqual(self.act("quest_init")["map_id"], 2)
+        before = self.act("quest")["quest_player"]
+        late = dict(quest_id=1, is_symbol_encount=True, obj_type=29, set_hp_rate=0.45)
+        result = self.act("quest_user_update_for_result", **late)
+        self.assertEqual(result, self.act("quest_user_update_for_result", **late))
+        self.assertEqual(self.act("quest")["quest_player"], before)
+        self.assertEqual(self.act("evo_item_stock")["item_array"][0]["evo_item_num"], 1)
+
+    def test_advancement_requires_door_and_symbol_victory(self):
+        self._battle_at_gate()
+        self.act("quest_user_update_for_result", quest_id=1, is_symbol_encount=True, obj_type=29, set_hp_rate=0.8)
+        self.assertEqual(self.act("quest")["map_id"], 1)
+        self.assertEqual(self.act("quest_init")["map_id"], 2)
+        self.assertEqual(self.act("quest_init")["map_id"], 2)
+        self.assertEqual(self.act("quest_init", "8")["map_id"], 1)
+        self.act("quest_user_move", quest_id=1, map_id=1, is_return=False, expected=2502)
+        second = self.act("quest")
+        self.assertEqual(second["map_id"], 2)
+        self.assertEqual(second["quest_player"]["remaining_step_num"], 7)
+        self.assertEqual(second["quest_player"]["key_num_array"], [0] * 5)
+        self.assertEqual(second["quest_player"]["search_point"], 0)
+        for axis in "xy":
+            self.assertEqual(second["quest_player"]["pos_id_"+axis], second["start_pos_id_"+axis])

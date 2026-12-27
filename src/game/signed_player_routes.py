@@ -9,6 +9,7 @@ from game import home_state
 from game import friends
 from game import training
 from game import challenge_battles
+from game import grace_battles
 from game import normal_battles
 from game import story_progress
 import logging
@@ -244,7 +245,7 @@ def dispatch(self, payload):
             self.error_reason = "save_missing"
             self.respond(409, {"error": "save unavailable"})
             return RESPONDED
-        stages, survival = [], None
+        stages, survival, road = [], None, None
         if database.player.is_tutorial_complete(self.server.db, user_id):
             try:
                 stages = training.stages(self.server.db, user_id, payload["cam_mode"], payload["adv_event_mode"],
@@ -253,10 +254,11 @@ def dispatch(self, payload):
                 return business_error(self, 400, "battle_schedule_unavailable", "Battle schedule unavailable")
             if payload["adv_event_mode"] and not stages:
                 logging.warning("No unlocked story stages. Check runtime/story_v63000.json and prerequisites.")
-            if (payload["cam_mode"] and not payload["adv_event_mode"]
-                    and challenge_battles.available(self.server.character_catalog)):
-                survival = challenge_battles.survival_info()
-        data = {"stage_array": stages, "survival_info": survival, "grace_road_info": None}
+            if payload["cam_mode"] and not payload["adv_event_mode"]:
+                if challenge_battles.available(self.server.character_catalog):
+                    survival = challenge_battles.survival_info()
+                road = grace_battles.info(stages)
+        data = {"stage_array": stages, "survival_info": survival, "grace_road_info": road}
     elif self.path in (service.MY_PAGE_PATH, service.MY_FRIENDS_PATH,
                        service.EQUIP_DATA_PATH, service.CHARA_BOOST_PATH,
                        service.CHARA_LEVEL_PATH, service.ADV_PART_PATH):

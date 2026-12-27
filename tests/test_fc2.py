@@ -63,6 +63,10 @@ class Fc2Tests(unittest.TestCase):
             restore_fc2.reviewed([reviewed[141], dict(reviewed[141], number=123)])
 
     def test_preview_apply_and_replay_without_a_user_database(self):
+        # The shipped campaign already has the correct cost for this general.
+        # Give the importer a real discrepancy to preview and then repair.
+        with connect(self.db) as db, db:
+            db.execute("UPDATE character_parameters SET cost=1 WHERE id=164")
         before = definitions.read(self.db)
         preview = restore_fc2.restore(self.db)
         self.assertEqual(before, definitions.read(self.db))
@@ -309,6 +313,13 @@ class Fc2Tests(unittest.TestCase):
 
     def test_conflict_rolls_back_the_entire_import(self):
         with connect(self.db) as db, db:
+            # The seed now already assigns No.740 to the silver raccoon.
+            # Reproduce the conflicting manual edit on a different model.
+            db.execute("UPDATE characters SET collection_no=-1 WHERE id=789")
+            db.execute("UPDATE characters SET collection_no=740 WHERE id=797")
+            db.execute("UPDATE characters SET collection_no=732 WHERE id=789")
+            db.execute("UPDATE character_parameters SET book_no=732 WHERE id=789")
+            db.execute("UPDATE character_parameters SET book_no=740 WHERE id=797")
             db.execute("UPDATE characters SET name='Edited' WHERE collection_no=740")
             db.execute("UPDATE character_parameters SET em_name='Edited' WHERE book_no=740")
         before = definitions.read(self.db)

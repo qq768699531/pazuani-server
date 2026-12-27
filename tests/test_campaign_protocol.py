@@ -33,7 +33,7 @@ class CampaignProtocolTests(SignedRequestCase):
         self.assertEqual(len(rows), 1, "MyPageBattleFriendListTask requires a selectable row")
         row, = rows
         helper = row["param"]["friend_id"]
-        self.assertEqual((helper, row["point"], row["wanderer"]), (-1, 0, True))
+        self.assertEqual((helper, row["point"], row["wanderer"]), (-1, 0, False))
         self.assertEqual(row["param"]["name"], "助っ人無し")
         self.post("request_user_item")
         self.post("request_chara_boost_data")
@@ -54,7 +54,7 @@ class CampaignProtocolTests(SignedRequestCase):
                   enemy_dead_num=3, defeat_enemy_array=[], delete_block_fire_num=12,
                   delete_block_ice_num=0, delete_block_storm_num=0, delete_block_holy_num=0,
                   delete_block_magic_num=0, delete_block_life_num=0)
-        for changes in (dict(tgtId=0), dict(tgtId=-2), dict(point=5), dict(isFriend=True)):
+        for changes in (dict(tgtId=0), dict(tgtId=-2), dict(point=5), dict(isFriend=False)):
             self.post("request_support_bonus", **dict(bonus, **changes), expected=400)
         self.assertEqual(self.post("request_support_bonus", **bonus),
                          dict(friend_p_add=0, friend_p_new=0, friend_p_max=99999))
@@ -70,4 +70,4 @@ class CampaignProtocolTests(SignedRequestCase):
         self.post("request_battleSeq", cam_mode=True, area_id=101, help_user_id=-1)
         self.post("request_battle_clr", btlclr_json='{"area_id":101}', b_survival=0,
                   b_sugoroku=0, sugoroku_id=0, puzzle_mission_clear_num=0, medal_boost_rate=1)
-        self.post("request_support_bonus", myId=1, tgtId=-1, point=0, isFriend=False, expected=400)
+        self.post("request_support_bonus", myId=1, tgtId=-1, point=0, isFriend=True, expected=400)

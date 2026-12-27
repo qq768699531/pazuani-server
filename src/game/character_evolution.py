@@ -6,7 +6,7 @@ from itertools import product
 
 from database.evolution_materials import BY_NAME
 from database import gift_store
-from game import character_reference
+from game import character_reference, grace
 from game.character_sources import research_data
 
 # Existing project rate. MyPageUICharaEvolutionConfirm reads Rarity.em_needmoneyev.
@@ -70,7 +70,7 @@ def available(tx, user, catalog):
     materials = {m["id"]: m for m in gift_store.materials(tx.definition_connection())}
     result = {}
     for src, dst in routes(catalog).items():
-        if src not in owned:
+        if src not in owned or src in grace.FOX_IDS:
             continue
         source = catalog[src]
         names = _recipes().get((source["collection_no"], source["model_id"]))

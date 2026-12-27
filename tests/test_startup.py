@@ -104,7 +104,7 @@ class StartupTest(unittest.TestCase):
             from tests.mysql_instance import test_db
             db = test_db(runtime)
             with self._running_server(runtime) as (port, news):
-                self.assertIn("ローカル実装".encode(), news)
+                self.assertIn("加護宝珠合成".encode(), news)
                 status, body = self._get(port, "/~app03/AssetBundles/v63000/AssetList_android.txt")
                 self.assertEqual(status, 200)
                 self.assertIn(b"UI/sample", body)

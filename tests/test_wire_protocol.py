@@ -167,7 +167,7 @@ class WireProtocolTest(unittest.TestCase):
                 connection.request("GET", "/news?id=17&device_os=android&ver_code=v63000")
                 response = connection.getresponse()
                 self.assertEqual(response.status, 200)
-                self.assertIn("ローカル実装".encode(), response.read())
+                self.assertIn("加護宝珠合成".encode(), response.read())
                 self.assertEqual(response.getheader("Content-Type"), "text/html; charset=utf-8")
                 connection.close()
                 for headers, expected in (({"Origin": "https://example.test"}, 403),
@@ -330,7 +330,7 @@ class WireProtocolTest(unittest.TestCase):
             entries = json.loads(body)["chara_array"]
             self.assertEqual(entries[0], {
                 "param": dict(character["param"], model_id=6, costume_change_id=-1,
-                              em_grace_max=0), "collection_no": 7,
+                              em_grace_max=2), "collection_no": 7,
                 "got_flag": True, "find_flag": True,
             })
             self.assertEqual(len(entries), 1)

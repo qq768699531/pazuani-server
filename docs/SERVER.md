@@ -167,7 +167,7 @@ HTTP 直连时在 configure 中将代理地址留空。以下 `runtime/private/l
 
 ### 普通合战、养成和卡池
 
-1. 新档完成教程后可进入[随包普通合战](NORMAL_CAMPAIGN.md)，默认 4 个合战、12 个区域。运行目录的 UTF-8 文件 `battle_v63000.json` 可整体替换排期。文件不存在时读取随包数据。已提供文件但内容无效时拒绝普通关卡请求，详见[配置约束](BATTLE_LIVE.md#普通关配置)。
+1. 新档完成教程后可进入[随包普通合战](NORMAL_CAMPAIGN.md)，默认 35 个合战、137 个区域、880 波。运行目录的 UTF-8 文件 `battle_v63000.json` 可整体替换排期。文件不存在时读取随包数据。已提供文件但内容无效时拒绝普通关卡请求，详见[配置约束](BATTLE_LIVE.md#普通关配置)。
 2. 新库写入 35 种进化素材定义，[曜日合战](WEEKDAY_BATTLES.md)按日轮换五系。按[掉落规则](BATTLE_DROPS.md)核对 `gift_materials` 的 ID、图标和库存容量。素材用于[进化或出售](GROWTH_LIVE.md)，武将可用于强化、觉醒或[寄存与出售](STOCK_LIVE.md)。已有库不会在启动时补写新库定义。
 3. [助战点数](SUPPORT_NOTICE.md)由战后 066 入账，006 消费被借用方通知。[友情和黑卷池](FRIEND_DRAW_LIVE.md)在完整新库首次启动时启用。已有库按实际开关与配置生效。教程赠送的道具 22 可在黑卷池使用。
 
@@ -191,7 +191,9 @@ v63000 的 MyPageBossGet 在 0x5BDAAC 附近按区域和武将 ID 请求参数�
 
 先创建空的 `pazuani` 数据库，字符集使用 utf8mb4。执行备份时另备空的 `pazuani-backup`。发布包内的 `python server.py initialize` 和仓库工具 `python tools/rds.py initialize` 使用同一套初始化逻辑。新库需要建表、写入和重命名权限。
 
-初始化数据 `database/seed.json` 来自仓库 v8 定义模板和原有初始化器的默认剧情，共 31 张定义表、15,989 条记录。这是项目数据，并非原服数据库。首次初始化先建玩家表，再将定义导入临时表，逐行核对后一次性发布。已有完整定义不会被覆盖。日常读写以 MySQL 为准。
+本版[道具邮件](MAIL_LIVE.md)需要全新 MySQL 8 库与新存档。旧版 `mail_rewards` 缺少道具字段，启动会拒绝该结构。
+
+初始化数据 `database/seed.json` 来自仓库 v8 定义模板、默认剧情和本轮补齐的关卡与武将资料，共 31 张定义表、16,459 条记录。这是项目数据，并非原服数据库。首次初始化先建玩家表，再将定义导入临时表，逐行核对后一次性发布。已有完整定义不会被覆盖。日常读写以 MySQL 为准。
 
 开发机在仓库根目录设置 `$env:PYTHONPATH="src;."` 后，可用 `python tools/rds.py check` 校验结构，或在全新库上用 `python tools/rds.py compare` 对照初始数据。已有编辑的库可能与初始数据不同。研究工具使用 `--runtime` 指向含 MySQL 配置的运行目录，预览后回滚，显式传入 `--apply` 才提交。需要对照模板的工具使用连接内临时表，需要 CREATE TEMPORARY TABLES 权限。
 

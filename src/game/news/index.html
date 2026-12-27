@@ -3,13 +3,13 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>お知らせ | ローカル実装</title>
+  <title>お知らせ</title>
   <style>
     :root {
-      color-scheme: dark;
+      color-scheme: light;
       font-family: system-ui, sans-serif;
-      background: #101725;
-      color: #f3f5f8;
+      background: #430e0b;
+      color: #462317;
     }
 
     body {
@@ -17,57 +17,57 @@
       display: grid;
       min-height: 100vh;
       margin: 0;
-      padding: 2rem 1.25rem;
+      padding: 0.625rem;
       place-items: center;
     }
 
     main {
       box-sizing: border-box;
       width: min(100%, 42rem);
-      padding: clamp(1.5rem, 6vw, 3rem);
-      border: 1px solid #596579;
+      padding: 1rem;
+      border: 1px solid #bc872e;
       border-radius: 0.75rem;
-      background: #1b2637;
+      background: #fff5d6;
     }
 
-    .badge {
-      display: inline-block;
+    h1, h2 {
       margin: 0;
-      padding: 0.3rem 0.65rem;
-      border: 1px solid #f0c66a;
-      border-radius: 999px;
-      color: #f0c66a;
-      font-size: 0.875rem;
+      color: #8d2311;
+      font-size: 1.125rem;
     }
 
     h1 {
-      margin: 1rem 0;
-      font-size: clamp(1.75rem, 6vw, 2.5rem);
+      text-align: center;
+      font-size: 1.5rem;
     }
 
     p {
-      line-height: 1.7;
+      margin: 0.5rem 0 0;
+      line-height: 1.6;
     }
 
     section {
-      margin-top: 2rem;
-      padding-top: 1.25rem;
-      border-top: 1px solid #596579;
+      margin-top: 0.875rem;
+      padding-top: 0.5rem;
+      border-top: 1px solid #bc872e;
     }
 
     section p {
-      color: #c4ccda;
+      color: #452114;
     }
   </style>
 </head>
 <body>
   <main>
-    <p class="badge">ローカル実装</p>
     <h1>お知らせ</h1>
-    <p>このページはローカルサービスが提供しています。</p>
     <section>
-      <h2>お知らせはまだありません</h2>
-      <p>確認できる元版のお知らせデータは取り込んでいません。</p>
+      <h2>加護合成</h2>
+      <p>加護合成可能武将に加護合成可能、もしくは加護枠を持った同じ武将を合成することで、加護枠を取得することが出来ます。</p>
+    </section>
+    <section>
+      <h2>加護宝珠合成</h2>
+      <p>銀きつね・金きつね・黒きつね</p>
+      <p>※編成中や、お気に入りにしている場合は解除してください。</p>
     </section>
   </main>
 </body>

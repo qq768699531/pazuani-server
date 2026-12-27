@@ -235,7 +235,13 @@ def project_grace_capability(character, maximum):
     current = projected.get("grace_num", 0)
     if type(current) is not int or not 0 <= current <= 2 or (maximum is not None and current > maximum):
         raise ValueError("character grace slots exceed configured capability")
+    # KagoHouju preselects the last grace_num entries, including empty slots.
+    for _ in range(current - len(projected.get("grace", []))):
+        projected.setdefault("grace", []).append(dict(
+            em_grace_id=-1, em_icon_id=0, em_effect_id=0, em_rarity=0, em_name="", em_explain=""))
     projected["param"]["em_grace_max"] = current if maximum is None else maximum
+    if maximum:
+        projected["isGraceSynthesis"] = True
     return projected
 
 

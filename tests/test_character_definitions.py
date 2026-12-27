@@ -314,11 +314,14 @@ class ProvisionalCharacterCatalogTests(unittest.TestCase):
             self.assertEqual(len(loaded), 7547)
             character_inventory._encode_character(definitions.stock_character(loaded, next(iter(loaded)), db=db))
 
-    def test_bundled_catalog_exactly_covers_local_resource_id_convention(self):
+    def test_bundled_catalog_exactly_covers_models_with_fox_protocol_ids(self):
         with self.assertNoLogs(level="INFO"):
             catalog = definitions.load(seed_db())
         self.assertEqual(len(catalog), 7547)
-        self.assertTrue(all(identifier == row["model_id"] for identifier, row in catalog.items()))
+        self.assertCountEqual(catalog, [row["model_id"] for row in catalog.values()])
+        self.assertEqual({i: r["model_id"] for i, r in catalog.items() if i != r["model_id"]},
+                         {4039: 8529, 4040: 8530, 4041: 8531,
+                          8529: 4039, 8530: 4040, 8531: 4041})
         for character_id, row in catalog.items():
             with self.subTest(character_id=character_id):
                 character = definitions.stock_character(catalog, character_id, db=seed_db())

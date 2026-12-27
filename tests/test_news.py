@@ -4,6 +4,12 @@ from game.news import NEWS_PATH, route
 
 
 class NewsServiceTests(unittest.TestCase):
+    def test_help_and_capture_distinguish_morale_from_boss_acquisition(self):
+        for page, term in (("help", "士気は時間で回復"), ("capture", "総大将獲得ガチャ")):
+            content = route("GET", f"/~app03/HTML/{page}.php").body.decode()
+            self.assertNotIn("演習場", content)
+            self.assertIn(term, content)
+
     def test_original_webview_pages_are_exact_and_do_not_echo_arguments(self):
         for page in ("topics", "help", "friend_gacha_index_v57000", "gold_gacha_index_v53000",
                      "mission/reward_chara_11", "capture"):
@@ -13,7 +19,7 @@ class NewsServiceTests(unittest.TestCase):
             self.assertEqual(dict(result.headers)["Content-Length"], str(len(result.body)))
         self.assertIsNone(route("GET", "/~app03/HTML/not_a_page.php"))
 
-    def test_get_news_returns_local_page_and_security_headers(self):
+    def test_get_news_returns_game_guide_and_security_headers(self):
         response = route("GET", NEWS_PATH)
 
         self.assertIsNotNone(response)
@@ -24,7 +30,8 @@ class NewsServiceTests(unittest.TestCase):
         self.assertEqual(headers["Content-Length"], str(len(response.body)))
         self.assertEqual(headers["Cache-Control"], "no-store")
         self.assertIn("default-src 'none'", headers["Content-Security-Policy"])
-        self.assertIn("ローカル実装".encode(), response.body)
+        self.assertNotIn("ローカル".encode(), response.body)
+        self.assertIn("加護宝珠合成".encode(), response.body)
         self.assertNotIn(b"http://", response.body.lower())
         self.assertNotIn(b"https://", response.body.lower())
 

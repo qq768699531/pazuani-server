@@ -106,10 +106,25 @@ class PlayerStateTests(unittest.TestCase):
         self.assertIsNone(row["claimed"])
         self.assertTrue(row["is_html"])
         self.assertFalse(row["opened"])
-        saved = state.update_mail(self.path, "one", "text", {"body": "Edited"}, row["revision"])
+        saved = state.update_mail(self.path, "one", "text", {"body": "Edited", "opened": True}, row["revision"])
+        self.assertEqual((saved["opened"], saved["body"]), (True, "Edited"))
         self.assertEqual({"uid": "text", **saved}, admin_database.player_detail(self.path, "one")["mail"][0])
         with self.assertRaisesRegex(ValueError, "only unclaimed"):
             state.update_mail(self.path, "one", "text", {"money": 1}, saved["revision"])
+
+    def test_admin_can_mark_plain_mail_read_but_cannot_hide_currency(self):
+        for uid, rewards in (("plain", {}), ("coin", dict(money=2)), ("orb", dict(anitama=1))):
+            mail.deliver(self.path, "one", uid, "Title", "Body", "2026-01-01T00:00:00Z", False, **rewards)
+        rows = {m["uid"]: m for m in admin_database.player_detail(self.path, "one")["mail"]}
+        for uid in ("coin", "orb"):
+            with self.assertRaisesRegex(ValueError, "unclaimed"):
+                state.update_mail(self.path, "one", uid, dict(opened=True), rows[uid]["revision"])
+        with self.assertRaisesRegex(ValueError, "unclaimed"):
+            state.update_mail(self.path, "one", "plain", dict(opened=True, money=1), rows["plain"]["revision"])
+        saved = state.update_mail(self.path, "one", "plain", dict(opened=True), rows["plain"]["revision"])
+        self.assertTrue(saved["opened"])
+        self.assertEqual(mail.open_mail(self.path, "one", "coin")["money"], 2)
+        self.assertEqual(mail.open_all(self.path, "one")["anitama"], 1)
 
     def test_mail_edit_preserves_claims_and_rejects_stale_content(self):
         mail.deliver(self.path, "one", "mail", "Subject", "Body", "2026-01-01T00:00:00Z", False, money=5)

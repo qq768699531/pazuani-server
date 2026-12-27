@@ -16,22 +16,23 @@ class MailTransaction(InventoryTransaction):
             (user_id, uid)
         ).fetchone()
 
-    def deliver_mail(self, user_id, uid, subject, body, received_at, is_html, money, anitama):
+    def deliver_mail(self, user_id, uid, subject, body, received_at, is_html, money, anitama, *,
+                     item_id=None, item_num=0):
         _require_save(self._connection, user_id)
         self._connection.execute(
             _sql("mailtransaction_deliver_mail_01"),
             (user_id, uid, subject, body, received_at, is_html)
         )
-        self.add_mail_reward(user_id, uid, money, anitama)
+        self.add_mail_reward(user_id, uid, money, anitama, item_id, item_num)
 
-    def add_mail_reward(self, user_id, uid, money, anitama):
+    def add_mail_reward(self, user_id, uid, money, anitama, item_id, item_num):
         if self._connection.execute(
             _sql("mailtransaction_add_mail_reward_01"), (user_id, uid)
         ).fetchone() is None:
             raise StorageConflict("mail not found")
         self._connection.execute(
             _sql("mailtransaction_add_mail_reward_02"),
-            (user_id, uid, money, anitama)
+            (user_id, uid, money, anitama, item_id, item_num)
         )
 
     def unclaimed_rewards(self, user_id, uid):

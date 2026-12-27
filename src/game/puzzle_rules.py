@@ -5,6 +5,7 @@ import json
 from pathlib import Path
 
 from database import definition_fields
+from game import grace
 
 
 # GamePuzzle.CheckSpecialType (base shapes), GameDamageData._specialAttackDamageRate.
@@ -453,6 +454,7 @@ def project_skills(character, source):
         if field in source:
             param[field] = copy.deepcopy(source[field])
     character["skill"] = copy.deepcopy(active_skills(param, character["awake_param"].get("lv", 0)))
+    grace.project_skills(character)
 
 
 # Provisional only. Use the strongest active ability per reward category.
@@ -463,6 +465,7 @@ _REWARD_FIELDS = {
     12: ("boss", "em_cnat_bossget"),
     20: ("xp", "em_cnat_cf"),
     42: ("money", "em_cnat_cf"),
+    100: ("grace", "em_cnat_cf"),
 }
 
 
@@ -473,10 +476,19 @@ def party_abilities(tx, user, catalog):
             yield skill["em_cnattypeid"] - 1, skill, param
 
 
+def _reward_abilities(tx, user, catalog):
+    for index, skill, _ in party_abilities(tx, user, catalog):
+        yield index, skill
+    for effect, rank in tx.party_grace_effects(user):
+        skill = grace.reward_skill(effect, rank)
+        if skill:
+            yield effect - 1, skill
+
+
 def reward_rates(tx, user, catalog):
     """Snapshot server-defined rates as integer basis points before the battle."""
     rates = {}
-    for index, skill, _ in party_abilities(tx, user, catalog):
+    for index, skill in _reward_abilities(tx, user, catalog):
         rule = _REWARD_FIELDS.get(index)
         if rule:
             key, field = rule

@@ -1598,6 +1598,9 @@ class SimulationTests(SignedRequestCase):
             self.post("request_sugoroku_user_update", **move)
             self.post("request_sugoroku_user_update", **move, expected=2501)
         self.assertEqual(self.post("request_sugoroku")["sugoroku_player"]["lap_num"], 1)
+        self.assertEqual(wallet.balance(self.db, "1")["money"], old)
+        reward, = self.post("request_mail_list", page=1)["mailList"]
+        self.assertEqual(self.post("request_mail_open", uid=reward["uid"])["money"], 100)
         self.assertEqual(wallet.balance(self.db, "1")["money"], old + 100)
 
     def test_raid_and_event_use_entry_skill_rates(self):
@@ -1756,7 +1759,7 @@ class SimulationTests(SignedRequestCase):
         self.post("request_mission_cancel_sheet", difficulty=1, mode=1, expected=400)
         self.post("request_grace_equip", chara_id=41, chara_serial_no=0, grace_id_array="[]")
         self.post("request_grace_hoju_synthesis", chara_id=41, chara_serial_no=0, grace_id_array="[1]",
-                  fox_chara_id1=41, fox_chara_serial_no1=0, fox_chara_id2=73, fox_chara_serial_no2=0, http=400)
+                  fox_chara_id1=41, fox_chara_serial_no1=0, fox_chara_id2=73, fox_chara_serial_no2=0, expected=400)
         args = dict(em_id=41, serial_no=0, costume_change_id=16)
         self.post("request_costume_change", **args)
         self.assertEqual(self.post("request_stock")["stock_array"][0]["costume_change_id"], 16)

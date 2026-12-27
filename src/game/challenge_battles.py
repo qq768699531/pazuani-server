@@ -41,7 +41,7 @@ def available(catalog):
 
 
 def survival_info():
-    return dict(cam_end_date=2147483647, start_date="2024/10/10", end_date="2038/01/19")
+    return server_clock.weekly_banner(server_clock.week_end())
 
 
 def _match(data, **expected):

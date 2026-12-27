@@ -6,7 +6,7 @@ from game import character_definitions
 from game import character_inventory
 import database.character
 import database.activities
-from game import shop_catalog, shop_limits, wallet
+from game import grace, shop_catalog, shop_limits, wallet
 
 STORAGE_LIMIT = 100
 
@@ -61,7 +61,7 @@ def handle(db, user, action, payload, catalog):
             shop_catalog.exchange_character(catalog, key)
             return character_definitions.stock_character(catalog, key, db=db)
         serial = payload.get("serial_no")
-        if type(serial) is not int or serial < 0 or catalog[key].get("resource_only"):
+        if type(serial) is not int or serial < 0 or catalog[key].get("resource_only") or key in grace.FOX_IDS:
             raise LookupError("unknown costume target")
         with database.character.character_inventory_transaction(db, snapshot=True) as tx:
             unit = tx.synthesis_character(user, key, serial)

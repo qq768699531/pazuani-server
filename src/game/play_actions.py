@@ -10,6 +10,7 @@ import database.activities
 import database.character
 import database.gacha
 from game import gacha
+from game import grace
 from game import server_clock
 from game import shop_catalog
 from game import missions
@@ -59,8 +60,14 @@ def _evolution(tx, user, action, data, catalog):
         raise ValueError("wrong evolution target")
     source_sn = number(data, "src_sn")
     unit = inv.synthesis_character(user, src, source_sn)
-    if not unit or unit.get("grace") or unit.get("grace_num"):
-        raise LookupError("protected or unavailable source")
+    if not unit:
+        raise LookupError("unavailable source")
+    # MyPageCharaEvolution 0x553250–0x553284, 0x55340C–0x553430.
+    if unit["grace_num"] or unit["grace"]:
+        maximum = inv.grace_capability(dst)
+        if (catalog[dst]["param"]["grace_slot_get_list_id"] != -1 or not maximum
+                or not len(unit["grace"]) <= unit["grace_num"] <= maximum):
+            raise LookupError("evolution would lose existing grace")
     if unit["lv"] != row["param"]["em_maxlv"]:
         raise ValueError("evolution requires maximum level")
     awake = character_evolution.awakening(row, catalog[dst], unit["awake_param"]["lv"], rules)
@@ -69,6 +76,8 @@ def _evolution(tx, user, action, data, catalog):
     inv.synthesis_delete_character(user, src, source_sn)
     evolved = _grant(tx, user, catalog, dst)
     evolved["favorites"] = unit["favorites"]
+    evolved["grace_num"] = unit["grace_num"]
+    evolved["grace"] = unit["grace"]
     evolved["awake_param"] = awake
     evolved["skill"] = puzzle_rules.active_skills(evolved["param"], awake["lv"])
     inv.synthesis_update_character(user, dst, evolved["serial_no"], character_inventory._encode_character(evolved))
@@ -95,41 +104,16 @@ def _replace_evolved_slots(inv, user, catalog, source, target):
     character_inventory.validate_formation_costs(inv, user, catalog, changed)
 
 
-def _consume_grace_materials(inv, user, materials, owned):
-    for pair in materials:
-        source = inv.synthesis_character(user, *pair)
-        if (not source or not source.get("isGraceSynthesis") or source.get("favorites")
-                or inv.synthesis_character_in_formation(user, *pair)
-                or pair == (inv.starter_character(user)[0], 0)):
-            raise LookupError("protected material")
-        owned.update({g["em_grace_id"]: g for g in source["grace"]})
-        inv.synthesis_delete_character(user, *pair)
-
-
 def _equipment(tx, user, action, data, catalog):
-    grace = action.startswith("grace_")
-    char = number(data, "chara_id" if grace else "em_id")
-    serial = number(data, "chara_serial_no" if grace else "serial_no")
+    is_grace = action.startswith("grace_")
+    char = number(data, "chara_id" if is_grace else "em_id")
+    serial = number(data, "chara_serial_no" if is_grace else "serial_no")
     inv = database.character.CharacterInventoryTransaction(tx.definition_connection())
     unit = inv.synthesis_character(user, char, serial)
-    if not unit or char not in catalog:
-        raise LookupError("missing unit")
-    if grace:
-        ids = _array(data, "grace_id_array")
-        if any(type(i) is not int or not 0 < i < 2**31 for i in ids):
-            raise ValueError("invalid grace ids")
-        owned = {g["em_grace_id"]: g for g in unit["grace"]}
-        if action == "grace_hoju_synthesis":
-            materials = {(number(data, "fox_chara_id"+n), number(data, "fox_chara_serial_no"+n))
-                         for n in ("1", "2")}
-            if len(materials) != 2 or (char, serial) in materials:
-                raise ValueError("invalid materials")
-            _consume_grace_materials(inv, user, materials, owned)
-            if not ids or len(ids) > unit["grace_num"] or not set(g["em_grace_id"] for g in unit["grace"]) < set(ids):
-                raise LookupError("no new grace")
-        if set(ids) != set(owned) or len(ids) != len(owned):
-            raise LookupError("invalid grace selection")
-        unit["grace"] = [owned[i] for i in ids]
+    if not unit or char not in catalog or char in grace.FOX_IDS:
+        raise LookupError("missing or ineligible unit")
+    if is_grace:
+        grace.equip(tx, inv, user, unit, action, data, _array(data, "grace_id_array"))
     else:
         model = number(data, "costume_change_id") + 1 if action != "costume_change_cancel" else 0
         row = catalog[char]

@@ -97,7 +97,7 @@ def _validate(param, grid):
     return masses
 
 
-def _read(db):
+def _read(db, map_id):
     path = db.runtime / "quest_v63000.json"
     try:
         if path.is_symlink():
@@ -109,8 +109,8 @@ def _read(db):
             source = {"boards": source.get("boards")}
             grid = load_map(param["map_id"], db.assets)
         else:
-            grid = load_map(1, db.assets)
-            source = quest_campaign.course(grid)
+            grid = load_map(map_id, db.assets)
+            source = quest_campaign.course(grid, map_id)
             param = source["quest"]
         masses = _validate(param, grid)
         if param["end_time"] <= server_clock.unix_seconds():
@@ -123,6 +123,25 @@ def _read(db):
 
 def _prefix(param):
     return f'quest.{param["quest_id"]}.{param["map_id"]}.'
+
+
+def current(db, tx, user):
+    return _read(db, tx.value(user, quest_campaign.CURRENT_MAP, 1))
+
+
+def _init(db, tx, user, config, param):
+    # QuestUserUpdateParam cannot signal a change of bundle. Only switch on QuestInit.
+    prefix = _prefix(param)
+    if (config.get("next_map") and not param["is_outside_period"]
+            and all(tx.value(user, prefix+"used."+str(uid)) for uid in config["goals"])):
+        run = tx.snapshot(user, "board.battle")
+        if not run or run["mode"] != "quest" or run["settled"]:
+            _, param, _, _ = _read(db, config["next_map"])
+            carry = tx.value(user, prefix+"remaining_step_num")
+            tx.put(user, _prefix(param)+"remaining_step_num", carry + param["quest_player"]["remaining_step_num"])
+            tx.put(user, quest_campaign.CURRENT_MAP, param["map_id"])
+            tx.put(user, prefix+"joined", 0)
+    return {key: param[key] for key in ("map_id", "is_outside_period")}
 
 
 def _matches(data, **fields):
@@ -140,8 +159,10 @@ def _points(tx, user, source, prefix, ids):
     if interval:
         for count in range(before // interval + 1, total // interval + 1):
             rewards.append(dict(search_point=count * interval, reward_name=f'{source["money"]}両'))
-        if rewards:
-            wallet.change(tx, user, money=source["money"] * len(rewards))
+        for reward in rewards:
+            points = reward["search_point"]
+            event_boards.mail_prize(tx, user, (prefix+str(points)).replace(".", "-"), "クエスト探索点報酬",
+                                    f'探索点【{points}点】達成報酬#n{reward["reward_name"]}', source["money"])
     return dict(get_search_point=amount, search_point_total_before=before,
                 reward_param=rewards, is_reward_get=bool(rewards))
 
@@ -171,11 +192,35 @@ def _door(tx, user, data, obj, prefix, player):
     return dict(is_open=opened, is_unlock_skill=False, unlock_skill_chara_name="", unlock_skill_name="")
 
 
+def _movable(grid, masses, player, x, y):
+    if not (1 <= x <= grid.width and 1 <= y <= grid.height):
+        return False
+    flag = masses[grid.at(x-1, y-1)]["move_flag"]
+    return not flag or flag in player["movable_flag_array"]
+
+
+def _return_to_start(tx, user, param, grid, masses, prefix, data):
+    # MyPageQuestTop 0x60FCE4–0x60FD7C: return from an isolated tile.
+    player = param["quest_player"]
+    x, y = _position(player, grid)
+    start = _position(param, grid, "start_")
+    if (not _matches(data, is_warp=True, obj_type=-1, param1=0, is_symbol_encount=False)
+            or _position(data, grid, "old_") != (x, y) or _position(data, grid) != start or start == (x, y)
+            or not _movable(grid, masses, player, *start)
+            or any(_movable(grid, masses, player, *p) for p in ((x-1, y), (x+1, y), (x, y-1), (x, y+1)))):
+        raise LookupError("invalid quest return")
+    tx.store(user, prefix+"ticket", None)
+    tx.store(user, prefix+"door", None)
+    tx.put(user, prefix+"pos_id_x", start[0])
+    tx.put(user, prefix+"pos_id_y", start[1])
+    return dict(is_outside_period=False, is_reward_get=False, reward_param=[])
+
+
 def _move(tx, user, source, param, grid, masses, prefix, data, action):
     player = param["quest_player"]
     x, y = _position(player, grid)
     nx, ny = _position(data, grid)
-    if abs(x-nx) + abs(y-ny) != 1:
+    if abs(x-nx) + abs(y-ny) != 1 or not _movable(grid, masses, player, nx, ny):
         raise LookupError("invalid quest move")
     obj = next((o for o in param["quest_map_obj"] if _position(o, grid) == (nx, ny)), None)
     kind = obj["type"] if obj else 0
@@ -185,13 +230,11 @@ def _move(tx, user, source, param, grid, masses, prefix, data, action):
     if not steps or _position(data, grid, "old_") != (x, y) or data.get("is_warp"):
         raise LookupError("invalid quest move")
     mass = masses[grid.at(nx-1, ny-1)]
-    flag = mass["move_flag"]
-    if flag and flag not in player["movable_flag_array"]:
-        raise LookupError("impassable mass")
     symbol = kind in source.get("symbols", {})
     if data.get("is_symbol_encount", False) is not symbol:
         raise LookupError("invalid symbol encounter")
-    if mass["damage_value"] or kind not in (0, 1, 13, 19, 40, 41) and not symbol:
+    is_key = 13 <= kind <= 17
+    if mass["damage_value"] or kind not in (0, 1, 19, 40, 41) and not is_key and not symbol:
         raise LookupError("unsupported quest interaction")
     door = tx.snapshot(user, prefix+"door")
     ids = [1]
@@ -201,12 +244,14 @@ def _move(tx, user, source, param, grid, masses, prefix, data, action):
             if data.get("obj_type") == door["kind"]:
                 kind = door["kind"]
         tx.store(user, prefix+"door", None)
-    if "obj_type" in data and not _matches(data, obj_type=kind) and not (
-            kind in (40, 41) and _matches(data, obj_type=0)):
+    if "obj_type" in data and not (_matches(data, obj_type=kind)
+            or kind in (40, 41) and _matches(data, obj_type=0)
+            or kind == 0 and _matches(data, obj_type=-1, param1=0)):
         raise LookupError("object changed")
-    if kind in (1, 13, 19):
-        if kind == 13:
-            tx.put(user, prefix + "key.0", player["key_num_array"][0]+1)
+    if is_key or kind in (1, 19):
+        if is_key:
+            index = kind - 13
+            tx.put(user, prefix + f"key.{index}", player["key_num_array"][index]+1)
         elif kind == 19:
             wallet.change(tx, user, money=_integer(obj["param1"]))
         else:
@@ -214,7 +259,7 @@ def _move(tx, user, source, param, grid, masses, prefix, data, action):
         tx.put(user, prefix+"used."+str(obj["uid"]), 1)
         ids.append(11 if kind == 1 else 5)
     ticket = None
-    if symbol or (not kind and mass["ene_encount_rate"]):
+    if symbol or (not kind and mass["ene_encount_rate"] and player["encount_adjust_rate"]):
         table = mass["ene_encount_table_id"]
         char = source["symbols"][kind] if symbol else source["encounters"][table]
         uid = obj["uid"] if symbol else 0
@@ -223,17 +268,21 @@ def _move(tx, user, source, param, grid, masses, prefix, data, action):
                                   quest_player=dict(search_point=player["search_point"]),
                                   milestone=source["milestone"], money=source["money"]),
                       obj_type=kind, symbol=symbol, table=table, uid=uid,
+                      material=source["symbol_material"] if symbol else None,
                       hp=tx.value(user, prefix+f"hp.{uid}", 100) if symbol else 100)
     tx.store(user, prefix+"ticket", ticket)
     tx.put(user, prefix+"pos_id_x", nx)
     tx.put(user, prefix+"pos_id_y", ny)
     tx.put(user, prefix+"remaining_step_num", steps-1)
+    if player["auto_recover_rate"]:
+        hp = round(player["hp_rate"]*10000) + player["auto_recover_rate"]*100
+        tx.put(user, prefix+"hp", min(hp, 10000))
     rewards = _points(tx, user, source, prefix, ids)
     return dict(is_outside_period=False, is_reward_get=rewards["is_reward_get"], reward_param=rewards["reward_param"])
 
 
 def encounter(db, tx, user, action, data):
-    _, param, _, _ = _read(db)
+    _, param, _, _ = current(db, tx, user)
     ticket = tx.snapshot(user, _prefix(param)+"ticket")
     symbol = action.endswith("_symbol_encount")
     if (not ticket or param["is_outside_period"] or ticket["symbol"] != symbol
@@ -259,9 +308,14 @@ def win(tx, user, run):
 
 def _report(tx, user, action, data, param, prefix):
     run = tx.snapshot(user, "board.battle")
-    if not run or run["mode"] != "quest" or _prefix(run["encounter"]) != prefix:
+    if not run or run["mode"] != "quest":
         raise LookupError("quest battle unavailable")
     ticket = run["encounter"]
+    # INetReqQuestUserUpdateForResult has no map_id. After a reconnect it may
+    # still acknowledge the last settled battle. Never apply its HP to a new map.
+    if (_prefix(ticket) != prefix and (action != "quest_user_update_for_result"
+            or ticket["quest_id"] != param["quest_id"] or ticket["map_id"]+1 != param["map_id"])):
+        raise LookupError("expired quest battle")
     if action == "quest_user_update_for_result":
         hp = data.get("set_hp_rate")
         if ("quest_result" not in run or type(hp) not in (float, int) or not 0 <= hp <= 1
@@ -269,7 +323,7 @@ def _report(tx, user, action, data, param, prefix):
                 or ticket["symbol"] and not _matches(data, obj_type=ticket["obj_type"])):
             raise LookupError("missing quest victory")
         if not run.get("reported"):
-            tx.put(user, prefix+"hp", round(hp*10000))
+            tx.put(user, _prefix(ticket)+"hp", round(hp*10000))
             run["reported"] = True
     elif action == "quest_user_update_symbol_encount":
         damage = data.get("damage")
@@ -295,12 +349,12 @@ def _report(tx, user, action, data, param, prefix):
 
 
 def handle(db, tx, user, action, data, catalog):
-    config, param, grid, masses = _read(db)
+    config, param, grid, masses = current(db, tx, user)
     for field in ("quest_id", "map_id"):
         if field in data and _integer(data[field]) != param[field]:
             raise LookupError("wrong quest map")
     if action == "quest_init":
-        return {key: param[key] for key in ("map_id", "is_outside_period")}
+        return _init(db, tx, user, config, param)
     if param["is_outside_period"] and action != "quest":
         raise LookupError("quest outside period")
     if action == "quest_board":
@@ -326,6 +380,7 @@ def handle(db, tx, user, action, data, catalog):
     source = dict(config, quest_player=param["quest_player"],
                   quest_search_point=param["quest_search_point"])
     player = _state(tx, user, param, prefix)
+    bonus = quest_campaign.party_bonus(tx, user, catalog, player) if "quest" in config else 0
     if action == "quest":
         player.update(event_boards.player(tx, user, catalog))
         if not param["is_outside_period"] and not tx.value(user, prefix+"joined"):
@@ -342,12 +397,12 @@ def handle(db, tx, user, action, data, catalog):
         if action == "quest_charge":
             if not _matches(data, quest_id=param["quest_id"]):
                 raise LookupError("unknown quest")
-            tx.put(user, prefix+"quote", charge)
-            return dict(base_step=charge, bonus_step=0, is_outside_period=False)
-        if tx.value(user, prefix+"quote") != charge:
+            tx.put(user, prefix+"quote", charge+bonus)
+            return dict(base_step=charge, bonus_step=bonus, is_outside_period=False)
+        if tx.value(user, prefix+"quote") != charge+bonus:
             raise LookupError("no step request")
         state = battles.spend(tx, user, "bp", 1)
-        tx.put(user, prefix+"remaining_step_num", steps+charge)
+        tx.put(user, prefix+"remaining_step_num", steps+charge+bonus)
         tx.put(user, prefix+"quote", 0)
         return dict(m_bp_rec_all=state["bp_full"], is_outside_period=False)
     if not _matches(data, quest_id=param["quest_id"], map_id=param["map_id"]):
@@ -363,4 +418,6 @@ def handle(db, tx, user, action, data, catalog):
         return {"remaining_step_num": steps-1}
     if action not in ("quest_user_update", "quest_open_door"):
         raise LookupError("unknown quest action")
+    if action == "quest_user_update" and data.get("is_warp"):
+        return _return_to_start(tx, user, param, grid, masses, prefix, data)
     return _move(tx, user, source, param, grid, masses, prefix, data, action)

@@ -84,21 +84,21 @@ class ChallengeTests(SignedRequestCase):
             self.post("request_battleSeq", **args, help_user_id=-1, expected=400)
 
     def test_persuasion_is_bound_to_the_paid_boss_and_consumes_one_item_and_one_attempt(self):
-        fixtures.open_pool(self.db, "boss", [163])
+        fixtures.open_pool(self.db, "boss", [142])
         with database.activities.transaction(self.db) as tx:
-            tx.put("1", "battle.clear.2002", 1)
+            tx.put("1", "battle.clear.2025", 1)
             tx.grant_item("1", 7, "説得アイテム（大）", 2, 52)
-        args = dict(area_id=2003, cam_mode=False)
+        args = dict(area_id=2026, cam_mode=False)
         seq = self.post("request_battleSeq", **args, help_user_id=-1)
         info = seq["boss_get_info"]
         self.assertTrue(info["get_flag"])
-        self.assertEqual(info["boss_param"]["em_id"], 163)
+        self.assertEqual(info["boss_param"]["em_id"], 142)
         self.assertTrue(info["boss_gacha_free"])
-        choice = dict(itemNo=7, charId=163, charLv=info["lv"])
+        choice = dict(itemNo=7, charId=142, charLv=info["lv"])
         self.post("request_boss_get_persuasion", **choice, expected=400)
         self.post("request_useStamina", **args, use_stamina=-1)
         self.post("request_battle_clr", btlclr_json=json.dumps(args), b_survival=0, b_sugoroku=0)
-        self.post("request_boss_get_gacha_param", chara_id=163, area_id=2003)
+        self.post("request_boss_get_gacha_param", chara_id=142, area_id=2026)
         self.post("request_boss_get_persuasion", **dict(choice, charId=149), expected=400)
         self.post("request_boss_get_persuasion", **dict(choice, charLv=99), expected=400)
         self.assertEqual(self.count(7), 2)
@@ -186,7 +186,7 @@ class ChallengeTests(SignedRequestCase):
         self.post("request_survival_user_update", **stage, times=999, stage_num=0, expected=2012)
         self.post("request_survival_user_update", **stage, times=1, stage_num=0)
         self.assertEqual(self.count(25), 1)
-        bonus = dict(myId=1, tgtId=-1, point=0, isFriend=False)
+        bonus = dict(myId=1, tgtId=-1, point=0, isFriend=True)
         self.assertEqual(self.post("request_support_bonus", **bonus)["friend_p_add"], 0)
         self.post("request_support_bonus", **bonus, expected=400)
         self.assertEqual(wallet.balance(self.db, "1")["money"], before + sum(

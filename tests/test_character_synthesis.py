@@ -153,7 +153,9 @@ class SynthesisTests(unittest.TestCase):
         self.assertEqual(party["equipData"]["tbl_list"][0]["charaList"][0], result["new_param"])
 
     def test_grace_limits_are_valid_for_client_detail_and_persist_after_reload(self):
-        self.assertEqual({row["param"]["em_grace_max"] for row in self.catalog.values()}, {0})
+        enabled = {key: row["param"]["em_grace_max"] for key, row in self.catalog.items()
+                   if row["param"]["em_grace_max"]}
+        self.assertEqual(enabled, dict.fromkeys(range(1, 41), 2))
         detail = admin.character_detail(self.path, 1)
         for invalid in (-1, 3, 100, True, 1.5):
             with self.subTest(invalid=invalid), self.assertRaises(ValueError):
@@ -222,6 +224,8 @@ class SynthesisTests(unittest.TestCase):
                           for c in units], [(0, 1, 1), (1, 0, 0), (2, 0, 0)])
 
     def test_grace_is_explicitly_configured_and_per_instance(self):
+        detail = admin.character_detail(self.path, 1)
+        admin.update_characters(self.path, [{"id": 1, "expected": detail["revision"], "grace_max": None}])
         self.change(1, isGraceSynthesis=True)
         with self.assertRaises(ValueError):
             character_synthesis.synthesize(self.path, "one", (1, 0), [(1, 1)], "grace")

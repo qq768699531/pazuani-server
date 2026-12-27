@@ -124,7 +124,7 @@ UPDATE player_items SET num = ? WHERE user_id = ? AND item_id = ?
 SELECT num FROM player_items WHERE user_id = ? AND item_id = ?
 
 -- name: player_mail
-SELECT m.uid, m.subject, m.body, m.received_at, m.is_html, m.opened, r.money, r.anitama, r.claimed
+SELECT m.uid, m.subject, m.body, m.received_at, m.is_html, m.opened, r.money, r.anitama, r.claimed, r.item_id, r.item_num
 FROM player_mail m LEFT JOIN mail_rewards r ON r.user_id = m.user_id AND r.uid = m.uid
 WHERE m.user_id = ? ORDER BY m.received_at DESC, m.uid DESC LIMIT 100
 
@@ -145,7 +145,7 @@ rem_battle=?, rem_friend=?, rem_help=?, rem_evo=? WHERE user_id=?
 UPDATE player_recovery SET stamina = ?, bp = ?, stamina_anchor = ?, bp_anchor = ?, stamina_max = ? WHERE user_id = ?
 
 -- name: edit_mail
-SELECT m.subject, m.body, m.received_at, m.is_html, m.opened, r.money, r.anitama, r.claimed
+SELECT m.subject, m.body, m.received_at, m.is_html, m.opened, r.money, r.anitama, r.claimed, r.item_id, r.item_num
 FROM player_mail m LEFT JOIN mail_rewards r ON r.user_id=m.user_id AND r.uid=m.uid WHERE m.user_id=? AND m.uid=?
 
 -- name: update_mail_content

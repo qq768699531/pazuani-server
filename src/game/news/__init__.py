@@ -54,9 +54,15 @@ def route(method: str, target: str) -> Response | None:
     if not path.startswith(HTML_ROOT) or not path.endswith(".php"):
         return None
     name = path[len(HTML_ROOT):-4]
-    if name in ("help", "capture"):
+    # Android 6.3.0 tutorial_msg.txt 83, 88–89.
+    if name == "help":
         title = "遊び方"
-        text = "チュートリアルの後は合戦の演習場へ。士気を1消費し、勝利すると50両と経験値10を獲得できます。"
+        text = ("戦場に行くには、士気を消費して戦場へ向かいます。士気は時間で回復していきますが、"
+                "アイテムを使うことで一気に回復することも可能です！"
+                "助っ人選択画面では、ほかのプレイヤーの武将を一体だけ戦場に連れて行くことができます。")
+    elif name == "capture":
+        title = "総大将獲得ガチャ"
+        text = "総大将獲得ガチャを回すと一定確率で総大将を獲得することができるぞ！"
     elif name in ("friend_gacha_index_v57000", "campaign_gacha"):
         title = "無料ガチャ"
         text = "図鑑に表示されるモデル設定済みの武将が対象です。各武将の出現確率は同じです。重複して獲得できます。"

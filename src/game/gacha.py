@@ -5,6 +5,7 @@ import random
 from game import character_inventory
 from game import character_definitions
 from game import character_synthesis
+from game import grace
 import database.character
 import database.gacha
 from game import stock_actions
@@ -364,7 +365,7 @@ def apply_stock_settings(transaction, user, unit):
     """项目约定。按序号选择首个可觉醒的据点同款，自动觉醒免手续费，无目标则保留新卡。"""
     char, serial = unit["char_id"], unit["serial_no"]
     sell, awaken = transaction.character_settings(user, char)
-    if not sell and not awaken:
+    if not sell and (not awaken or char in grace.FOX_IDS):
         return
     db = transaction.definition_connection()
     inv = database.character.CharacterInventoryTransaction(db)

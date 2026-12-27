@@ -6,7 +6,9 @@
 
 开发目录为 `src/game`、`src/database` 和 `tests`，管理网页源码在 `src/game/admin/directus`。开发机可使用 `start.bat`。
 
-> **游戏端进度**　Android 6.3.0 的 [187 条签名接口中已开放 175 条](docs/V63000_ROUTES.md)。新档完成[四波教程](docs/FIRST_PLAY.md)后，可按顺序推进 [75 话物语](docs/STORY_V63000.md)和[普通合战](docs/NORMAL_CAMPAIGN.md)。随包普通合战有 4 个合战、12 个区域，排期、数值与掉率包含项目推断。
+> **游戏端进度**　Android 6.3.0 的 [187 条签名接口中已开放 175 条](docs/V63000_ROUTES.md)。新档完成[四波教程](docs/FIRST_PLAY.md)后，可按顺序推进 [75 话物语](docs/STORY_V63000.md)和[普通合战](docs/NORMAL_CAMPAIGN.md)。随包普通合战有 35 个合战、137 个区域、880 波，排期、数值与掉率包含项目推断。
+>
+> [探索地图](docs/QUEST_V63000.md)按顺序推进 50 张地图。若冷启动直进探索黑屏，重启后先进入普通合战的助战选择页，返回本阵再进探索。双六圈奖从邮件领取，银钥匙可开[狸狩](docs/SILVER_BATTLE.md)，金钥匙可开加护花道。[加护合战](docs/GRACE_ROAD.md)可获得带宝珠的狐狸，用[同卡开槽和宝珠合成](docs/GRACE_LIVE.md)把效果装到武将上。
 
 [合战掉落](docs/BATTLE_DROPS.md)可用于[强化、觉醒和进化](docs/GROWTH_LIVE.md)，武将支持[寄存、取回和出售](docs/STOCK_LIVE.md)。[助战积分](docs/SUPPORT_NOTICE.md)可用于[友情抽取](docs/FRIEND_DRAW_LIVE.md)。首次建库配置[友情、抽取券和指定首领卡池](docs/SHOP_LIVE.md)，不重写运营者的已有配置。
 

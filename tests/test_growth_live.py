@@ -196,6 +196,27 @@ class GrowthLiveTests(SignedRequestCase):
             self.assertEqual(history[char], (False, True))
             self.assertEqual(history[char + 1], (True, True))
 
+    def test_evolution_inherits_grace_slots_and_abilities_without_consuming_twice(self):
+        from game import grace
+        self.catalog = character_definitions.load(self.db)
+        orb = grace.ability(1, 8)
+        user = "8"
+        character_inventory.acquire_starter(self.db, user, 0, 1, self.catalog)
+        database.player.mark_tutorial_complete(self.db, user)
+        unit = character_definitions.stock_character(self.catalog, 2, 0, db=self.db)
+        unit.update(lv=40, grace_num=2, grace=[orb], favorites=1)
+        character_inventory.grant(self.db, user, unit)
+        self.add_ingredients(["炎の般若仮面", "炎の般若仮面", "炎の家紋"], user)
+        preview = self.post("request_evo_chara_id", user, em_id=2, awake_lv=0)
+        self.assertEqual(preview["chara_param"]["grace_slot_get_list_id"], -1)
+        self.compose(user, 2, preview)
+        self.compose(user, 2, preview, expected=400)
+        evolved, = [u for u in self.post("request_stock", user)["stock_array"] if u["char_id"] == 3]
+        self.assertEqual((evolved["favorites"], evolved["grace_num"]), (1, 2))
+        self.assertEqual(evolved["grace"][0], orb)
+        self.assertEqual(evolved["grace"][1]["em_grace_id"], -1)
+        self.assertEqual(evolved["skill"][-1]["em_cnat_red"], 0.08)
+
     def test_repeated_materials_and_fee_are_atomic(self):
         self.catalog = character_definitions.load(self.db)
         self.grant(2, 0, lv=40)

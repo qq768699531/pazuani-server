@@ -150,6 +150,11 @@ class Pool:
             tables = game_tables(cur.fetchall())
             if set(tables) != TABLES or any(v != "InnoDB" for v in tables.values()):
                 raise ValueError("unexpected or incomplete MySQL schema")
+            cur.execute("SELECT column_name, data_type, is_nullable, column_default "
+                        "FROM information_schema.columns WHERE table_schema=DATABASE() "
+                        "AND table_name='mail_rewards' AND column_name IN ('item_id','item_num')")
+            if set(cur.fetchall()) != {("item_id", "bigint", "YES", None), ("item_num", "bigint", "NO", "0")}:
+                raise ValueError("mail_rewards requires a new database with inventory attachments")
             cur.execute("SELECT 1 FROM story_edits WHERE id=1")
             if not cur.fetchone():
                 raise ValueError("missing story settings")

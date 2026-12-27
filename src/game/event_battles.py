@@ -31,7 +31,7 @@ def home(tx, user, catalog, db):
     if gifts.available(29, catalog.get(29)):
         fields["sugoroku_id"] = 1
     try:
-        _, param, _, _ = quest_maps._read(db)
+        _, param, _, _ = quest_maps.current(db, tx, user)
     except LookupError:
         return fields
     if not param["is_outside_period"]:
@@ -96,11 +96,17 @@ def _start(db, tx, user, action, data, catalog):
         raise LookupError("insufficient battle points")
     response = _sequence(catalog, mode, char, encounter["hp"] if encounter else 100)
     seq = response["battleSeq" if mode in event_views.AWAKE else "m_battle_sequence"]
+    if encounter and encounter["material"]:
+        row = dict(area_id=AREA[mode], drops=[dict(material_id=encounter["material"], chance=100, wave=1, slot=0)])
+        battle_drops.prepare(tx, user, row, seq, catalog)
+        battle_drops.debit(tx, user, AREA[mode])
+        response["m_area_param"]["battle_array"][0]["drop_item"] = battle_drops.rate(row, 1, material=True)
     for wave in seq["battle_sequence"]:
         tx.encounter(user, wave["slot_array"][0]["chara_id"])
     battle_drops.check_capacity(tx, user, seq, catalog)
     run = dict(mode=mode, action=action, helper=helper, key=seq["return_key"], area=AREA[mode],
                settled=False, paid=bool(encounter), response=response, encounter=encounter,
+               support=friends.support_offer(tx, user, helper),
                skill_rates=puzzle_rules.reward_rates(tx, user, catalog))
     tx.store(user, "board.battle", run)
     return response
@@ -154,6 +160,8 @@ def clear(tx, user, payload, catalog):
         event_boards.roll(tx, user)
     else:
         quest_maps.win(tx, user, run)
+        if run["encounter"]["material"]:
+            units, materials = battle_drops.grant(tx, user, run["response"]["m_battle_sequence"], catalog)
     money, xp = puzzle_rules.rewards(run, battles.prize(1), 10)
     status = battles.award(tx, user, money, xp)
     count = tx.add(user, mode+".wins", 1)
@@ -161,6 +169,9 @@ def clear(tx, user, payload, catalog):
                   first_flag=[int(u["is_first"]) for u in units], stage_clr_bonus=None,
                   survivla_get_item=[], get_money=money, get_exp=xp, get_item_array=[], grace_array=[],
                   puzzle_mission_rewward=dict(exp_rate=1, money_rate=1))
+    # MyPageResult.Update 0x5EEDF4 / 0x5F0A68 also enters the support screen
+    # after an event victory. A repeated clear above must not renew this receipt.
+    friends.record_support(tx, user, run["support"])
     run.update(settled=True, clear=result)
     tx.store(user, "board.battle", run)
     tx.store(user, "battle.mission", dict(key=run["key"], area=area))

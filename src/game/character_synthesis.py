@@ -3,6 +3,7 @@
 from game import server_clock
 from game import character_inventory
 from game import character_evolution
+from game import grace
 from game import puzzle_rules
 import database
 import database.activities
@@ -47,6 +48,10 @@ def load_rules(path):
 
 
 def _read_character(transaction, user_id, identity):
+    # UICommonCharaList.SetStatus 0x743F14–0x743FA8 disables both sides of
+    # ordinary synthesis for foxes, including copies that do not carry orbs.
+    if identity[0] in grace.FOX_IDS:
+        raise LookupError("fox cannot participate in ordinary synthesis")
     encoded = transaction.synthesis_character(user_id, *identity)
     if encoded is None:
         raise LookupError("synthesis character not owned")
@@ -109,6 +114,9 @@ def synthesize(path, user_id, target_id, material_ids, mode, *, catalog=None):
                 raise ValueError("synthesis material is in a formation")
             if material.get("favorites") or material.get("grace"):
                 raise ValueError("synthesis material is protected")
+            if mode == "grace" and capability and material["char_id"] == target["char_id"]:
+                # The same per-definition capability drives both the material list and consumption.
+                material["isGraceSynthesis"] = True
             materials.append(material)
         if not materials or len(material_ids) != len(set(material_ids)) or target_id in material_ids:
             raise ValueError("invalid synthesis materials")

@@ -25,3 +25,11 @@ def utc_iso_timestamp():
 def week_end(now=None):
     now = unix_seconds() if now is None else now
     return (now // 604800 + 1) * 604800
+
+
+def weekly_banner(end):
+    """v63000 MyPageBattle displays inclusive dates alongside an exclusive expiry."""
+    def day(timestamp):
+        return datetime.fromtimestamp(timestamp, timezone.utc).strftime("%Y/%m/%d")
+
+    return dict(cam_end_date=end, start_date=day(end - 604800), end_date=day(end - 1))

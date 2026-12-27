@@ -301,10 +301,14 @@ CREATE TABLE IF NOT EXISTS mail_rewards (user_id VARCHAR(256) NOT NULL,
     uid VARCHAR(256) NOT NULL,
     money BIGINT NOT NULL CHECK(money BETWEEN 0 AND 2147483647),
     anitama BIGINT NOT NULL CHECK(anitama BETWEEN 0 AND 2147483647),
+    item_id BIGINT DEFAULT NULL,
+    item_num BIGINT NOT NULL DEFAULT 0,
+    CHECK ((item_id IS NULL AND item_num=0) OR
+           (item_id IS NOT NULL AND item_id BETWEEN 0 AND 2147483647 AND item_num BETWEEN 1 AND 2147483647)),
     claimed BIGINT NOT NULL CHECK(claimed IN (0, 1)), PRIMARY KEY (user_id, uid)) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_bin
 
 -- name: mailtransaction_delivered_mail_01
-SELECT m.subject, m.body, m.received_at, m.is_html, r.money, r.anitama FROM player_mail m LEFT JOIN mail_rewards r ON r.user_id = m.user_id AND r.uid = m.uid WHERE m.user_id = ? AND m.uid = ?
+SELECT m.subject, m.body, m.received_at, m.is_html, r.money, r.anitama, r.item_id, r.item_num FROM player_mail m LEFT JOIN mail_rewards r ON r.user_id = m.user_id AND r.uid = m.uid WHERE m.user_id = ? AND m.uid = ?
 
 -- name: mailtransaction_deliver_mail_01
 INSERT INTO player_mail (user_id, uid, subject, body, received_at, is_html, opened) VALUES (?, ?, ?, ?, ?, ?, 0)
@@ -313,7 +317,7 @@ INSERT INTO player_mail (user_id, uid, subject, body, received_at, is_html, open
 SELECT 1 FROM player_mail WHERE user_id = ? AND uid = ?
 
 -- name: mailtransaction_add_mail_reward_02
-INSERT INTO mail_rewards (user_id, uid, money, anitama, claimed) VALUES (?, ?, ?, ?, 0)
+INSERT INTO mail_rewards (user_id, uid, money, anitama, item_id, item_num, claimed) VALUES (?, ?, ?, ?, ?, ?, 0)
 
 -- name: mailtransaction_mark_rewards_claimed_01
 UPDATE mail_rewards SET claimed = 1 WHERE user_id = ? AND uid = ?
@@ -1258,12 +1262,12 @@ SELECT table_name FROM information_schema.tables WHERE table_schema=DATABASE()
 DELETE FROM player_saves WHERE user_id = ?
 
 -- name: unclaimed_rewards_one
-SELECT r.uid, r.money, r.anitama FROM mail_rewards r
+SELECT r.uid, r.money, r.anitama, r.item_id, r.item_num FROM mail_rewards r
 JOIN player_mail m ON m.user_id = r.user_id AND m.uid = r.uid
 WHERE r.user_id = ? AND r.claimed = 0 AND m.opened = 0 AND r.uid = ?
 
 -- name: unclaimed_rewards_all
-SELECT r.uid, r.money, r.anitama FROM mail_rewards r
+SELECT r.uid, r.money, r.anitama, r.item_id, r.item_num FROM mail_rewards r
 JOIN player_mail m ON m.user_id = r.user_id AND m.uid = r.uid
 WHERE r.user_id = ? AND r.claimed = 0 AND m.opened = 0
 
@@ -1412,6 +1416,21 @@ WHERE f.user_id=? AND s.position BETWEEN 0 AND 4
 AND NOT EXISTS (SELECT 1 FROM stored_characters r
                 WHERE (r.user_id,r.char_id,r.serial_no)=(s.user_id,s.char_id,s.serial_no))
 ORDER BY s.position
+
+-- name: activity_party_grace_effects
+SELECT CAST(e.value AS SIGNED), CAST(rank_node.value AS SIGNED)
+FROM character_formation f
+JOIN character_formation_slots s ON s.user_id=f.user_id AND s.tbl_id=f.equip_tbl_id
+JOIN character_instance_nodes a ON (a.user_id,a.char_id,a.serial_no)=(s.user_id,s.char_id,s.serial_no)
+JOIN character_instance_nodes g ON (g.user_id,g.char_id,g.serial_no,g.parent)=(a.user_id,a.char_id,a.serial_no,a.node)
+JOIN character_instance_nodes e ON (e.user_id,e.char_id,e.serial_no,e.parent)=(g.user_id,g.char_id,g.serial_no,g.node)
+JOIN character_instance_nodes rank_node ON (rank_node.user_id,rank_node.char_id,rank_node.serial_no,rank_node.parent)=
+                                          (g.user_id,g.char_id,g.serial_no,g.node)
+WHERE f.user_id=? AND s.position BETWEEN 0 AND 4
+AND a.parent=0 AND a.field='grace' AND e.field='em_effect_id' AND e.kind='integer'
+AND rank_node.field='em_rarity' AND rank_node.kind='integer'
+AND NOT EXISTS (SELECT 1 FROM stored_characters r
+                WHERE (r.user_id,r.char_id,r.serial_no)=(s.user_id,s.char_id,s.serial_no))
 
 -- name: initialize_login_rewards
 CREATE TABLE IF NOT EXISTS login_rewards (

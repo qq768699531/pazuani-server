@@ -44,6 +44,25 @@ class QuestTests(unittest.TestCase):
         source = {"quest": self.param, "initial_player": self.initial, "boards": {"7": "board"}}
         self.path.write_text(json.dumps(source), encoding="utf8")
 
+    def test_only_stranded_player_can_warp_back_without_spending_or_awarding(self):
+        self.write()
+        ids = dict(map_id=50, quest_id=31)
+        for y in (2, 3):
+            self.post("request_quest_user_update", **ids, old_pos_id_x=1, old_pos_id_y=y-1,
+                      pos_id_x=1, pos_id_y=y, obj_type=-1, param1=0, is_warp=False)
+        warp = dict(ids, old_pos_id_x=1, old_pos_id_y=3, pos_id_x=1, pos_id_y=1,
+                    obj_type=-1, param1=0, is_warp=True, is_symbol_encount=False)
+        self.post("request_quest_user_update", **warp, expected=2502)
+        # A changed movement permission leaves all adjacent terrain impassable.
+        self.param["quest_map_mass"][1]["move_flag"] = 9
+        self.write()
+        self.post("request_quest_user_update", **dict(warp, pos_id_x=2), expected=2502)
+        self.assertEqual(self.post("request_quest_user_move", **ids, is_return=True)["remaining_step_num"], 10)
+        self.assertFalse(self.post("request_quest_user_update", **warp)["is_reward_get"])
+        self.post("request_quest_user_update", **warp, expected=2502)
+        player = self.post("request_quest")["quest_player"]
+        self.assertEqual((player["pos_id_y"], player["remaining_step_num"], player["search_point"]), (1, 10, 8))
+
     def test_explicit_map_and_moves(self):
         self.write()
         before = wallet.balance(self.db, "1")
