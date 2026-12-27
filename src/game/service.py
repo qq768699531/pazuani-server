@@ -8,6 +8,7 @@ from pathlib import Path
 from game import character_inventory
 from game import gacha
 from game import character_definitions
+from game.domain import training_cats
 from database import definitions as definition_database
 from game import home_state
 from game import missions
@@ -257,6 +258,10 @@ def _client_models(value):
             result[field] = item
     if "char_id" in value and "param" in value and "serial_no" in value:
         result.setdefault("costume_change_id", -1)
+    # Match the original model before conversion. GlobalWork.IsCat and
+    # GetGameRarity (0x731BF8–0x731C0C) operate on the raw wire rarity.
+    if "rarity_id" in value and training_cats.base_experience(value.get("em_id"), value) is not None:
+        result["rarity_id"] += training_cats.RARITY_OFFSET
     return result
 
 

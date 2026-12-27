@@ -55,6 +55,11 @@ class BoardEventCase(SignedRequestCase):
                         obj_type=kind, search_point_id_list="[1]", set_hp_rate=1.0,
                         friendStepItemIdList="[]", friendStepItemNumList="[]", **kwargs)
 
+    def first_guard(self):
+        self.quest_step(36, 99, 29, is_symbol_encount=True)
+        return self.act("quest_event_start_symbol_encount", help_user_id=-1, cam_mode=True, em_quest_id=1,
+                        map_id=1, pos_id_x=36, pos_id_y=99, obj_type=29)
+
 
 class BoardEvents(BoardEventCase):
     def test_awakening_paid_win_real_unit_synthesis_and_reward_threshold(self):
@@ -192,30 +197,35 @@ class BoardEvents(BoardEventCase):
         self.act("explorer_event_start", area_id=2001, expected=400)
         self.assertTrue(self.act("quest_board", board_id=1)["text"])
         pos = self.act("quest")["quest_player"]
-        self.assertEqual((pos["pos_id_x"], pos["pos_id_y"]), (64, 64))
+        self.assertEqual((pos["pos_id_x"], pos["pos_id_y"]), (36, 101))
         self.assertEqual(self.act("quest_user_move", quest_id=1, map_id=1, is_return=False)
                          ["remaining_step_num"], pos["remaining_step_num"]-1)
-        self.quest_step(66, 64, expected=2502)
-        self.quest_step(65, 64, 13)
+        self.quest_step(35, 99, expected=2502)
+        self.quest_step(36, 100, 13)
+        self.first_guard()
+        self.clear(62004)
+        result = self.act("quest_user_update_for_result", quest_id=1, is_symbol_encount=True,
+                          obj_type=29, set_hp_rate=0.9)
+        self.assertEqual(result["reward_param"], [dict(search_point=10, reward_name="20両")])
+        self.assertEqual(self.act("quest_init")["map_id"], 1)
         self.assertEqual(self.act("quest")["quest_player"]["key_num_array"][0], 1)
-        door = dict(quest_id=1, map_id=1, pos_id_x=66, pos_id_y=64, obj_type=8)
-        self.quest_step(66, 64, 8, expected=2502)
+        door = dict(quest_id=1, map_id=1, pos_id_x=35, pos_id_y=99, obj_type=8)
+        self.quest_step(35, 99, 8, expected=2502)
         self.assertTrue(self.act("quest_open_door", **door)["is_open"])
-        self.quest_step(66, 64)
+        self.quest_step(35, 99)
         self.assertEqual(self.act("quest")["quest_player"]["key_num_array"][0], 0)
         money = self.money()
-        self.quest_step(67, 64, 19)
+        milestone = self.quest_step(34, 99, 19)
         self.assertGreater(self.money(), money)
-        milestone = self.quest_step(66, 64)
-        self.assertEqual(milestone["reward_param"], [dict(search_point=10, reward_name="20両")])
+        self.assertEqual(milestone["reward_param"], [dict(search_point=20, reward_name="20両")])
         self.assertEqual(self.money(), money+20)
-        reward, = self.act("mail_list", page=1)["mailList"]
+        reward, other = self.act("mail_list", page=1)["mailList"]
+        self.assertNotEqual(reward["uid"], other["uid"])
         self.assertEqual(self.act("mail_open", uid=reward["uid"])["money"], 20)
         self.assertEqual(self.act("mail_open", uid=reward["uid"])["money"], 0)
         paid = self.money()
         self.assertEqual(paid, money+40)
-        self.quest_step(67, 64, 19, expected=2502)
-        self.assertEqual(self.money(), paid)
+        self.quest_step(35, 99)
         remaining = self.act("quest")["quest_player"]["remaining_step_num"]
         before = self.bp()
         self.assertEqual(self.act("quest_charge", quest_id=1)["base_step"], 5)
@@ -223,18 +233,21 @@ class BoardEvents(BoardEventCase):
         self.act("use_bp_quest")
         self.assertEqual(self.bp(), before-1)
         self.assertEqual(self.act("quest")["quest_player"]["remaining_step_num"], remaining+5)
+        self.quest_step(34, 99, 19, expected=2502)
+        self.assertEqual(self.money(), paid)
 
     def test_quest_encounters_require_actual_movement_and_handle_win_and_loss(self):
-        symbol = dict(map_id=1, pos_id_x=64, pos_id_y=63, obj_type=29)
+        symbol = dict(map_id=1, pos_id_x=36, pos_id_y=99, obj_type=29)
         start = dict(help_user_id=-1, cam_mode=True, em_quest_id=1)
         self.act("quest_event_start_symbol_encount", **symbol, **start, expected=2502)
         self.act("quest_event_start", **start, ene_encount_table_id=1, expected=2502)
-        self.quest_step(64, 63, 29, is_symbol_encount=True)
-        response = self.act("quest_event_start_symbol_encount", **symbol, **start)
+        self.quest_step(36, 100, 13)
+        response = self.first_guard()
         self.assertEqual(response["m_area_param"]["area_id"], 62004)
-        self.assertEqual(response["m_area_param"]["battle_array"][0]["drop_item"], 1.0)
-        self.assertEqual(response["m_battle_sequence"]["battle_sequence"][0]["drop_array"],
-                         [dict(type=5, slot=0, val1=1001, val2=-1)])
+        self.assertEqual(response["m_area_param"]["battle_array"][-1]["drop_item"], 1.0)
+        first, last = response["m_battle_sequence"]["battle_sequence"]
+        self.assertEqual(first["drop_array"], [dict(type=3, slot=0, val1=8685, val2=1)])
+        self.assertEqual(last["drop_array"], [dict(type=5, slot=0, val1=1001, val2=-1)])
         update = dict(quest_id=1, is_symbol_encount=True, obj_type=29, set_hp_rate=0.75)
         self.act("quest_user_update_for_result", **update, expected=2502)
         self.act("quest_user_update_symbol_encount", **symbol, quest_id=1, damage=10)
@@ -242,9 +255,11 @@ class BoardEvents(BoardEventCase):
         self.act("quest_user_update_for_lose", quest_id=1)
         self.clear(62004, expected=400)
         self.assertEqual(self.act("evo_item_stock")["item_array"], [])
-        self.quest_step(64, 63, 29, is_symbol_encount=True)
-        retry = self.act("quest_event_start_symbol_encount", **symbol, **start)
-        hp = lambda battle: battle["m_battle_sequence"]["battle_sequence"][0]["slot_array"][0]["param"]["em_hpnow"]
+        self.assertEqual(self.act("num_stock_chara")["num"], 1)
+        self.quest_step(36, 100)
+        self.assertEqual(self.act("quest")["quest_player"]["key_num_array"][0], 1)
+        retry = self.first_guard()
+        hp = lambda battle: battle["m_battle_sequence"]["battle_sequence"][-1]["slot_array"][0]["param"]["em_hpnow"]
         self.assertEqual(hp(retry), hp(response)-10)
         result = self.clear(62004)
         self.assertEqual(result, self.clear(62004))
@@ -258,7 +273,7 @@ class BoardEvents(BoardEventCase):
         self.assertEqual(player["hp_rate"], 0.75)
         self.assertEqual(player["search_point"], points["search_point_total_before"]+points["get_search_point"])
         self.act("quest_event_start_symbol_encount", **symbol, **start, expected=2502)
-        self.quest_step(64, 62)
+        self.quest_step(36, 100)
         self.act("quest_event_start", **start, ene_encount_table_id=1)
         self.clear(62004)
         self.act("quest_user_update_for_result", quest_id=1, is_symbol_encount=False,
@@ -275,7 +290,7 @@ class BoardEvents(BoardEventCase):
         send = dict(quest_id=1, send_user_id=8, em_item_type=0, em_id=0, em_num=20,
                     em_level=0, em_awake=0, obj_uid=6)
         self.act("quest_user_add_present", **send, expected=2502)
-        self.quest_step(63, 64, 1)
+        self.quest_step(37, 101, 1)
         self.act("quest_user_add_present", **dict(send, em_num=999), expected=2502)
         self.assertFalse(self.act("quest_user_add_present", **send)["is_not_add"])
         self.act("quest_user_add_present", **send, expected=2502)
@@ -289,7 +304,7 @@ class BoardEvents(BoardEventCase):
     def test_quest_charge_has_no_free_replay_and_invalid_moves_never_pay(self):
         before = self.act("quest")["quest_player"]
         self.act("quest_user_move", expected=2502)
-        self.act("quest_user_update", pos_id_x=65, pos_id_y=64, old_pos_id_x=64, old_pos_id_y=64,
+        self.act("quest_user_update", pos_id_x=36, pos_id_y=100, old_pos_id_x=36, old_pos_id_y=101,
                  obj_type=13, expected=2502)
         self.assertEqual(self.act("quest")["quest_player"], before)
         self.act("use_bp_quest", expected=2502)

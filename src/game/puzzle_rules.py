@@ -457,7 +457,7 @@ def project_skills(character, source):
     grace.project_skills(character)
 
 
-# Provisional only. Use the strongest active ability per reward category.
+# The strongest active effect applies except for stackable DARUMA_DROP_UP.
 _REWARD_FIELDS = {
     7: ("daruma", "em_cnat_dropdaruma"),
     8: ("material", "em_cnat_dropitem"),
@@ -494,7 +494,11 @@ def reward_rates(tx, user, catalog):
             key, field = rule
             factor = skill[field]
             if 1 < factor <= 10:
-                rates[key] = max(rates.get(key, 10000), round(factor * 10000))
+                current = rates.get(key, 10000)
+                value = round(factor * 10000)
+                # Famitsu (2013) and a 2024 board run report multiple
+                # recruit skills. Add their bonuses, not the base rate.
+                rates[key] = current + value - 10000 if key == "daruma" else max(current, value)
     return rates
 
 

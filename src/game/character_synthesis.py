@@ -10,7 +10,7 @@ import database.activities
 import database.character
 from database import definitions as definition_database
 from game import numeric_rules
-from game.domain import synthesis
+from game.domain import synthesis, training_cats
 from game.domain.numeric_rules import MAX_CLIENT_INT as MAX_INT
 
 
@@ -83,10 +83,20 @@ def level_data(catalog, path):
     # getExpRate (0x6D6FE8) also queries lv+1 at the highest level.
     experience = [numeric_rules.character_cumulative_experience_for_level(
         level, progression, maximum + 1) - 1 for level in range(2, maximum + 2)]
+    materials = {}
+    for key in training_cats.PROFILES.keys() & catalog.keys():
+        unit = catalog[key]
+        base = training_cats.base_experience(key, unit["param"])
+        if base is not None:
+            special = training_cats.RARITY_OFFSET + unit["star_id"]
+            if special in stars:
+                raise ValueError("duplicate material star definition")
+            stars[special] = unit["star_level"]
+            materials[special] = base
     return {
         "rarity": [{
             "rarity_id": star_id, "em_uptableid": 0, "em_getexprate": rules["material_experience_rate"],
-            "em_base_exp": rules["material_base_experience"],
+            "em_base_exp": materials.get(star_id, rules["material_base_experience"]),
             "em_needmoneypu": rules["powerup_money_per_material"],
             "em_needmoneyev": character_evolution.FEE, "rarity_name": f"★{stars[star_id]}",
         } for star_id in sorted(stars)],

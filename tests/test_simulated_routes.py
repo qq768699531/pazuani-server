@@ -1784,12 +1784,14 @@ class SimulationTests(SignedRequestCase):
     def test_exchange_and_evolution(self):
         self._set_evolution_pair()
         self.catalog[73]["param"]["em_maxlv"] = 1
+        offer, = self.post("request_exchange_anitama")["m_exchange_list"]
+        cost = offer["em_price"] * 2
         with database.activities.transaction(self.db) as tx:
-            wallet.change(tx, "1", anitama=100)
+            wallet.change(tx, "1", anitama=cost)
         old = self.post("request_exchange_anitama")
         for _ in range(2):
             self.post("request_exchange_anitama_execute", em_id=73)
-        self.assertEqual(self.post("request_exchange_anitama")["m_user_anitama"], old["m_user_anitama"]-100)
+        self.assertEqual(self.post("request_exchange_anitama")["m_user_anitama"], old["m_user_anitama"] - cost)
         info = self.post("request_evo_chara_id", em_id=73, awake_lv=0)
         self.assertEqual(info["evo_chara_id"], 89)
         args = dict(src_id=73, src_sn=0, dst_id=89)

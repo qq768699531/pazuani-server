@@ -22,7 +22,8 @@ COLORS = dict(zip(puzzle_rules.ATTRIBUTES, ("red", "blue", "green", "yellow", "p
 # The two reported LV3 modifiers are +/-15%. Apply 5 percentage points per level.
 SCALAR_RATES = {
     "戦術の達人": (4, "leaderat"), "戦略の達人": (5, "leaderdf"),
-    "交渉の達人": (6, "friendat"), "訓練の達人": (8, "dropitem"),
+    "交渉の達人": (6, "friendat"), "登用の達人": (7, "dropdaruma"),
+    "訓練の達人": (8, "dropitem"),
     "商売の達人": (9, "dropbox"), "密偵の達人": (12, "bossget"),
     "武者修行": (20, "cf"),
 }
@@ -150,6 +151,7 @@ def _quest_description(skill, descriptions):
 def quest_skills(rows, known):
     """Share researched level definitions across sources, including skills with unknown rates."""
     descriptions = {
+        "幻惑戦法": "（推定）" + puzzle_rules.description(68),
         "エンカウントダウン": "敵との遭遇率を下げる。", "エンカウントアップ": "敵との遭遇率を上げる。",
         "エンカウントクローズ": "敵との遭遇率を大幅に下げる。",
         "ウォータームーブ": "水上を移動できる。", "ガーディアンキラー": "イベントボスへの攻撃力を上げる。",

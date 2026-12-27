@@ -8,7 +8,7 @@ from pathlib import Path
 import database.activities
 import database.gacha
 import database.player
-from game import grace_battles
+from game import cat_battles, grace_battles
 from game import battle_drops, battles, character_sources, gacha, gifts, puzzle_rules, server_clock
 from game import stage_rewards, story_progress, tutorial_catalog, weekday_battles
 
@@ -126,6 +126,14 @@ def campaign(tx, user, catalog):
         else:
             stage.update(used_key_type=entry.key_type, used_key_num=1, minute_limit=entry.minutes)
         stages.append(stage)
+    try:
+        rows = cat_battles.rows(catalog)
+    except LookupError:
+        pass
+    else:
+        cats, = listing(tx, user, rows)
+        cats.update(cam_end_date=rows[cat_battles.AREAS[0]]["ends"])
+        stages.append(cats)
     today, end = weekday_battles.today()
     try:
         rows = weekday_rows(tx, today, catalog)
@@ -228,6 +236,8 @@ def _enemy_param(enemy, catalog):
     source = catalog[enemy["chara_id"]]
     param = dict(source["param"], em_race=1)
     fixed = "hp" in enemy or "attack" in enemy
+    if "start_turns" in enemy and not _number(enemy["start_turns"]):
+        raise ValueError("invalid initial attack countdown")
     if fixed and ("source_no" not in enemy or not _number(enemy["hp"]) or not _number(enemy["attack"])):
         raise ValueError("incomplete battle attributes")
     if "source_no" in enemy:
@@ -295,7 +305,7 @@ def schedule(db, user, catalog):
                     or row.get("no_story") and row["adv_part_id"] != 0
                     or area in rows or area in story_progress.STORY_IDS or area in KEY_AREAS
                     or area in battles.EVENT_AREAS or area in weekday_battles.AREAS
-                    or area in grace_battles.AREAS
+                    or area in grace_battles.AREAS or area in cat_battles.AREAS
                     or not all(isinstance(row[k], str) and row[k].strip() for k in ("stage_name", "area_name"))
                     or names.setdefault(stage, identity) != identity
                     or not isinstance(row["requires"], list)
@@ -349,6 +359,8 @@ def no_story(db, user, catalog, area):
                 row = grace_battles.flower_battle(tx, user, catalog)
         elif area in grace_battles.REGULAR:
             row = grace_battles.rows(catalog)[area]
+        elif area in cat_battles.AREAS:
+            row = cat_battles.rows(catalog)[area]
         elif area in weekday_battles.AREAS:
             with database.activities.transaction(db) as tx:
                 row = weekday_rows(tx, area // 100, catalog)[area]
@@ -440,6 +452,8 @@ def sequence(row, catalog, key):
             param = _enemy_param(enemy, catalog)
             seq = tutorial_catalog.battle_response({"char_id": char, "lv": enemy["lv"]}, char, param)["battleSeq"]
             wave, = seq["battle_sequence"]
+            if "start_turns" in enemy:
+                wave["slot_array"][0]["em_startcnt"] = enemy["start_turns"]
             if position == 0:
                 waves.append(wave)
             else:

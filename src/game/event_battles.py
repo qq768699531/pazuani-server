@@ -39,15 +39,22 @@ def home(tx, user, catalog, db):
     return fields
 
 
-def _sequence(catalog, mode, target, hp):
+def _sequence(catalog, mode, target, hp, escort=None):
     name = {"awake": "覚醒合戦", "special": "覚醒合戦", "sugoroku": "すごろく", "quest": "クエスト"}[mode]
     waves = [21, target] if mode == "sugoroku" else [target]
+    # 6.3.0 forces QUEST_BOSS (0x78E060). Slot 1 overlaps the boss;
+    # a gap in slots breaks GameDirector.getAbilityParam. Use separate waves.
+    if escort is not None:
+        waves.insert(0, escort)
     for i, char in enumerate(waves, 1):
         if not gifts.available(char, catalog.get(char)):
             raise LookupError("unpublished event unit")
-        part, area = battles.build(catalog, char, name, 1, hp, 0 if mode == "quest" else 1)
+        is_escort = escort is not None and i == 1
+        part, area = battles.build(catalog, char, name, 1, 35 if is_escort else hp, 0 if mode == "quest" else 1)
         slot = part["battle_sequence"][0]["slot_array"][0]
         slot["boss"] = i == len(waves)
+        if is_escort:
+            slot["param"]["atk_num"] = 1
         slot["param"]["em_race"] = 1
         area["area_id"] = AREA[mode]
         area["battle_array"][0].update(battle_id=i, area_id=AREA[mode])
@@ -94,15 +101,23 @@ def _start(db, tx, user, action, data, catalog):
             raise LookupError("finish quest encounter first")
     if not encounter and not battles.spend(tx, user)["bp"]:
         raise LookupError("insufficient battle points")
-    response = _sequence(catalog, mode, char, encounter["hp"] if encounter else 100)
+    escort = encounter["escort"] if encounter else None
+    response = _sequence(catalog, mode, char, encounter["hp"] if encounter else 100, escort)
     seq = response["battleSeq" if mode in event_views.AWAKE else "m_battle_sequence"]
     if encounter and encounter["material"]:
-        row = dict(area_id=AREA[mode], drops=[dict(material_id=encounter["material"], chance=100, wave=1, slot=0)])
+        previews = response["m_area_param"]["battle_array"]
+        last = len(previews)
+        row = dict(area_id=AREA[mode], drops=[
+            dict(material_id=encounter["material"], chance=100, wave=last, slot=0)])
+        if escort is not None:
+            row["drops"].append(dict(char_id=escort, chance=100, wave=1, slot=0))
+            previews[0]["drop_drm"] = battle_drops.rate(row, 1)
+        previews[-1]["drop_item"] = battle_drops.rate(row, last, material=True)
         battle_drops.prepare(tx, user, row, seq, catalog)
         battle_drops.debit(tx, user, AREA[mode])
-        response["m_area_param"]["battle_array"][0]["drop_item"] = battle_drops.rate(row, 1, material=True)
     for wave in seq["battle_sequence"]:
-        tx.encounter(user, wave["slot_array"][0]["chara_id"])
+        for slot in wave["slot_array"]:
+            tx.encounter(user, slot["chara_id"])
     battle_drops.check_capacity(tx, user, seq, catalog)
     run = dict(mode=mode, action=action, helper=helper, key=seq["return_key"], area=AREA[mode],
                settled=False, paid=bool(encounter), response=response, encounter=encounter,

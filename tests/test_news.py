@@ -4,6 +4,12 @@ from game.news import NEWS_PATH, route
 
 
 class NewsServiceTests(unittest.TestCase):
+    def test_startup_and_topics_show_the_quest_reentry_steps_before_the_other_tips(self):
+        for path in ("/news?device_os=Android&ver_code=v63000", "/~app03/HTML/topics.php"):
+            page = route("GET", path).body.decode()
+            self.assertIn("クエスト → 助っ人選択 → 本陣 → クエスト", page)
+            self.assertLess(page.index("クエスト"), page.index("加護合成"))
+
     def test_help_and_capture_distinguish_morale_from_boss_acquisition(self):
         for page, term in (("help", "士気は時間で回復"), ("capture", "総大将獲得ガチャ")):
             content = route("GET", f"/~app03/HTML/{page}.php").body.decode()

@@ -3,7 +3,7 @@
 import hashlib
 import json
 
-from game import challenge_battles, event_battles, gacha, raids
+from game import cat_battles, challenge_battles, event_battles, gacha, raids
 from game import character_inventory
 from game import commander_state
 import database
@@ -147,6 +147,8 @@ def menu(db, user_id, economy_rules, catalog=None):
         party = character_inventory.home_party_from_equipment(equipment)
         if party is None:
             return None
+        if cat_battles.deadline(catalog) is not None:
+            settings = dict(settings, neko=1)
         fields = ("gauge_red_white_limit", "gauge_red_limit", "gauge_orange_limit",
                   "gauge_yellow_limit", "gauge_white_limit", "gauge_black_limit")
         thresholds = economy_rules["restaurant"]["gauge_thresholds"]

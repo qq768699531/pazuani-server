@@ -7,7 +7,7 @@ import database.activities
 import database.character
 import database.player
 from game import battle_drops, battles, challenge_battles, event_battles, friends, normal_battles
-from game import grace_battles, puzzle_rules, server_clock, stage_rewards, story_progress, weekday_battles
+from game import cat_battles, grace_battles, puzzle_rules, server_clock, stage_rewards, story_progress, weekday_battles
 
 
 ACTIONS = {"mypage_area", "mypage_battle_start", "battle_return_check", "battleSeq", "useStamina", "battle_clr"}
@@ -42,6 +42,8 @@ def stages(db, user, campaign, story, catalog):
             try:
                 rows = grace_battles.rows(catalog)
             except LookupError:
+                if not result and not challenge_battles.available(catalog):
+                    raise LookupError("missing battle schedule")
                 return result
             stage, = normal_battles.listing(tx, user, rows)
             # MyPageBattle.StageInit renders the first entry as the grace banner.
@@ -102,8 +104,8 @@ def _ordinary_battle(db, user, action, payload, catalog, area):
                     return _confirm_tutorial(tx, user, replay, payload)
         paid = tx.snapshot(user, "normal.battle")
         road = area in grace_battles.AREAS
-        if road and action != "battle_clr" and not payload["cam_mode"]:
-            raise LookupError("grace campaign required")
+        if (road or area in cat_battles.AREAS) and action != "battle_clr" and not payload["cam_mode"]:
+            raise LookupError("campaign required")
         if area in weekday_battles.AREAS and action != "battle_clr":
             if not payload["cam_mode"] or (
                     not (paid and paid["area"] == area) and area // 100 != weekday_battles.today()[0]):
@@ -162,6 +164,8 @@ def _ordinary_battle(db, user, action, payload, catalog, area):
             row = grace_battles.flower_battle(tx, user, catalog)
         elif road:
             row = grace_battles.rows(catalog)[area]
+        elif area in cat_battles.AREAS:
+            row = cat_battles.rows(catalog)[area]
         elif area in weekday_battles.AREAS:
             row = normal_battles.weekday_rows(tx, area // 100, catalog)[area]
         elif area in normal_battles.KEY_AREAS:
@@ -195,7 +199,8 @@ def _ordinary_battle(db, user, action, payload, catalog, area):
                    lineup=lineup, skill_rates=rates, capture=capture)
         if "first_clear_item" in row:
             run["first_clear_item"] = row["first_clear_item"]
-        if area in weekday_battles.AREAS or area == grace_battles.FLOWER_AREA or area in normal_battles.KEY_AREAS:
+        if (area in weekday_battles.AREAS or area == grace_battles.FLOWER_AREA
+                or area in normal_battles.KEY_AREAS or area in cat_battles.AREAS):
             run["ends"] = row["ends"]
         for wave in seq["battle_sequence"]:
             for unit in wave["slot_array"]:
@@ -327,6 +332,11 @@ def handle(db, user, action, payload, catalog):
                     rows = grace_battles.rows(catalog)
                     areas = normal_battles.listing(tx, user, rows, payload["stage_id"])
                     return {"bSDCampaign": False, "area_array": areas}
+            if payload["stage_id"] == cat_battles.STAGE:
+                with database.activities.transaction(db) as tx:
+                    rows = cat_battles.rows(catalog)
+                    areas = normal_battles.listing(tx, user, rows, payload["stage_id"])
+                    return {"bSDCampaign": False, "area_array": areas}
             if payload["stage_id"] in weekday_battles.STAGES:
                 with database.activities.transaction(db) as tx:
                     rows = normal_battles.weekday_rows(tx, payload["stage_id"], catalog)
@@ -378,7 +388,8 @@ def handle(db, user, action, payload, catalog):
             return event_battles.quest_stamina(tx, user, payload)
     if action == "battle_clr" and (payload.get("b_survival") or payload.get("b_sugoroku")):
         raise LookupError("unsupported battle mode")
-    if area in normal_battles.KEY_AREAS or area in weekday_battles.AREAS or area in grace_battles.AREAS:
+    if (area in normal_battles.KEY_AREAS or area in weekday_battles.AREAS
+            or area in grace_battles.AREAS or area in cat_battles.AREAS):
         return _ordinary_battle(db, user, action, payload, catalog, area)
     if payload.get("cam_mode") is True or action == "battle_clr" and area in story_progress.STORY_IDS:
         rows = story_progress.parts(db, user)

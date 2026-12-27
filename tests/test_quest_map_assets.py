@@ -2,10 +2,23 @@ import struct
 import tempfile
 import unittest
 
-from game import quest_map_assets as maps
+from game import quest_campaign, quest_map_assets as maps
 
 
 class QuestAssetsTests(unittest.TestCase):
+    def test_original_grids_use_visible_barriers_instead_of_solid_color_chips(self):
+        # UI_quest.png: 14 washes out in game, 21 is black and 22 is cyan.
+        barriers = {}
+        for number in range(1, 51):
+            grid = maps.load_map(number, "runtime")
+            course = quest_campaign.course(grid, number)
+            for mass in course["quest"]["quest_map_mass"]:
+                code = mass["mass_type"]
+                if code in (14, 21, 22):
+                    self.assertNotEqual(mass["move_flag"], 0)
+                    barriers.setdefault(code, set()).add(mass["image_no"])
+        self.assertEqual(barriers, {14: {3}, 21: {23}, 22: {24}})
+
     def test_row_order_and_bounds(self):
         data = struct.pack("<BHH", 1, 128, 128) + bytes([13, 200] + [7]*126 + [12]*128*127)
         grid = maps._parse(data)

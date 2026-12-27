@@ -59,7 +59,7 @@ class ExchangeAnitamaTests(unittest.TestCase):
                 self.assertEqual(row["em_item_limit"], -1)
                 self.assertTrue(row["new_flag"])
         with database.activities.transaction(self.db) as tx:
-            wallet.change(tx, "1", anitama=300)
+            wallet.change(tx, "1", anitama=2 * sum(page[0]["em_price"] for page in pages))
         for page, rows in enumerate(pages):
             for count in (1, 2):
                 self.post("request_exchange_anitama_execute", em_id=rows[0]["em_id"])

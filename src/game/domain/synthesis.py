@@ -3,7 +3,7 @@
 import copy
 import struct
 
-from . import numeric_rules
+from . import numeric_rules, training_cats
 from .numeric_rules import MAX_CLIENT_INT as MAX_INT
 
 
@@ -40,7 +40,9 @@ def _material_exp(material, target, rules):
     def single(value):
         return struct.unpack("f", struct.pack("f", value))[0]
 
-    value = rules["material_base_experience"] + int(
+    cat = training_cats.base_experience(material["char_id"], material["param"])
+    base = rules["material_base_experience"] if cat is None else cat
+    value = base + int(
         single(single(material["exp"]) * single(rules["material_experience_rate"])))
     if material["param"]["em_attribute"] == target["param"]["em_attribute"]:
         value = int(single(single(value) * 1.5))

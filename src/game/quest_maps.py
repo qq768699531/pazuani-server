@@ -1,6 +1,7 @@
 """v63000 QuestParam definitions and movement over the client's QuestMap."""
 import json
 import logging
+import secrets
 
 from game import battles, event_boards, quest_campaign, server_clock, wallet
 from game.quest_map_assets import load_map
@@ -69,6 +70,8 @@ def _validate(param, grid):
             raise ValueError("invalid QuestPlayer array")
         for value in player[name]:
             _integer(value)
+    if any(rate > 100 for rate in player["damage_reduce_rate_array"]):
+        raise ValueError("invalid terrain damage reduction")
     if type(player["hp_rate"]) not in (float, int) or not 0 <= player["hp_rate"] <= 1:
         raise ValueError("invalid QuestPlayer HP")
     masses = {}
@@ -76,7 +79,9 @@ def _validate(param, grid):
         kind = _integer(row["mass_type"])
         if kind in masses or _integer(row["image_no"]) not in CHIPS:
             raise ValueError("invalid map mass")
-        for field in ("move_flag", "damage_value", "ene_encount_rate", "ene_encount_table_id"):
+        if type(row["damage_value"]) is not int or not -(2**31) <= row["damage_value"] < 2**31:
+            raise ValueError("invalid terrain damage")
+        for field in ("move_flag", "ene_encount_rate", "ene_encount_table_id"):
             _integer(row[field])
         masses[kind] = row
     if set(grid.image_numbers) - masses.keys():
@@ -179,17 +184,20 @@ def _state(tx, user, param, prefix):
     return player
 
 
-def _door(tx, user, data, obj, prefix, player):
+def _door(tx, user, data, obj, prefix, player, unlocks):
     if not obj or not 7 <= obj["type"] <= 12 or not _matches(data, obj_type=obj["type"]):
         raise LookupError("unknown door")
     index = obj["type"] - 8
     opened = index < 0 or bool(player["key_num_array"][index])
+    skill = unlocks.get(obj["type"])
+    saved = bool(opened and skill and secrets.randbelow(100) < skill[0])
     if opened:
-        if index >= 0:
+        if index >= 0 and not saved:
             tx.put(user, prefix + f"key.{index}", player["key_num_array"][index]-1)
         tx.put(user, prefix + "used." + str(obj["uid"]), 1)
         tx.store(user, prefix + "door", dict(x=obj["pos_id_x"], y=obj["pos_id_y"], kind=obj["type"]))
-    return dict(is_open=opened, is_unlock_skill=False, unlock_skill_chara_name="", unlock_skill_name="")
+    return dict(is_open=opened, is_unlock_skill=saved, unlock_skill_chara_name=skill[1] if saved else "",
+                unlock_skill_name=skill[2] if saved else "")
 
 
 def _movable(grid, masses, player, x, y):
@@ -220,12 +228,27 @@ def _move(tx, user, source, param, grid, masses, prefix, data, action):
     player = param["quest_player"]
     x, y = _position(player, grid)
     nx, ny = _position(data, grid)
+    if action == "quest_user_update" and (nx, ny) == (x, y):
+        # MoveReturn (6.3.0, 0x611C54–0x611E18) reports the cancelled door
+        # as the old position. The preview never committed the outward step.
+        ox, oy = _position(data, grid, "old_")
+        if (abs(ox-x) + abs(oy-y) == 1
+                and _matches(data, obj_type=-1, param1=0, is_symbol_encount=False,
+                             is_warp=False, search_point_id_list="[]")
+                and any(7 <= row["type"] <= 12 and _position(row, grid) == (ox, oy)
+                        for row in param["quest_map_obj"])):
+            return dict(is_outside_period=False, is_reward_get=False, reward_param=[])
+        raise LookupError("invalid quest return")
     if abs(x-nx) + abs(y-ny) != 1 or not _movable(grid, masses, player, nx, ny):
         raise LookupError("invalid quest move")
     obj = next((o for o in param["quest_map_obj"] if _position(o, grid) == (nx, ny)), None)
     kind = obj["type"] if obj else 0
     if action == "quest_open_door":
-        return _door(tx, user, data, obj, prefix, player)
+        # Reconnecting on the guard tile before combat must not bypass the fight.
+        if (obj and 8 <= kind <= 12 and _matches(data, obj_type=kind)
+                and any(row["type"] in source.get("symbols", {}) for row in param["quest_map_obj"])):
+            return dict(is_open=False, is_unlock_skill=False, unlock_skill_chara_name="", unlock_skill_name="")
+        return _door(tx, user, data, obj, prefix, player, source["unlocks"])
     steps = player["remaining_step_num"]
     if not steps or _position(data, grid, "old_") != (x, y) or data.get("is_warp"):
         raise LookupError("invalid quest move")
@@ -234,7 +257,7 @@ def _move(tx, user, source, param, grid, masses, prefix, data, action):
     if data.get("is_symbol_encount", False) is not symbol:
         raise LookupError("invalid symbol encounter")
     is_key = 13 <= kind <= 17
-    if mass["damage_value"] or kind not in (0, 1, 19, 40, 41) and not is_key and not symbol:
+    if kind not in (0, 1, 19, 40, 41) and not is_key and not symbol:
         raise LookupError("unsupported quest interaction")
     door = tx.snapshot(user, prefix+"door")
     ids = [1]
@@ -269,14 +292,22 @@ def _move(tx, user, source, param, grid, masses, prefix, data, action):
                                   milestone=source["milestone"], money=source["money"]),
                       obj_type=kind, symbol=symbol, table=table, uid=uid,
                       material=source["symbol_material"] if symbol else None,
+                      escort=source["symbol_escort"] if symbol else None,
                       hp=tx.value(user, prefix+f"hp.{uid}", 100) if symbol else 100)
     tx.store(user, prefix+"ticket", ticket)
     tx.put(user, prefix+"pos_id_x", nx)
     tx.put(user, prefix+"pos_id_y", ny)
     tx.put(user, prefix+"remaining_step_num", steps-1)
-    if player["auto_recover_rate"]:
-        hp = round(player["hp_rate"]*10000) + player["auto_recover_rate"]*100
-        tx.put(user, prefix+"hp", min(hp, 10000))
+    # GetNowMapCellDamageValue (0x613A9C) uses chips 8/9 for poison/magma.
+    # Apply only negative changes and floor HP at 1% (0x611034–0x611074).
+    if mass["damage_value"] < 0 or player["auto_recover_rate"]:
+        image = mass["image_no"]
+        reduction = player["damage_reduce_rate_array"][image-8] if image in (8, 9) else 0
+        damage = min(0, mass["damage_value"]) * (100 - reduction)
+        hp = round(player["hp_rate"] * 10000)
+        if damage:
+            hp = max(100, hp + damage)
+        tx.put(user, prefix+"hp", min(hp + player["auto_recover_rate"] * 100, 10000))
     rewards = _points(tx, user, source, prefix, ids)
     return dict(is_outside_period=False, is_reward_get=rewards["is_reward_get"], reward_param=rewards["reward_param"])
 
@@ -362,7 +393,13 @@ def handle(db, tx, user, action, data, catalog):
         board_id = str(_integer(data["board_id"]))
         if not isinstance(boards, dict) or not isinstance(boards.get(board_id), str):
             raise LookupError("missing quest board")
-        return {"text": boards[board_id]}
+        text = boards[board_id]
+        if "board_key" in config:
+            # Only the bundled course has a template. Preserve imported board text verbatim.
+            index = config["board_key"]
+            held = tx.value(user, _prefix(param) + f"key.{index}", param["quest_player"]["key_num_array"][index])
+            text = text.format(keys=held)
+        return {"text": text}
     prefix = _prefix(param)
     if action == "explorer_event_start":
         if not _matches(data, area_id=battles.BOARD_AREAS["quest"]):
@@ -380,7 +417,7 @@ def handle(db, tx, user, action, data, catalog):
     source = dict(config, quest_player=param["quest_player"],
                   quest_search_point=param["quest_search_point"])
     player = _state(tx, user, param, prefix)
-    bonus = quest_campaign.party_bonus(tx, user, catalog, player) if "quest" in config else 0
+    bonus, source["unlocks"] = quest_campaign.party_bonus(tx, user, catalog, player) if "quest" in config else (0, {})
     if action == "quest":
         player.update(event_boards.player(tx, user, catalog))
         if not param["is_outside_period"] and not tx.value(user, prefix+"joined"):
