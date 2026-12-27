@@ -28,6 +28,6 @@ Android 6.3.0 的普通合战在 `MyPageBattle.Update` 0x5B8084、0x5B811C 请�
 
 实测无月奖励表时曾显示「999日前」。`UICommonFriendPanel.CreatePickUpPanel` 0x7626FC–0x76273C 用当前 Unix 秒数减去 `last_login`，最多显示 999 天。按项目约定，以完成教程后 [004 登录](LOGIN_BONUS.md) 的 `rmode=0` 记录服务端登录时间，未配置当月奖励时仍记录时间，不计签到或发奖。原版 MyPageLoginEventWinTask 0x67A1C4 发送 0，MyPageOtherLoginBonus 0x605A5C 发送 1。后者仅查看，不刷新时间。验证见 [test_login_rewards.py](../tests/test_login_rewards.py)。
 
-仅当 `big_boss=false` 且没有任何可用助战时，021 提供一项 `friend_id=-1`。列表及结算面板使用本人活动队长展示，009 的第六槽为空，队长不会重复参战。此项不占好友名额，不注册账号或公开号。只有普通战已支付并通关才可消费一次零点 066 收据。首领战或已有助战时不增加此项。
+没有任何可用助战时，021 提供一项 `friend_id=-1`。MyPageRaidHelper 同样依赖列表选择，构造 INetReqBattleFriendList(true)，首领战沿用这项选择且不写普通助战计时。已有候选时保持候选和顺序。列表及结算面板使用本人活动队长展示，009 的第六槽为空，队长不会重复参战。此项不占好友名额，不注册账号或公开号。只有普通战已支付并通关才可消费一次零点 066 收据。
 
 [法米通攻略](https://app.famitsu.com/20130214_128894/)可确认所选助战武将的战斗作用，未查到原服空名单截图或回包。负数分支由客户端确认，选用 -1、显示本人队长、`wanderer=true` 与零点为项目推断。显示名「助っ人無し」拼自原版日文 `mypage_msg.txt` 第 34、706 行。隔离服务端签名测试见 [test_campaign_protocol.py](../tests/test_campaign_protocol.py)。

@@ -161,7 +161,7 @@ class PublishedRoutesTests(SignedRequestCase):
         self.assertIn(service.SAVE_CREATE_PATH, signed_dispatch.OPEN_PATHS)
         self.assertIn(service.CHARACTER_SYNTHESIS_PATH, signed_dispatch.OPEN_PATHS)
         self.assertIn(service.SUPPORT_NOTICE_PATH, signed_dispatch.OPEN_PATHS)
-        self.assertTrue({service.USE_BP_PATH, service.BIG_BOSS_RESULT_PATH}.isdisjoint(signed_dispatch.OPEN_PATHS))
+        self.assertTrue({service.USE_BP_PATH, service.BIG_BOSS_RESULT_PATH} <= signed_dispatch.OPEN_PATHS)
         self.assertIn(service.ADV_PLAY_FLAG_PATH, signed_dispatch.OPEN_PATHS)
         self.assertEqual(self.post("request_savedata_check"), {"result": 1})
         self.post("request_savedata_create", user="new", character_id=0, inviteCode="", http=503)
@@ -916,81 +916,65 @@ class SimulationTests(SignedRequestCase):
         self.assertEqual(wallet.balance(self.db, "1")["money"], before + 50)
         self.assertEqual(self.post("request_mypage_stage", **params)["stage_array"][0]["clr_flag"], 1)
 
-    def test_regular_shop_items_do_not_restart_expired_sales_on_refresh(self):
-        items = self.post("request_mypage")["shop_items"]
-        self.assertTrue(items)
-        for item in items:
-            self.assertIsNone(item["sale_info"])
-            self.assertGreater(item["price"], 0)
+    def test_unconfigured_shop_remains_empty_on_refresh(self):
+        self.assertEqual(self.post("request_mypage")["shop_items"], [])
         for _ in range(2):
-            self.assertEqual(self.post("request_shop_item")["shop_items"], items)
+            self.assertEqual(self.post("request_shop_item")["shop_items"], [])
+            self.assertEqual(self.post("request_shop_lucky_bag")["m_bag_list"], [])
+            self.post("request_shop_lucky_bag_contents", bag_id=1, expected=400)
+
+    def positive_boss_price(self):
+        from database import admin_player
+        fixtures.open_pool(self.db, "boss", self.catalog)
+        row = admin_player.gacha_config(self.db, "boss")
+        admin_player.update_gacha_config(self.db, {"price": 120}, row["revision"], "boss")
 
     def test_receipt_retry_window_and_concurrent_orders(self):
         from concurrent.futures import ThreadPoolExecutor
-        args = dict(sale_id=0, quantity=1, sub_id=-1)
+        self.positive_boss_price()
         before = wallet.balance(self.db, "1")
         with mock.patch("game.server_clock.unix_seconds", return_value=100):
             with ThreadPoolExecutor(max_workers=4) as pool:
-                ids = list(pool.map(lambda _: self.post("create_bill_item", **args)["id"], range(6)))
+                ids = list(pool.map(lambda _: self.post("create_bill_boss_gacha", chara_id=73)["id"], range(6)))
         self.assertEqual(len(set(ids)), 1)
-        self.assertEqual(wallet.balance(self.db, "1")["money"], before["money"] + 1000)
         with mock.patch("game.server_clock.unix_seconds", return_value=160):
-            self.assertNotEqual(self.post("create_bill_item", **args)["id"], ids[0])
-        self.assertEqual(wallet.balance(self.db, "1")["anitama"], before["anitama"] + 200)
+            self.assertNotEqual(self.post("create_bill_boss_gacha", chara_id=73)["id"], ids[0])
+        self.assertEqual(wallet.balance(self.db, "1"), before)
+        self.assertEqual(character_inventory.count(self.db, "1")["num"], 1)
 
-    def test_confirmed_item_order_allows_another_purchase_within_retry_window(self):
-        args = dict(sale_id=16, quantity=1, sub_id=-1)
-        with mock.patch("game.server_clock.unix_seconds", return_value=100):
-            for endpoint in ("apply_bill_item", "apply_bill_item_unity"):
-                receipt = self.post("create_bill_item", **args)["id"]
-                self.assertEqual(self.post("create_bill_item", **args)["id"], receipt)
-                for _ in range(2):
-                    self.assertEqual(self.post(endpoint, transaction_id=receipt), {"status": "OK"})
-            self.assertEqual(self.post("request_user_item")["user_items"][0]["num"], 2)
-            keyed = dict(args, local_request_id="explicit-order")
-            order = self.post("create_bill_item", **keyed)
-            self.post("apply_bill_item", transaction_id=order["id"])
-            self.assertEqual(self.post("create_bill_item", **keyed), order)
-            self.assertEqual(self.post("request_user_item")["user_items"][0]["num"], 3)
+    def test_item_or_unity_confirmation_cannot_convert_a_boss_receipt(self):
+        self.positive_boss_price()
+        args = dict(chara_id=73, local_request_id="explicit-order")
+        order = self.post("create_bill_boss_gacha", **args)
+        for endpoint in ("apply_bill_item", "apply_bill_item_unity", "apply_bill_gacha", "apply_bill_stepup_gacha"):
+            for _ in range(2):
+                self.post(endpoint, transaction_id=order["id"], expected=400)
+        self.assertEqual(self.post("request_user_item")["user_items"], [])
+        self.assertEqual(self.post("create_bill_boss_gacha", **args), order)
+        self.post("create_bill_boss_gacha", **dict(args, chara_id=89), expected=400)
+        self.assertEqual(character_inventory.count(self.db, "1")["num"], 1)
 
-    def test_local_checkout(self):
+    def test_only_boss_checkout_is_supported_and_deleted_saves_lose_receipts(self):
         fixtures.open_pool(self.db, "paid", self.catalog)
-        fixtures.open_pool(self.db, "boss", self.catalog)
         fixtures.open_pool(self.db, "stepup", self.catalog)
-        args = dict(sale_id=1, quantity=2, sub_id=-1)
+        self.positive_boss_price()
         old = wallet.balance(self.db, "1")
-        receipt = self.post("create_bill_item", **args)["id"]
+        for sale, sub in ((0, -1), (1, -1), (60, 1), (60, 99), (61, -1), (63, -1)):
+            self.post("create_bill_item", sale_id=sale, quantity=1, sub_id=sub, expected=400)
+        self.post("create_bill_gacha", gacha_id=1, num=10, expected=400)
+        self.post("create_bill_stepup_gacha", gacha_id=1, real_gacha_id=1,
+                  select_stepup=True, isUseItem=False, expected=400)
+        self.assertEqual(self.post("request_user_item")["user_items"], [])
+        self.assertEqual(self.post("request_shop_lucky_bag")["m_bag_list"], [])
+        receipt = self.post("create_bill_boss_gacha", chara_id=73)["id"]
         self.assertRegex(receipt, r"^local-[0-9a-f]{32}$")
-        self.assertEqual(self.post("create_bill_item", **args)["id"], receipt)
-        for url in ("apply_bill_item", "apply_bill_item_unity"):
-            self.assertEqual(self.post(url, transaction_id=receipt)["status"], "OK")
-        self.post("apply_bill_item", "2", transaction_id=receipt, expected=400)
-        self.post("apply_bill_gacha", transaction_id=receipt, expected=400)
-        self.post("create_bill_item", sale_id=60, quantity=1, sub_id=99, expected=400)
-        self.assertEqual(self.post("request_update_money"),
-                         dict(money=old["money"]+2000, anitama=old["anitama"]+200))
-        self.assertEqual(self.post("request_user_item")["user_items"][0]["num"], 2)
-        args["local_request_id"] = "second"
-        self.assertNotEqual(self.post("create_bill_item", **args)["id"], receipt)
-        self.post("create_bill_item", **dict(args, quantity=3), expected=400)
-        self.post("create_bill_item", sale_id=60, quantity=1, sub_id=1)
-        self.assertEqual(self.post("request_shop_lucky_bag")["m_bag_list"][0]["purchase_num"], 1)
-        from database import admin_player
-        row = admin_player.gacha_config(self.db, "boss")
-        admin_player.update_gacha_config(self.db, {"price": 120}, row["revision"], "boss")
-        for mode in ("gacha", "boss_gacha", "stepup_gacha"):
-            args = {"chara_id": 73} if mode == "boss_gacha" else {"gacha_id": 1}
-            if mode == "gacha":
-                args["num"] = 10
-            if mode == "stepup_gacha":
-                args["real_gacha_id"] = 1
-            order = self.post("create_bill_" + mode, **args)["id"]
-            result = self.post("apply_bill_" + mode, transaction_id=order)
-            self.assertEqual(result, self.post("apply_bill_" + mode, transaction_id=order))
-        self.assertEqual(character_inventory.count(self.db, "1")["num"], 13)
+        result = self.post("apply_bill_boss_gacha", transaction_id=receipt)
+        self.assertEqual(result, self.post("apply_bill_boss_gacha", transaction_id=receipt))
+        self.assertEqual(character_inventory.count(self.db, "1")["num"], 2)
+        self.assertEqual(wallet.balance(self.db, "1"), old)
         self.assertTrue(database.player.delete_save(self.db, "1"))
         character_inventory.acquire_starter(self.db, "1", 0, 41, self.catalog)
-        self.post("apply_bill_item", transaction_id=receipt, expected=400)
+        self.post("apply_bill_boss_gacha", transaction_id=receipt, expected=400)
 
     def enable_tab(self, kind, key):
         from database import admin_player
@@ -1136,8 +1120,7 @@ class SimulationTests(SignedRequestCase):
         self.post("request_campaign_gacha", gacha_id=16, expected=2002)
         self.enable_tab("rare", 41)
         self.set_daily_free("rare", 1)
-        receipt = self.post("create_bill_gacha", gacha_id=3, num=1)["id"]
-        self.post("apply_bill_gacha", transaction_id=receipt)
+        self.post("create_bill_gacha", gacha_id=3, num=1, expected=400)
         self.assertEqual(self.post("request_gacha_param2")["rare"]["num"], 1)
         self.post("request_friend_gacha", gacha_id=3, num=1, use_item=1, app_time=-1)
         self.assertEqual(self.post("request_gacha_param2")["rare"]["num"], 0)
@@ -1283,17 +1266,14 @@ class SimulationTests(SignedRequestCase):
         self.post("create_bill_gacha", gacha_id=99, num=1, expected=400)
         for group, kind, count, key, ticket in [
                 (3, "rare", 1, 73, 3), (5, "rare_10", 10, 41, 4), (26, "absolute", 1, 89, None),
-                (28, "sengoku", 1, 41, 24), (30, "sengoku10", 10, 73, 29)]:
+                (28, "sengoku", 3, 41, 24), (30, "sengoku10", 10, 73, 29)]:
             if kind == "rare_10":
                 self.post("create_bill_gacha", gacha_id=group, num=1, expected=400)
             self.enable_tab(kind, key)
             if kind == "rare_10":
                 self.assertEqual(database.gacha.pools_for(self.db, "rare")["entries"], [{"id": key, "weight": 1}])
             args = dict(gacha_id=group, num=1)
-            order = self.post("create_bill_gacha", **args)["id"]
-            result = self.post("apply_bill_gacha", transaction_id=order)
-            self.assertEqual(result, self.post("apply_bill_gacha", transaction_id=order))
-            self.assertEqual([unit["char_id"] for unit in result["chara_array"]], [key] * count)
+            self.post("create_bill_gacha", **args, expected=400)
             if ticket:
                 with database.activities.transaction(self.db) as tx:
                     tx.grant_item("1", ticket, "券", 1, 48)
@@ -1310,13 +1290,13 @@ class SimulationTests(SignedRequestCase):
         fixtures.open_pool(self.db, "stepup", self.catalog)
         self.enable_tab("stepup2", 73)
         self.enable_tab("stepup3", 89)
-        self.post("create_bill_item", sale_id=16, sub_id=-1, quantity=1)
+        self.grant_material("stepup", 2)
         args = dict(gacha_id=2, real_gacha_id=2, select_stepup=True, isUseItem=True)
         result = self.post("request_stepup_gacha", **args)
         self.assertEqual(result["gacha_result"]["chara_array"][0]["char_id"], 73)
-        args.update(gacha_id=3, real_gacha_id=3, isUseItem=False)
-        order = self.post("create_bill_stepup_gacha", **args)["id"]
-        result = self.post("apply_bill_stepup_gacha", transaction_id=order)
+        args.update(gacha_id=3, real_gacha_id=3)
+        self.post("create_bill_stepup_gacha", **dict(args, isUseItem=False), expected=400)
+        result = self.post("request_stepup_gacha", **args)
         self.assertEqual(result["gacha_result"]["chara_array"][0]["char_id"], 89)
         steps = self.post("request_gacha_param2")["stepup"]
         self.assertEqual([(tab["gacha_id"], tab["step"]) for tab in steps], [(1, 1), (2, 2), (3, 2)])
@@ -1337,13 +1317,13 @@ class SimulationTests(SignedRequestCase):
                     for tab in self.post("request_gacha_param2")["stepup"]}
 
         self.assertEqual(panels(), {4: ("Special 4", 1), 5: ("Special 5", 1)})
-        orders = {group: self.post("create_bill_stepup_gacha", gacha_id=group, real_gacha_id=group,
-                                  select_stepup=True, isUseItem=False)["id"] for group in (4, 5)}
-        self.assertNotEqual(orders[4], orders[5])
+        self.grant_material("stepup", 2)
         for group, key in ((5, 89), (4, 73)):
-            result = self.post("apply_bill_stepup_gacha", transaction_id=orders[group])
+            args = dict(gacha_id=group, real_gacha_id=group, isUseItem=True, select_stepup=True,
+                        local_request_id="shared")
+            result = self.post("request_stepup_gacha", **args)
             self.assertEqual(result["gacha_result"]["chara_array"][0]["char_id"], key)
-            self.assertEqual(self.post("apply_bill_stepup_gacha", transaction_id=orders[group]), result)
+            self.assertEqual(self.post("request_stepup_gacha", **args), result)
             self.assertEqual(panels()[group][1], 2)
             if group == 5:
                 self.assertEqual(panels()[4][1], 1)
@@ -1402,10 +1382,8 @@ class SimulationTests(SignedRequestCase):
         schedule("boss", enabled=False)
         self.post("request_boss_get_gacha_param", chara_id=73, expected=400)
         self.post("create_bill_boss_gacha", chara_id=73, expected=400)
-        order = self.post("create_bill_gacha", gacha_id=1, num=1)["id"]
-        result = self.post("apply_bill_gacha", transaction_id=order)
+        self.post("create_bill_gacha", gacha_id=1, num=1, expected=400)
         schedule("paid", enabled=False)
-        self.assertEqual(self.post("apply_bill_gacha", transaction_id=order), result)
         self.post("create_bill_gacha", gacha_id=1, num=1, local_request_id="after", expected=400)
         self.post("request_friend_gacha", gacha_id=1, num=1, app_time=-1, use_item=0)
 
@@ -1424,11 +1402,9 @@ class SimulationTests(SignedRequestCase):
         configure("stepup", [73, 89])
         self.assertEqual(self.post("request_friend_gacha", gacha_id=1, num=1, app_time=-1,
                                    use_item=0)["chara_array"][0]["char_id"], 41)
-        order = self.post("create_bill_gacha", gacha_id=1, num=10)["id"]
-        result = self.post("apply_bill_gacha", transaction_id=order)
-        self.assertEqual({row["char_id"] for row in result["chara_array"]}, {73})
+        self.post("create_bill_gacha", gacha_id=1, num=10, expected=400)
         configure("paid", [89], 1)
-        self.assertEqual(self.post("apply_bill_gacha", transaction_id=order), result)
+        self.post("create_bill_gacha", gacha_id=1, num=10, expected=400)
         with database.activities.transaction(self.db) as tx:
             tx.put("1", "friend", 30)
         self.post("request_boss_get_gacha_param", chara_id=73, expected=400)
@@ -1446,11 +1422,12 @@ class SimulationTests(SignedRequestCase):
         self.catalog[89]["param"]["rarity_id"] = 4
         fixtures.publish_rarities(self.db, self.catalog)
         self.assertEqual(self.post("request_gacha_param2")["stepup"][0]["chara_model_id"] + 1, 52)
+        self.grant_material("stepup", 3)
         for i in range(3):
-            order = self.post("create_bill_stepup_gacha", gacha_id=1, real_gacha_id=1,
-                              local_request_id=f"typed-{i}")
+            args = dict(gacha_id=1, real_gacha_id=1, isUseItem=True, select_stepup=True,
+                        local_request_id=f"typed-{i}")
             with mock.patch.object(gacha.random, "choices", return_value=[89]) as pick:
-                self.post("apply_bill_stepup_gacha", transaction_id=order["id"])
+                self.post("request_stepup_gacha", **args)
                 keys = [89] if i == 2 else [89, 73]
                 pick.assert_called_once_with(keys, weights=[1] * len(keys), k=1)
 
@@ -1466,21 +1443,22 @@ class SimulationTests(SignedRequestCase):
         self.assertEqual(panel["items"], [f"★{i-98} 武将{i}" for i in range(104, 100, -1)] +
                          ["★2 Test character"])
         self.assertEqual(panel["chara_model_id"], 113)
+        self.grant_material("stepup", 3)
         for i in range(3):
-            order = self.post("create_bill_stepup_gacha", gacha_id=1, real_gacha_id=1,
-                              local_request_id=f"step-{i}")
+            args = dict(gacha_id=1, real_gacha_id=1, isUseItem=True, select_stepup=True,
+                        local_request_id=f"step-{i}")
             with mock.patch.object(gacha.random, "choices", side_effect=lambda pool, weights, k: [pool[-1]]) as pick:
-                result = self.post("apply_bill_stepup_gacha", transaction_id=order["id"])
-                self.assertEqual(result, self.post("apply_bill_stepup_gacha", transaction_id=order["id"]))
+                result = self.post("request_stepup_gacha", **args)
+                self.assertEqual(result, self.post("request_stepup_gacha", **args))
                 pick.assert_called_once()
                 self.assertEqual(pick.call_args.args[0], [104] if i == 2 else [104, 103, 102, 101, 41, 100])
             unit = result["gacha_result"]["chara_array"][0]
             self.assertEqual(unit["char_id"], 104 if i == 2 else 100)
             self.assertIn(unit, self.post("request_stock")["stock_array"])
 
-    def test_apk_stepup_ticket_then_two_distinct_orders(self):
+    def test_apk_stepup_tickets_then_two_distinct_draws(self):
         fixtures.open_pool(self.db, "stepup", self.catalog)
-        self.post("create_bill_item", sale_id=16, sub_id=-1, quantity=1)
+        self.grant_material("stepup", 1)
         args = dict(gacha_id=1, real_gacha_id=1, isUseItem=True, select_stepup=True)
         self.assertEqual(self.post("request_gacha_param2")["stepup"][0]["num"], 1)
         self.post("request_stepup_gacha", **dict(args, real_gacha_id=2), expected=400)
@@ -1489,13 +1467,13 @@ class SimulationTests(SignedRequestCase):
         self.assertEqual(len(draw["gacha_result"]["chara_array"]), 1)
         self.assertEqual(self.post("request_gacha_param2")["stepup"][0]["num"], 0)
         self.post("request_stepup_gacha", **args, expected=2002)
-        args["isUseItem"] = False
+        self.grant_material("stepup", 2)
         for step in (2, 3):
             self.assertEqual(self.post("request_gacha_param2")["stepup"][0]["step"], step)
-            order = self.post("create_bill_stepup_gacha", **args)
-            self.assertEqual(self.post("create_bill_stepup_gacha", **args), order)
-            result = self.post("apply_bill_stepup_gacha", transaction_id=order["id"])
-            self.assertEqual(self.post("apply_bill_stepup_gacha", transaction_id=order["id"]), result)
+            args["local_request_id"] = f"step-{step}"
+            self.post("create_bill_stepup_gacha", **dict(args, isUseItem=False), expected=400)
+            result = self.post("request_stepup_gacha", **args)
+            self.assertEqual(self.post("request_stepup_gacha", **args), result)
         self.assertEqual(character_inventory.count(self.db, "1")["num"], 4)
         self.assertEqual(self.post("request_gacha_param")["friend_p"], 0)
 
@@ -1510,11 +1488,12 @@ class SimulationTests(SignedRequestCase):
         report = {key: 10 for key, _, _ in missions.GOALS}
         for _ in range(2):
             self.post("request_mission_update_battle_param", **report, defeat_enemy_array=[])
-        self.assertEqual(self.post("request_mission")["m_user_data"][0]["em_mission_line"], 0)
+        self.assertEqual(self.post("request_mission")["m_user_data"][0]["em_mission_line"], 8)
         self.assertEqual(self.post("request_gacha_param")["friend_p"], 0)
         self.assertEqual(self.post("request_bigboss_top")["point"], 0)
         self.assertEqual(self.post("request_bigboss_history")["historys"], [])
-        self.post("create_bill_item", sale_id=16, sub_id=-1, quantity=3)
+        with database.activities.transaction(self.db) as tx:
+            tx.grant_item("1", 3, "fixture", 3, 1)
         for i in range(3):
             step = self.post("request_gacha_param2")["stepup"][0]
             self.assertEqual(step["step"], i+1)
@@ -1542,19 +1521,42 @@ class SimulationTests(SignedRequestCase):
         self.assertEqual(self.post("request_battle_friend_list", big_boss=False)["drawList"][0]["useCount"], 1)
         old = wallet.balance(self.db, "2")["money"]
         self.post("request_quest_user_add_present", send_user_id=2, em_num=50000, expected=2502)
-        for mode, field in (("sugoroku", "friend_id"),):
-            for _ in range(2):
-                self.post(f"request_{mode}_user_add_present", **{field: 2}, em_num=50000)
-            action = f"request_{mode}_user_get_present"
-            items = self.post(action, "2")[mode + "_present"]
-            self.assertEqual(len(items), 1)
-            uid = items[0]["uid"]
-            self.post(action, "2", uid_list=[uid, uid], expected=mock.ANY)
-            self.post(action, "2", uid_list=[uid])
-            self.post(action, "2", uid_list=[uid], expected=mock.ANY)
+        database.player.mark_tutorial_complete(self.db, "2")
+        self.post("request_sugoroku", "2")
+        offer = dict(sugoroku_id=1, friend_id=2, em_item_type=0, em_id=0, em_num=20, em_level=0, em_awake=0)
+        self.post("request_sugoroku_user_add_present", **offer, expected=2501)
+        self._roll_board(5)
+        self.post("request_sugoroku_user_update", sugoroku_id=1, pos_id=6, mass_id=10, add_lap_num=0,
+                  move_cnt=0, friendStepItemIdList="[]")
+        self.post("request_sugoroku_user_add_present", **dict(offer, em_num=50000), expected=2501)
+        self.post("request_sugoroku_user_add_present", **offer)
+        self.post("request_sugoroku_user_add_present", **offer, expected=2501)
+        action = "request_sugoroku_user_get_present"
+        gift, = self.post("request_sugoroku", "2")["sugoroku_present"]
+        uid = gift["uid"]
+        self.post(action, "2", uid_list=json.dumps([uid, uid]), expected=2501)
+        self.post(action, "2", uid_list=json.dumps([uid]))
+        self.post(action, "2", uid_list=json.dumps([uid]), expected=2501)
         self.assertEqual(wallet.balance(self.db, "2")["money"], old + 20)
 
+    def _roll_board(self, face):
+        database.player.mark_tutorial_complete(self.db, "1")
+        if 21 not in self.catalog:
+            published = character_definitions.load(self.db)
+            self.catalog.update({key: published[key] for key in (21, 29)})
+        board = self.post("request_sugoroku")
+        area, = board["area_id"]
+        self.post("request_sugoroku_event_start", em_sugoroku_id=board["sugoroku_id"], area_id=area,
+                  help_user_id=-1, cam_mode=True)
+        self.post("request_use_bp_sugoroku")
+        with mock.patch("game.event_boards.secrets.randbelow", return_value=face - 1):
+            self.post("request_battle_clr", btlclr_json=json.dumps(dict(area_id=area)), b_survival=0,
+                      b_sugoroku=1, sugoroku_id=1, puzzle_mission_clear_num=0, medal_boost_rate=1.0)
+        self.assertEqual(self.post("request_sugoroku")["dice_no_table"], [face])
+        return board
+
     def test_sugoroku_board_has_complete_positions_and_wraps_to_start(self):
+        database.player.mark_tutorial_complete(self.db, "1")
         board = self.post("request_sugoroku")
         cells = board["map_param"]
         size = board["yoko_mass_max"] * board["tate_mass_max"]
@@ -1563,38 +1565,44 @@ class SimulationTests(SignedRequestCase):
         self.assertEqual(board["start_pos_id"], cells[0]["pos_id"])
         self.assertEqual(cells[0]["effect_id"], 1)
         self.assertEqual(board["sugoroku_player"]["pos_id"], board["start_pos_id"])
-        for position in (6, size, 1):
-            self.post("request_use_bp_sugoroku")
+        for position, face in ((6, 5), (size, 2), (1, 1)):
+            self._roll_board(face)
+            move = dict(sugoroku_id=1, mass_id=cells[position-1]["mass_id"], add_lap_num=int(position == 1),
+                        move_cnt=0, friendStepItemIdList="[]")
             for invalid in (0, size + 1):
-                self.post("request_sugoroku_user_update", pos_id=invalid, expected=2501)
-            self.post("request_sugoroku_user_update", pos_id=position)
+                self.post("request_sugoroku_user_update", **move, pos_id=invalid, expected=2501)
+            self.post("request_sugoroku_user_update", **move, pos_id=position)
             player = self.post("request_sugoroku")["sugoroku_player"]
             self.assertEqual(player["pos_id"], position)
-        self.assertEqual((player["lap_num"], player["move_cnt"]), (1, 3))
+        self.assertEqual((player["lap_num"], player["move_cnt"]), (1, 0))
 
     def test_coin_square_only_credits_once(self):
+        self._roll_board(2)
         before = wallet.balance(self.db, "1")["money"]
-        self.post("request_use_bp_sugoroku")
-        self.post("request_sugoroku_user_update", pos_id=3)
-        self.post("request_sugoroku_user_update", pos_id=3, expected=2501)
+        move = dict(sugoroku_id=1, pos_id=3, mass_id=4, add_lap_num=0, move_cnt=0, friendStepItemIdList="[]")
+        self.post("request_sugoroku_user_update", **move)
+        self.post("request_sugoroku_user_update", **move, expected=2501)
         self.assertEqual(wallet.balance(self.db, "1")["money"], before+20)
 
     def test_boards(self):
-        old = wallet.balance(self.db, "1")["money"]
+        database.player.mark_tutorial_complete(self.db, "1")
         self.post("request_quest_user_move", quest_id=1, map_id=1, expected=2502)
         self.post("request_quest_open_door", pos_id_x=2, pos_id_y=0, obj_type=7, expected=2502)
         self.post("request_quest_user_update", old_pos_id_x=0, old_pos_id_y=0, expected=2502)
-        for pos in (6, 2):
-            self.post("request_use_bp_sugoroku")
-            self.assertEqual(self.post("request_sugoroku_dice_throw_again", sugoroku_id=1)["dice_no_table"],
-                             [1, 2, 3, 4, 5, 6])
-            self.post("request_sugoroku_user_update", pos_id=pos)
-            self.post("request_sugoroku_user_update", pos_id=pos, expected=2501)
+        for pos, face in ((6, 5), (2, 4)):
+            board = self._roll_board(face)
+            old = wallet.balance(self.db, "1")["money"]
+            self.post("request_sugoroku_dice_throw_again", sugoroku_id=1, expected=2501)
+            move = dict(sugoroku_id=1, pos_id=pos, mass_id=board["map_param"][pos-1]["mass_id"],
+                        add_lap_num=int(pos == 2), move_cnt=0, friendStepItemIdList="[]")
+            self.post("request_sugoroku_user_update", **move)
+            self.post("request_sugoroku_user_update", **move, expected=2501)
         self.assertEqual(self.post("request_sugoroku")["sugoroku_player"]["lap_num"], 1)
         self.assertEqual(wallet.balance(self.db, "1")["money"], old + 100)
 
     def test_raid_and_event_use_entry_skill_rates(self):
         database.player.mark_tutorial_complete(self.db, "1")
+        self.catalog[25] = character_definitions.load(self.db)[25]
         skill = self.catalog[41]["param"]["em_cnat"]
         skill.update(em_cnattypeid=21, em_cnat_cf=2.0)
         self.post("request_bigboss_top")
@@ -1606,10 +1614,10 @@ class SimulationTests(SignedRequestCase):
         self.assertEqual((result["ryo"], result["exp"]), (25, 10))
         self.assertEqual(self.post("request_bigboss_result", damage=100), result)
         before = wallet.balance(self.db, "1")["money"]
+        self.post("request_awake_event_special_start", area_id=62002, cam_mode=True, help_user_id=-1)
         self.post("request_use_bp_awake_event")
-        self.post("request_awake_event_special_start", area_id=1)
         skill.update(em_cnattypeid=0)
-        self.post("request_awake_event_special_reward")
+        self.post("request_battle_clr", btlclr_json='{"area_id":62002}', b_sugoroku=0, b_survival=0)
         self.assertEqual(wallet.balance(self.db, "1")["money"], before + 75)
 
     def test_battle_mission_projection_on_retry(self):
@@ -1617,12 +1625,17 @@ class SimulationTests(SignedRequestCase):
 
         self.assertIsNone(tutorial_fixture.build_tutorial_battle(41)["battleSeq"]["puzzle_mission"])
         database.player.mark_tutorial_complete(self.db, "1")
+        catalog = character_definitions.load(self.db)
+        self.catalog.update({k: catalog[k] for k in (21, 25, 29)})
+        self.post("request_sugoroku")
         boss = self.post("request_bigboss_list")["bossList"][0]
         raid = dict(uid=boss["uniqueID"], finder_id=boss["finderID"], lv=boss["lv"], use_bp=1)
         for action, args, slot, field in (
             ("request_bigboss_battleSeq", raid, "raid_run", "seq"),
-            ("request_awake_event_special_start", {"area_id": 1}, "event", "battleSeq"),
-            ("request_sugoroku_event_start", {}, "event", "m_battle_sequence"),
+            ("request_awake_event_special_start", dict(area_id=62002, cam_mode=True, help_user_id=-1),
+             "board.battle", "battleSeq"),
+            ("request_sugoroku_event_start", dict(area_id=62003, cam_mode=True, help_user_id=-1, em_sugoroku_id=1),
+             "board.battle", "m_battle_sequence"),
         ):
             with self.subTest(action=action):
                 response = self.post(action, **args)
@@ -1679,11 +1692,14 @@ class SimulationTests(SignedRequestCase):
         rows = self.post("request_bigboss_history", **target, page_no=1)["historys"]
         self.assertEqual((rows[0]["attackNum"], rows[0]["attackTotalValue"]), (2, 500))
         self.post("request_use_item", item_id=11, num=1, expected=2002)
-        self.post("create_bill_item", sale_id=46, quantity=1, sub_id=-1)
+        with database.activities.transaction(self.db) as tx:
+            tx.grant_item("1", 11, "闘志回復薬（小）", 1, 55)
         self.assertEqual(self.post("request_use_item", item_id=11, num=1)["now_bp"], 1)
 
     def test_raid_help(self):
+        database.player.mark_tutorial_complete(self.db, "1")
         database.player.mark_tutorial_complete(self.db, "2")
+        database.player.mark_tutorial_complete(self.db, "guest")
         self.post("request_request_friend", tgt_id=2)
         self.post("request_approval_friend", "2", tgt_id=1)
         boss = self.post("request_bigboss_list")["bossList"][0]
@@ -1704,53 +1720,40 @@ class SimulationTests(SignedRequestCase):
     def test_event_battles(self):
         database.player.mark_tutorial_complete(self.db, "1")
         before = wallet.balance(self.db, "1")["money"]
-        self.post("request_use_bp_awake_event")
-        awake = self.post("request_awake_event_special_start", area_id=1)
-        self.assertTrue(awake["battleSeq"]["return_key"])
-        self.assertEqual(self.post("request_awake_event_special_reward")["awakeLv"], 1)
-        self.post("request_tough_enemy_useBp", useBp=1)
-        preview = self.post("request_tough_enemy_ready")["m_toughEnemyInfo"]
-        started = self.post("request_tough_enemy_event_start", area_id=1, em_difficulty=1)
-        slot = started["m_battle_sequence"]["battle_sequence"][0]["slot_array"][0]
-        self.assertNotEqual(slot["chara_id"], 41)
-        self.assertEqual(slot["param"]["model_id"], preview["m_modelID"])
-        self.post("request_tough_enemy_user_update", damage=300)
-        self.assertEqual(self.post("request_tough_enemy_ready")["m_toughEnemyInfo"]["m_hp"], 200)
-        self.post("request_tough_enemy_event_start", area_id=1)
-        self.post("request_tough_enemy_user_update", damage=250)
-        for mode in ("sugoroku", "survival"):
-            seq = self.post(f"request_{mode}_event_start")
-            self.assertEqual(seq["m_area_param"]["area_id"], 1)
-            flags = dict(b_survival=int(mode=="survival"), b_sugoroku=int(mode=="sugoroku"))
-            self.post("request_battle_clr", btlclr_json='{"area_id":1}', expected=400, **flags)
-            from game import event_battles
-            with database.activities.transaction(self.db) as tx:
-                clear = event_battles.clear(tx, "1", flags)
-            self.assertEqual(clear["get_money"], 50)
-            if mode == "survival":
-                self.post("request_survival_user_update", times=999)
-                self.assertEqual(self.post("request_survival_area_clear")["m_get_reward"][0]["em_times"], 1)
+        published = character_definitions.load(self.db)
+        self.catalog.update({k: published[k] for k in (21, 25, 29, 156)})
+        preview = self.post("request_tough_enemy_ready", tough_enemy_id=1, area_id=63001, difficulty=1)
+        args = dict(area_id=63001, cam_mode=True, help_user_id=-1, attack_rate=1.0,
+                    em_tough_enemy_id=1, em_difficulty=1)
+        for damage, hp in ((300, 500), (250, 200)):
+            sequence = self.post("request_tough_enemy_event_start", **args)["m_battle_sequence"]
+            slot = sequence["battle_sequence"][0]["slot_array"][0]
+            self.assertEqual((slot["chara_id"], slot["param"]["em_hpnow"]), (156, hp))
+            self.assertEqual(slot["param"]["model_id"], preview["m_toughEnemyInfo"]["m_modelID"])
+            self.post("request_tough_enemy_useBp", useBp=1)
+            self.post("request_tough_enemy_user_update", tough_enemy_id=1, difficulty=1,
+                      damage=damage, medal_log10=1, medal_boost_rate=1)
+        self.assertEqual(wallet.balance(self.db, "1")["money"], before + 50)
+        # Survival has its own stamina debit and cannot inherit the paid strong-enemy battle.
+        self.post("request_survival_area_clear", survival_id=1, difficulty=1, area_index=0, reward_id=1,
+                  cam_mode=True, expected=2012)
+        self.post("request_survival_user_update", survival_id=1, difficulty=1, times=999, stage_num=0, expected=2012)
         for action in ("user_update_for_result", "event_start_symbol_encount",
                        "user_update_symbol_encount", "user_update_for_lose"):
             self.post("request_quest_" + action, expected=2502)
-        self.assertEqual(wallet.balance(self.db, "1")["money"], before + 200)
-        self.post("request_sugoroku_event_start")
-        self.post("request_quest_event_start", expected=2502)
-        self.assertEqual(wallet.balance(self.db, "1")["money"], before + 200)
+        self.assertEqual(wallet.balance(self.db, "1")["money"], before + 50)
 
     def test_owned_actions(self):
         self.assertEqual(self.post("request_invitecode_check", invite_code="2")["result"], 0)
         self.assertEqual(self.post("request_invitecode_check", invite_code="1")["result"], 1)
         self.assertEqual(self.post("request_CharaParameter", em_id=41)["em_id"], 41)
-        self.post("request_explorer_event_start", area_id=1)
-        self.assertEqual(self.post("request_unlock_keybattle", val00=1)["iResultNo"], 0)
+        self.post("request_explorer_event_start", area_id=1, expected=400)
         self.assertEqual(self.post("request_syn_cam")["rate"], 1)
-        self.assertEqual(self.post("request_survival_reward")["em_data"][0]["em_num"], 50)
-        self.assertEqual(self.post("request_survival_stage")["em_stage_no"], [1])
-        self.post("request_mission_element_data_update", em_pos_no=0, em_mission_id=1, em_mission_value=999)
-        self.post("request_mission_userdata_update", em_difficulty=1, em_mission_line=8)
+        self.post("request_mission_element_data_update", em_pos_no=0, em_mission_id=1,
+                  em_mission_value=999, expected=400)
+        self.post("request_mission_userdata_update", em_difficulty=1, em_mission_line=8, expected=400)
         self.assertEqual(self.post("request_mission")["m_user_data"][0]["em_mission_line"], 0)
-        self.post("request_mission_cancel_sheet", difficulty=1, mode=1)
+        self.post("request_mission_cancel_sheet", difficulty=1, mode=1, expected=400)
         self.post("request_grace_equip", chara_id=41, chara_serial_no=0, grace_id_array="[]")
         self.post("request_grace_hoju_synthesis", chara_id=41, chara_serial_no=0, grace_id_array="[1]",
                   fox_chara_id1=41, fox_chara_serial_no1=0, fox_chara_id2=73, fox_chara_serial_no2=0, http=400)
@@ -1759,18 +1762,12 @@ class SimulationTests(SignedRequestCase):
         self.assertEqual(self.post("request_stock")["stock_array"][0]["costume_change_id"], 16)
         self.post("request_costume_change_cancel", em_id=41, serial_no=0)
         self.assertEqual(self.post("request_stock")["stock_array"][0]["costume_change_id"], -1)
-        for route in ("apply", "unity"):
-            bill = self.post("request_costume_change_bill", **args)
-            self.post("request_costume_change_bill_" + route, transaction_id=bill["id"])
-        self.post("request_stock_add", chara_id=41, chara_lv=13, expected=400)
+        for mode in ("bill", "bill_apply", "bill_unity"):
+            self.post("request_costume_change_" + mode, **args, expected=400)
         self.catalog.update(definitions.parse_rows([definitions.definition(381, 381, 8)]))
         fixtures.publish_rarities(self.db, self.catalog)
-        for _ in range(2):
-            self.post("request_stock_add", chara_id=381, chara_lv=13)
-        self.assertEqual(character_inventory.count(self.db, "1")["num"], 2)
-        self.post("create_bill_item", sale_id=9, quantity=1, sub_id=-1)
-        self.post("request_boss_get_persuasion", itemNo=5, charId=73, charLv=1)
-        self.post("request_boss_get_persuasion", itemNo=5, charId=73, charLv=1, expected=400)
+        self.post("request_stock_add", chara_id=381, chara_lv=13, expected=400)
+        self.assertEqual(character_inventory.count(self.db, "1")["num"], 1)
 
     def _set_evolution_pair(self):
         # Test IDs intentionally differ from the verified model and collection numbers.
@@ -1780,11 +1777,12 @@ class SimulationTests(SignedRequestCase):
             row["param"].update(em_name=name, model_id=model, rarity_id=stars)
         fixtures.publish_rarities(self.db, self.catalog)
 
-    @mock.patch.dict("game.play_actions._EXCHANGE_PICTURES", {1: "test_picture"})
+    @mock.patch.dict("game.shop_catalog._EXCHANGE_PICTURES", {1: "test_picture"})
     def test_exchange_and_evolution(self):
         self._set_evolution_pair()
         self.catalog[73]["param"]["em_maxlv"] = 1
-        self.post("create_bill_item", sale_id=1, quantity=1, sub_id=-1)
+        with database.activities.transaction(self.db) as tx:
+            wallet.change(tx, "1", anitama=100)
         old = self.post("request_exchange_anitama")
         for _ in range(2):
             self.post("request_exchange_anitama_execute", em_id=73)
@@ -1831,16 +1829,14 @@ class SimulationTests(SignedRequestCase):
             self.assertEqual(method == "POST", path in service.IMPLEMENTED_POST_PATHS)
         self.post("request_unknown", http=404)
         self.post("request_stock_friend_extra", http=404)
-        arguments = {"adv_part_chara_get": {"chara_id_list": [41]}, "moba_req": {"mobafriend": ["2"]},
-                     "shop_lucky_bag_contents": {"bag_id": 1}, "boss_get_gacha_param": {"chara_id": 41}}
-        self.post("request_bigboss_top")
+        arguments = {"adv_part_chara_get": {"chara_id_list": [41]}, "moba_req": {"mobafriend": "[2]"},
+                     "boss_get_gacha_param": {"chara_id": 41}}
+        self.post("request_shop_lucky_bag_contents", bag_id=1, expected=400)
         for name, view in simulated_catalog.VIEWS.items():
-            if name.endswith("_present") or name in ("quest_open_door", "quest_user_update", "support_bonus"):
-                continue  # covered in the stateful tests
+            if (name.startswith(("awake_event", "bigboss", "survival", "sugoroku", "tough_enemy", "quest"))
+                    or name in ("use_bp_quest", "support_bonus", "shop_lucky_bag_contents")):
+                continue  # covered by their signed lifecycle tests
             with self.subTest(name=name):
-                if name.startswith("quest") or name == "use_bp_quest":
-                    self.post("request_" + name, expected=2502)
-                    continue
                 response = self.post("request_" + name, **arguments.get(name, {}))
                 if name == "boss_get_gacha_param":
                     self.assertEqual(response, dict(cost=0, stock=0, web_page_view_chara_id=41))
@@ -1848,7 +1844,7 @@ class SimulationTests(SignedRequestCase):
                 self.assertEqual(set(response), set(view))
                 if name == "adv_part_chara_get":
                     self.assertEqual(response, dict(isAdvPartGet=False, stageNameList=[], charaNameList=[]))
-                else:
+                elif name not in ("shop_item", "shop_lucky_bag"):
                     self.assertNotEqual(response, view)
         before = wallet.balance(self.db, "1")
         for name in simulated_catalog.INACTIVE:

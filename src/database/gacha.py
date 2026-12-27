@@ -40,7 +40,7 @@ UNIT_COSTS = {
     "black": DrawCost("黑卷", 1, BLACK_SCROLL), "wonder": DrawCost("神符", 100, 17),
     "medal": DrawCost("幻玉", 100, 18), "tough_medal": DrawCost("强敌幻玉", 100, 19),
 }
-# 按请求扣费。十连使用一张大券，模拟订单与道具互斥。特赏共用召唤券为
+# 按请求扣费。十连使用一张大券，特赏共用召集令状。订单标识仅用于配置。
 REQUEST_COSTS = {
     "rare": DrawCost("小召集令状", item=3, order=True),
     "rare_10": DrawCost("大召集令状", item=4, order=True),
@@ -102,8 +102,8 @@ def initialize_gacha(path):
         connection.execute(_sql("seed_friend_config"))
         connection.executemany(_sql("seed_extra_tab"), EXTRA_TABS.items())
         connection.executemany(_sql("seed_draw_config"), [
-            ("box", "演習箱", "重複なし"),
-            ("stepup", "演習召喚", "レア召喚券1枚または模擬決済・3回目は最高レア"),
+            ("box", "BOXガチャ", "重複なし"),
+            ("stepup", "ステップアップガチャ", "召集令状１枚で１回、３回目は最高レア"),
             ("boss", "指定首领", "指定目标召唤"),
             ("paid", "普通订单", "单抽或十连"),
         ])
@@ -139,12 +139,13 @@ def boss_configuration(connection):
     return settings, weights, boss_offer(connection)
 
 
+@contextmanager
 def boss_panel_configuration(path, user):
     with connect(path) as connection:
         connection.execute(_sql("begin_pool_snapshot"))
         if not Activities(connection).save_exists(user):
             raise LookupError("missing save")
-        return boss_configuration(connection)
+        yield Activities(connection), boss_configuration(connection)
 
 
 def read_configs(connection):
@@ -303,7 +304,7 @@ def _replace(connection, kind, rows, expected):
     connection.execute(_sql("close_empty_draw_pools"))
 
 
-def seed_rosters(path, rosters):
+def seed_rosters(path, rosters, *, open_tabs=None):
     with _write_transaction(path) as connection:
         configs = read_configs(connection)
         available = {roster_kind(kind) for kind in configs}
@@ -315,7 +316,24 @@ def seed_rosters(path, rosters):
                 continue
             if connection.execute(_sql("draw_weights"), (kind,)).fetchone():
                 continue
+            if kind == "boss" and boss_offer(connection) != (None, None):
+                continue
             _replace(connection, kind, ((char, 1) for char in roster), 0)
+            if open_tabs:
+                # Use the same database validation and publication checks as
+                # the editor, atomically with first-install roster creation.
+                from . import admin_player
+                for tab, (title, description) in open_tabs.items():
+                    if tab not in configs or roster_kind(tab) != kind:
+                        continue
+                    settings = configs[tab]
+                    if settings.starts_at is not None or settings.ends_at is not None:
+                        continue
+                    changes = dict(title=title, description=description, enabled=True)
+                    if tab == "boss":
+                        changes.update(price=120, stock=0)
+                    current = admin_player._gacha_config(connection, tab)
+                    admin_player._update_config(connection, changes, current["revision"], tab, None)
 
 
 def save_pools(path, kind, entries, expected, eligible):

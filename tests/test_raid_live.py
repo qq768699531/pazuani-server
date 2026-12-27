@@ -1,0 +1,73 @@
+"""Signed raid lifecycle with production catalog and isolated accounts."""
+import tempfile
+from unittest.mock import patch
+
+import database.activities
+import database.player
+from game import character_definitions, character_inventory, wallet
+from tests.mysql_instance import test_db
+from tests.test_simulated_routes import SignedRequestCase
+
+
+class RaidTests(SignedRequestCase):
+    def setUp(self):
+        self.db = test_db(self.enterContext(tempfile.TemporaryDirectory()))
+        database.player.initialize_saves(self.db)
+        self.config = (b"local-cipher", b"local-signature", 63000)
+        self.placeholder_defaults = False
+        self.catalog = character_definitions.load(self.db)
+        for index, user in enumerate(("1", "2")):
+            character_inventory.acquire_starter(self.db, user, index, index*4+1, self.catalog)
+            database.player.mark_tutorial_complete(self.db, user)
+
+    def target(self):
+        self.assertTrue(self.post("request_bigboss_top")["onSeason"])
+        boss, = self.post("request_bigboss_list", page_no=1)["bossList"]
+        return dict(uid=boss["uniqueID"], finder_id=boss["finderID"], lv=boss["lv"])
+
+    def test_finder_pays_once_and_recovers_the_same_raid(self):
+        target = self.target()
+        ready = self.post("request_bigboss_ready", **target)
+        self.assertEqual([item["point"] for item in ready["bpRates"]], [1, 2, 3])
+        args = dict(target, use_bp=2, helper_id=-1)
+        self.post("request_useBp", expected=2008)
+        start = self.post("request_bigboss_battleSeq", **args)
+        self.assertEqual(start, self.post("request_bigboss_battleSeq", **args))
+        seq = start["seq"]
+        self.assertEqual(seq["atk_rate"], 2.5)
+        slot, = seq["battle_sequence"][0]["slot_array"]
+        self.assertTrue(slot["boss"])
+        self.assertNotEqual(slot["param"]["em_race"], 1)
+        self.assertEqual(slot["param"]["model_id"], ready["bossParam"]["modelID"])
+        key = dict(return_key=seq["return_key"])
+        self.assertTrue(self.post("request_battle_return_check", **key)["bigboss"])
+        self.post("request_useBp")
+        self.post("request_useBp")
+        before = wallet.balance(self.db, "1")["money"]
+        args = dict(damage=slot["param"]["em_hpnow"]+1000, medal_boost_rate=1)
+        result = self.post("request_bigboss_result", **args)
+        self.assertEqual(result, self.post("request_bigboss_result", **args))
+        self.assertEqual((result["now_bp"], result["resultType"]), (1, 1))
+        self.assertEqual(result["damagePoint"], 50)
+        with database.activities.transaction(self.db) as tx:
+            self.assertEqual(tx.item_count("1", 18), 60)
+        self.assertEqual(wallet.balance(self.db, "1")["money"], before + result["ryo"])
+        self.assertFalse(self.post("request_battle_return_check", **key)["bigboss"])
+        self.assertEqual(self.post("request_bigboss_top")["point"], 60)
+        hit, = self.post("request_bigboss_history", page_no=1, **target)["historys"]
+        self.assertEqual((hit["attackNum"], hit["attackTotalValue"]), (1, 500))
+
+    def test_shared_raid_is_private_until_help_and_cannot_be_farmed_after_expiry(self):
+        self.post("request_request_friend", tgt_id=2)
+        self.post("request_approval_friend", "2", tgt_id=1)
+        target = self.target()
+        self.post("request_bigboss_ready", "2", **target, expected=2008)
+        self.post("request_bigboss_help", uid=target["uid"])
+        self.assertEqual(self.post("request_bigboss_list", "2", page_no=1)["bossNum"], 2)
+        boss = self.post("request_bigboss_ready", "2", **target)["bossParam"]
+        self.post("request_bigboss_battleSeq", "2", **target, use_bp=1, helper_id=1)
+        before = wallet.balance(self.db, "2")["money"]
+        with patch("game.server_clock.unix_seconds", return_value=boss["escapeTime"]):
+            result = self.post("request_bigboss_result", "2", damage=500, medal_boost_rate=1)
+            self.assertEqual((result["resultType"], result["damagePoint"], result["ryo"]), (3, 0, 0))
+            self.assertEqual(wallet.balance(self.db, "2")["money"], before)

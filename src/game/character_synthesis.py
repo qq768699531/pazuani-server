@@ -5,6 +5,7 @@ from game import character_inventory
 from game import character_evolution
 from game import puzzle_rules
 import database
+import database.activities
 import database.character
 from database import definitions as definition_database
 from game import numeric_rules
@@ -13,10 +14,13 @@ from game.domain.numeric_rules import MAX_CLIENT_INT as MAX_INT
 
 
 def campaign(tx, user):
-    # The last two days of each local event cycle, after three training clears.
+    # Project rule: three weekday-event wins unlock the last 48 hours of this cycle.
     now = server_clock.unix_seconds()
-    left = server_clock.week_end(now) - now
-    active = left <= 172800 and tx.training_state(user)[1] >= 3
+    end = server_clock.week_end(now)
+    left = end - now
+    activities = database.activities.Activities(tx.definition_connection())
+    active = (left <= 172800 and activities.value(user, "weekday.cycle") == end
+              and activities.value(user, "weekday.wins") >= 3)
     return dict(enableFlag=active, rate=1.5 if active else 1.0, last_second=left if active else 0)
 
 

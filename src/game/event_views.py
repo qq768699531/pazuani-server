@@ -1,35 +1,55 @@
-"""Personal event standings derived from committed training clears."""
+"""Awakening event progress follows owned target units and synthesis, not battle count."""
+
+from database.character import CharacterInventoryTransaction
+from game import gifts, wallet
 
 
-from game import battles
+# The two limited courses use distinct obtainable units. See docs/BOARD_EVENTS.md.
+AWAKE = {"awake": (21,), "special": (25, 29)}
+BONUS = 100
 
 
-def _challenge(mode, clears):
-    survival = mode == "survival"
-    money = battles.prize(battles.difficulty(clears))
-    reward = dict(em_item_type=9, em_id=0, em_level=0, em_awake=0, em_num=money, em_name=f"{money}両")
-    row = dict(em_difficulty=1, em_reward_id=1, reward_data=[reward], area_name="演習場")
-    if survival:
-        reward.update(em_times=clears+1, em_stage_num=1)
-        row.update(em_need_morale=1, em_stage_num=1, em_property="通常", stage_data=[1])
-    else:
-        reward.update(em_killcnt=clears+1)
-        row.update(em_area_id=1, damage_rate=1.0, defeat_add=0.0)
-    return {mode + "_id": 1, mode + "_text": f"演習場 クリア {clears} 回",
-            "data_num": 1, mode + "_data": [row], "advPartId": 0, "advPartPlayFlag": 0}
+def target(tx, user, mode, catalog):
+    index = tx.value(user, mode+".target")
+    char = AWAKE[mode][index]
+    if not gifts.available(char, catalog.get(char)):
+        raise LookupError("missing awakening event unit")
+    return char
 
 
-def handle(tx, user, action, data, view, party, enemy=None):
-    clears = tx.value(user, action.split("_")[0]+".wins")
-    if action in ("survival", "tough_enemy"):
-        return _challenge(action, clears)
-    money = battles.prize(battles.difficulty(clears))
-    if action == "awake_event_special":
-        return dict(text00="覚醒演習", text01=f"覚醒演習クリア {clears} 回。次回 {money}両")
-    if action == "awake_event":
-        view.update(modelId=enemy["model_id"], charaName=enemy["em_name"], attribute=enemy["em_attribute"],
-                    totalAwakeLv=sum(unit.get("awake", 0) for unit in party), incidence=100,
-                    cost=1, areaId=1, areaName="覚醒演習", eventId=1, rewardName=f"{money}両",
-                    nextPoint=clears+1)
-        return view
-    raise LookupError("unknown event")
+def _summary(char, catalog):
+    row = catalog[char]
+    p = row["param"]
+    return dict(rarity=p["rarity_id"], name=p["em_name"], modelId=row["model_id"],
+                attribute=p["em_attribute"], em_id=char)
+
+
+def handle(tx, user, mode, area, reward, catalog):
+    char = target(tx, user, mode, catalog)
+    unit = _summary(char, catalog)
+    stock = CharacterInventoryTransaction(tx.definition_connection())
+    level = sum(data["awake_param"]["lv"] for stored in (False, True)
+                for data, key, _ in stock.character_stock(user, stored=stored) if key == char)
+    metric = f"awake.claimed.{char}"
+    paid = tx.value(user, metric)
+    if reward:
+        # Both Army and CharaAwake request this check, including before any milestone.
+        if level > paid:
+            wallet.change(tx, user, money=BONUS * (level - paid))
+            tx.put(user, metric, level)
+        if mode == "awake":
+            return {}
+        next_index = tx.value(user, mode + ".target") + 1
+        change = level > paid and next_index < len(AWAKE[mode])
+        if change:
+            tx.put(user, mode + ".target", next_index)
+        following = _summary(target(tx, user, mode, catalog), catalog)
+        return dict(next=change, awakeLv=level, nowChara=dict(rarity=unit["rarity"], name=unit["name"]),
+                    nextChara=following)
+    view = dict(modelId=unit["modelId"], charaName=unit["name"], attribute=unit["attribute"],
+                totalAwakeLv=level, incidence=100.0, cost=1, areaId=area, areaName="覚醒合戦",
+                eventId=1 if mode == "awake" else 2, rewardName=f"{BONUS}両", nextPoint=paid+1,
+                bonusTime=0, forcedWebview=False, advPartId=0, advPartPlayFlag=0)
+    if mode == "special":
+        view.update(text00=unit["name"], text01=f"合計覚醒値 +1 ごとに{BONUS}両")
+    return view

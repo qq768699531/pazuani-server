@@ -68,20 +68,24 @@ class BlackScrollTests(test_simulated_routes.SignedRequestCase):
         panel = self.post("request_gacha_param2")["black"]
         self.assertEqual((panel["num"], panel["numExec"]), (1, 0))
 
-    def test_other_campaign_and_paid_tabs_cannot_consume_or_grant(self):
+    def test_other_campaign_and_paid_tabs_cannot_consume_a_black_scroll(self):
         self.grant_scrolls(1)
-        for kind in ("box", "gold", "rare", "stepup"):
+        for kind in ("gold", "rare", "stepup", "absolute"):
             fixtures.open_pool(self.db, kind, [89])
         page = self.post("request_gacha_param2")
-        self.assertFalse(page["gachaPossible"])
-        self.assertIsNone(page["rare"])
-        self.assertIsNone(page["stepup"])
+        self.assertTrue(page["gachaPossible"])
+        self.assertIsNone(page["absolute"])
+        self.assertEqual((page["rare"]["num"], page["stepup"][0]["num"]), (0, 0))
         before = self.post("request_user_item")
-        for group in (1, 16, 17, 24, 25, 32, 33, 999997, 999999, 987654):
+        for group in (1, 17, 24, 25, 32, 33, 999997, 987654):
             self.post("request_campaign_gacha", gacha_id=group, expected=400)
+        for group in (16, 999999):
+            self.post("request_campaign_gacha", gacha_id=group, expected=2002)
         self.post("request_campaign_gacha", gacha_id=True, http=400)
         self.post("request_campaign_gacha", http=400)
-        for action in ("create_bill_gacha", "apply_bill_gacha", "request_stepup_gacha"):
+        self.post("request_stepup_gacha", gacha_id=1, real_gacha_id=1, isUseItem=True,
+                  select_stepup=True, expected=2002)
+        for action in ("create_bill_gacha", "apply_bill_gacha"):
             self.post(action, gacha_id=1, expected=400)
             self.assertEqual(self.last_header["description"], "Feature disabled")
         self.assertEqual(self.post("request_user_item"), before)
@@ -107,11 +111,11 @@ class BlackScrollTests(test_simulated_routes.SignedRequestCase):
             tx.grant_item("1", 22, "黒の巻物", count, 65)
             tx.grant_item("1", 16, "other", 10, 59)
 
-    def test_page_advertises_only_a_configured_black_pool_and_uses_ticket_nine(self):
+    def test_page_keeps_configured_black_and_gold_balances_separate(self):
         self.grant_scrolls(1)
         fixtures.open_pool(self.db, "gold", [89])
         page = self.post("request_gacha_param2")
-        self.assertFalse(page["gachaPossible"])
+        self.assertTrue(page["gachaPossible"])
         self.assertEqual(page["gold"]["numExec"], 0)
         fixtures.open_pool(self.db, "black", [73])
         page = self.post("request_gacha_param2")
@@ -120,4 +124,8 @@ class BlackScrollTests(test_simulated_routes.SignedRequestCase):
         self.assertEqual((tab["num"], tab["defCost"], tab["nowCost"], tab["numExec"]), (1, 1, 1, 1))
         self.assertEqual(self.post("request_gacha_param2", "2")["black"]["num"], 0)
         self.catalog[73]["resource_only"] = True
+        page = self.post("request_gacha_param2")
+        self.assertTrue(page["gachaPossible"])
+        self.assertEqual(page["black"]["numExec"], 0)
+        self.catalog[89]["resource_only"] = True
         self.assertFalse(self.post("request_gacha_param2")["gachaPossible"])

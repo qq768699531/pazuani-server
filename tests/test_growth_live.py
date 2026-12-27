@@ -61,7 +61,7 @@ class GrowthLiveTests(SignedRequestCase):
     def test_seed_supports_starter_chains_and_normal_campaign_materials(self):
         catalog = character_definitions.load(self.db)
         routes = character_evolution.routes(catalog)
-        for attribute, key in enumerate((1, 5, 9)):
+        for attribute, key in enumerate((1, 5, 9, 13, 17)):
             self.assertEqual([routes.get(i) for i in range(key, key + 3)], list(range(key + 1, key + 4)))
             for stage in range(4):
                 unit = catalog[key + stage]
@@ -70,9 +70,9 @@ class GrowthLiveTests(SignedRequestCase):
                                  (stage + 3, attribute, (stage + 1) * 20, (stage + 1) * 3))
                 self.assertLess(param["em_hpmini"], param["em_hpmax"])
                 self.assertEqual(param["em_spat"]["em_spatname"], "十文字")
-                self.assertEqual(param["em_cnat"]["em_cnatname"], f"{'火水風'[attribute]}の刀LV{stage+1}")
+                self.assertEqual(param["em_cnat"]["em_cnatname"], f"{'火水風光闇'[attribute]}の刀LV{stage+1}")
             self.assertEqual(catalog[key+3]["param"]["em_cnat4"]["em_cnatname"],
-                             f"属性特攻・{'嵐炎氷'[attribute]}LV4")
+                             f"属性特攻・{'嵐炎氷魔聖'[attribute]}LV4")
         self.assertEqual((catalog[21]["name"], catalog[21]["param"]["em_maxlv"]), ("熱血足軽", 10))
         for key in (21, 22, 37, 45, 49, 61, 65, 67, 69, 71, 83, 87, 91):
             self.assertFalse(catalog[key]["name"].startswith("Character "))
@@ -143,6 +143,23 @@ class GrowthLiveTests(SignedRequestCase):
         self.assertEqual(self.money(), before - 100)
         stock = self.post("request_stock")["stock_array"]
         self.assertCountEqual([c["char_id"] for c in stock], [41, 73, 89])
+
+    def test_six_holy_and_dark_recipes_consume_the_correct_materials(self):
+        self.catalog = character_definitions.load(self.db)
+        for first, base, symbol in ((13, 1040, "聖"), (17, 1030, "魔")):
+            recipes = ((("丸薬", "の枝"), [1, 2]),
+                       (("の般若仮面", "の般若仮面", "の家紋"), [3, 3, 4]),
+                       (("の魂", "の魂", "の印籠", "の印籠", "の神酒"), [5, 5, 6, 6, 7]))
+            for step in (2, 1, 0):
+                suffixes, ids = recipes[step]
+                key = first + step
+                self.grant(key, 0, lv=(step + 1)*20)
+                preview = self.post("request_evo_chara_id", em_id=key, awake_lv=0)
+                self.assertEqual(preview["evo_chara_id"], key + 1)
+                self.assertEqual([m["item_id"] for m in preview["material_array"]], [base + i for i in ids])
+                self.add_ingredients([symbol + suffix for suffix in suffixes])
+                self.compose("1", key, preview)
+                self.assertFalse(any(item["evo_item_num"] for item in self.post("request_evo_item_stock")["item_array"]))
 
     def test_starter_level_to_evolution_retains_selection_and_updates_all_teams(self):
         self.catalog = character_definitions.load(self.db)

@@ -2,7 +2,7 @@
 import json
 import logging
 
-from game import server_clock
+from game import battles, event_boards, quest_campaign, server_clock, wallet
 from game.quest_map_assets import load_map
 
 
@@ -102,9 +102,16 @@ def _read(db):
     try:
         if path.is_symlink():
             raise ValueError("linked quest definition")
-        source = json.loads(path.read_text(encoding="utf-8-sig"))
-        param = _project(source)
-        grid = load_map(param["map_id"], db.assets)
+        if path.exists():
+            source = json.loads(path.read_text(encoding="utf-8-sig"))
+            param = _project(source)
+            # Captured QuestParam files supply map data only. Economy belongs to the course.
+            source = {"boards": source.get("boards")}
+            grid = load_map(param["map_id"], db.assets)
+        else:
+            grid = load_map(1, db.assets)
+            source = quest_campaign.course(grid)
+            param = source["quest"]
         masses = _validate(param, grid)
         if param["end_time"] <= server_clock.unix_seconds():
             param["is_outside_period"] = True
@@ -114,8 +121,181 @@ def _read(db):
         raise LookupError("QuestParam missing or invalid") from exc
 
 
-def handle(db, tx, user, action, data, identity):
-    source, param, grid, masses = _read(db)
+def _prefix(param):
+    return f'quest.{param["quest_id"]}.{param["map_id"]}.'
+
+
+def _matches(data, **fields):
+    return all(type(data.get(key)) is type(value) and data[key] == value for key, value in fields.items())
+
+
+def _points(tx, user, source, prefix, ids):
+    values = {row["search_point_id"]: row["get_point"] for row in source["quest_search_point"]}
+    amount = sum(values[i] for i in ids)
+    key = prefix + "search_point"
+    before = tx.value(user, key, source["quest_player"]["search_point"])
+    total = tx.put(user, key, before + amount)
+    rewards = []
+    interval = source.get("milestone")
+    if interval:
+        for count in range(before // interval + 1, total // interval + 1):
+            rewards.append(dict(search_point=count * interval, reward_name=f'{source["money"]}両'))
+        if rewards:
+            wallet.change(tx, user, money=source["money"] * len(rewards))
+    return dict(get_search_point=amount, search_point_total_before=before,
+                reward_param=rewards, is_reward_get=bool(rewards))
+
+
+def _state(tx, user, param, prefix):
+    player = param["quest_player"]
+    for key in ("pos_id_x", "pos_id_y", "remaining_step_num", "search_point"):
+        player[key] = tx.value(user, prefix + key, player[key])
+    player["hp_rate"] = tx.value(user, prefix + "hp", round(player["hp_rate"] * 10000)) / 10000
+    player["key_num_array"] = [tx.value(user, prefix + f"key.{i}", count)
+                               for i, count in enumerate(player["key_num_array"])]
+    param["quest_map_obj"] = [obj for obj in param["quest_map_obj"]
+                              if not tx.value(user, prefix + "used." + str(obj["uid"]))]
+    return player
+
+
+def _door(tx, user, data, obj, prefix, player):
+    if not obj or not 7 <= obj["type"] <= 12 or not _matches(data, obj_type=obj["type"]):
+        raise LookupError("unknown door")
+    index = obj["type"] - 8
+    opened = index < 0 or bool(player["key_num_array"][index])
+    if opened:
+        if index >= 0:
+            tx.put(user, prefix + f"key.{index}", player["key_num_array"][index]-1)
+        tx.put(user, prefix + "used." + str(obj["uid"]), 1)
+        tx.store(user, prefix + "door", dict(x=obj["pos_id_x"], y=obj["pos_id_y"], kind=obj["type"]))
+    return dict(is_open=opened, is_unlock_skill=False, unlock_skill_chara_name="", unlock_skill_name="")
+
+
+def _move(tx, user, source, param, grid, masses, prefix, data, action):
+    player = param["quest_player"]
+    x, y = _position(player, grid)
+    nx, ny = _position(data, grid)
+    if abs(x-nx) + abs(y-ny) != 1:
+        raise LookupError("invalid quest move")
+    obj = next((o for o in param["quest_map_obj"] if _position(o, grid) == (nx, ny)), None)
+    kind = obj["type"] if obj else 0
+    if action == "quest_open_door":
+        return _door(tx, user, data, obj, prefix, player)
+    steps = player["remaining_step_num"]
+    if not steps or _position(data, grid, "old_") != (x, y) or data.get("is_warp"):
+        raise LookupError("invalid quest move")
+    mass = masses[grid.at(nx-1, ny-1)]
+    flag = mass["move_flag"]
+    if flag and flag not in player["movable_flag_array"]:
+        raise LookupError("impassable mass")
+    symbol = kind in source.get("symbols", {})
+    if data.get("is_symbol_encount", False) is not symbol:
+        raise LookupError("invalid symbol encounter")
+    if mass["damage_value"] or kind not in (0, 1, 13, 19, 40, 41) and not symbol:
+        raise LookupError("unsupported quest interaction")
+    door = tx.snapshot(user, prefix+"door")
+    ids = [1]
+    if door:
+        if (door["x"], door["y"]) == (nx, ny):
+            ids.append(7)
+            if data.get("obj_type") == door["kind"]:
+                kind = door["kind"]
+        tx.store(user, prefix+"door", None)
+    if "obj_type" in data and not _matches(data, obj_type=kind) and not (
+            kind in (40, 41) and _matches(data, obj_type=0)):
+        raise LookupError("object changed")
+    if kind in (1, 13, 19):
+        if kind == 13:
+            tx.put(user, prefix + "key.0", player["key_num_array"][0]+1)
+        elif kind == 19:
+            wallet.change(tx, user, money=_integer(obj["param1"]))
+        else:
+            event_boards.offer(tx, user, prefix+"gift", obj_uid=obj["uid"])
+        tx.put(user, prefix+"used."+str(obj["uid"]), 1)
+        ids.append(11 if kind == 1 else 5)
+    ticket = None
+    if symbol or (not kind and mass["ene_encount_rate"]):
+        table = mass["ene_encount_table_id"]
+        char = source["symbols"][kind] if symbol else source["encounters"][table]
+        uid = obj["uid"] if symbol else 0
+        ticket = dict(quest_id=param["quest_id"], map_id=param["map_id"], char=char, pos_id_x=nx, pos_id_y=ny,
+                      points=dict(quest_search_point=param["quest_search_point"],
+                                  quest_player=dict(search_point=player["search_point"]),
+                                  milestone=source["milestone"], money=source["money"]),
+                      obj_type=kind, symbol=symbol, table=table, uid=uid,
+                      hp=tx.value(user, prefix+f"hp.{uid}", 100) if symbol else 100)
+    tx.store(user, prefix+"ticket", ticket)
+    tx.put(user, prefix+"pos_id_x", nx)
+    tx.put(user, prefix+"pos_id_y", ny)
+    tx.put(user, prefix+"remaining_step_num", steps-1)
+    rewards = _points(tx, user, source, prefix, ids)
+    return dict(is_outside_period=False, is_reward_get=rewards["is_reward_get"], reward_param=rewards["reward_param"])
+
+
+def encounter(db, tx, user, action, data):
+    _, param, _, _ = _read(db)
+    ticket = tx.snapshot(user, _prefix(param)+"ticket")
+    symbol = action.endswith("_symbol_encount")
+    if (not ticket or param["is_outside_period"] or ticket["symbol"] != symbol
+            or not _matches(data, em_quest_id=param["quest_id"])):
+        raise LookupError("quest battle unavailable")
+    fields = {k: ticket[k] for k in ("map_id", "pos_id_x", "pos_id_y", "obj_type")} if symbol else {
+        "ene_encount_table_id": ticket["table"]}
+    if not _matches(data, **fields):
+        raise LookupError("invalid quest battle position")
+    return ticket
+
+
+def win(tx, user, run):
+    ticket = run["encounter"]
+    prefix = _prefix(ticket)
+    if tx.snapshot(user, prefix+"ticket") != ticket:
+        raise LookupError("expired quest battle")
+    if ticket["symbol"]:
+        tx.put(user, prefix+"used."+str(ticket["uid"]), 1)
+    tx.store(user, prefix+"ticket", None)
+    run["quest_result"] = _points(tx, user, ticket["points"], prefix, [8 if ticket["symbol"] else 2])
+
+
+def _report(tx, user, action, data, param, prefix):
+    run = tx.snapshot(user, "board.battle")
+    if not run or run["mode"] != "quest" or _prefix(run["encounter"]) != prefix:
+        raise LookupError("quest battle unavailable")
+    ticket = run["encounter"]
+    if action == "quest_user_update_for_result":
+        hp = data.get("set_hp_rate")
+        if ("quest_result" not in run or type(hp) not in (float, int) or not 0 <= hp <= 1
+                or not _matches(data, is_symbol_encount=ticket["symbol"])
+                or ticket["symbol"] and not _matches(data, obj_type=ticket["obj_type"])):
+            raise LookupError("missing quest victory")
+        if not run.get("reported"):
+            tx.put(user, prefix+"hp", round(hp*10000))
+            run["reported"] = True
+    elif action == "quest_user_update_symbol_encount":
+        damage = data.get("damage")
+        if (not ticket["symbol"] or type(damage) is not int or not 0 <= damage < 2**63
+                or not _matches(data, **{k: ticket[k] for k in ("map_id", "pos_id_x", "pos_id_y", "obj_type")})):
+            raise LookupError("wrong symbol")
+        if "damage" in run and run["damage"] != damage:
+            raise LookupError("conflicting damage")
+        if not run["settled"] or run.get("lost"):
+            tx.put(user, prefix+"hp."+str(ticket["uid"]), max(1, ticket["hp"] - damage))
+        run["damage"] = damage
+    elif action == "quest_user_update_for_lose":
+        if run["settled"] and not run.get("lost"):
+            raise LookupError("already won")
+        if not run["settled"]:
+            for axis in "xy":
+                tx.put(user, prefix+"pos_id_"+axis, param["start_pos_id_"+axis])
+            tx.put(user, prefix+"hp", 10000)
+            tx.store(user, prefix+"ticket", None)
+            run.update(settled=True, lost=True)
+    tx.store(user, "board.battle", run)
+    return run["quest_result"] if action.endswith("_result") else {}
+
+
+def handle(db, tx, user, action, data, catalog):
+    config, param, grid, masses = _read(db)
     for field in ("quest_id", "map_id"):
         if field in data and _integer(data[field]) != param[field]:
             raise LookupError("wrong quest map")
@@ -124,49 +304,63 @@ def handle(db, tx, user, action, data, identity):
     if param["is_outside_period"] and action != "quest":
         raise LookupError("quest outside period")
     if action == "quest_board":
-        boards = source.get("boards")
+        boards = config.get("boards")
         board_id = str(_integer(data["board_id"]))
         if not isinstance(boards, dict) or not isinstance(boards.get(board_id), str):
             raise LookupError("missing quest board")
         return {"text": boards[board_id]}
-    player = param["quest_player"]
-    prefix = f'quest.{param["quest_id"]}.{param["map_id"]}.'
-    for key in ("pos_id_x", "pos_id_y", "remaining_step_num", "search_point"):
-        player[key] = tx.value(user, prefix + key, player[key])
-    x, y = _position(player, grid)
+    prefix = _prefix(param)
+    if action == "explorer_event_start":
+        if not _matches(data, area_id=battles.BOARD_AREAS["quest"]):
+            raise LookupError("invalid exploration area")
+        tx.put(user, prefix+"entered", server_clock.unix_seconds())
+        return {}
+    if action in ("quest_user_update_for_result", "quest_user_update_for_lose", "quest_user_update_symbol_encount"):
+        if not _matches(data, quest_id=param["quest_id"]):
+            raise LookupError("wrong quest id")
+        return _report(tx, user, action, data, param, prefix)
+    if action.endswith("_present"):
+        if action.endswith("_add_present") and not _matches(data, quest_id=param["quest_id"]):
+            raise LookupError("wrong present event")
+        return event_boards.present(tx, user, action, "quest", data, prefix+"gift")
+    source = dict(config, quest_player=param["quest_player"],
+                  quest_search_point=param["quest_search_point"])
+    player = _state(tx, user, param, prefix)
     if action == "quest":
-        player.update(identity)
+        player.update(event_boards.player(tx, user, catalog))
+        if not param["is_outside_period"] and not tx.value(user, prefix+"joined"):
+            for key in ("pos_id_x", "pos_id_y", "search_point"):
+                tx.put(user, prefix+key, player[key])
+            tx.put(user, prefix+"joined", 1)
+        param.update(event_boards.social(tx, user, "quest", catalog, prefix))
         return param
     steps = player["remaining_step_num"]
+    if action in ("quest_charge", "use_bp_quest"):
+        charge = _integer(config.get("charge", 0))
+        if charge <= 0:
+            raise LookupError("missing quest charge")
+        if action == "quest_charge":
+            if not _matches(data, quest_id=param["quest_id"]):
+                raise LookupError("unknown quest")
+            tx.put(user, prefix+"quote", charge)
+            return dict(base_step=charge, bonus_step=0, is_outside_period=False)
+        if tx.value(user, prefix+"quote") != charge:
+            raise LookupError("no step request")
+        state = battles.spend(tx, user, "bp", 1)
+        tx.put(user, prefix+"remaining_step_num", steps+charge)
+        tx.put(user, prefix+"quote", 0)
+        return dict(m_bp_rec_all=state["bp_full"], is_outside_period=False)
+    if not _matches(data, quest_id=param["quest_id"], map_id=param["map_id"]):
+        raise LookupError("missing quest movement identity")
+    run = tx.snapshot(user, "board.battle")
+    if run and not run["settled"] and run["mode"] == "quest":
+        raise LookupError("finish quest battle first")
     if action == "quest_user_move":
         if data.get("is_return"):
             return {"remaining_step_num": steps}
         if not steps:
             raise LookupError("no steps left")
-        return {"remaining_step_num": steps - 1}
-    if action != "quest_user_update" or data.get("is_warp") or data.get("is_symbol_encount"):
-        raise LookupError("quest action undefined")
-    # MyPageQuestTop.WhiteCellKind has four directions. GetQuestMapCell
-    # converts from one-based coordinates to the packed row-major grid.
-    try:
-        nx, ny = _position(data, grid)
-        old = _position(data, grid, "old_")
-    except ValueError as exc:
-        raise LookupError("invalid quest position") from exc
-    if not steps or old != (x, y) or abs(x-nx) + abs(y-ny) != 1:
-        raise LookupError("invalid quest move")
-    mass = masses[grid.at(nx-1, ny-1)]
-    flag = mass["move_flag"]
-    if flag and flag not in player["movable_flag_array"]:
-        raise LookupError("impassable mass")
-    if mass["damage_value"] or mass["ene_encount_rate"] or any(
-            _position(obj, grid) == (nx, ny) and obj["type"] not in (0, 40, 41)
-            for obj in param["quest_map_obj"]):
-        raise LookupError("quest interaction undefined")
-    # AddSearchPoint(ONE_STEP) uses the definition, never a client-supplied amount.
-    points, = [row["get_point"] for row in param["quest_search_point"] if row["search_point_id"] == 1]
-    tx.put(user, prefix + "pos_id_x", nx)
-    tx.put(user, prefix + "pos_id_y", ny)
-    tx.put(user, prefix + "remaining_step_num", steps-1)
-    tx.put(user, prefix + "search_point", player["search_point"] + points)
-    return dict(is_outside_period=False, is_reward_get=False, reward_param=[])
+        return {"remaining_step_num": steps-1}
+    if action not in ("quest_user_update", "quest_open_door"):
+        raise LookupError("unknown quest action")
+    return _move(tx, user, source, param, grid, masses, prefix, data, action)

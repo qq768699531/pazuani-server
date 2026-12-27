@@ -209,10 +209,10 @@ def handle(db, user, action, payload, catalog):
             rows = [(key, _summary(tx, key, rules)) for key in keys]
             offers = {row["friend_id"]: _support_status(tx, user, row["friend_id"], key in linked, now)
                       for key, row in rows if key in linked or action == "battle_friend_list"}
-            if action == "battle_friend_list" and not payload["big_boss"]:
-                if offers:
+            if action == "battle_friend_list":
+                if offers and not payload["big_boss"]:
                     tx.put(user, "support.listed", now)
-                else:
+                if not offers:
                     # The selection and result screens both require a real leader to render.
                     # Only a positive friend_id lends that unit (MyPageBattle 0x5B7510).
                     level, cost, capacity = limits(tx, user, rules)

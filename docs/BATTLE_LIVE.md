@@ -36,7 +36,7 @@
 | --- | --- |
 | stage_id、stage_name、adv_part_id | 同一关卡各区域必须同名、同剧情入口。非零剧情入口须在 MySQL 的 story_schedule 中有对应的 (adv_part_id, area_id)，并匹配 stage_id、消费和波数，实际事件至少一项为正，满足前置剧情才开放。0 仅表示没有绑定正数剧情号。 |
 | no_story | 可选布尔值。仅在 adv_part_id 为 0 时可设为 true，明确允许[003 并行查询](STORY_V63000.md)返回当前已解锁区域的无事件状态。 |
-| area_id、area_name、requires | 区域号全表唯一，不能与默认顺序物语重号。requires 为前置区域号数组，只能引用前面的行，全部通关后解锁。 |
+| area_id、area_name、requires | 区域号全表唯一，不能与默认顺序物语、棋盘战 62001–62004、强敌 63001–63004、生存 63101–63103、钥匙战 63201 或[曜日关卡](WEEKDAY_BATTLES.md)重号。requires 为前置区域号数组，只能引用前面的行，全部通关后解锁。 |
 | area_consumption、money、exp | 正整数士气和非负整数基础钱、统帅经验。 |
 | bg_id、bgm_id、boss_bgm_id、game_time | 正整数，按已核对的资源和时间提供。当前只检查数值，不证明资源文件存在。 |
 | enemies | 非空数组，按波次排列。每项包含 chara_id、lv，武将须有可用定义和模型，等级在定义范围内。提供 source_no 时须同时提供正整数 turns，资料号与武将模型必须匹配。敌方数值仅应用于战斗副本。 |

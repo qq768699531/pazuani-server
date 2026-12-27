@@ -21,7 +21,7 @@ CharacterLvupResponse.getExp（0x6D6CD0）按 rarity_id 查 rarity，再按 em_u
 
 用户指定沿用项目武将成长公式和素材配置，按定义库 star_level 生成 ★N，star_id 仅用作 rarity_id。上述配置不代表原服数值。目录缺失、星级冲突或累计门槛超出客户端有符号整数范围时返回 HTTP 503。
 
-> **当前开放范围**　Android 6.3.0 的 [187 条签名 POST 中开放 97 条](V63000_ROUTES.md)。各路径仍校验模式、配置和存档。新档可以从[教程](FIRST_PLAY.md)进入[普通合战和物语](BATTLE_LIVE.md)。排期、掉率和部分成长数值包含项目推断。
+> **当前开放范围**　Android 6.3.0 的 [187 条签名 POST 中开放 175 条](V63000_ROUTES.md)。各路径仍校验模式、配置和存档。新档可以从[教程](FIRST_PLAY.md)进入[普通合战和物语](BATTLE_LIVE.md)。[曜日限定合战](WEEKDAY_BATTLES.md)、[讨伐与挑战](CHALLENGE_BATTLES.md)、[探索与双六](BOARD_EVENTS.md)、[任务](SECONDARY_LIVE.md)和[商店](SHOP_LIVE.md)各自校验活动状态、资源和结算资格。排期、掉率和部分成长数值包含项目推断。
 
 启动与安全配置见[服务操作说明](SERVER.md)。新闻、资源及客户端接口由同一 HTTP 服务提供；数据库保存游戏状态。接口与数据结构以服务代码为准，不将本文作为最终协议契约。
 

@@ -95,7 +95,7 @@ class AccountServer(ThreadingHTTPServer):
             worker.join()
 
     def initialize_guide_pools(self):
-        gacha.seed_guide_pools(self.db, self.character_catalog)
+        gacha.seed_guide_pools(self.db, self.character_catalog, startup=True)
 
     def initialize_helpers(self):
         character_inventory.initialize_helpers(self.db, self.character_catalog)

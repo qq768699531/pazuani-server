@@ -43,7 +43,7 @@ class AdminHttpTests(unittest.TestCase):
         character_inventory.initialize(path)
         database.player.create_save(path, "player-1", 1)
         database.player.create_save(path, "player-2", 2)
-        database.player.put_item(path, "player-1", 7, 3, 0, "Item", "", 0, 0)
+        database.player.put_item(path, "player-1", 707, 3, 0, "Item", "", 0, 0)
         self.server = SimpleNamespace(
             db=path, server_address=("0.0.0.0", 53184), game_endpoint=endpoint(53184, "192.168.1.2", "192.168.1.0/24"),
             admin_lock=threading.Lock(), preview_lock=threading.Lock(), character_catalog=character_definitions.load(path),
@@ -498,7 +498,7 @@ class AdminHttpTests(unittest.TestCase):
         db = self.server.db
 
         def save(values, expected=None):
-            body = json.dumps(dict(item_id=7, values=values, expected=expected)).encode()
+            body = json.dumps(dict(item_id=707, values=values, expected=expected)).encode()
             return self.request("POST", path, body, origin="http://192.168.1.2:53184")[0]
 
         values = dict(use_item_id=0, name="Potion", txt="Heal", ctgry_id=1, icon_id=45)
@@ -506,26 +506,26 @@ class AdminHttpTests(unittest.TestCase):
         self.assertEqual(save(values), 404)
         with database.core.connect(db) as connection, connection:
             connection.execute("INSERT INTO item_master (item_id,use_item_id,name,txt,ctgry_id,icon_id) "
-                               "VALUES (7,0,'Old','',1,45)")
+                               "VALUES (707,0,'Old','',1,45)")
         def selected():
-            return next(r for r in json.loads(self.request("GET", path)[1])["items"] if r["item_id"] == 7)
+            return next(r for r in json.loads(self.request("GET", path)[1])["items"] if r["item_id"] == 707)
 
         original = selected()
         self.assertEqual(save(values, original["revision"]), 200)
         self.assertEqual(save(values), 400)
         row = selected()
         self.assertEqual(row["values"], values)
-        self.assertEqual(database.player.items(db, "player-1"), [(7, 3, 0, "Potion", "Heal", 1, 45)])
-        self.assertEqual(database.player.item_parameters(db, "player-2", 7), (0, "Potion", "Heal", 1, 45))
+        self.assertEqual(database.player.items(db, "player-1"), [(707, 3, 0, "Potion", "Heal", 1, 45)])
+        self.assertEqual(database.player.item_parameters(db, "player-2", 707), (0, "Potion", "Heal", 1, 45))
         self.assertEqual(database.player.items(db, "player-2"), [])
         self.assertEqual(save(dict(values, use_item_id=1), row["revision"]), 400)
         self.assertEqual(selected(), row)
-        self.assertEqual(database.player.item_parameters(db, "player-1", 7), (0, "Potion", "Heal", 1, 45))
+        self.assertEqual(database.player.item_parameters(db, "player-1", 707), (0, "Potion", "Heal", 1, 45))
         self.assertEqual(save(None, row["revision"]), 400)
         row = selected()
         self.assertEqual(save(None, row["revision"]), 400)
         self.assertEqual(selected(), row)
-        self.assertEqual(database.player.items(db, "player-1"), [(7, 3, 0, "Potion", "Heal", 1, 45)])
+        self.assertEqual(database.player.items(db, "player-1"), [(707, 3, 0, "Potion", "Heal", 1, 45)])
 
     def test_friend_admin_is_read_only(self):
         path = "/admin/api/friends"
@@ -1131,7 +1131,7 @@ class AdminHttpTests(unittest.TestCase):
         with database.core.connect(self.server.db) as connection, connection:
             connection.execute("INSERT INTO player_wallets VALUES ('player-1', 0, 0)")
         self.assertEqual(post("/admin/api/player", {"user_id": "player-1", "changes": {
-            "wallet": {"money": 100, "anitama": 20, "expected": {"money": 0, "anitama": 0}}, "items": [{"id": 7, "quantity": 9, "expected": 3}]}}), 200)
+            "wallet": {"money": 100, "anitama": 20, "expected": {"money": 0, "anitama": 0}}, "items": [{"id": 707, "quantity": 9, "expected": 3}]}}), 200)
         self.assertEqual(post("/admin/api/player", {"user_id": "player-1", "changes": {
             "wallet": {"money": 200, "anitama": 30, "expected": {"money": 100, "anitama": 20}},
             "items": [{"id": 999, "quantity": 1, "expected": 0}]}}), 404)

@@ -24,9 +24,13 @@ class MobageBankTests(unittest.TestCase):
         for index, mode in enumerate(("item", "gacha", "boss_gacha", "stepup_gacha")):
             receipt = f"local-{index:032x}"
             with database.activities.transaction(self.db) as tx:
-                tx.record("1", receipt, None, (mode, 1, 1, -1), 100)
+                tx.record("1", receipt, None, (mode, 1, 1, 73), 100)
             with self.assertRaises(LookupError):
                 self.confirm(receipt, "2")
+            if mode != "boss_gacha":
+                with self.assertRaises(LookupError):
+                    self.confirm(receipt)
+                continue
             for _ in range(2):
                 response = self.confirm(receipt)
                 self.assertEqual(response["callback"], "TransactionWithDialogCompleteSuccess")
@@ -44,15 +48,15 @@ class MobageBankTests(unittest.TestCase):
 
         receipt = "local-" + "a" * 32
         with database.activities.transaction(self.db) as tx:
-            tx.record("1", receipt, None, ("gacha", 1, 1, -1), 100)
+            tx.record("1", receipt, None, ("boss_gacha", 1, 1, 73), 100)
         self.assertEqual(invoke(mobage_bank.PENDING), "open")
         with self.assertRaises(LookupError):
             invoke(mobage_bank.CLOSE)
         self.assertEqual(invoke(mobage_bank.CANCEL), "canceled")
         self.assertEqual(invoke(mobage_bank.GET), "canceled")
         with database.activities.transaction(self.db) as tx:
-            self.assertIsNone(tx.lookup("1", receipt, "gacha"))
-            self.assertIsNone(tx.receipt("1", None, ("gacha", 1, 1, -1), 0))
+            self.assertIsNone(tx.lookup("1", receipt, "boss_gacha"))
+            self.assertIsNone(tx.receipt("1", None, ("boss_gacha", 1, 1, 73), 0))
         for action in (mobage_bank.PENDING, mobage_bank.OPEN, mobage_bank.CONTINUE):
             with self.assertRaises(LookupError):
                 invoke(action)
@@ -62,14 +66,15 @@ class MobageBankTests(unittest.TestCase):
             tx.record("1", receipt, None, ("item", 1, 1, -1), 100)
         with self.assertRaises(LookupError):
             invoke(mobage_bank.CANCEL)
-        self.assertEqual(invoke(mobage_bank.CLOSE), "closed")
-        self.assertEqual(invoke(mobage_bank.CLOSE), "closed")
+        with self.assertRaises(LookupError):
+            invoke(mobage_bank.CLOSE)
 
-    def test_pending_costume_order(self):
+    def test_unverified_costume_order_is_never_confirmed(self):
         receipt = "local-" + "d" * 32
         with database.activities.transaction(self.db) as tx:
             tx.store("1", "costume_bill", {"id": receipt})
-        self.assertEqual(self.confirm(receipt)["status"], "OK")
+        with self.assertRaises(LookupError):
+            self.confirm(receipt)
         with self.assertRaises(LookupError):
             self.confirm(receipt, "2")
         with database.activities.transaction(self.db) as tx:

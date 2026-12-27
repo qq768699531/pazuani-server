@@ -25,7 +25,10 @@ class CampaignProtocolTests(SignedRequestCase):
         self.post("request_mypage_battle_start", **args)
         self.post("request_adv_part_data", adv_part_id=stage["adv_part_id"], area_id=area["area_id"])
         self.assertEqual(self.post("request_my_friend_data")["friendList"], [])
-        self.assertEqual(self.post("request_battle_friend_list", big_boss=True)["drawList"], [])
+        solo, = self.post("request_battle_friend_list", big_boss=True)["drawList"]
+        self.assertEqual((solo["param"]["friend_id"], solo["point"], solo["use_timer"]), (-1, 0, 0))
+        raid = self.post("request_battle_compo", help=-1, discovery=0, big_boss=True)
+        self.assertEqual(raid["equip_array"][5]["char_id"], -1)
         rows = self.post("request_battle_friend_list", big_boss=False)["drawList"]
         self.assertEqual(len(rows), 1, "MyPageBattleFriendListTask requires a selectable row")
         row, = rows

@@ -1,8 +1,9 @@
-"""Signed v63000 local simulations. Unknown URLs never enter this dispatcher."""
+"""Dispatch signed v63000 activity, inventory and shop requests."""
 
 import database.player
 import database.activities
 from game import battles
+from game import challenge_battles
 from game import event_battles
 from game import raids
 from game import play_actions
@@ -64,7 +65,8 @@ def _direct_draw(db, user, action, payload, catalog):
     if "local_request_id" in payload and not isinstance(request_id, str):
         raise ValueError("invalid draw key")
     units = gacha.draw(db, user, 1, request_id, catalog=catalog, random_pool=True,
-                       mode=action.removesuffix("_gacha"), target=target, group=group)
+                       mode=action.removesuffix("_gacha"), target=target, group=group,
+                       area=payload.get("area_id"), level=payload.get("chara_lv"))
     return gacha.response(action.removesuffix("_gacha"), units, target=target)
 
 
@@ -83,17 +85,18 @@ def dispatch(handler, payload):
         if action in BOSS_ACTIONS:
             return _boss_request(server, user, action, payload)
         catalog = getattr(server, "character_catalog", None)
-        enabled = getattr(server, "character_inventory_enabled", False) and getattr(
-            server, "character_placeholder_defaults", False)
+        enabled = bool(getattr(server, "character_inventory_enabled", False) and catalog)
         if action.startswith("bigboss_"):
             return raids.handle(db, user, action, payload, catalog)
+        if action in challenge_battles.ACTIONS:
+            return challenge_battles.handle(db, user, action, payload, catalog)
         if action in event_battles.ACTIONS:
             return event_battles.handle(db, user, action, payload, catalog)
         if action in ("evo_chara", "evo_chara_id", "evo_compo") and not (
                 getattr(server, "character_inventory_enabled", False) and catalog):
             return _unavailable(handler, action)
         if action in play_actions.ACTIONS:
-            if action in ("stock_add", "boss_get_persuasion", "exchange_anitama_execute",
+            if action in ("CharaParameter", "exchange_anitama_execute",
                           "grace_equip", "grace_hoju_synthesis", "box_gacha_reset") and not enabled:
                 return _unavailable(handler, action)
             if action.startswith("costume_change") and not enabled:

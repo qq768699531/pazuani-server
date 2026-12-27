@@ -1,14 +1,15 @@
-"""Persistent shared raid. Only the finder and invited local friends can join."""
-from copy import deepcopy
+"""Persistent shared raid. Only the finder and invited friends can join."""
 import math
 from datetime import datetime, timezone
 
 from game import battles
 from game import puzzle_rules
 import database.activities
+import database.gacha
+import database.gift_store
 from game import friends
+from game import gacha, gifts
 from game import server_clock
-from game.simulated_catalog import VIEWS
 
 
 class RaidError(LookupError):
@@ -16,14 +17,31 @@ class RaidError(LookupError):
         self.code = code
 
 
+def available(catalog):
+    return bool(gacha.pool_ids(catalog))
+
+
+def give_item(tx, user, item, amount):
+    items = database.gift_store.items(tx.definition_connection())
+    reward = dict(kind="item", id=item, amount=amount)
+    if item not in items or items[item][0] != item or not gifts.fits(tx, user, [reward], items, {}):
+        raise LookupError("battle item unavailable")
+    gifts.grant(tx, user, reward, None, items, {}, server_clock.unix_seconds(), None, "")
+
+
+def give_medals(tx, user, kind, amount):
+    give_item(tx, user, database.gacha.UNIT_COSTS[kind].item, amount)
+
+
 def _new(tx, user, catalog, level, now):
     # 讨伐从公开武将中选敌，协战和重试沿用生成时的武将参数。
     char = battles.enemy(tx, user, "raid", level, catalog)
-    param = catalog[char]["param"]
+    # GameDirector 0x78F830 treats the single enemy's race 1 as an ordinary fight.
+    param = dict(catalog[char]["param"], em_race=2, em_race_name="妖魔")
     number = tx.public_id(user)
     maximum = 500 * min(level, 100)
     boss = dict(name=param["em_name"], lv=level, modelID=param["model_id"],
-                attributeID=param["em_attribute"], raceName=param.get("em_race_name") or "妖魔",
+                attributeID=param["em_attribute"], raceName=param["em_race_name"],
                 hp=maximum, hpMax=maximum, currentTime=now, escapeTime=now+3600,
                 escaped=False, finderID=number, finderName=friends._name(tx, user),
                 helpUsable=True, uniqueID=f"{number}-{level}")
@@ -52,7 +70,7 @@ def _check(boss, data):
 def _history(tx, db, user, raid, now, page, catalog):
     rows = []
     for key, hit in sorted(raid["hits"].items(), key=lambda pair: -pair[1]["damage"]):
-        attacker = tx.account(int(key))
+        attacker = tx.registered_account(int(key))
         if not attacker:
             continue
         party = friends._party(db, attacker, catalog)
@@ -84,7 +102,7 @@ def _start(tx, user, owner, boss, raid, data, catalog):
         if (previous and previous["boss"]["uniqueID"] == active["uid"] and previous["boss"]["hp"]
                 and previous["boss"]["escapeTime"] > boss["currentTime"]):
             raise RaidError(400)
-    if helper > 0 and not friends.is_helper(tx, user, tx.account(helper)):
+    if helper > 0 and not friends.is_helper(tx, user, tx.registered_account(helper)):
         raise RaidError(400)
     tx.encounter(user, raid["char"])
     battles.spend(tx, user, "bp", cost)
@@ -130,6 +148,7 @@ def result(tx, user, data, now):
         hit["damage"] += actual
         hit["points"] += points + find
         after = tx.add(user, metric, points+find)
+        give_medals(tx, user, "medal", points+find)
         money += 100 * (after // 50 - before // 50)
         tx.store(owner, "raid", raid)
     status = battles.award(tx, user, money, xp)
@@ -141,23 +160,28 @@ def result(tx, user, data, now):
     return result
 
 
+def shared_bosses(tx, user, now):
+    for friend in tx.friends(user):
+        other = tx.snapshot(friend, "raid")
+        if other and other["shared"] and other["boss"]["hp"] and other["boss"]["escapeTime"] > now:
+            yield _boss(other, now, False)
+
+
 def _listed_bosses(tx, user, own, catalog, now):
     if not own or not own["boss"]["hp"] or now >= own["boss"]["escapeTime"]:
         if own:
             tx.store(user, "raid_previous", own)
         level = own["boss"]["lv"]+1 if own else 1
         own = _new(tx, user, catalog, level, now)
-    bosses = [_boss(own, now, True)]
-    for friend in tx.friends(user):
-        other = tx.snapshot(friend, "raid")
-        if other and other["shared"] and other["boss"]["hp"] and other["boss"]["escapeTime"] > now:
-            bosses.append(_boss(other, now, False))
-    return own, bosses
+    return own, [_boss(own, now, True), *shared_bosses(tx, user, now)]
 
 
 def handle(db, user, action, data, catalog):
     now = server_clock.unix_seconds()
     with database.activities.transaction(db) as tx:
+        state = tx.tutorial_state(user)
+        if not state or not state[1] or not tx.party_members(user):
+            raise RaidError(2010)
         if action == "bigboss_result":
             return result(tx, user, data, now)
         if action == "useBp":
@@ -179,13 +203,12 @@ def handle(db, user, action, data, catalog):
             end = datetime.fromtimestamp(server_clock.week_end(now), timezone.utc)
             metric = f"raid_points.{season}"
             points = tx.value(user, metric)
-            view = deepcopy(VIEWS[action])
-            view.update(num=len(bosses), rank=tx.rank(user, metric), point=points, noEntry=False, onSeason=True,
+            return dict(num=len(bosses), rank=tx.rank(user, metric), point=points, noEntry=False, onSeason=True,
+                        failure=False, adv_part_id=0, advPartPlayFlag=0, isStartEvent=False, isEndEvent=False,
                         e_month=end.strftime("%m"), e_day=end.strftime("%d"),
                         e_hour=end.strftime("%H"), e_minute=end.strftime("%M"), next_txt="妖魔討伐",
                         reward_name="100両", next_point=(points//50+1)*50, model_id=bosses[0]["modelID"],
                         remaining_num=len(bosses))
-            return view
         if action == "bigboss_help":
             if not own or own["boss"]["uniqueID"] != data.get("uid") or not own["boss"]["hp"]:
                 raise RaidError(2008)
@@ -197,7 +220,7 @@ def handle(db, user, action, data, catalog):
         number = data.get("finder_id", tx.public_id(user))
         if type(number) is not int or not 0 < number < 2**31:
             raise ValueError("invalid finder")
-        owner = tx.account(number)
+        owner = tx.registered_account(number)
         if owner != user and owner not in tx.friends(user):
             raise RaidError(2008)
         raid = own if owner == user else tx.snapshot(owner, "raid")
@@ -214,4 +237,6 @@ def handle(db, user, action, data, catalog):
         if action == "bigboss_ready":
             return dict(bossParam=boss, bpRates=[dict(point=p, atkRate=r) for p,r in battles.RATES.items()],
                         userID=str(tx.public_id(user)))
-        return _start(tx, user, owner, boss, raid, data, catalog)
+        if action == "bigboss_battleSeq":
+            return _start(tx, user, owner, boss, raid, data, catalog)
+        raise LookupError("unknown raid request")

@@ -1,13 +1,10 @@
 """Compose the v63000 response templates from local state."""
 from copy import deepcopy
+import json
 
 from game import character_evolution
 import database.activities
 import database.character
-from game import battles
-from game import event_boards
-from game import event_views
-from game import friends
 from game import gacha
 from game import missions
 from game import server_clock
@@ -19,14 +16,22 @@ from game.simulated_catalog import VIEWS
 
 def _invite(tx, user, data):
     day = server_clock.unix_seconds() // 86400
-    ids = data.get("mobafriend", [])
+    raw = data.get("mobafriend")
+    if not isinstance(raw, str):
+        raise ValueError("expected serialized Mobage IDs")
+    ids = json.loads(raw)
     if not isinstance(ids, list) or len(ids) > 100 or any(
-            not isinstance(i, str) or not i or len(i) > 128 for i in ids):
+            type(i) is not int or not 0 < i < 2**31 for i in ids):
         raise ValueError("invalid invite list")
-    if tx.value(user, "invite_day") != day:
-        tx.put(user, "invite_day", day)
-        tx.put(user, "invites", len(set(ids)))
-    return {"moba_num": tx.value(user, "invites")}
+    # INetReqAddInviteMobatomoList reports the SDK selection. No outbound messages.
+    log = tx.snapshot(user, "mobage.invites")
+    previous = log["ids"] if log and log["day"] == day else []
+    selected = sorted(set(previous).union(ids))
+    if len(selected) > 100:
+        raise LookupError("daily invite limit")
+    if selected != previous:
+        tx.store(user, "mobage.invites", dict(day=day, ids=selected))
+    return {"moba_num": len(selected)}
 
 
 def draw_panels(tx, user, catalog, configs, now, data):
@@ -108,18 +113,12 @@ def _open_draw_tab(tx, enabled, catalog):
 
 def handle(db, user, action, data, catalog, enabled):
     if action == "boss_get_gacha_param":
-        return gacha.boss_panel(db, user, catalog, number(data, "chara_id"))
+        return gacha.boss_panel(db, user, catalog, number(data, "chara_id"), data.get("area_id"))
     view = deepcopy(VIEWS.get(action, {}))
     if action == "shop_item":
         return {"shop_items": shop_catalog.items()}
     if action == "shop_lucky_bag_contents":
         return shop_catalog.contents(number(data, "bag_id"))
-    if action in ("quest", "sugoroku", "awake_event"):
-        party = friends._party(db, user, catalog)
-        if not party:
-            raise LookupError("empty party")
-    else:
-        party = []
     with database.activities.transaction(db) as tx:
         if action in ("gacha_param", "get_select_stepup_gacha"):
             group, kind, config, candidates, enabled = _open_draw_tab(tx, enabled, catalog)
@@ -158,9 +157,4 @@ def handle(db, user, action, data, catalog, enabled):
             return {"em_id_array": [{"em_id": k} for k in sorted(routes)]}
         if action == "adv_part_chara_get":
             return story_progress.acquired(db, user, data, tx.ownership(user), catalog)
-        if action.startswith(("quest", "sugoroku", "use_bp_")):
-            return event_boards.handle(db, tx, user, action, data, view, party[0] if party else None)
-        if action == "awake_event":
-            char = battles.enemy(tx, user, "awake", tx.value(user, "awake.wins"), catalog)
-            return event_views.handle(tx, user, action, data, view, party, catalog[char]["param"])
-        return event_views.handle(tx, user, action, data, view, party)
+        raise LookupError("unknown view")

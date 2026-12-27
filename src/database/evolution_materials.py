@@ -8,7 +8,7 @@ _KINDS = (
 # ID, icon, category, sale money, sale soul orbs, optional description.
 BY_NAME = {
     attribute + suffix: (1000 + group * 10 + index, 4 + group * 8 + icon, group + 1, 1, 0, "")
-    for group, attribute in enumerate(("炎", "嵐", "氷"))
+    for group, attribute in enumerate(("炎", "嵐", "氷", "魔", "聖"))
     for index, (suffix, icon) in enumerate(_KINDS, 1)
 }
 

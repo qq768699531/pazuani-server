@@ -23,15 +23,17 @@ def fill_shiny_skills(db, pairs, templates):
     names = {row["id"]: row["name"] for row in skills if row["kind"] == "skill"}
     ids = {name: key for key, name in names.items()}
     params = {row["id"]: row["param"] for row in effects if row["kind"] == "skill"}
-    slots = {model: values for model, *values in db.execute(
-        "SELECT model_id,skill_1,skill_2,skill_3,skill_4 FROM character_parameters")}
+    slots = {model: (key, values) for key, model, *values in db.execute(
+        "SELECT id,model_id,skill_1,skill_2,skill_3,skill_4 FROM character_parameters")}
     changes = []
     for shiny, (base, _) in pairs.items():
-        target = slots[shiny].copy()
-        for pos, source in enumerate(slots[base]):
-            if source in templates or not names[source]:
+        base_key, base_slots = slots[base]
+        key, original = slots[shiny]
+        target = original.copy()
+        for pos, source in enumerate(base_slots):
+            if (base_key, pos, source) in templates or not names[source]:
                 continue
-            if target[pos] not in templates and names[target[pos]]:
+            if (key, pos, target[pos]) not in templates and names[target[pos]]:
                 continue
             # Unlevelled reports establish the type only. Never assume LV1.
             match = re.fullmatch(r"(.+)LV([0-9]+)", names[source])
@@ -56,7 +58,7 @@ def fill_shiny_skills(db, pairs, templates):
             if params[ids[name]]["em_cnattypeid"] != params[source]["em_cnattypeid"]:
                 raise ValueError(f"inconsistent shiny skill type: {shiny} {name}")
             target[pos] = ids[name]
-        if target != slots[shiny]:
+        if target != original:
             changes.append((*target, shiny))
     db.executemany("UPDATE character_parameters SET skill_1=?,skill_2=?,skill_3=?,skill_4=? "
                    "WHERE model_id=?", changes)
@@ -113,7 +115,7 @@ def fill_image_fields(db, templates):
     changed = set()
     for key, (values, labels, actual) in pending.items():
         for i, (old, label) in enumerate(zip(actual, labels), 1):
-            if label is not None and old != ids[label] and (old in templates or old == ids[""]):
+            if label is not None and old != ids[label] and ((key, i - 1, old) in templates or old == ids[""]):
                 values[f"skill_{i}"] = ids[label]
         if values:
             fields = ",".join(f"{column}=?" for column in values)
@@ -126,7 +128,16 @@ def restore(path, *, commit=False):
     from database.mysql_definitions import seed_data
     rows = character_reference.records()
     seed = seed_data()
-    templates = {row[0] for row in seed["skills"]["rows"]}
+    # The skill catalog now includes reviewed abilities. Only slots of unnamed
+    # template characters identify generated defaults, never the entire catalog.
+    parameters = seed["character_parameters"]
+    name = parameters["columns"].index("em_name")
+    positions = [parameters["columns"].index(f"skill_{i}") for i in range(1, 5)]
+    generated = {row[i] for row in parameters["rows"] if re.fullmatch(r"Character [0-9]+", row[name])
+                 for i in positions}
+    # A skill used as a template elsewhere may be an editor's choice here.
+    templates = {(row[0], pos, row[i]) for row in parameters["rows"]
+                 for pos, i in enumerate(positions) if row[i] in generated}
     defaults = {row[0]: row[1] for row in seed["characters"]["rows"]}
     with research_transaction(path) as db:
         pairs = character_reference.shiny_pairs()

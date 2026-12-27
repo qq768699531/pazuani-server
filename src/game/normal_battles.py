@@ -1,16 +1,144 @@
 """v63000 ordinary battles with a bundled campaign and optional operator schedule."""
 
 import json
+import secrets
 from pathlib import Path
 
 import database.activities
+import database.gacha
 import database.player
-from game import battle_drops, battles, character_sources, gacha, story_progress, tutorial_catalog
+from game import battle_drops, battles, character_sources, gacha, gifts, puzzle_rules, server_clock
+from game import story_progress, tutorial_catalog, weekday_battles
 
 
 _CARDS = {(row["number"], row["model"]): row for row in character_sources.research_data.fc2
           if row.get("model")}
 _ELEMENTS = {"炎": 0, "氷": 1, "嵐": 2, "聖": 3, "魔": 4}
+KEY_STAGE, KEY_AREA = 632, 63201
+KEY_MINUTES = 30
+KEY_ITEM = 25
+
+
+def _key_battle():
+    waves = [dict(chara_id=key, lv=2, source_no=key, turns=3) for key in (21, 25, 29)]
+    return dict(stage_id=KEY_STAGE, stage_name="銅ダルマの鍵", adv_part_id=0, no_story=True,
+                area_id=KEY_AREA, area_name="足軽", requires=[], area_consumption=2, money=150, exp=25,
+                bg_id=1, bgm_id=1, boss_bgm_id=2, game_time=60, enemies=waves,
+                drops=[dict(wave=i, slot=0, char_id=e["chara_id"], chance=100) for i, e in enumerate(waves, 1)])
+
+
+def key_open(tx, user):
+    return tx.value(user, "keybattle.until") > server_clock.unix_seconds()
+
+
+def key_battle(tx, user, catalog, *, locked=False):
+    if not locked and not key_open(tx, user):
+        raise LookupError("key required")
+    row = _key_battle()
+    try:
+        battle_drops.validate(row, catalog)
+        for enemy in row["enemies"]:
+            _enemy_param(enemy, catalog)
+    except (KeyError, TypeError, ValueError) as error:
+        raise LookupError("missing key battle data") from error
+    return row
+
+
+def campaign(tx, user, catalog):
+    row = key_battle(tx, user, catalog, locked=True)
+    stage, = listing(tx, user, {KEY_AREA: row})
+    if key_open(tx, user):
+        stage.update(cam_end_date=tx.value(user, "keybattle.until"))
+    else:
+        stage.update(used_key_type=1, used_key_num=1, minute_limit=KEY_MINUTES)
+    today, end = weekday_battles.today()
+    stages = [stage]
+    try:
+        rows = weekday_rows(tx, today, catalog)
+    except LookupError:
+        # Missing event content must not advertise an unplayable event or
+        # hide the independently configured key battle.
+        return stages
+    daily, = listing(tx, user, rows)
+    daily.update(cam_end_date=end)
+    return stages + [daily]
+
+
+def weekday_rows(tx, stage, catalog):
+    rows = weekday_battles.rows(stage)
+    try:
+        for row in rows.values():
+            for enemy in row["enemies"]:
+                _enemy_param(enemy, catalog)
+            battle_drops.validate(row, catalog)
+        battle_drops.validate_materials(tx, rows.values())
+    except (KeyError, TypeError, ValueError) as error:
+        raise LookupError("invalid weekday content") from error
+    return rows
+
+
+def unlock(tx, user, data, catalog):
+    stage = data.get("val00")
+    if type(stage) is not int or stage != KEY_STAGE:
+        return dict(iResultNo=1)
+    key_battle(tx, user, catalog, locked=True)
+    if not key_open(tx, user):
+        if not tx.item_count(user, KEY_ITEM):
+            return dict(iResultNo=1)
+        if tx.consume(user, KEY_ITEM, 1) != KEY_ITEM:
+            raise LookupError("incorrect key")
+        tx.put(user, "keybattle.until", server_clock.unix_seconds()+KEY_MINUTES*60)
+    return dict(iResultNo=0)
+
+
+def capture_offer(tx, user, row, catalog, rates):
+    if not row.get("capture_percent"):
+        return None
+    boss = row["enemies"][-1]
+    try:
+        price, _, _, _ = gacha.boss_pool(tx, catalog, boss["chara_id"], server_clock.unix_seconds())
+    except LookupError:
+        # A missing or closed pool only removes the capture offer, not the stage.
+        return None
+    chance = 1.0 if not tx.value(user, f"battle.clear.{row['area_id']}") else row["capture_percent"]/100
+    return dict(chance=puzzle_rules.boss_chance(rates, chance),
+                free=price == 0 or gacha.boss_free(tx, user, boss["chara_id"]))
+
+
+def capture(tx, user, row, catalog, offer, seq):
+    if not offer:
+        return None
+    area = row["area_id"]
+    slot = f"battle.rolls.{area}"
+    rolls = tx.snapshot(user, slot) or {}
+    if "boss" not in rolls:
+        rolls["boss"] = secrets.randbelow(10000)
+        tx.store(user, slot, rolls)
+    if rolls["boss"] >= round(10000 * offer["chance"]):
+        return None
+    boss = row["enemies"][-1]
+    char = boss["chara_id"]
+    seq["boss_get_info"] = dict(get_flag=True, boss_param=catalog[char]["param"], lv=boss["lv"],
+                                 boss_gacha_free=offer["free"])
+    return dict(char=char, level=boss["lv"], area=area, key=seq["return_key"])
+
+
+def persuade(tx, user, data, catalog):
+    offer = tx.snapshot(user, "battle.capture")
+    item, char, level = (data.get(field) for field in ("itemNo", "charId", "charLv"))
+    if (not offer or any(type(value) is not int for value in (item, char, level))
+            or item not in (5, 6, 7) or (char, level) != (offer["char"], offer["level"])):
+        raise LookupError("no matching captive")
+    gacha.boss_pool(tx, catalog, char, server_clock.unix_seconds())
+    reward = dict(kind="character", id=char, amount=1, level=level)
+    if (not gifts.available(char, catalog.get(char)) or not gifts.fits(tx, user, [reward], {}, {})
+            or tx.consume(user, item, 1) != item):
+        raise LookupError("persuasion unavailable")
+    success = secrets.randbelow(100) < {5: 25, 6: 50, 7: 100}[item]
+    if success:
+        gacha.grant_unit(database.gacha.GachaTransaction(tx.definition_connection()), user, catalog, char, level=level)
+    tx.store(user, "battle.capture", None)
+    return dict(success=success)
 
 
 def _number(value, minimum=1):
@@ -57,8 +185,10 @@ def schedule(db, user, catalog):
                                                    "bg_id", "bgm_id", "boss_bgm_id", "game_time"))
                     or not all(_number(row[k], 0) for k in ("money", "exp", "adv_part_id"))
                     or type(row.get("no_story", False)) is not bool
+                    or not _number(row.get("capture_percent", 0), 0) or row.get("capture_percent", 0) > 100
                     or row.get("no_story") and row["adv_part_id"] != 0
-                    or area in rows or area in story_progress.STORY_IDS
+                    or area in rows or area in story_progress.STORY_IDS or area == KEY_AREA
+                    or area in battles.EVENT_AREAS or area in weekday_battles.AREAS
                     or not all(isinstance(row[k], str) and row[k].strip() for k in ("stage_name", "area_name"))
                     or names.setdefault(stage, identity) != identity
                     or not isinstance(row["requires"], list)
@@ -71,6 +201,10 @@ def schedule(db, user, catalog):
                         or enemy["lv"] > catalog[enemy["chara_id"]]["param"]["em_maxlv"]):
                     raise ValueError("invalid battle enemy")
                 _enemy_param(enemy, catalog)
+            if row.get("capture_percent"):
+                boss = row["enemies"][-1]["chara_id"]
+                if not gifts.available(boss, catalog.get(boss)):
+                    raise ValueError("unavailable boss")
             battle_drops.validate(row, catalog)
             rows[area] = row
         if any(row["adv_part_id"] for row in raw):
@@ -99,7 +233,14 @@ def no_story(db, user, catalog, area):
     if not _number(area) or not database.player.is_tutorial_complete(db, user):
         return None
     try:
-        row = schedule(db, user, catalog).get(area)
+        if area in weekday_battles.AREAS:
+            with database.activities.transaction(db) as tx:
+                row = weekday_rows(tx, area // 100, catalog)[area]
+        elif area == KEY_AREA:
+            with database.activities.transaction(db) as tx:
+                row = key_battle(tx, user, catalog)
+        else:
+            row = schedule(db, user, catalog).get(area)
     except LookupError:
         return None
     if not row or not row.get("no_story") or row.get("locked"):
@@ -110,13 +251,15 @@ def no_story(db, user, catalog, area):
     return dict(advPartId=0, area_id=area, top_event_id=0, start_event_id=0, end_event_id=0, home_event_id=0)
 
 
-def listing(tx, user, rows, stage=None):
+def listing(tx, user, rows, stage=None, *, catalog=None):
     cleared = {area for area in rows if tx.value(user, f"battle.clear.{area}")}
     stages, areas = {}, []
     for area, row in rows.items():
         key = row["stage_id"]
         if row.get("locked") or not cleared.issuperset(row["requires"]):
             continue
+        offer = capture_offer(tx, user, row, catalog, {}) if catalog and row.get("capture_percent") else None
+        free = int(bool(offer and offer["free"]))
         if stage is None:
             if key not in stages:
                 done = all(i in cleared for i, r in rows.items() if r["stage_id"] == key)
@@ -125,10 +268,12 @@ def listing(tx, user, rows, stage=None):
                                    get_item_id=0, get_item_num=0, cam_end_date=0, gacha_free=0,
                                    icon_type=0, used_key_type=0, used_key_num=0, minute_limit=0,
                                    only_onceday=0, mode_grace=0)
+            if free:
+                stages[key]["gacha_free"] = free
         elif stage == key:
             areas.append(dict(area_id=area, area_name=row["area_name"],
                               area_consumption=row["area_consumption"], num_battle=len(row["enemies"]),
-                              clr_flag=int(area in cleared), new_flag=int(area not in cleared), gacha_free=0))
+                              clr_flag=int(area in cleared), new_flag=int(area not in cleared), gacha_free=free))
     return list(stages.values()) if stage is None else areas
 
 

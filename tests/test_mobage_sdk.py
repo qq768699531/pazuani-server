@@ -58,8 +58,12 @@ class MobageSDKTests(unittest.TestCase):
         self.assertEqual(profile["nickname"], login["nickname"])
         self.assertEqual(json.loads(self.post("GetFriends", **auth)["message"])["entry"], [])
         self.assertEqual(self.post("getBalance", **auth)["message"], "100000")
-        order = mobage_billing.create(self.db, "1", "create_bill_item",
-                                      dict(sale_id=1, quantity=1, sub_id=-1), None)
+        from database import admin_player
+        from tests.test_character_definitions import catalog
+        fixtures.open_pool(self.db, "boss", [73])
+        config = admin_player.gacha_config(self.db, "boss")
+        admin_player.update_gacha_config(self.db, dict(price=120), config["revision"], "boss")
+        order = mobage_billing.create(self.db, "1", "create_bill_boss_gacha", dict(chara_id=73), catalog())
         result = self.post("ContinueTransaction", argument=order["id"], **auth)
         self.assertEqual(result["callback"], "TransactionWithDialogCompleteSuccess")
         self.assertEqual(json.loads(result["message"])["id"], order["id"])

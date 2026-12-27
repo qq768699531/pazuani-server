@@ -1,0 +1,152 @@
+"""v63000 signed calls without the fixture-only whitelist patch."""
+import json
+from concurrent.futures import ThreadPoolExecutor
+from unittest.mock import patch
+
+import database.activities
+import database.character
+import database.player
+from game import character_inventory, missions, wallet
+from tests import fixtures, test_campaign_protocol
+from tests.test_simulated_routes import SignedRequestCase
+
+
+class AccountAndInventoryTests(SignedRequestCase):
+    placeholder_defaults = False
+
+    def test_social_reads_and_recorded_invites_do_not_create_friends(self):
+        code = self.post("request_invite_code", "guest")["user_id"]
+        self.assertEqual(code, self.post("request_invite_code", "guest")["user_id"])
+        self.assertEqual(self.post("request_invitecode_check", invite_code=str(code)), {"result": 0})
+        self.assertEqual(self.post("request_invitecode_check", "guest", invite_code=str(code)), {"result": 1})
+        team = self.post("request_teaminfo", tgt_user_id=code)
+        self.assertEqual(team["equip_array"][0]["char_id"], 89)
+        with patch("game.server_clock.unix_seconds", return_value=1770000000) as now:
+            def record(ids):
+                return self.post("request_moba_req", mobafriend=json.dumps(ids))["moba_num"]
+            self.assertEqual(record([2, code, code]), 2)
+            self.assertEqual(record([2, 3]), 3)
+            self.assertEqual(record([2, 3]), 3)
+            self.post("request_moba_req", mobafriend="[true]", http=400)
+            now.return_value += 86400
+            self.assertEqual(record([3]), 1)
+        self.assertEqual(self.post("request_my_friend_data")["friendList"], [])
+
+    def test_settings_and_read_only_character_lookup(self):
+        stock = self.post("request_stock")
+        self.post("request_user_stock_chara_setting_update", em_id=41, auto_sell=True, auto_awake=False)
+        flags = self.post("request_user_stock_chara_setting_get", em_id=41, serial_no=0)
+        self.assertTrue(flags["auto_sell"])
+        self.post("request_user_stock_chara_setting_update", em_id=41, auto_sell=True, auto_awake=True, http=400)
+        self.assertEqual(self.post("request_CharaParameter", em_id=73)["em_id"], 73)
+        self.post("request_CharaParameter", em_id=99999, expected=400)
+        self.assertEqual(self.post("request_syn_cam")["rate"], 1)
+        self.assertEqual(self.post("request_stock"), stock)
+
+    def test_ticket_draw_applies_current_settings_to_each_new_card_once(self):
+        fixtures.open_pool(self.db, "sengoku", [41])
+        with database.activities.transaction(self.db) as tx:
+            tx.grant_item("1", 24, "戦国絵巻", 2, 1)
+        self.catalog[41]["param"].update(em_money=120, anitama=3)
+        self.post("request_user_stock_chara_setting_update", em_id=41, auto_sell=True, auto_awake=False)
+        before = wallet.balance(self.db, "1")
+        args = dict(gacha_id=28, use_item=1, num=1, app_time=-1)
+        def draw(key):
+            return self.post("request_friend_gacha", local_request_id=key, **args)["chara_array"]
+        sale = draw("sell")
+        self.assertEqual([c["auto_sell_awake_ret"] for c in sale], [True] * 3)
+        self.assertEqual(len({c["serial_no"] for c in sale}), 3)
+        self.post("request_user_stock_chara_setting_update", em_id=41, auto_sell=False, auto_awake=True)
+        self.assertEqual(draw("sell"), sale)
+        self.assertEqual(wallet.balance(self.db, "1")["money"], before["money"] + 360)
+        self.assertEqual(wallet.balance(self.db, "1")["anitama"], before["anitama"] + 9)
+        awake = draw("awake")
+        self.assertEqual([c["auto_sell_awake_ret"] for c in awake], [True] * 3)
+        only, = self.post("request_stock")["stock_array"]
+        # This fixture starts at awakening 1. Each of three level-1 copies adds 2.
+        self.assertEqual((only["serial_no"], only["awake_param"]["lv"]), (0, 7))
+
+    def test_costume_change_and_cancel_require_owned_instance_and_offered_art(self):
+        target = dict(em_id=41, serial_no=0)
+        self.catalog[41]["costume_model_id"] = 300017
+        self.catalog[41]["awake_model_id"] = 27
+        def options():
+            return self.post("request_chara_costume_list", **target, awake=0)
+        self.assertEqual(options()["modelIdList"], [16, 300016])
+        self.post("request_costume_change", **target, costume_change_id=26, expected=400)
+        self.post("request_costume_change", em_id=73, serial_no=0, costume_change_id=27, expected=400)
+        self.post("request_costume_change", **target, costume_change_id=300016)
+        self.assertEqual(options()["costume_change_id"], 300016)
+        self.post("request_costume_change_cancel", **target)
+        self.assertEqual(options()["costume_change_id"], -1)
+
+    def test_grace_materials_are_atomic_and_reordering_does_not_grant_new_abilities(self):
+        unit = self.post("request_stock")["stock_array"][0]
+        with database.character.character_inventory_transaction(self.db, write=True, auto_commit=True) as tx:
+            main = tx.synthesis_character("1", 41, 0)
+            main.update(grace_num=2, grace=[])
+            tx.synthesis_update_character("1", 41, 0, main)
+        for sn in (1, 2):
+            character_inventory.grant(self.db, "1", dict(main, serial_no=sn, isGraceSynthesis=True,
+                                      grace=[{"em_grace_id": sn}]))
+        target = dict(chara_id=unit["char_id"], chara_serial_no=0)
+        pair = dict(fox_chara_id1=41, fox_chara_serial_no1=1, fox_chara_id2=41, fox_chara_serial_no2=2)
+        self.post("request_grace_hoju_synthesis", **target, **pair, grace_id_array="[1,99]", expected=400)
+        self.assertEqual(self.post("request_num_stock_chara")["num"], 3)
+        self.post("request_grace_hoju_synthesis", **target, **pair, grace_id_array="[1,2]")
+        self.post("request_grace_equip", **target, grace_id_array="[2,1]")
+        self.post("request_grace_equip", **target, grace_id_array="[2,2]", expected=400)
+        with database.character.character_inventory_transaction(self.db, snapshot=True) as tx:
+            self.assertEqual([e["em_grace_id"] for e in tx.synthesis_character("1", 41, 0)["grace"]], [2, 1])
+        self.assertEqual(self.post("request_num_stock_chara")["num"], 1)
+
+
+class MissionTests(SignedRequestCase):
+    setUp = test_campaign_protocol.CampaignProtocolTests.setUp
+
+    def clear(self, **values):
+        self.post("request_battleSeq", area_id=2001, cam_mode=False, help_user_id=0)
+        self.post("request_useStamina", area_id=2001, cam_mode=False, use_stamina=-1)
+        self.post("request_battle_clr", btlclr_json='{"area_id":2001}', b_survival=0,
+                  b_sugoroku=0, sugoroku_id=0, puzzle_mission_clear_num=0, medal_boost_rate=1.0)
+        report = {key: values.get(key, 0) for key, _, _ in missions.GOALS}
+        def send(_):
+            self.post("request_mission_update_battle_param", **report, defeat_enemy_array=[])
+        with ThreadPoolExecutor(2) as workers:
+            list(workers.map(send, range(2)))
+        return self.post("request_mission")
+
+    def test_progress_comes_from_paid_clear_and_mail_can_only_be_claimed_once(self):
+        self.assertEqual(self.post("request_mission")["m_user_data"][0]["em_mission_line"], 0)
+        self.post("request_mission_userdata_update", em_difficulty=1, em_mission_line=8, expected=400)
+        self.post("request_mission_element_data_update", em_pos_no=0, em_mission_id=1,
+                  em_mission_value=999, expected=400)
+        sheet = self.clear(max_chain_num=3, sp_attack_num=1, enemy_dead_num=3, delete_block_ice_num=2)
+        self.assertEqual(sheet["m_user_data"][0]["em_mission_line"], 1)
+        self.assertEqual(sheet["m_user_mission_data"][4]["em_mission_value"], 2)
+        self.assertEqual(self.post("request_mail_num")["notOpenNum"], 1)
+        self.assertGreater(self.post("request_mail_all_open")["money"], 0)
+        after = wallet.balance(self.db, "1")
+        self.assertEqual(self.post("request_mail_all_open")["money"], 0)
+        self.assertEqual(wallet.balance(self.db, "1"), after)
+        sheet = self.clear(max_chain_num=2, delete_block_ice_num=3)
+        self.assertEqual(sheet["m_user_mission_data"][0]["em_mission_value"], 3)
+        self.assertEqual(sheet["m_user_mission_data"][4]["em_mission_value"], 5)
+        self.assertEqual(self.post("request_mail_num")["notOpenNum"], 0)
+
+    def test_completed_sheet_reissues_once_with_a_new_identity(self):
+        sheet = self.clear(**{key: quota for key, _, quota in missions.GOALS})
+        info = sheet["m_user_data"][0]
+        self.assertEqual((info["em_mission_line"], info["em_mission_complete"]), (8, 1))
+        self.assertEqual(self.post("request_mail_num")["notOpenNum"], 4)
+        cell = sheet["m_user_mission_data"][0]
+        self.post("request_mission_element_data_update", **{k: v for k, v in cell.items() if k.startswith("em_")})
+        fields = {k: v for k, v in info.items() if k.startswith("em_") and type(v) is int}
+        fields.update({f"em_mission_line_status_{n}": v for n, v in enumerate(info["em_mission_line_status"])})
+        self.post("request_mission_userdata_update", **fields)
+        self.post("request_mission_cancel_sheet", difficulty=1, mode=1)
+        new = self.post("request_mission")["m_user_data"][0]
+        self.assertNotEqual(info["em_special_mission_id"], new["em_special_mission_id"])
+        self.assertEqual(new["em_mission_line"], 0)
+        self.post("request_mission_userdata_update", **fields, expected=400)
+        self.assertEqual(self.post("request_mail_num")["notOpenNum"], 4)

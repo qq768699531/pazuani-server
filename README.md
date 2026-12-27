@@ -6,9 +6,11 @@
 
 开发目录为 `src/game`、`src/database` 和 `tests`，管理网页源码在 `src/game/admin/directus`。开发机可使用 `start.bat`。
 
-> **游戏端进度**　Android 6.3.0 的 [187 条签名接口中已开放 97 条](docs/V63000_ROUTES.md)。新档完成[四波教程](docs/FIRST_PLAY.md)后，可按顺序推进 [75 话物语](docs/STORY_V63000.md)和[普通合战](docs/NORMAL_CAMPAIGN.md)。随包普通合战有 4 个合战、12 个区域，排期、数值与掉率包含项目推断。
+> **游戏端进度**　Android 6.3.0 的 [187 条签名接口中已开放 175 条](docs/V63000_ROUTES.md)。新档完成[四波教程](docs/FIRST_PLAY.md)后，可按顺序推进 [75 话物语](docs/STORY_V63000.md)和[普通合战](docs/NORMAL_CAMPAIGN.md)。随包普通合战有 4 个合战、12 个区域，排期、数值与掉率包含项目推断。
 
-[合战掉落](docs/BATTLE_DROPS.md)可用于[强化、觉醒和进化](docs/GROWTH_LIVE.md)，武将支持[寄存、取回和出售](docs/STOCK_LIVE.md)。[助战积分](docs/SUPPORT_NOTICE.md)可用于[友情抽取](docs/FRIEND_DRAW_LIVE.md)。友情池和黑卷池初始关闭，启用前须核对名单与权重。尚未覆盖原服全部关卡、配方和活动，未接入外部支付。
+[合战掉落](docs/BATTLE_DROPS.md)可用于[强化、觉醒和进化](docs/GROWTH_LIVE.md)，武将支持[寄存、取回和出售](docs/STOCK_LIVE.md)。[助战积分](docs/SUPPORT_NOTICE.md)可用于[友情抽取](docs/FRIEND_DRAW_LIVE.md)。首次建库配置[友情、抽取券和指定首领卡池](docs/SHOP_LIVE.md)，不重写运营者的已有配置。
+
+新档还可进行[曜日限定合战](docs/WEEKDAY_BATTLES.md)、[讨伐、强敌、生存与钥匙战](docs/CHALLENGE_BATTLES.md)、[觉醒活动、双六和探索](docs/BOARD_EVENTS.md)，并从[任务表](docs/SECONDARY_LIVE.md)领取邮件奖励。接口数量只反映接入范围。原服关卡、活动排期、配方和奖励未全部核实，外部支付未接入。
 
 管理后台可新增、编辑和删除卡池，每个卡池直接维护成员和权重。详见[常驻名单与指南核对](docs/GUIDE_030.md)。其他内容的新增、复制、批量补齐和删除仍由后台之外的开发流程处理。好友关系、剧情前置条件只读。
 

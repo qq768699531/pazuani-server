@@ -3,6 +3,7 @@ import json
 import unittest
 from unittest.mock import patch
 
+import database.player
 from game import quest_map_assets
 from game import wallet
 from . import test_simulated_routes
@@ -13,6 +14,8 @@ class QuestTests(unittest.TestCase):
 
     def setUp(self):
         test_simulated_routes.SimulationTests.setUp(self)
+        for user in ("1", "2"):
+            database.player.mark_tutorial_complete(self.db, user)
         self.path = self.db.runtime / "quest_v63000.json"
         clock = patch("game.server_clock.unix_seconds", return_value=1900000000)
         clock.start()
@@ -93,8 +96,19 @@ class QuestTests(unittest.TestCase):
             self.post("request_quest_board", board_id=7, expected=2502)
             self.assertEqual(self.post("request_quest")["quest_player"]["pos_id_x"], 1)
 
+    def test_protocol_snapshot_cannot_supply_project_rewards_or_steps(self):
+        source = dict(quest=self.param, initial_player=self.initial, money=100000, milestone=1, charge=1000)
+        self.path.write_text(json.dumps(source), encoding="utf8")
+        before = wallet.balance(self.db, "1")
+        self.post("request_quest_user_update", map_id=50, quest_id=31, old_pos_id_x=1,
+                  old_pos_id_y=1, pos_id_x=2, pos_id_y=1)
+        self.assertEqual(wallet.balance(self.db, "1"), before)
+        self.post("request_quest_charge", quest_id=31, expected=2502)
+
     def test_reject_missing_image_or_mass(self):
+        self.load_map.side_effect = LookupError("missing bundled map")
         self.post("request_quest_init", expected=2502)
+        self.load_map.side_effect = None
         self.param["quest_map_mass"][-1]["image_no"] = 200
         self.write()
         self.post("request_quest", expected=2502)

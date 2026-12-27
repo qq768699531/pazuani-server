@@ -5,7 +5,6 @@ import tempfile
 import unittest
 from database.core import StorageConflict, StorageError
 from tests.mysql_instance import test_db
-from tests import fixtures
 from .isolated_server import endpoint
 from email.message import Message
 from urllib.parse import urlencode
@@ -155,6 +154,7 @@ class UpdateMobanameTests(unittest.TestCase):
                          (unit["char_id"], unit["serial_no"], 1, False))
 
     def test_published_startup_to_tutorial_battle(self):
+        self.server.initialize_guide_pools()
         payload = self.update_payload("42")
         def post(path, **fields):
             return self.success_body(self.signed_request(self.server, path, {**payload, **fields}))
@@ -200,20 +200,50 @@ class UpdateMobanameTests(unittest.TestCase):
         self.assertEqual(action("mypage")["user_status"]["chara_id"], stock[0]["char_id"])
         self.assertEqual(action("title_param", vc="63000")["br"], service.TITLE_OPEN_HOME)
         self.assertEqual(action("item_param", itm_id=22)["item_param"]["icon_id"], 65)
-        fixtures.open_pool(self.paths, "black", [4])
         self.assertEqual(action("gacha_param2")["black"]["num"], 1)
-        self.assertEqual(action("campaign_gacha", gacha_id=24)["chara_array"][0]["char_id"], 4)
+        recruit, = action("campaign_gacha", gacha_id=24)["chara_array"]
+        self.assertIn(recruit["char_id"], (4, 8, 12, 16, 20))
         self.server = self.make_server()
         action("tutorial_clear")
         self.assertEqual(action("gacha_param2")["black"]["num"], 0)
-        self.assertEqual(sorted(u["char_id"] for u in action("stock")["stock_array"]), [1, 4])
+        self.assertEqual(sorted(u["char_id"] for u in action("stock")["stock_array"]), [1, recruit["char_id"]])
         stages = action("mypage_stage", cam_mode=True, adv_event_mode=True)
         self.assertEqual([stage["stage_id"] for stage in stages["stage_array"]], [101])
 
+        # This player has used only the signed requests since account creation.
+        # Do not grant stamina, unlock areas, edit pools or insert a capture.
+        for area in (2001, 2002, 2003):
+            args = dict(area_id=area, cam_mode=False)
+            areas = action("mypage_area", stage_id=201, cam_mode=False)["area_array"]
+            self.assertEqual(areas[-1]["area_id"], area)
+            action("mypage_battle_start", **args)
+            seq = action("battleSeq", **args, help_user_id=-1)
+            action("useStamina", **args, use_stamina=-1)
+            self.server = self.make_server()
+            self.assertTrue(action("battle_return_check", return_key=seq["return_key"])["battle"])
+            result = action("battle_clr", btlclr_json=json.dumps(args))
+            self.assertEqual(result["clr_num"], 1)
+            if area == 2001:
+                unit, = result["chara_array"]
+                material = dict(char_id=unit["char_id"], serial_no=unit["serial_no"])
+                recipe = dict(char_id=1, serial_no=0, material=[material])
+                self.assertGreater(action("synth", synth_json=json.dumps(recipe))["new_param"]["exp"], 0)
+        self.assertTrue(seq["boss_get_info"]["boss_gacha_free"])
+        boss = dict(area_id=2003, chara_id=163, chara_lv=3)
+        self.assertEqual(action("boss_get_gacha_param", **boss)["cost"], 0)
+        reward = action("boss_gacha", **boss)["get_chara"]
+        self.assertIn(reward["char_id"], (142, 149, 156, 163))
+        self.server = self.make_server()
+        ids = {(c["char_id"], c["serial_no"]) for c in action("stock")["stock_array"]}
+        self.assertIn((reward["char_id"], reward["serial_no"]), ids)
+        self.assertIn(202, {s["stage_id"] for s in
+                           action("mypage_stage", cam_mode=False, adv_event_mode=False)["stage_array"]})
+
+        denied_path = "/~app03/v63000/request_debug_cache_delete.php"
         with self.assertLogs(level="WARNING") as logs:
-            denied = self.signed_request(self.server, service.BIG_BOSS_RESULT_PATH, payload)
+            denied = self.signed_request(self.server, denied_path, payload)
         denied.send_response.assert_called_once_with(200)
-        self.assertIn(service.BIG_BOSS_RESULT_PATH + " response_id=400 reason=feature_disabled", logs.output[0])
+        self.assertIn(denied_path + " response_id=400 reason=feature_disabled", logs.output[0])
         self.assertNotIn("session", logs.output[0])
 
     def test_equip_data_requires_inventory_and_definitions(self):

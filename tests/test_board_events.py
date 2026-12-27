@@ -1,0 +1,270 @@
+"""Public signed routes and disposable MySQL. Use the supplied read-only map bundle."""
+
+from dataclasses import replace
+import json
+from pathlib import Path
+from unittest.mock import patch
+
+import database.activities
+import database.player
+from game import battles, character_definitions, character_inventory, wallet
+from tests.test_simulated_routes import SignedRequestCase
+
+
+class BoardEvents(SignedRequestCase):
+    placeholder_defaults = False
+
+    def setUp(self):
+        super().setUp()
+        self.db = replace(self.db, assets=Path("runtime").resolve())
+        self.catalog = character_definitions.load(self.db)
+        for user in ("7", "8"):
+            character_inventory.acquire_starter(self.db, user, 0, 1, self.catalog)
+            database.player.mark_tutorial_complete(self.db, user)
+
+    def act(self, name, user="7", **data):
+        return self.post("request_" + name, user, **data)
+
+    def bp(self):
+        with database.activities.transaction(self.db) as tx:
+            return battles.spend(tx, "7")["bp"]
+
+    def money(self, user="7"):
+        return wallet.balance(self.db, user)["money"]
+
+    def clear(self, area, **kwargs):
+        return self.act("battle_clr", btlclr_json=json.dumps(dict(area_id=area)), b_survival=0,
+                        b_sugoroku=int(area == 62003), sugoroku_id=int(area == 62003),
+                        puzzle_mission_clear_num=0, medal_boost_rate=1.0, **kwargs)
+
+    def start(self, mode):
+        if mode == "sugoroku":
+            area, = self.act(mode)["area_id"]
+            options = dict(em_sugoroku_id=1)
+            name = "sugoroku_event_start"
+        else:
+            area = self.act(mode)["areaId"]
+            options = {}
+            name = mode + "_start"
+        return self.act(name, area_id=area, cam_mode=True, help_user_id=-1, **options)
+
+    def test_awakening_paid_win_real_unit_synthesis_and_reward_threshold(self):
+        home = self.act("mypage")
+        self.assertEqual((home["quest_id"], home["sugoroku_id"], home["insessionAwakeEvent"]), (1, 1, 1))
+        shown = self.act("awake_event")
+        self.assertEqual((shown["areaId"], shown["totalAwakeLv"], shown["nextPoint"]), (62001, 0, 1))
+        self.act("use_bp_awake_event", expected=2011)
+        before = self.bp()
+        units = []
+        for turn in (1, 2):
+            seq = self.start("awake_event")
+            self.assertEqual(seq, self.start("awake_event"))
+            self.assertEqual(seq["areaParam"]["area_id"], 62001)
+            self.assertEqual(self.bp(), before-turn+1)
+            self.clear(62001, expected=400)
+            self.act("use_bp_awake_event")
+            self.act("use_bp_awake_event")
+            self.assertEqual(self.bp(), before-turn)
+            result = self.clear(62001)
+            self.assertEqual(result["now_bp"], before-turn)
+            unit, = result["chara_array"]
+            self.assertEqual(unit["char_id"], 21)
+            units.append(dict(char_id=21, serial_no=unit["serial_no"]))
+            self.assertEqual(self.clear(62001), result)
+        self.assertEqual(len(self.act("stock")["stock_array"]), 3)
+        self.act("awake_event_reward")
+        self.act("awake_synth", synth_json=json.dumps(dict(units[0], material=units[1:])))
+        before = self.money()
+        self.act("awake_event_reward")
+        self.act("awake_event_reward")
+        self.assertEqual(self.money(), before + 100)
+        self.assertEqual(self.act("mypage")["insessionAwakeEvent"], 2)
+        next_view = self.act("awake_event")
+        self.assertEqual((next_view["totalAwakeLv"], next_view["nextPoint"]), (1, 2))
+
+    def test_special_awake_uses_its_own_target_and_real_progress(self):
+        view = self.act("awake_event_special")
+        self.assertTrue(view["text00"] and view["text01"])
+        self.assertEqual(view["areaId"], 62002)
+        self.start("awake_event_special")
+        self.act("use_bp_awake_event")
+        self.assertEqual(self.clear(62002)["chara_array"][0]["char_id"], 25)
+        reward = self.act("awake_event_special_reward")
+        self.assertEqual((reward["nowChara"]["name"], reward["awakeLv"]), (view["charaName"], 0))
+        self.assertFalse(reward["next"])
+
+    def test_retry_preserves_attempt_and_does_not_index_an_empty_mission_list(self):
+        view = self.start("awake_event")
+        self.act("use_bp_awake_event")
+        before = self.bp()
+        with database.activities.transaction(self.db) as tx:
+            run = tx.snapshot("7", "board.battle")
+            run["response"]["battleSeq"]["puzzle_mission"] = []
+            tx.store("7", "board.battle", run)
+        self.assertEqual(self.start("awake_event"), view)
+        self.assertEqual(self.bp(), before)
+        key = view["battleSeq"]["return_key"]
+        self.assertTrue(self.act("battle_return_check", return_key=key)["battle"])
+        self.clear(62001)
+        self.assertFalse(self.act("battle_return_check", return_key=key)["battle"])
+
+    def roll(self, face):
+        with patch("game.event_boards.secrets.randbelow", return_value=face-1):
+            seq = self.start("sugoroku")
+            self.assertEqual(len(seq["m_battle_sequence"]["battle_sequence"]), 2)
+            self.assertEqual(len(seq["m_area_param"]["battle_array"]), 2)
+            self.act("use_bp_sugoroku")
+            self.act("use_bp_sugoroku")
+            result = self.clear(62003)
+            self.assertEqual(self.clear(62003), result)
+        board = self.act("sugoroku")
+        self.assertTrue(board["sugoroku_player"]["dice_throw_flag"])
+        self.assertEqual(board["dice_no_table"], [face])
+        return board
+
+    def land(self, board, pos, lap=0, **kwargs):
+        return self.act("sugoroku_user_update", sugoroku_id=1, pos_id=pos,
+                        mass_id=board["map_param"][pos-1]["mass_id"], add_lap_num=lap,
+                        move_cnt=0, friendStepItemIdList="[]", **kwargs)
+
+    def test_dice_requires_paid_win_and_exact_landing_before_reward(self):
+        before = self.bp()
+        self.act("use_bp_sugoroku", expected=2501)
+        board = self.roll(2)
+        self.assertEqual(self.bp(), before-1)
+        money = self.money()
+        self.land(board, 4, expected=2501)
+        self.land(board, 3, 1, expected=2501)
+        self.land(board, 3)
+        self.land(board, 3, expected=2501)
+        self.assertEqual(self.money(), money+20)
+        self.assertFalse(self.act("sugoroku")["sugoroku_player"]["dice_throw_flag"])
+        board = self.roll(6)
+        money = self.money()
+        self.assertTrue(self.land(board, 1, 1)["is_goal_reward"])
+        self.assertEqual(self.money(), money+100)
+
+    def test_dice_again_only_once_on_special_cell(self):
+        board = self.roll(3)
+        self.act("sugoroku_dice_throw_again", sugoroku_id=1, expected=2501)
+        self.land(board, 4)
+        with patch("game.event_boards.secrets.randbelow", return_value=2):
+            dice = self.act("sugoroku_dice_throw_again", sugoroku_id=1)
+        self.assertEqual(dice["dice_no_table"], [3])
+        self.assertEqual(self.act("sugoroku_dice_throw_again", sugoroku_id=1), dice)
+        board = self.act("sugoroku")
+        self.land(board, 7)
+        self.act("sugoroku_dice_throw_again", sugoroku_id=1, expected=2501)
+
+    def quest_step(self, x, y, kind=0, **kwargs):
+        player = self.act("quest")["quest_player"]
+        return self.act("quest_user_update", quest_id=1, map_id=1, pos_id_x=x, pos_id_y=y,
+                        old_pos_id_x=player["pos_id_x"], old_pos_id_y=player["pos_id_y"],
+                        obj_type=kind, search_point_id_list="[1]", set_hp_rate=1.0,
+                        friendStepItemIdList="[]", friendStepItemNumList="[]", **kwargs)
+
+    def test_quest_map_steps_charge_key_door_and_reward(self):
+        self.assertEqual(self.act("quest_init"), dict(map_id=1, is_outside_period=False))
+        self.act("explorer_event_start", area_id=62004)
+        self.act("explorer_event_start", area_id=2001, expected=400)
+        self.assertTrue(self.act("quest_board", board_id=1)["text"])
+        pos = self.act("quest")["quest_player"]
+        self.assertEqual((pos["pos_id_x"], pos["pos_id_y"]), (64, 64))
+        self.assertEqual(self.act("quest_user_move", quest_id=1, map_id=1, is_return=False)
+                         ["remaining_step_num"], pos["remaining_step_num"]-1)
+        self.quest_step(66, 64, expected=2502)
+        self.quest_step(65, 64, 13)
+        self.assertEqual(self.act("quest")["quest_player"]["key_num_array"][0], 1)
+        door = dict(quest_id=1, map_id=1, pos_id_x=66, pos_id_y=64, obj_type=8)
+        self.quest_step(66, 64, 8, expected=2502)
+        self.assertTrue(self.act("quest_open_door", **door)["is_open"])
+        self.quest_step(66, 64)
+        self.assertEqual(self.act("quest")["quest_player"]["key_num_array"][0], 0)
+        money = self.money()
+        self.quest_step(67, 64, 19)
+        self.assertGreater(self.money(), money)
+        milestone = self.quest_step(66, 64)
+        self.assertEqual(milestone["reward_param"], [dict(search_point=10, reward_name="20両")])
+        paid = self.money()
+        self.assertEqual(paid, money+40)
+        self.quest_step(67, 64, 19, expected=2502)
+        self.assertEqual(self.money(), paid)
+        remaining = self.act("quest")["quest_player"]["remaining_step_num"]
+        before = self.bp()
+        self.assertEqual(self.act("quest_charge", quest_id=1)["base_step"], 5)
+        self.assertEqual(self.bp(), before)
+        self.act("use_bp_quest")
+        self.assertEqual(self.bp(), before-1)
+        self.assertEqual(self.act("quest")["quest_player"]["remaining_step_num"], remaining+5)
+
+    def test_quest_encounters_require_actual_movement_and_handle_win_and_loss(self):
+        symbol = dict(map_id=1, pos_id_x=64, pos_id_y=63, obj_type=29)
+        start = dict(help_user_id=-1, cam_mode=True, em_quest_id=1)
+        self.act("quest_event_start_symbol_encount", **symbol, **start, expected=2502)
+        self.act("quest_event_start", **start, ene_encount_table_id=1, expected=2502)
+        self.quest_step(64, 63, 29, is_symbol_encount=True)
+        response = self.act("quest_event_start_symbol_encount", **symbol, **start)
+        self.assertEqual(response["m_area_param"]["area_id"], 62004)
+        update = dict(quest_id=1, is_symbol_encount=True, obj_type=29, set_hp_rate=0.75)
+        self.act("quest_user_update_for_result", **update, expected=2502)
+        self.act("quest_user_update_symbol_encount", **symbol, quest_id=1, damage=10)
+        self.act("quest_user_update_symbol_encount", **symbol, quest_id=1, damage=10)
+        self.act("quest_user_update_for_lose", quest_id=1)
+        self.clear(62004, expected=400)
+        self.quest_step(64, 63, 29, is_symbol_encount=True)
+        retry = self.act("quest_event_start_symbol_encount", **symbol, **start)
+        hp = lambda battle: battle["m_battle_sequence"]["battle_sequence"][0]["slot_array"][0]["param"]["em_hpnow"]
+        self.assertEqual(hp(retry), hp(response)-10)
+        self.clear(62004)
+        points = self.act("quest_user_update_for_result", **update)
+        self.assertGreater(points["get_search_point"], 0)
+        self.assertEqual(points, self.act("quest_user_update_for_result", **update))
+        player = self.act("quest")["quest_player"]
+        self.assertEqual(player["hp_rate"], 0.75)
+        self.assertEqual(player["search_point"], points["search_point_total_before"]+points["get_search_point"])
+        self.act("quest_event_start_symbol_encount", **symbol, **start, expected=2502)
+        self.quest_step(64, 62)
+        self.act("quest_event_start", **start, ene_encount_table_id=1)
+        self.clear(62004)
+        self.act("quest_user_update_for_result", quest_id=1, is_symbol_encount=False,
+                 obj_type=0, set_hp_rate=0.6)
+        self.act("quest_event_start", **start, ene_encount_table_id=1, expected=2502)
+
+    def test_real_friend_present_requires_object_and_is_claimed_once(self):
+        self.act("request_friend", tgt_id=8)
+        self.act("approval_friend", "8", tgt_id=7)
+        self.act("quest", "8")
+        friend, = self.act("quest")["quest_friend"]
+        self.assertEqual(friend["user_id"], 8)
+        before = self.money("8")
+        send = dict(quest_id=1, send_user_id=8, em_item_type=0, em_id=0, em_num=20,
+                    em_level=0, em_awake=0, obj_uid=6)
+        self.act("quest_user_add_present", **send, expected=2502)
+        self.quest_step(63, 64, 1)
+        self.act("quest_user_add_present", **dict(send, em_num=999), expected=2502)
+        self.assertFalse(self.act("quest_user_add_present", **send)["is_not_add"])
+        self.act("quest_user_add_present", **send, expected=2502)
+        item, = self.act("quest", "8")["quest_present"]
+        ids = json.dumps([item["uid"]])
+        self.act("quest_user_get_present", uid_list=ids, expected=2502)
+        self.act("quest_user_get_present", "8", uid_list=ids)
+        self.act("quest_user_get_present", "8", uid_list=ids, expected=2502)
+        self.assertEqual(self.money("8"), before+20)
+
+    def test_quest_charge_has_no_free_replay_and_invalid_moves_never_pay(self):
+        before = self.act("quest")["quest_player"]
+        self.act("quest_user_move", expected=2502)
+        self.act("quest_user_update", pos_id_x=65, pos_id_y=64, old_pos_id_x=64, old_pos_id_y=64,
+                 obj_type=13, expected=2502)
+        self.assertEqual(self.act("quest")["quest_player"], before)
+        self.act("use_bp_quest", expected=2502)
+        for _ in range(self.bp()):
+            self.act("quest_charge", quest_id=1)
+            self.act("use_bp_quest")
+            self.act("use_bp_quest", expected=2502)
+        remaining = self.act("quest")["quest_player"]["remaining_step_num"]
+        self.act("quest_charge", quest_id=1)
+        self.act("use_bp_quest", expected=2502)
+        self.assertEqual(self.act("quest")["quest_player"]["remaining_step_num"], remaining)
+        self.act("quest_event_start", help_user_id=-1, cam_mode=True, em_quest_id=1,
+                 ene_encount_table_id=1, expected=2502)

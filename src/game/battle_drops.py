@@ -61,6 +61,24 @@ def _icon(materials, key):
     return materials[key][1]
 
 
+def validate_materials(tx, rows):
+    keys = {drop["material_id"] for row in rows for drop in row["drops"] if "material_id" in drop}
+    if keys:
+        materials = _materials(tx)
+        for key in keys:
+            _icon(materials, key)
+
+
+def apply_rates(row, rates):
+    # Apply the same integer percentage to preview and the persisted roll.
+    drops = []
+    for drop in row.get("drops", []):
+        kind = "daruma" if "char_id" in drop else "material"
+        chance = min(100, drop["chance"] * rates.get(kind, 10000) // 10000)
+        drops.append(dict(drop, chance=chance))
+    return dict(row, drops=drops)
+
+
 def prepare(tx, user, row, sequence, catalog):
     key = f"battle.rolls.{row['area_id']}"
     rolls = tx.snapshot(user, key) or {}
@@ -110,14 +128,19 @@ def check_capacity(tx, user, sequence, catalog):
     return rewards, materials
 
 
-def grant(tx, user, sequence, catalog):
+def grant(tx, user, sequence, catalog, *, apply_settings=False):
     rewards, materials = check_capacity(tx, user, sequence, catalog)
-    batch = gacha.GrantBatch(gacha_store.GachaTransaction(tx.definition_connection()), user, catalog)
+    stock = gacha_store.GachaTransaction(tx.definition_connection())
+    batch = gacha.GrantBatch(stock, user, catalog)
     units, items = [], []
     for reward in rewards:
         key = reward["id"]
         if reward["kind"] == "character":
-            units.append(batch.grant(key, level=reward["level"]))
+            unit = batch.grant(key, level=reward["level"])
+            if apply_settings:
+                gacha.apply_stock_settings(stock, user, unit)
+            # MyPageResult renders the consumed unit with its auto-processing flag.
+            units.append(unit)
         else:
             gifts.grant(tx, user, reward, batch, {}, materials, server_clock.unix_seconds(), None, "")
             category, icon, price, _, name, description = materials[key]

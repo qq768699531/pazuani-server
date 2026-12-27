@@ -1,0 +1,290 @@
+"""v63000 strong-enemy and survival encounters. See CHALLENGE_BATTLES.md."""
+
+import database.activities
+import database.gift_store
+from game import battles, friends, gacha, normal_battles, puzzle_rules, raids, server_clock
+
+
+ACTIONS = frozenset("""
+tough_enemy tough_enemy_ready tough_enemy_event_start tough_enemy_useBp tough_enemy_user_update
+survival survival_stage survival_reward survival_event_start survival_area_clear survival_user_update
+unlock_keybattle boss_get_persuasion
+""".split())
+
+# Project event schedule. 2024 player report for difficulties and medal payouts.
+TOUGH = {
+    1: ("初級", 500, 200),
+    2: ("中級", 1500, 1000),
+    3: ("上級", 4000, 8000),
+    4: ("超級", 8000, 16000),
+}
+TOUGH_AREAS = battles.TOUGH_AREAS
+SURVIVAL = battles.SURVIVAL_ENEMIES
+SURVIVAL_COST = 3
+TARGET = 156
+RUN_SECONDS = 24 * 60 * 60
+
+
+def recoverable(run):
+    return not run["settled"] and server_clock.unix_seconds() < run["expires"]
+
+
+def _run(tx, user, slot):
+    run = tx.snapshot(user, slot)
+    if run and not run["settled"] and not recoverable(run):
+        return None
+    return run
+
+
+def available(catalog):
+    return {TARGET, *SURVIVAL.values()}.issubset(gacha.pool_ids(catalog))
+
+
+def survival_info():
+    return dict(cam_end_date=2147483647, start_date="2024/10/10", end_date="2038/01/19")
+
+
+def _match(data, **expected):
+    for key, value in expected.items():
+        if type(data.get(key)) is not type(value) or data[key] != value:
+            raise LookupError("challenge request mismatch")
+
+
+def _helper(tx, user, data):
+    helper = data.get("help_user_id")
+    if (type(helper) is not int or not -1 <= helper < 2**31
+            or helper > 0 and not friends.is_helper(tx, user, tx.registered_account(helper))):
+        raise LookupError("challenge helper unavailable")
+    return helper
+
+
+def _sequence(tx, user, catalog, char, name, area_id, level, hp, cost, rate, course):
+    seq, area = battles.build(catalog, char, name, level, hp, cost, rate)
+    seq["battle_sequence"][0]["slot_array"][0]["param"]["em_race"] = 1
+    area.update(area_id=area_id, area_ryo=0)
+    area["battle_array"][0].update(area_id=area_id)
+    tx.encounter(user, char)
+    response = dict(m_battle_sequence=seq, m_area_param=area, m_user_data=course,
+                    m_advPartId=0, m_afterBattleAdvPartId=0)
+    return dict(area=area_id, key=seq["return_key"], response=response,
+                skill_rates=puzzle_rules.reward_rates(tx, user, catalog), settled=False)
+
+
+def _tough_state(tx, user, difficulty):
+    _, maximum, _ = TOUGH[difficulty]
+    return dict(m_difficulty=difficulty, m_now_hp=tx.value(user, f"tough.hp.{difficulty}", maximum),
+                m_kill_cnt=tx.value(user, f"tough.wins.{difficulty}"))
+
+
+def _tough_top(tx, user):
+    rows = []
+    for difficulty, (name, _, medals) in TOUGH.items():
+        wins = _tough_state(tx, user, difficulty)["m_kill_cnt"]
+        reward = dict(em_killcnt=wins+1, em_item_type=3, em_id=19, em_level=0,
+                      em_awake=0, em_num=medals, em_name="強敵幻玉")
+        rows.append(dict(em_difficulty=difficulty, em_area_id=TOUGH_AREAS[difficulty],
+                         em_reward_id=difficulty, damage_rate=0.0, defeat_add=float(medals),
+                         reward_data=[reward], area_name=name))
+    return dict(tough_enemy_id=1, tough_enemy_text="強敵戦", data_num=len(rows),
+                tough_enemy_data=rows, advPartId=0, advPartPlayFlag=0)
+
+
+def _tough(tx, user, action, data, catalog):
+    if action == "tough_enemy":
+        return _tough_top(tx, user)
+    run = _run(tx, user, "tough.battle")
+    if action == "tough_enemy_useBp":
+        if not run or run["settled"]:
+            raise LookupError("no strong enemy")
+        _match(data, useBp=run["cost"])
+        if not run["paid"]:
+            battles.spend(tx, user, "bp", run["cost"])
+            tx.store(user, "tough.battle", dict(run, paid=True))
+        return None
+    start = action == "tough_enemy_event_start"
+    prefix = "em_" if start else ""
+    difficulty = data.get(prefix + "difficulty")
+    if type(difficulty) is not int or difficulty not in TOUGH:
+        raise LookupError("unknown difficulty")
+    _match(data, **{prefix + "tough_enemy_id": 1})
+    name, maximum, medals = TOUGH[difficulty]
+    area = TOUGH_AREAS[difficulty]
+    state = _tough_state(tx, user, difficulty)
+    hp = state["m_now_hp"]
+    if action == "tough_enemy_user_update":
+        damage = data.get("damage")
+        if (not run or not run["paid"] or run["area"] != area or type(damage) is not int
+                or not 0 <= damage < 2**63):
+            raise LookupError("no matching paid challenge")
+        if run["settled"]:
+            _match(data, damage=run["damage"])
+            return None
+        if damage >= hp:
+            tx.add(user, f"tough.wins.{difficulty}", 1)
+            raids.give_medals(tx, user, "tough_medal", medals)
+            battles.award(tx, user, *puzzle_rules.rewards(run, battles.prize(difficulty), 9+difficulty))
+            friends.record_support(tx, user, run["support"])
+        tx.put(user, f"tough.hp.{difficulty}", maximum if damage >= hp else hp-damage)
+        tx.store(user, "tough.battle", dict(run, settled=True, damage=damage))
+        return None
+    _match(data, area_id=area)
+    if action == "tough_enemy_ready":
+        param = catalog[TARGET]["param"]
+        info = dict(m_name=param["em_name"], m_modelID=param["model_id"], m_attributeID=param["em_attribute"],
+                    m_lv=difficulty, m_hp=hp, m_hpMax=maximum)
+        return dict(m_toughEnemyInfo=info, m_bpRates=[dict(m_point=k, m_atkRate=v) for k, v in battles.RATES.items()])
+    _match(data, cam_mode=True)
+    rate = data.get("attack_rate")
+    cost = next((k for k, v in battles.RATES.items() if type(rate) in (float, int) and rate == v), None)
+    helper = _helper(tx, user, data)
+    if not cost:
+        raise LookupError("unknown strong-enemy multiplier")
+    if run and not run["settled"]:
+        _match(run, cost=cost, helper=helper, area=area)
+        return battles.snapshot_response(run, "m_battle_sequence")
+    if battles.spend(tx, user)["bp"] < cost:
+        raise LookupError("insufficient BP")
+    course = dict(m_tough_enemy_id=1, m_course_data=[_tough_state(tx, user, d) for d in TOUGH])
+    run = _sequence(tx, user, catalog, TARGET, name, area, difficulty, hp, cost, rate, course)
+    tx.store(user, "tough.battle", dict(run, paid=False, cost=cost, helper=helper,
+                                       expires=server_clock.unix_seconds()+RUN_SECONDS,
+                                       support=friends.support_offer(tx, user, helper)))
+    return run["response"]
+
+
+def _survival_rewards(tx, times):
+    items = database.gift_store.items(tx.definition_connection())
+    if any(key not in items or items[key][0] != key for key in (25, 5)):
+        raise LookupError("missing survival reward")
+    rows = []
+    for index in range(len(SURVIVAL)):
+        money = battles.prize(index + 1)
+        rows.append(dict(em_times=times, em_stage_num=index+1, em_item_type=3, em_id=9,
+                         em_level=0, em_awake=0, em_num=money, em_name=f"{money}両"))
+    for key in (25, 5):
+        rows.append(dict(rows[-1], em_id=key, em_num=1, em_name=items[key][1]))
+    return rows
+
+
+def _survival_view(tx, action, times):
+    stages = dict(em_difficulty=1, em_stage_num=len(SURVIVAL), em_stage_no=list(SURVIVAL))
+    rewards = dict(em_id=1, em_data=_survival_rewards(tx, times))
+    if action == "survival_stage":
+        return stages
+    if action == "survival_reward":
+        return rewards
+    row = dict(em_difficulty=1, em_need_morale=SURVIVAL_COST, em_reward_id=1, em_stage_num=len(SURVIVAL),
+               em_property="炎・氷・嵐", stage_data=stages["em_stage_no"], reward_data=rewards["em_data"],
+               area_name="生き残り戦")
+    return dict(survival_id=1, survival_text="生き残り戦", data_num=1, survival_data=[row],
+                advPartId=0, advPartPlayFlag=0)
+
+
+def _survival_start(tx, user, data, catalog, run, times):
+    area = data.get("area_id")
+    if type(area) is not int or area not in SURVIVAL:
+        raise LookupError("unknown survival area")
+    index = list(SURVIVAL).index(area)
+    _match(data, cam_mode=True, del_item=int(index == 0), last_area=int(index == len(SURVIVAL)-1))
+    if run and run["area"] == area and not run["settled"]:
+        _match(data, help_user_id=run["helper"])
+        return battles.snapshot_response(run, "m_battle_sequence")
+    if index:
+        if not run or run["index"]+1 != index or not run.get("reward"):
+            raise LookupError("previous survival area not finished")
+        helper = run["helper"]
+        _match(data, help_user_id=helper)
+        expires, support, earned = run["expires"], run["support"], run["earned"]
+        cost = 0
+    else:
+        helper = _helper(tx, user, data)
+        cost = SURVIVAL_COST
+        battles.spend(tx, user, "stamina", cost)
+        expires = server_clock.unix_seconds()+RUN_SECONDS
+        support = friends.support_offer(tx, user, helper)
+        earned = []
+    course = dict(m_survival_id=1, m_course_data=[dict(m_difficulty=1, m_times=times, m_stage_num=index)])
+    char = SURVIVAL[area]
+    current = _sequence(tx, user, catalog, char, catalog[char]["param"]["em_name"], area,
+                        index+1, 100*(index+1), cost, 1.0, course)
+    tx.store(user, "survival.battle", dict(current, helper=helper, index=index, times=times,
+                                          expires=expires, support=support, earned=earned))
+    return current["response"]
+
+
+def _survival(tx, user, action, data, catalog):
+    times = tx.value(user, "survival.wins")
+    if action in ("survival", "survival_stage", "survival_reward"):
+        return _survival_view(tx, action, times)
+    run = _run(tx, user, "survival.battle")
+    if action == "survival_event_start":
+        return _survival_start(tx, user, data, catalog, run, times)
+    if not run:
+        raise LookupError("missing survival sequence")
+    _match(data, survival_id=1, difficulty=1)
+    if action == "survival_user_update":
+        if not run["settled"]:
+            raise LookupError("missing survival clear")
+        _match(data, times=times, stage_num=0)
+        return None
+    _match(data, cam_mode=True, area_index=run["index"], reward_id=1)
+    if run.get("reward"):
+        return run["reward"]
+    grants = [r for r in _survival_rewards(tx, times) if r["em_stage_num"] == run["index"]+1]
+    for grant in grants:
+        item = grant["em_id"]
+        if item == 9:
+            battles.award(tx, user, grant["em_num"], 0)
+        else:
+            raids.give_item(tx, user, item, grant["em_num"])
+        # MyPageResult.updateItem adds one to m_area_reward to display the area number.
+        run["earned"].append(dict(m_item_type=grant["em_item_type"], m_item_id=item,
+                                  m_num=grant["em_num"], m_name=grant["em_name"],
+                                  m_level=grant["em_level"], m_awake=grant["em_awake"],
+                                  m_area_reward=run["index"]))
+    response = dict(m_get_reward=grants)
+    tx.store(user, "survival.battle", dict(run, reward=response))
+    return response
+
+
+def survival_battle(tx, user, action, data, area):
+    if not tx.save_exists(user):
+        raise LookupError("missing save")
+    run = _run(tx, user, "survival.battle")
+    if not run or run["area"] != area:
+        raise LookupError("no matching survival battle")
+    if action == "useStamina":
+        _match(data, cam_mode=True, use_stamina=-1)
+        if run["settled"]:
+            raise LookupError("survival finished")
+        return None
+    _match(data, b_survival=1, b_sugoroku=0)
+    if not run.get("reward") or run["index"] != len(SURVIVAL)-1:
+        raise LookupError("survival course incomplete")
+    if run["settled"]:
+        return run["clear"]
+    count = tx.add(user, "survival.wins", 1)
+    status = battles.award(tx, user, 0, 10)
+    friends.record_support(tx, user, run["support"])
+    result = dict(status, clr_num=count, chara_array=[], evo_item_array=[], first_flag=[], stage_clr_bonus=None,
+                  survivla_get_item=run["earned"], get_money=0, get_exp=10, get_item_array=[], grace_array=[],
+                  puzzle_mission_rewward=dict(exp_rate=1, money_rate=1))
+    tx.store(user, "survival.battle", dict(run, settled=True, clear=result))
+    tx.store(user, "battle.mission", dict(key=run["key"], area=area))
+    return result
+
+
+def handle(db, user, action, data, catalog):
+    with database.activities.transaction(db) as tx:
+        state = tx.tutorial_state(user)
+        if not state or not state[1] or not tx.party_members(user):
+            raise LookupError("challenge unavailable")
+        if action == "unlock_keybattle":
+            return normal_battles.unlock(tx, user, data, catalog)
+        if action == "boss_get_persuasion":
+            return normal_battles.persuade(tx, user, data, catalog)
+        if action not in ACTIONS or not available(catalog):
+            raise LookupError("unknown challenge request")
+        if action.startswith("tough_enemy"):
+            return _tough(tx, user, action, data, catalog)
+        return _survival(tx, user, action, data, catalog)

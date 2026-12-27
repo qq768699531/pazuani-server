@@ -6,9 +6,18 @@ from game import character_definitions
 from game import character_inventory
 import database.character
 import database.activities
-from game import shop_limits, wallet
+from game import shop_catalog, shop_limits, wallet
 
 STORAGE_LIMIT = 100
+
+
+def costume_models(row):
+    if row.get("resource_only"):
+        raise LookupError("unpublished costume")
+    models = [row["model_id"]]
+    if row.get("costume_model_id"):
+        models.append(row["costume_model_id"])
+    return models
 
 
 def _move_character(tx, user, pair, storing):
@@ -49,6 +58,7 @@ def handle(db, user, action, payload, catalog):
         if type(key) is not int or not catalog or key not in catalog:
             raise ValueError("unknown character")
         if action == "exchange_anitama_chara_status":
+            shop_catalog.exchange_character(catalog, key)
             return character_definitions.stock_character(catalog, key, db=db)
         serial = payload.get("serial_no")
         if type(serial) is not int or serial < 0 or catalog[key].get("resource_only"):
@@ -58,10 +68,7 @@ def handle(db, user, action, payload, catalog):
         if not unit:
             raise LookupError("unknown costume target")
         # offer the base and paired artwork without charging.
-        row = catalog[key]
-        models = [row["model_id"]]
-        if row.get("costume_model_id"):
-            models.append(row["costume_model_id"])
+        models = costume_models(catalog[key])
         return {"modelIdList": models, "costume_change_id": unit.get("costume_change_id", 0),
                 "costume_change_price": 0, "costume_change_ticket": 0}
     if not isinstance(payload.get("chara_list"), str):

@@ -1,0 +1,195 @@
+"""Exercise v63000 mission starts, debits, rewards and retries on isolated MySQL."""
+import json
+import tempfile
+from unittest.mock import patch
+
+import database.activities
+import database.player
+from game import character_definitions, character_inventory, gacha, server_clock, wallet
+from tests import fixtures
+from tests.mysql_instance import test_db
+from tests.test_simulated_routes import SignedRequestCase
+
+
+class ChallengeTests(SignedRequestCase):
+    def setUp(self):
+        self.db = test_db(self.enterContext(tempfile.TemporaryDirectory()))
+        database.player.initialize_saves(self.db)
+        gacha.initialize(self.db)
+        self.config = (b"local-cipher", b"local-signature", 63000)
+        self.placeholder_defaults = False
+        self.catalog = character_definitions.load(self.db)
+        character_inventory.acquire_starter(self.db, "1", 0, 1, self.catalog)
+        database.player.mark_tutorial_complete(self.db, "1")
+
+    def count(self, item):
+        with database.activities.transaction(self.db) as tx:
+            return tx.item_count("1", item)
+
+    def test_abandoned_runs_expire_without_reward_or_losing_the_previous_damage(self):
+        now = server_clock.unix_seconds()
+        stage = dict(em_tough_enemy_id=1, em_difficulty=1, area_id=63001,
+                     attack_rate=1.0, cam_mode=True, help_user_id=-1)
+        damage = dict(tough_enemy_id=1, difficulty=1, damage=100, medal_log10=2, medal_boost_rate=1)
+        survival = dict(area_id=63101, cam_mode=True, help_user_id=-1, del_item=1, last_area=0)
+        with patch("game.server_clock.unix_seconds", return_value=now):
+            self.post("request_tough_enemy_event_start", **stage)
+            self.post("request_tough_enemy_useBp", useBp=1)
+            self.post("request_tough_enemy_user_update", **damage)
+            tough = self.post("request_tough_enemy_event_start", **stage)
+            self.post("request_tough_enemy_useBp", useBp=1)
+            first = self.post("request_survival_event_start", **survival)
+        with patch("game.server_clock.unix_seconds", return_value=now+86399):
+            self.assertEqual(self.post("request_survival_event_start", **survival), first)
+            self.assertEqual(self.post("request_tough_enemy_event_start", **stage), tough)
+        with patch("game.server_clock.unix_seconds", return_value=now+86400):
+            self.post("request_tough_enemy_user_update", **dict(damage, damage=1000), expected=2500)
+            self.post("request_survival_area_clear", survival_id=1, difficulty=1, area_index=0,
+                      reward_id=1, cam_mode=True, expected=2012)
+            for run in first, tough:
+                key = run["m_battle_sequence"]["return_key"]
+                self.assertFalse(self.post("request_battle_return_check", return_key=key)["battle"])
+            self.assertEqual(self.count(19), 0)
+            self.assertNotEqual(self.post("request_survival_event_start", **survival), first)
+            next_run = self.post("request_tough_enemy_event_start", **stage)
+            self.assertNotEqual(next_run, tough)
+            self.assertEqual(next_run["m_user_data"]["m_course_data"][0]["m_now_hp"], 400)
+
+    def test_campaign_key_requires_inventory_and_expires_without_double_charge(self):
+        stage_args = dict(cam_mode=True, adv_event_mode=False)
+        view = self.post("request_mypage_stage", **stage_args)
+        self.assertGreater(view["survival_info"]["cam_end_date"], server_clock.unix_seconds())
+        stage, = [s for s in view["stage_array"] if s["stage_id"] == 632]
+        self.assertEqual((stage["used_key_type"], stage["used_key_num"]), (1, 1))
+        unlock = dict(val00=stage["stage_id"])
+        self.assertEqual(self.post("request_unlock_keybattle", **unlock)["iResultNo"], 1)
+        with database.activities.transaction(self.db) as tx:
+            tx.grant_item("1", 25, "銅ダルマの鍵", 1, 180)
+        now = server_clock.unix_seconds()
+        for _ in range(2):
+            self.assertEqual(self.post("request_unlock_keybattle", **unlock)["iResultNo"], 0)
+        self.assertEqual(self.count(25), 0)
+        opened, = [s for s in self.post("request_mypage_stage", **stage_args)["stage_array"]
+                   if s["stage_id"] == stage["stage_id"]]
+        self.assertEqual(opened["used_key_num"], 0)
+        area, = self.post("request_mypage_area", stage_id=stage["stage_id"], cam_mode=True)["area_array"]
+        args = dict(cam_mode=True, area_id=area["area_id"])
+        self.post("request_mypage_battle_start", **args)
+        self.post("request_adv_part_data", adv_part_id=0, area_id=args["area_id"])
+        self.post("request_battleSeq", **args, help_user_id=-1)
+        self.post("request_useStamina", **args, use_stamina=-1)
+        with patch("game.server_clock.unix_seconds", return_value=now+stage["minute_limit"]*60+2):
+            result = self.post("request_battle_clr", btlclr_json=json.dumps(args), b_survival=0, b_sugoroku=0)
+            self.assertTrue(result["chara_array"])
+            self.post("request_battleSeq", **args, help_user_id=-1, expected=400)
+
+    def test_persuasion_is_bound_to_the_paid_boss_and_consumes_one_item_and_one_attempt(self):
+        fixtures.open_pool(self.db, "boss", [163])
+        with database.activities.transaction(self.db) as tx:
+            tx.put("1", "battle.clear.2002", 1)
+            tx.grant_item("1", 7, "説得アイテム（大）", 2, 52)
+        args = dict(area_id=2003, cam_mode=False)
+        seq = self.post("request_battleSeq", **args, help_user_id=-1)
+        info = seq["boss_get_info"]
+        self.assertTrue(info["get_flag"])
+        self.assertEqual(info["boss_param"]["em_id"], 163)
+        self.assertTrue(info["boss_gacha_free"])
+        choice = dict(itemNo=7, charId=163, charLv=info["lv"])
+        self.post("request_boss_get_persuasion", **choice, expected=400)
+        self.post("request_useStamina", **args, use_stamina=-1)
+        self.post("request_battle_clr", btlclr_json=json.dumps(args), b_survival=0, b_sugoroku=0)
+        self.post("request_boss_get_gacha_param", chara_id=163, area_id=2003)
+        self.post("request_boss_get_persuasion", **dict(choice, charId=149), expected=400)
+        self.post("request_boss_get_persuasion", **dict(choice, charLv=99), expected=400)
+        self.assertEqual(self.count(7), 2)
+        before = self.post("request_num_stock_chara")["num"]
+        self.assertTrue(self.post("request_boss_get_persuasion", **choice)["success"])
+        self.post("request_boss_get_persuasion", **choice, expected=400)
+        self.assertEqual(self.count(7), 1)
+        self.assertEqual(self.post("request_num_stock_chara")["num"], before+1)
+
+    def test_tough_enemy_meter_is_fixed_at_start_damage_and_kill_are_not_replayable(self):
+        top = self.post("request_tough_enemy")
+        self.assertEqual(top["data_num"], 4)
+        row = top["tough_enemy_data"][0]
+        stage = dict(tough_enemy_id=top["tough_enemy_id"], difficulty=row["em_difficulty"])
+        ready = self.post("request_tough_enemy_ready", **stage, area_id=row["em_area_id"])
+        self.assertEqual(ready["m_toughEnemyInfo"]["m_hp"], 500)
+        start = dict(area_id=row["em_area_id"], help_user_id=-1, cam_mode=True,
+                     attack_rate=ready["m_bpRates"][1]["m_atkRate"],
+                     em_tough_enemy_id=stage["tough_enemy_id"], em_difficulty=stage["difficulty"])
+        self.post("request_tough_enemy_useBp", useBp=1, expected=2500)
+        self.post("request_tough_enemy_event_start", **dict(start, attack_rate=99), expected=2500)
+        seq = self.post("request_tough_enemy_event_start", **start)
+        self.assertEqual(seq, self.post("request_tough_enemy_event_start", **start))
+        slot, = seq["m_battle_sequence"]["battle_sequence"][0]["slot_array"]
+        self.assertEqual(slot["param"]["model_id"], ready["m_toughEnemyInfo"]["m_modelID"])
+        damage = dict(stage, damage=300, medal_log10=999, medal_boost_rate=999)
+        self.post("request_tough_enemy_user_update", **damage, expected=2500)
+        self.post("request_tough_enemy_useBp", useBp=1, expected=2500)
+        self.post("request_tough_enemy_useBp", useBp=2)
+        self.post("request_tough_enemy_useBp", useBp=2)
+        self.post("request_tough_enemy_user_update", **damage)
+        self.post("request_tough_enemy_user_update", **damage)
+        self.assertEqual(self.count(19), 0)
+        ready = self.post("request_tough_enemy_ready", **stage, area_id=row["em_area_id"])
+        self.assertEqual(ready["m_toughEnemyInfo"]["m_hp"], 200)
+        character_inventory.acquire_starter(self.db, "2", 1, 5, self.catalog)
+        database.player.mark_tutorial_complete(self.db, "2")
+        self.post("request_request_friend", tgt_id=2)
+        self.post("request_approval_friend", "2", tgt_id=1)
+        ally, = self.post("request_battle_friend_list", big_boss=False)["drawList"]
+        bonus = dict(myId=1, tgtId=ally["param"]["friend_id"], point=ally["point"], isFriend=True)
+        self.post("request_tough_enemy_event_start", **dict(start, attack_rate=1.0, help_user_id=2))
+        self.post("request_tough_enemy_useBp", useBp=1)
+        self.post("request_support_bonus", **bonus, expected=400)
+        for _ in range(2):
+            self.post("request_tough_enemy_user_update", **dict(damage, damage=9999))
+        self.assertEqual(self.count(19), 200)
+        self.assertEqual(self.post("request_support_bonus", **bonus)["friend_p_add"], ally["point"])
+        self.post("request_support_bonus", **bonus, expected=400)
+        self.assertEqual(self.post("request_tough_enemy_ready", **stage,
+                                   area_id=row["em_area_id"])["m_toughEnemyInfo"]["m_hp"], 500)
+
+    def test_survival_requires_each_area_once_uses_one_stamina_debit_and_issues_key(self):
+        top = self.post("request_survival")
+        row = top["survival_data"][0]
+        self.assertEqual([(r["em_item_type"], r["em_id"], r["em_times"]) for r in row["reward_data"]],
+                         [(3, 9, 0), (3, 9, 0), (3, 9, 0), (3, 25, 0), (3, 5, 0)])
+        stage = dict(survival_id=top["survival_id"], difficulty=row["em_difficulty"])
+        self.assertEqual(self.post("request_survival_stage")["em_stage_no"], row["stage_data"])
+        self.assertEqual(self.post("request_survival_reward")["em_data"], row["reward_data"])
+        args = dict(help_user_id=-1, cam_mode=True, del_item=0, last_area=1)
+        self.post("request_survival_event_start", area_id=row["stage_data"][-1], **args, expected=2012)
+        before = wallet.balance(self.db, "1")["money"]
+        for index, area in enumerate(row["stage_data"]):
+            args.update(area_id=area, del_item=int(index == 0), last_area=int(index == len(row["stage_data"])-1))
+            seq = self.post("request_survival_event_start", **args)
+            self.assertEqual(seq, self.post("request_survival_event_start", **args))
+            key = dict(return_key=seq["m_battle_sequence"]["return_key"])
+            self.assertTrue(self.post("request_battle_return_check", **key)["battle"])
+            self.assertEqual(seq["m_area_param"]["area_id"], area)
+            if not index:
+                self.post("request_useStamina", area_id=area, cam_mode=True, use_stamina=-1)
+            claim = dict(stage, cam_mode=True, area_index=index, reward_id=row["em_reward_id"])
+            self.post("request_survival_area_clear", **dict(claim, area_index=index+1), expected=2012)
+            grant = self.post("request_survival_area_clear", **claim)
+            self.assertEqual(grant, self.post("request_survival_area_clear", **claim))
+            self.assertEqual(grant["m_get_reward"][0]["em_stage_num"], index+1)
+        clear = dict(btlclr_json=json.dumps(dict(area_id=area)), b_survival=1, b_sugoroku=0)
+        result = self.post("request_battle_clr", **clear)
+        self.assertEqual(result, self.post("request_battle_clr", **clear))
+        self.assertEqual([(item["m_item_type"], item["m_item_id"], item["m_area_reward"], item["m_num"])
+                          for item in result["survivla_get_item"]],
+                         [(item["em_item_type"], item["em_id"], item["em_stage_num"]-1, item["em_num"])
+                          for item in row["reward_data"]])
+        self.post("request_survival_user_update", **stage, times=999, stage_num=0, expected=2012)
+        self.post("request_survival_user_update", **stage, times=1, stage_num=0)
+        self.assertEqual(self.count(25), 1)
+        bonus = dict(myId=1, tgtId=-1, point=0, isFriend=False)
+        self.assertEqual(self.post("request_support_bonus", **bonus)["friend_p_add"], 0)
+        self.post("request_support_bonus", **bonus, expected=400)
+        self.assertEqual(wallet.balance(self.db, "1")["money"], before + sum(
+            r["em_num"] for r in row["reward_data"] if r["em_id"] == 9))
+        self.assertEqual(result["now_stamina"], 20-row["em_need_morale"])
+        self.assertFalse(self.post("request_battle_return_check", **key)["battle"])

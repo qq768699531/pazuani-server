@@ -3,6 +3,7 @@
 import hashlib
 import json
 
+from game import challenge_battles, event_battles, gacha, raids
 from game import character_inventory
 from game import commander_state
 import database
@@ -171,10 +172,28 @@ def mypage(db, user_id, commander_rules, resource_rules, *, now=None, catalog=No
     })
     data.update({
         **summary, "numEquipTable": table_count,
-        "campaign": {"cam_anitama": []}, "shop_items": shop_catalog.items(), "medal_boost_text": "",
+        "shop_items": shop_catalog.items(), "medal_boost_text": "",
         "now_unix_time": now,
     })
     return data
+
+
+def _activity_panel(tx, user, catalog, db, now, tutorial):
+    # MyPageDirector reads these IDs before requesting individual event screens.
+    events = None if tutorial else catalog
+    challenges = int(challenge_battles.available(events))
+    campaign = dict(cam_anitama=[], bigBoss=0, bigbossStartTime=0, bigbossEndTime=0)
+    if raids.available(events):
+        # Opening the list creates one personal encounter. A home read must not
+        # create an encounter, start its timer or consume a reward.
+        count = 1 + sum(1 for _ in raids.shared_bosses(tx, user, now))
+        end = server_clock.week_end(now)
+        campaign.update(bigBoss=count, bigbossStartTime=end - 604800, bigbossEndTime=end)
+    configs = gacha.visible_configs(tx, catalog, now) if catalog else {}
+    return dict(friend_p=tx.value(user, "friend"), campaign=campaign,
+                gachaPossible=any(c.is_open(now) for c in configs.values()),
+                survival_id=challenges, tough_enemy_id=challenges,
+                **event_battles.home(tx, user, events, db))
 
 
 def _mypage_snapshot(db, user_id, commander_rules, resource_rules, now, catalog):
@@ -198,6 +217,7 @@ def _mypage_snapshot(db, user_id, commander_rules, resource_rules, now, catalog)
         if summary is None:
             raise HomeUnavailable("save_missing")
         activities = database.activities.Activities(reader)
+        data.update(_activity_panel(activities, user_id, catalog, db, now, summary["new_tutorial"]))
         limits = shop_limits.saved_limits(activities, user_id)
         chara_id = leader["char_id"]
         # INetReqMyPage.callback (0x6A0E70) replaces the puzzle's color selector

@@ -381,16 +381,19 @@ class Fc2Tests(unittest.TestCase):
         self.assertEqual(catalog[4]["awake_param"]["lv"], 0)
         ingredients = [1005, 1005, 1006, 1006, 1007]
         self.assertEqual([m["item_id"] for m in preview["material_array"]], ingredients)
-        data = dict(src_id=3, src_sn=1, dst_id=4, awake_lv=99,
-                    material_array=[dict(item_type=2, item_id=i, item_sn=-1) for i in ingredients])
+        items = [dict(item_type=2, item_id=i, item_sn=-1) for i in ingredients]
+        data = dict(src_id=3, src_sn=1, dst_id=4, awake_lv=99, material_array=json.dumps(items))
+        with self.assertRaisesRegex(ValueError, "serialized array"):
+            play_actions.handle(paths, "new", "evo_compo", dict(data, material_array=items), catalog)
         with self.assertRaises(ValueError):
             play_actions.handle(paths, "new", "evo_compo", dict(data, dst_id=8), catalog)
         with self.assertRaises(ValueError):
             play_actions.handle(paths, "new", "evo_compo",
-                                dict(data, material_array=[dict(item_type=1, item_id=3, item_sn=9)]), catalog)
+                                dict(data, material_array=json.dumps([dict(item_type=1, item_id=3, item_sn=9)])),
+                                catalog)
         with self.assertRaisesRegex(ValueError, "maximum level"):
             play_actions.handle(paths, "new", "evo_compo",
-                                dict(data, src_sn=0, material_array=[dict(item_type=1, item_id=3, item_sn=1)]),
+                                dict(data, src_sn=0, material_array=json.dumps([dict(item_type=1, item_id=3, item_sn=1)])),
                                 catalog)
         play_actions.handle(paths, "new", "evo_compo", data, catalog)
         with database.character.character_inventory_transaction(paths) as tx:

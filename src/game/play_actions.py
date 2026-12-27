@@ -1,8 +1,7 @@
-"""Local account and collection actions backed by server-owned inventory."""
+"""Signed account and inventory actions. See docs/SECONDARY_LIVE.md."""
 import json
-from game import battles
 from game import character_synthesis
-import uuid
+from game import stock_actions
 
 from game import character_evolution
 from game import character_inventory
@@ -18,19 +17,20 @@ from game import wallet
 from game.event_boards import number
 
 ACTIONS = frozenset("""
-box_gacha_reset costume_change_bill costume_change_bill_apply costume_change_bill_unity
-grace_hoju_synthesis unlock_keybattle
-CharaParameter boss_get_persuasion costume_change costume_change_cancel evo_chara_id evo_compo
-exchange_anitama exchange_anitama_execute explorer_event_start grace_equip invitecode_check
-mission_cancel_sheet mission_element_data_update mission_userdata_update stock_add
-sugoroku_dice_throw_again survival_reward survival_stage syn_cam
+box_gacha_reset
+grace_hoju_synthesis
+CharaParameter costume_change costume_change_cancel evo_chara_id evo_compo
+exchange_anitama exchange_anitama_execute grace_equip invitecode_check
+mission_cancel_sheet mission_element_data_update mission_userdata_update
+syn_cam
 """.split())
 
 
 def _array(data, key):
     rows = data.get(key)
-    if isinstance(rows, str):
-        rows = json.loads(rows)
+    if not isinstance(rows, str):
+        raise ValueError("expected serialized array")
+    rows = json.loads(rows)
     if not isinstance(rows, list) or len(rows) > 100:
         raise ValueError("invalid array")
     return rows
@@ -39,85 +39,6 @@ def _array(data, key):
 def _grant(tx, user, catalog, char, level=1):
     draws = database.gacha.GachaTransaction(tx.definition_connection())
     return gacha.grant_unit(draws, user, catalog, char, level=level)
-
-
-# prices and contents are provisional. EPage uses 0/1/2.
-# Execute carries only em_id, so item offers need distinct IDs across all tabs.
-_EVOLUTION_OFFER = 1_000_001
-_ITEM_BASE = 2_000_000
-_MATERIAL = (4, 8, 0, 0, "進化素材", "交換所の進化素材")
-_PRICE = 50
-
-
-# Verified against the dedicated exchange artwork. Keys are model IDs, not offer IDs.
-_EXCHANGE_PICTURES = {
-    7628: "character_37", 7632: "character_39", 7634: "character_43",
-    8155: "character_44", 8412: "character_49", 8642: "character_50",
-}
-
-
-def _offers(catalog, resources):
-    offers = {}
-    for kind, name, _ in shop_catalog.ITEMS:
-        offers[_ITEM_BASE + kind] = (2, kind, name, shop_catalog.ICONS[kind], 0, 0)
-    offers[_EVOLUTION_OFFER] = (1, _EVOLUTION_OFFER, _MATERIAL[4], _MATERIAL[1], 0, 0)
-    by_model = {}
-    for key in sorted(gacha.pool_ids(catalog)):
-        if key not in offers:
-            by_model.setdefault(catalog[key]["model_id"], key)
-    for model, picture in _EXCHANGE_PICTURES.items():
-        char = by_model.get(model)
-        if char is None:
-            continue
-        if resources is not None and resources.configured:
-            from game.resource_catalog import ROOT_PATH
-            if f"{ROOT_PATH}/Android/UI/img_kakeracharacter/{picture}.assetbundle" not in resources.files:
-                continue
-        param = catalog[char]["param"]
-        offers[char] = (0, char, param["em_name"], model,
-                        param["em_attribute"], param["rarity_id"])
-    return offers
-
-
-def _exchange(tx, user, action, data, catalog, resources):
-    offers = _offers(catalog, resources)
-    if action == "exchange_anitama_execute":
-        key = number(data, "em_id")
-        if key not in offers:
-            raise LookupError("unknown offer")
-        page, item, name, icon, _, _ = offers[key]
-        after = wallet.change(tx, user, anitama=-_PRICE)
-        if page == 0:
-            _grant(tx, user, catalog, item)
-        elif page == 1:
-            row = tx.evolution_item_details(user, item)
-            if row is None:
-                tx.add_gift_item(user, item, 1, server_clock.unix_seconds(), _MATERIAL)
-            elif row[1:] != _MATERIAL or row[0] >= 2**31 - 1:
-                raise LookupError("incompatible evolution item or quantity")
-            else:
-                tx.set_gift_item_count(user, item, row[0] + 1)
-        else:
-            tx.grant_item(user, item, name, 1, icon)
-        tx.add(user, f"exchange.{key}", 1)
-        return dict(anitama=_PRICE, new_anitama=after["anitama"])
-
-    page = number(data, "exchange_type", 0)
-    if page not in (0, 1, 2):
-        raise ValueError("invalid exchange page")
-    items = []
-    for key, (tab, item, name, icon, attribute, rare) in offers.items():
-        if tab != page:
-            continue
-        count = tx.value(user, f"exchange.{key}")
-        # CPanelBase.setRemain hides the counter only for negative limits.
-        items.append(dict(em_id=key, em_price=_PRICE, em_exchange_type=page, em_item_type=page + 1,
-                          em_item_id=item, em_item_level=1, em_item_awake=0, em_item_num=1,
-                          em_item_limit=-1, em_item_rank=1, item_exchange_num=count, start_date=1,
-                          end_date=2147483647, attribute=attribute, rare=rare,
-                          icon_id=icon, sort_id=len(items) + 1, new_flag=not count,
-                          name=name, em_picture_name=_EXCHANGE_PICTURES[icon] if page == 0 else ""))
-    return dict(m_exchange_list=items, m_user_anitama=(tx.wallet_balance(user) or (0, 0))[1])
 
 
 def _evolution(tx, user, action, data, catalog):
@@ -195,7 +116,7 @@ def _equipment(tx, user, action, data, catalog):
         raise LookupError("missing unit")
     if grace:
         ids = _array(data, "grace_id_array")
-        if any(type(i) is not int for i in ids):
+        if any(type(i) is not int or not 0 < i < 2**31 for i in ids):
             raise ValueError("invalid grace ids")
         owned = {g["em_grace_id"]: g for g in unit["grace"]}
         if action == "grace_hoju_synthesis":
@@ -212,54 +133,19 @@ def _equipment(tx, user, action, data, catalog):
     else:
         model = number(data, "costume_change_id") + 1 if action != "costume_change_cancel" else 0
         row = catalog[char]
-        if model and (row.get("resource_only") or model not in (
-                row["model_id"], row["awake_model_id"], row.get("costume_model_id"))):
+        if model and model not in stock_actions.costume_models(row):
             raise LookupError("unknown costume")
-        if action == "costume_change_bill":
-            order = dict(id="local-"+uuid.uuid4().hex, em_id=char, serial_no=serial,
-                         costume_change_id=data["costume_change_id"])
-            tx.store(user, "costume_bill", order)
-            return {"id": order["id"]}
         unit["costume_change_id"] = model
-        tx.store(user, "costume_bill", None)
     inv.synthesis_update_character(user, char, serial, unit)
-    return {}
-
-
-def _mission(tx, user, action, data):
-    if action == "mission_cancel_sheet":
-        if number(data, "difficulty") != 1:
-            raise LookupError("unknown difficulty")
-        for key, _, _ in missions.GOALS:
-            tx.put(user, key, 0)
-        tx.put(user, "lines", 0)
-        tx.put(user, "sheet_seen", 0)
-    elif action == "mission_element_data_update":
-        index = number(data, "em_pos_no")
-        if index >= len(missions.GOALS) or number(data, "em_mission_id") != index+1:
-            raise LookupError("unknown goal")
-        key, _, _ = missions.GOALS[index]
-        tx.put(user, "seen."+key, tx.value(user, key))
-    else:
-        if number(data, "em_difficulty") != 1:
-            raise LookupError("unknown difficulty")
-        tx.put(user, "sheet_seen", 1)
     return {}
 
 
 def handle(db, user, action, data, catalog, *, resources=None):
     with database.activities.transaction(db) as tx:
         if action.startswith("exchange_anitama"):
-            return _exchange(tx, user, action, data, catalog, resources)
+            return shop_catalog.exchange(tx, user, action, data, catalog, resources)
         if action.startswith("evo_"):
             return _evolution(tx, user, action, data, catalog)
-        if action in ("costume_change_bill_apply", "costume_change_bill_unity"):
-            order = tx.snapshot(user, "costume_bill")
-            if not order or data.get("transaction_id") != order["id"]:
-                raise LookupError("unknown costume order")
-            result = _equipment(tx, user, "costume_change", order, catalog)
-            tx.put(user, "costume.closed." + order["id"], 1)
-            return result
         if action.startswith(("grace_", "costume_change")):
             return _equipment(tx, user, action, data, catalog)
         if action == "box_gacha_reset":
@@ -273,50 +159,18 @@ def handle(db, user, action, data, catalog, *, resources=None):
                 raise LookupError("empty box pool")
             tx.store(user, kind, None)
             return {"numRemain_": min(10, len(pool))}
-        if action == "unlock_keybattle":
-            stage = number(data, "val00")
-            if stage != 1:
-                return {"iResultNo": 1}
-            tx.put(user, "explorer", 1)
-            return {"iResultNo": 0}
         if action.startswith("mission_"):
-            return _mission(tx, user, action, data)
+            return missions.acknowledge(tx, user, action, data)
         if action == "invitecode_check":
             code = data.get("invite_code")
             valid = (isinstance(code, str) and code.isascii() and code.isdecimal() and len(code) <= 10
                      and 0 < int(code) < 2**31 and tx.account(int(code)) not in (None, user))
             return dict(result=0 if valid else 1)
-        if action == "stock_add":
-            if (number(data, "chara_id"), number(data, "chara_lv")) != (381, 13):
-                raise LookupError("unknown grant")
-            if not tx.value(user, "evo_tutorial"):
-                _grant(tx, user, catalog, 381, 13)
-                tx.put(user, "evo_tutorial", 1)
-            return {}
-        if action == "boss_get_persuasion":
-            item, char = number(data, "itemNo"), number(data, "charId")
-            if item not in (5, 6, 7) or tx.consume(user, item, 1) != item:
-                raise LookupError("invalid persuasion")
-            _grant(tx, user, catalog, char, number(data, "charLv", 1))
-            return {"success": True}
         if action == "CharaParameter":
-            return catalog[number(data, "em_id")]["param"]
+            row = catalog[number(data, "em_id")]
+            if row.get("resource_only"):
+                raise LookupError("unknown character")
+            return row["param"]
         if action == "syn_cam":
             return character_synthesis.campaign(tx, user)
-        if action == "explorer_event_start":
-            if number(data, "area_id") != 1:
-                raise LookupError("unknown area")
-            tx.put(user, "explorer", 1)
-            return {}
-        if action == "sugoroku_dice_throw_again":
-            if number(data, "sugoroku_id") != 1 or not tx.value(user, "dice"):
-                raise LookupError("no active roll")
-            return {"dice_no_table": list(range(1, 7))}
-        if action == "survival_stage":
-            return dict(em_difficulty=1, em_stage_num=1, em_stage_no=[1])
-        if action == "survival_reward":
-            wins = tx.value(user, "survival.wins")
-            money = battles.prize(battles.difficulty(wins))
-            return dict(em_id=1, em_data=[dict(em_times=wins+1, em_stage_num=1, em_item_type=9,
-                                             em_id=0, em_level=0, em_awake=0, em_num=money, em_name=f"{money}両")])
         raise LookupError("unknown action")

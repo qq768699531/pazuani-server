@@ -35,6 +35,17 @@ class GroupTests(unittest.TestCase):
         self.assertIn(5392, preview)
         self.assertEqual(groups.restore(paths, True), preview)
         self.assertEqual(groups.restore(paths), [])
+        # The current seed already supplies the commemorative names. Confirm
+        # they survived import, then exercise the earlier blank-name stage.
+        with core.connect(paths) as db, db:
+            for model, color in zip((123, 127, 131, 135, 139), "紅蒼碧金紫"):
+                names = db.execute("SELECT name,em_name FROM characters c JOIN character_parameters p "
+                                   "USING(id) WHERE c.model_id=?", (model,)).fetchone()
+                self.assertEqual(tuple(names), (color + "の歌舞伎題目",) * 2)
+                db.execute("UPDATE characters SET name=? WHERE model_id=?", (f"Character {model}", model))
+                db.execute("UPDATE character_parameters SET em_name=? WHERE model_id=?",
+                           (f"Character {model}", model))
+        self.assertEqual(set(groups.restore(paths, True)), {123, 127, 131, 135, 139})
         with core.connect(paths) as db:
             reviewed = research_data.panels
             owners = {number: key for key, number in numbers.items()}

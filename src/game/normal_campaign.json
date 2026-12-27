@@ -32,6 +32,7 @@
   {
     "stage_id": 201, "stage_name": "覇王の道", "adv_part_id": 0, "no_story": true,
     "area_id": 2003, "area_name": "織田信長", "requires": [2002], "area_consumption": 2,
+    "capture_percent": 20,
     "money": 100, "exp": 30, "bg_id": 1, "bgm_id": 1, "boss_bgm_id": 2, "game_time": 60,
     "enemies": [
       {"chara_id": 37, "lv": 3, "source_no": 37, "turns": 3},
@@ -77,6 +78,7 @@
   {
     "stage_id": 202, "stage_name": "越後寒中戦", "adv_part_id": 0, "no_story": true,
     "area_id": 2006, "area_name": "上杉謙信", "requires": [2005], "area_consumption": 3,
+    "capture_percent": 20,
     "money": 200, "exp": 45, "bg_id": 1, "bgm_id": 1, "boss_bgm_id": 2, "game_time": 60,
     "enemies": [
       {"chara_id": 45, "lv": 5, "source_no": 45, "turns": 3},
@@ -122,6 +124,7 @@
   {
     "stage_id": 203, "stage_name": "嵐の独眼", "adv_part_id": 0, "no_story": true,
     "area_id": 2009, "area_name": "伊達政宗", "requires": [2008], "area_consumption": 4,
+    "capture_percent": 20,
     "money": 300, "exp": 60, "bg_id": 1, "bgm_id": 1, "boss_bgm_id": 2, "game_time": 60,
     "enemies": [
       {"chara_id": 49, "lv": 7, "source_no": 49, "turns": 2},
@@ -167,6 +170,7 @@
   {
     "stage_id": 204, "stage_name": "凌駕する紅蓮", "adv_part_id": 0, "no_story": true,
     "area_id": 2012, "area_name": "武田信玄", "requires": [2011], "area_consumption": 5,
+    "capture_percent": 20,
     "money": 400, "exp": 75, "bg_id": 1, "bgm_id": 1, "boss_bgm_id": 2, "game_time": 60,
     "enemies": [
       {"chara_id": 22, "lv": 9, "source_no": 22, "turns": 2},

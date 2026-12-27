@@ -1,28 +1,106 @@
-"""Local item listings, using GlobalWork.UserItemType and SaleInfo."""
-END = 2147483647
-ICONS = {0: 45, 1: 46, 3: 48, 4: 49, 5: 50, 6: 51, 7: 52, 8: 53, 11: 55}
+"""Android 6.3.0 shop inventory and soul-orb exchange. See docs/SHOP_LIVE.md."""
 
-ITEMS = ((0, "士気回復", 50), (1, "復活", 50), (11, "闘志回復（小）", 30), (3, "レア召喚", 300))
-BAGS = {1: ("演習応援袋", 100, ((0, 2), (11, 2))), 2: ("召喚福袋", 300, ((3, 1), (1, 1)))}
+import re
+
+from database import evolution_materials, gift_store
+from database.gacha import GachaTransaction
+from game import gacha, gifts, server_clock, wallet
+from game.event_boards import number
 
 
+# A paid SKU needs a verified checkout provider. No such provider is configured.
 def items():
-    # The client starts the sale timer for any non-null SaleInfo, even if end_date is zero.
-    return [dict(sale_item_id=(1, 5, 46, 16)[i], ctgry_id=1, name=name, price=price, use_item_id=kind,
-                 set_num=1, description=name + " ×1", icon_id=ICONS[kind], version=1,
-                 sale_info=None)
-            for i, (kind, name, price) in enumerate(ITEMS)]
+    return []
 
 
 def bags():
-    return {"m_bag_list": [dict(id=i, name=name, explanation="ローカル限定 " + name,
-                                start_date=1, end_date=END, purchase_num=0, purchase_limit=1,
-                                price=price, icon_id=ICONS[contents[0][0]])
-                           for i, (name, price, contents) in BAGS.items()]}
+    return {"m_bag_list": []}
 
 
 def contents(bag):
-    names = {kind: name for kind, name, _ in ITEMS}
-    return {"m_contents_list": [dict(item_type=kind, item_id=kind, item_level=1, item_awake=0,
-                                     item_num=count, item_name=names[kind], icon_id=ICONS[kind], attribute=0)
-                                for kind, count in BAGS[bag][2]]}
+    raise LookupError("unavailable lucky bag")
+
+
+# Client exchange IDs must be unique across pages. Prices and limits are
+# project settings. Only definitions with a working consume path are offered.
+_PRICE = 50
+_MATERIAL_BASE = 1_000_000
+_ITEM_BASE = 2_000_000
+_EXCHANGE_ITEMS = (0, 2, 3, 4, 5, 6, 7, 11, 12, 14, 15, 17, 18, 19, 22, 24, 25, 29, 37)
+_EXCHANGE_PICTURES = {
+    7628: "character_37", 7632: "character_39", 7634: "character_43",
+    8155: "character_44", 8412: "character_49", 8642: "character_50",
+}
+
+
+def _characters(catalog, resources):
+    from game.resource_catalog import ROOT_PATH
+
+    by_model = {}
+    for key in sorted(gacha.pool_ids(catalog)):
+        if key < _MATERIAL_BASE:
+            by_model.setdefault(catalog[key]["model_id"], key)
+    for model, picture in _EXCHANGE_PICTURES.items():
+        key = by_model.get(model)
+        if key is None or re.fullmatch(r"Character [0-9]+", catalog[key]["param"]["em_name"]):
+            continue
+        path = f"{ROOT_PATH}/Android/UI/img_kakeracharacter/{picture}.assetbundle"
+        if resources is not None and resources.configured and path not in resources.files:
+            continue
+        yield key, picture
+
+
+def exchange_character(catalog, key, resources=None):
+    if key not in dict(_characters(catalog, resources)):
+        raise LookupError("unavailable exchange character")
+
+
+def _offers(catalog, resources, items, materials):
+    for key, picture in _characters(catalog, resources):
+        param = catalog[key]["param"]
+        yield key, 0, key, param["em_name"], catalog[key]["model_id"], param["em_attribute"], param["rarity_id"], picture
+    for definition in evolution_materials.BY_NAME.values():
+        key = definition[0]
+        if key in materials:
+            yield _MATERIAL_BASE + key, 1, key, materials[key][4], materials[key][1], 0, 0, ""
+    for key in _EXCHANGE_ITEMS:
+        if key in items and items[key][0] == key and items[key][1].strip():
+            yield _ITEM_BASE + key, 2, key, items[key][1], items[key][4], 0, 0, ""
+
+
+def exchange(tx, user, action, data, catalog, resources):
+    conn = tx.definition_connection()
+    items = gift_store.items(conn)
+    materials = gifts.material_map(gift_store.materials(conn))
+    offers = _offers(catalog, resources, items, materials)
+    if action == "exchange_anitama_execute":
+        key = number(data, "em_id")
+        offer = next((row for row in offers if row[0] == key), None)
+        if offer is None:
+            raise LookupError("unknown exchange offer")
+        _, page, item, *_ = offer
+        reward = dict(kind=("character", "material", "item")[page], id=item, amount=1, level=1 if page == 0 else 0)
+        if not gifts.fits(tx, user, [reward], items, materials):
+            raise LookupError("exchange destination full")
+        after = wallet.change(tx, user, anitama=-_PRICE)
+        characters = gacha.GrantBatch(GachaTransaction(conn), user, catalog)
+        gifts.grant(tx, user, reward, characters, items, materials, server_clock.unix_seconds(), None, None)
+        tx.add(user, f"exchange.{key}", 1)
+        return dict(anitama=_PRICE, new_anitama=after["anitama"])
+
+    page = number(data, "exchange_type", 0)
+    if page not in (0, 1, 2):
+        raise ValueError("invalid exchange page")
+    rows = []
+    for key, tab, item, name, icon, attribute, rare, picture in offers:
+        if tab != page:
+            continue
+        count = tx.value(user, f"exchange.{key}")
+        # CPanelBase.setRemain hides the counter only for negative limits.
+        rows.append(dict(em_id=key, em_price=_PRICE, em_exchange_type=page, em_item_type=page + 1,
+                         em_item_id=item, em_item_level=1, em_item_awake=0, em_item_num=1,
+                         em_item_limit=-1, em_item_rank=1, item_exchange_num=count, start_date=1,
+                         end_date=2147483647, attribute=attribute, rare=rare,
+                         icon_id=icon, sort_id=len(rows) + 1, new_flag=not count,
+                         name=name, em_picture_name=picture))
+    return dict(m_exchange_list=rows, m_user_anitama=(tx.wallet_balance(user) or (0, 0))[1])

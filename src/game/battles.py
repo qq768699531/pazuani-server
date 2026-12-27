@@ -1,4 +1,4 @@
-"""Shared battle payloads and transactional costs for local v63000 events."""
+"""Shared battle payloads, area IDs and transactional costs for v63000 events."""
 import uuid
 import random
 from copy import deepcopy
@@ -8,10 +8,18 @@ from game import gacha
 from game import numeric_rules
 from game import recovery
 from game import server_clock
+from game import shop_limits
 from game import tutorial_catalog
 from game import wallet
 
 RATES = {1: 1.0, 2: 2.5, 3: 4.0}
+
+# The signed battle_clr request has no cam_mode. These IDs must never also
+# refer to ordinary areas, even when the operator supplies a custom schedule.
+BOARD_AREAS = dict(awake=62001, special=62002, sugoroku=62003, quest=62004)
+TOUGH_AREAS = {difficulty: 63000 + difficulty for difficulty in range(1, 5)}
+SURVIVAL_ENEMIES = {63101: 21, 63102: 25, 63103: 29}
+EVENT_AREAS = frozenset((*BOARD_AREAS.values(), *TOUGH_AREAS.values(), *SURVIVAL_ENEMIES))
 
 
 def snapshot_response(run, field):
@@ -61,10 +69,15 @@ def spend(tx, user, kind=None, count=0):
 
 
 def use_item(tx, user, payload):
-    item, count = payload.get("item_id"), payload.get("num", 1)
+    item, count = payload.get("item_id"), payload.get("num")
     if type(item) is not int or not 0 <= item < 2**31 or type(count) is not int or not 1 <= count <= 99:
         raise ValueError("invalid item")
     kind = tx.consume(user, item, count)
+    if kind != item:
+        raise LookupError("inconsistent item type")
+    if kind in shop_limits.EXPANSIONS:
+        shop_limits.expand(tx, user, kind, count)
+        return {}
     if kind not in (0, 11, 12):
         raise LookupError("not a recovery item")
     spend(tx, user)

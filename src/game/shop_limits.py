@@ -1,12 +1,24 @@
 """Capacity fields shared by the startup response and MyPageShopTop."""
 
-# 1200 is the v63000 client's fallback. Other values are local display
-# defaults until expansion purchases and per-player capacities are persisted.
+# 1200 is the v63000 client's fallback. Initial limits are project settings.
 ROOM_LIMIT = 1200
 FRIEND_POINT_LIMIT = 99999
 EVO_ITEM_LIMIT = 999
 INITIAL_STORAGE = 100
 INITIAL_EVO_ITEM_MAX = 99
+
+# UserItemType.ROOM_UP_GRADE and ADD_EVO_ITEM_MAX, mypage_msg.txt 187, 191, 213.
+EXPANSIONS = {
+    2: ("capacity", "storage", 5, ROOM_LIMIT),
+    37: ("evo_capacity", "evo_item_max", 1, EVO_ITEM_LIMIT),
+}
+
+
+def expand(tx, user, kind, count):
+    key, field, size, maximum = EXPANSIONS[kind]
+    if (kind == 37 and count != 1) or saved_limits(tx, user)[field] + size * count > maximum:
+        raise LookupError("expansion unavailable")
+    tx.add(user, key, size * count)
 
 
 def startup_limits():

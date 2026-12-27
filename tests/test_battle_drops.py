@@ -32,6 +32,16 @@ class BattleDropTests(SignedRequestCase):
                    drops=drops)
         (self.db.runtime / "battle_v63000.json").write_text(json.dumps([row]), encoding="utf-8")
 
+    def test_party_drop_abilities_affect_preview_and_server_rolls_by_kind(self):
+        self.configure([dict(wave=1, slot=0, char_id=73, chance=50),
+                        dict(wave=2, slot=0, material_id=1001, chance=50)])
+        self.catalog[41]["param"]["em_cnat"].update(em_cnattypeid=9, em_cnat_dropitem=1.5)
+        preview = self.post("request_mypage_battle_start", **self.start)["area_param"]["battle_array"]
+        self.assertEqual((preview[0]["drop_drm"], preview[1]["drop_item"]), (0.5, 0.75))
+        with patch("game.battle_drops.secrets.randbelow", return_value=60):
+            waves = self.post("request_battleSeq", **self.start, help_user_id=0)["battle_sequence"]
+        self.assertEqual([len(w["drop_array"]) for w in waves], [0, 1])
+
     def test_sequence_pins_the_winning_drop_without_granting_before_clear(self):
         self.configure([dict(wave=1, slot=0, char_id=73, chance=100)])
         seq = self.post("request_battleSeq", **self.start, help_user_id=0)
@@ -49,6 +59,49 @@ class BattleDropTests(SignedRequestCase):
         self.assertEqual([(r["char_id"], r["lv"]) for r in result["chara_array"]], [(73, 1)])
         self.post("request_battle_clr", **self.clear, expected=400)
         self.assertEqual(sorted(r["char_id"] for r in self.post("request_stock")["stock_array"]), [41, 73])
+
+    def test_auto_sale_returns_the_consumed_unit_and_credits_only_the_paid_clear(self):
+        self.catalog[73]["param"].update(em_money=234, anitama=3)
+        self.configure([dict(wave=i, slot=0, char_id=73, chance=100) for i in (1, 2)])
+        self.post("request_user_stock_chara_setting_update", em_id=73, auto_sell=True, auto_awake=False)
+        before = wallet.balance(self.db, "1")
+        seq = self.post("request_battleSeq", **self.start, help_user_id=-1)
+        self.post("request_useStamina", **self.start, use_stamina=-1)
+        self.assertEqual(self.post("request_battleSeq", **self.start, help_user_id=-1), seq)
+        self.assertEqual(wallet.balance(self.db, "1"), before)
+        result = self.post("request_battle_clr", **self.clear)
+        self.assertEqual([(unit["char_id"], unit["serial_no"], unit["auto_sell_awake_ret"])
+                          for unit in result["chara_array"]], [(73, 0, True), (73, 1, True)])
+        self.assertEqual((result["first_flag"], result["get_money"]), ([1, 0], 93))
+        self.post("request_battle_clr", **self.clear, expected=400)
+        self.assertEqual(wallet.balance(self.db, "1"),
+                         dict(money=before["money"]+93+2*234, anitama=before["anitama"]+6))
+        self.assertEqual(self.post("request_num_stock_chara")["num"], 1)
+        found = next(row for row in self.post("request_dukan")["chara_array"] if row["param"]["em_id"] == 73)
+        self.assertTrue(found["find_flag"])
+        self.assertFalse(found["got_flag"])
+        self.post("request_user_stock_chara_setting_update", em_id=73, auto_sell=False, auto_awake=False)
+        self.post("request_battleSeq", **self.start, help_user_id=-1)
+        self.post("request_useStamina", **self.start, use_stamina=-1)
+        next_clear = self.post("request_battle_clr", **self.clear)
+        self.assertEqual(next_clear["first_flag"], [0, 0])
+        self.assertEqual([u["serial_no"] for u in next_clear["chara_array"]], [2, 3])
+
+    def test_auto_awake_keeps_first_copy_and_consumes_only_later_drops_once(self):
+        self.catalog[73]["awake_param"]["lv"] = 1
+        self.configure([dict(wave=i, slot=0, char_id=73, chance=100) for i in (1, 2)])
+        self.post("request_user_stock_chara_setting_update", em_id=73, auto_sell=False, auto_awake=True)
+        before = wallet.balance(self.db, "1")
+        self.post("request_battleSeq", **self.start, help_user_id=-1)
+        self.post("request_useStamina", **self.start, use_stamina=-1)
+        result = self.post("request_battle_clr", **self.clear)
+        self.assertEqual([u["auto_sell_awake_ret"] for u in result["chara_array"]], [False, True])
+        self.assertEqual(result["first_flag"], [1, 0])
+        self.post("request_battle_clr", **self.clear, expected=400)
+        kept, = [u for u in self.post("request_stock")["stock_array"] if u["char_id"] == 73]
+        # The duplicate contributes its own awakening level plus one.
+        self.assertEqual((kept["serial_no"], kept["awake_param"]["lv"]), (0, 3))
+        self.assertEqual(wallet.balance(self.db, "1"), dict(before, money=before["money"]+93))
 
     def test_malformed_drop_tables_cannot_start(self):
         valid = dict(wave=1, slot=0, char_id=73, chance=100)

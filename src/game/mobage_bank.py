@@ -3,6 +3,7 @@ import json
 import re
 
 import database.activities
+from game import gacha
 
 BALANCE = "Mobage.Bank.Account.GetBalance"
 DEBIT = "MobageBankDebit."
@@ -22,18 +23,23 @@ def _order(tx, user, action, data):
     if action == PENDING:
         receipt = None
     elif not isinstance(receipt, str) or not re.fullmatch(r"local-[0-9a-f]{32}", receipt):
-        raise ValueError("invalid test receipt")
+        raise ValueError("invalid boss receipt")
     order = tx.bank_order(user, receipt)
-    if order:
+    while order and order[1] == "boss_gacha":
+        if order[2] == "open" and action != CANCEL:
+            _, _, target = tx.lookup(user, order[0], order[1])
+            try:
+                gacha.capture_for(tx, user, target, None, receipt=order[0])
+            except gacha.BossUnavailable:
+                if action != PENDING:
+                    raise
+                # The SDK requests the oldest pending transaction. A superseded
+                # encounter must not hide the active encounter's receipt.
+                tx.put(user, "bank.canceled." + order[0], 1)
+                order = tx.bank_order(user, None)
+                continue
         return order
-    costume = tx.snapshot(user, "costume_bill")
-    if costume and (receipt is None or costume["id"] == receipt):
-        return costume["id"], "costume", "open"
-    if receipt and tx.value(user, "costume.closed." + receipt):
-        return receipt, "costume", "closed"
-    if receipt and tx.value(user, "costume.canceled." + receipt):
-        return receipt, "costume", "canceled"
-    raise LookupError("no matching test order")
+    raise LookupError("no matching boss order")
 
 
 def handle(db, user, action, data):
@@ -46,25 +52,18 @@ def handle(db, user, action, data):
         if action == BALANCE:
             return dict(balance=TEST_BALANCE, callback="OnGetBalanceSuccess", message=str(TEST_BALANCE))
 
-        receipt, mode, state = _order(tx, user, action, data)
+        receipt, _, state = _order(tx, user, action, data)
         if action == CANCEL:
-            if mode == "item" or state == "closed":
+            if state == "closed":
                 raise LookupError("already fulfilled")
             if state == "open":
-                if mode == "costume":
-                    tx.store(user, "costume_bill", None)
-                    tx.put(user, "costume.canceled." + receipt, 1)
-                else:
-                    tx.put(user, "bank.canceled." + receipt, 1)
+                tx.put(user, "bank.canceled." + receipt, 1)
                 state = "canceled"
         elif action == CLOSE and state == "open":
-            if mode != "item":
-                raise LookupError("not yet fulfilled")
-            tx.put(user, "item.applied." + receipt, 1)
-            state = "closed"
+            raise LookupError("not yet fulfilled")
         elif action != GET and state == "canceled":
             raise LookupError("order canceled")
 
     callback = "TransactionWithDialogCompleteSuccess" if action in DIALOG else "TransactionCompleteSuccess"
-    message = dict(id=receipt, items=[], comment="Test", state=state, published="", updated="")
+    message = dict(id=receipt, items=[], comment="", state=state, published="", updated="")
     return dict(transaction_id=receipt, status="OK", callback=callback, message=json.dumps(message))

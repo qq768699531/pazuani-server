@@ -457,6 +457,8 @@ def project_skills(character, source):
 
 # Provisional only. Use the strongest active ability per reward category.
 _REWARD_FIELDS = {
+    7: ("daruma", "em_cnat_dropdaruma"),
+    8: ("material", "em_cnat_dropitem"),
     9: ("money", "em_cnat_dropbox"),
     12: ("boss", "em_cnat_bossget"),
     20: ("xp", "em_cnat_cf"),

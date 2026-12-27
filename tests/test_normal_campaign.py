@@ -1,6 +1,7 @@
 """Shipped ordinary campaign, using the actual MySQL seed and published routes."""
 
 import json
+from pathlib import Path
 import tempfile
 from unittest.mock import patch
 
@@ -38,6 +39,15 @@ class NormalCampaignTests(SignedRequestCase):
 
     def materials(self):
         return {r["evo_item_id"]: r["evo_item_num"] for r in self.request("evo_item_stock")["item_array"]}
+
+    def test_operator_schedule_cannot_shadow_an_event_settlement_area(self):
+        schedule = Path("src/game/normal_campaign.json")
+        first = json.loads(schedule.read_text(encoding="utf-8"))[0]
+        custom = self.db.runtime / "battle_v63000.json"
+        for key in (62001, 62004, 63004, 63101, 63201, 64001, 64603):
+            with self.subTest(area=key):
+                custom.write_text(json.dumps([dict(first, area_id=key)]), encoding="utf-8")
+                self.stages(expected=400)
 
     def test_replaying_first_area_restocks_materials_and_recruits_the_seed_unit(self):
         self.assertEqual(self.materials(), {})

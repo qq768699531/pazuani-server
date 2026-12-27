@@ -17,7 +17,7 @@ class CampaignInventoryTests(SignedRequestCase):
     def test_fresh_material_catalog_matches_starter_recipes_without_granting_inventory(self):
         definitions = gifts.admin(SimpleNamespace(db=self.db, character_catalog=self.catalog))["materials"]
         names = {row["name"]: row["icon"] for row in definitions}
-        self.assertEqual(len(names), 21)
+        self.assertEqual(len(names), 35)
         self.assertEqual((names["炎丸薬"], names["嵐の枝"], names["氷の神酒"]), (5, 14, 28))
         self.assertEqual(self.post("request_evo_item_stock", "8")["item_array"], [])
 

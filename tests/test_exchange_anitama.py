@@ -18,6 +18,14 @@ class ExchangeAnitamaTests(unittest.TestCase):
     def offers(self, page, user="1"):
         return self.post("request_exchange_anitama", user, exchange_type=page)["m_exchange_list"]
 
+    def test_artwork_alone_does_not_enable_an_unidentified_character(self):
+        unit = self.catalog[73]
+        unit["model_id"] = unit["param"]["model_id"] = 7628
+        unit["name"] = unit["param"]["em_name"] = "Character 73"
+        self.assertEqual(self.offers(0), [])
+        self.post("request_exchange_anitama_chara_status", em_id=73, expected=2013)
+        self.post("request_exchange_anitama_execute", em_id=73, expected=2013)
+
     def test_picture_matches_model_and_missing_bundle_disables_exchange(self):
         unit = self.catalog[73]
         unit["model_id"] = unit["param"]["model_id"] = 7628
@@ -36,7 +44,7 @@ class ExchangeAnitamaTests(unittest.TestCase):
         self.assertEqual(request("exchange_anitama")["m_exchange_list"], [row])
         self.assertTrue(all(not entry["em_picture_name"] for page in (1, 2) for entry in self.offers(page)))
 
-    @mock.patch.dict("game.play_actions._EXCHANGE_PICTURES", {28: "test_picture"})
+    @mock.patch.dict("game.shop_catalog._EXCHANGE_PICTURES", {28: "test_picture"})
     def test_fresh_tabs_and_repeated_exchange_are_independent(self):
         evolution_inventory.initialize(self.db)
         pages = [self.offers(page) for page in range(3)]

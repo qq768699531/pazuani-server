@@ -202,6 +202,15 @@ class CharacterReferenceTests(unittest.TestCase):
             self.assertEqual(skills[slots[1]][1], skills[ids["斥候の達人LV3"]][1])
             self.assertEqual(slots[2], ids["戦術の達人LV4"])
         self.assertEqual(restore_character_reference.restore(self.path), [])
+        # A manually selected skill can also be in the bundled catalog or
+        # match another position's generated default.
+        with connect(self.path) as db, db:
+            manual = (ids["戦術の達人LV3"], ids["ブロック減少無効"])
+            db.execute("UPDATE character_parameters SET skill_2=?,skill_3=? WHERE model_id=252", manual)
+        self.assertEqual(restore_character_reference.restore(self.path, commit=True), [])
+        with connect(self.path) as db:
+            stored = db.execute("SELECT skill_2,skill_3 FROM character_parameters WHERE model_id=252")
+            self.assertEqual(tuple(stored.fetchone()), manual)
 
     def test_reject_inconsistent_model_and_seed(self):
         with connect(self.path) as db, db:

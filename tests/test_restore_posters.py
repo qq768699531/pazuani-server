@@ -108,8 +108,13 @@ class PosterTests(unittest.TestCase):
                 self.assertEqual(item["cost"], {5: 18, 6: 23}[item["stars"]])
 
     def _assert_skill_mapping(self, db):
+        # GameDirector.getAbilityParam (0x78BB44) ignores 10000 independently
+        # of the 127 active wire types.
+        empty = db.execute("""SELECT s.id,s.name,s.description,e.* FROM skills s JOIN skill_effects e
+                              ON e.id=s.effect_id WHERE e.em_cnattypeid=10000""").fetchall()
+        self.assertEqual([tuple(row) for row in empty], [(2022, "なし", "なし", 2022, 10000, *([0] * 16))])
         for label, wire in db.execute("""SELECT name,em_cnattypeid FROM skills JOIN skill_effects e
-                                        ON e.id=effect_id WHERE name<>''"""):
+                                        ON e.id=effect_id WHERE name<>'' AND e.id<>2022"""):
             self.assertIn(wire, range(1, 128), label)
             index, _ = skill_research.lookup(label)
             if index is not None:

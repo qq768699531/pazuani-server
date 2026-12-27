@@ -31,7 +31,9 @@ class GuideBootstrapTests(unittest.TestCase):
             seed.assert_called_once()
             entries = database.gacha.pools_for(db, "friend")
             self.assertEqual([r["id"] for r in entries["entries"]], [1, 5, 9, 13, 17])
-            self.assertFalse(any(pool.enabled for pool in database.gacha.configs(db).values()))
+            settings = database.gacha.configs(db)
+            self.assertTrue(all(settings[k].enabled for k in ("friend", "black", "boss", "rare", "rare_10")))
+            self.assertFalse(any(settings[k].enabled for k in ("paid", "absolute", "medal", "tough_medal")))
             empty = database.gacha.save_pools(db, "friend", [], entries["revision"], set())
             fixtures.open_pool(db, "black", [16])
             before = database.gacha.pools_for(db, "black")
@@ -84,8 +86,9 @@ class FriendDrawLiveTests(SignedRequestCase):
 
     def test_mode_cannot_unlock_other_tabs_and_receipts_survive_pool_closure(self):
         fixtures.open_pool(self.db, "friend", [73])
-        fixtures.open_pool(self.db, "rare", [89])
-        self.post("request_friend_gacha", gacha_id=3, use_item=1, app_time=-1, num=1, expected=400)
+        fixtures.open_pool(self.db, "absolute", [89])
+        self.post("request_friend_gacha", gacha_id=3, use_item=1, app_time=-1, num=1, http=409)
+        self.post("request_friend_gacha", gacha_id=26, use_item=1, app_time=-1, num=1, http=400)
         self.assertEqual(self.post("request_num_stock_chara")["num"], 1)
         self.assertTrue(self.panel()["lunch"])
         value = self.draw(local_request_id="once")
@@ -117,16 +120,20 @@ class GuideDrawLiveTests(SignedRequestCase):
         self.catalog = character_definitions.load(self.db)
         self.fresh = gacha.initialize(self.db)
 
-    def test_seed_keeps_draws_closed_and_respects_manual_empty_and_deleted_pools(self):
-        gacha.seed_guide_pools(self.db, self.catalog)
+    def test_seed_opens_non_payment_draws_and_respects_manual_empty_and_deleted_pools(self):
+        settings = database.gacha.configs(self.db)
+        self.assertFalse(any("模擬決済" in row.description or "演習" in row.title
+                             for row in settings.values()))
+        gacha.seed_guide_pools(self.db, self.catalog, startup=True)
         entries = database.gacha.pools_for(self.db, "friend")
         self.assertEqual(entries["entries"], [dict(id=i, weight=1) for i in (1, 5, 9, 13, 17)])
         self.assertTrue(self.fresh)
         self.assertEqual([self.catalog[i]["name"] for i in (13, 17, 16, 20)],
                          ["茶々", "風魔忍者", "救世済民・顕如", "五代目風魔小太郎"])
-        self.assertFalse(database.gacha.configs(self.db)["friend"].enabled)
-        self.assertFalse(database.gacha.pools_for(self.db, "black")["entries"])
-        self.assertFalse(database.gacha.configs(self.db)["black"].enabled)
+        self.assertTrue(database.gacha.configs(self.db)["friend"].enabled)
+        self.assertEqual([r["id"] for r in database.gacha.pools_for(self.db, "black")["entries"]],
+                         [4, 8, 12, 16, 20])
+        self.assertTrue(database.gacha.configs(self.db)["black"].enabled)
         empty = database.gacha.save_pools(self.db, "friend", [], entries["revision"], set())
         self.assertFalse(gacha.initialize(self.db))
         gacha.seed_guide_pools(self.db, self.catalog)
@@ -135,6 +142,51 @@ class GuideDrawLiveTests(SignedRequestCase):
         self.assertFalse(gacha.initialize(self.db))
         gacha.seed_guide_pools(self.db, self.catalog)
         self.assertNotIn("friend", database.gacha.configs(self.db))
+
+    def test_fresh_guide_draws_and_capture_are_playable_without_operator_edits(self):
+        self.assertEqual((self.catalog[162]["name"], self.catalog[143]["name"]),
+                         ("吉法師", "甲斐の虎・武田信玄"))
+        for key, book, name in ((142, 122, "武田信玄"), (149, 129, "上杉謙信"),
+                                (156, 136, "伊達政宗"), (163, 143, "織田信長")):
+            row = self.catalog[key]
+            self.assertEqual((row["collection_no"], row["name"], row["star_level"]), (book, name, 5))
+        gacha.seed_guide_pools(self.db, self.catalog, startup=True)
+        character_inventory.acquire_starter(self.db, "1", 0, 1, self.catalog)
+        database.player.mark_tutorial_complete(self.db, "1")
+        with database.activities.transaction(self.db) as tx:
+            for key in (22, 3):
+                tx.grant_item("1", key, "券", 1, 65)
+        self.assertTrue(self.post("request_gacha_param2")["friend"]["lunch"])
+        self.post("request_friend_gacha", gacha_id=1, use_item=0, num=1, app_time=-1)
+        self.post("request_friend_gacha", gacha_id=3, use_item=1, num=1, app_time=-1)
+        self.post("request_campaign_gacha", gacha_id=24)
+        boss = dict(chara_id=163, area_id=2003, chara_lv=3)
+        self.post("request_boss_gacha", **boss, expected=400)
+        def capture(key):
+            with database.activities.transaction(self.db) as tx:
+                tx.store("1", "battle.capture", dict(char=163, area=2003, level=3, key=key))
+        capture("first")
+        self.assertEqual(self.post("request_boss_get_gacha_param", **boss)["cost"], 0)
+        self.post("create_bill_boss_gacha", **boss, expected=400)
+        self.post("request_boss_gacha", **dict(boss, area_id=2006), expected=400)
+        first = self.post("request_boss_gacha", **boss, local_request_id="first")
+        self.assertEqual(first, self.post("request_boss_gacha", **boss, local_request_id="first"))
+        self.post("request_boss_gacha", **boss, expected=400)
+        capture("second")
+        self.assertGreater(self.post("request_boss_get_gacha_param", **boss)["cost"], 0)
+        self.post("request_boss_gacha", **boss, expected=400)
+        old = self.post("create_bill_boss_gacha", **boss)["id"]
+        capture("third")
+        from game import mobage_bank
+        with self.assertRaises(LookupError):
+            mobage_bank.handle(self.db, "1", mobage_bank.CONTINUE, dict(transaction_id=old))
+        self.post("apply_bill_boss_gacha", transaction_id=old, expected=400)
+        new = self.post("create_bill_boss_gacha", **boss)["id"]
+        self.assertNotEqual(old, new)
+        self.assertEqual(mobage_bank.handle(self.db, "1", mobage_bank.PENDING, {})["transaction_id"], new)
+        result = self.post("apply_bill_boss_gacha", transaction_id=new)
+        self.assertEqual(self.post("apply_bill_boss_gacha", transaction_id=new), result)
+        self.assertEqual(self.post("request_num_stock_chara")["num"], 6)
 
     def test_black_scroll_manual_pool_uses_verified_six_star_forms(self):
         character_inventory.acquire_starter(self.db, "1", 0, 1, self.catalog)

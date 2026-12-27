@@ -18,7 +18,7 @@ from . import fixtures
 class AdminDatabaseTests(unittest.TestCase):
     def test_event_names_stars_and_client_symbols(self):
         catalog = character_definitions.load(self.path)
-        self.assertEqual(catalog[162]["param"]["em_name"], "信長")
+        self.assertEqual(catalog[162]["param"]["em_name"], "吉法師")
         for identifier, level in ((2966, 5), (2967, 6), (2968, 7), (3302, 4), (3402, 4)):
             row = catalog[identifier]
             self.assertEqual(row["star_level"], level)
@@ -175,6 +175,13 @@ class AdminDatabaseTests(unittest.TestCase):
 
         # The same portrait can belong to a different character after an artwork exchange.
         with database.core.connect(self.path) as db, db:
+            # Fresh definitions already give Tokugawa No.160. Recreate the
+            # displaced pair explicitly so restoration still has to swap it.
+            db.execute("UPDATE characters SET collection_no=-id WHERE id IN (160,180)")
+            db.execute("UPDATE characters SET collection_no=CASE id WHEN 160 THEN 160 ELSE 140 END "
+                       "WHERE id IN (160,180)")
+            db.execute("UPDATE character_parameters SET book_no=CASE id WHEN 160 THEN 160 ELSE 140 END "
+                       "WHERE id IN (160,180)")
             for table in ("characters", "character_parameters"):
                 db.execute(f"UPDATE {table} SET model_id=CASE id WHEN 1045 THEN 1046 ELSE 1045 END "
                            "WHERE id IN (1045, 1046)")

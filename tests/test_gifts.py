@@ -26,7 +26,7 @@ class GiftTests(SignedRequestCase):
         evolution_inventory.initialize(self.db)
         mail.initialize_mail_rewards(self.db)
         with core.connect(self.db) as conn, conn:
-            conn.execute("INSERT INTO item_master VALUES (7,3,'薬','説明',1,45)")
+            conn.execute("INSERT INTO item_master VALUES (707,3,'薬','説明',1,45)")
         self.server = SimpleNamespace(db=self.db, character_catalog=self.catalog)
         self.clock = self.enterContext(mock.patch("game.server_clock.unix_seconds", return_value=86400))
         self.material = dict(id=9, category=1, icon=8, price=4, anitama=0, name="石", description="素材")
@@ -63,7 +63,7 @@ class GiftTests(SignedRequestCase):
         self.assertFalse(self.claim("2")["allGiftList"])
 
     def test_return_utc_no_calendar_delayed_claim_and_requalification(self):
-        self.save(campaign(reward("item", 2, 7), days=3))
+        self.save(campaign(reward("item", 2, 707), days=3))
         self.login(1)
         self.assertFalse(self.claim()["comebackGiftList"])
         self.clock.return_value = 3*86400-1
@@ -77,7 +77,7 @@ class GiftTests(SignedRequestCase):
         self.assertEqual(entry, dict(use_item_id=3, use_item_num=2, use_item_numNow=2,
                                      use_item_name="薬", use_item_icon=45))
         self.assertFalse(self.claim()["comebackGiftList"])
-        self.assertEqual(player.items(self.db, "1")[0][:3], (7, 2, 3))
+        self.assertEqual(player.items(self.db, "1")[0][:3], (707, 2, 3))
         saved = gifts.admin(self.server)["rows"]
         saved[0]["ends"] = 15*86400
         self.save(*saved)
@@ -88,7 +88,7 @@ class GiftTests(SignedRequestCase):
         self.assertFalse(self.claim()["comebackGiftList"])
 
     def test_reopen_only_renews_expired_return_eligibility(self):
-        rows = self.save(campaign(reward("money", 8)), campaign(reward("item", 2, 7), days=3))["rows"]
+        rows = self.save(campaign(reward("money", 8)), campaign(reward("item", 2, 707), days=3))["rows"]
         all_id, old_id = (row["id"] for row in rows)
         self.login(1)
         self.assertTrue(self.claim()["allGiftList"])
@@ -118,7 +118,7 @@ class GiftTests(SignedRequestCase):
 
     def test_combination_capacity_expansion_and_inventory(self):
         self.save(campaign(reward("money", 3), reward("character", 2, 73, 2),
-                           reward("material", 99, 9), reward("material", 1, 9), reward("item", 3, 7)),
+                           reward("material", 99, 9), reward("material", 1, 9), reward("item", 3, 707)),
                   campaign(reward("friend", 2)))
         before = wallet.balance(self.db, "1")
         entry, = self.claim()["allGiftList"]
@@ -283,27 +283,27 @@ class GiftTests(SignedRequestCase):
         self.assertEqual([r[0] for r in player.items(self.db, "1")], [0, 24])
 
     def test_item_type_fixed_before_grant_and_after_depletion(self):
-        record = next(r for r in admin_items.catalog(self.db)["items"] if r["item_id"] == 7)
+        record = next(r for r in admin_items.catalog(self.db)["items"] if r["item_id"] == 707)
         for quantity in (None, 1, 0):
             if quantity is not None:
-                player.set_item_quantity(self.db, "1", 7, quantity)
+                player.set_item_quantity(self.db, "1", 707, quantity)
             with self.assertRaisesRegex(ValueError, "使用类型固定"):
-                admin_items.save(self.db, 7, dict(record["values"], use_item_id=4), record["revision"])
-            self.save(campaign(reward("item", 1, 7)))
+                admin_items.save(self.db, 707, dict(record["values"], use_item_id=4), record["revision"])
+            self.save(campaign(reward("item", 1, 707)))
             self.assertEqual(self.claim()["allGiftList"][0]["use_item_id"], 3)
-        admin_items.save(self.db, 7, dict(record["values"], name="編集"), record["revision"])
-        self.save(campaign(reward("money", 8)), campaign(reward("item", 1, 7)))
+        admin_items.save(self.db, 707, dict(record["values"], name="編集"), record["revision"])
+        self.save(campaign(reward("money", 8)), campaign(reward("item", 1, 707)))
         balance = wallet.balance(self.db, "1")
         self.assertEqual(len(self.claim()["allGiftList"]), 2)
         self.assertEqual(wallet.balance(self.db, "1")["money"], balance["money"] + 8)
-        self.assertEqual(player.items(self.db, "1")[0][:4], (7, 2, 3, "編集"))
+        self.assertEqual(player.items(self.db, "1")[0][:4], (707, 2, 3, "編集"))
 
     def test_claim_and_type_edit_agree_on_committed_type(self):
-        record = next(r for r in admin_items.catalog(self.db)["items"] if r["item_id"] == 7)
-        self.save(campaign(reward("item", 1, 7)))
+        record = next(r for r in admin_items.catalog(self.db)["items"] if r["item_id"] == 707)
+        self.save(campaign(reward("item", 1, 707)))
         with ThreadPoolExecutor(2) as pool:
             claim = pool.submit(self.claim)
-            edit = pool.submit(admin_items.save, self.db, 7, dict(record["values"], use_item_id=4),
+            edit = pool.submit(admin_items.save, self.db, 707, dict(record["values"], use_item_id=4),
                                record["revision"])
             with self.assertRaisesRegex(ValueError, "使用类型固定"):
                 edit.result()

@@ -52,12 +52,9 @@ def _draw_request(payload):
 
 def _draw_parameters(self, user_id):
     with database.activities.transaction(self.server.db) as tx:
-        configs = {key: row for key, row in tx.draw_configs().items() if gacha.published_pool(key)}
         now = server_clock.unix_seconds()
         catalog = self.server.character_catalog
-        for kind, config in configs.items():
-            if config.is_open(now) and not gacha.configured_pool(tx, catalog, kind)[0]:
-                configs[kind] = config._replace(enabled=0)
+        configs = gacha.visible_configs(tx, catalog, now)
         data = gacha.parameters(self.server.db, configs, now)
         game_views.draw_panels(tx, user_id, catalog, configs, now, data)
         kind = gacha.active_panel_kind(configs, now)
@@ -70,7 +67,8 @@ def _draw_parameters(self, user_id):
             if kind == "box":
                 box, _ = gacha.box_pool(tx, catalog, user_id)
                 panel.update(boxMode=0, boxReset=1, numRemain=min(10, len(box)), nowCost=0, defCost=0,
-                             numExec=int(bool(box)), soldOut=int(not box))
+                             numExec=int(bool(box) and not gacha._stock_blocked(tx, user_id, kind)),
+                             soldOut=int(not box))
             else:
                 panel.update(boxMode=1, boxReset=0, medalName=database.gacha.MEDAL_POOLS[kind],
                              numRemain=0, soldOut=0, **gacha.material_panel(tx, user_id, kind, now))
