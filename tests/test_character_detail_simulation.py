@@ -3,7 +3,7 @@ import tempfile
 import unittest
 
 from tests.mysql_instance import test_db
-from game import character_detail
+from game import character_definitions, character_detail
 from . import character_detail_simulation
 from game import character_inventory
 from . import fixtures
@@ -73,14 +73,12 @@ class CharacterDetailSimulationTests(unittest.TestCase):
             db = test_db(directory)
             fixtures.create_saves(db, [("owner", 0), ("other", 0)])
             character_inventory.initialize(db)
-            character = stock(1)["stock_array"][0]
-            character.update({"lv": 1, "exp": 0, "awake_param": {}})
-            character["param"].update({"rarity_id": 0, "em_spat": {}, "em_cnat": {}, "em_cnat2": {}})
+            character = character_definitions.stock_character(character_definitions.load(db), 1, 1, db=db)
             character_inventory.grant(db, "owner", character)
             owner_stock = character_inventory.stock(db, "owner")
             other_stock = character_inventory.stock(db, "other")
             self.assertEqual(character_detail_simulation.description(
-                {"em_id": 1}, {}, owner_stock)["name"], "1")
+                {"em_id": 1}, {}, owner_stock)["name"], "慶次郎")
             with self.assertRaises(LookupError):
                 character_detail_simulation.description({"em_id": 1}, {}, other_stock)
 

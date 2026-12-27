@@ -18,7 +18,7 @@ from game import gacha
 from game import server_clock
 from game import service
 from game import story_progress
-from game.signed_result import RESPONDED, UNHANDLED, draw_material_error
+from game.signed_result import RESPONDED, UNHANDLED, business_error, draw_material_error
 
 
 def _add_synthesis_data(self, user_id, data):
@@ -118,8 +118,12 @@ def dispatch(self, payload):
         mode = {service.CHARACTER_SYNTHESIS_PATH: "level",
                 service.CHARACTER_AWAKE_SYNTHESIS_PATH: "awake",
                 service.CHARACTER_GRACE_SYNTHESIS_PATH: "grace"}[self.path]
-        data = character_synthesis.synthesize(
-            self.server.db, user_id, target, materials, mode, catalog=getattr(self.server, "character_catalog", None))
+        try:
+            data = character_synthesis.synthesize(
+                self.server.db, user_id, target, materials, mode,
+                catalog=getattr(self.server, "character_catalog", None))
+        except (LookupError, ValueError, OverflowError):
+            return business_error(self, 400, "synthesis_unavailable", "Unavailable")
     elif self.path in (service.CHARACTER_STATUS_PATH, service.CHARACTER_DESCRIPTION_PATH):
         user_id = service.parse_user_id(payload)
         character_id = database.player.supported_character(self.server.db, user_id)
@@ -193,14 +197,15 @@ def dispatch(self, payload):
             self.error_reason = "save_missing_or_tutorial_state_unsupported"
             self.respond(409, {"error": "save unavailable"})
             return RESPONDED
-        if not self.server.character_inventory_enabled or not self.server.character_catalog:
+        if not self.server.character_inventory_enabled or not getattr(self.server, "character_catalog", None):
             self.respond(503, {"error": "gacha definitions unavailable"})
             return RESPONDED
         if self.path == service.FRIEND_GACHA_PATH:
-            if not self.server.character_placeholder_defaults:
-                self.respond(503, {"error": "friend gacha unavailable"})
-                return RESPONDED
             mode, count = _draw_request(payload)
+            # INetReqBillGacha also carries ticket-only tabs. Never let a disabled
+            # tab become drawable simply because it shares the friend endpoint.
+            if not gacha.published_pool(mode):
+                return business_error(self, 400, "gacha_tab_disabled", "Feature disabled")
         if not self.prepare_starter_inventory(user_id, character_id):
             return RESPONDED
         if self.path == service.GACHA_PARAM_PATH:
@@ -222,9 +227,7 @@ def dispatch(self, payload):
             except (LookupError, OverflowError):
                 self.respond(409, {"error": "gacha unavailable"})
                 return RESPONDED
-            data = {"chara_array": characters, "first_flag": [int(c.get("is_first", False)) for c in characters],
-                    "getItemParam": None, "getItemNum": 0, "daruma_type": None,
-                    "contents_array": None}
+            data = gacha.response(mode, characters)
     elif self.path == service.EQUIP_SAVE_PATH:
         user_id = service.parse_user_id(payload)
         character_id = database.player.supported_character(self.server.db, user_id)

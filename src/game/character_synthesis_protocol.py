@@ -34,7 +34,8 @@ def decode(payload):
     except (ValueError, RecursionError):
         raise ValueError("invalid synthesis JSON") from None
     if (not isinstance(data, dict) or set(data) != {"char_id", "serial_no", "material"}
-            or not isinstance(data["material"], list) or not data["material"]):
+            # Android 6.3.0 UICommonCharaList.MATERIAL_NUM.
+            or not isinstance(data["material"], list) or not 1 <= len(data["material"]) <= 5):
         raise ValueError("invalid synthesis data")
     target = _identity({"char_id": data["char_id"], "serial_no": data["serial_no"]})
     materials = [_identity(item) for item in data["material"]]

@@ -1,0 +1,32 @@
+# Android 6.3.0 武将养成
+
+本轮开放 `request_mypage_chara`、`request_synth`、`request_awake_synth`、`request_grace_synth`、`request_evo_chara`、`request_evo_chara_id`、`request_evo_compo` 和 `request_sell_evo_item`。沿用 `request_lvup_param`、`request_evo_item_stock` 和 `request_update_money`。测试使用独立 MySQL 8 和签名请求，未操作客户端。
+
+## 客户端依据
+
+- 原版 `MyPageChara` 把 `stockCharaList`、`awakeRaccoonDog` 和 `synCamData` 传入武将页面。强化、觉醒、加护分别经 `INetReqCharaSynthesis`、`INetReqAwakeSynthesis`、`INetReqGraceSynthesis` 发送 `synth_json`。主将和每份材料都按 `char_id`、`serial_no` 定位，`MyPageCharaPowerUp` 读取 `new_param` 和 `new_ryo`。同属性经验倍率、素材选择与费用见 `UICommonCharaList.MaterialList`。强化经验曲线和觉醒增长值继续使用项目配置。
+- `MyPageCharaEvolution` 经 `INetGetEvoChara` 获取候选，经 `INetGetEvoCharaParam` 用 `em_id`、`awake_lv` 请求预览。ARM64 `MyPageUICharaEvolutionConfirm.SetStatus` 在 0x601698–0x601728 区分武将材料和道具材料。类型 2 使用道具图标，按同 ID 出现次数和 `num` 比较库存。0x601ca4–0x601cbc 从星级表读取偏移 0x30 的 `em_needmoneyev`，故升级参数也下发进化费用。
+- 0x552a78–0x552b24 把进化前后 ID 和主将序号交给 `INetEvoCompo.Param`，逐项把 `item_type`、`item_id`、`sn` 送入 `add_material`。请求 `material_array` 是 JSON 字符串，重复材料保持多项。响应 `ryo` 直接覆盖用户余额。出售经 `MyPageCharaEvoItem`、`INetReqSellEvoItem` 传道具 ID 与数量，再刷新素材和余额。
+
+## 来源和适用范围
+
+- [2013 年初评测](https://app.famitsu.com/20130213_128457/)记载满级武将使用指定素材进化。[觉醒合成报道](https://app.famitsu.com/20130419_154266/)说明同款觉醒、等级转移和进化后保留部分觉醒值。[官方 FAQ](https://www.racjin.co.jp/pazani/help/c.html)说明按属性取得进化素材。后期的觉醒继承按 [FC2 的分星级记录](FC2.md) 处理。已取消以同款武将替代进化道具的旧试验配方。
+- 按[御三家报道](https://app.famitsu.com/20130311_138354/)、[FC2 图鉴](https://puzani.wiki.fc2.com/wiki/武将No.001～060)、仓库已核对截图及纪念版映射，补全新库 1–12 和本轮普通合战掉落的 13 名武将。No.2 按已核定的纪念版名「修業中の慶次郎」显示，早期资料「修行中の慶次郎」也能匹配进化。名称、模型号、图鉴号和星级均匹配且双方互指才进入候选，再按当前发布的素材逐项过滤。
+- 初选三系分别为炎、氷、嵐。每系升四星用丸薬和枝各一，升五星用般若仮面两件及家紋一件，升六星用魂、印籠各两件及神酒一件。熱血足軽升为熱血隊長用炎丸薬一件。新库匹配 10 条。暂用项目道具主键、图标、售价和统一 100 两进化费。材料没有武将序号，预览及回传约定为 -1。没有完整映射的配方不展示。
+- 已知必杀按名称绑定。常时和各觉醒位按 `restore_fc2.slots` 分别写入，技能效果按既有 `ability` 和 `skill_effect` 映射，门槛沿用运行时规则。武将满级三围缺失时按同星级同等级上限的 FC2 成长倍率中位数推算，无样本则按初值。部分兵种必杀没有记录，仍沿用库内定义。以上估值和映射均为项目规则。
+
+## 服务端约束
+
+`UICommonCharaList.MATERIAL_NUM` 限定一次合成最多五个材料。寄存、收藏、带加护、在队的武将和初选实例均不可当作材料。加护合成必须配置槽位，未配置时拒绝。进化仅消耗匹配的道具和主将，保留收藏标记。携带加护或已有槽位的主将暂拒绝进化，避免丢失状态。
+
+更新所有引用进化主将的队伍并校验编队费用。初选和教程记录不变。武将设置检查是否实际取得过初选，当前持有按所查询的武将与序号单独判断。进化只按存档实际觉醒值结算。历史发现、武将变化、素材扣除、队伍与余额同事务提交。重复请求缺少原实例时拒绝。素材出售按持有记录的价格结算。
+
+### 强化经验上限
+
+Android 6.3.0 的 `UICommonCharaList.MaterialList.CalcCompositionExp` 调用 `Rarity.CalcPowerUpExp`（ARM64 0x6D6C70–0x6D6CC4）。素材累计经验乘 `em_getexprate` 后截断，加上 `em_base_exp`。同属性再乘 1.5 并截断。[2012 年玩家攻略](https://apk.tw/thread-123515-1-1.html)也记载同属性合成效果更好。`MyPageUICharaPowerUpConfirm.SetStatus` 在 0x603688–0x603708 按当前经验和新增经验预览等级，最高显示到 `em_maxlv`。[法米通的早期评测](https://app.famitsu.com/20130213_128457/)说明满级后可用指定素材进化。上述资料没有说明原服是否保存超出满级门槛的经验。
+
+项目据此推断，强化达到等级上限时，回包和库存只保留升至该级所需的累计经验。旧行为会让溢出部分在下次作为同属性素材时再放大。`SynthesisLimitTests` 通过区域 2001 获得七名熱血足軽，逐次将前一名作为后一名的材料。按新库规则，10 级上限为 1464 点。修正前最后两次累计经验为 1977、3115，修正后均为 1464。再作为慶次郎的材料时提供 2346 点。
+
+`tests.test_campaign_evolution` 从建档和教程开始，通关 2001 共 15 次。将必掉的熱血足軽分为三组，每组五名依次强化出一名累计 1218 点经验的素材，再一次投入三名素材，使慶次郎达到 20 级、5719 点经验。继续通关 2002 和 2003 后完成首次进化。全程使用签名请求，无需额外发放资源。
+
+回归入口为 `tests.test_growth_live`、`tests.test_character_synthesis`、`tests.test_evolution_inventory` 和 `tests.test_formation_live`。

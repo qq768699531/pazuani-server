@@ -673,8 +673,8 @@ class TutorialAcquisitionTests(unittest.TestCase):
                 self.assertEqual(transaction.commander_experience(user), 0)
                 self.assertEqual(transaction.wallet_balance(user), (1000, 100))
             self.assertEqual(character_inventory.count(self.db, user), {"num": 1})
-            self.assertEqual(service.tutorial_battle(self.db, self.payload(user), self.characters)["chara_id"],
-                             character_id)
+            battle = service.tutorial_battle(self.db, self.payload(user), self.characters)
+            self.assertEqual((battle["chara_id"], battle["friendChara"]["char_id"]), (selection, character_id))
             story = service.tutorial_story(self.db, self.payload(user), self.tutorials)
             self.assertEqual(story["start_event_id"], 21 + selection)
         self.assertEqual(character_inventory.stock(self.db, "0")["stock_array"][0]["char_id"], 41)
@@ -1001,7 +1001,7 @@ class TutorialAcquisitionTests(unittest.TestCase):
                         {**stage, "session_id": ""}):
             request(stage_path, invalid, self.tutorials).respond.assert_called_once_with(
                 400, {"error": "invalid request"})
-        for path, expected in ((service.TUTORIAL_BATTLE_PATH, ("chara_id", 89)),
+        for path, expected in ((service.TUTORIAL_BATTLE_PATH, ("chara_id", 2)),
                                (service.ADV_PART_PATH, ("start_event_id", 23)),
                                (service.TUTORIAL_CHARACTER_PATH, ("firstTeamList", [0]))):
             handler = request(path, {**payload, "select_chara_no": 1}, self.tutorials)

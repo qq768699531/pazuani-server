@@ -168,8 +168,12 @@ class Pool:
             cur.execute("SELECT table_name,engine FROM information_schema.tables WHERE table_schema=DATABASE()")
             tables = game_tables(cur.fetchall())
             if not tables:
+                from .evolution_materials import initial_rows
                 for sql in SCHEMA:
                     cur.execute(sql)
+                cur.executemany(
+                    "INSERT INTO gift_materials (id,category,icon,price,anitama,name,description) "
+                    "VALUES (%s,%s,%s,%s,%s,%s,%s)", initial_rows())
                 db.commit()
                 cur.execute("SELECT table_name,engine FROM information_schema.tables WHERE table_schema=DATABASE()")
                 tables = game_tables(cur.fetchall())

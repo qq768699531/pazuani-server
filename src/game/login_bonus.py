@@ -42,6 +42,8 @@ def request(db, user, mode):
         today = datetime.fromtimestamp(now, timezone.utc)
         day, elapsed = divmod(now, 86400)
         if state[1] and mode == 0:
+            # Count the MyPageLoginEventWinTask request as a visit even without a reward sheet.
+            tx.put(user, "login.last", now)
             gift_store.login(tx, user, now)
         month = today.strftime("%Y-%m")
         try:
@@ -62,7 +64,6 @@ def request(db, user, mode):
         if not 0 <= count <= len(rows):
             raise Unavailable
         if mode == 0:
-            tx.put(user, "login.last", now)
             if tx.value(user, "login.day", -1) >= day or count == len(rows):
                 return response
             response["getItemLogin"] = _grant(tx, user, today, rows[count])

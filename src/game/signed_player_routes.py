@@ -4,11 +4,11 @@ from game import character_inventory
 from game import character_synthesis
 import database
 import database.player
-import database.activities
 from game import evolution_inventory
 from game import home_state
 from game import friends
 from game import training
+from game import normal_battles
 from game import story_progress
 import logging
 from game import mail
@@ -55,18 +55,11 @@ def dispatch(self, payload):
             self.respond(409, {"error": "save unavailable"})
             return RESPONDED
     elif self.path == service.SUPPORT_NOTICE_PATH:
-        user_id = service.parse_user_id(payload)
-        if database.player.supported_character(self.server.db, user_id) is None:
-            self.error_reason = "save_missing_or_tutorial_state_unsupported"
+        data = friends.support_notice(self.server.db, service.parse_user_id(payload))
+        if data is None:
+            self.error_reason = "save_missing"
             self.respond(409, {"error": "save unavailable"})
             return RESPONDED
-        with database.activities.transaction(self.server.db) as tx:
-            data = {"friendNum": tx.value(user_id, "helpers"), "wandererNum": tx.value(user_id, "wanderers"),
-                    "getPoint": tx.value(user_id, "support_pending"),
-                    "nowPoint": tx.value(user_id, "friend"), "gachaPoint": 0}
-            tx.put(user_id, "support_pending", 0)
-            tx.put(user_id, "helpers", 0)
-            tx.put(user_id, "wanderers", 0)
     elif self.path in (service.OPTION_GET_PATH, service.OPTION_SET_PATH,
                        service.REMOTE_GET_PATH, service.REMOTE_SET_PATH):
         user_id = service.parse_user_id(payload)
@@ -330,10 +323,13 @@ def dispatch(self, payload):
         else:
             try:
                 data = story_progress.lookup(self.server.db, payload)
+                if data is None and payload["adv_part_id"] == 0 and payload["area_id"] > 0:
+                    area = normal_battles.no_story(self.server.db, payload["user_id"], self.server.character_catalog,
+                                                   payload["area_id"])
+                    if area is None:
+                        raise story_progress.StoryLocked("ordinary battle unassigned")
+                    return area
                 if data is None:
-                    # The training stage has no verified event assignment.
-                    if (payload["adv_part_id"], payload["area_id"]) == (training.ADV_PART_ID, training.AREA):
-                        raise story_progress.StoryLocked("training story unassigned")
                     data = service.tutorial_story(
                         self.server.db, payload, getattr(self.server, "tutorial_definitions", None))
                 if not any(data[field] > 0 for field in story_progress.EVENTS):

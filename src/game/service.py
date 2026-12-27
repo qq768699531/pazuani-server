@@ -286,10 +286,10 @@ def tutorial_battle(db, payload, catalog=None):
     candidates = sorted(key for key in gacha.pool_ids(catalog) if key != character_id)
     if not candidates:
         raise LookupError("tutorial enemy definition unavailable")
-    enemy = candidates[character_id % len(candidates)]
-    # Single-enemy last waves select the raid BP route unless the battle
-    # copy uses the ordinary enemy type (GameDirector 0x78D6CC–0x78D6E0).
-    data = tutorial_catalog.battle_response(character, enemy, dict(catalog[enemy]["param"], em_race=1))
+    selection = database.player.starter_selection(db, user_id)
+    if selection is None:
+        raise LookupError("tutorial selection unavailable")
+    data = tutorial_catalog.first_battle(character, selection, candidates, catalog)
     with database.activities.transaction(db) as tx:
         state = tx.tutorial_state(user_id)
         if not state:

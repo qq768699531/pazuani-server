@@ -1,12 +1,21 @@
-"""Friend views and daily helper usage from saved activity."""
+"""Friend views and ordinary battle support. See docs/SUPPORT_NOTICE.md."""
 
 from game import character_inventory
 from game import commander_state
 import database.friends
 import database.activities
+import database.player
+from database.core import snapshot_reader
 from game import numeric_rules
 from game import preferences
 from game import server_clock
+from game import shop_limits
+
+
+FRIEND_POINTS = 10
+WANDERER_POINTS = 5
+POINT_INTERVAL = 3600
+NO_HELPER = -1  # MyPageResultFriendRequest 0x5F7804 skips the friend lookup for negative IDs.
 
 
 def _name(tx, user):
@@ -68,6 +77,99 @@ def is_helper(tx, user, other):
     return other is not None and other != user and (other in tx.friends(user) or other in tx.builtin_helpers())
 
 
+def _support_status(tx, user, helper, linked, now, *, listed=False):
+    maximum = FRIEND_POINTS if linked else WANDERER_POINTS
+    last = tx.value(user, f"help.{helper}", -1)
+    if listed:
+        # 066 echoes the points displayed before selecting a helper. A recovery
+        # tick during selection must not invalidate the signed callback.
+        shown = tx.value(user, "support.listed", now)
+        if last < shown <= now:
+            now = shown
+    elapsed = maximum * POINT_INTERVAL if last < 0 else max(0, now - last)
+    return min(maximum, elapsed // POINT_INTERVAL), max(0, maximum * POINT_INTERVAL - elapsed)
+
+
+def support_offer(tx, user, helper):
+    if helper == NO_HELPER:
+        return dict(tgtId=NO_HELPER, isFriend=False, point=0)
+    if helper <= 0:
+        return None
+    other = tx.registered_account(helper)
+    if not is_helper(tx, user, other):
+        raise LookupError("unavailable helper")
+    linked = other in tx.friends(user)
+    points, _ = _support_status(tx, user, helper, linked, server_clock.unix_seconds(), listed=True)
+    return dict(account=other, tgtId=helper, isFriend=linked, point=points)
+
+
+def record_support(tx, user, offer):
+    tx.store(user, "support.battle", offer)
+
+
+def support_bonus(db, user, payload):
+    if (any(type(payload.get(field)) is not int for field in ("myId", "tgtId", "point"))
+            or type(payload.get("isFriend")) is not bool or str(payload["myId"]) != user
+            or not 0 < payload["myId"] < 2**31
+            or (payload["tgtId"] != NO_HELPER and not 0 < payload["tgtId"] < 2**31)):
+        raise LookupError("invalid support request")
+    with database.activities.transaction(db) as tx:
+        if payload["tgtId"] == NO_HELPER:
+            # 066 precedes the client's negative-ID branch even when fighting alone.
+            if (not tx.save_exists(user) or payload["isFriend"] or payload["point"] != 0
+                    or tx.snapshot(user, "support.battle") != support_offer(tx, user, NO_HELPER)):
+                raise LookupError("no matching solo battle")
+            tx.store(user, "support.battle", None)
+            return dict(friend_p_add=0, friend_p_new=tx.value(user, "friend"),
+                        friend_p_max=shop_limits.FRIEND_POINT_LIMIT)
+        # Read the account first without taking the public-ID lock ahead of a player lock.
+        reader = database.friends.Friends(snapshot_reader(tx.definition_connection()))
+        other = reader.registered_account(payload["tgtId"])
+        if not other or other == user or not all(tx.save_exists(k) for k in sorted((user, other))):
+            raise LookupError("unavailable helper")
+        offer = tx.snapshot(user, "support.battle")
+        if (not offer or offer.get("account") != other
+                or any(payload[field] != offer[field] for field in ("tgtId", "isFriend", "point"))
+                or tx.registered_account(payload["tgtId"]) != other
+                or not is_helper(tx, user, other) or (other in tx.friends(user)) != offer["isFriend"]):
+            raise LookupError("no matching support settlement")
+        tx.store(user, "support.battle", None)
+        timestamp = server_clock.unix_seconds()
+        # Another paid run can already have a sequence when the old callback arrives.
+        available, _ = _support_status(tx, user, offer["tgtId"], offer["isFriend"], timestamp)
+        amount = min(offer["point"], available)
+        if amount:
+            tx.put(user, f"help.{offer['tgtId']}", timestamp)
+        limit = shop_limits.FRIEND_POINT_LIMIT
+        before = tx.value(user, "friend")
+        now = tx.add(user, "friend", amount, limit)
+        held = tx.value(other, "friend")
+        credited = tx.add(other, "friend", amount, limit) - held
+        if credited:
+            batch = tx.value(other, "support.batch")
+            seen = f"support.seen.{payload['myId']}"
+            if tx.value(other, seen, -1) != batch:
+                tx.put(other, seen, batch)
+                tx.add(other, "helpers" if offer["isFriend"] else "wanderers", 1)
+            tx.add(other, "support_pending", credited)
+        return dict(friend_p_add=now-before, friend_p_new=now, friend_p_max=limit)
+
+
+def support_notice(db, user):
+    with database.activities.transaction(db) as tx:
+        if database.player.supported_character_in_transaction(tx.definition_connection(), user) is None:
+            return None
+        balance = tx.value(user, "friend")
+        data = dict(friendNum=tx.value(user, "helpers"), wandererNum=tx.value(user, "wanderers"),
+                    getPoint=tx.value(user, "support_pending"), nowPoint=balance,
+                    gachaPoint=max(0, tx.draw_cost("friend").amount - balance))
+        if data["getPoint"]:
+            for key in ("helpers", "wanderers", "support_pending"):
+                tx.put(user, key, 0)
+            tx.add(user, "support.batch", 1)
+        return data
+
+
 def _friend_keys(tx, user, linked, action):
     if action == "friend_pending":
         keys = tx.outgoing(user)
@@ -102,13 +204,22 @@ def handle(db, user, action, payload, catalog):
     with database.activities.transaction(db) as tx:
         linked = tx.friends(user)
         now = server_clock.unix_seconds()
-        day, elapsed = divmod(now, 86400)
         if action in ("stock_friend", "battle_friend_list", "friend_pending"):
             keys = _friend_keys(tx, user, linked, action)
             rows = [(key, _summary(tx, key, rules)) for key in keys]
-            used = [row["friend_id"] for key, row in rows
-                    if (key in linked or action == "battle_friend_list")
-                    and tx.value(user, f"help.{row['friend_id']}", -1) == day]
+            offers = {row["friend_id"]: _support_status(tx, user, row["friend_id"], key in linked, now)
+                      for key, row in rows if key in linked or action == "battle_friend_list"}
+            if action == "battle_friend_list" and not payload["big_boss"]:
+                if offers:
+                    tx.put(user, "support.listed", now)
+                else:
+                    # The selection and result screens both require a real leader to render.
+                    # Only a positive friend_id lends that unit (MyPageBattle 0x5B7510).
+                    level, cost, capacity = limits(tx, user, rules)
+                    rows = [(user, dict(friend_id=NO_HELPER, name="助っ人無し", lv=level,
+                                        last_login=tx.value(user, "login.last"), pl_maxcost=cost,
+                                        num_friend=0, max_friend=capacity))]
+                    offers[NO_HELPER] = (0, 0)
         else:
             field = {"friend_pending_delete": "friend_id", "teaminfo": "tgt_user_id"}.get(action, "tgt_id")
             target = payload.get(field)
@@ -148,9 +259,11 @@ def handle(db, user, action, payload, catalog):
     if action == "friend_pending":
         return {"pending_list": pending}
     if action == "battle_friend_list":
-        # 066 remains closed. Never advertise points the battle cannot pay out.
-        return {"drawList": [{"param": row, "point": 0,
-                              "use_timer": 86400-elapsed if busy else 0,
-                              "wanderer": not row["approval"], "useCount": int(busy)}
-                             for row in friends + requests for busy in [row["friend_id"] in used]]}
+        candidates = []
+        for row in friends + requests:
+            points, timer = (0, 0) if payload["big_boss"] else offers[row["friend_id"]]
+            candidates.append(dict(param=row, point=points, use_timer=timer, wanderer=not row["approval"],
+                                   useCount=int(timer > 0)))
+        return {"drawList": candidates}
+    used = [number for number, (_, timer) in offers.items() if timer]
     return {"friends": friends, "friend_req": requests, "friendUseList": used}

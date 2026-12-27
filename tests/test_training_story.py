@@ -30,7 +30,8 @@ class TrainingStoryTests(unittest.TestCase):
 
     def test_tutorial_replay_requires_exact_selection_and_area(self):
         rows = test_character_definitions.tutorial_rows()
-        server = SimpleNamespace(db=self.db, tutorial_definitions=tutorial_catalog.parse(rows, self.catalog))
+        server = SimpleNamespace(db=self.db, character_catalog=self.catalog,
+                                 tutorial_definitions=tutorial_catalog.parse(rows, self.catalog))
         handler = SimpleNamespace(path=service.ADV_PART_PATH, server=server)
         payload = dict(user_id="2", session_id="s", device_id="d", adv_part_id=0, area_id=1)
         self.post("request_adv_part_data", user="2", adv_part_id=0, area_id=1, http=404)
@@ -39,8 +40,8 @@ class TrainingStoryTests(unittest.TestCase):
                 database.player.mark_tutorial_complete(self.db, "2")
             replay = dict(payload, adv_part_id=6, area_id=-1)
             self.assertEqual(signed_player_routes.dispatch(handler, replay), rows[1]["stories"][0]["response"])
-        for part, area in ((0, 2), (6, 1)):
-            with self.assertRaises(tutorial_catalog.StoryUnavailable):
-                signed_player_routes.dispatch(handler, dict(payload, adv_part_id=part, area_id=area))
+        self.post("request_adv_part_data", user="2", adv_part_id=0, area_id=2, http=404)
+        with self.assertRaises(tutorial_catalog.StoryUnavailable):
+            signed_player_routes.dispatch(handler, dict(payload, adv_part_id=6, area_id=1))
         with self.assertRaises(ValueError):
             signed_player_routes.dispatch(handler, dict(payload, adv_part_id=False))

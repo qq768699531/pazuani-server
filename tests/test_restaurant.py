@@ -33,6 +33,7 @@ class RestaurantTests(unittest.TestCase):
         character_inventory.initialize(self.db)
         self.starter = {"char_id": 1, "serial_no": 0, "lv": 1, "exp": 0, "awake_param": {},
                         "param": {"rarity_id": 0, "em_id": 1, "em_name": "角色一", "em_spat": {}, "em_cnat": {}, "em_cnat2": {}}}
+        fixtures.publish_rarities(self.db, {1: self.starter})
         character_inventory.initialize_starter_inventory(self.db, "a", self.starter)
         self.catalog = {
             1: {"name": "角色一", "model_id": 7, "param": dict(em_hpmax=100, em_atmax=80, em_remax=40)},

@@ -186,7 +186,7 @@ class CharacterAuditTests(unittest.TestCase):
             path = test_db(folder)
             with connect(path) as db, db:
                 db.execute("UPDATE characters SET collection_visible=0 WHERE id=3")
-                db.execute("UPDATE character_parameters SET book_no=77, em_hpmini=120 WHERE id=1")
+                db.execute("UPDATE character_parameters SET book_no=77, em_hpmini=em_hpmax+1 WHERE id=1")
                 db.execute("DELETE FROM character_parameters WHERE id=2")
             items = list(audit.catalog(path))
             overview, _ = audit.audit(items, [], {2, 3})

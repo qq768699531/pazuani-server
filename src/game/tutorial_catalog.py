@@ -74,34 +74,66 @@ def story(catalog, selection, adv_part_id, area_id):
     raise StoryUnavailable(selection, adv_part_id, area_id)
 
 
+_COLORS = ("red", "blue", "green", "yellow", "purple", "pink")
+_FIRST_BOARD = ("444000", "035343", "321304", "013530", "530500")
+
+
+def first_battle(friend, selection, candidates, catalog):
+    """Build the guided waves and matching previews. See docs/FIRST_PLAY.md."""
+    waves, previews = [], []
+    for index, counter in enumerate((4, 2, 2, 1)):
+        enemy_id = candidates[(friend["char_id"] + index) % len(candidates)]
+        # Use ordinary combat even on the last wave (GameDirector 0x78D6CC).
+        stats = dict(catalog[enemy_id]["param"], em_race=1, em_cnt=counter,
+                     em_atmini=1, em_atmax=1, em_hpmini=1, em_hpmax=1, em_hpnow=1, em_def=0, atk_num=1)
+        # The light enemy teaches the dark bonus. Its offset triggers
+        # ReplaceTutorialPuzzle on the next march (GameCockpit 0x7B2EFC).
+        if index == 2:
+            stats["em_attribute"] = 3
+        elif index == 3:
+            # The guided cross runs before control returns to the player.
+            # Killing this enemy during the lesson leaves an empty field.
+            stats.update(em_attribute=(selection + 1) % 3, em_hpmini=3500, em_hpmax=3500, em_hpnow=3500)
+        waves.append(_wave(enemy_id, stats, level=1))
+        previews.append(dict(area_id=1, battle_id=index + 1, bg_id=1, bg_change=int(index == 2),
+                             em_lv=1, target_id=enemy_id, em_nummini=1, em_nummax=1))
+    board = [{"block_x": list(map(int, row))} for row in _FIRST_BOARD]
+    return _response(friend, selection, waves, previews, board)
+
+
 def battle_response(friend, enemy_id, enemy_param):
-    """用户指定的单波教程配置，响应字段见 v63000 NewTutorialResponse。"""
-    rates = {f"block_{color}_reat": 1.0 for color in (
-        "red", "blue", "green", "yellow", "purple", "pink"
-    )}
+    """Single-wave wire structure shared by battle builders."""
+    wave = _wave(enemy_id, enemy_param, level=friend["lv"])
+    board = [{"block_x": [(x + 2 * y) % 6 for x in range(6)]} for y in range(5)]
+    return _response(friend, friend["char_id"], [wave], [{"area_id": 1, "bg_id": 1}], board)
+
+
+def _wave(enemy_id, enemy_param, *, level):
+    rates = {f"block_{color}_reat": 1.0 for color in _COLORS}
+    return {
+        "slot_array": [{
+            "chara_id": enemy_id,
+            "lv": level,
+            "em_startcnt": max(1, enemy_param["em_cnt"]),
+            "em_serif_start": "",
+            "em_serif_common": "",
+            "em_serif_dead": "",
+            "param": copy.deepcopy(enemy_param),
+            "slot": 0,
+            "boss": False,
+        }],
+        "tile": {"block_count_num": 1, "block_rate_array": [rates]},
+        "drop_array": [],
+        "drop_array_survival": [],
+    }
+
+
+def _response(friend, chara_id, waves, previews, board):
     return {
         "battleSeq": {
-            "battle_sequence": [{
-                "slot_array": [{
-                    "chara_id": enemy_id,
-                    "lv": friend["lv"],
-                    "em_startcnt": max(1, enemy_param["em_cnt"]),
-                    "em_serif_start": "",
-                    "em_serif_common": "",
-                    "em_serif_dead": "",
-                    "param": copy.deepcopy(enemy_param),
-                    "slot": 0,
-                    "boss": False,
-                }],
-                "tile": {"block_count_num": 1, "block_rate_array": [rates]},
-                "drop_array": [],
-                "drop_array_survival": [],
-            }],
-            "block_y": [{"block_x": [(x + 2 * y) % 6 for x in range(6)]}
-                        for y in range(5)],
-            "use_block_flags": {f"use_{color}": True for color in (
-                "red", "blue", "green", "yellow", "purple", "pink"
-            )},
+            "battle_sequence": waves,
+            "block_y": board,
+            "use_block_flags": {f"use_{color}": True for color in _COLORS},
             "boss_get_info": {"get_flag": False, "lv": 1, "boss_gacha_free": False},
             "atk_rate": 1.0,
             "return_key": "tutorial",
@@ -113,8 +145,8 @@ def battle_response(friend, enemy_id, enemy_param):
         "areaParam": {
             "area_id": 1,
             "area_name": "チュートリアル",
-            "battle_array": [{"area_id": 1, "bg_id": 1}],
+            "battle_array": previews,
         },
-        "chara_id": friend["char_id"],
+        "chara_id": chara_id,
         "friendChara": friend,
     }

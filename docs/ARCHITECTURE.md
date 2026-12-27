@@ -15,13 +15,13 @@
 
 ### 002 武将升级经验表
 
-签名请求 `request_lvup_param.php` 需已有可读取的存档。v63000 ARM64 的 INetReqCharaLvupParam.req（0x6A2520）调用公共会话参数构造器，无额外业务参数。callback（0x6A25D0）成功后将 CharacterLvupResponse 写到 0x30。查询只读，不消耗素材、不改变等级，合成入口仍关闭。
+签名请求 `request_lvup_param.php` 需已有可读取的存档。v63000 ARM64 的 INetReqCharaLvupParam.req（0x6A2520）调用公共会话参数构造器，无额外业务参数。callback（0x6A25D0）成功后将 CharacterLvupResponse 写到 0x30。查询只读，不消耗素材、不改变等级，强化、觉醒、加护合成及进化走[武将养成](GROWTH_LIVE.md)的独立入口。
 
 CharacterLvupResponse.getExp（0x6D6CD0）按 rarity_id 查 rarity，再按 em_uptableid 查 lvupNew。等级低于 2 或未匹配时返回 0。LvupNew.getExp（0x6D6BAC）读 exp_array[等级−2] 后加 1，下标超出时取末项。getExpRate（0x6D6FE8）用本级与下级累计门槛计算进度，差值非正时返回 1。服务端沿用共享表 0，从 2 级写到最高 em_maxlv 的下一档，各项为累计门槛减 1。多出的一档供计算进度，不提高武将等级上限。
 
 用户指定沿用项目武将成长公式和素材配置，按定义库 star_level 生成 ★N，star_id 仅用作 rarity_id。上述配置不代表原服数值。目录缺失、星级冲突或累计门槛超出客户端有符号整数范围时返回 HTTP 503。
 
-> **当前开放范围**　[82 条签名接口](V63000_ROUTES.md)包含登录、创档、[教程与黑卷](FIRST_PLAY.md)、编队、好友、邮件、物语和配置化普通合战。普通关卡和卡池须具备相应配置。未核实的活动、掉落和付费分支保持关闭。
+> **当前开放范围**　Android 6.3.0 的 [187 条签名 POST 中开放 97 条](V63000_ROUTES.md)。各路径仍校验模式、配置和存档。新档可以从[教程](FIRST_PLAY.md)进入[普通合战和物语](BATTLE_LIVE.md)。排期、掉率和部分成长数值包含项目推断。
 
 启动与安全配置见[服务操作说明](SERVER.md)。新闻、资源及客户端接口由同一 HTTP 服务提供；数据库保存游戏状态。接口与数据结构以服务代码为准，不将本文作为最终协议契约。
 
@@ -34,6 +34,10 @@ CharacterLvupResponse.getExp（0x6D6CD0）按 rarity_id 查 rarity，再按 em_u
 ## 后端规则与事务
 
 `src/game/domain` 处理数值校验与计算、抽取序号分配、资源恢复和钱包余额，不读取时钟、HTTP 或数据库。`src/game/numeric_rules.py` 负责读取定义库并保留原计算入口。`src/game/recovery.py` 在写锁内取时并保存结算结果；`src/game/wallet.py` 复用调用方事务，不自行提交。
+
+- [普通合战](NORMAL_CAMPAIGN.md)从随包数据或运行目录的完整排期创建候选序列。按账号和区域保存[掉落判定](BATTLE_DROPS.md)，扣士气后固定已付费场次。结算事务同时更新武将、素材、钱、统帅经验、通关次数和助战领取资格。
+- [066](SUPPORT_NOTICE.md)按账号顺序锁定双方存档，消费本场资格并分别入账。006 只消费被借用者的通知。普通[友情抽取](FRIEND_DRAW_LIVE.md)使用同一余额，在抽取事务中核对名单、次数、点数和库存容量。
+- [养成](GROWTH_LIVE.md)和[仓库](STOCK_LIVE.md)按武将 ID 与实例序号检查保护状态和编队。进化交易还要替换全部引用该实例的队伍并复查 Cost。新库的[进化素材定义](../src/database/evolution_materials.py)由合战掉落、进化和库存共同使用。
 
 管理端修改经验时，`database/admin_player.py` 在同一写事务内检查版本并提供读写接口，`src/game/admin_progress.py` 协调经验变更、按旧上限结算和保留未编辑资源的计时。其他管理区段仍通过现有数据库模块处理。
 
@@ -61,10 +65,10 @@ CharacterLvupResponse.getExp（0x6D6CD0）按 rarity_id 查 rarity，再按 em_u
 - v63000 的 `MyPageDirector` 持有 `INetReqMyFriendData`。其 `req`（0x6BCDFC）调用 `CreateJsonText4SessionID_UserID(true)`，通过 `BaseRequest` 发送签名请求。回调（0x6BCEB0）在正文引用非空时反序列化 `MyFriendDataResponse` 并写入 `GlobalWork.m_myFriendData`（0x6BCF60）。`friendList` 的元素 `MyFriendDataWk` 包含整数 `id` 和七项 `rem_*`。
 - 按用户确认的规则，`request_my_friend_data.php` 的 `userName` 取本人存档显示名，列表只含已确认的双向关系、好友公开号和该好友的七项设置，未设置默认关闭。好友关系确认时在同一事务登记双方公开号。查询不分配编号、不写设置，无好友返回空列表，缺失存档名、好友存档或公开号返回 409。好友申请、审批和删除见[054–061](FORMATION_LIVE.md)。
 - v63000 的 `FirstPlayDirector` 持有 `INetNewTutorial`，其 `req`（0x6A52C0）写入布尔值 `cam_mode=false`（0x6A5340–0x6A5348）。回调（0x6A53AC）反序列化并保存 `NewTutorialResponse`，读取字段为 `battleSeq`、`areaParam`、`chara_id` 和 `friendChara`。服务端为首战或重播保存个人返回键，不推进进度、扣费或发奖。
-- 用户确认的自建关卡「チュートリアル」采用区域和背景 ID 1、单波、6×5 棋盘，以初始武将助战。可用角色排除初始武将后按 ID 升序排列，以初始武将 ID 对候选数取模选敌。无候选返回 503，无有效存档返回 409。该配置未确认为原服数据。
+- [教程首战](FIRST_PLAY.md)使用区域和背景 ID 1、四波单敌及 6×5 引导盘面。助战沿用初选武将。候选排除初选后按 ID 升序排列，以初选武将 ID 加从零开始的波次对候选数取模选敌。波次、敌人数值和引导盘面含项目推断。无候选返回 503，无有效存档返回 409。
 - 无消除任务的战斗返回 `puzzle_mission: null`。v63000 的 LitJson 对列表类型保留空引用（0x7269B4）。非空引用会让 `CPuzzleMission.writeInit` 固定读取 30 项（0x6F7C30、0x6F7CB0），`GameDirector.update_puzzle_mission` 在必杀结算时也按当前任务索引读取（0x791D2C、0x791DA0）。空数组会导致越界。首领战和活动战重试仅调整响应中的无效任务列表，保留原战斗和扣费状态。
 - `request_battle_compo.php` 按当前编队槽位返回五个武将实例或空槽，统帅等级由存档经验计算。v63000 的 GameDirector 在 0x78C594 检查列表长度并在 0x78C5E8 判断空槽，教程在 0x78EC70 分支自行添加支援。普通战和首领战按 `help` 选取好友或内置助战当前队长作为第六槽，使用其实际统帅等级。未选择助战时不追加槽位，助战等级取 0 是项目约定。缺失队伍或无效助战会拒绝请求。
-- [教程重播](FIRST_PLAY.md)按插入下标组队，响应声明 `stockCharaList` 和整数列表 `firstTeamList`；客户端静态逻辑识别角色编号 `-1` 的空槽，并在教程分支加入支援槽。当前单角色编队、波次、棋盘、背景与敌人安排是自建测试数据，尚未完成 APK 验收。
+- [教程重播](FIRST_PLAY.md)按插入下标组队，响应声明 `stockCharaList` 和整数列表 `firstTeamList`；客户端静态逻辑识别角色编号 `-1` 的空槽，并在教程分支加入支援槽。当前编队、波次和棋盘按服务端签名接口验收，未操作客户端。
 - 客户端声明了主页和战斗等路径，以及 `pp`、`bgno` 等字段，但不足以确定完整请求、认证和响应行为。`request_update_mobaname.php` 只携带会话、用户和设备标识，没有名称；原服务如何取得昵称未知。
 - 客户端请求 `GET /~app03/AssetBundles/v63000/Android/Message/MessageTimeStamp.txt?datetime=...` 。服务端优先从 `runtime\resource\Message\MessageTimeStamp.txt` 原字节发布该精确静态路径，已配置资源目录且加载时缺少文件则返回五行 `0`。v63000 的 `MessageManager.SetTimeStampList`（0x541370）按 LF 拆分，`RequestDownLoad`跳过 SYSTEM，读取索引 1 至 4，缺项使用 0。未配置资源目录或登记后文件被删除仍返回 404。
 - 物品列表未找到物品时客户端返回数量零；邮件数量声明为整数 `notOpenNum`；BP 响应声明整数 `m_bp_rec_all`，其原版语义未确认。剧情播放的 `event_type` 是播放类型（0 至 3），不是剧情事件编号。
@@ -80,9 +84,9 @@ CharacterLvupResponse.getExp（0x6D6CD0）按 rarity_id 查 rarity，再按 em_u
 
 默认配置为三个选择定义 `(adv_part_id=1, area_id=-1)`，四事件为 TOP/START→1、END/HOME→2。这是用户明确授权的自建规则，允许重复播放，不是还原的原服映射。原客户端静态调用确认初始教程使用此请求键及 START/END；已解事件 1 引用 Tutorial001（战前），事件 2 引用 Tutorial002（战后），调试事件 900001 不参与映射。客户端没有通用的零或负事件 ID 跳过机制，不能用这些值代替未知事件。
 
-[003 剧情事件](STORY_V63000.md) 已开放签名只读查询。按关卡和区域或实际剧情号查询已解锁剧情，教程按存档初选及精确请求键匹配。未配置的演习场 (0, 1)、未解锁的剧情或没有正数事件号的响应均返回 404。查询不记录播放、不发奖，播放回执和已配置剧情赠礼走独立签名请求。
+[003 剧情事件](STORY_V63000.md)按关卡与区域或实际剧情号读取已解锁剧情，教程按初选及精确请求键匹配。普通战另允许已解锁且明确配置 `no_story=true` 的区域以 `(0, area_id)` 查询无事件状态。未配置的演习场 (0, 1)、未解锁的剧情或缺少事件的剧情映射返回 404。查询不记录播放、不发奖，播放回执和已配置剧情赠礼走独立签名请求。
 
-播放标记接受该剧情的 `event_type=0至3`，按字符串 `user_id` 保存并去重；教程完成后仍允许读取剧情和记录战后/重播标记，不重新创建待教程状态。其他剧情或播放类型仍拒绝。未定义的剧情/区域返回 503，并记录 `Tutorial story unavailable reason=story_mapping_missing` 及选择、剧情和区域编号，不输出用户标识或密钥。运行资源目录须包含两事件的 `Event\xml\xml_Event_00000{1,2}.assetbundle` 和 `Event\txt\txt_Event_00000{1,2}.assetbundle`；原有资源索引按原字节发布它们，不把解出的文本替换成下载包。后续区域分支与实际 APK 播放仍未验证，不能据接口成功认定完整教程可用。
+播放标记接受该剧情的 `event_type=0至3`，按字符串 `user_id` 保存并去重；教程完成后仍允许读取剧情和记录战后/重播标记，不重新创建待教程状态。其他剧情或播放类型仍拒绝。未定义的教程剧情或区域返回 503，并记录 `Tutorial story unavailable reason=story_mapping_missing` 及选择、剧情和区域编号，不输出用户标识或密钥。运行资源目录须包含两事件的 `Event\xml\xml_Event_00000{1,2}.assetbundle` 和 `Event\txt\txt_Event_00000{1,2}.assetbundle`；原有资源索引按原字节发布它们，不把解出的文本替换成下载包。后续区域分支与实际 APK 播放仍未验证，不能据接口成功认定完整教程可用。
 
 剧情赠礼没有新增默认定义。查询只接受已解锁且映射到对应事件号的剧情，未配赠礼时列表为空。无对应事件或领取不存在的赠礼返回 404。详见[剧情赠礼](STORY_V63000.md)。
 

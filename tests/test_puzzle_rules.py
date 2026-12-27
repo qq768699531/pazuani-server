@@ -48,17 +48,23 @@ class PuzzleRulesTests(unittest.TestCase):
             missing = admin.skill_library(db)["missing_skills"]
             self.assertEqual(fixtures.add_skill_presets(db, missing), before)
             rows = admin.skill_library(db)["records"]
-            skills = {row["param"]["em_cnattypeid"]: row for row in rows if row["kind"] == "skill"}
+            # Several named abilities now share a type. Only newly added presets
+            # and the two built-in block effects use the generic preset labels.
+            records = [row for row in rows if row["kind"] == "skill"]
+            skills = {row["param"]["em_cnattypeid"]: row for row in records}
+            self.assertEqual(skills.pop(10000)["name"], "なし")
             self.assertEqual(set(skills), set(range(1, 128)))
-            for raw, row in skills.items():
+            for raw in {index + 1 for index in missing} | {56, 57}:
+                row = skills[raw]
                 self.assertEqual(row["name"], puzzle_rules.SKILL_NAMES[raw - 1])
                 self.assertEqual(row["description"], puzzle_rules.description(raw - 1))
+            red = next(row for row in records if row["name"] == "火の刀LV2")
             self.assertIn("増やす", skills[56]["description"])
             self.assertIn("減らす", skills[57]["description"])
             self.assertIn("千両箱", skills[10]["description"])
             fixtures.copy_skill(db, 99999, "skill", skills[127]["id"], skills[127]["revision"])
             updated, _ = admin.update_characters(db, [dict(
-                id=1, skill_1=skills[1]["id"], skill_2=skills[21]["id"], skill_3=skills[34]["id"],
+                id=1, skill_1=red["id"], skill_2=skills[21]["id"], skill_3=skills[34]["id"],
                 skill_4=99999, special={"em_geo": 20})])
             self.assertEqual(updated[1], character_definitions.load(db)[1])
             party = character_inventory._project_character(stock, 1, 0, updated, 0, 0, 0, "test")

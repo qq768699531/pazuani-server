@@ -2,6 +2,7 @@ import tempfile
 import unittest
 
 from tests.mysql_instance import test_db
+from game import character_definitions
 from game import character_formation_protocol as protocol
 from game import character_inventory as inventory
 from . import fixtures
@@ -14,11 +15,8 @@ class FormationProtocolTests(unittest.TestCase):
         self.db = test_db(self.directory.name)
         fixtures.create_saves(self.db, [("a", 7), ("b", 7)])
         inventory.initialize(self.db)
-        inventory.grant(self.db, "a", {
-            "char_id": 7, "serial_no": 2, "lv": 1, "exp": 0,
-            "param": {"rarity_id": 0, "em_id": 7, "em_name": "test",
-                      "em_spat": {}, "em_cnat": {}, "em_cnat2": {}}, "awake_param": {},
-        })
+        unit = character_definitions.stock_character(character_definitions.load(self.db), 7, 2, db=self.db)
+        inventory.grant(self.db, "a", unit)
         inventory.save_formation(
             self.db, "a", 0, [{"tblId": 0, "slotList": [{"id": 7, "sn": 2}]}]
         )

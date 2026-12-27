@@ -162,7 +162,13 @@ CREATE TABLE IF NOT EXISTS character_settings (user_id VARCHAR(256) NOT NULL,
     is_high_resolution BIGINT NOT NULL DEFAULT 0 CHECK(is_high_resolution IN (0, 1)), PRIMARY KEY(user_id, char_id)) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_bin
 
 -- name: read_character_settings
-SELECT s.character_id, EXISTS(SELECT 1 FROM starter_selections t WHERE t.user_id = s.user_id), EXISTS(SELECT 1 FROM character_instances i WHERE i.user_id = s.user_id AND i.char_id = s.character_id AND i.serial_no = 0), EXISTS(SELECT 1 FROM character_instances i WHERE i.user_id = s.user_id AND i.char_id = ? AND i.serial_no = ?), COALESCE(c.auto_sell, 0), COALESCE(c.auto_awake, 0), COALESCE(c.is_high_resolution, 0), COALESCE(r.manpuku_rate, 0), f.char_id, f.serial_no FROM player_saves s LEFT JOIN character_formation_slots f ON f.user_id = s.user_id AND f.tbl_id = 0 AND f.position = 0 LEFT JOIN character_settings c ON c.user_id = s.user_id AND c.char_id = ? LEFT JOIN restaurant_state r ON r.user_id = s.user_id WHERE s.user_id = ?
+SELECT s.character_id, EXISTS(SELECT 1 FROM starter_selections t WHERE t.user_id = s.user_id), EXISTS(SELECT 1 FROM draw_serials i WHERE i.user_id = s.user_id AND i.char_id = s.character_id), EXISTS(SELECT 1 FROM character_instances i WHERE i.user_id = s.user_id AND i.char_id = ? AND i.serial_no = ?), COALESCE(c.auto_sell, 0), COALESCE(c.auto_awake, 0), COALESCE(c.is_high_resolution, 0), COALESCE(r.manpuku_rate, 0), f.char_id, f.serial_no FROM player_saves s LEFT JOIN character_formation_slots f ON f.user_id = s.user_id AND f.tbl_id = 0 AND f.position = 0 LEFT JOIN character_settings c ON c.user_id = s.user_id AND c.char_id = ? LEFT JOIN restaurant_state r ON r.user_id = s.user_id WHERE s.user_id = ?
+
+-- name: evolution_candidates
+SELECT DISTINCT i.char_id FROM character_instances i
+WHERE i.user_id = ? AND NOT EXISTS (
+    SELECT 1 FROM stored_characters s
+    WHERE (s.user_id,s.char_id,s.serial_no)=(i.user_id,i.char_id,i.serial_no))
 
 -- name: update_character_settings
 INSERT INTO character_settings (user_id, char_id, auto_sell, auto_awake) VALUES (?, ?, ?, ?) ON DUPLICATE KEY UPDATE auto_sell = VALUES(auto_sell), auto_awake = VALUES(auto_awake)

@@ -1,10 +1,10 @@
 # v63000 接口实现顺序
 
-进度见[签名接口审核清单](V63000_ROUTES.md)。后续优先补齐普通合战排期、武将养成和掉落。已开放只表示该路径存在可用分支。
+进度见[签名接口审核清单](V63000_ROUTES.md)。本轮接入普通合战排期、掉落、武将养成、仓库、助战积分和友情抽取。后续仍需补全普通关卡与配方，核对任务和活动战结算。已开放只表示该路径存在可用分支。
 
 ## 如何使用
 
-- [路由索引](V63000_ROUTES.md)共 189 条。前两条是 GET，其余 187 条为签名 POST。基础部分列出已开放的 45 条 POST。后续表保留原顺位，含 37 条已开放、104 条待实现或复核，151 保留关闭。原号沿用 6fb99a1 审核清单，001–005 已开放。
+- [路由索引](V63000_ROUTES.md)共 189 条。当前开放 97 条签名 POST，其余 90 条关闭。前两条是 GET，其余 187 条为签名 POST。基础部分列出已开放的 45 条 POST。后续表保留原顺位，含 52 条已开放、89 条待实现或复核，151 保留关闭。原号沿用 6fb99a1 审核清单，001–005 已开放。
 - 表内三位数字引用原号，表示建议先具备的能力。无编号的条件来自存档、资源、配置或已有接口。顺序按开发风险和复用关系安排，不能据此认定客户端必然按该顺序发请求。并列分支可以独立核实，遇到缺失数据可跳到不依赖它的条目。
 - 客户端列给出 Android v63000 的请求定位，格式为类名和行号，文件在 `evidence/unity-recovery/cpp2il-recovery/types/Assembly-CSharp/method_dumps/<类名>_methods.txt`。仅定位 URL，未命中标为待查。具体调用、参数、回包、分支和状态须逐项复核。表内未注明已确认的条件均为工程分析或待查项。
 - 当前开放范围取自 [signed_dispatch.py](../src/game/signed_dispatch.py)，存档和定义边界见[架构记录](ARCHITECTURE.md)。即使已有历史实现，也不能以模拟规则或空成功响应开放。基础组内按核对顺序排列，独立功能之间没有强制先后。
@@ -17,7 +17,9 @@
 | 011、013、025 | [新教程](FIRST_PLAY.md)走 025 的模式 2。011 仅写 1，013 需已结算首战及剧情回执。028、108 属讨伐线路，继续关闭。 |
 | 003、014–017、007 | 按脚本号查赠礼，按触发类型记回执。[首页待播](STORY_V63000.md#007-首页待播剧情)仅推送已配置且已解锁的 HOME。 |
 | 004、005 → 069、070 | 从真实邮件验证附件入账。单领和批领共享已领取状态，避免重发。027 当前只读余额，不能代替入账。 |
-| 021、022–026、066、006 | [普通合战](BATTLE_LIVE.md)有配置时按场次扣费和结算。066 与 006 等待真实助战给点规则。 |
+| 003、018–026、066、006 | [默认合战](NORMAL_CAMPAIGN.md)按[场次](BATTLE_LIVE.md)扣费和结算。[掉落](BATTLE_DROPS.md)随序列确定，066 核验通关资格，006 按[被借用方入账记录](SUPPORT_NOTICE.md)消费通知。 |
+| 031、034、038–043、047–050 | 从实际掉落核对[库存与寄存](STOCK_LIVE.md)、[养成和进化](GROWTH_LIVE.md)。配方须与当前武将和素材匹配。 |
+| 006、066 → 075、077 | [友情抽取](FRIEND_DRAW_LIVE.md)与助战共享余额。核对开池、单抽与十连、免费次数和每日重置。 |
 | 052、075、079、083 → 089–098 | 先做目录、持有权和非付费路径。付费分支按商品、普通抽取、阶梯、换装分别联验创建与确认。平台凭据和履约依据不足时继续关闭。 |
 | 103、115、119、124、132、146 | 各模式复用战斗记录、扣费与重试验证方法，单独核实活动消耗、战果和奖励。探索地图另见[资源核对](QUEST_V63000.md)。 |
 
@@ -88,16 +90,16 @@
 | 顺位 | 原号 | 用途与接口 | 前置能力与验收重点 | 客户端 |
 | ---: | --- | --- | --- | --- |
 | 24 | 030 | 武将参数 `request_CharaParameter.php` | 武将定义、属性公式和等级边界 | 待查 |
-| 25 | 031 | 武将页 `request_mypage_chara.php` | 030 当前库存、队伍与容量 | INetReqvMyPageChara:9 |
+| 25 | 031 | 已开放 · 武将页 `request_mypage_chara.php` | 030 当前库存、队伍与容量 | INetReqvMyPageChara:9 |
 | 26 | 036 | 已开放 · 收藏 `request_update_favorites_user_stock.php` | 031 按实例收藏，后续消耗检查 | INetUpdateFavoritesUserStock:9 |
 | 27 | 037 | 已开放 · 已读标记 `request_update_newflag_user_stock.php` | 031 按实例清除新标记 | INetReqUpdateCharaNewFlag:9 |
 | 28 | 033 | 单武将设置 `request_user_stock_chara_setting_update.php` | 031 对照设置读取，先明确自动出售和觉醒的生效点 | INetReqUserStockCharaSettingUpdate:9 |
 | 29 | 032 | 已开放 · 保存编队 `request_equip.php` | 009 031 编队归属、空槽和队长校验 | INetSetEquip:9 |
-| 30 | 038 | 寄存列表 `request_mypage_chara_storage_room_chara.php` | 031 仓库容量与寄存状态 | INetReqMyPageCharaStorageRoomChara:9 |
-| 31 | 040 | 寄存武将 `request_send_chara_storage_room.php` | 032 038 保护编队和初始实例 | INetReqCharaSendStorageRoom:9 |
-| 32 | 039 | 取回武将 `request_return_chara_wating_room.php` | 038 040 取回容量和重复取回 | INetReqCharaReturnWatingRoom:9 |
-| 33 | 034 | 出售武将 `request_stock_sell.php` | 027 032 036 038 保护实例、核价、保留历史发现 | INetReqCharaSell:9 |
-| 34 | 050 | 出售进化材料 `request_sell_evo_item.php` | 027 进化材料库存与售价 | INetReqSellEvoItem:9 |
+| 30 | 038 | 已开放 · 寄存列表 `request_mypage_chara_storage_room_chara.php` | 031 仓库容量与寄存状态 | INetReqMyPageCharaStorageRoomChara:9 |
+| 31 | 040 | 已开放 · 寄存武将 `request_send_chara_storage_room.php` | 032 038 保护编队和初始实例 | INetReqCharaSendStorageRoom:9 |
+| 32 | 039 | 已开放 · 取回武将 `request_return_chara_wating_room.php` | 038 040 取回容量和重复取回 | INetReqCharaReturnWatingRoom:9 |
+| 33 | 034 | 已开放 · 出售武将 `request_stock_sell.php` | 027 032 036 038 保护实例、核价、保留历史发现 | INetReqCharaSell:9 |
+| 34 | 050 | 已开放 · 出售进化材料 `request_sell_evo_item.php` | 027 进化材料库存与售价 | INetReqSellEvoItem:9 |
 | 35 | 035 | 武将追加待核 `request_stock_add.php` | 031 MyPageChara:249 与 MyPageCharaEvolution:71 可见固定参数 381、13，须核实调用可达性与授权来源，禁止直接发卡 | INetReqGetChara:9 |
 | 36 | 051 | 换装列表 `request_chara_costume_list.php` | 031 外观资源、适用形态和持有权 | INetReqCharaCostumeList:9 |
 | 37 | 052 | 换装 `request_costume_change.php` | 051 只使用已有权益，付费另验 | INetReqCostumeChange:9 |
@@ -128,12 +130,12 @@
 | 52 | 019 | 已开放 · 区域列表 `request_mypage_area.php` | 018 区域配置、消耗与完成条件 | INetReqMyPageArea:9 |
 | 53 | 029 | 钥匙战解锁 `request_unlock_keybattle.php` | 019 钥匙来源、解锁范围与扣减 | INetUnlockKeyBattle:79 |
 | 54 | 020 | 已开放 · 战斗预览 `request_mypage_battle_start.php` | 009 019 021 预览敌人与助战，预览不登记发现 | INetReqMyPageBattleStart:21 |
-| 55 | 022 | 已开放 · 消耗体力 `request_useStamina.php` | 020 单场扣体力与免耗条件 | 待查 |
-| 56 | 023 | 已开放 · 战斗序列 `request_battleSeq.php` | 020 022 战斗实例、队伍快照与实际遭遇 | 待查 |
+| 55 | 022 | 已开放 · 消耗体力 `request_useStamina.php` | 020 023 复查掉落空间，单场扣士气与免耗条件 | NetworkManager:398 |
+| 56 | 023 | 已开放 · 战斗序列 `request_battleSeq.php` | 020 生成战斗实例、掉落和助战快照，供 022 确认 | NetworkManager:366 |
 | 57 | 024 | 已开放 · 战斗返回检查 `request_battle_return_check.php` | 023 中断恢复、已结算和失效状态 | INetReqBattleReturnCheck:9 |
 | 58 | 025 | 已开放 · 战斗结算 `request_battle_clr.php` | 023 024 胜负、收益、发现与重复结算，联验 026 | INetReqBattleClr:9 |
-| 59 | 066 | 助战奖励 `request_support_bonus.php` | 021 025 核实真实借用关系与奖励来源，双方入账去重 | INetReqSupportBonus:9 |
-| 60 | 006 | 助战通知 `request_support_notice.php` | 066 被借用方已入账批次，通知只消费一次 | INetReqSupportNotice:9 |
+| 59 | 066 | 已开放 · 助战奖励 `request_support_bonus.php` | 021 025 核实真实借用关系与奖励来源，双方入账去重 | INetReqSupportBonus:9 |
+| 60 | 006 | 已开放 · 助战通知 `request_support_notice.php` | 066 被借用方已入账批次，通知只消费一次 | INetReqSupportNotice:9 |
 
 ### 07 任务
 
@@ -149,14 +151,14 @@
 | 顺位 | 原号 | 用途与接口 | 前置能力与验收重点 | 客户端 |
 | ---: | --- | --- | --- | --- |
 | 65 | 046 | 合成活动 `request_syn_cam.php` | 合成活动时间与倍率来源 | 待查 |
-| 66 | 041 | 强化合成 `request_synth.php` | 002 030 032 036 046 强化素材、经验封顶和费用 | INetReqCharaSynthesis:9 |
-| 67 | 042 | 觉醒合成 `request_awake_synth.php` | 041 觉醒条件、目标实例与消耗 | INetReqAwakeSynthesis:9 |
+| 66 | 041 | 已开放 · 强化合成 `request_synth.php` | 002 030 032 036 强化素材、经验封顶和费用 | INetReqCharaSynthesis:9 |
+| 67 | 042 | 已开放 · 觉醒合成 `request_awake_synth.php` | 041 觉醒条件、目标实例与消耗 | INetReqAwakeSynthesis:9 |
 | 68 | 045 | 宝珠合成 `request_grace_hoju_synthesis.php` | 进化材料和宝珠配方 | INetReqGraceHojuSynthesis:9 |
-| 69 | 043 | 加护合成 `request_grace_synth.php` | 041 045 加护素材及合成结果 | INetReqGraceSynthesis:9 |
+| 69 | 043 | 已开放 · 加护合成 `request_grace_synth.php` | 041 已有槽位、加护素材及合成结果 | INetReqGraceSynthesis:9 |
 | 70 | 044 | 装备加护 `request_grace_equip.php` | 043 装备归属与替换 | INetReqGraceEquip:9 |
-| 71 | 047 | 进化候选 `request_evo_chara.php` | 030 进化关系与可用材料 | INetGetEvoChara:9 |
-| 72 | 048 | 进化对象 `request_evo_chara_id.php` | 047 目标形态、实例资格 | INetGetEvoCharaParam:9 |
-| 73 | 049 | 进化组合 `request_evo_compo.php` | 048 032 036 进化配方、材料和结果入库 | INetEvoCompo:9 |
+| 71 | 047 | 已开放 · 进化候选 `request_evo_chara.php` | 030 进化关系与可用材料 | INetGetEvoChara:9 |
+| 72 | 048 | 已开放 · 进化对象 `request_evo_chara_id.php` | 047 目标形态、实例资格 | INetGetEvoCharaParam:9 |
+| 73 | 049 | 已开放 · 进化组合 `request_evo_compo.php` | 048 032 036 进化配方、材料和结果入库 | INetEvoCompo:9 |
 
 ### 09 抽取、商品与兑换
 
@@ -164,8 +166,8 @@
 | ---: | --- | --- | --- | --- |
 | 74 | 075 | 已开放 · 抽取参数二 `request_gacha_param2.php` | 正式池配置、展示形态，去除测试默认值依赖 | INetReqGachaParam2:9 |
 | 75 | 076 | 抽取参数 `request_gacha_param.php` | 核实与 075 的版本和入口差异 | INetReqGachaParam:9 |
-| 76 | 077 | 友情抽取 `request_friend_gacha.php` | 075 031 友情点、免费次数、权重与入库 | 待查 |
-| 77 | 078 | 已开放 · 活动抽取 `request_campaign_gacha.php` | 075 031 活动排期、券和箱池余量 | INetReqCampaignGacha:9 |
+| 76 | 077 | 已开放 · 友情抽取 `request_friend_gacha.php` | 075 031 友情点、免费次数、权重与入库 | NetworkManager:1268 |
+| 77 | 078 | 已开放 · 活动抽取 `request_campaign_gacha.php` | 075 031 仅黑卷单抽和十连，使用道具 22 | INetReqCampaignGacha:9 |
 | 78 | 081 | 重置箱池 `request_box_gacha_reset.php` | 078 重置条件与轮次隔离 | INetBoxGachaReset:83 |
 | 79 | 080 | 阶梯选择 `request_get_select_stepup_gacha.php` | 075 阶梯选择、实际池和轮次 | INetReqGetSelectStepUpGacha:9 |
 | 80 | 079 | 阶梯抽取 `request_stepup_gacha.php` | 080 券抽消耗、轮次推进与结果凭据 | 待查 |

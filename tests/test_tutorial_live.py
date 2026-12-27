@@ -2,9 +2,28 @@
 
 from concurrent.futures import ThreadPoolExecutor
 
+import database.definitions
 import database.player
 from game import tutorial_catalog
 from tests import test_character_definitions, test_simulated_routes
+
+
+def connected_groups(board):
+    """Orthogonal matches on the 6×5 wire board, without diagonal or edge wrapping."""
+    remaining = {(x, y) for x in range(6) for y in range(5)}
+    groups = []
+    while remaining:
+        x, y = remaining.pop()
+        color = board[y][x]
+        cells = [(x, y)]
+        for x, y in cells:
+            for point in ((x - 1, y), (x + 1, y), (x, y - 1), (x, y + 1)):
+                if point in remaining and board[point[1]][point[0]] == color:
+                    remaining.remove(point)
+                    cells.append(point)
+        if len(cells) >= 4:
+            groups.append((color, cells))
+    return groups
 
 
 class FirstPlayTests(test_simulated_routes.SignedRequestCase):
@@ -21,7 +40,79 @@ class FirstPlayTests(test_simulated_routes.SignedRequestCase):
             self.assertEqual([c["char_id"] for c in replay["stockCharaList"]], [character])
         self.post("request_tutorial_init_chara_id", select_chara_no=True, http=400)
         self.assertEqual(self.post("request_stock"), stock)
-        self.assertEqual(self.post("request_new_tutorial", cam_mode=False)["chara_id"], 41)
+        self.assertEqual(self.post("request_new_tutorial", cam_mode=False)["chara_id"], 0)
+
+    def test_enemy_levels_and_preview_are_independent_of_the_friend_level(self):
+        database.definitions.save_rules(self.db, "character_initial_values",
+                                        dict(initial_level=2, initial_experience=100))
+        battle = self.post("request_new_tutorial", cam_mode=False)
+        self.assertEqual(battle["friendChara"]["lv"], 2)
+        waves = battle["battleSeq"]["battle_sequence"]
+        previews = battle["areaParam"]["battle_array"]
+        self.assertEqual((len(waves), len(previews)), (4, 4))
+        for number, (wave, preview) in enumerate(zip(waves, previews), 1):
+            slot, = wave["slot_array"]
+            self.assertEqual((preview["area_id"], preview["battle_id"], preview["target_id"]),
+                             (1, number, slot["chara_id"]))
+            self.assertEqual((slot["lv"], preview["em_lv"]), (1, 1))
+            self.assertEqual(slot["param"]["em_race"], 1)
+            self.assertEqual(wave["drop_array"], [])
+        self.assertEqual(self.post("request_new_tutorial", session_id="resume", cam_mode=False), battle)
+
+    def test_first_play_script_matches_the_selected_color_and_changes_board_for_recovery(self):
+        for selection, user, starter in ((0, "1", 41), (1, "2", 73), (2, "guest", 89)):
+            battle = self.post("request_new_tutorial", user, cam_mode=False)
+            self.assertEqual((battle["chara_id"], battle["friendChara"]["char_id"]), (selection, starter))
+            sequence = battle["battleSeq"]
+            # GetStartMassType and FallInit both swap the selected color with zero.
+            colors = list(range(6))
+            colors[0], colors[selection] = selection, 0
+            board = [[colors[i] for i in row["block_x"]] for row in sequence["block_y"]]
+            self.check_guided_moves(board, colors)
+            waves = sequence["battle_sequence"]
+            # The scripted cross must leave a live target for free play.
+            self.assertEqual(len(waves), 4)
+            self.assertEqual([w["bg_change"] for w in battle["areaParam"]["battle_array"]], [0, 0, 1, 0])
+            final = waves[3]["slot_array"][0]["param"]
+            self.assertGreater(final["em_hpmini"], 2 * 1572)
+            self.assertEqual(final["em_hpnow"], final["em_hpmax"])
+            self.assertEqual(final["em_attribute"], (selection + 1) % 3)
+            self.assertEqual(waves[2]["slot_array"][0]["param"]["em_attribute"], 3)
+            self.assertEqual(waves[3]["slot_array"][0]["em_startcnt"], 1)
+
+    def check_guided_moves(self, board, colors):
+        # GamePuzzle.FallInit visits the original deleted positions in row-major order.
+        refill = iter(colors[i] for i in (0, 4, 2, 4, 5, 3, 0, 4, 2, 2, 0, 1, 4, 3, 1, 4, 2, 2, 1, 3, 1, 4, 0))
+        self.assertEqual(connected_groups(board), [])
+        moves = (
+            (4, 3, -3, 0, []), (1, 3, 0, -3, []), (1, 0, 3, 0, [0]),
+            (4, 1, 0, 1, [0, 3]), (5, 1, 0, 1, [0, 4]),
+        )
+        for turn, (x, y, dx, dy, expected) in enumerate(moves, 1):
+            if dx:
+                board[y] = board[y][-dx:] + board[y][:-dx]
+            else:
+                column = [row[x] for row in board]
+                for index, value in enumerate(column):
+                    board[(index + dy) % 5][x] = value
+            groups = connected_groups(board)
+            self.assertCountEqual([color for color, _ in groups], [colors[i] for i in expected])
+            for _, cells in groups:
+                self.assertEqual(len(cells), 4)
+                # A straight four would attack the entire enemy formation.
+                self.assertTrue(all(len(set(axis)) > 1 for axis in zip(*cells)))
+            incoming = [[] for _ in range(6)]
+            for cy, cx in sorted((cy, cx) for _, cells in groups for cx, cy in cells):
+                incoming[cx].append(next(refill))
+                board[cy][cx] = None
+            for cx in range(6):
+                survivors = [row[cx] for row in board if row[cx] is not None]
+                for row, value in zip(board, incoming[cx] + survivors, strict=True):
+                    row[cx] = value
+            self.assertEqual(connected_groups(board), [])
+            if turn == 4:
+                before_light_enemy = ("042530", "431404", "342204", "535443", "521510")
+                self.assertEqual(board, [[colors[int(v)] for v in row] for row in before_light_enemy])
 
     def test_replay_after_clear_can_load_the_battle_with_no_new_save(self):
         database.player.mark_tutorial_complete(self.db, "1")

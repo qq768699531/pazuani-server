@@ -1,11 +1,12 @@
-"""Local character storage actions. Prices come only from persisted character data."""
+"""Character storage and sales. See docs/STOCK_LIVE.md for the 6.3.0 requests."""
 
 import json
 
 from game import character_definitions
 from game import character_inventory
 import database.character
-from game import wallet
+import database.activities
+from game import shop_limits, wallet
 
 STORAGE_LIMIT = 100
 
@@ -77,8 +78,14 @@ def handle(db, user, action, payload, catalog):
     seen = set()
     money = gems = 0
     with database.character.character_inventory_transaction(db, write=True, auto_commit=True) as tx:
+        if not tx.save_exists(user):
+            raise LookupError("save unavailable")
         if storing and tx.storage_size(user) + len(rows) > STORAGE_LIMIT:
             raise LookupError("storage full")
+        if retrieving:
+            state = database.activities.Activities(tx.definition_connection())
+            if tx.character_count(user) + len(rows) > shop_limits.saved_limits(state, user)["storage"]:
+                raise LookupError("active stock full")
         for row in rows:
             if not isinstance(row, dict):
                 raise ValueError("invalid character")

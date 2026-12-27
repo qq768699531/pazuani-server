@@ -68,9 +68,10 @@ class AccountServer(ThreadingHTTPServer):
             if (not path.is_file() or Path(__file__).resolve().parents[1] in path.parents
                     or ((repository / ".git").exists() and repository in path.parents)):
                 raise ValueError("diagnostic log must be an existing file outside the repository")
+        self.new_draw_pools = False
         if signed_protocol_enabled:
             database.player.initialize_saves(db)
-            gacha.initialize(db)
+            self.new_draw_pools = gacha.initialize(db)
         if ":" in address[0]:
             self.address_family = socket.AF_INET6
         super().__init__(address, AccountHandler)

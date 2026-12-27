@@ -5,12 +5,10 @@ import uuid
 
 import database.activities
 import database.player
-from game import battles, friends, normal_battles, puzzle_rules, server_clock, story_progress
+from game import battle_drops, battles, friends, normal_battles, puzzle_rules, server_clock, story_progress
 
 
 ACTIONS = {"mypage_area", "mypage_battle_start", "battle_return_check", "battleSeq", "useStamina", "battle_clr"}
-AREA = 1
-ADV_PART_ID = 0
 
 
 def _stories(db, user, rows=None):
@@ -43,8 +41,8 @@ def stages(db, user, campaign, story, catalog):
         return normal_battles.listing(tx, user, rows)
 
 
-def _clear_response(state, count, levels, units, money, xp):
-    return {"clr_num": count, "lv_param": levels, "chara_array": units, "evo_item_array": [],
+def _clear_response(state, count, levels, units, money, xp, materials=None):
+    return {"clr_num": count, "lv_param": levels, "chara_array": units, "evo_item_array": materials or [],
             "first_flag": [int(u["is_first"]) for u in units], "stage_clr_bonus": None,
             "survivla_get_item": [], "get_money": money,
             "get_exp": xp, "now_stamina": state["stamina"], "now_bp": state["bp"],
@@ -81,12 +79,14 @@ def _ordinary_battle(db, user, action, payload, catalog, area):
             if not paid or paid["area"] != area:
                 raise LookupError("no paid battle")
             money, xp = puzzle_rules.rewards(paid, paid["money"], paid["exp"])
+            units, materials = battle_drops.grant(tx, user, paid["sequence"], catalog)
             award = battles.award(tx, user, money, xp)
+            friends.record_support(tx, user, paid["support"])
             count = tx.add(user, f"battle.clear.{area}", 1)
             tx.store(user, "normal.battle", None)
             tx.store(user, "battle.mission", dict(key=paid["key"], area=area))
             return _clear_response(dict(stamina=award["now_stamina"], bp=award["now_bp"]),
-                                   count, award["lv_param"], [], money, xp)
+                                   count, award["lv_param"], units, money, xp, materials)
         # A different area's pending sequence must not evict a paid encounter.
         # The client stores one battle save. Replace it only after a new debit.
         active = paid is not None and paid["area"] == area
@@ -98,7 +98,9 @@ def _ordinary_battle(db, user, action, payload, catalog, area):
             if type(cost) is not int or cost not in (-1, run["cost"]):
                 raise ValueError("invalid stamina cost")
             if not active:
+                battle_drops.check_capacity(tx, user, run["sequence"], catalog)
                 battles.spend(tx, user, "stamina", run["cost"])
+                battle_drops.debit(tx, user, area)
                 tx.store(user, "normal.battle", run)
                 tx.store(user, "normal.ready", None)
                 tx.store(user, "battle.mission", None)
@@ -122,7 +124,9 @@ def _ordinary_battle(db, user, action, payload, catalog, area):
             raise LookupError("missing team or stamina")
         key = uuid.uuid4().hex
         seq = normal_battles.sequence(row, catalog, key)
+        battle_drops.prepare(tx, user, row, seq, catalog)
         run = dict(area=area, key=key, helper=helper, sequence=seq, preview=preview,
+                   support=friends.support_offer(tx, user, helper),
                    cost=row["area_consumption"], money=row["money"], exp=row["exp"],
                    skill_rates=puzzle_rules.reward_rates(tx, user, catalog))
         for enemy in row["enemies"]:

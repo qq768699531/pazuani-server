@@ -114,6 +114,8 @@ def _serve(runtime, settings, recovery_rules, db, resource_root, catalog, origin
             diagnostic_path=diagnostic_path,
         )
         server.resource_catalog = catalog
+        if server.new_draw_pools:
+            server.initialize_guide_pools()
         server.catalog_files = CatalogFiles(db.mysql, os.environ.get(
             "PAZUANI_DIRECTUS_UPLOADS", runtime.parent / "directus" / "app" / "uploads"))
         gateway = private / "wiki-gateway.key"

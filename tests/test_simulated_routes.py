@@ -159,8 +159,9 @@ class PublishedRoutesTests(SignedRequestCase):
         from game import signed_dispatch
         self.assertFalse(signed_dispatch.OPEN_PATHS - service.IMPLEMENTED_POST_PATHS)
         self.assertIn(service.SAVE_CREATE_PATH, signed_dispatch.OPEN_PATHS)
-        self.assertTrue({service.CHARACTER_SYNTHESIS_PATH,
-                         service.FRIEND_GACHA_PATH, service.SUPPORT_NOTICE_PATH}.isdisjoint(signed_dispatch.OPEN_PATHS))
+        self.assertIn(service.CHARACTER_SYNTHESIS_PATH, signed_dispatch.OPEN_PATHS)
+        self.assertIn(service.SUPPORT_NOTICE_PATH, signed_dispatch.OPEN_PATHS)
+        self.assertTrue({service.USE_BP_PATH, service.BIG_BOSS_RESULT_PATH}.isdisjoint(signed_dispatch.OPEN_PATHS))
         self.assertIn(service.ADV_PLAY_FLAG_PATH, signed_dispatch.OPEN_PATHS)
         self.assertEqual(self.post("request_savedata_check"), {"result": 1})
         self.post("request_savedata_create", user="new", character_id=0, inviteCode="", http=503)
@@ -404,20 +405,22 @@ class PublishedRoutesTests(SignedRequestCase):
         balance = wallet.balance(self.db, "2")
         battle = read()
         self.assertEqual(battle, read())
-        self.assertEqual(battle["chara_id"], 73)
+        self.assertEqual(battle["chara_id"], 1)
         self.assertEqual(battle["friendChara"]["char_id"], 73)
-        self.assertEqual(battle["areaParam"], {
-            "area_id": 1, "area_name": "チュートリアル", "battle_array": [{"area_id": 1, "bg_id": 1}],
-        })
+        area = battle["areaParam"]
+        self.assertEqual((area["area_id"], area["area_name"]), (1, "チュートリアル"))
+        self.assertEqual([r["bg_id"] for r in area["battle_array"]], [1, 1, 1, 1])
         sequence = battle["battleSeq"]
         self.assertIsNone(sequence["puzzle_mission"])
         self.assertEqual([len(row["block_x"]) for row in sequence["block_y"]], [6] * 5)
-        wave, = sequence["battle_sequence"]
+        self.assertEqual(len(sequence["battle_sequence"]), 4)
+        wave = sequence["battle_sequence"][0]
         enemy, = wave["slot_array"]
         self.assertEqual(enemy["chara_id"], 89)
         # The signed response converts model file 52 to client index 51.
-        self.assertEqual(enemy["param"], dict(self.catalog[89]["param"], model_id=51,
-                                              costume_change_id=-1, em_race=1))
+        self.assertEqual(enemy["param"], dict(self.catalog[89]["param"], model_id=51, costume_change_id=-1,
+                         em_race=1, em_cnt=4, em_atmini=1, em_atmax=1, em_hpmini=1,
+                         em_hpmax=1, em_hpnow=1, em_def=0, atk_num=1))
         self.assertEqual(self.post("request_stock", user="2"), stock)
         self.assertEqual(wallet.balance(self.db, "2"), balance)
         self.assertEqual(database.player.tutorial_character(self.db, "2"), 73)
@@ -597,10 +600,16 @@ class SimulationTests(SignedRequestCase):
                         if row["param"]["em_id"] == 5)
         self.assertTrue(borrowed["find_flag"])
         self.assertFalse(borrowed["got_flag"])
-        for delta in (10, 0):
-            self.assertEqual(self.post("request_support_bonus", tgtId=target)["friend_p_add"], delta)
-        notice = self.post("request_support_notice")
+        bonus = dict(tgtId=target, myId=1, isFriend=False, point=rows[1]["point"])
+        self.post("request_support_bonus", **bonus, expected=400)
+        self.post("request_battleSeq", area_id=1, cam_mode=False, help_user_id=target)
+        self.post("request_useStamina", area_id=1, cam_mode=False, use_stamina=1)
+        self.post("request_battle_clr", btlclr_json='{"area_id":1}')
+        self.assertEqual(self.post("request_support_bonus", **bonus)["friend_p_add"], 5)
+        self.post("request_support_bonus", **bonus, expected=400)
+        notice = self.post("request_support_notice", "helper-05")
         self.assertEqual((notice["friendNum"], notice["wandererNum"]), (0, 1))
+        self.assertEqual(self.post("request_support_notice", "helper-05")["wandererNum"], 0)
         self.assertEqual(self.post("request_support_notice")["wandererNum"], 0)
         used = self.post("request_battle_friend_list", big_boss=False)["drawList"][1]
         self.assertEqual((used["point"], used["useCount"]), (0, 1))
@@ -1519,10 +1528,16 @@ class SimulationTests(SignedRequestCase):
         self.assertEqual(self.post("request_gacha_param")["friend_p"], 0)
 
     def test_friend_gifts_and_support(self):
+        database.player.mark_tutorial_complete(self.db, "1")
         self.post("request_request_friend", tgt_id=2)
         self.post("request_approval_friend", "2", tgt_id=1)
-        for delta in (10, 0):
-            self.assertEqual(self.post("request_support_bonus", tgtId=2, point=500)["friend_p_add"], delta)
+        self.post("request_battleSeq", area_id=1, cam_mode=False, help_user_id=2)
+        self.post("request_useStamina", area_id=1, cam_mode=False, use_stamina=1)
+        self.post("request_battle_clr", btlclr_json='{"area_id":1}')
+        self.post("request_support_bonus", myId=1, tgtId=2, isFriend=True, point=500, expected=400)
+        bonus = dict(myId=1, tgtId=2, isFriend=True, point=10)
+        self.assertEqual(self.post("request_support_bonus", **bonus)["friend_p_add"], 10)
+        self.post("request_support_bonus", **bonus, expected=400)
         self.assertEqual(self.post("request_stock_friend")["friendUseList"], [2])
         self.assertEqual(self.post("request_battle_friend_list", big_boss=False)["drawList"][0]["useCount"], 1)
         old = wallet.balance(self.db, "2")["money"]
@@ -1777,11 +1792,14 @@ class SimulationTests(SignedRequestCase):
         info = self.post("request_evo_chara_id", em_id=73, awake_lv=0)
         self.assertEqual(info["evo_chara_id"], 89)
         args = dict(src_id=73, src_sn=0, dst_id=89)
-        material = dict(item_type=1, item_id=73, item_sn=1)
-        self.post("request_evo_compo", **args, material_array=json.dumps([dict(material, item_sn=9)]), expected=400)
+        for key, name, icon in ((1001, "炎丸薬", 5), (1002, "炎の枝", 6)):
+            fixtures.insert_evolution_item(self.db, "1", key, 1, 123, (1, icon, 1, 0, name, ""))
+        materials = [dict(item_type=2, item_id=i, item_sn=-1) for i in (1001, 1002)]
+        self.post("request_evo_compo", **args, material_array=json.dumps(materials[:1]), expected=400)
         self.assertEqual(character_inventory.count(self.db, "1")["num"], 3)
-        self.post("request_evo_compo", **args, material_array=json.dumps([material]))
-        self.assertEqual(character_inventory.count(self.db, "1")["num"], 2)
+        self.post("request_evo_compo", **args, material_array=json.dumps(materials))
+        self.assertEqual(character_inventory.count(self.db, "1")["num"], 3)
+        self.assertCountEqual([u["char_id"] for u in self.post("request_stock")["stock_array"]], [41, 73, 89])
 
     def test_box(self):
         fixtures.open_pool(self.db, "box", self.catalog)

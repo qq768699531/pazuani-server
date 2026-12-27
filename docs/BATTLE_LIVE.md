@@ -4,7 +4,9 @@
 
 默认排期的 75 话物语沿用[项目指定规则](STORY_V63000.md)，每话单敌 1 HP，不扣士气，不发奖。已完成教程的存档从 101 开始。重放可重新战斗，推进物语仍取决于 START 回执。显式排期若只给出预览数据，就只支持预览。不会从预览猜结算。
 
-普通合战支持显式配置的多关、多区域、多波单敌、消耗、通关钱和经验。没有随包发布原服关卡数据。缺少排期时普通合战返回业务码 400，物语照常可用。旧演习场中的随机敌军、固定掉率发卡、演习任务奖励和活动加成均不再通过普通战触发。活动、钥匙战、战败重开、自动掉落、首领捕获、助战给点与排行没有在普通战里实现。
+普通合战完成教程后开放。随包提供[4 个合战、12 个区域](NORMAL_CAMPAIGN.md)，默认从区域 2001 开始。关卡组合、消耗、战斗数值及概率包含用户授权的项目推断。支持多波单敌、士气扣除、通关钱与统帅经验、[武将和进化素材掉落](BATTLE_DROPS.md)及[助战双方入账](SUPPORT_NOTICE.md)。实际取得的武将与素材可用于[养成](GROWTH_LIVE.md)和[库存管理](STOCK_LIVE.md)。
+
+当前普通合战没有实现原服全部关卡、活动加成、钥匙战、战败重开、总大将捕获或排行。旧演习场的随机敌军、固定掉率发卡和任务奖励均不再使用。
 
 ## 资料与证据边界
 
@@ -20,29 +22,34 @@
 | 路径 | 客户端读取与状态 |
 | --- | --- |
 | 018、019、020 | MyPageBattle 第 113、925、1450、2356 行及 INetReqMyPageStage、INetReqMyPageArea、INetReqMyPageBattleStart。首个请求含 cam_mode 和 adv_event_mode，物语两者为真。后两项携带 stage_id 或 area_id 和 cam_mode。回调读取 stage_array、area_array 和 area_param。原版并行复查剧情的分支见[003](STORY_V63000.md)。 |
-| 023 | GameDirector 第 1719、1751 行，MyPageDirector 第 420 行，NetworkManager 第 366–391 行写 area_id、help_user_id、cam_mode。INetReqBattleSequence 回调将 BattleSequence 与 return_key 写入全局。 |
+| 023 | GameDirector 第 1719、1751 行，MyPageDirector 第 420 行，NetworkManager 第 366–391 行写 area_id、help_user_id、cam_mode。INetReqBattleSequence 回调将 BattleSequence 与 return_key 写入全局。GameCockpit 按敌军槽位读取各波的 [drop_array](BATTLE_DROPS.md#原版证据)。 |
 | 022 | GamePuzzle 第 3258 行，NetworkManager 第 398–427 行。原请求在会话的字符串 user_id 后再写整数 user_id，另传 area_id、cam_mode、use_stamina。INetReqUseStamina 回调不从正文恢复战斗序列。 |
 | 024 | TitleDirector 第 159、444 行及 INetReqBattleReturnCheck 第 25、55 行。回读该账号的 return_key 是否仍可用于普通战或讨伐。回合盘面另由客户端保存，返回检查不授予奖励。 |
 | 025、026 | MyPageResult 第 1055、3388 行。INetReqBattleClr 把 area_id 写入字符串 btlclr_json，另传模式、任务数与倍率。INetReqMissionUpdateBattleParam 另报连锁、必杀、敌人数、六种消块计数与击破数组。两者均无可绑定的单场 return_key。教程分支单独处理。 |
+| 066、006 | MyPageResultFriendRequest 读取名单中的助战身份和点数，普通战通关后通过 066 结算。MyPageNews 读取 006 通知。双方余额与通知去重见[助战规则](SUPPORT_NOTICE.md)。 |
 
 ## 普通关配置
 
-在服务端运行目录提供 UTF-8 的 battle_v63000.json，顶层为非空数组，一行一个区域。没有默认样本。测试里的数值只用于临时 MySQL 实例。
+[排期读取](../src/game/normal_battles.py)优先使用运行目录下的 UTF-8 文件 `battle_v63000.json`。文件不存在时使用[随包排期](../src/game/normal_campaign.json)。覆盖文件必须提供完整的非空数组，一行一个区域。解析失败、空数组或无效区域会拒绝整份排期。
 
 | 字段 | 约束 |
 | --- | --- |
-| stage_id、stage_name、adv_part_id | 同一关卡各区域必须同名、同剧情入口。非零剧情入口须在 MySQL 的 story_schedule 中有对应的 (adv_part_id, area_id)，并匹配 stage_id、消费和波数，实际事件至少一项为正，满足前置剧情才开放。0 表示不要求剧情绑定，不能凭它生成 003 的返回值。需要并行查询 003 的入口应配置明确映射。 |
+| stage_id、stage_name、adv_part_id | 同一关卡各区域必须同名、同剧情入口。非零剧情入口须在 MySQL 的 story_schedule 中有对应的 (adv_part_id, area_id)，并匹配 stage_id、消费和波数，实际事件至少一项为正，满足前置剧情才开放。0 仅表示没有绑定正数剧情号。 |
+| no_story | 可选布尔值。仅在 adv_part_id 为 0 时可设为 true，明确允许[003 并行查询](STORY_V63000.md)返回当前已解锁区域的无事件状态。 |
 | area_id、area_name、requires | 区域号全表唯一，不能与默认顺序物语重号。requires 为前置区域号数组，只能引用前面的行，全部通关后解锁。 |
 | area_consumption、money、exp | 正整数士气和非负整数基础钱、统帅经验。 |
 | bg_id、bgm_id、boss_bgm_id、game_time | 正整数，按已核对的资源和时间提供。当前只检查数值，不证明资源文件存在。 |
-| enemies | 非空数组，按波次排列。每项包含 chara_id、lv，武将须有可用定义和模型，等级在定义范围内。 |
+| enemies | 非空数组，按波次排列。每项包含 chara_id、lv，武将须有可用定义和模型，等级在定义范围内。提供 source_no 时须同时提供正整数 turns，资料号与武将模型必须匹配。敌方数值仅应用于战斗副本。 |
+| drops | 可选数组。每波至多一项，每场最多十项。wave 从 1 起，slot 为 0，chance 为 0–100 的整数。char_id 和 material_id 只填一项，详见[掉落配置](BATTLE_DROPS.md#当前配置和推断)。 |
 
 ## 重试和结算推断
 
-每个玩家可分别挂起一场普通战和一场物语战。预览不登记发现。首次取序列检查前置条件、队伍和士气，写入返回键、敌人及盘面快照。普通战记录队伍收益倍率、费用和基础收益，沿用项目的同类取最高倍率及整数截断规则。原服的倍率叠加与随机盘面分布尚未核实。相同区域重试复用原序列，不能借重试更换助战。
+每个玩家可分别挂起一场普通战和一场物语战。预览不登记发现。首次取序列检查前置条件、队伍和士气，写入返回键、敌人及盘面快照。普通战记录助战身份、候选点数、掉落、队伍收益倍率、费用和基础收益，沿用项目的同类取最高倍率及整数截断规则。原服的倍率叠加与随机盘面分布尚未核实。相同区域重试复用原序列，不能借重试更换助战。
 
-TitleDirector 第 425–448 行从一个 BattleSaveData 读取返回键。GameGameOver 与 GamePause 未找到普通战专用放弃请求。服务端保留一场已扣费普通战和至多一份未扣费的候选序列。仅获取另一区域序列时仍可恢复已扣场次。确认扣除新区域士气后才替换旧战，此时旧战失效，不退已花士气。重复扣费请求以该玩家锁串行，在同区域再次开战前可避免重复扣减。
+TitleDirector 第 425–448 行从一个 BattleSaveData 读取返回键。GameGameOver 与 GamePause 未找到普通战专用放弃请求。服务端保留一场已扣费普通战和至多一份未扣费的候选序列。仅获取另一区域序列时仍可恢复已扣场次。换区不会重抽尚未扣费的掉落。确认扣除新区域士气后才替换旧战，此时旧战失效，不退已花士气。重复扣费请求以该玩家锁串行，在同区域再次开战前可避免重复扣减。
 
-普通战用原版 -1 或确切消费值确认，事务内只扣一次。已扣费且区域匹配才接受普通战通关，按服务器记录发钱和经验、写通关次数并注销返回键。失败不凭上报计数给奖。已结算的最近一场可接收一次 026，允许完全一致的重试。普通战和物语战均不因该回执单独发奖。没有单场标识，无法可靠识别跨场延迟回包或独立验证客户端战斗胜负，不应将这个流程当作防作弊证明。
+普通战用原版 -1 或确切消费值确认，扣费前复查掉落定义及容量，事务内只扣一次。已扣费且区域匹配才接受普通战通关，同一事务发放掉落、钱和经验，记录通关次数和助战资格并注销返回键。容量不足等错误会回滚结算，保留已扣费的场次。066 另行核对借用双方并入账，006 另行读取通知。失败不凭上报计数给奖。已结算的最近一场可接收一次 026，允许完全一致的重试。普通战和物语战均不因该回执单独发奖。没有单场标识，无法可靠识别跨场延迟回包或独立验证客户端战斗胜负，不应将这个流程当作防作弊证明。
 
-[正式分派测试](../tests/test_battle_live.py)覆盖缺配置、剧情关联、敌军与盘面、重复扣费、重复结算、任务冲突和下一关。[75 话顺序测试](../tests/test_story_stages.py)在没有普通合战配置的隔离库中逐话执行选关、预览、剧情查询与回执、取序列、确认士气、结算和任务上报，复查余额和另一存档的进度。仅验证服务端，未操作游戏客户端。
+## 服务端验证
+
+[正式分派测试](../tests/test_battle_live.py)覆盖排期错误、剧情关联、重复扣费、重复结算和任务冲突。[默认排期测试](../tests/test_normal_campaign.py)使用新库逐区解锁，[掉落测试](../tests/test_battle_drops.py)检查换区、容量、并发和养成，[助战测试](../tests/test_support_live.py)核对双方入账与通知。[75 话顺序测试](../tests/test_story_stages.py)逐话执行选关、预览、剧情查询与回执、取序列、确认士气、结算和任务上报，复查余额和另一存档的进度。仅验证服务端，未操作游戏客户端。

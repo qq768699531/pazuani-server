@@ -1,0 +1,43 @@
+# Android 6.3.0 普通合战掉落
+
+适用于[普通合战](BATTLE_LIVE.md)。区域列表来自 `src/game/normal_campaign.json` 或运行目录的 `battle_v63000.json`。物语、教程、讨伐、生存战及总大将捕获有各自的流程，不通过这里发奖。
+
+## 原版证据
+
+- [Racjin 官方问答](https://www.racjin.co.jp/pazani/help/c.html)确认各合战场可取得进化素材，并推荐周一到周五分属性的活动战。没有给出普通战逐关掉率。
+- [2012 年 APK.TW 玩家实测](https://apk.tw/thread-123515-1-1.html)记载三人坊主、冬之军势和岚之军势曾掉落银达摩，分别获得僧正、冰武士、岚武士。玩家把银色对应到四星，红色对应到三星以下。[Mobile01 同期讨论](https://www.mobile01.com/topicdetail.php?f=676&p=3&t=3005028)将丸、木、枝列为较常见的进化素材。[法米通 2013 年觉醒合成说明](https://app.famitsu.com/20130419_154266/)确认足轻、弓兵等普通武将也可用于觉醒。早期资料不能证明 6.3.0 的精确概率。
+- 以下行号来自本地提供的 `Pazuani-6.3.0/dump/dump.cs` 与 `evidence/unity-recovery/cpp2il-recovery/types/Assembly-CSharp/method_dumps`，地址来自同版 ARM64 `libil2cpp.so`。只做静态核对。
+
+| 环节 | 客户端如何处理 |
+| --- | --- |
+| 生成序列 | `NetworkManager_methods.txt` 第 366–391 行提交区域、助战与模式。`INetReqBattleSequence_methods.txt` 第 49–67 行读回 `BattleSequence` 及返回键。`dump.cs` 第 72330–72364 行给出 `BattleParam.drop_array` 偏移 0x28，普通战每项为 `DropInfo(type, slot, val1, val2)`。 |
+| 击破与记录 | `GameCockpit` 0x7B384C–0x7B39DC 按敌军槽位匹配，分派图标类型。普通战分支 0x7B3BA0–0x7B3BE8 调用 `ResultData.AddItem(type, itemNo, charId, charLv)` 并创建掉落表现。0x734238–0x734280 在已有十项时拒绝继续写入。 |
+| 武将 | `type` 为 1、2、3 时传入 `(type, -1, val1, val2)`，后两项为武将 ID、等级。`GlobalWork.ItemIconType` 第 83274 行起给出普通、稀有、超稀有达摩。 |
+| 素材 | 0x7B39E0–0x7B3A6C 及跳表 0xDEDB2A 将 5–44、66–138、148–179、184–188、190、201–207 分到素材路径。普通战传入 `(type, val1, -1, -1)`。`type` 是素材图标，`val1` 是物品编号，服务端以 -1 填写未使用的 `val2`。 |
+| 通关 | `INetReqBattleClr_methods.txt` 第 19–68 行写入 `btlclr_json` 内的区域及外层模式字段，未上报掉落清单。`dump.cs` 第 71986、72517 行给出响应和素材字段。`MyPageResult_methods.txt` 第 5013–5086、5240–5244 行分别处理武将与进化素材。 |
+
+`UICommonCharaListIconItem_methods.txt` 第 561 行起用图标号构造 `item_编号`。对照同版 Unity 导出目录 `Assets/GameObject/UI_icon_item.prefab` 与 `Assets/Texture2D/UI_icon_item.png`，1、2、3 为红、银、金达摩。炎、岚、冰的图标分别从 5、13、21 起，每组八个依次为丸状物、枝、树、鬼面、家纹、魂、印笼、酒壶。名称与图像的配对参考了仓库武将资料中的进化配方。服务端的素材 ID 与图标号分开维护，详见 `src/database/evolution_materials.py`。
+
+## 当前配置和推断
+
+用户授权在原版资料不足时先推断可玩的行为。以下概率、等级、防重试和容量规则采用项目方案。首个区域 2001 的配置如下。
+
+```json
+{
+  "drops": [
+    {"wave": 1, "slot": 0, "char_id": 21, "chance": 100},
+    {"wave": 2, "slot": 0, "material_id": 1001, "chance": 100},
+    {"wave": 3, "slot": 0, "material_id": 1011, "chance": 100}
+  ]
+}
+```
+
+- `drops` 可省略，省略或空数组均无掉落。每波目前只有一名敌军，因此从 1 开始的波次只能配置一项，槽位固定为 0。每场最多配置十项。两种 ID 只写一种，所有值均须为整数。`chance` 取 0 至 100，预览分别按 0 至 1 的比例填写 `drop_drm` 和 `drop_item`。
+- 默认首关每次掉落 1 级熱血足軽、炎丸薬和嵐丸薬。其他武将的配置概率为每波 33%，按先前玩家记录显示红、银达摩。显式配置五星以上武将时推断使用金达摩。没有按敌军列表自动生成奖励，也没有把捕获总大将转换成直接发卡。
+- 每个账号、区域、波次独立判定。首次取序列时保存判定值，切换区域再回来不会免费重抽。首次扣士气时消费判定记录，已扣费的战斗保留原序列。只按服务端已扣费场次中的 `drop_array` 结算，每项只发一件。重复请求和并发通关均不能多领。
+- 生成序列时核对武将可用性及已发布的 `gift_materials` 定义。扣士气前和结算时复查图标、武将定义、武将总容量与逐种素材的合计上限。定义缺失、库存属性冲突或容量不足时报业务码 400。结算失败时本次事务整体回滚，保留已扣费场次，清理库存或恢复定义后可重试。
+- 武将使用正式库存序号、首次获得标记及历史发现记录，素材进入进化素材库存。结算按波次分别返回 `chara_array`、`first_flag` 与 `evo_item_array`。客户端没有提交可独立证明每波已击破的战斗记录，服务端依赖已扣费场次与同区域通关请求。
+
+## 验证
+
+临时 MySQL 的 `tests.test_battle_drops` 覆盖签名请求、排期变更、伪造清单、换区、容量、定义撤下、并发、素材出售、武将合成及合成后图鉴状态。`tests.test_normal_campaign` 使用新库的默认区域和素材，验证重复开战及逐关解锁。测试均在服务器完成。

@@ -39,7 +39,7 @@ TAB_ORDER = -2
 
 def published_pool(kind):
     """Pools served through the v63000 general draw page and campaign action."""
-    return kind == "black"
+    return kind in ("friend", "black")
 
 
 def step_kind(group):
@@ -177,7 +177,7 @@ def order_pool(mode, sale, quantity):
 
 
 def initialize(db):
-    database.gacha.initialize_gacha(db)
+    return database.gacha.initialize_gacha(db)
 
 
 def parameters(db, configs=None, now=None):
@@ -383,8 +383,8 @@ def material_balance(tx, user, cost):
 
 def _stock_blocked(tx, user, kind):
     # MyPageGachaTop checks IsStockCharaOverLitleTooMuch (0x731710–0x731728)
-    # before a draw. Apply this only to the published ticket pool.
-    if kind != "black":
+    # before friend and black-scroll draws.
+    if kind not in ("friend", "black"):
         return False
     inventory = database.character.CharacterInventoryTransaction(tx.definition_connection())
     return inventory.character_count(user) >= shop_limits.saved_limits(tx, user)["storage"] + 50

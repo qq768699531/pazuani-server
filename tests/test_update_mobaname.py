@@ -176,12 +176,13 @@ class UpdateMobanameTests(unittest.TestCase):
         self.assertEqual(post(service.TUTORIAL_PROGRESS_PATH), progress)
         self.assertEqual(character_inventory.stock(self.paths, "42", self.characters)["stock_array"], stock)
         battle = json.loads(post(service.TUTORIAL_BATTLE_PATH, cam_mode=False))
-        self.assertEqual(battle["chara_id"], stock[0]["char_id"])
+        self.assertEqual((battle["chara_id"], battle["friendChara"]["char_id"]), (0, stock[0]["char_id"]))
         def action(name, **fields):
             data = post(f"/~app03/v63000/request_{name}.php", **fields)
             return json.loads(data) if data else None
 
         self.assertTrue(action("tutorial_progress")["new_tutorial"])
+        self.assertEqual(action("mypage")["user_status"]["chara_id"], battle["chara_id"])
         self.assertEqual(action("battle_compo", help=0, discovery=0, big_boss=False)
                          ["equip_array"][0]["char_id"], 1)
         for kind in (1, 2):
@@ -196,6 +197,7 @@ class UpdateMobanameTests(unittest.TestCase):
         self.server = self.make_server()
         self.assertEqual(action("tutorial_progress")["progress"], 8)
         action("tutorial_clear")
+        self.assertEqual(action("mypage")["user_status"]["chara_id"], stock[0]["char_id"])
         self.assertEqual(action("title_param", vc="63000")["br"], service.TITLE_OPEN_HOME)
         self.assertEqual(action("item_param", itm_id=22)["item_param"]["icon_id"], 65)
         fixtures.open_pool(self.paths, "black", [4])
@@ -209,9 +211,9 @@ class UpdateMobanameTests(unittest.TestCase):
         self.assertEqual([stage["stage_id"] for stage in stages["stage_array"]], [101])
 
         with self.assertLogs(level="WARNING") as logs:
-            denied = self.signed_request(self.server, service.SUPPORT_NOTICE_PATH, payload)
+            denied = self.signed_request(self.server, service.BIG_BOSS_RESULT_PATH, payload)
         denied.send_response.assert_called_once_with(200)
-        self.assertIn(service.SUPPORT_NOTICE_PATH + " response_id=400 reason=feature_disabled", logs.output[0])
+        self.assertIn(service.BIG_BOSS_RESULT_PATH + " response_id=400 reason=feature_disabled", logs.output[0])
         self.assertNotIn("session", logs.output[0])
 
     def test_equip_data_requires_inventory_and_definitions(self):

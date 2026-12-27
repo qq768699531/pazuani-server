@@ -143,6 +143,9 @@ class CharacterInventoryTransaction(InventoryTransaction, RecoveryTransaction):
         history = {row[0] for row in self._connection.execute(_sql("collection_history"), (user_id,))}
         return owned, history
 
+    def evolution_candidates(self, user_id):
+        return {row[0] for row in self._connection.execute(_sql("evolution_candidates"), (user_id,))}
+
     def character_stock(self, user_id, *, stored=False):
         rows = self._connection.execute(
             _sql("characterinventorytransaction_character_stock_01"), (user_id, stored))

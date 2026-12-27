@@ -88,6 +88,7 @@ def set_daily_free(connection, kind, count):
 
 
 def initialize_gacha(path):
+    """Return True only on the first creation of the fixed draw pools."""
     with _write_transaction(path) as connection:
         # 新活动池各自登记一次。清空、编辑或删除后均保留版本，不覆盖后台操作。
         for kind, label in MEDAL_POOLS.items():
@@ -96,7 +97,7 @@ def initialize_gacha(path):
         # 即使所有池都已删除，仍保留版本和特赏编号，重启不重建。
         if connection.execute(_sql("roster_revision"), ("friend",)).fetchone():
             connection.execute(_sql("close_empty_draw_pools"))
-            return
+            return False
         connection.executemany(_sql("new_roster"), [(roster_kind(k),) for k in POOL_KINDS])
         connection.execute(_sql("seed_friend_config"))
         connection.executemany(_sql("seed_extra_tab"), EXTRA_TABS.items())
@@ -107,6 +108,7 @@ def initialize_gacha(path):
             ("paid", "普通订单", "单抽或十连"),
         ])
         connection.execute(_sql("close_empty_draw_pools"))
+        return True
 
 
 class DrawConfig(NamedTuple):
@@ -303,10 +305,17 @@ def _replace(connection, kind, rows, expected):
 
 def seed_rosters(path, rosters):
     with _write_transaction(path) as connection:
-        available = {roster_kind(kind) for kind in read_configs(connection)}
+        configs = read_configs(connection)
+        available = {roster_kind(kind) for kind in configs}
+        published = {roster_kind(kind) for kind, settings in configs.items() if settings.enabled}
         for kind, roster in rosters.items():
-            if kind in available and connection.execute(_sql("roster_revision"), (kind,)).fetchone()[0] == 0:
-                _replace(connection, kind, ((char, 1) for char in roster), 0)
+            if kind not in available or kind in published:
+                continue
+            if connection.execute(_sql("roster_revision"), (kind,)).fetchone()[0] != 0:
+                continue
+            if connection.execute(_sql("draw_weights"), (kind,)).fetchone():
+                continue
+            _replace(connection, kind, ((char, 1) for char in roster), 0)
 
 
 def save_pools(path, kind, entries, expected, eligible):

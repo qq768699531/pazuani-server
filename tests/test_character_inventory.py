@@ -115,6 +115,8 @@ class CharacterInventoryTests(unittest.TestCase):
         self.directory = tempfile.TemporaryDirectory()
         self.addCleanup(self.directory.cleanup)
         self.db = test_db(self.directory.name)
+        # These fixture units are synthetic, independent of the published starter catalog.
+        fixtures.publish_rarities(self.db, {key: self.character(key) for key in range(1, 13)})
         fixtures.create_saves(self.db, [("a", 1), ("b", 1)])
         inventory.initialize(self.db)
         inventory.initialize(self.db)

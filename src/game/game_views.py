@@ -3,6 +3,7 @@ from copy import deepcopy
 
 from game import character_evolution
 import database.activities
+import database.character
 from game import battles
 from game import event_boards
 from game import event_views
@@ -11,38 +12,21 @@ from game import gacha
 from game import missions
 from game import server_clock
 from game import shop_catalog
-from game import shop_limits
 from game import story_progress
 from game.event_boards import number
 from game.simulated_catalog import VIEWS
 
 
-def _social(tx, user, action, data):
+def _invite(tx, user, data):
     day = server_clock.unix_seconds() // 86400
-    if action == "moba_req":
-        ids = data.get("mobafriend", [])
-        if not isinstance(ids, list) or len(ids) > 100 or any(
-                not isinstance(i, str) or not i or len(i) > 128 for i in ids):
-            raise ValueError("invalid invite list")
-        if tx.value(user, "invite_day") != day:
-            tx.put(user, "invite_day", day)
-            tx.put(user, "invites", len(set(ids)))
-        return {"moba_num": tx.value(user, "invites")}
-    target = number(data, "tgtId")
-    if number(data, "myId", tx.public_id(user)) != tx.public_id(user):
-        raise LookupError("wrong player")
-    other = tx.account(target)
-    if not friends.is_helper(tx, user, other):
-        raise LookupError("unknown helper")
-    before = tx.value(user, "friend")
-    limit = shop_limits.FRIEND_POINT_LIMIT
-    if tx.value(user, f"help.{target}", -1) != day:
-        tx.put(user, f"help.{target}", day)
-        tx.add(user, "friend", 10, limit)
-        tx.add(user, "helpers" if other in tx.friends(user) else "wanderers", 1)
-        tx.add(user, "support_pending", tx.value(user, "friend")-before)
-    new = tx.value(user, "friend")
-    return dict(friend_p_add=new-before, friend_p_new=new, friend_p_max=limit)
+    ids = data.get("mobafriend", [])
+    if not isinstance(ids, list) or len(ids) > 100 or any(
+            not isinstance(i, str) or not i or len(i) > 128 for i in ids):
+        raise ValueError("invalid invite list")
+    if tx.value(user, "invite_day") != day:
+        tx.put(user, "invite_day", day)
+        tx.put(user, "invites", len(set(ids)))
+    return {"moba_num": tx.value(user, "invites")}
 
 
 def draw_panels(tx, user, catalog, configs, now, data):
@@ -146,8 +130,8 @@ def handle(db, user, action, data, catalog, enabled):
             for bag in result["m_bag_list"]:
                 bag["purchase_num"] = tx.value(user, f"bag.{bag['id']}")
             return result
-        if action in ("moba_req", "support_bonus"):
-            return _social(tx, user, action, data)
+        if action == "moba_req":
+            return _invite(tx, user, data)
         if action == "mission":
             return missions.sheet(tx, user)
         if action == "gacha_param":
@@ -169,8 +153,9 @@ def handle(db, user, action, data, catalog, enabled):
         if action == "get_select_stepup_gacha":
             return {"select_step_up_gacha_id": group if enabled else 0}
         if action == "evo_chara":
-            routes = character_evolution.routes(catalog)
-            return {"em_id_array": [{"em_id": k} for k in sorted(tx.ownership(user)) if k in routes]}
+            inv = database.character.CharacterInventoryTransaction(tx.definition_connection())
+            routes = character_evolution.available(inv, user, catalog)
+            return {"em_id_array": [{"em_id": k} for k in sorted(routes)]}
         if action == "adv_part_chara_get":
             return story_progress.acquired(db, user, data, tx.ownership(user), catalog)
         if action.startswith(("quest", "sugoroku", "use_bp_")):

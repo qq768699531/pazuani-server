@@ -137,7 +137,7 @@ class AdminDatabaseTests(unittest.TestCase):
     def test_search_detail_and_edit_character(self):
         page = admin_database.list_characters(self.path, "1", 1)
         self.assertEqual(page["characters"][0]["id"], 1)
-        self.assertEqual(admin_database.character_detail(self.path, 1)["star_level"], 1)
+        self.assertEqual(admin_database.character_detail(self.path, 1)["star_level"], 3)
         before = character_definitions.load(self.path)
         result, _ = admin_database.update_characters(self.path, [
             {"id": 1, "name": "改名", "attribute": 4, "skill_1": 2001},

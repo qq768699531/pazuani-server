@@ -40,7 +40,8 @@ class PackageTests(unittest.TestCase):
                                      for name in package.namelist()))
                 self.assertEqual({name.split("/")[0] for name in package.namelist()},
                                  {"game", "database", "server.py"})
-                for entry in ("database/seed.json", "game/requirements.txt", "game/__main__.py", "database/mysql_store.py",
+                for entry in ("database/seed.json", "game/normal_campaign.json", "game/requirements.txt",
+                              "game/__main__.py", "database/mysql_store.py",
                               "game/admin/directus/directus-extension-pazuani-module/index.js",
                               "game/admin/directus/directus-extension-pazuani-hook/index.js",
                               "game/admin/directus/directus-extension-pazuani-players/index.js",

@@ -373,14 +373,19 @@ class Fc2Tests(unittest.TestCase):
             character_inventory.grant(paths, "new", unit)
         self.assertEqual(game_views.handle(paths, "new", "evo_chara", {}, catalog, True),
                          {"em_id_array": [{"em_id": 3}]})
+        for key, name, icon, count in ((1005, "炎の魂", 10, 2), (1006, "炎の印籠", 11, 2),
+                                       (1007, "炎の神酒", 12, 1)):
+            fixtures.insert_evolution_item(paths, "new", key, count, 123, (1, icon, 1, 0, name, ""))
         preview = play_actions.handle(paths, "new", "evo_chara_id", dict(em_id=3, awake_lv=40), catalog)
         self.assertEqual((preview["evo_chara_id"], preview["awake_param"]["lv"]), (4, 20))
         self.assertEqual(catalog[4]["awake_param"]["lv"], 0)
+        ingredients = [1005, 1005, 1006, 1006, 1007]
+        self.assertEqual([m["item_id"] for m in preview["material_array"]], ingredients)
         data = dict(src_id=3, src_sn=1, dst_id=4, awake_lv=99,
-                    material_array=[dict(item_type=1, item_id=3, item_sn=0)])
+                    material_array=[dict(item_type=2, item_id=i, item_sn=-1) for i in ingredients])
         with self.assertRaises(ValueError):
             play_actions.handle(paths, "new", "evo_compo", dict(data, dst_id=8), catalog)
-        with self.assertRaises(LookupError):
+        with self.assertRaises(ValueError):
             play_actions.handle(paths, "new", "evo_compo",
                                 dict(data, material_array=[dict(item_type=1, item_id=3, item_sn=9)]), catalog)
         with self.assertRaisesRegex(ValueError, "maximum level"):
@@ -390,6 +395,7 @@ class Fc2Tests(unittest.TestCase):
         play_actions.handle(paths, "new", "evo_compo", data, catalog)
         with database.character.character_inventory_transaction(paths) as tx:
             self.assertIsNone(tx.synthesis_character("new", 3, 1))
+            self.assertIsNotNone(tx.synthesis_character("new", 3, 0))
             evolved = tx.synthesis_character("new", 4, 0)
             self.assertEqual(evolved["awake_param"], preview["awake_param"])
             self.assertTrue(set(evolved["param"]).isdisjoint(puzzle_rules.AWAKE_THRESHOLDS))
@@ -397,4 +403,4 @@ class Fc2Tests(unittest.TestCase):
             self.assertEqual(tx.wallet_balance("new")[0], 99900)
         entries = character_collection.from_ids(*database.character.collection_state(paths, "new"), catalog)
         self.assertEqual([(r["collection_no"], r["got_flag"], r["find_flag"]) for r in entries["chara_array"]],
-                         [(3, False, True), (4, True, True)])
+                         [(3, True, True), (4, True, True)])

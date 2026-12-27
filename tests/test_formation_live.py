@@ -67,7 +67,8 @@ class FormationLiveTests(SignedRequestCase):
             database.player.mark_tutorial_complete(self.db, user)
         self.post("request_battle_friend_list", http=400)
         self.post("request_battle_friend_list", big_boss=0, http=400)
-        self.assertEqual(self.post("request_battle_friend_list", big_boss=False)["drawList"], [])
+        solo, = self.post("request_battle_friend_list", big_boss=False)["drawList"]
+        self.assertEqual((solo["param"]["friend_id"], solo["point"]), (-1, 0))
         self.post("request_request_friend", tgt_id=2)
         self.post("request_approval_friend", "2", tgt_id=1)
         own = self.post("request_stock")
@@ -79,7 +80,7 @@ class FormationLiveTests(SignedRequestCase):
             other = self.post("request_stock", "2")
             row, = self.post("request_battle_friend_list", big_boss=boss)["drawList"]
             self.assertFalse(row["wanderer"])
-            self.assertEqual((row["point"], row["useCount"], row["use_timer"]), (0, 0, 0))
+            self.assertEqual((row["point"], row["useCount"], row["use_timer"]), (0 if boss else 10, 0, 0))
             self.assertEqual((row["param"]["friend_id"], row["param"]["equip"]["char_id"]), (2, leader))
             found = self.post("request_dukan")["chara_array"]
             self.assertNotIn(leader, {unit["param"]["em_id"] for unit in found})
@@ -92,7 +93,7 @@ class FormationLiveTests(SignedRequestCase):
             entry = next(unit for unit in found if unit["param"]["em_id"] == leader)
             self.assertEqual((entry["find_flag"], entry["got_flag"]), (True, False))
         self.post("request_delete_friend", tgt_id=2)
-        self.assertEqual(self.post("request_battle_friend_list", big_boss=False)["drawList"], [])
+        self.assertEqual(self.post("request_battle_friend_list", big_boss=False)["drawList"], [solo])
         self.post("request_battle_compo", help=2, discovery=0, big_boss=False, http=409)
 
     def test_friend_request_must_be_accepted_before_borrowing_the_current_leader(self):
@@ -161,7 +162,8 @@ class FormationLiveTests(SignedRequestCase):
         self.assertEqual(self.post("request_mypage", session_id=session)["user_status"]["chara_id"], 89)
         slots = self.post("request_battle_compo", session_id=session, help=0,
                           discovery=0, big_boss=False)["equip_array"]
-        self.assertEqual([row["char_id"] for row in slots], [89, -1, 41, -1, -1])
+        self.assertEqual([row["char_id"] for row in slots], [89, -1, 41, -1, -1, -1])
+        self.assertEqual(slots[5], slots[1])
         self.assertIsNone(self.post("request_equip", session_id=session, equip_tbl_id=0))
         self.assertEqual(self.post("request_mypage", session_id=session)["user_status"]["chara_id"], 41)
         self.assertEqual(self.post("request_equip_data", "2"), before)

@@ -121,47 +121,57 @@ def _exchange(tx, user, action, data, catalog, resources):
 
 
 def _evolution(tx, user, action, data, catalog):
-    # one duplicate and 100 ryo until material item IDs are verified.
     src = number(data, "em_id" if action == "evo_chara_id" else "src_id")
-    if src not in tx.ownership(user) or src not in catalog:
-        raise LookupError("unknown source")
+    inv = database.character.CharacterInventoryTransaction(tx.definition_connection())
+    dst, recipe = character_evolution.available(inv, user, catalog)[src]
     row = catalog[src]
-    dst = character_evolution.routes(catalog).get(src)
-    if dst is None:
-        raise LookupError("no evolution")
     rules = character_synthesis.load_rules(tx.definition_connection())
     if action == "evo_chara_id":
-        material = dict(item_type=1, item_id=src, icon_id=row["model_id"], num=1, need_awake=0,
-                        awake=0, sn=-1, level=1, level_max=False, is_equip=False,
-                        attribute=row["param"]["em_attribute"], name=row["name"], text="同一武将 ×1、100両")
-        awake = character_evolution.awakening(row, catalog[dst], number(data, "awake_lv", 0), rules)
-        return dict(evo_chara_id=dst, material_array=[material], first_flag=dst not in tx.ownership(user),
-                    look_flag=True, chara_param=catalog[dst]["param"], awake_param=awake,
-                    get_grace_num=0)
-    materials = _array(data, "material_array")
-    if (number(data, "dst_id") != dst or len(materials) != 1 or not isinstance(materials[0], dict)
-            or number(materials[0], "item_id") != src or number(materials[0], "item_type") != 1):
-        raise ValueError("wrong materials")
-    source_sn, material_sn = number(data, "src_sn"), number(materials[0], "item_sn")
-    if source_sn == material_sn:
-        raise ValueError("duplicate source")
-    inv = database.character.CharacterInventoryTransaction(tx.definition_connection())
-    for sn in (source_sn, material_sn):
-        unit = inv.synthesis_character(user, src, sn)
-        if (not unit or unit.get("favorites") or unit.get("grace") or inv.synthesis_character_in_formation(user, src, sn)
-                or (sn == 0 and inv.starter_character(user)[0] == src)):
-            raise LookupError("protected unit")
-        if sn == source_sn:
-            if unit["lv"] != row["param"]["em_maxlv"]:
-                raise ValueError("evolution requires maximum level")
-            awake = character_evolution.awakening(row, catalog[dst], unit["awake_param"]["lv"], rules)
-        inv.synthesis_delete_character(user, src, sn)
-    wallet.change(tx, user, money=-100)
+        awake = character_evolution.awakening(row, catalog[dst], number(data, "awake_lv"), rules)
+        materials = character_evolution.preview_materials(inv, user, row, recipe)
+        param = dict(catalog[dst]["param"])
+        puzzle_rules.project_awakening(param)
+        _, previous = database.gacha.GachaTransaction(tx.definition_connection()).inventory_capacity(user, dst)
+        return dict(evo_chara_id=dst, material_array=materials, first_flag=previous is None,
+                    look_flag=True, chara_param=param, awake_param=awake, get_grace_num=0)
+    if number(data, "dst_id") != dst:
+        raise ValueError("wrong evolution target")
+    source_sn = number(data, "src_sn")
+    unit = inv.synthesis_character(user, src, source_sn)
+    if not unit or unit.get("grace") or unit.get("grace_num"):
+        raise LookupError("protected or unavailable source")
+    if unit["lv"] != row["param"]["em_maxlv"]:
+        raise ValueError("evolution requires maximum level")
+    awake = character_evolution.awakening(row, catalog[dst], unit["awake_param"]["lv"], rules)
+    character_evolution.consume(inv, user, recipe, _array(data, "material_array"))
+    balance = wallet.change(tx, user, money=-character_evolution.FEE)
+    inv.synthesis_delete_character(user, src, source_sn)
     evolved = _grant(tx, user, catalog, dst)
+    evolved["favorites"] = unit["favorites"]
     evolved["awake_param"] = awake
     evolved["skill"] = puzzle_rules.active_skills(evolved["param"], awake["lv"])
     inv.synthesis_update_character(user, dst, evolved["serial_no"], character_inventory._encode_character(evolved))
-    return {"ryo": 100}
+    if inv.synthesis_character_in_formation(user, src, source_sn):
+        _replace_evolved_slots(inv, user, catalog, (src, source_sn), (dst, evolved["serial_no"]))
+    # MyPageCharaEvolution replaces user_status.ryo with this field.
+    return {"ryo": balance["money"]}
+
+
+def _replace_evolved_slots(inv, user, catalog, source, target):
+    tables = {}
+    changed = set()
+    for table, pos, char, serial, _ in inv.formation_data(user):
+        if pos is None:
+            continue
+        slots = tables.setdefault(table, [None] * character_inventory.FORMATION_SLOTS)
+        if (char, serial) == source:
+            char, serial = target
+            changed.add(table)
+        if char is not None:
+            slots[pos] = dict(id=char, sn=serial)
+    for table in changed:
+        inv.replace_formation(user, table, tables[table])
+    character_inventory.validate_formation_costs(inv, user, catalog, changed)
 
 
 def _consume_grace_materials(inv, user, materials, owned):

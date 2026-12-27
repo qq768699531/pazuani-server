@@ -257,22 +257,26 @@ def save_player_formation(db, user_id, equip_tbl_id, tables, catalog):
     with database.character.character_inventory_transaction(db, write=True) as tx:
         if not save_formation_in_transaction(tx, user_id, equip_tbl_id, tables):
             return None
-        equip = equip_data_in_transaction(tx, user_id, catalog)["equipData"]
-        rules = numeric_rules.load_commander_progression(tx.definition_connection())
-        level = commander_state.position(tx, user_id, rules).level
-        growth = rules["max_team_cost"]
-        limit = min(growth["cap"], growth["base"] + (level - 1) * growth["per_level"])
-        for table in equip["tbl_list"]:
-            active = table["tbl_id"] == equip["equip_tbl_id"]
-            if not active and table["tbl_id"] not in changed:
-                continue
-            units = [unit for unit in table["charaList"] if unit["char_id"] != -1]
-            if active and not units:
-                raise LookupError("empty active formation")
-            if sum(unit["param"]["cost"] for unit in units) > limit:
-                raise LookupError("formation exceeds commander cost limit")
+        validate_formation_costs(tx, user_id, catalog, changed)
         tx.commit()
         return True
+
+
+def validate_formation_costs(tx, user_id, catalog, changed):
+    equip = equip_data_in_transaction(tx, user_id, catalog)["equipData"]
+    rules = numeric_rules.load_commander_progression(tx.definition_connection())
+    level = commander_state.position(tx, user_id, rules).level
+    growth = rules["max_team_cost"]
+    limit = min(growth["cap"], growth["base"] + (level - 1) * growth["per_level"])
+    for table in equip["tbl_list"]:
+        active = table["tbl_id"] == equip["equip_tbl_id"]
+        if not active and table["tbl_id"] not in changed:
+            continue
+        units = [unit for unit in table["charaList"] if unit["char_id"] != -1]
+        if active and not units:
+            raise LookupError("empty active formation")
+        if sum(unit["param"]["cost"] for unit in units) > limit:
+            raise LookupError("formation exceeds commander cost limit")
 
 
 def save_formation_in_transaction(transaction, user_id, equip_tbl_id, tables):

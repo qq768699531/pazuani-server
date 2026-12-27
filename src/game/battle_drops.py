@@ -1,0 +1,126 @@
+"""Ordinary battle drops are rolled with the sequence and granted on clear."""
+
+import secrets
+
+from database import gacha as gacha_store, gift_store
+from game import gacha, gifts, server_clock
+
+
+DARUMA_N, DARUMA_R, DARUMA_SR = 1, 2, 3
+DARUMA = (DARUMA_N, DARUMA_R, DARUMA_SR)
+MAX_DROPS = 10  # GlobalWork.ResultData.AddItem in Android 6.3.0
+DROP_KEYS = ({"wave", "slot", "char_id", "chance"}, {"wave", "slot", "material_id", "chance"})
+# GameCockpit ordinary AddItem(type, itemNo, -1, -1) branches.
+EVO_ICONS = frozenset((*range(5, 45), *range(66, 139), *range(148, 180),
+                       *range(184, 189), 190, *range(201, 208)))
+
+
+def _daruma(catalog, key):
+    unit = catalog.get(key)
+    if gifts.available(key, unit) and gifts.number(unit.get("star_level"), 1):
+        stars = unit["star_level"]
+        return DARUMA_N if stars <= 3 else DARUMA_R if stars == 4 else DARUMA_SR
+    return None
+
+
+def validate(row, catalog):
+    drops = row.get("drops", [])
+    if not isinstance(drops, list) or len(drops) > MAX_DROPS:
+        raise ValueError("invalid battle drop list")
+    waves = set()
+    for drop in drops:
+        if (not isinstance(drop, dict) or set(drop) not in DROP_KEYS
+                or not all(type(value) is int for value in drop.values())
+                or not 1 <= drop["wave"] <= len(row["enemies"]) or drop["wave"] in waves
+                or drop["slot"] != 0 or not 0 <= drop["chance"] <= 100):
+            raise ValueError("invalid battle drop")
+        if "char_id" in drop:
+            char = drop["char_id"]
+            if not gifts.number(char, 1) or _daruma(catalog, char) is None:
+                raise ValueError("unknown battle character")
+        elif not gifts.number(drop["material_id"], 1):
+            raise ValueError("unknown battle reward")
+        waves.add(drop["wave"])
+
+
+def rate(row, wave, *, material=False):
+    key = "material_id" if material else "char_id"
+    return sum(d["chance"] for d in row.get("drops", []) if d["wave"] == wave and key in d) / 100
+
+
+def _materials(tx):
+    try:
+        return gifts.material_map(gift_store.materials(tx.definition_connection()))
+    except ValueError as exc:
+        raise LookupError("invalid evolution materials") from exc
+
+
+def _icon(materials, key):
+    if key not in materials or materials[key][1] not in EVO_ICONS:
+        raise LookupError("missing battle material or invalid icon")
+    return materials[key][1]
+
+
+def prepare(tx, user, row, sequence, catalog):
+    key = f"battle.rolls.{row['area_id']}"
+    rolls = tx.snapshot(user, key) or {}
+    drops = row.get("drops", [])
+    materials = _materials(tx) if any("material_id" in d for d in drops) else {}
+    for drop in drops:
+        if "char_id" in drop:
+            char = drop["char_id"]
+            item = dict(type=_daruma(catalog, char), slot=drop["slot"], val1=char, val2=1)
+        else:
+            material = drop["material_id"]
+            item = dict(type=_icon(materials, material), slot=drop["slot"], val1=material, val2=-1)
+        index = str(drop["wave"])
+        if index not in rolls:
+            rolls[index] = secrets.randbelow(100)
+        if rolls[index] < drop["chance"]:
+            wave = sequence["battle_sequence"][drop["wave"] - 1]
+            wave["drop_array"].append(item)
+    if rolls:
+        tx.store(user, key, rolls)
+
+
+def debit(tx, user, area):
+    # A different area's sequence must not provide a free reroll.
+    tx.store(user, f"battle.rolls.{area}", None)
+
+
+def check_capacity(tx, user, sequence, catalog):
+    drops = [d for wave in sequence["battle_sequence"] for d in wave["drop_array"]]
+    materials = _materials(tx) if any(d["type"] not in DARUMA for d in drops) else {}
+    rewards = []
+    for drop in drops:
+        key = drop["val1"]
+        if drop["type"] in DARUMA:
+            if _daruma(catalog, key) != drop["type"]:
+                raise LookupError("unavailable battle reward")
+            rewards.append(dict(kind="character", id=key, amount=1, level=drop["val2"]))
+        elif _icon(materials, key) == drop["type"]:
+            rewards.append(dict(kind="material", id=key, amount=1))
+        else:
+            raise LookupError("battle material icon changed")
+    try:
+        if rewards and not gifts.fits(tx, user, rewards, {}, materials):
+            raise LookupError("insufficient room for battle drops")
+    except ValueError as exc:
+        raise LookupError("conflicting battle material definition") from exc
+    return rewards, materials
+
+
+def grant(tx, user, sequence, catalog):
+    rewards, materials = check_capacity(tx, user, sequence, catalog)
+    batch = gacha.GrantBatch(gacha_store.GachaTransaction(tx.definition_connection()), user, catalog)
+    units, items = [], []
+    for reward in rewards:
+        key = reward["id"]
+        if reward["kind"] == "character":
+            units.append(batch.grant(key, level=reward["level"]))
+        else:
+            gifts.grant(tx, user, reward, batch, {}, materials, server_clock.unix_seconds(), None, "")
+            category, icon, price, _, name, description = materials[key]
+            items.append(dict(ctgry_id=category, icon_id=icon, price=price, evolveitem_name=name,
+                              evolveitem_message=description, got_flag=True))
+    return units, items

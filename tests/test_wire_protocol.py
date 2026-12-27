@@ -629,7 +629,7 @@ class WireProtocolTest(unittest.TestCase):
             self.assertEqual(request(path, claim)[0], 503)
             self.assertEqual(request(path, claim, signed=False)[0], 400)
         notice = {"friendNum": 0, "wandererNum": 0, "getPoint": 0,
-                  "nowPoint": 0, "gachaPoint": 0}
+                  "nowPoint": 0, "gachaPoint": 100}
         self.assertEqual(request(service.SUPPORT_NOTICE_PATH, claim), (200, notice))
         self.assertEqual(request(service.SUPPORT_NOTICE_PATH, claim), (200, notice))
         self.assertEqual(request(service.SUPPORT_NOTICE_PATH,

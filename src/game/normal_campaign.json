@@ -1,0 +1,182 @@
+[
+  {
+    "stage_id": 201, "stage_name": "覇王の道", "adv_part_id": 0, "no_story": true,
+    "area_id": 2001, "area_name": "熱血足軽", "requires": [], "area_consumption": 2,
+    "money": 100, "exp": 20, "bg_id": 1, "bgm_id": 1, "boss_bgm_id": 2, "game_time": 60,
+    "enemies": [
+      {"chara_id": 21, "lv": 1, "source_no": 21, "turns": 3},
+      {"chara_id": 25, "lv": 1, "source_no": 25, "turns": 3},
+      {"chara_id": 29, "lv": 1, "source_no": 29, "turns": 3}
+    ],
+    "drops": [
+      {"wave": 1, "slot": 0, "char_id": 21, "chance": 100},
+      {"wave": 2, "slot": 0, "material_id": 1001, "chance": 100},
+      {"wave": 3, "slot": 0, "material_id": 1011, "chance": 100}
+    ]
+  },
+  {
+    "stage_id": 201, "stage_name": "覇王の道", "adv_part_id": 0, "no_story": true,
+    "area_id": 2002, "area_name": "三人坊主", "requires": [2001], "area_consumption": 2,
+    "money": 100, "exp": 25, "bg_id": 1, "bgm_id": 1, "boss_bgm_id": 2, "game_time": 60,
+    "enemies": [
+      {"chara_id": 83, "lv": 2, "source_no": 83, "turns": 3},
+      {"chara_id": 87, "lv": 2, "source_no": 87, "turns": 3},
+      {"chara_id": 91, "lv": 2, "source_no": 91, "turns": 3}
+    ],
+    "drops": [
+      {"wave": 1, "slot": 0, "char_id": 83, "chance": 33},
+      {"wave": 2, "slot": 0, "char_id": 87, "chance": 33},
+      {"wave": 3, "slot": 0, "char_id": 91, "chance": 33}
+    ]
+  },
+  {
+    "stage_id": 201, "stage_name": "覇王の道", "adv_part_id": 0, "no_story": true,
+    "area_id": 2003, "area_name": "織田信長", "requires": [2002], "area_consumption": 2,
+    "money": 100, "exp": 30, "bg_id": 1, "bgm_id": 1, "boss_bgm_id": 2, "game_time": 60,
+    "enemies": [
+      {"chara_id": 37, "lv": 3, "source_no": 37, "turns": 3},
+      {"chara_id": 57, "lv": 3, "source_no": 57, "turns": 3},
+      {"chara_id": 163, "lv": 3, "source_no": 143, "turns": 3}
+    ],
+    "drops": [
+      {"wave": 1, "slot": 0, "char_id": 37, "chance": 33},
+      {"wave": 2, "slot": 0, "material_id": 1021, "chance": 100},
+      {"wave": 3, "slot": 0, "material_id": 1002, "chance": 100}
+    ]
+  },
+  {
+    "stage_id": 202, "stage_name": "越後寒中戦", "adv_part_id": 0, "no_story": true,
+    "area_id": 2004, "area_name": "冬の軍勢", "requires": [2003], "area_consumption": 3,
+    "money": 200, "exp": 35, "bg_id": 1, "bgm_id": 1, "boss_bgm_id": 2, "game_time": 60,
+    "enemies": [
+      {"chara_id": 25, "lv": 3, "source_no": 25, "turns": 3},
+      {"chara_id": 45, "lv": 3, "source_no": 45, "turns": 3},
+      {"chara_id": 67, "lv": 3, "source_no": 67, "turns": 3}
+    ],
+    "drops": [
+      {"wave": 1, "slot": 0, "material_id": 1022, "chance": 100},
+      {"wave": 2, "slot": 0, "material_id": 1023, "chance": 100},
+      {"wave": 3, "slot": 0, "char_id": 67, "chance": 33}
+    ]
+  },
+  {
+    "stage_id": 202, "stage_name": "越後寒中戦", "adv_part_id": 0, "no_story": true,
+    "area_id": 2005, "area_name": "直江兼続", "requires": [2004], "area_consumption": 3,
+    "money": 200, "exp": 40, "bg_id": 1, "bgm_id": 1, "boss_bgm_id": 2, "game_time": 60,
+    "enemies": [
+      {"chara_id": 65, "lv": 4, "source_no": 65, "turns": 3},
+      {"chara_id": 105, "lv": 4, "source_no": 105, "turns": 3},
+      {"chara_id": 152, "lv": 4, "source_no": 132, "turns": 3}
+    ],
+    "drops": [
+      {"wave": 1, "slot": 0, "char_id": 65, "chance": 33},
+      {"wave": 2, "slot": 0, "material_id": 1024, "chance": 100},
+      {"wave": 3, "slot": 0, "material_id": 1025, "chance": 100}
+    ]
+  },
+  {
+    "stage_id": 202, "stage_name": "越後寒中戦", "adv_part_id": 0, "no_story": true,
+    "area_id": 2006, "area_name": "上杉謙信", "requires": [2005], "area_consumption": 3,
+    "money": 200, "exp": 45, "bg_id": 1, "bgm_id": 1, "boss_bgm_id": 2, "game_time": 60,
+    "enemies": [
+      {"chara_id": 45, "lv": 5, "source_no": 45, "turns": 3},
+      {"chara_id": 85, "lv": 5, "source_no": 85, "turns": 3},
+      {"chara_id": 149, "lv": 5, "source_no": 129, "turns": 3}
+    ],
+    "drops": [
+      {"wave": 1, "slot": 0, "char_id": 45, "chance": 33},
+      {"wave": 2, "slot": 0, "material_id": 1026, "chance": 100},
+      {"wave": 3, "slot": 0, "material_id": 1027, "chance": 100}
+    ]
+  },
+  {
+    "stage_id": 203, "stage_name": "嵐の独眼", "adv_part_id": 0, "no_story": true,
+    "area_id": 2007, "area_name": "嵐の軍勢", "requires": [2006], "area_consumption": 4,
+    "money": 300, "exp": 50, "bg_id": 1, "bgm_id": 1, "boss_bgm_id": 2, "game_time": 60,
+    "enemies": [
+      {"chara_id": 29, "lv": 5, "source_no": 29, "turns": 2},
+      {"chara_id": 49, "lv": 5, "source_no": 49, "turns": 2},
+      {"chara_id": 71, "lv": 5, "source_no": 71, "turns": 2}
+    ],
+    "drops": [
+      {"wave": 1, "slot": 0, "material_id": 1012, "chance": 100},
+      {"wave": 2, "slot": 0, "material_id": 1013, "chance": 100},
+      {"wave": 3, "slot": 0, "char_id": 71, "chance": 33}
+    ]
+  },
+  {
+    "stage_id": 203, "stage_name": "嵐の独眼", "adv_part_id": 0, "no_story": true,
+    "area_id": 2008, "area_name": "片倉景綱", "requires": [2007], "area_consumption": 4,
+    "money": 300, "exp": 55, "bg_id": 1, "bgm_id": 1, "boss_bgm_id": 2, "game_time": 60,
+    "enemies": [
+      {"chara_id": 69, "lv": 6, "source_no": 69, "turns": 2},
+      {"chara_id": 109, "lv": 6, "source_no": 109, "turns": 2},
+      {"chara_id": 159, "lv": 6, "source_no": 139, "turns": 2}
+    ],
+    "drops": [
+      {"wave": 1, "slot": 0, "char_id": 69, "chance": 33},
+      {"wave": 2, "slot": 0, "material_id": 1014, "chance": 100},
+      {"wave": 3, "slot": 0, "material_id": 1015, "chance": 100}
+    ]
+  },
+  {
+    "stage_id": 203, "stage_name": "嵐の独眼", "adv_part_id": 0, "no_story": true,
+    "area_id": 2009, "area_name": "伊達政宗", "requires": [2008], "area_consumption": 4,
+    "money": 300, "exp": 60, "bg_id": 1, "bgm_id": 1, "boss_bgm_id": 2, "game_time": 60,
+    "enemies": [
+      {"chara_id": 49, "lv": 7, "source_no": 49, "turns": 2},
+      {"chara_id": 89, "lv": 7, "source_no": 89, "turns": 2},
+      {"chara_id": 156, "lv": 7, "source_no": 136, "turns": 2}
+    ],
+    "drops": [
+      {"wave": 1, "slot": 0, "char_id": 49, "chance": 33},
+      {"wave": 2, "slot": 0, "material_id": 1016, "chance": 100},
+      {"wave": 3, "slot": 0, "material_id": 1017, "chance": 100}
+    ]
+  },
+  {
+    "stage_id": 204, "stage_name": "凌駕する紅蓮", "adv_part_id": 0, "no_story": true,
+    "area_id": 2010, "area_name": "山県昌景", "requires": [2009], "area_consumption": 5,
+    "money": 400, "exp": 65, "bg_id": 1, "bgm_id": 1, "boss_bgm_id": 2, "game_time": 60,
+    "enemies": [
+      {"chara_id": 21, "lv": 7, "source_no": 21, "turns": 2},
+      {"chara_id": 41, "lv": 7, "source_no": 41, "turns": 2},
+      {"chara_id": 146, "lv": 7, "source_no": 126, "turns": 2}
+    ],
+    "drops": [
+      {"wave": 1, "slot": 0, "char_id": 21, "chance": 33},
+      {"wave": 2, "slot": 0, "material_id": 1003, "chance": 100},
+      {"wave": 3, "slot": 0, "material_id": 1004, "chance": 100}
+    ]
+  },
+  {
+    "stage_id": 204, "stage_name": "凌駕する紅蓮", "adv_part_id": 0, "no_story": true,
+    "area_id": 2011, "area_name": "飯富虎昌", "requires": [2010], "area_consumption": 5,
+    "money": 400, "exp": 70, "bg_id": 1, "bgm_id": 1, "boss_bgm_id": 2, "game_time": 60,
+    "enemies": [
+      {"chara_id": 61, "lv": 8, "source_no": 61, "turns": 2},
+      {"chara_id": 101, "lv": 8, "source_no": 101, "turns": 2},
+      {"chara_id": 144, "lv": 8, "source_no": 124, "turns": 2}
+    ],
+    "drops": [
+      {"wave": 1, "slot": 0, "char_id": 61, "chance": 33},
+      {"wave": 2, "slot": 0, "material_id": 1005, "chance": 100},
+      {"wave": 3, "slot": 0, "material_id": 1006, "chance": 100}
+    ]
+  },
+  {
+    "stage_id": 204, "stage_name": "凌駕する紅蓮", "adv_part_id": 0, "no_story": true,
+    "area_id": 2012, "area_name": "武田信玄", "requires": [2011], "area_consumption": 5,
+    "money": 400, "exp": 75, "bg_id": 1, "bgm_id": 1, "boss_bgm_id": 2, "game_time": 60,
+    "enemies": [
+      {"chara_id": 22, "lv": 9, "source_no": 22, "turns": 2},
+      {"chara_id": 81, "lv": 9, "source_no": 81, "turns": 2},
+      {"chara_id": 147, "lv": 9, "source_no": 127, "turns": 2},
+      {"chara_id": 142, "lv": 9, "source_no": 122, "turns": 2}
+    ],
+    "drops": [
+      {"wave": 1, "slot": 0, "char_id": 22, "chance": 33},
+      {"wave": 2, "slot": 0, "material_id": 1007, "chance": 100}
+    ]
+  }
+]

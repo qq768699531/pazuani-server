@@ -16,12 +16,48 @@ from game import character_synthesis
 from game.domain import synthesis
 import database
 import database.character
+import database.player
 import database.wallet
 from database import definitions as definition_database
 from game import service
 from database import admin_definitions as admin
 from database import admin_inventory as inventory_database
 from . import fixtures
+from tests.test_simulated_routes import SignedRequestCase
+
+
+class SynthesisLimitTests(SignedRequestCase):
+    placeholder_defaults = False
+
+    def test_same_attribute_chain_cannot_pass_excess_experience_through_max_level_units(self):
+        self.catalog = character_definitions.load(self.db)
+        character_inventory.acquire_starter(self.db, "8", 0, 1, self.catalog)
+        database.player.mark_tutorial_complete(self.db, "8")
+
+        def feed(target, material):
+            body = dict(char_id=target[0], serial_no=target[1],
+                        material=[dict(char_id=21, serial_no=material)])
+            return self.post("request_synth", "8", synth_json=json.dumps(body))["new_param"]
+
+        previous = None
+        experience = []
+        for _ in range(7):
+            args = dict(cam_mode=False, area_id=2001)
+            self.post("request_battleSeq", "8", **args, help_user_id=0)
+            self.post("request_useStamina", "8", **args, use_stamina=-1)
+            recruit, = self.post("request_battle_clr", "8", btlclr_json='{"area_id":2001}')["chara_array"]
+            self.assertEqual(recruit["char_id"], 21)
+            if previous is not None:
+                unit = feed((21, recruit["serial_no"]), previous)
+                experience.append(unit["exp"])
+            previous = recruit["serial_no"]
+
+        # Level 10 starts at sum(100 + 10*i + i*i for i in range(9)).
+        self.assertEqual(experience, [150, 375, 712, 1218, 1464, 1464])
+        saved = self.post("request_stock", "8", session_id="resumed")["stock_array"]
+        soldier, = [unit for unit in saved if unit["char_id"] == 21]
+        self.assertEqual((soldier["lv"], soldier["exp"]), (10, 1464))
+        self.assertEqual(feed((1, 0), previous)["exp"], 2346)
 
 
 class SynthesisTests(unittest.TestCase):
@@ -312,8 +348,7 @@ class SynthesisTests(unittest.TestCase):
 
     def test_dedicated_material_matches_only_its_target(self):
         for char_id in (200001, 200002):
-            material = character_definitions.stock_character(self.catalog, 2, 7, db=seed_db())
-            material["char_id"] = material["param"]["em_id"] = char_id
+            material = character_definitions.stock_character(self.catalog, char_id, 7, db=seed_db())
             character_inventory.grant(self.path, "one", material)
         with self.assertRaises(ValueError):
             character_synthesis.synthesize(self.path, "one", (1, 0), [(200002, 7)], "awake")

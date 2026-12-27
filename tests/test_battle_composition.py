@@ -40,7 +40,10 @@ class BattleCompositionTests(unittest.TestCase):
         for boss in (False, True):
             fields["big_boss"] = boss
             solo = self.post("request_battle_compo", **dict(fields, help=0))
-            self.assertEqual(solo, tutorial)
+            # GamePause.Init indexes the helper even for solo play. The tutorial
+            # builds that slot on the client, all other modes need it on the wire.
+            self.assertEqual(len(solo["equip_array"]), 6)
+            self.assertEqual(solo, dict(tutorial, equip_array=[*slots, slots[1]]))
             with (mock.patch.object(database.restaurant, "connect", wraps=database.restaurant.connect) as lease,
                   mock.patch.object(database.character, "connect", side_effect=AssertionError("nested lease")),
                   mock.patch.object(database.player, "connect", side_effect=AssertionError("player lease"))):

@@ -89,8 +89,11 @@ def dispatch(handler, payload):
             return raids.handle(db, user, action, payload, catalog)
         if action in event_battles.ACTIONS:
             return event_battles.handle(db, user, action, payload, catalog)
+        if action in ("evo_chara", "evo_chara_id", "evo_compo") and not (
+                getattr(server, "character_inventory_enabled", False) and catalog):
+            return _unavailable(handler, action)
         if action in play_actions.ACTIONS:
-            if action in ("evo_compo", "stock_add", "boss_get_persuasion", "exchange_anitama_execute",
+            if action in ("stock_add", "boss_get_persuasion", "exchange_anitama_execute",
                           "grace_equip", "grace_hoju_synthesis", "box_gacha_reset") and not enabled:
                 return _unavailable(handler, action)
             if action.startswith("costume_change") and not enabled:
@@ -104,6 +107,8 @@ def dispatch(handler, payload):
             return mobage_billing.create(db, user, action, payload, catalog if enabled else None)
         if action in mobage_billing.APPLY:
             return mobage_billing.apply(db, user, action, payload, catalog if enabled else None)
+        if action == "support_bonus":
+            return friends.support_bonus(db, user, payload)
         if action in VIEWS or (action in EXTRA and not action.endswith("_gacha")):
             return game_views.handle(db, user, action, payload, catalog, enabled)
         if action in training.ACTIONS:

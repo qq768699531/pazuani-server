@@ -612,7 +612,8 @@ class AdminHttpTests(unittest.TestCase):
     def test_friend_pool_management(self):
         path = "/admin/api/gacha-pools"
         current = json.loads(self.request("GET", path)[1])
-        self.assertEqual(next(c for c in current["characters"] if c["id"] == 1)["star"], 1)
+        self.assertEqual(next(c for c in current["characters"] if c["id"] == 1)["star"], 3)
+        self.assertEqual(next(c for c in current["characters"] if c["id"] == 21)["star"], 1)
         key = current["characters"][0]["id"]
         entries = [{"id": key, "weight": 10}]
         payload = dict(kind="friend", revision=current["revision"], entries=entries)
@@ -1165,10 +1166,11 @@ class AdminHttpTests(unittest.TestCase):
             return self.request("POST", path, json.dumps(payload).encode(), origin=origin)[0]
         detail = json.loads(self.request("GET", "/admin/api/characters/1")[1])
         self.assertEqual(post("/admin/api/characters", {"changes": [
-            {"id": 1, "rarity": 3, "expected": detail["revision"]}]}), 400)
-        self.assertEqual(post("/admin/api/characters", {"changes": [
-            {"id": 1, "star_id": 3, "expected": detail["revision"]}]}), 200)
+            {"id": 1, "rarity": 4, "expected": detail["revision"]}]}), 400)
         self.assertEqual(self.server.character_catalog[1]["star_level"], 3)
+        self.assertEqual(post("/admin/api/characters", {"changes": [
+            {"id": 1, "star_id": 4, "expected": detail["revision"]}]}), 200)
+        self.assertEqual(self.server.character_catalog[1]["star_level"], 4)
         self.assertEqual(post("/admin/api/characters", {"changes": [
             {"id": 1, "name": "stale", "expected": detail["revision"]}]}), 400)
         old = json.loads(self.request("GET", "/admin/api/skills")[1])

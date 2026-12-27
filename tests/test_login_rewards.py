@@ -26,20 +26,40 @@ class LoginRewardTests(SignedRequestCase):
     def login(self, mode=0, user="1", http=200):
         return self.post("request_loginbonus_itemget", user, rmode=mode, http=http)
 
+    def test_login_without_reward_sheet_updates_solo_last_play_time_only(self):
+        before = wallet.balance(self.db, "1")
+        for _ in range(2):
+            self.clock.return_value += 60
+            data = self.login()
+            self.assertEqual((data["usedSheetNo"], data["countLogin"], data["countLoginTotal"]), (-1, 0, 0))
+            self.assertIsNone(data["getItemLogin"])
+            self.assertIsNone(data["getItemTotalLogin"])
+            solo, = self.post("request_battle_friend_list", big_boss=False)["drawList"]
+            self.assertEqual(solo["param"]["friend_id"], -1)
+            self.assertEqual(solo["param"]["last_login"], self.clock.return_value)
+        with activities.transaction(self.db) as tx:
+            for key in ("login.day", "login.month.2028-02", "login.total"):
+                self.assertEqual(tx.value("1", key, -1), -1)
+        self.assertEqual(wallet.balance(self.db, "1"), before)
+
     def test_unconfigured_pending_and_preview_do_not_consume_entitlement(self):
+        first_login = self.clock.return_value
         self.assertEqual(self.login()["usedSheetNo"], -1)
+        self.clock.return_value += 60
         self.login(1, http=503)
         self.login(user="absent", http=409)
         self.configure()
         self.assertEqual(self.login(user="2")["usedSheetNo"], -1)
+        with activities.transaction(self.db) as tx:
+            self.assertEqual(tx.value("2", "login.last", -1), -1)
         player.mark_tutorial_complete(self.db, "2")
         self.assertEqual(self.login(user="2")["countLoginTotal"], 1)
         preview = self.login(1)
-        self.assertEqual((preview["countLogin"], preview["nextDaySec"]), (0, 86400))
+        self.assertEqual((preview["countLogin"], preview["nextDaySec"]), (0, 86400 - 60))
         self.assertEqual(preview["iconNum"], [1, 2, 3, 4, 5, 6])
         self.assertIsNone(preview["getItemLogin"])
         with activities.transaction(self.db) as tx:
-            self.assertEqual(tx.value("1", "login.last"), 0)
+            self.assertEqual(tx.value("1", "login.last"), first_login)
         self.assertEqual(self.login()["getItemLogin"]["itemType"], 4)
         self.time(22)
         self.assertEqual(self.login()["getItemLogin"]["itemGetNum"], 2)

@@ -163,10 +163,10 @@ def mypage(db, user_id, commander_rules, resource_rules, *, now=None, catalog=No
     snapshot = _mypage_snapshot(db, user_id, commander_rules, resource_rules, now, catalog)
     if snapshot is None:
         return None
-    data, leader_id, table_count, summary, limits = snapshot
+    data, chara_id, table_count, summary, limits = snapshot
     # Response formatting must not undo committed resource recovery.
     data["user_status"].update({
-        **limits, "chara_id": leader_id,
+        **limits, "chara_id": chara_id,
         "tutorial_step": summary.pop("tutorial_step"), "new_tutorial": summary.pop("new_tutorial"),
     })
     data.update({
@@ -185,8 +185,8 @@ def _mypage_snapshot(db, user_id, commander_rules, resource_rules, now, catalog)
             return None
         data = _project_in_transaction(tx, user_id, commander_rules, resource_rules, now)
         reader = database.core.snapshot_reader(tx.definition_connection())
-        equipment = character_inventory.equip_data_in_transaction(
-            database.character.CharacterInventoryTransaction(reader), user_id, catalog)
+        inventory = database.character.CharacterInventoryTransaction(reader)
+        equipment = character_inventory.equip_data_in_transaction(inventory, user_id, catalog)
         if equipment is None:
             raise HomeUnavailable("save_missing")
         tables = equipment["equipData"]
@@ -197,9 +197,16 @@ def _mypage_snapshot(db, user_id, commander_rules, resource_rules, now, catalog)
         summary = database.player.mypage_summary(reader, user_id)
         if summary is None:
             raise HomeUnavailable("save_missing")
-        limits = shop_limits.saved_limits(database.activities.Activities(reader), user_id)
-
-        return data, leader["char_id"], character_inventory.FORMATION_TABLES, summary, limits
+        activities = database.activities.Activities(reader)
+        limits = shop_limits.saved_limits(activities, user_id)
+        chara_id = leader["char_id"]
+        # INetReqMyPage.callback (0x6A0E70) replaces the puzzle's color selector
+        # after request_new_tutorial. Only the first run needs it here.
+        if summary["new_tutorial"] and activities.snapshot(user_id, "tutorial.battle"):
+            chara_id = inventory.starter_selection(user_id)
+            if chara_id is None:
+                raise HomeUnavailable("tutorial_selection_missing")
+        return data, chara_id, character_inventory.FORMATION_TABLES, summary, limits
 
 
 def consume_tutorial_bp(db, user_id, commander_rules, resource_rules, *, now=None):

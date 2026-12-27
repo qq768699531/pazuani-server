@@ -2,6 +2,7 @@
 
 from game import server_clock
 from game import character_inventory
+from game import character_evolution
 from game import puzzle_rules
 import database
 import database.character
@@ -77,7 +78,8 @@ def level_data(catalog, path):
         "rarity": [{
             "rarity_id": star_id, "em_uptableid": 0, "em_getexprate": rules["material_experience_rate"],
             "em_base_exp": rules["material_base_experience"],
-            "em_needmoneypu": rules["powerup_money_per_material"], "rarity_name": f"★{stars[star_id]}",
+            "em_needmoneypu": rules["powerup_money_per_material"],
+            "em_needmoneyev": character_evolution.FEE, "rarity_name": f"★{stars[star_id]}",
         } for star_id in sorted(stars)],
         "lvupNew": [{"em_uptableid": 0, "exp_array": experience}],
     }
@@ -93,8 +95,11 @@ def synthesize(path, user_id, target_id, material_ids, mode, *, catalog=None):
             raise LookupError("player save unavailable")
         target = _read_character(transaction, user_id, target_id)
         capability = transaction.grace_capability(target["char_id"])
+        starter_id = transaction.starter_character(user_id)[0]
         materials = []
         for identity in material_ids:
+            if identity == (starter_id, 0):
+                raise LookupError("starter cannot be a synthesis material")
             material = _read_character(transaction, user_id, identity)
             if transaction.synthesis_character_in_formation(user_id, *identity):
                 raise ValueError("synthesis material is in a formation")
@@ -107,6 +112,11 @@ def synthesize(path, user_id, target_id, material_ids, mode, *, catalog=None):
         updated, cost = synthesis.calculate(
             target, materials, mode, rules, progression, capability=capability,
             campaign_active=mode == "level" and campaign(transaction, user_id)["enableFlag"])
+        if mode == "level" and updated["lv"] == updated["param"]["em_maxlv"]:
+            # Stored exp is also the next synthesis's material value. Do not
+            # carry excess experience through a chain of max-level recruits.
+            maximum = updated["lv"]
+            updated["exp"] = numeric_rules.character_cumulative_experience_for_level(maximum, progression, maximum)
         wallet = transaction.wallet_balance(user_id)
         if wallet is None or wallet[0] < cost:
             raise ValueError("insufficient synthesis money")

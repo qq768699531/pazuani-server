@@ -1,0 +1,216 @@
+"""Exercise the published v63000 growth routes with real inventory and no feature overrides."""
+
+import json
+
+import database.activities
+import database.core
+import database.player
+from game import character_definitions, character_evolution, character_inventory, tutorial_catalog, wallet
+from tests import fixtures
+from tests.test_simulated_routes import SignedRequestCase
+
+
+class GrowthLiveTests(SignedRequestCase):
+    placeholder_defaults = False
+
+    def setUp(self):
+        super().setUp()
+        database.player.mark_tutorial_complete(self.db, "1")
+        with database.activities.transaction(self.db) as tx:
+            wallet.change(tx, "1", money=10000)
+
+    def grant(self, char, serial, **changes):
+        unit = character_definitions.stock_character(self.catalog, char, serial, db=self.db)
+        unit.update(changes)
+        self.assertTrue(character_inventory.grant(self.db, "1", unit))
+
+    def money(self):
+        return wallet.balance(self.db, "1")["money"]
+
+    def synth(self, action, target, *materials, **kwargs):
+        def unit(char, serial):
+            return dict(char_id=char, serial_no=serial)
+
+        body = dict(unit(*target), material=[unit(*pair) for pair in materials])
+        return self.post("request_" + action, synth_json=json.dumps(body), **kwargs)
+
+    def test_character_page_to_level_and_awakening_persists(self):
+        self.grant(73, 0)
+        self.grant(41, 1)
+        before = self.money()
+        page = self.post("request_mypage_chara")
+        self.assertEqual(len(page["stockCharaList"]), 3)
+        self.assertIn("awakeRaccoonDog", page)
+        self.assertIn("synCamData", page)
+        increased = self.synth("synth", (41, 0), (73, 0))
+        self.assertGreater(increased["new_param"]["exp"], 0)
+        self.assertEqual(increased["new_ryo"], self.money())
+        self.assertLess(self.money(), before)
+        awakened = self.synth("awake_synth", (41, 0), (41, 1))
+        self.assertEqual(awakened["new_param"]["awake_param"]["lv"], 3)
+        self.assertEqual(awakened["new_ryo"], self.money())
+        self.assertEqual(self.post("request_mypage_chara")["stockCharaList"], [awakened["new_param"]])
+
+    def evolution_pair(self):
+        for key, model, name, stars in ((73, 1, "慶次郎", 3), (89, 2, "修行中の慶次郎", 4)):
+            row = self.catalog[key]
+            row.update(name=name, model_id=model, star_id=stars, star_level=stars)
+            row["param"].update(em_name=name, model_id=model, rarity_id=stars)
+        fixtures.publish_rarities(self.db, self.catalog)
+
+    def test_seed_supports_starter_chains_and_normal_campaign_materials(self):
+        catalog = character_definitions.load(self.db)
+        routes = character_evolution.routes(catalog)
+        for attribute, key in enumerate((1, 5, 9)):
+            self.assertEqual([routes.get(i) for i in range(key, key + 3)], list(range(key + 1, key + 4)))
+            for stage in range(4):
+                unit = catalog[key + stage]
+                param = unit["param"]
+                self.assertEqual((unit["star_level"], param["em_attribute"], param["em_maxlv"], param["cost"]),
+                                 (stage + 3, attribute, (stage + 1) * 20, (stage + 1) * 3))
+                self.assertLess(param["em_hpmini"], param["em_hpmax"])
+                self.assertEqual(param["em_spat"]["em_spatname"], "十文字")
+                self.assertEqual(param["em_cnat"]["em_cnatname"], f"{'火水風'[attribute]}の刀LV{stage+1}")
+            self.assertEqual(catalog[key+3]["param"]["em_cnat4"]["em_cnatname"],
+                             f"属性特攻・{'嵐炎氷'[attribute]}LV4")
+        self.assertEqual((catalog[21]["name"], catalog[21]["param"]["em_maxlv"]), ("熱血足軽", 10))
+        for key in (21, 22, 37, 45, 49, 61, 65, 67, 69, 71, 83, 87, 91):
+            self.assertFalse(catalog[key]["name"].startswith("Character "))
+            self.assertLessEqual(catalog[key]["param"]["cost"], 7)
+        self.assertEqual(catalog[67]["param"]["em_spat"]["em_spatname"], "裏桜華")
+        self.assertEqual(catalog[67]["param"]["em_cnat2"]["em_cnatname"], "戦術の達人LV1")
+
+    def test_starter_not_consumed_as_material_after_leaving_party(self):
+        self.grant(73, 0)
+        self.post("request_equip", equip_tbl_id=0, tbl_id0_id0=73, tbl_id0_sn0=0)
+        before = self.money(), self.post("request_stock")
+        self.synth("synth", (73, 0), (41, 0), expected=400)
+        self.assertEqual((self.money(), self.post("request_stock")), before)
+
+    def test_synthesis_enforces_five_slots_and_rejects_repeated_consumption(self):
+        materials = [(73, sn) for sn in range(6)]
+        for identity in materials:
+            self.grant(*identity)
+        before = self.money()
+        self.synth("synth", (41, 0), *materials, http=400)
+        self.assertEqual(self.money(), before)
+        result = self.synth("synth", (41, 0), *materials[:5])
+        self.synth("synth", (41, 0), *materials[:5], expected=400)
+        self.assertEqual(result["new_ryo"], self.money())
+        self.assertEqual(len(self.post("request_stock")["stock_array"]), 2)
+
+    def test_storage_room_copy_cannot_be_a_base_or_material(self):
+        self.evolution_pair()
+        self.grant(73, 0)
+        self.post("request_send_chara_storage_room", chara_list=json.dumps([
+            dict(chara_id=73, serial_no=0, uid=self.catalog[73]["model_id"])]))
+        self.assertEqual(self.post("request_evo_chara")["em_id_array"], [])
+        self.post("request_evo_chara_id", em_id=73, awake_lv=0, expected=400)
+        self.synth("synth", (41, 0), (73, 0), expected=400)
+
+    def add_ingredients(self, names, user="1"):
+        from collections import Counter
+        from database.evolution_materials import BY_NAME
+        for name, count in Counter(names).items():
+            key, icon, category, price, bonus, text = BY_NAME[name]
+            fixtures.insert_evolution_item(self.db, user, key, count, 123,
+                                           (category, icon, price, bonus, name, text))
+
+    def compose(self, user, source, preview, **kwargs):
+        required = [dict(item_type=m["item_type"], item_id=m["item_id"], item_sn=m["sn"])
+                    for m in preview["material_array"]]
+        return self.post("request_evo_compo", user, src_id=source, src_sn=0,
+                         dst_id=preview["evo_chara_id"], material_array=json.dumps(required), **kwargs)
+
+    def test_evolution_preview_and_commit_return_actual_balance(self):
+        self.evolution_pair()
+        self.grant(73, 0, lv=self.catalog[73]["param"]["em_maxlv"])
+        self.grant(73, 1)
+        before = self.money()
+        self.assertEqual(self.post("request_evo_chara"), {"em_id_array": [{"em_id": 73}]})
+        preview = self.post("request_evo_chara_id", em_id=73, awake_lv=0)
+        self.assertEqual(preview["evo_chara_id"], 89)
+        self.assertEqual([(m["item_type"], m["item_id"], m["num"]) for m in preview["material_array"]],
+                         [(2, 1001, 0), (2, 1002, 0)])
+        self.compose("1", 73, preview, expected=400)
+        self.assertEqual(self.money(), before)
+        self.add_ingredients(["炎丸薬", "炎の枝"])
+        self.compose("1", 73, dict(preview, material_array=preview["material_array"][:1]), expected=400)
+        result = self.compose("1", 73, preview)
+        self.assertEqual(self.money(), before - 100)
+        self.assertEqual(result["ryo"], self.money())
+        self.compose("1", 73, preview, expected=400)
+        self.assertEqual(self.money(), before - 100)
+        stock = self.post("request_stock")["stock_array"]
+        self.assertCountEqual([c["char_id"] for c in stock], [41, 73, 89])
+
+    def test_starter_level_to_evolution_retains_selection_and_updates_all_teams(self):
+        self.catalog = character_definitions.load(self.db)
+        self.tutorial_definitions = tutorial_catalog.load(self.db, self.catalog)
+        rates = self.post("request_lvup_param")["rarity"]
+        self.assertEqual({r["em_needmoneyev"] for r in rates}, {100})
+        for selection, (char, symbol) in enumerate(((1, "炎"), (5, "氷"), (9, "嵐"))):
+            user = str(50 + selection)
+            self.post("request_savedata_create", user, character_id=selection, inviteCode="")
+            database.player.mark_tutorial_complete(self.db, user)
+            self.post("request_equip", user, equip_tbl_id=1, tbl_id1_id0=char, tbl_id1_sn0=0)
+            material = character_definitions.stock_character(self.catalog, 4, db=self.db)
+            material.update(lv=40, exp=20000)
+            character_inventory.grant(self.db, user, material)
+            result = self.synth("synth", (char, 0), (4, 0), user=user)
+            self.assertEqual(result["new_param"]["lv"], 20)
+            self.add_ingredients([symbol + "丸薬", symbol + "の枝"], user)
+            preview = self.post("request_evo_chara_id", user, em_id=char, awake_lv=99)
+            self.assertEqual([m["num"] for m in preview["material_array"]], [1, 1])
+            self.assertTrue(preview["first_flag"])
+            self.compose(user, char, preview)
+            self.assertEqual(database.player.starter_selection(self.db, user), selection)
+            self.assertEqual(database.player.supported_character(self.db, user), char)
+            stock, = self.post("request_mypage_chara", user)["stockCharaList"]
+            self.assertEqual((stock["char_id"], stock["lv"], stock["awake_param"]["lv"]), (char + 1, 1, 0))
+            setting = self.post("request_user_stock_chara_setting_get", user, em_id=char+1, serial_no=0)
+            self.assertTrue(setting["is_own"])
+            teams = self.post("request_equip_data", user)["equipData"]
+            self.assertEqual(teams["equip_tbl_id"], 1)
+            self.assertEqual([team["charaList"][0]["char_id"] for team in teams["tbl_list"][:2]],
+                             [char + 1, char + 1])
+            records = self.post("request_dukan", user)["chara_array"]
+            history = {r["collection_no"]: (r["got_flag"], r["find_flag"]) for r in records}
+            self.assertEqual(history[char], (False, True))
+            self.assertEqual(history[char + 1], (True, True))
+
+    def test_repeated_materials_and_fee_are_atomic(self):
+        self.catalog = character_definitions.load(self.db)
+        self.grant(2, 0, lv=40)
+        preview = self.post("request_evo_chara_id", em_id=2, awake_lv=0)
+        self.assertEqual([m["item_id"] for m in preview["material_array"]], [1003, 1003, 1004])
+        self.add_ingredients(["炎の般若仮面", "炎の般若仮面", "炎の家紋"])
+        fixtures.update_wallet(self.db, "1", 99, 0)
+        inventory = self.post("request_evo_item_stock")
+        self.compose("1", 2, preview, expected=400)
+        self.assertEqual(self.post("request_evo_item_stock"), inventory)
+        self.assertEqual(self.money(), 99)
+        fixtures.update_wallet(self.db, "1", 100, 0)
+        self.assertEqual(self.compose("1", 2, preview)["ryo"], 0)
+        self.assertFalse(any(x["evo_item_num"] for x in self.post("request_evo_item_stock")["item_array"]))
+
+    def test_grace_growth_requires_configured_slots_and_eligible_material(self):
+        self.grant(41, 1, isGraceSynthesis=True)
+        self.synth("grace_synth", (41, 0), (41, 1), expected=400)
+        with database.core.connect(self.db) as db, db:
+            db.execute("INSERT INTO character_grace_capabilities(char_id, max_slots) VALUES(41, 1)")
+        result = self.synth("grace_synth", (41, 0), (41, 1))
+        self.assertEqual(result["new_param"]["grace_num"], 1)
+        self.assertEqual(self.post("request_stock")["stock_array"], [result["new_param"]])
+
+    def test_evolution_material_sale_credits_inventory_price_and_refuses_overdraw(self):
+        fixtures.insert_evolution_item(self.db, "1", 77, 3, 123, (4, 8, 5, 2, "素材", "説明"))
+        before = self.post("request_update_money")
+        args = dict(evo_item_id=77, evo_item_num=2)
+        receipt = self.post("request_sell_evo_item", **args)
+        self.assertEqual(receipt, dict(sell_money=10, new_money=before["money"] + 10,
+                                       sell_anitama=4, new_anitama=before["anitama"] + 4))
+        self.post("request_sell_evo_item", **args, http=409)
+        self.assertEqual(self.post("request_evo_item_stock")["item_array"][0]["evo_item_num"], 1)
+        self.assertEqual(self.post("request_update_money"),
+                         dict(money=receipt["new_money"], anitama=receipt["new_anitama"]))

@@ -68,7 +68,7 @@ class GachaTests(unittest.TestCase):
                 tx.put(user, "friend", 20000)
         self.starter = {
             "char_id": 7, "serial_no": 0, "lv": 30, "exp": 123,
-            "param": {"rarity_id": 0, "em_id": 7, "em_name": "既有角色", "model_id": 42,
+            "param": {"rarity_id": 5, "em_id": 7, "em_name": "既有角色", "model_id": 42,
                       "em_spat": {}, "em_cnat": {}, "em_cnat2": {},
                       "detail": {"known": [1, 2]}},
             "awake_param": {"level": 9}, "grace": [3], "skill": [4],
@@ -300,7 +300,7 @@ class GachaTests(unittest.TestCase):
         self.assertNotEqual(first, second)
         self.assertEqual([call.args[2] for call in recorded.call_args_list], [None, None])
 
-    def test_disabled_friend_draw_does_not_grant(self):
+    def test_friend_draw_without_definitions_does_not_grant(self):
         directory = tempfile.TemporaryDirectory()
         self.addCleanup(directory.cleanup)
         path = test_db(directory.name)
@@ -313,7 +313,8 @@ class GachaTests(unittest.TestCase):
         config = (b"cipher", b"signature", 63000)
         handler = SimpleNamespace(
             server=SimpleNamespace(db=path, original_config=config,
-                                   character_inventory_enabled=True, character_placeholder_defaults=True),
+                                   character_inventory_enabled=True, character_placeholder_defaults=False,
+                                   character_catalog=None),
             path=service.FRIEND_GACHA_PATH, signed_protocol_available=lambda: True,
             prepare_starter_inventory=lambda *_: True, respond=Mock(), original_response=Mock())
         payload = {"user_id": "a", "session_id": "local", "device_id": "device",
@@ -331,8 +332,8 @@ class GachaTests(unittest.TestCase):
             account_handler.AccountHandler.signed_protocol_post(handler)
 
         request(payload)
-        handler.original_response.assert_called_with(service.response(
-            config, {}, response_id=400, description="Feature disabled"))
+        self.assertEqual(handler.respond.call_args.args[0], 503)
+        handler.original_response.assert_not_called()
         self.assertEqual(inventory.count(path, "a"), {"num": 1})
 
     def test_bad_arguments_missing_save_and_missing_starter_fail(self):

@@ -6,7 +6,9 @@
 
 开发目录为 `src/game`、`src/database` 和 `tests`，管理网页源码在 `src/game/admin/directus`。开发机可使用 `start.bat`。
 
-> **当前开放范围**　[82 条签名接口](docs/V63000_ROUTES.md)包含登录、创档、[教程与黑卷](docs/FIRST_PLAY.md)、编队、好友、邮件、物语和配置化普通合战。普通关卡和卡池须具备相应配置。未核实的活动、掉落和付费分支保持关闭。
+> **游戏端进度**　Android 6.3.0 的 [187 条签名接口中已开放 97 条](docs/V63000_ROUTES.md)。新档完成[四波教程](docs/FIRST_PLAY.md)后，可按顺序推进 [75 话物语](docs/STORY_V63000.md)和[普通合战](docs/NORMAL_CAMPAIGN.md)。随包普通合战有 4 个合战、12 个区域，排期、数值与掉率包含项目推断。
+
+[合战掉落](docs/BATTLE_DROPS.md)可用于[强化、觉醒和进化](docs/GROWTH_LIVE.md)，武将支持[寄存、取回和出售](docs/STOCK_LIVE.md)。[助战积分](docs/SUPPORT_NOTICE.md)可用于[友情抽取](docs/FRIEND_DRAW_LIVE.md)。友情池和黑卷池初始关闭，启用前须核对名单与权重。尚未覆盖原服全部关卡、配方和活动，未接入外部支付。
 
 管理后台可新增、编辑和删除卡池，每个卡池直接维护成员和权重。详见[常驻名单与指南核对](docs/GUIDE_030.md)。其他内容的新增、复制、批量补齐和删除仍由后台之外的开发流程处理。好友关系、剧情前置条件只读。
 
@@ -23,7 +25,7 @@
 
 后台武将编辑固定提供 1 至 7 星。项目规则沿用一星 ID 0，二至七星使用同数值 ID。二、三星的原版映射尚未确认，读取时补齐，不改写已有星级表。卡池按星数显示和筛选。
 
-武将编队 Cost 由客户端 `UICommonCharaList.CharaDataChara.GetCost()` 的重写方法（RVA `0x753F68`）读取 `CharacterParamResponse.cost`（偏移 `0x2C`）。原版定价表尚未确认。项目规则将 v8 定义库中的 `cost = 100` 视为占位值，按 `star_level × 4` 返回独立的 `param.cost`，五名五星武将合计 100。其余配置值直接使用。默认星级 ID 0 对应一星，Cost 为 4。该规则不改变 `rarity_id`、觉醒费用 `awake_param.cost` 或历史库存记录。
+武将编队 Cost 由客户端 `UICommonCharaList.CharaDataChara.GetCost()`（RVA `0x753F68`）读取 `CharacterParamResponse.cost`（偏移 `0x2C`）。服务端按定义中的 `param.cost` 核对编队和进化后的队伍费用。该值与 `rarity_id`、觉醒费用 `awake_param.cost` 独立。原版完整定价表尚未确认。
 
 
 服务启动、依赖与运行配置见 [服务操作说明](docs/SERVER.md)；服务接口和客户端职责见 [架构说明](docs/ARCHITECTURE.md)。服务运行数据、密钥和可选资源不包含在仓库中。
