@@ -15,6 +15,7 @@ from game.admin import preview as admin_preview
 from game import character_definitions
 from game import character_inventory
 import database
+import database.activities
 import database.player
 import database.restaurant
 from game import gacha
@@ -529,6 +530,9 @@ class AdminHttpTests(unittest.TestCase):
     def test_friend_admin_is_read_only(self):
         path = "/admin/api/friends"
         one, two = "player-1", "player-2"
+        with database.activities.transaction(self.server.db) as tx:
+            for user in (one, two):
+                tx.initialize_commander_experience(user, 0)
 
         def read(user):
             code, raw, _ = self.request("GET", path + "?id=" + user)

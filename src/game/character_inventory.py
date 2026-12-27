@@ -15,6 +15,9 @@ from game import recovery
 
 MAX_INT = 2 ** 31 - 1
 FORMATION_SLOTS = 5
+# MyPageEquip.GetNumTable uses this as capacity even before all presets exist.
+# Fifteen is the player's recollection (docs/V63000_PLAYER_FEEDBACK.md, G02).
+FORMATION_TABLES = 15
 
 
 class InventoryConflict(LookupError):
@@ -242,6 +245,34 @@ def save_formation(db, user_id, equip_tbl_id, tables):
         if result:
             transaction.commit()
         return result
+
+
+def save_player_formation(db, user_id, equip_tbl_id, tables, catalog):
+    """Check the same costs and presets the client sees before committing any edits."""
+    changed = {table["tblId"] for table in tables}
+    if equip_tbl_id is not None:
+        changed.add(equip_tbl_id)
+    if not changed or max(changed) >= FORMATION_TABLES:
+        raise ValueError("missing or invalid formation number")
+    with database.character.character_inventory_transaction(db, write=True) as tx:
+        if not save_formation_in_transaction(tx, user_id, equip_tbl_id, tables):
+            return None
+        equip = equip_data_in_transaction(tx, user_id, catalog)["equipData"]
+        rules = numeric_rules.load_commander_progression(tx.definition_connection())
+        level = commander_state.position(tx, user_id, rules).level
+        growth = rules["max_team_cost"]
+        limit = min(growth["cap"], growth["base"] + (level - 1) * growth["per_level"])
+        for table in equip["tbl_list"]:
+            active = table["tbl_id"] == equip["equip_tbl_id"]
+            if not active and table["tbl_id"] not in changed:
+                continue
+            units = [unit for unit in table["charaList"] if unit["char_id"] != -1]
+            if active and not units:
+                raise LookupError("empty active formation")
+            if sum(unit["param"]["cost"] for unit in units) > limit:
+                raise LookupError("formation exceeds commander cost limit")
+        tx.commit()
+        return True
 
 
 def save_formation_in_transaction(transaction, user_id, equip_tbl_id, tables):

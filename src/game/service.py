@@ -1,8 +1,8 @@
 """游戏服务及客户端兼容接口。"""
 
 import json
-import logging
 import math
+import uuid
 from pathlib import Path
 
 from game import character_inventory
@@ -278,7 +278,8 @@ def tutorial_battle(db, payload, catalog=None):
                 for name in ("session_id", "user_id", "device_id"))
             or len(user_id.encode("utf-8")) > 256 or payload.get("cam_mode") is not False):
         raise ValueError("invalid tutorial battle request")
-    character_id = database.player.tutorial_character(db, user_id)
+    # Replay also requests the sequence. The preview team lives on the client.
+    character_id = database.player.supported_character(db, user_id)
     if character_id is None:
         return None
     character = character_definitions.stock_character(catalog, character_id, db=db)
@@ -286,7 +287,20 @@ def tutorial_battle(db, payload, catalog=None):
     if not candidates:
         raise LookupError("tutorial enemy definition unavailable")
     enemy = candidates[character_id % len(candidates)]
-    return tutorial_catalog.battle_response(character, enemy, catalog[enemy]["param"])
+    # Single-enemy last waves select the raid BP route unless the battle
+    # copy uses the ordinary enemy type (GameDirector 0x78D6CC–0x78D6E0).
+    data = tutorial_catalog.battle_response(character, enemy, dict(catalog[enemy]["param"], em_race=1))
+    with database.activities.transaction(db) as tx:
+        state = tx.tutorial_state(user_id)
+        if not state:
+            return None
+        run = tx.snapshot(user_id, "tutorial.battle")
+        if not run or run["replay"] != bool(state[1]) or (state[1] and run["settled"]):
+            run = dict(key=uuid.uuid4().hex, area=data["areaParam"]["area_id"],
+                       replay=bool(state[1]), settled=False)
+            tx.store(user_id, "tutorial.battle", run)
+        data["battleSeq"]["return_key"] = run["key"]
+    return data
 
 
 def tutorial_character(db, payload):
@@ -302,7 +316,8 @@ def tutorial_replay(payload, catalog, tutorials, *, db):
     parse_user_id(payload)
     character_id = tutorial_catalog.character(tutorials, payload.get("select_chara_no"))
     character = character_definitions.stock_character(catalog, character_id, db=db)
-    return {"stockCharaList": [character], "firstTeamList": [character_id]}
+    # FirstPlayDirector 0x789D08–0x789D48 inserts into an initially empty list.
+    return {"stockCharaList": [character], "firstTeamList": [0]}
 
 
 def tutorial_story(db, payload, tutorials):
@@ -381,10 +396,7 @@ def item_parameters(db, payload):
     if row is None:
         return None
     if row[0] is None:
-        if item_id != tutorial_fixture.TUTORIAL_ITEM_ID:
-            raise LookupError("item data unavailable")
-        logging.warning("Tutorial item parameters use synthetic test data")
-        return {"item_param": tutorial_fixture.TUTORIAL_ITEM_PARAMETERS}
+        raise LookupError("item data unavailable")
     use_item_id, name, txt, ctgry_id, icon_id = row
     return {"item_param": {
         "use_item_id": use_item_id, "name": name, "txt": txt,
@@ -397,7 +409,7 @@ def mail_count(db, payload):
     return {"notOpenNum": count} if count is not None else None
 
 
-def record_tutorial_mission_battle(db, payload):
+def record_mission_battle(db, payload):
     user_id = parse_user_id(payload)
     counters = (
         "max_chain_num", "sp_attack_num", "enemy_dead_num",
@@ -414,9 +426,8 @@ def record_tutorial_mission_battle(db, payload):
         raise ValueError("invalid mission battle enemies")
     data = {key: payload[key] for key in counters}
     data["defeat_enemy_array"] = enemies
-    if database.player.is_tutorial_complete(db, user_id):
-        return missions.report(db, user_id, data)
-    return database.player.record_tutorial_mission_battle(db, user_id, data)
+    # MyPageResult jumps over INetReqMissionUpdateBattleParam for mode 2.
+    return database.player.is_tutorial_complete(db, user_id) and missions.report(db, user_id, data)
 
 
 def boss_result(db, payload):

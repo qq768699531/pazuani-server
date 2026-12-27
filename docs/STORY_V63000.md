@@ -1,10 +1,10 @@
 # v63000 剧情定义与核验
 
-服务从定义数据库的同级目录读取 UTF-8 文件 `story_v63000.json`。默认位置为 `runtime/story_v63000.json`。文件包含两个必填数组，`parts` 保存关卡与事件的关联，`characters` 保存剧情角色查询的对照数据。没有单独配置时采用项目指定的顺序解锁规则。教程映射沿用定义库的 `tutorial_stories`。
+运行时从 MySQL 的 `story_schedule`、`story_actors` 和 `story_edits` 读取[已发布排期、角色与编辑](../src/database/story_store.py)。下文的 UTF-8 文件 `story_v63000.json` 描述导入格式。文件包含两个必填数组，`parts` 保存关卡与事件的关联，`characters` 保存剧情角色查询的对照数据。新库采用项目指定的顺序解锁规则。教程映射沿用定义库的 `tutorial_stories`。
 
 ## 003 剧情事件查询
 
-用户确认开放 `request_adv_part_data.php` 的教程与已解锁普通剧情查询。下文有关播放回执、战斗、赠礼的说明仅作协议和历史实现记录。查询不写回执，不能靠反复查询解锁下一话。
+用户确认开放 `request_adv_part_data.php` 的教程与已解锁普通剧情查询。007、014–017 已通过签名入口接入。查询不写回执，不能靠反复查询解锁下一话。
 
 v63000 ARM64 中 INetReqAdvPartData.req 在 0x6C0188 和 0x6C01A8 写入两个整数，callback 在 0x6C028C 保存响应。选关用关卡剧情号和区域号，播放复查用实际剧情号和 -1。只有明确配置并满足解锁条件的映射才能返回。原版检查 m_selectBattleAdvEventFlag（0x5BAB58、0x5B87F4），跳过播放不能证明四项事件号均为零。旧提交 c33704b 的演习场响应没有事件来源，已删除。默认排期没有 (0, 1)，该请求返回 404。显式配置的同键关卡仍按排期和前置回执核验。
 
@@ -20,7 +20,7 @@ v63000 ARM64 中 INetReqAdvPartData.req 在 0x6C0188 和 0x6C01A8 写入两个�
 
 v63000 播放 START 后仍会调用 `MoveBattle`。默认顺序物语采用项目规则，每话提供一场单敌、1 点生命的普通战。预览与战斗序列使用同一敌人，战斗不消耗士气或斗志，不发放经验、钱或掉落。战斗胜负不影响播放回执和下一话解锁。显式排期不自动套用这套规则。
 
-每位玩家保留一场独立的物语战。同一区域重试复用返回键和棋盘，新区域请求序列时替换旧场次。`request_useStamina.php` 接受 -1 或 0。结算按 `btlclr_json.area_id` 核对当前场次，不依赖 `cam_mode`。结算后返回键失效。物语战的任务统计不计入挂起的演习，再次请求演习序列或士气确认后恢复演习统计。未生成序列、区域错误和重复结算均拒绝。
+每位玩家保留一场独立的物语战。同一区域重试复用返回键和棋盘，新区域请求序列时替换旧场次。`request_useStamina.php` 接受 -1 或 0。结算按 `btlclr_json.area_id` 核对当前场次，不依赖 `cam_mode`。结算后返回键失效。物语战任务上报只关联最近的结算，再次取序列后不接受上一场上报，详见[战斗结算](BATTLE_LIVE.md)。未生成序列、区域错误和重复结算均拒绝。
 
 ## 数据来源与边界
 
@@ -46,15 +46,24 @@ v63000 播放 START 后仍会调用 `MoveBattle`。默认顺序物语采用项�
 | `request_adv_part_present_item_user_add.php` | 领取礼物。0x6554B4 把同一对编号交给 `EventElementPresent`，0x77FF48 至 0x77FF70 构造请求，0x6C09DC 取事件号写入。礼物目录按实际剧情号、事件号和礼物 ID 匹配。 |
 | `request_set_adv_part_play_flag.php` | 播放回执。0x652A74 至 0x652A98 读取 `m_advPartId`、`m_eventKind`。回执只使用 0 至 3 的触发类型，领取礼物不会产生播放记录。 |
 
-## 007 首页待播剧情（暂缓）
+## 014–017 武将提示、赠礼与播放回执
 
-用户决定等 017 播放回执及必要的播放依赖就绪后一起开放。当前签名入口关闭，即使默认排期没有推送，也不会返回成功的空列表。
+联网复核了[学园与城市的玩家整理](https://privatter.net/p/3509382)及[2021 年玩家介绍](https://kemodrive.com/pazani-introduction)。前者记录人物和所属社团，后者展示合战与活动获取武将。未找到证明武将和剧情对应关系、首页排期、赠礼内容或超限处理的原服记录。以下采用已有项目排期和库存规则。
+
+- 014 为获得武将后的剧情提示。按 `INetReqAdvPartCharaGet.req` 和回调的字段读取，匹配条件见下文 `acquired_chara_ids`。对白所用的角色、名称与模型由独立的 `request_chara_name_model_id_list.php` 提供。
+- 在 Android 6.3.0 的 `dump.cs` 第 24859、24883 行，PRESENT 对应 Element 类型 10、KeyFrame 类型 14。[脚本索引](evidence/EVENT_SCRIPTS.md)所列 78 份 XML 均无这两种节点。新库的 `story_gift_definitions` 为空，因此实际已解锁脚本的 015 预加载返回空数组。未证实原服是否另有赠礼脚本。
+- 016 只处理服务端明确配置的进化素材。按 `INetReqAdvPartPresentItemUserAdd.req` 第 27–46 行解析字符串 `presentParam`，只取其中的礼物编号。015 和 016 都先核对普通剧情解锁或本存档初选对应的教程脚本。单独配置礼物不能解锁脚本。客户端 `EventElementPresent` 第 274–327 行读取当前余额和持有数，两个接口都从存档读取。
+- 推断规则沿用现有礼包的每种素材容量及扩容值。整份超限时拒绝，保留未领状态。素材入库和领取凭据在同一事务中提交，重试不增发。领取不代替 017，只有对应触发类型的有效播放回执生效。[签名测试](../tests/test_story_live.py)覆盖重试、超限、他人初选、未解锁脚本和跨账号隔离。
+
+## 007 首页待播剧情
+
+按用户决定，与 017 播放回执及播放依赖一起开放。默认排期没有推送，显式排期可按下列规则配置。
 
 ### Android v63000 首页流程
 
 - `INetReqAdvPartAllUserStockHome_methods.txt` 第 9–46 行显示回调号为 71，`request_adv_part_all_user_stock_home.php` 只使用通用会话、用户和设备参数，解析为 `AdvPartAllUserStockHomeResponse`。同目录 `MyPageHomeMenuTop_methods.txt` 第 1749–1752、1799–1815、1920–1952 行显示主页等待请求结束，再读取整数列表 `advPartIdList`。空列表跳过首页剧情。
 - ARM64 `libil2cpp.so` 0x5A03D4–0x5A0448 检查数量至少为 1，取索引 0 的实际剧情号，以类型 3（HOME）创建 `EventPlayTask`。0x5A0480–0x5A0488 调用 0x8C1544 移除索引 0，列表长度减一并前移后续元素。这只改变本次响应的内存列表，不能据此写入玩家播放记录。
-- 播放任务以实际剧情号和区域 -1 复查 003，按 HOME 取 `home_event_id`。重新开放前须核对 015 赠礼预加载及脚本需要的角色、赠礼等依赖。017 提交实际剧情号和触发类型 3，详见上文 `EventPlayTask.Update` 的地址和参数。017 关闭期间，刷新首页可能再次取到同一条剧情。
+- 播放任务以实际剧情号和区域 -1 复查 003，按 HOME 取 `home_event_id`。015 用此脚本号预加载赠礼。017 提交实际剧情号和触发类型 3，详见上文 `EventPlayTask.Update` 的地址和参数。收到 HOME 回执前，刷新首页仍能取到该剧情。
 
 ### 现有项目筛选规则
 

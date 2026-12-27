@@ -582,14 +582,15 @@ class WireProtocolTest(unittest.TestCase):
                          (200, {"notOpenNum": 1}))
 
     def _check_story_gift_sale(self, request, claim, server):
-        present = {**claim, "adv_part_id": 1, "event_type": 1}
+        database.player.mark_tutorial_complete(server.db, claim["user_id"])
+        present = {**claim, "adv_part_id": 101, "event_type": 101}
         gift = {
-            "adv_part_id": 1, "event_type": 1, "id": 42, "evolveitem_id": 77,
+            "adv_part_id": 101, "event_type": 101, "id": 42, "evolveitem_id": 77,
             "evolveitem_num": 2, "evolveitem_icon": 8, "ctgry_id": 4,
             "price": 5, "anitama": 2, "title": "Local", "msg": "Local gift",
             "evolveitem_name": "Local item", "evolveitem_message": "",
         }
-        server.story_gift_catalog = {(1, 1, 42): gift}
+        server.story_gift_catalog = {(101, 101, 42): gift}
         listing = request(service.ADV_PRESENT_LIST_PATH, present)[1]
         self.assertFalse(listing["advPartPresentList"][0]["isReceived"])
         gift_request = {**present, "presentParam": json.dumps({"id": 42, "evolveitem_num": 999})}

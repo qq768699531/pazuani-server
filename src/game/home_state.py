@@ -199,7 +199,7 @@ def _mypage_snapshot(db, user_id, commander_rules, resource_rules, now, catalog)
             raise HomeUnavailable("save_missing")
         limits = shop_limits.saved_limits(database.activities.Activities(reader), user_id)
 
-        return data, leader["char_id"], len(tables["tbl_list"]), summary, limits
+        return data, leader["char_id"], character_inventory.FORMATION_TABLES, summary, limits
 
 
 def consume_tutorial_bp(db, user_id, commander_rules, resource_rules, *, now=None):

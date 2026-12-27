@@ -1,0 +1,48 @@
+# v63000 物语战与普通合战
+
+## 哪些流程能用
+
+默认排期的 75 话物语沿用[项目指定规则](STORY_V63000.md)，每话单敌 1 HP，不扣士气，不发奖。已完成教程的存档从 101 开始。重放可重新战斗，推进物语仍取决于 START 回执。显式排期若只给出预览数据，就只支持预览。不会从预览猜结算。
+
+普通合战支持显式配置的多关、多区域、多波单敌、消耗、通关钱和经验。没有随包发布原服关卡数据。缺少排期时普通合战返回业务码 400，物语照常可用。旧演习场中的随机敌军、固定掉率发卡、演习任务奖励和活动加成均不再通过普通战触发。活动、钥匙战、战败重开、自动掉落、首领捕获、助战给点与排行没有在普通战里实现。
+
+## 资料与证据边界
+
+- [Racjin 官方玩法页](https://www.racjin.co.jp/pazani/howto/index.html)介绍滑动消除与协力讨伐，未提供战斗消耗、关卡数值或服务端排期。
+- [法米通 App 2013-02-19 的 2.10 更新记录](https://app.famitsu.com/20130219_131331/)确认普通合战「凌駕する紅蓮」以武田军火属性为主。仅此无法录入该关全部波次、等级、掉落及 6.3.0 的数值。
+- [APK.TW 2012 年玩家记录](https://apk.tw/thread-123515-1-1.html)区分普通合战和事件合战，记载过关捕获总大将可触发抽取机会。捕获后不会直接获得该武将。早期记录不足以认定 6.3.0 的免费次数、捕获概率或资格边界。[巴哈姆特银钥匙攻略](https://forum.gamer.com.tw/C.php?bsn=23829&snA=71)仅覆盖特定活动，不能将其消耗套用普通关。
+- [玩家反馈](V63000_PLAYER_FEEDBACK.md)提及断线后重进、普通战给钱、战败没有奖励。下述单场绑定和重试规则为服务端推断方案。回包字段与具体调用以本地提供的 Android 6.3.0 协议资料为准。
+
+## 客户端调用核对
+
+文件位于 Pazuani-6.3.0/evidence/unity-recovery/cpp2il-recovery/types/Assembly-CSharp/method_dumps，各类对应同名的 _methods.txt。以下仅做静态核对。
+
+| 路径 | 客户端读取与状态 |
+| --- | --- |
+| 018、019、020 | MyPageBattle 第 113、925、1450、2356 行及 INetReqMyPageStage、INetReqMyPageArea、INetReqMyPageBattleStart。首个请求含 cam_mode 和 adv_event_mode，物语两者为真。后两项携带 stage_id 或 area_id 和 cam_mode。回调读取 stage_array、area_array 和 area_param。原版并行复查剧情的分支见[003](STORY_V63000.md)。 |
+| 023 | GameDirector 第 1719、1751 行，MyPageDirector 第 420 行，NetworkManager 第 366–391 行写 area_id、help_user_id、cam_mode。INetReqBattleSequence 回调将 BattleSequence 与 return_key 写入全局。 |
+| 022 | GamePuzzle 第 3258 行，NetworkManager 第 398–427 行。原请求在会话的字符串 user_id 后再写整数 user_id，另传 area_id、cam_mode、use_stamina。INetReqUseStamina 回调不从正文恢复战斗序列。 |
+| 024 | TitleDirector 第 159、444 行及 INetReqBattleReturnCheck 第 25、55 行。回读该账号的 return_key 是否仍可用于普通战或讨伐。回合盘面另由客户端保存，返回检查不授予奖励。 |
+| 025、026 | MyPageResult 第 1055、3388 行。INetReqBattleClr 把 area_id 写入字符串 btlclr_json，另传模式、任务数与倍率。INetReqMissionUpdateBattleParam 另报连锁、必杀、敌人数、六种消块计数与击破数组。两者均无可绑定的单场 return_key。教程分支单独处理。 |
+
+## 普通关配置
+
+在服务端运行目录提供 UTF-8 的 battle_v63000.json，顶层为非空数组，一行一个区域。没有默认样本。测试里的数值只用于临时 MySQL 实例。
+
+| 字段 | 约束 |
+| --- | --- |
+| stage_id、stage_name、adv_part_id | 同一关卡各区域必须同名、同剧情入口。非零剧情入口须在 MySQL 的 story_schedule 中有对应的 (adv_part_id, area_id)，并匹配 stage_id、消费和波数，实际事件至少一项为正，满足前置剧情才开放。0 表示不要求剧情绑定，不能凭它生成 003 的返回值。需要并行查询 003 的入口应配置明确映射。 |
+| area_id、area_name、requires | 区域号全表唯一，不能与默认顺序物语重号。requires 为前置区域号数组，只能引用前面的行，全部通关后解锁。 |
+| area_consumption、money、exp | 正整数士气和非负整数基础钱、统帅经验。 |
+| bg_id、bgm_id、boss_bgm_id、game_time | 正整数，按已核对的资源和时间提供。当前只检查数值，不证明资源文件存在。 |
+| enemies | 非空数组，按波次排列。每项包含 chara_id、lv，武将须有可用定义和模型，等级在定义范围内。 |
+
+## 重试和结算推断
+
+每个玩家可分别挂起一场普通战和一场物语战。预览不登记发现。首次取序列检查前置条件、队伍和士气，写入返回键、敌人及盘面快照。普通战记录队伍收益倍率、费用和基础收益，沿用项目的同类取最高倍率及整数截断规则。原服的倍率叠加与随机盘面分布尚未核实。相同区域重试复用原序列，不能借重试更换助战。
+
+TitleDirector 第 425–448 行从一个 BattleSaveData 读取返回键。GameGameOver 与 GamePause 未找到普通战专用放弃请求。服务端保留一场已扣费普通战和至多一份未扣费的候选序列。仅获取另一区域序列时仍可恢复已扣场次。确认扣除新区域士气后才替换旧战，此时旧战失效，不退已花士气。重复扣费请求以该玩家锁串行，在同区域再次开战前可避免重复扣减。
+
+普通战用原版 -1 或确切消费值确认，事务内只扣一次。已扣费且区域匹配才接受普通战通关，按服务器记录发钱和经验、写通关次数并注销返回键。失败不凭上报计数给奖。已结算的最近一场可接收一次 026，允许完全一致的重试。普通战和物语战均不因该回执单独发奖。没有单场标识，无法可靠识别跨场延迟回包或独立验证客户端战斗胜负，不应将这个流程当作防作弊证明。
+
+[正式分派测试](../tests/test_battle_live.py)覆盖缺配置、剧情关联、敌军与盘面、重复扣费、重复结算、任务冲突和下一关。[75 话顺序测试](../tests/test_story_stages.py)在没有普通合战配置的隔离库中逐话执行选关、预览、剧情查询与回执、取序列、确认士气、结算和任务上报，复查余额和另一存档的进度。仅验证服务端，未操作游戏客户端。

@@ -1252,10 +1252,14 @@ SELECT table_name FROM information_schema.tables WHERE table_schema=DATABASE()
 DELETE FROM player_saves WHERE user_id = ?
 
 -- name: unclaimed_rewards_one
-SELECT r.uid, r.money, r.anitama FROM mail_rewards r WHERE r.user_id = ? AND r.claimed = 0 AND r.uid = ?
+SELECT r.uid, r.money, r.anitama FROM mail_rewards r
+JOIN player_mail m ON m.user_id = r.user_id AND m.uid = r.uid
+WHERE r.user_id = ? AND r.claimed = 0 AND m.opened = 0 AND r.uid = ?
 
 -- name: unclaimed_rewards_all
-SELECT r.uid, r.money, r.anitama FROM mail_rewards r WHERE r.user_id = ? AND r.claimed = 0
+SELECT r.uid, r.money, r.anitama FROM mail_rewards r
+JOIN player_mail m ON m.user_id = r.user_id AND m.uid = r.uid
+WHERE r.user_id = ? AND r.claimed = 0 AND m.opened = 0
 
 -- name: has_inventory_character_instances
 SELECT 1 FROM character_instances WHERE user_id = ? LIMIT 1

@@ -914,7 +914,7 @@ class TutorialAcquisitionTests(unittest.TestCase):
         self.create("user", 0)
         payload = {**self.payload("user"), "select_chara_no": 2}
         replay = service.tutorial_replay(payload, self.characters, self.tutorials, db=self.db)
-        self.assertEqual(replay["firstTeamList"], [89])
+        self.assertEqual(replay["firstTeamList"], [0])
         self.assertEqual(replay["stockCharaList"][0]["char_id"], 89)
         self.assertEqual(character_inventory.stock(self.db, "user")["stock_array"][0]["char_id"], 41)
         self.assertEqual(database.player.starter_selection(self.db, "user"), 0)
@@ -1003,7 +1003,7 @@ class TutorialAcquisitionTests(unittest.TestCase):
                 400, {"error": "invalid request"})
         for path, expected in ((service.TUTORIAL_BATTLE_PATH, ("chara_id", 89)),
                                (service.ADV_PART_PATH, ("start_event_id", 23)),
-                               (service.TUTORIAL_CHARACTER_PATH, ("firstTeamList", [73]))):
+                               (service.TUTORIAL_CHARACTER_PATH, ("firstTeamList", [0]))):
             handler = request(path, {**payload, "select_chara_no": 1}, self.tutorials)
             handler.send_response.assert_called_once_with(200)
             plaintext = wire_protocol.transform(base64.b64decode(handler.wfile.getvalue()), config[0]).decode()
@@ -1045,7 +1045,7 @@ class TutorialAcquisitionTests(unittest.TestCase):
         self.assertEqual((home["user_status"]["lv"], home["user_status"]["exp"],
                           home["user_status"]["ryo"], home["user_status"]["bp_max"]), (2, 100, 1000, 3))
         self.assertEqual((home["lv_status"]["pl_maxconsumption"], home["numEquipTable"],
-                          home["numStockChara"]), (20, 1, 1))
+                          home["numStockChara"]), (20, 15, 1))
         initial_home = request(service.HOME_PARAM_PATH, {**payload, "vc": "63000"}, self.tutorials)
         initial_home.send_response.assert_called_once_with(200)
         plaintext = wire_protocol.transform(base64.b64decode(initial_home.wfile.getvalue()), config[0]).decode()

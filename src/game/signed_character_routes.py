@@ -52,7 +52,7 @@ def _draw_request(payload):
 
 def _draw_parameters(self, user_id):
     with database.activities.transaction(self.server.db) as tx:
-        configs = tx.draw_configs()
+        configs = {key: row for key, row in tx.draw_configs().items() if gacha.published_pool(key)}
         now = server_clock.unix_seconds()
         catalog = self.server.character_catalog
         for kind, config in configs.items():
@@ -193,10 +193,13 @@ def dispatch(self, payload):
             self.error_reason = "save_missing_or_tutorial_state_unsupported"
             self.respond(409, {"error": "save unavailable"})
             return RESPONDED
-        if not self.server.character_inventory_enabled or not self.server.character_placeholder_defaults:
-            self.respond(503, {"error": "gacha test not enabled"})
+        if not self.server.character_inventory_enabled or not self.server.character_catalog:
+            self.respond(503, {"error": "gacha definitions unavailable"})
             return RESPONDED
         if self.path == service.FRIEND_GACHA_PATH:
+            if not self.server.character_placeholder_defaults:
+                self.respond(503, {"error": "friend gacha unavailable"})
+                return RESPONDED
             mode, count = _draw_request(payload)
         if not self.prepare_starter_inventory(user_id, character_id):
             return RESPONDED
@@ -229,15 +232,15 @@ def dispatch(self, payload):
             self.error_reason = "save_missing_or_tutorial_state_unsupported"
             self.respond(409, {"error": "save unavailable"})
             return RESPONDED
-        if not self.server.character_inventory_enabled:
-            self.respond(503, {"error": "character inventory test not enabled"})
+        if not self.server.character_inventory_enabled or not self.server.character_catalog:
+            self.respond(503, {"error": "formation definitions unavailable"})
             return RESPONDED
         if not self.prepare_starter_inventory(user_id, character_id):
             return RESPONDED
         selected, tables = character_formation_protocol.decode(payload)
         try:
-            saved = character_inventory.save_formation(
-                self.server.db, user_id, selected, tables)
+            saved = character_inventory.save_player_formation(
+                self.server.db, user_id, selected, tables, self.server.character_catalog)
         except LookupError:
             self.respond(409, {"error": "formation unavailable"})
             return RESPONDED

@@ -4,6 +4,7 @@ from .core import _require_save, _sql, _write_transaction, connect, shared_reade
 from .inventory import _add_character, _grace_capability, _starter_character, _read_character, normalize_character_uid
 from . import structured_values
 from .activities import Activities
+from .player import BLACK_SCROLL
 
 # 固定客户端入口与三期初始特赏。后续特赏编号不复用。
 EXTRA_TABS = {
@@ -32,11 +33,11 @@ class DrawCost(NamedTuple):
         return f"{self.material} ×{self.amount}" + (" / 订单" if self.order else "")
 
 
-# 按抽扣费。指南确认卷、神符、幻玉用量。TICKET_1–6 的用途、友情单价和强敌幻玉用量为
+# 黑卷使用教程发放的 TICKET_9。其余材料的项目映射见 docs/GUIDE_030.md。
 UNIT_COSTS = {
     "friend": DrawCost("友情点", 100), "limited_friend": DrawCost("友情点", 100),
     "gold": DrawCost("金卷", 1, 14), "silver": DrawCost("银卷", 1, 15),
-    "black": DrawCost("黑卷", 1, 16), "wonder": DrawCost("神符", 100, 17),
+    "black": DrawCost("黑卷", 1, BLACK_SCROLL), "wonder": DrawCost("神符", 100, 17),
     "medal": DrawCost("幻玉", 100, 18), "tough_medal": DrawCost("强敌幻玉", 100, 19),
 }
 # 按请求扣费。十连使用一张大券，模拟订单与道具互斥。特赏共用召唤券为

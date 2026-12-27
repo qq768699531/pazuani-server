@@ -52,6 +52,9 @@ def _direct_draw(db, user, action, payload, catalog):
     group = payload.get("gacha_id", None if action == "campaign_gacha" else 1)
     if type(group) is not int or not 0 <= group < 2**31:
         raise ValueError("invalid campaign")
+    if action == "campaign_gacha" and (
+            group not in gacha.CAMPAIGN or not gacha.published_pool(gacha.CAMPAIGN[group][0])):
+        raise LookupError("campaign unavailable")
     if action == "stepup_gacha":
         gacha.validate_stepup(payload, use_item=True)
     target = payload.get("chara_id") if action == "boss_gacha" else None
@@ -111,7 +114,7 @@ def dispatch(handler, payload):
             return _unavailable(handler, action)
         if action in INVENTORY:
             return stock_actions.handle(db, user, action, payload, catalog)
-        if action in ("campaign_gacha", "stepup_gacha") and enabled:
+        if action == "campaign_gacha" or (action == "stepup_gacha" and enabled):
             return _direct_draw(db, user, action, payload, catalog)
     except gacha.BossUnavailable as error:
         return _unavailable(handler, action, description=str(error))

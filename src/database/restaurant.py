@@ -1,5 +1,5 @@
 from contextlib import contextmanager
-from .core import _require_save, _sql, connect
+from .core import StorageConflict, _require_save, _sql, connect
 from .activities import Activities
 
 def initialize_restaurant(path):
@@ -45,6 +45,8 @@ class RestaurantTransaction(Activities):
 
     def update_restaurant_fullness(self, user_id, rate):
         _require_save(self._connection, user_id)
+        if type(rate) not in (int, float) or not 0 <= rate <= 1:
+            raise StorageConflict("invalid restaurant fullness")
         self._connection.execute(
             _sql("restauranttransaction_update_restaurant_fullness_01"),
             (user_id, rate),

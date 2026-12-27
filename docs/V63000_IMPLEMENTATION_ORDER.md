@@ -1,10 +1,10 @@
 # v63000 接口实现顺序
 
-009 战斗编队待证。已接入 012、027、036、037、067、068，见[原版核对记录](V63000_TDD.md)。优先让新存档能完成教程，再接通剧情、普通战和助战。邮件领取、设置、好友和武将管理可以独立推进。未获确认的规则仍逐项确认，排序不会修改白名单。
+进度见[签名接口审核清单](V63000_ROUTES.md)。后续优先补齐普通合战排期、武将养成和掉落。已开放只表示该路径存在可用分支。
 
 ## 如何使用
 
-- [路由索引](V63000_ROUTES.md)共 189 条。前两条是 GET，其余 187 条为签名 POST。基础部分列出已开放的 45 条 POST。后续表保留原顺位，含 6 条已开放、135 条待实现或复核，151 保留关闭。原号沿用 6fb99a1 审核清单，001–005 已开放。
+- [路由索引](V63000_ROUTES.md)共 189 条。前两条是 GET，其余 187 条为签名 POST。基础部分列出已开放的 45 条 POST。后续表保留原顺位，含 37 条已开放、104 条待实现或复核，151 保留关闭。原号沿用 6fb99a1 审核清单，001–005 已开放。
 - 表内三位数字引用原号，表示建议先具备的能力。无编号的条件来自存档、资源、配置或已有接口。顺序按开发风险和复用关系安排，不能据此认定客户端必然按该顺序发请求。并列分支可以独立核实，遇到缺失数据可跳到不依赖它的条目。
 - 客户端列给出 Android v63000 的请求定位，格式为类名和行号，文件在 `evidence/unity-recovery/cpp2il-recovery/types/Assembly-CSharp/method_dumps/<类名>_methods.txt`。仅定位 URL，未命中标为待查。具体调用、参数、回包、分支和状态须逐项复核。表内未注明已确认的条件均为工程分析或待查项。
 - 当前开放范围取自 [signed_dispatch.py](../src/game/signed_dispatch.py)，存档和定义边界见[架构记录](ARCHITECTURE.md)。即使已有历史实现，也不能以模拟规则或空成功响应开放。基础组内按核对顺序排列，独立功能之间没有强制先后。
@@ -13,11 +13,11 @@
 
 | 联验范围 | 实施和开放条件 |
 | --- | --- |
-| 008 → 072 与 074 → 073 → 009 | [饭屋入口](../src/game/signed_player_routes.py)已开放首页、详情、喂食和退出。下一步联验[战斗编队](../src/game/signed_story_routes.py)加成。 |
-| 011、013、028、108 | 先核实教程进度能否直接写到完成值，防止绕过剧情和战斗。028、108 在教程完成前后分流，教程分支先做，讨伐分支等 103 联验。未验分支须独立拒绝。004 已开放，但新存档仍需真实完成教程。 |
-| 003、014–017、007 | 教程映射可先于 013 验证。普通剧情再用完成教程的存档验证。015 查礼物用脚本号，017 记录触发类型。按[007 决定](STORY_V63000.md#007-首页待播剧情暂缓)，017 与必要依赖就绪后一起开放首页推送。 |
+| 008 → 072 与 074 → 073 → 009 | [饭屋入口](../src/game/signed_player_routes.py)已开放首页、详情、喂食和退出。已联验[战斗编队](FORMATION_LIVE.md)的队长实例加成。 |
+| 011、013、025 | [新教程](FIRST_PLAY.md)走 025 的模式 2。011 仅写 1，013 需已结算首战及剧情回执。028、108 属讨伐线路，继续关闭。 |
+| 003、014–017、007 | 按脚本号查赠礼，按触发类型记回执。[首页待播](STORY_V63000.md#007-首页待播剧情)仅推送已配置且已解锁的 HOME。 |
 | 004、005 → 069、070 | 从真实邮件验证附件入账。单领和批领共享已领取状态，避免重发。027 当前只读余额，不能代替入账。 |
-| 021、022–026、066、006 | 先建单场记录再联验扣费、恢复、结算。结算未就绪时不独立开放扣费。026 的普通战分支再接任务。按[006 决定](SUPPORT_NOTICE.md)，066 与 006 一起开放。 |
+| 021、022–026、066、006 | [普通合战](BATTLE_LIVE.md)有配置时按场次扣费和结算。066 与 006 等待真实助战给点规则。 |
 | 052、075、079、083 → 089–098 | 先做目录、持有权和非付费路径。付费分支按商品、普通抽取、阶梯、换装分别联验创建与确认。平台凭据和履约依据不足时继续关闭。 |
 | 103、115、119、124、132、146 | 各模式复用战斗记录、扣费与重试验证方法，单独核实活动消耗、战果和奖励。探索地图另见[资源核对](QUEST_V63000.md)。 |
 
@@ -53,32 +53,32 @@
 
 | 顺位 | 原号 | 用途与接口 | 前置能力与验收重点 | 客户端 |
 | ---: | --- | --- | --- | --- |
-| 5 | 009 | 战斗编队 `request_battle_compo.php` | 008 072 073 074 已存编队、统帅等级、饭屋加成，教程支援单独核对 | INetReqBattleCompo:9 |
+| 5 | 009 | 已开放 · 战斗编队 `request_battle_compo.php` | 008 072 073 074 已存编队、统帅等级、饭屋加成，教程支援单独核对 | INetReqBattleCompo:9 |
 
 ### 02 教程与剧情播放
 
 | 顺位 | 原号 | 用途与接口 | 前置能力与验收重点 | 客户端 |
 | ---: | --- | --- | --- | --- |
-| 6 | 010 | 教程重播选将 `request_tutorial_init_chara_id.php` | 009 初选编号、重播队伍，不重复发放 | INetReqTutorialInitCharaId:9 |
+| 6 | 010 | 已开放 · 教程重播选将 `request_tutorial_init_chara_id.php` | 009 初选编号、重播队伍，不重复发放 | INetReqTutorialInitCharaId:9 |
 | 7 | 012 | 已开放 · 教程提示更新 `request_update_tutorial_topics.php` | 已有教程提示位，确认跨设备合并 | INetReqUpdateTutorialTopics:9 |
-| 8 | 011 | 教程进度更新 `request_tutorial_progress_update.php` | 010 教程检查点，防止直接越过完成条件 | INetReqTutorialProgressUpdate:9 |
-| 9 | 014 | 剧情角色 `request_adv_part_chara_get.php` | 003 剧本角色、模型和名称映射 | INetReqAdvPartCharaGet:9 |
-| 10 | 015 | 剧情赠礼列表 `request_adv_part_present_item_list.php` | 003 按实际剧情号和脚本事件号查礼物 | INetReqAdvPartPresentItemList:9 |
-| 11 | 016 | 领取剧情赠礼 `request_adv_part_present_item_user_add.php` | 015 有礼物的脚本须验证归属、容量与重复领取 | INetReqAdvPartPresentItemUserAdd:9 |
-| 12 | 017 | 记录剧情播放 `request_set_adv_part_play_flag.php` | 003 014 015 校验触发类型和解锁，含礼物脚本联验 016 | INetReqSetAdvPartPlayFlag:9 |
-| 13 | 028 | 消耗战斗点 `request_useBp.php` | 009 教程单场 BP 扣减，讨伐分支另验 | INetReqUseBp:9 |
-| 14 | 026 | 上报战斗任务 `request_mission_update_battle_param.php` | 009 教程战斗任务来源，普通战另验 | INetReqMissionUpdateBattleParam:9 |
-| 15 | 108 | 讨伐结算 `request_bigboss_result.php` | 028 教程首领结果、重复请求，讨伐分支另验 | INetReqBigBossResult:9 |
-| 16 | 013 | 完成教程 `request_tutorial_clear.php` | 011 012 017 026 108 核实教程完成条件与重试，联验已开放的登录奖励 | INetReqTutorialClear:9 |
-| 17 | 007 | 首页待播剧情 `request_adv_part_all_user_stock_home.php` | 013 017 仅推送已解锁且未收到 HOME 回执的剧情 | INetReqAdvPartAllUserStockHome:9 |
+| 8 | 011 | 已开放 · 教程进度更新 `request_tutorial_progress_update.php` | 010 教程检查点，防止直接越过完成条件 | INetReqTutorialProgressUpdate:9 |
+| 9 | 014 | 已开放 · 剧情角色 `request_adv_part_chara_get.php` | 003 剧本角色、模型和名称映射 | INetReqAdvPartCharaGet:9 |
+| 10 | 015 | 已开放 · 剧情赠礼列表 `request_adv_part_present_item_list.php` | 003 按实际剧情号和脚本事件号查礼物 | INetReqAdvPartPresentItemList:9 |
+| 11 | 016 | 已开放 · 领取剧情赠礼 `request_adv_part_present_item_user_add.php` | 015 有礼物的脚本须验证归属、容量与重复领取 | INetReqAdvPartPresentItemUserAdd:9 |
+| 12 | 017 | 已开放 · 记录剧情播放 `request_set_adv_part_play_flag.php` | 003 014 015 校验触发类型和解锁，含礼物脚本联验 016 | INetReqSetAdvPartPlayFlag:9 |
+| 13 | 028 | 消耗战斗点 `request_useBp.php` | 新教程跳过此请求，见[核对记录](FIRST_PLAY.md) | INetReqUseBp:9 |
+| 14 | 026 | 已开放 · 上报战斗任务 `request_mission_update_battle_param.php` | 新教程跳过此请求，见[核对记录](FIRST_PLAY.md) | INetReqMissionUpdateBattleParam:9 |
+| 15 | 108 | 讨伐结算 `request_bigboss_result.php` | 新教程跳过此请求，见[核对记录](FIRST_PLAY.md) | INetReqBigBossResult:9 |
+| 16 | 013 | 已开放 · 完成教程 `request_tutorial_clear.php` | 017 025 核实教程完成条件与重试，联验已开放的登录奖励 | INetReqTutorialClear:9 |
+| 17 | 007 | 已开放 · 首页待播剧情 `request_adv_part_all_user_stock_home.php` | 013 017 仅推送已解锁且未收到 HOME 回执的剧情 | INetReqAdvPartAllUserStockHome:9 |
 
 ### 03 邮件、余额与设置
 
 | 顺位 | 原号 | 用途与接口 | 前置能力与验收重点 | 客户端 |
 | ---: | --- | --- | --- | --- |
 | 18 | 027 | 已开放 · 更新货币 `request_update_money.php` | 存档钱包，核实余额读取和客户端刷新 | INetReqMoney:9 |
-| 19 | 069 | 打开邮件 `request_mail_open.php` | 027 邮件归属、有效期、附件容量和已领凭据 | INetReqMailOpen:9 |
-| 20 | 070 | 批量打开邮件 `request_mail_all_open.php` | 069 批量领取的部分失败规则及与单领并发 | INetReqMailAllOpen:9 |
+| 19 | 069 | 已开放 · 打开邮件 `request_mail_open.php` | 027 邮件归属、有效期、附件容量和已领凭据 | INetReqMailOpen:9 |
+| 20 | 070 | 已开放 · 批量打开邮件 `request_mail_all_open.php` | 069 批量领取的部分失败规则及与单领并发 | INetReqMailAllOpen:9 |
 | 21 | 067 | 已开放 · 选项更新 `request_option_set.php` | 选项读取与写入字段对照 | INetReqOptionSet:9 |
 | 22 | 068 | 已开放 · 通知设置 `request_remote_set.php` | 通知偏好与可写范围 | INetReqRemoteSet:9 |
 | 23 | 071 | 使用道具 `request_use_item.php` | 道具库存、作用目标、效果与消耗原子性 | INetReqUseItem:19 |
@@ -92,7 +92,7 @@
 | 26 | 036 | 已开放 · 收藏 `request_update_favorites_user_stock.php` | 031 按实例收藏，后续消耗检查 | INetUpdateFavoritesUserStock:9 |
 | 27 | 037 | 已开放 · 已读标记 `request_update_newflag_user_stock.php` | 031 按实例清除新标记 | INetReqUpdateCharaNewFlag:9 |
 | 28 | 033 | 单武将设置 `request_user_stock_chara_setting_update.php` | 031 对照设置读取，先明确自动出售和觉醒的生效点 | INetReqUserStockCharaSettingUpdate:9 |
-| 29 | 032 | 保存编队 `request_equip.php` | 009 031 编队归属、空槽和队长校验 | INetSetEquip:9 |
+| 29 | 032 | 已开放 · 保存编队 `request_equip.php` | 009 031 编队归属、空槽和队长校验 | INetSetEquip:9 |
 | 30 | 038 | 寄存列表 `request_mypage_chara_storage_room_chara.php` | 031 仓库容量与寄存状态 | INetReqMyPageCharaStorageRoomChara:9 |
 | 31 | 040 | 寄存武将 `request_send_chara_storage_room.php` | 032 038 保护编队和初始实例 | INetReqCharaSendStorageRoom:9 |
 | 32 | 039 | 取回武将 `request_return_chara_wating_room.php` | 038 040 取回容量和重复取回 | INetReqCharaReturnWatingRoom:9 |
@@ -107,31 +107,31 @@
 
 | 顺位 | 原号 | 用途与接口 | 前置能力与验收重点 | 客户端 |
 | ---: | --- | --- | --- | --- |
-| 39 | 055 | 好友列表 `request_stock_friend.php` | 既有好友关系和申请记录 | INetReqFriend:9 |
-| 40 | 054 | 好友首页 `request_friend_top.php` | 055 首页汇总与列表一致 | INetReqFriendTop:9 |
-| 41 | 061 | 查看好友 `request_check_friend.php` | 055 身份、可见范围与申请状态 | INetReqFriendChk:9 |
+| 39 | 055 | 已开放 · 好友列表 `request_stock_friend.php` | 既有好友关系和申请记录 | INetReqFriend:9 |
+| 40 | 054 | 已开放 · 好友首页 `request_friend_top.php` | 055 首页汇总与列表一致 | INetReqFriendTop:9 |
+| 41 | 061 | 已开放 · 查看好友 `request_check_friend.php` | 055 身份、可见范围与申请状态 | INetReqFriendChk:9 |
 | 42 | 062 | 查看队伍 `request_teaminfo.php` | 061 032 对方当前可借队伍 | INetReqTeamInfo:9 |
-| 43 | 057 | 待处理申请 `request_friend_pending.php` | 055 区分发出与收到的申请 | INetReqFriendPending:9 |
-| 44 | 056 | 提交好友申请 `request_request_friend.php` | 057 061 拒绝自申请和重复申请 | INetReqFriendRequest:20 |
-| 45 | 058 | 撤销申请 `request_friend_pending_delete.php` | 056 撤回与审批并发 | INetReqFriendPendingDelete:9 |
-| 46 | 059 | 审批申请 `request_approval_friend.php` | 056 双方名额和关系原子更新 | INetReqFriendApproval:20 |
-| 47 | 060 | 删除好友 `request_delete_friend.php` | 059 双向解除与既有借用记录 | INetReqFriendDelete:20 |
+| 43 | 057 | 已开放 · 待处理申请 `request_friend_pending.php` | 055 区分发出与收到的申请 | INetReqFriendPending:9 |
+| 44 | 056 | 已开放 · 提交好友申请 `request_request_friend.php` | 057 061 拒绝自申请和重复申请 | INetReqFriendRequest:20 |
+| 45 | 058 | 已开放 · 撤销申请 `request_friend_pending_delete.php` | 056 撤回与审批并发 | INetReqFriendPendingDelete:9 |
+| 46 | 059 | 已开放 · 审批申请 `request_approval_friend.php` | 056 双方名额和关系原子更新 | INetReqFriendApproval:20 |
+| 47 | 060 | 已开放 · 删除好友 `request_delete_friend.php` | 059 双向解除与既有借用记录 | INetReqFriendDelete:20 |
 | 48 | 063 | 邀请码 `request_invite_code.php` | 存档与持久数字身份映射 | 待查 |
 | 49 | 064 | 邀请码校验 `request_invitecode_check.php` | 063 校验邀请码，不推定邀请奖励 | INetChkInviteCode:9 |
-| 50 | 021 | 助战列表 `request_battle_friend_list.php` | 055 062 候选资格、陌生人规则及队长快照 | INetReqBattleFriendList:9 |
+| 50 | 021 | 已开放 · 助战列表 `request_battle_friend_list.php` | 055 062 候选资格、陌生人规则及队长快照 | INetReqBattleFriendList:9 |
 
 ### 06 关卡、普通战与助战结算
 
 | 顺位 | 原号 | 用途与接口 | 前置能力与验收重点 | 客户端 |
 | ---: | --- | --- | --- | --- |
-| 51 | 018 | 关卡列表 `request_mypage_stage.php` | 003 013 017 排期、解锁和回执 | INetReqMyPageStage:9 |
-| 52 | 019 | 区域列表 `request_mypage_area.php` | 018 区域配置、消耗与完成条件 | INetReqMyPageArea:9 |
+| 51 | 018 | 已开放 · 关卡列表 `request_mypage_stage.php` | 003 013 017 排期、解锁和回执 | INetReqMyPageStage:9 |
+| 52 | 019 | 已开放 · 区域列表 `request_mypage_area.php` | 018 区域配置、消耗与完成条件 | INetReqMyPageArea:9 |
 | 53 | 029 | 钥匙战解锁 `request_unlock_keybattle.php` | 019 钥匙来源、解锁范围与扣减 | INetUnlockKeyBattle:79 |
-| 54 | 020 | 战斗预览 `request_mypage_battle_start.php` | 009 019 021 预览敌人与助战，预览不登记发现 | INetReqMyPageBattleStart:21 |
-| 55 | 022 | 消耗体力 `request_useStamina.php` | 020 单场扣体力与免耗条件 | 待查 |
-| 56 | 023 | 战斗序列 `request_battleSeq.php` | 020 022 战斗实例、队伍快照与实际遭遇 | 待查 |
-| 57 | 024 | 战斗返回检查 `request_battle_return_check.php` | 023 中断恢复、已结算和失效状态 | INetReqBattleReturnCheck:9 |
-| 58 | 025 | 战斗结算 `request_battle_clr.php` | 023 024 胜负、收益、发现与重复结算，联验 026 | INetReqBattleClr:9 |
+| 54 | 020 | 已开放 · 战斗预览 `request_mypage_battle_start.php` | 009 019 021 预览敌人与助战，预览不登记发现 | INetReqMyPageBattleStart:21 |
+| 55 | 022 | 已开放 · 消耗体力 `request_useStamina.php` | 020 单场扣体力与免耗条件 | 待查 |
+| 56 | 023 | 已开放 · 战斗序列 `request_battleSeq.php` | 020 022 战斗实例、队伍快照与实际遭遇 | 待查 |
+| 57 | 024 | 已开放 · 战斗返回检查 `request_battle_return_check.php` | 023 中断恢复、已结算和失效状态 | INetReqBattleReturnCheck:9 |
+| 58 | 025 | 已开放 · 战斗结算 `request_battle_clr.php` | 023 024 胜负、收益、发现与重复结算，联验 026 | INetReqBattleClr:9 |
 | 59 | 066 | 助战奖励 `request_support_bonus.php` | 021 025 核实真实借用关系与奖励来源，双方入账去重 | INetReqSupportBonus:9 |
 | 60 | 006 | 助战通知 `request_support_notice.php` | 066 被借用方已入账批次，通知只消费一次 | INetReqSupportNotice:9 |
 
@@ -162,10 +162,10 @@
 
 | 顺位 | 原号 | 用途与接口 | 前置能力与验收重点 | 客户端 |
 | ---: | --- | --- | --- | --- |
-| 74 | 075 | 抽取参数二 `request_gacha_param2.php` | 正式池配置、展示形态，去除测试默认值依赖 | INetReqGachaParam2:9 |
+| 74 | 075 | 已开放 · 抽取参数二 `request_gacha_param2.php` | 正式池配置、展示形态，去除测试默认值依赖 | INetReqGachaParam2:9 |
 | 75 | 076 | 抽取参数 `request_gacha_param.php` | 核实与 075 的版本和入口差异 | INetReqGachaParam:9 |
 | 76 | 077 | 友情抽取 `request_friend_gacha.php` | 075 031 友情点、免费次数、权重与入库 | 待查 |
-| 77 | 078 | 活动抽取 `request_campaign_gacha.php` | 075 031 活动排期、券和箱池余量 | INetReqCampaignGacha:9 |
+| 77 | 078 | 已开放 · 活动抽取 `request_campaign_gacha.php` | 075 031 活动排期、券和箱池余量 | INetReqCampaignGacha:9 |
 | 78 | 081 | 重置箱池 `request_box_gacha_reset.php` | 078 重置条件与轮次隔离 | INetBoxGachaReset:83 |
 | 79 | 080 | 阶梯选择 `request_get_select_stepup_gacha.php` | 075 阶梯选择、实际池和轮次 | INetReqGetSelectStepUpGacha:9 |
 | 80 | 079 | 阶梯抽取 `request_stepup_gacha.php` | 080 券抽消耗、轮次推进与结果凭据 | 待查 |

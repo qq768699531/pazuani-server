@@ -50,6 +50,7 @@ class SignedRequestCase(unittest.TestCase):
         h.server = SimpleNamespace(db=self.db, character_inventory_enabled=True,
                                    character_placeholder_defaults=getattr(self, "placeholder_defaults", True),
                                    tutorial_definitions=getattr(self, "tutorial_definitions", None),
+                                   story_gift_catalog=getattr(self, "story_gift_catalog", {}),
                                    character_catalog=self.catalog, original_config=self.config)
         h.path = "/~app03/v63000/" + action + ".php"
         cipher, signing, _ = self.config
@@ -77,6 +78,8 @@ class SignedRequestCase(unittest.TestCase):
         self.assertEqual(sig, wire_protocol.sign(header + "\n" + data, signing))
         if expected is mock.ANY:
             self.assertNotEqual(json.loads(header)["id"], 0)
+        elif isinstance(expected, tuple):
+            self.assertIn(json.loads(header)["id"], expected)
         else:
             self.assertEqual(json.loads(header)["id"], expected)
         self.last_header = json.loads(header)
@@ -157,9 +160,8 @@ class PublishedRoutesTests(SignedRequestCase):
         self.assertFalse(signed_dispatch.OPEN_PATHS - service.IMPLEMENTED_POST_PATHS)
         self.assertIn(service.SAVE_CREATE_PATH, signed_dispatch.OPEN_PATHS)
         self.assertTrue({service.CHARACTER_SYNTHESIS_PATH,
-                         service.FRIEND_GACHA_PATH, service.SUPPORT_NOTICE_PATH,
-                         service.ADV_STOCK_HOME_PATH, service.ADV_PLAY_FLAG_PATH,
-                         service.ADV_PRESENT_LIST_PATH}.isdisjoint(signed_dispatch.OPEN_PATHS))
+                         service.FRIEND_GACHA_PATH, service.SUPPORT_NOTICE_PATH}.isdisjoint(signed_dispatch.OPEN_PATHS))
+        self.assertIn(service.ADV_PLAY_FLAG_PATH, signed_dispatch.OPEN_PATHS)
         self.assertEqual(self.post("request_savedata_check"), {"result": 1})
         self.post("request_savedata_create", user="new", character_id=0, inviteCode="", http=503)
         self.assertFalse(database.player.save_exists(self.db, "new"))
@@ -254,7 +256,8 @@ class PublishedRoutesTests(SignedRequestCase):
         database.player.record_story_played(self.db, "1", 101, 1)
         self.assertEqual(self.post(action, adv_part_id=102, area_id=-1)["start_event_id"], 102)
         self.assertEqual(database.player.played_story_events(self.db, "1"), [(101, 1)])
-        self.post("request_set_adv_part_play_flag", adv_part_id=102, event_type=1, expected=400)
+        self.assertIsNone(self.post("request_set_adv_part_play_flag", adv_part_id=102, event_type=1))
+        self.assertEqual(self.post(action, adv_part_id=103, area_id=-1)["start_event_id"], 103)
 
     def test_signed_level_table_uses_defined_stars_and_cumulative_thresholds(self):
         action = "request_lvup_param"
@@ -413,14 +416,14 @@ class PublishedRoutesTests(SignedRequestCase):
         enemy, = wave["slot_array"]
         self.assertEqual(enemy["chara_id"], 89)
         # The signed response converts model file 52 to client index 51.
-        self.assertEqual(enemy["param"], dict(self.catalog[89]["param"], model_id=51, costume_change_id=-1))
+        self.assertEqual(enemy["param"], dict(self.catalog[89]["param"], model_id=51,
+                                              costume_change_id=-1, em_race=1))
         self.assertEqual(self.post("request_stock", user="2"), stock)
         self.assertEqual(wallet.balance(self.db, "2"), balance)
         self.assertEqual(database.player.tutorial_character(self.db, "2"), 73)
 
     def test_new_tutorial_rejects_unsupported_state_mode_and_missing_enemy(self):
-        for user in ("1", "missing"):
-            self.post("request_new_tutorial", user=user, cam_mode=False, http=409)
+        self.post("request_new_tutorial", user="missing", cam_mode=False, http=409)
         for fields in ({}, {"cam_mode": 0}, {"cam_mode": True}):
             self.post("request_new_tutorial", user="2", http=400, **fields)
         self.catalog = {73: self.catalog[73]}
@@ -515,13 +518,22 @@ class PublishedRoutesTests(SignedRequestCase):
         self.assertIn("closed", self.last_header["description"])
 
 
+def configure_ordinary_area(db):
+    area = dict(stage_id=1, area_id=1, stage_name="Test stage", area_name="Test area", adv_part_id=0,
+                requires=[], area_consumption=1, money=50, exp=10, bg_id=1,
+                bgm_id=1, boss_bgm_id=1, game_time=60, enemies=[dict(chara_id=73, lv=1)])
+    (db.runtime / "battle_v63000.json").write_text(json.dumps([area]), encoding="utf-8")
+
+
 class SimulationTests(SignedRequestCase):
     """Exercise archived handlers in isolation. PublishedRoutesTests covers public access."""
 
     def setUp(self):
         # Story and battle suites also reuse this fixture as an unbound method.
         SignedRequestCase.setUp(self)
+        configure_ordinary_area(self.db)
         self.enterContext(mock.patch("game.signed_dispatch.OPEN_PATHS", service.IMPLEMENTED_POST_PATHS))
+        self.enterContext(mock.patch("game.gacha.published_pool", return_value=True))
 
     def test_raid_uses_public_character_snapshot_discovers_only_at_battle_start(self):
         database.player.mark_tutorial_complete(self.db, "1")
@@ -568,15 +580,15 @@ class SimulationTests(SignedRequestCase):
         self.catalog.update({key: catalog[key] for key in (1, 5, 9, 13, 17)})
         database.player.mark_tutorial_complete(self.db, "1")
         character_inventory.initialize_helpers(self.db, self.catalog)
-        rows = self.post("request_battle_friend_list")["drawList"]
+        rows = self.post("request_battle_friend_list", big_boss=False)["drawList"]
         self.assertEqual([row["param"]["equip"]["char_id"] for row in rows], [1, 5, 9, 13, 17])
         self.assertTrue(all(row["wanderer"] and not row["param"]["approval"] for row in rows))
         self.assertEqual(len({row["param"]["name"] for row in rows}), 5)
         self.assertEqual(len({row["param"]["friend_id"] for row in rows}), 5)
         character_inventory.initialize_helpers(self.db, self.catalog)
-        self.assertEqual(self.post("request_battle_friend_list")["drawList"], rows)
+        self.assertEqual(self.post("request_battle_friend_list", big_boss=False)["drawList"], rows)
         self.assertEqual(self.post("request_stock_friend")["friends"], [])
-        self.assertEqual(len(self.post("request_battle_friend_list", "helper-05")["drawList"]), 4)
+        self.assertEqual(len(self.post("request_battle_friend_list", "helper-05", big_boss=False)["drawList"]), 4)
         target = rows[1]["param"]["friend_id"]
         for boss in (False, True):
             compo = self.post("request_battle_compo", help=target, discovery=0, big_boss=boss)
@@ -590,9 +602,9 @@ class SimulationTests(SignedRequestCase):
         notice = self.post("request_support_notice")
         self.assertEqual((notice["friendNum"], notice["wandererNum"]), (0, 1))
         self.assertEqual(self.post("request_support_notice")["wandererNum"], 0)
-        used = self.post("request_battle_friend_list")["drawList"][1]
+        used = self.post("request_battle_friend_list", big_boss=False)["drawList"][1]
         self.assertEqual((used["point"], used["useCount"]), (0, 1))
-        self.assertEqual(self.post("request_battle_friend_list", "2")["drawList"][1]["useCount"], 0)
+        self.assertEqual(self.post("request_battle_friend_list", "2", big_boss=False)["drawList"][1]["useCount"], 0)
         boss = self.post("request_bigboss_list")["bossList"][0]
         self.post("request_bigboss_battleSeq", uid=boss["uniqueID"], finder_id=boss["finderID"],
                   lv=boss["lv"], use_bp=1, helper_id=target)
@@ -601,12 +613,12 @@ class SimulationTests(SignedRequestCase):
         character_inventory.acquire_starter(self.db, "helper-01", 1, 73, self.catalog)
         self.catalog.update(character_definitions.load(self.db))
         character_inventory.initialize_helpers(self.db, self.catalog)
-        rows = self.post("request_battle_friend_list")["drawList"]
+        rows = self.post("request_battle_friend_list", big_boss=False)["drawList"]
         self.assertEqual(len(rows), 4)
         self.assertEqual(database.player.tutorial_character(self.db, "helper-01"), 73)
         self.assertTrue(database.player.delete_save(self.db, "helper-05"))
         character_inventory.acquire_starter(self.db, "helper-05", 1, 73, self.catalog)
-        self.assertEqual(len(self.post("request_battle_friend_list")["drawList"]), 3)
+        self.assertEqual(len(self.post("request_battle_friend_list", big_boss=False)["drawList"]), 3)
 
     def test_friend_lifecycle(self):
         self.assertEqual(self.post("request_stock_friend"), {"friends": [], "friend_req": [], "friendUseList": []})
@@ -628,7 +640,7 @@ class SimulationTests(SignedRequestCase):
         self.assertTrue(self.post("request_approval_friend", "2", tgt_id=1)["status"])
         self.assertEqual(self.post("request_stock_friend")["friends"][0]["friend_id"], 2)
         self.assertEqual(self.post("request_my_friend_data", "2")["friendList"][0]["id"], 1)
-        self.assertEqual(self.post("request_battle_friend_list")["drawList"][0]["param"]["friend_id"], 2)
+        self.assertEqual(self.post("request_battle_friend_list", big_boss=False)["drawList"][0]["param"]["friend_id"], 2)
         self.assertEqual(self.post("request_teaminfo", tgt_user_id=2)["equip_array"][0]["char_id"], 73)
         self.post("request_delete_friend", "2", tgt_id=1)
         self.assertEqual(self.post("request_stock_friend")["friends"], [])
@@ -792,45 +804,35 @@ class SimulationTests(SignedRequestCase):
         self.assertFalse(self.post("request_gift_param_list")["allGiftList"])
         self.assertEqual(wallet.balance(self.db, "1")["money"], before+250)
 
-    def test_progress_unlocks_campaign_without_creating_boosts(self):
+    def test_normal_battles_do_not_implicitly_activate_campaign(self):
         database.player.mark_tutorial_complete(self.db, "1")
         self.assertFalse(self.post("request_chara_boost_data")["boost_list"])
-        with mock.patch("game.training.random.random", return_value=1):
-            for i in range(3):
-                self.post("request_battleSeq", area_id=1)
-                self.post("request_battle_clr", btlclr_json='{"area_id":1}')
+        for _ in range(3):
+            self.post("request_battleSeq", area_id=1, cam_mode=False, help_user_id=0)
+            self.post("request_useStamina", area_id=1, cam_mode=False, use_stamina=-1)
+            self.post("request_battle_clr", btlclr_json='{"area_id":1}')
         with mock.patch("game.server_clock.unix_seconds", return_value=604799):
             self.assertEqual(self.post("request_chara_boost_data"), {"boost_list": []})
-            self.assertEqual(self.post("request_syn_cam")["rate"], 1.5)
-        with mock.patch("game.server_clock.unix_seconds", return_value=604800):
             self.assertEqual(self.post("request_syn_cam")["rate"], 1.0)
 
-    def test_enemy_preview_retry_and_actual_grant(self):
+    def test_enemy_preview_retry_and_no_implicit_grant(self):
         database.player.mark_tutorial_complete(self.db, "1")
-        previous = 41
-        for roll in (0.01, 0.99):
-            preview = self.post("request_mypage_battle_start", area_id=1)["area_param"]
-            char = preview["battle_array"][0]["target_id"]
-            self.assertEqual(preview["area_ryo"], 50 if roll < .3 else 55)
-            self.assertNotEqual(char, previous)
-            previous = char
-            with mock.patch("game.training.random.random", return_value=roll) as rng:
-                seq = self.post("request_battleSeq", area_id=1)
-                self.assertEqual(seq, self.post("request_battleSeq", area_id=1))
-                rng.assert_called_once()
-            slot = seq["battle_sequence"][0]["slot_array"][0]
-            self.assertEqual((slot["chara_id"], slot["param"]["em_id"]), (char, char))
-            self.assertEqual(slot["param"]["model_id"] + 1, self.catalog[char]["model_id"])
-            clear = self.post("request_battle_clr", btlclr_json='{"area_id":1,"chara_id":41}')
-            self.assertEqual([u["char_id"] for u in clear["chara_array"]], [char] if roll < .3 else [])
-            self.assertEqual(clear["get_money"], preview["area_ryo"])
-            for row in seq["block_y"]:
-                colors = row["block_x"]
-                self.assertFalse(any(a == b == c for a,b,c in zip(colors, colors[1:], colors[2:])))
-            if clear["chara_array"]:
-                self.assertIn(clear["chara_array"][0], self.post("request_stock")["stock_array"])
-                self.assertEqual(clear["first_flag"], [1])
-        self.assertEqual(character_inventory.count(self.db, "1")["num"], 2)
+        args = dict(area_id=1, cam_mode=False)
+        preview = self.post("request_mypage_battle_start", **args)["area_param"]
+        self.assertEqual(preview["battle_array"][0]["target_id"], 73)
+        seq = self.post("request_battleSeq", **args, help_user_id=0)
+        self.assertEqual(seq, self.post("request_battleSeq", **args, help_user_id=0))
+        slot = seq["battle_sequence"][0]["slot_array"][0]
+        self.assertEqual((slot["chara_id"], slot["param"]["em_id"]), (73, 73))
+        self.assertEqual(slot["param"]["model_id"] + 1, self.catalog[73]["model_id"])
+        self.post("request_useStamina", **args, use_stamina=-1)
+        clear = self.post("request_battle_clr", btlclr_json='{"area_id":1,"chara_id":41}')
+        self.assertEqual(clear["chara_array"], [])
+        self.assertEqual(clear["get_money"], preview["area_ryo"])
+        for row in seq["block_y"]:
+            colors = row["block_x"]
+            self.assertFalse(any(a == b == c for a,b,c in zip(colors, colors[1:], colors[2:])))
+        self.assertEqual(character_inventory.count(self.db, "1")["num"], 1)
 
     def test_reward_skill_is_server_selected_and_frozen_at_sequence_creation(self):
         database.player.mark_tutorial_complete(self.db, "1")
@@ -838,17 +840,17 @@ class SimulationTests(SignedRequestCase):
         skill.update(em_cnattypeid=43, em_cnat_cf=1.5)
         params = dict(area_id=1, cam_mode=False)
         before = wallet.balance(self.db, "1")["money"]
-        self.post("request_useStamina", **params, use_stamina=1)
         self.post("request_battleSeq", **params, help_user_id=0)
+        self.post("request_useStamina", **params, use_stamina=1)
         skill.update(em_cnattypeid=21, em_cnat_cf=2.0)
         self.post("request_battleSeq", **params, help_user_id=0)
         result = self.post("request_battle_clr", btlclr_json=json.dumps(
             {"area_id": 1, "skill_rates": {"money": 999999}}))
         self.assertEqual((result["get_money"], result["get_exp"]), (75, 10))
         self.assertEqual(wallet.balance(self.db, "1")["money"], before + 75)
-        self.post("request_useStamina", **params, use_stamina=1)
         self.post("request_battleSeq", **params, help_user_id=0)
-        self.assertEqual(self.post("request_battle_clr", btlclr_json='{"area_id":1}')["get_exp"], 22)
+        self.post("request_useStamina", **params, use_stamina=1)
+        self.assertEqual(self.post("request_battle_clr", btlclr_json='{"area_id":1}')["get_exp"], 20)
 
     def test_mobage_largest_generated_id_can_confirm_training(self):
         mobage_account.login(self.db, "other", "Other", "2147483646")
@@ -872,7 +874,7 @@ class SimulationTests(SignedRequestCase):
         slot = seq["battle_sequence"][0]["slot_array"][0]
         self.assertEqual(slot["param"]["em_race"], 1)
         self.assertEqual(self.catalog[slot["chara_id"]]["param"]["em_race"], 2)
-        self.assertEqual(seq["boss_get_info"]["boss_param"]["em_race"], 2)
+        self.assertFalse(seq["boss_get_info"]["get_flag"])
         self.post("request_useBp", expected=2008)
         for cost in (-2, 0, 2, True, -1.0, "-1", None):
             with self.subTest(cost=cost):
@@ -893,8 +895,8 @@ class SimulationTests(SignedRequestCase):
         self.assertEqual(self.post("request_mypage_battle_start", **start)["area_param"]["area_consumption"], 1)
         self.post("request_battle_compo", help=0, discovery=0, big_boss=False)
         before = wallet.balance(self.db, "1")["money"]
-        self.post("request_useStamina", **start, use_stamina=1)
         seq = self.post("request_battleSeq", **start, help_user_id=0)
+        self.post("request_useStamina", **start, use_stamina=1)
         self.assertIsNone(seq["puzzle_mission"])
         self.assertTrue(self.post("request_battle_return_check", return_key=seq["return_key"])["battle"])
         self.assertEqual(seq, self.post("request_battleSeq", **start, help_user_id=0))
@@ -1493,14 +1495,14 @@ class SimulationTests(SignedRequestCase):
         fixtures.open_pool(self.db, "boss", self.catalog)
         database.player.mark_tutorial_complete(self.db, "1")
         self.post("request_stepup_gacha", expected=400)
-        self.post("request_useStamina", area_id=1, use_stamina=1)
+        self.post("request_battleSeq", area_id=1, cam_mode=False, help_user_id=0)
+        self.post("request_useStamina", area_id=1, cam_mode=False, use_stamina=1)
+        self.post("request_battle_clr", btlclr_json='{"area_id":1}')
         report = {key: 10 for key, _, _ in missions.GOALS}
         for _ in range(2):
             self.post("request_mission_update_battle_param", **report, defeat_enemy_array=[])
         self.assertEqual(self.post("request_mission")["m_user_data"][0]["em_mission_line"], 0)
-        self.post("request_battle_clr", btlclr_json='{"area_id":1}')
-        self.assertEqual(self.post("request_mission")["m_user_data"][0]["em_mission_line"], 8)
-        self.assertEqual(self.post("request_gacha_param")["friend_p"], 170)
+        self.assertEqual(self.post("request_gacha_param")["friend_p"], 0)
         self.assertEqual(self.post("request_bigboss_top")["point"], 0)
         self.assertEqual(self.post("request_bigboss_history")["historys"], [])
         self.post("create_bill_item", sale_id=16, sub_id=-1, quantity=3)
@@ -1514,7 +1516,7 @@ class SimulationTests(SignedRequestCase):
         self.assertEqual(draw["gacha_result"]["chara_array"][0]["param"]["rarity_id"],
                          max(row["param"]["rarity_id"] for row in self.catalog.values()))
         self.post("request_boss_gacha", chara_id=73)
-        self.assertEqual(self.post("request_gacha_param")["friend_p"], 170)
+        self.assertEqual(self.post("request_gacha_param")["friend_p"], 0)
 
     def test_friend_gifts_and_support(self):
         self.post("request_request_friend", tgt_id=2)
@@ -1522,7 +1524,7 @@ class SimulationTests(SignedRequestCase):
         for delta in (10, 0):
             self.assertEqual(self.post("request_support_bonus", tgtId=2, point=500)["friend_p_add"], delta)
         self.assertEqual(self.post("request_stock_friend")["friendUseList"], [2])
-        self.assertEqual(self.post("request_battle_friend_list")["drawList"][0]["useCount"], 1)
+        self.assertEqual(self.post("request_battle_friend_list", big_boss=False)["drawList"][0]["useCount"], 1)
         old = wallet.balance(self.db, "2")["money"]
         self.post("request_quest_user_add_present", send_user_id=2, em_num=50000, expected=2502)
         for mode, field in (("sugoroku", "friend_id"),):
@@ -1705,7 +1707,10 @@ class SimulationTests(SignedRequestCase):
             seq = self.post(f"request_{mode}_event_start")
             self.assertEqual(seq["m_area_param"]["area_id"], 1)
             flags = dict(b_survival=int(mode=="survival"), b_sugoroku=int(mode=="sugoroku"))
-            clear = self.post("request_battle_clr", btlclr_json='{"area_id":1}', **flags)
+            self.post("request_battle_clr", btlclr_json='{"area_id":1}', expected=400, **flags)
+            from game import event_battles
+            with database.activities.transaction(self.db) as tx:
+                clear = event_battles.clear(tx, "1", flags)
             self.assertEqual(clear["get_money"], 50)
             if mode == "survival":
                 self.post("request_survival_user_update", times=999)

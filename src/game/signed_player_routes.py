@@ -21,7 +21,7 @@ from game import service
 from game import character_boost
 from game import login_bonus
 from game import gifts
-from game.signed_result import RESPONDED, UNHANDLED
+from game.signed_result import RESPONDED, UNHANDLED, business_error
 
 
 def dispatch(self, payload):
@@ -167,6 +167,12 @@ def dispatch(self, payload):
     elif self.path in (service.MAIL_LIST_PATH, service.MAIL_OPEN_PATH,
                        service.MAIL_ALL_OPEN_PATH):
         user_id = service.parse_user_id(payload)
+        if self.path != service.MAIL_LIST_PATH:
+            fields = {"session_id", "user_id", "device_id"}
+            if self.path == service.MAIL_OPEN_PATH:
+                fields.add("uid")
+            if payload.keys() != fields:
+                raise ValueError("invalid mail open fields")
         try:
             if self.path == service.MAIL_LIST_PATH:
                 data = mail.list_mail(self.server.db, user_id, payload.get("page"))
@@ -246,7 +252,11 @@ def dispatch(self, payload):
             return RESPONDED
         stages = []
         if database.player.is_tutorial_complete(self.server.db, user_id):
-            stages = training.stages(self.server.db, user_id, payload["cam_mode"], payload["adv_event_mode"])
+            try:
+                stages = training.stages(self.server.db, user_id, payload["cam_mode"], payload["adv_event_mode"],
+                                         self.server.character_catalog)
+            except LookupError:
+                return business_error(self, 400, "battle_schedule_unavailable", "Battle schedule unavailable")
             if payload["adv_event_mode"] and not stages:
                 logging.warning("No unlocked story stages. Check runtime/story_v63000.json and prerequisites.")
         data = {"stage_array": stages, "survival_info": None, "grace_road_info": None}

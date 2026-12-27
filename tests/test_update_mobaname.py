@@ -5,6 +5,7 @@ import tempfile
 import unittest
 from database.core import StorageConflict, StorageError
 from tests.mysql_instance import test_db
+from tests import fixtures
 from .isolated_server import endpoint
 from email.message import Message
 from urllib.parse import urlencode
@@ -176,6 +177,36 @@ class UpdateMobanameTests(unittest.TestCase):
         self.assertEqual(character_inventory.stock(self.paths, "42", self.characters)["stock_array"], stock)
         battle = json.loads(post(service.TUTORIAL_BATTLE_PATH, cam_mode=False))
         self.assertEqual(battle["chara_id"], stock[0]["char_id"])
+        def action(name, **fields):
+            data = post(f"/~app03/v63000/request_{name}.php", **fields)
+            return json.loads(data) if data else None
+
+        self.assertTrue(action("tutorial_progress")["new_tutorial"])
+        self.assertEqual(action("battle_compo", help=0, discovery=0, big_boss=False)
+                         ["equip_array"][0]["char_id"], 1)
+        for kind in (1, 2):
+            action("adv_part_data", adv_part_id=1, area_id=-1)
+            action("adv_part_present_item_list", adv_part_id=1, event_type=kind)
+            action("set_adv_part_play_flag", adv_part_id=1, event_type=kind)
+            if kind == 1:
+                result = action("battle_clr", btlclr_json='{"area_id":1}', b_survival=2,
+                                b_sugoroku=0, sugoroku_id=0, puzzle_mission_clear_num=0,
+                                medal_boost_rate=1.0)
+                self.assertEqual(result["clr_num"], 1)
+        self.server = self.make_server()
+        self.assertEqual(action("tutorial_progress")["progress"], 8)
+        action("tutorial_clear")
+        self.assertEqual(action("title_param", vc="63000")["br"], service.TITLE_OPEN_HOME)
+        self.assertEqual(action("item_param", itm_id=22)["item_param"]["icon_id"], 65)
+        fixtures.open_pool(self.paths, "black", [4])
+        self.assertEqual(action("gacha_param2")["black"]["num"], 1)
+        self.assertEqual(action("campaign_gacha", gacha_id=24)["chara_array"][0]["char_id"], 4)
+        self.server = self.make_server()
+        action("tutorial_clear")
+        self.assertEqual(action("gacha_param2")["black"]["num"], 0)
+        self.assertEqual(sorted(u["char_id"] for u in action("stock")["stock_array"]), [1, 4])
+        stages = action("mypage_stage", cam_mode=True, adv_event_mode=True)
+        self.assertEqual([stage["stage_id"] for stage in stages["stage_array"]], [101])
 
         with self.assertLogs(level="WARNING") as logs:
             denied = self.signed_request(self.server, service.SUPPORT_NOTICE_PATH, payload)

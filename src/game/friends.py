@@ -11,7 +11,10 @@ from game import server_clock
 
 def _name(tx, user):
     settings = tx.home_settings(user)
-    return (settings and settings[0]) or tx.account_display_name(user) or "Local test"
+    if not settings or not settings[0]:
+        raise LookupError("missing player home name")
+    numeric_rules.validate_display_name(settings[0])
+    return settings[0]
 
 
 def my_friends(db, user):
@@ -33,7 +36,7 @@ def my_friends(db, user):
 
 
 def limits(tx, user, rules):
-    level = commander_state.position(tx, user, rules).level if tx.commander_experience(user) is not None else 1
+    level = commander_state.position(tx, user, rules).level
 
     def limit(key):
         growth = rules[key]
@@ -90,6 +93,8 @@ def _change_friendship(db, tx, user, other, action, linked, rules, full):
 
 
 def handle(db, user, action, payload, catalog):
+    if action == "battle_friend_list" and type(payload.get("big_boss")) is not bool:
+        raise ValueError("big_boss must be boolean")
     if action == "invite_code":
         with database.friends.transaction(db) as tx:
             return {"user_id": tx.public_id(user)}
@@ -143,7 +148,8 @@ def handle(db, user, action, payload, catalog):
     if action == "friend_pending":
         return {"pending_list": pending}
     if action == "battle_friend_list":
-        return {"drawList": [{"param": row, "point": 0 if busy else 10,
+        # 066 remains closed. Never advertise points the battle cannot pay out.
+        return {"drawList": [{"param": row, "point": 0,
                               "use_timer": 86400-elapsed if busy else 0,
                               "wanderer": not row["approval"], "useCount": int(busy)}
                              for row in friends + requests for busy in [row["friend_id"] in used]]}

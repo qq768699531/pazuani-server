@@ -13,6 +13,7 @@ from game.domain import synthesis
 from game import numeric_rules
 from game import puzzle_rules
 from game import server_clock
+from game import shop_limits
 from game.domain.gacha import RequestConflict, allocate_serials, validate_draw
 
 MAX_INVENTORY = character_inventory.MAX_INT
@@ -34,6 +35,11 @@ BILL_TABS = {
 }
 TICKETS = {kind: item for kind, _, item in BILL_TABS.values() if item}
 TAB_ORDER = -2
+
+
+def published_pool(kind):
+    """Pools served through the v63000 general draw page and campaign action."""
+    return kind == "black"
 
 
 def step_kind(group):
@@ -375,12 +381,23 @@ def material_balance(tx, user, cost):
     return tx.value(user, "friend") if cost.amount else 0
 
 
+def _stock_blocked(tx, user, kind):
+    # MyPageGachaTop checks IsStockCharaOverLitleTooMuch (0x731710–0x731728)
+    # before a draw. Apply this only to the published ticket pool.
+    if kind != "black":
+        return False
+    inventory = database.character.CharacterInventoryTransaction(tx.definition_connection())
+    return inventory.character_count(user) >= shop_limits.saved_limits(tx, user)["storage"] + 50
+
+
 def material_panel(tx, user, kind, now):
     """只展示余额足够且当前请求线路支持的单抽或十连。"""
     cost = tx.draw_cost(kind)
     balance = material_balance(tx, user, cost)
     free = remaining_free_singles(tx, user, kind, cost, now) > 0
-    if free:
+    if _stock_blocked(tx, user, kind):
+        count = 0
+    elif free:
         count = 1
     elif balance < cost.amount:
         count = 0
@@ -395,6 +412,8 @@ def material_panel(tx, user, kind, now):
 
 
 def _charge_draw(tx, user, kind, count, now):
+    if _stock_blocked(tx, user, kind):
+        raise LookupError("character stock over limit")
     cost = tx.draw_cost(kind)
     required = cost.amount * (count if kind in database.gacha.UNIT_COSTS else 1)
     if not required:

@@ -8,7 +8,7 @@ from game import gacha
 from game import numeric_rules
 from game import recovery
 from game import server_clock
-from game import tutorial_fixture
+from game import tutorial_catalog
 from game import wallet
 
 RATES = {1: 1.0, 2: 2.5, 3: 4.0}
@@ -109,7 +109,7 @@ def prize(level):
     return 50 + 5 * (level - 1)
 
 
-def _board(key):
+def board(key):
     rng = random.Random(key)
     rows = []
     for y in range(5):
@@ -132,8 +132,8 @@ def build(catalog, char, name, level, hp, cost, rate=1.0, key=None, *, enemy_par
     defense = level-1
     param.update(em_hpmini=hp, em_hpmax=hp, em_hpnow=hp, em_maxlv=max(level, param["em_maxlv"]),
                  em_def=defense, em_cnt=max(1, 3-level//30), em_atmini=attack, em_atmax=attack, em_atrate=1.0, em_hprate=1.0)
-    seq = tutorial_fixture.build_tutorial_battle(char)["battleSeq"]
-    seq.update(return_key=key, block_y=_board(key), atk_rate=rate)
+    seq = tutorial_catalog.battle_response({"char_id": char, "lv": level}, char, param)["battleSeq"]
+    seq.update(return_key=key, block_y=board(key), atk_rate=rate)
     slot = seq["battle_sequence"][0]["slot_array"][0]
     slot.update(lv=level, param=param, em_startcnt=max(1, param["em_cnt"]), boss=True,
                 em_lvbalance=0, em_hpplus=0, em_atpuls=0, em_defpuls=0, skill_id0=0, skill_id1=0,

@@ -2,12 +2,6 @@
 
 from game import tutorial_catalog
 
-# 教程查询物品 22；图集存在 item_22，原版参数与对应关系尚未确认。
-TUTORIAL_ITEM_ID = 22
-TUTORIAL_ITEM_PARAMETERS = {
-    "use_item_id": 22, "name": "Local test", "txt": "", "ctgry_id": 0, "icon_id": 22,
-}
-
 
 def build_tutorial_level_data():
     # Original client protocol keys for the local star level-up table.

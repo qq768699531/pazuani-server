@@ -1,0 +1,184 @@
+"""Android 6.3.0 signed requests, see docs/FORMATION_LIVE.md."""
+
+from concurrent.futures import ThreadPoolExecutor
+import threading
+
+import database.core
+import database.player
+import database.restaurant
+from game import character_definitions, character_inventory, tutorial_catalog
+from tests.test_simulated_routes import SignedRequestCase
+
+
+class FormationLiveTests(SignedRequestCase):
+    def test_fresh_catalog_starters_fit_together_at_commander_level_one(self):
+        self.catalog = character_definitions.load(self.db)
+        self.tutorial_definitions = tutorial_catalog.load(self.db, self.catalog)
+        for selection, character_id in enumerate((1, 5, 9)):
+            user = str(11 + selection)
+            self.post("request_savedata_create", user, character_id=selection, inviteCode="")
+            unit, = self.post("request_stock", user)["stock_array"]
+            self.assertEqual(unit["char_id"], character_id)
+        # The other two copies are isolated test grants, not extra starter rewards.
+        for character_id in (5, 9):
+            character_inventory.grant(self.db, "11", character_definitions.stock_character(
+                self.catalog, character_id, db=self.db))
+        self.post("request_equip", "11", equip_tbl_id=0, tbl_id0_id0=1, tbl_id0_sn0=0,
+                  tbl_id0_id1=5, tbl_id0_sn1=0, tbl_id0_id2=9, tbl_id0_sn2=0)
+        result = self.post("request_battle_compo", "11", help=0, discovery=0, big_boss=False)
+        self.assertEqual(result["user_level"], 1)
+        self.assertEqual([(row["char_id"], row["param"]["cost"], row["param"]["em_attribute"])
+                          for row in result["equip_array"][:3]], [(1, 3, 0), (5, 3, 1), (9, 3, 2)])
+
+    def test_rejected_borrow_does_not_register_the_other_player_or_change_discovery(self):
+        database.player.mark_tutorial_complete(self.db, "1")
+        before = self.post("request_dukan")
+        for fields in (dict(help=True, discovery=0, big_boss=False),
+                       dict(help=0, discovery=2**31, big_boss=True),
+                       dict(help=0, discovery=0, big_boss=1),
+                       dict(help=0, big_boss=False)):
+            self.post("request_battle_compo", http=400, **fields)
+        self.post("request_battle_compo", help=2, discovery=73, big_boss=False, http=409)
+        self.assertEqual(self.post("request_dukan"), before)
+        with database.core.connect(self.db) as db:
+            self.assertEqual(db.execute("SELECT COUNT(*) FROM friend_ids").fetchone()[0], 0)
+
+    def test_concurrent_approval_and_withdrawal_leave_one_consistent_relationship(self):
+        self.post("request_request_friend", tgt_id=2)
+        ready = threading.Barrier(2)
+
+        def request(action, user, **payload):
+            ready.wait(timeout=5)
+            return self.post(action, user, **payload)
+
+        with ThreadPoolExecutor(max_workers=2) as executor:
+            approval = executor.submit(request, "request_approval_friend", "2", tgt_id=1)
+            withdrawal = executor.submit(request, "request_friend_pending_delete", "1", friend_id=2)
+            approved = approval.result()["status"]
+            withdrawal.result()
+        self.assertEqual(self.post("request_friend_top", "2")["num_friend_request"], 0)
+        self.assertEqual(self.post("request_friend_pending")["pending_list"], [])
+        for user, other in (("1", 2), ("2", 1)):
+            rows = self.post("request_my_friend_data", user)["friendList"]
+            self.assertEqual([row["id"] for row in rows], [other] if approved else [])
+
+    def test_candidate_and_borrowed_leader_follow_team_changes_without_granting_the_unit(self):
+        for user in ("1", "2"):
+            database.player.mark_tutorial_complete(self.db, user)
+        self.post("request_battle_friend_list", http=400)
+        self.post("request_battle_friend_list", big_boss=0, http=400)
+        self.assertEqual(self.post("request_battle_friend_list", big_boss=False)["drawList"], [])
+        self.post("request_request_friend", tgt_id=2)
+        self.post("request_approval_friend", "2", tgt_id=1)
+        own = self.post("request_stock")
+        for boss, leader in ((False, 73), (True, 89)):
+            if boss:
+                character_inventory.grant(self.db, "2", character_definitions.stock_character(
+                    self.catalog, 89, 7, db=self.db))
+                self.post("request_equip", "2", equip_tbl_id=3, tbl_id3_id0=89, tbl_id3_sn0=7)
+            other = self.post("request_stock", "2")
+            row, = self.post("request_battle_friend_list", big_boss=boss)["drawList"]
+            self.assertFalse(row["wanderer"])
+            self.assertEqual((row["point"], row["useCount"], row["use_timer"]), (0, 0, 0))
+            self.assertEqual((row["param"]["friend_id"], row["param"]["equip"]["char_id"]), (2, leader))
+            found = self.post("request_dukan")["chara_array"]
+            self.assertNotIn(leader, {unit["param"]["em_id"] for unit in found})
+            result = self.post("request_battle_compo", help=2, discovery=0, big_boss=boss)
+            self.assertEqual(result["help_user_level"], 1)
+            self.assertEqual(result["equip_array"][5], row["param"]["equip"])
+            self.assertEqual(self.post("request_stock", "2"), other)
+            self.assertEqual(self.post("request_stock"), own)
+            found = self.post("request_dukan")["chara_array"]
+            entry = next(unit for unit in found if unit["param"]["em_id"] == leader)
+            self.assertEqual((entry["find_flag"], entry["got_flag"]), (True, False))
+        self.post("request_delete_friend", tgt_id=2)
+        self.assertEqual(self.post("request_battle_friend_list", big_boss=False)["drawList"], [])
+        self.post("request_battle_compo", help=2, discovery=0, big_boss=False, http=409)
+
+    def test_friend_request_must_be_accepted_before_borrowing_the_current_leader(self):
+        for user in ("1", "2"):
+            database.player.mark_tutorial_complete(self.db, user)
+        self.assertEqual(self.post("request_check_friend", tgt_id=2)["equip"]["char_id"], 73)
+        self.post("request_check_friend", tgt_id=1, expected=400)
+        for _ in range(2):
+            self.assertTrue(self.post("request_request_friend", tgt_id=2)["status"])
+        self.assertEqual(self.post("request_friend_top", "2")["num_friend_request"], 1)
+        pending = self.post("request_friend_pending")["pending_list"]
+        self.assertEqual([row["friend_id"] for row in pending], [2])
+        self.assertEqual(self.post("request_stock_friend", "2")["friend_req"][0]["friend_id"], 1)
+        self.post("request_friend_pending_delete", friend_id=2)
+        self.assertFalse(self.post("request_approval_friend", "2", tgt_id=1)["status"])
+        self.post("request_request_friend", tgt_id=2)
+        self.post("request_delete_friend", "2", tgt_id=1)
+        self.assertEqual(self.post("request_friend_pending")["pending_list"], [])
+        self.post("request_request_friend", tgt_id=2)
+        self.post("request_battle_compo", help=2, discovery=0, big_boss=False, http=409)
+        self.assertTrue(self.post("request_approval_friend", "2", tgt_id=1)["status"])
+        self.assertEqual(self.post("request_friend_top", "2")["num_friend_request"], 0)
+        self.assertEqual(self.post("request_my_friend_data")["friendList"][0]["id"], 2)
+        self.assertEqual(self.post("request_stock_friend", "2")["friends"][0]["friend_id"], 1)
+        self.post("request_delete_friend", tgt_id=2)
+        self.assertEqual(self.post("request_my_friend_data", "2")["friendList"], [])
+        self.post("request_battle_compo", help=2, discovery=0, big_boss=False, http=409)
+
+    def test_invalid_save_rolls_back_every_table_and_the_restaurant_leader(self):
+        database.player.mark_tutorial_complete(self.db, "1")
+        character_inventory.grant(self.db, "1", character_definitions.stock_character(
+            self.catalog, 89, 7, db=self.db))
+        with database.restaurant.restaurant_transaction(self.db, write=True) as tx:
+            tx.update_restaurant_fullness("1", 0.6)
+        before = self.post("request_equip_data")
+        for status, fields in (
+                (400, {}),
+                (400, dict(equip_tbl_id=15, tbl_id15_id0=41, tbl_id15_sn0=0)),
+                (400, dict(equip_tbl_id=0, tbl_id15_id0=41, tbl_id15_sn0=0)),
+                (400, dict(tbl_id0_id0=41, tbl_id0_sn0=0, tbl_id0_id1=41, tbl_id0_sn1=0)),
+                (409, dict(equip_tbl_id=0, tbl_id0_id0=-1, tbl_id0_sn0=0)),
+                (409, dict(tbl_id0_id0=89, tbl_id0_sn0=7, tbl_id1_id0=73, tbl_id1_sn0=0)),
+                (409, dict(tbl_id0_id0=89, tbl_id0_sn0=7, tbl_id1_id0=89, tbl_id1_sn0=7,
+                           tbl_id1_id1=41, tbl_id1_sn1=0))):
+            with self.subTest(fields=fields):
+                self.post("request_equip", http=status, **fields)
+                self.assertEqual(self.post("request_equip_data"), before)
+        for _ in range(2):
+            slots = self.post("request_battle_compo", help=0, discovery=0, big_boss=False)["equip_array"]
+            self.assertEqual(slots[0]["param"]["em_atmax"], 103)
+        self.assertEqual(self.post("request_equip_data"), before)
+
+    def test_save_and_switch_sparse_presets_from_the_home_table_count(self):
+        database.player.mark_tutorial_complete(self.db, "1")
+        self.assertEqual(self.post("request_mypage")["numEquipTable"], 15)
+        self.catalog[41]["param"]["cost"] = 40
+        self.catalog[89]["param"]["cost"] = 60
+        character_inventory.grant(self.db, "1", character_definitions.stock_character(
+            self.catalog, 89, 7, db=self.db))
+        before = self.post("request_equip_data", "2")
+        self.assertIsNone(self.post("request_equip", equip_tbl_id=14,
+                                    tbl_id14_id0=89, tbl_id14_sn0=7,
+                                    tbl_id14_id1=-1, tbl_id14_sn1=0,
+                                    tbl_id14_id2=41, tbl_id14_sn2=0))
+        session = self.post("request_token_credential", verifier="")["session_id"]
+        self.assertEqual(self.post("request_mypage", session_id=session)["user_status"]["chara_id"], 89)
+        slots = self.post("request_battle_compo", session_id=session, help=0,
+                          discovery=0, big_boss=False)["equip_array"]
+        self.assertEqual([row["char_id"] for row in slots], [89, -1, 41, -1, -1])
+        self.assertIsNone(self.post("request_equip", session_id=session, equip_tbl_id=0))
+        self.assertEqual(self.post("request_mypage", session_id=session)["user_status"]["chara_id"], 41)
+        self.assertEqual(self.post("request_equip_data", "2"), before)
+
+    def test_tutorial_uses_own_five_positions_and_preserves_inventory(self):
+        unit = character_definitions.stock_character(self.catalog, 89, 7, db=self.db)
+        character_inventory.grant(self.db, "1", unit)
+        character_inventory.save_formation(self.db, "1", 2, [
+            {"tblId": 2, "slotList": [{"id": 89, "sn": 7}, None, {"id": 41, "sn": 0}]}])
+        before = self.post("request_stock")
+        for help_id in (0, 2):
+            result = self.post("request_battle_compo", help=help_id, discovery=73, big_boss=False)
+            self.assertEqual([row["char_id"] for row in result["equip_array"]], [89, -1, 41, -1, -1])
+            self.assertEqual(result["equip_array"][0]["serial_no"], 7)
+            self.assertEqual((result["user_level"], result["help_user_level"]), (1, 0))
+        session = self.post("request_token_credential", verifier="")["session_id"]
+        equip = self.post("request_equip_data", session_id=session)["equipData"]
+        self.assertEqual(equip["equip_tbl_id"], 2)
+        self.assertEqual(self.post("request_stock", session_id=session), before)
+        self.assertNotIn(73, {row["param"]["em_id"] for row in self.post("request_dukan")["chara_array"]})

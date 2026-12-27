@@ -391,7 +391,7 @@ class MainServerTests(unittest.TestCase):
                     decoded = wire_protocol.transform(base64.b64decode(encoded),
                                                       server.original_config[0]).decode()
                     team = json.loads(decoded.split("\n", 2)[2])
-                    self.assertEqual(team["firstTeamList"], [character_id])
+                    self.assertEqual(team["firstTeamList"], [0])
                     self.assertEqual([row["char_id"] for row in team["stockCharaList"]], [character_id])
                     for path, extra in (
                             (service.MY_PAGE_PATH, {}),
@@ -538,7 +538,8 @@ class MainServerTests(unittest.TestCase):
                     replay = service.tutorial_replay(
                         {**payload, "select_chara_no": (selection + 1) % 3},
                         server.character_catalog, server.tutorial_definitions, db=server.db)
-                    self.assertEqual(replay["firstTeamList"], [starter_ids[(selection + 1) % 3]])
+                    self.assertEqual(replay["firstTeamList"], [0])
+                    self.assertEqual(replay["stockCharaList"][0]["char_id"], starter_ids[(selection + 1) % 3])
                     self.assertEqual(database.player.tutorial_character(server.db, payload["user_id"]), character_id)
                     conflict = self.signed_request(
                         server, service.SAVE_CREATE_PATH, {**payload, "character_id": (selection + 1) % 3})
@@ -547,8 +548,15 @@ class MainServerTests(unittest.TestCase):
                     if selection == 0:
                         progress = self.signed_request(server, service.TUTORIAL_PROGRESS_UPDATE_PATH, {
                             **payload, "progress": service.TUTORIAL_CLEAR})
-                        progress.respond.assert_not_called()
+                        self.assertEqual(progress.respond.call_args.args[0], 400)
                         self.assertEqual(database.player.starter_selection(server.db, payload["user_id"]), selection)
+                    result = self.signed_request(server, "/~app03/v63000/request_battle_clr.php", {
+                        **payload, "btlclr_json": '{"area_id":1}', "b_survival": 2, "b_sugoroku": 0,
+                        "sugoroku_id": 0, "puzzle_mission_clear_num": 0, "medal_boost_rate": 1.0})
+                    result.respond.assert_not_called()
+                    end = self.signed_request(server, service.ADV_PLAY_FLAG_PATH, {
+                        **payload, "adv_part_id": 1, "event_type": 2})
+                    end.respond.assert_not_called()
                     for _ in range(2):
                         cleared = self.signed_request(server, service.TUTORIAL_CLEAR_PATH, payload)
                         cleared.respond.assert_not_called()

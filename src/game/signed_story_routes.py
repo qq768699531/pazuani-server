@@ -41,7 +41,7 @@ def _battle_composition(tx, user, helper_id, catalog):
     # provisional value. Both regular and boss battles use help.
     helper_level = 0
     if helper_id > 0 and not tx.tutorial_pending(user):
-        helper = tx.account(helper_id)
+        helper = tx.registered_account(helper_id)
         if not friends.is_helper(tx, user, helper):
             raise LookupError("helper unavailable")
         party = friends.party_from_equipment(
@@ -68,8 +68,7 @@ def _story_event_available(server, user_id, part, event_type, *, gifts=False):
     if part in parts:
         played = set(database.player.played_story_events(db, user_id))
         return matches(parts[part]) and part in story_progress.unlocked(db, user_id, played, parts)
-    if gifts and any(key[:2] == (part, event_type) for key in server.story_gift_catalog):
-        return True
+    # A configured reward cannot unlock a missing event or another starter's script.
     selection = database.player.starter_selection(db, user_id)
     if selection is None:
         raise LookupError("persisted tutorial starter selection unavailable")
@@ -83,7 +82,7 @@ def dispatch(self, payload):
     if self.path == service.TUTORIAL_BATTLE_PATH:
         data = service.tutorial_battle(self.server.db, payload, self.server.character_catalog)
         if data is None:
-            self.error_reason = "pending_tutorial_character_missing"
+            self.error_reason = "tutorial_character_missing"
             self.respond(409, {"error": "tutorial state unavailable"})
             return RESPONDED
     elif self.path == service.TUTORIAL_CHARACTER_PATH:
@@ -112,9 +111,9 @@ def dispatch(self, payload):
                 self.respond(409, {"error": "battle composition unavailable"})
                 return RESPONDED
     elif self.path == service.MISSION_BATTLE_PATH:
-        if not service.record_tutorial_mission_battle(self.server.db, payload):
-            self.error_reason = "pending_tutorial_missing_or_mission_result_conflict"
-            self.respond(409, {"error": "tutorial mission battle unavailable"})
+        if not service.record_mission_battle(self.server.db, payload):
+            self.error_reason = "mission_battle_missing_or_result_conflict"
+            self.respond(409, {"error": "mission battle unavailable"})
             return RESPONDED
         data = None
     elif self.path in (service.TUTORIAL_PROGRESS_UPDATE_PATH,
@@ -122,9 +121,9 @@ def dispatch(self, payload):
         user_id = service.parse_user_id(payload)
         if self.path == service.TUTORIAL_PROGRESS_UPDATE_PATH:
             progress = payload.get("progress")
-            if type(progress) is not int or not 0 <= progress <= service.TUTORIAL_CLEAR:
-                raise ValueError("progress must be an integer between 0 and TUTORIAL_CLEAR")
-            # 本地进度只能前进，完成后不可回退。
+            # MyPageBattle 0x5B75C8 is the only caller in Android 6.3.0.
+            if type(progress) is not int or progress != 1:
+                raise ValueError("expected FORMATION_1")
             updated = database.player.update_tutorial_progress(self.server.db, user_id, progress)
         else:
             topics = payload.get("saw_tutorial_topics")
@@ -141,8 +140,9 @@ def dispatch(self, payload):
         data = None
     elif self.path == service.TUTORIAL_CLEAR_PATH:
         user_id = service.parse_user_id(payload)
-        if not database.player.mark_tutorial_complete(self.server.db, user_id):
-            self.error_reason = "tutorial_save_or_pending_state_missing"
+        if not database.player.finish_first_play(
+                self.server.db, user_id, getattr(self.server, "tutorial_definitions", None)):
+            self.error_reason = "tutorial_incomplete_or_reward_conflict"
             self.respond(409, {"error": "tutorial state unavailable"})
             return RESPONDED
         data = None
@@ -264,8 +264,7 @@ def dispatch(self, payload):
                    for name in ("session_id", "user_id", "device_id")):
             raise ValueError("session_id, user_id and device_id must be strings")
         if self.path == service.TUTORIAL_PROGRESS_PATH:
-            progress = database.player.tutorial_progress(self.server.db, payload["user_id"])
-            data = {"progress": progress, "new_tutorial": False}
+            data = database.player.tutorial_status(self.server.db, payload["user_id"])
         elif self.path == service.TITLE_PARAM_PATH:
             if not isinstance(payload.get("vc"), str):
                 raise ValueError("vc must be a string")

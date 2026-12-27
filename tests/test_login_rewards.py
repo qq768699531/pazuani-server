@@ -94,7 +94,9 @@ class LoginRewardTests(SignedRequestCase):
             with mail.mail_transaction(self.db) as tx:
                 row, = tx.unclaimed_rewards("1", messages[0]["uid"])
                 self.assertEqual(row[1:], (wallet.MAX_INT, 0) if month == 2 else (0, wallet.MAX_INT))
-            self.post("request_mail_open", uid=messages[0]["uid"], expected=400)
+            self.post("request_mail_open", uid=messages[0]["uid"], http=409)
+            self.assertEqual(self.post("request_mail_num")["notOpenNum"], month-1)
+            self.assertEqual(self.post("request_update_money"), before)
 
     def test_concurrent_claim_and_edit_do_not_duplicate_a_day(self):
         saved = self.configure("money", 25)

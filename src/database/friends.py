@@ -30,10 +30,15 @@ class Friends(InventoryTransaction):
                     return candidate
             candidate = secrets.randbelow(900000000) + 100000000
 
-    def account(self, number):
+    def registered_account(self, number):
+        """Resolve a previously issued ID without allocating one during battle reads."""
         row = self._connection.execute(_sql("friend_account"), (number,)).fetchone()
-        if row:
-            return row[0]
+        return row[0] if row else None
+
+    def account(self, number):
+        existing = self.registered_account(number)
+        if existing is not None:
+            return existing
         user = str(number)
         if self.save_exists(user) and self.public_id(user) == number:
             return user

@@ -1,44 +1,16 @@
-"""One replayable local training area. Client-reported loot is never applied."""
+"""Signed stage selection, battle lifecycle and story mode. See docs/BATTLE_LIVE.md."""
 
 import json
-import random
 import uuid
 
-from game import battles
-from game import puzzle_rules
-from game import commander_state
-import database.commander
 import database.activities
-import database.gacha
-from game import gacha
-from game import missions
-from game import event_battles
 import database.player
-from game import numeric_rules
-from game import recovery
-from game import server_clock
-from game import story_progress
-from game import wallet
+from game import battles, friends, normal_battles, puzzle_rules, server_clock, story_progress
 
 
 ACTIONS = {"mypage_area", "mypage_battle_start", "battle_return_check", "battleSeq", "useStamina", "battle_clr"}
 AREA = 1
 ADV_PART_ID = 0
-COST = 1
-NAME = "演習場"
-# Local simulation only. Roll once when creating the battle sequence.
-DROP_RATE = 0.30
-
-
-def stage(db, user):
-    with database.commander.commander_transaction(db) as tx:
-        _, clears = tx.training_state(user)
-    return {"stage_id": AREA, "stage_name": NAME, "get_item_id": 0, "get_item_num": 0,
-            "cam_end_date": 0, "event_inf": None, "clr_flag": int(clears > 0),
-            "new_flag": int(not clears), "gacha_free": 0, "icon_type": 0, "used_key_type": 0,
-            "used_key_num": 0, "minute_limit": 0, "only_onceday": 0, "mode_grace": 0,
-            "adv_part_id": ADV_PART_ID, **{"only_" + day: 0 for day in
-                               ("monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday")}}
 
 
 def _stories(db, user, rows=None):
@@ -57,47 +29,18 @@ def _stories(db, user, rows=None):
         yield stage_info, area_info, row
 
 
-def stages(db, user, campaign, story):
+def stages(db, user, campaign, story, catalog):
     # MyPageBattle.CreateINetReqMyPageStage sets both flags for ADV_EVENT.
-    if story:
+    if story and campaign:
         result = {}
         for info, _, _ in _stories(db, user):
             result.setdefault(info["stage_id"], info)
         return list(result.values())
-    info = stage(db, user)
-    if campaign:
-        info.update(stage_name="探索演習", cam_end_date=2147483647)
-    return [info]
-
-
-def _settle(tx, user, rules, resources, clears, catalog, key):
-    tx.clear_training(user)
-    reward = tx.snapshot(user, "training.reward")
-    tx.store(user, "training.reward", None)
-    units = []
-    if reward and reward["key"] == key and reward["drop"]:
-        draws = database.gacha.GachaTransaction(tx.definition_connection())
-        units.append(gacha.grant_unit(draws, user, catalog, reward["char"]))
-    missions.settle(tx, user)
-    level_no = battles.difficulty(clears)
-    run = reward if reward and reward["key"] == key else {}
-    money, xp = puzzle_rules.rewards(run, battles.prize(level_no), 9 + level_no)
-    wallet.change(tx, user, money=money)
-    old = commander_state.position(tx, user, rules)
-    current = commander_state.award_in_transaction(tx, user, xp, rules, resources)
-    policy = commander_state.recovery_rules(current.level, resources)
-    state = recovery.update_in_transaction(tx, user, policy)
-    if not state:
-        raise LookupError("missing recovery")
-    levels = []
-    if current.level > old.level:
-        level = {"pl_lv": current.level, "pl_nextexp": current.next_experience,
-                 "pl_maxconsumption": policy.stamina_max}
-        for field, key in (("pl_maxcost", "max_team_cost"), ("pl_maxfriend", "max_friends")):
-            rule = rules[key]
-            level[field] = min(rule["cap"], rule["base"] + rule["per_level"] * (current.level - 1))
-        levels.append(level)
-    return _clear_response(state, clears + 1, levels, units, money, xp)
+    if campaign or story:
+        raise LookupError("missing battle schedule")
+    rows = normal_battles.schedule(db, user, catalog)
+    with database.activities.transaction(db) as tx:
+        return normal_battles.listing(tx, user, rows)
 
 
 def _clear_response(state, count, levels, units, money, xp):
@@ -108,10 +51,93 @@ def _clear_response(state, count, levels, units, money, xp):
             "get_item_array": [], "grace_array": [], "puzzle_mission_rewward": {"exp_rate": 1, "money_rate": 1}}
 
 
+def _helper(tx, user, payload, run):
+    helper = payload.get("help_user_id")
+    if type(helper) is not int or not -(2**31) <= helper < 2**31:
+        raise ValueError("invalid helper ID")
+    if run and run["helper"] != helper:
+        raise LookupError("helper changed during battle")
+    if not run and helper > 0 and not friends.is_helper(tx, user, tx.registered_account(helper)):
+        raise LookupError("helper unavailable")
+    return helper
+
+
+def _ordinary_battle(db, user, action, payload, catalog, area):
+    with database.activities.transaction(db) as tx:
+        # Lock an existing player row before reading a possibly absent run.
+        if not tx.save_exists(user):
+            raise LookupError("save unavailable")
+        # A replay and an ordinary area may both use area_id=1. useStamina
+        # carries no return key, so the last requested sequence selects the mode.
+        if action in ("battleSeq", "useStamina"):
+            replay = tx.snapshot(user, "tutorial.battle")
+            if replay and replay["replay"] and not replay["settled"]:
+                if action == "battleSeq":
+                    tx.store(user, "tutorial.battle", None)
+                elif replay["area"] == area:
+                    return _confirm_tutorial(tx, user, replay, payload)
+        paid = tx.snapshot(user, "normal.battle")
+        if action == "battle_clr":
+            if not paid or paid["area"] != area:
+                raise LookupError("no paid battle")
+            money, xp = puzzle_rules.rewards(paid, paid["money"], paid["exp"])
+            award = battles.award(tx, user, money, xp)
+            count = tx.add(user, f"battle.clear.{area}", 1)
+            tx.store(user, "normal.battle", None)
+            tx.store(user, "battle.mission", dict(key=paid["key"], area=area))
+            return _clear_response(dict(stamina=award["now_stamina"], bp=award["now_bp"]),
+                                   count, award["lv_param"], [], money, xp)
+        # A different area's pending sequence must not evict a paid encounter.
+        # The client stores one battle save. Replace it only after a new debit.
+        active = paid is not None and paid["area"] == area
+        run = paid if active else tx.snapshot(user, "normal.ready")
+        if action == "useStamina":
+            if not run or run["area"] != area:
+                raise LookupError("no battle sequence")
+            cost = payload.get("use_stamina")
+            if type(cost) is not int or cost not in (-1, run["cost"]):
+                raise ValueError("invalid stamina cost")
+            if not active:
+                battles.spend(tx, user, "stamina", run["cost"])
+                tx.store(user, "normal.battle", run)
+                tx.store(user, "normal.ready", None)
+                tx.store(user, "battle.mission", None)
+            return None
+        if run and run["area"] == area:
+            if action == "mypage_battle_start":
+                return {"area_param": run["preview"]}
+            _helper(tx, user, payload, run)
+            tx.store(user, "battle.mission", None)
+            return run["sequence"]
+        row = normal_battles.schedule(db, user, catalog).get(area)
+        if row is None:
+            raise LookupError("unknown ordinary battle area")
+        if row.get("locked") or any(not tx.value(user, f"battle.clear.{key}") for key in row["requires"]):
+            raise LookupError("locked area")
+        preview = normal_battles.preview(row)
+        if action == "mypage_battle_start":
+            return {"area_param": preview}
+        helper = _helper(tx, user, payload, None)
+        if not tx.party_members(user) or battles.spend(tx, user)["stamina"] < row["area_consumption"]:
+            raise LookupError("missing team or stamina")
+        key = uuid.uuid4().hex
+        seq = normal_battles.sequence(row, catalog, key)
+        run = dict(area=area, key=key, helper=helper, sequence=seq, preview=preview,
+                   cost=row["area_consumption"], money=row["money"], exp=row["exp"],
+                   skill_rates=puzzle_rules.reward_rates(tx, user, catalog))
+        for enemy in row["enemies"]:
+            tx.encounter(user, enemy["chara_id"])
+        tx.store(user, "normal.ready", run)
+        tx.store(user, "battle.mission", None)
+        return seq
+
+
 def _story_battle(db, user, action, payload, catalog, info):
     """MoveBattle follows START even for script-only stories."""
     area = info["area_id"]
     with database.activities.transaction(db) as tx:
+        if not tx.save_exists(user):
+            raise LookupError("save unavailable")
         run = tx.snapshot(user, "story.battle")
         if run and run["area"] != area:
             run = None
@@ -119,6 +145,7 @@ def _story_battle(db, user, action, payload, catalog, info):
             if not run or payload.get("b_survival") or payload.get("b_sugoroku"):
                 raise LookupError("no matching story battle")
             tx.store(user, "story.battle", None)
+            tx.store(user, "battle.mission", dict(key=run["key"], area=area))
             return _clear_response(battles.spend(tx, user), 1, [], [], 0, 0)
         if action == "useStamina":
             cost = payload.get("use_stamina")
@@ -128,6 +155,11 @@ def _story_battle(db, user, action, payload, catalog, info):
                 raise LookupError("story sequence missing")
             return {}
 
+        if action == "battleSeq":
+            helper = _helper(tx, user, payload, run)
+            if run:
+                tx.store(user, "battle.mission", None)
+                return run["sequence"]
         if not run:
             enemy = battles.enemy(tx, user, "story", area, catalog)
             run = dict(area=area, char=enemy, key=uuid.uuid4().hex)
@@ -140,32 +172,71 @@ def _story_battle(db, user, action, payload, catalog, info):
             return {"area_param": preview}
         # Ordinary enemy type so the client confirms stamina instead of raid BP.
         seq["battle_sequence"][0]["slot_array"][0]["param"]["em_race"] = 1
-        # The client reports mission counters after settlement without an area ID.
-        if tx.training_state(user)[0]:
-            tx.put(user, "run.story_reporting", 1)
         tx.encounter(user, run["char"])
-        tx.store(user, "story.battle", run)
+        tx.store(user, "story.battle", dict(run, sequence=seq, helper=helper))
+        tx.store(user, "battle.mission", None)
         return seq
+
+
+def _confirm_tutorial(tx, user, run, payload):
+    cost = payload.get("use_stamina")
+    if payload.get("cam_mode") is not False or type(cost) is not int or cost != -1:
+        raise LookupError("invalid tutorial stamina confirmation")
+    # FirstPlayDirector can restart before END. A settled free battle stays
+    # settled when the client resends its confirmation on the way to the gift.
+    if not run["settled"] and not run.get("confirmed"):
+        tx.store(user, "tutorial.battle", dict(run, confirmed=True))
+    return None
+
+
+def _tutorial_battle(db, user, action, payload, area):
+    # MyPageResult 0x5EB8A8, 0x5EEBF4: unfinished tutorial uses mode 2.
+    with database.activities.transaction(db) as tx:
+        state = tx.tutorial_state(user)
+        run = tx.snapshot(user, "tutorial.battle")
+        if not state or not run or run["area"] != area or run["replay"] != bool(state[1]):
+            raise LookupError("no matching tutorial battle")
+        if action == "useStamina":
+            return _confirm_tutorial(tx, user, run, payload)
+        if (type(payload.get("b_survival")) is not int or payload["b_survival"] != 2
+                or type(payload.get("b_sugoroku")) is not int or payload["b_sugoroku"] != 0):
+            raise LookupError("invalid tutorial result mode")
+        if not run["settled"]:
+            if not run["replay"] and not tx.advance_tutorial_progress(user, 8):
+                raise LookupError("tutorial unavailable")
+            run = dict(run, settled=True)
+            tx.store(user, "tutorial.battle", run)
+        return _clear_response(battles.spend(tx, user), 1, [], [], 0, 0)
 
 
 def handle(db, user, action, payload, catalog):
     if action == "battle_return_check":
         with database.activities.transaction(db) as tx:
-            key, _ = tx.training_state(user)
+            if not isinstance(payload.get("return_key"), str) or not payload["return_key"]:
+                raise ValueError("invalid return key")
             raid = tx.snapshot(user, "raid_run")
             event = tx.snapshot(user, "event")
             requested = payload.get("return_key")
+            tutorial = tx.snapshot(user, "tutorial.battle")
+            if tutorial and tutorial["key"] == requested:
+                return {"battle": not tutorial["settled"], "bigboss": False}
             bigboss = False
             if raid and raid["key"] == requested:
                 current = tx.snapshot(raid["owner"], "raid")
                 bigboss = bool(current and current["boss"]["uniqueID"] == raid["uid"]
                                and current["boss"]["hp"] and current["boss"]["escapeTime"] > server_clock.unix_seconds())
             story = tx.snapshot(user, "story.battle")
-            battle = bool(key and key == requested or story and story["key"] == requested
+            normal = tx.snapshot(user, "normal.battle")
+            ready = tx.snapshot(user, "normal.ready")
+            battle = bool(normal and normal["key"] == requested or story and story["key"] == requested
+                          or ready and ready["key"] == requested
                           or event and not event["settled"] and event["key"] == requested)
             return {"battle": battle, "bigboss": bigboss}
-    if not database.player.is_tutorial_complete(db, user):
+    pending = not database.player.is_tutorial_complete(db, user)
+    if pending and action not in ("battle_clr", "useStamina"):
         raise LookupError("training locked")
+    if action != "battle_clr" and type(payload.get("cam_mode")) is not bool:
+        raise ValueError("invalid battle mode")
     if action == "mypage_area":
         if payload.get("cam_mode") is True and type(payload.get("stage_id")) is int:
             rows = story_progress.parts(db, user)
@@ -173,24 +244,33 @@ def handle(db, user, action, payload, catalog):
                      if stage_info["stage_id"] == payload["stage_id"]]
             if areas or any(row["stage_info"]["stage_id"] == payload["stage_id"] for row in rows.values()):
                 return {"bSDCampaign": False, "area_array": areas}
-        if payload.get("stage_id") != AREA or type(payload.get("cam_mode")) is not bool:
-            return {"bSDCampaign": False, "area_array": []}
-        info = stage(db, user)
-        return {"bSDCampaign": False, "area_array": [{"area_id": AREA, "area_name": NAME,
-                "area_consumption": COST, "clr_flag": info["clr_flag"], "new_flag": info["new_flag"],
-                "gacha_free": 0, "num_battle": 1}]}
+        if payload["cam_mode"] is False and type(payload.get("stage_id")) is int:
+            rows = normal_battles.schedule(db, user, catalog)
+            with database.activities.transaction(db) as tx:
+                areas = normal_battles.listing(tx, user, rows, payload["stage_id"])
+                return {"bSDCampaign": False, "area_array": areas}
+        raise LookupError("missing battle area")
     if action == "battle_clr":
         raw = payload.get("btlclr_json")
         if not isinstance(raw, str):
             raise ValueError("missing battle result")
-        result = json.loads(raw)
+        try:
+            result = json.loads(raw)
+        except RecursionError:
+            raise ValueError("invalid battle result") from None
         if not isinstance(result, dict):
             raise ValueError("invalid training result")
         area = result.get("area_id")
     else:
         area = payload.get("area_id")
     # The clear request supplies area_id inside btlclr_json without cam_mode.
-    if type(area) is int and (payload.get("cam_mode") is True or action == "battle_clr" and area != AREA):
+    if type(area) is not int or not 0 < area < 2**31:
+        raise ValueError("invalid area ID")
+    if pending or action == "battle_clr" and payload.get("b_survival") == 2:
+        return _tutorial_battle(db, user, action, payload, area)
+    if action == "battle_clr" and (payload.get("b_survival") or payload.get("b_sugoroku")):
+        raise LookupError("unsupported battle mode")
+    if payload.get("cam_mode") is True or action == "battle_clr" and area in story_progress.STORY_IDS:
         rows = story_progress.parts(db, user)
         for _, info, row in _stories(db, user, rows):
             if info["area_id"] == area:
@@ -202,60 +282,5 @@ def handle(db, user, action, payload, catalog):
                 raise LookupError("story battle unavailable")
         if any(row["area_info"]["area_id"] == area for row in rows.values()):
             raise LookupError("story area locked")
-    if type(area) is not int or area != AREA or type(payload.get("cam_mode", False)) is not bool:
-        raise ValueError("invalid training area")
-    with database.activities.transaction(db) as tx:
-        key, clears = tx.training_state(user)
-        difficulty = battles.difficulty(clears)
-        if action == "mypage_battle_start":
-            enemy = battles.enemy(tx, user, "training", clears, catalog)
-            _, preview = battles.build(catalog, enemy, NAME, difficulty, 100*difficulty, COST)
-            pending = tx.snapshot(user, "training.reward")
-            rates = (pending.get("skill_rates", {}) if pending and pending["key"] == key
-                     else puzzle_rules.reward_rates(tx, user, catalog))
-            preview["area_bossgetrate"] = puzzle_rules.boss_chance(rates, DROP_RATE)
-            return {"area_param": preview}
-        definitions = tx.definition_connection()
-        rules = numeric_rules.load_commander_progression(definitions)
-        resources = numeric_rules.load_recovery_rules(definitions)
-        if action == "battle_clr":
-            event = event_battles.clear(tx, user, payload)
-            if event is not None:
-                return event
-            if payload.get("b_survival", 0) or payload.get("b_sugoroku", 0):
-                raise ValueError("wrong training mode")
-            return _settle(tx, user, rules, resources, clears, catalog, key)
-        if action == "useStamina":
-            # v63000 sends -1 for ordinary battles. Provisional:
-            # charge the configured COST once per run below.
-            requested_cost = payload.get("use_stamina")
-            if type(requested_cost) is not int or requested_cost not in (-1, COST):
-                raise ValueError("invalid stamina cost")
-        if tx.value(user, "run.story_reporting"):
-            tx.put(user, "run.story_reporting", 0)
-        if not key:
-            event = tx.snapshot(user, "event")
-            event_battles.abandon(tx, user, event)
-            level = commander_state.position(tx, user, rules).level
-            policy = commander_state.recovery_rules(level, resources)
-            if not recovery.update_in_transaction(tx, user, policy, resource="stamina", amount=COST):
-                raise LookupError("missing stamina")
-            key = uuid.uuid4().hex
-            tx.start_training(user, key)
-        if action == "useStamina":
-            return {}
-        enemy = battles.enemy(tx, user, "training", clears, catalog)
-        reward = tx.snapshot(user, "training.reward")
-        if not reward or reward["key"] != key:
-            rates = puzzle_rules.reward_rates(tx, user, catalog)
-            chance = puzzle_rules.boss_chance(rates, DROP_RATE)
-            reward = dict(key=key, char=enemy, skill_rates=rates,
-                          drop=random.random() < chance)
-            tx.store(user, "training.reward", reward)
-        tx.encounter(user, enemy)
-        sequence, _ = battles.build(catalog, enemy, NAME, difficulty, 100*difficulty, COST, key=key)
-        # v63000 treats a lone final enemy with
-        # em_race != 1 as a raid and waits for useBp instead of useStamina.
-        sequence["battle_sequence"][0]["slot_array"][0]["param"]["em_race"] = 1
-        sequence["boss_get_info"].update(get_flag=reward["drop"], boss_param=catalog[enemy]["param"])
-        return sequence
+        raise LookupError("battle area unavailable")
+    return _ordinary_battle(db, user, action, payload, catalog, area)

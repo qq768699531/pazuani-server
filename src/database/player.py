@@ -1,13 +1,15 @@
 from .core import TUTORIAL_CLEAR, _require_save, _sql, connect
 from .inventory import inventory_transaction
-from . import chara_boost
+from . import chara_boost, gift_store
 
 
 # 来源和暂定字段见 docs/GIFTS.md。库存 ID、名称、图标、日文说明。
+BLACK_SCROLL = 22
 ITEM_DEFINITIONS = (
     (0, "士気回復薬", 45, "士気を最大まで回復させます。"),
     (3, "召集令状", 48, "１枚でレアガチャを１回無料で回せます。"),
     (4, "大召集令状", 49, "１枚で１０連レアガチャを１回無料で回せます。"),
+    (BLACK_SCROLL, "黒の巻物", 65, "「名前付き武将確定」の黒ガチャをまわすことができます。"),
     (24, "戦国絵巻", 147, "３連の戦国ガチャを回せるガチャ券です。"),
     (29, "大戦国絵巻", 189, "１０連戦国ガチャを回せるガチャ券です。"),
 )
@@ -35,17 +37,18 @@ def is_tutorial_complete(db, user_id):
             _sql("is_tutorial_complete_01"), (user_id,)
         ).fetchone() is not None
 
+def tutorial_status(db, user_id):
+    with inventory_transaction(db) as tx:
+        state = tx.tutorial_state(user_id)
+    if not state:
+        return {"progress": 0, "new_tutorial": False}
+    pending, completed, _ = state
+    return {"progress": TUTORIAL_CLEAR if completed else pending,
+            "new_tutorial": pending is not None and not completed}
+
+
 def tutorial_progress(db, user_id):
-    with connect(db) as connection:
-        row = connection.execute(
-            _sql("tutorial_progress_01"), (user_id,)
-        ).fetchone()
-        if row is not None:
-            return row[0]
-        completed = connection.execute(
-            _sql("is_tutorial_complete_01"), (user_id,)
-        ).fetchone()
-        return TUTORIAL_CLEAR if completed else 0
+    return tutorial_status(db, user_id)["progress"]
 
 def update_tutorial_progress(db, user_id, progress):
     with inventory_transaction(db, write=True) as transaction:
@@ -66,6 +69,39 @@ def update_tutorial_topics(db, user_id, seen):
         changed = transaction.add_tutorial_topics(user_id, seen)
         transaction.commit()
         return changed
+
+def finish_first_play(db, user_id, tutorials):
+    """Consume the first-play result and grant the scroll in one transaction."""
+    from .activities import transaction
+
+    with transaction(db) as tx:
+        if not tx.save_exists(user_id):
+            return False
+        pending, complete, _ = tx.tutorial_state(user_id)
+        if complete:
+            return True
+        run = tx.snapshot(user_id, "tutorial.battle")
+        if pending != 8 or not run or run["replay"] or not run["settled"]:
+            return False
+        conn = tx.definition_connection()
+        selection = conn.execute(_sql("starter_selection"), (user_id,)).fetchone()
+        if not selection or not tutorials or selection[0] not in tutorials:
+            raise LookupError("tutorial mapping unavailable")
+        played = set(conn.execute(_sql("played_story_events_01"), (user_id,)))
+        if not any(row["area_id"] == -1 and all((row["adv_part_id"], kind) in played for kind in (1, 2))
+                   for row in tutorials[selection[0]]["stories"]):
+            return False
+        item = conn.execute(_sql("get_item_master"), (BLACK_SCROLL,)).fetchone()
+        if not item or item[1] != BLACK_SCROLL or not item[2].strip():
+            raise LookupError("tutorial scroll unavailable")
+        held = gift_store.item_balance(conn, user_id, BLACK_SCROLL)
+        if held and (held[1] != BLACK_SCROLL or not 0 <= held[0] < 2**31 - 1):
+            return False
+        if not tx.advance_tutorial_progress(user_id, TUTORIAL_CLEAR):
+            return False
+        gift_store.put_item(conn, user_id, BLACK_SCROLL, (held[0] if held else 0) + 1, item[1:])
+        return True
+
 
 def mark_tutorial_complete(db, user_id):
     """将待教程存档原子切换为完成状态，允许重复提交。"""

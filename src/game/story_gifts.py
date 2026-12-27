@@ -2,10 +2,10 @@
 
 import hashlib
 import json
-import database
+import database.activities
 import database.inventory
 from database import definitions as definition_database
-from game import server_clock
+from game import server_clock, shop_limits
 
 
 MAX_INT = 2 ** 31 - 1
@@ -58,7 +58,7 @@ def _response(transaction, user_id, gift, claimed):
     return {
         "id": gift["id"], "title": gift["title"], "msg": gift["msg"],
         "money": 0, "moneyNow": balance[0] if balance else 0,
-        "friendpoints": 0, "friendpointsNow": 0,
+        "friendpoints": 0, "friendpointsNow": transaction.value(user_id, "friend"),
         "em_id": 0, "em_lv": 0, "em_num": 0, "em_name": "", "em_attribute": 0, "em_icon": 0,
         "evolveitem_id": gift["evolveitem_id"], "evolveitem_num": gift["evolveitem_num"],
         "evolveitem_name": gift["evolveitem_name"], "evolveitem_icon": gift["evolveitem_icon"],
@@ -74,7 +74,8 @@ def _gift_hash(gift):
 
 
 def list_gifts(db, user_id, adv_part_id, event_type, catalog):
-    with database.inventory.inventory_transaction(db, snapshot=True) as transaction:
+    with database.inventory.inventory_transaction(db, snapshot=True) as inventory:
+        transaction = database.activities.Activities(inventory.definition_connection())
         if not transaction.save_exists(user_id):
             return None
         rows = transaction.story_gift_claims(user_id, adv_part_id, event_type)
@@ -90,7 +91,7 @@ def list_gifts(db, user_id, adv_part_id, event_type, catalog):
 
 def claim(db, user_id, adv_part_id, event_type, gift_id, catalog):
     gift = catalog.get((adv_part_id, event_type, gift_id))
-    with database.inventory.inventory_transaction(db, write=True) as transaction:
+    with database.activities.transaction(db) as transaction:
         if not transaction.save_exists(user_id):
             return None
         if gift is None:
@@ -106,13 +107,11 @@ def claim(db, user_id, adv_part_id, event_type, gift_id, catalog):
             if item is not None and tuple(item[1:]) != properties:
                 raise ItemConflict("conflicting story gift item data")
             count = (item[0] if item else 0) + gift["evolveitem_num"]
-            if count > MAX_INT:
+            if count > shop_limits.saved_limits(transaction, user_id)["evo_item_max"]:
                 raise OverflowError("evolution item limit exceeded")
             if item:
                 transaction.set_gift_item_count(user_id, gift["evolveitem_id"], count)
             else:
                 transaction.add_gift_item(user_id, gift["evolveitem_id"], count, server_clock.unix_seconds(), properties)
             transaction.record_story_gift_claim(key, _gift_hash(gift))
-        result = {"advPartPresent": _response(transaction, user_id, gift, True)}
-        transaction.commit()
-        return result
+        return {"advPartPresent": _response(transaction, user_id, gift, True)}

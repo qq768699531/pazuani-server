@@ -4,7 +4,7 @@
 
 - 正式入口使用 MySQLDatabase，不再将玩家和定义文件路径传给运行模块。离线导入保留原定义来源。SQL 按语句名选择 MySQL 实现，登录先锁设备再分配账号。道具扣除成功后在同一事务读取类型。常规测试不连接线上库。
 - 原版 6.3.0 dump.cs 第 67005、72769 和 68883–68914 行，结合 [005](GIFTS.md) 与 [004](LOGIN_BONUS.md) 的调用和回调依据，礼包与登录分别构造列表和单次奖励。只共享实际入账、友情点上限及溢出邮件。资格、邮件编号、计数、重试和事务仍归原入口。项目在发布前允许清理存档，不迁移旧素材。保存前校验库存素材字段，冲突时提示编号与字段，不在编辑活动时自动清档。
-- 009 仍关闭。INetReqBattleCompo 与 BattleCompoResponse（dump.cs 第 65997、72052 行）的助战、发现、首领标记和编队等级保持原处理。隔离测试中的本队、助战、统帅等级与饭屋加成复用同一事务，仅修改出战副本，延续已有相遇记录。
+- 009 已开放，见[编队、好友与助战](FORMATION_LIVE.md)。INetReqBattleCompo 与 BattleCompoResponse（dump.cs 第 65997、72052 行）的助战、发现、首领标记和编队等级保持原处理。隔离测试中的本队、助战、统帅等级与饭屋加成复用同一事务，仅修改出战副本，延续已有相遇记录。
 - INetReqAdvPartData（dump.cs 第 67632 行）的剧情编号和区域参数、解锁与回放规则不变。后台一次加载关卡、角色和编辑版本。保存仍按原版本条件更新，提交后重新读取。
 
 ## 服务端入口与后台编辑约束
@@ -21,7 +21,7 @@ CharacterLvupResponse.getExp（0x6D6CD0）按 rarity_id 查 rarity，再按 em_u
 
 用户指定沿用项目武将成长公式和素材配置，按定义库 star_level 生成 ★N，star_id 仅用作 rarity_id。上述配置不代表原服数值。目录缺失、星级冲突或累计门槛超出客户端有符号整数范围时返回 HTTP 503。
 
-> **当前开放范围**　签名接口仅开放登录、按定义库创建存档、核验存档初始化状态、读取新手教程战斗、已有存档与已核对的数据查询、后台配置的首领召唤和按月登录奖励。其他新手发放、其他抽卡、其他战斗及结算等未核实入口已关闭。后台仍可维护资料。下文涉及关闭入口的内容仅记录历史实现，实际开放清单见 `src/game/signed_dispatch.py`。
+> **当前开放范围**　[82 条签名接口](V63000_ROUTES.md)包含登录、创档、[教程与黑卷](FIRST_PLAY.md)、编队、好友、邮件、物语和配置化普通合战。普通关卡和卡池须具备相应配置。未核实的活动、掉落和付费分支保持关闭。
 
 启动与安全配置见[服务操作说明](SERVER.md)。新闻、资源及客户端接口由同一 HTTP 服务提供；数据库保存游戏状态。接口与数据结构以服务代码为准，不将本文作为最终协议契约。
 
@@ -40,7 +40,7 @@ CharacterLvupResponse.getExp（0x6D6CD0）按 rarity_id 查 rarity，再按 em_u
 ## 自建规则与数据安全
 
 - 服务支持 HTTP 直连，默认端口为 80。trusted_proxies 为空时使用 TCP 对端地址，非空时只接受指定代理转发。两种入口共用原有 v63000 路由与访问范围。来源校验不验证 Mobage、账号或会话，管理入口由 Directus 负责鉴权。协议共享签名不认证玩家身份，`user_id` 可被冒用。固定测试会话、空 OAuth 占位、设备状态响应，以及教程、抽取、餐厅、邮件、剧情赠礼等测试规则都不是原服务规则。未完成的认证、战斗和养成等不能据此视为可用或 APK 可玩。
-- 原客户端没有已确认的抽取幂等标识；未携带自建 `local_request_id` 时重复请求会再次授予角色。餐厅喂食请求也没有幂等标识，重复请求会再次扣款或消耗物品。教程 BP 和首领结算的本地去重只适用于当前单场教程，不能推广到多场战斗。
+- 原客户端没有已确认的抽取幂等标识；未携带自建 `local_request_id` 时重复请求会再次授予角色。餐厅喂食请求也没有幂等标识，重复请求会再次扣款或消耗物品。[新教程](FIRST_PLAY.md)不经过讨伐 BP 或首领结算。
 - 按项目规则，图鉴仅展示存档中当前持有或曾经获得的公开武将。角色属性可暂定 100，但不是原版数据。角色等级有上限，统帅没有游戏等级上限。
 - 角色设置按用户及角色类型保存，自动卖出、自动觉醒和高清默认关闭；现有客户端更新请求只保存前两项，高清尚无对应写入接口。[饭屋](RESTAURANT_HOME.md)按第一队队长实例核验，详情登记进店并结算满腹奖励，喂食限在店期间并与详情共享每日奖励，首次退出消费进店资格。
 - signed 请求的 `user_id` 直接作为存档和玩家数据的键，`device_id` 不关联本地账号；同一 `user_id` 不因设备变化而切换存档，不同客户端使用同一 ID 会共享存档。独立的测试包通过 MobageSDK 桥接生成测试身份并回调，原 signed 请求仍直接使用传入的 ID。旧数据不迁移。真实显示名的 Mobage 同步提供方尚未实现。
@@ -48,7 +48,7 @@ CharacterLvupResponse.getExp（0x6D6CD0）按 rarity_id 查 rarity，再按 em_u
 - v63000 的 `INetReqCharaBoostData.req`（0x6C27B0）调用 `CreateJsonText4SessionID_UserID(true)` 与签名 `BaseRequest`。回调反序列化并保存 `CharaBoostResponse`（0x6C28CC）。`MyPageDirector.GetCharaBoostDataNum`（0x5CB540）读取 `boost_list.Count`，无活动返回空数组。`GameDirector.isCharaBoost`（0x7A2C60）按玩法和武将 ID 匹配，普通、讨伐、生存、强敌标记分别见 0x7A2E48、0x7A2E9C、0x7A2EDC、0x7A2F1C。客户端将 `atk_rate` 转成单精度（0x7A2F74），按 `StockChara.char_id` 乘入攻击（0x7A52A4），服务端不重复乘算。觉醒、双六、探索及奖牌效果未核实，保持关闭。
 - 用户指定全服加成，不检查持有、演习进度或周次。按服务器 Unix 秒筛选，含开始、不含结束，同一武将的不同活动不可重叠。后台整组校验后在事务中核对版本并替换配置，不修改玩家实例。初始无活动。
 - v63000 的 `MyPageDirector.m_netEquipData` 使用 `INetReqEquipData.req`（0x6C1910），通过 `CreateJsonText4SessionID_UserID(true)` 和 `BaseRequest` 发送签名请求。回调（0x6C19C4）在正文引用非空时反序列化 `EquipDataResponse`，将 `equipData` 存入 `GlobalWork.m_equipData`（0x6C1A6C）。`equip_tbl_id` 标识选中队伍，`tbl_list` 中每个 `EquipCharaTable` 包含 `tbl_id` 和 `charaList`。
-- `request_equip_data.php` 按存档读取所有队伍，以武将 ID 和实例序号关联玩家库存，按槽位位置返回五项，空槽用 `char_id=-1`。查询不初始化库存或写入编队。库存功能或角色目录未配置时返回 503，缺少存档、库存初始化记录、选中编队或引用的实例时返回 409。编队编辑接口仍关闭。
+- `request_equip_data.php` 按存档读取所有队伍，以武将 ID 和实例序号关联玩家库存，按槽位位置返回五项，空槽用 `char_id=-1`。查询不初始化库存或写入编队。库存功能或角色目录未配置时返回 503，缺少存档、库存初始化记录、选中编队或引用的实例时返回 409。编队编辑按[032 保存规则](FORMATION_LIVE.md)校验。
 - 角色库存仍保存参数快照。库存和编队读取会校验实例的身份和必需技能对象。缺少必需对象、身份冲突、空值或类型错误时均拒绝，不从旧存档补齐。内置技能为暂定规则，不能视为原版技能，也不能据缺字段推断存档来源或客户端故障原因。
 
 ## 原版客户端证据与未知
@@ -59,12 +59,12 @@ CharacterLvupResponse.getExp（0x6D6CD0）按 rarity_id 查 rarity，再按 em_u
 - 对原版客户端调用链的分析显示，Mobage SDK 的 `PlatformListener.onLoginComplete(userId)` 经 UnityProxy 和 Unity 委托原样传入 `NetworkManager.onLoginComplete`；其 `user_id` 不等同于设备 ID 或自建账号 ID。20261219 测试包固定返回 `"1"`。新构建的测试包从测试服获取绑定的 ID，见 [SDK 接入说明](SERVER.md#mobagesdk)。SDK 与原服务如何创建、持久化该 ID 仍未知。
 - 创建存档的 `character_id` 是教程选择编号，不是角色 ID；红、黄、绿按钮分别为 0、2、1。v63000 的 `INetCreateSaveData.req`（0x6A51E8）把选择和 `inviteCode` 传给 `NetworkManager.RequestSavedataCreate`（0x6CFD7C），回调（0x6A5254）检查响应头，不读取业务正文。按用户确认的定义库配置，创档事务初始化所选武将、编队、钱包、体力、BP 和首页设置，成功返回 `{}`。同一选择和武将重试不重复发放，选择冲突拒绝，不发邀请码奖励。
 - v63000 的 `MyPageDirector` 持有 `INetReqMyFriendData`。其 `req`（0x6BCDFC）调用 `CreateJsonText4SessionID_UserID(true)`，通过 `BaseRequest` 发送签名请求。回调（0x6BCEB0）在正文引用非空时反序列化 `MyFriendDataResponse` 并写入 `GlobalWork.m_myFriendData`（0x6BCF60）。`friendList` 的元素 `MyFriendDataWk` 包含整数 `id` 和七项 `rem_*`。
-- 按用户确认的规则，`request_my_friend_data.php` 的 `userName` 取本人存档显示名，列表只含已确认的双向关系、好友公开号和该好友的七项设置，未设置默认关闭。好友关系确认时在同一事务登记双方公开号。查询不分配编号、不写设置，无好友返回空列表，缺失存档名、好友存档或公开号返回 409。好友申请、审批、删除等签名接口仍关闭。
-- v63000 的 `FirstPlayDirector` 持有 `INetNewTutorial`，其 `req`（0x6A52C0）写入布尔值 `cam_mode=false`（0x6A5340–0x6A5348）。回调（0x6A53AC）反序列化并保存 `NewTutorialResponse`，读取字段为 `battleSeq`、`areaParam`、`chara_id` 和 `friendChara`。服务端只读取待教程存档，不推进进度、扣费或发奖。
-- 用户确认的自建关卡「チュートリアル」采用区域和背景 ID 1、单波、6×5 棋盘，以初始武将助战。可用角色排除初始武将后按 ID 升序排列，以初始武将 ID 对候选数取模选敌。无候选返回 503，无待教程存档返回 409。该配置未确认为原服数据。
+- 按用户确认的规则，`request_my_friend_data.php` 的 `userName` 取本人存档显示名，列表只含已确认的双向关系、好友公开号和该好友的七项设置，未设置默认关闭。好友关系确认时在同一事务登记双方公开号。查询不分配编号、不写设置，无好友返回空列表，缺失存档名、好友存档或公开号返回 409。好友申请、审批和删除见[054–061](FORMATION_LIVE.md)。
+- v63000 的 `FirstPlayDirector` 持有 `INetNewTutorial`，其 `req`（0x6A52C0）写入布尔值 `cam_mode=false`（0x6A5340–0x6A5348）。回调（0x6A53AC）反序列化并保存 `NewTutorialResponse`，读取字段为 `battleSeq`、`areaParam`、`chara_id` 和 `friendChara`。服务端为首战或重播保存个人返回键，不推进进度、扣费或发奖。
+- 用户确认的自建关卡「チュートリアル」采用区域和背景 ID 1、单波、6×5 棋盘，以初始武将助战。可用角色排除初始武将后按 ID 升序排列，以初始武将 ID 对候选数取模选敌。无候选返回 503，无有效存档返回 409。该配置未确认为原服数据。
 - 无消除任务的战斗返回 `puzzle_mission: null`。v63000 的 LitJson 对列表类型保留空引用（0x7269B4）。非空引用会让 `CPuzzleMission.writeInit` 固定读取 30 项（0x6F7C30、0x6F7CB0），`GameDirector.update_puzzle_mission` 在必杀结算时也按当前任务索引读取（0x791D2C、0x791DA0）。空数组会导致越界。首领战和活动战重试仅调整响应中的无效任务列表，保留原战斗和扣费状态。
 - `request_battle_compo.php` 按当前编队槽位返回五个武将实例或空槽，统帅等级由存档经验计算。v63000 的 GameDirector 在 0x78C594 检查列表长度并在 0x78C5E8 判断空槽，教程在 0x78EC70 分支自行添加支援。普通战和首领战按 `help` 选取好友或内置助战当前队长作为第六槽，使用其实际统帅等级。未选择助战时不追加槽位，助战等级取 0 是项目约定。缺失队伍或无效助战会拒绝请求。
-- 教程重播响应声明 `stockCharaList` 和整数列表 `firstTeamList`；客户端静态逻辑识别角色编号 `-1` 的空槽，并在教程分支加入支援槽。当前单角色编队、波次、棋盘、背景与敌人安排是自建测试数据，尚未完成 APK 验收。
+- [教程重播](FIRST_PLAY.md)按插入下标组队，响应声明 `stockCharaList` 和整数列表 `firstTeamList`；客户端静态逻辑识别角色编号 `-1` 的空槽，并在教程分支加入支援槽。当前单角色编队、波次、棋盘、背景与敌人安排是自建测试数据，尚未完成 APK 验收。
 - 客户端声明了主页和战斗等路径，以及 `pp`、`bgno` 等字段，但不足以确定完整请求、认证和响应行为。`request_update_mobaname.php` 只携带会话、用户和设备标识，没有名称；原服务如何取得昵称未知。
 - 客户端请求 `GET /~app03/AssetBundles/v63000/Android/Message/MessageTimeStamp.txt?datetime=...` 。服务端优先从 `runtime\resource\Message\MessageTimeStamp.txt` 原字节发布该精确静态路径，已配置资源目录且加载时缺少文件则返回五行 `0`。v63000 的 `MessageManager.SetTimeStampList`（0x541370）按 LF 拆分，`RequestDownLoad`跳过 SYSTEM，读取索引 1 至 4，缺项使用 0。未配置资源目录或登记后文件被删除仍返回 404。
 - 物品列表未找到物品时客户端返回数量零；邮件数量声明为整数 `notOpenNum`；BP 响应声明整数 `m_bp_rec_all`，其原版语义未确认。剧情播放的 `event_type` 是播放类型（0 至 3），不是剧情事件编号。
@@ -80,11 +80,11 @@ CharacterLvupResponse.getExp（0x6D6CD0）按 rarity_id 查 rarity，再按 em_u
 
 默认配置为三个选择定义 `(adv_part_id=1, area_id=-1)`，四事件为 TOP/START→1、END/HOME→2。这是用户明确授权的自建规则，允许重复播放，不是还原的原服映射。原客户端静态调用确认初始教程使用此请求键及 START/END；已解事件 1 引用 Tutorial001（战前），事件 2 引用 Tutorial002（战后），调试事件 900001 不参与映射。客户端没有通用的零或负事件 ID 跳过机制，不能用这些值代替未知事件。
 
-[003 剧情事件](STORY_V63000.md) 已开放签名只读查询。按关卡和区域或实际剧情号查询已解锁剧情，教程按存档初选及精确请求键匹配。未配置的演习场 (0, 1)、未解锁的剧情或没有正数事件号的响应均返回 404。查询不记录播放、不发奖，播放回执、赠礼与演习战斗接口仍关闭。
+[003 剧情事件](STORY_V63000.md) 已开放签名只读查询。按关卡和区域或实际剧情号查询已解锁剧情，教程按存档初选及精确请求键匹配。未配置的演习场 (0, 1)、未解锁的剧情或没有正数事件号的响应均返回 404。查询不记录播放、不发奖，播放回执和已配置剧情赠礼走独立签名请求。
 
 播放标记接受该剧情的 `event_type=0至3`，按字符串 `user_id` 保存并去重；教程完成后仍允许读取剧情和记录战后/重播标记，不重新创建待教程状态。其他剧情或播放类型仍拒绝。未定义的剧情/区域返回 503，并记录 `Tutorial story unavailable reason=story_mapping_missing` 及选择、剧情和区域编号，不输出用户标识或密钥。运行资源目录须包含两事件的 `Event\xml\xml_Event_00000{1,2}.assetbundle` 和 `Event\txt\txt_Event_00000{1,2}.assetbundle`；原有资源索引按原字节发布它们，不把解出的文本替换成下载包。后续区域分支与实际 APK 播放仍未验证，不能据接口成功认定完整教程可用。
 
-剧情赠礼没有新增默认定义：现有兼容规则允许 `(adv_part_id=1, event_type=1或2)` 查询空列表，其他未配置请求及不存在的赠礼领取返回 404。
+剧情赠礼没有新增默认定义。查询只接受已解锁且映射到对应事件号的剧情，未配赠礼时列表为空。无对应事件或领取不存在的赠礼返回 404。详见[剧情赠礼](STORY_V63000.md)。
 
 ## v63000 启动与账号删除
 

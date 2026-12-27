@@ -1,0 +1,85 @@
+"""Published v63000 mail requests, see docs/MAIL_LIVE.md."""
+
+from concurrent.futures import ThreadPoolExecutor
+
+import database.core
+from game import mail, wallet
+from tests import fixtures
+from tests.test_simulated_routes import SignedRequestCase
+
+
+class MailLiveTests(SignedRequestCase):
+    def test_client_cannot_supply_an_amount_or_select_a_subset_for_batch(self):
+        self.post("request_mail_open", uid="one", money=999, http=400)
+        self.post("request_mail_all_open", uid="one", http=400)
+        self.assertEqual(self.post("request_mail_num")["notOpenNum"], 1)
+        self.assertEqual(self.post("request_update_money"), {"money": 17, "anitama": 4})
+
+    def test_mailbox_stays_unread_when_the_combined_amount_would_overflow(self):
+        fixtures.update_wallet(self.db, "1", wallet.MAX_INT - 5, 4)
+        mail.deliver(self.db, "1", "last", "題", "本文", "2026-12-03", False, money=1)
+        self.post("request_mail_all_open", http=409)
+        self.assertEqual(self.post("request_mail_num")["notOpenNum"], 2)
+        self.assertEqual(self.post("request_update_money"), {"money": wallet.MAX_INT - 5, "anitama": 4})
+        self.assertEqual(self.post("request_mail_open", uid="one")["money"], 5)
+        self.post("request_mail_open", uid="last", http=409)
+        self.assertEqual(self.post("request_mail_num")["notOpenNum"], 1)
+        fixtures.update_wallet(self.db, "1", wallet.MAX_INT - 1, 6)
+        self.assertEqual(self.post("request_mail_all_open")["money"], 1)
+        self.assertEqual(self.post("request_mail_num")["notOpenNum"], 0)
+
+    def test_batch_claim_cannot_credit_a_reward_without_a_matching_message(self):
+        with database.core.connect(self.db) as db:
+            db.execute("INSERT INTO mail_rewards (user_id,uid,money,anitama,claimed) "
+                       "VALUES ('1','other',99,88,0)")
+            db.commit()
+        result = self.post("request_mail_all_open")
+        self.assertEqual((result["money"], result["anitama"]), (5, 2))
+        self.assertEqual(self.post("request_update_money"), {"money": 22, "anitama": 6})
+        self.assertEqual(self.post("request_mail_num", "2")["notOpenNum"], 1)
+
+    def test_all_mail_and_single_open_share_receipts_across_pages(self):
+        for index in range(20):
+            mail.deliver(self.db, "1", str(index), "題", "本文", "2026-12-03", False, money=1)
+        self.assertEqual(self.post("request_mail_list", page=2)["mailList"][0]["uid"], "one")
+        self.assertEqual(self.post("request_mail_open", uid="0")["money"], 1)
+        with ThreadPoolExecutor(max_workers=2) as executor:
+            single = executor.submit(self.post, "request_mail_open", uid="one")
+            batch = executor.submit(self.post, "request_mail_all_open")
+            first, second = single.result(), batch.result()
+        self.assertEqual(first["money"] + second["money"], 24)
+        self.assertEqual(first["anitama"] + second["anitama"], 2)
+        self.assertEqual(self.post("request_mail_all_open"), dict(
+            money=0, anitama=0, gachaPossible=False, getAdvPartStageNameList=[], getAdvPartCharaNameList=[]))
+        self.assertEqual(self.post("request_mail_open", uid="one")["money"], 0)
+        self.assertEqual(self.post("request_update_money"), {"money": 42, "anitama": 6})
+        self.assertEqual(self.post("request_mail_num")["notOpenNum"], 0)
+        self.assertEqual(self.post("request_mail_num", "2")["notOpenNum"], 1)
+
+    def setUp(self):
+        super().setUp()
+        fixtures.update_wallet(self.db, "1", 17, 4)
+        mail.deliver(self.db, "1", "one", "題", "<b>本文</b>", "2026-12-01", True,
+                     money=5, anitama=2)
+        mail.deliver(self.db, "2", "other", "題", "本文", "2026-12-02", False, money=9)
+
+    def test_single_open_returns_only_the_credited_delta_and_replays_only_the_body(self):
+        row, = self.post("request_mail_list", page=1)["mailList"]
+        self.assertFalse(row["read"])
+        self.assertEqual(self.post("request_update_money"), {"money": 17, "anitama": 4})
+        self.post("request_mail_open", uid="other", http=404)
+        self.post("request_mail_open", uid=1, http=400)
+        self.assertEqual(self.post("request_mail_num")["notOpenNum"], 1)
+        result = self.post("request_mail_open", uid=row["uid"])
+        self.assertEqual(result["mail"], {"subject": "題", "body": "<b>本文</b>", "isHTML": True})
+        self.assertEqual((result["money"], result["anitama"]), (5, 2))
+        self.assertFalse(any(result[key] for key in ("updateChara", "updateItem", "updateEvo",
+                                                    "gachaPossible", "getAdvPartStageNameList",
+                                                    "getAdvPartCharaNameList")))
+        session = self.post("request_token_credential", verifier="")["session_id"]
+        replay = self.post("request_mail_open", uid="one", session_id=session)
+        self.assertEqual(replay, dict(result, money=0, anitama=0))
+        self.assertEqual(self.post("request_update_money", session_id=session), {"money": 22, "anitama": 6})
+        self.assertEqual(self.post("request_mypage", session_id=session)["new_mail_num"], 0)
+        self.assertTrue(self.post("request_mail_list", page=1)["mailList"][0]["read"])
+        self.assertEqual(self.post("request_mail_num", "2")["notOpenNum"], 1)
