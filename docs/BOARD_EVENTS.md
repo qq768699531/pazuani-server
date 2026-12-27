@@ -5,7 +5,7 @@
 ## 入口和结算
 
 - `MyPageArmyStart` 的 0x543EB4–0x543ED8 在活动模式为 2 时走特殊线路。`MyPageSugorokuStart` 98–108 和 `MyPageArmyStart` 以区域、助战及 `cam_mode` 发起。`GamePuzzle` 2760、3514 在开战后请求各自的 `use_bp`。`INetReqAwakeEventUseBp` 与 `INetReqSugorokuUseBp` 读取 `m_bp_rec_all`（dump 67935、68386）。
-- [服务端](../src/game/event_battles.py)只接受已完成教学的存档。主页按已发布武将及可用地图显示入口，分别使用 `insessionAwakeEvent`、`sugoroku_id`、`quest_id`。开战检查当前队伍及正编号助战身份。觉醒用 `battleSeq`，双六和探索用 `m_battle_sequence`。保存应答、返回键和入场时技能倍率，断线重试同场。双六、觉醒每场扣 1 斗志，同场重发不重复扣。探索战消耗进入格子的步数，士气确认只校验当前遭遇且不另收费。
+- [服务端](../src/game/event_battles.py)只接受已完成教学的存档。主页按已发布武将及可用地图显示入口，分别使用 `insessionAwakeEvent`、`sugoroku_id`、`quest_id`。开战检查当前队伍及正编号助战身份。觉醒用 `battleSeq`，双六和探索用 `m_battle_sequence`。探索、觉醒和双六在生成战斗时读取实际借入队长的生效技能，与本队一起计算[両和经验倍率](HELPER_REWARDS.md)。此计法沿用项目推定，固定的首胜品、赠礼和圈奖不放大。保存应答、返回键和入场时技能倍率，断线重试同场。双六、觉醒每场扣 1 斗志，同场重发不重复扣。探索战消耗进入格子的步数，士气确认只校验当前遭遇且不另收费。
 - 项目给上述玩法划定 62001–62004 四个区域。签名 `battle_clr` 校验账号、当前区域、已付费状态和活动标志。胜利的基础收益为 50 两、10 经验，再应用入场倍率。奖励、进度和单场回执在同一事务中提交。没有可证明的逐步战斗回放，服务端不能单独验证每步伤害与胜负。已开始另一场时，以当前存档内的场次为准。周末时刻用于界面显示，现有棋盘与地图不会在跨周后自动清除。
 
 ## 觉醒

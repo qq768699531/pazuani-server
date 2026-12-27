@@ -244,10 +244,10 @@ class BoardEvents(BoardEventCase):
         self.quest_step(36, 100, 13)
         response = self.first_guard()
         self.assertEqual(response["m_area_param"]["area_id"], 62004)
-        self.assertEqual(response["m_area_param"]["battle_array"][-1]["drop_item"], 1.0)
-        first, last = response["m_battle_sequence"]["battle_sequence"]
-        self.assertEqual(first["drop_array"], [dict(type=3, slot=0, val1=8685, val2=1)])
-        self.assertEqual(last["drop_array"], [dict(type=5, slot=0, val1=1001, val2=-1)])
+        preview, = response["m_area_param"]["battle_array"]
+        self.assertEqual((preview["target_id"], preview["drop_item"], preview["drop_drm"]), (21, 0.0, 1.0))
+        wave, = response["m_battle_sequence"]["battle_sequence"]
+        self.assertEqual(wave["drop_array"], [dict(type=3, slot=0, val1=8685, val2=1)])
         update = dict(quest_id=1, is_symbol_encount=True, obj_type=29, set_hp_rate=0.75)
         self.act("quest_user_update_for_result", **update, expected=2502)
         self.act("quest_user_update_symbol_encount", **symbol, quest_id=1, damage=10)
@@ -263,7 +263,9 @@ class BoardEvents(BoardEventCase):
         self.assertEqual(hp(retry), hp(response)-10)
         result = self.clear(62004)
         self.assertEqual(result, self.clear(62004))
-        self.assertEqual(result["evo_item_array"][0]["evolveitem_name"], "炎丸薬")
+        self.assertEqual(result["stage_clr_bonus"], dict(type=3, icon_id=5, attribute=0, name="炎丸薬", num=1))
+        self.assertEqual(result["evo_item_array"], [])
+        self.assertEqual(result["chara_array"][0]["char_id"], 8685)
         item, = self.act("evo_item_stock")["item_array"]
         self.assertEqual((item["evo_item_id"], item["evo_item_num"]), (1001, 1))
         points = self.act("quest_user_update_for_result", **update)

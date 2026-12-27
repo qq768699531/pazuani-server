@@ -39,22 +39,15 @@ def home(tx, user, catalog, db):
     return fields
 
 
-def _sequence(catalog, mode, target, hp, escort=None):
+def _sequence(catalog, mode, target, hp):
     name = {"awake": "覚醒合戦", "special": "覚醒合戦", "sugoroku": "すごろく", "quest": "クエスト"}[mode]
     waves = [21, target] if mode == "sugoroku" else [target]
-    # 6.3.0 forces QUEST_BOSS (0x78E060). Slot 1 overlaps the boss;
-    # a gap in slots breaks GameDirector.getAbilityParam. Use separate waves.
-    if escort is not None:
-        waves.insert(0, escort)
     for i, char in enumerate(waves, 1):
         if not gifts.available(char, catalog.get(char)):
             raise LookupError("unpublished event unit")
-        is_escort = escort is not None and i == 1
-        part, area = battles.build(catalog, char, name, 1, 35 if is_escort else hp, 0 if mode == "quest" else 1)
+        part, area = battles.build(catalog, char, name, 1, hp, 0 if mode == "quest" else 1)
         slot = part["battle_sequence"][0]["slot_array"][0]
         slot["boss"] = i == len(waves)
-        if is_escort:
-            slot["param"]["atk_num"] = 1
         slot["param"]["em_race"] = 1
         area["area_id"] = AREA[mode]
         area["battle_array"][0].update(battle_id=i, area_id=AREA[mode])
@@ -101,28 +94,33 @@ def _start(db, tx, user, action, data, catalog):
             raise LookupError("finish quest encounter first")
     if not encounter and not battles.spend(tx, user)["bp"]:
         raise LookupError("insufficient battle points")
-    escort = encounter["escort"] if encounter else None
-    response = _sequence(catalog, mode, char, encounter["hp"] if encounter else 100, escort)
+    response = _sequence(catalog, mode, char, encounter["hp"] if encounter else 100)
     seq = response["battleSeq" if mode in event_views.AWAKE else "m_battle_sequence"]
+    bonus_material = None
     if encounter and encounter["material"]:
-        previews = response["m_area_param"]["battle_array"]
-        last = len(previews)
-        row = dict(area_id=AREA[mode], drops=[
-            dict(material_id=encounter["material"], chance=100, wave=last, slot=0)])
-        if escort is not None:
-            row["drops"].append(dict(char_id=escort, chance=100, wave=1, slot=0))
-            previews[0]["drop_drm"] = battle_drops.rate(row, 1)
-        previews[-1]["drop_item"] = battle_drops.rate(row, last, material=True)
+        # QUEST_BOSS reuses a blackened sprite in a second wave. GameCockpit
+        # records one drop per slot. Use MyPageResult's separate first-win UI.
+        drop = dict(chance=100, wave=1, slot=0)
+        if encounter["recruit"] is not None:
+            drop["char_id"] = encounter["recruit"]
+            bonus_material = battle_drops.material_bonus(tx, encounter["material"])
+        else:
+            drop["material_id"] = encounter["material"]
+        row = dict(area_id=AREA[mode], drops=[drop])
+        preview, = response["m_area_param"]["battle_array"]
+        preview["drop_drm"] = battle_drops.rate(row, 1)
+        preview["drop_item"] = battle_drops.rate(row, 1, material=True)
         battle_drops.prepare(tx, user, row, seq, catalog)
         battle_drops.debit(tx, user, AREA[mode])
     for wave in seq["battle_sequence"]:
         for slot in wave["slot_array"]:
             tx.encounter(user, slot["chara_id"])
-    battle_drops.check_capacity(tx, user, seq, catalog)
+    battle_drops.check_capacity(tx, user, seq, catalog, bonus_material=bonus_material)
+    support = friends.support_offer(tx, user, helper)
+    ally_skills = friends.helper_skills(tx, (support or {}).get("account"), catalog)
     run = dict(mode=mode, action=action, helper=helper, key=seq["return_key"], area=AREA[mode],
-               settled=False, paid=bool(encounter), response=response, encounter=encounter,
-               support=friends.support_offer(tx, user, helper),
-               skill_rates=puzzle_rules.reward_rates(tx, user, catalog))
+               settled=False, paid=bool(encounter), response=response, encounter=encounter, bonus_material=bonus_material,
+               support=support, skill_rates=puzzle_rules.reward_rates(tx, user, catalog, ally_skills=ally_skills))
     tx.store(user, "board.battle", run)
     return response
 
@@ -169,6 +167,7 @@ def clear(tx, user, payload, catalog):
     if run["settled"]:
         return run["clear"]
     units, materials = [], []
+    bonus = None
     if mode in event_views.AWAKE:
         units, materials = battle_drops.grant(tx, user, run["response"]["battleSeq"], catalog)
     elif mode == "sugoroku":
@@ -176,12 +175,17 @@ def clear(tx, user, payload, catalog):
     else:
         quest_maps.win(tx, user, run)
         if run["encounter"]["material"]:
-            units, materials = battle_drops.grant(tx, user, run["response"]["m_battle_sequence"], catalog)
+            units, materials = battle_drops.grant(tx, user, run["response"]["m_battle_sequence"], catalog,
+                                                 bonus_material=run["bonus_material"])
+            if run["bonus_material"] is not None:
+                item, = materials
+                materials = []
+                bonus = dict(type=3, icon_id=item["icon_id"], attribute=0, name=item["evolveitem_name"], num=1)
     money, xp = puzzle_rules.rewards(run, battles.prize(1), 10)
     status = battles.award(tx, user, money, xp)
     count = tx.add(user, mode+".wins", 1)
     result = dict(status, clr_num=count, chara_array=units, evo_item_array=materials,
-                  first_flag=[int(u["is_first"]) for u in units], stage_clr_bonus=None,
+                  first_flag=[int(u["is_first"]) for u in units], stage_clr_bonus=bonus,
                   survivla_get_item=[], get_money=money, get_exp=xp, get_item_array=[], grace_array=[],
                   puzzle_mission_rewward=dict(exp_rate=1, money_rate=1))
     # MyPageResult.Update 0x5EEDF4 / 0x5F0A68 also enters the support screen

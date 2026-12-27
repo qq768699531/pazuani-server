@@ -58,7 +58,10 @@ def _helper(tx, user, data):
     return helper
 
 
-def _sequence(tx, user, catalog, char, name, area_id, level, hp, cost, rate, course):
+def _sequence(tx, user, catalog, char, name, area_id, level, hp, cost, rate, course, *, support, skill_rates=None):
+    if skill_rates is None:
+        ally_skills = friends.helper_skills(tx, (support or {}).get("account"), catalog)
+        skill_rates = puzzle_rules.reward_rates(tx, user, catalog, ally_skills=ally_skills)
     seq, area = battles.build(catalog, char, name, level, hp, cost, rate)
     seq["battle_sequence"][0]["slot_array"][0]["param"]["em_race"] = 1
     area.update(area_id=area_id, area_ryo=0)
@@ -66,8 +69,8 @@ def _sequence(tx, user, catalog, char, name, area_id, level, hp, cost, rate, cou
     tx.encounter(user, char)
     response = dict(m_battle_sequence=seq, m_area_param=area, m_user_data=course,
                     m_advPartId=0, m_afterBattleAdvPartId=0)
-    return dict(area=area_id, key=seq["return_key"], response=response,
-                skill_rates=puzzle_rules.reward_rates(tx, user, catalog), settled=False)
+    return dict(area=area_id, key=seq["return_key"], response=response, support=support,
+                skill_rates=skill_rates, settled=False)
 
 
 def _tough_state(tx, user, difficulty):
@@ -145,10 +148,10 @@ def _tough(tx, user, action, data, catalog):
     if battles.spend(tx, user)["bp"] < cost:
         raise LookupError("insufficient BP")
     course = dict(m_tough_enemy_id=1, m_course_data=[_tough_state(tx, user, d) for d in TOUGH])
-    run = _sequence(tx, user, catalog, TARGET, name, area, difficulty, hp, cost, rate, course)
+    run = _sequence(tx, user, catalog, TARGET, name, area, difficulty, hp, cost, rate, course,
+                    support=friends.support_offer(tx, user, helper))
     tx.store(user, "tough.battle", dict(run, paid=False, cost=cost, helper=helper,
-                                       expires=server_clock.unix_seconds()+RUN_SECONDS,
-                                       support=friends.support_offer(tx, user, helper)))
+                                       expires=server_clock.unix_seconds()+RUN_SECONDS))
     return run["response"]
 
 
@@ -205,10 +208,13 @@ def _survival_start(tx, user, data, catalog, run, times):
         earned = []
     course = dict(m_survival_id=1, m_course_data=[dict(m_difficulty=1, m_times=times, m_stage_num=index)])
     char = SURVIVAL[area]
+    # GameDirector continues with the same helper and entry debit. The
+    # lender can change formation while this player is still in the course.
     current = _sequence(tx, user, catalog, char, catalog[char]["param"]["em_name"], area,
-                        index+1, 100*(index+1), cost, 1.0, course)
+                        index+1, 100*(index+1), cost, 1.0, course, support=support,
+                        skill_rates=run["skill_rates"] if index else None)
     tx.store(user, "survival.battle", dict(current, helper=helper, index=index, times=times,
-                                          expires=expires, support=support, earned=earned))
+                                          expires=expires, earned=earned))
     return current["response"]
 
 
@@ -264,10 +270,12 @@ def survival_battle(tx, user, action, data, area):
     if run["settled"]:
         return run["clear"]
     count = tx.add(user, "survival.wins", 1)
-    status = battles.award(tx, user, 0, 10)
+    # Area grants have already paid their advertised amounts.
+    _, xp = puzzle_rules.rewards(run, 0, 10)
+    status = battles.award(tx, user, 0, xp)
     friends.record_support(tx, user, run["support"])
     result = dict(status, clr_num=count, chara_array=[], evo_item_array=[], first_flag=[], stage_clr_bonus=None,
-                  survivla_get_item=run["earned"], get_money=0, get_exp=10, get_item_array=[], grace_array=[],
+                  survivla_get_item=run["earned"], get_money=0, get_exp=xp, get_item_array=[], grace_array=[],
                   puzzle_mission_rewward=dict(exp_rate=1, money_rate=1))
     tx.store(user, "survival.battle", dict(run, settled=True, clear=result))
     tx.store(user, "battle.mission", dict(key=run["key"], area=area))

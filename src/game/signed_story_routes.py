@@ -46,13 +46,10 @@ def _battle_composition(tx, user, helper_id, catalog):
         helper = tx.registered_account(helper_id)
         if not friends.is_helper(tx, user, helper):
             raise LookupError("helper unavailable")
-        party = friends.party_from_equipment(
-            character_inventory.equip_data_in_transaction(inventory, helper, catalog))
-        if not party:
-            raise LookupError("helper formation empty")
+        leader = friends.helper_leader(inventory, helper, catalog)
         helper_level = commander_state.position(tx, helper, rules).level
-        tx.encounter(user, party[0]["char_id"])
-        slots = [*slots, party[0]]
+        tx.encounter(user, leader["char_id"])
+        slots = [*slots, leader]
     else:
         slots = [*slots, character_inventory._empty_slot()]
     return {"equip_array": slots, "user_level": level, "help_user_level": helper_level}

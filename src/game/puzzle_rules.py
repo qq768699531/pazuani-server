@@ -476,19 +476,23 @@ def party_abilities(tx, user, catalog):
             yield skill["em_cnattypeid"] - 1, skill, param
 
 
-def _reward_abilities(tx, user, catalog):
+def _reward_abilities(tx, user, catalog, ally_skills):
     for index, skill, _ in party_abilities(tx, user, catalog):
         yield index, skill
+    # The battle composition projection already includes active awakening
+    # and equipped grace skills of this exact ally instance.
+    for skill in ally_skills:
+        yield skill["em_cnattypeid"] - 1, skill
     for effect, rank in tx.party_grace_effects(user):
         skill = grace.reward_skill(effect, rank)
         if skill:
             yield effect - 1, skill
 
 
-def reward_rates(tx, user, catalog):
+def reward_rates(tx, user, catalog, *, ally_skills=()):
     """Snapshot server-defined rates as integer basis points before the battle."""
     rates = {}
-    for index, skill in _reward_abilities(tx, user, catalog):
+    for index, skill in _reward_abilities(tx, user, catalog, ally_skills):
         rule = _REWARD_FIELDS.get(index)
         if rule:
             key, field = rule

@@ -7,7 +7,7 @@ class NewsServiceTests(unittest.TestCase):
     def test_startup_and_topics_show_the_quest_reentry_steps_before_the_other_tips(self):
         for path in ("/news?device_os=Android&ver_code=v63000", "/~app03/HTML/topics.php"):
             page = route("GET", path).body.decode()
-            self.assertIn("クエスト → 助っ人選択 → 本陣 → クエスト", page)
+            self.assertIn("クエスト → 助っ人選択 → もう一度クエスト", page)
             self.assertLess(page.index("クエスト"), page.index("加護合成"))
 
     def test_help_and_capture_distinguish_morale_from_boss_acquisition(self):

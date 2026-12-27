@@ -176,7 +176,14 @@ def _ordinary_battle(db, user, action, payload, catalog, area):
             raise LookupError("unknown ordinary battle area")
         if row.get("locked") or any(not tx.value(user, f"battle.clear.{key}") for key in row["requires"]):
             raise LookupError("locked area")
-        rates = puzzle_rules.reward_rates(tx, user, catalog)
+        # MyPageBattle previews the area before selecting an ally. Only the
+        # battle sequence carries help_user_id. Freeze that leader's skills now.
+        ally_skills = ()
+        if action == "battleSeq":
+            helper = _helper(tx, user, payload, None)
+            support = friends.support_offer(tx, user, helper)
+            ally_skills = friends.helper_skills(tx, (support or {}).get("account"), catalog)
+        rates = puzzle_rules.reward_rates(tx, user, catalog, ally_skills=ally_skills)
         row, rates = normal_battles.apply_bonus(row, rates)
         row = battle_drops.apply_rates(row, rates)
         preview = normal_battles.preview(row)
@@ -185,7 +192,6 @@ def _ordinary_battle(db, user, action, payload, catalog, area):
             preview.update(area_bossgetrate=offer["chance"], gacha_free=offer["free"])
         if action == "mypage_battle_start":
             return {"area_param": preview}
-        helper = _helper(tx, user, payload, None)
         lineup = _lineup(tx, user)
         if not lineup or lineup[0][0] != 0 or battles.spend(tx, user)["stamina"] < row["area_consumption"]:
             raise LookupError("missing team or stamina")
@@ -194,7 +200,7 @@ def _ordinary_battle(db, user, action, payload, catalog, area):
         battle_drops.prepare(tx, user, row, seq, catalog)
         capture = normal_battles.capture(tx, user, row, catalog, offer, seq)
         run = dict(area=area, key=key, helper=helper, sequence=seq, preview=preview,
-                   support=friends.support_offer(tx, user, helper),
+                   support=support,
                    cost=row["area_consumption"], money=row["money"], exp=row["exp"],
                    lineup=lineup, skill_rates=rates, capture=capture)
         if "first_clear_item" in row:

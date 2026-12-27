@@ -18,19 +18,26 @@ THEMES = (
 )
 MATERIALS = ("丸薬", "の枝", "の般若仮面", "の家紋", "の魂", "の印籠", "の神酒")
 # Character IDs by map, project placement. #4836 is already in the soul exchange.
-GUARD_ESCORTS = {
+GUARD_RECRUITS = {
     1: 8685, 2: 7928, 3: 7630, 4: 8109, 5: 8375,
     6: 8686, 7: 8179, 8: 9486, 9: 7467, 10: 8180,
     11: 8687, 12: 8424, 13: 7631, 14: 9487, 15: 8774,
 }
 
 
-def party_bonus(tx, user, catalog, player):
+def _abilities(tx, user, catalog, ally):
+    yield from puzzle_rules.party_abilities(tx, user, catalog)
+    if ally:
+        for skill in ally["skill"]:
+            yield skill["em_cnattypeid"] - 1, skill, ally["param"]
+
+
+def party_bonus(tx, user, catalog, player, *, ally=None):
     # Retain explicit preset values. For researched labels the level-based
     # rates are project estimates, see docs/QUEST_ABILITIES.md.
     steps = recover = more = less = 0
     unlocks = {}
-    for index, skill, param in puzzle_rules.party_abilities(tx, user, catalog):
+    for index, skill, param in _abilities(tx, user, catalog, ally):
         if index not in (108, 109, 110, 111, 112, 113, 118):
             continue
         label = skill.get("em_cnatname", "")
@@ -165,5 +172,5 @@ def course(grid, map_id):
     return dict(quest=param, boards={str(map_id): text}, board_key=color, goals=goals,
                 next_map=map_id + 1 if map_id < MAP_IDS[-1] else None,
                 encounters={1: char}, symbols={29+color: char}, symbol_material=material,
-                symbol_escort=GUARD_ESCORTS.get(map_id),
+                symbol_recruit=GUARD_RECRUITS.get(map_id),
                 charge=5, milestone=10, money=20)

@@ -61,6 +61,11 @@ def _icon(materials, key):
     return materials[key][1]
 
 
+def material_bonus(tx, key):
+    """Lock the same ID and icon as an in-battle drop without assigning an enemy slot."""
+    return dict(id=key, icon=_icon(_materials(tx), key))
+
+
 def validate_materials(tx, rows):
     keys = {drop["material_id"] for row in rows for drop in row["drops"] if "material_id" in drop}
     if keys:
@@ -106,9 +111,10 @@ def debit(tx, user, area):
     tx.store(user, f"battle.rolls.{area}", None)
 
 
-def check_capacity(tx, user, sequence, catalog):
+def check_capacity(tx, user, sequence, catalog, *, bonus_material=None):
     drops = [d for wave in sequence["battle_sequence"] for d in wave["drop_array"]]
-    materials = _materials(tx) if any(d["type"] not in DARUMA for d in drops) else {}
+    needs_items = bonus_material is not None or any(d["type"] not in DARUMA for d in drops)
+    materials = _materials(tx) if needs_items else {}
     rewards = []
     for drop in drops:
         key = drop["val1"]
@@ -120,6 +126,11 @@ def check_capacity(tx, user, sequence, catalog):
             rewards.append(dict(kind="material", id=key, amount=1))
         else:
             raise LookupError("battle material icon changed")
+    if bonus_material is not None:
+        key = bonus_material["id"]
+        if _icon(materials, key) != bonus_material["icon"]:
+            raise LookupError("first-clear material icon changed")
+        rewards.append(dict(kind="material", id=key, amount=1))
     try:
         if rewards and not gifts.fits(tx, user, rewards, {}, materials):
             raise LookupError("insufficient room for battle drops")
@@ -128,8 +139,8 @@ def check_capacity(tx, user, sequence, catalog):
     return rewards, materials
 
 
-def grant(tx, user, sequence, catalog, *, apply_settings=False):
-    rewards, materials = check_capacity(tx, user, sequence, catalog)
+def grant(tx, user, sequence, catalog, *, apply_settings=False, bonus_material=None):
+    rewards, materials = check_capacity(tx, user, sequence, catalog, bonus_material=bonus_material)
     stock = gacha_store.GachaTransaction(tx.definition_connection())
     batch = gacha.GrantBatch(stock, user, catalog)
     units, items = [], []

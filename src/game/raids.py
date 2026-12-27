@@ -102,15 +102,17 @@ def _start(tx, user, owner, boss, raid, data, catalog):
         if (previous and previous["boss"]["uniqueID"] == active["uid"] and previous["boss"]["hp"]
                 and previous["boss"]["escapeTime"] > boss["currentTime"]):
             raise RaidError(400)
-    if helper > 0 and not friends.is_helper(tx, user, tx.registered_account(helper)):
+    account = tx.registered_account(helper) if helper > 0 else None
+    if helper > 0 and not friends.is_helper(tx, user, account):
         raise RaidError(400)
+    ally_skills = friends.helper_skills(tx, account, catalog)
     tx.encounter(user, raid["char"])
     battles.spend(tx, user, "bp", cost)
     seq, area = battles.build(catalog, raid["char"], "妖魔討伐", boss["lv"], boss["hp"], cost,
                               battles.RATES[cost], enemy_param=raid["battle_param"])
     response = dict(param=dict(stage_name="妖魔討伐", area_array=[area]), seq=seq)
     tx.store(user, "raid_run", dict(uid=uid, owner=owner, cost=cost, helper=helper,
-                                   skill_rates=puzzle_rules.reward_rates(tx, user, catalog),
+                                   skill_rates=puzzle_rules.reward_rates(tx, user, catalog, ally_skills=ally_skills),
                                    key=seq["return_key"], response=response))
     tx.store(user, "raid_result", None)
     return response

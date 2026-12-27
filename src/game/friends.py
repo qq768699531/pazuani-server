@@ -4,6 +4,7 @@ from game import character_inventory
 from game import commander_state
 import database.friends
 import database.activities
+import database.character
 import database.player
 from database.core import snapshot_reader
 from game import numeric_rules
@@ -71,6 +72,22 @@ def party_from_equipment(data):
     equip = data["equipData"]
     team = next(t for t in equip["tbl_list"] if t["tbl_id"] == equip["equip_tbl_id"])
     return [unit for unit in team["charaList"] if unit["char_id"] != -1]
+
+
+def helper_leader(inventory, helper, catalog):
+    """Only the unit lent as slot 5 in battle_compo participates in battle."""
+    party = party_from_equipment(character_inventory.equip_data_in_transaction(inventory, helper, catalog))
+    if not party:
+        raise LookupError("helper formation empty")
+    return party[0]
+
+
+def helper_skills(tx, account, catalog):
+    """Read the current leader of a validated helper in the battle transaction."""
+    if account is None:
+        return ()
+    inventory = database.character.CharacterInventoryTransaction(tx.definition_connection())
+    return helper_leader(inventory, account, catalog)["skill"]
 
 
 def is_helper(tx, user, other):

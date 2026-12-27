@@ -3,7 +3,8 @@ import json
 import logging
 import secrets
 
-from game import battles, event_boards, quest_campaign, server_clock, wallet
+import database.character
+from game import battles, event_boards, friends, quest_campaign, server_clock, wallet
 from game.quest_map_assets import load_map
 
 
@@ -292,7 +293,7 @@ def _move(tx, user, source, param, grid, masses, prefix, data, action):
                                   milestone=source["milestone"], money=source["money"]),
                       obj_type=kind, symbol=symbol, table=table, uid=uid,
                       material=source["symbol_material"] if symbol else None,
-                      escort=source["symbol_escort"] if symbol else None,
+                      recruit=source["symbol_recruit"] if symbol else None,
                       hp=tx.value(user, prefix+f"hp.{uid}", 100) if symbol else 100)
     tx.store(user, prefix+"ticket", ticket)
     tx.put(user, prefix+"pos_id_x", nx)
@@ -379,6 +380,27 @@ def _report(tx, user, action, data, param, prefix):
     return run["quest_result"] if action.endswith("_result") else {}
 
 
+def _ally(tx, user, action, data, catalog):
+    # INetReqQuestUserUpdate alone calls this field help_user_id. The other
+    # map requests use helper_id. Movement previews carry no skill context.
+    if action not in ("quest", "quest_charge", "use_bp_quest", "quest_user_update", "quest_open_door"):
+        return None
+    key = "help_user_id" if action == "quest_user_update" else "helper_id"
+    helper = data.get(key, friends.NO_HELPER)
+    if type(helper) is not int or not -1 <= helper < 2**31:
+        raise LookupError("invalid quest helper")
+    if helper in (friends.NO_HELPER, 0):
+        return None
+    other = tx.registered_account(helper)
+    if not friends.is_helper(tx, user, other):
+        raise LookupError("unavailable quest helper")
+    inventory = database.character.CharacterInventoryTransaction(tx.definition_connection())
+    leader = friends.helper_leader(inventory, other, catalog)
+    if not _matches(data, help_chara_id=leader["char_id"], help_chara_awake=leader["awake_param"]["lv"]):
+        raise LookupError("quest helper leader changed")
+    return leader
+
+
 def handle(db, tx, user, action, data, catalog):
     config, param, grid, masses = current(db, tx, user)
     for field in ("quest_id", "map_id"):
@@ -417,7 +439,10 @@ def handle(db, tx, user, action, data, catalog):
     source = dict(config, quest_player=param["quest_player"],
                   quest_search_point=param["quest_search_point"])
     player = _state(tx, user, param, prefix)
-    bonus, source["unlocks"] = quest_campaign.party_bonus(tx, user, catalog, player) if "quest" in config else (0, {})
+    bonus, source["unlocks"] = 0, {}
+    if "quest" in config:
+        ally = _ally(tx, user, action, data, catalog)
+        bonus, source["unlocks"] = quest_campaign.party_bonus(tx, user, catalog, player, ally=ally)
     if action == "quest":
         player.update(event_boards.player(tx, user, catalog))
         if not param["is_outside_period"] and not tx.value(user, prefix+"joined"):

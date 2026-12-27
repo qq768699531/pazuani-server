@@ -24,6 +24,12 @@
 - [活动地图](../src/game/quest_campaign.py)对每图起点、钥匙、守卫、门、钱、赠礼、看板使用的所有地形码免除伤害。其余格子的 57、87、117、147 暂作毒沼，每步扣 5% 最大 HP。58、88、118、148 暂作岩浆，每步扣 10%。这些地形码和扣血数值为推定。
 - 开门响应 0x610DF4–0x610E38 先检查 `is_open`，再查 `is_unlock_skill`。技能生效时用 `unlock_skill_chara_name` 和 `unlock_skill_name` 格式化原版 `mypage_msg.txt` 第 1002 行。普通成功才进入 0x61215C 扣钥匙。已开的门不能再抽取或扣钥匙。
 
+## 借入的探索武将
+
+6.3.0 的 MyPageQuestHelper.update 在 0x60E2E8–0x60E3BC 取所选出借人和队长，记录角色编号及觉醒等级。未选择时清空这两个值。INetReqQuest、INetReqQuestCharge、INetReqQuestUseBp 以及 INetReqQuestOpenDoor 写入 `helper_id`、`help_chara_id`、`help_chara_awake`。INetReqQuestUserUpdate 使用 `help_user_id` 和后两项。MyPageQuestStart.getCommunicationClass 第 188–214 行以所选账号发起普通或符号战。
+
+内置地图按当前好友或可借用的流浪人资格检查实际队长，并核对其角色编号、觉醒等级。每次走格、开门、预览及实际补步都依照该队长的生效技能计算。原服如何叠加助战和本队技能未查明，本项目沿用上表同类取最强的规则。借用期间对方换将后，旧角色请求会被拒绝，须重新选择。已进入战斗的両与经验倍率固定在开战时，重复结算不会重新取值。见[双账号签名测试](../tests/test_quest_helper.py)。
+
 ## 新库武将
 
 按既有增量资料索引，将已明确的图鉴号对齐到 `supplement.quests` 中的立绘配对，复核纪念版立绘对应的名称、属性和星级以及客户端大小图。正式角色 ID 与模型 ID 保持各自原有绑定。原占位行保留其角色和模型，沿用本次配对腾出的图鉴位置。这些占位行尚未取得原服图鉴号证据。
@@ -48,7 +54,7 @@
 
 ## 武将获取
 
-未查到这批武将的原服逐图掉落表。按本轮用户授权，以下守卫随从、地图顺序、战斗数值和必掉规则均为项目推定。图鉴 4836 已通过魂玉兑换获得，不重复投放。抽取名单与权重不变。
+[2022 年玩家攻略](https://www.taptap.cn/moment/294808331845896209)分别描述了达摩和进化素材的掉落技能，未提供探索逐图掉落表。按本轮用户授权，以下守卫奖励、地图顺序、战斗数值和必掉规则均为项目推定。图鉴 4836 已通过魂玉兑换获得，不重复投放。抽取名单与权重不变。
 
 | 地图 | 按地图顺序首次击败守卫获得的图鉴号 |
 |---|---|
@@ -56,12 +62,16 @@
 | 6–10 | 5919、5553、6771、4730、5554 |
 | 11–15 | 5920、5704、4839、6772、5924 |
 
-Android 6.3.0 `MyPageQuestStart.getCommunicationClass`（180–212 行）按目标地图、位置和对象类型发起符号战。[客户端击破处理](BATTLE_DROPS.md)中，`GameCockpit` 在 0x7B38C4–0x7B38DC 跳过未匹配的掉落，匹配后经 0x7B3BD8 记录并在 0x7B3D84 前进到下一名敌人。为使两件物品都可展示，这 15 张图先击败随从，再打守卫。每波只使用槽 0，守卫掉对应进化素材，随从掉自身 1 级武将，采用普通初级敌人的 35 HP、10 攻击、每 3 回合单击一次。第 16–50 图保持原素材，普通遇敌没有此奖励。
+### 单守卫与首胜素材
 
-[掉落回归](../tests/test_quest_recruits.py)核对开战预览、重复请求、满员后重试及获得后编队。守卫胜利标志与掉落同事务写入。败退保留原守卫伤害，不发物品。开战或结算发现满员时，保留移动记录或已开战序列，腾出位置后重试原请求。
+地图 1–15 的符号战只有地图标注的守卫，使用一波、槽 0、初始 100 HP。胜利时战果栏显示一名 1 级武将，独立首胜弹窗显示一份进化素材。第 16–50 图仍将素材放在普通掉落栏，无额外首胜奖励。普通遇敌没有上述奖励。
 
-### 原包中的两名敌人
+- Android 6.3.0 的 `MyPageQuestStart.getCommunicationClass`（180–212 行）按目标地图、位置和对象类型发起符号战。[GameCockpit](BATTLE_DROPS.md) 在 0x7B38C4–0x7B38DC 跳过未匹配的掉落，匹配后经 0x7B3BD8 记录并在 0x7B3D84 前进到下一名敌人。单守卫同槽双掉落曾在模拟器上只显示第一件。所以只为守卫设置一个战中掉落，按 `DropInfo.val1` 选择武将，`val2` 指定等级。
+- `MyPageResult.Update` 在 0x5F0168–0x5F0184 检查 `stage_clr_bonus` 非空时进入 `FIRST_WIN_INIT`。0x5EC490–0x5EC498 与 0x5F02F8–0x5F03EC 读取类型、图标及名称，按[首胜道具](STAGE_REWARDS.md)的类型 3 调用 `SetItemBonusParams`。`MyPageBonusConfirmWinTask_methods.txt` 第 40–56 行及 `UICommonUseItemConfirm_methods.txt` 第 308–318 行使用道具图标和对应名称。项目使用实际发放的素材图标及名称，数量 1，不向 `evo_item_array` 另列同一素材。
+- [掉落回归](../tests/test_quest_recruits.py)和[败退回归](../tests/test_board_events.py)使用签名请求核对开战预览、武将与素材库存、重复结算及获得后编队。开战锁定武将、素材和图标，胜利标记与奖励同事务写入。败退保留守卫所受伤害，不发物品。容量不足或素材图标发生变化时保留上一步进度，修正后可重试。
 
-6.3.0 的 GameDirector.EnemyRenewGameBattleData 在 0x78E060–0x78E074 遇到探索符号战时把 enemyBossType 设为 4。GameCockpit.Init 在 0x7AB108–0x7AB198 将槽 0 移到 charR_Bboss_all。UI_game.unity 中这个位置为 (148,140)，紧挨着槽 1 的 (150,107)，模拟器能复现两名敌人重叠。隔离测试中把随从移到槽 4 (273,252)，虽然立绘分开，但两名敌人的技能列表只有两项，GamePuzzle.fnBattleFirstStartSkillUsed 调用 GameDirector.getAbilityParam 时按槽 4 访问导致越界，战斗不能操作。正式改为两波，随从和守卫都使用各自的第一个槽，掉落也按各自波次分配。普通合战不触发探索的强制大将布局。
+### 为何只安排一波
 
-两波方案仍有显示限制。原版 data.unity3d 内 sharedassets8.assets 的 charR_BB_die（path_id 76）在约 1.33 秒将颜色的 RGB 通道置零。charR_BB_in（path_id 78）只恢复透明度。探索符号战复用同一首领槽后，第二波可能显示为黑色轮廓。模拟器实测仍能选取、攻击、结算并看到两件奖励。单守卫同槽双掉落的对照只在战果页显示了素材，因此保留两波。没有修改客户端动画或资源。
+6.3.0 的 `GameDirector.EnemyRenewGameBattleData` 在 0x78E060–0x78E074 遇到探索符号战时把 enemyBossType 设为 4。`GameCockpit.Init` 在 0x7AB108–0x7AB198 将槽 0 移到 charR_Bboss_all。UI_game.unity 中此位置为 (148,140)，紧挨着槽 1 的 (150,107)，此前模拟器上两名敌人重叠。把第二名敌人放到槽 4 又会使 `GameDirector.getAbilityParam` 越界。
+
+原版 data.unity3d 内 sharedassets8.assets 的 charR_BB_die（path_id 76）在约 1.33 秒将颜色的 RGB 通道置零。charR_BB_in（path_id 78）只恢复透明度。上一版两波战斗复用了同一首领槽，导致第二波显示黑影。单守卫方案只执行一次入场，保留地图目标和败退后的剩余 HP，去掉此前推定的 35 HP 随从战。普通合战不触发探索的强制首领布局。
