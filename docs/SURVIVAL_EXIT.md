@@ -13,3 +13,26 @@
 只有已确认当前关奖励的场次可以在本关结算。按项目规则，中途退出仅列出已经到账的逐关奖励，不再发钱，不发全程经验，不增加完成周数。沿用战果页的助战确认和战后上报。结算重传读取同一份收据，已结束的场次不能续关或断线恢复。再从首关开始须重新扣士气。末关照常结算[全程奖励](CHALLENGE_BATTLES.md)。
 
 [签名请求测试](../tests/test_survival_exit.py)覆盖第二关后主动退出、提前请求、重复结算、周数与已过关数确认、续关拦截和下一轮重新扣费。
+
+## 续关、末关与战后任务
+
+Android 6.3.0 的 GameDirector 在 0x78F2F8 先调 setNextArea，再于 0x78FD40–0x78FDC8 按新下标读 stage_data，沿用助战 ID，续关传 del_item=0。last_area 取 isBossArea 的返回值，0x7A7BDC–0x7A7BEC 比较当前下标与 em_stage_num 减一。续关成功后 0x78F490–0x78F56C 替换当前战斗序列和区域数据。
+
+MyPageResult 在 0x5EB8DC、0x5EFC3C–0x5EFC70 依次创建战果请求、战后任务请求并调用 survivalUserUpdate。INetReqMissionUpdateBattleParam 在 0x6CB174–0x6CB1D4 遍历当前序列各波的 slot_array，逐个写 BattleSlot.chara_id 到 defeat_enemy_array。测试中的消珠与连锁计数是隔离玩家操作样例。原服公开资料与玩家问卷未确认生存战对任务进度的贡献，本次仅验证上报顺序和响应，未变更计分。
+
+两个新玩家分别首次完成同一课程时，临时 MySQL 8 复现两处死锁。逐关领奖时，一方等待道具表，另一方等待重写战斗记录。全通结算时，两方同时在空区间插入各自的 survival.wins。两种请求均在开启事务前进入已有的战斗写入队列，单次请求提交后立即释放，玩家思考、消珠和等待网络期间不持锁。
+
+## Android 6.3.0 模拟器实测
+
+使用仓库既有 MobageSDK-startup-fix 测试包和独立 MySQL 存档，完成教学后从本阵进入活动，选择无助战并实际滑动消珠。首轮在第三关胜利后出现 DATABASE_NO_RESOURCE，battle_clr 返回业务码 400。原先测试把最后一关的编号当成了战果请求的编号。
+
+GameDirector 在 0x78ED5C–0x78EDB0 首次入战写 GlobalWork.m_areaId。续关从 0x78F490 更新敌方与区域，0x78F6E4 进入步骤 18，经 19 回主循环，跳过首次写入。MyPageResult 在 0x5EB858 读取保留的首关编号。战果校验课程入口，实际进度、奖励和战后任务取存档中的当前关。
+
+修复后重走三关。实发 survival_event_start 的 area_id 依次是 63101、63102、63103，只有首次发送 useStamina，area_id=-1、cam_mode=true、use_stamina=3。每关 survival_area_clear 的 area_index 依次为 0、1、2。末关后先请求 mypage、my_friend_data、equip_data、chara_boost_data，再按以下顺序上报。
+
+1. battle_clr 的 btlclr_json 是字符串 `{"area_id":63101}`，b_survival=1、b_sugoroku=0、sugoroku_id=0、puzzle_mission_clear_num=0、medal_boost_rate=1.0。
+2. mission_update_battle_param。
+3. survival_user_update 的 times=1、stage_num=0。
+4. 确认两页奖励后请求 mypage、support_bonus 和 num_stock_chara，返回活动页。
+
+实测起始 1000 両，三关分别取得 50、55、60 両。逐关入账后 mypage 已含 165 両，MyPageResult 0x5F06B8–0x5F0760 又将 survivla_get_item 中类型 3、编号 9 的数量交给 ReqMoneyAdd，MyPageCockpit 0x5C2894–0x5C28B4 加到显示余额上。战果页显示 1330，回活动页同步为 1165。第二页显示铜钥匙和小型说服道具。此处记录的是实测现象，原服入账时点未证实。

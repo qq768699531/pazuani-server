@@ -37,3 +37,9 @@ Android 6.3.0 的 `UICommonCharaList.MaterialList.CalcCompositionExp` 调用 `Ra
 `tests.test_campaign_evolution` 从建档和教程开始，通关 2001 共 15 次。将必掉的熱血足軽分为三组，每组五名依次强化出一名累计 1218 点经验的素材，再一次投入三名素材，使慶次郎达到 20 级、5719 点经验。继续通关 2002 和 2003 后完成首次进化。全程使用签名请求，无需额外发放资源。
 
 回归入口为 `tests.test_growth_live`、`tests.test_character_synthesis`、`tests.test_evolution_inventory` 和 `tests.test_formation_live`。
+
+## 强化和进化共用库存
+
+Android 6.3.0 的 MyPageCharaPowerUp 第 478–502 行从所选素材组装 SynthesisChara。INetReqCharaSynthesis 第 25–60 行使用字符串 synth_json，结果页按 new_param 与 new_ryo 刷新武将和余额。MyPageCharaEvolution 第 602–624 行从进化预览组装请求，INetEvoCompo 写出 src_id、dst_id、src_sn 和字符串 material_array。两条路径都使用武将编号和持有序号定位实例。
+
+[原服觉醒合成介绍](https://app.famitsu.com/20130419_154266/)和[玩家问卷](V63000_PLAYER_FEEDBACK.md)没有说明同时提交时的执行顺序。以下属于服务端事务处理，客户端不需要传新字段。强化、觉醒和加护合成先锁本人存档，再以共享锁读规则，与进化的存档优先顺序一致。签名测试 `test_evolution_and_powerup_competing_for_one_instance_settle_once` 让进化先取得存档锁，再提交以同一实例为材料的强化。修复前强化没有正常响应。修复后进化扣一次费用，强化收到材料不可用的业务错误，原强化目标的经验、等级和其他属性均未改变。

@@ -11,6 +11,7 @@ import database
 import database.activities
 import database.character
 from database import definitions as definition_database
+from database.core import shared_reader
 from game import numeric_rules
 from game.domain import synthesis, training_cats
 from game.domain.numeric_rules import MAX_CLIENT_INT as MAX_INT
@@ -115,10 +116,13 @@ def synthesize(path, user_id, target_id, material_ids, mode, *, catalog=None):
     if mode not in ("level", "awake", "grace"):
         raise ValueError("invalid synthesis mode")
     with database.character.character_inventory_transaction(path, write=True) as transaction:
-        rules = load_rules(transaction.definition_connection())
-        progression = numeric_rules.load_character_progression(transaction.definition_connection())
+        # Evolution also needs the save and synthesis rules, in this order.
+        # Keep rule edits out until commit without blocking other readers.
         if not transaction.save_exists(user_id):
             raise LookupError("player save unavailable")
+        definitions = shared_reader(transaction.definition_connection())
+        rules = load_rules(definitions)
+        progression = numeric_rules.load_character_progression(definitions)
         target = _read_character(transaction, user_id, target_id)
         capability = transaction.grace_capability(target["char_id"])
         starter_id = transaction.starter_character(user_id)[0]

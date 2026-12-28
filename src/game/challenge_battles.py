@@ -301,7 +301,9 @@ def survival_battle(tx, user, data, area):
     if not tx.save_exists(user):
         raise LookupError("missing save")
     run = _run(tx, user, "survival.battle")
-    if not run or run["area"] != area:
+    # GameDirector keeps the entry area in GlobalWork.m_areaId across
+    # waves (0x78EDB0, 0x78F490). Only the saved run identifies progress.
+    if not run or area != next(iter(SURVIVAL)):
         raise LookupError("no matching survival battle")
     _match(data, b_survival=1, b_sugoroku=0)
     if not run.get("reward"):
@@ -318,7 +320,7 @@ def survival_battle(tx, user, data, area):
     friends.record_support(tx, user, run["support"])
     result = _clear_response(status, count, 0, xp, run["earned"])
     tx.store(user, "survival.battle", dict(run, settled=True, clear=result))
-    tx.store(user, "battle.mission", dict(key=run["key"], area=area))
+    tx.store(user, "battle.mission", dict(key=run["key"], area=run["area"]))
     return result
 
 
@@ -326,7 +328,9 @@ def handle(db, user, action, data, catalog):
     start = action in ("tough_enemy_event_start", "survival_event_start")
     # Two independent players can hit the same empty run or kill-counter
     # range. Unpaid BP confirmation also rechecks the formation under lock.
-    write = start or action in ("tough_enemy_useBp", "tough_enemy_user_update")
+    # Each survival checkpoint reads item definitions and rewrites the run.
+    # Serialize before locking either to avoid cross-player next-key deadlocks.
+    write = start or action in ("tough_enemy_useBp", "tough_enemy_user_update", "survival_area_clear")
     gate = battles.write_gate if write else nullcontext()
     with gate, database.activities.transaction(db) as tx:
         if start:

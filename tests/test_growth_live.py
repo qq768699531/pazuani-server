@@ -161,6 +161,42 @@ class GrowthLiveTests(SignedRequestCase):
         self.assertFalse(any(item["evo_item_num"] for item in items))
         self.assertEqual(self.money(), before - 100)
 
+    def test_evolution_and_powerup_competing_for_one_instance_settle_once(self):
+        self.evolution_pair()
+        self.grant(73, 0, lv=self.catalog[73]["param"]["em_maxlv"])
+        self.add_ingredients(["炎丸薬", "炎の枝"])
+        preview = self.post("request_evo_chara_id", em_id=73, awake_lv=0)
+        starter, source = sorted(self.post("request_mypage_chara")["stockCharaList"],
+                                 key=lambda unit: unit["char_id"])
+        before = self.money()
+        reserved, feeding = Event(), Event()
+        available = character_evolution.available
+        exists = database.character.CharacterInventoryTransaction.save_exists
+
+        # Pause evolution after reserving this save, before reading its rules.
+        # A competing power-up must wait without holding those rules hostage.
+        def competing_preview(*args):
+            reserved.set()
+            self.assertTrue(feeding.wait(10))
+            return available(*args)
+
+        def check_save(tx, user):
+            feeding.set()
+            return exists(tx, user)
+
+        with patch.object(character_evolution, "available", competing_preview), patch.object(
+                database.character.CharacterInventoryTransaction, "save_exists", check_save):
+            with ThreadPoolExecutor(1) as pool:
+                result = pool.submit(self.compose, "1", 73, preview)
+                self.assertTrue(reserved.wait(10))
+                self.synth("synth", (starter["char_id"], starter["serial_no"]),
+                           (source["char_id"], source["serial_no"]), expected=400)
+                self.assertEqual(result.result()["ryo"], before - 100)
+        stock = self.post("request_stock")["stock_array"]
+        self.assertCountEqual([unit["char_id"] for unit in stock], [41, 89])
+        self.assertIn(starter, stock)
+        self.assertEqual(self.money(), before - 100)
+
     def test_evolution_preview_and_commit_return_actual_balance(self):
         self.evolution_pair()
         self.grant(73, 0, lv=self.catalog[73]["param"]["em_maxlv"])

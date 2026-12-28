@@ -426,7 +426,8 @@ def handle(db, user, action, payload, catalog):
     if area in challenge_battles.SURVIVAL:
         if action != "battle_clr":
             raise LookupError("invalid survival request")
-        with database.activities.transaction(db) as tx:
+        # Two first completions can both lock the gap for survival.wins.
+        with battles.write_gate, database.activities.transaction(db) as tx:
             return challenge_battles.survival_battle(tx, user, payload, area)
     if area in event_battles.AREA.values() and action == "battle_clr":
         with battles.write_gate, database.activities.transaction(db) as tx:

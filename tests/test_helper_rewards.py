@@ -67,7 +67,7 @@ class HelperRewardTests(SignedRequestCase):
                 self.post("request_equip", "2", equip_tbl_id=0, tbl_id0_id0=5, tbl_id0_sn0=0)
             self.post("request_survival_area_clear", survival_id=1, difficulty=1,
                       cam_mode=True, area_index=index, reward_id=row["em_reward_id"])
-        args = dict(btlclr_json=json.dumps(dict(area_id=area)), b_survival=1, b_sugoroku=0)
+        args = dict(btlclr_json=json.dumps(dict(area_id=row["stage_data"][0])), b_survival=1, b_sugoroku=0)
         result = self.post("request_battle_clr", **args)
         self.assertEqual([r["m_num"] for r in result["survivla_get_item"]], [50, 55, 60, 1, 1])
         self.assertEqual(result["get_exp"], 11)

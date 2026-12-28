@@ -247,3 +247,26 @@ class CooperativeRaid(SignedRequestCase):
         self.assertTrue(result["bossParam"]["escaped"])
         self.assertEqual((result["resultType"], result["ryo"], result["exp"], result["damagePoint"]),
                          (3, 0, 0, 0))
+
+    def test_escape_survives_finder_defeating_the_next_boss_before_assist_reports(self):
+        self.post("request_bigboss_ready", "2", **self.target)
+        self.start("2")
+        self.post("request_useBp", "2")
+        with patch("game.server_clock.unix_seconds", return_value=self.boss["escapeTime"]):
+            other, = self.post("request_bigboss_list", page_no=1)["bossList"]
+            target = dict(uid=other["uniqueID"], finder_id=other["finderID"], lv=other["lv"])
+            self.post("request_bigboss_ready", **target)
+            self.post("request_bigboss_battleSeq", **target, use_bp=1, helper_id=-1)
+            self.post("request_useBp")
+            self.post("request_bigboss_result", damage=other["hp"], medal_boost_rate=1)
+            current, = self.post("request_bigboss_list", page_no=1)["bossList"]
+            before = self.balances()
+            attack = dict(damage=self.boss["hp"], medal_boost_rate=1)
+            late = self.post("request_bigboss_result", "2", **attack)
+            self.assertEqual(late["bossParam"]["uniqueID"], self.target["uid"])
+            self.assertTrue(late["bossParam"]["escaped"])
+            self.assertEqual((late["resultType"], late["ryo"], late["exp"],
+                              late["damagePoint"], late["findPoint"]), (3, 0, 0, 0, 0))
+            self.assertEqual(self.post("request_bigboss_result", "2", **attack), late)
+            self.assertEqual(self.balances(), before)
+            self.assertEqual(self.post("request_bigboss_list", page_no=1)["bossList"], [current])

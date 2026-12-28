@@ -169,13 +169,17 @@ def _settle(tx, raid, owner, metric):
         if bonus:
             wallet.change(tx, account, money=bonus)
 
-    # Keep the outcome on outstanding attacks, not an unbounded archive of
-    # defeated bosses. A late report must not touch a newer encounter.
-    for account, key in raid["fighting"].items():
+    _finish_attacks(tx, raid)
+
+
+def _finish_attacks(tx, raid):
+    # The result request carries no boss ID. Keep the final boss on each
+    # outstanding attack until it is reported or replaced by a new attack.
+    for account, key in sorted(raid["fighting"].items()):
         run = tx.snapshot(account, "raid_run")
         if run and run["key"] == key:
             outcome = dict(boss=raid["boss"], shared=raid["shared"])
-            tx.store(account, "raid_run", dict(run, defeated=outcome))
+            tx.store(account, "raid_run", dict(run, outcome=outcome))
     raid["fighting"].clear()
 
 
@@ -194,11 +198,7 @@ def result(tx, reader, user, data, now):
     owner = run["owner"]
     if not pending or (owner, run["key"]) != (pending["owner"], pending["key"]):
         raise RaidError(2008)
-    raid = run["defeated"] if "defeated" in run else tx.snapshot(owner, "raid")
-    # The finder can refresh the list while an ally is fighting. The retired
-    # target is dead or escaped. Report its final state without crediting a hit.
-    if raid and raid["boss"]["uniqueID"] != run["uid"]:
-        raid = tx.snapshot(owner, "raid_previous")
+    raid = run["outcome"] if "outcome" in run else tx.snapshot(owner, "raid")
     if not raid or raid["boss"]["uniqueID"] != run["uid"]:
         raise RaidError(2008)
     boss = _boss(raid, now, owner == user)
@@ -211,7 +211,7 @@ def result(tx, reader, user, data, now):
     before = tx.value(user, metric)
     money, xp = (100, 20) if victory else (25, 5) if actual else (0, 0)
     money, xp = puzzle_rules.rewards(run, money, xp)
-    if "defeated" not in run and not boss["escaped"]:
+    if "outcome" not in run and not boss["escaped"]:
         del raid["fighting"][user]
         if actual:
             hit = raid["hits"].setdefault(str(tx.public_id(user)), dict(
@@ -254,6 +254,8 @@ def active_count(tx, user, now):
 def _listed_bosses(tx, reader, user, own, catalog, now):
     if not own or not own["boss"]["hp"] or now >= own["boss"]["escapeTime"]:
         if own:
+            if own["boss"]["hp"]:
+                _finish_attacks(tx, own)
             tx.store(user, "raid_previous", own)
         level = own["boss"]["lv"]+1 if own else 1
         own = _new(tx, user, catalog, level, now)
@@ -265,6 +267,14 @@ def handle(db, user, action, data, catalog):
         now = server_clock.unix_seconds()
         # Listings and rankings do not need update locks on other players.
         reader = database.activities.Activities(snapshot_reader(tx.definition_connection()))
+        if action in ("bigboss_top", "bigboss_list"):
+            # Expiry retires the boss on refresh. Take save locks in the
+            # same order as lethal attacks, before any lock on the finder.
+            current = reader.snapshot(user, "raid")
+            if current and current["fighting"] and now >= current["boss"]["escapeTime"]:
+                for account in sorted({user, *current["fighting"]}):
+                    if not tx.save_exists(account):
+                        raise RaidError(2008)
         access = reader if action == "bigboss_result" else tx
         state = access.tutorial_state(user)
         if not state or not state[1] or not access.party_members(user):

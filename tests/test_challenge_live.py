@@ -302,7 +302,7 @@ class ChallengeTests(SignedRequestCase):
             grant = self.post("request_survival_area_clear", **claim)
             self.assertEqual(grant, self.post("request_survival_area_clear", **claim))
             self.assertEqual(grant["m_get_reward"][0]["em_stage_num"], index+1)
-        clear = dict(btlclr_json=json.dumps(dict(area_id=area)), b_survival=1, b_sugoroku=0)
+        clear = dict(btlclr_json=json.dumps(dict(area_id=row["stage_data"][0])), b_survival=1, b_sugoroku=0)
         result = self.post("request_battle_clr", **clear)
         self.assertEqual(result, self.post("request_battle_clr", **clear))
         self.assertEqual([(item["m_item_type"], item["m_item_id"], item["m_area_reward"], item["m_num"])
