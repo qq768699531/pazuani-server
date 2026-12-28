@@ -19,6 +19,7 @@ class SurvivalExit(SignedRequestCase):
         ready = Barrier(2, timeout=15)
 
         def complete(user):
+            initial = self.post("request_mypage", user)["user_status"]
             menu = self.post("request_survival", user)
             row, = menu["survival_data"]
             course = dict(survival_id=menu["survival_id"], difficulty=row["em_difficulty"])
@@ -35,6 +36,7 @@ class SurvivalExit(SignedRequestCase):
             battle = seq["m_battle_sequence"]
             # MyPageResult refreshes the wallet before reporting the course.
             before_clear = self.post("request_mypage", user)["user_status"]
+            self.assertEqual(before_clear["ryo"], initial["ryo"])
             ready.wait()
             result = self.post("request_battle_clr", user, b_survival=1, b_sugoroku=0,
                                btlclr_json=json.dumps(dict(area_id=row["stage_data"][0])),
@@ -48,7 +50,7 @@ class SurvivalExit(SignedRequestCase):
                       defeat_enemy_array=enemies)
             self.post("request_survival_user_update", user, **course, times=1, stage_num=0)
             refreshed = self.post("request_mypage", user)["user_status"]
-            self.assertEqual(refreshed["ryo"], before_clear["ryo"])
+            self.assertEqual(refreshed["ryo"], before_clear["ryo"] + 165)
             return result["clr_num"]
 
         with ThreadPoolExecutor(2) as pool:
@@ -71,6 +73,7 @@ class SurvivalExit(SignedRequestCase):
             self.post("request_survival_area_clear", **stage, cam_mode=True, area_index=index,
                       reward_id=row["em_reward_id"])
 
+        self.assertEqual(self.post("request_mypage")["user_status"]["ryo"], before)
         self.post("request_battle_clr", **dict(clear, btlclr_json=json.dumps(dict(area_id=second))), expected=400)
         result = self.post("request_battle_clr", **clear)
         self.assertEqual(self.post("request_battle_clr", **clear), result)

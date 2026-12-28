@@ -4,7 +4,8 @@ from contextlib import nullcontext
 
 import database.activities
 import database.gift_store
-from game import battles, friends, gacha, normal_battles, puzzle_rules, raids, server_clock
+from database.core import snapshot_reader
+from game import battles, friends, gacha, normal_battles, puzzle_rules, raids, server_clock, wallet
 
 
 ACTIONS = frozenset("""
@@ -217,17 +218,36 @@ def _survival_view(tx, action, times):
                 advPartId=0, advPartPlayFlag=0)
 
 
-def _survival_start(tx, user, data, catalog, run, times):
+def _survival_money(run):
+    return sum(item["m_num"] for item in run["earned"]
+               if item["m_item_type"] == 3 and item["m_item_id"] == 9)
+
+
+def settle_expired_survival(tx, user, now):
+    # The home transaction already owns the player's save lock. A missing
+    # run must not lock the gap where a different player could insert one.
+    connection = tx.definition_connection()
+    run = database.activities.Activities(snapshot_reader(connection)).expired_survival(user, now)
+    if run:
+        wallet.change(tx, user, money=_survival_money(run))
+        database.activities.Activities(connection).store(user, "survival.battle", None)
+
+
+def _survival_start(tx, user, data, catalog, times):
     area = data.get("area_id")
     if type(area) is not int or area not in SURVIVAL:
         raise LookupError("unknown survival area")
     index = list(SURVIVAL).index(area)
     _match(data, cam_mode=True, del_item=int(index == 0), last_area=int(index == len(SURVIVAL)-1))
-    if run and run["area"] == area and not run["settled"]:
+    # Keep the expired record until a replacement commits. User policy pays
+    # completed checkpoints on abandonment, but never counts a course win.
+    run = tx.snapshot(user, "survival.battle")
+    active = run and not run["settled"] and server_clock.unix_seconds() < run["expires"]
+    if active and run["area"] == area and (index or not run.get("reward")):
         _match(data, help_user_id=run["helper"])
         return battles.snapshot_response(run, "m_battle_sequence")
     if index:
-        if not run or run["settled"] or run["index"]+1 != index or not run.get("reward"):
+        if not active or run["index"]+1 != index or not run.get("reward"):
             raise LookupError("previous survival area not finished")
         helper = run["helper"]
         _match(data, help_user_id=helper)
@@ -237,6 +257,8 @@ def _survival_start(tx, user, data, catalog, run, times):
         helper = _helper(tx, user, data)
         cost = SURVIVAL_COST
         battles.spend(tx, user, "stamina", cost)
+        if run and not run["settled"]:
+            wallet.change(tx, user, money=_survival_money(run))
         expires = server_clock.unix_seconds()+RUN_SECONDS
         support = friends.support_offer(tx, user, helper)
         earned = []
@@ -256,9 +278,9 @@ def _survival(tx, user, action, data, catalog):
     times = tx.value(user, "survival.wins")
     if action in ("survival", "survival_stage", "survival_reward"):
         return _survival_view(tx, action, times)
-    run = _run(tx, user, "survival.battle")
     if action == "survival_event_start":
-        return _survival_start(tx, user, data, catalog, run, times)
+        return _survival_start(tx, user, data, catalog, times)
+    run = _run(tx, user, "survival.battle")
     if not run:
         raise LookupError("missing survival sequence")
     _match(data, survival_id=1, difficulty=1)
@@ -274,9 +296,7 @@ def _survival(tx, user, action, data, catalog):
     grants = [r for r in _survival_rewards(tx, times) if r["em_stage_num"] == run["index"]+1]
     for grant in grants:
         item = grant["em_id"]
-        if item == 9:
-            battles.award(tx, user, grant["em_num"], 0)
-        else:
+        if item != 9:
             raids.give_item(tx, user, item, grant["em_num"])
         # MyPageResult.updateItem adds one to m_area_reward to display the area number.
         run["earned"].append(dict(m_item_type=grant["em_item_type"], m_item_id=item,
@@ -316,7 +336,9 @@ def survival_battle(tx, user, data, area):
     if run["index"] == len(SURVIVAL)-1:
         count = tx.add(user, "survival.wins", 1)
         _, xp = puzzle_rules.rewards(run, 0, 10)
-    status = battles.award(tx, user, 0, xp)
+    # MyPageResult refreshes the balance before battle_clr and animates
+    # these items separately from get_money. Pay the recorded amounts once.
+    status = battles.award(tx, user, _survival_money(run), xp)
     friends.record_support(tx, user, run["support"])
     result = _clear_response(status, count, 0, xp, run["earned"])
     tx.store(user, "survival.battle", dict(run, settled=True, clear=result))

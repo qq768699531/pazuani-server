@@ -28,7 +28,7 @@ MyPageToughEnemyTop 0x69EB88 按 em_difficulty 查找 em_area_id。0x6994E8 请�
 
 MyPageSurvivalTop 0x64FE54 取 em_need_morale 和 stage_data[0]，0x64D5FC 首战发送 del_item=1、last_area=0。GameDirector 0x78FDC8 续战发送 del_item=0，0x7A7BE0 比较关卡下标和长度减一来确定 last_area。GamePuzzle 0x523318 发送本关 area_index 和 reward_id。CGameSurvivalContinue 0x53E960–0x53EB34 以当前完成周数和区域下标加一查找奖励，em_item_type=3 且 em_id=9 为両。MyPageResult.updateItem 0x5F2410–0x5F27F4 把 m_area_reward 加一显示。最终列表使用原拼写 survivla_get_item。0x5F1820–0x5F1840 将末关完成后的 times 加一，stage_num 归零。
 
-目前由炎、氷、嵐足轻组成三关，首战扣 3 士气，续战与 useStamina 确认不重扣。每关一次发放 50、55、60 両，末关另发铜钥匙和小型说服道具。结算以 10 经验为基础，应用首战队伍及[助战收益倍率](HELPER_REWARDS.md#独立活动)，并显示已取得奖励。每次完成后可重新挑战。原版仅发现 survival_stage 和 survival_reward 的 URL、回调枚举和数据类型，未发现单独请求入口，因此提供与顶层活动一致的 SurvivalStage、SurvivalReward 只读视图。
+目前由炎、氷、嵐足轻组成三关，首战扣 3 士气，续战与 useStamina 确认不重扣。三关依次记录 50、55、60 両，全通或主动撤退时统一发放，过期及主动重开按[已完成关卡补发](SURVIVAL_EXIT.md)，末关另发铜钥匙和小型说服道具。结算以 10 经验为基础，应用首战队伍及[助战收益倍率](HELPER_REWARDS.md#独立活动)，并显示已取得奖励。每次完成后可重新挑战。原版仅发现 survival_stage 和 survival_reward 的 URL、回调枚举和数据类型，未发现单独请求入口，因此提供与顶层活动一致的 SurvivalStage、SurvivalReward 只读视图。
 
 强敌和生存活动各用 ID 1，生存横幅与加护横幅按项目 UTC 周期显示，结束时自动进入下一期。每场允许恢复 24 小时，生存续关继承第一关时间。过期无法续战或领未发奖励，之前已入账的奖励和有效伤害保留。MyPageSurvivalHelper 0x64D1F4、MyPageToughEnemyHelper 0x69C0E8 均取普通助战列表。暂按强敌击杀和生存战果结算各签发一次原 066 资格，含[生存战中途退出](SURVIVAL_EXIT.md)，沿用[编队与助战规则](FORMATION_LIVE.md)。
 

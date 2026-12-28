@@ -610,6 +610,10 @@ DELETE FROM battle_nodes WHERE user_id=?
 -- name: battle_read
 SELECT node,parent,field,kind,value FROM battle_nodes WHERE user_id=? AND slot=? ORDER BY node
 
+-- name: survival_expiry
+SELECT field,value FROM battle_nodes
+WHERE user_id=? AND slot='survival.battle' AND parent=0 AND field IN ('settled','expires')
+
 -- name: battle_remove
 DELETE FROM battle_nodes WHERE user_id=? AND slot=?
 

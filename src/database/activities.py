@@ -34,6 +34,12 @@ class Activities(Friends, CommanderTransaction):
         rows = self._connection.execute(_sql("battle_read"), (user, slot)).fetchall()
         return structured_values.unflatten(rows) if rows else None
 
+    def expired_survival(self, user, now):
+        fields = dict(self._connection.execute(_sql("survival_expiry"), (user,)).fetchall())
+        if fields and fields["settled"] == "0" and now >= int(fields["expires"]):
+            return self.snapshot(user, "survival.battle")
+        return None
+
     def store(self, user, slot, data):
         self._connection.execute(_sql("battle_remove"), (user, slot))
         if data is not None:

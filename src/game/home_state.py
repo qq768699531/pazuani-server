@@ -207,6 +207,7 @@ def _mypage_snapshot(db, user_id, commander_rules, resource_rules, now, catalog,
     with database.commander.commander_transaction(db) as tx:
         if not tx.save_exists(user_id):
             return None
+        challenge_battles.settle_expired_survival(tx, user_id, now)
         data = _project_in_transaction(tx, user_id, commander_rules, resource_rules, now)
         reader = database.core.snapshot_reader(tx.definition_connection())
         inventory = database.character.CharacterInventoryTransaction(reader)
