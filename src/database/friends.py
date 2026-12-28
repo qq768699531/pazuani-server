@@ -7,6 +7,11 @@ from .core import _sql, _write_transaction, connect
 from .inventory import InventoryTransaction
 
 
+def _helper_number():
+    # Eight digits keep non-player aliases outside the entire SDK sequence.
+    return 10_000_000 + secrets.randbelow(90_000_000)
+
+
 def my_friend_data(db, user):
     """Read both sides of accepted friendships and their settings in one snapshot."""
     with connect(db) as connection:
@@ -20,15 +25,17 @@ class Friends(InventoryTransaction):
             return row[0]
         if not self.save_exists(user):
             raise LookupError("missing player")
-        # Prefer canonical numeric test accounts. Persist an alias for other IDs.
+        # Player numbers are authoritative across SDK, search, battles and ranking.
         candidate = int(user) if user.isascii() and user.isdecimal() and len(user) <= 10 else 0
-        if not 0 < candidate < 2**31 or str(candidate) != user:
-            candidate = secrets.randbelow(900000000) + 100000000
+        if 0 < candidate < 2**31 and str(candidate) == user:
+            if self._connection.execute(_sql("friend_assign"), (user, candidate)).rowcount:
+                return candidate
+            raise LookupError("player number already assigned")
         while True:
-            if str(candidate) == user or not self.save_exists(str(candidate)):
+            candidate = _helper_number()
+            if not self.save_exists(str(candidate)):
                 if self._connection.execute(_sql("friend_assign"), (user, candidate)).rowcount:
                     return candidate
-            candidate = secrets.randbelow(900000000) + 100000000
 
     def registered_account(self, number):
         """Resolve a previously issued ID without allocating one during battle reads."""

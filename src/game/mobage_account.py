@@ -6,13 +6,15 @@ from database.inventory import inventory_transaction
 from game.domain.numeric_rules import validate_display_name
 
 
-# GamePuzzle.Update parses NetworkManager.m_UserID as Int32 before useStamina.
-MAX_USER_ID = 2**31 - 1
+# MyPageFriendSearchID displays the SDK string. GamePuzzle parses it as Int32.
+# The nine-digit range is a server rule shared by both representations.
+MIN_USER_ID = 100_000_000
+MAX_USER_ID = 999_999_999
 
 
 def _user_id(value):
     if (not isinstance(value, str) or not value.isascii() or not value.isdecimal()
-            or value.startswith("0") or len(value) > 10 or int(value) > MAX_USER_ID):
+            or len(value) != 9 or not MIN_USER_ID <= int(value) <= MAX_USER_ID):
         raise ValueError("invalid Mobage user ID")
 
 
@@ -40,6 +42,9 @@ def login(db, device_id, default_display_name, user_id=None):
             user_id = current[0]
         elif user_id is None:
             user_id = tx.create_mobage_account()
+            if int(user_id) > MAX_USER_ID:
+                # Roll back the allocation before any device or profile is bound.
+                raise LookupError("Mobage user ID range exhausted")
         _user_id(user_id)
         session_id = uuid.uuid4().hex
         tx.mobage_login(device_id, user_id, session_id)

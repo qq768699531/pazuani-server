@@ -1145,7 +1145,7 @@ CREATE TABLE IF NOT EXISTS mobage_devices (
 -- name: initialize_mobage_accounts
 CREATE TABLE IF NOT EXISTS mobage_accounts (
     user_id INT PRIMARY KEY AUTO_INCREMENT
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_bin
+) ENGINE=InnoDB AUTO_INCREMENT=100000000 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_bin
 
 -- name: create_mobage_account
 INSERT INTO mobage_accounts () VALUES ()

@@ -272,7 +272,7 @@ class Session:
 
         if key in ("create_save_01", "account_display_name_initialize"):
             user = args[0]
-            if re.fullmatch(r"[1-9][0-9]{0,9}", user) and int(user) <= 2147483647:
+            if re.fullmatch(r"[1-9][0-9]{8}", user):
                 self._query("INSERT IGNORE INTO mobage_accounts(user_id) VALUES (?)", (user,))
         try:
             return self._query(query, args, many=many)

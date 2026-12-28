@@ -114,6 +114,9 @@ class Instance:
                     cur.execute(f"TRUNCATE TABLE {target}")
                 elif previous:
                     cur.execute(f"DELETE FROM {target}")
+                # CREATE LIKE and TRUNCATE reset the game's initial counter.
+                if table == "mobage_accounts":
+                    cur.execute(f"ALTER TABLE {target} AUTO_INCREMENT=100000000")
                 cur.execute(f"INSERT INTO {target} SELECT * FROM pazuani_test.`{table}`")
             self.writes[name] = writes()
             self.slots[i] = (directory, pool)

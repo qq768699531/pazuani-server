@@ -23,7 +23,7 @@ class MobageSDKTests(unittest.TestCase):
         temp = tempfile.TemporaryDirectory()
         self.addCleanup(temp.cleanup)
         self.db = test_db(temp.name)
-        fixtures.create_saves(self.db, [("1", 41)])
+        fixtures.create_saves(self.db, [("100000000", 41)])
         gacha.initialize(self.db)
         wallet.initialize(self.db)
         server = ThreadingHTTPServer(("127.0.0.1", 0), account_handler.AccountHandler)
@@ -47,14 +47,15 @@ class MobageSDKTests(unittest.TestCase):
         return json.loads(response.read())
 
     def test_login_profile_billing_and_logout(self):
-        mobage_account.login(self.db, "phone", "Player", "1")
-        self.assertEqual(self.post("CheckLoginStatus", device_id="other", user_id="1")["callback"],
+        mobage_account.login(self.db, "phone", "Player", "100000000")
+        self.assertEqual(self.post("CheckLoginStatus", device_id="other", user_id="100000000")["callback"],
                          "addLoginListenerError")
         login = self.post("CheckLoginStatus", device_id="phone")
-        self.assertEqual((login["callback"], login["message"]), ("addLoginListenerComp", "1"))
+        self.assertEqual((login["callback"], login["message"]), ("addLoginListenerComp", "100000000"))
         auth = dict(device_id="phone", session_id=login["session_id"])
         self.assertEqual(self.post("AuthorizeToken", **auth)["callback"], "AuthorizeTokenSuccess")
         profile = json.loads(self.post("GetCurrentUser", **auth)["message"])
+        self.assertEqual(profile["id"], login["message"])
         self.assertEqual(profile["nickname"], login["nickname"])
         self.assertEqual(json.loads(self.post("GetFriends", **auth)["message"])["entry"], [])
         self.assertEqual(self.post("getBalance", **auth)["message"], "100000")
@@ -63,7 +64,7 @@ class MobageSDKTests(unittest.TestCase):
         fixtures.open_pool(self.db, "boss", [73])
         config = admin_player.gacha_config(self.db, "boss")
         admin_player.update_gacha_config(self.db, dict(price=120), config["revision"], "boss")
-        order = mobage_billing.create(self.db, "1", "create_bill_boss_gacha", dict(chara_id=73), catalog())
+        order = mobage_billing.create(self.db, "100000000", "create_bill_boss_gacha", dict(chara_id=73), catalog())
         result = self.post("ContinueTransaction", argument=order["id"], **auth)
         self.assertEqual(result["callback"], "TransactionWithDialogCompleteSuccess")
         self.assertEqual(json.loads(result["message"])["id"], order["id"])
@@ -71,7 +72,7 @@ class MobageSDKTests(unittest.TestCase):
                          "TransactionWithDialogCompleteError")
         self.assertEqual(self.post("Logout", **auth)["callback"], "LogoutComp")
         self.assertEqual(self.post("getBalance", **auth)["callback"], "OnGetBalanceError")
-        self.assertEqual(self.post("LoginDialog", device_id="phone")["message"], "1")
+        self.assertEqual(self.post("LoginDialog", device_id="phone")["message"], "100000000")
 
     def test_isolation_and_compatibility_callbacks(self):
         self.post("Initialize", headers={"Origin": "https://example.org"}, status=403)

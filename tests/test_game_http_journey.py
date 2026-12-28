@@ -78,6 +78,7 @@ class GameJourneyTests(unittest.TestCase):
         self.assertEqual(self.game(service.VERSION_PATH)["app_version"], 63000)
         profile = self.sdk("CheckLoginStatus")
         self.assertEqual(profile["callback"], "addLoginListenerComp")
+        self.assertEqual(profile["message"], "100000000")
         temporary = self.game(service.TEMPORARY_CREDENTIAL_PATH)
         self.sdk_session = profile["session_id"]
         token = self.sdk("AuthorizeToken", self.sdk_session, temporary["oauth_token"])

@@ -11,6 +11,30 @@ from tests.test_simulated_routes import SignedRequestCase
 
 
 class FormationLiveTests(SignedRequestCase):
+    def test_player_number_matches_friends_team_and_raid_after_helper_registration(self):
+        from game import mobage_account
+        helper = self.post("request_invite_code", "guest")["user_id"]
+        self.assertNotIn(helper, range(100000000, 1000000000))
+        for index, char in enumerate((41, 73)):
+            user = mobage_account.login(self.db, f"phone-{index}", "Player")["user_id"]
+            self.assertEqual(user, str(100000000 + index))
+            character_inventory.acquire_starter(self.db, user, index, char, self.catalog)
+            database.player.mark_tutorial_complete(self.db, user)
+            self.assertEqual(self.post("request_invite_code", user)["user_id"], int(user))
+        a, b = "100000000", "100000001"
+        self.assertEqual(self.post("request_check_friend", a, tgt_id=int(b))["equip"]["char_id"], 73)
+        self.assertTrue(self.post("request_request_friend", a, tgt_id=int(b))["status"])
+        self.assertTrue(self.post("request_approval_friend", b, tgt_id=int(a))["status"])
+        self.assertEqual(self.post("request_my_friend_data", a)["friendList"][0]["id"], int(b))
+        self.assertEqual(self.post("request_teaminfo", b, tgt_user_id=int(a))["user_id"], int(a))
+        self.assertEqual(self.post("request_battle_friend_list", b, big_boss=False)["drawList"][0]
+                         ["param"]["friend_id"], int(a))
+        self.summon_raid(a)
+        boss = self.post("request_bigboss_list", a, page_no=1)["bossList"][0]
+        self.assertEqual(boss["finderID"], int(a))
+        ready = self.post("request_bigboss_ready", a, uid=boss["uniqueID"], finder_id=int(a), lv=boss["lv"])
+        self.assertEqual(ready["userID"], a)
+
     def test_friend_search_returns_no_profile_for_zero_self_or_unknown_id(self):
         for target in (0, 1, 999999999):
             with self.subTest(target=target):

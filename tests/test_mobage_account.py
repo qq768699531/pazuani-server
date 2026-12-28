@@ -32,50 +32,50 @@ class MobageAccountTests(unittest.TestCase):
         self.assertEqual(sdk.login(self.db, "device", "New")["user_id"], first["user_id"])
 
     def test_explicit_test_account_preserves_save_and_separates_sessions(self):
-        database.player.create_save(self.db, "1", 20)
-        a = sdk.login(self.db, "a", "Alice", "1")
-        b = sdk.login(self.db, "b", "Bob", "1")
+        database.player.create_save(self.db, "100000000", 20)
+        a = sdk.login(self.db, "a", "Alice", "100000000")
+        b = sdk.login(self.db, "b", "Bob", "100000000")
         self.assertEqual(b["nickname"], "Alice")
-        self.assertNotEqual(sdk.login(self.db, "c", "Player")["user_id"], "1")
+        self.assertNotEqual(sdk.login(self.db, "c", "Player")["user_id"], "100000000")
         with self.assertRaises(LookupError):
-            sdk.login(self.db, "a", "Bob", "2")
+            sdk.login(self.db, "a", "Bob", "100000001")
         with self.assertRaises(LookupError):
             sdk.profile(self.db, "a", b["session_id"])
         sdk.logout(self.db, "a", a["session_id"])
         self.assertEqual(sdk.profile(self.db, "b", b["session_id"]), b)
-        self.assertEqual(database.player.tutorial_character(self.db, "1"), 20)
+        self.assertEqual(database.player.tutorial_character(self.db, "100000000"), 20)
 
     def test_generated_id_skips_saved_and_bound_accounts(self):
-        database.player.create_save(self.db, "9", 20)
+        database.player.create_save(self.db, "100000008", 20)
         database.player.create_save(self.db, "999-helper", 20)
-        self.assertEqual(sdk.login(self.db, "first", "Player")["user_id"], "10")
-        sdk.login(self.db, "other", "Other", "41")
+        self.assertEqual(sdk.login(self.db, "first", "Player")["user_id"], "100000009")
+        sdk.login(self.db, "other", "Other", "100000040")
         database.player.initialize_saves(self.db)
-        self.assertEqual(sdk.login(self.db, "device", "Player")["user_id"], "42")
-        self.assertEqual(sdk.login(self.db, "first", "Player")["user_id"], "10")
+        self.assertEqual(sdk.login(self.db, "device", "Player")["user_id"], "100000041")
+        self.assertEqual(sdk.login(self.db, "first", "Player")["user_id"], "100000009")
 
     def test_concurrent_devices_get_distinct_sequential_ids(self):
         def register(i):
             return int(sdk.login(self.db, f"phone-{i}", "Player")["user_id"])
 
         with ThreadPoolExecutor(max_workers=4) as workers:
-            self.assertEqual(sorted(workers.map(register, range(8))), list(range(1, 9)))
+            self.assertEqual(sorted(workers.map(register, range(8))), list(range(100000000, 100000008)))
 
     def test_committed_id_is_not_reused_after_deletion_and_reopen(self):
-        self.assertEqual(sdk.login(self.db, "first", "Player")["user_id"], "1")
+        self.assertEqual(sdk.login(self.db, "first", "Player")["user_id"], "100000000")
         with database.core.connect(self.db) as connection:
             connection.execute("DELETE FROM mobage_devices")
             connection.execute("DELETE FROM account_display_names")
             connection.execute("DELETE FROM mobage_accounts")
             connection.commit()
         database.player.initialize_saves(self.db)
-        self.assertEqual(sdk.login(self.db, "second", "Player")["user_id"], "2")
+        self.assertEqual(sdk.login(self.db, "second", "Player")["user_id"], "100000001")
 
     def test_exhausted_range_does_not_wrap(self):
-        sdk.login(self.db, "last", "Player", "2147483647")
+        sdk.login(self.db, "last", "Player", "999999999")
         with self.assertRaises(LookupError):
             sdk.login(self.db, "new", "Player")
-        self.assertEqual(sdk.login(self.db, "last", "Player")["user_id"], "2147483647")
+        self.assertEqual(sdk.login(self.db, "last", "Player")["user_id"], "999999999")
 
     def test_rejects_invalid_identifiers(self):
         for bad in ("", " ", "x\x00", 42, "x" * 257):
@@ -83,6 +83,6 @@ class MobageAccountTests(unittest.TestCase):
                 sdk.login(self.db, bad, "Player")
             with self.assertRaises(ValueError):
                 sdk.login(self.db, "a", "Player", bad)
-        for bad in ("0", "-1", "01", "１２", "guest", "2147483648", "9223372036854775807"):
+        for bad in ("0", "1", "99999999", "1000000000", "-1", "01", "１２", "guest", "2147483648", "9223372036854775807"):
             with self.subTest(user=bad), self.assertRaises(ValueError):
                 sdk.login(self.db, "a", "Player", bad)

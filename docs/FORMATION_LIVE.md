@@ -2,6 +2,12 @@
 
 正式签名入口已接通 009、021、032 和 054–061。复核范围为用户提供的 Android 6.3.0，代码定位沿用 [v63000 测试设计](V63000_TDD.md#009-战斗编队)。服务端验收见 [test_formation_live.py](../tests/test_formation_live.py)，用隔离 MySQL 和真实签名分派。
 
+## 九位玩家编号
+
+6.3.0 的 NetworkManager.onLoginComplete 保存 SDK 返回的字符串，MyPageFriendSearchID.InitSearchIDWin 直接展示它。输入时 0x56B688 转成 Int32。问卷 J05 只提到最长九位。起始值和发号顺序为现服指定规则。MySQL 自增主键负责并发发号，SDK 及 bigboss_ready.userID 保持字符串，好友、队伍查询、邀请、助战和妖魔发现者使用相同数值的整数。内置助战没有 SDK 账号，使用独立八位别名，单人助战仍为 -1。
+
+PazuB 隔离服使用九位新号和预置已通教学存档。B56search 本人 100000000，B56found 搜索第二个新号 100000001，B56sent 发出申请。完全关闭游戏再登录，B56relogin 编号不变，B56pending 仍有该申请。签名回归另验收审批、助战列表、队伍资料、妖魔准备和最大编号合战。
+
 ## 队伍保存与出战
 
 - 原包 ARM64 `MyPageCharaFormation` 0x553C88–0x553CA8 先比对队伍，再检查选中表，二者都没变就不请求。0x553CF8–0x553D04、0x554AA0–0x554AC0 在选中表未变时把 -1 传给构造器。`INetSetEquip.req` 0x6A5AFC–0x6A5B38 此时省略 `equip_tbl_id`，不会发送 -1。只切队时则仅提交新表号。`MyPageEquip.CreateTransmissionList` 0x5CC75C–0x5CC80C 按变更位选择表，将每槽实例的 `char_id` 和 `serial_no` 成对写入待发列表。

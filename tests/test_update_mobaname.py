@@ -106,7 +106,7 @@ class UpdateMobanameTests(unittest.TestCase):
         return {"user_id": user_id, "session_id": "session", "device_id": "device"}
 
     def test_client_settings_and_stock_survive_new_session(self):
-        payload = self.update_payload("42")
+        payload = self.update_payload("100000042")
 
         def post(path, **fields):
             request = self.signed_request(self.server, path, {**payload, **fields})
@@ -114,7 +114,7 @@ class UpdateMobanameTests(unittest.TestCase):
             return json.loads(body) if body else None
 
         def login():
-            profile = mobage_account.login(self.paths, "sdk", "Player", "42")
+            profile = mobage_account.login(self.paths, "sdk", "Player", "100000042")
             auth = mobage_sdk.dispatch(self.paths, dict(action="AuthorizeToken", device_id="sdk",
                                                          session_id=profile["session_id"]))
             payload.update(post(service.TOKEN_CREDENTIAL_PATH, verifier=auth["message"]))
@@ -156,26 +156,26 @@ class UpdateMobanameTests(unittest.TestCase):
 
     def test_published_startup_to_tutorial_battle(self):
         self.server.initialize_guide_pools()
-        payload = self.update_payload("42")
+        payload = self.update_payload("100000042")
         def post(path, **fields):
             return self.success_body(self.signed_request(self.server, path, {**payload, **fields}))
         self.assertEqual(json.loads(post(service.TUTORIAL_PROGRESS_PATH))["progress"], 0)
         self.assertEqual(post(service.UPDATE_DISPLAY_NAME_PATH), "")
         self.assertEqual(json.loads(post(service.ACCOUNT_DELETE_CHECK_PATH)), {"isAccountDelete": False})
         self.assertEqual(json.loads(post(service.TITLE_PARAM_PATH, vc="63000"))["br"], service.TITLE_FIRST_PLAY)
-        self.assertFalse(database.player.save_exists(self.paths, "42"))
+        self.assertFalse(database.player.save_exists(self.paths, "100000042"))
         self.assertEqual(json.loads(post(service.SAVE_CHECK_PATH)), {"result": 0})
         for _ in range(2):
             self.assertEqual(json.loads(post(service.SAVE_CREATE_PATH, character_id=0, inviteCode="")), {})
         self.assertEqual(json.loads(post(service.SAVE_CHECK_PATH)), {"result": 1})
-        self.assertEqual(database.player.starter_selection(self.paths, "42"), 0)
-        stock = character_inventory.stock(self.paths, "42", self.characters)["stock_array"]
+        self.assertEqual(database.player.starter_selection(self.paths, "100000042"), 0)
+        stock = character_inventory.stock(self.paths, "100000042", self.characters)["stock_array"]
         self.assertEqual([row["char_id"] for row in stock], [self.tutorials[0]["character_id"]])
         progress = post(service.TUTORIAL_PROGRESS_PATH)
         for _ in range(2):
             self.assertEqual(post(service.SAVE_INITIALIZE_PATH), "")
         self.assertEqual(post(service.TUTORIAL_PROGRESS_PATH), progress)
-        self.assertEqual(character_inventory.stock(self.paths, "42", self.characters)["stock_array"], stock)
+        self.assertEqual(character_inventory.stock(self.paths, "100000042", self.characters)["stock_array"], stock)
         battle = json.loads(post(service.TUTORIAL_BATTLE_PATH, cam_mode=False))
         self.assertEqual((battle["chara_id"], battle["friendChara"]["char_id"]), (0, stock[0]["char_id"]))
         def action(name, **fields):
@@ -254,7 +254,7 @@ class UpdateMobanameTests(unittest.TestCase):
         self.assertNotIn("session", logs.output[0])
 
     def test_equip_data_requires_inventory_and_definitions(self):
-        payload = self.update_payload("42")
+        payload = self.update_payload("100000042")
         self.success_body(self.signed_request(self.server, service.SAVE_CREATE_PATH, {
             **payload, "character_id": 0, "inviteCode": "",
         }))
@@ -269,21 +269,21 @@ class UpdateMobanameTests(unittest.TestCase):
             handler = self.signed_request(self.server, service.SAVE_INITIALIZE_PATH, payload, **options)
             self.error_body(handler, status)
 
-        payload = self.update_payload("42")
+        payload = self.update_payload("100000042")
         for key in payload:
             reject({k: v for k, v in payload.items() if k != key}, 400)
         reject(payload, 400, invalid_signature=True)
         reject(payload, 409)
-        self.assertFalse(database.player.save_exists(self.paths, "42"))
-        database.player.create_save(self.paths, "42", 1)
+        self.assertFalse(database.player.save_exists(self.paths, "100000042"))
+        database.player.create_save(self.paths, "100000042", 1)
         reject(payload, 409)
-        self.assertFalse(character_inventory.starter_inventory_initialized(self.paths, "42"))
-        self.assertTrue(database.player.mark_tutorial_complete(self.paths, "42"))
+        self.assertFalse(character_inventory.starter_inventory_initialized(self.paths, "100000042"))
+        self.assertTrue(database.player.mark_tutorial_complete(self.paths, "100000042"))
         reject(payload, 409)
-        self.assertTrue(database.player.is_tutorial_complete(self.paths, "42"))
+        self.assertTrue(database.player.is_tutorial_complete(self.paths, "100000042"))
 
     def test_published_existing_player_and_expiry_sweep(self):
-        user = "42"
+        user = "100000042"
         database.player.create_save(self.paths, user, 1)
         settings = numeric_rules.load_home_menu(self.paths)["initial_settings"]
         home_state.save_settings(self.paths, user, "Player", settings)
@@ -313,9 +313,9 @@ class UpdateMobanameTests(unittest.TestCase):
         self.assertFalse(account_deletion.pending(self.paths, user))
 
     def test_published_delete_and_withdraw(self):
-        user = "42"
+        user = "100000042"
         database.player.create_save(self.paths, user, 1)
-        database.player.create_save(self.paths, "43", 2)
+        database.player.create_save(self.paths, "100000043", 2)
         profile = mobage_account.login(self.paths, "sdk", "Player", user)
         auth = mobage_sdk.dispatch(self.paths, dict(action="AuthorizeToken", device_id="sdk",
                                                      session_id=profile["session_id"]))
@@ -334,7 +334,7 @@ class UpdateMobanameTests(unittest.TestCase):
 
         with self.assertLogs(level="WARNING"):
             self.error_body(change(0), 400)
-            for bad in (dict(user_id="43"), dict(device_id="other"), dict(session_id=service.TEST_SESSION_ID)):
+            for bad in (dict(user_id="100000043"), dict(device_id="other"), dict(session_id=service.TEST_SESSION_ID)):
                 denied = change(False, **bad)
                 raw = wire_protocol.transform(base64.b64decode(denied.wfile.getvalue()), self.cipher)
                 self.assertEqual(json.loads(raw.splitlines()[1])["id"], 400)
@@ -365,7 +365,7 @@ class UpdateMobanameTests(unittest.TestCase):
             new = mobage_sdk.dispatch(self.paths, dict(action="CheckLoginStatus", device_id="sdk"))
             self.assertNotEqual(new["user_id"], user)
             self.assertFalse(database.player.save_exists(self.paths, user))
-            self.assertTrue(database.player.save_exists(self.paths, "43"))
+            self.assertTrue(database.player.save_exists(self.paths, "100000043"))
             self.assertIsNone(self.display_name(user))
             self.assertFalse(check())
             with self.assertRaises(LookupError):

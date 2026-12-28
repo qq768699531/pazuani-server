@@ -877,9 +877,9 @@ class SimulationTests(SignedRequestCase):
         self.assertEqual(self.post("request_battle_clr", btlclr_json='{"area_id":1}')["get_exp"], 20)
 
     def test_mobage_largest_generated_id_can_confirm_training(self):
-        mobage_account.login(self.db, "other", "Other", "2147483646")
+        mobage_account.login(self.db, "other", "Other", "999999998")
         user = mobage_account.login(self.db, "phone", "Player")["user_id"]
-        self.assertEqual(user, "2147483647")
+        self.assertEqual(user, "999999999")
         character_inventory.acquire_starter(self.db, user, 0, 41, self.catalog)
         database.player.mark_tutorial_complete(self.db, user)
         start = dict(area_id=1, cam_mode=False)
