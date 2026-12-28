@@ -19,6 +19,9 @@ from game import server_clock, wallet
 # and a list refresh can retire the current boss. Queue before taking a DB
 # connection, never while holding a transaction or waiting for a battle.
 _raid_gate = threading.Lock()
+POINT_INTERVAL = 50
+POINT_MONEY = 100
+FINDER_POINTS = 10
 
 
 class RaidError(LookupError):
@@ -160,14 +163,14 @@ def _settle(tx, raid, owner, metric):
     """Called only on the live-to-defeated transition, inside the attack transaction."""
     for hit in sorted(raid["hits"].values(), key=lambda row: row["account"]):
         account = hit["account"]
-        finder = 10 if account == owner else 0
+        finder = FINDER_POINTS if account == owner else 0
         points = hit["damage_points"] + finder
         before = tx.value(account, metric)
         after = tx.add(account, metric, points)
         if after - before != points:
             raise OverflowError("raid points exceed the season limit")
         give_medals(tx, account, "medal", points)
-        bonus = 100 * (after // 50 - before // 50)
+        bonus = POINT_MONEY * (after // POINT_INTERVAL - before // POINT_INTERVAL)
         hit["points"] = points
         hit["bonus"] = bonus
         if bonus:
@@ -315,7 +318,8 @@ def handle(db, user, action, data, catalog):
                         failure=False, adv_part_id=0, advPartPlayFlag=0, isStartEvent=False, isEndEvent=False,
                         e_month=end.strftime("%m"), e_day=end.strftime("%d"),
                         e_hour=end.strftime("%H"), e_minute=end.strftime("%M"), next_txt="妖魔討伐",
-                        reward_name="100両", next_point=(points//50+1)*50, model_id=bosses[0]["modelID"],
+                        reward_name=f"{POINT_MONEY}両", next_point=(points//POINT_INTERVAL+1)*POINT_INTERVAL,
+                        model_id=bosses[0]["modelID"],
                         remaining_num=len(bosses))
         if action == "bigboss_help":
             if not own or own["boss"]["uniqueID"] != data.get("uid") or not own["boss"]["hp"]:

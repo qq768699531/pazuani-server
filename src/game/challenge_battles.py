@@ -193,8 +193,8 @@ def _tough(tx, user, action, data, catalog):
     return run["response"]
 
 
-def _survival_rewards(tx, times):
-    items = database.gift_store.items(tx.definition_connection())
+def survival_rewards(reader, times):
+    items = database.gift_store.items(reader)
     if any(key not in items or items[key][0] != key for key in (25, 5)):
         raise LookupError("missing survival reward")
     rows = []
@@ -209,7 +209,7 @@ def _survival_rewards(tx, times):
 
 def _survival_view(tx, action, times):
     stages = dict(em_difficulty=1, em_stage_num=len(SURVIVAL), em_stage_no=list(SURVIVAL))
-    rewards = dict(em_id=1, em_data=_survival_rewards(tx, times))
+    rewards = dict(em_id=1, em_data=survival_rewards(tx.definition_connection(), times))
     if action == "survival_stage":
         return stages
     if action == "survival_reward":
@@ -296,7 +296,7 @@ def _survival(tx, user, action, data, catalog):
     _match(data, cam_mode=True, area_index=run["index"], reward_id=1)
     if run.get("reward"):
         return run["reward"]
-    grants = [r for r in _survival_rewards(tx, times) if r["em_stage_num"] == run["index"]+1]
+    grants = [r for r in survival_rewards(tx.definition_connection(), times) if r["em_stage_num"] == run["index"]+1]
     for grant in grants:
         item = grant["em_id"]
         if item != 9:

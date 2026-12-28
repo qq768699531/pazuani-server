@@ -51,7 +51,7 @@ def _html(body: bytes) -> Response:
     return Response(200, headers, body)
 
 
-def _sugoroku(title: str, content: str) -> Response:
+def event_page(title: str, content: str) -> Response:
     # 6.3.0 MyPageSugorokuTop.CButtonHelp / CButtonReward. Project guide, not original copy.
     return _html(f"""<!doctype html>
 <html lang="ja"><head><meta charset="utf-8">
@@ -82,7 +82,7 @@ def _sugoroku_help() -> Response:
                board.AGAIN: "無料でもう一度振る", board.PRESENT: f"フレンドに{board.GIFT}両を贈る"}
     effects.update({pos: f"{amount}両を獲得" for pos, amount in board.COINS.items()})
     cells = "".join(f"<div><dt>{pos}マス目</dt><dd>{effect}</dd></div>" for pos, effect in sorted(effects.items()))
-    return _sugoroku("すごろくの遊び方", f"""
+    return event_page("すごろくの遊び方", f"""
 <section><h2>自分のコマをタップ</h2>
 <p>武将の顔をタップし、助っ人を選んで出陣します。合戦には闘志を使います。</p></section>
 <section><h2>勝利してサイコロを振ろう</h2>
@@ -105,7 +105,7 @@ def sugoroku_rewards(db) -> Response:
         if not item or item[0] != key or not item[1].strip():
             raise LookupError("missing lap key definition")
         rows.append(f"<div><dt>{lap}周目</dt><dd>{escape(item[1])}×1</dd></div>")
-    return _sugoroku("すごろくの周回報酬", f"""
+    return event_page("すごろくの周回報酬", f"""
 <section><h2>スタートを通過するたびに</h2>
 <p>周回報酬がメールで届きます。下の表にある周は鍵を、それ以外の周は{board.LAP_MONEY}両を獲得できます。</p></section>
 <dl>{"".join(rows)}</dl>

@@ -301,8 +301,10 @@ class AccountHandler(BaseHTTPRequestHandler):
             self.send_header("Cache-Control", "max-age=86400")
             self.end_headers()
             return
+        from game.news import activities
         news_response = news.route("GET", self.path)
-        if news_response is not None or self.path.partition("?")[0] == news.SUGOROKU_REWARD_PATH:
+        page = self.path.partition("?")[0]
+        if news_response is not None or page in activities.PAGES:
             self.request_handler = "news"
             if not self.server.signed_protocol_enabled:
                 self.error_reason = "news_route_disabled"
@@ -314,10 +316,10 @@ class AccountHandler(BaseHTTPRequestHandler):
                 return
             if news_response is None:
                 try:
-                    news_response = news.sugoroku_rewards(self.server.db)
+                    news_response = activities.render(page, self.server.db)
                 except (LookupError, StorageError):
-                    self.error_reason = "sugoroku_rewards_unavailable"
-                    self.respond(503, {"error": "sugoroku rewards unavailable"})
+                    self.error_reason = "activity_page_unavailable"
+                    self.respond(503, {"error": "activity page unavailable"})
                     return
             self.send_response(news_response.status)
             for name, value in news_response.headers:

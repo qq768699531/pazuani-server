@@ -7,6 +7,8 @@ from game import puzzle_rules, server_clock
 from game.quest_map_assets import MAP_IDS
 
 CURRENT_MAP = "quest.current_map"
+POINT_INTERVAL = 10
+POINT_MONEY = 20
 WATER = 1
 WALL = 2
 UNLOCK_DOORS = {"アンロック・ブロンズ": (8,), "アンロック・シルバー": (8, 9),
@@ -173,4 +175,4 @@ def course(grid, map_id):
                 next_map=map_id + 1 if map_id < MAP_IDS[-1] else None,
                 encounters={1: char}, symbols={29+color: char}, symbol_material=material,
                 symbol_recruit=GUARD_RECRUITS.get(map_id),
-                charge=5, milestone=10, money=20)
+                charge=5, milestone=POINT_INTERVAL, money=POINT_MONEY)
