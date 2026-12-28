@@ -48,6 +48,14 @@ class GraceTests(SignedRequestCase):
         return {(row["char_id"], row["serial_no"]): row
                 for row in self.post("request_stock")["stock_array"]}
 
+    def test_favorite_fox_retry_preserves_source_and_target_after_stock_refresh(self):
+        # Android 6.3.0 resends the same selection on OK in the orb screen.
+        fox = self.fox(4101, favorites=1)
+        before = self.stock()
+        for _ in range(2):
+            self.synth([4101, -1], left=fox, expected=NETWORK_RESPONSE_ID.RETCODE_FAVORITE_ERROR)
+        self.assertEqual(self.stock(), before)
+
     def test_one_fox_in_second_panel_and_empty_padding_round_trip(self):
         fox = self.fox(33)
         self.synth([33, -1], right=fox)

@@ -45,10 +45,10 @@
 | 2010 | `RETCODE_BIGBOSS_SEASON_END` | 妖魔讨伐赛季结束或不可用 |
 | 2011 | `RETCODE_AWAKEEVENT_OUTSIDE_PERIOD` | 觉醒活动期间外。现服也用于没有匹配战斗的扣闘志请求。 |
 | 2012 | `RETCODE_SURVIVAL_OUTSIDE_PERIOD` | 生存战期间外或当前请求不可用 |
-| 2013 | `RETCODE_EXCHANGE_ANITAMA_INVALID` | 兑换参数无效 |
+| 2013 | `RETCODE_EXCHANGE_ANITAMA_INVALID` | 原包提示兑换期外。现服也用于无效商品 |
 | 2014 | `RETCODE_EXCHANGE_ANITAMA_NOANITAMA` | 兑换所需あに玉不足 |
-| 2015 | `RETCODE_EXCHANGE_ANITAMA_LIMIT` | 达到兑换上限 |
-| 2016 | `RETCODE_EXCHANGE_ANITAMA_FAILED` | 兑换失败 |
+| 2015 | `RETCODE_EXCHANGE_ANITAMA_LIMIT` | 商品售罄。现服无限量商品不触发 |
+| 2016 | `RETCODE_EXCHANGE_ANITAMA_FAILED` | 兑换失败。现服按用户决定用于目标仓位已满 |
 | 2017 | `RETCODE_FAVORITE_ERROR` | 操作中包含已收藏武将，见下表 |
 | 2500 | `RETCODE_TOUGH_ENEMY_OUTSIDE_PERIOD` | 强敌期间外或当前请求不可用 |
 | 2501 | `RETCODE_SUGOROKU_OUTSIDE_PERIOD` | 双六期间外或当前请求不可用 |
@@ -70,12 +70,17 @@
 | awake_event_special_reward，第一次切换 | 200 / 0 | next 为 true，读取 awakeLv、nowChara、nextChara。直接赠将或满仓转邮件，与进度同一事务 | 模拟器 |
 | 同接口，未提升、重复检查或已到最后一名 | 200 / 0 | next 为 false。仅新的觉醒增量有両，不再赠送下一名 | 模拟器及签名测试 |
 | adv_part_chara_get，确认赠将弹窗 | 200 / 0 | chara_id_list 为 JSON 字符串，仅检查剧情解锁，不再发将 | 模拟器 |
+| exchange_anitama_execute，可兑换 | 200 / 0 | 扣价一次并发货，重读原标签页 | 模拟器与签名测试 |
+| exchange_anitama_execute，无效商品 | 200 / 2013 | 客户端提示兑换期外，不发货 | 原包分支与签名测试 |
+| exchange_anitama_execute，余额不足 | 200 / 2014 | 必要なあに玉が足りません。确认后重读列表 | 模拟器与签名测试 |
+| exchange_anitama_execute，商品售罄 | 200 / 2015 | 売り切れです。只核对客户端，现服没有限量配置 | 原包分支 |
+| exchange_anitama_execute，目标仓位满 | 200 / 2016 | 提示兑换失败、可能已售罄，余额、持有数和兑换次数不变 | 用户指定、模拟器与签名测试 |
 | mail_open，赠将附件可领取 | 200 / 0 | updateChara 为 true，updateItem 为 false，领取一次。再次打开不重复入库 | 模拟器及签名测试 |
 | mail_open，赠将仍满仓 | 200 / 0 | 只查看正文，附「未受領」及腾出空位提示。money、anitama 均为 0，updateChara、updateItem 均为 false。服务端保留未读与附件 | 用户指定、模拟器与签名测试 |
 | mail_all_open，含满仓赠将 | 200 / 0 | 按接收时间、UID 升序处理，放不下的赠将整封保留。只汇总可领取的奖励。原包批量响应无 updateChara 字段 | 用户指定、模拟器与签名测试 |
 | stock_sell，列表含已收藏武将 | 200 / 2017 | 返回收藏保护提示，整批回滚。编队、初始武将、已装备宝珠等其他保护不套用此码 | 原包与签名测试 |
 | synth、awake_synth、grace_synth，消耗素材已收藏 | 200 / 2017 | 不消耗素材或両，目标武将本身的收藏标记不触发此错误 | 原包与签名测试 |
-| grace_hoju_synthesis，素材狐已收藏 | 200 / 2017 | 不消耗素材，不替换宝珠。无效素材仍按原规则拒绝 | 原包与签名测试 |
+| grace_hoju_synthesis，素材狐已收藏 | 200 / 2017 | 不消耗狐狸，不替换宝珠。通用通信错误，点 OK 重发。重启重读库存 | 原包实测与签名测试 |
 | mail_open，非本人邮件或已被顶掉 | 404 / 无 | 不泄露邮件内容和附件 | 签名测试及邮件领域测试 |
 | 钱包或旧道具附件溢出 | 409 / 无 | 现有处理仍是 HTTP 拒绝，未验证该分支的业务码 | 邮件回归 |
 | mail_list，已满 300 封又有新信 | 200 / 0 | 按接收时间及 UID 降序保留新信，淘汰最旧信件及未领附件。每页 20 封 | 模拟器与数据库测试 |
@@ -83,7 +88,7 @@
 ## 定位依据
 
 - 6.3.0 ARM64 的 ResponseHeader.isResponseOK (0x6D52AC)、INetBase._callback (0x6A0C24)、isError (0x6958B4) 区分成功数据与错误。MyPageMail.Update (0x5D1640–0x5D1654) 对非零 id 走 CreateNetworkErrorWindow。旧方案 2005 点 OK 回标题，曾在重登后本阵无响应，尚未证实该次无响应的内部原因。新方案在当前页展示实际正文，原包本页临时显示已读，重新请求 mail_list 才恢复未读。
-- 出售 0x562E9C、强化 0x561A38、觉醒 0x54A574、加护 0x555FFC、宝珠 0x55ACF0 比较 0x7E1。system_msg.txt 第 60 行为「お気に入り武将が#n含まれています。」。客户端可能在选择后才遇到库存变更，服务端在写事务内以当前素材状态判断。
+- 出售 0x562E9C、强化 0x561A38、觉醒 0x54A574、加护 0x555FFC 比较 0x7E1。system_msg.txt 第 60 行为「お気に入り武将が#n含まれています。」。客户端可能在选择后才遇到库存变更，服务端在写事务内以当前素材状态判断。
 
 - INetReqMailOpen.req 的 107 是 RESPONSE_CALLBACK_ID，不能当作业务返回码。MyPageMail 读取 m_ret_header 并创建通用错误窗口，成功时读取 updateChara 和 updateItem。批量打开需单独核对。
 - MyPageArmyStart 第 94–108 行区分普通和特殊入口。MyPageCharaAwake 第 843–864、979–1044 行和 MyPageArmyGiftTask 第 82–172 行明确后续检查、赠将弹窗与剧情请求。mypage_msg.txt 第 750 行显示剩余数量，第 754 行说明赠将，第 687 行说明邮箱上限。
@@ -95,4 +100,20 @@
 
 - 觉醒合成页实际发送 grace_synth，返回 2017。确认后回到觉醒主将选择页，未自动重新请求库存。
 - 卖却页发送 stock_sell，返回 2017。确认后依次请求 mypage_chara_stockchara、num_stock_chara，回武将菜单。
-- 证据为 artifacts/duo19/server41.log 与 B40favorite、B40ack、B40blocked、B40return。其余三个接口核对了原包分支和签名回归，尚未逐页模拟器复现。
+- 证据为 artifacts/duo19/server41.log 与 B40favorite、B40ack、B40blocked、B40return。后续实测见下。
+
+### 6.3.0 收藏素材与重发
+
+- 隔离服 server42.log，B42power5/6、grace5/6、tanuki、tan6。强化页 synth 以 5 为目标、21 为素材。觉醒页用同名 21 开槽走 grace_synth，单独使用 788 走 awake_synth。三者均返回 2017，提示包含收藏武将，点 OK 回各自主将选择页。库存 9 张，10900 両不变。MyPageChara 的 AddChild 注册 Awake 与 KagoHouju，未见独立 Grace 按钮。
+- 更正原分析。MyPageCharaKagoHouju.Update 的 0x55ACF0 比较属于通信临时对象。实际提交 m_iNetReqGraceHojuSynthesis 后，方法记录第 278–293 行走通用错误窗。25 的一个空槽选狐狸 4039 的 4101，未选的第二组为 (-1,-1)。选后收藏，收到 2017，OK 重发相同请求仍被拒绝。B42orb5/6、refresh 显示库存未损失，冷启动后重新进入显示「加護宝珠合成不可」。按用户决定保留 2017 与收藏保护，重启刷新，不能假报成功。
+
+### 从邮件错误回标题后公共菜单失效
+
+- 只在隔离环境复现。server42.log 的旧邮件逻辑配当前路由得到 HTTP 409，点再起動。server44.log 加载 4645647 的旧邮件逻辑和相应路由得到签名 2005，确认后回标题。两者重新登录、关闭公告后，底栏武将点击均未发出请求。409 组还观察到邮箱不可点、切后台回来未恢复，Android 窗口焦点在游戏，输入分发未冻结。
+- 2005 组 B44home、mail、rehome、touch、event、event3。冷启动同一满仓档可打开邮箱。回标题重登后中央活动按钮仍触发 mypage 和 mypage_stage，进入活动列表后底栏武将仍无响应。故障范围指向公共菜单。MyPageMail.Update 在邮件交互期间调用 MyPageCockpit.SetModeSeletBoxCollider(false)，正常正文结束时传 true，网络错误进入另一分支。未读取运行时碰撞器状态，不能断言该开关是唯一原因。当前满仓预览已消除这个错误入口。未发现可从响应头恢复公共菜单的字段。
+
+### あに玉兑换
+
+MyPageAnitamaExchange 0x71B184–0x71B1AC 对 id 减 2013，按 0xDED1CA 跳表分到 0x71B1B0、0x71B590、0x71B530、0x71B560，分别显示 mypage_msg.txt 第 814–817 行。不能把余额不足、库存容量和商品限量合并。
+
+server45.log、B45no、ok、full、fresh、next、wallet。素材标签 exchange_type=1，炎丸薬的 em_id=1001001，价格 50。余额 0 触发 2014，库存 99 且余额 10000 触发 2016。两个弹窗 OK 都重读原标签。随后兑换 1001002 成功，回本阵余额 9950。测试中从外部改变余额，列表刷新不保证同步顶栏，确认扣费要同时核对账本和 mypage。

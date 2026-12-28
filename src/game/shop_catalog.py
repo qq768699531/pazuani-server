@@ -75,6 +75,10 @@ def _offers(catalog, resources, items, materials):
             yield _ITEM_BASE + key, 2, key, items[key][1], items[key][4], 0, 0, "", price
 
 
+class ExchangeDestinationFull(LookupError):
+    """The reward no longer fits in the player's inventory."""
+
+
 def exchange(tx, user, action, data, catalog, resources):
     conn = tx.definition_connection()
     items = gift_store.items(conn)
@@ -88,7 +92,7 @@ def exchange(tx, user, action, data, catalog, resources):
         _, page, item, *_, price = offer
         reward = dict(kind=("character", "material", "item")[page], id=item, amount=1, level=1 if page == 0 else 0)
         if not gifts.fits(tx, user, [reward], items, materials):
-            raise LookupError("exchange destination full")
+            raise ExchangeDestinationFull("exchange destination full")
         after = wallet.change(tx, user, anitama=-price)
         characters = gacha.GrantBatch(GachaTransaction(conn), user, catalog)
         gifts.grant(tx, user, reward, characters, items, materials, server_clock.unix_seconds(), None, None)

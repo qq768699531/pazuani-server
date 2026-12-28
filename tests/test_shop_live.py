@@ -4,6 +4,7 @@ from concurrent.futures import ThreadPoolExecutor
 import database.activities
 from database import player
 from game import battles, gacha, mobage_billing, shop_limits, wallet
+from game.network_response import NETWORK_RESPONSE_ID
 from tests import fixtures
 from tests.test_simulated_routes import SignedRequestCase
 
@@ -97,8 +98,8 @@ class ShopLiveTests(SignedRequestCase):
         self.assertEqual(self.count(3), 1)
         held, = self.post("request_evo_item_stock")["item_array"]
         self.assertEqual((held["evo_item_id"], held["evo_item_num"]), (1001, 1))
-        self.post("request_exchange_anitama_chara_status", em_id=41, expected=2013)
-        self.post("request_exchange_anitama_execute", em_id=41, expected=2013)
+        self.post("request_exchange_anitama_chara_status", em_id=41, expected=NETWORK_RESPONSE_ID.RETCODE_EXCHANGE_ANITAMA_INVALID)
+        self.post("request_exchange_anitama_execute", em_id=41, expected=NETWORK_RESPONSE_ID.RETCODE_EXCHANGE_ANITAMA_INVALID)
         self.assertEqual(self.post("request_num_stock_chara")["num"], 1)
 
     def test_dark_and_holy_material_icons_and_categories_survive_exchange(self):
@@ -126,7 +127,9 @@ class ShopLiveTests(SignedRequestCase):
             wallet.change(tx, "1", anitama=row["em_price"] - (old[1] if old else 0))
         with ThreadPoolExecutor(max_workers=2) as pool:
             results = list(pool.map(lambda _: self.post(
-                "request_exchange_anitama_execute", em_id=row["em_id"], expected=(0, 2013)), range(2)))
+                "request_exchange_anitama_execute", em_id=row["em_id"],
+                expected=(NETWORK_RESPONSE_ID.RESPONSE_OK,
+                          NETWORK_RESPONSE_ID.RETCODE_EXCHANGE_ANITAMA_NOANITAMA)), range(2)))
         self.assertEqual(sum("new_anitama" in r for r in results), 1)
         self.assertEqual(self.count(row["em_item_id"]), 1)
 

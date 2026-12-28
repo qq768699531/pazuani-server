@@ -3,6 +3,7 @@ from types import SimpleNamespace
 from unittest import mock
 
 from game import play_actions
+from game.network_response import NETWORK_RESPONSE_ID
 from game.resource_catalog import ROOT_PATH
 
 import database.activities
@@ -23,8 +24,8 @@ class ExchangeAnitamaTests(unittest.TestCase):
         unit["model_id"] = unit["param"]["model_id"] = 7628
         unit["name"] = unit["param"]["em_name"] = "Character 73"
         self.assertEqual(self.offers(0), [])
-        self.post("request_exchange_anitama_chara_status", em_id=73, expected=2013)
-        self.post("request_exchange_anitama_execute", em_id=73, expected=2013)
+        self.post("request_exchange_anitama_chara_status", em_id=73, expected=NETWORK_RESPONSE_ID.RETCODE_EXCHANGE_ANITAMA_INVALID)
+        self.post("request_exchange_anitama_execute", em_id=73, expected=NETWORK_RESPONSE_ID.RETCODE_EXCHANGE_ANITAMA_INVALID)
 
     def test_picture_matches_model_and_missing_bundle_disables_exchange(self):
         unit = self.catalog[73]
@@ -75,12 +76,33 @@ class ExchangeAnitamaTests(unittest.TestCase):
         with database.activities.transaction(self.db) as tx:
             self.assertEqual(tx.item_count("1", pages[2][0]["em_item_id"]), 2)
 
+    def test_full_material_stack_rejects_exchange_without_debit_or_purchase(self):
+        from database import gift_store
+        from game import gifts, shop_limits
+
+        evolution_inventory.initialize(self.db)
+        offer = self.offers(1)[0]
+        with database.activities.transaction(self.db) as tx:
+            wallet.change(tx, "1", anitama=offer["em_price"])
+            materials = gifts.material_map(gift_store.materials(tx.definition_connection()))
+            reward = dict(kind="material", id=offer["em_item_id"], amount=shop_limits.INITIAL_EVO_ITEM_MAX)
+            gifts.grant(tx, "1", reward, None, {}, materials, 123, None, None)
+        before = wallet.balance(self.db, "1"), evolution_inventory.stock(self.db, "1")
+        self.post("request_exchange_anitama_execute", em_id=offer["em_id"],
+                  expected=NETWORK_RESPONSE_ID.RETCODE_EXCHANGE_ANITAMA_FAILED)
+        self.assertEqual((wallet.balance(self.db, "1"), evolution_inventory.stock(self.db, "1")), before)
+        self.assertEqual(self.offers(1)[0], offer)
+
     def test_invalid_page_and_failed_exchange_leave_counters_untouched(self):
         self.post("request_exchange_anitama", exchange_type=3, http=400)
         self.post("request_exchange_anitama", exchange_type=True, http=400)
         with database.activities.transaction(self.db) as tx:
             wallet.change(tx, "1", anitama=-tx.wallet_balance("1")[1])
         before = self.offers(2)
-        self.post("request_exchange_anitama_execute", em_id=before[0]["em_id"], expected=2013)
-        self.post("request_exchange_anitama_execute", em_id=9999999, expected=2013)
+        self.post("request_exchange_anitama_execute", em_id=before[0]["em_id"],
+                  expected=NETWORK_RESPONSE_ID.RETCODE_EXCHANGE_ANITAMA_NOANITAMA)
+        self.assertEqual(wallet.balance(self.db, "1")["anitama"], 0)
+        with database.activities.transaction(self.db) as tx:
+            self.assertEqual(tx.item_count("1", before[0]["em_item_id"]), 0)
+        self.post("request_exchange_anitama_execute", em_id=9999999, expected=NETWORK_RESPONSE_ID.RETCODE_EXCHANGE_ANITAMA_INVALID)
         self.assertEqual(self.offers(2), before)

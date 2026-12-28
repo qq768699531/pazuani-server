@@ -15,7 +15,7 @@ from game import gacha
 from game import recovery
 from game import service
 from game import stock_actions, character_inventory
-from game import training
+from game import shop_catalog, training, wallet
 from game.signed_result import business_error, RESPONDED, draw_material_error
 from game.simulated_catalog import EXTRA, FRIENDS, INACTIVE, INVENTORY, PATHS, VIEWS
 
@@ -135,6 +135,9 @@ def dispatch(handler, payload):
             return stock_actions.handle(db, user, action, payload, catalog)
         if action == "campaign_gacha" or (action == "stepup_gacha" and enabled):
             return _direct_draw(db, user, action, payload, catalog)
+    except shop_catalog.ExchangeDestinationFull:
+        # Inventory limits are not a sold-out offer (2015).
+        return _unavailable(handler, action, NETWORK_RESPONSE_ID.RETCODE_EXCHANGE_ANITAMA_FAILED)
     except character_inventory.FavoriteError:
         return _unavailable(handler, action, NETWORK_RESPONSE_ID.RETCODE_FAVORITE_ERROR)
     except gacha.BossUnavailable as error:
@@ -143,7 +146,10 @@ def dispatch(handler, payload):
         return draw_material_error(handler, error.kind)
     except raids.RaidError as error:
         return _unavailable(handler, action, error.code)
-    except (LookupError, OverflowError, gacha.RequestConflict, recovery.RecoveryConflict):
+    except (LookupError, OverflowError, gacha.RequestConflict, recovery.RecoveryConflict) as error:
+        # MyPageAnitamaExchange 0x71B188 dispatches 2013–2016 to distinct messages.
+        if action == "exchange_anitama_execute" and isinstance(error, wallet.InsufficientFunds):
+            return _unavailable(handler, action, NETWORK_RESPONSE_ID.RETCODE_EXCHANGE_ANITAMA_NOANITAMA)
         if action.startswith("bigboss_"):
             return _unavailable(handler, action, NETWORK_RESPONSE_ID.DATABASE_NO_RESOURCE)
         return _unavailable(handler, action)
