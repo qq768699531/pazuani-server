@@ -43,6 +43,8 @@ def paths(root):
     for name in ("admin_statements", "definition_statements", "mysql_definitions", "statements"):
         yield f"src/database/{name}.sql", f"database/{name}.sql"
     yield "src/database/seed.json", "database/seed.json"
+    for tool in ("directus_avatars.py", "directus_characters.py", "render_avatars.py", "pazuani-avatar-sync.service"):
+        yield "tools/" + tool, "tools/" + tool
     for name in runtime_files(root / "runtime"):
         yield "runtime/" + name, "game/assets/" + name
 

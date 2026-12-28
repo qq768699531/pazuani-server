@@ -25,6 +25,18 @@ class PackageTests(unittest.TestCase):
             self.assertFalse(files & excluded)
             self.assertIn(bundle, files)
 
+    def test_release_contains_runnable_directus_avatar_sync(self):
+        with tempfile.TemporaryDirectory() as folder:
+            archive = Path(folder) / "release.zip"
+            with patch.object(package_server, "runtime_files", return_value=()):
+                package_server.build(archive)
+            with ZipFile(archive) as package:
+                package.extractall(folder)
+            result = subprocess.run([sys.executable, "-E", "-B", "-m", "tools.directus_avatars", "--help"],
+                                    cwd=folder, capture_output=True, timeout=30)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertIn(b"--sync", result.stdout)
+
     def test_relocated_entry_requires_only_target_configuration(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
@@ -39,7 +51,7 @@ class PackageTests(unittest.TestCase):
                 self.assertFalse(any(name.startswith("tests/")
                                      for name in package.namelist()))
                 self.assertEqual({name.split("/")[0] for name in package.namelist()},
-                                 {"game", "database", "server.py"})
+                                 {"game", "database", "server.py", "tools"})
                 for entry in ("database/seed.json", "game/normal_campaign.json", "game/requirements.txt",
                               "game/__main__.py", "database/mysql_store.py",
                               "game/admin/directus/directus-extension-pazuani-module/index.js",

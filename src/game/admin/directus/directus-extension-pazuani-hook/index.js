@@ -126,7 +126,8 @@ function registerAbilities({init, filter}, {services, env}) {
     const {search, ...rest} = query;
     const choices = [{identity:{name:{_icontains:search}}}];
     if (/^[0-9]{1,10}$/.test(search))
-      choices.push({id:{_eq:search}},{model_id:{_eq:search}},{identity:{collection_no:{_eq:search}}});
+      choices.push({id:{_eq:search}},{model_id:{_eq:search}},{awake_model_id:{_eq:search}},
+        {costume_model_id:{_eq:search}},{identity:{collection_no:{_eq:search}}});
     const match = {_or:choices};
     return {...rest,filter:rest.filter ? {_and:[rest.filter,match]} : match};
   });

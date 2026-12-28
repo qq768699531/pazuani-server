@@ -148,3 +148,16 @@ test('game access is enforced server-side even without Studio', () => {
   assert.equal(allowed('editor','GET','resources/model/15/avatar'),true);
   assert.equal(allowed('editor','POST','resources/model/15/avatar'),false);
 });
+
+test('character search finds both alternate models within the current card filter', () => {
+  const filters = {};
+  register({init:()=>{},filter:(event,fn)=>{ filters[event]=fn; }},{});
+  const query = filters['character_models.items.query'];
+  const scope = {model_id:{_lt:300000}};
+  for (const [search, field] of [['305379','costume_model_id'],['305265','awake_model_id']]) {
+    const result = query({search,filter:scope,limit:10});
+    assert.deepEqual(result.filter._and[0],scope);
+    assert.ok(result.filter._and[1]._or.some(term => term[field]?._eq === search));
+    assert.equal(result.limit,10);
+  }
+});

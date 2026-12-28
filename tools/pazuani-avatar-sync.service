@@ -9,8 +9,8 @@ User=pazuani
 Nice=10
 WorkingDirectory=/srv/pazuani
 ReadOnlyPaths=/srv/pazuani/current/game/assets
-Environment=PYTHONPATH=/srv/pazuani/directus/avatar-sync:/srv/pazuani/current
-ExecStart=/srv/pazuani/venv/bin/python -u directus/avatar-sync/tools/directus_avatars.py --runtime runtime --assets current/game/assets --cache directus/avatar-sync/cache --uploads directus/app/uploads --sync --apply
+Environment=PYTHONPATH=/srv/pazuani/current
+ExecStart=/srv/pazuani/venv/bin/python -Bu -m tools.directus_avatars --runtime runtime --assets current/game/assets --cache directus/avatar-sync/cache --uploads directus/app/uploads --sync --apply
 
 [Install]
 WantedBy=pazuani.service

@@ -249,6 +249,9 @@ def verify(url, env, game):
         api(path, expected=403)
         listing = api("/items/character_models?fields=id,identity.name&sort=identity.collection_no&limit=1", user)
         assert len(listing) == 1 and "name" in listing[0]["identity"]
+        for image, base in ((305379, 5379), (305265, 5265), (309304, 9303)):
+            found = api(f"/items/character_models?fields=model_id&filter[model_id][_lt]=300000&search={image}", user)
+            assert {r["model_id"] for r in found} == ({9303, 9304} if image == 309304 else {base})
         card = api("/items/character_models?fields=id,model_id,avatar.id,avatar.type&sort=id&limit=1", user)[0]
         uid = file_id(card["model_id"])
         assert card["avatar"] == {"id": uid, "type": "image/png"}
