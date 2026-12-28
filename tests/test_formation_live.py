@@ -11,6 +11,17 @@ from tests.test_simulated_routes import SignedRequestCase
 
 
 class FormationLiveTests(SignedRequestCase):
+    def test_friend_search_returns_no_profile_for_zero_self_or_unknown_id(self):
+        for target in (0, 1, 999999999):
+            with self.subTest(target=target):
+                self.assertIsNone(self.post("request_check_friend", tgt_id=target))
+                self.assertEqual(self.last_header["statusCode"], 200)
+        for invalid in (False, -1, "0", 2**31):
+            self.post("request_check_friend", tgt_id=invalid, http=400)
+        self.post("request_request_friend", tgt_id=0, http=400)
+        self.assertEqual(self.post("request_stock_friend")["friends"], [])
+        self.assertEqual(self.post("request_check_friend", tgt_id=2)["equip"]["char_id"], 73)
+
     def test_two_players_can_save_changed_presets_and_switch_active_teams(self):
         users = ("1", "2")
         ready = threading.Barrier(2, timeout=10)
@@ -145,7 +156,7 @@ class FormationLiveTests(SignedRequestCase):
         for user in ("1", "2"):
             database.player.mark_tutorial_complete(self.db, user)
         self.assertEqual(self.post("request_check_friend", tgt_id=2)["equip"]["char_id"], 73)
-        self.post("request_check_friend", tgt_id=1, expected=400)
+        self.assertIsNone(self.post("request_check_friend", tgt_id=1))
         for _ in range(2):
             self.assertTrue(self.post("request_request_friend", tgt_id=2)["status"])
         self.assertEqual(self.post("request_friend_top", "2")["num_friend_request"], 1)

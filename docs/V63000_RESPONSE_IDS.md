@@ -54,6 +54,20 @@
 | 2501 | `RETCODE_SUGOROKU_OUTSIDE_PERIOD` | 双六期间外或当前请求不可用 |
 | 2502 | `RETCODE_QUEST_OUTSIDE_PERIOD` | 探索期间外或当前请求不可用 |
 
+## 好友搜索
+
+| request_check_friend.php 场景 | HTTP / id | 原包行为 |
+| --- | --- | --- |
+| 可查询的其他玩家 | 200 / 0 | 读取 FriendChkResponse.equip，加载头像 |
+| 数字 0、本人或未找到的 ID | 200 / 0 | 保留签名头，数据段为空。显示「ＩＤ入力に失敗しました。」并允许重新输入 |
+| 非整数、负数或超过 Int32 | 400 / 无 | 拒绝非法参数。申请等写接口仍拒绝 0 |
+
+6.3.0 MyPageFriendSearchID 在 0x56B670–0x56B690 检查数字并解析整数，0x56B0F8 创建 INetReqFriendChk（回调 48）。0x6A4AA4–0x6A4AF8 没有正文时不创建资料对象。0x56B280–0x56B29C 等待完成，若响应对象为空转步骤 14，0x56AF88 调用 InitSearchIDFailedWin（消息 344）。返回空对象会进入 0x56B118 的 equip 读取。战后 MyPageResultFriendRequest 也先检查响应对象再读 equip。
+
+PazuB 隔离实测。B55zeroResult 输入 0 发出三次请求，旧 HTTP 400 出现再起动和重试。B55retry 的签名 DATABASE_NO_RESOURCE 也会提示回标题，B55click 回标题后重登能进入好友搜索。B55empty、B55absent、B55self 依次输入 0、999999999 和本人 ID，每次 stock_friend 后仅一次 check_friend。空正文触发本页原生提示，OK 后可继续搜索，B55bottom 能进入武将。问卷仅提供 ID 位数回忆，未说明异常响应。
+
+B55valid 搜索另一测试账号，头像和确认窗正常。B55apply 确认后依次请求 stock_friend、request_friend，B55list 的 friend_pending 显示一条记录。B55cancel 撤回时发 friend_pending_delete，重读 friend_pending 后列表为空。
+
 ## 觉醒与邮件场景
 
 表中省略 request_ 和 .php。状态变化以服务端事务提交后的库存、活动记录与钱包为准。证据来自 PazuB 6.3.0 隔离桥接包、原包方法及签名接口测试。

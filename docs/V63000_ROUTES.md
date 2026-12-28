@@ -150,7 +150,7 @@
 | POST | `request_chara_description.php` | 已开放 | `MyPageCharaDescriptionResponse` | `em_id` |
 | POST | `request_chara_name_model_id_list.php` | 已开放 | `MyPageCharaNameModelIdListResponse` | `chara_id_list` |
 | POST | `request_chara_status.php` | 已开放 | `MyPageCharaStatusResponse` | `em_id` |
-| POST | `request_check_friend.php` | 已开放 | `FriendChkResponse` | `tgt_id` |
+| POST | `request_check_friend.php` | 已开放 | `FriendChkResponse` 或[搜索无结果的空正文](V63000_RESPONSE_IDS.md#好友搜索) | `tgt_id` |
 | POST | `request_costume_change.php` | 已开放 | — | `em_id, serial_no, costume_change_id` |
 | POST | `request_costume_change_bill.php` | 关闭 | `CreateBankTransactionResponse` | `em_id, serial_no, costume_change_id, payment` |
 | POST | `request_costume_change_bill_apply.php` | 关闭 | — | `transaction_id` |

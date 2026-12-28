@@ -275,7 +275,9 @@ def handle(db, user, action, payload, catalog, *, assets=None):
         else:
             field = {"friend_pending_delete": "friend_id", "teaminfo": "tgt_user_id"}.get(action, "tgt_id")
             target = payload.get(field)
-            if type(target) is not int or not 0 < target < 2**31:
+            # MyPageFriendSearchID parses all-zero digits as 0 (0x56B688).
+            minimum = 0 if action == "check_friend" else 1
+            if type(target) is not int or not minimum <= target < 2**31:
                 raise ValueError("invalid friend ID")
             changing = action in ("approval_friend", "request_friend", "delete_friend", "friend_pending_delete")
             if changing:
@@ -285,8 +287,12 @@ def handle(db, user, action, payload, catalog, *, assets=None):
                 candidate = reader.registered_account(target) or str(target)
                 if candidate == user or not all(tx.save_exists(k) for k in sorted((user, candidate))):
                     raise LookupError("friend unavailable")
-            other = tx.account(target)
+            other = tx.account(target) if target else None
             if not other or (other == user and action != "teaminfo") or (changing and other != candidate):
+                # 0x56B290 checks for a missing response before accessing equip.
+                # A nonzero header id instead takes the generic title error path.
+                if action == "check_friend":
+                    return None
                 raise LookupError("friend unavailable")
             summary = _summary(tx, other, rules)
             if action == "teaminfo":

@@ -648,7 +648,7 @@ class SimulationTests(SignedRequestCase):
         self.post("request_stock_friend", "missing", http=409)
         self.post("request_stock_friend", "", http=400)
         self.post("request_request_friend", tgt_id=True, http=400)
-        self.post("request_check_friend", tgt_id=1, expected=400)
+        self.assertIsNone(self.post("request_check_friend", tgt_id=1))
         self.assertEqual(self.post("request_check_friend", tgt_id=2)["equip"]["char_id"], 73)
         self.assertFalse(self.post("request_approval_friend", tgt_id=2)["status"])
         for _ in range(2):

@@ -144,3 +144,9 @@ python "$tools/button.py" $frame $reference 360 677
 ## 留证
 
 记录操作前余额、每关金额、结算页余额、返回后余额和实际业务码。首次发现末关 `DATABASE_NO_RESOURCE` 时，HTTP 仍为 200。检查 `battle_clr` 的实发入口号和服务端当前进度，详见[生存战记录](../../../../docs/SURVIVAL_EXIT.md)。后续遇到同名弹窗，仍要先定位本次失败请求。
+
+## 好友 ID 搜索和申请
+
+本阵底栏「フレンド」→「ＩＤ検索」。点击黑色输入框，数字键盘录入，点键盘上方 OK 收起，再点绿色「検索」。每次先 stock_friend 再 check_friend。0、本人及不存在的数字 ID 应在当前页提示「ＩＤ入力に失敗しました。」。OK 后检查输入框清空，可以重新搜索，再点武将核对 mypage_chara。不要将签名错误后回标题算作搜索失败提示。
+
+仅使用两个隔离测试账号。另一人的 ID 应出现头像和「フレンド申請しますか？」。选「はい」观察 stock_friend 和 request_friend，再进「フレンド申請中」核对 friend_pending。红色「申請取消」会直接撤回并重新读取，勿重复点击。证据见 B55valid、B55apply、B55list、B55cancel。
