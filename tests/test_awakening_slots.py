@@ -2,7 +2,8 @@
 
 import json
 
-from database import admin_definitions
+from database import activities, admin_definitions, player
+from game import character_definitions, character_inventory, wallet
 from tests import test_campaign_protocol
 from tests.test_simulated_routes import SignedRequestCase
 
@@ -38,11 +39,58 @@ class AwakeningSlotTests(SignedRequestCase):
         target, material, extra = [self.recruit() for _ in range(3)]
         first = self.post("request_grace_synth", synth_json=json.dumps(dict(material, material=[extra])))
         self.assertEqual(first["new_param"]["grace_num"], 1)
+        self.assertEqual(first["new_param"]["awake_param"]["lv"], 1)
         recipe = json.dumps(dict(target, material=[material]))
-        unit = self.post("request_awake_synth", synth_json=recipe)["new_param"]
-        self.assertEqual(unit["awake_param"]["lv"], 1)
+        unit = self.post("request_grace_synth", synth_json=recipe)["new_param"]
+        self.assertEqual(unit["awake_param"]["lv"], 2)
         self.assertEqual(unit["grace_num"], 2)
         self.assertEqual([g["em_grace_id"] for g in unit["grace"]], [-1, -1])
         stock = self.post("request_stock")["stock_array"]
         remaining, = [row for row in stock if row["char_id"] == target["char_id"]]
         self.assertEqual((remaining["serial_no"], remaining["grace_num"]), (target["serial_no"], 2))
+        self.assertEqual(remaining["awake_param"], unit["awake_param"])
+
+    def test_grace_confirmation_caps_awakening_and_charges_the_preview_once(self):
+        with activities.transaction(self.db) as tx:
+            wallet.change(tx, "1", money=100000)
+        for serial in (0, 1, 2):
+            unit = character_definitions.stock_character(self.catalog, 5, serial, db=self.db)
+            unit["awake_param"]["lv"] = 49
+            self.assertTrue(character_inventory.grant(self.db, "1", unit))
+        before = self.post("request_mypage")["user_status"]["ryo"]
+        owned = self.post("request_mypage_chara")["stockCharaList"]
+        base = next(c for c in owned if c["char_id"] == 5 and c["serial_no"] == 0)
+        recipe = json.dumps(dict(char_id=5, serial_no=0, material=[
+            dict(char_id=5, serial_no=1), dict(char_id=5, serial_no=2)]))
+        response = self.post("request_grace_synth", synth_json=recipe)
+        updated = response["new_param"]
+        self.assertEqual(updated["grace_num"], 2)
+        self.assertEqual(updated["awake_param"]["lv"], 99)
+        self.assertTrue(updated["awake_param"]["lv_max"])
+        # CalcCompositionMoney uses the full sum, GetAddAwakeLv caps the gain.
+        self.assertEqual(response["new_ryo"], before - (49 + 50 + 50) * base["awake_param"]["cost"])
+        self.post("request_grace_synth", synth_json=recipe, expected=400)
+        self.assertEqual(self.post("request_mypage")["user_status"]["ryo"], response["new_ryo"])
+
+    def test_awakening_page_refreshes_equipped_starter_and_stock_after_opening_a_slot(self):
+        user = "2"
+        character_inventory.acquire_starter(self.db, user, 1, 5, self.catalog)
+        player.mark_tutorial_complete(self.db, user)
+        material = character_definitions.stock_character(self.catalog, 5, 1, db=self.db)
+        self.assertTrue(character_inventory.grant(self.db, user, material))
+        self.post("request_mypage_chara", user)
+        before = self.post("request_mypage", user)["user_status"]["ryo"]
+        self.post("request_equip_data", user)
+        self.post("request_evo_item_stock", user)
+        recipe = dict(char_id=5, serial_no=0, material=[dict(char_id=5, serial_no=1)])
+        response = self.post("request_grace_synth", user, synth_json=json.dumps(recipe))
+        self.assertEqual(response["new_param"]["awake_param"]["lv"], 1)
+        self.assertEqual(response["new_param"]["grace_num"], 1)
+        self.assertEqual(response["new_ryo"], before - 100)
+        self.post("request_awake_event_reward", user)
+        team = self.post("request_equip_data", user)["equipData"]["tbl_list"][0]
+        owned, = self.post("request_mypage_chara_stockchara", user)["stockCharaList"]
+        self.assertEqual(self.post("request_num_stock_chara", user)["num"], 1)
+        self.assertEqual(self.post("request_mypage", user)["user_status"]["ryo"], before - 100)
+        self.assertEqual(owned, response["new_param"])
+        self.assertEqual(team["charaList"][0]["awake_param"]["lv"], 1)

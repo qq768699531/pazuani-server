@@ -16,6 +16,14 @@ Android 6.3.0 的 MyPageDirector 在 0x5C8AC8–0x5C8B58 提交本次战斗 m_to
 
 原服攻略和上述问卷未明确讨伐对普通任务的贡献，沿用其他活动的任务上报规则。新出击清除前一场的任务回执，每次个人战果在同一事务登记本场返回键和区域号。任务上报只保存一次，重复战果不能重置回执，冲突上报拒绝，普通任务进度和讨伐奖励都不因任务上报改变。[个人战签名回归](../tests/test_raid_live.py)覆盖未击败、击败、逃跑，[协战回归](../tests/test_raid_coop.py)覆盖迟到上报。
 
+## 战果页关闭后的助战确认
+
+Android 6.3.0 桥接包在隔离服实测，本阵「メニュー」内的「妖魔討伐戦」可以在底栏显示探索时进入。个人讨伐依次请求 bigboss_top、bigboss_list、bigboss_ready、battle_friend_list、chara_boost_data、bigboss_battleSeq、battle_compo、user_item、chara_boost_data、useBp。回到战果页前先读取 mypage、my_friend_data、equip_data 和 chara_boost_data，再上报 bigboss_result（本次 damage=516、medal_boost_rate=1.0）和 mission_update_battle_param。按 OK 后还有 mypage 与 support_bonus。原实现到最后这一步返回业务码 400。
+
+MyPageRaidHelper_methods.txt 第 309–311 行保存所选助战和用户编号。MyPageRaidResult 在 0x6311A0 进入 MoveResultFriendRequest。非教程且未重播教学时，MyPageResultFriendRequest 在 0x5F7228–0x5F72AC 从步骤 0 开始，0x5F7490–0x5F74EC 取本人编号、助战编号、wanderer 的反值及所选条目的 point 创建 INetReqSupportBonus。无助战也会发送。
+
+战斗序列创建时绑定所选条目，沿用项目首领战助战列表的 0 点，原服资料和问卷未提供其他点数。首次个人战果写入一次确认资格，重读战果不重建。单人和借将都须匹配原选择，不消耗普通助战冷却，不给双方增加友情点或通知。此确认与击败后全员讨伐奖励分开。[签名回归](../tests/test_raid_live.py)分别覆盖单人和好友。
+
 ## 讨伐角标
 
 MyPageRaidResult_methods.txt 第 830–843 行读取 BigBossResultResponse。第 487–498 行把 `activeBoss` 直接写回 `campaign.bigBoss` 并要求刷新显示。MyPageCockpit_methods.txt 第 852–854、1259–1261、2100 行起将该数值传给 SetActiveBigbossDisp 并更新底栏的 `txt_youma_number`。
@@ -51,3 +59,7 @@ MyPageRaidHistory--NestedType--Panel_methods.txt 第 175–191 行的 setIcon �
 Android 6.3.0 的 TitleDirector_methods.txt 第 428–448 行读取存档返回键并构造 INetReqBattleReturnCheck，第 159–178 行检查 battle 和 bigboss。读档只需查询。旧实现锁住协战者的 raid_run 再查询发现者的 raid，另一人的击败结算先锁 raid 再关闭未上报的 raid_run。临时 MySQL 的 InnoDB 日志证实双方会相互等待。
 
 所有模式的续战检查现共用一次非锁定一致性读取，返回键、目标和未扣费阵容都取自同一数据库快照。[双请求测试](../tests/test_raid_coop.py)让协战者先读取个人战斗，再让发现者击败妖魔。先开始读取的请求看到当时仍可续战，提交后再次检查即不可续战。两条请求都返回，未上报者不额外获奖。
+
+## 6.3.0 桥接包单人实测
+
+本阵菜单第三项可达妖魔讨伐。首次对 500 HP 目标上报 516 伤害，战果页显示发现 10 点、伤害 50 点。点 OK 后请求 mypage 和 support_bonus，后者业务码 400 导致退回标题。修复后在另一隔离档用 1 斗志、无助战击败 500 HP 目标，实发 damage=567、medal_boost_rate=1.0。bigboss_result 后依次请求 mail_num、mission_update_battle_param，确认后 mypage、support_bonus、num_stock_chara。实发 myId=1、tgtId=-1、isFriend=true、point=0，出现友情点确认界面并正常返回。好友助战分支仅由签名测试覆盖。

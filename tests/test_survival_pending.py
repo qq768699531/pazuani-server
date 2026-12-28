@@ -1,5 +1,7 @@
 """Approved payout for recorded survival ryo when a run is abandoned."""
 
+from concurrent.futures import ThreadPoolExecutor
+from threading import Barrier
 from unittest.mock import patch
 
 from game import server_clock
@@ -42,13 +44,39 @@ class SurvivalPending(SignedRequestCase):
         now = server_clock.unix_seconds()
         with patch("game.server_clock.unix_seconds", return_value=now):
             row = self.checkpoint()
-            self.post("request_survival_event_start", **dict(self.start, area_id=row["stage_data"][1], del_item=0))
+            second = self.post("request_survival_event_start",
+                               **dict(self.start, area_id=row["stage_data"][1], del_item=0))
+        # TitleDirector checks the key saved from the current sequence before mypage.
+        saved = dict(return_key=second["m_battle_sequence"]["return_key"])
         with patch("game.server_clock.unix_seconds", return_value=now + 86399):
+            self.assertTrue(self.post("request_battle_return_check", **saved)["battle"])
             self.assertEqual(self.post("request_mypage")["user_status"]["ryo"], self.before)
         with patch("game.server_clock.unix_seconds", return_value=now + 86400):
+            self.assertFalse(self.post("request_battle_return_check", **saved)["battle"])
+            self.assertEqual(self.post("request_update_money")["money"], self.before)
             for _ in range(2):
                 self.assertEqual(self.post("request_mypage")["user_status"]["ryo"], self.before + 50)
             self.restart()
+            self.assertFalse(self.post("request_battle_return_check", **saved)["battle"])
+
+    def test_expiry_refresh_and_restart_cannot_pay_the_same_checkpoint_twice(self):
+        now = server_clock.unix_seconds()
+        with patch("game.server_clock.unix_seconds", return_value=now):
+            self.checkpoint()
+        ready = Barrier(2, timeout=10)
+
+        def send(action, params):
+            ready.wait()
+            return self.post(action, **params)
+
+        with patch("game.server_clock.unix_seconds", return_value=now + 86400):
+            with ThreadPoolExecutor(max_workers=2) as pool:
+                home = pool.submit(send, "request_mypage", {})
+                restart = pool.submit(send, "request_survival_event_start", self.start)
+                self.assertEqual(home.result()["user_status"]["ryo"], self.before + 50)
+                fresh = restart.result()
+            self.assertEqual(self.post("request_survival_event_start", **self.start), fresh)
+            self.assertEqual(self.post("request_update_money")["money"], self.before + 50)
 
     def test_expired_restart_without_mypage_pays_the_replaced_run(self):
         now = server_clock.unix_seconds()

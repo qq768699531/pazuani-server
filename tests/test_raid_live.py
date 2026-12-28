@@ -30,19 +30,49 @@ class RaidTests(SignedRequestCase):
         report = dict.fromkeys((key for key, _, _ in missions.GOALS), 5)
         report["defeat_enemy_array"] = []
         route = "request_mission_update_battle_param"
-        for damage, outcome in ((100, 2), (400, 1)):
-            self.post("request_bigboss_ready", **target)
-            self.post("request_bigboss_battleSeq", **target, use_bp=1, helper_id=-1)
+        for damage, outcome in ((100, 2), (516, 1)):
+            ready = self.post("request_bigboss_ready", **target)
+            choice, = self.post("request_battle_friend_list", big_boss=True)["drawList"]
+            self.assertEqual(choice["param"]["friend_id"], -1)
+            confirmation = dict(myId=int(ready["userID"]), tgtId=choice["param"]["friend_id"],
+                                isFriend=not choice["wanderer"], point=choice["point"])
+            self.post("request_bigboss_battleSeq", **target, use_bp=ready["bpRates"][0]["point"],
+                      helper_id=confirmation["tgtId"])
             self.post("request_useBp")
+            self.post("request_support_bonus", **confirmation, expected=400)
             self.post(route, **report, http=409)
             result = self.post("request_bigboss_result", damage=damage, medal_boost_rate=1)
             self.assertEqual(result["resultType"], outcome)
             self.assertIsNone(self.post(route, **report))
+            self.post("request_mypage")
+            self.assertEqual(self.post("request_support_bonus", **confirmation)["friend_p_add"], 0)
             self.assertEqual(self.post("request_bigboss_result", damage=damage, medal_boost_rate=1), result)
+            self.post("request_support_bonus", **confirmation, expected=400)
             self.post(route, **report)
             self.post(route, **dict(report, max_chain_num=6), http=409)
             self.assertEqual(self.post("request_mission")["m_user_data"][0]["em_mission_line"], 0)
         self.assertEqual(self.post("request_bigboss_top")["point"], 60)
+
+    def test_raid_friend_confirmation_uses_boss_list_without_ordinary_points_or_cooldown(self):
+        self.post("request_request_friend", tgt_id=2)
+        self.post("request_approval_friend", "2", tgt_id=1)
+        normal, = self.post("request_battle_friend_list", big_boss=False)["drawList"]
+        target = self.target()
+        ready = self.post("request_bigboss_ready", **target)
+        ally, = self.post("request_battle_friend_list", big_boss=True)["drawList"]
+        self.assertEqual((ally["point"], ally["param"]["friend_id"]), (0, 2))
+        args = dict(myId=int(ready["userID"]), tgtId=ally["param"]["friend_id"],
+                    isFriend=not ally["wanderer"], point=ally["point"])
+        self.post("request_bigboss_battleSeq", **target, use_bp=ready["bpRates"][0]["point"],
+                  helper_id=args["tgtId"])
+        self.post("request_useBp")
+        self.post("request_bigboss_result", damage=516, medal_boost_rate=1.0)
+        self.post("request_support_bonus", **dict(args, point=normal["point"]), expected=400)
+        self.assertEqual(self.post("request_support_bonus", **args)["friend_p_add"], 0)
+        self.post("request_support_bonus", **args, expected=400)
+        self.assertEqual(self.post("request_support_notice", "2")["getPoint"], 0)
+        fresh, = self.post("request_battle_friend_list", big_boss=False)["drawList"]
+        self.assertEqual((fresh["point"], fresh["use_timer"]), (normal["point"], 0))
 
     def test_finder_pays_once_and_recovers_the_same_raid(self):
         target = self.target()

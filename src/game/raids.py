@@ -115,6 +115,10 @@ def _start(tx, user, owner, boss, raid, data, catalog):
     account = tx.registered_account(helper) if helper > 0 else None
     if helper > 0 and not friends.is_helper(tx, user, account):
         raise RaidError(400)
+    # MyPageRaidHelper selects the big_boss list. Its point is zero even
+    # when the same helper would have points on the ordinary list.
+    support = (dict(account=account, tgtId=helper, isFriend=account in tx.friends(user), point=0)
+               if account is not None else friends.support_offer(tx, user, helper))
     ally_skills = friends.helper_skills(tx, account, catalog)
     tx.encounter(user, raid["char"])
     battles.spend(tx, user, "bp", cost)
@@ -123,7 +127,7 @@ def _start(tx, user, owner, boss, raid, data, catalog):
     response = dict(param=dict(stage_name="妖魔討伐", area_array=[area]), seq=seq)
     raid["fighting"][user] = seq["return_key"]
     tx.store(owner, "raid", raid)
-    tx.store(user, "raid_run", dict(uid=uid, owner=owner, cost=cost, helper=helper,
+    tx.store(user, "raid_run", dict(uid=uid, owner=owner, cost=cost, helper=helper, support=support,
                                    skill_rates=puzzle_rules.reward_rates(tx, user, catalog, ally_skills=ally_skills),
                                    key=seq["return_key"], response=response))
     tx.store(user, "raid_result", None)
@@ -230,6 +234,10 @@ def result(tx, reader, user, data, now):
                   ryo=money+bonus, exp=xp, findPoint=find, damagePoint=points, beforeTotalPoint=before,
                   bossParam=_boss(raid, now, owner == user), activeBoss=active_count(reader, user, now))
     tx.store(user, "raid_result", dict(damage=damage, rate=rate, result=result))
+    # MyPageRaidResult 0x6311A0 opens the support screen for this attack.
+    # Returning a cached result above must not reissue the confirmation.
+    if run["support"] is not None:
+        friends.record_support(tx, user, run["support"])
     # MyPageRaidResult 0x6308EC and 0x63094C both reach the mission request
     # at 0x630970. Its counters belong to this attack, not an ordinary stage.
     area = run["response"]["param"]["area_array"][0]["area_id"]

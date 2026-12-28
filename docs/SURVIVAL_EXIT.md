@@ -16,6 +16,14 @@
 
 [签名请求测试](../tests/test_survival_exit.py)覆盖第二关后主动退出、提前请求、重复结算、周数与已过关数确认、续关拦截和下一轮重新扣费。
 
+## 断线恢复与过期核对
+
+Android 6.3.0 的 GamePuzzle_methods 第 891、2224 行调用 GameSaveDataSave。GameDirector_methods 第 3785–3831 行写战斗保存标志和 BattleSaveData，BattleSaveData/Header 第 120–121 行保存当前 m_battleSequence.return_key。TitleDirector_methods 第 367–448 行在本机有战斗存档时取出该键，INetReqBattleReturnCheck_methods 第 24–31 行按字符串发送。TitleDirector 第 159–176 行读取 battle 和 bigboss。该查询只判断续战资格，生存战补发由随后的主页读取或重开处理。
+
+[签名回归](../tests/test_survival_pending.py)按第二关返回的实际键检查过期前后和重开后的续战资格。测试额外用 request_update_money 查看入账时点，另让过期主页刷新和首关重开同时到达以检查重复发放。这两项是测试手段，不代表客户端会按该顺序发送余额请求或并发开战。
+
+[原服 UTAU 联动公告](https://www.racjin.co.jp/pazani/chara/UTAU/index.html)给出 2015 年生残り戦的活动期间，未说明断线恢复期或补发时机。[玩家问卷](V63000_PLAYER_FEEDBACK.md)中 K07、K12、W07、W08 对强敌战恢复与中断的回忆不能推导生存战过期规则。24 小时沿用项目设置，补发按用户确认的规则执行。
+
 ## 续关、末关与战后任务
 
 Android 6.3.0 的 GameDirector 在 0x78F2F8 先调 setNextArea，再于 0x78FD40–0x78FDC8 按新下标读 stage_data，沿用助战 ID，续关传 del_item=0。last_area 取 isBossArea 的返回值，0x7A7BDC–0x7A7BEC 比较当前下标与 em_stage_num 减一。续关成功后 0x78F490–0x78F56C 替换当前战斗序列和区域数据。
@@ -42,3 +50,7 @@ GameDirector 在 0x78ED5C–0x78EDB0 首次入战写 GlobalWork.m_areaId。续�
 ## 调整入账时点后的实测
 
 上述 1330 両为修改前现象。修改后仍用同一测试存档，1165 両时第一关确认战术撤退，战果页与活动页均为 1215 両，times=1、stage_num=1。再从首关全通，战果页及活动页均为 1380 両，保留三条奖励明细和 10 经验，times=2、stage_num=0。过期与重开使用隔离服务端测试验证。
+
+## 断线、过期与重开实测
+
+6.3.0 桥接包进入第二关后强停，再启动经过 battle_return_check 自动续战。首关 50 両仍在记录中，余额 11000。再次强停，仅将隔离服时钟推进 86400 秒。重启时返回标题，进入主页后记录清除，余额 11050。再次进入第二关，通过休战菜单「諦める」返回，未观察到独立放弃请求，余额仍为 11050。重新从首关开战后余额 11100，新场次奖励为空，回活动页仍为 11100。此处重开沿用项目补发规则。战中放弃提示与关间主动撤退不同，不能仅据主页刷新推断客户端做了何种选择。

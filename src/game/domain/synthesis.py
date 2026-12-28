@@ -132,6 +132,10 @@ def calculate(target, materials, mode, rules, progression, *, capability, campai
                 updated["grace_num"] = min(capability, target["grace_num"] + _slot_gain(duplicates))
         else:
             _apply_grace(target, materials, capability, updated)
+            # MyPageCharaAwake sends grace_synth when the preview includes
+            # a new slot (0x54BC04). Keep the previewed awakening gain too.
+            if current < rules["awakening_max_level"]:
+                _apply_awakening(target, materials, rules, current, material_levels, updated)
 
     if cost > MAX_INT:
         raise OverflowError("synthesis cost exceeds client range")
