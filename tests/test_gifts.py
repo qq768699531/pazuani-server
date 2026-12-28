@@ -280,7 +280,7 @@ class GiftTests(SignedRequestCase):
         self.assertEqual(self.post("request_mail_num")["notOpenNum"], 2)
         with mail.mail_transaction(self.db) as tx:
             self.assertCountEqual([row[1:] for row in tx.unclaimed_rewards("1", None)],
-                                  [(wallet.MAX_INT, 0, None, 0), (0, wallet.MAX_INT, None, 0)])
+                                  [(wallet.MAX_INT, 0, None, 0, None), (0, wallet.MAX_INT, None, 0, None)])
 
     def test_item_definitions_do_not_grant_or_replace_edits(self):
         for key, name, icon in [(0, "士気回復薬", 45), (3, "召集令状", 48), (4, "大召集令状", 49),

@@ -6,6 +6,8 @@
 不存在的存档返回 None，已失效或不属于本人的邮件统一显示失效通知，错误参数抛出 ValueError。
 """
 
+import logging
+
 import database
 import database.mail
 from database import activities, gift_store
@@ -14,6 +16,7 @@ from database.character import CharacterInventoryTransaction
 from game import gifts, server_clock, gacha, shop_limits
 PAGE_SIZE = 20
 MAX_INT = 2 ** 31 - 1
+UNAVAILABLE_ATTACHMENT = "現在この添付品を受け取れません。\n時間をおいて再度開いてください。"
 
 
 def initialize(db):
@@ -75,6 +78,12 @@ def _claim(transaction, user_id, uid=None, *, catalog=None):
     deferred = None
     for row in rewards:
         _, coins, orbs, item, amount, character = row
+        # Validate the entire letter before reserving any space or currency.
+        # Returning HTTP 409 here strands MyPageMail's global input guard.
+        if character is not None and (not character or not gifts.available(character, (catalog or {}).get(character))):
+            logging.warning("Mail attachment deferred: unavailable character id=%s", character)
+            deferred = UNAVAILABLE_ATTACHMENT
+            continue
         if character is not None and free <= 0:
             deferred = "武将所持枠が満杯です。\n1枠空けて再度開いてください。"
             continue
@@ -83,11 +92,11 @@ def _claim(transaction, user_id, uid=None, *, catalog=None):
             continue
         if item is not None:
             if item not in item_counts:
-                if item not in items or items[item][0] != item:
-                    raise OverflowError("mail item unavailable")
                 held = gift_store.item_balance(transaction.definition_connection(), user_id, item)
-                if held and held[1] != items[item][0]:
-                    raise OverflowError("mail item definition changed")
+                if item not in items or items[item][0] != item or (held and held[1] != item):
+                    logging.warning("Mail attachment deferred: missing or conflicting item id=%s", item)
+                    deferred = UNAVAILABLE_ATTACHMENT
+                    continue
                 item_counts[item] = held[0] if held else 0
             if item_counts[item] + amount > MAX_INT:
                 deferred = "アイテムの所持上限を超えます。\n所持数を減らして再度開いてください。"
@@ -105,15 +114,10 @@ def _claim(transaction, user_id, uid=None, *, catalog=None):
     if attachments or pending:
         conn = transaction.definition_connection()
         tx = activities.Activities(conn)
-        characters = []
-        for char in pending:
-            if not char or not gifts.available(char, (catalog or {}).get(char)):
-                raise OverflowError("mail character unavailable")
-            characters.append(dict(kind="character", id=char, amount=1, level=1))
-        if characters:
+        if pending:
             batch = gacha.GrantBatch(GachaTransaction(conn), user_id, catalog)
-            for reward in characters:
-                batch.grant(reward["id"], level=reward["level"])
+            for char in pending:
+                batch.grant(char, level=1)
         for attachment in attachments:
             gifts.grant(tx, user_id, attachment, None, items, {}, server_clock.unix_seconds(), None, "")
     if money or anitama:

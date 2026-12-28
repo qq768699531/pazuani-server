@@ -3,8 +3,10 @@
 from concurrent.futures import ThreadPoolExecutor
 from threading import Barrier
 
+import database.activities
 import database.core
 import database.mail
+import database.player
 from game import mail, wallet
 from tests import fixtures
 from tests.test_simulated_routes import SignedRequestCase
@@ -54,7 +56,6 @@ class MailLiveTests(SignedRequestCase):
         self.assertEqual(self.post("request_mail_num")["notOpenNum"], 0)
 
     def test_one_remaining_key_slot_goes_to_first_fitting_letter_without_splitting(self):
-        import database.activities
         with database.activities.transaction(self.db) as tx:
             tx.grant_item("1", 27, "fixture", wallet.MAX_INT - 1, 182)
         with database.mail.mail_transaction(self.db, write=True) as tx:
@@ -70,6 +71,43 @@ class MailLiveTests(SignedRequestCase):
             self.assertEqual((letter["money"], letter["updateItem"]), (0, False))
         self.assertEqual(self.post("request_mail_all_open")["money"], 0)
         self.assertEqual(self.post("request_user_item")["user_items"][0]["num"], wallet.MAX_INT)
+
+    def test_unavailable_attachments_defer_whole_letters_without_blocking_other_mail(self):
+        with database.mail.mail_transaction(self.db, write=True) as tx:
+            tx.deliver_mail("1", "key", "鍵", "本文", "2026-12-04", 0, 10, 0, item_id=27, item_num=1)
+            tx.deliver_mail("1", "unit", "武将", "本文", "2026-12-05", 0, 20, 0)
+            conn = tx.definition_connection()
+            conn.execute("DELETE FROM item_master WHERE item_id=27")
+            database.activities.Activities(conn).put("1", "mail.character.unit", 73)
+        unit = self.catalog.pop(73)
+        for uid in ("key", "unit"):
+            preview = self.post("request_mail_open", uid=uid)
+            self.assertIn("未受領", preview["mail"]["body"])
+            self.assertIn("本文", preview["mail"]["body"])
+            self.assertFalse(preview["updateItem"] or preview["updateChara"])
+            self.assertEqual(preview["money"], 0)
+        self.assertEqual(self.post("request_mail_all_open")["money"], 5)
+        self.assertEqual(self.post("request_mail_num")["notOpenNum"], 2)
+        self.assertEqual(self.post("request_user_item")["user_items"], [])
+        self.catalog[73] = unit
+        database.player.initialize_saves(self.db)
+        self.assertEqual(self.post("request_mail_all_open")["money"], 30)
+        self.assertEqual(self.post("request_mail_all_open")["money"], 0)
+        self.assertEqual(self.post("request_mail_num")["notOpenNum"], 0)
+        item, = self.post("request_user_item")["user_items"]
+        self.assertEqual((item["item_id"], item["num"]), (27, 1))
+        self.assertCountEqual([c["char_id"] for c in self.post("request_stock")["stock_array"]], [41, 73])
+
+    def test_mismatched_inventory_type_keeps_attachment_unclaimed(self):
+        database.player.put_item(self.db, "1", 27, 2, 26, "鍵", "鍵", 27, 182)
+        with database.mail.mail_transaction(self.db, write=True) as tx:
+            tx.deliver_mail("1", "key", "鍵", "本文", "2026-12-04", 0, 10, 0, item_id=27, item_num=1)
+        preview = self.post("request_mail_open", uid="key")
+        self.assertIn("未受領", preview["mail"]["body"])
+        self.assertEqual((preview["money"], preview["updateItem"]), (0, False))
+        self.assertEqual(self.post("request_mail_all_open")["money"], 5)
+        self.assertEqual(self.post("request_mail_num")["notOpenNum"], 1)
+        self.assertEqual(self.post("request_user_item")["user_items"][0]["num"], 2)
 
     def test_batch_claim_cannot_credit_a_reward_without_a_matching_message(self):
         with database.core.connect(self.db) as db:

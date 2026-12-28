@@ -90,7 +90,10 @@
 | mail_open，本人邮箱找不到合法 UID | 200 / 0 | 统一显示失效通知并提示重开列表，无奖励、无库存变更。不能区分他人的信与已淘汰的信。空值或非字符串仍拒绝 | 用户指定、模拟器与签名测试 |
 | mail_open，両、あに玉或道具放不下 | 200 / 0 | 显示未受领原因和正文，整封未读，全部增量为零 | 用户指定、模拟器与签名测试 |
 | mail_all_open，部分附件超限 | 200 / 0 | 按接收时间、UID 升序跳过整封，返回实际领取量，不拆分 | 用户指定、模拟器与签名测试 |
-| mail_open / mail_all_open，缺少存档或附件定义错误 | 409 / 无 | 仍拒绝，不当作可恢复的容量不足 | 实现与存档回归 |
+| mail_open / mail_all_open，附件定义缺失、道具用途冲突或赠将不可用 | 200 / 0 | 单封显示未受领原因，批量跳过该信。不发其中任何一项，保留未读与领取资格 | [模拟器对照与签名测试](MAIL_LIVE.md) |
+| mail_open / mail_all_open，缺少存档 | 409 / 无 | 仍拒绝 | 实现与存档回归 |
+| savedata_check，存档存在或不存在 | 200 / 0 | 读取 result 1 或 0。INetCheckSaveData.callback 另检查 isResponseNoResource（400），不能从此推导其他接口也会自行恢复 | service、6.3.0 原包 |
+| sell_evo_item，材料不足或余额溢出 | 409 / 无 | 拒绝扣除和发放。MyPageCharaEvoItem.Update 0x5510CC–0x551190 请求更新余额，错误进入通用窗口，关闭后可重发原参数。未找到专用容量错误码 | 原包分支与签名测试 |
 | mail_list，已满 300 封又有新信 | 200 / 0 | 按接收时间及 UID 降序保留新信，淘汰最旧信件及未领附件。每页 20 封 | 模拟器与数据库测试 |
 
 ## 定位依据
@@ -146,3 +149,9 @@ MyPageRestaurantMenuBase 0x6397A8 检查 INetBase.isError，错误路径 0x6397C
 MyPageRaidList 0x62A364–0x62A36C 读 bigboss_list.itemNum 更新右上角，0x62ACF0、0x62AD5C 则用 GlobalWork.GetUserItemData(10).num 判断能否打开确认窗并填入数量。INetReqUseItem.CReqUseItemResponse 只有 m_bp_rec_all，未发现可修改全局道具数量的返回字段。
 
 B52expired 在召唤后保持同一页面，推进测试服时间，选择旧目标得到 2009，刷新后首格未发现、右上角 0。B52none 确认窗仍显示旧值 1。确认后 B52refused 返回 2002，未扣符未生成，B52menu 可进入武将。重新进入讨伐会请求 user_item，B52reopen 点击未发现格直接提示缺符，不再请求 use_item。
+
+### 两张符的对照
+
+6.3.0 的 updateNumItem（0x62A60C–0x62A71C）只写标签、调整宽度。INetReqUseItem.callback（0x6A2424–0x6A24D0）在 m_recoverFlag 为 1 时解析恢复数据，没有向 UserItem.num 赋值。MyPageRaidConfirmation.getConnectParam 在 0x620FD4–0x6210A0 仅对 UPDATE_ITEM（步骤 7）创建 INetReqUserItems。普通确认请求是 bigboss_ready。
+
+隔离服 B54first 有 2 张。召唤后 B54after 右上角和库存均为 1。B54ready 进入出击确认，推进隔离时钟后返回，B54stale 仍显示 2。退到讨伐主页再入只请求 bigboss_top、bigboss_list，B54again 仍为 2。经本阵重新进入后先请求 user_item，再读主页和列表，B54fresh 确认窗显示 1。没有改动实际余额、延迟召唤或强制跳转。
