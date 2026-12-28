@@ -31,12 +31,13 @@ def army(name, db):
 
 
 def raid(name, db):
-    if name == "ranking/relative_reward":
+    # MyPageRaidTop.button_tokuten opens absolute_reward (ranking perks).
+    if name == "ranking/absolute_reward":
         return event_page("妖魔討伐の順位報酬", section("順位報酬はありません", "現行の報酬は順位ではなく、獲得した討伐点に応じて決まります。"))
     if name == "ranking/ranking":
         return event_page("妖魔討伐ランキング", section("自分の順位を確認するには",
                           "妖魔討伐のトップ画面で討伐点と順位を確認できます。参加者の一覧は公開していません。"))
-    if name == "ranking/absolute_reward":
+    if name == "ranking/relative_reward":
         return event_page("討伐点の達成報酬", section("討伐点を集めよう",
                           f"討伐点{raids.POINT_INTERVAL}点ごとに{raids.POINT_MONEY}両を獲得できます。"
                           "討伐点と同じ数の幻玉も獲得できます。"))

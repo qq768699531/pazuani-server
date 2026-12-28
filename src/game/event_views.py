@@ -51,5 +51,5 @@ def handle(tx, user, mode, area, reward, catalog):
                 eventId=1 if mode == "awake" else 2, rewardName=f"{BONUS}両", nextPoint=paid+1,
                 bonusTime=0, forcedWebview=False, advPartId=0, advPartPlayFlag=0)
     if mode == "special":
-        view.update(text00=unit["name"], text01=f"合計覚醒値 +1 ごとに{BONUS}両")
+        view.update(text00=unit["name"], text01=f"覚醒+1で{BONUS}両")
     return view

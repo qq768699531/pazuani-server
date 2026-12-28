@@ -100,7 +100,8 @@ class BoardEvents(BoardEventCase):
 
     def test_special_awake_uses_its_own_target_and_real_progress(self):
         view = self.act("awake_event_special")
-        self.assertTrue(view["text00"] and view["text01"])
+        self.assertEqual(view["text00"], view["charaName"])
+        self.assertEqual(view["text01"], "覚醒+1で100両")
         self.assertEqual(view["areaId"], 62002)
         self.start("awake_event_special")
         self.act("use_bp_awake_event")

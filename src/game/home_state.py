@@ -149,10 +149,15 @@ def menu(db, user_id, economy_rules, catalog=None):
             return None
         if cat_battles.deadline(catalog) is not None:
             settings = dict(settings, neko=1)
-        if challenge_battles.available(catalog) and inventory.tutorial_state(user_id)[1]:
-            # 6.3.0 MyPageHomeMenuTop (0x59F310, 0x59F408) indexes the
-            # event button array and adds まで. Use the agreed survival date.
-            buttons = [dict(iNo=5, szLable=challenge_battles.survival_info()["end_date"])]
+        if inventory.tutorial_state(user_id)[1]:
+            # 6.3.0 home_button_kyoteki and home_button_ky, independent of
+            # cockpit priority. The agreed weekly label does not reset either event.
+            deadline = challenge_battles.survival_info()["end_date"]
+            buttons = []
+            if challenge_battles.available(catalog):
+                buttons.append(dict(iNo=5, szLable=deadline))
+            if event_battles.awake_mode(database.activities.Activities(reader), user_id, catalog):
+                buttons.append(dict(iNo=3, szLable=deadline))
         fields = ("gauge_red_white_limit", "gauge_red_limit", "gauge_orange_limit",
                   "gauge_yellow_limit", "gauge_white_limit", "gauge_black_limit")
         thresholds = economy_rules["restaurant"]["gauge_thresholds"]

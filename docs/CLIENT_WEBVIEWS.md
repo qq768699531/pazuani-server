@@ -15,3 +15,25 @@
 [觉醒及双六资料](BOARD_EVENTS.md)、[强敌和生存战](CHALLENGE_BATTLES.md)、[妖魔协战](RAID_COOP.md)和[饭屋](RESTAURANT_HOME.md)提供规则背景。未找到完整原网页。按用户授权用日文编写现服说明。强敌、觉醒、饭屋、探索和讨伐引用业务配置，生存战与客户端接口共用奖励生成函数，双六及生存战从只读快照取道具名。没有经济配置的外部探索地图不显示默认奖励。榜单不列玩家，未开放剧情和名次奖励不编造内容。
 
 运行 tests.test_activity_pages、tests.test_sugoroku_pages、tests.test_news_route 和 tests.test_client_urls。上线后从 HTTPS 检查 18 个活动页面状态、正文与日文标题。服务端验收不能代替游戏内显示验证。
+
+## 游戏内复核
+
+Android 6.3.0 隔离桥接包在 PazuB 中使用测试存档，网页请求走正式 HTTPS。MyPageRaidTop_methods.txt 第 889–910 行和游戏内日志共同确认，左下「ランキング特典」的 button_tokuten 打开 absolute_reward.php，右下「討伐pt報酬」的 button_houshuu 打开 relative_reward.php。网页含义按按钮核对，不能从英文文件名反推。
+
+MyPageCockpit.AdjustMenu 在 0x5C4AEC 优先选择双六，不能依赖底栏进入觉醒。MyPageHomeMenuTop 在 0x59862C 创建 home_button_ky，对应 home_param.btn 的 iNo 3。与强敌的 iNo 5 分开判断，教学结束且 insessionAwakeEvent 取 1 或 2 时显示。用户指定二者按生存战的同一周截止日展示，日期不触发清档、发奖或重置。
+
+本地证据保存在 artifacts/duo19。B29 开头的 PNG 是 720×1280 原始截图。游戏使用隔离存档，武将定义与正式服 7547 行逐行一致。打开说明和奖励时应看到「現行サーバーのご案内」及日文正文，关闭后回到原活动。
+
+| 入口 | 实测截图后缀 |
+| --- | --- |
+| 本阵菜单 → すごろく → すごろくとは、報酬 | help、reward |
+| 本阵 → 強敵戦 → 説明、初級報酬 | th、tr |
+| イベント → 生き残り戦 → 説明、中級報酬 | sh、sr |
+| 本阵饭屋 → お食事処とは | mh |
+| 菜单 → 妖魔討伐戦 → 説明、ランキング確認、ランキング特典、討伐pt報酬 | rh、rank、rankPerks、points |
+| 菜单 → クエスト → 助っ人選択 → 戦場へ行く → 问号、探索報酬 | qh、qr |
+| 本阵 → 強兵計画 → 説明、覚醒報酬 | armyHome、army、ah、ar |
+
+普通觉醒实测先请求 request_awake_event_reward 再请求 request_awake_event，均为 200。参见 server29.log。当前 forcedWebview 关闭，不改动客户端或强制播放未核实剧情。
+
+特殊觉醒使用已记录普通觉醒领取进度的隔离存档。先请求 request_awake_event_special_reward，再请求 request_awake_event_special，均为 200。见 server30.log，B29specialHelp.png 和 B29specialReward.png。MyPageArmyTopSpecial_methods.txt 第 46–60 行把 text01 原样写入 C_txt_Campaign2。B29special2.png 中金额越过屏幕右边缘，服务端缩短现服提示后 B29short.png 显示完整的「覚醒+1で100両」。领取条件和数值不变。

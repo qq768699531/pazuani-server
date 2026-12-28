@@ -22,20 +22,26 @@ START = dict(awake_event_start="awake", awake_event_special_start="special",
              quest_event_start_symbol_encount="quest")
 
 
+def awake_mode(tx, user, catalog):
+    if not catalog:
+        return 0
+
+    def published(mode):
+        return all(gifts.available(key, catalog.get(key)) for key in event_views.AWAKE[mode])
+
+    if tx.value(user, "awake.claimed.21") and published("special"):
+        return 2
+    return int(published("awake"))
+
+
 def home(tx, user, catalog, db, assets=None):
     # MyPageArmyStart.getCommunicationClass uses mode 2 for the special lineup.
     fields = dict(insessionAwakeEvent=0, sugoroku_id=0, quest_id=0)
     if not catalog:
         return fields
 
-    def published(units):
-        return all(gifts.available(key, catalog.get(key)) for key in units)
-
-    if tx.value(user, "awake.claimed.21") and published(event_views.AWAKE["special"]):
-        fields["insessionAwakeEvent"] = 2
-    elif published(event_views.AWAKE["awake"]):
-        fields["insessionAwakeEvent"] = 1
-    if published((21, 29)):
+    fields["insessionAwakeEvent"] = awake_mode(tx, user, catalog)
+    if all(gifts.available(key, catalog.get(key)) for key in (21, 29)):
         fields["sugoroku_id"] = 1
     try:
         config, param, _, _ = quest_maps.current(db, tx, user, assets)

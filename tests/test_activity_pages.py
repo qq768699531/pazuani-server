@@ -30,8 +30,8 @@ class ActivityPages(unittest.TestCase):
         for name, expected in {
             "army/help": "合計覚醒値", "army/help_special": "次の対象",
             "army/reward": "100両", "army/reward_special": "100両", "army/story": "未公開",
-            "quest/help": "扉", "ranking/help": "逃走", "ranking/absolute_reward": "50点",
-            "ranking/relative_reward": "順位報酬", "ranking/ranking": "討伐点",
+            "quest/help": "扉", "ranking/help": "逃走", "ranking/absolute_reward": "順位報酬",
+            "ranking/relative_reward": "50点", "ranking/ranking": "討伐点",
             "restaurant/help": "50,000,000両", "survival/help": "士気3",
             "toughEnemy/help": "2.5倍", "toughEnemy/reward": "16,000",
         }.items():
