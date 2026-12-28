@@ -275,6 +275,9 @@ def handle(db, user, action, data, catalog):
         now = server_clock.unix_seconds()
         # Listings and rankings do not need update locks on other players.
         reader = database.activities.Activities(snapshot_reader(tx.definition_connection()))
+        if action == "bigboss_battleSeq":
+            # Match support_bonus lock order before reading either formation.
+            friends.lock_participants(tx, user, data.get("helper_id"))
         if action in ("bigboss_top", "bigboss_list"):
             # Expiry retires the boss on refresh. Take save locks in the
             # same order as lethal attacks, before any lock on the finder.
@@ -329,7 +332,9 @@ def handle(db, user, action, data, catalog):
         if owner != user and owner not in tx.friends(user):
             raise RaidError(2008)
         raid = own if owner == user else tx.snapshot(owner, "raid")
-        if action == "bigboss_history" and raid and data.get("uid", raid["boss"]["uniqueID"]) != raid["boss"]["uniqueID"]:
+        # A friend can still be viewing the previous encounter after a
+        # refresh. Preserve its escape/defeat distinction for _check.
+        if raid and data.get("uid", raid["boss"]["uniqueID"]) != raid["boss"]["uniqueID"]:
             raid = tx.snapshot(owner, "raid_previous")
         if not raid or (owner != user and not raid["shared"]):
             raise RaidError(2008)

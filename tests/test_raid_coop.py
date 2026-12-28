@@ -1,10 +1,11 @@
 """Signed raid requests from a finder and an assisting friend."""
 
 from concurrent.futures import ThreadPoolExecutor
-from threading import Barrier, Event
+from threading import Barrier, Event, current_thread
 from unittest.mock import patch
 
 import database.activities
+import database.inventory
 import database.player
 from game import missions, raids
 from tests.test_simulated_routes import SignedRequestCase
@@ -29,6 +30,50 @@ class CooperativeRaid(SignedRequestCase):
         with database.activities.transaction(self.db) as tx:
             return {user: (tx.wallet_balance(user)[0], tx.commander_experience(user), tx.item_count(user, 18))
                     for user in ("1", "2")}
+
+    def test_finder_closes_support_while_friend_borrows_finder_for_the_same_boss(self):
+        def choose(user):
+            ready = self.post("request_bigboss_ready", user, **self.target)
+            ally, = self.post("request_battle_friend_list", user, big_boss=True)["drawList"]
+            choice = dict(use_bp=ready["bpRates"][0]["point"], helper_id=ally["param"]["friend_id"])
+            receipt = dict(myId=int(ready["userID"]), tgtId=choice["helper_id"],
+                           point=ally["point"], isFriend=not ally["wanderer"])
+            return choice, receipt
+
+        # Actual 6.3.0 pair from the two-device run in docs/RAID_COOP.md.
+        first, receipt = choose("1")
+        seq = self.post("request_bigboss_battleSeq", **self.target, **first)["seq"]
+        self.post("request_useBp")
+        self.post("request_bigboss_result", damage=198, medal_boost_rate=seq["medal_boost_rate"])
+        self.post("request_mypage")
+        second, _ = choose("2")
+
+        # Pause the finder's support confirmation after locking its own save.
+        # Let the joining friend reach its first attempt to read that same save.
+        finder_locked, borrowing = Event(), Event()
+        lock = database.inventory.InventoryTransaction.save_exists
+        joining = current_thread()
+
+        def synchronize(tx, user):
+            if current_thread() is joining and user == "1":
+                borrowing.set()
+            value = lock(tx, user)
+            if current_thread() is not joining and user == "1":
+                finder_locked.set()
+                self.assertTrue(borrowing.wait(10))
+            return value
+
+        with patch.object(database.inventory.InventoryTransaction, "save_exists", synchronize):
+            with ThreadPoolExecutor(max_workers=1) as pool:
+                confirm = pool.submit(self.post, "request_support_bonus", **receipt)
+                self.assertTrue(finder_locked.wait(10))
+                assist = self.post("request_bigboss_battleSeq", "2", **self.target, **second)
+                self.assertEqual(confirm.result()["friend_p_add"], 0)
+        self.post("request_useBp", "2")
+        final = self.post("request_bigboss_result", "2", damage=1021,
+                          medal_boost_rate=assist["seq"]["medal_boost_rate"])
+        self.assertEqual(final["resultType"], 1)
+        self.assertEqual([row[2] for row in self.balances().values()], [30, 31])
 
     def test_only_defeat_credits_each_contributor_including_offline_finder(self):
         before = self.balances()

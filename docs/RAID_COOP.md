@@ -62,4 +62,20 @@ Android 6.3.0 的 TitleDirector_methods.txt 第 428–448 行读取存档返回�
 
 ## 6.3.0 桥接包单人实测
 
-本阵菜单第三项可达妖魔讨伐。首次对 500 HP 目标上报 516 伤害，战果页显示发现 10 点、伤害 50 点。点 OK 后请求 mypage 和 support_bonus，后者业务码 400 导致退回标题。修复后在另一隔离档用 1 斗志、无助战击败 500 HP 目标，实发 damage=567、medal_boost_rate=1.0。bigboss_result 后依次请求 mail_num、mission_update_battle_param，确认后 mypage、support_bonus、num_stock_chara。实发 myId=1、tgtId=-1、isFriend=true、point=0，出现友情点确认界面并正常返回。好友助战分支仅由签名测试覆盖。
+本阵菜单第三项可达妖魔讨伐。首次对 500 HP 目标上报 516 伤害，战果页显示发现 10 点、伤害 50 点。点 OK 后请求 mypage 和 support_bonus，后者业务码 400 导致退回标题。修复后在另一隔离档用 1 斗志、无助战击败 500 HP 目标，实发 damage=567、medal_boost_rate=1.0。bigboss_result 后依次请求 mail_num、mission_update_battle_param，确认后 mypage、support_bonus、num_stock_chara。实发 myId=1、tgtId=-1、isFriend=true、point=0，出现友情点确认界面并正常返回。该次单端验证未覆盖好友助战。
+
+## 旧列表与出战锁顺序
+
+好友停在确认页时，发现者刷新列表可能把目标转入上一场记录。Android 6.3.0 MyPageRaidConfirmation.connectError 在 0x622D2C–0x622D58 将 2009 交给 SetEscapeString，2008 交给 SetDeadString。MyPageDirector 的 0x5C8658–0x5C868C 和 0x5C93FC–0x5C9428 对出战失败也区分二者。ready 和 battleSeq 使用原 uid 核对上一场的共享权限与实际终态。逃跑和击败都不允许重新开战，不扣斗志。见[旧列表回归](../tests/test_raid_late.py)。
+
+个人战后确认助战与好友借将出战是两条独立请求。前者按存档账号顺序锁定两人，后者原来先读取本人教学状态，再读取对方队伍，临时 MySQL 8 的死锁记录显示双方各持一行等待对方。出战现在先按同一顺序锁定参与者，再读取教学和编队。不会在战斗操作期间持有事务。[签名并发测试](../tests/test_raid_coop.py)把这两条路径交错到同一存档行，验证双方正常返回。
+
+## 双端实测记录
+
+两台 6.3.0 启动桥接测试包连接隔离 MySQL。预置完成教学的存档，通过服务端好友申请和同意建立关系。求援、参战、消珠和战果均由游戏界面触发。发现者 A 的 bigboss_help 只传 uid。好友 B 返回讨伐主页刷新列表后能看到同一目标。双方按 ready、battle_friend_list、battleSeq、useBp、result 顺序操作，互借武将。result 只上报个人 damage 和 medal_boost_rate（实测 1.0）。确认战果后两人各自发出 support_bonus，目标互为对方，isFriend 为真，point 为 0，均正常返回。
+
+- 第 1 只，双方各用 1 斗志。A 上报 198，余血 302，先收 25 両和 5 经验。A 停在战果页时 B 上报 1021，实际计 302。B 的请求完成时 A 已有 30 点和 30 幻玉，B 有 31 点和 31 幻玉，另收 100 両和 20 经验。只恢复 B 的旧出战快照，提示讨伐済，未重复入账。
+- 第 2 只，推进隔离服时间 3601 秒，A 刷新。B 从旧编队出战和恢复列表快照后选择旧目标均得到 2009，画面提示妖魔逃走。
+- 第 3 只，双方各用 2 斗志并先进入棋盘。A 上报 3796，计 1500，新增 160 点、160 幻玉、400 両（含三档奖励）、20 经验。B 随后上报 1700，看到讨伐成功但本次新增为零。两份账在迟到请求前后及回到主页后均为 A 1425 両、25 经验、190 点、190 幻玉，B 1100 両、20 经验、31 点、31 幻玉。
+
+上述数值验证项目已选规则，不作为原服奖励表依据。本地证据在 artifacts/duo19 下的 server5.log、Apoints.png、Bafter.png、Bstale.png、BexpiredReady.png、B2expired.png、A3result.png 和 B3result.png。
