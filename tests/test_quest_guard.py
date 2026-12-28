@@ -8,6 +8,25 @@ class GuardedRoute(BoardEventCase):
         self.quest_step(36, 100, 13)
         self.quest_step(36, 99, 29, is_symbol_encount=True)
 
+    def test_victory_preserves_fractional_hp_after_reentry_and_movement(self):
+        self.act("quest_init")
+        self.quest_step(36, 100, 13)
+        self.first_guard()
+        self.clear(62004)
+        result = dict(quest_id=1, is_symbol_encount=True, obj_type=29, set_hp_rate=1/32)
+        points = self.act("quest_user_update_for_result", **result)
+        self.act("quest_init")
+        self.assertEqual(self.act("quest")["quest_player"]["hp_rate"], 1/32)
+        self.quest_step(36, 100)
+        self.assertEqual(self.act("quest_user_update_for_result", **result), points)
+        self.assertEqual(self.act("quest")["quest_player"]["hp_rate"], 1/32)
+        self.assertEqual(self.act("quest", "8")["quest_player"]["hp_rate"], 1.0)
+        self.act("quest_event_start", help_user_id=-1, cam_mode=True, em_quest_id=1, ene_encount_table_id=1)
+        self.act("quest_user_update_for_lose", quest_id=1)
+        self.act("quest_init")
+        recovered = self.act("quest")["quest_player"]
+        self.assertEqual((recovered["pos_id_x"], recovered["pos_id_y"], recovered["hp_rate"]), (36, 101, 1.0))
+
     def test_cancel_walks_back_from_the_locked_door_without_spending_or_scoring(self):
         self.reach_guard()
         self.defeat_guard()

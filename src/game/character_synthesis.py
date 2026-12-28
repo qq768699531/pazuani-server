@@ -157,6 +157,7 @@ def synthesize(path, user_id, target_id, material_ids, mode, *, catalog=None):
         response_character = character_inventory.project_grace_capability(updated, capability)
         if catalog is not None:
             source = catalog[target["char_id"]]["param"]
+            response_character["param"]["book_no"] = source["book_no"]
             response_character["param"]["cost"] = source["cost"]
             puzzle_rules.project_skills(response_character, source)
         else:

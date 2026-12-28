@@ -206,7 +206,9 @@ def _state(tx, user, param, prefix):
     player = param["quest_player"]
     for key in ("pos_id_x", "pos_id_y", "remaining_step_num", "search_point"):
         player[key] = tx.value(user, prefix + key, player[key])
-    player["hp_rate"] = tx.value(user, prefix + "hp", round(player["hp_rate"] * 10000)) / 10000
+    hp_rate = tx.snapshot(user, prefix + "hp_rate")
+    if hp_rate is not None:
+        player["hp_rate"] = hp_rate
     player["key_num_array"] = [tx.value(user, prefix + f"key.{i}", count)
                                for i, count in enumerate(player["key_num_array"])]
     param["quest_map_obj"] = [obj for obj in param["quest_map_obj"]
@@ -379,12 +381,12 @@ def _move(tx, user, source, param, grid, masses, prefix, data, action):
         image = mass["image_no"]
         reduction = player["damage_reduce_rate_array"][image-8] if image in (8, 9) else 0
         damage = min(0, mass["damage_value"]) * (100 - reduction)
-        hp = round(player["hp_rate"] * 10000)
+        hp = player["hp_rate"] * 10000
         if damage:
             # DokunumaTask calls AddSearchPoint(DAMAGE_PANEL) at 0x610234.
             ids.append(6)
             hp = max(100, hp + damage)
-        tx.put(user, prefix+"hp", min(hp + herbs + player["auto_recover_rate"] * 100, 10000))
+        tx.store(user, prefix+"hp_rate", min(hp + herbs + player["auto_recover_rate"] * 100, 10000) / 10000)
     rewards = _points(tx, user, source, prefix, ids)
     return dict(is_outside_period=False, is_reward_get=rewards["is_reward_get"], reward_param=rewards["reward_param"])
 
@@ -431,7 +433,8 @@ def _report(tx, user, action, data, param, prefix):
                 or ticket["symbol"] and not _matches(data, obj_type=ticket["obj_type"])):
             raise LookupError("missing quest victory")
         if not run.get("reported"):
-            tx.put(user, _prefix(ticket)+"hp", round(hp*10000))
+            # GameDirector 0x78CE38 multiplies each fighter's HP by this ratio before truncation.
+            tx.store(user, _prefix(ticket)+"hp_rate", float(hp))
             run["reported"] = True
     elif action == "quest_user_update_symbol_encount":
         damage = data.get("damage")
@@ -449,7 +452,7 @@ def _report(tx, user, action, data, param, prefix):
         if not run["settled"]:
             for axis in "xy":
                 tx.put(user, prefix+"pos_id_"+axis, param["start_pos_id_"+axis])
-            tx.put(user, prefix+"hp", 10000)
+            tx.store(user, prefix+"hp_rate", 1.0)
             tx.store(user, prefix+"ticket", None)
             run.update(settled=True, lost=True)
     tx.store(user, "board.battle", run)

@@ -10,10 +10,11 @@ from tests.test_board_events import BoardEventCase
 
 
 class QuestAbilities(BoardEventCase):
-    def place(self, map_id, x, y, hp=10000):
+    def place(self, map_id, x, y, hp=1.0):
         with database.activities.transaction(self.db) as tx:
             tx.put("7", "quest.current_map", map_id)
-            for name, value in (("pos_id_x", x), ("pos_id_y", y), ("hp", hp)):
+            tx.store("7", f"quest.1.{map_id}.hp_rate", hp)
+            for name, value in (("pos_id_x", x), ("pos_id_y", y)):
                 tx.put("7", f"quest.1.{map_id}." + name, value)
 
     def walk(self, x, y, expected=0):
@@ -70,7 +71,7 @@ class QuestAbilities(BoardEventCase):
         self.assertEqual(self.walk(103, 110)["remaining_step_num"], 3)
 
     def test_poison_floor_uses_server_hp_and_never_kills_the_party(self):
-        self.place(2, 32, 88, hp=650)
+        self.place(2, 32, 88, hp=0.065)
         self.assertEqual(self.walk(31, 88)["hp_rate"], 0.015)
         self.assertEqual(self.walk(30, 88)["hp_rate"], 0.01)
         self.assertEqual(self.walk(31, 88)["hp_rate"], 0.01)

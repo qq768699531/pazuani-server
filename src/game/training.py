@@ -4,7 +4,6 @@ import json
 import uuid
 
 import database.activities
-import database.character
 import database.player
 from game import battle_drops, battles, challenge_battles, event_battles, friends, normal_battles
 from game import cat_battles, grace_battles, puzzle_rules, server_clock, stage_rewards, story_progress, weekday_battles
@@ -76,18 +75,6 @@ def _helper(tx, user, payload, run):
     return helper
 
 
-def _lineup(tx, user):
-    """Bind the reward skills to the deployed instances before any debit."""
-    inv = database.character.CharacterInventoryTransaction(tx.definition_connection())
-    selected = inv.selected_formation(user)
-    if not selected:
-        return []
-    return [[position, char, serial, unit["lv"], unit["awake_param"]["lv"],
-             unit["grace_num"], [item["em_grace_id"] for item in unit["grace"]]]
-            for table, position, char, serial, unit in inv.formation_data(user)
-            if table == selected[0] and unit is not None]
-
-
 def _ordinary_battle(db, user, action, payload, catalog, area):
     with database.activities.transaction(db) as tx:
         # Lock an existing player row before reading a possibly absent run.
@@ -138,7 +125,7 @@ def _ordinary_battle(db, user, action, payload, catalog, area):
         run = paid if active else tx.snapshot(user, "normal.ready")
         if not active and run and (
                 "ends" in run and run["ends"] <= server_clock.unix_seconds()
-                or run["lineup"] != _lineup(tx, user)):
+                or run["lineup"] != battles.lineup(tx, user)):
             run = None
         if action == "useStamina":
             if not run or run["area"] != area:
@@ -191,8 +178,10 @@ def _ordinary_battle(db, user, action, payload, catalog, area):
         if offer:
             preview.update(area_bossgetrate=offer["chance"], gacha_free=offer["free"])
         if action == "mypage_battle_start":
+            # A new preview must be representable by GameCockpit's DropInfo icons.
+            battle_drops.validate_materials(tx, [row])
             return {"area_param": preview}
-        lineup = _lineup(tx, user)
+        lineup = battles.lineup(tx, user)
         if not lineup or lineup[0][0] != 0 or battles.spend(tx, user)["stamina"] < row["area_consumption"]:
             raise LookupError("missing team or stamina")
         key = uuid.uuid4().hex
@@ -312,13 +301,14 @@ def handle(db, user, action, payload, catalog):
             normal = tx.snapshot(user, "normal.battle")
             ready = tx.snapshot(user, "normal.ready")
             if ready and ("ends" in ready and ready["ends"] <= server_clock.unix_seconds()
-                          or ready["lineup"] != _lineup(tx, user)):
+                          or ready["lineup"] != battles.lineup(tx, user)):
                 ready = None
             battle = any(run and run["key"] == requested for run in (normal, story, ready))
             for slot in ("board.battle", "tough.battle", "survival.battle"):
                 run = tx.snapshot(user, slot)
                 if run and run["key"] == requested:
-                    battle = not run["settled"] if slot == "board.battle" else challenge_battles.recoverable(run)
+                    battle = (battles.resumable(tx, user, run) if slot == "board.battle"
+                              else challenge_battles.recoverable(tx, user, slot, run))
                     break
             return {"battle": battle, "bigboss": bigboss}
     pending = not database.player.is_tutorial_complete(db, user)

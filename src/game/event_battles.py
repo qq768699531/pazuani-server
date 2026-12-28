@@ -94,7 +94,7 @@ def _start(db, tx, user, action, data, catalog):
     else:
         char = event_views.target(tx, user, mode, catalog)
     run = tx.snapshot(user, "board.battle")
-    if run and not run["settled"]:
+    if run and battles.resumable(tx, user, run):
         if run["action"] == action and run["helper"] == helper and run["encounter"] == encounter:
             return battles.snapshot_response(run, "battleSeq" if mode in event_views.AWAKE else "m_battle_sequence")
         if run["mode"] == "quest":
@@ -128,6 +128,8 @@ def _start(db, tx, user, action, data, catalog):
     run = dict(mode=mode, action=action, helper=helper, key=seq["return_key"], area=AREA[mode],
                settled=False, paid=bool(encounter), response=response, encounter=encounter, bonus_material=bonus_material,
                support=support, skill_rates=puzzle_rules.reward_rates(tx, user, catalog, ally_skills=ally_skills))
+    if not run["paid"]:
+        run["lineup"] = battles.lineup(tx, user)
     tx.store(user, "board.battle", run)
     return response
 
@@ -135,7 +137,7 @@ def _start(db, tx, user, action, data, catalog):
 def _pay(tx, user, action, catalog):
     run = tx.snapshot(user, "board.battle")
     modes = ("sugoroku",) if action == "use_bp_sugoroku" else event_views.AWAKE
-    if not run or run["settled"] or run["mode"] not in modes:
+    if not run or run["mode"] not in modes or not battles.resumable(tx, user, run):
         raise LookupError("no matching event battle")
     if not run["paid"]:
         if run["mode"] in event_views.AWAKE:

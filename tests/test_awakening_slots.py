@@ -2,6 +2,7 @@
 
 import json
 
+from database import admin_definitions
 from tests import test_campaign_protocol
 from tests.test_simulated_routes import SignedRequestCase
 
@@ -15,6 +16,23 @@ class AwakeningSlotTests(SignedRequestCase):
         self.post("request_useStamina", **args, use_stamina=-1)
         drop = self.post("request_battle_clr", btlclr_json=json.dumps(args))["chara_array"][0]
         return dict(char_id=drop["char_id"], serial_no=drop["serial_no"])
+
+    def test_catalog_correction_does_not_split_duplicate_materials(self):
+        target = self.recruit()
+        char = target["char_id"]
+        before = admin_definitions.character_detail(self.db, char)
+        self.catalog, _ = admin_definitions.update_characters(self.db, [
+            {"id": char, "expected": before["revision"], "collection_no": 90000,
+             "name": "同一武将・修正後"}])
+        for action, slots in (("request_grace_synth", 1), ("request_awake_synth", 2)):
+            material = self.recruit()
+            self.assertEqual(material["char_id"], char)
+            recipe = json.dumps(dict(target, material=[material]))
+            unit = self.post(action, synth_json=recipe)["new_param"]
+            self.assertEqual(unit["param"]["book_no"], 90000)
+            self.assertEqual(unit["grace_num"], slots)
+            owned, = [u for u in self.post("request_stock")["stock_array"] if u["char_id"] == char]
+            self.assertEqual(owned, unit)
 
     def test_awakening_with_slotted_duplicate_opens_two_slots(self):
         target, material, extra = [self.recruit() for _ in range(3)]

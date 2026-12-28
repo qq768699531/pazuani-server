@@ -17,6 +17,12 @@
 
 原版 `INetReqQuestInit` 不选图，`QuestInitParam` 给出地图编号和开放状态。`QuestUserUpdateParam` 仅回传期间与探索点奖励，未提供换图字段。`INetReqQuestUserUpdateForResult` 发送活动号、HP 比例、符号战标志与对象类型，不发送地图号。客户端 `IsEncount`（0x613E4C）以当前地形遇敌率乘 `QuestPlayer.encount_adjust_rate` 再乘 0.01，因此通常倍率为 100，填 0 会使客户端无法随机遇敌。`AutoRecover`（0x613CF0）读取 `auto_recover_rate`，乘以 0.01 后调用 `Recover`（0x613D9C）。
 
+### 战斗后重新进入时的生命比例
+
+6.3.0 arm64 的 MyPageResult 在 0x5EFCBC–0x5EFCD8 将单精度比例传给 INetReqQuestUserUpdateForResult。其 req 第 30–33 行写入 `set_hp_rate`。MyPageQuestStart 第 148–150 行重新读取 `quest_player.hp_rate`。GameDirector 在 0x78CE38–0x78CE3C 先用该比例乘每名武将的生命值，再向零取整。若将 1/32 存成 0.0312，3200 点生命会从 100 点变为 99 点。
+
+服务端按账号、活动及地图用浮点快照保存胜利回报的比例。地形伤害和治疗沿用万分比单位计算，中间不取整，普通移动仍不采纳客户端自报的生命值。战败回到起点并恢复满血。[守卫回归](../tests/test_quest_guard.py)覆盖重进、移动、重复战果、不同账号和下一场败退。旧存档的整数生命计数不迁移。
+
 ## 项目路线与推定规则
 
 本轮检索原版官网、日文公告与巴哈姆特玩家攻略，未找到完整的原服活动对象表、开放顺序、掉落表和每图参数。以下[地图路线](../src/game/quest_campaign.py)、贴图、文字和数值按用户授权推定。日文术语参考 6.3.0 的 `mypage_msg.txt` 第 915、920–937 行。

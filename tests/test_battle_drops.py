@@ -214,10 +214,14 @@ class BattleDropTests(SignedRequestCase):
     def test_material_unpublished_invalid_or_changed_cannot_charge_or_pay_a_partial_reward(self):
         self.configure([dict(wave=1, slot=0, char_id=73, chance=100),
                         dict(wave=2, slot=0, material_id=777, chance=100)])
+        self.post("request_mypage_battle_start", **self.start, expected=400)
         self.post("request_battleSeq", **self.start, help_user_id=0, expected=400)
         self.material(icon=65)
+        self.post("request_mypage_battle_start", **self.start, expected=400)
         self.post("request_battleSeq", **self.start, help_user_id=0, expected=400)
         self.material()
+        preview = self.post("request_mypage_battle_start", **self.start)["area_param"]
+        self.assertEqual(preview["battle_array"][1]["drop_item"], 1)
         self.post("request_battleSeq", **self.start, help_user_id=0)
         self.material(icon=6)
         self.post("request_useStamina", **self.start, use_stamina=-1, expected=400)

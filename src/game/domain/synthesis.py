@@ -12,9 +12,9 @@ SALE_RATE = 0.5  # Project estimate, applied by MaterialList.CalcCompositionMone
 
 
 def same_form(target, material):
-    return (target["char_id"] == material["char_id"]
-            and all(target["param"][field] == material["param"][field]
-                    for field in ("book_no", "em_name", "rarity_id")))
+    # MaterialList.addToGraceNum (0x7517B0) compares the character ID.
+    # A catalog correction can change both the display name and book number.
+    return target["char_id"] == material["char_id"]
 
 
 def awake_material_allowed(target, material, rules):

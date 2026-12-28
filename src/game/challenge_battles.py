@@ -25,13 +25,18 @@ TARGET = 156
 RUN_SECONDS = 24 * 60 * 60
 
 
-def recoverable(run):
-    return not run["settled"] and server_clock.unix_seconds() < run["expires"]
+def recoverable(tx, user, slot, run):
+    if server_clock.unix_seconds() >= run["expires"]:
+        return False
+    # Survival consumes the entry item at start, before issuing the sequence.
+    if slot == "survival.battle":
+        return not run["settled"]
+    return battles.resumable(tx, user, run)
 
 
 def _run(tx, user, slot):
     run = tx.snapshot(user, slot)
-    if run and not run["settled"] and not recoverable(run):
+    if run and not run["settled"] and not recoverable(tx, user, slot, run):
         return None
     return run
 
@@ -153,7 +158,7 @@ def _tough(tx, user, action, data, catalog):
     course = dict(m_tough_enemy_id=1, m_course_data=[_tough_state(tx, user, d) for d in TOUGH])
     run = _sequence(tx, user, catalog, TARGET, name, area, difficulty, hp, cost, rate, course,
                     support=friends.support_offer(tx, user, helper))
-    tx.store(user, "tough.battle", dict(run, paid=False, cost=cost, helper=helper,
+    tx.store(user, "tough.battle", dict(run, paid=False, cost=cost, helper=helper, lineup=battles.lineup(tx, user),
                                        expires=server_clock.unix_seconds()+RUN_SECONDS))
     return run["response"]
 

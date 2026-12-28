@@ -3,6 +3,7 @@ import uuid
 import random
 from copy import deepcopy
 
+import database.character
 from game import commander_state
 from game import gacha
 from game import numeric_rules
@@ -20,6 +21,24 @@ BOARD_AREAS = dict(awake=62001, special=62002, sugoroku=62003, quest=62004)
 TOUGH_AREAS = {difficulty: 63000 + difficulty for difficulty in range(1, 5)}
 SURVIVAL_ENEMIES = {63101: 21, 63102: 25, 63103: 29}
 EVENT_AREAS = frozenset((*BOARD_AREAS.values(), *TOUGH_AREAS.values(), *SURVIVAL_ENEMIES))
+
+
+def lineup(tx, user):
+    """Bind the reward skills to the deployed instances before any debit."""
+    inv = database.character.CharacterInventoryTransaction(tx.definition_connection())
+    selected = inv.selected_formation(user)
+    if not selected:
+        return []
+    return [[position, char, serial, unit["lv"], unit["awake_param"]["lv"],
+             unit["grace_num"], [item["em_grace_id"] for item in unit["grace"]]]
+            for table, position, char, serial, unit in inv.formation_data(user)
+            if table == selected[0] and unit is not None]
+
+
+def resumable(tx, user, run):
+    # GamePuzzle requests BP after the sequence. Only an unpaid start
+    # can be replaced by a new formation, as in ordinary battles.
+    return not run["settled"] and (run["paid"] or run["lineup"] == lineup(tx, user))
 
 
 def snapshot_response(run, field):
