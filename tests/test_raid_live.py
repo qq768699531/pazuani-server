@@ -22,6 +22,7 @@ class RaidTests(SignedRequestCase):
 
     def target(self):
         self.assertTrue(self.post("request_bigboss_top")["onSeason"])
+        self.summon_raid()
         boss, = self.post("request_bigboss_list", page_no=1)["bossList"]
         return dict(uid=boss["uniqueID"], finder_id=boss["finderID"], lv=boss["lv"])
 
@@ -129,7 +130,7 @@ class RaidTests(SignedRequestCase):
         target = self.target()
         self.post("request_bigboss_ready", "2", **target, expected=2008)
         self.post("request_bigboss_help", uid=target["uid"])
-        self.assertEqual(self.post("request_bigboss_list", "2", page_no=1)["bossNum"], 2)
+        self.assertEqual(self.post("request_bigboss_list", "2", page_no=1)["bossNum"], 1)
         boss = self.post("request_bigboss_ready", "2", **target)["bossParam"]
         self.post("request_bigboss_battleSeq", "2", **target, use_bp=1, helper_id=1)
         before = wallet.balance(self.db, "2")["money"]

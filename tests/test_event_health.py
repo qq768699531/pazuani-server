@@ -24,6 +24,7 @@ class EventHealth(SignedRequestCase):
             for _ in range(3):
                 clock.return_value = now
                 self.post("request_bigboss_top")
+                self.summon_raid()
                 boss, = self.post("request_bigboss_list", page_no=1)["bossList"]
                 now = boss["escapeTime"] + 1
             target = dict(uid=boss["uniqueID"], finder_id=boss["finderID"], lv=boss["lv"])

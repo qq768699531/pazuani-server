@@ -31,6 +31,7 @@ class HelperRewardTests(SignedRequestCase):
 
     def test_raid_uses_the_borrowed_leaders_experience_skill_but_preserves_points(self):
         self.lend_grace_leader()
+        self.summon_raid()
         boss, = self.post("request_bigboss_list", page_no=1)["bossList"]
         ally, = self.post("request_battle_friend_list", big_boss=True)["drawList"]
         args = dict(uid=boss["uniqueID"], finder_id=boss["finderID"], lv=boss["lv"],

@@ -2,6 +2,7 @@
 
 import secrets
 
+from database.player import BIG_BOSS_TICKET, BIG_BOSS_TICKET_ICON
 from database import gacha as gacha_store, gift_store
 from game import gacha, gifts, server_clock
 
@@ -114,6 +115,12 @@ def prepare(tx, user, row, sequence, catalog):
         tx.store(user, key, rolls)
 
 
+def add_raid_ticket(sequence):
+    # GameCockpit 0x7B3D8C counts type 54 once without reading a quantity.
+    # Keep any existing animation first when two drops share the final enemy.
+    sequence["battle_sequence"][-1]["drop_array"].append(dict(type=BIG_BOSS_TICKET_ICON, slot=0))
+
+
 def debit(tx, user, area):
     # A different area's sequence must not provide a free reroll.
     tx.store(user, f"battle.rolls.{area}", None)
@@ -121,10 +128,18 @@ def debit(tx, user, area):
 
 def check_capacity(tx, user, sequence, catalog, *, bonus_material=None):
     drops = [d for wave in sequence["battle_sequence"] for d in wave["drop_array"]]
-    needs_items = bonus_material is not None or any(d["type"] not in DARUMA for d in drops)
+    needs_items = bonus_material is not None or any(d["type"] not in (*DARUMA, BIG_BOSS_TICKET_ICON) for d in drops)
     materials = _materials(tx) if needs_items else {}
     rewards = []
+    items = {}
     for drop in drops:
+        if drop["type"] == BIG_BOSS_TICKET_ICON:
+            items = gift_store.items(tx.definition_connection())
+            props = items.get(BIG_BOSS_TICKET)
+            if not props or props[0] != BIG_BOSS_TICKET or props[-1] != BIG_BOSS_TICKET_ICON:
+                raise LookupError("missing raid ticket definition")
+            rewards.append(dict(kind="item", id=BIG_BOSS_TICKET, amount=1))
+            continue
         key = drop["val1"]
         if drop["type"] in DARUMA:
             if _daruma(catalog, key) != drop["type"]:
@@ -140,15 +155,15 @@ def check_capacity(tx, user, sequence, catalog, *, bonus_material=None):
             raise LookupError("first-clear material icon changed")
         rewards.append(dict(kind="material", id=key, amount=1))
     try:
-        if rewards and not gifts.fits(tx, user, rewards, {}, materials):
+        if rewards and not gifts.fits(tx, user, rewards, items, materials):
             raise LookupError("insufficient room for battle drops")
     except ValueError as exc:
         raise LookupError("conflicting battle material definition") from exc
-    return rewards, materials
+    return rewards, materials, items
 
 
 def grant(tx, user, sequence, catalog, *, apply_settings=False, bonus_material=None):
-    rewards, materials = check_capacity(tx, user, sequence, catalog, bonus_material=bonus_material)
+    rewards, materials, definitions = check_capacity(tx, user, sequence, catalog, bonus_material=bonus_material)
     stock = gacha_store.GachaTransaction(tx.definition_connection())
     batch = gacha.GrantBatch(stock, user, catalog)
     units, items = [], []
@@ -160,6 +175,8 @@ def grant(tx, user, sequence, catalog, *, apply_settings=False, bonus_material=N
                 gacha.apply_stock_settings(stock, user, unit, catalog)
             # MyPageResult renders the consumed unit with its auto-processing flag.
             units.append(unit)
+        elif reward["kind"] == "item":
+            gifts.grant(tx, user, reward, batch, definitions, {}, server_clock.unix_seconds(), None, "")
         else:
             gifts.grant(tx, user, reward, batch, {}, materials, server_clock.unix_seconds(), None, "")
             category, icon, price, _, name, description = materials[key]

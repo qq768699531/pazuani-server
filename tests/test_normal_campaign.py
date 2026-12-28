@@ -54,7 +54,7 @@ class NormalCampaignTests(SignedRequestCase):
         self.assertEqual(self.materials(), {})
         for count in (1, 2):
             seq = self.request("battleSeq", area_id=2001, cam_mode=False, help_user_id=0)
-            self.assertEqual([d["val1"] for w in seq["battle_sequence"] for d in w["drop_array"]],
+            self.assertEqual([d["val1"] for w in seq["battle_sequence"] for d in w["drop_array"] if d["type"] != 54],
                              [21, 1001, 1011])
             clear = self.clear(2001)
             self.assertEqual(self.materials(), {1001: count, 1011: count})
@@ -246,7 +246,7 @@ class NormalCampaignTests(SignedRequestCase):
                 random.randbelow.return_value = 0
                 seq = self.request("battleSeq", area_id=area, cam_mode=False, help_user_id=0)
             wave = seq["battle_sequence"][position]
-            drop, = wave["drop_array"]
+            drop, = (d for d in wave["drop_array"] if d["type"] != 54)
             self.assertEqual((wave["slot_array"][0]["chara_id"], drop["val1"], drop["type"]),
                              (char, char, 1 if area == 2096 else 2))
 
@@ -303,6 +303,9 @@ class NormalCampaignTests(SignedRequestCase):
                         self.assertEqual((units[0]["chara_id"], len(units)), (info["target_id"], info["em_nummax"]))
                         self.assertEqual([u["slot"] for u in units], list(range(len(units))))
                         self.assertTrue(all(u["param"]["em_hpnow"] > 0 and u["em_startcnt"] > 0 for u in units))
+                    self.assertEqual([(i, d["slot"]) for i, wave in enumerate(battles)
+                                      for d in wave["drop_array"] if d["type"] == 54],
+                                     [(len(battles) - 1, 0)])
                     boss = battles[-1]["slot_array"][0]
                     self.assertTrue(boss["boss"])
                     if area_id in samples:
@@ -315,7 +318,7 @@ class NormalCampaignTests(SignedRequestCase):
                         if attack:
                             self.assertEqual(boss["param"]["em_atmini"], attack)
                     if area_id in (2020, 2027, 2032):
-                        recruits = [d for wave in battles for d in wave["drop_array"] if d["val2"] == 1]
+                        recruits = [d for wave in battles for d in wave["drop_array"] if d["type"] != 54 and d["val2"] == 1]
                         self.assertEqual([(d["val1"], d["type"]) for d in recruits], {
                             2020: [(83, 2), (87, 2), (91, 2)], 2027: [(67, 2)], 2032: [(71, 2)]}[area_id])
                     clear = self.clear(area_id)

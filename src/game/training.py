@@ -150,6 +150,7 @@ def _ordinary_battle(db, user, action, payload, catalog, area):
             _helper(tx, user, payload, run)
             tx.store(user, "battle.mission", None)
             return run["sequence"]
+        ordinary = False
         if area == grace_battles.FLOWER_AREA:
             row = grace_battles.flower_battle(tx, user, catalog)
         elif road:
@@ -161,6 +162,7 @@ def _ordinary_battle(db, user, action, payload, catalog, area):
         elif area in normal_battles.KEY_AREAS:
             row = normal_battles.key_rows(tx, user, catalog, normal_battles.KEY_AREAS[area], area=area)[area]
         else:
+            ordinary = True
             row = normal_battles.schedule(db, user, catalog).get(area)
         if row is None:
             raise LookupError("unknown ordinary battle area")
@@ -190,6 +192,8 @@ def _ordinary_battle(db, user, action, payload, catalog, area):
         key = uuid.uuid4().hex
         seq = normal_battles.sequence(row, catalog, key)
         battle_drops.prepare(tx, user, row, seq, catalog)
+        if ordinary:
+            battle_drops.add_raid_ticket(seq)
         capture = normal_battles.capture(tx, user, row, catalog, offer, seq)
         run = dict(area=area, key=key, helper=helper, sequence=seq, preview=preview,
                    support=support,

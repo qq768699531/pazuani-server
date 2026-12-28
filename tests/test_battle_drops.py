@@ -40,14 +40,14 @@ class BattleDropTests(SignedRequestCase):
         self.assertEqual((preview[0]["drop_drm"], preview[1]["drop_item"]), (0.5, 0.75))
         with patch("game.battle_drops.secrets.randbelow", return_value=60):
             waves = self.post("request_battleSeq", **self.start, help_user_id=0)["battle_sequence"]
-        self.assertEqual([len(w["drop_array"]) for w in waves], [0, 1])
+        self.assertEqual([[d["type"] for d in w["drop_array"]] for w in waves], [[], [5, 54]])
 
     def test_sequence_pins_the_winning_drop_without_granting_before_clear(self):
         self.configure([dict(wave=1, slot=0, char_id=73, chance=100)])
         seq = self.post("request_battleSeq", **self.start, help_user_id=0)
         first, last = seq["battle_sequence"]
         self.assertEqual(first["drop_array"], [dict(type=1, slot=0, val1=73, val2=1)])
-        self.assertEqual(last["drop_array"], [])
+        self.assertEqual(last["drop_array"], [dict(type=54, slot=0)])
         self.configure([dict(wave=2, slot=0, char_id=89, chance=100)])
         self.assertEqual(self.post("request_battleSeq", **self.start, help_user_id=0), seq)
         self.post("request_battle_clr", **self.clear, expected=400)
@@ -199,7 +199,8 @@ class BattleDropTests(SignedRequestCase):
         preview = self.post("request_mypage_battle_start", **self.start)["area_param"]
         self.assertEqual([(w["drop_drm"], w["drop_item"]) for w in preview["battle_array"]], [(1, 0), (0, 1)])
         seq = self.post("request_battleSeq", **self.start, help_user_id=0)
-        self.assertEqual(seq["battle_sequence"][1]["drop_array"], [dict(type=5, slot=0, val1=777, val2=-1)])
+        self.assertEqual(seq["battle_sequence"][1]["drop_array"], [dict(type=5, slot=0, val1=777, val2=-1),
+                                                                  dict(type=54, slot=0)])
         self.post("request_useStamina", **self.start, use_stamina=-1)
         self.assertEqual(self.post("request_evo_item_stock")["item_array"], [])
         result = self.post("request_battle_clr", **self.clear)

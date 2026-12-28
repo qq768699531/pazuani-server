@@ -46,6 +46,12 @@ class SignedRequestCase(unittest.TestCase):
             character_inventory.acquire_starter(self.db, user, i, (41, 73, 89)[i], self.catalog)
         self.config = (b"local-cipher", b"local-signature", 63000)
 
+    def summon_raid(self, user="1"):
+        from game import raids
+        with database.activities.transaction(self.db) as tx:
+            raids.give_item(tx, user, 10, 1)
+        self.post("request_use_item", user, item_id=10, num=1)
+
     def post(self, action, user="1", *, expected=0, http=200, session_id="s", **args):
         h = object.__new__(account_handler.AccountHandler)
         h.server = SimpleNamespace(db=self.db, character_inventory_enabled=True,
@@ -550,6 +556,7 @@ class SimulationTests(SignedRequestCase):
         self.catalog[73]["param"].update(em_name="武将73", em_attribute=2)
         stock = self.post("request_stock")
         collection = self.post("request_dukan")
+        self.summon_raid()
         boss = self.post("request_bigboss_list", page_no=1)["bossList"][0]
         self.assertEqual((boss["name"], boss["modelID"], boss["hp"]), ("武将73", 27, 500))
         self.catalog[73]["param"].update(em_name="改名", model_id=99, em_attribute=4)
@@ -620,6 +627,7 @@ class SimulationTests(SignedRequestCase):
         used = self.post("request_battle_friend_list", big_boss=False)["drawList"][1]
         self.assertEqual((used["point"], used["useCount"]), (0, 1))
         self.assertEqual(self.post("request_battle_friend_list", "2", big_boss=False)["drawList"][1]["useCount"], 0)
+        self.summon_raid()
         boss = self.post("request_bigboss_list")["bossList"][0]
         self.post("request_bigboss_battleSeq", uid=boss["uniqueID"], finder_id=boss["finderID"],
                   lv=boss["lv"], use_bp=1, helper_id=target)
@@ -1498,6 +1506,7 @@ class SimulationTests(SignedRequestCase):
         self.assertEqual(self.post("request_mission")["m_user_data"][0]["em_mission_line"], 8)
         self.assertEqual(self.post("request_gacha_param")["friend_p"], 0)
         self.assertEqual(self.post("request_bigboss_top")["point"], 0)
+        self.summon_raid()
         self.assertEqual(self.post("request_bigboss_history")["historys"], [])
         with database.activities.transaction(self.db) as tx:
             tx.grant_item("1", 3, "fixture", 3, 1)
@@ -1616,6 +1625,7 @@ class SimulationTests(SignedRequestCase):
         skill = self.catalog[41]["param"]["em_cnat"]
         skill.update(em_cnattypeid=21, em_cnat_cf=2.0)
         self.post("request_bigboss_top")
+        self.summon_raid()
         boss = self.post("request_bigboss_list", page_no=1)["bossList"][0]
         self.post("request_bigboss_battleSeq", uid=boss["uniqueID"], finder_id=boss["finderID"],
                   lv=boss["lv"], use_bp=1, helper_id=0)
@@ -1638,6 +1648,7 @@ class SimulationTests(SignedRequestCase):
         catalog = character_definitions.load(self.db)
         self.catalog.update({k: catalog[k] for k in (21, 25, 29)})
         self.post("request_sugoroku")
+        self.summon_raid()
         boss = self.post("request_bigboss_list")["bossList"][0]
         raid = dict(uid=boss["uniqueID"], finder_id=boss["finderID"], lv=boss["lv"], use_bp=1)
         for action, args, slot, field in (
@@ -1662,6 +1673,7 @@ class SimulationTests(SignedRequestCase):
         database.player.mark_tutorial_complete(self.db, "1")
         top = self.post("request_bigboss_top")
         self.assertTrue(top["onSeason"])
+        self.summon_raid()
         boss = self.post("request_bigboss_list", page_no=1)["bossList"][0]
         target = dict(uid=boss["uniqueID"], finder_id=boss["finderID"], lv=boss["lv"])
         ready = self.post("request_bigboss_ready", **target)
@@ -1712,11 +1724,12 @@ class SimulationTests(SignedRequestCase):
         database.player.mark_tutorial_complete(self.db, "guest")
         self.post("request_request_friend", tgt_id=2)
         self.post("request_approval_friend", "2", tgt_id=1)
+        self.summon_raid()
         boss = self.post("request_bigboss_list")["bossList"][0]
         target = dict(uid=boss["uniqueID"], finder_id=boss["finderID"], lv=boss["lv"])
         self.post("request_bigboss_ready", "2", **target, expected=2008)
         self.post("request_bigboss_help", uid=target["uid"])
-        self.assertEqual(self.post("request_bigboss_list", "2")["bossNum"], 2)
+        self.assertEqual(self.post("request_bigboss_list", "2")["bossNum"], 1)
         self.post("request_bigboss_ready", "guest", **target, expected=2008)
         compo = self.post("request_battle_compo", "2", help=1, discovery=41, big_boss=True)
         self.assertEqual(compo["equip_array"][-1]["char_id"], 41)

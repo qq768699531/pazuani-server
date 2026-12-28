@@ -19,6 +19,7 @@ class CooperativeRaid(SignedRequestCase):
             database.player.mark_tutorial_complete(self.db, user)
         self.post("request_request_friend", tgt_id=2)
         self.post("request_approval_friend", "2", tgt_id=1)
+        self.summon_raid()
         self.boss, = self.post("request_bigboss_list", page_no=1)["bossList"]
         self.target = dict(uid=self.boss["uniqueID"], finder_id=self.boss["finderID"], lv=self.boss["lv"])
         self.post("request_bigboss_help", uid=self.target["uid"])
@@ -110,6 +111,7 @@ class CooperativeRaid(SignedRequestCase):
     def test_contributor_can_be_fighting_another_boss_when_awarded(self):
         self.start("2")
         self.post("request_bigboss_result", "2", damage=100)
+        self.summon_raid("2")
         own = self.post("request_bigboss_list", "2", page_no=1)["bossList"][0]
         active = self.post("request_bigboss_battleSeq", "2", uid=own["uniqueID"],
                            finder_id=own["finderID"], lv=own["lv"], use_bp=1, helper_id=-1)
@@ -241,6 +243,7 @@ class CooperativeRaid(SignedRequestCase):
                          [(350, 1), (150, 1)])
 
     def test_result_refreshes_the_whole_raid_badge(self):
+        self.summon_raid("2")
         self.start("2")
         result = self.post("request_bigboss_result", "2", damage=100, medal_boost_rate=1)
         self.assertEqual(result["activeBoss"], 2)
@@ -254,6 +257,7 @@ class CooperativeRaid(SignedRequestCase):
         self.start("2")
         self.start("1")
         self.post("request_bigboss_result", damage=500, medal_boost_rate=1)
+        self.summon_raid()
         fresh, = self.post("request_bigboss_list", page_no=1)["bossList"]
         self.assertNotEqual(fresh["uniqueID"], self.target["uid"])
         result = self.post("request_bigboss_result", "2", damage=500, medal_boost_rate=1)
@@ -271,10 +275,12 @@ class CooperativeRaid(SignedRequestCase):
         self.start("2")
         self.start("1")
         self.post("request_bigboss_result", damage=500)
+        self.summon_raid()
         other, = self.post("request_bigboss_list", page_no=1)["bossList"]
         self.post("request_bigboss_battleSeq", uid=other["uniqueID"], finder_id=other["finderID"],
                   lv=other["lv"], use_bp=1, helper_id=-1)
         self.post("request_bigboss_result", damage=other["hp"])
+        self.summon_raid()
         current, = self.post("request_bigboss_list", page_no=1)["bossList"]
         before = self.balances()
         late = self.post("request_bigboss_result", "2", damage=350)
@@ -298,12 +304,14 @@ class CooperativeRaid(SignedRequestCase):
         self.start("2")
         self.post("request_useBp", "2")
         with patch("game.server_clock.unix_seconds", return_value=self.boss["escapeTime"]):
+            self.summon_raid()
             other, = self.post("request_bigboss_list", page_no=1)["bossList"]
             target = dict(uid=other["uniqueID"], finder_id=other["finderID"], lv=other["lv"])
             self.post("request_bigboss_ready", **target)
             self.post("request_bigboss_battleSeq", **target, use_bp=1, helper_id=-1)
             self.post("request_useBp")
             self.post("request_bigboss_result", damage=other["hp"], medal_boost_rate=1)
+            self.summon_raid()
             current, = self.post("request_bigboss_list", page_no=1)["bossList"]
             before = self.balances()
             attack = dict(damage=self.boss["hp"], medal_boost_rate=1)

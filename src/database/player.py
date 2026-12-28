@@ -4,6 +4,8 @@ from . import chara_boost, gift_store
 
 
 # 来源和暂定字段见 docs/GIFTS.md 与 docs/SHOP_LIVE.md。库存 ID、名称、图标、日文说明。
+BIG_BOSS_TICKET = 10
+BIG_BOSS_TICKET_ICON = 54
 BLACK_SCROLL = 22
 ITEM_DEFINITIONS = (
     (0, "士気回復薬", 45, "士気を最大まで回復させます。"),
@@ -13,6 +15,7 @@ ITEM_DEFINITIONS = (
     (5, "説得アイテム（小）", 50, "総大将を説得し仲間にします。"),
     (6, "説得アイテム（中）", 51, "総大将を説得し仲間にします。"),
     (7, "説得アイテム（大）", 52, "総大将を説得し仲間にします。"),
+    (BIG_BOSS_TICKET, "妖魔符", BIG_BOSS_TICKET_ICON, "妖魔を召喚します。"),
     (11, "闘志回復薬（小）", 55, "闘志を１回復します。"),
     (12, "闘志回復薬（大）", 56, "闘志を最大まで回復させます。"),
     (14, "金の巻物", 57, "金ガチャをまわすことができます。"),

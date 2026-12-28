@@ -95,7 +95,8 @@ def dispatch(handler, payload):
             return _boss_request(server, user, action, payload)
         catalog = getattr(server, "character_catalog", None)
         enabled = bool(getattr(server, "character_inventory_enabled", False) and catalog)
-        if action.startswith("bigboss_"):
+        if action.startswith("bigboss_") or (action == "use_item" and type(payload.get("item_id")) is int
+                                             and payload["item_id"] == database.player.BIG_BOSS_TICKET):
             return raids.handle(db, user, action, payload, catalog)
         if action in challenge_battles.ACTIONS:
             return challenge_battles.handle(db, user, action, payload, catalog)

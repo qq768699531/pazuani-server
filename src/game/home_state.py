@@ -198,7 +198,7 @@ def _activity_panel(tx, user, catalog, db, now, tutorial, assets):
                     sugoroku_present_num=len(tx.inbox(user, "sugoroku")),
                     quest_present_num=len(tx.inbox(user, "quest")))
     if raids.available(events):
-        # Opening the list creates one personal encounter. A home read must not
+        # A home read must not
         # create an encounter, start its timer or consume a reward.
         count = raids.active_count(tx, user, now)
         end = server_clock.week_end(now)

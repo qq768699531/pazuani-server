@@ -28,13 +28,13 @@ MyPageRaidHelper_methods.txt 第 309–311 行保存所选助战和用户编号�
 
 MyPageRaidResult_methods.txt 第 830–843 行读取 BigBossResultResponse。第 487–498 行把 `activeBoss` 直接写回 `campaign.bigBoss` 并要求刷新显示。MyPageCockpit_methods.txt 第 852–854、1259–1261、2100 行起将该数值传给 SetActiveBigbossDisp 并更新底栏的 `txt_youma_number`。
 
-服务端按发起攻击的玩家计数。个人目标占一个名额，每个还活着、未逃跑、已向好友求援的妖魔各占一个名额。击杀好友妖魔后应减去该目标，玩家自己的名额仍然保留。首页和结算读数均不触发个人妖魔生成，打开讨伐面板时才开始计时。个人目标自动补位是项目规则。
+服务端按发起攻击的玩家计数。仅存活且未逃走的个人目标占一个名额，每个还活着、未逃跑、已向好友求援的妖魔各占一个名额。击杀好友妖魔后应减去该目标，本人的存活目标仍然保留。首页、战果、讨伐主页与列表均不开始计时。讨伐主页只预选下一只的立绘。未发现位不计入数量。
 
 ## 战斗中发现者切换目标
 
 INetReqBigBossResult_methods.txt 第 19–39、56–67 行只发送伤害和幻玉倍率，回读 BigBossResultResponse。dump.cs 第 73102–73110 行将讨伐成功、失败和逃跑定义为 1、2、3。MyPageRaidResult_methods.txt 第 1514–1535 行从响应中的 `bossParam` 读取妖魔等级、名称和属性。服务端据已扣斗志的开战记录识别原目标。
 
-在场中的每次出击登记返回键。首次击败或逃跑后刷新目标时，把最终妖魔状态留给尚未上报且返回键一致的出击。即使发现者连续刷新出多只新妖魔，迟到者仍看到原目标的击败或逃跑结果，迟到的这一击没有额外伤害和奖励。履历仍只保留上一代目标。新出击会替换个人回执，原版上报不携带场次号，开启下一战后无法区分同参旧包和新上报。
+在场中的每次出击登记返回键。首次击败或逃跑后召唤新目标时，把最终妖魔状态留给尚未上报且返回键一致的出击。即使发现者连续召唤多只新妖魔，迟到者仍看到原目标的击败或逃跑结果，迟到的这一击没有额外伤害和奖励。履历仍只保留上一代目标。新出击会替换个人回执，原版上报不携带场次号，开启下一战后无法区分同参旧包和新上报。
 
 Android 6.3.0 的 BigBossResultResponse.cs 第 73–86 行定义 ESCAPED 为 3，MyPageRaidResult_methods.txt 第 500–505 行将 resultType 写回全局，第 1056–1063 行读取逃跑提示。原服说明和问卷没有提及连续换目标时如何保存旧战果。服务端沿用已确认的逃跑规则，在替换过期目标前按账号顺序锁定发现者与仍在战斗者，复核各自返回键后保存逃跑目标。签名回归让发现者在协战者上报前击败下一只并再次刷新，原先返回 2008 的请求现返回原目标和 ESCAPED，重发不影响余额及新目标。
 
@@ -66,7 +66,7 @@ Android 6.3.0 的 TitleDirector_methods.txt 第 428–448 行读取存档返回�
 
 ## 旧列表与出战锁顺序
 
-好友停在确认页时，发现者刷新列表可能把目标转入上一场记录。Android 6.3.0 MyPageRaidConfirmation.connectError 在 0x622D2C–0x622D58 将 2009 交给 SetEscapeString，2008 交给 SetDeadString。MyPageDirector 的 0x5C8658–0x5C868C 和 0x5C93FC–0x5C9428 对出战失败也区分二者。ready 和 battleSeq 使用原 uid 核对上一场的共享权限与实际终态。逃跑和击败都不允许重新开战，不扣斗志。见[旧列表回归](../tests/test_raid_late.py)。
+好友停在确认页时，发现者召唤下一只会把目标转入上一场记录。Android 6.3.0 MyPageRaidConfirmation.connectError 在 0x622D2C–0x622D58 将 2009 交给 SetEscapeString，2008 交给 SetDeadString。MyPageDirector 的 0x5C8658–0x5C868C 和 0x5C93FC–0x5C9428 对出战失败也区分二者。ready 和 battleSeq 使用原 uid 核对上一场的共享权限与实际终态。逃跑和击败都不允许重新开战，不扣斗志。见[旧列表回归](../tests/test_raid_late.py)。
 
 个人战后确认助战与好友借将出战是两条独立请求。前者按存档账号顺序锁定两人，后者原来先读取本人教学状态，再读取对方队伍，临时 MySQL 8 的死锁记录显示双方各持一行等待对方。出战现在先按同一顺序锁定参与者，再读取教学和编队。不会在战斗操作期间持有事务。[签名并发测试](../tests/test_raid_coop.py)把这两条路径交错到同一存档行，验证双方正常返回。
 
@@ -82,8 +82,21 @@ Android 6.3.0 的 TitleDirector_methods.txt 第 428–448 行读取存档返回�
 
 ## 旧确认页的应援请求
 
-6.3.0 的 INetReqBigBossHelp 只带选中妖魔的 uid。MyPageRaidConfirmation.connectError 与 ready 共用逃走、击败分支。刷新列表会把刚结束的妖魔移到 raid_previous。求援时只用本人的上一场记录识别逃走，不向上一场或替换后的目标发送求援。更早且无法匹配的请求维持 2008。
+6.3.0 的 INetReqBigBossHelp 只带选中妖魔的 uid。MyPageRaidConfirmation.connectError 与 ready 共用逃走、击败分支。用符召唤下一只会把刚结束的妖魔移到 raid_previous。求援时只用本人的上一场记录识别逃走，不向上一场或替换后的目标发送求援。更早且无法匹配的请求维持 2008。
 
-隔离实测时在 Lv2 确认页保存模拟器快照，推进服务端时钟 3601 秒，返回列表生成 Lv3，仅恢复模拟器。点击「応援要請」实际发送 bigboss_help(uid=1-2)，修复前签名测试得到 2008，修复后实机界面显示「妖魔が逃走したので討伐できません。」并自动重读 bigboss_list。随后点武将，收到 mypage_chara、mypage、equip_data、evo_item_stock。截图 B49help、B49refresh、B49old、B49recovered。
+旧自动补位版隔离实测时在 Lv2 确认页保存模拟器快照，推进服务端时钟 3601 秒，返回列表生成 Lv3，仅恢复模拟器。点击「応援要請」实际发送 bigboss_help(uid=1-2)，修复前签名测试得到 2008，修复后实机界面显示「妖魔が逃走したので討伐できません。」并自动重读 bigboss_list。随后点武将，收到 mypage_chara、mypage、equip_data、evo_item_stock。截图 B49help、B49refresh、B49old、B49recovered。
 
-另见 [2013 年法米通报道](https://app.famitsu.com/20130213_128457/)。MyPageRaidList 0x62AC3C–0x62AD04 在空位检查道具 10，INetReqUseItem 默认数量 1。实测 user_item → bigboss_top → bigboss_list，现服自动生成个人目标，持符 0。掉落和切换条件待确认。
+## 妖魔符与未发现位
+
+- [法米通 2013 年 2 月报道图 08–09](https://app.famitsu.com/20130213_128457/)说明合战等途径获得妖魔符，用符召唤，出战耗闘志。限时内可再战、求援。该资料早于本项目的 6.3.0，未给关卡或概率。[玩家问卷](V63000_PLAYER_FEEDBACK.md) G04、G09、T07–T09 涵盖刷新和多人击杀，没有妖魔符掉率。
+- 6.3.0 GlobalWork 的 BIG_BOSS_TICKET 在道具枚举为 10，ItemIconType 为 54。GameCockpit 0x7B38C4–0x7B38D0 按敌方 slot 命中 drop_array，0x7B3D8C–0x7B3DC0 在 type 54 时对 ResultData+0x18 的 m_getYoumaTkt 加一。前面的 0x7B36F4–0x7B3728 只累加両和经验。不能把伪代码中的 em_exp 当作符数。MyPageResult.ApplyYoumaHudaNum 显示战果。探索地面物品另用对象号 21。
+- INetReqBigBossList.callback 解析 bossList。MyPageRaidList 0x62A2A8–0x62A34C 逐项构造 PanelData。0x62A4A0 接受空引用，PanelManager.start 检查首格，0x62AC3C–0x62AD04 在未发现位检查道具 10。空列表会禁用面板，和含一个 null 的列表含义不同。
+- 隔离模拟器 PazuB，6.3.0 启动桥接包。测试夹具仅给 1 张符，首格设 null，bossNum=0、pageNum=1。实际顺序 user_item → bigboss_top → bigboss_list(page_no=1)。显示未发现，点问号弹出「妖魔符」数量 1 的确认框，点「はい」才发送 use_item(item_id=10,num=1)。原服务端误回 2002，原包停留列表，底栏武将正常请求 mypage_chara。截图 B50list、B50summon、B50result、B50bottom。该组只验证入口和错误分支。
+
+### 现服规则与验收
+
+用户确认普通合战每次末波主敌固定 1 张，通关事务才发放。原掉落排在符前面，保留原有动画和武将、素材结算。符的 type=54、slot=0，原包不依赖 val1 或 val2 计数。教程、剧情和独立活动不额外添加。道具 10 的说明根据法米通用途撰写，分类沿用现服道具约定。探索仅接收配置的对象 21。
+
+玩家已有存活目标继续保留。使用 1 张符时，扣符、上次终态保存、创建个人妖魔在同一事务完成。沿用妖魔请求串行队列，已有存活目标的重试只让原包重读列表，不再扣符。好友可直接选共享目标。待机和出战沿用原先斗志与结算规则。原请求没有流水号，这项保护只覆盖同一只仍然存活时的重试。
+
+隔离测试夹具 B51outside 验证 2010 后重读列表。B52 为新版业务代码和临时 MySQL，未替换接口响应。PazuB 进入普通合战 2001，useStamina 后 0 张，battle_clr 后 1 张，武将 7 → 8，战果保留两份素材，両 10900 → 11000。战后原包发送 support_bonus，返回合战列表。进入妖魔讨伐后 user_item → bigboss_top → bigboss_list → use_item → bigboss_list，符 1 → 0，Lv1 为 500/500。B52got、select、summon、spawn。签名回归见 [用符](../tests/test_raid_ticket.py) 和 [普通合战](../tests/test_normal_campaign.py)。

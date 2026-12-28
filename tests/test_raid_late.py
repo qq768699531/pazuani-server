@@ -14,16 +14,19 @@ class RaidLateSelection(SignedRequestCase):
         self.post("request_request_friend", tgt_id=2)
         self.post("request_approval_friend", "2", tgt_id=1)
         self.post("request_bigboss_top")
+        self.summon_raid()
         own, = self.post("request_bigboss_list", page_no=1)["bossList"]
         self.post("request_bigboss_help", uid=own["uniqueID"])
         self.post("request_bigboss_top", "2")
         rows = self.post("request_bigboss_list", "2", page_no=1)["bossList"]
-        shared, = (row for row in rows if row["uniqueID"] == own["uniqueID"])
+        shared, = (row for row in rows if row and row["uniqueID"] == own["uniqueID"])
         return shared, dict(uid=shared["uniqueID"], finder_id=shared["finderID"], lv=shared["lv"])
 
     def test_delayed_help_for_escape_does_not_share_replacement(self):
+        self.summon_raid()
         own, = self.post("request_bigboss_list", page_no=1)["bossList"]
         with patch("game.server_clock.unix_seconds", return_value=own["escapeTime"]):
+            self.summon_raid()
             replacement, = self.post("request_bigboss_list", page_no=1)["bossList"]
             self.post("request_bigboss_help", uid=own["uniqueID"],
                       expected=NETWORK_RESPONSE_ID.RETCODE_BIGBOSS_ESCAPE)
@@ -58,6 +61,7 @@ class RaidLateSelection(SignedRequestCase):
         helper, = self.post("request_battle_friend_list", "2", big_boss=True)["drawList"]
         with patch("game.server_clock.unix_seconds", return_value=shared["escapeTime"]):
             before = self.post("request_mypage", "2")["user_status"]["bp"]
+            self.summon_raid()
             replacement, = self.post("request_bigboss_list", page_no=1)["bossList"]
             self.assertNotEqual(replacement["uniqueID"], shared["uniqueID"])
             self.post("request_bigboss_battleSeq", "2", **selection, use_bp=ready["bpRates"][0]["point"],

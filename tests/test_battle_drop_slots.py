@@ -27,7 +27,9 @@ class EnemyDropSlots(SignedRequestCase):
             seq = self.post("request_battleSeq", **args, help_user_id=0)
             self.assertEqual(self.post("request_battleSeq", **args, help_user_id=0), seq)
         wave, = seq["battle_sequence"]
-        self.assertEqual([(d["slot"], d["val1"]) for d in wave["drop_array"]], [(1, 89), (2, 1001)])
+        self.assertEqual([(d["slot"], d["val1"]) for d in wave["drop_array"] if d["type"] != 54],
+                         [(1, 89), (2, 1001)])
+        self.assertEqual(wave["drop_array"][-1], dict(type=54, slot=0))
         self.post("request_useStamina", **args, use_stamina=-1)
         clear = dict(btlclr_json='{"area_id":17}', b_survival=0, b_sugoroku=0)
         result = self.post("request_battle_clr", **clear)

@@ -14,6 +14,16 @@ class GroundRewards(unittest.TestCase):
                   pos_id_x=1, pos_id_y=target, obj_type=kind, param1=999, set_hp_rate=1.0,
                   search_point_id_list="[1,5]", expected=expected)
 
+    def test_raid_tickets_use_configured_quantity_and_cannot_be_picked_twice(self):
+        start, = self.param["quest_map_obj"]
+        self.param["quest_map_obj"].append(dict(start, type=21, pos_id_y=2, uid=2, param1=3))
+        self.param["quest_search_point"].append(dict(search_point_id=5, get_point=7))
+        self.write()
+        self.post("request_quest_init")
+        self.walk(1, 2, 21)
+        self.walk(1, 2, 21, expected=2502)
+        self.assertEqual(self.post("request_bigboss_list", page_no=1)["itemNum"], 3)
+
     def test_pickups_credit_only_the_moving_player_and_only_once(self):
         start, = self.param["quest_map_obj"]
         self.param["quest_map_obj"].extend([

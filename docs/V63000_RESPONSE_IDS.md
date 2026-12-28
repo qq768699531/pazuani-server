@@ -79,6 +79,9 @@
 | mail_open，赠将仍满仓 | 200 / 0 | 只查看正文，附「未受領」及腾出空位提示。money、anitama 均为 0，updateChara、updateItem 均为 false。服务端保留未读与附件 | 用户指定、模拟器与签名测试 |
 | mail_all_open，含满仓赠将 | 200 / 0 | 按接收时间、UID 升序处理，放不下的赠将整封保留。只汇总可领取的奖励。原包批量响应无 updateChara 字段 | 用户指定、模拟器与签名测试 |
 | send_chara_storage_room、return_chara_wating_room，已收藏副本正常转移 | 200 / 0 | 保留星标。页面能识别 2017，但收藏本身不阻止存取 | [模拟器与签名测试](STOCK_LIVE.md) |
+| use_item，召唤或存活期间原样重试 | 200 / 0 | 空对象。原包重读 bigboss_list，已存活时不重复扣符 | B52summon 与签名回归 |
+| use_item，妖魔符不足 | 200 / 2002 | 显示妖魔符不足，返回列表后底栏可用 | 6.3.0 模拟器，B52refused 由耗尽后仍打开的旧确认窗触发 |
+| use_item，妖魔符不在活动期 | 200 / 2010 | 排名期间外提示，不能把所有道具错误都归入此码 | MyPageRaidList 0x62B254–0x62B260、mypage_msg.txt 第 602 行、B51outside 隔离夹具 |
 | bigboss_ready、bigboss_help，目标逃走 | 200 / 2009 | 刷新妖魔列表，底栏仍可进入武将。求援按照本人 uid 对应的目标判断，不能分享新目标 | [模拟器与签名测试](RAID_COOP.md) |
 | bigboss_help，上一只已击败 | 200 / 2008 | 保持击败状态，即使时间已过逃走期限 | 签名测试 |
 | stock_sell，列表含已收藏武将 | 200 / 2017 | 返回收藏保护提示，整批回滚。编队、初始武将、已装备宝珠等其他保护不套用此码 | 原包与签名测试 |
@@ -133,3 +136,13 @@ server45.log、B45no、ok、full、fresh、next、wallet。素材标签 exchange
 ## 饭屋错误窗口
 
 MyPageRestaurantMenuBase 0x6397A8 检查 INetBase.isError，错误路径 0x6397CC 进入 CreateNetworkErrorWindow。ResponseHeader.isNoRyo（0x6D693C）比较 401，未找到此页面调用它的证据。现有 [饭屋规则](RESTAURANT_HOME.md) 保持不变，未确认 401 能避免返回标题。
+
+## 战后确认页的底栏
+
+6.3.0 MyPageResultFriendRequest.Start 在 0x5F7208 关闭底栏碰撞器，0x5F7224 调用 SetFrameInBoxColliderOnDisable。MyPageCockpit 在入场时检查自身的 m_frameInBoxCollderOnDisable（+0xA4）。该标志属于页面实例，与邮件路径写入的全局点击标志分开。Update 在 0x5F7624–0x5F7664 等待 066 完成，随后读取 SupportBonusResponse.friend_p_add，不能用空对象代替响应。未证实这里会导致跨标题重登失效。现有 066 重发规则见[助战记录](SUPPORT_NOTICE.md)。
+
+## 妖魔符余额的两处读取
+
+MyPageRaidList 0x62A364–0x62A36C 读 bigboss_list.itemNum 更新右上角，0x62ACF0、0x62AD5C 则用 GlobalWork.GetUserItemData(10).num 判断能否打开确认窗并填入数量。INetReqUseItem.CReqUseItemResponse 只有 m_bp_rec_all，未发现可修改全局道具数量的返回字段。
+
+B52expired 在召唤后保持同一页面，推进测试服时间，选择旧目标得到 2009，刷新后首格未发现、右上角 0。B52none 确认窗仍显示旧值 1。确认后 B52refused 返回 2002，未扣符未生成，B52menu 可进入武将。重新进入讨伐会请求 user_item，B52reopen 点击未发现格直接提示缺符，不再请求 use_item。

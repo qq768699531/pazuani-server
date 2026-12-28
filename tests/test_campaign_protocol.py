@@ -12,6 +12,7 @@ from tests.test_simulated_routes import SignedRequestCase
 class CampaignProtocolTests(SignedRequestCase):
     def setUp(self):
         self.db = test_db(self.enterContext(tempfile.TemporaryDirectory()))
+        database.player.initialize_saves(self.db)
         self.config = (b"local-cipher", b"local-signature", 63000)
         self.placeholder_defaults = False
         self.catalog = character_definitions.load(self.db)

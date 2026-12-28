@@ -8,6 +8,7 @@ from game import battles
 from game import character_inventory
 from game import puzzle_rules
 import database.activities
+from database.player import BIG_BOSS_TICKET
 from database.core import snapshot_reader
 import database.gacha
 import database.gift_store
@@ -257,21 +258,29 @@ def shared_bosses(tx, user, now):
             yield _boss(other, now, False)
 
 
+def _active(raid, now):
+    return bool(raid and raid["boss"]["hp"] and now < raid["boss"]["escapeTime"])
+
+
 def active_count(tx, user, now):
-    # MyPageRaidResult replaces campaign.bigBoss with this count. Opening the
-    # list supplies one personal encounter, but only that action starts its clock.
-    return 1 + sum(1 for _ in shared_bosses(tx, user, now))
+    return int(_active(tx.snapshot(user, "raid"), now)) + sum(1 for _ in shared_bosses(tx, user, now))
 
 
-def _listed_bosses(tx, reader, user, own, catalog, now):
-    if not own or not own["boss"]["hp"] or now >= own["boss"]["escapeTime"]:
-        if own:
-            if own["boss"]["hp"]:
-                _finish_attacks(tx, own)
-            tx.store(user, "raid_previous", own)
-        level = own["boss"]["lv"]+1 if own else 1
-        own = _new(tx, user, catalog, level, now)
-    return own, [_boss(own, now, True), *shared_bosses(reader, user, now)]
+def _summon(tx, user, own, catalog, now):
+    # A retry of INetReqUseItem has no request key. The active encounter is
+    # the receipt. MyPageRaidList fetches its details with bigboss_list.
+    if _active(own, now):
+        return {}
+    if tx.item_count(user, BIG_BOSS_TICKET) < 1:
+        raise RaidError(NETWORK_RESPONSE_ID.RETCODE_USEITEM_DONT_HAVE)
+    if tx.consume(user, BIG_BOSS_TICKET, 1) != BIG_BOSS_TICKET:
+        raise RaidError(NETWORK_RESPONSE_ID.DATABASE_NO_RESOURCE)
+    if own:
+        if own["boss"]["hp"]:
+            _finish_attacks(tx, own)
+        tx.store(user, "raid_previous", own)
+    _new(tx, user, catalog, own["boss"]["lv"] + 1 if own else 1, now)
+    return {}
 
 
 def handle(db, user, action, data, catalog):
@@ -282,8 +291,12 @@ def handle(db, user, action, data, catalog):
         if action == "bigboss_battleSeq":
             # Match support_bonus lock order before reading either formation.
             friends.lock_participants(tx, user, data.get("helper_id"))
-        if action in ("bigboss_top", "bigboss_list"):
-            # Expiry retires the boss on refresh. Take save locks in the
+        if action == "use_item":
+            if type(data.get("num")) is not int or data["num"] != 1:
+                raise ValueError("invalid summon quantity")
+            if not available(catalog):
+                raise RaidError(NETWORK_RESPONSE_ID.RETCODE_BIGBOSS_SEASON_END)
+            # Summoning retires an escaped boss. Take save locks in the
             # same order as lethal attacks, before any lock on the finder.
             current = reader.snapshot(user, "raid")
             if current and current["fighting"] and now >= current["boss"]["escapeTime"]:
@@ -305,23 +318,32 @@ def handle(db, user, action, data, catalog):
         if type(page) is not int or not 0 <= page < 2**31:
             raise ValueError("invalid page")
         own = tx.snapshot(user, "raid")
+        if action == "use_item":
+            return _summon(tx, user, own, catalog, now)
         if action in ("bigboss_top", "bigboss_list"):
-            own, bosses = _listed_bosses(tx, reader, user, own, catalog, now)
+            # PanelManager.start renders a null first entry as 未発見.
+            personal = _boss(own, now, True) if _active(own, now) else None
+            bosses = [personal, *shared_bosses(reader, user, now)]
+            count = len(bosses) - int(personal is None)
             if action == "bigboss_list":
                 start = max(0, page-1)*10
                 return dict(bossList=bosses[start:start+10], pageNo=page, pageNum=(len(bosses)+9)//10,
-                            bossNum=len(bosses), itemNum=tx.item_count(user, 10))
+                            bossNum=count, itemNum=tx.item_count(user, BIG_BOSS_TICKET))
             season = now // 604800
             end = datetime.fromtimestamp(server_clock.week_end(now), timezone.utc)
             metric = f"raid_points.{season}"
             points = reader.value(user, metric)
-            return dict(num=len(bosses), rank=reader.rank(user, metric), point=points, noEntry=False, onSeason=True,
+            if personal:
+                model = personal["modelID"]
+            else:
+                level = own["boss"]["lv"] + 1 if own else 1
+                model = catalog[battles.enemy(tx, user, "raid", level, catalog)]["param"]["model_id"]
+            return dict(num=count, rank=reader.rank(user, metric), point=points, noEntry=False, onSeason=True,
                         failure=False, adv_part_id=0, advPartPlayFlag=0, isStartEvent=False, isEndEvent=False,
                         e_month=end.strftime("%m"), e_day=end.strftime("%d"),
                         e_hour=end.strftime("%H"), e_minute=end.strftime("%M"), next_txt="妖魔討伐",
                         reward_name=f"{POINT_MONEY}両", next_point=(points//POINT_INTERVAL+1)*POINT_INTERVAL,
-                        model_id=bosses[0]["modelID"],
-                        remaining_num=len(bosses))
+                        model_id=model, remaining_num=count)
         if action == "bigboss_help":
             if own and own["boss"]["uniqueID"] != data.get("uid"):
                 # MyPageRaidConfirmation can still show the previous encounter.
