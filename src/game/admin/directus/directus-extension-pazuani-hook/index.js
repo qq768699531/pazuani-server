@@ -152,6 +152,19 @@ function identityProjection(query, schema, collection) {
 
 function registerAbilities({init, filter}, {services, env}) {
   registerSchedule(filter);
+  // Native cards ask for file metadata. Resolve through the model collection
+  // under the same permissions, without duplicating an avatar column on characters.
+  const cardFields = Symbol('catalog avatar');
+  filter('characters.items.read', async (rows, {query}, {schema,accountability}) => {
+    if (!query[cardFields] || !rows.length) return rows;
+    const ids = rows.map(r => r.id);
+    const models = new services.ItemsService('character_models', {schema,accountability});
+    const images = await models.readByQuery({
+      fields:['id', ...query[cardFields]],filter:{id:{_in:ids}},limit:ids.length
+    });
+    const byId = new Map(images.map(row=>[String(row.id),row.avatar]));
+    return rows.map(row=>({...row,avatar:byId.get(String(row.id))}));
+  });
   for (const collection of ['character_models','character_parameters','character_skills']) {
     filter(collection+'.items.read', async (rows,meta,{database}) => {
       const ids = rows.map(row=>row.id).filter(id=>id != null);
@@ -164,6 +177,14 @@ function registerAbilities({init, filter}, {services, env}) {
   for (const collection of ['characters','character_parameters','character_skills']) {
     filter(collection+'.items.query', async (query,meta,{database,schema}) => {
       if (collection !== 'characters') query = identityProjection(query, schema, collection);
+      else if (query.fields) {
+        const images = query.fields.filter(field=>/^avatar\.(id|modified_on|type|filename_disk|storage)$/.test(field));
+        if (images.length) {
+          const fields = query.fields.filter(field=>!images.includes(field));
+          if (!fields.includes('id')) fields.push('id');
+          query = {...query,fields,[cardFields]:images};
+        }
+      }
       if (!query.search) return query;
       const {search,...rest} = query;
       const rows = database('characters').select('id').whereRaw('LOCATE(LOWER(?), LOWER(name)) > 0',[search]);

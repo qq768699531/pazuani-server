@@ -36,7 +36,7 @@ class CharacterCollections(unittest.TestCase):
             c.execute("""CREATE TABLE directus_permissions (policy INT, collection VARCHAR(64),
                 action VARCHAR(32), fields TEXT, permissions JSON, UNIQUE(policy,collection,action))""")
             c.execute("""CREATE TABLE directus_presets (id INT AUTO_INCREMENT PRIMARY KEY, collection TEXT,
-                layout TEXT, layout_query JSON, filter JSON, bookmark TEXT, user TEXT, role TEXT)""")
+                layout TEXT, layout_query JSON, layout_options JSON, filter JSON, bookmark TEXT, user TEXT, role TEXT)""")
             c.execute("INSERT INTO character_models VALUES (1,1,0,NULL),(17,5103,0,NULL)")
             db.commit()
 
@@ -81,7 +81,7 @@ class CharacterCollections(unittest.TestCase):
             c.execute("SELECT filter FROM directus_presets WHERE collection='character_parameters'")
             self.assertIn({"id": {"_nin": [17]}}, json.loads(c.fetchone()[0])["_and"])
 
-    def test_upgrade_preserves_cards_personal_presets_and_bookmark(self):
+    def test_merge_keeps_personal_views_and_removes_shared_gallery(self):
         with self.pool.lease() as db, db.cursor() as c:
             c.execute("CREATE TABLE ai_prompts (id INT PRIMARY KEY)")
             c.execute("ALTER TABLE character_models ADD COLUMN identity BIGINT GENERATED ALWAYS AS (id) VIRTUAL INVISIBLE")
@@ -93,17 +93,20 @@ class CharacterCollections(unittest.TestCase):
             c.execute("INSERT INTO directus_relations VALUES ('character_models','identity','characters')")
             c.execute("""INSERT INTO directus_presets(collection,layout,user,bookmark) VALUES
                 ('character_models','cards',NULL,NULL),('character_models','cards','editor',NULL),
+                ('character_models','pazuani-models','editor','私人'),
                 ('character_models','pazuani-models',NULL,'模型资源')""")
             c.execute("""INSERT INTO directus_permissions VALUES
                 (1,'characters','read','*','{}'),(1,'character_models','read','*','{}'),
                 (1,'character_models','update','*','{}'),(2,'characters','read','*','{}'),
                 (2,'character_models','read','*','{}'),(2,'character_models','update','*','{}')""")
             c.execute("SELECT * FROM directus_presets ORDER BY id")
-            before = c.fetchall()
+            before = c.fetchall()[:-1]
             db.commit()
         configure(self.pool)
         configure(self.pool, apply=True)
         with self.pool.lease() as db, db.cursor() as c:
+            c.execute("""INSERT INTO directus_presets(collection,layout,user,layout_query) VALUES
+                         ('characters','tabular','editor','{"tabular":{"page":254}}')""")
             c.execute("DELETE FROM directus_relations WHERE many_field!='identity'")
             c.execute("UPDATE directus_collections SET `group`=NULL,collapse='closed',translations='[]' WHERE sort>=15")
             db.commit()
@@ -127,7 +130,14 @@ class CharacterCollections(unittest.TestCase):
             c.execute("SELECT COUNT(*) FROM directus_permissions")
             self.assertEqual(c.fetchone(), (16,))
             c.execute("SELECT COUNT(*) FROM directus_presets")
-            self.assertEqual(c.fetchone(), (6,))
+            self.assertEqual(c.fetchone(), (7,))
+            c.execute("SELECT layout,layout_options,layout_query,user FROM directus_presets WHERE collection='characters'")
+            for layout, options, query, user in c:
+                self.assertEqual(layout, "cards")
+                self.assertEqual(json.loads(options)["cards"]["imageSource"], "avatar")
+                self.assertEqual(json.loads(query)["cards"]["sort"], ["collection_no"])
+                if user:
+                    self.assertEqual(json.loads(query)["tabular"]["page"], 254)
             c.execute("SELECT collection FROM directus_collections ORDER BY sort")
             self.assertEqual([name for name, in c], ["story_schedule", "stars", "characters",
                                                      "character_models", "character_parameters", "character_skills"])

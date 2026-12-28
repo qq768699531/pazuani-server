@@ -167,3 +167,29 @@ test('all four character collections forbid generic creates, updates and deletes
     }
   }
 });
+
+test('catalog cards resolve the current avatar by character id with the reader permissions', async () => {
+  const actor = {user:'editor'};
+  let calls = 0;
+  class ItemsService {
+    constructor(collection, options) {
+      assert.equal(collection,'character_models');
+      assert.equal(options.accountability,actor);
+    }
+    async readByQuery(query) {
+      calls++;
+      assert.deepEqual(query.filter.id._in,[12,19]);
+      assert.deepEqual(query.fields,['id','avatar.id','avatar.type']);
+      return [{id:'19',avatar:{id:'second'}},{id:'12',avatar:{id:'first'}}];
+    }
+  }
+  const {filters}=studio({services:{ItemsService}});
+  const ctx={accountability:actor};
+  const query=await filters['characters.items.query']({fields:['id','name','avatar.id','avatar.type']},{},ctx);
+  assert.deepEqual(query.fields,['id','name']);
+  const rows=[{id:12},{id:19}];
+  const result=await filters['characters.items.read'](rows,{query},ctx);
+  assert.deepEqual(result.map(r=>r.avatar.id),['first','second']);
+  assert.deepEqual(await filters['characters.items.read'](rows,{query:{fields:['id']}},ctx),rows);
+  assert.equal(calls,1);
+});

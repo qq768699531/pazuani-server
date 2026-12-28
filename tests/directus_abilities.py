@@ -424,7 +424,12 @@ def verify(url, env, game):
 def verify_resources(page, url):
     from playwright.sync_api import expect
     page.goto(url + "/admin/pazuani")
-    page.get_by_role("link", name="模型资源",exact=True).first.click()
+    expect(page.get_by_role("link", name="模型资源", exact=True)).to_have_count(0)
+    page.get_by_role("link", name="武将模型", exact=True).first.click()
+    page.locator('img[src*="/assets/d1a70a01-"]').first.wait_for()
+    page.locator('.accordion-trigger:has([data-icon="layers"])').first.click()
+    page.locator(".layout-options .v-select").first.click()
+    page.get_by_text("立绘预览", exact=True).last.click()
     root = page.locator(".pz-models")
     expect(root.locator(".model-cards button")).to_have_count(24,timeout=25000)
     root.locator(".model-cards img").first.wait_for()
@@ -437,8 +442,8 @@ def verify_resources(page, url):
     assert listing.value.status==200
     root.get_by_text("下一页",exact=True).click()
     expect(root.locator("nav span")).to_contain_text("2 /")
-    page.goto(url+"/admin/content/character_models")
-    page.locator('img[src*="/assets/d1a70a01-"]').first.wait_for()
+    root.locator("aside a").first.click()
+    page.locator('[data-field="model_id"] input').first.wait_for()
     page.goto(url+"/admin/content/stars")
     page.locator("tbody tr").first.wait_for()
     expect(page.locator("tbody tr")).to_have_count(7)
@@ -469,7 +474,15 @@ def verify_forms(url, env, game):
                              ("character_parameters", "武将属性"), ("character_skills", "武将技能")):
             entry = page.locator(f'a[href="/admin/content/{table}"]').filter(has_text=label).first
             expect(entry).to_be_visible()
-        for collection in ("characters", "character_parameters", "character_skills"):
+        card = page.locator('img[src*="/assets/d1a70a01-"]').first
+        card.wait_for()
+        page.wait_for_function("img => img.naturalWidth > 1", arg=card.element_handle())
+        expect(page.get_by_text(game.character_catalog[1]["name"], exact=True).first).to_be_visible()
+        expect(page.get_by_text("图鉴 1 · ★", exact=False).first).to_be_visible()
+        card.click()
+        page.wait_for_url("**/content/characters/1")
+        print("Catalog card OK")
+        for collection in ("character_parameters", "character_skills"):
             page.goto(url + "/admin/content/" + collection)
             expect(page.locator("tbody tr").first).to_contain_text(game.character_catalog[1]["name"])
         page.goto(url + "/admin/content/character_models/1")

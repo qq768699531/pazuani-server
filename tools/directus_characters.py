@@ -135,7 +135,26 @@ def register_links(c):
                       (json.dumps(options), json.dumps(dict(template=template)), table, field))
 
 
+def catalog_views(c):
+    # The gallery is an alternate layout of the same collection.
+    c.execute("""DELETE FROM directus_presets WHERE collection='character_models' AND user IS NULL
+                 AND role IS NULL AND bookmark='模型资源' AND layout='pazuani-models'""")
+    c.execute("""SELECT id,layout_options,layout_query FROM directus_presets
+                 WHERE collection='characters' AND bookmark IS NULL FOR UPDATE""")
+    for key, options, query in c.fetchall():
+        options = json.loads(options or "{}")
+        query = json.loads(query or "{}")
+        if options.get("cards", {}).get("imageSource") == "avatar":
+            continue
+        options["cards"] = dict(imageSource="avatar", imageFit="contain", title="{{name}}",
+                                subtitle="图鉴 {{collection_no}} · ★{{star_id.star_level}}")
+        query.setdefault("cards", {}).setdefault("sort", ["collection_no"])
+        c.execute("""UPDATE directus_presets SET layout='cards',layout_options=%s,layout_query=%s
+                     WHERE id=%s""", (json.dumps(options), json.dumps(query), key))
+
+
 def group_catalog(c):
+    catalog_views(c)
     register_links(c)
     # The parent remains a real collection, so clicking it still opens the book.
     for table, (title, _, _) in COLLECTIONS.items():

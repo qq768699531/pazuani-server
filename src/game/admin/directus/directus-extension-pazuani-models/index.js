@@ -44,7 +44,7 @@ const css=`
 const modes={all:'全部模型',complete:'头像和立绘齐全',pending:'未关联可用武将',linked:'已关联',portrait:'仅有立绘',generated:'生成头像'};
 
 export default {
-  id:'pazuani-models', name:'模型资源', icon:'photo_library',
+  id:'pazuani-models', name:'立绘预览', icon:'photo_library',
   slots:{options:()=>null,sidebar:()=>null,actions:()=>null},
   setup(props){
     if(props.collection!=='character_models')return {unsupported:true};
@@ -105,7 +105,7 @@ export default {
             ()=>c.name+' #'+c.id+' · '+(c.usage||'基础模型')+(c.playable?'':' · 仅资源')))]);
       }
       return ()=>{
-        if(p.unsupported)return h('p','请在武将模型集合中使用模型资源布局。');
+        if(p.unsupported)return h('p','请在武将模型集合中使用立绘预览布局。');
         const pages=Math.max(1,Math.ceil(p.total/p.size));
         return h('div',{class:'pz-models'},[h('style',css),
           h('nav',[h('select',{'aria-label':'资源状态',value:p.mode,onChange:e=>p.filterMode(e.target.value)},

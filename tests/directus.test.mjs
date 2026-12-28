@@ -59,18 +59,17 @@ function links(node) {
   return links(node.children);
 }
 
-test('Studio opens each character table independently and keeps the shared model bookmark',async t=>{
+test('Studio has just one model entry without loading bookmarks',async t=>{
   const {api,vue}=await studio(t);
-  api.get=async path=>path==='/pazuani/access'?{data:{access:'editor'}}:{data:{data:[
-    {collection:'character_models',bookmark:'私人',layout:'pazuani-models',id:1,user:'me'},
-    {collection:'character_models',bookmark:'模型资源',layout:'pazuani-models',id:2}
-  ]}};
+  const requests=[];
+  api.get=async path=>{requests.push(path);return {data:{access:'editor'}};};
   const {default:module}=await import('../src/game/admin/directus/directus-extension-pazuani-module/index.js');
   const render=module.routes[0].component.setup();
   await vue.mount();
+  assert.deepEqual(requests,['/pazuani/access']);
   const nav=Object.fromEntries(links(render().children.default()));
   for(const [table,title] of Object.entries(characters)) assert.equal(nav['/content/'+table],title);
-  assert.equal(nav['/content/character_models?bookmark=2'],'模型资源');
+  assert.deepEqual(Object.keys(nav).filter(k=>k.startsWith('/content/character_models')),['/content/character_models']);
 });
 
 test('all four forms identify the same character and submit its last saved revision',async t=>{
