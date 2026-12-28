@@ -1,3 +1,4 @@
+from pathlib import Path
 import struct
 import tempfile
 import unittest
@@ -30,6 +31,25 @@ class QuestAssetsTests(unittest.TestCase):
         for bad in (b"", data[:-1], data+b"0", b"\x02"+data[1:]):
             with self.assertRaises(ValueError):
                 maps._parse(bad)
+
+    def test_text_asset_without_a_main_asset_cannot_initialize_a_map(self):
+        import UnityPy
+        from fsspec.implementations.memory import MemoryFileSystem
+        from game.admin import preview
+
+        root = Path("runtime/resource").resolve()
+        original = root / "QuestMap/map_001.assetbundle"
+        raw, _ = preview._read_bundle(original, original.stat().st_size, preview.metadata_path(root.parent, root))
+        env = UnityPy.load(raw, fs=MemoryFileSystem(), path="")
+        container, = (obj.read() for obj in env.objects if obj.type.name == "AssetBundle")
+        container.m_MainAsset.asset.m_PathID = 0
+        container.save()
+        with tempfile.TemporaryDirectory() as directory:
+            file = Path(directory) / "resource/QuestMap/map_001.assetbundle"
+            file.parent.mkdir(parents=True)
+            file.write_bytes(env.file.save())
+            with self.assertRaisesRegex(ValueError, "main asset"):
+                maps.load_map(1, directory)
 
     def test_invalid_or_absent_resource(self):
         with tempfile.TemporaryDirectory() as root:

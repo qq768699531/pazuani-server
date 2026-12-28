@@ -32,10 +32,13 @@ def _sale_price(tx, user, pair, unit):
             or pair == (tx.starter_character(user)[0], 0)):
         raise LookupError("protected character")
     price = unit["param"].get("em_money", 0)
-    bonus = unit["param"].get("anitama", 0)
-    if any(type(n) is not int or n < 0 for n in (price, bonus)):
+    base = unit["param"]["anitama"]
+    per_level = unit["param"]["anitama_awake"]
+    level = unit["awake_param"]["lv"]
+    if any(type(n) is not int or n < 0 for n in (price, base, per_level, level)):
         raise ValueError("invalid sale price")
-    return price, bonus
+    # SellList.CalcSellAnitama (6.3.0 ARM64 0x752324–0x752330).
+    return price, base + per_level * level
 
 
 def _update_flags(tx, user, pair, unit, action, row):

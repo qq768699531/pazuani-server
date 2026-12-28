@@ -76,6 +76,31 @@ class ResourceCatalogTests(unittest.TestCase):
             self.assertEqual(gacha.pool_ids(server.character_catalog), [2969])
             self.assertEqual(gacha.pool_ids(records), [2969, 4916])
 
+    def test_changed_preload_cannot_be_advertised_to_exploration_before_restart(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            names = ("QuestMap/map_001", "UI/img_character/texture_char/No_5")
+            index = root / "index.txt"
+            index.write_text(f"134217728,{names[0]},1,\n0,{names[1]},1,\n", encoding="ascii")
+            for name in names:
+                bundle = root / (name + ".assetbundle")
+                bundle.parent.mkdir(parents=True)
+                bundle.write_bytes(b"old")
+            lists = {"AssetList_android.txt": index}
+            catalog = ResourceCatalog(root, lists)
+            self.assertTrue(catalog.quest_map_available(1))
+            self.assertTrue(catalog.portrait_available(5))
+            for name in names:
+                (root / (name + ".assetbundle")).write_bytes(b"new")
+                with self.assertLogs(level="WARNING"):
+                    response = self.request(catalog, f"{ROOT_PATH}/Android/{name}.assetbundle")
+                response.send_response.assert_called_once_with(503)
+            self.assertFalse(catalog.quest_map_available(1))
+            self.assertFalse(catalog.portrait_available(5))
+            refreshed = ResourceCatalog(root, lists)
+            self.assertTrue(refreshed.quest_map_available(1))
+            self.assertTrue(refreshed.portrait_available(5))
+
     def test_reviewed_avatar_is_persisted_and_shared_by_preview_and_download(self):
         from game.admin import preview, resources
         from game.resource_catalog import AVATARS, PORTRAITS

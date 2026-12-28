@@ -52,7 +52,14 @@ def _load(path, size, modified_ns):
     root = path.parents[1]
     raw, _ = preview._read_bundle(path, size, preview.metadata_path(root.parent, root))
     env = UnityPy.load(raw, fs=MemoryFileSystem(), path="")
-    asset, = (obj.read() for obj in env.objects if obj.type.name == "TextAsset")
+    # SystemIO.resourceLoad reads AssetBundle.mainAsset, not an arbitrary
+    # TextAsset from the container (Android 6.3.0, 0x7027F8 / 0x703204).
+    bundle, = (obj for obj in env.objects if obj.type.name == "AssetBundle")
+    main = bundle.read().m_MainAsset.asset
+    asset = bundle.assets_file.objects.get(main.m_PathID)
+    if main.m_FileID or not main.m_PathID or asset is None or asset.type.name != "TextAsset":
+        raise ValueError("invalid quest map main asset")
+    asset = asset.read()
     if asset.m_Name != path.stem:
         raise ValueError("mismatched quest map")
     return _parse(asset.m_Script.encode("utf-8", "surrogateescape"))

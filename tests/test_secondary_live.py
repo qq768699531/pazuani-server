@@ -47,7 +47,7 @@ class AccountAndInventoryTests(SignedRequestCase):
         fixtures.open_pool(self.db, "sengoku", [41])
         with database.activities.transaction(self.db) as tx:
             tx.grant_item("1", 24, "戦国絵巻", 2, 1)
-        self.catalog[41]["param"].update(em_money=120, anitama=3)
+        self.catalog[41]["param"].update(em_money=120, anitama=3, anitama_awake=5)
         self.post("request_user_stock_chara_setting_update", em_id=41, auto_sell=True, auto_awake=False)
         before = wallet.balance(self.db, "1")
         args = dict(gacha_id=28, use_item=1, num=1, app_time=-1)
@@ -59,7 +59,8 @@ class AccountAndInventoryTests(SignedRequestCase):
         self.post("request_user_stock_chara_setting_update", em_id=41, auto_sell=False, auto_awake=True)
         self.assertEqual(draw("sell"), sale)
         self.assertEqual(wallet.balance(self.db, "1")["money"], before["money"] + 360)
-        self.assertEqual(wallet.balance(self.db, "1")["anitama"], before["anitama"] + 9)
+        self.assertEqual([c["awake_param"]["lv"] for c in sale], [1, 1, 1])
+        self.assertEqual(wallet.balance(self.db, "1")["anitama"], before["anitama"] + 24)
         awake = draw("awake")
         self.assertEqual([c["auto_sell_awake_ret"] for c in awake], [True] * 3)
         only, = self.post("request_stock")["stock_array"]

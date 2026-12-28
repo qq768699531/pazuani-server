@@ -131,6 +131,10 @@ def result(tx, user, data, now):
         raise RaidError(2008)
     owner = run["owner"]
     raid = tx.snapshot(owner, "raid")
+    # The finder can refresh the list while an ally is fighting. The retired
+    # target is dead or escaped. Report its final state without crediting a hit.
+    if raid and raid["boss"]["uniqueID"] != run["uid"]:
+        raid = tx.snapshot(owner, "raid_previous")
     if not raid or raid["boss"]["uniqueID"] != run["uid"]:
         raise RaidError(2008)
     boss = _boss(raid, now, owner == user)
@@ -156,7 +160,7 @@ def result(tx, user, data, now):
     status = battles.award(tx, user, money, xp)
     result = dict(status, resultType=3 if boss["escaped"] else 1 if not boss["hp"] else 2,
                   ryo=money, exp=xp, findPoint=find, damagePoint=points, beforeTotalPoint=before,
-                  bossParam=_boss(raid, now, owner == user), activeBoss=int(boss["hp"] > 0 and not boss["escaped"]))
+                  bossParam=_boss(raid, now, owner == user), activeBoss=active_count(tx, user, now))
     tx.store(user, "raid_result", dict(damage=damage, rate=rate, result=result))
     tx.store(user, "raid_run", None)
     return result
@@ -167,6 +171,12 @@ def shared_bosses(tx, user, now):
         other = tx.snapshot(friend, "raid")
         if other and other["shared"] and other["boss"]["hp"] and other["boss"]["escapeTime"] > now:
             yield _boss(other, now, False)
+
+
+def active_count(tx, user, now):
+    # MyPageRaidResult replaces campaign.bigBoss with this count. Opening the
+    # list supplies one personal encounter, but only that action starts its clock.
+    return 1 + sum(1 for _ in shared_bosses(tx, user, now))
 
 
 def _listed_bosses(tx, user, own, catalog, now):

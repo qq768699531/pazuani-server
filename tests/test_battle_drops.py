@@ -61,7 +61,7 @@ class BattleDropTests(SignedRequestCase):
         self.assertEqual(sorted(r["char_id"] for r in self.post("request_stock")["stock_array"]), [41, 73])
 
     def test_auto_sale_returns_the_consumed_unit_and_credits_only_the_paid_clear(self):
-        self.catalog[73]["param"].update(em_money=234, anitama=3)
+        self.catalog[73]["param"].update(em_money=234, anitama=3, anitama_awake=5)
         self.configure([dict(wave=i, slot=0, char_id=73, chance=100) for i in (1, 2)])
         self.post("request_user_stock_chara_setting_update", em_id=73, auto_sell=True, auto_awake=False)
         before = wallet.balance(self.db, "1")
@@ -74,8 +74,9 @@ class BattleDropTests(SignedRequestCase):
                           for unit in result["chara_array"]], [(73, 0, True), (73, 1, True)])
         self.assertEqual((result["first_flag"], result["get_money"]), ([1, 0], 93))
         self.post("request_battle_clr", **self.clear, expected=400)
+        self.assertEqual([u["awake_param"]["lv"] for u in result["chara_array"]], [1, 1])
         self.assertEqual(wallet.balance(self.db, "1"),
-                         dict(money=before["money"]+93+2*234, anitama=before["anitama"]+6))
+                         dict(money=before["money"]+93+2*234, anitama=before["anitama"]+16))
         self.assertEqual(self.post("request_num_stock_chara")["num"], 1)
         found = next(row for row in self.post("request_dukan")["chara_array"] if row["param"]["em_id"] == 73)
         self.assertTrue(found["find_flag"])

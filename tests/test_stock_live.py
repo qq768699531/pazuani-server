@@ -20,7 +20,7 @@ class StockLiveTests(SignedRequestCase):
         self.placeholder_defaults = False
         database.player.mark_tutorial_complete(self.db, "1")
         unit = character_definitions.stock_character(self.catalog, 73, db=self.db)
-        unit["param"].update(em_money=81, anitama=2)
+        unit["param"].update(em_money=81, anitama=2, anitama_awake=5)
         character_inventory.grant(self.db, "1", unit)
 
     def test_stored_unit_is_still_owned_and_can_be_sold_only_once_after_return(self):
@@ -34,7 +34,8 @@ class StockLiveTests(SignedRequestCase):
         self.post(self.take, chara_list=json.dumps([dict(chara_id=73, serial_no=0, uid=stored["uid"])]))
         before = self.post("request_update_money")
         sale = self.post(self.sell, chara_list=self.rows)
-        self.assertEqual((sale["ryo"], sale["anitama"]), (81, 2))
+        self.assertEqual(stored["awake_param"]["lv"], 1)
+        self.assertEqual((sale["ryo"], sale["anitama"]), (81, 7))
         self.assertEqual(sale["new_ryo"], before["money"] + 81)
         self.post(self.sell, chara_list=self.rows, expected=400)
         self.assertEqual(self.post("request_update_money")["money"], sale["new_ryo"])

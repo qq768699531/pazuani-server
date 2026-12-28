@@ -27,6 +27,8 @@ MyPageQuestTop.isLoad 在 0x61889C–0x618968 依次检查淡入淡出、道具�
 - MyPageQuestTop.loadStart 在 0x616700–0x616724 对自己、0x616764–0x616788 对好友读取 equip 并调用 StockChara.getModelId 和 LoadLCharaTex。原先棋子的 model_id 固定为基础模型，与换装后的 equip 不一致。现在与本阵共用显示模型选择，基础模型留在 equip.param 内，协议转换只做一次。首页和初始化检查本人立绘，地图查询再检查本人及每个可见好友，避免返回无法下载的贴图。缺少资源时沿用探索不可用错误，不替换武将。
 - [签名测试](../tests/test_quest_contract.py)复现了清单禁用地图仍有入口、换装后模型号不一致和缺立绘仍可进入。隔离清单只发布选定资源，这些失败条件不能当作首图现网缺资源的证据。
 
+地图解析按 AssetBundle 的 mainAsset 读取本地 TextAsset。预下载文件在运行中被替换、GET 会返回 503 时，入口不会继续下发该地图或立绘。详见[预下载参数与加载时序](QUEST_PRELOAD_TRACE.md)。
+
 ## 未解决的冷启动时序
 
 在所核对的 arm64 直接调用中，只有 0x70BC94 调用 RequestLoadQuestMap。0x707078 的 IsLoadServerData 恒为真。通用 requestLoadData 的另外几处调用用于本阵和剧情背景。SystemIO.RequestDownLoad 维护磁盘缓存，加载协程才会写入内存资源表。未发现资源清单分类或首入参数可以触发地图提前建格的路径。静态核对无法排除未解析的动态调用，也无法证明上述修复消除了原有的冷启动异常。

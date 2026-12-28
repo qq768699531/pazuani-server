@@ -1,0 +1,27 @@
+# 探索地图预下载与内存加载
+
+核对项目提供的 Android 6.3.0 arm64 `libil2cpp.so`、同版 `dump.cs` 的 SystemIO 与 QuestMapWork。下列数字为 RVA。[Unity 的异步建包说明](https://docs.unity3d.com/ru/current/ScriptReference/AssetBundle.LoadFromMemoryAsync.html)与[卸载说明](https://docs.unity3d.com/ja/current/ScriptReference/AssetBundle.Unload.html)用于核对 API 语义，具体分支来自原包。
+
+## 启动参数与清单
+
+`INetExecAssetListUpdate` 发送 ver_code、dl_status、type_device。回包中 val01 是数据更新标志，val02 是文本更新标志。0x6C80DC–0x6C80E4 判断 val01 是否非零。0x70C364–0x70C38C 保存结果，强制下载另行覆盖。0x70C404 在标志为零时跳过 RequestDownLoad，0x70C454–0x70C460 仍单独传递强制下载标志。0x6FFCDC–0x6FFD40 遍历清单各类别，根据第三列的资源类型选择下载分支。类别号不会触发地图建格。
+
+项目原先忽略清单中的地图并固定返回 val01=0。现在仅在清单明确登记了有效的探索预下载包时启用数据更新检查。值 1 表示允许检查，更新范围是当前清单，单个包仍按客户端缓存和版本判定。项目未给默认清单添加地图。此前隔离环境的 serve12 也曾启用此标志，磁盘已有地图时仍可能复现黑屏。此功能用于按发布配置更新资源，不能保证 Unity 加载完成。
+
+## 清单下载结束时留下什么
+
+SystemIO.Start 在 0x6FF45C–0x6FF484 分别启动 resourceLoad 和 download。下载协程遍历 `m_DownLoadList`（+0x30），分包走 0x703DA0 提取，普通文件在 0x703E68 写盘。即使 `bAssetBundle` 为真，取得非空临时包后也会在 0x703EC8–0x703ED0 调用 `Unload(true)`。0x703F1C 记录时间戳。未见这两条下载路径生成带地图资源编号的 SLoadObj，或把对象放入 `m_ResourceList`（+0x28）。
+
+清单类型 7（ASSET_BUNDLE_PACKAGE）在 0x6FFD34–0x6FFD38 进入分包分支。0x6FFF70–0x6FFF7C 写入 0x101，同时设置 `bAssetBundle`、`bPackage`。0x703D68 优先检查后者。提取函数在 0x701B84–0x701BCC 通过 FileStream 和 BinaryWriter 按分包内的偏移及长度逐项写盘，返回后在 0x703DC4 保存时间戳。此分支也无法提前注册地图对象。
+
+## 地图何时可读
+
+1. 0x738198 生成 `0x08000000 | map_id`，首图为 0x08000001。0x707078 固定返回 true，因此地图请求的 EResourceDataType 为 BUNDLE（1）。0x7381B4 转入 RequestLoad。0x6FF7DC、0x6FF834 分别比较加载队列与内存表中的 `uiId`，同编号已排队或已加载时不重复排队。0x6FF8EC–0x6FF964 按磁盘文件是否存在选择缓存路径或网络地址，随后写入 `m_QueueList`（+0x18）。
+2. resourceLoad 在 0x702AE0 检查 WWW 完成状态，未完成时在 0x70316C 挂起。建包分支可再于 0x7031AC 发起 LoadFromMemoryAsync，在 0x702790 检查完成，未完成时在 0x7028B8 挂起。成功时取 mainAsset（0x7027F8 或 0x703204），没有贴图目标的地图才经 0x702D10–0x702D54 写入内存表。0x700380–0x70045C 的 GetObj 只在此表按同一编号找对象，未命中返回空。
+3. 建图协程在 0x70BD20 调用 RequestExist。0x6FAD08–0x6FAD20 只检查加载队列是否非空或错误位是否置位，未检查具体地图。即使返回真，恢复状态 2 的跳转（0x70BBC4–0x70BBCC）也直接去 0x70BD3C，随后取对象。0x70BDA0–0x70BE10 检查对象、TextAsset 类型和字节数组。宽高来自第 1–4 字节（从 0 起算），地形从第 5 字节开始。只有填完网格才会在 0x70BF70 写入静态初始化完成标志。
+
+**结论**　预下载能省去后续网络传输，但原包仍需从文件加载对象。加载协程可以多次挂起，建图协程只检查一次队列。在已核对的调用中没有找到通过清单、首页或助战回包把指定地图提前加入内存表的路径。静态核对无法判定具体设备的完成帧，也没有排除未解析的动态调用。首进现象和操作记录见[冷启动限制](QUEST_V63000.md#安卓冷启动限制)。
+
+## 服务端验收
+
+[签名入口测试](../tests/test_quest_contract.py)检查更新标志、地图类别、字节数、版本与初始化回包。[资源目录测试](../tests/test_resource_catalog.py)核对文件内容变更后 GET 返回 503 时，入口也会拒绝对应地图和立绘。[地图测试](../tests/test_quest_map_assets.py)在临时目录生成主资源指针为空但仍有 TextAsset 的包，验证服务端不会错误地接受它。项目现有 50 张地图主资源均可解析。

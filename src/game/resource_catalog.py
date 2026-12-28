@@ -10,6 +10,7 @@ from game import account_handler
 from game.http_content import send_content
 from game.admin import avatars
 from game.resource_versions import ResourceVersions
+from game.quest_map_assets import MAP_IDS
 
 
 ROOT_PATH = "/~app03/AssetBundles/v63000"
@@ -20,6 +21,7 @@ EVENT_NAME = re.compile(
     r"Event/(?:xml/xml_Event_[0-9]{6}|txt/txt_Event_[0-9]{6}"
     r"|Event_[0-9]{6}_bin)\.assetbundle\Z", re.ASCII
 )
+QUEST_BUNDLES = frozenset(f"QuestMap/map_{i:03d}" for i in MAP_IDS)
 MAX_LIST_SIZE = 8 * 1024 * 1024
 PORTRAITS = "UI/img_character/texture_char"
 AVATARS = "UI/img_character_s/texture_char_s"
@@ -67,6 +69,7 @@ def _record_disabled_resource(self, name, disabled):
 class ResourceCatalog:
     def __init__(self, source_root=None, lists=None, *, version_path=None):
         self.preload_digests = {}
+        self.preload_quest_maps = False
         self.configured = source_root is not None and lists is not None
         self.unavailable = {}
         self.complete_models = None
@@ -100,7 +103,9 @@ class ResourceCatalog:
                     continue
                 if not category.isascii() or not category.isdecimal() or not NAME.fullmatch(name):
                     raise ValueError("invalid source catalog row")
-                if not name.startswith("UI/"):
+                # SystemIO uses 0x08000000 | map_id for quest TextAssets.
+                quest = name in QUEST_BUNDLES and int(category) == 0x08000000
+                if not name.startswith("UI/") and not quest:
                     continue
                 key = (int(category), name)
                 if key in seen:
@@ -117,6 +122,7 @@ class ResourceCatalog:
                     continue  # Generated bundles stay on-demand even after a restart.
                 url = f"{ROOT_PATH}/Android/{name}.assetbundle"
                 self.files[url] = file
+                self.preload_quest_maps |= quest
                 version, size, self.preload_digests[url] = versions.register(name, file)
                 lines.append(f"{int(category)},{name},1,{version},{size}\n")
             if not lines:
@@ -145,13 +151,26 @@ class ResourceCatalog:
             self.manifests[MESSAGE_TIMESTAMP_PATH] = b"0\n0\n0\n0\n0"
         versions.publish()
 
+    def _available(self, url):
+        path = self.files.get(url)
+        if path is None or not path.is_file():
+            return False
+        # GET rejects changed preload bytes with 503 until the next publication.
+        expected = self.preload_digests.get(url)
+        if expected is None:
+            return True
+        try:
+            return hashlib.sha256(path.read_bytes()).hexdigest() == expected
+        except OSError:
+            return False
+
     def quest_map_available(self, map_id):
         url = f"{ROOT_PATH}/Android/QuestMap/map_{map_id:03d}.assetbundle"
-        return url in self.files and self.files[url].is_file()
+        return self._available(url)
 
     def portrait_available(self, model):
         url = f"{ROOT_PATH}/Android/{PORTRAITS}/No_{model}.assetbundle"
-        return url in self.files and self.files[url].is_file()
+        return self._available(url)
 
     def _register_on_demand(self, disabled, recorded):
         prefix = f"{ROOT_PATH}/Android/"

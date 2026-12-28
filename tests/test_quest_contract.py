@@ -4,7 +4,7 @@ import shutil
 from unittest.mock import patch
 
 from game import character_definitions, character_inventory, quest_map_assets
-from game.resource_catalog import ResourceCatalog
+from game.resource_catalog import ROOT_PATH, ResourceCatalog
 from tests.test_board_events import BoardEventCase
 
 
@@ -31,14 +31,27 @@ class QuestEntryContractTests(BoardEventCase):
             name = f"UI/img_character/texture_char/No_{model}.assetbundle"
             (root / name).parent.mkdir(parents=True, exist_ok=True)
             shutil.copyfile(self.db.assets / "resource" / name, root / name)
-        manifest.write_text(f"0,UI/start,1,\n0,QuestMap/map_001,{int(enabled)},\n", encoding="ascii")
+        manifest.write_text(f"0,UI/start,1,\n134217728,QuestMap/map_001,{int(enabled)},\n", encoding="ascii")
         self.resource_catalog = ResourceCatalog(root, {"AssetList_android.txt": manifest})
 
     def test_disabled_bundle_on_disk_is_not_advertised_or_initialized(self):
         self.publish(False, models=(1,))
+        self.assertEqual(self.act("exec_asset_update", ver_code="63000", dl_status=0, type_device=0)["val01"], 0)
         self.assertEqual(self.act("mypage")["quest_id"], 0)
         self.act("quest_init", expected=2502)
         self.act("quest", expected=2502)
+
+    def test_explicit_quest_preload_uses_the_signed_data_update_and_versioned_manifest(self):
+        self.publish(True, models=(1,))
+        args = dict(ver_code="63000", dl_status=0, type_device=0)
+        update = self.act("exec_asset_update", **args)
+        self.assertEqual((update["val01"], update["val02"]), (1, 0))
+        url = ROOT_PATH + "/AssetList_android.txt"
+        bundle = self.db.runtime / "resource/QuestMap/map_001.assetbundle"
+        size = bundle.stat().st_size
+        self.assertEqual(self.resource_catalog.manifests[url].splitlines(),
+                         [b"0,UI/start,1,0,5", f"134217728,QuestMap/map_001,1,0,{size}".encode()])
+        self.assertEqual(self.act("quest_init")["map_id"], 1)
 
     def check_leader(self, row):
         unit = row["equip"]

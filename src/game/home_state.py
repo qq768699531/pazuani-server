@@ -191,7 +191,7 @@ def _activity_panel(tx, user, catalog, db, now, tutorial, assets):
     if raids.available(events):
         # Opening the list creates one personal encounter. A home read must not
         # create an encounter, start its timer or consume a reward.
-        count = 1 + sum(1 for _ in raids.shared_bosses(tx, user, now))
+        count = raids.active_count(tx, user, now)
         end = server_clock.week_end(now)
         campaign.update(bigBoss=count, bigbossStartTime=end - 604800, bigbossEndTime=end)
     configs = gacha.visible_configs(tx, catalog, now) if catalog else {}

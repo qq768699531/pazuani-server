@@ -2,7 +2,7 @@
 
 ## 客户端和存档
 
-- 只读核对 6.3.0 的 `INetReqCharaSell`、`CharaSellResponse`（dump.cs 第 72025 行附近）、`MyPageCharaSell` 的选择与回包处理。出售提交序列化的 `chara_list`，每份按武将 ID 和序号定位。响应的 `ryo`、`anitama` 是本批所得，`new_ryo`、`new_anitama` 为到账余额。使用实例的 `em_money`、`anitama`，没有另设按等级推算的价格。
+- 只读核对 6.3.0 的 `INetReqCharaSell`、`CharaSellResponse`（dump.cs 第 72025 行附近）、`MyPageCharaSell` 的选择与回包处理。出售提交序列化的 `chara_list`，每份按武将 ID 和序号定位。响应的 `ryo`、`anitama` 是本批所得，`new_ryo`、`new_anitama` 为到账余额。両暂按项目配置 `em_money`，あに玉按[觉醒出售规则](AWAKENED_SALE.md)逐名计价。
 - `MyPageCharaStorageRoom` 第 318–339、573–586 行和 dump.cs 第 66326、66358、66386 行附近分别对应选择、存放、取回。存放与出售按 `chara_id`、`serial_no` 读取，取回同时核对客户端传入的 `uid`。保留原拼写 `request_return_chara_wating_room`。主页持有上限取玩家当前扩容值，待机室上限 100 沿用项目规则，未找到原服上限的可靠资料。
 - 存放、取回和出售在同一玩家写事务内校验存档、位置、重复实例和容量，再整批写入。已编队及初始武将不能存放或出售，收藏或已加护武将不能出售。消耗最后一份后保留图鉴发现记录。保护条件是项目防误操作规则。
 
