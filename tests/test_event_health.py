@@ -1,0 +1,52 @@
+"""HP displayed by Android 6.3.0 for a server-selected encounter."""
+
+from unittest.mock import patch
+
+from game import server_clock
+from tests import test_survival_pending
+from tests.test_simulated_routes import SignedRequestCase
+
+
+class EventHealth(SignedRequestCase):
+    setUp = test_survival_pending.SurvivalPending.setUp
+
+    def assert_health(self, sequence, expected):
+        slot, = sequence["battle_sequence"][0]["slot_array"]
+        param = slot["param"]
+        # ARM64 BattleSlot.getHp (0x6D7904). The HUD does not use em_hpmax.
+        level = min(9999, slot["lv"] + slot["em_lvbalance"])
+        maximum = param["em_hpmini"] + slot["em_hpplus"] + int((level - 1) * param["em_hprate"])
+        self.assertEqual((param["em_hpnow"], maximum), (expected, expected))
+
+    def test_level_three_raid_agrees_with_ready(self):
+        now = server_clock.unix_seconds()
+        with patch("game.server_clock.unix_seconds") as clock:
+            for _ in range(3):
+                clock.return_value = now
+                self.post("request_bigboss_top")
+                boss, = self.post("request_bigboss_list", page_no=1)["bossList"]
+                now = boss["escapeTime"] + 1
+            target = dict(uid=boss["uniqueID"], finder_id=boss["finderID"], lv=boss["lv"])
+            ready = self.post("request_bigboss_ready", **target)
+            ally, = self.post("request_battle_friend_list", big_boss=True)["drawList"]
+            start = self.post("request_bigboss_battleSeq", **target, helper_id=ally["param"]["friend_id"],
+                              use_bp=ready["bpRates"][1]["point"])
+            self.assert_health(start["seq"], ready["bossParam"]["hp"])
+
+    def test_intermediate_tough_enemy_agrees_with_ready(self):
+        top = self.post("request_tough_enemy")
+        row = top["tough_enemy_data"][1]
+        ready = self.post("request_tough_enemy_ready", tough_enemy_id=top["tough_enemy_id"],
+                          difficulty=row["em_difficulty"], area_id=row["em_area_id"])
+        ally, = self.post("request_battle_friend_list", big_boss=False)["drawList"]
+        start = self.post("request_tough_enemy_event_start", area_id=row["em_area_id"],
+                          help_user_id=ally["param"]["friend_id"], cam_mode=True,
+                          attack_rate=ready["m_bpRates"][0]["m_atkRate"],
+                          em_tough_enemy_id=top["tough_enemy_id"], em_difficulty=row["em_difficulty"])
+        self.assert_health(start["m_battle_sequence"], ready["m_toughEnemyInfo"]["m_hp"])
+
+    def test_survival_second_area_keeps_its_configured_hp(self):
+        row = test_survival_pending.SurvivalPending.checkpoint(self)
+        request = dict(self.start, area_id=row["stage_data"][1], del_item=0)
+        start = self.post("request_survival_event_start", **request)
+        self.assert_health(start["m_battle_sequence"], 200)

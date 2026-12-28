@@ -59,6 +59,19 @@ def plan(rows, target):
             value = max(score(nxt, target) for nxt, _ in moves(changed)) * 0.8
         candidates.append((value, move))
     value, move = max(candidates, key=lambda item: item[0])
+    if not value:
+        # No clear in two moves. Only then search one layer deeper.
+        seen = set()
+        for first, start in moves(rows):
+            for second, _ in moves(first):
+                if second in seen:
+                    continue
+                seen.add(second)
+                best = max(score(end, target) for end, _ in moves(second))
+                if best * 0.64 > value:
+                    value, move = best * 0.64, start
+                if best >= 100:
+                    return move, value
     return move, value
 
 

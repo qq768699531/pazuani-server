@@ -81,8 +81,8 @@ def _slot_gain(materials):
 
 
 def _apply_grace(target, materials, capability, updated):
-    if any(not same_form(target, material) for material in materials):
-        raise ValueError("synthesis material does not match character")
+    if not materials:
+        raise ValueError("opening a grace slot requires a duplicate")
     maximum = capability
     current_slots = target.get("grace_num")
     if (type(maximum) is not int or not 1 <= maximum <= 2 or type(current_slots) is not int
@@ -125,17 +125,18 @@ def calculate(target, materials, mode, rules, progression, *, capability, campai
         if type(cost_rate) is not int or not 0 <= cost_rate <= MAX_INT:
             raise ValueError("invalid awakening cost")
         cost = cost_rate * (current + sum(level + 1 for level in material_levels))
-        if mode == "awake":
+        # MyPageCharaAwake sends the full list even on grace_synth (0x54BC04).
+        # addToGraceNum (0x7517B0) skips non-duplicates such as raccoons.
+        duplicates = [m for m in materials if same_form(target, m)]
+        if mode == "awake" or current < rules["awakening_max_level"]:
             _apply_awakening(target, materials, rules, current, material_levels, updated)
+        elif len(duplicates) != len(materials):
+            raise ValueError("only duplicates can open slots at maximum awakening")
+        if mode == "awake":
             if capability and target["grace_num"] < capability:
-                duplicates = (material for material in materials if same_form(target, material))
                 updated["grace_num"] = min(capability, target["grace_num"] + _slot_gain(duplicates))
         else:
-            _apply_grace(target, materials, capability, updated)
-            # MyPageCharaAwake sends grace_synth when the preview includes
-            # a new slot (0x54BC04). Keep the previewed awakening gain too.
-            if current < rules["awakening_max_level"]:
-                _apply_awakening(target, materials, rules, current, material_levels, updated)
+            _apply_grace(target, duplicates, capability, updated)
 
     if cost > MAX_INT:
         raise OverflowError("synthesis cost exceeds client range")

@@ -72,6 +72,45 @@ class AwakeningSlotTests(SignedRequestCase):
         self.post("request_grace_synth", synth_json=recipe, expected=400)
         self.assertEqual(self.post("request_mypage")["user_status"]["ryo"], response["new_ryo"])
 
+    def test_mixed_awakening_opens_only_the_duplicates_slot_and_charges_both_materials_once(self):
+        user = "2"
+        character_inventory.acquire_starter(self.db, user, 1, 5, self.catalog)
+        player.mark_tutorial_complete(self.db, user)
+        for char, serial in ((5, 1), (788, 0)):
+            material = character_definitions.stock_character(self.catalog, char, serial, db=self.db)
+            self.assertTrue(character_inventory.grant(self.db, user, material))
+        page = self.post("request_mypage_chara", user)
+        self.assertIn(dict(chara_id=788, rarity=4), page["awakeRaccoonDog"])
+        before = self.post("request_mypage", user)["user_status"]["ryo"]
+        self.post("request_equip_data", user)
+        self.post("request_evo_item_stock", user)
+        recipe = json.dumps(dict(char_id=5, serial_no=0, material=[
+            dict(char_id=788, serial_no=0), dict(char_id=5, serial_no=1)]))
+        result = self.post("request_grace_synth", user, synth_json=recipe)
+        self.assertEqual(result["new_param"]["awake_param"]["lv"], 2)
+        self.assertEqual(result["new_param"]["grace_num"], 1)
+        self.assertEqual(result["new_ryo"], before - 200)
+        self.post("request_grace_synth", user, synth_json=recipe, expected=400)
+        owned, = self.post("request_mypage_chara_stockchara", user)["stockCharaList"]
+        self.assertEqual(owned, result["new_param"])
+        self.assertEqual(self.post("request_mypage", user)["user_status"]["ryo"], before - 200)
+
+    def test_grace_never_spends_a_raccoon_without_a_duplicate_or_after_max_awakening(self):
+        for char, serial in ((5, 0), (5, 1), (788, 0)):
+            unit = character_definitions.stock_character(self.catalog, char, serial, db=self.db)
+            if (char, serial) == (5, 0):
+                unit["awake_param"].update(lv=99, lv_max=True)
+            self.assertTrue(character_inventory.grant(self.db, "1", unit))
+        with activities.transaction(self.db) as tx:
+            wallet.change(tx, "1", money=100000)
+        before = self.post("request_mypage")["user_status"]["ryo"], self.post("request_stock")
+        raccoon = dict(char_id=788, serial_no=0)
+        duplicate = dict(char_id=5, serial_no=1)
+        for char, materials in ((1, [raccoon]), (5, [duplicate, raccoon])):
+            recipe = json.dumps(dict(char_id=char, serial_no=0, material=materials))
+            self.post("request_grace_synth", synth_json=recipe, expected=400)
+        self.assertEqual((self.post("request_mypage")["user_status"]["ryo"], self.post("request_stock")), before)
+
     def test_awakening_page_refreshes_equipped_starter_and_stock_after_opening_a_slot(self):
         user = "2"
         character_inventory.acquire_starter(self.db, user, 1, 5, self.catalog)

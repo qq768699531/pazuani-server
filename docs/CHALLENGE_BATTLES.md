@@ -57,3 +57,17 @@ Android 6.3.0 的 MyPageSurvivalStart 选择菜单类型 3，置活动标志并�
 确认时只读本人仍有效且未结算的生存战，按活动页同一配置核对消耗。重复确认不扣费。首关扣 3 士气沿用项目配置。[原服合战介绍](https://app.famitsu.com/20130213_128457/)和玩家问卷均不足以确认生存战的具体费用与扣款时点。
 
 MyPageResult.survivalUserUpdate 在 0x5F17A4–0x5F1840 按难度读取课程原通关次数。当前区域索引加一仍小于 em_stage_num 时，times 不变、stage_num 为该索引加一。末关完成后 times 加一、stage_num 归零。服务端以已结算进度核对，不依赖客户端上报来增发战果。
+
+## 战斗副本的固定生命
+
+Android 6.3.0 的 GameDirector_methods.txt 第 919 行从敌方战斗槽调用 getHp。ARM64 BattleSlot.getHp 在 0x6D7904–0x6D7960 从 em_hpmini 和 em_hpplus 取基础值与附加值，再加上 `trunc((min(9999, lv + em_lvbalance) - 1) * em_hprate)`。即使 em_hpmax 与 em_hpmini 相等，成长仍生效。[上轮协战](RAID_COOP.md)的原始截图 artifacts/duo19/A3board.png 在 3 级开战时显示 1500/1502。
+
+妖魔、强敌开战的 hp 已是服务端记录的剩余值，生存战传入本关完整生命。battles.build 只对战斗副本置零生命成长，保留现有攻击、防御、敌人等级及玩家武将数值。双六、觉醒、探索和物语调用该函数时均为 1 级。普通合战和曜日活动另走 normal_battles.sequence，沿用[各自的成长设置](NORMAL_CAMPAIGN.md)。[签名回归](../tests/test_event_health.py)核对三档出现偏差的实际值。数值依据现有项目配置，原服攻略与玩家问卷均未规定这些生命值。
+
+## 曜日初级与生存战实测
+
+6.3.0 桥接包、独立教学完成档。按[原服帮助](https://www.racjin.co.jp/pazani/help/c.html)周一为魔属性。问卷 03:29:57 提到属性素材掉落，本次单场结果不证明掉率。活动列表「曜日限定合戦　魔」选初級，实发 mypage_stage → mypage_area → battle_friend_list → chara_boost_data → mypage_battle_start → adv_part_data → battleSeq → battle_compo → user_item → chara_boost_data → useStamina。area_id 为 64001，battleSeq 的 help_user_id 为 -1，useStamina 同名字段为本人 2，不能复用为同一个助战对象。
+
+四波结束后 battle_clr 的 btlclr_json 只含 area_id，另有 medal_boost_rate=1.0。随后 mission_update_battle_param、update_money、mypage。战果显示 100 両、20 经验、武将和两件素材，11000→11100 両，士气 20→18。确认后 mypage、support_bonus（myId=2，tgtId=-1，isFriend=true，point=0）、num_stock_chara。关闭说明及友情点窗口，回到活动列表。见 artifacts/duo19/server21.log、B21clear.png 和 B21return.png。
+
+加载固定生命修正后，生存战第二、第三关分别显示 200/200 和 300/300，截图 B23second.png 和 B23third.png。本轮强敌和妖魔同一公式仅做签名回归。
