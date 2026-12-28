@@ -2,6 +2,7 @@
 
 from unittest.mock import patch
 
+from game.network_response import NETWORK_RESPONSE_ID
 from tests import test_raid_live
 from tests.test_simulated_routes import SignedRequestCase
 
@@ -19,6 +20,15 @@ class RaidLateSelection(SignedRequestCase):
         rows = self.post("request_bigboss_list", "2", page_no=1)["bossList"]
         shared, = (row for row in rows if row["uniqueID"] == own["uniqueID"])
         return shared, dict(uid=shared["uniqueID"], finder_id=shared["finderID"], lv=shared["lv"])
+
+    def test_delayed_help_for_escape_does_not_share_replacement(self):
+        own, = self.post("request_bigboss_list", page_no=1)["bossList"]
+        with patch("game.server_clock.unix_seconds", return_value=own["escapeTime"]):
+            replacement, = self.post("request_bigboss_list", page_no=1)["bossList"]
+            self.post("request_bigboss_help", uid=own["uniqueID"],
+                      expected=NETWORK_RESPONSE_ID.RETCODE_BIGBOSS_ESCAPE)
+            self.assertTrue(replacement["helpUsable"])
+            self.assertEqual(self.post("request_bigboss_list", page_no=1)["bossList"], [replacement])
 
     def test_friend_ready_keeps_escape_code_after_finder_refreshes(self):
         # MyPageRaidConfirmation.connectError distinguishes DEAD (2008) from ESCAPE (2009).
@@ -39,6 +49,8 @@ class RaidLateSelection(SignedRequestCase):
         self.post("request_bigboss_top")
         with patch("game.server_clock.unix_seconds", return_value=shared["escapeTime"]):
             self.post("request_bigboss_ready", "2", **selection, expected=2008)
+            self.post("request_bigboss_help", uid=shared["uniqueID"],
+                      expected=NETWORK_RESPONSE_ID.RETCODE_BIGBOSS_DEAD)
 
     def test_friend_battle_start_arriving_after_escape_does_not_spend_bp(self):
         shared, selection = self.select_shared()

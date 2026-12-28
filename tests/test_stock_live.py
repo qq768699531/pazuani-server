@@ -5,6 +5,7 @@ from concurrent.futures import ThreadPoolExecutor
 
 import database.player
 from game import character_definitions, character_inventory
+from game.network_response import NETWORK_RESPONSE_ID
 from tests.test_simulated_routes import SignedRequestCase
 
 
@@ -41,6 +42,17 @@ class StockLiveTests(SignedRequestCase):
         self.assertEqual(self.post("request_update_money")["money"], sale["new_ryo"])
         entry = next(e for e in self.post("request_dukan")["chara_array"] if e["param"]["em_id"] == 73)
         self.assertEqual((entry["got_flag"], entry["find_flag"]), (0, 1))
+
+    def test_favorite_survives_storage_round_trip_and_still_blocks_sale(self):
+        self.post("request_update_favorites_user_stock",
+                  chara_list=json.dumps([dict(chara_id=73, serial_no=0, favorites=1)]),
+                  isStorageRoom=False)
+        self.post(self.send, chara_list=self.rows)
+        stored, = self.post(self.room)["stockCharaList"]
+        self.assertEqual(stored["favorites"], 1)
+        self.post(self.take, chara_list=json.dumps([dict(chara_id=73, serial_no=0, uid=stored["uid"])]))
+        self.assertEqual(self.post(self.room)["stockCharaList"], [])
+        self.post(self.sell, chara_list=self.rows, expected=NETWORK_RESPONSE_ID.RETCODE_FAVORITE_ERROR)
 
     def test_retrieve_cannot_overfill_the_active_stock(self):
         self.post(self.send, chara_list=self.rows)

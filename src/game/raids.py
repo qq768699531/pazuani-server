@@ -323,7 +323,15 @@ def handle(db, user, action, data, catalog):
                         model_id=bosses[0]["modelID"],
                         remaining_num=len(bosses))
         if action == "bigboss_help":
-            if not own or own["boss"]["uniqueID"] != data.get("uid") or not own["boss"]["hp"]:
+            if own and own["boss"]["uniqueID"] != data.get("uid"):
+                # MyPageRaidConfirmation can still show the previous encounter.
+                # Use its terminal state for the message, never for sharing.
+                previous = tx.snapshot(user, "raid_previous")
+                if (previous and previous["boss"]["uniqueID"] == data.get("uid")
+                        and _boss(previous, now, True)["escaped"]):
+                    raise RaidError(NETWORK_RESPONSE_ID.RETCODE_BIGBOSS_ESCAPE)
+                raise RaidError(NETWORK_RESPONSE_ID.RETCODE_BIGBOSS_DEAD)
+            if not own or not own["boss"]["hp"]:
                 raise RaidError(NETWORK_RESPONSE_ID.RETCODE_BIGBOSS_DEAD)
             if now >= own["boss"]["escapeTime"]:
                 raise RaidError(NETWORK_RESPONSE_ID.RETCODE_BIGBOSS_ESCAPE)

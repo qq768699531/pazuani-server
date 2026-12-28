@@ -78,6 +78,9 @@
 | mail_open，赠将附件可领取 | 200 / 0 | updateChara 为 true，updateItem 为 false，领取一次。再次打开不重复入库 | 模拟器及签名测试 |
 | mail_open，赠将仍满仓 | 200 / 0 | 只查看正文，附「未受領」及腾出空位提示。money、anitama 均为 0，updateChara、updateItem 均为 false。服务端保留未读与附件 | 用户指定、模拟器与签名测试 |
 | mail_all_open，含满仓赠将 | 200 / 0 | 按接收时间、UID 升序处理，放不下的赠将整封保留。只汇总可领取的奖励。原包批量响应无 updateChara 字段 | 用户指定、模拟器与签名测试 |
+| send_chara_storage_room、return_chara_wating_room，已收藏副本正常转移 | 200 / 0 | 保留星标。页面能识别 2017，但收藏本身不阻止存取 | [模拟器与签名测试](STOCK_LIVE.md) |
+| bigboss_ready、bigboss_help，目标逃走 | 200 / 2009 | 刷新妖魔列表，底栏仍可进入武将。求援按照本人 uid 对应的目标判断，不能分享新目标 | [模拟器与签名测试](RAID_COOP.md) |
+| bigboss_help，上一只已击败 | 200 / 2008 | 保持击败状态，即使时间已过逃走期限 | 签名测试 |
 | stock_sell，列表含已收藏武将 | 200 / 2017 | 返回收藏保护提示，整批回滚。编队、初始武将、已装备宝珠等其他保护不套用此码 | 原包与签名测试 |
 | synth、awake_synth、grace_synth，消耗素材已收藏 | 200 / 2017 | 不消耗素材或両，目标武将本身的收藏标记不触发此错误 | 原包与签名测试 |
 | grace_hoju_synthesis，素材狐已收藏 | 200 / 2017 | 不消耗狐狸，不替换宝珠。通用通信错误，点 OK 重发。重启重读库存 | 原包实测与签名测试 |
@@ -126,3 +129,7 @@
 MyPageAnitamaExchange 0x71B184–0x71B1AC 对 id 减 2013，按 0xDED1CA 跳表分到 0x71B1B0、0x71B590、0x71B530、0x71B560，分别显示 mypage_msg.txt 第 814–817 行。不能把余额不足、库存容量和商品限量合并。
 
 server45.log、B45no、ok、full、fresh、next、wallet。素材标签 exchange_type=1，炎丸薬的 em_id=1001001，价格 50。余额 0 触发 2014，库存 99 且余额 10000 触发 2016。两个弹窗 OK 都重读原标签。随后兑换 1001002 成功，回本阵余额 9950。测试中从外部改变余额，列表刷新不保证同步顶栏，确认扣费要同时核对账本和 mypage。
+
+## 饭屋错误窗口
+
+MyPageRestaurantMenuBase 0x6397A8 检查 INetBase.isError，错误路径 0x6397CC 进入 CreateNetworkErrorWindow。ResponseHeader.isNoRyo（0x6D693C）比较 401，未找到此页面调用它的证据。现有 [饭屋规则](RESTAURANT_HOME.md) 保持不变，未确认 401 能避免返回标题。

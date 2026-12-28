@@ -79,3 +79,11 @@ Android 6.3.0 的 TitleDirector_methods.txt 第 428–448 行读取存档返回�
 - 第 3 只，双方各用 2 斗志并先进入棋盘。A 上报 3796，计 1500，新增 160 点、160 幻玉、400 両（含三档奖励）、20 经验。B 随后上报 1700，看到讨伐成功但本次新增为零。两份账在迟到请求前后及回到主页后均为 A 1425 両、25 经验、190 点、190 幻玉，B 1100 両、20 经验、31 点、31 幻玉。
 
 上述数值验证项目已选规则，不作为原服奖励表依据。本地证据在 artifacts/duo19 下的 server5.log、Apoints.png、Bafter.png、Bstale.png、BexpiredReady.png、B2expired.png、A3result.png 和 B3result.png。
+
+## 旧确认页的应援请求
+
+6.3.0 的 INetReqBigBossHelp 只带选中妖魔的 uid。MyPageRaidConfirmation.connectError 与 ready 共用逃走、击败分支。刷新列表会把刚结束的妖魔移到 raid_previous。求援时只用本人的上一场记录识别逃走，不向上一场或替换后的目标发送求援。更早且无法匹配的请求维持 2008。
+
+隔离实测时在 Lv2 确认页保存模拟器快照，推进服务端时钟 3601 秒，返回列表生成 Lv3，仅恢复模拟器。点击「応援要請」实际发送 bigboss_help(uid=1-2)，修复前签名测试得到 2008，修复后实机界面显示「妖魔が逃走したので討伐できません。」并自动重读 bigboss_list。随后点武将，收到 mypage_chara、mypage、equip_data、evo_item_stock。截图 B49help、B49refresh、B49old、B49recovered。
+
+另见 [2013 年法米通报道](https://app.famitsu.com/20130213_128457/)。MyPageRaidList 0x62AC3C–0x62AD04 在空位检查道具 10，INetReqUseItem 默认数量 1。实测 user_item → bigboss_top → bigboss_list，现服自动生成个人目标，持符 0。掉落和切换条件待确认。
