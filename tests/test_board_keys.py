@@ -18,7 +18,7 @@ class BoardKeys(test_board_events.BoardEventCase):
             tx.put("7", "sugoroku.pos", 8)
         board = self.roll(1)
         result = self.land(board, 1, 1)
-        self.land(board, 1, 1, expected=2501)
+        self.assertEqual(self.land(board, 1, 1), result)
         self.assertEqual(result["lap_num"], lap)
         self.assertTrue(result["is_goal_reward"])
         return result["goal_reward_name"]

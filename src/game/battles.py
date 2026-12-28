@@ -1,4 +1,5 @@
 """Shared battle payloads, area IDs and transactional costs for v63000 events."""
+import threading
 import uuid
 import random
 from copy import deepcopy
@@ -12,6 +13,11 @@ from game import server_clock
 from game import shop_limits
 from game import tutorial_catalog
 from game import wallet
+
+# Battle writes can lock overlapping formation rows and empty run
+# ranges even for unrelated players. Queue before taking a DB lease.
+write_gate = threading.Lock()
+
 
 RATES = {1: 1.0, 2: 2.5, 3: 4.0}
 

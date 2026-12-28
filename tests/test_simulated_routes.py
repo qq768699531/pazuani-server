@@ -1582,8 +1582,8 @@ class SimulationTests(SignedRequestCase):
         self._roll_board(2)
         before = wallet.balance(self.db, "1")["money"]
         move = dict(sugoroku_id=1, pos_id=3, mass_id=4, add_lap_num=0, move_cnt=0, friendStepItemIdList="[]")
-        self.post("request_sugoroku_user_update", **move)
-        self.post("request_sugoroku_user_update", **move, expected=2501)
+        receipt = self.post("request_sugoroku_user_update", **move)
+        self.assertEqual(self.post("request_sugoroku_user_update", **move), receipt)
         self.assertEqual(wallet.balance(self.db, "1")["money"], before+20)
 
     def test_boards(self):
@@ -1597,8 +1597,8 @@ class SimulationTests(SignedRequestCase):
             self.post("request_sugoroku_dice_throw_again", sugoroku_id=1, expected=2501)
             move = dict(sugoroku_id=1, pos_id=pos, mass_id=board["map_param"][pos-1]["mass_id"],
                         add_lap_num=int(pos == 2), move_cnt=0, friendStepItemIdList="[]")
-            self.post("request_sugoroku_user_update", **move)
-            self.post("request_sugoroku_user_update", **move, expected=2501)
+            receipt = self.post("request_sugoroku_user_update", **move)
+            self.assertEqual(self.post("request_sugoroku_user_update", **move), receipt)
         self.assertEqual(self.post("request_sugoroku")["sugoroku_player"]["lap_num"], 1)
         self.assertEqual(wallet.balance(self.db, "1")["money"], old)
         reward, = self.post("request_mail_list", page=1)["mailList"]

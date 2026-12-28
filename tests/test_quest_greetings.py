@@ -16,6 +16,9 @@ class QuestGreetingTests(BoardEventCase):
             with self.subTest(mode=mode, borrow=borrow):
                 self.act(mode, "7")
                 self.act(mode, "8")
+                if borrow:
+                    for player in ("7", "8"):
+                        self.act("quest_user_move", player, quest_id=1, map_id=1, is_return=False)
                 ready = Barrier(2, timeout=10)
 
                 def refresh(user):

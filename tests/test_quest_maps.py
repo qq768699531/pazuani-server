@@ -1,12 +1,75 @@
 """Signed requests with isolated QuestParam fixtures."""
 import json
 import unittest
+from concurrent.futures import ThreadPoolExecutor
+from threading import Barrier
 from unittest.mock import patch
 
 import database.player
 from game import quest_map_assets
 from game import wallet
 from . import test_simulated_routes
+from .test_board_events import BoardEventCase
+
+
+class MovementRetries(BoardEventCase):
+    def preview(self, returning=False):
+        self.act("quest_user_move", quest_id=1, map_id=1, is_return=returning)
+
+    def step(self, start, end, kind=-1, param=0, **extra):
+        return dict(quest_id=1, map_id=1, old_pos_id_x=36, old_pos_id_y=start,
+                    pos_id_x=36, pos_id_y=end, obj_type=kind, param1=param,
+                    set_hp_rate=1.0, is_symbol_encount=kind == 29, is_warp=False,
+                    help_user_id=-1, help_chara_id=0, help_chara_awake=0,
+                    search_point_id_list="[1]", friendStepItemIdList="[]", friendStepItemNumList="[]") | extra
+
+    def test_retry_uses_the_exact_previewed_move_without_charging_twice(self):
+        self.act("quest")
+        self.preview()
+        move = self.step(101, 100, 13, 1, search_point_id_list="[1,5]")
+        ready = Barrier(2, timeout=10)
+
+        def collect(_):
+            ready.wait()
+            return self.act("quest_user_update", **move)
+
+        with ThreadPoolExecutor(2) as pool:
+            first, second = pool.map(collect, range(2))
+        self.assertEqual(first, second)
+        for changed in (dict(param1=True), dict(set_hp_rate=1), dict(help_user_id=0),
+                        dict(search_point_id_list="[]"), dict(friendStepItemNumList="[20]")):
+            self.act("quest_user_update", **(move | changed), expected=2502)
+        self.assertEqual(self.act("quest_user_update", **move), first)
+        player = self.act("quest")["quest_player"]
+        self.assertEqual((player["key_num_array"][0], player["remaining_step_num"], player["search_point"]),
+                         (1, 4, 3))
+        self.act("quest_user_update", **move, expected=2502)
+
+    def test_new_preview_and_revisiting_the_same_tile_do_not_replay_an_older_step(self):
+        back = self.step(100, 101, 40)
+        onward = self.step(101, 100)
+        self.act("quest_user_update", **self.step(101, 100, 13, 1))
+        self.preview()
+        self.act("quest_user_update", **back)
+        self.preview()
+        self.act("quest_user_update", **back, expected=2502)
+        self.act("quest_user_update", **onward)
+        self.preview()
+        self.act("quest_user_update", **back)
+        self.preview(True)
+        self.act("quest_user_update", **back, expected=2502)
+        self.assertEqual(self.act("quest")["quest_player"]["remaining_step_num"], 1)
+
+    def test_starting_a_guard_battle_expires_the_movement_receipt(self):
+        self.quest_step(36, 100, 13)
+        self.preview()
+        guard = self.step(100, 99, 29, 1)
+        result = self.act("quest_user_update", **guard)
+        self.assertEqual(self.act("quest_user_update", **guard), result)
+        self.act("quest_event_start_symbol_encount", help_user_id=-1, cam_mode=True, em_quest_id=1,
+                 map_id=1, pos_id_x=36, pos_id_y=99, obj_type=29)
+        self.clear(62004)
+        self.act("quest_user_update", **guard, expected=2502)
 
 
 class QuestTests(unittest.TestCase):

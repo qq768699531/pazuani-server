@@ -4,7 +4,7 @@ import logging
 import secrets
 
 import database.character
-from database import gacha as gacha_store, gift_store
+from database import activities, gacha as gacha_store, gift_store
 from database.core import snapshot_reader
 from game import battle_drops, battles, event_boards, friends, gifts, quest_campaign, server_clock, shop_limits, wallet
 from game.quest_map_assets import load_map
@@ -12,6 +12,9 @@ from game.quest_map_assets import load_map
 
 # ExportedProject/Assets/GameObject/ui_quest.prefab, sprite names chip_<image_no>.
 CHIPS = set(range(1, 25)) - {11}
+MOVE_FIELDS = ("quest_id map_id old_pos_id_x old_pos_id_y pos_id_x pos_id_y obj_type param1 "
+               "set_hp_rate is_symbol_encount is_warp help_user_id help_chara_id help_chara_awake "
+               "search_point_id_list friendStepItemIdList friendStepItemNumList").split()
 
 
 def _fields(row, names):
@@ -217,6 +220,12 @@ def _state(tx, user, param, prefix):
     return player
 
 
+def _door_request(data):
+    fields = ("quest_id", "map_id", "pos_id_x", "pos_id_y", "obj_type",
+              "helper_id", "help_chara_id", "help_chara_awake")
+    return {key: data[key] for key in fields if key in data}
+
+
 def _door(tx, user, data, obj, prefix, player, unlocks):
     if not obj or not 7 <= obj["type"] <= 12 or not _matches(data, obj_type=obj["type"]):
         raise LookupError("unknown door")
@@ -224,13 +233,15 @@ def _door(tx, user, data, obj, prefix, player, unlocks):
     opened = index < 0 or bool(player["key_num_array"][index])
     skill = unlocks.get(obj["type"])
     saved = bool(opened and skill and secrets.randbelow(100) < skill[0])
+    response = dict(is_open=opened, is_unlock_skill=saved, unlock_skill_chara_name=skill[1] if saved else "",
+                    unlock_skill_name=skill[2] if saved else "")
     if opened:
         if index >= 0 and not saved:
             tx.put(user, prefix + f"key.{index}", player["key_num_array"][index]-1)
         tx.put(user, prefix + "used." + str(obj["uid"]), 1)
-        tx.store(user, prefix + "door", dict(x=obj["pos_id_x"], y=obj["pos_id_y"], kind=obj["type"]))
-    return dict(is_open=opened, is_unlock_skill=saved, unlock_skill_chara_name=skill[1] if saved else "",
-                unlock_skill_name=skill[2] if saved else "")
+        tx.store(user, prefix + "door", dict(x=obj["pos_id_x"], y=obj["pos_id_y"], kind=obj["type"],
+                                            request=_door_request(data), response=response))
+    return response
 
 
 def _movable(grid, masses, player, x, y):
@@ -401,6 +412,7 @@ def encounter(db, tx, user, action, data):
         "ene_encount_table_id": ticket["table"]}
     if not _matches(data, **fields):
         raise LookupError("invalid quest battle position")
+    tx.store(user, _prefix(param)+"move", None)
     return ticket
 
 
@@ -485,6 +497,13 @@ def handle(db, tx, user, action, data, catalog, assets=None):
     for field in ("quest_id", "map_id"):
         if field in data and _integer(data[field]) != param[field]:
             raise LookupError("wrong quest map")
+    prefix = _prefix(param)
+    if action in ("quest_init", "quest"):
+        # The caller already holds this player's save lock. Avoid locking
+        # absent receipt ranges while both friends refresh their maps.
+        view = activities.Activities(snapshot_reader(tx.definition_connection()))
+        if view.snapshot(user, prefix+"move") is not None:
+            tx.store(user, prefix+"move", None)
     if action == "quest_init":
         return _init(db, tx, user, config, param, catalog, assets)
     # INetReqQuest sends helper details only. An event definition can change
@@ -507,7 +526,6 @@ def handle(db, tx, user, action, data, catalog, assets=None):
             held = tx.value(user, _prefix(param) + f"key.{index}", param["quest_player"]["key_num_array"][index])
             text = text.format(keys=held)
         return {"text": text}
-    prefix = _prefix(param)
     if action == "explorer_event_start":
         if not _matches(data, area_id=battles.BOARD_AREAS["quest"]):
             raise LookupError("invalid exploration area")
@@ -519,9 +537,26 @@ def handle(db, tx, user, action, data, catalog, assets=None):
         return _report(tx, user, action, data, param, prefix)
     if action == "quest_user_get_present":
         return event_boards.claim_presents(tx, user, "quest", data)
+    if action in ("quest", "quest_open_door"):
+        door = (view if action == "quest" else tx).snapshot(user, prefix+"door")
+        if door and "request" in door:
+            # NetworkManager.retryNetRequest resends INetReqQuestOpenDoor before
+            # movement. A fresh board already shows the open tile.
+            if action == "quest_open_door":
+                request = _door_request(data)
+                if request.keys() == door["request"].keys() and _matches(request, **door["request"]):
+                    return door["response"]
+            else:
+                del door["request"], door["response"]
+                tx.store(user, prefix+"door", door)
     source = dict(config, quest_player=param["quest_player"],
                   quest_search_point=param["quest_search_point"])
     player = _state(tx, user, param, prefix)
+    if action == "quest_user_update":
+        move = tx.snapshot(user, prefix+"move")
+        if move and "request" in move and _matches(data, **move["request"]) and (
+                _position(data, grid) == _position(player, grid)):
+            return move["response"]
     bonus, source["unlocks"] = 0, {}
     if "quest" in config:
         ally = _ally(tx, user, action, data, catalog)
@@ -548,7 +583,8 @@ def handle(db, tx, user, action, data, catalog, assets=None):
         shown = [dict(x=f["pos_id_x"], y=f["pos_id_y"]) for f in param["quest_friend"]]
         if shown:
             param["friend_step_param"] = [dict(event_boards.FRIEND_STEP)]
-        tx.store(user, prefix+"greetings", shown or None)
+        if view.snapshot(user, prefix+"greetings") != (shown or None):
+            tx.store(user, prefix+"greetings", shown or None)
         return param
     steps = player["remaining_step_num"]
     if action in ("quest_charge", "use_bp_quest"):
@@ -586,12 +622,26 @@ def handle(db, tx, user, action, data, catalog, assets=None):
         return event_boards.quest_present(tx, user, data, prefix, box["uid"])
     if action == "quest_user_move":
         if data.get("is_return"):
+            tx.store(user, prefix+"move", None)
             return {"remaining_step_num": steps}
         if not steps:
             raise LookupError("no steps left")
+        # SelectPlMoveMass requests a preview before updating a single tile.
+        preview = dict(preview=True) if data.get("is_return") is False else None
+        tx.store(user, prefix+"move", preview)
         return {"remaining_step_num": steps-1}
     if action not in ("quest_user_update", "quest_open_door"):
         raise LookupError("unknown quest action")
-    if action == "quest_user_update" and data.get("is_warp"):
+    if action == "quest_open_door":
+        return _move(tx, user, source, param, grid, masses, prefix, data, action)
+    if data.get("is_warp"):
+        tx.store(user, prefix+"move", None)
         return _return_to_start(tx, user, param, grid, masses, prefix, data)
-    return _move(tx, user, source, param, grid, masses, prefix, data, action)
+    response = _move(tx, user, source, param, grid, masses, prefix, data, action)
+    if move:
+        receipt = None
+        if (move.get("preview") and _position(data, grid) != _position(player, grid)
+                and data.get("is_warp") is False and all(key in data for key in MOVE_FIELDS)):
+            receipt = dict(request={key: data[key] for key in MOVE_FIELDS}, response=response)
+        tx.store(user, prefix+"move", receipt)
+    return response

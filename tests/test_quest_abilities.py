@@ -119,9 +119,10 @@ class QuestAbilities(BoardEventCase):
             self.assertEqual(result, dict(is_open=True, is_unlock_skill=True,
                                           unlock_skill_chara_name="花屋・細川ガラシャ",
                                           unlock_skill_name="アンロック・ブロンズLV3"))
-            self.act("quest_open_door", **gate, expected=2502)
+            self.assertEqual(self.act("quest_open_door", **gate), result)
             roll.assert_called_once_with(100)
         self.assertEqual(self.act("quest")["quest_player"]["key_num_array"][0], 1)
+        self.act("quest_open_door", **gate, expected=2502)
         silver = self.gate(2)
         self.give_key(silver)
         with patch("secrets.randbelow", return_value=0):

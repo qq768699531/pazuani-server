@@ -1,11 +1,13 @@
 """Exercise v63000 mission starts, debits, rewards and retries on isolated MySQL."""
 import json
 import tempfile
+from concurrent.futures import ThreadPoolExecutor
+from threading import Barrier
 from unittest.mock import patch
 
 import database.activities
 import database.player
-from game import character_definitions, character_inventory, gacha, server_clock, wallet
+from game import character_definitions, character_inventory, gacha, missions, server_clock, wallet
 from tests import fixtures
 from tests.mysql_instance import test_db
 from tests.test_simulated_routes import SignedRequestCase
@@ -25,6 +27,57 @@ class ChallengeTests(SignedRequestCase):
     def count(self, item):
         with database.activities.transaction(self.db) as tx:
             return tx.item_count("1", item)
+
+    def test_reciprocal_challenge_helpers_can_start_and_resume(self):
+        self.simultaneous_starts((2, 1))
+
+    def test_independent_challenges_can_start_and_resume(self):
+        self.simultaneous_starts((-1, -1))
+
+    def simultaneous_starts(self, helpers):
+        character_inventory.acquire_starter(self.db, "2", 0, 1, self.catalog)
+        database.player.mark_tutorial_complete(self.db, "2")
+        self.post("request_request_friend", tgt_id=2)
+        self.post("request_approval_friend", "2", tgt_id=1)
+
+        def both(action, **params):
+            ready = Barrier(2, timeout=10)
+
+            def send(user, helper):
+                data = dict(params, help_user_id=helper) if action.endswith("_event_start") else params
+                ready.wait()
+                return self.post(action, user, **data)
+
+            with ThreadPoolExecutor(max_workers=2) as pool:
+                return list(pool.map(send, ("1", "2"), helpers))
+
+        for mode, params in (
+            ("tough_enemy", dict(em_tough_enemy_id=1, em_difficulty=1, area_id=63001, attack_rate=1.0)),
+            ("survival", dict(area_id=63101, del_item=1, last_area=0)),
+        ):
+            with self.subTest(mode=mode):
+                runs = both(f"request_{mode}_event_start", cam_mode=True, **params)
+                keys = [run["m_battle_sequence"]["return_key"] for run in runs]
+                self.assertNotEqual(*keys)
+                if mode == "tough_enemy":
+                    both("request_tough_enemy_useBp", useBp=1)
+                else:
+                    both("request_useStamina", area_id=params["area_id"], cam_mode=True, use_stamina=-1)
+                for user, key in zip(("1", "2"), keys):
+                    self.assertTrue(self.post("request_battle_return_check", user, return_key=key)["battle"])
+                if mode == "tough_enemy":
+                    both("request_tough_enemy_user_update", tough_enemy_id=1, difficulty=1, damage=500,
+                         medal_log10=2, medal_boost_rate=1)
+                    with database.activities.transaction(self.db) as tx:
+                        self.assertEqual([tx.item_count(user, 19) for user in ("1", "2")], [200, 200])
+                else:
+                    both("request_survival_area_clear", survival_id=1, difficulty=1, area_index=0,
+                         reward_id=1, cam_mode=True)
+                    results = both("request_battle_clr", btlclr_json=json.dumps(dict(area_id=params["area_id"])),
+                                   b_survival=1, b_sugoroku=0)
+                    self.assertEqual([r["survivla_get_item"][0]["m_num"] for r in results], [50, 50])
+                for user, key in zip(("1", "2"), keys):
+                    self.assertFalse(self.post("request_battle_return_check", user, return_key=key)["battle"])
 
     def test_abandoned_runs_expire_without_reward_or_losing_the_previous_damage(self):
         now = server_clock.unix_seconds()
@@ -140,6 +193,40 @@ class ChallengeTests(SignedRequestCase):
         self.post("request_boss_get_persuasion", **choice, expected=400)
         self.assertEqual(self.count(7), 1)
         self.assertEqual(self.post("request_num_stock_chara")["num"], before+1)
+
+    def test_tough_victory_returns_the_paid_result_before_mission_report(self):
+        row = self.post("request_tough_enemy")["tough_enemy_data"][0]
+        ready = self.post("request_tough_enemy_ready", tough_enemy_id=1, difficulty=1, area_id=row["em_area_id"])
+        route = "request_mission_update_battle_param"
+        report = dict.fromkeys((key for key, _, _ in missions.GOALS), 5)
+        report["defeat_enemy_array"] = []
+        before = wallet.balance(self.db, "1")["money"]
+        for damage in (100, 400):
+            start = self.post("request_tough_enemy_event_start", area_id=row["em_area_id"],
+                              help_user_id=-1, cam_mode=True, attack_rate=ready["m_bpRates"][0]["m_atkRate"],
+                              em_tough_enemy_id=1, em_difficulty=1)
+            self.post("request_tough_enemy_useBp", useBp=1)
+            clear = dict(btlclr_json=json.dumps(dict(area_id=start["m_area_param"]["area_id"])),
+                         b_survival=0, b_sugoroku=0, sugoroku_id=0, puzzle_mission_clear_num=0, medal_boost_rate=1.0)
+            self.post("request_battle_clr", **clear, expected=400)
+            hit = dict(tough_enemy_id=1, difficulty=1, damage=damage, medal_log10=2, medal_boost_rate=1.0)
+            self.post("request_tough_enemy_user_update", **hit)
+            if damage == 100:
+                self.post("request_battle_clr", **clear, expected=400)
+                self.post(route, **report, http=409)
+                self.assertEqual((self.count(19), wallet.balance(self.db, "1")["money"]), (0, before))
+        self.assertEqual((self.count(19), wallet.balance(self.db, "1")["money"]), (200, before+50))
+        self.post("request_battle_clr", **dict(clear, b_sugoroku=1), expected=400)
+        self.post("request_battle_clr", **dict(clear, btlclr_json='{"area_id":63002}'), expected=400)
+        result = self.post("request_battle_clr", **clear)
+        self.assertEqual((result["clr_num"], result["get_money"], result["get_exp"]), (1, 50, 10))
+        self.assertTrue(result["lv_param"])
+        self.post(route, **report)
+        self.post("request_tough_enemy_user_update", **hit)
+        self.assertEqual(self.post("request_battle_clr", **clear), result)
+        self.post(route, **dict(report, max_chain_num=6), http=409)
+        self.assertEqual(self.post("request_mission")["m_user_data"][0]["em_mission_line"], 0)
+        self.assertEqual((self.count(19), wallet.balance(self.db, "1")["money"]), (200, before+50))
 
     def test_tough_enemy_meter_is_fixed_at_start_damage_and_kill_are_not_replayable(self):
         top = self.post("request_tough_enemy")

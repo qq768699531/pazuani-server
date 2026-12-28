@@ -1,12 +1,12 @@
 """Signed raid requests from a finder and an assisting friend."""
 
 from concurrent.futures import ThreadPoolExecutor
-from threading import Barrier
+from threading import Barrier, Event
 from unittest.mock import patch
 
 import database.activities
 import database.player
-from game import raids
+from game import missions, raids
 from tests.test_simulated_routes import SignedRequestCase
 
 
@@ -86,6 +86,9 @@ class CooperativeRaid(SignedRequestCase):
         late = self.post("request_bigboss_result", "1", damage=500)
         self.assertEqual((late["resultType"], late["ryo"], late["exp"], late["damagePoint"], late["findPoint"]),
                          (1, 0, 0, 0, 0))
+        report = dict.fromkeys((key for key, _, _ in missions.GOALS), 1)
+        self.post("request_mission_update_battle_param", "1", **report, defeat_enemy_array=[])
+        self.assertEqual(self.post("request_bigboss_result", "1", damage=500), late)
         self.assertEqual(self.balances()["1"], before["1"])
         self.assertEqual(self.balances()["2"][2], 50)
 
@@ -137,6 +140,37 @@ class CooperativeRaid(SignedRequestCase):
             self.assertGreater(after[user][2], before[user][2])
         self.assertEqual(self.post("request_bigboss_result", "2", damage=300), result)
         self.assertEqual(self.balances(), after)
+
+    def test_return_check_during_defeat_does_not_block_settlement(self):
+        self.start("1")
+        key = self.start("2")["seq"]["return_key"]
+        resume_read = Event()
+        settling = Event()
+        snapshot = database.activities.Activities.snapshot
+        settle = raids._settle
+
+        # Pause the real reader between the attack and boss queries until
+        # the finder is about to close all outstanding attacks.
+        def read(tx, user, slot):
+            result = snapshot(tx, user, slot)
+            if user == "2" and slot == "raid_run" and not resume_read.is_set():
+                resume_read.set()
+                self.assertTrue(settling.wait(10))
+            return result
+
+        def finish(tx, raid, owner, metric):
+            settling.set()
+            return settle(tx, raid, owner, metric)
+
+        with patch.object(database.activities.Activities, "snapshot", read), patch.object(raids, "_settle", finish):
+            with ThreadPoolExecutor(max_workers=1) as pool:
+                resume = pool.submit(self.post, "request_battle_return_check", "2", return_key=key)
+                self.assertTrue(resume_read.wait(10))
+                result = self.post("request_bigboss_result", "1", damage=self.boss["hp"])
+                self.assertTrue(resume.result()["bigboss"])
+        self.assertEqual(result["resultType"], 1)
+        self.assertFalse(self.post("request_battle_return_check", "2", return_key=key)["bigboss"])
+        self.assertEqual([row[2] for row in self.balances().values()], [60, 0])
 
     def test_concurrent_attacks_share_one_hp_budget_and_replay_each_receipt(self):
         users = ("1", "2")

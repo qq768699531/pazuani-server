@@ -1,9 +1,9 @@
 """v63000 exploration, board and awakening event battle lifecycles."""
 
 import json
+from contextlib import nullcontext
 
 import database.activities
-from database.core import snapshot_reader
 from game import battle_drops, battles, event_boards, event_views, friends, gifts, puzzle_rules, quest_maps
 
 ACTIONS = frozenset("""
@@ -208,20 +208,15 @@ def clear(tx, user, payload, catalog):
 
 
 def handle(db, user, action, data, catalog, *, assets=None):
-    with database.activities.transaction(db) as tx:
-        accounts = {user}
+    gate = battles.write_gate if action in START or action in ("use_bp_awake_event", "use_bp_sugoroku") else nullcontext()
+    with gate, database.activities.transaction(db) as tx:
+        other = data.get("help_user_id") if action in START else None
         if action in ("quest_user_add_present", "sugoroku_user_add_present"):
-            # Lock both saves in the same order for reciprocal deliveries.
-            # The actual delivery still checks friendship and the chest or roll.
-            key = "send_user_id" if action == "quest_user_add_present" else "friend_id"
-            receiver = data.get(key)
-            if type(receiver) is not int or not 0 < receiver < 2**31:
+            other = data.get("send_user_id" if action == "quest_user_add_present" else "friend_id")
+            if type(other) is not int or not 0 < other < 2**31:
                 raise LookupError("invalid present recipient")
-            reader = database.activities.Activities(snapshot_reader(tx.definition_connection()))
-            target = reader.registered_account(receiver)
-            if target:
-                accounts.add(target)
-        if not all(tx.save_exists(account) for account in sorted(accounts)) or tx.tutorial_pending(user):
+        friends.lock_participants(tx, user, other)
+        if tx.tutorial_pending(user):
             raise LookupError("finish tutorial first")
         try:
             if action in START:

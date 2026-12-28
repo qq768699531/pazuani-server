@@ -45,3 +45,11 @@
 Android 6.3.0 的 MyPageArmyStart 方法转储第 100–107 行、MyPageSugorokuStart 第 101–108 行在进场时传区域和助战。INetReqToughEnemyEventStart 第 29–53 行另传倍率和难度。GamePuzzle 第 2760、3498、3514 行随后创建各自的斗志扣除请求。INetReqBattleReturnCheck 第 25–28、55–56 行用 return_key 查询战斗是否仍可恢复。奖励读取依据见[助战收益](HELPER_REWARDS.md)。
 
 双六、普通与特殊觉醒、强敌战沿用项目普通合战的编队校验。尚未扣斗志时，战斗绑定本人参战实例、位置、等级、觉醒与加护。更换编队后，旧返回键不能恢复，旧场次不得扣斗志。再次开战按当前队伍生成序列和收益倍率。已经扣除斗志的战斗保留入场快照，重复扣费请求不再扣除。助战方之后换队不影响已选队长。探索和生存分别在进场时消耗步数或门票，不走待扣斗志流程。这是服务端对账规则，原服的存档策略未知。
+
+## 双六落点回包与同时出战
+
+[第 71 回双六的玩家记录](https://note.com/4ramak1/n/nafc99a29647f)可核对赠礼及同格效果，问卷 Y07 提到活动礼物箱，两者均未说明断线重发。Android 6.3.0 的 MyPageSugorokuTop 在 0x642090 创建赠礼任务，同一分支 0x642114 构造 INetReqSugorokuUserUpdate，进入状态 15 等玩家选好友。赠礼任务在 0x694EBC 才用选中的好友和格子参数构造 INetReqSugorokuUserAddPresent。双六仍按先登记落点再赠礼处理。
+
+DirectorBase 第 817–821 行和 NetworkManager.retryNetRequest（0x6CDD60）会重发失败的请求。INetReqSugorokuUserUpdate 写出棋盘号、位置、格子、圈数增量、余步数、同格奖励列表。上一次落点回包丢失时，服务端逐项比对这六个值并返回同一份结果。继续移动成功后替换回执，生成新骰子时清除。重复请求不会累计圈数、发第二封邮件、重置赠礼或恢复额外斗志。这是项目的重试处理，原服存档形式未知。
+
+MyPageSugorokuStart.getCommunicationClass 取当前活动号、选中队长的玩家号及区域，INetReqSugorokuEventStart 写入 cam_mode=true。双账号签名测试分别复现互借队长开战、独立玩家开战和结算时一方无响应。开战先按账号顺序锁双方存档，活动战取序列、斗志扣费及结算复用普通战的同进程写锁。取得连接前排队，事务结束时释放。读档、掷骰后的移动、选择赠礼好友以及实际战斗期间不持有该锁。[并发回归](../tests/test_event_lineup.py)验证两个不同返回键、扣费后可续战、各自结算后不可续战、重复提交不会换骰。

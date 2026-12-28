@@ -1,5 +1,7 @@
 """v63000 strong-enemy and survival encounters. See CHALLENGE_BATTLES.md."""
 
+from contextlib import nullcontext
+
 import database.activities
 import database.gift_store
 from game import battles, friends, gacha, normal_battles, puzzle_rules, raids, server_clock
@@ -97,6 +99,22 @@ def _tough_top(tx, user):
                 tough_enemy_data=rows, advPartId=0, advPartPlayFlag=0)
 
 
+def _clear_response(status, count, money, xp, earned):
+    return dict(status, clr_num=count, chara_array=[], evo_item_array=[], first_flag=[], stage_clr_bonus=None,
+                survivla_get_item=earned, get_money=money, get_exp=xp, get_item_array=[], grace_array=[],
+                puzzle_mission_rewward=dict(exp_rate=1, money_rate=1))
+
+
+def tough_clear(tx, user, data, area):
+    # MyPageDirector reports the damage before MyPageResult requests the
+    # ordinary result layout. The killing blow has already paid everything.
+    _match(data, b_survival=0, b_sugoroku=0)
+    run = tx.snapshot(user, "tough.battle")
+    if not run or run["area"] != area or "clear" not in run:
+        raise LookupError("missing strong enemy victory")
+    return run["clear"]
+
+
 def _tough(tx, user, action, data, catalog):
     if action == "tough_enemy":
         return _tough_top(tx, user)
@@ -131,9 +149,12 @@ def _tough(tx, user, action, data, catalog):
             _match(data, damage=run["damage"])
             return None
         if damage >= hp:
-            tx.add(user, f"tough.wins.{difficulty}", 1)
+            count = tx.add(user, f"tough.wins.{difficulty}", 1)
             raids.give_medals(tx, user, "tough_medal", medals)
-            battles.award(tx, user, *puzzle_rules.rewards(run, battles.prize(difficulty), 9+difficulty))
+            money, xp = puzzle_rules.rewards(run, battles.prize(difficulty), 9+difficulty)
+            status = battles.award(tx, user, money, xp)
+            run["clear"] = _clear_response(status, count, money, xp, [])
+            tx.store(user, "battle.mission", dict(key=run["key"], area=area))
             friends.record_support(tx, user, run["support"])
         tx.put(user, f"tough.hp.{difficulty}", maximum if damage >= hp else hp-damage)
         tx.store(user, "tough.battle", dict(run, settled=True, damage=damage))
@@ -162,6 +183,7 @@ def _tough(tx, user, action, data, catalog):
     course = dict(m_tough_enemy_id=1, m_course_data=[_tough_state(tx, user, d) for d in TOUGH])
     run = _sequence(tx, user, catalog, TARGET, name, area, difficulty, hp, cost, rate, course,
                     support=friends.support_offer(tx, user, helper))
+    tx.store(user, "battle.mission", None)
     tx.store(user, "tough.battle", dict(run, paid=False, cost=cost, helper=helper, lineup=battles.lineup(tx, user),
                                        expires=server_clock.unix_seconds()+RUN_SECONDS))
     return run["response"]
@@ -290,16 +312,21 @@ def survival_battle(tx, user, action, data, area):
         _, xp = puzzle_rules.rewards(run, 0, 10)
     status = battles.award(tx, user, 0, xp)
     friends.record_support(tx, user, run["support"])
-    result = dict(status, clr_num=count, chara_array=[], evo_item_array=[], first_flag=[], stage_clr_bonus=None,
-                  survivla_get_item=run["earned"], get_money=0, get_exp=xp, get_item_array=[], grace_array=[],
-                  puzzle_mission_rewward=dict(exp_rate=1, money_rate=1))
+    result = _clear_response(status, count, 0, xp, run["earned"])
     tx.store(user, "survival.battle", dict(run, settled=True, clear=result))
     tx.store(user, "battle.mission", dict(key=run["key"], area=area))
     return result
 
 
 def handle(db, user, action, data, catalog):
-    with database.activities.transaction(db) as tx:
+    start = action in ("tough_enemy_event_start", "survival_event_start")
+    # Two independent players can hit the same empty run or kill-counter
+    # range. Unpaid BP confirmation also rechecks the formation under lock.
+    write = start or action in ("tough_enemy_useBp", "tough_enemy_user_update")
+    gate = battles.write_gate if write else nullcontext()
+    with gate, database.activities.transaction(db) as tx:
+        if start:
+            friends.lock_participants(tx, user, data.get("help_user_id"))
         state = tx.tutorial_state(user)
         if not state or not state[1] or not tx.party_members(user):
             raise LookupError("challenge unavailable")

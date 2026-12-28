@@ -90,6 +90,18 @@ def helper_skills(tx, account, catalog):
     return helper_leader(inventory, account, catalog)["skill"]
 
 
+def lock_participants(tx, user, public_id):
+    """Lock both saves in account order before checking eligibility or reading equipment."""
+    accounts = {user}
+    if type(public_id) is int and 0 < public_id < 2**31:
+        reader = database.friends.Friends(snapshot_reader(tx.definition_connection()))
+        other = reader.registered_account(public_id)
+        if other:
+            accounts.add(other)
+    if not all(tx.save_exists(account) for account in sorted(accounts)):
+        raise LookupError("save unavailable")
+
+
 def is_helper(tx, user, other):
     return other is not None and other != user and (other in tx.friends(user) or other in tx.builtin_helpers())
 

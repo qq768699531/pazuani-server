@@ -35,8 +35,9 @@ class BoardFriendSteps(test_board_events.BoardEventCase):
         before, other = self.money(), self.money("8")
         landing = dict(sugoroku_id=1, pos_id=3, mass_id=4, move_cnt=0, add_lap_num=0,
                        friendStepItemIdList=json.dumps([board["friend_step_param"][0]["uid"]]))
-        self.act("sugoroku_user_update", **landing)
-        self.act("sugoroku_user_update", **landing, expected=2501)
+        first = self.act("sugoroku_user_update", **landing)
+        self.assertEqual(self.act("sugoroku_user_update", **landing), first)
+        self.act("sugoroku_user_update", **dict(landing, friendStepItemIdList="[]"), expected=2501)
         self.assertEqual(self.money(), before + 40)
         self.assertEqual(self.money("8"), other)
         self.assertEqual(self.act("sugoroku")["sugoroku_player"]["pos_id"], 3)
@@ -50,7 +51,9 @@ class BoardFriendSteps(test_board_events.BoardEventCase):
         before = self.money()
         start = dict(sugoroku_id=1, pos_id=1, mass_id=1, move_cnt=3, add_lap_num=1)
         self.act("sugoroku_user_update", **start, friendStepItemIdList="[1]", expected=2501)
-        self.act("sugoroku_user_update", **start, friendStepItemIdList="[]")
+        goal = self.act("sugoroku_user_update", **start, friendStepItemIdList="[]")
+        self.assertEqual(self.act("sugoroku_user_update", **start, friendStepItemIdList="[]"), goal)
+        self.assertEqual(self.act("sugoroku")["sugoroku_player"]["move_cnt"], 3)
         self.assertEqual(self.money(), before)
         self.land(board, 4, expected=2501)
         with patch("game.event_boards.secrets.randbelow", return_value=4):

@@ -17,6 +17,7 @@ AGAIN = 4
 PRESENT = 6
 BP_ONE, BP_FULL = 2, 8
 DICE = "sugoroku.die"
+LANDING = "sugoroku.landing"
 FRIEND_CELLS = "sugoroku.friend_cells"
 FRIEND_STEP = dict(uid=1, num=20, name="20両", isAnitama=False, isMoney=True)
 # 71st Sugoroku player log, October 2024. See docs/BOARD_EVENTS.md.
@@ -151,6 +152,7 @@ def social(transaction, user, mode, catalog, prefix):
 
 def roll(tx, user):
     # GetPlayerMoveNum sums the complete array, so a single die is a single value.
+    tx.store(user, LANDING, None)
     tx.put(user, DICE, secrets.randbelow(6)+1)
 
 
@@ -219,13 +221,21 @@ def handle(tx, user, action, data, catalog, area):
             roll(tx, user)
         return {"dice_no_table": [tx.value(user, DICE)]}
     if action == "sugoroku_user_update":
-        new = number(data, "pos_id")
+        # NetworkManager.retryNetRequest can resend this exact landing after
+        # the die has been spent, including a partial move across the start.
+        fields = ("sugoroku_id", "pos_id", "mass_id", "move_cnt", "add_lap_num")
+        request = {key: number(data, key) for key in fields}
+        new = request["pos_id"]
+        request["friendStepItemIdList"] = data.get("friendStepItemIdList")
+        previous = tx.snapshot(user, LANDING)
+        if previous and previous["request"] == request:
+            return previous["response"]
         goal = pos + step > SIZE
         destination = (pos + step - 1) % SIZE + 1
         # Some clients report the start square separately before using remaining steps.
         left = destination - 1 if goal and new == 1 else 0
-        if (not step or new == AGAIN or new != destination - left or number(data, "move_cnt") != left
-                or number(data, "add_lap_num") != int(goal) or number(data, "mass_id") != _cell(new)["mass_id"]):
+        if (not step or new == AGAIN or new != destination - left or request["move_cnt"] != left
+                or request["add_lap_num"] != int(goal) or request["mass_id"] != _cell(new)["mass_id"]):
             raise LookupError("invalid landing")
         coins = COINS.get(new, 0) + _friend_step(tx, user, data, new, left)
         tx.put(user, DICE, 0)
@@ -245,7 +255,9 @@ def handle(tx, user, action, data, catalog, area):
             name, money, key = _lap_prize(tx, laps)
             mail_prize(tx, user, f"sugoroku-1-{laps}", "すごろく周回報酬", f"{laps}周目達成の報酬#n{name}",
                        money, item_id=key)
-        return dict(lap_num=laps, is_goal_reward=goal, goal_reward_name=name)
+        response = dict(lap_num=laps, is_goal_reward=goal, goal_reward_name=name)
+        tx.store(user, LANDING, dict(request=request, response=response))
+        return response
     if action != "sugoroku":
         raise LookupError("invalid board action")
     tx.put(user, "sugoroku.joined", 1)

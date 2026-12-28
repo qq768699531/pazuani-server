@@ -10,6 +10,12 @@ Android 6.3.0 的 MyPageDirector 在 0x5C8AC8–0x5C8B58 提交本次战斗 m_to
 
 复核[安卓问卷](https://tally.so/r/xVZ2Er)时有 1 份完整提交、0 份部分提交。[T07–T11](V63000_PLAYER_QUESTIONS.md#L499) 未作答。A07 提到妖魔种类和等级可能影响积分、普通战后有钱币，没有妖魔伤害折算表或发奖时点。[早期玩家转述](V63000_PLAYER_FEEDBACK.md#L14)提到同一妖魔可能有多名击杀者，并可查看个人伤害。列表顺位、是否计入超出剩余生命的伤害、迟到者能否领额外奖励均未确认。A07 与早期转述有重合，不作独立交叉验证。
 
+## 个人战果之后的任务上报
+
+原版 6.3.0 的 MyPageRaidResult 在 0x6308EC 复用已收到的战果，若没有战果则在 0x63094C 构造 INetReqBigBossResult。两路都在 0x630970 构造 INetReqMissionUpdateBattleParam。MyPageRaidResult_methods.txt 第 252–272 行先检查任务请求结束，再检查战果请求。INetReqMissionUpdateBattleParam_methods.txt 第 24–123 行提交连锁、必杀技、击败数、六种消除次数和整数数组 defeat_enemy_array，未携带场次号。callback 直接返回 true，不读取正文。
+
+原服攻略和上述问卷未明确讨伐对普通任务的贡献，沿用其他活动的任务上报规则。新出击清除前一场的任务回执，每次个人战果在同一事务登记本场返回键和区域号。任务上报只保存一次，重复战果不能重置回执，冲突上报拒绝，普通任务进度和讨伐奖励都不因任务上报改变。[个人战签名回归](../tests/test_raid_live.py)覆盖未击败、击败、逃跑，[协战回归](../tests/test_raid_coop.py)覆盖迟到上报。
+
 ## 讨伐角标
 
 MyPageRaidResult_methods.txt 第 830–843 行读取 BigBossResultResponse。第 487–498 行把 `activeBoss` 直接写回 `campaign.bigBoss` 并要求刷新显示。MyPageCockpit_methods.txt 第 852–854、1259–1261、2100 行起将该数值传给 SetActiveBigbossDisp 并更新底栏的 `txt_youma_number`。
@@ -37,3 +43,9 @@ INetReqBigBossResult_methods.txt 第 19–39、56–67 行只发送伤害和幻�
 ## 协战履历头像
 
 MyPageRaidHistory--NestedType--Panel_methods.txt 第 175–191 行的 setIcon 直接读取 leaderModelID 创建头像。履历与展开的当前队伍共用 StockChara.getModelId（0x6D750C）的显示选择顺序，优先换装，其次为已生效的觉醒模型，最后为基础模型。[签名测试](../tests/test_raid_live.py)在隔离定义中指定换装，核对求援、好友出手、换会话重读履历和取消换装后的头像与伤害。
+
+## 击败期间检查续战资格
+
+Android 6.3.0 的 TitleDirector_methods.txt 第 428–448 行读取存档返回键并构造 INetReqBattleReturnCheck，第 159–178 行检查 battle 和 bigboss。读档只需查询。旧实现锁住协战者的 raid_run 再查询发现者的 raid，另一人的击败结算先锁 raid 再关闭未上报的 raid_run。临时 MySQL 的 InnoDB 日志证实双方会相互等待。
+
+所有模式的续战检查现共用一次非锁定一致性读取，返回键、目标和未扣费阵容都取自同一数据库快照。[双请求测试](../tests/test_raid_coop.py)让协战者先读取个人战斗，再让发现者击败妖魔。先开始读取的请求看到当时仍可续战，提交后再次检查即不可续战。两条请求都返回，未上报者不额外获奖。

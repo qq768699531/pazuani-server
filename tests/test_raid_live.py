@@ -4,7 +4,7 @@ from unittest.mock import patch
 
 import database.activities
 import database.player
-from game import character_definitions, character_inventory, wallet
+from game import character_definitions, character_inventory, missions, wallet
 from tests.mysql_instance import test_db
 from tests.test_simulated_routes import SignedRequestCase
 
@@ -24,6 +24,25 @@ class RaidTests(SignedRequestCase):
         self.assertTrue(self.post("request_bigboss_top")["onSeason"])
         boss, = self.post("request_bigboss_list", page_no=1)["bossList"]
         return dict(uid=boss["uniqueID"], finder_id=boss["finderID"], lv=boss["lv"])
+
+    def test_raid_result_accepts_its_own_mission_report_without_advancing_ordinary_goals(self):
+        target = self.target()
+        report = dict.fromkeys((key for key, _, _ in missions.GOALS), 5)
+        report["defeat_enemy_array"] = []
+        route = "request_mission_update_battle_param"
+        for damage, outcome in ((100, 2), (400, 1)):
+            self.post("request_bigboss_ready", **target)
+            self.post("request_bigboss_battleSeq", **target, use_bp=1, helper_id=-1)
+            self.post("request_useBp")
+            self.post(route, **report, http=409)
+            result = self.post("request_bigboss_result", damage=damage, medal_boost_rate=1)
+            self.assertEqual(result["resultType"], outcome)
+            self.assertIsNone(self.post(route, **report))
+            self.assertEqual(self.post("request_bigboss_result", damage=damage, medal_boost_rate=1), result)
+            self.post(route, **report)
+            self.post(route, **dict(report, max_chain_num=6), http=409)
+            self.assertEqual(self.post("request_mission")["m_user_data"][0]["em_mission_line"], 0)
+        self.assertEqual(self.post("request_bigboss_top")["point"], 60)
 
     def test_finder_pays_once_and_recovers_the_same_raid(self):
         target = self.target()
@@ -87,4 +106,7 @@ class RaidTests(SignedRequestCase):
         with patch("game.server_clock.unix_seconds", return_value=boss["escapeTime"]):
             result = self.post("request_bigboss_result", "2", damage=500, medal_boost_rate=1)
             self.assertEqual((result["resultType"], result["damagePoint"], result["ryo"]), (3, 0, 0))
+            report = dict.fromkeys((key for key, _, _ in missions.GOALS), 0)
+            self.post("request_mission_update_battle_param", "2", **report, defeat_enemy_array=[])
+            self.assertEqual(self.post("request_bigboss_result", "2", damage=500, medal_boost_rate=1), result)
             self.assertEqual(wallet.balance(self.db, "2")["money"], before)

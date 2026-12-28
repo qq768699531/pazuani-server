@@ -127,6 +127,7 @@ def _start(tx, user, owner, boss, raid, data, catalog):
                                    skill_rates=puzzle_rules.reward_rates(tx, user, catalog, ally_skills=ally_skills),
                                    key=seq["return_key"], response=response))
     tx.store(user, "raid_result", None)
+    tx.store(user, "battle.mission", None)
     return response
 
 
@@ -229,6 +230,10 @@ def result(tx, reader, user, data, now):
                   ryo=money+bonus, exp=xp, findPoint=find, damagePoint=points, beforeTotalPoint=before,
                   bossParam=_boss(raid, now, owner == user), activeBoss=active_count(reader, user, now))
     tx.store(user, "raid_result", dict(damage=damage, rate=rate, result=result))
+    # MyPageRaidResult 0x6308EC and 0x63094C both reach the mission request
+    # at 0x630970. Its counters belong to this attack, not an ordinary stage.
+    area = run["response"]["param"]["area_array"][0]["area_id"]
+    tx.store(user, "battle.mission", dict(key=run["key"], area=area))
     tx.store(user, "raid_run", None)
     return result
 

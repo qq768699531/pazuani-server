@@ -29,4 +29,16 @@ MyPageQuestTop.CheckObj 在 0x613CCC–0x613CD4 查询表 0xDEC758，五种钥�
 
 原包已有符号战结算后重新取得 quest_init、quest 的运行记录。因此把已有的战斗放在拾取之后、开门之前，利用战后正常重载取得完整快照。战斗本身没有额外掉钥匙。没有重载地图的操作仍然无法从服务器改写门窗数字。
 
+## 开门成功后的网络重试
+
+6.3.0 ARM64 的 MyPageQuestTop 在 0x60FA04–0x60FA24 读取目标坐标和门类型，0x61179C 创建 INetReqQuestOpenDoor。0x610DF4–0x610E38 收到回包后才按 is_open 和 is_unlock_skill 选择分支，随后 UPDATE_PLAYER_DATA 在 0x611E18 另发移动更新。符号守卫另走 0x612410。出现网络错误时，DirectorBase 在 0x6FB0C8 调用 NetworkManager.retryNetRequest，0x6CDEB4 对原请求再次调用 INetBase.Req。开门已提交但回包丢失时，重发会早于移动更新。
+
+服务端在同一存档事务内保存开门应答与活动、地图、坐标、门类型和助战参数。移动前相同请求返回原结果，普通开门只扣一把钥匙，技能开门不重新判定。移动或重新读取 quest 后关闭重试窗口。重新读取时保留下一步计算开门积分所需的坐标和类型。问卷 X12 只提到守卫剩余血量，未找到原服的开门重试说明。上述窗口是按原包请求先后实现的服务端处理方式。
+
+## 邻格移动的网络重试
+
+6.3.0 的 MyPageQuestTop.Step 跳表在 0xDEC6AC。状态 19 选定邻格后，0x6128CC–0x61291C 调用 SelectPlMoveMass 并请求 quest_user_move（is_return 为 false）。状态 55 在 0x6111F8–0x611260 等回包并写入显示步数，状态 22 在 0x610304 置位 RequestUpdateData。落地更新由 0x611E18 发起，符号守卫走 0x612410。取消开门的返回请求在 0x611C40–0x611C54 使用 is_return 为 true。孤立格回起点在 0x60FD74–0x60FD7C 直接请求传送。后两种情形不属于邻格重试。
+
+INetReqQuestUserUpdate_methods.txt 第 35–130 行写出 17 个业务字段，没有逐步请求序号。服务端仅对明确预览后成功的单次邻格移动保存应答。当前位置仍在终点、全部字段和类型一致时返回原应答，不再扣步、计分或拾取。下次预览、重进地图、后续成功移动或开始战斗都会清除原回执。这个范围按客户端调用顺序确定，不对往返重走的相同坐标永久去重。[移动回归](../tests/test_quest_maps.py)覆盖并行重发、修改参数、重复路线与守卫战后过期。
+
 [钥匙回归](../tests/test_quest_keys.py)核对初始和拾取后的看板、另一账号的库存、守卫战后快照与开门消耗。文字宽度按东亚字宽估算，已在模拟器核对第二张图的银钥匙看板。[导入配置](../tests/test_quest_maps.py)、[守卫战中断](../tests/test_quest_guard.py)、[战败与奖励](../tests/test_board_events.py)及[连续通关](../tests/test_quest_campaign.py)通过隔离 MySQL 和签名接口覆盖外部原文、战斗失败、开门前后重载和 50 图通关。

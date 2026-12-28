@@ -1,22 +1,17 @@
 """Signed stage selection, battle lifecycle and story mode. See docs/BATTLE_LIVE.md."""
 
 import json
-import threading
 import uuid
 from contextlib import nullcontext
 
 import database.activities
 import database.player
-from database.core import snapshot_reader
+from database.core import connect, snapshot_reader
 from game import battle_drops, battles, challenge_battles, event_battles, friends, normal_battles
 from game import cat_battles, grace_battles, puzzle_rules, server_clock, stage_rewards, story_progress, weekday_battles
 
 
 ACTIONS = {"mypage_area", "mypage_battle_start", "battle_return_check", "battleSeq", "useStamina", "battle_clr"}
-
-# Ordinary battle writes can lock overlapping formation rows and empty run
-# ranges even for unrelated players. Queue before taking a DB lease.
-_ordinary_write_gate = threading.Lock()
 
 
 def _stories(db, user, rows=None):
@@ -83,19 +78,9 @@ def _helper(tx, user, payload, run):
 
 
 def _ordinary_battle(db, user, action, payload, catalog, area):
-    gate = _ordinary_write_gate if action in ("battleSeq", "useStamina", "battle_clr") else nullcontext()
+    gate = battles.write_gate if action in ("battleSeq", "useStamina", "battle_clr") else nullcontext()
     with gate, database.activities.transaction(db) as tx:
-        # Order both player locks before either request can lock a missing
-        # battle_nodes range. Revalidate helper eligibility on a fresh start.
-        accounts = {user}
-        helper = payload.get("help_user_id")
-        if action == "battleSeq" and type(helper) is int and 0 < helper < 2**31:
-            reader = database.activities.Activities(snapshot_reader(tx.definition_connection()))
-            other = reader.registered_account(helper)
-            if other:
-                accounts.add(other)
-        if not all(tx.save_exists(account) for account in sorted(accounts)):
-            raise LookupError("save unavailable")
+        friends.lock_participants(tx, user, payload.get("help_user_id") if action == "battleSeq" else None)
         # A replay and an ordinary area may both use area_id=1. useStamina
         # carries no return key, so the last requested sequence selects the mode.
         if action in ("battleSeq", "useStamina"):
@@ -300,7 +285,10 @@ def _tutorial_battle(db, user, action, payload, area):
 
 def handle(db, user, action, payload, catalog):
     if action == "battle_return_check":
-        with database.activities.transaction(db) as tx:
+        # Read the saved key and target from one snapshot. Raid settlement
+        # updates the boss before closing other players' outstanding attacks.
+        with connect(db) as connection:
+            tx = database.activities.Activities(snapshot_reader(connection))
             if not isinstance(payload.get("return_key"), str) or not payload["return_key"]:
                 raise ValueError("invalid return key")
             raid = tx.snapshot(user, "raid_run")
@@ -389,11 +377,14 @@ def handle(db, user, action, payload, catalog):
         raise ValueError("invalid area ID")
     if pending or action == "battle_clr" and payload.get("b_survival") == 2:
         return _tutorial_battle(db, user, action, payload, area)
+    if area in challenge_battles.TOUGH_AREAS.values() and action == "battle_clr":
+        with database.activities.transaction(db) as tx:
+            return challenge_battles.tough_clear(tx, user, payload, area)
     if area in challenge_battles.SURVIVAL and action in ("battle_clr", "useStamina"):
         with database.activities.transaction(db) as tx:
             return challenge_battles.survival_battle(tx, user, action, payload, area)
     if area in event_battles.AREA.values() and action == "battle_clr":
-        with database.activities.transaction(db) as tx:
+        with battles.write_gate, database.activities.transaction(db) as tx:
             return event_battles.clear(tx, user, payload, catalog)
     if area == event_battles.AREA["quest"] and action == "useStamina":
         with database.activities.transaction(db) as tx:

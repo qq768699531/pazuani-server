@@ -12,6 +12,14 @@
 
 ## 強敵戦
 
+### 击杀后的战果与任务上报
+
+Android 6.3.0 的 MyPageToughEnemyStart_methods.txt 第 52–73 行将返回的 m_area_param 放入关卡列表。GameDirector 在 0x78ED70–0x78EDB0 将选中 AreaParameter.area_id 写入 GlobalWork.m_areaId，MyPageResult 在 0x5EB858–0x5EB85C 读回此值作为 battleClr.area_id。强敌在 0x78E034–0x78E074 归入首领类型 3。通关后 StageClear 在 0x78FFC4 标记有战果，0x78FFF0–0x790004 仅将类型 2 标记为妖魔。
+
+MyPageDirector 在 0x5C9368–0x5C93CC 先发 127 伤害上报，0x5C9184–0x5C91B8 按上述标记选择普通战果页 15。MyPageResult 在 0x5F09FC 发送 024（b_survival、b_sugoroku 均为 0），随后在 0x5EFC64 发送 026。原有 127 发奖时点不变。击杀时同一事务保存实际両、经验、等级、体力和斗志、累计击杀数及非普通合战任务回执。024 只读本场战果，026 复用活动回执，不给第二份奖励。未击杀没有通关战果。
+
+[强敌签名回归](../tests/test_challenge_live.py)覆盖残血后再次出战、区域错配、模式错配、战果重读及任务冲突。网页和 W07 问卷未明确任务奖励，沿用项目现有活动处理。
+
 [2024 年玩家记录](https://note.com/4ramak1/n/n3738307aaa79)记有四档难度及对应 200、1000、8000、16000 个强敌幻玉。活动采用已有伊達政宗 156，未确认为报道中的「極」形态。初、中、上、超级体力暂定 500、1500、4000、8000。随难度分别独立保存剩余体力和击杀数。以服务端配置结算击杀奖励，原请求 medal_log10、medal_boost_rate 不决定发放量。强敌幻玉写库存 19，击杀另按项目战斗奖励曲线给钱和经验。
 
 MyPageToughEnemyTop 0x69EB88 按 em_difficulty 查找 em_area_id。0x6994E8 请求准备，0x69C53C 创建战斗序列，attack_rate 只接受本次列出的倍率。GameDirector 0x78E034 进入强敌分支。GamePuzzle 0x524ED0 再发 useBp 确认所选点数并扣费。MyPageDirector 0x5C93CC 发送 Int64 伤害，只有已扣费的当前场次可受理。相同结算重发不增加掉落。
@@ -35,5 +43,9 @@ MyPageSurvivalTop 0x64FE54 取 em_need_morale 和 stage_data[0]，0x64D5FC 首�
 INetReqBossGetPersuasion 0x6BB78C 发送 itemNo、charId、charLv，读取 success。未找到 v63000 直接调用这个构造函数的界面入口。暂按说服物品 5、6、7 的成功率分别为 25%、50%、100%，仅可尝试最近一次付费普通通关捕获的首领，验证武将 ID、等级、卡池和库存容量。道具扣除、资格消费及成功时发放库存实例在同一事务内。
 
 ## 验证边界
+
+Android 6.3.0 的 MyPageSurvivalHelper 和 MyPageToughEnemyHelper 选定助战后写入 m_userFriendId，两种 Start 分别在 0x64D5FC、0x69C53C 使用该 ID。生存战首战直接扣士气，强敌战随后在 0x524ED0 确认斗志。读档按原返回键检查，强敌战结算走伤害上报，生存战先确认本关奖励再决定是否结算退出。
+
+隔离 MySQL 双账号签名请求复现了互借助战开战时的无响应。独立出战同样可能在创建战斗记录、校验扣费前阵容及首次写入强敌击杀数时交叉加锁。当前单进程服务在取连接前串行处理两类活动开战、强敌扣斗志和强敌伤害结算，进入开战事务后按账号顺序锁定参与存档。查看难度、领奖、读档和实际游玩均不持有该串行锁。此项为本项目的并发处理方式。问卷 W07、W08 提到中断恢复和强敌残血，未确认重复退出对奖励的具体影响，本次未改动该部分规则。
 
 见 [test_raid_live.py](../tests/test_raid_live.py)、[test_challenge_live.py](../tests/test_challenge_live.py) 及 [test_campaign_protocol.py](../tests/test_campaign_protocol.py)。测试使用隔离 MySQL、服务端签名入口和库存断言。未操作客户端。战斗伤害仍由原客户端上报，服务端封顶扣血并核对付费和前后状态，未重演每一步棋盘。原请求不带战斗键的场合，服务器只能根据当前场次和最后一次收据处理重试。
