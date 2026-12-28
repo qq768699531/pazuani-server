@@ -91,7 +91,8 @@ def dispatch(handler, payload):
         if action in challenge_battles.ACTIONS:
             return challenge_battles.handle(db, user, action, payload, catalog)
         if action in event_battles.ACTIONS:
-            return event_battles.handle(db, user, action, payload, catalog)
+            return event_battles.handle(db, user, action, payload, catalog,
+                                        assets=getattr(server, "resource_catalog", None))
         if action in ("evo_chara", "evo_chara_id", "evo_compo") and not (
                 getattr(server, "character_inventory_enabled", False) and catalog):
             return _unavailable(handler, action)

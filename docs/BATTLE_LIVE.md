@@ -42,7 +42,7 @@
 | enemies | 非空数组，按波次排列。每项包含 chara_id、lv，武将须有可用定义和模型，默认等级在定义范围内。提供 source_no 时须同时提供正整数 turns，资料号与武将模型必须匹配。可再成对配置正整数 hp、attack，允许战斗专用等级 1–100。companions 可列最多五名同波随军，格式与主将相同，禁止嵌套。 |
 | evening_bonus | 可选。同一合战需一致。money 和 daruma 分别按[普通合战时段](NORMAL_CAMPAIGN.md)加倍基础両或达摩概率。 |
 | first_clear_item | 可选。通关该区首次发一件[拠点扩充或召集令状](STAGE_REWARDS.md)，只接受道具主键 2 或 3。 |
-| drops | 可选数组。每波至多一项，每场最多十项。wave 从 1 起，slot 为 0，chance 为 0–100 的整数。char_id 和 material_id 只填一项，详见[掉落配置](BATTLE_DROPS.md#当前配置和推断)。 |
+| drops | 可选数组。每波每个敌军位置至多一项，每场最多十项。wave 从 1 起，slot 为 0 表示主将，1 至 5 按 companions 顺序对应实际随军。chance 为 0–100 的整数。char_id 和 material_id 只填一项，详见[掉落配置](BATTLE_DROPS.md#当前配置和推断)。 |
 
 ## 重试和结算推断
 

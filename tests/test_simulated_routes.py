@@ -48,6 +48,7 @@ class SignedRequestCase(unittest.TestCase):
     def post(self, action, user="1", *, expected=0, http=200, session_id="s", **args):
         h = object.__new__(account_handler.AccountHandler)
         h.server = SimpleNamespace(db=self.db, character_inventory_enabled=True,
+                                   resource_catalog=getattr(self, "resource_catalog", None),
                                    character_placeholder_defaults=getattr(self, "placeholder_defaults", True),
                                    tutorial_definitions=getattr(self, "tutorial_definitions", None),
                                    story_gift_catalog=getattr(self, "story_gift_catalog", {}),

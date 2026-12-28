@@ -1,8 +1,10 @@
 """Android 6.3.0 entry responses at the signed HTTP boundary. See docs/QUEST_CONTRACT.md."""
 
+import shutil
 from unittest.mock import patch
 
 from game import character_definitions, character_inventory, quest_map_assets
+from game.resource_catalog import ResourceCatalog
 from tests.test_board_events import BoardEventCase
 
 
@@ -16,6 +18,27 @@ class QuestEntryContractTests(BoardEventCase):
             self.assertTrue(-(2**31) <= row[key] < 2**31, key)
         for key, expected in other.items():
             self.assertIs(type(row[key]), expected, key)
+
+    def publish(self, enabled, models=()):
+        root = self.db.runtime / "resource"
+        (root / "UI").mkdir(parents=True)
+        (root / "UI/start.assetbundle").write_bytes(b"start")
+        (root / "QuestMap").mkdir()
+        bundle = "QuestMap/map_001.assetbundle"
+        shutil.copyfile(self.db.assets / "resource" / bundle, root / bundle)
+        manifest = self.db.runtime / "AssetList.txt"
+        for model in models:
+            name = f"UI/img_character/texture_char/No_{model}.assetbundle"
+            (root / name).parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(self.db.assets / "resource" / name, root / name)
+        manifest.write_text(f"0,UI/start,1,\n0,QuestMap/map_001,{int(enabled)},\n", encoding="ascii")
+        self.resource_catalog = ResourceCatalog(root, {"AssetList_android.txt": manifest})
+
+    def test_disabled_bundle_on_disk_is_not_advertised_or_initialized(self):
+        self.publish(False, models=(1,))
+        self.assertEqual(self.act("mypage")["quest_id"], 0)
+        self.act("quest_init", expected=2502)
+        self.act("quest", expected=2502)
 
     def check_leader(self, row):
         unit = row["equip"]
@@ -109,3 +132,30 @@ class QuestEntryContractTests(BoardEventCase):
         self.check_leader(friend)
         for key in ("user_name", "pos_id_x", "pos_id_y", "search_point", "equip"):
             self.assertEqual(friend[key], other[key], key)
+
+    def test_costume_matches_texture_selected_by_equip_for_both_players(self):
+        self.catalog[1]["costume_model_id"] = 5
+        self.act("request_friend", tgt_id=8)
+        self.act("approval_friend", "8", tgt_id=7)
+        self.act("costume_change", em_id=1, serial_no=0, costume_change_id=4)
+        self.act("quest_init")
+        player = self.act("quest")["quest_player"]
+        friend, = self.act("quest", "8")["quest_friend"]
+        for row in (player, friend):
+            self.assertEqual(row["equip"]["param"]["model_id"], 0)
+            self.assertEqual(row["equip"]["costume_change_id"], 4)
+            self.assertEqual(row["model_id"], 4)
+        self.act("costume_change_cancel", em_id=1, serial_no=0)
+        self.assertEqual(self.act("quest")["quest_player"]["model_id"], 0)
+
+    def test_unavailable_costume_cannot_start_map_texture_load(self):
+        self.publish(True, models=(1,))
+        self.catalog[1]["costume_model_id"] = 5
+        self.act("costume_change", em_id=1, serial_no=0, costume_change_id=4)
+        self.assertEqual(self.act("mypage")["quest_id"], 0)
+        self.act("quest_init", expected=2502)
+        self.act("quest", expected=2502)
+        self.act("costume_change_cancel", em_id=1, serial_no=0)
+        self.assertEqual(self.act("mypage")["quest_id"], 1)
+        self.assertEqual(self.act("quest_init")["map_id"], 1)
+        self.assertEqual(self.act("quest")["quest_player"]["model_id"], 0)

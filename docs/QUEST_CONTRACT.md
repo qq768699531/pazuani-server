@@ -11,7 +11,7 @@
 | `request_battle_friend_list` | 0x60E8A8 构造非大首领助战请求，0x6A4768 解析 BattleFriendListResponse。0x60E2B4–0x60E3BC 从所选项的 `param` 读取好友号，正数时取 `equip.char_id` 和 `equip.awake_param.lv` | 逐字段核对 drawList、BattleFriendParam、FriendParam。单人行的好友号为 -1，有可显示的主将，后续请求的武将号和觉醒等级为 0 |
 | `request_quest` | INetReqQuest.req 发送 `helper_id`、`help_chara_id`、`help_chara_awake`，0x6C584C 解析 QuestParam。0x6166F8–0x616788 为玩家和可见好友的主将加载立绘 | 核对 QuestParam、QuestPlayer、QuestMapObj、QuestMapMass、QuestSearchPoint 和可见 QuestFriend 的字段、类型及地图号。首图 128×128 格每种地形码均有唯一对应项，起点与玩家坐标一致 |
 
-原包 StockChara.getModelId 在 0x6D750C–0x6D7548 先检查换装，再看觉醒模型，最后读基础模型。测试中未换装、无觉醒外观。GetSCharaFilePath 和 GetLCharaFilePath 在 0x73737C、0x7373EC 将协议模型号加一。慶次郎模型 0 与弁丸模型 4 分别对应资源 No_1 和 No_5。这里核对了选中主将字段及资源存在性，未验证所有换装和觉醒组合。
+原包 StockChara.getModelId 在 0x6D750C–0x6D7548 先检查换装，再看觉醒模型，最后读基础模型。测试中未换装、无觉醒外观。GetSCharaFilePath 和 GetLCharaFilePath 在 0x73737C、0x7373EC 将协议模型号加一。慶次郎模型 0 与弁丸模型 4 分别对应资源 No_1 和 No_5。另用隔离换装配置检查本人和好友的显示模型，未遍历所有换装和觉醒组合。
 
 ## 哪些情况能排除
 
@@ -20,3 +20,13 @@
 MyPageQuestTop.isLoad 在 0x61889C–0x618968 依次检查淡入淡出、道具回包、场景根对象、活动状态、静态网格完成标志和角色贴图缓存。静态网格来自地图 TextAsset。只有读取地图并完成建格后，0x70BF70 才写入该标志。此处没有根据助战或地图 JSON 补建网格的分支。服务端测试不能模拟 Unity 异步加载、异常和贴图缓存时序，相关设备现象另见[冷启动记录](QUEST_V63000.md#安卓冷启动限制)。
 
 另一个独立风险在移动后与好友相遇时。MyPageQuestTop.update 跳表 0xDEC6AC 的第 26 项 CHECK_FRIEND 进入 0x60FEE8。只有 0x60FEF0 的 IsFriendExist 命中，才在 0x60FF08–0x60FF1C 按当前索引读取 `friend_step_param`。此时若列表为空会越界。0x611A60–0x611A88 按列表长度循环索引。首次加载的 isLoad 不读取这个列表，loadStart 加载的好友立绘取自 `quest_friend`。已修复[好友同格回包](QUEST_V63000.md#好友同格)，尚不能据此解释首次进图黑屏。
+
+## 资源发布与回包一致性
+
+- 0x73818C 生成三位数地图路径，0x738198 把地图号与 0x08000000 组合后请求资源。首页、初始化及地图查询均检查 HTTP 下载目录的同一条目。磁盘上的文件即使可解析，只要清单禁用，客户端也无法下载。切到下一图前也需要检查其发布情况。
+- MyPageQuestTop.loadStart 在 0x616700–0x616724 对自己、0x616764–0x616788 对好友读取 equip 并调用 StockChara.getModelId 和 LoadLCharaTex。原先棋子的 model_id 固定为基础模型，与换装后的 equip 不一致。现在与本阵共用显示模型选择，基础模型留在 equip.param 内，协议转换只做一次。首页和初始化检查本人立绘，地图查询再检查本人及每个可见好友，避免返回无法下载的贴图。缺少资源时沿用探索不可用错误，不替换武将。
+- [签名测试](../tests/test_quest_contract.py)复现了清单禁用地图仍有入口、换装后模型号不一致和缺立绘仍可进入。隔离清单只发布选定资源，这些失败条件不能当作首图现网缺资源的证据。
+
+## 未解决的冷启动时序
+
+在所核对的 arm64 直接调用中，只有 0x70BC94 调用 RequestLoadQuestMap。0x707078 的 IsLoadServerData 恒为真。通用 requestLoadData 的另外几处调用用于本阵和剧情背景。SystemIO.RequestDownLoad 维护磁盘缓存，加载协程才会写入内存资源表。未发现资源清单分类或首入参数可以触发地图提前建格的路径。静态核对无法排除未解析的动态调用，也无法证明上述修复消除了原有的冷启动异常。

@@ -276,7 +276,8 @@ def dispatch(self, payload):
                     self.server.db, payload["user_id"],
                     numeric_rules.load_commander_progression(self.server.db),
                     numeric_rules.load_recovery_rules(self.server.db),
-                    catalog=getattr(self.server, "character_catalog", None))
+                    catalog=getattr(self.server, "character_catalog", None),
+                    assets=getattr(self.server, "resource_catalog", None))
             except (LookupError, recovery.RecoveryConflict):
                 self.respond(409, {"error": "persisted home state unavailable"})
                 return RESPONDED

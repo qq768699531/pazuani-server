@@ -75,6 +75,11 @@ def _apply_awakening(target, materials, rules, current, material_levels, updated
     updated["awake_param"]["lv_max"] = new_level >= maximum
 
 
+def _slot_gain(materials):
+    # Both screens call MaterialList.addToGraceNum (6.3.0 ARM64 0x751830–0x75183C).
+    return sum(2 if material["grace_num"] > 0 else 1 for material in materials)
+
+
 def _apply_grace(target, materials, capability, updated):
     if any(not same_form(target, material) for material in materials):
         raise ValueError("synthesis material does not match character")
@@ -88,8 +93,7 @@ def _apply_grace(target, materials, capability, updated):
         raise ValueError("invalid grace material")
     if any(m["grace_num"] == 0 and not m["isGraceSynthesis"] for m in materials):
         raise ValueError("character is not a grace material")
-    updated["grace_num"] = min(maximum, current_slots + sum(
-        2 if material["grace_num"] > 0 else 1 for material in materials))
+    updated["grace_num"] = min(maximum, current_slots + _slot_gain(materials))
     updated["param"]["em_grace_max"] = maximum
 
 
@@ -123,10 +127,9 @@ def calculate(target, materials, mode, rules, progression, *, capability, campai
         cost = cost_rate * (current + sum(level + 1 for level in material_levels))
         if mode == "awake":
             _apply_awakening(target, materials, rules, current, material_levels, updated)
-            # Guide 0.30: each identical copy opens one configured slot, unlike raccoons.
             if capability and target["grace_num"] < capability:
-                copies = sum(same_form(target, material) for material in materials)
-                updated["grace_num"] = min(capability, target["grace_num"] + copies)
+                duplicates = (material for material in materials if same_form(target, material))
+                updated["grace_num"] = min(capability, target["grace_num"] + _slot_gain(duplicates))
         else:
             _apply_grace(target, materials, capability, updated)
 

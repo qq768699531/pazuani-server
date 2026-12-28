@@ -161,9 +161,9 @@ def menu(db, user_id, economy_rules, catalog=None):
                 "dscr": descriptions, "btn": buttons, "pp": party}
 
 
-def mypage(db, user_id, commander_rules, resource_rules, *, now=None, catalog=None):
+def mypage(db, user_id, commander_rules, resource_rules, *, now=None, catalog=None, assets=None):
     now = server_clock.unix_seconds() if now is None else now
-    snapshot = _mypage_snapshot(db, user_id, commander_rules, resource_rules, now, catalog)
+    snapshot = _mypage_snapshot(db, user_id, commander_rules, resource_rules, now, catalog, assets)
     if snapshot is None:
         return None
     data, chara_id, table_count, summary, limits = snapshot
@@ -180,11 +180,14 @@ def mypage(db, user_id, commander_rules, resource_rules, *, now=None, catalog=No
     return data
 
 
-def _activity_panel(tx, user, catalog, db, now, tutorial):
+def _activity_panel(tx, user, catalog, db, now, tutorial, assets):
     # MyPageDirector reads these IDs before requesting individual event screens.
     events = None if tutorial else catalog
     challenges = int(challenge_battles.available(events))
-    campaign = dict(cam_anitama=[], bigBoss=0, bigbossStartTime=0, bigbossEndTime=0)
+    # MyPageCockpit reads the unclaimed counts separately at 0x5C1300–0x5C1314.
+    campaign = dict(cam_anitama=[], bigBoss=0, bigbossStartTime=0, bigbossEndTime=0,
+                    sugoroku_present_num=len(tx.inbox(user, "sugoroku")),
+                    quest_present_num=len(tx.inbox(user, "quest")))
     if raids.available(events):
         # Opening the list creates one personal encounter. A home read must not
         # create an encounter, start its timer or consume a reward.
@@ -195,10 +198,10 @@ def _activity_panel(tx, user, catalog, db, now, tutorial):
     return dict(friend_p=tx.value(user, "friend"), campaign=campaign,
                 gachaPossible=any(c.is_open(now) for c in configs.values()),
                 survival_id=challenges, tough_enemy_id=challenges,
-                **event_battles.home(tx, user, events, db))
+                **event_battles.home(tx, user, events, db, assets))
 
 
-def _mypage_snapshot(db, user_id, commander_rules, resource_rules, now, catalog):
+def _mypage_snapshot(db, user_id, commander_rules, resource_rules, now, catalog, assets):
     """Recovery commits only with a valid formation, summary and capacity snapshot."""
     # v63000 MyPageResponse. Lock progress and recovery before opening the read snapshot.
     with database.commander.commander_transaction(db) as tx:
@@ -219,7 +222,7 @@ def _mypage_snapshot(db, user_id, commander_rules, resource_rules, now, catalog)
         if summary is None:
             raise HomeUnavailable("save_missing")
         activities = database.activities.Activities(reader)
-        data.update(_activity_panel(activities, user_id, catalog, db, now, summary["new_tutorial"]))
+        data.update(_activity_panel(activities, user_id, catalog, db, now, summary["new_tutorial"], assets))
         limits = shop_limits.saved_limits(activities, user_id)
         chara_id = leader["char_id"]
         # INetReqMyPage.callback (0x6A0E70) replaces the puzzle's color selector

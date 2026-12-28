@@ -145,6 +145,14 @@ class ResourceCatalog:
             self.manifests[MESSAGE_TIMESTAMP_PATH] = b"0\n0\n0\n0\n0"
         versions.publish()
 
+    def quest_map_available(self, map_id):
+        url = f"{ROOT_PATH}/Android/QuestMap/map_{map_id:03d}.assetbundle"
+        return url in self.files and self.files[url].is_file()
+
+    def portrait_available(self, model):
+        url = f"{ROOT_PATH}/Android/{PORTRAITS}/No_{model}.assetbundle"
+        return url in self.files and self.files[url].is_file()
+
     def _register_on_demand(self, disabled, recorded):
         prefix = f"{ROOT_PATH}/Android/"
         for folder, pattern in ON_DEMAND.items():

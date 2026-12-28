@@ -104,7 +104,7 @@ def player(tx, user, catalog):
     if not party:
         raise LookupError("empty party")
     unit = party[0]
-    return dict(model_id=unit["param"]["model_id"], attribute=unit["param"]["em_attribute"],
+    return dict(model_id=character_inventory.display_model(unit), attribute=unit["param"]["em_attribute"],
                 user_name=friends._name(tx, user), equip=unit)
 
 

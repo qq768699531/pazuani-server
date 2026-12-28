@@ -27,12 +27,13 @@ def validate(row, catalog):
     drops = row.get("drops", [])
     if not isinstance(drops, list) or len(drops) > MAX_DROPS:
         raise ValueError("invalid battle drop list")
-    waves = set()
+    positions = set()
     for drop in drops:
         if (not isinstance(drop, dict) or set(drop) not in DROP_KEYS
                 or not all(type(value) is int for value in drop.values())
-                or not 1 <= drop["wave"] <= len(row["enemies"]) or drop["wave"] in waves
-                or drop["slot"] != 0 or not 0 <= drop["chance"] <= 100):
+                or not 1 <= drop["wave"] <= len(row["enemies"])
+                or not 0 <= drop["slot"] <= len(row["enemies"][drop["wave"] - 1].get("companions", []))
+                or (drop["wave"], drop["slot"]) in positions or not 0 <= drop["chance"] <= 100):
             raise ValueError("invalid battle drop")
         if "char_id" in drop:
             char = drop["char_id"]
@@ -40,12 +41,18 @@ def validate(row, catalog):
                 raise ValueError("unknown battle character")
         elif not gifts.number(drop["material_id"], 1):
             raise ValueError("unknown battle reward")
-        waves.add(drop["wave"])
+        positions.add((drop["wave"], drop["slot"]))
 
 
 def rate(row, wave, *, material=False):
     key = "material_id" if material else "char_id"
-    return sum(d["chance"] for d in row.get("drops", []) if d["wave"] == wave and key in d) / 100
+    # One preview field per kind and wave. Show the chance of at least one hit.
+    misses = total = 1
+    for drop in row.get("drops", []):
+        if drop["wave"] == wave and key in drop:
+            misses *= 100 - drop["chance"]
+            total *= 100
+    return (total - misses) / total
 
 
 def _materials(tx):
@@ -96,7 +103,8 @@ def prepare(tx, user, row, sequence, catalog):
         else:
             material = drop["material_id"]
             item = dict(type=_icon(materials, material), slot=drop["slot"], val1=material, val2=-1)
-        index = str(drop["wave"])
+        # GameCockpit 0x7B38CC matches DropInfo.slot to the defeated enemy.
+        index = f"{drop['wave']}.{drop['slot']}"
         if index not in rolls:
             rolls[index] = secrets.randbelow(100)
         if rolls[index] < drop["chance"]:

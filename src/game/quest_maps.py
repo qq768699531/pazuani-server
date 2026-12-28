@@ -4,7 +4,7 @@ import logging
 import secrets
 
 import database.character
-from game import battles, event_boards, friends, quest_campaign, server_clock, wallet
+from game import battle_drops, battles, event_boards, friends, gifts, quest_campaign, server_clock, wallet
 from game.quest_map_assets import load_map
 
 
@@ -103,7 +103,7 @@ def _validate(param, grid):
     return masses
 
 
-def _read(db, map_id):
+def _read(db, map_id, assets):
     path = db.runtime / "quest_v63000.json"
     try:
         if path.is_symlink():
@@ -118,6 +118,9 @@ def _read(db, map_id):
             grid = load_map(map_id, db.assets)
             source = quest_campaign.course(grid, map_id)
             param = source["quest"]
+        # OneTimeInitQuestMap immediately requests this bundle by map_id.
+        if assets is not None and not assets.quest_map_available(param["map_id"]):
+            raise LookupError("quest map not published")
         masses = _validate(param, grid)
         if param["end_time"] <= server_clock.unix_seconds():
             param["is_outside_period"] = True
@@ -131,22 +134,45 @@ def _prefix(param):
     return f'quest.{param["quest_id"]}.{param["map_id"]}.'
 
 
-def current(db, tx, user):
-    return _read(db, tx.value(user, quest_campaign.CURRENT_MAP, 1))
+def current(db, tx, user, assets=None):
+    return _read(db, tx.value(user, quest_campaign.CURRENT_MAP, 1), assets)
 
 
-def _init(db, tx, user, config, param):
-    # QuestUserUpdateParam cannot signal a change of bundle. Only switch on QuestInit.
+def entry(db, tx, user, config, param, catalog, assets):
+    """Preview the destination of QuestInit without changing the current map."""
     prefix = _prefix(param)
     if (config.get("next_map") and not param["is_outside_period"]
             and all(tx.value(user, prefix+"used."+str(uid)) for uid in config["goals"])):
         run = tx.snapshot(user, "board.battle")
         if not run or run["mode"] != "quest" or run["settled"]:
-            _, param, _, _ = _read(db, config["next_map"])
-            carry = tx.value(user, prefix+"remaining_step_num")
-            tx.put(user, _prefix(param)+"remaining_step_num", carry + param["quest_player"]["remaining_step_num"])
-            tx.put(user, quest_campaign.CURRENT_MAP, param["map_id"])
-            tx.put(user, prefix+"joined", 0)
+            config, param, _, _ = _read(db, config["next_map"], assets)
+    if assets is not None and not assets.portrait_available(event_boards.player(tx, user, catalog)["model_id"]):
+        raise LookupError("unpublished quest leader portrait")
+    if "quest" in config and not param["is_outside_period"]:
+        # Imported maps have geometry only. The bundled route needs a usable
+        # random encounter and, until defeated, the guard and its fixed drops.
+        enemies = set(config["encounters"].values())
+        for obj in param["quest_map_obj"]:
+            if obj["type"] in config["symbols"] and not tx.value(user, _prefix(param)+"used."+str(obj["uid"])):
+                enemies.add(config["symbols"][obj["type"]])
+                battle_drops.material_bonus(tx, config["symbol_material"])
+                recruit = config["symbol_recruit"]
+                if recruit is not None:
+                    enemies.add(recruit)
+        if not all(gifts.available(key, catalog.get(key)) for key in enemies):
+            raise LookupError("unpublished quest unit")
+    return param
+
+
+def _init(db, tx, user, config, param, catalog, assets):
+    # QuestUserUpdateParam cannot signal a change of bundle. Only switch on QuestInit.
+    prefix = _prefix(param)
+    param = entry(db, tx, user, config, param, catalog, assets)
+    if prefix != _prefix(param):
+        carry = tx.value(user, prefix+"remaining_step_num")
+        tx.put(user, _prefix(param)+"remaining_step_num", carry + param["quest_player"]["remaining_step_num"])
+        tx.put(user, quest_campaign.CURRENT_MAP, param["map_id"])
+        tx.put(user, prefix+"joined", 0)
     return {key: param[key] for key in ("map_id", "is_outside_period")}
 
 
@@ -427,13 +453,13 @@ def _ally(tx, user, action, data, catalog):
     return leader
 
 
-def handle(db, tx, user, action, data, catalog):
-    config, param, grid, masses = current(db, tx, user)
+def handle(db, tx, user, action, data, catalog, assets=None):
+    config, param, grid, masses = current(db, tx, user, assets)
     for field in ("quest_id", "map_id"):
         if field in data and _integer(data[field]) != param[field]:
             raise LookupError("wrong quest map")
     if action == "quest_init":
-        return _init(db, tx, user, config, param)
+        return _init(db, tx, user, config, param, catalog, assets)
     if param["is_outside_period"] and action != "quest":
         raise LookupError("quest outside period")
     if action == "quest_board":
@@ -481,6 +507,10 @@ def handle(db, tx, user, action, data, catalog):
         if "quest" not in config:
             # Imported geometry carries no authorized greeting rewards.
             param["quest_friend"] = []
+        # loadStart waits on each selected StockChara texture, including friends.
+        if assets is not None and any(not assets.portrait_available(row["model_id"])
+                                      for row in (player, *param["quest_friend"])):
+            raise LookupError("unpublished quest portrait")
         shown = [dict(x=f["pos_id_x"], y=f["pos_id_y"]) for f in param["quest_friend"]]
         if shown:
             param["friend_step_param"] = [dict(event_boards.FRIEND_STEP)]

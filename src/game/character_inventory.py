@@ -466,6 +466,13 @@ def home_party(db, user_id, catalog=None):
     return home_party_from_equipment(equip_data(db, user_id, catalog))
 
 
+def display_model(character):
+    # StockChara.getModelId (0x6D750C). Resource numbers are one-based here.
+    costume = character.get("costume_change_id", 0)
+    awake = character["awake_param"].get("awake_model_id", 0)
+    return costume if costume > 0 else awake if awake > 1 else character["param"]["model_id"]
+
+
 def home_party_from_equipment(equipment):
     # v63000 INetHomeParam.ResponsePartyParam reads iImageNo and iAttribute per slot.
     if equipment is None:
@@ -486,10 +493,7 @@ def home_party_from_equipment(equipment):
                 or not _integer(param.get("model_id"))
                 or not _integer(param.get("em_attribute"))):
             raise LookupError("character appearance unavailable")
-        costume = character.get("costume_change_id", 0)
-        awake = character["awake_param"].get("awake_model_id", 0)
-        model = costume if costume > 0 else awake if awake > 1 else param["model_id"]
-        party.append({"iImageNo": model, "iAttribute": param["em_attribute"]})
+        party.append({"iImageNo": display_model(character), "iAttribute": param["em_attribute"]})
         occupied = True
     if not occupied:
         raise LookupError("formation has no characters")

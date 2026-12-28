@@ -21,17 +21,24 @@ START = dict(awake_event_start="awake", awake_event_special_start="special",
              quest_event_start_symbol_encount="quest")
 
 
-def home(tx, user, catalog, db):
+def home(tx, user, catalog, db, assets=None):
     # MyPageArmyStart.getCommunicationClass uses mode 2 for the special lineup.
     fields = dict(insessionAwakeEvent=0, sugoroku_id=0, quest_id=0)
-    if not catalog or not gifts.available(21, catalog.get(21)):
+    if not catalog:
         return fields
-    special = all(gifts.available(key, catalog.get(key)) for key in event_views.AWAKE["special"])
-    fields["insessionAwakeEvent"] = 2 if special and tx.value(user, "awake.claimed.21") else 1
-    if gifts.available(29, catalog.get(29)):
+
+    def published(units):
+        return all(gifts.available(key, catalog.get(key)) for key in units)
+
+    if tx.value(user, "awake.claimed.21") and published(event_views.AWAKE["special"]):
+        fields["insessionAwakeEvent"] = 2
+    elif published(event_views.AWAKE["awake"]):
+        fields["insessionAwakeEvent"] = 1
+    if published((21, 29)):
         fields["sugoroku_id"] = 1
     try:
-        _, param, _, _ = quest_maps.current(db, tx, user)
+        config, param, _, _ = quest_maps.current(db, tx, user, assets)
+        param = quest_maps.entry(db, tx, user, config, param, catalog, assets)
     except LookupError:
         return fields
     if not param["is_outside_period"]:
@@ -197,7 +204,7 @@ def clear(tx, user, payload, catalog):
     return result
 
 
-def handle(db, user, action, data, catalog):
+def handle(db, user, action, data, catalog, *, assets=None):
     with database.activities.transaction(db) as tx:
         if not tx.save_exists(user) or tx.tutorial_pending(user):
             raise LookupError("finish tutorial first")
@@ -211,6 +218,6 @@ def handle(db, user, action, data, catalog):
                 return event_views.handle(tx, user, mode, AREA[mode], action.endswith("_reward"), catalog)
             if action.startswith("sugoroku"):
                 return event_boards.handle(tx, user, action, data, catalog, AREA["sugoroku"])
-            return quest_maps.handle(db, tx, user, action, data, catalog)
+            return quest_maps.handle(db, tx, user, action, data, catalog, assets)
         except ValueError as exc:
             raise LookupError("invalid event data") from exc
