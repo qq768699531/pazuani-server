@@ -116,11 +116,11 @@
 |63|[boss_combat_rules](../src/database/mysql_definitions.sql#L1)|`path`|隐藏|规|首领战规则按路径解码整套验证，禁止单行调整伤害或启用结算|
 |64|[character_grace_capabilities](../src/database/mysql_definitions.sql#L5)|`char_id`|业务操作|将|上限缺省或 0–2，降低前核已有实例加护槽，同步参数|
 |65|[character_initial_values](../src/database/mysql_definitions.sql#L8)|`path`|隐藏|规|全局初始等级和经验必须成对且等级非零，区别于单武将初值|
-|66|[character_parameters](../src/database/mysql_definitions.sql#L17)|`id`|业务操作|将|分统计与初值版本，核数值范围、觉醒上限、属性和礼包等级|
+|66|[character_parameters](../src/database/mysql_definitions.sql#L17)|`id`|业务操作|将|武将数值入口按完整武将版本核数值范围、觉醒上限、属性和礼包等级|
 |67|[character_progression_rules](../src/database/mysql_definitions.sql#L67)|`path`|隐藏|规|等级曲线和经验阈值须整套验证，核库存及奖励引用|
 |68|[character_special_overrides](../src/database/mysql_definitions.sql#L71)|`id`|业务操作|将|按武将核必杀类型、属性、图标和效果覆盖，与参数一起发布|
 |69|[character_synthesis_rules](../src/database/mysql_definitions.sql#L77)|`path`|隐藏|规|合成规则完整解码校验，消耗和结果在玩法事务内复核|
-|70|[characters](../src/database/mysql_definitions.sql#L81)|`id`|业务操作|将|集合隐藏，仅为武将卡片开放 ID、名称和图鉴号只读关联。身份、参数、加护和必杀覆盖通过模型表单同事务保存。核名称、图鉴号来源与礼包引用，持有含仓库时禁改星级，换模型须核资源、玩家、抽取及剧情引用，不开放显示开关|
+|70|[characters](../src/database/mysql_definitions.sql#L81)|`id`|业务操作|将|武将身份入口编辑名称、图鉴号与星级。四入口共享武将版本。核名称、图鉴号来源与礼包引用，持有含仓库时禁改星级，换模型须核资源、玩家、抽取及剧情引用，不开放显示开关|
 |71|[client_symbols](../src/database/mysql_definitions.sql#L86)|`enum_name,value`|只读|规|枚举名和值成对定位，保留协议符号，不允许任意新增取值|
 |72|[commander_progression_rules](../src/database/mysql_definitions.sql#L91)|`path`|隐藏|规|统帅曲线须与经验、好友容量及士气上限联验|
 |73|[economy_rules](../src/database/mysql_definitions.sql#L95)|`path`|隐藏|规|经济上限和货币规则整组核验，不允许用规则编辑代替资产操作|
@@ -149,8 +149,8 @@
 |91|[story_schedule](../src/database/mysql_definitions.sql#L202)|`part_id`|只读|剧|作为原生剧情列表和表单入口，按 position 读取基础篇章，编辑只写 story_edits，禁止直接修改前置关系和 JSON|
 |92|[story_actors](../src/database/mysql_definitions.sql#L204)|`id`|只读|剧|基础角色按 ID 解析，仅在编辑层覆盖出场模型和星级|
 |93|[story_edits](../src/database/mysql_definitions.sql#L206)|`id`|业务操作|剧|单例 ID 1，版本条件更新，核剧情图、前置不变、出场资源、星级、说话人及对白编译|
-|94|[character_models](../src/database/mysql_definitions.sql#L12)|`id`|业务操作|将|原生卡片、单条表单和模型资源书签。基础、觉醒和换装图片分别由明确模型生成文件关联。禁止修改派生列或绕过游戏服务操作|
-|95|[character_skills](../src/database/mysql_definitions.sql#L60)|`id`|业务操作|将|武将表单同事务读写技能槽，按技能类型和存在性校验，不单独开放集合|
+|94|[character_models](../src/database/mysql_definitions.sql#L12)|`id`|业务操作|将|武将模型入口保留原生卡片、单条模型表单和模型资源书签。基础、觉醒和换装图片分别由明确模型生成文件关联。禁止修改派生列或绕过游戏服务操作|
+|95|[character_skills](../src/database/mysql_definitions.sql#L60)|`id`|业务操作|将|武将技能入口编辑四个技能槽和本武将的必杀覆盖，按技能类型和存在性校验，共享必杀引用只读|
 
 ## 实施顺序与放行条件
 

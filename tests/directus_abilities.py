@@ -17,7 +17,7 @@ from urllib.error import HTTPError
 from urllib.request import Request, urlopen
 import uuid
 
-from database import player, restaurant, inventory
+from database import activities, player, restaurant, inventory
 from game import preferences, home_state, numeric_rules
 from tools.directus_avatars import configure as configure_avatars
 from tools.render_avatars import render, file_id
@@ -53,6 +53,8 @@ def studio():
     catalog = character_definitions.load(db)
     for uid in ("player-a", "player-b"):
         player.create_save(db, uid, 1)
+        with activities.transaction(db) as tx:
+            tx.initialize_commander_experience(uid, numeric_rules.load_commander_progression(db)["initial_total_experience"])
         character_inventory.initialize_starter_inventory(db, uid, character_definitions.stock_character(catalog, 1, db=db))
         with inventory.inventory_transaction(db, write=True) as tx:
             tx.create_wallet(uid, 10, 0)
@@ -95,7 +97,7 @@ def run_studio(mysql, db, temp, lab, extensions):
         env = dict(os.environ, SECRET=secrets.token_hex(36), HOST="127.0.0.1", PORT=str(port),
                    PUBLIC_URL=url, STORAGE_LOCAL_ROOT=str(uploads), DB_CLIENT="mysql", DB_HOST="127.0.0.1", DB_PORT=str(mysql.options["port"]),
                    DB_USER="root", DB_PASSWORD=mysql.options["password"], DB_DATABASE="pazuani_test",
-                   DB_EXCLUDE_TABLES=",".join(k for k in EXCLUDED if k not in ("characters", "character_models", "story_schedule", "draw_pool_config", "player_saves", "chara_boost", "login_rewards", "gift_campaigns", "stars")), TELEMETRY="false", CACHE_ENABLED="false",
+                   DB_EXCLUDE_TABLES=",".join(k for k in EXCLUDED if k not in ("characters", "character_models", "character_parameters", "character_skills", "story_schedule", "draw_pool_config", "player_saves", "chara_boost", "login_rewards", "gift_campaigns", "stars")), TELEMETRY="false", CACHE_ENABLED="false",
                    ADMIN_EMAIL="admin@example.org", ADMIN_PASSWORD=pwd, PAZUANI_PRIVATE=str(temp),
                    EXTENSIONS_PATH="./" + extensions.name, EXTENSIONS_MUST_LOAD="true", PM2_HOME=str(temp / "pm2"))
         with mysql.admin.cursor() as cur:
@@ -263,7 +265,19 @@ def verify(url, env, game):
         row = api(path, user)
         assert row["avatar"] == uid and row["portrait"] == file_id(1, "portrait")
         assert row["costume_avatar"] is None and row["costume_portrait"] is None
-        api("/items/characters/1", user, "PATCH", {"name": "bypass"}, 403)
+        identity = "/items/characters/1"
+        stats = "/items/character_parameters/1"
+        abilities = "/items/character_skills/1"
+        for endpoint, field in ((identity, "star_id"), (stats, "em_hpmax"), (abilities, "skill_1")):
+            api(endpoint, expected=403)
+            detail = api(endpoint, user)
+            assert detail[field] and detail["form_revision"] == row["form_revision"]
+            assert detail["name"] == game.character_catalog[1]["name"]
+            assert "costume_model_id" not in detail
+            api(endpoint, user, "PATCH", dict(_original=detail["form_revision"], model_id=2), 400)
+            api(endpoint, user, "DELETE", expected=403)
+            api(endpoint.rsplit("/", 1)[0], user, "PATCH", dict(keys=[1], data={field:"1"}), 403)
+        assert "skill_1" not in row and "em_hpmax" not in row and "star_id" not in row
         linked = api(path, user, "PATCH", dict(_original=row["form_revision"], awake_model_id="2",
                                                costume_model_id="3"))
         for key, model in (("awake", 2), ("costume", 3)):
@@ -273,18 +287,30 @@ def verify(url, env, game):
                                              costume_model_id=None))
         assert row["awake_avatar"] is None and row["costume_portrait"] is None
         versions = atlas.versions(game)
-        body = dict(_original=row["form_revision"], name=f"hero {index}", em_hpmax=str(2**53+1+index),
-                    awake_hp_up=str(3+index))
+        token = row["form_revision"]
         for field in ("avatar", "portrait", "awake_avatar", "awake_portrait", "costume_avatar", "costume_portrait"):
-            api(path, user, "PATCH", {**body, field: file_id(2)}, 400)
-        for bad in (dict(skill_1="-1"), dict(costume_model_id="0"), dict(awake_lv="999")):
-            api(path, user, "PATCH", {**body, **bad}, 400)
+            api(path, user, "PATCH", {"_original": token, field: file_id(2)}, 400)
+        for target, bad in ((abilities, dict(skill_1="-1")), (path, dict(costume_model_id="0")),
+                            (stats, dict(awake_lv="999")), (path, dict(name="bypass"))):
+            api(target, user, "PATCH", {"_original": token, **bad}, 400)
         assert atlas.versions(game) is versions
-        updated = api(path, user, "PATCH", body)
-        assert all(updated[k] == body[k] for k in body if k != "_original")
+        name = f"hero {index}"
+        hero = api(identity, user, "PATCH", dict(_original=token, name=name))
+        assert hero["name"] == name
+        api(stats, user, "PATCH", dict(_original=token, em_hpmax="999"), 409)
+        fields = dict(em_hpmax=str(2**53+1+index), awake_hp_up=str(3+index))
+        numbers = api(stats, user, "PATCH", dict(_original=hero["form_revision"], **fields))
+        assert all(numbers[k] == value for k, value in fields.items())
+        next_skill = str(2000 + index)
+        updated = api(abilities, user, "PATCH", dict(_original=numbers["form_revision"], skill_1=next_skill))
+        assert updated["skill_1"] == next_skill and updated["name"] == name
+        for table in ("characters", "character_models", "character_parameters", "character_skills"):
+            hits = api(f"/items/{table}?fields=id,name,collection_no&search=hero%20{index}", user)
+            assert any(int(x["id"]) == 1 and x["name"] == name and int(x["collection_no"]) == 1
+                       for x in hits), (table, hits[:2])
         assert atlas.versions(game)["list"] != versions["list"]
         assert game.character_catalog == character_definitions.load(game.db)
-        api(path, user, "PATCH", body, 409)
+        api(identity, user, "PATCH", dict(_original=token, name="obsolete"), 409)
         api(path, user, "DELETE", expected=403)
         api("/items/character_models", user, "PATCH", dict(keys=[1], data={"name":"bulk"}), 403)
         print("Character API OK", index)
@@ -310,7 +336,7 @@ def verify(url, env, game):
             api(path, user, "DELETE", expected=403)
             api("/items/" + collection, user, "PATCH", dict(keys=[pk], data={field:value}), 403)
             assert atlas.versions(game) is versions
-    path = "/items/character_models/1"
+    path = "/items/characters/1"
     row = api(path, user)
 
     def edit_character(name):
@@ -430,7 +456,14 @@ def verify_forms(url, env, game):
         page.locator('img[src*="/assets/d1a70a01-"]').first.wait_for()
         page.wait_for_function("""() => document.querySelector('img[src*="/assets/d1a70a01-"]')?.naturalWidth > 1""")
         print("Native cards OK", page.locator('img[src*="/assets/d1a70a01-"]').count())
+        for collection in ("characters", "character_parameters", "character_skills"):
+            page.goto(url + "/admin/content/" + collection)
+            expect(page.locator("tbody tr").first).to_contain_text(game.character_catalog[1]["name"])
         page.goto(url + "/admin/content/character_models/1")
+        header = page.locator('[data-field="id"]')
+        expect(header).to_contain_text(game.character_catalog[1]["name"])
+        expect(header.locator("nav a")).to_have_count(3)
+        expect(header.locator("img")).to_be_visible()
         for key, model in (("awake_model_id", "2"), ("costume_model_id", "3")):
             field = page.locator(f'[data-field="{key}"] input').first
             field.fill(model)
@@ -478,35 +511,44 @@ def verify_forms(url, env, game):
         expect(title).to_have_value("renamed")
         page.get_by_text("browser edited", exact=False).first.wait_for()
         print("Form OK story_schedule")
-        for path, values in (("character_models/1", ["hero first", "hero second"]), ("skill_type_labels/0", ["first label", "second label"]),
+        for path, values in (("characters/1", ["hero first", "hero second"]),
+                             ("character_parameters/1", ["9007199254740995"]),
+                             ("character_skills/1", ["2000"]),
+                             ("skill_type_labels/0", ["first label", "second label"]),
                              ("skills/2000", ["skill edit"]), ("specials/2002", ["special edit"]),
                              ("skill_effects/2000", ["56"]), ("special_effects/2002", ["3"])):
             page.goto(url + "/admin/content/" + path)
-            field = page.locator("input:not([disabled]):not([readonly])").filter(visible=True).first
-            field.wait_for()
+            key = {"characters/1":"name", "character_parameters/1":"em_hpmax",
+                   "character_skills/1":"skill_1"}.get(path)
+            if key:
+                field = page.locator(f'[data-field="{key}"] input').first
+                field.wait_for()
+                for other in {"model_id", "skill_1", "em_hpmax", "name"} - {key}:
+                    expect(page.locator(f'[data-field="{other}"] input:not([readonly]):not([disabled])')).to_have_count(0)
+            else:
+                field = page.locator("input:not([disabled]):not([readonly])").filter(visible=True).first
+                field.wait_for()
             page.wait_for_load_state("networkidle")
             for value in values:
+                if key == "em_hpmax":
+                    assert field.input_value() == "9007199254740994", field.input_value()
                 if field.input_value() == value:
-                    value = "55"
+                    value = "2001" if key == "skill_1" else "55"
                 before = atlas.versions(game)
-                if path == "character_models/1":
-                    inputs = page.locator("input:not([disabled]):not([readonly])").filter(visible=True)
-                    assert inputs.count() >= 30, inputs.count()
-                    hp = page.locator('[data-field="em_hpmax"] input').first
-                    page.locator('[data-field="portrait"] img').first.wait_for()
-                    assert hp.input_value() in ("9007199254740994", "9007199254740995")
-                    hp.fill("9007199254740995")
                 field.fill(value)
                 with page.expect_response(lambda r: r.request.method == "PATCH" and "/items/" + path in r.url) as saved:
                     page.keyboard.press("Control+s")
                 assert saved.value.status == 200, (path, saved.value.text())
                 assert "_original" in saved.value.request.post_data_json
                 page.wait_for_load_state("networkidle")
-                version = "list" if path == "character_models/1" else "detail"
-                assert before[version] != atlas.versions(game)[version]
+                if key:
+                    assert before != atlas.versions(game)
+                else:
+                    assert before["detail"] != atlas.versions(game)["detail"]
                 expect(field).to_have_value(value)
-                if path == "character_models/1":
-                    assert hp.input_value() == "9007199254740995"
+                if key:
+                    page.reload()
+                    expect(field).to_have_value(value)
                 print("Form OK", path)
         verify_operations(browser, url, env)
         verify_player_form(browser, url, env, game)

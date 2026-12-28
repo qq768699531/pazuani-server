@@ -4,22 +4,33 @@ import { registerHooks } from 'node:module';
 import extension, { allowed } from '../src/game/admin/directus/directus-extension-pazuani-endpoint/index.js';
 import register, { abilityCommand, characterCommand, storyCommand, poolCommand, checkedChanges } from '../src/game/admin/directus/directus-extension-pazuani-hook/index.js';
 
-test('Studio snapshots follow save-and-stay, including item zero', async () => {
+const characters = {
+  characters:'武将身份', character_models:'武将模型', character_parameters:'武将数值', character_skills:'武将技能'
+};
+
+async function studio(t) {
   // Exercise the real field component with the form events observed in Studio 12.8.
   const hooks = registerHooks({
     resolve(name, context, next) {
       if (name === '@directus/extensions-sdk')
-        return {shortCircuit:true,url:'data:text/javascript,export const useApi=()=>{}'};
+        return {shortCircuit:true,url:'data:text/javascript,export const api={}; export const useApi=()=>api'};
       if (name !== 'vue') return next(name, context);
-      const stub = `export const h=()=>{}, ref=()=>{}, onBeforeUnmount=()=>{}, resolveComponent=()=>{}, inject=()=>null;
-        export let change;
+      const stub = `export const h=(tag,props,children)=>({tag,props,children:children??props}),
+          ref=value=>({value}), resolveComponent=name=>name, values=ref({}), inject=()=>values;
+        export let change, mount, unmount;
+        export const onMounted=fn=>{mount=fn}, onBeforeUnmount=fn=>{unmount=fn};
         export function watch(values, callback) { change=callback; }`;
       return { shortCircuit:true, url:'data:text/javascript,'+encodeURIComponent(stub) };
     }
   });
-  try {
-    const {default:field} = await import('../src/game/admin/directus/directus-extension-pazuani-interface/index.js');
-    const vue = await import('vue');
+  t.after(()=>hooks.deregister());
+  const {default:field} = await import('../src/game/admin/directus/directus-extension-pazuani-interface/index.js');
+  const {api} = await import('@directus/extensions-sdk');
+  return {field,api,vue:await import('vue')};
+}
+
+test('Studio snapshots follow save-and-stay, including item zero', async t => {
+    const {field,vue}=await studio(t);
     const events = [];
     const props = {collection:'item_master', primaryKey:'0'};
     field.component.setup(props, {emit:(event, payload)=>events.push([event,payload])});
@@ -39,9 +50,86 @@ test('Studio snapshots follow save-and-stay, including item zero', async () => {
     vue.change({...edited,name:'C'},edited);
     assert.equal(events.length,2);
     assert.equal(events[1][1].value.name,'B');
-  } finally {
-    hooks.deregister();
+});
+
+function links(node) {
+  if (!node || typeof node!=='object') return [];
+  if (Array.isArray(node)) return node.flatMap(links);
+  if (node.tag==='router-link') return [[node.props.to,node.children()]];
+  return links(node.children);
+}
+
+test('Studio opens each character table independently and keeps the shared model bookmark',async t=>{
+  const {api,vue}=await studio(t);
+  api.get=async path=>path==='/pazuani/access'?{data:{access:'editor'}}:{data:{data:[
+    {collection:'character_models',bookmark:'私人',layout:'pazuani-models',id:1,user:'me'},
+    {collection:'character_models',bookmark:'模型资源',layout:'pazuani-models',id:2}
+  ]}};
+  const {default:module}=await import('../src/game/admin/directus/directus-extension-pazuani-module/index.js');
+  const render=module.routes[0].component.setup();
+  await vue.mount();
+  const nav=Object.fromEntries(links(render().children.default()));
+  for(const [table,title] of Object.entries(characters)) assert.equal(nav['/content/'+table],title);
+  assert.equal(nav['/content/character_models?bookmark=2'],'模型资源');
+});
+
+test('all four forms identify the same character and submit its last saved revision',async t=>{
+  const {field,vue,api}=await studio(t);
+  const edits={characters:'star_id',character_models:'awake_model_id',character_parameters:'em_hpmax',character_skills:'skill_2'};
+  for(const [collection,key] of Object.entries(edits)){
+    const events=[];
+    const render=field.component.setup({collection,primaryKey:'37',value:37},
+      {emit:(name,event)=>events.push(event)});
+    const initial={id:37,name:'武士',collection_no:'4013',[key]:'1',form_revision:'a'.repeat(64)};
+    vue.values.value=initial;
+    vue.change(initial);
+    const edited={...initial,[key]:'2'};
+    vue.change(edited,initial);
+    assert.deepEqual(events,[{field:'_original',value:initial.form_revision}]);
+    const pending={...edited,_original:initial.form_revision};
+    vue.change(pending,edited);
+    const saved={...edited,form_revision:'b'.repeat(64)};
+    vue.change(saved,pending);
+    vue.change({...saved,[key]:'3'},saved);
+    assert.deepEqual(events[1],{field:'_original',value:saved.form_revision});
+    const view=render();
+    assert.match(JSON.stringify(view),/4013.*武士/);
+    assert.deepEqual(links(view),Object.entries(characters).filter(([table])=>table!==collection)
+      .map(([table,label])=>['/content/'+table+'/37',label]));
+    const avatar=view.children.find(node=>typeof node?.tag?.setup==='function');
+    api.get=async path=>{
+      assert.equal(path,'/pazuani/api/characters/37/avatar');
+      return {data:new Blob(['image'])};
+    };
+    const picture=avatar.tag.setup(avatar.props);
+    await vue.mount();
+    assert.match(picture().props.src,/^blob:/);
+    vue.unmount();
   }
+});
+
+test('switching forms for the same ID starts with a clean snapshot',async t=>{
+  const {field,vue}=await studio(t);
+  const events=[];
+  const props={collection:'characters',primaryKey:'37',value:37};
+  field.component.setup(props,{emit:(name,event)=>events.push(event)});
+  const identity={id:37,form_revision:'a'.repeat(64),name:'武士',collection_no:'4013'};
+  vue.change({...identity,star_id:'2'});
+  props.collection='character_skills';
+  const skills={...identity,skill_1:'12'};
+  vue.change(skills);
+  assert.deepEqual(events,[]);
+  vue.change({...skills,skill_1:'17'},skills);
+  assert.deepEqual(events,[{field:'_original',value:identity.form_revision}]);
+});
+
+test('the shared model resource layout opens the model editor using the character ID',async t=>{
+  await studio(t);
+  const {default:layout}=await import('../src/game/admin/directus/directus-extension-pazuani-models/index.js');
+  const model={id:304707,images:[],characters:[],links:[{id:37,name:'武士',usage:'觉醒模型',playable:true}]};
+  const render=layout.component.setup({page:1,total:1,size:24,images:{},rows:[model],selected:model});
+  assert.deepEqual(links(render()),[['/content/character_models/37','武士 #37 · 觉醒模型']]);
+  assert.equal(allowed('editor','GET','characters/37/avatar'),true);
 });
 
 test('native item editing requires a complete original and protects identifiers', () => {
@@ -79,16 +167,22 @@ test('ability commands separate text, type metadata and shared effect changes', 
 
 test('character form preserves bigint text and requires a version', () => {
   const _original = 'a'.repeat(64);
-  assert.equal(characterCommand('1',{name:'no version'}), null);
+  const save=(table,body)=>characterCommand(table,'1',{_original,...body});
+  assert.equal(characterCommand('characters','1',{name:'no version'}), null);
+  assert.deepEqual(save('characters',{name:'新名',star_id:1}).command.changes,{name:'新名',star_id:'1'});
+  assert.deepEqual(save('character_skills',{skill_2:2,em_geo:3}).command.changes,{skill_2:'2',em_geo:'3'});
+  for(const [table,field] of [['characters','model_id'],['character_models','name'],
+    ['character_parameters','skill_1'],['character_skills','special_id']])
+    assert.throws(()=>save(table,{[field]:1}));
   for (const field of ['avatar','portrait','awake_avatar','awake_portrait','costume_avatar','costume_portrait'])
-    assert.throws(()=>characterCommand('1',{_original,[field]:'other'}));
+    assert.throws(()=>save('character_models',{[field]:'other'}));
   for (const empty of ['',null])
-    assert.deepEqual(characterCommand('1',{_original,awake_model_id:2,costume_model_id:empty}).command.changes,
+    assert.deepEqual(save('character_models',{awake_model_id:2,costume_model_id:empty}).command.changes,
       {awake_model_id:'2',costume_model_id:null});
-  assert.throws(()=>characterCommand('1',{_original,em_hpmax:2**53}));
-  assert.deepEqual(characterCommand('1',{_original,em_hpmax:'9007199254740993',grace_max:'',star_id:1}),
+  assert.throws(()=>save('character_parameters',{em_hpmax:2**53}));
+  assert.deepEqual(save('character_parameters',{em_hpmax:'9007199254740993',grace_max:'',attribute:1}),
     {route:'characters',command:{id:1,expected:_original,
-      changes:{em_hpmax:'9007199254740993',grace_max:null,star_id:'1'}}});
+      changes:{em_hpmax:'9007199254740993',grace_max:null,attribute:'1'}}});
 });
 
 test('story revision zero survives the first edit and stale submissions require reload', () => {

@@ -1,7 +1,9 @@
 import {h,ref,onMounted,resolveComponent} from 'vue';
 import {useApi} from '@directus/extensions-sdk';
 
-const native = {stars:'星级',story_schedule:'剧情资料', character_models:'武将资料', item_master:'道具', skill_type_labels:'技能类型', skills:'技能', skill_effects:'技能效果',
+const native = {stars:'星级',story_schedule:'剧情资料',
+  characters:'武将身份',character_models:'武将模型',character_parameters:'武将数值',character_skills:'武将技能',
+  item_master:'道具', skill_type_labels:'技能类型', skills:'技能', skill_effects:'技能效果',
   specials:'必杀', special_effects:'必杀效果'};
 const operations = {chara_boost:'武将加成',login_rewards:'登录奖励',gift_campaigns:'礼包管理',draw_pool_config:'卡池管理',player_saves:'玩家管理'};
 

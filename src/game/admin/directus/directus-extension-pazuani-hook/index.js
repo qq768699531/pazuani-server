@@ -72,13 +72,29 @@ function gameRequest(env, req, {route, command}) {
   });
 }
 
-export function characterCommand(id, body) {
+const characterFields = {
+  characters:['name','collection_no','star_id'],
+  character_models:['model_id','awake_model_id','costume_model_id'],
+  character_parameters:['attribute','grace_max','em_maxlv','cost','em_hpmini','em_hpmax','em_hprate',
+    'em_atmini','em_atmax','em_atrate','em_remini','em_remax','em_rerate','em_defrate',
+    'awake_lv','awake_cost','awake_hp_up','awake_atk_up','awake_rec_up'],
+  character_skills:['skill_1','skill_2','skill_3','skill_4','em_geo','em_spattribute','em_spaticonid','em_spateffectid']
+};
+
+function characterDetail(collection, current, form) {
+  const fields = ['id','name','collection_no','form_revision',...characterFields[collection]];
+  if (collection === 'character_models')
+    fields.push('avatar','portrait','awake_avatar','awake_portrait','costume_avatar','costume_portrait');
+  if (collection === 'character_skills') fields.push('special_id');
+  return Object.fromEntries(Object.entries({...current,...form}).filter(([key]) => fields.includes(key)));
+}
+
+export function characterCommand(collection, id, body) {
   const { _original, ...changes } = body;
-  if (typeof _original !== 'string' || !/^[a-f0-9]{64}$/.test(_original)) return null;
+  if (!revision(_original)) return null;
   if (!Object.keys(changes).length) throw Error('没有武将修改');
-  if (['avatar','portrait','awake_avatar','awake_portrait','costume_avatar','costume_portrait'].some(key => Object.hasOwn(changes,key)))
-    throw Error('武将图片由模型自动关联');
   for (const [field,value] of Object.entries(changes)) {
+    if (!characterFields[collection].includes(field)) throw Error('不能修改其他武将表单或只读字段');
     if (['grace_max','costume_model_id'].includes(field) && (value === null || value === '')) changes[field] = null;
     else if (typeof value === 'number' && Number.isSafeInteger(value)) changes[field] = String(value);
     else if (typeof value !== 'string') throw Error('武将字段格式无效');
@@ -119,9 +135,45 @@ function registerSchedule(filter) {
   });
 }
 
+// Directus rejects no-data fields in SQL projections. The read hook supplies
+// the two identity labels in one lookup for the whole page.
+function identityProjection(query, schema, collection) {
+  // Expand the default wildcard before Directus treats Studio aliases as SQL columns.
+  if (schema && (!query.fields || query.fields.includes('*'))) {
+    const columns = Object.keys(schema.collections[collection].fields);
+    query = {...query, fields:(query.fields ?? ['*']).flatMap(key => key === '*' ? columns : key)};
+  }
+  if (!query.fields) return query;
+  const fields = query.fields.filter(field => field !== 'name' && field !== 'collection_no');
+  if (fields.length === query.fields.length) return query;
+  if (!fields.includes('id') && !fields.includes('*')) fields.push('id');
+  return {...query, fields};
+}
+
 function registerAbilities({init, filter}, {services, env}) {
   registerSchedule(filter);
-  filter('character_models.items.query', query => {
+  for (const collection of ['character_models','character_parameters','character_skills']) {
+    filter(collection+'.items.read', async (rows,meta,{database}) => {
+      const ids = rows.map(row=>row.id).filter(id=>id != null);
+      if (!ids.length) return rows;
+      const identities = await database('characters').select('id','name','collection_no').whereIn('id',ids);
+      const byId = new Map(identities.map(({id,...identity})=>[String(id),identity]));
+      return rows.map(row=>({...row,...byId.get(String(row.id))}));
+    });
+  }
+  for (const collection of ['characters','character_parameters','character_skills']) {
+    filter(collection+'.items.query', async (query,meta,{database,schema}) => {
+      if (collection !== 'characters') query = identityProjection(query, schema, collection);
+      if (!query.search) return query;
+      const {search,...rest} = query;
+      const rows = database('characters').select('id').whereRaw('LOCATE(LOWER(?), LOWER(name)) > 0',[search]);
+      if (/^[0-9]{1,10}$/.test(search)) rows.orWhere('id',search).orWhere('collection_no',search);
+      const match = {id:{_in:(await rows).map(row=>row.id)}};
+      return {...rest,filter:rest.filter ? {_and:[rest.filter,match]} : match};
+    });
+  }
+  filter('character_models.items.query', (query,meta,{schema} = {}) => {
+    query = identityProjection(query, schema, 'character_models');
     if (!query.search) return query;
     const {search, ...rest} = query;
     const choices = [{identity:{name:{_icontains:search}}}];
@@ -131,16 +183,15 @@ function registerAbilities({init, filter}, {services, env}) {
     const match = {_or:choices};
     return {...rest,filter:rest.filter ? {_and:[rest.filter,match]} : match};
   });
-  for (const collection of [...Object.keys(abilities), 'characters', 'character_models', 'story_schedule']) {
+  for (const collection of [...Object.keys(abilities), ...Object.keys(characterFields), 'story_schedule']) {
     for (const action of ['create','update','delete']) {
       filter(collection+'.items.'+action, () => {
         throw Object.assign(Error('请通过单条资料表单编辑'), {name:'DirectusError',code:'FORBIDDEN',status:403});
       });
     }
-    if (collection === 'characters') continue;
     init('routes.before', ({app}) => {
       const story = collection === 'story_schedule';
-      const character = collection === 'character_models';
+      const character = Object.hasOwn(characterFields,collection);
       const path = '/items/'+collection+'/:id';
       async function handle(req,res,next) {
         const write = req.method === 'PATCH';
@@ -158,13 +209,14 @@ function registerAbilities({init, filter}, {services, env}) {
           const respond = async () => {
             const data = await gameRequest(env,req,{route:(story ? 'story-form/' : 'character-form/')+id});
             if (!data.form_revision) return reject(400,'无法读取资料');
-            res.set('Cache-Control','private, no-store').json({data:{...current,...data}});
+            const detail = character ? characterDetail(collection,current,data) : {...current,...data};
+            res.set('Cache-Control','private, no-store').json({data:detail});
           };
           if (!write) return await respond();
           const permissions = await new services.PermissionsService(options).getItemPermissions(collection,id);
           if (!permissions.update.access) return reject(403,'无更新权限');
           let operation;
-          try { operation = story ? storyCommand(id,req.body) : character ? characterCommand(id,req.body) : abilityCommand(collection,id,req.body,current); }
+          try { operation = story ? storyCommand(id,req.body) : character ? characterCommand(collection,id,req.body) : abilityCommand(collection,id,req.body,current); }
           catch (error) { return reject(400,error.message); }
           if (!operation) return reject(409,'资料已变更，请重新读取');
           let failure;

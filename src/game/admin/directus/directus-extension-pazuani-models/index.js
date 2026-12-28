@@ -105,7 +105,7 @@ export default {
             ()=>c.name+' #'+c.id+' · '+(c.usage||'基础模型')+(c.playable?'':' · 仅资源')))]);
       }
       return ()=>{
-        if(p.unsupported)return h('p','请在武将集合中使用模型资源布局。');
+        if(p.unsupported)return h('p','请在武将模型集合中使用模型资源布局。');
         const pages=Math.max(1,Math.ceil(p.total/p.size));
         return h('div',{class:'pz-models'},[h('style',css),
           h('nav',[h('select',{'aria-label':'资源状态',value:p.mode,onChange:e=>p.filterMode(e.target.value)},

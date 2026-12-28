@@ -8,10 +8,10 @@
 
 8080 原样代理到 Directus，使用 [Directus 默认首页](https://directus.com/docs/configuration/general)。不设置 ROOT_REDIRECT 覆盖，不重写工作室路径、静态资源或前端脚本。443 继续隔离管理接口。
 
-Directus 与游戏共用 pazuani。原生集合为 stars、chara_boost、login_rewards、gift_campaigns、player_saves、draw_pool_config、story_schedule、character_models、item_master、skill_type_labels、skills、skill_effects、specials、special_effects。另有隐藏只读关联集合 characters。其余表的管理边界见 [95 张游戏表管理审查](DIRECTUS_TABLE_AUDIT.md)。
+Directus 与游戏共用 pazuani。原生集合为 stars、chara_boost、login_rewards、gift_campaigns、player_saves、draw_pool_config、story_schedule、characters、character_models、character_parameters、character_skills、item_master、skill_type_labels、skills、skill_effects、specials、special_effects。其余表的管理边界见 [95 张游戏表管理审查](DIRECTUS_TABLE_AUDIT.md)。
 
 1. 先备份并初始化游戏库。游戏监听 127.0.0.1，trusted_proxies 只列可信代理。把独立随机密钥（可用 secrets.token_urlsafe(56)）写入 runtime/private/wiki-gateway.key，仅服务账号可读。游戏服务启动时加载，缺少时拒绝管理请求。
-2. 独立部署 Directus 12.8.0 和 Node.js 26。配置 DB_CLIENT=mysql、DB_DATABASE=pazuani、独立 SECRET、PUBLIC_URL 为包含 :8080 的 HTTPS 外网地址、HOST=127.0.0.1、PORT=8101、SESSION_COOKIE_SECURE=true、REFRESH_TOKEN_COOKIE_SECURE=true。与游戏共用 127.0.0.1 上的 MySQL，移除旧的云端 DB_SSL__* 设置。MySQL 迁移连接应开启 explicit_defaults_for_timestamp，允许多个连接。在启动前设置 DB_EXCLUDE_TABLES，列出十四个原生集合和隐藏的 characters 之外的全部游戏表。不要让旧的 Django 排除设置覆盖它。tools/rds.py backup 只处理游戏表，directus_ 系统表及 uploads 单独备份。
+2. 独立部署 Directus 12.8.0 和 Node.js 26。配置 DB_CLIENT=mysql、DB_DATABASE=pazuani、独立 SECRET、PUBLIC_URL 为包含 :8080 的 HTTPS 外网地址、HOST=127.0.0.1、PORT=8101、SESSION_COOKIE_SECURE=true、REFRESH_TOKEN_COOKIE_SECURE=true。与游戏共用 127.0.0.1 上的 MySQL，移除旧的云端 DB_SSL__* 设置。MySQL 迁移连接应开启 explicit_defaults_for_timestamp，允许多个连接。在启动前设置 DB_EXCLUDE_TABLES，列出十七个原生集合 之外的全部游戏表。不要让旧的 Django 排除设置覆盖它。tools/rds.py backup 只处理游戏表，directus_ 系统表及 uploads 单独备份。
 3. 将发布包 game/admin/directus 下的七个扩展目录安装到 EXTENSIONS_PATH。PAZUANI_PRIVATE 指向游戏私有配置目录。在 Directus 配置「资料编辑」「游戏管理员」角色，授予应用访问权限，不授予系统管理权限。把两个角色 UUID 分别设为 PAZUANI_EDITOR_ROLE、PAZUANI_MANAGER_ROLE。重启后在项目设置的模块栏启用 content 和 pazuani。Directus 系统管理员可管理账号及全部游戏数据。扩展按服务端身份校验每次请求。
 4. Nginx 的 80 端口除 ACME 验证外，通过 308 将原路径及参数转到 HTTPS 443。443 只代理游戏和资源，/admin 与 /pazuani/ 返回 404，移除 Cookie、Authorization 与网关密钥头。现网游戏回环仍按内部 http 来源校验，Nginx 终止 TLS 后将 X-Forwarded-Proto 设为对应的 http。8080 使用同一 IP 的证书并仅转发给 Directus，Host 与 X-Forwarded-Host 包含 :8080，覆盖 X-Real-IP、X-Forwarded-Proto、X-Forwarded-Port 和 X-Forwarded-For，移除客户端网关密钥头。保留证书续期和代理压缩。服务只允许写入 Directus 的 uploads 与 node_modules/.directus 缓存目录。禁止客户端直连内部服务。
 5. 在 8080 端口，/admin/pazuani 进入游戏管理，/pazuani/catalog 提供访客图鉴。资料编辑能维护武将、技能、必杀、道具、剧情，查看模型和星级。游戏管理员另有玩家（含好友）、卡池、武将加成、登录奖励和礼包入口。道具在 /admin/content/item_master 中使用原生列表、表单和修订历史。武将、剧情、技能与必杀使用下述原生表单。其余管理数据由 /pazuani/api/ 转发至游戏 /admin/api/，所有游戏修改沿用事务、版本控制及缓存刷新。Directus 集合修订记录不覆盖这些游戏写入。
@@ -20,7 +20,7 @@ Directus 与游戏共用 pazuani。原生集合为 stars、chara_boost、login_r
 
 - 游戏进程启动只读取业务数据和补齐初始记录，不检查全库表清单、不执行 DDL。结构管理使用显式的 initialize、check 和数据库部署工具。客户端 6.3.0 的 INetReqUseItem_methods.txt 构造及 req 只提交使用请求的 item_id、num 等参数。库存和使用类型映射、礼包展示和发放依据见 [礼包规则](GIFTS.md)。这次只变更管理入口，不开放使用接口或改变游戏回包。
 - 从旧双库切换时，先保留旧服务配置、扩展和原库。仓库根目录设置 PYTHONPATH 包含 src 和根目录，运行 `python tools/directus_merge.py --runtime runtime` 预检。目标必须只有游戏表，来源必须是 pazuani-wiki 的 33 张系统表。停止 Directus 后再加 `--apply` 执行一次。工具在目标库重建系统表及外键，逐表核对复制行数，配置 content、道具字段和角色权限，不改游戏表。DDL 隐式提交，若中断须先核对目标系统表，禁止盲目重跑。
-- 设置 EXTENSIONS_MUST_LOAD=true，确认七个扩展均启用。DB_EXCLUDE_TABLES 是逗号分隔的游戏表名（道具试点 94 张，技能与必杀上线后 89 张，武将上线后 87 张，剧情上线后 86 张，卡池上线后 85 张，玩家上线后 84 张，运营集合上线后 81 张，星级上线后 80 张），新增表时同步更新。用 Directus 的 getSchema 验证非系统集合与已部署清单一致。排除列表只约束 Directus 数据模型，数据库账号授权须另行管理。若需回切，停后台、恢复旧连接和旧扩展再启动，保留支持同库的游戏服务。切换后的账号、策略及修订不会同步回旧库。
+- 设置 EXTENSIONS_MUST_LOAD=true，确认七个扩展均启用。DB_EXCLUDE_TABLES 是逗号分隔的游戏表名（道具试点 94 张，技能与必杀上线后 89 张，武将上线后 87 张，剧情上线后 86 张，卡池上线后 85 张，玩家上线后 84 张，运营集合上线后 81 张，星级上线后 80 张，武将四入口上线后 78 张），新增表时同步更新。用 Directus 的 getSchema 验证非系统集合与已部署清单一致。排除列表只约束 Directus 数据模型，数据库账号授权须另行管理。若需回切，停后台、恢复旧连接和旧扩展再启动，保留支持同库的游戏服务。切换后的账号、策略及修订不会同步回旧库。
 - 两个业务角色在道具集合仅授予 read、update。Directus 12.8 基础集合权限用全部字段，编号和使用类型在表单中只读，服务端 Hook 限定 name、txt、ctgry_id、icon_id。旧网关的 items 通道已关闭。核验时需检查未登录访问、批量写入、创建、删除、修改使用类型均被拒绝。
 - 原生表单通过 setFieldValue 将打开时的五列原值作为 _original 随改动一起提交。单条 PATCH 在外层事务中锁行，核对原值并调用 ItemsService，保留权限校验、活动和修订。_original 不入库。道具资料按请求读库，不需要刷新武将目录。升级 Directus 后用隔离库以资料编辑登录，打开编号 0，连续两次修改名称并按 Ctrl+S 留在页面，确认两次均为 200，第二次原值为第一次保存的名称。另一会话拿旧值保存应返回 409。正式库不做试写。
 
@@ -43,8 +43,15 @@ Directus 与游戏共用 pazuani。原生集合为 stars、chara_boost、login_r
 
 原版 6.3.0 的 `MyPageCharaStatusDetailTask_methods.txt` 第 57–64 行读取库存实例的参数与技能，194–197、470–472 行读取名称，290–298 行读取觉醒参数，508–511 行区分技能槽。后台只编辑定义，不改库存实例、发现记录和解锁条件。图鉴号、模型 ID 与武将 ID 独立维护，觉醒图与换装图在同一表单分别配置。
 
-- 在技能集合上线后运行 `python tools/directus_characters.py --runtime runtime` 预检，停止 Directus 后加 `--apply` 注册元数据。从排除清单移出 characters 和 character_models，保留其他关联表的排除配置，部署配套服务和扩展。脚本在 character_models 添加只读隐形虚拟列 identity，按武将 ID 关联 characters。后者隐藏，两种编辑角色按 Directus 12.8 基础权限只读该表全部身份字段，写入通过武将表单。
-- 打开 /admin/content/character_models，原生卡片从 character_models 读取图片，通过 identity 读取名称和图鉴号。单条详情通过 Hook 校验角色和行权限后向游戏服务获取同一快照，名称、星级、图鉴号、成长、技能、加护、必杀覆盖和觉醒参数使用 Directus 别名字段及标准输入框。生命值以十进制文本传输，避免浏览器丢失 64 位整数精度。字段编号请对照技能和星级资料。
+| 内容管理入口 | 编辑范围 |
+|---|---|
+| 武将身份 `/admin/content/characters` | 名称、图鉴号、星级引用 |
+| 武将模型 `/admin/content/character_models` | 基础、觉醒和换装模型号，图片只读。保留原生卡片和模型资源书签 |
+| 武将数值 `/admin/content/character_parameters` | 属性、加护槽上限、消耗、等级上限、生命、攻击、回复、成长率和初始觉醒数值 |
+| 武将技能 `/admin/content/character_skills` | 四个技能槽和本武将的必杀参数覆盖。共享必杀 ID 只读，技能内容仍在技能库维护 |
+
+- 详情显示头像、名称、图鉴号和武将 ID，点击其他入口可切换到同一武将。可用武将名称、ID 和图鉴号搜索，模型页另支持三种模型号。生命值以十进制文本传输，避免浏览器丢失 64 位整数精度。
+- 运行 `python tools/directus_characters.py --runtime runtime` 预检。备份 Directus 元数据、配置和扩展后，停管理服务并加 `--apply` 执行。四张表都从 DB_EXCLUDE_TABLES 移出，部署 hook、interface、module 和 models 扩展后重启 Directus。首次安装创建只读虚拟列 character_models.identity，已有卡片继续通过该关联取标题。两种资料编辑角色均可读取四表和通过单条表单修改对应字段。
 - 保存时用原始版本校验基础资料、成长、基础模型、觉醒模型、换装模型、加护和实际必杀参数。事务内校验礼包、持有人、资源和规则，重解析完整目录，提交后由 atlas.edit 发布并刷新列表和该武将详情。失败保留原快照。禁止通用增删改和批量写入，游戏写入不生成 Directus 修订。
 
 ### 剧情原生表单与武将预览
