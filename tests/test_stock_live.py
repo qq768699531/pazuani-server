@@ -44,14 +44,16 @@ class StockLiveTests(SignedRequestCase):
 
     def test_retrieve_cannot_overfill_the_active_stock(self):
         self.post(self.send, chara_list=self.rows)
+        stored, = self.post(self.room)["stockCharaList"]
+        selected = json.dumps([dict(chara_id=73, serial_no=0, uid=stored["uid"])])
         unit = character_definitions.stock_character(self.catalog, 89, db=self.db)
         for index in range(99):
             character_inventory.grant(self.db, "1", dict(unit, serial_no=index))
         self.assertEqual(self.post("request_num_stock_chara")["num"], 100)
-        self.post(self.take, chara_list=self.rows, expected=400)
+        self.post(self.take, chara_list=selected, expected=400)
         self.assertEqual(len(self.post(self.room)["stockCharaList"]), 1)
         self.post(self.sell, chara_list='[{"chara_id":89,"serial_no":0}]')
-        self.post(self.take, chara_list=self.rows)
+        self.post(self.take, chara_list=selected)
         self.assertEqual(self.post("request_num_stock_chara")["num"], 100)
 
     def test_concurrent_sales_pay_for_only_one_copy(self):

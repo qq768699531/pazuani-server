@@ -173,6 +173,8 @@ def _init(db, tx, user, config, param, catalog, assets):
         tx.put(user, _prefix(param)+"remaining_step_num", carry + param["quest_player"]["remaining_step_num"])
         tx.put(user, quest_campaign.CURRENT_MAP, param["map_id"])
         tx.put(user, prefix+"joined", 0)
+    if not param["is_outside_period"]:
+        tx.put(user, "quest.initialized_map", param["map_id"])
     return {key: param[key] for key in ("map_id", "is_outside_period")}
 
 
@@ -309,7 +311,8 @@ def _move(tx, user, source, param, grid, masses, prefix, data, action):
     if data.get("is_symbol_encount", False) is not symbol:
         raise LookupError("invalid symbol encounter")
     is_key = 13 <= kind <= 17
-    if kind not in (0, 1, 19, 40, 41) and not is_key and not symbol:
+    pickup = is_key or kind in (1, 19, 20, 23)
+    if kind not in (0, 40, 41) and not pickup and not symbol:
         raise LookupError("unsupported quest interaction")
     door = tx.snapshot(user, prefix+"door")
     ids = [1]
@@ -324,13 +327,16 @@ def _move(tx, user, source, param, grid, masses, prefix, data, action):
             or kind in (40, 41) and _matches(data, obj_type=0)
             or kind == 0 and _matches(data, obj_type=-1, param1=0)):
         raise LookupError("object changed")
-    if is_key or kind in (1, 19):
+    if pickup:
         if is_key:
             index = kind - 13
             tx.put(user, prefix + f"key.{index}", player["key_num_array"][index]+1)
         elif kind == 19:
             wallet.change(tx, user, money=_integer(obj["param1"]))
-        else:
+        elif kind == 20:
+            # 0x612120: ReqAnitamaAdd takes param1 from the map object.
+            wallet.change(tx, user, anitama=_integer(obj["param1"]))
+        elif kind == 1:
             event_boards.offer(tx, user, prefix+"gift", obj_uid=obj["uid"])
         tx.put(user, prefix+"used."+str(obj["uid"]), 1)
         ids.append(11 if kind == 1 else 5)
@@ -353,14 +359,18 @@ def _move(tx, user, source, param, grid, masses, prefix, data, action):
     tx.put(user, prefix+"remaining_step_num", steps-1)
     # GetNowMapCellDamageValue (0x613A9C) uses chips 8/9 for poison/magma.
     # Apply only negative changes and floor HP at 1% (0x611034–0x611074).
-    if mass["damage_value"] < 0 or player["auto_recover_rate"]:
+    # 0x612130–0x612148: MEDICINAL_HERBS restores param1 percent.
+    herbs = _integer(obj["param1"]) * 100 if kind == 23 else 0
+    if mass["damage_value"] < 0 or player["auto_recover_rate"] or herbs:
         image = mass["image_no"]
         reduction = player["damage_reduce_rate_array"][image-8] if image in (8, 9) else 0
         damage = min(0, mass["damage_value"]) * (100 - reduction)
         hp = round(player["hp_rate"] * 10000)
         if damage:
+            # DokunumaTask calls AddSearchPoint(DAMAGE_PANEL) at 0x610234.
+            ids.append(6)
             hp = max(100, hp + damage)
-        tx.put(user, prefix+"hp", min(hp + player["auto_recover_rate"] * 100, 10000))
+        tx.put(user, prefix+"hp", min(hp + herbs + player["auto_recover_rate"] * 100, 10000))
     rewards = _points(tx, user, source, prefix, ids)
     return dict(is_outside_period=False, is_reward_get=rewards["is_reward_get"], reward_param=rewards["reward_param"])
 
@@ -460,6 +470,12 @@ def handle(db, tx, user, action, data, catalog, assets=None):
             raise LookupError("wrong quest map")
     if action == "quest_init":
         return _init(db, tx, user, config, param, catalog, assets)
+    # INetReqQuest sends helper details only. An event definition can change
+    # during selection, but the client already requested the initialized grid.
+    if action == "quest":
+        initialized = tx.value(user, "quest.initialized_map")
+        if initialized and initialized != param["map_id"]:
+            raise LookupError("quest map changed since initialization")
     if param["is_outside_period"] and action != "quest":
         raise LookupError("quest outside period")
     if action == "quest_board":

@@ -769,7 +769,7 @@ class SimulationTests(SignedRequestCase):
         check_collection({41, 73}, {41, 73})
         self.assertEqual(character_inventory.count(self.db, "1")["num"], 1)
         self.post("request_stock_sell", chara_list=rows, expected=400)
-        self.post("request_return_chara_wating_room", chara_list=rows)
+        self.post("request_return_chara_wating_room", chara_list=json.dumps([dict(unit, uid=stored[0]["uid"])]))
         check_collection({41, 73}, {41, 73})
         self.post("request_update_favorites_user_stock", chara_list=json.dumps([{**unit, "favorites": 1}]),
                   isStorageRoom=False)

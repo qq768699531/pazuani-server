@@ -72,6 +72,50 @@ class QuestTests(unittest.TestCase):
         self.assertEqual((page["map_id"], page["quest_friend"], page["friend_step_param"]), (50, [], []))
         self.assertEqual(page["quest_present_num"], 0)
 
+    def test_ground_items_use_map_amounts_and_are_consumed_once(self):
+        self.initial["hp_rate"] = 0.65
+        self.param["quest_search_point"].append(dict(search_point_id=5, get_point=7))
+        start, = self.param["quest_map_obj"]
+        self.param["quest_map_obj"].extend([
+            dict(start, type=23, pos_id_x=2, uid=2, param1=20),
+            dict(start, type=20, pos_id_y=2, uid=3, param1=4),
+            dict(start, type=23, pos_id_y=3, uid=4, param1=30),
+        ])
+        self.write()
+        before = wallet.balance(self.db, "1")
+        self.post("request_quest_init")
+
+        def walk(x, y, nx, ny, kind, expected=0):
+            self.post("request_quest_user_update", quest_id=31, map_id=50, old_pos_id_x=x, old_pos_id_y=y,
+                      pos_id_x=nx, pos_id_y=ny, obj_type=kind, param1=999, set_hp_rate=1.0,
+                      search_point_id_list="[1,5]", expected=expected)
+            return self.post("request_quest")["quest_player"]
+
+        first = walk(1, 1, 2, 1, 23)
+        self.assertEqual((first["hp_rate"], first["search_point"]), (0.85, 12))
+        walk(2, 1, 1, 1, 40)
+        walk(1, 1, 1, 2, 20)
+        walk(1, 1, 1, 2, 20, expected=2502)
+        self.assertEqual(walk(1, 2, 1, 3, 23)["hp_rate"], 1.0)
+        self.assertEqual(walk(1, 3, 1, 2, 0)["search_point"], 38)
+        self.assertEqual(wallet.balance(self.db, "1"), dict(before, anitama=before["anitama"] + 4))
+        self.assertEqual(self.post("request_quest")["quest_map_obj"], [start])
+        self.assertEqual(len(self.post("request_quest", "2")["quest_map_obj"]), 4)
+
+    def test_map_replacement_during_helper_selection_requires_new_initialization(self):
+        self.write()
+        self.assertEqual(self.post("request_quest_init")["map_id"], 50)
+        self.param["map_id"] = 49
+        self.param["quest_map_obj"][0]["map_id"] = 49
+        self.write()
+        helper = dict(helper_id=-1, help_chara_id=0, help_chara_awake=0)
+        self.assertEqual(self.post("request_quest_init", "2")["map_id"], 49)
+        self.assertEqual(self.post("request_quest", "2", **helper)["map_id"], 49)
+        self.post("request_quest", **helper, expected=2502)
+        self.assertEqual(self.post("request_quest_init")["map_id"], 49)
+        view = self.post("request_quest", **helper)
+        self.assertEqual((view["map_id"], view["quest_player"]["remaining_step_num"]), (49, 12))
+
     def test_explicit_map_and_moves(self):
         self.write()
         before = wallet.balance(self.db, "1")

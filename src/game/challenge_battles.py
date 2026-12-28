@@ -193,7 +193,7 @@ def _survival_start(tx, user, data, catalog, run, times):
         _match(data, help_user_id=run["helper"])
         return battles.snapshot_response(run, "m_battle_sequence")
     if index:
-        if not run or run["index"]+1 != index or not run.get("reward"):
+        if not run or run["settled"] or run["index"]+1 != index or not run.get("reward"):
             raise LookupError("previous survival area not finished")
         helper = run["helper"]
         _match(data, help_user_id=helper)
@@ -231,7 +231,8 @@ def _survival(tx, user, action, data, catalog):
     if action == "survival_user_update":
         if not run["settled"]:
             raise LookupError("missing survival clear")
-        _match(data, times=times, stage_num=0)
+        # MyPageResult 0x5F1820–0x5F1840 resets the stage only on the last area.
+        _match(data, times=times, stage_num=(run["index"]+1) % len(SURVIVAL))
         return None
     _match(data, cam_mode=True, area_index=run["index"], reward_id=1)
     if run.get("reward"):
@@ -265,13 +266,16 @@ def survival_battle(tx, user, action, data, area):
             raise LookupError("survival finished")
         return None
     _match(data, b_survival=1, b_sugoroku=0)
-    if not run.get("reward") or run["index"] != len(SURVIVAL)-1:
-        raise LookupError("survival course incomplete")
+    if not run.get("reward"):
+        raise LookupError("survival area incomplete")
     if run["settled"]:
         return run["clear"]
-    count = tx.add(user, "survival.wins", 1)
-    # Area grants have already paid their advertised amounts.
-    _, xp = puzzle_rules.rewards(run, 0, 10)
+    # GamePuzzle 0x5203D4 sends ESCAPE to CLEAR_END after an area reward.
+    # Keep earned items but reserve course credit and XP for the final area.
+    count, xp = run["times"], 0
+    if run["index"] == len(SURVIVAL)-1:
+        count = tx.add(user, "survival.wins", 1)
+        _, xp = puzzle_rules.rewards(run, 0, 10)
     status = battles.award(tx, user, 0, xp)
     friends.record_support(tx, user, run["support"])
     result = dict(status, clr_num=count, chara_array=[], evo_item_array=[], first_flag=[], stage_clr_bonus=None,

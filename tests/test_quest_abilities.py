@@ -81,12 +81,14 @@ class QuestAbilities(BoardEventCase):
         after = self.walk(31, 88)
         self.assertEqual(after["damage_reduce_rate_array"], [60, 0])
         self.assertEqual(after["hp_rate"], 0.98)
+        self.assertEqual(after["search_point"], 2)
         self.place(4, 117, 35)
-        self.assertEqual(self.walk(117, 34)["hp_rate"], 0.9)
+        first = self.walk(117, 34)
+        self.assertEqual((first["hp_rate"], first["search_point"]), (0.9, 2))
         self.equip(4839)
         after = self.walk(116, 34)
         self.assertEqual(after["damage_reduce_rate_array"], [0, 100])
-        self.assertEqual(after["hp_rate"], 0.9)
+        self.assertEqual((after["hp_rate"], after["search_point"]), (0.9, 3))
 
     def gate(self, map_id):
         with database.activities.transaction(self.db) as tx:

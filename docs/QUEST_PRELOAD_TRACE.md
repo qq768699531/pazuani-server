@@ -25,3 +25,11 @@ SystemIO.Start 在 0x6FF45C–0x6FF484 分别启动 resourceLoad 和 download。
 ## 服务端验收
 
 [签名入口测试](../tests/test_quest_contract.py)检查更新标志、地图类别、字节数、版本与初始化回包。[资源目录测试](../tests/test_resource_catalog.py)核对文件内容变更后 GET 返回 503 时，入口也会拒绝对应地图和立绘。[地图测试](../tests/test_quest_map_assets.py)在临时目录生成主资源指针为空但仍有 TextAsset 的包，验证服务端不会错误地接受它。项目现有 50 张地图主资源均可解析。
+
+## 其他入口与战斗恢复
+
+另外核对了[玩家整理的探索能力](https://forum.gamer.com.tw/C.php?bsn=23829&snA=221)、Android 6.3.0 的公告跳转、特殊活动、战斗恢复和协程入口。攻略未提供预加载参数。以下仅描述已核对的客户端分支。
+
+- 公告及觉醒页 WebView 收到 `/quest` 时，在 0x67CFA4 和 0x6589D4 设置 MOVE_QUEST（18）。这两个分支只选择菜单，没有传入地图编号。
+- MyPageQuestStart 在出战时把 QuestParam.map_id 存入 GlobalWork+0x27C。BattleSaveData.CQuest.reflection 在 0x6F8DDC–0x6F8DE0 读回这个字段，不会填充静态网格。MyPageQuestInit.update 在 0x60E9B4–0x60EA40 按战斗返回标记和开放状态处理淡入淡出和下一个菜单，随后两条分支都在 0x60EA58 从 QuestInitParam 取地图号。战斗返回标记由客户端设置，不能用首页的 quest_id 替代。
+- 0x706030 以字符串启动 OneTimeInitMap，已定位的字符串引用为 0x705FDC 和 0x705FFC。原包中没有找到另一处使用地图迭代器、提前创建同一网格的委托入口。未恢复的动态调用仍有不确定性。

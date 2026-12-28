@@ -106,9 +106,10 @@ def handle(db, user, action, payload, catalog):
             unit = tx.synthesis_character(user, *pair, stored=stored)
             if not unit:
                 raise LookupError("unknown character")
-            if "uid" in row:
+            if retrieving or "uid" in row:
                 # v63000 waiting-room flag requests use CharaData's default uid (0).
-                uid = row["uid"]
+                # ReturnWatingRoom always sends the selected StockChara.uid (0x564E40).
+                uid = row.get("uid")
                 flag_default = uid == 0 and action in (
                     "update_favorites_user_stock", "update_newflag_user_stock")
                 if type(uid) is not int or (not flag_default and uid != unit["param"]["model_id"]):

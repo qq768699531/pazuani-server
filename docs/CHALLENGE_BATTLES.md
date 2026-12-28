@@ -22,7 +22,7 @@ MyPageSurvivalTop 0x64FE54 取 em_need_morale 和 stage_data[0]，0x64D5FC 首�
 
 目前由炎、氷、嵐足轻组成三关，首战扣 3 士气，续战与 useStamina 确认不重扣。每关一次发放 50、55、60 両，末关另发铜钥匙和小型说服道具。结算以 10 经验为基础，应用首战队伍及[助战收益倍率](HELPER_REWARDS.md#独立活动)，并显示已取得奖励。每次完成后可重新挑战。原版仅发现 survival_stage 和 survival_reward 的 URL、回调枚举和数据类型，未发现单独请求入口，因此提供与顶层活动一致的 SurvivalStage、SurvivalReward 只读视图。
 
-强敌和生存活动各用 ID 1，生存横幅与加护横幅按项目 UTC 周期显示，结束时自动进入下一期。每场允许恢复 24 小时，生存续关继承第一关时间。过期无法续战或领未发奖励，之前已入账的奖励和有效伤害保留。MyPageSurvivalHelper 0x64D1F4、MyPageToughEnemyHelper 0x69C0E8 均取普通助战列表。暂按强敌击杀和生存完整通关各签发一次原 066 资格，沿用[编队与助战规则](FORMATION_LIVE.md)。
+强敌和生存活动各用 ID 1，生存横幅与加护横幅按项目 UTC 周期显示，结束时自动进入下一期。每场允许恢复 24 小时，生存续关继承第一关时间。过期无法续战或领未发奖励，之前已入账的奖励和有效伤害保留。MyPageSurvivalHelper 0x64D1F4、MyPageToughEnemyHelper 0x69C0E8 均取普通助战列表。暂按强敌击杀和生存战果结算各签发一次原 066 资格，含[生存战中途退出](SURVIVAL_EXIT.md)，沿用[编队与助战规则](FORMATION_LIVE.md)。
 
 ## 钥匙合战和首领捕获
 

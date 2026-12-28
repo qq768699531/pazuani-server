@@ -50,6 +50,12 @@
 
 缺失或无效的活动定义、地图、地形映射会返回业务码 2502。达到 `end_time`（Unix 秒）或原定义已标记过期时，初始化与地图查询返回 `is_outside_period=true`，停止移动和看板请求。普通步行使用当前账号、活动和地图各自保存的位置、剩余步数和积分，移动预览不写入，坐标更新校验原位置后在事务中结算。
 
+## 地面物品与伤害格
+
+原包 MyPageQuestTop 在 0x6103CC–0x6103DC 为地面物品计入探索点类别 5。0x610448–0x61046C 和 0x612120–0x612148 按对象类型读取地图定义中的 param1。19 为两，20 为あに玉，23 为药草恢复的最大生命百分比。0x613DE8–0x613DF8 把生命比例封顶为 1。服务端按地图对象 UID 一次性结算，忽略请求自报金额及血量。新增的 20 和 23 仅用于已配置这些对象的地图，未调整内置路线的发放。见[地面物品签名测试](../tests/test_quest_maps.py)。
+
+毒沼或岩浆经过减伤后仍产生负值，0x611034–0x611078 才触发伤害过程。MyPageQuestDokunumaTask 结束后 0x610224–0x610240 会追加探索点类别 6，完全免疫时跳过。内置积分表中该项为 1 分。见[毒沼与岩浆测试](../tests/test_quest_abilities.py)。
+
 ## 好友同格
 
 Android 6.3.0 在移动后由 IsFriendExist（0x613B50、0x613C14）筛选同坐标、尚未访问的好友。CHECK_FRIEND 在 0x60FEF0–0x60FF34 直接索引 `friend_step_param`。0x610788 和 0x6116CC 分别读取奖励编号和数量，INetReqQuestUserUpdate 第 115–130 行将两组整数以 JSON 字符串写入 `friendStepItemIdList` 和 `friendStepItemNumList`。0x611A34 处理金钱，0x611A48–0x611A54 加 GREETING（10）积分，0x611A60–0x611A88 循环使用奖励表。
