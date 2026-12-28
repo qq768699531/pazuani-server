@@ -53,6 +53,30 @@ class QuestEntryContractTests(BoardEventCase):
                          [b"0,UI/start,1,0,5", f"134217728,QuestMap/map_001,1,0,{size}".encode()])
         self.assertEqual(self.act("quest_init")["map_id"], 1)
 
+    def test_helper_selection_only_lists_loadable_current_avatars(self):
+        self.publish(True, models=(1, 5))
+        root = self.db.runtime / "resource"
+        name = "UI/img_character_s/texture_char_s/S_No_1.assetbundle"
+        (root / name).parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(self.db.assets / "resource" / name, root / name)
+        manifest = self.db.runtime / "AssetList.txt"
+        self.resource_catalog = ResourceCatalog(root, {"AssetList_android.txt": manifest})
+        self.catalog[1]["costume_model_id"] = 5
+        self.act("request_friend", tgt_id=8)
+        self.act("approval_friend", "8", tgt_id=7)
+
+        def candidates():
+            return [row["param"]["friend_id"] for row in self.act("battle_friend_list", big_boss=False)["drawList"]]
+
+        self.assertEqual(candidates(), [8])
+        self.act("costume_change", "8", em_id=1, serial_no=0, costume_change_id=4)
+        self.assertEqual(candidates(), [-1])
+        self.assertEqual(self.act("stock_friend")["friends"][0]["friend_id"], 8)
+        self.act("costume_change_cancel", "8", em_id=1, serial_no=0)
+        self.assertEqual(candidates(), [8])
+        (root / name).unlink()
+        self.act("battle_friend_list", big_boss=False, expected=400)
+
     def check_leader(self, row):
         unit = row["equip"]
         self.assertIs(type(unit["char_id"]), int)

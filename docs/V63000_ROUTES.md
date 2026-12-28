@@ -268,7 +268,7 @@
 | POST | `request_tough_enemy.php` | 已开放 | `ToughEnemyParam` | — |
 | POST | `request_tough_enemy_event_start.php` | 已开放 | `ToughEnemyEventSequence` | `area_id, help_user_id, cam_mode, attack_rate, em_tough_enemy_id, em_difficulty` |
 | POST | `request_tough_enemy_ready.php` | 已开放 | `ToughEnemyReady` | `tough_enemy_id, difficulty, area_id` |
-| POST | `request_tough_enemy_useBp.php` | 已开放 | — | `useBp` |
+| POST | `request_tough_enemy_useBp.php` | 已开放 | [`m_bp_rec_all`](TOUGH_BP.md) | `useBp` |
 | POST | `request_tough_enemy_user_update.php` | 已开放 | — | `tough_enemy_id, difficulty, damage, medal_log10, medal_boost_rate` |
 | POST | `request_tutorial_clear.php` | 已开放 | — | — |
 | POST | `request_tutorial_init_chara_id.php` | 已开放 | `TutorialInitCharaIdResponse` | `select_chara_no` |

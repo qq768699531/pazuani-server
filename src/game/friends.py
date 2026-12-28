@@ -211,7 +211,23 @@ def _change_friendship(db, tx, user, other, action, linked, rules, full):
     return result
 
 
-def handle(db, user, action, payload, catalog):
+def _helper_leaders(tx, user, keys, catalog, assets):
+    # MyPageQuestHelper.loadStart caches every displayed avatar before selection.
+    inventory = database.character.CharacterInventoryTransaction(tx.definition_connection())
+    leaders = {}
+    for key in keys:
+        unit = helper_leader(inventory, key, catalog)
+        if assets is None or assets.avatar_available(character_inventory.display_model(unit)):
+            leaders[key] = unit
+    if not leaders:
+        unit = helper_leader(inventory, user, catalog)
+        if assets is not None and not assets.avatar_available(character_inventory.display_model(unit)):
+            raise LookupError("no published helper avatar")
+        leaders[user] = unit
+    return leaders
+
+
+def handle(db, user, action, payload, catalog, *, assets=None):
     if action == "battle_friend_list" and type(payload.get("big_boss")) is not bool:
         raise ValueError("big_boss must be boolean")
     if action == "invite_code":
@@ -223,6 +239,9 @@ def handle(db, user, action, payload, catalog):
         now = server_clock.unix_seconds()
         if action in ("stock_friend", "battle_friend_list", "friend_pending"):
             keys = _friend_keys(tx, user, linked, action)
+            if action == "battle_friend_list":
+                leaders = _helper_leaders(tx, user, keys, catalog, assets)
+                keys = [key for key in keys if key in leaders]
             rows = [(key, _summary(tx, key, rules)) for key in keys]
             offers = {row["friend_id"]: _support_status(tx, user, row["friend_id"], key in linked, now)
                       for key, row in rows if key in linked or action == "battle_friend_list"}
@@ -256,7 +275,7 @@ def handle(db, user, action, payload, catalog):
 
     friends, requests, pending = [], [], []
     for key, row in rows:
-        party = _party(db, key, catalog)
+        party = [leaders[key]] if action == "battle_friend_list" else _party(db, key, catalog)
         if not party:
             raise LookupError("missing leader")
         if action == "teaminfo":

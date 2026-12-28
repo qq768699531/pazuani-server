@@ -4,7 +4,8 @@ import logging
 import secrets
 
 import database.character
-from game import battle_drops, battles, event_boards, friends, gifts, quest_campaign, server_clock, wallet
+from database import gacha as gacha_store, gift_store
+from game import battle_drops, battles, event_boards, friends, gifts, quest_campaign, server_clock, shop_limits, wallet
 from game.quest_map_assets import load_map
 
 
@@ -311,7 +312,7 @@ def _move(tx, user, source, param, grid, masses, prefix, data, action):
     if data.get("is_symbol_encount", False) is not symbol:
         raise LookupError("invalid symbol encounter")
     is_key = 13 <= kind <= 17
-    pickup = is_key or kind in (1, 19, 20, 23)
+    pickup = is_key or kind in (1, 18, 19, 20, 22, 23)
     if kind not in (0, 40, 41) and not pickup and not symbol:
         raise LookupError("unsupported quest interaction")
     door = tx.snapshot(user, prefix+"door")
@@ -331,11 +332,24 @@ def _move(tx, user, source, param, grid, masses, prefix, data, action):
         if is_key:
             index = kind - 13
             tx.put(user, prefix + f"key.{index}", player["key_num_array"][index]+1)
+        elif kind == 18:
+            tx.add(user, "friend", _integer(obj["param1"]), shop_limits.FRIEND_POINT_LIMIT)
         elif kind == 19:
             wallet.change(tx, user, money=_integer(obj["param1"]))
         elif kind == 20:
             # 0x612120: ReqAnitamaAdd takes param1 from the map object.
             wallet.change(tx, user, anitama=_integer(obj["param1"]))
+        elif kind == 22:
+            # GetItemText 0x60C480 uses message 928 (不可思議な神符).
+            # The map object type and the gacha inventory ID are distinct.
+            conn = tx.definition_connection()
+            key = gacha_store.UNIT_COSTS["wonder"].item
+            props = gift_store.items(conn).get(key)
+            held = gift_store.item_balance(conn, user, key)
+            if not props or held and held[1] != props[0]:
+                raise LookupError("invalid quest wonder ticket definition")
+            total = (held[0] if held else 0) + _integer(obj["param1"])
+            gift_store.put_item(conn, user, key, _integer(total), props)
         elif kind == 1:
             event_boards.offer(tx, user, prefix+"gift", obj_uid=obj["uid"])
         tx.put(user, prefix+"used."+str(obj["uid"]), 1)

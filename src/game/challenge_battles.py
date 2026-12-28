@@ -101,9 +101,12 @@ def _tough(tx, user, action, data, catalog):
             raise LookupError("no strong enemy")
         _match(data, useBp=run["cost"])
         if not run["paid"]:
-            battles.spend(tx, user, "bp", run["cost"])
+            state = battles.spend(tx, user, "bp", run["cost"])
             tx.store(user, "tough.battle", dict(run, paid=True))
-        return None
+        else:
+            state = battles.spend(tx, user)
+        # INetReqToughEnemyUseBp.callback reads the time to full at 0x6C4254.
+        return {"m_bp_rec_all": state["bp_full"]}
     start = action == "tough_enemy_event_start"
     prefix = "em_" if start else ""
     difficulty = data.get(prefix + "difficulty")

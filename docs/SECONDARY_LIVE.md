@@ -23,6 +23,14 @@ MyPageUIMission.checkMakeLine 在 0x5A34BC–0x5A34C8 区分新线 1 与已显�
 - [加护与宝珠](GRACE_LIVE.md)支持战后候选装备、保留原效果、排序和替换。加护宝珠合成按实际选择消耗一只或两只附有宝珠的狐狸，校验实例和保护状态。
 - 独立合成活动查询与武将页使用[同一周期和倍率](WEEKDAY_BATTLES.md)。`request_CharaParameter` 读取已发布定义，不创建武将。
 
+### 觉醒和更改外观
+
+原包日文 `mypage_msg.txt` 第 63、180 行为「覚醒合成」，第 844–854 行为「容姿変更」，包含使用外观变更券和免费解除的说明。[2024 年玩家双六记录](https://note.com/4ramak1/n/nafc99a29647f)也提到用券改为低星外观。MyPageChara 将外观页注册为子菜单 10。StockChara.getModelId（0x6D750C–0x6D7548）优先读取已选外观，再取有效觉醒模型，最后取基础模型。切换显示不等于改变觉醒等级。
+
+现有武将主表 characters 保存 model_id 和 awake_model_id，character_parameters.costume_change_id 是实例初始值。character_instance_nodes 按玩家、武将和序号保存每张卡的实际外观选择。原包接口返回 modelIdList。当前 atlas.publish 按基础资源号加 300000 查找一张配对图，这是项目配对方法，无法证明所有配对图都是原服可选外观。当前项目价格和券数均为零，未还原用券、价格和完整候选表。
+
+若只配置一张额外外观，可在武将主表内增加可空的 costume_model_id。若确认同一武将需要多张候选，再考虑多行关联。两种方案均不应把玩家当前选择写到公共武将定义。本次未改表结构。
+
 ## 社交与不可达分支
 
 [原服帮助](https://www.racjin.co.jp/pazani/help/c.html)记录邀请 ID。NetworkManager.RequestInviteCode、INetChkInviteCode 和 INetReqAddInviteMobatomoList 第 16–69 行提供协议依据。使用存档公开号查找邀请对象，不接受本人。SDK 上报 `mobafriend` 是 JSON 整数数组字符串。项目暂按 UTC 日对最多 100 个编号去重计数，不向外部用户发送邀请，不直接建立好友关系或发奖励。队伍查询复用[真实队伍数据](FORMATION_LIVE.md)。

@@ -33,3 +33,13 @@ SystemIO.Start 在 0x6FF45C–0x6FF484 分别启动 resourceLoad 和 download。
 - 公告及觉醒页 WebView 收到 `/quest` 时，在 0x67CFA4 和 0x6589D4 设置 MOVE_QUEST（18）。这两个分支只选择菜单，没有传入地图编号。
 - MyPageQuestStart 在出战时把 QuestParam.map_id 存入 GlobalWork+0x27C。BattleSaveData.CQuest.reflection 在 0x6F8DDC–0x6F8DE0 读回这个字段，不会填充静态网格。MyPageQuestInit.update 在 0x60E9B4–0x60EA40 按战斗返回标记和开放状态处理淡入淡出和下一个菜单，随后两条分支都在 0x60EA58 从 QuestInitParam 取地图号。战斗返回标记由客户端设置，不能用首页的 quest_id 替代。
 - 0x706030 以字符串启动 OneTimeInitMap，已定位的字符串引用为 0x705FDC 和 0x705FFC。原包中没有找到另一处使用地图迭代器、提前创建同一网格的委托入口。未恢复的动态调用仍有不确定性。
+
+## 其他资源请求的编号
+
+核对同一版本 SystemIO.RequestLoad 的五个重载（0x6FF5DC、0x6FFB28、0x6FFB40、0x6FFB4C 和 0x6FF66C）。按原包 EResourceID 和调用点检查是否有其他正常回包能在建图前同时选中地图路径、资源编号和 TextAsset 类型。
+
+- 启动图、登录背景分别在 0x70D31C 和 0x5B2AF4 使用 0x480000。0x70F4F4 的标题数据使用 0x2000000 和 BINARY。剧情在 0x652C2C、0x6531D4、0x653248 走事件文件路径。
+- 战国和箱召唤的 pictureName 影响 UI/img_gacha 下的路径。资源编号在 0x570CC0 和 0x576BF4 固定为 0x1001 和 0x2001。头像、立绘由模型号派生图像路径，均未发现请求 QuestMap 的通路。单独改变资源名无法同时得到 0x08000000 | map_id 对应的地图对象。
+- 助战列表另有贴图加载路径。MyPageQuestHelper.loadStart 在 0x60E4B4–0x60E4EC 遍历 drawList，每项执行 StockChara.getModelId 和 AddSCharaTexCache。0x60E7AC 调用 IsLoadEndCharaTexCache。小头像缺失会影响助战阶段，不能据此认定选完助战后的静态网格故障已解决。
+
+[签名回归](../tests/test_quest_contract.py)覆盖外观改变时大立绘可用而小头像缺失的情形。共享助战列表只列出当前头像可下载的候选，好友关系不变。无候选沿用原单人行，单人头像也无法提供时明确拒绝。当前资源目录实查 7547 个大立绘编号都有对应头像，文件配对不代表所有发布环境均可下载。

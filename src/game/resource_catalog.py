@@ -172,6 +172,9 @@ class ResourceCatalog:
         url = f"{ROOT_PATH}/Android/{PORTRAITS}/No_{model}.assetbundle"
         return self._available(url)
 
+    def avatar_available(self, model):
+        return self._available(f"{ROOT_PATH}/Android/{AVATARS}/S_No_{model}.assetbundle")
+
     def _register_on_demand(self, disabled, recorded):
         prefix = f"{ROOT_PATH}/Android/"
         for folder, pattern in ON_DEMAND.items():

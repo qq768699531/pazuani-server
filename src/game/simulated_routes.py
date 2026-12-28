@@ -118,7 +118,8 @@ def dispatch(handler, payload):
         if action in training.ACTIONS:
             return training.handle(db, user, action, payload, catalog)
         if action in FRIENDS:
-            return friends.handle(db, user, action, payload, catalog)
+            return friends.handle(db, user, action, payload, catalog,
+                                  assets=getattr(server, "resource_catalog", None))
         if not server.character_inventory_enabled:
             return _unavailable(handler, action)
         if action in INVENTORY:

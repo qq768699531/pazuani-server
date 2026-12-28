@@ -279,8 +279,9 @@ def validate_formation_costs(tx, user_id, catalog, changed):
         if not active and table["tbl_id"] not in changed:
             continue
         units = [unit for unit in table["charaList"] if unit["char_id"] != -1]
-        if active and not units:
-            raise LookupError("empty active formation")
+        # MyPageCharaFormation 0x554EEC skips removal for the leader slot.
+        if (active or units) and table["charaList"][0]["char_id"] == -1:
+            raise LookupError("formation requires a leader")
         if sum(unit["param"]["cost"] for unit in units) > limit:
             raise LookupError("formation exceeds commander cost limit")
 
