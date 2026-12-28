@@ -1,6 +1,8 @@
 """Signed ADV_EVENT requests using explicit stage and area definitions."""
 import json
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
+from threading import Barrier
 from unittest.mock import patch
 
 import database.activities
@@ -13,6 +15,67 @@ from . import test_simulated_routes
 class StoryStageTests(test_simulated_routes.SignedRequestCase):
     def stages(self):
         return self.post("request_mypage_stage", cam_mode=True, adv_event_mode=True)["stage_array"]
+
+    def test_two_friends_can_preview_and_finish_the_same_story_together(self):
+        for user in ("1", "2"):
+            database.player.mark_tutorial_complete(self.db, user)
+        self.post("request_request_friend", tgt_id=2)
+        self.post("request_approval_friend", "2", tgt_id=1)
+
+        def together(action, **payload):
+            ready = Barrier(2, timeout=10)
+
+            def send(user, helper):
+                params = dict(payload, help_user_id=helper) if action == "request_battleSeq" else payload
+                ready.wait()
+                return self.post(action, user, **params)
+
+            with ThreadPoolExecutor(2) as pool:
+                return list(pool.map(send, ("1", "2"), (2, 1)))
+
+        args = dict(area_id=101, cam_mode=True)
+        together("request_battle_friend_list", big_boss=False)
+        previews = together("request_mypage_battle_start", **args)
+        for user in ("1", "2"):
+            self.post("request_adv_part_data", user, adv_part_id=101, area_id=101)
+            self.post("request_set_adv_part_play_flag", user, adv_part_id=101, event_type=1)
+        sequences = together("request_battleSeq", **args)
+        self.assertNotEqual(sequences[0]["return_key"], sequences[1]["return_key"])
+        for preview, sequence in zip(previews, sequences):
+            self.assertEqual(preview["area_param"]["battle_array"][0]["target_id"],
+                             sequence["battle_sequence"][0]["slot_array"][0]["chara_id"])
+        together("request_useStamina", **args, use_stamina=-1)
+        results = together("request_battle_clr", btlclr_json='{"area_id":101}', b_survival=0,
+                           b_sugoroku=0, sugoroku_id=0, puzzle_mission_clear_num=0, medal_boost_rate=1.0)
+        self.assertEqual([result["now_stamina"] for result in results], [20, 20])
+
+    def test_story_clear_retry_does_not_reopen_the_run_or_replace_a_mission_report(self):
+        database.player.mark_tutorial_complete(self.db, "1")
+        self.post("request_set_adv_part_play_flag", adv_part_id=101, event_type=1)
+        args = dict(area_id=101, cam_mode=True)
+        seq = self.post("request_battleSeq", **args, help_user_id=-1)
+        self.post("request_useStamina", **args, use_stamina=-1)
+        clear = dict(btlclr_json='{"area_id":101}', b_survival=0, b_sugoroku=0, sugoroku_id=0,
+                     puzzle_mission_clear_num=0, medal_boost_rate=1.0)
+        ready = Barrier(2, timeout=10)
+
+        def settle(_):
+            ready.wait()
+            return self.post("request_battle_clr", **clear)
+
+        with ThreadPoolExecutor(2) as pool:
+            first, retry = pool.map(settle, range(2))
+        self.assertEqual(retry, first)
+        self.assertEqual((first["now_stamina"], first["get_money"], first["get_exp"]), (20, 0, 0))
+        self.assertFalse(self.post("request_battle_return_check", return_key=seq["return_key"])["battle"])
+        self.post("request_battle_clr", **dict(clear, puzzle_mission_clear_num=1), expected=400)
+        self.post("request_battle_clr", **dict(clear, btlclr_json='{"area_id":102}'), expected=400)
+        report = dict.fromkeys((key for key, _, _ in missions.GOALS), 0)
+        self.post("request_mission_update_battle_param", **report, defeat_enemy_array=[])
+        self.assertEqual(self.post("request_battle_clr", **clear), first)
+        self.post("request_mission_update_battle_param", **report, defeat_enemy_array=[1], http=409)
+        self.post("request_battleSeq", area_id=102, cam_mode=True, help_user_id=-1)
+        self.post("request_battle_clr", **clear, expected=400)
 
     def test_sequential_events_follow_all_scripts_and_saved_start_receipts(self):
         index = Path(__file__).resolve().parents[1] / "docs/evidence/event_scripts.json"

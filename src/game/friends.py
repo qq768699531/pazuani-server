@@ -225,7 +225,9 @@ def _change_friendship(db, tx, user, other, action, linked, rules, full):
 
 def _helper_leaders(tx, user, keys, catalog, assets):
     # MyPageQuestHelper.loadStart caches every displayed avatar before selection.
-    inventory = database.character.CharacterInventoryTransaction(tx.definition_connection())
+    # Selection is a preview. Locking another save here would invert the
+    # account order used by support_bonus and reciprocal list refreshes.
+    inventory = database.character.CharacterInventoryTransaction(snapshot_reader(tx.definition_connection()))
     leaders = {}
     for key in keys:
         unit = helper_leader(inventory, key, catalog)
@@ -249,6 +251,8 @@ def handle(db, user, action, payload, catalog, *, assets=None):
     with database.activities.transaction(db) as tx:
         now = server_clock.unix_seconds()
         if action in ("stock_friend", "battle_friend_list", "friend_pending"):
+            if action == "battle_friend_list" and not tx.save_exists(user):
+                raise LookupError("missing player")
             linked = tx.friends(user)
             keys = _friend_keys(tx, user, linked, action)
             if action == "battle_friend_list":

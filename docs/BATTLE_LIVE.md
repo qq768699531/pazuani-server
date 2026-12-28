@@ -61,3 +61,9 @@ Android 6.3.0 的 NetworkManager 第 462–473 行用 help 指定借入队长，
 Android 6.3.0 的 `MyPageResult.ApplyLevelUp2GlobalData` 在 ARM64 RVA 0x5E9F78–0x5E9FA8 分别调用 `FindLvBaseStatus(L)` 和 `FindLvBaseStatus(L+1)`。缺任一项就提前返回。0x5E9FB4–0x5EA008 逐级更新统帅等级、经验区间、各项上限和当前士气、斗志。因此结算 `lv_param` 要包含结算前等级至结算后等级之间的每一级。签名回归用隔离排期的 400 经验验证 1–4 级，并与回到主页后的等级、余额和上限对照。经验曲线仍取项目配置。
 
 [正式分派测试](../tests/test_battle_live.py)覆盖排期错误、剧情关联、重复扣费、重复结算和任务冲突。[默认排期测试](../tests/test_normal_campaign.py)使用新库逐区解锁，[掉落测试](../tests/test_battle_drops.py)检查换区、容量、并发和养成，[助战测试](../tests/test_support_live.py)核对双方入账与通知。[75 话顺序测试](../tests/test_story_stages.py)逐话执行选关、预览、剧情查询与回执、取序列、确认士气、结算和任务上报，复查余额和另一存档的进度。仅验证服务端，未操作游戏客户端。
+
+## 普通战战果丢包
+
+Android 6.3.0 的 INetReqBattleClr_methods.txt 第 25–67 行只在 btlclr_json 中写入 area_id，另写 b_survival、b_sugoroku、sugoroku_id、puzzle_mission_clear_num 和 medal_boost_rate。DirectorBase 在 0x6FB0C8 经 NetworkManager.retryNetRequest 重发原请求。普通战与物语战共用同一套核对逻辑，仅在战斗已结算且尚未换场时，按玩法、区域和完整请求重读已保存的真实战果。新序列或新扣费使旧回执失效。战果请求没有 return_key，同一区域新战已经扣费后，无法凭完全相同的参数区分前后两次上报。
+
+[普通战掉落测试](../tests/test_battle_drops.py)验证两个同步重发收到相同的武将序号，库存只增加一次，原返回键关闭，重新开战须重新确认士气。报告、友情点和通关掉落不在重读时重复执行。非原包自带的金额或掉落列表不参与重试授权。

@@ -22,6 +22,12 @@
 
 更新所有引用进化主将的队伍并校验编队费用。初选和教程记录不变。武将设置检查是否实际取得过初选，当前持有按所查询的武将与序号单独判断。进化只按存档实际觉醒值结算。历史发现、武将变化、素材扣除、队伍与余额同事务提交。重复请求缺少原实例时拒绝。素材出售按持有记录的价格结算。
 
+### 同一武将的进化与出售
+
+Android 6.3.0 的 MyPageCharaEvolution 第 602–694 行和 INetEvoCompo.req 通过 src_id、src_sn 选主将，带上目标编号和序列化材料列表，完成后用回包 ryo 刷新余额。MyPageCharaSell 第 338–457 行和 INetReqCharaSell.req 通过 chara_list 中的 chara_id、serial_no 选择出售实例，完成后读取 new_anitama。两条请求可能引用同一实例。[法米通的觉醒与进化介绍](https://app.famitsu.com/20130419_154266/)和玩家问卷没有说明这种请求重叠时原服的处理方式。
+
+临时 MySQL 的[签名回归](../tests/test_growth_live.py)在进化选中主将、尚未扣料时提交同一实例的出售。此前进化先锁武将再锁存档，出售顺序相反，出售有时收不到响应。现在两种写请求都先锁本人存档。进化成功后，出售请求按原有实例不存在规则拒绝，余额只扣一次，材料和武将库存按进化结果更新。进化预览不占用这把存档锁。
+
 ### 强化经验上限
 
 Android 6.3.0 的 `UICommonCharaList.MaterialList.CalcCompositionExp` 调用 `Rarity.CalcPowerUpExp`（ARM64 0x6D6C70–0x6D6CC4）。素材累计经验乘 `em_getexprate` 后截断，加上 `em_base_exp`。同属性再乘 1.5 并截断。[2012 年玩家攻略](https://apk.tw/thread-123515-1-1.html)也记载同属性合成效果更好。`MyPageUICharaPowerUpConfirm.SetStatus` 在 0x603688–0x603708 按当前经验和新增经验预览等级，最高显示到 `em_maxlv`。[法米通的早期评测](https://app.famitsu.com/20130213_128457/)说明满级后可用指定素材进化。上述资料没有说明原服是否保存超出满级门槛的经验。

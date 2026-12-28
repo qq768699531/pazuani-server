@@ -1,4 +1,5 @@
 from concurrent.futures import ThreadPoolExecutor
+from threading import Barrier
 from types import SimpleNamespace
 from unittest import mock
 
@@ -41,6 +42,25 @@ class GiftTests(SignedRequestCase):
     def login(self, day):
         self.clock.return_value = day * 86400
         return self.post("request_loginbonus_itemget", rmode=0)
+
+    def test_two_players_can_receive_the_same_login_campaign_at_once(self):
+        player.mark_tutorial_complete(self.db, "2")
+        self.save(campaign(reward("money", 8), reward("item", 1, 707)))
+        users = ("1", "2")
+        before = {user: wallet.balance(self.db, user)["money"] for user in users}
+        ready = Barrier(2, timeout=10)
+
+        def receive(user):
+            ready.wait()
+            return self.claim(user)["allGiftList"]
+
+        with ThreadPoolExecutor(2) as pool:
+            grants = list(pool.map(receive, users))
+        for user, (coins, item) in zip(users, grants):
+            self.assertEqual((coins["money"], item["use_item_numNow"]), (8, 1))
+            self.assertFalse(self.claim(user)["allGiftList"])
+            self.assertEqual(wallet.balance(self.db, user)["money"], before[user] + 8)
+            self.assertEqual(player.items(self.db, user)[0][:3], (707, 1, 3))
 
     def test_empty_boundaries_tutorial_concurrency_and_edits(self):
         before = wallet.balance(self.db, "1")

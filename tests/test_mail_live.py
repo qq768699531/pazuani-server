@@ -1,14 +1,38 @@
 """Published v63000 mail requests, see docs/MAIL_LIVE.md."""
 
 from concurrent.futures import ThreadPoolExecutor
+from threading import Barrier
 
 import database.core
+import database.mail
 from game import mail, wallet
 from tests import fixtures
 from tests.test_simulated_routes import SignedRequestCase
 
 
 class MailLiveTests(SignedRequestCase):
+    def test_two_players_can_collect_first_key_by_single_and_batch_open(self):
+        users = ("1", "2")
+        with database.mail.mail_transaction(self.db, write=True) as tx:
+            for user in users:
+                tx.deliver_mail(user, "key", "鍵", "銅", "2026-12-04", 0, 0, 0, item_id=25, item_num=1)
+        ready = Barrier(2, timeout=10)
+
+        def collect(user):
+            ready.wait()
+            if user == "1":
+                return self.post("request_mail_open", user, uid="key")
+            return self.post("request_mail_all_open", user)
+
+        with ThreadPoolExecutor(2) as pool:
+            single, batch = pool.map(collect, users)
+        self.assertTrue(single["updateItem"])
+        self.assertEqual(batch["money"], 9)
+        for user in users:
+            self.assertFalse(self.post("request_mail_open", user, uid="key")["updateItem"])
+            items = self.post("request_user_item", user)["user_items"]
+            self.assertEqual([(r["item_id"], r["num"]) for r in items], [(25, 1)])
+
     def test_client_cannot_supply_an_amount_or_select_a_subset_for_batch(self):
         self.post("request_mail_open", uid="one", money=999, http=400)
         self.post("request_mail_all_open", uid="one", http=400)

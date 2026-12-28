@@ -1,5 +1,6 @@
 """v63000 automatic gift grants. See docs/GIFTS.md for evidence and project rules."""
 from datetime import datetime, timezone
+from threading import Lock
 
 from database import activities, gift_store as store
 from database.character import CharacterInventoryTransaction
@@ -9,6 +10,12 @@ from game import gacha
 from game import server_clock
 from game import shop_limits
 from game import automatic_rewards
+
+
+# A first claim can lock the same empty inventory and progress ranges for
+# different users. Queue only 005 before taking a connection, not grant()
+# itself, which also runs inside battle and mail transactions.
+_claim_gate = Lock()
 
 
 def number(n, minimum=0):
@@ -155,7 +162,7 @@ def grant(tx, user, r, characters, items, materials, now, uid, title):
 def request(db, user, catalog):
     result = dict(allGiftList=[], inviteGiftList=[], mobaFriendGiftList=[],
                   startPlayGiftList=[], comebackGiftList=[], preEntry=False)
-    with activities.transaction(db) as tx:
+    with _claim_gate, activities.transaction(db) as tx:
         state = tx.tutorial_state(user)
         if state is None:
             return None

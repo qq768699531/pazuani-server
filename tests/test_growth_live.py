@@ -1,8 +1,12 @@
 """Exercise the published v63000 growth routes with real inventory and no feature overrides."""
 
 import json
+from concurrent.futures import ThreadPoolExecutor
+from threading import Event
+from unittest.mock import patch
 
 import database.activities
+import database.character
 import database.core
 import database.player
 from game import character_definitions, character_evolution, character_inventory, tutorial_catalog, wallet
@@ -121,6 +125,41 @@ class GrowthLiveTests(SignedRequestCase):
                     for m in preview["material_array"]]
         return self.post("request_evo_compo", user, src_id=source, src_sn=0,
                          dst_id=preview["evo_chara_id"], material_array=json.dumps(required), **kwargs)
+
+    def test_evolution_and_sale_competing_for_one_instance_settle_once(self):
+        self.evolution_pair()
+        self.grant(73, 0, lv=self.catalog[73]["param"]["em_maxlv"])
+        self.add_ingredients(["炎丸薬", "炎の枝"])
+        preview = self.post("request_evo_chara_id", em_id=73, awake_lv=0)
+        before = self.money()
+        selected = Event()
+        selling = Event()
+        consume = character_evolution.consume
+        exists = database.character.CharacterInventoryTransaction.save_exists
+
+        # Start a signed sale after evolution has selected the same instance,
+        # before it deducts material or changes the player's balance.
+        def consume_after_sale_starts(*args):
+            selected.set()
+            self.assertTrue(selling.wait(10))
+            return consume(*args)
+
+        def check_save(tx, user):
+            selling.set()
+            return exists(tx, user)
+
+        with patch.object(character_evolution, "consume", consume_after_sale_starts), patch.object(
+                database.character.CharacterInventoryTransaction, "save_exists", check_save):
+            with ThreadPoolExecutor(1) as pool:
+                result = pool.submit(self.compose, "1", 73, preview)
+                self.assertTrue(selected.wait(10))
+                self.post("request_stock_sell", chara_list='[{"chara_id":73,"serial_no":0}]', expected=400)
+                self.assertEqual(result.result()["ryo"], before - 100)
+        stock = self.post("request_stock")["stock_array"]
+        self.assertCountEqual([unit["char_id"] for unit in stock], [41, 89])
+        items = self.post("request_evo_item_stock")["item_array"]
+        self.assertFalse(any(item["evo_item_num"] for item in items))
+        self.assertEqual(self.money(), before - 100)
 
     def test_evolution_preview_and_commit_return_actual_balance(self):
         self.evolution_pair()

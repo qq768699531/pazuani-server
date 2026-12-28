@@ -33,14 +33,16 @@ class SupportLiveTests(SignedRequestCase):
     def finish(self, user="1", helper=2):
         self.post("request_battleSeq", user, **self.start, help_user_id=helper)
         self.post("request_useStamina", user, **self.start, use_stamina=-1)
-        self.post("request_battle_clr", user, **self.clear)
+        return self.post("request_battle_clr", user, **self.clear)
 
     def test_ordinary_battle_pays_both_and_only_lender_receives_a_notice(self):
         row, = self.post("request_battle_friend_list", big_boss=False)["drawList"]
         self.assertEqual((row["point"], row["wanderer"]), (10, False))
         self.post("request_battle_compo", help=2, discovery=73, big_boss=False)
-        self.finish()
+        result = self.finish()
         receipt = self.post("request_support_bonus", **self.bonus)
+        self.assertEqual(self.post("request_battle_clr", **self.clear), result)
+        self.post("request_support_bonus", **self.bonus, expected=400)
         self.assertEqual(receipt, dict(friend_p_add=10, friend_p_new=10, friend_p_max=99999))
         empty = dict(friendNum=0, wandererNum=0, getPoint=0, nowPoint=10, gachaPoint=90)
         self.assertEqual(self.post("request_support_notice"), empty)
@@ -146,6 +148,16 @@ class SupportLiveTests(SignedRequestCase):
             row, = view["drawList"]
             self.assertEqual((row["param"]["friend_id"], row["point"], row["wanderer"]), (peer, 10, False))
             self.assertGreater(row["param"]["equip"]["char_id"], 0)
+
+    def test_refresh_during_support_payment_keeps_the_credit_and_notice(self):
+        self.finish()
+        claim, listing = self.simultaneous(
+            ("request_support_bonus", "1", self.bonus),
+            ("request_battle_friend_list", "1", dict(big_boss=False)))
+        self.assertEqual(claim["friend_p_add"], 10)
+        self.assertIn(listing["drawList"][0]["point"], (0, 10))
+        self.assertEqual(self.post("request_battle_friend_list", big_boss=False)["drawList"][0]["point"], 0)
+        self.assertEqual(self.post("request_support_notice", "2")["getPoint"], 10)
 
     def test_concurrent_claim_and_notice_each_consume_one_batch(self):
         self.finish()

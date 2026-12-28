@@ -101,7 +101,9 @@ def _ordinary_battle(db, user, action, payload, catalog, area):
         if area in normal_battles.KEY_AREAS and action != "battle_clr" and not payload["cam_mode"]:
             raise LookupError("key campaign required")
         if action == "battle_clr":
-            if not paid or paid["area"] != area:
+            if not paid:
+                return _replay_clear(tx, user, area, payload, ordinary=True)
+            if paid["area"] != area:
                 raise LookupError("no paid battle")
             money, xp = puzzle_rules.rewards(paid, paid["money"], paid["exp"])
             units, materials = battle_drops.grant(tx, user, paid["sequence"], catalog, apply_settings=not road)
@@ -112,13 +114,13 @@ def _ordinary_battle(db, user, action, payload, catalog, area):
                 weekday_battles.record_clear(tx, user)
             tx.store(user, "battle.capture", paid["capture"])
             tx.store(user, "normal.battle", None)
-            tx.store(user, "battle.mission", dict(key=paid["key"], area=area, ordinary=True))
             result = _clear_response(dict(stamina=award["now_stamina"], bp=award["now_bp"]),
                                      count, award["lv_param"], units, money, xp, materials)
             if road:
                 result["grace_array"] = grace_battles.settle(tx, user, paid, units)
             if count == 1 and "first_clear_item" in paid:
                 result["stage_clr_bonus"] = stage_rewards.grant(tx, user, paid["first_clear_item"])
+            _remember_clear(tx, user, paid, payload, result, ordinary=True)
             return result
         # A different area's pending sequence must not evict a paid encounter.
         # The client stores one battle save. Replace it only after a new debit.
@@ -206,21 +208,56 @@ def _ordinary_battle(db, user, action, payload, catalog, area):
         return seq
 
 
+def _clear_request(payload):
+    # INetReqBattleClr.jsonResultData contains only area_id. Only retain
+    # the six original business fields, never session or user credentials.
+    fields = ("b_survival", "b_sugoroku", "sugoroku_id", "puzzle_mission_clear_num")
+    if (any(type(payload.get(field)) is not int for field in fields)
+            or type(payload.get("medal_boost_rate")) not in (int, float)
+            or set(json.loads(payload["btlclr_json"])) != {"area_id"}):
+        return None
+    return {field: payload[field] for field in (*fields, "medal_boost_rate", "btlclr_json")}
+
+
+def _remember_clear(tx, user, run, payload, result, *, ordinary):
+    receipt = dict(key=run["key"], area=run["area"], ordinary=ordinary)
+    request = _clear_request(payload)
+    if request:
+        receipt.update(clear_request=request, clear_result=result)
+    tx.store(user, "battle.mission", receipt)
+
+
+def _replay_clear(tx, user, area, payload, *, ordinary):
+    # NetworkManager.retryNetRequest can resend BattleClr after commit.
+    # Never consume another drop or overwrite the subsequent mission report.
+    request = _clear_request(payload)
+    receipt = tx.snapshot(user, "battle.mission")
+    if (request and receipt and receipt["area"] == area and receipt.get("ordinary") is ordinary
+            and receipt.get("clear_request") == request):
+        return receipt["clear_result"]
+    raise LookupError("no matching battle settlement")
+
+
 def _story_battle(db, user, action, payload, catalog, info):
     """MoveBattle follows START even for script-only stories."""
     area = info["area_id"]
-    with database.activities.transaction(db) as tx:
+    # A story preview also writes the selected enemy for the later sequence.
+    gate = nullcontext() if action == "useStamina" else battles.write_gate
+    with gate, database.activities.transaction(db) as tx:
         if not tx.save_exists(user):
             raise LookupError("save unavailable")
         run = tx.snapshot(user, "story.battle")
         if run and run["area"] != area:
             run = None
         if action == "battle_clr":
-            if not run or payload.get("b_survival") or payload.get("b_sugoroku"):
-                raise LookupError("no matching story battle")
+            if payload.get("b_survival") or payload.get("b_sugoroku"):
+                raise LookupError("invalid story battle mode")
+            if not run:
+                return _replay_clear(tx, user, area, payload, ordinary=False)
+            result = _clear_response(battles.spend(tx, user), 1, [], [], 0, 0)
             tx.store(user, "story.battle", None)
-            tx.store(user, "battle.mission", dict(key=run["key"], area=area))
-            return _clear_response(battles.spend(tx, user), 1, [], [], 0, 0)
+            _remember_clear(tx, user, run, payload, result, ordinary=False)
+            return result
         if action == "useStamina":
             cost = payload.get("use_stamina")
             if type(cost) is not int or cost not in (-1, 0):

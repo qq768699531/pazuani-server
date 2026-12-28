@@ -44,6 +44,10 @@ def _grant(tx, user, catalog, char, level=1):
 
 def _evolution(tx, user, action, data, catalog):
     src = number(data, "em_id" if action == "evo_chara_id" else "src_id")
+    # Match sales and synthesis: reserve this save before locking the source
+    # and recipe items. The preview never spends inventory or money.
+    if action == "evo_compo" and not tx.save_exists(user):
+        raise LookupError("player save unavailable")
     inv = database.character.CharacterInventoryTransaction(tx.definition_connection())
     dst, recipe = character_evolution.available(inv, user, catalog)[src]
     row = catalog[src]

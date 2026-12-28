@@ -246,6 +246,32 @@ class BattleDropTests(SignedRequestCase):
         self.assertEqual([item["icon_id"] for item in items], [5, 5])
         self.assertEqual(self.post("request_evo_item_stock")["item_array"][0]["evo_item_num"], 99)
 
+    def test_disconnect_after_signed_clear_replays_only_the_same_paid_result(self):
+        self.configure([dict(wave=1, slot=0, char_id=73, chance=100)])
+        seq = self.post("request_battleSeq", **self.start, help_user_id=0)
+        self.post("request_useStamina", **self.start, use_stamina=-1)
+        clear = dict(self.clear, btlclr_json='{"area_id":17}')
+        barrier = threading.Barrier(2, timeout=10)
+
+        def finish(_):
+            barrier.wait()
+            return self.post("request_battle_clr", **clear)
+
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            first, retry = pool.map(finish, range(2))
+        self.assertEqual(first, retry)
+        self.assertEqual(first["clr_num"], 1)
+        self.assertEqual([unit["char_id"] for unit in first["chara_array"]], [73])
+        self.assertEqual(self.post("request_num_stock_chara")["num"], 2)
+        self.assertFalse(self.post("request_battle_return_check", return_key=seq["return_key"])["battle"])
+        self.post("request_battle_clr", **dict(clear, puzzle_mission_clear_num=1), expected=400)
+        self.post("request_battle_clr", **self.clear, expected=400)
+        self.post("request_battleSeq", **self.start, help_user_id=0)
+        self.post("request_battle_clr", **clear, expected=400)
+        self.post("request_useStamina", **self.start, use_stamina=-1)
+        self.assertEqual(self.post("request_battle_clr", **clear)["clr_num"], 2)
+        self.assertEqual(self.post("request_num_stock_chara")["num"], 3)
+
     def test_concurrent_clear_produces_one_usable_unit_and_retains_discovery_after_synthesis(self):
         with database.activities.transaction(self.db) as tx:
             wallet.change(tx, "1", money=10000)
