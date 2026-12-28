@@ -16,6 +16,10 @@ SystemIO.Start 在 0x6FF45C–0x6FF484 分别启动 resourceLoad 和 download。
 
 ## 地图何时可读
 
+同版 SystemTask 的 m_questMapCnt（SystemTask.cs 第 431 行）不能通过服务器设置。OneTimeInitQuestMap 在 0x70600C 清零。首次调用要求旧 QuestMapWork 为 Unity 空对象（0x70BC20–0x70BC30），在 0x70BC74 保存对象后才于 0x70BC94 排队。0x70BC9C–0x70BCBC 虽然将计数与 4 比较，但恢复状态 1 在 0x70BBD4 直接跳到 0x70BCC8，不会再执行这段计数。正常路径先让出一次，队列检查为真时再让出一次，随后读取对象。不能按五帧等待估算。
+
+SystemTask_methods.txt 第 133 行将目标帧率设为 60。SystemIO 的 resourceLoad 在 0x702730–0x70274C 计算单批时间预算 0.5 / targetFrameRate，约 8.33 毫秒。0x702F48–0x702F60 在对象间检查预算，超出时于 0x70305C–0x703068 挂起。该值限制同批加载工作量，不能据此推导地图超时时间。正式服核验时 50 张图均通过解析和地形校验，公网首图 GET 与工作区原包逐字节一致。静态检查无法证明客户端每次都能按时取得内存对象。
+
 1. 0x738198 生成 `0x08000000 | map_id`，首图为 0x08000001。0x707078 固定返回 true，因此地图请求的 EResourceDataType 为 BUNDLE（1）。0x7381B4 转入 RequestLoad。0x6FF7DC、0x6FF834 分别比较加载队列与内存表中的 `uiId`，同编号已排队或已加载时不重复排队。0x6FF8EC–0x6FF964 按磁盘文件是否存在选择缓存路径或网络地址，随后写入 `m_QueueList`（+0x18）。
 2. resourceLoad 在 0x702AE0 检查 WWW 完成状态，未完成时在 0x70316C 挂起。建包分支可再于 0x7031AC 发起 LoadFromMemoryAsync，在 0x702790 检查完成，未完成时在 0x7028B8 挂起。成功时取 mainAsset（0x7027F8 或 0x703204），没有贴图目标的地图才经 0x702D10–0x702D54 写入内存表。0x700380–0x70045C 的 GetObj 只在此表按同一编号找对象，未命中返回空。
 3. 建图协程在 0x70BD20 调用 RequestExist。0x6FAD08–0x6FAD20 只检查加载队列是否非空或错误位是否置位，未检查具体地图。即使返回真，恢复状态 2 的跳转（0x70BBC4–0x70BBCC）也直接去 0x70BD3C，随后取对象。0x70BDA0–0x70BE10 检查对象、TextAsset 类型和字节数组。宽高来自第 1–4 字节（从 0 起算），地形从第 5 字节开始。只有填完网格才会在 0x70BF70 写入静态初始化完成标志。

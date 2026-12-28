@@ -185,6 +185,32 @@ class QuestEntryContractTests(BoardEventCase):
         self.act("costume_change_cancel", em_id=1, serial_no=0)
         self.assertEqual(self.act("quest")["quest_player"]["model_id"], 0)
 
+    def test_a_friend_with_an_unpublished_portrait_does_not_block_first_entry(self):
+        self.publish(True, models=(1,))
+        self.catalog[1]["costume_model_id"] = 5
+        self.act("request_friend", tgt_id=8)
+        self.act("approval_friend", "8", tgt_id=7)
+        self.act("quest_init", "8")
+        self.act("quest", "8")
+        self.act("quest_user_update", "8", quest_id=1, map_id=1, old_pos_id_x=36, old_pos_id_y=101,
+                 pos_id_x=36, pos_id_y=100, obj_type=13, param1=0, set_hp_rate=1.0, search_point_id_list="[1]")
+        self.act("costume_change", "8", em_id=1, serial_no=0, costume_change_id=4)
+        self.assertEqual(self.act("quest_init")["map_id"], 1)
+        view = self.act("quest", helper_id=-1, help_chara_id=0, help_chara_awake=0)
+        self.assertEqual(view["quest_friend"], [])
+        self.assertEqual(view["friend_step_param"], [])
+        before = self.money()
+        self.act("quest_user_update", quest_id=1, map_id=1, old_pos_id_x=36, old_pos_id_y=101,
+                 pos_id_x=36, pos_id_y=100, obj_type=13, param1=0, set_hp_rate=1.0,
+                 search_point_id_list="[1,10,5]", friendStepItemIdList="[1]", friendStepItemNumList="[20]",
+                 expected=2502)
+        self.assertEqual(self.money(), before)
+        self.act("costume_change_cancel", "8", em_id=1, serial_no=0)
+        restored = self.act("quest")
+        friend, = restored["quest_friend"]
+        self.assertEqual((friend["user_id"], friend["pos_id_y"]), (8, 100))
+        self.assertEqual(len(restored["friend_step_param"]), 1)
+
     def test_unavailable_costume_cannot_start_map_texture_load(self):
         self.publish(True, models=(1,))
         self.catalog[1]["costume_model_id"] = 5

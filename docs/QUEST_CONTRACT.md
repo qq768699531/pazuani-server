@@ -35,4 +35,6 @@ INetReqQuest.req 第 22–39 行只发送助战信息，未再提交初始化时
 
 ## 未解决的冷启动时序
 
+另有一条可复现的首入失败路径。MyPageQuestTop_methods.txt 第 2928–2969 行的 loadStart 会请求玩家和可见好友的大立绘，loadEnd 才进入 drawInit。若已在地图上的好友更换了不可下载的立绘，此前 quest_init 成功后 request_quest 会整体返回 2502。现按助战列表的资源筛选原则仅列出可显示的好友，问候坐标与奖励按同一列表登记。本人立绘仍为必需资源。此为项目的显示处理规则，未推断原服如何处理缺失资源。[双账号签名回归](../tests/test_quest_contract.py)验证好友关系保留、缺图时不能领取其问候奖励、恢复后重新显示。这个条件只影响有缺图好友的地图。
+
 在所核对的 arm64 直接调用中，只有 0x70BC94 调用 RequestLoadQuestMap。0x707078 的 IsLoadServerData 恒为真。通用 requestLoadData 的另外几处调用用于本阵和剧情背景。SystemIO.RequestDownLoad 维护磁盘缓存，加载协程才会写入内存资源表。未发现资源清单分类或首入参数可以触发地图提前建格的路径。静态核对无法排除未解析的动态调用，也无法证明上述修复消除了原有的冷启动异常。

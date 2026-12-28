@@ -3,8 +3,10 @@ import math
 from datetime import datetime, timezone
 
 from game import battles
+from game import character_inventory
 from game import puzzle_rules
 import database.activities
+from database.core import snapshot_reader
 import database.gacha
 import database.gift_store
 from game import friends
@@ -76,9 +78,10 @@ def _history(tx, db, user, raid, now, page, catalog):
         party = friends._party(db, attacker, catalog)
         if not party:
             continue
-        param = party[0]["param"]
+        leader = party[0]
         rows.append(dict(user_id=int(key), attackerName=friends._name(tx, attacker),
-                         leaderModelID=param["model_id"], leaderAttributeID=param["em_attribute"],
+                         leaderModelID=character_inventory.display_model(leader),
+                         leaderAttributeID=leader["param"]["em_attribute"],
                          attackTotalValue=hit["damage"], attackNum=hit["count"], rank=len(rows)+1,
                          point=hit["points"], equip_array=party))
     start = max(0, page-1)*10
@@ -118,7 +121,7 @@ def _start(tx, user, owner, boss, raid, data, catalog):
     return response
 
 
-def result(tx, user, data, now):
+def result(tx, user, data, now, pending):
     damage, rate = data.get("damage"), data.get("medal_boost_rate", 1)
     if (type(damage) is not int or not 0 <= damage < 2**63 or type(rate) not in (int, float)
             or not 0 <= rate <= 3.4028235e38 or not math.isfinite(rate)):
@@ -130,6 +133,8 @@ def result(tx, user, data, now):
             return last["result"]
         raise RaidError(2008)
     owner = run["owner"]
+    if not pending or (owner, run["key"]) != (pending["owner"], pending["key"]):
+        raise RaidError(2008)
     raid = tx.snapshot(owner, "raid")
     # The finder can refresh the list while an ally is fighting. The retired
     # target is dead or escaped. Report its final state without crediting a hit.
@@ -191,11 +196,19 @@ def _listed_bosses(tx, user, own, catalog, now):
 def handle(db, user, action, data, catalog):
     now = server_clock.unix_seconds()
     with database.activities.transaction(db) as tx:
+        if action == "bigboss_result":
+            # Lock stable save rows before locking any battle_nodes ranges.
+            # Replacing a raid removes and reinserts its nodes, which otherwise
+            # conflicts with a simultaneous attacker's lock on the adjacent run.
+            reader = database.activities.Activities(snapshot_reader(tx.definition_connection()))
+            pending = reader.snapshot(user, "raid_run")
+            if pending and not all(tx.save_exists(key) for key in sorted({user, pending["owner"]})):
+                raise RaidError(2008)
         state = tx.tutorial_state(user)
         if not state or not state[1] or not tx.party_members(user):
             raise RaidError(2010)
         if action == "bigboss_result":
-            return result(tx, user, data, now)
+            return result(tx, user, data, now, pending)
         if action == "useBp":
             run = tx.snapshot(user, "raid_run")
             if not run:

@@ -540,10 +540,13 @@ def handle(db, tx, user, action, data, catalog, assets=None):
         if "quest" not in config:
             # Imported geometry carries no authorized greeting rewards.
             param["quest_friend"] = []
-        # loadStart waits on each selected StockChara texture, including friends.
-        if assets is not None and any(not assets.portrait_available(row["model_id"])
-                                      for row in (player, *param["quest_friend"])):
-            raise LookupError("unpublished quest portrait")
+        # MyPageQuestTop.loadStart queues every listed portrait. A friend may
+        # have changed leaders since joining. Only visible friends can greet.
+        if assets is not None:
+            if not assets.portrait_available(player["model_id"]):
+                raise LookupError("unpublished quest portrait")
+            param["quest_friend"] = [row for row in param["quest_friend"]
+                                     if assets.portrait_available(row["model_id"])]
         shown = [dict(x=f["pos_id_x"], y=f["pos_id_y"]) for f in param["quest_friend"]]
         if shown:
             param["friend_step_param"] = [dict(event_boards.FRIEND_STEP)]

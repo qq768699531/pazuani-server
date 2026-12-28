@@ -1,5 +1,7 @@
 """Signed raid requests from a finder and an assisting friend."""
 
+from concurrent.futures import ThreadPoolExecutor
+from threading import Barrier
 from unittest.mock import patch
 
 import database.player
@@ -20,6 +22,28 @@ class CooperativeRaid(SignedRequestCase):
 
     def start(self, user):
         return self.post("request_bigboss_battleSeq", user, **self.target, use_bp=1, helper_id=-1)
+
+    def test_concurrent_attacks_share_one_hp_budget_and_replay_each_receipt(self):
+        users = ("1", "2")
+        ready = Barrier(2, timeout=10)
+        keys = {user: self.start(user)["seq"]["return_key"] for user in users}
+
+        def finish(user):
+            ready.wait()
+            return self.post("request_bigboss_result", user, damage=350, medal_boost_rate=1)
+
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            results = dict(zip(users, pool.map(finish, users)))
+        self.assertCountEqual([result["damagePoint"] for result in results.values()], [35, 15])
+        self.assertCountEqual([result["resultType"] for result in results.values()], [1, 2])
+        for user in users:
+            retry = self.post("request_bigboss_result", user, damage=350, medal_boost_rate=1, session_id="retry")
+            self.assertEqual(retry, results[user])
+            self.assertFalse(self.post("request_battle_return_check", user, return_key=keys[user])["bigboss"])
+        history = self.post("request_bigboss_history", **self.target, page_no=1)
+        self.assertEqual(history["bossParam"]["hp"], 0)
+        self.assertEqual([(hit["attackTotalValue"], hit["attackNum"]) for hit in history["historys"]],
+                         [(350, 1), (150, 1)])
 
     def test_result_refreshes_the_whole_raid_badge(self):
         self.start("2")

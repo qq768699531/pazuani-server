@@ -151,8 +151,12 @@ def _tough(tx, user, action, data, catalog):
     if not cost:
         raise LookupError("unknown strong-enemy multiplier")
     if run and not run["settled"]:
-        _match(run, cost=cost, helper=helper, area=area)
-        return battles.snapshot_response(run, "m_battle_sequence")
+        # GamePuzzle confirms BP separately. A new selection can supersede
+        # an abandoned start until that confirmation binds the encounter.
+        if (run["area"], run["cost"], run["helper"]) == (area, cost, helper):
+            return battles.snapshot_response(run, "m_battle_sequence")
+        if run["paid"]:
+            raise LookupError("finish the paid challenge first")
     if battles.spend(tx, user)["bp"] < cost:
         raise LookupError("insufficient BP")
     course = dict(m_tough_enemy_id=1, m_course_data=[_tough_state(tx, user, d) for d in TOUGH])

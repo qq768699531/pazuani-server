@@ -57,6 +57,23 @@ class RaidTests(SignedRequestCase):
         hit, = self.post("request_bigboss_history", page_no=1, **target)["historys"]
         self.assertEqual((hit["attackNum"], hit["attackTotalValue"]), (1, 500))
 
+    def test_assist_history_icon_matches_the_attackers_current_party_after_relogin(self):
+        self.catalog[5]["costume_model_id"] = 9
+        self.post("request_request_friend", tgt_id=2)
+        self.post("request_approval_friend", "2", tgt_id=1)
+        target = self.target()
+        self.post("request_bigboss_help", uid=target["uid"])
+        self.post("request_costume_change", "2", em_id=5, serial_no=0, costume_change_id=8)
+        self.post("request_bigboss_battleSeq", "2", **target, use_bp=1, helper_id=-1)
+        self.post("request_bigboss_result", "2", damage=250, medal_boost_rate=1)
+        hit, = self.post("request_bigboss_history", session_id="resumed", page_no=1, **target)["historys"]
+        leader = hit["equip_array"][0]
+        self.assertEqual((hit["user_id"], leader["param"]["model_id"], leader["costume_change_id"]), (2, 4, 8))
+        self.assertEqual(hit["leaderModelID"], leader["costume_change_id"])
+        self.post("request_costume_change_cancel", "2", em_id=5, serial_no=0)
+        refreshed, = self.post("request_bigboss_history", page_no=1, **target)["historys"]
+        self.assertEqual((refreshed["leaderModelID"], refreshed["attackTotalValue"]), (4, 250))
+
     def test_shared_raid_is_private_until_help_and_cannot_be_farmed_after_expiry(self):
         self.post("request_request_friend", tgt_id=2)
         self.post("request_approval_friend", "2", tgt_id=1)
