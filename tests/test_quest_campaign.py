@@ -111,8 +111,16 @@ class QuestCampaign(test_board_events.BoardEventCase):
                                  friendStepItemIdList="[]", friendStepItemNumList="[]", **cell)
                         here, left = (x, y), left-1
                     if kind == 29+color:
-                        self.act("quest_event_start_symbol_encount", help_user_id=-1, cam_mode=True, em_quest_id=1,
-                                 **cell)
+                        battle = self.act("quest_event_start_symbol_encount", help_user_id=-1, cam_mode=True,
+                                          em_quest_id=1, **cell)
+                        wave, = battle["m_battle_sequence"]["battle_sequence"]
+                        guard, = wave["slot_array"]
+                        self.assertEqual((guard["slot"], guard["boss"]), (0, True))
+                        # 6.3.0 GameCockpit.EnemyLoad -> Utility.GetLCharaFilePath adds one.
+                        model = guard["param"]["model_id"] + 1
+                        self.assertEqual(model, self.catalog[guard["chara_id"]]["model_id"])
+                        portrait = self.db.assets / "resource/UI/img_character/texture_char" / f"No_{model}.assetbundle"
+                        self.assertTrue(portrait.is_file(), portrait)
                         self.clear(62004)
                         self.act("quest_user_update_for_result", quest_id=1, is_symbol_encount=True,
                                  obj_type=29+color, set_hp_rate=0.75)

@@ -1,4 +1,7 @@
 """6.3.0 CHECK_FRIEND after a real signed exploration move."""
+from concurrent.futures import ThreadPoolExecutor
+from threading import Barrier
+
 from tests.test_board_events import BoardEventCase
 
 
@@ -7,6 +10,23 @@ class QuestGreetingTests(BoardEventCase):
         super().setUp()
         self.act("request_friend", tgt_id=8)
         self.act("approval_friend", "8", tgt_id=7)
+
+    def test_friends_can_refresh_each_others_map_at_the_same_time(self):
+        for mode, borrow in (("quest", False), ("sugoroku", False), ("quest", True)):
+            with self.subTest(mode=mode, borrow=borrow):
+                self.act(mode, "7")
+                self.act(mode, "8")
+                ready = Barrier(2, timeout=10)
+
+                def refresh(user):
+                    ready.wait()
+                    ally = dict(helper_id=8 if user == "7" else 7, help_chara_id=1, help_chara_awake=0) if borrow else {}
+                    view = self.act(mode, user, **ally)
+                    friend, = view[mode + "_friend"]
+                    return friend["user_id"], view["friend_step_param"][0]["uid"]
+
+                with ThreadPoolExecutor(max_workers=2) as pool:
+                    self.assertEqual(list(pool.map(refresh, ("7", "8"))), [(8, 1), (7, 1)])
 
     def move(self, user, start, dest, kind, ids="[]", amounts="[]", expected=0):
         return self.act("quest_user_update", user, quest_id=1, map_id=1, old_pos_id_x=36, old_pos_id_y=start,

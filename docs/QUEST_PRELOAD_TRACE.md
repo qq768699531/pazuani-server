@@ -47,3 +47,9 @@ SystemTask_methods.txt 第 133 行将目标帧率设为 60。SystemIO 的 resour
 - 助战列表另有贴图加载路径。MyPageQuestHelper.loadStart 在 0x60E4B4–0x60E4EC 遍历 drawList，每项执行 StockChara.getModelId 和 AddSCharaTexCache。0x60E7AC 调用 IsLoadEndCharaTexCache。小头像缺失会影响助战阶段，不能据此认定选完助战后的静态网格故障已解决。
 
 [签名回归](../tests/test_quest_contract.py)覆盖外观改变时大立绘可用而小头像缺失的情形。共享助战列表只列出当前头像可下载的候选，好友关系不变。无候选沿用原单人行，单人头像也无法提供时明确拒绝。当前资源目录实查 7547 个大立绘编号都有对应头像，文件配对不代表所有发布环境均可下载。
+
+## 首次取图失败后为什么一直等待
+
+6.3.0 ARM64 的加载协程在 0x70BD40 把状态设为 -1，0x70BD9C 调用 GetObj。返回空时，0x70BDA0 跳到 0x70BF8C 抛空引用，跳过 0x70BF70 的完成标记。MyPageQuestTop.isLoad 在 0x618944–0x618950 仍在等 QuestMapWork+0x28。此后即使资源到齐，这次协程也不会重试。[历史时序与绕行步骤](QUEST_V63000.md#L75)记录了首次取图和预下载后的实测差值。
+
+再次点击入口时，0x70BC10–0x70BC30 对 GlobalWork+0x290 调用 UnityEngine.Object.op_Equality，0xDBA418 及 0xDBA494–0xDBA4E8 还检查 m_CachedPtr（+0x10）。0x70BC40–0x70BC74 直接创建 QuestMapWork，构造链 0x60C834 → 0xDBA0BC → 0xDB20DC → 0xDB58E0 → 0xDBB044 → 0xC0FEF8 未见原生对象绑定。这可以解释为何已有托管引用时仍能重新初始化并使用缓存。该指针值没有运行时实测。尚未找到能让原包在首次取图前等待就绪的回包字段。

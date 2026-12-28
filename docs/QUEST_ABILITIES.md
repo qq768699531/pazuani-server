@@ -72,6 +72,8 @@
 
 ### 为何只安排一波
 
+6.3.0 的 `GameDirector` 在战斗开始和换波时分别调用 `GameCockpit.EnemyLoad(progressionNum)`（`GameDirector_methods.txt` 第 1949、2198–2203 行）。ARM64 0x7B6A38–0x7B6B58 按当前波取 `slot_array`，读 `slot.param.model_id` 并对重复模型去重。0x7B6B80–0x7B6CC8 经 `SystemManager.IsLoadServerData`（0x707078 固定返回真）和 `Utility2.isLocalCharaData`（0x737C2C–0x737C38 取反）走外部资源加载。`Utility.GetLCharaFilePath` 在 0x7373EC 给协议模型号加一。[50 图签名回归](../tests/test_quest_campaign.py)逐图核对只有一波、槽 0 只有一名首领，协议模型号加一等于武将模型表中的基础模型号，且本地发布目录有对应的大图包。此检查不验证手机端实际渲染。
+
 6.3.0 的 `GameDirector.EnemyRenewGameBattleData` 在 0x78E060–0x78E074 遇到探索符号战时把 enemyBossType 设为 4。`GameCockpit.Init` 在 0x7AB108–0x7AB198 将槽 0 移到 charR_Bboss_all。UI_game.unity 中此位置为 (148,140)，紧挨着槽 1 的 (150,107)，此前模拟器上两名敌人重叠。把第二名敌人放到槽 4 又会使 `GameDirector.getAbilityParam` 越界。
 
 原版 data.unity3d 内 sharedassets8.assets 的 charR_BB_die（path_id 76）在约 1.33 秒将颜色的 RGB 通道置零。charR_BB_in（path_id 78）只恢复透明度。上一版两波战斗复用了同一首领槽，导致第二波显示黑影。单守卫方案只执行一次入场，保留地图目标和败退后的剩余 HP，去掉此前推定的 35 HP 随从战。普通合战不触发探索的强制首领布局。

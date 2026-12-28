@@ -38,3 +38,9 @@ INetReqQuest.req 第 22–39 行只发送助战信息，未再提交初始化时
 另有一条可复现的首入失败路径。MyPageQuestTop_methods.txt 第 2928–2969 行的 loadStart 会请求玩家和可见好友的大立绘，loadEnd 才进入 drawInit。若已在地图上的好友更换了不可下载的立绘，此前 quest_init 成功后 request_quest 会整体返回 2502。现按助战列表的资源筛选原则仅列出可显示的好友，问候坐标与奖励按同一列表登记。本人立绘仍为必需资源。此为项目的显示处理规则，未推断原服如何处理缺失资源。[双账号签名回归](../tests/test_quest_contract.py)验证好友关系保留、缺图时不能领取其问候奖励、恢复后重新显示。这个条件只影响有缺图好友的地图。
 
 在所核对的 arm64 直接调用中，只有 0x70BC94 调用 RequestLoadQuestMap。0x707078 的 IsLoadServerData 恒为真。通用 requestLoadData 的另外几处调用用于本阵和剧情背景。SystemIO.RequestDownLoad 维护磁盘缓存，加载协程才会写入内存资源表。未发现资源清单分类或首入参数可以触发地图提前建格的路径。静态核对无法排除未解析的动态调用，也无法证明上述修复消除了原有的冷启动异常。
+
+## 好友同时进入地图
+
+6.3.0 的 MyPageQuestTop.loadStart 读取好友立绘，0x60FF08 读取问候奖励。[双六同格流程](BOARD_FRIEND_STEPS.md)同样依赖好友和奖励数组。INetReqQuest 的 helper_id 和移动时的 help_user_id 标识借用的队长。
+
+[双账号签名回归](../tests/test_quest_greetings.py)中，双方各自在写事务里读取自己的进度，再锁对方的棋盘资料或借用队伍时，可能有一方收不到响应。调整后，同一事务通过非锁定快照读取好友显示数据和借用队伍。助战资格、队长编号及觉醒等级仍须通过校验。本人进度、移动扣费、问候凭据和领奖仍走原写事务。此问题需要玩家请求重叠，与单人冷启动取图时的空引用有不同的触发条件。

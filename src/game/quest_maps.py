@@ -5,6 +5,7 @@ import secrets
 
 import database.character
 from database import gacha as gacha_store, gift_store
+from database.core import snapshot_reader
 from game import battle_drops, battles, event_boards, friends, gifts, quest_campaign, server_clock, shop_limits, wallet
 from game.quest_map_assets import load_map
 
@@ -473,7 +474,8 @@ def _ally(tx, user, action, data, catalog):
     other = tx.registered_account(helper)
     if not friends.is_helper(tx, user, other):
         raise LookupError("unavailable quest helper")
-    inventory = database.character.CharacterInventoryTransaction(tx.definition_connection())
+    # Reciprocal helpers must not acquire each other's equipment locks.
+    inventory = database.character.CharacterInventoryTransaction(snapshot_reader(tx.definition_connection()))
     leader = friends.helper_leader(inventory, other, catalog)
     if not _matches(data, help_chara_id=leader["char_id"], help_chara_awake=leader["awake_param"]["lv"]):
         raise LookupError("quest helper leader changed")

@@ -4,7 +4,8 @@ import json
 import secrets
 from datetime import datetime, timezone
 
-from database import gift_store
+from database import activities, gift_store
+from database.core import snapshot_reader
 from database.character import CharacterInventoryTransaction
 from database.mail import MailTransaction
 from game import battles, character_inventory, friends, numeric_rules, server_clock, wallet
@@ -108,7 +109,10 @@ def player(tx, user, catalog):
                 user_name=friends._name(tx, user), equip=unit)
 
 
-def social(tx, user, mode, catalog, prefix):
+def social(transaction, user, mode, catalog, prefix):
+    # Both friends may already hold their own save locks. Read the display
+    # data without locking the other save. Claims still use the writer.
+    tx = activities.Activities(snapshot_reader(transaction.definition_connection()))
     others = []
     rules = numeric_rules.load_commander_progression(tx.definition_connection())
     for friend in tx.friends(user):
@@ -123,7 +127,7 @@ def social(tx, user, mode, catalog, prefix):
         else:
             other.update(pos_id=tx.value(friend, "sugoroku.pos", 1), lap_num=tx.value(friend, "sugoroku.laps"))
         others.append(other)
-    return {**_box(tx, user, mode), mode+"_friend": others, "friend_step_param": []}
+    return {**_box(transaction, user, mode), mode+"_friend": others, "friend_step_param": []}
 
 
 def roll(tx, user):
