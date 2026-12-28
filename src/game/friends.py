@@ -235,9 +235,9 @@ def handle(db, user, action, payload, catalog, *, assets=None):
             return {"user_id": tx.public_id(user)}
     rules = numeric_rules.load_commander_progression(db)
     with database.activities.transaction(db) as tx:
-        linked = tx.friends(user)
         now = server_clock.unix_seconds()
         if action in ("stock_friend", "battle_friend_list", "friend_pending"):
+            linked = tx.friends(user)
             keys = _friend_keys(tx, user, linked, action)
             if action == "battle_friend_list":
                 leaders = _helper_leaders(tx, user, keys, catalog, assets)
@@ -261,16 +261,24 @@ def handle(db, user, action, payload, catalog, *, assets=None):
             target = payload.get(field)
             if type(target) is not int or not 0 < target < 2**31:
                 raise ValueError("invalid friend ID")
+            changing = action in ("approval_friend", "request_friend", "delete_friend", "friend_pending_delete")
+            if changing:
+                # As in support_bonus, take both save locks in the same order
+                # before locking a target ID or checking either player's capacity.
+                reader = database.friends.Friends(snapshot_reader(tx.definition_connection()))
+                candidate = reader.registered_account(target) or str(target)
+                if candidate == user or not all(tx.save_exists(k) for k in sorted((user, candidate))):
+                    raise LookupError("friend unavailable")
             other = tx.account(target)
-            if not other or (other == user and action != "teaminfo"):
+            if not other or (other == user and action != "teaminfo") or (changing and other != candidate):
                 raise LookupError("friend unavailable")
             summary = _summary(tx, other, rules)
             if action == "teaminfo":
                 metric = f"raid_points.{now // 604800}"
                 score, rank = tx.value(other, metric), tx.rank(other, metric)
             full = summary["num_friend"] >= summary["max_friend"]
-            if action in ("approval_friend", "request_friend", "delete_friend", "friend_pending_delete"):
-                return _change_friendship(db, tx, user, other, action, linked, rules, full)
+            if changing:
+                return _change_friendship(db, tx, user, other, action, tx.friends(user), rules, full)
             rows = [(other, summary)]
 
     friends, requests, pending = [], [], []

@@ -3,6 +3,7 @@ import copy
 import json
 import unittest
 from concurrent.futures import ThreadPoolExecutor
+from threading import Barrier
 from unittest.mock import patch
 
 import database.activities
@@ -202,6 +203,29 @@ class GraceTests(SignedRequestCase):
         self.synth([6, -1], left=fox, expected=400)
         with database.character.character_inventory_transaction(self.db, snapshot=True) as tx:
             self.assertEqual(tx.synthesis_character("1", *fox, stored=True)["grace"], [ability(6)])
+
+    def test_two_targets_competing_for_reversed_foxes_get_one_complete_result(self):
+        duplicate = character_definitions.stock_character(self.catalog, 1, 1, db=self.db)
+        duplicate.update(grace_num=2, grace=[])
+        character_inventory.grant(self.db, "1", duplicate)
+        foxes = [self.fox(3), self.fox(4, 4040)]
+        ready = Barrier(2, timeout=10)
+
+        def spend(serial):
+            client = copy.copy(self)
+            client.target = dict(chara_id=1, chara_serial_no=serial)
+            ready.wait()
+            client.synth([3, 4] if serial == 0 else [4, 3], foxes[serial], foxes[1 - serial], expected=(0, 400))
+            return client.last_header["id"]
+
+        with ThreadPoolExecutor(2) as workers:
+            results = list(workers.map(spend, (0, 1)))
+        self.assertCountEqual(results, [0, 400])
+        stock = self.stock()
+        self.assertEqual(set(stock), {(1, 0), (1, 1)})
+        winner = results.index(0)
+        self.assertEqual(stock[1, winner]["grace"], [ability(3 + winner), ability(4 - winner)])
+        self.assertEqual([g["em_grace_id"] for g in stock[1, 1 - winner]["grace"]], [-1, -1])
 
     def test_competing_requests_cannot_spend_one_fox_or_battle_offer_twice(self):
         fox = self.fox(8)

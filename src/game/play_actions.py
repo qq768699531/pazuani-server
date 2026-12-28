@@ -109,6 +109,10 @@ def _equipment(tx, user, action, data, catalog):
     is_grace = action.startswith("grace_")
     char = number(data, "chara_id" if is_grace else "em_id")
     serial = number(data, "chara_serial_no" if is_grace else "serial_no")
+    # Lock the save before any recipient or material nodes, as in synthesis.
+    # Two recipients may compete for the same foxes in opposite panel order.
+    if is_grace and not tx.save_exists(user):
+        raise LookupError("player save unavailable")
     inv = database.character.CharacterInventoryTransaction(tx.definition_connection())
     unit = inv.synthesis_character(user, char, serial)
     if not unit or char not in catalog or char in grace.FOX_IDS:

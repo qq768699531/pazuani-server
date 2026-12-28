@@ -54,6 +54,10 @@ TitleDirector 第 425–448 行从一个 BattleSaveData 读取返回键。GameGa
 
 ## 服务端验证
 
+Android 6.3.0 的 NetworkManager 第 462–473 行用 help 指定借入队长，GameDirector 第 665–716 行从 equip_array 读取出战属性。023 用 help_user_id 指定同一名助战。两名好友互借时，[双账号签名测试](../tests/test_support_live.py)验证 009 的第六槽、同时取 023、扣士气后的 024、通关后原键失效，以及双方 066 和 006 的入账。
+
+临时 MySQL 的 InnoDB 死锁记录显示，互借时有一方等待好友关系，另一方等待在 battle_nodes 的空范围插入新战斗。即使双方都选不借助战，取序列和扣士气也分别可能在阵容行或空范围上互相等待。分别排除这两种情况后，两个单人请求同时结算也复现了丢失响应。项目单进程内仅将普通战处理器的 023、022 和 025 在取数据库连接前排队，每次事务结束即释放。借用时先按账号顺序锁定双方存档，与好友操作及 066 一致。预览、读档和实际战斗不占用此队列。另以两个单人请求并行核对不同返回键、扣费成功及各自首次通关。
+
 Android 6.3.0 的 `MyPageResult.ApplyLevelUp2GlobalData` 在 ARM64 RVA 0x5E9F78–0x5E9FA8 分别调用 `FindLvBaseStatus(L)` 和 `FindLvBaseStatus(L+1)`。缺任一项就提前返回。0x5E9FB4–0x5EA008 逐级更新统帅等级、经验区间、各项上限和当前士气、斗志。因此结算 `lv_param` 要包含结算前等级至结算后等级之间的每一级。签名回归用隔离排期的 400 经验验证 1–4 级，并与回到主页后的等级、余额和上限对照。经验曲线仍取项目配置。
 
 [正式分派测试](../tests/test_battle_live.py)覆盖排期错误、剧情关联、重复扣费、重复结算和任务冲突。[默认排期测试](../tests/test_normal_campaign.py)使用新库逐区解锁，[掉落测试](../tests/test_battle_drops.py)检查换区、容量、并发和养成，[助战测试](../tests/test_support_live.py)核对双方入账与通知。[75 话顺序测试](../tests/test_story_stages.py)逐话执行选关、预览、剧情查询与回执、取序列、确认士气、结算和任务上报，复查余额和另一存档的进度。仅验证服务端，未操作游戏客户端。

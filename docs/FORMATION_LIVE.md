@@ -13,6 +13,8 @@
 
 ## 好友申请与助战候选
 
+双向同时申请的处理遵循已有的单向申请规则。Android 6.3.0 的 MyPageFriendRequestTask 第 46–108 行先检查上限，再把对方的数字 ID 交给 INetReqFriendRequest，等待结果并刷新好友资料。[玩家反馈 G04、G08](V63000_PLAYER_FEEDBACK.md)提及刷新好友，未说明同时申请的原服裁决方式。项目中对同一对玩家的申请、审批、拒绝、撤回与解除关系按统一账号顺序锁定双方存档，再复核目标编号和人数。双方互发时只有先完成的一个申请待审批，不自动互加。见[双账号签名测试](../tests/test_formation_live.py)及[互看候选测试](../tests/test_support_live.py)。
+
 - MyPageFriendTop 第 252–272 行读取收到申请数。INetReqFriend 反序列化 FriendsResponse，MyPageFriendApproval 第 121–209 行区分收到的申请和已确认关系，分别通过 INetReqFriendApproval、INetReqFriendDelete 处理批准和拒绝。MyPageFriendList 第 161 行也使用删除。MyPageFriendPendingList 第 148、489 行读取已发申请并撤回，INetReqFriendPendingDelete 第 21–31 行传 `friend_id`，其余查找、申请、批准和删除传 `tgt_id`。
 - MyPageFriendSearchID 第 503–547 行读取队长。MyPageFriendRequestTask 第 46–108 行比较容量并读取 `full`，响应字段参考 dump.cs 第 70975–71047、73679–73702 行。项目沿用双方已确认人数判断满员，同向重复申请只保留一份，撤回后批准失败。缺统帅或显示名拒绝返回伪造资料。不触发平台外发邀请。
 - INetReqBattleFriendList 第 25–57 行发送布尔 `big_boss` 并读取 `drawList`。MyPageBattle 第 447–456、720–722 行按选中项取助战。dump.cs 第 71034–71102 行给出候选字段。021 从已确认好友和已登记内置助战取队长，不自动创建助战账号，未审批的申请不授予资格。仅进入列表不会登记发现。

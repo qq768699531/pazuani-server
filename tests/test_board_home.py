@@ -56,13 +56,15 @@ class BoardHomeTests(test_board_events.BoardEventCase):
         self.act("sugoroku", "8")
         self.assertEqual(self.counters(), (0, 0))
         gift = dict(em_item_type=0, em_id=0, em_num=20, em_level=0, em_awake=0)
-        self.quest_step(37, 101, 1)
+        self.act("quest")
         self.act("quest_user_add_present", quest_id=1, send_user_id=8, obj_uid=6, **gift)
+        self.act("quest_user_add_present", quest_id=1, send_user_id=7, obj_uid=6, **gift)
+        self.quest_step(37, 101, 1)
         self.assertEqual(self.counters(), (1, 0))
         self.land(self.roll(5), 6)
         self.act("sugoroku_user_add_present", sugoroku_id=1, friend_id=8, **gift)
         self.assertEqual(self.counters(), (1, 1))
-        self.assertEqual(self.counters("7"), (0, 0))
+        self.assertEqual(self.counters("7"), (1, 0))
         for mode, expected in (("quest", (0, 1)), ("sugoroku", (0, 0))):
             item, = self.act(mode, "8")[mode + "_present"]
             self.act(mode + "_user_get_present", "8", uid_list=json.dumps([item["uid"]]))

@@ -353,8 +353,6 @@ def _move(tx, user, source, param, grid, masses, prefix, data, action):
                 raise LookupError("invalid quest wonder ticket definition")
             total = (held[0] if held else 0) + _integer(obj["param1"])
             gift_store.put_item(conn, user, key, _integer(total), props)
-        elif kind == 1:
-            event_boards.offer(tx, user, prefix+"gift", obj_uid=obj["uid"])
         tx.put(user, prefix+"used."+str(obj["uid"]), 1)
         ids.append(11 if kind == 1 else 5)
     ticket = None
@@ -519,10 +517,8 @@ def handle(db, tx, user, action, data, catalog, assets=None):
         if not _matches(data, quest_id=param["quest_id"]):
             raise LookupError("wrong quest id")
         return _report(tx, user, action, data, param, prefix)
-    if action.endswith("_present"):
-        if action.endswith("_add_present") and not _matches(data, quest_id=param["quest_id"]):
-            raise LookupError("wrong present event")
-        return event_boards.present(tx, user, action, "quest", data, prefix+"gift")
+    if action == "quest_user_get_present":
+        return event_boards.claim_presents(tx, user, "quest", data)
     source = dict(config, quest_player=param["quest_player"],
                   quest_search_point=param["quest_search_point"])
     player = _state(tx, user, param, prefix)
@@ -570,11 +566,24 @@ def handle(db, tx, user, action, data, catalog, assets=None):
         tx.put(user, prefix+"remaining_step_num", steps+charge+bonus)
         tx.put(user, prefix+"quote", 0)
         return dict(m_bp_rec_all=state["bp_full"], is_outside_period=False)
-    if not _matches(data, quest_id=param["quest_id"], map_id=param["map_id"]):
+    if action != "quest_user_add_present" and not _matches(data, quest_id=param["quest_id"], map_id=param["map_id"]):
         raise LookupError("missing quest movement identity")
     run = tx.snapshot(user, "board.battle")
     if run and not run["settled"] and run["mode"] == "quest":
         raise LookupError("finish quest battle first")
+    if action == "quest_user_add_present":
+        box = next((row for row in param["quest_map_obj"] if row["type"] == 1
+                    and _matches(data, obj_uid=row["uid"])), None)
+        if not box or not steps or not tx.value(user, prefix+"joined"):
+            raise LookupError("no available chest")
+        x, y = _position(player, grid)
+        nx, ny = _position(box, grid)
+        if abs(x-nx) + abs(y-ny) != 1 or not _movable(grid, masses, player, nx, ny):
+            raise LookupError("unreachable chest")
+        if not _matches(data, quest_id=param["quest_id"], em_item_type=box["param1"], em_id=box["param2"],
+                        em_num=box["param3"], em_level=box["param4"], em_awake=box["param5"]):
+            raise LookupError("wrong chest contents")
+        return event_boards.quest_present(tx, user, data, prefix, box["uid"])
     if action == "quest_user_move":
         if data.get("is_return"):
             return {"remaining_step_num": steps}

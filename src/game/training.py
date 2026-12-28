@@ -1,15 +1,22 @@
 """Signed stage selection, battle lifecycle and story mode. See docs/BATTLE_LIVE.md."""
 
 import json
+import threading
 import uuid
+from contextlib import nullcontext
 
 import database.activities
 import database.player
+from database.core import snapshot_reader
 from game import battle_drops, battles, challenge_battles, event_battles, friends, normal_battles
 from game import cat_battles, grace_battles, puzzle_rules, server_clock, stage_rewards, story_progress, weekday_battles
 
 
 ACTIONS = {"mypage_area", "mypage_battle_start", "battle_return_check", "battleSeq", "useStamina", "battle_clr"}
+
+# Ordinary battle writes can lock overlapping formation rows and empty run
+# ranges even for unrelated players. Queue before taking a DB lease.
+_ordinary_write_gate = threading.Lock()
 
 
 def _stories(db, user, rows=None):
@@ -76,9 +83,18 @@ def _helper(tx, user, payload, run):
 
 
 def _ordinary_battle(db, user, action, payload, catalog, area):
-    with database.activities.transaction(db) as tx:
-        # Lock an existing player row before reading a possibly absent run.
-        if not tx.save_exists(user):
+    gate = _ordinary_write_gate if action in ("battleSeq", "useStamina", "battle_clr") else nullcontext()
+    with gate, database.activities.transaction(db) as tx:
+        # Order both player locks before either request can lock a missing
+        # battle_nodes range. Revalidate helper eligibility on a fresh start.
+        accounts = {user}
+        helper = payload.get("help_user_id")
+        if action == "battleSeq" and type(helper) is int and 0 < helper < 2**31:
+            reader = database.activities.Activities(snapshot_reader(tx.definition_connection()))
+            other = reader.registered_account(helper)
+            if other:
+                accounts.add(other)
+        if not all(tx.save_exists(account) for account in sorted(accounts)):
             raise LookupError("save unavailable")
         # A replay and an ordinary area may both use area_id=1. useStamina
         # carries no return key, so the last requested sequence selects the mode.

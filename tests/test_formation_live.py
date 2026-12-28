@@ -43,6 +43,23 @@ class FormationLiveTests(SignedRequestCase):
         with database.core.connect(self.db) as db:
             self.assertEqual(db.execute("SELECT COUNT(*) FROM friend_ids").fetchone()[0], 0)
 
+    def test_reciprocal_requests_leave_one_pending_invitation(self):
+        ready = threading.Barrier(2, timeout=5)
+
+        def invite(user, target):
+            self.assertEqual(self.post("request_invite_code", user)["user_id"], int(user))
+            ready.wait()
+            return self.post("request_request_friend", user, tgt_id=target)["status"]
+
+        with ThreadPoolExecutor(max_workers=2) as executor:
+            first = executor.submit(invite, "1", 2)
+            second = executor.submit(invite, "2", 1)
+            self.assertCountEqual([first.result(), second.result()], [True, False])
+        sender, receiver = ("1", "2") if first.result() else ("2", "1")
+        self.assertEqual(self.post("request_friend_top", receiver)["num_friend_request"], 1)
+        self.assertEqual(self.post("request_friend_top", sender)["num_friend_request"], 0)
+        self.assertTrue(self.post("request_approval_friend", receiver, tgt_id=int(sender))["status"])
+
     def test_concurrent_approval_and_withdrawal_leave_one_consistent_relationship(self):
         self.post("request_request_friend", tgt_id=2)
         ready = threading.Barrier(2)

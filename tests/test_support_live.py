@@ -138,6 +138,15 @@ class SupportLiveTests(SignedRequestCase):
             jobs = [pool.submit(run, *request) for request in requests]
             return [job.result() for job in jobs]
 
+    def test_friends_refresh_helper_lists_together(self):
+        first, second = self.simultaneous(
+            ("request_battle_friend_list", "1", dict(big_boss=False)),
+            ("request_battle_friend_list", "2", dict(big_boss=False)))
+        for view, peer in ((first, 2), (second, 1)):
+            row, = view["drawList"]
+            self.assertEqual((row["param"]["friend_id"], row["point"], row["wanderer"]), (peer, 10, False))
+            self.assertGreater(row["param"]["equip"]["char_id"], 0)
+
     def test_concurrent_claim_and_notice_each_consume_one_batch(self):
         self.finish()
         claim = ("request_support_bonus", "1", dict(self.bonus, expected=(0, 400)))
@@ -148,9 +157,27 @@ class SupportLiveTests(SignedRequestCase):
         self.assertCountEqual([(r["friendNum"], r["getPoint"], r["nowPoint"]) for r in results],
                               [(1, 10, 10), (0, 0, 10)])
 
-    def test_reciprocal_support_can_settle_concurrently(self):
-        self.finish()
-        self.finish(user="2", helper=1)
+    def test_independent_solo_battles_can_start_charge_and_clear_together(self):
+        def both(action, payload):
+            return self.simultaneous((action, "1", payload), (action, "2", payload))
+
+        first, second = both("request_battleSeq", dict(self.start, help_user_id=-1))
+        self.assertNotEqual(first["return_key"], second["return_key"])
+        both("request_useStamina", dict(self.start, use_stamina=-1))
+        outcomes = both("request_battle_clr", self.clear)
+        self.assertEqual([result["clr_num"] for result in outcomes], [1, 1])
+
+    def test_reciprocal_support_can_start_resume_and_settle_concurrently(self):
+        teams = self.simultaneous(("request_battle_compo", "1", dict(help=2, discovery=73, big_boss=False)),
+                                  ("request_battle_compo", "2", dict(help=1, discovery=73, big_boss=False)))
+        self.assertEqual([team["equip_array"][5]["char_id"] for team in teams], [73, 41])
+        sequences = self.simultaneous(("request_battleSeq", "1", dict(self.start, help_user_id=2)),
+                                      ("request_battleSeq", "2", dict(self.start, help_user_id=1)))
+        for user, sequence in zip(("1", "2"), sequences):
+            self.post("request_useStamina", user, **self.start, use_stamina=-1)
+            self.assertTrue(self.post("request_battle_return_check", user, return_key=sequence["return_key"])["battle"])
+            self.post("request_battle_clr", user, **self.clear)
+            self.assertFalse(self.post("request_battle_return_check", user, return_key=sequence["return_key"])["battle"])
         results = self.simultaneous(("request_support_bonus", "1", self.bonus),
                                     ("request_support_bonus", "2", dict(self.bonus, myId=2, tgtId=1)))
         self.assertCountEqual([r["friend_p_new"] for r in results], [10, 20])

@@ -69,34 +69,53 @@ def _box(tx, user, mode):
     return {mode + "_present": items, mode + "_present_num": len(items)}
 
 
-def present(tx, user, action, mode, data, slot):
-    if action.endswith("_get_present"):
-        ids = _list(data, "uid_list")
-        for uid in ids:
-            tx.claim(user, mode, uid)
-        if ids:
-            wallet.change(tx, user, money=GIFT * len(ids))
-        return _box(tx, user, mode)
-    grant = tx.snapshot(user, slot)
+def claim_presents(tx, user, mode, data):
+    ids = _list(data, "uid_list")
+    for uid in ids:
+        tx.claim(user, mode, uid)
+    if ids:
+        wallet.change(tx, user, money=GIFT * len(ids))
+    return _box(tx, user, mode)
+
+
+def _deliver(tx, user, target, mode, key):
+    full = len(tx.inbox(target, mode)) >= 100
+    sent = not full and tx.send(user, target, mode, key, friends._name(tx, user))
+    return full, sent
+
+
+def quest_present(tx, user, data, prefix, uid):
+    # MyPageQuestPresentForFriendTask: optional friend, then self, then movement.
+    receiver = number(data, "send_user_id")
+    if receiver == tx.public_id(user):
+        # Self and friend have disjoint sender/recipient pairs. For self the
+        # uniqueness key is the campaign-wide chest UID, independent of day.
+        full, sent = _deliver(tx, user, user, "quest", uid)
+    else:
+        target = tx.registered_account(receiver)
+        if target not in tx.friends(user):
+            raise LookupError("not a friend")
+        receipt = prefix + "gift." + str(uid)
+        if tx.value(user, receipt):
+            full, sent = False, False
+        else:
+            full, sent = _deliver(tx, user, target, "quest", server_clock.unix_seconds() // 86400)
+            if sent:
+                tx.put(user, receipt, 1)
+    return dict(_box(tx, user, "quest"), is_stock_max=full, is_not_add=not sent)
+
+
+def _board_present(tx, user, data):
+    grant = tx.snapshot(user, "sugoroku.gift")
     if not grant or any(type(data.get(k)) is not int or data[k] != v for k, v in grant.items()):
         raise LookupError("invalid board gift")
-    receiver = number(data, "friend_id" if mode == "sugoroku" else "send_user_id")
-    target = tx.registered_account(receiver)
+    target = tx.registered_account(number(data, "friend_id"))
     if target == user or target not in tx.friends(user):
         raise LookupError("not a friend")
-    full = len(tx.inbox(target, mode)) >= 100
-    sent = False
+    full, _ = _deliver(tx, user, target, "sugoroku", server_clock.unix_seconds() // 86400)
     if not full:
-        sent = tx.send(user, target, mode, server_clock.unix_seconds() // 86400, friends._name(tx, user))
-        tx.store(user, slot, None)
-    result = dict(is_stock_max=full)
-    if mode == "quest":
-        result.update(_box(tx, user, mode), is_not_add=not sent)
-    return result
-
-
-def offer(tx, user, slot, **extra):
-    tx.store(user, slot, dict(em_item_type=0, em_id=0, em_num=GIFT, em_level=0, em_awake=0, **extra))
+        tx.store(user, "sugoroku.gift", None)
+    return dict(is_stock_max=full)
 
 
 def player(tx, user, catalog):
@@ -176,8 +195,10 @@ def _friend_step(tx, user, data, pos, left):
 def handle(tx, user, action, data, catalog, area):
     if action != "sugoroku" and not action.endswith("_get_present") and number(data, "sugoroku_id") != 1:
         raise LookupError("unknown board")
-    if action.endswith("_present"):
-        return present(tx, user, action, "sugoroku", data, "sugoroku.gift")
+    if action == "sugoroku_user_get_present":
+        return claim_presents(tx, user, "sugoroku", data)
+    if action == "sugoroku_user_add_present":
+        return _board_present(tx, user, data)
     pos = tx.value(user, "sugoroku.pos", 1)
     laps = tx.value(user, "sugoroku.laps")
     dice = tx.value(user, DICE)
@@ -213,7 +234,7 @@ def handle(tx, user, action, data, catalog, area):
         tx.put(user, "sugoroku.again", 0)
         tx.put(user, "sugoroku.again_friend", 0)
         if new == PRESENT:
-            offer(tx, user, "sugoroku.gift")
+            tx.store(user, "sugoroku.gift", dict(em_item_type=0, em_id=0, em_num=GIFT, em_level=0, em_awake=0))
         if coins:
             wallet.change(tx, user, money=coins)
         if new in (BP_ONE, BP_FULL):

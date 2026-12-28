@@ -2,6 +2,8 @@
 
 from dataclasses import replace
 import json
+from concurrent.futures import ThreadPoolExecutor
+from threading import Barrier
 from pathlib import Path
 from unittest.mock import patch
 
@@ -286,6 +288,49 @@ class BoardEvents(BoardEventCase):
                  obj_type=0, set_hp_rate=0.6)
         self.act("quest_event_start", **start, ene_encount_table_id=1, expected=2502)
 
+    def test_quest_chest_without_friend_can_be_opened_once_before_moving(self):
+        before = self.money()
+        board = self.act("quest")
+        box, = [row for row in board["quest_map_obj"] if row["type"] == 1]
+        send = dict(quest_id=1, send_user_id=7, obj_uid=box["uid"], em_item_type=box["param1"],
+                    em_id=box["param2"], em_num=box["param3"], em_level=box["param4"], em_awake=box["param5"])
+        ready = Barrier(2, timeout=10)
+
+        def open_box(_):
+            ready.wait()
+            return self.act("quest_user_add_present", **send)
+
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            one, two = pool.map(open_box, range(2))
+        self.assertCountEqual([one["is_not_add"], two["is_not_add"]], [False, True])
+        self.assertEqual(one["quest_present"], two["quest_present"])
+        item, = one["quest_present"]
+        self.assertEqual(self.money(), before)
+        self.assertEqual(self.act("quest")["quest_player"], board["quest_player"])
+        self.quest_step(37, 101, 1)
+        self.assertEqual(self.act("quest")["quest_player"]["remaining_step_num"], 4)
+        self.act("quest_user_add_present", **send, expected=2502)
+        self.act("quest_user_get_present", uid_list=json.dumps([item["uid"]]))
+        self.assertEqual(self.money(), before+20)
+
+    def test_friends_open_adjacent_chests_and_send_each_other_gifts_together(self):
+        self.act("request_friend", tgt_id=8)
+        self.act("approval_friend", "8", tgt_id=7)
+        for user in ("7", "8"):
+            self.act("quest", user)
+        ready = Barrier(2, timeout=10)
+
+        def send(user):
+            ready.wait()
+            return self.act("quest_user_add_present", user, quest_id=1, obj_uid=6,
+                            send_user_id=8 if user == "7" else 7, em_item_type=0,
+                            em_id=0, em_num=20, em_level=0, em_awake=0)["is_not_add"]
+
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            self.assertEqual(list(pool.map(send, ("7", "8"))), [False, False])
+        for user in ("7", "8"):
+            self.assertEqual(self.act("quest", user)["quest_present_num"], 1)
+
     def test_real_friend_present_requires_object_and_is_claimed_once(self):
         self.act("request_friend", tgt_id=8)
         self.act("approval_friend", "8", tgt_id=7)
@@ -295,11 +340,15 @@ class BoardEvents(BoardEventCase):
         before = self.money("8")
         send = dict(quest_id=1, send_user_id=8, em_item_type=0, em_id=0, em_num=20,
                     em_level=0, em_awake=0, obj_uid=6)
-        self.act("quest_user_add_present", **send, expected=2502)
-        self.quest_step(37, 101, 1)
+        self.act("quest_user_add_present", **dict(send, obj_uid=4), expected=2502)
         self.act("quest_user_add_present", **dict(send, em_num=999), expected=2502)
         self.assertFalse(self.act("quest_user_add_present", **send)["is_not_add"])
+        self.assertTrue(self.act("quest_user_add_present", **send)["is_not_add"])
+        mine = self.act("quest_user_add_present", **dict(send, send_user_id=7))
+        self.assertEqual(mine["quest_present_num"], 1)
+        self.quest_step(37, 101, 1)
         self.act("quest_user_add_present", **send, expected=2502)
+        self.assertEqual(self.act("quest")["quest_present"], mine["quest_present"])
         item, = self.act("quest", "8")["quest_present"]
         ids = json.dumps([item["uid"]])
         self.act("quest_user_get_present", uid_list=ids, expected=2502)
