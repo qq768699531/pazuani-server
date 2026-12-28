@@ -53,3 +53,12 @@ Android 6.3.0 的 MyPageArmyStart 方法转储第 100–107 行、MyPageSugoroku
 DirectorBase 第 817–821 行和 NetworkManager.retryNetRequest（0x6CDD60）会重发失败的请求。INetReqSugorokuUserUpdate 写出棋盘号、位置、格子、圈数增量、余步数、同格奖励列表。上一次落点回包丢失时，服务端逐项比对这六个值并返回同一份结果。继续移动成功后替换回执，生成新骰子时清除。重复请求不会累计圈数、发第二封邮件、重置赠礼或恢复额外斗志。这是项目的重试处理，原服存档形式未知。
 
 MyPageSugorokuStart.getCommunicationClass 取当前活动号、选中队长的玩家号及区域，INetReqSugorokuEventStart 写入 cam_mode=true。双账号签名测试分别复现互借队长开战、独立玩家开战和结算时一方无响应。开战先按账号顺序锁双方存档，活动战取序列、斗志扣费及结算复用普通战的同进程写锁。取得连接前排队，事务结束时释放。读档、掷骰后的移动、选择赠礼好友以及实际战斗期间不持有该锁。[并发回归](../tests/test_event_lineup.py)验证两个不同返回键、扣费后可续战、各自结算后不可续战、重复提交不会换骰。
+
+## 双六地图、周回与网页实测
+
+本轮使用 Android 6.3.0 桥接包和临时 MySQL。两次启动均从同一七列快照核对 7547 条武将身份及模型。未改 APK。下列文件在 artifacts/duo19。
+
+- 本阵「メニュー」→「すごろく」→ 点本人头像。MyPageSugorokuTop 在 0x6423D8–642420 判断玩家棋子回调与斗志。实发 sugoroku、user_item、battle_friend_list、chara_boost_data、sugoroku_event_start（area_id=62003）、battle_compo、user_item、chara_boost_data、use_bp_sugoroku。两波胜利后 battle_clr、任务和余额更新，确认战果与友情点后自动投骰。B26land.png 验证投到再投格时自动请求 sugoroku_dice_throw_again，再到第 7 格获得 60 両。第二场过起点，B26lap.png 确认后先上报 pos_id=1、add_lap_num=1，再到第 5 格上报 add_lap_num=0 并得 40 両。开信后 11200→11300 両。见 server26.log。
+- UI_sugoroku.unity 中背景宽 1088、中心右偏 4，画面宽 640。格距 94（0x645860），UpdateBG 在 0x642584–642638 把棋盘位移乘 map_move_rate_x。原值 1.0 时到第 7 格平移 564，右侧露底。现服用背景右侧余量减 1 个取整单位除以全程宽度，只调整服务器横向比例，未改拖动边界。此比例根据项目当前八格路线推导，未证实为原服值。按上一轮实际位置预置第 7 格，A27map.png 显示右侧已覆盖。
+- MyPageMail 的 Mail_methods.txt 第 197–199 行直接将正文赋给文本。B26reward.png 显示字面量 #n，故仅对新周回邮件使用真实换行。A27mail.png 及 A27paid.png 验证新一轮收到两行正文且 11050→11150 両。旧邮件保留原内容。
+- 经用户确认，help.php 与 reward.php 以现服配置编写日文说明并注明来源，非原服原文。CButtonHelp、CButtonReward 使用 /~app03/HTML/sugoroku/ 下两条路径。实测原包和桥接包的活动链接指向 www.pazuani.net，测试包从游戏内打开时旧站 TLS 校验失败，测试服未收到请求。模拟器浏览器直连测试服两个 GET 均成功，见 B27guide.png 和 B27table.png。不将其记为游戏内网页通过。

@@ -302,7 +302,7 @@ class AccountHandler(BaseHTTPRequestHandler):
             self.end_headers()
             return
         news_response = news.route("GET", self.path)
-        if news_response is not None:
+        if news_response is not None or self.path.partition("?")[0] == news.SUGOROKU_REWARD_PATH:
             self.request_handler = "news"
             if not self.server.signed_protocol_enabled:
                 self.error_reason = "news_route_disabled"
@@ -312,6 +312,13 @@ class AccountHandler(BaseHTTPRequestHandler):
             if access_error:
                 self.respond(access_error, {"error": "access denied"})
                 return
+            if news_response is None:
+                try:
+                    news_response = news.sugoroku_rewards(self.server.db)
+                except (LookupError, StorageError):
+                    self.error_reason = "sugoroku_rewards_unavailable"
+                    self.respond(503, {"error": "sugoroku rewards unavailable"})
+                    return
             self.send_response(news_response.status)
             for name, value in news_response.headers:
                 self.send_header(name, value)

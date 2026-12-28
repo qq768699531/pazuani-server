@@ -142,13 +142,17 @@ def menu(db, user_id, economy_rules, catalog=None):
             raise HomeUnavailable("home_settings_missing")
         name, settings, descriptions, buttons = _menu_settings(row)
         reader = database.core.snapshot_reader(transaction.definition_connection())
-        equipment = character_inventory.equip_data_in_transaction(
-            database.character.CharacterInventoryTransaction(reader), user_id, catalog)
+        inventory = database.character.CharacterInventoryTransaction(reader)
+        equipment = character_inventory.equip_data_in_transaction(inventory, user_id, catalog)
         party = character_inventory.home_party_from_equipment(equipment)
         if party is None:
             return None
         if cat_battles.deadline(catalog) is not None:
             settings = dict(settings, neko=1)
+        if challenge_battles.available(catalog) and inventory.tutorial_state(user_id)[1]:
+            # 6.3.0 MyPageHomeMenuTop (0x59F310, 0x59F408) indexes the
+            # event button array and adds まで. Use the agreed survival date.
+            buttons = [dict(iNo=5, szLable=challenge_battles.survival_info()["end_date"])]
         fields = ("gauge_red_white_limit", "gauge_red_limit", "gauge_orange_limit",
                   "gauge_yellow_limit", "gauge_white_limit", "gauge_black_limit")
         thresholds = economy_rules["restaurant"]["gauge_thresholds"]

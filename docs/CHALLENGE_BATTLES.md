@@ -71,3 +71,15 @@ Android 6.3.0 的 GameDirector_methods.txt 第 919 行从敌方战斗槽调用 g
 四波结束后 battle_clr 的 btlclr_json 只含 area_id，另有 medal_boost_rate=1.0。随后 mission_update_battle_param、update_money、mypage。战果显示 100 両、20 经验、武将和两件素材，11000→11100 両，士气 20→18。确认后 mypage、support_bonus（myId=2，tgtId=-1，isFriend=true，point=0）、num_stock_chara。关闭说明及友情点窗口，回到活动列表。见 artifacts/duo19/server21.log、B21clear.png 和 B21return.png。
 
 加载固定生命修正后，生存战第二、第三关分别显示 200/200 和 300/300，截图 B23second.png 和 B23third.png。本轮强敌和妖魔同一公式仅做签名回归。
+
+## 本阵强敌入口及难度编号
+
+6.3.0 的 MyPageHomeMenuTop 在 0x59F310 按 home_param.btn 的 iNo 取按钮。0x598684 的 5 对应 home_button_kyoteki，0x59F8B0 绑定 ToughEnemy，0x5A5B3C 进入强敌主页。0x59F408 把 szLable 代入 mypage_msg.txt 第 793 行「{0}まで」。据用户确认，完成教学且强敌可用时显示这一按钮，取生存战本周最后一天。日期只控制显示，周界不重置进度，不新增限时奖励。无需改动底栏的活动优先级。
+
+旧实测 A24tough.png 首档标为中级，实发 difficulty=1、area_id=63001，只有 500 HP。MyPageToughEnemyTop 在 0x69D760 取 em_difficulty，0x69D768 加 1 索引图像，0x69D8B4 和 0x69D990 传给按钮时仍使用原值。按 0、1、2、3 返回初、中、上、超四档，内部等级、关卡号、奖励与存档键保留原序号。[原服玩家记录](https://note.com/4ramak1/n/n3738307aaa79)可核对四档选项，问卷 02:55:56 和 08:04:59 涉及续战，不能据此确定数值。
+
+用 6.3.0 桥接测试包、临时 MySQL 教学完成账号复验。旧种子初次测试的妖魔出现 Character 9051。随后按正式服只读快照同步 7547 条身份与模型，重新建档。ID 9051、图鉴 6309、模型 9051 对应新・高橋彌七郎＋。72 条保留占位的记录均不在可玩候选内。下列复验截图位于 artifacts/duo19，日志为 server25.log。
+
+- 本阵右上「強敵戦」→ 中級，tough_enemy_ready 和 tough_enemy_event_start 分别发送 difficulty=1 和 em_difficulty=1，关卡 63002。进入战斗后 tough_enemy_useBp。准备页 B25mid.png 和棋盘 B25start.png 均为 1500/1500。3 斗志上报 damage=1556，接着 battle_clr、任务、余额和主页刷新。B25result.png 显示 55 両、11 经验，确认友情点后 B25end.png 回到强敌主页。
+- 妖魔在第 1、2 只分别生成后仅推进隔离服时钟各 3601 秒。第 3 只用 3 斗志开战，A25proper.png、A25real.png 均为 1500/1500。上报 4200，按有效 1500 计算，A25result.png 显示日文名、400 両、20 经验、发现 10 点及伤害 150 点。
+- 同步前另测加护初级 65001 通关，重进显示中级（B24medium.png）。生存中级全通获得铜钥匙（B24keys.png），开门后进入 63201 三波，B24keyr3.png 显示 150 両、25 经验和三名足轻。限时内返回活动再入只重新读取关卡，没有第二次 unlock_keybattle（B24reenter.png、server24.log）。

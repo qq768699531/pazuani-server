@@ -47,13 +47,13 @@ class HelperRewardTests(SignedRequestCase):
 
     def test_tough_enemy_kill_applies_ally_experience_once(self):
         self.lend_grace_leader()
-        args = dict(em_tough_enemy_id=1, em_difficulty=1, area_id=63001,
+        args = dict(em_tough_enemy_id=1, em_difficulty=0, area_id=63001,
                     attack_rate=1.0, cam_mode=True, help_user_id=2)
         self.post("request_tough_enemy_event_start", **args)
         self.post("request_tough_enemy_useBp", useBp=1)
         self.post("request_equip", "2", equip_tbl_id=0, tbl_id0_id0=5, tbl_id0_sn0=0)
         for _ in range(2):
-            self.post("request_tough_enemy_user_update", tough_enemy_id=1, difficulty=1,
+            self.post("request_tough_enemy_user_update", tough_enemy_id=1, difficulty=0,
                       damage=500, medal_log10=2, medal_boost_rate=1)
         self.assertEqual(self.post("request_mypage")["user_status"]["exp"], 11)
 

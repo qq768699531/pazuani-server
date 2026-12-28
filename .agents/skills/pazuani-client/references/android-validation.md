@@ -2,6 +2,31 @@
 
 凡影响游戏行为的改动都要实际运行客户端验证。可用模拟器、专用测试机或自动化驱动实际游戏。下列设备和端口来自历史实测，使用前核对当前环境。客户端快照操作已获项目授权。
 
+## 模拟服启动前核对定义
+
+临时 MySQL 初始模板保留资料还原前的名字，不能直接用来验收游戏。连接正式服只读导出武将身份及模型，使用项目连接配置和 mysql --default-character-set=utf8mb4 -NB。把以下查询结果保存为本机 artifacts 下的 UTF-8 TSV，不带表头，不提交。不要取玩家数据、会话或凭据。
+
+```sql
+SELECT c.id, c.collection_no, m.model_id, HEX(c.name), c.star_id,
+       m.awake_model_id, m.costume_model_id
+FROM characters c JOIN character_models m USING(id) ORDER BY c.id;
+```
+
+每次启动全新模拟服，在 test_db 生成的隔离 MySQLDatabase 上执行下列步骤。必须在 load_runtime_catalog、load_character_catalog、创建账号和生成战斗之前处理。prepare 先还原仓库资料，再按武将 ID 同步身份表和模型表并回读验证。旧场次缓存着生成时的名称，回退设备快照不会刷新它。
+
+```python
+from tests.client_catalog import prepare
+from game import gacha, service
+
+print("CATALOG", prepare(db, snapshot_path))
+units = service.load_character_catalog(db)
+unknown = [k for k in gacha.pool_ids(units) if units[k]["param"]["em_name"].startswith("Character ")]
+if unknown:
+    raise ValueError(f"Unresolved playable names: {unknown}")
+```
+
+记录导出时间、核对行数、修正前的差异及 drift=0。仅资源记录要与公开武将分开统计。数值与技能来自仓库还原流程，未逐项与线上比对时不能声称全库同步。启动失败先查资料，不能以种子库代替。更换快照后确保账号对应当前隔离档。
+
 ## 从连接到重放
 
 1. **隔离存档。** 在仓库根目录设置 `$env:PYTHONPATH="src;."`。用 `tests/mysql_instance.py` 的临时 MySQL 8、独立数据目录、`tests/isolated_server.py` 的回环端点和 `game.launcher._serve`。核对游戏版本、资源目录、协议配置。需要跳过教学时仅在隔离档准备初始武将和教学完成状态，报告时标明起点。不要拿正式服玩家测试。

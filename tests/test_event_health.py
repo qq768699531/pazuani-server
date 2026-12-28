@@ -35,6 +35,9 @@ class EventHealth(SignedRequestCase):
 
     def test_intermediate_tough_enemy_agrees_with_ready(self):
         top = self.post("request_tough_enemy")
+        self.assertEqual([(row["em_difficulty"], row["area_name"], row["em_area_id"])
+                          for row in top["tough_enemy_data"]],
+                         [(0, "初級", 63001), (1, "中級", 63002), (2, "上級", 63003), (3, "超級", 63004)])
         row = top["tough_enemy_data"][1]
         ready = self.post("request_tough_enemy_ready", tough_enemy_id=top["tough_enemy_id"],
                           difficulty=row["em_difficulty"], area_id=row["em_area_id"])
@@ -43,6 +46,10 @@ class EventHealth(SignedRequestCase):
                           help_user_id=ally["param"]["friend_id"], cam_mode=True,
                           attack_rate=ready["m_bpRates"][0]["m_atkRate"],
                           em_tough_enemy_id=top["tough_enemy_id"], em_difficulty=row["em_difficulty"])
+        self.assertEqual([(course["m_difficulty"], course["m_now_hp"])
+                          for course in start["m_user_data"]["m_course_data"]],
+                         [(0, 500), (1, 1500), (2, 4000), (3, 8000)])
+        self.assertEqual((ready["m_toughEnemyInfo"]["m_lv"], ready["m_toughEnemyInfo"]["m_hp"]), (2, 1500))
         self.assert_health(start["m_battle_sequence"], ready["m_toughEnemyInfo"]["m_hp"])
 
     def test_survival_second_area_keeps_its_configured_hp(self):

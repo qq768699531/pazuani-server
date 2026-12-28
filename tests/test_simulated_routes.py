@@ -1731,16 +1731,16 @@ class SimulationTests(SignedRequestCase):
         before = wallet.balance(self.db, "1")["money"]
         published = character_definitions.load(self.db)
         self.catalog.update({k: published[k] for k in (21, 25, 29, 156)})
-        preview = self.post("request_tough_enemy_ready", tough_enemy_id=1, area_id=63001, difficulty=1)
+        preview = self.post("request_tough_enemy_ready", tough_enemy_id=1, area_id=63001, difficulty=0)
         args = dict(area_id=63001, cam_mode=True, help_user_id=-1, attack_rate=1.0,
-                    em_tough_enemy_id=1, em_difficulty=1)
+                    em_tough_enemy_id=1, em_difficulty=0)
         for damage, hp in ((300, 500), (250, 200)):
             sequence = self.post("request_tough_enemy_event_start", **args)["m_battle_sequence"]
             slot = sequence["battle_sequence"][0]["slot_array"][0]
             self.assertEqual((slot["chara_id"], slot["param"]["em_hpnow"]), (156, hp))
             self.assertEqual(slot["param"]["model_id"], preview["m_toughEnemyInfo"]["m_modelID"])
             self.post("request_tough_enemy_useBp", useBp=1)
-            self.post("request_tough_enemy_user_update", tough_enemy_id=1, difficulty=1,
+            self.post("request_tough_enemy_user_update", tough_enemy_id=1, difficulty=0,
                       damage=damage, medal_log10=1, medal_boost_rate=1)
         self.assertEqual(wallet.balance(self.db, "1")["money"], before + 50)
         # Survival has its own stamina debit and cannot inherit the paid strong-enemy battle.

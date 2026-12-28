@@ -83,7 +83,7 @@ def _sequence(tx, user, catalog, char, name, area_id, level, hp, cost, rate, cou
 
 def _tough_state(tx, user, difficulty):
     _, maximum, _ = TOUGH[difficulty]
-    return dict(m_difficulty=difficulty, m_now_hp=tx.value(user, f"tough.hp.{difficulty}", maximum),
+    return dict(m_difficulty=difficulty - 1, m_now_hp=tx.value(user, f"tough.hp.{difficulty}", maximum),
                 m_kill_cnt=tx.value(user, f"tough.wins.{difficulty}"))
 
 
@@ -93,7 +93,7 @@ def _tough_top(tx, user):
         wins = _tough_state(tx, user, difficulty)["m_kill_cnt"]
         reward = dict(em_killcnt=wins+1, em_item_type=3, em_id=19, em_level=0,
                       em_awake=0, em_num=medals, em_name="強敵幻玉")
-        rows.append(dict(em_difficulty=difficulty, em_area_id=TOUGH_AREAS[difficulty],
+        rows.append(dict(em_difficulty=difficulty - 1, em_area_id=TOUGH_AREAS[difficulty],
                          em_reward_id=difficulty, damage_rate=0.0, defeat_add=float(medals),
                          reward_data=[reward], area_name=name))
     return dict(tough_enemy_id=1, tough_enemy_text="強敵戦", data_num=len(rows),
@@ -133,9 +133,12 @@ def _tough(tx, user, action, data, catalog):
         return {"m_bp_rec_all": state["bp_full"]}
     start = action == "tough_enemy_event_start"
     prefix = "em_" if start else ""
-    difficulty = data.get(prefix + "difficulty")
-    if type(difficulty) is not int or difficulty not in TOUGH:
+    # 6.3.0 CButtonDifficulty.init (0x6A0674) labels 0 as 初級 and
+    # 1 as 中級. The configured enemy level and reward tier start at 1.
+    index = data.get(prefix + "difficulty")
+    if type(index) is not int or index + 1 not in TOUGH:
         raise LookupError("unknown difficulty")
+    difficulty = index + 1
     _match(data, **{prefix + "tough_enemy_id": 1})
     name, maximum, medals = TOUGH[difficulty]
     area = TOUGH_AREAS[difficulty]

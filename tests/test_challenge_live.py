@@ -53,7 +53,7 @@ class ChallengeTests(SignedRequestCase):
 
         course, = self.post("request_survival")["survival_data"]
         for mode, params in (
-            ("tough_enemy", dict(em_tough_enemy_id=1, em_difficulty=1, area_id=63001, attack_rate=1.0)),
+            ("tough_enemy", dict(em_tough_enemy_id=1, em_difficulty=0, area_id=63001, attack_rate=1.0)),
             ("survival", dict(area_id=course["stage_data"][0], del_item=1, last_area=0)),
         ):
             with self.subTest(mode=mode):
@@ -67,7 +67,7 @@ class ChallengeTests(SignedRequestCase):
                 for user, key in zip(("1", "2"), keys):
                     self.assertTrue(self.post("request_battle_return_check", user, return_key=key)["battle"])
                 if mode == "tough_enemy":
-                    both("request_tough_enemy_user_update", tough_enemy_id=1, difficulty=1, damage=500,
+                    both("request_tough_enemy_user_update", tough_enemy_id=1, difficulty=0, damage=500,
                          medal_log10=2, medal_boost_rate=1)
                     with database.activities.transaction(self.db) as tx:
                         self.assertEqual([tx.item_count(user, 19) for user in ("1", "2")], [200, 200])
@@ -82,9 +82,9 @@ class ChallengeTests(SignedRequestCase):
 
     def test_abandoned_runs_expire_without_reward_or_losing_the_previous_damage(self):
         now = server_clock.unix_seconds()
-        stage = dict(em_tough_enemy_id=1, em_difficulty=1, area_id=63001,
+        stage = dict(em_tough_enemy_id=1, em_difficulty=0, area_id=63001,
                      attack_rate=1.0, cam_mode=True, help_user_id=-1)
-        damage = dict(tough_enemy_id=1, difficulty=1, damage=100, medal_log10=2, medal_boost_rate=1)
+        damage = dict(tough_enemy_id=1, difficulty=0, damage=100, medal_log10=2, medal_boost_rate=1)
         survival = dict(area_id=63101, cam_mode=True, help_user_id=-1, del_item=1, last_area=0)
         with patch("game.server_clock.unix_seconds", return_value=now):
             self.post("request_tough_enemy_event_start", **stage)
@@ -197,7 +197,7 @@ class ChallengeTests(SignedRequestCase):
 
     def test_tough_victory_returns_the_paid_result_before_mission_report(self):
         row = self.post("request_tough_enemy")["tough_enemy_data"][0]
-        ready = self.post("request_tough_enemy_ready", tough_enemy_id=1, difficulty=1, area_id=row["em_area_id"])
+        ready = self.post("request_tough_enemy_ready", tough_enemy_id=1, difficulty=0, area_id=row["em_area_id"])
         route = "request_mission_update_battle_param"
         report = dict.fromkeys((key for key, _, _ in missions.GOALS), 5)
         report["defeat_enemy_array"] = []
@@ -205,12 +205,12 @@ class ChallengeTests(SignedRequestCase):
         for damage in (100, 400):
             start = self.post("request_tough_enemy_event_start", area_id=row["em_area_id"],
                               help_user_id=-1, cam_mode=True, attack_rate=ready["m_bpRates"][0]["m_atkRate"],
-                              em_tough_enemy_id=1, em_difficulty=1)
+                              em_tough_enemy_id=1, em_difficulty=0)
             self.post("request_tough_enemy_useBp", useBp=1)
             clear = dict(btlclr_json=json.dumps(dict(area_id=start["m_area_param"]["area_id"])),
                          b_survival=0, b_sugoroku=0, sugoroku_id=0, puzzle_mission_clear_num=0, medal_boost_rate=1.0)
             self.post("request_battle_clr", **clear, expected=400)
-            hit = dict(tough_enemy_id=1, difficulty=1, damage=damage, medal_log10=2, medal_boost_rate=1.0)
+            hit = dict(tough_enemy_id=1, difficulty=0, damage=damage, medal_log10=2, medal_boost_rate=1.0)
             self.post("request_tough_enemy_user_update", **hit)
             if damage == 100:
                 self.post("request_battle_clr", **clear, expected=400)

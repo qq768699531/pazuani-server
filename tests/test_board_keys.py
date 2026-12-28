@@ -54,6 +54,14 @@ class BoardKeys(test_board_events.BoardEventCase):
             area, = self.act("mypage_area", stage_id=stage["stage_id"], cam_mode=True)["area_array"]
             self.assertEqual(area["area_id"], 65101)
 
+    def test_lap_reward_mail_displays_the_prize_on_a_separate_line(self):
+        # Android 6.3.0 MyPageMail.Mail.Start assigns data.body directly to the label.
+        self.milestone(1)
+        row, = self.act("mail_list", page=1)["mailList"]
+        opened = self.act("mail_open", uid=row["uid"])
+        self.assertEqual(opened["mail"]["body"], "1周目達成の報酬\n100両")
+        self.assertEqual(opened["money"], 100)
+
     def test_gold_key_is_delivered_at_laps_40_and_55_and_claims_only_once(self):
         self.assertIn("金ダルマの鍵", self.milestone(40))
         self.assertEqual(self.items(), {})

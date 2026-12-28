@@ -13,6 +13,7 @@ from game import battles, character_inventory, friends, numeric_rules, server_cl
 COINS = {3: 20, 5: 40, 7: 60}
 GIFT = 20
 SIZE = 8
+DIE_SIDES = 6
 AGAIN = 4
 PRESENT = 6
 BP_ONE, BP_FULL = 2, 8
@@ -22,6 +23,7 @@ FRIEND_CELLS = "sugoroku.friend_cells"
 FRIEND_STEP = dict(uid=1, num=20, name="20両", isAnitama=False, isMoney=True)
 # 71st Sugoroku player log, October 2024. See docs/BOARD_EVENTS.md.
 KEY_LAPS = {2: 25, 5: 26, 20: 26, 40: 27, 55: 27}
+LAP_MONEY = 100
 
 
 def mail_prize(tx, user, uid, title, body, amount, *, item_id=None):
@@ -34,7 +36,7 @@ def mail_prize(tx, user, uid, title, body, amount, *, item_id=None):
 def _lap_prize(tx, lap):
     key = KEY_LAPS.get(lap)
     if key is None:
-        return "100両", 100, None
+        return f"{LAP_MONEY}両", LAP_MONEY, None
     item = gift_store.items(tx.definition_connection()).get(key)
     if not item or item[0] != key or not item[1].strip():
         raise LookupError("missing lap key definition")
@@ -153,7 +155,7 @@ def social(transaction, user, mode, catalog, prefix):
 def roll(tx, user):
     # GetPlayerMoveNum sums the complete array, so a single die is a single value.
     tx.store(user, LANDING, None)
-    tx.put(user, DICE, secrets.randbelow(6)+1)
+    tx.put(user, DICE, secrets.randbelow(DIE_SIDES)+1)
 
 
 def _cell(pos):
@@ -253,7 +255,7 @@ def handle(tx, user, action, data, catalog, area):
         if goal:
             laps = tx.add(user, "sugoroku.laps", 1)
             name, money, key = _lap_prize(tx, laps)
-            mail_prize(tx, user, f"sugoroku-1-{laps}", "すごろく周回報酬", f"{laps}周目達成の報酬#n{name}",
+            mail_prize(tx, user, f"sugoroku-1-{laps}", "すごろく周回報酬", f"{laps}周目達成の報酬\n{name}",
                        money, item_id=key)
         response = dict(lap_num=laps, is_goal_reward=goal, goal_reward_name=name)
         tx.store(user, LANDING, dict(request=request, response=response))
@@ -272,7 +274,10 @@ def handle(tx, user, action, data, catalog, area):
     return dict(board,
                 sugoroku_id=1, end_time=server_clock.week_end(), area_id=[area],
                 dice_no_table=[dice] if dice else [], start_pos_id=1, yoko_mass_max=SIZE, tate_mass_max=1,
-                map_move_rate_x=1.0, map_move_rate_y=1.0, map_move_end_left=0.0, map_move_end_right=0.0,
+                # UI_sugoroku: use the right overhang minus one UI unit for
+                # rounding across the full row (6.3.0 drawInit, UpdateBG).
+                map_move_rate_x=((1088 - 640) / 2 + 4 - 1) / (94 * (SIZE - 1)),
+                map_move_rate_y=1.0, map_move_end_left=0.0, map_move_end_right=0.0,
                 map_move_end_up=0.0, map_move_end_down=0.0, sugoroku_player=identity,
                 map_param=[_cell(p) for p in range(1, SIZE+1)], is_outside_period=False,
                 is_goal_reward=False, goal_reward_name=_lap_prize(tx, laps+1)[0])
