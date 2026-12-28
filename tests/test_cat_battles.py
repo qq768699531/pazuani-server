@@ -103,6 +103,7 @@ class CatBattleTests(SignedRequestCase):
             self.assertEqual(self.catalog[key]["param"]["em_cnat"]["em_cnat_dropdaruma"], expected)
 
     @patch("game.server_clock.unix_seconds", return_value=OPEN)
+    @patch("game.character_synthesis.randbelow", lambda _: 99)
     def test_material_preview_and_actual_experience_with_same_element_bonus(self, clock):
         args = dict(area_id=66002, cam_mode=True)
         with patch("game.battle_drops.secrets.randbelow", return_value=0):

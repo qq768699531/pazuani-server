@@ -29,6 +29,7 @@ from tests.test_simulated_routes import SignedRequestCase
 class SynthesisLimitTests(SignedRequestCase):
     placeholder_defaults = False
 
+    @mock.patch("game.character_synthesis.randbelow", lambda _: 99)
     def test_same_attribute_chain_cannot_pass_excess_experience_through_max_level_units(self):
         self.catalog = character_definitions.load(self.db)
         character_inventory.acquire_starter(self.db, "8", 0, 1, self.catalog)
@@ -130,6 +131,7 @@ class SynthesisTests(unittest.TestCase):
         self.assertEqual(result["new_param"]["param"]["cost"], 17)
         self.assertEqual(result["new_ryo"], 99900)
 
+    @mock.patch("game.character_synthesis.randbelow", lambda _: 99)
     def test_level_awakening_and_persistence(self):
         result = character_synthesis.synthesize(self.path, "one", (1, 0), [(1, 1)], "level")
         self.assertEqual((result["new_param"]["lv"], result["new_param"]["exp"], result["new_ryo"]),
@@ -427,6 +429,7 @@ class SynthesisTests(unittest.TestCase):
                                  level, rules, 101))
 
     @mock.patch("game.signed_dispatch.OPEN_PATHS", service.IMPLEMENTED_POST_PATHS)
+    @mock.patch("game.character_synthesis.randbelow", lambda _: 99)
     def test_isolated_signed_handler_uses_synthesis_path_without_listener(self):
         handler = SimpleNamespace(
             server=SimpleNamespace(db=self.path, original_config=(b"cipher", b"key", 63000),

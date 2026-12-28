@@ -16,6 +16,8 @@ AGAIN = 4
 PRESENT = 6
 BP_ONE, BP_FULL = 2, 8
 DICE = "sugoroku.die"
+FRIEND_CELLS = "sugoroku.friend_cells"
+FRIEND_STEP = dict(uid=1, num=20, name="20両", isAnitama=False, isMoney=True)
 # 71st Sugoroku player log, October 2024. See docs/BOARD_EVENTS.md.
 KEY_LAPS = {2: 25, 5: 26, 20: 26, 40: 27, 55: 27}
 
@@ -44,15 +46,15 @@ def number(data, key, default=None):
     return value
 
 
-def _list(data, key):
-    # INetReq...GetPresent writes JsonMapper.ToJson(m_uidList) as a string.
+def _list(data, key, *, unique=True):
+    # INetReq...GetPresent and INetReqSugorokuUserUpdate write JSON strings.
     try:
         values = json.loads(data[key])
     except (TypeError, ValueError, RecursionError) as exc:
         raise LookupError("invalid present list") from exc
     if (not isinstance(values, list) or len(values) > 100
             or any(type(i) is not int or not 0 < i < 2**31 for i in values)
-            or len(set(values)) != len(values)):
+            or (unique and len(set(values)) != len(values))):
         raise LookupError("invalid present IDs")
     return values
 
@@ -150,6 +152,23 @@ def _restore_bp(tx, user, pos):
         tx.save(user, stamina, anchor, bp, bp_anchor, tuple(policy))
 
 
+def _friend_step(tx, user, data, pos, left):
+    # CheckFriendExist stops at the first active piece on the final square.
+    # Use the positions sent to this player, even if a friend has since moved.
+    if "friendStepItemIdList" not in data:
+        raise LookupError("missing friend step list")
+    ids = _list(data, "friendStepItemIdList", unique=False)
+    if not ids:
+        return 0
+    cells = tx.snapshot(user, FRIEND_CELLS) or []
+    current = not left and pos in cells
+    # The UID list is cleared after user_update, not after a free throw.
+    previous = tx.value(user, "sugoroku.again_friend")
+    if len(ids) > previous + int(current) or any(uid != FRIEND_STEP["uid"] for uid in ids):
+        raise LookupError("invalid friend step")
+    return FRIEND_STEP["num"] if current else 0
+
+
 def handle(tx, user, action, data, catalog, area):
     if action != "sugoroku" and not action.endswith("_get_present") and number(data, "sugoroku_id") != 1:
         raise LookupError("unknown board")
@@ -158,30 +177,41 @@ def handle(tx, user, action, data, catalog, area):
     pos = tx.value(user, "sugoroku.pos", 1)
     laps = tx.value(user, "sugoroku.laps")
     dice = tx.value(user, DICE)
+    step = dice or tx.value(user, "sugoroku.left")
     if action == "sugoroku_dice_throw_again":
+        # MassKind 7 goes straight to CreateDiceThrowTask(true) (0x641FC8),
+        # bypassing user_update. Validate and commit that landing here.
         if not tx.value(user, "sugoroku.again"):
-            raise LookupError("no free roll")
-        if not dice:
+            if not step or pos + step != AGAIN:
+                raise LookupError("no free roll")
+            on_friend = AGAIN in (tx.snapshot(user, FRIEND_CELLS) or [])
+            if on_friend:
+                wallet.change(tx, user, money=FRIEND_STEP["num"])
+            tx.put(user, "sugoroku.again_friend", int(on_friend))
+            tx.put(user, "sugoroku.pos", AGAIN)
+            tx.put(user, "sugoroku.left", 0)
+            tx.put(user, "sugoroku.again", 1)
             roll(tx, user)
         return {"dice_no_table": [tx.value(user, DICE)]}
     if action == "sugoroku_user_update":
-        step = dice or tx.value(user, "sugoroku.left")
         new = number(data, "pos_id")
         goal = pos + step > SIZE
         destination = (pos + step - 1) % SIZE + 1
         # Some clients report the start square separately before using remaining steps.
         left = destination - 1 if goal and new == 1 else 0
-        if (not step or new != destination - left or number(data, "move_cnt") != left
+        if (not step or new == AGAIN or new != destination - left or number(data, "move_cnt") != left
                 or number(data, "add_lap_num") != int(goal) or number(data, "mass_id") != _cell(new)["mass_id"]):
             raise LookupError("invalid landing")
+        coins = COINS.get(new, 0) + _friend_step(tx, user, data, new, left)
         tx.put(user, DICE, 0)
         tx.put(user, "sugoroku.left", left)
         tx.put(user, "sugoroku.pos", new)
-        tx.put(user, "sugoroku.again", int(new == AGAIN))
+        tx.put(user, "sugoroku.again", 0)
+        tx.put(user, "sugoroku.again_friend", 0)
         if new == PRESENT:
             offer(tx, user, "sugoroku.gift")
-        if new in COINS:
-            wallet.change(tx, user, money=COINS[new])
+        if coins:
+            wallet.change(tx, user, money=coins)
         if new in (BP_ONE, BP_FULL):
             _restore_bp(tx, user, new)
         name = ""
@@ -196,7 +226,13 @@ def handle(tx, user, action, data, catalog, area):
     tx.put(user, "sugoroku.joined", 1)
     identity = player(tx, user, catalog)
     identity.update(pos_id=pos, dice_throw_flag=bool(dice), lap_num=laps, move_cnt=tx.value(user, "sugoroku.left"))
-    return dict(social(tx, user, "sugoroku", catalog, "sugoroku."),
+    board = social(tx, user, "sugoroku", catalog, "sugoroku.")
+    cells = sorted({friend["pos_id"] for friend in board["sugoroku_friend"]})
+    tx.store(user, FRIEND_CELLS, cells or None)
+    if cells:
+        # MyPageSugorokuTop (0x641954) indexes the array before displaying the name.
+        board["friend_step_param"] = [FRIEND_STEP]
+    return dict(board,
                 sugoroku_id=1, end_time=server_clock.week_end(), area_id=[area],
                 dice_no_table=[dice] if dice else [], start_pos_id=1, yoko_mass_max=SIZE, tate_mass_max=1,
                 map_move_rate_x=1.0, map_move_rate_y=1.0, map_move_end_left=0.0, map_move_end_right=0.0,

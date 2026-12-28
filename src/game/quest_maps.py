@@ -225,6 +225,31 @@ def _return_to_start(tx, user, param, grid, masses, prefix, data):
     return dict(is_outside_period=False, is_reward_get=False, reward_param=[])
 
 
+def _greeting(tx, user, prefix, data, position, ids):
+    # CHECK_FRIEND cycles through the configured rewards and skips visited
+    # pieces. The client sends parallel JSON strings, not the friend's ID.
+    try:
+        keys = json.loads(data.get("friendStepItemIdList", "[]"))
+        amounts = json.loads(data.get("friendStepItemNumList", "[]"))
+    except (TypeError, ValueError, RecursionError) as exc:
+        raise LookupError("invalid greeting lists") from exc
+    if keys == [] and amounts == []:
+        return
+    slot = prefix+"greetings"
+    shown = tx.snapshot(user, slot) or []
+    reward = event_boards.FRIEND_STEP
+    pending = [row for row in shown if (row["x"], row["y"]) != position]
+    count = len(shown) - len(pending)
+    if (not count or not isinstance(keys, list) or not isinstance(amounts, list)
+            or len(keys) != count or len(amounts) != count
+            or any(type(k) is not int or k != reward["uid"] for k in keys)
+            or any(type(n) is not int or n != reward["num"] for n in amounts)):
+        raise LookupError("invalid greeting reward")
+    tx.store(user, slot, pending or None)
+    wallet.change(tx, user, money=count*reward["num"])
+    ids.extend([10]*count)
+
+
 def _move(tx, user, source, param, grid, masses, prefix, data, action):
     player = param["quest_player"]
     x, y = _position(player, grid)
@@ -262,6 +287,7 @@ def _move(tx, user, source, param, grid, masses, prefix, data, action):
         raise LookupError("unsupported quest interaction")
     door = tx.snapshot(user, prefix+"door")
     ids = [1]
+    _greeting(tx, user, prefix, data, (nx, ny), ids)
     if door:
         if (door["x"], door["y"]) == (nx, ny):
             ids.append(7)
@@ -450,6 +476,15 @@ def handle(db, tx, user, action, data, catalog):
                 tx.put(user, prefix+key, player[key])
             tx.put(user, prefix+"joined", 1)
         param.update(event_boards.social(tx, user, "quest", catalog, prefix))
+        # QuestFriendStepParam is indexed from zero at 0x60FF08. Snapshot
+        # coordinates, since other players move independently of this view.
+        if "quest" not in config:
+            # Imported geometry carries no authorized greeting rewards.
+            param["quest_friend"] = []
+        shown = [dict(x=f["pos_id_x"], y=f["pos_id_y"]) for f in param["quest_friend"]]
+        if shown:
+            param["friend_step_param"] = [dict(event_boards.FRIEND_STEP)]
+        tx.store(user, prefix+"greetings", shown or None)
         return param
     steps = player["remaining_step_num"]
     if action in ("quest_charge", "use_bp_quest"):

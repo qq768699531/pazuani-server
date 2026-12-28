@@ -47,6 +47,7 @@ class CampaignEvolutionTests(SignedRequestCase):
         return self.post("request_evo_compo", src_id=starter["char_id"], src_sn=starter["serial_no"],
                          dst_id=preview["evo_chara_id"], material_array=json.dumps(materials), **options)
 
+    @patch("game.character_synthesis.randbelow", lambda _: 99)
     def test_starter_evolves_with_only_guaranteed_campaign_drops(self):
         self.post("request_savedata_create", character_id=0, inviteCode="")
         self.post("request_set_adv_part_play_flag", adv_part_id=1, event_type=1)

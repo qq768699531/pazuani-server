@@ -128,16 +128,38 @@ class MissionTests(SignedRequestCase):
         self.assertEqual(sheet["m_user_mission_data"][4]["em_mission_value"], 5)
         self.assertEqual(self.post("request_mail_num")["notOpenNum"], 0)
 
+    def test_animated_line_is_acknowledged_once_and_stays_seen_after_another_battle(self):
+        page = self.clear(max_chain_num=3, sp_attack_num=1, enemy_dead_num=1)
+        info, = page["m_user_data"]
+        self.assertEqual(info["em_mission_line_status"], [1] + [0] * 7)
+        fields = {k: v for k, v in info.items() if k.startswith("em_") and type(v) is int}
+        fields.update({f"em_mission_line_status_{i}": 0 for i in range(8)})
+        fields.update(em_mission_line_status_0=2, em_new_sheet=0)
+        for _ in range(2):
+            self.post("request_mission_userdata_update", **fields)
+        self.post("request_mission_userdata_update", **(fields | {"em_mission_line_status_1": 2}), expected=400)
+        self.post("request_mission_userdata_update", **(fields | {"em_mission_line_status_0": 0}), expected=400)
+        self.assertEqual(self.post("request_mission")["m_user_data"][0]["em_mission_line_status"], [2]+[0]*7)
+        second = self.clear(delete_block_fire_num=5, delete_block_ice_num=5, delete_block_storm_num=5)
+        self.assertEqual(second["m_user_data"][0]["em_mission_line_status"], [2, 1]+[0]*6)
+        self.assertEqual(self.post("request_mail_num")["notOpenNum"], 1)
+
     def test_completed_sheet_reissues_once_with_a_new_identity(self):
         sheet = self.clear(**{key: quota for key, _, quota in missions.GOALS})
         info = sheet["m_user_data"][0]
         self.assertEqual((info["em_mission_line"], info["em_mission_complete"]), (8, 1))
         self.assertEqual(self.post("request_mail_num")["notOpenNum"], 4)
         cell = sheet["m_user_mission_data"][0]
-        self.post("request_mission_element_data_update", **{k: v for k, v in cell.items() if k.startswith("em_")})
+        self.assertEqual((cell["em_mission_clear"], cell["em_mission_reward"]), (1, 0))
+        confirm = {k: v for k, v in cell.items() if k.startswith("em_")}
+        confirm["em_mission_reward"] = 1
+        self.post("request_mission_element_data_update", **confirm)
+        self.assertEqual(self.post("request_mission")["m_user_mission_data"][0]["em_mission_reward"], 1)
         fields = {k: v for k, v in info.items() if k.startswith("em_") and type(v) is int}
         fields.update({f"em_mission_line_status_{n}": v for n, v in enumerate(info["em_mission_line_status"])})
         self.post("request_mission_userdata_update", **fields)
+        for mode in (0, 2):
+            self.post("request_mission_cancel_sheet", difficulty=1, mode=mode, expected=400)
         self.post("request_mission_cancel_sheet", difficulty=1, mode=1)
         new = self.post("request_mission")["m_user_data"][0]
         self.assertNotEqual(info["em_special_mission_id"], new["em_special_mission_id"])

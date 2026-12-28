@@ -163,14 +163,18 @@ class BoardEvents(BoardEventCase):
         self.assertEqual(self.money(), money+100)
 
     def test_dice_again_only_once_on_special_cell(self):
-        board = self.roll(3)
         self.act("sugoroku_dice_throw_again", sugoroku_id=1, expected=2501)
-        self.land(board, 4)
+        self.roll(3)
+        before = self.bp()
         with patch("game.event_boards.secrets.randbelow", return_value=2):
             dice = self.act("sugoroku_dice_throw_again", sugoroku_id=1)
         self.assertEqual(dice["dice_no_table"], [3])
         self.assertEqual(self.act("sugoroku_dice_throw_again", sugoroku_id=1), dice)
         board = self.act("sugoroku")
+        self.assertEqual(board["sugoroku_player"]["pos_id"], 4)
+        self.assertTrue(board["sugoroku_player"]["dice_throw_flag"])
+        self.assertEqual(board["dice_no_table"], [3])
+        self.assertEqual(self.bp(), before)
         self.land(board, 7)
         self.act("sugoroku_dice_throw_again", sugoroku_id=1, expected=2501)
 

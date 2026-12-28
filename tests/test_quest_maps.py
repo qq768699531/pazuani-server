@@ -63,6 +63,15 @@ class QuestTests(unittest.TestCase):
         player = self.post("request_quest")["quest_player"]
         self.assertEqual((player["pos_id_y"], player["remaining_step_num"], player["search_point"]), (1, 10, 8))
 
+    def test_imported_map_without_greeting_rules_keeps_map_and_inbox_available(self):
+        self.write()
+        self.post("request_request_friend", tgt_id=2)
+        self.post("request_approval_friend", "2", tgt_id=1)
+        self.post("request_quest", "2")
+        page = self.post("request_quest")
+        self.assertEqual((page["map_id"], page["quest_friend"], page["friend_step_param"]), (50, [], []))
+        self.assertEqual(page["quest_present_num"], 0)
+
     def test_explicit_map_and_moves(self):
         self.write()
         before = wallet.balance(self.db, "1")

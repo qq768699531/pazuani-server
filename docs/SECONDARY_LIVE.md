@@ -10,6 +10,12 @@ MyPageResponse 和 MyPageCampaignResponse（dump.cs 第 71783 行起）、MyPage
 - [任务实现](../src/game/missions.py)只接受服务端扣士气并结算的关卡记录。战后接口没有场次编号，按该存档最近的结算记录接收一次。相同上报重试不会重复计算，冲突数据拒绝。教程和剧情不会推进任务。格子确认必须匹配当前页，客户端不能通过回写达成数取得额外奖励。战斗过程仍由客户端运行，服务端无法独立核实连锁、击破与消珠次数。
 - 客户端 `mypage_msg.txt` 第 777–791 行说明 1、3、5 列和全达成后通过邮件领取。暂定单张三乘三任务表，以三连锁、一次必杀、一次击破、六色各五颗为目标。最大连锁取最高值，其余累计至配额。按第一关 100 两为单位，四档各发 100、200、200、300 两。进度和邮件在同一事务中提交。全达成换表后更换任务编号，不能用旧确认更新新表。以上配额、金额、任务名及换表规则是项目推断。
 
+### 盖章和连线确认
+
+Android 6.3.0 在 0x59906C 将完成和奖励标志传给 setMissionData。已盖章的格子直接进入 CLEAR_LOOP（0x59C2E4–0x59C300）。0x59B4D8–0x59B4DC 将完成状态写回奖励字段。首次完成时 `em_mission_clear` 和 `em_mission_reward` 分别为 1 和 0，收到盖章确认后均为 1。邮件仍由服务端结算触发。
+
+MyPageUIMission.checkMakeLine 在 0x5A34BC–0x5A34C8 区分新线 1 与已显示线 2，0x5A3660 把新线改为 2。0x5A3680–0x5A3690 统计两类线的条数。服务端只允许原值或 1 变为 2，按页记录已显示的线，重复确认不会再发邮件。MyPageHomeMission.updateIdle（0x59A704–0x59A724）以模式 1 处理全达成，模式 2 处理过期。当前表无期限，只在全部完成后以模式 1 换表，并清除旧页显示记录。
+
 ## 武将与外观
 
 - INetReqUserStockCharaSettingUpdate 保存武将种类级别设置。`mypage_msg.txt` 第 907–912 行说明自动出售与自动觉醒互斥。MyPageCommonDarumaResult.Obj.SetChara 和 MyPageResult.add_chara_icon 读取 `auto_sell_awake_ret`。普通抽取和合战掉落仅处理刚发放的实例。按已有项目规则，自动出售按单卡售价入账，觉醒按实例序号选首个可用同款目标，免手续费，无目标保留新卡。设置不触发批量清库存。

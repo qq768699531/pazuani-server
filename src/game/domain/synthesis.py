@@ -1,10 +1,14 @@
 """Provisional character synthesis rules, independent of inventory and storage."""
 
 import copy
+import math
 import struct
 
 from . import numeric_rules, training_cats
 from .numeric_rules import MAX_CLIENT_INT as MAX_INT
+
+
+SALE_RATE = 0.5  # Project estimate, applied by MaterialList.CalcCompositionMoney.
 
 
 def same_form(target, material):
@@ -36,16 +40,17 @@ def _awake_level(character):
     return value
 
 
-def _material_exp(material, target, rules):
-    def single(value):
-        return struct.unpack("f", struct.pack("f", value))[0]
+def _single(value):
+    return struct.unpack("f", struct.pack("f", value))[0]
 
+
+def _material_exp(material, target, rules):
     cat = training_cats.base_experience(material["char_id"], material["param"])
     base = rules["material_base_experience"] if cat is None else cat
     value = base + int(
-        single(single(material["exp"]) * single(rules["material_experience_rate"])))
+        _single(_single(material["exp"]) * _single(rules["material_experience_rate"])))
     if material["param"]["em_attribute"] == target["param"]["em_attribute"]:
-        value = int(single(single(value) * 1.5))
+        value = int(_single(_single(value) * 1.5))
     if value > MAX_INT:
         raise OverflowError("material experience exceeds client range")
     return value
@@ -88,7 +93,7 @@ def _apply_grace(target, materials, capability, updated):
     updated["param"]["em_grace_max"] = maximum
 
 
-def calculate(target, materials, mode, rules, progression, *, capability, campaign_active):
+def calculate(target, materials, mode, rules, progression, *, capability, campaign_active, big_success=False):
     """Return a new character and its cost without modifying the owned instances."""
     if mode not in ("level", "awake", "grace"):
         raise ValueError("invalid synthesis mode")
@@ -98,7 +103,7 @@ def calculate(target, materials, mode, rules, progression, *, capability, campai
         if target["lv"] >= maximum:
             raise ValueError("character is at maximum level")
         gained = sum(_material_exp(material, target, rules) for material in materials)
-        if campaign_active:
+        if big_success:
             gained = gained * 3 // 2
         experience = numeric_rules.add_total_experience(target["exp"], gained)
         updated["exp"] = experience
@@ -106,6 +111,9 @@ def calculate(target, materials, mode, rules, progression, *, capability, campai
             experience, progression, maximum)
         cost = (rules["powerup_money_per_material"] * len(materials)
                 * (1 + rules["powerup_level_cost_rate"] * (target["lv"] - 1)))
+        if campaign_active:
+            # 6.3.0 ARM64 0x75113C–0x7511A4 applies one sale to the whole batch.
+            cost = math.ceil(_single(_single(cost) * _single(SALE_RATE)))
     else:
         current = _awake_level(target)
         material_levels = [_awake_level(material) for material in materials]

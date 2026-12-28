@@ -50,7 +50,15 @@
 
 缺失或无效的活动定义、地图、地形映射会返回业务码 2502。达到 `end_time`（Unix 秒）或原定义已标记过期时，初始化与地图查询返回 `is_outside_period=true`，停止移动和看板请求。普通步行使用当前账号、活动和地图各自保存的位置、剩余步数和积分，移动预览不写入，坐标更新校验原位置后在事务中结算。
 
+## 好友同格
+
+Android 6.3.0 在移动后由 IsFriendExist（0x613B50、0x613C14）筛选同坐标、尚未访问的好友。CHECK_FRIEND 在 0x60FEF0–0x60FF34 直接索引 `friend_step_param`。0x610788 和 0x6116CC 分别读取奖励编号和数量，INetReqQuestUserUpdate 第 115–130 行将两组整数以 JSON 字符串写入 `friendStepItemIdList` 和 `friendStepItemNumList`。0x611A34 处理金钱，0x611A48–0x611A54 加 GREETING（10）积分，0x611A60–0x611A88 循环使用奖励表。
+
+[双六玩家记录](https://note.com/4ramak1/n/nafc99a29647f)只能证实双六有同格奖励。探索暂按项目规则，每个可见好友给 20 两（编号 1）和 2 分，可叠加钥匙。服务端按本次下发的好友坐标核对落点、数量与编号，确认后移除该格记录，再次请求地图会重新取好友位置。空列表不发奖励。外部地图没有配置同格奖励时不显示好友棋子，仍可收礼。见[签名回归](../tests/test_quest_greetings.py)。
+
 ## 安卓冷启动限制
+
+首进、重复进入及好友助战的回包对照见[加载契约](QUEST_CONTRACT.md)。
 
 6.3.0 arm64 在 `MyPageQuestInit.update`（0x60EA7C）收到 `quest_init` 的地图号后执行 `OneTimeInitQuestMap`。`SystemTask.<OneTimeInitMap>d__47.MoveNext` 在 0x70BC94 开始加载，0x70BD20 只检查一次全局队列。即使仍有请求，下一帧也直接在 0x70BD9C 取对象。此时若为空，地图初始化就会抛异常。后续 `request_quest` 成功也无法补做初始化。
 

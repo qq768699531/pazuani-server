@@ -60,10 +60,13 @@ def sheet(tx, user):
         cells.append(dict(common, em_pos_no=index, em_mission_id=(serial - 1) * len(GOALS) + index + 1,
                           em_mission_type=index + 1,
                           em_mission_value=value, em_mission_quota=quota, em_mission_clear=int(value >= quota),
-                          em_mission_reward=int(value >= quota), em_mission_title=name,
+                          em_mission_reward=int(tx.value(user, "seen." + key) == quota), em_mission_title=name,
                           em_mission_explain=f"合戦　{name} {quota}", em_mission_remain=f"{value}/{quota}"))
     lines = [int(all(cells[i]["em_mission_clear"] for i in line)) for line in LINES]
     total = sum(lines)
+    # MyPageUIMission.checkMakeLine counts 2 as already displayed, 1 as new.
+    seen = tx.value(user, "sheet.seen_lines")
+    lines = [2 if done and seen & (1 << i) else done for i, done in enumerate(lines)]
     info = dict(common, em_special_mission_id=serial, em_new_sheet=int(not tx.value(user, "sheet_seen")),
                 em_mission_line_status=lines, em_mission_line=total, em_mission_complete=int(total == 8),
                 em_mission_complete_num=serial - 1 + int(total == 8), em_reward_mission_name="任務",
@@ -80,7 +83,7 @@ def acknowledge(tx, user, action, data):
     info = current["m_user_data"][0]
     if action == "mission_cancel_sheet":
         if (type(data.get("difficulty")) is not int or data["difficulty"] != 1
-                or type(data.get("mode")) is not int or data["mode"] not in (0, 1)
+                or type(data.get("mode")) is not int or data["mode"] != 1
                 or not info["em_mission_complete"]):
             raise LookupError("mission sheet still active")
         for key, _, _ in GOALS:
@@ -88,12 +91,15 @@ def acknowledge(tx, user, action, data):
             tx.put(user, "seen." + key, 0)
         tx.put(user, "lines", 0)
         tx.put(user, "sheet_seen", 0)
+        tx.put(user, "sheet.seen_lines", 0)
         tx.put(user, "sheet.serial", info["em_special_mission_id"] + 1)
     elif action == "mission_element_data_update":
         index = data.get("em_pos_no")
         if type(index) is not int or not 0 <= index < len(GOALS):
             raise LookupError("invalid position")
         cell = current["m_user_mission_data"][index]
+        # 0x59B4DC copies the stamp from the cleared panel into the receipt.
+        cell["em_mission_reward"] = cell["em_mission_clear"]
         for field in ("em_difficulty", "em_mission_id", "em_mission_type", "em_mission_value",
                       "em_mission_quota", "em_mission_clear", "em_mission_reward"):
             if type(data.get(field)) is not int or data[field] != cell[field]:
@@ -104,8 +110,15 @@ def acknowledge(tx, user, action, data):
                   "em_reward_line3", "em_reward_line5", "em_reward_complete", "em_mission_complete",
                   "em_mission_complete_num")
         expected = {key: info[key] for key in fields}
-        expected.update({f"em_mission_line_status_{i}": v for i, v in enumerate(info["em_mission_line_status"])})
+        seen = 0
+        for i, state in enumerate(info["em_mission_line_status"]):
+            value = data.get(f"em_mission_line_status_{i}")
+            if type(value) is not int or not (value == state or state == 1 and value == 2):
+                raise LookupError("invalid mission line confirmation")
+            if value == 2:
+                seen |= 1 << i
         if any(type(data.get(k)) is not int or data[k] != v for k, v in expected.items()):
             raise LookupError("stale mission sheet")
+        tx.put(user, "sheet.seen_lines", seen)
         tx.put(user, "sheet_seen", 1)
     return {}

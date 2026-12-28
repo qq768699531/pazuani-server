@@ -90,8 +90,21 @@ class WeekdayTests(SignedRequestCase):
         self.assertFalse(self.post("request_syn_cam")["enableFlag"])
         clock.return_value = MONDAY + 8 * 86400
         active = self.post("request_syn_cam")
-        self.assertEqual(active, dict(enableFlag=True, rate=1.5, last_second=172800))
+        self.assertEqual(active, dict(enableFlag=True, rate=0.5, last_second=172800))
         self.assertEqual(self.post("request_mypage_chara")["synCamData"], active)
+        # The sale halves the bill. Big success multiplies the new exp only.
+        for roll, bonus, xp, fee in ((99, 0, 150, 50), (0, 1, 375, 100)):
+            self.post("request_battleSeq", area_id=2001, cam_mode=False, help_user_id=-1)
+            self.post("request_useStamina", area_id=2001, cam_mode=False, use_stamina=-1)
+            unit, = self.post("request_battle_clr", btlclr_json='{"area_id":2001}')["chara_array"]
+            body = dict(char_id=1, serial_no=0,
+                        material=[dict(char_id=unit["char_id"], serial_no=unit["serial_no"])])
+            before = wallet.balance(self.db, "1")["money"]
+            with patch("game.character_synthesis.randbelow", return_value=roll):
+                result = self.post("request_synth", synth_json=json.dumps(body))
+            self.assertEqual((result["bonus_id"], result["new_param"]["exp"]), (bonus, xp))
+            self.assertEqual(result["new_ryo"], before - fee)
+            self.assertEqual(wallet.balance(self.db, "1")["money"], before - fee)
         clock.return_value += 172800
         self.assertFalse(self.post("request_syn_cam")["enableFlag"])
 

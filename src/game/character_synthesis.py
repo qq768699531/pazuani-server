@@ -1,5 +1,7 @@
 """Load provisional synthesis rules and commit inventory and wallet changes atomically."""
 
+from secrets import randbelow
+
 from game import server_clock
 from game import character_inventory
 from game import character_evolution
@@ -14,6 +16,11 @@ from game.domain import synthesis, training_cats
 from game.domain.numeric_rules import MAX_CLIENT_INT as MAX_INT
 
 
+# Mobile01 (2012) describes one 1.5x roll per batch. The probability is
+# provisional. MyPageCharaPowerUp reads the outcome from bonus_id.
+BIG_SUCCESS_PERCENT = 10
+
+
 def campaign(tx, user):
     # Project rule: three weekday-event wins unlock the last 48 hours of this cycle.
     now = server_clock.unix_seconds()
@@ -22,7 +29,7 @@ def campaign(tx, user):
     activities = database.activities.Activities(tx.definition_connection())
     active = (left <= 172800 and activities.value(user, "weekday.cycle") == end
               and activities.value(user, "weekday.wins") >= 3)
-    return dict(enableFlag=active, rate=1.5 if active else 1.0, last_second=left if active else 0)
+    return dict(enableFlag=active, rate=synthesis.SALE_RATE if active else 1.0, last_second=left if active else 0)
 
 
 def load_rules(path):
@@ -131,9 +138,11 @@ def synthesize(path, user_id, target_id, material_ids, mode, *, catalog=None):
         if not materials or len(material_ids) != len(set(material_ids)) or target_id in material_ids:
             raise ValueError("invalid synthesis materials")
 
+        big_success = mode == "level" and randbelow(100) < BIG_SUCCESS_PERCENT
         updated, cost = synthesis.calculate(
             target, materials, mode, rules, progression, capability=capability,
-            campaign_active=mode == "level" and campaign(transaction, user_id)["enableFlag"])
+            campaign_active=mode == "level" and campaign(transaction, user_id)["enableFlag"],
+            big_success=big_success)
         if mode == "level" and updated["lv"] == updated["param"]["em_maxlv"]:
             # Stored exp is also the next synthesis's material value. Do not
             # carry excess experience through a chain of max-level recruits.
@@ -155,4 +164,4 @@ def synthesize(path, user_id, target_id, material_ids, mode, *, catalog=None):
         for identity in material_ids:
             transaction.synthesis_delete_character(user_id, *identity)
         transaction.commit()
-        return {"new_param": response_character, "bonus_id": 0, "new_ryo": wallet[0] - cost}
+        return {"new_param": response_character, "bonus_id": int(big_success), "new_ryo": wallet[0] - cost}
