@@ -450,7 +450,7 @@ def active_skills(param, level):
 def project_skills(character, source):
     """Refresh a response copy only. Battle triggers are evaluated by GameDirector."""
     param = character["param"]
-    for field in (*AWAKE_THRESHOLDS, "awake_skill_change", "em_cnat", "em_cnat2", "em_cnat3", "em_cnat4"):
+    for field in (*AWAKE_THRESHOLDS, "awake_skill_change", "em_spat", "em_cnat", "em_cnat2", "em_cnat3", "em_cnat4"):
         if field in source:
             param[field] = copy.deepcopy(source[field])
     character["skill"] = copy.deepcopy(active_skills(param, character["awake_param"].get("lv", 0)))

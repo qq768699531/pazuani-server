@@ -14,4 +14,8 @@
 
 ## 验证
 
+Android 6.3.0 的 INetReqCharaSynthesis_methods.txt 第 25、60 行提交 synth_json 并解析 SynthesisResponse。MyPageCharaPowerUp_methods.txt 第 776–779 行将 new_param 保存为强化后的 StockChara，第 679–713 行把新旧武将交给结果页。MyPageCharaStatusDetailTask_methods.txt 第 974–977、1216–1227 行读取 param.em_spat 的必杀类型与说明。项目按库存和编队的同一规则在合成响应中投影当前必杀定义，保留原有实例的养成数据。
+
+[新档黑卷测试](../tests/test_campaign_evolution.py)在完成教程后抽取武将，后台调整该武将的必杀类型，再以普通合战 2001 的掉落强化。修复前强化回包仍携带旧必杀，切换会话重读库存才显示新必杀。修复后两次读取的必杀字段一致。
+
 [签名测试](../tests/test_synthesis_bonus.py)固定随机边界分别验证命中与未命中。五名同属性足轻各计 150 经验，大成功时合计 1125，下一次普通强化后为 1275。相同材料不能重复提交。三份单价 101 两的材料打半价后整批扣 152 两，过期复核原价。[曜日测试](../tests/test_weekday_battles.py)通过三场实际合战解锁折扣，分别核对普通强化和大成功时的库存经验、响应余额与实际余额。

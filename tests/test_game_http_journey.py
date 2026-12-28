@@ -5,9 +5,11 @@ import json
 import tempfile
 import threading
 import unittest
+from unittest.mock import patch
 from urllib.parse import urlencode
 
-from game import account_server, character_definitions, launcher, mobage_sdk, service, tutorial_catalog, wire_protocol
+from game import account_server, character_definitions, launcher, mobage_sdk, server_clock, service
+from game import tutorial_catalog, wire_protocol
 from game.resource_catalog import ResourceCatalog
 from tests.isolated_server import endpoint
 from tests.mysql_instance import test_db
@@ -98,7 +100,7 @@ class GameJourneyTests(unittest.TestCase):
                          b_survival=mode, b_sugoroku=0, sugoroku_id=0,
                          puzzle_mission_clear_num=0, medal_boost_rate=1.0)
 
-    def test_first_play_battle_and_returning_player(self):
+    def first_clear(self):
         self.assertEqual(self.login(), service.TITLE_FIRST_PLAY)
         first = self.identity.copy()
         self.assertEqual(self.post("savedata_check")["result"], 0)
@@ -116,6 +118,10 @@ class GameJourneyTests(unittest.TestCase):
         drop, = self.clear(2001, 0)["chara_array"]
         stock = self.post("stock")["stock_array"]
         self.assertCountEqual([unit["char_id"] for unit in stock], [1, drop["char_id"]])
+        return first, stock, drop
+
+    def test_first_play_battle_and_returning_player(self):
+        first, stock, _ = self.first_clear()
         self.assertEqual(self.sdk("Logout", self.sdk_session)["callback"], "LogoutComp")
         self.assertEqual(self.sdk("AuthorizeToken", self.sdk_session)["callback"], "AuthorizeTokenError")
         self.assertEqual(self.login(), service.TITLE_OPEN_HOME)
@@ -124,3 +130,48 @@ class GameJourneyTests(unittest.TestCase):
         self.assertEqual(self.post("savedata_check")["result"], 1)
         self.assertEqual(self.post("stock")["stock_array"], stock)
         self.assertEqual(self.post("gacha_param2")["black"]["num"], 1)
+
+    def lead(self, unit):
+        self.post("equip", equip_tbl_id=0, tbl_id0_id0=unit["char_id"], tbl_id0_sn0=unit["serial_no"])
+        leader = self.post("battle_compo", help=0, discovery=0, big_boss=False)["equip_array"][0]
+        for field in ("char_id", "serial_no", "lv"):
+            self.assertEqual(leader[field], unit[field])
+
+    def test_recruit_train_capture_and_continue_next_chapter(self):
+        clock = self.enterContext(patch("game.server_clock.unix_seconds", return_value=server_clock.unix_seconds()))
+        _, _, drop = self.first_clear()
+        panel = self.post("gacha_param2")
+        self.assertTrue(panel["friend"]["lunch"])
+        self.assertEqual(panel["black"]["num"], 1)
+        black, = self.post("campaign_gacha", gacha_id=24)["chara_array"]
+        friend, = self.post("friend_gacha", gacha_id=1, use_item=0, app_time=-1, num=1)["chara_array"]
+        panel = self.post("gacha_param2")
+        self.assertFalse(panel["friend"]["lunch"])
+        self.assertEqual(panel["black"]["num"], 0)
+        self.assertIn(black["char_id"], (4, 8, 12, 16, 20))
+        self.assertIn(friend["char_id"], (1, 5, 9, 13, 17))
+        recipe = dict(char_id=friend["char_id"], serial_no=friend["serial_no"],
+                      material=[dict(char_id=drop["char_id"], serial_no=drop["serial_no"])])
+        trained = self.post("synth", synth_json=json.dumps(recipe))["new_param"]
+        self.assertGreater(trained["exp"], friend["exp"])
+        self.lead(trained)
+        # Advance only the clock. The real recovery and area prerequisites are in force.
+        for area in range(2002, 2028):
+            clock.return_value += 86400
+            args = dict(area_id=area, cam_mode=False)
+            self.post("mypage_battle_start", **args)
+            sequence = self.post("battleSeq", **args, help_user_id=-1)
+            self.assertEqual(self.clear(area, 0)["clr_num"], 1)
+            if area == 2026:
+                info = sequence["boss_get_info"]
+                self.assertTrue(info["boss_gacha_free"])
+                boss = dict(area_id=area, chara_id=info["boss_param"]["em_id"])
+                self.assertEqual(self.post("boss_get_gacha_param", **boss)["cost"], 0)
+                recruit = self.post("boss_gacha", **boss, chara_lv=info["lv"])["get_chara"]
+                self.assertIn(recruit["char_id"], (142, 149, 156, 163))
+                self.lead(recruit)
+        self.assertEqual(self.login(), service.TITLE_OPEN_HOME)
+        units = {(u["char_id"], u["serial_no"]): u for u in self.post("stock")["stock_array"]}
+        for unit in (black, trained, recruit):
+            self.assertEqual(units[unit["char_id"], unit["serial_no"]]["lv"], unit["lv"])
+        self.assertEqual(self.post("mypage")["user_status"]["chara_id"], recruit["char_id"])

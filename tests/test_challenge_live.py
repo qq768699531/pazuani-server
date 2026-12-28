@@ -83,6 +83,39 @@ class ChallengeTests(SignedRequestCase):
             self.assertTrue(result["chara_array"])
             self.post("request_battleSeq", **args, help_user_id=-1, expected=400)
 
+    def test_campaign_captures_grant_one_free_draw_per_target_and_refresh_after_reentry(self):
+        gacha.seed_guide_pools(self.db, self.catalog, startup=True)
+        now = server_clock.unix_seconds()
+        for area, target, level, pick in ((2026, 142, 27, 142), (2056, 149, 47, 163), (2061, 156, 50, 156)):
+            now += 86400
+            with self.subTest(area=area), patch("game.server_clock.unix_seconds", return_value=now):
+                with database.activities.transaction(self.db) as tx:
+                    tx.put("1", f"battle.clear.{area-1}", 1)
+                args = dict(area_id=area, cam_mode=False)
+                panel = dict(area_id=area, chara_id=target)
+                self.assertTrue(self.post("request_mypage_battle_start", **args)["area_param"]["gacha_free"])
+                info = self.post("request_battleSeq", **args, help_user_id=0)["boss_get_info"]
+                self.assertEqual((info["boss_param"]["em_id"], info["lv"]), (target, level))
+                self.assertTrue(info["boss_gacha_free"])
+                self.post("request_useStamina", **args, use_stamina=-1)
+                self.post("request_battle_clr", btlclr_json=json.dumps(args), b_survival=0, b_sugoroku=0)
+                self.assertEqual(self.post("request_boss_get_gacha_param", **panel)["cost"], 0)
+                before = self.post("request_num_stock_chara")["num"]
+                self.post("request_boss_gacha", **panel, chara_lv=level+1, expected=400)
+                with patch("game.gacha.random.choices", return_value=[pick]) as choose:
+                    draw = self.post("request_boss_gacha", **panel, chara_lv=level)
+                self.assertCountEqual(choose.call_args.args[0], [142, 149, 156, 163])
+                self.assertEqual(choose.call_args.kwargs["weights"], [1, 1, 1, 1])
+                self.assertEqual(draw["boss_get"], pick == target)
+                unit = draw["get_chara"]
+                self.assertEqual((unit["char_id"], unit["lv"]), (pick, level if pick == target else 1))
+                self.post("request_boss_gacha", **panel, chara_lv=level, expected=400)
+                stock = self.post("request_stock", session_id="next")["stock_array"]
+                self.assertEqual(len(stock), before + 1)
+                self.assertIn((pick, unit["serial_no"], unit["lv"], unit["exp"]),
+                              [(u["char_id"], u["serial_no"], u["lv"], u["exp"]) for u in stock])
+                self.assertFalse(self.post("request_mypage_battle_start", **args)["area_param"]["gacha_free"])
+
     def test_persuasion_is_bound_to_the_paid_boss_and_consumes_one_item_and_one_attempt(self):
         fixtures.open_pool(self.db, "boss", [142])
         with database.activities.transaction(self.db) as tx:

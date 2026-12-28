@@ -120,6 +120,49 @@ class GuideDrawLiveTests(SignedRequestCase):
         self.catalog = character_definitions.load(self.db)
         self.fresh = gacha.initialize(self.db)
 
+    def test_starter_pools_keep_black_batch_and_daily_friend_draws_independent(self):
+        database.player.initialize_saves(self.db)
+        gacha.seed_guide_pools(self.db, self.catalog, startup=True)
+        character_inventory.acquire_starter(self.db, "1", 0, 1, self.catalog)
+        database.player.mark_tutorial_complete(self.db, "1")
+        with database.activities.transaction(self.db) as tx:
+            tx.grant_item("1", 22, "黒の巻物", 10, 65)
+            tx.put("1", "friend", 100)
+
+        def check_friend(balance, free):
+            page = self.post("request_gacha_param2")["friend"]
+            legacy = self.post("request_gacha_param")
+            self.assertEqual((page["num"], legacy["friend_p"], self.post("request_mypage")["friend_p"]),
+                             (balance,) * 3)
+            self.assertEqual((page["lunch"], legacy["cost"]["lunch"]), (free, free))
+            self.assertEqual(page["numExec"], int(free or balance >= 100))
+            return page["numExec"]
+
+        clock = self.enterContext(mock.patch("game.server_clock.unix_seconds", return_value=20_834 * 86400 - 1))
+        page = self.post("request_gacha_param2")
+        self.assertEqual((page["black"]["num"], page["black"]["numExec"]), (10, 10))
+        batch = self.post("request_campaign_gacha", gacha_id=999997)
+        seen = set()
+        self.assertEqual(len(batch["chara_array"]), 10)
+        self.assertEqual(len(batch["first_flag"]), 10)
+        for unit, first in zip(batch["chara_array"], batch["first_flag"]):
+            char = unit["char_id"]
+            self.assertIn(char, (4, 8, 12, 16, 20))
+            self.assertEqual(first, int(char not in seen))
+            seen.add(char)
+        self.assertEqual(self.post("request_gacha_param2")["black"]["num"], 0)
+        args = dict(gacha_id=1, use_item=0, app_time=-1)
+        for free in (True, False):
+            num = check_friend(100, free)
+            unit, = self.post("request_friend_gacha", **args, num=num)["chara_array"]
+            self.assertIn(unit["char_id"], (1, 5, 9, 13, 17))
+        check_friend(0, False)
+        self.post("request_friend_gacha", **args, num=1, expected=2002)
+        clock.return_value += 1
+        self.post("request_friend_gacha", **args, num=check_friend(0, True))
+        check_friend(0, False)
+        self.assertEqual(self.post("request_num_stock_chara")["num"], 14)
+
     def test_seed_opens_non_payment_draws_and_respects_manual_empty_and_deleted_pools(self):
         settings = database.gacha.configs(self.db)
         self.assertFalse(any("模擬決済" in row.description or "演習" in row.title

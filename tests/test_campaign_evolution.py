@@ -5,7 +5,8 @@ import tempfile
 from unittest.mock import patch
 
 import database.player
-from game import character_definitions, server_clock, tutorial_catalog
+from database import admin_definitions
+from game import character_definitions, gacha, server_clock, tutorial_catalog
 from tests.mysql_instance import test_db
 from tests.test_simulated_routes import SignedRequestCase
 
@@ -47,14 +48,34 @@ class CampaignEvolutionTests(SignedRequestCase):
         return self.post("request_evo_compo", src_id=starter["char_id"], src_sn=starter["serial_no"],
                          dst_id=preview["evo_chara_id"], material_array=json.dumps(materials), **options)
 
-    @patch("game.character_synthesis.randbelow", lambda _: 99)
-    def test_starter_evolves_with_only_guaranteed_campaign_drops(self):
+    def complete_tutorial(self):
         self.post("request_savedata_create", character_id=0, inviteCode="")
         self.post("request_set_adv_part_play_flag", adv_part_id=1, event_type=1)
         self.post("request_new_tutorial", cam_mode=False)
         self.clear(1)
         self.post("request_set_adv_part_play_flag", adv_part_id=1, event_type=2)
         self.post("request_tutorial_clear")
+
+    def test_powerup_of_black_scroll_draw_uses_current_special_like_stock(self):
+        gacha.initialize(self.db)
+        gacha.seed_guide_pools(self.db, self.catalog, startup=True)
+        self.complete_tutorial()
+        recruit, = self.post("request_campaign_gacha", gacha_id=24)["chara_array"]
+        char = recruit["char_id"]
+        current_type = 2 if recruit["param"]["em_spat"]["em_geo"] == 1 else 1
+        before = admin_definitions.character_detail(self.db, char)
+        self.catalog, _ = admin_definitions.update_characters(self.db, [
+            {"id": char, "expected": before["revision"], "special": {"em_geo": current_type}}])
+        material, = self.clear(2001)["chara_array"]
+        powered = self.reinforce(recruit, material)
+        stock = self.post("request_stock", session_id="resumed")["stock_array"]
+        owned, = [unit for unit in stock if unit["char_id"] == char]
+        self.assertEqual(owned["param"]["em_spat"]["em_geo"], current_type)
+        self.assertEqual(powered["param"]["em_spat"], owned["param"]["em_spat"])
+
+    @patch("game.character_synthesis.randbelow", lambda _: 99)
+    def test_starter_evolves_with_only_guaranteed_campaign_drops(self):
+        self.complete_tutorial()
         starter, = self.post("request_stock")["stock_array"]
         self.assertEqual((starter["char_id"], starter["lv"]), (1, 1))
         self.assertEqual(self.post("request_evo_item_stock")["item_array"], [])

@@ -397,7 +397,6 @@ def _project_character(character, char_id, serial_no, catalog, selected, table_i
                 projected["param"]["book_no"] = source["book_no"]
                 character_definitions.project_awake_model(projected["awake_param"], definition)
                 projected["param"]["cost"] = source["cost"]
-                projected["param"]["em_spat"] = copy.deepcopy(source["em_spat"])
                 puzzle_rules.project_skills(projected, source)
                 return projected
     elif not issues:
