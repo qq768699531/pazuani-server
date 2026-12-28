@@ -3,12 +3,12 @@ import unittest
 
 from database.core import connect
 from tests.mysql_instance import test_db
-from game import character_definitions
+from game import character_collection, character_definitions, restore_characters
 from game import character_evolution
 from database import definitions
 from game.character_sources import research_data
 from game import character_reference
-from tools import restore_fc2, restore_character_reference
+from tools import complete_characters, restore_fc2, restore_character_reference, restore_posters
 
 
 class CharacterReferenceTests(unittest.TestCase):
@@ -16,6 +16,25 @@ class CharacterReferenceTests(unittest.TestCase):
         folder = tempfile.TemporaryDirectory()
         self.addCleanup(folder.cleanup)
         self.path = test_db(folder.name)
+
+    def test_summer_guide_numbers_and_scene_screens_survive_catalog_import(self):
+        restore_characters.restore(self.path, commit=True)
+        restore_characters.restore(self.path, artwork=True, commit=True)
+        restore_posters.restore(self.path, commit=True)
+        complete_characters.restore(self.path, commit=True)
+        restore_fc2.restore(self.path, commit=True)
+        restore_character_reference.restore(self.path, commit=True)
+        # Original detail screens (204) and explicitly numbered guide rows (221–224).
+        expected = {4013: 4707, 4014: 4708, 4015: 4709, 4016: 4710,
+                    5485: 8271, 5507: 8204, 5508: 8205, 5509: 8206,
+                    5518: 8277, 5519: 8278, 5520: 8279, 5521: 8280, 5522: 8301, 5526: 8305,
+                    5553: 8179, 5554: 8180, 5563: 8529, 5564: 8530, 5565: 8531,
+                    5577: 8343, 5757: 8276}
+        catalog = character_definitions.load(self.path)
+        acquired = {key for key, item in catalog.items() if item["model_id"] in expected.values()}
+        cards = character_collection.from_ids(set(), acquired, catalog)["chara_array"]
+        self.assertEqual([(card["collection_no"], card["param"]["model_id"], card["param"]["book_no"])
+                          for card in cards], [(no, model, no) for no, model in expected.items()])
 
     def test_full_catalog_and_independent_book_numbers(self):
         rows = character_reference.records()
