@@ -1,15 +1,47 @@
 # Android 6.3.0 实测与排障
 
-仅在用户要求或授权模拟器测试时使用。以下是曾验证的环境，先核对当前设备、包、端口和进程。勿把历史测试包或一次性脚本当成发布物。
+凡影响游戏行为的改动都要实际运行客户端验证。可用模拟器、专用测试机或自动化驱动实际游戏。下列设备和端口来自历史实测，使用前核对当前环境。客户端快照操作已获项目授权。
 
 ## 从连接到重放
 
 1. **隔离存档。** 在仓库根目录设置 `$env:PYTHONPATH="src;."`。用 `tests/mysql_instance.py` 的临时 MySQL 8、独立数据目录、`tests/isolated_server.py` 的回环端点和 `game.launcher._serve`。核对游戏版本、资源目录、协议配置。需要跳过教学时仅在隔离档准备初始武将和教学完成状态，报告时标明起点。不要拿正式服玩家测试。
-2. **核对包和设备。** 本机曾用 `D:/Android/Sdk`、`Small_Phone`、包名 `jp.mbga.a12010716.lite`、启动组件 `.KunitoriActivity`。在只读副本启动一台模拟器，使用 `-read-only -no-snapshot`。先用 `adb devices` 和 `adb -s $serial shell pm path $package` 定位，比较设备 APK 与本地测试包的 SHA-256。曾用 `artifacts/client/MobageSDK-startup-fix.apk`，只桥接测试环境，不据此声称原封 APK 已通过。不要修改 APK 来掩盖服务端错误。
+2. **核对包和设备。** 本机曾用 `D:/Android/Sdk`、`Small_Phone`、包名 `jp.mbga.a12010716.lite`、启动组件 `.KunitoriActivity`。需要快照时使用独立、可写的测试 AVD，避免沿用历史临时启动参数 `-read-only -no-snapshot`。先用 `adb devices` 和 `adb -s $serial shell pm path $package` 定位，比较设备 APK 与本地测试包的 SHA-256。曾用 `artifacts/client/MobageSDK-startup-fix.apk`，不能据此声称原封 APK 已通过。不要修改 APK 来掩盖服务端错误。
 3. **检查连接。** 从 `tools/mobage/MobageBridge.java` 确认桥接地址。本轮设备端和宿主机端口均为 53164。确认宿主机可访问版本接口，再执行 `adb -s $serial reverse tcp:53164 tcp:53164` 和 `adb -s $serial reverse --list`。监听进程存在但宿主机仍连不上时先查沙箱网络隔离，必要时申请在宿主机回环地址启动测试服。不要对外开放测试端口。
 4. **定位卡住的位置。** ADB 命令挂起时先查设备状态和进程，必要时用 SDK 自带的 adb 另开空闲服务端口。服务端口用 `-P` 指定，设备用 `-s` 指定。切换连接后重新确认反向转发。不要重启其他设备或终止共享 ADB 服务。
 5. **记录证据。** 以当前截图定位点击和滑动位置。记录操作前后截图、服务端 HTTP 路径和业务码，必要时在隔离服只记录目标玩法字段。排除令牌、签名、密钥及个人资料。用同次操作的时间顺序关联界面和日志。等待画面或请求完成再操作，不用连续点击探路。
 6. **修复并复验。** 将失败请求和上游状态写入签名测试，看到失败后再改实现。重新加载修正后的服务端，核对实际运行版本，重走失败路径及返回页面。结束后停止本次的模拟器、专用连接、临时服和数据库。截图和日志放在本地 artifacts，长期结论写入专题。
+
+## 保存与回退模拟器快照
+
+在登录完成、进入活动前、选择助战前或结算分支前保存稳定画面。等请求完成、事务提交且动画结束。用新名称保留不同分支，避免覆盖原有快照。记录 AVD、系统镜像、客户端版本、资源版本、隔离账号、服务器版本、存档基线、步骤与预期余额。快照可能包含登录状态，保留在本地测试环境。
+
+通过 Android Emulator 的 Snapshots 面板保存和加载，或使用以下 PowerShell 命令。先从设备列表确认目标，将示例序列号和名称换成本次值。保存后检查列表，首次使用时试恢复并核对界面。
+
+```powershell
+adb devices
+$serial = "emulator-5568"
+$point = "survival_before_start_01"
+adb -s $serial emu avd snapshot list
+adb -s $serial emu avd snapshot save $point
+adb -s $serial emu avd snapshot list
+```
+
+需要回退时先保存本轮证据和仍需保留的设备状态，按下表准备隔离服，再恢复。恢复会覆盖设备当前状态。恢复后核对 ADB 连接、端口转发、游戏登录态、余额和进行中的场次，确认后再操作。
+
+```powershell
+adb -s $serial emu avd snapshot load $point
+adb -s $serial wait-for-device
+adb -s $serial reverse --list
+```
+
+| 验证目标 | 服务端如何配合 |
+| --- | --- |
+| 同一起点比较修复前后，或分别测试撤退和全通 | 模拟器快照不包含外部 MySQL。先隔离请求，重建与快照匹配的测试存档、场次及余额，再接通。无法复原会话或返回键时，从更早的入口重新登录走流程 |
+| 断线后重发、奖励仅发一次 | 保持服务端首次提交的收据和余额，只回退测试设备。确认客户端实际发起了重试，再核对发放次数 |
+| 首次进入、资源预加载、冷启动 | 从对应的未加载状态启动。已预热的快照不能证明首进成功。需要全新安装时使用独立的新测试环境 |
+| 并发与过期 | 用独立测试账号和隔离服务端控制时序。恢复设备不会倒退服务器时钟。用客户端检查最终可见结果 |
+
+设备配置、系统镜像或模拟器版本变化可能让快照失效，软件渲染也可能影响可靠性。恢复失败时从干净测试环境重建起点。参见 [Android 快照说明](https://developer.android.com/studio/run/emulator-snapshots) 和 [模拟器控制台](https://developer.android.com/studio/run/emulator-console)。
 
 ## 生存战案例
 
