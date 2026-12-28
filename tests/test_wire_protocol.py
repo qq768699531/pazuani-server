@@ -577,7 +577,8 @@ class WireProtocolTest(unittest.TestCase):
                          (200, {"money": 5, "anitama": 2}))
         self.assertTrue(mail.deliver(db, "mail-test", "overflow", "", "", "", False,
                                      money=2 ** 31 - 1))
-        self.assertEqual(request(service.MAIL_ALL_OPEN_PATH, mail_user)[0], 409)
+        status, skipped = request(service.MAIL_ALL_OPEN_PATH, mail_user)
+        self.assertEqual((status, skipped["money"], skipped["anitama"]), (200, 0, 0))
         self.assertEqual(request(service.MAIL_NUM_PATH, mail_user),
                          (200, {"notOpenNum": 1}))
 

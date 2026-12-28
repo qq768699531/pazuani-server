@@ -39,18 +39,37 @@ class MailLiveTests(SignedRequestCase):
         self.assertEqual(self.post("request_mail_num")["notOpenNum"], 1)
         self.assertEqual(self.post("request_update_money"), {"money": 17, "anitama": 4})
 
-    def test_mailbox_stays_unread_when_the_combined_amount_would_overflow(self):
+    def test_batch_keeps_only_unaffordable_letters_unread(self):
         fixtures.update_wallet(self.db, "1", wallet.MAX_INT - 5, 4)
         mail.deliver(self.db, "1", "last", "題", "本文", "2026-12-03", False, money=1)
-        self.post("request_mail_all_open", http=409)
-        self.assertEqual(self.post("request_mail_num")["notOpenNum"], 2)
-        self.assertEqual(self.post("request_update_money"), {"money": wallet.MAX_INT - 5, "anitama": 4})
-        self.assertEqual(self.post("request_mail_open", uid="one")["money"], 5)
-        self.post("request_mail_open", uid="last", http=409)
+        self.assertEqual(self.post("request_mail_all_open")["money"], 5)
+        self.assertEqual(self.post("request_update_money"), {"money": wallet.MAX_INT, "anitama": 6})
+        self.assertEqual(self.post("request_mail_open", uid="one")["money"], 0)
+        preview = self.post("request_mail_open", uid="last")
+        self.assertIn("未受領", preview["mail"]["body"])
+        self.assertEqual(preview["money"], 0)
         self.assertEqual(self.post("request_mail_num")["notOpenNum"], 1)
         fixtures.update_wallet(self.db, "1", wallet.MAX_INT - 1, 6)
         self.assertEqual(self.post("request_mail_all_open")["money"], 1)
         self.assertEqual(self.post("request_mail_num")["notOpenNum"], 0)
+
+    def test_one_remaining_key_slot_goes_to_first_fitting_letter_without_splitting(self):
+        import database.activities
+        with database.activities.transaction(self.db) as tx:
+            tx.grant_item("1", 27, "fixture", wallet.MAX_INT - 1, 182)
+        with database.mail.mail_transaction(self.db, write=True) as tx:
+            for uid, coins, amount in (("a", 10, 2), ("b", 20, 1), ("c", 30, 1)):
+                tx.deliver_mail("1", uid, "鍵", "本文", "2026-12-04", 0, coins, 0,
+                                item_id=27, item_num=amount)
+        result = self.post("request_mail_all_open")
+        self.assertEqual((result["money"], result["anitama"]), (25, 2))
+        self.assertEqual(self.post("request_mail_num")["notOpenNum"], 2)
+        for uid in ("a", "c"):
+            letter = self.post("request_mail_open", uid=uid)
+            self.assertIn("未受領", letter["mail"]["body"])
+            self.assertEqual((letter["money"], letter["updateItem"]), (0, False))
+        self.assertEqual(self.post("request_mail_all_open")["money"], 0)
+        self.assertEqual(self.post("request_user_item")["user_items"][0]["num"], wallet.MAX_INT)
 
     def test_batch_claim_cannot_credit_a_reward_without_a_matching_message(self):
         with database.core.connect(self.db) as db:
@@ -91,7 +110,14 @@ class MailLiveTests(SignedRequestCase):
         row, = self.post("request_mail_list", page=1)["mailList"]
         self.assertFalse(row["read"])
         self.assertEqual(self.post("request_update_money"), {"money": 17, "anitama": 4})
-        self.post("request_mail_open", uid="other", http=404)
+        foreign = self.post("request_mail_open", uid="other")
+        missing = self.post("request_mail_open", uid="expired")
+        self.assertEqual(foreign, missing)
+        self.assertIn("メール一覧", missing["mail"]["body"])
+        self.assertFalse(missing["mail"]["isHTML"])
+        self.assertEqual((missing["money"], missing["anitama"]), (0, 0))
+        self.assertFalse(missing["updateChara"] or missing["updateItem"])
+        self.assertEqual(self.post("request_mail_num", "2")["notOpenNum"], 1)
         self.post("request_mail_open", uid=1, http=400)
         self.assertEqual(self.post("request_mail_num")["notOpenNum"], 1)
         result = self.post("request_mail_open", uid=row["uid"])

@@ -66,7 +66,9 @@ class BoardKeys(test_board_events.BoardEventCase):
         self.assertIn("金ダルマの鍵", self.milestone(40))
         self.assertEqual(self.items(), {})
         mail, = self.act("mail_list", page=1)["mailList"]
-        self.act("mail_open", "8", uid=mail["uid"], http=404)
+        hidden = self.act("mail_open", "8", uid=mail["uid"])
+        self.assertIn("メール一覧", hidden["mail"]["body"])
+        self.assertFalse(hidden["updateItem"])
         first = self.act("mail_open", uid=mail["uid"])
         self.assertEqual((first["money"], first["updateItem"]), (0, True))
         self.assertFalse(self.act("mail_open", uid=mail["uid"])["updateItem"])
@@ -82,21 +84,21 @@ class BoardKeys(test_board_events.BoardEventCase):
         with activities.transaction(self.db) as tx:
             tx.grant_item("7", 27, "fixture", 2**31-1, 182)
         before = self.money()
-        self.act("mail_all_open", http=409)
-        self.assertEqual(self.money(), before)
-        self.assertEqual(self.act("mail_num")["notOpenNum"], 2)
+        self.assertEqual(self.act("mail_all_open")["money"], 100)
+        self.assertEqual(self.money(), before + 100)
+        self.assertEqual(self.act("mail_num")["notOpenNum"], 1)
         with activities.transaction(self.db) as tx:
             tx.consume("7", 27, 1)
-        self.assertEqual(self.act("mail_all_open")["money"], 100)
+        self.assertEqual(self.act("mail_all_open")["money"], 0)
         self.assertEqual(self.items(), {27: 2**31-1})
 
-    def test_full_wallet_rolls_back_key_claim_and_leaves_mail_unread(self):
+    def test_full_wallet_does_not_block_separate_key_letter(self):
         self.milestone(1)
         self.milestone(40)
         fixtures.update_wallet(self.db, "7", 2**31-1, 0)
-        self.act("mail_all_open", http=409)
-        self.assertEqual(self.items(), {})
-        self.assertEqual(self.act("mail_num")["notOpenNum"], 2)
+        self.assertEqual(self.act("mail_all_open")["money"], 0)
+        self.assertEqual(self.items(), {27: 1})
+        self.assertEqual(self.act("mail_num")["notOpenNum"], 1)
 
     def test_item_attachment_visible_but_read_only_in_player_detail(self):
         self.milestone(40)

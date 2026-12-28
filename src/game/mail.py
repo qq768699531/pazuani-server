@@ -3,7 +3,7 @@
 调用方负责身份验证、初始化存档表、共享钱包表和本模块附件表，以及 HTTP 映射。
 分页从 1 开始，每页 20 条，按接收时间文本及 uid 降序；空邮箱仍有第 1 页。
 投递支持无附件、货币、库存道具和特殊觉醒赠将。money 和 anitama 为本次领取增量。
-不存在的存档返回 None，不存在的邮件抛出 LookupError，错误参数抛出 ValueError。
+不存在的存档返回 None，已失效或不属于本人的邮件统一显示失效通知，错误参数抛出 ValueError。
 """
 
 import database
@@ -57,24 +57,48 @@ def _claim(transaction, user_id, uid=None, *, catalog=None):
     rewards = transaction.unclaimed_rewards(user_id, uid)
     # MyPageMail.Update sends every nonzero id to the network error task.
     # Separate a readable letter from its receipt before totaling ANY attachment.
-    deferred = False
+    wallet = transaction.wallet_balance(user_id)
+    old_money, old_anitama = wallet if wallet is not None else (0, 0)
+    free = 0
     if any(row[5] is not None for row in rewards):
         conn = transaction.definition_connection()
         limit = shop_limits.saved_limits(activities.Activities(conn), user_id)["storage"]
         free = limit - CharacterInventoryTransaction(conn).character_count(user_id)
-        selected = []
-        for row in rewards:
-            if row[5] is not None:
-                if free <= 0:
-                    deferred = True
-                    continue
-                free -= 1
-            selected.append(row)
-        rewards = selected
-    money = sum(row[1] for row in rewards)
-    anitama = sum(row[2] for row in rewards)
-    if money > MAX_INT or anitama > MAX_INT:
-        raise OverflowError("mail reward limit exceeded")
+
+    # Preserve the grant lock order. Two first-time recipients may share
+    # the same InnoDB gap if their absent item rows are locked first.
+    items = (gift_store.items(transaction.definition_connection())
+             if any(row[3] is not None for row in rewards) else {})
+    selected = []
+    item_counts = {}
+    money = anitama = 0
+    deferred = None
+    for row in rewards:
+        _, coins, orbs, item, amount, character = row
+        if character is not None and free <= 0:
+            deferred = "武将所持枠が満杯です。\n1枠空けて再度開いてください。"
+            continue
+        if old_money + money + coins > MAX_INT or old_anitama + anitama + orbs > MAX_INT:
+            deferred = "両またはあに玉の所持上限を超えます。\n所持数を減らして再度開いてください。"
+            continue
+        if item is not None:
+            if item not in item_counts:
+                if item not in items or items[item][0] != item:
+                    raise OverflowError("mail item unavailable")
+                held = gift_store.item_balance(transaction.definition_connection(), user_id, item)
+                if held and held[1] != items[item][0]:
+                    raise OverflowError("mail item definition changed")
+                item_counts[item] = held[0] if held else 0
+            if item_counts[item] + amount > MAX_INT:
+                deferred = "アイテムの所持上限を超えます。\n所持数を減らして再度開いてください。"
+                continue
+            item_counts[item] += amount
+        if character is not None:
+            free -= 1
+        money += coins
+        anitama += orbs
+        selected.append(row)
+    rewards = selected
     attachments = [dict(kind="item", id=row[3], amount=row[4]) for row in rewards if row[3] is not None]
     # Only server-issued, unopened reward rows can select an attachment.
     pending = [row[5] for row in rewards if row[5] is not None]
@@ -86,14 +110,6 @@ def _claim(transaction, user_id, uid=None, *, catalog=None):
             if not char or not gifts.available(char, (catalog or {}).get(char)):
                 raise OverflowError("mail character unavailable")
             characters.append(dict(kind="character", id=char, amount=1, level=1))
-        items = gift_store.items(conn) if attachments else {}
-        if any(r["id"] not in items or items[r["id"]][0] != r["id"] for r in attachments):
-            raise OverflowError("mail item unavailable")
-        try:
-            if attachments and not gifts.fits(tx, user_id, attachments, items, {}):
-                raise OverflowError("mail item limit exceeded")
-        except ValueError as exc:
-            raise OverflowError("mail item definition changed") from exc
         if characters:
             batch = gacha.GrantBatch(GachaTransaction(conn), user_id, catalog)
             for reward in characters:
@@ -101,10 +117,6 @@ def _claim(transaction, user_id, uid=None, *, catalog=None):
         for attachment in attachments:
             gifts.grant(tx, user_id, attachment, None, items, {}, server_clock.unix_seconds(), None, "")
     if money or anitama:
-        wallet = transaction.wallet_balance(user_id)
-        old_money, old_anitama = wallet if wallet is not None else (0, 0)
-        if old_money + money > MAX_INT or old_anitama + anitama > MAX_INT:
-            raise OverflowError("wallet limit exceeded")
         if wallet is None:
             transaction.create_wallet(user_id, money, anitama)
         else:
@@ -145,19 +157,25 @@ def open_mail(db, user_id, uid, *, catalog=None):
             return None
         row = transaction.mail_content(user_id, uid)
         if row is None:
-            raise LookupError("mail not found")
+            # Same notice for eviction and unknown ownership. Do not query other mailboxes.
+            return _letter("お知らせ", "このメールはもう閲覧できません。\nメール一覧を開き直してください。", False)
         money, anitama, updated_items, updated_characters, deferred = _claim(transaction, user_id, uid, catalog=catalog)
         body = row[1]
         if deferred:
-            body = "【未受領】武将所持枠が満杯です。\n1枠空けて再度開いてください。\n\n" + body
+            # MyPageMail.Mail copies the body to UILabel.text, including line breaks.
+            body = "【未受領】" + deferred + "\n\n" + body
         else:
             transaction.mark_mail_opened(user_id, uid)
-        return {
-            "mail": {"subject": row[0], "body": body, "isHTML": bool(row[2])},
-            "money": money, "anitama": anitama, "updateChara": updated_characters,
-            "updateItem": updated_items, "updateEvo": False, "gachaPossible": False,
-            "getAdvPartStageNameList": [], "getAdvPartCharaNameList": [],
-        }
+        return _letter(row[0], body, bool(row[2]), money, anitama, updated_items, updated_characters)
+
+
+def _letter(subject, body, html, money=0, anitama=0, updated_items=False, updated_characters=False):
+    return {
+        "mail": {"subject": subject, "body": body, "isHTML": html},
+        "money": money, "anitama": anitama, "updateChara": updated_characters,
+        "updateItem": updated_items, "updateEvo": False, "gachaPossible": False,
+        "getAdvPartStageNameList": [], "getAdvPartCharaNameList": [],
+    }
 
 
 def open_all(db, user_id, *, catalog=None):

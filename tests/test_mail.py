@@ -37,8 +37,7 @@ class MailTests(unittest.TestCase):
         self.assertEqual(mail.count(self.db, "a")["notOpenNum"], 300)
         mail.deliver(self.db, "a", "last", "last", "", "2026-01-02", False, money=5)
         self.assertEqual(mail.count(self.db, "a")["notOpenNum"], 300)
-        with self.assertRaises(LookupError):
-            mail.open_mail(self.db, "a", "first")
+        self.assertIn("メール一覧", mail.open_mail(self.db, "a", "first")["mail"]["body"])
         self.assertEqual(mail.open_all(self.db, "a")["money"], 5)
         self.assertEqual(mail.open_mail(self.db, "b", "first")["money"], 7)
 
@@ -71,8 +70,7 @@ class MailTests(unittest.TestCase):
         for uid in ("", None, 1):
             with self.subTest(uid=uid), self.assertRaises(ValueError):
                 mail.open_mail(self.db, "a", uid)
-        with self.assertRaises(LookupError):
-            mail.open_mail(self.db, "a", "missing")
+        self.assertIn("メール一覧", mail.open_mail(self.db, "a", "missing")["mail"]["body"])
 
     def test_open_is_persistent_idempotent_and_isolated(self):
         self.insert_mail("a", "same", "标题", "<b>正文</b>", is_html=1)
@@ -161,8 +159,7 @@ class MailTests(unittest.TestCase):
     def test_overflow_and_update_failure_roll_back_claim(self):
         mail.deliver(self.db, "a", "gift", "", "", "", False, money=1)
         fixtures.insert_wallet(self.db, "a", mail.MAX_INT, 0)
-        with self.assertRaises(OverflowError):
-            mail.open_all(self.db, "a")
+        self.assertEqual(mail.open_all(self.db, "a")["money"], 0)
         self.assertEqual(mail.count(self.db, "a"), {"notOpenNum": 1})
         fixtures.update_wallet(self.db, "a", 0, 0)
         with mock.patch.object(database.mail.MailTransaction, "mark_mail_opened",

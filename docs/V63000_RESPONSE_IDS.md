@@ -81,13 +81,15 @@
 | stock_sell，列表含已收藏武将 | 200 / 2017 | 返回收藏保护提示，整批回滚。编队、初始武将、已装备宝珠等其他保护不套用此码 | 原包与签名测试 |
 | synth、awake_synth、grace_synth，消耗素材已收藏 | 200 / 2017 | 不消耗素材或両，目标武将本身的收藏标记不触发此错误 | 原包与签名测试 |
 | grace_hoju_synthesis，素材狐已收藏 | 200 / 2017 | 不消耗狐狸，不替换宝珠。通用通信错误，点 OK 重发。重启重读库存 | 原包实测与签名测试 |
-| mail_open，非本人邮件或已被顶掉 | 404 / 无 | 不泄露邮件内容和附件 | 签名测试及邮件领域测试 |
-| 钱包或旧道具附件溢出 | 409 / 无 | 现有处理仍是 HTTP 拒绝，未验证该分支的业务码 | 邮件回归 |
+| mail_open，本人邮箱找不到合法 UID | 200 / 0 | 统一显示失效通知并提示重开列表，无奖励、无库存变更。不能区分他人的信与已淘汰的信。空值或非字符串仍拒绝 | 用户指定、模拟器与签名测试 |
+| mail_open，両、あに玉或道具放不下 | 200 / 0 | 显示未受领原因和正文，整封未读，全部增量为零 | 用户指定、模拟器与签名测试 |
+| mail_all_open，部分附件超限 | 200 / 0 | 按接收时间、UID 升序跳过整封，返回实际领取量，不拆分 | 用户指定、模拟器与签名测试 |
+| mail_open / mail_all_open，缺少存档或附件定义错误 | 409 / 无 | 仍拒绝，不当作可恢复的容量不足 | 实现与存档回归 |
 | mail_list，已满 300 封又有新信 | 200 / 0 | 按接收时间及 UID 降序保留新信，淘汰最旧信件及未领附件。每页 20 封 | 模拟器与数据库测试 |
 
 ## 定位依据
 
-- 6.3.0 ARM64 的 ResponseHeader.isResponseOK (0x6D52AC)、INetBase._callback (0x6A0C24)、isError (0x6958B4) 区分成功数据与错误。MyPageMail.Update (0x5D1640–0x5D1654) 对非零 id 走 CreateNetworkErrorWindow。旧方案 2005 点 OK 回标题，曾在重登后本阵无响应，尚未证实该次无响应的内部原因。新方案在当前页展示实际正文，原包本页临时显示已读，重新请求 mail_list 才恢复未读。
+- 6.3.0 ARM64 的 ResponseHeader.isResponseOK (0x6D52AC)、INetBase._callback (0x6A0C24)、isError (0x6958B4) 区分成功数据与错误。MyPageMail.Update (0x5D1640–0x5D1654) 对非零 id 走 CreateNetworkErrorWindow。旧方案 2005 回标题可能跳过全局点击标志清理，详见下文。新方案在当前页展示实际正文，原包本页临时显示已读，重新请求 mail_list 才恢复未读。
 - 出售 0x562E9C、强化 0x561A38、觉醒 0x54A574、加护 0x555FFC 比较 0x7E1。system_msg.txt 第 60 行为「お気に入り武将が#n含まれています。」。客户端可能在选择后才遇到库存变更，服务端在写事务内以当前素材状态判断。
 
 - INetReqMailOpen.req 的 107 是 RESPONSE_CALLBACK_ID，不能当作业务返回码。MyPageMail 读取 m_ret_header 并创建通用错误窗口，成功时读取 updateChara 和 updateItem。批量打开需单独核对。
@@ -111,6 +113,13 @@
 
 - 只在隔离环境复现。server42.log 的旧邮件逻辑配当前路由得到 HTTP 409，点再起動。server44.log 加载 4645647 的旧邮件逻辑和相应路由得到签名 2005，确认后回标题。两者重新登录、关闭公告后，底栏武将点击均未发出请求。409 组还观察到邮箱不可点、切后台回来未恢复，Android 窗口焦点在游戏，输入分发未冻结。
 - 2005 组 B44home、mail、rehome、touch、event、event3。冷启动同一满仓档可打开邮箱。回标题重登后中央活动按钮仍触发 mypage 和 mypage_stage，进入活动列表后底栏武将仍无响应。故障范围指向公共菜单。MyPageMail.Update 在邮件交互期间调用 MyPageCockpit.SetModeSeletBoxCollider(false)，正常正文结束时传 true，网络错误进入另一分支。未读取运行时碰撞器状态，不能断言该开关是唯一原因。当前满仓预览已消除这个错误入口。未发现可从响应头恢复公共菜单的字段。
+
+### 公共菜单点击检查与恢复
+
+- 6.3.0 ARM64 的 MyPageCockpit.Init 在 0x5C0624 关闭按钮 BoxCollider，Update 在 0x5C1E2C–0x5C1E5C 检查入场动画和 m_frameInBoxCollderOnDisable，符合条件才重新打开。MyPageHomeMenuTop.Start 也有启用调用。
+- 还存在独立的全局标志 Common.GlobalWork.m_isMyPageButtonPushCheckInvalid。MyPageButtonCallback.Chara 和 Mail 写入 m_retVal 3 和 9。MyPageDirector.MyPageButtonPushCheck 在 0x5CA134–0x5CA150 先检查全局标志，置位就直接返回，根本不会读取 m_retVal。
+- MyPageMail.Update 选中单封后在 0x5D1E1C–0x5D1E5C 取邮件、发请求、禁用碰撞器并置位该标志。正常结束分支 0x5D16C8 / 0x5D175C 恢复点击区域，0x5D1704 / 0x5D17A0 清标志。通信错误进入通用窗口后可能绕过这两个分支。未发现重登响应可直接清标志的字段。以上基于原包控制流和操作对照，没有读取运行中内存。
+- B46normalTap 为正常从「タイトルへ戻る」重登成功。部分旧 2005 实验停在确认框，未成功回标题。B48overflow 使用 c82a2da 的邮件逻辑触发 HTTP 409，回标题后已加载修复版，B48tap 仍无法进入武将。左侧「メニュー」可打开，重新进入和再回标题均没有恢复底栏。彻底关闭游戏后用同一隔离存档、同一封信重试，B48latest 显示未受领，B48ok 能正常发起 mypage_chara。见 [邮件实测](MAIL_LIVE.md)。服务端预防已知业务错误，真实断网仍可能需要冷启动。
 
 ### あに玉兑换
 
