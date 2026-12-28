@@ -3,6 +3,7 @@ import secrets
 from itertools import permutations
 
 from database import definition_fields
+from game import character_inventory
 from database.character import CharacterInventoryTransaction
 
 # GlobalWork.IsFox checks StockChara.char_id, independent of isGraceSynthesis.
@@ -182,7 +183,9 @@ def _foxes(inv, user, unit, data):
         if -1 in key or key in sources or key == (unit["char_id"], unit["serial_no"]):
             raise ValueError("invalid materials")
         source = inv.synthesis_character(user, *key)
-        if (key[0] not in FOX_IDS or not source or source["favorites"]
+        if key[0] in FOX_IDS and source and source["favorites"]:
+            raise character_inventory.FavoriteError("favorite fox")
+        if (key[0] not in FOX_IDS or not source
                 or inv.synthesis_character_in_formation(user, *key)
                 or key == (inv.starter_character(user)[0], 0)):
             raise LookupError("protected or missing fox")

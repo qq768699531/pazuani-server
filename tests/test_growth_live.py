@@ -1,6 +1,7 @@
 """Exercise the published v63000 growth routes with real inventory and no feature overrides."""
 
 import json
+from game.network_response import NETWORK_RESPONSE_ID
 from concurrent.futures import ThreadPoolExecutor
 from threading import Event
 from unittest.mock import patch
@@ -37,6 +38,16 @@ class GrowthLiveTests(SignedRequestCase):
 
         body = dict(unit(*target), material=[unit(*pair) for pair in materials])
         return self.post("request_" + action, synth_json=json.dumps(body), **kwargs)
+
+    def test_favorite_material_shows_protection_without_charging_or_consuming(self):
+        self.grant(41, 1, favorites=1)
+        before = self.post("request_mypage_chara")["stockCharaList"]
+        money = self.money()
+        for action in ("synth", "awake_synth", "grace_synth"):
+            with self.subTest(action=action):
+                self.synth(action, (41, 0), (41, 1), expected=NETWORK_RESPONSE_ID.RETCODE_FAVORITE_ERROR)
+                self.assertEqual(self.money(), money)
+                self.assertEqual(self.post("request_mypage_chara")["stockCharaList"], before)
 
     def test_character_page_to_level_and_awakening_persists(self):
         self.grant(73, 0)

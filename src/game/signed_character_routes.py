@@ -121,6 +121,8 @@ def dispatch(self, payload):
             data = character_synthesis.synthesize(
                 self.server.db, user_id, target, materials, mode,
                 catalog=getattr(self.server, "character_catalog", None))
+        except character_inventory.FavoriteError:
+            return business_error(self, NETWORK_RESPONSE_ID.RETCODE_FAVORITE_ERROR, "favorite_material", "Unavailable")
         except (LookupError, ValueError, OverflowError):
             return business_error(self, NETWORK_RESPONSE_ID.DATABASE_NO_RESOURCE, "synthesis_unavailable", "Unavailable")
     elif self.path in (service.CHARACTER_STATUS_PATH, service.CHARACTER_DESCRIPTION_PATH):

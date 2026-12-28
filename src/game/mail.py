@@ -10,13 +10,10 @@ import database
 import database.mail
 from database import activities, gift_store
 from database.gacha import GachaTransaction
-from game import gifts, server_clock, gacha
+from database.character import CharacterInventoryTransaction
+from game import gifts, server_clock, gacha, shop_limits
 PAGE_SIZE = 20
 MAX_INT = 2 ** 31 - 1
-
-
-class CharacterCapacityError(OverflowError):
-    """The unopened character attachment cannot fit in the active stock."""
 
 
 def initialize(db):
@@ -58,6 +55,22 @@ def awakening_gift(tx, user, char, catalog):
 
 def _claim(transaction, user_id, uid=None, *, catalog=None):
     rewards = transaction.unclaimed_rewards(user_id, uid)
+    # MyPageMail.Update sends every nonzero id to the network error task.
+    # Separate a readable letter from its receipt before totaling ANY attachment.
+    deferred = False
+    if any(row[5] is not None for row in rewards):
+        conn = transaction.definition_connection()
+        limit = shop_limits.saved_limits(activities.Activities(conn), user_id)["storage"]
+        free = limit - CharacterInventoryTransaction(conn).character_count(user_id)
+        selected = []
+        for row in rewards:
+            if row[5] is not None:
+                if free <= 0:
+                    deferred = True
+                    continue
+                free -= 1
+            selected.append(row)
+        rewards = selected
     money = sum(row[1] for row in rewards)
     anitama = sum(row[2] for row in rewards)
     if money > MAX_INT or anitama > MAX_INT:
@@ -77,8 +90,6 @@ def _claim(transaction, user_id, uid=None, *, catalog=None):
         if any(r["id"] not in items or items[r["id"]][0] != r["id"] for r in attachments):
             raise OverflowError("mail item unavailable")
         try:
-            if characters and not gifts.fits(tx, user_id, characters, {}, {}):
-                raise CharacterCapacityError("mail character capacity exceeded")
             if attachments and not gifts.fits(tx, user_id, attachments, items, {}):
                 raise OverflowError("mail item limit exceeded")
         except ValueError as exc:
@@ -99,7 +110,7 @@ def _claim(transaction, user_id, uid=None, *, catalog=None):
         else:
             transaction.update_wallet_balance(user_id, old_money + money, old_anitama + anitama)
     transaction.mark_rewards_claimed(user_id, rewards)
-    return money, anitama, bool(attachments), bool(pending)
+    return money, anitama, bool(attachments), bool(pending), deferred
 
 
 def count(db, user_id):
@@ -135,10 +146,14 @@ def open_mail(db, user_id, uid, *, catalog=None):
         row = transaction.mail_content(user_id, uid)
         if row is None:
             raise LookupError("mail not found")
-        money, anitama, updated_items, updated_characters = _claim(transaction, user_id, uid, catalog=catalog)
-        transaction.mark_mail_opened(user_id, uid)
+        money, anitama, updated_items, updated_characters, deferred = _claim(transaction, user_id, uid, catalog=catalog)
+        body = row[1]
+        if deferred:
+            body = "【未受領】武将所持枠が満杯です。\n1枠空けて再度開いてください。\n\n" + body
+        else:
+            transaction.mark_mail_opened(user_id, uid)
         return {
-            "mail": {"subject": row[0], "body": row[1], "isHTML": bool(row[2])},
+            "mail": {"subject": row[0], "body": body, "isHTML": bool(row[2])},
             "money": money, "anitama": anitama, "updateChara": updated_characters,
             "updateItem": updated_items, "updateEvo": False, "gachaPossible": False,
             "getAdvPartStageNameList": [], "getAdvPartCharaNameList": [],
@@ -149,7 +164,7 @@ def open_all(db, user_id, *, catalog=None):
     with database.mail.mail_transaction(db, write=True) as transaction:
         if not transaction.save_exists(user_id):
             return None
-        money, anitama, _, _ = _claim(transaction, user_id, catalog=catalog)
+        money, anitama, _, _, _ = _claim(transaction, user_id, catalog=catalog)
         transaction.mark_all_mail_opened(user_id)
         return {
             "money": money, "anitama": anitama, "gachaPossible": False,

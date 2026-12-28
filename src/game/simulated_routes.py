@@ -14,7 +14,7 @@ from game import friends
 from game import gacha
 from game import recovery
 from game import service
-from game import stock_actions
+from game import stock_actions, character_inventory
 from game import training
 from game.signed_result import business_error, RESPONDED, draw_material_error
 from game.simulated_catalog import EXTRA, FRIENDS, INACTIVE, INVENTORY, PATHS, VIEWS
@@ -135,6 +135,8 @@ def dispatch(handler, payload):
             return stock_actions.handle(db, user, action, payload, catalog)
         if action == "campaign_gacha" or (action == "stepup_gacha" and enabled):
             return _direct_draw(db, user, action, payload, catalog)
+    except character_inventory.FavoriteError:
+        return _unavailable(handler, action, NETWORK_RESPONSE_ID.RETCODE_FAVORITE_ERROR)
     except gacha.BossUnavailable as error:
         return _unavailable(handler, action, description=str(error))
     except gacha.MissingTicket as error:

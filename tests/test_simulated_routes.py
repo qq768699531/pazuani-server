@@ -1,6 +1,7 @@
 import base64
 import io
 import json
+from game.network_response import NETWORK_RESPONSE_ID
 from pathlib import Path
 import re
 import tempfile
@@ -778,7 +779,7 @@ class SimulationTests(SignedRequestCase):
         check_collection({41, 73}, {41, 73})
         self.post("request_update_favorites_user_stock", chara_list=json.dumps([{**unit, "favorites": 1}]),
                   isStorageRoom=False)
-        self.post("request_stock_sell", chara_list=rows, expected=400)
+        self.post("request_stock_sell", chara_list=rows, expected=NETWORK_RESPONSE_ID.RETCODE_FAVORITE_ERROR)
         self.post("request_update_favorites_user_stock", chara_list=json.dumps([{**unit, "favorites": 0}]),
                   isStorageRoom=False)
         before = wallet.balance(self.db, "1")

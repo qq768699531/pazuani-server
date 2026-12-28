@@ -24,6 +24,10 @@ class InventoryConflict(LookupError):
     pass
 
 
+class FavoriteError(InventoryConflict):
+    """A character selected for consumption is now marked as a favorite."""
+
+
 def initialize(db):
     database.character.initialize_character_inventory(db)
 

@@ -37,7 +37,7 @@
 | 2002 | `RETCODE_USEITEM_DONT_HAVE` | 未持有道具。现服用于 use_item 等缺少材料的分支。 |
 | 2003 | `RETCODE_SYNTHESIS_MAT_EQU` | 合成素材已编成 |
 | 2004 | `RETCODE_SYNTHESIS_MAT_EMP` | 合成素材为空 |
-| 2005 | `RETCODE_DATABASE_ITEM_MAX_OVER` | 数量超限。现服特殊觉醒附件超出武将栏容量时使用，见下表。 |
+| 2005 | `RETCODE_DATABASE_ITEM_MAX_OVER` | 数量超限。旧版满仓赠将曾用，邮件页会回标题，已停用。 |
 | 2006 | `RETCODE_DELETE_ERROR` | 删除失败 |
 | 2007 | `RETCODE_UPDATE_ERROR` | 更新失败 |
 | 2008 | `RETCODE_BIGBOSS_DEAD` | 妖魔已被击败。现服也在无匹配战斗等状态使用，不能据此另发击败奖励。 |
@@ -49,7 +49,7 @@
 | 2014 | `RETCODE_EXCHANGE_ANITAMA_NOANITAMA` | 兑换所需あに玉不足 |
 | 2015 | `RETCODE_EXCHANGE_ANITAMA_LIMIT` | 达到兑换上限 |
 | 2016 | `RETCODE_EXCHANGE_ANITAMA_FAILED` | 兑换失败 |
-| 2017 | `RETCODE_FAVORITE_ERROR` | 收藏操作失败 |
+| 2017 | `RETCODE_FAVORITE_ERROR` | 操作中包含已收藏武将，见下表 |
 | 2500 | `RETCODE_TOUGH_ENEMY_OUTSIDE_PERIOD` | 强敌期间外或当前请求不可用 |
 | 2501 | `RETCODE_SUGOROKU_OUTSIDE_PERIOD` | 双六期间外或当前请求不可用 |
 | 2502 | `RETCODE_QUEST_OUTSIDE_PERIOD` | 探索期间外或当前请求不可用 |
@@ -71,14 +71,28 @@
 | 同接口，未提升、重复检查或已到最后一名 | 200 / 0 | next 为 false。仅新的觉醒增量有両，不再赠送下一名 | 模拟器及签名测试 |
 | adv_part_chara_get，确认赠将弹窗 | 200 / 0 | chara_id_list 为 JSON 字符串，仅检查剧情解锁，不再发将 | 模拟器 |
 | mail_open，赠将附件可领取 | 200 / 0 | updateChara 为 true，updateItem 为 false，领取一次。再次打开不重复入库 | 模拟器及签名测试 |
-| mail_open，赠将仍满仓 | 200 / 2005 | 保持未读、附件和余额不变。原包显示「通信エラー」及 RETCODE_DATABASE_ITEM_MAX_OVER，最终版 OK 后回标题。首次实验未退出，另一次重登后本阵点击无效。冷启动、腾出空位后可领 | 模拟器 |
-| mail_all_open，含满仓赠将 | 200 / 2005 | 整批回滚，保留未读。OK 后回标题。批量成功响应没有 updateChara 字段 | 模拟器及签名测试 |
+| mail_open，赠将仍满仓 | 200 / 0 | 只查看正文，附「未受領」及腾出空位提示。money、anitama 均为 0，updateChara、updateItem 均为 false。服务端保留未读与附件 | 用户指定、模拟器与签名测试 |
+| mail_all_open，含满仓赠将 | 200 / 0 | 按接收时间、UID 升序处理，放不下的赠将整封保留。只汇总可领取的奖励。原包批量响应无 updateChara 字段 | 用户指定、模拟器与签名测试 |
+| stock_sell，列表含已收藏武将 | 200 / 2017 | 返回收藏保护提示，整批回滚。编队、初始武将、已装备宝珠等其他保护不套用此码 | 原包与签名测试 |
+| synth、awake_synth、grace_synth，消耗素材已收藏 | 200 / 2017 | 不消耗素材或両，目标武将本身的收藏标记不触发此错误 | 原包与签名测试 |
+| grace_hoju_synthesis，素材狐已收藏 | 200 / 2017 | 不消耗素材，不替换宝珠。无效素材仍按原规则拒绝 | 原包与签名测试 |
 | mail_open，非本人邮件或已被顶掉 | 404 / 无 | 不泄露邮件内容和附件 | 签名测试及邮件领域测试 |
 | 钱包或旧道具附件溢出 | 409 / 无 | 现有处理仍是 HTTP 拒绝，未验证该分支的业务码 | 邮件回归 |
 | mail_list，已满 300 封又有新信 | 200 / 0 | 按接收时间及 UID 降序保留新信，淘汰最旧信件及未领附件。每页 20 封 | 模拟器与数据库测试 |
 
 ## 定位依据
 
+- 6.3.0 ARM64 的 ResponseHeader.isResponseOK (0x6D52AC)、INetBase._callback (0x6A0C24)、isError (0x6958B4) 区分成功数据与错误。MyPageMail.Update (0x5D1640–0x5D1654) 对非零 id 走 CreateNetworkErrorWindow。旧方案 2005 点 OK 回标题，曾在重登后本阵无响应，尚未证实该次无响应的内部原因。新方案在当前页展示实际正文，原包本页临时显示已读，重新请求 mail_list 才恢复未读。
+- 出售 0x562E9C、强化 0x561A38、觉醒 0x54A574、加护 0x555FFC、宝珠 0x55ACF0 比较 0x7E1。system_msg.txt 第 60 行为「お気に入り武将が#n含まれています。」。客户端可能在选择后才遇到库存变更，服务端在写事务内以当前素材状态判断。
+
 - INetReqMailOpen.req 的 107 是 RESPONSE_CALLBACK_ID，不能当作业务返回码。MyPageMail 读取 m_ret_header 并创建通用错误窗口，成功时读取 updateChara 和 updateItem。批量打开需单独核对。
 - MyPageArmyStart 第 94–108 行区分普通和特殊入口。MyPageCharaAwake 第 843–864、979–1044 行和 MyPageArmyGiftTask 第 82–172 行明确后续检查、赠将弹窗与剧情请求。mypage_msg.txt 第 750 行显示剩余数量，第 754 行说明赠将，第 687 行说明邮箱上限。
 - [觉醒回归](../tests/test_awakening_route.py)、[邮件回归](../tests/test_mail.py)、[活动实测](BOARD_EVENTS.md)区分原包行为和现服指定规则。
+
+## 收藏冲突实测
+
+在隔离 MySQL 上选好素材后将测试副本标为收藏，再从 6.3.0 原包确认。没有修改客户端请求。两次均显示「通信エラー」标题及「お気に入り武将が含まれています。」正文，7 张武将和 10900 両不变。
+
+- 觉醒合成页实际发送 grace_synth，返回 2017。确认后回到觉醒主将选择页，未自动重新请求库存。
+- 卖却页发送 stock_sell，返回 2017。确认后依次请求 mypage_chara_stockchara、num_stock_chara，回武将菜单。
+- 证据为 artifacts/duo19/server41.log 与 B40favorite、B40ack、B40blocked、B40return。其余三个接口核对了原包分支和签名回归，尚未逐页模拟器复现。

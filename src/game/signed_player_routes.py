@@ -176,8 +176,6 @@ def dispatch(self, payload):
                 data = mail.open_mail(self.server.db, user_id, payload.get("uid"), catalog=self.server.character_catalog)
             else:
                 data = mail.open_all(self.server.db, user_id, catalog=self.server.character_catalog)
-        except mail.CharacterCapacityError:
-            return business_error(self, NETWORK_RESPONSE_ID.RETCODE_DATABASE_ITEM_MAX_OVER, "mail_character_capacity", "武将所持枠に空きを作ってください。")
         except LookupError:
             self.respond(404, {"error": "mail not found"})
             return RESPONDED

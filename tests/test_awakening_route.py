@@ -3,7 +3,7 @@ import json
 from unittest.mock import patch
 
 from database import admin_definitions, admin_player
-from game import server_clock
+from game import mail as mailbox, server_clock
 from tests.test_board_events import BoardEventCase
 
 
@@ -59,8 +59,20 @@ class AwakeningRoute(BoardEventCase):
             entry, = admin_definitions.player_detail(self.db, "7")["mail"]
             with self.assertRaisesRegex(ValueError, "unclaimed"):
                 admin_player.update_mail(self.db, "7", row["uid"], dict(opened=True), entry["revision"])
-            self.act("mail_open", uid=row["uid"], expected=2005)
-            self.act("mail_all_open", expected=2005)
+            before = self.money()
+            for _ in range(2):
+                preview = self.act("mail_open", uid=row["uid"])
+                self.assertIn("未受領", preview["mail"]["body"])
+                self.assertIn(self.catalog[29]["param"]["em_name"], preview["mail"]["body"])
+                self.assertFalse(preview["updateChara"])
+                self.assertEqual(preview["money"], 0)
+            mailbox.deliver(self.db, "7", "ordinary", "通常", "", "2026-01-01", False, money=7)
+            self.assertEqual(self.act("mail_all_open")["money"], 7)
+            self.assertEqual(self.act("mail_all_open")["money"], 0)
+            self.assertEqual(self.money(), before + 7)
+            self.assertEqual(len(self.act("stock")["stock_array"]), 2)
+            unread = [m for m in self.act("mail_list", page=1)["mailList"] if not m["read"]]
+            self.assertEqual(unread, [row])
             self.assertEqual(self.act("mail_num")["notOpenNum"], 1)
         mail = self.act("mail_open", uid=row["uid"])
         self.assertIn("空き1枠", mail["mail"]["subject"])

@@ -1,6 +1,7 @@
 """StockChara / INetReqGrace* round trips using the signed v63000 routes."""
 import copy
 import json
+from game.network_response import NETWORK_RESPONSE_ID
 import unittest
 from concurrent.futures import ThreadPoolExecutor
 from threading import Barrier
@@ -128,7 +129,7 @@ class GraceTests(SignedRequestCase):
         right = self.fox(4, 4040)
         favorite = self.fox(5, 4041, favorites=1)
         before = self.stock()
-        self.synth([3, 5], left, favorite, expected=400)
+        self.synth([3, 5], left, favorite, expected=NETWORK_RESPONSE_ID.RETCODE_FAVORITE_ERROR)
         self.synth([3, 99], left, right, expected=400)
         self.synth([3, 2], left, right, expected=400)
         self.synth([3, 3], left, left, http=400)

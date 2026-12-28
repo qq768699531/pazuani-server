@@ -28,7 +28,9 @@ def _move_character(tx, user, pair, storing):
 
 
 def _sale_price(tx, user, pair, unit):
-    if (unit.get("favorites") or unit.get("grace") or tx.synthesis_character_in_formation(user, *pair)
+    if unit.get("favorites"):
+        raise character_inventory.FavoriteError("favorite character")
+    if (unit.get("grace") or tx.synthesis_character_in_formation(user, *pair)
             or pair == (tx.starter_character(user)[0], 0)):
         raise LookupError("protected character")
     price = unit["param"].get("em_money", 0)

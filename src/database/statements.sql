@@ -344,7 +344,8 @@ SELECT subject, body, is_html FROM player_mail WHERE user_id = ? AND uid = ?
 UPDATE player_mail SET opened = 1 WHERE user_id = ? AND uid = ?
 
 -- name: mailtransaction_mark_all_mail_opened_01
-UPDATE player_mail SET opened = 1 WHERE user_id = ? AND opened = 0
+UPDATE player_mail m LEFT JOIN mail_rewards r ON r.user_id=m.user_id AND r.uid=m.uid
+SET m.opened=1 WHERE m.user_id=? AND m.opened=0 AND (r.uid IS NULL OR r.claimed=1)
 
 -- name: initialize_restaurant_01
 CREATE TABLE IF NOT EXISTS restaurant_state (
@@ -1282,6 +1283,7 @@ SELECT r.uid, r.money, r.anitama, r.item_id, r.item_num, a.value FROM mail_rewar
 JOIN player_mail m ON m.user_id = r.user_id AND m.uid = r.uid
 LEFT JOIN activity_progress a ON a.user_id=r.user_id AND a.metric=CONCAT('mail.character.',r.uid)
 WHERE r.user_id = ? AND r.claimed = 0 AND m.opened = 0
+ORDER BY m.received_at, m.uid
 
 -- name: has_inventory_character_instances
 SELECT 1 FROM character_instances WHERE user_id = ? LIMIT 1

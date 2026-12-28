@@ -133,7 +133,9 @@ def synthesize(path, user_id, target_id, material_ids, mode, *, catalog=None):
             material = _read_character(transaction, user_id, identity)
             if transaction.synthesis_character_in_formation(user_id, *identity):
                 raise ValueError("synthesis material is in a formation")
-            if material.get("favorites") or material.get("grace"):
+            if material.get("favorites"):
+                raise character_inventory.FavoriteError("favorite material")
+            if material.get("grace"):
                 raise ValueError("synthesis material is protected")
             if mode == "grace" and capability and material["char_id"] == target["char_id"]:
                 # The same per-definition capability drives both the material list and consumption.
