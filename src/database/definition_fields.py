@@ -12,8 +12,7 @@ CHARACTER_VALUES = (
     "em_atrate", "em_remini", "em_remax", "em_rerate", "em_darumadroprateid",
     "em_itemdroprateid", "em_money", "em_exp", "em_def", "em_defrate", "em_shadow",
     "atk_effect", "atk_num", "anitama", "anitama_awake", "em_grace_max",
-    "awake_skill_change", "costume_change_id",
-    "grace_slot_get_list_id", "em_race_name", "has_description",
+    "awake_skill_change", "grace_slot_get_list_id", "em_race_name", "has_description",
 )
 AWAKE_VALUES = ("hp_up", "atk_up", "rec_up", "sp_up", "lv", "lv_max", "cost", "sell")
 # The v63000 response includes identity and model fields joined from the other tables.

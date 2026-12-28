@@ -274,7 +274,7 @@ def verify(url, env, game):
                     awake_hp_up=str(3+index))
         for field in ("avatar", "portrait", "awake_avatar", "awake_portrait", "costume_avatar", "costume_portrait"):
             api(path, user, "PATCH", {**body, field: file_id(2)}, 400)
-        for bad in (dict(skill_1="-1"), dict(collection_visible="1"), dict(awake_lv="999")):
+        for bad in (dict(skill_1="-1"), dict(costume_model_id="0"), dict(awake_lv="999")):
             api(path, user, "PATCH", {**body, **bad}, 400)
         assert atlas.versions(game) is versions
         updated = api(path, user, "PATCH", body)

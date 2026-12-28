@@ -61,6 +61,8 @@ def read_connection(db, *, character_id=None):
         param_end = 1 + len(fields.CHARACTER)
         awake_end = param_end + len(fields.AWAKE)
         param = dict(zip(fields.CHARACTER, row[1:param_end]))
+        # StockChara stores the selected outfit per card. Only the wire format uses -1.
+        param["costume_change_id"] = 0
         if type(param["has_description"]) is not int or param["has_description"] not in (0, 1):
             raise ValueError("invalid character description flag")
         param["has_description"] = bool(param["has_description"])

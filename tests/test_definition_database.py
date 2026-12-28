@@ -121,6 +121,16 @@ class DefinitionDatabaseTests(unittest.TestCase):
             self.assertEqual(catalog[2]["param"]["em_spat"]["em_geo"], 7)
             self.assertEqual(catalog[2]["param"]["em_spat"]["em_spateffectid"], 33)
 
+    def test_character_identity_table_contains_only_identity_fields(self):
+        with connect(seed_db()) as db:
+            columns = [row[0] for row in db.execute("SHOW COLUMNS FROM characters")]
+        self.assertEqual(columns, ["id", "name", "star_id", "collection_no"])
+
+    def test_costume_selection_is_not_a_character_stat(self):
+        with connect(seed_db()) as db:
+            columns = [row[0] for row in db.execute("SHOW COLUMNS FROM character_parameters")]
+        self.assertNotIn("costume_change_id", columns)
+
     def test_definition_parameters_use_relational_fields_and_roundtrip(self):
         with tempfile.TemporaryDirectory() as directory:
             path = test_db(directory)

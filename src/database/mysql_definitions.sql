@@ -45,7 +45,6 @@ CREATE TABLE character_parameters (id BIGINT PRIMARY KEY,
     anitama_awake BIGINT NOT NULL,
     em_grace_max BIGINT NOT NULL,
     awake_skill_change BIGINT NOT NULL,
-    costume_change_id BIGINT NOT NULL,
     grace_slot_get_list_id BIGINT NOT NULL,
     em_race_name TEXT NOT NULL,
     has_description BIGINT NOT NULL,
@@ -82,8 +81,7 @@ CREATE TABLE character_synthesis_rules (path VARCHAR(512) PRIMARY KEY,
 CREATE TABLE characters (id BIGINT PRIMARY KEY,
     name TEXT NOT NULL,
     star_id BIGINT NOT NULL,
-    collection_no BIGINT NOT NULL UNIQUE,
-    collection_visible BIGINT NOT NULL CHECK(collection_visible IN (0, 1))) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_bin;
+    collection_no BIGINT NOT NULL UNIQUE) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_bin;
 
 CREATE TABLE client_symbols (enum_name VARCHAR(160) NOT NULL,
     value BIGINT NOT NULL,

@@ -20,7 +20,7 @@ FIELDS = {
     "em_remini": "初始回复", "em_remax": "最大回复", "em_rerate": "回复成长率", "em_defrate": "防御成长率",
     "awake_lv": "初始觉醒等级", "awake_cost": "觉醒消耗", "awake_hp_up": "觉醒生命加成",
     "awake_atk_up": "觉醒攻击加成", "awake_rec_up": "觉醒回复加成",
-    "collection_visible": "历史标记", "form_revision": "保存版本",
+    "form_revision": "保存版本",
 }
 COLUMNS = ("id", "model_id", "awake_model_id", "costume_model_id")
 NOTES = {"grace_max": "可填 0、1、2，清空移除单独配置。", "attribute": "属性编号 0–4。",
@@ -75,7 +75,7 @@ def configure(pool, *, apply=False):
         c.execute("""INSERT INTO directus_relations (many_collection,many_field,one_collection)
                      VALUES ('character_models','identity','characters')""")
         for index, (key, label) in enumerate(FIELDS.items(), 1):
-            hidden = key in ("form_revision", "collection_visible")
+            hidden = key == "form_revision"
             fixed = hidden or key == "id"
             interface = "pazuani-item-identity" if key == "id" else "input"
             c.execute("""INSERT INTO directus_fields

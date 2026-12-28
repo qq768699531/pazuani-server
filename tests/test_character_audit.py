@@ -201,7 +201,6 @@ class CharacterAuditTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as folder:
             path = test_db(folder)
             with connect(path) as db, db:
-                db.execute("UPDATE characters SET collection_visible=0 WHERE id=3")
                 db.execute("UPDATE character_parameters SET em_hpmini=em_hpmax+1 WHERE id=1")
                 db.execute("DELETE FROM character_parameters WHERE id=2")
             items = list(audit.catalog(path))

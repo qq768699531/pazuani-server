@@ -67,6 +67,25 @@ class AccountAndInventoryTests(SignedRequestCase):
         # This fixture starts at awakening 1. Each of three level-1 copies adds 2.
         self.assertEqual((only["serial_no"], only["awake_param"]["lv"]), (0, 7))
 
+    def test_omaneko_takeru_can_select_collaboration_portrait_without_awakening(self):
+        from game import character_definitions
+        definitions = character_definitions.load(self.db)
+        hero, = [row for row in definitions.values() if row["model_id"] == 5379]
+        key = hero["id"]
+        self.catalog[key] = hero
+        unit = character_definitions.stock_character(definitions, key, db=self.db)
+        character_inventory.grant(self.db, "1", unit)
+        target = dict(em_id=key, serial_no=0)
+        options = self.post("request_chara_costume_list", **target, awake=0)
+        self.assertEqual(options["modelIdList"], [5378, 305378])
+        self.post("request_costume_change", **target, costume_change_id=305378)
+        cards = self.post("request_stock")["stock_array"]
+        card, = [row for row in cards if row["char_id"] == key]
+        self.assertEqual(card["costume_change_id"], 305378)
+        self.assertEqual(card["awake_param"]["awake_model_id"], 0)
+        self.post("request_costume_change_cancel", **target)
+        self.assertEqual(self.post("request_chara_costume_list", **target, awake=0)["costume_change_id"], -1)
+
     def test_verified_appearance_levels_and_shared_costume_on_signed_routes(self):
         from game import character_definitions
 

@@ -841,7 +841,7 @@ class AdminDatabaseTests(unittest.TestCase):
         self.path.mysql.verify()
         reloaded = character_definitions.load(self.path)
         self.assertEqual(reloaded[1], changed[1])
-        self.assertNotIn("collection_visible", reloaded[1])
+        self.assertNotIn("costume_change_id", reloaded[1])
         self.assertEqual(reloaded[1]["id"], 1)
         self.assertEqual(reloaded[1]["model_id"], before[1]["model_id"])
         self.assertEqual((entries[0]["collection_no"], entries[0]["got_flag"]), (90000, True))

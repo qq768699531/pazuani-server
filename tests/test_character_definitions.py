@@ -338,7 +338,6 @@ class ProvisionalCharacterCatalogTests(unittest.TestCase):
 class CharacterDefinitionTests(unittest.TestCase):
     def test_catalog_roundtrips_optional_costume_without_equipping_it(self):
         hero = dict(definition(), awake_model_id=29, costume_model_id=57)
-        hero["param"]["costume_change_id"] = -1
         with tempfile.TemporaryDirectory() as directory:
             output = test_db(directory)
             replace_catalog(output, records([hero, definition(73, 28, 1)]),
@@ -351,7 +350,8 @@ class CharacterDefinitionTests(unittest.TestCase):
             self.assertEqual(card["param"]["model_id"], 17)
             self.assertEqual(catalog[41]["awake_model_id"], 29)
             self.assertEqual(card["awake_param"]["awake_model_id"], 0)
-            self.assertEqual(card["costume_change_id"], -1)
+            self.assertEqual(card["costume_change_id"], 0)
+            self.assertEqual(card["param"]["costume_change_id"], 0)
             self.assertNotIn("costume_model_id", card["param"])
 
     def test_character_list_uses_character_id_not_collection_or_model_id(self):

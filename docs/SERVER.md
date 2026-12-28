@@ -297,7 +297,7 @@ MobageSDK 项目约定仅适用于隔离的测试服。创建订单会直接向�
 
 图鉴采用项目规则。`got_flag` 表示当前仍有至少一个角色实例，包含仓库中的实例。入库会减少普通背包计数，但不改变持有状态。`find_flag` 根据当前持有和持久化的抽取、发放记录判断，出售或消耗最后一个实例后仍保留发现状态。图鉴仅列出该存档已发现的公开武将。
 
-武将 ID、模型资源 ID 和图鉴 ID 相互独立。后台可编辑图鉴 ID，编号在所有角色中唯一。旧定义库保留的 collection_visible 列仅用于兼容表结构，图鉴和抽卡均忽略该列。
+武将 ID、模型资源 ID 和图鉴 ID 相互独立。后台可编辑图鉴 ID，编号在所有角色中唯一。图鉴显示取决于玩家的发现记录，武将身份表没有单独的显示开关。
 
 服务从 `game/assets/resource` 和两份资源清单按武将定义的 `model_id` 查找 `UI/img_character/texture_char/No_<model_id>.assetbundle` 和 `UI/img_character_s/texture_char_s/S_No_<model_id>.assetbundle`。替换资源或清单后须重启。
 

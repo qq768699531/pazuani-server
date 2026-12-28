@@ -118,7 +118,7 @@ FROM characters c LEFT JOIN character_models m USING(id)
 WHERE (?1 IS NULL OR c.id = ?1) ORDER BY c.id
 
 -- name: select_parameters
-SELECT p.id, named, em_attribute, em_race, em_crest, cost, em_cnt, em_maxlv, em_hpmini, em_hpmax, em_hpnow, em_hprate, em_atmini, em_atmax, em_atrate, em_remini, em_remax, em_rerate, em_darumadroprateid, em_itemdroprateid, em_money, em_exp, em_def, em_defrate, em_shadow, atk_effect, atk_num, anitama, anitama_awake, em_grace_max, awake_skill_change, costume_change_id, grace_slot_get_list_id, em_race_name, has_description, c.id, c.name, m.model_id, c.star_id, c.collection_no, awake_hp_up, awake_atk_up, awake_rec_up, awake_sp_up, awake_lv, awake_lv_max, awake_cost, awake_sell, m.awake_model_id, special_id, skill_1, skill_2, skill_3, skill_4
+SELECT p.id, named, em_attribute, em_race, em_crest, cost, em_cnt, em_maxlv, em_hpmini, em_hpmax, em_hpnow, em_hprate, em_atmini, em_atmax, em_atrate, em_remini, em_remax, em_rerate, em_darumadroprateid, em_itemdroprateid, em_money, em_exp, em_def, em_defrate, em_shadow, atk_effect, atk_num, anitama, anitama_awake, em_grace_max, awake_skill_change, grace_slot_get_list_id, em_race_name, has_description, c.id, c.name, m.model_id, c.star_id, c.collection_no, awake_hp_up, awake_atk_up, awake_rec_up, awake_sp_up, awake_lv, awake_lv_max, awake_cost, awake_sell, m.awake_model_id, special_id, skill_1, skill_2, skill_3, skill_4
 FROM character_parameters p LEFT JOIN characters c USING(id)
 LEFT JOIN character_models m USING(id) LEFT JOIN character_skills k USING(id)
 WHERE (?1 IS NULL OR p.id = ?1) ORDER BY p.id
@@ -163,7 +163,7 @@ SELECT 1 FROM specials WHERE id = ?
 UPDATE character_skills SET special_id = ? WHERE id = ?
 
 -- name: insert_character
-INSERT INTO characters VALUES (?, ?, ?, ?, 1)
+INSERT INTO characters VALUES (?, ?, ?, ?)
 
 -- name: insert_character_model
 INSERT INTO character_models VALUES (?, ?, ?, ?)
@@ -172,7 +172,7 @@ INSERT INTO character_models VALUES (?, ?, ?, ?)
 INSERT INTO character_skills VALUES (?, ?, ?, ?, ?, ?)
 
 -- name: insert_parameter
-INSERT INTO character_parameters VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+INSERT INTO character_parameters VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 
 -- name: insert_skill
 INSERT INTO skills VALUES (?, ?, ?, ?)

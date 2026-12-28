@@ -1014,7 +1014,7 @@ class AdminHttpTests(unittest.TestCase):
 
         catalog = self.server.character_catalog
         for bad in (dict(awake_lv="999"), dict(em_maxlv="0"), dict(skill_1="-1"),
-                    dict(model_id="300001"), dict(model_id="0"), dict(collection_visible="1"), dict(em_hpmax=str(2**63))):
+                    dict(model_id="300001"), dict(model_id="0"), dict(costume_change_id="1"), dict(em_hpmax=str(2**63))):
             save(400, name="rejected", **bad)
         self.assertIs(catalog, self.server.character_catalog)
         self.assertEqual(read(), before)
@@ -1045,7 +1045,7 @@ class AdminHttpTests(unittest.TestCase):
         changed = json.loads(self.request("GET", "/admin/api/characters/1")[1])
         self.assertEqual((changed["id"], changed["model_id"], changed["collection_no"]),
                          (1, detail["model_id"], 90000))
-        self.assertNotIn("collection_visible", changed)
+        self.assertNotIn("costume_change_id", changed)
         self.assertEqual(self.server.character_catalog[1]["collection_no"], 90000)
         self.assertEqual(self.request("POST", "/admin/api/characters", body, origin=origin)[0], 400)
 

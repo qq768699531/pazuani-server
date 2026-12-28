@@ -144,4 +144,4 @@ CharacterLvupResponse.getExp（0x6D6CD0）按 rarity_id 查 rarity，再按 em_u
 
 ### 武将定义
 
-四张表通过同一个武将 ID 一对一关联。characters 唯一维护名称、星级引用、图鉴号和历史标记。character_models 保存基础、觉醒和换装模型，后两者的证据见[立绘核对](COSTUME_EVIDENCE.md)。character_parameters 保存数值、属性及初始状态。character_skills 保存必杀引用与四个技能槽，技能内容仍由技能库管理。读取时组装客户端的 param 和 awake_param，图鉴号编辑会同步反映到库存和编队回包，玩家实例不承担武将定义的维护。此结构用于新建环境。
+四张表通过同一个武将 ID 一对一关联。characters 只维护武将 ID、名称、星级引用和图鉴号。character_models 保存基础、觉醒和换装模型，后两者的证据见[立绘核对](COSTUME_EVIDENCE.md)。character_parameters 保存数值、属性及初始状态。玩家选择的外观由每张卡独立保存。武将定义组装 param 时将 costume_change_id 置为 0，签名响应序列化时将未选择外观的值转换为 -1。character_skills 保存必杀引用与四个技能槽，技能内容仍由技能库管理。读取时组装客户端的 param 和 awake_param，图鉴号编辑会同步反映到库存和编队回包，玩家实例不承担武将定义的维护。此结构用于新建环境。

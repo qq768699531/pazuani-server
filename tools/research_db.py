@@ -38,7 +38,7 @@ def research_transaction(database):
 
 
 def pristine_characters(db, *, allow_displaced=False):
-    """Ignore display flags. Group imports check displaced names and portraits separately."""
+    """Group imports check displaced names and portraits separately."""
     def selection(prefix):
         identity = "" if allow_displaced else "c.name,m.model_id,"
         return f"""SELECT {identity}c.star_id,c.collection_no,m.awake_model_id,m.costume_model_id,

@@ -120,7 +120,6 @@ class Fc2Tests(unittest.TestCase):
         self.assertTrue(all("number" not in r and "model" not in r for r in matches.values()))
         with connect(self.db) as db, db:
             original = db.execute("SELECT id,model_id,collection_no FROM characters JOIN character_models USING(id) ORDER BY id").fetchall()
-            db.execute("UPDATE characters JOIN character_models USING(id) SET collection_visible=0 WHERE model_id=10006")
         before = definitions.read(self.db)
         self.assertEqual(restore_fc2.restore(self.db, portraits_only=True), sorted(matches))
         self.assertEqual(definitions.read(self.db), before)

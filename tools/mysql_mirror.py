@@ -188,6 +188,40 @@ def finalize(local, remote, path):
         print("promoted", len(tables), "tables", len(changes), "updated")
 
 
+def rebaseline(local, cloud, path):
+    """Adopt a planned schema change only after a full read-only comparison."""
+    state = json.loads(path.read_text())
+    if state.get("staging") or "pending" in state:
+        raise RuntimeError("cannot rebaseline staging or pending state")
+    if not state["schema"] or state["schema"].keys() != state["hashes"].keys():
+        raise RuntimeError("invalid previous mirror state")
+    with local.cursor() as c:
+        mark = position(c)
+        if mark[0] != state["position"][0]:
+            raise RuntimeError("local server changed")
+        c.execute("START TRANSACTION WITH CONSISTENT SNAPSHOT, READ ONLY")
+        try:
+            tables = schema(c)
+            if not tables:
+                raise RuntimeError("empty source schema")
+            expected = structure(tables)
+            rows = snapshot(c, tables)
+            hashes = fingerprints(rows)
+            with closing(cloud()) as remote, remote.cursor() as r:
+                r.execute("START TRANSACTION WITH CONSISTENT SNAPSHOT, READ ONLY")
+                replica = schema(r)
+                if structure(replica) != expected:
+                    raise RuntimeError("cloud schema drift")
+                if fingerprints(snapshot(r, replica)) != hashes:
+                    raise RuntimeError("replica mismatch")
+        finally:
+            local.rollback()
+        if position(c) != mark:
+            raise RuntimeError("local binlog position changed during verification")
+    save(path, dict(position=mark, schema=expected, hashes=hashes))
+    print("rebaselined", len(tables), "tables", sum(map(len, rows.values())), "rows")
+
+
 def sync(local, cloud, path, mode):
     state = json.loads(path.read_text())
     if state.get("staging") and mode != "verify":
@@ -236,7 +270,7 @@ def sync(local, cloud, path, mode):
 def main():
     import fcntl
     parser = argparse.ArgumentParser()
-    parser.add_argument("mode", choices=["clone", "finalize", "verify", "sync", "run"])
+    parser.add_argument("mode", choices=["clone", "finalize", "verify", "sync", "run", "rebaseline"])
     parser.add_argument("root", type=Path)
     args = parser.parse_args()
     path = args.root / "state.json"
@@ -248,6 +282,8 @@ def main():
             if args.mode in ("clone", "finalize"):
                 with closing(cloud()) as remote:
                     (clone if args.mode == "clone" else finalize)(local, remote, path)
+            elif args.mode == "rebaseline":
+                rebaseline(local, cloud, path)
             elif args.mode == "run":
                 while True:
                     sync(local, cloud, path, "sync")
