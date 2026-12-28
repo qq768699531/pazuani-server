@@ -39,17 +39,20 @@ Directus 与游戏共用 pazuani。原生集合为 stars、chara_boost、login_r
 3. 保存时只允许同源单条 PATCH。Hook 检查当前角色、集合更新权限及原始快照，然后经私有接口调用游戏服务。Python 在事务内重验原文或完整效果值，拒绝过期编辑、非法类型和重复技能等级。网关异常不改走普通 CRUD。五个集合的写入不生成 Directus 修订，不能用修订回滚游戏资料。旧 Vue 资料页面及通用转发入口已撤下。
 4. 隔离验收需要临时 MySQL 8、Node 26、`artifacts/directus-lab` 下的 Directus 12.8.0 和 Python Playwright。可设置 PAZUANI_TEST_BROWSER 指向 Edge，执行 `python -m tests.directus_abilities`。它会新建临时双库并合库，检查两个角色、访客隔离、并发冲突、网关异常、发布版本与实际浏览器表单，退出时关闭测试实例。线上仅核对已部署集合、权限、数量和入口，不提交测试文案。
 
-### 武将资料原生表单
+### 武将图鉴与子表
+
+内容管理中的「武将图鉴」是可直接打开的父表。展开后依次显示「武将模型」「武将属性」「武将技能」。四表按同一个武将 ID 一对一读取。游戏管理页也可点击「武将图鉴」标题进入父表。
 
 原版 6.3.0 的 `MyPageCharaStatusDetailTask_methods.txt` 第 57–64 行读取库存实例的参数与技能，194–197、470–472 行读取名称，290–298 行读取觉醒参数，508–511 行区分技能槽。后台只编辑定义，不改库存实例、发现记录和解锁条件。图鉴号、模型 ID 与武将 ID 独立维护，觉醒图与换装图在同一表单分别配置。
 
 | 内容管理入口 | 编辑范围 |
 |---|---|
-| 武将身份 `/admin/content/characters` | 名称、图鉴号、星级引用 |
+| 武将图鉴 `/admin/content/characters` | 名称、图鉴号、星级引用 |
 | 武将模型 `/admin/content/character_models` | 基础、觉醒和换装模型号，图片只读。保留原生卡片和模型资源书签 |
-| 武将数值 `/admin/content/character_parameters` | 属性、加护槽上限、消耗、等级上限、生命、攻击、回复、成长率和初始觉醒数值 |
+| 武将属性 `/admin/content/character_parameters` | 属性、加护槽上限、消耗、等级上限、生命、攻击、回复、成长率和初始觉醒数值 |
 | 武将技能 `/admin/content/character_skills` | 四个技能槽和本武将的必杀参数覆盖。共享必杀 ID 只读，技能内容仍在技能库维护 |
 
+- `definition_statements.sql` 按武将 ID 读取模型、属性和技能，并按引用展开定义。Directus 通过 `characters.star_id → stars.star_id` 选择星级，ID 0 对应一星。`character_skills.skill_1–4 → skills.id` 可选择已有技能，`special_id → specials.id` 只读。技能与必杀的 `effect_id` 分别关联 `skill_effects.id` 与 `special_effects.id`，保留只读跳转。类型编号有协议换算，模型号引用资源，均不直接关联同号的武将或技能。
 - 详情显示头像、名称、图鉴号和武将 ID，点击其他入口可切换到同一武将。可用武将名称、ID 和图鉴号搜索，模型页另支持三种模型号。生命值以十进制文本传输，避免浏览器丢失 64 位整数精度。
 - 运行 `python tools/directus_characters.py --runtime runtime` 预检。备份 Directus 元数据、配置和扩展后，停管理服务并加 `--apply` 执行。四张表都从 DB_EXCLUDE_TABLES 移出，部署 hook、interface、module 和 models 扩展后重启 Directus。首次安装创建只读虚拟列 character_models.identity，已有卡片继续通过该关联取标题。两种资料编辑角色均可读取四表和通过单条表单修改对应字段。
 - 保存时用原始版本校验基础资料、成长、基础模型、觉醒模型、换装模型、加护和实际必杀参数。事务内校验礼包、持有人、资源和规则，重解析完整目录，提交后由 atlas.edit 发布并刷新列表和该武将详情。失败保留原快照。禁止通用增删改和批量写入，游戏写入不生成 Directus 修订。

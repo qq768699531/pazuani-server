@@ -76,7 +76,7 @@ const Roster = {
 };
 
 const characterForms = {
-  characters:'武将身份', character_models:'武将模型', character_parameters:'武将数值', character_skills:'武将技能'
+  characters:'武将图鉴', character_models:'武将模型', character_parameters:'武将属性', character_skills:'武将技能'
 };
 
 const Avatar = {

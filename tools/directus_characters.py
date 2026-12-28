@@ -28,7 +28,7 @@ NOTES = {"grace_max": "可填 0、1、2，清空移除单独配置。", "attribu
          "model_id": "需有完整资源。已有玩家或抽取历史时禁止更换。",
          "awake_model_id": "无觉醒立绘填 0。只有已核实触发等级的模型会在游戏中显示。",
          "costume_model_id": "已核实的可选外观，清空移除配置。玩家当前选择另存。",
-         "skill_1": "请在技能集合核对编号，四个槽位独立保存。", "collection_no": "仅填写资料已核实的图鉴号。"}
+         "skill_1": "从技能表选择已有技能，四个槽位独立保存。", "collection_no": "仅填写资料已核实的图鉴号。"}
 
 
 def character_filters():
@@ -43,9 +43,9 @@ PARAMETERS = ("attribute", "grace_max", "cost", "em_maxlv", "em_hpmini", "em_hpm
               "em_atmini", "em_atmax", "em_atrate", "em_remini", "em_remax", "em_rerate", "em_defrate",
               "awake_lv", "awake_cost", "awake_hp_up", "awake_atk_up", "awake_rec_up")
 COLLECTIONS = {
-    "characters": ("武将身份", "badge", ("star_id",)),
+    "characters": ("武将图鉴", "badge", ("star_id",)),
     "character_models": ("武将模型", "person", COLUMNS[1:]),
-    "character_parameters": ("武将数值", "tune", PARAMETERS),
+    "character_parameters": ("武将属性", "tune", PARAMETERS),
     "character_skills": ("武将技能", "auto_awesome", SKILLS),
 }
 
@@ -103,6 +103,47 @@ def register(c, collection, columns, policies, scope, existing):
                                        json.dumps({"_and": character_filters() if model else scope})))
 
 
+# These columns store actual target keys. em_cnattypeid and em_geo are encoded
+# protocol values (including special cases), not keys into the type tables.
+RELATIONS = {
+    ("characters", "star_id"): "stars",
+    ("character_skills", "special_id"): "specials",
+    **{("character_skills", f"skill_{i}"): "skills" for i in range(1, 5)},
+    ("skills", "effect_id"): "skill_effects",
+    ("specials", "effect_id"): "special_effects",
+}
+
+
+def register_links(c):
+    for (table, field), target in RELATIONS.items():
+        c.execute("SELECT one_collection FROM directus_relations WHERE many_collection=%s AND many_field=%s",
+                  (table, field))
+        rows = c.fetchall()
+        if not rows:
+            c.execute("INSERT INTO directus_relations (many_collection,many_field,one_collection) VALUES (%s,%s,%s)",
+                      (table, field, target))
+        elif rows != ((target,),):
+            raise ValueError(f"unexpected relation on {table}.{field}")
+        if field == "effect_id":
+            # Keep the read-only effect link that carries the ability form snapshot.
+            c.execute("UPDATE directus_fields SET special='m2o' WHERE collection=%s AND field=%s", (table, field))
+        else:
+            template = "★{{star_level}} · ID {{star_id}}" if target == "stars" else "{{id}} · {{name}}"
+            options = dict(template=template, enableCreate=False, enableLink=True)
+            c.execute("""UPDATE directus_fields SET special='m2o',interface='select-dropdown-m2o',
+                         options=%s,display='related-values',display_options=%s WHERE collection=%s AND field=%s""",
+                      (json.dumps(options), json.dumps(dict(template=template)), table, field))
+
+
+def group_catalog(c):
+    register_links(c)
+    # The parent remains a real collection, so clicking it still opens the book.
+    for table, (title, _, _) in COLLECTIONS.items():
+        parent = None if table == "characters" else "characters"
+        c.execute("""UPDATE directus_collections SET `group`=%s,collapse='open',translations=%s
+                     WHERE collection=%s""", (parent, labels(title), table))
+
+
 def configure(pool, *, apply=False):
     with pool.lease() as db, db.cursor() as c:
         c.execute("SELECT table_name FROM information_schema.tables WHERE table_schema=DATABASE()")
@@ -132,7 +173,10 @@ def configure(pool, *, apply=False):
         if sorted(c.fetchall()) != sorted(expected):
             raise ValueError("unexpected character permissions")
         if existing == set(COLLECTIONS):
-            print("Character collections already split")
+            print("Group character collections under the catalog")
+            if apply:
+                group_catalog(c)
+                db.commit()
             return
         if existing:
             c.execute("""SELECT identity FROM character_models LIMIT 0""")
@@ -158,6 +202,7 @@ def configure(pool, *, apply=False):
                          VALUES ('character_models','identity','characters')""")
         for table in COLLECTIONS:
             register(c, table, columns[table], dict(policies).values(), scope, existing)
+        group_catalog(c)
         db.commit()
 
 

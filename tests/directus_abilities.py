@@ -304,6 +304,14 @@ def verify(url, env, game):
         next_skill = str(2000 + index)
         updated = api(abilities, user, "PATCH", dict(_original=numbers["form_revision"], skill_1=next_skill))
         assert updated["skill_1"] == next_skill and updated["name"] == name
+        links = api("/items/character_skills?filter[id][_eq]=1&fields=id,skill_1.id,skill_1.name,"
+                    "skill_1.effect_id.id,special_id.id,special_id.effect_id.id", user)[0]
+        assert str(links["skill_1"]["id"]) == next_skill and links["skill_1"]["name"]
+        for key in ("skill_1", "special_id"):
+            assert links[key]["effect_id"]["id"] is not None
+        one_star = api("/items/characters?filter[star_id][_eq]=0&fields=id,star_id.star_level&limit=1", user)[0]
+        assert int(one_star["star_id"]["star_level"]) == 1
+        env["TEST_ONE_STAR"] = str(one_star["id"])
         for table in ("characters", "character_models", "character_parameters", "character_skills"):
             hits = api(f"/items/{table}?fields=id,name,collection_no&search=hero%20{index}", user)
             assert any(int(x["id"]) == 1 and x["name"] == name and int(x["collection_no"]) == 1
@@ -456,6 +464,11 @@ def verify_forms(url, env, game):
         page.locator('img[src*="/assets/d1a70a01-"]').first.wait_for()
         page.wait_for_function("""() => document.querySelector('img[src*="/assets/d1a70a01-"]')?.naturalWidth > 1""")
         print("Native cards OK", page.locator('img[src*="/assets/d1a70a01-"]').count())
+        page.goto(url + "/admin/content/characters")
+        for table, label in (("characters", "武将图鉴"), ("character_models", "武将模型"),
+                             ("character_parameters", "武将属性"), ("character_skills", "武将技能")):
+            entry = page.locator(f'a[href="/admin/content/{table}"]').filter(has_text=label).first
+            expect(entry).to_be_visible()
         for collection in ("characters", "character_parameters", "character_skills"):
             page.goto(url + "/admin/content/" + collection)
             expect(page.locator("tbody tr").first).to_contain_text(game.character_catalog[1]["name"])
@@ -513,13 +526,11 @@ def verify_forms(url, env, game):
         print("Form OK story_schedule")
         for path, values in (("characters/1", ["hero first", "hero second"]),
                              ("character_parameters/1", ["9007199254740995"]),
-                             ("character_skills/1", ["2000"]),
                              ("skill_type_labels/0", ["first label", "second label"]),
                              ("skills/2000", ["skill edit"]), ("specials/2002", ["special edit"]),
                              ("skill_effects/2000", ["56"]), ("special_effects/2002", ["3"])):
             page.goto(url + "/admin/content/" + path)
-            key = {"characters/1":"name", "character_parameters/1":"em_hpmax",
-                   "character_skills/1":"skill_1"}.get(path)
+            key = {"characters/1":"name", "character_parameters/1":"em_hpmax"}.get(path)
             if key:
                 field = page.locator(f'[data-field="{key}"] input').first
                 field.wait_for()
@@ -533,7 +544,7 @@ def verify_forms(url, env, game):
                 if key == "em_hpmax":
                     assert field.input_value() == "9007199254740994", field.input_value()
                 if field.input_value() == value:
-                    value = "2001" if key == "skill_1" else "55"
+                    value = "55"
                 before = atlas.versions(game)
                 field.fill(value)
                 with page.expect_response(lambda r: r.request.method == "PATCH" and "/items/" + path in r.url) as saved:
@@ -550,6 +561,29 @@ def verify_forms(url, env, game):
                     page.reload()
                     expect(field).to_have_value(value)
                 print("Form OK", path)
+        page.goto(url + "/admin/content/characters/" + env["TEST_ONE_STAR"])
+        expect(page.locator('[data-field="star_id"] .preview')).to_contain_text("★1")
+        page.goto(url + "/admin/content/character_skills/1")
+        slot = page.locator('[data-field="skill_1"] .preview')
+        expect(slot).to_contain_text("2001")
+        slot.click()
+        row = page.locator("tbody tr:visible").filter(has_not_text="2001").first
+        row.wait_for()
+        chosen = row.locator("td").nth(1).inner_text().strip()
+        assert chosen.isdigit(), row.inner_text()
+        row.click()
+        page.locator(".v-drawer").get_by_role("button", name="Save", exact=True).last.click()
+        expect(slot).to_contain_text(chosen)
+        expect(page.locator(".v-drawer:visible")).to_have_count(0)
+        with page.expect_response(lambda r: r.request.method == "PATCH" and "/items/character_skills/1" in r.url) as saved:
+            page.get_by_role("button", name="Save", exact=True).first.click()
+        assert saved.value.status == 200, saved.value.text()
+        assert str(saved.value.json()["data"]["skill_1"]) == chosen
+        # Studio returns to the list on Save. Reopen this exact record.
+        page.wait_for_url(url + "/admin/content/character_skills")
+        page.goto(url + "/admin/content/character_skills/1")
+        expect(slot).to_contain_text(chosen)
+        print("Skill selection OK", chosen)
         verify_operations(browser, url, env)
         verify_player_form(browser, url, env, game)
         verify_pool_form(browser, url, env)

@@ -5,7 +5,7 @@ import extension, { allowed } from '../src/game/admin/directus/directus-extensio
 import register, { abilityCommand, characterCommand, storyCommand, poolCommand, checkedChanges } from '../src/game/admin/directus/directus-extension-pazuani-hook/index.js';
 
 const characters = {
-  characters:'武将身份', character_models:'武将模型', character_parameters:'武将数值', character_skills:'武将技能'
+  characters:'武将图鉴', character_models:'武将模型', character_parameters:'武将属性', character_skills:'武将技能'
 };
 
 async function studio(t) {

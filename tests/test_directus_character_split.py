@@ -25,10 +25,13 @@ class CharacterCollections(unittest.TestCase):
             c.execute("INSERT INTO directus_access SELECT id,id FROM directus_roles")
             c.execute("INSERT INTO directus_policies SELECT id,name,1,0 FROM directus_roles")
             c.execute("""CREATE TABLE directus_collections (collection VARCHAR(64) PRIMARY KEY, icon TEXT,
-                hidden INT DEFAULT 0, display_template TEXT, translations JSON, accountability TEXT, sort INT)""")
+                hidden INT DEFAULT 0, `group` TEXT, collapse VARCHAR(32) DEFAULT 'open', display_template TEXT, translations JSON, accountability TEXT, sort INT)""")
             c.execute("""CREATE TABLE directus_fields (collection VARCHAR(64), field VARCHAR(64),
                 special TEXT, interface TEXT, readonly INT, hidden INT, sort INT, width TEXT, translations JSON,
-                required INT, note TEXT, UNIQUE(collection,field))""")
+                required INT, note TEXT, options JSON, display TEXT, display_options JSON, UNIQUE(collection,field))""")
+            c.execute("""INSERT INTO directus_fields(collection,field,readonly,interface) VALUES
+                         ('skills','effect_id',1,'pazuani-item-identity'),
+                         ('specials','effect_id',1,'pazuani-item-identity')""")
             c.execute("CREATE TABLE directus_relations (many_collection TEXT, many_field TEXT, one_collection TEXT)")
             c.execute("""CREATE TABLE directus_permissions (policy INT, collection VARCHAR(64),
                 action VARCHAR(32), fields TEXT, permissions JSON, UNIQUE(policy,collection,action))""")
@@ -37,13 +40,27 @@ class CharacterCollections(unittest.TestCase):
             c.execute("INSERT INTO character_models VALUES (1,1,0,NULL),(17,5103,0,NULL)")
             db.commit()
 
+    def assert_links(self, c):
+        c.execute("""SELECT r.many_collection,r.many_field,r.one_collection,f.interface,f.readonly
+                     FROM directus_relations r JOIN directus_fields f
+                     ON f.collection=r.many_collection AND f.field=r.many_field
+                     WHERE f.special='m2o' AND r.many_field!='identity'""")
+        self.assertCountEqual(c.fetchall(), [
+            ("characters","star_id","stars","select-dropdown-m2o",0),
+            ("character_skills","special_id","specials","select-dropdown-m2o",1),
+            ("skills","effect_id","skill_effects","pazuani-item-identity",1),
+            ("specials","effect_id","special_effects","pazuani-item-identity",1),
+            *(("character_skills", f"skill_{n}", "skills","select-dropdown-m2o",0) for n in range(1,5)),
+        ])
+
     def test_new_character_forms(self):
         configure(self.pool, apply=True)
         with self.pool.lease() as db, db.cursor() as c:
+            self.assert_links(c)
             c.execute("SELECT collection,translations FROM directus_collections WHERE hidden=0")
             collections = {k: json.loads(v)[0]["translation"] for k, v in c}
-            self.assertEqual(collections, {"characters": "武将身份", "character_models": "武将模型",
-                "character_parameters": "武将数值", "character_skills": "武将技能"})
+            self.assertEqual(collections, {"characters": "武将图鉴", "character_models": "武将模型",
+                "character_parameters": "武将属性", "character_skills": "武将技能"})
             c.execute("SELECT policy,collection,action FROM directus_permissions")
             self.assertCountEqual(c.fetchall(), [(p, k, a) for p in (1, 2) for k in collections for a in ("read", "update")])
             c.execute("SELECT collection,field FROM directus_fields WHERE readonly=0")
@@ -86,10 +103,22 @@ class CharacterCollections(unittest.TestCase):
             db.commit()
         configure(self.pool)
         configure(self.pool, apply=True)
+        with self.pool.lease() as db, db.cursor() as c:
+            c.execute("DELETE FROM directus_relations WHERE many_field!='identity'")
+            c.execute("UPDATE directus_collections SET `group`=NULL,collapse='closed',translations='[]' WHERE sort>=15")
+            db.commit()
+        configure(self.pool, apply=True)
         configure(self.pool, apply=True)
         with self.pool.lease() as db, db.cursor() as c:
+            self.assert_links(c)
             c.execute("SELECT * FROM directus_presets WHERE collection='character_models' ORDER BY id")
             self.assertEqual(c.fetchall(), before)
+            c.execute("SELECT `group`,collapse,translations FROM directus_collections WHERE sort>=15 ORDER BY sort")
+            rows = c.fetchall()
+            self.assertEqual([row[0] for row in rows], [None, "characters", "characters", "characters"])
+            self.assertEqual(rows[0][1], "open")
+            self.assertEqual([json.loads(row[2])[0]["translation"] for row in rows],
+                             ["武将图鉴", "武将模型", "武将属性", "武将技能"])
             c.execute("SELECT field,sort FROM directus_fields WHERE collection='character_models'")
             fields = dict(c)
             self.assertEqual(fields["portrait"], 2)

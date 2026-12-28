@@ -116,11 +116,11 @@
 |63|[boss_combat_rules](../src/database/mysql_definitions.sql#L1)|`path`|隐藏|规|首领战规则按路径解码整套验证，禁止单行调整伤害或启用结算|
 |64|[character_grace_capabilities](../src/database/mysql_definitions.sql#L5)|`char_id`|业务操作|将|上限缺省或 0–2，降低前核已有实例加护槽，同步参数|
 |65|[character_initial_values](../src/database/mysql_definitions.sql#L8)|`path`|隐藏|规|全局初始等级和经验必须成对且等级非零，区别于单武将初值|
-|66|[character_parameters](../src/database/mysql_definitions.sql#L17)|`id`|业务操作|将|武将数值入口按完整武将版本核数值范围、觉醒上限、属性和礼包等级|
+|66|[character_parameters](../src/database/mysql_definitions.sql#L17)|`id`|业务操作|将|武将属性入口按完整武将版本核数值范围、觉醒上限、属性和礼包等级|
 |67|[character_progression_rules](../src/database/mysql_definitions.sql#L67)|`path`|隐藏|规|等级曲线和经验阈值须整套验证，核库存及奖励引用|
 |68|[character_special_overrides](../src/database/mysql_definitions.sql#L71)|`id`|业务操作|将|按武将核必杀类型、属性、图标和效果覆盖，与参数一起发布|
 |69|[character_synthesis_rules](../src/database/mysql_definitions.sql#L77)|`path`|隐藏|规|合成规则完整解码校验，消耗和结果在玩法事务内复核|
-|70|[characters](../src/database/mysql_definitions.sql#L81)|`id`|业务操作|将|武将身份入口编辑名称、图鉴号与星级。四入口共享武将版本。核名称、图鉴号来源与礼包引用，持有含仓库时禁改星级，换模型须核资源、玩家、抽取及剧情引用，不开放显示开关|
+|70|[characters](../src/database/mysql_definitions.sql#L81)|`id`|业务操作|将|武将图鉴入口编辑名称、图鉴号与星级。四入口共享武将版本。核名称、图鉴号来源与礼包引用，持有含仓库时禁改星级，换模型须核资源、玩家、抽取及剧情引用，不开放显示开关|
 |71|[client_symbols](../src/database/mysql_definitions.sql#L86)|`enum_name,value`|只读|规|枚举名和值成对定位，保留协议符号，不允许任意新增取值|
 |72|[commander_progression_rules](../src/database/mysql_definitions.sql#L91)|`path`|隐藏|规|统帅曲线须与经验、好友容量及士气上限联验|
 |73|[economy_rules](../src/database/mysql_definitions.sql#L95)|`path`|隐藏|规|经济上限和货币规则整组核验，不允许用规则编辑代替资产操作|
