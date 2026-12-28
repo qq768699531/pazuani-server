@@ -1,6 +1,6 @@
 ---
 name: pazuani-server
-description: 在 pazuani-server 中排查 Android 6.3.0 原包与服务端的协议差异、补齐玩法、定位探索黑屏或执行签名接口回归。适用于 v63000 服务端开发和阶段交接。
+description: 在 pazuani-server 中核对 Android 6.3.0 实发请求、补齐玩法、排查结算和并发问题、执行签名回归及用户明确要求的模拟器验收。适用于 v63000 服务端开发和阶段交接。
 ---
 
 # Pazuani 服务端开发
@@ -15,11 +15,18 @@ description: 在 pazuani-server 中排查 Android 6.3.0 原包与服务端的协
 
 ## 原包证据
 
-网页优先查原服公告、攻略、截图和玩家记录，保留链接和适用版本。具体逻辑核对项目提供的 `../pazuani-decompile/Pazuani-6.3.0/`，不要把字段名等同于实际行为。
+功能逻辑先查项目提供的 `../pazuani-decompile/Pazuani-6.3.0/`，再对照原服公告、攻略、截图和 `docs/V63000_PLAYER_FEEDBACK.md`。缺资源、文本时先查网页。保留出处和适用版本。问卷回忆不能单独确定数值、发奖时点或异常处理。证据不足先问用户。
 
 1. 在 `dump_project/Assembly-CSharp/` 查请求类、响应模型、枚举和字段偏移。
 2. 在 `evidence/unity-recovery/cpp2il-recovery/types/Assembly-CSharp/method_dumps/` 查对应 `INetReq*_methods.txt` 和调用它的界面类。记录入口、序列化、回调读取、条件分支、状态写回。重点区分 JSON 字符串和数组、布尔与整数、协议编号与资源编号。
-3. 伪代码有空条件、跳转丢失或参数错位时，对照 `Pazuani-assets/resources/lib/arm64-v8a/libil2cpp.so` 同版本 RVA。只读核对，测试走服务端。结论写入对应专题，明确区分原包事实、外部资料、用户指定及未确认项。
+3. 伪代码有空条件、跳转丢失或参数错位时，对照 `Pazuani-assets/resources/lib/arm64-v8a/libil2cpp.so` 同版本 RVA。追字段最后一次写入，检查续关、恢复和主动撤退是否跳过初始化。结论写入对应专题，区分原包事实、外部资料、用户指定及未确认项。
+4. 从调用者追到实际写包。构造参数可能在序列化时省略，同帧创建的请求也可能逐个发送。核对中间的主页、库存和阵容刷新。成功用例从上游响应、客户端写包分支或脱敏实发记录取值。不要从服务端校验反推参数，也不要给原包没有的请求增加场次号。
+
+## 模拟器与服务端交叉验证
+
+按 `AGENTS.md` 默认用隔离服务端验证。用户明确要求模拟器实测时，按该要求追加模拟器验收，见[实测与排障手册](references/android-validation.md)。一人操作设备和部署，其他人分别核对原包、写失败用例和查锁。桥接包、未修改原包、隔离服和正式服的验证范围分别说明。
+
+先记录界面动作、请求顺序、业务码、余额和回到主页后的读数。HTTP 200 也可能带业务错误。实测失败而回归全绿时，先用实发请求重现失败，再修服务端并重走原流程。验证奖励时同时检查逐关明细、动画增量、实际入账和重新读取，避免把显示叠加误判为重复发奖。
 
 ## 按问题选读
 
@@ -29,13 +36,18 @@ description: 在 pazuani-server 中排查 Android 6.3.0 原包与服务端的协
 | 走格、守卫、钥匙、技能 | QUEST_V63000.md、QUEST_KEYS.md、QUEST_ABILITIES.md | quest_campaign、quest_guard、quest_keys、quest_abilities |
 | 双六、好友、首页 | BOARD_FRIEND_STEPS.md、BOARD_HOME.md | board_friend_steps、board_home、quest_greetings |
 | 普通合战与掉落 | BATTLE_LIVE.md、BATTLE_DROPS.md | normal_campaign、battle_drops、battle_drop_slots |
-| 协战与生存 | RAID_COOP.md、SURVIVAL_EXIT.md | raid_coop、survival_exit、challenge_live |
-| 强化、觉醒、加护 | SYNTHESIS_BONUS.md、AWAKENING_SLOTS.md、GRACE_LIVE.md | synthesis_bonus、awakening_slots、grace_live |
+| 妖魔与协战 | RAID_COOP.md | raid_coop、raid_live |
+| 生存战、撤退与补发 | CHALLENGE_BATTLES.md、SURVIVAL_EXIT.md | survival_exit、survival_pending、challenge_live、helper_rewards |
+| 编队、饭屋、任务盖章 | FORMATION_LIVE.md、RESTAURANT_HOME.md、SECONDARY_LIVE.md | formation_live、restaurant、secondary_live |
+| 强化、觉醒、加护 | GROWTH_LIVE.md、SYNTHESIS_BONUS.md、AWAKENING_SLOTS.md、GRACE_LIVE.md | growth_live、synthesis_bonus、awakening_slots、grace_live |
 | 待机室与出售 | STORAGE_RETURN.md、AWAKENED_SALE.md | storage_return、awakened_sale、stock_live |
 
 **探索首进仍未根治。** 除非有新证据，不复试预下载首图或全图、改变传输封装、延迟回复、重复进图、公告跳转及战斗恢复。清单下载只写盘，建格需内存中的 TextAsset。原包只检查一次队列。区分固定首图冷启动、助战期间换图、移动后好友同格、守卫战返回。提出新方案前，指出哪个参数被哪个分支读取、会在哪一帧前改变什么状态。未找到新路径就记录限制，继续独立玩法。不能把 50 图服务端通过写成客户端黑屏已消失。
 
 ## TDD 与回归
+
+- 单人按原包队列重放。另测断线重发、同一素材争用、不同账号首次写入。用临时 MySQL 8 的同步点和 InnoDB 死锁记录定位锁顺序、索引扫描及空区间锁。先检查存档锁、规则读取与主键关联，确需复用写入队列时在开启事务前进入，提交后释放。
+- 跨账号结算按固定顺序锁参与者。妖魔首次归零统一结算，迟报只读原目标的结果。友情点、战斗收据和奖励展示分别核对，不因客户端重发而重复发放。具体规则见专题，勿跨玩法套用。
 
 复用 `tests/test_simulated_routes.py` 的 SignedRequestCase.post 或 `tests/test_board_events.py` 的 BoardEventCase.act。从新档通过签名 HTTP 入口先复现失败，再修实际分支。按影响补测重复请求、跨玩家隔离、失败回滚或重读余额。测试桩只进隔离测试。用例精确断言经验或掉落时控制随机来源。
 
