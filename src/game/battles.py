@@ -123,12 +123,14 @@ def award(tx, user, money, xp):
     current = commander_state.award_in_transaction(tx, user, xp, curve, resources)
     state = spend(tx, user)
     levels = []
-    for pos in (old, current) if current.level != old.level else (current,):
-        level = dict(pl_lv=pos.level, pl_nextexp=pos.next_experience,
-                     pl_maxconsumption=commander_state.recovery_rules(pos.level, resources).stamina_max)
+    # MyPageResult.ApplyLevelUp2GlobalData looks up L and L+1 for each step.
+    for number in range(old.level, current.level + 1):
+        threshold = numeric_rules.commander_cumulative_experience_for_level(number + 1, curve["experience_formula"])
+        level = dict(pl_lv=number, pl_nextexp=threshold,
+                     pl_maxconsumption=commander_state.recovery_rules(number, resources).stamina_max)
         for field, key in (("pl_maxcost", "max_team_cost"), ("pl_maxfriend", "max_friends")):
             rule = curve[key]
-            level[field] = min(rule["cap"], rule["base"] + rule["per_level"] * (pos.level - 1))
+            level[field] = min(rule["cap"], rule["base"] + rule["per_level"] * (number - 1))
         levels.append(level)
     return dict(lv_param=levels, now_bp=state["bp"], now_stamina=state["stamina"])
 

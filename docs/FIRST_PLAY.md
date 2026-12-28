@@ -2,6 +2,12 @@
 
 ## 服务端验收
 
+[登录到重登](../tests/test_game_http_journey.py) 在临时 MySQL 上启动回环 HTTP 服务，经过与正式服相同的 ServerHandler 和代理头校验。用项目的 Mobage 桥接接口取得账号，按 6.3.0 的 NetworkManager 第 697–711、1000–1002 行、_FetchToken_d__250 第 74、111–123 行及 _SendVerifier_d__253 第 41–72、98–103 行提交令牌。SDK 和 Unity 使用不同设备标识。按 SystemTask 第 335–385 行、TitleDirector 第 86–93、703–708 行检查启动参数、教程进度和账号状态，再从标题分流。行号对应原包恢复目录的各类方法转储。
+
+同一账号完成创档、首战、领取黑卷和普通合战 2001，退出 SDK 后验证旧会话不能再授权，重新进入首页核对库存和黑卷。测试使用空资源清单，按首次启动规则初始化卡池，不覆盖资源下载、第三方 Mobage 服务和真机显示。
+
+[三条初选续战](../tests/test_tutorial_live.py) 的 StarterResumeTests 以三个新账号分别选择 0、1、2。按 FirstPlayDirector 第 516–533、659–678 行和 INetReqMyPage 第 51–89 行核对首战恢复时的初选下标、出战武将和首页状态。新会话重取首战沿用原返回键，结算后再换会话读取进度 8，重复领奖只得一张黑卷。完成后标题返回首页，首页主将分别为 1、5、9。测试按 AccountServer 启动顺序初始化道具定义，仅更换签名请求中的会话标识，不验证外部 SDK 登录或客户端画面。
+
 从创档进入首战，在重建服务后领取教程黑卷，使用该卷抽取已配置武将并进入物语 101。对应 [启动到抽取](../tests/test_update_mobaname.py)、[首战和重播](../tests/test_tutorial_live.py)、[黑卷并发](../tests/test_black_scroll.py)。三者都使用正式签名分派和临时 MySQL，测试名单只在隔离库启用。
 
 | 阶段 | 客户端证据与服务端行为 |

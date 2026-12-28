@@ -1,11 +1,63 @@
 """Signed Android 6.3.0 first-play requests with the production route policy."""
 
 from concurrent.futures import ThreadPoolExecutor
+import tempfile
 
 import database.definitions
 import database.player
-from game import tutorial_catalog
+from game import service, tutorial_catalog
 from tests import test_character_definitions, test_simulated_routes
+from tests.mysql_instance import test_db
+
+
+class StarterResumeTests(test_simulated_routes.SignedRequestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.db = test_db(tmp.name)
+        database.player.initialize_saves(self.db)
+        self.config = (b"test-cipher", b"test-signature", 63000)
+        self.catalog = service.load_character_catalog(self.db)
+        self.tutorial_definitions = tutorial_catalog.load(self.db, self.catalog)
+        self.placeholder_defaults = False
+
+    def test_resume_at_first_battle_and_gift_for_each_starter(self):
+        for selection, starter in enumerate((1, 5, 9)):
+            with self.subTest(selection=selection):
+                user = str(50 + selection)
+                session = "new"
+
+                def action(name, **fields):
+                    return self.post("request_" + name, user, session_id=session, **fields)
+
+                action("update_mobaname")
+                self.assertEqual(action("title_param", vc="63000")["br"], 0)
+                action("savedata_create", character_id=selection, inviteCode="")
+                action("init_savedata")
+                first = action("new_tutorial", cam_mode=False)
+                session = "resume"
+                self.assertEqual(action("title_param", vc="63000")["br"], 2)
+                action("init_savedata")
+                battle = action("new_tutorial", cam_mode=False)
+                self.assertEqual(battle["battleSeq"]["return_key"], first["battleSeq"]["return_key"])
+                self.assertEqual(action("mypage")["user_status"]["chara_id"], selection)
+                team = action("battle_compo", help=0, discovery=0, big_boss=False)["equip_array"]
+                self.assertEqual([c["char_id"] for c in team], [starter, -1, -1, -1, -1])
+                action("set_adv_part_play_flag", adv_part_id=1, event_type=1)
+                action("useStamina", area_id=1, cam_mode=False, use_stamina=-1)
+                action("battle_clr", **FirstPlayTests.result)
+                action("set_adv_part_play_flag", adv_part_id=1, event_type=2)
+                session = "gift"
+                self.assertEqual(action("tutorial_progress"), {"progress": 8, "new_tutorial": True})
+                self.assertEqual(action("title_param", vc="63000")["br"], 2)
+                action("tutorial_clear")
+                action("tutorial_clear")
+                self.assertEqual(action("title_param", vc="63000")["br"], 1)
+                status = action("mypage")["user_status"]
+                self.assertEqual((status["chara_id"], status["tutorial_step"], status["new_tutorial"]),
+                                 (starter, 9, False))
+                scroll, = action("user_item")["user_items"]
+                self.assertEqual((scroll["item_id"], scroll["num"]), (22, 1))
 
 
 def connected_groups(board):

@@ -54,4 +54,6 @@ TitleDirector 第 425–448 行从一个 BattleSaveData 读取返回键。GameGa
 
 ## 服务端验证
 
+Android 6.3.0 的 `MyPageResult.ApplyLevelUp2GlobalData` 在 ARM64 RVA 0x5E9F78–0x5E9FA8 分别调用 `FindLvBaseStatus(L)` 和 `FindLvBaseStatus(L+1)`。缺任一项就提前返回。0x5E9FB4–0x5EA008 逐级更新统帅等级、经验区间、各项上限和当前士气、斗志。因此结算 `lv_param` 要包含结算前等级至结算后等级之间的每一级。签名回归用隔离排期的 400 经验验证 1–4 级，并与回到主页后的等级、余额和上限对照。经验曲线仍取项目配置。
+
 [正式分派测试](../tests/test_battle_live.py)覆盖排期错误、剧情关联、重复扣费、重复结算和任务冲突。[默认排期测试](../tests/test_normal_campaign.py)使用新库逐区解锁，[掉落测试](../tests/test_battle_drops.py)检查换区、容量、并发和养成，[助战测试](../tests/test_support_live.py)核对双方入账与通知。[75 话顺序测试](../tests/test_story_stages.py)逐话执行选关、预览、剧情查询与回执、取序列、确认士气、结算和任务上报，复查余额和另一存档的进度。仅验证服务端，未操作游戏客户端。

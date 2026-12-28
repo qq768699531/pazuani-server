@@ -48,6 +48,27 @@ class LiveBattleTests(SignedRequestCase):
         self.assertFalse(self.post("request_battle_return_check", **key)["battle"])
         self.post("request_battle_clr", **clear, expected=400)
 
+    def test_result_can_apply_each_level_before_returning_home(self):
+        area = dict(stage_id=3, stage_name="Test", adv_part_id=0, area_id=4, area_name="First",
+                    requires=[], area_consumption=4, money=8, exp=400, bg_id=3, bgm_id=1,
+                    boss_bgm_id=2, game_time=60, enemies=[dict(chara_id=73, lv=2)])
+        (self.db.runtime / "battle_v63000.json").write_text(json.dumps([area]), encoding="utf-8")
+        args = dict(cam_mode=False, area_id=4)
+        self.post("request_mypage_battle_start", **args)
+        self.post("request_battleSeq", **args, help_user_id=0)
+        self.post("request_useStamina", **args, use_stamina=-1)
+        result = self.post("request_battle_clr", btlclr_json='{"area_id":4}', b_survival=0,
+                           b_sugoroku=0, sugoroku_id=0, puzzle_mission_clear_num=0, medal_boost_rate=1.0)
+        levels = result["lv_param"]
+        self.assertEqual([(row["pl_lv"], row["pl_nextexp"], row["pl_maxconsumption"]) for row in levels],
+                         [(1, 100, 20), (2, 221, 20), (3, 365, 20), (4, 534, 25)])
+        home = self.post("request_mypage")
+        user = home["user_status"]
+        self.assertEqual((user["lv"], user["exp"], user["stamina"], user["bp"]),
+                         (4, 400, result["now_stamina"], result["now_bp"]))
+        for key in ("pl_nextexp", "pl_maxconsumption", "pl_maxcost", "pl_maxfriend"):
+            self.assertEqual(levels[-1][key], home["lv_status"][key])
+
     def test_configured_area_spends_once_then_unlocks_next_on_settlement(self):
         first = dict(stage_id=12, stage_name="Test", adv_part_id=36, area_id=17, area_name="First", requires=[],
                      area_consumption=4, money=93, exp=21, bg_id=3, bgm_id=1, boss_bgm_id=2,
