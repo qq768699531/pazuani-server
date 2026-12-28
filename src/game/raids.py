@@ -1,5 +1,6 @@
 """Persistent shared raid. Only the finder and invited friends can join."""
 import math
+import threading
 from datetime import datetime, timezone
 
 from game import battles
@@ -11,7 +12,13 @@ import database.gacha
 import database.gift_store
 from game import friends
 from game import gacha, gifts
-from game import server_clock
+from game import server_clock, wallet
+
+
+# One game process serves all players. A request can touch several players
+# and a list refresh can retire the current boss. Queue before taking a DB
+# connection, never while holding a transaction or waiting for a battle.
+_raid_gate = threading.Lock()
 
 
 class RaidError(LookupError):
@@ -47,7 +54,7 @@ def _new(tx, user, catalog, level, now):
                 hp=maximum, hpMax=maximum, currentTime=now, escapeTime=now+3600,
                 escaped=False, finderID=number, finderName=friends._name(tx, user),
                 helpUsable=True, uniqueID=f"{number}-{level}")
-    raid = dict(boss=boss, char=char, battle_param=param, shared=False, hits={})
+    raid = dict(boss=boss, char=char, battle_param=param, shared=False, hits={}, fighting={})
     tx.store(user, "raid", raid)
     return raid
 
@@ -114,6 +121,8 @@ def _start(tx, user, owner, boss, raid, data, catalog):
     seq, area = battles.build(catalog, raid["char"], "妖魔討伐", boss["lv"], boss["hp"], cost,
                               battles.RATES[cost], enemy_param=raid["battle_param"])
     response = dict(param=dict(stage_name="妖魔討伐", area_array=[area]), seq=seq)
+    raid["fighting"][user] = seq["return_key"]
+    tx.store(owner, "raid", raid)
     tx.store(user, "raid_run", dict(uid=uid, owner=owner, cost=cost, helper=helper,
                                    skill_rates=puzzle_rules.reward_rates(tx, user, catalog, ally_skills=ally_skills),
                                    key=seq["return_key"], response=response))
@@ -121,11 +130,60 @@ def _start(tx, user, owner, boss, raid, data, catalog):
     return response
 
 
-def result(tx, user, data, now, pending):
+def _lock_attack(tx, reader, user, damage, now):
+    # Determine the lock set without first locking battle_nodes ranges. Recheck
+    # the current attack and boss under the save locks before crediting anyone.
+    pending = reader.snapshot(user, "raid_run")
+    if not pending:
+        return None
+    owner = pending["owner"]
+    accounts = {user, owner}
+    raid = reader.snapshot(owner, "raid")
+    if raid:
+        boss = raid["boss"]
+        if (boss["uniqueID"] == pending["uid"] and now < boss["escapeTime"]
+                and 0 < boss["hp"] <= damage):
+            accounts.update(hit["account"] for hit in raid["hits"].values())
+            accounts.update(raid["fighting"])
+    for account in sorted(accounts):
+        if not tx.save_exists(account):
+            raise RaidError(2008)
+    return pending
+
+
+def _settle(tx, raid, owner, metric):
+    """Called only on the live-to-defeated transition, inside the attack transaction."""
+    for hit in sorted(raid["hits"].values(), key=lambda row: row["account"]):
+        account = hit["account"]
+        finder = 10 if account == owner else 0
+        points = hit["damage_points"] + finder
+        before = tx.value(account, metric)
+        after = tx.add(account, metric, points)
+        if after - before != points:
+            raise OverflowError("raid points exceed the season limit")
+        give_medals(tx, account, "medal", points)
+        bonus = 100 * (after // 50 - before // 50)
+        hit["points"] = points
+        hit["bonus"] = bonus
+        if bonus:
+            wallet.change(tx, account, money=bonus)
+
+    # Keep the outcome on outstanding attacks, not an unbounded archive of
+    # defeated bosses. A late report must not touch a newer encounter.
+    for account, key in raid["fighting"].items():
+        run = tx.snapshot(account, "raid_run")
+        if run and run["key"] == key:
+            outcome = dict(boss=raid["boss"], shared=raid["shared"])
+            tx.store(account, "raid_run", dict(run, defeated=outcome))
+    raid["fighting"].clear()
+
+
+def result(tx, reader, user, data, now):
     damage, rate = data.get("damage"), data.get("medal_boost_rate", 1)
     if (type(damage) is not int or not 0 <= damage < 2**63 or type(rate) not in (int, float)
             or not 0 <= rate <= 3.4028235e38 or not math.isfinite(rate)):
         raise ValueError("invalid result")
+    pending = _lock_attack(tx, reader, user, damage, now)
     run = tx.snapshot(user, "raid_run")
     if not run:
         last = tx.snapshot(user, "raid_result")
@@ -135,7 +193,7 @@ def result(tx, user, data, now, pending):
     owner = run["owner"]
     if not pending or (owner, run["key"]) != (pending["owner"], pending["key"]):
         raise RaidError(2008)
-    raid = tx.snapshot(owner, "raid")
+    raid = run["defeated"] if "defeated" in run else tx.snapshot(owner, "raid")
     # The finder can refresh the list while an ally is fighting. The retired
     # target is dead or escaped. Report its final state without crediting a hit.
     if raid and raid["boss"]["uniqueID"] != run["uid"]:
@@ -147,25 +205,29 @@ def result(tx, user, data, now, pending):
     boss["hp"] -= actual
     raid["boss"]["hp"] = boss["hp"]
     victory = actual > 0 and not boss["hp"]
-    find = 10 if victory and owner == user else 0
-    points = (actual+9)//10
+    find = points = bonus = 0
     metric = f"raid_points.{now // 604800}"
     before = tx.value(user, metric)
     money, xp = (100, 20) if victory else (25, 5) if actual else (0, 0)
     money, xp = puzzle_rules.rewards(run, money, xp)
-    if actual:
-        hit = raid["hits"].setdefault(str(tx.public_id(user)), dict(count=0, damage=0, points=0))
-        hit["count"] += 1
-        hit["damage"] += actual
-        hit["points"] += points + find
-        after = tx.add(user, metric, points+find)
-        give_medals(tx, user, "medal", points+find)
-        money += 100 * (after // 50 - before // 50)
+    if "defeated" not in run and not boss["escaped"]:
+        del raid["fighting"][user]
+        if actual:
+            hit = raid["hits"].setdefault(str(tx.public_id(user)), dict(
+                account=user, count=0, damage=0, damage_points=0, points=0))
+            hit["count"] += 1
+            hit["damage"] += actual
+            hit["damage_points"] += (actual+9)//10
+        if victory:
+            _settle(tx, raid, owner, metric)
+            points = hit["damage_points"]
+            find = hit["points"] - points
+            bonus = hit["bonus"]
         tx.store(owner, "raid", raid)
     status = battles.award(tx, user, money, xp)
     result = dict(status, resultType=3 if boss["escaped"] else 1 if not boss["hp"] else 2,
-                  ryo=money, exp=xp, findPoint=find, damagePoint=points, beforeTotalPoint=before,
-                  bossParam=_boss(raid, now, owner == user), activeBoss=active_count(tx, user, now))
+                  ryo=money+bonus, exp=xp, findPoint=find, damagePoint=points, beforeTotalPoint=before,
+                  bossParam=_boss(raid, now, owner == user), activeBoss=active_count(reader, user, now))
     tx.store(user, "raid_result", dict(damage=damage, rate=rate, result=result))
     tx.store(user, "raid_run", None)
     return result
@@ -184,31 +246,26 @@ def active_count(tx, user, now):
     return 1 + sum(1 for _ in shared_bosses(tx, user, now))
 
 
-def _listed_bosses(tx, user, own, catalog, now):
+def _listed_bosses(tx, reader, user, own, catalog, now):
     if not own or not own["boss"]["hp"] or now >= own["boss"]["escapeTime"]:
         if own:
             tx.store(user, "raid_previous", own)
         level = own["boss"]["lv"]+1 if own else 1
         own = _new(tx, user, catalog, level, now)
-    return own, [_boss(own, now, True), *shared_bosses(tx, user, now)]
+    return own, [_boss(own, now, True), *shared_bosses(reader, user, now)]
 
 
 def handle(db, user, action, data, catalog):
-    now = server_clock.unix_seconds()
-    with database.activities.transaction(db) as tx:
-        if action == "bigboss_result":
-            # Lock stable save rows before locking any battle_nodes ranges.
-            # Replacing a raid removes and reinserts its nodes, which otherwise
-            # conflicts with a simultaneous attacker's lock on the adjacent run.
-            reader = database.activities.Activities(snapshot_reader(tx.definition_connection()))
-            pending = reader.snapshot(user, "raid_run")
-            if pending and not all(tx.save_exists(key) for key in sorted({user, pending["owner"]})):
-                raise RaidError(2008)
-        state = tx.tutorial_state(user)
-        if not state or not state[1] or not tx.party_members(user):
+    with _raid_gate, database.activities.transaction(db) as tx:
+        now = server_clock.unix_seconds()
+        # Listings and rankings do not need update locks on other players.
+        reader = database.activities.Activities(snapshot_reader(tx.definition_connection()))
+        access = reader if action == "bigboss_result" else tx
+        state = access.tutorial_state(user)
+        if not state or not state[1] or not access.party_members(user):
             raise RaidError(2010)
         if action == "bigboss_result":
-            return result(tx, user, data, now, pending)
+            return result(tx, reader, user, data, now)
         if action == "useBp":
             run = tx.snapshot(user, "raid_run")
             if not run:
@@ -219,7 +276,7 @@ def handle(db, user, action, data, catalog):
             raise ValueError("invalid page")
         own = tx.snapshot(user, "raid")
         if action in ("bigboss_top", "bigboss_list"):
-            own, bosses = _listed_bosses(tx, user, own, catalog, now)
+            own, bosses = _listed_bosses(tx, reader, user, own, catalog, now)
             if action == "bigboss_list":
                 start = max(0, page-1)*10
                 return dict(bossList=bosses[start:start+10], pageNo=page, pageNum=(len(bosses)+9)//10,
@@ -227,8 +284,8 @@ def handle(db, user, action, data, catalog):
             season = now // 604800
             end = datetime.fromtimestamp(server_clock.week_end(now), timezone.utc)
             metric = f"raid_points.{season}"
-            points = tx.value(user, metric)
-            return dict(num=len(bosses), rank=tx.rank(user, metric), point=points, noEntry=False, onSeason=True,
+            points = reader.value(user, metric)
+            return dict(num=len(bosses), rank=reader.rank(user, metric), point=points, noEntry=False, onSeason=True,
                         failure=False, adv_part_id=0, advPartPlayFlag=0, isStartEvent=False, isEndEvent=False,
                         e_month=end.strftime("%m"), e_day=end.strftime("%d"),
                         e_hour=end.strftime("%H"), e_minute=end.strftime("%M"), next_txt="妖魔討伐",

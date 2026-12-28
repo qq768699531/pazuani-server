@@ -4,7 +4,9 @@ from concurrent.futures import ThreadPoolExecutor
 from threading import Barrier
 from unittest.mock import patch
 
+import database.activities
 import database.player
+from game import raids
 from tests.test_simulated_routes import SignedRequestCase
 
 
@@ -23,6 +25,119 @@ class CooperativeRaid(SignedRequestCase):
     def start(self, user):
         return self.post("request_bigboss_battleSeq", user, **self.target, use_bp=1, helper_id=-1)
 
+    def balances(self):
+        with database.activities.transaction(self.db) as tx:
+            return {user: (tx.wallet_balance(user)[0], tx.commander_experience(user), tx.item_count(user, 18))
+                    for user in ("1", "2")}
+
+    def test_only_defeat_credits_each_contributor_including_offline_finder(self):
+        before = self.balances()
+        for damage in (201, 199):
+            self.start("1")
+            first = self.post("request_bigboss_result", "1", damage=damage)
+            self.assertEqual((first["ryo"], first["exp"], first["findPoint"], first["damagePoint"]),
+                             (25, 5, 0, 0))
+        self.assertEqual(self.post("request_bigboss_top", "1")["point"], 0)
+        self.assertEqual(self.balances()["1"], (before["1"][0]+50, before["1"][1]+10, 0))
+        self.start("2")
+        last = self.post("request_bigboss_result", "2", damage=500)
+        self.assertEqual((last["ryo"], last["exp"], last["findPoint"], last["damagePoint"]),
+                         (100, 20, 0, 10))
+        after = self.balances()
+        # Round each attack independently. 21 + 20 + 10 finder points crosses 50.
+        self.assertEqual(after["1"], (before["1"][0]+150, before["1"][1]+10, 51))
+        self.assertEqual(after["2"], (before["2"][0]+100, before["2"][1]+20, 10))
+        self.assertEqual(self.post("request_bigboss_result", "1", damage=199), first)
+        self.assertEqual(self.post("request_bigboss_result", "2", damage=500), last)
+        self.assertEqual(self.post("request_bigboss_top", "1", session_id="return")["point"], 51)
+        self.assertEqual(self.post("request_bigboss_top", "2")["point"], 10)
+        self.assertEqual(self.balances(), after)
+
+    def test_escape_keeps_individual_battle_income_only(self):
+        self.start("2")
+        before = self.balances()["2"]
+        self.post("request_bigboss_result", "2", damage=100)
+        with patch("game.server_clock.unix_seconds", return_value=self.boss["escapeTime"]):
+            self.post("request_bigboss_list", "1")
+            self.assertEqual(self.post("request_bigboss_top", "2")["point"], 0)
+            self.assertEqual(self.balances()["2"], (before[0]+25, before[1]+5, 0))
+
+    def test_contributor_can_be_fighting_another_boss_when_awarded(self):
+        self.start("2")
+        self.post("request_bigboss_result", "2", damage=100)
+        own = self.post("request_bigboss_list", "2", page_no=1)["bossList"][0]
+        active = self.post("request_bigboss_battleSeq", "2", uid=own["uniqueID"],
+                           finder_id=own["finderID"], lv=own["lv"], use_bp=1, helper_id=-1)
+        self.start("1")
+        self.post("request_bigboss_result", "1", damage=400)
+        self.assertTrue(self.post("request_battle_return_check", "2",
+                                  return_key=active["seq"]["return_key"])["bigboss"])
+        self.assertEqual(self.balances()["2"][2], 10)
+        result = self.post("request_bigboss_result", "2", damage=500)
+        self.assertEqual((result["beforeTotalPoint"], result["damagePoint"], result["findPoint"],
+                          result["ryo"]), (10, 50, 10, 200))
+        self.assertEqual(self.balances()["2"][2], 70)
+
+    def test_uninvolved_finder_and_late_attacker_do_not_receive_credit(self):
+        self.start("1")
+        self.start("2")
+        before = self.balances()
+        self.post("request_bigboss_result", "2", damage=500)
+        late = self.post("request_bigboss_result", "1", damage=500)
+        self.assertEqual((late["resultType"], late["ryo"], late["exp"], late["damagePoint"], late["findPoint"]),
+                         (1, 0, 0, 0, 0))
+        self.assertEqual(self.balances()["1"], before["1"])
+        self.assertEqual(self.balances()["2"][2], 50)
+
+    def test_simultaneous_retries_of_last_attack_have_one_receipt(self):
+        self.start("1")
+        self.post("request_bigboss_result", "1", damage=200)
+        self.start("2")
+        ready = Barrier(2, timeout=10)
+
+        def finish(session):
+            ready.wait()
+            return self.post("request_bigboss_result", "2", session_id=session, damage=300)
+
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            first, second = pool.map(finish, ("original", "retry"))
+        self.assertEqual(first, second)
+        self.assertEqual(first["resultType"], 1)
+        history = self.post("request_bigboss_history", **self.target, page_no=1)["historys"]
+        self.assertEqual([(h["user_id"], h["attackNum"], h["attackTotalValue"]) for h in history],
+                         [(2, 1, 300), (1, 1, 200)])
+        for row in history:
+            self.assertEqual(self.post("request_bigboss_top", str(row["user_id"]))["point"], row["point"])
+
+    def test_final_awards_roll_back_together_and_retry_once(self):
+        self.start("1")
+        self.post("request_bigboss_result", "1", damage=200)
+        key = self.start("2")["seq"]["return_key"]
+        before = self.balances()
+        paid = []
+        grant = raids.give_medals
+
+        def fail_second(tx, user, kind, amount):
+            paid.append(user)
+            if len(paid) == 2:
+                raise LookupError("second participant cannot receive medals")
+            grant(tx, user, kind, amount)
+
+        with patch("game.raids.give_medals", side_effect=fail_second):
+            self.post("request_bigboss_result", "2", damage=300, expected=400)
+        self.assertCountEqual(paid, ["1", "2"])
+        self.assertEqual(self.balances(), before)
+        self.assertTrue(self.post("request_battle_return_check", "2", return_key=key)["bigboss"])
+        history = self.post("request_bigboss_history", **self.target, page_no=1)
+        self.assertEqual(history["bossParam"]["hp"], 300)
+        self.assertEqual(len(history["historys"]), 1)
+        result = self.post("request_bigboss_result", "2", damage=300)
+        after = self.balances()
+        for user in after:
+            self.assertGreater(after[user][2], before[user][2])
+        self.assertEqual(self.post("request_bigboss_result", "2", damage=300), result)
+        self.assertEqual(self.balances(), after)
+
     def test_concurrent_attacks_share_one_hp_budget_and_replay_each_receipt(self):
         users = ("1", "2")
         ready = Barrier(2, timeout=10)
@@ -34,7 +149,8 @@ class CooperativeRaid(SignedRequestCase):
 
         with ThreadPoolExecutor(max_workers=2) as pool:
             results = dict(zip(users, pool.map(finish, users)))
-        self.assertCountEqual([result["damagePoint"] for result in results.values()], [35, 15])
+        self.assertCountEqual([result["damagePoint"] for result in results.values()], [0, 15])
+        self.assertEqual(sum(row[2] for row in self.balances().values()), 60)
         self.assertCountEqual([result["resultType"] for result in results.values()], [1, 2])
         for user in users:
             retry = self.post("request_bigboss_result", user, damage=350, medal_boost_rate=1, session_id="retry")
@@ -71,6 +187,22 @@ class CooperativeRaid(SignedRequestCase):
         self.assertEqual((live["uniqueID"], live["hp"]), (fresh["uniqueID"], fresh["hp"]))
         hit, = self.post("request_bigboss_history", "2", **self.target, page_no=1)["historys"]
         self.assertEqual((hit["user_id"], hit["attackTotalValue"]), (1, 500))
+
+    def test_late_attack_keeps_its_defeat_result_across_two_new_bosses(self):
+        self.start("2")
+        self.start("1")
+        self.post("request_bigboss_result", damage=500)
+        other, = self.post("request_bigboss_list", page_no=1)["bossList"]
+        self.post("request_bigboss_battleSeq", uid=other["uniqueID"], finder_id=other["finderID"],
+                  lv=other["lv"], use_bp=1, helper_id=-1)
+        self.post("request_bigboss_result", damage=other["hp"])
+        current, = self.post("request_bigboss_list", page_no=1)["bossList"]
+        before = self.balances()
+        late = self.post("request_bigboss_result", "2", damage=350)
+        self.assertEqual(late["bossParam"]["uniqueID"], self.target["uid"])
+        self.assertEqual((late["resultType"], late["bossParam"]["hp"], late["damagePoint"]), (1, 0, 0))
+        self.assertEqual(self.balances(), before)
+        self.assertEqual(self.post("request_bigboss_list", page_no=1)["bossList"][0]["hp"], current["hp"])
 
     def test_expired_target_reports_escape_after_finder_refresh(self):
         self.start("2")
