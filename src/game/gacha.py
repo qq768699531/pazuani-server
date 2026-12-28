@@ -361,7 +361,7 @@ def grant_unit(transaction, user, catalog, char, *, level=None):
     return GrantBatch(transaction, user, catalog).grant(char, level=level)
 
 
-def apply_stock_settings(transaction, user, unit):
+def apply_stock_settings(transaction, user, unit, catalog):
     """项目约定。按序号选择首个可觉醒的据点同款，自动觉醒免手续费，无目标则保留新卡。"""
     char, serial = unit["char_id"], unit["serial_no"]
     sell, awaken = transaction.character_settings(user, char)
@@ -381,6 +381,7 @@ def apply_stock_settings(transaction, user, unit):
             updated, _ = synthesis.calculate(target, [unit], "awake", rules, None,
                                               capability=transaction.grace_capability(char),
                                               campaign_active=False)
+            character_definitions.project_awake_model(updated["awake_param"], catalog[char])
             updated["skill"] = puzzle_rules.active_skills(unit["param"], updated["awake_param"]["lv"])
             inv.synthesis_update_character(user, char, target["serial_no"],
                                             character_inventory._encode_character(updated))
@@ -599,7 +600,7 @@ def _draw(transaction, user_id, count, request_id, catalog, random_pool, mode, t
             unit = grant_unit(transaction, user_id, catalog, char_id, level=captured_level)
             # MyPageCommonDarumaResult.Obj.SetChara consumes this flag for each new card.
             if mode != "boss":
-                apply_stock_settings(transaction, user_id, unit)
+                apply_stock_settings(transaction, user_id, unit, catalog)
             results.append(unit)
             continue
         total, last_serial = transaction.inventory_capacity(user_id, char_id)

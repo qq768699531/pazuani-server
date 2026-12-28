@@ -53,9 +53,9 @@ def read_connection(db, *, character_id=None):
     rows = db.execute(_SQL["select_characters"], (character_id,)).fetchall()
     if character_id is not None and not rows:
         raise LookupError("character not found")
-    characters = [dict(zip(("id", "name", "model_id", "star_id", "awake_model_id"), row[:5]))
+    characters = [dict(zip(("id", "name", "model_id", "star_id", "awake_model_id", "costume_model_id"), row[:6]))
                   for row in rows]
-    collections = [{"id": row[0], "collection_no": row[5]} for row in rows]
+    collections = [{"id": row[0], "collection_no": row[6]} for row in rows]
     parameters = []
     for row in db.execute(_SQL["select_parameters"], (character_id,)):
         param_end = 1 + len(fields.CHARACTER)

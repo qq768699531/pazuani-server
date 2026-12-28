@@ -3,7 +3,7 @@ import argparse
 from copy import deepcopy
 from collections import Counter
 from pathlib import Path
-from tools.research_db import configured, research_transaction, parameter_columns
+from tools.research_db import configured, research_transaction
 
 from game.character_sources import research_data
 from game import character_definitions
@@ -310,7 +310,7 @@ def _apply_artwork_stats(db, entry, target):
     special_id = special[0][0] if len(special) == 1 else None
     if special_id is not None:
         db.execute("DELETE FROM character_special_overrides WHERE id=?", (target,))
-    db.execute("""UPDATE character_parameters SET cost=?, em_hpmax=?, em_atmax=?, em_remax=?,
+    db.execute("""UPDATE character_parameters JOIN character_skills USING(id) SET cost=?, em_hpmax=?, em_atmax=?, em_remax=?,
                   special_id=coalesce(?,special_id) WHERE id=?""",
                (entry["cost"], entry["maxHp"], entry["maxAttack"], entry["maxRecovery"],
                 special_id, target))
@@ -330,7 +330,7 @@ def apply_artwork(db, eligible, approved, quest):
         approved[str(card["model"])] = dict(card, name=original["name"], collectionNo=int(number),
                                              attribute=original["attribute"].replace("火", "炎"))
     owners = {}
-    for model, count in db.execute("SELECT model_id, count(*) FROM characters GROUP BY model_id"):
+    for model, count in db.execute("SELECT model_id, count(*) FROM character_models GROUP BY model_id"):
         owners[model] = count
     changed = []
     for raw, entry in approved.items():
@@ -341,12 +341,12 @@ def apply_artwork(db, eligible, approved, quest):
         name = entry["name"]
         attr = puzzle_rules.ATTRIBUTES.index(entry["attribute"]) if "attribute" in entry else None
         placeholder = f"Character {model}"
-        if not db.execute("""SELECT 1 FROM characters c JOIN character_parameters p ON c.id=p.id
-                             WHERE c.id=? AND c.name=? AND p.em_name=c.name AND c.model_id=?
+        if not db.execute("""SELECT 1 FROM characters c JOIN character_models m USING(id)
+                             WHERE c.id=? AND c.name=? AND m.model_id=?
                                AND c.star_id=0""",
                           (key, placeholder, model)).fetchone():
             continue
-        existing = db.execute("SELECT id, model_id, collection_no FROM characters WHERE name=?", (name,)).fetchall()
+        existing = db.execute("SELECT id, model_id, collection_no FROM characters JOIN character_models USING(id) WHERE name=?", (name,)).fetchall()
         if "collectionNo" in entry:
             # Correct only the original quest import. Keep both templates and their independent No.
             if len(existing) != 1 or existing[0][2] != entry["collectionNo"]:
@@ -355,19 +355,18 @@ def apply_artwork(db, eligible, approved, quest):
             if owners[old] != 1 or str(old) in approved:
                 continue
             if not db.execute("""SELECT 1 FROM characters c JOIN character_parameters p ON p.id=c.id
-                    JOIN seed_characters s ON s.id=c.id AND s.model_id=c.model_id
+                    JOIN character_models m ON m.id=c.id JOIN seed_character_models sm ON sm.id=c.id AND sm.model_id=m.model_id
                     WHERE c.id=? AND c.star_id=? AND p.em_attribute=?""",
                               (target, quest[str(entry["collectionNo"])]["stars"], attr)).fetchone():
                 continue
             if "cost" in entry:
                 _apply_artwork_stats(db, entry, target)
             for identifier, new_model in ((target, model), (key, old)):
-                db.execute("UPDATE characters SET model_id=? WHERE id=?", (new_model, identifier))
-                db.execute("UPDATE character_parameters SET model_id=? WHERE id=?", (new_model, identifier))
+                db.execute("UPDATE character_models SET model_id=? WHERE id=?", (new_model, identifier))
         elif not existing:
             db.execute("UPDATE characters SET name=? WHERE id=?", (name, key))
-            db.execute("""UPDATE character_parameters SET em_name=?, em_attribute=coalesce(?,em_attribute)
-                          WHERE id=?""", (name, attr, key))
+            db.execute("""UPDATE character_parameters SET em_attribute=coalesce(?,em_attribute)
+                          WHERE id=?""", (attr, key))
         else:
             continue
         changed.append(model)
@@ -380,16 +379,17 @@ def assign_numbers(db, targets, candidates, reserved=(), inferred=None, unnumber
         raise ValueError("duplicate collection number")
     by_model = {}
     owners = {}
-    for key, model, no, name, stars, book, original in db.execute("""
-            SELECT c.id,c.model_id,c.collection_no,c.name,c.star_id,p.book_no,s.collection_no
-            FROM characters c JOIN character_parameters p ON c.id=p.id
-            LEFT JOIN seed_characters s ON s.id=c.id AND s.model_id=c.model_id"""):
+    for key, model, no, name, stars, original in db.execute("""
+            SELECT c.id,m.model_id,c.collection_no,c.name,c.star_id,s.collection_no
+            FROM characters c JOIN character_models m USING(id)
+            LEFT JOIN seed_character_models sm ON sm.id=c.id AND sm.model_id=m.model_id
+            LEFT JOIN seed_characters s ON s.id=sm.id"""):
         owners[no] = model
-        by_model[model] = key, no, name, stars, book, original
+        by_model[model] = key, no, name, stars, original
     pending = {}
     for model, number in targets.items():
-        key, current, _, _, book, _ = by_model[model]
-        if candidates.get(model) != key or current != book:
+        key, current, _, _, _ = by_model[model]
+        if candidates.get(model) != key:
             raise ValueError(f"inconsistent model {model}")
         if number != current:
             pending[model] = number
@@ -397,21 +397,18 @@ def assign_numbers(db, targets, candidates, reserved=(), inferred=None, unnumber
     # Only known unnumbered records may retain imported stats when displaced.
     incoming = set(pending.values())
     displaced = {owners[n] for n in incoming if n in owners} - pending.keys()
-    columns = ",".join(column for column in parameter_columns(db)
-                       if column not in ("book_no", "em_name", "star_id"))
     for model in displaced:
-        key, current, name, stars, book, original = by_model[model]
+        key, current, name, stars, original = by_model[model]
         # A title from the seed, a poster or a paired form has no priority
         # over a printed No. Keep that title and every other field on its model.
         seed = db.execute("SELECT name,star_id FROM seed_characters WHERE id=?", (key,)).fetchone()
         expected = (inferred or {}).get(model)
         if (model in reserved or candidates.get(model) != key or original is None
-                or book != current
                 or db.execute("SELECT 1 FROM character_special_overrides WHERE id=?", (key,)).fetchone()
                 or (model not in unnumbered and (
                     (name, stars) not in (seed, expected)
-                    or db.execute(f"""SELECT {columns} FROM character_parameters WHERE id=?
-                                      EXCEPT SELECT {columns} FROM seed_character_parameters WHERE id=?""",
+                    or db.execute("""SELECT * FROM character_parameters JOIN character_skills USING(id) WHERE id=?
+                                      EXCEPT SELECT * FROM seed_character_parameters JOIN seed_character_skills USING(id) WHERE id=?""",
                                   (key, key)).fetchone()))):
             raise ValueError(f"conflicting character for collection No.{current}")
     free = {by_model[m][1] for m in pending} - incoming
@@ -434,7 +431,6 @@ def assign_numbers(db, targets, candidates, reserved=(), inferred=None, unnumber
     assignments = [(number, candidates[model]) for model, number in pending.items()]
     db.executemany("UPDATE characters SET collection_no=-id-1 WHERE id=?", [(key,) for _, key in assignments])
     db.executemany("UPDATE characters SET collection_no=? WHERE id=?", assignments)
-    db.executemany("UPDATE character_parameters SET book_no=? WHERE id=?", assignments)
     return set(pending)
 
 
@@ -484,9 +480,9 @@ def restore(paths, *, commit=False, rates_only=False, correct_rates=False, types
             return changed
         # Match original identities even after edits or reviewed artwork exchanges.
         eligible = list(db.execute("""
-            SELECT c.model_id, c.id, c.collection_no FROM characters c
+            SELECT m.model_id, c.id, c.collection_no FROM characters c
             JOIN seed_characters s ON s.id=c.id
-            JOIN character_parameters p ON p.id=c.id AND p.model_id=c.model_id
+            JOIN character_models m ON m.id=c.id
             ORDER BY c.id
         """))
         if artwork:
@@ -531,8 +527,9 @@ def restore(paths, *, commit=False, rates_only=False, correct_rates=False, types
         skills = add_skills(db, records, [*ordinary, *levels, empty])
 
         def snapshot(identifier):
-            return db.execute("""SELECT c.name, c.star_id, p.*, o.id
+            return db.execute("""SELECT c.name, c.star_id, p.*, k.*, o.id
                 FROM characters c JOIN character_parameters p ON p.id=c.id
+                JOIN character_skills k ON k.id=c.id
                 LEFT JOIN character_special_overrides o ON o.id=c.id WHERE c.id=?""",
                               (identifier,)).fetchone()
 
@@ -554,7 +551,7 @@ def restore(paths, *, commit=False, rates_only=False, correct_rates=False, types
             db.execute("UPDATE characters SET name=?, star_id=coalesce(?,star_id) WHERE id=?",
                        (row["name"], row["stars"], identifier))
             db.execute("""
-                UPDATE character_parameters SET em_name=?, star_id=coalesce(?,star_id),
+                UPDATE character_parameters JOIN character_skills USING(id) SET
                     em_attribute=?, cost=coalesce(?,cost), em_maxlv=coalesce(?,em_maxlv),
                     em_hpmini=coalesce(?,em_hpmini), em_hpnow=coalesce(?,em_hpnow),
                     em_atmini=coalesce(?,em_atmini), em_remini=coalesce(?,em_remini),
@@ -562,7 +559,7 @@ def restore(paths, *, commit=False, rates_only=False, correct_rates=False, types
                     skill_1=coalesce(?,skill_1), skill_2=coalesce(?,skill_2),
                     skill_3=coalesce(?,skill_3), skill_4=coalesce(?,skill_4),
                     special_id=coalesce(?,special_id) WHERE id=?
-            """, (row["name"], row["stars"], attribute, row.get("cost"), row.get("maxLevel"),
+            """, (attribute, row.get("cost"), row.get("maxLevel"),
                   row.get("hp"), row.get("hp"), row.get("attack"), row.get("recovery"),
                   row.get("maxHp"), row.get("maxAttack"),
                   row.get("maxRecovery"), *slots, special_id, identifier))

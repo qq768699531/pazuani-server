@@ -158,6 +158,7 @@ def character_detail(path, character_id, *, form=False):
         "initial_values": _initial_values(character, parameter),
         "initial_revision": _initial_revision(character, parameter),
         "awake_model_id": character["awake_model_id"],
+        "costume_model_id": character["costume_model_id"],
         "grace_max": grace_max,
         "star_id": row["star_id"], "star_level": row["star_level"],
         "collection_no": row["collection_no"],
@@ -194,6 +195,9 @@ def _stat_values(changes):
 def _initial_changes(changes):
     values = {}
     for key, value in changes.items():
+        if key == "costume_model_id" and value is None:
+            values[key] = None
+            continue
         if not isinstance(value, str) or len(value) > 10 or not re.fullmatch(r"[0-9]+", value):
             raise ValueError("invalid character initial value")
         number = int(value)
@@ -240,6 +244,10 @@ def _apply_initial(db, identifier, character, parameter, values, characters):
             raise ValueError("model is referenced by a story character")
         character["model_id"] = model
         parameter["param"]["model_id"] = model
+    if "awake_model_id" in values:
+        character["awake_model_id"] = parameter["awake_param"]["awake_model_id"] = values["awake_model_id"]
+    if "costume_model_id" in values:
+        character["costume_model_id"] = values["costume_model_id"]
     if "lv" in values:
         maximum = character_synthesis.load_rules(db)["awakening_max_level"]
         if values["lv"] > maximum:
@@ -250,10 +258,11 @@ def _apply_initial(db, identifier, character, parameter, values, characters):
 
 
 def _save_initial(db, identifier, character, parameter):
-    db.execute(_STATEMENTS["update_character_model"], (character["model_id"], identifier))
+    db.execute(_STATEMENTS["update_character_model"],
+               (character["model_id"], character["awake_model_id"], character["costume_model_id"], identifier))
     awake = parameter["awake_param"]
     db.execute(_STATEMENTS["update_character_initial_values"],
-               (parameter["param"]["model_id"], *(awake[key] for key in _AWAKE_DEFAULTS),
+               (*(awake[key] for key in _AWAKE_DEFAULTS),
                 int(awake["lv_max"]), identifier))
 
 
@@ -262,9 +271,9 @@ def _save_character(db, change, identifier, grace_values, row, parameter, collec
     db.execute(_STATEMENTS["update_character_name"], (
         row["name"], row["star_id"], collection["collection_no"], identifier))
     db.execute(_STATEMENTS["update_character_parameters"],
-               (parameter["param"]["em_name"], parameter["param"]["em_attribute"],
-                parameter["param"]["rarity_id"], parameter["param"]["em_grace_max"],
-                parameter["skill_ids"]["em_cnat"], parameter["skill_ids"]["em_cnat2"],
+               (parameter["param"]["em_attribute"], parameter["param"]["em_grace_max"], identifier))
+    db.execute(_STATEMENTS["update_character_skills"],
+               (parameter["skill_ids"]["em_cnat"], parameter["skill_ids"]["em_cnat2"],
                 parameter["skill_ids"]["em_cnat3"], parameter["skill_ids"]["em_cnat4"],
                 identifier))
 
@@ -340,6 +349,7 @@ def _apply_character_fields(db, change, identifier, grace_values, collection, ro
             gift_store.check_scheduled_rewards(database.core.shared_reader(db), identifier,
                                                server_clock.unix_seconds(), collection_no=number)
         collection["collection_no"] = number
+        parameter["param"]["book_no"] = number
     if "name" in change:
         name = change["name"]
         if (not isinstance(name, str) or not name.strip() or len(name) > 100
@@ -412,7 +422,9 @@ def _form(row, parameter, collection, grace, parsed):
     special = parsed["param"]["em_spat"]
     data = dict(name=row["name"], star_id=str(row["star_id"]), collection_no=str(collection["collection_no"]),
                 attribute=str(parameter["param"]["em_attribute"]), grace_max=None if grace is None else str(grace),
-                model_id=str(row["model_id"]), **_statistics(parameter))
+                model_id=str(row["model_id"]), awake_model_id=str(row["awake_model_id"]),
+                costume_model_id=None if row["costume_model_id"] is None else str(row["costume_model_id"]),
+                **_statistics(parameter))
     data.update({f"skill_{i}": str(parameter["skill_ids"][key]) for i, key in enumerate(_SLOTS, 1)})
     data.update({key: str(special[key]) for key in _SPECIAL})
     data.update({"awake_" + key: str(parameter["awake_param"][key]) for key in _AWAKE_DEFAULTS})
@@ -422,7 +434,7 @@ def _form(row, parameter, collection, grace, parsed):
 
 
 def update_character_form(path, identifier, changes, expected):
-    from game.character_collection import is_costume
+    from game.character_collection import is_artwork_only
 
     if (type(identifier) is not int or not 0 <= identifier < 2 ** 31 or not isinstance(expected, str)
             or not isinstance(changes, dict) or not changes):
@@ -431,11 +443,13 @@ def update_character_form(path, identifier, changes, expected):
     for key, value in changes.items():
         if key == "name" or (key == "grace_max" and value is None):
             basic[key] = value
+        elif key in ("model_id", "awake_model_id", "costume_model_id"):
+            initial[key] = value
         elif not isinstance(value, str):
             raise ValueError("invalid character field")
         elif key in _STATISTICS:
             stats[key] = value
-        elif key == "model_id" or key in {"awake_" + k for k in _AWAKE_DEFAULTS}:
+        elif key in {"awake_" + k for k in _AWAKE_DEFAULTS}:
             initial[key.removeprefix("awake_")] = value
         elif key in (*_SPECIAL, "skill_1", "skill_2", "skill_3", "skill_4",
                      "attribute", "grace_max", "star_id", "collection_no") and re.fullmatch(r"-?[0-9]{1,10}", value):
@@ -452,7 +466,7 @@ def update_character_form(path, identifier, changes, expected):
             gift_store.revision(reader)
         records, indexes = definition_database.read_connection(db)
         catalog = character_definitions.parse(*records, indexes=indexes)
-        if identifier not in catalog or is_costume(identifier, catalog[identifier]):
+        if identifier not in catalog or is_artwork_only(identifier, catalog[identifier]):
             raise ValueError("not an editable character")
         row, parameter, collection = (next(r for r in records[i] if r["id"] == identifier) for i in (0, 1, 5))
         grace = {identifier: _grace_max(db, identifier)}

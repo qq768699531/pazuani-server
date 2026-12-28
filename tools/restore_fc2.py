@@ -4,7 +4,7 @@ import argparse
 from collections import Counter
 from pathlib import Path
 import re
-from tools.research_db import configured, research_transaction
+from tools.research_db import apply_fields, character_fields, configured, pristine_characters, research_transaction
 
 from game.character_sources import research_data
 from game import character_definitions
@@ -52,11 +52,10 @@ def reviewed(rows):
 def candidates(db):
     result = {}
     for key, model in db.execute("""
-            SELECT c.id,c.model_id FROM characters c JOIN seed_characters s ON s.id=c.id
-            JOIN character_parameters p ON p.id=c.id AND p.em_id=c.id AND p.model_id=c.model_id
-                AND p.em_name=c.name AND p.star_id=c.star_id AND c.collection_no=p.book_no
-            WHERE c.model_id IN
-                (SELECT model_id FROM characters GROUP BY model_id HAVING count(*)=1)"""):
+            SELECT c.id,m.model_id FROM characters c JOIN seed_characters s USING(id)
+            JOIN character_models m USING(id) JOIN character_parameters p USING(id)
+            WHERE m.model_id IN
+                (SELECT model_id FROM character_models GROUP BY model_id HAVING count(*)=1)"""):
         result[model] = key
     return result
 
@@ -136,11 +135,8 @@ def _previous_skills(previous, old, ids, fields):
 
 
 def supplement(db, key, row, ids, specials, previous=None):
-    def params(table):
-        cursor = db.execute(f"SELECT * FROM {table} WHERE id=?", (key,))
-        return dict(zip((column[0] for column in cursor.description), cursor.fetchone()))
-
-    old, seed = params("character_parameters"), params("seed_character_parameters")
+    old = character_fields(db, key)
+    seed = character_fields(db, key, seed=True)
     # A model moved away from another identified card must not inherit its
     # name, stats or ability. Clear only values attributable to that card.
     changes = {}
@@ -199,10 +195,7 @@ def supplement(db, key, row, ids, specials, previous=None):
     changes = {k: v for k, v in changes.items() if old[k] != v}
     if not changes:
         return False
-    db.execute("UPDATE characters SET name=?,star_id=? WHERE id=?",
-               (changes.get("em_name", old["em_name"]), changes.get("star_id", old["star_id"]), key))
-    columns = ",".join(f"{k}=?" for k in changes)
-    db.execute(f"UPDATE character_parameters SET {columns} WHERE id=?", (*changes.values(), key))
+    apply_fields(db, key, changes)
     return True
 
 
@@ -216,7 +209,8 @@ def paired_slots(db, targets, keys):
         key = keys[model]
         character = db.execute("""
             SELECT c.name,c.collection_no,s.name FROM characters c
-            JOIN seed_characters s ON s.id=c.id AND s.model_id=c.model_id WHERE c.id=?
+            JOIN seed_characters s USING(id) JOIN character_models m USING(id)
+            JOIN seed_character_models sm ON sm.id=c.id AND sm.model_id=m.model_id WHERE c.id=?
         """, (key,)).fetchone()
         if not character:
             raise ValueError(f"inconsistent paired model {model}")
@@ -226,7 +220,6 @@ def paired_slots(db, targets, keys):
             if name != original or "name" not in row:
                 raise ValueError(f"conflicting character for collection No.{current}")
             db.execute("UPDATE characters SET name=? WHERE id=?", (expected, key))
-            db.execute("UPDATE character_parameters SET em_name=? WHERE id=?", (expected, key))
             renamed.add(model)
         targets[model] = row["number"]
     return renamed
@@ -248,9 +241,8 @@ def special_ids(db, rows):
 def import_portraits(db):
     """Apply unnumbered evidence only to untouched definitions."""
     keys = candidates(db)
-    pristine = {r[0] for r in db.execute("""
-        SELECT id FROM (SELECT * FROM character_parameters INTERSECT SELECT * FROM seed_character_parameters) AS matching
-        EXCEPT SELECT id FROM character_special_overrides""")}
+    pristine = pristine_characters(db)
+    pristine.difference_update(r[0] for r in db.execute("SELECT id FROM character_special_overrides"))
     rows = {model: row for model, row, _ in research_data.portrait_evidence() if keys.get(model) in pristine}
     if not rows:
         return []
@@ -285,7 +277,7 @@ def unnumbered_owners(db, active, confirmed):
     panels = research_data.panels
     owners = set()
     for model, number, name, stars, cost in db.execute(
-            "SELECT model_id,book_no,em_name,star_id,cost FROM character_parameters"):
+            "SELECT model_id,collection_no,name,star_id,cost FROM characters JOIN character_models USING(id) JOIN character_parameters USING(id)"):
         if number not in confirmed:
             continue
         row = active.get(model)
@@ -312,7 +304,7 @@ def import_rows(db, rows):
         raise ValueError(f"unavailable character models: {sorted(unavailable)}")
     books = {row["number"]: row for row in rows if row["number"] and not row.get("ambiguous")}
     confirmed.update(row["number"] for row in active.values() if row.get("wikiNumber") and row["number"])
-    previous = {m: books[n] for m, n in db.execute("SELECT model_id,collection_no FROM characters")
+    previous = {m: books[n] for m, n in db.execute("SELECT model_id,collection_no FROM characters JOIN character_models USING(id)")
                 if m in targets and n in books and targets[m] != n}
     changed = paired_slots(db, targets, keys)
     variants = research_data.variants
@@ -324,7 +316,7 @@ def import_rows(db, rows):
     changed.update(research.assign_numbers(db, targets, keys, inferred=inferred, unnumbered=unnumbered))
     # The printed No. is sufficient to import data. An independent model
     # comparison is only needed to change which portrait occupies that No.
-    by_number = {no: m for no, m in db.execute("SELECT collection_no,model_id FROM characters") if m in keys}
+    by_number = {no: m for no, m in db.execute("SELECT collection_no,model_id FROM characters JOIN character_models USING(id)") if m in keys}
     pending = []
     for row in rows:
         if row.get("ambiguous") or "model" in row:

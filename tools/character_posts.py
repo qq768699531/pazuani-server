@@ -198,9 +198,8 @@ def atlas_status(path):
     from database import core
 
     with configured(path) as database, core.connect(database) as db:
-        rows = db.execute("""SELECT c.model_id, c.name, c.collection_no, c.star_id, p.cost FROM characters c
-                             JOIN character_parameters p ON p.id=c.id AND p.model_id=c.model_id
-                             AND p.em_name=c.name""")
+        rows = db.execute("""SELECT m.model_id, c.name, c.collection_no, c.star_id, p.cost FROM characters c
+                             JOIN character_models m USING(id) JOIN character_parameters p USING(id)""")
         return {(model, name.replace("・", "")): (number, star or None, cost if cost != 100 else None)
                 for model, name, number, star, cost in rows}
 

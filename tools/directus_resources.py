@@ -1,4 +1,4 @@
-"""Register the model bookmark on characters and the fixed star mapping."""
+"""Register the model bookmark on character_models and the fixed star mapping."""
 import argparse
 from contextlib import closing
 from pathlib import Path
@@ -24,11 +24,11 @@ def configure(pool, *, apply=False):
             c.execute(f"SELECT 1 FROM {table} WHERE collection='stars' LIMIT 1")
             if c.fetchone():
                 raise ValueError("existing stars metadata in " + table)
-        c.execute("""SELECT layout FROM directus_presets WHERE collection='characters'
+        c.execute("""SELECT layout FROM directus_presets WHERE collection='character_models'
                      AND user IS NULL AND role IS NULL AND bookmark IS NULL""")
         if c.fetchone() != ("tabular",):
             raise ValueError("missing character preset")
-        c.execute("""SELECT 1 FROM directus_presets WHERE collection='characters' AND user IS NULL
+        c.execute("""SELECT 1 FROM directus_presets WHERE collection='character_models' AND user IS NULL
                      AND role IS NULL AND (bookmark='模型资源' OR layout='pazuani-models')""")
         if c.fetchone():
             raise ValueError("existing model bookmark")
@@ -57,7 +57,7 @@ def configure(pool, *, apply=False):
         c.execute("""INSERT INTO directus_presets (collection,layout,layout_query)
                      VALUES ('stars','tabular',%s)""", (dump(layout),))
         c.execute("""INSERT INTO directus_presets (collection,bookmark,icon,layout)
-                     VALUES ('characters','模型资源','photo_library','pazuani-models')""")
+                     VALUES ('character_models','模型资源','photo_library','pazuani-models')""")
         print("Model bookmark", c.lastrowid)
         db.commit()
 

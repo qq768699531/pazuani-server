@@ -12,7 +12,7 @@ import unicodedata
 
 from game import character_reference
 from game.character_sources import research_data
-from game.character_collection import is_costume
+from game.character_collection import is_artwork_only
 from tools.character_cache import AuditCache
 from tools.research_paths import RESEARCH
 
@@ -56,10 +56,6 @@ def reported(row):
 
 
 def _check_catalog_fields(r, item, skills):
-    for left, right in (("id", "em_id"), ("name", "em_name"), ("model_id", "portrait"),
-                        ("star_id", "tier"), ("collection_no", "book_no")):
-        if r[left] != r[right]:
-            item["defects"].append(f"{left}≠{right}")
     attr = r["em_attribute"]
     # poster cards explicitly marked なし use the empty shape.
     valid_shape = bool(r["geo"]) or (r["geo"] == 0 and r["special"] == "なし")
@@ -86,11 +82,18 @@ def catalog(path):
         stars = dict(db.execute("SELECT star_id,star_level FROM stars"))
         # Match the server's v8 read-time provisional mapping.
         stars.update({0: 1, 2: 2, 3: 3, 4: 4, 5: 5, 6: 6, 7: 7})
-        query = """SELECT c.id,c.name,c.model_id,c.collection_no,c.star_id,
-                   p.id AS parameter_id,p.model_id AS portrait,p.star_id AS tier,p.*,
+        roles = defaultdict(set)
+        for awake, costume in db.execute("SELECT awake_model_id,costume_model_id FROM character_models"):
+            if awake:
+                roles[awake].add("觉醒")
+            if costume:
+                roles[costume].add("换装")
+        query = """SELECT c.id,c.name,m.model_id,c.collection_no,c.star_id,
+                   p.id AS parameter_id,p.*,k.skill_1,k.skill_2,k.skill_3,k.skill_4,
                    s.name AS special,coalesce(o.geo,e.em_geo) AS geo, o.id AS override_id
-                   FROM characters c LEFT JOIN character_parameters p USING(id)
-                   LEFT JOIN specials s ON s.id=p.special_id LEFT JOIN special_effects e ON e.id=s.effect_id
+                   FROM characters c JOIN character_models m USING(id) LEFT JOIN character_parameters p USING(id)
+                   LEFT JOIN character_skills k USING(id)
+                   LEFT JOIN specials s ON s.id=k.special_id LEFT JOIN special_effects e ON e.id=s.effect_id
                    LEFT JOIN character_special_overrides o ON o.id=c.id
                    ORDER BY c.collection_no,c.id"""
         result = db.execute(query)
@@ -99,7 +102,9 @@ def catalog(path):
             # The character identity takes precedence over duplicate columns from the optional parameter row.
             r = dict(zip(reversed(fields), reversed(row)))
             number, model = r["collection_no"], r["model_id"]
-            state = "换装" if is_costume(r["id"], {"model_id": model}) else "公开"
+            state = "公开"
+            if is_artwork_only(r["id"], {"model_id": model}):
+                state = "、".join(sorted(roles[model])) or "用途待核"
             item = dict(id=r["id"], number=number, model=model, state=state, name=r["name"],
                         stars=stars.get(r["star_id"]), special=r["special"], geo=r["geo"], defects=[])
             if r["parameter_id"] is None:

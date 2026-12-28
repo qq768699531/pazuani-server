@@ -4,15 +4,15 @@
 
 ## 审查结果
 
-按 [MySQL 表集合](../src/database/mysql_store.py) 的 PLAYER_TABLES 和 [定义表](../src/database/mysql_definitions.py) 顺序核对，共 62 + 31 = 93 张。点击表名可定位建表语句。编号仅用于本次审查。
+按 [MySQL 表集合](../src/database/mysql_store.py) 的 PLAYER_TABLES 和 [定义表](../src/database/mysql_definitions.py) 顺序核对，共 62 + 33 = 95 张。点击表名可定位建表语句。编号仅用于本次审查。
 
 |管理方式|单主键|联合主键|合计|允许的入口|
 |---|---:|---:|---:|---|
 |表单|6|0|6|优先用原生字段和表单，限指定字段。先接通版本校验与保存，再开写权限|
-|业务操作|23|8|31|原生列表、关联选择、操作表单能用则用，Python 执行完整命令，业务表禁直接增删改|
+|业务操作|25|8|33|原生列表、关联选择、操作表单能用则用，Python 执行完整命令，业务表禁直接增删改|
 |只读|16|12|28|按角色开放查询，敏感数据只提供脱敏摘要，禁止写入|
 |隐藏|23|5|28|业务角色无集合权限，不展示、不导出、不配置关联穿透|
-|总计|68|25|93|当前没有可无条件放开 CRUD 的游戏表|
+|总计|70|25|95|当前没有可无条件放开 CRUD 的游戏表|
 
 [Directus 集合限制](https://directus.com/docs/guides/data-model/collections)包含联合主键。武将加成和登录奖励已按用户要求改为自增主键，原键保留唯一约束。其余 25 张联合主键表保留原键。8 张业务操作表按所属对象成组提交，12 张查询表经现有或新增的受限只读接口展示，5 张隐藏表无需映射。不要让 Studio 把联合键的第一列当成唯一键。仅为展示不改表，不依赖跨库视图。单主键也要验证字符键、BIGINT 精度、类型和缺省值，尤其是玩家 ID、统帅经验和武将生命值。
 
@@ -116,39 +116,41 @@
 |63|[boss_combat_rules](../src/database/mysql_definitions.sql#L1)|`path`|隐藏|规|首领战规则按路径解码整套验证，禁止单行调整伤害或启用结算|
 |64|[character_grace_capabilities](../src/database/mysql_definitions.sql#L5)|`char_id`|业务操作|将|上限缺省或 0–2，降低前核已有实例加护槽，同步参数|
 |65|[character_initial_values](../src/database/mysql_definitions.sql#L8)|`path`|隐藏|规|全局初始等级和经验必须成对且等级非零，区别于单武将初值|
-|66|[character_parameters](../src/database/mysql_definitions.sql#L12)|`id`|业务操作|将|分统计与初值版本，核数值范围、觉醒上限、属性、技能槽、礼包等级及名称同步|
-|67|[character_progression_rules](../src/database/mysql_definitions.sql#L67)|`path`|隐藏|规|等级曲线和经验阈值须整套验证，核库存及奖励引用|
-|68|[character_special_overrides](../src/database/mysql_definitions.sql#L71)|`id`|业务操作|将|按武将核必杀类型、属性、图标和效果覆盖，与参数一起发布|
-|69|[character_synthesis_rules](../src/database/mysql_definitions.sql#L77)|`path`|隐藏|规|合成规则完整解码校验，消耗和结果在玩法事务内复核|
-|70|[characters](../src/database/mysql_definitions.sql#L81)|`id`|业务操作|将|已接入原生卡片、单条表单和模型资源共享书签，原图和觉醒图的头像、立绘由 model_id 虚拟生成并只读关联文件库，参数、加护和必杀覆盖同事务保存。核名称、图鉴号来源与礼包引用，持有含仓库时禁改星级，换模型须核资源、玩家、抽取及剧情引用，不开放显示开关|
-|71|[client_symbols](../src/database/mysql_definitions.sql#L89)|`enum_name,value`|只读|规|枚举名和值成对定位，保留协议符号，不允许任意新增取值|
-|72|[commander_progression_rules](../src/database/mysql_definitions.sql#L94)|`path`|隐藏|规|统帅曲线须与经验、好友容量及士气上限联验|
-|73|[economy_rules](../src/database/mysql_definitions.sql#L98)|`path`|隐藏|规|经济上限和货币规则整组核验，不允许用规则编辑代替资产操作|
-|74|[gacha_config](../src/database/mysql_definitions.sql#L102)|`id`|只读|规|单例 ID 固定，核初始配置和容量，日常池编辑走 draw_pool_config|
-|75|[home_menu_rules](../src/database/mysql_definitions.sql#L108)|`path`|隐藏|规|菜单项及条件按整套规则核对，不因可见而开放玩法|
-|76|[monster_definitions](../src/database/mysql_definitions.sql#L112)|`id`|只读|规|模板、模型、战斗属性和启用位仅供核对，未确认玩法保持关闭|
-|77|[recovery_rules](../src/database/mysql_definitions.sql#L125)|`path`|隐藏|规|上限、恢复间隔与统帅曲线联验，处理既有恢复锚点须经游戏逻辑|
-|78|[resource_only_characters](../src/database/mysql_definitions.sql#L129)|`id`|隐藏|规|仅保留来源记录，运行时资源完整性和换装关系由 atlas.publish 判定|
+|66|[character_parameters](../src/database/mysql_definitions.sql#L17)|`id`|业务操作|将|分统计与初值版本，核数值范围、觉醒上限、属性和礼包等级|
+|67|[character_progression_rules](../src/database/mysql_definitions.sql#L68)|`path`|隐藏|规|等级曲线和经验阈值须整套验证，核库存及奖励引用|
+|68|[character_special_overrides](../src/database/mysql_definitions.sql#L72)|`id`|业务操作|将|按武将核必杀类型、属性、图标和效果覆盖，与参数一起发布|
+|69|[character_synthesis_rules](../src/database/mysql_definitions.sql#L78)|`path`|隐藏|规|合成规则完整解码校验，消耗和结果在玩法事务内复核|
+|70|[characters](../src/database/mysql_definitions.sql#L82)|`id`|业务操作|将|集合隐藏，仅为武将卡片开放 ID、名称和图鉴号只读关联。身份、参数、加护和必杀覆盖通过模型表单同事务保存。核名称、图鉴号来源与礼包引用，持有含仓库时禁改星级，换模型须核资源、玩家、抽取及剧情引用，不开放显示开关|
+|71|[client_symbols](../src/database/mysql_definitions.sql#L88)|`enum_name,value`|只读|规|枚举名和值成对定位，保留协议符号，不允许任意新增取值|
+|72|[commander_progression_rules](../src/database/mysql_definitions.sql#L93)|`path`|隐藏|规|统帅曲线须与经验、好友容量及士气上限联验|
+|73|[economy_rules](../src/database/mysql_definitions.sql#L97)|`path`|隐藏|规|经济上限和货币规则整组核验，不允许用规则编辑代替资产操作|
+|74|[gacha_config](../src/database/mysql_definitions.sql#L101)|`id`|只读|规|单例 ID 固定，核初始配置和容量，日常池编辑走 draw_pool_config|
+|75|[home_menu_rules](../src/database/mysql_definitions.sql#L107)|`path`|隐藏|规|菜单项及条件按整套规则核对，不因可见而开放玩法|
+|76|[monster_definitions](../src/database/mysql_definitions.sql#L111)|`id`|只读|规|模板、模型、战斗属性和启用位仅供核对，未确认玩法保持关闭|
+|77|[recovery_rules](../src/database/mysql_definitions.sql#L124)|`path`|隐藏|规|上限、恢复间隔与统帅曲线联验，处理既有恢复锚点须经游戏逻辑|
+|78|[resource_only_characters](../src/database/mysql_definitions.sql#L128)|`id`|隐藏|规|仅保留来源记录，运行时资源完整性由 atlas.publish 判定，换装关系按 character_models 保存|
 
 ## 技能、必杀与剧情
 
 |序号|表与建表依据|主键|管理|缓存|校验及边界|
 |---:|---|---|---|---|---|
-|79|[skill_effects](../src/database/mysql_definitions.sql#L131)|`id`|业务操作|技|核整数范围、字段白名单、技能类型及效果版本，检查共享引用|
-|80|[skill_types](../src/database/mysql_definitions.sql#L150)|`type_index`|只读|规|类型索引由定义维护，文案另走 skill_type_labels|
-|81|[skills](../src/database/mysql_definitions.sql#L152)|`id`|表单|技|只改名称和描述，核原文、文本长度与 LV 重名，重解析完整目录，不改效果引用|
-|82|[special_effects](../src/database/mysql_definitions.sql#L157)|`id`|业务操作|技|核必杀类型、属性和效果整数字段，保留共享效果版本校验|
-|83|[special_types](../src/database/mysql_definitions.sql#L163)|`type_index`|只读|规|必杀类型索引仅供关联选择，不开放新增类型|
-|84|[specials](../src/database/mysql_definitions.sql#L165)|`id`|表单|技|仅名称和描述，核原文、长度及控制字符，重解析目录，保留独立命名空间|
-|85|[stars](../src/database/mysql_definitions.sql#L170)|`star_id`|只读|规|已接入只读集合，按 STAR_LEVELS 补齐缺失映射。武将改星级仍核持有者|
-|86|[story_characters](../src/database/mysql_definitions.sql#L173)|`id`|只读|启|剧情角色与可玩武将分开，核模型、星级和剧情引用|
-|87|[story_gift_definitions](../src/database/mysql_definitions.sql#L178)|`adv_part_id,event_type,id`|只读|启|按剧情、事件和礼物 ID 核素材定义及领取摘要，不更改历史发放|
-|88|[tutorial_selections](../src/database/mysql_definitions.sql#L192)|`selection`|只读|启|初选映射须指向有效武将，与教程剧情及发放一致|
-|89|[tutorial_stories](../src/database/mysql_definitions.sql#L195)|`selection,adv_part_id,area_id`|只读|启|按选项、篇章和区域核各事件引用，不能独立调整入口|
-|90|[skill_type_labels](../src/database/mysql_definitions.sql#L203)|`type_index`|表单|标|限已有类型索引，核名称、描述和旧版本，仅经类型文案入口保存|
-|91|[story_schedule](../src/database/mysql_definitions.sql#L205)|`part_id`|只读|剧|作为原生剧情列表和表单入口，按 position 读取基础篇章，编辑只写 story_edits，禁止直接修改前置关系和 JSON|
-|92|[story_actors](../src/database/mysql_definitions.sql#L207)|`id`|只读|剧|基础角色按 ID 解析，仅在编辑层覆盖出场模型和星级|
-|93|[story_edits](../src/database/mysql_definitions.sql#L209)|`id`|业务操作|剧|单例 ID 1，版本条件更新，核剧情图、前置不变、出场资源、星级、说话人及对白编译|
+|79|[skill_effects](../src/database/mysql_definitions.sql#L130)|`id`|业务操作|技|核整数范围、字段白名单、技能类型及效果版本，检查共享引用|
+|80|[skill_types](../src/database/mysql_definitions.sql#L149)|`type_index`|只读|规|类型索引由定义维护，文案另走 skill_type_labels|
+|81|[skills](../src/database/mysql_definitions.sql#L151)|`id`|表单|技|只改名称和描述，核原文、文本长度与 LV 重名，重解析完整目录，不改效果引用|
+|82|[special_effects](../src/database/mysql_definitions.sql#L156)|`id`|业务操作|技|核必杀类型、属性和效果整数字段，保留共享效果版本校验|
+|83|[special_types](../src/database/mysql_definitions.sql#L162)|`type_index`|只读|规|必杀类型索引仅供关联选择，不开放新增类型|
+|84|[specials](../src/database/mysql_definitions.sql#L164)|`id`|表单|技|仅名称和描述，核原文、长度及控制字符，重解析目录，保留独立命名空间|
+|85|[stars](../src/database/mysql_definitions.sql#L169)|`star_id`|只读|规|已接入只读集合，按 STAR_LEVELS 补齐缺失映射。武将改星级仍核持有者|
+|86|[story_characters](../src/database/mysql_definitions.sql#L172)|`id`|只读|启|剧情角色与可玩武将分开，核模型、星级和剧情引用|
+|87|[story_gift_definitions](../src/database/mysql_definitions.sql#L177)|`adv_part_id,event_type,id`|只读|启|按剧情、事件和礼物 ID 核素材定义及领取摘要，不更改历史发放|
+|88|[tutorial_selections](../src/database/mysql_definitions.sql#L191)|`selection`|只读|启|初选映射须指向有效武将，与教程剧情及发放一致|
+|89|[tutorial_stories](../src/database/mysql_definitions.sql#L194)|`selection,adv_part_id,area_id`|只读|启|按选项、篇章和区域核各事件引用，不能独立调整入口|
+|90|[skill_type_labels](../src/database/mysql_definitions.sql#L202)|`type_index`|表单|标|限已有类型索引，核名称、描述和旧版本，仅经类型文案入口保存|
+|91|[story_schedule](../src/database/mysql_definitions.sql#L204)|`part_id`|只读|剧|作为原生剧情列表和表单入口，按 position 读取基础篇章，编辑只写 story_edits，禁止直接修改前置关系和 JSON|
+|92|[story_actors](../src/database/mysql_definitions.sql#L206)|`id`|只读|剧|基础角色按 ID 解析，仅在编辑层覆盖出场模型和星级|
+|93|[story_edits](../src/database/mysql_definitions.sql#L208)|`id`|业务操作|剧|单例 ID 1，版本条件更新，核剧情图、前置不变、出场资源、星级、说话人及对白编译|
+|94|[character_models](../src/database/mysql_definitions.sql#L12)|`id`|业务操作|将|原生卡片、单条表单和模型资源书签。基础、觉醒和换装图片分别由明确模型生成文件关联。禁止修改派生列或绕过游戏服务操作|
+|95|[character_skills](../src/database/mysql_definitions.sql#L61)|`id`|业务操作|将|武将表单同事务读写技能槽，按技能类型和存在性校验，不单独开放集合|
 
 ## 实施顺序与放行条件
 

@@ -3,7 +3,7 @@ import json
 from game import character_synthesis
 from game import stock_actions
 
-from game import character_evolution
+from game import character_evolution, character_definitions
 from game import character_inventory
 from game import puzzle_rules
 import database.activities
@@ -78,6 +78,7 @@ def _evolution(tx, user, action, data, catalog):
     evolved["favorites"] = unit["favorites"]
     evolved["grace_num"] = unit["grace_num"]
     evolved["grace"] = unit["grace"]
+    character_definitions.project_awake_model(awake, catalog[dst])
     evolved["awake_param"] = awake
     evolved["skill"] = puzzle_rules.active_skills(evolved["param"], awake["lv"])
     inv.synthesis_update_character(user, dst, evolved["serial_no"], character_inventory._encode_character(evolved))

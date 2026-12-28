@@ -16,6 +16,27 @@ from . import fixtures
 
 
 class AdminDatabaseTests(unittest.TestCase):
+    def test_form_saves_appearance_fields_independently_of_identity_and_skills(self):
+        with connect(self.path) as db:
+            models = db.execute("SELECT model_id,awake_model_id,costume_model_id FROM character_models "
+                                "WHERE id=1").fetchone()
+            skills = db.execute("SELECT * FROM character_skills WHERE id=1").fetchone()
+        self.assertEqual(models[0], 1)
+        form = admin_database.character_detail(self.path, 1, form=True)
+        changes = {"awake_model_id": "2", "costume_model_id": "3"}
+        admin_database.update_character_form(self.path, 1, changes, form["form_revision"])
+        detail = admin_database.character_detail(self.path, 1)
+        self.assertEqual((detail["model_id"], detail["awake_model_id"], detail["costume_model_id"]), (1, 2, 3))
+        edited = admin_database.character_detail(self.path, 1, form=True)
+        self.assertEqual({key: edited[key] for key in changes}, changes)
+        self.assertNotEqual(edited["form_revision"], form["form_revision"])
+        admin_database.update_character_form(self.path, 1, {"costume_model_id": None}, edited["form_revision"])
+        reloaded = character_definitions.load(self.path)[1]
+        self.assertEqual(reloaded["awake_param"]["awake_model_id"], 2)
+        self.assertIsNone(reloaded["costume_model_id"])
+        with connect(self.path) as db:
+            self.assertEqual(db.execute("SELECT * FROM character_skills WHERE id=1").fetchone(), skills)
+
     def test_event_names_stars_and_client_symbols(self):
         catalog = character_definitions.load(self.path)
         self.assertEqual(catalog[162]["param"]["em_name"], "吉法師")
@@ -44,7 +65,6 @@ class AdminDatabaseTests(unittest.TestCase):
 
         with core.connect(self.path) as db:
             db.execute("UPDATE characters SET name='edited' WHERE id=7337")
-            db.execute("UPDATE character_parameters SET em_name='edited' WHERE id=7337")
             db.commit()
         approved = restore_characters.research_data.atlas.copy()
         preview = restore_characters.restore(self.path, artwork=True)
@@ -163,8 +183,8 @@ class AdminDatabaseTests(unittest.TestCase):
         self.assertEqual([hp[k] for k in puzzle_rules.COLOR_FIELDS], [1.1, 1, 1, 1, 1])
         restore.restore(self.path, commit=True)
         with database.core.connect(self.path) as db, db:
-            db.execute("UPDATE skill_effects SET em_cnat_leaderat=1.2 WHERE id=(SELECT skill_1 FROM character_parameters WHERE id=533)")
-            db.execute("UPDATE skill_effects SET em_cnat_leaderat=1.15, em_cnat_ci=9 WHERE id=(SELECT skill_1 FROM character_parameters WHERE id=373)")
+            db.execute("UPDATE skill_effects SET em_cnat_leaderat=1.2 WHERE id=(SELECT skill_1 FROM character_skills WHERE id=533)")
+            db.execute("UPDATE skill_effects SET em_cnat_leaderat=1.15, em_cnat_ci=9 WHERE id=(SELECT skill_1 FROM character_skills WHERE id=373)")
         self.assertEqual(restore.restore(self.path, correct_rates=True, commit=True), ["戦術の達人LV4"])
         self.assertEqual(restore.restore(self.path, correct_rates=True), [])
         catalog = character_definitions.load(self.path)
@@ -181,11 +201,8 @@ class AdminDatabaseTests(unittest.TestCase):
             db.execute("UPDATE characters SET collection_no=-id WHERE id IN (160,180)")
             db.execute("UPDATE characters SET collection_no=CASE id WHEN 160 THEN 160 ELSE 140 END "
                        "WHERE id IN (160,180)")
-            db.execute("UPDATE character_parameters SET book_no=CASE id WHEN 160 THEN 160 ELSE 140 END "
-                       "WHERE id IN (160,180)")
-            for table in ("characters", "character_parameters"):
-                db.execute(f"UPDATE {table} SET model_id=CASE id WHEN 1045 THEN 1046 ELSE 1045 END "
-                           "WHERE id IN (1045, 1046)")
+            db.execute("UPDATE character_models SET model_id=CASE id WHEN 1045 THEN 1046 ELSE 1045 END "
+                       "WHERE id IN (1045, 1046)")
         before = character_definitions.load(self.path)
         preview = restore_characters.restore(self.path)
         self.assertEqual(character_definitions.load(self.path)[180], before[180])
@@ -281,8 +298,8 @@ class AdminDatabaseTests(unittest.TestCase):
 
         with database.core.connect(self.path) as db, db:
             db.execute("UPDATE characters SET star_id=0 WHERE id=373")
-            db.execute("UPDATE character_parameters SET star_id=0,cost=17 WHERE id=373")
-            db.execute("UPDATE skill_effects SET em_cnat_leaderat=0.2 WHERE id=(SELECT skill_1 FROM character_parameters WHERE id=164)")
+            db.execute("UPDATE character_parameters SET cost=17 WHERE id=373")
+            db.execute("UPDATE skill_effects SET em_cnat_leaderat=0.2 WHERE id=(SELECT skill_1 FROM character_skills WHERE id=164)")
             skill = dict(name="戦術の達人", level=4, leaderBonus=25, description="総大将の攻撃力を上げる。")
             records, _ = definition_database.read_connection(db)
             restore.add_skills(db, records, [skill])
@@ -299,9 +316,8 @@ class AdminDatabaseTests(unittest.TestCase):
 
         # Separate the artwork from both the character ID and its book number.
         with database.core.connect(self.path) as db, db:
-            for table in ("characters", "character_parameters"):
-                db.execute(f"UPDATE {table} SET model_id=CASE id WHEN 606 THEN 609 ELSE 606 END "
-                           "WHERE id IN (606, 609)")
+            db.execute("UPDATE character_models SET model_id=CASE id WHEN 606 THEN 609 ELSE 606 END "
+                       "WHERE id IN (606, 609)")
         before = character_definitions.load(self.path)
         restore_characters.restore(self.path, commit=True)
         catalog = character_definitions.load(self.path)
@@ -812,9 +828,11 @@ class AdminDatabaseTests(unittest.TestCase):
             {"id": 1, "expected": detail["revision"], "collection_no": 90000},
         ])
         self.assertEqual(changed[1]["collection_no"], 90000)
-        self.assertEqual(changed[1]["param"], before_param)
+        self.assertEqual(changed[1]["param"], dict(before_param, book_no=90000))
         entries = character_collection.from_stock(stock, changed)["chara_array"]
         self.assertEqual([row["param"]["em_id"] for row in entries], [1])
+        stock["stock_array"][0]["param"]["book_no"] = 90000
+        formation["equipData"]["tbl_list"][0]["charaList"][0]["param"]["book_no"] = 90000
         self.assertEqual(character_inventory.stock(self.path, "player", changed), stock)
         self.assertEqual(character_inventory.equip_data(self.path, "player", changed), formation)
         with self.assertRaisesRegex(ValueError, "duplicate collection number"):

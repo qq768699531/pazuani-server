@@ -2,10 +2,10 @@
 import argparse
 from pathlib import Path
 import re
-from tools.research_db import configured, research_transaction
+from tools.research_db import apply_fields, configured, research_transaction
 
 from game import character_definitions
-from game.character_collection import is_costume
+from game.character_collection import is_artwork_only
 from database import definitions
 from game import character_reference
 from game import restore_characters
@@ -24,7 +24,7 @@ def fill_shiny_skills(db, pairs, templates):
     ids = {name: key for key, name in names.items()}
     params = {row["id"]: row["param"] for row in effects if row["kind"] == "skill"}
     slots = {model: (key, values) for key, model, *values in db.execute(
-        "SELECT id,model_id,skill_1,skill_2,skill_3,skill_4 FROM character_parameters")}
+        "SELECT id,model_id,skill_1,skill_2,skill_3,skill_4 FROM character_skills JOIN character_models USING(id)")}
     changes = []
     for shiny, (base, _) in pairs.items():
         base_key, base_slots = slots[base]
@@ -59,10 +59,10 @@ def fill_shiny_skills(db, pairs, templates):
                 raise ValueError(f"inconsistent shiny skill type: {shiny} {name}")
             target[pos] = ids[name]
         if target != original:
-            changes.append((*target, shiny))
-    db.executemany("UPDATE character_parameters SET skill_1=?,skill_2=?,skill_3=?,skill_4=? "
-                   "WHERE model_id=?", changes)
-    return {model for *_, model in changes}
+            changes.append((*target, key))
+    db.executemany("UPDATE character_skills SET skill_1=?,skill_2=?,skill_3=?,skill_4=? "
+                   "WHERE id=?", changes)
+    return {key for *_, key in changes}
 
 
 def fill_image_fields(db, templates):
@@ -71,11 +71,10 @@ def fill_image_fields(db, templates):
     pending = {}
     seen = set()
     for key, model, number, name, star, cost, level, *actual in db.execute("""
-            SELECT c.id,c.model_id,c.collection_no,c.name,c.star_id,p.cost,p.em_maxlv,
-                   p.skill_1,p.skill_2,p.skill_3,p.skill_4
+            SELECT c.id,m.model_id,c.collection_no,c.name,c.star_id,p.cost,p.em_maxlv,
+                   s.skill_1,s.skill_2,s.skill_3,s.skill_4
             FROM characters c JOIN character_parameters p USING(id)
-            WHERE c.model_id=p.model_id AND c.collection_no=p.book_no
-              AND c.name=p.em_name AND c.star_id=p.star_id"""):
+            JOIN character_models m USING(id) JOIN character_skills s USING(id)"""):
         image = images.get(str(model))
         panel = research_data.panels.get(str(model))
         if panel and panel["stars"] not in (0, star):
@@ -118,8 +117,7 @@ def fill_image_fields(db, templates):
             if label is not None and old != ids[label] and ((key, i - 1, old) in templates or old == ids[""]):
                 values[f"skill_{i}"] = ids[label]
         if values:
-            fields = ",".join(f"{column}=?" for column in values)
-            db.execute(f"UPDATE character_parameters SET {fields} WHERE id=?", (*values.values(), key))
+            apply_fields(db, key, values)
             changed.add(key)
     return changed
 
@@ -130,15 +128,14 @@ def restore(path, *, commit=False):
     seed = seed_data()
     # The skill catalog now includes reviewed abilities. Only slots of unnamed
     # template characters identify generated defaults, never the entire catalog.
-    parameters = seed["character_parameters"]
-    name = parameters["columns"].index("em_name")
-    positions = [parameters["columns"].index(f"skill_{i}") for i in range(1, 5)]
-    generated = {row[i] for row in parameters["rows"] if re.fullmatch(r"Character [0-9]+", row[name])
+    defaults = {row[0]: row[1] for row in seed["characters"]["rows"]}
+    skills = seed["character_skills"]
+    positions = [skills["columns"].index(f"skill_{i}") for i in range(1, 5)]
+    generated = {row[i] for row in skills["rows"] if re.fullmatch(r"Character [0-9]+", defaults[row[0]])
                  for i in positions}
     # A skill used as a template elsewhere may be an editor's choice here.
-    templates = {(row[0], pos, row[i]) for row in parameters["rows"]
+    templates = {(row[0], pos, row[i]) for row in skills["rows"]
                  for pos, i in enumerate(positions) if row[i] in generated}
-    defaults = {row[0]: row[1] for row in seed["characters"]["rows"]}
     with research_transaction(path) as db:
         pairs = character_reference.shiny_pairs()
         labels = {m: dict(name=title, attribute=attr)
@@ -146,15 +143,14 @@ def restore(path, *, commit=False):
         extras = character_reference.extra_portraits()
         relevant = pairs.keys() | character_reference.OTHER_BASES.keys() | character_reference.SAME_FORMS.keys() | labels.keys() | extras.keys()
         current, desired = {}, {}
-        for key, model, number, name, star, attr, portrait, book, label, tier in db.execute("""
-                SELECT c.id,c.model_id,c.collection_no,c.name,c.star_id,p.em_attribute,
-                       p.model_id,p.book_no,p.em_name,p.star_id
-                FROM characters c LEFT JOIN character_parameters p USING(id)"""):
+        for key, model, name, star, attr in db.execute("""
+                SELECT c.id,m.model_id,c.name,c.star_id,p.em_attribute
+                FROM characters c JOIN character_models m USING(id)
+                JOIN character_parameters p USING(id)"""):
             row = rows.get(model)
             if model not in relevant and (not row or not character_reference.reviewed(row)):
                 continue
-            if (model in current or (model, number, name, star) != (portrait, book, label, tier)
-                    or is_costume(key, {"model_id": model})):
+            if model in current or is_artwork_only(key, {"model_id": model}):
                 raise ValueError(f"ambiguous or inconsistent model {model}")
             current[model] = key, name, star, attr
             if model in pairs:
@@ -205,7 +201,8 @@ def restore(path, *, commit=False):
                    if current[model][1:] != values]
         db.executemany("UPDATE characters SET name=?,star_id=? WHERE id=?",
                        ((name, star, key) for name, star, _, key in changes))
-        db.executemany("UPDATE character_parameters SET em_name=?,star_id=?,em_attribute=? WHERE id=?", changes)
+        db.executemany("UPDATE character_parameters SET em_attribute=? WHERE id=?",
+                       ((attribute, key) for _, _, attribute, key in changes))
         image_changes = fill_image_fields(db, templates)
         skill_changes = fill_shiny_skills(db, pairs, templates)
         records, indexes = definitions.read_connection(db)
@@ -214,7 +211,7 @@ def restore(path, *, commit=False):
             db.commit()
         else:
             db.rollback()
-        return sorted(image_changes | {key for *_, key in changes} | {current[m][0] for m in skill_changes})
+        return sorted(image_changes | {key for *_, key in changes} | skill_changes)
 
 
 if __name__ == "__main__":

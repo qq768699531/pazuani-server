@@ -5,7 +5,7 @@ START TRANSACTION
 START TRANSACTION
 
 -- name: resource_models
-SELECT DISTINCT model_id FROM characters WHERE model_id BETWEEN 1 AND 2147483647
+SELECT DISTINCT model_id FROM character_models WHERE model_id BETWEEN 1 AND 2147483647
 
 -- name: resource_specials
 SELECT type_index + 1 FROM special_types WHERE type_index BETWEEN 0 AND 19
@@ -13,7 +13,7 @@ SELECT type_index + 1 FROM special_types WHERE type_index BETWEEN 0 AND 19
 -- name: list_characters
 SELECT c.id, c.name, c.star_id,
        COALESCE(CAST(JSON_EXTRACT(?6, CONCAT('$."', c.star_id, '"')) AS SIGNED), s.star_level) AS display_level, p.em_attribute,
-       p.special_id, p.skill_1, p.skill_2, p.skill_3, p.skill_4,
+       k.special_id, k.skill_1, k.skill_2, k.skill_3, k.skill_4,
        o.geo, o.attribute, o.icon_id, o.effect_id, c.collection_no, g.max_slots
 {source}
 ORDER BY {order}, c.id LIMIT ? OFFSET ?
@@ -23,6 +23,7 @@ SELECT count(*) {source}
 
 -- name: character_source
 FROM characters c JOIN character_parameters p ON p.id = c.id
+JOIN character_skills k ON k.id = c.id
 LEFT JOIN stars s ON s.star_id = c.star_id
 LEFT JOIN character_special_overrides o ON o.id = c.id
 LEFT JOIN character_grace_capabilities g ON g.char_id = c.id
@@ -50,20 +51,23 @@ UPDATE characters SET name = ?, star_id = ?, collection_no = ? WHERE id = ?
 UPDATE characters SET collection_no = ? WHERE id = ?
 
 -- name: update_character_parameters
-UPDATE character_parameters SET em_name = ?, em_attribute = ?, star_id = ?, em_grace_max = ?, skill_1 = ?, skill_2 = ?, skill_3 = ?, skill_4 = ? WHERE id = ?
+UPDATE character_parameters SET em_attribute = ?, em_grace_max = ? WHERE id = ?
+
+-- name: update_character_skills
+UPDATE character_skills SET skill_1 = ?, skill_2 = ?, skill_3 = ?, skill_4 = ? WHERE id = ?
 
 -- name: update_character_statistics
 UPDATE character_parameters SET em_hpmini=?, em_hpmax=?, em_atmini=?, em_atmax=?, em_remini=?, em_remax=?, em_maxlv=?, em_hprate=?, em_atrate=?, em_rerate=?, em_defrate=?, cost=?, em_hpnow=? WHERE id=?
 
 -- name: update_character_model
-UPDATE characters SET model_id=? WHERE id=?
+UPDATE character_models SET model_id=?, awake_model_id=?, costume_model_id=? WHERE id=?
 
 -- name: update_character_initial_values
-UPDATE character_parameters SET model_id=?, awake_hp_up=?, awake_atk_up=?, awake_rec_up=?, awake_lv=?, awake_cost=?, awake_lv_max=? WHERE id=?
+UPDATE character_parameters SET awake_hp_up=?, awake_atk_up=?, awake_rec_up=?, awake_lv=?, awake_cost=?, awake_lv_max=? WHERE id=?
 
 -- name: orphaned_story_model
 SELECT EXISTS(SELECT 1 FROM story_characters WHERE model_id=?)
-   AND NOT EXISTS(SELECT 1 FROM characters WHERE id<>? AND model_id=?)
+   AND NOT EXISTS(SELECT 1 FROM character_models WHERE id<>? AND model_id=?)
 
 -- name: update_skill_effect
 UPDATE skill_effects SET em_cnattypeid=?, em_cnat_pink=?, em_cnat_countup=?, em_cnat_ci=?, em_cnat_red=?, em_cnat_blue=?, em_cnat_green=?, em_cnat_yellow=?, em_cnat_purple=?, em_cnat_leaderat=?, em_cnat_friendat=?, em_cnat_leaderdf=?, em_cnat_dropdaruma=?, em_cnat_dropitem=?, em_cnat_dropbox=?, em_cnat_bossget=?, em_cnat_cf=? WHERE id=?

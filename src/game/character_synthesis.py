@@ -3,7 +3,7 @@
 from secrets import randbelow
 
 from game import server_clock
-from game import character_inventory
+from game import character_inventory, character_definitions
 from game import character_evolution
 from game import grace
 from game import puzzle_rules
@@ -151,6 +151,8 @@ def synthesize(path, user_id, target_id, material_ids, mode, *, catalog=None):
         wallet = transaction.wallet_balance(user_id)
         if wallet is None or wallet[0] < cost:
             raise ValueError("insufficient synthesis money")
+        if catalog is not None:
+            character_definitions.project_awake_model(updated["awake_param"], catalog[target["char_id"]])
         encoded = character_inventory._encode_character(updated)
         response_character = character_inventory.project_grace_capability(updated, capability)
         if catalog is not None:

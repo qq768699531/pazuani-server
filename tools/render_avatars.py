@@ -76,10 +76,16 @@ def build(models, catalog, metadata, target, kind="avatar", workers=1):
     return result
 
 
+def model_ids(c):
+    c.execute("""SELECT model_id FROM character_models
+                 UNION SELECT awake_model_id FROM character_models WHERE awake_model_id > 0
+                 UNION SELECT costume_model_id FROM character_models WHERE costume_model_id IS NOT NULL""")
+    return {model for model, in c}
+
+
 def render(pool, assets, target, workers=1):
     with pool.lease() as db, db.cursor() as c:
-        c.execute("SELECT DISTINCT model_id FROM characters")
-        models = [row[0] for row in c]
+        models = sorted(model_ids(c))
     with tempfile.TemporaryDirectory() as runtime:
         root, catalog = load_runtime_catalog(runtime, assets=assets)
         for kind in ("portrait", "avatar"):

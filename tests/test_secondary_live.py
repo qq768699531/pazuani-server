@@ -67,6 +67,32 @@ class AccountAndInventoryTests(SignedRequestCase):
         # This fixture starts at awakening 1. Each of three level-1 copies adds 2.
         self.assertEqual((only["serial_no"], only["awake_param"]["lv"]), (0, 7))
 
+    def test_verified_appearance_levels_and_shared_costume_on_signed_routes(self):
+        from game import character_definitions
+
+        seed = character_definitions.load(self.db)
+        cases = [(5102, 50, 5103), (5265, 31, 305265), (5383, 16, 305383), (5384, 16, 305384)]
+        for key, level, model in cases:
+            self.catalog[key] = seed[key]
+            for serial in (0, 1):
+                unit = character_definitions.stock_character(seed, key, serial, db=self.db)
+                unit["awake_param"]["lv"] = level - 1 + serial
+                character_inventory.grant(self.db, "1", unit)
+            options = self.post("request_chara_costume_list", em_id=key, serial_no=1, awake=level)
+            self.assertEqual(options["modelIdList"], [key - 1])
+        for key in (9303, 9304):
+            self.catalog[key] = seed[key]
+            character_inventory.grant(self.db, "1", character_definitions.stock_character(seed, key, db=self.db))
+            options = self.post("request_chara_costume_list", em_id=key, serial_no=0, awake=0)
+            self.assertEqual(options["modelIdList"], [key - 1, 309303])
+        self.post("request_costume_change", em_id=9303, serial_no=0, costume_change_id=309303)
+        cards = {(u["char_id"], u["serial_no"]): u for u in self.post("request_stock")["stock_array"]}
+        for key, _, model in cases:
+            self.assertEqual(cards[key, 0]["awake_param"]["awake_model_id"], 0)
+            self.assertEqual(cards[key, 1]["awake_param"]["awake_model_id"], model - 1)
+        self.assertEqual(cards[9303, 0]["costume_change_id"], 309303)
+        self.assertEqual(cards[9304, 0]["costume_change_id"], -1)
+
     def test_costume_change_and_cancel_require_owned_instance_and_offered_art(self):
         target = dict(em_id=41, serial_no=0)
         self.catalog[41]["costume_model_id"] = 300017

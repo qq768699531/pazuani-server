@@ -70,7 +70,7 @@ def handle(db, user, action, payload, catalog):
             unit = tx.synthesis_character(user, key, serial)
         if not unit:
             raise LookupError("unknown costume target")
-        # offer the base and paired artwork without charging.
+        # Only the configured costume is selectable alongside the base model.
         models = costume_models(catalog[key])
         return {"modelIdList": models, "costume_change_id": unit.get("costume_change_id", 0),
                 "costume_change_price": 0, "costume_change_ticket": 0}

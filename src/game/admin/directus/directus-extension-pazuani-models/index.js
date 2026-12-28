@@ -47,7 +47,7 @@ export default {
   id:'pazuani-models', name:'模型资源', icon:'photo_library',
   slots:{options:()=>null,sidebar:()=>null,actions:()=>null},
   setup(props){
-    if(props.collection!=='characters')return {unsupported:true};
+    if(props.collection!=='character_models')return {unsupported:true};
     const api=useApi(),page=ref(1),mode=ref('all'),rows=ref([]),total=ref(0),selected=ref(null);
     const loading=ref(false),error=ref(''),images=ref({});
     const size=24;
@@ -101,7 +101,7 @@ export default {
         return h('aside',[h('strong','模型 '+row.id),picture(row,'portrait'),
           row.generated_avatar&&h('small','生成头像'),
           refs.length?h('small','关联武将'):h('small','未关联武将'),
-          ...refs.map(c=>h(resolveComponent('router-link'),{to:'/content/characters/'+c.id},
+          ...refs.map(c=>h(resolveComponent('router-link'),{to:'/content/character_models/'+c.id},
             ()=>c.name+' #'+c.id+' · '+(c.usage||'基础模型')+(c.playable?'':' · 仅资源')))]);
       }
       return ()=>{

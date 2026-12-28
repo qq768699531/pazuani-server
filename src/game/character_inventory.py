@@ -387,12 +387,15 @@ def _project_character(character, char_id, serial_no, catalog, selected, table_i
                 and type(definition.get("id")) is int and definition["id"] == char_id
                 and type(definition.get("model_id")) is int
                 and param["model_id"] == definition["model_id"]
-                and all(type(param.get(key)) is int and param[key] == definition["param"].get(key)
-                        for key in ("rarity_id", "book_no"))):
+                and type(param.get("book_no")) is int
+                and type(param.get("rarity_id")) is int
+                and param["rarity_id"] == definition["param"].get("rarity_id")):
             source = character_definitions._parameters(definition["param"])
             if source["em_id"] == char_id and source["model_id"] == param["model_id"]:
                 projected = copy.deepcopy(character)
                 projected["uid"] = source["model_id"]
+                projected["param"]["book_no"] = source["book_no"]
+                character_definitions.project_awake_model(projected["awake_param"], definition)
                 projected["param"]["cost"] = source["cost"]
                 projected["param"]["em_spat"] = copy.deepcopy(source["em_spat"])
                 puzzle_rules.project_skills(projected, source)

@@ -39,11 +39,10 @@ class GroupTests(unittest.TestCase):
         # they survived import, then exercise the earlier blank-name stage.
         with core.connect(paths) as db, db:
             for model, color in zip((123, 127, 131, 135, 139), "紅蒼碧金紫"):
-                names = db.execute("SELECT name,em_name FROM characters c JOIN character_parameters p "
-                                   "USING(id) WHERE c.model_id=?", (model,)).fetchone()
-                self.assertEqual(tuple(names), (color + "の歌舞伎題目",) * 2)
-                db.execute("UPDATE characters SET name=? WHERE model_id=?", (f"Character {model}", model))
-                db.execute("UPDATE character_parameters SET em_name=? WHERE model_id=?",
+                name, = db.execute("SELECT name FROM characters JOIN character_models USING(id) "
+                                   "WHERE model_id=?", (model,)).fetchone()
+                self.assertEqual(name, color + "の歌舞伎題目")
+                db.execute("UPDATE characters JOIN character_models USING(id) SET name=? WHERE model_id=?",
                            (f"Character {model}", model))
         self.assertEqual(set(groups.restore(paths, True)), {123, 127, 131, 135, 139})
         with core.connect(paths) as db:
@@ -56,9 +55,8 @@ class GroupTests(unittest.TestCase):
                     numbers[owners[row["number"]]], numbers[key] = numbers[key], row["number"]
             self.assertEqual(dict(db.execute("SELECT id,collection_no FROM characters")), numbers)
             catalog = {m: (no, name, star, cost) for m, no, name, star, cost in db.execute(
-                """SELECT c.model_id,collection_no,name,c.star_id,cost FROM characters c
-                JOIN character_parameters p ON c.id=p.id AND c.model_id=p.model_id
-                AND c.name=p.em_name AND c.star_id=p.star_id""")}
+                """SELECT m.model_id,collection_no,name,c.star_id,cost FROM characters c
+                JOIN character_parameters p USING(id) JOIN character_models m USING(id)""")}
             self.assertEqual(len(catalog), len(numbers))
             for number, model in {**data["quests"], **data["guides"]}.items():
                 self.assertEqual(catalog[model][0], int(number))
@@ -69,11 +67,12 @@ class GroupTests(unittest.TestCase):
             def panel(model):
                 return tuple(db.execute("""SELECT c.star_id,p.em_hpmax,p.em_atmax,p.em_remax,
                     s.name,a.name,b.name FROM characters c JOIN character_parameters p ON c.id=p.id
-                    JOIN specials s ON p.special_id=s.id JOIN skills a ON p.skill_1=a.id
-                    JOIN skills b ON p.skill_2=b.id WHERE c.model_id=?""", (model,)).fetchone())
+                    JOIN character_models m ON c.id=m.id JOIN character_skills k ON c.id=k.id
+                    JOIN specials s ON k.special_id=s.id JOIN skills a ON k.skill_1=a.id
+                    JOIN skills b ON k.skill_2=b.id WHERE m.model_id=?""", (model,)).fetchone())
             self.assertEqual(panel(3434)[1:4], (100, 100, 100))
             self.assertEqual(panel(3435)[1:4], (2682, 3440, 136))
-            self.assertEqual(db.execute("SELECT em_remini FROM character_parameters WHERE model_id=3435")
+            self.assertEqual(db.execute("SELECT em_remini FROM character_parameters JOIN character_models USING(id) WHERE model_id=3435")
                              .fetchone()[0], 100)
             self.assertEqual(panel(4793), (5, 100, 100, 100, "極楽激", "神気血気・嵐LV2", "嵐の召喚"))
             self.assertEqual(panel(4794)[:5], (6, 1923, 2133, 1043, "極楽激"))
@@ -102,7 +101,7 @@ class GroupTests(unittest.TestCase):
             for model in (5240, 5251):
                 self.assertNotEqual(catalog[model][0], 4475)
             skill_rows = dict(db.execute("SELECT id,description FROM skills"))
-            for model, *slots in db.execute("SELECT model_id,skill_1,skill_2,skill_3,skill_4 FROM character_parameters"):
+            for model, *slots in db.execute("SELECT model_id,skill_1,skill_2,skill_3,skill_4 FROM character_skills JOIN character_models USING(id)"):
                 for i, label in enumerate(reviewed.get(str(model), {}).get("skills", [])):
                     self.assertTrue(skill_rows[slots[i]].strip(), (model, label))
             variants = research_data.variants
@@ -120,7 +119,7 @@ class GroupTests(unittest.TestCase):
             self.assertEqual(catalog[827][1], "帰蝶")
             reward = db.execute("""SELECT p.cost,p.em_hpmax,p.em_atmax,p.em_remax,s.name
                 FROM characters c JOIN character_parameters p ON p.id=c.id
-                JOIN specials s ON s.id=p.special_id WHERE c.collection_no=4625""").fetchone()
+                JOIN character_skills k ON c.id=k.id JOIN specials s ON s.id=k.special_id WHERE c.collection_no=4625""").fetchone()
             self.assertEqual(tuple(reward), (24, 2781, 3002, 291, "地獄激"))
             for model, name, stars in (
                 (632, "日向守・明智光秀", 6), (633, "反逆者・明智光秀", 7),

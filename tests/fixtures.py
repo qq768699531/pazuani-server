@@ -112,19 +112,22 @@ def replace_catalog(path, records, indexes):
     characters, parameters, skills, effects, stars, collections = records
     collection = {row["id"]: row for row in collections}
     with database.core.connect(path) as db, db:
-        for table in ("characters", "character_parameters", "character_special_overrides",
+        for table in ("characters", "character_models", "character_skills", "character_parameters",
+                      "character_special_overrides",
                       "skills", "specials", "skill_effects", "special_effects", "stars",
                       "skill_types", "special_types"):
             db.execute(f"DELETE FROM {table}")
         db.executemany(_SQL["insert_character"], (
-            (r["id"], r["name"], r["model_id"], r["star_id"], r["awake_model_id"],
-             collection[r["id"]]["collection_no"])
+            (r["id"], r["name"], r["star_id"], collection[r["id"]]["collection_no"])
             for r in characters))
+        db.executemany(_SQL["insert_character_model"], (
+            (r["id"], r["model_id"], r["awake_model_id"], r["costume_model_id"]) for r in characters))
         db.executemany(_SQL["insert_parameter"], (
-            (r["id"], *fields.values(fields.CHARACTER, r["param"]),
-             *fields.values(fields.AWAKE, r["awake_param"]),
-             *(r["skill_ids"][key] for key in ("em_spat", "em_cnat", "em_cnat2",
-                                                "em_cnat3", "em_cnat4"))) for r in parameters))
+            (r["id"], *(r["param"][key] for key in fields.CHARACTER_VALUES),
+             *(r["awake_param"][key] for key in fields.AWAKE_VALUES)) for r in parameters))
+        db.executemany(_SQL["insert_character_skills"], (
+            (r["id"], *(r["skill_ids"][key] for key in ("em_spat", "em_cnat", "em_cnat2",
+                                                        "em_cnat3", "em_cnat4"))) for r in parameters))
         db.executemany(_SQL["insert_character_special_override"], (
             (r["id"], *(r["special_override"].get(key) for key in
                         ("em_geo", "em_spattribute", "em_spaticonid", "em_spateffectid")))
@@ -146,7 +149,6 @@ def publish_rarities(db, catalog):
         for key, record in catalog.items():
             star = record["param"]["rarity_id"]
             session.execute("UPDATE characters SET star_id=? WHERE id=?", (star, key))
-            session.execute("UPDATE character_parameters SET star_id=? WHERE id=?", (star, key))
 
 
 def publish_story(db, source):

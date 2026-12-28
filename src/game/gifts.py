@@ -22,7 +22,7 @@ def text(s):
 def available(key, row):
     return (row and not row.get("resource_only") and store.valid_collection_number(row.get("collection_no", 0))
             and row.get("model_id", 0) > 0 and "param" in row and "awake_param" in row
-            and not character_collection.is_costume(key, row))
+            and not character_collection.is_artwork_only(key, row))
 
 
 def material_map(rows):

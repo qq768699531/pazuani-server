@@ -133,6 +133,24 @@ class CharacterInventoryTests(unittest.TestCase):
     def table(table_id, *slots):
         return {"tblId": table_id, "slotList": list(slots)}
 
+    def test_appearance_changes_only_at_documented_awakening_level(self):
+        from game import character_definitions
+        catalog = character_definitions.load(self.db)
+        unit = character_definitions.stock_character(catalog, 5265, db=self.db)
+        self.assertEqual(inventory.display_model(unit), 5265)
+        self.assertTrue(catalog[5103]["resource_only"])
+        unit["awake_param"]["lv"] = 30
+        inventory.grant(self.db, "a", unit)
+        second = copy.deepcopy(unit)
+        second["serial_no"] = 1
+        second["awake_param"]["lv"] = 31
+        inventory.grant(self.db, "a", second)
+        units = inventory.stock(self.db, "a", catalog)["stock_array"]
+        self.assertEqual([inventory.display_model(row) for row in units], [5265, 305265])
+        self.assertEqual(catalog[9303]["costume_model_id"], 309304)
+        self.assertEqual(catalog[9304]["costume_model_id"], 309304)
+        self.assertIsNone(catalog[5265]["costume_model_id"])
+
     def test_inventory_preserves_instances_and_isolates_users(self):
         first, second = self.character(), self.character(serial_no=2)
         self.assertTrue(inventory.grant(self.db, "a", first))

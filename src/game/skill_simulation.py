@@ -67,7 +67,7 @@ def generate(database):
             for position, row in enumerate(sorted(records[1], key=lambda entry: entry["id"])):
                 base = first + position % size
                 other = first + (position + 37) % size
-                db.execute("""UPDATE character_parameters SET skill_1=?, skill_2=?, skill_3=?, skill_4=?
+                db.execute("""UPDATE character_skills SET skill_1=?, skill_2=?, skill_3=?, skill_4=?
                            WHERE id=?""",
                            (base, other + size, other + 2 * size, other + 3 * size, row["id"]))
             updated, indexes = definitions.read_connection(db)

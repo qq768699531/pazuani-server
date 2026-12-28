@@ -2,7 +2,7 @@
 import argparse
 from pathlib import Path
 import re
-from tools.research_db import configured, research_transaction, parameter_columns
+from tools.research_db import configured, research_transaction
 
 from game.character_sources import research_data
 from game import character_definitions
@@ -47,7 +47,7 @@ def skill_slots(db, rows):
         for index, name in enumerate(labels, 1):
             if index > 4:
                 raise ValueError("too many skills")
-            db.execute(f"UPDATE character_parameters SET skill_{index}=? WHERE id=?", (ids[name], key))
+            db.execute(f"UPDATE character_skills SET skill_{index}=? WHERE id=?", (ids[name], key))
 
 
 def _matched_poster(db, row, eligible, key, target, guides, number, models, model):
@@ -67,18 +67,16 @@ def _matched_poster(db, row, eligible, key, target, guides, number, models, mode
             # Only undo the exact name-only association from the previous X import.
             if "post" not in row or not db.execute("""SELECT 1 FROM characters c JOIN
                     character_parameters p ON c.id=p.id JOIN seed_characters s ON s.id=c.id
-                    WHERE c.id=? AND c.name=? AND c.star_id=0 AND c.model_id=s.model_id
-                    AND c.collection_no=s.collection_no AND p.em_name=c.name""", (key, name)).fetchone():
+                    JOIN character_models m ON m.id=c.id JOIN seed_character_models sm ON sm.id=c.id
+                    WHERE c.id=? AND c.name=? AND c.star_id=0 AND m.model_id=sm.model_id
+                    AND c.collection_no=s.collection_no""", (key, name)).fetchone():
                 return None
-            current = list(db.execute("SELECT * FROM character_parameters WHERE id=?", (key,)).fetchone())
-            seed = list(db.execute("SELECT * FROM seed_character_parameters WHERE id=?", (key,)).fetchone())
-            columns = [column for column in parameter_columns(db)]
-            seed[columns.index("em_name")] = name
+            current = list(db.execute("SELECT * FROM character_parameters JOIN character_skills USING(id) WHERE id=?", (key,)).fetchone())
+            seed = list(db.execute("SELECT * FROM seed_character_parameters JOIN seed_character_skills USING(id) WHERE id=?", (key,)).fetchone())
             if current != seed:
                 return None
             eligible.add(key)
             db.execute("UPDATE characters SET name=? WHERE id=?", (f"Character {model}", key))
-            db.execute("UPDATE character_parameters SET em_name=? WHERE id=?", (f"Character {model}", key))
     return row
 
 
@@ -86,10 +84,10 @@ def import_rows(db, models, guides):
 
 
     eligible = {r[0] for r in db.execute("""SELECT c.id FROM
-        characters c JOIN character_parameters p ON c.id=p.id AND c.model_id=p.model_id
-        WHERE c.name=CONCAT('Character ',c.model_id) AND c.star_id=0""")}
+        characters c JOIN character_models m USING(id)
+        WHERE c.name=CONCAT('Character ',m.model_id) AND c.star_id=0""")}
     unique = {m: key for m, key in db.execute(
-        "SELECT model_id,min(id) FROM characters GROUP BY model_id HAVING count(*)=1")}
+        "SELECT model_id,min(id) FROM character_models GROUP BY model_id HAVING count(*)=1")}
     # Split posters show the evolved form's maxima. Only the panel importer
     # can associate these values with the correct stage.
     split_stats = {str(panel["statsFrom"]) for panel in research_data.panels.values()
@@ -107,7 +105,7 @@ def import_rows(db, models, guides):
         star = row["stars"]
         number = row.get("guideNo") or row.get("questNo")
         if number:
-            target = db.execute("SELECT id,name,model_id,star_id FROM characters WHERE collection_no=?",
+            target = db.execute("SELECT id,name,model_id,star_id FROM characters JOIN character_models USING(id) WHERE collection_no=?",
                                 (number,)).fetchone()
             if not target or target[0] == key:
                 continue
@@ -119,8 +117,7 @@ def import_rows(db, models, guides):
                 continue
             # Leave both IDs and collection numbers intact, exchange artwork with the empty template.
             for dest, new_model in ((key, old), (other, model)):
-                db.execute("UPDATE characters SET model_id=? WHERE id=?", (new_model, dest))
-                db.execute("UPDATE character_parameters SET model_id=? WHERE id=?", (new_model, dest))
+                db.execute("UPDATE character_models SET model_id=? WHERE id=?", (new_model, dest))
             unique[old], unique[model] = key, other
             eligible.discard(other)
             key = other
@@ -132,10 +129,10 @@ def import_rows(db, models, guides):
         if special is not None:
             db.execute("DELETE FROM character_special_overrides WHERE id=?", (key,))
         db.execute("UPDATE characters SET name=?,star_id=? WHERE id=?", (name, star, key))
-        db.execute("""UPDATE character_parameters SET em_name=?,star_id=?,em_attribute=coalesce(?,em_attribute),
+        db.execute("""UPDATE character_parameters JOIN character_skills USING(id) SET em_attribute=coalesce(?,em_attribute),
             cost=coalesce(?,cost),em_hpmax=coalesce(?,em_hpmax),em_atmax=coalesce(?,em_atmax),
             em_remax=coalesce(?,em_remax),special_id=coalesce(?,special_id) WHERE id=?""",
-                   (name, star, attr, row.get("cost"), row.get("maxHp"), row.get("maxAttack"),
+                   (attr, row.get("cost"), row.get("maxHp"), row.get("maxAttack"),
                     row.get("maxRecovery"), special, key))
         changed.append((key, row))
     skill_slots(db, changed)

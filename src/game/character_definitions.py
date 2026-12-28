@@ -5,8 +5,9 @@ import logging
 import math
 
 from game import character_growth
+from game.character_sources import research_data
 from database import definitions as definition_database
-from game.character_collection import is_costume
+from game.character_collection import is_artwork_only
 from game import skill_definitions
 from game import puzzle_rules
 
@@ -116,7 +117,9 @@ def parse(rows, parameters, skills, effects, stars, collections, indexes):
         raise ValueError("incomplete character definition associations")
     catalog, numbers = {}, set()
     for row in characters.values():
-        if (set(row) != {"id", "name", "model_id", "star_id", "awake_model_id"}
+        if (set(row) != {"id", "name", "model_id", "star_id", "awake_model_id", "costume_model_id"}
+                or (row["costume_model_id"] is not None and
+                    (not _integer(row["costume_model_id"]) or row["costume_model_id"] == 0))
                 or any(not _integer(row[key]) for key in ("id", "model_id", "star_id", "awake_model_id"))
                 or not isinstance(row["name"], str) or not row["name"].strip()
                 or row["star_id"] not in stars):
@@ -169,7 +172,7 @@ def parse(rows, parameters, skills, effects, stars, collections, indexes):
                               "collection_no": collection["collection_no"],
                               "awake_param": dict(awake),
                               "star_level": star["star_level"]}
-        if is_costume(row["id"], row):
+        if is_artwork_only(row["id"], row):
             catalog[row["id"]]["resource_only"] = True
         numbers.add(collection["collection_no"])
     return catalog
@@ -203,16 +206,26 @@ def stock_character(catalog, character_id, serial_no=0, *, db):
     return new_instance(catalog, character_id, serial_no, values(db))
 
 
+def project_awake_model(awake, definition):
+    # StockChara displays a positive model immediately. Only verified levels
+    # (docs/COSTUME_EVIDENCE.md) activate the artwork in a player response.
+    level = research_data.panels.get(str(definition["model_id"]), {}).get("appearanceAt")
+    awake["awake_model_id"] = (definition["awake_model_id"]
+                               if level is not None and awake["lv"] >= level else 0)
+
+
 def new_instance(catalog, character_id, serial_no, defaults):
     if catalog is None or character_id not in catalog or "param" not in catalog[character_id]:
         raise LookupError(f"complete character definition unavailable: character_id={character_id}")
     if not _integer(serial_no):
         raise ValueError("invalid character serial number")
     param = copy.deepcopy(catalog[character_id]["param"])
+    awake = copy.deepcopy(catalog[character_id]["awake_param"])
+    project_awake_model(awake, catalog[character_id])
     return {
         "auto_sell_awake_ret": False, "char_id": character_id, "serial_no": serial_no,
         "lv": defaults["initial_level"], "exp": defaults["initial_experience"], "param": param,
-        "awake_param": copy.deepcopy(catalog[character_id]["awake_param"]),
+        "awake_param": awake,
         "entry_date": 0, "new_flag": True, "favorites": 0, "awake": 0,
         "grace": [], "grace_num": 0,
         "skill": copy.deepcopy(puzzle_rules.active_skills(param, catalog[character_id]["awake_param"]["lv"])),

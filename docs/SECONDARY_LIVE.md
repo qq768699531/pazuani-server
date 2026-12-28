@@ -27,9 +27,9 @@ MyPageUIMission.checkMakeLine 在 0x5A34BC–0x5A34C8 区分新线 1 与已显�
 
 原包日文 `mypage_msg.txt` 第 63、180 行为「覚醒合成」，第 844–854 行为「容姿変更」，包含使用外观变更券和免费解除的说明。[2024 年玩家双六记录](https://note.com/4ramak1/n/nafc99a29647f)也提到用券改为低星外观。MyPageChara 将外观页注册为子菜单 10。StockChara.getModelId（0x6D750C–0x6D7548）优先读取已选外观，再取有效觉醒模型，最后取基础模型。切换显示不等于改变觉醒等级。
 
-现有武将主表 characters 保存 model_id 和 awake_model_id，character_parameters.costume_change_id 是实例初始值。character_instance_nodes 按玩家、武将和序号保存每张卡的实际外观选择。原包接口返回 modelIdList。当前 atlas.publish 按基础资源号加 300000 查找一张配对图，这是项目配对方法，无法证明所有配对图都是原服可选外观。当前项目价格和券数均为零，未还原用券、价格和完整候选表。
+武将身份由 characters 保存。character_models 按同一个武将 ID 保存 model_id、awake_model_id 和可空的 costume_model_id。外观候选只取显式关联并检查资源完整性。character_parameters.costume_change_id 是实例初始值，character_instance_nodes 按玩家、武将和序号保存实际选择。原包接口返回 modelIdList。当前项目价格和券数均为零，未还原用券、价格和完整候选表。
 
-若只配置一张额外外观，可在武将主表内增加可空的 costume_model_id。若确认同一武将需要多张候选，再考虑多行关联。两种方案均不应把玩家当前选择写到公共武将定义。本次未改表结构。
+[已核立绘和条件](COSTUME_EVIDENCE.md)来自原版海报与纪念版对照。服务端仅在达到资料中 appearanceAt 对应的觉醒等级后把觉醒模型写入实例回包。没有触发条件的觉醒立绘仍可配置和预览，未激活时回传 0。自动觉醒、合成、进化、库存和编队使用同一条件。玩家选取的外观仍优先显示。
 
 ## 社交与不可达分支
 

@@ -59,7 +59,7 @@ class CatalogFiles:
             with self.pool.lease() as db, db.cursor() as c:
                 slots = ",".join(["%s"] * len(missing))
                 c.execute(f"""SELECT c.id,c.model_id,a.filename_disk,p.filename_disk
-                              FROM characters c
+                              FROM character_models c
                               JOIN directus_files a ON a.id=c.avatar AND a.storage='local' AND a.type='image/png'
                               JOIN directus_files p ON p.id=c.portrait AND p.storage='local' AND p.type='image/png'
                               WHERE c.id IN ({slots})""", missing)

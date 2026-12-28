@@ -719,6 +719,7 @@ class SimulationTests(SignedRequestCase):
     def test_costume_list_change_and_cancel_use_wire_indices(self):
         from game.admin import atlas
 
+        self.catalog[41]["costume_model_id"] = 300017
         server = SimpleNamespace(resource_catalog=SimpleNamespace(complete_models={17, 28, 52, 300017}),
                                  preview_catalog=SimpleNamespace(configured=False))
         atlas.publish(server, self.catalog)

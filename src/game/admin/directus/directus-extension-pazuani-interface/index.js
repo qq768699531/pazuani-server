@@ -78,7 +78,7 @@ const Roster = {
 // Studio saves through its own client. Carry the snapshot in the form's edit
 // payload, scoped to this tab. The hook consumes it before Directus writes.
 function snapshotFields(collection, row) {
-  if (collection === 'draw_pool_config' || collection === 'characters' || collection === 'story_schedule') return Object.keys(row).filter(k => k !== '_original');
+  if (collection === 'draw_pool_config' || collection === 'character_models' || collection === 'story_schedule') return Object.keys(row).filter(k => k !== '_original');
   if (collection === 'item_master') return ['use_item_id', 'name', 'txt', 'ctgry_id', 'icon_id'];
   if (collection.endsWith('_effects')) return Object.keys(row).filter(key => key.startsWith('em_'));
   return ['name', 'description'];

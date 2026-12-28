@@ -157,7 +157,7 @@ def grant(tx, user, sequence, catalog, *, apply_settings=False, bonus_material=N
         if reward["kind"] == "character":
             unit = batch.grant(key, level=reward["level"])
             if apply_settings:
-                gacha.apply_stock_settings(stock, user, unit)
+                gacha.apply_stock_settings(stock, user, unit, catalog)
             # MyPageResult renders the consumed unit with its auto-processing flag.
             units.append(unit)
         else:

@@ -92,10 +92,9 @@ def _serve_characters(self, parsed, match):
             version = versions["list"]
             result = _character_page(self, query)
     if match:
-        if atlas.is_costume(key, row):
-            raise LookupError("觉醒图片请从对应武将查看")
+        if atlas.is_artwork_only(key, row):
+            raise LookupError("附属图片请从对应武将查看")
         result = admin_database.character_detail(self.server.db, key)
-        result["costume_model_id"] = row.get("costume_model_id")
     if requested == [version] and versions is atlas.versions(self.server):
         self._admin_send(json.dumps(result, separators=(",", ":")).encode(), "application/json", immutable=True)
     else:
@@ -140,11 +139,17 @@ def _serve_gacha(self, parsed):
 
 
 def _validate_initial_model(self, payload):
-    if isinstance(payload["changes"], dict) and "model_id" in payload["changes"]:
-        models = getattr(self.server.resource_catalog, "complete_models", None)
-        value = str(payload["changes"]["model_id"])
-        if re.fullmatch(r"[0-9]{1,10}", value) and int(value) >= atlas.COSTUME_OFFSET:
-            raise ValueError("觉醒图片不能作为基础模型")
+    changes = payload["changes"]
+    if not isinstance(changes, dict):
+        return
+    models = getattr(self.server.resource_catalog, "complete_models", None)
+    for key in changes.keys() & {"model_id", "awake_model_id", "costume_model_id"}:
+        if (key == "costume_model_id" and changes[key] is None) or (key == "awake_model_id" and changes[key] == "0"):
+            continue
+        value = str(changes[key])
+        if (key == "model_id" and re.fullmatch(r"[0-9]{1,10}", value)
+                and not resources.is_base_model(int(value))):
+            raise ValueError("附属图片不能作为基础模型")
         if models is not None and (not re.fullmatch(r"[0-9]{1,10}", value) or int(value) not in models):
             raise ValueError("武将需要完整立绘和头像")
 
@@ -270,11 +275,9 @@ class AdminHandler:
             if form and not parsed.query:
                 key = int(form[1])
                 row = self.server.character_catalog.get(key, {})
-                if atlas.is_costume(key, row):
-                    raise LookupError("觉醒图片请从对应武将查看")
+                if atlas.is_artwork_only(key, row):
+                    raise LookupError("附属图片请从对应武将查看")
                 form_data = admin_database.character_detail(self.server.db, key, form=True)
-                if str(row.get("model_id")) == form_data["model_id"]:
-                    form_data["costume_model_id"] = row.get("costume_model_id")
                 self.respond(200, form_data)
                 return
             detail = _DETAIL.fullmatch(parsed.path)
@@ -492,11 +495,10 @@ class AdminHandler:
                                        payload["id"], payload["changes"], payload["expected"], ids=[payload["id"]])
             elif self.path == "/admin/api/character-initial-values" and set(payload) == {"id", "changes", "expected"}:
                 _validate_initial_model(self, payload)
-                catalog, result = atlas.edit(self.server, admin_database.update_character_initial_values,
-                                             payload["id"], payload["changes"], payload["expected"],
-                                             ids=[payload["id"]], listing=isinstance(payload["changes"], dict)
-                                             and "model_id" in payload["changes"])
-                result["costume_model_id"] = catalog[payload["id"]].get("costume_model_id")
+                _, result = atlas.edit(self.server, admin_database.update_character_initial_values,
+                                       payload["id"], payload["changes"], payload["expected"],
+                                       ids=[payload["id"]], listing=isinstance(payload["changes"], dict)
+                                       and "model_id" in payload["changes"])
             elif self.path == "/admin/api/player-withdraw-deletion" and set(payload) == {"user_id", "expected"}:
                 account_deletion.withdraw(self.server.db, payload["user_id"], payload["expected"])
                 result = {"updated": 1}

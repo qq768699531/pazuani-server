@@ -53,14 +53,12 @@ class CharacterReferenceTests(unittest.TestCase):
                 self.assertEqual(current[key][field], item[field])
         with connect(self.path) as db, db:
             db.execute("UPDATE characters SET name='指定名' WHERE id=482")
-            db.execute("UPDATE character_parameters SET em_name='指定名' WHERE id=482")
         self.assertEqual(restore_character_reference.restore(self.path, commit=True), [598])
         edited = character_definitions.load(self.path)
         self.assertEqual(edited[482]["name"], "指定名")
         self.assertEqual(edited[598]["name"], "指定名＋")
         with connect(self.path) as db, db:
             db.execute("UPDATE characters SET name='別名＋' WHERE id=471")
-            db.execute("UPDATE character_parameters SET em_name='別名＋' WHERE id=471")
         self.assertEqual(restore_character_reference.restore(self.path, commit=True), [466])
         self.assertEqual(character_definitions.load(self.path)[466]["name"], "別名")
         self.assertEqual(restore_character_reference.restore(self.path), [])
@@ -105,8 +103,7 @@ class CharacterReferenceTests(unittest.TestCase):
     def test_previous_ordinary_mislabels_and_duplicate_shiny_choice(self):
         with connect(self.path) as db, db:
             for model, name in ((7232, "新・犬川荘助＋"), (8378, "指定金時＋")):
-                db.execute("UPDATE characters SET name=? WHERE model_id=?", (name, model))
-                db.execute("UPDATE character_parameters SET em_name=? WHERE model_id=?", (name, model))
+                db.execute("UPDATE characters JOIN character_models USING(id) SET name=? WHERE model_id=?", (name, model))
         restore_character_reference.restore(self.path, commit=True)
         models = {item["model_id"]: item for item in character_definitions.load(self.path).values()}
         self.assertEqual(models[7232]["name"], "新・犬川荘助")
@@ -123,9 +120,10 @@ class CharacterReferenceTests(unittest.TestCase):
         self.assertEqual(len(rows[4958]["nameOptions"]), 4)
         self.assertTrue(rows[4671]["provisional"])
         with connect(self.path) as db, db:
-            db.execute("UPDATE characters SET name='指定名' WHERE model_id=9030")
-            db.execute("UPDATE character_parameters SET em_name='指定名' WHERE model_id=9030")
-            db.execute("UPDATE character_parameters SET em_attribute=3 WHERE model_id=3976")
+            db.execute("UPDATE characters JOIN character_models USING(id) SET name='指定名' WHERE model_id=9030")
+            db.execute("UPDATE character_parameters JOIN character_models USING(id) SET em_attribute=3 WHERE model_id=3976")
+            portraits = list(db.execute("SELECT id,model_id,awake_model_id,costume_model_id "
+                                        "FROM character_models ORDER BY id"))
             costs = dict(db.execute("SELECT id,cost FROM character_parameters"))
         original = character_definitions.load(self.path)
         restore_character_reference.restore(self.path, commit=True)
@@ -146,7 +144,10 @@ class CharacterReferenceTests(unittest.TestCase):
             expected = 3 if model == 3976 else "炎氷嵐聖魔".index(rows[model]["attribute"])
             self.assertEqual(new["param"]["em_attribute"], expected)
         with connect(self.path) as db:
-            for key, model, cost in db.execute("SELECT id,model_id,cost FROM character_parameters"):
+            self.assertEqual(list(db.execute("SELECT id,model_id,awake_model_id,costume_model_id "
+                                             "FROM character_models ORDER BY id")), portraits)
+            for key, model, cost in db.execute("SELECT id,model_id,cost FROM character_parameters "
+                                               "JOIN character_models USING(id)"):
                 row = research_data.supplement["images"].get(str(model), research_data.panels.get(str(model), {}))
                 matched = row.get("stars", 0) in (0, current[key]["star_id"])
                 expected = row.get("cost", costs[key]) if matched and not row.get("estimatedCost") else costs[key]
@@ -159,8 +160,7 @@ class CharacterReferenceTests(unittest.TestCase):
     def test_images_fill_each_slot_and_preserve_other_reports(self):
         restore_fc2.restore(self.path, commit=True)
         with connect(self.path) as db, db:
-            db.execute("UPDATE characters SET name='ホロケウカムイ',star_id=5 WHERE model_id=5174")
-            db.execute("UPDATE character_parameters SET em_name='ホロケウカムイ',star_id=5 WHERE model_id=5174")
+            db.execute("UPDATE characters JOIN character_models USING(id) SET name='ホロケウカムイ',star_id=5 WHERE model_id=5174")
         restore_character_reference.restore(self.path, commit=True)
         models = {item["model_id"]: item["param"] for item in character_definitions.load(self.path).values()}
         def labels(model):
@@ -184,10 +184,10 @@ class CharacterReferenceTests(unittest.TestCase):
         restore_fc2.restore(self.path, commit=True)
         with connect(self.path) as db, db:
             ids = dict(db.execute("SELECT name,id FROM skills"))
-            db.execute("UPDATE character_parameters SET skill_1=?,skill_2=?,skill_3=?,skill_4=? "
+            db.execute("UPDATE character_skills JOIN character_models USING(id) SET skill_1=?,skill_2=?,skill_3=?,skill_4=? "
                        "WHERE model_id=23", (ids["斥候の達人LV1"], ids["斥候の達人LV3"],
                                              ids["戦術の達人LV3"], ids[""]))
-            db.execute("UPDATE character_parameters SET skill_2=?,skill_3=?,skill_4=? "
+            db.execute("UPDATE character_skills JOIN character_models USING(id) SET skill_2=?,skill_3=?,skill_4=? "
                        "WHERE model_id=252", (ids[""], ids[""], ids[""]))
         preview = restore_character_reference.restore(self.path)
         self.assertIn(252, preview)
@@ -195,7 +195,7 @@ class CharacterReferenceTests(unittest.TestCase):
         with connect(self.path) as db:
             skills = {key: (name, kind) for key, name, kind in db.execute(
                 "SELECT id,name,em_cnattypeid FROM skills JOIN skill_effects USING(id)")}
-            slots = db.execute("SELECT skill_1,skill_2,skill_3,skill_4 FROM character_parameters "
+            slots = db.execute("SELECT skill_1,skill_2,skill_3,skill_4 FROM character_skills JOIN character_models USING(id) "
                                "WHERE model_id=252").fetchone()
             self.assertEqual([skills[k][0] for k in slots],
                              ["斥候の達人LV1", "斥候の達人LV4", "戦術の達人LV4", ""])
@@ -206,15 +206,15 @@ class CharacterReferenceTests(unittest.TestCase):
         # match another position's generated default.
         with connect(self.path) as db, db:
             manual = (ids["戦術の達人LV3"], ids["ブロック減少無効"])
-            db.execute("UPDATE character_parameters SET skill_2=?,skill_3=? WHERE model_id=252", manual)
+            db.execute("UPDATE character_skills JOIN character_models USING(id) SET skill_2=?,skill_3=? WHERE model_id=252", manual)
         self.assertEqual(restore_character_reference.restore(self.path, commit=True), [])
         with connect(self.path) as db:
-            stored = db.execute("SELECT skill_2,skill_3 FROM character_parameters WHERE model_id=252")
+            stored = db.execute("SELECT skill_2,skill_3 FROM character_skills JOIN character_models USING(id) WHERE model_id=252")
             self.assertEqual(tuple(stored.fetchone()), manual)
 
-    def test_reject_inconsistent_model_and_seed(self):
+    def test_reject_ambiguous_portrait_before_import(self):
         with connect(self.path) as db, db:
-            db.execute("UPDATE character_parameters SET model_id=2 WHERE id=1")
+            db.execute("UPDATE character_models SET model_id=2 WHERE id=1")
         before = definitions.read(self.path)
         with self.assertRaisesRegex(ValueError, "inconsistent model"):
             restore_character_reference.restore(self.path, commit=True)

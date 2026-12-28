@@ -113,10 +113,15 @@ INSERT INTO boss_combat_rules (path, kind, value) VALUES (?, ?, ?)
 INSERT INTO home_menu_rules (path, kind, value) VALUES (?, ?, ?)
 
 -- name: select_characters
-SELECT id, name, model_id, star_id, awake_model_id, collection_no FROM characters WHERE (?1 IS NULL OR id = ?1) ORDER BY id
+SELECT c.id, c.name, m.model_id, c.star_id, m.awake_model_id, m.costume_model_id, c.collection_no
+FROM characters c LEFT JOIN character_models m USING(id)
+WHERE (?1 IS NULL OR c.id = ?1) ORDER BY c.id
 
 -- name: select_parameters
-SELECT id, named, em_attribute, em_race, em_crest, cost, em_cnt, em_maxlv, em_hpmini, em_hpmax, em_hpnow, em_hprate, em_atmini, em_atmax, em_atrate, em_remini, em_remax, em_rerate, em_darumadroprateid, em_itemdroprateid, em_money, em_exp, em_def, em_defrate, em_shadow, atk_effect, atk_num, anitama, anitama_awake, em_grace_max, awake_skill_change, costume_change_id, grace_slot_get_list_id, em_race_name, has_description, em_id, em_name, model_id, star_id, book_no, awake_hp_up, awake_atk_up, awake_rec_up, awake_sp_up, awake_lv, awake_lv_max, awake_cost, awake_sell, awake_awake_model_id, special_id, skill_1, skill_2, skill_3, skill_4 FROM character_parameters WHERE (?1 IS NULL OR id = ?1) ORDER BY id
+SELECT p.id, named, em_attribute, em_race, em_crest, cost, em_cnt, em_maxlv, em_hpmini, em_hpmax, em_hpnow, em_hprate, em_atmini, em_atmax, em_atrate, em_remini, em_remax, em_rerate, em_darumadroprateid, em_itemdroprateid, em_money, em_exp, em_def, em_defrate, em_shadow, atk_effect, atk_num, anitama, anitama_awake, em_grace_max, awake_skill_change, costume_change_id, grace_slot_get_list_id, em_race_name, has_description, c.id, c.name, m.model_id, c.star_id, c.collection_no, awake_hp_up, awake_atk_up, awake_rec_up, awake_sp_up, awake_lv, awake_lv_max, awake_cost, awake_sell, m.awake_model_id, special_id, skill_1, skill_2, skill_3, skill_4
+FROM character_parameters p LEFT JOIN characters c USING(id)
+LEFT JOIN character_models m USING(id) LEFT JOIN character_skills k USING(id)
+WHERE (?1 IS NULL OR p.id = ?1) ORDER BY p.id
 
 -- name: select_skills
 SELECT id, name, description, effect_id FROM skills ORDER BY id
@@ -149,19 +154,25 @@ SELECT type_index FROM skill_types ORDER BY type_index
 SELECT type_index FROM special_types ORDER BY type_index
 
 -- name: has_model
-SELECT 1 FROM characters WHERE model_id = ? LIMIT 1
+SELECT 1 FROM character_models WHERE model_id = ? LIMIT 1
 
 -- name: has_special
 SELECT 1 FROM specials WHERE id = ?
 
 -- name: update_character_special
-UPDATE character_parameters SET special_id = ? WHERE id = ?
+UPDATE character_skills SET special_id = ? WHERE id = ?
 
 -- name: insert_character
-INSERT INTO characters VALUES (?, ?, ?, ?, ?, ?, 1)
+INSERT INTO characters VALUES (?, ?, ?, ?, 1)
+
+-- name: insert_character_model
+INSERT INTO character_models VALUES (?, ?, ?, ?)
+
+-- name: insert_character_skills
+INSERT INTO character_skills VALUES (?, ?, ?, ?, ?, ?)
 
 -- name: insert_parameter
-INSERT INTO character_parameters VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+INSERT INTO character_parameters VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 
 -- name: insert_skill
 INSERT INTO skills VALUES (?, ?, ?, ?)
@@ -191,4 +202,4 @@ INSERT INTO special_types VALUES (?)
 START TRANSACTION
 
 -- name: update_local_ordinary_slots
-UPDATE character_parameters SET skill_1=?, skill_2=?, skill_3=?, skill_4=? WHERE id=?
+UPDATE character_skills SET skill_1=?, skill_2=?, skill_3=?, skill_4=? WHERE id=?

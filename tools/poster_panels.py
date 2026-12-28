@@ -1,6 +1,7 @@
 """Reconcile reviewed panel layouts with the earlier poster and evolution imports."""
 import re
 
+from tools.research_db import apply_fields, character_fields
 from game import puzzle_rules
 from database import definition_fields, definitions
 from game.restore_characters import assign_numbers
@@ -65,8 +66,7 @@ def reconcile(db, panels, previous, models, pristine):
         old = previous.get(raw, {})
         info = db.execute("""SELECT c.name,c.star_id,s.name FROM characters c
             JOIN character_parameters p ON c.id=p.id JOIN seed_characters s ON c.id=s.id
-            WHERE c.id=? AND c.name=p.em_name
-            AND c.model_id=p.model_id AND c.star_id=p.star_id""", (key,)).fetchone()
+            WHERE c.id=?""", (key,)).fetchone()
         if not info:
             continue
         name, stars, original = info
@@ -75,12 +75,8 @@ def reconcile(db, panels, previous, models, pristine):
             continue
         if not fresh and not old and (key not in pristine or name != original or stars or key != int(raw)):
             continue
-        def parameters(table):
-            cur = db.execute(f"SELECT * FROM {table} WHERE id=?", (key,))
-            return dict(zip([d[0] for d in cur.description], cur.fetchone()))
-
-        current = parameters("character_parameters")
-        seed = parameters("seed_character_parameters")
+        current = character_fields(db, key)
+        seed = character_fields(db, key, seed=True)
         updates = {}
         if "number" in panel:
             numbers[int(raw)] = panel["number"]
@@ -103,11 +99,9 @@ def reconcile(db, panels, previous, models, pristine):
         _check_growth(updates, current, seed, raw)
         _apply_special(db, panel, specials, key, changed, current, updates)
         if not fresh:
-            db.execute("UPDATE characters SET name=?, star_id=? WHERE id=?", (panel["name"], panel["stars"], key))
             updates.update(em_name=panel["name"], star_id=panel["stars"])
         if updates:
-            assignments = ",".join(column + "=?" for column in updates)
-            db.execute(f"UPDATE character_parameters SET {assignments} WHERE id=?", (*updates.values(), key))
+            apply_fields(db, key, updates)
             changed.add(key)
         # Only an explicit absence of abilities can clear all four unchanged template slots.
         if panel.get("noAbility"):

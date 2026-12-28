@@ -9,16 +9,17 @@ import shutil
 import tempfile
 
 from database.mysql_store import Pool
-from game.character_collection import COSTUME_OFFSET
-from tools.render_avatars import FOLDER, PREFIX, PORTRAIT_PREFIX, file_id, render, sha
+from tools.directus_characters import character_filters
+from tools.render_avatars import FOLDER, PREFIX, PORTRAIT_PREFIX, file_id, model_ids, render, sha
 
 ART = {
     "avatar": (PREFIX, FOLDER, "小头像"),
     "portrait": (PORTRAIT_PREFIX, "af30a71d-1973-41d1-8c0a-039c22bb9cd1", "立绘"),
 }
-FIELDS = ("avatar", "portrait", "costume_avatar", "costume_portrait")
-CARDS = dict(imageSource="avatar", imageFit="contain", title="{{name}}",
-             subtitle="图鉴 {{collection_no}} · 模型 {{model_id}}")
+VARIANTS = {"": ("model_id", ""), "awake_": ("awake_model_id", "觉醒"), "costume_": ("costume_model_id", "换装")}
+FIELDS = tuple(prefix + kind for prefix in VARIANTS for kind in ART)
+CARDS = dict(imageSource="avatar", imageFit="contain", title="{{identity.name}}",
+             subtitle="图鉴 {{identity.collection_no}} · 模型 {{model_id}}")
 
 
 def verified(cache, models, kind):
@@ -55,15 +56,11 @@ def publish_files(cache, uploads, files):
             path.unlink(missing_ok=True)
 
 
-def expressions(models):
-    # Same pairing as game.admin.atlas.publish. Only verified pairs get links.
-    pairs = sorted(m for m in models if m < COSTUME_OFFSET and m + COSTUME_OFFSET in models)
-    condition = "model_id IN (" + ",".join(map(str, pairs)) + ")" if pairs else "FALSE"
+def expressions():
     result = {}
-    for kind, (prefix, _, _) in ART.items():
-        result[kind] = f"concat('{prefix}',lpad(model_id,12,'0'))"
-        result["costume_" + kind] = (
-            f"IF({condition},concat('{prefix}',lpad(model_id+{COSTUME_OFFSET},12,'0')),NULL)")
+    for variant, (column, _) in VARIANTS.items():
+        for kind, (prefix, _, _) in ART.items():
+            result[variant + kind] = f"concat('{prefix}',lpad(nullif({column},0),12,'0'))"
     return result
 
 
@@ -76,37 +73,29 @@ def provision_columns(c, expressions, columns):
     # INVISIBLE keeps positional game imports and SELECT * backups unchanged.
     clauses = []
     for field in FIELDS:
-        if field not in columns or field.startswith("costume_"):
-            action = "MODIFY" if field in columns else "ADD"
-            clauses.append(f"{action} COLUMN {field} CHAR(36) CHARACTER SET {charset} COLLATE {collation} "
+        if field not in columns:
+            clauses.append(f"ADD COLUMN {field} CHAR(36) CHARACTER SET {charset} COLLATE {collation} "
                            f"GENERATED ALWAYS AS ({expressions[field]}) VIRTUAL INVISIBLE")
     if clauses:
-        c.execute("ALTER TABLE characters " + ", ".join(clauses))
+        c.execute("ALTER TABLE character_models " + ", ".join(clauses))
 
 
 # Directus 12.8 applies luminosity blending to disabled file-image controls.
 # Target only these previews, leaving the native readonly behavior intact.
 IMAGE_CSS = (
-    '[data-collection="characters"]:is('
+    '[data-collection="character_models"]:is('
     + ", ".join(f'[data-field="{field}"]' for field in FIELDS)
     + ') .image-preview.disabled:not(.non-editable) img { mix-blend-mode: normal; }'
 )
 
 
 def image_labels(field):
-    label = ("觉醒" if field.startswith("costume_") else "") + ART[field.split("_")[-1]][2]
+    prefix, _, kind = field.rpartition("_")
+    label = VARIANTS[prefix + "_" if prefix else ""][1] + ART[kind][2]
     return json.dumps([dict(language=k, translation=label) for k in ("zh-CN", "en-US")])
 
 
 def install_image_display(c):
-    # The paired artwork is labeled 觉醒 by project decision. The client protocol
-    # retains its independent awake_model_id and costume_change_id fields.
-    c.execute("""UPDATE directus_fields SET hidden=1
-                 WHERE collection='characters' AND field='awake_model_id' AND readonly=1""")
-    for field in ("costume_avatar", "costume_portrait"):
-        c.execute("""UPDATE directus_fields SET translations=%s
-                     WHERE collection='characters' AND field=%s AND readonly=1 AND interface='file-image'""",
-                  (image_labels(field), field))
     c.execute("SELECT id,custom_css FROM directus_settings FOR UPDATE")
     settings = c.fetchall()
     if len(settings) != 1:
@@ -124,26 +113,26 @@ def install_cards(c, policies, registered):
                          VALUES (%s,'directus_files','read','*','{}')""", (policy,))
     # Put the image pairs side by side before the numerical fields.
     if registered != set(FIELDS):
-        c.execute("""UPDATE directus_fields SET sort=sort+4
-                     WHERE collection='characters' AND field<>'avatar'""")
+        c.execute("""UPDATE directus_fields SET sort=sort+%s
+                     WHERE collection='character_models' """, (len(FIELDS),))
     for index, field in enumerate(FIELDS, 1):
         if field in registered:
-            c.execute("UPDATE directus_fields SET sort=%s WHERE collection='characters' AND field=%s",
+            c.execute("UPDATE directus_fields SET sort=%s WHERE collection='character_models' AND field=%s",
                       (index, field))
             continue
         c.execute("""INSERT INTO directus_fields
             (collection,field,special,interface,display,readonly,hidden,sort,width,translations)
-            VALUES ('characters',%s,'file','file-image','image',1,0,%s,'half',%s)""",
+            VALUES ('character_models',%s,'file','file-image','image',1,0,%s,'half',%s)""",
                   (field, index, image_labels(field)))
         c.execute("""INSERT INTO directus_relations (many_collection,many_field,one_collection)
-                     VALUES ('characters',%s,'directus_files')""", (field,))
+                     VALUES ('character_models',%s,'directus_files')""", (field,))
     install_image_display(c)
     c.execute("""UPDATE directus_fields SET options=%s
-                 WHERE collection='characters' AND field IN ('avatar','portrait','costume_avatar','costume_portrait')""",
+                 WHERE collection='character_models' AND field IN ('avatar','portrait','awake_avatar','awake_portrait','costume_avatar','costume_portrait')""",
               (json.dumps(dict(crop=False, enableCreate=False, enableSelect=False)),))
     c.execute("""SELECT id,layout_options,layout_query,filter FROM directus_presets
-                 WHERE collection='characters' AND bookmark IS NULL FOR UPDATE""")
-    scope = [{key: {"_lt": COSTUME_OFFSET}} for key in ("id", "model_id")]
+                 WHERE collection='character_models' AND bookmark IS NULL FOR UPDATE""")
+    scope = character_filters()
     for key, options, query, filters in c.fetchall():
         options = json.loads(options or "{}")
         query = json.loads(query or "{}")
@@ -151,30 +140,29 @@ def install_cards(c, policies, registered):
         parts = filters["_and"] if set(filters) == {"_and"} else [filters] if filters else []
         parts.extend(rule for rule in scope if rule not in parts)
         options.setdefault("cards", {}).update(CARDS)
-        query.setdefault("cards", {}).setdefault("sort", ["collection_no"])
+        query.setdefault("cards", {}).setdefault("sort", ["identity.collection_no"])
         query["cards"]["page"] = 1
         c.execute("""UPDATE directus_presets SET layout='cards',layout_options=%s,layout_query=%s,filter=%s
                      WHERE id=%s""", (json.dumps(options), json.dumps(query), json.dumps({"_and": parts}), key))
 
 
 def preflight(c, sync):
-    c.execute("SELECT DISTINCT model_id FROM characters")
-    models = {m for m, in c}
+    models = model_ids(c)
     for m in models:
         file_id(m)
     c.execute("""SELECT column_name,generation_expression,extra FROM information_schema.columns
-        WHERE table_schema=DATABASE() AND table_name='characters'
-        AND column_name IN ('avatar','portrait','costume_avatar','costume_portrait')""")
+        WHERE table_schema=DATABASE() AND table_name='character_models'
+        AND column_name IN ('avatar','portrait','awake_avatar','awake_portrait','costume_avatar','costume_portrait')""")
     columns = set()
     for field, expr, extra in c:
         if (ART[field.split("_")[-1]][0] not in expr or 'model_id' not in expr
                 or 'VIRTUAL GENERATED' not in extra or 'INVISIBLE' not in extra):
             raise ValueError("unexpected character column " + field)
         columns.add(field)
-    c.execute("""SELECT field FROM directus_fields WHERE collection='characters'
-                 AND field IN ('avatar','portrait','costume_avatar','costume_portrait')""")
+    c.execute("""SELECT field FROM directus_fields WHERE collection='character_models'
+                 AND field IN ('avatar','portrait','awake_avatar','awake_portrait','costume_avatar','costume_portrait')""")
     registered = {field for field, in c}
-    if registered not in (set(), {"avatar"}, set(FIELDS)) or not registered <= columns:
+    if registered not in (set(), set(FIELDS)) or not registered <= columns:
         raise ValueError("unexpected image field configuration")
     if sync and registered != set(FIELDS):
         raise ValueError("install image fields before synchronization")
@@ -189,7 +177,7 @@ def preflight(c, sync):
                  AND collection='directus_files'""", policies)
     if sorted(c.fetchall()) != (sorted((p, "read") for p in policies) if registered else []):
         raise ValueError("unexpected file permissions")
-    c.execute("""SELECT COUNT(*) FROM directus_presets WHERE collection='characters'
+    c.execute("""SELECT COUNT(*) FROM directus_presets WHERE collection='character_models'
                  AND bookmark IS NULL AND user IS NULL AND role IS NULL""")
     if c.fetchone()[0] != 1:
         raise ValueError("missing global character preset")
@@ -240,17 +228,15 @@ def configure(pool, cache, uploads, *, apply=False, sync=False):
         publish_files(cache, uploads, batch)
     with pool.lease() as db, db.cursor() as c:
         if not sync:
-            provision_columns(c, expressions(models), columns)
+            provision_columns(c, expressions(), columns)
             install_cards(c, policies, registered)
         for kind, batch in files.items():
             update_files(c, kind, batch)
-        c.execute("SELECT model_id,avatar,portrait,costume_avatar,costume_portrait FROM characters")
-        for m, *links in c:
-            pair = m + COSTUME_OFFSET
-            expected = [file_id(m, k) for k in ART]
-            expected.extend(file_id(pair, k) if m < COSTUME_OFFSET and pair in models else None for k in ART)
+        c.execute("SELECT model_id,awake_model_id,costume_model_id," + ",".join(FIELDS) + " FROM character_models")
+        for base, awake, costume, *links in c:
+            expected = [file_id(model, kind) if model else None for model in (base, awake, costume) for kind in ART]
             if links != expected:
-                raise ValueError("image mapping changed, rerun provisioning for model " + str(m))
+                raise ValueError("image mapping changed, rerun provisioning for model " + str(base))
         db.commit()
 
 

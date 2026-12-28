@@ -62,7 +62,8 @@ def definition(character_id=41, model_id=17, collection_no=3):
                            - definitions.SKILL_IDENTIFIERS})
         param[key].update({field: 100.0 for field in character_detail.SKILL_NUMBERS})
     return {"id": character_id, "name": "Test character", "model_id": model_id,
-            "star_id": 2, "collection_no": collection_no, "param": param, "awake_model_id": 0}
+            "star_id": 2, "collection_no": collection_no, "param": param, "awake_model_id": 0,
+            "costume_model_id": None}
 
 
 def records(rows):
@@ -196,7 +197,7 @@ class CharacterProjectionTests(unittest.TestCase):
             catalog = self.catalog
             row_id, serial_no = 1, 0
             if case == "book_no":
-                character["param"]["book_no"] = 999
+                character["param"]["book_no"] = "invalid"
             elif case == "wrong_id":
                 catalog = {2: self.catalog[2]}
             elif case == "row_id":
@@ -335,6 +336,24 @@ class ProvisionalCharacterCatalogTests(unittest.TestCase):
                 definitions.stock_character(catalog, unknown, db=seed_db())
 
 class CharacterDefinitionTests(unittest.TestCase):
+    def test_catalog_roundtrips_optional_costume_without_equipping_it(self):
+        hero = dict(definition(), awake_model_id=29, costume_model_id=57)
+        hero["param"]["costume_change_id"] = -1
+        with tempfile.TemporaryDirectory() as directory:
+            output = test_db(directory)
+            replace_catalog(output, records([hero, definition(73, 28, 1)]),
+                            definition_database.read_indexes(seed_db()))
+            catalog = definitions.load(output)
+            self.assertEqual(catalog[41]["costume_model_id"], 57)
+            self.assertIsNone(catalog[73]["costume_model_id"])
+            self.assertEqual(catalog[41]["collection_no"], 3)
+            card = definitions.stock_character(catalog, 41, db=output)
+            self.assertEqual(card["param"]["model_id"], 17)
+            self.assertEqual(catalog[41]["awake_model_id"], 29)
+            self.assertEqual(card["awake_param"]["awake_model_id"], 0)
+            self.assertEqual(card["costume_change_id"], -1)
+            self.assertNotIn("costume_model_id", card["param"])
+
     def test_character_list_uses_character_id_not_collection_or_model_id(self):
         characters = parse_rows([definition(41, 17, 3), definition(73, 28, 1)])
         self.assertEqual(service.character_list({"chara_id_list": "[73,41,73]"}, characters), {

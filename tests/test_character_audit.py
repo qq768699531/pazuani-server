@@ -181,21 +181,37 @@ class CharacterAuditTests(unittest.TestCase):
         self.assertEqual(sum(kind == "报道编号" and r["source"] == "20130219_131331"
                              for kind, _, _, r, _ in rows), 15)
 
+    def test_seed_artwork_roles_follow_evidence(self):
+        items = {r["model"]: r for r in audit.catalog(seed_db())}
+        self.assertEqual(items[305265]["state"], "觉醒")
+        self.assertEqual(items[309304]["state"], "换装")
+        self.assertEqual(items[300530]["state"], "用途待核")
+        self.assertEqual(items[5103]["state"], "觉醒")
+
+    def test_audit_distinguishes_awake_costume_and_unassigned_art(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path = test_db(folder)
+            with connect(path) as db, db:
+                db.execute("UPDATE character_models SET awake_model_id=300530, costume_model_id=300553 WHERE id=1")
+            items = {r["model"]: r for r in audit.catalog(path)}
+            self.assertEqual(items[300530]["state"], "觉醒")
+            self.assertEqual(items[300553]["state"], "换装")
+
     def test_read_only_audit_uses_character_identity_and_reports_missing_parameters(self):
         with tempfile.TemporaryDirectory() as folder:
             path = test_db(folder)
             with connect(path) as db, db:
                 db.execute("UPDATE characters SET collection_visible=0 WHERE id=3")
-                db.execute("UPDATE character_parameters SET book_no=77, em_hpmini=em_hpmax+1 WHERE id=1")
+                db.execute("UPDATE character_parameters SET em_hpmini=em_hpmax+1 WHERE id=1")
                 db.execute("DELETE FROM character_parameters WHERE id=2")
             items = list(audit.catalog(path))
             overview, _ = audit.audit(items, [], {2, 3})
             self.assertEqual(items, list(audit.catalog(path)))
             by_id = {r["id"]: r for r in overview}
             self.assertEqual(len(by_id), len(list(audit.catalog(seed_db()))))
-            self.assertIn("book_no", by_id[1]["issues"])
+            self.assertEqual(by_id[1]["no"], 1)
             self.assertIn("maxHp<hp", by_id[1]["issues"])
             self.assertIn("缺立绘文件", by_id[1]["issues"])
             self.assertIn("缺参数行", by_id[2]["issues"])
             self.assertEqual(by_id[3]["state"], "公开")
-            self.assertTrue(all(row["state"] == "换装" for row in overview if row["model"] >= 300000))
+            self.assertTrue(all(row["state"] != "公开" for row in overview if row["model"] >= 300000))

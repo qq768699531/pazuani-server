@@ -3,17 +3,18 @@
 import copy
 
 
-# paired v63000 artwork. IDs here are file numbers.
-COSTUME_OFFSET = 300000
+# Resource-only rows include unresolved artwork. See docs/COSTUME_EVIDENCE.md.
+AWAKENING_ONLY_MODELS = frozenset({5103})
+SPECIAL_ART_START = 300000
 
 
-def is_costume(character_id, row):
-    return (character_id >= COSTUME_OFFSET or
-            row.get("model_id", row.get("param", {}).get("model_id", 0)) >= COSTUME_OFFSET)
+def is_artwork_only(character_id, row):
+    model = row.get("model_id", row.get("param", {}).get("model_id", 0))
+    return character_id >= SPECIAL_ART_START or model >= SPECIAL_ART_START or model in AWAKENING_ONLY_MODELS
 
 
 def is_public(character_id, row):
-    return bool(row) and not row.get("resource_only") and not is_costume(character_id, row)
+    return bool(row) and not row.get("resource_only") and not is_artwork_only(character_id, row)
 
 
 def from_stock(stock, catalog=None, resource_paths=(), *, acquired=()):

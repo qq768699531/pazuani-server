@@ -95,7 +95,7 @@ def run_studio(mysql, db, temp, lab, extensions):
         env = dict(os.environ, SECRET=secrets.token_hex(36), HOST="127.0.0.1", PORT=str(port),
                    PUBLIC_URL=url, STORAGE_LOCAL_ROOT=str(uploads), DB_CLIENT="mysql", DB_HOST="127.0.0.1", DB_PORT=str(mysql.options["port"]),
                    DB_USER="root", DB_PASSWORD=mysql.options["password"], DB_DATABASE="pazuani_test",
-                   DB_EXCLUDE_TABLES=",".join(k for k in EXCLUDED if k not in ("characters", "story_schedule", "draw_pool_config", "player_saves", "chara_boost", "login_rewards", "gift_campaigns", "stars")), TELEMETRY="false", CACHE_ENABLED="false",
+                   DB_EXCLUDE_TABLES=",".join(k for k in EXCLUDED if k not in ("characters", "character_models", "story_schedule", "draw_pool_config", "player_saves", "chara_boost", "login_rewards", "gift_campaigns", "stars")), TELEMETRY="false", CACHE_ENABLED="false",
                    ADMIN_EMAIL="admin@example.org", ADMIN_PASSWORD=pwd, PAZUANI_PRIVATE=str(temp),
                    EXTENSIONS_PATH="./" + extensions.name, EXTENSIONS_MUST_LOAD="true", PM2_HOME=str(temp / "pm2"))
         with mysql.admin.cursor() as cur:
@@ -128,8 +128,11 @@ def run_studio(mysql, db, temp, lab, extensions):
         configure_avatars(mysql.template, cache, uploads, apply=True, sync=True)
         game.catalog_files = CatalogFiles(mysql.template, uploads)
         with mysql.template.lease() as conn, conn.cursor() as c:
-            c.execute("UPDATE characters SET model_id=999999 WHERE id=1")
-            c.execute("SELECT avatar FROM characters WHERE id=1")
+            c.execute("""SELECT filter FROM directus_presets WHERE collection='character_models'
+                         AND bookmark IS NULL AND user IS NULL AND role IS NULL""")
+            assert {"model_id":{"_nin":[5103]}} in json.loads(c.fetchone()[0])["_and"]
+            c.execute("UPDATE character_models SET model_id=999999 WHERE id=1")
+            c.execute("SELECT avatar FROM character_models WHERE id=1")
             assert c.fetchone()[0] == file_id(999999)
             conn.rollback()
         mysql.template.verify()
@@ -242,11 +245,11 @@ def verify(url, env, game):
             api(url4, user, "DELETE", expected=204, version=saved["form_revision"])
             assert api(pools, user, "POST", create)["kind"] == "stepup5"
             print("Pool API OK")
-        path = "/items/characters/1"
+        path = "/items/character_models/1"
         api(path, expected=403)
-        listing = api("/items/characters?limit=1", user)
-        assert len(listing) == 1 and "name" in listing[0]
-        card = api("/items/characters?fields=id,model_id,avatar.id,avatar.type&sort=id&limit=1", user)[0]
+        listing = api("/items/character_models?fields=id,identity.name&sort=identity.collection_no&limit=1", user)
+        assert len(listing) == 1 and "name" in listing[0]["identity"]
+        card = api("/items/character_models?fields=id,model_id,avatar.id,avatar.type&sort=id&limit=1", user)[0]
         uid = file_id(card["model_id"])
         assert card["avatar"] == {"id": uid, "type": "image/png"}
         asset = "/assets/" + uid + "?key=system-medium-contain"
@@ -257,18 +260,19 @@ def verify(url, env, game):
         row = api(path, user)
         assert row["avatar"] == uid and row["portrait"] == file_id(1, "portrait")
         assert row["costume_avatar"] is None and row["costume_portrait"] is None
-        pairs = api("/items/characters?fields=id,model_id,portrait.id,costume_avatar.id,costume_portrait.id"
-                    "&filter[costume_avatar][_nnull]=true&limit=100", user)
-        assert len(pairs) == 72, len(pairs)
-        for pair in pairs:
-            model = pair["model_id"]
-            assert pair["portrait"]["id"] == file_id(model, "portrait")
-            assert pair["costume_avatar"]["id"] == file_id(model + 300000)
-            assert pair["costume_portrait"]["id"] == file_id(model + 300000, "portrait")
+        api("/items/characters/1", user, "PATCH", {"name": "bypass"}, 403)
+        linked = api(path, user, "PATCH", dict(_original=row["form_revision"], awake_model_id="2",
+                                               costume_model_id="3"))
+        for key, model in (("awake", 2), ("costume", 3)):
+            for kind in ("avatar", "portrait"):
+                assert linked[key+"_"+kind] == file_id(model, kind)
+        row = api(path, user, "PATCH", dict(_original=linked["form_revision"], awake_model_id="0",
+                                             costume_model_id=None))
+        assert row["awake_avatar"] is None and row["costume_portrait"] is None
         versions = atlas.versions(game)
         body = dict(_original=row["form_revision"], name=f"hero {index}", em_hpmax=str(2**53+1+index),
                     awake_hp_up=str(3+index))
-        for field in ("avatar", "portrait", "costume_avatar", "costume_portrait"):
+        for field in ("avatar", "portrait", "awake_avatar", "awake_portrait", "costume_avatar", "costume_portrait"):
             api(path, user, "PATCH", {**body, field: file_id(2)}, 400)
         for bad in (dict(skill_1="-1"), dict(collection_visible="1"), dict(awake_lv="999")):
             api(path, user, "PATCH", {**body, **bad}, 400)
@@ -279,7 +283,7 @@ def verify(url, env, game):
         assert game.character_catalog == character_definitions.load(game.db)
         api(path, user, "PATCH", body, 409)
         api(path, user, "DELETE", expected=403)
-        api("/items/characters", user, "PATCH", dict(keys=[1], data={"name":"bulk"}), 403)
+        api("/items/character_models", user, "PATCH", dict(keys=[1], data={"name":"bulk"}), 403)
         print("Character API OK", index)
         for collection, pk, field, value in (
                 ("skill_type_labels", 0, "name", f"type {index}"),
@@ -303,7 +307,7 @@ def verify(url, env, game):
             api(path, user, "DELETE", expected=403)
             api("/items/" + collection, user, "PATCH", dict(keys=[pk], data={field:value}), 403)
             assert atlas.versions(game) is versions
-    path = "/items/characters/1"
+    path = "/items/character_models/1"
     row = api(path, user)
 
     def edit_character(name):
@@ -388,7 +392,7 @@ def verify_resources(page, url):
     expect(root.locator(".model-cards button")).to_have_count(24,timeout=25000)
     root.locator(".model-cards img").first.wait_for()
     root.locator("aside img").first.wait_for()
-    expect(root.locator('aside a[href*="/content/characters/"]').first).to_be_visible()
+    expect(root.locator('aside a[href*="/content/character_models/"]').first).to_be_visible()
     root.locator(".model-cards button").nth(1).click()
     expect(root.locator(".model-cards button").nth(1)).to_have_attribute("aria-pressed","true")
     with page.expect_response(lambda r:"/api/atlas?" in r.url and "resource_state=complete" in r.url) as listing:
@@ -396,7 +400,7 @@ def verify_resources(page, url):
     assert listing.value.status==200
     root.get_by_text("下一页",exact=True).click()
     expect(root.locator("nav span")).to_contain_text("2 /")
-    page.goto(url+"/admin/content/characters")
+    page.goto(url+"/admin/content/character_models")
     page.locator('img[src*="/assets/d1a70a01-"]').first.wait_for()
     page.goto(url+"/admin/content/stars")
     page.locator("tbody tr").first.wait_for()
@@ -416,23 +420,31 @@ def verify_forms(url, env, game):
         page.locator("input[type=password]").fill(env["ADMIN_PASSWORD"])
         page.locator("input[type=password]").press("Enter")
         page.wait_for_url("**/content**")
-        with page.expect_response(lambda r: "/items/characters?" in r.url and "aggregate" not in r.url) as listing:
-            page.goto(url + "/admin/content/characters")
+        with page.expect_response(lambda r: "/items/character_models?" in r.url and "aggregate" not in r.url) as listing:
+            page.goto(url + "/admin/content/character_models")
         assert listing.value.status == 200 and listing.value.json()["data"]
         page.wait_for_load_state("networkidle")
         page.locator('img[src*="/assets/d1a70a01-"]').first.wait_for()
         page.wait_for_function("""() => document.querySelector('img[src*="/assets/d1a70a01-"]')?.naturalWidth > 1""")
         print("Native cards OK", page.locator('img[src*="/assets/d1a70a01-"]').count())
-        page.goto(url + "/admin/content/characters/530")
-        for key in ("avatar", "portrait", "costume_avatar", "costume_portrait"):
+        page.goto(url + "/admin/content/character_models/1")
+        for key, model in (("awake_model_id", "2"), ("costume_model_id", "3")):
+            field = page.locator(f'[data-field="{key}"] input').first
+            field.fill(model)
+            field.blur()
+        with page.expect_response(lambda r: r.request.method == "PATCH" and "/items/character_models/1" in r.url) as saved:
+            page.keyboard.press("Control+s")
+        assert saved.value.status == 200
+        page.reload()
+        for key in ("avatar", "portrait", "awake_avatar", "awake_portrait", "costume_avatar", "costume_portrait"):
             image = page.locator(f'[data-field="{key}"] img').first
             image.wait_for()
             page.wait_for_function("img => img.naturalWidth > 1", arg=image.element_handle())
             assert "system-large-contain" in image.get_attribute("src")
             expect(image).to_have_css("mix-blend-mode", "normal")
             expect(page.locator(f'[data-field="{key}"] .image-preview.disabled')).to_be_visible()
-        expect(page.locator('[data-field="awake_model_id"]')).to_have_count(0)
-        for key, label in (("costume_avatar", "觉醒小头像"), ("costume_portrait", "觉醒立绘")):
+        for key, label in (("awake_avatar", "觉醒小头像"), ("awake_portrait", "觉醒立绘"),
+                           ("costume_avatar", "换装小头像"), ("costume_portrait", "换装立绘")):
             expect(page.locator(f'[data-field="{key}"]')).to_contain_text(label)
         print("Native awakening images OK")
         verify_resources(page, url)
@@ -463,7 +475,7 @@ def verify_forms(url, env, game):
         expect(title).to_have_value("renamed")
         page.get_by_text("browser edited", exact=False).first.wait_for()
         print("Form OK story_schedule")
-        for path, values in (("characters/1", ["hero first", "hero second"]), ("skill_type_labels/0", ["first label", "second label"]),
+        for path, values in (("character_models/1", ["hero first", "hero second"]), ("skill_type_labels/0", ["first label", "second label"]),
                              ("skills/2000", ["skill edit"]), ("specials/2002", ["special edit"]),
                              ("skill_effects/2000", ["56"]), ("special_effects/2002", ["3"])):
             page.goto(url + "/admin/content/" + path)
@@ -474,10 +486,10 @@ def verify_forms(url, env, game):
                 if field.input_value() == value:
                     value = "55"
                 before = atlas.versions(game)
-                if path == "characters/1":
+                if path == "character_models/1":
                     inputs = page.locator("input:not([disabled]):not([readonly])").filter(visible=True)
                     assert inputs.count() >= 30, inputs.count()
-                    hp = inputs.nth(17)
+                    hp = page.locator('[data-field="em_hpmax"] input').first
                     page.locator('[data-field="portrait"] img').first.wait_for()
                     assert hp.input_value() in ("9007199254740994", "9007199254740995")
                     hp.fill("9007199254740995")
@@ -487,10 +499,10 @@ def verify_forms(url, env, game):
                 assert saved.value.status == 200, (path, saved.value.text())
                 assert "_original" in saved.value.request.post_data_json
                 page.wait_for_load_state("networkidle")
-                version = "list" if path == "characters/1" else "detail"
+                version = "list" if path == "character_models/1" else "detail"
                 assert before[version] != atlas.versions(game)[version]
                 expect(field).to_have_value(value)
-                if path == "characters/1":
+                if path == "character_models/1":
                     assert hp.input_value() == "9007199254740995"
                 print("Form OK", path)
         verify_operations(browser, url, env)

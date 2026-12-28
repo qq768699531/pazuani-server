@@ -9,6 +9,11 @@ CREATE TABLE character_initial_values (path VARCHAR(512) PRIMARY KEY,
     kind TEXT NOT NULL,
     value LONGTEXT) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_bin;
 
+CREATE TABLE character_models (id BIGINT PRIMARY KEY,
+    model_id BIGINT NOT NULL,
+    awake_model_id BIGINT NOT NULL,
+    costume_model_id BIGINT CHECK(costume_model_id BETWEEN 1 AND 2147483647)) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_bin;
+
 CREATE TABLE character_parameters (id BIGINT PRIMARY KEY,
     named BIGINT NOT NULL,
     em_attribute BIGINT NOT NULL,
@@ -44,11 +49,6 @@ CREATE TABLE character_parameters (id BIGINT PRIMARY KEY,
     grace_slot_get_list_id BIGINT NOT NULL,
     em_race_name TEXT NOT NULL,
     has_description BIGINT NOT NULL,
-    em_id BIGINT NOT NULL,
-    em_name TEXT NOT NULL,
-    model_id BIGINT NOT NULL,
-    star_id BIGINT NOT NULL,
-    book_no BIGINT NOT NULL,
     awake_hp_up BIGINT NOT NULL,
     awake_atk_up BIGINT NOT NULL,
     awake_rec_up BIGINT NOT NULL,
@@ -56,8 +56,9 @@ CREATE TABLE character_parameters (id BIGINT PRIMARY KEY,
     awake_lv BIGINT NOT NULL,
     awake_lv_max BIGINT NOT NULL,
     awake_cost BIGINT NOT NULL,
-    awake_sell BIGINT NOT NULL,
-    awake_awake_model_id BIGINT NOT NULL,
+    awake_sell BIGINT NOT NULL) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_bin;
+
+CREATE TABLE character_skills (id BIGINT PRIMARY KEY,
     special_id BIGINT NOT NULL,
     skill_1 BIGINT NOT NULL,
     skill_2 BIGINT NOT NULL,
@@ -80,9 +81,7 @@ CREATE TABLE character_synthesis_rules (path VARCHAR(512) PRIMARY KEY,
 
 CREATE TABLE characters (id BIGINT PRIMARY KEY,
     name TEXT NOT NULL,
-    model_id BIGINT NOT NULL,
     star_id BIGINT NOT NULL,
-    awake_model_id BIGINT NOT NULL,
     collection_no BIGINT NOT NULL UNIQUE,
     collection_visible BIGINT NOT NULL CHECK(collection_visible IN (0, 1))) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_bin;
 

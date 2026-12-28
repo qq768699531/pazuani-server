@@ -135,7 +135,7 @@ class DefinitionDatabaseTests(unittest.TestCase):
                     columns = {row[0] for row in db.execute(f"SHOW COLUMNS FROM {table}")}
                     self.assertNotIn("param", columns)
                     self.assertNotIn("awake_param", columns)
-                for table in ("characters", "character_parameters", "stars", "story_characters"):
+                for table in ("characters", "stars", "story_characters"):
                     columns = {row[0] for row in db.execute(f"SHOW COLUMNS FROM {table}")}
                     self.assertIn("star_id", columns)
                     self.assertNotIn("rarity", columns)

@@ -1,9 +1,9 @@
-"""Server-only atlas policy. Awakening artwork stays linked to its base character."""
+"""Server-only atlas policy. Artwork roles come from explicit character model assignments."""
 from collections import defaultdict
 import secrets
 from urllib.parse import parse_qs
 
-from game.character_collection import COSTUME_OFFSET, is_costume
+from game.character_collection import is_artwork_only
 from .resources import _model_images
 
 
@@ -13,13 +13,10 @@ def publish(server, catalog):
     projected = {}
     for key, row in catalog.items():
         model = row["model_id"]
-        unavailable = is_costume(key, row) or (complete is not None and model not in complete)
-        paired = model + COSTUME_OFFSET
-        if not unavailable and complete and paired in complete:
-            row = dict(row, costume_model_id=paired)
-        elif "costume_model_id" in row:
-            row = row.copy()
-            del row["costume_model_id"]
+        unavailable = is_artwork_only(key, row) or (complete is not None and model not in complete)
+        costume = row.get("costume_model_id")
+        if costume and (unavailable or complete is not None and costume not in complete):
+            row = dict(row, costume_model_id=None)
         if bool(row.get("resource_only")) != unavailable:
             row = dict(row, resource_only=unavailable)
         projected[key] = row
@@ -59,7 +56,7 @@ def excluded(server):
 
 
 def public_character(key, row):
-    return bool(row and not row.get("resource_only") and not is_costume(key, row)
+    return bool(row and not row.get("resource_only") and not is_artwork_only(key, row)
                 and row.get("collection_no", 0) > 0)
 
 
@@ -162,15 +159,16 @@ def view(server, query):
     generated = getattr(resources, "generated_avatars", ())
     by_model, links = defaultdict(list), defaultdict(list)
     for key, row in server.character_catalog.items():
-        if is_costume(key, row):
+        if is_artwork_only(key, row):
             continue
         character = dict(id=key, name=row["name"], playable=not row.get("resource_only"))
         model = row["model_id"]
         by_model[model].append(character)
-        # Admin artwork pairing does not set the in-game awakening state.
-        for linked_model in {row.get("costume_model_id"), row.get("awake_model_id")}:
+        # StockChara.getModelId treats costume selection and awakening separately.
+        for field, usage in (("awake_model_id", "觉醒模型"), ("costume_model_id", "换装模型")):
+            linked_model = row.get(field)
             if linked_model and linked_model != model:
-                links[linked_model].append(dict(character, kind="characters", usage="觉醒模型"))
+                links[linked_model].append(dict(character, kind="characters", usage=usage))
 
     rows = []
     for key in sorted(artwork.keys() | by_model.keys() | links.keys()):

@@ -76,10 +76,10 @@ export function characterCommand(id, body) {
   const { _original, ...changes } = body;
   if (typeof _original !== 'string' || !/^[a-f0-9]{64}$/.test(_original)) return null;
   if (!Object.keys(changes).length) throw Error('没有武将修改');
-  if (['avatar','portrait','costume_avatar','costume_portrait'].some(key => Object.hasOwn(changes,key)))
+  if (['avatar','portrait','awake_avatar','awake_portrait','costume_avatar','costume_portrait'].some(key => Object.hasOwn(changes,key)))
     throw Error('武将图片由模型自动关联');
   for (const [field,value] of Object.entries(changes)) {
-    if (field === 'grace_max' && (value === null || value === '')) changes[field] = null;
+    if (['grace_max','costume_model_id'].includes(field) && (value === null || value === '')) changes[field] = null;
     else if (typeof value === 'number' && Number.isSafeInteger(value)) changes[field] = String(value);
     else if (typeof value !== 'string') throw Error('武将字段格式无效');
   }
@@ -121,15 +121,25 @@ function registerSchedule(filter) {
 
 function registerAbilities({init, filter}, {services, env}) {
   registerSchedule(filter);
-  for (const collection of [...Object.keys(abilities), 'characters', 'story_schedule']) {
+  filter('character_models.items.query', query => {
+    if (!query.search) return query;
+    const {search, ...rest} = query;
+    const choices = [{identity:{name:{_icontains:search}}}];
+    if (/^[0-9]{1,10}$/.test(search))
+      choices.push({id:{_eq:search}},{model_id:{_eq:search}},{identity:{collection_no:{_eq:search}}});
+    const match = {_or:choices};
+    return {...rest,filter:rest.filter ? {_and:[rest.filter,match]} : match};
+  });
+  for (const collection of [...Object.keys(abilities), 'characters', 'character_models', 'story_schedule']) {
     for (const action of ['create','update','delete']) {
       filter(collection+'.items.'+action, () => {
         throw Object.assign(Error('请通过单条资料表单编辑'), {name:'DirectusError',code:'FORBIDDEN',status:403});
       });
     }
+    if (collection === 'characters') continue;
     init('routes.before', ({app}) => {
       const story = collection === 'story_schedule';
-      const character = collection === 'characters';
+      const character = collection === 'character_models';
       const path = '/items/'+collection+'/:id';
       async function handle(req,res,next) {
         const write = req.method === 'PATCH';

@@ -5,7 +5,7 @@ import threading
 from urllib.parse import parse_qs
 from weakref import WeakKeyDictionary
 
-from game.character_collection import COSTUME_OFFSET
+from game.character_collection import AWAKENING_ONLY_MODELS, SPECIAL_ART_START
 from database import admin_definitions
 from game.resource_catalog import ROOT_PATH, ResourceCatalog
 
@@ -36,6 +36,10 @@ def _model_images(catalog):
     return images
 
 
+def is_base_model(model):
+    return model < SPECIAL_ART_START and model not in AWAKENING_ONLY_MODELS
+
+
 def choices(db, catalog, query):
     args = parse_qs(query, strict_parsing=True, keep_blank_values=True, max_num_fields=3)
     kind = args.get("kind", [""])[0]
@@ -55,7 +59,7 @@ def choices(db, catalog, query):
     ids = sorted(i for i in allowed.union(images) if search in str(i))
     complete = getattr(catalog, "complete_models", None)
     if kind == "model":
-        allowed = {model for model in allowed if model < COSTUME_OFFSET}
+        allowed = {model for model in allowed if is_base_model(model)}
     if kind == "model" and complete is not None:
         allowed = allowed.intersection(complete)
     start = (int(page) - 1) * _PAGE

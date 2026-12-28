@@ -80,8 +80,11 @@ test('ability commands separate text, type metadata and shared effect changes', 
 test('character form preserves bigint text and requires a version', () => {
   const _original = 'a'.repeat(64);
   assert.equal(characterCommand('1',{name:'no version'}), null);
-  for (const field of ['avatar','portrait','costume_avatar','costume_portrait'])
+  for (const field of ['avatar','portrait','awake_avatar','awake_portrait','costume_avatar','costume_portrait'])
     assert.throws(()=>characterCommand('1',{_original,[field]:'other'}));
+  for (const empty of ['',null])
+    assert.deepEqual(characterCommand('1',{_original,awake_model_id:2,costume_model_id:empty}).command.changes,
+      {awake_model_id:'2',costume_model_id:null});
   assert.throws(()=>characterCommand('1',{_original,em_hpmax:2**53}));
   assert.deepEqual(characterCommand('1',{_original,em_hpmax:'9007199254740993',grace_max:'',star_id:1}),
     {route:'characters',command:{id:1,expected:_original,
@@ -111,7 +114,7 @@ test('pool commands require a loaded version and normalize only supported fields
 test('default writes cannot bypass protected collection handlers', () => {
   const filters = {};
   register({init:()=>{},filter:(event,fn)=>{ filters[event]=fn; }},{});
-  for (const table of ['stars','chara_boost','login_rewards','gift_campaigns','player_saves','draw_pool_config','story_schedule','characters','item_master','skills','skill_type_labels','specials','skill_effects','special_effects'])
+  for (const table of ['stars','chara_boost','login_rewards','gift_campaigns','player_saves','draw_pool_config','story_schedule','characters','character_models','item_master','skills','skill_type_labels','specials','skill_effects','special_effects'])
     for (const action of ['create','update','delete'])
       assert.throws(()=>filters[table+'.items.'+action]({}, {}, {database:{}}), {status:403});
 });

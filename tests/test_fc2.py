@@ -119,15 +119,15 @@ class Fc2Tests(unittest.TestCase):
         self.assertEqual(matches.keys(), CROPS.keys())
         self.assertTrue(all("number" not in r and "model" not in r for r in matches.values()))
         with connect(self.db) as db, db:
-            original = db.execute("SELECT id,model_id,collection_no FROM characters ORDER BY id").fetchall()
-            db.execute("UPDATE characters SET collection_visible=0 WHERE model_id=10006")
+            original = db.execute("SELECT id,model_id,collection_no FROM characters JOIN character_models USING(id) ORDER BY id").fetchall()
+            db.execute("UPDATE characters JOIN character_models USING(id) SET collection_visible=0 WHERE model_id=10006")
         before = definitions.read(self.db)
         self.assertEqual(restore_fc2.restore(self.db, portraits_only=True), sorted(matches))
         self.assertEqual(definitions.read(self.db), before)
         self.assertEqual(restore_fc2.restore(self.db, portraits_only=True, commit=True), sorted(matches))
         self.assertEqual(restore_fc2.restore(self.db, portraits_only=True), [])
         with connect(self.db) as db:
-            self.assertEqual(db.execute("SELECT id,model_id,collection_no FROM characters ORDER BY id").fetchall(),
+            self.assertEqual(db.execute("SELECT id,model_id,collection_no FROM characters JOIN character_models USING(id) ORDER BY id").fetchall(),
                              original)
         cards = {r["model_id"]: r for r in character_definitions.load(self.db).values()}
         self.assertEqual(cards[5004]["name"], "Character 5004")
@@ -157,16 +157,16 @@ class Fc2Tests(unittest.TestCase):
     def test_portraits_preserve_manual_edits_and_ambiguous_associations(self):
         with connect(self.db) as db, db:
             db.execute("UPDATE characters SET name='自选名' WHERE id=10000")
-            db.execute("UPDATE character_parameters SET em_name='自选名' WHERE id=10000")
             db.execute("UPDATE character_parameters SET cost=77 WHERE id=10001")
-            db.execute("UPDATE characters SET model_id=10002 WHERE id=10003")
-            db.execute("UPDATE character_parameters SET model_id=10002 WHERE id=10003")
+            db.execute("UPDATE character_models SET model_id=10002 WHERE id=10003")
+            db.execute("UPDATE characters SET star_id=5 WHERE id=10004")
         changed = restore_fc2.restore(self.db, portraits_only=True, commit=True)
-        self.assertEqual(len(changed), 124)
-        self.assertTrue(set(changed).isdisjoint(range(10000, 10004)))
+        self.assertEqual(len(changed), 123)
+        self.assertTrue(set(changed).isdisjoint(range(10000, 10005)))
         cards = character_definitions.load(self.db)
         self.assertEqual(cards[10000]["name"], "自选名")
         self.assertEqual(cards[10001]["param"]["cost"], 77)
+        self.assertEqual(cards[10004]["star_id"], 5)
 
     def test_unnumbered_growth_conflict_identifies_model_and_rolls_back(self):
         from unittest.mock import patch
@@ -180,14 +180,14 @@ class Fc2Tests(unittest.TestCase):
     def test_book_numbers_and_all_reported_slots_survive_import(self):
         rows = research_data.fc2
         with connect(self.db) as db, db:
-            identities = list(db.execute("SELECT id,model_id FROM characters ORDER BY id"))
+            identities = list(db.execute("SELECT id,model_id FROM character_models ORDER BY id"))
             columns = {r[0] for r in db.execute("SHOW COLUMNS FROM character_parameters")}
             self.assertTrue(columns.isdisjoint(puzzle_rules.AWAKE_THRESHOLDS))
         self.assertEqual(build_awakening_rules.build(),
                          json.loads(build_awakening_rules.OUTPUT.read_text(encoding="utf-8")))
         restore_fc2.restore(self.db, commit=True)
         with connect(self.db) as db:
-            self.assertEqual(list(db.execute("SELECT id,model_id FROM characters ORDER BY id")), identities)
+            self.assertEqual(list(db.execute("SELECT id,model_id FROM character_models ORDER BY id")), identities)
         catalog = {r["collection_no"]: r for r in character_definitions.load(self.db).values()}
         by_model = {card["model_id"]: card for card in catalog.values()}
         for source in ("icons", "screen_matches"):
@@ -278,15 +278,11 @@ class Fc2Tests(unittest.TestCase):
         self.assertEqual(set(options), {116, 312, 576, 594, 654, 678, 682, 897, 1095, 1458, 1615, 1623, 1795, 1796})
         restore_fc2.restore(self.db, commit=True)
         with connect(self.db) as db, db:
-            names = {no: (name, param) for no, name, param in db.execute("""
-                SELECT c.collection_no,c.name,p.em_name FROM characters c
-                JOIN character_parameters p ON p.id=c.id AND p.book_no=c.collection_no
-            """)}
+            names = dict(db.execute("SELECT collection_no,name FROM characters"))
             for number, choices in options.items():
                 expected = "幻聖果心居士" if number == 116 else choices[0]
-                self.assertEqual(names[number], (expected, expected), number)
+                self.assertEqual(names[number], expected, number)
             db.execute("UPDATE characters SET name='無幻果心居士' WHERE collection_no=116")
-            db.execute("UPDATE character_parameters SET em_name='無幻果心居士' WHERE book_no=116")
         self.assertEqual(restore_fc2.restore(self.db, commit=True), [])
         catalog = character_definitions.load(self.db)
         self.assertEqual(catalog[116]["name"], "無幻果心居士")
@@ -318,10 +314,7 @@ class Fc2Tests(unittest.TestCase):
             db.execute("UPDATE characters SET collection_no=-1 WHERE id=789")
             db.execute("UPDATE characters SET collection_no=740 WHERE id=797")
             db.execute("UPDATE characters SET collection_no=732 WHERE id=789")
-            db.execute("UPDATE character_parameters SET book_no=732 WHERE id=789")
-            db.execute("UPDATE character_parameters SET book_no=740 WHERE id=797")
             db.execute("UPDATE characters SET name='Edited' WHERE collection_no=740")
-            db.execute("UPDATE character_parameters SET em_name='Edited' WHERE book_no=740")
         before = definitions.read(self.db)
         with self.assertRaisesRegex(ValueError, "collection No.740"):
             restore_fc2.restore(self.db, commit=True)
@@ -332,8 +325,7 @@ class Fc2Tests(unittest.TestCase):
     def test_new_game_awakening_uses_real_character_keys_and_preserves_discovery(self):
         paths = test_db(self.root)
         with connect(self.db) as db, db:
-            for table in ("characters", "character_parameters"):
-                db.execute(f"UPDATE {table} SET model_id=1579-model_id WHERE id IN (789,790)")
+            db.execute("UPDATE character_models SET model_id=1579-model_id WHERE id IN (789,790)")
         restore_fc2.restore(self.db, commit=True)
         self.assertEqual(character_synthesis.load_rules(self.db)["awakening_materials"],
                          [dict(chara_id=i, rarity=limit) for i, limit in ((788, 4), (790, 5), (789, 6), (791, 7))])

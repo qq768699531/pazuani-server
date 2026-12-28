@@ -1,7 +1,7 @@
 """Replay reviewed group portraits after restore_posters. Inferences are provisional."""
 import argparse
 from pathlib import Path
-from tools.research_db import configured, research_transaction, parameter_columns
+from tools.research_db import configured, pristine_characters, research_transaction
 
 from game.character_sources import research_data
 from game import character_definitions
@@ -17,33 +17,27 @@ def import_rows(db, data, quests, guides):
 
 
     models = {m: key for m, key in db.execute(
-        "SELECT model_id,min(id) FROM characters GROUP BY model_id HAVING count(*)=1")}
-    # Ignore the artwork column when checking displaced, otherwise untouched templates.
-    columns = [column for column in parameter_columns(db)
-               if column not in ("model_id", "em_name")]
-    fields = ",".join(columns)
-    pristine = {r[0] for r in db.execute(f"""SELECT id FROM
-        (SELECT {fields} FROM character_parameters INTERSECT SELECT {fields} FROM seed_character_parameters) AS matching""")}
+        "SELECT model_id,min(id) FROM character_models GROUP BY model_id HAVING count(*)=1")}
+    pristine = pristine_characters(db, allow_displaced=True)
     changed = set()
     skills = []
 
     def put(key, model, name, row):
         star = row.get("stars")
         attr = puzzle_rules.ATTRIBUTES.index(row["attribute"]) if "attribute" in row else None
-        db.execute("UPDATE characters SET name=?,model_id=?,star_id=coalesce(?,star_id) WHERE id=?",
-                   (name, model, star, key))
-        db.execute("""UPDATE character_parameters SET em_name=?,model_id=?,star_id=coalesce(?,star_id),
+        db.execute("UPDATE characters SET name=?,star_id=coalesce(?,star_id) WHERE id=?",
+                   (name, star, key))
+        db.execute("UPDATE character_models SET model_id=? WHERE id=?", (model, key))
+        db.execute("""UPDATE character_parameters SET
             em_attribute=coalesce(?,em_attribute),cost=coalesce(?,cost) WHERE id=?""",
-                   (name, model, star, attr, row.get("estimatedCost"), key))
+                   (attr, row.get("estimatedCost"), key))
         models[model] = key
         changed.add(key)
         if "skills" in row:
             skills.append((key, row))
 
     def current(key):
-        return db.execute("""SELECT c.name,c.star_id,c.model_id FROM characters c
-            JOIN character_parameters p ON p.id=c.id WHERE c.id=?
-            AND p.em_name=c.name AND p.model_id=c.model_id AND p.star_id=c.star_id""", (key,)).fetchone()
+        return db.execute("""SELECT name,star_id,model_id FROM characters JOIN character_models USING(id) WHERE id=?""", (key,)).fetchone()
 
     # Resolve No.4889 before reusing its displaced model for No.4679.
     displaced = {4528: "識者・シャクシャイン", 4530: "忍者・田中新兵衛"}
@@ -100,13 +94,13 @@ def import_rows(db, data, quests, guides):
             raise ValueError(f"ambiguous or missing special for No.{raw}")
         desired = (card["cost"], card["maxHp"], card["maxAttack"], card["maxRecovery"], specials[0][0])
         current_stats = db.execute("""SELECT cost,em_hpmax,em_atmax,em_remax,special_id
-            FROM character_parameters JOIN characters USING(id) WHERE id=? AND collection_no=?""",
+            FROM character_parameters JOIN character_skills USING(id) JOIN characters USING(id) WHERE id=? AND collection_no=?""",
                                    (key, int(raw))).fetchone()
         if current_stats is None:
             continue
         removed = db.execute("DELETE FROM character_special_overrides WHERE id=?", (key,))
         if tuple(current_stats) != desired or removed.rowcount:
-            db.execute("""UPDATE character_parameters SET cost=?,em_hpmax=?,em_atmax=?,em_remax=?,
+            db.execute("""UPDATE character_parameters JOIN character_skills USING(id) SET cost=?,em_hpmax=?,em_atmax=?,em_remax=?,
                         special_id=? WHERE id=?""", (*desired, key))
             changed.add(key)
     # Pre-panel names only. restore_character_reference applies the final pair fields after FC2.
@@ -127,7 +121,6 @@ def import_rows(db, data, quests, guides):
         else:
             name += "＋"
         db.execute("UPDATE characters SET name=? WHERE id=?", (name, key))
-        db.execute("UPDATE character_parameters SET em_name=? WHERE id=?", (name, key))
         changed.add(key)
     skill_slots(db, skills)
     previous = {**research_data.posters, **data["models"]}

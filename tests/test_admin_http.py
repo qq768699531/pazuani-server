@@ -387,7 +387,7 @@ class AdminHttpTests(unittest.TestCase):
         current, _ = atlas.edit(server, definitions.update_characters, [change])
         self.assertIsNot(original, current)
         self.assertEqual(current[1]["name"], "Updated")
-        self.assertEqual(current[1]["costume_model_id"], 300001)
+        self.assertIsNone(current[1].get("costume_model_id"))
         self.assertEqual(gacha.pool_ids(current), [1])
         with self.assertRaises(ValueError):
             atlas.edit(server, definitions.update_characters, [change])
@@ -395,25 +395,37 @@ class AdminHttpTests(unittest.TestCase):
         atlas.publish(server, character_definitions.load(server.db))
         self.assertEqual(current, server.character_catalog)
 
-    def test_awakening_art_is_linked_to_the_base_character(self):
+    def test_native_form_links_only_configured_awakening_and_costume_models(self):
         from game.admin import atlas
 
-        complete = {1, 300001}
-        self.server.resource_catalog.complete_models = complete
+        self.server.resource_catalog.complete_models = {1, 2, 3, 300001}
         self.server.character_catalog[2]["model_id"] = 300001
         atlas.publish(self.server, self.server.character_catalog)
-        self.assertEqual(atlas.excluded(self.server).count(2), 1)
-        self.assertEqual(json.loads(self.request("GET", "/admin/api/characters?page=1")[1])["total"], 1)
+        self.assertIn(2, atlas.excluded(self.server))
         self.assertEqual(self.request("GET", "/admin/api/characters/2")[0], 404)
+        self.assertIsNone(self.server.character_catalog[1].get("costume_model_id"))
+
+        def form():
+            return json.loads(self.request("GET", "/admin/api/character-form/1")[1])
+
+        def save(status, **changes):
+            body = json.dumps(dict(id=1, expected=form()["form_revision"], changes=changes)).encode()
+            code, raw, _ = self.request("POST", "/admin/api/characters", body, origin="http://192.168.1.2:53184")
+            self.assertEqual(code, status, raw)
+
+        save(400, awake_model_id="4")
+        save(400, costume_model_id="4")
+        save(200, awake_model_id="2", costume_model_id="3")
+        current = form()
+        self.assertEqual((current["awake_model_id"], current["costume_model_id"]), ("2", "3"))
         detail = json.loads(self.request("GET", "/admin/api/characters/1")[1])
-        self.assertEqual(detail["costume_model_id"], 300001)
-        model = atlas.view(self.server, "kind=models&search=300001")["items"][0]
-        self.assertEqual(model["characters"], [])
-        self.assertEqual(model["links"][0]["id"], 1)
-        self.assertEqual(model["links"][0]["usage"], "觉醒模型")
-        self.assertEqual(gacha.pool_ids(self.server.character_catalog), [1])
-        complete.remove(300001)
-        atlas.publish(self.server, self.server.character_catalog)
+        self.assertEqual((detail["awake_model_id"], detail["costume_model_id"]), (2, 3))
+        for key, usage in ((2, "觉醒模型"), (3, "换装模型")):
+            model = atlas.view(self.server, f"kind=models&id_min={key}&id_max={key}")["items"][0]
+            self.assertEqual([link["usage"] for link in model["links"] if link["id"] == 1], [usage])
+        save(200, costume_model_id=None)
+        self.assertIsNone(form()["costume_model_id"])
+        self.assertEqual(self.server.character_catalog[1]["awake_model_id"], 2)
         self.assertIsNone(self.server.character_catalog[1].get("costume_model_id"))
 
     def test_model_library_is_read_only_and_has_no_monster_catalog(self):
