@@ -44,7 +44,7 @@ def edit_saved_state(tx, user, rate, countdown, *, fullness_changed):
 
 def _fullness(tx, user, rate, day):
     # 首页只结算到昨天，进出饭屋或喂食才重置今天的腹時計。
-    previous = max(tx.value(user, "meal.day", -1), tx.value(user, "meal.decay_through", -1))
+    previous = max(tx.meal_value(user, "meal.day"), tx.meal_value(user, "meal.decay_through"))
     if previous < 0 or previous >= day - 1:
         return rate, 0.0
     reduced = min(rate, round((day - previous - 1) * DAILY_DECAY, 6))
@@ -60,7 +60,7 @@ def _visit(tx, user, rate, day):
 
 
 def _claim_full_reward(tx, user, rate, day):
-    if rate < 1 or tx.value(user, "meal.paid", -1) >= day:
+    if rate < 1 or tx.meal_value(user, "meal.paid") >= day:
         return rate, None
     try:
         wallet.change(tx, user, anitama=1)
@@ -147,10 +147,10 @@ def _saved_visit(tx, user):
     if not tx.save_exists(user):
         return None
     row = tx.restaurant_details(user)
-    if (row is None or row[0] != tx.value(user, "meal.leader", -1)
-            or row[1] != tx.value(user, "meal.serial", -1)):
+    if (row is None or row[0] != tx.meal_value(user, "meal.leader")
+            or row[1] != tx.meal_value(user, "meal.serial")):
         return None
-    return row[2], tx.value(user, "meal.inside", -1)
+    return row[2], tx.meal_value(user, "meal.inside")
 
 
 def give(db, user_id, osyokuji_type):
@@ -208,8 +208,8 @@ def home(db, user_id, is_realtime_countdown_end, *, now=None):
         current, reduced = _fullness(transaction, user_id, rate, day)
         if reduced:
             transaction.update_restaurant_fullness(user_id, current)
-        countdown = current > 0 and transaction.value(user_id, "meal.day", -1) < day
-        if (countdown or reduced) and transaction.value(user_id, "meal.decay_through", -1) < day - 1:
+        countdown = current > 0 and transaction.meal_value(user_id, "meal.day") < day
+        if (countdown or reduced) and transaction.meal_value(user_id, "meal.decay_through") < day - 1:
             transaction.put(user_id, "meal.decay_through", day - 1)
         # MyPageHomeMenuTop 0x5A05B4–0x5A05D4 自行从原值减去本次降幅。
         return {

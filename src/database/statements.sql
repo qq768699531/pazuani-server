@@ -566,8 +566,8 @@ WHERE t.user_id = ? ORDER BY t.tbl_id, s.position
 SELECT i.char_id, i.serial_no, i.lv, i.exp, n.node, n.parent, n.field, n.kind, n.value
 FROM (SELECT DISTINCT user_id, char_id, serial_no FROM character_formation_slots
       WHERE user_id = ? AND char_id IS NOT NULL) f
-JOIN character_instances i USING (user_id, char_id, serial_no)
-LEFT JOIN character_instance_nodes n
+STRAIGHT_JOIN character_instances i FORCE INDEX (PRIMARY) USING (user_id, char_id, serial_no)
+LEFT JOIN character_instance_nodes n FORCE INDEX (PRIMARY)
 ON (n.user_id,n.char_id,n.serial_no) = (i.user_id,i.char_id,i.serial_no)
 ORDER BY i.char_id, i.serial_no, n.node
 

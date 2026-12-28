@@ -49,3 +49,11 @@ Android 6.3.0 的 MyPageSurvivalHelper 和 MyPageToughEnemyHelper 选定助战�
 隔离 MySQL 双账号签名请求复现了互借助战开战时的无响应。独立出战同样可能在创建战斗记录、校验扣费前阵容及首次写入强敌击杀数时交叉加锁。当前单进程服务在取连接前串行处理两类活动开战、强敌扣斗志和强敌伤害结算，进入开战事务后按账号顺序锁定参与存档。查看难度、领奖、读档和实际游玩均不持有该串行锁。此项为本项目的并发处理方式。问卷 W07、W08 提到中断恢复和强敌残血，未确认重复退出对奖励的具体影响，本次未改动该部分规则。
 
 见 [test_raid_live.py](../tests/test_raid_live.py)、[test_challenge_live.py](../tests/test_challenge_live.py) 及 [test_campaign_protocol.py](../tests/test_campaign_protocol.py)。测试使用隔离 MySQL、服务端签名入口和库存断言。未操作客户端。战斗伤害仍由原客户端上报，服务端封顶扣血并核对付费和前后状态，未重演每一步棋盘。原请求不带战斗键的场合，服务器只能根据当前场次和最后一次收据处理重试。
+
+## 生存战士气确认与战果上报
+
+Android 6.3.0 的 MyPageSurvivalStart 选择菜单类型 3，置活动标志并保存所选课程。首关 survival_event_start 使用 stage_data 中的关卡号。GamePuzzle.Update 在 0x524798–0x5247AC 取该课程的 em_need_morale，0x524810–0x524844 调 INetReqUseStamina，传 area_id=-1、数字用户 ID、cam_mode=true、use_stamina=em_need_morale。NetworkManager.RequestUseStamina 写出这些字段。正关卡号配 use_stamina=-1 来自另一分支 0x525130–0x525144，不能拿来验证生存战。
+
+确认时只读本人仍有效且未结算的生存战，按活动页同一配置核对消耗。重复确认不扣费。首关扣 3 士气沿用项目配置。[原服合战介绍](https://app.famitsu.com/20130213_128457/)和玩家问卷均不足以确认生存战的具体费用与扣款时点。
+
+MyPageResult.survivalUserUpdate 在 0x5F17A4–0x5F1840 按难度读取课程原通关次数。当前区域索引加一仍小于 em_stage_num 时，times 不变、stage_num 为该索引加一。末关完成后 times 加一、stage_num 归零。服务端以已结算进度核对，不依赖客户端上报来增发战果。

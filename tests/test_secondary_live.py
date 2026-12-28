@@ -144,6 +144,23 @@ class AccountAndInventoryTests(SignedRequestCase):
 class MissionTests(SignedRequestCase):
     setUp = test_campaign_protocol.CampaignProtocolTests.setUp
 
+    @staticmethod
+    def page_request(info):
+        fields = {key: info[key] for key in (
+            "em_difficulty", "em_special_mission_id", "em_mission_line", "em_reward_line1",
+            "em_reward_line3", "em_reward_line5", "em_reward_complete", "em_mission_complete",
+            "em_mission_complete_num")}
+        fields["em_new_sheet"] = 0
+        for i, state in enumerate(info["em_mission_line_status"]):
+            fields[f"em_mission_line_status_{i}"] = 2 if state else 0
+        return fields
+
+    @staticmethod
+    def cell_request(cell):
+        return {key: cell[key] for key in (
+            "em_difficulty", "em_pos_no", "em_mission_id", "em_mission_type", "em_mission_value",
+            "em_mission_quota", "em_mission_clear", "em_mission_reward")}
+
     def clear(self, **values):
         self.post("request_battleSeq", area_id=2001, cam_mode=False, help_user_id=0)
         self.post("request_useStamina", area_id=2001, cam_mode=False, use_stamina=-1)
@@ -178,16 +195,23 @@ class MissionTests(SignedRequestCase):
         page = self.clear(max_chain_num=3, sp_attack_num=1, enemy_dead_num=1)
         info, = page["m_user_data"]
         self.assertEqual(info["em_mission_line_status"], [1] + [0] * 7)
-        fields = {k: v for k, v in info.items() if k.startswith("em_") and type(v) is int}
-        fields.update({f"em_mission_line_status_{i}": 0 for i in range(8)})
-        fields.update(em_mission_line_status_0=2, em_new_sheet=0)
+        fields = self.page_request(info)
+        forged = self.cell_request(page["m_user_mission_data"][0]) | {"em_mission_reward": 1}
+        self.post("request_mission_element_data_update", **forged, expected=400)
         for _ in range(2):
             self.post("request_mission_userdata_update", **fields)
+            for cell in page["m_user_mission_data"]:
+                self.post("request_mission_element_data_update", **self.cell_request(cell))
+        acknowledged = self.post("request_mission")["m_user_mission_data"]
+        self.assertEqual([cell["em_mission_reward"] for cell in acknowledged], [1]*3 + [0]*6)
         self.post("request_mission_userdata_update", **(fields | {"em_mission_line_status_1": 2}), expected=400)
         self.post("request_mission_userdata_update", **(fields | {"em_mission_line_status_0": 0}), expected=400)
         self.assertEqual(self.post("request_mission")["m_user_data"][0]["em_mission_line_status"], [2]+[0]*7)
         second = self.clear(delete_block_fire_num=5, delete_block_ice_num=5, delete_block_storm_num=5)
         self.assertEqual(second["m_user_data"][0]["em_mission_line_status"], [2, 1]+[0]*6)
+        self.post("request_mission_userdata_update", **self.page_request(second["m_user_data"][0]))
+        for cell in second["m_user_mission_data"]:
+            self.post("request_mission_element_data_update", **self.cell_request(cell))
         self.assertEqual(self.post("request_mail_num")["notOpenNum"], 1)
 
     def test_completed_sheet_reissues_once_with_a_new_identity(self):
@@ -197,13 +221,11 @@ class MissionTests(SignedRequestCase):
         self.assertEqual(self.post("request_mail_num")["notOpenNum"], 4)
         cell = sheet["m_user_mission_data"][0]
         self.assertEqual((cell["em_mission_clear"], cell["em_mission_reward"]), (1, 0))
-        confirm = {k: v for k, v in cell.items() if k.startswith("em_")}
-        confirm["em_mission_reward"] = 1
-        self.post("request_mission_element_data_update", **confirm)
-        self.assertEqual(self.post("request_mission")["m_user_mission_data"][0]["em_mission_reward"], 1)
-        fields = {k: v for k, v in info.items() if k.startswith("em_") and type(v) is int}
-        fields.update({f"em_mission_line_status_{n}": v for n, v in enumerate(info["em_mission_line_status"])})
+        fields = self.page_request(info)
         self.post("request_mission_userdata_update", **fields)
+        for item in sheet["m_user_mission_data"]:
+            self.post("request_mission_element_data_update", **self.cell_request(item))
+        self.assertEqual(self.post("request_mission")["m_user_mission_data"][0]["em_mission_reward"], 1)
         for mode in (0, 2):
             self.post("request_mission_cancel_sheet", difficulty=1, mode=mode, expected=400)
         self.post("request_mission_cancel_sheet", difficulty=1, mode=1)
@@ -211,4 +233,5 @@ class MissionTests(SignedRequestCase):
         self.assertNotEqual(info["em_special_mission_id"], new["em_special_mission_id"])
         self.assertEqual(new["em_mission_line"], 0)
         self.post("request_mission_userdata_update", **fields, expected=400)
+        self.post("request_mission_element_data_update", **self.cell_request(cell), expected=400)
         self.assertEqual(self.post("request_mail_num")["notOpenNum"], 4)

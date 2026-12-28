@@ -98,13 +98,17 @@ def acknowledge(tx, user, action, data):
         if type(index) is not int or not 0 <= index < len(GOALS):
             raise LookupError("invalid position")
         cell = current["m_user_mission_data"][index]
-        # 0x59B4DC copies the stamp from the cleared panel into the receipt.
-        cell["em_mission_reward"] = cell["em_mission_clear"]
         for field in ("em_difficulty", "em_mission_id", "em_mission_type", "em_mission_value",
-                      "em_mission_quota", "em_mission_clear", "em_mission_reward"):
+                      "em_mission_quota", "em_mission_clear"):
             if type(data.get(field)) is not int or data[field] != cell[field]:
                 raise LookupError("stale mission")
-        tx.put(user, "seen." + GOALS[index][0], cell["em_mission_value"])
+        # communicateUpdateEnd (0x59B4DC) copies clear to reward only AFTER
+        # the requests finish. A retry can still carry the original zero.
+        stamp = data.get("em_mission_reward")
+        if type(stamp) is not int or stamp not in (0, cell["em_mission_reward"]):
+            raise LookupError("invalid mission stamp")
+        if cell["em_mission_clear"] and not cell["em_mission_reward"]:
+            tx.put(user, "seen." + GOALS[index][0], cell["em_mission_value"])
     else:
         fields = ("em_difficulty", "em_special_mission_id", "em_mission_line", "em_reward_line1",
                   "em_reward_line3", "em_reward_line5", "em_reward_complete", "em_mission_complete",

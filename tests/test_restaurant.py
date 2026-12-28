@@ -3,6 +3,7 @@ import tempfile
 import unittest
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
+from threading import Barrier
 from unittest import mock
 
 from database.core import StorageConflict
@@ -16,6 +17,30 @@ import database.restaurant
 from game import restaurant
 from game import wallet
 from . import fixtures
+from .test_simulated_routes import SignedRequestCase
+
+
+class RestaurantVisitTests(SignedRequestCase):
+    def test_first_visits_do_not_block_another_commanders_meal(self):
+        users = ("1", "2")
+        for user in users:
+            database.player.mark_tutorial_complete(self.db, user)
+
+        def both(action, **fields):
+            ready = Barrier(2, timeout=10)
+
+            def send(user):
+                ready.wait()
+                return self.post(action, user, **fields)
+
+            with ThreadPoolExecutor(2) as pool:
+                return list(pool.map(send, users))
+
+        homes = both("request_restaurant_home", is_realtime_countdown_end=False)
+        self.assertEqual([home["manpuku_rate"] for home in homes], [0, 0])
+        visits = both("request_restaurant")
+        self.assertEqual([visit["chara_name"] for visit in visits], [self.catalog[n]["name"] for n in (41, 73)])
+        self.assertEqual(both("request_restaurant_exit"), [{}, {}])
 
 
 class RestaurantTests(unittest.TestCase):

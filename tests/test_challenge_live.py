@@ -51,9 +51,10 @@ class ChallengeTests(SignedRequestCase):
             with ThreadPoolExecutor(max_workers=2) as pool:
                 return list(pool.map(send, ("1", "2"), helpers))
 
+        course, = self.post("request_survival")["survival_data"]
         for mode, params in (
             ("tough_enemy", dict(em_tough_enemy_id=1, em_difficulty=1, area_id=63001, attack_rate=1.0)),
-            ("survival", dict(area_id=63101, del_item=1, last_area=0)),
+            ("survival", dict(area_id=course["stage_data"][0], del_item=1, last_area=0)),
         ):
             with self.subTest(mode=mode):
                 runs = both(f"request_{mode}_event_start", cam_mode=True, **params)
@@ -62,7 +63,7 @@ class ChallengeTests(SignedRequestCase):
                 if mode == "tough_enemy":
                     both("request_tough_enemy_useBp", useBp=1)
                 else:
-                    both("request_useStamina", area_id=params["area_id"], cam_mode=True, use_stamina=-1)
+                    both("request_useStamina", area_id=-1, cam_mode=True, use_stamina=course["em_need_morale"])
                 for user, key in zip(("1", "2"), keys):
                     self.assertTrue(self.post("request_battle_return_check", user, return_key=key)["battle"])
                 if mode == "tough_enemy":
@@ -290,7 +291,12 @@ class ChallengeTests(SignedRequestCase):
             self.assertTrue(self.post("request_battle_return_check", **key)["battle"])
             self.assertEqual(seq["m_area_param"]["area_id"], area)
             if not index:
-                self.post("request_useStamina", area_id=area, cam_mode=True, use_stamina=-1)
+                confirmation = dict(area_id=-1, cam_mode=True, use_stamina=row["em_need_morale"])
+                self.post("request_useStamina", **confirmation)
+                self.post("request_useStamina", **confirmation)
+                self.post("request_useStamina", **dict(confirmation, use_stamina=0), expected=400)
+                self.post("request_useStamina", **dict(confirmation, cam_mode=False), expected=400)
+                self.post("request_useStamina", area_id=area, cam_mode=True, use_stamina=-1, expected=400)
             claim = dict(stage, cam_mode=True, area_index=index, reward_id=row["em_reward_id"])
             self.post("request_survival_area_clear", **dict(claim, area_index=index+1), expected=2012)
             grant = self.post("request_survival_area_clear", **claim)
@@ -312,4 +318,5 @@ class ChallengeTests(SignedRequestCase):
         self.assertEqual(wallet.balance(self.db, "1")["money"], before + sum(
             r["em_num"] for r in row["reward_data"] if r["em_id"] == 9))
         self.assertEqual(result["now_stamina"], 20-row["em_need_morale"])
+        self.post("request_useStamina", **confirmation, expected=400)
         self.assertFalse(self.post("request_battle_return_check", **key)["battle"])

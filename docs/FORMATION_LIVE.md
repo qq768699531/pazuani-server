@@ -4,6 +4,8 @@
 
 ## 队伍保存与出战
 
+- 原包 ARM64 `MyPageCharaFormation` 0x553C88–0x553CA8 先比对队伍，再检查选中表，二者都没变就不请求。0x553CF8–0x553D04、0x554AA0–0x554AC0 在选中表未变时把 -1 传给构造器。`INetSetEquip.req` 0x6A5AFC–0x6A5B38 此时省略 `equip_tbl_id`，不会发送 -1。只切队时则仅提交新表号。`MyPageEquip.CreateTransmissionList` 0x5CC75C–0x5CC80C 按变更位选择表，将每槽实例的 `char_id` 和 `serial_no` 成对写入待发列表。
+- 两个不同玩家同时保存队伍时，隔离 MySQL 的死锁报告显示，校验编队消耗的 `formation_instances` 查询可能锁到对方的武将。现从本人编队中去重后的实例出发，按主键关联武将及其节点，保留写事务的行锁。回归用例 `test_two_players_can_save_changed_presets_and_switch_active_teams` 各自读取五槽、另存队伍、单独切队并复核队长。
 - MyPageCharaFormation 第 155–178 行比较队伍并构造变更表。MyPageEquip 第 7–34、411–416 行按首页 `numEquipTable` 创建可用表，再按 `tbl_id` 填充已有队伍。只返回已保存的队数会使新档只能选择第一队。[Famitsu 2013 年更新记录](https://app.famitsu.com/20130219_131331/)确认可保存多队。暂按[玩家记录 G02](V63000_PLAYER_FEEDBACK.md)取 15 支，表号 0–14，尚无同版本原服数量证据。
 - INetSetEquip 第 7–58 行及 callback 使用 `equip_tbl_id`、`tbl_id{表}_id{槽}`、`tbl_id{表}_sn{槽}`，成功不读取正文。支持仅切队、只提交变更表和同时切换。每张变更表按完整槽序列替换，空位为 (-1, 0)，不足五个补空。每队核对实例序号、持有权、仓库分区和重复实例。项目规则允许未选队为空，活动队必须有人，整批失败回滚第一队换将引起的饭屋状态变更。
 - UICommonCharaList.SetStatus 第 1066–1087 行和 MyPageUIBusyou 第 889–900 行读取统帅 `pl_maxcost` 和角色 `param.cost`。结合 G02，保存时按当前目录逐队计算变更队及活动队的总 COST。沿用已有统帅成长配置，初始上限 100。

@@ -288,17 +288,21 @@ def _survival(tx, user, action, data, catalog):
     return response
 
 
-def survival_battle(tx, user, action, data, area):
+def survival_stamina(reader, user, data):
+    # The client sends SurvivalData.em_need_morale, even though the entry
+    # transaction already spent it. Never charge a confirmation or retry.
+    _match(data, area_id=-1, cam_mode=True, use_stamina=SURVIVAL_COST)
+    run = _run(reader, user, "survival.battle")
+    if not run or run["settled"]:
+        raise LookupError("no active survival battle")
+
+
+def survival_battle(tx, user, data, area):
     if not tx.save_exists(user):
         raise LookupError("missing save")
     run = _run(tx, user, "survival.battle")
     if not run or run["area"] != area:
         raise LookupError("no matching survival battle")
-    if action == "useStamina":
-        _match(data, cam_mode=True, use_stamina=-1)
-        if run["settled"]:
-            raise LookupError("survival finished")
-        return None
     _match(data, b_survival=1, b_sugoroku=0)
     if not run.get("reward"):
         raise LookupError("survival area incomplete")

@@ -12,7 +12,9 @@ MyPageResponse 和 MyPageCampaignResponse（dump.cs 第 71783 行起）、MyPage
 
 ### 盖章和连线确认
 
-Android 6.3.0 在 0x59906C 将完成和奖励标志传给 setMissionData。已盖章的格子直接进入 CLEAR_LOOP（0x59C2E4–0x59C300）。0x59B4D8–0x59B4DC 将完成状态写回奖励字段。首次完成时 `em_mission_clear` 和 `em_mission_reward` 分别为 1 和 0，收到盖章确认后均为 1。邮件仍由服务端结算触发。
+Android 6.3.0 在 0x59906C 将完成和奖励标志传给 setMissionData。已盖章的格子直接进入 CLEAR_LOOP（0x59C2E4–0x59C300）。MyPageHomeMission.Update 在 0x598BE4 调用 communcateDataUpdate，先遍历页，再遍历全部格子创建请求（0x59AD58、0x59AE20–0x59AE3C）。单格请求从原数据读取八个整数（0x6CAA18–0x6CAB68），不发送标题和说明。Update 在 0x598B40 检查通信状态，结束后才在 0x598B50 调用 communicateUpdateEnd，把面板完成状态写回奖励字段（0x59B4D8–0x59B4DC）。
+
+因此首次完成的格子发出时 `em_mission_clear` 和 `em_mission_reward` 分别为 1 和 0。服务端按当前格子核对，确认后再读为 1 和 1。若同一份请求重发，旧的 0 不会清章，未盖章时也不接受预填的 1。确认不改变战斗进度或邮件奖励。
 
 MyPageUIMission.checkMakeLine 在 0x5A34BC–0x5A34C8 区分新线 1 与已显示线 2，0x5A3660 把新线改为 2。0x5A3680–0x5A3690 统计两类线的条数。服务端只允许原值或 1 变为 2，按页记录已显示的线，重复确认不会再发邮件。MyPageHomeMission.updateIdle（0x59A704–0x59A724）以模式 1 处理全达成，模式 2 处理过期。当前表无期限，只在全部完成后以模式 1 换表，并清除旧页显示记录。
 

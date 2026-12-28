@@ -11,6 +11,34 @@ from tests.test_simulated_routes import SignedRequestCase
 
 
 class FormationLiveTests(SignedRequestCase):
+    def test_two_players_can_save_changed_presets_and_switch_active_teams(self):
+        users = ("1", "2")
+        ready = threading.Barrier(2, timeout=10)
+
+        def change(user):
+            initial = self.post("request_equip_data", user)["equipData"]
+            table, = initial["tbl_list"]
+            slots = table["charaList"]
+            self.assertEqual(len(slots), 5)
+            fields = {}
+            for i, unit in enumerate(slots):
+                fields[f"tbl_id14_id{i}"] = unit["char_id"]
+                fields[f"tbl_id14_sn{i}"] = unit["serial_no"]
+            ready.wait()
+            self.post("request_equip", user, **fields)
+            saved = self.post("request_equip_data", user)["equipData"]
+            self.assertEqual(saved["equip_tbl_id"], initial["equip_tbl_id"])
+            self.assertEqual(saved["tbl_list"][-1]["charaList"], slots)
+            self.post("request_equip", user, equip_tbl_id=14)
+            active = self.post("request_equip_data", user)["equipData"]
+            self.assertEqual(active["equip_tbl_id"], 14)
+            return active["tbl_list"][-1]["charaList"][0]["char_id"]
+
+        for user in users:
+            database.player.mark_tutorial_complete(self.db, user)
+        with ThreadPoolExecutor(2) as pool:
+            self.assertEqual(list(pool.map(change, users)), [41, 73])
+
     def test_fresh_catalog_starters_fit_together_at_commander_level_one(self):
         self.catalog = character_definitions.load(self.db)
         self.tutorial_definitions = tutorial_catalog.load(self.db, self.catalog)

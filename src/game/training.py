@@ -409,6 +409,12 @@ def handle(db, user, action, payload, catalog):
         area = result.get("area_id")
     else:
         area = payload.get("area_id")
+    # GamePuzzle 0x524834–0x524844 passes the course morale cost with
+    # area_id=-1 for survival. The stage ID is only used for the result.
+    if action == "useStamina" and type(area) is int and area == -1 and not pending:
+        with connect(db) as connection:
+            reader = database.activities.Activities(snapshot_reader(connection))
+            return challenge_battles.survival_stamina(reader, user, payload)
     # The clear request supplies area_id inside btlclr_json without cam_mode.
     if type(area) is not int or not 0 < area < 2**31:
         raise ValueError("invalid area ID")
@@ -417,9 +423,11 @@ def handle(db, user, action, payload, catalog):
     if area in challenge_battles.TOUGH_AREAS.values() and action == "battle_clr":
         with database.activities.transaction(db) as tx:
             return challenge_battles.tough_clear(tx, user, payload, area)
-    if area in challenge_battles.SURVIVAL and action in ("battle_clr", "useStamina"):
+    if area in challenge_battles.SURVIVAL:
+        if action != "battle_clr":
+            raise LookupError("invalid survival request")
         with database.activities.transaction(db) as tx:
-            return challenge_battles.survival_battle(tx, user, action, payload, area)
+            return challenge_battles.survival_battle(tx, user, payload, area)
     if area in event_battles.AREA.values() and action == "battle_clr":
         with battles.write_gate, database.activities.transaction(db) as tx:
             return event_battles.clear(tx, user, payload, catalog)

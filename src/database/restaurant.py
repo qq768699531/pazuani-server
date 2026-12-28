@@ -1,5 +1,5 @@
 from contextlib import contextmanager
-from .core import StorageConflict, _require_save, _sql, connect
+from .core import StorageConflict, _require_save, _sql, connect, snapshot_reader
 from .activities import Activities
 
 def initialize_restaurant(path):
@@ -7,6 +7,11 @@ def initialize_restaurant(path):
         connection.executescript(_sql("initialize_restaurant_01"))
 
 class RestaurantTransaction(Activities):
+    def meal_value(self, user, key):
+        # 饭屋写请求已锁定本人存档。首次进店时锁读缺失的记录会让不同玩家
+        # 同时锁住 activity_progress 的同一空隙，随后互相阻塞插入。
+        return Activities(snapshot_reader(self._connection)).value(user, key, -1)
+
     def state(self, user_id):
         return self._connection.execute(
             _sql("restauranttransaction_state_01"), (user_id,)

@@ -222,11 +222,15 @@ class PublishedRoutesTests(SignedRequestCase):
             tx.update_wallet_balance("1", 50_000_000, 0)
         self.post(action, osyokuji_type=4, http=409)
         self.post("request_restaurant")
+        items = self.post("request_user_item")["user_items"]
+        self.assertEqual(next(i["num"] for i in items if i["item_id"] == 54), 2)
         self.post(action, osyokuji_type=1, http=409)
-        self.assertEqual(self.post(action, osyokuji_type=0, price=1),
+        self.assertEqual(self.post(action, osyokuji_type=0),
                          dict(manpuku_rate=0.1, osyokujiType=0, reward=None))
         self.post(action, osyokuji_type=0, http=409)
         self.assertEqual(self.post(action, osyokuji_type=4)["manpuku_rate"], 0.6)
+        items = self.post("request_user_item")["user_items"]
+        self.assertEqual(next(i["num"] for i in items if i["item_id"] == 54), 1)
         self.assertEqual(self.post(action, osyokuji_type=4), dict(
             manpuku_rate=0.8, osyokujiType=4,
             reward=dict(name="あに玉", num=1, icon_id=183, isAnitama=True)))
