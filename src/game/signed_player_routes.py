@@ -1,5 +1,6 @@
 """Signed protocol routes for this business domain."""
 
+from game.network_response import NETWORK_RESPONSE_ID
 from game import character_inventory
 from game import character_synthesis
 import database
@@ -172,9 +173,11 @@ def dispatch(self, payload):
             if self.path == service.MAIL_LIST_PATH:
                 data = mail.list_mail(self.server.db, user_id, payload.get("page"))
             elif self.path == service.MAIL_OPEN_PATH:
-                data = mail.open_mail(self.server.db, user_id, payload.get("uid"))
+                data = mail.open_mail(self.server.db, user_id, payload.get("uid"), catalog=self.server.character_catalog)
             else:
-                data = mail.open_all(self.server.db, user_id)
+                data = mail.open_all(self.server.db, user_id, catalog=self.server.character_catalog)
+        except mail.CharacterCapacityError:
+            return business_error(self, NETWORK_RESPONSE_ID.RETCODE_DATABASE_ITEM_MAX_OVER, "mail_character_capacity", "武将所持枠に空きを作ってください。")
         except LookupError:
             self.respond(404, {"error": "mail not found"})
             return RESPONDED
@@ -251,7 +254,7 @@ def dispatch(self, payload):
                 stages = training.stages(self.server.db, user_id, payload["cam_mode"], payload["adv_event_mode"],
                                          self.server.character_catalog)
             except LookupError:
-                return business_error(self, 400, "battle_schedule_unavailable", "Battle schedule unavailable")
+                return business_error(self, NETWORK_RESPONSE_ID.DATABASE_NO_RESOURCE, "battle_schedule_unavailable", "Battle schedule unavailable")
             if payload["adv_event_mode"] and not stages:
                 logging.warning("No unlocked story stages. Check runtime/story_v63000.json and prerequisites.")
             if payload["cam_mode"] and not payload["adv_event_mode"]:

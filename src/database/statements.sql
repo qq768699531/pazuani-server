@@ -310,6 +310,12 @@ CREATE TABLE IF NOT EXISTS mail_rewards (user_id VARCHAR(256) NOT NULL,
 -- name: mailtransaction_delivered_mail_01
 SELECT m.subject, m.body, m.received_at, m.is_html, r.money, r.anitama, r.item_id, r.item_num FROM player_mail m LEFT JOIN mail_rewards r ON r.user_id = m.user_id AND r.uid = m.uid WHERE m.user_id = ? AND m.uid = ?
 
+-- name: mail_expire
+DELETE m, r, a FROM player_mail m
+LEFT JOIN mail_rewards r ON r.user_id=m.user_id AND r.uid=m.uid
+LEFT JOIN activity_progress a ON a.user_id=m.user_id AND a.metric=CONCAT('mail.character.',m.uid)
+WHERE m.user_id=? AND m.uid=?
+
 -- name: mailtransaction_deliver_mail_01
 INSERT INTO player_mail (user_id, uid, subject, body, received_at, is_html, opened) VALUES (?, ?, ?, ?, ?, ?, 0)
 
@@ -1266,13 +1272,15 @@ SELECT table_name FROM information_schema.tables WHERE table_schema=DATABASE()
 DELETE FROM player_saves WHERE user_id = ?
 
 -- name: unclaimed_rewards_one
-SELECT r.uid, r.money, r.anitama, r.item_id, r.item_num FROM mail_rewards r
+SELECT r.uid, r.money, r.anitama, r.item_id, r.item_num, a.value FROM mail_rewards r
 JOIN player_mail m ON m.user_id = r.user_id AND m.uid = r.uid
+LEFT JOIN activity_progress a ON a.user_id=r.user_id AND a.metric=CONCAT('mail.character.',r.uid)
 WHERE r.user_id = ? AND r.claimed = 0 AND m.opened = 0 AND r.uid = ?
 
 -- name: unclaimed_rewards_all
-SELECT r.uid, r.money, r.anitama, r.item_id, r.item_num FROM mail_rewards r
+SELECT r.uid, r.money, r.anitama, r.item_id, r.item_num, a.value FROM mail_rewards r
 JOIN player_mail m ON m.user_id = r.user_id AND m.uid = r.uid
+LEFT JOIN activity_progress a ON a.user_id=r.user_id AND a.metric=CONCAT('mail.character.',r.uid)
 WHERE r.user_id = ? AND r.claimed = 0 AND m.opened = 0
 
 -- name: has_inventory_character_instances

@@ -1,5 +1,6 @@
 """Signed protocol routes for this business domain."""
 
+from game.network_response import NETWORK_RESPONSE_ID
 from game import account_deletion
 from game import service
 from game import shop_limits
@@ -24,7 +25,7 @@ def dispatch(self, payload):
         if type(cancel) is not bool:
             raise ValueError("expected is_delete_cancel boolean")
         if not account_deletion.change(self.server.db, user, payload, cancel):
-            return business_error(self, 400, "account_deletion_unavailable", "Account deletion unavailable")
+            return business_error(self, NETWORK_RESPONSE_ID.DATABASE_NO_RESOURCE, "account_deletion_unavailable", "Account deletion unavailable")
         data = None
     elif self.path == service.ROOT_FLAG_UPDATE_PATH:
         data = {}

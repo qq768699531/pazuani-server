@@ -3,6 +3,7 @@ import math
 import threading
 from datetime import datetime, timezone
 
+from game.network_response import NETWORK_RESPONSE_ID
 from game import battles
 from game import character_inventory
 from game import puzzle_rules
@@ -71,12 +72,12 @@ def _boss(raid, now, own):
 
 def _check(boss, data):
     if data.get("uid") != boss["uniqueID"] or not boss["hp"]:
-        raise RaidError(2008)
+        raise RaidError(NETWORK_RESPONSE_ID.RETCODE_BIGBOSS_DEAD)
     if boss["escaped"]:
-        raise RaidError(2009)
+        raise RaidError(NETWORK_RESPONSE_ID.RETCODE_BIGBOSS_ESCAPE)
     for key, field in (("finder_id", "finderID"), ("lv", "lv")):
         if type(data.get(key)) is not int or data[key] != boss[field]:
-            raise RaidError(2008)
+            raise RaidError(NETWORK_RESPONSE_ID.RETCODE_BIGBOSS_DEAD)
 
 
 def _history(tx, db, user, raid, now, page, catalog):
@@ -108,16 +109,16 @@ def _start(tx, user, owner, boss, raid, data, catalog):
     uid = boss["uniqueID"]
     if active and active["uid"] == uid:
         if (cost, helper) != (active["cost"], active["helper"]):
-            raise RaidError(400)
+            raise RaidError(NETWORK_RESPONSE_ID.DATABASE_NO_RESOURCE)
         return battles.snapshot_response(active, "seq")
     if active:
         previous = tx.snapshot(active["owner"], "raid")
         if (previous and previous["boss"]["uniqueID"] == active["uid"] and previous["boss"]["hp"]
                 and previous["boss"]["escapeTime"] > boss["currentTime"]):
-            raise RaidError(400)
+            raise RaidError(NETWORK_RESPONSE_ID.DATABASE_NO_RESOURCE)
     account = tx.registered_account(helper) if helper > 0 else None
     if helper > 0 and not friends.is_helper(tx, user, account):
-        raise RaidError(400)
+        raise RaidError(NETWORK_RESPONSE_ID.DATABASE_NO_RESOURCE)
     # MyPageRaidHelper selects the big_boss list. Its point is zero even
     # when the same helper would have points on the ordinary list.
     support = (dict(account=account, tgtId=helper, isFriend=account in tx.friends(user), point=0)
@@ -155,7 +156,7 @@ def _lock_attack(tx, reader, user, damage, now):
             accounts.update(raid["fighting"])
     for account in sorted(accounts):
         if not tx.save_exists(account):
-            raise RaidError(2008)
+            raise RaidError(NETWORK_RESPONSE_ID.RETCODE_BIGBOSS_DEAD)
     return pending
 
 
@@ -201,13 +202,13 @@ def result(tx, reader, user, data, now):
         last = tx.snapshot(user, "raid_result")
         if last and last["damage"] == damage and last["rate"] == rate:
             return last["result"]
-        raise RaidError(2008)
+        raise RaidError(NETWORK_RESPONSE_ID.RETCODE_BIGBOSS_DEAD)
     owner = run["owner"]
     if not pending or (owner, run["key"]) != (pending["owner"], pending["key"]):
-        raise RaidError(2008)
+        raise RaidError(NETWORK_RESPONSE_ID.RETCODE_BIGBOSS_DEAD)
     raid = run["outcome"] if "outcome" in run else tx.snapshot(owner, "raid")
     if not raid or raid["boss"]["uniqueID"] != run["uid"]:
-        raise RaidError(2008)
+        raise RaidError(NETWORK_RESPONSE_ID.RETCODE_BIGBOSS_DEAD)
     boss = _boss(raid, now, owner == user)
     actual = min(damage, boss["hp"]) if not boss["escaped"] else 0
     boss["hp"] -= actual
@@ -288,17 +289,17 @@ def handle(db, user, action, data, catalog):
             if current and current["fighting"] and now >= current["boss"]["escapeTime"]:
                 for account in sorted({user, *current["fighting"]}):
                     if not tx.save_exists(account):
-                        raise RaidError(2008)
+                        raise RaidError(NETWORK_RESPONSE_ID.RETCODE_BIGBOSS_DEAD)
         access = reader if action == "bigboss_result" else tx
         state = access.tutorial_state(user)
         if not state or not state[1] or not access.party_members(user):
-            raise RaidError(2010)
+            raise RaidError(NETWORK_RESPONSE_ID.RETCODE_BIGBOSS_SEASON_END)
         if action == "bigboss_result":
             return result(tx, reader, user, data, now)
         if action == "useBp":
             run = tx.snapshot(user, "raid_run")
             if not run:
-                raise RaidError(2008)
+                raise RaidError(NETWORK_RESPONSE_ID.RETCODE_BIGBOSS_DEAD)
             return {"m_bp_rec_all": battles.spend(tx, user)["bp_full"]}
         page = data.get("page_no", 1)
         if type(page) is not int or not 0 <= page < 2**31:
@@ -323,9 +324,9 @@ def handle(db, user, action, data, catalog):
                         remaining_num=len(bosses))
         if action == "bigboss_help":
             if not own or own["boss"]["uniqueID"] != data.get("uid") or not own["boss"]["hp"]:
-                raise RaidError(2008)
+                raise RaidError(NETWORK_RESPONSE_ID.RETCODE_BIGBOSS_DEAD)
             if now >= own["boss"]["escapeTime"]:
-                raise RaidError(2009)
+                raise RaidError(NETWORK_RESPONSE_ID.RETCODE_BIGBOSS_ESCAPE)
             own["shared"] = True
             tx.store(user, "raid", own)
             return {}
@@ -334,18 +335,18 @@ def handle(db, user, action, data, catalog):
             raise ValueError("invalid finder")
         owner = tx.registered_account(number)
         if owner != user and owner not in tx.friends(user):
-            raise RaidError(2008)
+            raise RaidError(NETWORK_RESPONSE_ID.RETCODE_BIGBOSS_DEAD)
         raid = own if owner == user else tx.snapshot(owner, "raid")
         # A friend can still be viewing the previous encounter after a
         # refresh. Preserve its escape/defeat distinction for _check.
         if raid and data.get("uid", raid["boss"]["uniqueID"]) != raid["boss"]["uniqueID"]:
             raid = tx.snapshot(owner, "raid_previous")
         if not raid or (owner != user and not raid["shared"]):
-            raise RaidError(2008)
+            raise RaidError(NETWORK_RESPONSE_ID.RETCODE_BIGBOSS_DEAD)
         boss = _boss(raid, now, owner == user)
         if action == "bigboss_history":
             if data.get("uid", boss["uniqueID"]) != boss["uniqueID"] or data.get("lv", boss["lv"]) != boss["lv"]:
-                raise RaidError(2008)
+                raise RaidError(NETWORK_RESPONSE_ID.RETCODE_BIGBOSS_DEAD)
             return _history(tx, db, user, raid, now, page, catalog)
         _check(boss, data)
         if action == "bigboss_ready":

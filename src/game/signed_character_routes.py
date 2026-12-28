@@ -2,6 +2,7 @@
 
 from collections import ChainMap
 
+from game.network_response import NETWORK_RESPONSE_ID
 from game import character_collection
 from game import character_detail
 from game import character_formation_protocol
@@ -121,7 +122,7 @@ def dispatch(self, payload):
                 self.server.db, user_id, target, materials, mode,
                 catalog=getattr(self.server, "character_catalog", None))
         except (LookupError, ValueError, OverflowError):
-            return business_error(self, 400, "synthesis_unavailable", "Unavailable")
+            return business_error(self, NETWORK_RESPONSE_ID.DATABASE_NO_RESOURCE, "synthesis_unavailable", "Unavailable")
     elif self.path in (service.CHARACTER_STATUS_PATH, service.CHARACTER_DESCRIPTION_PATH):
         user_id = service.parse_user_id(payload)
         character_id = database.player.supported_character(self.server.db, user_id)
@@ -203,7 +204,7 @@ def dispatch(self, payload):
             # INetReqBillGacha also carries ticket-only tabs. Never let a disabled
             # tab become drawable simply because it shares the friend endpoint.
             if not gacha.published_pool(mode):
-                return business_error(self, 400, "gacha_tab_disabled", "Feature disabled")
+                return business_error(self, NETWORK_RESPONSE_ID.DATABASE_NO_RESOURCE, "gacha_tab_disabled", "Feature disabled")
         if not self.prepare_starter_inventory(user_id, character_id):
             return RESPONDED
         if self.path == service.GACHA_PARAM_PATH:

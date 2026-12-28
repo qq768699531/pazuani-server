@@ -5,6 +5,7 @@ import math
 import uuid
 from pathlib import Path
 
+from game.network_response import NETWORK_RESPONSE_ID
 from game import character_inventory
 from game import gacha
 from game import character_definitions
@@ -265,7 +266,7 @@ def _client_models(value):
     return result
 
 
-def response(config, data, *, response_id=0, description=""):
+def response(config, data, *, response_id=NETWORK_RESPONSE_ID.RESPONSE_OK, description=""):
     cipher_key, signature_key, _ = config
     header = json.dumps({"id": response_id, "statusCode": 200, "description": description,
                          "bCompress": False}, separators=(",", ":"))

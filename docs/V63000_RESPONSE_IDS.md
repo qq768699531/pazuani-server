@@ -1,0 +1,84 @@
+# Android 6.3.0 接口返回值参考
+
+[接口清单](V63000_ROUTES.md) · [服务端枚举](../src/game/network_response.py) · [回归](../tests/test_network_response.py)
+
+## 如何读回包
+
+分开记录 HTTP 状态、签名头的 `statusCode`、`id`、`description` 及业务数据。原包 INetBase._callback 保存 ResponseHeader 后检查 isResponseOK。现服业务拒绝由 signed_result.business_error 返回 HTTP 200、签名头 statusCode 200、业务 id 和空对象。HTTP 400、401、409 与同数字的业务 id 无对应关系。客户端本地也能产生错误，例如网络连接失败。不能用格式正确的成功包掩盖未发奖或容量拒绝。
+
+下列名称和值按原包 NETWORK_RESPONSE_ID.cs（Token 0x20005CE）逐项核对，保留原始拼写。含义只解释枚举语义。列出某个码不能证明每个接口都接受它、会显示 description 或有安全重试路径。下表未标注现服使用或实测的条目仅为客户端定义。
+
+| id | NETWORK_RESPONSE_ID 成员 | 含义及适用范围 |
+| ---: | --- | --- |
+| 0 | `RESPONSE_OK` | 正常响应。按具体业务读取数据，奖励可能已经领取。 |
+| 1 | `ERROR_APP_VERSION` | 应用版本不符 |
+| 2 | `ERROR_UNKNOWN` | 未知错误 |
+| 3 | `ERROR_SIGNATURE` | 签名错误 |
+| 4 | `ERROR_SEND_PARAMETER` | 请求参数错误 |
+| 5 | `ERROR_SESSION` | 会话错误 |
+| 6 | `ERROR_SDK` | SDK 错误 |
+| 100 | `ERROR_AUTHORIZE` | 授权失败 |
+| 101 | `ERROR_AUTHORIZE_RETRY` | 授权重试 |
+| 102 | `ERROR_AUTHORIZE_IMCOMPLETE` | 授权未完成 |
+| 200 | `ERROR_TRANSACTION_CREATE` | 创建事务失败 |
+| 201 | `ERROR_TRANSACTION_OPEN` | 打开事务失败 |
+| 202 | `ERROR_TRANSACTION_CLOSE` | 关闭事务失败 |
+| 203 | `ERROR_TRANSACTION_DB` | 数据库事务错误 |
+| 300 | `ERROR_CONNECTION_GAMESERVER` | 游戏服务器连接失败。邮件 HTTP 409 实测显示此码，不能表达满仓。 |
+| 301 | `ERROR_CONNECTION_DATABASE` | 数据库连接失败 |
+| 302 | `ERROR_CONNECTION_PLATFORM` | 平台连接失败 |
+| 400 | `DATABASE_NO_RESOURCE` | 缺少资源。现服也用于合成不可用、未开放功能及部分无效战斗状态。 |
+| 401 | `DATABASE_NO_RYO` | 両不足 |
+| 1000 | `ERROR_MAINTENANCE` | 维护中 |
+| 1100 | `ERROR_DEVICE_AUTHORIZE` | 设备授权失败 |
+| 1200 | `ERROR_DECOMPRESSION` | 解压失败 |
+| 2000 | `RETCODE_EQUIP_REMOVELEADER` | 移除总大将受限 |
+| 2001 | `RETCODE_USEITEM_FAILD` | 使用道具失败 |
+| 2002 | `RETCODE_USEITEM_DONT_HAVE` | 未持有道具。现服用于 use_item 等缺少材料的分支。 |
+| 2003 | `RETCODE_SYNTHESIS_MAT_EQU` | 合成素材已编成 |
+| 2004 | `RETCODE_SYNTHESIS_MAT_EMP` | 合成素材为空 |
+| 2005 | `RETCODE_DATABASE_ITEM_MAX_OVER` | 数量超限。现服特殊觉醒附件超出武将栏容量时使用，见下表。 |
+| 2006 | `RETCODE_DELETE_ERROR` | 删除失败 |
+| 2007 | `RETCODE_UPDATE_ERROR` | 更新失败 |
+| 2008 | `RETCODE_BIGBOSS_DEAD` | 妖魔已被击败。现服也在无匹配战斗等状态使用，不能据此另发击败奖励。 |
+| 2009 | `RETCODE_BIGBOSS_ESCAPE` | 妖魔逃走 |
+| 2010 | `RETCODE_BIGBOSS_SEASON_END` | 妖魔讨伐赛季结束或不可用 |
+| 2011 | `RETCODE_AWAKEEVENT_OUTSIDE_PERIOD` | 觉醒活动期间外。现服也用于没有匹配战斗的扣闘志请求。 |
+| 2012 | `RETCODE_SURVIVAL_OUTSIDE_PERIOD` | 生存战期间外或当前请求不可用 |
+| 2013 | `RETCODE_EXCHANGE_ANITAMA_INVALID` | 兑换参数无效 |
+| 2014 | `RETCODE_EXCHANGE_ANITAMA_NOANITAMA` | 兑换所需あに玉不足 |
+| 2015 | `RETCODE_EXCHANGE_ANITAMA_LIMIT` | 达到兑换上限 |
+| 2016 | `RETCODE_EXCHANGE_ANITAMA_FAILED` | 兑换失败 |
+| 2017 | `RETCODE_FAVORITE_ERROR` | 收藏操作失败 |
+| 2500 | `RETCODE_TOUGH_ENEMY_OUTSIDE_PERIOD` | 强敌期间外或当前请求不可用 |
+| 2501 | `RETCODE_SUGOROKU_OUTSIDE_PERIOD` | 双六期间外或当前请求不可用 |
+| 2502 | `RETCODE_QUEST_OUTSIDE_PERIOD` | 探索期间外或当前请求不可用 |
+
+## 觉醒与邮件场景
+
+表中省略 request_ 和 .php。状态变化以服务端事务提交后的库存、活动记录与钱包为准。证据来自 PazuB 6.3.0 隔离桥接包、原包方法及签名接口测试。
+
+| 接口与条件 | HTTP / id | 读取结果和状态变化 | 验证 |
+| --- | --- | --- | --- |
+| awake_event_start、awake_event_special_start，选定助战后 | 200 / 0 | 读取 battleSeq 和 areaParam。未确认前不扣闘志 | 模拟器 |
+| use_bp_awake_event，有匹配战斗 | 200 / 0 | 读取 m_bp_rec_all。单场只扣一次 | 模拟器及重复请求测试 |
+| use_bp_awake_event，未开战 | 200 / 2011 | 拒绝，闘志不变 | 签名测试 |
+| battle_clr，武将掉落 | 200 / 0 | chara_array 中的 char_id 和 serial_no 确定合成材料。同场重试不重复发卡 | 模拟器及签名测试 |
+| grace_synth，同名素材开槽 | 200 / 0 | 客户端继续请求活动奖励检查。动画中余额可能尚未刷新 | 模拟器 |
+| grace_synth，素材无效或合成条件不满足 | 200 / 400 | 现服合成业务拒绝。不能只凭枚举猜测应返回 2003 或 2004 | signed_character_routes |
+| awake_event_reward，普通觉醒达到新值 | 200 / 0 | 空对象。增加差额对应的両，重读 mypage 刷新 | 模拟器 |
+| awake_event_special_reward，第一次切换 | 200 / 0 | next 为 true，读取 awakeLv、nowChara、nextChara。直接赠将或满仓转邮件，与进度同一事务 | 模拟器 |
+| 同接口，未提升、重复检查或已到最后一名 | 200 / 0 | next 为 false。仅新的觉醒增量有両，不再赠送下一名 | 模拟器及签名测试 |
+| adv_part_chara_get，确认赠将弹窗 | 200 / 0 | chara_id_list 为 JSON 字符串，仅检查剧情解锁，不再发将 | 模拟器 |
+| mail_open，赠将附件可领取 | 200 / 0 | updateChara 为 true，updateItem 为 false，领取一次。再次打开不重复入库 | 模拟器及签名测试 |
+| mail_open，赠将仍满仓 | 200 / 2005 | 保持未读、附件和余额不变。原包显示「通信エラー」及 RETCODE_DATABASE_ITEM_MAX_OVER，最终版 OK 后回标题。首次实验未退出，另一次重登后本阵点击无效。冷启动、腾出空位后可领 | 模拟器 |
+| mail_all_open，含满仓赠将 | 200 / 2005 | 整批回滚，保留未读。OK 后回标题。批量成功响应没有 updateChara 字段 | 模拟器及签名测试 |
+| mail_open，非本人邮件或已被顶掉 | 404 / 无 | 不泄露邮件内容和附件 | 签名测试及邮件领域测试 |
+| 钱包或旧道具附件溢出 | 409 / 无 | 现有处理仍是 HTTP 拒绝，未验证该分支的业务码 | 邮件回归 |
+| mail_list，已满 300 封又有新信 | 200 / 0 | 按接收时间及 UID 降序保留新信，淘汰最旧信件及未领附件。每页 20 封 | 模拟器与数据库测试 |
+
+## 定位依据
+
+- INetReqMailOpen.req 的 107 是 RESPONSE_CALLBACK_ID，不能当作业务返回码。MyPageMail 读取 m_ret_header 并创建通用错误窗口，成功时读取 updateChara 和 updateItem。批量打开需单独核对。
+- MyPageArmyStart 第 94–108 行区分普通和特殊入口。MyPageCharaAwake 第 843–864、979–1044 行和 MyPageArmyGiftTask 第 82–172 行明确后续检查、赠将弹窗与剧情请求。mypage_msg.txt 第 750 行显示剩余数量，第 754 行说明赠将，第 687 行说明邮箱上限。
+- [觉醒回归](../tests/test_awakening_route.py)、[邮件回归](../tests/test_mail.py)、[活动实测](BOARD_EVENTS.md)区分原包行为和现服指定规则。

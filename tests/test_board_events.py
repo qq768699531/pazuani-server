@@ -96,7 +96,7 @@ class BoardEvents(BoardEventCase):
         self.assertEqual(self.money(), before + 100)
         self.assertEqual(self.act("mypage")["insessionAwakeEvent"], 2)
         next_view = self.act("awake_event")
-        self.assertEqual((next_view["totalAwakeLv"], next_view["nextPoint"]), (1, 2))
+        self.assertEqual((next_view["totalAwakeLv"], next_view["nextPoint"]), (1, 1))
 
     def test_special_awake_uses_its_own_target_and_real_progress(self):
         view = self.act("awake_event_special")

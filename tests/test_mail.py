@@ -28,6 +28,20 @@ class MailTests(unittest.TestCase):
         if opened:
             mail.open_mail(self.db, user_id, uid)
 
+    def test_delivery_301_discards_oldest_unread_reward_and_keeps_other_inboxes(self):
+        mail.deliver(self.db, "b", "first", "b", "", "2025-12-31", False, money=7)
+        with database.mail.mail_transaction(self.db, write=True) as tx:
+            tx.deliver_mail("a", "first", "a", "", "2025-12-31", 0, 123, 0)
+            for n in range(299):
+                tx.deliver_mail("a", str(n), "a", "", "2026-01-01", 0, 0, 0)
+        self.assertEqual(mail.count(self.db, "a")["notOpenNum"], 300)
+        mail.deliver(self.db, "a", "last", "last", "", "2026-01-02", False, money=5)
+        self.assertEqual(mail.count(self.db, "a")["notOpenNum"], 300)
+        with self.assertRaises(LookupError):
+            mail.open_mail(self.db, "a", "first")
+        self.assertEqual(mail.open_all(self.db, "a")["money"], 5)
+        self.assertEqual(mail.open_mail(self.db, "b", "first")["money"], 7)
+
     def test_listing_pagination_and_user_isolation(self):
         for i in range(23):
             self.insert_mail("a", f"{i:02}", received_at=f"2026-01-{i + 1:02}",

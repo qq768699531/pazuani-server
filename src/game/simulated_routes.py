@@ -2,6 +2,7 @@
 
 import database.player
 import database.activities
+from game.network_response import NETWORK_RESPONSE_ID
 from game import battles
 from game import challenge_battles
 from game import event_battles
@@ -21,10 +22,18 @@ from game.simulated_catalog import EXTRA, FRIENDS, INACTIVE, INVENTORY, PATHS, V
 
 def _unavailable(handler, action, reason=None, description="Unavailable"):
     # NETWORK_RESPONSE_ID from v63000. Avoid granting unverified rewards.
-    codes = {"bigboss": 2010, "awake_event": 2011, "survival": 2012, "exchange_anitama": 2013,
-             "tough_enemy": 2500, "sugoroku": 2501, "quest": 2502, "use_item": 2002}
+    codes = {
+        "bigboss": NETWORK_RESPONSE_ID.RETCODE_BIGBOSS_SEASON_END,
+        "awake_event": NETWORK_RESPONSE_ID.RETCODE_AWAKEEVENT_OUTSIDE_PERIOD,
+        "survival": NETWORK_RESPONSE_ID.RETCODE_SURVIVAL_OUTSIDE_PERIOD,
+        "exchange_anitama": NETWORK_RESPONSE_ID.RETCODE_EXCHANGE_ANITAMA_INVALID,
+        "tough_enemy": NETWORK_RESPONSE_ID.RETCODE_TOUGH_ENEMY_OUTSIDE_PERIOD,
+        "sugoroku": NETWORK_RESPONSE_ID.RETCODE_SUGOROKU_OUTSIDE_PERIOD,
+        "quest": NETWORK_RESPONSE_ID.RETCODE_QUEST_OUTSIDE_PERIOD,
+        "use_item": NETWORK_RESPONSE_ID.RETCODE_USEITEM_DONT_HAVE,
+    }
     name = action.removeprefix("request_").removeprefix("use_bp_")
-    code = reason or next((value for key, value in codes.items() if name.startswith(key)), 400)
+    code = reason or next((value for key, value in codes.items() if name.startswith(key)), NETWORK_RESPONSE_ID.DATABASE_NO_RESOURCE)
     return business_error(handler, code, f"business_{action}_{code}", description)
 
 
@@ -134,6 +143,6 @@ def dispatch(handler, payload):
         return _unavailable(handler, action, error.code)
     except (LookupError, OverflowError, gacha.RequestConflict, recovery.RecoveryConflict):
         if action.startswith("bigboss_"):
-            return _unavailable(handler, action, 400)
+            return _unavailable(handler, action, NETWORK_RESPONSE_ID.DATABASE_NO_RESOURCE)
         return _unavailable(handler, action)
     return _unavailable(handler, action)

@@ -1,5 +1,6 @@
 """Signed protocol routes for this business domain."""
 
+from game.network_response import NETWORK_RESPONSE_ID
 from game import character_inventory
 import database
 import database.character
@@ -153,7 +154,7 @@ def dispatch(self, payload):
             action = "useBp" if self.path == service.USE_BP_PATH else "bigboss_result"
             return raids.handle(self.server.db, payload["user_id"], action, payload, None)
         except (LookupError, recovery.RecoveryConflict, OverflowError) as error:
-            code = error.code if isinstance(error, raids.RaidError) else 400
+            code = error.code if isinstance(error, raids.RaidError) else NETWORK_RESPONSE_ID.DATABASE_NO_RESOURCE
             return business_error(self, code, "raid_unavailable", "Raid unavailable")
     elif self.path == service.USE_BP_PATH:
         user_id = service.parse_user_id(payload)

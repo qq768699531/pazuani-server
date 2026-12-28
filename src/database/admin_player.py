@@ -170,7 +170,8 @@ def update_mail(path, user_id, uid, changes, expected):
         # Both claim queries require an unread message. Only a player claim
         # may mark a pending attachment read, including newly added currency.
         if (values["opened"] and current["claimed"] is False
-                and (values["money"] or values["anitama"] or values["item_num"])):
+                and (values["money"] or values["anitama"] or values["item_num"]
+                     or Activities(db).value(user_id, "mail.character." + uid))):
             raise ValueError("cannot mark mail with unclaimed attachments as read")
         date = values["received_at"]
         if not isinstance(date, str) or not re.fullmatch(

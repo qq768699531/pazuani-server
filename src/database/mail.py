@@ -9,6 +9,10 @@ def initialize_mail_rewards(path):
             _sql("initialize_mail_rewards_01")
         )
 
+# Android mypage_msg 686. A new delivery displaces the oldest message and its attachments.
+MAIL_LIMIT = 300
+
+
 class MailTransaction(InventoryTransaction):
     def delivered_mail(self, user_id, uid):
         return self._connection.execute(
@@ -19,6 +23,8 @@ class MailTransaction(InventoryTransaction):
     def deliver_mail(self, user_id, uid, subject, body, received_at, is_html, money, anitama, *,
                      item_id=None, item_num=0):
         _require_save(self._connection, user_id)
+        for _, _, _, old_uid in self.mail_page(user_id, 2**31 - 1, MAIL_LIMIT - 1):
+            self._connection.execute(_sql("mail_expire"), (user_id, old_uid))
         self._connection.execute(
             _sql("mailtransaction_deliver_mail_01"),
             (user_id, uid, subject, body, received_at, is_html)

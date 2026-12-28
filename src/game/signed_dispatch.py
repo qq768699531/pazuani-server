@@ -1,5 +1,6 @@
 """Dispatch decoded signed requests without altering response handling."""
 
+from game.network_response import NETWORK_RESPONSE_ID
 from game import service
 from game import signed_character_routes
 from game import signed_player_routes
@@ -94,7 +95,7 @@ if OPEN_PATHS - service.IMPLEMENTED_POST_PATHS or service.SIGNED_GROUPS.keys() !
 
 def dispatch(handler, payload):
     if handler.path not in OPEN_PATHS:
-        return business_error(handler, 400, "feature_disabled", "Feature disabled")
+        return business_error(handler, NETWORK_RESPONSE_ID.DATABASE_NO_RESOURCE, "feature_disabled", "Feature disabled")
     route = _ROUTES.get(service.SIGNED_OWNERS.get(handler.path))
     result = UNHANDLED if route is None else route(handler, payload)
     if result is UNHANDLED:

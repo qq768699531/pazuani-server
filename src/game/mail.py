@@ -2,16 +2,21 @@
 
 调用方负责身份验证、初始化存档表、共享钱包表和本模块附件表，以及 HTTP 映射。
 分页从 1 开始，每页 20 条，按接收时间文本及 uid 降序；空邮箱仍有第 1 页。
-投递支持无附件、货币和一种库存道具。money 和 anitama 为本次领取增量。
+投递支持无附件、货币、库存道具和特殊觉醒赠将。money 和 anitama 为本次领取增量。
 不存在的存档返回 None，不存在的邮件抛出 LookupError，错误参数抛出 ValueError。
 """
 
 import database
 import database.mail
 from database import activities, gift_store
-from game import gifts, server_clock
+from database.gacha import GachaTransaction
+from game import gifts, server_clock, gacha
 PAGE_SIZE = 20
 MAX_INT = 2 ** 31 - 1
+
+
+class CharacterCapacityError(OverflowError):
+    """The unopened character attachment cannot fit in the active stock."""
 
 
 def initialize(db):
@@ -38,24 +43,50 @@ def deliver(db, user_id, uid, subject, body, received_at, is_html, *, money=0, a
         return True
 
 
-def _claim(transaction, user_id, uid=None):
+def awakening_gift(tx, user, char, catalog):
+    """One Lv1 gift on target change. The save lock covers progress and delivery."""
+    reward = dict(kind="character", id=char, amount=1, level=1)
+    if gifts.fits(tx, user, [reward], {}, {}):
+        gacha.grant_unit(GachaTransaction(tx.definition_connection()), user, catalog, char, level=1)
+        return
+    from game import event_boards
+    uid = f"awake-next-{char}"
+    name = catalog[char]["param"]["em_name"]
+    event_boards.mail_prize(tx, user, uid, "強兵計画 空き1枠が必要です", f"覚醒報酬\n{name} Lv1 ×1", 0)
+    tx.put(user, "mail.character." + uid, char)
+
+
+def _claim(transaction, user_id, uid=None, *, catalog=None):
     rewards = transaction.unclaimed_rewards(user_id, uid)
     money = sum(row[1] for row in rewards)
     anitama = sum(row[2] for row in rewards)
     if money > MAX_INT or anitama > MAX_INT:
         raise OverflowError("mail reward limit exceeded")
     attachments = [dict(kind="item", id=row[3], amount=row[4]) for row in rewards if row[3] is not None]
-    if attachments:
+    # Only server-issued, unopened reward rows can select an attachment.
+    pending = [row[5] for row in rewards if row[5] is not None]
+    if attachments or pending:
         conn = transaction.definition_connection()
         tx = activities.Activities(conn)
-        items = gift_store.items(conn)
+        characters = []
+        for char in pending:
+            if not char or not gifts.available(char, (catalog or {}).get(char)):
+                raise OverflowError("mail character unavailable")
+            characters.append(dict(kind="character", id=char, amount=1, level=1))
+        items = gift_store.items(conn) if attachments else {}
         if any(r["id"] not in items or items[r["id"]][0] != r["id"] for r in attachments):
             raise OverflowError("mail item unavailable")
         try:
-            if not gifts.fits(tx, user_id, attachments, items, {}):
+            if characters and not gifts.fits(tx, user_id, characters, {}, {}):
+                raise CharacterCapacityError("mail character capacity exceeded")
+            if attachments and not gifts.fits(tx, user_id, attachments, items, {}):
                 raise OverflowError("mail item limit exceeded")
         except ValueError as exc:
             raise OverflowError("mail item definition changed") from exc
+        if characters:
+            batch = gacha.GrantBatch(GachaTransaction(conn), user_id, catalog)
+            for reward in characters:
+                batch.grant(reward["id"], level=reward["level"])
         for attachment in attachments:
             gifts.grant(tx, user_id, attachment, None, items, {}, server_clock.unix_seconds(), None, "")
     if money or anitama:
@@ -68,7 +99,7 @@ def _claim(transaction, user_id, uid=None):
         else:
             transaction.update_wallet_balance(user_id, old_money + money, old_anitama + anitama)
     transaction.mark_rewards_claimed(user_id, rewards)
-    return money, anitama, bool(attachments)
+    return money, anitama, bool(attachments), bool(pending)
 
 
 def count(db, user_id):
@@ -95,7 +126,7 @@ def list_mail(db, user_id, page):
         }
 
 
-def open_mail(db, user_id, uid):
+def open_mail(db, user_id, uid, *, catalog=None):
     if not isinstance(uid, str) or not uid:
         raise ValueError("invalid mail uid")
     with database.mail.mail_transaction(db, write=True) as transaction:
@@ -104,21 +135,21 @@ def open_mail(db, user_id, uid):
         row = transaction.mail_content(user_id, uid)
         if row is None:
             raise LookupError("mail not found")
-        money, anitama, updated_items = _claim(transaction, user_id, uid)
+        money, anitama, updated_items, updated_characters = _claim(transaction, user_id, uid, catalog=catalog)
         transaction.mark_mail_opened(user_id, uid)
         return {
             "mail": {"subject": row[0], "body": row[1], "isHTML": bool(row[2])},
-            "money": money, "anitama": anitama, "updateChara": False,
+            "money": money, "anitama": anitama, "updateChara": updated_characters,
             "updateItem": updated_items, "updateEvo": False, "gachaPossible": False,
             "getAdvPartStageNameList": [], "getAdvPartCharaNameList": [],
         }
 
 
-def open_all(db, user_id):
+def open_all(db, user_id, *, catalog=None):
     with database.mail.mail_transaction(db, write=True) as transaction:
         if not transaction.save_exists(user_id):
             return None
-        money, anitama, _ = _claim(transaction, user_id)
+        money, anitama, _, _ = _claim(transaction, user_id, catalog=catalog)
         transaction.mark_all_mail_opened(user_id)
         return {
             "money": money, "anitama": anitama, "gachaPossible": False,

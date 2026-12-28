@@ -1,7 +1,7 @@
 """Awakening event progress follows owned target units and synthesis, not battle count."""
 
 from database.character import CharacterInventoryTransaction
-from game import gifts, wallet
+from game import gifts, mail, wallet
 
 
 # The two limited courses use distinct obtainable units. See docs/BOARD_EVENTS.md.
@@ -42,13 +42,20 @@ def handle(tx, user, mode, area, reward, catalog):
         next_index = tx.value(user, mode + ".target") + 1
         change = level > paid and next_index < len(AWAKE[mode])
         if change:
+            # MyPageArmyGiftTask (mypage_msg 753) announces the next character.
+            # The later adv_part_chara_get only checks story unlocks.
+            following_id = AWAKE[mode][next_index]
+            if not gifts.available(following_id, catalog.get(following_id)):
+                raise LookupError("missing next awakening unit")
+            mail.awakening_gift(tx, user, following_id, catalog)
             tx.put(user, mode + ".target", next_index)
         following = _summary(target(tx, user, mode, catalog), catalog)
         return dict(next=change, awakeLv=level, nowChara=dict(rarity=unit["rarity"], name=unit["name"]),
                     nextChara=following)
+    # mypage_msg 749 shows the remaining count. Each additional level pays.
     view = dict(modelId=unit["modelId"], charaName=unit["name"], attribute=unit["attribute"],
                 totalAwakeLv=level, incidence=100.0, cost=1, areaId=area, areaName="覚醒合戦",
-                eventId=1 if mode == "awake" else 2, rewardName=f"{BONUS}両", nextPoint=paid+1,
+                eventId=1 if mode == "awake" else 2, rewardName=f"{BONUS}両", nextPoint=max(0, paid + 1 - level),
                 bonusTime=0, forcedWebview=False, advPartId=0, advPartPlayFlag=0)
     if mode == "special":
         view.update(text00=unit["name"], text01=f"覚醒+1で{BONUS}両")

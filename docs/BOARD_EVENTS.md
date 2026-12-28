@@ -62,3 +62,13 @@ MyPageSugorokuStart.getCommunicationClass 取当前活动号、选中队长的�
 - UI_sugoroku.unity 中背景宽 1088、中心右偏 4，画面宽 640。格距 94（0x645860），UpdateBG 在 0x642584–642638 把棋盘位移乘 map_move_rate_x。原值 1.0 时到第 7 格平移 564，右侧露底。现服用背景右侧余量减 1 个取整单位除以全程宽度，只调整服务器横向比例，未改拖动边界。此比例根据项目当前八格路线推导，未证实为原服值。按上一轮实际位置预置第 7 格，A27map.png 显示右侧已覆盖。
 - MyPageMail 的 Mail_methods.txt 第 197–199 行直接将正文赋给文本。B26reward.png 显示字面量 #n，故仅对新周回邮件使用真实换行。A27mail.png 及 A27paid.png 验证新一轮收到两行正文且 11050→11150 両。旧邮件保留原内容。
 - 经用户确认，help.php 与 reward.php 以现服配置编写日文说明并注明来源，非原服原文。CButtonHelp、CButtonReward 使用 /~app03/HTML/sugoroku/ 下两条路径。实测原包和桥接包的活动链接指向 www.pazuani.net，测试包从游戏内打开时旧站 TLS 校验失败，测试服未收到请求。模拟器浏览器直连测试服两个 GET 均成功，见 B27guide.png 和 B27table.png。不将其记为游戏内网页通过。
+
+## 6.3.0 普通与特殊觉醒实测
+
+见[业务码和分场景验收](V63000_RESPONSE_IDS.md)及[完整签名回归](../tests/test_awakening_route.py)。测试使用 PazuB 原包逻辑的隔离桥接包，界面与余额从同一账号读取。资料来源包括 MyPageArmyStart、MyPageCharaAwake、MyPageArmyGiftTask、mypage_msg.txt 第 750、754 行。未找到完整原服分配表。以下数值与满仓处理均为现服规则。
+
+- server32.log 从一张初始武将、11000 両、教学已完成开始。两次 62001 各得热血足轻 21 一张，序号 0 和 1。消耗 100 両后活动返还 100 両，觉醒 +1 时回到列表余额 11100。随后自然转入 62002 并打两次，获得两张 25。第三战后仅将隔离时钟快进 10803 秒以恢复闘志。
+- 原包实际为 grace_synth → awake_event_reward 或 awake_event_special_reward。动画中的両尚未刷新。特殊提升时 next=true，确认获得下一张武将后再发 adv_part_chara_get。该请求仅检查剧情，不承担发卡。修复前出现赠将弹窗但没有入库，见 B32next、B32gift。
+- server33.log 从预置两张 25 和普通已领奖的存档复验。切换至 29 时在同一玩家事务内发一张 Lv1、觉醒 0 武将，保留原有両奖励。确认后库存含 29 序号 0，下一战掉落序号 1。两张合成后重复进活动，库存与両未再次增加。最后一名仍可按觉醒增量领取両。nextPoint 是剩余合成数量，B32windEnd 的 2 修正为 B32point37 的 1，后者用预置觉醒进度核对。
+- 从 100/100 与 300 封未读开始验证。用户确认满仓转邮件，赠将邮件需要一格空位。原包 mypage_msg 第 687 行、问卷 03:05:28 与用户确认邮箱最多 300 封，新邮件挤掉最旧一封及未领附件。仅影响同一收件人的游戏邮箱。活动礼物箱不受影响。
+- server37.log、server38.log 记录容量检查。满仓单领和批量均验证签名头 id 2005，未改库存。使用重复测试武将合成至 99/100，打开邮件后为 100/100。证据目录 artifacts/duo19，截图 B32box38、B32one38、B32batch38、B32ack38、B32s37、B32open37。最终版 B32s38、B32open38、B32received38 确认邮件换行与空位提示。APK 未修改逻辑。
