@@ -24,11 +24,20 @@ description: 在 pazuani-server 中核对 Android 6.3.0 实发请求、补齐玩
 
 ## 必须进行客户端实测
 
+先按[模拟服定义核对](../pazuani-client/references/android-validation.md#模拟服启动前核对定义)准备隔离库。原始种子用于验证还原过程。模拟器使用同步后的目录，核对本次改动所依赖的其他定义，再开始测试。核对工具的回归入口为 `tests.test_client_catalog`。
+
 每项影响游戏行为的改动都要配合实际客户端走通相关流程。可用模拟器、专用测试机或驱动实际客户端的自动化。先列出改动与对应的界面操作、预期结果，再做服务端 TDD 和客户端验证。并行时由一人协调设备与部署，其他人核对原包、写失败用例和查锁。分别说明包版本、桥接改动、测试服与正式服的验证范围。
 
 实际操作、界面判定和快照回退使用 [pazuani-client](../pazuani-client/SKILL.md)。测重试时保留服务端已提交状态，测冷启动时从真实冷态开始。无法完成实测时明确标为待验收。
 
 先记录界面动作、请求顺序、业务码、余额和回到主页后的读数。HTTP 200 也可能带业务错误。实测失败而回归全绿时，先用实发请求重现失败，再修服务端并重走原流程。验证奖励时同时检查逐关明细、动画增量、实际入账和重新读取，避免把显示叠加误判为重复发奖。
+
+## 从画面追到回包
+
+- 入口缺失先核对独立按钮、底栏优先级和活动列表各自的读取条件。强敌主屏用 `home_param.btn`，显示期限取用户指定的生存战周末日期。显示日期不触发重置。检查教学中、活动不可用和跨周三个分支。
+- 对齐协议索引、界面标签、区域 ID、内部等级和存档键。强敌难度从 0 开始，内部等级从 1 开始。用同一关串起列表、准备、开战、上报和战果，不能只改标签或套用到生存战。
+- 遇到数值或画面差异，先查原包最后一次计算。固定血量需对照准备页、棋盘当前值和上限，避免重复加等级成长。双六背景需对照首格、倒数第二格、末格的覆盖范围。只通过原包已有回包字段适配。
+- 网页、纯文本邮件和 Unity 消息使用不同的渲染方式。先确认接收方是否解析换行和格式标记。网页读取配置前校验访问权限，对动态文案转义。网页地址要核对到主机，见[异常定位](../pazuani-client/references/android-validation.md#异常定位)。
 
 ## 按问题选读
 
@@ -36,7 +45,10 @@ description: 在 pazuani-server 中核对 Android 6.3.0 实发请求、补齐玩
 | --- | --- | --- |
 | 探索首次黑屏、切图 | QUEST_PRELOAD_TRACE.md、QUEST_CONTRACT.md | quest_contract、quest_map_assets、quest_maps |
 | 走格、守卫、钥匙、技能 | QUEST_V63000.md、QUEST_KEYS.md、QUEST_ABILITIES.md | quest_campaign、quest_guard、quest_keys、quest_abilities |
-| 双六、好友、首页 | BOARD_FRIEND_STEPS.md、BOARD_HOME.md | board_friend_steps、board_home、quest_greetings |
+| 双六、好友、首页 | BOARD_EVENTS.md、BOARD_FRIEND_STEPS.md、BOARD_HOME.md | board_events、board_friend_steps、board_keys、board_home、quest_greetings |
+| 双六地图、周回信件与网页 | BOARD_EVENTS.md | sugoroku_background、sugoroku_pages、mail_live、news、news_route |
+| 强敌入口、难度、固定血量 | CHALLENGE_BATTLES.md | home_event_buttons、tough_bp、event_health、challenge_live |
+| 加护之道、曜日与钥匙关 | GRACE_ROAD.md、CHALLENGE_BATTLES.md | grace_battles、grace_live、weekday_battles、board_keys |
 | 普通合战与掉落 | BATTLE_LIVE.md、BATTLE_DROPS.md | normal_campaign、battle_drops、battle_drop_slots |
 | 妖魔与协战 | RAID_COOP.md | raid_coop、raid_live |
 | 生存战、撤退与补发 | CHALLENGE_BATTLES.md、SURVIVAL_EXIT.md | survival_exit、survival_pending、challenge_live、helper_rewards |
@@ -63,3 +75,12 @@ python $runner --final tests.test_quest_maps tests.test_quest_contract
 ```
 
 `--final` 先编译再统一运行。图鉴变更另含 character_inventory 和 character_definitions。启动、未知路由、协议日志分开记录。跳过与失败单列，修正后只补跑受影响项。交接只写本轮已验证行为、原版证据、推定和限制、去重测试结果及提交状态。避免逐轮累加测试总数。
+
+## 发布与交接
+
+仅在有部署任务时按[服务器说明](../../../docs/SERVER.md)执行。由一人负责发布，其他人停止修改发布文件。
+
+1. 比对正式服当前文件、仓库基线和已验收版本的摘要。摘要不同时先检查换行和实际内容，存在未解释的线上差异就先查清。上传后核对暂存文件与已测试文件一致。只发布需要的运行文件。
+2. 改动难度编号、扣费或结算时，先只读检查受影响的未结算场次，切换前复核。按项目数据规则处理旧进度，不能重复发奖。保留原程序文件和恢复步骤，程序回滚不等于回退玩家账目。
+3. 重启后核对运行文件、游戏、Directus 和镜像状态，验证公网版本、临时凭据及本次变更入口。网页核对正文和动态配置。不要用正式玩家试扣费或领奖。发布检查失败时按预案恢复并复查。
+4. 分别报告隔离回归、游戏内实测、浏览器直连和正式服检查。列出实测起点、证据路径、未走通分支及原因。若分批上线后统一提交，核对提交中的运行文件与最后发布版本一致。
