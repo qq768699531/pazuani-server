@@ -138,7 +138,7 @@
 | POST | `request_bigboss_history.php` | 已开放 | `BigBossHistoryResponse` | `uid, finder_id, lv, page_no` |
 | POST | `request_bigboss_list.php` | 已开放 | `BigBossListResponse` | `page_no` |
 | POST | `request_bigboss_ready.php` | 已开放 | `BigBossReadyResponse` | `uid, finder_id, lv` |
-| POST | `request_bigboss_result.php` | 已开放 | `BigBossResultResponse` | `damage, medal_boost_rate` |
+| POST | `request_bigboss_result.php` | 已开放 | [BigBossResultResponse](V63000_RESPONSE_IDS.md#协战者删档) | `damage, medal_boost_rate` |
 | POST | `request_bigboss_top.php` | 已开放 | `BigBossTopResponse` | — |
 | POST | `request_boss_gacha.php` | 已开放 | `BossGachaResponse` | `chara_id, chara_lv, area_id` |
 | POST | `request_boss_get_gacha_param.php` | 已开放 | `BossGachaParamResponse` | `area_id, chara_id` |
@@ -287,7 +287,7 @@
 | POST | `request_use_bp_awake_event.php` | 已开放 | — | — |
 | POST | `request_use_bp_quest.php` | 已开放 | `QuestUseBattlePointResponse` | `helper_id, help_chara_id, help_chara_awake` |
 | POST | `request_use_bp_sugoroku.php` | 已开放 | — | — |
-| POST | `request_use_item.php` | 已开放 | — | `item_id, num` |
+| POST | `request_use_item.php` | 已开放 | [妖魔符召唤](V63000_RESPONSE_IDS.md#协战者删档) | `item_id, num` |
 | POST | `request_user_account_delete.php` | 已开放 | — | `is_delete_cancel` |
 | POST | `request_user_account_delete_check.php` | 已开放 | `UserAccountDeleteCheckResponse` | — |
 | POST | `request_user_item.php` | 已开放 | — | — |

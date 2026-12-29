@@ -187,6 +187,18 @@ MyPageRestaurantMenuBase 0x6397A8 检查 INetBase.isError，错误路径 0x6397C
 
 6.3.0 MyPageResultFriendRequest.Start 在 0x5F7208 关闭底栏碰撞器，0x5F7224 调用 SetFrameInBoxColliderOnDisable。MyPageCockpit 在入场时检查自身的 m_frameInBoxCollderOnDisable（+0xA4）。该标志属于页面实例，与邮件路径写入的全局点击标志分开。Update 在 0x5F7624–0x5F7664 等待 066 完成，随后读取 SupportBonusResponse.friend_p_add，不能用空对象代替响应。未证实这里会导致跨标题重登失效。现有 066 重发规则见[助战记录](SUPPORT_NOTICE.md)。
 
+## 协战者删档
+
+仅限其他协战者的存档已删除。6.3.0 的 INetReqBigBossResult 上报个人伤害和倍率，INetReqUseItem 发送道具号及数量，客户端均不提交参战名单。
+
+| 接口与前提 | HTTP / 业务 id | 处理 |
+| --- | --- | --- |
+| bigboss_result，当前参战者有效，目标存活，本次伤害致命 | 200 / 0 | 返回 BigBossResultResponse。保留已造成的伤害，按剩余 HP 计算有效伤害。只给仍存在的贡献者一次结算 |
+| use_item，发现者用符，之前逃走的妖魔仍记录已删档的参战者 | 200 / 0 | 正常结束旧场并召唤，重读 bigboss_list。重发不多扣符 |
+| bigboss_result 无匹配场次和收据，或进行中的战斗失去发现者存档 | 200 / 2008 RETCODE_BIGBOSS_DEAD | 保留拒绝，不发奖励 |
+
+前两行旧实现都误报 2008。见[协战记录](RAID_COOP.md)。
+
 ## 妖魔符余额的两处读取
 
 MyPageRaidList 0x62A364–0x62A36C 读 bigboss_list.itemNum 更新右上角，0x62ACF0、0x62AD5C 则用 GlobalWork.GetUserItemData(10).num 判断能否打开确认窗并填入数量。INetReqUseItem.CReqUseItemResponse 只有 m_bp_rec_all，未发现可修改全局道具数量的返回字段。

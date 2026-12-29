@@ -100,3 +100,9 @@ Android 6.3.0 的 TitleDirector_methods.txt 第 428–448 行读取存档返回�
 玩家已有存活目标继续保留。使用 1 张符时，扣符、上次终态保存、创建个人妖魔在同一事务完成。沿用妖魔请求串行队列，已有存活目标的重试只让原包重读列表，不再扣符。好友可直接选共享目标。待机和出战沿用原先斗志与结算规则。原请求没有流水号，这项保护只覆盖同一只仍然存活时的重试。
 
 隔离测试夹具 B51outside 验证 2010 后重读列表。B52 为新版业务代码和临时 MySQL，未替换接口响应。PazuB 进入普通合战 2001，useStamina 后 0 张，battle_clr 后 1 张，武将 7 → 8，战果保留两份素材，両 10900 → 11000。战后原包发送 support_bonus，返回合战列表。进入妖魔讨伐后 user_item → bigboss_top → bigboss_list → use_item → bigboss_list，符 1 → 0，Lv1 为 500/500。B52got、select、summon、spawn。签名回归见 [用符](../tests/test_raid_ticket.py) 和 [普通合战](../tests/test_normal_campaign.py)。
+
+## 协战者删档后的击败与再次召唤
+
+[原服攻略](https://app.famitsu.com/20130213_128457/)说明用符召唤、时限内再战和好友求援。[问卷](V63000_PLAYER_FEEDBACK.md) 02:59:20 提到多人参与和个人伤害。两者都没有说明删档行为。本项目沿用已经确认的有效伤害和一次结算规则。保留按账号排序的存档锁，发现者和当前上报者仍须存在。缺失的其他存档没有可入账的对象，不转发其份额，不撤销已计伤害。逃走时仅对仍有匹配出击记录的人保存终态。
+
+签名测试 test_raid_coop 新增两例，旧实现均返回 2008。用实际协战请求建立状态，删档后分别验证致命伤重发和逃走换目标。6.3.0 启动桥接包 PazuB、隔离 MySQL 单端实测使用预置的删档进度。第一只已过期，曾参战的存档已删除。客户端 use_item(item_id=10,num=1) → bigboss_list，库存 1 → 0。第二只预置另一名已删档协战者造成 990 点伤害。ready 显示 10/1000，选择 1 斗志、无助战，battleSeq → useBp → result(damage=151,medal_boost_rate=1.0)。结算 100 両、20 经验、发现 10 点、伤害 1 点。战后 support_bonus 为 0，bigboss_top 和账本复核 11 点、11 幻玉、11100 両。底栏武将发起 mypage_chara 并成功进入。证据 artifacts/duo19/server59.log、B59confirm、B59ready、B59win、B59back、B59bottom。本次未复现异常重登后的持续失灵。

@@ -27,6 +27,32 @@ class CooperativeRaid(SignedRequestCase):
     def start(self, user):
         return self.post("request_bigboss_battleSeq", user, **self.target, use_bp=1, helper_id=-1)
 
+    def test_removed_contributor_does_not_block_final_hit(self):
+        self.start("2")
+        self.post("request_bigboss_result", "2", damage=490)
+        self.start("2")
+        self.start("1")
+        self.assertTrue(database.player.delete_save(self.db, "2"))
+        final = self.post("request_bigboss_result", damage=30)
+        self.assertEqual((final["bossParam"]["hp"], final["damagePoint"], final["findPoint"]), (0, 1, 10))
+        self.assertEqual(self.post("request_bigboss_result", damage=30), final)
+        self.assertEqual(self.post("request_bigboss_top")["point"], 11)
+        with database.activities.transaction(self.db) as tx:
+            self.assertFalse(tx.save_exists("2"))
+            self.assertEqual(tx.snapshot("1", "raid")["fighting"], {})
+            self.assertEqual(tx.item_count("1", 18), 11)
+
+    def test_removed_fighter_does_not_block_summoning_after_escape(self):
+        self.start("2")
+        self.assertTrue(database.player.delete_save(self.db, "2"))
+        with patch("game.server_clock.unix_seconds", return_value=self.boss["escapeTime"]):
+            self.summon_raid()
+            current = self.post("request_bigboss_list", page_no=1)["bossList"][0]
+            self.assertNotEqual(current["uniqueID"], self.target["uid"])
+            with database.activities.transaction(self.db) as tx:
+                self.assertFalse(tx.save_exists("2"))
+                self.assertEqual(tx.item_count("1", 10), 0)
+
     def balances(self):
         with database.activities.transaction(self.db) as tx:
             return {user: (tx.wallet_balance(user)[0], tx.commander_experience(user), tx.item_count(user, 18))

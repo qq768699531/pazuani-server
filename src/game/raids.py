@@ -155,8 +155,11 @@ def _lock_attack(tx, reader, user, damage, now):
                 and 0 < boss["hp"] <= damage):
             accounts.update(hit["account"] for hit in raid["hits"].values())
             accounts.update(raid["fighting"])
+    # A former participant can disappear while the boss is still alive.
+    # Lock all remaining saves in order. Only the reporter and owner are
+    # required for this attack (6.3.0 bigboss_result has no roster field).
     for account in sorted(accounts):
-        if not tx.save_exists(account):
+        if not tx.save_exists(account) and account in (user, owner):
             raise RaidError(NETWORK_RESPONSE_ID.RETCODE_BIGBOSS_DEAD)
     return pending
 
@@ -165,6 +168,9 @@ def _settle(tx, raid, owner, metric):
     """Called only on the live-to-defeated transition, inside the attack transaction."""
     for hit in sorted(raid["hits"].values(), key=lambda row: row["account"]):
         account = hit["account"]
+        if not tx.save_exists(account):
+            # Keep damage already taken; there is no ledger to credit.
+            continue
         finder = FINDER_POINTS if account == owner else 0
         points = hit["damage_points"] + finder
         before = tx.value(account, metric)
@@ -301,7 +307,9 @@ def handle(db, user, action, data, catalog):
             current = reader.snapshot(user, "raid")
             if current and current["fighting"] and now >= current["boss"]["escapeTime"]:
                 for account in sorted({user, *current["fighting"]}):
-                    if not tx.save_exists(account):
+                    # A deleted fighter has no raid_run to finish. The
+                    # finder's use_item must still retire the escaped boss.
+                    if not tx.save_exists(account) and account == user:
                         raise RaidError(NETWORK_RESPONSE_ID.RETCODE_BIGBOSS_DEAD)
         access = reader if action == "bigboss_result" else tx
         state = access.tutorial_state(user)
