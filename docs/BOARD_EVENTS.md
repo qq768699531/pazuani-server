@@ -79,3 +79,12 @@ MyPageSugorokuStart.getCommunicationClass 取当前活动号、选中队长的�
 
 - 100/100、11000 両，mail_open 只显示未领正文（preview）。mail_all_open → num_stock_chara 后 11007 両、100/100（batch）。回本阵再进邮箱，赠将恢复未读，7 両邮件已读（again）。
 - 进入武将页，grace_synth 消耗一张重复武将和 100 両，剩 99/100、10907 両（room）。再次 mail_open 收到旋風足軽 29（open），库存 100/100。重复打开（repeat）仍只有一张，余额未变。客户端逻辑未修改。
+
+## 活动连续验收与显示值
+
+PazuB 6.3.0 桥接测试包，隔离 MySQL，7547 条身份快照回读无差异。证据在 artifacts/duo19。查阅[强敌记录](https://note.com/4ramak1/n/n3738307aaa79)、[第 71 回双六](https://note.com/4ramak1/n/nafc99a29647f)和[问卷](V63000_PLAYER_FEEDBACK.md)，没有据此推定逐敌发奖数值。
+
+- server65.log 从教学完成、只有弁丸的档开始，仅为恢复斗志推进隔离时钟。强敌初级从 500 降至 241 后强停，battle_return_check 恢复相同血量和棋盘，击败后余额 1050、经验 10，只扣一次斗志。普通 62001 和特殊 62002 各胜两场，分别消耗重复武将完成 +1，两次合成都扣 100 両、奖励 100 両，库存保留 21、25 和新发的 29。生存中级连续上报区域 0、1、2，前两关后余额 1250，末关结算 1415，明细 50、55、60，第二页见 B65svKey。
+- B65gift25 中 MyPageArmyGiftTask 把 nowChara 和 nextChara 的 rarity 原样显示在 ★ 后。特殊奖励回包改用 star_level，不改武将参数 rarity_id。server66.log 使用独立预置两张 25 的档重测，B66gift 中冷血足軽和旋風足軽均为 ★1，库存 25 为 +1，新增一张 29 为 Lv1、觉醒 0。
+- 双六 62003 首波结束后 B65dicePause 显示已得 100 両、100 经验，B65dWin 整场实际 50 両、10 经验。GameCockpit 逐敌累计与[普通合战](NORMAL_CAMPAIGN.md#休战菜单的両和经验)相同。沿用末波主敌携带整场基础奖励的规则，技能倍率由客户端显示时计算，结算继续使用原有倍率和金额。
+- 修复后 B66pause 第二波开始时已得 0 両、0 经验，B66win 战果 50 両、10 经验，余额从 1000 到 1050。再投骰后客户端先上报起点 1 加一圈，再上报位置 2 不加圈。B66land3、B66goal、B66mail、B66claim、B66claim2 对应首圈达成到重复读信。两次 mail_open 同一个 sugoroku-1-1，最终 1150 両。

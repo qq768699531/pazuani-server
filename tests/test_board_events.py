@@ -125,6 +125,14 @@ class BoardEvents(BoardEventCase):
         self.clear(62001)
         self.assertFalse(self.act("battle_return_check", return_key=key)["battle"])
 
+    def test_sugoroku_pause_totals_match_the_clear_reward_on_the_last_enemy(self):
+        waves = self.start("sugoroku")["m_battle_sequence"]["battle_sequence"]
+        self.act("use_bp_sugoroku")
+        result = self.clear(62003)
+        enemies = [wave["slot_array"][0]["param"] for wave in waves]
+        self.assertEqual([(p["em_money"], p["em_exp"]) for p in enemies],
+                         [(0, 0), (result["get_money"], result["get_exp"])])
+
     def roll(self, face):
         with patch("game.event_boards.secrets.randbelow", return_value=face-1):
             seq = self.start("sugoroku")

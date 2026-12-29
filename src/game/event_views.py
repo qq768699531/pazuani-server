@@ -20,7 +20,8 @@ def target(tx, user, mode, catalog):
 def _summary(char, catalog):
     row = catalog[char]
     p = row["param"]
-    return dict(rarity=p["rarity_id"], name=p["em_name"], modelId=row["model_id"],
+    # MyPageArmyGiftTask inserts rarity directly into mypage_msg 753 after ★.
+    return dict(rarity=row["star_level"], name=p["em_name"], modelId=row["model_id"],
                 attribute=p["em_attribute"], em_id=char)
 
 

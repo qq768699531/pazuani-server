@@ -34,6 +34,9 @@ class AwakeningRoute(BoardEventCase):
             result = self.act("awake_event_special_reward")
             self.assertTrue(result["next"])
             self.assertEqual(result["nextChara"]["em_id"], 29)
+            # MyPageArmyGiftTask prints both values directly after ★.
+            self.assertEqual((result["nowChara"]["rarity"], result["nextChara"]["rarity"]),
+                             (self.catalog[25]["star_level"], self.catalog[29]["star_level"]))
             self.assertEqual(self.money(), before + 100)
             self.act("adv_part_chara_get", chara_id_list="[29]")
             self.assertEqual(len(self.act("stock")["stock_array"]), 4)

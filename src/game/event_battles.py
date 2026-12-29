@@ -53,6 +53,10 @@ def home(tx, user, catalog, db, assets=None):
     return fields
 
 
+def _base_rewards():
+    return battles.prize(1), 10
+
+
 def _sequence(catalog, mode, target, hp):
     name = {"awake": "覚醒合戦", "special": "覚醒合戦", "sugoroku": "すごろく", "quest": "クエスト"}[mode]
     waves = [21, target] if mode == "sugoroku" else [target]
@@ -63,6 +67,10 @@ def _sequence(catalog, mode, target, hp):
         slot = part["battle_sequence"][0]["slot_array"][0]
         slot["boss"] = i == len(waves)
         slot["param"]["em_race"] = 1
+        if mode == "sugoroku":
+            # GameCockpit applies skill rates per enemy before adding pause totals.
+            money, xp = _base_rewards() if slot["boss"] else (0, 0)
+            slot["param"].update(em_money=money, em_exp=xp)
         area["area_id"] = AREA[mode]
         area["battle_array"][0].update(battle_id=i, area_id=AREA[mode])
         if i == 1:
@@ -197,7 +205,7 @@ def clear(tx, user, payload, catalog):
                 item, = materials
                 materials = []
                 bonus = dict(type=3, icon_id=item["icon_id"], attribute=0, name=item["evolveitem_name"], num=1)
-    money, xp = puzzle_rules.rewards(run, battles.prize(1), 10)
+    money, xp = puzzle_rules.rewards(run, *_base_rewards())
     status = battles.award(tx, user, money, xp)
     count = tx.add(user, mode+".wins", 1)
     result = dict(status, clr_num=count, chara_array=units, evo_item_array=materials,
