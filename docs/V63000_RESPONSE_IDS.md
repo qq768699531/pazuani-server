@@ -248,3 +248,9 @@ B52expired 在召唤后保持同一页面，推进测试服时间，选择旧目
 6.3.0 的 updateNumItem（0x62A60C–0x62A71C）只写标签、调整宽度。INetReqUseItem.callback（0x6A2424–0x6A24D0）在 m_recoverFlag 为 1 时解析恢复数据，没有向 UserItem.num 赋值。MyPageRaidConfirmation.getConnectParam 在 0x620FD4–0x6210A0 仅对 UPDATE_ITEM（步骤 7）创建 INetReqUserItems。普通确认请求是 bigboss_ready。
 
 隔离服 B54first 有 2 张。召唤后 B54after 右上角和库存均为 1。B54ready 进入出击确认，推进隔离时钟后返回，B54stale 仍显示 2。退到讨伐主页再入只请求 bigboss_top、bigboss_list，B54again 仍为 2。经本阵重新进入后先请求 user_item，再读主页和列表，B54fresh 确认窗显示 1。没有改动实际余额、延迟召唤或强制跳转。
+
+## 083 战败窗口的成功回包
+
+`request_shop_item.php` 返回 HTTP 200、签名头 id 0 时仍须区分调用场景。6.3.0 GameGameOver.initWindow 直接读取 `shop_items[0].price`。空数组会令战败画面停在暗幕，不能选择放弃。已开战的普通合战和同路径的钥匙合战按[战败询价](SHOP_LIVE.md#战败时的复活药询价)只回价格。未开战、已通关及其他账号没有该场询价资格，主页仍不列商品。
+
+原包实际显示「購入しない」后还能二次确认。模拟器选择「はい」回本阵，未产生订单。签名测试单独确认 create_bill_item 仍返回业务错误 400，余额和道具不变。详见 [test_silver_battle.py](../tests/test_silver_battle.py)。

@@ -115,11 +115,16 @@ def handle(db, user, action, data, catalog, enabled):
     if action == "boss_get_gacha_param":
         return gacha.boss_panel(db, user, catalog, number(data, "chara_id"), data.get("area_id"))
     view = deepcopy(VIEWS.get(action, {}))
-    if action == "shop_item":
-        return {"shop_items": shop_catalog.items()}
     if action == "shop_lucky_bag_contents":
         return shop_catalog.contents(number(data, "bag_id"))
     with database.activities.transaction(db) as tx:
+        if action == "shop_item":
+            # GameGameOver.initWindow (0x5374E0–0x537508) reads
+            # shop_items[0].price even to show the decline button. Only
+            # quote the project price after stamina confirmation. No SKU.
+            if data.get("item_id") == -1 and tx.snapshot(user, "normal.battle"):
+                return {"shop_items": [{"price": 100}]}
+            return {"shop_items": shop_catalog.items()}
         if action in ("gacha_param", "get_select_stepup_gacha"):
             group, kind, config, candidates, enabled = _open_draw_tab(tx, enabled, catalog)
         if not tx.save_exists(user):

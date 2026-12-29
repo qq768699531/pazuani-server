@@ -4,6 +4,16 @@
 
 ## 商店和使用道具
 
+### 战败时的复活药询价
+
+6.3.0 的 GameGameOver.Update（0x537ACC–0x537AD8）用 -1 构造 INetReqShopItem。initWindow 在 0x5374CC–0x537508 无条件读取 shop_items[0].price，然后在 0x537588–0x537590 查询 REVIVAL（道具 1）持有数。battle_msg.txt 的「不屈の薬」价格与持有数是两段独立文案。即使只想放弃，空数组也会令 List.get_Item 越界，界面停在暗幕。
+
+原服资料和问卷未核实售价。现服按用户指定显示 100，仅对已扣士气且尚保有 normal.battle 的本人、item_id=-1 的询价返回价格。无商品编号，不开通下单、扣款或复活。MyPageShopItemDataTask 在 0x68C740 也用 -1，请求本身不能唯一识别界面。普通主页商品列表保持为空。原包没有独立放弃请求，未结算的战斗记录可能继续存在，故价格不能用作购买凭据。
+
+PazuB 桥接包、隔离 MySQL 8。修复前 63302 末波战败，request_shop_item 返回 200 后 GameGameOver.initWindow 持续抛 ArgumentOutOfRangeException。修复后用 Lv1 弁丸在同关首波战败，显示 100 モバコイン、持有 0。选择「購入しない」→「はい」后回到本阵，士气 80 → 45，钱包仍为 1000 両，经验、库存和通关计数不变。菜单及「よろず屋」能打开，商品列表为空。见 artifacts/duo19 下 B74lost、B75die、B75decline、B75out、B75items 和 server75d.log。拒绝下单由签名测试验证，未在模拟器发起购买。
+
+### 商品与库存
+
 - `MyPageShopItemDataTask.SetShopData`（0x68C76C）及 `MyPageShopBuyItem.InitItemPanel`（0x5F9860）读取商品列表。普通商店、福袋列表返回空集合，未知福袋详情报错。物品、Unity、抽取和阶梯的七条收费订单线路缺少可信验单服务，保持关闭。不能用任意字符串换取道具、武将或货币。
 - `INetReqUseItem`（0x6A22FC）默认数量 1，0x69A73C 写出 `item_id` 和 `num`。使用前核实存档持有的使用类型和数量。道具 0 恢复士气至自然上限，11 每份补 1 斗志，12 补满斗志。已满、超量和库存不足回滚。
 - `MyPageShopWaitingRoomEx.Update`（0x5FC17C、0x5FC6DC）传库存道具和选定数量，`MyPageShopAddEvoItemMax.Update`（0x5F8370）使用 37。按 `mypage_msg.txt` 187、191、213，道具 2 每个扩 5 个武将位置，37 每次扩 1 个进化素材位置。初始 100、99，上限 1200、999，沿用项目配置。扩容和扣减同一事务。

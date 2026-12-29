@@ -75,9 +75,17 @@ class SilverBattleTests(test_board_events.BoardEventCase):
             self.assertEqual([d["type"] for w in seq["battle_sequence"] for d in w["drop_array"]], [2, 3, 2, 3, 3])
             self.clear(63302, expected=400)
             self.act("useStamina", **args, use_stamina=25, http=400)
-            self.act("useStamina", **args, use_stamina=35)
+            # SignedRequestCase writes both user_id fields for useStamina.
+            # Only battleSeq sends help_user_id=-1 for solo Super.
+            debit = dict(**args, use_stamina=-1)
+            self.act("useStamina", **debit)
+            self.assertEqual(self.act("mypage")["user_status"]["stamina"], 5)
             clock.return_value = opened["cam_end_date"]
             self.assertTrue(self.act("battle_return_check", return_key=seq["return_key"])["battle"])
+            recovered = self.act("mypage")["user_status"]["stamina"]
+            self.act("useStamina", **debit)
+            self.act("useStamina", **args, use_stamina=35)
+            self.assertEqual(self.act("mypage")["user_status"]["stamina"], recovered)
             self.assertEqual(self.act("battleSeq", **args, help_user_id=-1), seq)
             result = self.clear(63302)
             self.assertEqual([u["char_id"] for u in result["chara_array"]], [425, 426, 788, 789, 790])
@@ -108,6 +116,29 @@ class SilverBattleTests(test_board_events.BoardEventCase):
             self.assertEqual(param["em_cnat"]["em_cnatname"], "商売の達人LV1" if key < 788 else "武者修行LV1")
             self.assertEqual(param["em_spat"]["em_spatname"], "なし")
             self.assertEqual(self.act("chara_status", em_id=key)["em_spat"], param["em_spat"])
+
+    def test_game_over_reads_revival_price_only_during_a_started_hunt(self):
+        self.milestone(5)
+        self.act("mail_all_open")
+        self.reserve_stamina()
+        self.assertEqual(self.unlock(), 0)
+        args = dict(area_id=63302, cam_mode=True)
+        self.act("battleSeq", **args, help_user_id=-1)
+        self.assertEqual(self.act("shop_item", item_id=-1)["shop_items"], [])
+        self.act("useStamina", **args, use_stamina=-1)
+        before = self.money(), self.items()
+        for _ in range(2):
+            rows = self.act("shop_item", item_id=-1)["shop_items"]
+            self.assertEqual(len(rows), 1)
+            self.assertEqual(rows[0]["price"], 100)
+            self.assertNotIn("sale_item_id", rows[0])
+        self.assertEqual(self.act("shop_item", "8", item_id=-1)["shop_items"], [])
+        self.assertEqual(self.act("shop_item", item_id=1)["shop_items"], [])
+        self.assertEqual(self.act("mypage")["shop_items"], [])
+        self.post("create_bill_item", "7", sale_id=0, quantity=1, sub_id=-1, expected=400)
+        self.assertEqual((self.money(), self.items()), before)
+        self.clear(63302)
+        self.assertEqual(self.act("shop_item", item_id=-1)["shop_items"], [])
 
     def test_low_tier_debits_25_and_next_paid_run_can_roll_new_enemies(self):
         self.milestone(5)
