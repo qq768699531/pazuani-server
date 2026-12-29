@@ -4,6 +4,12 @@
 
 > 门户鉴权仅保护管理入口。部分游戏接口仍信任客户端身份，测试 SDK 可发放物品。
 
+## 个人试玩入口
+
+原 IP 站点和管理端保持不变。Nginx 的 zz-pazuani-personal.conf 单独监听游戏 443，限定 Host 为 223-254-150-120.sslip.io，后端沿用已登记的 IP Host。独立证书使用原 ACME webroot，pazuani-personal-cert-renew.timer 每日检查续签，成功后校验并重载 Nginx。原 pazuani-cert-renew.timer 仅更新 IP 证书。核对两个入口及两个定时器，不要把直连测试包当作生产身份认证。详见[个人试玩版](CLIENT_WEBVIEWS.md#个人试玩版直连)。
+
+新档创建在 acquire_starter 中会读取 recovery_rules。旧版 per_commander_level 公式会令 savedata_create 返回 400。正式服已按用户确认采用新库初始士气 20、每 3 级加 5、每 180 秒恢复 1，未改玩家余额。发布前以服务账号只读加载 numeric_rules.load_recovery_rules，核对 1、3、4、7 级上限为 20、20、25、30。仅校验代码摘要无法发现旧配置。
+
 ## 管理门户
 
 8080 原样代理到 Directus，使用 [Directus 默认首页](https://directus.com/docs/configuration/general)。不设置 ROOT_REDIRECT 覆盖，不重写工作室路径、静态资源或前端脚本。443 继续隔离管理接口。

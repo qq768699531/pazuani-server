@@ -8,6 +8,16 @@
 
 只将 `https://www.pazuani.net/` 等长替换为 `https://223.254.150.120/`，保留路径、格式参数、第三方 SDK、逻辑和资源。原包元数据共 454 处，桥接包剩余 77 处对应 40 条网页。既有桥接包内 185 条回环地址仍仅供隔离测试。禁止将桥接登录当作生产认证。验证包不证明第三方登录或 WebView 渲染成功。
 
+## 个人试玩版直连
+
+本节仅适用于用户批准的个人试玩包。原包只替换网址后，原 Mobage 登录仍显示停服公告。使用既有启动桥接后，裸 IP 的 HTTPS 在 Unity 2021.3.38f1 实测报 Curl error 60，UnityTls error code 7。ADB 转发的 HTTP 和 Android WebView 的 HTTPS 均不能证明 Unity 能验证 IP 证书。
+
+个人版使用 `https://223-254-150-120.sslip.io`，依赖第三方 DNS。游戏、资源、网页和桥接登录均使用该域名。基于已验证桥接包保留现有 SDK 与玩法，只改地址和相关字符串长度、索引、签名。与原包核对游戏网址，公告恢复原路径 topics.php。签名后核对所有 ZIP 成员、地址、DEX 反汇编与证书。原有等长域名工具不适用于此变长地址。产物、测试脚本与签名资料均不提交。仅供个人试玩，安装绑定的身份不能视为生产认证，不用于支付。
+
+验收前检查 adb reverse 列表为空。同版本覆盖安装后曾继续读取旧 SERVER_ADDR，须核对实际启动日志。仅在专用无存档环境验证全新安装。个人玩家不要删除已有存档来切换签名。见 [HTTPS 部署](SERVER.md#个人试玩入口)。
+
+实测 PazuB 全新安装个人包，无转发，直连正式服。标题 → 初选弁丸 → 建档（正式服修正士气配置后重试）→ 教学首盘 → 消珠击败首敌 → 第二波。安装包 SHA-256 与交付文件一致。证据在 artifacts/duo19 的 B81clean、B81go、B81created、B81wave、B81wave2。未以此包验收全部玩法。
+
 ## 入口与内容依据
 
 原包 Cpp2IL method_dumps 中 MyPageArmyTop 的 ButtonHelp、ButtonReward 和 forcedWebView，MyPageArmyTopSpecial 的特殊按钮对应 army 五页。MyPageRaidTop 的 urlHelp、排名和两种奖励地址对应 ranking 四页。MyPageQuestTop、MyPageSurvivalTop、MyPageToughEnemyTop、MyPageSugorokuTop 的 CButtonHelp 和 CButtonReward 对应各自说明和奖励。MyPageRestaurantTop 的 CButtonHelp 对应饭屋。按原始大小写匹配 GET，查询参数不参与内容渲染。

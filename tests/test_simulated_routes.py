@@ -432,7 +432,7 @@ class PublishedRoutesTests(SignedRequestCase):
         # The signed response converts model file 52 to client index 51.
         self.assertEqual(enemy["param"], dict(self.catalog[89]["param"], model_id=51, costume_change_id=-1,
                          em_race=1, em_cnt=4, em_atmini=1, em_atmax=1, em_hpmini=1,
-                         em_hpmax=1, em_hpnow=1, em_def=0, atk_num=1))
+                         em_hpmax=1, em_hpnow=1, em_def=0, atk_num=1, em_money=0, em_exp=0))
         self.assertEqual(self.post("request_stock", user="2"), stock)
         self.assertEqual(wallet.balance(self.db, "2"), balance)
         self.assertEqual(database.player.tutorial_character(self.db, "2"), 73)
