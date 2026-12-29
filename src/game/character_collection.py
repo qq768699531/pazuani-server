@@ -1,6 +1,7 @@
 """Catalog projection; visibility never grants ownership or invents identities."""
 
 import copy
+from game import character_growth
 
 
 # Resource-only rows include unresolved artwork. See docs/COSTUME_EVIDENCE.md.
@@ -36,8 +37,11 @@ def from_ids(owned, acquired, catalog):
             raise LookupError("complete character definition unavailable")
         if not is_public(character_id, row):
             continue
+        param = copy.deepcopy(row["param"])
+        if "em_maxlv" in param:  # Identity-only entries have no growth fields.
+            param.update(character_growth.player_rates(param))
         entries.append({
-            "param": copy.deepcopy(row["param"]),
+            "param": param,
             "collection_no": row["collection_no"],
             "got_flag": character_id in owned,
             "find_flag": character_id in discovered,

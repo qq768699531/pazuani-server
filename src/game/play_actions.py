@@ -1,6 +1,7 @@
 """Signed account and inventory actions. See docs/SECONDARY_LIVE.md."""
 import json
 from game import character_synthesis
+from game import character_growth
 from game import stock_actions
 
 from game import character_evolution, character_definitions
@@ -56,6 +57,7 @@ def _evolution(tx, user, action, data, catalog):
         awake = character_evolution.awakening(row, catalog[dst], number(data, "awake_lv"), rules)
         materials = character_evolution.preview_materials(inv, user, row, recipe)
         param = dict(catalog[dst]["param"])
+        param.update(character_growth.player_rates(param))
         puzzle_rules.project_awakening(param)
         _, previous = database.gacha.GachaTransaction(tx.definition_connection()).inventory_capacity(user, dst)
         return dict(evo_chara_id=dst, material_array=materials, first_flag=previous is None,
@@ -163,7 +165,7 @@ def handle(db, user, action, data, catalog, *, resources=None):
             row = catalog[number(data, "em_id")]
             if row.get("resource_only"):
                 raise LookupError("unknown character")
-            return row["param"]
+            return {**row["param"], **character_growth.player_rates(row["param"])}
         if action == "syn_cam":
             return character_synthesis.campaign(tx, user)
         raise LookupError("unknown action")

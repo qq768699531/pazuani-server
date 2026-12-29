@@ -30,6 +30,10 @@ PazuB 隔离服使用九位新号和预置已通教学存档。B56search 本人 
 
 ## 空服单人出战
 
+6.3.0 在单人战斗中有一处已复现的限制。银钥匙 63301，助战 -1，五名队员齐全。休战菜单可打开，但点击「必殺技の確認」后，Unity 每帧在 GamePause.startSpecialKakuninInit 抛出 NullReferenceException，返回按钮失效。重启后 request_battle_return_check 恢复战斗，没有第二次 request_useStamina。见隔离档 B72paused、B72skill、B72restart、server72d.log。
+
+GamePause.Init 在 0x53866C–0x53867C 取得队长或助战，char_id 为 -1 就跳到 0x5389B0，跳过 0x538684–0x5386CC 对必杀面板对象的构造。startSpecialKakuninInit 在 0x53BD30–0x53BD38 直接取第六格的面板并读取对象，空引用进入 0x53BF50。补齐网络响应的第六格只能保证 Init 能读到角色，无法令空位拥有面板。删除第六格会更早失败。不得把空位改成虚构的参战武将。
+
 Android 6.3.0 的普通合战在 `MyPageBattle.Update` 0x5B8084、0x5B811C 请求预览和剧情，0x5B85CC 请求 021。客户端不会补选项。`MyPageBattleFriendListTask.setPanel` 0x65B694 在列表为空时跳过所有按钮。0x5B7474–0x5B74F4 仅在选择成功后读取 `drawList[选中下标].param.friend_id`。0x5B7510、0x5B9150 对非正 ID 清空 `m_friendChara`，保留所选行。GameDirector 0x78F850、0x78EB90 分别向编队与战斗序列传递所选 ID。
 
 战后 `MyPageResultFriendRequest.Update` 0x5F7490–0x5F74EC 先发 066，再检查武将持有量。0x5F7804 仅对**负数** ID 跳过查询好友，转入 `CONFIRM_DUMMY_INIT`，在 0x5F74F8–0x5F7578 读取所选行的名称、武将、统帅上限和登录时间。ID 为 0 仍会查询好友。

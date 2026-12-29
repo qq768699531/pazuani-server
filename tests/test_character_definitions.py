@@ -172,6 +172,32 @@ class CharacterProjectionTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "team cost"):
             definitions.parse(*docs, indexes=definition_database.read_indexes(seed_db()))
 
+    def test_player_growth_reaches_bounds_without_changing_enemy_source(self):
+        from ctypes import c_float
+        source = self.catalog[1]["param"]
+        source.update(em_maxlv=100, em_hpmini=100, em_hpmax=3912, em_atmini=100,
+                      em_atmax=4303, em_remini=100, em_remax=107,
+                      em_hprate=1., em_atrate=1., em_rerate=1.)
+        saved = definitions.stock_character(self.catalog, 1, db=seed_db())
+        original = copy.deepcopy(saved)
+        saved["param"].update(em_hprate=1., em_atrate=1., em_rerate=1.)
+        for unit in (original, *self.read(saved, self.catalog)):
+            for prefix in ("em_hp", "em_at", "em_re"):
+                rate = c_float(unit["param"][prefix + "rate"]).value
+                self.assertEqual(100 + int(c_float(rate * 99).value), source[prefix + "max"])
+        self.assertEqual(source["em_hprate"], 1.)
+        self.assertEqual(saved["param"]["em_hprate"], 1.)
+
+    def test_player_growth_preserves_unconfigured_cards_and_explicit_rates(self):
+        source = self.catalog[1]["param"]
+        source.update(em_maxlv=20, em_hpmini=100, em_hpmax=100, em_atmini=100,
+                      em_atmax=100, em_remini=100, em_remax=100,
+                      em_hprate=1., em_atrate=1., em_rerate=1.)
+        self.assertEqual(definitions.stock_character(self.catalog, 1, db=seed_db())["param"]["em_hprate"], 1.)
+        source.update(em_atmax=300, em_atrate=2.5)
+        param = definitions.stock_character(self.catalog, 1, db=seed_db())["param"]
+        self.assertEqual((param["em_atrate"], param["em_hprate"]), (2.5, 0.))
+
     def test_saved_cost_is_refreshed_for_stock_and_formation(self):
         saved = definitions.stock_character(self.catalog, 1, db=seed_db())
         saved["param"]["cost"] = 27

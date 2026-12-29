@@ -5,6 +5,7 @@ from secrets import randbelow
 from game import server_clock
 from game import character_inventory, character_definitions
 from game import character_evolution
+from game import character_growth
 from game import grace
 from game import puzzle_rules
 import database
@@ -165,6 +166,7 @@ def synthesize(path, user_id, target_id, material_ids, mode, *, catalog=None):
             source = catalog[target["char_id"]]["param"]
             response_character["param"]["book_no"] = source["book_no"]
             response_character["param"]["cost"] = source["cost"]
+            response_character["param"].update(character_growth.player_rates(source))
             puzzle_rules.project_skills(response_character, source)
         else:
             puzzle_rules.project_awakening(response_character["param"])

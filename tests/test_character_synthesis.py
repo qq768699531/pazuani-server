@@ -337,7 +337,7 @@ class SynthesisTests(unittest.TestCase):
             character_synthesis.synthesize(self.path, "one", (1, 0), [(2, 7)], "awake")
         material["favorites"] = 1
         character_inventory.grant(self.path, "one", material)
-        with self.assertRaises(ValueError):
+        with self.assertRaises(character_inventory.FavoriteError):
             character_synthesis.synthesize(self.path, "one", (1, 0), [(2, 7)], "awake")
         row = next(row for row in inventory_database.instances(self.path, "one")["instances"]
                    if row["char_id"] == 2)

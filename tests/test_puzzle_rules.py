@@ -1,3 +1,4 @@
+import copy
 import tempfile
 from tests.mysql_instance import seed_db, test_db
 from game import skill_simulation
@@ -12,6 +13,18 @@ from . import fixtures
 
 
 class PuzzleRulesTests(unittest.TestCase):
+    def test_missing_combo_multiplier_cannot_zero_party_damage(self):
+        unmeasured = dict(em_cnattypeid=32, em_cnat_ci=0, em_cnat_cf=0.0, em_cnatname="山に籠る者LV3")
+        configured = dict(unmeasured, em_cnat_ci=8, em_cnat_cf=1.25)
+        param = dict(em_cnat=unmeasured, em_cnat2=configured, awake_skill_1=1)
+        self.assertEqual(puzzle_rules.active_skills(param, 0), [])
+        base, awake = puzzle_rules.active_skills(param, 1)
+        self.assertEqual(base["em_cnattypeid"], 10000)
+        self.assertEqual(awake, configured)
+        self.assertEqual(unmeasured["em_cnattypeid"], 32)
+        param.update(em_cnat=configured, em_cnat2=unmeasured)
+        self.assertEqual(puzzle_rules.active_skills(param, 1), [configured])
+
     def test_base_shapes_attributes_and_default_text(self):
         rules = puzzle_rules.special_rules()
         self.assertEqual(len({tuple(r["shape"]) for r in rules}), 20)
@@ -45,6 +58,7 @@ class PuzzleRulesTests(unittest.TestCase):
             db = test_db(folder)
             before = character_definitions.load(db)
             stock = character_definitions.stock_character(before, 1, db=seed_db())
+            original = copy.deepcopy(stock)
             missing = admin.skill_library(db)["missing_skills"]
             self.assertEqual(fixtures.add_skill_presets(db, missing), before)
             rows = admin.skill_library(db)["records"]
@@ -73,7 +87,7 @@ class PuzzleRulesTests(unittest.TestCase):
             self.assertEqual(param["em_cnat"]["em_cnat_red"], 0.1)
             self.assertAlmostEqual(1 + param["em_cnat"]["em_cnat_red"], 1.1)
             self.assertEqual(param["em_spat"]["em_spatname"], "天突")
-            self.assertEqual(stock["param"], before[1]["param"])
+            self.assertEqual(stock, original)
 
     def test_every_type_and_stage_reaches_battle_without_losing_parameters(self):
         for index in range(127):

@@ -220,6 +220,7 @@ def new_instance(catalog, character_id, serial_no, defaults):
     if not _integer(serial_no):
         raise ValueError("invalid character serial number")
     param = copy.deepcopy(catalog[character_id]["param"])
+    param.update(character_growth.player_rates(param))
     awake = copy.deepcopy(catalog[character_id]["awake_param"])
     project_awake_model(awake, catalog[character_id])
     return {

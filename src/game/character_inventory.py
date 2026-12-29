@@ -4,6 +4,7 @@ import copy
 import json
 
 from game import character_definitions
+from game import character_growth
 from game import puzzle_rules
 from game import numeric_rules
 from game import character_detail
@@ -401,6 +402,7 @@ def _project_character(character, char_id, serial_no, catalog, selected, table_i
                 projected["param"]["book_no"] = source["book_no"]
                 character_definitions.project_awake_model(projected["awake_param"], definition)
                 projected["param"]["cost"] = source["cost"]
+                projected["param"].update(character_growth.player_rates(source))
                 puzzle_rules.project_skills(projected, source)
                 return projected
     elif not issues:

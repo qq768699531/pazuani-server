@@ -82,7 +82,15 @@ class SilverBattleTests(test_board_events.BoardEventCase):
             result = self.clear(63302)
             self.assertEqual([u["char_id"] for u in result["chara_array"]], [425, 426, 788, 789, 790])
             self.assertEqual((result["get_money"], result["get_exp"]), (24500, 4900))
-            self.clear(63302, expected=400)
+            # NetworkManager.retryNetRequest can replay the same BattleClr
+            # after the key expires. The paid receipt must not grant again.
+            status = self.act("mypage")["user_status"]
+            stock = self.act("stock")["stock_array"]
+            self.assertEqual(self.clear(63302), result)
+            refreshed = self.act("mypage")["user_status"]
+            for field in ("ryo", "exp", "stamina"):
+                self.assertEqual(refreshed[field], status[field])
+            self.assertEqual(self.act("stock")["stock_array"], stock)
             self.act("battleSeq", **args, help_user_id=-1, expected=400)
             self.assertEqual(self.stage()["clr_flag"], 0)
             bronze = result["chara_array"][2]

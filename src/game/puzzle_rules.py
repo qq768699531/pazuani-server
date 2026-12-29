@@ -426,10 +426,20 @@ def project_awakening(param):
         param[key] = rule[1] if rule and skill.get("em_cnatname") == rule[0] else 0
 
 
+def _active_skill(skill):
+    kind = skill.get("em_cnattypeid", 0)
+    # PuzzleSkillType.COMBO_DAMAGE_UP (31, wire ID 32).
+    # AttackDamageToEnemy 0x7A0024–0x7A004C multiplies both damage
+    # components by cf once the combo reaches ci, even when both are zero.
+    if kind == 32 and skill["em_cnat_cf"] <= 0:
+        return False
+    return kind in range(1, len(SKILL_NAMES) + 1)
+
+
 def active_skills(param, level):
     """assembling StockChara.skill from the four definitions."""
     base = param.get("em_cnat", {})
-    result = [base] if base.get("em_cnattypeid", 0) in range(1, len(SKILL_NAMES) + 1) else []
+    result = [base] if _active_skill(base) else []
     if type(level) is not int or level < 0:
         return result
     # Client detail priority at 0x66B34C. Zero denotes an unconfigured stage.
@@ -438,7 +448,7 @@ def active_skills(param, level):
         if not 0 < threshold <= level:
             continue
         skill = param.get(f"em_cnat{stage + 1}", {})
-        if skill.get("em_cnattypeid", 0) in range(1, len(SKILL_NAMES) + 1):
+        if _active_skill(skill):
             # Keep the normal slot even when only the awakened skill is present.
             if not result:
                 result.append({**base, "em_cnattypeid": 10000})

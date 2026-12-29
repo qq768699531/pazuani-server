@@ -1,6 +1,6 @@
 # Android 6.3.0 武将养成
 
-本轮开放 `request_mypage_chara`、`request_synth`、`request_awake_synth`、`request_grace_synth`、`request_evo_chara`、`request_evo_chara_id`、`request_evo_compo` 和 `request_sell_evo_item`。沿用 `request_lvup_param`、`request_evo_item_stock` 和 `request_update_money`。测试使用独立 MySQL 8 和签名请求，未操作客户端。
+本轮开放 `request_mypage_chara`、`request_synth`、`request_awake_synth`、`request_grace_synth`、`request_evo_chara`、`request_evo_chara_id`、`request_evo_compo` 和 `request_sell_evo_item`。沿用 `request_lvup_param`、`request_evo_item_stock` 和 `request_update_money`。早期测试使用独立 MySQL 8 和签名请求，未操作客户端。
 
 ## 客户端依据
 
@@ -43,3 +43,13 @@ Android 6.3.0 的 `UICommonCharaList.MaterialList.CalcCompositionExp` 调用 `Ra
 Android 6.3.0 的 MyPageCharaPowerUp 第 478–502 行从所选素材组装 SynthesisChara。INetReqCharaSynthesis 第 25–60 行使用字符串 synth_json，结果页按 new_param 与 new_ryo 刷新武将和余额。MyPageCharaEvolution 第 602–624 行从进化预览组装请求，INetEvoCompo 写出 src_id、dst_id、src_sn 和字符串 material_array。两条路径都使用武将编号和持有序号定位实例。
 
 [原服觉醒合成介绍](https://app.famitsu.com/20130419_154266/)和[玩家问卷](V63000_PLAYER_FEEDBACK.md)没有说明同时提交时的执行顺序。以下属于服务端事务处理，客户端不需要传新字段。强化、觉醒和加护合成先锁本人存档，再以共享锁读规则，与进化的存档优先顺序一致。签名测试 `test_evolution_and_powerup_competing_for_one_instance_settle_once` 让进化先取得存档锁，再提交以同一实例为材料的强化。修复前强化没有正常响应。修复后进化扣一次费用，强化收到材料不可用的业务错误，原强化目标的经验、等级和其他属性均未改变。
+
+## 玩家武将的等级成长
+
+Android 6.3.0 ARM64 的 StockChara.getHp、getAt、getRe（0x6D7280、0x6D72E0、0x6D7340）读取 param 的初值和成长率、实例等级及 awake_param 对应加成。结果为初值 + 截断到整数的 `float32(float32(lv - 1) * float32(rate))` + 觉醒加成。最大值不参与客户端计算。
+
+按用户确认的现服规则，保留现有初值，包括 196 名仍使用 100/100/100 的武将。等级上限大于 1 且至少一项上下限不同的武将，模板成长率 1 按对应属性的差值除以等级上限减一计算。单精度乘回后若少一点，上调到相邻的较大单精度数。非 1 配置优先。显式填写 1 与模板值无法区分。三项上下限都相同的武将沿用原配置。此规则不证明原服初值或成长率。
+
+校准用于新武将、库存、编队、强化、图鉴、进化预览和 CharaParameter。共享资料、敌方参数和玩家原有存档不批量改写。正式服只读预检在 7547 名中命中 806 名，2418 个满级端点全部相符。
+
+模拟器 6.3.0 桥接包在隔离服银钥匙 63301 单人战，依次编入 5176、604、501、5357、5345，等级 100、85、90、100、100。校准前生命 2670，校准后 13272，等于满级生命 12772 加各 100 的现有加成。后一次按满级累计经验配档。证据见本地 artifacts/duo19 下 B71now、B72board 和 server72d.log。
