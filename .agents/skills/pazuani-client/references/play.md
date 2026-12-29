@@ -150,3 +150,9 @@ python "$tools/button.py" $frame $reference 360 677
 本阵底栏「フレンド」→「ＩＤ検索」。点击黑色输入框，数字键盘录入，点键盘上方 OK 收起，再点绿色「検索」。每次先 stock_friend 再 check_friend。0、本人及不存在的数字 ID 应在当前页提示「ＩＤ入力に失敗しました。」。OK 后检查输入框清空，可以重新搜索，再点武将核对 mypage_chara。不要将签名错误后回标题算作搜索失败提示。
 
 仅使用两个隔离测试账号。另一人的 ID 应出现头像和「フレンド申請しますか？」。选「はい」观察 stock_friend 和 request_friend，再进「フレンド申請中」核对 friend_pending。红色「申請取消」会直接撤回并重新读取，勿重复点击。证据见 B55valid、B55apply、B55list、B55cancel。
+
+### 重复申请与过期审批
+
+同一对隔离账号重复走 ID 搜索和确认，检查「フレンド申請中のユーザーです。」和「フレンド申請中」仅一条。反向申请要在确认窗已经打开时让另一人先发。测试容量时分清发送方和接收方。本人已满在 stock_friend 就能停止，对方已满会继续发 request_friend。
+
+接收方从「フレンド」进入「フレンド承認」，点绿色「許可」。停在「フレンド申請を承認しますか？」时让发送方撤回，再点「はい」。检查 approval_friend、撤回提示、OK 后的 stock_friend、空列表提示，最后从底栏进入「武将」。仅在隔离库预置删号时使用同一路径。截图 B57approval、B57withdraw、B57removed、B57recovered。

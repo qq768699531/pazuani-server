@@ -68,6 +68,22 @@ PazuB 隔离实测。B55zeroResult 输入 0 发出三次请求，旧 HTTP 400 �
 
 B55valid 搜索另一测试账号，头像和确认窗正常。B55apply 确认后依次请求 stock_friend、request_friend，B55list 的 friend_pending 显示一条记录。B55cancel 撤回时发 friend_pending_delete，重读 friend_pending 后列表为空。
 
+## 好友申请与审批
+
+以下正常业务结果使用 HTTP 200、签名头 id 0。正文 result 属于具体响应，不能用同值的 NETWORK_RESPONSE_ID 代替。双方存档按固定顺序加锁后检查申请和容量。问卷和公开攻略没有给出异常分配表。
+
+| 请求和条件 | 正文 | 6.3.0 原包行为 |
+| --- | --- | --- |
+| request_friend 首次发出 | result=0，full=false | 消息 368，申请已发送 |
+| request_friend 同向重复或对方已申请 | result=3，full=false | 消息 913，申请中。原申请方向不变，保留原有 status 和 rem_friend 语义 |
+| request_friend 本人满员 | result=1，full=false | 消息 352。一般在 stock_friend 后由原包先拦截 |
+| request_friend 对方满员 | full=true | 消息 354，对方已满。不会写入申请 |
+| approval_friend 已撤回，或申请人存档已删除 | result=1，full=false，status=false | 消息 356，申请已撤回。确认后刷新 stock_friend，不建立关系 |
+
+MyPageFriendRequestTask.Update 0x679740–0x6797DC 先检查 full，再判断 result 3、1。步骤 8、6、5 在 0x679830–0x6798C0 分别选择消息 913、354、352。MyPageFriendApproval.Update 0x56761C–0x567640 先比较本人好友数和上限，再读 full。0x5678C8–0x5678D8 检查 result 1，步骤 26 在 0x568180–0x5681A0 取消息 356。消息编号为 mypage_msg.txt 零基索引。
+
+PazuB 桥接包、独立 MySQL、账号 100000000 与 100000001。B57old 同向重复仍显示已发送。B57fixed 和 B57cross 分别验证同向和反向申请中，B57outgoing 仅一条，B57clear 撤回后可进入武将。B57theirFull 在确认前使对方达到 50 人，发出 request_friend。B57mine 本人满员只发送 stock_friend，刷新后才满员的服务端分支由签名回归覆盖。B57withdraw 普通撤回和 B57removed 删除申请人存档均显示「フレンド申請を取り消されました。」。B57recovered 重新读取列表后能进入武将页。删除场景旧签名头 400 由接口测试复现，未在旧版实测其重登状态。
+
 ## 觉醒与邮件场景
 
 表中省略 request_ 和 .php。状态变化以服务端事务提交后的库存、活动记录与钱包为准。证据来自 PazuB 6.3.0 隔离桥接包、原包方法及签名接口测试。

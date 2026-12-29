@@ -215,11 +215,19 @@ def _change_friendship(db, tx, user, other, action, linked, rules, full):
     if action in ("delete_friend", "friend_pending_delete"):
         tx.change(user, other, action, server_clock.unix_seconds())
         return {}
-    full = full or len(linked) >= _summary(tx, user, rules)["max_friend"]
-    ok = other in linked or (not full and tx.change(user, other, action, server_clock.unix_seconds()))
+    if action == "request_friend":
+        # MyPageFriendRequestTask: full means the recipient, result 1 the
+        # sender, result 3 an existing invitation (message 913).
+        reminder = preferences.get(db, other)["rem_friend"]
+        if other not in linked:
+            outgoing = user in tx.incoming(other)
+            if outgoing or other in tx.incoming(user):
+                return dict(result=3, status=outgoing, full=False, rem_friend=reminder)
+    at_limit = full or len(linked) >= _summary(tx, user, rules)["max_friend"]
+    ok = other in linked or (not at_limit and tx.change(user, other, action, server_clock.unix_seconds()))
     result = {"result": 0 if ok else 1, "status": ok, "full": full}
     if action == "request_friend":
-        result["rem_friend"] = preferences.get(db, other)["rem_friend"]
+        result["rem_friend"] = reminder
     return result
 
 
@@ -285,7 +293,16 @@ def handle(db, user, action, payload, catalog, *, assets=None):
                 # before locking a target ID or checking either player's capacity.
                 reader = database.friends.Friends(snapshot_reader(tx.definition_connection()))
                 candidate = reader.registered_account(target) or str(target)
-                if candidate == user or not all(tx.save_exists(k) for k in sorted((user, candidate))):
+                if candidate == user:
+                    raise LookupError("friend unavailable")
+                present = {k for k in sorted((user, candidate)) if tx.save_exists(k)}
+                if user not in present:
+                    raise LookupError("friend unavailable")
+                if candidate not in present:
+                    # Account deletion removes invitations. MyPageFriendApproval
+                    # 0x5678C8 reads result 1 as withdrawn when full is false.
+                    if action == "approval_friend":
+                        return dict(result=1, status=False, full=False)
                     raise LookupError("friend unavailable")
             other = tx.account(target) if target else None
             if not other or (other == user and action != "teaminfo") or (changing and other != candidate):

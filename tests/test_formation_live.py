@@ -11,6 +11,46 @@ from tests.test_simulated_routes import SignedRequestCase
 
 
 class FormationLiveTests(SignedRequestCase):
+    def test_request_full_flag_identifies_the_recipient_only(self):
+        from unittest.mock import patch
+        from game import numeric_rules
+
+        rules = dict(numeric_rules.load_commander_progression(self.db))
+        rules["max_friends"] = dict(base=1, cap=1, per_level=0)
+        with patch.object(numeric_rules, "load_commander_progression", return_value=rules):
+            self.post("request_request_friend", tgt_id=2)
+            self.assertTrue(self.post("request_approval_friend", "2", tgt_id=1)["status"])
+            third = self.post("request_invite_code", "guest")["user_id"]
+            mine = self.post("request_request_friend", tgt_id=third)
+            self.assertEqual((mine["status"], mine["full"], mine["result"]), (False, False, 1))
+            theirs = self.post("request_request_friend", "guest", tgt_id=1)
+            self.assertEqual((theirs["status"], theirs["full"]), (False, True))
+            self.assertEqual(self.post("request_friend_pending")["pending_list"], [])
+            self.assertEqual(self.post("request_friend_pending", "guest")["pending_list"], [])
+
+    def test_approval_after_sender_deletion_reports_withdrawal(self):
+        self.post("request_request_friend", "2", tgt_id=1)
+        self.assertEqual(self.post("request_stock_friend")["friend_req"][0]["friend_id"], 2)
+        self.assertTrue(database.player.delete_save(self.db, "2"))
+        self.assertEqual(self.post("request_approval_friend", tgt_id=2),
+                         {"result": 1, "status": False, "full": False})
+        self.assertEqual(self.post("request_stock_friend")["friend_req"], [])
+        self.assertEqual(self.post("request_stock_friend")["friends"], [])
+        self.post("request_approval_friend", tgt_id=1, expected=400)
+        self.post("request_request_friend", tgt_id=2, expected=400)
+
+    def test_pending_request_uses_the_client_pending_dialog_in_both_directions(self):
+        sent = self.post("request_request_friend", tgt_id=2)
+        self.assertEqual((sent["result"], sent["status"], sent["full"]), (0, True, False))
+        repeated = self.post("request_request_friend", tgt_id=2)
+        incoming = self.post("request_request_friend", "2", tgt_id=1)
+        self.assertEqual((repeated["result"], repeated["full"]), (3, False))
+        self.assertEqual((incoming["result"], incoming["full"]), (3, False))
+        self.assertEqual([r["friend_id"] for r in self.post("request_friend_pending")["pending_list"]], [2])
+        self.assertEqual(self.post("request_friend_pending", "2")["pending_list"], [])
+        self.post("request_friend_pending_delete", friend_id=2)
+        self.assertEqual(self.post("request_request_friend", tgt_id=2)["result"], 0)
+
     def test_player_number_matches_friends_team_and_raid_after_helper_registration(self):
         from game import mobage_account
         helper = self.post("request_invite_code", "guest")["user_id"]

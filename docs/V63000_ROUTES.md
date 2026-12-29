@@ -120,7 +120,7 @@
 | POST | `request_adv_part_present_item_list.php` | 已开放 | `AdvPartPresentItemListResponse` | `adv_part_id, event_type` |
 | POST | `request_adv_part_present_item_user_add.php` | 已开放 | `AdvPartPresentItemUserAddResponse` | `presentParam, adv_part_id, event_type` |
 | GET | `request_app_version.php` | 原有路由 | — | — |
-| POST | `request_approval_friend.php` | 已开放 | `FriendApprovalResponse` | `tgt_id` |
+| POST | `request_approval_friend.php` | 已开放 | [FriendApprovalResponse](V63000_RESPONSE_IDS.md#好友申请与审批) | `tgt_id` |
 | POST | `request_awake_event.php` | 已开放 | `AwakeEventResponse` | — |
 | POST | `request_awake_event_reward.php` | 已开放 | — | — |
 | POST | `request_awake_event_special.php` | 已开放 | `AwakeEventSpecialResponse` | — |
@@ -227,7 +227,7 @@
 | POST | `request_quest_user_update_symbol_encount.php` | 已开放 | — | `quest_id, map_id, pos_id_x, pos_id_y, obj_type, damage` |
 | POST | `request_remote_get.php` | 已开放 | `RemoteGetResponse` | `get_user_id` |
 | POST | `request_remote_set.php` | 已开放 | — | `rem_gacha, rem_gacha_10, rem_gacha_boss, rem_battle, rem_friend, rem_help, rem_evo` |
-| POST | `request_request_friend.php` | 已开放 | `FriendRequestResponse` | `tgt_id` |
+| POST | `request_request_friend.php` | 已开放 | [FriendRequestResponse](V63000_RESPONSE_IDS.md#好友申请与审批) | `tgt_id` |
 | POST | `request_restaurant.php` | 已开放 | `RestaurantParam` | — |
 | POST | `request_restaurant_exit.php` | 已开放 | — | — |
 | POST | `request_restaurant_give.php` | 已开放 | `RestaurantGiveParam` | `osyokuji_type` |
