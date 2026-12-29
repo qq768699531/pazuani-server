@@ -127,8 +127,8 @@ def _start(tx, user, owner, boss, raid, data, catalog):
     ally_skills = friends.helper_skills(tx, account, catalog)
     tx.encounter(user, raid["char"])
     battles.spend(tx, user, "bp", cost)
-    seq, area = battles.build(catalog, raid["char"], "妖魔討伐", boss["lv"], boss["hp"], cost,
-                              battles.RATES[cost], enemy_param=raid["battle_param"])
+    seq, area = battles.build(catalog, raid["char"], "妖魔討伐", boss["lv"], boss["hpMax"], cost,
+                              battles.RATES[cost], enemy_param=raid["battle_param"], hp_now=boss["hp"])
     response = dict(param=dict(stage_name="妖魔討伐", area_array=[area]), seq=seq)
     raid["fighting"][user] = seq["return_key"]
     tx.store(owner, "raid", raid)

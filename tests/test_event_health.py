@@ -10,13 +10,13 @@ from tests.test_simulated_routes import SignedRequestCase
 class EventHealth(SignedRequestCase):
     setUp = test_survival_pending.SurvivalPending.setUp
 
-    def assert_health(self, sequence, expected):
+    def assert_health(self, sequence, expected, current=None):
         slot, = sequence["battle_sequence"][0]["slot_array"]
         param = slot["param"]
         # ARM64 BattleSlot.getHp (0x6D7904). The HUD does not use em_hpmax.
         level = min(9999, slot["lv"] + slot["em_lvbalance"])
         maximum = param["em_hpmini"] + slot["em_hpplus"] + int((level - 1) * param["em_hprate"])
-        self.assertEqual((param["em_hpnow"], maximum), (expected, expected))
+        self.assertEqual((param["em_hpnow"], maximum), (expected if current is None else current, expected))
 
     def test_level_three_raid_agrees_with_ready(self):
         now = server_clock.unix_seconds()
@@ -33,6 +33,32 @@ class EventHealth(SignedRequestCase):
             start = self.post("request_bigboss_battleSeq", **target, helper_id=ally["param"]["friend_id"],
                               use_bp=ready["bpRates"][1]["point"])
             self.assert_health(start["seq"], ready["bossParam"]["hp"])
+            self.post("request_useBp")
+            self.post("request_bigboss_result", damage=73, medal_boost_rate=1.0)
+            again = self.post("request_bigboss_ready", **target)
+            self.assertEqual(again["bossParam"]["hp"], ready["bossParam"]["hp"] - 73)
+            ally, = self.post("request_battle_friend_list", big_boss=True)["drawList"]
+            retry = self.post("request_bigboss_battleSeq", **target, helper_id=ally["param"]["friend_id"],
+                              use_bp=again["bpRates"][0]["point"])
+            self.assert_health(retry["seq"], ready["bossParam"]["hpMax"], again["bossParam"]["hp"])
+
+    def test_tough_retry_keeps_original_maximum(self):
+        top = self.post("request_tough_enemy")
+        target = dict(tough_enemy_id=top["tough_enemy_id"], difficulty=3)
+        for remaining, damage in ((8000, 158), (7842, 0)):
+            ready = self.post("request_tough_enemy_ready", **target, area_id=63004)
+            info = ready["m_toughEnemyInfo"]
+            self.assertEqual((info["m_hp"], info["m_hpMax"]), (remaining, 8000))
+            self.post("request_battle_friend_list", big_boss=False)
+            start = self.post("request_tough_enemy_event_start", area_id=63004,
+                              help_user_id=-1, cam_mode=True,
+                              attack_rate=ready["m_bpRates"][0]["m_atkRate"],
+                              em_tough_enemy_id=top["tough_enemy_id"], em_difficulty=3)
+            self.assert_health(start["m_battle_sequence"], 8000, remaining)
+            self.post("request_tough_enemy_useBp", useBp=1)
+            self.post("request_tough_enemy_user_update", **target, damage=damage, medal_boost_rate=1.0)
+        ready = self.post("request_tough_enemy_ready", **target, area_id=63004)
+        self.assertEqual(ready["m_toughEnemyInfo"]["m_hp"], 7842)
 
     def test_intermediate_tough_enemy_agrees_with_ready(self):
         top = self.post("request_tough_enemy")

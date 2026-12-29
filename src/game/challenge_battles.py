@@ -66,11 +66,12 @@ def _helper(tx, user, data):
     return helper
 
 
-def _sequence(tx, user, catalog, char, name, area_id, level, hp, cost, rate, course, *, support, skill_rates=None):
+def _sequence(tx, user, catalog, char, name, area_id, level, hp, cost, rate, course, *, support,
+              skill_rates=None, hp_now=None):
     if skill_rates is None:
         ally_skills = friends.helper_skills(tx, (support or {}).get("account"), catalog)
         skill_rates = puzzle_rules.reward_rates(tx, user, catalog, ally_skills=ally_skills)
-    seq, area = battles.build(catalog, char, name, level, hp, cost, rate)
+    seq, area = battles.build(catalog, char, name, level, hp, cost, rate, hp_now=hp_now)
     seq["battle_sequence"][0]["slot_array"][0]["param"]["em_race"] = 1
     area.update(area_id=area_id, area_ryo=0)
     area["battle_array"][0].update(area_id=area_id)
@@ -185,8 +186,8 @@ def _tough(tx, user, action, data, catalog):
     if battles.spend(tx, user)["bp"] < cost:
         raise LookupError("insufficient BP")
     course = dict(m_tough_enemy_id=1, m_course_data=[_tough_state(tx, user, d) for d in TOUGH])
-    run = _sequence(tx, user, catalog, TARGET, name, area, difficulty, hp, cost, rate, course,
-                    support=friends.support_offer(tx, user, helper))
+    run = _sequence(tx, user, catalog, TARGET, name, area, difficulty, maximum, cost, rate, course,
+                    support=friends.support_offer(tx, user, helper), hp_now=hp)
     tx.store(user, "battle.mission", None)
     tx.store(user, "tough.battle", dict(run, paid=False, cost=cost, helper=helper, lineup=battles.lineup(tx, user),
                                        expires=server_clock.unix_seconds()+RUN_SECONDS))

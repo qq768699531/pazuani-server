@@ -62,7 +62,13 @@ MyPageResult.survivalUserUpdate 在 0x5F17A4–0x5F1840 按难度读取课程原
 
 Android 6.3.0 的 GameDirector_methods.txt 第 919 行从敌方战斗槽调用 getHp。ARM64 BattleSlot.getHp 在 0x6D7904–0x6D7960 从 em_hpmini 和 em_hpplus 取基础值与附加值，再加上 `trunc((min(9999, lv + em_lvbalance) - 1) * em_hprate)`。即使 em_hpmax 与 em_hpmini 相等，成长仍生效。[上轮协战](RAID_COOP.md)的原始截图 artifacts/duo19/A3board.png 在 3 级开战时显示 1500/1502。
 
-妖魔、强敌开战的 hp 已是服务端记录的剩余值，生存战传入本关完整生命。battles.build 只对战斗副本置零生命成长，保留现有攻击、防御、敌人等级及玩家武将数值。双六、觉醒、探索和物语调用该函数时均为 1 级。普通合战和曜日活动另走 normal_battles.sequence，沿用[各自的成长设置](NORMAL_CAMPAIGN.md)。[签名回归](../tests/test_event_health.py)核对三档出现偏差的实际值。数值依据现有项目配置，原服攻略与玩家问卷均未规定这些生命值。
+妖魔、强敌开战时用 hp 传入完整生命、hp_now 传入剩余值。生存战只传入本关完整生命。battles.build 只对战斗副本置零生命成长，保留现有攻击、防御、敌人等级及玩家武将数值。双六、觉醒、探索和物语调用该函数时均为 1 级。普通合战和曜日活动另走 normal_battles.sequence，沿用[各自的成长设置](NORMAL_CAMPAIGN.md)。[签名回归](../tests/test_event_health.py)核对三档出现偏差的实际值。数值依据现有项目配置，原服攻略与玩家问卷均未规定这些生命值。
+
+### 强敌与妖魔再战
+
+Android 6.3.0 ARM64 GameDirector.SetGameBattleData 在 0x78D574 调用 BattleSlot.getHp，在 0x78D7C8 读取 em_hpnow，0x78D7F8–0x78D7FC 分开保存当前生命与上限。再战时 em_hpmini 和 em_hpmax 对应准备页的 m_hpMax（妖魔为 hpMax），em_hpnow 对应 m_hp（妖魔为 hp）。只改 em_hpmax 无法改变血条分母。
+
+6.3.0 桥接包隔离档，单人强敌超級 63004。修正前首战上报 73，再战准备页为 7927/8000，开战错误显示 7927/7927。修正后从满血重新验证，首战上报 158，第二场显示 7842/8000，未造成新伤害时上报 0，服务端仍为 7842。两次 tough_enemy_useBp 各扣 1，未增加击杀数和强敌幻玉。战败直接走 tough_enemy_user_update。见 artifacts/duo19 下 B77againBoard、B78retry、server78d.log 及[妖魔再战](RAID_COOP.md)。
 
 ## 曜日初级与生存战实测
 

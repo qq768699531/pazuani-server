@@ -106,3 +106,9 @@ Android 6.3.0 的 TitleDirector_methods.txt 第 428–448 行读取存档返回�
 [原服攻略](https://app.famitsu.com/20130213_128457/)说明用符召唤、时限内再战和好友求援。[问卷](V63000_PLAYER_FEEDBACK.md) 02:59:20 提到多人参与和个人伤害。两者都没有说明删档行为。本项目沿用已经确认的有效伤害和一次结算规则。保留按账号排序的存档锁，发现者和当前上报者仍须存在。缺失的其他存档没有可入账的对象，不转发其份额，不撤销已计伤害。逃走时仅对仍有匹配出击记录的人保存终态。
 
 签名测试 test_raid_coop 新增两例，旧实现均返回 2008。用实际协战请求建立状态，删档后分别验证致命伤重发和逃走换目标。6.3.0 启动桥接包 PazuB、隔离 MySQL 单端实测使用预置的删档进度。第一只已过期，曾参战的存档已删除。客户端 use_item(item_id=10,num=1) → bigboss_list，库存 1 → 0。第二只预置另一名已删档协战者造成 990 点伤害。ready 显示 10/1000，选择 1 斗志、无助战，battleSeq → useBp → result(damage=151,medal_boost_rate=1.0)。结算 100 両、20 经验、发现 10 点、伤害 1 点。战后 support_bonus 为 0，bigboss_top 和账本复核 11 点、11 幻玉、11100 両。底栏武将发起 mypage_chara 并成功进入。证据 artifacts/duo19/server59.log、B59confirm、B59ready、B59win、B59back、B59bottom。本次未复现异常重登后的持续失灵。
+
+## 妖魔再战血条与击败结算
+
+[原服报道图 09](https://app.famitsu.com/20130213_128457/)确认时限内战败可再挑战。[问卷](V63000_PLAYER_FEEDBACK.md)记录个人伤害，血条字段取自[原包战斗槽](CHALLENGE_BATTLES.md)。6.3.0 桥接包 PazuB 隔离新档，用 1 张符召唤，单人花 1 斗志打出 138，战败入账 25 両、5 经验、0 讨伐点。确认助战页后直接收到同一目标的 bigboss_ready 请求，无需先回列表。准备页与花 3 斗志后的战斗页均为 362/500。
+
+第二次 bigboss_result 上报 2150，按原有规则只计剩余的 362。两场伤害点 14 + 37，发现点 10，战果和讨伐主页均为 61。第二战含里程碑共 200 両、20 经验，余额从 1000 到 1025 再到 1225，斗志从 4 到 3 再到 0。见 artifacts/duo19 下 B78raidRetry、B78raidBoard、B78kill、B78raidEnd、server78d.log。此次未重测双端。
