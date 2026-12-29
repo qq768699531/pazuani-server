@@ -156,3 +156,8 @@ python "$tools/button.py" $frame $reference 360 677
 同一对隔离账号重复走 ID 搜索和确认，检查「フレンド申請中のユーザーです。」和「フレンド申請中」仅一条。反向申请要在确认窗已经打开时让另一人先发。测试容量时分清发送方和接收方。本人已满在 stock_friend 就能停止，对方已满会继续发 request_friend。
 
 接收方从「フレンド」进入「フレンド承認」，点绿色「許可」。停在「フレンド申請を承認しますか？」时让发送方撤回，再点「はい」。检查 approval_friend、撤回提示、OK 后的 stock_friend、空列表提示，最后从底栏进入「武将」。仅在隔离库预置删号时使用同一路径。截图 B57approval、B57withdraw、B57removed、B57recovered。
+
+### 6.3.0 好友失效列表复验
+- 登录公告后可能还有「1件のフレンド申請が届いています。」提示，先确认画面再进好友。ID 搜索顺序为 stock_friend → check_friend，确认发送才会 request_friend。用同一编号取消再查可核对首次映射是否稳定。
+- 专用隔离服先确认列表角色和编号。发出的申请点「申請取消」立即生效，无确认窗。收到的申请点「拒否」、已有好友点「削除」均有确认窗。只在列表加载后或确认期间让隔离测试目标删档，不要对正式玩家操作。
+- 撤回后核对 friend_pending_delete → friend_pending，拒绝和删除核对 delete_friend → stock_friend。检查其他行保留、底部武将能进入、已删目标编号未重新登记。证据见 artifacts/duo19/B58* 和 server58b.log。

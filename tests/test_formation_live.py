@@ -11,6 +11,71 @@ from tests.test_simulated_routes import SignedRequestCase
 
 
 class FormationLiveTests(SignedRequestCase):
+    def _register_together(self, requests, *, sync_at="friend_assign"):
+        from unittest.mock import patch
+        from database.mysql_store import Session
+
+        ready = threading.Barrier(2, timeout=10)
+        execute = Session.execute
+
+        def together(session, statement, *args, **kwargs):
+            if getattr(statement, "name", None) == sync_at and (
+                    sync_at == "friend_assign" or (session.write and args[0] == ("guest",))):
+                ready.wait()
+            return execute(session, statement, *args, **kwargs)
+
+        with patch.object(Session, "execute", together), ThreadPoolExecutor(max_workers=2) as workers:
+            futures = [workers.submit(self.post, action, user, **params) for action, user, params in requests]
+            return [f.result() for f in futures]
+
+    def test_first_lookups_of_distinct_players_do_not_block_public_number_registration(self):
+        rows = self._register_together([("request_check_friend", "guest", {"tgt_id": n}) for n in (1, 2)])
+        self.assertEqual([row["equip"]["char_id"] for row in rows], [41, 73])
+
+    def test_first_public_numbers_can_be_registered_together(self):
+        rows = self._register_together([("request_invite_code", user, {}) for user in ("1", "2")])
+        self.assertEqual([row["user_id"] for row in rows], [1, 2])
+        self.assertEqual(self.post("request_invite_code", "1")["user_id"], 1)
+        self.assertEqual(self.post("request_invite_code", "2")["user_id"], 2)
+
+    def test_initial_alias_registration_race_returns_the_winning_number(self):
+        # Both requests read the empty mapping before trying to lock the same save.
+        rows = self._register_together([("request_invite_code", "guest", {})] * 2, sync_at="_require_save_01")
+        self.assertEqual(rows[0], rows[1])
+        self.assertEqual(self.post("request_invite_code", "guest"), rows[0])
+
+    def test_cancel_pending_after_recipient_deletion_keeps_other_requests(self):
+        guest = self.post("request_invite_code", "guest")["user_id"]
+        self.post("request_request_friend", tgt_id=2)
+        self.post("request_request_friend", tgt_id=guest)
+        self.assertEqual(len(self.post("request_friend_pending")["pending_list"]), 2)
+        self.assertTrue(database.player.delete_save(self.db, "2"))
+        for _ in range(2):
+            self.assertEqual(self.post("request_friend_pending_delete", friend_id=2), {})
+            pending = self.post("request_friend_pending")["pending_list"]
+            self.assertEqual([row["friend_id"] for row in pending], [guest])
+        self.post("request_friend_pending_delete", friend_id=1, expected=400)
+        self.post("request_friend_pending_delete", friend_id=0, http=400)
+
+    def test_delete_after_friend_or_applicant_deleted_their_save(self):
+        guest = self.post("request_invite_code", "guest")["user_id"]
+        self.post("request_request_friend", "2", tgt_id=1)
+        self.post("request_request_friend", "guest", tgt_id=1)
+        self.post("request_approval_friend", tgt_id=2)
+        before = self.post("request_stock_friend")
+        self.assertEqual(before["friends"][0]["friend_id"], 2)
+        self.assertEqual(before["friend_req"][0]["friend_id"], guest)
+        self.assertTrue(database.player.delete_save(self.db, "guest"))
+        self.assertEqual(self.post("request_delete_friend", tgt_id=guest), {})
+        self.assertEqual(self.post("request_stock_friend")["friends"][0]["friend_id"], 2)
+        self.assertTrue(database.player.delete_save(self.db, "2"))
+        self.assertEqual(self.post("request_delete_friend", tgt_id=2), {})
+        self.assertEqual(self.post("request_stock_friend")["friends"], [])
+        self.assertEqual(self.post("request_stock_friend")["friend_req"], [])
+        self.post("request_delete_friend", tgt_id=1, expected=400)
+        self.post("request_delete_friend", tgt_id=False, http=400)
+        self.post("request_delete_friend", "2", tgt_id=1, http=409)
+
     def test_request_full_flag_identifies_the_recipient_only(self):
         from unittest.mock import patch
         from game import numeric_rules

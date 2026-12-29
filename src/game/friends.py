@@ -212,9 +212,6 @@ def _friend_keys(tx, user, linked, action):
 
 
 def _change_friendship(db, tx, user, other, action, linked, rules, full):
-    if action in ("delete_friend", "friend_pending_delete"):
-        tx.change(user, other, action, server_clock.unix_seconds())
-        return {}
     if action == "request_friend":
         # MyPageFriendRequestTask: full means the recipient, result 1 the
         # sender, result 3 an existing invitation (message 913).
@@ -298,6 +295,14 @@ def handle(db, user, action, payload, catalog, *, assets=None):
                 present = {k for k in sorted((user, candidate)) if tx.save_exists(k)}
                 if user not in present:
                     raise LookupError("friend unavailable")
+                if action in ("delete_friend", "friend_pending_delete"):
+                    # Both 6.3.0 delete callbacks refresh the list. Apply the
+                    # pair-specific removal even if account deletion got there
+                    # first, without loading a profile or assigning a new ID.
+                    if tx.registered_account(target) not in (None, candidate):
+                        raise LookupError("friend unavailable")
+                    tx.change(user, candidate, action, server_clock.unix_seconds())
+                    return {}
                 if candidate not in present:
                     # Account deletion removes invitations. MyPageFriendApproval
                     # 0x5678C8 reads result 1 as withdrawn when full is false.

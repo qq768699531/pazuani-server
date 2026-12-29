@@ -157,7 +157,7 @@
 | POST | `request_costume_change_bill_unity.php` | 关闭 | — | `transaction_id` |
 | POST | `request_costume_change_cancel.php` | 已开放 | — | `em_id, serial_no` |
 | POST | `request_debug_cache_delete.php` | 关闭 | — | — |
-| POST | `request_delete_friend.php` | 已开放 | — | `tgt_id` |
+| POST | `request_delete_friend.php` | 已开放 | [空对象](V63000_RESPONSE_IDS.md#好友撤回与删除) | `tgt_id` |
 | POST | `request_dukan.php` | 已开放 | `CharaCollectionResponse` | — |
 | POST | `request_equip.php` | 已开放 | — | `equip_tbl_id` |
 | POST | `request_equip_data.php` | 已开放 | `EquipDataResponse` | `session_id`、`user_id`、`device_id` |
@@ -173,7 +173,7 @@
 | POST | `request_finish_asset_update.php` | 已开放 | — | `ver_code, val00, val01, val02, val03` |
 | POST | `request_friend_gacha.php` | 已开放 | `GachaGetResponse` | `gacha_id, use_item, num, app_time` |
 | POST | `request_friend_pending.php` | 已开放 | `FriendPendingResponse` | — |
-| POST | `request_friend_pending_delete.php` | 已开放 | — | `friend_id` |
+| POST | `request_friend_pending_delete.php` | 已开放 | [空对象](V63000_RESPONSE_IDS.md#好友撤回与删除) | `friend_id` |
 | POST | `request_friend_top.php` | 已开放 | `FriendTopResponse` | — |
 | POST | `request_gacha_param.php` | 已开放 | `GachaParamResponse` | — |
 | POST | `request_gacha_param2.php` | 已开放 | `GachaParamResponse2` | — |

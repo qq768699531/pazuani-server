@@ -3,7 +3,7 @@
 from contextlib import contextmanager
 import secrets
 
-from .core import _sql, _write_transaction, connect
+from .core import _sql, _write_transaction, connect, snapshot_reader
 from .inventory import InventoryTransaction
 
 
@@ -27,15 +27,21 @@ class Friends(InventoryTransaction):
             raise LookupError("missing player")
         # Player numbers are authoritative across SDK, search, battles and ranking.
         candidate = int(user) if user.isascii() and user.isdecimal() and len(user) <= 10 else 0
-        if 0 < candidate < 2**31 and str(candidate) == user:
+        numeric = 0 < candidate < 2**31 and str(candidate) == user
+        while True:
+            if not numeric:
+                candidate = _helper_number()
+                if self.save_exists(str(candidate)):
+                    continue
             if self._connection.execute(_sql("friend_assign"), (user, candidate)).rowcount:
                 return candidate
-            raise LookupError("player number already assigned")
-        while True:
-            candidate = _helper_number()
-            if not self.save_exists(str(candidate)):
-                if self._connection.execute(_sql("friend_assign"), (user, candidate)).rowcount:
-                    return candidate
+            # The initial snapshot can predate another registration of this
+            # player. Read the winning row only after the unique key conflict.
+            current = self._connection.execute(_sql("friend_public_id") + " FOR UPDATE", (user,)).fetchone()
+            if current and (not numeric or current[0] == candidate):
+                return current[0]
+            if numeric:
+                raise LookupError("player number already assigned")
 
     def registered_account(self, number):
         """Resolve a previously issued ID without allocating one during battle reads."""
@@ -43,9 +49,11 @@ class Friends(InventoryTransaction):
         return row[0] if row else None
 
     def account(self, number):
-        existing = self.registered_account(number)
-        if existing is not None:
-            return existing
+        # Don't take a gap lock on the unique index before inserting a new
+        # mapping. Revalidate existing aliases with a current read.
+        reader = Friends(snapshot_reader(self._connection))
+        if reader.registered_account(number) is not None:
+            return self.registered_account(number)
         user = str(number)
         if self.save_exists(user) and self.public_id(user) == number:
             return user

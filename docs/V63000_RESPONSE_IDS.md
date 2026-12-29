@@ -84,6 +84,19 @@ MyPageFriendRequestTask.Update 0x679740–0x6797DC 先检查 full，再判断 re
 
 PazuB 桥接包、独立 MySQL、账号 100000000 与 100000001。B57old 同向重复仍显示已发送。B57fixed 和 B57cross 分别验证同向和反向申请中，B57outgoing 仅一条，B57clear 撤回后可进入武将。B57theirFull 在确认前使对方达到 50 人，发出 request_friend。B57mine 本人满员只发送 stock_friend，刷新后才满员的服务端分支由签名回归覆盖。B57withdraw 普通撤回和 B57removed 删除申请人存档均显示「フレンド申請を取り消されました。」。B57recovered 重新读取列表后能进入武将页。删除场景旧签名头 400 由接口测试复现，未在旧版实测其重登状态。
 
+## 好友撤回与删除
+
+6.3.0 的 MyPageFriendPendingList.exitDelete（0x56aaa8）用 `friend_id` 撤回申请。MyPageFriendApproval.Update（0x567578）拒绝申请、MyPageFriendList.Update（0x56873c）删除好友都用 `tgt_id`。成功回调 0x6a4598、0x6c18b8 不读业务字段，随后重新获取列表。
+
+| 场景 | HTTP | 业务 id | 客户端行为或服务端约束 |
+| --- | --- | --- | --- |
+| 正常移除、重复移除或展示列表后对方删档 | 200 | 0 | 空对象。撤回刷新 `friend_pending`，拒绝和删除刷新 `stock_friend`。仅清理指定双方对应关系 |
+| 目标是自己 | 200 | 400 DATABASE_NO_RESOURCE | 拒绝，不走列表刷新 |
+| 目标编号非正整数或布尔值 | 400 | — | 拒绝无效输入 |
+| 操作者已删档 | 409 | — | 不修改关系 |
+
+隔离服模拟器复现过对方删档后撤回收到 HTTP 200、业务 400 并回标题。修复后撤回、拒绝、删除均在原列表刷新，其他好友保留，底部武将入口可用。此次回标题后重新登录也能操作，未复现持续失灵。玩家问卷 02:59:20 仅提到刷新，未提供删档时的返回码。上述行为依据客户端回调和实测。
+
 ## 觉醒与邮件场景
 
 表中省略 request_ 和 .php。状态变化以服务端事务提交后的库存、活动记录与钱包为准。证据来自 PazuB 6.3.0 隔离桥接包、原包方法及签名接口测试。

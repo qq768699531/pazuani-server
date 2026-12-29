@@ -266,7 +266,8 @@ class Session:
             return self.executescript(sql)
         query = MYSQL.get(key, sql)
         if (self.write and query.lstrip().upper().startswith("SELECT")
-                and key not in {"delete_save_01", "gift_inventory_materials"}
+                # Missing public IDs must not gap-lock the next registration.
+                and key not in {"delete_save_01", "gift_inventory_materials", "friend_public_id"}
                 and not query.rstrip().upper().endswith("FOR UPDATE")):
             query += " FOR UPDATE"
 
