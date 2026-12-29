@@ -56,7 +56,7 @@
 
 ### 早期规则
 
-- 新增 POST 沿用本机签名协议和存档检查。业务未开放时 HTTP 为 200，响应头 `id` 为非零的客户端错误码。签名或会话字段不合法返回 400，缺少存档返回 409。白名单外的地址仍返回 404。共享签名不能认证真实玩家身份。
+- 新增 POST 沿用本机签名协议和存档检查。业务未开放时 HTTP 为 200，响应头 `id` 为非零的客户端错误码。签名或会话字段不合法返回 400，需要存档的玩法缺少存档返回 409。[标题续战查询](V63000_RESPONSE_IDS.md#创档前的续战查询)允许在创档前读取。白名单外的地址仍返回 404。共享签名不能认证真实玩家身份。
 - 首页和道具商店刷新共用普通商品列表，按项目规则返回原价和 `sale_info: null`。v63000 的 `MyPageShopItemDataTask` 会为非空特卖信息读取结束时间。填入 0 会让每次刷新都重新触发特卖结束提示。
 - 好友列表 `FriendsResponse` 包含 `friends`、收到的 `friend_req` 和助战使用记录 `friendUseList`。当前使用记录表示[尚未恢复满的候选](SUPPORT_NOTICE.md)，登录时间取最近一次登录奖励请求。优先沿用正整数玩家 ID，其他账号通过邀请码接口取得持久化数字 ID。申请需要对方批准，新环境双方好友上限均为 50。查无玩家时返回业务错误。
 - 已配置武将定义时，友情抽卡按配置权重从可用定义中抽取，消耗和每日首抽见 [游玩指南](GUIDE_030.md#抽取消耗)，允许重复。首次获得按持有记录与本地抽卡序号判断。活动箱每轮最多 10 张，不放回抽取，可重置。没有原服概率或保底数据。可选的 `local_request_id` 在同一账号内应唯一，缺少它时重复请求会重复抽取。保留原有开关及库存上限。
@@ -132,7 +132,7 @@
 | POST | `request_battle_clr.php` | 已开放 | `BattleClrResponse` | `btlclr_json, b_survival, b_sugoroku, sugoroku_id, puzzle_mission_clear_num, medal_boost_rate` |
 | POST | `request_battle_compo.php` | 已开放 | `BattleCompoResponse` | `help, discovery, big_boss` |
 | POST | `request_battle_friend_list.php` | 已开放 | `BattleFriendListResponse` | `big_boss` |
-| POST | `request_battle_return_check.php` | 已开放 | `BattleReturnCheckResponse` | `return_key` |
+| POST | `request_battle_return_check.php` | 已开放 | [BattleReturnCheckResponse](V63000_RESPONSE_IDS.md#创档前的续战查询) | `return_key` |
 | POST | `request_bigboss_battleSeq.php` | 已开放 | `INetReqBigBossBattleSequence.BigBossSeq` | `uid, finder_id, lv, use_bp, helper_id` |
 | POST | `request_bigboss_help.php` | 已开放 | — | `uid` |
 | POST | `request_bigboss_history.php` | 已开放 | `BigBossHistoryResponse` | `uid, finder_id, lv, page_no` |

@@ -84,7 +84,9 @@ def first_battle(friend, selection, candidates, catalog):
     for index, counter in enumerate((4, 2, 2, 1)):
         enemy_id = candidates[(friend["char_id"] + index) % len(candidates)]
         # Use ordinary combat even on the last wave (GameDirector 0x78D6CC).
-        stats = dict(catalog[enemy_id]["param"], em_race=1, em_cnt=counter,
+        # GameCockpit adds these enemy fields to the pause totals on defeat.
+        # The guided battle grants no money or commander XP.
+        stats = dict(catalog[enemy_id]["param"], em_race=1, em_cnt=counter, em_money=0, em_exp=0,
                      em_atmini=1, em_atmax=1, em_hpmini=1, em_hpmax=1, em_hpnow=1, em_def=0, atk_num=1)
         # The light enemy teaches the dark bonus. Its offset triggers
         # ReplaceTutorialPuzzle on the next march (GameCockpit 0x7B2EFC).

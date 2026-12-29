@@ -84,7 +84,10 @@ def dispatch(handler, payload):
     user = service.parse_user_id(payload)
     server = handler.server
     db = server.db
-    if not database.player.save_exists(db, user):
+    # TitleDirector checks the device's BattleSaveData before first-play
+    # creation. training.handle validates the key and reads only this user's
+    # actual battle snapshots, even when there is no save yet.
+    if action != "battle_return_check" and not database.player.save_exists(db, user):
         handler.error_reason = "save_missing"
         handler.respond(409, {"error": "save unavailable"})
         return RESPONDED

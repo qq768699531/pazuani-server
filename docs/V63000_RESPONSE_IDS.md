@@ -84,6 +84,18 @@ MyPageFriendRequestTask.Update 0x679740–0x6797DC 先检查 full，再判断 re
 
 PazuB 桥接包、独立 MySQL、账号 100000000 与 100000001。B57old 同向重复仍显示已发送。B57fixed 和 B57cross 分别验证同向和反向申请中，B57outgoing 仅一条，B57clear 撤回后可进入武将。B57theirFull 在确认前使对方达到 50 人，发出 request_friend。B57mine 本人满员只发送 stock_friend，刷新后才满员的服务端分支由签名回归覆盖。B57withdraw 普通撤回和 B57removed 删除申请人存档均显示「フレンド申請を取り消されました。」。B57recovered 重新读取列表后能进入武将页。删除场景旧签名头 400 由接口测试复现，未在旧版实测其重登状态。
 
+## 创档前的续战查询
+
+6.3.0 TitleDirector 读取设备 BattleSaveData。若有本地返回键，update_mobaname 后、user_account_delete_check 和 title_param 前就会发 INetReqBattleReturnCheck（0x6BEA44）。只读本人场次，不能要求已有武将存档。两个标志都为假时进入后续标题判断，不能据此创建玩家或发放物品。
+
+| request_battle_return_check 条件 | 返回 | 处理 |
+| --- | --- | --- |
+| 有效会话、非空字符串返回键，账号还没创档或找不到本人可恢复的对应场次 | HTTP 200，业务 0 | battle=false，bigboss=false |
+| 匹配本人有效普通战或教学场次 | HTTP 200，业务 0 | battle=true |
+| 匹配本人仍可恢复的妖魔战 | HTTP 200，业务 0 | bigboss=true |
+
+保留原返回键类型和非空校验、会话校验与其他玩法入口的存档要求。实测旧版收到 409 后自动重试并停在通信错误，见[新档验收](FIRST_PLAY.md#新账号连续实测)。
+
 ## 好友撤回与删除
 
 6.3.0 的 MyPageFriendPendingList.exitDelete（0x56aaa8）用 `friend_id` 撤回申请。MyPageFriendApproval.Update（0x567578）拒绝申请、MyPageFriendList.Update（0x56873c）删除好友都用 `tgt_id`。成功回调 0x6a4598、0x6c18b8 不读业务字段，随后重新获取列表。

@@ -74,7 +74,7 @@ class GameJourneyTests(unittest.TestCase):
     def post(self, name, **fields):
         return self.game(f"/~app03/v63000/request_{name}.php", {**self.identity, **fields})
 
-    def login(self):
+    def login(self, *, saved_key=None):
         self.assertEqual(self.game(service.VERSION_PATH)["app_version"], 63000)
         profile = self.sdk("CheckLoginStatus")
         self.assertEqual(profile["callback"], "addLoginListenerComp")
@@ -92,8 +92,21 @@ class GameJourneyTests(unittest.TestCase):
             self.assertGreater(limits[key], 0)
         self.post("tutorial_progress")
         self.post("update_mobaname")
+        if saved_key:
+            self.assertEqual(self.post("battle_return_check", return_key=saved_key),
+                             dict(battle=False, bigboss=False))
         self.assertFalse(self.post("user_account_delete_check")["isAccountDelete"])
         return self.post("title_param", vc="63000")["br"]
+
+    def test_first_login_with_device_battle_from_another_save(self):
+        self.assertEqual(self.login(saved_key="previous-device-battle"), service.TITLE_FIRST_PLAY)
+        self.assertEqual(self.post("savedata_check")["result"], 0)
+        # Actual 6.3.0 first selection goes straight to new_tutorial.
+        self.post("savedata_create", character_id=1, inviteCode="")
+        lesson = self.post("new_tutorial", cam_mode=False)
+        self.assertEqual(lesson["chara_id"], 1)
+        self.assertEqual(lesson["friendChara"]["char_id"], 5)
+        self.assertEqual(len(lesson["battleSeq"]["battle_sequence"]), 4)
 
     def clear(self, area, mode):
         self.post("useStamina", cam_mode=False, area_id=area, use_stamina=-1)
@@ -107,7 +120,10 @@ class GameJourneyTests(unittest.TestCase):
         self.assertEqual(self.post("savedata_check")["result"], 0)
         self.post("savedata_create", character_id=0, inviteCode="")
         self.post("init_savedata")
-        self.post("new_tutorial", cam_mode=False)
+        lesson = self.post("new_tutorial", cam_mode=False)
+        for wave in lesson["battleSeq"]["battle_sequence"]:
+            for slot in wave["slot_array"]:
+                self.assertEqual((slot["param"]["em_money"], slot["param"]["em_exp"]), (0, 0))
         self.post("set_adv_part_play_flag", adv_part_id=1, event_type=1)
         self.assertEqual(self.clear(1, 2)["clr_num"], 1)
         self.post("set_adv_part_play_flag", adv_part_id=1, event_type=2)
