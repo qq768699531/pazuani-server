@@ -185,6 +185,20 @@ PazuB 桥接包、独立 MySQL、账号 100000000 与 100000001。B57old 同向�
 - MyPageMail.Update 选中单封后在 0x5D1E1C–0x5D1E5C 取邮件、发请求、禁用碰撞器并置位该标志。正常结束分支 0x5D16C8 / 0x5D175C 恢复点击区域，0x5D1704 / 0x5D17A0 清标志。通信错误进入通用窗口后可能绕过这两个分支。未发现重登响应可直接清标志的字段。以上基于原包控制流和操作对照，没有读取运行中内存。
 - B46normalTap 为正常从「タイトルへ戻る」重登成功。部分旧 2005 实验停在确认框，未成功回标题。B48overflow 使用 c82a2da 的邮件逻辑触发 HTTP 409，回标题后已加载修复版，B48tap 仍无法进入武将。左侧「メニュー」可打开，重新进入和再回标题均没有恢复底栏。彻底关闭游戏后用同一隔离存档、同一封信重试，B48latest 显示未受领，B48ok 能正常发起 mypage_chara。见 [邮件实测](MAIL_LIVE.md)。服务端预防已知业务错误，真实断网仍可能需要冷启动。
 
+#### 空邮箱切到武将页的中断对照
+
+PazuB 6.3.0 桥接测试包，服务端 5fcc701，独立 MySQL。资料快照 7547 行，回读差异 0。证据在 artifacts/duo19/server67.log 及 B67 开头的截图。以下各次均从空邮箱点击底栏「武将」，没有选中单封信。
+
+| 中断方式 | 客户端和请求 | 恢复结果 |
+| --- | --- | --- |
+| 暂停 ADB 反向转发两秒 | short 显示 ERROR_CONNECTION_GAMESERVER | 恢复转发后选「リトライ」，retry 进入武将页 |
+| 同样暂停两秒 | restartErr、timeout2 停在通信中 0/2 超过 90 秒，游戏服没有收到 mypage_chara | 强停后冷启动，back 回到邮箱，finalStock 能从底栏进入强化页 |
+| 临时隔离 HTTP 服务对 mypage_chara 连续返回四次 503 | unavailable 显示 ERROR_CONNECTION_GAMESERVER，恢复游戏服后选「再起動」 | return 回标题，重登后 relogin 成功进入武将页，日志可见 mypage_chara、mypage、equip_data、evo_item_stock |
+
+转发中断只模拟测试链路故障，无法据此确定公网超时或自动恢复时间。0/2 等待发生在进入武将页时，和回标题后点击底栏没有发起请求分开排查。503 是隔离测试注入的 HTTP 状态，不作为游戏业务码。
+
+同一档预置五张冷血足軽。第一次 synth 消耗序号 0，弁丸 Lv1 → Lv2，1000 → 900 両。第二次消耗序号 1、2，在服务端记录 HTTP 200 后、确认结果前强停。restart、stock 和再次冷启动的 finalStock 均与账本相符，弁丸 Lv4、剩余序号 3、4、余额 500 両。全程仅两次 synth。此处验证已入账后重登，未覆盖提交前断线或重复提交同一报文。
+
 ### あに玉兑换
 
 MyPageAnitamaExchange 0x71B184–0x71B1AC 对 id 减 2013，按 0xDED1CA 跳表分到 0x71B1B0、0x71B590、0x71B530、0x71B560，分别显示 mypage_msg.txt 第 814–817 行。不能把余额不足、库存容量和商品限量合并。
