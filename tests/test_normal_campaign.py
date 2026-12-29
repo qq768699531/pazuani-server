@@ -209,7 +209,9 @@ class NormalCampaignTests(SignedRequestCase):
             preview = self.request("mypage_battle_start", **money)["area_param"]
             self.assertEqual((preview["area_ryo"], preview["area_ryorate"]), (400, 1.0))
             self.assertEqual(preview["battle_array"][-1]["drop_drm"], .33)
-            self.request("battleSeq", **money, help_user_id=0)
+            issued = self.request("battleSeq", **money, help_user_id=0)["battle_sequence"]
+            self.assertEqual(issued[-1]["slot_array"][0]["param"]["em_money"], 400)
+            self.assertEqual(sum(s["param"]["em_money"] for w in issued for s in w["slot_array"]), 400)
         with patch("game.server_clock.unix_seconds", return_value=hour+3600):
             early, previous, bonus = [s["event_inf"] for s in self.stages()["stage_array"]]
             self.assertIsNone(early)

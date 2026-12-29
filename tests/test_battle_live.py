@@ -102,6 +102,8 @@ class LiveBattleTests(SignedRequestCase):
         self.post("request_useStamina", **start, use_stamina=-1, expected=400)
         seq = self.post("request_battleSeq", **start, help_user_id=0)
         self.assertEqual([w["slot_array"][0]["lv"] for w in seq["battle_sequence"]], [2, 5])
+        self.assertEqual([(s["param"]["em_money"], s["param"]["em_exp"])
+                          for w in seq["battle_sequence"] for s in w["slot_array"]], [(0, 0), (93, 21)])
         self.assertEqual(self.post("request_mypage")["user_status"]["stamina"], 20)
         self.post("request_battle_clr", btlclr_json='{"area_id":17}', expected=400)
         for _ in range(2):

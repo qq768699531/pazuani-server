@@ -190,7 +190,7 @@ def _ordinary_battle(db, user, action, payload, catalog, area):
         if not lineup or lineup[0][0] != 0 or battles.spend(tx, user)["stamina"] < row["area_consumption"]:
             raise LookupError("missing team or stamina")
         key = uuid.uuid4().hex
-        seq = normal_battles.sequence(row, catalog, key)
+        seq = normal_battles.sequence(row, catalog, key, ordinary=ordinary)
         battle_drops.prepare(tx, user, row, seq, catalog)
         if ordinary:
             battle_drops.add_raid_ticket(seq)
