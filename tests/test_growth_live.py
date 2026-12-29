@@ -314,6 +314,41 @@ class GrowthLiveTests(SignedRequestCase):
         self.assertEqual((leader["char_id"], leader["grace_num"], leader["grace"]), (6, 1, [orb]))
         self.assertEqual(leader["skill"][-1]["em_cnat_red"], 0.01)
 
+    def test_ice_starter_three_evolutions_keep_one_orb_and_all_discoveries(self):
+        from game import grace
+        self.catalog = character_definitions.load(self.db)
+        user = "8"
+        character_inventory.acquire_starter(self.db, user, 1, 5, self.catalog)
+        database.player.mark_tutorial_complete(self.db, user)
+        orb = grace.ability(1, 1)
+        with database.character.character_inventory_transaction(self.db, write=True, auto_commit=True) as tx:
+            leader = tx.synthesis_character(user, 5, 0)
+            leader.update(lv=20, exp=1900, grace_num=1, grace=[orb])
+            tx.synthesis_update_character(user, 5, 0, leader)
+        self.add_ingredients(["氷丸薬", "氷の枝", "氷の般若仮面", "氷の般若仮面", "氷の家紋",
+                              "氷の魂", "氷の魂", "氷の印籠", "氷の印籠", "氷の神酒"], user)
+        before = wallet.balance(self.db, user)["money"]
+        # PazuB 6.3.0 sends one entry per item, including repeated ingredients.
+        for src, ids in [(5, [1021, 1022]), (6, [1023, 1023, 1024]), (7, [1025, 1025, 1026, 1026, 1027])]:
+            if src > 5:
+                material = character_definitions.stock_character(self.catalog, 4, src - 6, db=self.db)
+                material.update(lv=40, exp=200000)
+                self.assertTrue(character_inventory.grant(self.db, user, material))
+                self.synth("synth", (src, 0), (4, src - 6), user=user)
+            self.post("request_evo_chara", user)
+            preview = self.post("request_evo_chara_id", user, em_id=src, awake_lv=0)
+            self.assertEqual([m["item_id"] for m in preview["material_array"]], ids)
+            self.compose(user, src, preview)
+            unit, = self.post("request_mypage_chara", user)["stockCharaList"]
+            self.assertEqual((unit["char_id"], unit["lv"], unit["grace_num"], unit["grace"]), (src + 1, 1, 1, [orb]))
+        self.assertEqual(wallet.balance(self.db, user)["money"], before - 500)
+        self.assertFalse(any(m["evo_item_num"] for m in self.post("request_evo_item_stock", user)["item_array"]))
+        leader = self.post("request_battle_compo", user, help=-1, discovery=0, big_boss=False)["equip_array"][0]
+        self.assertEqual((leader["char_id"], leader["grace"]), (8, [orb]))
+        book = {c["collection_no"]: (c["got_flag"], c["find_flag"])
+                for c in self.post("request_dukan", user)["chara_array"]}
+        self.assertEqual([book[k] for k in (5, 6, 7, 8)], [(False, True)] * 3 + [(True, True)])
+
     def test_evolution_inherits_grace_slots_and_abilities_without_consuming_twice(self):
         from game import grace
         self.catalog = character_definitions.load(self.db)
