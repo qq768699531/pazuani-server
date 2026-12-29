@@ -41,3 +41,14 @@
 - 新手说明页的合成提示摘自客户端 `tutorial_msg.txt` 97 和 `mypage_msg.txt` 1003–1005。帮助与首领抽选说明分别使用教程第 88–89、83 行。
 
 签名回归见 [test_grace_battles.py](../tests/test_grace_battles.py)、[test_grace_live.py](../tests/test_grace_live.py) 和 [test_board_keys.py](../tests/test_board_keys.py)。
+
+## 6.3.0 连续养成与狐狸身份核对
+
+PazuB 720×1280、原包逻辑桥接测试包，临时 MySQL。截图和日志在 artifacts/duo19。玩家问卷 03:29:57 仅支持合战能出对应属性素材。本次预置强化素材、觉醒素材、两件进化道具、带珠银狐和両，未推定原服掉率。
+
+- server68.log 对照旧身份快照。弁丸和同名副本、铜狸开一槽并觉醒 +2，扣 200 両。安装效果 4101 后，使用 40 级素材升至 20 级，扣 100 両。evo_chara_id 实发 em_id=5、awake_lv=2。evo_compo 两项均为 item_type=2、item_sn=-1，道具为 1021、1022。再扣 100 両，6 号 Lv1 继承一槽和 4101。按[觉醒继承规则](GROWTH_LIVE.md)，此处 +2 除以 3 向下取整为 0。冷启动重登后 B68team、fight 显示队伍 HP 328。通关 2001 获得 100 両、20 经验和 21 号足轻，再用该武将强化，B68grown、detail 显示 Lv2，HP 229 加 100，编队 329。余额 10600，仍有 4101。
+- B68orb 和 B68event 暴露旧快照的问题。4039–4041 被普通武将占用，原包仍按 ID 接受宝珠，服务端按模型校验却隐藏加护战场。因此上项只验证协议、继承和结算。tests/client_catalog.py 现在会在还原前拒绝狐狸 ID 与模型错配的快照。
+- server69.log 是隔离候选资料，将 4039–4041 与 8529–8531 逐对交换身份及模型，图鉴号跟随武将。B69fox 显示银狐，原包实际提交 4039 序号 0、未选组 (-1,-1) 和 [4101]。合成后只消耗银狐。B69events、road、battle、medium 记录入口 650、初级 65001 两波、消耗 2 士气、100 両和 20 经验、中级解锁。不能将候选库结果当作正式服已完成调整的证明。
+- [连续签名回归](../tests/test_growth_live.py)覆盖开槽、银狐合成、满级强化、进化扣费和耗材、编队进入 battle_compo 后的宝珠及落珠技能。对每次请求都使用同一份完整目录。
+- B69middle、midPost、choice2、replaced 和 persist 记录中级 65002 的 200 両、40 经验及战后替换。选择六段新效果，确认后 grace_equip 实发 chara_id=5、chara_serial_no=0、grace_id_array 为字符串 [13006]。冷启动后仍是一个槽、只保留 13006，余额 11100 両、累计经验 60。
+- 发布按用户决定对六名武将成对调整，四张主表中身份、模型、数值、技能随武将一起移动，图鉴号不变。先确认没有玩家、活动、战斗和剧情引用。按新库为 ID 1–40 补入 character_grace_capabilities.max_slots=2，同步 em_grace_max=2、grace_slot_get_list_id=-1。后者是原包读取原槽数、服务端允许继承的条件。不要给存量实例直接发槽或宝珠。

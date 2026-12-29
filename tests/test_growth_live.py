@@ -282,6 +282,38 @@ class GrowthLiveTests(SignedRequestCase):
             self.assertEqual(history[char], (False, True))
             self.assertEqual(history[char + 1], (True, True))
 
+    def test_fox_orb_reaches_battle_after_awakening_training_and_evolution(self):
+        from game import grace
+        user = "8"
+        self.catalog = character_definitions.load(self.db)
+        character_inventory.acquire_starter(self.db, user, 1, 5, self.catalog)
+        database.player.mark_tutorial_complete(self.db, user)
+        orb = grace.ability(1, 1)
+        for char, sn, fields in [(4, 0, dict(lv=40, exp=20000)), (5, 1, {}), (788, 0, {}),
+                                 (4039, 0, dict(grace_num=1, grace=[orb]))]:
+            unit = character_definitions.stock_character(self.catalog, char, sn, db=self.db)
+            unit.update(fields)
+            self.assertTrue(character_inventory.grant(self.db, user, unit))
+        self.add_ingredients(["氷丸薬", "氷の枝"], user)
+        before = wallet.balance(self.db, user)["money"]
+        self.synth("grace_synth", (5, 0), (788, 0), (5, 1), user=user)
+        self.post("request_awake_event_reward", user)
+        self.post("request_grace_hoju_synthesis", user, chara_id=5, chara_serial_no=0,
+                  fox_chara_id1=4039, fox_chara_serial_no1=0, fox_chara_id2=-1,
+                  fox_chara_serial_no2=-1, grace_id_array="[4101]")
+        trained = self.synth("synth", (5, 0), (4, 0), user=user)["new_param"]
+        self.assertEqual((trained["lv"], trained["awake_param"]["lv"], trained["grace"]), (20, 2, [orb]))
+        self.post("request_evo_chara", user)
+        preview = self.post("request_evo_chara_id", user, em_id=5, awake_lv=2)
+        self.compose(user, 5, preview)
+        self.assertEqual(wallet.balance(self.db, user)["money"], before - 400)
+        self.assertFalse(any(m["evo_item_num"] for m in self.post("request_evo_item_stock", user)["item_array"]))
+        evolved, = self.post("request_mypage_chara", user)["stockCharaList"]
+        self.assertEqual((evolved["char_id"], evolved["lv"], evolved["awake_param"]["lv"]), (6, 1, 0))
+        leader = self.post("request_battle_compo", user, help=-1, discovery=0, big_boss=False)["equip_array"][0]
+        self.assertEqual((leader["char_id"], leader["grace_num"], leader["grace"]), (6, 1, [orb]))
+        self.assertEqual(leader["skill"][-1]["em_cnat_red"], 0.01)
+
     def test_evolution_inherits_grace_slots_and_abilities_without_consuming_twice(self):
         from game import grace
         self.catalog = character_definitions.load(self.db)

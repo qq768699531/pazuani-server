@@ -4,7 +4,7 @@ import re
 
 from database import definitions
 from database.core import connect
-from game import character_collection, character_definitions, restore_characters
+from game import character_collection, character_definitions, grace, restore_characters
 from tests.mysql_instance import instance
 from tools import complete_characters, restore_character_reference, restore_fc2, restore_posters
 
@@ -24,6 +24,11 @@ def _snapshot(path):
             models[key] = int(model), int(awake), None if costume == "NULL" else int(costume)
     if not identities:
         raise ValueError("empty character snapshot")
+    # GlobalWork.IsFox checks character IDs. A snapshot can match the source
+    # exactly and still disable Grace Road if these point to ordinary models.
+    for key, model in zip(grace.FOX_IDS, (8529, 8530, 8531), strict=True):
+        if key in models and models[key][0] != model:
+            raise ValueError(f"fox {key} requires model {model}, got {models[key][0]}")
     return identities, models
 
 

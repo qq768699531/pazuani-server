@@ -7,10 +7,17 @@ from database.paths import MySQLDatabase
 from database.mysql_definitions import seed_data
 from game import character_definitions
 from tests import mysql_instance
-from tests.client_catalog import prepare
+from tests.client_catalog import _snapshot, prepare
 
 
 class ClientCatalogTests(unittest.TestCase):
+    def test_snapshot_cannot_turn_client_fox_ids_into_ordinary_warriors(self):
+        with tempfile.TemporaryDirectory() as temp:
+            snapshot = Path(temp) / "fox.tsv"
+            snapshot.write_text("4039\t3211\t4039\t41\t4\t0\tNULL\n8529\t5563\t8529\t42\t5\t0\tNULL\n")
+            with self.assertRaisesRegex(ValueError, "4039.*8529"):
+                _snapshot(snapshot)
+
     def test_rejects_unregistered_pool_before_reading_snapshot(self):
         foreign = MySQLDatabase(object(), Path("."), Path("."))
         with self.assertRaises(ValueError):
