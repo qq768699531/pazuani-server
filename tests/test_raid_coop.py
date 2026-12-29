@@ -102,6 +102,39 @@ class CooperativeRaid(SignedRequestCase):
         self.assertEqual(final["resultType"], 1)
         self.assertEqual([row[2] for row in self.balances().values()], [30, 31])
 
+    def test_finder_already_credited_when_second_attack_arrives_after_friend_kill(self):
+        # 6.3.0 two-device run, including the finder's first nonlethal report.
+        def enter(user, cost, remaining):
+            ready = self.post("request_bigboss_ready", user, **self.target)
+            boss = ready["bossParam"]
+            self.assertEqual((boss["hp"], boss["hpMax"]), (remaining, 500))
+            ally, = self.post("request_battle_friend_list", user, big_boss=True)["drawList"]
+            seq = self.post("request_bigboss_battleSeq", user, **self.target, use_bp=cost,
+                            helper_id=ally["param"]["friend_id"])["seq"]
+            param = seq["battle_sequence"][0]["slot_array"][0]["param"]
+            self.assertEqual((param["em_hpnow"], param["em_hpmini"]), (remaining, 500))
+            self.post("request_useBp", user)
+
+        before = self.balances()
+        enter("1", 1, 500)
+        self.post("request_bigboss_result", damage=296, medal_boost_rate=1.0)
+        self.assertEqual(self.balances()["1"][2], 0)
+        enter("1", 1, 204)
+        enter("2", 3, 204)
+        kill = dict(damage=4424, medal_boost_rate=1.0)
+        final = self.post("request_bigboss_result", "2", **kill)
+        self.assertEqual((final["resultType"], final["damagePoint"]), (1, 21))
+        settled = self.balances()
+        for user, money, xp, points in (("1", 25, 5, 40), ("2", 100, 20, 21)):
+            self.assertEqual(settled[user], (before[user][0] + money, before[user][1] + xp, points))
+        self.assertEqual(self.post("request_bigboss_result", "2", **kill), final)
+        late = self.post("request_bigboss_result", damage=337, medal_boost_rate=1.0)
+        self.assertEqual((late["resultType"], late["beforeTotalPoint"], late["damagePoint"],
+                          late["findPoint"], late["ryo"], late["exp"]), (1, 40, 0, 0, 0, 0))
+        self.assertEqual(self.balances(), settled)
+        for user in ("1", "2"):
+            self.assertEqual(self.post("request_bigboss_top", user)["point"], settled[user][2])
+
     def test_only_defeat_credits_each_contributor_including_offline_finder(self):
         before = self.balances()
         for damage in (201, 199):
