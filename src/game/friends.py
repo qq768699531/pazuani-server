@@ -143,11 +143,15 @@ def support_bonus(db, user, payload):
             or (payload["tgtId"] != NO_HELPER and not 0 < payload["tgtId"] < 2**31)):
         raise LookupError("invalid support request")
     with database.activities.transaction(db) as tx:
-        if payload["tgtId"] == NO_HELPER:
-            # 066 precedes the client's negative-ID branch even when fighting alone.
-            if (not tx.save_exists(user) or not payload["isFriend"] or payload["point"] != 0
-                    or tx.snapshot(user, "support.battle") != support_offer(tx, user, NO_HELPER)):
-                raise LookupError("no matching solo battle")
+        if payload["point"] == 0:
+            # MyPageResultFriendRequest 0x5F7470 echoes the selected row
+            # before checking the helper again. Zero confirms only the
+            # borrower's receipt, with no lender balance or cooldown to lock.
+            if not tx.save_exists(user):
+                raise LookupError("missing player")
+            offer = tx.snapshot(user, "support.battle")
+            if not offer or any(payload[k] != offer[k] for k in ("tgtId", "isFriend", "point")):
+                raise LookupError("no matching zero-point confirmation")
             tx.store(user, "support.battle", None)
             return dict(friend_p_add=0, friend_p_new=tx.value(user, "friend"),
                         friend_p_max=shop_limits.FRIEND_POINT_LIMIT)

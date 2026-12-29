@@ -187,6 +187,18 @@ MyPageRestaurantMenuBase 0x6397A8 检查 INetBase.isError，错误路径 0x6397C
 
 6.3.0 MyPageResultFriendRequest.Start 在 0x5F7208 关闭底栏碰撞器，0x5F7224 调用 SetFrameInBoxColliderOnDisable。MyPageCockpit 在入场时检查自身的 m_frameInBoxCollderOnDisable（+0xA4）。该标志属于页面实例，与邮件路径写入的全局点击标志分开。Update 在 0x5F7624–0x5F7664 等待 066 完成，随后读取 SupportBonusResponse.friend_p_add，不能用空对象代替响应。未证实这里会导致跨标题重登失效。现有 066 重发规则见[助战记录](SUPPORT_NOTICE.md)。
 
+## 战后零点助战确认
+
+6.3.0 MyPageResultFriendRequest.Update 在 0x5F7470–0x5F74EC 使用出战所选行发送 066。0x5F7804 判断是否为负编号，正编号在 0x5F7884 才发起好友查询。确认时可能已经无法查询借出的好友。
+
+| request_support_bonus 场景 | HTTP / 业务 id | 结果 |
+| --- | --- | --- |
+| 本人存在，已结算且尚未确认，目标、身份和 0 点与出战记录一致 | 200 / 0 | 消耗一次确认记录，friend_p_add 为 0，返回本人真实余额及上限。解除好友或对方删档不阻塞 |
+| 点数、身份或编号被替换，或缺少记录、已确认 | 200 / 400 DATABASE_NO_RESOURCE | 不发点，不消费其他有效记录 |
+| 待发点数为正，助战关系已失效 | 200 / 400 DATABASE_NO_RESOURCE | 保留双方资格检查，拒绝入账 |
+
+见[助战实测](SUPPORT_NOTICE.md#战后零点确认)。
+
 ## 协战者删档
 
 仅限其他协战者的存档已删除。6.3.0 的 INetReqBigBossResult 上报个人伤害和倍率，INetReqUseItem 发送道具号及数量，客户端均不提交参战名单。

@@ -54,7 +54,7 @@ class RaidTests(SignedRequestCase):
             self.assertEqual(self.post("request_mission")["m_user_data"][0]["em_mission_line"], 0)
         self.assertEqual(self.post("request_bigboss_top")["point"], 60)
 
-    def test_raid_friend_confirmation_uses_boss_list_without_ordinary_points_or_cooldown(self):
+    def _finish_with_friend(self):
         self.post("request_request_friend", tgt_id=2)
         self.post("request_approval_friend", "2", tgt_id=1)
         normal, = self.post("request_battle_friend_list", big_boss=False)["drawList"]
@@ -68,6 +68,32 @@ class RaidTests(SignedRequestCase):
                   helper_id=args["tgtId"])
         self.post("request_useBp")
         self.post("request_bigboss_result", damage=516, medal_boost_rate=1.0)
+        return normal, args
+
+    def test_raid_zero_confirmation_after_lender_deletes_save(self):
+        _, args = self._finish_with_friend()
+        self.assertTrue(database.player.delete_save(self.db, "2"))
+        with database.activities.transaction(self.db) as tx:
+            tx.put("1", "friend", 37)
+        self.post("request_mypage")
+        for bad in (dict(point=1), dict(isFriend=False), dict(tgtId=3), dict(tgtId=-1)):
+            self.post("request_support_bonus", **dict(args, **bad), expected=400)
+        row = self.post("request_support_bonus", **args)
+        self.assertEqual((row["friend_p_add"], row["friend_p_new"]), (0, 37))
+        self.post("request_support_bonus", **args, expected=400)
+        with database.activities.transaction(self.db) as tx:
+            self.assertFalse(tx.save_exists("2"))
+            self.assertIsNone(tx.registered_account(2))
+            self.assertEqual(tx.value("1", "help.2", -1), -1)
+
+    def test_raid_zero_confirmation_after_lender_removes_friend(self):
+        _, args = self._finish_with_friend()
+        self.post("request_delete_friend", "2", tgt_id=1)
+        self.assertEqual(self.post("request_support_bonus", **args)["friend_p_add"], 0)
+        self.assertEqual(self.post("request_support_notice", "2")["getPoint"], 0)
+
+    def test_raid_friend_confirmation_uses_boss_list_without_ordinary_points_or_cooldown(self):
+        normal, args = self._finish_with_friend()
         self.post("request_support_bonus", **dict(args, point=normal["point"]), expected=400)
         self.assertEqual(self.post("request_support_bonus", **args)["friend_p_add"], 0)
         self.post("request_support_bonus", **args, expected=400)

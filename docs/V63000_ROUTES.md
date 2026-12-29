@@ -253,7 +253,7 @@
 | POST | `request_sugoroku_user_add_present.php` | 已开放 | `SugorokuUserAddPresentResponse` | `sugoroku_id, friend_id, em_item_type, em_id, em_num, em_level, em_awake` |
 | POST | `request_sugoroku_user_get_present.php` | 已开放 | `SugorokuPresentBox` | `uid_list` |
 | POST | `request_sugoroku_user_update.php` | 已开放 | `SugorokuUserUpdateParam` | `sugoroku_id, pos_id, mass_id, add_lap_num, move_cnt, friendStepItemIdList` |
-| POST | `request_support_bonus.php` | 已开放 | `SupportBonusResponse` | `myId, tgtId, isFriend, point` |
+| POST | `request_support_bonus.php` | 已开放 | [SupportBonusResponse](V63000_RESPONSE_IDS.md#战后零点助战确认) | `myId, tgtId, isFriend, point` |
 | POST | `request_support_notice.php` | 已开放 | `SupportNoticeResponse` | — |
 | POST | `request_survival.php` | 已开放 | `SurvivalParam` | — |
 | POST | `request_survival_area_clear.php` | 已开放 | `SurvivalAreaClear` | `survival_id, difficulty, area_index, reward_id, cam_mode` |
