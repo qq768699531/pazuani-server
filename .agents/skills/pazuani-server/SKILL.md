@@ -50,6 +50,12 @@ description: 在 pazuani-server 中核对 Android 6.3.0 实发请求、补齐玩
 - 遇到数值或画面差异，先查原包最后一次计算。固定血量需对照准备页、棋盘当前值和上限，避免重复加等级成长。双六背景需对照首格、倒数第二格、末格的覆盖范围。只通过原包已有回包字段适配。
 - 网页、纯文本邮件和 Unity 消息使用不同的渲染方式。先确认接收方是否解析换行和格式标记。网页读取配置前校验访问权限，对动态文案转义。客户端网站或端点仍指向旧服务时，允许直接替换对应地址，再核对原入口实发请求，见[异常定位](../pazuani-client/references/android-validation.md#异常定位)。
 
+### 战斗数值与战败分支
+
+- 先分清新出战、恢复已有战斗和同请求重发。新出战按规则扣费，恢复和重发核对原收据及余额。验收再战必须先造成非致命伤害，满血首战看不出分母错误。按[客户端再战手顺](../pazuani-client/references/play.md#强敌与妖魔再战)核对同一目标。
+- 6.3.0 的 `SetGameBattleData` 单读 `em_hpnow`，血条上限由 `BattleSlot.getHp` 按初值、等级成长和附加值计算。强敌和妖魔用 `battles.build(hp=完整生命, hp_now=剩余生命, …)`，战斗副本成长为零。先在 `tests.test_event_health` 比较准备页与按客户端公式算出的战斗值，覆盖再战零伤害和满血生存关。玩家武将另按 [StockChara 的单精度计算](../../../docs/GROWTH_LIVE.md)核对，不能照搬固定血量规则。
+- 战败暗幕先查最后一条请求和异常栈。已扣士气的普通战斗中，原包即使放弃也读取 `shop_items[0].price`。主页同样可发 `item_id=-1`，须核对本人战斗状态。用户指定的 100 仅供显示，购买与扣款保持关闭。强敌、妖魔战败直接上报伤害。详见[复活药询价](../../../docs/SHOP_LIVE.md#战败时的复活药询价)。
+
 ## 按问题选读
 
 | 问题 | 首选文档（docs/） | 起点测试（tests.test_ 前缀） |
@@ -61,7 +67,9 @@ description: 在 pazuani-server 中核对 Android 6.3.0 实发请求、补齐玩
 | 强敌入口、难度、固定血量 | CHALLENGE_BATTLES.md | home_event_buttons、tough_bp、event_health、challenge_live |
 | 加护之道、曜日与钥匙关 | GRACE_ROAD.md、CHALLENGE_BATTLES.md | grace_battles、grace_live、weekday_battles、board_keys |
 | 普通合战与掉落 | BATTLE_LIVE.md、BATTLE_DROPS.md | normal_campaign、battle_drops、battle_drop_slots |
-| 妖魔与协战 | RAID_COOP.md | raid_coop、raid_live |
+| 妖魔再战与协战 | RAID_COOP.md | event_health、raid_coop、raid_live、raid_late |
+| 银钥匙、到期续战、战败暗幕 | SILVER_BATTLE.md、SHOP_LIVE.md | silver_battle、puzzle_rules |
+| 连续进化、开槽与宝珠继承 | GRACE_ROAD.md、GROWTH_LIVE.md | growth_live、character_synthesis |
 | 生存战、撤退与补发 | CHALLENGE_BATTLES.md、SURVIVAL_EXIT.md | survival_exit、survival_pending、challenge_live、helper_rewards |
 | 编队、饭屋、任务盖章 | FORMATION_LIVE.md、RESTAURANT_HOME.md、SECONDARY_LIVE.md | formation_live、restaurant、secondary_live |
 | 强化、觉醒、加护 | GROWTH_LIVE.md、SYNTHESIS_BONUS.md、AWAKENING_SLOTS.md、GRACE_LIVE.md | growth_live、synthesis_bonus、awakening_slots、grace_live |
