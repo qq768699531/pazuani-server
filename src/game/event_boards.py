@@ -2,12 +2,12 @@
 # 第 71 回玩家记录确认同格奖励和免费重掷，金额与重试规则由项目设定。
 # [资料来源](../../docs/SOURCES.md#活动与协战)
 
+from game.automatic_rewards import deliver_mail
 import secrets
 from datetime import datetime, timezone
 
 from database.activities import Activities
 from database import gift_store
-from database.mail import MailTransaction
 from game import battles, character_inventory, friends, numeric_rules, server_clock, wallet
 
 COINS = {3: 20, 5: 40, 7: 60}
@@ -29,8 +29,7 @@ LAP_MONEY = 100
 def mail_prize(tx, user, uid, title, body, amount, *, item_id=None):
     # v63000 mypage_msg 892–893 and 960–961 distinguish mail prizes from instant pickups.
     now = datetime.fromtimestamp(server_clock.unix_seconds(), timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
-    mailbox = MailTransaction(tx.connection)
-    mailbox.deliver_mail(user, uid, title, body, now, 0, amount, 0, item_id=item_id, item_num=int(item_id is not None))
+    deliver_mail(tx, user, uid, title, body, now, 0, amount, 0, item_id=item_id, item_num=int(item_id is not None))
 
 
 def _lap_prize(tx, lap):
@@ -90,7 +89,7 @@ def _deliver(tx, user, target, mode, key):
 def quest_present(tx, user, data, prefix, uid):
     # MyPageQuestPresentForFriendTask: optional friend, then self, then movement.
     receiver = number(data, "send_user_id")
-    if receiver == tx.public_id(user):
+    if receiver == friends.public_id(tx, user):
         # Self and friend have disjoint sender/recipient pairs. For self the
         # uniqueness key is the campaign-wide chest UID, independent of day.
         full, sent = _deliver(tx, user, user, "quest", uid)
@@ -140,7 +139,7 @@ def social(transaction, user, mode, catalog, prefix):
         if not tx.value(friend, prefix + "joined"):
             continue
         other = player(tx, friend, catalog)
-        other.update(user_id=tx.public_id(friend), isStockMax=len(tx.inbox(friend, mode)) >= 100,
+        other.update(user_id=friends.public_id(tx, friend), isStockMax=len(tx.inbox(friend, mode)) >= 100,
                      last_login=tx.value(friend, "login.last"), pl_maxcost=friends.limits(tx, friend, rules)[1])
         if mode == "quest":
             for field in ("pos_id_x", "pos_id_y", "search_point"):

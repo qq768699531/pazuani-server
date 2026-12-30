@@ -2,6 +2,7 @@
 # 普通战先锁定开战数据，再按该场次扣费与结算。断线恢复时沿用已生成的阵容和掉落。
 # [资料来源](../../docs/SOURCES.md#战斗与结算)
 
+from game import tutorial as tutorial_rules
 import uuid
 from contextlib import nullcontext
 
@@ -338,7 +339,7 @@ def _tutorial_battle(db, user, action, payload, area):
                 or type(payload.get("b_sugoroku")) is not int or payload["b_sugoroku"] != 0):
             raise LookupError("invalid tutorial result mode")
         if not run["settled"]:
-            if not run["replay"] and not tx.advance_tutorial_progress(user, 8):
+            if not run["replay"] and not tutorial_rules.advance(tx, user, 8):
                 raise LookupError("tutorial unavailable")
             run = dict(run, settled=True)
             tx.store(user, "tutorial.battle", run)

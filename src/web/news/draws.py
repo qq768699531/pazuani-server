@@ -1,6 +1,7 @@
 """6.3.0 MyPageGachaTop, GetInfoURL and MyPageShopLuckyBag public WebViews."""
 
-from database import gacha as pools, gift_store
+from database import gacha as store, gift_store
+from game import draw_pools as pools
 from database.activities import Activities
 from database.core import connect
 from game import gacha, server_clock, shop_catalog
@@ -93,10 +94,10 @@ def render(path, db, catalog):
         tx = Activities(reader)
         now = server_clock.unix_seconds()
         if name == "boss":
-            configs = {"boss": pools.config(tx.connection, "boss")} if None not in pools.boss_offer(reader) else {}
+            configs = {"boss": store.config(tx.connection, "boss")} if None not in store.boss_offer(reader) else {}
         else:
             configs = gacha.visible_configs(tx, catalog, now)
-        active = {key: row for key, row in configs.items() if row.is_open(now)}
+        active = {key: row for key, row in configs.items() if pools.is_open(row, now)}
         shared = gacha.active_panel_kind(active, now)
         selected = {
             "friend": ("limited_friend" if "limited_friend" in active else "friend",),

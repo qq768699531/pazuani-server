@@ -1,5 +1,6 @@
 """订单建立、重试与物品发放在玩家事务内完成。"""
 
+from game import draw_pools
 import uuid
 
 from database import core
@@ -19,7 +20,7 @@ def _draw_order(tx, user, product, group, catalog, now):
         order = (product, group, count, 1)
     else:
         raise LookupError("invalid draw offer")
-    if not catalog or not gacha.published_pool(kind) or not database.gacha.config(tx.connection, kind).is_open(now):
+    if not catalog or not gacha.published_pool(kind) or not draw_pools.is_open(database.gacha.config(tx.connection, kind), now):
         raise LookupError("unavailable draw")
     if not gacha.configured_pool(tx, catalog, kind)[0] or gacha.stock_blocked(tx, user):
         raise LookupError("unavailable draw")

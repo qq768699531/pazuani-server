@@ -1,3 +1,4 @@
+from game import tutorial
 import copy
 import base64
 import io
@@ -28,7 +29,6 @@ from game import character_inventory
 from game import commander_state
 from game import home_state
 import database
-import database.character
 import database.player
 from database import definitions as definition_database
 from game import gacha
@@ -586,7 +586,6 @@ class TutorialAcquisitionTests(unittest.TestCase):
         commander = numeric_rules.load_commander_progression(self.db)
         resources = numeric_rules.load_recovery_rules(self.db)
         with (mock.patch.object(database.core, "connect", wraps=database.core.connect) as connect,
-              mock.patch.object(database.character, "connect", side_effect=AssertionError("inventory lease")),
               mock.patch.object(database.player, "connect", side_effect=AssertionError("summary lease"))):
             page = home_state.mypage(self.db, "user", commander, resources, now=100, catalog=self.characters)
             self.assertEqual(connect.call_count, 1)
@@ -609,7 +608,7 @@ class TutorialAcquisitionTests(unittest.TestCase):
             return home_state.mypage(self.db, "user", commander, resources, now=4000, catalog=self.characters)
 
         for owner, name in ((character_inventory, "equip_data_in_transaction"),
-                            (database.player, "mypage_summary"), (home_state.shop_limits, "saved_limits"),
+                            (tutorial, "mypage_summary"), (home_state.shop_limits, "saved_limits"),
                             (home_state.shop_catalog, "items")):
             with mock.patch.object(owner, name, side_effect=ValueError("snapshot")), self.assertRaisesRegex(
                     ValueError, "snapshot"):
@@ -617,7 +616,7 @@ class TutorialAcquisitionTests(unittest.TestCase):
             self.assertEqual(state(), (5, 100, 2, 100))
         # Shop definitions now belong to the read snapshot. Formatting the
         # response after it closes must still preserve committed recovery.
-        with mock.patch.object(database.player, "mypage_summary", return_value={"new_tutorial": False}), \
+        with mock.patch.object(tutorial, "mypage_summary", return_value={"new_tutorial": False}), \
                 self.assertRaisesRegex(KeyError, "tutorial_step"):
             request()
         committed = state()
@@ -786,7 +785,7 @@ class TutorialAcquisitionTests(unittest.TestCase):
         self.assertEqual(home_state.menu(self.db, "user", adjusted)["gauge_red_white_limit"], 90)
         self.assertEqual(home_state.menu(self.db, "other", economy)["name"], "Player")
         commander_rules = numeric_rules.load_commander_progression(seed_db())
-        home_state.consume_tutorial_bp(self.db, "user", commander_rules, resource_rules, now=100)
+        tutorial.consume_bp(self.db, "user", commander_rules, resource_rules, now=100)
         self.create("user", 0)
         self.assertEqual(home_fixtures.project(
             self.db, "user", commander_rules, resource_rules, now=100)["user_status"]["bp"], 2)
@@ -806,8 +805,9 @@ class TutorialAcquisitionTests(unittest.TestCase):
         rules = {**numeric_rules.load_home_menu(seed_db()), "initial_display_name": "Configured name"}
         economy = numeric_rules.load_economy_rewards(seed_db())
         with mock.patch.object(numeric_rules, "load_home_menu", return_value=rules) as load, \
-                mock.patch.object(database.character, "connect", side_effect=AssertionError("nested lease")):
+                mock.patch.object(core, "connect", wraps=core.connect) as lease:
             self.assertEqual(home_state.menu(self.db, "user", economy)["name"], "Configured name")
+            lease.assert_called_once_with(self.db)
             self.assertTrue(hasattr(load.call_args.args[0], "execute"))
         with core.transaction(self.db, CommanderTransaction) as transaction:
             self.assertEqual(transaction.home_settings("user"), ("Configured name", *old[1:]))

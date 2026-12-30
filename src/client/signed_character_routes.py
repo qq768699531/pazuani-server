@@ -1,11 +1,11 @@
 """Signed protocol routes for this business domain."""
 
+from game import draw_pools
 from collections import ChainMap
 
 from database import core
 from database.activities import Activities
 import database.character
-import database.gacha
 from client import (
     character_formation_protocol, character_synthesis_protocol, draw_protocol, game_views, service,
 )
@@ -53,7 +53,7 @@ def _draw_parameters(self, user_id):
                              numExec=int(bool(box) and not gacha.stock_blocked(tx, user_id)),
                              soldOut=int(not box))
             else:
-                panel.update(boxMode=1, boxReset=0, medalName=database.gacha.MEDAL_POOLS[kind],
+                panel.update(boxMode=1, boxReset=0, medalName=draw_pools.MEDAL_POOLS[kind],
                              numRemain=0, soldOut=0, **gacha.material_panel(tx, user_id, kind, now))
     return data
 
@@ -110,25 +110,15 @@ def dispatch(self, payload):
         if not require_save(self, user_id):
             return RESPONDED
         if update:
-            if not database.character.update_character_settings(self.server.db, *args):
-                self.error_reason = "starter_character_instance_unavailable"
-                self.respond(409, {"error": "starter character unavailable"})
-                return RESPONDED
+            available = character_inventory.update_character_settings(self.server.db, *args)
             data = None
         else:
-            row = database.character.read_character_settings(self.server.db, *args)
-            if row is None or not row[1] or not row[2]:
-                self.error_reason = "starter_character_instance_unavailable"
-                self.respond(409, {"error": "starter character unavailable"})
-                return RESPONDED
-            character_id, serial_no = args[1:]
-            is_restaurant = row[8:10] == (character_id, serial_no)
-            data = {
-                "auto_sell": bool(row[4]), "auto_awake": bool(row[5]),
-                "is_high_resolution": bool(row[6]), "is_own": bool(row[3]),
-                "is_restaurant": is_restaurant,
-                "manpuku_rate": float(row[7]) if is_restaurant else 0.0,
-            }
+            data = character_inventory.read_character_settings(self.server.db, *args)
+            available = data is not None
+        if not available:
+            self.error_reason = "starter_character_instance_unavailable"
+            self.respond(409, {"error": "starter character unavailable"})
+            return RESPONDED
     elif self.path == service.CHARACTER_COLLECTION_PATH:
         user_id = service.parse_user_id(payload)
         if not require_save(self, user_id):

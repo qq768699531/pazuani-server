@@ -525,7 +525,7 @@ class WireProtocolTest(unittest.TestCase):
                                  {**claim, "osyokuji_type": 0})[0], 409)
 
     def _check_login_rewards(self, request, claim, db):
-        from database import login_rewards
+        from game import login_rewards
         from game import server_clock
         month = server_clock.utc_now().strftime("%Y-%m")
         player_fixtures.mark_tutorial_complete(db, claim["user_id"])

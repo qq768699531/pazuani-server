@@ -6,7 +6,7 @@ from tests import player_fixtures
 from database import core
 from database.activities import Activities
 from database.mail import MailTransaction
-from database import login_rewards
+from game import login_rewards
 from game import wallet
 from .test_simulated_routes import SignedRequestCase
 

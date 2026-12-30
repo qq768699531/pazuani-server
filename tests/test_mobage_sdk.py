@@ -55,7 +55,7 @@ class MobageSDKTests(unittest.TestCase):
         self.assertEqual(json.loads(self.post("GetFriends", **auth)["message"])["entry"], [])
         balance = self.post("getBalance", **auth)
         self.assertEqual((balance["callback"], balance["message"]), ("OnGetBalanceSuccess", "0"))
-        from admin import pools as pool_forms
+        from game import draw_settings as pool_forms
         from tests.test_character_definitions import catalog
         fixtures.open_pool(self.db, "boss", [73])
         config = pool_forms.gacha_config(self.db, "boss")

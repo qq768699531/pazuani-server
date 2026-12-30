@@ -1,5 +1,6 @@
 """多类型抽取实现，规则和概率均不代表原版服务。"""
 
+from game import draw_pools
 import random
 import re
 from dataclasses import dataclass, replace
@@ -29,7 +30,7 @@ CAMPAIGN = {
 }
 # 页签、每次发放数量、可替代订单的道具。
 BILL_TABS = {
-    group: (kind, count, database.gacha.REQUEST_COSTS[kind].item)
+    group: (kind, count, draw_pools.REQUEST_COSTS[kind].item)
     for group, kind, count in ((3, "rare", 1), (5, "rare_10", 10), (26, "absolute", 1),
                                (28, "sengoku", 1), (30, "sengoku10", 10))
 }
@@ -40,8 +41,8 @@ CAMPAIGN_BOSSES = (142, 149, 156, 163)
 
 def published_pool(kind):
     """Pools served through the v63000 general draw page and campaign action."""
-    return (kind in database.gacha.UNIT_COSTS or kind in TICKETS
-            or kind == "box" or database.gacha.is_step(kind))
+    return (kind in draw_pools.UNIT_COSTS or kind in TICKETS
+            or kind == "box" or draw_pools.is_step(kind))
 
 
 def step_kind(group):
@@ -51,7 +52,7 @@ def step_kind(group):
 
 
 def steps(configs):
-    groups = ((database.gacha.step_number(k), k) for k in configs if database.gacha.is_step(k))
+    groups = ((draw_pools.step_number(k), k) for k in configs if draw_pools.is_step(k))
     return dict(sorted(groups))
 
 
@@ -78,7 +79,7 @@ class MissingTicket(LookupError):
 def visible_configs(tx, catalog, now):
     configs = {key: row for key, row in database.gacha.read_configs(tx.connection).items() if published_pool(key)}
     for kind, config in configs.items():
-        if config.is_open(now) and not configured_pool(tx, catalog, kind)[0]:
+        if draw_pools.is_open(config, now) and not configured_pool(tx, catalog, kind)[0]:
             configs[kind] = replace(config, enabled=0)
     return configs
 
@@ -95,7 +96,7 @@ def parameters(db, configs=None, now=None):
     now = server_clock.unix_seconds() if now is None else now
     config = configs.get("friend", DrawPoolConfig(None, "friend", "休止中", "", None, None))
     friend = {
-        **unavailable, "title": config.title, "txt": config.description if config.is_open(now) else "休止中",
+        **unavailable, "title": config.title, "txt": config.description if draw_pools.is_open(config, now) else "休止中",
         "start_date": config.starts_at or 0, "end_date": config.ends_at or 0,
         "defCost": 0, "nowCost": 0,
         "lunch": False, "limited": 0, "maturi_txt": "",
@@ -108,7 +109,7 @@ def parameters(db, configs=None, now=None):
         "stepup": None, "absolute": None, "sengoku": None, "sengoku10": None,
         "box": {**unavailable, "boxReset": 0, "numRemain": 0, "soldOut": 1,
                 "boxMode": 0, "medalName": ""},
-        "gachaPossible": any(c.is_open(now) for c in configs.values()),
+        "gachaPossible": any(draw_pools.is_open(c, now) for c in configs.values()),
     }
 
 
@@ -120,7 +121,7 @@ def pool_ids(catalog):
 
 def eligible_ids(catalog, kind):
     keys = pool_ids(catalog)
-    if database.gacha.is_step(kind):
+    if draw_pools.is_step(kind):
         return [key for key in keys if catalog[key]["param"]["rarity_id"] > 0]
     return keys
 
@@ -173,7 +174,7 @@ def _boss_pool(configuration, catalog, target, now):
     config, weights, (price, stock) = configuration
     if price is None or stock is None:
         raise BossUnavailable("Boss price or stock not configured")
-    if not config or not config.is_open(now):
+    if not config or not draw_pools.is_open(config, now):
         raise BossUnavailable("Boss pool closed")
     pool, weights = _eligible_pool(weights, catalog, "boss")
     if target not in pool:
@@ -183,21 +184,21 @@ def _boss_pool(configuration, catalog, target, now):
 
 def configured_pool(tx, catalog, kind):
     """项目规则。面板、订单及发放共用资格筛选，不改变其他玩法的候选集。"""
-    if database.gacha.is_step(kind):
+    if draw_pools.is_step(kind):
         # The selector lists the entire three-step cycle. Advertising a
         # partial cycle also lets an old panel spend a ticket on step one.
         items = database.gift_store.items(tx.connection)
         if any(key not in items or items[key][0] != key or not items[key][1].strip()
                for key in STEP_KEYS):
             return [], {}
-    return _eligible_pool(database.gacha.draw_weights(tx.connection, kind), catalog, kind)
+    return _eligible_pool(database.gacha.draw_weights(tx.connection, draw_pools.roster_kind(kind)), catalog, kind)
 
 
 def guaranteed_pool(catalog, kind, pool):
     """Applicable only to the conditional 11th result or the third step."""
     if kind == "rare_10":
         return [key for key in pool if catalog[key]["star_level"] == 5]
-    if database.gacha.is_step(kind):
+    if draw_pools.is_step(kind):
         best = max(catalog[key]["param"]["rarity_id"] for key in pool)
         return [key for key in pool if catalog[key]["param"]["rarity_id"] == best]
     raise ValueError("draw has no guaranteed result")
@@ -209,15 +210,40 @@ def _eligible_pool(configured, catalog, kind):
     keys = [key for key in eligible_ids(catalog, kind) if key in configured]
     if kind == "rare_10" and not guaranteed_pool(catalog, kind, keys):
         return [], {}
-    if database.gacha.is_step(kind):
+    if draw_pools.is_step(kind):
         keys = sorted(keys, key=lambda key: (-catalog[key]["param"]["rarity_id"], key))
     return keys, configured
 
 
 # 三种面板共用 box，客户端用 boxMode 与 boxReset 决定自动开关或补充按钮。
+def open_draw_tab(tx, enabled, catalog):
+    now = server_clock.unix_seconds()
+    configs = database.gacha.read_configs(tx.connection)
+    tabs = steps(configs)
+    for group, kind in tabs.items():
+        config = configs.get(kind)
+        if enabled and config and draw_pools.is_open(config, now):
+            candidates = configured_pool(tx, catalog, kind)[0]
+            if candidates:
+                break
+    else:
+        return 0, "stepup", None
+    return group, kind, config
+
+
+def friend_panel(tx, user, catalog):
+    now = server_clock.unix_seconds()
+    configs = database.gacha.read_configs(tx.connection)
+    for pool in ("limited_friend", "friend"):
+        if (pool in configs and draw_pools.is_open(configs[pool], now) and catalog
+                and configured_pool(tx, catalog, pool)[0]):
+            return material_panel(tx, user, pool, now)
+    return None
+
+
 def active_panel_kind(configs, now):
-    return next((kind for kind in database.gacha.SHARED_PANEL_KINDS
-                 if kind in configs and configs[kind].is_open(now)), None)
+    return next((kind for kind in draw_pools.SHARED_PANEL_KINDS
+                 if kind in configs and draw_pools.is_open(configs[kind], now)), None)
 
 
 def box_pool(tx, catalog, user):
@@ -284,7 +310,7 @@ def ticket_draws(tx, user, kind, now):
     # 券入口只有 num，表示可用的非订单抽取次数，不向库存写入代用券。
     if stock_blocked(tx, user):
         return 0
-    cost = database.gacha.draw_cost(tx.connection, kind)
+    cost = draw_pools.draw_cost(tx.connection, kind)
     free = remaining_free_singles(tx, user, kind, cost, now)
     return min(2**31 - 1, tx.item_count(user, cost.item) + free)
 
@@ -303,7 +329,7 @@ def stock_blocked(tx, user):
 
 def material_panel(tx, user, kind, now):
     """只展示余额足够且当前请求线路支持的单抽或十连。"""
-    cost = database.gacha.draw_cost(tx.connection, kind)
+    cost = draw_pools.draw_cost(tx.connection, kind)
     balance = material_balance(tx, user, cost)
     free = remaining_free_singles(tx, user, kind, cost, now) > 0
     if stock_blocked(tx, user):
@@ -323,8 +349,8 @@ def material_panel(tx, user, kind, now):
 
 
 def _charge_draw(tx, user, kind, count, now):
-    cost = database.gacha.draw_cost(tx.connection, kind)
-    required = cost.amount * (count if kind in database.gacha.UNIT_COSTS else 1)
+    cost = draw_pools.draw_cost(tx.connection, kind)
+    required = cost.amount * (count if kind in draw_pools.UNIT_COSTS else 1)
     if not required:
         return
     if count == 1 and cost.daily_free:
@@ -346,6 +372,8 @@ def draw(db, user_id, count, request_id=None, *, catalog,
          mode="friend", target=None, group=1, area=None, level=None):
     _validate_draw(user_id, count, request_id)
     if mode == "campaign":
+        if group not in CAMPAIGN or not published_pool(CAMPAIGN[group][0]):
+            raise LookupError("campaign unavailable")
         kind, count = CAMPAIGN[group]
     elif mode in ("friend", "boss") or mode in TICKETS:
         kind = mode
@@ -461,7 +489,7 @@ def _draw(transaction, user_id, count, request_id, catalog, mode, target, kind, 
             raise BossUnavailable("Boss payment route mismatch")
         if sale is not None and sale != price:
             raise BossUnavailable("Boss price changed")
-    elif not kind or not database.gacha.config(transaction.connection, kind).is_open(now):
+    elif not kind or not draw_pools.is_open(database.gacha.config(transaction.connection, kind), now):
         raise LookupError("outside draw period")
     save = transaction.starter_character(user_id)
     if save is None:

@@ -1,10 +1,11 @@
 """v63000 QuestParam definitions and movement over the client's QuestMap."""
+from game import draw_pools
 import logging
 import secrets
 
 from database.activities import Activities
-from database import campaigns, gacha as gacha_store, gift_store
-from database.player import BIG_BOSS_TICKET
+from database import campaigns, gift_store
+from game.battle_drops import BIG_BOSS_TICKET
 from game import (
     battle_drops, battles, event_boards, friends, gifts, quest_campaign, server_clock, shop_limits,
     wallet,
@@ -330,7 +331,7 @@ def _move(tx, user, source, param, grid, masses, prefix, data, action):
             # GetItemText 0x60C480 uses message 928 (不可思議な神符).
             # The map object type and the gacha inventory ID are distinct.
             conn = tx.connection
-            key = BIG_BOSS_TICKET if kind == 21 else gacha_store.UNIT_COSTS["wonder"].item
+            key = BIG_BOSS_TICKET if kind == 21 else draw_pools.UNIT_COSTS["wonder"].item
             props = gift_store.items(conn).get(key)
             held = gift_store.item_balance(conn, user, key)
             if not props or props[0] != key or held and held[1] != props[0]:

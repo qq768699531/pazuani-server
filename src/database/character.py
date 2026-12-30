@@ -1,20 +1,20 @@
 from copy import deepcopy
 from itertools import groupby
 
-from sqlalchemy import delete, false, func, select, update
+from sqlalchemy import func, select
 from sqlalchemy.dialects.mysql import insert
 
 from . import core
 from . import card_queries as cards
 from . import tables
-from .core import StorageConflict, require_save, connect
+from .core import StorageConflict, require_save
 from .inventory import (
     _character_value, _decode_character, _read_character, _update_character, _write_character_nodes, grace_capacity,
 )
 from .commander import CommanderTransaction
 from .tables import (
-    ActivityProgress, CharacterEncounters, CharacterFormationSlots as Slot, CharacterGraceCapabilities as Grace,
-    CharacterInstances as Card, CharacterInventoryInitializations, DrawSerials, PlayerSaves, RestaurantState,
+    CharacterEncounters, CharacterFormationSlots as Slot, CharacterGraceCapabilities as Grace,
+    CharacterInstances as Card, CharacterInventoryInitializations, DrawSerials, PlayerSaves,
     StarterSelections, StoredCharacters,
 )
 
@@ -37,22 +37,6 @@ def collection_state(path, user_id):
         if not tx.save_exists(user_id):
             return None
         return tx.collection_ids(user_id)
-
-
-def read_character_settings(path, user_id, character_id, serial_no):
-    with connect(path) as connection:
-        return connection.execute(cards.settings(user_id, character_id, serial_no)).fetchone()
-
-
-def update_character_settings(path, user_id, character_id, auto_sell, auto_awake):
-    with core.transaction(path) as connection:
-        row = connection.execute(cards.settings(user_id, character_id, 0)).fetchone()
-        if row is None or not row[1] or not row[2]:
-            return False
-        settings = tables.CharacterSettings
-        connection.sync(settings(user_id, character_id, int(auto_sell), int(auto_awake)),
-                        only=(settings.auto_sell, settings.auto_awake))
-        return True
 
 
 class CharacterInventoryTransaction(CommanderTransaction):
@@ -146,13 +130,13 @@ class CharacterInventoryTransaction(CommanderTransaction):
     def starter_inventory_initialized(self, user_id):
         return self.connection.exists(tables.CharacterInventoryInitializations, user_id=user_id)
 
-    def initialize_starter_formation(self, user_id, character_id, serial_no):
+    def initialize_starter_formation(self, user_id, character_id, serial_no, slot_count):
         if not self.owns_character(user_id, character_id, serial_no):
             raise StorageConflict("character not owned")
         self.connection.add(tables.CharacterFormationTables(user_id, 0))
         self.connection.add_all([
             tables.CharacterFormationSlots(user_id, 0, 0, character_id, serial_no),
-            *(tables.CharacterFormationSlots(user_id, 0, pos, None, None) for pos in range(1, 5)),
+            *(tables.CharacterFormationSlots(user_id, 0, pos, None, None) for pos in range(1, slot_count)),
         ])
         self.connection.add(tables.CharacterFormation(user_id, 0))
         self.connection.add(tables.CharacterInventoryInitializations(user_id))
@@ -191,24 +175,6 @@ class CharacterInventoryTransaction(CommanderTransaction):
         return self.connection.exists(tables.CharacterInstances, user_id=user_id, char_id=character_id, serial_no=serial_no)
 
     def replace_formation(self, user_id, table_id, slots):
-        require_save(self.connection, user_id)
-        if any(slot is not None and not self.owns_character(user_id, slot["id"], slot["sn"])
-               for slot in slots):
-            raise StorageConflict("character not owned")
-        if table_id == 0:
-            # 指南 0.30：更换第一队总大将重置饱腹度，保留当天领奖记录。
-            leader = (slots[0] if slots else None) or {}
-            char, serial = leader.get("id"), leader.get("sn")
-            before = select(Slot.char_id).where(cards.leader(user_id))
-            unchanged = before.where(Slot.char_id.is_not_distinct_from(char),
-                                     Slot.serial_no.is_not_distinct_from(serial)).exists()
-            matching = unchanged if char is not None and serial is not None else false()
-            self.connection.execute(update(RestaurantState).where(
-                RestaurantState.user_id == user_id, ~unchanged).values(manpuku_rate=0))
-            # 即使换回原实例，旧进店资格也不能复活。
-            self.connection.execute(delete(ActivityProgress).where(
-                ActivityProgress.user_id == user_id, ActivityProgress.metric.in_(("meal.leader", "meal.serial", "meal.inside")),
-                ~matching))
         self.connection.add(tables.CharacterFormationTables(user_id, table_id), ignore=True)
         self.connection.remove(tables.CharacterFormationSlots, user_id=user_id, tbl_id=table_id)
         self.connection.add_all(
@@ -221,8 +187,6 @@ class CharacterInventoryTransaction(CommanderTransaction):
         return self.connection.exists(tables.CharacterFormationTables, user_id=user_id, tbl_id=table_id)
 
     def select_formation(self, user_id, table_id):
-        if not self.formation_exists(user_id, table_id):
-            raise StorageConflict("formation not found")
         self.connection.sync(tables.CharacterFormation(user_id, table_id))
 
     def formation_data(self, user_id):

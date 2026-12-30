@@ -4,8 +4,6 @@ from contextlib import contextmanager
 
 from .tables import PlayerSaves
 
-TUTORIAL_CLEAR = 9
-
 
 class StorageError(Exception):
     """Database failure without driver details in the protocol."""

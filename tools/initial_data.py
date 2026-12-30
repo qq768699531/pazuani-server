@@ -1,10 +1,10 @@
 """仅在建库时写入道具和卡池，名单沿用后台的发布校验。"""
 
 from database import definitions, tables
-from database.gacha import (
-    EXTRA_TABS, MEDAL_POOLS, POOL_KINDS, boss_offer, read_configs, replace_entries, roster_kind,
-)
-from database.player import BIG_BOSS_TICKET, BIG_BOSS_TICKET_ICON, BLACK_SCROLL
+from database.gacha import boss_offer, read_configs, replace_entries
+from game.draw_pools import EXTRA_TABS, MEDAL_POOLS, POOL_KINDS, SHARED_ROSTERS, roster_kind
+from game.battle_drops import BIG_BOSS_TICKET, BIG_BOSS_TICKET_ICON
+from game.tutorial import BLACK_SCROLL
 from game import character_definitions, draw_settings, gacha
 
 
@@ -205,7 +205,7 @@ def _seed_rosters(connection, rosters, *, open_tabs):
             continue
         if kind == "boss" and boss_offer(connection) != (None, None):
             continue
-        replace_entries(connection, kind, ((char, 1) for char in roster), 0)
+        replace_entries(connection, kind, ((char, 1) for char in roster), 0, SHARED_ROSTERS)
         if open_tabs:
             for tab, (title, description) in open_tabs.items():
                 if tab not in configs or roster_kind(tab) != kind:

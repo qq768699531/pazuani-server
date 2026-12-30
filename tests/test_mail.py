@@ -1,3 +1,4 @@
+from game.automatic_rewards import deliver_mail
 import tempfile
 import unittest
 from concurrent.futures import ThreadPoolExecutor
@@ -30,9 +31,9 @@ class MailTests(unittest.TestCase):
     def test_delivery_301_discards_oldest_unread_reward_and_keeps_other_inboxes(self):
         mail_fixtures.deliver(self.db, "b", "first", "b", "", "2025-12-31", False, money=7)
         with core.transaction(self.db, MailTransaction) as tx:
-            tx.deliver_mail("a", "first", "a", "", "2025-12-31", 0, 123, 0)
+            deliver_mail(tx, "a", "first", "a", "", "2025-12-31", 0, 123, 0)
             for n in range(299):
-                tx.deliver_mail("a", str(n), "a", "", "2026-01-01", 0, 0, 0)
+                deliver_mail(tx, "a", str(n), "a", "", "2026-01-01", 0, 0, 0)
         self.assertEqual(mail_fixtures.count(self.db, "a")["notOpenNum"], 300)
         mail_fixtures.deliver(self.db, "a", "last", "last", "", "2026-01-02", False, money=5)
         self.assertEqual(mail_fixtures.count(self.db, "a")["notOpenNum"], 300)

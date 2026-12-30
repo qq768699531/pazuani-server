@@ -51,3 +51,14 @@ def active(db, catalog):
     rows = store.active(db, server_clock.unix_seconds())
     validate(rows, catalog)
     return rows
+
+
+def configuration(db, catalog, changes=None):
+    if not catalog:
+        raise ValueError("武将定义尚未加载")
+    if changes is None:
+        return store.read(db)
+    if not isinstance(changes["expected"], str) or not changes["expected"]:
+        raise ValueError("缺少武将加成配置版本")
+    validate(changes["rows"], catalog)
+    return store.save(db, changes["rows"], changes["expected"])

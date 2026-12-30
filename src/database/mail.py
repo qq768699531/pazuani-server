@@ -5,8 +5,6 @@ from .core import StorageConflict, require_save
 from .activities import Activities
 from .tables import ActivityProgress as Metric, MailRewards as Reward, PlayerMail as Mail
 
-# Android mypage_msg 686. A new delivery displaces the oldest message and its attachments.
-MAIL_LIMIT = 300
 _MATCH = and_(Mail.user_id == Reward.user_id, Mail.uid == Reward.uid)
 
 
@@ -22,10 +20,10 @@ def mail_details(user, uid=None):
 
 
 class MailTransaction(Activities):
-    def deliver_mail(self, user_id, uid, subject, body, received_at, is_html, money, anitama, *,
-                     item_id=None, item_num=0):
+    def insert_mail(self, user_id, uid, subject, body, received_at, is_html, money, anitama, *,
+                    item_id, item_num, limit):
         require_save(self.connection, user_id)
-        expired = [row[3] for row in self.mail_page(user_id, 2**31 - 1, MAIL_LIMIT - 1)]
+        expired = [row[3] for row in self.mail_page(user_id, 2**31 - 1, limit - 1)]
         if expired:
             for model in (Mail, Reward):
                 self.connection.execute(delete(model).where(model.user_id == user_id, model.uid.in_(expired)))

@@ -1,7 +1,7 @@
 from collections import Counter
 from itertools import product
 
-from database.evolution_materials import BY_NAME
+from game.evolution_materials import BY_NAME
 from tools import build_awakening_rules
 from tools.character_data import character_reference
 from tools.character_data.character_sources import research_data

@@ -1,4 +1,5 @@
 """Persistent shared raid. Only the finder and invited friends can join."""
+from game import draw_pools
 import math
 import threading
 from datetime import datetime, timezone
@@ -6,9 +7,8 @@ from enum import auto, Enum
 
 from database import core
 from database.activities import Activities
-import database.gacha
 import database.gift_store
-from database.player import BIG_BOSS_TICKET
+from game.battle_drops import BIG_BOSS_TICKET
 from game import battles, character_inventory, friends, gacha, gifts, puzzle_rules, server_clock, wallet
 
 
@@ -48,7 +48,7 @@ def give_item(tx, user, item, amount):
 
 
 def give_medals(tx, user, kind, amount):
-    give_item(tx, user, database.gacha.UNIT_COSTS[kind].item, amount)
+    give_item(tx, user, draw_pools.UNIT_COSTS[kind].item, amount)
 
 
 def _new(tx, user, catalog, level, now):
@@ -56,7 +56,7 @@ def _new(tx, user, catalog, level, now):
     char = battles.enemy(tx, user, "raid", level, catalog)
     # GameDirector 0x78F830 treats the single enemy's race 1 as an ordinary fight.
     param = dict(catalog[char]["param"], em_race=2, em_race_name="妖魔")
-    number = tx.public_id(user)
+    number = friends.public_id(tx, user)
     maximum = 500 * min(level, 100)
     boss = dict(name=param["em_name"], lv=level, modelID=param["model_id"],
                 attributeID=param["em_attribute"], raceName=param["em_race_name"],
@@ -101,7 +101,7 @@ def _history(tx, db, user, raid, now, page, catalog):
                          attackTotalValue=hit["damage"], attackNum=hit["count"], rank=len(rows)+1,
                          point=hit["points"], equip_array=party))
     start = max(0, page-1)*10
-    return dict(bossParam=_boss(raid, now, tx.public_id(user) == raid["boss"]["finderID"]),
+    return dict(bossParam=_boss(raid, now, friends.public_id(tx, user) == raid["boss"]["finderID"]),
                 historys=rows[start:start+10], pageNo=page, pageNum=(len(rows)+9)//10, bigbossNum=len(rows))
 
 
@@ -235,7 +235,7 @@ def result(tx, reader, user, data, now):
     if "outcome" not in run and not boss["escaped"]:
         del raid["fighting"][user]
         if actual:
-            hit = raid["hits"].setdefault(str(tx.public_id(user)), dict(
+            hit = raid["hits"].setdefault(str(friends.public_id(tx, user)), dict(
                 account=user, count=0, damage=0, damage_points=0, points=0))
             hit["count"] += 1
             hit["damage"] += actual
@@ -374,7 +374,7 @@ def handle(db, user, action, data, catalog):
             own["shared"] = True
             tx.store(user, "raid", own)
             return {}
-        number = data.get("finder_id", tx.public_id(user))
+        number = data.get("finder_id", friends.public_id(tx, user))
         if type(number) is not int or not 0 < number < 2**31:
             raise ValueError("invalid finder")
         owner = tx.registered_account(number)
@@ -395,7 +395,7 @@ def handle(db, user, action, data, catalog):
         _check(boss, data)
         if action == "bigboss_ready":
             return dict(bossParam=boss, bpRates=[dict(point=p, atkRate=r) for p,r in battles.RATES.items()],
-                        userID=str(tx.public_id(user)))
+                        userID=str(friends.public_id(tx, user)))
         if action == "bigboss_battleSeq":
             return _start(tx, user, owner, boss, raid, data, catalog)
         raise LookupError("unknown raid request")

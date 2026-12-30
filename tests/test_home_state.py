@@ -8,7 +8,7 @@ from tests.mysql_instance import seed_db, test_db
 from game import commander_state
 from database import core
 from database.commander import CommanderTransaction
-from game import home_state
+from game import tutorial
 from game import numeric_rules
 from game import recovery
 from . import fixtures
@@ -111,13 +111,13 @@ class HomeStateTests(unittest.TestCase):
         with core.transaction(self.db, CommanderTransaction) as transaction:
             recovery.initialize_in_transaction(transaction, "a", rules, 10, 3, now=100)
         with ThreadPoolExecutor(max_workers=4) as pool:
-            results = list(pool.map(lambda _: home_state.consume_tutorial_bp(
+            results = list(pool.map(lambda _: tutorial.consume_bp(
                 self.db, "a", self.commander, self.resources, now=100), range(6)))
         self.assertEqual(results, [{"m_bp_rec_all": 3600}] * 6)
         self.assertEqual(self.project()["user_status"]["bp"], 2)
-        self.assertEqual(home_state.record_tutorial_boss_result(self.db, "a", 10, 1.0), 2)
-        self.assertEqual(home_state.record_tutorial_boss_result(self.db, "a", 10, 1.0), 2)
-        self.assertIsNone(home_state.record_tutorial_boss_result(self.db, "a", 11, 1.0))
+        self.assertEqual(tutorial.boss_result(self.db, "a", 10, 1.0), (2, 90))
+        self.assertEqual(tutorial.boss_result(self.db, "a", 10, 1.0), (2, 90))
+        self.assertIsNone(tutorial.boss_result(self.db, "a", 11, 1.0))
         self.assertTrue(player_fixtures.mark_tutorial_complete(self.db, "a"))
         self.assertEqual(self.project()["user_status"]["bp"], 2)
         self.assertEqual(self.project(now=3700)["user_status"]["bp"], 3)
@@ -129,7 +129,7 @@ class HomeStateTests(unittest.TestCase):
         with mock.patch.object(CommanderTransaction, "record_tutorial_resource_use",
                                side_effect=RuntimeError("receipt failed")):
             with self.assertRaises(RuntimeError):
-                home_state.consume_tutorial_bp(self.db, "a", self.commander, self.resources, now=100)
+                tutorial.consume_bp(self.db, "a", self.commander, self.resources, now=100)
         self.assertEqual(self.project()["user_status"]["bp"], 3)
         with core.transaction(self.db, CommanderTransaction) as transaction:
             self.assertIsNone(transaction.tutorial_resource_use("a"))

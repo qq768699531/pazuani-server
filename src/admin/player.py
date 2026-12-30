@@ -9,7 +9,7 @@ from database.activities import Activities
 from database.core import revision
 from database.mail import mail_details
 from database.restaurant import RestaurantTransaction
-from game import commander_state, friends, numeric_rules, preferences, recovery, restaurant, server_clock
+from game import commander_state, friends, numeric_rules, preferences, restaurant
 from game.domain.recovery import Rules
 from game.domain.numeric_rules import validate_display_name, validate_home_settings
 
@@ -94,40 +94,6 @@ def friend_detail(path, user_id):
         return {**data, "revision": revision(data)}
 
 
-def _edit_progress(transaction, user_id, values, changes):
-    text = values["experience"]
-    if not isinstance(text, str) or not re.fullmatch(r"0|[1-9][0-9]{0,4095}", text):
-        raise ValueError("invalid commander experience")
-    experience = int(text)
-    commander_rules = numeric_rules.load_commander_progression(transaction.connection)
-    resource_rules = numeric_rules.load_recovery_rules(transaction.connection)
-    old_position = commander_state.position(transaction, user_id, commander_rules)
-    old_rules = commander_state.recovery_rules(old_position.level, resource_rules)
-    transaction.save_commander_experience(user_id, experience)
-    position = commander_state.position(transaction, user_id, commander_rules)
-    rules = commander_state.recovery_rules(position.level, resource_rules)
-    now = server_clock.unix_seconds()
-    if old_rules.stamina_max != rules.stamina_max:
-        try:
-            settled = recovery.update_in_transaction(transaction, user_id, old_rules, now=now)
-        except recovery.RecoveryConflict as error:
-            raise ValueError(str(error)) from error
-        for key in ("stamina", "bp"):
-            if key not in changes:
-                values[key] = settled[key]
-    for key, label, limit in (("stamina", "stamina", rules.stamina_storage_limit),
-                              ("bp", "BP", rules.bp_storage_limit)):
-        if type(values[key]) is not int or not 0 <= values[key] <= limit:
-            raise ValueError(f"invalid {label}")
-    previous = transaction.read(user_id)
-    stamina_anchor = now if "stamina" in changes else previous[1]
-    bp_anchor = now if "bp" in changes else previous[3]
-    transaction.connection.change(
-        tables.PlayerRecovery,
-        dict(stamina=values["stamina"], bp=values["bp"], stamina_anchor=stamina_anchor,
-             bp_anchor=bp_anchor, stamina_max=rules.stamina_max), user_id=user_id)
-
-
 def update_section(path, user_id, section, changes, expected):
     validate_user_id(user_id)
     if (not isinstance(section, str) or section not in _FIELDS or not isinstance(changes, dict) or not changes
@@ -161,7 +127,7 @@ def update_section(path, user_id, section, changes, expected):
                 transaction, user_id, rate, values["realtime_countdown_end"],
                 fullness_changed="manpuku_rate" in changes)
         else:
-            _edit_progress(transaction, user_id, values, changes)
+            commander_state.edit_progress(transaction, user_id, values, changes)
         return _section(transaction, user_id, section)
 
 

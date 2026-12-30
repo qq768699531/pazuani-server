@@ -50,13 +50,9 @@ def active(db, now):
 def save(db, rows, expected):
     """Replace the validated schedule under one revision lock, including empty saves."""
     values = []
-    last_end = {}
     for row in sorted(rows, key=lambda item: (item["chara_id"], item["start_date"])):
-        chara_id, start, end = row["chara_id"], row["start_date"], row["end_date"]
-        if chara_id in last_end and start < last_end[chara_id]:
-            raise ValueError("overlapping character boosts")
-        last_end[chara_id] = end
-        values.append(tables.CharaBoost(None, chara_id, start, end, row["atk_rate"], *(int(row[k]) for k in STAGES)))
+        values.append(tables.CharaBoost(None, row["chara_id"], row["start_date"], row["end_date"],
+                                        row["atk_rate"], *(int(row[k]) for k in STAGES)))
     with core.transaction(db) as connection:
         # The MySQL adapter locks this singleton FOR UPDATE.
         if _revision(connection) != expected:

@@ -2,6 +2,7 @@
 # INetReqGiftParamList 返回礼包列表，资格与领取凭据独立于按月签到。
 # 首页并发打开时，记录领取与写入库存须一起提交。
 # [资料来源](../../docs/SOURCES.md#赠礼与抽取)
+from uuid import uuid4
 from datetime import datetime, timezone
 from threading import Lock
 
@@ -22,12 +23,91 @@ from game.domain.numeric_rules import is_client_int
 _claim_gate = Lock()
 
 
+def login(tx, user, now):
+    day = now // 86400
+    previous = tx.value(user, "gift.login", -1)
+    if previous >= day:
+        return
+    tx.put(user, "gift.login", day)
+    if previous >= 0:
+        conn = tx.connection.reader(shared=True)
+        for campaign, in store.return_campaigns(conn, now, day - previous):
+            key = "gift.earned." + campaign
+            tx.put(user, key, tx.value(user, key) + 1)
+
+
+def validate_character_level(level, maximum):
+    if not 1 <= level <= maximum:
+        raise ValueError(f"武将奖励等级 {level} 超出范围 1–{maximum}")
+
+
+def valid_collection_number(number):
+    return number > 0
+
+
+def check_scheduled_rewards(reader, character, now, *, maximum=None, collection_no=None):
+    for campaign, ordinal, level in store.scheduled_rewards(reader, character, now):
+        try:
+            if collection_no is not None and not valid_collection_number(collection_no):
+                raise ValueError("礼包武将需要正数图鉴号")
+            if maximum is not None:
+                validate_character_level(level, maximum)
+        except ValueError as error:
+            raise ValueError(f"活动 {campaign} 第 {ordinal + 1} 项武将 {character}，{error}") from error
+
+
+def material_conflicts(held, configured):
+    return [field for field, old, new in zip(store.MATERIAL[1:], held, configured, strict=True) if old != new]
+
+
+def _check_materials(conn, definitions):
+    if not definitions:
+        return
+    proposed = {row["id"]: tuple(row[k] for k in store.MATERIAL[1:]) for row in definitions}
+    for key, *held in store.held_materials(conn):
+        if key in proposed:
+            conflicts = material_conflicts(held, proposed[key])
+            if conflicts:
+                raise ValueError(f"进化素材 {key} 与玩家库存冲突，字段 {', '.join(conflicts)}")
+
+
+def _publish(conn, rows, definitions, now):
+    _check_materials(conn, definitions)
+    existing = {row["id"]: row for row in store.campaigns(conn)}
+    for row in rows:
+        key = row["id"]
+        if not key:
+            row["id"] = uuid4().hex
+            continue
+        old = existing.pop(key, None)
+        if old is None or old["kind"] != row["kind"]:
+            raise ValueError("活动编号重复、失效或更改了礼包类型")
+        # Only a return campaign reopened after expiry starts a new earning period.
+        if old["kind"] == "return" and old["ends"] <= now < row["ends"]:
+            store.remove_metrics(conn, ("gift.earned." + key, "gift.claimed." + key))
+            row["id"] = uuid4().hex
+    store.replace(conn, rows, definitions)
+
+
+def configuration(db, catalog, changes=None):
+    with core.transaction(db, write=changes is not None) as conn:
+        version = store.revision(conn)
+        items = store.items(conn)
+        if changes is not None:
+            validate(changes["rows"], catalog, items, material_map(changes["materials"]))
+            if version != changes["expected"]:
+                raise store.Conflict
+            _publish(conn, changes["rows"], changes["materials"], server_clock.unix_seconds())
+            version = store.revision(conn)
+        return version, items, store.campaigns(conn), store.materials(conn)
+
+
 def text(s):
     return isinstance(s, str) and "\0" not in s
 
 
 def available(key, row):
-    return (row and not row.get("resource_only") and store.valid_collection_number(row.get("collection_no", 0))
+    return (row and not row.get("resource_only") and valid_collection_number(row.get("collection_no", 0))
             and row.get("model_id", 0) > 0 and "param" in row and "awake_param" in row
             and not character_collection.is_artwork_only(key, row))
 
@@ -68,7 +148,7 @@ def validate(rows, catalog, items, materials):
                 unit = catalog.get(key)
                 if not available(key, unit):
                     raise ValueError("武将不可用")
-                store.validate_character_level(r["level"], unit["param"]["em_maxlv"])
+                validate_character_level(r["level"], unit["param"]["em_maxlv"])
             elif r["level"] or not (
                     (kind == "item" and key in items and items[key][1].strip())
                     or (kind == "material" and key in materials)
@@ -92,7 +172,7 @@ def fits(tx, user, rewards, items, materials):
         if pair not in counts:
             if kind == "material":
                 held = tx.evolution_item_details(user, key)
-                if held and store.material_conflicts(held[1:], materials[key]):
+                if held and material_conflicts(held[1:], materials[key]):
                     raise ValueError("conflicting material definition")
             else:
                 held = store.item_balance(conn, user, key)

@@ -1,12 +1,13 @@
 """Friend views and ordinary battle support."""
 
+import secrets
+from game import draw_pools
 from game import character_inventory
 from game import commander_state
 from database import core
 from database.activities import Activities
 from database.friends import Friends
 import database.friends
-import database.gacha
 import database.player
 from game import numeric_rules
 from game import preferences
@@ -93,6 +94,87 @@ def helper_skills(tx, account, catalog):
     if account is None:
         return ()
     return helper_leader(tx, account, catalog)["skill"]
+
+
+def _helper_number():
+    # Eight digits keep non-player aliases outside the entire SDK sequence.
+    return 10_000_000 + secrets.randbelow(90_000_000)
+
+
+def public_id(tx, user):
+    row = tx.stored_number(user)
+    if row:
+        return row[0]
+    if not tx.save_exists(user):
+        raise LookupError("missing player")
+    # Player numbers are authoritative across SDK, search, battles and ranking.
+    candidate = int(user) if user.isascii() and user.isdecimal() and len(user) <= 10 else 0
+    numeric = 0 < candidate < 2**31 and str(candidate) == user
+    while True:
+        if not numeric:
+            candidate = _helper_number()
+            if tx.save_exists(str(candidate)):
+                continue
+        if tx.reserve_number(user, candidate):
+            return candidate
+        # The initial snapshot can predate another registration of this
+        # player. Read the winning row only after the unique key conflict.
+        current = tx.stored_number(user, lock=True)
+        if current and (not numeric or current[0] == candidate):
+            return current[0]
+        if numeric:
+            raise LookupError("player number already assigned")
+
+
+def account(tx, number):
+    # Don't take a gap lock on the unique index before inserting a new
+    # mapping. Revalidate existing aliases with a current read.
+    reader = Friends(tx.connection.reader())
+    if reader.registered_account(number) is not None:
+        return tx.registered_account(number)
+    user = str(number)
+    if tx.save_exists(user) and public_id(tx, user) == number:
+        return user
+    return None
+
+
+def change_friendship(tx, user, other, action, now):
+    pair = sorted((user, other))
+    if action == "friend_pending_delete":
+        tx.cancel(user, other)
+    elif action == "delete_friend":
+        tx.remove_pair(*pair)
+        tx.cancel(other, user)
+    elif other in tx.friends(user):
+        return True
+    elif action == "request_friend":
+        if other in tx.incoming(user):
+            return False
+        tx.request(user, other)
+    elif action == "approval_friend":
+        if not tx.cancel(other, user):
+            return False
+        tx.cancel(user, other)
+        # Allocate both public IDs in the same transaction as acceptance.
+        for member in pair:
+            public_id(tx, member)
+        tx.insert_pair(*pair, now)
+    else:
+        raise ValueError("unknown friendship operation")
+    return True
+
+
+def record_invitations(tx, user, ids):
+    day = server_clock.unix_seconds() // 86400
+    # INetReqAddInviteMobatomoList reports the SDK selection. No outbound messages.
+    log = tx.snapshot(user, "mobage.invites")
+    previous = log["ids"] if log and log["day"] == day else []
+    selected = sorted(set(previous).union(ids))
+    if len(selected) > 100:
+        raise LookupError("daily invite limit")
+    if selected != previous:
+        tx.store(user, "mobage.invites", dict(day=day, ids=selected))
+    return len(selected)
 
 
 def lock_participants(tx, user, public_id):
@@ -202,7 +284,7 @@ def support_notice(db, user):
         balance = tx.value(user, "friend")
         data = dict(friendNum=tx.value(user, "helpers"), wandererNum=tx.value(user, "wanderers"),
                     getPoint=tx.value(user, "support_pending"), nowPoint=balance,
-                    gachaPoint=max(0, database.gacha.draw_cost(tx.connection, "friend").amount - balance))
+                    gachaPoint=max(0, draw_pools.draw_cost(tx.connection, "friend").amount - balance))
         if data["getPoint"]:
             for key in ("helpers", "wanderers", "support_pending"):
                 tx.put(user, key, 0)
@@ -231,8 +313,8 @@ def _change_friendship(db, tx, user, other, action, linked, rules, full):
             outgoing = user in tx.incoming(other)
             if outgoing or other in tx.incoming(user):
                 return dict(result=3, status=outgoing, full=False, rem_friend=reminder)
-    at_limit = full or len(linked) >= _summary(tx, user, rules, tx.public_id(user))["max_friend"]
-    ok = other in linked or (not at_limit and tx.change(user, other, action, server_clock.unix_seconds()))
+    at_limit = full or len(linked) >= _summary(tx, user, rules, public_id(tx, user))["max_friend"]
+    ok = other in linked or (not at_limit and change_friendship(tx, user, other, action, server_clock.unix_seconds()))
     result = {"result": 0 if ok else 1, "status": ok, "full": full}
     if action == "request_friend":
         result["rem_friend"] = reminder
@@ -261,7 +343,7 @@ def handle(db, user, action, payload, catalog, *, assets=None):
         raise ValueError("big_boss must be boolean")
     if action == "invite_code":
         with core.transaction(db, Friends) as tx:
-            return {"user_id": tx.public_id(user)}
+            return {"user_id": public_id(tx, user)}
     rules = numeric_rules.load_commander_progression(db)
     with core.transaction(db, Activities) as tx:
         now = server_clock.unix_seconds()
@@ -277,7 +359,7 @@ def handle(db, user, action, payload, catalog, *, assets=None):
             if action == "battle_friend_list":
                 leaders = _helper_leaders(view, user, keys, catalog, assets)
                 keys = [key for key in keys if key in leaders]
-            rows = [(key, _summary(view, key, rules, tx.public_id(key))) for key in keys]
+            rows = [(key, _summary(view, key, rules, public_id(tx, key))) for key in keys]
             offers = {row["friend_id"]: _support_status(view, user, row["friend_id"], key in linked, now)
                       for key, row in rows if key in linked or action == "battle_friend_list"}
             if action == "battle_friend_list":
@@ -315,7 +397,7 @@ def handle(db, user, action, payload, catalog, *, assets=None):
                     # first, without loading a profile or assigning a new ID.
                     if tx.registered_account(target) not in (None, candidate):
                         raise LookupError("friend unavailable")
-                    tx.change(user, candidate, action, server_clock.unix_seconds())
+                    change_friendship(tx, user, candidate, action, server_clock.unix_seconds())
                     return {}
                 if candidate not in present:
                     # Account deletion removes invitations. MyPageFriendApproval
@@ -323,14 +405,14 @@ def handle(db, user, action, payload, catalog, *, assets=None):
                     if action == "approval_friend":
                         return dict(result=1, status=False, full=False)
                     raise LookupError("friend unavailable")
-            other = tx.account(target) if target else None
+            other = account(tx, target) if target else None
             if not other or (other == user and action != "teaminfo") or (changing and other != candidate):
                 # 0x56B290 checks for a missing response before accessing equip.
                 # A nonzero header id instead takes the generic title error path.
                 if action == "check_friend":
                     return None
                 raise LookupError("friend unavailable")
-            summary = _summary(tx, other, rules, tx.public_id(other))
+            summary = _summary(tx, other, rules, public_id(tx, other))
             if action == "teaminfo":
                 metric = f"raid_points.{now // 604800}"
                 score, rank = tx.value(other, metric), tx.rank(other, metric)

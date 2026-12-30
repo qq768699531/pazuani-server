@@ -23,7 +23,11 @@ class PackageTests(unittest.TestCase):
                     if name.startswith(("game/", "database/", "resources/")):
                         package.extract(name, folder)
             result = subprocess.run([sys.executable, "-E", "-B", "-c", """
-import game, importlib, pkgutil, sys
+import database, importlib, pkgutil, sys
+for module in pkgutil.walk_packages(database.__path__, "database."):
+    importlib.import_module(module.name)
+assert not {"game", "admin", "host", "client", "web"}.intersection(sys.modules)
+import game
 for module in pkgutil.walk_packages(game.__path__, "game."):
     importlib.import_module(module.name)
 assert not {"admin", "host", "client", "web", "http.server"}.intersection(sys.modules)

@@ -8,24 +8,7 @@ from pathlib import Path
 from threading import Lock
 from time import monotonic
 
-from sqlalchemy import and_, column, select, table
-
-from database.tables import CharacterModels
-
-
-# avatar 和 portrait 是 Directus 管理的不可见虚拟列，不参与游戏表同步。
-_FILES = table("directus_files", column("id"), column("storage"), column("type"), column("filename_disk"))
-
-
-def _image_links(keys):
-    avatar, portrait = _FILES.alias("avatar_file"), _FILES.alias("portrait_file")
-    return (select(CharacterModels.id, CharacterModels.model_id, avatar.c.filename_disk, portrait.c.filename_disk)
-            .select_from(CharacterModels)
-            .join(avatar, and_(avatar.c.id == column("avatar"), avatar.c.storage == "local",
-                               avatar.c.type == "image/png"))
-            .join(portrait, and_(portrait.c.id == column("portrait"), portrait.c.storage == "local",
-                                 portrait.c.type == "image/png"))
-            .where(CharacterModels.id.in_(keys)))
+from database.catalog_queries import image_links
 
 
 def png_version(name):
@@ -77,7 +60,7 @@ class CatalogFiles:
         missing = list(models.keys() - result.keys())
         if missing:
             with self.pool.connection() as db:
-                rows = db.execute(_image_links(missing)).fetchall()
+                rows = db.execute(image_links(missing)).fetchall()
             updates = {}
             for key, model, avatar, portrait in rows:
                 if model != models[key]:

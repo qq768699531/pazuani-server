@@ -1,11 +1,11 @@
 """Published v63000 black scroll page and campaign draw."""
 
+from game import draw_pools
 from concurrent.futures import ThreadPoolExecutor
 
 from tests import player_fixtures
 from database import core
 from database.activities import Activities
-import database.gacha
 from game import tutorial_catalog
 from tests import fixtures, test_character_definitions, test_simulated_routes
 
@@ -42,8 +42,8 @@ class BlackScrollTests(test_simulated_routes.SignedRequestCase):
         self.grant_scrolls(1)
         fixtures.open_pool(self.db, "black", [73])
         self.assertEqual(self.post("request_gacha_param2")["black"]["numExec"], 1)
-        previous = database.gacha.pools_for(self.db, "black")
-        database.gacha.save_pools(self.db, "black", [], previous["revision"], {73})
+        previous = draw_pools.pools_for(self.db, "black")
+        draw_pools.save_pools(self.db, "black", [], previous["revision"], {73})
         self.post("request_campaign_gacha", gacha_id=24, expected=400)
         fixtures.open_pool(self.db, "black", [89])
         self.catalog[89]["resource_only"] = True

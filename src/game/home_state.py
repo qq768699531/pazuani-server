@@ -1,13 +1,13 @@
 """Home responses from persisted state and provisional editable numeric rules."""
 
+from game import draw_pools
+from game import tutorial as tutorial_rules
 from game import cat_battles, challenge_battles, event_battles, gacha, raids
 from game import character_inventory
 from game import commander_state
 from database import core
 from database.activities import Activities
 from database.commander import CommanderTransaction
-import database
-import database.player
 from game import numeric_rules
 from game import recovery
 from game import server_clock
@@ -181,7 +181,7 @@ def _activity_panel(tx, user, catalog, db, now, tutorial, assets):
         campaign.update(bigBoss=count, bigbossStartTime=end - 604800, bigbossEndTime=end)
     configs = gacha.visible_configs(tx, catalog, now) if catalog else {}
     return dict(friend_p=tx.value(user, "friend"), campaign=campaign,
-                gachaPossible=any(c.is_open(now) for c in configs.values()),
+                gachaPossible=any(draw_pools.is_open(c, now) for c in configs.values()),
                 survival_id=challenges, tough_enemy_id=challenges,
                 **event_battles.home(tx, user, events, db, assets))
 
@@ -204,7 +204,7 @@ def _mypage_snapshot(db, user_id, commander_rules, resource_rules, now, catalog,
         leader = next((unit for unit in selected["charaList"] if unit["char_id"] != -1), None)
         if leader is None:
             raise HomeUnavailable("formation_has_no_character")
-        summary = database.player.mypage_summary(reader, user_id)
+        summary = tutorial_rules.mypage_summary(reader, user_id)
         if summary is None:
             raise HomeUnavailable("save_missing")
         data.update(_activity_panel(activities, user_id, catalog, db, now, summary["new_tutorial"], assets))
@@ -218,33 +218,3 @@ def _mypage_snapshot(db, user_id, commander_rules, resource_rules, now, catalog,
             if chara_id is None:
                 raise HomeUnavailable("tutorial_selection_missing")
         return data, chara_id, character_inventory.FORMATION_TABLES, summary, limits
-
-
-def consume_tutorial_bp(db, user_id, commander_rules, resource_rules, *, now=None):
-    with core.transaction(db, CommanderTransaction) as transaction:
-        if not transaction.tutorial_pending(user_id):
-            return None
-        progress = commander_state.position(transaction, user_id, commander_rules)
-        rules = commander_state.recovery_rules(progress.level, resource_rules)
-        previous = transaction.tutorial_resource_use(user_id)
-        cost = resource_rules["bp_costs"]["boss_host"] if previous is None else 0
-        resources = recovery.update_in_transaction(
-            transaction, user_id, rules, resource="bp" if cost else None, amount=cost, now=now)
-        if resources is None:
-            raise LookupError("recovery state unavailable")
-        if previous is None:
-            transaction.record_tutorial_resource_use(user_id, resources["bp"])
-        return {"m_bp_rec_all": resources["bp_full"]}
-
-
-def record_tutorial_boss_result(db, user_id, damage, rate):
-    with core.transaction(db, CommanderTransaction) as transaction:
-        if not transaction.tutorial_pending(user_id):
-            return None
-        receipt = transaction.tutorial_resource_use(user_id)
-        if receipt is None:
-            return None
-        if receipt[1] is not None:
-            return receipt[0] if receipt[1:] == (damage, rate) else None
-        transaction.record_tutorial_resource_result(user_id, damage, rate)
-        return receipt[0]

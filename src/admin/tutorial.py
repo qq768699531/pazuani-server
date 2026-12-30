@@ -1,6 +1,7 @@
 """Monotonic tutorial edits without replaying rewards or changing event ledgers."""
 
 from database import core
+from game import tutorial as rules
 from database.inventory import InventoryTransaction
 from database.core import revision
 
@@ -14,7 +15,7 @@ def _tutorial(transaction, user_id):
     pending, completed, topics = row
     if (completed and pending is not None) or (not completed and pending is None):
         raise ValueError("tutorial state is inconsistent")
-    values = {"progress": core.TUTORIAL_CLEAR if completed else pending, "topics": topics}
+    values = {"progress": rules.TUTORIAL_CLEAR if completed else pending, "topics": topics}
     return {"values": values, "revision": revision(row), "completed": bool(completed)}
 
 
@@ -38,11 +39,11 @@ def update_tutorial(path, user_id, changes, expected, confirmed_complete=False):
             if (type(topics) is not int or not 0 <= topics < 2 ** 32
                     or topics | current["values"]["topics"] != topics):
                 raise ValueError("tutorial topic bits can only be added")
-            transaction.add_tutorial_topics(user_id, topics)
+            rules.add_topics(transaction, user_id, topics)
         if "progress" in changes:
-            if (changes["progress"] == core.TUTORIAL_CLEAR
+            if (changes["progress"] == rules.TUTORIAL_CLEAR
                     and not current["completed"] and not confirmed_complete):
                 raise ValueError("tutorial completion requires explicit confirmation")
-            if not transaction.advance_tutorial_progress(user_id, changes["progress"]):
+            if not rules.advance(transaction, user_id, changes["progress"]):
                 raise ValueError("tutorial progress cannot regress")
         return _tutorial(transaction, user_id)

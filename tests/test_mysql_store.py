@@ -132,7 +132,8 @@ class MySQLTests(unittest.TestCase):
 
     def test_reward_config_shared_but_admin_and_player_updates_exclusive(self):
         from unittest.mock import MagicMock
-        from database import core, gift_store, login_rewards
+        from database import core, gift_store
+        from game import login_rewards
         from database.gacha import GachaTransaction
         from database.mysql_store import Session
         db = Session(MagicMock())

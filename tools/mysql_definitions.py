@@ -6,7 +6,7 @@ from pathlib import Path
 
 from sqlalchemy import inspect, select
 
-from database.evolution_materials import BY_NAME
+from game.evolution_materials import BY_NAME
 from database.mysql_store import PRIMARY
 from database.rows import Definition
 from database.tables import GiftMaterials, MODELS

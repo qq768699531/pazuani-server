@@ -1,3 +1,4 @@
+from game import tutorial as tutorial_rules
 import copy
 import tempfile
 import unittest
@@ -200,9 +201,9 @@ class ExistingPlayerDomainTests(unittest.TestCase):
         self.assertEqual(tutorials.tutorial(self.path, "one"), state)
         self.assertEqual(database.player.played_story_events(self.path, "one"), events)
         self.assertEqual(tutorials.tutorial(self.path, "two"), before)
-        self.assertTrue(database.player.update_tutorial_progress(self.path, "one", 9))
-        self.assertFalse(database.player.update_tutorial_progress(self.path, "one", 8))
-        self.assertTrue(database.player.update_tutorial_topics(self.path, "one", 4))
+        self.assertTrue(tutorial_rules.update_tutorial_progress(self.path, "one", 9))
+        self.assertFalse(tutorial_rules.update_tutorial_progress(self.path, "one", 8))
+        self.assertTrue(tutorial_rules.update_tutorial_topics(self.path, "one", 4))
         with self.assertRaisesRegex(ValueError, "changed since"):
             tutorials.update_tutorial(self.path, "one", {"topics": 7}, state["revision"])
 

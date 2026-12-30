@@ -7,7 +7,7 @@ from datetime import datetime, timezone
 
 from database import core
 from database.activities import Activities
-from database import login_rewards, gift_store
+from game import gifts, login_rewards
 from game import automatic_rewards
 from game import server_clock
 
@@ -48,7 +48,7 @@ def request(db, user, mode):
         if state[1] and mode == 0:
             # Count the MyPageLoginEventWinTask request as a visit even without a reward sheet.
             tx.put(user, "login.last", now)
-            gift_store.login(tx, user, now)
+            gifts.login(tx, user, now)
         month = today.strftime("%Y-%m")
         try:
             rows = login_rewards.schedule(tx.connection.reader(shared=True), month)["rows"] if state[1] else []

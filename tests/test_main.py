@@ -1,3 +1,4 @@
+from game import tutorial as tutorial_rules
 import base64
 import json
 import io
@@ -553,7 +554,7 @@ class MainServerTests(unittest.TestCase):
                     self.assertEqual(database.player.starter_selection(server.db, payload["user_id"]), selection)
                     if selection == 0:
                         progress = self.signed_request(server, service.TUTORIAL_PROGRESS_UPDATE_PATH, {
-                            **payload, "progress": database.core.TUTORIAL_CLEAR})
+                            **payload, "progress": tutorial_rules.TUTORIAL_CLEAR})
                         self.assertEqual(progress.respond.call_args.args[0], 400)
                         self.assertEqual(database.player.starter_selection(server.db, payload["user_id"]), selection)
                     result = self.signed_request(server, "/~app03/v63000/request_battle_clr.php", {

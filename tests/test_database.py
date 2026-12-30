@@ -1,3 +1,4 @@
+from game import tutorial as tutorial_rules
 import tempfile
 import unittest
 
@@ -57,12 +58,16 @@ class DatabaseTest(unittest.TestCase):
                 tx.store("one", "battle.mission", {"ordinary": False})
             report = {key: index for index, (key, _, _) in enumerate(missions.GOALS)}
             report["defeat_enemy_array"] = [-(2 ** 31), 0, 2 ** 31 - 1]
+            self.assertFalse(missions.report(path, "one", report))
+            player_fixtures.mark_tutorial_complete(path, "one")
+            player_fixtures.mark_tutorial_complete(path, "two")
             self.assertTrue(missions.report(path, "one", report))
             self.assertTrue(missions.report(path, "one", report))
             self.assertFalse(missions.report(path, "one", dict(report, defeat_enemy_array=[])))
             self.assertFalse(missions.report(path, "two", report))
             self.assertTrue(player_fixtures.delete_save(path, "one"))
             player_fixtures.create_save(path, "one", 1)
+            player_fixtures.mark_tutorial_complete(path, "one")
             self.assertFalse(missions.report(path, "one", report))
             self.assertNotIn("settings", database.tables.PlayerHomeSettings.columns())
 
@@ -71,20 +76,20 @@ class DatabaseTest(unittest.TestCase):
             path = test_db(directory)
             player_fixtures.create_save(path, "1", 42)
             self.assertEqual(player_fixtures.tutorial_progress(path, "1"), 0)
-            self.assertTrue(database.player.update_tutorial_progress(path, "1", 3))
-            self.assertFalse(database.player.update_tutorial_progress(path, "1", 2))
+            self.assertTrue(tutorial_rules.update_tutorial_progress(path, "1", 3))
+            self.assertFalse(tutorial_rules.update_tutorial_progress(path, "1", 2))
             self.assertEqual(player_fixtures.tutorial_progress(path, "1"), 3)
-            self.assertTrue(database.player.update_tutorial_topics(path, "1", 1))
-            self.assertTrue(database.player.update_tutorial_topics(path, "1", 4))
+            self.assertTrue(tutorial_rules.update_tutorial_topics(path, "1", 1))
+            self.assertTrue(tutorial_rules.update_tutorial_topics(path, "1", 4))
             self.assertEqual(player_fixtures.tutorial_topics(path, "1"), 5)
-            self.assertTrue(database.player.update_tutorial_progress(path, "1", 9))
+            self.assertTrue(tutorial_rules.update_tutorial_progress(path, "1", 9))
             self.assertTrue(database.player.is_tutorial_complete(path, "1"))
             self.assertFalse(database.player.tutorial_pending(path, "1"))
             self.assertEqual(player_fixtures.tutorial_progress(path, "1"), 9)
             self.assertTrue(player_fixtures.mark_tutorial_complete(path, "1"))
-            self.assertFalse(database.player.update_tutorial_progress(path, "1", 8))
-            self.assertFalse(database.player.update_tutorial_progress(path, "missing", 9))
-            self.assertFalse(database.player.update_tutorial_topics(path, "missing", 1))
+            self.assertFalse(tutorial_rules.update_tutorial_progress(path, "1", 8))
+            self.assertFalse(tutorial_rules.update_tutorial_progress(path, "missing", 9))
+            self.assertFalse(tutorial_rules.update_tutorial_topics(path, "missing", 1))
 
     def test_missing_save_is_rejected_and_uncommitted_writes_roll_back(self):
         with tempfile.TemporaryDirectory() as directory:

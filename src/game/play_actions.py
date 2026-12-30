@@ -1,5 +1,6 @@
 """Signed account and inventory actions."""
 # 长按进入详情不等于请求武将说明。MyPageCharaStatusDetailTask 在 0x668ED0 检查说明标记和未知状态。
+from game import friends
 from database import core
 from database.activities import Activities
 import database.gacha
@@ -89,7 +90,7 @@ def _replace_evolved_slots(inv, user, catalog, source, target):
         if char is not None:
             slots[pos] = dict(id=char, sn=serial)
     for table in changed:
-        inv.replace_formation(user, table, tables[table])
+        character_inventory.replace_formation(inv, user, table, tables[table])
     character_inventory.validate_formation_costs(inv, user, catalog, changed)
 
 
@@ -131,7 +132,7 @@ def _equipment(tx, user, action, data, catalog, *, preview=False):
                     raise LookupError("missing costume change ticket")
                 tx.put(user, stock_actions.COSTUME_TICKET, tickets - 1)
         unit["costume_change_id"] = model
-    tx.synthesis_update_character(user, char, serial, unit)
+    tx.synthesis_update_character(user, char, serial, character_inventory.encode_character(unit))
     return {}
 
 
@@ -161,7 +162,7 @@ def handle(db, user, action, data, catalog, *, resources=None):
         if action == "invitecode_check":
             code = data.get("invite_code")
             valid = (isinstance(code, str) and code.isascii() and code.isdecimal() and len(code) <= 10
-                     and 0 < int(code) < 2**31 and tx.account(int(code)) not in (None, user))
+                     and 0 < int(code) < 2**31 and friends.account(tx, int(code)) not in (None, user))
             return dict(result=0 if valid else 1)
         if action == "CharaParameter":
             row = catalog[number(data, "em_id")]

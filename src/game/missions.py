@@ -1,10 +1,11 @@
 """Post-battle reports and the v63000 mission sheet."""
 # 战后任务上报和任务表读取是独立入口。本阵隐藏按钮不能证明没有战后上报。
+from game.automatic_rewards import deliver_mail
+from game import friends
 from datetime import datetime, timezone
 
-from database import core
+from database import core, tables
 from database.activities import Activities
-from database.mail import MailTransaction
 from game import server_clock
 
 GOALS = (
@@ -30,18 +31,20 @@ def _advance(tx, user, data):
     if total == before:
         return
     serial = tx.value(user, "sheet.serial", 1)
-    mailbox = MailTransaction(tx.connection)
     now = datetime.fromtimestamp(server_clock.unix_seconds(), timezone.utc).strftime("%Y-%m-%d %H:%M:%S")
     for _, threshold, money in REWARDS:
         if before < threshold <= total:
             title = "任務全達成" if threshold == len(LINES) else f"{threshold}列で{money}両"
-            mailbox.deliver_mail(user, f"mission-{serial}-{threshold}", title,
+            deliver_mail(tx, user, f"mission-{serial}-{threshold}", title,
                                  f"任務達成で{money}両！", now, 0, money, 0)
 
 
 def report(db, user, data):
     # INetReqMissionUpdateBattleParam sends counters without a battle or area ID.
     with core.transaction(db, Activities) as tx:
+        # MyPageResult jumps over INetReqMissionUpdateBattleParam for mode 2.
+        if not tx.connection.reader().exists(tables.TutorialCompleted, user_id=user):
+            return False
         receipt = tx.snapshot(user, "battle.mission")
         if not receipt:
             return False
@@ -54,7 +57,7 @@ def report(db, user, data):
 
 
 def sheet(tx, user):
-    common = dict(user_id=tx.public_id(user), em_difficulty=1)
+    common = dict(user_id=friends.public_id(tx, user), em_difficulty=1)
     serial = tx.value(user, "sheet.serial", 1)
     cells = []
     for index, (key, name, quota) in enumerate(GOALS):

@@ -4,9 +4,7 @@ import calendar
 from datetime import date
 import uuid
 
-from . import core
-from . import tables
-from .core import connect
+from database import core, tables
 
 
 class RevisionConflict(Exception):
@@ -49,7 +47,7 @@ def schedule(conn, month):
 
 def get(db, month):
     month_length(month)
-    with connect(db) as conn:
+    with core.connect(db) as conn:
         return schedule(conn, month)
 
 

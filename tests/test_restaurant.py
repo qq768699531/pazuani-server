@@ -9,13 +9,13 @@ from threading import Barrier
 from unittest import mock
 
 from tests import definition_fixtures, inventory_fixtures, player_fixtures
-from database import core
+from database import core, tables
 from database.core import StorageConflict
 from tests.mysql_instance import test_db
 import database
 import database.definitions
 import database.player
-from game import restaurant
+from game import character_inventory, restaurant
 from game import wallet
 from . import fixtures
 from .test_simulated_routes import SignedRequestCase
@@ -325,8 +325,11 @@ class RestaurantTests(unittest.TestCase):
         inventory_fixtures.save_formation(self.db, "a", None, [team(0, 0)])
         self.assertIsNone(restaurant.exit_restaurant(self.db, "a", now=self.now))
         inventory_fixtures.save_formation(self.db, "a", None, [team(0, 1)])
-        row = database.character.read_character_settings(self.db, "a", 1, 1)
-        self.assertEqual(row[8:10], (1, 1))
+        self.assertIsNone(character_inventory.read_character_settings(self.db, "a", 1, 1))
+        with core.transaction(self.db) as db:
+            db.add(tables.StarterSelections("a", 0))
+        self.assertTrue(character_inventory.read_character_settings(self.db, "a", 1, 1)["is_restaurant"])
+        self.assertFalse(character_inventory.read_character_settings(self.db, "a", 1, 0)["is_restaurant"])
         inventory_fixtures.save_formation(self.db, "a", None, [{"tblId": 0, "slotList": []}])
         before = self.resources()
         self.assertIsNone(restaurant.give(self.db, "a", 4))

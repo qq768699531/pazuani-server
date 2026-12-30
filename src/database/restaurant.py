@@ -1,4 +1,4 @@
-from sqlalchemy import func, select, update
+from sqlalchemy import delete, false, func, select, update
 
 from . import card_queries
 from . import tables
@@ -17,6 +17,18 @@ def _leader(user):
     return (select(Slot.char_id, Slot.serial_no, func.coalesce(State.manpuku_rate, 0))
             .select_from(Slot).join(Card, card_queries.same_card(Card, Slot))
             .outerjoin(State, State.user_id == Slot.user_id).where(card_queries.leader(user)))
+
+
+def clear_previous_leader(connection, user_id, char, serial, visit_fields):
+    before = select(Slot.char_id).where(card_queries.leader(user_id))
+    unchanged = before.where(Slot.char_id.is_not_distinct_from(char),
+                             Slot.serial_no.is_not_distinct_from(serial)).exists()
+    matching = unchanged if char is not None and serial is not None else false()
+    connection.execute(update(State).where(
+        State.user_id == user_id, ~unchanged).values(manpuku_rate=0))
+    connection.execute(delete(Metric).where(
+        Metric.user_id == user_id, Metric.metric.in_(visit_fields),
+        ~matching))
 
 
 class RestaurantTransaction(Activities):

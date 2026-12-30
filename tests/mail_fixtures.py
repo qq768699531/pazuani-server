@@ -1,5 +1,6 @@
 """为测试投递指定时间和附件的邮件。"""
 
+from game.automatic_rewards import deliver_mail
 from sqlalchemy import select
 
 from database import core
@@ -32,7 +33,7 @@ def deliver(db, user_id, uid, subject, body, received_at, is_html, *, money=0, a
             if existing != (subject, body, received_at, int(is_html), money, anitama, None, 0):
                 raise ValueError("conflicting mail delivery")
             return True
-        transaction.deliver_mail(user_id, uid, subject, body, received_at, int(is_html), money, anitama)
+        deliver_mail(transaction, user_id, uid, subject, body, received_at, int(is_html), money, anitama)
         return True
 
 

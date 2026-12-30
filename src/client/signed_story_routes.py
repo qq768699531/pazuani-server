@@ -1,5 +1,6 @@
 """Signed protocol routes for this business domain."""
 
+from game import tutorial as tutorial_rules
 import json
 import logging
 
@@ -61,13 +62,13 @@ def dispatch(self, payload):
             # MyPageBattle 0x5B75C8 is the only caller in Android 6.3.0.
             if type(progress) is not int or progress != 1:
                 raise ValueError("expected FORMATION_1")
-            updated = database.player.update_tutorial_progress(self.server.db, user_id, progress)
+            updated = tutorial_rules.update_tutorial_progress(self.server.db, user_id, progress)
         else:
             topics = payload.get("saw_tutorial_topics")
             if type(topics) is not int or not 0 <= topics < 2 ** 32:
                 raise ValueError("saw_tutorial_topics must be an unsigned 32-bit integer")
             # 本地已读提示位只增不减。
-            updated = database.player.update_tutorial_topics(self.server.db, user_id, topics)
+            updated = tutorial_rules.update_tutorial_topics(self.server.db, user_id, topics)
         if not updated:
             self.error_reason = ("tutorial_progress_regressed_or_pending_state_missing"
                                  if self.path == service.TUTORIAL_PROGRESS_UPDATE_PATH
@@ -77,7 +78,7 @@ def dispatch(self, payload):
         data = None
     elif self.path == service.TUTORIAL_CLEAR_PATH:
         user_id = service.parse_user_id(payload)
-        if not database.player.finish_first_play(
+        if not tutorial_rules.finish_first_play(
                 self.server.db, user_id, getattr(self.server, "tutorial_definitions", None)):
             self.error_reason = "tutorial_incomplete_or_reward_conflict"
             self.respond(409, {"error": "tutorial state unavailable"})
@@ -94,7 +95,7 @@ def dispatch(self, payload):
     elif self.path == service.USE_BP_PATH:
         user_id = service.parse_user_id(payload)
         try:
-            data = home_state.consume_tutorial_bp(
+            data = tutorial_rules.consume_bp(
                 self.server.db, user_id, numeric_rules.load_commander_progression(self.server.db),
                 numeric_rules.load_recovery_rules(self.server.db))
         except (LookupError, recovery.RecoveryConflict):
@@ -201,7 +202,7 @@ def dispatch(self, payload):
                    for name in ("session_id", "user_id", "device_id")):
             raise ValueError("session_id, user_id and device_id must be strings")
         if self.path == service.TUTORIAL_PROGRESS_PATH:
-            data = database.player.tutorial_status(self.server.db, payload["user_id"])
+            data = tutorial_rules.tutorial_status(self.server.db, payload["user_id"])
         elif self.path == service.TITLE_PARAM_PATH:
             if not isinstance(payload.get("vc"), str):
                 raise ValueError("vc must be a string")

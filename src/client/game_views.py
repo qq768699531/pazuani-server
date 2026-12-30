@@ -1,14 +1,14 @@
 """Compose the v63000 response templates from local state."""
+from game import draw_pools
 import json
 from copy import deepcopy
 
 from database import core
 from database.activities import Activities
-import database.gacha
 import database.gift_store
 from client import action_fields
 from client.simulated_catalog import VIEWS
-from game import character_evolution, gacha, missions, server_clock, shop_catalog, story_progress
+from game import friends, character_evolution, gacha, missions, server_clock, shop_catalog, story_progress
 from game.event_boards import number
 
 
@@ -23,7 +23,6 @@ def character_boosts(rows):
 
 
 def _invite(tx, user, data):
-    day = server_clock.unix_seconds() // 86400
     raw = data.get("mobafriend")
     if not isinstance(raw, str):
         raise ValueError("expected serialized Mobage IDs")
@@ -31,15 +30,7 @@ def _invite(tx, user, data):
     if not isinstance(ids, list) or len(ids) > 100 or any(
             type(i) is not int or not 0 < i < 2**31 for i in ids):
         raise ValueError("invalid invite list")
-    # INetReqAddInviteMobatomoList reports the SDK selection. No outbound messages.
-    log = tx.snapshot(user, "mobage.invites")
-    previous = log["ids"] if log and log["day"] == day else []
-    selected = sorted(set(previous).union(ids))
-    if len(selected) > 100:
-        raise LookupError("daily invite limit")
-    if selected != previous:
-        tx.store(user, "mobage.invites", dict(day=day, ids=selected))
-    return {"moba_num": len(selected)}
+    return {"moba_num": friends.record_invitations(tx, user, ids)}
 
 
 def visible_period(config, now):
@@ -52,7 +43,7 @@ def visible_period(config, now):
 def draw_panels(tx, user, catalog, configs, now, data):
     # 项目规则。仅展示开放且仍有可用定义的页签。
     def available(kind):
-        return kind in configs and configs[kind].is_open(now)
+        return kind in configs and draw_pools.is_open(configs[kind], now)
 
     def panel(kind, **params):
         config = configs[kind]
@@ -84,7 +75,7 @@ def draw_panels(tx, user, catalog, configs, now, data):
         data[kind] = tab
     steps = []
     for group, kind in gacha.steps(configs).items():
-        if configs[kind].is_open(now):
+        if draw_pools.is_open(configs[kind], now):
             tab = stepup(tx, user, catalog, configs[kind], group, now)
             if tab:
                 steps.append(tab)
@@ -118,21 +109,6 @@ def stepup(tx, user, catalog, config, group, now):
                  evoCharaModelIdList=[featured["model_id"]])
 
 
-def _open_draw_tab(tx, enabled, catalog):
-    now = server_clock.unix_seconds()
-    configs = database.gacha.read_configs(tx.connection)
-    tabs = gacha.steps(configs)
-    for group, kind in tabs.items():
-        config = configs.get(kind)
-        if enabled and config and config.is_open(now):
-            candidates = gacha.configured_pool(tx, catalog, kind)[0]
-            if candidates:
-                break
-    else:
-        return 0, "stepup", None, [], False
-    return group, kind, config, candidates, enabled
-
-
 def handle(db, user, action, data, catalog, enabled):
     if action == "boss_get_gacha_param":
         return gacha.boss_panel(db, user, catalog, number(data, "chara_id"), data.get("area_id"))
@@ -144,7 +120,8 @@ def handle(db, user, action, data, catalog, enabled):
                 raise ValueError("invalid shop request")
             return {"shop_items": shop_catalog.items(tx.connection)}
         if action in ("gacha_param", "get_select_stepup_gacha"):
-            group, kind, config, candidates, enabled = _open_draw_tab(tx, enabled, catalog)
+            group, kind, config = gacha.open_draw_tab(tx, enabled, catalog)
+            enabled = config is not None
         if not tx.save_exists(user):
             raise LookupError("missing save")
         if action == "shop_lucky_bag":
@@ -159,15 +136,10 @@ def handle(db, user, action, data, catalog, enabled):
             view.update(friend_p=tx.value(user, "friend"), syousyu=tx.item_count(user, 3),
                         daisyousyu=tx.item_count(user, 4), campaign=dict(active=enabled,
                         txt=config.description if enabled else "休止中"))
-            now = server_clock.unix_seconds()
-            configs = database.gacha.read_configs(tx.connection)
-            for pool in ("limited_friend", "friend"):
-                if (pool in configs and configs[pool].is_open(now) and catalog
-                        and gacha.configured_pool(tx, catalog, pool)[0]):
-                    params = gacha.material_panel(tx, user, pool, now)
-                    view["cost"].update(friendDef=params["defCost"], friendNow=params["nowCost"],
-                                        lunch=params["lunch"])
-                    break
+            params = gacha.friend_panel(tx, user, catalog)
+            if params:
+                view["cost"].update(friendDef=params["defCost"], friendNow=params["nowCost"],
+                                    lunch=params["lunch"])
             view["cost"].update(spDef=10, spNow=10, tenDef=100, tenNow=100,
                                 firstSp=not tx.value(user, kind))
             return view

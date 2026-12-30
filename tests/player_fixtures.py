@@ -5,7 +5,8 @@ from sqlalchemy.dialects.mysql import insert
 
 from database import player_queries as queries, tables
 from database.core import require_save, connect
-from database.player import delete_save_rows, tutorial_status
+from database.player import delete_save_rows
+from game.tutorial import tutorial_status
 from database.tables import (
     PlayerItems as Item, PlayerSaves as Save,
     TutorialTopics as Topics,

@@ -1,5 +1,6 @@
 """Dispatch signed v63000 activity, inventory and shop requests."""
 
+from game.battle_drops import BIG_BOSS_TICKET
 from database import core
 from database.activities import Activities
 import database.player
@@ -53,9 +54,6 @@ def _direct_draw(db, user, action, payload, catalog):
     group = payload.get("gacha_id", None if action == "campaign_gacha" else 1)
     if type(group) is not int or not 0 <= group < 2**31:
         raise ValueError("invalid campaign")
-    if action == "campaign_gacha" and (
-            group not in gacha.CAMPAIGN or not gacha.published_pool(gacha.CAMPAIGN[group][0])):
-        raise LookupError("campaign unavailable")
     if action == "stepup_gacha":
         draw_protocol.validate_stepup(payload, use_item=True)
         draw = gacha.draw_stepup(db, user, group, payload.get("local_request_id"), catalog)
@@ -92,7 +90,7 @@ def dispatch(handler, payload):
         catalog = getattr(server, "character_catalog", None)
         enabled = bool(catalog)
         if action.startswith("bigboss_") or (action == "use_item" and type(payload.get("item_id")) is int
-                                             and payload["item_id"] == database.player.BIG_BOSS_TICKET):
+                                             and payload["item_id"] == BIG_BOSS_TICKET):
             return raids.handle(db, user, action, payload, catalog)
         if action in challenge_battles.ACTIONS:
             return challenge_battles.handle(db, user, action, payload, catalog)

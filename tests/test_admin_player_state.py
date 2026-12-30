@@ -19,7 +19,8 @@ from game import preferences
 from game import recovery
 from game import server_clock
 from admin import definitions as admin_database
-from admin import player as state, pools as pool_forms
+from admin import player as state
+from game import draw_settings as pool_forms
 from . import fixtures
 
 

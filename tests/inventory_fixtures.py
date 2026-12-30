@@ -7,7 +7,7 @@ from database.character import CharacterInventoryTransaction
 from database import tables
 from game.character_collection import from_ids
 from game.character_inventory import (
-    InventoryConflict, _initialize_player, encode_character, equip_data, home_party_from_equipment,
+    FORMATION_SLOTS, InventoryConflict, _initialize_player, encode_character, equip_data, home_party_from_equipment,
     save_formation_in_transaction,
 )
 
@@ -50,7 +50,7 @@ def initialize_starter_inventory(db, user_id, character):
         if has_inventory_or_formation(transaction, user_id):
             raise InventoryConflict("character inventory already initialized")
         transaction.add_character(user_id, character["char_id"], character["serial_no"], data)
-        transaction.initialize_starter_formation(user_id, character["char_id"], character["serial_no"])
+        transaction.initialize_starter_formation(user_id, character["char_id"], character["serial_no"], FORMATION_SLOTS)
         return True
 
 

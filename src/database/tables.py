@@ -107,13 +107,6 @@ class DrawPoolConfig(Row):
     ends_at: Mapped[int | None] = mapped_column(mysql.BIGINT)
     enabled: Mapped[int] = mapped_column(mysql.BIGINT, default=0, server_default=text("0"))
 
-    def enabled_at(self, now):
-        return bool(self.enabled) and (self.ends_at is None or now < self.ends_at)
-
-    def is_open(self, now):
-        return self.enabled_at(now) and (self.starts_at is None or self.starts_at <= now)
-
-
 class DailyDrawLimits(Row):
     __tablename__ = "daily_draw_limits"
     __table_args__ = (

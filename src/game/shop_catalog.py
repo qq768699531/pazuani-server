@@ -6,7 +6,8 @@
 from enum import IntEnum
 import re
 
-from database import evolution_materials, gift_store
+from database import gift_store
+from game import evolution_materials
 from game import character_inventory, gacha, gifts, server_clock, shop_limits, wallet
 from game.event_boards import number
 

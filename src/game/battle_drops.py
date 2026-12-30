@@ -4,10 +4,12 @@
 
 import secrets
 
-from database.player import BIG_BOSS_TICKET, BIG_BOSS_TICKET_ICON
 from database import gift_store
 from game import character_inventory, gacha, gifts, server_clock
 from game.domain.numeric_rules import is_client_int
+
+BIG_BOSS_TICKET = 10
+BIG_BOSS_TICKET_ICON = 54
 
 
 DARUMA_N, DARUMA_R, DARUMA_SR = 1, 2, 3

@@ -7,8 +7,8 @@ import unittest
 
 from database import core
 from database.activities import Activities
-from database import gacha as pools
-from admin import pools as pool_forms
+from game import draw_pools as pools
+from game import draw_settings as pool_forms
 from web import account_handler
 from tests import test_news_route
 from tests.mysql_instance import test_db

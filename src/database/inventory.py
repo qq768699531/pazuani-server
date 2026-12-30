@@ -3,20 +3,11 @@ from sqlalchemy.dialects.mysql import insert
 
 from . import player_queries as queries
 from . import structured_values, tables
-from .core import TUTORIAL_CLEAR, require_save
+from .core import require_save
 from .tables import EvolutionItems as Item, MobageDevices as Device, PlayerHomeSettings as Home
 
 
 _CHARACTER_COLUMNS = ("char_id", "serial_no", "lv", "exp")
-
-
-def normalize_character_uid(unit):
-    # Local resource convention. Android LitJson rejects Int64 -> UInt64.
-    model = unit["param"]["model_id"]
-    if type(model) is not int or not 0 <= model < 2**31:
-        raise ValueError("invalid character resource ID")
-    unit["uid"] = model
-    return unit
 
 
 def _read_character(connection, user_id, character_id, serial_no):
@@ -29,7 +20,7 @@ def _read_character(connection, user_id, character_id, serial_no):
                              ((n.node, n.parent, n.field, n.kind, n.value) for n in nodes))
 
 
-def check_grace_capacity(connection, character_id, maximum):
+def owned_instances(connection, character_id):
     """Lock every owner, including storage. Bound the larger node reads by batch."""
     card, node = tables.CharacterInstances, tables.CharacterInstanceNodes
     owners = connection.fetch(card, order_by=(card.user_id, card.serial_no), char_id=character_id)
@@ -44,11 +35,7 @@ def check_grace_capacity(connection, character_id, maximum):
         for row in cards:
             instance = _decode_character(character_id, row.serial_no, (row.lv, row.exp),
                                          nodes[row.user_id, row.serial_no])
-            slots = instance.get("grace_num", 0)
-            if type(slots) is not int or slots < 0:
-                raise ValueError("invalid owned instance grace count")
-            if slots > maximum:
-                raise ValueError("grace capability is below an owned instance")
+            yield instance
 
 
 def _decode_character(character_id, serial_no, row, nodes):
@@ -58,8 +45,6 @@ def _decode_character(character_id, serial_no, row, nodes):
             or any(type(value.get(key)) is not int or value[key] != expected
                    for key, expected in zip(_CHARACTER_COLUMNS, (character_id, serial_no, *row)))):
         raise ValueError("invalid stored character fields")
-    if "uid" in value or "costume_change_id" in value:
-        normalize_character_uid(value)
     return value
 
 
@@ -174,29 +159,6 @@ class InventoryTransaction:
 
     def tutorial_state(self, user_id):
         return self.connection.execute(queries.tutorial_state(user_id)).fetchone()
-
-    def advance_tutorial_progress(self, user_id, progress):
-        if type(progress) is not int or not 0 <= progress <= TUTORIAL_CLEAR:
-            raise ValueError("invalid tutorial progress")
-        state = self.tutorial_state(user_id)
-        if state is None:
-            return False
-        pending, completed, _ = state
-        if completed:
-            return progress == TUTORIAL_CLEAR
-        if pending is None or progress < pending:
-            return False
-        if progress == TUTORIAL_CLEAR:
-            self.connection.add(tables.TutorialCompleted(user_id))
-            self.connection.remove(tables.TutorialPending, user_id=user_id)
-        else:
-            self.connection.change(tables.TutorialPending, dict(progress=progress), user_id=user_id)
-        return True
-
-    def add_tutorial_topics(self, user_id, seen):
-        if type(seen) is not int or not 0 <= seen < 2 ** 32:
-            raise ValueError("invalid tutorial topics")
-        return self.connection.execute(queries.add_topics(user_id, seen)).rowcount > 0
 
     def record_tutorial_resource_use(self, user_id, bp_after):
         require_save(self.connection, user_id)

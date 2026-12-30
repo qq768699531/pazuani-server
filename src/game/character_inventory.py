@@ -13,7 +13,8 @@ from game.domain.numeric_rules import (
 )
 from game import character_detail
 from game import commander_state
-from database import core
+from database import card_queries, core, inventory, tables
+from database.restaurant import clear_previous_leader
 from database.character import CharacterInventoryTransaction
 from game import recovery
 
@@ -30,6 +31,45 @@ class InventoryConflict(LookupError):
 
 class FavoriteError(InventoryConflict):
     """A character selected for consumption is now marked as a favorite."""
+
+
+def check_grace_capacity(connection, character_id, maximum):
+    for instance in inventory.owned_instances(connection, character_id):
+        slots = instance.get("grace_num", 0)
+        if type(slots) is not int or slots < 0:
+            raise ValueError("invalid owned instance grace count")
+        if slots > maximum:
+            raise ValueError("grace capability is below an owned instance")
+
+
+def _settings(connection, user_id, character_id, serial_no):
+    row = connection.execute(card_queries.settings(user_id, character_id, serial_no)).fetchone()
+    return row if row and row[1] and row[2] else None
+
+
+def read_character_settings(path, user_id, character_id, serial_no):
+    with core.connect(path) as connection:
+        row = _settings(connection, user_id, character_id, serial_no)
+    if row is None:
+        return None
+    leader = row[8:10] == (character_id, serial_no)
+    return dict(auto_sell=bool(row[4]), auto_awake=bool(row[5]), is_high_resolution=bool(row[6]),
+                is_own=bool(row[3]), is_restaurant=leader, manpuku_rate=float(row[7]) if leader else 0.0)
+
+
+def validate_character_settings(auto_sell, auto_awake):
+    if auto_sell and auto_awake:
+        raise ValueError("conflicting character settings")
+
+
+def update_character_settings(path, user_id, character_id, auto_sell, auto_awake):
+    with core.transaction(path) as connection:
+        if _settings(connection, user_id, character_id, 0) is None:
+            return False
+        settings = tables.CharacterSettings
+        connection.sync(settings(user_id, character_id, int(auto_sell), int(auto_awake)),
+                        only=(settings.auto_sell, settings.auto_awake))
+        return True
 
 
 def starter_inventory_initialized(db, user_id):
@@ -78,6 +118,12 @@ def encode_character(character):
     try:
         data = json.dumps(character, ensure_ascii=False, allow_nan=False, separators=(",", ":"))
         data = json.loads(data)
+        # Android LitJson 无法将 Int64 转为 UInt64。库存和抽取凭据统一保存资源模型号。
+        if "uid" in data or "costume_change_id" in data:
+            model = data["param"]["model_id"]
+            if not is_client_int(model):
+                raise ValueError("invalid character resource ID")
+            data["uid"] = model
         # Gameplay levels are projected onto the response from the current catalog.
         for field in puzzle_rules.AWAKE_THRESHOLDS:
             data["param"].pop(field, None)
@@ -164,7 +210,7 @@ def _initialize_player(transaction, user_id, character_id, catalog, display_name
     transaction.create_home_settings(
         user_id, display_name, dict(home_rules["initial_settings"]))
     transaction.add_character(user_id, character["char_id"], character["serial_no"], data)
-    transaction.initialize_starter_formation(user_id, character["char_id"], character["serial_no"])
+    transaction.initialize_starter_formation(user_id, character["char_id"], character["serial_no"], FORMATION_SLOTS)
 
 
 def stock(db, user_id, catalog=None, *, path="stock", stored=False):
@@ -268,6 +314,17 @@ def validate_formation_costs(tx, user_id, catalog, changed):
             raise LookupError("formation exceeds commander cost limit")
 
 
+def replace_formation(tx, user, table, slots):
+    if any(slot is not None and not tx.owns_character(user, slot["id"], slot["sn"]) for slot in slots):
+        raise LookupError("formation character not owned")
+    if table == 0:
+        # 指南 0.30。更换第一队总大将重置饱腹度和进店资格，保留当天领奖记录。
+        leader = (slots[0] if slots else None) or {}
+        clear_previous_leader(tx.connection, user, leader.get("id"), leader.get("sn"),
+                              ("meal.leader", "meal.serial", "meal.inside"))
+    tx.replace_formation(user, table, slots)
+
+
 # MyPageEquip.ChangeTable (0x5CCF5C) 复制首格，MyPageCharaFormation (0x554EEC) 跳过清空首格。
 # 后排可以为空。编队费用取 CharacterParamResponse.cost (0x753F68)，与觉醒费用无关。
 def save_formation_in_transaction(transaction, user_id, equip_tbl_id, tables):
@@ -301,11 +358,7 @@ def save_formation_in_transaction(transaction, user_id, equip_tbl_id, tables):
             raise LookupError("formation not initialized")
         equip_tbl_id = current[0]
     for table in tables:
-        for slot in table["slotList"]:
-            if slot is not None and not transaction.owns_character(user_id, slot["id"], slot["sn"]):
-                raise LookupError("formation character not owned")
-    for table in tables:
-        transaction.replace_formation(user_id, table["tblId"], table["slotList"])
+        replace_formation(transaction, user_id, table["tblId"], table["slotList"])
     if not transaction.formation_exists(user_id, equip_tbl_id):
         raise LookupError("selected formation not found")
     transaction.select_formation(user_id, equip_tbl_id)

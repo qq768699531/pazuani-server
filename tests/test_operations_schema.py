@@ -3,7 +3,8 @@ import unittest
 
 from pymysql import IntegrityError
 from tests.mysql_instance import test_db as isolated
-from database import chara_boost, login_rewards
+from database import chara_boost
+from game import login_rewards
 from tools.directus_operations import KEYS, migrate, needs_migration
 
 

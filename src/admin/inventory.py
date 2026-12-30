@@ -1,43 +1,16 @@
 """Management of owned instances and formations, never character definitions."""
 
-from sqlalchemy import func, select
-
-from database import core
+from database import catalog_queries as queries, core
 from database.character import CharacterInventoryTransaction
-from database.card_queries import card_columns, same_card, stored
 from database.core import revision
 from database.inventory import _read_character, _update_character
-from database.tables import (
-    CharacterGraceCapabilities as Grace, CharacterInstanceNodes as Node, CharacterInstances as Card,
-    CharacterParameters as Parameters, Characters,
-)
+from database.tables import CharacterInstances as Card
 from game import character_inventory, character_synthesis, numeric_rules
 from game.domain import character_instance
 from game.domain.numeric_rules import is_client_int
 
 from .definitions import PAGE_SIZE
 from .records import require_player, validate_user_id
-
-
-_DEFINITION = (Characters.name, Parameters.em_maxlv, Grace.max_slots)
-
-
-def _page(user, page):
-    # 分页以库存实例为单位，关联节点后再分页会截断实例。
-    cards = (select(Card).where(Card.user_id == user).order_by(Card.char_id, Card.serial_no)
-             .limit(PAGE_SIZE).offset((page - 1) * PAGE_SIZE).subquery())
-    card = cards.c
-    return (select(*card_columns(card), *_DEFINITION).select_from(cards)
-            .outerjoin(Node, same_card(card, Node)).outerjoin(Characters, Characters.id == card.char_id)
-            .outerjoin(Parameters, Parameters.id == Characters.id).outerjoin(Grace, Grace.char_id == Characters.id)
-            .order_by(card.char_id, card.serial_no, Node.node))
-
-
-def _definition(db, char_id):
-    query = (select(*_DEFINITION).select_from(Characters)
-             .outerjoin(Parameters, Parameters.id == Characters.id)
-             .outerjoin(Grace, Grace.char_id == Characters.id).where(Characters.id == char_id))
-    return db.execute(query).fetchone() or (None, None, None)
 
 
 def _instance(row):
@@ -66,11 +39,11 @@ def instances(path, user_id, page=1):
         raise ValueError("invalid instance page")
     with core.connect(path) as db:
         require_player(db, user_id)
-        rows = db.execute(_page(user_id, page)).fetchall()
+        rows = db.execute(queries.instance_page(user_id, page, PAGE_SIZE)).fetchall()
         definitions = {row[0]: row[9:] for row in rows}
         decoded = CharacterInventoryTransaction.decode_instances(row[:9] for row in rows)
         return {
-            "total": db.execute(select(func.count()).select_from(Card).where(Card.user_id == user_id)).fetchone()[0],
+            "total": queries.instance_count(db, user_id),
             "page": page, "page_size": PAGE_SIZE,
             "instances": [_instance((data, key, serial, *definitions[key]))
                           for data, key, serial in decoded],
@@ -81,7 +54,7 @@ def _edit_definitions(db, changes):
     # Lock target definitions in stable order before reading any growth rules.
     reader = db.reader(shared=True)
     keys = sorted({change["char_id"] for change in changes})
-    definitions = {key: _definition(reader, key) for key in keys}
+    definitions = {key: queries.instance_definition(reader, key) for key in keys}
     fields = {field for change in changes for field in change["changes"]}
     rules = numeric_rules.load_character_progression(reader) if fields & {"lv", "exp"} else None
     limit = character_synthesis.load_rules(reader)["awakening_max_level"] if "awake_lv" in fields else None
@@ -158,9 +131,7 @@ def formation(path, user_id):
         require_player(db, user_id)
         result = _formation(transaction, user_id)
         result["choices"] = [{"id": key, "sn": serial, "name": name}
-                             for key, serial, name in db.execute(select(Card.char_id, Card.serial_no, Characters.name)
-                                 .outerjoin(Characters, Characters.id == Card.char_id)
-                                 .where(Card.user_id == user_id, ~stored(Card)).order_by(Card.char_id, Card.serial_no))]
+                             for key, serial, name in db.execute(queries.formation_choices(user_id))]
         return result
 
 

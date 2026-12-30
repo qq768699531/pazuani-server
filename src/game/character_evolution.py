@@ -3,7 +3,7 @@
 from collections import Counter
 
 from database import definitions, gift_store
-from game import grace
+from game import grace, gifts
 
 # Existing project rate. MyPageUICharaEvolutionConfirm reads Rarity.em_needmoneyev.
 FEE = 100
@@ -61,7 +61,7 @@ def consume(tx, user, recipe, materials):
         key = m["id"]
         held = tx.evolution_item_details(user, key)
         if (not held or held[0] < counts[key] or
-                gift_store.material_conflicts(held[1:], [m[k] for k in gift_store.MATERIAL[1:]])):
+                gifts.material_conflicts(held[1:], [m[k] for k in gift_store.MATERIAL[1:]])):
             raise LookupError("missing or mismatched evolution material")
         tx.deduct_evolution_items(user, key, counts[key])
 

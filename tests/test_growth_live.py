@@ -127,7 +127,7 @@ class GrowthLiveTests(SignedRequestCase):
 
     def add_ingredients(self, names, user="1"):
         from collections import Counter
-        from database.evolution_materials import BY_NAME
+        from game.evolution_materials import BY_NAME
         for name, count in Counter(names).items():
             key, icon, category, price, bonus, text = BY_NAME[name]
             fixtures.insert_evolution_item(self.db, user, key, count, 123,

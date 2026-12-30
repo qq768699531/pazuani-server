@@ -1,5 +1,6 @@
 """Management routes for the /admin subtree."""
 
+from game import draw_pools
 import hashlib
 import ipaddress
 import json
@@ -8,13 +9,15 @@ import re
 import secrets
 from urllib.parse import parse_qs, urlsplit
 
-from database import chara_boost, gacha as pool_store, gift_store, login_rewards
+from database import chara_boost, gacha as pool_store, gift_store
+from game import login_rewards
 from database.core import StorageError, connect
 from game import account_deletion, character_collection, gacha
 from web.http_content import send_content
 from resources import preview
 from . import atlas, campaigns, definitions, image_versions, inventory, items
-from . import player, pools, public, resources, stories, tutorial
+from . import player, public, resources, stories, tutorial
+from game import draw_settings as pools
 
 
 _DETAIL = re.compile(r"/admin/api/characters/([0-9]{1,10})\Z")
@@ -119,7 +122,7 @@ def _serve_gacha(self, parsed):
             if parsed.path == "/admin/api/gacha-config":
                 result = pools.gacha_config(self.server.db, kind, eligible=eligible)
             else:
-                result = pool_store.pools_for(self.server.db, kind)
+                result = draw_pools.pools_for(self.server.db, kind)
                 result["characters"] = [
                     {"id": key, "name": catalog[key]["param"]["em_name"], "star": catalog[key]["star_level"]}
                     for key in sorted(eligible)]
@@ -525,13 +528,13 @@ class AdminHandler:
                     if set(payload) == {"delete"}:
                         kind = payload["delete"]
                         _require_pool(self.server.db, kind)
-                        pool_store.delete_pool(self.server.db, kind)
+                        draw_pools.delete_pool(self.server.db, kind)
                         result = {"deleted": kind}
                     elif set(payload) in ({"title"}, {"title", "kind"}):
                         kind = payload.get("kind", "stepup")
                         if not isinstance(kind, str) or not isinstance(payload["title"], str):
                             raise ValueError("请检查卡池类型和标题")
-                        result = pool_store.create_pool(self.server.db, payload["title"], kind)
+                        result = draw_pools.create_pool(self.server.db, payload["title"], kind)
                     else:
                         raise ValueError("invalid request fields")
             elif self.path == "/admin/api/gacha-pools" and set(payload) in (
@@ -549,7 +552,7 @@ class AdminHandler:
                 with self.server.admin_lock:
                     _require_pool(self.server.db, kind)
                     eligible = set(gacha.eligible_ids(self.server.character_catalog, kind))
-                    result = pool_store.save_pools(
+                    result = draw_pools.save_pools(
                         self.server.db, kind, payload["entries"], payload["revision"], eligible)
             elif self.path == "/admin/api/gacha-config" and set(payload) - {"kind"} == {"changes", "expected"}:
                 kind = payload.get("kind", "friend")

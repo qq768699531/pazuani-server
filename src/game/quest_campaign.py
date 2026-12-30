@@ -4,7 +4,7 @@
 
 from functools import lru_cache
 
-from database.evolution_materials import BY_NAME
+from game.evolution_materials import BY_NAME
 from game import event_boards, puzzle_rules, server_clock
 from resources.quest_map_assets import MAP_IDS
 

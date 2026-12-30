@@ -8,7 +8,7 @@ import database.player
 from client import simulated_catalog, wire_protocol
 from client.network_response import NETWORK_RESPONSE_ID
 from game import (
-    character_definitions, character_inventory, home_state, missions, training, tutorial_catalog,
+    character_definitions, character_inventory, missions, training, tutorial, tutorial_catalog,
 )
 from game.domain import training_cats
 
@@ -308,8 +308,7 @@ def character_setting_request(payload, catalog, *, update=False):
     if update:
         if any(type(payload.get(key)) is not bool for key in ("auto_sell", "auto_awake")):
             raise ValueError("invalid character settings")
-        if payload["auto_sell"] and payload["auto_awake"]:
-            raise ValueError("conflicting character settings")
+        character_inventory.validate_character_settings(payload["auto_sell"], payload["auto_awake"])
         return user_id, character_id, payload["auto_sell"], payload["auto_awake"]
     serial_no = payload.get("serial_no")
     if type(serial_no) is not int or not 0 <= serial_no < 2 ** 31:
@@ -370,12 +369,10 @@ def record_mission_battle(db, payload):
         raise ValueError("invalid mission battle enemies")
     data = {key: payload[key] for key in counters}
     data["defeat_enemy_array"] = enemies
-    # MyPageResult jumps over INetReqMissionUpdateBattleParam for mode 2.
-    return database.player.is_tutorial_complete(db, user_id) and missions.report(db, user_id, data)
+    return missions.report(db, user_id, data)
 
 
-def _tutorial_boss_result(damage, bp, character_id):
-    hp = max(0, 100 - damage)
+def _tutorial_boss_result(bp, hp, character_id):
     return {
         "resultType": 1 if hp == 0 else 2,
         "ryo": 0,
@@ -389,7 +386,7 @@ def _tutorial_boss_result(damage, bp, character_id):
         "beforeTotalPoint": 0,
         "bossParam": {
             "name": "Local test", "lv": 1, "modelID": character_id, "attributeID": 0,
-            "raceName": "", "hp": hp, "hpMax": 100, "currentTime": 0,
+            "raceName": "", "hp": hp, "hpMax": tutorial.BOSS_HP, "currentTime": 0,
             "escapeTime": 0, "escaped": False, "finderID": 0,
             "finderName": "Local test", "helpUsable": False, "uniqueID": "local-tutorial",
         },
@@ -409,10 +406,10 @@ def boss_result(db, payload):
             or type(rate) not in (int, float) or not 0 <= rate <= 3.4028235e38
             or not math.isfinite(rate)):
         raise ValueError("invalid tutorial result")
-    bp = home_state.record_tutorial_boss_result(db, payload["user_id"], damage, rate)
-    if bp is None:
+    result = tutorial.boss_result(db, payload["user_id"], damage, rate)
+    if result is None:
         return None
-    return _tutorial_boss_result(damage, bp, character_id)
+    return _tutorial_boss_result(*result, character_id)
 
 
 def record_tutorial_story_played(db, payload):

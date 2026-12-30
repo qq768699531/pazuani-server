@@ -6,7 +6,7 @@ from urllib.parse import parse_qs
 from weakref import WeakKeyDictionary
 
 from game.character_collection import AWAKENING_ONLY_MODELS, SPECIAL_ART_START
-from . import definitions
+from database import catalog_queries
 from resources.resource_catalog import ROOT_PATH, ResourceCatalog
 
 
@@ -55,7 +55,7 @@ def choices(db, catalog, query):
         images = {key: ["portrait"] for key, parts in images.items() if "portrait" in parts}
         allowed = set(images)
     else:
-        allowed = definitions.resource_ids(db, kind)
+        allowed = catalog_queries.resource_ids(db, kind)
     ids = sorted(i for i in allowed.union(images) if search in str(i))
     complete = getattr(catalog, "complete_models", None)
     if kind == "model":

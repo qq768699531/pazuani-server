@@ -234,10 +234,13 @@ def settle_expired_survival(tx, user, now):
     # The home transaction already owns the player's save lock. A missing
     # run must not lock the gap where a different player could insert one.
     connection = tx.connection
-    run = Activities(connection.reader()).expired_survival(user, now)
-    if run:
+    reader = Activities(connection.reader())
+    slot = "survival.battle"
+    fields = reader.snapshot_fields(user, slot, ("settled", "expires"))
+    if fields and fields["settled"] == "0" and now >= int(fields["expires"]):
+        run = reader.snapshot(user, slot)
         wallet.change(tx, user, money=_survival_money(run))
-        Activities(connection).store(user, "survival.battle", None)
+        Activities(connection).store(user, slot, None)
 
 
 def _survival_start(tx, user, data, catalog, times):

@@ -50,13 +50,9 @@ class Activities(Friends, CharacterInventoryTransaction):
                    order_by=(tables.BattleNodes.node,), user_id=user, slot=slot).fetchall()
         return structured_values.unflatten(rows) if rows else None
 
-    def expired_survival(self, user, now):
-        fields = dict(self.connection.execute(select(Node.field, Node.value).where(
-            Node.user_id == user, Node.slot == "survival.battle", Node.parent == 0,
-            Node.field.in_(("settled", "expires")))).fetchall())
-        if fields and fields["settled"] == "0" and now >= int(fields["expires"]):
-            return self.snapshot(user, "survival.battle")
-        return None
+    def snapshot_fields(self, user, slot, fields):
+        return dict(self.connection.execute(select(Node.field, Node.value).where(
+            Node.user_id == user, Node.slot == slot, Node.parent == 0, Node.field.in_(fields))))
 
     def store(self, user, slot, data):
         self.connection.remove(tables.BattleNodes, user_id=user, slot=slot)

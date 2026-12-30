@@ -1,5 +1,6 @@
 """共享测试数据准备。"""
 
+from game import draw_pools
 from tests import player_fixtures
 from tools import definition_import, skill_presets
 from game import character_definitions
@@ -19,11 +20,11 @@ def seed_guide_pools(db, catalog, *, startup=False):
 
 
 def open_pool(path, kind, keys):
-    from admin import pools as pool_forms
-    from database import gacha
+    from game import draw_settings as pool_forms
+    from game import draw_pools
     entries = [dict(id=k, weight=1) for k in keys]
-    revision = gacha.pools_for(path, kind)["revision"]
-    gacha.save_pools(path, kind, entries, revision, set(keys))
+    revision = draw_pools.pools_for(path, kind)["revision"]
+    draw_pools.save_pools(path, kind, entries, revision, set(keys))
     config = pool_forms.gacha_config(path, kind)
     changes = dict(enabled=True, price=0, stock=0) if kind == "boss" else dict(enabled=True)
     pool_forms.update_gacha_config(path, changes, config["revision"], kind)

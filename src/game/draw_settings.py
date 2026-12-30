@@ -1,12 +1,12 @@
 """初始卡池与后台发布共用同一套开放条件和事务校验。"""
 
-from database import tables
+from database import core, gacha as store, tables
 from database.core import revision
 from database.gacha import (
-    SHARED_PANEL_KINDS, close_shared_pools, config as draw_config, boss_configuration, boss_cost,
-    draw_cost, draw_weights, read_configs, set_boss_offer, set_daily_free,
+    boss_configuration, boss_offer, close_shared_pools, config as draw_config, read_configs, set_boss_offer,
 )
-from game import server_clock
+from game import draw_pools, server_clock
+from game.draw_pools import SHARED_PANEL_KINDS, boss_cost, draw_cost, is_step, roster_kind, set_daily_free
 
 
 def _settings(row):
@@ -19,7 +19,7 @@ def _panel_conflicts(db, kind, start, end, now):
     if kind not in SHARED_PANEL_KINDS:
         return {}
     return {other: config for other, config in read_configs(db).items()
-            if other != kind and other in SHARED_PANEL_KINDS and config.enabled_at(now)
+            if other != kind and other in SHARED_PANEL_KINDS and draw_pools.enabled_at(config, now)
             and (end is None or config.starts_at is None or config.starts_at < end)
             and (config.ends_at is None or start is None or start < config.ends_at)}
 
@@ -35,12 +35,12 @@ def read(db, kind, eligible=None):
             config = draw_config(db, kind)
         except LookupError:
             raise ValueError("未知卡池类型") from None
-        weights = draw_weights(db, kind)
+        weights = store.draw_weights(db, roster_kind(kind))
         cost = draw_cost(db, kind)
     now = server_clock.unix_seconds()
     empty = not weights or (eligible is not None and eligible.isdisjoint(weights))
     values = dict(title=config.title, description=config.description, starts_at=config.starts_at,
-                  ends_at=config.ends_at, enabled=not empty and config.enabled_at(now))
+                  ends_at=config.ends_at, enabled=not empty and draw_pools.enabled_at(config, now))
     if kind == "boss":
         values.update(price=price, stock=stock)
         if price is None or stock is None:
@@ -102,3 +102,71 @@ def update(db, changes, expected, kind, eligible):
     result = read(db, kind, eligible)
     result["closed"] = list(conflicts)
     return result
+
+
+def gacha_kinds(path, eligible, step_eligible):
+    """Use the same effective switch as the editor, including scheduled pools."""
+    with core.transaction(path, write=False) as db:
+        now = server_clock.unix_seconds()
+        kinds = []
+        for kind, config in read_configs(db).items():
+            allowed = step_eligible if is_step(kind) else eligible
+            enabled = draw_pools.enabled_at(config, now) and not allowed.isdisjoint(store.draw_weights(db, roster_kind(kind)))
+            if kind == "boss" and None in boss_offer(db):
+                enabled = False
+            kinds.append(dict(kind=kind, title=config.title, enabled=enabled, ends_at=config.ends_at,
+                              cost=draw_cost(db, kind).summary()))
+        return dict(kinds=kinds, server_time=now)
+
+
+def gacha_config(path, kind="friend", *, eligible=None):
+    with core.transaction(path, write=False) as db:
+        return read(db, kind, eligible)
+
+
+def update_gacha_config(path, changes, expected, kind="friend", *, eligible=None):
+    with core.transaction(path) as db:
+        return update(db, changes, expected, kind, eligible)
+
+
+def _pool_form(db, kind, eligible):
+    config = read(db, kind, eligible)
+    roster = draw_pools.read_roster(db, kind)
+    sequence = db.fetch(tables.DrawPoolConfig, tables.DrawPoolConfig.sequence_no, kind=kind).fetchone()[0]
+    token = revision((sequence, config["revision"], config["switch_token"], roster["revision"]))
+    return dict(config["values"], kind=kind, sequence_no=sequence, form_revision=token,
+                entries=roster["entries"], cost=config["cost"], empty=bool(config["empty"]),
+                conflicts=config["conflicts"])
+
+
+def pool_form(path, kind, eligible):
+    with core.transaction(path, write=False) as db:
+        return _pool_form(db, kind, eligible)
+
+
+def edit_pool(path, kind, expected, changes, eligible, *, delete=False):
+    """Lock and version the config and shared roster together before any writes."""
+    with core.transaction(path) as db:
+        current = _pool_form(db, kind, eligible)
+        if current["form_revision"] != expected:
+            raise ValueError("pool changed since it was loaded")
+        if delete:
+            return draw_pools.delete_locked(db, kind)
+        if not isinstance(changes, dict) or not changes:
+            raise ValueError("卡池修改不能为空")
+        settings = dict(changes)
+        if "entries" in settings:
+            roster = draw_pools.read_roster(db, kind)
+            draw_pools.replace_roster(db, kind, settings.pop("entries"), roster["revision"], eligible)
+        if settings:
+            # An empty roster can close both rare tabs. Validate the new effective
+            # state inside the same transaction so filling and enabling is atomic.
+            config = read(db, kind, eligible)
+            if "confirm_switch" in settings:
+                if settings.pop("confirm_switch") is not True or settings != {"enabled": True} or not config["switch_token"]:
+                    raise ValueError("请单独确认共用入口切换")
+                settings["switch_token"] = config["switch_token"]
+            elif "switch_token" in settings:
+                raise ValueError("请在表单中确认切换")
+            update(db, settings, config["revision"], kind, eligible)
+        return _pool_form(db, kind, eligible)

@@ -20,7 +20,6 @@ from database import core
 from database.activities import Activities
 from database.character import CharacterInventoryTransaction
 import database
-import database.character
 from game import wallet
 from database import definitions as definition_database
 from client import service
@@ -168,7 +167,7 @@ class SynthesisTests(unittest.TestCase):
                 self.assertEqual(source[1]["param"]["em_grace_max"], limit or 0)
 
     def test_grace_check_batches_across_owners_and_checks_last_instance(self):
-        from database.inventory import check_grace_capacity
+        from game.character_inventory import check_grace_capacity
         with database.core.transaction(self.path) as db:
             for serial in range(3, 98):
                 unit = character_definitions.stock_character(self.catalog, 1, serial, db=seed_db())
@@ -207,10 +206,10 @@ class SynthesisTests(unittest.TestCase):
         def draw(key):
             return gacha.draw(self.path, "one", 1, key, catalog=self.catalog)[0]
 
-        self.assertTrue(database.character.update_character_settings(self.path, "one", 1, False, True))
+        self.assertTrue(character_inventory.update_character_settings(self.path, "one", 1, False, True))
         first = draw("awake")
         self.assertTrue(first["auto_sell_awake_ret"])
-        self.assertTrue(database.character.update_character_settings(self.path, "one", 1, True, False))
+        self.assertTrue(character_inventory.update_character_settings(self.path, "one", 1, True, False))
         self.assertTrue(draw("awake")["auto_sell_awake_ret"])
         for _ in range(2):
             self.assertTrue(draw("sell")["auto_sell_awake_ret"])

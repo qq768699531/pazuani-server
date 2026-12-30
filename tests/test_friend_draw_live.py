@@ -1,5 +1,6 @@
 """Published Android friend draw and related stock changes."""
 
+from game import draw_pools
 from concurrent.futures import ThreadPoolExecutor
 import json
 import logging
@@ -11,7 +12,7 @@ from unittest import mock
 from tests import inventory_fixtures, player_fixtures
 from database import core
 from database.activities import Activities
-from admin import pools as pool_forms
+from game import draw_settings as pool_forms
 import database.gacha
 from web import account_server
 from game import character_definitions, character_inventory
@@ -31,18 +32,18 @@ class GuideBootstrapTests(unittest.TestCase):
               mock.patch.object(logging.getLogger(), "addHandler"),
               mock.patch.object(account_server.AccountServer, "serve_forever")):
             run_isolated(runtime, port=0)
-            entries = database.gacha.pools_for(db, "friend")
+            entries = draw_pools.pools_for(db, "friend")
             self.assertEqual([r["id"] for r in entries["entries"]], [1, 5, 9, 13, 17])
             settings = database.gacha.configs(db)
             self.assertTrue(all(settings[k].enabled for k in ("friend", "black", "boss", "rare", "rare_10")))
             self.assertFalse(any(settings[k].enabled for k in ("paid", "absolute", "medal", "tough_medal")))
-            empty = database.gacha.save_pools(db, "friend", [], entries["revision"], set())
+            empty = draw_pools.save_pools(db, "friend", [], entries["revision"], set())
             fixtures.open_pool(db, "black", [16])
-            before = database.gacha.pools_for(db, "black")
+            before = draw_pools.pools_for(db, "black")
             configs = database.gacha.configs(db)
             run_isolated(runtime, port=0)
-            self.assertEqual(database.gacha.pools_for(db, "friend"), empty)
-            self.assertEqual(database.gacha.pools_for(db, "black"), before)
+            self.assertEqual(draw_pools.pools_for(db, "friend"), empty)
+            self.assertEqual(draw_pools.pools_for(db, "black"), before)
             self.assertEqual(database.gacha.configs(db), configs)
 
 
@@ -92,8 +93,8 @@ class FriendDrawLiveTests(SignedRequestCase):
         self.assertEqual(self.post("request_num_stock_chara")["num"], 1)
         self.assertTrue(self.panel()["lunch"])
         value = self.draw(local_request_id="once")
-        pool = database.gacha.pools_for(self.db, "friend")
-        database.gacha.save_pools(self.db, "friend", [], pool["revision"], set())
+        pool = draw_pools.pools_for(self.db, "friend")
+        draw_pools.save_pools(self.db, "friend", [], pool["revision"], set())
         self.assertFalse(self.post("request_gacha_param2")["gachaPossible"])
         self.draw(http=409)
         self.assertEqual(self.draw(local_request_id="once"), value)
@@ -165,18 +166,18 @@ class GuideDrawLiveTests(SignedRequestCase):
         self.assertFalse(any("模擬決済" in row.description or "演習" in row.title
                              for row in settings.values()))
         fixtures.seed_guide_pools(self.db, self.catalog, startup=True)
-        entries = database.gacha.pools_for(self.db, "friend")
+        entries = draw_pools.pools_for(self.db, "friend")
         self.assertEqual(entries["entries"], [dict(id=i, weight=1) for i in (1, 5, 9, 13, 17)])
         self.assertEqual([self.catalog[i]["name"] for i in (13, 17, 16, 20)],
                          ["茶々", "風魔忍者", "救世済民・顕如", "五代目風魔小太郎"])
         self.assertTrue(database.gacha.configs(self.db)["friend"].enabled)
-        self.assertEqual([r["id"] for r in database.gacha.pools_for(self.db, "black")["entries"]],
+        self.assertEqual([r["id"] for r in draw_pools.pools_for(self.db, "black")["entries"]],
                          [4, 8, 12, 16, 20])
         self.assertTrue(database.gacha.configs(self.db)["black"].enabled)
-        empty = database.gacha.save_pools(self.db, "friend", [], entries["revision"], set())
+        empty = draw_pools.save_pools(self.db, "friend", [], entries["revision"], set())
         fixtures.seed_guide_pools(self.db, self.catalog)
-        self.assertEqual(database.gacha.pools_for(self.db, "friend"), empty)
-        database.gacha.delete_pool(self.db, "friend")
+        self.assertEqual(draw_pools.pools_for(self.db, "friend"), empty)
+        draw_pools.delete_pool(self.db, "friend")
         fixtures.seed_guide_pools(self.db, self.catalog)
         self.assertNotIn("friend", database.gacha.configs(self.db))
 

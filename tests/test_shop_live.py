@@ -1,11 +1,11 @@
 """Android 6.3 production dispatch, with isolated saves and no payment provider."""
+from game import draw_pools
 from database.activities import Activities
 from concurrent.futures import ThreadPoolExecutor
 from unittest import mock
 
 from tests import player_fixtures
 from database import core
-import database.gacha
 from game import battles, gacha, server_clock, shop_limits, wallet
 from client import mobage_bank, mobage_billing
 from client.network_response import NETWORK_RESPONSE_ID
@@ -277,8 +277,8 @@ class ShopLiveTests(SignedRequestCase):
                       dict(gacha_id=16), dict(gacha_id=5), dict(num=False), dict(app_time="0")):
             self.post("create_bill_gacha", **dict(args, **wrong), expected=400)
         order = self.post("create_bill_gacha", **args)
-        revision = database.gacha.pools_for(self.db, "rare")["revision"]
-        database.gacha.save_pools(self.db, "rare", [], revision, set())
+        revision = draw_pools.pools_for(self.db, "rare")["revision"]
+        draw_pools.save_pools(self.db, "rare", [], revision, set())
         self.post("apply_bill_gacha", transaction_id=order["id"], expected=400)
         self.assertEqual(self.post("request_num_stock_chara")["num"], 1)
 

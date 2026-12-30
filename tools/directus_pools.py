@@ -4,7 +4,7 @@ from contextlib import closing
 import json
 from pathlib import Path
 
-from database import gacha
+from game import draw_pools as gacha
 from database.mysql_store import Pool, TABLES
 
 

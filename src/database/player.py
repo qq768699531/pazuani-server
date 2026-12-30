@@ -1,16 +1,9 @@
 from sqlalchemy import delete, select
 
 from . import core
-from . import gift_store
 from . import player_queries as queries
 from . import tables
-from .core import TUTORIAL_CLEAR, connect
-from .inventory import InventoryTransaction
-
-
-BIG_BOSS_TICKET = 10
-BIG_BOSS_TICKET_ICON = 54
-BLACK_SCROLL = 22
+from .core import connect
 
 
 def tutorial_pending(db, user_id):
@@ -21,61 +14,6 @@ def tutorial_pending(db, user_id):
 def is_tutorial_complete(db, user_id):
     with connect(db) as connection:
         return connection.exists(tables.TutorialCompleted, user_id=user_id)
-
-
-def tutorial_status(db, user_id):
-    with core.transaction(db, InventoryTransaction, write=False) as tx:
-        state = tx.tutorial_state(user_id)
-    if not state:
-        return {"progress": 0, "new_tutorial": False}
-    pending, completed, _ = state
-    return {"progress": TUTORIAL_CLEAR if completed else pending,
-            "new_tutorial": pending is not None and not completed}
-
-
-def update_tutorial_progress(db, user_id, progress):
-    with core.transaction(db, InventoryTransaction) as transaction:
-        return transaction.advance_tutorial_progress(user_id, progress)
-
-
-def update_tutorial_topics(db, user_id, seen):
-    with core.transaction(db, InventoryTransaction) as transaction:
-        return transaction.add_tutorial_topics(user_id, seen)
-
-
-def finish_first_play(db, user_id, tutorials):
-    """Consume the first-play result and grant the scroll in one transaction."""
-    from .activities import Activities
-
-    with core.transaction(db, Activities) as tx:
-        if not tx.save_exists(user_id):
-            return False
-        pending, complete, _ = tx.tutorial_state(user_id)
-        if complete:
-            return True
-        run = tx.snapshot(user_id, "tutorial.battle")
-        if pending != 8 or not run or run["replay"] or not run["settled"]:
-            return False
-        conn = tx.connection
-        selection = conn.fetch(tables.StarterSelections, tables.StarterSelections.selection, user_id=user_id).fetchone()
-        if not selection or not tutorials or selection[0] not in tutorials:
-            raise LookupError("tutorial mapping unavailable")
-        played = set(conn.fetch(
-                        tables.StoryPlayed, tables.StoryPlayed.adv_part_id, tables.StoryPlayed.event_type,
-                        order_by=(tables.StoryPlayed.event_type,), user_id=user_id))
-        if not any(row["area_id"] == -1 and all((row["adv_part_id"], kind) in played for kind in (1, 2))
-                   for row in tutorials[selection[0]]["stories"]):
-            return False
-        item = conn.fetch(tables.ItemMaster, item_id=BLACK_SCROLL).fetchone()
-        if not item or item[1] != BLACK_SCROLL or not item[2].strip():
-            raise LookupError("tutorial scroll unavailable")
-        held = gift_store.item_balance(conn, user_id, BLACK_SCROLL)
-        if held and (held[1] != BLACK_SCROLL or not 0 <= held[0] < 2**31 - 1):
-            return False
-        if not tx.advance_tutorial_progress(user_id, TUTORIAL_CLEAR):
-            return False
-        gift_store.put_item(conn, user_id, BLACK_SCROLL, (held[0] if held else 0) + 1, item[1:])
-        return True
 
 
 def tutorial_character(db, user_id):
@@ -118,17 +56,6 @@ def played_story_events(db, user_id):
 def item_parameters(db, user_id, item_id):
     with connect(db) as connection:
         return connection.execute(queries.item_parameters(user_id, item_id)).fetchone()
-
-
-def mypage_summary(reader, user_id):
-    row = reader.execute(queries.tutorial_state(user_id, home=True)).fetchone()
-    if row is None:
-        return None
-    mail, requests, stock, progress, complete, topics = row
-    if progress is None:
-        progress = TUTORIAL_CLEAR if complete else 0
-    return {"new_mail_num": mail, "num_friend_request": requests, "numStockChara": stock,
-            "saw_tutorial_topics": topics, "tutorial_step": progress, "new_tutorial": not complete}
 
 
 def incoming_friend_request_count(db, user_id):
