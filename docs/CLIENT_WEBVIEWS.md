@@ -18,9 +18,9 @@
 
 ## 抽取与福袋
 
-MyPageGachaTop、MyPageGachaTask 和 MyPageShopLuckyBag 调用的 18 个页面由 [draws.py](../src/game/news/draws.py) 读取定义。仅接受原有路径。查询签名、用户编号和组编号不参与个人库存操作，多个开放阶梯组按编号分别列出。未开池不公布名单。常规比例仅计算有效候选，稀有十连和阶梯额外展示条件保底池。福袋详情取发放清单。活动说明使用「現行サーバーのご案内」，不冒充原公告。PazuA 从游戏内验证 A93stepweb、A93toughinfo、A93friendinfo、A93wonderweb、A93blackweb、A93silverinfo、A93goldweb、A93sengokupage 和 A93sen3page。
+MyPageGachaTop、MyPageGachaTask 和 MyPageShopLuckyBag 调用的 18 个页面由 [draws.py](../src/game/news/draws.py) 读取定义。仅接受原有路径。查询签名、用户编号和组编号不参与个人库存操作，多个开放阶梯组按编号分别列出。未开池不公布名单。常规比例仅计算有效候选，稀有十连和阶梯额外展示条件保底池。福袋详情取发放清单。活动说明使用「現行サーバーのご案内」，不冒充原公告。PazuA 从游戏内验证了其中九页。
 
-实测 PazuB 全新安装个人包，无转发，直连正式服。标题 → 初选弁丸 → 建档（正式服修正士气配置后重试）→ 教学首盘 → 消珠击败首敌 → 第二波。安装包 SHA-256 与交付文件一致。证据在 artifacts/duo19 的 B81clean、B81go、B81created、B81wave、B81wave2。未以此包验收全部玩法。
+实测 PazuB 全新安装个人包，无转发，直连正式服。标题 → 初选弁丸 → 建档（正式服修正士气配置后重试）→ 教学首盘 → 消珠击败首敌 → 第二波。安装包 SHA-256 与交付文件一致。未以此包验收全部玩法。
 
 ## 入口与内容依据
 
@@ -36,7 +36,7 @@ Android 6.3.0 隔离桥接包在 PazuB 中使用测试存档，网页请求走�
 
 MyPageCockpit.AdjustMenu 在 0x5C4AEC 优先选择双六，不能依赖底栏进入觉醒。MyPageHomeMenuTop 在 0x59862C 创建 home_button_ky，对应 home_param.btn 的 iNo 3。与强敌的 iNo 5 分开判断，教学结束且 insessionAwakeEvent 取 1 或 2 时显示。用户指定二者按生存战的同一周截止日展示，日期不触发清档、发奖或重置。
 
-本地证据保存在 artifacts/duo19。B29 开头的 PNG 是 720×1280 原始截图。游戏使用隔离存档，武将定义与正式服 7547 行逐行一致。打开说明和奖励时应看到「現行サーバーのご案内」及日文正文，关闭后回到原活动。
+游戏使用隔离存档，武将定义与正式服 7547 行逐行一致。打开说明和奖励时应看到「現行サーバーのご案内」及日文正文，关闭后回到原活动。
 
 | 入口 | 实测截图后缀 |
 | --- | --- |
@@ -48,6 +48,6 @@ MyPageCockpit.AdjustMenu 在 0x5C4AEC 优先选择双六，不能依赖底栏进
 | 菜单 → クエスト → 助っ人選択 → 戦場へ行く → 问号、探索報酬 | qh、qr |
 | 本阵 → 強兵計画 → 説明、覚醒報酬 | armyHome、army、ah、ar |
 
-普通觉醒实测先请求 request_awake_event_reward 再请求 request_awake_event，均为 200。参见 server29.log。当前 forcedWebview 关闭，不改动客户端或强制播放未核实剧情。
+普通觉醒实测先请求 request_awake_event_reward 再请求 request_awake_event，均为 200。当前 forcedWebview 关闭，不改动客户端或强制播放未核实剧情。
 
-特殊觉醒使用已记录普通觉醒领取进度的隔离存档。先请求 request_awake_event_special_reward，再请求 request_awake_event_special，均为 200。见 server30.log，B29specialHelp.png 和 B29specialReward.png。MyPageArmyTopSpecial_methods.txt 第 46–60 行把 text01 原样写入 C_txt_Campaign2。B29special2.png 中金额越过屏幕右边缘，服务端缩短现服提示后 B29short.png 显示完整的「覚醒+1で100両」。领取条件和数值不变。
+特殊觉醒使用已记录普通觉醒领取进度的隔离存档。先请求 request_awake_event_special_reward，再请求 request_awake_event_special，均为 200。MyPageArmyTopSpecial_methods.txt 第 46–60 行把 text01 原样写入 C_txt_Campaign2。金额越过屏幕右边缘，服务端缩短现服提示后显示完整的「覚醒+1で100両」。领取条件和数值不变。

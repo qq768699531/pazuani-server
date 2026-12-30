@@ -33,9 +33,11 @@ def main():
     sys.path[:0] = paths
     os.environ["PYTHONPATH"] = os.pathsep.join(paths + list(filter(None, os.environ.get("PYTHONPATH", "").split(os.pathsep))))
     if not os.environ.get("PAZUANI_TEST_MYSQLD") and not shutil.which("mysqld"):
-        binaries = list(root.glob("artifacts/mysql-sandbox/mysql-8.*/bin/mysqld.exe"))
-        if len(binaries) == 1:
-            os.environ["PAZUANI_TEST_MYSQLD"] = str(binaries[0])
+        if shutil.which("git"):
+            config = subprocess.run(["git", "config", "--local", "--path", "--get", "pazuani.mysqld"],
+                                    capture_output=True, encoding="utf-8")
+            if config.returncode == 0:
+                os.environ["PAZUANI_TEST_MYSQLD"] = config.stdout.strip()
     if args.final:
         result = subprocess.run([sys.executable, "-m", "compileall", "-q", "src/game", "src/database"])
         if result.returncode:

@@ -78,20 +78,20 @@ Android 6.3.0 的 TitleDirector_methods.txt 第 428–448 行读取存档返回�
 - 第 2 只，推进隔离服时间 3601 秒，A 刷新。B 从旧编队出战和恢复列表快照后选择旧目标均得到 2009，画面提示妖魔逃走。
 - 第 3 只，双方各用 2 斗志并先进入棋盘。A 上报 3796，计 1500，新增 160 点、160 幻玉、400 両（含三档奖励）、20 经验。B 随后上报 1700，看到讨伐成功但本次新增为零。两份账在迟到请求前后及回到主页后均为 A 1425 両、25 经验、190 点、190 幻玉，B 1100 両、20 经验、31 点、31 幻玉。
 
-上述数值验证项目已选规则，不作为原服奖励表依据。本地证据在 artifacts/duo19 下的 server5.log、Apoints.png、Bafter.png、Bstale.png、BexpiredReady.png、B2expired.png、A3result.png 和 B3result.png。
+上述数值验证项目已选规则，不作为原服奖励表依据。
 
 ## 旧确认页的应援请求
 
 6.3.0 的 INetReqBigBossHelp 只带选中妖魔的 uid。MyPageRaidConfirmation.connectError 与 ready 共用逃走、击败分支。用符召唤下一只会把刚结束的妖魔移到 raid_previous。求援时只用本人的上一场记录识别逃走，不向上一场或替换后的目标发送求援。更早且无法匹配的请求维持 2008。
 
-旧自动补位版隔离实测时在 Lv2 确认页保存模拟器快照，推进服务端时钟 3601 秒，返回列表生成 Lv3，仅恢复模拟器。点击「応援要請」实际发送 bigboss_help(uid=1-2)，修复前签名测试得到 2008，修复后实机界面显示「妖魔が逃走したので討伐できません。」并自动重读 bigboss_list。随后点武将，收到 mypage_chara、mypage、equip_data、evo_item_stock。截图 B49help、B49refresh、B49old、B49recovered。
+旧自动补位版隔离实测时在 Lv2 确认页保存模拟器快照，推进服务端时钟 3601 秒，返回列表生成 Lv3，仅恢复模拟器。点击「応援要請」实际发送 bigboss_help(uid=1-2)，修复前签名测试得到 2008，修复后实机界面显示「妖魔が逃走したので討伐できません。」并自动重读 bigboss_list。随后点武将，收到 mypage_chara、mypage、equip_data、evo_item_stock。
 
 ## 妖魔符与未发现位
 
 - [法米通 2013 年 2 月报道图 08–09](https://app.famitsu.com/20130213_128457/)说明合战等途径获得妖魔符，用符召唤，出战耗闘志。限时内可再战、求援。该资料早于本项目的 6.3.0，未给关卡或概率。[玩家问卷](V63000_PLAYER_FEEDBACK.md) G04、G09、T07–T09 涵盖刷新和多人击杀，没有妖魔符掉率。
 - 6.3.0 GlobalWork 的 BIG_BOSS_TICKET 在道具枚举为 10，ItemIconType 为 54。GameCockpit 0x7B38C4–0x7B38D0 按敌方 slot 命中 drop_array，0x7B3D8C–0x7B3DC0 在 type 54 时对 ResultData+0x18 的 m_getYoumaTkt 加一。前面的 0x7B36F4–0x7B3728 只累加両和经验。不能把伪代码中的 em_exp 当作符数。MyPageResult.ApplyYoumaHudaNum 显示战果。探索地面物品另用对象号 21。
 - INetReqBigBossList.callback 解析 bossList。MyPageRaidList 0x62A2A8–0x62A34C 逐项构造 PanelData。0x62A4A0 接受空引用，PanelManager.start 检查首格，0x62AC3C–0x62AD04 在未发现位检查道具 10。空列表会禁用面板，和含一个 null 的列表含义不同。
-- 隔离模拟器 PazuB，6.3.0 启动桥接包。测试夹具仅给 1 张符，首格设 null，bossNum=0、pageNum=1。实际顺序 user_item → bigboss_top → bigboss_list(page_no=1)。显示未发现，点问号弹出「妖魔符」数量 1 的确认框，点「はい」才发送 use_item(item_id=10,num=1)。原服务端误回 2002，原包停留列表，底栏武将正常请求 mypage_chara。截图 B50list、B50summon、B50result、B50bottom。该组只验证入口和错误分支。
+- 隔离模拟器 PazuB，6.3.0 启动桥接包。测试夹具仅给 1 张符，首格设 null，bossNum=0、pageNum=1。实际顺序 user_item → bigboss_top → bigboss_list(page_no=1)。显示未发现，点问号弹出「妖魔符」数量 1 的确认框，点「はい」才发送 use_item(item_id=10,num=1)。原服务端误回 2002，原包停留列表，底栏武将正常请求 mypage_chara。该组只验证入口和错误分支。
 
 ### 现服规则与验收
 
@@ -99,13 +99,13 @@ Android 6.3.0 的 TitleDirector_methods.txt 第 428–448 行读取存档返回�
 
 玩家已有存活目标继续保留。使用 1 张符时，扣符、上次终态保存、创建个人妖魔在同一事务完成。沿用妖魔请求串行队列，已有存活目标的重试只让原包重读列表，不再扣符。好友可直接选共享目标。待机和出战沿用原先斗志与结算规则。原请求没有流水号，这项保护只覆盖同一只仍然存活时的重试。
 
-隔离测试夹具 B51outside 验证 2010 后重读列表。B52 为新版业务代码和临时 MySQL，未替换接口响应。PazuB 进入普通合战 2001，useStamina 后 0 张，battle_clr 后 1 张，武将 7 → 8，战果保留两份素材，両 10900 → 11000。战后原包发送 support_bonus，返回合战列表。进入妖魔讨伐后 user_item → bigboss_top → bigboss_list → use_item → bigboss_list，符 1 → 0，Lv1 为 500/500。B52got、select、summon、spawn。签名回归见 [用符](../tests/test_raid_ticket.py) 和 [普通合战](../tests/test_normal_campaign.py)。
+隔离测试夹具验证 2010 后重读列表。复验使用新版业务代码和临时 MySQL，未替换接口响应。PazuB 进入普通合战 2001，useStamina 后 0 张，battle_clr 后 1 张，武将 7 → 8，战果保留两份素材，両 10900 → 11000。战后原包发送 support_bonus，返回合战列表。进入妖魔讨伐后 user_item → bigboss_top → bigboss_list → use_item → bigboss_list，符 1 → 0，Lv1 为 500/500。签名回归见 [用符](../tests/test_raid_ticket.py) 和 [普通合战](../tests/test_normal_campaign.py)。
 
 ## 协战者删档后的击败与再次召唤
 
 [原服攻略](https://app.famitsu.com/20130213_128457/)说明用符召唤、时限内再战和好友求援。[问卷](V63000_PLAYER_FEEDBACK.md) 02:59:20 提到多人参与和个人伤害。两者都没有说明删档行为。本项目沿用已经确认的有效伤害和一次结算规则。保留按账号排序的存档锁，发现者和当前上报者仍须存在。缺失的其他存档没有可入账的对象，不转发其份额，不撤销已计伤害。逃走时仅对仍有匹配出击记录的人保存终态。
 
-签名测试 test_raid_coop 新增两例，旧实现均返回 2008。用实际协战请求建立状态，删档后分别验证致命伤重发和逃走换目标。6.3.0 启动桥接包 PazuB、隔离 MySQL 单端实测使用预置的删档进度。第一只已过期，曾参战的存档已删除。客户端 use_item(item_id=10,num=1) → bigboss_list，库存 1 → 0。第二只预置另一名已删档协战者造成 990 点伤害。ready 显示 10/1000，选择 1 斗志、无助战，battleSeq → useBp → result(damage=151,medal_boost_rate=1.0)。结算 100 両、20 经验、发现 10 点、伤害 1 点。战后 support_bonus 为 0，bigboss_top 和账本复核 11 点、11 幻玉、11100 両。底栏武将发起 mypage_chara 并成功进入。证据 artifacts/duo19/server59.log、B59confirm、B59ready、B59win、B59back、B59bottom。本次未复现异常重登后的持续失灵。
+签名测试 test_raid_coop 新增两例，旧实现均返回 2008。用实际协战请求建立状态，删档后分别验证致命伤重发和逃走换目标。6.3.0 启动桥接包 PazuB、隔离 MySQL 单端实测使用预置的删档进度。第一只已过期，曾参战的存档已删除。客户端 use_item(item_id=10,num=1) → bigboss_list，库存 1 → 0。第二只预置另一名已删档协战者造成 990 点伤害。ready 显示 10/1000，选择 1 斗志、无助战，battleSeq → useBp → result(damage=151,medal_boost_rate=1.0)。结算 100 両、20 经验、发现 10 点、伤害 1 点。战后 support_bonus 为 0，bigboss_top 和账本复核 11 点、11 幻玉、11100 両。底栏武将发起 mypage_chara 并成功进入。本次未复现异常重登后的持续失灵。
 
 ## 双端再战与迟报复验
 
@@ -115,20 +115,20 @@ Android 6.3.0 的 TitleDirector_methods.txt 第 428–448 行读取存档返回�
 2. A 再战用 1 斗志，B 用 3 斗志，B 先上报 4424。只计有效 204，B 得 21 点，A 既有贡献得 30 点和发现 10 点。A 尚在战斗时已查到两人分别有 40、21 点及等量幻玉。A 迟报 337，显示击败、增量为零、累计 40。两份账和有效伤害未再变化。B 的符仍有一张。
 3. B 用自己的符召唤下一只并求援，首战上报 178。A 用 3 斗志上报 773，只计 322。B 在「戦闘履歴」停留时完成结算。返回时 ready 得 2008，自动刷新列表，未回标题。A 从 40 到 73，获击败 100 両和里程碑 100 両。B 从 21 到 49，未触发里程碑。最终 A、B 的両为 1225、1125，经验均增加 25，斗志剩 1、2，幻玉为 73、49。双方均在讨伐主页读回各自累计点数与排名。
 
-证据在 artifacts/duo19 的 server79d.log、A79again、B79join、B79victory、A79late、B79history、A79win2、B79after。首轮已加入[签名回归](../tests/test_raid_coop.py)，另测最后一击原样重发。设备按上述顺序提交，数据库并发与回滚由隔离测试覆盖。
+首轮已加入[签名回归](../tests/test_raid_coop.py)，另测最后一击原样重发。设备按上述顺序提交，数据库并发与回滚由隔离测试覆盖。
 
 ## 妖魔再战血条与击败结算
 
 ### 双端战历与参战者部队
 
-1. 6.3.0 双端隔离实测，PazuB 用符并求援，PazuA 借用 B 的队长消耗 1 斗志。server98d.log 的首次上报为 284，战败个人获得 25 両和 5 经验，A 返回准备页与 B 在「戦闘履歴」看到的均为 216/500。B 上报 18768，计入剩余的 216，发现奖 10、伤害奖 22。A 回讨伐主页显示 29 点，B 显示 32 点。见 A98lossok、B98history、B98killdone、A98raidcredited、B98raidsuccess。
-2. 原包 MyPageRaidHistory 选择战历记录后，MyPageRaidUIBushou.getConnectParam 0x63790C 用所选记录的 user_id 请求 `teaminfo(tgt_user_id)`。start 0x637A4C–0x637B64、SetDataResponse 0x637E8C–0x637E98 和 0x638040–0x6380B4 遍历原位队列，读 StockChara.char_id（0x14）。-1 关闭长按并隐藏该格等级和 COST。原先过滤空位会造成后排前移、空位显示 Lv99 和 Cost 99，见 B98teaminfo。
-3. B99teamcheck 和 server99d.log 确认同一入口回传 [5, -1, -1, -1, -1] 后只显示一名 Lv1 武将、四格留空，HP 148、冰属性攻击 128、回复 127。复用当前编成五个原始槽位，不含助战，不创建补位库存。好友选择和协战伤害计算继续只读实际成员。[签名回归](../tests/test_formation_live.py)另验第 15 队中间留空时第三人仍处于第三格。
+1. 6.3.0 双端隔离实测，PazuB 用符并求援，PazuA 借用 B 的队长消耗 1 斗志。首次上报为 284，战败个人获得 25 両和 5 经验，A 返回准备页与 B 在「戦闘履歴」看到的均为 216/500。B 上报 18768，计入剩余的 216，发现奖 10、伤害奖 22。A 回讨伐主页显示 29 点，B 显示 32 点。
+2. 原包 MyPageRaidHistory 选择战历记录后，MyPageRaidUIBushou.getConnectParam 0x63790C 用所选记录的 user_id 请求 `teaminfo(tgt_user_id)`。start 0x637A4C–0x637B64、SetDataResponse 0x637E8C–0x637E98 和 0x638040–0x6380B4 遍历原位队列，读 StockChara.char_id（0x14）。-1 关闭长按并隐藏该格等级和 COST。原先过滤空位会造成后排前移、空位显示 Lv99 和 Cost 99。
+3. 实测确认同一入口回传 [5, -1, -1, -1, -1] 后只显示一名 Lv1 武将、四格留空，HP 148、冰属性攻击 128、回复 127。复用当前编成五个原始槽位，不含助战，不创建补位库存。好友选择和协战伤害计算继续只读实际成员。[签名回归](../tests/test_formation_live.py)另验第 15 队中间留空时第三人仍处于第三格。
 
-4. server99d.log 再验一只 500 血的妖魔。A 打 179 后，A 加 25 両，双方当周讨伐点、普通幻玉和强敌幻玉均为 0。B 最后一击上报 10708，按剩余 321 结算。A 进行探索战时到账 18 讨伐点和 18 普通幻玉，B 到账 43 点（33 加发现者 10）和 43 普通幻玉。B 另加 100 両，两人强敌幻玉均为 0。两轮余额均从同一账号的活动账核对，当期强敌幻抽不能扣普通幻玉。
+4. 再验一只 500 血的妖魔。A 打 179 后，A 加 25 両，双方当周讨伐点、普通幻玉和强敌幻玉均为 0。B 最后一击上报 10708，按剩余 321 结算。A 进行探索战时到账 18 讨伐点和 18 普通幻玉，B 到账 43 点（33 加发现者 10）和 43 普通幻玉。B 另加 100 両，两人强敌幻玉均为 0。两轮余额均从同一账号的活动账核对，当期强敌幻抽不能扣普通幻玉。
 
 ### 单端历史实测
 
 [原服报道图 09](https://app.famitsu.com/20130213_128457/)确认时限内战败可再挑战。[问卷](V63000_PLAYER_FEEDBACK.md)记录个人伤害，血条字段取自[原包战斗槽](CHALLENGE_BATTLES.md)。6.3.0 桥接包 PazuB 隔离新档，用 1 张符召唤，单人花 1 斗志打出 138，战败入账 25 両、5 经验、0 讨伐点。确认助战页后直接收到同一目标的 bigboss_ready 请求，无需先回列表。准备页与花 3 斗志后的战斗页均为 362/500。
 
-第二次 bigboss_result 上报 2150，按原有规则只计剩余的 362。两场伤害点 14 + 37，发现点 10，战果和讨伐主页均为 61。第二战含里程碑共 200 両、20 经验，余额从 1000 到 1025 再到 1225，斗志从 4 到 3 再到 0。见 artifacts/duo19 下 B78raidRetry、B78raidBoard、B78kill、B78raidEnd、server78d.log。此次未重测双端。
+第二次 bigboss_result 上报 2150，按原有规则只计剩余的 362。两场伤害点 14 + 37，发现点 10，战果和讨伐主页均为 61。第二战含里程碑共 200 両、20 经验，余额从 1000 到 1025 再到 1225，斗志从 4 到 3 再到 0。此次未重测双端。

@@ -6,7 +6,7 @@
 
 6.3.0 的 NetworkManager.onLoginComplete 保存 SDK 返回的字符串，MyPageFriendSearchID.InitSearchIDWin 直接展示它。输入时 0x56B688 转成 Int32。问卷 J05 只提到最长九位。起始值和发号顺序为现服指定规则。MySQL 自增主键负责并发发号，SDK 及 bigboss_ready.userID 保持字符串，好友、队伍查询、邀请、助战和妖魔发现者使用相同数值的整数。内置助战没有 SDK 账号，使用独立八位别名，单人助战仍为 -1。
 
-PazuB 隔离服使用九位新号和预置已通教学存档。B56search 本人 100000000，B56found 搜索第二个新号 100000001，B56sent 发出申请。完全关闭游戏再登录，B56relogin 编号不变，B56pending 仍有该申请。签名回归另验收审批、助战列表、队伍资料、妖魔准备和最大编号合战。
+PazuB 隔离服使用九位新号和预置已通教学存档。本人 100000000，搜索第二个新号 100000001，发出申请。完全关闭游戏再登录，编号不变，仍有该申请。签名回归另验收审批、助战列表、队伍资料、妖魔准备和最大编号合战。
 
 ## 队伍保存与出战
 
@@ -30,7 +30,7 @@ PazuB 隔离服使用九位新号和预置已通教学存档。B56search 本人 
 
 ## 空服单人出战
 
-6.3.0 在单人战斗中有一处已复现的限制。银钥匙 63301，助战 -1，五名队员齐全。休战菜单可打开，但点击「必殺技の確認」后，Unity 每帧在 GamePause.startSpecialKakuninInit 抛出 NullReferenceException，返回按钮失效。重启后 request_battle_return_check 恢复战斗，没有第二次 request_useStamina。见隔离档 B72paused、B72skill、B72restart、server72d.log。
+6.3.0 在单人战斗中有一处已复现的限制。银钥匙 63301，助战 -1，五名队员齐全。休战菜单可打开，但点击「必殺技の確認」后，Unity 每帧在 GamePause.startSpecialKakuninInit 抛出 NullReferenceException，返回按钮失效。重启后 request_battle_return_check 恢复战斗，没有第二次 request_useStamina。
 
 GamePause.Init 在 0x53866C–0x53867C 取得队长或助战，char_id 为 -1 就跳到 0x5389B0，跳过 0x538684–0x5386CC 对必杀面板对象的构造。startSpecialKakuninInit 在 0x53BD30–0x53BD38 直接取第六格的面板并读取对象，空引用进入 0x53BF50。补齐网络响应的第六格只能保证 Init 能读到角色，无法令空位拥有面板。删除第六格会更早失败。不得把空位改成虚构的参战武将。
 

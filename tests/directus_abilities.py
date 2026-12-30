@@ -61,7 +61,9 @@ def studio():
             tx.commit()
         preferences.set_picture(db, uid, 0)
         home_state.save_settings(db, uid, "Original", dict(numeric_rules.load_home_menu(db)["initial_settings"]))
-    lab = ROOT / "artifacts/directus-lab"
+    lab = Path(os.environ.get("PAZUANI_TEST_DIRECTUS") or subprocess.check_output(
+        ["git", "config", "--local", "--path", "--get", "pazuani.directus"], cwd=ROOT, text=True
+    ).strip())
     temp = Path(mysql.temp.name)
     with tempfile.TemporaryDirectory(dir=lab) as directory:
         with run_studio(mysql, db, temp, lab, Path(directory)) as args:
@@ -78,9 +80,9 @@ def run_studio(mysql, db, temp, lab, extensions):
         port = sock.getsockname()[1]
     url = f"http://127.0.0.1:{port}"
     pwd = secrets.token_hex(18)
-    uploads = ROOT / "artifacts/avatar-test-uploads"
+    uploads = temp / "uploads"
     uploads.mkdir(exist_ok=True)
-    cache = ROOT / "artifacts/avatar-test-cache"
+    cache = temp / "avatar-cache"
     cli = ["node", "node_modules/directus/cli.js"]
     with ThreadingHTTPServer(("127.0.0.1", 0), ServerHandler) as game:
         game.db = db

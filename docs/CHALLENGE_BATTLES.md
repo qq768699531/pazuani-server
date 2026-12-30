@@ -60,7 +60,7 @@ MyPageResult.survivalUserUpdate 在 0x5F17A4–0x5F1840 按难度读取课程原
 
 ## 战斗副本的固定生命
 
-Android 6.3.0 的 GameDirector_methods.txt 第 919 行从敌方战斗槽调用 getHp。ARM64 BattleSlot.getHp 在 0x6D7904–0x6D7960 从 em_hpmini 和 em_hpplus 取基础值与附加值，再加上 `trunc((min(9999, lv + em_lvbalance) - 1) * em_hprate)`。即使 em_hpmax 与 em_hpmini 相等，成长仍生效。[上轮协战](RAID_COOP.md)的原始截图 artifacts/duo19/A3board.png 在 3 级开战时显示 1500/1502。
+Android 6.3.0 的 GameDirector_methods.txt 第 919 行从敌方战斗槽调用 getHp。ARM64 BattleSlot.getHp 在 0x6D7904–0x6D7960 从 em_hpmini 和 em_hpplus 取基础值与附加值，再加上 `trunc((min(9999, lv + em_lvbalance) - 1) * em_hprate)`。即使 em_hpmax 与 em_hpmini 相等，成长仍生效。[协战实测](RAID_COOP.md)在 3 级开战时显示 1500/1502。
 
 妖魔、强敌开战时用 hp 传入完整生命、hp_now 传入剩余值。生存战只传入本关完整生命。battles.build 只对战斗副本置零生命成长，保留现有攻击、防御、敌人等级及玩家武将数值。双六、觉醒、探索和物语调用该函数时均为 1 级。普通合战和曜日活动另走 normal_battles.sequence，沿用[各自的成长设置](NORMAL_CAMPAIGN.md)。[签名回归](../tests/test_event_health.py)核对三档出现偏差的实际值。数值依据现有项目配置，原服攻略与玩家问卷均未规定这些生命值。
 
@@ -68,24 +68,24 @@ Android 6.3.0 的 GameDirector_methods.txt 第 919 行从敌方战斗槽调用 g
 
 Android 6.3.0 ARM64 GameDirector.SetGameBattleData 在 0x78D574 调用 BattleSlot.getHp，在 0x78D7C8 读取 em_hpnow，0x78D7F8–0x78D7FC 分开保存当前生命与上限。再战时 em_hpmini 和 em_hpmax 对应准备页的 m_hpMax（妖魔为 hpMax），em_hpnow 对应 m_hp（妖魔为 hp）。只改 em_hpmax 无法改变血条分母。
 
-6.3.0 桥接包隔离档，单人强敌超級 63004。修正前首战上报 73，再战准备页为 7927/8000，开战错误显示 7927/7927。修正后从满血重新验证，首战上报 158，第二场显示 7842/8000，未造成新伤害时上报 0，服务端仍为 7842。两次 tough_enemy_useBp 各扣 1，未增加击杀数和强敌幻玉。战败直接走 tough_enemy_user_update。见 artifacts/duo19 下 B77againBoard、B78retry、server78d.log 及[妖魔再战](RAID_COOP.md)。
+6.3.0 桥接包隔离档，单人强敌超級 63004。修正前首战上报 73，再战准备页为 7927/8000，开战错误显示 7927/7927。修正后从满血重新验证，首战上报 158，第二场显示 7842/8000，未造成新伤害时上报 0，服务端仍为 7842。两次 tough_enemy_useBp 各扣 1，未增加击杀数和强敌幻玉。战败直接走 tough_enemy_user_update。见[妖魔再战](RAID_COOP.md)。
 
 ## 曜日初级与生存战实测
 
 6.3.0 桥接包、独立教学完成档。按[原服帮助](https://www.racjin.co.jp/pazani/help/c.html)周一为魔属性。问卷 03:29:57 提到属性素材掉落，本次单场结果不证明掉率。活动列表「曜日限定合戦　魔」选初級，实发 mypage_stage → mypage_area → battle_friend_list → chara_boost_data → mypage_battle_start → adv_part_data → battleSeq → battle_compo → user_item → chara_boost_data → useStamina。area_id 为 64001，battleSeq 的 help_user_id 为 -1，useStamina 同名字段为本人 2，不能复用为同一个助战对象。
 
-四波结束后 battle_clr 的 btlclr_json 只含 area_id，另有 medal_boost_rate=1.0。随后 mission_update_battle_param、update_money、mypage。战果显示 100 両、20 经验、武将和两件素材，11000→11100 両，士气 20→18。确认后 mypage、support_bonus（myId=2，tgtId=-1，isFriend=true，point=0）、num_stock_chara。关闭说明及友情点窗口，回到活动列表。见 artifacts/duo19/server21.log、B21clear.png 和 B21return.png。
+四波结束后 battle_clr 的 btlclr_json 只含 area_id，另有 medal_boost_rate=1.0。随后 mission_update_battle_param、update_money、mypage。战果显示 100 両、20 经验、武将和两件素材，11000→11100 両，士气 20→18。确认后 mypage、support_bonus（myId=2，tgtId=-1，isFriend=true，point=0）、num_stock_chara。关闭说明及友情点窗口，回到活动列表。
 
-加载固定生命修正后，生存战第二、第三关分别显示 200/200 和 300/300，截图 B23second.png 和 B23third.png。本轮强敌和妖魔同一公式仅做签名回归。
+加载固定生命修正后，生存战第二、第三关分别显示 200/200 和 300/300。本轮强敌和妖魔同一公式仅做签名回归。
 
 ## 本阵强敌入口及难度编号
 
 6.3.0 的 MyPageHomeMenuTop 在 0x59F310 按 home_param.btn 的 iNo 取按钮。0x598684 的 5 对应 home_button_kyoteki，0x59F8B0 绑定 ToughEnemy，0x5A5B3C 进入强敌主页。0x59F408 把 szLable 代入 mypage_msg.txt 第 793 行「{0}まで」。据用户确认，完成教学且强敌可用时显示这一按钮，取生存战本周最后一天。日期只控制显示，周界不重置进度，不新增限时奖励。无需改动底栏的活动优先级。
 
-旧实测 A24tough.png 首档标为中级，实发 difficulty=1、area_id=63001，只有 500 HP。MyPageToughEnemyTop 在 0x69D760 取 em_difficulty，0x69D768 加 1 索引图像，0x69D8B4 和 0x69D990 传给按钮时仍使用原值。按 0、1、2、3 返回初、中、上、超四档，内部等级、关卡号、奖励与存档键保留原序号。[原服玩家记录](https://note.com/4ramak1/n/n3738307aaa79)可核对四档选项，问卷 02:55:56 和 08:04:59 涉及续战，不能据此确定数值。
+旧实测首档标为中级，实发 difficulty=1、area_id=63001，只有 500 HP。MyPageToughEnemyTop 在 0x69D760 取 em_difficulty，0x69D768 加 1 索引图像，0x69D8B4 和 0x69D990 传给按钮时仍使用原值。按 0、1、2、3 返回初、中、上、超四档，内部等级、关卡号、奖励与存档键保留原序号。[原服玩家记录](https://note.com/4ramak1/n/n3738307aaa79)可核对四档选项，问卷 02:55:56 和 08:04:59 涉及续战，不能据此确定数值。
 
-用 6.3.0 桥接测试包、临时 MySQL 教学完成账号复验。旧种子初次测试的妖魔出现 Character 9051。随后按正式服只读快照同步 7547 条身份与模型，重新建档。ID 9051、图鉴 6309、模型 9051 对应新・高橋彌七郎＋。72 条保留占位的记录均不在可玩候选内。下列复验截图位于 artifacts/duo19，日志为 server25.log。
+用 6.3.0 桥接测试包、临时 MySQL 教学完成账号复验。旧种子初次测试的妖魔出现 Character 9051。随后按正式服只读快照同步 7547 条身份与模型，重新建档。ID 9051、图鉴 6309、模型 9051 对应新・高橋彌七郎＋。72 条保留占位的记录均不在可玩候选内。
 
-- 本阵右上「強敵戦」→ 中級，tough_enemy_ready 和 tough_enemy_event_start 分别发送 difficulty=1 和 em_difficulty=1，关卡 63002。进入战斗后 tough_enemy_useBp。准备页 B25mid.png 和棋盘 B25start.png 均为 1500/1500。3 斗志上报 damage=1556，接着 battle_clr、任务、余额和主页刷新。B25result.png 显示 55 両、11 经验，确认友情点后 B25end.png 回到强敌主页。
-- 妖魔在第 1、2 只分别生成后仅推进隔离服时钟各 3601 秒。第 3 只用 3 斗志开战，A25proper.png、A25real.png 均为 1500/1500。上报 4200，按有效 1500 计算，A25result.png 显示日文名、400 両、20 经验、发现 10 点及伤害 150 点。
-- 同步前另测加护初级 65001 通关，重进显示中级（B24medium.png）。生存中级全通获得铜钥匙（B24keys.png），开门后进入 63201 三波，B24keyr3.png 显示 150 両、25 经验和三名足轻。限时内返回活动再入只重新读取关卡，没有第二次 unlock_keybattle（B24reenter.png、server24.log）。
+- 本阵右上「強敵戦」→ 中級，tough_enemy_ready 和 tough_enemy_event_start 分别发送 difficulty=1 和 em_difficulty=1，关卡 63002。进入战斗后 tough_enemy_useBp。准备页和棋盘均为 1500/1500。3 斗志上报 damage=1556，接着 battle_clr、任务、余额和主页刷新。显示 55 両、11 经验，确认友情点后回到强敌主页。
+- 妖魔在第 1、2 只分别生成后仅推进隔离服时钟各 3601 秒。第 3 只用 3 斗志开战，均为 1500/1500。上报 4200，按有效 1500 计算，显示日文名、400 両、20 经验、发现 10 点及伤害 150 点。
+- 同步前另测加护初级 65001 通关，重进显示中级。生存中级全通获得铜钥匙，开门后进入 63201 三波，显示 150 両、25 经验和三名足轻。限时内返回活动再入只重新读取关卡，没有第二次 unlock_keybattle。

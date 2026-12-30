@@ -59,7 +59,7 @@
 
 6.3.0 的重播先发 `tutorial_init_chara_id(select_chara_no)`、`new_tutorial(cam_mode=false)`，跳过通常的 `battle_compo`。FirstPlayDirector 按 `firstTeamList` 的下标逐项插入对应的 `stockCharaList`。GameDirector 在 0x78ECDC–0x78ED20 追加空对象，0x78F774–0x78F77C 将支援放在第六格。GameCockpit.Load 在 0x7B6318 只跳过 `char_id=-1`。旧回包仅一名武将，重播会在加载 4/4 时由 0x7B6360 调到 StockChara.getModelId_NotCostumeChange，读到未初始化的参数。现在传入 0–4 和一名演示队长、四个普通编队空位，助战仍由原包填入。
 
-PazuB 隔离服 B99replaybattle 可复现卡住。B100 在弁丸存档用菜单重选第三名五右衛門，确认 `select_chara_no=2`。从战前对白、教学滑动、必杀技列表、第四波自由战斗，打到战后对白和结算。先后收到 `adv_part_present_item_list(event_type=1)`、`useStamina(-1)`、`adv_part_present_item_list(event_type=2)`、`battle_clr`。B100taught 显示 0 両、0 经验，B100tutorialhome 回本阵。前后库存仅 ID 5 的 Lv1 弁丸，両 50001000、经验 413805 均未变化。与[问卷 A10](V63000_PLAYER_FEEDBACK.md)和[签名测试](../tests/test_tutorial_live.py)一致。
+PazuB 隔离服可复现卡住。在弁丸存档用菜单重选第三名五右衛門，确认 `select_chara_no=2`。从战前对白、教学滑动、必杀技列表、第四波自由战斗，打到战后对白和结算。先后收到 `adv_part_present_item_list(event_type=1)`、`useStamina(-1)`、`adv_part_present_item_list(event_type=2)`、`battle_clr`。显示 0 両、0 经验，回本阵。前后库存仅 ID 5 的 Lv1 弁丸，両 50001000、经验 413805 均未变化。与[问卷 A10](V63000_PLAYER_FEEDBACK.md)和[签名测试](../tests/test_tutorial_live.py)一致。
 
 ## 推断和缺口
 
@@ -73,14 +73,14 @@ PazuB 隔离服 B99replaybattle 可复现卡住。B100 在弁丸存档用菜单�
 
 ## 新账号连续实测
 
-PazuB 720×1280，Android 6.3.0 启动桥接测试包。保留模拟器的应用数据，在账号数为 0 的新建 MySQL 启动，核对 7547 条身份快照，差异为 0，未预置教学、余额、通关或武将。现场证据位于 artifacts/duo19。
+PazuB 720×1280，Android 6.3.0 启动桥接测试包。保留模拟器的应用数据，在账号数为 0 的新建 MySQL 启动，核对 7547 条身份快照，差异为 0，未预置教学、余额、通关或武将。
 
-- server61.log 和 B61start 记录旧设备有战斗记录时，标题前 battle_return_check 自动请求四次，HTTP 409 后出现 ERROR_CONNECTION_GAMESERVER。保留设备数据并换用修复后的空库，server61b.log 确认传入非空字符串返回键，HTTP 200 后继续账号检查和标题。另一个空库 server61c.log 在没有本地续战请求时也能创档。
-- 点初选弁丸后直接 savedata_create → new_tutorial。剧情、四波免费教学、战果和 tutorial_clear → item_param → 黑卷提示 → tutorial_progress。拒绝资源下载返回标题，再进入仍出现下载提示。接受下载后进入公告及本阵，余额 1000 両，士气 20。见 B61gift2、B61base。
-- 普通合战 201 / 2001 选择无助战，battleSeq 的 help_user_id 为 -1，useStamina 的 help_user_id 为本人编号。战果 100 両、20 经验、武将 21 及两件素材。返回武将后用 21 强化 5，预览与结果均为 100 両、升 1 级，余额回到 1000。见 B61clear、B61preview、B61afterSynth。
-- 同账号持有 1 张妖魔符，使用后挑战 500 HP 的 Lv1 妖魔。3 斗志、无助战，个人上报 1641，战果为 10 发现点、50 伤害点、200 両、20 经验。零点助战确认后底栏武将正常。见 B61raid、B61boss、B61raidReward、B61menuCheck。
-- GameCockpit 0x7B35EC、0x7B3618 从敌方 CharacterParamResponse 读取 0x78 em_money 与 0x7C em_exp，0x7B36F4–0x7B3728 乘技能倍率后累加到 ResultData 的金额与经验。教学未配置战斗收入，原本误带武将参数。B61pause 第四波显示 300/300，B61result 实际 0/0。仅将教学敌方副本两字段置零，B62verify 同一位置实测 0/0。原武将、售价、养成及战后发放未变。
-- 冷启动同一账号 100000000，B63boot、B63leader、B63raid 确认余额 1200 両、弁丸 Lv2、60 讨伐点。换地址包前保存专用快照，恢复后再次登录同一账号。强敌初级与普通觉醒在无斗志时出现不足窗口，取消后均可继续，普通合战第二关已解锁。见 B63bp、B63awakeGo、B63next。这两项只验收到斗志不足取消。
-- 原 SDK 桥接包的排名网页仍访问原域名，证书名称不匹配。核对现有 Pazuani-test.apk 与启动桥接包仅地址和签名不同，重新安装后 SDK 生成隔离账号 100000001，初选慶次郎，完成教学、黑卷和资源下载。B63ranking、B63pt 和 B63closed 验证排名说明及讨伐点奖励页访问项目 HTTPS，关闭后底栏正常。排名说明未展示全服名单。
+- 旧设备有战斗记录时，标题前 battle_return_check 自动请求四次，HTTP 409 后出现 ERROR_CONNECTION_GAMESERVER。保留设备数据并换用修复后的空库，确认传入非空字符串返回键，HTTP 200 后继续账号检查和标题。另一个空库在没有本地续战请求时也能创档。
+- 点初选弁丸后直接 savedata_create → new_tutorial。剧情、四波免费教学、战果和 tutorial_clear → item_param → 黑卷提示 → tutorial_progress。拒绝资源下载返回标题，再进入仍出现下载提示。接受下载后进入公告及本阵，余额 1000 両，士气 20。
+- 普通合战 201 / 2001 选择无助战，battleSeq 的 help_user_id 为 -1，useStamina 的 help_user_id 为本人编号。战果 100 両、20 经验、武将 21 及两件素材。返回武将后用 21 强化 5，预览与结果均为 100 両、升 1 级，余额回到 1000。
+- 同账号持有 1 张妖魔符，使用后挑战 500 HP 的 Lv1 妖魔。3 斗志、无助战，个人上报 1641，战果为 10 发现点、50 伤害点、200 両、20 经验。零点助战确认后底栏武将正常。
+- GameCockpit 0x7B35EC、0x7B3618 从敌方 CharacterParamResponse 读取 0x78 em_money 与 0x7C em_exp，0x7B36F4–0x7B3728 乘技能倍率后累加到 ResultData 的金额与经验。教学未配置战斗收入，原本误带武将参数。第四波显示 300/300，实际 0/0。仅将教学敌方副本两字段置零，同一位置实测 0/0。原武将、售价、养成及战后发放未变。
+- 冷启动同一账号 100000000，确认余额 1200 両、弁丸 Lv2、60 讨伐点。换地址包前保存专用快照，恢复后再次登录同一账号。强敌初级与普通觉醒在无斗志时出现不足窗口，取消后均可继续，普通合战第二关已解锁。这两项只验收到斗志不足取消。
+- 原 SDK 桥接包的排名网页仍访问原域名，证书名称不匹配。核对现有 Pazuani-test.apk 与启动桥接包仅地址和签名不同，重新安装后 SDK 生成隔离账号 100000001，初选慶次郎，完成教学、黑卷和资源下载。验证排名说明及讨伐点奖励页访问项目 HTTPS，关闭后底栏正常。排名说明未展示全服名单。
 - 普通关 2001 第二波休战页曾显示 100 经验，实际整关只有 20 经验。已按用户指定的[末波主敌显示规则](NORMAL_CAMPAIGN.md#休战菜单的両和经验)修复。
-- 账号 100000000 的武将图鉴仍能查看已消耗的 No.021，存量仅弁丸亮起。4 封任务邮件先领 300 両，重读后批量再领 500 両，余额 1200 → 1500 → 2000。进化素材各 1 件，卖出炎丸薬后剩余 0，另一种仍为 1，余额 2001。见 B63dukan、B63mailRefresh、B63collect、B63sellConfirm。
+- 账号 100000000 的武将图鉴仍能查看已消耗的 No.021，存量仅弁丸亮起。4 封任务邮件先领 300 両，重读后批量再领 500 両，余额 1200 → 1500 → 2000。进化素材各 1 件，卖出炎丸薬后剩余 0，另一种仍为 1，余额 2001。

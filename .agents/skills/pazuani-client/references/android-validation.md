@@ -4,7 +4,7 @@
 
 ## 模拟服启动前核对定义
 
-临时 MySQL 初始模板保留资料还原前的名字，不能直接用来验收游戏。连接正式服只读导出武将身份及模型，使用项目连接配置和 mysql --default-character-set=utf8mb4 -NB。把以下查询结果保存为本机 artifacts 下的 UTF-8 TSV，不带表头，不提交。不要取玩家数据、会话或凭据。
+临时 MySQL 初始模板保留资料还原前的名字，不能直接用来验收游戏。连接正式服只读导出武将身份及模型，使用项目连接配置和 mysql --default-character-set=utf8mb4 -NB。把以下查询结果保存为无表头的 UTF-8 TSV。不要取玩家数据、会话或凭据。
 
 ```sql
 SELECT c.id, c.collection_no, m.model_id, HEX(c.name), c.star_id,
@@ -34,11 +34,11 @@ if unknown:
 ## 从连接到重放
 
 1. **隔离存档。** 在仓库根目录设置 `$env:PYTHONPATH="src;."`。用 `tests/mysql_instance.py` 的临时 MySQL 8、独立数据目录、`tests/isolated_server.py` 的回环端点和 `game.launcher._serve`。核对游戏版本、资源目录、协议配置。需要跳过教学时仅在隔离档准备初始武将和教学完成状态，报告时标明起点。不要拿正式服玩家测试。
-2. **核对包和设备。** 本机曾用 `D:/Android/Sdk`、`Small_Phone`、包名 `jp.mbga.a12010716.lite`、启动组件 `.KunitoriActivity`。需要快照时使用独立、可写的测试 AVD，避免沿用历史临时启动参数 `-read-only -no-snapshot`。先用 `adb devices` 和 `adb -s $serial shell pm path $package` 定位，比较设备 APK 与本地测试包的 SHA-256。曾用 `artifacts/client/MobageSDK-startup-fix.apk`，不能据此声称原封 APK 已通过。不要修改 APK 来掩盖服务端错误。
+2. **核对包和设备。** 本机曾用 `D:/Android/Sdk`、`Small_Phone`、包名 `jp.mbga.a12010716.lite`、启动组件 `.KunitoriActivity`。需要快照时使用独立、可写的测试 AVD，避免沿用历史临时启动参数 `-read-only -no-snapshot`。先用 `adb devices` 和 `adb -s $serial shell pm path $package` 定位，比较设备 APK 与本地测试包的 SHA-256。桥接测试结果限于对应包。不要修改 APK 来掩盖服务端错误。
 3. **检查连接。** 从 `tools/mobage/MobageBridge.java` 确认桥接地址。本轮设备端和宿主机端口均为 53164。确认宿主机可访问版本接口，再执行 `adb -s $serial reverse tcp:53164 tcp:53164` 和 `adb -s $serial reverse --list`。监听进程存在但宿主机仍连不上时先查沙箱网络隔离，必要时申请在宿主机回环地址启动测试服。不要对外开放测试端口。
 4. **定位卡住的位置。** ADB 命令挂起时先查设备状态和进程，必要时用 SDK 自带的 adb 另开空闲服务端口。服务端口用 `-P` 指定，设备用 `-s` 指定。切换连接后重新确认反向转发。不要重启其他设备或终止共享 ADB 服务。
 5. **记录证据。** 以当前截图定位点击和滑动位置。记录操作前后截图、服务端 HTTP 路径和业务码，必要时在隔离服只记录目标玩法字段。排除令牌、签名、密钥及个人资料。用同次操作的时间顺序关联界面和日志。等待画面或请求完成再操作，不用连续点击探路。
-6. **修复并复验。** 将失败请求和上游状态写入签名测试，看到失败后再改实现。重新加载修正后的服务端，核对实际运行版本，重走失败路径及返回页面。结束后停止本次的模拟器、专用连接、临时服和数据库。截图和日志放在本地 artifacts，长期结论写入专题。
+6. **修复并复验。** 将失败请求和上游状态写入签名测试，看到失败后再改实现。重新加载修正后的服务端，核对实际运行版本，重走失败路径及返回页面。结束后停止本次的模拟器、专用连接、临时服和数据库。长期结论写入专题。
 
 ## 异常定位
 

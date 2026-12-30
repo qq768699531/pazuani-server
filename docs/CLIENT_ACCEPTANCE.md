@@ -2,7 +2,7 @@
 
 ## 安装与游玩
 
-以保留原版建图逻辑的 `Pazuani-6.3.0-personal.apk` 为准。该包沿用已授权的登录桥接和[本服 HTTPS 地址](CLIENT_WEBVIEWS.md)，ARM64 游戏程序与原包一致。历史 `-map` 版含[建图等待修复](QUEST_V63000.md)，其成功进图记录单独保留。本轮只发布服务端代码。账号绑定本次安装，卸载或清数据可能无法找回。
+以保留原版建图逻辑的 `Pazuani-6.3.0-personal.apk` 为准。该包沿用已授权的登录桥接和[本服 HTTPS 地址](CLIENT_WEBVIEWS.md)，ARM64 游戏程序与原包一致。历史 `-map` 版含[建图等待修复](QUEST_V63000.md)，其成功进图记录单独保留。账号绑定本次安装，卸载或清数据可能无法找回。
 
 | 在哪里操作 | 可核对的结果 |
 | --- | --- |
@@ -33,10 +33,6 @@
 
 ## 增量复核
 
-在仓库根目录将 `PYTHONPATH` 设为 `src;.`，运行[日志统计工具](../tools/audit_client_routes.py)。有新操作记录时只需加入新日志，不必重走旧流程。以下是本次使用的项目专用模拟器日志范围。目录与原始请求不提交。
-
-```powershell
-python tools/audit_client_routes.py "artifacts/duo19/server*.log" "artifacts/demo17/serve*.log" "artifacts/demo18/serve*.log" "artifacts/play-avd-3883/serve*.log" "artifacts/grace-avd/serve*.log"
-```
+在仓库根目录将 `PYTHONPATH` 设为 `src;.`，运行[日志统计工具](../tools/audit_client_routes.py)。
 
 只统计接口表中的方法、路径和对应处理器。HTTP 200 也可能带[签名业务错误](V63000_RESPONSE_IDS.md)。历史日志没有共享请求号，HTTP 状态和业务码分开统计，不能直接相减。重试、受控失败和修复前的记录保留在统计中。实际结论以对应版本的界面、请求顺序和持久化结果为准。

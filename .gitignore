@@ -63,9 +63,6 @@ local_settings.py
 # Server runtime data, credentials, and diagnostics
 /runtime/
 
-# Client builds, signing material and backups
-/artifacts/
-
 # Server source and admin build inputs
 /src/**/*.db*
 /src/game/admin/assets/

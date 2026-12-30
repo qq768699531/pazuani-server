@@ -62,4 +62,4 @@ GameDirector 在 0x78ED5C–0x78EDB0 首次入战写 GlobalWork.m_areaId。续�
 1. 第三关右上手掌 →「諦める」→「本当に諦める」→ OK。回到活动仍为 11000，两关记录保留。重新从首关出战后余额 11105，新场次奖励为空。
 2. 再过前两关，第三关强停。仅推进隔离服 86400 秒，重启经 battle_return_check 回标题。首次进入本阵余额 11210，旧记录清除。强停后再次登录仍为 11210，未重复补发。
 
-见 artifacts/duo19/server23.log、B23first.png、B23again.png、B23third.png、B23paid.png、B23repeat.png。补发遵循用户指定规则。
+补发遵循用户指定规则。

@@ -64,9 +64,9 @@
 
 6.3.0 MyPageFriendSearchID 在 0x56B670–0x56B690 检查数字并解析整数，0x56B0F8 创建 INetReqFriendChk（回调 48）。0x6A4AA4–0x6A4AF8 没有正文时不创建资料对象。0x56B280–0x56B29C 等待完成，若响应对象为空转步骤 14，0x56AF88 调用 InitSearchIDFailedWin（消息 344）。返回空对象会进入 0x56B118 的 equip 读取。战后 MyPageResultFriendRequest 也先检查响应对象再读 equip。
 
-PazuB 隔离实测。B55zeroResult 输入 0 发出三次请求，旧 HTTP 400 出现再起动和重试。B55retry 的签名 DATABASE_NO_RESOURCE 也会提示回标题，B55click 回标题后重登能进入好友搜索。B55empty、B55absent、B55self 依次输入 0、999999999 和本人 ID，每次 stock_friend 后仅一次 check_friend。空正文触发本页原生提示，OK 后可继续搜索，B55bottom 能进入武将。问卷仅提供 ID 位数回忆，未说明异常响应。
+PazuB 隔离实测。输入 0 发出三次请求，旧 HTTP 400 出现再起动和重试。的签名 DATABASE_NO_RESOURCE 也会提示回标题，回标题后重登能进入好友搜索。依次输入 0、999999999 和本人 ID，每次 stock_friend 后仅一次 check_friend。空正文触发本页原生提示，OK 后可继续搜索，能进入武将。问卷仅提供 ID 位数回忆，未说明异常响应。
 
-B55valid 搜索另一测试账号，头像和确认窗正常。B55apply 确认后依次请求 stock_friend、request_friend，B55list 的 friend_pending 显示一条记录。B55cancel 撤回时发 friend_pending_delete，重读 friend_pending 后列表为空。
+搜索另一测试账号，头像和确认窗正常。确认后依次请求 stock_friend、request_friend，friend_pending 显示一条记录。撤回时发 friend_pending_delete，重读 friend_pending 后列表为空。
 
 ## 好友申请与审批
 
@@ -82,7 +82,7 @@ B55valid 搜索另一测试账号，头像和确认窗正常。B55apply 确认�
 
 MyPageFriendRequestTask.Update 0x679740–0x6797DC 先检查 full，再判断 result 3、1。步骤 8、6、5 在 0x679830–0x6798C0 分别选择消息 913、354、352。MyPageFriendApproval.Update 0x56761C–0x567640 先比较本人好友数和上限，再读 full。0x5678C8–0x5678D8 检查 result 1，步骤 26 在 0x568180–0x5681A0 取消息 356。消息编号为 mypage_msg.txt 零基索引。
 
-PazuB 桥接包、独立 MySQL、账号 100000000 与 100000001。B57old 同向重复仍显示已发送。B57fixed 和 B57cross 分别验证同向和反向申请中，B57outgoing 仅一条，B57clear 撤回后可进入武将。B57theirFull 在确认前使对方达到 50 人，发出 request_friend。B57mine 本人满员只发送 stock_friend，刷新后才满员的服务端分支由签名回归覆盖。B57withdraw 普通撤回和 B57removed 删除申请人存档均显示「フレンド申請を取り消されました。」。B57recovered 重新读取列表后能进入武将页。删除场景旧签名头 400 由接口测试复现，未在旧版实测其重登状态。
+PazuB 桥接包、独立 MySQL、账号 100000000 与 100000001。同向重复仍显示已发送。分别验证同向和反向申请中，仅一条，撤回后可进入武将。在确认前使对方达到 50 人，发出 request_friend。本人满员只发送 stock_friend，刷新后才满员的服务端分支由签名回归覆盖。普通撤回和删除申请人存档均显示「フレンド申請を取り消されました。」。重新读取列表后能进入武将页。删除场景旧签名头 400 由接口测试复现，未在旧版实测其重登状态。
 
 ## 创档前的续战查询
 
@@ -134,9 +134,9 @@ PazuB 桥接包、独立 MySQL、账号 100000000 与 100000001。B57old 同向�
 | mail_open，赠将仍满仓 | 200 / 0 | 只查看正文，附「未受領」及腾出空位提示。money、anitama 均为 0，updateChara、updateItem 均为 false。服务端保留未读与附件 | 用户指定、模拟器与签名测试 |
 | mail_all_open，含满仓赠将 | 200 / 0 | 按接收时间、UID 升序处理，放不下的赠将整封保留。只汇总可领取的奖励。原包批量响应无 updateChara 字段 | 用户指定、模拟器与签名测试 |
 | send_chara_storage_room、return_chara_wating_room，已收藏副本正常转移 | 200 / 0 | 保留星标。页面能识别 2017，但收藏本身不阻止存取 | [模拟器与签名测试](STOCK_LIVE.md) |
-| use_item，召唤或存活期间原样重试 | 200 / 0 | 空对象。原包重读 bigboss_list，已存活时不重复扣符 | B52summon 与签名回归 |
-| use_item，妖魔符不足 | 200 / 2002 | 显示妖魔符不足，返回列表后底栏可用 | 6.3.0 模拟器，B52refused 由耗尽后仍打开的旧确认窗触发 |
-| use_item，妖魔符不在活动期 | 200 / 2010 | 排名期间外提示，不能把所有道具错误都归入此码 | MyPageRaidList 0x62B254–0x62B260、mypage_msg.txt 第 602 行、B51outside 隔离夹具 |
+| use_item，召唤或存活期间原样重试 | 200 / 0 | 空对象。原包重读 bigboss_list，已存活时不重复扣符 | 游戏内召唤与签名回归 |
+| use_item，妖魔符不足 | 200 / 2002 | 显示妖魔符不足，返回列表后底栏可用 | 6.3.0 模拟器，由耗尽后仍打开的旧确认窗触发 |
+| use_item，妖魔符不在活动期 | 200 / 2010 | 排名期间外提示，不能把所有道具错误都归入此码 | MyPageRaidList 0x62B254–0x62B260、mypage_msg.txt 第 602 行、隔离夹具 |
 | bigboss_ready、bigboss_help，目标逃走 | 200 / 2009 | 刷新妖魔列表，底栏仍可进入武将。求援按照本人 uid 对应的目标判断，不能分享新目标 | [模拟器与签名测试](RAID_COOP.md) |
 | bigboss_help，上一只已击败 | 200 / 2008 | 保持击败状态，即使时间已过逃走期限 | 签名测试 |
 | stock_sell，列表含已收藏武将 | 200 / 2017 | 返回收藏保护提示，整批回滚。编队、初始武将、已装备宝珠等其他保护不套用此码 | 原包与签名测试 |
@@ -166,28 +166,28 @@ PazuB 桥接包、独立 MySQL、账号 100000000 与 100000001。B57old 同向�
 
 - 觉醒合成页实际发送 grace_synth，返回 2017。确认后回到觉醒主将选择页，未自动重新请求库存。
 - 卖却页发送 stock_sell，返回 2017。确认后依次请求 mypage_chara_stockchara、num_stock_chara，回武将菜单。
-- 证据为 artifacts/duo19/server41.log 与 B40favorite、B40ack、B40blocked、B40return。后续实测见下。
+
 
 ### 6.3.0 收藏素材与重发
 
-- 隔离服 server42.log，B42power5/6、grace5/6、tanuki、tan6。强化页 synth 以 5 为目标、21 为素材。觉醒页用同名 21 开槽走 grace_synth，单独使用 788 走 awake_synth。三者均返回 2017，提示包含收藏武将，点 OK 回各自主将选择页。库存 9 张，10900 両不变。MyPageChara 的 AddChild 注册 Awake 与 KagoHouju，未见独立 Grace 按钮。
-- 更正原分析。MyPageCharaKagoHouju.Update 的 0x55ACF0 比较属于通信临时对象。实际提交 m_iNetReqGraceHojuSynthesis 后，方法记录第 278–293 行走通用错误窗。25 的一个空槽选狐狸 4039 的 4101，未选的第二组为 (-1,-1)。选后收藏，收到 2017，OK 重发相同请求仍被拒绝。B42orb5/6、refresh 显示库存未损失，冷启动后重新进入显示「加護宝珠合成不可」。按用户决定保留 2017 与收藏保护，重启刷新，不能假报成功。
+- 隔离服实测。强化页 synth 以 5 为目标、21 为素材。觉醒页用同名 21 开槽走 grace_synth，单独使用 788 走 awake_synth。三者均返回 2017，提示包含收藏武将，点 OK 回各自主将选择页。库存 9 张，10900 両不变。MyPageChara 的 AddChild 注册 Awake 与 KagoHouju，未见独立 Grace 按钮。
+- 更正原分析。MyPageCharaKagoHouju.Update 的 0x55ACF0 比较属于通信临时对象。实际提交 m_iNetReqGraceHojuSynthesis 后，方法记录第 278–293 行走通用错误窗。25 的一个空槽选狐狸 4039 的 4101，未选的第二组为 (-1,-1)。选后收藏，收到 2017，OK 重发相同请求仍被拒绝。显示库存未损失，冷启动后重新进入显示「加護宝珠合成不可」。按用户决定保留 2017 与收藏保护，重启刷新，不能假报成功。
 
 ### 从邮件错误回标题后公共菜单失效
 
-- 只在隔离环境复现。server42.log 的旧邮件逻辑配当前路由得到 HTTP 409，点再起動。server44.log 加载 4645647 的旧邮件逻辑和相应路由得到签名 2005，确认后回标题。两者重新登录、关闭公告后，底栏武将点击均未发出请求。409 组还观察到邮箱不可点、切后台回来未恢复，Android 窗口焦点在游戏，输入分发未冻结。
-- 2005 组 B44home、mail、rehome、touch、event、event3。冷启动同一满仓档可打开邮箱。回标题重登后中央活动按钮仍触发 mypage 和 mypage_stage，进入活动列表后底栏武将仍无响应。故障范围指向公共菜单。MyPageMail.Update 在邮件交互期间调用 MyPageCockpit.SetModeSeletBoxCollider(false)，正常正文结束时传 true，网络错误进入另一分支。未读取运行时碰撞器状态，不能断言该开关是唯一原因。当前满仓预览已消除这个错误入口。未发现可从响应头恢复公共菜单的字段。
+- 只在隔离环境复现。旧邮件逻辑配当前路由得到 HTTP 409，点再起動。加载 4645647 的旧邮件逻辑和相应路由得到签名 2005，确认后回标题。两者重新登录、关闭公告后，底栏武将点击均未发出请求。409 组还观察到邮箱不可点、切后台回来未恢复，Android 窗口焦点在游戏，输入分发未冻结。
+- 2005 组冷启动同一满仓档可打开邮箱。回标题重登后中央活动按钮仍触发 mypage 和 mypage_stage，进入活动列表后底栏武将仍无响应。故障范围指向公共菜单。MyPageMail.Update 在邮件交互期间调用 MyPageCockpit.SetModeSeletBoxCollider(false)，正常正文结束时传 true，网络错误进入另一分支。未读取运行时碰撞器状态，不能断言该开关是唯一原因。当前满仓预览已消除这个错误入口。未发现可从响应头恢复公共菜单的字段。
 
 ### 公共菜单点击检查与恢复
 
 - 6.3.0 ARM64 的 MyPageCockpit.Init 在 0x5C0624 关闭按钮 BoxCollider，Update 在 0x5C1E2C–0x5C1E5C 检查入场动画和 m_frameInBoxCollderOnDisable，符合条件才重新打开。MyPageHomeMenuTop.Start 也有启用调用。
 - 还存在独立的全局标志 Common.GlobalWork.m_isMyPageButtonPushCheckInvalid。MyPageButtonCallback.Chara 和 Mail 写入 m_retVal 3 和 9。MyPageDirector.MyPageButtonPushCheck 在 0x5CA134–0x5CA150 先检查全局标志，置位就直接返回，根本不会读取 m_retVal。
 - MyPageMail.Update 选中单封后在 0x5D1E1C–0x5D1E5C 取邮件、发请求、禁用碰撞器并置位该标志。正常结束分支 0x5D16C8 / 0x5D175C 恢复点击区域，0x5D1704 / 0x5D17A0 清标志。通信错误进入通用窗口后可能绕过这两个分支。未发现重登响应可直接清标志的字段。以上基于原包控制流和操作对照，没有读取运行中内存。
-- B46normalTap 为正常从「タイトルへ戻る」重登成功。部分旧 2005 实验停在确认框，未成功回标题。B48overflow 使用 c82a2da 的邮件逻辑触发 HTTP 409，回标题后已加载修复版，B48tap 仍无法进入武将。左侧「メニュー」可打开，重新进入和再回标题均没有恢复底栏。彻底关闭游戏后用同一隔离存档、同一封信重试，B48latest 显示未受领，B48ok 能正常发起 mypage_chara。见 [邮件实测](MAIL_LIVE.md)。服务端预防已知业务错误，真实断网仍可能需要冷启动。
+- 正常从「タイトルへ戻る」重登成功。部分旧 2005 实验停在确认框，未成功回标题。使用 c82a2da 的邮件逻辑触发 HTTP 409，回标题后已加载修复版，仍无法进入武将。左侧「メニュー」可打开，重新进入和再回标题均没有恢复底栏。彻底关闭游戏后用同一隔离存档、同一封信重试，显示未受领，能正常发起 mypage_chara。见 [邮件实测](MAIL_LIVE.md)。服务端预防已知业务错误，真实断网仍可能需要冷启动。
 
 #### 空邮箱切到武将页的中断对照
 
-PazuB 6.3.0 桥接测试包，服务端 5fcc701，独立 MySQL。资料快照 7547 行，回读差异 0。证据在 artifacts/duo19/server67.log 及 B67 开头的截图。以下各次均从空邮箱点击底栏「武将」，没有选中单封信。
+PazuB 6.3.0 桥接测试包，服务端 5fcc701，独立 MySQL。资料快照 7547 行，回读差异 0。以下各次均从空邮箱点击底栏「武将」，没有选中单封信。
 
 | 中断方式 | 客户端和请求 | 恢复结果 |
 | --- | --- | --- |
@@ -203,7 +203,7 @@ PazuB 6.3.0 桥接测试包，服务端 5fcc701，独立 MySQL。资料快照 75
 
 MyPageAnitamaExchange 0x71B184–0x71B1AC 对 id 减 2013，按 0xDED1CA 跳表分到 0x71B1B0、0x71B590、0x71B530、0x71B560，分别显示 mypage_msg.txt 第 814–817 行。不能把余额不足、库存容量和商品限量合并。
 
-server45.log、B45no、ok、full、fresh、next、wallet。素材标签 exchange_type=1，炎丸薬的 em_id=1001001，价格 50。余额 0 触发 2014，库存 99 且余额 10000 触发 2016。两个弹窗 OK 都重读原标签。随后兑换 1001002 成功，回本阵余额 9950。测试中从外部改变余额，列表刷新不保证同步顶栏，确认扣费要同时核对账本和 mypage。
+素材标签 exchange_type=1，炎丸薬的 em_id=1001001，价格 50。余额 0 触发 2014，库存 99 且余额 10000 触发 2016。两个弹窗 OK 都重读原标签。随后兑换 1001002 成功，回本阵余额 9950。测试中从外部改变余额，列表刷新不保证同步顶栏，确认扣费要同时核对账本和 mypage。
 
 ## 饭屋错误窗口
 
@@ -241,13 +241,13 @@ MyPageRestaurantMenuBase 0x6397A8 检查 INetBase.isError，错误路径 0x6397C
 
 MyPageRaidList 0x62A364–0x62A36C 读 bigboss_list.itemNum 更新右上角，0x62ACF0、0x62AD5C 则用 GlobalWork.GetUserItemData(10).num 判断能否打开确认窗并填入数量。INetReqUseItem.CReqUseItemResponse 只有 m_bp_rec_all，未发现可修改全局道具数量的返回字段。
 
-B52expired 在召唤后保持同一页面，推进测试服时间，选择旧目标得到 2009，刷新后首格未发现、右上角 0。B52none 确认窗仍显示旧值 1。确认后 B52refused 返回 2002，未扣符未生成，B52menu 可进入武将。重新进入讨伐会请求 user_item，B52reopen 点击未发现格直接提示缺符，不再请求 use_item。
+在召唤后保持同一页面，推进测试服时间，选择旧目标得到 2009，刷新后首格未发现、右上角 0。确认窗仍显示旧值 1。确认后返回 2002，未扣符未生成，可进入武将。重新进入讨伐会请求 user_item，点击未发现格直接提示缺符，不再请求 use_item。
 
 ### 两张符的对照
 
 6.3.0 的 updateNumItem（0x62A60C–0x62A71C）只写标签、调整宽度。INetReqUseItem.callback（0x6A2424–0x6A24D0）在 m_recoverFlag 为 1 时解析恢复数据，没有向 UserItem.num 赋值。MyPageRaidConfirmation.getConnectParam 在 0x620FD4–0x6210A0 仅对 UPDATE_ITEM（步骤 7）创建 INetReqUserItems。普通确认请求是 bigboss_ready。
 
-隔离服 B54first 有 2 张。召唤后 B54after 右上角和库存均为 1。B54ready 进入出击确认，推进隔离时钟后返回，B54stale 仍显示 2。退到讨伐主页再入只请求 bigboss_top、bigboss_list，B54again 仍为 2。经本阵重新进入后先请求 user_item，再读主页和列表，B54fresh 确认窗显示 1。没有改动实际余额、延迟召唤或强制跳转。
+隔离服有 2 张。召唤后右上角和库存均为 1。进入出击确认，推进隔离时钟后返回，仍显示 2。退到讨伐主页再入只请求 bigboss_top、bigboss_list，仍为 2。经本阵重新进入后先请求 user_item，再读主页和列表，确认窗显示 1。没有改动实际余额、延迟召唤或强制跳转。
 
 ## 083 战败窗口的成功回包
 

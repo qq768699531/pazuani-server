@@ -20,7 +20,7 @@ description: 在 pazuani-server 中核对 Android 6.3.0 实发请求、补齐玩
 
 ## 先缩小范围
 
-- 用 `git status --short -b`、`git log -3 --oneline` 看当前状态。用 `rg` 在 `docs/V63000_ROUTES.md` 和 `docs/V63000_TDD.md` 定位接口。进度表含历史快照，以 `src/game/signed_dispatch.py`、实际处理函数和可达测试为准。路由已开不代表玩法已完成。
+- 用 `git status --short -b`、`git log -3 --oneline` 看当前状态。用 `rg` 在 `docs/V63000_ROUTES.md` 和 `docs/V63000_TDD.md` 定位接口。以 `src/game/signed_dispatch.py`、实际处理函数和可达测试为准。路由已开不代表玩法已完成。
 - 一次选择一个有玩家可见结果的缺口。从入口追到操作、结算和重新读取。优先检查原包直接发出的下一条请求会否被拒绝、同一状态在两个界面是否一致、重试是否重复扣发。
 - 用户要求并行时，按互不重叠的调用链分工。共享文件指定一人汇总。子任务只回报新证据、失败与通过的用例、改动文件、待确认项。只由主任务统一回归和提交。
 

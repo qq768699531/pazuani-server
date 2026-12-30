@@ -63,11 +63,13 @@ def main():
     worker = Path(__file__).with_name("publish_remote.py").read_bytes()
     command = ("cd /srv/pazuani && venv/bin/python -IBu -c "
                f"'import sys; exec(sys.stdin.buffer.read({len(worker)}))'")
-    # 保留 artifacts 下的公钥，用它选择 SSH 代理中的密钥。主机指纹须已核验。
+    # git config --local 指定 SSH 目标和代理选用的公钥，主机指纹须已核验。
+    destination = git("config", "--local", "--get", "pazuani.destination").decode().strip()
+    identity = git("config", "--local", "--path", "--get", "pazuani.identity").decode().strip()
     ssh = ["ssh", "-T", "-o", "BatchMode=yes", "-o", "StrictHostKeyChecking=yes",
            "-o", "ConnectTimeout=15", "-o", "IdentitiesOnly=yes", "-i",
-           str(ROOT / "artifacts/pazuani-ssh-10197.pub"), "-p", "10197", "root@223.254.150.120"]
-    sys.exit(subprocess.run([*ssh, command], input=worker + data).returncode)
+           identity, "--", destination, command]
+    sys.exit(subprocess.run(ssh, input=worker + data).returncode)
 
 
 if __name__ == "__main__":

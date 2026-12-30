@@ -46,4 +46,4 @@ Android 6.3.0 的候选显示与战后 066 请求见上文。G04、G08 问卷提
 
 原服玩家记录和[问卷](V63000_PLAYER_FEEDBACK.md)没有说明借出者删档的行为。依据原包先确认再查询好友的顺序，零点时只锁本人存档，逐项核对未消费的出战记录，不向任何人写积分、通知或冷却。解除好友和删档在旧版签名测试中均触发 400。正点数仍检查当前关系。
 
-PazuB 6.3.0 启动桥接包，隔离 MySQL。预置好友和剩余 10 HP 的妖魔，实际借用 100000001 出战，上报伤害 343。战果出现后删除借出者测试存档，再点 OK。实际顺序 mypage → support_bonus(myId=100000000,tgtId=100000001,isFriend=true,point=0) → num_stock_chara → check_friend → mypage → user_item → bigboss_top。余额仍为 37，确认记录已清空，讨伐点及幻玉各 11，底栏武将触发 mypage_chara。解除好友分支仅有签名测试。证据 artifacts/duo19/server60.log、B60helper、B60win、B60notice、B60bottom。
+PazuB 6.3.0 启动桥接包，隔离 MySQL。预置好友和剩余 10 HP 的妖魔，实际借用 100000001 出战，上报伤害 343。战果出现后删除借出者测试存档，再点 OK。实际顺序 mypage → support_bonus(myId=100000000,tgtId=100000001,isFriend=true,point=0) → num_stock_chara → check_friend → mypage → user_item → bigboss_top。余额仍为 37，确认记录已清空，讨伐点及幻玉各 11，底栏武将触发 mypage_chara。解除好友分支仅有签名测试。

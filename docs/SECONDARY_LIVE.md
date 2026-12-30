@@ -6,11 +6,11 @@ MyPageResponse 和 MyPageCampaignResponse（dump.cs 第 71783 行起）、MyPage
 
 ### 总大将更换
 
-原包 MyPageCharaFormation 在 0x5541EC 判断选中槽为 0，0x554264 发 `request_chara_status`，新卡详情页本身不一定请求这个接口。两台模拟器各自从编成页选择第一队总大将，点「入れ替え」，确认替换 5176 为 5。原包发 `chara_status(em_id=5)`，退出时发 `equip`，随后 `equip_data` 回读。A98changeteam、A98teamagain、B98capback 和 A98helpersmall 确认队长、首页和好友借将页一致，Lv1、HP 148、攻击 128、回复 127，见 server98d.log。
+原包 MyPageCharaFormation 在 0x5541EC 判断选中槽为 0，0x554264 发 `request_chara_status`，新卡详情页本身不一定请求这个接口。两台模拟器各自从编成页选择第一队总大将，点「入れ替え」，确认替换 5176 为 5。原包发 `chara_status(em_id=5)`，退出时发 `equip`，随后 `equip_data` 回读。确认队长、首页和好友借将页一致，Lv1、HP 148、攻击 128、回复 127，
 
 ## 任务表
 
-**6.3.0 的本阵入口限制。** `MyPageHomeMenuTop.setFrameIn` 在 0x59E874 取 `home_menu_nin`，0x59E8A8–0x59E8B4 无条件传 false 关闭该对象。UI_home.unity 中它和菜单按钮位于同一坐标。`INetHomeParam.getMissionDispNum` 从 msn 取数，0x59F154–0x59F234 只改变子对象 home_maru_wh 和 txt_menu_num。隔离服把 msn 设为 1 并确认实际回包，PazuB 的 B97home、B97mealhome 均只见菜单，未请求任务页。没有通过改客户端或替换菜单来开放。下列盖章、换页和领取是协议级验证，不能视作客户端全流程已通过。
+**6.3.0 的本阵入口限制。** `MyPageHomeMenuTop.setFrameIn` 在 0x59E874 取 `home_menu_nin`，0x59E8A8–0x59E8B4 无条件传 false 关闭该对象。UI_home.unity 中它和菜单按钮位于同一坐标。`INetHomeParam.getMissionDispNum` 从 msn 取数，0x59F154–0x59F234 只改变子对象 home_maru_wh 和 txt_menu_num。隔离服把 msn 设为 1 并确认实际回包，PazuB 在本阵和饭屋均只见菜单，未请求任务页。没有通过改客户端或替换菜单来开放。下列盖章、换页和领取是协议级验证，不能视作客户端全流程已通过。
 
 - MyPageHomeMission.missionInit（0x598F68）、MyPageUIMission.setMissionData（0x59C00C）处理位置 0–8。dump.cs 第 74677–74728 行的 MissionUserData 和 MissionUserMissionElementData 对应页和单格。INetReqMissionUserDataUpdate 第 25 行起逐项发送八个 `em_mission_line_status_N`。INetReqMissionElementDataUpdate 第 37–69 行发送编号、进度、配额和领取状态。
 - [任务实现](../src/game/missions.py)只接受服务端扣士气并结算的关卡记录。战后接口没有场次编号，按该存档最近的结算记录接收一次。相同上报重试不会重复计算，冲突数据拒绝。教程和剧情不会推进任务。格子确认必须匹配当前页，客户端不能通过回写达成数取得额外奖励。战斗过程仍由客户端运行，服务端无法独立核实连锁、击破与消珠次数。
@@ -28,13 +28,13 @@ MyPageUIMission.checkMakeLine 在 0x5A34BC–0x5A34C8 区分新线 1 与已显�
 
 - INetReqUserStockCharaSettingUpdate 保存武将种类级别设置。`mypage_msg.txt` 第 907–912 行说明自动出售与自动觉醒互斥。MyPageCommonDarumaResult.Obj.SetChara 和 MyPageResult.add_chara_icon 读取 `auto_sell_awake_ret`。普通抽取和合战掉落仅处理刚发放的实例。按已有项目规则，自动出售按单卡售价入账，觉醒按实例序号选首个可用同款目标，免手续费，无目标保留新卡。设置不触发批量清库存。
 - MyPageCharaCostumeChangeTask 第 230、239、544、889、929、987 行和 INetReqCharaCostumeList 确认模型列表及当前外观。仅有实际持有的实例可操作，模型列表限基础和已配对的外观，协议序号按客户端下标处理。解除恢复默认，有券直接变更，无券走本服免费订单。
-- PazuA 的 A96detail 至 A96reread。在武将编成中长按队长 5176，先开自动出售，再开自动觉醒。两次分别请求 user_stock_chara_setting_update，第二项点亮会取消第一项。点星标后请求 update_favorites_user_stock，chara_list 为 JSON 字符串，含 uid、chara_id、serial_no、favorites，另传 isStorageRoom=false。退出再长按同一人，user_stock_chara_setting_get 后星标和自动觉醒都保留。本阵菜单的武将图鉴点持有的 142 和历史发现的 22 均直接使用 dukan 的参数及设置查询，未发 chara_status。
+- 在武将编成中长按队长 5176，先开自动出售，再开自动觉醒。两次分别请求 user_stock_chara_setting_update，第二项点亮会取消第一项。点星标后请求 update_favorites_user_stock，chara_list 为 JSON 字符串，含 uid、chara_id、serial_no、favorites，另传 isStorageRoom=false。退出再长按同一人，user_stock_chara_setting_get 后星标和自动觉醒都保留。本阵菜单的武将图鉴点持有的 142 和历史发现的 22 均直接使用 dukan 的参数及设置查询，未发 chara_status。
 - [加护与宝珠](GRACE_LIVE.md)支持战后候选装备、保留原效果、排序和替换。加护宝珠合成按实际选择消耗一只或两只附有宝珠的狐狸，校验实例和保护状态。
 - 独立合成活动查询与 `request_mypage_chara` 使用[同一周期和倍率](WEEKDAY_BATTLES.md)。单独的 `request_mypage_chara_stockchara` 只带库存。`request_CharaParameter` 按 `em_id` 读取已发布定义，不创建武将。
 
 ### 武将说明
 
-长按编成队长时，MyPageCharaStatusDetailTask 直接读武将参数的说明标志和未知状态（0x668ED0–0x668EE0）。点「武将説明」才经 DescriptionStart 发 `request_chara_description`（0x670F5C）。新得武将、库存、图鉴、独立参数和状态均要求 `has_description` 为真且正文是非空白字符串。A103bookbtn、A103description 核对过隔离档 5379 的按钮及正文，未把试验文本写入资料库。
+长按编成队长时，MyPageCharaStatusDetailTask 直接读武将参数的说明标志和未知状态（0x668ED0–0x668EE0）。点「武将説明」才经 DescriptionStart 发 `request_chara_description`（0x670F5C）。新得武将、库存、图鉴、独立参数和状态均要求 `has_description` 为真且正文是非空白字符串。核对过隔离档 5379 的按钮及正文，未把试验文本写入资料库。
 
 ### 觉醒和更改外观
 
@@ -42,9 +42,9 @@ MyPageUIMission.checkMakeLine 在 0x5A34BC–0x5A34C8 区分新线 1 与已显�
 
 武将身份由 characters 保存。character_models 按同一个武将 ID 保存 model_id、awake_model_id 和可空的 costume_model_id。外观候选只取显式关联并检查资源完整性。新卡默认不选换装，服务端使用 0，传给客户端为 -1。character_instance_nodes 按玩家、武将和序号保存实际选择。原包接口返回 modelIdList。
 
-`UpdateCostumeChangeButton`（0x662778–0x6627D8）排除当前和自然显示的模型，后者计入已生效的觉醒。列表从玩家存档读取 `costume_change_ticket`，0x6602CC 在有券时发直接变更请求。锁定存档后校验本人实例、模型和券数，在同一事务扣一张并保存。原样重发时若已是目标外观则不再扣券，解除不消耗也不退券。A103ticket 至 A103zero 验证服装券由 1 变 0，重进后可解除。原服道具号与发券途径仍未核实，本服未自动发券，订单价格沿用零。
+`UpdateCostumeChangeButton`（0x662778–0x6627D8）排除当前和自然显示的模型，后者计入已生效的觉醒。列表从玩家存档读取 `costume_change_ticket`，0x6602CC 在有券时发直接变更请求。锁定存档后校验本人实例、模型和券数，在同一事务扣一张并保存。原样重发时若已是目标外观则不再扣券，解除不消耗也不退券。验证服装券由 1 变 0，重进后可解除。原服道具号与发券途径仍未核实，本服未自动发券，订单价格沿用零。
 
-StockChara.is_first 与 isCharaModelAwake 影响容姿変更的可选状态。原版 0x743E40–0x743E94、0x74FB38 在初得标记为真且尚无觉醒外观时将候选置灰。仅对已配置独立换装模型的库存投影解除该限制，保留首次获得回执和图鉴发现。实测 B91list、B91wearDone、B91after、B91canceled。5379 的原包调用顺序为 request_chara_costume_list → request_costume_change_bill（payment=0，costume_change_id=305378）→ SDK → request_costume_change_bill_apply。NetworkManager 0x6C1184 和 0x6D03E4 保存并传回 em_id、serial_no、线上的外观编号三项。确认后实例模型为 305379。再次进库存可见，免费解除后回到原形态。
+StockChara.is_first 与 isCharaModelAwake 影响容姿変更的可选状态。原版 0x743E40–0x743E94、0x74FB38 在初得标记为真且尚无觉醒外观时将候选置灰。仅对已配置独立换装模型的库存投影解除该限制，保留首次获得回执和图鉴发现。实测 5379 的原包调用顺序为 request_chara_costume_list → request_costume_change_bill（payment=0，costume_change_id=305378）→ SDK → request_costume_change_bill_apply。NetworkManager 0x6C1184 和 0x6D03E4 保存并传回 em_id、serial_no、线上的外观编号三项。确认后实例模型为 305379。再次进库存可见，免费解除后回到原形态。
 
 [已核立绘和条件](COSTUME_EVIDENCE.md)来自原版海报与纪念版对照。服务端仅在达到资料中 appearanceAt 对应的觉醒等级后把觉醒模型写入实例回包。没有触发条件的觉醒立绘仍可配置和预览，未激活时回传 0。自动觉醒、合成、进化、库存和编队使用同一条件。玩家选取的外观仍优先显示。
 

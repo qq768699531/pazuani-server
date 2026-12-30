@@ -13,7 +13,7 @@
 | 助战选择前 | 同一进程 6737 的 Unity 日志在设备时间 1798613603.431 报 `OneTimeInitMap.MoveNext` 空引用，1798613603.452 才报 `CreateFromMemory is successe`。两条记录相差 21 毫秒。此时尚未关闭助战说明窗。 |
 | 确认出战 | 关闭说明、选择无助战并确认后才发 `request_quest`。服务端两次探索请求间隔约 73 秒。后一次返回 `QuestParam` 定义的全部 14 个顶层字段，活动号与地图号均为 1，起点为 (36,101)。仍然黑屏。 |
 
-日志时差按各自时钟计算，快照中的设备时间与服务器不同步。证据位于 `artifacts/duo19` 下的 `server105d.log`、`quest105-trace.log`、A105pre、A105after、A105direct 和 A105held。结束后已恢复实测前的项目快照。
+日志时差按各自时钟计算，快照中的设备时间与服务器不同步。结束后已恢复实测前的项目快照。
 
 这排除了最后一份 `request_quest` 回包缺少顶层字段引起**首次取图空引用**的假设。后续回包不能重启已经退出的建图协程。`MyPageQuestInit.update` 在 0x60E988 读取开放状态，正常与战斗返回分支最终在 0x60EA58 读取地图号，在 0x60EA7C 发起初始化。`MyPageDirector.update` 在 0x5C9530 和 0x5C9CA0 读取的全局活动号用于守卫伤害及战败上报。静态调用中 `GetQuestMapLocalFilePath` 只由 0x73818C 引用，`RequestLoadQuestMap` 只由 0x70BC94 引用。未发现更早、可由服务端触发的入内存路径。没有据此排除未解析的动态调用，也没有将首次黑屏列为修复完成。
 

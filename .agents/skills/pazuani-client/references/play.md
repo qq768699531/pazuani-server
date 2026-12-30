@@ -33,7 +33,7 @@ adb -s $serial shell am start -n "$package/.KunitoriActivity"
 
 ```powershell
 function Save-PazuaniFrame([string]$Step) {
-    $folder = "artifacts/client-check"
+    $folder = Join-Path $env:TEMP "pazuani-client-check"
     New-Item -ItemType Directory -Force -Path $folder | Out-Null
     $path = Join-Path $folder "$(Get-Date -Format yyyyMMdd-HHmmss-fff)-$Step.png"
     python -c "import pathlib,subprocess,sys; d=subprocess.check_output(['adb','-s',sys.argv[1],'exec-out','screencap','-p']); assert d.startswith(bytes.fromhex('89504e470d0a1a0a')); pathlib.Path(sys.argv[2]).write_bytes(d)" $serial $path
@@ -175,7 +175,7 @@ python "$tools/button.py" $frame $reference 360 677
 ### 6.3.0 好友失效列表复验
 - 登录公告后可能还有「1件のフレンド申請が届いています。」提示，先确认画面再进好友。ID 搜索顺序为 stock_friend → check_friend，确认发送才会 request_friend。用同一编号取消再查可核对首次映射是否稳定。
 - 专用隔离服先确认列表角色和编号。发出的申请点「申請取消」立即生效，无确认窗。收到的申请点「拒否」、已有好友点「削除」均有确认窗。只在列表加载后或确认期间让隔离测试目标删档，不要对正式玩家操作。
-- 撤回后核对 friend_pending_delete → friend_pending，拒绝和删除核对 delete_friend → stock_friend。检查其他行保留、底部武将能进入、已删目标编号未重新登记。证据见 artifacts/duo19/B58* 和 server58b.log。
+- 撤回后核对 friend_pending_delete → friend_pending，拒绝和删除核对 delete_friend → stock_friend。检查其他行保留、底部武将能进入、已删目标编号未重新登记。
 
 ### 新账号贯通验收（PazuB 720×1280）
 

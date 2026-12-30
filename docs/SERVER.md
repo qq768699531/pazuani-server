@@ -43,7 +43,7 @@ Directus 与游戏共用 pazuani。原生集合为 stars、chara_boost、login_r
 1. 已完成同库切换的环境先执行 `python tools/directus_abilities.py --runtime runtime` 预检。暂时停止 Directus，用 `--apply` 在同一事务内写入缺失标签、五个集合、字段、列表和两个独立策略的 read、update 权限。工具不会改表结构，检测到已有配置会拒绝重复安装。
 2. 更新 Python 服务和全部扩展，DB_EXCLUDE_TABLES 使用 `tools.directus_abilities.EXCLUDED` 的逗号拼接结果，关闭 Directus API 响应缓存。保留原本的可信回环配置、同源校验和网关密钥。若回切，先停止后台，恢复原扩展和排除列表再启动。保留已写入的标签及定义，避免覆盖后续编辑。
 3. 保存时只允许同源单条 PATCH。Hook 检查当前角色、集合更新权限及原始快照，然后经私有接口调用游戏服务。Python 在事务内重验原文或完整效果值，拒绝过期编辑、非法类型和重复技能等级。网关异常不改走普通 CRUD。五个集合的写入不生成 Directus 修订，不能用修订回滚游戏资料。旧 Vue 资料页面及通用转发入口已撤下。
-4. 隔离验收需要临时 MySQL 8、Node 26、`artifacts/directus-lab` 下的 Directus 12.8.0 和 Python Playwright。可设置 PAZUANI_TEST_BROWSER 指向 Edge，执行 `python -m tests.directus_abilities`。它会新建临时双库并合库，检查两个角色、访客隔离、并发冲突、网关异常、发布版本与实际浏览器表单，退出时关闭测试实例。线上仅核对已部署集合、权限、数量和入口，不提交测试文案。
+4. 隔离验收需要临时 MySQL 8、Node 26、Directus 12.8.0（用 PAZUANI_TEST_DIRECTUS 指定安装目录） 和 Python Playwright。可设置 PAZUANI_TEST_BROWSER 指向 Edge，执行 `python -m tests.directus_abilities`。它会新建临时双库并合库，检查两个角色、访客隔离、并发冲突、网关异常、发布版本与实际浏览器表单，退出时关闭测试实例。线上仅核对已部署集合、权限、数量和入口，不提交测试文案。
 
 ### 武将图鉴与子表
 
@@ -111,7 +111,7 @@ Directus 与游戏共用 pazuani。原生集合为 stars、chara_boost、login_r
 
 ## 服务端发布包
 
-在仓库根目录执行 `python tools/package_server.py artifacts/pazuani-server.zip`，输出路径须为新文件。打包前备齐仓库 `runtime/` 中的两份清单、资源目录和预览素材。发布包自带 Directus 扩展和游戏资源，Python 进程独立启动。
+在仓库根目录执行 `python tools/package_server.py "$env:TEMP/pazuani-server.zip"`，输出路径须为新文件。打包前备齐仓库 `runtime/` 中的两份清单、资源目录和预览素材。发布包自带 Directus 扩展和游戏资源，Python 进程独立启动。
 
 运行环境需提供 Python 3.12 或更高版本、`game/requirements.txt` 中的依赖和 MySQL 8。安装目录、依赖安装方式、进程管理和网络入口由服务器自行安排。默认状态目录是解压目录同级的 `runtime/`，可在以下命令后追加 `--runtime 路径` 指定同一个持久目录。
 
@@ -224,7 +224,7 @@ v63000 的 MyPageBossGet 在 0x5BDAAC 附近按区域和武将 ID 请求参数�
 
 既有登录桥接用于隔离验证和用户批准的个人试玩包。MobageSDK 余额固定为 0。创建订单只登记本服商品与持有人，游戏端的确认请求校验并交付，重复确认重读结果，不赠通用货币。[本服免费商品与订单](SHOP_LIVE.md)不接入外部支付。
 
-在仓库根目录运行 `python tools/mobage/build.py D:/Code/pazuani-mobage-test-20261219/src runtime/mobage-unsigned.apk`。输入限定为该版已解包测试工程，构建只修改临时副本。需要 JDK、Android SDK 36、Build Tools 36.0.0 和 apktool 2.11.1，可用 `--sdk` 和 `--apktool` 指定位置。输出路径必须不存在。使用测试签名安装到隔离设备，使用配置的游戏地址。未更换包名，不要覆盖其他安装。
+在仓库根目录运行 `python tools/mobage/build.py "$source" "$output"`。输入限定为该版已解包测试工程，构建只修改临时副本。需要 JDK、Android SDK 36、Build Tools 36.0.0 和 apktool 2.11.1，可用 `--sdk` 和 `--apktool` 指定位置。输出路径必须不存在。使用测试签名安装到隔离设备，使用配置的游戏地址。未更换包名，不要覆盖其他安装。
 
 - Android 端按安装生成随机设备标识，串行向 `/~app03/MobageSDK` 发送 JSON POST，字段为 `action`、`argument`、`device_id` 和 `session_id`。接口复用回环访问限制，拒绝 Origin，不需要游戏协议密钥。原版游戏请求仍需要配置密钥。
 - `CheckLoginStatus` 和 `LoginDialog` 首次登录按项目规则由用户库 mobage_accounts.user_id 自增主键发号，在同一事务中绑定设备。用户指定新服从 100000000 开始，至 999999999 截止。九位数字存档和显式测试账号占用对应编号。自动分配超过上限时回滚，不绑定设备。删除账号不重置序列，事务回滚允许跳号。禁止为了整理空号执行 TRUNCATE 或降低计数器。v63000 的 GamePuzzle.Update 在构造士气请求前对 NetworkManager.m_UserID 调用 Int32.Parse（0x524804、0x5250FC），超出范围会导致开战后无法转珠。后续登录沿用并刷新会话。清除应用数据会更换设备标识。指定 `user_id` 仅可用于直接调用服务端函数准备隔离测试，HTTP 登录不接受指定账号。登出使 SDK 会话和删号权限同时失效。测试身份不具备真实认证能力。
@@ -245,7 +245,7 @@ Android 6.3.0 可以在首次看到武将时，按模型编号分别请求 `No_�
 
 2026-12-30 正式服 HTTPS 复核，常规清单由 2,779 项、143,627,347 字节减到 74 项、17,217,263 字节。教学清单保留 43 项、9,357,060 字节。设备已有缓存、后台换图或使用不同武将会改变实际下载量。未要求设备重装游戏或清除缓存。
 
-PazuB 隔离 MySQL 新号实测从弁丸、四波教学、黑卷提示到 16.42 MB 下载确认，常规阶段 74 个不同的资源 GET 均成功，随后打开公告与本阵。另测编队、长按详情，清单外 89 号头像和立绘各自请求成功。证据为 `artifacts/duo19` 下的 B84select、B84portrait、B85gift、B85download、B85home 与 server85d.log。回环网络只验证下载量，不能用于预估公网耗时。
+PazuB 隔离 MySQL 新号实测从弁丸、四波教学、黑卷提示到 16.42 MB 下载确认，常规阶段 74 个不同的资源 GET 均成功，随后打开公告与本阵。另测编队、长按详情，清单外 89 号头像和立绘各自请求成功。回环网络只验证下载量，不能用于预估公网耗时。
 
 按用户指定的发布规则，首次启动以当前预加载包为版本 0 的基线。单个包的内容变化才将该包版本加一。教程和普通清单共享版本，同类别同路径只列一次。切换路径、修改文件时间或重启不会导致全量更新。下架后仍保留记录，恢复旧内容也按当前已发布内容判断。已有版本 0 的客户端若在首次建立基线前已经拿到了不同内容，服务无法从版本号识别这种差异。请先用此前发布的原包建立基线，再更新资源。
 

@@ -28,4 +28,4 @@ Android 6.3.0 桥接测试包进入「武将」后依次请求 mypage_chara、my
 
 6.3.0 桥接包、教学完成隔离档，预置 11000 両、弁丸副本、铜狸、高等级强化素材及两种进化素材。主将为 5 号序号 0。「覚醒合成」先选铜狸（788，序号 0）再选副本（5，序号 1），界面预览 +2、槽位 0→1、200 両。确认后 grace_synth 的 synth_json.material 按此顺序包含两者，随后 awake_event_reward。结果 +2，HP 148→158，攻击 128→138，回复 127→137，库存从 4 减至 2。只有同名副本计入开槽。
 
-随后「強化合成」选择 4 号序号 0（隔离档等级 40），synth 后主将从 1 级升至 20 级，库存剩 1。进入「進化合成」后依次 evo_chara、evo_chara_id（em_id=5，awake_lv=2）、evo_compo。material_array 是 JSON 字符串，实际两项均为 item_type=2、item_sn=-1，item_id 为 1021、1022。强化与进化各扣 100 両，最终 10600 両。重新进入编成显示进化后的 1 级总大将、消耗 6、队伍 HP 328。截图在 artifacts/duo19 的 A21preview、A21plus、A21lv20、A21evopre、A21evo2、A21equipped，日志为 server21.log。
+随后「強化合成」选择 4 号序号 0（隔离档等级 40），synth 后主将从 1 级升至 20 级，库存剩 1。进入「進化合成」后依次 evo_chara、evo_chara_id（em_id=5，awake_lv=2）、evo_compo。material_array 是 JSON 字符串，实际两项均为 item_type=2、item_sn=-1，item_id 为 1021、1022。强化与进化各扣 100 両，最终 10600 両。重新进入编成显示进化后的 1 级总大将、消耗 6、队伍 HP 328。
