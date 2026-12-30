@@ -183,8 +183,11 @@ class Fc2Tests(unittest.TestCase):
             identities = list(db.execute("SELECT id,model_id FROM character_models ORDER BY id"))
             columns = {r[0] for r in db.execute("SHOW COLUMNS FROM character_parameters")}
             self.assertTrue(columns.isdisjoint(puzzle_rules.AWAKE_THRESHOLDS))
-        self.assertEqual(build_awakening_rules.build(),
-                         json.loads(build_awakening_rules.OUTPUT.read_text(encoding="utf-8")))
+            rules = definitions.awakening_rules(db)
+        expected = build_awakening_rules.build()
+        self.assertEqual(rules, {(kind, int(key)): {int(i): tuple(value) for i, value in slots.items()}
+                                 for kind, entries in (("book", expected["books"]), ("model", expected["models"]))
+                                 for key, slots in entries.items()})
         restore_fc2.restore(self.db, commit=True)
         with connect(self.db) as db:
             self.assertEqual(list(db.execute("SELECT id,model_id FROM character_models ORDER BY id")), identities)

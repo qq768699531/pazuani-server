@@ -1,12 +1,8 @@
-"""从核对资料生成 MySQL 定义。python -m tools.build_character_rules --write 更新种子。"""
-
-import argparse
 from collections import Counter
 from itertools import product
-import json
 
 from database.evolution_materials import BY_NAME
-from database.mysql_definitions import SEED
+from tools import build_awakening_rules
 from tools.character_data import character_reference
 from tools.character_data.character_sources import research_data
 
@@ -66,7 +62,13 @@ def tables():
     materials = sorted([book, model, slot, BY_NAME[name][0], name]
                        for (book, model), names in recipes().items()
                        for slot, name in enumerate(names, 1))
+    rules = build_awakening_rules.build()
+    awakening = sorted([kind, int(key), int(slot), name, level]
+                       for kind, entries in (("book", rules["books"]), ("model", rules["models"]))
+                       for key, stages in entries.items() for slot, (name, level) in stages.items())
     return {
+        "awakening_rules": {"columns": ["identity_type", "identity_id", "slot_no", "skill_name", "unlock_level"],
+                            "rows": awakening},
         "character_appearances": {"columns": ["model_id", "unlock_level"], "rows": levels},
         "battle_profiles": {"columns": ["model_id", "book_no", "name", "attribute", "hp", "attack"],
                             "rows": profiles},
@@ -75,27 +77,3 @@ def tables():
         "evolution_recipes": {"columns": ["book_no", "model_id", "slot_no", "material_id", "name"],
                               "rows": materials},
     }
-
-
-def main():
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--write", action="store_true")
-    args = parser.parse_args()
-    seed = json.loads(SEED.read_bytes())
-    rules = tables()
-    if args.write:
-        seed.update(rules)
-        parts = []
-        for name, entry in seed.items():
-            columns = json.dumps(entry["columns"])
-            rows = ",\n".join(json.dumps(row, ensure_ascii=False, separators=(",", ":")) for row in entry["rows"])
-            parts.append(f'"{name}":{{"columns":{columns},"rows":[\n{rows}\n]}}')
-        SEED.write_text("{\n" + ",\n".join(parts) + "\n}\n", encoding="utf-8", newline="\n")
-    elif any(seed.get(name) != entry for name, entry in rules.items()):
-        raise SystemExit("武将规则与数据库种子不一致")
-    for name, entry in rules.items():
-        print(name, len(entry["rows"]))
-
-
-if __name__ == "__main__":
-    main()

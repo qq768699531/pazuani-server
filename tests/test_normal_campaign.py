@@ -1,12 +1,13 @@
 """Shipped ordinary campaign, using the actual MySQL seed and published routes."""
 
 import json
-from pathlib import Path
 import tempfile
 from unittest.mock import patch
 
+from database.campaigns import ordinary
 import database.player
 from game import character_definitions, character_inventory, server_clock
+from tests.fixtures import publish_campaign
 from tests.mysql_instance import test_db
 from tests.test_simulated_routes import SignedRequestCase
 
@@ -41,13 +42,30 @@ class NormalCampaignTests(SignedRequestCase):
     def materials(self):
         return {r["evo_item_id"]: r["evo_item_num"] for r in self.request("evo_item_stock")["item_array"]}
 
+    def test_import_verifies_before_replacing_the_current_campaign(self):
+        from tools.campaign_data import import_schedule
+        original = ordinary(self.db)
+        custom = [dict(original[0], area_name="Test")]
+        import_schedule(self.db, "battle", custom)
+        self.assertEqual(ordinary(self.db), original)
+        import_schedule(self.db, "battle", custom, apply=True)
+        with self.assertRaises(ValueError):
+            import_schedule(self.db, "battle", [original[1]], apply=True)
+        with self.assertRaisesRegex(ValueError, "unexpected campaign fields"):
+            import_schedule(self.db, "battle", [dict(original[0], locked=True)], apply=True)
+        self.assertEqual(ordinary(self.db), custom)
+
+    def test_stage_names_come_from_the_database_in_schedule_order(self):
+        from database.core import connect
+        with connect(self.db) as conn, conn:
+            conn.execute("UPDATE normal_campaign SET stage_name='Test' WHERE stage_id=201")
+        self.assertEqual(self.stages()["stage_array"][0]["stage_name"], "Test")
+
     def test_operator_schedule_cannot_shadow_an_event_settlement_area(self):
-        schedule = Path("src/game/normal_campaign.json")
-        first = json.loads(schedule.read_text(encoding="utf-8"))[0]
-        custom = self.db.runtime / "battle_v63000.json"
+        first = ordinary(self.db)[0]
         for key in (62001, 62004, 63004, 63101, 63201, 64001, 64603):
             with self.subTest(area=key):
-                custom.write_text(json.dumps([dict(first, area_id=key)]), encoding="utf-8")
+                publish_campaign(self.db, [dict(first, area_id=key)])
                 self.stages(expected=400)
 
     def test_replaying_first_area_restocks_materials_and_recruits_the_seed_unit(self):
@@ -76,7 +94,7 @@ class NormalCampaignTests(SignedRequestCase):
 
     def test_new_generals_use_their_verified_portraits_and_unscaled_recruit_stats(self):
         # Exercise the player definitions independently of the ordinary enemy stat caps.
-        schedule = json.loads(Path("src/game/normal_campaign.json").read_text(encoding="utf-8"))
+        schedule = ordinary(self.db)
         generals = {
             414: (211, "今川義元", 5, 724, 551, 192, "極楽激", "みかわしの衣LV2"),
             415: (212, "松井宗信", 4, 600, 703, 108, "鬼砕き", "鉄壁の鎖LV2"),
@@ -86,8 +104,7 @@ class NormalCampaignTests(SignedRequestCase):
         }
         row = next(r for r in schedule if r["area_id"] == 2091)
         drops = [dict(wave=i, slot=0, char_id=char, chance=100) for i, char in enumerate(generals, 1)]
-        path = self.db.runtime / "battle_v63000.json"
-        path.write_text(json.dumps([dict(row, requires=[], drops=drops)]), encoding="utf-8")
+        publish_campaign(self.db, [dict(row, requires=[], drops=drops)])
         self.request("battleSeq", area_id=2091, cam_mode=False, help_user_id=0)
         recruits = self.clear(2091)["chara_array"]
         self.assertEqual([u["char_id"] for u in recruits], list(generals))
@@ -102,11 +119,10 @@ class NormalCampaignTests(SignedRequestCase):
                          ["反撃の達人LV1", "反撃の達人LV2", "反撃の達人LV3"])
 
     def test_generals_fight_together_and_every_slot_is_discovered_only_on_entry(self):
-        campaign = json.loads(Path("src/game/normal_campaign.json").read_text(encoding="utf-8"))
-        path = self.db.runtime / "battle_v63000.json"
+        campaign = ordinary(self.db)
         for area, team in ((2086, [414, 178, 73]), (2091, [416, 175, 417, 60, 60, 60])):
             row = next(r for r in campaign if r["area_id"] == area)
-            path.write_text(json.dumps([dict(row, requires=[])]), encoding="utf-8")
+            publish_campaign(self.db, [dict(row, requires=[])])
             args = dict(area_id=area, cam_mode=False)
             preview = self.request("mypage_battle_start", **args)["area_param"]["battle_array"][-1]
             self.assertEqual((preview["em_nummini"], preview["em_nummax"]), (len(team), len(team)))
@@ -122,11 +138,10 @@ class NormalCampaignTests(SignedRequestCase):
                 self.clear(area)
 
     def test_late_battle_discovery_shows_correct_generals_and_player_level_caps(self):
-        campaign = json.loads(Path("src/game/normal_campaign.json").read_text(encoding="utf-8"))
+        campaign = ordinary(self.db)
         rows = [dict(row, requires=[], area_consumption=3) for row in campaign
                 if row["area_id"] in (2124, 2125, 2135, 2137)]
-        path = self.db.runtime / "battle_v63000.json"
-        path.write_text(json.dumps(rows), encoding="utf-8")
+        publish_campaign(self.db, rows)
         names = {}
         for row in rows:
             seq = self.request("battleSeq", area_id=row["area_id"], cam_mode=False, help_user_id=0)
@@ -144,28 +159,26 @@ class NormalCampaignTests(SignedRequestCase):
         self.assertEqual(entries[1002]["em_hpmini"], 976)
 
     def test_invalid_enemy_formations_and_inconsistent_stage_bonuses_are_rejected(self):
-        rows = json.loads(Path("src/game/normal_campaign.json").read_text(encoding="utf-8"))
+        rows = ordinary(self.db)
         first, second = rows[:2]
-        path = self.db.runtime / "battle_v63000.json"
         wave = first["enemies"][0]
         for companions in (None, [wave] * 6, [dict(wave, lv=11)], [dict(wave, companions=[wave])],
                            [dict(wave, source_no=29)]):
             bad = dict(first, enemies=[dict(wave, companions=companions), *first["enemies"][1:]])
-            path.write_text(json.dumps([bad]), encoding="utf-8")
+            publish_campaign(self.db, [bad])
             self.stages(expected=400)
         for item in (True, 0, 4):
-            path.write_text(json.dumps([dict(first, first_clear_item=item)]), encoding="utf-8")
+            publish_campaign(self.db, [dict(first, first_clear_item=item)])
             self.stages(expected=400)
         for name in ("daruma", "unknown"):
-            path.write_text(json.dumps([dict(first, evening_bonus=name), second]), encoding="utf-8")
+            publish_campaign(self.db, [dict(first, evening_bonus=name), second])
             self.stages(expected=400)
 
     def test_fixed_boss_stats_include_the_client_level_formula_exactly_once(self):
-        campaign = json.loads(Path("src/game/normal_campaign.json").read_text(encoding="utf-8"))
+        campaign = ordinary(self.db)
         rows = [dict(row, requires=[], area_consumption=3) for row in campaign
                 if row["area_id"] in (2114, 2124, 2134)]
-        path = self.db.runtime / "battle_v63000.json"
-        path.write_text(json.dumps(rows), encoding="utf-8")
+        publish_campaign(self.db, rows)
         for area, hp, attack in ((2114, 680000, 15000), (2124, 1100000, 20000), (2134, 1600000, 28000)):
             seq = self.request("battleSeq", area_id=area, cam_mode=False, help_user_id=0)
             boss = seq["battle_sequence"][-1]["slot_array"][0]
@@ -183,17 +196,15 @@ class NormalCampaignTests(SignedRequestCase):
         for area in (1, 2002, 9999):
             self.request("adv_part_data", adv_part_id=0, area_id=area, http=404)
         self.post("request_adv_part_data", "2", **args, http=404)
-        path = self.db.runtime / "battle_v63000.json"
-        path.write_text("[]", encoding="utf-8")
+        publish_campaign(self.db, [])
         self.stages(expected=400)
         self.request("adv_part_data", **args, http=404)
         self.assertEqual(self.request("mypage")["user_status"]["stamina"], 20)
 
     def test_evening_bonus_only_credits_advertised_stages_and_follows_the_issued_sequence(self):
-        campaign = json.loads(Path("src/game/normal_campaign.json").read_text(encoding="utf-8"))
+        campaign = ordinary(self.db)
         active = [dict(row, requires=[]) for row in campaign if row["area_id"] in (2001, 2015, 2016)]
-        path = self.db.runtime / "battle_v63000.json"
-        path.write_text(json.dumps(active), encoding="utf-8")
+        publish_campaign(self.db, active)
         hour = (server_clock.unix_seconds() // 86400 + 1) * 86400 + 11 * 3600
         money = dict(area_id=2015, cam_mode=False)
         daruma = dict(area_id=2016, cam_mode=False)
@@ -237,12 +248,11 @@ class NormalCampaignTests(SignedRequestCase):
             self.assertEqual(preview["battle_array"][0]["drop_drm"], .33)
 
     def test_four_star_generals_can_drop_silver_daruma_but_higher_rarities_do_not(self):
-        campaign = json.loads(Path("src/game/normal_campaign.json").read_text(encoding="utf-8"))
+        campaign = ordinary(self.db)
         targets = {2015: (-1, 178), 2085: (-1, 415), 2088: (-1, 418),
                    2092: (-1, 176), 2096: (0, 113), 2105: (1, 71)}
-        path = self.db.runtime / "battle_v63000.json"
         active = [dict(row, requires=[], area_consumption=3) for row in campaign if row["area_id"] in targets]
-        path.write_text(json.dumps(active), encoding="utf-8")
+        publish_campaign(self.db, active)
         for area, (position, char) in targets.items():
             with patch("game.battle_drops.secrets") as random:
                 random.randbelow.return_value = 0

@@ -94,6 +94,7 @@ class MySQLTests(unittest.TestCase):
         db = Session(raw)
         db.execute(core._sql("begin_write_transaction"))
         reader = core.snapshot_reader(db)
+        self.assertIs(core.snapshot_reader(reader), reader)
         reader.execute(core._sql("_require_save_01"), ("1",))
         db.execute(core._sql("_require_save_01"), ("1",))
         first, second = raw.cursor.return_value.execute.call_args_list

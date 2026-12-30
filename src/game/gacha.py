@@ -7,6 +7,7 @@ from dataclasses import dataclass
 
 import database.character
 import database.gacha
+from database import definitions
 import database.gift_store
 from game import (
     character_definitions, character_inventory, character_synthesis, draw_settings, grace,
@@ -408,12 +409,13 @@ def apply_stock_settings(transaction, user, unit, catalog):
     unit["auto_sell_awake_ret"] = True
 
 
-def _replay_draw(previous, count, catalog):
+def _replay_draw(transaction, previous, count, catalog):
     if previous[0] != count:
         raise RequestConflict("request id reused")
     if catalog:
+        rules = definitions.awakening_rules(transaction.grant_definitions())
         for unit in previous[1]:
-            puzzle_rules.project_awakening(unit["param"])
+            puzzle_rules.project_awakening(unit["param"], rules)
     return previous[1]
 
 
@@ -593,7 +595,7 @@ def _draw(transaction, user_id, count, request_id, catalog, random_pool, mode, t
         if previous is not None:
             if mode == "boss" and sale is None and transaction.progress.value(user_id, request_id) != target:
                 raise RequestConflict("Boss target changed")
-            return _replay_draw(previous, count, catalog)
+            return _replay_draw(transaction, previous, count, catalog)
     now = server_clock.unix_seconds()
     if kind == "box":
         kind = active_panel_kind(transaction.progress.draw_configs(), now)

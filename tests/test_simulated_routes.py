@@ -564,7 +564,7 @@ def configure_ordinary_area(db):
     area = dict(stage_id=1, area_id=1, stage_name="Test stage", area_name="Test area", adv_part_id=0,
                 requires=[], area_consumption=1, money=50, exp=10, bg_id=1,
                 bgm_id=1, boss_bgm_id=1, game_time=60, enemies=[dict(chara_id=73, lv=1)])
-    (db.runtime / "battle_v63000.json").write_text(json.dumps([area]), encoding="utf-8")
+    fixtures.publish_campaign(db, [area])
 
 
 class SimulationTests(SignedRequestCase):

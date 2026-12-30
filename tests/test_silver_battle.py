@@ -1,11 +1,12 @@
 """Use silver keys from the board through the v63000 signed routes."""
 from concurrent.futures import ThreadPoolExecutor
 import json
-from pathlib import Path
 from unittest.mock import patch
 
+from database.campaigns import ordinary
 import database.activities
 from game import server_clock
+from tests.fixtures import publish_campaign
 from tests import test_board_events, test_board_keys
 
 
@@ -204,8 +205,7 @@ class SilverBattleTests(test_board_events.BoardEventCase):
             self.assertNotEqual(self.act("battleSeq", **args, help_user_id=-1)["return_key"], key["return_key"])
 
     def test_custom_campaign_cannot_shadow_silver_area(self):
-        first = json.loads(Path("src/game/normal_campaign.json").read_text(encoding="utf-8"))[0]
-        custom = self.db.runtime / "battle_v63000.json"
+        first = ordinary(self.db)[0]
         for area in (63301, 63302):
-            custom.write_text(json.dumps([dict(first, area_id=area)]), encoding="utf-8")
+            publish_campaign(self.db, [dict(first, area_id=area)])
             self.act("mypage_stage", cam_mode=False, adv_event_mode=False, expected=400)

@@ -105,7 +105,7 @@ def _resolve_character_skills(character_parameters, row, param, skills, type_ind
         param[field] = skill["param"]
 
 
-def parse(rows, parameters, skills, effects, stars, collections, indexes):
+def parse(rows, parameters, skills, effects, stars, collections, awakening, indexes):
     skills = skill_definitions.parse(skills, effects, indexes)
     type_indexes = skill_definitions.type_indexes(indexes)
     characters = _index(rows, "id", "character")
@@ -146,7 +146,7 @@ def parse(rows, parameters, skills, effects, stars, collections, indexes):
                     or ("em_geo" in override and override["em_geo"] - 1 not in type_indexes["special"])):
                 raise ValueError(f"invalid special override: character_id={row['id']}")
             param["em_spat"] = {**param["em_spat"], **override}
-        puzzle_rules.project_awakening(param)
+        puzzle_rules.project_awakening(param, awakening)
         param = _parameters(param)
         character_growth.validate(param)
         param["em_spat"] = puzzle_rules.display_special(param["em_spat"], param["em_attribute"])

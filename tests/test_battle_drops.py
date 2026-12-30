@@ -6,6 +6,7 @@ from concurrent.futures import ThreadPoolExecutor
 from types import SimpleNamespace
 from unittest.mock import patch
 
+from database.campaigns import ordinary
 import database.activities
 import database.gacha
 import database.player
@@ -31,7 +32,7 @@ class BattleDropTests(SignedRequestCase):
                    requires=[], area_consumption=4, money=93, exp=21, bg_id=3, bgm_id=1,
                    boss_bgm_id=2, game_time=60, enemies=[dict(chara_id=73, lv=2), dict(chara_id=89, lv=5)],
                    drops=drops)
-        (self.db.runtime / "battle_v63000.json").write_text(json.dumps([row]), encoding="utf-8")
+        fixtures.publish_campaign(self.db, [row])
 
     def test_party_drop_abilities_affect_preview_and_server_rolls_by_kind(self):
         self.configure([dict(wave=1, slot=0, char_id=73, chance=50),
@@ -169,9 +170,8 @@ class BattleDropTests(SignedRequestCase):
 
     def test_preview_cannot_reroll_by_switching_areas_and_debit_consumes_roll(self):
         self.configure([dict(wave=1, slot=0, char_id=73, chance=33)])
-        path = self.db.runtime / "battle_v63000.json"
-        first, = json.loads(path.read_text(encoding="utf-8"))
-        path.write_text(json.dumps([first, dict(first, area_id=18, drops=[])]), encoding="utf-8")
+        first, = ordinary(self.db)
+        fixtures.publish_campaign(self.db, [first, dict(first, area_id=18, drops=[])])
         preview = self.post("request_mypage_battle_start", **self.start)["area_param"]
         self.assertEqual(preview["battle_array"][0]["drop_drm"], 0.33)
 

@@ -20,10 +20,13 @@ class AdminDatabaseTests(unittest.TestCase):
         with connect(self.path) as db, db:
             db.execute("UPDATE character_appearances SET unlock_level=12 WHERE model_id=5102")
             db.execute("UPDATE battle_profiles SET hp=17 WHERE model_id=21")
+            db.execute("REPLACE INTO awakening_rules SELECT 'book',1,1,s.name,25 "
+                       "FROM skills s JOIN character_skills c ON s.id=c.skill_2 WHERE c.id=1")
         form = admin_database.character_detail(self.path, 1, form=True)
         published, _ = admin_database.update_character_form(
             self.path, 1, {"awake_model_id": "2"}, form["form_revision"])
         for catalog in (published, character_definitions.load(self.path)):
+            self.assertEqual(catalog[1]["param"]["awake_skill_1"], 25)
             self.assertEqual(catalog[21]["battle_profile"]["hp"], 17)
             for level, expected in ((11, 0), (12, 5103)):
                 awake = {"lv": level}

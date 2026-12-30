@@ -49,6 +49,13 @@ def read_skill_library(path):
         return _read_libraries(db)
 
 
+def awakening_rules(db):
+    rules = {}
+    for kind, key, slot, name, level in db.execute(_SQL["awakening_rules"]):
+        rules.setdefault((kind, key), {})[slot] = (name, level)
+    return rules
+
+
 def read_connection(db, *, character_id=None):
     """Read one admin detail or the full catalog with libraries in the same snapshot."""
     rows = db.execute(_SQL["select_characters"], (character_id,)).fetchall()
@@ -88,7 +95,7 @@ def read_connection(db, *, character_id=None):
     levels = dict(db.execute(_SQL["select_stars"]))
     levels.update(STAR_LEVELS)
     stars = [{"star_id": key, "star_level": level} for key, level in sorted(levels.items())]
-    return (characters, parameters, skills, effects, stars, collections), indexes
+    return (characters, parameters, skills, effects, stars, collections, awakening_rules(db)), indexes
 
 
 def read(path):

@@ -193,7 +193,8 @@ def _ordinary_battle(db, user, action, payload, catalog, area):
             row = normal_battles.key_rows(tx, user, catalog, normal_battles.KEY_AREAS[area], area=area)[area]
         else:
             ordinary = True
-            row = normal_battles.schedule(db, user, catalog).get(area)
+            reader = snapshot_reader(tx.definition_connection())
+            row = normal_battles.schedule(db, user, catalog, reader=reader).get(area)
         if row is None:
             raise LookupError("unknown ordinary battle area")
         if row.get("locked") or any(not tx.value(user, f"battle.clear.{key}") for key in row["requires"]):

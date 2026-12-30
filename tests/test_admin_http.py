@@ -280,7 +280,8 @@ class AdminHttpTests(unittest.TestCase):
         self.assertEqual(rows[102]["requires"], [[101, 1]])
         self.assertEqual(rows[102]["stage_info"]["stage_name"], "新章")
         self.assertEqual(rows[102]["area_info"]["area_name"], "新章")
-        self.assertEqual(story_progress.SEQUENCE[102]["requires"], [[101, 1]])
+        from tools import story_data
+        self.assertEqual(story_data.SEQUENCE[102]["requires"], [[101, 1]])
         self.assertEqual(update(101, [[102, 1]], 1), 400)
 
     def test_story_editor_cannot_rename_actors(self):
@@ -291,10 +292,10 @@ class AdminHttpTests(unittest.TestCase):
         result = self.request("POST", path, json.dumps(body).encode(), origin="http://192.168.1.2:53184")
         self.assertEqual(result[0], 400)
         from database import story_store
-        changes = story_store.edits(self.server.db)
+        _, actors, changes = story_store.snapshot(self.server.db)
         self.assertEqual(changes["revision"], 0)
         changes["actors"]["475"] = actor
-        _, overrides = story_progress.apply_edits({}, {}, changes)
+        _, overrides = story_progress.apply_edits({}, actors, changes)
         self.assertEqual(overrides[475]["name"], "牛若丸")
 
     def test_story_timeline(self):

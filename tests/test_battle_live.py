@@ -5,7 +5,7 @@ import threading
 from concurrent.futures import ThreadPoolExecutor
 
 import database.player
-from tests.fixtures import publish_story
+from tests.fixtures import publish_campaign, publish_story
 from tests.test_simulated_routes import SignedRequestCase
 
 
@@ -52,7 +52,7 @@ class LiveBattleTests(SignedRequestCase):
         area = dict(stage_id=3, stage_name="Test", adv_part_id=0, area_id=4, area_name="First",
                     requires=[], area_consumption=4, money=8, exp=400, bg_id=3, bgm_id=1,
                     boss_bgm_id=2, game_time=60, enemies=[dict(chara_id=73, lv=2)])
-        (self.db.runtime / "battle_v63000.json").write_text(json.dumps([area]), encoding="utf-8")
+        publish_campaign(self.db, [area])
         args = dict(cam_mode=False, area_id=4)
         self.post("request_mypage_battle_start", **args)
         self.post("request_battleSeq", **args, help_user_id=0)
@@ -74,8 +74,7 @@ class LiveBattleTests(SignedRequestCase):
                      area_consumption=4, money=93, exp=21, bg_id=3, bgm_id=1, boss_bgm_id=2,
                      game_time=60, enemies=[dict(chara_id=73, lv=2), dict(chara_id=89, lv=5)])
         next_area = dict(first, area_id=18, area_name="Second", requires=[17])
-        path = self.db.runtime / "battle_v63000.json"
-        path.write_text(json.dumps([first, next_area]), encoding="utf-8")
+        publish_campaign(self.db, [first, next_area])
         mode = dict(cam_mode=False)
         start = dict(**mode, area_id=17)
         self.post("request_battleSeq", **start, help_user_id=0, expected=400)
@@ -113,7 +112,7 @@ class LiveBattleTests(SignedRequestCase):
         key = dict(return_key=seq["return_key"])
         self.assertTrue(self.post("request_battle_return_check", **key)["battle"])
         first["money"] = 111
-        path.write_text(json.dumps([first, next_area]), encoding="utf-8")
+        publish_campaign(self.db, [first, next_area])
         balance = self.post("request_update_money")["money"]
         result = dict(btlclr_json='{"area_id":17,"money":999999}', b_survival=0, b_sugoroku=0,
                       sugoroku_id=0, puzzle_mission_clear_num=0, medal_boost_rate=1.0)
@@ -142,7 +141,7 @@ class LiveBattleTests(SignedRequestCase):
         rows = [dict(stage_id=3, stage_name="Test", adv_part_id=0, area_id=i, area_name=str(i),
                      requires=[], area_consumption=4, money=8, exp=5, bg_id=3, bgm_id=1,
                      boss_bgm_id=2, game_time=60, enemies=[dict(chara_id=73, lv=2)]) for i in (4, 5)]
-        (self.db.runtime / "battle_v63000.json").write_text(json.dumps(rows), encoding="utf-8")
+        publish_campaign(self.db, rows)
         args = dict(cam_mode=False, area_id=4)
         self.post("request_battleSeq", cam_mode=False, area_id=6, help_user_id=0, expected=400)
         ready = threading.Barrier(2)

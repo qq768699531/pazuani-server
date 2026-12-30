@@ -5,12 +5,13 @@ import json
 from pathlib import Path
 import xml.etree.ElementTree as ET
 
-from game import story_actors
 from game import story_progress
+from tools import story_data
+from tools.character_data import story_actors
 
 
 def audit(export, runtime):
-    rows, actors = story_progress.schedule(runtime / "story_v63000.json")
+    rows, actors = story_data.schedule(runtime / "story_v63000.json")
     assigned = {row[key] for row in rows.values() for key in story_progress.EVENTS if row[key]}
     scripts, speakers, missing, special = set(), set(), [], {}
     windows, missing_names = set(), []

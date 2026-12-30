@@ -47,7 +47,6 @@ def _evolution(tx, user, action, data, catalog):
         materials = character_evolution.preview_materials(inv, user, row, recipe)
         param = dict(catalog[dst]["param"])
         param.update(character_growth.player_rates(param))
-        puzzle_rules.project_awakening(param)
         _, previous = database.gacha.GachaTransaction(tx.definition_connection()).inventory_capacity(user, dst)
         return dict(evo_chara_id=dst, material_array=materials, first_flag=previous is None,
                     look_flag=True, chara_param=param, awake_param=awake, get_grace_num=0)

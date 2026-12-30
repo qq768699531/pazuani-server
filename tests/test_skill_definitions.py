@@ -23,7 +23,7 @@ class SkillDefinitionTests(unittest.TestCase):
         before = copy.deepcopy((self.skills, self.effects))
         with tempfile.TemporaryDirectory() as directory:
             path = test_db(directory)
-            replace_catalog(path, ([], [], self.skills, self.effects, [], []), self.indexes)
+            replace_catalog(path, ([], [], self.skills, self.effects, [], [], {}), self.indexes)
             catalog = skill_definitions.load(path)
         special = catalog[self.special_id]["param"]
         skill = catalog[self.skill_id]["param"]

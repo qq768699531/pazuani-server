@@ -4,8 +4,6 @@
 # [资料来源](../../docs/SOURCES.md#剧情与技能)
 
 import copy
-import json
-from pathlib import Path
 
 from database import definition_fields
 from game import grace
@@ -416,15 +414,12 @@ def preset_ratios(index):
 AWAKE_THRESHOLDS = ("awake_skill_1", "awake_skill_2", "awake_skill_3")
 
 
-_AWAKENING = json.loads(Path(__file__).with_name("awakening_rules.json").read_text(encoding="utf-8"))
-
-
-def project_awakening(param):
-    """Build client fields in memory. A rule only applies to its named skill and stage."""
-    book = _AWAKENING["books"].get(str(param.get("book_no")), {})
-    model = _AWAKENING["models"].get(str(param.get("model_id")), {})
+def project_awakening(param, rules):
+    # 按槽优先用图鉴号，未登记该槽时才查模型。异名技能不继承门槛。
+    book = rules.get(("book", param.get("book_no")), {})
+    model = rules.get(("model", param.get("model_id")), {})
     for i, key in enumerate(AWAKE_THRESHOLDS, 1):
-        rule = book.get(str(i), model.get(str(i)))
+        rule = book.get(i, model.get(i))
         skill = param.get(f"em_cnat{i + 1}", {})
         param[key] = rule[1] if rule and skill.get("em_cnatname") == rule[0] else 0
 

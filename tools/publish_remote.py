@@ -98,19 +98,26 @@ def healthy(expected):
             time.sleep(2)
 
 
-def check_character_rules():
+def check_game_rules():
     # 只读预检。在停服前识别缺表或未导入数据，不能靠重启服务初始化正式库。
     sql = """SELECT EXISTS(SELECT model_id,unlock_level FROM character_appearances)
                 AND EXISTS(SELECT model_id,book_no,name,attribute,hp,attack FROM battle_profiles)
                 AND EXISTS(SELECT src_book,src_model,src_name,src_stars,dst_book,dst_model,dst_name,dst_stars
                            FROM evolution_routes)
-                AND EXISTS(SELECT book_no,model_id,slot_no,material_id,name FROM evolution_recipes)"""
+                AND EXISTS(SELECT book_no,model_id,slot_no,material_id,name FROM evolution_recipes)
+                AND EXISTS(SELECT identity_type,identity_id,slot_no,skill_name,unlock_level FROM awakening_rules)
+                AND EXISTS(SELECT area_id,position,stage_id,stage_name,area_name,adv_part_id,area_consumption,
+                                  money,exp,bg_id,bgm_id,boss_bgm_id,game_time,prerequisites,enemies,drops,options
+                           FROM normal_campaign)
+                AND EXISTS(SELECT id,payload FROM story_actors)
+                AND NOT EXISTS(SELECT 1 FROM quest_map_override
+                               WHERE id<>1 OR NOT JSON_VALID(map_data) OR NOT JSON_VALID(boards))"""
     try:
         ready = subprocess.check_output(["mysql", "-N", "-B", "pazuani", "-e", sql], timeout=15)
     except subprocess.CalledProcessError as exc:
-        raise RuntimeError("Check character rules schema before publishing") from exc
+        raise RuntimeError("Check game rules schema before publishing") from exc
     if ready.strip() != b"1":
-        raise RuntimeError("Import character rules before publishing")
+        raise RuntimeError("Import game rules before publishing")
 
 
 def check_sessions(changes):
@@ -183,7 +190,10 @@ def publish(base, archive):
     if "game/requirements.txt" in changes:
         raise RuntimeError("Review and install dependency changes separately")
     if "database/mysql_definitions.sql" in changes or "database/seed.json" in changes:
-        check_character_rules()
+        for name in ("battle_v63000.json", "quest_v63000.json"):
+            if (base / "runtime" / name).exists():
+                raise RuntimeError(f"Review and import {name} before switching to database schedules")
+        check_game_rules()
     check_sessions(changes)
     services = ["pazuani"]
     if extension_files(old) != extension_files(new):

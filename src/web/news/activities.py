@@ -1,6 +1,7 @@
 """Android 6.3.0 WebView paths. Public guides read definitions only, never player saves."""
 from html import escape
 
+from database import campaigns
 from database.core import connect, snapshot_reader
 from game import battles, challenge_battles as challenge, event_views, quest_campaign, raids, restaurant
 from web.news import HTML_ROOT, SUGOROKU_REWARD_PATH, event_page, sugoroku_rewards
@@ -81,8 +82,9 @@ def quest(name, db):
         return event_page("探索の遊び方", section("地図を進もう", "掲示板で目的地を確認しましょう。鍵を拾い、守衛を倒し、"
                           "扉を開けて両を拾うと、次の地図がある場合は再入場で進めます。"))
     # A captured QuestParam has no economy (quest_maps._read).
-    if (db.runtime / "quest_v63000.json").exists():
-        raise LookupError("missing exploration reward")
+    with connect(db) as conn:
+        if campaigns.quest_override(conn) is not None:
+            raise LookupError("missing exploration reward")
     return event_page("探索の報酬", section("探索点を集めよう",
                       f"探索点{quest_campaign.POINT_INTERVAL}点ごとに{quest_campaign.POINT_MONEY}両がメールで届きます。本陣で受け取ってください。"))
 

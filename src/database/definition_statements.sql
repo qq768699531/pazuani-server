@@ -217,3 +217,6 @@ FROM evolution_routes
 -- name: evolution_recipes
 SELECT book_no, model_id, slot_no, material_id, name FROM evolution_recipes
 ORDER BY book_no, model_id, slot_no
+
+-- name: awakening_rules
+SELECT identity_type, identity_id, slot_no, skill_name, unlock_level FROM awakening_rules

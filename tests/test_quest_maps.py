@@ -72,6 +72,13 @@ class MovementRetries(BoardEventCase):
         self.act("quest_user_update", **guard, expected=2502)
 
 
+def publish_quest(db, source):
+    from database.core import connect
+    from tools.campaign_data import project_quest, store_quest
+    with connect(db) as conn, conn:
+        store_quest(conn, project_quest(source), source.get("boards"))
+
+
 class QuestTests(unittest.TestCase):
     post = test_simulated_routes.SimulationTests.post
 
@@ -79,7 +86,6 @@ class QuestTests(unittest.TestCase):
         test_simulated_routes.SimulationTests.setUp(self)
         for user in ("1", "2"):
             database.player.mark_tutorial_complete(self.db, user)
-        self.path = self.db.runtime / "quest_v63000.json"
         clock = patch("game.server_clock.unix_seconds", return_value=1900000000)
         clock.start()
         self.addCleanup(clock.stop)
@@ -105,7 +111,7 @@ class QuestTests(unittest.TestCase):
 
     def write(self):
         source = {"quest": self.param, "initial_player": self.initial, "boards": {"7": "board"}}
-        self.path.write_text(json.dumps(source), encoding="utf8")
+        publish_quest(self.db, source)
 
     def test_only_stranded_player_can_warp_back_without_spending_or_awarding(self):
         self.write()
@@ -184,7 +190,7 @@ class QuestTests(unittest.TestCase):
         before = wallet.balance(self.db, "1")
         self.assertEqual(self.post("request_quest_init"), dict(map_id=50, is_outside_period=False))
         view = self.post("request_quest")
-        self.load_map.assert_called_with(50, self.path.parent)
+        self.load_map.assert_called_with(50, self.db.assets)
         self.assertEqual(view["quest_map_mass"], self.param["quest_map_mass"])
         self.assertNotEqual(view["quest_player"]["user_name"], "source")
         ids = dict(map_id=50, quest_id=31)
@@ -206,11 +212,15 @@ class QuestTests(unittest.TestCase):
                                           remaining_step_num=999, equip={"secret": "private"})
         self.param["quest_map_obj"].append(dict(self.param["quest_map_obj"][0], type=1, name="private"))
         self.param["quest_map_mass"][0]["secret"] = "private"
-        self.path.write_text(json.dumps(self.param), encoding="utf8")
-        self.post("request_quest", expected=2502)
-        self.write()
+        with self.assertRaisesRegex(ValueError, "initial_player"):
+            publish_quest(self.db, self.param)
+        from tools.campaign_data import import_schedule
+        with patch("resources.quest_map_assets.load_map", self.load_map):
+            import_schedule(self.db, "quest", {"quest": self.param, "initial_player": self.initial}, apply=True)
         result = self.post("request_quest")
         self.assertNotIn("private", json.dumps(result))
+        with database.core.connect(self.db) as conn:
+            self.assertNotIn("private", conn.execute("SELECT map_data FROM quest_map_override").fetchone()[0])
         player = result["quest_player"]
         self.assertEqual((player["pos_id_x"], player["search_point"], player["remaining_step_num"]), (1, 2, 12))
         self.initial["pos_id_x"] = 7
@@ -233,7 +243,7 @@ class QuestTests(unittest.TestCase):
 
     def test_protocol_snapshot_cannot_supply_project_rewards_or_steps(self):
         source = dict(quest=self.param, initial_player=self.initial, money=100000, milestone=1, charge=1000)
-        self.path.write_text(json.dumps(source), encoding="utf8")
+        publish_quest(self.db, source)
         before = wallet.balance(self.db, "1")
         self.post("request_quest_user_update", map_id=50, quest_id=31, old_pos_id_x=1,
                   old_pos_id_y=1, pos_id_x=2, pos_id_y=1)

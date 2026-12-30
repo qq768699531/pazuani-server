@@ -93,7 +93,7 @@ def records(rows):
         collections.append({"id": row["id"], "collection_no": collection_no})
         if not any(star["star_id"] == row["star_id"] for star in stars):
             stars.append({"star_id": row["star_id"], "star_level": 3})
-    return identities, parameters, skills, effects, stars, collections
+    return identities, parameters, skills, effects, stars, collections, {}
 
 
 def parse_rows(rows):
@@ -512,7 +512,7 @@ class CharacterDefinitionTests(unittest.TestCase):
         with self.assertRaises(LookupError):
             definitions.stock_character(catalog(), 1, db=seed_db())
         with self.assertRaises(ValueError):
-            definitions.parse([], [], [], [], [], [], indexes=definition_database.read_indexes(seed_db()))
+            definitions.parse([], [], [], [], [], [], {}, indexes=definition_database.read_indexes(seed_db()))
 
     def test_database_requires_verified_associations(self):
         documents = records([definition(), definition(73, 28, 1)])

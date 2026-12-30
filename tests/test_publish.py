@@ -90,10 +90,19 @@ class PublishTests(unittest.TestCase):
             self.release()
         self.system.assert_not_called()
 
-    def test_missing_character_tables_stop_before_switch(self):
+    def test_custom_campaign_requires_import_before_switch(self):
+        self.files["database/seed.json"] = b"{}"
+        runtime = self.base / "runtime"
+        runtime.mkdir(exist_ok=True)
+        (runtime / "battle_v63000.json").write_text("[]")
+        with self.assertRaisesRegex(RuntimeError, "import"):
+            self.release()
+        self.system.assert_not_called()
+
+    def test_missing_game_tables_stop_before_switch(self):
         self.files["database/mysql_definitions.sql"] = b""
         with patch.object(remote.subprocess, "check_output", return_value=b"0\n"):
-            with self.assertRaisesRegex(RuntimeError, "character rules"):
+            with self.assertRaisesRegex(RuntimeError, "game rules"):
                 self.release()
         self.system.assert_not_called()
         remote.verify(self.base, self.old)

@@ -1,5 +1,4 @@
 """Ordinary first-clear bonuses, using signed requests and an isolated schedule."""
-import json
 
 from database import activities, player
 from game import wallet
@@ -23,7 +22,7 @@ class StageRewards(SignedRequestCase):
                    requires=[], area_consumption=4, money=93, exp=21, bg_id=3, bgm_id=1,
                    boss_bgm_id=2, game_time=60, enemies=[dict(chara_id=73, lv=2)], drops=[],
                    first_clear_item=item)
-        (self.db.runtime / "battle_v63000.json").write_text(json.dumps([row]), encoding="utf-8")
+        fixtures.publish_campaign(self.db, [row])
 
     def enter(self):
         self.post("request_battleSeq", **self.start, help_user_id=0)

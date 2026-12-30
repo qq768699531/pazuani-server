@@ -3,7 +3,7 @@
 import csv
 from pathlib import Path
 
-from game import story_special_actors
+from tools.character_data import story_special_actors
 
 
 def load():

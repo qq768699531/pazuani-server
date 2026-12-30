@@ -22,29 +22,31 @@ from . import fixtures
 
 
 class DefinitionDatabaseTests(unittest.TestCase):
-    def test_character_rules_installation_preserves_the_rest_of_the_schema(self):
-        from database.mysql_definitions import CHARACTER_RULES
+    def test_game_rules_installation_preserves_the_rest_of_the_schema(self):
+        from database.mysql_definitions import CHARACTER_RULES, GAME_RULES
         from database.mysql_store import Pool, TABLES
         from tests.mysql_instance import instance
         from tools import publish_remote, rds
 
+        missing = CHARACTER_RULES | GAME_RULES
         server = instance()
         with server.admin.cursor() as cur:
             cur.execute("CREATE DATABASE rule_test")
-            for name in sorted(TABLES - CHARACTER_RULES):
+            for name in sorted(TABLES - missing):
                 cur.execute(f"CREATE TABLE rule_test.{name} LIKE pazuani_test.{name}")
+            cur.execute("INSERT INTO rule_test.story_actors SELECT * FROM pazuani_test.story_actors")
             cur.execute("INSERT INTO rule_test.story_edits SELECT * FROM pazuani_test.story_edits")
             cur.execute("INSERT INTO rule_test.characters VALUES (1, 'Edited', 3, 1)")
 
         pool = Pool(**server.options, database="rule_test")
         self.addCleanup(pool.close)
-        rds.install_character_rules(pool)
+        rds.install_game_rules(pool)
         with self.assertRaises(ValueError):
-            rds.install_character_rules(pool)
+            rds.install_game_rules(pool)
         with pool.lease() as conn, conn.cursor() as cur:
             cur.execute("SELECT name FROM characters WHERE id=1")
             self.assertEqual(cur.fetchone(), ("Edited",))
-            for name in CHARACTER_RULES:
+            for name in missing:
                 cur.execute(f"SELECT * FROM {name}")
                 rows = cur.fetchall()
                 cur.execute(f"SELECT * FROM pazuani_test.{name}")
@@ -55,7 +57,32 @@ class DefinitionDatabaseTests(unittest.TestCase):
                 return str(cur.fetchone()[0]).encode()
 
             with mock.patch.object(publish_remote.subprocess, "check_output", side_effect=query):
-                publish_remote.check_character_rules()
+                publish_remote.check_game_rules()
+                cur.execute("DELETE FROM normal_campaign")
+                with self.assertRaisesRegex(RuntimeError, "game rules"):
+                    publish_remote.check_game_rules()
+
+    def test_install_game_rules_after_character_tables(self):
+        from database.mysql_definitions import GAME_RULES
+        from database.mysql_store import Pool, TABLES
+        from tests.mysql_instance import instance
+        from tools import rds
+
+        server = instance()
+        with server.admin.cursor() as cur:
+            cur.execute("CREATE DATABASE campaign_test")
+            for name in sorted(TABLES - GAME_RULES):
+                cur.execute(f"CREATE TABLE campaign_test.{name} LIKE pazuani_test.{name}")
+            cur.execute("INSERT INTO campaign_test.story_edits SELECT * FROM pazuani_test.story_edits")
+            cur.execute("INSERT INTO campaign_test.character_appearances VALUES (1, 12)")
+        pool = Pool(**server.options, database="campaign_test")
+        self.addCleanup(pool.close)
+        rds.install_game_rules(pool)
+        with pool.lease() as db, db.cursor() as cur:
+            cur.execute("SELECT * FROM character_appearances")
+            self.assertEqual(cur.fetchall(), ((1, 12),))
+            cur.execute("SELECT COUNT(*) FROM normal_campaign")
+            self.assertEqual(cur.fetchone(), (137,))
 
     def test_repeated_initialization_preserves_edits(self):
         from database.mysql_definitions import import_catalog

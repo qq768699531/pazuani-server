@@ -24,7 +24,8 @@ class StoryLookupTests(unittest.TestCase):
         publish_story(self.db, self.path)
 
     def test_no_inferred_events_or_progress(self):
-        self.assertEqual(story_progress.read(self.path), ({}, {}))
+        from tools import story_data
+        self.assertEqual(story_data.read(self.path), ({}, {}))
         self.write([self.row], [])
         database.player.mark_tutorial_complete(self.db, "1")
         request = "request_adv_part_data"

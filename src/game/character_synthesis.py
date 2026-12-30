@@ -171,7 +171,7 @@ def synthesize(path, user_id, target_id, material_ids, mode, *, catalog=None):
             response_character["param"].update(character_growth.player_rates(source))
             puzzle_rules.project_skills(response_character, source)
         else:
-            puzzle_rules.project_awakening(response_character["param"])
+            puzzle_rules.project_awakening(response_character["param"], definition_database.awakening_rules(definitions))
         transaction.update_wallet_balance(user_id, wallet[0] - cost, wallet[1])
         transaction.synthesis_update_character(user_id, *target_id, encoded)
         for identity in material_ids:

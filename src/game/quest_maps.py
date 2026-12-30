@@ -1,10 +1,9 @@
 """v63000 QuestParam definitions and movement over the client's QuestMap."""
-import json
 import logging
 import secrets
 
 import database.character
-from database import activities, gacha as gacha_store, gift_store
+from database import activities, campaigns, gacha as gacha_store, gift_store
 from database.core import snapshot_reader
 from database.player import BIG_BOSS_TICKET
 from game import (
@@ -21,37 +20,6 @@ MOVE_FIELDS = ("quest_id map_id old_pos_id_x old_pos_id_y pos_id_x pos_id_y obj_
                "search_point_id_list friendStepItemIdList friendStepItemNumList").split()
 
 
-def _fields(row, names):
-    return {key: row[key] for key in names.split()}
-
-
-def _project(source):
-    """Only project protocol fields, excluding the captured account's state."""
-    raw = source.get("quest", source)
-    param = _fields(raw, "quest_id map_id start_pos_id_x start_pos_id_y end_time is_outside_period")
-    if "initial_player" in source:
-        player = source["initial_player"]
-    else:
-        player = raw["quest_player"]
-        if (any(player.get(key) for key in ("user_name", "user_id", "equip", "model_id", "search_point"))
-                or any(player["key_num_array"]) or player["hp_rate"] != 1):
-            raise ValueError("initial_player required for an account snapshot")
-    param["quest_player"] = _fields(player, "pos_id_x pos_id_y remaining_step_num search_point hp_rate "
-                                   "movable_flag_array damage_reduce_rate_array encount_adjust_rate "
-                                   "key_num_array auto_recover_rate")
-    for field, names in (
-            ("quest_map_mass", "mass_type image_no move_flag damage_value ene_encount_rate ene_encount_table_id"),
-            ("quest_map_obj", "type map_id pos_id_x pos_id_y param1 param2 param3 param4 param5 name icon_id uid"),
-            ("quest_search_point", "search_point_id get_point")):
-        if not isinstance(raw[field], list):
-            raise ValueError("invalid QuestParam array")
-        param[field] = [_fields(row, names) for row in raw[field]]
-    # TREASURE_BOX_FRIEND may contain another player's gift and UID.
-    param["quest_map_obj"] = [row for row in param["quest_map_obj"] if row["type"] != 1]
-    param.update(quest_friend=[], quest_present=[], quest_present_num=0, friend_step_param=[])
-    return param
-
-
 def _integer(value):
     if type(value) is not int or not 0 <= value < 2**31:
         raise ValueError("invalid Quest integer")
@@ -65,7 +33,7 @@ def _position(row, grid, prefix=""):
     return x, y
 
 
-def _validate(param, grid):
+def validate_map(param, grid):
     _integer(param["quest_id"])
     _integer(param["end_time"])
     if type(param["is_outside_period"]) is not bool:
@@ -112,16 +80,13 @@ def _validate(param, grid):
     return masses
 
 
-def _read(db, map_id, assets):
-    path = db.runtime / "quest_v63000.json"
+def _read(db, tx, map_id, assets):
     try:
-        if path.is_symlink():
-            raise ValueError("linked quest definition")
-        if path.exists():
-            source = json.loads(path.read_text(encoding="utf-8-sig"))
-            param = _project(source)
-            # Captured QuestParam files supply map data only. Economy belongs to the course.
-            source = {"boards": source.get("boards")}
+        override = campaigns.quest_override(snapshot_reader(tx.definition_connection()))
+        if override is not None:
+            # 导入的 QuestParam 仅定义地图，不能启用项目路线的奖励与收费。
+            param, boards = override
+            source = {"boards": boards}
             grid = load_map(param["map_id"], db.assets)
         else:
             grid = load_map(map_id, db.assets)
@@ -130,12 +95,12 @@ def _read(db, map_id, assets):
         # OneTimeInitQuestMap immediately requests this bundle by map_id.
         if assets is not None and not assets.quest_map_available(param["map_id"]):
             raise LookupError("quest map not published")
-        masses = _validate(param, grid)
+        masses = validate_map(param, grid)
         if param["end_time"] <= server_clock.unix_seconds():
             param["is_outside_period"] = True
         return source, param, grid, masses
     except (OSError, AttributeError, ValueError, LookupError, TypeError, RecursionError) as exc:
-        logging.warning("Quest definition unavailable at %s (%s)", path, type(exc).__name__)
+        logging.warning("Quest definition unavailable (%s)", type(exc).__name__)
         raise LookupError("QuestParam missing or invalid") from exc
 
 
@@ -144,7 +109,7 @@ def _prefix(param):
 
 
 def current(db, tx, user, assets=None):
-    return _read(db, tx.value(user, quest_campaign.CURRENT_MAP, 1), assets)
+    return _read(db, tx, tx.value(user, quest_campaign.CURRENT_MAP, 1), assets)
 
 
 def entry(db, tx, user, config, param, catalog, assets):
@@ -154,7 +119,7 @@ def entry(db, tx, user, config, param, catalog, assets):
             and all(tx.value(user, prefix+"used."+str(uid)) for uid in config["goals"])):
         run = tx.snapshot(user, "board.battle")
         if not run or run["mode"] != "quest" or run["settled"]:
-            config, param, _, _ = _read(db, config["next_map"], assets)
+            config, param, _, _ = _read(db, tx, config["next_map"], assets)
     if assets is not None and not assets.portrait_available(event_boards.player(tx, user, catalog)["model_id"]):
         raise LookupError("unpublished quest leader portrait")
     if "quest" in config and not param["is_outside_period"]:

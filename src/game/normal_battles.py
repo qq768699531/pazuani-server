@@ -1,13 +1,12 @@
-"""v63000 ordinary battles with a bundled campaign and optional operator schedule."""
+"""v63000 ordinary battles from the published schedule."""
 # 战报中的両和经验按敌人累计。整场奖励放在末波，避免休战菜单提前重复显示。
 # [资料来源](../../docs/SOURCES.md#活动与协战)
 
-import json
 import secrets
 from dataclasses import dataclass
-from pathlib import Path
 
 import database.activities
+import database.campaigns
 import database.gacha
 import database.player
 from game import cat_battles, grace_battles
@@ -284,73 +283,78 @@ def _formation(leader):
     return (leader, *companions)
 
 
-def schedule(db, user, catalog):
+def validate_schedule(db, raw, catalog):
+    if not isinstance(raw, list) or not raw:
+        raise ValueError("expected ordinary battle areas")
+    rows, names = {}, {}
+    available = set(gacha.pool_ids(catalog))
+    for row in raw:
+        if not isinstance(row, dict):
+            raise ValueError("expected area")
+        area, stage = row["area_id"], row["stage_id"]
+        identity = row["stage_name"], row["adv_part_id"], row.get("evening_bonus")
+        if (not all(_number(row[k]) for k in ("area_id", "stage_id", "area_consumption",
+                                               "bg_id", "bgm_id", "boss_bgm_id", "game_time"))
+                or not all(_number(row[k], 0) for k in ("money", "exp", "adv_part_id"))
+                or type(row.get("no_story", False)) is not bool
+                or "evening_bonus" in row and row["evening_bonus"] not in _EVENING
+                or row.get("evening_bonus") == "money" and row["money"] >= 2**30
+                or not _number(row.get("capture_percent", 0), 0) or row.get("capture_percent", 0) > 100
+                or row.get("no_story") and row["adv_part_id"] != 0
+                or area in rows or area in story_progress.STORY_IDS or area in KEY_AREAS
+                or area in battles.EVENT_AREAS or area in weekday_battles.AREAS
+                or area in grace_battles.AREAS or area in cat_battles.AREAS
+                or not all(isinstance(row[k], str) and row[k].strip() for k in ("stage_name", "area_name"))
+                or names.setdefault(stage, identity) != identity
+                or not isinstance(row["requires"], list)
+                or any(not _number(k) or k not in rows for k in row["requires"])
+                or not isinstance(row["enemies"], list) or not row["enemies"]):
+            raise ValueError("invalid area or prerequisites")
+        if "first_clear_item" in row:
+            stage_rewards.validate(row["first_clear_item"])
+        for leader in row["enemies"]:
+            for enemy in _formation(leader):
+                if (not _number(enemy["chara_id"]) or enemy["chara_id"] not in available
+                        or not _number(enemy["lv"])
+                        or enemy["lv"] > (100 if "hp" in enemy else catalog[enemy["chara_id"]]["param"]["em_maxlv"])):
+                    raise ValueError("invalid battle enemy")
+                _enemy_param(enemy, catalog)
+        if row.get("capture_percent"):
+            boss = row["enemies"][-1]["chara_id"]
+            if (not gifts.available(boss, catalog.get(boss))
+                    or row["enemies"][-1]["lv"] > catalog[boss]["param"]["em_maxlv"]):
+                raise ValueError("unavailable boss")
+        battle_drops.validate(row, catalog)
+        rows[area] = row
+    parts, assignments = {}, {}
+    if any(row["adv_part_id"] for row in raw):
+        parts = story_progress.catalog(db).parts
+        mappings = {(p["stage_info"]["adv_part_id"], p["area_id"]): p for p in parts.values()}
+        for area, row in rows.items():
+            if not row["adv_part_id"]:
+                continue
+            part = mappings[row["adv_part_id"], area]
+            if (part["stage_info"]["stage_id"] != row["stage_id"]
+                    or part["area_info"]["area_consumption"] != row["area_consumption"]
+                    or part["area_info"]["num_battle"] != len(row["enemies"])
+                    or not any(part[field] > 0 for field in story_progress.EVENTS)):
+                raise ValueError("battle and story assignments disagree")
+            assignments[area] = part["advPartId"]
+    return rows, parts, assignments
+
+
+def schedule(db, user, catalog, *, reader=None):
     try:
-        try:
-            source = (db.runtime / "battle_v63000.json").read_text(encoding="utf-8-sig")
-        except FileNotFoundError:
-            source = Path(__file__).with_name("normal_campaign.json").read_text(encoding="utf-8")
-        raw = json.loads(source)
-        if not isinstance(raw, list) or not raw:
-            raise ValueError("expected ordinary battle areas")
-        rows, names = {}, {}
-        available = set(gacha.pool_ids(catalog))
-        for row in raw:
-            if not isinstance(row, dict):
-                raise ValueError("expected area")
-            area, stage = row["area_id"], row["stage_id"]
-            identity = row["stage_name"], row["adv_part_id"], row.get("evening_bonus")
-            if (not all(_number(row[k]) for k in ("area_id", "stage_id", "area_consumption",
-                                                   "bg_id", "bgm_id", "boss_bgm_id", "game_time"))
-                    or not all(_number(row[k], 0) for k in ("money", "exp", "adv_part_id"))
-                    or type(row.get("no_story", False)) is not bool
-                    or "evening_bonus" in row and row["evening_bonus"] not in _EVENING
-                    or row.get("evening_bonus") == "money" and row["money"] >= 2**30
-                    or not _number(row.get("capture_percent", 0), 0) or row.get("capture_percent", 0) > 100
-                    or row.get("no_story") and row["adv_part_id"] != 0
-                    or area in rows or area in story_progress.STORY_IDS or area in KEY_AREAS
-                    or area in battles.EVENT_AREAS or area in weekday_battles.AREAS
-                    or area in grace_battles.AREAS or area in cat_battles.AREAS
-                    or not all(isinstance(row[k], str) and row[k].strip() for k in ("stage_name", "area_name"))
-                    or names.setdefault(stage, identity) != identity
-                    or not isinstance(row["requires"], list)
-                    or any(not _number(k) or k not in rows for k in row["requires"])
-                    or not isinstance(row["enemies"], list) or not row["enemies"]):
-                raise ValueError("invalid area or prerequisites")
-            if "first_clear_item" in row:
-                stage_rewards.validate(row["first_clear_item"])
-            for leader in row["enemies"]:
-                for enemy in _formation(leader):
-                    if (not _number(enemy["chara_id"]) or enemy["chara_id"] not in available
-                            or not _number(enemy["lv"])
-                            or enemy["lv"] > (100 if "hp" in enemy else catalog[enemy["chara_id"]]["param"]["em_maxlv"])):
-                        raise ValueError("invalid battle enemy")
-                    _enemy_param(enemy, catalog)
-            if row.get("capture_percent"):
-                boss = row["enemies"][-1]["chara_id"]
-                if (not gifts.available(boss, catalog.get(boss))
-                        or row["enemies"][-1]["lv"] > catalog[boss]["param"]["em_maxlv"]):
-                    raise ValueError("unavailable boss")
-            battle_drops.validate(row, catalog)
-            rows[area] = row
-        if any(row["adv_part_id"] for row in raw):
-            parts = story_progress.parts(db, user)
+        raw = database.campaigns.ordinary(db if reader is None else reader)
+        rows, parts, assignments = validate_schedule(db, raw, catalog)
+        if assignments:
             played = database.player.played_story_events(db, user)
             unlocked = story_progress.unlocked(db, user, played, parts)
-            mappings = {(p["stage_info"]["adv_part_id"], p["area_id"]): p for p in parts.values()}
-            for area, row in rows.items():
-                if not row["adv_part_id"]:
-                    continue
-                part = mappings[row["adv_part_id"], area]
-                if (part["stage_info"]["stage_id"] != row["stage_id"]
-                        or part["area_info"]["area_consumption"] != row["area_consumption"]
-                        or part["area_info"]["num_battle"] != len(row["enemies"])
-                        or not any(part[field] > 0 for field in story_progress.EVENTS)):
-                    raise ValueError("battle and story assignments disagree")
-                row["locked"] = part["advPartId"] not in unlocked
+            for area, part in assignments.items():
+                rows[area]["locked"] = part not in unlocked
         return rows
-    except (OSError, KeyError, TypeError, ValueError, RecursionError) as exc:
-        raise LookupError("missing or invalid battle_v63000.json") from exc
+    except (KeyError, TypeError, ValueError, RecursionError) as exc:
+        raise LookupError("missing or invalid ordinary battle schedule") from exc
 
 
 def no_story(db, user, catalog, area):

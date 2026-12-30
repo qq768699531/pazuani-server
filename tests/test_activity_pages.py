@@ -53,7 +53,9 @@ class ActivityPages(unittest.TestCase):
             for text in ("50両", "55両", "60両", "銅ダルマの鍵"):
                 self.assertIn(text, page)
             self.assertIn("10点ごとに20両", self.page("quest/reward", db))
-            (db.runtime / "quest_v63000.json").write_text("{}", encoding="utf8")
+            from database.core import connect
+            with connect(db) as conn, conn:
+                conn.execute("INSERT INTO quest_map_override VALUES (1,'{}','{}')")
             h = self.handler("/~app03/HTML/quest/reward.php")
             h.server.db = db
             account_handler.AccountHandler.do_GET(h)

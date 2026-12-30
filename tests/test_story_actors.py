@@ -3,10 +3,8 @@ from pathlib import Path
 import unittest
 
 from tests.fixtures import publish_story
+from tools.character_data import character_reference, story_actors
 from tools.character_data.character_sources import research_data
-
-from tools.character_data import character_reference
-from game import story_actors
 from game import story_progress
 from . import test_simulated_routes
 
@@ -14,6 +12,16 @@ from . import test_simulated_routes
 class StoryActorTests(unittest.TestCase):
     post = test_simulated_routes.SimulationTests.post
     setUp = test_simulated_routes.SimulationTests.setUp
+
+    def test_missing_actor_cannot_be_recreated_by_an_edit(self):
+        from database import story_store
+        from database.core import connect
+        changes = story_store.edits(self.db)
+        changes["actors"]["475"] = dict(model_id=514, star_id=4)
+        story_store.save(self.db, changes, changes["revision"])
+        with connect(self.db) as conn, conn:
+            conn.execute("DELETE FROM story_actors WHERE id=475")
+        self.assertNotIn(475, story_progress.characters(self.db))
 
     def test_all_character_text_keys_and_portraits(self):
         self.assertEqual(len(story_actors.CARDS), 192)

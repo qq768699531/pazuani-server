@@ -63,5 +63,5 @@ if __name__ == "__main__":
     data = render(args.source, args.runtime, args.reference)
     if args.output:
         args.output.write_bytes(data.encode("utf-8"))
-    elif data != Path("src/game/story_actors.csv").read_text(encoding="utf-8"):
+    elif data != (Path(__file__).with_name("character_data") / "story_actors.csv").read_text(encoding="utf-8"):
         raise SystemExit("story_actors.csv differs from original resources")

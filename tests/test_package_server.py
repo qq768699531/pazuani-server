@@ -18,8 +18,7 @@ class PackageTests(unittest.TestCase):
             with ZipFile(archive) as package:
                 self.assertEqual({name for name in package.namelist()
                                   if name.startswith("game/") and not name.endswith(".py")},
-                                 {"game/LICENSE", "game/requirements.txt", "game/awakening_rules.json",
-                                  "game/normal_campaign.json", "game/story_actors.csv"})
+                                 {"game/LICENSE", "game/requirements.txt"})
                 for name in package.namelist():
                     if name.startswith(("game/", "database/", "resources/")):
                         package.extract(name, folder)
@@ -73,7 +72,7 @@ assert not {"admin", "host", "client", "web", "http.server"}.intersection(sys.mo
                                      for name in package.namelist()))
                 self.assertEqual({name.split("/")[0] for name in package.namelist()},
                                  {"game", "database", "admin", "host", "resources", "web", "client", "server.py", "tools"})
-                for entry in ("database/seed.json", "game/normal_campaign.json", "game/requirements.txt",
+                for entry in ("database/seed.json", "game/requirements.txt",
                               "client/service.py", "client/wire_protocol.py", "resources/resource_catalog.py",
                               "web/account_handler.py", "web/news/index.html", "host/__main__.py",
                               "admin/statements.sql", "database/mysql_store.py",

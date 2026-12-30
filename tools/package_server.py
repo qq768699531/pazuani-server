@@ -36,8 +36,6 @@ def program_files(root):
         for filename in ("index.js", "package.json"):
             path = source / "admin/directus" / ("directus-extension-pazuani-" + extension) / filename
             yield path.relative_to(root).as_posix(), path.relative_to(source).as_posix()
-    for name in ("awakening_rules.json", "story_actors.csv", "normal_campaign.json"):
-        yield "src/game/" + name, "game/" + name
     yield "src/admin/statements.sql", "admin/statements.sql"
     for name in ("definition_statements", "mysql_definitions", "statements"):
         yield f"src/database/{name}.sql", f"database/{name}.sql"

@@ -71,21 +71,21 @@ def add_boss_offer(pool):
         pool.verify()
 
 
-def install_character_rules(pool):
+def install_game_rules(pool):
     # 按 mysql_mirror.rebaseline 的停写流程单独安装定义，程序发布不写数据库。
     with pool.lease() as db, db.cursor() as cur:
         cur.execute("SELECT table_name,engine FROM information_schema.tables WHERE table_schema=DATABASE()")
         tables = game_tables(cur.fetchall())
-        if set(tables) != TABLES - mysql_definitions.CHARACTER_RULES or set(tables.values()) != {"InnoDB"}:
-            raise ValueError("expected a complete schema without the four character rule tables")
-    mysql_definitions.import_character_rules(pool)
+        if not tables.keys() <= TABLES or set(tables.values()) != {"InnoDB"}:
+            raise ValueError("unexpected game schema")
+    mysql_definitions.import_game_rules(pool, TABLES - tables.keys())
     pool.verify()
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("action", choices=("check", "compare", "initialize", "backup", "restore",
-                                           "add-boss-offer", "install-character-rules"))
+                                           "add-boss-offer", "install-game-rules"))
     parser.add_argument("--runtime", type=Path, default=Path(__file__).resolve().parents[1] / "runtime")
     args = parser.parse_args()
     with closing(Pool.from_runtime(args.runtime)) as pool:
@@ -93,8 +93,8 @@ def main():
             pool.verify()
             counts = mysql_definitions.import_catalog(pool, check_only=True)
             print(f"Verified {sum(counts.values())} rows in {len(counts)} definition tables")
-        elif args.action == "install-character-rules":
-            install_character_rules(pool)
+        elif args.action == "install-game-rules":
+            install_game_rules(pool)
         elif args.action == "add-boss-offer":
             add_boss_offer(pool)
         elif args.action in ("backup", "restore"):

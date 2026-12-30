@@ -1,14 +1,8 @@
 """Compile gameplay unlock levels from research, without opening either database."""
 
-import json
-from pathlib import Path
 import re
 
 from tools.character_data.character_sources import research_data
-
-
-ROOT = Path(__file__).resolve().parents[1]
-OUTPUT = ROOT / "src/game/awakening_rules.json"
 
 
 def stages(labels):
@@ -51,13 +45,3 @@ def build():
         if levels := stages(row.get("skills", [])):
             models[str(model)] = levels
     return {"books": books, "models": models}
-
-
-if __name__ == "__main__":
-    rules = build()
-    sections = []
-    for section, rows in rules.items():
-        values = [f'    "{key}": ' + json.dumps(rows[key], ensure_ascii=False, separators=(",", ":"))
-                  for key in sorted(rows, key=int)]
-        sections.append('  "' + section + '": {\n' + ",\n".join(values) + "\n  }")
-    OUTPUT.write_text("{\n" + ",\n".join(sections) + "\n}\n", encoding="utf-8", newline="\n")

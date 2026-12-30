@@ -1,6 +1,5 @@
 """Published ordinary-battle helper settlement and notice requests."""
 
-import json
 import threading
 from concurrent.futures import ThreadPoolExecutor
 from unittest.mock import patch
@@ -9,6 +8,7 @@ import database.activities
 import database.core
 import database.player
 from game import character_definitions, character_inventory
+from tests.fixtures import publish_campaign
 from tests.test_simulated_routes import SignedRequestCase
 
 
@@ -26,7 +26,7 @@ class SupportLiveTests(SignedRequestCase):
         row = dict(stage_id=12, stage_name="Stage", adv_part_id=0, area_id=17, area_name="First",
                    requires=[], area_consumption=1, money=3, exp=1, bg_id=3, bgm_id=1,
                    boss_bgm_id=2, game_time=60, enemies=[dict(chara_id=73, lv=2)])
-        (self.db.runtime / "battle_v63000.json").write_text(json.dumps([row]), encoding="utf-8")
+        publish_campaign(self.db, [row])
         self.post("request_request_friend", tgt_id=2)
         self.post("request_approval_friend", "2", tgt_id=1)
 

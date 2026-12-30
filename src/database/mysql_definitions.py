@@ -9,6 +9,7 @@ DDL = [part.strip() for part in Path(__file__).with_suffix(".sql").read_text(enc
        if part.strip()]
 TABLES = {sql.split()[2] for sql in DDL}
 CHARACTER_RULES = {"character_appearances", "battle_profiles", "evolution_routes", "evolution_recipes"}
+GAME_RULES = {"normal_campaign", "awakening_rules", "quest_map_override"}
 
 
 def seed_data():
@@ -22,9 +23,11 @@ def import_catalog(pool, *, check_only=False):
     return _import_tables(pool, TABLES, check_only=check_only)
 
 
-def import_character_rules(pool):
-    """只建立整组新定义表，不覆盖已有表或修改玩家数据。"""
-    return _import_tables(pool, CHARACTER_RULES, check_only=False)
+def import_game_rules(pool, missing):
+    """整组建表，拒绝覆盖已有定义或接续未完成的导入。"""
+    if missing not in (GAME_RULES, GAME_RULES | CHARACTER_RULES):
+        raise ValueError("expected a complete group of missing game rule tables")
+    return _import_tables(pool, missing, check_only=False)
 
 
 def _import_tables(pool, tables, *, check_only):

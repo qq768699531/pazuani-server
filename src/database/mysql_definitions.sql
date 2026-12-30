@@ -225,3 +225,18 @@ CREATE TABLE evolution_routes (src_book BIGINT NOT NULL,
 CREATE TABLE evolution_recipes (book_no BIGINT NOT NULL, model_id BIGINT NOT NULL,
     slot_no INT NOT NULL CHECK(slot_no > 0), material_id BIGINT NOT NULL, name VARCHAR(255) NOT NULL,
     PRIMARY KEY (book_no, model_id, slot_no)) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_bin;
+
+CREATE TABLE awakening_rules (identity_type VARCHAR(8) NOT NULL CHECK(identity_type IN ('model','book')),
+    identity_id BIGINT NOT NULL, slot_no INT NOT NULL CHECK(slot_no BETWEEN 1 AND 3),
+    skill_name VARCHAR(255) NOT NULL, unlock_level INT NOT NULL CHECK(unlock_level >= 0),
+    PRIMARY KEY (identity_type, identity_id, slot_no)) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_bin;
+
+CREATE TABLE normal_campaign (area_id BIGINT PRIMARY KEY, position INT NOT NULL UNIQUE,
+    stage_id BIGINT NOT NULL, stage_name VARCHAR(255) NOT NULL, area_name VARCHAR(255) NOT NULL,
+    adv_part_id BIGINT NOT NULL, area_consumption INT NOT NULL, money BIGINT NOT NULL, exp BIGINT NOT NULL,
+    bg_id INT NOT NULL, bgm_id INT NOT NULL, boss_bgm_id INT NOT NULL, game_time INT NOT NULL,
+    prerequisites LONGTEXT NOT NULL, enemies LONGTEXT NOT NULL, drops LONGTEXT, options LONGTEXT NOT NULL)
+    ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_bin;
+
+CREATE TABLE quest_map_override (id INT PRIMARY KEY CHECK(id=1), map_data LONGTEXT NOT NULL,
+    boards LONGTEXT NOT NULL) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_bin;

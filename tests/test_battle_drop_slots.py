@@ -1,9 +1,9 @@
 """Signed ordinary battle with independently configured enemy positions."""
 
-import json
 from unittest.mock import patch
 
 import database.player
+from tests.fixtures import publish_campaign
 from tests.test_simulated_routes import SignedRequestCase
 
 
@@ -19,7 +19,7 @@ class EnemyDropSlots(SignedRequestCase):
                    drops=[dict(wave=1, slot=0, char_id=73, chance=50),
                           dict(wave=1, slot=1, char_id=89, chance=50),
                           dict(wave=1, slot=2, material_id=1001, chance=100)])
-        (self.db.runtime / "battle_v63000.json").write_text(json.dumps([row]), encoding="utf-8")
+        publish_campaign(self.db, [row])
         args = dict(cam_mode=False, area_id=17)
         preview, = self.post("request_mypage_battle_start", **args)["area_param"]["battle_array"]
         self.assertEqual((preview["drop_drm"], preview["drop_item"]), (0.75, 1.0))

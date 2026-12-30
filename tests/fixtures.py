@@ -112,7 +112,7 @@ def replace_catalog(path, records, indexes):
     if not path.mysql.database.startswith("isolated_"):
         raise ValueError("expected a disposable schema")
     _SQL = definition_database._SQL
-    characters, parameters, skills, effects, stars, collections = records
+    characters, parameters, skills, effects, stars, collections, _ = records
     collection = {row["id"]: row for row in collections}
     with database.core.connect(path) as db, db:
         for table in ("characters", "character_models", "character_skills", "character_parameters",
@@ -154,10 +154,17 @@ def publish_rarities(db, catalog):
             session.execute("UPDATE characters SET star_id=? WHERE id=?", (star, key))
 
 
+def publish_campaign(db, areas):
+    from tools.campaign_data import store_campaign
+    with database.core.connect(db) as conn, conn:
+        store_campaign(conn, areas)
+
+
 def publish_story(db, source):
-    from game import story_progress, story_actors
+    from tools import story_data
+    from tools.character_data import story_actors
     import json
-    parts, actors = story_progress.schedule(source)
+    parts, actors = story_data.schedule(source)
     with database.core.connect(db) as session, session:
         session.execute("DELETE FROM story_schedule")
         session.execute("DELETE FROM story_actors")

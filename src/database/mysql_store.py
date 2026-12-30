@@ -192,6 +192,10 @@ class _Reader:
         self.session = session
         self.shared = shared
 
+    def reader(self):
+        # 首页传入的已是只读视图，嵌套读取沿用同一快照和锁级别。
+        return self
+
     def execute(self, sql, args=()):
         query = MYSQL.get(getattr(sql, "name", None), sql)
         if not query.lstrip().upper().startswith("SELECT"):
