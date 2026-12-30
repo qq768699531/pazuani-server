@@ -9,6 +9,7 @@ from database import definitions as definition_database
 from game.character_collection import has_description, is_artwork_only
 from game import skill_definitions
 from game import puzzle_rules
+from game.domain.numeric_rules import is_client_int
 
 
 # `rarity_id` is the original client protocol field name for the character's
@@ -33,13 +34,9 @@ def values(path):
     data = definition_database.read_rules(path, "character_initial_values")
     keys = {"initial_level", "initial_experience"}
     if (not isinstance(data, dict) or set(data) != keys
-            or any(not _integer(data[key]) for key in keys) or data["initial_level"] == 0):
+            or any(not is_client_int(data[key]) for key in keys) or data["initial_level"] == 0):
         raise ValueError("invalid provisional character values")
     return data
-
-
-def _integer(value):
-    return type(value) is int and 0 <= value < 2 ** 31
 
 
 def _signed_integer(value):
@@ -78,7 +75,7 @@ def _index(rows, key, kind):
         raise ValueError(f"{kind} definitions must be a nonempty list")
     result = {}
     for row in rows:
-        if (not isinstance(row, dict) or not _integer(row.get(key)) or row[key] in result):
+        if (not isinstance(row, dict) or not is_client_int(row.get(key)) or row[key] in result):
             raise ValueError(f"invalid {kind} definition")
         result[row[key]] = row
     return result
@@ -94,7 +91,7 @@ def _resolve_character_skills(character_parameters, row, param, skills, type_ind
                 raise ValueError(f"invalid character skill association: character_id={row['id']} "
                                  f"field={field}: {error}") from error
             continue
-        if not _integer(skill_id) or skill_id not in skills:
+        if not is_client_int(skill_id) or skill_id not in skills:
             raise ValueError(f"character skill association unavailable: character_id={row['id']} "
                              f"field={field} skill_id={skill_id!r}")
         skill = skills[skill_id]
@@ -117,13 +114,13 @@ def parse(rows, parameters, skills, effects, stars, collections, awakening, inde
     for row in characters.values():
         if (set(row) != {"id", "name", "model_id", "star_id", "awake_model_id", "costume_model_id"}
                 or (row["costume_model_id"] is not None and
-                    (not _integer(row["costume_model_id"]) or row["costume_model_id"] == 0))
-                or any(not _integer(row[key]) for key in ("id", "model_id", "star_id", "awake_model_id"))
+                    (not is_client_int(row["costume_model_id"]) or row["costume_model_id"] == 0))
+                or any(not is_client_int(row[key]) for key in ("id", "model_id", "star_id", "awake_model_id"))
                 or not isinstance(row["name"], str) or not row["name"].strip()
                 or row["star_id"] not in stars):
             raise ValueError("invalid character definition")
         star = stars[row["star_id"]]
-        if (set(star) != {"star_id", "star_level"} or not _integer(star["star_level"])
+        if (set(star) != {"star_id", "star_level"} or not is_client_int(star["star_level"])
                 or star["star_level"] == 0):
             raise ValueError("invalid character star definition")
         character_parameters = parameters[row["id"]]
@@ -150,20 +147,20 @@ def parse(rows, parameters, skills, effects, stars, collections, awakening, inde
         character_growth.validate(param)
         param["em_spat"] = puzzle_rules.display_special(param["em_spat"], param["em_attribute"])
         # v63000 CharacterParamResponse.cost (0x2c) 与 rarity_id 独立，按定义原值返回。
-        if not _integer(param["cost"]):
+        if not is_client_int(param["cost"]):
             raise ValueError("invalid character team cost")
         if (param["em_id"] != row["id"] or param["model_id"] != row["model_id"]
                 or param["rarity_id"] != row["star_id"] or param["em_name"] != row["name"]):
             raise ValueError("conflicting character definition")
         collection = collections[row["id"]]
-        if set(collection) != {"id", "collection_no"} or not _integer(collection["collection_no"]):
+        if set(collection) != {"id", "collection_no"} or not is_client_int(collection["collection_no"]):
             raise ValueError("invalid collection number")
         if collection["collection_no"] in numbers:
             raise ValueError(f"duplicate collection number: {collection['collection_no']}")
         awake = character_parameters["awake_param"]
         awake_fields = {"hp_up", "atk_up", "rec_up", "sp_up", "lv", "cost", "sell", "awake_model_id"}
         if (not isinstance(awake, dict) or set(awake) != awake_fields | {"lv_max"}
-                or any(not _integer(awake[field]) for field in awake_fields)
+                or any(not is_client_int(awake[field]) for field in awake_fields)
                 or type(awake["lv_max"]) is not bool or awake["awake_model_id"] != row["awake_model_id"]):
             raise ValueError("invalid awake parameters")
         catalog[row["id"]] = {**row, "param": param,
@@ -242,7 +239,7 @@ def project_awake_model(awake, definition):
 def new_instance(catalog, character_id, serial_no, defaults):
     if catalog is None or character_id not in catalog or "param" not in catalog[character_id]:
         raise LookupError(f"complete character definition unavailable: character_id={character_id}")
-    if not _integer(serial_no):
+    if not is_client_int(serial_no):
         raise ValueError("invalid character serial number")
     param = copy.deepcopy(catalog[character_id]["param"])
     param["has_description"] = has_description(catalog[character_id])

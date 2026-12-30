@@ -7,6 +7,8 @@ import struct
 import sys
 import zlib
 
+from .preview_protocol import read_frame
+
 
 _MEMORY_LIMIT = 512 * 1024 * 1024
 _MAX_IMAGE = 4096 * 4096
@@ -176,18 +178,6 @@ def _decode(data, expected_name):
     return result
 
 
-def _read_exact(stream, size):
-    chunks = []
-    remaining = size
-    while remaining:
-        chunk = stream.read(remaining)
-        if not chunk:
-            return None
-        chunks.append(chunk)
-        remaining -= len(chunk)
-    return chunks[0] if len(chunks) == 1 else b"".join(chunks)
-
-
 def _write_frame(stream, status, payload):
     stream.write(struct.pack(">IB", len(payload) + 1, status))
     if payload:
@@ -196,13 +186,7 @@ def _write_frame(stream, status, payload):
 
 def _serve_frames(protocol_in, protocol_out):
     while True:
-        header = _read_exact(protocol_in, 4)
-        if header is None:
-            return 0
-        length = int.from_bytes(header, "big")
-        if not 3 <= length <= _MAX_FRAME:
-            return 2
-        frame = _read_exact(protocol_in, length)
+        frame = read_frame(protocol_in, 3, _MAX_FRAME)
         if frame is None:
             return 0
         opcode = frame[0]
@@ -246,29 +230,10 @@ def main():
     except (OSError, ValueError, ImportError, AttributeError):
         return 3
     try:
-        if sys.argv[1:] == ["--resident"]:
-            for name in ("OPENBLAS_NUM_THREADS", "OMP_NUM_THREADS", "MKL_NUM_THREADS", "NUMEXPR_NUM_THREADS"):
-                os.environ[name] = "1"
-            return _resident_main()
-        limit = _MAX_INPUT
-        data = sys.stdin.buffer.read(limit + 1)
-        if len(data) > limit or len(sys.argv) != 2:
-            return 2
         for name in ("OPENBLAS_NUM_THREADS", "OMP_NUM_THREADS", "MKL_NUM_THREADS", "NUMEXPR_NUM_THREADS"):
             os.environ[name] = "1"
-        sys.stdout.flush()
-        saved = os.dup(1)
-        try:
-            with open(os.devnull, "wb") as null:
-                os.dup2(null.fileno(), 1)
-                result = _decode(data, sys.argv[1])
-        finally:
-            sys.stdout.flush()
-            os.dup2(saved, 1)
-            os.close(saved)
-        sys.stdout.buffer.write(result)
-        return 0
-    except (Exception, MemoryError):
+        return _resident_main()
+    except Exception:
         return 2
     finally:
         del job

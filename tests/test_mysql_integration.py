@@ -38,7 +38,7 @@ class MySQLIntegrationTests(unittest.TestCase):
             pool = paths.mysql
             from game import story_progress
             self.assertTrue(definition_fixtures.read(paths)[0])
-            self.assertTrue(story_progress.parts(paths, None))
+            self.assertTrue(story_progress.parts(paths))
             self.assertGreater(len(story_progress.characters(paths)), 1)
             from database import story_store
             original = story_store.edits(paths)

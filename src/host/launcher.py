@@ -58,13 +58,16 @@ def _mysql_database(runtime, assets):
         yield MySQLDatabase(pool, runtime, assets)
 
 
-def main(runtime=None, recovery_rules=None, *, assets=None):
-    directory = Path(runtime if runtime is not None else SERVER_DIR.parent / "runtime").resolve()
-    return _run(directory, Settings.load(directory), recovery_rules, _mysql_database, assets=assets)
+def runtime_directory(runtime):
+    return Path(runtime if runtime is not None else SERVER_DIR.parent / "runtime").resolve()
 
 
-def _run(runtime, settings, recovery_rules, open_database, *, assets=None):
-    runtime = Path(runtime if runtime is not None else SERVER_DIR.parent / "runtime").resolve()
+def main(runtime=None, *, assets=None):
+    directory = runtime_directory(runtime)
+    return _run(directory, Settings.load(directory), _mysql_database, assets=assets)
+
+
+def _run(runtime, settings, open_database, *, assets=None):
     runtime.mkdir(parents=True, exist_ok=True)
     resource_root, catalog = load_runtime_catalog(runtime, assets=assets)
     cipher_key = runtime / "original-cipher.key"
@@ -73,10 +76,10 @@ def _run(runtime, settings, recovery_rules, open_database, *, assets=None):
         raise FileNotFoundError("both original protocol key files must be present together")
     original_config = service.load_config(cipher_key, signature_key, 63000) if cipher_key.exists() else None
     with open_database(runtime, assets or runtime) as db:
-        _serve(runtime, settings, recovery_rules, db, resource_root, catalog, original_config)
+        _serve(runtime, settings, db, resource_root, catalog, original_config)
 
 
-def _serve(runtime, settings, recovery_rules, db, resource_root, catalog, original_config):
+def _serve(runtime, settings, db, resource_root, catalog, original_config):
     listener = settings.game.address
     port = listener[1]
     logging.basicConfig(
@@ -104,7 +107,6 @@ def _serve(runtime, settings, recovery_rules, db, resource_root, catalog, origin
             character_catalog=characters,
             story_characters=story_characters,
             story_gift_catalog=gifts,
-            recovery_rules=recovery_rules,
             tutorial_definitions=tutorials,
             diagnostic_path=diagnostic_path,
         )

@@ -270,7 +270,7 @@ class AdminHttpTests(unittest.TestCase):
         self.assertEqual(update(102, [], 0), 400)
         self.assertEqual(update(102, [[101, 1]], 0), 200)
         self.assertEqual(update(102, [[101, 1]], 0), 400)
-        rows = story_progress.parts(self.server.db, "player-1")
+        rows = story_progress.parts(self.server.db)
         self.assertEqual(rows[102]["requires"], [[101, 1]])
         self.assertEqual(rows[102]["stage_info"]["stage_name"], "新章")
         self.assertEqual(rows[102]["area_info"]["area_name"], "新章")

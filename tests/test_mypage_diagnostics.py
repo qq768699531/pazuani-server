@@ -60,11 +60,11 @@ class MyPageDiagnosticsTests(unittest.TestCase):
 
     def test_persisted_state_conflicts_log_only_reason_codes(self):
         cases = (
-            (home_state.HomeUnavailable("commander_progress_requires_migration"),
-             "commander_progress_requires_migration"),
+            (home_state.HomeUnavailable("commander_progress_missing"),
+             "commander_progress_missing"),
             (home_state.HomeUnavailable("wallet_missing"), "wallet_missing"),
-            (home_state.HomeUnavailable("recovery_state_requires_migration"),
-             "recovery_state_requires_migration"),
+            (home_state.HomeUnavailable("recovery_state_unavailable"),
+             "recovery_state_unavailable"),
             (character_inventory.FormationUnavailable(
                 "formation_inventory_reference_missing", "private-error-marker"),
              "formation_inventory_reference_missing"),

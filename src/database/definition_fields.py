@@ -17,7 +17,6 @@ CHARACTER_VALUES = (
 AWAKE_VALUES = ("hp_up", "atk_up", "rec_up", "sp_up", "lv", "lv_max", "cost", "sell")
 # The v63000 response includes identity and model fields joined from the other tables.
 CHARACTER = CHARACTER_VALUES + ("em_id", "em_name", "model_id", "rarity_id", "book_no")
-AWAKE = AWAKE_VALUES + ("awake_model_id",)
 SKILL = (
     "em_cnattypeid", "em_cnat_pink", "em_cnat_countup", "em_cnat_ci", "em_cnat_red",
     "em_cnat_blue", "em_cnat_green", "em_cnat_yellow", "em_cnat_purple", "em_cnat_leaderat",

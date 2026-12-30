@@ -12,9 +12,10 @@ from game import (
     numeric_rules, puzzle_rules, server_clock, shop_limits, stock_actions, wallet,
 )
 from game.domain import synthesis
+from game.domain.numeric_rules import MAX_CLIENT_INT, is_client_int, character_cumulative_experience_for_level
 from game.domain.gacha import allocate_serials, RequestConflict, validate_draw
 
-MAX_INVENTORY = character_inventory.MAX_INT
+MAX_INVENTORY = MAX_CLIENT_INT
 
 
 # v63000 EGachaId 与 GACHA_TYPE 分属不同线路。批量数量及消耗为项目规则。
@@ -238,7 +239,7 @@ class GrantBatch:
         if level is not None:
             if self.progression is None:
                 self.progression = numeric_rules.load_character_progression(self.tx.grant_definitions())
-            unit["exp"] = numeric_rules.character_cumulative_experience_for_level(
+            unit["exp"] = character_cumulative_experience_for_level(
                 level, self.progression, unit["param"]["em_maxlv"])
             unit["lv"] = level
         unit["is_first"] = previous is None
@@ -492,7 +493,7 @@ def _draw(transaction, user_id, count, request_id, catalog, mode, target, kind, 
     if save is None:
         raise LookupError("save not found")
     char_id = save[0]
-    if not character_inventory.is_inventory_number(char_id):
+    if not is_client_int(char_id):
         raise ValueError("invalid starter character id")
     if mode != "boss":
         if kind == "box":

@@ -7,6 +7,7 @@ import secrets
 from database.player import BIG_BOSS_TICKET, BIG_BOSS_TICKET_ICON
 from database import gacha as gacha_store, gift_store
 from game import gacha, gifts, server_clock
+from game.domain.numeric_rules import is_client_int
 
 
 DARUMA_N, DARUMA_R, DARUMA_SR = 1, 2, 3
@@ -20,7 +21,7 @@ EVO_ICONS = frozenset((*range(5, 45), *range(66, 139), *range(148, 180),
 
 def _daruma(catalog, key):
     unit = catalog.get(key)
-    if gifts.available(key, unit) and gifts.number(unit.get("star_level"), 1):
+    if gifts.available(key, unit) and is_client_int(unit.get("star_level"), 1):
         stars = unit["star_level"]
         return DARUMA_N if stars <= 3 else DARUMA_R if stars == 4 else DARUMA_SR
     return None
@@ -40,9 +41,9 @@ def validate(row, catalog):
             raise ValueError("invalid battle drop")
         if "char_id" in drop:
             char = drop["char_id"]
-            if not gifts.number(char, 1) or _daruma(catalog, char) is None:
+            if not is_client_int(char, 1) or _daruma(catalog, char) is None:
                 raise ValueError("unknown battle character")
-        elif not gifts.number(drop["material_id"], 1):
+        elif not is_client_int(drop["material_id"], 1):
             raise ValueError("unknown battle reward")
         positions.add((drop["wave"], drop["slot"]))
 

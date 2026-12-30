@@ -5,7 +5,7 @@ import logging
 import database.player
 from client import game_views, service
 from client.network_response import NETWORK_RESPONSE_ID
-from client.signed_result import business_error, RESPONDED, UNHANDLED
+from client.signed_result import business_error, require_save, RESPONDED, UNHANDLED
 from game import (
     challenge_battles, character_boost, character_inventory, character_synthesis, evolution_inventory,
     friends, gifts, grace_battles, home_state, login_bonus, mail, normal_battles, numeric_rules,
@@ -84,13 +84,11 @@ def dispatch(self, payload):
             data = None
     elif self.path == service.ADV_STOCK_HOME_PATH:
         user_id = service.parse_user_id(payload)
-        if database.player.supported_character(self.server.db, user_id) is None:
-            self.error_reason = "save_missing_or_tutorial_state_unsupported"
-            self.respond(409, {"error": "save unavailable"})
+        if not require_save(self, user_id):
             return RESPONDED
         db = self.server.db
         played = set(database.player.played_story_events(db, user_id))
-        parts = story_progress.parts(db, user_id)
+        parts = story_progress.parts(db)
         data = {"advPartIdList": [
             part for part in story_progress.unlocked(db, user_id, played, parts)
             if parts[part]["home_stock"] and parts[part]["home_event_id"] > 0
@@ -196,9 +194,7 @@ def dispatch(self, payload):
             return RESPONDED
     elif self.path == service.HOME_PARAM_PATH:
         user_id = service.parse_user_id(payload)
-        if database.player.supported_character(self.server.db, user_id) is None:
-            self.error_reason = "save_missing_or_tutorial_state_unsupported"
-            self.respond(409, {"error": "save unavailable"})
+        if not require_save(self, user_id):
             return RESPONDED
         if not isinstance(payload.get("vc"), str):
             raise ValueError("vc must be a string")

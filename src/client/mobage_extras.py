@@ -63,7 +63,7 @@ _REPLIES = {
 ACTIONS = frozenset(_NO_CALLBACK | _DIALOGS.keys() | _REPLIES.keys() | {"PushSend"})
 
 
-def handle(action, data, profile):
+def handle(action, profile):
     """广告对象名称由客户端绑定。模拟推送只返回空载荷，不读取消息或凭据。"""
     if action in _NO_CALLBACK:
         callback, message = "", ""

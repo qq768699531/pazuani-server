@@ -4,7 +4,6 @@ from unittest import mock
 
 from tests import home_fixtures, inventory_fixtures, mail_fixtures, player_fixtures
 from tests.fixtures import trace_sql
-from database.core import connect
 from tests.mysql_instance import seed_db, test_db
 from game import character_definitions
 from game import character_inventory
@@ -179,10 +178,7 @@ class PlayerStateTests(unittest.TestCase):
                 gacha.draw(self.path, "one", 1, "new", catalog=self.catalog)
         pool_forms.update_gacha_config(self.path, {"starts_at": None, "ends_at": None, "enabled": True}, current["revision"])
         gacha.draw(self.path, "one", 1, "new", catalog=self.catalog)
-        with connect(self.path) as db:
-            count = db.execute("SELECT count(*) FROM information_schema.tables "
-                               "WHERE table_schema=DATABASE() AND table_name='gacha_config'").fetchone()[0]
-            self.assertEqual(count, 1)
+        self.assertTrue(pool_forms.gacha_config(self.path)["values"]["enabled"])
         self.assertEqual(character_inventory.count(self.path, "one"), 3)
 
 

@@ -1,12 +1,8 @@
 """隔离测试库的定义读写。"""
 
-from collections.abc import Mapping
-
 from database import core, tables as t
 from database.definitions import _indexes, read_connection, read_skill_library
 from game import skill_definitions, story_gifts, tutorial_catalog
-from game.domain.numeric_rules import _keys, _integer, _number, _validate_rewards
-from game.numeric_rules import _load
 from tools.definition_import import write_rules
 
 
@@ -169,43 +165,3 @@ def assign_local_ordinary_skills(path):
 def load_skills(directory):
     skills, effects, indexes = read_skill_library(directory)
     return skill_definitions.parse(skills, effects, indexes)
-
-
-def load_boss_combat(path):
-    return _load("boss_combat_rules", path, _validate_boss_combat)
-
-
-def _validate_boss_combat(data):
-    _keys(data, ("default_max_hp", "tutorial_max_hp", "encounter_overrides",
-                 "reward_overrides", "escape_seconds", "scoring", "rewards"),
-          "boss combat")
-    for name in ("default_max_hp", "tutorial_max_hp", "escape_seconds"):
-        _integer(data[name], "boss " + name, minimum=1)
-    overrides = data["encounter_overrides"]
-    if not isinstance(overrides, Mapping):
-        raise ValueError("invalid boss encounter overrides")
-    for encounter, hp in overrides.items():
-        if not isinstance(encounter, str) or not encounter:
-            raise ValueError("invalid boss encounter key")
-        _integer(hp, "boss encounter HP", minimum=1)
-    reward_overrides = data["reward_overrides"]
-    if not isinstance(reward_overrides, Mapping):
-        raise ValueError("invalid boss reward overrides")
-    for encounter, rewards in reward_overrides.items():
-        if not isinstance(encounter, str) or not encounter:
-            raise ValueError("invalid boss reward key")
-        _validate_rewards(rewards, "boss encounter rewards",
-                          ("participation", "win_first_clear", "win_repeat", "loss"))
-    scoring = data["scoring"]
-    _keys(scoring, ("points_per_damage", "damage_point_cap", "boost_rate_min",
-                    "boost_rate_max", "reward_multiplier_cap"), "boss scoring")
-    _integer(scoring["points_per_damage"], "boss points per damage", minimum=1)
-    _integer(scoring["damage_point_cap"], "boss damage point cap", minimum=1)
-    _number(scoring["boost_rate_min"], "boss boost rate minimum")
-    _number(scoring["boost_rate_max"], "boss boost rate maximum")
-    _number(scoring["reward_multiplier_cap"], "boss reward multiplier cap")
-    if (scoring["boost_rate_max"] < scoring["boost_rate_min"]
-            or scoring["reward_multiplier_cap"] < scoring["boost_rate_max"]):
-        raise ValueError("invalid boss scoring range")
-    _validate_rewards(data["rewards"], "boss rewards",
-                      ("participation", "win_first_clear", "win_repeat", "loss"))

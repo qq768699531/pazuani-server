@@ -457,33 +457,6 @@ class PlayerItems(Row):
     icon_id: Mapped[int] = mapped_column(mysql.BIGINT)
 
 
-class TutorialBp(Row):
-    __tablename__ = "tutorial_bp"
-    __table_args__ = (
-        CheckConstraint("remaining BETWEEN 0 AND 1"),
-        CheckConstraint("consumed IN (0, 1)"),
-        STORAGE,
-    )
-
-    user_id: Mapped[str] = mapped_column(mysql.VARCHAR(256), primary_key=True)
-    remaining: Mapped[int] = mapped_column(mysql.BIGINT)
-    consumed: Mapped[int] = mapped_column(mysql.BIGINT)
-
-
-class TutorialBossResults(Row):
-    __tablename__ = "tutorial_boss_results"
-    __table_args__ = (
-        CheckConstraint("damage >= 0"),
-        CheckConstraint("remaining_bp BETWEEN 0 AND 1"),
-        STORAGE,
-    )
-
-    user_id: Mapped[str] = mapped_column(mysql.VARCHAR(256), primary_key=True)
-    damage: Mapped[int] = mapped_column(mysql.BIGINT)
-    medal_boost_rate: Mapped[float] = mapped_column(mysql.DOUBLE(asdecimal=False))
-    remaining_bp: Mapped[int] = mapped_column(mysql.BIGINT)
-
-
 class PlayerMail(Row):
     __tablename__ = "player_mail"
     __table_args__ = (
@@ -499,29 +472,6 @@ class PlayerMail(Row):
     received_at: Mapped[str] = mapped_column(mysql.TEXT)
     is_html: Mapped[int] = mapped_column(mysql.BIGINT)
     opened: Mapped[int] = mapped_column(mysql.BIGINT)
-
-
-class TutorialMissionBattles(Row):
-    __tablename__ = "tutorial_mission_battles"
-
-    user_id: Mapped[str] = mapped_column(mysql.VARCHAR(256), primary_key=True)
-    max_chain_num: Mapped[int] = mapped_column(mysql.BIGINT)
-    sp_attack_num: Mapped[int] = mapped_column(mysql.BIGINT)
-    enemy_dead_num: Mapped[int] = mapped_column(mysql.BIGINT)
-    delete_block_fire_num: Mapped[int] = mapped_column(mysql.BIGINT)
-    delete_block_ice_num: Mapped[int] = mapped_column(mysql.BIGINT)
-    delete_block_storm_num: Mapped[int] = mapped_column(mysql.BIGINT)
-    delete_block_holy_num: Mapped[int] = mapped_column(mysql.BIGINT)
-    delete_block_magic_num: Mapped[int] = mapped_column(mysql.BIGINT)
-    delete_block_life_num: Mapped[int] = mapped_column(mysql.BIGINT)
-
-
-class TutorialMissionEnemies(Row):
-    __tablename__ = "tutorial_mission_enemies"
-
-    user_id: Mapped[str] = mapped_column(mysql.VARCHAR(256), primary_key=True)
-    position: Mapped[int] = mapped_column(mysql.BIGINT, primary_key=True)
-    enemy: Mapped[int] = mapped_column(mysql.BIGINT)
 
 
 class ItemMaster(Row):
@@ -648,13 +598,6 @@ class TutorialResourceUses(Row):
     medal_boost_rate: Mapped[float | None] = mapped_column(mysql.DOUBLE(asdecimal=False))
 
 
-class HomeStateMigrations(Row):
-    __tablename__ = "home_state_migrations"
-
-    user_id: Mapped[str] = mapped_column(mysql.VARCHAR(256), primary_key=True)
-    snapshot_hash: Mapped[str] = mapped_column(mysql.TEXT)
-
-
 class AdminMailDrafts(Row):
     __tablename__ = "admin_mail_drafts"
 
@@ -744,14 +687,6 @@ class GiftRewards(Row):
     resource_id: Mapped[int] = mapped_column(mysql.INTEGER)
     amount: Mapped[int] = mapped_column(mysql.INTEGER)
     unit_level: Mapped[int] = mapped_column(mysql.INTEGER)
-
-
-class BossCombatRules(Definition):
-    __tablename__ = "boss_combat_rules"
-
-    path: Mapped[str] = mapped_column(mysql.VARCHAR(512), primary_key=True)
-    kind: Mapped[str] = mapped_column(mysql.TEXT)
-    value: Mapped[str | None] = mapped_column(mysql.LONGTEXT)
 
 
 class CharacterGraceCapabilities(Definition):
@@ -903,22 +838,6 @@ class EconomyRules(Definition):
     value: Mapped[str | None] = mapped_column(mysql.LONGTEXT)
 
 
-class GachaConfig(Definition):
-    __tablename__ = "gacha_config"
-    __table_args__ = (
-        CheckConstraint("id = 1"),
-        CheckConstraint("enabled IN (0, 1)"),
-        CheckConstraint("max_inventory BETWEEN 1 AND 2147483647"),
-        STORAGE,
-    )
-
-    id: Mapped[int] = mapped_column(mysql.BIGINT, primary_key=True, autoincrement=False)
-    enabled: Mapped[int] = mapped_column(mysql.BIGINT)
-    title: Mapped[str] = mapped_column(mysql.TEXT)
-    description: Mapped[str] = mapped_column(mysql.TEXT)
-    max_inventory: Mapped[int] = mapped_column(mysql.BIGINT)
-
-
 class HomeMenuRules(Definition):
     __tablename__ = "home_menu_rules"
 
@@ -927,38 +846,12 @@ class HomeMenuRules(Definition):
     value: Mapped[str | None] = mapped_column(mysql.LONGTEXT)
 
 
-class MonsterDefinitions(Definition):
-    __tablename__ = "monster_definitions"
-    __table_args__ = (
-        CheckConstraint("enabled IN (0,1)"),
-        STORAGE,
-    )
-
-    id: Mapped[int] = mapped_column(mysql.BIGINT, primary_key=True, autoincrement=False)
-    name: Mapped[str] = mapped_column(mysql.TEXT)
-    template_id: Mapped[int] = mapped_column(mysql.BIGINT)
-    model_id: Mapped[int] = mapped_column(mysql.BIGINT)
-    battle_model_id: Mapped[int] = mapped_column(mysql.BIGINT)
-    attribute: Mapped[int] = mapped_column(mysql.BIGINT)
-    hp: Mapped[int] = mapped_column(mysql.BIGINT)
-    attack: Mapped[int] = mapped_column(mysql.BIGINT)
-    defense: Mapped[int] = mapped_column(mysql.BIGINT)
-    money: Mapped[int] = mapped_column(mysql.BIGINT)
-    enabled: Mapped[int] = mapped_column(mysql.BIGINT)
-
-
 class RecoveryRules(Definition):
     __tablename__ = "recovery_rules"
 
     path: Mapped[str] = mapped_column(mysql.VARCHAR(512), primary_key=True)
     kind: Mapped[str] = mapped_column(mysql.TEXT)
     value: Mapped[str | None] = mapped_column(mysql.LONGTEXT)
-
-
-class ResourceOnlyCharacters(Definition):
-    __tablename__ = "resource_only_characters"
-
-    id: Mapped[int] = mapped_column(mysql.BIGINT, primary_key=True, autoincrement=False)
 
 
 class SkillEffects(Definition):

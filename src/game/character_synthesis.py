@@ -14,7 +14,7 @@ import database.character
 from database import definitions as definition_database
 from game import numeric_rules
 from game.domain import synthesis, training_cats
-from game.domain.numeric_rules import MAX_CLIENT_INT as MAX_INT
+from game.domain.numeric_rules import MAX_CLIENT_INT as MAX_INT, character_cumulative_experience_for_level
 
 
 # Mobile01 (2012) describes one 1.5x roll per batch. The probability is
@@ -89,7 +89,7 @@ def level_data(catalog, path):
             raise ValueError("invalid character star definition")
     # v63000 LvupNew.getExp (0x6D6BAC) adds one at index lv-2.
     # getExpRate (0x6D6FE8) also queries lv+1 at the highest level.
-    experience = [numeric_rules.character_cumulative_experience_for_level(
+    experience = [character_cumulative_experience_for_level(
         level, progression, maximum + 1) - 1 for level in range(2, maximum + 2)]
     materials = {}
     for key in training_cats.PROFILES.keys() & catalog.keys():
@@ -155,7 +155,7 @@ def synthesize(path, user_id, target_id, material_ids, mode, *, catalog=None):
             # Stored exp is also the next synthesis's material value. Do not
             # carry excess experience through a chain of max-level recruits.
             maximum = updated["lv"]
-            updated["exp"] = numeric_rules.character_cumulative_experience_for_level(maximum, progression, maximum)
+            updated["exp"] = character_cumulative_experience_for_level(maximum, progression, maximum)
         wallet = transaction.wallet_balance(user_id)
         if wallet is None or wallet[0] < cost:
             raise ValueError("insufficient synthesis money")

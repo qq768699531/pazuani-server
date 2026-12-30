@@ -9,7 +9,7 @@ import database.player
 import database.restaurant
 import database.character
 from game import numeric_rules
-from game import player_progress
+from game.domain.experience import ExperienceCurve
 from . import test_simulated_routes
 
 
@@ -23,7 +23,7 @@ class BattleCompositionTests(unittest.TestCase):
         inventory_fixtures.save_formation(self.db, "1", 2, [
             {"tblId": 2, "slotList": [{"id": 89, "sn": 7}, None, {"id": 41, "sn": 0}]}])
         rules = numeric_rules.load_commander_progression(self.db)
-        curve = player_progress.CommanderExperienceCurve(**rules["experience_formula"])
+        curve = ExperienceCurve(**rules["experience_formula"])
         with database.activities.transaction(self.db) as tx:
             tx.save_commander_experience("1", curve.threshold(4))
             tx.save_commander_experience("2", curve.threshold(8))

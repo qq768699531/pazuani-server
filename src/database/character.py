@@ -8,9 +8,9 @@ from . import card_queries as cards
 from . import tables
 from .core import StorageConflict, _require_save, _write_transaction, connect
 from .inventory import (
-    InventoryTransaction, _add_character, _decode_character, _read_character, _starter_character, _update_character,
+    CharacterGrants, _decode_character, _read_character, _update_character,
 )
-from .recovery import RecoveryTransaction
+from .commander import CommanderTransaction
 from .tables import (
     ActivityProgress, CharacterEncounters, CharacterFormationSlots as Slot, CharacterGraceCapabilities as Grace,
     CharacterInstances as Card, CharacterInventoryInitializations, DrawSerials, PlayerSaves, RestaurantState,
@@ -54,7 +54,7 @@ def update_character_settings(path, user_id, character_id, auto_sell, auto_awake
         return True
 
 
-class CharacterInventoryTransaction(InventoryTransaction, RecoveryTransaction):
+class CharacterInventoryTransaction(CommanderTransaction, CharacterGrants):
     def in_storage(self, user_id, character_id, serial_no):
         return self._connection.exists(tables.StoredCharacters, user_id=user_id, char_id=character_id, serial_no=serial_no)
 
@@ -92,9 +92,6 @@ class CharacterInventoryTransaction(InventoryTransaction, RecoveryTransaction):
         row = self._connection.get(tables.StarterSelections, user_id=user_id)
         return None if row is None else row.selection
 
-    def initial_definitions(self):
-        return self._connection.reader(shared=True)
-
     def starter_state(self, user_id, *, current=False):
         # Concurrent INSERT IGNORE losers already hold shared locks on this row.
         # A locking read sees the committed winner without a lock upgrade.
@@ -112,12 +109,6 @@ class CharacterInventoryTransaction(InventoryTransaction, RecoveryTransaction):
 
     def starter_inventory_initialized(self, user_id):
         return self._connection.exists(tables.CharacterInventoryInitializations, user_id=user_id)
-
-    def starter_character(self, user_id):
-        return _starter_character(self._connection, user_id)
-
-    def add_character(self, user_id, character_id, serial_no, data):
-        _add_character(self._connection, user_id, character_id, serial_no, data)
 
     def initialize_starter_formation(self, user_id, character_id, serial_no):
         if not self.owns_character(user_id, character_id, serial_no):

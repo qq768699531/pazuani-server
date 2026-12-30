@@ -12,6 +12,7 @@ import database.player
 from game import cat_battles, grace_battles
 from game import battle_drops, battles, gacha, gifts, puzzle_rules, server_clock
 from game import stage_rewards, story_progress, tutorial_catalog, weekday_battles
+from game.domain.numeric_rules import is_client_int
 
 
 # Inferred from the 2012 player report. Hours are UTC, labels are the
@@ -233,20 +234,16 @@ def persuade(tx, user, data, catalog):
     return dict(success=success)
 
 
-def _number(value, minimum=1):
-    return type(value) is int and minimum <= value < 2**31
-
-
 def _enemy_param(enemy, catalog):
     source = catalog[enemy["chara_id"]]
     param = dict(source["param"], em_race=1)
     fixed = "hp" in enemy or "attack" in enemy
-    if "start_turns" in enemy and not _number(enemy["start_turns"]):
+    if "start_turns" in enemy and not is_client_int(enemy["start_turns"], 1):
         raise ValueError("invalid initial attack countdown")
-    if fixed and ("source_no" not in enemy or not _number(enemy["hp"]) or not _number(enemy["attack"])):
+    if fixed and ("source_no" not in enemy or not is_client_int(enemy["hp"], 1) or not is_client_int(enemy["attack"], 1)):
         raise ValueError("incomplete battle attributes")
     if "source_no" in enemy:
-        if not _number(enemy["source_no"]) or not _number(enemy["turns"]):
+        if not is_client_int(enemy["source_no"], 1) or not is_client_int(enemy["turns"], 1):
             raise ValueError("invalid campaign profile")
         # A source number never selects a unit. Both the requested character
         # and its catalog model must agree with the reference.
@@ -293,13 +290,13 @@ def validate_schedule(db, raw, catalog):
             raise ValueError("expected area")
         area, stage = row["area_id"], row["stage_id"]
         identity = row["stage_name"], row["adv_part_id"], row.get("evening_bonus")
-        if (not all(_number(row[k]) for k in ("area_id", "stage_id", "area_consumption",
+        if (not all(is_client_int(row[k], 1) for k in ("area_id", "stage_id", "area_consumption",
                                                "bg_id", "bgm_id", "boss_bgm_id", "game_time"))
-                or not all(_number(row[k], 0) for k in ("money", "exp", "adv_part_id"))
+                or not all(is_client_int(row[k]) for k in ("money", "exp", "adv_part_id"))
                 or type(row.get("no_story", False)) is not bool
                 or "evening_bonus" in row and row["evening_bonus"] not in _EVENING
                 or row.get("evening_bonus") == "money" and row["money"] >= 2**30
-                or not _number(row.get("capture_percent", 0), 0) or row.get("capture_percent", 0) > 100
+                or not is_client_int(row.get("capture_percent", 0)) or row.get("capture_percent", 0) > 100
                 or row.get("no_story") and row["adv_part_id"] != 0
                 or area in rows or area in story_progress.STORY_IDS or area in KEY_AREAS
                 or area in battles.EVENT_AREAS or area in weekday_battles.AREAS
@@ -307,15 +304,15 @@ def validate_schedule(db, raw, catalog):
                 or not all(isinstance(row[k], str) and row[k].strip() for k in ("stage_name", "area_name"))
                 or names.setdefault(stage, identity) != identity
                 or not isinstance(row["requires"], list)
-                or any(not _number(k) or k not in rows for k in row["requires"])
+                or any(not is_client_int(k, 1) or k not in rows for k in row["requires"])
                 or not isinstance(row["enemies"], list) or not row["enemies"]):
             raise ValueError("invalid area or prerequisites")
         if "first_clear_item" in row:
             stage_rewards.validate(row["first_clear_item"])
         for leader in row["enemies"]:
             for enemy in _formation(leader):
-                if (not _number(enemy["chara_id"]) or enemy["chara_id"] not in available
-                        or not _number(enemy["lv"])
+                if (not is_client_int(enemy["chara_id"], 1) or enemy["chara_id"] not in available
+                        or not is_client_int(enemy["lv"], 1)
                         or enemy["lv"] > (100 if "hp" in enemy else catalog[enemy["chara_id"]]["param"]["em_maxlv"])):
                     raise ValueError("invalid battle enemy")
                 _enemy_param(enemy, catalog)
@@ -360,7 +357,7 @@ def schedule(db, user, catalog, *, reader=None):
 def no_story(db, user, catalog, area):
     # MyPageBattle always waits for this parallel query. Only an explicit
     # eventless assignment allows it to proceed directly to MoveBattle.
-    if not _number(area) or not database.player.is_tutorial_complete(db, user):
+    if not is_client_int(area, 1) or not database.player.is_tutorial_complete(db, user):
         return None
     try:
         if area == grace_battles.FLOWER_AREA:

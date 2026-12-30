@@ -7,12 +7,13 @@ import math
 import re
 from dataclasses import dataclass
 
-from sqlalchemy import String, and_, case, cast, func, or_, select
+from sqlalchemy import String, and_, cast, func, or_, select
 
 from database import tables, core, definition_fields, definitions as definition_database, gift_store
-from database.inventory import check_grace_capacity
+from database.inventory import check_grace_capacity, grace_capacity
 from database.mail import mail_details
 from game import character_definitions, character_synthesis, numeric_rules, puzzle_rules, server_clock, skill_definitions
+from game.domain.numeric_rules import character_cumulative_experience_for_level, character_max_level
 
 from .records import mail_record, validate_user_id
 
@@ -30,13 +31,7 @@ def _revision(row, parameter, collection, grace_max=None):
     value = [row["name"], row["star_id"], parameter["param"]["em_attribute"],
              parameter["skill_ids"], parameter.get("special_override"),
              collection["collection_no"], grace_max]
-    return hashlib.sha256(json.dumps(value, sort_keys=True, ensure_ascii=False).encode("utf-8")).hexdigest()
-
-
-def _grace_max(db, identifier):
-    row = db.fetch(
-              tables.CharacterGraceCapabilities, tables.CharacterGraceCapabilities.max_slots, char_id=identifier).fetchone()
-    return None if row is None else row[0]
+    return core.revision(value)
 
 
 def _statistics(parameter):
@@ -132,8 +127,7 @@ def _range(query, column, low, high):
 def _characters(search, excluded, attribute, star_level):
     c, p, k = tables.Characters, tables.CharacterParameters, tables.CharacterSkills
     s, o, g = tables.Stars, tables.CharacterSpecialOverrides, tables.CharacterGraceCapabilities
-    level = case(definition_database.STAR_LEVELS, value=c.star_id, else_=s.star_level)
-    query = (select(c.id, c.name, c.star_id, level.label("star_level"), p.em_attribute.label("attribute"),
+    query = (select(c.id, c.name, c.star_id, s.star_level, p.em_attribute.label("attribute"),
                     k.special_id, k.skill_1, k.skill_2, k.skill_3, k.skill_4, o.geo,
                     o.attribute.label("special_attribute"), o.icon_id, o.effect_id, c.collection_no, g.max_slots)
              .select_from(c).join(p, p.id == c.id).join(k, k.id == c.id).outerjoin(s, s.star_id == c.star_id)
@@ -147,7 +141,7 @@ def _characters(search, excluded, attribute, star_level):
     if attribute is not None:
         query = query.where(p.em_attribute == attribute)
     if star_level is not None:
-        query = query.where(level == star_level)
+        query = query.where(s.star_level == star_level)
     return query
 
 
@@ -177,7 +171,7 @@ def character_detail(path, character_id, *, form=False):
         raise ValueError("invalid character id")
     with core.connect(path) as db:
         records, indexes = definition_database.read_connection(db, character_id=character_id)
-        grace_max = _grace_max(db, character_id)
+        grace_max = grace_capacity(db, character_id)
     catalog = character_definitions.parse(*records, indexes=indexes)
     if character_id not in catalog:
         raise LookupError("character not found")
@@ -208,7 +202,7 @@ def character_detail(path, character_id, *, form=False):
         "grace_max": grace_max,
         "star_id": row["star_id"], "star_level": row["star_level"],
         "collection_no": row["collection_no"],
-        "stars": stars(),
+        "stars": records[4],
         "attribute": row["param"]["em_attribute"], "skill_ids": parameter["skill_ids"],
         "skill_choices": choices, "skill_types": indexes["skill"],
         "special_rules": puzzle_rules.special_rules(),
@@ -265,8 +259,8 @@ def _apply_statistics(reader, identifier, parameter, values):
         initial = character_definitions.values(reader)
         if maximum < max(progression["initial_level"], initial["initial_level"]):
             raise ValueError("character level cap is below the initial level")
-        numeric_rules.character_max_level(progression, maximum, progression["breakthrough"]["max_tier"])
-        numeric_rules.character_cumulative_experience_for_level(maximum + 1, progression, maximum + 1)
+        character_max_level(progression, maximum, progression["breakthrough"]["max_tier"])
+        character_cumulative_experience_for_level(maximum + 1, progression, maximum + 1)
     param = parameter["param"]
     if "em_hpmini" in values and param["em_hpnow"] == param["em_hpmini"]:
         param["em_hpnow"] = values["em_hpmini"]
@@ -275,8 +269,7 @@ def _apply_statistics(reader, identifier, parameter, values):
 
 def _has_history():
     sources = (tables.PlayerSaves, tables.CharacterInstances, tables.CharacterInstanceNodes,
-               tables.CharacterSettings, tables.GachaDraws, tables.GachaResultNodes, tables.StarterSelections,
-               tables.TutorialMissionEnemies)
+               tables.CharacterSettings, tables.GachaDraws, tables.GachaResultNodes, tables.StarterSelections)
     slots = tables.CharacterFormationSlots
     return select(or_(*(select(model).exists() for model in sources),
                       select(slots.char_id).where(slots.char_id.is_not(None)).exists()))
@@ -435,7 +428,7 @@ def _apply_character_fields(db, change, identifier, grace_values, collection, ro
         parameter["param"]["em_attribute"] = attribute
     if "star_id" in change:
         star_id = change["star_id"]
-        if type(star_id) is not int or star_id not in definition_database.STAR_LEVELS:
+        if type(star_id) is not int or not db.exists(tables.Stars, star_id=star_id):
             raise ValueError("star definition is not defined")
         if star_id != row["star_id"]:
             # read_connection already locked the definitions. The first consistent
@@ -540,7 +533,7 @@ def update_character_form(path, identifier, changes, expected):
         if identifier not in catalog or is_artwork_only(identifier, catalog[identifier]):
             raise ValueError("not an editable character")
         row, parameter, collection = (next(r for r in records[i] if r["id"] == identifier) for i in (0, 1, 5))
-        grace = {identifier: _grace_max(db, identifier)}
+        grace = {identifier: grace_capacity(db, identifier)}
         current = _form(row, parameter, collection, grace[identifier], catalog[identifier])
         if current["form_revision"] != expected:
             raise ValueError("character changed since it was loaded")
@@ -593,7 +586,7 @@ def update_characters(path, changes):
             if identifier not in catalog:
                 raise LookupError("character not found")
             row, parameter, collection = characters[identifier], parameters[identifier], collections[identifier]
-            grace_values[identifier] = _grace_max(db, identifier)
+            grace_values[identifier] = grace_capacity(db, identifier)
             if "expected" in change and change["expected"] != _revision(
                     row, parameter, collection, grace_values[identifier]):
                 raise ValueError("character changed since it was loaded")
@@ -709,27 +702,29 @@ def update_player(path, user_id, changes):
             _update_items(db, user_id, changes)
 
 
-def stars():
-    return [{"star_id": key, "star_level": level}
-            for key, level in definition_database.STAR_LEVELS.items()]
+def stars(path):
+    with core.connect(path) as db:
+        return definition_database.stars(db)
 
 
-def list_stars(search, page):
+def list_stars(path, search, page):
     if (not isinstance(search, str) or len(search) > 100
             or type(page) is not int or not 1 <= page <= 2 ** 31):
         raise ValueError("invalid search or page")
-    rows = [row for row in stars() if not search or search in (str(row["star_id"]), str(row["star_level"]))]
+    rows = [row for row in stars(path) if not search or search in (str(row["star_id"]), str(row["star_level"]))]
     start = (page - 1) * STAR_PAGE_SIZE
     return {"total": len(rows), "page": page, "page_size": STAR_PAGE_SIZE,
             "stars": rows[start:start + STAR_PAGE_SIZE]}
 
 
-def star_definition(star_id):
+def star_definition(path, star_id):
     if type(star_id) is not int or not 0 <= star_id < 2 ** 31:
         raise ValueError("invalid star id")
-    if star_id not in definition_database.STAR_LEVELS:
+    with core.connect(path) as db:
+        row = db.get(tables.Stars, star_id=star_id)
+    if row is None:
         raise LookupError("star definition not found")
-    return {"star_id": star_id, "star_level": definition_database.STAR_LEVELS[star_id]}
+    return row.record()
 
 
 def _skill_revision(row, effects):

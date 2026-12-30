@@ -185,7 +185,7 @@ class MainServerTests(unittest.TestCase):
                                     return_value=mock.sentinel.tutorials) as tutorials,
                   mock.patch.object(server_main.story_gifts, "load_catalog",
                                     return_value=mock.sentinel.gifts) as gifts):
-                run_isolated(directory, recovery_rules=mock.sentinel.rules)
+                run_isolated(directory)
             characters.assert_called_once_with(create.call_args.args[1])
             paths = create.call_args.args[1]
             self.assertEqual(paths.runtime, Path(directory))
@@ -194,7 +194,6 @@ class MainServerTests(unittest.TestCase):
             self.assertIs(create.call_args.kwargs["character_catalog"], self.characters)
             self.assertIs(create.call_args.kwargs["tutorial_definitions"], mock.sentinel.tutorials)
             self.assertIs(create.call_args.kwargs["story_gift_catalog"], mock.sentinel.gifts)
-            self.assertIs(create.call_args.kwargs["recovery_rules"], mock.sentinel.rules)
 
     def test_direct_start_enables_console_logging(self):
         with tempfile.TemporaryDirectory() as directory:

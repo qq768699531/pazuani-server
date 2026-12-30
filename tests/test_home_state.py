@@ -30,7 +30,7 @@ class HomeStateTests(unittest.TestCase):
         return home_fixtures.project(self.db, user_id, self.commander, self.resources, now=now)
 
     def test_reads_persisted_progress_and_wallet_without_granting_resources(self):
-        with self.assertRaisesRegex(LookupError, "migration"):
+        with self.assertRaisesRegex(LookupError, "recovery_state_unavailable"):
             self.project()
         with database.commander.commander_transaction(self.db) as transaction:
             rules = commander_state.recovery_rules(2, self.resources)
@@ -45,7 +45,7 @@ class HomeStateTests(unittest.TestCase):
         self.assertEqual((data["user_status"]["stamina"], data["user_status"]["bp"]), (10, 2))
         with database.commander.commander_transaction(self.db) as transaction:
             self.assertEqual(transaction.read("a")[:4], (10, 100, 2, 100))
-        with self.assertRaisesRegex(LookupError, "migration"):
+        with self.assertRaisesRegex(LookupError, "commander_progress_missing"):
             self.project("b")
         with database.commander.commander_transaction(self.db) as transaction:
             self.assertIsNone(transaction.commander_experience("b"))
@@ -53,6 +53,8 @@ class HomeStateTests(unittest.TestCase):
     def test_existing_recovery_follows_persisted_commander_level(self):
         player_fixtures.mark_tutorial_complete(self.db, "a")
         rules = commander_state.recovery_rules(2, self.resources)
+        with database.commander.commander_transaction(self.db) as tx:
+            recovery.initialize_in_transaction(tx, "a", rules, rules.stamina_max, 1, now=100)
         home_fixtures.update_recovery(self.db, "a", rules, resource="stamina", amount=10, now=100)
         data = self.project(now=250)
         self.assertEqual((data["user_status"]["stamina"], data["user_status"]["stm_need_sec"]),
@@ -97,7 +99,8 @@ class HomeStateTests(unittest.TestCase):
     def test_incompatible_recovery_policy_is_not_silently_migrated(self):
         player_fixtures.mark_tutorial_complete(self.db, "a")
         old = commander_state.recovery_rules(4, self.resources)
-        home_fixtures.update_recovery(self.db, "a", old, now=100)
+        with database.commander.commander_transaction(self.db) as tx:
+            recovery.initialize_in_transaction(tx, "a", old, old.stamina_max, 1, now=100)
         with self.assertRaises(recovery.RecoveryConflict):
             self.project(now=200)
         with database.commander.commander_transaction(self.db) as transaction:
@@ -107,7 +110,6 @@ class HomeStateTests(unittest.TestCase):
         rules = commander_state.recovery_rules(2, self.resources)
         with database.commander.commander_transaction(self.db) as transaction:
             recovery.initialize_in_transaction(transaction, "a", rules, 10, 3, now=100)
-        player_fixtures.set_tutorial_bp(self.db, "a", 0, 1)
         with ThreadPoolExecutor(max_workers=4) as pool:
             results = list(pool.map(lambda _: home_state.consume_tutorial_bp(
                 self.db, "a", self.commander, self.resources, now=100), range(6)))
@@ -131,36 +133,3 @@ class HomeStateTests(unittest.TestCase):
         self.assertEqual(self.project()["user_status"]["bp"], 3)
         with database.commander.commander_transaction(self.db) as transaction:
             self.assertIsNone(transaction.tutorial_resource_use("a"))
-
-    def test_explicit_legacy_snapshot_is_atomic_and_retry_does_not_refill(self):
-        snapshot = {
-            "experience": 0, "money": 25, "anitama": 2, "stamina": 20, "bp": 1,
-            "stamina_anchor": 100, "bp_anchor": 100, "display_name": "Saved player",
-            "settings": dict(numeric_rules.load_home_menu(seed_db())["initial_settings"]),
-        }
-        with mock.patch.object(player_fixtures, "record_home_migration",
-                               side_effect=RuntimeError("migration interrupted")):
-            with self.assertRaises(RuntimeError):
-                home_fixtures.migrate_legacy(self.db, "b", snapshot, self.commander, self.resources, now=150)
-        with database.commander.commander_transaction(self.db) as transaction:
-            self.assertIsNone(transaction.commander_experience("b"))
-            self.assertIsNone(transaction.wallet_balance("b"))
-            self.assertIsNone(transaction.read("b"))
-            self.assertIsNone(transaction.home_settings("b"))
-        home_fixtures.migrate_legacy(self.db, "b", snapshot, self.commander, self.resources, now=150)
-        data = self.project("b", now=150)["user_status"]
-        self.assertEqual((data["stamina"], data["bp"], data["ryo"], data["anitama"]), (20, 1, 25, 2))
-        rules = commander_state.recovery_rules(1, self.resources)
-        home_fixtures.update_recovery(self.db, "b", rules, resource="bp", amount=1, now=150)
-        home_fixtures.migrate_legacy(self.db, "b", snapshot, self.commander, self.resources, now=150)
-        self.assertEqual(self.project("b", now=150)["user_status"]["bp"], 0)
-        with self.assertRaises(recovery.RecoveryConflict):
-            home_fixtures.migrate_legacy(
-                self.db, "b", {**snapshot, "bp": 3}, self.commander, self.resources, now=150)
-        with self.assertRaises(recovery.RecoveryConflict):
-            home_fixtures.migrate_legacy(self.db, "a", snapshot, self.commander, self.resources, now=150)
-        self.assertEqual(self.project("b", now=150)["user_status"]["bp"], 0)
-        self.assertTrue(player_fixtures.delete_save(self.db, "b"))
-        with database.commander.commander_transaction(self.db) as transaction:
-            self.assertIsNone(transaction.home_settings("b"))
-            self.assertIsNone(player_fixtures.home_migration(transaction, "b"))

@@ -12,6 +12,7 @@ from game import recovery
 from game import server_clock
 from game import shop_limits
 from game import shop_catalog
+from game.domain.numeric_rules import validate_display_name, validate_home_settings
 import database.activities
 
 
@@ -26,7 +27,7 @@ class HomeUnavailable(LookupError):
 
 def _project_in_transaction(transaction, user_id, commander_rules, resource_rules, now):
     if transaction.commander_experience(user_id) is None:
-        raise HomeUnavailable("commander_progress_requires_migration")
+        raise HomeUnavailable("commander_progress_missing")
     progress = commander_state.position(transaction, user_id, commander_rules)
     balance = transaction.wallet_balance(user_id)
     if balance is None:
@@ -44,8 +45,6 @@ def _project_in_transaction(transaction, user_id, commander_rules, resource_rule
            for value in (*user.values(), *level.values())):
         raise OverflowError("home progress exceeds client integer range")
     result = {"user_status": user, "lv_status": level}
-    if transaction.read(user_id) is None:
-        raise HomeUnavailable("recovery_state_requires_migration")
     resources = recovery.update_in_transaction(transaction, user_id, rules, now=now)
     if resources is None:
         raise HomeUnavailable("recovery_state_unavailable")
@@ -60,7 +59,7 @@ def _project_in_transaction(transaction, user_id, commander_rules, resource_rule
 
 
 def _initialize_display_name(transaction, user_id, name, display_name):
-    numeric_rules.validate_display_name(display_name)
+    validate_display_name(display_name)
     if name is not None:
         return name
     if transaction.initialize_home_display_name(user_id, display_name) != 1:
@@ -68,15 +67,15 @@ def _initialize_display_name(transaction, user_id, name, display_name):
     row = transaction.home_settings(user_id)
     if row is None or row[0] is None:
         raise HomeUnavailable("home_display_name_initialization_failed")
-    numeric_rules.validate_display_name(row[0])
+    validate_display_name(row[0])
     return row[0]
 
 
 def _menu_settings(row):
     name, settings, descriptions, buttons = row
     if name is not None:
-        numeric_rules.validate_display_name(name)
-    numeric_rules.validate_home_settings(settings)
+        validate_display_name(name)
+    validate_home_settings(settings)
     if descriptions != [] or buttons != []:
         raise LookupError("active home event mappings unavailable")
     return name, settings, descriptions, buttons
@@ -85,13 +84,13 @@ def _menu_settings(row):
 def _account_display_name(transaction, user_id):
     name = transaction.account_display_name(user_id)
     if name is not None:
-        numeric_rules.validate_display_name(name)
+        validate_display_name(name)
     return name
 
 
 def initialize_display_name(db, user_id, default_display_name):
     """Persist the account name independently and initialize a save's missing name."""
-    numeric_rules.validate_display_name(default_display_name)
+    validate_display_name(default_display_name)
     with database.commander.commander_transaction(db) as transaction:
         # Lock the save before the account name, as menu() does.
         has_save = transaction.save_exists(user_id)
@@ -230,12 +229,12 @@ def consume_tutorial_bp(db, user_id, commander_rules, resource_rules, *, now=Non
             return None
         progress = commander_state.position(transaction, user_id, commander_rules)
         rules = commander_state.recovery_rules(progress.level, resource_rules)
-        if transaction.read(user_id) is None:
-            raise LookupError("recovery state requires explicit migration")
         previous = transaction.tutorial_resource_use(user_id)
         cost = resource_rules["bp_costs"]["boss_host"] if previous is None else 0
         resources = recovery.update_in_transaction(
             transaction, user_id, rules, resource="bp" if cost else None, amount=cost, now=now)
+        if resources is None:
+            raise LookupError("recovery state unavailable")
         if previous is None:
             transaction.record_tutorial_resource_use(user_id, resources["bp"])
         return {"m_bp_rec_all": resources["bp_full"]}

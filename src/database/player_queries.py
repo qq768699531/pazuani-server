@@ -8,7 +8,7 @@ from .card_queries import stock_count
 from .tables import (
     FriendIds, Friendships, ItemMaster as Master, PendingFriendRequests as Request,
     PlayerHomeSettings, PlayerItems as Item, PlayerMail as Mail, PlayerPreferences as Pref,
-    PlayerSaves as Save, PlayerWallets, TutorialBp as Bp,
+    PlayerSaves as Save, PlayerWallets,
     TutorialCompleted as Done, TutorialPending as Pending,
     TutorialTopics as Topics,
 )
@@ -33,13 +33,6 @@ def _supported():
 def character(user, *, pending=False):
     query = select(Save.character_id).where(Save.user_id == user)
     return query.join(Pending, Pending.user_id == Save.user_id) if pending else query.where(_supported())
-
-
-def tutorial_bp(user):
-    remaining = func.coalesce(Bp.remaining, 1)
-    query = select(remaining).select_from(Save).where(Save.user_id == user)
-    query = query.join(Done, Done.user_id == Save.user_id)
-    return query.outerjoin(Bp, Bp.user_id == Save.user_id)
 
 
 def add_topics(user, seen):

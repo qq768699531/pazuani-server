@@ -4,6 +4,7 @@
 
 from database import gift_store
 from game import gifts, server_clock
+from game.domain.numeric_rules import is_client_int
 
 
 def validate(item_id):
@@ -17,7 +18,7 @@ def grant(tx, user, item_id):
     items = gift_store.items(tx.definition_connection())
     props = items.get(item_id)
     if (not props or props[0] != item_id or not gifts.text(props[1]) or not props[1].strip()
-            or not gifts.number(props[4], 1)):
+            or not is_client_int(props[4], 1)):
         raise LookupError("invalid first-clear item definition")
     reward = dict(kind="item", id=item_id, amount=1)
     if not gifts.fits(tx, user, [reward], items, {}):

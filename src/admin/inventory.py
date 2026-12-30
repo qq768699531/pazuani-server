@@ -12,6 +12,7 @@ from database.tables import (
 )
 from game import character_inventory, character_synthesis, numeric_rules
 from game.domain import character_instance
+from game.domain.numeric_rules import is_client_int
 
 from .definitions import PAGE_SIZE
 from .records import require_player, validate_user_id
@@ -94,8 +95,8 @@ def update_instances(path, user_id, changes):
     for change in changes:
         if (not isinstance(change, dict)
                 or set(change) != {"char_id", "serial_no", "expected", "changes"}
-                or not character_inventory.is_inventory_number(change["char_id"])
-                or not character_inventory.is_inventory_number(change["serial_no"])
+                or not is_client_int(change["char_id"])
+                or not is_client_int(change["serial_no"])
                 or not isinstance(change["expected"], str)
                 or not isinstance(change["changes"], dict) or not change["changes"]
                 or not set(change["changes"]) <= {"lv", "exp", "favorites", "new_flag",

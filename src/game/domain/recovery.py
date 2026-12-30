@@ -61,21 +61,16 @@ def validate_request(rules, resource, amount):
         raise ValueError("invalid recovery request")
 
 
-def settle(rules, existing, initial_bp, resource, amount, now):
+def settle(rules, existing, resource, amount, now):
     policy = (rules.stamina_max, rules.stamina_interval, rules.bp_max, rules.bp_interval)
-    if existing is None:
-        if initial_bp > rules.bp_max:
-            raise RecoveryConflict("existing BP exceeds local maximum")
-        stamina, stamina_anchor, bp, bp_anchor = rules.stamina_max, now, initial_bp, now
-    else:
-        if existing[4:] != policy:
-            raise RecoveryConflict("recovery rules changed for existing save",
-                                   reason="recovery_policy_mismatch")
-        stamina, stamina_anchor = _advance(
-            existing[0], existing[1], rules.stamina_max, rules.stamina_interval, now,
-            limit=rules.stamina_storage_limit)
-        bp, bp_anchor = _advance(
-            existing[2], existing[3], rules.bp_max, rules.bp_interval, now, limit=rules.bp_storage_limit)
+    if existing[4:] != policy:
+        raise RecoveryConflict("recovery rules changed for existing save",
+                               reason="recovery_policy_mismatch")
+    stamina, stamina_anchor = _advance(
+        existing[0], existing[1], rules.stamina_max, rules.stamina_interval, now,
+        limit=rules.stamina_storage_limit)
+    bp, bp_anchor = _advance(
+        existing[2], existing[3], rules.bp_max, rules.bp_interval, now, limit=rules.bp_storage_limit)
     if resource == "stamina":
         if amount > stamina:
             raise LookupError("insufficient stamina")

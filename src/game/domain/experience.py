@@ -1,13 +1,10 @@
-"""Commander progress and provisional local commander experience rules.
-
-Character experience, character level caps and enhancement use separate rules.
-"""
+"""Cumulative experience for a configured level curve."""
 
 from dataclasses import dataclass
 
 
 @dataclass(frozen=True)
-class CommanderExperiencePosition:
+class ExperiencePosition:
     level: int
     experience: int
     before_experience: int
@@ -15,10 +12,8 @@ class CommanderExperiencePosition:
 
 
 @dataclass(frozen=True)
-class CommanderExperienceCurve:
-    """Local cumulative commander XP curve, not a reconstruction of original rules.
-
-    Moving from level L to L+1 costs base + linear*(L-1) +
+class ExperienceCurve:
+    """Moving from level L to L+1 costs base + linear*(L-1) +
     quadratic*(L-1)**2. Coefficients must come from configuration.
     """
 
@@ -46,11 +41,18 @@ class CommanderExperienceCurve:
                for value in (experience, amount)):
             raise ValueError("invalid experience gain")
         total = experience + amount
+        level = self.level_for(total)
+        return ExperiencePosition(level, total, self.threshold(level), self.threshold(level + 1))
+
+    def level_for(self, total, *, cap=None):
+        # 每级至少需要一点经验，武将还受自身等级上限约束。
         low, high = 1, total + 2
+        if cap is not None:
+            high = min(high, cap + 1)
         while low + 1 < high:
             middle = (low + high) // 2
             if self.threshold(middle) <= total:
                 low = middle
             else:
                 high = middle
-        return CommanderExperiencePosition(low, total, self.threshold(low), self.threshold(low + 1))
+        return low

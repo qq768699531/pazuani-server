@@ -13,8 +13,9 @@ from unittest import mock
 from web import account_handler
 from game import character_definitions
 from game import character_inventory
-from game import character_synthesis
+from game import character_synthesis, numeric_rules
 from game.domain import synthesis
+from game.domain.numeric_rules import character_cumulative_experience_for_level
 import database
 import database.character
 import database.wallet
@@ -167,12 +168,13 @@ class SynthesisTests(unittest.TestCase):
                 self.assertEqual(source[1]["param"]["em_grace_max"], limit or 0)
 
     def test_grace_check_batches_across_owners_and_checks_last_instance(self):
-        from database.inventory import check_grace_capacity, _add_character
+        from database.character import CharacterInventoryTransaction
+        from database.inventory import check_grace_capacity
         with database.core._write_transaction(self.path) as db:
             for serial in range(3, 98):
                 unit = character_definitions.stock_character(self.catalog, 1, serial, db=seed_db())
                 unit["grace_num"] = 2 if serial == 97 else 0
-                _add_character(db, "two", 1, serial, unit)
+                CharacterInventoryTransaction(db).add_character("two", 1, serial, unit)
             queries = []
             with trace_sql(db, queries):
                 check_grace_capacity(db, 1, 2)
@@ -415,11 +417,10 @@ class SynthesisTests(unittest.TestCase):
 
     def test_level_table_matches_cumulative_rule(self):
         data = character_synthesis.level_data(self.catalog, self.path)
-        rules = __import__("game.numeric_rules", fromlist=["numeric_rules"]).load_character_progression(self.path)
+        rules = numeric_rules.load_character_progression(self.path)
         for level in (2, 3, 100):
             self.assertEqual(data["lvupNew"][0]["exp_array"][level - 2] + 1,
-                             __import__("game.numeric_rules", fromlist=["numeric_rules"]).character_cumulative_experience_for_level(
-                                 level, rules, 101))
+                             character_cumulative_experience_for_level(level, rules, 101))
 
     @mock.patch("client.signed_dispatch.OPEN_PATHS", service.IMPLEMENTED_POST_PATHS)
     @mock.patch("game.character_synthesis.randbelow", lambda _: 99)

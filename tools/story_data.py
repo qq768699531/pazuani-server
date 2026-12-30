@@ -3,7 +3,8 @@
 import json
 from pathlib import Path
 
-from game.story_progress import EVENTS, STORY_IDS, _number, valid_conditions
+from game.domain.numeric_rules import is_client_int
+from game.story_progress import STORY_IDS, valid_conditions
 from game.tutorial_catalog import STORY_FIELDS
 
 
@@ -17,18 +18,18 @@ def _parse(raw):
             raise ValueError("invalid story part")
         stage, area, response = (row.get(k) for k in ("stage_info", "area_info", "response"))
         if (not all(isinstance(obj, dict) for obj in (stage, area, response))
-                or set(response) != STORY_FIELDS or not all(_number(v) for v in response.values())
-                or not _number(response["advPartId"], 1)
-                or not _number(stage.get("stage_id"), 1) or not _number(stage.get("adv_part_id"))
-                or not _number(area.get("area_id"), 1) or area["area_id"] != response["area_id"]
+                or set(response) != STORY_FIELDS or not all(is_client_int(v) for v in response.values())
+                or not is_client_int(response["advPartId"], 1)
+                or not is_client_int(stage.get("stage_id"), 1) or not is_client_int(stage.get("adv_part_id"))
+                or not is_client_int(area.get("area_id"), 1) or area["area_id"] != response["area_id"]
                 or not isinstance(stage.get("stage_name"), str) or not isinstance(area.get("area_name"), str)
-                or not _number(area.get("area_consumption")) or not _number(area.get("num_battle"))
+                or not is_client_int(area.get("area_consumption")) or not is_client_int(area.get("num_battle"))
                 or not valid_conditions(row.get("requires")) or not valid_conditions(row.get("completion"))
                 or type(row.get("home_stock")) is not bool
                 or row["home_stock"] and not response["home_event_id"]):
             raise ValueError("invalid v63000 stage, area or event assignment")
         chara_ids = row.get("acquired_chara_ids", [])
-        if not isinstance(chara_ids, list) or not all(_number(key, 1) for key in chara_ids):
+        if not isinstance(chara_ids, list) or not all(is_client_int(key, 1) for key in chara_ids):
             raise ValueError("invalid story acquisition character IDs")
         part = response["advPartId"]
         key = (stage["adv_part_id"], area["area_id"])
@@ -46,8 +47,8 @@ def _parse(raw):
         if not all(isinstance(c, list) and len(c) == len(columns[0]) for c in columns):
             raise ValueError("inconsistent story actor lists")
         for key, name, model, star in zip(*columns):
-            if (not _number(key, 1) or not isinstance(name, str) or not name.strip()
-                    or not _number(model) or not _number(star)):
+            if (not is_client_int(key, 1) or not isinstance(name, str) or not name.strip()
+                    or not is_client_int(model) or not is_client_int(star)):
                 raise ValueError("invalid story actor")
             # Captures use client indices. service.response converts back once.
             actor = dict(id=key, name=name, model_id=model + 1, star_id=star)

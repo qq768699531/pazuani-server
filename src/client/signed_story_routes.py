@@ -7,7 +7,7 @@ import database.player
 import database.restaurant
 from client import service
 from client.network_response import NETWORK_RESPONSE_ID
-from client.signed_result import business_error, RAID_CODES, RESPONDED, UNHANDLED
+from client.signed_result import business_error, RAID_CODES, require_save, RESPONDED, UNHANDLED
 from game import (
     battle_party, character_inventory, home_state, numeric_rules, raids, recovery, story_gifts,
     story_progress,
@@ -110,9 +110,7 @@ def dispatch(self, payload):
             self.respond(409, {"error": "tutorial result unavailable"})
             return RESPONDED
     elif self.path in (service.ADV_PRESENT_LIST_PATH, service.ADV_PRESENT_CLAIM_PATH):
-        if service.supported_character(self.server.db, payload) is None:
-            self.error_reason = "save_missing_or_tutorial_state_unsupported"
-            self.respond(409, {"error": "save unavailable"})
+        if not require_save(self, service.parse_user_id(payload)):
             return RESPONDED
         if any(type(payload.get(key)) is not int
                or not -(2 ** 31) <= payload[key] < 2 ** 31

@@ -738,7 +738,7 @@ class TutorialAcquisitionTests(unittest.TestCase):
 
     def test_existing_save_does_not_depend_on_new_player_rules(self):
         self.create("user", 0)
-        with mock.patch.object(database.character.CharacterInventoryTransaction, "initial_definitions",
+        with mock.patch.object(database.character.CharacterInventoryTransaction, "grant_definitions",
                                side_effect=AssertionError("retry must not read rules")):
             self.assertEqual(self.create("user", 0), {})
             with self.assertRaises(character_inventory.InventoryConflict):
@@ -976,7 +976,6 @@ class TutorialAcquisitionTests(unittest.TestCase):
             handler.rfile, handler.wfile = io.BytesIO(body), io.BytesIO()
             handler.server = SimpleNamespace(db=self.db, original_config=config,
                                              character_catalog=self.characters,
-                                             recovery_rules=None,
                                              tutorial_definitions=tutorials)
             handler.signed_protocol_available = mock.Mock(return_value=True)
             handler.send_response, handler.send_header = mock.Mock(), mock.Mock()
@@ -1101,9 +1100,6 @@ class TutorialAcquisitionTests(unittest.TestCase):
         update_name.send_response.assert_called_once_with(200)
         boss = {**payload, "damage": 10, "medal_boost_rate": 1.0}
         self.assertEqual(service.boss_result(self.db, boss)["now_bp"], 5)
-        mission = {key: 0 for key in player_fixtures.MISSION_COUNTERS}
-        mission["defeat_enemy_array"] = []
-        self.assertTrue(player_fixtures.record_tutorial_mission_battle(self.db, "user", mission))
         play = request(service.ADV_PLAY_FLAG_PATH, {**payload, "event_type": 0}, self.tutorials)
         play.send_response.assert_called_once_with(200)
         self.assertEqual(database.player.played_story_events(self.db, "user"), [(6, 0)])

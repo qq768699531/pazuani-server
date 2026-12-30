@@ -12,13 +12,13 @@ def endpoint(port, host="127.0.0.1", network="127.0.0.0/8"):
     return Endpoint((host, port), (f"http://{host}:{port}",), (ipaddress.IPv4Network(network),))
 
 
-def run(runtime=None, port=53184, recovery_rules=None):
+def run(runtime=None, port=53184):
     @contextmanager
     def open_pair(directory, assets):
         yield test_db(directory)
 
     settings = main.Settings(endpoint(port), ("127.0.0.1",))
-    return main._run(runtime, settings, recovery_rules, open_pair)
+    return main._run(main.runtime_directory(runtime), settings, open_pair)
 
 
 if __name__ == "__main__":
@@ -38,4 +38,4 @@ if __name__ == "__main__":
             yield MySQLDatabase(pool, directory, assets)
 
     port = int(sys.argv[2])
-    main._run(Path(sys.argv[1]), main.Settings(endpoint(port), ("127.0.0.1",)), None, open_test_schema)
+    main._run(Path(sys.argv[1]), main.Settings(endpoint(port), ("127.0.0.1",)), open_test_schema)

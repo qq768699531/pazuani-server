@@ -174,10 +174,9 @@ def delete_save_rows(connection, user_id):
         tables.CharacterInstances, tables.CharacterSettings, tables.PlayerPreferences, tables.PlayerWallets,
         tables.PlayerRecovery, tables.GachaDraws, tables.EvolutionItems, tables.StoryGiftClaims,
         tables.RestaurantState, tables.TutorialPending, tables.TutorialCompleted, tables.TutorialTopics,
-        tables.StoryPlayed, tables.PlayerItems, tables.TutorialBp, tables.TutorialBossResults,
-        tables.TutorialMissionBattles, tables.TutorialMissionEnemies, tables.StarterSelections,
+        tables.StoryPlayed, tables.PlayerItems, tables.StarterSelections,
         tables.CommanderExperience, tables.PlayerHomeSettings, tables.TutorialResourceUses,
-        tables.HomeStateMigrations, tables.CharacterInstanceNodes, tables.StoredCharacters, tables.FriendIds,
+        tables.CharacterInstanceNodes, tables.StoredCharacters, tables.FriendIds,
         tables.TrainingRuns, tables.DrawSerials, tables.CharacterEncounters, tables.ActivityProgress,
         tables.LocalOrders, tables.BattleNodes, tables.BuiltinHelpers, tables.AdminMailDrafts,
     ):
@@ -187,7 +186,7 @@ def delete_save_rows(connection, user_id):
 
 def save_exists(db, user_id):
     with connect(db) as connection:
-        return connection.fetch(tables.PlayerSaves, user_id=user_id).fetchone() is not None
+        return connection.exists(tables.PlayerSaves, user_id=user_id)
 
 
 def due_deletions(connection, now):

@@ -89,28 +89,31 @@ def _update_character(connection, user_id, character_id, serial_no, data):
     _write_character_nodes(connection, user_id, character_id, serial_no, rows)
 
 
-def _starter_character(connection, user_id):
-    return connection.fetch(tables.PlayerSaves, tables.PlayerSaves.character_id, user_id=user_id).fetchone()
+def grace_capacity(connection, character_id):
+    rule = connection.get(tables.CharacterGraceCapabilities, char_id=character_id)
+    return None if rule is None else rule.max_slots
 
 
-def _add_character(connection, user_id, character_id, serial_no, data):
-    _require_save(connection, user_id)
-    value, rows = _character_value(data, character_id, serial_no)
-    # A request may hold a catalog loaded before a concurrent publication.
-    connection.check_grant_star(character_id, value["param"]["rarity_id"])
-    connection.add(tables.CharacterInstances(user_id, character_id, serial_no, value['lv'], value['exp']))
-    _write_character_nodes(connection, user_id, character_id, serial_no, rows)
-    # INetReqDukan discovery survives consumption. Record every acquisition before commit.
-    serial = insert(tables.DrawSerials.__table__).values(user_id=user_id, char_id=character_id, last_serial=serial_no)
-    connection.execute(serial.on_duplicate_key_update(
-        last_serial=func.greatest(tables.DrawSerials.last_serial, serial.inserted.last_serial)))
+class CharacterGrants:
+    def grant_definitions(self):
+        return self._connection.reader(shared=True)
 
+    def starter_character(self, user_id):
+        return self._connection.fetch(
+            tables.PlayerSaves, tables.PlayerSaves.character_id, user_id=user_id).fetchone()
 
-def _grace_capability(connection, character_id):
-    row = connection.fetch(
-              tables.CharacterGraceCapabilities, tables.CharacterGraceCapabilities.max_slots,
-              char_id=character_id).fetchone()
-    return None if row is None else row[0]
+    def add_character(self, user_id, character_id, serial_no, data):
+        connection = self._connection
+        _require_save(connection, user_id)
+        value, rows = _character_value(data, character_id, serial_no)
+        # A request may hold a catalog loaded before a concurrent publication.
+        connection.check_grant_star(character_id, value["param"]["rarity_id"])
+        connection.add(tables.CharacterInstances(user_id, character_id, serial_no, value['lv'], value['exp']))
+        _write_character_nodes(connection, user_id, character_id, serial_no, rows)
+        # INetReqDukan discovery survives consumption. Record every acquisition before commit.
+        serial = insert(tables.DrawSerials.__table__).values(user_id=user_id, char_id=character_id, last_serial=serial_no)
+        connection.execute(serial.on_duplicate_key_update(
+            last_serial=func.greatest(tables.DrawSerials.last_serial, serial.inserted.last_serial)))
 
 
 class InventoryTransaction:
@@ -118,13 +121,13 @@ class InventoryTransaction:
         self._connection = connection
 
     def grace_capability(self, character_id):
-        return _grace_capability(self._connection, character_id)
+        return grace_capacity(self._connection, character_id)
 
     def definition_connection(self):
         return self._connection
 
     def save_exists(self, user_id):
-        return self._connection.fetch(tables.PlayerSaves, user_id=user_id).fetchone() is not None
+        return self._connection.exists(tables.PlayerSaves, user_id=user_id)
 
     def commander_experience(self, user_id):
         row = self._connection.get(tables.CommanderExperience, user_id=user_id)

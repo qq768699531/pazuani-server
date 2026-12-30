@@ -3,13 +3,13 @@ import unittest
 
 from tests import mail_fixtures, player_fixtures
 import database
+import database.activities
 import database.core
 import database.inventory
 import database.player
-from database.core import StorageError
 from database.core import StorageConflict, connect
 from tests.mysql_instance import test_db
-from game import preferences
+from game import missions, preferences
 from game import wallet
 from . import fixtures
 
@@ -48,34 +48,22 @@ class DatabaseTest(unittest.TestCase):
                 finally:
                     db.execute("DROP TABLE preserved")
 
-    def test_tutorial_mission_fields_are_relational_and_idempotent(self):
+    def test_battle_report_is_idempotent_and_belongs_to_the_save(self):
         with tempfile.TemporaryDirectory() as directory:
             path = test_db(directory)
             fixtures.create_saves(path, [("one", 1), ("two", 2)])
-            for user in ("one", "two"):
-                player_fixtures.set_tutorial_bp(path, user, 0, 1)
-                self.assertEqual(player_fixtures.record_tutorial_boss_result(path, user, 8, 1.0), 0)
-            mission = {key: index for index, key in enumerate(player_fixtures.MISSION_COUNTERS)}
-            mission["defeat_enemy_array"] = [-(2 ** 31), 0, 2 ** 31 - 1]
-            with self.assertRaises(StorageError):
-                player_fixtures.record_tutorial_mission_battle(
-                    path, "two", {**mission, "defeat_enemy_array": [1, 2 ** 64]})
-            self.assertIsNone(player_fixtures.mission_battle_parameters(path, "two"))
-            self.assertTrue(player_fixtures.record_tutorial_mission_battle(path, "one", mission))
-            self.assertTrue(player_fixtures.record_tutorial_mission_battle(path, "one", mission))
-            self.assertFalse(player_fixtures.record_tutorial_mission_battle(
-                path, "one", {**mission, "defeat_enemy_array": list(reversed(mission["defeat_enemy_array"]))}))
-            self.assertEqual(player_fixtures.mission_battle_parameters(path, "one"), mission)
-            self.assertIsNone(player_fixtures.mission_battle_parameters(path, "two"))
+            with database.activities.transaction(path) as tx:
+                tx.store("one", "battle.mission", {"ordinary": False})
+            report = {key: index for index, (key, _, _) in enumerate(missions.GOALS)}
+            report["defeat_enemy_array"] = [-(2 ** 31), 0, 2 ** 31 - 1]
+            self.assertTrue(missions.report(path, "one", report))
+            self.assertTrue(missions.report(path, "one", report))
+            self.assertFalse(missions.report(path, "one", dict(report, defeat_enemy_array=[])))
+            self.assertFalse(missions.report(path, "two", report))
             self.assertTrue(player_fixtures.delete_save(path, "one"))
-            with database.core.connect(path) as connection:
-                self.assertEqual(connection.execute(
-                    "SELECT count(*) FROM tutorial_mission_enemies WHERE user_id = %s", ("one",)
-                ).fetchone()[0], 0)
-                self.assertNotIn("parameters", {row[0] for row in connection.execute(
-                    "SHOW COLUMNS FROM tutorial_mission_battles")})
-                self.assertNotIn("settings", {row[0] for row in connection.execute(
-                    "SHOW COLUMNS FROM player_home_settings")})
+            player_fixtures.create_save(path, "one", 1)
+            self.assertFalse(missions.report(path, "one", report))
+            self.assertNotIn("settings", database.tables.PlayerHomeSettings.columns())
 
     def test_tutorial_state_persists(self):
         with tempfile.TemporaryDirectory() as directory:

@@ -9,18 +9,15 @@ import database.player
 from database import story_store
 from game import tutorial_catalog
 from game.tutorial_catalog import STORY_FIELDS
+from game.domain.numeric_rules import is_client_int
 
 EVENTS = ("top_event_id", "start_event_id", "end_event_id", "home_event_id")
 
 
-def _number(value, low=0):
-    return type(value) is int and low <= value < 2 ** 31
-
-
 def valid_conditions(values):
     return isinstance(values, list) and all(
-        isinstance(item, list) and len(item) == 2 and _number(item[0], 1)
-        and _number(item[1]) and item[1] < len(EVENTS) for item in values)
+        isinstance(item, list) and len(item) == 2 and is_client_int(item[0], 1)
+        and is_client_int(item[1]) and item[1] < len(EVENTS) for item in values)
 
 
 # Project ordering policy. Only ordinary Event scripts appear in this list.
@@ -82,7 +79,7 @@ def catalog(db):
     return StoryCatalog(rows, inline | actors, changes)
 
 
-def parts(db, user):
+def parts(db):
     return catalog(db).parts
 
 
@@ -98,7 +95,7 @@ def unlocked(db, user, played, rows=None):
     if not database.player.is_tutorial_complete(db, user):
         return ()
     if rows is None:
-        rows = parts(db, user)
+        rows = parts(db)
     return tuple(part for part, row in rows.items()
                  if all(tuple(key) in played for key in row["requires"]))
 
@@ -112,7 +109,7 @@ def event_available(db, tutorials, user_id, part, event_type, *, gifts=False):
 
     if gifts and event_type <= 0:
         return False
-    rows = parts(db, user_id)
+    rows = parts(db)
     if part in rows:
         played = set(database.player.played_story_events(db, user_id))
         return matches(rows[part]) and part in unlocked(db, user_id, played, rows)
@@ -126,9 +123,9 @@ def event_available(db, tutorials, user_id, part, event_type, *, gifts=False):
 
 
 def acquired(db, user, ids, owned, catalog):
-    if not isinstance(ids, list) or not all(_number(key, 1) for key in ids):
+    if not isinstance(ids, list) or not all(is_client_int(key, 1) for key in ids):
         raise ValueError("invalid character list")
-    rows = parts(db, user)
+    rows = parts(db)
     played = database.player.played_story_events(db, user)
     stages = {}
     for part in unlocked(db, user, played, rows):
@@ -156,7 +153,7 @@ def lookup(db, user, part, area):
         raise ValueError("adv_part_id must be an integer")
     if type(area) is not int:
         raise ValueError("area_id must be an integer")
-    rows = parts(db, user)
+    rows = parts(db)
     # MyPageBattle requests the stage part and area. EventPlayTask requests
     # the returned advPartId again with INetReqAdvPartData's default area.
     if area == -1:

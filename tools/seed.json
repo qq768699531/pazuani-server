@@ -1,35 +1,4 @@
 {
-"boss_combat_rules":{"columns":["path", "kind", "value"],"rows":[
-["","object","null"],
-["/default_max_hp","integer","10000"],
-["/tutorial_max_hp","integer","100"],
-["/encounter_overrides","object","null"],
-["/reward_overrides","object","null"],
-["/escape_seconds","integer","3600"],
-["/scoring","object","null"],
-["/scoring/points_per_damage","integer","1"],
-["/scoring/damage_point_cap","integer","100000"],
-["/scoring/boost_rate_min","real","1.0"],
-["/scoring/boost_rate_max","real","3.0"],
-["/scoring/reward_multiplier_cap","real","3.0"],
-["/rewards","object","null"],
-["/rewards/participation","object","null"],
-["/rewards/participation/money","integer","20"],
-["/rewards/participation/anitama","integer","0"],
-["/rewards/participation/experience","integer","10"],
-["/rewards/win_first_clear","object","null"],
-["/rewards/win_first_clear/money","integer","100"],
-["/rewards/win_first_clear/anitama","integer","0"],
-["/rewards/win_first_clear/experience","integer","50"],
-["/rewards/win_repeat","object","null"],
-["/rewards/win_repeat/money","integer","50"],
-["/rewards/win_repeat/anitama","integer","0"],
-["/rewards/win_repeat/experience","integer","25"],
-["/rewards/loss","object","null"],
-["/rewards/loss/money","integer","10"],
-["/rewards/loss/anitama","integer","0"],
-["/rewards/loss/experience","integer","5"]
-]},
 "character_grace_capabilities":{"columns":["char_id", "max_slots"],"rows":[
 [1,2],
 [2,2],
@@ -15179,38 +15148,13 @@
 ["","object","null"],
 ["/initial_level","integer","1"],
 ["/initial_total_experience","integer","0"],
-["/initial_reinforcement_rank","integer","0"],
-["/initial_breakthrough_tier","integer","0"],
 ["/experience_formula","object","null"],
 ["/experience_formula/base","integer","100"],
 ["/experience_formula/linear","integer","10"],
 ["/experience_formula/quadratic","integer","1"],
-["/attribute_growth_basis_points_per_level","integer","100"],
-["/reinforcement","object","null"],
-["/reinforcement/max_rank","integer","10"],
-["/reinforcement/required_level_formula","object","null"],
-["/reinforcement/required_level_formula/base","integer","10"],
-["/reinforcement/required_level_formula/per_rank","integer","5"],
-["/reinforcement/material_cost_formula","object","null"],
-["/reinforcement/material_cost_formula/base","integer","1"],
-["/reinforcement/material_cost_formula/per_rank","integer","1"],
-["/reinforcement/money_cost_formula","object","null"],
-["/reinforcement/money_cost_formula/base","integer","100"],
-["/reinforcement/money_cost_formula/per_rank","integer","100"],
-["/reinforcement/attribute_bonus_basis_points_per_rank","integer","500"],
 ["/breakthrough","object","null"],
 ["/breakthrough/max_tier","integer","4"],
-["/breakthrough/required_level_formula","object","null"],
-["/breakthrough/required_level_formula/base","integer","20"],
-["/breakthrough/required_level_formula/per_tier","integer","20"],
-["/breakthrough/material_cost_formula","object","null"],
-["/breakthrough/material_cost_formula/base","integer","1"],
-["/breakthrough/material_cost_formula/per_tier","integer","1"],
-["/breakthrough/money_cost_formula","object","null"],
-["/breakthrough/money_cost_formula/base","integer","1000"],
-["/breakthrough/money_cost_formula/per_tier","integer","1000"],
-["/breakthrough/level_cap_increase_per_tier","integer","10"],
-["/breakthrough/attribute_bonus_basis_points_per_tier","integer","500"]
+["/breakthrough/level_cap_increase_per_tier","integer","10"]
 ]},
 "character_special_overrides":{"columns":["id", "geo", "attribute", "icon_id", "effect_id"],"rows":[
 
@@ -30656,9 +30600,6 @@
 ["/gacha/friend_draw_counts/0","integer","1"],
 ["/gacha/friend_draw_counts/1","integer","10"]
 ]},
-"gacha_config":{"columns":["id", "enabled", "title", "description", "max_inventory"],"rows":[
-[1,1,"無料テスト","対象の武将から抽選",2147483647]
-]},
 "home_menu_rules":{"columns":["path", "kind", "value"],"rows":[
 ["","object","null"],
 ["/initial_display_name","text","\"Player\""],
@@ -30668,9 +30609,6 @@
 ["/initial_settings/bgno","integer","0"],
 ["/initial_settings/fpno","integer","0"],
 ["/initial_settings/reduced_flag","integer","0"]
-]},
-"monster_definitions":{"columns":null,"rows":[
-
 ]},
 "recovery_rules":{"columns":["path", "kind", "value"],"rows":[
 ["","object","null"],
@@ -30690,9 +30628,6 @@
 ["/bp_costs/boss_host","integer","1"],
 ["/bp_costs/boss_help","integer","1"],
 ["/bp_costs/friend_battle","integer","1"]
-]},
-"resource_only_characters":{"columns":null,"rows":[
-
 ]},
 "skill_effects":{"columns":["id", "em_cnattypeid", "em_cnat_pink", "em_cnat_countup", "em_cnat_ci", "em_cnat_red", "em_cnat_blue", "em_cnat_green", "em_cnat_yellow", "em_cnat_purple", "em_cnat_leaderat", "em_cnat_friendat", "em_cnat_leaderdf", "em_cnat_dropdaruma", "em_cnat_dropitem", "em_cnat_dropbox", "em_cnat_bossget", "em_cnat_cf"],"rows":[
 [2000,56,0,0,0,1.0,1.0,1.0,1.0,1.0,1.0,1.0,1.0,1.0,1.0,1.0,1.0,1.0],
@@ -31410,9 +31345,9 @@
 [2015,"月煌斬","総大将・助っ人限定。同じ属性のブロック8個を図の形にそろえて敵全体を攻撃する。基本倍率×5。",2015],
 [2016,"ウリュウセン","総大将・助っ人限定。同じ属性のブロック4個を図の形にそろえて敵全体を攻撃する。基本倍率×1.5。",2016],
 [2017,"サリュウセン","総大将・助っ人限定。同じ属性のブロック4個を図の形にそろえて敵全体を攻撃する。基本倍率×1.5。",2017],
-[2018,"クウザンゲキ","総大将・助っ人限定。同じ属性のブロック6個を図の形にそろえて敵全体を攻撃する。基本倍率×3。",2018],
-[2019,"カイザンゲキ","総大将・助っ人限定。同じ属性のブロック6個を図の形にそろえて敵全体を攻撃する。基本倍率×3。",2019],
-[2020,"テントツ","総大将・助っ人限定。同じ属性のブロック9個を図の形にそろえて敵全体を攻撃する。基本倍率×6。",2020],
+[2018,"空斬激","総大将・助っ人限定。同じ属性のブロック6個を図の形にそろえて敵全体を攻撃する。基本倍率×3。",2018],
+[2019,"海斬激","総大将・助っ人限定。同じ属性のブロック6個を図の形にそろえて敵全体を攻撃する。基本倍率×3。",2019],
+[2020,"天突","総大将・助っ人限定。同じ属性のブロック9個を図の形にそろえて敵全体を攻撃する。基本倍率×6。",2020],
 [2021,"一閃","総大将・助っ人限定。同じ属性のブロック4個を図の形にそろえて敵全体を攻撃する。基本倍率×1。",2021],
 [2238,"なし","なし",2238]
 ]},

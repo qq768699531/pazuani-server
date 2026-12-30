@@ -146,12 +146,9 @@ def prepare(connection):
     connection.add_all((tables.ItemMaster(key, key, name, description, key, icon)
                         for key, name, icon, description in ITEM_DEFINITIONS), ignore=True)
     connection.add_all((tables.DrawRosters(roster_kind(k), 0) for k in POOL_KINDS), ignore=True)
-    friend = connection.get(tables.GachaConfig, id=1)
-    if friend is None:
-        raise ValueError("missing friend draw configuration")
     configs = [
         *((kind, label + "ガチャ", "強化・覚醒用武将") for kind, label in MEDAL_POOLS.items()),
-        ("friend", friend.title, friend.description),
+        ("friend", *_INITIAL_TABS["friend"]),
         *((kind, title, "対象の武将から抽選") for kind, title in EXTRA_TABS.items()),
         ("box", "BOXガチャ", "重複なし"),
         ("stepup", "ステップアップガチャ", "召集令状１枚で１回、３回目は最高レア"),

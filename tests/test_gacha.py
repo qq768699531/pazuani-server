@@ -16,6 +16,7 @@ from urllib.parse import urlencode
 
 from web import account_handler
 from game import character_inventory as inventory
+from game.domain.numeric_rules import MAX_CLIENT_INT
 import database
 from admin import pools as pool_forms
 import database.activities
@@ -367,10 +368,10 @@ class GachaTests(unittest.TestCase):
 
     def test_serial_limit_capacity_and_gaps(self):
         high = copy.deepcopy(self.starter)
-        high["serial_no"] = inventory.MAX_INT - 1
+        high["serial_no"] = MAX_CLIENT_INT - 1
         inventory_fixtures.grant(self.db, "a", high)
         result = self.draw("a", 1)
-        self.assertEqual(result[0]["serial_no"], inventory.MAX_INT)
+        self.assertEqual(result[0]["serial_no"], MAX_CLIENT_INT)
         before = inventory.stock(self.db, "a")
         with self.assertRaises(OverflowError):
             self.draw("a", 1)
@@ -384,12 +385,12 @@ class GachaTests(unittest.TestCase):
 
     def test_ten_draw_serial_boundary_is_atomic(self):
         high = copy.deepcopy(self.starter)
-        high["serial_no"] = inventory.MAX_INT - 10
+        high["serial_no"] = MAX_CLIENT_INT - 10
         inventory_fixtures.grant(self.db, "a", high)
         result = self.draw("a", 10)
         self.assertEqual([x["serial_no"] for x in result],
-                         list(range(inventory.MAX_INT - 9, inventory.MAX_INT + 1)))
-        high["serial_no"] = inventory.MAX_INT - 9
+                         list(range(MAX_CLIENT_INT - 9, MAX_CLIENT_INT + 1)))
+        high["serial_no"] = MAX_CLIENT_INT - 9
         inventory_fixtures.grant(self.db, "b", high)
         before = inventory.stock(self.db, "b")
         with self.assertRaises(OverflowError):

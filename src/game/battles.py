@@ -13,6 +13,7 @@ from game import server_clock
 from game import shop_limits
 from game import tutorial_catalog
 from game import wallet
+from game.domain.numeric_rules import commander_cumulative_experience_for_level
 
 # Battle writes can lock overlapping formation rows and empty run
 # ranges even for unrelated players. Queue before taking a DB lease.
@@ -138,7 +139,7 @@ def award(tx, user, money, xp):
     levels = []
     # MyPageResult.ApplyLevelUp2GlobalData looks up L and L+1 for each step.
     for number in range(old.level, current.level + 1):
-        threshold = numeric_rules.commander_cumulative_experience_for_level(number + 1, curve["experience_formula"])
+        threshold = commander_cumulative_experience_for_level(number + 1, curve["experience_formula"])
         level = dict(pl_lv=number, pl_nextexp=threshold,
                      pl_maxconsumption=commander_state.recovery_rules(number, resources).stamina_max)
         for field, key in (("pl_maxcost", "max_team_cost"), ("pl_maxfriend", "max_friends")):

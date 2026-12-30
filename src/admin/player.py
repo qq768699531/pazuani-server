@@ -11,6 +11,7 @@ from database.mail import mail_details
 from database.restaurant import RestaurantTransaction
 from game import numeric_rules, restaurant
 from game.domain.recovery import Rules
+from game.domain.numeric_rules import validate_display_name, validate_home_settings
 
 from . import progress
 from .records import MAIL_FIELDS, mail_record, require_player, validate_user_id
@@ -116,9 +117,9 @@ def update_section(path, user_id, section, changes, expected):
         values = {**current["values"], **changes}
         if section == "home":
             if values["display_name"] is not None:
-                numeric_rules.validate_display_name(values["display_name"])
+                validate_display_name(values["display_name"])
             settings = {key: values[key] for key in _HOME if key != "display_name"}
-            numeric_rules.validate_home_settings(settings)
+            validate_home_settings(settings)
             transaction.update_home_settings(user_id, values["display_name"],
                                              settings, previous[2], previous[3])
         elif section == "preferences":

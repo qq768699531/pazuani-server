@@ -189,9 +189,6 @@ def special_text(geo, attribute=None):
 
 # A character can override the default shape. Preserve manually edited text as a pair.
 _DEFAULT_SPECIALS = {special_text(i) for i in range(1, len(SPECIALS) + 1)}
-# Only untouched bootstrap labels can be replaced with the verified spellings.
-SPECIAL_TEMPLATE_NAMES = {18: "クウザンゲキ", 19: "カイザンゲキ", 20: "テントツ"}
-_DEFAULT_SPECIALS.update((old, special_text(geo)[1]) for geo, old in SPECIAL_TEMPLATE_NAMES.items())
 
 
 def display_special(param, attribute):

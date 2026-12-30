@@ -1,25 +1,7 @@
-"""Load editable rules and expose the existing calculator API."""
+"""Load and validate editable game rules."""
 
 from database import definitions as definition_database
 from game.domain import numeric_rules as rules
-from game.domain.numeric_rules import (
-    MAX_CLIENT_INT,
-    commander_experience_required,
-    commander_cumulative_experience_for_level,
-    commander_level_for_total_experience,
-    add_total_experience,
-    character_max_level,
-    validate_character_level,
-    character_experience_required,
-    character_cumulative_experience_for_level,
-    character_level_for_total_experience,
-    character_reinforcement_cost,
-    character_breakthrough_cost,
-    character_attributes,
-    stamina_cap_for_commander_level,
-    validate_display_name,
-    validate_home_settings,
-)
 
 
 def _load(domain, path, validator):

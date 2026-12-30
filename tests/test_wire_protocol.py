@@ -22,7 +22,6 @@ from web import account_handler
 from web import account_server
 from game import character_definitions
 from game import character_inventory
-from game import recovery
 from client import service
 from . import fixtures
 from client import wire_protocol
@@ -657,8 +656,6 @@ class WireProtocolTest(unittest.TestCase):
             for address in (("not-an-ip", 3000), ("127.0.0.1", 0), ("127.0.0.1", 65536)):
                 with self.assertRaises(ValueError):
                     account_server.AccountServer(address, db, original_config=config, signed_protocol_enabled=True)
-            with self.assertRaises(ValueError):
-                account_server.AccountServer(("127.0.0.1", 0), db, recovery_rules=recovery.Rules(3, 10, 2, 20))
             self.assertTrue(account_server.signed_protocol_address(("0.0.0.0", 8081)))
             self.assertTrue(account_server.signed_protocol_address(("127.0.0.1", 53165)))
             with mock.patch.object(account_server, "signed_protocol_address", return_value=True):

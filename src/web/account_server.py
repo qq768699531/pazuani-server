@@ -9,7 +9,7 @@ import threading
 from http.server import ThreadingHTTPServer
 from pathlib import Path
 
-from game import account_deletion, recovery
+from game import account_deletion
 from web.account_handler import _logged_errors, AccountHandler, error_diagnostic
 
 
@@ -24,7 +24,7 @@ class AccountServer(ThreadingHTTPServer):
 
     def __init__(self, address, db, original_config=None, signed_protocol_enabled=False,
                  character_catalog=None, story_gift_catalog=None,
-                 recovery_rules=None, tutorial_definitions=None, diagnostic_path=None,
+                 tutorial_definitions=None, diagnostic_path=None,
                  story_characters=None, *, configured_address=None):
         self.db = db
         self.original_config = original_config
@@ -32,7 +32,6 @@ class AccountServer(ThreadingHTTPServer):
         self.character_catalog = character_catalog
         self.story_characters = story_characters
         self.tutorial_definitions = tutorial_definitions
-        self.recovery_rules = recovery_rules
         self.story_gift_catalog = story_gift_catalog if story_gift_catalog is not None else {}
         self.diagnostic_stream = None
         self.diagnostic_lock = threading.Lock()
@@ -44,8 +43,6 @@ class AccountServer(ThreadingHTTPServer):
                 raise ValueError("signed protocol listener does not match configuration")
             if configured_address is None and not signed_protocol_address(address):
                 raise ValueError("signed protocol mode requires an explicit IPv4 address and port")
-        if recovery_rules is not None and (not signed_protocol_enabled or not isinstance(recovery_rules, recovery.Rules)):
-            raise ValueError("recovery rules require restricted compatibility mode")
         if diagnostic_path:
             path = Path(diagnostic_path)
             if (not signed_protocol_enabled or not ipaddress.ip_address(address[0]).is_loopback

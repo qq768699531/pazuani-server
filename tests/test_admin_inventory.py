@@ -15,6 +15,7 @@ import database.character
 import database.player
 import database.wallet
 from game import numeric_rules
+from game.domain.numeric_rules import character_cumulative_experience_for_level
 from admin import inventory as admin
 from admin import tutorial as tutorials
 
@@ -100,7 +101,7 @@ class ExistingPlayerDomainTests(unittest.TestCase):
         previous_wallet = database.wallet.read_wallet_balance(self.path, "one")
         record = self.records()[0]
         result = admin.update_instances(self.path, "one", [self.change(record, lv=5)])["instances"][0]
-        expected_xp = numeric_rules.character_cumulative_experience_for_level(
+        expected_xp = character_cumulative_experience_for_level(
             5, numeric_rules.load_character_progression(seed_db()), record["max_level"])
         self.assertEqual(result["values"]["exp"], expected_xp)
         stored = character_inventory.stock(self.path, "one", self.catalog)

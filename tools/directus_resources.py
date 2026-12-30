@@ -3,7 +3,7 @@ import argparse
 from contextlib import closing
 from pathlib import Path
 
-from database.definitions import STAR_LEVELS
+from tools.mysql_definitions import seed_data
 from database.mysql_store import Pool, TABLES
 from tools.directus_pools import dump, translations
 
@@ -30,14 +30,10 @@ def configure(pool, *, apply=False):
             raise ValueError("missing character preset")
         c.execute("SELECT star_id,star_level FROM stars" + (" FOR UPDATE" if apply else ""))
         current = dict(c.fetchall())
-        missing = STAR_LEVELS.keys() - current.keys()
-        if not current.items() <= STAR_LEVELS.items() or not missing <= {2, 3}:
+        if current != dict(seed_data()["stars"]["rows"]):
             raise ValueError("unexpected star mapping")
-        print("Missing star IDs", sorted(missing))
         if not apply:
             return
-        for key in sorted(missing):
-            c.execute("INSERT INTO stars(star_id,star_level) VALUES (%s,%s)", (key, STAR_LEVELS[key]))
         c.execute("""INSERT INTO directus_collections
             (collection,icon,display_template,translations,accountability,sort)
             VALUES ('stars','star','★{{star_level}} · ID {{star_id}}',%s,NULL,14)""", (translations("星级"),))

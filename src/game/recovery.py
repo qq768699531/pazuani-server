@@ -60,10 +60,7 @@ def update_in_transaction(transaction, user_id, rules, *, resource=None, amount=
         return None
     existing = transaction.read(user_id)
     if existing is None:
-        row = transaction.initial_bp(user_id)
-        if row is None:
-            return None
-    state, snapshot = settle(rules, existing, row[0] if existing is None else None,
-                             resource, amount, now)
+        return None
+    state, snapshot = settle(rules, existing, resource, amount, now)
     transaction.save(user_id, *state, policy)
     return snapshot

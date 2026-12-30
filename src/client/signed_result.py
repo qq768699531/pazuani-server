@@ -2,6 +2,7 @@
 
 import logging
 
+import database.player
 from client import service
 from client.network_response import NETWORK_RESPONSE_ID
 from game.raids import RaidFailure
@@ -16,6 +17,14 @@ RAID_CODES = {
 
 RESPONDED = object()
 UNHANDLED = object()
+
+
+def require_save(handler, user_id):
+    if database.player.supported_character(handler.server.db, user_id) is not None:
+        return True
+    handler.error_reason = "save_missing_or_tutorial_state_unsupported"
+    handler.respond(409, {"error": "save unavailable"})
+    return False
 
 
 # INetBase._callback 先保存 ResponseHeader 再判断业务结果。HTTP 200 与业务拒绝可以同时成立。

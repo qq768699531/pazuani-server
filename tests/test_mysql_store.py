@@ -124,7 +124,7 @@ class MySQLTests(unittest.TestCase):
         self.assertIsNone(tx.starter_state("user"))
         self.assertFalse(tx.begin_starter_save("user", 0, 41))
         self.assertEqual(tx.starter_state("user", current=True), (41, 0, 1))
-        tx.initial_definitions().fetch(tables.HomeMenuRules)
+        tx.grant_definitions().fetch(tables.HomeMenuRules)
         first, insert, reread, config = [call.args[0] for call in cursor.execute.call_args_list]
         self.assertTrue(insert.startswith("INSERT IGNORE INTO player_saves"))
         self.assertEqual(first + " FOR SHARE", reread)
@@ -138,7 +138,8 @@ class MySQLTests(unittest.TestCase):
         db = Session(MagicMock())
         db.begin(write=True)
         config = gift_store.claim_reader(db)
-        GachaTransaction(db).grace_capability(7)
+        db.db.cursor.return_value.fetchone.return_value = (7, 2)
+        self.assertEqual(GachaTransaction(db).grace_capability(7), 2)
         gift_store.campaigns(config, 100)
         gift_store.items(config)
         gift_store.materials(config)

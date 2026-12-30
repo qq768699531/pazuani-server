@@ -5,12 +5,11 @@ from collections import ChainMap
 import database.activities
 import database.character
 import database.gacha
-import database.player
 from client import (
     character_formation_protocol, character_synthesis_protocol, draw_protocol, game_views, service,
 )
 from client.network_response import NETWORK_RESPONSE_ID
-from client.signed_result import business_error, draw_material_error, RESPONDED, UNHANDLED
+from client.signed_result import business_error, draw_material_error, require_save, RESPONDED, UNHANDLED
 from game import (
     character_collection, character_detail, character_inventory, character_synthesis, gacha,
     server_clock, story_progress,
@@ -63,12 +62,7 @@ def dispatch(self, payload):
                        service.CHARACTER_PAGE_PATH,
                        service.CHARACTER_MYPAGE_STOCK_PATH):
         user_id = service.parse_user_id(payload)
-        character_id = database.player.supported_character(self.server.db, user_id)
-        if character_id is None:
-            self.error_reason = "save_missing_or_tutorial_state_unsupported"
-            self.respond(409, {"error": "save unavailable"})
-            return RESPONDED
-        if not self.require_starter_inventory(user_id):
+        if not require_save(self, user_id) or not self.require_starter_inventory(user_id):
             return RESPONDED
         if self.path == service.CHARACTER_COUNT_PATH:
             key = "num"
@@ -100,12 +94,7 @@ def dispatch(self, payload):
             return business_error(self, NETWORK_RESPONSE_ID.DATABASE_NO_RESOURCE, "synthesis_unavailable", "Unavailable")
     elif self.path in (service.CHARACTER_STATUS_PATH, service.CHARACTER_DESCRIPTION_PATH):
         user_id = service.parse_user_id(payload)
-        character_id = database.player.supported_character(self.server.db, user_id)
-        if character_id is None:
-            self.error_reason = "save_missing_or_tutorial_state_unsupported"
-            self.respond(409, {"error": "save unavailable"})
-            return RESPONDED
-        if not self.require_starter_inventory(user_id):
+        if not require_save(self, user_id) or not self.require_starter_inventory(user_id):
             return RESPONDED
         try:
             data = character_detail.public_detail(
@@ -117,9 +106,7 @@ def dispatch(self, payload):
         update = self.path == service.CHARACTER_SETTING_UPDATE_PATH
         args = service.character_setting_request(payload, self.server.character_catalog, update=update)
         user_id = args[0]
-        if database.player.supported_character(self.server.db, user_id) is None:
-            self.error_reason = "save_missing_or_tutorial_state_unsupported"
-            self.respond(409, {"error": "save unavailable"})
+        if not require_save(self, user_id):
             return RESPONDED
         if update:
             if not database.character.update_character_settings(self.server.db, *args):
@@ -143,10 +130,7 @@ def dispatch(self, payload):
             }
     elif self.path == service.CHARACTER_COLLECTION_PATH:
         user_id = service.parse_user_id(payload)
-        character_id = database.player.supported_character(self.server.db, user_id)
-        if character_id is None:
-            self.error_reason = "save_missing_or_tutorial_state_unsupported"
-            self.respond(409, {"error": "save unavailable"})
+        if not require_save(self, user_id):
             return RESPONDED
         state = database.character.collection_state(self.server.db, user_id)
         if state is None:
@@ -157,10 +141,7 @@ def dispatch(self, payload):
         data = {"chara_array": character_collection.from_ids(owned, history, self.server.character_catalog)}
     elif self.path in (service.GACHA_PARAM_PATH, service.FRIEND_GACHA_PATH):
         user_id = service.parse_user_id(payload)
-        character_id = database.player.supported_character(self.server.db, user_id)
-        if character_id is None:
-            self.error_reason = "save_missing_or_tutorial_state_unsupported"
-            self.respond(409, {"error": "save unavailable"})
+        if not require_save(self, user_id):
             return RESPONDED
         if not getattr(self.server, "character_catalog", None):
             self.respond(503, {"error": "gacha definitions unavailable"})
@@ -186,19 +167,13 @@ def dispatch(self, payload):
             except gacha.RequestConflict:
                 self.respond(409, {"error": "request id conflict"})
                 return RESPONDED
-            except character_inventory.FormationUnavailable:
-                self.respond(409, {"error": "gacha unavailable"})
-                return RESPONDED
             except (LookupError, OverflowError):
                 self.respond(409, {"error": "gacha unavailable"})
                 return RESPONDED
             data = draw_protocol.response(gacha.DrawResult(characters))
     elif self.path == service.EQUIP_SAVE_PATH:
         user_id = service.parse_user_id(payload)
-        character_id = database.player.supported_character(self.server.db, user_id)
-        if character_id is None:
-            self.error_reason = "save_missing_or_tutorial_state_unsupported"
-            self.respond(409, {"error": "save unavailable"})
+        if not require_save(self, user_id):
             return RESPONDED
         if not self.server.character_catalog:
             self.respond(503, {"error": "formation definitions unavailable"})

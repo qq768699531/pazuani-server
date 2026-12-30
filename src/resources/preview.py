@@ -13,6 +13,8 @@ from collections import OrderedDict
 from functools import lru_cache
 from pathlib import Path
 
+from .preview_protocol import read_frame
+
 try:
     import UnityPy
     from UnityPy.exceptions import TypeTreeError, UnityVersionFallbackError
@@ -110,18 +112,6 @@ _RESIDENT_MANAGER_LOCK = threading.Lock()
 _RESIDENT_WORKER = None
 
 
-def _read_exact(stream, size):
-    chunks = []
-    remaining = size
-    while remaining:
-        chunk = stream.read(remaining)
-        if not chunk:
-            return None
-        chunks.append(chunk)
-        remaining -= len(chunk)
-    return chunks[0] if len(chunks) == 1 else b"".join(chunks)
-
-
 def _close_stream(stream):
     if stream is None:
         return
@@ -157,13 +147,7 @@ class _ResidentWorker:
     def _reader_loop(process, responses):
         try:
             while True:
-                header = _read_exact(process.stdout, 4)
-                if header is None:
-                    break
-                length = int.from_bytes(header, "big")
-                if not 1 <= length <= _RESIDENT_MAX_FRAME:
-                    break
-                body = _read_exact(process.stdout, length)
+                body = read_frame(process.stdout, 1, _RESIDENT_MAX_FRAME)
                 if body is None:
                     break
                 responses.put(("frame", body[0], body[1:]))
@@ -195,7 +179,7 @@ class _ResidentWorker:
             return
         self._stop_locked()
         command = self._command or [
-            sys.executable, "-E", "-m", "resources.preview_worker", "--resident"]
+            sys.executable, "-E", "-m", "resources.preview_worker"]
         responses = queue.Queue()
         try:
             process = subprocess.Popen(

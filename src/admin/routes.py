@@ -357,14 +357,14 @@ class AdminHandler:
                 return
             if parsed.path == "/admin/api/stars":
                 if not parsed.query:
-                    self.respond(200, {"stars": definitions.stars()})
+                    self.respond(200, {"stars": definitions.stars(self.server.db)})
                     return
                 query = parse_qs(parsed.query, keep_blank_values=True, strict_parsing=True)
                 if (set(query) - {"search", "page"} or any(len(values) != 1 for values in query.values())
                         or not re.fullmatch(r"[0-9]{1,10}", query.get("page", ["1"])[0])):
                     raise ValueError("invalid query")
                 self.respond(200, definitions.list_stars(
-                    query.get("search", [""])[0], int(query.get("page", ["1"])[0])))
+                    self.server.db, query.get("search", [""])[0], int(query.get("page", ["1"])[0])))
                 return
             attribute = _ATTRIBUTE_ICON.fullmatch(parsed.path)
             special = _SPECIAL_ICON.fullmatch(parsed.path)
@@ -410,7 +410,7 @@ class AdminHandler:
                 raise ValueError("query not allowed")
             match = _STAR_DETAIL.fullmatch(parsed.path)
             if match:
-                self.respond(200, definitions.star_definition(int(match[1])))
+                self.respond(200, definitions.star_definition(self.server.db, int(match[1])))
                 return
             raise LookupError("administration route not found")
         except (ValueError, LookupError, OSError, StorageError) as error:

@@ -3,10 +3,7 @@
 import copy
 
 from game import character_detail
-
-
-def _identifier(value):
-    return type(value) is int and 0 <= value < 2 ** 31
+from game.domain.numeric_rules import is_client_int
 
 
 def _index(rows, kind):
@@ -14,7 +11,7 @@ def _index(rows, kind):
         raise ValueError(f"{kind} definitions must be a nonempty list")
     result = {}
     for row in rows:
-        if (not isinstance(row, dict) or not _identifier(row.get("id"))
+        if (not isinstance(row, dict) or not is_client_int(row.get("id"))
                 or row["id"] in result):
             raise ValueError(f"invalid {kind} definition")
         result[row["id"]] = row
@@ -27,7 +24,7 @@ def type_indexes(rows):
     result = {}
     for kind, values in rows.items():
         if (not isinstance(values, list) or not values
-                or any(not _identifier(value) for value in values)
+                or any(not is_client_int(value) for value in values)
                 or len(set(values)) != len(values)):
             raise ValueError(f"invalid {kind} type indexes")
         result[kind] = frozenset(values)
@@ -39,7 +36,7 @@ def typed_parameter(reference, kind, indexes):
             or not isinstance(reference["param"], dict)):
         raise ValueError("invalid indexed skill reference")
     index = reference["type_index"]
-    if index is not None and (not _identifier(index) or index not in indexes[kind]):
+    if index is not None and (not is_client_int(index) or index not in indexes[kind]):
         raise ValueError(f"unknown {kind} type index: {index!r}")
     field = "em_geo" if kind == "special" else "em_cnattypeid"
     if field in reference["param"]:
@@ -73,7 +70,7 @@ def parse(skills, effects, indexes):
                 or any(not isinstance(skill[key], str) for key in ("name", "description"))):
             raise ValueError(f"invalid skill definition: skill_id={skill['id']}")
         effect_id = skill["effect_id"]
-        if not _identifier(effect_id) or effect_id not in effects:
+        if not is_client_int(effect_id) or effect_id not in effects:
             raise ValueError(f"skill effect association unavailable: skill_id={skill['id']} "
                              f"effect_id={effect_id!r}")
         effect = effects[effect_id]

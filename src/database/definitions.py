@@ -10,13 +10,9 @@ from . import definition_fields as fields
 from . import tables as t
 
 
-# 待核实映射。v8 的一星 ID 为 0，二星和三星仅在读取时补齐。
-STAR_LEVELS = {0: 1, 2: 2, 3: 3, 4: 4, 5: 5, 6: 6, 7: 7}
-
-
 _RULE_TABLES = {model.__tablename__: model for model in (
     t.CommanderProgressionRules, t.CharacterProgressionRules, t.CharacterSynthesisRules,
-    t.CharacterInitialValues, t.RecoveryRules, t.EconomyRules, t.BossCombatRules, t.HomeMenuRules,
+    t.CharacterInitialValues, t.RecoveryRules, t.EconomyRules, t.HomeMenuRules,
 )}
 _LIBRARIES = {"skill": (t.Skills, t.SkillEffects, t.SkillTypes),
               "special": (t.Specials, t.SpecialEffects, t.SpecialTypes)}
@@ -98,11 +94,11 @@ def read_connection(db, *, character_id=None):
                          em_spateffectid=row.effect_id)
         by_id[row.id]["special_override"] = {key: value for key, value in overrides.items() if value is not None}
     skills, effects, indexes = _read_libraries(db)
-    # Keep legacy IDs readable for characters assigned before the editor was retired.
-    levels = dict(db.fetch(t.Stars))
-    levels.update(STAR_LEVELS)
-    stars = [{"star_id": key, "star_level": level} for key, level in sorted(levels.items())]
-    return (characters, parameters, skills, effects, stars, collections, awakening_rules(db)), indexes
+    return (characters, parameters, skills, effects, stars(db), collections, awakening_rules(db)), indexes
+
+
+def stars(db):
+    return [row.record() for row in db.find(t.Stars, order_by=(t.Stars.star_id,))]
 
 
 def model_rules(db):

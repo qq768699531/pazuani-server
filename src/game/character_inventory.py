@@ -8,6 +8,7 @@ from game import character_definitions
 from game import character_growth
 from game import puzzle_rules
 from game import numeric_rules
+from game.domain.numeric_rules import is_client_int, validate_display_name
 from game import character_detail
 from game import commander_state
 import database
@@ -15,7 +16,6 @@ import database.character
 from game import recovery
 
 
-MAX_INT = 2 ** 31 - 1
 FORMATION_SLOTS = 5
 # MyPageEquip.GetNumTable uses this as capacity even before all presets exist.
 # Fifteen is the player's recollection ([G02](../../docs/V63000_PLAYER_FEEDBACK.md)).
@@ -28,10 +28,6 @@ class InventoryConflict(LookupError):
 
 class FavoriteError(InventoryConflict):
     """A character selected for consumption is now marked as a favorite."""
-
-
-def is_inventory_number(value):
-    return type(value) is int and 0 <= value <= MAX_INT
 
 
 def starter_inventory_initialized(db, user_id):
@@ -69,10 +65,10 @@ def encode_character(character):
     issues = _clone_issues(character)
     if issues:
         raise ValueError("invalid character instance: " + json.dumps(issues, ensure_ascii=True))
-    if (not isinstance(character, dict) or not is_inventory_number(character.get("char_id"))
-            or not is_inventory_number(character.get("serial_no"))
-            or not is_inventory_number(character.get("lv")) or character["lv"] == 0
-            or not is_inventory_number(character.get("exp"))
+    if (not isinstance(character, dict) or not is_client_int(character.get("char_id"))
+            or not is_client_int(character.get("serial_no"))
+            or not is_client_int(character.get("lv")) or character["lv"] == 0
+            or not is_client_int(character.get("exp"))
             or not isinstance(character.get("param"), dict)
             or character["param"].get("em_id") != character["char_id"]
             or type(character["param"].get("em_id")) is not int):
@@ -108,7 +104,7 @@ def acquire_starter(db, user_id, selection, character_id, catalog):
 
 
 def _initialize_player(transaction, user_id, character_id, catalog, display_name):
-    definitions = transaction.initial_definitions()
+    definitions = transaction.grant_definitions()
     character = character_definitions.stock_character(catalog, character_id, db=definitions)
     commander_rules = numeric_rules.load_commander_progression(definitions)
     initial_wallet = numeric_rules.load_economy_rewards(definitions)
@@ -123,7 +119,7 @@ def _initialize_player(transaction, user_id, character_id, catalog, display_name
     if display_name is None:
         display_name = home_rules["initial_display_name"]
     else:
-        numeric_rules.validate_display_name(display_name)
+        validate_display_name(display_name)
     transaction.create_home_settings(
         user_id, display_name, dict(home_rules["initial_settings"]), [], [])
     transaction.add_character(user_id, character["char_id"], character["serial_no"], data)
@@ -236,12 +232,12 @@ def validate_formation_costs(tx, user_id, catalog, changed):
 # 后排可以为空。编队费用取 CharacterParamResponse.cost (0x753F68)，与觉醒费用无关。
 def save_formation_in_transaction(transaction, user_id, equip_tbl_id, tables):
     """内部规范格式为 tblId 和 slotList；None 表示保留当前选择或空槽。"""
-    if (equip_tbl_id is not None and not is_inventory_number(equip_tbl_id)) or not isinstance(tables, list):
+    if (equip_tbl_id is not None and not is_client_int(equip_tbl_id)) or not isinstance(tables, list):
         raise ValueError("invalid formation")
     seen_tables = set()
     for table in tables:
         if (not isinstance(table, dict) or set(table) != {"tblId", "slotList"}
-                or not is_inventory_number(table["tblId"]) or table["tblId"] in seen_tables
+                or not is_client_int(table["tblId"]) or table["tblId"] in seen_tables
                 or not isinstance(table["slotList"], list)
                 or len(table["slotList"]) > FORMATION_SLOTS):
             raise ValueError("invalid formation table")
@@ -251,7 +247,7 @@ def save_formation_in_transaction(transaction, user_id, equip_tbl_id, tables):
             if slot is None:
                 continue
             if (not isinstance(slot, dict) or set(slot) != {"id", "sn"}
-                    or not is_inventory_number(slot["id"]) or not is_inventory_number(slot["sn"])):
+                    or not is_client_int(slot["id"]) or not is_client_int(slot["sn"])):
                 raise ValueError("invalid formation slot")
             key = (slot["id"], slot["sn"])
             if key in seen_characters:
@@ -444,8 +440,8 @@ def home_party_from_equipment(equipment):
             continue
         param = character.get("param")
         if (not isinstance(param, dict)
-                or not is_inventory_number(param.get("model_id"))
-                or not is_inventory_number(param.get("em_attribute"))):
+                or not is_client_int(param.get("model_id"))
+                or not is_client_int(param.get("em_attribute"))):
             raise LookupError("character appearance unavailable")
         party.append({"iImageNo": display_model(character), "iAttribute": param["em_attribute"]})
         occupied = True

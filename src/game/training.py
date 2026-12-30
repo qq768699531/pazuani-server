@@ -46,7 +46,7 @@ def start_tutorial_battle(db, user_id, catalog):
 
 def _stories(db, user, rows=None):
     if rows is None:
-        rows = story_progress.parts(db, user)
+        rows = story_progress.parts(db)
     played = set(database.player.played_story_events(db, user))
     for part in story_progress.unlocked(db, user, played, rows):
         row = rows[part]
@@ -409,7 +409,7 @@ def handle(db, user, action, payload, catalog):
                     rows = normal_battles.key_rows(tx, user, catalog, entry)
                     areas = normal_battles.listing(tx, user, rows, entry.stage)
                     return {"bSDCampaign": False, "area_array": areas}
-            rows = story_progress.parts(db, user)
+            rows = story_progress.parts(db)
             areas = [area for stage_info, area, _ in _stories(db, user, rows)
                      if stage_info["stage_id"] == payload["stage_id"]]
             if areas or any(row["stage_info"]["stage_id"] == payload["stage_id"] for row in rows.values()):
@@ -452,7 +452,7 @@ def handle(db, user, action, payload, catalog):
             or area in grace_battles.AREAS or area in cat_battles.AREAS):
         return _ordinary_battle(db, user, action, payload, catalog, area)
     if payload.get("cam_mode") is True or action == "battle_clr" and area in story_progress.STORY_IDS:
-        rows = story_progress.parts(db, user)
+        rows = story_progress.parts(db)
         for _, info, row in _stories(db, user, rows):
             if info["area_id"] == area:
                 if row.get("sequential"):

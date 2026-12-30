@@ -80,7 +80,7 @@ class StartupTest(unittest.TestCase):
                     pool.verify.assert_not_called()
                     serve.side_effect = None
                     main.main(runtime)
-                    self.assertIs(serve.call_args.args[3].mysql, pool)
+                    self.assertIs(serve.call_args.args[2].mysql, pool)
                     self.assertEqual(pool.close.call_count, 2)
 
     def test_isolated_http_without_protocol_keys_or_resource_files(self):

@@ -1,11 +1,16 @@
 """Domain-specific validators and calculators for editable provisional game rules."""
 
-import math
 from collections.abc import Mapping
 from types import MappingProxyType
 
+from .experience import ExperienceCurve
+
 
 MAX_CLIENT_INT = 2 ** 31 - 1
+
+
+def is_client_int(value, minimum=0):
+    return type(value) is int and minimum <= value <= MAX_CLIENT_INT
 
 
 def _keys(value, expected, label):
@@ -38,37 +43,13 @@ def _validate_experience_formula(formula, label):
     _integer(formula["quadratic"], label + ".quadratic")
 
 
-def commander_experience_required(level, formula):
-    if type(level) is not int or level < 1:
-        raise ValueError("invalid commander level")
-    _validate_experience_formula(formula, "commander experience formula")
-    offset = level - 1
-    quadratic = formula["quadratic"]
-    if quadratic and offset > math.isqrt(MAX_CLIENT_INT // quadratic):
-        raise OverflowError("commander level experience exceeds client range")
-    quadratic_cost = quadratic * offset * offset
-    remaining = MAX_CLIENT_INT - formula["base"] - quadratic_cost
-    linear = formula["linear"]
-    if remaining < 0 or linear and offset > remaining // linear:
-        raise OverflowError("commander level experience exceeds client range")
-    return formula["base"] + linear * offset + quadratic_cost
-
-
-def _cumulative_experience(level, formula):
-    completed_levels = level - 1
-    if completed_levels > MAX_CLIENT_INT // formula["base"]:
-        return MAX_CLIENT_INT + 1
-    return (formula["base"] * completed_levels
-            + formula["linear"] * completed_levels * (completed_levels - 1) // 2
-            + formula["quadratic"] * completed_levels * (completed_levels - 1)
-            * (2 * completed_levels - 1) // 6)
-
-
 def commander_cumulative_experience_for_level(level, formula):
     if type(level) is not int or level < 1:
         raise ValueError("invalid commander level")
     _validate_experience_formula(formula, "commander experience formula")
-    total = _cumulative_experience(level, formula)
+    if level - 1 > MAX_CLIENT_INT // formula["base"]:
+        raise OverflowError("cumulative commander experience exceeds client range")
+    total = ExperienceCurve(**formula).threshold(level)
     if total > MAX_CLIENT_INT:
         raise OverflowError("cumulative commander experience exceeds client range")
     return total
@@ -78,14 +59,7 @@ def commander_level_for_total_experience(total_experience, formula):
     if type(total_experience) is not int or not 0 <= total_experience <= MAX_CLIENT_INT:
         raise ValueError("invalid total commander experience")
     _validate_experience_formula(formula, "commander experience formula")
-    low, high = 1, total_experience + 2
-    while low + 1 < high:
-        middle = (low + high) // 2
-        if _cumulative_experience(middle, formula) <= total_experience:
-            low = middle
-        else:
-            high = middle
-    return low
+    return ExperienceCurve(**formula).level_for(total_experience)
 
 
 def add_total_experience(total_experience, amount):
@@ -98,99 +72,33 @@ def add_total_experience(total_experience, amount):
     return result
 
 
+def _validate_initial_experience(data, owner):
+    _integer(data["initial_level"], "initial " + owner + " level", minimum=1)
+    level = commander_level_for_total_experience(data["initial_total_experience"], data["experience_formula"])
+    if level != data["initial_level"]:
+        raise ValueError("initial " + owner + " experience does not match level")
+
+
 def _validate_commander_progression(data):
     _keys(data, ("initial_level", "initial_total_experience", "experience_formula",
                  "max_team_cost", "max_friends"), "commander progression")
-    _integer(data["initial_level"], "initial commander level", minimum=1)
-    _integer(data["initial_total_experience"], "initial commander experience")
-    _validate_experience_formula(data["experience_formula"], "commander experience formula")
-    if commander_level_for_total_experience(
-            data["initial_total_experience"], data["experience_formula"]) != data["initial_level"]:
-        raise ValueError("initial commander experience does not match level")
-    _validate_level_growth(data["max_team_cost"], "commander team cost",
-                           per_level_key="per_level", cap_key="cap")
-    _validate_level_growth(data["max_friends"], "commander friend limit",
-                           per_level_key="per_level", cap_key="cap")
-
-
-def _validate_linear_formula(formula, label, step, *, minimum):
-    _keys(formula, ("base", step), label)
-    _integer(formula["base"], label + ".base", minimum=minimum)
-    _integer(formula[step], label + "." + step)
-
-
-def _validate_level_growth(value, label, *, per_level_key, cap_key):
-    _keys(value, ("base", per_level_key, cap_key), label)
-    _integer(value["base"], label + ".base", minimum=1)
-    _integer(value[per_level_key], label + "." + per_level_key)
-    _integer(value[cap_key], label + "." + cap_key, minimum=value["base"])
-
-
-def _linear_formula_value(formula, step, index, label):
-    result = formula["base"] + formula[step] * index
-    if result > MAX_CLIENT_INT:
-        raise OverflowError(label + " exceeds client range")
-    return result
+    _validate_initial_experience(data, "commander")
+    for key, label in (("max_team_cost", "commander team cost"), ("max_friends", "commander friend limit")):
+        growth = data[key]
+        _keys(growth, ("base", "per_level", "cap"), label)
+        _integer(growth["base"], label + ".base", minimum=1)
+        _integer(growth["per_level"], label + ".per_level")
+        _integer(growth["cap"], label + ".cap", minimum=growth["base"])
 
 
 def _validate_character_progression(data):
-    _keys(data, ("initial_level", "initial_total_experience",
-                 "initial_reinforcement_rank", "initial_breakthrough_tier",
-                 "experience_formula",
-                 "attribute_growth_basis_points_per_level", "reinforcement",
-                 "breakthrough"),
+    _keys(data, ("initial_level", "initial_total_experience", "experience_formula", "breakthrough"),
           "character progression")
-    _validate_experience_formula(data["experience_formula"], "character experience formula")
-    _integer(data["attribute_growth_basis_points_per_level"],
-             "character attribute growth rate", maximum=10000)
-
-    reinforcement = data["reinforcement"]
-    _keys(reinforcement, ("max_rank", "required_level_formula", "material_cost_formula",
-                          "money_cost_formula", "attribute_bonus_basis_points_per_rank"),
-          "character reinforcement")
-    _integer(reinforcement["max_rank"], "character reinforcement max rank", minimum=1)
-    for name, step, minimum in (
-            ("required_level_formula", "per_rank", 1),
-            ("material_cost_formula", "per_rank", 1),
-            ("money_cost_formula", "per_rank", 0)):
-        _validate_linear_formula(reinforcement[name], "reinforcement " + name,
-                                 step, minimum=minimum)
-        _linear_formula_value(reinforcement[name], step,
-                              reinforcement["max_rank"] - 1, "reinforcement " + name)
-    _integer(reinforcement["attribute_bonus_basis_points_per_rank"],
-             "reinforcement attribute bonus", maximum=10000)
-
+    _validate_initial_experience(data, "character")
     breakthrough = data["breakthrough"]
-    _keys(breakthrough, ("max_tier", "required_level_formula", "material_cost_formula",
-                         "money_cost_formula", "level_cap_increase_per_tier",
-                         "attribute_bonus_basis_points_per_tier"),
-          "character breakthrough")
-    _integer(breakthrough["max_tier"], "character breakthrough max tier",
-             minimum=1, maximum=1000)
-    _integer(breakthrough["level_cap_increase_per_tier"],
-             "character level increase per breakthrough")
-    for name, step, minimum in (
-            ("required_level_formula", "per_tier", 1),
-            ("material_cost_formula", "per_tier", 1),
-            ("money_cost_formula", "per_tier", 0)):
-        _validate_linear_formula(breakthrough[name], "breakthrough " + name,
-                                 step, minimum=minimum)
-        _linear_formula_value(breakthrough[name], step,
-                              breakthrough["max_tier"] - 1, "breakthrough " + name)
-    _integer(breakthrough["attribute_bonus_basis_points_per_tier"],
-             "character breakthrough attribute bonus", maximum=10000)
-
-    _integer(data["initial_level"], "initial character level", minimum=1)
-    _integer(data["initial_total_experience"], "initial character experience")
-    _integer(data["initial_reinforcement_rank"], "initial character reinforcement rank")
-    _integer(data["initial_breakthrough_tier"], "initial character breakthrough tier")
-    if (data["initial_reinforcement_rank"] > reinforcement["max_rank"]
-            or data["initial_breakthrough_tier"] > breakthrough["max_tier"]):
-        raise ValueError("initial character progression exceeds configured limits")
-    if (commander_level_for_total_experience(
-                data["initial_total_experience"], data["experience_formula"])
-            != data["initial_level"]):
-        raise ValueError("initial character experience does not match level")
+    _keys(breakthrough, ("max_tier", "level_cap_increase_per_tier"), "character breakthrough")
+    _integer(breakthrough["max_tier"], "character breakthrough max tier", minimum=1, maximum=1000)
+    _integer(breakthrough["level_cap_increase_per_tier"], "character level increase per breakthrough")
 
 
 def character_max_level(progression, em_maxlv, breakthrough_tier=0):
@@ -213,13 +121,6 @@ def validate_character_level(level, progression, em_maxlv, breakthrough_tier=0):
     return level
 
 
-def character_experience_required(level, progression, em_maxlv, breakthrough_tier=0):
-    max_level = character_max_level(progression, em_maxlv, breakthrough_tier)
-    if type(level) is not int or not 1 <= level < max_level:
-        raise ValueError("character is at or outside its em_maxlv")
-    return commander_experience_required(level, progression["experience_formula"])
-
-
 def character_cumulative_experience_for_level(level, progression, em_maxlv,
                                               breakthrough_tier=0):
     max_level = character_max_level(progression, em_maxlv, breakthrough_tier)
@@ -234,86 +135,7 @@ def character_level_for_total_experience(total_experience, progression,
     if type(total_experience) is not int or not 0 <= total_experience <= MAX_CLIENT_INT:
         raise ValueError("invalid character total experience")
     max_level = character_max_level(progression, em_maxlv, breakthrough_tier)
-    low, high = 1, max_level + 1
-    formula = progression["experience_formula"]
-    while low + 1 < high:
-        middle = (low + high) // 2
-        if _cumulative_experience(middle, formula) <= total_experience:
-            low = middle
-        else:
-            high = middle
-    return low
-
-
-def character_reinforcement_cost(target_rank, progression):
-    _validate_character_progression(progression)
-    reinforcement = progression["reinforcement"]
-    if type(target_rank) is not int or not 1 <= target_rank <= reinforcement["max_rank"]:
-        raise ValueError("invalid character reinforcement rank")
-    offset = target_rank - 1
-    return {
-        "required_level": _linear_formula_value(
-            reinforcement["required_level_formula"], "per_rank", offset,
-            "reinforcement required level"),
-        "material_count": _linear_formula_value(
-            reinforcement["material_cost_formula"], "per_rank", offset,
-            "reinforcement material cost"),
-        "money_cost": _linear_formula_value(
-            reinforcement["money_cost_formula"], "per_rank", offset,
-            "reinforcement money cost"),
-    }
-
-
-def character_breakthrough_cost(target_tier, progression, em_maxlv):
-    _validate_character_progression(progression)
-    breakthrough = progression["breakthrough"]
-    if type(target_tier) is not int or not 1 <= target_tier <= breakthrough["max_tier"]:
-        raise ValueError("invalid character breakthrough tier")
-    offset = target_tier - 1
-    return {
-        "required_level": _linear_formula_value(
-            breakthrough["required_level_formula"], "per_tier", offset,
-            "breakthrough required level"),
-        "material_count": _linear_formula_value(
-            breakthrough["material_cost_formula"], "per_tier", offset,
-            "breakthrough material cost"),
-        "money_cost": _linear_formula_value(
-            breakthrough["money_cost_formula"], "per_tier", offset,
-            "breakthrough money cost"),
-        "new_max_level": character_max_level(progression, em_maxlv, target_tier),
-    }
-
-
-def character_attributes(level, progression, em_maxlv, base_attributes, *,
-                         breakthrough_tier=0,
-                         reinforcement_rank=0):
-    max_level = character_max_level(progression, em_maxlv, breakthrough_tier)
-    reinforcement = progression["reinforcement"]
-    if type(level) is not int or not 1 <= level <= max_level:
-        raise ValueError("character level is outside its level cap")
-    if (type(reinforcement_rank) is not int
-            or not 0 <= reinforcement_rank <= reinforcement["max_rank"]):
-        raise ValueError("invalid character reinforcement rank")
-    if not isinstance(base_attributes, Mapping):
-        raise ValueError("invalid character base attributes")
-    _keys(base_attributes, ("hp", "attack", "recovery"), "character base attributes")
-    result = {}
-    for name, base_value in base_attributes.items():
-        _integer(base_value, "character base attribute " + name, minimum=1)
-        value = base_value * (
-            10000 + progression["attribute_growth_basis_points_per_level"] * (level - 1)
-        ) // 10000
-        value = value * (
-            10000 + reinforcement["attribute_bonus_basis_points_per_rank"] * reinforcement_rank
-        ) // 10000
-        value = value * (
-            10000 + progression["breakthrough"][
-                "attribute_bonus_basis_points_per_tier"] * breakthrough_tier
-        ) // 10000
-        if value > MAX_CLIENT_INT:
-            raise OverflowError("character attribute exceeds client range")
-        result[name] = value
-    return result
+    return ExperienceCurve(**progression["experience_formula"]).level_for(total_experience, cap=max_level)
 
 
 def _validate_recovery(data):

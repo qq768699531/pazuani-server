@@ -10,7 +10,7 @@ from game import character_definitions
 from game import character_inventory
 from game import character_synthesis
 import database
-from database import definitions as definition_database
+from database import definitions as definition_database, tables
 from . import fixtures
 
 
@@ -717,6 +717,16 @@ class AdminDatabaseTests(unittest.TestCase):
         self.assertEqual(updated["values"]["em_spattribute"], "-2147483648")
         self.assertEqual(next(row for row in admin_database.skill_library(self.path)["effects"]
                               if row["id"] == special["id"])["revision"], updated["revision"])
+
+    def test_missing_star_is_not_filled_in_by_the_catalog_or_editor(self):
+        star_id = admin_database.character_detail(self.path, 1)["star_id"]
+        with connect(self.path) as db, db:
+            db.remove(tables.Stars, star_id=star_id)
+        self.assertNotIn(star_id, [row["star_id"] for row in admin_database.stars(self.path)])
+        with self.assertRaises(LookupError):
+            admin_database.star_definition(self.path, star_id)
+        with self.assertRaises(ValueError):
+            character_definitions.load(self.path)
 
     def test_fixed_star_choices_round_trip_without_changing_the_star_table(self):
         def stored():

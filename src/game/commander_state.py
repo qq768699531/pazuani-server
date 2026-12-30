@@ -1,13 +1,12 @@
 """Persisted commander XP with provisional, configuration-driven progression."""
 
-from game import numeric_rules
-from game import player_progress
-from game import recovery
-from game import server_clock
+from game import recovery, server_clock
+from game.domain.experience import ExperienceCurve
+from game.domain.numeric_rules import stamina_cap_for_commander_level
 
 
 def _curve(rules):
-    return player_progress.CommanderExperienceCurve(**rules["experience_formula"])
+    return ExperienceCurve(**rules["experience_formula"])
 
 
 def position(transaction, user_id, rules):
@@ -19,7 +18,7 @@ def position(transaction, user_id, rules):
 
 def recovery_rules(level, rules):
     return recovery.Rules(
-        numeric_rules.stamina_cap_for_commander_level(level, rules),
+        stamina_cap_for_commander_level(level, rules),
         rules["stamina_seconds_per_point"], rules["bp_cap"], rules["bp_seconds_per_point"])
 
 

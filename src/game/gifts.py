@@ -13,16 +13,13 @@ from game import gacha
 from game import server_clock
 from game import shop_limits
 from game import automatic_rewards
+from game.domain.numeric_rules import is_client_int
 
 
 # A first claim can lock the same empty inventory and progress ranges for
 # different users. Queue only 005 before taking a connection, not grant()
 # itself, which also runs inside battle and mail transactions.
 _claim_gate = Lock()
-
-
-def number(n, minimum=0):
-    return type(n) is int and minimum <= n < 2**31
 
 
 def text(s):
@@ -41,8 +38,8 @@ def material_map(rows):
         raise ValueError("进化素材必须为列表")
     for row in rows:
         if (not isinstance(row, dict) or set(row) != set(store.MATERIAL)
-                or not number(row["id"], 1) or row["id"] in result
-                or not all(number(row[k]) for k in store.MATERIAL[1:5])
+                or not is_client_int(row["id"], 1) or row["id"] in result
+                or not all(is_client_int(row[k]) for k in store.MATERIAL[1:5])
                 or not text(row["name"]) or not row["name"].strip() or not text(row["description"])):
             raise ValueError("进化素材定义不完整或编号重复")
         result[row["id"]] = tuple(row[k] for k in store.MATERIAL[1:])
@@ -55,14 +52,14 @@ def validate(rows, catalog, items, materials):
     for row in rows:
         if (not isinstance(row, dict) or set(row) != {*store.CAMPAIGN, "rewards"}
                 or not all(text(row[k]) for k in ("id", "title", "msg"))
-                or row["kind"] not in ("all", "return") or not number(row["starts"])
-                or not number(row["ends"]) or row["starts"] >= row["ends"]
-                or not number(row["days"]) or (row["kind"] == "return") != (row["days"] > 0)
+                or row["kind"] not in ("all", "return") or not is_client_int(row["starts"])
+                or not is_client_int(row["ends"]) or row["starts"] >= row["ends"]
+                or not is_client_int(row["days"]) or (row["kind"] == "return") != (row["days"] > 0)
                 or not isinstance(row["rewards"], list) or not row["rewards"]):
             raise ValueError("请检查活动类型、起止时间、离线天数及奖励清单")
         for r in row["rewards"]:
-            if (not isinstance(r, dict) or set(r) != set(store.REWARD) or not number(r["amount"], 1)
-                    or not number(r["level"]) or not number(r["id"])):
+            if (not isinstance(r, dict) or set(r) != set(store.REWARD) or not is_client_int(r["amount"], 1)
+                    or not is_client_int(r["level"]) or not is_client_int(r["id"])):
                 raise ValueError("奖励编号、数量或等级无效")
             kind, key = r["kind"], r["id"]
             if row["kind"] == "return" and kind != "item":

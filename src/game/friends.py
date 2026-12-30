@@ -10,6 +10,7 @@ from game import numeric_rules
 from game import preferences
 from game import server_clock
 from game import shop_limits
+from game.domain.numeric_rules import validate_display_name
 
 
 FRIEND_POINTS = 10
@@ -22,7 +23,7 @@ def _name(tx, user):
     settings = tx.home_settings(user)
     if not settings or not settings[0]:
         raise LookupError("missing player home name")
-    numeric_rules.validate_display_name(settings[0])
+    validate_display_name(settings[0])
     return settings[0]
 
 
@@ -31,7 +32,7 @@ def my_friends(db, user):
     if not records:
         raise LookupError("missing player home settings")
     name = records[0][0]
-    numeric_rules.validate_display_name(name)
+    validate_display_name(name)
     rows = []
     for _, other, number, *values in records:
         if other is None:  # The outer join preserves the caller with no friends.

@@ -89,7 +89,7 @@ def dispatch(db, data):
                      or action == "CreateTransaction" else "TransactionCompleteError")
         elif action in mobage_extras.ACTIONS:
             profile = mobage_account.profile(db, device, session) if session else None
-            return mobage_extras.handle(action, data, profile)
+            return mobage_extras.handle(action, profile)
         else:
             return None
         profile = mobage_account.profile(db, device, session)

@@ -47,16 +47,6 @@ def reconcile(db, panels, previous, models, pristine):
     changed = set()
     numbers = {}
     pending = []
-    # The old importer created tiers 4–7 only. Keep existing custom tiers intact.
-    if any(panel["stars"] == 3 for panel in panels.values()):
-        db.execute("INSERT IGNORE INTO stars(star_id,star_level) VALUES (3,3)")
-        if db.execute("SELECT star_level FROM stars WHERE star_id=3").fetchone()[0] != 3:
-            raise ValueError("star_id 3 is already assigned to a different tier")
-    for geo, old in puzzle_rules.SPECIAL_TEMPLATE_NAMES.items():
-        name, description = puzzle_rules.special_text(geo)
-        db.execute("""UPDATE specials SET name=%s WHERE id=%s AND name=%s AND description=%s
-            AND effect_id IN (SELECT id FROM special_effects WHERE em_geo=%s)""",
-                   (name, 2000 + geo, old, description, geo))
     specials = {name: key for name, key in db.execute(
         "SELECT name,min(id) FROM specials GROUP BY name HAVING count(*)=1")}
     skills = dict(db.execute("SELECT id,name FROM skills"))

@@ -7,7 +7,7 @@ from . import structured_values, tables
 from .activities import Activities
 from .card_queries import stored
 from .core import _require_save, _write_transaction, connect
-from .inventory import _add_character, _grace_capability, _starter_character, _read_character, normalize_character_uid
+from .inventory import CharacterGrants, grace_capacity, _read_character, normalize_character_uid
 from .player import BLACK_SCROLL
 from .tables import (
     CharacterInstances as Card, DrawMembers, DrawPoolConfig as PoolConfig, DrawRosters as Roster,
@@ -168,16 +168,13 @@ def configs(path):
         return read_configs(connection)
 
 
-class GachaTransaction:
+class GachaTransaction(CharacterGrants):
     def __init__(self, connection):
         self._connection = connection
         self.progress = Activities(connection)
 
-    def grant_definitions(self):
-        return self._connection.reader(shared=True)
-
     def grace_capability(self, character_id):
-        return _grace_capability(self.grant_definitions(), character_id)
+        return grace_capacity(self.grant_definitions(), character_id)
 
     def definition_connection(self):
         return self._connection
@@ -200,9 +197,6 @@ class GachaTransaction:
                 normalize_character_uid(unit)
         return row[0], result
 
-    def starter_character(self, user_id):
-        return _starter_character(self._connection, user_id)
-
     def character_settings(self, user_id, character_id):
         return self._connection.fetch(
                    tables.CharacterSettings, tables.CharacterSettings.auto_sell,
@@ -217,9 +211,6 @@ class GachaTransaction:
     def inventory_capacity(self, user_id, character_id):
         total, owned, previous = self._connection.execute(_capacity(user_id, character_id)).fetchone()
         return total, max((n for n in (owned, previous) if n is not None), default=None)
-
-    def add_character(self, user_id, character_id, serial_no, data):
-        _add_character(self._connection, user_id, character_id, serial_no, data)
 
     def record_draw(self, user_id, request_id, count, result):
         _require_save(self._connection, user_id)
