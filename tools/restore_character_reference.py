@@ -2,11 +2,13 @@
 import argparse
 from pathlib import Path
 import re
-from tools.research_db import apply_fields, configured, research_transaction
+from sqlalchemy import select
+
+from tools.research_db import SEED_TABLES, apply_fields, configured, research_transaction
 
 from game import character_definitions
 from game.character_collection import is_artwork_only
-from database import definitions
+from database import definitions, tables
 from tools.character_data import character_reference
 from tools import restore_characters
 from tools import skill_research
@@ -123,21 +125,23 @@ def fill_image_fields(db, templates):
     return changed
 
 
+def _character_defaults(db):
+    # 未命名武将的初始技能用来识别默认值。仅匹配同一武将、同一栏位，保留编辑指定的技能。
+    characters = SEED_TABLES[tables.Characters]
+    skills = SEED_TABLES[tables.CharacterSkills]
+    rows = db.execute(select(characters.c.id, characters.c.name, skills.c.skill_1, skills.c.skill_2,
+                             skills.c.skill_3, skills.c.skill_4)
+                      .join(skills, skills.c.id == characters.c.id)).fetchall()
+    generated = {skill for _, name, *slots in rows if re.fullmatch(r"Character [0-9]+", name) for skill in slots}
+    names = {key: name for key, name, *_ in rows}
+    templates = {(key, pos, skill) for key, _, *slots in rows for pos, skill in enumerate(slots) if skill in generated}
+    return names, templates
+
+
 def restore(path, *, commit=False):
-    from database.mysql_definitions import seed_data
     rows = character_reference.records()
-    seed = seed_data()
-    # The skill catalog now includes reviewed abilities. Only slots of unnamed
-    # template characters identify generated defaults, never the entire catalog.
-    defaults = {row[0]: row[1] for row in seed["characters"]["rows"]}
-    skills = seed["character_skills"]
-    positions = [skills["columns"].index(f"skill_{i}") for i in range(1, 5)]
-    generated = {row[i] for row in skills["rows"] if re.fullmatch(r"Character [0-9]+", defaults[row[0]])
-                 for i in positions}
-    # A skill used as a template elsewhere may be an editor's choice here.
-    templates = {(row[0], pos, row[i]) for row in skills["rows"]
-                 for pos, i in enumerate(positions) if row[i] in generated}
     with research_transaction(path) as db:
+        defaults, templates = _character_defaults(db)
         pairs = character_reference.shiny_pairs()
         labels = {m: dict(name=title, attribute=attr)
                   for m, _, title, attr, _ in character_reference.portrait_labels()}

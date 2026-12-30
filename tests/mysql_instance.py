@@ -15,6 +15,7 @@ import pymysql
 
 from database.mysql_store import Pool, TABLES
 from database.paths import MySQLDatabase
+from tools.mysql_definitions import initialize
 
 
 class Instance:
@@ -56,7 +57,7 @@ class Instance:
             raise TimeoutError("test MySQL did not start")
         init.unlink()
         self.template = Pool(**self.options, database="pazuani_test")
-        self.template.verify(initialize=True)
+        initialize(self.template)
 
     def close(self):
         for _, pool in self.slots:

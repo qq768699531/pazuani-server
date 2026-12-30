@@ -100,8 +100,17 @@ class PublishTests(unittest.TestCase):
             self.release()
         self.system.assert_not_called()
 
+    def test_switch_removes_seed_from_active_program(self):
+        seed = self.current / "database/seed.json"
+        seed.parent.mkdir()
+        seed.write_bytes(b"{}")
+        self.old = remote.inventory(self.current, True)
+        self.release()
+        self.assertFalse(seed.exists())
+        self.assertEqual((self.assets / "asset").read_bytes(), b"keep")
+
     def test_custom_campaign_requires_import_before_switch(self):
-        self.files["database/seed.json"] = b"{}"
+        self.files["database/tables.py"] = b""
         runtime = self.base / "runtime"
         runtime.mkdir(exist_ok=True)
         (runtime / "battle_v63000.json").write_text("[]")

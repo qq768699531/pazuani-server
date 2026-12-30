@@ -4,7 +4,7 @@ import unittest
 from pathlib import Path
 
 from database.paths import MySQLDatabase
-from database.mysql_definitions import seed_data
+from tools.mysql_definitions import seed_data
 from game import character_definitions
 from tests import mysql_instance
 from tests.client_catalog import _snapshot, prepare

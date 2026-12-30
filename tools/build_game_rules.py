@@ -3,7 +3,7 @@
 import argparse
 import json
 
-from database.mysql_definitions import SEED
+from tools.mysql_definitions import SEED
 from tools import build_character_rules, campaign_data, story_data
 from tools.character_data import story_actors
 

@@ -131,20 +131,20 @@ def _serve(runtime, settings, recovery_rules, db, resource_root, catalog, origin
             preview.shutdown()
 
 
-# 首次使用先 configure，再对空库 initialize。已有库只需 check 和 serve。
+# 首次使用按 start.bat configure、init.bat、start.bat check 的顺序准备数据库。
 # 升级保留运行目录内的密钥、监听配置和资源版本。服务程序目录可独立替换。
 def cli(*, assets=None, default_runtime=None):
     parser = argparse.ArgumentParser(prog="pazuani-server", description="Pazuani server")
-    parser.add_argument("command", nargs="?", default="serve", choices=("configure", "initialize", "check", "serve"))
+    parser.add_argument("command", nargs="?", default="serve", choices=("configure", "check", "serve"))
     parser.add_argument("--runtime", required=default_runtime is None, default=default_runtime, type=Path)
     args = parser.parse_args()
     runtime = args.runtime.resolve()
     if args.command == "configure":
         configure(runtime)
-    elif args.command in ("initialize", "check"):
+    elif args.command == "check":
         Settings.load(runtime)
         with closing(Pool.from_runtime(runtime)) as pool:
-            pool.verify(initialize=args.command == "initialize")
+            pool.verify()
         print("HTTP configuration and MySQL verified")
     else:
         try:

@@ -5,8 +5,9 @@ from pathlib import Path
 
 from sqlalchemy import DDL, MetaData, column, func, inspect, select, table
 
-from database import mysql_definitions, tables as models
-from database.mysql_store import Pool, PRIMARY, BACKUP, TABLES, PLAYER_TABLES, directus_table
+from database import tables as models
+from database.mysql_store import Pool, PRIMARY, BACKUP, TABLES, directus_table
+from tools import mysql_definitions
 
 
 def copy_empty(pool, *, restore=False):
@@ -57,7 +58,8 @@ def add_boss_offer(pool):
     with pool.connection() as db:
         tables = pool.inspect_tables(db)
     offer = models.BossOffer.__table__
-    expected = (TABLES, TABLES - {offer.name}, PLAYER_TABLES, PLAYER_TABLES - {offer.name})
+    players = mysql_definitions.PLAYER_TABLES
+    expected = (TABLES, TABLES - {offer.name}, players, players - {offer.name})
     if set(tables) not in expected or set(tables.values()) != {"InnoDB"}:
         raise ValueError("unexpected player schema")
     if offer.name not in tables:
@@ -97,8 +99,10 @@ def main():
             add_boss_offer(pool)
         elif args.action in ("backup", "restore"):
             copy_empty(pool, restore=args.action == "restore")
+        elif args.action == "initialize":
+            mysql_definitions.initialize(pool)
         else:
-            pool.verify(initialize=args.action == "initialize")
+            pool.verify()
         if args.action == "add-boss-offer":
             print("boss_offer OK")
         else:

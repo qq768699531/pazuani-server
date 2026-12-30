@@ -205,7 +205,7 @@ def publish(base, archive):
         return
     if "game/requirements.txt" in changes:
         check_dependencies(archive.read("game/requirements.txt"))
-    if {"database/mysql_definitions.py", "database/tables.py", "database/seed.json"}.intersection(changes):
+    if {"database/rows.py", "database/tables.py"}.intersection(changes):
         for name in ("battle_v63000.json", "quest_v63000.json"):
             if (base / "runtime" / name).exists():
                 raise RuntimeError(f"Review and import {name} before switching to database schedules")

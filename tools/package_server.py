@@ -36,7 +36,6 @@ def program_files(root):
         for filename in ("index.js", "package.json"):
             path = source / "admin/directus" / ("directus-extension-pazuani-" + extension) / filename
             yield path.relative_to(root).as_posix(), path.relative_to(source).as_posix()
-    yield "src/database/seed.json", "database/seed.json"
     for tool in ("directus_avatars.py", "directus_characters.py", "render_avatars.py", "pazuani-avatar-sync.service"):
         yield "tools/" + tool, "tools/" + tool
 

@@ -6,12 +6,15 @@ from pathlib import Path
 
 from sqlalchemy import inspect, select
 
-from .rows import Definition
-from .tables import MODELS
+from database.evolution_materials import initial_rows
+from database.mysql_store import PRIMARY
+from database.rows import Definition
+from database.tables import GiftMaterials, MODELS
 
 
 SEED = Path(__file__).with_name("seed.json")
 TABLES = {name for name, model in MODELS.items() if issubclass(model, Definition)}
+PLAYER_TABLES = MODELS.keys() - TABLES
 CHARACTER_RULES = {"character_appearances", "battle_profiles", "evolution_routes", "evolution_recipes"}
 GAME_RULES = {"normal_campaign", "awakening_rules", "quest_map_override"}
 
@@ -21,6 +24,19 @@ def seed_data():
     if data.keys() != TABLES:
         raise ValueError("unexpected seed tables")
     return data
+
+
+def initialize(pool):
+    """仅空库或已建好玩家表的库需要导入。再次执行只校验已有完整库。"""
+    if pool.database not in (PRIMARY, "pazuani_test"):
+        raise ValueError("unexpected initialization target")
+    with pool.connection() as db:
+        engines = pool.inspect_tables(db)
+    if not engines:
+        _import_tables(pool, TABLES, True, create_players=True)
+    elif engines.keys() == PLAYER_TABLES and set(engines.values()) == {"InnoDB"}:
+        import_catalog(pool)
+    pool.verify()
 
 
 def import_catalog(pool, *, check_only=False):
@@ -34,7 +50,7 @@ def import_game_rules(pool, missing):
     return _import_tables(pool, missing, True)
 
 
-def _import_tables(pool, tables, initialize):
+def _import_tables(pool, tables, initialize, *, create_players=False):
     source = seed_data()
     data = {}
     for name in sorted(tables):
@@ -50,8 +66,12 @@ def _import_tables(pool, tables, initialize):
             if existing & tables:
                 raise ValueError("existing definitions")
             # MySQL 建表会隐式提交。先建完所有表，再在同一事务中写入并回读整组数据。
-            Definition.metadata.create_all(conn, tables=[MODELS[name].__table__ for name in data],
+            names = sorted(tables | PLAYER_TABLES) if create_players else data
+            Definition.metadata.create_all(conn, tables=[MODELS[name].__table__ for name in names],
                                            checkfirst=False)
+            if create_players:
+                conn.execute(GiftMaterials.__table__.insert(),
+                             [GiftMaterials(*row).record() for row in initial_rows()])
         elif not tables <= existing:
             raise ValueError("incomplete definition tables")
         for name, rows in data.items():

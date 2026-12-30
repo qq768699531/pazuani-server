@@ -11,12 +11,11 @@ from pymysql.constants import CLIENT
 from sqlalchemy import and_, column, create_engine, func, select, table
 from sqlalchemy.pool import NullPool
 
-from . import core, mysql_definitions, tables
+from . import core, tables
 from .access import ReadAccess, WriteAccess
 from .rows import Column, Row, schema
 
 TABLES = set(tables.MODELS)
-PLAYER_TABLES = TABLES - mysql_definitions.TABLES
 PRIMARY = "pazuani"
 BACKUP = "pazuani-backup"
 
@@ -168,9 +167,7 @@ class Pool:
         with self.lease() as db:
             yield Session(db)
 
-    def verify(self, *, initialize=False):
-        if initialize:
-            self._initialize()
+    def verify(self):
         with self.connection() as db:
             engines = self.inspect_tables(db)
             if set(engines) != TABLES or any(v != "InnoDB" for v in engines.values()):
@@ -191,22 +188,6 @@ class Pool:
             raise ValueError("unexpected MySQL instance")
         c = _TABLES.c
         return game_tables(db.execute(select(c.table_name, c.engine).where(c.table_schema == func.database())))
-
-    def _initialize(self):
-        if self.database not in (PRIMARY, "pazuani_test"):
-            raise ValueError("unexpected initialization target")
-        with self.connection() as db:
-            engines = self.inspect_tables(db)
-        if not engines:
-            from .evolution_materials import initial_rows
-            from .tables import GiftMaterials, MODELS
-            with self.engine.begin() as conn:
-                Row.metadata.create_all(conn, tables=[MODELS[name].__table__ for name in sorted(PLAYER_TABLES)],
-                                        checkfirst=False)
-                conn.execute(GiftMaterials.__table__.insert(),
-                             [GiftMaterials(*row).record() for row in initial_rows()])
-        if not engines or (set(engines) == PLAYER_TABLES and set(engines.values()) == {"InnoDB"}):
-            mysql_definitions.import_catalog(self)
 
 
 class _Reader(ReadAccess):

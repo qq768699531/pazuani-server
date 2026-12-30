@@ -6,7 +6,7 @@ import json
 from pathlib import Path
 import re
 from database import core
-from database.mysql_definitions import seed_data
+from tools.mysql_definitions import seed_data
 from tools.research_db import configured
 import unicodedata
 

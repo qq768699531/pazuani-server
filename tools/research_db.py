@@ -6,9 +6,9 @@ from sqlalchemy import DDL, MetaData, select
 
 from database import core, tables
 from database.access import compile_query
-from database.mysql_definitions import seed_data
 from database.mysql_store import Pool
 from database.paths import MySQLDatabase
+from tools.mysql_definitions import seed_data
 
 
 @contextmanager

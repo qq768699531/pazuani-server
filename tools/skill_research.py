@@ -4,7 +4,7 @@ from functools import cache
 import re
 
 from tools.character_data.character_sources import research_data
-from database.mysql_definitions import seed_data
+from tools.mysql_definitions import seed_data
 from game import puzzle_rules
 
 

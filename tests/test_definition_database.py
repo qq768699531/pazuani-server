@@ -23,7 +23,7 @@ from . import fixtures
 
 class DefinitionDatabaseTests(unittest.TestCase):
     def test_game_rules_installation_preserves_the_rest_of_the_schema(self):
-        from database.mysql_definitions import CHARACTER_RULES, GAME_RULES
+        from tools.mysql_definitions import CHARACTER_RULES, GAME_RULES
         from database.mysql_store import Pool, TABLES
         from tests.mysql_instance import instance
         from tools import publish_remote, rds
@@ -63,7 +63,7 @@ class DefinitionDatabaseTests(unittest.TestCase):
                     publish_remote.check_game_rules()
 
     def test_install_game_rules_after_character_tables(self):
-        from database.mysql_definitions import GAME_RULES
+        from tools.mysql_definitions import GAME_RULES
         from database.mysql_store import Pool, TABLES
         from tests.mysql_instance import instance
         from tools import rds
@@ -88,7 +88,8 @@ class DefinitionDatabaseTests(unittest.TestCase):
         from sqlalchemy import func, select
         from sqlalchemy.exc import IntegrityError
 
-        from database import mysql_definitions, tables
+        from database import tables
+        from tools import mysql_definitions
         from database.mysql_store import Pool, TABLES
         from tests.mysql_instance import instance
 
@@ -112,8 +113,16 @@ class DefinitionDatabaseTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "missing game rules"):
             pool.verify()
 
+    def test_initialized_database_needs_no_seed_for_verification_or_game_reads(self):
+        from tools import mysql_definitions
+
+        db = seed_db()
+        with mock.patch.object(mysql_definitions, "seed_data", side_effect=AssertionError("unexpected import")):
+            mysql_definitions.initialize(db.mysql)
+            self.assertTrue(character_definitions.load(db))
+
     def test_repeated_initialization_preserves_edits(self):
-        from database.mysql_definitions import import_catalog
+        from tools.mysql_definitions import import_catalog
         with tempfile.TemporaryDirectory() as directory:
             db = test_db(directory)
             with connect(db) as session, session:

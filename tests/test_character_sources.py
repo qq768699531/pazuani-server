@@ -3,7 +3,7 @@ from pathlib import Path
 import tempfile
 import unittest
 
-from database.mysql_definitions import seed_data
+from tools.mysql_definitions import seed_data
 from tools import build_game_rules
 from tools.character_data.character_sources import SOURCE_PATH, load_sources, research_data
 
