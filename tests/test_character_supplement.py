@@ -38,9 +38,9 @@ class GroupTests(unittest.TestCase):
         with core.connect(paths) as db, db:
             for model, color in zip((123, 127, 131, 135, 139), "紅蒼碧金紫"):
                 name, = db.execute("SELECT name FROM characters JOIN character_models USING(id) "
-                                   "WHERE model_id=?", (model,)).fetchone()
+                                   "WHERE model_id=%s", (model,)).fetchone()
                 self.assertEqual(name, color + "の歌舞伎題目")
-                db.execute("UPDATE characters JOIN character_models USING(id) SET name=? WHERE model_id=?",
+                db.execute("UPDATE characters JOIN character_models USING(id) SET name=%s WHERE model_id=%s",
                            (f"Character {model}", model))
         self.assertEqual(set(groups.restore(paths, True)), {123, 127, 131, 135, 139})
         with core.connect(paths) as db:
@@ -67,7 +67,7 @@ class GroupTests(unittest.TestCase):
                     s.name,a.name,b.name FROM characters c JOIN character_parameters p ON c.id=p.id
                     JOIN character_models m ON c.id=m.id JOIN character_skills k ON c.id=k.id
                     JOIN specials s ON k.special_id=s.id JOIN skills a ON k.skill_1=a.id
-                    JOIN skills b ON k.skill_2=b.id WHERE m.model_id=?""", (model,)).fetchone())
+                    JOIN skills b ON k.skill_2=b.id WHERE m.model_id=%s""", (model,)).fetchone())
             self.assertEqual(panel(3434)[1:4], (100, 100, 100))
             self.assertEqual(panel(3435)[1:4], (2682, 3440, 136))
             self.assertEqual(db.execute("SELECT em_remini FROM character_parameters JOIN character_models USING(id) WHERE model_id=3435")

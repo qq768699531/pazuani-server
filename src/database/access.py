@@ -2,13 +2,13 @@
 
 from functools import cache, lru_cache
 
-from sqlalchemy import bindparam, delete, literal_column, select, update
+from sqlalchemy import bindparam, delete, select, update
 from sqlalchemy.dialects import mysql
 
 from .rows import Row, SequenceNumber
 
 
-_DIALECT = mysql.dialect(paramstyle="qmark")
+_DIALECT = mysql.dialect(paramstyle="format")
 
 
 def compile_query(statement, lock):
@@ -18,15 +18,6 @@ def compile_query(statement, lock):
         elif lock == "share":
             statement = statement.suffix_with("FOR SHARE")
     return statement.compile(dialect=_DIALECT, compile_kwargs={"render_postcompile": True})
-
-
-@lru_cache(maxsize=256)
-def locked_select(query, lock):
-    # 复杂查询保留原有占位符和执行计划，锁和模型查询使用同一套 MySQL 编译规则。
-    if not lock or query.rstrip().upper().endswith("FOR UPDATE"):
-        return query
-    body = query.lstrip()[len("SELECT"):].lstrip()
-    return str(compile_query(select(literal_column(body)), lock)).rstrip()
 
 
 @lru_cache(maxsize=512)
@@ -63,6 +54,11 @@ def _write(model, operation, filters=(), changes=()):
 
 
 class ReadAccess:
+    def execute(self, statement):
+        stmt = compile_query(statement, self.lock)
+        params = stmt.params
+        return self._query(str(stmt).rstrip(), tuple(params[key] for key in stmt.positiontup))
+
     def mappings(self, statement):
         keys = statement.selected_columns.keys()
         return (dict(zip(keys, row, strict=True)) for row in self.execute(statement))

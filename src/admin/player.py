@@ -7,11 +7,13 @@ from datetime import datetime
 from database import commander, core, tables
 from database.activities import Activities
 from database.core import revision
+from database.mail import mail_details
 from database.restaurant import RestaurantTransaction
 from game import numeric_rules, restaurant
 from game.domain.recovery import Rules
+
 from . import progress
-from .records import MAIL_FIELDS, SQL, mail_record, require_player, validate_user_id
+from .records import MAIL_FIELDS, mail_record, require_player, validate_user_id
 
 
 _PREFERENCES = ("awake_picture", "rem_gacha", "rem_gacha_10", "rem_gacha_boss",
@@ -88,7 +90,6 @@ def _section(db, transaction, user_id, section):
 def player_state(path, user_id):
     validate_user_id(user_id)
     with core.connect(path) as db:
-        db.execute(SQL["begin_read"])
         require_player(db, user_id)
         transaction = commander.CommanderTransaction(db)
         return {key: _section(db, transaction, user_id, key) for key in _FIELDS}
@@ -100,7 +101,7 @@ def update_section(path, user_id, section, changes, expected):
             or not set(changes) <= _FIELDS[section] or not isinstance(expected, str)):
         raise ValueError("invalid player section changes")
     with core.connect(path) as db, db:
-        db.execute(SQL["begin_write"])
+        db.begin(write=True)
         require_player(db, user_id)
         transaction = _PlayerEdit(db)
         if section == "home":
@@ -143,8 +144,8 @@ def update_mail(path, user_id, uid, changes, expected):
             or not set(changes) <= set(MAIL_FIELDS) or not isinstance(expected, str)):
         raise ValueError("invalid mail changes")
     with core.connect(path) as db, db:
-        db.execute(SQL["begin_write"])
-        previous = db.execute(SQL["edit_mail"], (user_id, uid)).fetchone()
+        db.begin(write=True)
+        previous = db.execute(mail_details(user_id, uid)).fetchone()
         if previous is None:
             raise LookupError("mail not found")
         current = mail_record(previous)
@@ -180,4 +181,4 @@ def update_mail(path, user_id, uid, changes, expected):
             tables.PlayerMail,
             dict(subject=values['subject'], body=values['body'], received_at=date, is_html=int(values['is_html']), opened=int(values['opened'])),
             user_id=user_id, uid=uid)
-        return mail_record(db.execute(SQL["edit_mail"], (user_id, uid)).fetchone())
+        return mail_record(db.execute(mail_details(user_id, uid)).fetchone())

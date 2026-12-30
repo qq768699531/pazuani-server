@@ -3,7 +3,6 @@
 from game import character_definitions
 from game import puzzle_rules
 from database import definitions as definition_database
-from admin.records import SQL
 from admin.definitions import _available_skill, _missing_skills, _published_catalog, _skill_revision
 import database
 import database.core
@@ -52,7 +51,7 @@ def add_skill_presets(path, expected):
     if not isinstance(expected, list) or not expected or any(type(i) is not int for i in expected):
         raise ValueError("invalid skill preset selection")
     with database.core.connect(path) as db, db:
-        db.execute(SQL["begin_write"])
+        db.begin(write=True)
         records, indexes = definition_database.read_connection(db)
         skills, effects = records[2:4]
         if expected != _missing_skills(skills, effects, indexes):
@@ -80,7 +79,7 @@ def copy_skill(path, identifier, kind, source_id, expected):
             or kind not in ("skill", "special") or not isinstance(expected, str)):
         raise ValueError("invalid skill copy")
     with database.core.connect(path) as db, db:
-        db.execute(SQL["begin_write"])
+        db.begin(write=True)
         records, indexes = definition_database.read_connection(db)
         source = next((row for row in records[2] if row["id"] == source_id and row["kind"] == kind), None)
         if source is None:
@@ -142,7 +141,7 @@ def publish_rarities(db, catalog):
     with database.core.connect(db) as session, session:
         for key, record in catalog.items():
             star = record["param"]["rarity_id"]
-            session.execute("UPDATE characters SET star_id=? WHERE id=?", (star, key))
+            session.execute("UPDATE characters SET star_id=%s WHERE id=%s", (star, key))
 
 
 def publish_campaign(db, areas):
@@ -159,9 +158,9 @@ def publish_story(db, source):
     with database.core.connect(db) as session, session:
         session.execute("DELETE FROM story_schedule")
         session.execute("DELETE FROM story_actors")
-        session.executemany("INSERT INTO story_schedule VALUES (?,?,?)",
+        session.executemany("INSERT INTO story_schedule VALUES (%s,%s,%s)",
                             [(key, pos, json.dumps(value)) for pos, (key, value) in enumerate(parts.items())])
-        session.executemany("INSERT INTO story_actors VALUES (?,?)",
+        session.executemany("INSERT INTO story_actors VALUES (%s,%s)",
                             [(key, json.dumps(value)) for key, value in (story_actors.ACTORS | actors).items()])
 
 

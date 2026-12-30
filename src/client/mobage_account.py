@@ -57,7 +57,7 @@ def login(db, device_id, default_display_name, user_id=None):
 def profile(db, device_id, session_id):
     _identifier(device_id)
     _identifier(session_id)
-    with inventory_transaction(db, snapshot=True) as tx:
+    with inventory_transaction(db) as tx:
         current = tx.mobage_device(device_id)
         if not current or current[1] != session_id:
             raise LookupError("inactive Mobage session")

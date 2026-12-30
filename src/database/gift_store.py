@@ -1,12 +1,15 @@
 """Gift configuration and daily eligibility. Callers own the write transaction."""
-from uuid import uuid4
 
 from contextlib import contextmanager
+from uuid import uuid4
 
-from sqlalchemy import select
+from sqlalchemy import delete, select, update
 
 from . import core, tables
-from .core import _sql, shared_reader
+from .tables import (
+    ActivityProgress as Metric, EvolutionItems as Item, GiftCampaigns as Campaign,
+    GiftRewards as Reward, GiftRevision as Revision,
+)
 
 CAMPAIGN = ("id", "kind", "title", "msg", "starts", "ends", "days")
 REWARD = ("kind", "id", "amount", "level")
@@ -24,8 +27,10 @@ def login(tx, user, now):
         return
     tx.put(user, "gift.login", day)
     if previous >= 0:
-        conn = shared_reader(tx.definition_connection())
-        for campaign, in conn.execute(_sql("gift_qualified"), (now, now, day - previous)).fetchall():
+        conn = tx.definition_connection().reader(shared=True)
+        for campaign, in conn.execute(select(Campaign.id).where(
+                Campaign.kind == "return", Campaign.starts <= now, Campaign.ends > now,
+                Campaign.offline_days <= day - previous)).fetchall():
             key = "gift.earned." + campaign
             tx.put(user, key, tx.value(user, key) + 1)
 
@@ -37,13 +42,12 @@ def admin_configuration(db, *, publish):
             yield conn
     else:
         with core.connect(db) as conn, conn:
-            conn.execute(_sql("begin_gift_snapshot"))
-            yield core.snapshot_reader(conn)
+            yield conn.reader()
 
 
 def claim_reader(connection):
     # Take the revision first, as admin publication does, before items and campaigns.
-    reader = shared_reader(connection)
+    reader = connection.reader(shared=True)
     revision(reader)
     return reader
 
@@ -78,7 +82,10 @@ def valid_collection_number(number):
 
 
 def check_scheduled_rewards(reader, character, now, *, maximum=None, collection_no=None):
-    for campaign, ordinal, level in reader.execute(_sql("scheduled_character_rewards"), (now, character)):
+    for campaign, ordinal, level in reader.execute(select(Campaign.id, Reward.ordinal, Reward.unit_level)
+            .join(Reward, Reward.campaign == Campaign.id)
+            .where(Campaign.ends > now, Reward.kind == "character", Reward.resource_id == character)
+            .order_by(Campaign.position_no, Reward.ordinal)):
         try:
             if collection_no is not None and not valid_collection_number(collection_no):
                 raise ValueError("礼包武将需要正数图鉴号")
@@ -119,7 +126,9 @@ def _check_materials(conn, definitions):
     if not definitions:
         return
     proposed = {row["id"]: tuple(row[k] for k in MATERIAL[1:]) for row in definitions}
-    for key, *held in conn.execute(_sql("gift_inventory_materials")):
+    for key, *held in conn.reader().execute(select(
+            Item.evo_item_id, Item.ctgry_id, Item.icon_id, Item.price, Item.anitama,
+            Item.evolveitem_name, Item.evolveitem_message).distinct()):
         if key in proposed:
             conflicts = material_conflicts(held, proposed[key])
             if conflicts:
@@ -141,7 +150,7 @@ def replace(conn, rows, definitions, expected, *, now):
             raise ValueError("活动编号重复、失效或更改了礼包类型")
         # Only a return campaign reopened after expiry starts a new earning period.
         if old["kind"] == "return" and old["ends"] <= now < row["ends"]:
-            conn.execute(_sql("gift_retire_eligibility"), ("gift.earned." + key, "gift.claimed." + key))
+            conn.execute(delete(Metric).where(Metric.metric.in_(("gift.earned." + key, "gift.claimed." + key))))
             row["id"] = uuid4().hex
     conn.replace_all(tables.GiftMaterials, (tables.GiftMaterials(**mat) for mat in definitions))
     conn.replace_all(tables.GiftCampaigns, (
@@ -150,4 +159,4 @@ def replace(conn, rows, definitions, expected, *, now):
     conn.replace_all(tables.GiftRewards, (
         tables.GiftRewards(row["id"], i, *(reward[k] for k in REWARD))
         for row in rows for i, reward in enumerate(row["rewards"])))
-    conn.execute(_sql("gift_advance"))
+    conn.execute(update(Revision).where(Revision.id == 1).values(revision=Revision.revision + 1))

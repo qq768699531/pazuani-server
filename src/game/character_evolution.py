@@ -3,7 +3,6 @@
 from collections import Counter
 
 from database import definitions, gift_store
-from database.core import snapshot_reader
 from game import grace
 
 # Existing project rate. MyPageUICharaEvolutionConfirm reads Rarity.em_needmoneyev.
@@ -21,7 +20,7 @@ def available(tx, user, catalog):
     """Only show resolved routes with a complete, published material recipe."""
     owned = tx.evolution_candidates(user)
     conn = tx.definition_connection()
-    reader = snapshot_reader(conn)
+    reader = conn.reader()
     materials = {m["id"]: m for m in gift_store.materials(conn)}
     recipes = definitions.evolution_recipes(reader)
     result = {}

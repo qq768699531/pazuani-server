@@ -75,7 +75,7 @@ assert not {"admin", "host", "client", "web", "http.server"}.intersection(sys.mo
                 for entry in ("database/seed.json", "game/requirements.txt",
                               "client/service.py", "client/wire_protocol.py", "resources/resource_catalog.py",
                               "web/account_handler.py", "web/news/index.html", "host/__main__.py",
-                              "admin/statements.sql", "database/mysql_store.py",
+                              "database/tables.py", "database/mysql_store.py",
                               "admin/directus/directus-extension-pazuani-module/index.js",
                               "admin/directus/directus-extension-pazuani-hook/index.js",
                               "admin/directus/directus-extension-pazuani-players/index.js",

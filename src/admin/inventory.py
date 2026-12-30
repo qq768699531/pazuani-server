@@ -1,16 +1,41 @@
 """Management of owned instances and formations, never character definitions."""
 
+from sqlalchemy import func, select
+
 from database import character, core
+from database.card_queries import card_columns, same_card, stored
 from database.core import revision
 from database.inventory import _read_character, _update_character
+from database.tables import (
+    CharacterGraceCapabilities as Grace, CharacterInstanceNodes as Node, CharacterInstances as Card,
+    CharacterParameters as Parameters, Characters,
+)
 from game import character_inventory, character_synthesis, numeric_rules
 from game.domain import character_instance
+
 from .definitions import PAGE_SIZE
-from .records import SQL, require_player, validate_user_id
+from .records import require_player, validate_user_id
+
+
+_DEFINITION = (Characters.name, Parameters.em_maxlv, Grace.max_slots)
+
+
+def _page(user, page):
+    # 分页以库存实例为单位，关联节点后再分页会截断实例。
+    cards = (select(Card).where(Card.user_id == user).order_by(Card.char_id, Card.serial_no)
+             .limit(PAGE_SIZE).offset((page - 1) * PAGE_SIZE).subquery())
+    card = cards.c
+    return (select(*card_columns(card), *_DEFINITION).select_from(cards)
+            .outerjoin(Node, same_card(card, Node)).outerjoin(Characters, Characters.id == card.char_id)
+            .outerjoin(Parameters, Parameters.id == Characters.id).outerjoin(Grace, Grace.char_id == Characters.id)
+            .order_by(card.char_id, card.serial_no, Node.node))
 
 
 def _definition(db, char_id):
-    return db.execute(SQL["instance_definition"], (char_id,)).fetchone() or (None, None, None)
+    query = (select(*_DEFINITION).select_from(Characters)
+             .outerjoin(Parameters, Parameters.id == Characters.id)
+             .outerjoin(Grace, Grace.char_id == Characters.id).where(Characters.id == char_id))
+    return db.execute(query).fetchone() or (None, None, None)
 
 
 def _instance(row):
@@ -38,14 +63,12 @@ def instances(path, user_id, page=1):
     if type(page) is not int or not 1 <= page <= 2 ** 31:
         raise ValueError("invalid instance page")
     with core.connect(path) as db:
-        db.execute(SQL["begin_read"])
         require_player(db, user_id)
-        rows = db.execute(SQL["list_instances"],
-                          (user_id, PAGE_SIZE, (page - 1) * PAGE_SIZE)).fetchall()
+        rows = db.execute(_page(user_id, page)).fetchall()
         definitions = {row[0]: row[9:] for row in rows}
         decoded = character.CharacterInventoryTransaction.decode_instances(row[:9] for row in rows)
         return {
-            "total": db.execute(SQL["count_instances"], (user_id,)).fetchone()[0],
+            "total": db.execute(select(func.count()).select_from(Card).where(Card.user_id == user_id)).fetchone()[0],
             "page": page, "page_size": PAGE_SIZE,
             "instances": [_instance((data, key, serial, *definitions[key]))
                           for data, key, serial in decoded],
@@ -54,7 +77,7 @@ def instances(path, user_id, page=1):
 
 def _edit_definitions(db, changes):
     # Lock target definitions in stable order before reading any growth rules.
-    reader = core.shared_reader(db)
+    reader = db.reader(shared=True)
     keys = sorted({change["char_id"] for change in changes})
     definitions = {key: _definition(reader, key) for key in keys}
     fields = {field for change in changes for field in change["changes"]}
@@ -84,12 +107,13 @@ def update_instances(path, user_id, changes):
             raise ValueError("duplicate instance change")
         seen.add(key)
     with core.connect(path) as db, db:
-        db.execute(SQL["begin_write"])
+        db.begin(write=True)
         definitions, rules, limit = _edit_definitions(db, changes)
         require_player(db, user_id)
         for change in changes:
             key = (change["char_id"], change["serial_no"])
-            row = db.execute(SQL["instance"], (user_id, *key)).fetchone()
+            row = db.fetch(Card, Card.lv, Card.char_id, Card.serial_no,
+                           user_id=user_id, char_id=key[0], serial_no=key[1]).fetchone()
             if row is None:
                 raise LookupError("character instance not owned")
             row = (_read_character(db, user_id, *key), *row[1:], *definitions[key[0]])
@@ -131,10 +155,11 @@ def _formation(db, user_id):
 def formation(path, user_id):
     validate_user_id(user_id)
     with core.connect(path) as db:
-        db.execute(SQL["begin_read"])
         result = _formation(db, user_id)
         result["choices"] = [{"id": key, "sn": serial, "name": name}
-                             for key, serial, name in db.execute(SQL["owned_choices"], (user_id,))]
+                             for key, serial, name in db.execute(select(Card.char_id, Card.serial_no, Characters.name)
+                                 .outerjoin(Characters, Characters.id == Card.char_id)
+                                 .where(Card.user_id == user_id, ~stored(Card)).order_by(Card.char_id, Card.serial_no))]
         return result
 
 
@@ -144,7 +169,7 @@ def update_formation(path, user_id, changes, expected):
             or not set(changes) <= {"equip_tbl_id", "tables"} or not isinstance(expected, str)):
         raise ValueError("invalid formation changes")
     with core.connect(path) as db:
-        db.execute(SQL["begin_write"])
+        db.begin(write=True)
         with db:
             current = _formation(db, user_id)
             if current["revision"] != expected:

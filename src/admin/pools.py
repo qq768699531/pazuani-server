@@ -10,7 +10,6 @@ from game import draw_settings, server_clock
 def gacha_kinds(path, eligible, step_eligible):
     """Use the same effective switch as the editor, including scheduled pools."""
     with core.connect(path) as db, db:
-        db.execute(core._sql("begin_pool_snapshot"))
         now = server_clock.unix_seconds()
         tx = Activities(db)
         kinds = []
@@ -26,7 +25,6 @@ def gacha_kinds(path, eligible, step_eligible):
 
 def gacha_config(path, kind="friend", *, eligible=None):
     with core.connect(path) as db, db:
-        db.execute(core._sql("begin_pool_snapshot"))
         return draw_settings.read(db, kind, eligible)
 
 
@@ -47,7 +45,6 @@ def _pool_form(db, kind, eligible):
 
 def pool_form(path, kind, eligible):
     with core.connect(path) as db, db:
-        db.execute(core._sql("begin_pool_snapshot"))
         return _pool_form(db, kind, eligible)
 
 

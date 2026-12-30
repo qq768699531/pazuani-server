@@ -97,7 +97,7 @@ class PlayerStateTests(unittest.TestCase):
     def test_mail_without_reward_roundtrips_detail_version(self):
         mail.deliver(self.path, "one", "text", "Greetings", "Body", "2026-01-01T00:00:00Z", True)
         with database.core.connect(self.path) as conn, conn:
-            conn.execute("DELETE FROM mail_rewards WHERE user_id=? AND uid=?", ("one", "text"))
+            conn.execute("DELETE FROM mail_rewards WHERE user_id=%s AND uid=%s", ("one", "text"))
         row = admin_database.player_detail(self.path, "one")["mail"][0]
         self.assertIsNone(row["claimed"])
         self.assertTrue(row["is_html"])

@@ -152,7 +152,7 @@ class RecoveryTests(unittest.TestCase):
                     state = recovery.update_in_transaction(
                         transaction, "a", self.rules, resource="bp", amount=1, now=110)
                     self.assertEqual(state["bp"], 0)
-                    connection.execute("INSERT INTO battle_test VALUES (?)", ("a",))
+                    connection.execute("INSERT INTO battle_test VALUES (%s)", ("a",))
                     raise RuntimeError("battle failed")
         self.assertEqual(recovery.update(self.db, "a", self.rules, now=110)["bp"], 1)
         with database.core.connect(self.db) as connection:
@@ -165,7 +165,7 @@ class RecoveryTests(unittest.TestCase):
                 state = recovery.update_in_transaction(
                     transaction, "a", self.rules, resource="bp", amount=1, now=110)
                 self.assertEqual(state["bp"], 0)
-                connection.execute("INSERT INTO battle_test VALUES (?)", ("a",))
+                connection.execute("INSERT INTO battle_test VALUES (%s)", ("a",))
                 with self.assertRaises(LookupError):
                     recovery.update_in_transaction(
                         transaction, "a", self.rules, resource="bp", amount=1, now=110)

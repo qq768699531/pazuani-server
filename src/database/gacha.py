@@ -1,12 +1,19 @@
 from contextlib import contextmanager
 from typing import NamedTuple
 
-from . import tables
-from .core import _require_save, _sql, _write_transaction, connect, shared_reader
-from .inventory import _add_character, _grace_capability, _starter_character, _read_character, normalize_character_uid
-from . import structured_values
+from sqlalchemy import case, func, literal, select, update
+from sqlalchemy.dialects.mysql import insert
+
+from . import structured_values, tables
 from .activities import Activities
+from .card_queries import stored
+from .core import _require_save, _write_transaction, connect
+from .inventory import _add_character, _grace_capability, _starter_character, _read_character, normalize_character_uid
 from .player import BLACK_SCROLL
+from .tables import (
+    CharacterInstances as Card, DrawMembers, DrawPoolConfig as PoolConfig, DrawRosters as Roster,
+    DrawSerials, GachaConfig,
+)
 
 # 固定客户端入口与三期初始特赏。后续特赏编号不复用。
 EXTRA_TABS = {
@@ -89,6 +96,34 @@ def set_daily_free(connection, kind, count):
     connection.sync(tables.DailyDrawLimits(kind, count))
 
 
+def _friend_config():
+    config = GachaConfig
+    defaults = select(
+        literal("friend"), literal(0),
+        case((config.title == "ローカル無料テスト", "無料テスト"), else_=config.title),
+        case((config.description == "所持済み初期キャラのコピー", "対象の武将から抽選"), else_=config.description),
+    ).where(config.id == 1)
+    return insert(PoolConfig.__table__).prefix_with("IGNORE").from_select(
+        ["kind", "enabled", "title", "description"], defaults)
+
+
+def _close_empty():
+    kind = case((PoolConfig.kind == "rare_10", "rare"), else_=PoolConfig.kind)
+    members = select(DrawMembers.kind).where(DrawMembers.kind == kind).exists()
+    return update(PoolConfig).where(PoolConfig.enabled == 1, ~members).values(enabled=0)
+
+
+def _advance(key, expected):
+    return update(Roster).where(Roster.kind == key, Roster.revision == expected).values(revision=Roster.revision + 1)
+
+
+def _capacity(user, character):
+    last = (select(DrawSerials.last_serial)
+            .where(DrawSerials.user_id == user, DrawSerials.char_id == character).scalar_subquery())
+    latest = func.max(case((Card.char_id == character, Card.serial_no)))
+    return select(func.count(), latest, last).select_from(Card).where(Card.user_id == user)
+
+
 def initialize_gacha(path):
     """Return True only on the first creation of the fixed draw pools."""
     with _write_transaction(path) as connection:
@@ -99,10 +134,10 @@ def initialize_gacha(path):
                                ignore=True)
         # 即使所有池都已删除，仍保留版本和特赏编号，重启不重建。
         if connection.fetch(tables.DrawRosters, tables.DrawRosters.revision, kind='friend').fetchone():
-            connection.execute(_sql("close_empty_draw_pools"))
+            connection.execute(_close_empty())
             return False
         connection.add_all((tables.DrawRosters(roster_kind(k), 0) for k in POOL_KINDS), ignore=True)
-        connection.execute(_sql("seed_friend_config"))
+        connection.execute(_friend_config())
         configs = [
             *((kind, title, "対象の武将から抽選") for kind, title in EXTRA_TABS.items()),
             ("box", "BOXガチャ", "重複なし"),
@@ -111,7 +146,7 @@ def initialize_gacha(path):
             ("paid", "普通订单", "单抽或十连"),
         ]
         connection.add_all((tables.DrawPoolConfig(None, *config, None, None) for config in configs), ignore=True)
-        connection.execute(_sql("close_empty_draw_pools"))
+        connection.execute(_close_empty())
         return True
 
 
@@ -156,7 +191,6 @@ def boss_configuration(connection):
 @contextmanager
 def boss_panel_configuration(path, user):
     with connect(path) as connection:
-        connection.execute(_sql("begin_pool_snapshot"))
         if not Activities(connection).save_exists(user):
             raise LookupError("missing save")
         yield Activities(connection), boss_configuration(connection)
@@ -169,7 +203,6 @@ def read_configs(connection):
 
 def configs(path):
     with connect(path) as connection, connection:
-        connection.execute(_sql("begin_pool_snapshot"))
         return read_configs(connection)
 
 
@@ -179,7 +212,7 @@ class GachaTransaction:
         self.progress = Activities(connection)
 
     def grant_definitions(self):
-        return shared_reader(self._connection)
+        return self._connection.reader(shared=True)
 
     def grace_capability(self, character_id):
         return _grace_capability(self.grant_definitions(), character_id)
@@ -214,20 +247,18 @@ class GachaTransaction:
                    tables.CharacterSettings.auto_awake, user_id=user_id, char_id=character_id).fetchone() or (False, False)
 
     def awakening_targets(self, user_id, character_id, serial):
-        for (sn,) in self._connection.execute(_sql("draw_awakening_targets"), (user_id, character_id, serial)):
+        for (sn,) in self._connection.execute(select(Card.serial_no).where(
+                Card.user_id == user_id, Card.char_id == character_id, Card.serial_no < serial,
+                ~stored(Card)).order_by(Card.serial_no)):
             yield _read_character(self._connection, user_id, character_id, sn)
 
     def first_owned_character(self, user_id, character_id):
-        row = self._connection.execute(
-            _sql("gachatransaction_first_owned_character_01"),
-            (user_id, character_id),
-        ).fetchone()
+        row = self._connection.execute(select(Card.serial_no).where(
+            Card.user_id == user_id, Card.char_id == character_id).order_by(Card.serial_no).limit(1)).fetchone()
         return None if row is None else (row[0], _read_character(self._connection, user_id, character_id, row[0]))
 
     def inventory_capacity(self, user_id, character_id):
-        total, owned, previous = self._connection.execute(
-            _sql("gachatransaction_inventory_capacity_01"), (character_id, user_id)
-        ).fetchone()
+        total, owned, previous = self._connection.execute(_capacity(user_id, character_id)).fetchone()
         return total, max((n for n in (owned, previous) if n is not None), default=None)
 
     def add_character(self, user_id, character_id, serial_no, data):
@@ -239,6 +270,7 @@ class GachaTransaction:
         cursor = self._connection.add(tables.GachaDraws(None, user_id, request_id, count))
         self._connection.add_all(
             tables.GachaResultNodes(cursor.lastrowid, *row) for row in rows)
+
 
 @contextmanager
 def gacha_transaction(path):
@@ -263,7 +295,7 @@ def create_pool(path, title, kind="stepup"):
         raise ValueError("请填写有效卡池名称")
     with _write_transaction(path) as connection:
         if kind == "stepup":
-            numbers = [step_number(row[0]) for row in connection.execute(_sql("stepup_numbers"))]
+            numbers = [step_number(row[0]) for row in connection.execute(select(Roster.kind).where(Roster.kind.startswith("stepup")))]
             group = max(numbers, default=0) + 1
             if group >= 2**31:
                 raise ValueError("特赏编号已用尽")
@@ -289,7 +321,7 @@ def delete_locked(connection, kind):
     key = roster_kind(kind)
     if not any(roster_kind(other) == key for other in read_configs(connection)):
         revision = connection.fetch(tables.DrawRosters, tables.DrawRosters.revision, kind=key).fetchone()[0]
-        connection.execute(_sql("replace_draw_settings"), (key, revision))
+        connection.execute(_advance(key, revision))
         connection.remove(tables.DrawMembers, kind=key)
     return {"deleted": kind}
 
@@ -306,17 +338,16 @@ def read_roster(connection, kind):
 
 def pools_for(path, kind):
     with connect(path) as connection, connection:
-        connection.execute(_sql("begin_pool_snapshot"))
         return read_roster(connection, kind)
 
 
 def replace_entries(connection, kind, rows, expected):
     key = roster_kind(kind)
-    if connection.execute(_sql("replace_draw_settings"), (key, expected)).rowcount != 1:
+    if connection.execute(_advance(key, expected)).rowcount != 1:
         raise ValueError("卡池已被修改，请重新读取后再编辑")
     connection.remove(tables.DrawMembers, kind=key)
     connection.add_all(tables.DrawMembers(None, key, char, weight) for char, weight in rows)
-    connection.execute(_sql("close_empty_draw_pools"))
+    connection.execute(_close_empty())
 
 
 def save_pools(path, kind, entries, expected, eligible):

@@ -2,7 +2,7 @@
 
 from database import gacha as pools, gift_store
 from database.activities import Activities
-from database.core import connect, snapshot_reader
+from database.core import connect
 from game import gacha, server_clock, shop_catalog
 from web.news import HTML_ROOT, event_page
 from web.news.activities import section, table
@@ -83,7 +83,7 @@ def render(path, db, catalog):
     if name == "special_prize":
         return event_page("戦国ガチャ", section("特賞", "現在、別枠の特賞はありません。"))
     with connect(db) as conn:
-        reader = snapshot_reader(conn)
+        reader = conn.reader()
         if name == "bag":
             items = shop_catalog.weekly_items(reader)
             return event_page("本サーバー無料週福袋",

@@ -36,7 +36,7 @@ def _apply_special(db, panel, specials, key, changed, current, updates):
                 raise ValueError("ambiguous empty special")
             specials["なし"] = no_special(db)
         special = specials.get(panel["special"])
-        if special and db.execute("DELETE FROM character_special_overrides WHERE id=?", (key,)).rowcount:
+        if special and db.execute("DELETE FROM character_special_overrides WHERE id=%s", (key,)).rowcount:
             changed.add(key)
         if special and special != current["special_id"]:
             updates["special_id"] = special
@@ -53,8 +53,8 @@ def reconcile(db, panels, previous, models, pristine):
             raise ValueError("star_id 3 is already assigned to a different tier")
     for geo, old in puzzle_rules.SPECIAL_TEMPLATE_NAMES.items():
         name, description = puzzle_rules.special_text(geo)
-        db.execute("""UPDATE specials SET name=? WHERE id=? AND name=? AND description=?
-            AND effect_id IN (SELECT id FROM special_effects WHERE em_geo=?)""",
+        db.execute("""UPDATE specials SET name=%s WHERE id=%s AND name=%s AND description=%s
+            AND effect_id IN (SELECT id FROM special_effects WHERE em_geo=%s)""",
                    (name, 2000 + geo, old, description, geo))
     specials = {name: key for name, key in db.execute(
         "SELECT name,min(id) FROM specials GROUP BY name HAVING count(*)=1")}
@@ -66,7 +66,7 @@ def reconcile(db, panels, previous, models, pristine):
         old = previous.get(raw, {})
         info = db.execute("""SELECT c.name,c.star_id,s.name FROM characters c
             JOIN character_parameters p ON c.id=p.id JOIN seed_characters s ON c.id=s.id
-            WHERE c.id=?""", (key,)).fetchone()
+            WHERE c.id=%s""", (key,)).fetchone()
         if not info:
             continue
         name, stars, original = info

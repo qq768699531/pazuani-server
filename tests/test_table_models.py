@@ -4,24 +4,22 @@ from dataclasses import fields, is_dataclass
 import tempfile
 import unittest
 
-from admin.records import SQL
 from database import core, mysql_store, tables
 from tests.fixtures import trace_sql
 from tests.mysql_instance import instance, test_db
 
 
 class TableModelTests(unittest.TestCase):
-    def test_mysql_prepares_all_custom_queries_against_the_mapped_schema(self):
-        with instance().template.lease() as connection, connection.cursor() as cur:
-            for statements in (core._STATEMENTS, SQL):
-                for name, statement in statements.items():
-                    if statement.startswith("START TRANSACTION"):
-                        continue
-                    with self.subTest(name=name):
-                        query, _ = mysql_store._bind(statement)
-                        query = query.replace("%s", "?").replace("%%", "%")
-                        cur.execute("PREPARE mapped_query FROM %s", (query,))
-                        cur.execute("DEALLOCATE PREPARE mapped_query")
+    def test_every_model_can_read_its_declared_columns(self):
+        from sqlalchemy import select
+        with instance().template.connection() as session:
+            for name, model in tables.MODELS.items():
+                with self.subTest(table=name):
+                    cursor = session.execute(select(model).limit(1))
+                    self.assertEqual(tuple(col[0] for col in cursor.description), model.columns())
+                    row = model.one(cursor)
+                    if row is not None:
+                        self.assertEqual(model(**row.record()), row)
 
     def test_schema_verification_covers_types_nullable_defaults_and_keys(self):
         from database.mysql_store import Pool

@@ -66,7 +66,7 @@ def handle(db, user, action, payload, catalog):
         serial = payload.get("serial_no")
         if type(serial) is not int or serial < 0 or catalog[key].get("resource_only") or key in grace.FOX_IDS:
             raise LookupError("unknown costume target")
-        with database.character.character_inventory_transaction(db, snapshot=True) as tx:
+        with database.character.character_inventory_transaction(db) as tx:
             unit = tx.synthesis_character(user, key, serial)
             tickets = database.activities.Activities(tx.definition_connection()).value(user, COSTUME_TICKET)
         if not unit:

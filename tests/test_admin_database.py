@@ -157,7 +157,7 @@ class AdminDatabaseTests(unittest.TestCase):
 
     def test_single_character_snapshot_and_list_revision(self):
         with connect(self.path) as db:
-            db.execute("INSERT INTO character_grace_capabilities (char_id,max_slots) VALUES (?,?) "
+            db.execute("INSERT INTO character_grace_capabilities (char_id,max_slots) VALUES (%s,%s) "
                        "ON DUPLICATE KEY UPDATE max_slots=2", (1, 2))
             db.commit()
             records, indexes = definition_database.read_connection(db, character_id=1)
@@ -433,7 +433,7 @@ class AdminDatabaseTests(unittest.TestCase):
                 ON e.id=effect_id WHERE em_cnattypeid=0""").fetchall(), (("",),))
             for name, wire in (("背水の陣LV3", 23), ("闘気・炎LV6", 76), ("ウォータームーブ", 110)):
                 self.assertEqual(db.execute("""SELECT em_cnattypeid FROM skills JOIN skill_effects e
-                    ON e.id=effect_id WHERE name=?""", (name,)).fetchone()[0], wire)
+                    ON e.id=effect_id WHERE name=%s""", (name,)).fetchone()[0], wire)
             db.execute("""UPDATE skill_effects SET em_cnattypeid=0 WHERE id IN
                 (SELECT effect_id FROM skills WHERE name IN ('背水の陣LV3','背水の陣LV2','闘気・炎LV6'))""")
             db.execute("UPDATE skills SET description='custom' WHERE name='背水の陣LV2'")

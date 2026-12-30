@@ -70,7 +70,7 @@ def _gift_hash(gift):
 
 
 def list_gifts(db, user_id, adv_part_id, event_type, catalog):
-    with database.inventory.inventory_transaction(db, snapshot=True) as inventory:
+    with database.inventory.inventory_transaction(db) as inventory:
         transaction = database.activities.Activities(inventory.definition_connection())
         if not transaction.save_exists(user_id):
             return None

@@ -1,16 +1,20 @@
 """Validated management operations on the unified database."""
 
-from dataclasses import dataclass
 import decimal
 import hashlib
 import json
 import math
 import re
+from dataclasses import dataclass
+
+from sqlalchemy import String, and_, case, cast, func, or_, select
 
 from database import tables, core, definition_fields, definitions as definition_database, gift_store
 from database.inventory import check_grace_capacity
+from database.mail import mail_details
 from game import character_definitions, character_synthesis, numeric_rules, puzzle_rules, server_clock, skill_definitions
-from .records import SQL, mail_record, validate_user_id
+
+from .records import mail_record, validate_user_id
 
 
 PAGE_SIZE = 50
@@ -99,12 +103,52 @@ class CharacterListing:
         return result
 
 
-def _list_page(db, statement, model, columns, sort, desc, filters, page, size):
-    if sort not in columns:
+def _list_page(db, query, model, sorts, sort, desc, page, size):
+    if sort not in sorts:
         raise ValueError("invalid sort")
-    # 左连接保留越界页的总数，排序字段和方向也作为参数传入。
-    rows = db.execute(statement, (*filters, sort, int(desc), (page - 1) * size, page * size)).fetchall()
+    # 总数和当前页使用同一组筛选条件。即使页码越界，左连接也能返回总数。
+    filtered = query.cte("filtered")
+    key = filtered.c[sort]
+    if sort == "name":
+        key = func.lower(key)
+    order = (key.desc() if desc else key, filtered.c[0])
+    numbered = select(filtered, func.row_number().over(order_by=order).label("position")).cte("numbered")
+    totals = select(func.count().label("total")).select_from(filtered).subquery()
+    bounds = numbered.c.position.between((page - 1) * size + 1, page * size)
+    statement = (select(totals.c.total, *(numbered.c[key] for key in filtered.c.keys()))
+                 .select_from(totals).outerjoin(numbered, bounds).order_by(numbered.c.position))
+    rows = db.execute(statement).fetchall()
     return rows[0][0], [model(*row[1:]) for row in rows if row[1] is not None]
+
+
+def _range(query, column, low, high):
+    if low is not None:
+        query = query.where(column >= low)
+    if high is not None:
+        query = query.where(column <= high)
+    return query
+
+
+def _characters(search, excluded, attribute, star_level):
+    c, p, k = tables.Characters, tables.CharacterParameters, tables.CharacterSkills
+    s, o, g = tables.Stars, tables.CharacterSpecialOverrides, tables.CharacterGraceCapabilities
+    level = case(definition_database.STAR_LEVELS, value=c.star_id, else_=s.star_level)
+    query = (select(c.id, c.name, c.star_id, level.label("star_level"), p.em_attribute.label("attribute"),
+                    k.special_id, k.skill_1, k.skill_2, k.skill_3, k.skill_4, o.geo,
+                    o.attribute.label("special_attribute"), o.icon_id, o.effect_id, c.collection_no, g.max_slots)
+             .select_from(c).join(p, p.id == c.id).join(k, k.id == c.id).outerjoin(s, s.star_id == c.star_id)
+             .outerjoin(o, o.id == c.id).outerjoin(g, g.char_id == c.id))
+    if search:
+        number = search.strip().casefold().removeprefix("no.").strip()
+        query = query.where(or_(func.instr(func.lower(c.name), func.lower(search)) > 0,
+                                cast(c.id, String) == search, cast(c.collection_no, String) == number))
+    if excluded:
+        query = query.where(c.id.not_in(list(excluded)))
+    if attribute is not None:
+        query = query.where(p.em_attribute == attribute)
+    if star_level is not None:
+        query = query.where(level == star_level)
+    return query
 
 
 def list_characters(path, search, page, excluded=(), page_size=CHARACTER_PAGE_SIZE, *,
@@ -114,13 +158,12 @@ def list_characters(path, search, page, excluded=(), page_size=CHARACTER_PAGE_SI
             or type(page) is not int or not 1 <= page <= 2 ** 31):
         raise ValueError("invalid search or page")
     with core.connect(path) as db:
-        db.execute(SQL["begin_read"])
-        number = search.strip().casefold().removeprefix("no.").strip()
-        filters = (search, number, json.dumps(list(excluded)), attribute, star_level,
-                   json.dumps(definition_database.STAR_LEVELS), id_min, id_max, collection_no_min, collection_no_max)
-        total, rows = _list_page(db, SQL["list_characters"], CharacterListing,
+        query = _characters(search, excluded, attribute, star_level)
+        query = _range(query, tables.Characters.id, id_min, id_max)
+        query = _range(query, tables.Characters.collection_no, collection_no_min, collection_no_max)
+        total, rows = _list_page(db, query, CharacterListing,
                                  {"id", "name", "collection_no", "attribute", "star_level"},
-                                 sort, desc, filters, page, page_size)
+                                 sort, desc, page, page_size)
         return {"total": total, "page": page, "page_size": page_size,
                 "characters": [row.summary() for row in rows]}
 
@@ -133,7 +176,6 @@ def character_detail(path, character_id, *, form=False):
     if type(character_id) is not int or character_id < 0:
         raise ValueError("invalid character id")
     with core.connect(path) as db:
-        db.execute(SQL["begin_read"])
         records, indexes = definition_database.read_connection(db, character_id=character_id)
         grace_max = _grace_max(db, character_id)
     catalog = character_definitions.parse(*records, indexes=indexes)
@@ -231,6 +273,21 @@ def _apply_statistics(reader, identifier, parameter, values):
     param.update(values)
 
 
+def _has_history():
+    sources = (tables.PlayerSaves, tables.CharacterInstances, tables.CharacterInstanceNodes,
+               tables.CharacterSettings, tables.GachaDraws, tables.GachaResultNodes, tables.StarterSelections,
+               tables.TutorialMissionEnemies)
+    slots = tables.CharacterFormationSlots
+    return select(or_(*(select(model).exists() for model in sources),
+                      select(slots.char_id).where(slots.char_id.is_not(None)).exists()))
+
+
+def _orphaned_model(model, identifier):
+    story, models = tables.StoryCharacters, tables.CharacterModels
+    return select(select(story.id).where(story.model_id == model).exists()
+                  & ~select(models.id).where(models.id != identifier, models.model_id == model).exists())
+
+
 def _save_statistics(db, identifier, param):
     db.change(tables.CharacterParameters, {key: param[key] for key in (*_STATISTICS, "em_hpnow")}, id=identifier)
 
@@ -240,10 +297,9 @@ def _apply_initial(db, identifier, character, parameter, values, characters):
         model = values["model_id"]
         if model == 0 or not any(row["model_id"] == model for row in characters):
             raise ValueError("model must be used by an existing character")
-        if db.execute(SQL["any_player_character_history"]).fetchone()[0]:
+        if db.execute(_has_history()).fetchone()[0]:
             raise ValueError("model cannot be changed while player data or draw history exists")
-        if db.execute(SQL["orphaned_story_model"],
-                      (character["model_id"], identifier, character["model_id"])).fetchone()[0]:
+        if db.execute(_orphaned_model(character['model_id'], identifier)).fetchone()[0]:
             raise ValueError("model is referenced by a story character")
         character["model_id"] = model
         parameter["param"]["model_id"] = model
@@ -288,7 +344,7 @@ def _save_character(db, change, identifier, grace_values, row, parameter, collec
 
 
 def _published_catalog(db, catalog):
-    rules = definition_database.model_rules(core.snapshot_reader(db))
+    rules = definition_database.model_rules(db.reader())
     return character_definitions.apply_model_rules(catalog, rules)
 
 
@@ -297,7 +353,7 @@ def _statistics_catalog(db, identifier):
     # we actually edit. No earlier snapshot reads in this transaction.
     if db.fetch(tables.CharacterParameters, tables.CharacterParameters.id, id=identifier).fetchone() is None:
         raise LookupError("character not found")
-    return definition_database.read_connection(core.snapshot_reader(db))
+    return definition_database.read_connection(db.reader())
 
 
 def update_character_statistics(path, identifier, changes, expected):
@@ -307,8 +363,8 @@ def update_character_statistics(path, identifier, changes, expected):
         raise ValueError("invalid character statistics")
     values = _stat_values(changes)
     with core.connect(path) as db, db:
-        db.execute(SQL["begin_write"])
-        reader = core.shared_reader(db)
+        db.begin(write=True)
+        reader = db.reader(shared=True)
         if "em_maxlv" in values:
             # Match the grant path: pin the campaign revision before the catalog.
             gift_store.revision(reader)
@@ -332,7 +388,7 @@ def update_character_initial_values(path, identifier, changes, expected):
         raise ValueError("invalid character initial values")
     values = _initial_changes(changes)
     with core.connect(path) as db, db:
-        db.execute(SQL["begin_write"])
+        db.begin(write=True)
         records, indexes = definition_database.read_connection(db)
         character = next((row for row in records[0] if row["id"] == identifier), None)
         if character is None:
@@ -361,7 +417,7 @@ def _apply_character_fields(db, change, identifier, grace_values, collection, ro
         if type(number) is not int or not 0 <= number < 2 ** 31:
             raise ValueError("invalid collection number")
         if number != collection["collection_no"] and not gift_store.valid_collection_number(number):
-            gift_store.check_scheduled_rewards(core.shared_reader(db), identifier,
+            gift_store.check_scheduled_rewards(db.reader(shared=True), identifier,
                                                server_clock.unix_seconds(), collection_no=number)
         collection["collection_no"] = number
         parameter["param"]["book_no"] = number
@@ -384,8 +440,8 @@ def _apply_character_fields(db, change, identifier, grace_values, collection, ro
         if star_id != row["star_id"]:
             # read_connection already locked the definitions. The first consistent
             # read sees all grants committed before that lock, including storage.
-            owners = core.snapshot_reader(db).execute(
-                SQL["affected_star_owners"], (identifier,)).fetchone()[0]
+            owners = db.reader().execute(select(func.count(tables.CharacterInstances.user_id.distinct()))
+                           .where(tables.CharacterInstances.char_id == identifier)).fetchone()[0]
             if owners:
                 raise ValueError(f"武将 {identifier} 仍由 {owners} 名玩家持有，不能更改星级")
         row["star_id"] = star_id
@@ -475,8 +531,8 @@ def update_character_form(path, identifier, changes, expected):
         basic["special"] = special
     stats, initial = _stat_values(stats), _initial_changes(initial)
     with core.connect(path) as db, db:
-        db.execute(SQL["begin_write"])
-        reader = core.shared_reader(db)
+        db.begin(write=True)
+        reader = db.reader(shared=True)
         if basic.get("collection_no") == 0 or "em_maxlv" in stats:
             gift_store.revision(reader)
         records, indexes = definition_database.read_connection(db)
@@ -510,10 +566,10 @@ def update_characters(path, changes):
         raise ValueError("provide between 1 and 100 character changes")
     seen = set()
     with core.connect(path) as db, db:
-        db.execute(SQL["begin_write"])
+        db.begin(write=True)
         if any(isinstance(change, dict) and change.get("collection_no") == 0 for change in changes):
             # Lock the revision before definitions, in the same order as claims.
-            gift_store.revision(core.shared_reader(db))
+            gift_store.revision(db.reader(shared=True))
         records, indexes = definition_database.read_connection(db)
         catalog = character_definitions.parse(*records, indexes=indexes)
         characters = {row["id"]: row for row in records[0]}
@@ -562,26 +618,35 @@ def list_players(path, search, page, page_size=PAGE_SIZE, *,
             or type(page) is not int or not 1 <= page <= 2 ** 31):
         raise ValueError("invalid search or page")
     with core.connect(path) as db:
-        db.execute(SQL["begin_read"])
-        filters = (search, character_id, character_id_min, character_id_max)
-        total, rows = _list_page(db, SQL["list_players"], tables.PlayerSaves, {"user_id", "character_id"},
-                                 sort, desc, filters, page, page_size)
+        player = tables.PlayerSaves
+        query = _range(select(player), player.character_id, character_id_min, character_id_max)
+        if search:
+            query = query.where(func.instr(func.lower(player.user_id), func.lower(search)) > 0)
+        if character_id is not None:
+            query = query.where(player.character_id == character_id)
+        total, rows = _list_page(db, query, player, {"user_id", "character_id"}, sort, desc, page, page_size)
         return {"total": total, "page": page, "page_size": page_size,
                 "players": [row.record() for row in rows]}
+
+
+def _player_items(user):
+    item, master = tables.PlayerItems, tables.ItemMaster
+    return (select(item.item_id, func.coalesce(master.name, item.name), item.num).select_from(item)
+            .outerjoin(master, and_(master.item_id == item.item_id, master.use_item_id == item.use_item_id))
+            .where(item.user_id == user).order_by(item.item_id).limit(200))
 
 
 def player_detail(path, user_id):
     validate_user_id(user_id)
     with core.connect(path) as db:
-        db.execute(SQL["begin_read"])
         player = db.get(tables.PlayerSaves, user_id=user_id)
         if player is None:
             raise LookupError("player not found")
         wallet = db.fetch(
                      tables.PlayerWallets, tables.PlayerWallets.money, tables.PlayerWallets.anitama,
                      user_id=user_id).fetchone()
-        items = db.execute(SQL["player_items"], (user_id,)).fetchall()
-        mails = db.execute(SQL["player_mail"], (user_id,)).fetchall()
+        items = db.execute(_player_items(user_id)).fetchall()
+        mails = db.execute(mail_details(user_id)).fetchall()
         return {
             **player.record(),
             "wallet": None if wallet is None else {"money": wallet[0], "anitama": wallet[1]},
@@ -617,7 +682,7 @@ def update_player(path, user_id, changes):
     if not isinstance(changes, dict) or not changes or not set(changes) <= {"wallet", "items"}:
         raise ValueError("invalid player changes")
     with core.connect(path) as db, db:
-        db.execute(SQL["begin_write"])
+        db.begin(write=True)
         if db.fetch(tables.PlayerSaves, user_id=user_id).fetchone() is None:
             raise LookupError("player not found")
         if "wallet" in changes:
@@ -679,9 +744,11 @@ def _effect_revision(effect):
 
 
 def resource_ids(path, kind):
-    statement = {"model": "resource_models", "special": "resource_specials"}[kind]
+    model, special = tables.CharacterModels.model_id, tables.SpecialTypes.type_index
+    statement = {"model": select(model).where(model.between(1, 2147483647)).distinct(),
+                 "special": select(special + 1).where(special.between(0, 19))}[kind]
     with core.connect(path) as db:
-        return {row[0] for row in db.execute(SQL[statement])}
+        return {row[0] for row in db.execute(statement)}
 
 
 def _missing_skills(skills, effects, indexes):
@@ -729,8 +796,8 @@ def update_skill_type(path, identifier, name, description, expected):
             or any(ord(c) < 32 and c not in "\n\t" for c in name + description)):
         raise ValueError("invalid skill type text")
     with core.connect(path) as db, db:
-        db.execute(SQL["begin_write"])
-        if not db.execute(SQL["has_skill_type"], (identifier,)).fetchone():
+        db.begin(write=True)
+        if not db.fetch(tables.SkillTypes, type_index=identifier).fetchone():
             raise LookupError("unknown skill type")
         current = _type_rows(db, [identifier])[0]
         if expected != {key: current[key] for key in ("name", "description")}:
@@ -796,7 +863,7 @@ def update_skill_effect(path, identifier, kind, changes, expected):
         else:
             values[key] = _protocol_number(value)
     with core.connect(path) as db:
-        db.execute(SQL["begin_write"])
+        db.begin(write=True)
         with db:
             records, indexes = definition_database.read_connection(db)
             effect = next((row for row in records[3]
@@ -840,7 +907,7 @@ def update_skill_text(path, identifier, kind, name, description, expected):
             or any(ord(char) < 32 and char not in "\n\t" for char in name + description)):
         raise ValueError("invalid skill text")
     with core.connect(path) as db:
-        db.execute(SQL["begin_write"])
+        db.begin(write=True)
         with db:
             records, indexes = definition_database.read_connection(db)
             row = next((entry for entry in records[2]

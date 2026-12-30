@@ -195,7 +195,7 @@ class SynthesisTests(unittest.TestCase):
         from game import gacha
         from game import restaurant
         with database.core.connect(self.path) as db, db:
-            db.execute(database.core._sql("create_starter_selection"), ("one", 0))
+            db.add(database.tables.StarterSelections("one", 0))
         gacha.initialize(self.path)
         from database import activities
         fixtures.open_pool(self.path, "friend", [1])

@@ -7,7 +7,6 @@ from datetime import datetime, timezone
 
 from database import activities, gift_store
 from database.character import CharacterInventoryTransaction
-from database.core import snapshot_reader
 from database.mail import MailTransaction
 from game import battles, character_inventory, friends, numeric_rules, server_clock, wallet
 
@@ -135,7 +134,7 @@ def player(tx, user, catalog):
 def social(transaction, user, mode, catalog, prefix):
     # Both friends may already hold their own save locks. Read the display
     # data without locking the other save. Claims still use the writer.
-    tx = activities.Activities(snapshot_reader(transaction.definition_connection()))
+    tx = activities.Activities(transaction.definition_connection().reader())
     others = []
     rules = numeric_rules.load_commander_progression(tx.definition_connection())
     for friend in tx.friends(user):

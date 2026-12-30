@@ -7,7 +7,6 @@ from contextlib import nullcontext
 
 import database.activities
 import database.gift_store
-from database.core import snapshot_reader
 from game import battles, friends, gacha, normal_battles, puzzle_rules, raids, server_clock, wallet
 
 
@@ -234,7 +233,7 @@ def settle_expired_survival(tx, user, now):
     # The home transaction already owns the player's save lock. A missing
     # run must not lock the gap where a different player could insert one.
     connection = tx.definition_connection()
-    run = database.activities.Activities(snapshot_reader(connection)).expired_survival(user, now)
+    run = database.activities.Activities(connection.reader()).expired_survival(user, now)
     if run:
         wallet.change(tx, user, money=_survival_money(run))
         database.activities.Activities(connection).store(user, "survival.battle", None)

@@ -2,7 +2,11 @@
 
 # [数值证据](../../docs/CHARACTER_RESEARCH.md) 中的中间等级只作观测，不能直接作为满级值。
 
+from sqlalchemy import select, update
+
+from database.tables import CharacterParameters
 from game.character_growth import PAIRS
+from tools.research_db import SEED_TABLES
 from .character_sources import research_data
 
 
@@ -29,6 +33,7 @@ def complete_maxima(db, key, model, row, wiki):
         if high in row or high not in other or low not in row or row[low] != other.get(low):
             continue
         column = prefix + "max"
-        db.execute(f"""UPDATE character_parameters SET {column}=? WHERE id=?
-                       AND {column}=(SELECT {column} FROM seed_character_parameters WHERE id=?)""",
-                   (other[high], key, key))
+        seed = SEED_TABLES[CharacterParameters].c
+        original = select(seed[column]).where(seed.id == key).scalar_subquery()
+        db.execute(update(CharacterParameters).where(CharacterParameters.id == key,
+                   CharacterParameters.__table__.c[column] == original).values({column: other[high]}))

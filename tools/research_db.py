@@ -2,7 +2,10 @@
 from contextlib import closing, contextmanager
 from pathlib import Path
 
-from database import core
+from sqlalchemy import DDL, MetaData, select
+
+from database import core, tables
+from database.access import compile_query
 from database.mysql_definitions import seed_data
 from database.mysql_store import Pool
 from database.paths import MySQLDatabase
@@ -16,50 +19,59 @@ def configured(runtime):
         yield MySQLDatabase(pool, runtime, runtime)
 
 
+_CATALOG = (tables.Characters, tables.CharacterModels, tables.CharacterParameters, tables.CharacterSkills)
+_SEED = MetaData()
+SEED_TABLES = {m: m.__table__.to_metadata(_SEED, name=f"seed_{m.__tablename__}") for m in _CATALOG}
+
+
 @contextmanager
 def research_transaction(database):
     seed = seed_data()
     with core.connect(database) as session:
         created = []
         try:
-            for table in ("characters", "character_models", "character_parameters", "character_skills"):
-                session.execute(f"CREATE TEMPORARY TABLE seed_{table} LIKE {table}")
-                created.append(table)
-                markers = ",".join("?" for _ in seed[table]["columns"])
-                session.executemany(f"INSERT INTO seed_{table} ({','.join(seed[table]['columns'])}) VALUES ({markers})", seed[table]["rows"])
+            dialect = database.mysql.engine.dialect
+            for model, target in SEED_TABLES.items():
+                source = dialect.identifier_preparer.format_table(model.__table__)
+                create = DDL("CREATE TEMPORARY TABLE %(fullname)s LIKE %(source)s", context={"source": source})
+                session.execute(str(create.against(target).compile(dialect=dialect)))
+                created.append(target)
+                rows = seed[model.__tablename__]["rows"]
+                session.executemany(str(compile_query(target.insert(), None)), rows)
             session.commit()
-            for table in created:
-                session.execute(f"SELECT id FROM {table} ORDER BY id FOR UPDATE")
+            for model in _CATALOG:
+                session.execute(select(model.id).order_by(model.id).with_for_update())
             yield session
         finally:
             session.rollback()
-            for table in created:
-                session.execute(f"DROP TEMPORARY TABLE seed_{table}")
+            for target in created:
+                drop = DDL("DROP TEMPORARY TABLE %(fullname)s").against(target)
+                session.execute(str(drop.compile(dialect=dialect)))
 
 
 def pristine_characters(db, *, allow_displaced=False):
-    """Group imports check displaced names and portraits separately."""
-    def selection(prefix):
-        identity = "" if allow_displaced else "c.name,m.model_id,"
-        return f"""SELECT {identity}c.star_id,c.collection_no,m.awake_model_id,m.costume_model_id,
-                          p.*,k.special_id,k.skill_1,k.skill_2,k.skill_3,k.skill_4
-                   FROM {prefix}characters c JOIN {prefix}character_models m USING(id)
-                   JOIN {prefix}character_parameters p USING(id)
-                   JOIN {prefix}character_skills k USING(id)"""
-
-    return {row[0] for row in db.execute(
-        f"SELECT id FROM ({selection('')} INTERSECT {selection('seed_')}) AS matching")}
+    # 按主键逐表比较，避免对含长文本的整份图鉴做集合运算。换位导入单独核对名称和立绘。
+    key = tables.Characters.id
+    query = select(key)
+    displaced = {tables.Characters: "name", tables.CharacterModels: "model_id"} if allow_displaced else {}
+    for model, seed in SEED_TABLES.items():
+        live = model.__table__
+        if model is not tables.Characters:
+            query = query.join(live, live.c.id == key)
+        query = query.join(seed, seed.c.id == key).where(*(
+            col.is_not_distinct_from(seed.c[col.name]) for col in live.c
+            if not col.primary_key and col.name != displaced.get(model)))
+    return {identifier for identifier, in db.execute(query)}
 
 
 def character_fields(db, key, *, seed=False):
     """Compare research results against a single card, including its skill assignments."""
-    prefix = "seed_" if seed else ""
-    cursor = db.execute(f"""SELECT c.name AS em_name,c.star_id,m.model_id,p.*,k.special_id,
-                                   k.skill_1,k.skill_2,k.skill_3,k.skill_4
-                            FROM {prefix}characters c JOIN {prefix}character_models m USING(id)
-                            JOIN {prefix}character_parameters p USING(id)
-                            JOIN {prefix}character_skills k USING(id) WHERE c.id=?""", (key,))
-    return dict(zip((column[0] for column in cursor.description), cursor.fetchone()))
+    c, m, p, k = (SEED_TABLES[t].c if seed else t.__table__.c for t in _CATALOG)
+    query = (select(c.name.label("em_name"), c.star_id, m.model_id, *p,
+                    k.special_id, k.skill_1, k.skill_2, k.skill_3, k.skill_4)
+             .select_from(c.id.table).join(m.id.table, c.id == m.id)
+             .join(p.id.table, c.id == p.id).join(k.id.table, c.id == k.id).where(c.id == key))
+    return next(db.mappings(query))
 
 
 def apply_fields(db, key, changes):
@@ -67,13 +79,12 @@ def apply_fields(db, key, changes):
     groups = {}
     for field, value in changes.items():
         if field in ("em_name", "star_id"):
-            table = "characters"
+            table = tables.Characters
             field = "name" if field == "em_name" else field
         elif field in ("special_id", "skill_1", "skill_2", "skill_3", "skill_4"):
-            table = "character_skills"
+            table = tables.CharacterSkills
         else:
-            table = "character_parameters"
+            table = tables.CharacterParameters
         groups.setdefault(table, {})[field] = value
     for table, values in groups.items():
-        columns = ",".join(f"{column}=?" for column in values)
-        db.execute(f"UPDATE {table} SET {columns} WHERE id=?", (*values.values(), key))
+        db.change(table, values, id=key)

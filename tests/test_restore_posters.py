@@ -67,7 +67,7 @@ class PosterTests(unittest.TestCase):
         from tests.mysql_instance import test_db
         db = self.enterContext(connect(test_db(self.enterContext(tempfile.TemporaryDirectory()))))
         db.execute("DELETE FROM skills")
-        db.executemany("INSERT INTO skills(id,name,description,effect_id) VALUES (?,?,?,?)",
+        db.executemany("INSERT INTO skills(id,name,description,effect_id) VALUES (%s,%s,%s,%s)",
                        [(i,n,d,i) for i,(n,d) in enumerate([
             ("山に籠る者LV1", ""), ("山に籠る者LV2", ""), ("山に籠る者LV3", "custom"),
             ("山に籠る者LV9", ""), ("鷹の爪団総統", ""), ("聖の召喚LV3", ""), ("聖の召喚LV3", "")])])

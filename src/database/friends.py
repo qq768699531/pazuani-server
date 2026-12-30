@@ -1,10 +1,13 @@
 """Friend operations sharing a save transaction with capacity checks."""
 
-from contextlib import contextmanager
 import secrets
+from contextlib import contextmanager
 
+from sqlalchemy import select
+
+from . import player_queries as queries
 from . import tables
-from .core import _sql, _write_transaction, connect, snapshot_reader
+from .core import _write_transaction, connect
 from .inventory import InventoryTransaction
 
 
@@ -16,12 +19,12 @@ def _helper_number():
 def my_friend_data(db, user):
     """Read both sides of accepted friendships and their settings in one snapshot."""
     with connect(db) as connection:
-        return connection.execute(_sql("my_friend_data"), (user,)).fetchall()
+        return connection.execute(queries.friend_data(user)).fetchall()
 
 
 class Friends(InventoryTransaction):
     def public_id(self, user):
-        row = self._connection.execute(_sql("friend_public_id"), (user,)).fetchone()
+        row = self._connection.reader().fetch(tables.FriendIds, tables.FriendIds.public_id, user_id=user).fetchone()
         if row:
             return row[0]
         if not self.save_exists(user):
@@ -38,7 +41,8 @@ class Friends(InventoryTransaction):
                 return candidate
             # The initial snapshot can predate another registration of this
             # player. Read the winning row only after the unique key conflict.
-            current = self._connection.execute(_sql("lock_friend_public_id"), (user,)).fetchone()
+            current = self._connection.execute(select(tables.FriendIds.public_id).where(
+                tables.FriendIds.user_id == user).with_for_update()).fetchone()
             if current and (not numeric or current[0] == candidate):
                 return current[0]
             if numeric:
@@ -52,7 +56,7 @@ class Friends(InventoryTransaction):
     def account(self, number):
         # Don't take a gap lock on the unique index before inserting a new
         # mapping. Revalidate existing aliases with a current read.
-        reader = Friends(snapshot_reader(self._connection))
+        reader = Friends(self._connection.reader())
         if reader.registered_account(number) is not None:
             return self.registered_account(number)
         user = str(number)
@@ -61,10 +65,13 @@ class Friends(InventoryTransaction):
         return None
 
     def builtin_helpers(self):
-        return [row[0] for row in self._connection.execute(_sql("builtin_helpers"))]
+        helpers = tables.BuiltinHelpers
+        return [row[0] for row in self._connection.execute(select(helpers.user_id).join(
+            tables.PlayerSaves, tables.PlayerSaves.user_id == helpers.user_id).order_by(helpers.user_id))]
 
     def friends(self, user):
-        return dict(self._connection.execute(_sql("friend_list"), (user,)))
+        f = queries.friendships(user).c
+        return dict(self._connection.execute(select(f.other_id, f.since).order_by(f.since, f.other_id)))
 
     def incoming(self, user):
         return [r[0] for r in self._connection.fetch(
@@ -84,14 +91,14 @@ class Friends(InventoryTransaction):
         if action == "friend_pending_delete":
             self.cancel(user, other)
         elif action == "delete_friend":
-            self._connection.execute(_sql("friend_remove"), pair)
+            self._connection.remove(tables.Friendships, first_id=pair[0], second_id=pair[1])
             self.cancel(other, user)
         elif other in self.friends(user):
             return True
         elif action == "request_friend":
             if other in self.incoming(user):
                 return False
-            self._connection.execute(_sql("add_pending_friend_request"), (other, user))
+            self._connection.execute(queries.request(other, user))
         elif action == "approval_friend":
             if not self.cancel(other, user):
                 return False

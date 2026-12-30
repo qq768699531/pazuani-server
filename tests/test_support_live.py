@@ -141,9 +141,22 @@ class SupportLiveTests(SignedRequestCase):
             return [job.result() for job in jobs]
 
     def test_friends_refresh_helper_lists_together(self):
-        first, second = self.simultaneous(
-            ("request_battle_friend_list", "1", dict(big_boss=False)),
-            ("request_battle_friend_list", "2", dict(big_boss=False)))
+        # 两个玩家都完成预览后再首次写入，覆盖空索引上的并发插入。
+        ready = threading.Barrier(2, timeout=5)
+        put = database.activities.Activities.put
+
+        def save(tx, user, key, value):
+            if key == "support.listed":
+                ready.wait()
+            return put(tx, user, key, value)
+
+        with patch.object(database.activities.Activities, "put", save):
+            first, second = self.simultaneous(
+                ("request_battle_friend_list", "1", dict(big_boss=False)),
+                ("request_battle_friend_list", "2", dict(big_boss=False)))
+        with database.activities.transaction(self.db) as tx:
+            for user in ("1", "2"):
+                self.assertGreater(tx.value(user, "support.listed"), 0)
         for view, peer in ((first, 2), (second, 1)):
             row, = view["drawList"]
             self.assertEqual((row["param"]["friend_id"], row["point"], row["wanderer"]), (peer, 10, False))

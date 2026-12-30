@@ -124,7 +124,7 @@ class CharacterReferenceTests(unittest.TestCase):
     def test_previous_ordinary_mislabels_and_duplicate_shiny_choice(self):
         with connect(self.path) as db, db:
             for model, name in ((7232, "新・犬川荘助＋"), (8378, "指定金時＋")):
-                db.execute("UPDATE characters JOIN character_models USING(id) SET name=? WHERE model_id=?", (name, model))
+                db.execute("UPDATE characters JOIN character_models USING(id) SET name=%s WHERE model_id=%s", (name, model))
         restore_character_reference.restore(self.path, commit=True)
         models = {item["model_id"]: item for item in character_definitions.load(self.path).values()}
         self.assertEqual(models[7232]["name"], "新・犬川荘助")
@@ -205,10 +205,10 @@ class CharacterReferenceTests(unittest.TestCase):
         restore_fc2.restore(self.path, commit=True)
         with connect(self.path) as db, db:
             ids = dict(db.execute("SELECT name,id FROM skills"))
-            db.execute("UPDATE character_skills JOIN character_models USING(id) SET skill_1=?,skill_2=?,skill_3=?,skill_4=? "
+            db.execute("UPDATE character_skills JOIN character_models USING(id) SET skill_1=%s,skill_2=%s,skill_3=%s,skill_4=%s "
                        "WHERE model_id=23", (ids["斥候の達人LV1"], ids["斥候の達人LV3"],
                                              ids["戦術の達人LV3"], ids[""]))
-            db.execute("UPDATE character_skills JOIN character_models USING(id) SET skill_2=?,skill_3=?,skill_4=? "
+            db.execute("UPDATE character_skills JOIN character_models USING(id) SET skill_2=%s,skill_3=%s,skill_4=%s "
                        "WHERE model_id=252", (ids[""], ids[""], ids[""]))
         preview = restore_character_reference.restore(self.path)
         self.assertIn(252, preview)
@@ -227,7 +227,7 @@ class CharacterReferenceTests(unittest.TestCase):
         # match another position's generated default.
         with connect(self.path) as db, db:
             manual = (ids["戦術の達人LV3"], ids["ブロック減少無効"])
-            db.execute("UPDATE character_skills JOIN character_models USING(id) SET skill_2=?,skill_3=? WHERE model_id=252", manual)
+            db.execute("UPDATE character_skills JOIN character_models USING(id) SET skill_2=%s,skill_3=%s WHERE model_id=252", manual)
         self.assertEqual(restore_character_reference.restore(self.path, commit=True), [])
         with connect(self.path) as db:
             stored = db.execute("SELECT skill_2,skill_3 FROM character_skills JOIN character_models USING(id) WHERE model_id=252")

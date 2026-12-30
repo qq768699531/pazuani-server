@@ -64,7 +64,7 @@ class GraceTests(SignedRequestCase):
         only = stock[1, 0]
         self.assertEqual(only["grace"][0], ability(33))
         self.assertEqual(only["grace"][1]["em_grace_id"], -1)
-        with database.character.character_inventory_transaction(self.db, snapshot=True) as tx:
+        with database.character.character_inventory_transaction(self.db) as tx:
             self.assertEqual(tx.synthesis_character("1", 1, 0)["grace"], [ability(33)])
 
     def offer(self, *ids):
@@ -210,7 +210,7 @@ class GraceTests(SignedRequestCase):
             tx.replace_formation("1", 0, [dict(id=1, sn=0), None, None, None, None])
             tx.move_character("1", *fox, store=True)
         self.synth([6, -1], left=fox, expected=400)
-        with database.character.character_inventory_transaction(self.db, snapshot=True) as tx:
+        with database.character.character_inventory_transaction(self.db) as tx:
             self.assertEqual(tx.synthesis_character("1", *fox, stored=True)["grace"], [ability(6)])
 
     def test_two_targets_competing_for_reversed_foxes_get_one_complete_result(self):

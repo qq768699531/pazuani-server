@@ -110,7 +110,7 @@ class PublishTests(unittest.TestCase):
         self.system.assert_not_called()
 
     def test_missing_game_tables_stop_before_switch(self):
-        self.files["database/mysql_definitions.sql"] = b""
+        self.files["database/tables.py"] = b""
         with patch.object(remote.subprocess, "check_output", return_value=b"0\n"):
             with self.assertRaisesRegex(RuntimeError, "game rules"):
                 self.release()

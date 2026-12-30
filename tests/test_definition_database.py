@@ -84,6 +84,34 @@ class DefinitionDatabaseTests(unittest.TestCase):
             cur.execute("SELECT COUNT(*) FROM normal_campaign")
             self.assertEqual(cur.fetchone(), (137,))
 
+    def test_failed_rule_import_rolls_back_all_rows_and_fails_verification(self):
+        from sqlalchemy import func, select
+        from sqlalchemy.exc import IntegrityError
+
+        from database import mysql_definitions, tables
+        from database.mysql_store import Pool, TABLES
+        from tests.mysql_instance import instance
+
+        server = instance()
+        rules = mysql_definitions.GAME_RULES
+        with server.admin.cursor() as cur:
+            cur.execute("CREATE DATABASE failed_rules")
+        pool = Pool(**server.options, database="failed_rules")
+        self.addCleanup(pool.close)
+        tables.Row.metadata.create_all(pool.engine, tables=[tables.MODELS[k].__table__ for k in TABLES - rules])
+        seed = mysql_definitions.seed_data()
+        with pool.connection() as db, db:
+            db.add(tables.StoryEdits(*seed["story_edits"]["rows"][0]))
+        rows = seed["normal_campaign"]["rows"]
+        rows.append(rows[0])
+        with mock.patch.object(mysql_definitions, "seed_data", return_value=seed), self.assertRaises(IntegrityError):
+            mysql_definitions.import_game_rules(pool, rules)
+        with pool.connection() as db:
+            for name in rules:
+                self.assertEqual(db.execute(select(func.count()).select_from(tables.MODELS[name])).fetchone(), (0,))
+        with self.assertRaisesRegex(ValueError, "missing game rules"):
+            pool.verify()
+
     def test_repeated_initialization_preserves_edits(self):
         from database.mysql_definitions import import_catalog
         with tempfile.TemporaryDirectory() as directory:

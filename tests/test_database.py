@@ -72,7 +72,7 @@ class DatabaseTest(unittest.TestCase):
             self.assertTrue(database.player.delete_save(path, "one"))
             with database.core.connect(path) as connection:
                 self.assertEqual(connection.execute(
-                    "SELECT count(*) FROM tutorial_mission_enemies WHERE user_id = ?", ("one",)
+                    "SELECT count(*) FROM tutorial_mission_enemies WHERE user_id = %s", ("one",)
                 ).fetchone()[0], 0)
                 self.assertNotIn("parameters", {row[0] for row in connection.execute(
                     "SHOW COLUMNS FROM tutorial_mission_battles")})

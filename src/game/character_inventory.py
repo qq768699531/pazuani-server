@@ -174,7 +174,7 @@ def initialize_starter_inventory(db, user_id, character):
 
 
 def stock(db, user_id, catalog=None, *, path="stock", stored=False):
-    with database.character.character_inventory_transaction(db, snapshot=True) as transaction:
+    with database.character.character_inventory_transaction(db) as transaction:
         if not transaction.save_exists(user_id):
             return None
         rows = transaction.character_stock(user_id, stored=stored)
@@ -416,7 +416,7 @@ def _project_character(character, char_id, serial_no, catalog, selected, table_i
 
 
 def equip_data(db, user_id, catalog=None):
-    with database.character.character_inventory_transaction(db, snapshot=True) as transaction:
+    with database.character.character_inventory_transaction(db) as transaction:
         return equip_data_in_transaction(transaction, user_id, catalog)
 
 

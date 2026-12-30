@@ -1,53 +1,45 @@
 """MySQL 8 player and definition store with shared transactions."""
-from contextlib import contextmanager
-from functools import lru_cache
+
 import ipaddress
 import json
 import re
 import threading
+from contextlib import contextmanager
 
 import pymysql
 from pymysql.constants import CLIENT
-from sqlalchemy import create_engine
+from sqlalchemy import and_, column, create_engine, func, select, table
 from sqlalchemy.pool import NullPool
 
 from . import core, mysql_definitions, tables
-from .access import ReadAccess, WriteAccess, compile_query, locked_select
+from .access import ReadAccess, WriteAccess
 from .rows import Column, Row, schema
 
-MYSQL = core._STATEMENTS
 TABLES = set(tables.MODELS)
 PLAYER_TABLES = TABLES - mysql_definitions.TABLES
-_WRITES = {"begin_write", "begin_write_transaction"}
-_READS = {"begin_read", "inventory_transaction_01", "begin_pool_snapshot", "begin_gift_snapshot"}
 PRIMARY = "pazuani"
 BACKUP = "pazuani-backup"
 
 
-@lru_cache(maxsize=1024)
-def _bind(sql):
-    """Translate numbered and anonymous parameters, never their values."""
-    indexes = []
-    def marker(match):
-        index = int(match[1]) - 1 if match[1] else max(indexes, default=-1) + 1
-        indexes.append(index)
-        return "%s"
-    query = re.sub(r"\?(\d*)", marker, sql.replace("%", "%%"))
-    return query, indexes
+_TABLES = table("tables", column("table_schema"), column("table_name"), column("engine"),
+                schema="information_schema")
+_COLUMNS = table("columns", column("table_schema"), column("table_name"), column("column_name"),
+                 column("column_type"), column("is_nullable"), column("column_default"),
+                 column("extra"), column("ordinal_position"), schema="information_schema")
+_INDEXES = table("statistics", column("table_schema"), column("table_name"), column("column_name"),
+                 column("index_name"), column("seq_in_index"), schema="information_schema")
 
 
-def verify_columns(cur):
+def verify_columns(db):
     # 一次读取整库元数据。Directus 的不可见虚拟列不属于游戏的读写字段。
-    cur.execute("""SELECT c.table_name,c.column_name,c.column_type,c.is_nullable,c.column_default,
-                          c.extra,s.seq_in_index
-                   FROM information_schema.columns c
-                   LEFT JOIN information_schema.statistics s
-                     ON s.table_schema=c.table_schema AND s.table_name=c.table_name
-                     AND s.column_name=c.column_name AND s.index_name='PRIMARY'
-                   WHERE c.table_schema=DATABASE()
-                   ORDER BY c.table_name,c.ordinal_position""")
+    c, s = _COLUMNS.c, _INDEXES.c
+    stmt = (select(c.table_name, c.column_name, c.column_type, c.is_nullable, c.column_default,
+                   c.extra, s.seq_in_index)
+            .outerjoin(_INDEXES, and_(s.table_schema == c.table_schema, s.table_name == c.table_name,
+                                     s.column_name == c.column_name, s.index_name == "PRIMARY"))
+            .where(c.table_schema == func.database()).order_by(c.table_name, c.ordinal_position))
     actual = {name: [] for name in tables.MODELS}
-    for name, column, sql_type, nullable, default, extra, key in cur:
+    for name, column, sql_type, nullable, default, extra, key in db.execute(stmt):
         if name not in actual or ("VIRTUAL GENERATED" in extra and "INVISIBLE" in extra):
             continue
         actual[name].append(Column(column, sql_type, nullable == "YES", default, "auto_increment" in extra, key))
@@ -179,31 +171,33 @@ class Pool:
     def verify(self, *, initialize=False):
         if initialize:
             self._initialize()
-        with self.lease() as db, db.cursor() as cur:
-            self._check_instance(cur)
-            cur.execute("SELECT table_name,engine FROM information_schema.tables WHERE table_schema=DATABASE()")
-            tables = game_tables(cur.fetchall())
-            if set(tables) != TABLES or any(v != "InnoDB" for v in tables.values()):
+        with self.connection() as db:
+            engines = self.inspect_tables(db)
+            if set(engines) != TABLES or any(v != "InnoDB" for v in engines.values()):
                 raise ValueError("unexpected or incomplete MySQL schema")
-            verify_columns(cur)
-            cur.execute("SELECT 1 FROM story_edits WHERE id=1")
-            if not cur.fetchone():
+            verify_columns(db)
+            story, campaign = db.execute(select(
+                select(tables.StoryEdits.id).where(tables.StoryEdits.id == 1).exists(),
+                select(tables.NormalCampaign.area_id).exists(),
+            )).fetchone()
+            if not story:
                 raise ValueError("missing story settings")
+            if not campaign:
+                raise ValueError("missing game rules")
 
-    def _check_instance(self, cur):
-        cur.execute("SELECT DATABASE(), VERSION()")
-        name, version = cur.fetchone()
+    def inspect_tables(self, db):
+        name, version = db.execute(select(func.database(), func.version())).fetchone()
         if name != self.database or not version.startswith("8."):
             raise ValueError("unexpected MySQL instance")
+        c = _TABLES.c
+        return game_tables(db.execute(select(c.table_name, c.engine).where(c.table_schema == func.database())))
 
     def _initialize(self):
         if self.database not in (PRIMARY, "pazuani_test"):
             raise ValueError("unexpected initialization target")
-        with self.lease() as db, db.cursor() as cur:
-            self._check_instance(cur)
-            cur.execute("SELECT table_name,engine FROM information_schema.tables WHERE table_schema=DATABASE()")
-            tables = game_tables(cur.fetchall())
-        if not tables:
+        with self.connection() as db:
+            engines = self.inspect_tables(db)
+        if not engines:
             from .evolution_materials import initial_rows
             from .tables import GiftMaterials, MODELS
             with self.engine.begin() as conn:
@@ -211,38 +205,29 @@ class Pool:
                                         checkfirst=False)
                 conn.execute(GiftMaterials.__table__.insert(),
                              [GiftMaterials(*row).record() for row in initial_rows()])
-        if not tables or (set(tables) == PLAYER_TABLES and set(tables.values()) == {"InnoDB"}):
+        if not engines or (set(engines) == PLAYER_TABLES and set(engines.values()) == {"InnoDB"}):
             mysql_definitions.import_catalog(self)
 
 
 class _Reader(ReadAccess):
     def __init__(self, session, shared):
-        self.session = session
-        self.shared = shared
         self.lock = "share" if shared else None
         self._query = session._query
+
+    def execute(self, statement):
+        if not getattr(statement, "is_select", False):
+            raise ValueError("expected SELECT")
+        return super().execute(statement)
 
     def reader(self):
         # 首页传入的已是只读视图，嵌套读取沿用同一快照和锁级别。
         return self
-
-    def execute(self, sql, args=()):
-        if not isinstance(sql, str):
-            if not sql.is_select:
-                raise ValueError("expected SELECT")
-            return self.session.expression(sql, self.lock)
-        query = MYSQL.get(getattr(sql, "name", None), sql)
-        if not query.lstrip().upper().startswith("SELECT"):
-            raise ValueError("expected SELECT")
-        return self.session._query(locked_select(query, self.lock), args)
 
 
 class Session(WriteAccess):
     @property
     def lock(self):
         return "update" if self.write else None
-
-    statements = MYSQL
 
     def __init__(self, db):
         self.db = db
@@ -252,7 +237,7 @@ class Session(WriteAccess):
     def check_grant_star(self, key, star):
         # Only cache rows protected by this transaction's shared locks.
         if key not in self._grant_stars:
-            row = self.reader(shared=True).execute(core._sql("grant_character_star"), (key,)).fetchone()
+            row = self.reader(shared=True).fetch(tables.Characters, tables.Characters.star_id, id=key).fetchone()
             if row is None:
                 raise LookupError("character definition missing")
             self._grant_stars[key] = row[0]
@@ -283,51 +268,37 @@ class Session(WriteAccess):
         self.write = False
 
     def reader(self, *, shared=False):
+        """默认复用事务快照。发放等需要稳定配置的操作显式持有共享锁。"""
         return _Reader(self, shared)
 
     def _query(self, sql, args=(), *, many=False):
-        query, indexes = _bind(sql)
-        cur = self.db.cursor()
-        def bind(row):
-            values = row.values() if isinstance(row, Row) else row
-            return tuple(values[i] for i in indexes)
-
+        cursor = self.db.cursor()
         if many:
-            cur.executemany(query, [bind(row) for row in args])
+            cursor.executemany(sql, [row.values() if isinstance(row, Row) else row for row in args])
         else:
-            cur.execute(query, bind(args))
-        return cur
+            cursor.execute(sql, args)
+        return cursor
 
-    def expression(self, sql, lock):
-        stmt = compile_query(sql, lock)
-        params = stmt.params
-        return self._query(str(stmt).rstrip(), tuple(params[key] for key in stmt.positiontup))
+    def execute(self, statement, args=()):
+        if isinstance(statement, str):
+            return self._query(statement, args)
+        return super().execute(statement)
 
-    def executemany(self, sql, args):
-        return self.execute(sql, args, many=True)
+    def executemany(self, statement, rows):
+        return self._query(statement, rows, many=True)
 
-    def execute(self, sql, args=(), *, many=False):
-        if not isinstance(sql, str):
-            if args or many:
-                raise TypeError("bind expression values on the statement")
-            return self.expression(sql, self.lock)
-        key = getattr(sql, "name", None)
-        if key in _WRITES or key in _READS:
-            self.begin(write=key in _WRITES)
-            return
-        query = MYSQL.get(key, sql)
-        if (self.write and query.lstrip().upper().startswith("SELECT")
-                # Missing public IDs must not gap-lock the next registration.
-                and key not in {"gift_inventory_materials", "friend_public_id"}):
-            query = locked_select(query, self.lock)
+    def ensure_account(self, user):
+        if re.fullmatch(r"[1-9][0-9]{8}", user):
+            self.add(tables.MobageAccounts(int(user)), ignore=True)
 
-        if key in ("create_save_01", "account_display_name_initialize"):
-            user = args[0]
-            if re.fullmatch(r"[1-9][0-9]{8}", user):
-                self._query(MYSQL["ensure_account"], (user,))
+    def create_save(self, user, character):
+        self.ensure_account(user)
+        return self.add(tables.PlayerSaves(user, character), ignore=True)
+
+    def allocate_account(self):
         try:
-            return self._query(query, args, many=many)
+            return self.add(tables.MobageAccounts(None))
         except pymysql.Error as exc:
-            if key == "create_mobage_account" and exc.args[0] in (1062, 1264, 1467, 167):
+            if exc.args[0] in (1062, 1264, 1467, 167):
                 raise LookupError("Mobage user ID range exhausted") from None
             raise

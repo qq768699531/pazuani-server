@@ -11,25 +11,25 @@ from tests.test_simulated_routes import SignedRequestCase
 
 
 class FormationLiveTests(SignedRequestCase):
-    def _register_together(self, requests, *, sync_at="friend_assign"):
+    def _register_together(self, requests, *, lock_save=False):
         from unittest.mock import patch
         from database.mysql_store import Session
 
         ready = threading.Barrier(2, timeout=10)
-        from database.tables import FriendIds
-        execute, add = Session.execute, Session.add
+        from database.tables import FriendIds, PlayerSaves
+        fetch, add = Session.fetch, Session.add
 
-        def together(session, statement, *args, **kwargs):
-            if getattr(statement, "name", None) == sync_at and session.write and args[0] == ("guest",):
+        def together(session, model, *args, **kwargs):
+            if lock_save and model is PlayerSaves and session.write and kwargs.get("user_id") == "guest":
                 ready.wait()
-            return execute(session, statement, *args, **kwargs)
+            return fetch(session, model, *args, **kwargs)
 
         def register(session, row, **kwargs):
-            if sync_at == "friend_assign" and isinstance(row, FriendIds):
+            if not lock_save and isinstance(row, FriendIds):
                 ready.wait()
             return add(session, row, **kwargs)
 
-        with (patch.object(Session, "execute", together), patch.object(Session, "add", register),
+        with (patch.object(Session, "fetch", together), patch.object(Session, "add", register),
               ThreadPoolExecutor(max_workers=2) as workers):
             futures = [workers.submit(self.post, action, user, **params) for action, user, params in requests]
             return [f.result() for f in futures]
@@ -46,7 +46,7 @@ class FormationLiveTests(SignedRequestCase):
 
     def test_initial_alias_registration_race_returns_the_winning_number(self):
         # Both requests read the empty mapping before trying to lock the same save.
-        rows = self._register_together([("request_invite_code", "guest", {})] * 2, sync_at="_require_save_01")
+        rows = self._register_together([("request_invite_code", "guest", {})] * 2, lock_save=True)
         self.assertEqual(rows[0], rows[1])
         self.assertEqual(self.post("request_invite_code", "guest"), rows[0])
 

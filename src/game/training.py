@@ -7,7 +7,7 @@ from contextlib import nullcontext
 
 import database.activities
 import database.player
-from database.core import connect, snapshot_reader
+from database.core import connect
 from game import (
     battle_drops, battles, cat_battles, challenge_battles, character_definitions, event_battles,
     friends, gacha, grace_battles, normal_battles, puzzle_rules, server_clock, stage_rewards,
@@ -193,7 +193,7 @@ def _ordinary_battle(db, user, action, payload, catalog, area):
             row = normal_battles.key_rows(tx, user, catalog, normal_battles.KEY_AREAS[area], area=area)[area]
         else:
             ordinary = True
-            reader = snapshot_reader(tx.definition_connection())
+            reader = tx.definition_connection().reader()
             row = normal_battles.schedule(db, user, catalog, reader=reader).get(area)
         if row is None:
             raise LookupError("unknown ordinary battle area")
@@ -349,7 +349,7 @@ def handle(db, user, action, payload, catalog):
         # Read the saved key and target from one snapshot. Raid settlement
         # updates the boss before closing other players' outstanding attacks.
         with connect(db) as connection:
-            tx = database.activities.Activities(snapshot_reader(connection))
+            tx = database.activities.Activities(connection.reader())
             if not isinstance(payload.get("return_key"), str) or not payload["return_key"]:
                 raise ValueError("invalid return key")
             raid = tx.snapshot(user, "raid_run")
@@ -425,7 +425,7 @@ def handle(db, user, action, payload, catalog):
     # area_id=-1 for survival. The stage ID is only used for the result.
     if action == "useStamina" and type(area) is int and area == -1 and not pending:
         with connect(db) as connection:
-            reader = database.activities.Activities(snapshot_reader(connection))
+            reader = database.activities.Activities(connection.reader())
             return challenge_battles.survival_stamina(reader, user, payload)
     if type(area) is not int or not 0 < area < 2**31:
         raise ValueError("invalid area ID")

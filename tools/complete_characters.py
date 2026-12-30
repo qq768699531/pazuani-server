@@ -26,11 +26,11 @@ def import_rows(db, data, quests, guides):
     def put(key, model, name, row):
         star = row.get("stars")
         attr = puzzle_rules.ATTRIBUTES.index(row["attribute"]) if "attribute" in row else None
-        db.execute("UPDATE characters SET name=?,star_id=coalesce(?,star_id) WHERE id=?",
+        db.execute("UPDATE characters SET name=%s,star_id=coalesce(%s,star_id) WHERE id=%s",
                    (name, star, key))
-        db.execute("UPDATE character_models SET model_id=? WHERE id=?", (model, key))
+        db.execute("UPDATE character_models SET model_id=%s WHERE id=%s", (model, key))
         db.execute("""UPDATE character_parameters SET
-            em_attribute=coalesce(?,em_attribute),cost=coalesce(?,cost) WHERE id=?""",
+            em_attribute=coalesce(%s,em_attribute),cost=coalesce(%s,cost) WHERE id=%s""",
                    (attr, row.get("estimatedCost"), key))
         models[model] = key
         changed.add(key)
@@ -38,7 +38,7 @@ def import_rows(db, data, quests, guides):
             skills.append((key, row))
 
     def current(key):
-        return db.execute("""SELECT name,star_id,model_id FROM characters JOIN character_models USING(id) WHERE id=?""", (key,)).fetchone()
+        return db.execute("""SELECT name,star_id,model_id FROM characters JOIN character_models USING(id) WHERE id=%s""", (key,)).fetchone()
 
     # Resolve No.4889 before reusing its displaced model for No.4679.
     displaced = {4528: "識者・シャクシャイン", 4530: "忍者・田中新兵衛"}
@@ -47,7 +47,7 @@ def import_rows(db, data, quests, guides):
             number = int(raw)
             model = data[section][raw]
             donor = models.get(model)
-            target = db.execute("SELECT id FROM characters WHERE collection_no=?", (number,)).fetchone()
+            target = db.execute("SELECT id FROM characters WHERE collection_no=%s", (number,)).fetchone()
             if not target or not donor or donor == target[0]:
                 continue
             key = target[0]
@@ -90,19 +90,19 @@ def import_rows(db, data, quests, guides):
         key = models.get(model)
         if key is None or current(key) != (card["name"], card["stars"], model):
             continue
-        specials = db.execute("SELECT id FROM specials WHERE name=?", (card["special"],)).fetchall()
+        specials = db.execute("SELECT id FROM specials WHERE name=%s", (card["special"],)).fetchall()
         if len(specials) != 1:
             raise ValueError(f"ambiguous or missing special for No.{raw}")
         desired = (card["cost"], card["maxHp"], card["maxAttack"], card["maxRecovery"], specials[0][0])
         current_stats = db.execute("""SELECT cost,em_hpmax,em_atmax,em_remax,special_id
-            FROM character_parameters JOIN character_skills USING(id) JOIN characters USING(id) WHERE id=? AND collection_no=?""",
+            FROM character_parameters JOIN character_skills USING(id) JOIN characters USING(id) WHERE id=%s AND collection_no=%s""",
                                    (key, int(raw))).fetchone()
         if current_stats is None:
             continue
-        removed = db.execute("DELETE FROM character_special_overrides WHERE id=?", (key,))
+        removed = db.execute("DELETE FROM character_special_overrides WHERE id=%s", (key,))
         if tuple(current_stats) != desired or removed.rowcount:
-            db.execute("""UPDATE character_parameters JOIN character_skills USING(id) SET cost=?,em_hpmax=?,em_atmax=?,em_remax=?,
-                        special_id=? WHERE id=?""", (*desired, key))
+            db.execute("""UPDATE character_parameters JOIN character_skills USING(id) SET cost=%s,em_hpmax=%s,em_atmax=%s,em_remax=%s,
+                        special_id=%s WHERE id=%s""", (*desired, key))
             changed.add(key)
     # Pre-panel names only. restore_character_reference applies the final pair fields after FC2.
     variants = research_data.variants
@@ -121,7 +121,7 @@ def import_rows(db, data, quests, guides):
             name = name[:-1]
         else:
             name += "＋"
-        db.execute("UPDATE characters SET name=? WHERE id=?", (name, key))
+        db.execute("UPDATE characters SET name=%s WHERE id=%s", (name, key))
         changed.add(key)
     skill_slots(db, skills)
     previous = {**research_data.posters, **data["models"]}

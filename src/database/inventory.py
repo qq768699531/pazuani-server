@@ -1,9 +1,12 @@
 from contextlib import contextmanager
 
-from sqlalchemy import select, tuple_
+from sqlalchemy import func, select, tuple_, update
+from sqlalchemy.dialects.mysql import insert
 
+from . import player_queries as queries
 from . import structured_values, tables
-from .core import TUTORIAL_CLEAR, _require_save, _sql, connect
+from .core import TUTORIAL_CLEAR, _require_save, connect
+from .tables import EvolutionItems as Item, MobageDevices as Device, PlayerHomeSettings as Home
 
 
 _CHARACTER_COLUMNS = ("char_id", "serial_no", "lv", "exp")
@@ -85,8 +88,10 @@ def _update_character(connection, user_id, character_id, serial_no, data):
     connection.remove(tables.CharacterInstanceNodes, user_id=user_id, char_id=character_id, serial_no=serial_no)
     _write_character_nodes(connection, user_id, character_id, serial_no, rows)
 
+
 def _starter_character(connection, user_id):
     return connection.fetch(tables.PlayerSaves, tables.PlayerSaves.character_id, user_id=user_id).fetchone()
+
 
 def _add_character(connection, user_id, character_id, serial_no, data):
     _require_save(connection, user_id)
@@ -96,13 +101,17 @@ def _add_character(connection, user_id, character_id, serial_no, data):
     connection.add(tables.CharacterInstances(user_id, character_id, serial_no, value['lv'], value['exp']))
     _write_character_nodes(connection, user_id, character_id, serial_no, rows)
     # INetReqDukan discovery survives consumption. Record every acquisition before commit.
-    connection.execute(_sql("remember_draw_serial"), (user_id, character_id, serial_no))
+    serial = insert(tables.DrawSerials.__table__).values(user_id=user_id, char_id=character_id, last_serial=serial_no)
+    connection.execute(serial.on_duplicate_key_update(
+        last_serial=func.greatest(tables.DrawSerials.last_serial, serial.inserted.last_serial)))
+
 
 def _grace_capability(connection, character_id):
     row = connection.fetch(
               tables.CharacterGraceCapabilities, tables.CharacterGraceCapabilities.max_slots,
               char_id=character_id).fetchone()
     return None if row is None else row[0]
+
 
 class InventoryTransaction:
     def __init__(self, connection):
@@ -115,9 +124,7 @@ class InventoryTransaction:
         return self._connection
 
     def save_exists(self, user_id):
-        return self._connection.execute(
-            _sql("_require_save_01"), (user_id,)
-        ).fetchone() is not None
+        return self._connection.fetch(tables.PlayerSaves, user_id=user_id).fetchone() is not None
 
     def commander_experience(self, user_id):
         row = self._connection.get(tables.CommanderExperience, user_id=user_id)
@@ -151,11 +158,11 @@ class InventoryTransaction:
             raise LookupError("home settings unavailable")
 
     def initialize_home_display_name(self, user_id, display_name):
-        return self._connection.execute(
-            _sql("home_display_name_initialize"), (display_name, user_id)).rowcount
+        return self._connection.execute(update(Home).where(
+            Home.user_id == user_id, Home.display_name.is_(None)).values(display_name=display_name)).rowcount
 
     def create_mobage_account(self):
-        cursor = self._connection.execute(_sql("create_mobage_account"))
+        cursor = self._connection.allocate_account()
         if not cursor.rowcount:
             raise LookupError("Mobage user ID range exhausted")
         return str(cursor.lastrowid)
@@ -164,8 +171,10 @@ class InventoryTransaction:
         conn = self._connection
         if conn.write:
             # Lock first login before allocating the account ID, including a new device.
-            conn.execute(conn.statements["lock_login_device"], (device_id,))
-            return conn.execute(conn.statements["bound_login_device"], (device_id,)).fetchone()
+            conn.execute(insert(Device.__table__).values(device_id=device_id, user_id="")
+                         .on_duplicate_key_update(device_id=Device.device_id))
+            return conn.execute(select(Device.user_id, Device.session_id).where(
+                Device.device_id == device_id, Device.user_id != "")).fetchone()
         return conn.fetch(
                    tables.MobageDevices, tables.MobageDevices.user_id, tables.MobageDevices.session_id,
                    device_id=device_id).fetchone()
@@ -174,7 +183,7 @@ class InventoryTransaction:
         self._connection.sync(tables.MobageDevices(device_id, user_id, session_id))
 
     def mobage_logout(self, device_id, session_id):
-        return self._connection.execute(_sql("mobage_logout"), (device_id, session_id)).rowcount
+        return self._connection.change(Device, dict(session_id=None), device_id=device_id, session_id=session_id).rowcount
 
     def account_display_name(self, user_id):
         row = self._connection.fetch(
@@ -182,8 +191,8 @@ class InventoryTransaction:
         return None if row is None else row[0]
 
     def initialize_account_display_name(self, user_id, display_name):
-        return self._connection.execute(
-            _sql("account_display_name_initialize"), (user_id, display_name)).rowcount
+        self._connection.ensure_account(user_id)
+        return self._connection.add(tables.AccountDisplayNames(user_id, display_name), ignore=True).rowcount
 
     def tutorial_resource_use(self, user_id):
         return self._connection.fetch(
@@ -195,7 +204,7 @@ class InventoryTransaction:
         return self._connection.exists(tables.TutorialPending, user_id=user_id)
 
     def tutorial_state(self, user_id):
-        return self._connection.execute(_sql("tutorial_management_state"), (user_id,)).fetchone()
+        return self._connection.execute(queries.tutorial_state(user_id)).fetchone()
 
     def advance_tutorial_progress(self, user_id, progress):
         if type(progress) is not int or not 0 <= progress <= TUTORIAL_CLEAR:
@@ -218,7 +227,7 @@ class InventoryTransaction:
     def add_tutorial_topics(self, user_id, seen):
         if type(seen) is not int or not 0 <= seen < 2 ** 32:
             raise ValueError("invalid tutorial topics")
-        return self._connection.execute(_sql("update_tutorial_topics_01"), (seen, user_id)).rowcount > 0
+        return self._connection.execute(queries.add_topics(user_id, seen)).rowcount > 0
 
     def home_migration(self, user_id):
         row = self._connection.fetch(
@@ -276,9 +285,8 @@ class InventoryTransaction:
         self._connection.add(tables.PlayerWallets(user_id, money, anitama))
 
     def deduct_evolution_items(self, user_id, item_id, num):
-        self._connection.execute(
-            _sql("inventorytransaction_deduct_evolution_items_01"), (num, user_id, item_id),
-        )
+        self._connection.execute(update(Item).where(
+            Item.user_id == user_id, Item.evo_item_id == item_id).values(evo_item_num=Item.evo_item_num - num))
 
     def update_wallet_balance(self, user_id, money, anitama):
         self._connection.change(tables.PlayerWallets, dict(money=money, anitama=anitama), user_id=user_id)
@@ -292,9 +300,9 @@ class InventoryTransaction:
                    user_id=user_id, adv_part_id=adv_part_id, event_type=event_type).fetchall()
 
     def story_gift_claim(self, key):
-        return self._connection.execute(
-            _sql("inventorytransaction_story_gift_claim_01"), key
-        ).fetchone()
+        user, part, event, gift = key
+        return self._connection.fetch(tables.StoryGiftClaims, tables.StoryGiftClaims.gift_hash,
+                                      user_id=user, adv_part_id=part, event_type=event, gift_id=gift).fetchone()
 
     def evolution_item_details(self, user_id, item_id):
         return self._connection.fetch(
@@ -318,11 +326,10 @@ class InventoryTransaction:
     def commit(self):
         self._connection.commit()
 
+
 @contextmanager
-def inventory_transaction(path, *, write=False, snapshot=False):
+def inventory_transaction(path, *, write=False):
     with connect(path) as connection:
         if write:
-            connection.execute(_sql("begin_write_transaction"))
-        elif snapshot:
-            connection.execute(_sql("inventory_transaction_01"))
+            connection.begin(write=True)
         yield InventoryTransaction(connection)

@@ -61,8 +61,8 @@ def fill_shiny_skills(db, pairs, templates):
             target[pos] = ids[name]
         if target != original:
             changes.append((*target, key))
-    db.executemany("UPDATE character_skills SET skill_1=?,skill_2=?,skill_3=?,skill_4=? "
-                   "WHERE id=?", changes)
+    db.executemany("UPDATE character_skills SET skill_1=%s,skill_2=%s,skill_3=%s,skill_4=%s "
+                   "WHERE id=%s", changes)
     return {key for *_, key in changes}
 
 
@@ -200,9 +200,9 @@ def restore(path, *, commit=False):
             desired[model] = title + "＋", stars, attribute
         changes = [(*values, current[model][0]) for model, values in desired.items()
                    if current[model][1:] != values]
-        db.executemany("UPDATE characters SET name=?,star_id=? WHERE id=?",
+        db.executemany("UPDATE characters SET name=%s,star_id=%s WHERE id=%s",
                        ((name, star, key) for name, star, _, key in changes))
-        db.executemany("UPDATE character_parameters SET em_attribute=? WHERE id=?",
+        db.executemany("UPDATE character_parameters SET em_attribute=%s WHERE id=%s",
                        ((attribute, key) for _, _, attribute, key in changes))
         image_changes = fill_image_fields(db, templates)
         skill_changes = fill_shiny_skills(db, pairs, templates)

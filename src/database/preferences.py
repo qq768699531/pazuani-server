@@ -1,12 +1,11 @@
-from .core import _require_save, _sql, _write_transaction, connect
+from . import player_queries as queries
+from .core import _require_save, _write_transaction, connect
 from .tables import PlayerPreferences
 
 
 def read_preferences(path, user_id):
     with connect(path) as connection:
-        return connection.execute(
-            _sql("read_preferences_01"), (user_id,)
-        ).fetchone()
+        return connection.execute(queries.preferences(user_id)).fetchone()
 
 
 def update_picture_preference(path, user_id, value):

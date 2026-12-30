@@ -63,7 +63,7 @@ class MySQLIntegrationTests(unittest.TestCase):
                 self.assertEqual(len(set(workers.map(login, [20] * 6))), 1)
             with self.assertRaises(RuntimeError):
                 with database.core._write_transaction(paths) as db:
-                    db.execute(database.core._sql("create_save_01"), (ids[0], 1))
+                    db.create_save(ids[0], 1)
                     raise RuntimeError("abort")
             self.assertFalse(database.player.save_exists(paths, ids[0]))
             # Return a reader first, then publish a change from another connection.
@@ -74,4 +74,4 @@ class MySQLIntegrationTests(unittest.TestCase):
                 self.assertTrue(database.player.save_exists(paths, ids[0]))
             with self.assertRaises(database.core.StorageConflict):
                 with database.core._write_transaction(paths) as db:
-                    db.execute("INSERT INTO mobage_accounts(user_id) VALUES (?)", (int(ids[0]),))
+                    db.execute("INSERT INTO mobage_accounts(user_id) VALUES (%s)", (int(ids[0]),))

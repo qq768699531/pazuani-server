@@ -1,13 +1,9 @@
 """Queries and record checks shared by management forms."""
 
-from pathlib import Path
-
 from database import tables
+from database.core import revision
 
-from database.core import load_statements, revision
 
-
-SQL = load_statements(Path(__file__).with_name("statements.sql"))
 MAIL_FIELDS = ("subject", "body", "received_at", "is_html", "opened", "money", "anitama")
 
 

@@ -110,10 +110,10 @@ class StartupTest(unittest.TestCase):
                 self.assertIn(b"UI/sample", body)
                 self.assertEqual(self._get(port, "/~app03/v63000/request_app_version.php")[0], 503)
                 with connect(db) as connection, connection:
-                    connection.execute("INSERT INTO player_saves VALUES (?, ?)", ("signed-user", 42))
+                    connection.execute("INSERT INTO player_saves VALUES (%s, %s)", ("signed-user", 42))
             with self._running_server(runtime), connect(db) as connection:
                 self.assertEqual(connection.execute(
-                    "SELECT character_id FROM player_saves WHERE user_id = ?", ("signed-user",)
+                    "SELECT character_id FROM player_saves WHERE user_id = %s", ("signed-user",)
                 ).fetchone(), (42,))
 
 

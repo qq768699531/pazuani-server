@@ -1,12 +1,31 @@
 """Read only published Directus images. Thumbnail bytes live in a bounded RAM cache."""
+
+import re
 from functools import lru_cache
 from hashlib import sha256
 from io import BytesIO
-import json
 from pathlib import Path
-import re
 from threading import Lock
 from time import monotonic
+
+from sqlalchemy import and_, column, select, table
+
+from database.tables import CharacterModels
+
+
+# avatar 和 portrait 是 Directus 管理的不可见虚拟列，不参与游戏表同步。
+_FILES = table("directus_files", column("id"), column("storage"), column("type"), column("filename_disk"))
+
+
+def _image_links(keys):
+    avatar, portrait = _FILES.alias("avatar_file"), _FILES.alias("portrait_file")
+    return (select(CharacterModels.id, CharacterModels.model_id, avatar.c.filename_disk, portrait.c.filename_disk)
+            .select_from(CharacterModels)
+            .join(avatar, and_(avatar.c.id == column("avatar"), avatar.c.storage == "local",
+                               avatar.c.type == "image/png"))
+            .join(portrait, and_(portrait.c.id == column("portrait"), portrait.c.storage == "local",
+                                 portrait.c.type == "image/png"))
+            .where(CharacterModels.id.in_(keys)))
 
 
 def png_version(name):
@@ -57,14 +76,8 @@ class CatalogFiles:
                       if (link := self._links.get(key)) and link[0] == model and link[1] > now}
         missing = list(models.keys() - result.keys())
         if missing:
-            with self.pool.lease() as db, db.cursor() as c:
-                c.execute("""SELECT c.id,c.model_id,a.filename_disk,p.filename_disk
-                              FROM character_models c
-                              JOIN directus_files a ON a.id=c.avatar AND a.storage='local' AND a.type='image/png'
-                              JOIN directus_files p ON p.id=c.portrait AND p.storage='local' AND p.type='image/png'
-                              JOIN JSON_TABLE(%s, '$[*]' COLUMNS (model_key BIGINT PATH '$')) batch
-                                ON batch.model_key=c.id""", (json.dumps(missing),))
-                rows = c.fetchall()
+            with self.pool.connection() as db:
+                rows = db.execute(_image_links(missing)).fetchall()
             updates = {}
             for key, model, avatar, portrait in rows:
                 if model != models[key]:

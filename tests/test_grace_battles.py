@@ -110,7 +110,7 @@ class GraceRoadTests(SignedRequestCase):
         self.post("request_grace_equip", **request)
         request["grace_id_array"] = "[9999999]"
         self.post("request_grace_equip", **request, expected=400)
-        with database.character.character_inventory_transaction(self.db, snapshot=True) as tx:
+        with database.character.character_inventory_transaction(self.db) as tx:
             self.assertEqual(tx.synthesis_character("1", 1, 0)["grace"], options[:1])
 
     def test_changing_formation_invalidates_only_the_unpaid_sequence(self):

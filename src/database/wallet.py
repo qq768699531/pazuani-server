@@ -1,7 +1,7 @@
-from .core import _sql, connect
+from . import player_queries as queries
+from .core import connect
+
 
 def read_wallet_balance(path, user_id):
     with connect(path) as connection:
-        return connection.execute(
-            _sql("read_wallet_balance_01"), (user_id,)
-        ).fetchone()
+        return connection.execute(queries.balance(user_id)).fetchone()

@@ -1,18 +1,16 @@
 """Publish the reviewed seed into empty MySQL definition tables."""
 
-from collections import Counter
 import json
+from collections import Counter
 from pathlib import Path
 
-from sqlalchemy import MetaData, inspect, select
+from sqlalchemy import inspect, select
 
-from . import core
 from .rows import Definition
 from .tables import MODELS
 
 
 SEED = Path(__file__).with_name("seed.json")
-_SQL = core.load_statements(Path(__file__).with_suffix(".sql"))
 TABLES = {name for name, model in MODELS.items() if issubclass(model, Definition)}
 CHARACTER_RULES = {"character_appearances", "battle_profiles", "evolution_routes", "evolution_recipes"}
 GAME_RULES = {"normal_campaign", "awakening_rules", "quest_map_override"}
@@ -26,17 +24,17 @@ def seed_data():
 
 
 def import_catalog(pool, *, check_only=False):
-    return _import_tables(pool, TABLES, None if check_only else _SQL["publish_catalog"])
+    return _import_tables(pool, TABLES, not check_only)
 
 
 def import_game_rules(pool, missing):
     """整组建表，拒绝覆盖已有定义或接续未完成的导入。"""
     if missing not in (GAME_RULES, GAME_RULES | CHARACTER_RULES):
         raise ValueError("expected a complete group of missing game rule tables")
-    return _import_tables(pool, missing, _SQL["publish_game_rules"] if missing == GAME_RULES else _SQL["publish_rules"])
+    return _import_tables(pool, missing, True)
 
 
-def _import_tables(pool, tables, publish):
+def _import_tables(pool, tables, initialize):
     source = seed_data()
     data = {}
     for name in sorted(tables):
@@ -48,24 +46,18 @@ def _import_tables(pool, tables, publish):
 
     with pool.engine.begin() as conn:
         existing = set(inspect(conn).get_table_names())
-        if publish is None:
-            if not tables <= existing:
-                raise ValueError("incomplete definition tables")
-            targets = {name: MODELS[name].__table__ for name in data}
-        else:
-            if any(name.removeprefix("pending_") in tables for name in existing):
-                raise ValueError("existing definitions or unfinished import")
-            pending = MetaData()
-            targets = {name: MODELS[name].__table__.to_metadata(pending, name=f"pending_{name}")
-                       for name in data}
-            pending.create_all(conn, checkfirst=False)
+        if initialize:
+            if existing & tables:
+                raise ValueError("existing definitions")
+            # MySQL 建表会隐式提交。先建完所有表，再在同一事务中写入并回读整组数据。
+            Definition.metadata.create_all(conn, tables=[MODELS[name].__table__ for name in data],
+                                           checkfirst=False)
+        elif not tables <= existing:
+            raise ValueError("incomplete definition tables")
         for name, rows in data.items():
-            target = targets[name]
-            if publish and rows:
+            target = MODELS[name].__table__
+            if initialize and rows:
                 conn.execute(target.insert(), [row.record() for row in rows])
             if Counter(row.values() for row in rows) != Counter(conn.execute(select(target))):
                 raise ValueError(f"definition mismatch in {name}")
-        if publish:
-            # MySQL 的一次 RENAME TABLE 原子发布整组，不能逐表替换。
-            conn.exec_driver_sql(publish)
     return {name: len(rows) for name, rows in data.items()}

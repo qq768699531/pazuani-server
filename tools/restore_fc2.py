@@ -115,7 +115,7 @@ def install_skills(db, rows, *, add_only=False):
             continue
         if skill["name"] in ("命の召喚", "命の休息") and entry["description"] in (
                 "", puzzle_rules.description(3), puzzle_rules.description(14)):
-            db.execute("UPDATE skills SET description=? WHERE id=?", (skill["description"], entry["id"]))
+            db.execute("UPDATE skills SET description=%s WHERE id=%s", (skill["description"], entry["id"]))
         if skill["name"] in ("命の召喚", "命の休息", "梨汁ブシャー:;:.,*;", "戦術の達人", "交渉の達人", "斥候の達人", "登用の達人", "鋼鉄の槍"):
             effect = research.skill_effect(skill)
             if effects[entry["effect_id"]] != effect:
@@ -144,7 +144,7 @@ def supplement(db, key, row, ids, specials, previous=None):
         fields = {col: previous[k] for k, col in STATS.items() if k in previous}
         fields["em_name"] = old["em_name"]
         if "special" in previous and not db.execute(
-                "SELECT 1 FROM character_special_overrides WHERE id=?", (key,)).fetchone():
+                "SELECT 1 FROM character_special_overrides WHERE id=%s", (key,)).fetchone():
             fields["special_id"] = specials[previous["special"]]
         _previous_skills(previous, old, ids, fields)
         for field, value in fields.items():
@@ -184,7 +184,7 @@ def supplement(db, key, row, ids, specials, previous=None):
     if "em_hpmini" in changes and old["em_hpnow"] in (seed["em_hpnow"], old["em_hpmini"]):
         changes["em_hpnow"] = changes["em_hpmini"]
     if "special" in row and not db.execute(
-            "SELECT 1 FROM character_special_overrides WHERE id=?", (key,)).fetchone():
+            "SELECT 1 FROM character_special_overrides WHERE id=%s", (key,)).fetchone():
         changes["special_id"] = specials[row["special"]]
     for i in range(1, 5):
         field = f"skill_{i}"
@@ -210,7 +210,7 @@ def paired_slots(db, targets, keys):
         character = db.execute("""
             SELECT c.name,c.collection_no,s.name FROM characters c
             JOIN seed_characters s USING(id) JOIN character_models m USING(id)
-            JOIN seed_character_models sm ON sm.id=c.id AND sm.model_id=m.model_id WHERE c.id=?
+            JOIN seed_character_models sm ON sm.id=c.id AND sm.model_id=m.model_id WHERE c.id=%s
         """, (key,)).fetchone()
         if not character:
             raise ValueError(f"inconsistent paired model {model}")
@@ -219,7 +219,7 @@ def paired_slots(db, targets, keys):
         if current != row["number"] and name != expected and name != f"Character {model}":
             if name != original or "name" not in row:
                 raise ValueError(f"conflicting character for collection No.{current}")
-            db.execute("UPDATE characters SET name=? WHERE id=?", (expected, key))
+            db.execute("UPDATE characters SET name=%s WHERE id=%s", (expected, key))
             renamed.add(model)
         targets[model] = row["number"]
     return renamed

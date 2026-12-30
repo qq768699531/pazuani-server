@@ -86,11 +86,11 @@ def _sugoroku_help() -> Response:
 
 def sugoroku_rewards(db) -> Response:
     from database import gift_store
-    from database.core import connect, snapshot_reader
+    from database.core import connect
     from game import event_boards as board
 
     with connect(db) as conn:
-        items = gift_store.items(snapshot_reader(conn))
+        items = gift_store.items(conn.reader())
     rows = []
     for lap, key in sorted(board.KEY_LAPS.items()):
         item = items.get(key)

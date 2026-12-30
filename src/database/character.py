@@ -2,17 +2,37 @@ from contextlib import contextmanager
 from copy import deepcopy
 from itertools import groupby
 
+from sqlalchemy import delete, false, func, select, update
+
+from . import card_queries as cards
 from . import tables
-from .core import StorageConflict, _require_save, _sql, _write_transaction, connect, shared_reader, snapshot_reader
+from .core import StorageConflict, _require_save, _write_transaction, connect
 from .inventory import (
     InventoryTransaction, _add_character, _decode_character, _read_character, _starter_character, _update_character,
 )
 from .recovery import RecoveryTransaction
+from .tables import (
+    ActivityProgress, CharacterEncounters, CharacterFormationSlots as Slot, CharacterGraceCapabilities as Grace,
+    CharacterInstances as Card, CharacterInventoryInitializations, DrawSerials, PlayerSaves, RestaurantState,
+    StarterSelections, StoredCharacters,
+)
+
+
+def _encounters(user):
+    return select(DrawSerials.char_id).where(DrawSerials.user_id == user).union(
+        select(CharacterEncounters.char_id).where(CharacterEncounters.user_id == user))
+
+
+def _starter_state(user):
+    save, choice, init = PlayerSaves, StarterSelections, CharacterInventoryInitializations
+    return (select(save.character_id, choice.selection, init.user_id.is_not(None)).select_from(save)
+            .outerjoin(choice, choice.user_id == save.user_id)
+            .outerjoin(init, init.user_id == save.user_id).where(save.user_id == user))
 
 
 def collection_state(path, user_id):
     # Stored units remain owned. Read both sets from one snapshot without loading unit data.
-    with character_inventory_transaction(path, snapshot=True) as tx:
+    with character_inventory_transaction(path) as tx:
         if not tx.save_exists(user_id):
             return None
         return tx.collection_ids(user_id)
@@ -20,15 +40,12 @@ def collection_state(path, user_id):
 
 def read_character_settings(path, user_id, character_id, serial_no):
     with connect(path) as connection:
-        return connection.execute(
-            _sql("read_character_settings"),
-            (character_id, serial_no, character_id, user_id),
-        ).fetchone()
+        return connection.execute(cards.settings(user_id, character_id, serial_no)).fetchone()
+
 
 def update_character_settings(path, user_id, character_id, auto_sell, auto_awake):
     with _write_transaction(path) as connection:
-        row = connection.execute(_sql("read_character_settings"),
-                                 (character_id, 0, character_id, user_id)).fetchone()
+        row = connection.execute(cards.settings(user_id, character_id, 0)).fetchone()
         if row is None or not row[1] or not row[2]:
             return False
         settings = tables.CharacterSettings
@@ -36,16 +53,14 @@ def update_character_settings(path, user_id, character_id, auto_sell, auto_awake
                         only=(settings.auto_sell, settings.auto_awake))
         return True
 
-class CharacterInventoryTransaction(InventoryTransaction, RecoveryTransaction):
-    def training_state(self, user):
-        return self._connection.fetch(
-                   tables.TrainingRuns, tables.TrainingRuns.active_key, tables.TrainingRuns.clears, user_id=user).fetchone() or (None, 0)
 
+class CharacterInventoryTransaction(InventoryTransaction, RecoveryTransaction):
     def in_storage(self, user_id, character_id, serial_no):
         return self._connection.exists(tables.StoredCharacters, user_id=user_id, char_id=character_id, serial_no=serial_no)
 
     def storage_size(self, user_id):
-        return self._connection.execute(_sql("storage_size"), (user_id,)).fetchone()[0]
+        query = select(func.count()).select_from(StoredCharacters).where(StoredCharacters.user_id == user_id)
+        return self._connection.execute(query).fetchone()[0]
 
     def move_character(self, user_id, character_id, serial_no, *, store):
         if store:
@@ -59,9 +74,8 @@ class CharacterInventoryTransaction(InventoryTransaction, RecoveryTransaction):
         return _read_character(self._connection, user_id, character_id, serial_no)
 
     def synthesis_character_in_formation(self, user_id, character_id, serial_no):
-        return self._connection.execute(
-            _sql("synthesis_character_in_formation"),
-            (user_id, character_id, serial_no)).fetchone() is not None
+        return self._connection.execute(select(Slot.position).where(
+            Slot.user_id == user_id, Slot.char_id == character_id, Slot.serial_no == serial_no).limit(1)).fetchone() is not None
 
     def synthesis_update_character(self, user_id, character_id, serial_no, data):
         _update_character(self._connection, user_id, character_id, serial_no, data)
@@ -79,18 +93,18 @@ class CharacterInventoryTransaction(InventoryTransaction, RecoveryTransaction):
         return None if row is None else row.selection
 
     def initial_definitions(self):
-        return shared_reader(self._connection)
+        return self._connection.reader(shared=True)
 
     def starter_state(self, user_id, *, current=False):
         # Concurrent INSERT IGNORE losers already hold shared locks on this row.
         # A locking read sees the committed winner without a lock upgrade.
-        reader = shared_reader(self._connection) if current else snapshot_reader(self._connection)
-        return reader.execute(_sql("starter_state"), (user_id,)).fetchone()
+        reader = self._connection.reader(shared=True) if current else self._connection.reader()
+        return reader.execute(_starter_state(user_id)).fetchone()
 
     def begin_starter_save(self, user_id, selection, character_id):
         # A concurrent insert may have completed since our snapshot. Only the
         # transaction which inserted the save may initialize its dependent rows.
-        if self._connection.execute(_sql("create_save_01"), (user_id, character_id)).rowcount != 1:
+        if self._connection.create_save(user_id, character_id).rowcount != 1:
             return False
         if selection is None:
             # Built-in helpers never played a tutorial or chose a starter.
@@ -108,11 +122,9 @@ class CharacterInventoryTransaction(InventoryTransaction, RecoveryTransaction):
         return _starter_character(self._connection, user_id)
 
     def has_inventory_or_formation(self, user_id):
-        for statement in (_sql("has_inventory_character_instances"), _sql("has_inventory_character_formation"),
-                          _sql("has_inventory_character_formation_tables")):
-            if self._connection.execute(statement, (user_id,)).fetchone():
-                return True
-        return False
+        models = (Card, tables.CharacterFormation, tables.CharacterFormationTables)
+        return any(self._connection.execute(
+            select(model.user_id).where(model.user_id == user_id).limit(1)).fetchone() for model in models)
 
     def add_character(self, user_id, character_id, serial_no, data):
         _add_character(self._connection, user_id, character_id, serial_no, data)
@@ -129,16 +141,16 @@ class CharacterInventoryTransaction(InventoryTransaction, RecoveryTransaction):
         self._connection.add(tables.CharacterInventoryInitializations(user_id))
 
     def collection_ids(self, user_id):
-        owned = {row[0] for row in self._connection.execute(_sql("collection_owned"), (user_id,))}
-        history = {row[0] for row in self._connection.execute(_sql("collection_history"), (user_id,))}
+        owned = {row[0] for row in self._connection.execute(select(Card.char_id).where(Card.user_id == user_id).distinct())}
+        history = {row[0] for row in self._connection.execute(_encounters(user_id))}
         return owned, history
 
     def evolution_candidates(self, user_id):
-        return {row[0] for row in self._connection.execute(_sql("evolution_candidates"), (user_id,))}
+        return {row[0] for row in self._connection.execute(select(Card.char_id).where(
+            Card.user_id == user_id, ~cards.stored(Card)).distinct())}
 
     def character_stock(self, user_id, *, stored=False):
-        rows = self._connection.execute(
-            _sql("characterinventorytransaction_character_stock_01"), (user_id, stored))
+        rows = self._connection.execute(cards.stock(user_id, stored))
         return self.decode_instances(rows)
 
     @staticmethod
@@ -150,9 +162,7 @@ class CharacterInventoryTransaction(InventoryTransaction, RecoveryTransaction):
         return stock
 
     def character_count(self, user_id):
-        return self._connection.execute(
-            _sql("characterinventorytransaction_character_count_01"), (user_id,)
-        ).fetchone()[0]
+        return self._connection.execute(cards.stock_count(user_id)).fetchone()[0]
 
     def selected_formation(self, user_id):
         return self._connection.fetch(
@@ -171,10 +181,17 @@ class CharacterInventoryTransaction(InventoryTransaction, RecoveryTransaction):
         if table_id == 0:
             # 指南 0.30：更换第一队总大将重置饱腹度，保留当天领奖记录。
             leader = (slots[0] if slots else None) or {}
-            identity = (user_id, leader.get("id"), leader.get("sn"))
-            self._connection.execute(_sql("reset_changed_restaurant_leader"), identity)
+            char, serial = leader.get("id"), leader.get("sn")
+            before = select(Slot.char_id).where(cards.leader(user_id))
+            unchanged = before.where(Slot.char_id.is_not_distinct_from(char),
+                                     Slot.serial_no.is_not_distinct_from(serial)).exists()
+            matching = unchanged if char is not None and serial is not None else false()
+            self._connection.execute(update(RestaurantState).where(
+                RestaurantState.user_id == user_id, ~unchanged).values(manpuku_rate=0))
             # 即使换回原实例，旧进店资格也不能复活。
-            self._connection.execute(_sql("invalidate_restaurant_visit"), identity)
+            self._connection.execute(delete(ActivityProgress).where(
+                ActivityProgress.user_id == user_id, ActivityProgress.metric.in_(("meal.leader", "meal.serial", "meal.inside")),
+                ~matching))
         self._connection.add(tables.CharacterFormationTables(user_id, table_id), ignore=True)
         self._connection.remove(tables.CharacterFormationSlots, user_id=user_id, tbl_id=table_id)
         self._connection.add_all(
@@ -192,26 +209,23 @@ class CharacterInventoryTransaction(InventoryTransaction, RecoveryTransaction):
         self._connection.sync(tables.CharacterFormation(user_id, table_id))
 
     def formation_data(self, user_id):
-        rows = self._connection.execute(
-            _sql("characterinventorytransaction_formation_data_01"), (user_id,)
-        ).fetchall()
-        nodes = self._connection.execute(_sql("formation_instances"), (user_id,))
+        rows = self._connection.execute(cards.slots(user_id)).fetchall()
+        nodes = self._connection.execute(cards.formation_cards(user_id))
         instances = {(key, serial): data for data, key, serial in self.decode_instances(nodes)}
         # A single instance may occupy several tables. Each slot can be buffed independently.
         return [(table, pos, key, serial, deepcopy(instances.get((key, serial))))
                 for table, pos, key, serial in rows]
 
     def grace_capabilities(self, user_id):
-        return dict(self._connection.execute(_sql("owned_grace_capabilities"), (user_id,)))
+        return dict(self._connection.execute(select(Grace.char_id, Grace.max_slots).join_from(
+            Card, Grace, Grace.char_id == Card.char_id).where(Card.user_id == user_id).distinct()))
 
 
 @contextmanager
-def character_inventory_transaction(path, *, write=False, snapshot=False, auto_commit=False):
+def character_inventory_transaction(path, *, write=False, auto_commit=False):
     with connect(path) as connection:
         if write:
-            connection.execute(_sql("begin_write_transaction"))
-        elif snapshot:
-            connection.execute(_sql("inventory_transaction_01"))
+            connection.begin(write=True)
         if auto_commit:
             with connection:
                 yield CharacterInventoryTransaction(connection)

@@ -25,5 +25,5 @@ namespaces = false
 
 [tool.setuptools.package-data]
 "web.news" = ["index.html"]
-database = ["*.sql", "seed.json"]
-admin = ["statements.sql", "directus/*/index.js", "directus/*/package.json"]
+database = ["seed.json"]
+admin = ["directus/*/index.js", "directus/*/package.json"]

@@ -81,12 +81,12 @@ def prepare(db, path):
         changed_models = [(*row, k) for k, row in models.items() if current[k] != row]
         # Vacate unique numbers before swapping them, as in restore_characters.assign_numbers.
         if renumber:
-            conn.executemany("UPDATE characters SET collection_no=-id-1 WHERE id=?", renumber)
+            conn.executemany("UPDATE characters SET collection_no=-id-1 WHERE id=%s", renumber)
         if changed:
-            conn.executemany("UPDATE characters SET name=?,star_id=?,collection_no=? WHERE id=?", changed)
+            conn.executemany("UPDATE characters SET name=%s,star_id=%s,collection_no=%s WHERE id=%s", changed)
         if changed_models:
-            conn.executemany("UPDATE character_models SET model_id=?,awake_model_id=?,costume_model_id=? "
-                             "WHERE id=?", changed_models)
+            conn.executemany("UPDATE character_models SET model_id=%s,awake_model_id=%s,costume_model_id=%s "
+                             "WHERE id=%s", changed_models)
         if _read(conn, identities) != (identities, models):
             raise ValueError("character identity or model drift after synchronization")
         records, indexes = definitions.read_connection(conn)

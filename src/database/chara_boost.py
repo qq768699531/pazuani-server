@@ -1,9 +1,9 @@
 """Global character boost schedule shared by the signed API and admin editor."""
 
-from sqlalchemy import select
+from sqlalchemy import delete, select, tuple_, update
 
 from . import tables
-from .core import _sql, _write_transaction, connect
+from .core import _write_transaction, connect
 
 
 class RevisionConflict(Exception):
@@ -70,7 +70,8 @@ def save(db, rows, expected):
         existing = set(connection.fetch(boost, boost.chara_id, boost.start_date))
         removed = existing - {(row.chara_id, row.start_date) for row in values}
         if removed:
-            connection.executemany(_sql("chara_boost_remove"), sorted(removed))
+            connection.execute(delete(boost).where(tuple_(boost.chara_id, boost.start_date).in_(sorted(removed))))
         connection.sync(*values)
-        connection.execute(_sql("chara_boost_advance"))
+        revision = tables.CharaBoostRevision
+        connection.execute(update(revision).where(revision.id == 1).values(revision=revision.revision + 1))
         return _rows(connection), _revision(connection)

@@ -4,7 +4,6 @@ import secrets
 
 import database.character
 from database import activities, campaigns, gacha as gacha_store, gift_store
-from database.core import snapshot_reader
 from database.player import BIG_BOSS_TICKET
 from game import (
     battle_drops, battles, event_boards, friends, gifts, quest_campaign, server_clock, shop_limits,
@@ -82,7 +81,7 @@ def validate_map(param, grid):
 
 def _read(db, tx, map_id, assets):
     try:
-        override = campaigns.quest_override(snapshot_reader(tx.definition_connection()))
+        override = campaigns.quest_override(tx.definition_connection().reader())
         if override is not None:
             # 导入的 QuestParam 仅定义地图，不能启用项目路线的奖励与收费。
             param, boards = override
@@ -457,7 +456,7 @@ def _ally(tx, user, action, data, catalog, quest_id):
     if type(helper) is not int or not -1 <= helper < 2**31:
         raise LookupError("invalid quest helper")
     selection = f"quest.{quest_id}.helper"
-    reader = snapshot_reader(tx.definition_connection())
+    reader = tx.definition_connection().reader()
     if helper in (friends.NO_HELPER, 0):
         if action == "quest" and activities.Activities(reader).snapshot(user, selection) is not None:
             tx.store(user, selection, None)
@@ -493,7 +492,7 @@ def handle(db, tx, user, action, data, catalog, assets=None):
     if action in ("quest_init", "quest"):
         # The caller already holds this player's save lock. Avoid locking
         # absent receipt ranges while both friends refresh their maps.
-        view = activities.Activities(snapshot_reader(tx.definition_connection()))
+        view = activities.Activities(tx.definition_connection().reader())
         if view.snapshot(user, prefix+"move") is not None:
             tx.store(user, prefix+"move", None)
     if action == "quest_init":

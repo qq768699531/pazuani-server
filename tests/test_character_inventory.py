@@ -317,7 +317,7 @@ class CharacterInventoryTests(unittest.TestCase):
         for size, width in ((1, 1), (1, 5), (3, 5)):
             tables = [self.table(n, *slots[:width]) for n in range(size)]
             inventory.save_formation(self.db, "a", 0, tables)
-            with database.character.character_inventory_transaction(self.db, snapshot=True) as tx:
+            with database.character.character_inventory_transaction(self.db) as tx:
                 queries = []
                 with trace_sql(tx.definition_connection(), queries):
                     rows = tx.formation_data("a")
@@ -331,7 +331,7 @@ class CharacterInventoryTests(unittest.TestCase):
         inventory.grant(self.db, "a", self.character())
         inventory.save_formation(self.db, "a", 0, [self.table(0, {"id": 7, "sn": 1}, None)])
         with connect(self.db) as connection, connection:
-            connection.execute("DELETE FROM character_instances WHERE user_id = ? AND char_id = ?",
+            connection.execute("DELETE FROM character_instances WHERE user_id = %s AND char_id = %s",
                                ("a", 7))
         with self.assertRaisesRegex(LookupError, "missing from inventory") as error:
             inventory.equip_data(self.db, "a")

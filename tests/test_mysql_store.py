@@ -39,10 +39,17 @@ class MySQLTests(unittest.TestCase):
             self.assertNotIn("FOR UPDATE", query)
             self.assertNotIn("FOR SHARE", query)
 
-    def test_placeholder_order(self):
-        from database.mysql_store import _bind
-        self.assertEqual(_bind("SELECT ?2,?1,?2,? WHERE 'x' LIKE 'x%'"),
-                         ("SELECT %s,%s,%s,%s WHERE 'x' LIKE 'x%%'", [1, 0, 1, 2]))
+    def test_model_binds_repeated_values_and_literal_markers(self):
+        from unittest.mock import MagicMock
+        from sqlalchemy import select
+        from database.mysql_store import Session
+        db = Session(MagicMock())
+        key = "a' ? %s"
+        player = tables.PlayerSaves
+        db.execute(select(player).where(player.user_id == key, player.character_id == 7, player.user_id != key))
+        query, values = db.db.cursor.return_value.execute.call_args.args
+        self.assertNotIn(key, query)
+        self.assertEqual(values, (key, 7, key))
 
     def test_grant_rechecks_rarity_once_per_locked_transaction(self):
         from unittest.mock import MagicMock
@@ -68,7 +75,7 @@ class MySQLTests(unittest.TestCase):
         from database.mysql_store import Session
         from game import numeric_rules
         db = Session(MagicMock())
-        db.execute(records.SQL["begin_write"])
+        db.begin(write=True)
         execute = db.db.cursor.return_value.execute
         admin_definitions._statistics_catalog(db, 3)
         self.assertIn("WHERE character_parameters.id = %s FOR UPDATE", execute.call_args_list[0].args[0])
@@ -89,15 +96,14 @@ class MySQLTests(unittest.TestCase):
 
     def test_snapshot_reader_preserves_outer_update_locks(self):
         from unittest.mock import MagicMock
-        from database import core
         from database.mysql_store import Session
         raw = MagicMock()
         db = Session(raw)
-        db.execute(core._sql("begin_write_transaction"))
-        reader = core.snapshot_reader(db)
-        self.assertIs(core.snapshot_reader(reader), reader)
-        reader.execute(core._sql("_require_save_01"), ("1",))
-        db.execute(core._sql("_require_save_01"), ("1",))
+        db.begin(write=True)
+        reader = db.reader()
+        self.assertIs(reader.reader(), reader)
+        reader.fetch(tables.PlayerSaves, user_id="1")
+        db.fetch(tables.PlayerSaves, user_id="1")
         first, second = raw.cursor.return_value.execute.call_args_list
         self.assertEqual(first.args[0] + " FOR UPDATE", second.args[0])
         with self.assertRaises(ValueError):
@@ -109,7 +115,7 @@ class MySQLTests(unittest.TestCase):
         from database.character import CharacterInventoryTransaction
         from database.mysql_store import Session
         db = Session(MagicMock())
-        db.execute(core._sql("begin_write_transaction"))
+        db.begin(write=True)
         tx = CharacterInventoryTransaction(db)
         cursor = db.db.cursor.return_value
         cursor.rowcount = 0
@@ -129,7 +135,7 @@ class MySQLTests(unittest.TestCase):
         from database.gacha import GachaTransaction
         from database.mysql_store import Session
         db = Session(MagicMock())
-        db.execute(core._sql("begin_write_transaction"))
+        db.begin(write=True)
         config = gift_store.claim_reader(db)
         GachaTransaction(db).grace_capability(7)
         gift_store.campaigns(config, 100)
@@ -217,7 +223,7 @@ class MySQLTests(unittest.TestCase):
             cursor = raw.cursor.return_value
             cursor.fetchone.side_effect = [(1, "boss", "Boss", "", None, None, 1), (120, 17)]
             if mode != "panel":
-                db.execute(core._sql("begin_write_transaction"))
+                db.begin(write=True)
             if mode == "grant":
                 activities.Activities(db).boss_configuration()
             elif mode == "admin":
@@ -237,7 +243,7 @@ class MySQLTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             Pool(host="example.invalid", port=3306, user="test", password="test", database="test")
 
-    def test_login_lock_and_inventory_statements_use_operation_names(self):
+    def test_login_and_inventory_lock_and_bind_values(self):
         from unittest.mock import MagicMock
         from database import core
         from database.inventory import InventoryTransaction
@@ -246,7 +252,7 @@ class MySQLTests(unittest.TestCase):
         raw = MagicMock()
         db = Session(raw)
         cursor = raw.cursor.return_value
-        db.execute(core.Statement("begin_write_transaction", "different transaction spelling"))
+        db.begin(write=True)
         InventoryTransaction(db).mobage_device("device")
         calls = cursor.execute.call_args_list
         self.assertIn("ON DUPLICATE KEY", calls[0].args[0])
@@ -268,7 +274,7 @@ class MySQLTests(unittest.TestCase):
         self.assertIn("FOR UPDATE", calls[-1].args[0])
         db.rollback()
         self.assertFalse(db.write)
-        db.execute(core.Statement("create_mobage_account", "unrelated formatting"))
+        db.allocate_account()
         self.assertIn("INSERT INTO mobage_accounts", calls[-1].args[0])
 
     def test_story_conflict_rolls_back_conditional_update(self):

@@ -2,7 +2,7 @@
 from html import escape
 
 from database import campaigns
-from database.core import connect, snapshot_reader
+from database.core import connect
 from game import battles, challenge_battles as challenge, event_views, quest_campaign, raids, restaurant
 from web.news import HTML_ROOT, SUGOROKU_REWARD_PATH, event_page, sugoroku_rewards
 
@@ -64,7 +64,7 @@ def survival(name, db):
                           f"出陣に士気{challenge.SURVIVAL_COST}を使います。全{len(challenge.SURVIVAL)}ステージです。"
                           "途中で撤退しても、クリアしたステージの両は受け取れます。"))
     with connect(db) as conn:
-        rewards = challenge.survival_rewards(snapshot_reader(conn), 0)
+        rewards = challenge.survival_rewards(conn.reader(), 0)
     rows = []
     for reward in rewards:
         label = reward["em_name"]

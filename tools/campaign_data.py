@@ -5,6 +5,7 @@ import json
 from pathlib import Path
 
 from database import campaigns, core
+from database.tables import NormalCampaign, QuestMapOverride
 
 
 def encode(value):
@@ -27,11 +28,7 @@ def campaign_rows(areas):
 
 
 def store_campaign(conn, areas):
-    rows = campaign_rows(areas)
-    conn.execute("DELETE FROM normal_campaign")
-    if rows:
-        markers = ",".join("?" for _ in campaigns.COLUMNS)
-        conn.executemany(f"INSERT INTO normal_campaign ({','.join(campaigns.COLUMNS)}) VALUES ({markers})", rows)
+    conn.replace_all(NormalCampaign, (NormalCampaign(*row) for row in campaign_rows(areas)))
 
 
 def tables():
@@ -75,8 +72,7 @@ def project_quest(source):
 
 def store_quest(conn, param, boards):
     # 只存初始状态和公告牌，丢弃玩家身份、好友信箱和不属于地图的字段。
-    conn.execute("REPLACE INTO quest_map_override (id,map_data,boards) VALUES (1,?,?)",
-                 (encode(param), encode(boards)))
+    conn.sync(QuestMapOverride(1, encode(param), encode(boards)))
 
 
 def import_schedule(db, kind, source, *, apply=False):

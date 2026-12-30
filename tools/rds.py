@@ -3,82 +3,79 @@ import argparse
 from contextlib import closing
 from pathlib import Path
 
-from database import mysql_definitions
-from database.mysql_store import Pool, PRIMARY, BACKUP, TABLES, PLAYER_TABLES, game_tables, directus_table
+from sqlalchemy import DDL, MetaData, column, func, inspect, select, table
+
+from database import mysql_definitions, tables as models
+from database.mysql_store import Pool, PRIMARY, BACKUP, TABLES, PLAYER_TABLES, directus_table
 
 
 def copy_empty(pool, *, restore=False):
     source, target = (BACKUP, PRIMARY) if restore else (PRIMARY, BACKUP)
-    with pool.lease() as db, db.cursor() as cur:
-        cur.execute("SELECT schema_name FROM information_schema.schemata WHERE schema_name IN (%s,%s)",
-                    (source, target))
-        if {row[0] for row in cur} != {source, target}:
+    with pool.engine.begin() as conn:
+        if not {source, target} <= set(inspect(conn).get_schema_names()):
             raise ValueError("source and destination databases must exist")
-        cur.execute("SELECT table_schema,table_name,engine FROM information_schema.tables "
-                    "WHERE table_schema IN (%s,%s)", (source, target))
-        tables = set()
-        for schema, name, engine in cur:
+        conn.exec_driver_sql("SET SESSION information_schema_stats_expiry=0")
+        info = table("tables", column("table_schema"), column("table_name"), column("engine"),
+                     column("auto_increment"), schema="information_schema").c
+        counters = {}
+        for schema, name, engine, counter in conn.execute(
+                select(info.table_schema, info.table_name, info.engine, info.auto_increment)
+                .where(info.table_schema.in_([source, target]))):
             if schema == PRIMARY and directus_table(name):
                 continue
             if schema == target:
                 raise ValueError("destination must be empty")
             if engine != "InnoDB":
                 raise ValueError("expected InnoDB")
-            tables.add(name)
-        if tables != TABLES:
+            counters[name] = counter
+        if counters.keys() != TABLES:
             raise ValueError("incomplete source schema")
-        # Copy table definitions before the transaction. DDL commits implicitly.
+
+        # 停写后复制。LIKE 保留 Directus 虚拟列，行数据只复制模型字段。
+        metadata = MetaData()
+        pairs = []
         for name in sorted(TABLES):
-            cur.execute(f"CREATE TABLE `{target}`.`pending_{name}` LIKE `{source}`.`{name}`")
-        cur.execute("SET SESSION information_schema_stats_expiry=0")
-        cur.execute("SELECT table_name,auto_increment FROM information_schema.tables "
-                    "WHERE table_schema=%s AND auto_increment IS NOT NULL", (source,))
-        for name, counter in cur.fetchall():
-            if name in TABLES:
-                cur.execute(f"ALTER TABLE `{target}`.`pending_{name}` AUTO_INCREMENT=%s", (counter,))
-        db.commit()
-        # The operator stops writers first. One transaction publishes all rows.
-        for name in sorted(TABLES):
-            cur.execute(f"INSERT INTO `{target}`.`pending_{name}` SELECT * FROM `{source}`.`{name}`")
-            copied = cur.rowcount
-            cur.execute(f"SELECT COUNT(*) FROM `{source}`.`{name}`")
-            if copied != cur.fetchone()[0]:
+            model = models.MODELS[name].__table__
+            src = model.to_metadata(metadata, schema=source)
+            dst = model.to_metadata(metadata, schema=target)
+            pairs.append((src, dst))
+            quoted = conn.dialect.identifier_preparer.format_table(src)
+            conn.execute(DDL("CREATE TABLE %(fullname)s LIKE %(source)s", context={"source": quoted}).against(dst))
+            if counters[name] is not None:
+                conn.execute(DDL("ALTER TABLE %(fullname)s AUTO_INCREMENT=%(counter)d",
+                                 context={"counter": counters[name]}).against(dst))
+        # MySQL 的 DDL 隐式提交。所有写入和计数核对放在建表之后。
+        for src, dst in pairs:
+            copied = conn.execute(dst.insert().from_select(list(dst.c), select(src))).rowcount
+            if copied != conn.scalar(select(func.count()).select_from(src)):
                 raise ValueError("copy count mismatch")
-        db.commit()
-        # Only publish a complete copy. A failed copy cannot pass the startup check.
-        cur.execute("RENAME TABLE " + ", ".join(
-            f"`{target}`.`pending_{name}` TO `{target}`.`{name}`" for name in sorted(TABLES)))
 
 
 def add_boss_offer(pool):
-    """Only provision the empty offer table on a verified primary schema."""
-    with pool.lease() as db, db.cursor() as cur:
-        cur.execute("SELECT DATABASE(), VERSION()")
-        name, version = cur.fetchone()
-        if name != PRIMARY or not version.startswith("8."):
-            raise ValueError("unexpected MySQL instance")
-        cur.execute("SELECT table_name,engine FROM information_schema.tables WHERE table_schema=DATABASE()")
-        tables = game_tables(cur.fetchall())
-        if set(tables) not in (TABLES, TABLES - {"boss_offer"}, PLAYER_TABLES, PLAYER_TABLES - {"boss_offer"}) or set(tables.values()) != {"InnoDB"}:
-            raise ValueError("unexpected player schema")
-        if "boss_offer" not in tables:
-            from database.tables import BossOffer
-            BossOffer.__table__.create(pool.engine)
-        cur.execute("SELECT column_name,data_type FROM information_schema.columns "
-                    "WHERE table_schema=DATABASE() AND table_name='boss_offer' ORDER BY ordinal_position")
-        if list(cur.fetchall()) != [("id", "int"), ("price", "int"), ("stock", "int")]:
-            raise ValueError("unexpected boss_offer columns")
-    if set(tables) | {"boss_offer"} == TABLES:
+    if pool.database != PRIMARY:
+        raise ValueError("unexpected MySQL instance")
+    with pool.connection() as db:
+        tables = pool.inspect_tables(db)
+    offer = models.BossOffer.__table__
+    expected = (TABLES, TABLES - {offer.name}, PLAYER_TABLES, PLAYER_TABLES - {offer.name})
+    if set(tables) not in expected or set(tables.values()) != {"InnoDB"}:
+        raise ValueError("unexpected player schema")
+    if offer.name not in tables:
+        offer.create(pool.engine)
+    actual = inspect(pool.engine).get_columns(offer.name)
+    if [(col["name"], col["type"].compile(dialect=pool.engine.dialect)) for col in actual] != [
+            (col.name, col.type.compile(dialect=pool.engine.dialect)) for col in offer.c]:
+        raise ValueError("unexpected boss_offer columns")
+    if set(tables) | {offer.name} == TABLES:
         pool.verify()
 
 
 def install_game_rules(pool):
     # 按 mysql_mirror.rebaseline 的停写流程单独安装定义，程序发布不写数据库。
-    with pool.lease() as db, db.cursor() as cur:
-        cur.execute("SELECT table_name,engine FROM information_schema.tables WHERE table_schema=DATABASE()")
-        tables = game_tables(cur.fetchall())
-        if not tables.keys() <= TABLES or set(tables.values()) != {"InnoDB"}:
-            raise ValueError("unexpected game schema")
+    with pool.connection() as db:
+        tables = pool.inspect_tables(db)
+    if not tables.keys() <= TABLES or set(tables.values()) != {"InnoDB"}:
+        raise ValueError("unexpected game schema")
     mysql_definitions.import_game_rules(pool, TABLES - tables.keys())
     pool.verify()
 

@@ -6,7 +6,7 @@ from tools.research_db import configured, research_transaction
 
 from tools.character_data.character_sources import research_data
 from game import character_definitions
-from database import definitions
+from database import definitions, tables
 from game import puzzle_rules
 from tools import skill_research
 from tools.restore_characters import add_skills
@@ -20,7 +20,7 @@ def fill_poster_descriptions(db):
     text.update({name: text[label] for name, label in skill_research.ALIASES.items()})
     missing = db.execute("""SELECT name,min(id) FROM skills GROUP BY name
                             HAVING count(*)=1 AND trim(min(description))=''""").fetchall()
-    db.executemany("UPDATE skills SET description=? WHERE id=?",
+    db.executemany("UPDATE skills SET description=%s WHERE id=%s",
                    [(text[name], key) for name, key in missing if name in text])
 
 
@@ -44,10 +44,10 @@ def skill_slots(db, rows):
     ids = {s["name"]: s["id"] for s in records[2] if s["kind"] == "skill"}
     ids.update(add_skills(db, records, [entry for name, entry in entries.items() if name not in ids]))
     for key, labels in slots.items():
-        for index, name in enumerate(labels, 1):
-            if index > 4:
-                raise ValueError("too many skills")
-            db.execute(f"UPDATE character_skills SET skill_{index}=? WHERE id=?", (ids[name], key))
+        if len(labels) > 4:
+            raise ValueError("too many skills")
+        if labels:
+            db.change(tables.CharacterSkills, {f"skill_{i}": ids[name] for i, name in enumerate(labels, 1)}, id=key)
 
 
 def _matched_poster(db, row, eligible, key, target, guides, number, models, model):
@@ -68,15 +68,15 @@ def _matched_poster(db, row, eligible, key, target, guides, number, models, mode
             if "post" not in row or not db.execute("""SELECT 1 FROM characters c JOIN
                     character_parameters p ON c.id=p.id JOIN seed_characters s ON s.id=c.id
                     JOIN character_models m ON m.id=c.id JOIN seed_character_models sm ON sm.id=c.id
-                    WHERE c.id=? AND c.name=? AND c.star_id=0 AND m.model_id=sm.model_id
+                    WHERE c.id=%s AND c.name=%s AND c.star_id=0 AND m.model_id=sm.model_id
                     AND c.collection_no=s.collection_no""", (key, name)).fetchone():
                 return None
-            current = list(db.execute("SELECT * FROM character_parameters JOIN character_skills USING(id) WHERE id=?", (key,)).fetchone())
-            seed = list(db.execute("SELECT * FROM seed_character_parameters JOIN seed_character_skills USING(id) WHERE id=?", (key,)).fetchone())
+            current = list(db.execute("SELECT * FROM character_parameters JOIN character_skills USING(id) WHERE id=%s", (key,)).fetchone())
+            seed = list(db.execute("SELECT * FROM seed_character_parameters JOIN seed_character_skills USING(id) WHERE id=%s", (key,)).fetchone())
             if current != seed:
                 return None
             eligible.add(key)
-            db.execute("UPDATE characters SET name=? WHERE id=?", (f"Character {model}", key))
+            db.execute("UPDATE characters SET name=%s WHERE id=%s", (f"Character {model}", key))
     return row
 
 
@@ -106,7 +106,7 @@ def import_rows(db, models, guides):
         star = row["stars"]
         number = row.get("guideNo") or row.get("questNo")
         if number:
-            target = db.execute("SELECT id,name,model_id,star_id FROM characters JOIN character_models USING(id) WHERE collection_no=?",
+            target = db.execute("SELECT id,name,model_id,star_id FROM characters JOIN character_models USING(id) WHERE collection_no=%s",
                                 (number,)).fetchone()
             if not target or target[0] == key:
                 continue
@@ -118,21 +118,21 @@ def import_rows(db, models, guides):
                 continue
             # Leave both IDs and collection numbers intact, exchange artwork with the empty template.
             for dest, new_model in ((key, old), (other, model)):
-                db.execute("UPDATE character_models SET model_id=? WHERE id=?", (new_model, dest))
+                db.execute("UPDATE character_models SET model_id=%s WHERE id=%s", (new_model, dest))
             unique[old], unique[model] = key, other
             eligible.discard(other)
             key = other
         elif key not in eligible:
             continue
         attr = puzzle_rules.ATTRIBUTES.index(row["attribute"]) if "attribute" in row else None
-        specials = db.execute("SELECT id FROM specials WHERE name=?", (row.get("special"),)).fetchall()
+        specials = db.execute("SELECT id FROM specials WHERE name=%s", (row.get("special"),)).fetchall()
         special = specials[0][0] if len(specials) == 1 else None
         if special is not None:
-            db.execute("DELETE FROM character_special_overrides WHERE id=?", (key,))
-        db.execute("UPDATE characters SET name=?,star_id=? WHERE id=?", (name, star, key))
-        db.execute("""UPDATE character_parameters JOIN character_skills USING(id) SET em_attribute=coalesce(?,em_attribute),
-            cost=coalesce(?,cost),em_hpmax=coalesce(?,em_hpmax),em_atmax=coalesce(?,em_atmax),
-            em_remax=coalesce(?,em_remax),special_id=coalesce(?,special_id) WHERE id=?""",
+            db.execute("DELETE FROM character_special_overrides WHERE id=%s", (key,))
+        db.execute("UPDATE characters SET name=%s,star_id=%s WHERE id=%s", (name, star, key))
+        db.execute("""UPDATE character_parameters JOIN character_skills USING(id) SET em_attribute=coalesce(%s,em_attribute),
+            cost=coalesce(%s,cost),em_hpmax=coalesce(%s,em_hpmax),em_atmax=coalesce(%s,em_atmax),
+            em_remax=coalesce(%s,em_remax),special_id=coalesce(%s,special_id) WHERE id=%s""",
                    (attr, row.get("cost"), row.get("maxHp"), row.get("maxAttack"),
                     row.get("maxRecovery"), special, key))
         changed.append((key, row))

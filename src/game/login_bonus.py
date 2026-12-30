@@ -5,7 +5,6 @@
 
 from datetime import datetime, timezone
 
-from database.core import shared_reader
 from database import activities, login_rewards, gift_store
 from game import automatic_rewards
 from game import server_clock
@@ -50,7 +49,7 @@ def request(db, user, mode):
             gift_store.login(tx, user, now)
         month = today.strftime("%Y-%m")
         try:
-            rows = login_rewards.schedule(shared_reader(tx.definition_connection()), month)["rows"] if state[1] else []
+            rows = login_rewards.schedule(tx.definition_connection().reader(shared=True), month)["rows"] if state[1] else []
         except ValueError as exc:
             raise Unavailable from exc
         total = tx.value(user, "login.total")

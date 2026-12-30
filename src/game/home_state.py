@@ -141,7 +141,7 @@ def menu(db, user_id, economy_rules, catalog=None):
         if row is None:
             raise HomeUnavailable("home_settings_missing")
         name, settings, descriptions, buttons = _menu_settings(row)
-        reader = database.core.snapshot_reader(transaction.definition_connection())
+        reader = transaction.definition_connection().reader()
         inventory = database.character.CharacterInventoryTransaction(reader)
         equipment = character_inventory.equip_data_in_transaction(inventory, user_id, catalog)
         party = character_inventory.home_party_from_equipment(equipment)
@@ -218,7 +218,7 @@ def _mypage_snapshot(db, user_id, commander_rules, resource_rules, now, catalog,
             return None
         challenge_battles.settle_expired_survival(tx, user_id, now)
         data = _project_in_transaction(tx, user_id, commander_rules, resource_rules, now)
-        reader = database.core.snapshot_reader(tx.definition_connection())
+        reader = tx.definition_connection().reader()
         inventory = database.character.CharacterInventoryTransaction(reader)
         equipment = character_inventory.equip_data_in_transaction(inventory, user_id, catalog)
         if equipment is None:

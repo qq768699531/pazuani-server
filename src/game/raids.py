@@ -7,7 +7,6 @@ from enum import auto, Enum
 import database.activities
 import database.gacha
 import database.gift_store
-from database.core import snapshot_reader
 from database.player import BIG_BOSS_TICKET
 from game import battles, character_inventory, friends, gacha, gifts, puzzle_rules, server_clock, wallet
 
@@ -299,7 +298,7 @@ def handle(db, user, action, data, catalog):
     with _raid_gate, database.activities.transaction(db) as tx:
         now = server_clock.unix_seconds()
         # Listings and rankings do not need update locks on other players.
-        reader = database.activities.Activities(snapshot_reader(tx.definition_connection()))
+        reader = database.activities.Activities(tx.definition_connection().reader())
         if action == "bigboss_battleSeq":
             # Match support_bonus lock order before reading either formation.
             friends.lock_participants(tx, user, data.get("helper_id"))

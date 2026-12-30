@@ -8,7 +8,7 @@ from tools.research_db import configured, research_transaction
 from tools.character_data.character_sources import research_data
 from game import character_definitions
 from tools.character_data import growth
-from database import definition_fields, definitions
+from database import definition_fields, definitions, tables
 from game import puzzle_rules
 from tools import skill_research
 
@@ -206,10 +206,8 @@ def correct_generated_rates(db, records, entries):
 
 
 def _write_effect(db, identifier, values):
-    fields = definition_fields.SKILL
-    columns = ", ".join(field + "=?" for field in fields)
-    db.execute(f"UPDATE skill_effects SET {columns} WHERE id=?",
-               (*definition_fields.values(fields, values), identifier))
+    definition_fields.values(definition_fields.SKILL, values)
+    db.change(tables.SkillEffects, values, id=identifier)
 
 
 def restore_skill_types(db, records, entries):
@@ -239,9 +237,9 @@ def restore_skill_types(db, records, entries):
         change_type = wire != index + 1
         change_text = text and description != text and (not description or change_type and description == preset)
         if change_type:
-            db.execute("UPDATE skill_effects SET em_cnattypeid=? WHERE id=?", (index + 1, effect_id))
+            db.execute("UPDATE skill_effects SET em_cnattypeid=%s WHERE id=%s", (index + 1, effect_id))
         if change_text:
-            db.execute("UPDATE skills SET description=? WHERE id=?", (text, skill["id"]))
+            db.execute("UPDATE skills SET description=%s WHERE id=%s", (text, skill["id"]))
         if change_type or change_text:
             changed.append(label)
     return changed
@@ -306,12 +304,12 @@ def add_skills(db, records, entries):
 
 
 def _apply_artwork_stats(db, entry, target):
-    special = db.execute("SELECT id FROM specials WHERE name=?", (entry["special"],)).fetchall()
+    special = db.execute("SELECT id FROM specials WHERE name=%s", (entry["special"],)).fetchall()
     special_id = special[0][0] if len(special) == 1 else None
     if special_id is not None:
-        db.execute("DELETE FROM character_special_overrides WHERE id=?", (target,))
-    db.execute("""UPDATE character_parameters JOIN character_skills USING(id) SET cost=?, em_hpmax=?, em_atmax=?, em_remax=?,
-                  special_id=coalesce(?,special_id) WHERE id=?""",
+        db.execute("DELETE FROM character_special_overrides WHERE id=%s", (target,))
+    db.execute("""UPDATE character_parameters JOIN character_skills USING(id) SET cost=%s, em_hpmax=%s, em_atmax=%s, em_remax=%s,
+                  special_id=coalesce(%s,special_id) WHERE id=%s""",
                (entry["cost"], entry["maxHp"], entry["maxAttack"], entry["maxRecovery"],
                 special_id, target))
 
@@ -342,11 +340,11 @@ def apply_artwork(db, eligible, approved, quest):
         attr = puzzle_rules.ATTRIBUTES.index(entry["attribute"]) if "attribute" in entry else None
         placeholder = f"Character {model}"
         if not db.execute("""SELECT 1 FROM characters c JOIN character_models m USING(id)
-                             WHERE c.id=? AND c.name=? AND m.model_id=?
+                             WHERE c.id=%s AND c.name=%s AND m.model_id=%s
                                AND c.star_id=0""",
                           (key, placeholder, model)).fetchone():
             continue
-        existing = db.execute("SELECT id, model_id, collection_no FROM characters JOIN character_models USING(id) WHERE name=?", (name,)).fetchall()
+        existing = db.execute("SELECT id, model_id, collection_no FROM characters JOIN character_models USING(id) WHERE name=%s", (name,)).fetchall()
         if "collectionNo" in entry:
             # Correct only the original quest import. Keep both templates and their independent No.
             if len(existing) != 1 or existing[0][2] != entry["collectionNo"]:
@@ -356,17 +354,17 @@ def apply_artwork(db, eligible, approved, quest):
                 continue
             if not db.execute("""SELECT 1 FROM characters c JOIN character_parameters p ON p.id=c.id
                     JOIN character_models m ON m.id=c.id JOIN seed_character_models sm ON sm.id=c.id AND sm.model_id=m.model_id
-                    WHERE c.id=? AND c.star_id=? AND p.em_attribute=?""",
+                    WHERE c.id=%s AND c.star_id=%s AND p.em_attribute=%s""",
                               (target, quest[str(entry["collectionNo"])]["stars"], attr)).fetchone():
                 continue
             if "cost" in entry:
                 _apply_artwork_stats(db, entry, target)
             for identifier, new_model in ((target, model), (key, old)):
-                db.execute("UPDATE character_models SET model_id=? WHERE id=?", (new_model, identifier))
+                db.execute("UPDATE character_models SET model_id=%s WHERE id=%s", (new_model, identifier))
         elif not existing:
-            db.execute("UPDATE characters SET name=? WHERE id=?", (name, key))
-            db.execute("""UPDATE character_parameters SET em_attribute=coalesce(?,em_attribute)
-                          WHERE id=?""", (attr, key))
+            db.execute("UPDATE characters SET name=%s WHERE id=%s", (name, key))
+            db.execute("""UPDATE character_parameters SET em_attribute=coalesce(%s,em_attribute)
+                          WHERE id=%s""", (attr, key))
         else:
             continue
         changed.append(model)
@@ -401,14 +399,14 @@ def assign_numbers(db, targets, candidates, reserved=(), inferred=None, unnumber
         key, current, name, stars, original = by_model[model]
         # A title from the seed, a poster or a paired form has no priority
         # over a printed No. Keep that title and every other field on its model.
-        seed = db.execute("SELECT name,star_id FROM seed_characters WHERE id=?", (key,)).fetchone()
+        seed = db.execute("SELECT name,star_id FROM seed_characters WHERE id=%s", (key,)).fetchone()
         expected = (inferred or {}).get(model)
         if (model in reserved or candidates.get(model) != key or original is None
-                or db.execute("SELECT 1 FROM character_special_overrides WHERE id=?", (key,)).fetchone()
+                or db.execute("SELECT 1 FROM character_special_overrides WHERE id=%s", (key,)).fetchone()
                 or (model not in unnumbered and (
                     (name, stars) not in (seed, expected)
-                    or db.execute("""SELECT * FROM character_parameters JOIN character_skills USING(id) WHERE id=?
-                                      EXCEPT SELECT * FROM seed_character_parameters JOIN seed_character_skills USING(id) WHERE id=?""",
+                    or db.execute("""SELECT * FROM character_parameters JOIN character_skills USING(id) WHERE id=%s
+                                      EXCEPT SELECT * FROM seed_character_parameters JOIN seed_character_skills USING(id) WHERE id=%s""",
                                   (key, key)).fetchone()))):
             raise ValueError(f"conflicting character for collection No.{current}")
     free = {by_model[m][1] for m in pending} - incoming
@@ -429,8 +427,8 @@ def assign_numbers(db, targets, candidates, reserved=(), inferred=None, unnumber
     remaining = sorted(displaced - pending.keys(), key=lambda m: by_model[m][-1])
     pending.update(zip(remaining, sorted(free)))
     assignments = [(number, candidates[model]) for model, number in pending.items()]
-    db.executemany("UPDATE characters SET collection_no=-id-1 WHERE id=?", [(key,) for _, key in assignments])
-    db.executemany("UPDATE characters SET collection_no=? WHERE id=?", assignments)
+    db.executemany("UPDATE characters SET collection_no=-id-1 WHERE id=%s", [(key,) for _, key in assignments])
+    db.executemany("UPDATE characters SET collection_no=%s WHERE id=%s", assignments)
     return set(pending)
 
 
@@ -448,12 +446,12 @@ def _restore_special(db, row, attribute, model, identifier):
         raise ValueError(f"special mismatch for {model}")
     special = db.execute("""
         SELECT s.id FROM specials s JOIN special_effects e ON e.id=s.effect_id
-        WHERE e.em_geo=? AND s.name=? AND s.description=? ORDER BY s.id LIMIT 1
+        WHERE e.em_geo=%s AND s.name=%s AND s.description=%s ORDER BY s.id LIMIT 1
     """, (geo, *puzzle_rules.special_text(geo))).fetchone()
     if not special:
         raise ValueError(f"missing default special for {model}")
     special_id = special[0]
-    db.execute("DELETE FROM character_special_overrides WHERE id=?", (identifier,))
+    db.execute("DELETE FROM character_special_overrides WHERE id=%s", (identifier,))
     return special_id
 
 
@@ -530,7 +528,7 @@ def restore(paths, *, commit=False, rates_only=False, correct_rates=False, types
             return db.execute("""SELECT c.name, c.star_id, p.*, k.*, o.id
                 FROM characters c JOIN character_parameters p ON p.id=c.id
                 JOIN character_skills k ON k.id=c.id
-                LEFT JOIN character_special_overrides o ON o.id=c.id WHERE c.id=?""",
+                LEFT JOIN character_special_overrides o ON o.id=c.id WHERE c.id=%s""",
                               (identifier,)).fetchone()
 
         for key, row in rows.items():
@@ -548,17 +546,17 @@ def restore(paths, *, commit=False, rates_only=False, correct_rates=False, types
             if row.get("skill"):
                 awake = row.get("awake", [None] * 3)
                 slots = tuple(skills[skill_name(item) if item else ""] for item in [row["skill"], *awake])
-            db.execute("UPDATE characters SET name=?, star_id=coalesce(?,star_id) WHERE id=?",
+            db.execute("UPDATE characters SET name=%s, star_id=coalesce(%s,star_id) WHERE id=%s",
                        (row["name"], row["stars"], identifier))
             db.execute("""
                 UPDATE character_parameters JOIN character_skills USING(id) SET
-                    em_attribute=?, cost=coalesce(?,cost), em_maxlv=coalesce(?,em_maxlv),
-                    em_hpmini=coalesce(?,em_hpmini), em_hpnow=coalesce(?,em_hpnow),
-                    em_atmini=coalesce(?,em_atmini), em_remini=coalesce(?,em_remini),
-                    em_hpmax=coalesce(?,em_hpmax), em_atmax=coalesce(?,em_atmax), em_remax=coalesce(?,em_remax),
-                    skill_1=coalesce(?,skill_1), skill_2=coalesce(?,skill_2),
-                    skill_3=coalesce(?,skill_3), skill_4=coalesce(?,skill_4),
-                    special_id=coalesce(?,special_id) WHERE id=?
+                    em_attribute=%s, cost=coalesce(%s,cost), em_maxlv=coalesce(%s,em_maxlv),
+                    em_hpmini=coalesce(%s,em_hpmini), em_hpnow=coalesce(%s,em_hpnow),
+                    em_atmini=coalesce(%s,em_atmini), em_remini=coalesce(%s,em_remini),
+                    em_hpmax=coalesce(%s,em_hpmax), em_atmax=coalesce(%s,em_atmax), em_remax=coalesce(%s,em_remax),
+                    skill_1=coalesce(%s,skill_1), skill_2=coalesce(%s,skill_2),
+                    skill_3=coalesce(%s,skill_3), skill_4=coalesce(%s,skill_4),
+                    special_id=coalesce(%s,special_id) WHERE id=%s
             """, (attribute, row.get("cost"), row.get("maxLevel"),
                   row.get("hp"), row.get("hp"), row.get("attack"), row.get("recovery"),
                   row.get("maxHp"), row.get("maxAttack"),

@@ -2,7 +2,8 @@
 
 from database import core, inventory
 from database.core import revision
-from .records import SQL, validate_user_id
+
+from .records import validate_user_id
 
 
 def _tutorial(db, user_id):
@@ -19,7 +20,6 @@ def _tutorial(db, user_id):
 def tutorial(path, user_id):
     validate_user_id(user_id)
     with core.connect(path) as db:
-        db.execute(SQL["begin_read"])
         return _tutorial(db, user_id)
 
 
@@ -29,7 +29,7 @@ def update_tutorial(path, user_id, changes, expected, confirmed_complete=False):
             or not isinstance(expected, str) or type(confirmed_complete) is not bool):
         raise ValueError("invalid tutorial changes")
     with core.connect(path) as db, db:
-        db.execute(SQL["begin_write"])
+        db.begin(write=True)
         current = _tutorial(db, user_id)
         if current["revision"] != expected:
             raise ValueError("tutorial changed since it was loaded")

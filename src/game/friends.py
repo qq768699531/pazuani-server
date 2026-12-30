@@ -6,7 +6,6 @@ import database.friends
 import database.activities
 import database.character
 import database.player
-from database.core import snapshot_reader
 from game import numeric_rules
 from game import preferences
 from game import server_clock
@@ -55,9 +54,9 @@ def limits(tx, user, rules):
     return level, limit("max_team_cost"), limit("max_friends")
 
 
-def _summary(tx, user, rules):
+def _summary(tx, user, rules, friend_id):
     level, cost, capacity = limits(tx, user, rules)
-    return {"friend_id": tx.public_id(user), "name": _name(tx, user), "lv": level,
+    return {"friend_id": friend_id, "name": _name(tx, user), "lv": level,
             "last_login": tx.value(user, "login.last"), "pl_maxcost": cost,
             "num_friend": len(tx.friends(user)), "max_friend": capacity}
 
@@ -98,7 +97,7 @@ def lock_participants(tx, user, public_id):
     """Lock both saves in account order before checking eligibility or reading equipment."""
     accounts = {user}
     if type(public_id) is int and 0 < public_id < 2**31:
-        reader = database.friends.Friends(snapshot_reader(tx.definition_connection()))
+        reader = database.friends.Friends(tx.definition_connection().reader())
         other = reader.registered_account(public_id)
         if other:
             accounts.add(other)
@@ -161,7 +160,7 @@ def support_bonus(db, user, payload):
             return dict(friend_p_add=0, friend_p_new=tx.value(user, "friend"),
                         friend_p_max=shop_limits.FRIEND_POINT_LIMIT)
         # Read the account first without taking the public-ID lock ahead of a player lock.
-        reader = database.friends.Friends(snapshot_reader(tx.definition_connection()))
+        reader = database.friends.Friends(tx.definition_connection().reader())
         other = reader.registered_account(payload["tgtId"])
         if not other or other == user or not all(tx.save_exists(k) for k in sorted((user, other))):
             raise LookupError("unavailable helper")
@@ -230,7 +229,7 @@ def _change_friendship(db, tx, user, other, action, linked, rules, full):
             outgoing = user in tx.incoming(other)
             if outgoing or other in tx.incoming(user):
                 return dict(result=3, status=outgoing, full=False, rem_friend=reminder)
-    at_limit = full or len(linked) >= _summary(tx, user, rules)["max_friend"]
+    at_limit = full or len(linked) >= _summary(tx, user, rules, tx.public_id(user))["max_friend"]
     ok = other in linked or (not at_limit and tx.change(user, other, action, server_clock.unix_seconds()))
     result = {"result": 0 if ok else 1, "status": ok, "full": full}
     if action == "request_friend":
@@ -242,7 +241,7 @@ def _helper_leaders(tx, user, keys, catalog, assets):
     # MyPageQuestHelper.loadStart caches every displayed avatar before selection.
     # Selection is a preview. Locking another save here would invert the
     # account order used by support_bonus and reciprocal list refreshes.
-    inventory = database.character.CharacterInventoryTransaction(snapshot_reader(tx.definition_connection()))
+    inventory = database.character.CharacterInventoryTransaction(tx.definition_connection())
     leaders = {}
     for key in keys:
         unit = helper_leader(inventory, key, catalog)
@@ -266,15 +265,19 @@ def handle(db, user, action, payload, catalog, *, assets=None):
     with database.activities.transaction(db) as tx:
         now = server_clock.unix_seconds()
         if action in ("stock_friend", "battle_friend_list", "friend_pending"):
-            if action == "battle_friend_list" and not tx.save_exists(user):
-                raise LookupError("missing player")
-            linked = tx.friends(user)
-            keys = _friend_keys(tx, user, linked, action)
+            view = tx
             if action == "battle_friend_list":
-                leaders = _helper_leaders(tx, user, keys, catalog, assets)
+                # 存档行串行化同一玩家的展示时间写入。预览用快照，避免锁住尚不存在的冷却记录。
+                if not tx.save_exists(user):
+                    raise LookupError("missing player")
+                view = database.activities.Activities(tx.definition_connection().reader())
+            linked = view.friends(user)
+            keys = _friend_keys(view, user, linked, action)
+            if action == "battle_friend_list":
+                leaders = _helper_leaders(view, user, keys, catalog, assets)
                 keys = [key for key in keys if key in leaders]
-            rows = [(key, _summary(tx, key, rules)) for key in keys]
-            offers = {row["friend_id"]: _support_status(tx, user, row["friend_id"], key in linked, now)
+            rows = [(key, _summary(view, key, rules, tx.public_id(key))) for key in keys]
+            offers = {row["friend_id"]: _support_status(view, user, row["friend_id"], key in linked, now)
                       for key, row in rows if key in linked or action == "battle_friend_list"}
             if action == "battle_friend_list":
                 if offers and not payload["big_boss"]:
@@ -298,7 +301,7 @@ def handle(db, user, action, payload, catalog, *, assets=None):
             if changing:
                 # As in support_bonus, take both save locks in the same order
                 # before locking a target ID or checking either player's capacity.
-                reader = database.friends.Friends(snapshot_reader(tx.definition_connection()))
+                reader = database.friends.Friends(tx.definition_connection().reader())
                 candidate = reader.registered_account(target) or str(target)
                 if candidate == user:
                     raise LookupError("friend unavailable")
@@ -326,7 +329,7 @@ def handle(db, user, action, payload, catalog, *, assets=None):
                 if action == "check_friend":
                     return None
                 raise LookupError("friend unavailable")
-            summary = _summary(tx, other, rules)
+            summary = _summary(tx, other, rules, tx.public_id(other))
             if action == "teaminfo":
                 metric = f"raid_points.{now // 604800}"
                 score, rank = tx.value(other, metric), tx.rank(other, metric)

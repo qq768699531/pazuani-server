@@ -1,9 +1,10 @@
-from sqlalchemy import select
+from sqlalchemy import delete, select
 
-from . import tables
-from .core import TUTORIAL_CLEAR, _require_save, _sql, connect
-from .inventory import inventory_transaction
 from . import chara_boost, gift_store
+from . import player_queries as queries
+from . import tables
+from .core import TUTORIAL_CLEAR, _require_save, connect
+from .inventory import inventory_transaction
 
 
 # [道具来源](../../docs/SOURCES.md#赠礼与抽取) 仅支持名称和用途。库存 ID 与图标编号分开。
@@ -42,18 +43,20 @@ def initialize_saves(db):
     with connect(db) as connection:
         connection.add(tables.GiftRevision(1, 0), ignore=True)
         # 用户暂定 use_item_id、ctgry_id 均取库存 ID。不得覆盖已编辑的定义。
-        connection.executemany(_sql("seed_item_definition"), [
-            (key, key, name, description, key, icon) for key, name, icon, description in ITEM_DEFINITIONS
-        ])
+        connection.add_all((tables.ItemMaster(key, key, name, description, key, icon)
+                            for key, name, icon, description in ITEM_DEFINITIONS), ignore=True)
         connection.commit()
+
 
 def tutorial_pending(db, user_id):
     with connect(db) as connection:
         return connection.exists(tables.TutorialPending, user_id=user_id)
 
+
 def is_tutorial_complete(db, user_id):
     with connect(db) as connection:
         return connection.exists(tables.TutorialCompleted, user_id=user_id)
+
 
 def tutorial_status(db, user_id):
     with inventory_transaction(db) as tx:
@@ -68,6 +71,7 @@ def tutorial_status(db, user_id):
 def tutorial_progress(db, user_id):
     return tutorial_status(db, user_id)["progress"]
 
+
 def update_tutorial_progress(db, user_id, progress):
     with inventory_transaction(db, write=True) as transaction:
         updated = transaction.advance_tutorial_progress(user_id, progress)
@@ -75,18 +79,19 @@ def update_tutorial_progress(db, user_id, progress):
             transaction.commit()
         return updated
 
+
 def tutorial_topics(db, user_id):
     with connect(db) as connection:
-        row = connection.execute(
-            _sql("tutorial_topics_01"), (user_id,)
-        ).fetchone()
+        row = connection.execute(queries.topics(user_id)).fetchone()
         return None if row is None else row[0]
+
 
 def update_tutorial_topics(db, user_id, seen):
     with inventory_transaction(db, write=True) as transaction:
         changed = transaction.add_tutorial_topics(user_id, seen)
         transaction.commit()
         return changed
+
 
 def finish_first_play(db, user_id, tutorials):
     """Consume the first-play result and grant the scroll in one transaction."""
@@ -126,12 +131,10 @@ def finish_first_play(db, user_id, tutorials):
 def mark_tutorial_complete(db, user_id):
     """将待教程存档原子切换为完成状态，允许重复提交。"""
     with connect(db) as connection:
-        connection.execute(_sql("begin_write_transaction"))
+        connection.begin(write=True)
         if connection.exists(tables.TutorialCompleted, user_id=user_id):
             return True
-        row = connection.execute(
-            _sql("mark_tutorial_complete_01"), (user_id,)
-        ).fetchone()
+        row = connection.execute(queries.character(user_id, pending=True)).fetchone()
         if row is None:
             return False
         connection.add(tables.TutorialCompleted(user_id))
@@ -139,12 +142,12 @@ def mark_tutorial_complete(db, user_id):
         connection.commit()
         return True
 
+
 def tutorial_character(db, user_id):
     with connect(db) as connection:
-        row = connection.execute(
-            _sql("tutorial_character_01"), (user_id,)
-        ).fetchone()
+        row = connection.execute(queries.character(user_id, pending=True)).fetchone()
     return row[0] if row else None
+
 
 def supported_character(db, user_id):
     with connect(db) as connection:
@@ -152,7 +155,7 @@ def supported_character(db, user_id):
 
 
 def supported_character_in_transaction(connection, user_id):
-    row = connection.execute(_sql("supported_character_01"), (user_id,)).fetchone()
+    row = connection.execute(queries.character(user_id)).fetchone()
     return row[0] if row else None
 
 
@@ -161,22 +164,22 @@ def starter_selection(db, user_id):
         row = connection.fetch(tables.StarterSelections, tables.StarterSelections.selection, user_id=user_id).fetchone()
     return None if row is None else row[0]
 
+
 def items(db, user_id):
     with connect(db) as connection:
-        rows = connection.execute(
-            _sql("items_01"),
-            (user_id,)
-        ).fetchall()
+        rows = connection.execute(queries.items(user_id)).fetchall()
     if not rows:
         return None
     return [row for row in rows if row[0] is not None]
 
+
 def put_item(db, user_id, item_id, num, use_item_id, name, txt, ctgry_id, icon_id):
     with connect(db) as connection:
-        connection.execute(_sql("begin_write_transaction"))
+        connection.begin(write=True)
         _require_save(connection, user_id)
         connection.sync(tables.PlayerItems(user_id, item_id, num, use_item_id, name, txt, ctgry_id, icon_id))
         connection.commit()
+
 
 def set_item_quantity(db, user_id, item_id, num):
     with connect(db) as connection:
@@ -211,8 +214,8 @@ def _mission_battle_parameters(connection, user_id):
 
 def mission_battle_parameters(db, user_id):
     with connect(db) as connection:
-        connection.execute(_sql("inventory_transaction_01"))
         return _mission_battle_parameters(connection, user_id)
+
 
 def played_story_events(db, user_id):
     with connect(db) as connection:
@@ -220,15 +223,14 @@ def played_story_events(db, user_id):
                         tables.StoryPlayed, tables.StoryPlayed.adv_part_id, tables.StoryPlayed.event_type,
                         order_by=(tables.StoryPlayed.event_type,), user_id=user_id))
 
+
 def item_parameters(db, user_id, item_id):
     with connect(db) as connection:
-        return connection.execute(
-            _sql("item_parameters_01"),
-            (item_id, user_id)
-        ).fetchone()
+        return connection.execute(queries.item_parameters(user_id, item_id)).fetchone()
+
 
 def mypage_summary(reader, user_id):
-    row = reader.execute(_sql("mypage_summary"), (user_id,)).fetchone()
+    row = reader.execute(queries.tutorial_state(user_id, home=True)).fetchone()
     if row is None:
         return None
     mail, requests, stock, progress, complete, topics = row
@@ -240,45 +242,41 @@ def mypage_summary(reader, user_id):
 
 def incoming_friend_request_count(db, user_id):
     with connect(db) as connection:
-        row = connection.execute(_sql("incoming_friend_request_count"), (user_id,)).fetchone()
+        row = connection.execute(queries.incoming(user_id)).fetchone()
     return row[0] if row is not None else None
 
 
 def add_pending_friend_request(db, sender_id, recipient_id):
     with connect(db) as connection:
-        added = connection.execute(_sql("add_pending_friend_request"), (recipient_id, sender_id))
+        added = connection.execute(queries.request(recipient_id, sender_id))
         connection.commit()
         return added.rowcount == 1
 
 
 def unopened_mail_count(db, user_id):
     with connect(db) as connection:
-        row = connection.execute(
-            _sql("mailtransaction_unread_count_01"), (user_id,)
-        ).fetchone()
+        row = connection.execute(queries.unread(user_id)).fetchone()
     return row[0] if row is not None else None
+
 
 def tutorial_bp(db, user_id):
     with connect(db) as connection:
-        row = connection.execute(
-            _sql("tutorial_bp_01"),
-            (user_id,)
-        ).fetchone()
+        row = connection.execute(queries.tutorial_bp(user_id)).fetchone()
     return row[0] if row is not None else None
+
 
 def set_tutorial_bp(db, user_id, remaining, consumed):
     with connect(db) as connection:
-        connection.execute(_sql("begin_write_transaction"))
+        connection.begin(write=True)
         _require_save(connection, user_id)
         connection.sync(tables.TutorialBp(user_id, remaining, consumed))
         connection.commit()
 
+
 def consume_tutorial_bp(db, user_id):
     with connect(db) as connection:
-        connection.execute(_sql("begin_write_transaction"))
-        row = connection.execute(
-            _sql("consume_tutorial_bp_01"), (user_id,)
-        ).fetchone()
+        connection.begin(write=True)
+        row = connection.execute(queries.tutorial_bp(user_id, consume=True)).fetchone()
         if row is None or (row[0] < 1 and not row[1]):
             return False
         if not row[1]:
@@ -286,12 +284,11 @@ def consume_tutorial_bp(db, user_id):
         connection.commit()
         return True
 
+
 def record_tutorial_boss_result(db, user_id, damage, rate):
     with connect(db) as connection:
-        connection.execute(_sql("begin_write_transaction"))
-        row = connection.execute(
-            _sql("record_tutorial_boss_result_01"), (user_id,)
-        ).fetchone()
+        connection.begin(write=True)
+        row = connection.execute(queries.boss_result(user_id)).fetchone()
         if row is None or not row[4]:
             return None
         if row[0] is not None:
@@ -300,12 +297,11 @@ def record_tutorial_boss_result(db, user_id, damage, rate):
         connection.commit()
         return row[3]
 
+
 def record_tutorial_mission_battle(db, user_id, parameters):
     with connect(db) as connection:
-        connection.execute(_sql("begin_write_transaction"))
-        row = connection.execute(
-            _sql("record_tutorial_mission_battle_01"), (user_id,)
-        ).fetchone()
+        connection.begin(write=True)
+        row = connection.execute(queries.mission_result(user_id)).fetchone()
         if row is None:
             return False
         if row[0] is not None:
@@ -316,30 +312,29 @@ def record_tutorial_mission_battle(db, user_id, parameters):
         connection.commit()
         return True
 
+
 def record_story_played(db, user_id, adv_part_id, event_type):
     with connect(db) as connection:
-        connection.execute(_sql("begin_write_transaction"))
-        row = connection.execute(
-            _sql("supported_character_01"), (user_id,)
-        ).fetchone()
+        connection.begin(write=True)
+        row = connection.execute(queries.character(user_id)).fetchone()
         if row is None:
             return False
         connection.add(tables.StoryPlayed(user_id, adv_part_id, event_type), ignore=True)
         connection.commit()
         return True
 
+
 def create_save(db, user_id, character_id):
     with connect(db) as connection:
-        created = connection.execute(
-            _sql("create_save_01"), (user_id, character_id)
-        )
+        created = connection.create_save(user_id, character_id)
         if created.rowcount:
             connection.add(tables.TutorialPending(user_id))
         connection.commit()
 
+
 def delete_save(db, user_id):
     with connect(db) as connection:
-        connection.execute(_sql("begin_write_transaction"))
+        connection.begin(write=True)
         deleted = delete_save_rows(connection, user_id)
         connection.commit()
         return deleted
@@ -347,10 +342,14 @@ def delete_save(db, user_id):
 
 def delete_save_rows(connection, user_id):
     # 抽取明细由凭据定位，必须先于凭据删除。双向关系同时清理两端。
-    connection.execute(_sql("delete_save_gacha_result_nodes"), (user_id,))
-    connection.execute(_sql("delete_save_activity_gifts"), (user_id,))
-    connection.execute(_sql("delete_save_friendships"), (user_id,))
-    connection.execute(_sql("delete_save_pending_friend_requests"), (user_id,))
+    connection.execute(delete(tables.GachaResultNodes).where(tables.GachaResultNodes.draw_id.in_(
+        select(tables.GachaDraws.id).where(tables.GachaDraws.user_id == user_id))))
+    connection.execute(delete(tables.ActivityGifts).where(
+        (tables.ActivityGifts.sender == user_id) | (tables.ActivityGifts.recipient == user_id)))
+    connection.execute(delete(tables.Friendships).where(
+        (tables.Friendships.first_id == user_id) | (tables.Friendships.second_id == user_id)))
+    connection.execute(delete(tables.PendingFriendRequests).where(
+        (tables.PendingFriendRequests.recipient_id == user_id) | (tables.PendingFriendRequests.sender_id == user_id)))
     for model in (
         tables.MailRewards, tables.PlayerMail, tables.CharacterFormationSlots,
         tables.CharacterFormationTables, tables.CharacterFormation, tables.CharacterInventoryInitializations,
@@ -370,9 +369,7 @@ def delete_save_rows(connection, user_id):
 
 def save_exists(db, user_id):
     with connect(db) as connection:
-        return connection.execute(
-            _sql("_require_save_01"), (user_id,)
-        ).fetchone() is not None
+        return connection.fetch(tables.PlayerSaves, user_id=user_id).fetchone() is not None
 
 
 def due_deletions(connection, now):
