@@ -9,13 +9,9 @@ import threading
 from http.server import ThreadingHTTPServer
 from pathlib import Path
 
-from game import account_deletion
-from game import character_inventory
-import database
 import database.player
-from game import gacha
-from game import recovery
-from game.account_handler import AccountHandler, _logged_errors, error_diagnostic
+from game import account_deletion, character_inventory, gacha, recovery
+from web.account_handler import _logged_errors, AccountHandler, error_diagnostic
 
 
 def signed_protocol_address(address):

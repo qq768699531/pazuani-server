@@ -4,7 +4,8 @@ import unittest
 
 from database import activities, gacha as pools, player
 from admin import pools as pool_forms
-from game import account_handler, gacha
+from web import account_handler
+from game import gacha
 from tests import test_news_route
 from tests.mysql_instance import test_db
 

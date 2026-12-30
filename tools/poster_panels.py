@@ -4,7 +4,7 @@ import re
 from tools.research_db import apply_fields, character_fields
 from game import puzzle_rules
 from database import definition_fields, definitions
-from game.restore_characters import assign_numbers
+from tools.restore_characters import assign_numbers
 from tools.restore_posters import fill_poster_descriptions, skill_slots
 
 

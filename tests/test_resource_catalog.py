@@ -12,8 +12,9 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest import mock
 
-from game.resource_catalog import (
-    AVATARS, MESSAGE_TIMESTAMP_PATH, PORTRAITS, ROOT_PATH, ResourceCatalog, ResourceHandler,
+from web.resource_handler import ResourceHandler
+from resources.resource_catalog import (
+    AVATARS, MESSAGE_TIMESTAMP_PATH, PORTRAITS, ROOT_PATH, ResourceCatalog,
     load_runtime_catalog,
 )
 
@@ -107,7 +108,7 @@ class ResourceCatalogTests(unittest.TestCase):
             records = {i: dict(model_id=i, param={}, awake_param={}) for i in (2969, 4916)}
             server = SimpleNamespace(resource_catalog=catalog, character_catalog=records)
             from game import character_collection
-            character_collection.publish(server, records)
+            server.character_catalog = character_collection.project(records, server.resource_catalog)
             self.assertEqual(gacha.pool_ids(server.character_catalog), [2969])
             self.assertEqual(gacha.pool_ids(records), [2969, 4916])
 
@@ -137,9 +138,9 @@ class ResourceCatalogTests(unittest.TestCase):
             self.assertTrue(refreshed.portrait_available(5))
 
     def test_reviewed_avatar_is_persisted_and_shared_by_preview_and_download(self):
-        from game.resources import preview
+        from resources import preview
         from admin import resources
-        from game.resource_catalog import AVATARS, PORTRAITS
+        from resources.resource_catalog import AVATARS, PORTRAITS
 
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory).resolve()
@@ -189,8 +190,8 @@ class ResourceCatalogTests(unittest.TestCase):
                 make.assert_not_called()
 
     def test_new_avatar_directory_and_concurrent_original(self):
-        from game.resources import preview
-        from game.resource_catalog import AVATARS, PORTRAITS
+        from resources import preview
+        from resources.resource_catalog import AVATARS, PORTRAITS
 
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory).resolve()

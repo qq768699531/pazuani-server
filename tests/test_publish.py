@@ -54,6 +54,17 @@ class PublishTests(unittest.TestCase):
         self.release()
         self.system.assert_not_called()
 
+    def test_move_client_and_http_out_of_game(self):
+        old = self.current / "game/service.py"
+        old.write_bytes(b"pass")
+        self.old = remote.inventory(self.current, True)
+        for module in ("client/service.py", "web/account_handler.py", "resources/resource_catalog.py"):
+            self.files[module] = b"pass"
+        self.release()
+        self.assertFalse(old.exists())
+        self.assertEqual(remote.inventory(self.current, True),
+                         {name: remote.digest(body) for name, body in self.files.items()})
+
     def test_move_extensions_out_of_game(self):
         previous = self.current / "game" / remote.EXT
         previous.parent.mkdir(parents=True, exist_ok=True)

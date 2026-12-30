@@ -89,7 +89,7 @@ class ExistingPlayerDomainTests(unittest.TestCase):
             db.commit()
         records = self.records()
         self.assertEqual(len({r["uid"] for r in records}), 2)
-        stock = character_inventory.stock(self.path, "one", self.catalog)["stock_array"]
+        stock = character_inventory.stock(self.path, "one", self.catalog)
         self.assertEqual([r["uid"] for r in records], [str(u["uid"]) for u in stock])
         leader = character_inventory.equip_data(self.path, "one", self.catalog)["equipData"]["tbl_list"][0]["charaList"][0]
         self.assertEqual(leader["uid"], stock[0]["uid"])
@@ -106,7 +106,7 @@ class ExistingPlayerDomainTests(unittest.TestCase):
         self.assertEqual(result["values"]["exp"], expected_xp)
         stored = character_inventory.stock(self.path, "one", self.catalog)
         expected = copy.deepcopy(before)
-        expected["stock_array"][0].update(lv=5, exp=expected_xp)
+        expected[0].update(lv=5, exp=expected_xp)
         self.assertEqual(stored, expected)
         formation = character_inventory.equip_data(self.path, "one", self.catalog)
         self.assertEqual(formation["equipData"]["tbl_list"][0]["charaList"][0]["lv"], 5)

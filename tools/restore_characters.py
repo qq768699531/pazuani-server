@@ -10,9 +10,9 @@ from game import character_definitions
 from game import character_growth
 from database import definition_fields, definitions
 from game import puzzle_rules
-from game import skill_research
+from tools import skill_research
 
-ROOT = Path(__file__).resolve().parents[2]
+ROOT = Path(__file__).resolve().parents[1]
 
 
 COLORS = dict(zip(puzzle_rules.ATTRIBUTES, ("red", "blue", "green", "yellow", "purple")))

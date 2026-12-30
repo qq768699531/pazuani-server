@@ -134,8 +134,6 @@ _EXCHANGE_PICTURES = {
 
 
 def _characters(catalog, resources):
-    from game.resource_catalog import ROOT_PATH
-
     by_model = {}
     for key in sorted(gacha.pool_ids(catalog)):
         if key < _MATERIAL_BASE:
@@ -144,8 +142,7 @@ def _characters(catalog, resources):
         key = by_model.get(model)
         if key is None or re.fullmatch(r"Character [0-9]+", catalog[key]["param"]["em_name"]):
             continue
-        path = f"{ROOT_PATH}/Android/UI/img_kakeracharacter/{picture}.assetbundle"
-        if resources is not None and resources.configured and path not in resources.files:
+        if resources is not None and resources.configured and not resources.exchange_picture_available(picture):
             continue
         yield key, picture
 

@@ -16,7 +16,6 @@ import database.player
 from database import definitions as definition_database
 from game import gacha
 from game import mail
-from game import service
 from game import tutorial_catalog
 from game import wallet
 from . import fixtures
@@ -38,15 +37,15 @@ class DefinitionDatabaseTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             path = test_db(directory)
             path.mysql.verify()
-            story = service.load_story_character(path)[32000]
+            story = character_definitions.load_story_character(path)[32000]
             story["name"] = "Edited story character"
             definition_database.save_story_character(path, story)
             path.mysql.verify()
-            self.assertEqual(service.load_story_character(path)[32000], story)
+            self.assertEqual(character_definitions.load_story_character(path)[32000], story)
             self.assertNotIn(32000, character_definitions.load(path))
             with self.assertRaisesRegex(ValueError, "invalid story character definition"):
                 definition_database.save_story_character(path, {**story, "model_id": 2147483647})
-            self.assertEqual(service.load_story_character(path)[32000], story)
+            self.assertEqual(character_definitions.load_story_character(path)[32000], story)
 
     def test_tutorial_edits_survive_initialization_and_invalid_edits_do_not_apply(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -181,10 +180,10 @@ class DefinitionDatabaseTests(unittest.TestCase):
                                    side_effect=StorageConflict("injected")):
                 with self.assertRaises(StorageConflict):
                     gacha.draw(path, "player", 1, "failed", catalog=catalog)
-            self.assertEqual(character_inventory.count(path, "player"), {"num": 1})
+            self.assertEqual(character_inventory.count(path, "player"), 1)
             result = gacha.draw(path, "player", 1, "request", catalog=catalog)
             self.assertEqual(gacha.draw(path, "player", 1, "request", catalog=catalog), result)
-            self.assertEqual(character_inventory.count(path, "player"), {"num": 2})
+            self.assertEqual(character_inventory.count(path, "player"), 2)
             path.mysql.verify()
             self.assertEqual(wallet.balance(path, "player")["money"], 5)
 

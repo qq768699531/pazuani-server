@@ -31,19 +31,19 @@ class EvolutionInventoryTests(unittest.TestCase):
         self.seed_item()
         self.seed_item("b", quantity=8)
         self.assertIsNone(evolution_inventory.stock(self.db, "missing"))
-        self.assertEqual(evolution_inventory.stock(self.db, "a"), {"item_array": [{
+        self.assertEqual(evolution_inventory.stock(self.db, "a"), [{
             "evo_item_id": 7, "evo_item_num": 3, "entry_date": 123, "ctgry_id": 4,
             "icon_id": 8, "price": 5, "anitama": 2, "evolveitem_name": "素材",
             "evolveitem_message": "説明", "got_flag": True,
-        }]})
-        self.assertEqual(evolution_inventory.stock(self.db, "b")["item_array"][0]["evo_item_num"], 8)
+        }])
+        self.assertEqual(evolution_inventory.stock(self.db, "b")[0]["evo_item_num"], 8)
 
     def test_sale_updates_stock_and_wallet_atomically(self):
         self.seed_item()
         self.seed_wallet()
         self.assertEqual(evolution_inventory.sell(self.db, "a", 7, 2),
                          {"sell_money": 10, "new_money": 20, "sell_anitama": 4, "new_anitama": 24})
-        self.assertEqual(evolution_inventory.stock(self.db, "a")["item_array"][0]["evo_item_num"], 1)
+        self.assertEqual(evolution_inventory.stock(self.db, "a")[0]["evo_item_num"], 1)
         self.assertEqual(wallet.balance(self.db, "a"), {"money": 20, "anitama": 24})
 
     def test_rejections_do_not_change_stock(self):
@@ -57,7 +57,7 @@ class EvolutionInventoryTests(unittest.TestCase):
             evolution_inventory.sell(self.db, "a", 7, 4)
         with self.assertRaises(OverflowError):
             evolution_inventory.sell(self.db, "a", 7, 1)
-        self.assertEqual(evolution_inventory.stock(self.db, "a")["item_array"][0]["evo_item_num"], 3)
+        self.assertEqual(evolution_inventory.stock(self.db, "a")[0]["evo_item_num"], 3)
 
     def test_failure_after_stock_update_rolls_back(self):
         self.seed_item()
@@ -66,7 +66,7 @@ class EvolutionInventoryTests(unittest.TestCase):
                                side_effect=StorageConflict("rejected")):
             with self.assertRaises(StorageConflict):
                 evolution_inventory.sell(self.db, "a", 7, 1)
-        self.assertEqual(evolution_inventory.stock(self.db, "a")["item_array"][0]["evo_item_num"], 3)
+        self.assertEqual(evolution_inventory.stock(self.db, "a")[0]["evo_item_num"], 3)
 
     def test_concurrent_sales_cannot_oversell(self):
         self.seed_item(quantity=1)
@@ -81,7 +81,7 @@ class EvolutionInventoryTests(unittest.TestCase):
         with ThreadPoolExecutor(max_workers=2) as executor:
             results = list(executor.map(attempt, range(2)))
         self.assertEqual(sum(result is not None for result in results), 1)
-        self.assertEqual(evolution_inventory.stock(self.db, "a")["item_array"][0]["evo_item_num"], 0)
+        self.assertEqual(evolution_inventory.stock(self.db, "a")[0]["evo_item_num"], 0)
 
     def test_first_sale_creates_wallet(self):
         self.seed_item()

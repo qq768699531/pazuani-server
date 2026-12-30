@@ -16,17 +16,17 @@ from types import SimpleNamespace
 from urllib.parse import urlencode
 from unittest import mock
 
-from game import account_handler
-from game import account_server
+from web import account_handler
+from web import account_server
 from game import character_definitions
 from game import character_inventory
 from game import recovery
 from game import mail
-from game import service
+from client import service
 import database
 import database.player
 from . import fixtures
-from game import wire_protocol
+from client import wire_protocol
 
 
 class WireProtocolTest(unittest.TestCase):
@@ -334,7 +334,7 @@ class WireProtocolTest(unittest.TestCase):
                 "got_flag": True, "find_flag": True,
             })
             self.assertEqual(len(entries), 1)
-            self.assertEqual(len(character_inventory.stock(db, "1")["stock_array"]), 1)
+            self.assertEqual(len(character_inventory.stock(db, "1")), 1)
             request(claim, signature_override="bad").respond.assert_called_once_with(
                 400, {"error": "invalid request"})
             request({**claim, "user_id": "missing"}).respond.assert_called_once_with(
@@ -473,7 +473,7 @@ class WireProtocolTest(unittest.TestCase):
             with path.mysql.connection() as session, session:
                 session.execute("DELETE FROM character_parameters WHERE id=1")
             with self.assertRaises(ValueError):
-                service.load_character_catalog(path)
+                character_definitions.load(path)
 
     def _check_preferences(self, request, claim):
         option_get = {**claim, "get_user_id": -1}
@@ -654,7 +654,7 @@ class WireProtocolTest(unittest.TestCase):
         self.assertEqual(request(service.ADV_STOCK_HOME_PATH, claim,
                                  {"Origin": "https://example.test"})[0], 403)
 
-    @mock.patch("game.signed_dispatch.OPEN_PATHS", service.IMPLEMENTED_POST_PATHS)
+    @mock.patch("client.signed_dispatch.OPEN_PATHS", service.IMPLEMENTED_POST_PATHS)
     def test_isolated_signed_protocol_saves_require_explicit_loopback_mode(self):
         config = (b"test-cipher", b"test-signature", 63000)
         with tempfile.TemporaryDirectory() as directory:

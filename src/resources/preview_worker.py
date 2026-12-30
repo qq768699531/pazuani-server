@@ -215,7 +215,7 @@ def _serve_frames(protocol_in, protocol_out):
             if opcode == 0:
                 result = _decode(data, expected_name)
             elif opcode == 1:
-                from game.resources import avatars
+                from resources import avatars
                 result = avatars.build(*_texture(data, expected_name))
             else:
                 return 2

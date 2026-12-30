@@ -10,9 +10,9 @@ from urllib.parse import parse_qs, urlsplit
 
 from database import chara_boost, gacha as pool_store, gift_store, login_rewards
 from database.core import StorageError, connect
-from game import account_deletion, character_collection, gacha, service
-from game.http_content import send_content
-from game.resources import preview
+from game import account_deletion, character_collection, gacha
+from web.http_content import send_content
+from resources import preview
 from . import atlas, campaigns, definitions, friends, image_versions, inventory, items
 from . import player, pools, public, resources, stories, tutorial
 

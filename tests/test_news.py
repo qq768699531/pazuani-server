@@ -1,6 +1,6 @@
 import unittest
 
-from game.news import NEWS_PATH, route
+from web.news import NEWS_PATH, route
 
 
 class NewsServiceTests(unittest.TestCase):

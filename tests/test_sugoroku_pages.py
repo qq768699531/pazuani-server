@@ -4,7 +4,7 @@ import unittest
 
 from admin import items as admin_items
 from database import player
-from game import account_handler
+from web import account_handler
 from tests import test_news_route
 from tests.mysql_instance import test_db
 

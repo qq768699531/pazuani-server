@@ -1,13 +1,11 @@
 """Dispatch decoded signed requests without altering response handling."""
 
-from game.network_response import NETWORK_RESPONSE_ID
-from game import service
-from game import signed_character_routes
-from game import signed_player_routes
-from game import signed_session_routes
-from game import signed_story_routes
-from game import simulated_routes
-from game.signed_result import RESPONDED, UNHANDLED, business_error
+from client import (
+    service, signed_character_routes, signed_player_routes, signed_session_routes, signed_story_routes,
+    simulated_routes,
+)
+from client.network_response import NETWORK_RESPONSE_ID
+from client.signed_result import business_error, RESPONDED, UNHANDLED
 
 # [原包请求](../../docs/evidence/android_63000.csv) 只能证明接口存在。开放分支仍须检查资格和配置。
 OPEN_ACTIONS = frozenset("""

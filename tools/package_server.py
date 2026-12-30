@@ -26,12 +26,11 @@ def program_files(root):
     yield "LICENSE", "game/LICENSE"
     yield "requirements.txt", "game/requirements.txt"
     yield "src/server.py", "server.py"
-    yield "src/game/news/index.html", "game/news/index.html"
+    yield "src/web/news/index.html", "web/news/index.html"
     source = root / "src"
-    for name in ("game", "game/domain", "game/resources", "database", "game/news", "admin", "host"):
+    for name in ("game", "game/domain", "database", "resources", "client", "web", "web/news", "admin", "host"):
         for path in sorted((source / name).glob("*.py")):
-            if path.name not in {"restore_characters.py", "skill_research.py", "skill_simulation.py",
-                                 "copy_preview_assets.py"}:
+            if path.name != "copy_preview_assets.py":
                 yield path.relative_to(root).as_posix(), path.relative_to(source).as_posix()
     for extension in ("module", "endpoint", "hook", "interface", "players", "operations", "models"):
         for filename in ("index.js", "package.json"):

@@ -2,24 +2,19 @@
 
 from collections import ChainMap
 
-from game.network_response import NETWORK_RESPONSE_ID
-from game import character_collection
-from game import character_detail
-from game import character_formation_protocol
-from game import character_inventory
-from game import character_synthesis
-from game import character_synthesis_protocol
-import database
-import database.character
 import database.activities
+import database.character
 import database.gacha
-from game import game_views
 import database.player
-from game import gacha
-from game import server_clock
-from game import service
-from game import story_progress
-from game.signed_result import RESPONDED, UNHANDLED, business_error, draw_material_error
+from client import (
+    character_formation_protocol, character_synthesis_protocol, draw_protocol, game_views, service,
+)
+from client.network_response import NETWORK_RESPONSE_ID
+from client.signed_result import business_error, draw_material_error, RESPONDED, UNHANDLED
+from game import (
+    character_collection, character_detail, character_inventory, character_synthesis, gacha,
+    server_clock, story_progress,
+)
 
 
 def _add_synthesis_data(self, user_id, data):
@@ -32,23 +27,6 @@ def _add_synthesis_data(self, user_id, data):
         "ryo_cost_rate": 1.0,
         "ryo_lv_rate": synthesis_rules["powerup_level_cost_rate"],
     })
-
-
-def _draw_request(payload):
-    group, use, num, app_time = (payload.get(k) for k in ("gacha_id", "use_item", "num", "app_time"))
-    if (any(type(v) is not int for v in (group, use, num, app_time))
-            or not -1 <= app_time < 2**31
-            or ("local_request_id" in payload and not isinstance(payload["local_request_id"], str))):
-        raise ValueError("invalid gacha request")
-    if group == 1 and use == 0 and app_time == -1 and num in (1, 10):
-        mode, count = "friend", num
-    elif group in gacha.BILL_TABS and use == 1:
-        mode, count, ticket = gacha.BILL_TABS[group]
-        if not ticket or num not in (1, count):
-            raise ValueError("invalid ticket request")
-    else:
-        raise ValueError("invalid gacha request")
-    return mode, count
 
 
 def _draw_parameters(self, user_id):
@@ -99,16 +77,16 @@ def dispatch(self, payload):
             if not self.prepare_starter_inventory(user_id, character_id):
                 return RESPONDED
             if self.path == service.CHARACTER_COUNT_PATH:
-                data = character_inventory.count(self.server.db, user_id)
-            elif self.path == service.CHARACTER_STOCK_PATH:
-                data = character_inventory.stock(self.server.db, user_id, self.server.character_catalog)
+                key = "num"
+                value = character_inventory.count(self.server.db, user_id)
             else:
-                data = character_inventory.mypage_stock(
-                    self.server.db, user_id, self.server.character_catalog)
-            if data is None:
+                key = "stock_array" if self.path == service.CHARACTER_STOCK_PATH else "stockCharaList"
+                value = character_inventory.stock(self.server.db, user_id, self.server.character_catalog, path=key)
+            if value is None:
                 self.error_reason = "character_inventory_read_returned_none"
                 self.respond(409, {"error": "save unavailable"})
                 return RESPONDED
+            data = {key: value}
             if self.path == service.CHARACTER_PAGE_PATH:
                 _add_synthesis_data(self, user_id, data)
     elif self.path in (service.CHARACTER_SYNTHESIS_PATH, service.CHARACTER_AWAKE_SYNTHESIS_PATH,
@@ -143,7 +121,7 @@ def dispatch(self, payload):
             return RESPONDED
         try:
             data = character_detail.public_detail(
-                payload, self.server.character_catalog, want_status=self.path == service.CHARACTER_STATUS_PATH)
+                payload.get("em_id"), self.server.character_catalog, want_status=self.path == service.CHARACTER_STATUS_PATH)
         except LookupError:
             self.respond(404, {"error": "character detail unavailable"})
             return RESPONDED
@@ -194,7 +172,7 @@ def dispatch(self, payload):
             self.respond(409, {"error": "save unavailable"})
             return RESPONDED
         owned, history = state
-        data = character_collection.from_ids(owned, history, self.server.character_catalog)
+        data = {"chara_array": character_collection.from_ids(owned, history, self.server.character_catalog)}
     elif self.path in (service.GACHA_PARAM_PATH, service.FRIEND_GACHA_PATH):
         user_id = service.parse_user_id(payload)
         character_id = database.player.supported_character(self.server.db, user_id)
@@ -206,7 +184,7 @@ def dispatch(self, payload):
             self.respond(503, {"error": "gacha definitions unavailable"})
             return RESPONDED
         if self.path == service.FRIEND_GACHA_PATH:
-            mode, count = _draw_request(payload)
+            mode, count = draw_protocol.request(payload)
             # INetReqBillGacha also carries ticket-only tabs. Never let a disabled
             # tab become drawable simply because it shares the friend endpoint.
             if not gacha.published_pool(mode):
@@ -232,7 +210,7 @@ def dispatch(self, payload):
             except (LookupError, OverflowError):
                 self.respond(409, {"error": "gacha unavailable"})
                 return RESPONDED
-            data = gacha.response(mode, characters)
+            data = draw_protocol.response(gacha.DrawResult(characters))
     elif self.path == service.EQUIP_SAVE_PATH:
         user_id = service.parse_user_id(payload)
         character_id = database.player.supported_character(self.server.db, user_id)

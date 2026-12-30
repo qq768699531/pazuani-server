@@ -4,7 +4,7 @@ import re
 import unittest
 from pathlib import Path
 
-from game.network_response import NETWORK_RESPONSE_ID
+from client.network_response import NETWORK_RESPONSE_ID
 
 
 class NetworkResponseTests(unittest.TestCase):

@@ -4,7 +4,8 @@ import unittest
 from unittest.mock import patch
 
 from database import player
-from game import account_handler, challenge_battles
+from web import account_handler
+from game import challenge_battles
 from tests import test_news_route
 from tests.mysql_instance import test_db
 

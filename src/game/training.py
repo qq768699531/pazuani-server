@@ -1,19 +1,47 @@
-"""Signed stage selection, battle lifecycle and story mode."""
+"""Stage selection, battle lifecycle and story mode."""
 # 普通战先锁定开战数据，再按该场次扣费与结算。断线恢复时沿用已生成的阵容和掉落。
 # [资料来源](../../docs/SOURCES.md#战斗与结算)
 
-import json
 import uuid
 from contextlib import nullcontext
 
 import database.activities
 import database.player
 from database.core import connect, snapshot_reader
-from game import battle_drops, battles, challenge_battles, event_battles, friends, normal_battles
-from game import cat_battles, grace_battles, puzzle_rules, server_clock, stage_rewards, story_progress, weekday_battles
+from game import (
+    battle_drops, battles, cat_battles, challenge_battles, character_definitions, event_battles,
+    friends, gacha, grace_battles, normal_battles, puzzle_rules, server_clock, stage_rewards,
+    story_progress, tutorial_catalog, weekday_battles,
+)
 
 
 ACTIONS = {"mypage_area", "mypage_battle_start", "battle_return_check", "battleSeq", "useStamina", "battle_clr"}
+
+
+def start_tutorial_battle(db, user_id, catalog):
+    # Replay also requests the sequence. The preview team lives on the client.
+    character_id = database.player.supported_character(db, user_id)
+    if character_id is None:
+        return None
+    character = character_definitions.stock_character(catalog, character_id, db=db)
+    candidates = sorted(key for key in gacha.pool_ids(catalog) if key != character_id)
+    if not candidates:
+        raise LookupError("tutorial enemy definition unavailable")
+    selection = database.player.starter_selection(db, user_id)
+    if selection is None:
+        raise LookupError("tutorial selection unavailable")
+    data = tutorial_catalog.first_battle(character, selection, candidates, catalog)
+    with database.activities.transaction(db) as tx:
+        state = tx.tutorial_state(user_id)
+        if not state:
+            return None
+        run = tx.snapshot(user_id, "tutorial.battle")
+        if not run or run["replay"] != bool(state[1]) or (state[1] and run["settled"]):
+            run = dict(key=uuid.uuid4().hex, area=data["areaParam"]["area_id"],
+                       replay=bool(state[1]), settled=False)
+            tx.store(user_id, "tutorial.battle", run)
+        data["battleSeq"]["return_key"] = run["key"]
+    return data
 
 
 def _stories(db, user, rows=None):
@@ -214,20 +242,9 @@ def _ordinary_battle(db, user, action, payload, catalog, area):
         return seq
 
 
-def _clear_request(payload):
-    # INetReqBattleClr.jsonResultData contains only area_id. Only retain
-    # the six original business fields, never session or user credentials.
-    fields = ("b_survival", "b_sugoroku", "sugoroku_id", "puzzle_mission_clear_num")
-    if (any(type(payload.get(field)) is not int for field in fields)
-            or type(payload.get("medal_boost_rate")) not in (int, float)
-            or set(json.loads(payload["btlclr_json"])) != {"area_id"}):
-        return None
-    return {field: payload[field] for field in (*fields, "medal_boost_rate", "btlclr_json")}
-
-
 def _remember_clear(tx, user, run, payload, result, *, ordinary):
     receipt = dict(key=run["key"], area=run["area"], ordinary=ordinary)
-    request = _clear_request(payload)
+    request = payload["clear_request"]
     if request:
         receipt.update(clear_request=request, clear_result=result)
     tx.store(user, "battle.mission", receipt)
@@ -236,7 +253,7 @@ def _remember_clear(tx, user, run, payload, result, *, ordinary):
 def _replay_clear(tx, user, area, payload, *, ordinary):
     # NetworkManager.retryNetRequest can resend BattleClr after commit.
     # Never consume another drop or overwrite the subsequent mission report.
-    request = _clear_request(payload)
+    request = payload["clear_request"]
     receipt = tx.snapshot(user, "battle.mission")
     if (request and receipt and receipt["area"] == area and receipt.get("ordinary") is ordinary
             and receipt.get("clear_request") == request):
@@ -402,26 +419,13 @@ def handle(db, user, action, payload, catalog):
                 areas = normal_battles.listing(tx, user, rows, payload["stage_id"], catalog=catalog)
                 return {"bSDCampaign": False, "area_array": areas}
         raise LookupError("missing battle area")
-    if action == "battle_clr":
-        raw = payload.get("btlclr_json")
-        if not isinstance(raw, str):
-            raise ValueError("missing battle result")
-        try:
-            result = json.loads(raw)
-        except RecursionError:
-            raise ValueError("invalid battle result") from None
-        if not isinstance(result, dict):
-            raise ValueError("invalid training result")
-        area = result.get("area_id")
-    else:
-        area = payload.get("area_id")
+    area = payload.get("area_id")
     # GamePuzzle 0x524834–0x524844 passes the course morale cost with
     # area_id=-1 for survival. The stage ID is only used for the result.
     if action == "useStamina" and type(area) is int and area == -1 and not pending:
         with connect(db) as connection:
             reader = database.activities.Activities(snapshot_reader(connection))
             return challenge_battles.survival_stamina(reader, user, payload)
-    # The clear request supplies area_id inside btlclr_json without cam_mode.
     if type(area) is not int or not 0 < area < 2**31:
         raise ValueError("invalid area ID")
     if pending or action == "battle_clr" and payload.get("b_survival") == 2:

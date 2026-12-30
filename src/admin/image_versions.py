@@ -3,7 +3,7 @@
 import hashlib
 import json
 
-from game.resources import preview
+from resources import preview
 from . import resources
 
 

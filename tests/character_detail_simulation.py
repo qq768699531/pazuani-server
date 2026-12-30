@@ -14,10 +14,10 @@ def _owned_parameter(payload, stock):
             or not character_detail._integer(payload.get("em_id"))
             or payload["em_id"] < 0):
         raise ValueError("invalid character identifier")
-    if not isinstance(stock, dict) or not isinstance(stock.get("stock_array"), list):
+    if not isinstance(stock, list):
         raise ValueError("invalid character inventory")
     matches = []
-    for character in stock["stock_array"]:
+    for character in stock:
         if not isinstance(character, dict) or not isinstance(character.get("param"), dict):
             raise ValueError("invalid character inventory")
         param = character["param"]
@@ -55,7 +55,7 @@ def status(payload, catalog, stock):
     param = _owned_parameter(payload, stock)
     em_id = payload["em_id"]
     if _known(catalog, em_id, "status"):
-        return character_detail.status(payload, catalog)
+        return character_detail.status(em_id, catalog)
 
     special = {key: 0 for key in character_detail.SPECIAL_INTS}
     special.update({
@@ -75,7 +75,7 @@ def status(payload, catalog, stock):
     }
     for key in _SKILL_KEYS:
         result[key] = copy.deepcopy(param[key] if param.get(key) is not None else skill)
-    return character_detail.status(payload, {em_id: {"status": result}})
+    return character_detail.status(em_id, {em_id: {"status": result}})
 
 
 def description(payload, catalog, stock):
@@ -83,8 +83,8 @@ def description(payload, catalog, stock):
     param = _owned_parameter(payload, stock)
     em_id = payload["em_id"]
     if _known(catalog, em_id, "description"):
-        return character_detail.description(payload, catalog)
-    return character_detail.description(payload, {em_id: {"description": {
+        return character_detail.description(em_id, catalog)
+    return character_detail.description(em_id, {em_id: {"description": {
         "name": param["em_name"],
         "description": "测试占位：此武将的详细信息尚未确认。",
     }}})

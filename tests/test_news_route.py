@@ -3,8 +3,7 @@ import unittest
 from types import SimpleNamespace
 from unittest import mock
 
-from game import account_handler
-from game import account_server
+from web import account_handler
 
 
 class NewsRouteTests(unittest.TestCase):

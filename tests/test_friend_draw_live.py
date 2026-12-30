@@ -12,7 +12,8 @@ import database.activities
 from admin import pools as pool_forms
 import database.gacha
 import database.player
-from game import account_server, character_definitions, character_inventory, gacha
+from web import account_server
+from game import character_definitions, character_inventory, gacha
 from host import launcher
 from tests import fixtures
 from tests.isolated_server import run as run_isolated
@@ -221,7 +222,7 @@ class GuideDrawLiveTests(SignedRequestCase):
         self.post("request_boss_gacha", **boss, expected=400)
         old = self.post("create_bill_boss_gacha", **boss)["id"]
         capture("third")
-        from game import mobage_bank
+        from client import mobage_bank
         with self.assertRaises(LookupError):
             mobage_bank.handle(self.db, "1", mobage_bank.CONTINUE, dict(transaction_id=old))
         self.post("apply_bill_boss_gacha", transaction_id=old, expected=400)

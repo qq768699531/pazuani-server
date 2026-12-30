@@ -15,9 +15,9 @@ def is_artwork_only(character_id, row):
     return character_id >= SPECIAL_ART_START or model >= SPECIAL_ART_START or model in AWAKENING_ONLY_MODELS
 
 
-def publish(server, catalog):
+def project(catalog, resources):
     """缺图武将保留定义，补齐同模型的立绘和头像后即可公开。"""
-    complete = getattr(server.resource_catalog, "complete_models", None)
+    complete = getattr(resources, "complete_models", None)
     projected = {}
     for key, row in catalog.items():
         model = row["model_id"]
@@ -28,7 +28,6 @@ def publish(server, catalog):
         if bool(row.get("resource_only")) != unavailable:
             row = dict(row, resource_only=unavailable)
         projected[key] = row
-    server.character_catalog = projected
     return projected
 
 
@@ -43,8 +42,8 @@ def has_description(row):
     return row["param"].get("has_description") is True and isinstance(text, str) and bool(text.strip())
 
 
-def from_stock(stock, catalog=None, resource_paths=(), *, acquired=()):
-    owned = {character["char_id"] for character in stock["stock_array"]}
+def from_stock(stock, catalog=None, *, acquired=()):
+    owned = {character["char_id"] for character in stock}
     return from_ids(owned, acquired, catalog)
 
 
@@ -74,4 +73,4 @@ def from_ids(owned, acquired, catalog):
             "find_flag": character_id in discovered,
         })
     entries.sort(key=lambda entry: entry["collection_no"])
-    return {"chara_array": entries}
+    return entries

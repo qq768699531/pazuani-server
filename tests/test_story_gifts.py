@@ -42,8 +42,8 @@ class StoryGiftsTest(unittest.TestCase):
         self.assertTrue(result["advPartPresent"]["isReceived"])
         self.assertEqual(result["advPartPresent"]["evolveitem_numNow"], 2)
         self.assertEqual(story_gifts.claim(self.db, "a", 1, 1, 42, self.catalog), result)
-        self.assertEqual(evolution_inventory.stock(self.db, "a")["item_array"][0]["evo_item_num"], 2)
-        self.assertEqual(evolution_inventory.stock(self.db, "b")["item_array"], [])
+        self.assertEqual(evolution_inventory.stock(self.db, "a")[0]["evo_item_num"], 2)
+        self.assertEqual(evolution_inventory.stock(self.db, "b"), [])
         self.assertIsNone(story_gifts.claim(self.db, "missing", 1, 1, 42, self.catalog))
         with self.assertRaises(LookupError):
             story_gifts.claim(self.db, "a", 1, 1, 99, self.catalog)
@@ -64,7 +64,7 @@ class StoryGiftsTest(unittest.TestCase):
                                side_effect=StorageConflict("rejected")):
             with self.assertRaises(StorageConflict):
                 story_gifts.claim(self.db, "a", 1, 1, 42, self.catalog)
-        self.assertEqual(evolution_inventory.stock(self.db, "a"), {"item_array": []})
+        self.assertEqual(evolution_inventory.stock(self.db, "a"), [])
         self.assertFalse(story_gifts.list_gifts(self.db, "a", 1, 1, self.catalog)
                          ["advPartPresentList"][0]["isReceived"])
 
@@ -75,7 +75,7 @@ class StoryGiftsTest(unittest.TestCase):
             story_gifts.claim(self.db, "a", 1, 1, 42, changed)
         with self.assertRaises(story_gifts.ItemConflict):
             story_gifts.list_gifts(self.db, "a", 1, 1, changed)
-        self.assertEqual(evolution_inventory.stock(self.db, "a")["item_array"][0]["evo_item_num"], 2)
+        self.assertEqual(evolution_inventory.stock(self.db, "a")[0]["evo_item_num"], 2)
 
     def test_catalog_validation(self):
         for entries in ([GIFT, GIFT], [{**GIFT, "evolveitem_num": True}],

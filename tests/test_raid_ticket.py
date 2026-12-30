@@ -2,7 +2,7 @@
 from concurrent.futures import ThreadPoolExecutor
 from unittest.mock import patch
 
-from game.network_response import NETWORK_RESPONSE_ID
+from client.network_response import NETWORK_RESPONSE_ID
 import database.activities
 from game import raids
 from tests import test_campaign_protocol

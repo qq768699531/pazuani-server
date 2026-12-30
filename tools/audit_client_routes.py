@@ -10,8 +10,8 @@ import json
 from pathlib import Path
 import re
 
-from game import service, signed_dispatch
-from game.network_response import NETWORK_RESPONSE_ID
+from client import service, signed_dispatch
+from client.network_response import NETWORK_RESPONSE_ID
 
 
 HTTP = re.compile(r'\bHTTP time=\S+ method=(GET|POST) path="([^"]+)" '

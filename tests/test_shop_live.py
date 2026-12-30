@@ -5,8 +5,9 @@ from unittest import mock
 import database.activities
 import database.gacha
 from database import player
-from game import battles, gacha, mobage_bank, mobage_billing, server_clock, shop_limits, wallet
-from game.network_response import NETWORK_RESPONSE_ID
+from game import battles, gacha, server_clock, shop_limits, wallet
+from client import mobage_bank, mobage_billing
+from client.network_response import NETWORK_RESPONSE_ID
 from tests import fixtures
 from tests.test_simulated_routes import SignedRequestCase, configure_ordinary_area
 

@@ -2,8 +2,8 @@ import unittest
 from types import SimpleNamespace
 
 import database.player
-from game import service
-from game import signed_player_routes
+from client import service
+from client import signed_player_routes
 from game import tutorial_catalog
 from . import test_character_definitions, test_simulated_routes
 

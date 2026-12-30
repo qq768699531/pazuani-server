@@ -10,8 +10,8 @@ import struct
 import tempfile
 
 from database.mysql_store import Pool
-from game.resources import preview
-from game.resource_catalog import AVATARS, PORTRAITS, ROOT_PATH, load_runtime_catalog
+from resources import preview
+from resources.resource_catalog import AVATARS, PORTRAITS, ROOT_PATH, load_runtime_catalog
 
 PREFIX = "d1a70a01-a853-4db2-8c73-"
 PORTRAIT_PREFIX = "d1a70a02-a853-4db2-8c73-"

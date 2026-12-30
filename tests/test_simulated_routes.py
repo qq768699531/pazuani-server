@@ -1,7 +1,7 @@
 import base64
 import io
 import json
-from game.network_response import NETWORK_RESPONSE_ID
+from client.network_response import NETWORK_RESPONSE_ID
 import tempfile
 import unittest
 from tests.mysql_instance import seed_db, test_db
@@ -10,7 +10,7 @@ from types import SimpleNamespace
 from unittest import mock
 from urllib.parse import urlencode
 
-from game import account_handler
+from web import account_handler
 from game import character_definitions
 from game import character_inventory
 import database.activities
@@ -20,13 +20,13 @@ import database.player
 import database.restaurant
 from game import gacha
 from game import missions
-from game import mobage_account
+from client import mobage_account
 from game import preferences
-from game import service
+from client import service
 from game import tutorial_catalog
-from game import simulated_catalog
+from client import simulated_catalog
 from game import wallet
-from game import wire_protocol
+from client import wire_protocol
 from . import fixtures, test_character_definitions as definitions
 
 
@@ -107,8 +107,8 @@ class PublishedRoutesTests(SignedRequestCase):
         return pool_forms.update_gacha_config(self.db, changes, before["revision"], "boss")
 
     def test_route_ownership_and_unhandled_requests(self):
-        from game import signed_dispatch
-        from game.signed_result import UNHANDLED
+        from client import signed_dispatch
+        from client.signed_result import UNHANDLED
         with self.assertRaisesRegex(ValueError, "duplicate signed route"):
             service._route_owners({"first": [service.SAVE_CHECK_PATH], "second": [service.SAVE_CHECK_PATH]})
         self.assertEqual({p for p, owner in service.SIGNED_OWNERS.items() if owner == "save"},
@@ -191,7 +191,7 @@ class PublishedRoutesTests(SignedRequestCase):
         self.assertEqual(database.character.collection_state(self.db, "1"), state)
 
     def test_access_policy(self):
-        from game import signed_dispatch
+        from client import signed_dispatch
         self.assertFalse(signed_dispatch.OPEN_PATHS - service.IMPLEMENTED_POST_PATHS)
         self.assertIn(service.SAVE_CREATE_PATH, signed_dispatch.OPEN_PATHS)
         self.assertIn(service.CHARACTER_SYNTHESIS_PATH, signed_dispatch.OPEN_PATHS)
@@ -362,7 +362,7 @@ class PublishedRoutesTests(SignedRequestCase):
             db.commit()
         for user in ("1", "2", "guest"):
             self.post(action, user=user, http=409)
-            self.assertEqual(character_inventory.count(self.db, user), {"num": 1})
+            self.assertEqual(character_inventory.count(self.db, user), 1)
 
     def test_boost_schedule_is_global_and_uses_half_open_intervals(self):
         action = "request_chara_boost_data"
@@ -524,7 +524,7 @@ class PublishedRoutesTests(SignedRequestCase):
         order = self.post("create_bill_boss_gacha", **args)["id"]
         self.assertEqual(self.post("create_bill_boss_gacha", **args)["id"], order)
         self.assertEqual(wallet.balance(self.db, "1"), balance)
-        self.assertEqual(character_inventory.count(self.db, "1")["num"], 2)
+        self.assertEqual(character_inventory.count(self.db, "1"), 2)
         with mock.patch("game.gacha.random.choices", return_value=[73]) as pick:
             from concurrent.futures import ThreadPoolExecutor
             with ThreadPoolExecutor(max_workers=2) as pool:
@@ -538,12 +538,12 @@ class PublishedRoutesTests(SignedRequestCase):
                 lookup.assert_called_once_with(mock.ANY, "1", order, "boss_gacha")
             pick.assert_called_once()
         self.assertEqual(wallet.balance(self.db, "1"), balance)
-        from game import mobage_bank
+        from client import mobage_bank
         canceled = self.post("create_bill_boss_gacha", **args)["id"]
         other_balance = wallet.balance(self.db, "2")
         self.post("apply_bill_boss_gacha", user="2", transaction_id=canceled, expected=400)
         self.assertEqual(wallet.balance(self.db, "2"), other_balance)
-        self.assertEqual(character_inventory.count(self.db, "2")["num"], 1)
+        self.assertEqual(character_inventory.count(self.db, "2"), 1)
         mobage_bank.handle(self.db, "1", mobage_bank.CANCEL, {"transaction_id": canceled})
         self.post("apply_bill_boss_gacha", transaction_id=canceled, expected=400)
         self.assertEqual(wallet.balance(self.db, "1"), balance)
@@ -554,7 +554,7 @@ class PublishedRoutesTests(SignedRequestCase):
         self.post("apply_bill_boss_gacha", transaction_id=next_order, expected=400)
         self.assertEqual(wallet.balance(self.db, "1"), balance)
         self.assertEqual(self.post(panel, **args)["stock"], 17)
-        self.assertEqual(character_inventory.count(self.db, "1")["num"], 3)
+        self.assertEqual(character_inventory.count(self.db, "1"), 3)
         self.configure(enabled=False)
         self.post(panel, **args, expected=400)
         self.assertIn("closed", self.last_header["description"])
@@ -574,7 +574,7 @@ class SimulationTests(SignedRequestCase):
         # Story and battle suites also reuse this fixture as an unbound method.
         SignedRequestCase.setUp(self)
         configure_ordinary_area(self.db)
-        self.enterContext(mock.patch("game.signed_dispatch.OPEN_PATHS", service.IMPLEMENTED_POST_PATHS))
+        self.enterContext(mock.patch("client.signed_dispatch.OPEN_PATHS", service.IMPLEMENTED_POST_PATHS))
         self.enterContext(mock.patch("game.gacha.published_pool", return_value=True))
 
     def test_raid_uses_public_character_snapshot_discovers_only_at_battle_start(self):
@@ -763,7 +763,7 @@ class SimulationTests(SignedRequestCase):
         self.catalog[41]["costume_model_id"] = 300017
         server = SimpleNamespace(resource_catalog=SimpleNamespace(complete_models={17, 28, 52, 300017}),
                                  preview_catalog=SimpleNamespace(configured=False))
-        character_collection.publish(server, self.catalog)
+        server.character_catalog = character_collection.project(self.catalog, server.resource_catalog)
         self.catalog = server.character_catalog
         target = dict(em_id=41, serial_no=0)
         def options():
@@ -813,7 +813,7 @@ class SimulationTests(SignedRequestCase):
         self.assertEqual(self.post("request_chara_status", em_id=73)["em_spat"],
                          self.catalog[73]["param"]["em_spat"])
         check_collection({41, 73}, {41, 73})
-        self.assertEqual(character_inventory.count(self.db, "1")["num"], 1)
+        self.assertEqual(character_inventory.count(self.db, "1"), 1)
         self.post("request_stock_sell", chara_list=rows, expected=400)
         self.post("request_return_chara_wating_room", chara_list=json.dumps([dict(unit, uid=stored[0]["uid"])]))
         check_collection({41, 73}, {41, 73})
@@ -829,7 +829,7 @@ class SimulationTests(SignedRequestCase):
         sale = self.post("request_stock_sell", chara_list=rows)
         check_collection({41}, {41, 73})
         self.assertEqual(sale["new_ryo"], before["money"] + sale["ryo"])
-        self.assertEqual(character_inventory.count(self.db, "1")["num"], 1)
+        self.assertEqual(character_inventory.count(self.db, "1"), 1)
         self.post("request_stock_sell", chara_list=rows, expected=400)
         self.assertEqual(wallet.balance(self.db, "1")["money"], sale["new_ryo"])
         with database.activities.transaction(self.db) as tx:
@@ -840,7 +840,7 @@ class SimulationTests(SignedRequestCase):
         self.assertEqual(draw["first_flag"], [0] * 10)
         check_collection({41, 73}, {41, 73})
         self.post("request_stock_sell", chara_list=rows, expected=400)
-        self.assertEqual(character_inventory.count(self.db, "1")["num"], 11)
+        self.assertEqual(character_inventory.count(self.db, "1"), 11)
 
     def test_daily_and_unconfigured_gifts(self):
         from database import login_rewards
@@ -888,7 +888,7 @@ class SimulationTests(SignedRequestCase):
         for row in seq["block_y"]:
             colors = row["block_x"]
             self.assertFalse(any(a == b == c for a,b,c in zip(colors, colors[1:], colors[2:])))
-        self.assertEqual(character_inventory.count(self.db, "1")["num"], 1)
+        self.assertEqual(character_inventory.count(self.db, "1"), 1)
 
     def test_reward_skill_is_server_selected_and_frozen_at_sequence_creation(self):
         database.player.mark_tutorial_complete(self.db, "1")
@@ -989,7 +989,7 @@ class SimulationTests(SignedRequestCase):
         with mock.patch("game.server_clock.unix_seconds", return_value=160):
             self.assertNotEqual(self.post("create_bill_boss_gacha", chara_id=73)["id"], ids[0])
         self.assertEqual(wallet.balance(self.db, "1"), before)
-        self.assertEqual(character_inventory.count(self.db, "1")["num"], 1)
+        self.assertEqual(character_inventory.count(self.db, "1"), 1)
 
     def test_item_or_unity_confirmation_cannot_convert_a_boss_receipt(self):
         self.positive_boss_price()
@@ -1001,7 +1001,7 @@ class SimulationTests(SignedRequestCase):
         self.assertEqual(self.post("request_user_item")["user_items"], [])
         self.assertEqual(self.post("create_bill_boss_gacha", **args), order)
         self.post("create_bill_boss_gacha", **dict(args, chara_id=89), expected=400)
-        self.assertEqual(character_inventory.count(self.db, "1")["num"], 1)
+        self.assertEqual(character_inventory.count(self.db, "1"), 1)
 
     def test_deleted_saves_lose_grant_receipts(self):
         fixtures.open_pool(self.db, "paid", self.catalog)
@@ -1020,7 +1020,7 @@ class SimulationTests(SignedRequestCase):
         self.assertRegex(receipt, r"^local-[0-9a-f]{32}$")
         result = self.post("apply_bill_boss_gacha", transaction_id=receipt)
         self.assertEqual(result, self.post("apply_bill_boss_gacha", transaction_id=receipt))
-        self.assertEqual(character_inventory.count(self.db, "1")["num"], 2)
+        self.assertEqual(character_inventory.count(self.db, "1"), 2)
         self.assertEqual(wallet.balance(self.db, "1"), old)
         self.assertTrue(database.player.delete_save(self.db, "1"))
         character_inventory.acquire_starter(self.db, "1", 0, 41, self.catalog)
@@ -1078,7 +1078,7 @@ class SimulationTests(SignedRequestCase):
             check(99, 0)
             self.post("request_friend_gacha", **args, num=1, expected=2002)
             check(99, 0)
-            self.assertEqual(character_inventory.count(self.db, "1")["num"], 2)
+            self.assertEqual(character_inventory.count(self.db, "1"), 2)
             with database.activities.transaction(self.db) as tx:
                 tx.put("1", "friend", 1100)
             check(1100, 10)
@@ -1553,7 +1553,7 @@ class SimulationTests(SignedRequestCase):
             self.post("create_bill_stepup_gacha", **dict(args, isUseItem=False))
             result = self.post("request_stepup_gacha", **args)
             self.assertEqual(self.post("request_stepup_gacha", **args), result)
-        self.assertEqual(character_inventory.count(self.db, "1")["num"], 4)
+        self.assertEqual(character_inventory.count(self.db, "1"), 4)
         self.assertEqual(self.post("request_gacha_param")["friend_p"], 0)
 
     def test_training_missions_and_stepup(self):
@@ -1708,7 +1708,7 @@ class SimulationTests(SignedRequestCase):
         self.assertEqual(wallet.balance(self.db, "1")["money"], before + 75)
 
     def test_battle_mission_projection_on_retry(self):
-        from game import tutorial_fixture
+        from client import tutorial_fixture
 
         self.assertIsNone(tutorial_fixture.build_tutorial_battle(41)["battleSeq"]["puzzle_mission"])
         database.player.mark_tutorial_complete(self.db, "1")
@@ -1859,7 +1859,7 @@ class SimulationTests(SignedRequestCase):
         self.catalog.update(definitions.parse_rows([definitions.definition(381, 381, 8)]))
         fixtures.publish_rarities(self.db, self.catalog)
         self.post("request_stock_add", chara_id=381, chara_lv=13, expected=400)
-        self.assertEqual(character_inventory.count(self.db, "1")["num"], 1)
+        self.assertEqual(character_inventory.count(self.db, "1"), 1)
 
     def _set_evolution_pair(self):
         # Test IDs intentionally differ from the verified model and collection numbers.
@@ -1888,9 +1888,9 @@ class SimulationTests(SignedRequestCase):
             fixtures.insert_evolution_item(self.db, "1", key, 1, 123, (1, icon, 1, 0, name, ""))
         materials = [dict(item_type=2, item_id=i, item_sn=-1) for i in (1001, 1002)]
         self.post("request_evo_compo", **args, material_array=json.dumps(materials[:1]), expected=400)
-        self.assertEqual(character_inventory.count(self.db, "1")["num"], 3)
+        self.assertEqual(character_inventory.count(self.db, "1"), 3)
         self.post("request_evo_compo", **args, material_array=json.dumps(materials))
-        self.assertEqual(character_inventory.count(self.db, "1")["num"], 3)
+        self.assertEqual(character_inventory.count(self.db, "1"), 3)
         self.assertCountEqual([u["char_id"] for u in self.post("request_stock")["stock_array"]], [41, 73, 89])
 
     def test_box(self):

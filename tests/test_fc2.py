@@ -17,11 +17,12 @@ from game import character_inventory
 from game import character_synthesis
 import database.character
 from database import definitions, wallet
-from game import game_views
+from client import game_views
+from client import action_fields
 from game import play_actions
 from game import puzzle_rules
-from game import restore_characters
-from game import skill_research
+from tools import restore_characters
+from tools import skill_research
 from tools import audit_characters, build_awakening_rules, restore_fc2
 from . import fixtures
 
@@ -112,7 +113,7 @@ class Fc2Tests(unittest.TestCase):
         self.assertEqual(restore_fc2.restore(self.db), [])
 
     def test_portrait_sources_restore_all_forms_without_copying_identity(self):
-        from game.resources.avatars import CROPS
+        from resources.avatars import CROPS
 
         matches = {model: row for model, row, _ in research_data.portrait_evidence()}
         self.assertEqual(len(matches), 128)
@@ -340,7 +341,7 @@ class Fc2Tests(unittest.TestCase):
         result = character_synthesis.synthesize(paths, "new", (3, 0), [(790, 0)], "awake", catalog=catalog)
         self.assertEqual(result["new_param"]["awake_param"]["lv"], 1)
         state = database.character.collection_state(paths, "new")
-        entries = character_collection.from_ids(*state, catalog)["chara_array"]
+        entries = character_collection.from_ids(*state, catalog)
         self.assertEqual([(r["collection_no"], r["got_flag"], r["find_flag"]) for r in entries],
                          [(3, True, True), (739, True, True), (740, False, True)])
         self.assertEqual(database.character.collection_state(paths, "new"), state)
@@ -386,16 +387,17 @@ class Fc2Tests(unittest.TestCase):
         items = [dict(item_type=2, item_id=i, item_sn=-1) for i in ingredients]
         data = dict(src_id=3, src_sn=1, dst_id=4, awake_lv=99, material_array=json.dumps(items))
         with self.assertRaisesRegex(ValueError, "serialized array"):
-            play_actions.handle(paths, "new", "evo_compo", dict(data, material_array=items), catalog)
+            action_fields.play("evo_compo", dict(data, material_array=items))
+        data = action_fields.play("evo_compo", data)
         with self.assertRaises(ValueError):
             play_actions.handle(paths, "new", "evo_compo", dict(data, dst_id=8), catalog)
         with self.assertRaises(ValueError):
             play_actions.handle(paths, "new", "evo_compo",
-                                dict(data, material_array=json.dumps([dict(item_type=1, item_id=3, item_sn=9)])),
+                                dict(data, material_array=[dict(item_type=1, item_id=3, item_sn=9)]),
                                 catalog)
         with self.assertRaisesRegex(ValueError, "maximum level"):
             play_actions.handle(paths, "new", "evo_compo",
-                                dict(data, src_sn=0, material_array=json.dumps([dict(item_type=1, item_id=3, item_sn=1)])),
+                                dict(data, src_sn=0, material_array=[dict(item_type=1, item_id=3, item_sn=1)]),
                                 catalog)
         play_actions.handle(paths, "new", "evo_compo", data, catalog)
         with database.character.character_inventory_transaction(paths) as tx:
@@ -407,5 +409,5 @@ class Fc2Tests(unittest.TestCase):
             self.assertEqual(len(evolved["skill"]), 2)
             self.assertEqual(tx.wallet_balance("new")[0], 99900)
         entries = character_collection.from_ids(*database.character.collection_state(paths, "new"), catalog)
-        self.assertEqual([(r["collection_no"], r["got_flag"], r["find_flag"]) for r in entries["chara_array"]],
+        self.assertEqual([(r["collection_no"], r["got_flag"], r["find_flag"]) for r in entries],
                          [(3, True, True), (4, True, True)])

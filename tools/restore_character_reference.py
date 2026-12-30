@@ -8,8 +8,8 @@ from game import character_definitions
 from game.character_collection import is_artwork_only
 from database import definitions
 from game import character_reference
-from game import restore_characters
-from game import skill_research
+from tools import restore_characters
+from tools import skill_research
 from game.character_sources import research_data
 from tools.restore_fc2 import install_skills, slots
 

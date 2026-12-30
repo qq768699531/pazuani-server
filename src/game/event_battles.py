@@ -1,6 +1,5 @@
 """v63000 exploration, board and awakening event battle lifecycles."""
 
-import json
 from contextlib import nullcontext
 
 import database.activities
@@ -182,7 +181,7 @@ def clear(tx, user, payload, catalog):
     if not tx.save_exists(user):
         raise LookupError("missing save")
     run = tx.snapshot(user, "board.battle")
-    area = json.loads(payload["btlclr_json"])["area_id"]
+    area = payload["area_id"]
     if not run or not run["paid"] or run["area"] != area or run.get("lost"):
         raise LookupError("missing paid event")
     mode = run["mode"]

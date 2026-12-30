@@ -19,21 +19,20 @@ def fixture():
 class CharacterDetailTests(unittest.TestCase):
     def test_exact_responses_and_independent_copies(self):
         catalog = fixture()
-        payload = {"em_id": 5, "session_id": "s", "user_id": "u", "device_id": "d"}
-        status = character_detail.status(payload, catalog)
+        status = character_detail.status(5, catalog)
         self.assertEqual(status, catalog[5]["status"])
-        self.assertEqual(character_detail.description(payload, catalog), catalog[5]["description"])
+        self.assertEqual(character_detail.description(5, catalog), catalog[5]["description"])
         status["em_cnat"]["em_cnatname"] = "changed"
         self.assertEqual(catalog[5]["status"]["em_cnat"]["em_cnatname"], "skill")
 
     def test_missing_and_invalid_ids_are_not_successes(self):
         for value in (None, True, 5.0, "5", 2 ** 31):
             with self.subTest(value=value), self.assertRaises(ValueError):
-                character_detail.status({"em_id": value}, fixture())
+                character_detail.status(value, fixture())
         with self.assertRaises(LookupError):
-            character_detail.status({"em_id": 9}, fixture())
+            character_detail.status(9, fixture())
         with self.assertRaises(LookupError):
-            character_detail.description({"em_id": 5}, {5: {"status": fixture()[5]["status"]}})
+            character_detail.description(5, {5: {"status": fixture()[5]["status"]}})
         with self.assertRaises(ValueError):
             character_detail.status({"chara_id": 5}, fixture())
 
@@ -52,12 +51,12 @@ class CharacterDetailTests(unittest.TestCase):
             else:
                 status["has_description"] = 1
             with self.subTest(change=change), self.assertRaises(ValueError):
-                character_detail.status({"em_id": 5}, catalog)
+                character_detail.status(5, catalog)
         for value in ("", "  ", None):
             catalog = fixture()
             catalog[5]["description"]["description"] = value
             with self.subTest(value=value), self.assertRaises(ValueError):
-                character_detail.description({"em_id": 5}, catalog)
+                character_detail.description(5, catalog)
 
 
 if __name__ == "__main__":

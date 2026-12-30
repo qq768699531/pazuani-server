@@ -23,7 +23,7 @@ def stock(db, user_id):
         item = dict(zip(FIELDS, row))
         item["got_flag"] = bool(item["got_flag"])
         result.append(item)
-    return {"item_array": result}
+    return result
 
 
 def sell(db, user_id, item_id, num):

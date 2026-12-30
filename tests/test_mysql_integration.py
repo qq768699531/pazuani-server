@@ -8,7 +8,7 @@ import database.core
 import database.player
 from tests.mysql_instance import instance, test_db
 from database import definitions
-from game import mobage_account
+from client import mobage_account
 
 
 class MySQLIntegrationTests(unittest.TestCase):

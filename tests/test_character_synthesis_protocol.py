@@ -1,7 +1,7 @@
 import json
 import unittest
 
-from game import character_synthesis_protocol as protocol
+from client import character_synthesis_protocol as protocol
 
 
 class CharacterSynthesisProtocolTests(unittest.TestCase):

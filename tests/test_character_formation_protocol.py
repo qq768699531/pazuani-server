@@ -3,7 +3,7 @@ import unittest
 
 from tests.mysql_instance import test_db
 from game import character_definitions
-from game import character_formation_protocol as protocol
+from client import character_formation_protocol as protocol
 from game import character_inventory as inventory
 from . import fixtures
 

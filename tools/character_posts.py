@@ -173,8 +173,8 @@ def introductions(row):
 
 def preview_models(folder):
     """Use the existing admin preview reader, never the player database."""
-    from game.resources import preview
-    from game.resource_catalog import load_runtime_catalog
+    from resources import preview
+    from resources.resource_catalog import load_runtime_catalog
 
     runtime = ROOT / "runtime"
     root, catalog = load_runtime_catalog(runtime)

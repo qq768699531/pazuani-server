@@ -1,18 +1,24 @@
 """Compose the v63000 response templates from local state."""
-from copy import deepcopy
 import json
+from copy import deepcopy
 
-from game import character_evolution
 import database.activities
 import database.character
 import database.gift_store
-from game import gacha
-from game import missions
-from game import server_clock
-from game import shop_catalog
-from game import story_progress
+from client import action_fields
+from client.simulated_catalog import VIEWS
+from game import character_evolution, gacha, missions, server_clock, shop_catalog, story_progress
 from game.event_boards import number
-from game.simulated_catalog import VIEWS
+
+
+def character_boosts(rows):
+    # The remaining CharaBoostData fields do not enable attack multipliers in these modes.
+    return {"boost_list": [
+        dict(row, awake_stage=False, sugoroku_dice=False, sugoroku_dice_weak=0,
+             quest_move=False, quest_encount=False, quest_boss_kill=False,
+             quest_poison_damage=False, quest_magma_damage=False, medal=False)
+        for row in rows
+    ]}
 
 
 def _invite(tx, user, data):
@@ -171,5 +177,5 @@ def handle(db, user, action, data, catalog, enabled):
             routes = character_evolution.available(inv, user, catalog)
             return {"em_id_array": [{"em_id": k} for k in sorted(routes)]}
         if action == "adv_part_chara_get":
-            return story_progress.acquired(db, user, data, tx.ownership(user), catalog)
+            return story_progress.acquired(db, user, action_fields.story_characters(data), tx.ownership(user), catalog)
         raise LookupError("unknown view")

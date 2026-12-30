@@ -3,11 +3,22 @@ from pathlib import Path
 import tempfile
 import unittest
 
-from game import service
+from client import action_fields, service
 from tools import audit_client_routes as audit
 
 
 class ClientRouteAudit(unittest.TestCase):
+    def test_clear_uses_encoded_area_and_preserves_only_original_receipt_fields(self):
+        result = dict(b_survival=0, b_sugoroku=0, sugoroku_id=0, puzzle_mission_clear_num=0,
+                      medal_boost_rate=1.0, btlclr_json='{ "area_id": 12 }')
+        request = dict(result, area_id=99, clear_request={}, session_id="session")
+        decoded = action_fields.battle("battle_clr", request)
+        self.assertEqual(decoded["area_id"], 12)
+        self.assertEqual(decoded["clear_request"], result)
+        self.assertEqual(request["area_id"], 99)
+        extra = dict(request, btlclr_json='{"area_id":12,"other":0}')
+        self.assertIsNone(action_fields.battle("battle_clr", extra)["clear_request"])
+
     def test_http_observations_and_business_codes_remain_separate(self):
         samples = [
             'HTTP time=x method=GET path="/~app03/v63000/request_app_version.php" status=200 handler=version',

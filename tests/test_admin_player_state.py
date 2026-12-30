@@ -190,7 +190,7 @@ class PlayerStateTests(unittest.TestCase):
             count = db.execute("SELECT count(*) FROM information_schema.tables "
                                "WHERE table_schema=DATABASE() AND table_name='gacha_config'").fetchone()[0]
             self.assertEqual(count, 1)
-        self.assertEqual(character_inventory.count(self.path, "one")["num"], 3)
+        self.assertEqual(character_inventory.count(self.path, "one"), 3)
 
 
 if __name__ == "__main__":

@@ -3,7 +3,8 @@
 import json
 from unittest.mock import patch
 
-from game import character_definitions, character_inventory, restore_characters
+from game import character_definitions, character_inventory
+from tools import restore_characters
 from tests import test_campaign_protocol
 from tests.test_simulated_routes import SignedRequestCase
 from tests.test_weekday_battles import MONDAY
@@ -117,7 +118,7 @@ class CatBattleTests(SignedRequestCase):
         rates = {r["rarity_id"]: r for r in self.post("request_lvup_param")["rarity"]}
         screen = {u["char_id"]: u["param"] for u in self.post("request_mypage_chara")["stockCharaList"]}
         stock = {u["char_id"]: u["param"] for u in self.post("request_stock")["stock_array"]}
-        stored = {u["char_id"]: u["param"] for u in character_inventory.stock(self.db, "1")["stock_array"]}
+        stored = {u["char_id"]: u["param"] for u in character_inventory.stock(self.db, "1")}
         total = 0
         for key, base in ((4, 100), (425, 3000), (426, 9000), (424, 27000)):
             star = stored[key]["rarity_id"]

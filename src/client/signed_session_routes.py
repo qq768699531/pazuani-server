@@ -1,10 +1,9 @@
 """Signed protocol routes for this business domain."""
 
-from game.network_response import NETWORK_RESPONSE_ID
-from game import account_deletion
-from game import service
-from game import shop_limits
-from game.signed_result import UNHANDLED, business_error
+from client import service, sessions
+from client.network_response import NETWORK_RESPONSE_ID
+from client.signed_result import business_error, UNHANDLED
+from game import account_deletion, shop_limits
 
 
 def dispatch(self, payload):
@@ -14,7 +13,7 @@ def dispatch(self, payload):
             raise ValueError("invalid test session request")
         session = service.TEST_SESSION_ID
         if payload["verifier"]:
-            session = account_deletion.exchange(self.server.db, payload)
+            session = sessions.exchange(self.server.db, payload)
         data = {"session_id": session}
     elif self.path == service.ACCOUNT_DELETE_CHECK_PATH:
         user = service.parse_user_id(payload)
@@ -24,7 +23,7 @@ def dispatch(self, payload):
         cancel = payload.get("is_delete_cancel")
         if type(cancel) is not bool:
             raise ValueError("expected is_delete_cancel boolean")
-        if not account_deletion.change(self.server.db, user, payload, cancel):
+        if not sessions.change_deletion(self.server.db, user, payload, cancel):
             return business_error(self, NETWORK_RESPONSE_ID.DATABASE_NO_RESOURCE, "account_deletion_unavailable", "Account deletion unavailable")
         data = None
     elif self.path == service.ROOT_FLAG_UPDATE_PATH:

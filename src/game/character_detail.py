@@ -26,12 +26,12 @@ def _integer(value):
     return type(value) is int and MIN_INT <= value <= MAX_INT
 
 
-def _record(payload, catalog, kind):
-    if not isinstance(payload, dict) or not _integer(payload.get("em_id")):
+def _record(key, catalog, kind):
+    if not _integer(key):
         raise ValueError("invalid character identifier")
     if not isinstance(catalog, dict):
         raise ValueError("invalid character detail catalog")
-    record = catalog.get(payload["em_id"])
+    record = catalog.get(key)
     if record is None:
         raise LookupError("character detail unavailable")
     if not isinstance(record, dict):
@@ -60,9 +60,9 @@ def _parameters(value, strings, integers, numbers=()):
             raise ValueError("invalid character parameters") from None
 
 
-def status(payload, catalog):
+def status(key, catalog):
     """catalog 按 em_id 提供已核实的客户端响应字段。"""
-    value = _record(payload, catalog, "status")
+    value = _record(key, catalog, "status")
     if (not isinstance(value, dict) or set(value) != STATUS_FIELDS
             or type(value["has_description"]) is not bool):
         raise ValueError("invalid character status")
@@ -77,8 +77,8 @@ def status(payload, catalog):
     return copy.deepcopy(value)
 
 
-def description(payload, catalog):
-    value = _record(payload, catalog, "description")
+def description(key, catalog):
+    value = _record(key, catalog, "description")
     if (not isinstance(value, dict) or set(value) != {"name", "description"}
             or any(not isinstance(value[key], str) or not value[key].strip()
                    for key in ("name", "description"))):
@@ -86,9 +86,8 @@ def description(payload, catalog):
     return copy.deepcopy(value)
 
 
-def public_detail(payload, catalog, *, want_status):
+def public_detail(key, catalog, *, want_status):
     """INetReqCharaStatus and INetReqCharaDescription both select by em_id."""
-    key = payload.get("em_id")
     if not _integer(key) or key < 0:
         raise ValueError("invalid character identifier")
     row = (catalog or {}).get(key)
@@ -101,13 +100,13 @@ def public_detail(payload, catalog, *, want_status):
     if not want_status:
         if not available:
             raise LookupError("character description unavailable")
-        return description(payload, {key: {"description": {"name": param["em_name"],
+        return description(key, {key: {"description": {"name": param["em_name"],
                                                           "description": row["description"]}}})
 
     fields = {field: param.get(field) for field in STATUS_FIELDS}
     fields["has_description"] = available
     try:
-        result = status(payload, {key: {"status": fields}})
+        result = status(key, {key: {"status": fields}})
     except ValueError as error:
         raise LookupError("incomplete character status") from error
     special = result["em_spat"]

@@ -1,7 +1,7 @@
 import copy
 import tempfile
 from tests.mysql_instance import seed_db, test_db
-from game import skill_simulation
+from tools import skill_simulation
 import unittest
 from unittest.mock import Mock
 

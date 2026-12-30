@@ -20,9 +20,9 @@ from urllib.parse import urlencode
 SERVER_DIR = Path(__file__).resolve().parents[1]
 from .isolated_server import endpoint
 
-from game import account_handler
-from game import account_server
-from game import tutorial_fixture
+from web import account_handler
+from web import account_server
+from client import tutorial_fixture
 from game import character_inventory
 from game import character_definitions
 import database
@@ -33,8 +33,8 @@ import database.player
 import database.restaurant
 from host import launcher as server_main
 from database import definitions as definition_database
-from game import service
-from game import wire_protocol
+from client import service
+from client import wire_protocol
 
 
 class RequestDrainTests(unittest.TestCase):
@@ -155,7 +155,7 @@ class MainServerTests(unittest.TestCase):
                                     return_value=(None, mock.sentinel.catalog)),
                   mock.patch.object(server_main.logging, "basicConfig"),
                   mock.patch.object(server_main.service, "load_config", return_value=()),
-                  mock.patch.object(server_main.service, "load_character_catalog", return_value=self.characters),
+                  mock.patch.object(character_definitions, "load", return_value=self.characters),
                   mock.patch.object(server_main.story_gifts, "load_catalog", return_value={})):
                 run_isolated(runtime)
             self.assertEqual(create.call_args.args[0], ("127.0.0.1", 53184))
@@ -171,7 +171,7 @@ class MainServerTests(unittest.TestCase):
             server_dir.mkdir()
             with (mock.patch.object(server_main, "SERVER_DIR", server_dir),
                   mock.patch.object(account_server, "AccountServer") as create,
-                  mock.patch.object(server_main.service, "load_character_catalog", return_value=self.characters)):
+                  mock.patch.object(character_definitions, "load", return_value=self.characters)):
                 run_isolated()
             self.assertEqual(create.call_args.args[1].runtime,
                              server_dir.parent / "runtime")
@@ -179,7 +179,7 @@ class MainServerTests(unittest.TestCase):
     def test_explicit_definition_arguments_reach_server(self):
         with tempfile.TemporaryDirectory() as directory:
             with (mock.patch.object(account_server, "AccountServer") as create,
-                  mock.patch.object(server_main.service, "load_character_catalog",
+                  mock.patch.object(character_definitions, "load",
                                     return_value=self.characters) as characters,
                   mock.patch.object(server_main.tutorial_catalog, "load",
                                     return_value=mock.sentinel.tutorials) as tutorials,
@@ -203,7 +203,7 @@ class MainServerTests(unittest.TestCase):
                   mock.patch.object(server_main.logging, "getLogger") as get_logger,
                   mock.patch.object(server_main.logging, "StreamHandler") as stream,
                   mock.patch.object(server_main.service, "load_config", return_value=()),
-                  mock.patch.object(server_main.service, "load_character_catalog", return_value=self.characters),
+                  mock.patch.object(character_definitions, "load", return_value=self.characters),
                   mock.patch.object(server_main.story_gifts, "load_catalog", return_value={})):
                 run_isolated(directory)
             stream.assert_called_once_with(server_main.sys.stdout)
@@ -234,7 +234,7 @@ class MainServerTests(unittest.TestCase):
         handler.do_POST()
         return handler
 
-    @mock.patch("game.signed_dispatch.OPEN_PATHS", service.IMPLEMENTED_POST_PATHS)
+    @mock.patch("client.signed_dispatch.OPEN_PATHS", service.IMPLEMENTED_POST_PATHS)
     def test_isolated_character_settings_through_default_entry_offline(self):
         with tempfile.TemporaryDirectory() as directory:
             runtime = Path(directory)
@@ -352,7 +352,7 @@ class MainServerTests(unittest.TestCase):
             else:
                 self.assertEqual(data, "")
 
-    @mock.patch("game.signed_dispatch.OPEN_PATHS", service.IMPLEMENTED_POST_PATHS)
+    @mock.patch("client.signed_dispatch.OPEN_PATHS", service.IMPLEMENTED_POST_PATHS)
     def test_isolated_default_entry_creates_selected_inventory_through_signed_handler_offline(self):
         with tempfile.TemporaryDirectory() as directory:
             runtime = Path(directory)
@@ -379,7 +379,7 @@ class MainServerTests(unittest.TestCase):
                     self.assertEqual(database.player.starter_selection(server.db, payload["user_id"]), selection)
                     self.assertEqual(database.player.tutorial_character(server.db, payload["user_id"]), character_id)
                     stock = character_inventory.stock(
-                        server.db, payload["user_id"], server.character_catalog)["stock_array"]
+                        server.db, payload["user_id"], server.character_catalog)
                     self.assertEqual([row["char_id"] for row in stock], [character_id])
                     source = server.character_catalog[character_id]["param"]
                     expected = dict(source)
@@ -456,7 +456,7 @@ class MainServerTests(unittest.TestCase):
                         entries = json.loads(decoded.split("\n", 2)[2])["chara_array"]
                         self.assertEqual([entry["param"]["em_id"] for entry in entries], [character_id])
                         self.assertNotIn(32000, {entry["param"]["em_id"] for entry in entries})
-                        self.assertEqual(character_inventory.count(server.db, payload["user_id"]), {"num": 1})
+                        self.assertEqual(character_inventory.count(server.db, payload["user_id"]), 1)
                         self.assertNotIn(2147483647, server.character_catalog)
                         with self.assertLogs(level="WARNING") as logs:
                             missing = self.signed_request(server, service.CHARACTER_LIST_PATH, {
@@ -761,13 +761,13 @@ class MainServerTests(unittest.TestCase):
     def test_default_mapping_requires_its_referenced_characters(self):
         with tempfile.TemporaryDirectory() as directory:
             with (mock.patch.object(account_server, "AccountServer") as create,
-                  mock.patch.object(server_main.service, "load_character_catalog",
+                  mock.patch.object(character_definitions, "load",
                                     return_value={1: {"param": {}}})):
                 with self.assertRaisesRegex(ValueError, "invalid tutorial selection mapping"):
                     run_isolated(directory)
             create.assert_not_called()
 
-    @mock.patch("game.signed_dispatch.OPEN_PATHS", service.IMPLEMENTED_POST_PATHS)
+    @mock.patch("client.signed_dispatch.OPEN_PATHS", service.IMPLEMENTED_POST_PATHS)
     def test_isolated_story_diagnostics_distinguish_missing_selection_mapping_and_invalid_fields(self):
         server = SimpleNamespace(db=seed_db(), original_config=(b"cipher", b"signature", 63000),
                                  tutorial_definitions={})
@@ -832,7 +832,7 @@ class MainServerTests(unittest.TestCase):
             resources = stack.enter_context(mock.patch.object(
                 server_main, "load_runtime_catalog", wraps=server_main.load_runtime_catalog))
             characters = stack.enter_context(mock.patch.object(
-                service, "load_character_catalog", return_value=self.characters))
+                character_definitions, "load", return_value=self.characters))
             tutorials = stack.enter_context(mock.patch.object(
                 server_main.tutorial_catalog, "load", wraps=server_main.tutorial_catalog.load))
             gifts = stack.enter_context(mock.patch.object(
@@ -855,7 +855,7 @@ class MainServerTests(unittest.TestCase):
     def test_failed_definition_load_does_not_log_addresses(self):
         with tempfile.TemporaryDirectory() as directory:
             with (mock.patch.object(account_server, "AccountServer") as create,
-                  mock.patch.object(service, "load_character_catalog",
+                  mock.patch.object(character_definitions, "load",
                                     side_effect=ValueError("invalid test catalog")),
                   self.assertNoLogs(level="INFO")):
                 with self.assertRaisesRegex(ValueError, "invalid test catalog"):
@@ -981,9 +981,9 @@ class StartupDatabaseProtectionTests(unittest.TestCase):
             run_isolated(directory)
             db = test_db(directory)
             database.player.create_save(db, "restart", 1)
-            story = server_main.service.load_story_character(db)[32000]
+            story = character_definitions.load_story_character(db)[32000]
             story["name"] = "Edited story character"
             definition_database.save_story_character(db, story)
             run_isolated(directory)
             self.assertTrue(database.player.save_exists(db, "restart"))
-            self.assertEqual(server_main.service.load_story_character(db)[32000], story)
+            self.assertEqual(character_definitions.load_story_character(db)[32000], story)

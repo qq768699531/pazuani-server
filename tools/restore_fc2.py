@@ -12,8 +12,8 @@ from game import character_growth
 from game import character_synthesis
 from database import definitions
 from game import puzzle_rules
-from game import restore_characters as research
-from game import skill_research
+from tools import restore_characters as research
+from tools import skill_research
 from tools.poster_panels import no_special
 from tools.restore_posters import fill_poster_descriptions
 

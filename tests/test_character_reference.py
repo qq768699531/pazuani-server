@@ -3,7 +3,8 @@ import unittest
 
 from database.core import connect
 from tests.mysql_instance import test_db
-from game import character_collection, character_definitions, restore_characters
+from game import character_collection, character_definitions
+from tools import restore_characters
 from game import character_evolution
 from database import definitions
 from game.character_sources import research_data
@@ -32,7 +33,7 @@ class CharacterReferenceTests(unittest.TestCase):
                     5577: 8343, 5757: 8276}
         catalog = character_definitions.load(self.path)
         acquired = {key for key, item in catalog.items() if item["model_id"] in expected.values()}
-        cards = character_collection.from_ids(set(), acquired, catalog)["chara_array"]
+        cards = character_collection.from_ids(set(), acquired, catalog)
         self.assertEqual([(card["collection_no"], card["param"]["model_id"], card["param"]["book_no"])
                           for card in cards], [(no, model, no) for no, model in expected.items()])
 

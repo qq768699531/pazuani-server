@@ -4,11 +4,14 @@ import logging
 import secrets
 
 import database.character
-from database.player import BIG_BOSS_TICKET
 from database import activities, gacha as gacha_store, gift_store
 from database.core import snapshot_reader
-from game import battle_drops, battles, event_boards, friends, gifts, quest_campaign, server_clock, shop_limits, wallet
-from game.quest_map_assets import load_map
+from database.player import BIG_BOSS_TICKET
+from game import (
+    battle_drops, battles, event_boards, friends, gifts, quest_campaign, server_clock, shop_limits,
+    wallet,
+)
+from resources.quest_map_assets import load_map
 
 
 # ExportedProject/Assets/GameObject/ui_quest.prefab, sprite names chip_<image_no>.
@@ -274,12 +277,8 @@ def _return_to_start(tx, user, param, grid, masses, prefix, data):
 
 def _greeting(tx, user, prefix, data, position, ids):
     # CHECK_FRIEND cycles through the configured rewards and skips visited
-    # pieces. The client sends parallel JSON strings, not the friend's ID.
-    try:
-        keys = json.loads(data.get("friendStepItemIdList", "[]"))
-        amounts = json.loads(data.get("friendStepItemNumList", "[]"))
-    except (TypeError, ValueError, RecursionError) as exc:
-        raise LookupError("invalid greeting lists") from exc
+    # pieces.
+    keys, amounts = data["greeting"]
     if keys == [] and amounts == []:
         return
     slot = prefix+"greetings"

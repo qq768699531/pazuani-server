@@ -8,8 +8,7 @@ from email.message import Message
 from types import SimpleNamespace
 from unittest import mock
 
-from game import account_handler
-from game import account_server
+from web import account_handler
 from game import character_definitions
 from game import character_inventory
 from game import character_synthesis
@@ -19,7 +18,7 @@ import database.character
 import database.player
 import database.wallet
 from database import definitions as definition_database
-from game import service
+from client import service
 from admin import definitions as admin
 from admin import inventory as inventory_database
 from . import fixtures
@@ -114,7 +113,7 @@ class SynthesisTests(unittest.TestCase):
             self.path, "one", (1, 0), [(1, 1)], "awake", catalog=catalog)
         expected = [param["em_cnat"], param["em_cnat2"]]
         self.assertEqual(result["new_param"]["skill"], expected)
-        units = character_inventory.stock(self.path, "one", catalog)["stock_array"]
+        units = character_inventory.stock(self.path, "one", catalog)
         self.assertEqual({u["serial_no"]: u["skill"] for u in units}, {0: expected, 2: expected[:1]})
         for serial, rates in ((2, {}), (0, {"xp": 15000})):
             with database.character.character_inventory_transaction(self.path, write=True) as tx:
@@ -141,9 +140,9 @@ class SynthesisTests(unittest.TestCase):
         self.assertEqual(result["new_param"]["awake_param"]["hp_up"], 105)
         self.assertEqual(result["new_ryo"], 99800)
         character_inventory.initialize(self.path)
-        stored = character_inventory.stock(self.path, "one", self.catalog)["stock_array"]
+        stored = character_inventory.stock(self.path, "one", self.catalog)
         self.assertEqual(stored, [result["new_param"]])
-        self.assertEqual(len(character_inventory.stock(self.path, "two", self.catalog)["stock_array"]), 3)
+        self.assertEqual(len(character_inventory.stock(self.path, "two", self.catalog)), 3)
 
     def test_formation_reads_updated_level_and_awakening(self):
         character_inventory.save_formation(self.path, "one", 0, [{
@@ -221,7 +220,7 @@ class SynthesisTests(unittest.TestCase):
         for _ in range(2):
             self.assertTrue(draw("sell")["auto_sell_awake_ret"])
         self.assertEqual(database.wallet.read_wallet_balance(self.path, "one"), (100234, 13))
-        units = character_inventory.stock(self.path, "one", self.catalog)["stock_array"]
+        units = character_inventory.stock(self.path, "one", self.catalog)
         self.assertEqual([(c["serial_no"], c["grace_num"], c["awake_param"]["lv"])
                           for c in units], [(0, 1, 1), (1, 0, 0), (2, 0, 0)])
 
@@ -237,8 +236,8 @@ class SynthesisTests(unittest.TestCase):
         result = character_synthesis.synthesize(self.path, "one", (1, 0), [(1, 1)], "grace")
         self.assertEqual(result["new_param"]["grace_num"], 1)
         self.assertEqual(result["new_param"]["param"]["em_grace_max"], 2)
-        self.assertEqual(character_inventory.stock(self.path, "two", self.catalog)["stock_array"][0]["grace_num"], 0)
-        self.assertEqual(character_inventory.stock(self.path, "one", self.catalog)["stock_array"][1]["grace_num"], 0)
+        self.assertEqual(character_inventory.stock(self.path, "two", self.catalog)[0]["grace_num"], 0)
+        self.assertEqual(character_inventory.stock(self.path, "one", self.catalog)[1]["grace_num"], 0)
         detail = admin.character_detail(self.path, 1)
         with self.assertRaises(ValueError):
             admin.update_characters(self.path, [{"id": 1, "expected": detail["revision"], "grace_max": 0}])
@@ -279,7 +278,7 @@ class SynthesisTests(unittest.TestCase):
 
         with ThreadPoolExecutor(max_workers=2) as executor:
             self.assertEqual(sorted(executor.map(action, (1, 2))), ["full", "ok"])
-        stock = character_inventory.stock(self.path, "one", self.catalog)["stock_array"]
+        stock = character_inventory.stock(self.path, "one", self.catalog)
         self.assertEqual(len(stock), 2)
         self.assertEqual(stock[0]["grace_num"], 1)
         self.assertEqual(database.wallet.read_wallet_balance(self.path, "one"), (99900, 10))
@@ -325,9 +324,9 @@ class SynthesisTests(unittest.TestCase):
         self.assertEqual(result["new_param"]["awake_param"]["lv"], 1)
         self.assertEqual(result["new_ryo"], 99900)
         self.assertNotIn((2, 7), [(row["char_id"], row["serial_no"]) for row in
-                         character_inventory.stock(self.path, "one", self.catalog)["stock_array"]])
+                         character_inventory.stock(self.path, "one", self.catalog)])
         self.assertIn((2, 7), [(row["char_id"], row["serial_no"]) for row in
-                      character_inventory.stock(self.path, "two", self.catalog)["stock_array"]])
+                      character_inventory.stock(self.path, "two", self.catalog)])
 
     def test_special_material_requires_ownership_and_cannot_bypass_protection(self):
         self.set_materials([{"chara_id": 2, "rarity": 10}])
@@ -375,7 +374,7 @@ class SynthesisTests(unittest.TestCase):
         target["param"]["rarity_id"] = 10100
         self.assertFalse(synthesis.awake_material_allowed(target, material, rules))
 
-    @mock.patch("game.signed_dispatch.OPEN_PATHS", service.IMPLEMENTED_POST_PATHS)
+    @mock.patch("client.signed_dispatch.OPEN_PATHS", service.IMPLEMENTED_POST_PATHS)
     def test_isolated_character_page_exposes_configured_materials(self):
         self.set_materials([{"chara_id": 2, "rarity": 3}])
         handler = SimpleNamespace(
@@ -395,7 +394,7 @@ class SynthesisTests(unittest.TestCase):
         self.assertEqual(handler.original_response.call_args.args[0]["awakeRaccoonDog"],
                          [{"chara_id": 2, "rarity": 3}])
 
-    @mock.patch("game.signed_dispatch.OPEN_PATHS", service.IMPLEMENTED_POST_PATHS)
+    @mock.patch("client.signed_dispatch.OPEN_PATHS", service.IMPLEMENTED_POST_PATHS)
     def test_isolated_signed_awakening_consumes_mixed_materials(self):
         self.set_materials([{"chara_id": 2, "rarity": 3}])
         character_inventory.grant(self.path, "one", character_definitions.stock_character(self.catalog, 2, 7, db=seed_db()))
@@ -428,7 +427,7 @@ class SynthesisTests(unittest.TestCase):
                              __import__("game.numeric_rules", fromlist=["numeric_rules"]).character_cumulative_experience_for_level(
                                  level, rules, 101))
 
-    @mock.patch("game.signed_dispatch.OPEN_PATHS", service.IMPLEMENTED_POST_PATHS)
+    @mock.patch("client.signed_dispatch.OPEN_PATHS", service.IMPLEMENTED_POST_PATHS)
     @mock.patch("game.character_synthesis.randbelow", lambda _: 99)
     def test_isolated_signed_handler_uses_synthesis_path_without_listener(self):
         handler = SimpleNamespace(

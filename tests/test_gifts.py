@@ -145,7 +145,7 @@ class GiftTests(SignedRequestCase):
         entry, = self.claim()["allGiftList"]
         self.assertEqual(entry["friendpoints"], 2)
         self.assertEqual(wallet.balance(self.db, "1"), before)
-        self.assertEqual(character_inventory.count(self.db, "1")["num"], 1)
+        self.assertEqual(character_inventory.count(self.db, "1"), 1)
         with activities.transaction(self.db) as tx:
             tx.put("1", "evo_capacity", 1)
         rows = self.claim()["allGiftList"]
@@ -153,7 +153,7 @@ class GiftTests(SignedRequestCase):
         self.assertEqual(rows[1]["em_icon"], self.catalog[73]["model_id"])
         self.assertEqual(rows[3]["evolveitem_numNow"], 100)
         self.assertEqual(rows[4]["use_item_numNow"], 3)
-        units = character_inventory.stock(self.db, "1", self.catalog)["stock_array"]
+        units = character_inventory.stock(self.db, "1", self.catalog)
         self.assertEqual([r["lv"] for r in units if r["char_id"] == 73], [2, 2])
         self.assertFalse(self.claim()["allGiftList"])
 
@@ -234,7 +234,7 @@ class GiftTests(SignedRequestCase):
             self.save(campaign(reward("character", 1, 73, 1)))
             self.claim()
             self.assertEqual(reads.call_count, 4)
-        units = [r for r in character_inventory.stock(self.db, "1", self.catalog)["stock_array"]
+        units = [r for r in character_inventory.stock(self.db, "1", self.catalog)
                  if r["char_id"] == 73]
         self.assertEqual([r["serial_no"] for r in units], list(range(12)))
         self.assertEqual([r["is_first"] for r in units], [True] + [False] * 11)

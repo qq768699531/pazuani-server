@@ -1,7 +1,7 @@
 """Exercise the published v63000 growth routes with real inventory and no feature overrides."""
 
 import json
-from game.network_response import NETWORK_RESPONSE_ID
+from client.network_response import NETWORK_RESPONSE_ID
 from concurrent.futures import ThreadPoolExecutor
 from threading import Event
 from unittest.mock import patch

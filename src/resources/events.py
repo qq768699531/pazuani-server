@@ -2,7 +2,7 @@
 
 from functools import lru_cache
 
-from game.resource_catalog import ROOT_PATH
+from resources.resource_catalog import ROOT_PATH
 from . import preview
 
 

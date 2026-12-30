@@ -6,7 +6,7 @@ from functools import lru_cache
 
 from database.evolution_materials import BY_NAME
 from game import event_boards, puzzle_rules, server_clock
-from game.quest_map_assets import MAP_IDS
+from resources.quest_map_assets import MAP_IDS
 
 CURRENT_MAP = "quest.current_map"
 POINT_INTERVAL = 10

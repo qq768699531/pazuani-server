@@ -6,7 +6,7 @@ from threading import Barrier
 from unittest.mock import patch
 
 import database.player
-from game import quest_map_assets
+from resources import quest_map_assets
 from game import wallet
 from . import test_simulated_routes
 from .test_board_events import BoardEventCase

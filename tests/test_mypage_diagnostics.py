@@ -6,13 +6,13 @@ from email.message import Message
 from types import SimpleNamespace
 from unittest import mock
 
-from game import account_handler
-from game import account_server
+from web import account_handler
+from web import account_server
 from game import character_inventory
 from game import home_state
 from game import numeric_rules
 from game import recovery
-from game import service
+from client import service
 from . import test_character_inventory as inventory_tests
 
 

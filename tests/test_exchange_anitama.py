@@ -1,10 +1,9 @@
 import unittest
-from types import SimpleNamespace
 from unittest import mock
 
 from game import play_actions
-from game.network_response import NETWORK_RESPONSE_ID
-from game.resource_catalog import ROOT_PATH
+from client.network_response import NETWORK_RESPONSE_ID
+from resources.resource_catalog import ROOT_PATH, ResourceCatalog
 
 import database.activities
 from game import evolution_inventory
@@ -35,7 +34,8 @@ class ExchangeAnitamaTests(unittest.TestCase):
         row, = self.offers(0)
         self.assertEqual((row["em_id"], row["em_item_id"], row["em_picture_name"],
                           row["item_exchange_num"]), (73, 73, "character_37", 0))
-        resources = SimpleNamespace(configured=True, files={})
+        resources = ResourceCatalog()
+        resources.configured = True
         def request(action, **payload):
             return play_actions.handle(self.db, "1", action, payload, self.catalog, resources=resources)
         self.assertEqual(request("exchange_anitama")["m_exchange_list"], [])
@@ -70,7 +70,7 @@ class ExchangeAnitamaTests(unittest.TestCase):
                 self.assertFalse(updated[0]["new_flag"])
                 self.assertEqual(updated[1:], rows[1:])
             self.assertEqual(self.offers(page, "2"), rows)
-        material, = evolution_inventory.stock(self.db, "1")["item_array"]
+        material, = evolution_inventory.stock(self.db, "1")
         self.assertEqual((material["evo_item_id"], material["evo_item_num"]),
                          (pages[1][0]["em_item_id"], 2))
         with database.activities.transaction(self.db) as tx:

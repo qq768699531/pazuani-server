@@ -69,11 +69,15 @@ class SkillDefinitionTests(unittest.TestCase):
             seed_db())
         skill_network = {index + 1 for index in indexes["skill"]}
         special_network = {index + 1 for index in indexes["special"]}
+        # 原资料明确写「なし」的武将没有拼图形状，四个效果字段均为零。
+        no_shape = {row["effect_id"] for row in skills if row["kind"] == "special" and row["name"] == "なし"}
         for effect in effects:
             raw = effect["param"]["em_cnattypeid" if effect["kind"] == "skill" else "em_geo"]
             with self.subTest(effect=effect["id"], kind=effect["kind"]):
                 if effect["kind"] == "skill":
                     self.assertIn(raw, skill_network | {10000})
+                elif effect["id"] in no_shape:
+                    self.assertEqual(effect["param"], dict.fromkeys(character_detail.SPECIAL_INTS, 0))
                 else:
                     self.assertIn(raw, special_network)
         self.assertEqual({row["effect_id"] for row in skills}, {row["id"] for row in effects})

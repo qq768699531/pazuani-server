@@ -9,7 +9,7 @@ from pathlib import Path
 
 import database.player
 from database import story_store
-from game import story_actors
+from game import story_actors, tutorial_catalog
 from game.tutorial_catalog import STORY_FIELDS
 
 EVENTS = ("top_event_id", "start_event_id", "end_event_id", "home_event_id")
@@ -195,14 +195,29 @@ def unlocked(db, user, played, rows=None):
                  if all(tuple(key) in played for key in row["requires"]))
 
 
-def acquired(db, user, data, owned, catalog):
-    # INetReqAdvPartCharaGet.req writes ToJson(list) as a JSON string.
-    ids = data.get("chara_id_list")
-    if isinstance(ids, str):
-        try:
-            ids = json.loads(ids)
-        except RecursionError:
-            raise ValueError("invalid character list") from None
+def event_available(db, tutorials, user_id, part, event_type, *, gifts=False):
+    def matches(response):
+        # v63000 sends m_eventId for both present routes and m_eventKind for play flags.
+        if gifts:
+            return any(response[field] == event_type for field in EVENTS)
+        return response[EVENTS[event_type]] > 0
+
+    if gifts and event_type <= 0:
+        return False
+    rows = parts(db, user_id)
+    if part in rows:
+        played = set(database.player.played_story_events(db, user_id))
+        return matches(rows[part]) and part in unlocked(db, user_id, played, rows)
+    # A configured reward cannot unlock a missing event or another starter's script.
+    selection = database.player.starter_selection(db, user_id)
+    if selection is None:
+        raise LookupError("persisted tutorial starter selection unavailable")
+    tutorial_catalog.character(tutorials, selection)
+    return any(story["adv_part_id"] == part and matches(story["response"])
+               for story in tutorials[selection]["stories"])
+
+
+def acquired(db, user, ids, owned, catalog):
     if not isinstance(ids, list) or not all(_number(key, 1) for key in ids):
         raise ValueError("invalid character list")
     rows = parts(db, user)
@@ -228,13 +243,11 @@ class StoryLocked(LookupError):
     pass
 
 
-def lookup(db, payload):
-    part, area = payload.get("adv_part_id"), payload.get("area_id")
+def lookup(db, user, part, area):
     if type(part) is not int:
         raise ValueError("adv_part_id must be an integer")
     if type(area) is not int:
         raise ValueError("area_id must be an integer")
-    user = payload["user_id"]
     rows = parts(db, user)
     # MyPageBattle requests the stage part and area. EventPlayTask requests
     # the returned advPartId again with INetReqAdvPartData's default area.

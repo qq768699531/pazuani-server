@@ -39,7 +39,7 @@ def main():
             if config.returncode == 0:
                 os.environ["PAZUANI_TEST_MYSQLD"] = config.stdout.strip()
     if args.final:
-        result = subprocess.run([sys.executable, "-m", "compileall", "-q", "src/game", "src/database", "src/admin", "src/host", "src/server.py"])
+        result = subprocess.run([sys.executable, "-m", "compileall", "-q", "src"])
         if result.returncode:
             return result.returncode
     loader = unittest.TestLoader()

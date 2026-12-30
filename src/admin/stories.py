@@ -6,9 +6,9 @@ import json
 import logging
 import xml.etree.ElementTree as ET
 
-from game.resource_catalog import ROOT_PATH
+from resources.resource_catalog import ROOT_PATH
 from game import story_progress
-from game.resources import events
+from resources import events
 from . import story_timeline
 
 

@@ -1,22 +1,13 @@
 """Signed account and inventory actions."""
 # 长按进入详情不等于请求武将说明。MyPageCharaStatusDetailTask 在 0x668ED0 检查说明标记和未知状态。
-import json
-from game import character_synthesis
-from game import character_growth
-from game import stock_actions
-
-from game import character_collection, character_evolution, character_definitions
-from game import character_inventory
-from game import puzzle_rules
 import database.activities
 import database.character
 import database.gacha
-from game import gacha
-from game import grace
-from game import server_clock
-from game import shop_catalog
-from game import missions
-from game import wallet
+from game import (
+    character_collection, character_definitions, character_evolution, character_growth,
+    character_inventory, character_synthesis, gacha, grace, missions, puzzle_rules, server_clock,
+    shop_catalog, stock_actions, wallet,
+)
 from game.event_boards import number
 
 ACTIONS = frozenset("""
@@ -31,9 +22,6 @@ syn_cam
 
 def _array(data, key):
     rows = data.get(key)
-    if not isinstance(rows, str):
-        raise ValueError("expected serialized array")
-    rows = json.loads(rows)
     if not isinstance(rows, list) or len(rows) > 100:
         raise ValueError("invalid array")
     return rows
@@ -168,8 +156,6 @@ def handle(db, user, action, data, catalog, *, resources=None):
         if action.startswith(("grace_", "costume_change")):
             return _equipment(tx, user, action, data, catalog)
         if action == "box_gacha_reset":
-            if data.get("vc") != "63000":
-                raise ValueError("invalid version")
             kind = gacha.active_panel_kind(tx.draw_configs(), server_clock.unix_seconds())
             if kind != "box":
                 raise LookupError("outside draw period")

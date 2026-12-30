@@ -1,30 +1,16 @@
 """Signed protocol routes for this business domain."""
 
-from game.network_response import NETWORK_RESPONSE_ID
-from game import character_inventory
-from game import character_synthesis
-import database
-import database.player
-from game import evolution_inventory
-from game import home_state
-from game import friends
-from game import training
-from game import challenge_battles
-from game import grace_battles
-from game import normal_battles
-from game import story_progress
 import logging
-from game import mail
-from game import numeric_rules
-from game import preferences
-from game import recovery
-from game import restaurant
-from game import wallet
-from game import service
-from game import character_boost
-from game import login_bonus
-from game import gifts
-from game.signed_result import RESPONDED, UNHANDLED, business_error
+
+import database.player
+from client import game_views, service
+from client.network_response import NETWORK_RESPONSE_ID
+from client.signed_result import business_error, RESPONDED, UNHANDLED
+from game import (
+    challenge_battles, character_boost, character_inventory, character_synthesis, evolution_inventory,
+    friends, gifts, grace_battles, home_state, login_bonus, mail, normal_battles, numeric_rules,
+    preferences, recovery, restaurant, story_progress, training, wallet,
+)
 
 
 def dispatch(self, payload):
@@ -191,7 +177,8 @@ def dispatch(self, payload):
         if self.path == service.MONEY_PATH:
             data = wallet.balance(self.server.db, user_id)
         elif self.path == service.EVO_STOCK_PATH:
-            data = evolution_inventory.stock(self.server.db, user_id)
+            items = evolution_inventory.stock(self.server.db, user_id)
+            data = None if items is None else {"item_array": items}
         else:
             try:
                 data = evolution_inventory.sell(
@@ -316,7 +303,8 @@ def dispatch(self, payload):
                 return RESPONDED
         elif self.path == service.CHARA_BOOST_PATH:
             try:
-                data = character_boost.response(self.server.db, self.server.character_catalog)
+                rows = character_boost.active(self.server.db, self.server.character_catalog)
+                data = game_views.character_boosts(rows)
             except ValueError:
                 self.error_reason = "invalid_character_boost_configuration"
                 self.respond(503, {"error": "character boost configuration unavailable"})
@@ -330,7 +318,8 @@ def dispatch(self, payload):
                 return RESPONDED
         else:
             try:
-                data = story_progress.lookup(self.server.db, payload)
+                data = story_progress.lookup(self.server.db, payload["user_id"],
+                                             payload.get("adv_part_id"), payload.get("area_id"))
                 if data is None and payload["adv_part_id"] == 0 and payload["area_id"] > 0:
                     area = normal_battles.no_story(self.server.db, payload["user_id"], self.server.character_catalog,
                                                    payload["area_id"])

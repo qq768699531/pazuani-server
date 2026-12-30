@@ -69,7 +69,9 @@ def system(action, *services):
 
 def probes(base):
     sys.path.insert(0, str(base / "current"))
-    from game import service
+    # 切换前按当前版本生成探测请求，首次拆包时客户端协议仍在旧包中。
+    from importlib import import_module
+    service = import_module("client.service" if (base / "current/client/service.py").is_file() else "game.service")
     runtime = base / "runtime"
     config = service.load_config(runtime / "original-cipher.key", runtime / "original-signature.key", 63000)
     return {service.VERSION_PATH: service.version_response(config),
@@ -145,10 +147,11 @@ def publish(base, archive):
     info = json.loads(archive.comment)
     marker = base / "published.json"
     old = json.loads(marker.read_bytes())["files"] if marker.exists() else info["baseline"]
+    roots = ("game/", "admin/", "host/", "database/", "client/", "web/", "resources/", "tools/")
     new = {}
     for name in archive.namelist():
         if (name in new or ".." in Path(name).parts or name.startswith("game/assets/")
-                or not (name == "server.py" or name.startswith(("game/", "admin/", "host/", "database/", "tools/")))):
+                or not (name == "server.py" or name.startswith(roots))):
             raise ValueError(name)
         data = archive.read(name)
         if name.endswith(".py"):

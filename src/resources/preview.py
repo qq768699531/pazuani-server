@@ -200,11 +200,11 @@ class _ResidentWorker:
             return
         self._stop_locked()
         command = self._command or [
-            sys.executable, "-E", "-m", "game.resources.preview_worker", "--resident"]
+            sys.executable, "-E", "-m", "resources.preview_worker", "--resident"]
         responses = queue.Queue()
         try:
             process = subprocess.Popen(
-                command, cwd=Path(__file__).resolve().parents[2], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                command, cwd=Path(__file__).resolve().parents[1], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                 stderr=subprocess.DEVNULL, bufsize=0)
         except OSError as error:
             raise PreviewError("decode_failed") from error
@@ -429,7 +429,7 @@ def character_image(catalog, character, kind, metadata):
     folder = "img_character/texture_char" if kind == "portrait" else "img_character_s/texture_char_s"
     name = f"{prefix}{model_id}"
     resource = f"UI/{folder}/{name}.assetbundle"
-    from game.resource_catalog import ROOT_PATH
+    from resources.resource_catalog import ROOT_PATH
     key = f"{ROOT_PATH}/Android/{resource}"
     if key not in catalog.files:
         raise PreviewError(catalog.unavailable.get(key, "resource_not_registered"))

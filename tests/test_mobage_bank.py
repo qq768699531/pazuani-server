@@ -5,7 +5,7 @@ import unittest
 
 import database.activities
 from tests.mysql_instance import test_db
-from game import mobage_bank
+from client import mobage_bank
 from . import fixtures
 
 

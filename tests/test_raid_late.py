@@ -2,7 +2,7 @@
 
 from unittest.mock import patch
 
-from game.network_response import NETWORK_RESPONSE_ID
+from client.network_response import NETWORK_RESPONSE_ID
 from tests import test_raid_live
 from tests.test_simulated_routes import SignedRequestCase
 

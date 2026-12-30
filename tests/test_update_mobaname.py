@@ -12,20 +12,22 @@ from unittest import mock
 
 from game import server_clock
 from game import account_deletion
+from client import sessions
 from game import home_state
-from game import mobage_account
-from game import mobage_sdk
-from game import account_handler
-from game import account_server
+from client import mobage_account
+from client import mobage_sdk
+from web import account_handler
+from web import account_server
 from game import character_inventory
 import database
 import database.commander
 import database.definitions as definition_database
 import database.player
 from game import numeric_rules
-from game import service
+from client import service
+from game import character_definitions
 from game import tutorial_catalog
-from game import wire_protocol
+from client import wire_protocol
 
 
 class UpdateMobanameTests(unittest.TestCase):
@@ -35,7 +37,7 @@ class UpdateMobanameTests(unittest.TestCase):
         self.paths = test_db(self.temporary.name)
         self.cipher, self.signature = b"test-cipher", b"test-signature"
         self.config = (self.cipher, self.signature, 63000)
-        self.characters = service.load_character_catalog(self.paths)
+        self.characters = character_definitions.load(self.paths)
         self.tutorials = tutorial_catalog.load(self.paths, self.characters)
         self.set_initial_name("Synced Player")
         self.server = self.make_server()
@@ -169,13 +171,13 @@ class UpdateMobanameTests(unittest.TestCase):
             self.assertEqual(json.loads(post(service.SAVE_CREATE_PATH, character_id=0, inviteCode="")), {})
         self.assertEqual(json.loads(post(service.SAVE_CHECK_PATH)), {"result": 1})
         self.assertEqual(database.player.starter_selection(self.paths, "100000042"), 0)
-        stock = character_inventory.stock(self.paths, "100000042", self.characters)["stock_array"]
+        stock = character_inventory.stock(self.paths, "100000042", self.characters)
         self.assertEqual([row["char_id"] for row in stock], [self.tutorials[0]["character_id"]])
         progress = post(service.TUTORIAL_PROGRESS_PATH)
         for _ in range(2):
             self.assertEqual(post(service.SAVE_INITIALIZE_PATH), "")
         self.assertEqual(post(service.TUTORIAL_PROGRESS_PATH), progress)
-        self.assertEqual(character_inventory.stock(self.paths, "100000042", self.characters)["stock_array"], stock)
+        self.assertEqual(character_inventory.stock(self.paths, "100000042", self.characters), stock)
         battle = json.loads(post(service.TUTORIAL_BATTLE_PATH, cam_mode=False))
         self.assertEqual((battle["chara_id"], battle["friendChara"]["char_id"]), (0, stock[0]["char_id"]))
         def action(name, **fields):
@@ -295,7 +297,7 @@ class UpdateMobanameTests(unittest.TestCase):
         self.assertEqual(self.success_body(post(service.UPDATE_DISPLAY_NAME_PATH)), "")
         title = json.loads(self.success_body(post(service.TITLE_PARAM_PATH, vc="63000")))
         self.assertEqual(title["br"], service.TITLE_OPEN_HOME)
-        token = post(service.TOKEN_CREDENTIAL_PATH, verifier=account_deletion.verifier(profile["session_id"]))
+        token = post(service.TOKEN_CREDENTIAL_PATH, verifier=sessions.verifier(profile["session_id"]))
         payload.update(json.loads(self.success_body(token)))
         self.assertEqual(self.success_body(post(service.ACCOUNT_DELETE_PATH, is_delete_cancel=False)), "")
         mobage_account.logout(self.paths, "phone", profile["session_id"])
@@ -343,6 +345,9 @@ class UpdateMobanameTests(unittest.TestCase):
             self.assertEqual(self.success_body(change(False)), "")
             self.server = self.make_server()
             self.assertTrue(check())
+            account_deletion.withdraw(self.paths, user, clock.return_value + account_deletion.COOLING_MS)
+            self.assertFalse(check())
+            self.assertEqual(self.success_body(change(False)), "")
             self.assertEqual(self.success_body(change(True)), "")
             self.assertFalse(check())
             self.assertEqual(self.success_body(change(False)), "")
@@ -413,7 +418,7 @@ class UpdateMobanameTests(unittest.TestCase):
         with database.commander.commander_transaction(self.paths) as transaction:
             self.assertEqual(transaction.home_settings("new-player")[0], "Custom name")
 
-    @mock.patch("game.signed_dispatch.OPEN_PATHS", service.IMPLEMENTED_POST_PATHS)
+    @mock.patch("client.signed_dispatch.OPEN_PATHS", service.IMPLEMENTED_POST_PATHS)
     def test_isolated_account_display_names_are_isolated_per_user_across_reload(self):
         self.set_initial_name("Name A")
         self.assertEqual(self.success_body(self.signed_request(
@@ -436,7 +441,7 @@ class UpdateMobanameTests(unittest.TestCase):
                 reloaded, service.HOME_PARAM_PATH, {**self.update_payload(user_id), "vc": "63000"})
             self.assertEqual(json.loads(self.success_body(home))["name"], expected)
 
-    @mock.patch("game.signed_dispatch.OPEN_PATHS", service.IMPLEMENTED_POST_PATHS)
+    @mock.patch("client.signed_dispatch.OPEN_PATHS", service.IMPLEMENTED_POST_PATHS)
     def test_isolated_invalid_input_signature_and_storage_failure_do_not_write(self):
         cases = (
             (service.UPDATE_DISPLAY_NAME_PATH, {"user_id": "missing-session", "device_id": "device"}, True, None),

@@ -178,6 +178,21 @@ def parse(rows, parameters, skills, effects, stars, collections, indexes):
     return catalog
 
 
+def load_story_character(catalog_path):
+    rows = definition_database.read_story_characters(catalog_path)
+    if len(rows) != 1:
+        raise ValueError("invalid story character definition")
+    row = rows[0]
+    if (not isinstance(row, dict) or set(row) != {"id", "name", "model_id", "star_id"}
+            or type(row["id"]) is not int or row["id"] != 32000
+            or not isinstance(row["name"], str) or not row["name"].strip()
+            or type(row["model_id"]) is not int
+            or not definition_database.has_model(catalog_path, row["model_id"])
+            or type(row["star_id"]) is not int or not 0 <= row["star_id"] < 2 ** 31):
+        raise ValueError("invalid story character definition")
+    return {row["id"]: row}
+
+
 def load(path):
     if not path:
         return None

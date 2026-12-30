@@ -15,8 +15,7 @@ from types import SimpleNamespace
 from unittest import mock
 from urllib.parse import urlencode
 
-from game import account_handler
-from game import account_server
+from web import account_handler
 from game import character_collection
 from game import character_definitions as definitions
 from game import character_detail
@@ -35,12 +34,12 @@ from game import gacha
 from host import launcher as server_main
 from game import numeric_rules
 from game import recovery
-from game import service
+from client import service
 from game import skill_definitions
 from . import fixtures
 from game import tutorial_catalog
-from game import tutorial_fixture
-from game import wire_protocol
+from client import tutorial_fixture
+from client import wire_protocol
 
 
 def definition(character_id=41, model_id=17, collection_no=3):
@@ -137,7 +136,7 @@ class CharacterProjectionTests(unittest.TestCase):
             context.return_value.__enter__.return_value = self.transaction
             equipment = character_inventory.equip_data(mock.sentinel.db, "user", catalog)
             stock = character_inventory.stock(mock.sentinel.db, "user", catalog)
-        return equipment["equipData"]["tbl_list"][0]["charaList"][0], stock["stock_array"][0]
+        return equipment["equipData"]["tbl_list"][0]["charaList"][0], stock[0]
 
     def test_grace_capabilities_loaded_once_per_projection(self):
         self.transaction.grace_capabilities.return_value = {1: 2}
@@ -154,7 +153,7 @@ class CharacterProjectionTests(unittest.TestCase):
             context.return_value.__enter__.return_value = self.transaction
             stock = character_inventory.stock(mock.sentinel.db, "user", self.catalog)
         self.transaction.grace_capabilities.assert_called_once_with("user")
-        self.assertEqual([unit["param"]["em_grace_max"] for unit in stock["stock_array"]], [2, 2, 2])
+        self.assertEqual([unit["param"]["em_grace_max"] for unit in stock], [2, 2, 2])
 
     def test_team_cost_is_independent_of_star_level_and_awakening(self):
         docs = records([definition(), definition(73, 18, 4)])
@@ -271,7 +270,7 @@ class CharacterProjectionTests(unittest.TestCase):
     def test_catalog_cannot_replace_an_invalid_inventory_instance(self):
         bad = copy.deepcopy(self.character)
         del bad["param"]["em_spat"]
-        for catalog in (None, self.catalog, service.load_character_catalog(seed_db())):
+        for catalog in (None, self.catalog, definitions.load(seed_db())):
             with self.assertRaises(character_inventory.FormationUnavailable) as caught:
                 self.read(bad, catalog)
             details = caught.exception.diagnostics
@@ -306,7 +305,7 @@ class ProvisionalCharacterCatalogTests(unittest.TestCase):
         stock = definitions.stock_character(catalog, 41, db=seed_db())
         character_inventory.encode_character(stock)
         status = {field: catalog[41]["param"][field] for field in character_detail.STATUS_FIELDS}
-        self.assertEqual(character_detail.status({"em_id": 41}, {41: {"status": status}}), status)
+        self.assertEqual(character_detail.status(41, {41: {"status": status}}), status)
         stock["param"]["em_cnat"]["em_cnat_red"] = 999
         self.assertNotEqual(catalog[41]["param"]["em_cnat"]["em_cnat_red"], 999)
         self.assertEqual(catalog[73]["param"]["em_cnat"]["em_cnattypeid"], 0)
@@ -333,7 +332,7 @@ class ProvisionalCharacterCatalogTests(unittest.TestCase):
             with (mock.patch.object(server_main.account_server, "AccountServer") as create,
                   mock.patch.object(server_main.logging, "basicConfig"),
                   mock.patch.object(server_main.logging, "getLogger"),
-                  mock.patch.object(service, "load_character_catalog", wraps=service.load_character_catalog) as load):
+                  mock.patch.object(definitions, "load", wraps=definitions.load) as load):
                 run_isolated(directory)
             db = create.call_args.args[1]
             load.assert_called_once_with(db)
@@ -354,7 +353,7 @@ class ProvisionalCharacterCatalogTests(unittest.TestCase):
                 character = definitions.stock_character(catalog, character_id, db=seed_db())
                 character_inventory.encode_character(character)
                 status = {field: row["param"][field] for field in character_detail.STATUS_FIELDS}
-                character_detail.status({"em_id": character_id}, {character_id: {"status": status}})
+                character_detail.status(character_id, {character_id: {"status": status}})
                 for field in ("em_spat", *definitions.SKILLS):
                     self.assertTrue(character["param"][field])
         for unknown in (0, 2 ** 31 - 1):
@@ -395,14 +394,14 @@ class CharacterDefinitionTests(unittest.TestCase):
     def test_story_character_does_not_override_explicit_catalog(self):
         characters = {32000: {"name": "Explicit", "model_id": 28, "star_id": 2}}
         self.assertEqual(service.character_list(
-            {"chara_id_list": "[32000]"}, characters, story_characters=service.load_story_character(seed_db())),
+            {"chara_id_list": "[32000]"}, characters, story_characters=definitions.load_story_character(seed_db())),
             {"nameList": ["Explicit"], "modelIdList": [28], "rarityList": [2]})
 
     def test_story_character_rejects_model_not_in_resource_manifest(self):
         invalid = {"id": 32000, "name": "NPC", "model_id": 2147483647, "star_id": 0}
         with mock.patch.object(definition_database, "read_story_characters", return_value=[invalid]):
             with self.assertRaisesRegex(ValueError, "invalid story character definition"):
-                service.load_story_character(seed_db())
+                definitions.load_story_character(seed_db())
 
     def test_shared_skill_validation_does_not_repeat_for_each_character(self):
         one = records([definition()])
@@ -525,7 +524,7 @@ class CharacterDefinitionTests(unittest.TestCase):
             path = test_db(directory)
             indexes = definition_database.read_indexes(seed_db())
             replace_catalog(path, documents, indexes)
-            actual = service.load_character_catalog(path)
+            actual = definitions.load(path)
             self.assertEqual(actual[41]["param"]["em_cnat"]["em_cnatname"], "First skill")
             self.assertEqual(actual[41]["param"]["em_cnat"]["em_cnat_red"], 130.0)
             self.assertEqual(actual[73]["param"]["em_cnat"]["em_cnatname"], "Second skill")
@@ -534,17 +533,14 @@ class CharacterDefinitionTests(unittest.TestCase):
             invalid = test_db(Path(directory) / "invalid")
             replace_catalog(invalid, documents, indexes)
             with self.assertRaises(ValueError):
-                service.load_character_catalog(invalid)
+                definitions.load(invalid)
 
     def test_collection_shows_unowned_without_granting_or_inventing_ids(self):
         characters = catalog()
         owned = definitions.stock_character(characters, 41, db=seed_db())
-        stock = {"stock_array": [owned]}
+        stock = [owned]
         before = copy.deepcopy(stock)
-        result = character_collection.from_stock(
-            stock, characters, ["/~app03/AssetBundles/v63000/Android/UI/"
-                                "img_character/texture_char/No_999.assetbundle"], acquired={73, 89})
-        entries = result["chara_array"]
+        entries = character_collection.from_stock(stock, characters, acquired={73, 89})
         self.assertEqual([item["collection_no"] for item in entries], [1, 2, 3])
         self.assertEqual([item["param"]["em_id"] for item in entries], [73, 89, 41])
         self.assertEqual([item["param"]["model_id"] for item in entries], [28, 52, 17])
@@ -555,7 +551,7 @@ class CharacterDefinitionTests(unittest.TestCase):
         self.assertEqual(stock, before)
         characters[73]["description"] = "紹介"
         characters[73]["param"]["has_description"] = True
-        view = character_detail.public_detail({"em_id": 73}, characters, want_status=False)
+        view = character_detail.public_detail(73, characters, want_status=False)
         self.assertEqual(view, {"name": characters[73]["param"]["em_name"], "description": "紹介"})
         self.assertEqual(stock, before)
         with self.assertRaises(LookupError):
@@ -636,7 +632,7 @@ class TutorialAcquisitionTests(unittest.TestCase):
 
     def test_mypage_handler_accepts_new_formation_with_matching_catalog(self):
         self.create("user", 0)
-        saved = character_inventory.stock(self.db, "user")["stock_array"][0]
+        saved = character_inventory.stock(self.db, "user")[0]
         handler = object.__new__(account_handler.AccountHandler)
         handler.path = service.MY_PAGE_PATH
         handler.headers = Message()
@@ -657,7 +653,7 @@ class TutorialAcquisitionTests(unittest.TestCase):
         handler.respond.assert_not_called()
         handler.original_response.assert_called_once_with(b"response")
         self.assertEqual(response.call_args.args[1]["user_status"]["chara_id"], 41)
-        self.assertEqual(character_inventory.stock(self.db, "user")["stock_array"][0]["char_id"], 41)
+        self.assertEqual(character_inventory.stock(self.db, "user")[0]["char_id"], 41)
 
     def test_mypage_rejects_incomplete_character_without_writing(self):
         self.characters = definitions.load(seed_db())
@@ -707,12 +703,12 @@ class TutorialAcquisitionTests(unittest.TestCase):
         self.create("user", 0)
         gacha.initialize(self.db)
         fixtures.open_pool(self.db, "friend", [41])
-        starter = character_inventory.stock(self.db, "user")["stock_array"][0]
+        starter = character_inventory.stock(self.db, "user")[0]
         del starter["param"]["em_spat"]
         with mock.patch.object(database.gacha.GachaTransaction, "first_owned_character",
                                return_value=(0, starter)), self.assertRaises(character_inventory.FormationUnavailable):
             gacha.draw(self.db, "user", 1, catalog=self.characters)
-        self.assertEqual(character_inventory.count(self.db, "user"), {"num": 1})
+        self.assertEqual(character_inventory.count(self.db, "user"), 1)
 
     def test_selection_is_not_identity_and_accounts_are_isolated(self):
         for selection, character_id in enumerate((41, 73, 89)):
@@ -723,12 +719,12 @@ class TutorialAcquisitionTests(unittest.TestCase):
             with database.inventory.inventory_transaction(self.db) as transaction:
                 self.assertEqual(transaction.commander_experience(user), 0)
                 self.assertEqual(transaction.wallet_balance(user), (1000, 100))
-            self.assertEqual(character_inventory.count(self.db, user), {"num": 1})
+            self.assertEqual(character_inventory.count(self.db, user), 1)
             battle = service.tutorial_battle(self.db, self.payload(user), self.characters)
             self.assertEqual((battle["chara_id"], battle["friendChara"]["char_id"]), (selection, character_id))
             story = service.tutorial_story(self.db, self.payload(user), self.tutorials)
             self.assertEqual(story["start_event_id"], 21 + selection)
-        self.assertEqual(character_inventory.stock(self.db, "0")["stock_array"][0]["char_id"], 41)
+        self.assertEqual(character_inventory.stock(self.db, "0")[0]["char_id"], 41)
 
     def test_retries_and_races_grant_once_and_different_selection_conflicts(self):
         # All workers share the module clock. Patch it once, until the last worker exits.
@@ -738,7 +734,7 @@ class TutorialAcquisitionTests(unittest.TestCase):
             results = executor.map(lambda _: self.create_at_current_time("user", 2), range(8))
             self.assertEqual(list(results), [{}] * 8)
         self.assertIs(recovery.server_clock.unix_seconds, clock)
-        self.assertEqual(character_inventory.count(self.db, "user"), {"num": 1})
+        self.assertEqual(character_inventory.count(self.db, "user"), 1)
         with self.assertRaises(character_inventory.InventoryConflict):
             self.create("user", 1)
         self.assertEqual(database.player.tutorial_character(self.db, "user"), 89)
@@ -758,7 +754,7 @@ class TutorialAcquisitionTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "missing rules"):
                 self.create("fresh", 0)
         self.assertFalse(database.player.save_exists(self.db, "fresh"))
-        self.assertEqual(character_inventory.count(self.db, "user"), {"num": 1})
+        self.assertEqual(character_inventory.count(self.db, "user"), 1)
 
     def test_failed_acquisition_rolls_back_save_selection_stock_and_formation(self):
         with mock.patch.object(database.character.CharacterInventoryTransaction, "initialize_starter_formation",
@@ -773,7 +769,7 @@ class TutorialAcquisitionTests(unittest.TestCase):
             self.assertIsNone(transaction.read("user"))
             self.assertIsNone(transaction.home_settings("user"))
         self.create("user", 0)
-        self.assertEqual(character_inventory.count(self.db, "user"), {"num": 1})
+        self.assertEqual(character_inventory.count(self.db, "user"), 1)
 
     def test_new_save_uses_configured_resources_and_home_reads_saved_name_and_model(self):
         self.create("user", 0)
@@ -901,7 +897,7 @@ class TutorialAcquisitionTests(unittest.TestCase):
             self.assertIsNone(transaction.commander_experience("legacy"))
         self.assertFalse(service.prepare_starter_inventory(
             self.db, "legacy", 41, self.characters, True))
-        self.assertEqual(character_inventory.count(self.db, "legacy"), {"num": 0})
+        self.assertEqual(character_inventory.count(self.db, "legacy"), 0)
         with self.assertRaises(LookupError):
             service.character_list({"chara_id_list": "[1]"}, self.characters, True)
         self.assertIsNone(service.character_list({"chara_id_list": "[1]"}, None, True))
@@ -967,13 +963,13 @@ class TutorialAcquisitionTests(unittest.TestCase):
         replay = service.tutorial_replay(payload, self.characters, self.tutorials, db=self.db)
         self.assertEqual(replay["firstTeamList"], [0, 1, 2, 3, 4])
         self.assertEqual([slot["char_id"] for slot in replay["stockCharaList"]], [89, -1, -1, -1, -1])
-        self.assertEqual(character_inventory.stock(self.db, "user")["stock_array"][0]["char_id"], 41)
+        self.assertEqual(character_inventory.stock(self.db, "user")[0]["char_id"], 41)
         self.assertEqual(database.player.starter_selection(self.db, "user"), 0)
         payload["select_chara_no"] = True
         with self.assertRaises(ValueError):
             service.tutorial_replay(payload, self.characters, self.tutorials, db=self.db)
 
-    @mock.patch("game.signed_dispatch.OPEN_PATHS", service.IMPLEMENTED_POST_PATHS)
+    @mock.patch("client.signed_dispatch.OPEN_PATHS", service.IMPLEMENTED_POST_PATHS)
     def test_isolated_signed_routes_and_missing_mapping(self):
         config = (b"example-cipher", b"example-signature", 63000)
 
@@ -1137,7 +1133,7 @@ class TutorialAcquisitionTests(unittest.TestCase):
         entries = json.loads(plaintext.split("\n", 2)[2])["chara_array"]
         self.assertEqual([entry["param"]["em_id"] for entry in entries], [89])
         self.assertTrue(entries[0]["got_flag"] and entries[0]["find_flag"])
-        self.assertEqual(character_inventory.count(self.db, "user"), {"num": 1})
+        self.assertEqual(character_inventory.count(self.db, "user"), 1)
 
 
 if __name__ == "__main__":

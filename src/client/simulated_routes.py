@@ -1,23 +1,15 @@
 """Dispatch signed v63000 activity, inventory and shop requests."""
 
-import database.player
 import database.activities
-from game.network_response import NETWORK_RESPONSE_ID
-from game import battles
-from game import challenge_battles
-from game import event_battles
-from game import raids
-from game import play_actions
-from game import game_views
-from game import mobage_billing
-from game import friends
-from game import gacha
-from game import recovery
-from game import service
-from game import stock_actions, character_inventory
-from game import shop_catalog, training, wallet
-from game.signed_result import business_error, RESPONDED, draw_material_error
-from game.simulated_catalog import EXTRA, FRIENDS, INACTIVE, INVENTORY, PATHS, VIEWS
+import database.player
+from client import action_fields, draw_protocol, game_views, mobage_billing, service
+from client.network_response import NETWORK_RESPONSE_ID
+from client.signed_result import business_error, draw_material_error, RAID_CODES, RESPONDED
+from client.simulated_catalog import EXTRA, FRIENDS, INACTIVE, INVENTORY, PATHS, VIEWS
+from game import (
+    battles, challenge_battles, character_inventory, event_battles, friends, gacha, play_actions,
+    raids, recovery, shop_catalog, stock_actions, training, wallet,
+)
 
 
 def _unavailable(handler, action, reason=None, description="Unavailable"):
@@ -66,7 +58,9 @@ def _direct_draw(db, user, action, payload, catalog):
             group not in gacha.CAMPAIGN or not gacha.published_pool(gacha.CAMPAIGN[group][0])):
         raise LookupError("campaign unavailable")
     if action == "stepup_gacha":
-        return gacha.draw_stepup(db, user, payload, catalog)
+        draw_protocol.validate_stepup(payload, use_item=True)
+        draw = gacha.draw_stepup(db, user, group, payload.get("local_request_id"), catalog)
+        return draw_protocol.response(draw)
     target = payload.get("chara_id") if action == "boss_gacha" else None
     if action == "boss_gacha" and type(target) is not int:
         raise ValueError("invalid boss")
@@ -76,7 +70,7 @@ def _direct_draw(db, user, action, payload, catalog):
     units = gacha.draw(db, user, 1, request_id, catalog=catalog, random_pool=True,
                        mode=action.removesuffix("_gacha"), target=target, group=group,
                        area=payload.get("area_id"), level=payload.get("chara_lv"))
-    return gacha.response(action.removesuffix("_gacha"), units, target=target)
+    return draw_protocol.response(gacha.DrawResult(units, target=target))
 
 
 def dispatch(handler, payload):
@@ -104,6 +98,7 @@ def dispatch(handler, payload):
         if action in challenge_battles.ACTIONS:
             return challenge_battles.handle(db, user, action, payload, catalog)
         if action in event_battles.ACTIONS:
+            payload = action_fields.board(action, payload)
             return event_battles.handle(db, user, action, payload, catalog,
                                         assets=getattr(server, "resource_catalog", None))
         if action in ("evo_chara", "evo_chara_id", "evo_compo") and not (
@@ -115,6 +110,7 @@ def dispatch(handler, payload):
                 return _unavailable(handler, action)
             if action.startswith("costume_change") and not enabled:
                 return _unavailable(handler, action)
+            payload = action_fields.play(action, payload)
             return play_actions.handle(db, user, action, payload, catalog,
                                        resources=getattr(server, "resource_catalog", None))
         if action == "use_item":
@@ -129,13 +125,20 @@ def dispatch(handler, payload):
         if action in VIEWS or (action in EXTRA and not action.endswith("_gacha")):
             return game_views.handle(db, user, action, payload, catalog, enabled)
         if action in training.ACTIONS:
+            payload = action_fields.battle(action, payload)
             return training.handle(db, user, action, payload, catalog)
         if action in FRIENDS:
             return friends.handle(db, user, action, payload, catalog,
                                   assets=getattr(server, "resource_catalog", None))
         if not server.character_inventory_enabled:
             return _unavailable(handler, action)
+        if action == "mypage_chara_storage_room_chara":
+            stock = character_inventory.stock(db, user, catalog, stored=True)
+            if stock is None:
+                raise LookupError("missing save")
+            return {"stockCharaList": stock, "limitNum": stock_actions.STORAGE_LIMIT}
         if action in INVENTORY:
+            payload = action_fields.stock(action, payload)
             return stock_actions.handle(db, user, action, payload, catalog)
         if action == "campaign_gacha" or (action == "stepup_gacha" and enabled):
             return _direct_draw(db, user, action, payload, catalog)
@@ -149,7 +152,7 @@ def dispatch(handler, payload):
     except gacha.MissingTicket as error:
         return draw_material_error(handler, error.kind)
     except raids.RaidError as error:
-        return _unavailable(handler, action, error.code)
+        return _unavailable(handler, action, RAID_CODES[error.reason])
     except (LookupError, OverflowError, gacha.RequestConflict, recovery.RecoveryConflict) as error:
         # MyPageAnitamaExchange 0x71B188 dispatches 2013–2016 to distinct messages.
         if action == "exchange_anitama_execute" and isinstance(error, wallet.InsufficientFunds):

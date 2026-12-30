@@ -1,1 +1,1 @@
-"""Game HTTP service, SDK and v63000 gameplay."""
+"""Shared game rules and operations."""

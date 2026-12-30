@@ -9,8 +9,8 @@ from http.server import HTTPServer
 from database.mysql_store import Pool
 from host import launcher
 from host.config import Settings, configure
-from game.resource_catalog import ResourceCatalog
-from game.service import VERSION_PATH
+from resources.resource_catalog import ResourceCatalog
+from client.service import VERSION_PATH
 from .isolated_server import endpoint
 
 

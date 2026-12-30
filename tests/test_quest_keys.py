@@ -4,7 +4,8 @@ from pathlib import Path
 from unicodedata import east_asian_width
 from unittest import TestCase
 
-from game import quest_campaign, quest_map_assets
+from game import quest_campaign
+from resources import quest_map_assets
 from tests.test_board_events import BoardEventCase
 
 

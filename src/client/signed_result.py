@@ -2,8 +2,17 @@
 
 import logging
 
-from game.network_response import NETWORK_RESPONSE_ID
-from game import service
+from client import service
+from client.network_response import NETWORK_RESPONSE_ID
+from game.raids import RaidFailure
+
+RAID_CODES = {
+    RaidFailure.DEFEATED: NETWORK_RESPONSE_ID.RETCODE_BIGBOSS_DEAD,
+    RaidFailure.ESCAPED: NETWORK_RESPONSE_ID.RETCODE_BIGBOSS_ESCAPE,
+    RaidFailure.CLOSED: NETWORK_RESPONSE_ID.RETCODE_BIGBOSS_SEASON_END,
+    RaidFailure.MISSING_TICKET: NETWORK_RESPONSE_ID.RETCODE_USEITEM_DONT_HAVE,
+    RaidFailure.UNAVAILABLE: NETWORK_RESPONSE_ID.DATABASE_NO_RESOURCE,
+}
 
 RESPONDED = object()
 UNHANDLED = object()

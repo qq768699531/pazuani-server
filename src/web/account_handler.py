@@ -5,29 +5,21 @@ import ipaddress
 import json
 import logging
 import re
-from database.core import StorageError
 import sys
 import threading
 import traceback
 from http.server import BaseHTTPRequestHandler
 from pathlib import Path
 
-
-from game import character_inventory
-from game import home_state
-from game import news
-from game import mobage_sdk
-from game import recovery
-from game import server_clock
-import database
-import database.core
-from game import service
-from game import tutorial_catalog
-from game import wire_protocol
-from game import signed_dispatch
-from game.signed_result import RESPONDED
+from client import mobage_sdk, service, signed_dispatch, wire_protocol
+from client.signed_result import RESPONDED
+from database.core import StorageError
+from game import character_inventory, home_state, recovery, server_clock, tutorial_catalog
+from web import news
 
 
+_SOURCE = Path(__file__).resolve().parents[1]
+_DIAGNOSTIC_DIRS = {_SOURCE / name for name in ("game", "client", "web")}
 MAX_BODY = 4096
 _logged_errors = threading.local()
 
@@ -39,7 +31,7 @@ def error_diagnostic(error, tb):
     while last and last.tb_next:
         last = last.tb_next
     local = (last is not None
-             and Path(last.tb_frame.f_code.co_filename).resolve().parent == Path(__file__).resolve().parent)
+             and Path(last.tb_frame.f_code.co_filename).resolve().parent in _DIAGNOSTIC_DIRS)
     literal = local and message in last.tb_frame.f_code.co_consts
     numeric = local and re.fullmatch(
         r"(?:tutorial selection mapping unavailable: selection|"
@@ -51,10 +43,35 @@ def error_diagnostic(error, tb):
         message = "<redacted: exception message may contain private data>"
     frames = []
     for frame in traceback.extract_tb(tb):
-        local = Path(frame.filename).resolve().parent == Path(__file__).resolve().parent
+        local = Path(frame.filename).resolve().parent in _DIAGNOSTIC_DIRS
         frames.append({"file": Path(frame.filename).name if local else "<external>",
                        "line": frame.lineno, "function": frame.name if local else "<external>"})
     return {"type": type(error).__name__, "message": message, "frames": frames}
+
+
+def sdk_post(handler):
+    if not handler.server.signed_protocol_enabled:
+        return handler.respond(404, {"error": "not found"})
+    denied = handler.game_access()
+    if denied:
+        return handler.respond(denied, {"error": "access denied"})
+    try:
+        body = handler.request_body
+        if (not body or len(body) != int(handler.headers["Content-Length"])
+                or len(handler.headers.get_all("Content-Type", [])) != 1
+                or handler.headers.get_content_type() != "application/json"):
+            raise ValueError("invalid request")
+        data = json.loads(body.decode("utf-8"))
+        if not isinstance(data, dict):
+            raise ValueError("invalid envelope")
+        result = mobage_sdk.dispatch(handler.server.db, data)
+    except (ValueError, RecursionError):
+        return handler.respond(400, {"error": "invalid request"})
+    except StorageError:
+        return handler.respond(503, {"error": "service unavailable"})
+    if result is None:
+        return handler.respond(404, {"error": "unknown SDK method"})
+    return handler.respond(200, result)
 
 
 class AccountHandler(BaseHTTPRequestHandler):
@@ -148,7 +165,7 @@ class AccountHandler(BaseHTTPRequestHandler):
         if known_resource and details["handler"] == "unmatched":
             details["handler"] = "resource"
         caller = sys._getframe(2)
-        if Path(caller.f_code.co_filename).resolve().parent == Path(__file__).resolve().parent:
+        if Path(caller.f_code.co_filename).resolve().parent in _DIAGNOSTIC_DIRS:
             details["caller"] = {"file": Path(caller.f_code.co_filename).name,
                                  "line": caller.f_lineno, "function": caller.f_code.co_name}
         if getattr(self, "error_reason", None):
@@ -194,7 +211,7 @@ class AccountHandler(BaseHTTPRequestHandler):
         self.receive_body()
         if self.path == mobage_sdk.PATH:
             self.request_handler = "mobage_sdk"
-            return mobage_sdk.post(self)
+            return sdk_post(self)
         if self.path in service.IMPLEMENTED_POST_PATHS:
             self.request_handler = "signed_protocol"
             self.signed_protocol_post()
@@ -301,7 +318,7 @@ class AccountHandler(BaseHTTPRequestHandler):
             self.send_header("Cache-Control", "max-age=86400")
             self.end_headers()
             return
-        from game.news import activities, draws
+        from web.news import activities, draws
         news_response = news.route("GET", self.path)
         page = self.path.partition("?")[0]
         if news_response is not None or page in activities.PAGES or page in draws.PAGES:

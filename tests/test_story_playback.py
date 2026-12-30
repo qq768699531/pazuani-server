@@ -9,11 +9,11 @@ from tests.mysql_instance import test_db
 from game import character_inventory
 import database.player
 import database.inventory
-from game import service
-from game import signed_player_routes
-from game import signed_story_routes
+from client import service
+from client import signed_player_routes
+from client import signed_story_routes
 from game import story_gifts
-from game.signed_result import RESPONDED
+from client.signed_result import RESPONDED
 from . import fixtures, test_character_definitions
 
 

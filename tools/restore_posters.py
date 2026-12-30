@@ -8,8 +8,8 @@ from game.character_sources import research_data
 from game import character_definitions
 from database import definitions
 from game import puzzle_rules
-from game import skill_research
-from game.restore_characters import add_skills
+from tools import skill_research
+from tools.restore_characters import add_skills
 
 ROOT = Path(__file__).resolve().parents[1]
 

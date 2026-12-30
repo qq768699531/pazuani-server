@@ -11,9 +11,9 @@ from .test_character_detail import fixture
 
 
 def stock(em_id=0, model_id=1, name="1"):
-    return {"stock_array": [{"char_id": em_id, "serial_no": 1, "param": {
+    return [{"char_id": em_id, "serial_no": 1, "param": {
         "em_id": em_id, "model_id": model_id, "em_name": name,
-    }}]}
+    }}]
 
 
 class CharacterDetailSimulationTests(unittest.TestCase):
@@ -41,7 +41,7 @@ class CharacterDetailSimulationTests(unittest.TestCase):
                          known[5]["description"])
         result["em_cnat"]["em_cnatname"] = "changed"
         self.assertEqual(known[5]["status"]["em_cnat"]["em_cnatname"], "skill")
-        param = inventory["stock_array"][0]["param"]
+        param = inventory[0]["param"]
         param["em_spat"] = copy.deepcopy(known[5]["status"]["em_spat"])
         param["em_cnat"] = copy.deepcopy(known[5]["status"]["em_cnat"])
         param["has_description"] = False
@@ -58,9 +58,9 @@ class CharacterDetailSimulationTests(unittest.TestCase):
                 character_detail_simulation.status({"em_id": value}, {}, inventory)
         with self.assertRaises(LookupError):
             character_detail_simulation.description({"em_id": 0}, {}, stock(7))
-        conflict = copy.deepcopy(inventory["stock_array"][0])
+        conflict = copy.deepcopy(inventory[0])
         conflict["param"]["model_id"] = 2
-        inventory["stock_array"].append(conflict)
+        inventory.append(conflict)
         with self.assertRaises(ValueError):
             character_detail_simulation.status({"em_id": 0}, {}, inventory)
         with self.assertRaises(ValueError):

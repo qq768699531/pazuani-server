@@ -3,8 +3,9 @@
 import shutil
 from unittest.mock import patch
 
-from game import character_definitions, character_inventory, quest_map_assets
-from game.resource_catalog import ROOT_PATH, ResourceCatalog
+from game import character_definitions, character_inventory
+from resources import quest_map_assets
+from resources.resource_catalog import ROOT_PATH, ResourceCatalog
 from tests.test_board_events import BoardEventCase
 
 

@@ -5,7 +5,8 @@ import tempfile
 
 import database.definitions
 import database.player
-from game import service, tutorial_catalog
+from game import character_definitions
+from game import tutorial_catalog
 from tests import test_character_definitions, test_simulated_routes
 from tests.mysql_instance import test_db
 
@@ -17,7 +18,7 @@ class StarterResumeTests(test_simulated_routes.SignedRequestCase):
         self.db = test_db(tmp.name)
         database.player.initialize_saves(self.db)
         self.config = (b"test-cipher", b"test-signature", 63000)
-        self.catalog = service.load_character_catalog(self.db)
+        self.catalog = character_definitions.load(self.db)
         self.tutorial_definitions = tutorial_catalog.load(self.db, self.catalog)
         self.placeholder_defaults = False
 

@@ -3,7 +3,7 @@ from html import escape
 
 from database.core import connect, snapshot_reader
 from game import battles, challenge_battles as challenge, event_views, quest_campaign, raids, restaurant
-from game.news import HTML_ROOT, SUGOROKU_REWARD_PATH, event_page, sugoroku_rewards
+from web.news import HTML_ROOT, SUGOROKU_REWARD_PATH, event_page, sugoroku_rewards
 
 
 def section(title, detail):

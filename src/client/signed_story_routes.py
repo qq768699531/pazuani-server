@@ -1,83 +1,17 @@
 """Signed protocol routes for this business domain."""
 
-from game.network_response import NETWORK_RESPONSE_ID
-from game import character_inventory
-import database
-import database.character
-import database.player
-from game import home_state
 import json
 import logging
-from game import numeric_rules
-from game import recovery
-from game import raids
+
+import database.player
 import database.restaurant
-from game import restaurant
-from game import commander_state
-from game import friends
-from game import story_gifts
-from game import story_progress
-from game import tutorial_catalog
-from game import service
-from game.signed_result import business_error, RESPONDED, UNHANDLED
-
-
-def _battle_composition(tx, user, helper_id, catalog):
-    inventory = database.character.CharacterInventoryTransaction(tx.definition_connection())
-    rules = numeric_rules.load_commander_progression(tx.definition_connection())
-    level = commander_state.position(tx, user, rules).level
-    equipment = character_inventory.equip_data_in_transaction(inventory, user, catalog)
-    if equipment is None:
-        raise LookupError("missing player formation")
-    equip = equipment["equipData"]
-    slots = next((table["charaList"] for table in equip["tbl_list"]
-                  if table["tbl_id"] == equip["equip_tbl_id"]), None)
-    if (not slots or len(slots) != character_inventory.FORMATION_SLOTS
-            or all(unit["char_id"] == -1 for unit in slots)):
-        raise LookupError("invalid active formation")
-
-    restaurant.apply_battle_bonus(tx, user, equip["tbl_list"], slots)
-
-    # GameDirector 0x78EC9C appends the tutorial ally itself. Otherwise
-    # GamePause.Init 0x53866C reads index 5 even when no ally was selected.
-    helper_level = 0
-    if tx.tutorial_pending(user):
-        return {"equip_array": slots, "user_level": level, "help_user_level": 0}
-    if helper_id > 0:
-        helper = tx.registered_account(helper_id)
-        if not friends.is_helper(tx, user, helper):
-            raise LookupError("helper unavailable")
-        leader = friends.helper_leader(inventory, helper, catalog)
-        helper_level = commander_state.position(tx, helper, rules).level
-        tx.encounter(user, leader["char_id"])
-        slots = [*slots, leader]
-    else:
-        slots = [*slots, character_inventory._empty_slot()]
-    return {"equip_array": slots, "user_level": level, "help_user_level": helper_level}
-
-
-def _story_event_available(server, user_id, part, event_type, *, gifts=False):
-    def matches(response):
-        # v63000 sends m_eventId for both present routes and m_eventKind for play flags.
-        if gifts:
-            return any(response[field] == event_type for field in story_progress.EVENTS)
-        return response[story_progress.EVENTS[event_type]] > 0
-
-    if gifts and event_type <= 0:
-        return False
-    db = server.db
-    parts = story_progress.parts(db, user_id)
-    if part in parts:
-        played = set(database.player.played_story_events(db, user_id))
-        return matches(parts[part]) and part in story_progress.unlocked(db, user_id, played, parts)
-    # A configured reward cannot unlock a missing event or another starter's script.
-    selection = database.player.starter_selection(db, user_id)
-    if selection is None:
-        raise LookupError("persisted tutorial starter selection unavailable")
-    tutorials = getattr(server, "tutorial_definitions", None)
-    tutorial_catalog.character(tutorials, selection)
-    return any(story["adv_part_id"] == part and matches(story["response"])
-               for story in tutorials[selection]["stories"])
+from client import service
+from client.network_response import NETWORK_RESPONSE_ID
+from client.signed_result import business_error, RAID_CODES, RESPONDED, UNHANDLED
+from game import (
+    battle_party, character_inventory, home_state, numeric_rules, raids, recovery, story_gifts,
+    story_progress,
+)
 
 
 def dispatch(self, payload):
@@ -107,7 +41,7 @@ def dispatch(self, payload):
                 self.respond(503, {"error": "battle character data unavailable"})
                 return RESPONDED
             try:
-                data = _battle_composition(tx, user, payload["help"], self.server.character_catalog)
+                data = battle_party.compose(tx, user, payload["help"], self.server.character_catalog)
             except LookupError:
                 self.error_reason = "battle_composition_unavailable"
                 self.respond(409, {"error": "battle composition unavailable"})
@@ -154,7 +88,7 @@ def dispatch(self, payload):
             action = "useBp" if self.path == service.USE_BP_PATH else "bigboss_result"
             return raids.handle(self.server.db, payload["user_id"], action, payload, None)
         except (LookupError, recovery.RecoveryConflict, OverflowError) as error:
-            code = error.code if isinstance(error, raids.RaidError) else NETWORK_RESPONSE_ID.DATABASE_NO_RESOURCE
+            code = RAID_CODES[error.reason] if isinstance(error, raids.RaidError) else NETWORK_RESPONSE_ID.DATABASE_NO_RESOURCE
             return business_error(self, code, "raid_unavailable", "Raid unavailable")
     elif self.path == service.USE_BP_PATH:
         user_id = service.parse_user_id(payload)
@@ -185,7 +119,8 @@ def dispatch(self, payload):
                for key in ("adv_part_id", "event_type")):
             raise ValueError("adv_part_id and event_type must be 32-bit integers")
         story = (payload["adv_part_id"], payload["event_type"])
-        if not _story_event_available(self.server, payload["user_id"], *story, gifts=True):
+        if not story_progress.event_available(self.server.db, getattr(self.server, "tutorial_definitions", None),
+                                              payload["user_id"], *story, gifts=True):
             self.error_reason = "story_gift_mapping_missing"
             self.respond(404, {"error": "not found"})
             return RESPONDED
@@ -240,7 +175,8 @@ def dispatch(self, payload):
             self.error_reason = "story_event_type_not_supported"
             self.respond(404, {"error": "not found"})
             return RESPONDED
-        if not _story_event_available(self.server, user_id, part, kind):
+        if not story_progress.event_available(self.server.db, getattr(self.server, "tutorial_definitions", None),
+                                              user_id, part, kind):
             self.error_reason = "story_adv_part_mapping_missing"
             self.respond(404, {"error": "not found"})
             return RESPONDED

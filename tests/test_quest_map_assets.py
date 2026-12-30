@@ -3,7 +3,8 @@ import struct
 import tempfile
 import unittest
 
-from game import quest_campaign, quest_map_assets as maps
+from game import quest_campaign
+from resources import quest_map_assets as maps
 
 
 class QuestAssetsTests(unittest.TestCase):
@@ -35,7 +36,7 @@ class QuestAssetsTests(unittest.TestCase):
     def test_text_asset_without_a_main_asset_cannot_initialize_a_map(self):
         import UnityPy
         from fsspec.implementations.memory import MemoryFileSystem
-        from game.resources import preview
+        from resources import preview
 
         root = Path("runtime/resource").resolve()
         original = root / "QuestMap/map_001.assetbundle"

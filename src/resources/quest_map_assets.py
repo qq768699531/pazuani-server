@@ -4,8 +4,6 @@ from functools import lru_cache
 from pathlib import Path
 import struct
 
-from game.resources import preview
-
 
 MAP_IDS = tuple(range(1, 51))
 
@@ -47,6 +45,7 @@ def load_map(map_id, runtime):
 @lru_cache(maxsize=len(MAP_IDS))
 def _load(path, size, modified_ns):
     import UnityPy
+    from resources import preview
     from fsspec.implementations.memory import MemoryFileSystem
 
     root = path.parents[1]

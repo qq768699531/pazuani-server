@@ -31,7 +31,8 @@ def edit(server, write, *args, ids=(), listing=False):
     with server.admin_lock:
         catalog, result = write(server.db, *args)
         changed(server, ids, listing=listing)
-        return character_collection.publish(server, catalog), result
+        server.character_catalog = character_collection.project(catalog, server.resource_catalog)
+        return server.character_catalog, result
 
 
 def excluded(server):

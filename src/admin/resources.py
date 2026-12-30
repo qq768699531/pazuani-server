@@ -7,7 +7,7 @@ from weakref import WeakKeyDictionary
 
 from game.character_collection import AWAKENING_ONLY_MODELS, SPECIAL_ART_START
 from . import definitions
-from game.resource_catalog import ROOT_PATH, ResourceCatalog
+from resources.resource_catalog import ROOT_PATH, ResourceCatalog
 
 
 _PREFIX = ROOT_PATH + "/Android/UI/"

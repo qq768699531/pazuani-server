@@ -4,8 +4,8 @@ from database import gacha as pools, gift_store
 from database.activities import Activities
 from database.core import connect, snapshot_reader
 from game import gacha, server_clock, shop_catalog
-from game.news import HTML_ROOT, event_page
-from game.news.activities import section, table
+from web.news import HTML_ROOT, event_page
+from web.news.activities import section, table
 
 
 # Never trust the WebView's query string for identity, balances or availability.

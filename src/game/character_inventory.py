@@ -177,7 +177,7 @@ def initialize_starter_inventory(db, user_id, character):
         return True
 
 
-def stock(db, user_id, catalog=None, *, response_key="stock_array", stored=False):
+def stock(db, user_id, catalog=None, *, path="stock", stored=False):
     with database.character.character_inventory_transaction(db, snapshot=True) as transaction:
         if not transaction.save_exists(user_id):
             return None
@@ -186,27 +186,22 @@ def stock(db, user_id, catalog=None, *, response_key="stock_array", stored=False
         characters = []
         for data, char_id, serial_no in rows:
             character = data
-            path = f"{response_key}[{len(characters)}]"
+            location = f"{path}[{len(characters)}]"
             projected = _project_character(character, char_id, serial_no, catalog, None,
-                                           None, None, path)
+                                           None, None, location)
             if "em_grace_max" in projected["param"]:
                 if capabilities is None:
                     capabilities = transaction.grace_capabilities(user_id)
                 projected = project_grace_capability(projected, capabilities.get(char_id))
             characters.append(projected)
-        return {"stock_array": characters}
-
-
-def mypage_stock(db, user_id, catalog=None):
-    result = stock(db, user_id, catalog, response_key="stockCharaList")
-    return None if result is None else {"stockCharaList": result["stock_array"]}
+        return characters
 
 
 def count(db, user_id):
     with database.character.character_inventory_transaction(db) as transaction:
         if not transaction.save_exists(user_id):
             return None
-        return {"num": transaction.character_count(user_id)}
+        return transaction.character_count(user_id)
 
 
 def _empty_slot():
@@ -350,7 +345,7 @@ def _formation_diagnostics(selected, table_id, position, char_id, serial_no, sou
 
     result = {
         "function": ("character_inventory.equip_data" if selected is not None
-                     else "character_inventory.stock" if response_path.startswith(("stock_array", "stockCharaList"))
+                     else "character_inventory.stock" if response_path.startswith("stock")
                      else "gacha.draw"),
         "validator": "character_inventory._clone_issues",
         "selected_table_id": identifier(selected), "table_id": identifier(table_id),

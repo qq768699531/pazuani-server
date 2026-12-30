@@ -1,20 +1,23 @@
 """组合启动游戏服务和管理后台。"""
 
 import argparse
-from contextlib import closing, contextmanager
 import ipaddress
 import logging
 import sys
+from contextlib import closing, contextmanager
 from pathlib import Path
 
+from .config import configure, Settings
 from admin import routes
 from admin.runtime import configure_admin
+from client import service
 from database.mysql_store import Pool
 from database.paths import MySQLDatabase
-from game import account_server, character_collection, service, story_gifts, tutorial_catalog
-from game.resource_catalog import ResourceHandler, load_runtime_catalog
-from game.resources import preview
-from .config import Settings, configure
+from game import character_collection, character_definitions, story_gifts, tutorial_catalog
+from resources import preview
+from resources.resource_catalog import load_runtime_catalog
+from web import account_server
+from web.resource_handler import ResourceHandler
 
 SERVER_DIR = Path(__file__).resolve().parents[1]
 
@@ -81,9 +84,9 @@ def _serve(runtime, settings, recovery_rules, db, resource_root, catalog, origin
         encoding="utf-8", level=logging.INFO, format="%(levelname)s: %(message)s",
     )
     logging.getLogger().addHandler(logging.StreamHandler(sys.stdout))
-    characters = service.load_character_catalog(db)
+    characters = character_definitions.load(db)
     tutorials = tutorial_catalog.load(db, characters)
-    story_characters = service.load_story_character(db)
+    story_characters = character_definitions.load_story_character(db)
     private = runtime / "private"
     diagnostic_path = private / "requests.jsonl" if (private / "enable-diagnostics").is_file() else None
     if diagnostic_path is not None and not diagnostic_path.is_file():
@@ -112,7 +115,7 @@ def _serve(runtime, settings, recovery_rules, db, resource_root, catalog, origin
             server.initialize_guide_pools()
         server.trusted_proxies = settings.trusted_proxies
         server.game_endpoint = settings.game
-        character_collection.publish(server, characters)
+        server.character_catalog = character_collection.project(characters, server.resource_catalog)
         configure_admin(server, runtime, preview_metadata, preview_atlas_root)
         server.RequestHandlerClass = ServerHandler
         if resource_root is not None:

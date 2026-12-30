@@ -45,15 +45,9 @@ def validate(rows, catalog):
             raise ValueError(f"武将 ID {key} 的加成时间重叠")
 
 
-def response(db, catalog):
+def active(db, catalog):
     if not catalog:
         raise ValueError("武将定义尚未加载")
     rows = store.active(db, server_clock.unix_seconds())
     validate(rows, catalog)
-    # The remaining CharaBoostData fields do not enable attack multipliers in these modes.
-    return {"boost_list": [
-        dict(row, awake_stage=False, sugoroku_dice=False, sugoroku_dice_weak=0,
-             quest_move=False, quest_encount=False, quest_boss_kill=False,
-             quest_poison_damage=False, quest_magma_damage=False, medal=False)
-        for row in rows
-    ]}
+    return rows

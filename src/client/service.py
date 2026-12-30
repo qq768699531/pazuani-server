@@ -2,27 +2,16 @@
 
 import json
 import math
-import uuid
 from pathlib import Path
 
-from game.network_response import NETWORK_RESPONSE_ID
-from game import character_inventory
-from game import gacha
-from game import character_definitions
-from game.domain import training_cats
-from database import definitions as definition_database
-from game import home_state
-from game import missions
-from game import numeric_rules
-from game import tutorial_catalog
-import database
 import database.core
 import database.player
-import database.activities
-from game import wallet
-from game import wire_protocol
-from game import simulated_catalog
-from game import tutorial_fixture
+from client import simulated_catalog, tutorial_fixture, wire_protocol
+from client.network_response import NETWORK_RESPONSE_ID
+from game import (
+    character_definitions, character_inventory, home_state, missions, training, tutorial_catalog,
+)
+from game.domain import training_cats
 
 
 VERSION_PATH = "/~app03/v63000/request_app_version.php"
@@ -173,27 +162,6 @@ def load_config(cipher_path=None, signature_path=None, version=None):
     return cipher_key, signature_key, version
 
 
-def load_character_catalog(path):
-    if not path:
-        return None
-    return character_definitions.load(path)
-
-
-def load_story_character(catalog_path):
-    rows = definition_database.read_story_characters(catalog_path)
-    if len(rows) != 1:
-        raise ValueError("invalid story character definition")
-    row = rows[0]
-    if (not isinstance(row, dict) or set(row) != {"id", "name", "model_id", "star_id"}
-            or type(row["id"]) is not int or row["id"] != 32000
-            or not isinstance(row["name"], str) or not row["name"].strip()
-            or type(row["model_id"]) is not int
-            or not definition_database.has_model(catalog_path, row["model_id"])
-            or type(row["star_id"]) is not int or not 0 <= row["star_id"] < 2 ** 31):
-        raise ValueError("invalid story character definition")
-    return {row["id"]: row}
-
-
 def character_list(payload, catalog, allow_sample_defaults=False, story_characters=None,
                    *, starter_id=None):
     value = payload.get("chara_id_list")
@@ -284,29 +252,7 @@ def tutorial_battle(db, payload, catalog=None):
                 for name in ("session_id", "user_id", "device_id"))
             or len(user_id.encode("utf-8")) > 256 or payload.get("cam_mode") is not False):
         raise ValueError("invalid tutorial battle request")
-    # Replay also requests the sequence. The preview team lives on the client.
-    character_id = database.player.supported_character(db, user_id)
-    if character_id is None:
-        return None
-    character = character_definitions.stock_character(catalog, character_id, db=db)
-    candidates = sorted(key for key in gacha.pool_ids(catalog) if key != character_id)
-    if not candidates:
-        raise LookupError("tutorial enemy definition unavailable")
-    selection = database.player.starter_selection(db, user_id)
-    if selection is None:
-        raise LookupError("tutorial selection unavailable")
-    data = tutorial_catalog.first_battle(character, selection, candidates, catalog)
-    with database.activities.transaction(db) as tx:
-        state = tx.tutorial_state(user_id)
-        if not state:
-            return None
-        run = tx.snapshot(user_id, "tutorial.battle")
-        if not run or run["replay"] != bool(state[1]) or (state[1] and run["settled"]):
-            run = dict(key=uuid.uuid4().hex, area=data["areaParam"]["area_id"],
-                       replay=bool(state[1]), settled=False)
-            tx.store(user_id, "tutorial.battle", run)
-        data["battleSeq"]["return_key"] = run["key"]
-    return data
+    return training.start_tutorial_battle(db, user_id, catalog)
 
 
 def tutorial_character(db, payload):

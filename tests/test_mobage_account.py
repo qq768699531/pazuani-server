@@ -5,7 +5,7 @@ from concurrent.futures import ThreadPoolExecutor
 import database.core
 import database.player
 from tests.mysql_instance import test_db
-from game import mobage_account as sdk
+from client import mobage_account as sdk
 
 
 class MobageAccountTests(unittest.TestCase):

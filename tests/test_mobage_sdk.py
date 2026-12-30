@@ -7,13 +7,12 @@ from tests.mysql_instance import test_db
 from .isolated_server import endpoint
 from http.server import ThreadingHTTPServer
 
-from game import account_handler
-import database.player
+from web import account_handler
 from game import gacha
-from game import mobage_account
-from game import mobage_billing
-from game import mobage_extras
-from game import mobage_sdk
+from client import mobage_account
+from client import mobage_billing
+from client import mobage_extras
+from client import mobage_sdk
 from game import wallet
 from . import fixtures
 

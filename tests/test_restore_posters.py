@@ -7,7 +7,7 @@ from game import character_definitions
 from game import character_inventory
 import database.player
 from database import core
-from game import skill_research
+from tools import skill_research
 from tools import restore_posters as posters
 
 
@@ -121,7 +121,7 @@ class PosterTests(unittest.TestCase):
                 self.assertEqual(index + 1, wire, label)
 
     def test_transaction_restores_edits_and_numbered_panels(self):
-        from game import restore_characters
+        from tools import restore_characters
 
         with tempfile.TemporaryDirectory() as folder:
             paths = test_db(folder)

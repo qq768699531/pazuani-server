@@ -5,15 +5,16 @@ from email.message import Message
 from types import SimpleNamespace
 from unittest import mock
 
-from game import account_handler
-from game import account_server
-from game import resource_catalog
+from web import account_handler
+from web import account_server
+from resources.resource_catalog import ResourceCatalog
+from web.resource_handler import ResourceHandler
 
 
 class RequestLoggingTests(unittest.TestCase):
     def test_favicon_has_no_content_or_warning_and_other_paths_still_log(self):
-        handler = object.__new__(resource_catalog.ResourceHandler)
-        handler.server = SimpleNamespace(resource_catalog=resource_catalog.ResourceCatalog())
+        handler = object.__new__(ResourceHandler)
+        handler.server = SimpleNamespace(resource_catalog=ResourceCatalog())
         handler.send_response = mock.Mock()
         handler.send_header = mock.Mock()
         handler.end_headers = mock.Mock()
@@ -55,7 +56,7 @@ class RequestLoggingTests(unittest.TestCase):
 
     def test_resource_query_rejection_identifies_reason_without_query_value(self):
         target = "/~app03/AssetBundles/v63000/Android/Event/example.assetbundle"
-        handler = object.__new__(resource_catalog.ResourceHandler)
+        handler = object.__new__(ResourceHandler)
         handler.server = SimpleNamespace(
             resource_catalog=SimpleNamespace(files={target: object()}, manifests={}))
         handler.path = target + "?token=private-query"

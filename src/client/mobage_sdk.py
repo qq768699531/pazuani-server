@@ -1,13 +1,9 @@
 """the Android UnityProxy callback boundary only."""
 import json
-from database.core import StorageError
 
 import database.friends
-from game import account_deletion
-from game import mobage_account
-from game import mobage_bank
-from game import mobage_extras
-from game import numeric_rules
+from client import mobage_account, mobage_bank, mobage_extras, sessions
+from game import account_deletion, numeric_rules
 
 PATH = "/~app03/MobageSDK"
 LOGIN = {"CheckLoginStatus", "LoginDialog"}
@@ -98,7 +94,7 @@ def dispatch(db, data):
             return None
         profile = mobage_account.profile(db, device, session)
         if action == "AuthorizeToken":
-            return callback("AuthorizeTokenSuccess", account_deletion.verifier(session))
+            return callback("AuthorizeTokenSuccess", sessions.verifier(session))
         if action in SINGLE or action in MULTIPLE:
             return users(db, action, profile, argument)
         if action == "CreateTransaction":
@@ -108,28 +104,3 @@ def dispatch(db, data):
                                   {"transaction_id": data.get("transaction_id", argument)})
     except (ValueError, LookupError, RecursionError):
         return callback(error, {"code": 400, "description": "Request unavailable"})
-
-
-def post(handler):
-    if not handler.server.signed_protocol_enabled:
-        return handler.respond(404, {"error": "not found"})
-    denied = handler.game_access()
-    if denied:
-        return handler.respond(denied, {"error": "access denied"})
-    try:
-        body = handler.request_body
-        if (not body or len(body) != int(handler.headers["Content-Length"])
-                or len(handler.headers.get_all("Content-Type", [])) != 1
-                or handler.headers.get_content_type() != "application/json"):
-            raise ValueError("invalid request")
-        data = json.loads(body.decode("utf-8"))
-        if not isinstance(data, dict):
-            raise ValueError("invalid envelope")
-        result = dispatch(handler.server.db, data)
-    except (ValueError, RecursionError):
-        return handler.respond(400, {"error": "invalid request"})
-    except StorageError:
-        return handler.respond(503, {"error": "service unavailable"})
-    if result is None:
-        return handler.respond(404, {"error": "unknown SDK method"})
-    return handler.respond(200, result)

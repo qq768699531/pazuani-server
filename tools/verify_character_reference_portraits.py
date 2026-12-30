@@ -7,9 +7,9 @@ from pathlib import Path
 
 from PIL import Image, ImageChops, ImageStat
 
-from game.resources import preview
+from resources import preview
 from game import character_reference
-from game.resource_catalog import load_runtime_catalog
+from resources.resource_catalog import load_runtime_catalog
 
 
 def thumbnail(image):

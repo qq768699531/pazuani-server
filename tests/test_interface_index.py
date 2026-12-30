@@ -3,7 +3,7 @@ from pathlib import Path
 import csv
 import unittest
 
-from game import service, signed_dispatch, simulated_catalog
+from client import service, signed_dispatch, simulated_catalog
 
 
 class InterfaceIndex(unittest.TestCase):

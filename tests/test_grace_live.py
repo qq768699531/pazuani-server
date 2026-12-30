@@ -1,7 +1,7 @@
 """StockChara / INetReqGrace* round trips using the signed v63000 routes."""
 import copy
 import json
-from game.network_response import NETWORK_RESPONSE_ID
+from client.network_response import NETWORK_RESPONSE_ID
 import unittest
 from concurrent.futures import ThreadPoolExecutor
 from threading import Barrier

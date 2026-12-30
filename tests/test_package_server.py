@@ -10,21 +10,20 @@ from tools import package_server
 
 
 class PackageTests(unittest.TestCase):
-    def test_game_loads_without_management_or_host(self):
+    def test_game_loads_without_http_client_or_admin(self):
         with tempfile.TemporaryDirectory() as folder:
             archive = Path(folder) / "release.zip"
             with patch.object(package_server, "runtime_files", return_value=()):
                 package_server.build(archive)
             with ZipFile(archive) as package:
                 for name in package.namelist():
-                    if name.startswith(("game/", "database/")):
-                        self.assertNotIn("admin", Path(name).parts)
+                    if name.startswith(("game/", "database/", "resources/")):
                         package.extract(name, folder)
             result = subprocess.run([sys.executable, "-E", "-B", "-c", """
 import game, importlib, pkgutil, sys
 for module in pkgutil.walk_packages(game.__path__, "game."):
     importlib.import_module(module.name)
-assert not {"admin", "host"}.intersection(sys.modules)
+assert not {"admin", "host", "client", "web", "http.server"}.intersection(sys.modules)
 """], cwd=folder, capture_output=True, timeout=30)
             self.assertEqual(result.returncode, 0, result.stderr)
 
@@ -69,9 +68,11 @@ assert not {"admin", "host"}.intersection(sys.modules)
                 self.assertFalse(any(name.startswith("tests/")
                                      for name in package.namelist()))
                 self.assertEqual({name.split("/")[0] for name in package.namelist()},
-                                 {"game", "database", "admin", "host", "server.py", "tools"})
+                                 {"game", "database", "admin", "host", "resources", "web", "client", "server.py", "tools"})
                 for entry in ("database/seed.json", "game/normal_campaign.json", "game/requirements.txt",
-                              "host/__main__.py", "admin/statements.sql", "database/mysql_store.py",
+                              "client/service.py", "client/wire_protocol.py", "resources/resource_catalog.py",
+                              "web/account_handler.py", "web/news/index.html", "host/__main__.py",
+                              "admin/statements.sql", "database/mysql_store.py",
                               "admin/directus/directus-extension-pazuani-module/index.js",
                               "admin/directus/directus-extension-pazuani-hook/index.js",
                               "admin/directus/directus-extension-pazuani-players/index.js",
@@ -81,7 +82,6 @@ assert not {"admin", "host"}.intersection(sys.modules)
                               "admin/directus/directus-extension-pazuani-endpoint/package.json"):
                     self.assertIn(entry, package.namelist())
                 self.assertFalse(any(name.startswith("admin/frontend/") for name in package.namelist()))
-                self.assertNotIn("game/skill_research.py", package.namelist())
                 package.extractall(deployed)
             for action in ([], ["check", "--runtime", str(root / "state")]):
                 result = subprocess.run([sys.executable, "-E", "-B", str(deployed / "server.py"), *action],

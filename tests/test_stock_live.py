@@ -5,7 +5,7 @@ from concurrent.futures import ThreadPoolExecutor
 
 import database.player
 from game import character_definitions, character_inventory
-from game.network_response import NETWORK_RESPONSE_ID
+from client.network_response import NETWORK_RESPONSE_ID
 from tests.test_simulated_routes import SignedRequestCase
 
 

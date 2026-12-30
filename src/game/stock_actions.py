@@ -3,13 +3,9 @@
 # 寄存没有相同的 uid 要求。取回时 uid 用于核对，不能代替实例序号。
 # [资料来源](../../docs/SOURCES.md#编队与养成)
 
-import json
-
-from game import character_definitions
-from game import character_inventory
-import database.character
 import database.activities
-from game import grace, shop_catalog, shop_limits, wallet
+import database.character
+from game import character_definitions, character_inventory, grace, shop_catalog, shop_limits, wallet
 
 STORAGE_LIMIT = 100
 # MyPageCharaCostumeListResponse carries a count, not a UserItemType ID.
@@ -60,9 +56,6 @@ def _update_flags(tx, user, pair, unit, action, row):
 
 
 def handle(db, user, action, payload, catalog):
-    if action == "mypage_chara_storage_room_chara":
-        stock = character_inventory.stock(db, user, catalog, stored=True)
-        return {"stockCharaList": stock["stock_array"], "limitNum": STORAGE_LIMIT}
     if action in ("chara_costume_list", "exchange_anitama_chara_status"):
         key = payload.get("em_id")
         if type(key) is not int or not catalog or key not in catalog:
@@ -82,9 +75,7 @@ def handle(db, user, action, payload, catalog):
         models = costume_models(catalog[key])
         return {"modelIdList": models, "costume_change_id": unit.get("costume_change_id", 0),
                 "costume_change_price": 0, "costume_change_ticket": tickets}
-    if not isinstance(payload.get("chara_list"), str):
-        raise ValueError("expected serialized character list")
-    rows = json.loads(payload["chara_list"])
+    rows = payload.get("chara_list")
     if not isinstance(rows, list) or not rows:
         raise ValueError("empty character list")
     selling = action == "stock_sell"

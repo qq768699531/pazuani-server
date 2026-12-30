@@ -7,7 +7,7 @@ from game import character_definitions
 from game import character_inventory
 import database.player
 from database import core
-from game import restore_characters
+from tools import restore_characters
 from tools import character_posts, complete_characters as groups, restore_posters
 
 

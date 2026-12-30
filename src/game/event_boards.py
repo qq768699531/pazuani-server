@@ -2,13 +2,12 @@
 # 第 71 回玩家记录确认同格奖励和免费重掷，金额与重试规则由项目设定。
 # [资料来源](../../docs/SOURCES.md#活动与协战)
 
-import json
 import secrets
 from datetime import datetime, timezone
 
 from database import activities, gift_store
-from database.core import snapshot_reader
 from database.character import CharacterInventoryTransaction
+from database.core import snapshot_reader
 from database.mail import MailTransaction
 from game import battles, character_inventory, friends, numeric_rules, server_clock, wallet
 
@@ -53,11 +52,7 @@ def number(data, key, default=None):
 
 
 def _list(data, key, *, unique=True):
-    # INetReq...GetPresent and INetReqSugorokuUserUpdate write JSON strings.
-    try:
-        values = json.loads(data[key])
-    except (TypeError, ValueError, RecursionError) as exc:
-        raise LookupError("invalid present list") from exc
+    values = data.get(key)
     if (not isinstance(values, list) or len(values) > 100
             or any(type(i) is not int or not 0 < i < 2**31 for i in values)
             or (unique and len(set(values)) != len(values))):
@@ -191,7 +186,7 @@ def _restore_bp(tx, user, pos):
 def _friend_step(tx, user, data, pos, left):
     if "friendStepItemIdList" not in data:
         raise LookupError("missing friend step list")
-    ids = _list(data, "friendStepItemIdList", unique=False)
+    ids = _list(data, "friend_steps", unique=False)
     if not ids:
         return 0
     cells = tx.snapshot(user, FRIEND_CELLS) or []

@@ -4,7 +4,8 @@ import re
 
 from database import definitions
 from database.core import connect
-from game import character_collection, character_definitions, grace, restore_characters
+from game import character_collection, character_definitions, grace
+from tools import restore_characters
 from tests.mysql_instance import instance
 from tools import complete_characters, restore_character_reference, restore_fc2, restore_posters
 

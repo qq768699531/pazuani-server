@@ -3,7 +3,8 @@
 from collections import deque
 from unittest.mock import patch
 
-from game import puzzle_rules, quest_map_assets, server_clock
+from game import puzzle_rules, server_clock
+from resources import quest_map_assets
 from tests import test_board_events
 
 

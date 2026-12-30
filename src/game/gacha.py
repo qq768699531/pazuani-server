@@ -3,22 +3,17 @@
 # [资料来源](../../docs/SOURCES.md#赠礼与抽取)
 
 import random
+from dataclasses import dataclass
 
-from game import character_inventory
-from game import character_definitions
-from game import character_synthesis
-from game import grace, draw_settings
 import database.character
 import database.gacha
 import database.gift_store
-from game import stock_actions
-from game import wallet
+from game import (
+    character_definitions, character_inventory, character_synthesis, draw_settings, grace,
+    numeric_rules, puzzle_rules, server_clock, shop_limits, stock_actions, wallet,
+)
 from game.domain import synthesis
-from game import numeric_rules
-from game import puzzle_rules
-from game import server_clock
-from game import shop_limits
-from game.domain.gacha import RequestConflict, allocate_serials, validate_draw
+from game.domain.gacha import allocate_serials, RequestConflict, validate_draw
 
 MAX_INVENTORY = character_inventory.MAX_INT
 
@@ -183,14 +178,6 @@ class MissingTicket(LookupError):
     def __init__(self, kind, message):
         super().__init__(message)
         self.kind = kind
-
-
-def validate_stepup(data, *, use_item):
-    group, real = data.get("gacha_id"), data.get("real_gacha_id")
-    if type(group) is not int or type(real) is not int or group != real or not 1 <= group < 2**31:
-        raise LookupError("unknown step-up pool")
-    if data.get("isUseItem") is not use_item or data.get("select_stepup") is not True:
-        raise LookupError("inconsistent step-up request")
 
 
 def initialize(db):
@@ -522,11 +509,16 @@ def draw(db, user_id, count, request_id=None, *, catalog=None, random_pool=False
                      area=area, level=level)
 
 
-def draw_stepup(db, user, data, catalog):
-    validate_stepup(data, use_item=True)
-    request = data.get("local_request_id")
+@dataclass(frozen=True)
+class DrawResult:
+    units: list
+    target: int | None = None
+    bonus: dict | None = None
+
+
+def draw_stepup(db, user, group, request, catalog):
     validate_draw(user, 1, request)
-    kind = step_kind(data["gacha_id"])
+    kind = step_kind(group)
     with database.gacha.gacha_transaction(db) as transaction:
         key = None if request is None else f"{kind}:{request}"
         return _stepup_result(transaction, user, kind, key, catalog)
@@ -555,14 +547,11 @@ def _stepup_result(transaction, user, kind, request, catalog, receipt=None):
         if key not in items or items[key][0] != key or not gifts.fits(tx, user, [reward], items, {}):
             raise LookupError("step-up reward unavailable")
         award = gifts.grant(tx, user, reward, None, items, {}, server_clock.unix_seconds(), None, "")
-        # StepUpGacha.getResultItem 0x58A674 requires a list. getItem
-        # 0x58613C then indexes element zero. An empty list crashes the UI.
         bonus = dict(type=0, id=key, name=award["use_item_name"], iconId=award["use_item_icon"],
                      num=award["use_item_num"])
         if slot:
             tx.store(user, slot, bonus)
-    return dict(gacha_result=response("stepup", units), item_list=[bonus],
-                add_money=0, add_anitama=0, elected=True)
+    return DrawResult(units, bonus=bonus)
 
 
 def fulfill_order(db, user, product, receipt, catalog, *, step_group=None):
@@ -589,12 +578,12 @@ def fulfill_order(db, user, product, receipt, catalog, *, step_group=None):
             kind = BILL_TABS[sale][0]
             units = _draw(transaction, user, count, "bill:" + receipt, catalog,
                           True, kind, None, kind, receipt=receipt)
-            return response(kind, units)
+            return DrawResult(units)
         if count != 1 or sale <= 0:
             raise LookupError("invalid boss order")
         units = _draw(transaction, user, count, "bill:" + receipt, catalog, True, "boss", target,
                       "boss", sale=sale, receipt=receipt)
-        return response("boss", units, target=target)
+        return DrawResult(units, target=target)
 
 
 def _draw(transaction, user_id, count, request_id, catalog, random_pool, mode, target, kind, *,
@@ -715,13 +704,3 @@ def _draw(transaction, user_id, count, request_id, catalog, random_pool, mode, t
     transaction.record_draw(user_id, request_id, count,
                             [character_inventory.encode_character(unit) for unit in results])
     return results
-
-
-def response(mode, units, *, target=None):
-    if mode == "boss":
-        return dict(get_chara=units[0], first_flag=units[0]["is_first"], boss_get=units[0]["char_id"] == target)
-    # v63000 GachaBase.getResultChara indexes every non-null daruma_type
-    # alongside chara_array. Null selects the default type for every draw.
-    result = {"chara_array": units, "first_flag": [int(unit["is_first"]) for unit in units],
-              "getItemParam": None, "getItemNum": 0, "daruma_type": None, "contents_array": []}
-    return result

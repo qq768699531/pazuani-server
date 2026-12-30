@@ -30,8 +30,8 @@ from tools.directus_pools import configure as configure_pools
 from game import character_collection
 from admin import atlas, image_versions
 from database import story_store
-from game.resources import events, preview
-from game.resource_catalog import load_runtime_catalog
+from resources import events, preview
+from resources.resource_catalog import load_runtime_catalog
 from tools.directus_stories import configure as configure_stories
 from host.launcher import ServerHandler
 from tests.isolated_server import endpoint
@@ -95,7 +95,7 @@ def run_studio(mysql, db, temp, lab, extensions):
         game.admin_gateway = secrets.token_hex(36)
         game.resource_catalog = None
         game.diagnostic_path = None
-        character_collection.publish(game, character_definitions.load(db))
+        game.character_catalog = character_collection.project(character_definitions.load(db), game.resource_catalog)
         (temp / "wiki-gateway.key").write_text(game.admin_gateway)
         (temp / "listeners.json").write_text(json.dumps(dict(
             bind="127.0.0.1", port=game.server_port, public_origin=game.game_endpoint.origins[0])))

@@ -10,9 +10,9 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest import mock
 
-from game import character_collection
+from game import account_deletion, character_collection
 from admin import routes as admin
-from game.resources import preview as admin_preview
+from resources import preview as admin_preview
 from game import character_definitions
 from game import character_inventory
 import database
@@ -24,9 +24,9 @@ from host import launcher as main
 from .isolated_server import endpoint
 from game import mail
 from game import preferences
-from game import service
+from client import service
 from game import wallet
-from game.resource_catalog import load_runtime_catalog
+from resources.resource_catalog import load_runtime_catalog
 from . import fixtures
 
 
@@ -393,7 +393,7 @@ class AdminHttpTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             atlas.edit(server, definitions.update_characters, [change])
         self.assertIs(server.character_catalog, current)
-        character_collection.publish(server, character_definitions.load(server.db))
+        server.character_catalog = character_collection.project(character_definitions.load(server.db), server.resource_catalog)
         self.assertEqual(current, server.character_catalog)
 
     def test_native_form_links_only_configured_awakening_and_costume_models(self):
@@ -401,7 +401,7 @@ class AdminHttpTests(unittest.TestCase):
 
         self.server.resource_catalog.complete_models = {1, 2, 3, 300001}
         self.server.character_catalog[2]["model_id"] = 300001
-        character_collection.publish(self.server, self.server.character_catalog)
+        self.server.character_catalog = character_collection.project(self.server.character_catalog, self.server.resource_catalog)
         self.assertIn(2, atlas.excluded(self.server))
         self.assertEqual(self.request("GET", "/admin/api/characters/2")[0], 404)
         self.assertIsNone(self.server.character_catalog[1].get("costume_model_id"))
@@ -438,7 +438,7 @@ class AdminHttpTests(unittest.TestCase):
             self.assertEqual(self.request("POST", endpoint, body, origin="http://192.168.1.2:53184")[0], 404)
 
     def test_completed_portrait_is_a_character_and_respects_discovery(self):
-        from game.resource_catalog import ROOT_PATH
+        from resources.resource_catalog import ROOT_PATH
 
         def get(query):
             status, raw, _ = self.request("GET", "/admin/api/atlas?" + query)
@@ -451,7 +451,7 @@ class AdminHttpTests(unittest.TestCase):
             "img_character/texture_char/No_2", "img_character/texture_char/No_100138")}
         self.server.resource_catalog = self.server.preview_catalog = SimpleNamespace(
             configured=True, complete_models={1}, files=files, manifests={})
-        character_collection.publish(self.server, self.server.character_catalog)
+        self.server.character_catalog = character_collection.project(self.server.character_catalog, self.server.resource_catalog)
         choices = json.loads(self.request("GET", "/admin/api/resources?kind=model&q=2")[1])
         self.assertFalse(next(r for r in choices["items"] if r["id"] == 2)["selectable"])
         portraits = json.loads(self.request("GET", "/admin/api/resources?kind=portrait&q=2")[1])
@@ -468,7 +468,7 @@ class AdminHttpTests(unittest.TestCase):
         self.assertEqual(model["items"][0]["images"], ["portrait"])
         self.assertEqual(gacha.pool_ids(self.server.character_catalog), [1])
         entries = character_collection.from_ids({2}, {1, 2}, self.server.character_catalog)
-        self.assertEqual([c["param"]["em_id"] for c in entries["chara_array"]], [1])
+        self.assertEqual([c["param"]["em_id"] for c in entries], [1])
         listed = json.loads(self.request("GET", "/admin/api/characters?page=1")[1])
         self.assertEqual(listed["total"], 1)
         self.assertFalse(model["items"][0]["generated_avatar"])
@@ -481,7 +481,7 @@ class AdminHttpTests(unittest.TestCase):
         files[prefix + "img_character_s/texture_char_s/S_No_100138.assetbundle"] = None
         self.server.resource_catalog.complete_models.add(100138)
         self.server.resource_catalog.generated_avatars = {100138}
-        character_collection.publish(self.server, self.server.character_catalog)
+        self.server.character_catalog = character_collection.project(self.server.character_catalog, self.server.resource_catalog)
         linked, = get("kind=models&filter=generated")["items"]
         self.assertTrue(linked["generated_avatar"])
         self.assertFalse(linked["pending"])
@@ -491,8 +491,8 @@ class AdminHttpTests(unittest.TestCase):
         self.assertEqual(get("kind=models&filter=pending&search=100138")["total"], 0)
         self.assertEqual(set(gacha.pool_ids(self.server.character_catalog)), {1, 100138})
         self.assertFalse(json.loads(self.request("GET", "/admin/api/gacha-config")[1])["empty"])
-        self.assertEqual(character_collection.from_ids(set(), set(), self.server.character_catalog)["chara_array"], [])
-        entry, = character_collection.from_ids(set(), {100138}, self.server.character_catalog)["chara_array"]
+        self.assertEqual(character_collection.from_ids(set(), set(), self.server.character_catalog), [])
+        entry, = character_collection.from_ids(set(), {100138}, self.server.character_catalog)
         self.assertEqual(entry["param"]["em_id"], 100138)
         self.assertEqual(entry["collection_no"], self.server.character_catalog[100138]["collection_no"])
         self.assertTrue(entry["find_flag"])
@@ -914,7 +914,7 @@ class AdminHttpTests(unittest.TestCase):
 
     def test_image_manifest_and_immutable_urls_follow_content(self):
         import re
-        from game.resource_catalog import ROOT_PATH
+        from resources.resource_catalog import ROOT_PATH
         from admin import image_versions
         avatar = Path(self.directory.name) / "avatar"
         avatar.write_bytes(b"aaa")
@@ -1098,7 +1098,7 @@ class AdminHttpTests(unittest.TestCase):
         self.assertEqual(code, 200)
         self.assertEqual(json.loads(raw)["values"]["lv"], 5)
         self.assertEqual(post("/admin/api/player-instance", payload)[0], 400)
-        self.assertEqual(character_inventory.stock(self.server.db, "player-1")["stock_array"][0]["lv"], 5)
+        self.assertEqual(character_inventory.stock(self.server.db, "player-1")[0]["lv"], 5)
         form = json.loads(self.request("GET", "/admin/api/player-formation?id=player-1")[1])
         self.assertEqual(post("/admin/api/player-formation", {"user_id": "player-1",
             "changes": {"tables": [{"tblId": 3, "slotList": [{"id": 1, "sn": 0}] + [None] * 4}],
@@ -1117,16 +1117,20 @@ class AdminHttpTests(unittest.TestCase):
                                       origin="http://192.168.1.2:53184")[0], 404)
 
     def test_withdraw_deletion_checks_displayed_deadline(self):
-        with database.core.connect(self.server.db) as db, db:
-            db.execute("INSERT INTO account_deletions VALUES (?, ?)", ("player-1", 4102444800000))
+        with database.core._write_transaction(self.server.db) as db:
+            self.assertTrue(account_deletion.change(db, "player-1", cancel=False))
+
         def read():
             return json.loads(self.request("GET", "/admin/api/player?id=player-1")[1])["deletion_deadline"]
         def withdraw(expected):
             return self.request("POST", "/admin/api/player-withdraw-deletion",
                                 json.dumps(dict(user_id="player-1", expected=expected)).encode(),
                                 origin="http://192.168.1.2:53184")[0]
-        self.assertEqual(withdraw(read() - 1), 400)
-        self.assertEqual(withdraw(read()), 200)
+        due = read()
+        self.assertEqual(withdraw(due - 1), 400)
+        self.assertTrue(account_deletion.pending(self.server.db, "player-1"))
+        self.assertEqual(withdraw(due), 200)
+        self.assertFalse(account_deletion.pending(self.server.db, "player-1"))
         self.assertIsNone(read())
         self.assertTrue(database.player.save_exists(self.server.db, "player-1"))
 
