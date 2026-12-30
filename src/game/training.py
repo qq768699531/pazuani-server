@@ -3,12 +3,13 @@
 # [资料来源](../../docs/SOURCES.md#战斗与结算)
 
 from game import tutorial as tutorial_rules
+import logging
 import uuid
 from contextlib import nullcontext
 
 from database import core
 from database.activities import Activities
-import database.player
+from game import player
 from database.core import connect
 from game import (
     battle_drops, battles, cat_battles, challenge_battles, character_definitions, event_battles,
@@ -22,14 +23,14 @@ ACTIONS = {"mypage_area", "mypage_battle_start", "battle_return_check", "battleS
 
 def start_tutorial_battle(db, user_id, catalog):
     # Replay also requests the sequence. The preview team lives on the client.
-    character_id = database.player.supported_character(db, user_id)
+    character_id = player.supported_character(db, user_id)
     if character_id is None:
         return None
     character = character_definitions.stock_character(catalog, character_id, db=db)
     candidates = sorted(key for key in gacha.pool_ids(catalog) if key != character_id)
     if not candidates:
         raise LookupError("tutorial enemy definition unavailable")
-    selection = database.player.starter_selection(db, user_id)
+    selection = player.starter_selection(db, user_id)
     if selection is None:
         raise LookupError("tutorial selection unavailable")
     data = tutorial_catalog.first_battle(character, selection, candidates, catalog)
@@ -49,7 +50,7 @@ def start_tutorial_battle(db, user_id, catalog):
 def _stories(db, user, rows=None):
     if rows is None:
         rows = story_progress.parts(db)
-    played = set(database.player.played_story_events(db, user))
+    played = set(player.played_story_events(db, user))
     for part in story_progress.unlocked(db, user, played, rows):
         row = rows[part]
         done = story_progress.completed(row, played)
@@ -62,7 +63,36 @@ def _stories(db, user, rows=None):
         yield stage_info, area_info, row
 
 
-def stages(db, user, campaign, story, catalog):
+def story(db, user, part, area, catalog, tutorials):
+    data = story_progress.lookup(db, user, part, area)
+    if data is None and part == 0 and area > 0:
+        battle = normal_battles.no_story(db, user, catalog, area)
+        if battle is None:
+            raise story_progress.StoryLocked("ordinary battle unassigned")
+        return battle
+    if data is None:
+        selection = player.starter_selection(db, user)
+        if selection is None:
+            raise LookupError("persisted tutorial starter selection unavailable")
+        data = tutorial_catalog.story(tutorials, selection, part, area)
+    if not any(data[field] > 0 for field in story_progress.EVENTS):
+        raise story_progress.StoryLocked("no assigned event")
+    return data
+
+
+def stage_menu(db, user, campaign, story, catalog):
+    if not player.is_tutorial_complete(db, user):
+        return [], None, None
+    stages = _stages(db, user, campaign, story, catalog)
+    if story and not stages:
+        logging.warning("No unlocked story stages. Check schedule and prerequisites.")
+    if not campaign or story:
+        return stages, None, None
+    survival = challenge_battles.survival_info() if challenge_battles.available(catalog) else None
+    return stages, survival, grace_battles.info(stages)
+
+
+def _stages(db, user, campaign, story, catalog):
     # MyPageBattle.CreateINetReqMyPageStage sets both flags for ADV_EVENT.
     if story and campaign:
         result = {}
@@ -378,7 +408,7 @@ def handle(db, user, action, payload, catalog):
                               else challenge_battles.recoverable(tx, user, slot, run))
                     break
             return {"battle": battle, "bigboss": bigboss}
-    pending = not database.player.is_tutorial_complete(db, user)
+    pending = not player.is_tutorial_complete(db, user)
     if pending and action not in ("battle_clr", "useStamina"):
         raise LookupError("training locked")
     if action != "battle_clr" and type(payload.get("cam_mode")) is not bool:

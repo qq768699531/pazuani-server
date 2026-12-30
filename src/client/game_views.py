@@ -1,14 +1,10 @@
 """Compose the v63000 response templates from local state."""
-from game import draw_pools
 import json
 from copy import deepcopy
 
-from database import core
-from database.activities import Activities
-import database.gift_store
 from client import action_fields
 from client.simulated_catalog import VIEWS
-from game import friends, character_evolution, gacha, missions, server_clock, shop_catalog, story_progress
+from game import draw_panels, draw_pools, gacha, play_actions, server_clock
 from game.event_boards import number
 
 
@@ -22,7 +18,7 @@ def character_boosts(rows):
     ]}
 
 
-def _invite(tx, user, data):
+def _invite_ids(data):
     raw = data.get("mobafriend")
     if not isinstance(raw, str):
         raise ValueError("expected serialized Mobage IDs")
@@ -30,7 +26,7 @@ def _invite(tx, user, data):
     if not isinstance(ids, list) or len(ids) > 100 or any(
             type(i) is not int or not 0 < i < 2**31 for i in ids):
         raise ValueError("invalid invite list")
-    return {"moba_num": friends.record_invitations(tx, user, ids)}
+    return ids
 
 
 def visible_period(config, now):
@@ -40,10 +36,10 @@ def visible_period(config, now):
     return dict(start_date=config.starts_at or end - 604800, end_date=config.ends_at or end)
 
 
-def draw_panels(tx, user, catalog, configs, now, data):
-    # 项目规则。仅展示开放且仍有可用定义的页签。
-    def available(kind):
-        return kind in configs and draw_pools.is_open(configs[kind], now)
+def draw_parameters(db, user, catalog):
+    panels = draw_panels.for_player(db, user, catalog)
+    configs, now = panels.configs, panels.now
+    data = gacha.parameters(db, configs, now)
 
     def panel(kind, **params):
         config = configs[kind]
@@ -53,18 +49,16 @@ def draw_panels(tx, user, catalog, configs, now, data):
                  else dict(start_date=config.starts_at or 0, end_date=config.ends_at or 0))
         return dict(title=config.title, txt=config.description, campaignTimer=0, pictureName="", **dates, **params)
 
-    friend = "limited_friend" if available("limited_friend") else "friend"
-    if available(friend):
-        params = gacha.material_panel(tx, user, friend, now)
-        data["friend"].update(panel(friend, **params), limited=int(friend == "limited_friend"))
+    friend = gacha.friend_kind(panels.materials)
+    if friend in panels.materials:
+        data["friend"].update(panel(friend, **panels.materials[friend]), limited=int(friend == "limited_friend"))
     for kind in ("gold", "silver", "black", "wonder"):
-        if available(kind):
-            data[kind].update(panel(kind, **gacha.material_panel(tx, user, kind, now)))
-    for group, (kind, count, item) in gacha.BILL_TABS.items():
-        if not available(kind):
+        if kind in panels.materials:
+            data[kind].update(panel(kind, **panels.materials[kind]))
+    for group, (kind, _, _) in gacha.BILL_TABS.items():
+        if kind not in panels.tickets:
             continue
-        tab = panel(kind, defCost=0, nowCost=0,
-                    num=gacha.ticket_draws(tx, user, kind, now) if item else 0)
+        tab = panel(kind, defCost=0, nowCost=0, num=panels.tickets[kind])
         tab["maturi_txt"] = ""
         if kind in ("rare", "rare_10"):
             tab["firstTimer"] = 0
@@ -73,32 +67,35 @@ def draw_panels(tx, user, catalog, configs, now, data):
         elif kind == "absolute":
             tab["gacha_id"] = group
         data[kind] = tab
-    steps = []
-    for group, kind in gacha.steps(configs).items():
-        if draw_pools.is_open(configs[kind], now):
-            tab = stepup(tx, user, catalog, configs[kind], group, now)
-            if tab:
-                steps.append(tab)
-    data["stepup"] = steps or None
+    # The APK reads stepup[0] for any non-null list.
+    data["stepup"] = [stepup(now, *step) for step in panels.steps] or None
+    kind = panels.shared
+    if kind:
+        config = configs[kind]
+        panel = data["box"]
+        # CMyPageGachaPageFriend.gachaTopIn (0x5772F0) binds the
+        # shared panel without hiding its date label, even on re-entry.
+        panel.update(title=config.title, txt=config.description, **visible_period(config, now))
+        # v63000 的 boxMode 控制自动按钮，boxReset 控制同一位置的补充按钮。
+        if kind == "box":
+            # gachaTopIn_box (0x57AA08–0x57AA30) renders an empty
+            # medalName as "-----". The client's 魂箱 costs zero here.
+            panel.update(boxMode=0, boxReset=1, medalName="魂", numRemain=min(10, panels.box_size),
+                         nowCost=0, defCost=0,
+                         numExec=int(panels.can_draw),
+                         soldOut=int(not panels.box_size))
+        else:
+            panel.update(boxMode=1, boxReset=0, medalName=draw_pools.MEDAL_POOLS[kind],
+                         numRemain=0, soldOut=0, **panels.materials[kind])
+    return data
 
 
-def stepup(tx, user, catalog, config, group, now):
-    kind = gacha.step_kind(group)
-    pool = gacha.configured_pool(tx, catalog, kind)[0]
-    if not pool:
-        # The APK treats any non-null list as an active panel and reads stepup[0].
-        return None
-    featured = catalog[pool[0]]["param"]
+def stepup(now, config, group, step, featured, name, tickets):
     # The APK renders step+1 (0x588DE0, 0x58A09C). numRare is the
     # number of draws in message 284, independent of the guarantee flag.
-    step = tx.value(user, kind) % len(gacha.STEP_KEYS)
     # StepUpGacha.setParam reads all five おまけ slots, including blank ones.
-    key = gacha.STEP_KEYS[step]
-    item = database.gift_store.items(tx.connection).get(key)
-    if not item or item[0] != key or not item[1]:
-        return None
-    items = [f"{item[1]}×1", "", "", "", ""]
-    return dict(num=gacha.ticket_draws(tx, user, kind, now), title=config.title,
+    items = [f"{name}×1", "", "", "", ""]
+    return dict(num=tickets, title=config.title,
                  txt=config.description, defCost=0,
                  nowCost=0, campaignTimer=0, pictureName="", **visible_period(config, now),
                  step=step, stepMax=step == 2, nextStepMax=step == 1, select_stepup=True,
@@ -112,42 +109,24 @@ def stepup(tx, user, catalog, config, group, now):
 def handle(db, user, action, data, catalog, enabled):
     if action == "boss_get_gacha_param":
         return gacha.boss_panel(db, user, catalog, number(data, "chara_id"), data.get("area_id"))
-    view = deepcopy(VIEWS.get(action, {}))
-    with core.transaction(db, Activities) as tx:
-        if action == "shop_item":
-            item = data.get("item_id", -1)
-            if type(item) is not int or item != -1:
-                raise ValueError("invalid shop request")
-            return {"shop_items": shop_catalog.items(tx.connection)}
-        if action in ("gacha_param", "get_select_stepup_gacha"):
-            group, kind, config = gacha.open_draw_tab(tx, enabled, catalog)
-            enabled = config is not None
-        if not tx.save_exists(user):
-            raise LookupError("missing save")
-        if action == "shop_lucky_bag":
-            return shop_catalog.bags(tx, user, server_clock.unix_seconds())
-        if action == "shop_lucky_bag_contents":
-            return shop_catalog.contents(tx, user, number(data, "bag_id"), server_clock.unix_seconds())
-        if action == "moba_req":
-            return _invite(tx, user, data)
-        if action == "mission":
-            return missions.sheet(tx, user)
-        if action == "gacha_param":
-            view.update(friend_p=tx.value(user, "friend"), syousyu=tx.item_count(user, 3),
-                        daisyousyu=tx.item_count(user, 4), campaign=dict(active=enabled,
-                        txt=config.description if enabled else "休止中"))
-            params = gacha.friend_panel(tx, user, catalog)
-            if params:
-                view["cost"].update(friendDef=params["defCost"], friendNow=params["nowCost"],
-                                    lunch=params["lunch"])
-            view["cost"].update(spDef=10, spNow=10, tenDef=100, tenNow=100,
-                                firstSp=not tx.value(user, kind))
-            return view
-        if action == "get_select_stepup_gacha":
-            return {"select_step_up_gacha_id": group if enabled else 0}
-        if action == "evo_chara":
-            routes = character_evolution.available(tx, user, catalog)
-            return {"em_id_array": [{"em_id": k} for k in sorted(routes)]}
-        if action == "adv_part_chara_get":
-            return story_progress.acquired(db, user, action_fields.story_characters(data), tx.ownership(user), catalog)
-        raise LookupError("unknown view")
+    if action == "gacha_param":
+        config, params, points, tickets, special, first = gacha.summary(db, user, catalog if enabled else None)
+        view = deepcopy(VIEWS[action])
+        view.update(friend_p=points, syousyu=tickets, daisyousyu=special,
+                    campaign=dict(active=config is not None, txt=config.description if config else "休止中"))
+        if params:
+            view["cost"].update(friendDef=params["defCost"], friendNow=params["nowCost"], lunch=params["lunch"])
+        view["cost"].update(spDef=10, spNow=10, tenDef=100, tenNow=100, firstSp=first)
+        return view
+    if action == "get_select_stepup_gacha":
+        group = gacha.summary(db, user, catalog if enabled else None, selection_only=True)
+        return {"select_step_up_gacha_id": group}
+    if action == "shop_item":
+        item = data.get("item_id", -1)
+        if type(item) is not int or item != -1:
+            raise ValueError("invalid shop request")
+    if action == "moba_req":
+        data = _invite_ids(data)
+    elif action == "adv_part_chara_get":
+        data = action_fields.story_characters(data)
+    return play_actions.view(db, user, action, data, catalog)

@@ -7,7 +7,7 @@ from .catalog_files import CatalogFiles
 
 
 def configure_admin(server, runtime, preview_metadata, preview_atlas_root):
-    server.catalog_files = CatalogFiles(server.db.mysql, os.environ.get(
+    server.catalog_files = CatalogFiles(server.db, os.environ.get(
         "PAZUANI_DIRECTUS_UPLOADS", runtime.parent / "directus" / "app" / "uploads"))
     gateway = runtime / "private" / "wiki-gateway.key"
     server.admin_gateway = gateway.read_text().strip() if gateway.exists() else ""

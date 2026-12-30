@@ -2,11 +2,7 @@
 
 import hmac
 
-from database import core
-from database.player import active_sessions
-from database.core import connect
-from game import account_deletion
-
+from game import account_deletion, mobage_account
 
 def verifier(session):
     return hmac.digest(session.encode(), b"AuthorizeToken", "sha256").hex()
@@ -19,18 +15,15 @@ def _game_session(session, device):
 def exchange(path, payload):
     # SDK and Unity device identifiers differ. Bind the game session to both
     # the live SDK login and the device sent by NetworkManager.SendVerifier.
-    with connect(path) as db:
-        for session in active_sessions(db, payload["user_id"]):
-            if hmac.compare_digest(verifier(session).encode(), payload["verifier"].encode()):
-                return _game_session(session, payload["device_id"])
+    for session in mobage_account.sessions(path, payload["user_id"]):
+        if hmac.compare_digest(verifier(session).encode(), payload["verifier"].encode()):
+            return _game_session(session, payload["device_id"])
     raise ValueError("invalid verifier")
 
 
 def change_deletion(path, user, payload, cancel):
-    # 校验和写入共用事务，避免注销后仍凭旧会话修改申请。
-    with core.transaction(path) as db:
-        if not any(hmac.compare_digest(_game_session(session, payload["device_id"]).encode(),
-                                       payload["session_id"].encode())
-                   for session in active_sessions(db, user)):
-            return False
-        return account_deletion.change(db, user, cancel)
+    def matches(session):
+        return hmac.compare_digest(_game_session(session, payload["device_id"]).encode(),
+                                   payload["session_id"].encode())
+
+    return account_deletion.request(path, user, cancel, matches)

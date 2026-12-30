@@ -101,7 +101,7 @@ def settle(tx, user, run, units):
             raise LookupError("invalid orb drop")
         owned = tx.synthesis_character(user, char, serial)
         owned.update(grace_num=1, grace=[_roll(area)])
-        tx.synthesis_update_character(user, char, serial, owned)
+        tx.update_character(user, char, serial, owned)
         fox.update(grace_num=1, grace=owned["grace"])
         fox["param"]["em_grace_max"] = 1
     target = run["lineup"][0][1:3]

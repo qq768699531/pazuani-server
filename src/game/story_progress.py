@@ -5,7 +5,7 @@
 
 from dataclasses import dataclass
 
-import database.player
+from game import player
 from database import story_store
 from game import tutorial_catalog
 from game.tutorial_catalog import STORY_FIELDS
@@ -92,7 +92,7 @@ def completed(row, played):
 
 
 def unlocked(db, user, played, rows=None):
-    if not database.player.is_tutorial_complete(db, user):
+    if not player.is_tutorial_complete(db, user):
         return ()
     if rows is None:
         rows = parts(db)
@@ -111,10 +111,10 @@ def event_available(db, tutorials, user_id, part, event_type, *, gifts=False):
         return False
     rows = parts(db)
     if part in rows:
-        played = set(database.player.played_story_events(db, user_id))
+        played = set(player.played_story_events(db, user_id))
         return matches(rows[part]) and part in unlocked(db, user_id, played, rows)
     # A configured reward cannot unlock a missing event or another starter's script.
-    selection = database.player.starter_selection(db, user_id)
+    selection = player.starter_selection(db, user_id)
     if selection is None:
         raise LookupError("persisted tutorial starter selection unavailable")
     tutorial_catalog.character(tutorials, selection)
@@ -126,7 +126,7 @@ def acquired(db, user, ids, owned, catalog):
     if not isinstance(ids, list) or not all(is_client_int(key, 1) for key in ids):
         raise ValueError("invalid character list")
     rows = parts(db)
-    played = database.player.played_story_events(db, user)
+    played = player.played_story_events(db, user)
     stages = {}
     for part in unlocked(db, user, played, rows):
         row = rows[part]
@@ -165,6 +165,43 @@ def lookup(db, user, part, area):
         if part in rows:
             raise StoryLocked("story area unavailable")
         return None
-    if row["advPartId"] not in unlocked(db, user, database.player.played_story_events(db, user), rows):
+    if row["advPartId"] not in unlocked(db, user, player.played_story_events(db, user), rows):
         raise StoryLocked("story part unavailable")
     return {key: row[key] for key in STORY_FIELDS}
+
+
+def _validate_graph(rows):
+    pending, done = set(), set()
+
+    def visit(part):
+        if part in pending:
+            raise ValueError("前置条件存在循环依赖")
+        if part in done or part not in rows:
+            return
+        pending.add(part)
+        for parent, _ in rows[part]["requires"]:
+            visit(parent)
+        pending.remove(part)
+        done.add(part)
+
+    for part in rows:
+        visit(part)
+
+
+def save(db, snapshot, expected):
+    updated, _ = apply_edits(snapshot.parts, {}, snapshot.edits)
+    _validate_graph(updated)
+    story_store.save(db, snapshot.edits, expected)
+
+
+def event_bundle(db, catalog, event, kind):
+    from resources import events
+    return events.bundle(catalog, event, kind, story_store.edits(db))
+
+
+def home_stock(db, user):
+    played = set(player.played_story_events(db, user))
+    rows = parts(db)
+    return [part for part in unlocked(db, user, played, rows)
+            if rows[part]["home_stock"] and rows[part]["home_event_id"] > 0
+            and (part, 3) not in played]

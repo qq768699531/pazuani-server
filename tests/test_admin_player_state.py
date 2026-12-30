@@ -11,15 +11,13 @@ from database import core
 from database.commander import CommanderTransaction
 from database.restaurant import RestaurantTransaction
 import database
-import database.player
 from game import gacha
 from game import mail
 from game import numeric_rules
 from game import preferences
 from game import recovery
 from game import server_clock
-from admin import definitions as admin_database
-from admin import player as state
+from game import player_edits as state
 from game import draw_settings as pool_forms
 from . import fixtures
 
@@ -97,20 +95,20 @@ class PlayerStateTests(unittest.TestCase):
         mail_fixtures.deliver(self.path, "one", "text", "Greetings", "Body", "2026-01-01T00:00:00Z", True)
         with database.core.connect(self.path) as conn, conn:
             conn.execute("DELETE FROM mail_rewards WHERE user_id=%s AND uid=%s", ("one", "text"))
-        row = admin_database.player_detail(self.path, "one")["mail"][0]
+        row = state.player_detail(self.path, "one")["mail"][0]
         self.assertIsNone(row["claimed"])
         self.assertTrue(row["is_html"])
         self.assertFalse(row["opened"])
         saved = state.update_mail(self.path, "one", "text", {"body": "Edited", "opened": True}, row["revision"])
         self.assertEqual((saved["opened"], saved["body"]), (True, "Edited"))
-        self.assertEqual({"uid": "text", **saved}, admin_database.player_detail(self.path, "one")["mail"][0])
+        self.assertEqual({"uid": "text", **saved}, state.player_detail(self.path, "one")["mail"][0])
         with self.assertRaisesRegex(ValueError, "only unclaimed"):
             state.update_mail(self.path, "one", "text", {"money": 1}, saved["revision"])
 
     def test_admin_can_mark_plain_mail_read_but_cannot_hide_currency(self):
         for uid, rewards in (("plain", {}), ("coin", dict(money=2)), ("orb", dict(anitama=1))):
             mail_fixtures.deliver(self.path, "one", uid, "Title", "Body", "2026-01-01T00:00:00Z", False, **rewards)
-        rows = {m["uid"]: m for m in admin_database.player_detail(self.path, "one")["mail"]}
+        rows = {m["uid"]: m for m in state.player_detail(self.path, "one")["mail"]}
         for uid in ("coin", "orb"):
             with self.assertRaisesRegex(ValueError, "unclaimed"):
                 state.update_mail(self.path, "one", uid, dict(opened=True), rows[uid]["revision"])
@@ -123,18 +121,18 @@ class PlayerStateTests(unittest.TestCase):
 
     def test_mail_edit_preserves_claims_and_rejects_stale_content(self):
         mail_fixtures.deliver(self.path, "one", "mail", "Subject", "Body", "2026-01-01T00:00:00Z", False, money=5)
-        row = admin_database.player_detail(self.path, "one")["mail"][0]
+        row = state.player_detail(self.path, "one")["mail"][0]
         changed = state.update_mail(self.path, "one", "mail", {"subject": "Changed", "money": 9}, row["revision"])
         with self.assertRaisesRegex(ValueError, "changed since"):
             state.update_mail(self.path, "one", "mail", {"body": "stale"}, row["revision"])
         claimed = mail.open_mail(self.path, "one", "mail")
         self.assertEqual(claimed["money"], 9)
-        row = admin_database.player_detail(self.path, "one")["mail"][0]
+        row = state.player_detail(self.path, "one")["mail"][0]
         with self.assertRaisesRegex(ValueError, "only unclaimed"):
             state.update_mail(self.path, "one", "mail", {"money": 20}, row["revision"])
         state.update_mail(self.path, "one", "mail", {"opened": False, "body": "Updated"}, row["revision"])
         self.assertEqual(mail.open_mail(self.path, "one", "mail")["money"], 0)
-        self.assertEqual(admin_database.player_detail(self.path, "one")["mail"][0]["body"], "Updated")
+        self.assertEqual(state.player_detail(self.path, "one")["mail"][0]["body"], "Updated")
         self.assertNotEqual(changed["revision"], row["revision"])
 
     def test_editing_one_resource_or_same_level_xp_preserves_other_balances_and_partial_timers(self):

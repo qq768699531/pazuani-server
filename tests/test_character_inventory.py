@@ -11,8 +11,6 @@ from database.character import CharacterInventoryTransaction
 from database.core import StorageConflict, connect
 from tests.mysql_instance import test_db
 from game import character_inventory as inventory
-import database
-import database.character
 from game import character_collection
 from tests import tutorial_fixture
 from . import fixtures
@@ -220,11 +218,11 @@ class CharacterInventoryTests(unittest.TestCase):
         with core.transaction(self.db, CharacterInventoryTransaction) as tx:
             tx.synthesis_delete_character("a", 7, 8)
             tx.synthesis_delete_character("a", 7, 2)
-        self.assertEqual(database.character.collection_state(self.db, "a"), (set(), {7}))
+        self.assertEqual(character_collection.collection_state(self.db, "a"), (set(), {7}))
         with connect(self.db) as conn:
             self.assertEqual(conn.execute("SELECT last_serial FROM draw_serials WHERE user_id='a' "
                                           "AND char_id=7").fetchone(), (8,))
-        self.assertEqual(database.character.collection_state(self.db, "a"), (set(), {7}))
+        self.assertEqual(character_collection.collection_state(self.db, "a"), (set(), {7}))
 
     def test_collection_history_does_not_change_stock(self):
         stock = [{"char_id": 7, "param": {"em_id": 7, "model_id": 2}}]

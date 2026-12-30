@@ -1,7 +1,6 @@
 """Editable atlas of ordinary Event scripts from the registered game resources."""
 from functools import lru_cache
 from pathlib import Path
-from database import story_store
 import json
 import logging
 import xml.etree.ElementTree as ET
@@ -87,24 +86,6 @@ def _string(value, limit):
             or len(value.encode("utf-8")) > limit * 4):
         raise ValueError("文字为空或超出长度限制")
     return value
-
-
-def _validate_graph(rows):
-    pending, done = set(), set()
-
-    def visit(part):
-        if part in pending:
-            raise ValueError("前置条件存在循环依赖")
-        if part in done or part not in rows:
-            return
-        pending.add(part)
-        for parent, _ in rows[part]["requires"]:
-            visit(parent)
-        pending.remove(part)
-        done.add(part)
-
-    for part in rows:
-        visit(part)
 
 
 def _event(row):
@@ -198,8 +179,6 @@ def save(server, event, expected, stages, actors, dialogue, *, form_part=None):
         if requires != rows[part]["requires"]:
             raise ValueError("后台不能增删剧情前置条件")
         changes["parts"][str(part)] = dict(name=_string(stage["name"], 100).strip(), requires=requires)
-    updated, _ = story_progress.apply_edits(rows, {}, changes)
-    _validate_graph(updated)
     if any(not isinstance(actor, dict) or set(actor) != {"model_id", "star_id"} for actor in actors.values()):
         raise ValueError("剧情角色仅可修改模型和星级")
     if actors or dialogue:
@@ -232,5 +211,5 @@ def save(server, event, expected, stages, actors, dialogue, *, form_part=None):
             changes.setdefault("scripts", {})[str(event)] = script
             for kind in ("xml", "txt"):
                 events.bundle(server.resource_catalog, event, kind, changes)
-    story_store.save(db, changes, expected)
+    story_progress.save(db, snapshot, expected)
     return view(server) if form_part is None else form(server, form_part)

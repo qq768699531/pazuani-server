@@ -9,8 +9,9 @@ from admin import campaigns
 from game import wallet
 from database.activities import Activities
 from database.mail import MailTransaction
-from database import core, player
-from admin import items as admin_items
+from database import core
+from game import player
+from game import item_definitions as admin_items
 from .test_simulated_routes import SignedRequestCase
 
 
@@ -172,7 +173,7 @@ class GiftTests(SignedRequestCase):
         self.assertEqual(self.claim()["allGiftList"][0]["evolveitem_numNow"], 2)
 
     def test_collection_edit_protects_pending_gifts(self):
-        from admin import definitions as admin
+        from game import definition_edits as admin
         from game import character_definitions
         self.catalog = self.server.character_catalog = character_definitions.load(self.db)
         rows = self.save(campaign(reward("money", 8)), campaign(reward("character", 1, 1, 1)))["rows"]
@@ -190,7 +191,7 @@ class GiftTests(SignedRequestCase):
         self.assertEqual(updated[1]["collection_no"], 0)
 
     def test_level_cut_checks_active_and_future_character_rewards(self):
-        from admin import definitions as admin
+        from game import definition_edits as admin
         from game import character_definitions
         self.catalog = self.server.character_catalog = character_definitions.load(self.db)
         detail = admin.character_detail(self.db, 1)
@@ -241,9 +242,9 @@ class GiftTests(SignedRequestCase):
         self.assertEqual([r["lv"] for r in units], [1] + [2] * 10 + [1])
 
     def test_batch_failure_rolls_back_serials_and_discovery(self):
-        from database import character
+        from game import character_collection
         from database.activities import Activities
-        before = character.collection_state(self.db, "1")
+        before = character_collection.collection_state(self.db, "1")
         self.save(campaign(reward("character", 2, 73, 1)))
         original = Activities.add_character
 
@@ -254,7 +255,7 @@ class GiftTests(SignedRequestCase):
 
         with mock.patch.object(Activities, "add_character", fail_second):
             self.post("request_gift_param_list", http=503)
-        self.assertEqual(character.collection_state(self.db, "1"), before)
+        self.assertEqual(character_collection.collection_state(self.db, "1"), before)
         self.assertEqual(self.claim()["allGiftList"][0]["em_num"], 2)
         self.assertFalse(self.claim()["allGiftList"])
 

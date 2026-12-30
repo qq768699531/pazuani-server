@@ -71,7 +71,7 @@ def _initialize_display_name(transaction, user_id, name, display_name):
     return row[0]
 
 
-def _menu_settings(row):
+def menu_settings(row):
     name, settings = row
     if name is not None:
         validate_display_name(name)
@@ -103,7 +103,7 @@ def initialize_display_name(db, user_id, default_display_name):
         row = transaction.home_settings(user_id)
         if row is None:
             raise HomeUnavailable("home_settings_missing")
-        home_name, _ = _menu_settings(row)
+        home_name, _ = menu_settings(row)
         _initialize_display_name(transaction, user_id, home_name, name)
         return True
 
@@ -116,7 +116,7 @@ def menu(db, user_id, economy_rules, catalog=None):
         row = transaction.home_settings(user_id)
         if row is None:
             raise HomeUnavailable("home_settings_missing")
-        name, settings = _menu_settings(row)
+        name, settings = menu_settings(row)
         reader = transaction.connection.reader()
         activities = Activities(reader)
         equipment = character_inventory.equip_data_in_transaction(activities, user_id, catalog)

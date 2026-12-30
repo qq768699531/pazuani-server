@@ -11,14 +11,10 @@ from database import catalog_queries as queries
 from database import tables, core, definition_fields, definitions as definition_database, gift_store
 from database.inventory import grace_capacity
 from game.character_inventory import check_grace_capacity
-from database.mail import mail_details
-from game import gifts, character_definitions, character_synthesis, numeric_rules, puzzle_rules, server_clock, skill_definitions
+from game import character_collection, gifts, character_definitions, character_synthesis, numeric_rules, puzzle_rules, server_clock, skill_definitions
 from game.domain.numeric_rules import character_cumulative_experience_for_level, character_max_level
 
-from .records import mail_record, validate_user_id
 
-
-PAGE_SIZE = 50
 CHARACTER_PAGE_SIZE = 10
 STAR_PAGE_SIZE = 50
 _RATES = ("em_hprate", "em_atrate", "em_rerate", "em_defrate")
@@ -96,6 +92,18 @@ class CharacterListing:
                       attribute=self.attribute, collection_no=self.collection_no)
         result["revision"] = _revision(result, parameter, result, self.max_slots)
         return result
+
+
+def identities(path, *, ids=None, search=None):
+    if ids is not None:
+        if (search is not None or not isinstance(ids, list)
+                or any(type(key) is not int or not 0 <= key < 2**31 for key in ids)):
+            raise ValueError("invalid character ids")
+    elif not isinstance(search, str) or not 1 <= len(search) <= 100:
+        raise ValueError("invalid character search")
+    with core.connect(path) as db:
+        return [dict(id=key, name=name, collection_no=number)
+                for key, name, number in queries.identities(db, ids, search)]
 
 
 def list_characters(path, search, page, excluded=(), page_size=CHARACTER_PAGE_SIZE, *,
@@ -538,90 +546,6 @@ def update_characters(path, changes):
         return _published_catalog(db, catalog), revisions
 
 
-def list_players(path, search, page, page_size=PAGE_SIZE, *,
-                 sort="user_id", desc=False, character_id=None, character_id_min=None, character_id_max=None):
-    if (not isinstance(search, str) or len(search) > 100
-            or type(page) is not int or not 1 <= page <= 2 ** 31):
-        raise ValueError("invalid search or page")
-    with core.connect(path) as db:
-        query = queries.players(search, character_id, character_id_min, character_id_max)
-        total, rows = queries.list_page(db, query, tables.PlayerSaves, {"user_id", "character_id"}, sort, desc, page, page_size)
-        return {"total": total, "page": page, "page_size": page_size,
-                "players": [row.record() for row in rows]}
-
-
-def player_detail(path, user_id):
-    validate_user_id(user_id)
-    with core.connect(path) as db:
-        player = db.get(tables.PlayerSaves, user_id=user_id)
-        if player is None:
-            raise LookupError("player not found")
-        wallet = db.fetch(
-                     tables.PlayerWallets, tables.PlayerWallets.money, tables.PlayerWallets.anitama,
-                     user_id=user_id).fetchone()
-        items = db.execute(queries.player_items(user_id)).fetchall()
-        mails = db.execute(mail_details(user_id)).fetchall()
-        return {
-            **player.record(),
-            "wallet": None if wallet is None else {"money": wallet[0], "anitama": wallet[1]},
-            "items": [{"id": row[0], "name": row[1], "quantity": row[2]} for row in items],
-            "mail": [{"uid": row[0], **mail_record(row[1:])} for row in mails],
-        }
-
-
-def _update_items(db, user_id, changes):
-    items = changes["items"]
-    if not isinstance(items, list) or not 1 <= len(items) <= 100:
-        raise ValueError("invalid item changes")
-    seen = set()
-    for item in items:
-        if (not isinstance(item, dict) or set(item) != {"id", "quantity", "expected"}
-                or type(item["id"]) is not int or not -(2 ** 31) <= item["id"] < 2 ** 31
-                or type(item["quantity"]) is not int or not 0 <= item["quantity"] < 2 ** 31
-                or type(item["expected"]) is not int or not 0 <= item["expected"] < 2 ** 31
-                or item["id"] in seen):
-            raise ValueError("invalid item change")
-        seen.add(item["id"])
-        previous = db.fetch(tables.PlayerItems, tables.PlayerItems.num, user_id=user_id, item_id=item['id']).fetchone()
-        if previous is None:
-            raise LookupError("player item not found")
-        if previous[0] != item["expected"]:
-            raise ValueError("player item changed since it was loaded")
-        if db.change(tables.PlayerItems, dict(num=item['quantity']), user_id=user_id, item_id=item['id']).rowcount != 1:
-            raise LookupError("player item not found")
-
-
-def update_player(path, user_id, changes):
-    validate_user_id(user_id)
-    if not isinstance(changes, dict) or not changes or not set(changes) <= {"wallet", "items"}:
-        raise ValueError("invalid player changes")
-    with core.transaction(path) as db:
-        if db.fetch(tables.PlayerSaves, user_id=user_id).fetchone() is None:
-            raise LookupError("player not found")
-        if "wallet" in changes:
-            wallet = changes["wallet"]
-            if (not isinstance(wallet, dict) or set(wallet) != {"money", "anitama", "expected"}
-                    or any(type(wallet[key]) is not int or not 0 <= wallet[key] < 2 ** 31
-                           for key in ("money", "anitama"))):
-                raise ValueError("invalid wallet")
-            previous = db.fetch(
-                        tables.PlayerWallets, tables.PlayerWallets.money, tables.PlayerWallets.anitama,
-                        user_id=user_id).fetchone()
-            expected = wallet["expected"]
-            if previous is None:
-                raise LookupError("wallet not found")
-            if (not isinstance(expected, dict) or set(expected) != {"money", "anitama"}
-                                          or any(type(value) is not int or not 0 <= value < 2 ** 31
-                                                 for value in expected.values())):
-                raise ValueError("invalid expected wallet")
-            if previous != (expected["money"], expected["anitama"]):
-                raise ValueError("wallet changed since it was loaded")
-            db.change(
-                tables.PlayerWallets, dict(money=wallet['money'], anitama=wallet['anitama']), user_id=user_id)
-        if "items" in changes:
-            _update_items(db, user_id, changes)
-
-
 def stars(path):
     with core.connect(path) as db:
         return definition_database.stars(db)
@@ -827,3 +751,17 @@ def update_skill_text(path, identifier, kind, name, description, expected):
         model = tables.Skills if kind == "skill" else tables.Specials
         db.change(model, dict(name=name, description=description), id=identifier)
         return _published_catalog(db, catalog), _skill_revision(row, {item["id"]: item for item in records[3]})
+
+
+def validate_initial_model(changes, models):
+    if not isinstance(changes, dict):
+        return
+    for key in changes.keys() & {"model_id", "awake_model_id", "costume_model_id"}:
+        if (key == "costume_model_id" and changes[key] is None) or (key == "awake_model_id" and changes[key] == "0"):
+            continue
+        value = str(changes[key])
+        if (key == "model_id" and re.fullmatch(r"[0-9]{1,10}", value)
+                and not character_collection.is_base_model(int(value))):
+            raise ValueError("附属图片不能作为基础模型")
+        if models is not None and (not re.fullmatch(r"[0-9]{1,10}", value) or int(value) not in models):
+            raise ValueError("武将需要完整立绘和头像")

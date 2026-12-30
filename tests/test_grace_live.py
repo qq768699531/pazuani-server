@@ -32,7 +32,7 @@ class GraceTests(SignedRequestCase):
         with core.transaction(self.db, CharacterInventoryTransaction) as tx:
             main = tx.synthesis_character("1", 1, 0)
             main.update(grace_num=2, grace=[ability(i) for i in ids])
-            tx.synthesis_update_character("1", 1, 0, main)
+            tx.update_character("1", 1, 0, main)
 
     def fox(self, i, char=4039, sn=0, **flags):
         unit = character_definitions.stock_character(self.catalog, char, sn, db=self.db)
@@ -121,7 +121,7 @@ class GraceTests(SignedRequestCase):
         with core.transaction(self.db, CharacterInventoryTransaction) as tx:
             target = tx.synthesis_character("1", 1, 0)
             target.update(grace_num=0, grace=[])
-            tx.synthesis_update_character("1", 1, 0, target)
+            tx.update_character("1", 1, 0, target)
         duplicate = character_definitions.stock_character(self.catalog, 1, 1, db=self.db)
         inventory_fixtures.grant(self.db, "1", duplicate)
         self.assertTrue(self.stock()[1, 1]["isGraceSynthesis"])

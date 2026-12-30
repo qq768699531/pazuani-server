@@ -1,6 +1,5 @@
 """共享测试数据准备。"""
 
-from game import draw_pools
 from tests import player_fixtures
 from tools import definition_import, skill_presets
 from game import character_definitions
@@ -8,7 +7,7 @@ from game import puzzle_rules
 from database import core
 from database.inventory import InventoryTransaction
 from database import definitions as definition_database
-from admin.definitions import _available_skill, _missing_skills, _published_catalog, _skill_revision
+from game.definition_edits import _available_skill, _missing_skills, _published_catalog, _skill_revision
 import database
 import database.core
 

@@ -4,6 +4,8 @@ import uuid
 import random
 from copy import deepcopy
 
+from database import core
+from database.activities import Activities
 from game import commander_state
 from game import gacha
 from game import numeric_rules
@@ -93,40 +95,41 @@ def spend(tx, user, kind=None, count=0):
     return state
 
 
-def use_item(tx, user, payload):
-    item, count = payload.get("item_id"), payload.get("num")
-    if type(item) is not int or not 0 <= item < 2**31 or type(count) is not int or not 1 <= count <= 99:
-        raise ValueError("invalid item")
-    kind = tx.consume(user, item, count)
-    if kind != item:
-        raise LookupError("inconsistent item type")
-    if kind in shop_limits.EXPANSIONS:
-        shop_limits.expand(tx, user, kind, count)
-        return {}
-    if kind == 1:
-        # GameGameOver.Update 0x5379F0 consumes one REVIVAL, reloads
-        # the inventory and resumes the same puzzle locally. No new debit.
-        if count != 1 or not (tx.snapshot(user, "normal.battle") or tx.snapshot(user, "story.battle")):
-            raise LookupError("no ongoing battle for revival")
-        return {}
-    if kind not in (0, 11, 12):
-        raise LookupError("not a recovery item")
-    spend(tx, user)
-    stamina, anchor, bp, bp_anchor, *policy = tx.read(user)
-    if kind == 0:
-        if count != 1 or stamina >= policy[0]:
-            raise LookupError("stamina full")
-        stamina, anchor = policy[0], server_clock.unix_seconds()
-    else:
-        delta = count if kind == 11 else policy[2] - bp
-        if (kind == 12 and count != 1) or delta <= 0 or bp + delta > policy[2]:
-            raise LookupError("invalid refill")
-        bp += delta
-        if bp == policy[2]:
-            bp_anchor = server_clock.unix_seconds()
-    tx.save(user, stamina, anchor, bp, bp_anchor, tuple(policy))
-    state = spend(tx, user)
-    return dict(m_bp_rec_all=state["bp_full"], now_bp=bp, now_stamina=stamina)
+def use_item(db, user, payload):
+    with core.transaction(db, Activities) as tx:
+        item, count = payload.get("item_id"), payload.get("num")
+        if type(item) is not int or not 0 <= item < 2**31 or type(count) is not int or not 1 <= count <= 99:
+            raise ValueError("invalid item")
+        kind = tx.consume(user, item, count)
+        if kind != item:
+            raise LookupError("inconsistent item type")
+        if kind in shop_limits.EXPANSIONS:
+            shop_limits.expand(tx, user, kind, count)
+            return {}
+        if kind == 1:
+            # GameGameOver.Update 0x5379F0 consumes one REVIVAL, reloads
+            # the inventory and resumes the same puzzle locally. No new debit.
+            if count != 1 or not (tx.snapshot(user, "normal.battle") or tx.snapshot(user, "story.battle")):
+                raise LookupError("no ongoing battle for revival")
+            return {}
+        if kind not in (0, 11, 12):
+            raise LookupError("not a recovery item")
+        spend(tx, user)
+        stamina, anchor, bp, bp_anchor, *policy = tx.read(user)
+        if kind == 0:
+            if count != 1 or stamina >= policy[0]:
+                raise LookupError("stamina full")
+            stamina, anchor = policy[0], server_clock.unix_seconds()
+        else:
+            delta = count if kind == 11 else policy[2] - bp
+            if (kind == 12 and count != 1) or delta <= 0 or bp + delta > policy[2]:
+                raise LookupError("invalid refill")
+            bp += delta
+            if bp == policy[2]:
+                bp_anchor = server_clock.unix_seconds()
+        tx.save(user, stamina, anchor, bp, bp_anchor, tuple(policy))
+        state = spend(tx, user)
+        return dict(m_bp_rec_all=state["bp_full"], now_bp=bp, now_stamina=stamina)
 
 
 def award(tx, user, money, xp):

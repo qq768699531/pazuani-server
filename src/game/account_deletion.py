@@ -4,7 +4,7 @@ import logging
 import time
 
 from database import core
-from database import player, tables
+from database import accounts, tables
 from database.core import StorageError, connect
 
 
@@ -31,6 +31,14 @@ def _withdraw(db, user, expected=None):
         return False
     db.remove(tables.AccountDeletions, user_id=user, deadline=due)
     return True
+
+
+def request(path, user, cancel, matches):
+    # 校验和写入共用事务，避免注销后仍凭旧会话修改申请。
+    with core.transaction(path) as db:
+        if not any(matches(session) for session in accounts.active_sessions(db, user)):
+            return False
+        return change(db, user, cancel)
 
 
 def change(db, user, cancel):
@@ -60,7 +68,7 @@ def expire(path, user):
         due = deadline(db, user)
         if due is None or now_ms() < due:
             return
-        player.delete_save_rows(db, user)
+        accounts.delete_save_rows(db, user)
         db.remove(tables.MobageDevices, user_id=user)
         db.remove(tables.AccountDisplayNames, user_id=user)
         db.remove(tables.MobageAccounts, user_id=int(user))
@@ -81,7 +89,7 @@ def sweep(path, stop):
     while not stop.is_set():
         try:
             with connect(path) as db:
-                users = player.due_deletions(db, now_ms())
+                users = accounts.due_deletions(db, now_ms())
             for user in users:
                 if stop.is_set():
                     return

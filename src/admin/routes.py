@@ -1,6 +1,5 @@
 """Management routes for the /admin subtree."""
 
-from game import draw_pools
 import hashlib
 import ipaddress
 import json
@@ -9,14 +8,13 @@ import re
 import secrets
 from urllib.parse import parse_qs, urlsplit
 
-from database import chara_boost, gacha as pool_store, gift_store
-from game import login_rewards
-from database.core import StorageError, connect
-from game import account_deletion, character_collection, gacha
+from database.core import StorageError
+from game import account_deletion, character_boost, character_collection, draw_pools, gacha, gifts, login_rewards, story_progress
 from web.http_content import send_content
 from resources import preview
-from . import atlas, campaigns, definitions, image_versions, inventory, items
-from . import player, public, resources, stories, tutorial
+from game import definition_edits as definitions, inventory_edits as inventory, item_definitions as items
+from game import player_edits as player, tutorial
+from . import atlas, campaigns, image_versions, public, resources, stories
 from game import draw_settings as pools
 
 
@@ -92,13 +90,7 @@ def _serve_characters(self, parsed, match):
         self.respond(200, result)
 
 
-def _require_pool(path, kind):
-    if not isinstance(kind, str) or kind not in pool_store.configs(path):
-        raise ValueError("未知卡池类型")
-
-
 def _pool_form(self, kind):
-    _require_pool(self.server.db, kind)
     eligible = set(gacha.eligible_ids(self.server.character_catalog, kind))
     return pools.pool_form(self.server.db, kind, eligible)
 
@@ -116,7 +108,6 @@ def _serve_gacha(self, parsed):
             if query and (set(query) != {"kind"} or len(query["kind"]) != 1):
                 raise ValueError("无效的卡池查询")
             kind = query.get("kind", ["friend"])[0]
-            _require_pool(self.server.db, kind)
             catalog = self.server.character_catalog
             eligible = set(gacha.eligible_ids(catalog, kind))
             if parsed.path == "/admin/api/gacha-config":
@@ -127,22 +118,6 @@ def _serve_gacha(self, parsed):
                     {"id": key, "name": catalog[key]["param"]["em_name"], "star": catalog[key]["star_level"]}
                     for key in sorted(eligible)]
     self.respond(200, result)
-
-
-def _validate_initial_model(self, payload):
-    changes = payload["changes"]
-    if not isinstance(changes, dict):
-        return
-    models = getattr(self.server.resource_catalog, "complete_models", None)
-    for key in changes.keys() & {"model_id", "awake_model_id", "costume_model_id"}:
-        if (key == "costume_model_id" and changes[key] is None) or (key == "awake_model_id" and changes[key] == "0"):
-            continue
-        value = str(changes[key])
-        if (key == "model_id" and re.fullmatch(r"[0-9]{1,10}", value)
-                and not resources.is_base_model(int(value))):
-            raise ValueError("附属图片不能作为基础模型")
-        if models is not None and (not re.fullmatch(r"[0-9]{1,10}", value) or int(value) not in models):
-            raise ValueError("武将需要完整立绘和头像")
 
 
 class AdminHandler:
@@ -243,6 +218,10 @@ class AdminHandler:
                     result = stories.form(self.server, int(story[1]))
                 self.respond(200, result)
                 return
+            if parsed.path == "/admin/api/story-titles" and not parsed.query:
+                rows = story_progress.parts(self.server.db)
+                self.respond(200, {"titles": {key: row["stage_info"]["stage_name"] for key, row in rows.items()}})
+                return
             if parsed.path == "/admin/api/stories":
                 if parsed.query:
                     raise ValueError("invalid query")
@@ -291,18 +270,16 @@ class AdminHandler:
                 if (set(query) - allowed - atlas.range_fields("character_id") or any(len(values) != 1 for values in query.values())
                         or not re.fullmatch(r"[0-9]{1,10}", query.get("page", ["1"])[0])):
                     raise ValueError("invalid query")
-                self.respond(200, definitions.list_players(
+                self.respond(200, player.list_players(
                     self.server.db, query.get("search", [""])[0], int(query.get("page", ["1"])[0]),
-                    atlas.page_size(query, definitions.PAGE_SIZE),
+                    atlas.page_size(query, player.PAGE_SIZE),
                     **atlas.list_options(query, intervals=("character_id",), character_id=(0, 2147483647))))
                 return
             if parsed.path == "/admin/api/player":
                 query = parse_qs(parsed.query, keep_blank_values=True, strict_parsing=True)
                 if set(query) != {"id"} or len(query["id"]) != 1:
                     raise ValueError("invalid query")
-                result = definitions.player_detail(self.server.db, query["id"][0])
-                with connect(self.server.db) as db:
-                    result["deletion_deadline"] = account_deletion.deadline(db, result["user_id"])
+                result = player.player_detail(self.server.db, query["id"][0])
                 self.respond(200, result)
                 return
             if parsed.path == "/admin/api/player-state":
@@ -347,7 +324,7 @@ class AdminHandler:
                 elif parsed.path.endswith("formation"):
                     result = inventory.formation(self.server.db, query["id"][0])
                 else:
-                    result = tutorial.tutorial(self.server.db, query["id"][0])
+                    result = tutorial.editable_state(self.server.db, query["id"][0])
                 self.respond(200, result)
                 return
             if parsed.path == "/admin/api/resources":
@@ -428,7 +405,7 @@ class AdminHandler:
             return
         try:
             if self.path not in {"/admin/api/characters", "/admin/api/player", "/admin/api/player-withdraw-deletion",
-                                 "/admin/api/items", "/admin/api/stories",
+                                 "/admin/api/items", "/admin/api/stories", "/admin/api/character-identities",
                                  *_ABILITY_ROUTES, "/admin/api/player-section",
                                  "/admin/api/mail-edit", "/admin/api/gacha-config", "/admin/api/gacha-pools",
                                  "/admin/api/gacha-kinds", "/admin/api/chara-boost", "/admin/api/player-instance",
@@ -463,10 +440,12 @@ class AdminHandler:
             elif self.path == "/admin/api/stories" and set(payload) == {"event", "expected", "stages", "actors", "dialogue"}:
                 with self.server.admin_lock:
                     result = stories.save(self.server, **payload)
+            elif self.path == "/admin/api/character-identities" and set(payload) in ({"ids"}, {"search"}):
+                result = {"identities": definitions.identities(self.server.db, **payload)}
             elif self.path == "/admin/api/items" and set(payload) == {"item_id", "values", "expected"}:
                 result = items.save(self.server.db, **payload)
             elif self.path == "/admin/api/characters" and set(payload) == {"id", "changes", "expected"}:
-                _validate_initial_model(self, payload)
+                definitions.validate_initial_model(payload["changes"], getattr(self.server.resource_catalog, "complete_models", None))
                 _, result = atlas.edit(self.server, definitions.update_character_form,
                                        payload["id"], payload["changes"], payload["expected"],
                                        ids=[payload["id"]], listing=True)
@@ -485,7 +464,7 @@ class AdminHandler:
                 _, result = atlas.edit(self.server, definitions.update_character_statistics,
                                        payload["id"], payload["changes"], payload["expected"], ids=[payload["id"]])
             elif self.path == "/admin/api/character-initial-values" and set(payload) == {"id", "changes", "expected"}:
-                _validate_initial_model(self, payload)
+                definitions.validate_initial_model(payload["changes"], getattr(self.server.resource_catalog, "complete_models", None))
                 _, result = atlas.edit(self.server, definitions.update_character_initial_values,
                                        payload["id"], payload["changes"], payload["expected"],
                                        ids=[payload["id"]], listing=isinstance(payload["changes"], dict)
@@ -494,7 +473,7 @@ class AdminHandler:
                 account_deletion.withdraw(self.server.db, payload["user_id"], payload["expected"])
                 result = {"updated": 1}
             elif self.path == "/admin/api/player" and set(payload) == {"user_id", "changes"}:
-                definitions.update_player(self.server.db, payload["user_id"], payload["changes"])
+                player.update_player(self.server.db, payload["user_id"], payload["changes"])
                 result = {"updated": 1}
             elif self.path == "/admin/api/player-section" and set(payload) == {"user_id", "section", "changes", "expected"}:
                 result = player.update_section(self.server.db, payload["user_id"],
@@ -506,7 +485,7 @@ class AdminHandler:
                 try:
                     with self.server.admin_lock:
                         result = campaigns.gifts(self.server, payload)
-                except gift_store.Conflict:
+                except gifts.Conflict:
                     self.respond(409, {"error": "礼包配置已变更，请重新加载"})
                     return
             elif self.path == "/admin/api/login-rewards" and set(payload) == {"month", "rows", "expected"}:
@@ -520,14 +499,13 @@ class AdminHandler:
                 try:
                     with self.server.admin_lock:
                         result = campaigns.boosts(self.server, payload)
-                except chara_boost.RevisionConflict:
+                except character_boost.RevisionConflict:
                     self.respond(409, {"error": "武将加成配置已变更，请重新加载后再保存"})
                     return
             elif self.path == "/admin/api/gacha-kinds":
                 with self.server.admin_lock:
                     if set(payload) == {"delete"}:
                         kind = payload["delete"]
-                        _require_pool(self.server.db, kind)
                         draw_pools.delete_pool(self.server.db, kind)
                         result = {"deleted": kind}
                     elif set(payload) in ({"title"}, {"title", "kind"}):
@@ -543,21 +521,18 @@ class AdminHandler:
                 if "delete" in payload and payload["delete"] is not True:
                     raise ValueError("无效的删除请求")
                 with self.server.admin_lock:
-                    _require_pool(self.server.db, kind)
                     eligible = set(gacha.eligible_ids(self.server.character_catalog, kind))
                     result = pools.edit_pool(self.server.db, kind, payload["expected"],
                                              payload.get("changes"), eligible, delete="delete" in payload)
             elif self.path == "/admin/api/gacha-pools" and set(payload) == {"kind", "entries", "revision"}:
                 kind = payload["kind"]
                 with self.server.admin_lock:
-                    _require_pool(self.server.db, kind)
                     eligible = set(gacha.eligible_ids(self.server.character_catalog, kind))
                     result = draw_pools.save_pools(
                         self.server.db, kind, payload["entries"], payload["revision"], eligible)
             elif self.path == "/admin/api/gacha-config" and set(payload) - {"kind"} == {"changes", "expected"}:
                 kind = payload.get("kind", "friend")
                 with self.server.admin_lock:
-                    _require_pool(self.server.db, kind)
                     eligible = set(gacha.eligible_ids(self.server.character_catalog, kind))
                     result = pools.update_gacha_config(
                         self.server.db, payload["changes"], payload["expected"], kind, eligible=eligible)

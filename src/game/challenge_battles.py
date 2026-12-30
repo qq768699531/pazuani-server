@@ -197,6 +197,11 @@ def _tough(tx, user, action, data, catalog):
     return run["response"]
 
 
+def public_survival_rewards(db):
+    with core.connect(db) as conn:
+        return survival_rewards(conn.reader(), 0)
+
+
 def survival_rewards(reader, times):
     items = database.gift_store.items(reader)
     if any(key not in items or items[key][0] != key for key in (25, 5)):

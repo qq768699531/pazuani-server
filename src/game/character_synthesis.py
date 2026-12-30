@@ -31,6 +31,11 @@ def campaign(tx, user):
     return dict(enableFlag=active, rate=synthesis.SALE_RATE if active else 1.0, last_second=left if active else 0)
 
 
+def parameters(path, user):
+    with core.transaction(path, Activities) as tx:
+        return load_rules(tx.connection.reader()), campaign(tx, user)
+
+
 def load_rules(path):
     rules = definition_database.read_rules(path,
                                            "character_synthesis_rules")
@@ -170,7 +175,7 @@ def synthesize(path, user_id, target_id, material_ids, mode, *, catalog=None):
         else:
             puzzle_rules.project_awakening(response_character["param"], definition_database.awakening_rules(definitions))
         transaction.update_wallet_balance(user_id, wallet[0] - cost, wallet[1])
-        transaction.synthesis_update_character(user_id, *target_id, encoded)
+        transaction.update_character(user_id, *target_id, encoded)
         for identity in material_ids:
             transaction.synthesis_delete_character(user_id, *identity)
         return {"new_param": response_character, "bonus_id": int(big_success), "new_ryo": wallet[0] - cost}

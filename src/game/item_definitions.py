@@ -36,6 +36,9 @@ def save(db, item_id, values, expected):
                 or (key == "name" and not value.strip())):
             raise ValueError(f"invalid item {key}")
         value.encode("utf-8")
+    # 原生表单回传加载时的字段，和列表返回的版本号使用相同的比较条件。
+    if isinstance(expected, dict) and set(expected) == set(_FIELDS):
+        expected = revision((item_id, *(expected[key] for key in _FIELDS)))
     with core.transaction(db) as connection:
         current = connection.fetch(tables.ItemMaster, item_id=item_id).fetchone()
         if current is None:

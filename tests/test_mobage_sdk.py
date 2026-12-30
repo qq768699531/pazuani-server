@@ -8,7 +8,7 @@ from .isolated_server import endpoint
 from http.server import ThreadingHTTPServer
 
 from web import account_handler
-from client import mobage_account
+from game import mobage_account
 from client import mobage_billing
 from client import mobage_extras
 from client import mobage_sdk
@@ -40,6 +40,17 @@ class MobageSDKTests(unittest.TestCase):
         response = conn.getresponse()
         self.assertEqual(response.status, status)
         return json.loads(response.read())
+
+    def test_user_page_keeps_requested_order_duplicates_and_save_status(self):
+        user = mobage_account.login(self.db, "one", "One", "100000000")
+        mobage_account.login(self.db, "two", "Two", "100000001")
+        keys = ["100000001", "100000002", "100000000", "100000001"]
+        response = self.post("GetUsers", device_id="one", session_id=user["session_id"],
+                             argument=json.dumps(dict(userIds=keys, OptStart=1, OptCount=2)))
+        page = json.loads(response["message"])
+        self.assertEqual(page["totalResults"], 3)
+        self.assertEqual([(row["nickname"], row["hasApp"]) for row in page["entry"]],
+                         [("One", True), ("Two", False)])
 
     def test_login_profile_billing_and_logout(self):
         mobage_account.login(self.db, "phone", "Player", "100000000")

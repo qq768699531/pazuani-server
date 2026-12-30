@@ -4,8 +4,7 @@ import hashlib
 import re
 from urllib.parse import urlsplit
 
-from database import story_store
-from resources import events
+from game import story_progress
 from resources.resource_catalog import ROOT_PATH, MESSAGE_TIMESTAMP_PATH
 from . import account_handler
 from .http_content import send_content
@@ -40,8 +39,7 @@ class ResourceHandler(account_handler.AccountHandler):
                                      r"/Android/Event/(xml|txt)/\1_Event_([0-9]{6})\.assetbundle", parsed.path)
                 body = None
                 if event:
-                    changes = story_store.edits(getattr(self.server, "db", None))
-                    body = events.bundle(catalog, int(event[2]), event[1], changes)
+                    body = story_progress.event_bundle(self.server.db, catalog, int(event[2]), event[1])
                 if body is None:
                     body = catalog.files[parsed.path].read_bytes()
             except FileNotFoundError:

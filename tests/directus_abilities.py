@@ -21,7 +21,7 @@ from tests import home_fixtures, inventory_fixtures, player_fixtures
 from database import core
 from database.activities import Activities
 from database.inventory import InventoryTransaction
-from game import preferences, numeric_rules
+from game import item_definitions, preferences, numeric_rules
 from tools.directus_avatars import configure as configure_avatars
 from tools.render_avatars import render, file_id
 from admin.catalog_files import CatalogFiles
@@ -123,14 +123,11 @@ def run_studio(mysql, db, temp, lab, extensions):
         configure_pools(mysql.template, apply=True)
         configure_players(mysql.template, apply=True)
         configure_operations(mysql.template, apply=True)
-        with mysql.template.lease() as conn, conn.cursor() as c:
-            c.execute("DELETE FROM stars WHERE star_id=2")
-            conn.commit()
         configure_resources(mysql.template, apply=True)
         render(mysql.template, ROOT / "runtime", cache)
         configure_avatars(mysql.template, cache, uploads, apply=True)
         configure_avatars(mysql.template, cache, uploads, apply=True, sync=True)
-        game.catalog_files = CatalogFiles(mysql.template, uploads)
+        game.catalog_files = CatalogFiles(game.db, uploads)
         with mysql.template.lease() as conn, conn.cursor() as c:
             c.execute("""SELECT filter FROM directus_presets WHERE collection='character_models'
                          AND bookmark IS NULL AND user IS NULL AND role IS NULL""")
@@ -201,6 +198,19 @@ def verify(url, env, game):
             api("/items/stars/2", actor, "PATCH", dict(star_level=4), 403)
             api("/items/stars/2", actor, "DELETE", expected=403)
             api("/items/stars", actor, "POST", dict(star_id=8,star_level=8), 403)
+        item = api("/items/item_master?limit=1&sort=item_id", user)[0]
+        item_id = int(item["item_id"])
+        item_path = f"/items/item_master/{item_id}"
+        change = dict(_original=item, name=f"道具 {index}")
+        api(item_path, user, "PATCH", dict(change, use_item_id=1), 400)
+        api(item_path, user, "PATCH", dict(change, name=" "), 400)
+        updated = api(item_path, user, "PATCH", change)
+        assert updated["name"] == change["name"]
+        entry = next(row for row in item_definitions.catalog(game.db)["items"] if row["item_id"] == item_id)
+        assert entry["values"]["name"] == change["name"]
+        api(item_path, user, "PATCH", change, 409)
+        api(item_path, user, "PATCH", dict(_original=updated, name=item["name"]))
+        api("/items/item_master", user, "PATCH", dict(keys=[item_id], data={"name":"bulk"}), 403)
         saves = "/items/player_saves"
         api(saves, expected=403)
         if index == 0:

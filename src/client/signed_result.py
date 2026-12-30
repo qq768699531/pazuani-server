@@ -2,7 +2,7 @@
 
 import logging
 
-import database.player
+from game import player
 from client import service
 from client.network_response import NETWORK_RESPONSE_ID
 from game.raids import RaidFailure
@@ -20,7 +20,7 @@ UNHANDLED = object()
 
 
 def require_save(handler, user_id):
-    if database.player.supported_character(handler.server.db, user_id) is not None:
+    if player.supported_character(handler.server.db, user_id) is not None:
         return True
     handler.error_reason = "save_missing_or_tutorial_state_unsupported"
     handler.respond(409, {"error": "save unavailable"})

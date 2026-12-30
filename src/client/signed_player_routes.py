@@ -1,14 +1,11 @@
 """Signed protocol routes for this business domain."""
 
-import logging
-
-import database.player
 from client import game_views, service
 from client.network_response import NETWORK_RESPONSE_ID
 from client.signed_result import business_error, require_save, RESPONDED, UNHANDLED
 from game import (
-    challenge_battles, character_boost, character_inventory, character_synthesis, evolution_inventory,
-    friends, gifts, grace_battles, home_state, login_bonus, mail, normal_battles, numeric_rules,
+    character_boost, character_inventory, character_synthesis, evolution_inventory,
+    friends, gifts, home_state, login_bonus, mail, numeric_rules, player,
     preferences, recovery, restaurant, story_progress, training, wallet,
 )
 
@@ -52,7 +49,7 @@ def dispatch(self, payload):
     elif self.path in (service.OPTION_GET_PATH, service.OPTION_SET_PATH,
                        service.REMOTE_GET_PATH, service.REMOTE_SET_PATH):
         user_id = service.parse_user_id(payload)
-        if not database.player.save_exists(self.server.db, user_id):
+        if not player.save_exists(self.server.db, user_id):
             self.error_reason = "save_missing"
             self.respond(409, {"error": "save unavailable"})
             return RESPONDED
@@ -86,14 +83,7 @@ def dispatch(self, payload):
         user_id = service.parse_user_id(payload)
         if not require_save(self, user_id):
             return RESPONDED
-        db = self.server.db
-        played = set(database.player.played_story_events(db, user_id))
-        parts = story_progress.parts(db)
-        data = {"advPartIdList": [
-            part for part in story_progress.unlocked(db, user_id, played, parts)
-            if parts[part]["home_stock"] and parts[part]["home_event_id"] > 0
-            and (part, 3) not in played
-        ]}
+        data = {"advPartIdList": story_progress.home_stock(self.server.db, user_id)}
     elif self.path in (service.RESTAURANT_HOME_PATH, service.RESTAURANT_EXIT_PATH):
         user_id = service.parse_user_id(payload)
         if self.path == service.RESTAURANT_HOME_PATH:
@@ -215,7 +205,7 @@ def dispatch(self, payload):
             self.respond(409, {"error": "save unavailable"})
             return RESPONDED
     elif self.path == service.FRIEND_TOP_PATH:
-        count = database.player.incoming_friend_request_count(self.server.db, service.parse_user_id(payload))
+        count = player.incoming_friend_request_count(self.server.db, service.parse_user_id(payload))
         if count is None:
             self.error_reason = "save_missing"
             self.respond(409, {"error": "save unavailable"})
@@ -225,23 +215,16 @@ def dispatch(self, payload):
         user_id = service.parse_user_id(payload)
         if not all(isinstance(payload.get(key), bool) for key in ("cam_mode", "adv_event_mode")):
             raise ValueError("invalid stage mode")
-        if not database.player.save_exists(self.server.db, user_id):
+        if not player.save_exists(self.server.db, user_id):
             self.error_reason = "save_missing"
             self.respond(409, {"error": "save unavailable"})
             return RESPONDED
-        stages, survival, road = [], None, None
-        if database.player.is_tutorial_complete(self.server.db, user_id):
-            try:
-                stages = training.stages(self.server.db, user_id, payload["cam_mode"], payload["adv_event_mode"],
-                                         self.server.character_catalog)
-            except LookupError:
-                return business_error(self, NETWORK_RESPONSE_ID.DATABASE_NO_RESOURCE, "battle_schedule_unavailable", "Battle schedule unavailable")
-            if payload["adv_event_mode"] and not stages:
-                logging.warning("No unlocked story stages. Check runtime/story_v63000.json and prerequisites.")
-            if payload["cam_mode"] and not payload["adv_event_mode"]:
-                if challenge_battles.available(self.server.character_catalog):
-                    survival = challenge_battles.survival_info()
-                road = grace_battles.info(stages)
+        try:
+            stages, survival, road = training.stage_menu(
+                self.server.db, user_id, payload["cam_mode"], payload["adv_event_mode"], self.server.character_catalog)
+        except LookupError:
+            return business_error(self, NETWORK_RESPONSE_ID.DATABASE_NO_RESOURCE,
+                                  "battle_schedule_unavailable", "Battle schedule unavailable")
         data = {"stage_array": stages, "survival_info": survival, "grace_road_info": road}
     elif self.path in (service.MY_PAGE_PATH, service.MY_FRIENDS_PATH,
                        service.EQUIP_DATA_PATH, service.CHARA_BOOST_PATH,
@@ -250,7 +233,7 @@ def dispatch(self, payload):
         if character_id is None:
             self.error_reason = "save_missing_or_tutorial_state_unsupported"
             if self.path == service.MY_PAGE_PATH:
-                self.error_reason = ("save_missing" if not database.player.save_exists(
+                self.error_reason = ("save_missing" if not player.save_exists(
                     self.server.db, payload["user_id"]) else "tutorial_state_unsupported")
             self.respond(409, {"error": "tutorial state unavailable"})
             return RESPONDED
@@ -314,19 +297,9 @@ def dispatch(self, payload):
                 return RESPONDED
         else:
             try:
-                data = story_progress.lookup(self.server.db, payload["user_id"],
-                                             payload.get("adv_part_id"), payload.get("area_id"))
-                if data is None and payload["adv_part_id"] == 0 and payload["area_id"] > 0:
-                    area = normal_battles.no_story(self.server.db, payload["user_id"], self.server.character_catalog,
-                                                   payload["area_id"])
-                    if area is None:
-                        raise story_progress.StoryLocked("ordinary battle unassigned")
-                    return area
-                if data is None:
-                    data = service.tutorial_story(
-                        self.server.db, payload, getattr(self.server, "tutorial_definitions", None))
-                if not any(data[field] > 0 for field in story_progress.EVENTS):
-                    raise story_progress.StoryLocked("no assigned event")
+                data = training.story(self.server.db, payload["user_id"], payload.get("adv_part_id"),
+                                      payload.get("area_id"), self.server.character_catalog,
+                                      getattr(self.server, "tutorial_definitions", None))
             except story_progress.StoryLocked:
                 self.error_reason = "story_part_unavailable"
                 self.respond(404, {"error": "story part unavailable"})

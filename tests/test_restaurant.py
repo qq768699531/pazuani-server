@@ -14,7 +14,7 @@ from database.core import StorageConflict
 from tests.mysql_instance import test_db
 import database
 import database.definitions
-import database.player
+import game.player
 from game import character_inventory, restaurant
 from game import wallet
 from . import fixtures
@@ -72,7 +72,7 @@ class RestaurantTests(unittest.TestCase):
             transaction.update_restaurant_fullness(user_id, rate)
 
     def test_admin_fullness_is_effective_today_without_reopening_rewards(self):
-        from admin import player as admin_player
+        from game import player_edits as admin_player
         from game import preferences
         self.set_fullness("a", 0.3)
         day = int(self.now.timestamp()) // 86400
@@ -184,7 +184,7 @@ class RestaurantTests(unittest.TestCase):
     def resources(self, user_id="a"):
         with core.transaction(self.db, InventoryTransaction, write=False) as transaction:
             balance = transaction.wallet_balance(user_id)
-        return balance, [(row[0], row[1]) for row in database.player.items(self.db, user_id)]
+        return balance, [(row[0], row[1]) for row in game.player.items(self.db, user_id)]
 
     def test_detail_requires_character_catalog_and_give_requires_entry(self):
         self.assertIsNone(restaurant.give(self.db, "a", 0))

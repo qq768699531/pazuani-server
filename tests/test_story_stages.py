@@ -8,7 +8,7 @@ from unittest.mock import patch
 
 from tests import player_fixtures
 from database import core
-import database.player
+import game.player
 from game import missions
 from game import story_progress
 from . import test_simulated_routes
@@ -114,7 +114,7 @@ class StoryStageTests(test_simulated_routes.SignedRequestCase):
             self.post("request_mission_update_battle_param", **report, defeat_enemy_array=[])
         self.assertEqual(self.post("request_update_money"), before)
         self.post(play, adv_part_id=101, event_type=1)
-        self.assertEqual(len(database.player.played_story_events(self.db, "1")), 75)
+        self.assertEqual(len(game.player.played_story_events(self.db, "1")), 75)
         self.assertTrue(all(stage["clr_flag"] for stage in self.stages()))
         other = self.post("request_mypage_stage", user="2", cam_mode=True, adv_event_mode=True)
         self.assertEqual([s["stage_id"] for s in other["stage_array"]], [101])
@@ -185,9 +185,9 @@ class StoryStageTests(test_simulated_routes.SignedRequestCase):
             preview = self.post("request_mypage_battle_start", **args)["area_param"]
             self.assertEqual(preview, rows[101]["area_param"])
             self.post("request_battleSeq", **args, expected=400)
-            database.player.record_story_played(self.db, "1", 101, 1)
+            game.player.record_story_played(self.db, "1", 101, 1)
             self.assertEqual(areas(33), [])
-            database.player.record_story_played(self.db, "1", 101, 2)
+            game.player.record_story_played(self.db, "1", 101, 2)
             self.assertEqual(areas(32)[0]["clr_flag"], 1)
             self.assertEqual(areas(33), [rows[103]["area_info"]])
 

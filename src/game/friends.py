@@ -8,7 +8,7 @@ from database import core
 from database.activities import Activities
 from database.friends import Friends
 import database.friends
-import database.player
+from game import player
 from game import numeric_rules
 from game import preferences
 from game import server_clock
@@ -279,7 +279,7 @@ def support_bonus(db, user, payload):
 # 借出者重读的是已入账通知。断开连接或再次进入首页都不能再发一次。
 def support_notice(db, user):
     with core.transaction(db, Activities) as tx:
-        if database.player.supported_character_in_transaction(tx.connection, user) is None:
+        if player.supported_character_in_transaction(tx.connection, user) is None:
             return None
         balance = tx.value(user, "friend")
         data = dict(friendNum=tx.value(user, "helpers"), wandererNum=tx.value(user, "wanderers"),

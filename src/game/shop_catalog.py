@@ -6,7 +6,7 @@
 from enum import IntEnum
 import re
 
-from database import gift_store
+from database import core, gift_store
 from game import evolution_materials
 from game import character_inventory, gacha, gifts, server_clock, shop_limits, wallet
 from game.event_boards import number
@@ -61,7 +61,12 @@ def items(conn):
     return rows
 
 
-def weekly_items(conn):
+def weekly_items(db):
+    with core.connect(db) as conn:
+        return _weekly_items(conn.reader())
+
+
+def _weekly_items(conn):
     definitions = gift_store.items(conn)
     return [(_definition(definitions, key), amount) for key, amount in WEEKLY_BAG]
 
@@ -72,7 +77,7 @@ def contents(tx, user, bag, now):
     if bag != server_clock.week_end(now) and not tx.value(user, f"bag.{bag}"):
         raise LookupError("unavailable lucky bag")
     rows = []
-    for (item, name, _, _, icon), amount in weekly_items(tx.connection):
+    for (item, name, _, _, icon), amount in _weekly_items(tx.connection):
         # MyPageShopLuckyBag.Update 0x5FAD70 checks item_type 3 for usable items.
         rows.append(dict(item_type=3, item_id=item, item_name=name, icon_id=icon, item_num=amount,
                          item_level=0, item_awake=0, attribute=0))

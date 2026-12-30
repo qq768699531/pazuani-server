@@ -4,7 +4,7 @@ import logging
 import secrets
 
 from database.activities import Activities
-from database import campaigns, gift_store
+from database import campaigns, core, gift_store
 from game.battle_drops import BIG_BOSS_TICKET
 from game import (
     battle_drops, battles, event_boards, friends, gifts, quest_campaign, server_clock, shop_limits,
@@ -78,6 +78,14 @@ def validate_map(param, grid):
         _integer(row["search_point_id"])
         _integer(row["get_point"])
     return masses
+
+
+def point_reward(db):
+    # A captured QuestParam has no economy.
+    with core.connect(db) as conn:
+        if campaigns.quest_override(conn) is not None:
+            raise LookupError("missing exploration reward")
+    return quest_campaign.POINT_INTERVAL, quest_campaign.POINT_MONEY
 
 
 def _read(db, tx, map_id, assets):

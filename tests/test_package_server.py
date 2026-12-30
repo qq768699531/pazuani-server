@@ -1,3 +1,4 @@
+import ast
 import subprocess
 import sys
 import tempfile
@@ -10,6 +11,21 @@ from tools import package_server
 
 
 class PackageTests(unittest.TestCase):
+    def test_request_handlers_leave_database_access_to_game(self):
+        for package in ("client", "admin", "web"):
+            for path in (package_server.ROOT / "src" / package).rglob("*.py"):
+                for node in ast.walk(ast.parse(path.read_bytes())):
+                    if isinstance(node, ast.ImportFrom):
+                        if node.module == "database.core" and all(a.name == "StorageError" for a in node.names):
+                            continue
+                        names = [node.module or ""]
+                    elif isinstance(node, ast.Import):
+                        names = [a.name for a in node.names]
+                    else:
+                        continue
+                    with self.subTest(path=path.name, line=node.lineno):
+                        self.assertNotIn("database", {name.split(".")[0] for name in names})
+
     def test_game_loads_without_http_client_or_admin(self):
         with tempfile.TemporaryDirectory() as folder:
             archive = Path(folder) / "release.zip"

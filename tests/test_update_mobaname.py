@@ -17,13 +17,13 @@ from unittest import mock
 from game import server_clock
 from game import account_deletion
 from client import sessions
-from client import mobage_account
+from game import mobage_account
 from client import mobage_sdk
 from web import account_handler
 from web import account_server
 from game import character_inventory
 import database
-import database.player
+import game.player
 from game import numeric_rules
 from client import service
 from game import character_definitions
@@ -165,12 +165,12 @@ class UpdateMobanameTests(unittest.TestCase):
         self.assertEqual(post(service.UPDATE_DISPLAY_NAME_PATH), "")
         self.assertEqual(json.loads(post(service.ACCOUNT_DELETE_CHECK_PATH)), {"isAccountDelete": False})
         self.assertEqual(json.loads(post(service.TITLE_PARAM_PATH, vc="63000"))["br"], service.TITLE_FIRST_PLAY)
-        self.assertFalse(database.player.save_exists(self.paths, "100000042"))
+        self.assertFalse(game.player.save_exists(self.paths, "100000042"))
         self.assertEqual(json.loads(post(service.SAVE_CHECK_PATH)), {"result": 0})
         for _ in range(2):
             self.assertEqual(json.loads(post(service.SAVE_CREATE_PATH, character_id=0, inviteCode="")), {})
         self.assertEqual(json.loads(post(service.SAVE_CHECK_PATH)), {"result": 1})
-        self.assertEqual(database.player.starter_selection(self.paths, "100000042"), 0)
+        self.assertEqual(game.player.starter_selection(self.paths, "100000042"), 0)
         stock = character_inventory.stock(self.paths, "100000042", self.characters)
         self.assertEqual([row["char_id"] for row in stock], [self.tutorials[0]["character_id"]])
         progress = post(service.TUTORIAL_PROGRESS_PATH)
@@ -274,13 +274,13 @@ class UpdateMobanameTests(unittest.TestCase):
             reject({k: v for k, v in payload.items() if k != key}, 400)
         reject(payload, 400, invalid_signature=True)
         reject(payload, 409)
-        self.assertFalse(database.player.save_exists(self.paths, "100000042"))
+        self.assertFalse(game.player.save_exists(self.paths, "100000042"))
         player_fixtures.create_save(self.paths, "100000042", 1)
         reject(payload, 409)
         self.assertFalse(character_inventory.starter_inventory_initialized(self.paths, "100000042"))
         self.assertTrue(player_fixtures.mark_tutorial_complete(self.paths, "100000042"))
         reject(payload, 409)
-        self.assertTrue(database.player.is_tutorial_complete(self.paths, "100000042"))
+        self.assertTrue(game.player.is_tutorial_complete(self.paths, "100000042"))
 
     def test_published_existing_player_and_expiry_sweep(self):
         user = "100000042"
@@ -309,7 +309,7 @@ class UpdateMobanameTests(unittest.TestCase):
         stop.is_set.side_effect = [False, False, True]
         with mock.patch.object(account_deletion, "now_ms", return_value=due):
             account_deletion.sweep(self.paths, stop)
-        self.assertFalse(database.player.save_exists(self.paths, user))
+        self.assertFalse(game.player.save_exists(self.paths, user))
         self.assertFalse(account_deletion.pending(self.paths, user))
 
     def test_published_delete_and_withdraw(self):
@@ -361,14 +361,14 @@ class UpdateMobanameTests(unittest.TestCase):
                            "FOR EACH ROW SIGNAL SQLSTATE '23000' SET MYSQL_ERRNO=1062, MESSAGE_TEXT='stop'")
             with self.assertRaises(StorageConflict):
                 account_deletion.expire(self.paths, user)
-            self.assertTrue(database.player.save_exists(self.paths, user))
+            self.assertTrue(game.player.save_exists(self.paths, user))
             self.assertTrue(check())
             with database.core.connect(self.paths) as db:
                 db.execute("DROP TRIGGER fail_delete")
             new = mobage_sdk.dispatch(self.paths, dict(action="CheckLoginStatus", device_id="sdk"))
             self.assertNotEqual(new["user_id"], user)
-            self.assertFalse(database.player.save_exists(self.paths, user))
-            self.assertTrue(database.player.save_exists(self.paths, "100000043"))
+            self.assertFalse(game.player.save_exists(self.paths, user))
+            self.assertTrue(game.player.save_exists(self.paths, "100000043"))
             self.assertIsNone(self.display_name(user))
             self.assertFalse(check())
             with self.assertRaises(LookupError):
@@ -382,20 +382,20 @@ class UpdateMobanameTests(unittest.TestCase):
         payload = self.update_payload("new-player")
         updated = self.signed_request(self.server, service.UPDATE_DISPLAY_NAME_PATH, payload)
         self.assertEqual(self.success_body(updated), "")
-        self.assertFalse(database.player.save_exists(self.paths, "new-player"))
+        self.assertFalse(game.player.save_exists(self.paths, "new-player"))
         self.assertEqual(self.display_name("new-player"), "Synced Player")
 
         reloaded = self.make_server()
         self.assertEqual(self.success_body(self.signed_request(
             reloaded, service.UPDATE_DISPLAY_NAME_PATH, payload)), "")
         self.assertEqual(self.display_name("new-player"), "Synced Player")
-        self.assertFalse(database.player.save_exists(self.paths, "new-player"))
+        self.assertFalse(game.player.save_exists(self.paths, "new-player"))
 
         created = self.signed_request(reloaded, service.SAVE_CREATE_PATH, {
             **payload, "character_id": 0, "inviteCode": "",
         })
         self.assertEqual(json.loads(self.success_body(created)), {})
-        self.assertTrue(database.player.save_exists(self.paths, "new-player"))
+        self.assertTrue(game.player.save_exists(self.paths, "new-player"))
         with core.transaction(self.paths, CommanderTransaction) as transaction:
             self.assertEqual(transaction.home_settings("new-player")[0], "Synced Player")
 

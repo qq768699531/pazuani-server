@@ -124,7 +124,7 @@ class FormationLiveTests(SignedRequestCase):
         self.assertEqual(self.post("request_request_friend", tgt_id=2)["result"], 0)
 
     def test_player_number_matches_friends_team_and_raid_after_helper_registration(self):
-        from client import mobage_account
+        from game import mobage_account
         helper = self.post("request_invite_code", "guest")["user_id"]
         self.assertNotIn(helper, range(100000000, 1000000000))
         for index, char in enumerate((41, 73)):

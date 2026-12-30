@@ -6,7 +6,7 @@ from sqlalchemy import select
 from database import core
 from database.mail import MailTransaction
 from database.mail import Mail, Reward, _MATCH
-from database.player import unopened_mail_count
+from game.player import unopened_mail_count
 from game.mail import MAX_INT
 
 

@@ -76,11 +76,16 @@ class MissingTicket(LookupError):
         self.kind = kind
 
 
-def visible_configs(tx, catalog, now):
+def visible_configs(tx, catalog, now, *, rosters=None):
     configs = {key: row for key, row in database.gacha.read_configs(tx.connection).items() if published_pool(key)}
     for kind, config in configs.items():
-        if draw_pools.is_open(config, now) and not configured_pool(tx, catalog, kind)[0]:
+        if not draw_pools.is_open(config, now):
+            continue
+        pool, weights = configured_pool(tx, catalog, kind)
+        if not pool:
             configs[kind] = replace(config, enabled=0)
+        elif rosters is not None:
+            rosters[kind] = (pool, weights)
     return configs
 
 
@@ -120,6 +125,8 @@ def pool_ids(catalog):
 
 
 def eligible_ids(catalog, kind):
+    if not isinstance(kind, str):
+        raise ValueError("未知卡池类型")
     keys = pool_ids(catalog)
     if draw_pools.is_step(kind):
         return [key for key in keys if catalog[key]["param"]["rarity_id"] > 0]
@@ -216,29 +223,31 @@ def _eligible_pool(configured, catalog, kind):
 
 
 # 三种面板共用 box，客户端用 boxMode 与 boxReset 决定自动开关或补充按钮。
-def open_draw_tab(tx, enabled, catalog):
-    now = server_clock.unix_seconds()
-    configs = database.gacha.read_configs(tx.connection)
-    tabs = steps(configs)
-    for group, kind in tabs.items():
-        config = configs.get(kind)
-        if enabled and config and draw_pools.is_open(config, now):
-            candidates = configured_pool(tx, catalog, kind)[0]
-            if candidates:
+def friend_kind(configs):
+    return "limited_friend" if "limited_friend" in configs else "friend"
+
+
+def summary(db, user, catalog, *, selection_only=False):
+    with core.transaction(db, Activities) as tx:
+        now = server_clock.unix_seconds()
+        configs = database.gacha.read_configs(tx.connection)
+        group, kind, config = 0, "stepup", None
+        for key, name in steps(configs).items():
+            if catalog and draw_pools.is_open(configs[name], now) and configured_pool(tx, catalog, name)[0]:
+                group, kind, config = key, name, configs[name]
                 break
-    else:
-        return 0, "stepup", None
-    return group, kind, config
-
-
-def friend_panel(tx, user, catalog):
-    now = server_clock.unix_seconds()
-    configs = database.gacha.read_configs(tx.connection)
-    for pool in ("limited_friend", "friend"):
-        if (pool in configs and draw_pools.is_open(configs[pool], now) and catalog
-                and configured_pool(tx, catalog, pool)[0]):
-            return material_panel(tx, user, pool, now)
-    return None
+        if not tx.save_exists(user):
+            raise LookupError("missing save")
+        if selection_only:
+            return group
+        friend = None
+        for pool in ("limited_friend", "friend"):
+            if (catalog and pool in configs and draw_pools.is_open(configs[pool], now)
+                    and configured_pool(tx, catalog, pool)[0]):
+                friend = material_panel(tx, user, pool, now)
+                break
+        return (config, friend, tx.value(user, "friend"), tx.item_count(user, 3),
+                tx.item_count(user, 4), not tx.value(user, kind))
 
 
 def active_panel_kind(configs, now):
@@ -246,9 +255,10 @@ def active_panel_kind(configs, now):
                  if kind in configs and draw_pools.is_open(configs[kind], now)), None)
 
 
-def box_pool(tx, catalog, user):
+def box_pool(tx, catalog, user, candidates=None):
     # 已开启的箱子保留原顺序，仅移除已不可用的定义；重置后采用新名单。
-    candidates, _ = configured_pool(tx, catalog, "box")
+    if candidates is None:
+        candidates, _ = configured_pool(tx, catalog, "box")
     box = tx.snapshot(user, "box")
     if box is None or not candidates:
         return candidates, False
@@ -277,7 +287,7 @@ def apply_stock_settings(transaction, user, unit, catalog):
                                               campaign_active=False)
             character_definitions.project_awake_model(updated["awake_param"], catalog[char])
             updated["skill"] = puzzle_rules.active_skills(unit["param"], updated["awake_param"]["lv"])
-            transaction.synthesis_update_character(user, char, target["serial_no"],
+            transaction.update_character(user, char, target["serial_no"],
                                             character_inventory.encode_character(updated))
             break
         else:

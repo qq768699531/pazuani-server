@@ -23,6 +23,10 @@ from game.domain.numeric_rules import is_client_int
 _claim_gate = Lock()
 
 
+class Conflict(Exception):
+    pass
+
+
 def login(tx, user, now):
     day = now // 86400
     previous = tx.value(user, "gift.login", -1)
@@ -96,7 +100,7 @@ def configuration(db, catalog, changes=None):
         if changes is not None:
             validate(changes["rows"], catalog, items, material_map(changes["materials"]))
             if version != changes["expected"]:
-                raise store.Conflict
+                raise Conflict
             _publish(conn, changes["rows"], changes["materials"], server_clock.unix_seconds())
             version = store.revision(conn)
         return version, items, store.campaigns(conn), store.materials(conn)

@@ -7,7 +7,7 @@ from unittest import mock
 from tests import home_fixtures, inventory_fixtures
 from game import character_definitions
 from game import commander_state
-import admin.player
+import game.player_edits
 from database import core
 from game import numeric_rules
 from tests import fixtures, test_simulated_routes
@@ -62,8 +62,8 @@ class ClientContractTests(test_simulated_routes.SignedRequestCase):
 
     def test_spent_overflow_starts_a_fresh_recovery_interval(self):
         with mock.patch("game.server_clock.unix_seconds", return_value=2000000000) as clock:
-            progress = admin.player.player_state(self.db, "1")["progress"]
-            admin.player.update_section(
+            progress = game.player_edits.player_state(self.db, "1")["progress"]
+            game.player_edits.update_section(
                 self.db, "1", "progress", {"stamina": 21}, progress["revision"])
             self.assertEqual(self.post("request_mypage")["user_status"]["stamina"], 21)
             rules = commander_state.recovery_rules(1, numeric_rules.load_recovery_rules(self.db))

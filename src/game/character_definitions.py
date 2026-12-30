@@ -256,3 +256,19 @@ def new_instance(catalog, character_id, serial_no, defaults):
         "costume_change_id": param["costume_change_id"], "is_first": True,
         "isGraceSynthesis": False, "uid": param["model_id"],
     }
+
+
+def resolve_names(identifiers, catalog, story_characters, starter_id):
+    rows = []
+    for item in identifiers:
+        if item in catalog:
+            rows.append(catalog[item])
+        elif story_characters is not None and item in story_characters:
+            row = story_characters[item]
+            if item == 32000 and starter_id is not None:
+                # 项目约定：教程对白沿用剧情名称，立绘跟随存档的初始武将。
+                row = dict(row, model_id=catalog[starter_id]["model_id"])
+            rows.append(row)
+        else:
+            raise LookupError(f"character catalog lookup unavailable: chara_id={item}")
+    return rows

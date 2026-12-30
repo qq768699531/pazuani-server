@@ -5,7 +5,7 @@ import json
 from tests import inventory_fixtures, player_fixtures
 from database import core
 from database.activities import Activities
-from admin import definitions as admin_definitions
+from game import definition_edits as admin_definitions
 from game import character_definitions, character_inventory, wallet
 from tests import test_campaign_protocol
 from tests.test_simulated_routes import SignedRequestCase

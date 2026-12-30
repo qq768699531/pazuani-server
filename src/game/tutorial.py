@@ -5,6 +5,7 @@ from database.activities import Activities
 from database.inventory import InventoryTransaction
 from database.commander import CommanderTransaction
 from game import commander_state, recovery
+from game.player import validate_user_id
 
 TUTORIAL_CLEAR = 9
 BOSS_HP = 100
@@ -34,6 +35,18 @@ def add_topics(tx, user_id, seen):
     if type(seen) is not int or not 0 <= seen < 2 ** 32:
         raise ValueError("invalid tutorial topics")
     return tx.connection.execute(queries.add_topics(user_id, seen)).rowcount > 0
+
+
+def title_state(db, user_id):
+    # 标题跳转只读一次存档，避免在两次查询之间恰好完成教程。
+    with core.transaction(db, InventoryTransaction, write=False) as tx:
+        state = tx.tutorial_state(user_id)
+    if state is None:
+        return "new"
+    pending, completed, _ = state
+    if completed:
+        return "completed"
+    return "pending" if pending is not None else None
 
 
 def tutorial_status(db, user_id):
@@ -129,3 +142,44 @@ def boss_result(db, user_id, damage, rate):
         elif receipt[1:] != (damage, rate):
             return None
         return receipt[0], max(0, BOSS_HP - damage)
+
+
+def _tutorial(transaction, user_id):
+    row = transaction.tutorial_state(user_id)
+    if row is None:
+        raise LookupError("player not found")
+    pending, completed, topics = row
+    if (completed and pending is not None) or (not completed and pending is None):
+        raise ValueError("tutorial state is inconsistent")
+    values = {"progress": TUTORIAL_CLEAR if completed else pending, "topics": topics}
+    return {"values": values, "revision": core.revision(row), "completed": bool(completed)}
+
+
+def editable_state(path, user_id):
+    validate_user_id(user_id)
+    with core.transaction(path, InventoryTransaction, write=False) as transaction:
+        return _tutorial(transaction, user_id)
+
+
+def update_tutorial(path, user_id, changes, expected, confirmed_complete=False):
+    validate_user_id(user_id)
+    if (not isinstance(changes, dict) or not changes or not set(changes) <= {"progress", "topics"}
+            or not isinstance(expected, str) or type(confirmed_complete) is not bool):
+        raise ValueError("invalid tutorial changes")
+    with core.transaction(path, InventoryTransaction) as transaction:
+        current = _tutorial(transaction, user_id)
+        if current["revision"] != expected:
+            raise ValueError("tutorial changed since it was loaded")
+        if "topics" in changes:
+            topics = changes["topics"]
+            if (type(topics) is not int or not 0 <= topics < 2 ** 32
+                    or topics | current["values"]["topics"] != topics):
+                raise ValueError("tutorial topic bits can only be added")
+            add_topics(transaction, user_id, topics)
+        if "progress" in changes:
+            if (changes["progress"] == TUTORIAL_CLEAR
+                    and not current["completed"] and not confirmed_complete):
+                raise ValueError("tutorial completion requires explicit confirmation")
+            if not advance(transaction, user_id, changes["progress"]):
+                raise ValueError("tutorial progress cannot regress")
+        return _tutorial(transaction, user_id)

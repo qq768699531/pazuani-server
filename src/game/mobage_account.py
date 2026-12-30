@@ -2,7 +2,8 @@
 
 import uuid
 
-from database import core
+from database import accounts, core
+from database.friends import Friends
 from database.inventory import InventoryTransaction
 from game.domain.numeric_rules import validate_display_name
 
@@ -70,3 +71,21 @@ def logout(db, device_id, session_id):
         if not tx.mobage_logout(device_id, session_id):
             raise LookupError("inactive Mobage session")
     return {"status": "OK"}
+
+
+def sessions(path, user):
+    with core.connect(path) as db:
+        return accounts.active_sessions(db, user)
+
+
+def profiles(path, user, keys):
+    with core.transaction(path, Friends, write=False) as tx:
+        if keys is None:
+            keys = list(tx.friends(user))
+        if not keys:
+            return []
+        names = {key: (account or home, bool(saved))
+                 for key, account, home, saved in accounts.profiles(tx.connection, sorted(set(keys)))
+                 if account or home}
+    # 请求中的顺序和重复项决定分页位置，批量查询只负责补全资料。
+    return [(key, *names[key]) for key in keys if key in names]

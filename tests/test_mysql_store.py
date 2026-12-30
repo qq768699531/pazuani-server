@@ -4,7 +4,6 @@ import unittest
 
 from tests import player_fixtures
 from database import tables
-from database.core import connect
 class MySQLTests(unittest.TestCase):
     def test_serving_never_inspects_or_provisions_tables(self):
         from unittest import mock
@@ -71,7 +70,7 @@ class MySQLTests(unittest.TestCase):
 
     def test_admin_locks_target_definitions_before_shared_growth_rules(self):
         from unittest.mock import MagicMock, patch
-        from admin import inventory as admin_inventory, definitions as admin_definitions, records
+        from game import inventory_edits as admin_inventory, definition_edits as admin_definitions
         from database import definitions
         from database.mysql_store import Session
         from game import numeric_rules

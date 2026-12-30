@@ -13,10 +13,6 @@ REWARD = ("kind", "id", "amount", "level")
 MATERIAL = ("id", "category", "icon", "price", "anitama", "name", "description")
 
 
-class Conflict(Exception):
-    pass
-
-
 def claim_reader(connection):
     # Take the revision first, as admin publication does, before items and campaigns.
     reader = connection.reader(shared=True)

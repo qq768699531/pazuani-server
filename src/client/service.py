@@ -4,11 +4,10 @@ import json
 import math
 from pathlib import Path
 
-import database.player
 from client import simulated_catalog, wire_protocol
 from client.network_response import NETWORK_RESPONSE_ID
 from game import (
-    character_definitions, character_inventory, missions, training, tutorial, tutorial_catalog,
+    character_definitions, character_inventory, missions, player, training, tutorial, tutorial_catalog,
 )
 from game.domain import training_cats
 
@@ -172,18 +171,7 @@ def character_list(payload, catalog, story_characters=None,
         raise ValueError("invalid character identifiers")
     if catalog is None:
         return None
-    rows = []
-    for item in identifiers:
-        if item in catalog:
-            rows.append(catalog[item])
-        elif story_characters is not None and item in story_characters:
-            row = story_characters[item]
-            if item == 32000 and starter_id is not None:
-                # 项目约定：教程对白沿用剧情名称，立绘跟随存档的初始武将。
-                row = dict(row, model_id=catalog[starter_id]["model_id"])
-            rows.append(row)
-        else:
-            raise LookupError(f"character catalog lookup unavailable: chara_id={item}")
+    rows = character_definitions.resolve_names(identifiers, catalog, story_characters, starter_id)
     return {
         "nameList": [row["name"] for row in rows],
         "modelIdList": [row["model_id"] for row in rows],
@@ -242,21 +230,10 @@ def version_response(config):
 
 
 def tutorial_battle(db, payload, catalog=None):
-    user_id = payload.get("user_id")
-    if (not all(isinstance(payload.get(name), str) and payload[name]
-                for name in ("session_id", "user_id", "device_id"))
-            or len(user_id.encode("utf-8")) > 256 or payload.get("cam_mode") is not False):
+    user_id = parse_user_id(payload)
+    if payload.get("cam_mode") is not False:
         raise ValueError("invalid tutorial battle request")
     return training.start_tutorial_battle(db, user_id, catalog)
-
-
-def tutorial_character(db, payload):
-    user_id = payload.get("user_id")
-    if (not all(isinstance(payload.get(name), str) and payload[name]
-                for name in ("session_id", "user_id", "device_id"))
-            or len(user_id.encode("utf-8")) > 256):
-        raise ValueError("invalid tutorial home request")
-    return database.player.tutorial_character(db, user_id)
 
 
 def tutorial_replay(payload, catalog, tutorials, *, db):
@@ -271,20 +248,8 @@ def tutorial_replay(payload, catalog, tutorials, *, db):
     return {"stockCharaList": slots, "firstTeamList": list(range(len(slots)))}
 
 
-def tutorial_story(db, payload, tutorials):
-    user_id = parse_user_id(payload)
-    if type(payload.get("adv_part_id")) is not int:
-        raise ValueError("adv_part_id must be an integer")
-    if type(payload.get("area_id")) is not int:
-        raise ValueError("area_id must be an integer")
-    selection = database.player.starter_selection(db, user_id)
-    if selection is None:
-        raise LookupError("persisted tutorial starter selection unavailable")
-    return tutorial_catalog.story(tutorials, selection, payload["adv_part_id"], payload["area_id"])
-
-
 def supported_character(db, payload):
-    return database.player.supported_character(db, parse_user_id(payload))
+    return player.supported_character(db, parse_user_id(payload))
 
 
 def parse_user_id(payload):
@@ -292,7 +257,7 @@ def parse_user_id(payload):
     if (not all(isinstance(payload.get(name), str) and payload[name]
                 for name in ("session_id", "user_id", "device_id"))
             or len(user_id.encode("utf-8")) > 256):
-        raise ValueError("invalid test request")
+        raise ValueError("invalid player identifiers")
     return user_id
 
 
@@ -318,7 +283,7 @@ def character_setting_request(payload, catalog, *, update=False):
 
 def saved_items(db, payload):
     user_id = parse_user_id(payload)
-    rows = database.player.items(db, user_id)
+    rows = player.items(db, user_id)
     if rows is None:
         return None
     return {"user_items": [
@@ -335,7 +300,7 @@ def item_parameters(db, payload):
     item_id = payload.get("itm_id")
     if type(item_id) is not int or not -(2 ** 31) <= item_id < 2 ** 31:
         raise ValueError("invalid item identifier")
-    row = database.player.item_parameters(db, user_id, item_id)
+    row = player.item_parameters(db, user_id, item_id)
     if row is None:
         return None
     if row[0] is None:
@@ -348,7 +313,7 @@ def item_parameters(db, payload):
 
 
 def mail_count(db, payload):
-    count = database.player.unopened_mail_count(db, parse_user_id(payload))
+    count = player.unopened_mail_count(db, parse_user_id(payload))
     return {"notOpenNum": count} if count is not None else None
 
 
@@ -397,7 +362,7 @@ def _tutorial_boss_result(bp, hp, character_id):
 
 
 def boss_result(db, payload):
-    character_id = tutorial_character(db, payload)
+    character_id = player.tutorial_character(db, parse_user_id(payload))
     if character_id is None:
         return None
     damage = payload.get("damage")
@@ -412,22 +377,17 @@ def boss_result(db, payload):
     return _tutorial_boss_result(*result, character_id)
 
 
-def record_tutorial_story_played(db, payload):
+def save_user_id(payload):
     user_id = payload.get("user_id")
-    if (not all(isinstance(payload.get(name), str) and payload[name]
-                for name in ("session_id", "user_id", "device_id"))
-            or len(user_id.encode("utf-8")) > 256):
-        raise ValueError("invalid tutorial request")
-    return database.player.record_story_played(db, user_id, payload["adv_part_id"],
-                                            payload["event_type"])
+    if not isinstance(user_id, str) or not user_id or len(user_id.encode("utf-8")) > 256:
+        raise ValueError("invalid user identifier")
+    return user_id
 
 
 def save_request(db, path, payload, catalog=None, tutorials=None):
     if path not in (SAVE_CREATE_PATH, SAVE_CHECK_PATH):
         raise ValueError("not a save request")
-    user_id = payload.get("user_id")
-    if not isinstance(user_id, str) or not user_id or len(user_id.encode("utf-8")) > 256:
-        raise ValueError("invalid user identifier")
+    user_id = save_user_id(payload)
     if path == SAVE_CREATE_PATH:
         character_id = payload.get("character_id")
         invite_code = payload.get("inviteCode")
@@ -438,4 +398,4 @@ def save_request(db, path, payload, catalog=None, tutorials=None):
         character_id = tutorial_catalog.character(tutorials, selection)
         character_inventory.acquire_starter(db, user_id, selection, character_id, catalog)
         return {}
-    return {"result": 1 if database.player.save_exists(db, user_id) else 0}
+    return {"result": 1 if player.save_exists(db, user_id) else 0}

@@ -1,3 +1,4 @@
+from game import tutorial as tutorial_rules
 from database.commander import CommanderTransaction
 import tempfile
 import unittest
@@ -13,7 +14,6 @@ from game import recovery
 from database import core
 import database
 import database.core
-import database.player
 
 
 class RecoveryTests(unittest.TestCase):
@@ -86,7 +86,7 @@ class RecoveryTests(unittest.TestCase):
             transaction.save("pending", 1, 100, 0, 100, (3, 10, 2, 20))
         state = home_fixtures.update_recovery(self.db, "pending", self.rules, now=110)
         self.assertEqual((state["stamina"], state["bp"], state["bp_next"]), (2, 0, 10))
-        self.assertTrue(database.player.tutorial_pending(self.db, "pending"))
+        self.assertEqual(tutorial_rules.title_state(self.db, "pending"), "pending")
 
     def test_concurrent_consumption_is_atomic(self):
         self.initialize(self.rules)

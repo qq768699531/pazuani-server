@@ -1,11 +1,7 @@
 """Signed protocol routes for this business domain."""
 
-from game import draw_pools
 from collections import ChainMap
 
-from database import core
-from database.activities import Activities
-import database.character
 from client import (
     character_formation_protocol, character_synthesis_protocol, draw_protocol, game_views, service,
 )
@@ -13,49 +9,18 @@ from client.network_response import NETWORK_RESPONSE_ID
 from client.signed_result import business_error, draw_material_error, require_save, RESPONDED, UNHANDLED
 from game import (
     character_collection, character_detail, character_inventory, character_synthesis, gacha,
-    server_clock, story_progress,
+    story_progress,
 )
 
 
 def _add_synthesis_data(self, user_id, data):
-    synthesis_rules = character_synthesis.load_rules(self.server.db)
-    with core.transaction(self.server.db, Activities) as tx:
-        campaign = character_synthesis.campaign(tx, user_id)
+    synthesis_rules, campaign = character_synthesis.parameters(self.server.db, user_id)
     data.update({
         "synCamData": campaign,
         "awakeRaccoonDog": synthesis_rules["awakening_materials"],
         "ryo_cost_rate": 1.0,
         "ryo_lv_rate": synthesis_rules["powerup_level_cost_rate"],
     })
-
-
-def _draw_parameters(self, user_id):
-    with core.transaction(self.server.db, Activities) as tx:
-        now = server_clock.unix_seconds()
-        catalog = self.server.character_catalog
-        configs = gacha.visible_configs(tx, catalog, now)
-        data = gacha.parameters(self.server.db, configs, now)
-        game_views.draw_panels(tx, user_id, catalog, configs, now, data)
-        kind = gacha.active_panel_kind(configs, now)
-        if kind:
-            config = configs[kind]
-            panel = data["box"]
-            # CMyPageGachaPageFriend.gachaTopIn (0x5772F0) binds the
-            # shared panel without hiding its date label, even on re-entry.
-            panel.update(title=config.title, txt=config.description, **game_views.visible_period(config, now))
-            # v63000 的 boxMode 控制自动按钮，boxReset 控制同一位置的补充按钮。
-            if kind == "box":
-                box, _ = gacha.box_pool(tx, catalog, user_id)
-                # gachaTopIn_box (0x57AA08–0x57AA30) renders an empty
-                # medalName as "-----". The client's 魂箱 costs zero here.
-                panel.update(boxMode=0, boxReset=1, medalName="魂", numRemain=min(10, len(box)),
-                             nowCost=0, defCost=0,
-                             numExec=int(bool(box) and not gacha.stock_blocked(tx, user_id)),
-                             soldOut=int(not box))
-            else:
-                panel.update(boxMode=1, boxReset=0, medalName=draw_pools.MEDAL_POOLS[kind],
-                             numRemain=0, soldOut=0, **gacha.material_panel(tx, user_id, kind, now))
-    return data
 
 
 def dispatch(self, payload):
@@ -123,7 +88,7 @@ def dispatch(self, payload):
         user_id = service.parse_user_id(payload)
         if not require_save(self, user_id):
             return RESPONDED
-        state = database.character.collection_state(self.server.db, user_id)
+        state = character_collection.collection_state(self.server.db, user_id)
         if state is None:
             self.error_reason = "character_stock_returned_none"
             self.respond(409, {"error": "save unavailable"})
@@ -146,7 +111,7 @@ def dispatch(self, payload):
         if not self.require_starter_inventory(user_id):
             return RESPONDED
         if self.path == service.GACHA_PARAM_PATH:
-            data = _draw_parameters(self, user_id)
+            data = game_views.draw_parameters(self.server.db, user_id, self.server.character_catalog)
         else:
             try:
                 catalog = self.server.character_catalog

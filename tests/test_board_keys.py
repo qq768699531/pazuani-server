@@ -6,7 +6,7 @@ from unittest.mock import patch
 from tests import player_fixtures
 from database import core
 from database.activities import Activities
-from admin import definitions as admin_definitions, player as admin_player
+from game import player_edits as admin_player
 from game import server_clock
 from tests import fixtures, test_board_events
 
@@ -105,7 +105,7 @@ class BoardKeys(test_board_events.BoardEventCase):
 
     def test_item_attachment_visible_but_read_only_in_player_detail(self):
         self.milestone(40)
-        row, = admin_definitions.player_detail(self.db, "7")["mail"]
+        row, = admin_player.player_detail(self.db, "7")["mail"]
         self.assertEqual((row["item_id"], row["item_num"], row["claimed"]), (27, 1, False))
         for change in (dict(item_id=3), dict(item_num=99), dict(claimed=True)):
             with self.assertRaises(ValueError):
@@ -113,18 +113,18 @@ class BoardKeys(test_board_events.BoardEventCase):
         edited = admin_player.update_mail(self.db, "7", row["uid"], dict(subject="Updated"), row["revision"])
         self.assertEqual((edited["subject"], edited["item_id"], edited["item_num"]), ("Updated", 27, 1))
         self.act("mail_open", uid=row["uid"])
-        after, = admin_definitions.player_detail(self.db, "7")["mail"]
+        after, = admin_player.player_detail(self.db, "7")["mail"]
         self.assertEqual((after["item_id"], after["item_num"], after["claimed"]), (27, 1, True))
 
     def test_admin_cannot_hide_an_unclaimed_key_by_marking_mail_read(self):
         self.milestone(40)
-        row, = admin_definitions.player_detail(self.db, "7")["mail"]
+        row, = admin_player.player_detail(self.db, "7")["mail"]
         with self.assertRaisesRegex(ValueError, "unclaimed"):
             admin_player.update_mail(self.db, "7", row["uid"], dict(opened=True), row["revision"])
         self.assertEqual(self.act("mail_num")["notOpenNum"], 1)
         self.act("mail_all_open")
         self.assertEqual(self.items(), {27: 1})
-        claimed, = admin_definitions.player_detail(self.db, "7")["mail"]
+        claimed, = admin_player.player_detail(self.db, "7")["mail"]
         unread = admin_player.update_mail(self.db, "7", row["uid"], dict(opened=False), claimed["revision"])
         admin_player.update_mail(self.db, "7", row["uid"], dict(opened=True), unread["revision"])
         self.assertFalse(self.act("mail_open", uid=row["uid"])["updateItem"])

@@ -7,7 +7,7 @@ from types import SimpleNamespace
 from unittest import mock
 
 from web import account_handler
-import database.player
+import game.player
 from game import character_inventory
 from game import home_state
 from game import numeric_rules
@@ -36,7 +36,7 @@ class MyPageDiagnosticsTests(unittest.TestCase):
         with (mock.patch.object(account_handler.wire_protocol, "decode_signed_form", return_value=payload),
               mock.patch.object(service, "supported_character", return_value=character),
               mock.patch.object(service, "response", return_value=b"response"),
-              mock.patch.object(database.player, "save_exists", return_value=save_exists),
+              mock.patch.object(game.player, "save_exists", return_value=save_exists),
               mock.patch.object(numeric_rules, "load_commander_progression",
                                 return_value=numeric_rules.load_commander_progression(seed_db())),
               mock.patch.object(numeric_rules, "load_recovery_rules",

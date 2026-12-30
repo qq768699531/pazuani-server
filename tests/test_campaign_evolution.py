@@ -5,7 +5,7 @@ import json
 import tempfile
 from unittest.mock import patch
 
-from admin import definitions as admin_definitions
+from game import definition_edits as admin_definitions
 from game import character_definitions, server_clock, tutorial_catalog
 from tests.mysql_instance import test_db
 from tests.test_simulated_routes import SignedRequestCase

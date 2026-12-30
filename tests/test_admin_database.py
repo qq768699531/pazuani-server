@@ -5,7 +5,7 @@ from tests import definition_fixtures, inventory_fixtures, player_fixtures
 from tools import skill_presets
 from database.core import connect
 from tests.mysql_instance import seed_db, test_db
-from admin import definitions as admin_database
+from game import definition_edits as admin_database
 from game import character_definitions
 from game import character_inventory
 from game import character_synthesis

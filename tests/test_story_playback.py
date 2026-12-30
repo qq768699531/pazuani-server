@@ -8,7 +8,7 @@ from tests import player_fixtures
 from tests.fixtures import publish_story
 from tests.mysql_instance import test_db
 from game import character_inventory
-import database.player
+import game.player
 from client import service
 from client import signed_player_routes
 from client import signed_story_routes
@@ -22,12 +22,13 @@ class StoryPlaybackTests(unittest.TestCase):
         temp = tempfile.TemporaryDirectory()
         self.addCleanup(temp.cleanup)
         self.db = test_db(temp.name)
-        fixtures.publish_rarities(self.db, test_character_definitions.catalog())
+        catalog = test_character_definitions.catalog()
+        fixtures.publish_rarities(self.db, catalog)
         for user in ("1", "2"):
             character_inventory.acquire_starter(
-                self.db, user, 0, 41, test_character_definitions.catalog())
+                self.db, user, 0, 41, catalog)
             player_fixtures.mark_tutorial_complete(self.db, user)
-        self.server = SimpleNamespace(db=self.db, story_gift_catalog={},
+        self.server = SimpleNamespace(db=self.db, character_catalog=catalog, story_gift_catalog={},
                                       tutorial_definitions={0: test_character_definitions.tutorial_rows()[0]})
         self.path = self.db.runtime / "story_v63000.json"
         rows = []
@@ -58,12 +59,12 @@ class StoryPlaybackTests(unittest.TestCase):
         play = service.ADV_PLAY_FLAG_PATH
         self.request(play, 103, status=404)
         self.request(play, kind=0, status=404)
-        self.assertEqual(database.player.played_story_events(self.db, "1"), [])
+        self.assertEqual(game.player.played_story_events(self.db, "1"), [])
         for _ in range(2):
             self.assertIsNone(self.request(play, kind=2))
             self.assertIsNone(self.request(play, 103))
             self.assertEqual(self.request(service.ADV_PART_PATH, area_id=-1)["start_event_id"], 101)
-        self.assertEqual(sorted(database.player.played_story_events(self.db, "1")), [(101, 2), (103, 1)])
+        self.assertEqual(sorted(game.player.played_story_events(self.db, "1")), [(101, 2), (103, 1)])
 
     def test_home_queue_consumed_only_by_home_receipt(self):
         play, home = service.ADV_PLAY_FLAG_PATH, service.ADV_STOCK_HOME_PATH
@@ -82,7 +83,7 @@ class StoryPlaybackTests(unittest.TestCase):
         self.assertEqual(self.request(service.ADV_STOCK_HOME_PATH)["advPartIdList"], [])
         self.request(service.ADV_PLAY_FLAG_PATH, status=404)
         self.request(service.ADV_PRESENT_LIST_PATH, status=404)
-        self.assertEqual(database.player.played_story_events(self.db, "1"), [])
+        self.assertEqual(game.player.played_story_events(self.db, "1"), [])
 
     def test_empty_gift_list_and_locked_gift(self):
         listing = service.ADV_PRESENT_LIST_PATH
@@ -95,7 +96,7 @@ class StoryPlaybackTests(unittest.TestCase):
         self.server.story_gift_catalog[(103, 104, 42)] = {}
         self.request(listing, 103, 104, status=404)
         self.request(service.ADV_PRESENT_CLAIM_PATH, 103, 104, presentParam='{"id":42}', status=404)
-        self.assertEqual(database.player.played_story_events(self.db, "1"), [])
+        self.assertEqual(game.player.played_story_events(self.db, "1"), [])
 
     def test_gifts_use_script_id_and_play_flags_use_event_kind(self):
         gift = dict(adv_part_id=101, event_type=102, id=42, evolveitem_id=77, evolveitem_num=2,
@@ -110,6 +111,6 @@ class StoryPlaybackTests(unittest.TestCase):
         self.assertTrue(self.request(listing, 101, 102)["advPartPresentList"][0]["isReceived"])
         self.assertFalse(self.request(listing, 101, 102, user="2")["advPartPresentList"][0]["isReceived"])
         self.request(service.ADV_PLAY_FLAG_PATH, 101, 102, status=404)
-        self.assertEqual(database.player.played_story_events(self.db, "1"), [])
+        self.assertEqual(game.player.played_story_events(self.db, "1"), [])
         self.request(service.ADV_PLAY_FLAG_PATH, 101, 2)
-        self.assertEqual(database.player.played_story_events(self.db, "1"), [(101, 2)])
+        self.assertEqual(game.player.played_story_events(self.db, "1"), [(101, 2)])

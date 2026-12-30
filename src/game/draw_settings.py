@@ -27,16 +27,16 @@ def _panel_conflicts(db, kind, start, end, now):
 def read(db, kind, eligible=None):
     if not isinstance(kind, str):
         raise ValueError("未知卡池类型")
-    if kind == "boss":
-        config, weights, (price, stock) = boss_configuration(db)
-        cost = boss_cost(price, stock)
-    else:
-        try:
+    try:
+        if kind == "boss":
+            config, weights, (price, stock) = boss_configuration(db)
+            cost = boss_cost(price, stock)
+        else:
             config = draw_config(db, kind)
-        except LookupError:
-            raise ValueError("未知卡池类型") from None
-        weights = store.draw_weights(db, roster_kind(kind))
-        cost = draw_cost(db, kind)
+            weights = store.draw_weights(db, roster_kind(kind))
+            cost = draw_cost(db, kind)
+    except LookupError:
+        raise ValueError("未知卡池类型") from None
     now = server_clock.unix_seconds()
     empty = not weights or (eligible is not None and eligible.isdisjoint(weights))
     values = dict(title=config.title, description=config.description, starts_at=config.starts_at,

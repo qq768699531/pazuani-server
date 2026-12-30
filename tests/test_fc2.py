@@ -18,7 +18,6 @@ from game import character_evolution
 from tools.character_data import growth
 from game import character_inventory
 from game import character_synthesis
-import database.character
 from database import definitions
 from client import game_views
 from client import action_fields
@@ -344,11 +343,11 @@ class Fc2Tests(unittest.TestCase):
             character_synthesis.synthesize(paths, "new", (3, 0), [(788, 0)], "awake", catalog=catalog)
         result = character_synthesis.synthesize(paths, "new", (3, 0), [(790, 0)], "awake", catalog=catalog)
         self.assertEqual(result["new_param"]["awake_param"]["lv"], 1)
-        state = database.character.collection_state(paths, "new")
+        state = character_collection.collection_state(paths, "new")
         entries = character_collection.from_ids(*state, catalog)
         self.assertEqual([(r["collection_no"], r["got_flag"], r["find_flag"]) for r in entries],
                          [(3, True, True), (739, True, True), (740, False, True)])
-        self.assertEqual(database.character.collection_state(paths, "new"), state)
+        self.assertEqual(character_collection.collection_state(paths, "new"), state)
 
     def test_evolution_uses_reciprocal_forms_and_actual_source_awakening(self):
         paths = test_db(self.root)
@@ -410,6 +409,6 @@ class Fc2Tests(unittest.TestCase):
             self.assertTrue(set(evolved["param"]).isdisjoint(puzzle_rules.AWAKE_THRESHOLDS))
             self.assertEqual(len(evolved["skill"]), 2)
             self.assertEqual(tx.wallet_balance("new")[0], 99900)
-        entries = character_collection.from_ids(*database.character.collection_state(paths, "new"), catalog)
+        entries = character_collection.from_ids(*character_collection.collection_state(paths, "new"), catalog)
         self.assertEqual([(r["collection_no"], r["got_flag"], r["find_flag"]) for r in entries],
                          [(3, True, True), (4, True, True)])

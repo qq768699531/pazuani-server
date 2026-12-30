@@ -146,7 +146,7 @@ class AccountAndInventoryTests(SignedRequestCase):
         with core.transaction(self.db, CharacterInventoryTransaction) as tx:
             main = tx.synthesis_character("1", 41, 0)
             main.update(grace_num=2, grace=[])
-            tx.synthesis_update_character("1", 41, 0, main)
+            tx.update_character("1", 41, 0, main)
         for sn in (1, 2):
             inventory_fixtures.grant(self.db, "1", dict(main, serial_no=sn, isGraceSynthesis=True,
                                       grace=[{"em_grace_id": sn}]))

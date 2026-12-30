@@ -20,7 +20,7 @@ from game import character_inventory
 from database import core
 from database.activities import Activities
 import database
-import database.player
+import game.player
 from game import gacha
 from host import launcher as main
 from .isolated_server import endpoint
@@ -90,7 +90,7 @@ class AdminHttpTests(unittest.TestCase):
         pool = mock.MagicMock()
         cursor = pool.connection.return_value.__enter__.return_value.execute.return_value
         cursor.fetchall.return_value = [(1, model, entry["avatar"], entry["portrait"])]
-        self.server.catalog_files = CatalogFiles(pool, root)
+        self.server.catalog_files = CatalogFiles(mock.Mock(mysql=pool), root)
         entry["version"] = thumb_version(entry["avatar"])
         return entry, data
 
@@ -119,7 +119,7 @@ class AdminHttpTests(unittest.TestCase):
             self.assertEqual(_thumbnail.cache_info().misses, 1)
             self.assertEqual(_thumbnail.cache_info().hits, 1)
             self.assertEqual(get("/admin/catalog/1/portrait")[1], png)
-            self.server.catalog_files.pool.connection.return_value.__enter__.return_value.execute.assert_called_once()
+            self.server.catalog_files.db.mysql.connection.return_value.__enter__.return_value.execute.assert_called_once()
             self.assertFalse(list(Path(self.directory.name).glob("*.webp")))
             self.assertEqual(get(url + "&file=other")[0], 400)
             self.assertEqual(get(url.replace("avatar", "portrait"))[0], 400)
@@ -254,7 +254,7 @@ class AdminHttpTests(unittest.TestCase):
         self.assertEqual(data["actors"]["6140"]["model_id"], 4710)
         self.assertEqual(self.request("GET", path + "?user=1")[0], 400)
         self.assertEqual(self.request("GET", path, origin="https://example.org")[0], 403)
-        self.assertEqual(database.player.played_story_events(self.server.db, "player-1"), [])
+        self.assertEqual(game.player.played_story_events(self.server.db, "player-1"), [])
 
     def test_story_updates_validate_dependencies_and_revision(self):
         from game import story_progress
@@ -275,6 +275,8 @@ class AdminHttpTests(unittest.TestCase):
         self.assertEqual(rows[102]["requires"], [[101, 1]])
         self.assertEqual(rows[102]["stage_info"]["stage_name"], "新章")
         self.assertEqual(rows[102]["area_info"]["area_name"], "新章")
+        titles = json.loads(self.request("GET", "/admin/api/story-titles")[1])["titles"]
+        self.assertEqual(titles["102"], "新章")
         from tools import story_data
         self.assertEqual(story_data.SEQUENCE[102]["requires"], [[101, 1]])
         self.assertEqual(update(101, [[102, 1]], 1), 400)
@@ -375,7 +377,7 @@ class AdminHttpTests(unittest.TestCase):
 
     def test_catalog_edit_matches_restart_and_conflict_keeps_snapshot(self):
         from admin import atlas
-        from admin import definitions
+        from game import definition_edits as definitions
         server = self.server
         server.resource_catalog.complete_models = {1, 300001}
         original = server.character_catalog
@@ -500,6 +502,19 @@ class AdminHttpTests(unittest.TestCase):
         self.assertEqual(self.request("POST", "/admin/api/bundle-editor", b"{}", origin=origin)[0], 404)
         self.assertEqual(get("kind=models&filter=generated")["items"], [linked])
 
+    def test_identity_lookup_matches_catalog_search(self):
+        def lookup(**payload):
+            code, body, _ = self.request("POST", "/admin/api/character-identities", json.dumps(payload).encode(),
+                                         origin="http://192.168.1.2:53184")
+            self.assertEqual(code, 200)
+            return json.loads(body)["identities"]
+
+        rows = lookup(ids=[1, 2])
+        self.assertEqual({row["id"] for row in rows}, {1, 2})
+        for row in rows:
+            for term in (row["name"], str(row["collection_no"]), str(row["id"])):
+                self.assertIn(row, lookup(search=term))
+
     def test_item_master_override_and_type_conflict(self):
         path = "/admin/api/items"
         db = self.server.db
@@ -519,20 +534,25 @@ class AdminHttpTests(unittest.TestCase):
 
         original = selected()
         self.assertEqual(save(values, original["revision"]), 200)
+        self.assertEqual(save(values, original["values"]), 400)
+        self.assertEqual(save(values, values), 200)
+        for invalid in (dict(name=" "), dict(name="字"*129), dict(txt="x"*2049),
+                        dict(txt="\0"), dict(ctgry_id=2**31)):
+            self.assertEqual(save(dict(values, **invalid), values), 400)
         self.assertEqual(save(values), 400)
         row = selected()
         self.assertEqual(row["values"], values)
-        self.assertEqual(database.player.items(db, "player-1"), [(707, 3, 0, "Potion", "Heal", 1, 45)])
-        self.assertEqual(database.player.item_parameters(db, "player-2", 707), (0, "Potion", "Heal", 1, 45))
-        self.assertEqual(database.player.items(db, "player-2"), [])
+        self.assertEqual(game.player.items(db, "player-1"), [(707, 3, 0, "Potion", "Heal", 1, 45)])
+        self.assertEqual(game.player.item_parameters(db, "player-2", 707), (0, "Potion", "Heal", 1, 45))
+        self.assertEqual(game.player.items(db, "player-2"), [])
         self.assertEqual(save(dict(values, use_item_id=1), row["revision"]), 400)
         self.assertEqual(selected(), row)
-        self.assertEqual(database.player.item_parameters(db, "player-1", 707), (0, "Potion", "Heal", 1, 45))
+        self.assertEqual(game.player.item_parameters(db, "player-1", 707), (0, "Potion", "Heal", 1, 45))
         self.assertEqual(save(None, row["revision"]), 400)
         row = selected()
         self.assertEqual(save(None, row["revision"]), 400)
         self.assertEqual(selected(), row)
-        self.assertEqual(database.player.items(db, "player-1"), [(707, 3, 0, "Potion", "Heal", 1, 45)])
+        self.assertEqual(game.player.items(db, "player-1"), [(707, 3, 0, "Potion", "Heal", 1, 45)])
 
     def test_friend_admin_is_read_only(self):
         path = "/admin/api/friends"
@@ -1105,7 +1125,7 @@ class AdminHttpTests(unittest.TestCase):
             "expected": tutorial["revision"], "confirmed_complete": False})[0], 400)
         self.assertEqual(post("/admin/api/player-tutorial", {"user_id": "player-1", "changes": {"progress": 9},
             "expected": tutorial["revision"], "confirmed_complete": True})[0], 200)
-        self.assertTrue(database.player.is_tutorial_complete(self.server.db, "player-1"))
+        self.assertTrue(game.player.is_tutorial_complete(self.server.db, "player-1"))
 
     def test_management_rejects_unregistered_subpaths(self):
         self.assertEqual(self.request("GET", "/admin" + service.VERSION_PATH)[0], 404)
@@ -1128,7 +1148,23 @@ class AdminHttpTests(unittest.TestCase):
         self.assertEqual(withdraw(due), 200)
         self.assertFalse(account_deletion.pending(self.server.db, "player-1"))
         self.assertIsNone(read())
-        self.assertTrue(database.player.save_exists(self.server.db, "player-1"))
+        self.assertTrue(game.player.save_exists(self.server.db, "player-1"))
+
+    def test_item_batch_rejects_a_stale_quantity_without_overwriting_other_items(self):
+        db = self.server.db
+        player_fixtures.put_item(db, "player-1", 708, 2, 0, "Second", "", 0, 0)
+        changes = [dict(id=708, quantity=8, expected=2), dict(id=707, quantity=9, expected=4)]
+
+        def save():
+            body = json.dumps(dict(user_id="player-1", changes=dict(items=changes))).encode()
+            return self.request("POST", "/admin/api/player", body, origin="http://192.168.1.2:53184")[0]
+
+        self.assertEqual(save(), 400)
+        self.assertEqual(dict(row[:2] for row in game.player.items(db, "player-1")), {707: 3, 708: 2})
+        changes[1]["expected"] = 3
+        self.assertEqual(save(), 200)
+        self.assertEqual(dict(row[:2] for row in game.player.items(db, "player-1")), {707: 9, 708: 8})
+        self.assertEqual(game.player.items(db, "player-2"), [])
 
     def test_player_wallet_items_mail_and_rollback(self):
         origin = "http://192.168.1.2:53184"

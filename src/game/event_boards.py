@@ -7,7 +7,7 @@ import secrets
 from datetime import datetime, timezone
 
 from database.activities import Activities
-from database import gift_store
+from database import core, gift_store
 from game import battles, character_inventory, friends, numeric_rules, server_clock, wallet
 
 COINS = {3: 20, 5: 40, 7: 60}
@@ -32,14 +32,25 @@ def mail_prize(tx, user, uid, title, body, amount, *, item_id=None):
     deliver_mail(tx, user, uid, title, body, now, 0, amount, 0, item_id=item_id, item_num=int(item_id is not None))
 
 
+def lap_keys(db):
+    with core.connect(db) as conn:
+        items = gift_store.items(conn.reader())
+    return [(lap, _key_name(items, key)) for lap, key in sorted(KEY_LAPS.items())]
+
+
+def _key_name(items, key):
+    item = items.get(key)
+    if not item or item[0] != key or not item[1].strip():
+        raise LookupError("missing lap key definition")
+    return item[1]
+
+
 def _lap_prize(tx, lap):
     key = KEY_LAPS.get(lap)
     if key is None:
         return f"{LAP_MONEY}両", LAP_MONEY, None
-    item = gift_store.items(tx.connection).get(key)
-    if not item or item[0] != key or not item[1].strip():
-        raise LookupError("missing lap key definition")
-    return f"{item[1]}×1", 0, key
+    name = _key_name(gift_store.items(tx.connection), key)
+    return f"{name}×1", 0, key
 
 
 def number(data, key, default=None):

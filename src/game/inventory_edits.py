@@ -3,14 +3,13 @@
 from database import catalog_queries as queries, core
 from database.character import CharacterInventoryTransaction
 from database.core import revision
-from database.inventory import _read_character, _update_character
-from database.tables import CharacterInstances as Card
 from game import character_inventory, character_synthesis, numeric_rules
 from game.domain import character_instance
 from game.domain.numeric_rules import is_client_int
 
-from .definitions import PAGE_SIZE
-from .records import require_player, validate_user_id
+from game.player import require_player, validate_user_id
+
+PAGE_SIZE = 50
 
 
 def _instance(row):
@@ -81,46 +80,34 @@ def update_instances(path, user_id, changes):
         if key in seen:
             raise ValueError("duplicate instance change")
         seen.add(key)
-    with core.transaction(path) as db:
+    with core.transaction(path, CharacterInventoryTransaction) as tx:
+        db = tx.connection
         definitions, rules, limit = _edit_definitions(db, changes)
         require_player(db, user_id)
         for change in changes:
             key = (change["char_id"], change["serial_no"])
-            row = db.fetch(Card, Card.lv, Card.char_id, Card.serial_no,
-                           user_id=user_id, char_id=key[0], serial_no=key[1]).fetchone()
-            if row is None:
+            data = tx.owned_character(user_id, *key)
+            if data is None:
                 raise LookupError("character instance not owned")
-            row = (_read_character(db, user_id, *key), *row[1:], *definitions[key[0]])
-            current = _instance(row)
+            definition = definitions[key[0]]
+            current = _instance((data, *key, *definition))
             if current["revision"] != change["expected"]:
                 raise ValueError("character instance changed since it was loaded")
             edits = change["changes"]
-            data = row[0]
             character_instance.apply_edits(data, edits, current, rules, limit)
             encoded = character_inventory.encode_character(data)
-            _update_character(db, user_id, *key, encoded)
-            results.append(_instance((encoded, *key, row[3], row[4], row[5])))
+            tx.update_character(user_id, *key, encoded)
+            results.append(_instance((encoded, *key, *definition)))
     return {"instances": results}
 
 
 def _formation(transaction, user_id):
-    selected = transaction.selected_formation(user_id)
-    if selected is None:
-        raise LookupError("formation not initialized")
-    tables = {}
-    for table_id, position, char_id, serial_no, data in transaction.formation_data(user_id):
-        table = tables.setdefault(table_id, {"tblId": table_id, "slotList": [None] * 5})
-        if position is None:
-            continue
-        if type(position) is not int or not 0 <= position < 5:
-            raise ValueError("invalid stored formation position")
-        if char_id is not None:
-            if data is None:
-                raise LookupError("formation references an unowned character")
-            table["slotList"][position] = {"id": char_id, "sn": serial_no}
-    if selected[0] not in tables:
-        raise LookupError("selected formation not found")
-    values = {"equip_tbl_id": selected[0], "tables": list(tables.values())}
+    selected, formations = character_inventory.formation_tables(transaction, user_id)
+    tables = []
+    for table_id, members in formations.items():
+        slots = [None if member is None else {"id": member[0], "sn": member[1]} for member in members]
+        tables.append({"tblId": table_id, "slotList": slots})
+    values = {"equip_tbl_id": selected, "tables": tables}
     return {"values": values, "revision": revision(values)}
 
 
@@ -149,7 +136,7 @@ def update_formation(path, user_id, changes, expected):
         if not isinstance(tables, list) or len(tables) > 100:
             raise ValueError("invalid formation tables")
         if any(not isinstance(table, dict) or not isinstance(table.get("slotList"), list)
-               or len(table["slotList"]) != 5 for table in tables):
+               or len(table["slotList"]) != character_inventory.FORMATION_SLOTS for table in tables):
             raise ValueError("each formation must have exactly five slots")
         existing = {table["tblId"] for table in current["values"]["tables"]}
         selected_id = changes.get("equip_tbl_id", current["values"]["equip_tbl_id"])

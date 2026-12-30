@@ -109,16 +109,19 @@ def _find(tx, user, receipt, cancel):
     raise LookupError("no matching order")
 
 
-def update(tx, user, receipt, *, cancel=False, close=False, inspect=False):
-    receipt, _, state = _find(tx, user, receipt, cancel)
-    if cancel:
-        if state == "closed":
-            raise LookupError("already fulfilled")
-        if state == "open":
-            tx.put(user, "bank.canceled." + receipt, 1)
-            state = "canceled"
-    elif close and state == "open":
-        raise LookupError("not yet fulfilled")
-    elif not inspect and state == "canceled":
-        raise LookupError("order canceled")
-    return receipt, state
+def update(db, user, receipt, *, cancel=False, close=False, inspect=False):
+    with core.transaction(db, Activities) as tx:
+        if not tx.save_exists(user):
+            raise LookupError("missing save")
+        receipt, _, state = _find(tx, user, receipt, cancel)
+        if cancel:
+            if state == "closed":
+                raise LookupError("already fulfilled")
+            if state == "open":
+                tx.put(user, "bank.canceled." + receipt, 1)
+                state = "canceled"
+        elif close and state == "open":
+            raise LookupError("not yet fulfilled")
+        elif not inspect and state == "canceled":
+            raise LookupError("order canceled")
+        return receipt, state

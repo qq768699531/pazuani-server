@@ -85,18 +85,10 @@ def _sugoroku_help() -> Response:
 
 
 def sugoroku_rewards(db) -> Response:
-    from database import gift_store
-    from database.core import connect
     from game import event_boards as board
 
-    with connect(db) as conn:
-        items = gift_store.items(conn.reader())
-    rows = []
-    for lap, key in sorted(board.KEY_LAPS.items()):
-        item = items.get(key)
-        if not item or item[0] != key or not item[1].strip():
-            raise LookupError("missing lap key definition")
-        rows.append(f"<div><dt>{lap}周目</dt><dd>{escape(item[1])}×1</dd></div>")
+    rows = [f"<div><dt>{lap}周目</dt><dd>{escape(name)}×1</dd></div>"
+            for lap, name in board.lap_keys(db)]
     return event_page("すごろくの周回報酬", f"""
 <section><h2>スタートを通過するたびに</h2>
 <p>周回報酬がメールで届きます。下の表にある周は鍵を、それ以外の周は{board.LAP_MONEY}両を獲得できます。</p></section>

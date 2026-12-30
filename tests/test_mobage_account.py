@@ -4,9 +4,9 @@ from concurrent.futures import ThreadPoolExecutor
 
 from tests import player_fixtures
 import database.core
-import database.player
+import game.player
 from tests.mysql_instance import test_db
-from client import mobage_account as sdk
+from game import mobage_account as sdk
 
 
 class MobageAccountTests(unittest.TestCase):
@@ -18,7 +18,7 @@ class MobageAccountTests(unittest.TestCase):
     def test_login_persists_binding_and_name_without_creating_save(self):
         first = sdk.login(self.db, "device", "Player")
         self.assertEqual(sdk.profile(self.db, "device", first["session_id"]), first)
-        self.assertFalse(database.player.save_exists(self.db, first["user_id"]))
+        self.assertFalse(game.player.save_exists(self.db, first["user_id"]))
         second = sdk.login(self.db, "device", "Changed")
         self.assertEqual(second["user_id"], first["user_id"])
         self.assertEqual(second["nickname"], "Player")
@@ -42,7 +42,7 @@ class MobageAccountTests(unittest.TestCase):
             sdk.profile(self.db, "a", b["session_id"])
         sdk.logout(self.db, "a", a["session_id"])
         self.assertEqual(sdk.profile(self.db, "b", b["session_id"]), b)
-        self.assertEqual(database.player.tutorial_character(self.db, "100000000"), 20)
+        self.assertEqual(game.player.tutorial_character(self.db, "100000000"), 20)
 
     def test_generated_id_skips_saved_and_bound_accounts(self):
         player_fixtures.create_save(self.db, "100000008", 20)

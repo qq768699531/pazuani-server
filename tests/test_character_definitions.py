@@ -1,3 +1,4 @@
+from game import training
 from game import tutorial
 import copy
 import base64
@@ -12,7 +13,6 @@ from database import core
 from database.commander import CommanderTransaction
 from database.inventory import InventoryTransaction
 from database.character import CharacterInventoryTransaction
-from database.core import connect
 from tests.mysql_instance import seed_db, test_db
 from .isolated_server import run as run_isolated
 from concurrent.futures import ThreadPoolExecutor
@@ -29,7 +29,7 @@ from game import character_inventory
 from game import commander_state
 from game import home_state
 import database
-import database.player
+import game.player
 from database import definitions as definition_database
 from game import gacha
 from host import launcher as server_main
@@ -586,12 +586,12 @@ class TutorialAcquisitionTests(unittest.TestCase):
         commander = numeric_rules.load_commander_progression(self.db)
         resources = numeric_rules.load_recovery_rules(self.db)
         with (mock.patch.object(database.core, "connect", wraps=database.core.connect) as connect,
-              mock.patch.object(database.player, "connect", side_effect=AssertionError("summary lease"))):
+              mock.patch.object(game.player, "connect", side_effect=AssertionError("summary lease"))):
             page = home_state.mypage(self.db, "user", commander, resources, now=100, catalog=self.characters)
             self.assertEqual(connect.call_count, 1)
         self.assertEqual(page["numStockChara"], 1)
         self.assertEqual(page["user_status"]["tutorial_step"], player_fixtures.tutorial_progress(self.db, "user"))
-        self.assertEqual(page["new_mail_num"], database.player.unopened_mail_count(self.db, "user"))
+        self.assertEqual(page["new_mail_num"], game.player.unopened_mail_count(self.db, "user"))
 
     def test_mypage_recovery_commit_point_and_retry(self):
         self.create("user", 0)
@@ -706,15 +706,15 @@ class TutorialAcquisitionTests(unittest.TestCase):
         for selection, character_id in enumerate((41, 73, 89)):
             user = str(selection)
             self.assertEqual(self.create(user, selection), {})
-            self.assertEqual(database.player.starter_selection(self.db, user), selection)
-            self.assertEqual(database.player.tutorial_character(self.db, user), character_id)
+            self.assertEqual(game.player.starter_selection(self.db, user), selection)
+            self.assertEqual(game.player.tutorial_character(self.db, user), character_id)
             with core.transaction(self.db, InventoryTransaction, write=False) as transaction:
                 self.assertEqual(transaction.commander_experience(user), 0)
                 self.assertEqual(transaction.wallet_balance(user), (1000, 100))
             self.assertEqual(character_inventory.count(self.db, user), 1)
             battle = service.tutorial_battle(self.db, self.payload(user), self.characters)
             self.assertEqual((battle["chara_id"], battle["friendChara"]["char_id"]), (selection, character_id))
-            story = service.tutorial_story(self.db, self.payload(user), self.tutorials)
+            story = training.story(self.db, user, 6, -1, self.characters, self.tutorials)
             self.assertEqual(story["start_event_id"], 21 + selection)
         self.assertEqual(character_inventory.stock(self.db, "0")[0]["char_id"], 41)
 
@@ -729,11 +729,11 @@ class TutorialAcquisitionTests(unittest.TestCase):
         self.assertEqual(character_inventory.count(self.db, "user"), 1)
         with self.assertRaises(character_inventory.InventoryConflict):
             self.create("user", 1)
-        self.assertEqual(database.player.tutorial_character(self.db, "user"), 89)
+        self.assertEqual(game.player.tutorial_character(self.db, "user"), 89)
         self.assertTrue(player_fixtures.delete_save(self.db, "user"))
-        self.assertIsNone(database.player.starter_selection(self.db, "user"))
+        self.assertIsNone(game.player.starter_selection(self.db, "user"))
         self.create("user", 1)
-        self.assertEqual(database.player.tutorial_character(self.db, "user"), 73)
+        self.assertEqual(game.player.tutorial_character(self.db, "user"), 73)
 
     def test_existing_save_does_not_depend_on_new_player_rules(self):
         self.create("user", 0)
@@ -745,7 +745,7 @@ class TutorialAcquisitionTests(unittest.TestCase):
         with mock.patch.object(numeric_rules, "load_home_menu", side_effect=ValueError("missing rules")):
             with self.assertRaisesRegex(ValueError, "missing rules"):
                 self.create("fresh", 0)
-        self.assertFalse(database.player.save_exists(self.db, "fresh"))
+        self.assertFalse(game.player.save_exists(self.db, "fresh"))
         self.assertEqual(character_inventory.count(self.db, "user"), 1)
 
     def test_failed_acquisition_rolls_back_save_selection_stock_and_formation(self):
@@ -753,8 +753,8 @@ class TutorialAcquisitionTests(unittest.TestCase):
                                side_effect=RuntimeError("test interruption")):
             with self.assertRaises(RuntimeError):
                 self.create("user", 0)
-        self.assertFalse(database.player.save_exists(self.db, "user"))
-        self.assertIsNone(database.player.starter_selection(self.db, "user"))
+        self.assertFalse(game.player.save_exists(self.db, "user"))
+        self.assertIsNone(game.player.starter_selection(self.db, "user"))
         with core.transaction(self.db, CommanderTransaction) as transaction:
             self.assertIsNone(transaction.commander_experience("user"))
             self.assertIsNone(transaction.wallet_balance("user"))
@@ -884,7 +884,7 @@ class TutorialAcquisitionTests(unittest.TestCase):
         with self.assertRaises(LookupError):
             service.save_request(self.db, service.SAVE_CREATE_PATH, {
                 "user_id": "user", "character_id": 0, "inviteCode": ""}, self.characters)
-        self.assertFalse(database.player.save_exists(self.db, "user"))
+        self.assertFalse(game.player.save_exists(self.db, "user"))
         player_fixtures.create_save(self.db, "legacy", 41)
         with core.transaction(self.db, InventoryTransaction, write=False) as transaction:
             self.assertIsNone(transaction.commander_experience("legacy"))
@@ -894,10 +894,8 @@ class TutorialAcquisitionTests(unittest.TestCase):
             service.character_list({"chara_id_list": "[1]"}, self.characters)
         self.assertIsNone(service.character_list({"chara_id_list": "[1]"}, None))
         self.create("user", 0)
-        payload = self.payload("user")
-        payload["adv_part_id"] = 9
         with self.assertRaises(LookupError):
-            service.tutorial_story(self.db, payload, self.tutorials)
+            training.story(self.db, "user", 9, -1, self.characters, self.tutorials)
 
     def test_commander_experience_is_unbounded_transactional_and_isolated(self):
         self.create("user", 0)
@@ -954,7 +952,7 @@ class TutorialAcquisitionTests(unittest.TestCase):
         self.assertEqual(replay["firstTeamList"], [0, 1, 2, 3, 4])
         self.assertEqual([slot["char_id"] for slot in replay["stockCharaList"]], [89, -1, -1, -1, -1])
         self.assertEqual(character_inventory.stock(self.db, "user")[0]["char_id"], 41)
-        self.assertEqual(database.player.starter_selection(self.db, "user"), 0)
+        self.assertEqual(game.player.starter_selection(self.db, "user"), 0)
         payload["select_chara_no"] = True
         with self.assertRaises(ValueError):
             service.tutorial_replay(payload, self.characters, self.tutorials, db=self.db)
@@ -993,11 +991,11 @@ class TutorialAcquisitionTests(unittest.TestCase):
                         {**bill, "sub_id": 2 ** 31}, {**bill, "user_id": ""}):
             request(bill_path, invalid, self.tutorials).respond.assert_called_once_with(
                 400, {"error": "invalid request"})
-        self.assertFalse(database.player.save_exists(self.db, "user"))
+        self.assertFalse(game.player.save_exists(self.db, "user"))
         missing = request(service.SAVE_CREATE_PATH,
                           {**payload, "character_id": 2, "inviteCode": ""}, None)
         missing.respond.assert_called_once_with(503, {"error": "character or tutorial definition unavailable"})
-        self.assertFalse(database.player.save_exists(self.db, "user"))
+        self.assertFalse(game.player.save_exists(self.db, "user"))
         stage_path = "/~app03/v63000/request_mypage_stage.php"
         friend_path = "/~app03/v63000/request_friend_top.php"
         identity = {key: payload[key] for key in ("session_id", "user_id", "device_id")}
@@ -1008,7 +1006,7 @@ class TutorialAcquisitionTests(unittest.TestCase):
         stage = {**payload, "adv_event_mode": False}
         request(stage_path, stage, self.tutorials).respond.assert_called_once_with(
             409, {"error": "save unavailable"})
-        self.assertFalse(database.player.save_exists(self.db, "user"))
+        self.assertFalse(game.player.save_exists(self.db, "user"))
         created = request(service.SAVE_CREATE_PATH,
                           {**payload, "character_id": 2, "inviteCode": ""}, self.tutorials)
         created.send_response.assert_called_once_with(200)
@@ -1101,7 +1099,7 @@ class TutorialAcquisitionTests(unittest.TestCase):
         self.assertEqual(service.boss_result(self.db, boss)["now_bp"], 5)
         play = request(service.ADV_PLAY_FLAG_PATH, {**payload, "event_type": 0}, self.tutorials)
         play.send_response.assert_called_once_with(200)
-        self.assertEqual(database.player.played_story_events(self.db, "user"), [(6, 0)])
+        self.assertEqual(game.player.played_story_events(self.db, "user"), [(6, 0)])
         bad_play = request(service.ADV_PLAY_FLAG_PATH,
                            {**payload, "adv_part_id": 1, "event_type": 0}, self.tutorials)
         bad_play.respond.assert_called_once_with(404, {"error": "not found"})

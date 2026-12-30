@@ -58,10 +58,14 @@ function gameRequest(env, req, {route, command}) {
           const result = JSON.parse(raw);
           if (response.statusCode === 200 && ((route==='gacha-kinds' && (result.kind || result.kinds)) ||
               (route==='gacha-pools' && result.deleted))) return resolve(result);
+          if (response.statusCode === 200 && route === 'items' && result.revision) return resolve(null);
+          if (response.statusCode === 200 && route === 'story-titles' && result.titles) return resolve(result.titles);
+          if (response.statusCode === 200 && route === 'character-identities' && Array.isArray(result.identities))
+            return resolve(result.identities);
           if (response.statusCode === 200 && result.form_revision) return resolve(result);
           if (response.statusCode === 200 && result.character_versions) return resolve(null);
           if (response.statusCode === 400 && result.error) {
-            const conflict = result.error.endsWith('changed since it was loaded') || result.error.startsWith('剧情已被其他操作更新');
+            const conflict = result.error === '道具已变更，请重新读取' || result.error.endsWith('changed since it was loaded') || result.error.startsWith('剧情已被其他操作更新');
             return resolve([conflict ? 409 : 400, conflict ? '资料已变更，请重新读取' : result.error]);
           }
           reject(Error('Game rejected the update'));
@@ -108,27 +112,23 @@ export function storyCommand(id, body) {
   return {route:'stories',command:{part:Number(id),expected:_original,changes}};
 }
 
-// The physical payload is the immutable schedule. Project only its current
-// title in Studio, including overrides, for list reads and quick search.
-function registerSchedule(filter) {
-  async function titles(database) {
-    const edits = await database('story_edits').select('payload').where({id:1}).first();
-    const {parts} = JSON.parse(edits.payload);
-    const rows = await database('story_schedule').select('part_id','payload');
-    return new Map(rows.map(row => [String(row.part_id),parts[row.part_id]?.name ??
-      JSON.parse(row.payload).stage_info.stage_name]));
-  }
-  filter('story_schedule.items.read',async (rows,meta,{database}) => {
+function registerSchedule(filter, env) {
+  const titles = () => gameRequest(env, null, {route:'story-titles'});
+  filter('story_schedule.items.read', async rows => {
     if (!rows.some(row => Object.hasOwn(row,'payload'))) return rows;
-    const names = await titles(database);
-    return rows.map(row => Object.hasOwn(row,'payload') ?
-      {...row,payload:names.get(String(row.part_id)) ?? JSON.parse(row.payload).stage_info.stage_name} : row);
+    const names = await titles();
+    return rows.map(row => {
+      if (!Object.hasOwn(row,'payload')) return row;
+      const name = names[row.part_id];
+      if (typeof name !== 'string') throw Error('无法读取剧情名称');
+      return {...row,payload:name};
+    });
   });
-  filter('story_schedule.items.query',async (query,meta,{database}) => {
+  filter('story_schedule.items.query',async query => {
     if (!query.search) return query;
     const {search,...rest} = query;
     const term = search.toLowerCase();
-    const ids = [...await titles(database)].filter(([id,name]) =>
+    const ids = Object.entries(await titles()).filter(([id,name]) =>
       id.includes(term) || name.toLowerCase().includes(term)).map(([id])=>id);
     const match = {part_id:{_in:ids}};
     return {...rest,filter:rest.filter ? {_and:[rest.filter,match]} : match};
@@ -151,7 +151,7 @@ function identityProjection(query, schema, collection) {
 }
 
 function registerAbilities({init, filter}, {services, env}) {
-  registerSchedule(filter);
+  registerSchedule(filter, env);
   // Native cards ask for file metadata. Resolve through the model collection
   // under the same permissions, without duplicating an avatar column on characters.
   const cardFields = Symbol('catalog avatar');
@@ -166,16 +166,16 @@ function registerAbilities({init, filter}, {services, env}) {
     return rows.map(row=>({...row,avatar:byId.get(String(row.id))}));
   });
   for (const collection of ['character_models','character_parameters','character_skills']) {
-    filter(collection+'.items.read', async (rows,meta,{database}) => {
+    filter(collection+'.items.read', async rows => {
       const ids = rows.map(row=>row.id).filter(id=>id != null);
       if (!ids.length) return rows;
-      const identities = await database('characters').select('id','name','collection_no').whereIn('id',ids);
+      const identities = await gameRequest(env, null, {route:'character-identities', command:{ids:ids.map(Number)}});
       const byId = new Map(identities.map(({id,...identity})=>[String(id),identity]));
       return rows.map(row=>({...row,...byId.get(String(row.id))}));
     });
   }
   for (const collection of ['characters','character_parameters','character_skills']) {
-    filter(collection+'.items.query', async (query,meta,{database,schema}) => {
+    filter(collection+'.items.query', async (query,meta,{schema}) => {
       if (collection !== 'characters') query = identityProjection(query, schema, collection);
       else if (query.fields) {
         const images = query.fields.filter(field=>/^avatar\.(id|modified_on|type|filename_disk|storage)$/.test(field));
@@ -187,9 +187,8 @@ function registerAbilities({init, filter}, {services, env}) {
       }
       if (!query.search) return query;
       const {search,...rest} = query;
-      const rows = database('characters').select('id').whereRaw('LOCATE(LOWER(?), LOWER(name)) > 0',[search]);
-      if (/^[0-9]{1,10}$/.test(search)) rows.orWhere('id',search).orWhere('collection_no',search);
-      const match = {id:{_in:(await rows).map(row=>row.id)}};
+      const rows = await gameRequest(env, null, {route:'character-identities', command:{search}});
+      const match = {id:{_in:rows.map(row=>row.id)}};
       return {...rest,filter:rest.filter ? {_and:[rest.filter,match]} : match};
     });
   }
@@ -204,7 +203,7 @@ function registerAbilities({init, filter}, {services, env}) {
     const match = {_or:choices};
     return {...rest,filter:rest.filter ? {_and:[rest.filter,match]} : match};
   });
-  for (const collection of [...Object.keys(abilities), ...Object.keys(characterFields), 'story_schedule']) {
+  for (const collection of [...Object.keys(abilities), ...Object.keys(characterFields), 'story_schedule', 'item_master']) {
     for (const action of ['create','update','delete']) {
       filter(collection+'.items.'+action, () => {
         throw Object.assign(Error('请通过单条资料表单编辑'), {name:'DirectusError',code:'FORBIDDEN',status:403});
@@ -237,7 +236,12 @@ function registerAbilities({init, filter}, {services, env}) {
           const permissions = await new services.PermissionsService(options).getItemPermissions(collection,id);
           if (!permissions.update.access) return reject(403,'无更新权限');
           let operation;
-          try { operation = story ? storyCommand(id,req.body) : character ? characterCommand(collection,id,req.body) : abilityCommand(collection,id,req.body,current); }
+          try {
+            if (collection === 'item_master') operation = itemCommand(id, req.body, current);
+            else if (story) operation = storyCommand(id, req.body);
+            else if (character) operation = characterCommand(collection, id, req.body);
+            else operation = abilityCommand(collection, id, req.body, current);
+          }
           catch (error) { return reject(400,error.message); }
           if (!operation) return reject(409,'资料已变更，请重新读取');
           let failure;
@@ -258,32 +262,26 @@ function registerAbilities({init, filter}, {services, env}) {
   }
 }
 
-// Directus 12.8 runs items.update filters before its own transaction.
-// Supply an outer transaction so reading the original and writing the revision share the lock.
 const editable = ['name', 'txt', 'ctgry_id', 'icon_id'];
 const fields = ['use_item_id', ...editable];
 const number = value => ['number','string'].includes(typeof value)
   && /^(0|[1-9][0-9]{0,9})$/.test(String(value)) && Number(value) < 2 ** 31;
 
-export function checkedChanges(body, current) {
-  const { _original, ...changes } = body;
-  if (!current || !_original || fields.some(key => _original[key] == null ||
-      String(current[key]) !== String(_original[key]))) return null;
+export function itemCommand(id, body, current) {
+  const {_original, ...changes} = body;
+  if (!_original || fields.some(key => _original[key] == null || String(current[key]) !== String(_original[key])))
+    return null;
   if (!Object.keys(changes).length || Object.keys(changes).some(key => !editable.includes(key)))
     throw new Error('只能编辑名称、说明、类别和图标');
-  const row = { ...current, ...changes };
-  // Item edits preserve inventory and use type.
+  const expected = Object.fromEntries(fields.map(key => [key, current[key]]));
   for (const key of ['use_item_id', 'ctgry_id', 'icon_id']) {
-    if (!number(row[key])) throw new Error('编号须为 0 到 2147483647 之间的整数');
-    if (key in changes) changes[key] = Number(row[key]);
+    expected[key] = Number(expected[key]);
+    if (key in changes) {
+      if (!number(changes[key])) throw new Error('编号格式无效');
+      changes[key] = Number(changes[key]);
+    }
   }
-  for (const key of ['name','txt']) {
-    const value = row[key];
-    if (typeof value !== 'string' || !value.isWellFormed() || value.includes('\0')
-        || [...value].length > (key === 'name' ? 128 : 2048)
-        || (key === 'name' && !value.trim())) throw new Error('请检查道具名称和说明');
-  }
-  return changes;
+  return {route:'items',command:{item_id:Number(id),expected,values:{...expected,...changes}}};
 }
 
 const pools = 'draw_pool_config';
@@ -404,47 +402,6 @@ export default function register(events, context) {
     app.use('/items/player_saves',(req,res,next)=>{
       res.set('Cache-Control','private, no-store');
       next();
-    });
-  });
-  const { init, filter } = events;
-  const { database, services } = context;
-  const approved = new WeakSet();
-  const deny = () => {
-    throw Object.assign(new Error('道具只允许通过单条编辑表单更新'),
-      { name: 'DirectusError', code: 'FORBIDDEN', status: 403 });
-  };
-  filter('item_master.items.create', deny);
-  filter('item_master.items.delete', deny);
-  filter('item_master.items.update', (data, meta, context) => {
-    if (!approved.delete(context.database)) deny();
-    return data;
-  });
-
-  init('routes.before', ({ app }) => {
-    app.patch('/items/item_master/:id', async (req, res, next) => {
-      const reject = (status, message) => res.status(status).json({ errors: [{ message }] });
-      if (!req.accountability?.user) return reject(403, '请登录');
-      const id = req.params.id;
-      if (!number(id) || !req.body || Array.isArray(req.body) || !req.is('application/json'))
-        return reject(400, '道具参数无效');
-      try {
-        const result = await database.transaction(async trx => {
-          const items = new services.ItemsService('item_master', {
-            schema: req.schema, accountability: req.accountability, knex: trx
-          });
-          const current = await trx('item_master').select(fields).where({item_id:id}).forUpdate().first();
-          await items.readOne(id, { fields });
-          let data;
-          try { data = checkedChanges(req.body, current); }
-          catch (error) { return { status:400, message:error.message }; }
-          if (!data) return { status:409, message:'道具已变更，请重新读取' };
-          approved.add(trx);
-          await items.updateOne(id, data);
-          return { data:await items.readOne(id, req.sanitizedQuery) };
-        });
-        if (result.status) return reject(result.status, result.message);
-        res.json(result);
-      } catch (error) { next(error); }
     });
   });
 }

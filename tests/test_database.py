@@ -8,7 +8,7 @@ from database.activities import Activities
 from database.inventory import InventoryTransaction
 from database.restaurant import RestaurantTransaction
 import database
-import database.player
+import game.player
 from database.core import StorageConflict, connect
 from tests.mysql_instance import test_db
 from game import missions, preferences
@@ -22,7 +22,7 @@ class DatabaseTest(unittest.TestCase):
             db = test_db(directory)
             fixtures.create_saves(db, [("a", 1), ("b", 1), ("c", 1)])
             add = player_fixtures.add_pending_friend_request
-            count = database.player.incoming_friend_request_count
+            count = game.player.incoming_friend_request_count
             self.assertFalse(add(db, "a", "a"))
             self.assertFalse(add(db, "missing", "a"))
             self.assertTrue(add(db, "b", "a"))
@@ -83,8 +83,8 @@ class DatabaseTest(unittest.TestCase):
             self.assertTrue(tutorial_rules.update_tutorial_topics(path, "1", 4))
             self.assertEqual(player_fixtures.tutorial_topics(path, "1"), 5)
             self.assertTrue(tutorial_rules.update_tutorial_progress(path, "1", 9))
-            self.assertTrue(database.player.is_tutorial_complete(path, "1"))
-            self.assertFalse(database.player.tutorial_pending(path, "1"))
+            self.assertTrue(game.player.is_tutorial_complete(path, "1"))
+            self.assertEqual(tutorial_rules.title_state(path, "1"), "completed")
             self.assertEqual(player_fixtures.tutorial_progress(path, "1"), 9)
             self.assertTrue(player_fixtures.mark_tutorial_complete(path, "1"))
             self.assertFalse(tutorial_rules.update_tutorial_progress(path, "1", 8))
@@ -110,10 +110,10 @@ class DatabaseTest(unittest.TestCase):
             special_user = "player' OR 1=1 --"
             fixtures.create_saves(path, [(special_user, 1), ("other", 2)])
             player_fixtures.put_item(path, special_user, 4, 3, 0, "", "", 0, 0)
-            self.assertEqual(len(database.player.items(path, special_user)), 1)
-            self.assertEqual(database.player.items(path, "other"), [])
+            self.assertEqual(len(game.player.items(path, special_user)), 1)
+            self.assertEqual(game.player.items(path, "other"), [])
             self.assertTrue(player_fixtures.delete_save(path, special_user))
-            self.assertTrue(database.player.save_exists(path, "other"))
+            self.assertTrue(game.player.save_exists(path, "other"))
 
     def test_schema_has_no_foreign_keys_and_delete_cleans_player_data(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -138,7 +138,7 @@ class DatabaseTest(unittest.TestCase):
             player_fixtures.create_save(path, "a", 1)
             self.assertEqual(wallet.balance(path, "a"), {"money": 0, "anitama": 0})
             self.assertEqual(mail_fixtures.count(path, "a"), {"notOpenNum": 0})
-            self.assertEqual(database.player.items(path, "a"), [])
+            self.assertEqual(game.player.items(path, "a"), [])
             with core.transaction(path, RestaurantTransaction, write=False) as tx:
                 self.assertIsNone(tx.state("a"))
                 self.assertIsNone(tx.value("a", "meal.decay_through", None))

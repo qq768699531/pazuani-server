@@ -1,9 +1,8 @@
 """the Android UnityProxy callback boundary only."""
 import json
 
-from database import core
-from database.friends import Friends
-from client import mobage_account, mobage_bank, mobage_extras, sessions
+from game import mobage_account
+from client import mobage_bank, mobage_extras, sessions
 from game import account_deletion, numeric_rules
 
 PATH = "/~app03/MobageSDK"
@@ -24,24 +23,19 @@ def users(db, action, profile, argument):
     args = json.loads(argument or "{}")
     if not isinstance(args, dict):
         raise ValueError("invalid user query")
-    with core.transaction(db, Friends) as tx:
-        if action in SINGLE:
-            keys = [user if action == "GetCurrentUser" else args.get("userId")]
-        elif action == "GetUsers":
-            keys = args.get("userIds")
-        else:
-            keys = list(tx.friends(user))
-        if not isinstance(keys, list) or any(not isinstance(key, str) for key in keys):
+    if action in SINGLE:
+        keys = [user if action == "GetCurrentUser" else args.get("userId")]
+    elif action == "GetUsers":
+        keys = args.get("userIds")
+        if not isinstance(keys, list):
             raise ValueError("invalid user list")
-        entries = []
-        for key in keys:
-            name = tx.account_display_name(key)
-            if not name:
-                settings = tx.home_settings(key)
-                name = settings and settings[0]
-            if name:
-                entries.append(dict(id=key, nickname=name, displayName=name, hasApp=tx.save_exists(key),
-                                    thumbnailUrl="", isVerified=False))
+    else:
+        keys = None
+    if keys is not None and any(not isinstance(key, str) for key in keys):
+        raise ValueError("invalid user list")
+    entries = [dict(id=key, nickname=name, displayName=name, hasApp=has_save,
+                    thumbnailUrl="", isVerified=False)
+               for key, name, has_save in mobage_account.profiles(db, user, keys)]
     if action in SINGLE:
         return callback("OnGetUserCompleteSuccess", entries[0])
     start, count = args.get("OptStart", 0), args.get("OptCount", len(entries))

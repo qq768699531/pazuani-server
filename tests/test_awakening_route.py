@@ -3,7 +3,7 @@ import json
 from unittest.mock import patch
 
 from tests import mail_fixtures
-from admin import definitions as admin_definitions, player as admin_player
+from game import player_edits as admin_player
 from game import server_clock
 from tests.test_board_events import BoardEventCase
 
@@ -60,7 +60,7 @@ class AwakeningRoute(BoardEventCase):
             self.assertTrue(self.act("awake_event_special_reward")["next"])
             self.assertFalse(self.act("awake_event_special_reward")["next"])
             row, = self.act("mail_list", page=1)["mailList"]
-            entry, = admin_definitions.player_detail(self.db, "7")["mail"]
+            entry, = admin_player.player_detail(self.db, "7")["mail"]
             with self.assertRaisesRegex(ValueError, "unclaimed"):
                 admin_player.update_mail(self.db, "7", row["uid"], dict(opened=True), entry["revision"])
             before = self.money()

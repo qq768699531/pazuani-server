@@ -8,7 +8,7 @@ from pathlib import Path
 from threading import Lock
 from time import monotonic
 
-from database.catalog_queries import image_links
+from game import character_collection
 
 
 def png_version(name):
@@ -45,8 +45,8 @@ def _thumbnail(path):
 
 
 class CatalogFiles:
-    def __init__(self, pool, uploads):
-        self.pool = pool
+    def __init__(self, db, uploads):
+        self.db = db
         self.uploads = Path(uploads)
         self._links = {}
         self._lock = Lock()
@@ -57,22 +57,17 @@ class CatalogFiles:
         with self._lock:
             result = {key: link[2] for key, model in models.items()
                       if (link := self._links.get(key)) and link[0] == model and link[1] > now}
-        missing = list(models.keys() - result.keys())
+        missing = {key: model for key, model in models.items() if key not in result}
         if missing:
-            with self.pool.connection() as db:
-                rows = db.execute(image_links(missing)).fetchall()
+            rows = character_collection.image_references(self.db, missing)
             updates = {}
             for key, model, avatar, portrait in rows:
-                if model != models[key]:
-                    raise LookupError("catalog model changed")
                 for prefix, name in (("d1a70a01", avatar), ("d1a70a02", portrait)):
                     if not name or not re.fullmatch(
                             rf"{prefix}-a853-4db2-8c73-{model:012d}-[0-9a-f]{{64}}\.png", name):
                         raise LookupError("invalid Directus image")
                 result[key] = {"avatar": avatar, "portrait": portrait}
                 updates[key] = (model, monotonic() + 60, result[key])
-            if len(updates) != len(missing):
-                raise LookupError("missing Directus image")
             with self._lock:
                 self._links.update(updates)
         return result

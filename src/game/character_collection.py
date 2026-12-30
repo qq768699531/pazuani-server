@@ -1,6 +1,8 @@
 """Catalog projection; visibility never grants ownership or invents identities."""
 
 import copy
+from database import catalog_queries, core
+from database.character import CharacterInventoryTransaction
 from game import character_growth
 
 
@@ -10,9 +12,31 @@ AWAKENING_ONLY_MODELS = frozenset({5103})
 SPECIAL_ART_START = 300000
 
 
+def is_base_model(model):
+    return model < SPECIAL_ART_START and model not in AWAKENING_ONLY_MODELS
+
+
+def resource_choices(db, kind, complete):
+    ids = catalog_queries.resource_ids(db, kind)
+    if kind != "model":
+        return ids, ids
+    allowed = {model for model in ids if is_base_model(model)}
+    return ids, allowed if complete is None else allowed.intersection(complete)
+
+
+def image_references(db, models):
+    with core.connect(db) as conn:
+        rows = conn.execute(catalog_queries.image_links(list(models))).fetchall()
+    if len(rows) != len(models):
+        raise LookupError("missing Directus image")
+    if any(model != models[key] for key, model, _, _ in rows):
+        raise LookupError("catalog model changed")
+    return rows
+
+
 def is_artwork_only(character_id, row):
     model = row.get("model_id", row.get("param", {}).get("model_id", 0))
-    return character_id >= SPECIAL_ART_START or model >= SPECIAL_ART_START or model in AWAKENING_ONLY_MODELS
+    return character_id >= SPECIAL_ART_START or not is_base_model(model)
 
 
 def project(catalog, resources):
@@ -69,3 +93,11 @@ def from_ids(owned, acquired, catalog):
         })
     entries.sort(key=lambda entry: entry["collection_no"])
     return entries
+
+
+def collection_state(path, user_id):
+    # Stored units remain owned. Read both sets from one snapshot without loading unit data.
+    with core.transaction(path, CharacterInventoryTransaction, write=False) as tx:
+        if not tx.save_exists(user_id):
+            return None
+        return tx.collection_ids(user_id)

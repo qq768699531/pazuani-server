@@ -10,7 +10,7 @@ from unittest.mock import Mock
 from game import character_definitions
 from game import character_inventory
 from game import puzzle_rules
-from admin import definitions as admin
+from game import definition_edits as admin
 from . import fixtures
 
 

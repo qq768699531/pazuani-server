@@ -9,17 +9,16 @@ from tests import inventory_fixtures, player_fixtures
 from tests.fixtures import trace_sql
 from database import core
 from database.character import CharacterInventoryTransaction
-from database.core import StorageConflict, connect
+from database.core import StorageConflict
 from tests.mysql_instance import seed_db, test_db
 from game import character_definitions
 from game import character_inventory
 import database
-import database.player
+import game.player
 from game import wallet
 from game import numeric_rules
 from game.domain.numeric_rules import character_cumulative_experience_for_level
-from admin import inventory as admin
-from admin import tutorial as tutorials
+from game import inventory_edits as admin
 
 
 class ExistingPlayerDomainTests(unittest.TestCase):
@@ -78,7 +77,7 @@ class ExistingPlayerDomainTests(unittest.TestCase):
         self.assertEqual(choices[-1]["name"], before[1]["name"])
 
     def test_stored_character_still_protects_star(self):
-        from admin import definitions as admin_definitions
+        from game import definition_edits as admin_definitions
         with core.transaction(self.path, CharacterInventoryTransaction) as tx:
             tx.move_character("one", 2, 0, store=True)
         star = self.catalog[2]["star_id"]
@@ -182,30 +181,30 @@ class ExistingPlayerDomainTests(unittest.TestCase):
         self.assertEqual(admin.formation(self.path, "two")["values"]["equip_tbl_id"], 0)
 
     def test_tutorial_is_monotonic_confirmed_atomic_and_never_replays_rewards(self):
-        before = tutorials.tutorial(self.path, "one")
-        database.player.record_story_played(self.path, "one", 10, 20)
-        events = database.player.played_story_events(self.path, "one")
-        state = tutorials.update_tutorial(self.path, "one", {"progress": 5, "topics": 3}, before["revision"])
+        before = tutorial_rules.editable_state(self.path, "one")
+        game.player.record_story_played(self.path, "one", 10, 20)
+        events = game.player.played_story_events(self.path, "one")
+        state = tutorial_rules.update_tutorial(self.path, "one", {"progress": 5, "topics": 3}, before["revision"])
         self.assertEqual(player_fixtures.tutorial_progress(self.path, "one"), 5)
         self.assertEqual(player_fixtures.tutorial_topics(self.path, "one"), 3)
         for changes, confirmed in (({"progress": 4}, False), ({"topics": 1}, False),
                                    ({"progress": 9, "topics": 7}, False)):
             with self.assertRaises(ValueError):
-                tutorials.update_tutorial(self.path, "one", changes, state["revision"], confirmed)
-            self.assertEqual(tutorials.tutorial(self.path, "one"), state)
-        state = tutorials.update_tutorial(self.path, "one", {"progress": 9}, state["revision"], True)
-        self.assertTrue(database.player.is_tutorial_complete(self.path, "one"))
+                tutorial_rules.update_tutorial(self.path, "one", changes, state["revision"], confirmed)
+            self.assertEqual(tutorial_rules.editable_state(self.path, "one"), state)
+        state = tutorial_rules.update_tutorial(self.path, "one", {"progress": 9}, state["revision"], True)
+        self.assertTrue(game.player.is_tutorial_complete(self.path, "one"))
         with self.assertRaises(ValueError):
-            tutorials.update_tutorial(self.path, "one", {"progress": 0}, state["revision"])
+            tutorial_rules.update_tutorial(self.path, "one", {"progress": 0}, state["revision"])
         self.path.mysql.verify()
-        self.assertEqual(tutorials.tutorial(self.path, "one"), state)
-        self.assertEqual(database.player.played_story_events(self.path, "one"), events)
-        self.assertEqual(tutorials.tutorial(self.path, "two"), before)
+        self.assertEqual(tutorial_rules.editable_state(self.path, "one"), state)
+        self.assertEqual(game.player.played_story_events(self.path, "one"), events)
+        self.assertEqual(tutorial_rules.editable_state(self.path, "two"), before)
         self.assertTrue(tutorial_rules.update_tutorial_progress(self.path, "one", 9))
         self.assertFalse(tutorial_rules.update_tutorial_progress(self.path, "one", 8))
         self.assertTrue(tutorial_rules.update_tutorial_topics(self.path, "one", 4))
         with self.assertRaisesRegex(ValueError, "changed since"):
-            tutorials.update_tutorial(self.path, "one", {"topics": 7}, state["revision"])
+            tutorial_rules.update_tutorial(self.path, "one", {"topics": 7}, state["revision"])
 
 
 if __name__ == "__main__":

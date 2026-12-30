@@ -8,7 +8,7 @@ from dataclasses import dataclass
 from database import core
 from database.activities import Activities
 import database.campaigns
-import database.player
+from game import player
 from game import cat_battles, grace_battles
 from game import battle_drops, battles, character_inventory, gacha, gifts, puzzle_rules, server_clock
 from game import stage_rewards, story_progress, tutorial_catalog, weekday_battles
@@ -345,7 +345,7 @@ def schedule(db, user, catalog, *, reader=None):
         raw = database.campaigns.ordinary(db if reader is None else reader)
         rows, parts, assignments = validate_schedule(db, raw, catalog)
         if assignments:
-            played = database.player.played_story_events(db, user)
+            played = player.played_story_events(db, user)
             unlocked = story_progress.unlocked(db, user, played, parts)
             for area, part in assignments.items():
                 rows[area]["locked"] = part not in unlocked
@@ -357,7 +357,7 @@ def schedule(db, user, catalog, *, reader=None):
 def no_story(db, user, catalog, area):
     # MyPageBattle always waits for this parallel query. Only an explicit
     # eventless assignment allows it to proceed directly to MoveBattle.
-    if not is_client_int(area, 1) or not database.player.is_tutorial_complete(db, user):
+    if not is_client_int(area, 1) or not player.is_tutorial_complete(db, user):
         return None
     try:
         if area == grace_battles.FLOWER_AREA:

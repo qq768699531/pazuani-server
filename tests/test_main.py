@@ -31,9 +31,7 @@ from web import account_handler
 from web import account_server
 from game import character_inventory
 from game import character_definitions
-import database
-import database.core
-import database.player
+import game.player
 from host import launcher as server_main
 from client import service
 from client import wire_protocol
@@ -366,7 +364,7 @@ class MainServerTests(unittest.TestCase):
                                "device_id": "test", "character_id": selection, "inviteCode": ""}
                     invalid = self.signed_request(server, service.SAVE_CREATE_PATH, payload, True)
                     invalid.respond.assert_called_once_with(400, {"error": "invalid request"})
-                    self.assertFalse(database.player.save_exists(server.db, payload["user_id"]))
+                    self.assertFalse(game.player.save_exists(server.db, payload["user_id"]))
                     for device in ("test", "different-device"):
                         created = self.signed_request(
                             server, service.SAVE_CREATE_PATH, {**payload, "device_id": device})
@@ -375,8 +373,8 @@ class MainServerTests(unittest.TestCase):
                         decoded = wire_protocol.transform(base64.b64decode(encoded),
                                                           server.original_config[0]).decode()
                         self.assertEqual(json.loads(decoded.split("\n", 2)[2]), {})
-                    self.assertEqual(database.player.starter_selection(server.db, payload["user_id"]), selection)
-                    self.assertEqual(database.player.tutorial_character(server.db, payload["user_id"]), character_id)
+                    self.assertEqual(game.player.starter_selection(server.db, payload["user_id"]), selection)
+                    self.assertEqual(game.player.tutorial_character(server.db, payload["user_id"]), character_id)
                     stock = character_inventory.stock(
                         server.db, payload["user_id"], server.character_catalog)
                     self.assertEqual([row["char_id"] for row in stock], [character_id])
@@ -521,7 +519,7 @@ class MainServerTests(unittest.TestCase):
                         self.assertEqual(json.loads(decoded.split("\n", 2)[2]), {
                             "top_event_id": 1, "start_event_id": 1, "end_event_id": 2,
                             "home_event_id": 2, "area_id": -1, "advPartId": 1})
-                    self.assertEqual(database.player.played_story_events(server.db, payload["user_id"]), [])
+                    self.assertEqual(game.player.played_story_events(server.db, payload["user_id"]), [])
                     for event_type in (0, 1):
                         flag = {**payload, "adv_part_id": 1, "event_type": event_type}
                         invalid = self.signed_request(server, service.ADV_PLAY_FLAG_PATH, flag, True)
@@ -533,7 +531,7 @@ class MainServerTests(unittest.TestCase):
                             decoded = wire_protocol.transform(base64.b64decode(encoded),
                                                               server.original_config[0]).decode()
                             self.assertEqual(decoded.split("\n", 2)[2], "")
-                    self.assertEqual(sorted(database.player.played_story_events(server.db, payload["user_id"])),
+                    self.assertEqual(sorted(game.player.played_story_events(server.db, payload["user_id"])),
                                      [(1, 0), (1, 1)])
                     for adv_part_id, event_type, status in ((9, 1, 404), (1, 4, 404), (1, True, 400)):
                         rejected = self.signed_request(server, service.ADV_PLAY_FLAG_PATH, {
@@ -547,16 +545,16 @@ class MainServerTests(unittest.TestCase):
                         server.character_catalog, server.tutorial_definitions, db=server.db)
                     self.assertEqual(replay["firstTeamList"], [0, 1, 2, 3, 4])
                     self.assertEqual(replay["stockCharaList"][0]["char_id"], starter_ids[(selection + 1) % 3])
-                    self.assertEqual(database.player.tutorial_character(server.db, payload["user_id"]), character_id)
+                    self.assertEqual(game.player.tutorial_character(server.db, payload["user_id"]), character_id)
                     conflict = self.signed_request(
                         server, service.SAVE_CREATE_PATH, {**payload, "character_id": (selection + 1) % 3})
                     conflict.respond.assert_called_once_with(409, {"error": "character inventory conflict"})
-                    self.assertEqual(database.player.starter_selection(server.db, payload["user_id"]), selection)
+                    self.assertEqual(game.player.starter_selection(server.db, payload["user_id"]), selection)
                     if selection == 0:
                         progress = self.signed_request(server, service.TUTORIAL_PROGRESS_UPDATE_PATH, {
                             **payload, "progress": tutorial_rules.TUTORIAL_CLEAR})
                         self.assertEqual(progress.respond.call_args.args[0], 400)
-                        self.assertEqual(database.player.starter_selection(server.db, payload["user_id"]), selection)
+                        self.assertEqual(game.player.starter_selection(server.db, payload["user_id"]), selection)
                     result = self.signed_request(server, "/~app03/v63000/request_battle_clr.php", {
                         **payload, "btlclr_json": '{"area_id":1}', "b_survival": 2, "b_sugoroku": 0,
                         "sugoroku_id": 0, "puzzle_mission_clear_num": 0, "medal_boost_rate": 1.0})
@@ -567,12 +565,12 @@ class MainServerTests(unittest.TestCase):
                     for _ in range(2):
                         cleared = self.signed_request(server, service.TUTORIAL_CLEAR_PATH, payload)
                         cleared.respond.assert_not_called()
-                    self.assertEqual(database.player.starter_selection(server.db, payload["user_id"]), selection)
-                    self.assertFalse(database.player.tutorial_pending(server.db, payload["user_id"]))
-                    self.assertTrue(database.player.is_tutorial_complete(server.db, payload["user_id"]))
+                    self.assertEqual(game.player.starter_selection(server.db, payload["user_id"]), selection)
+                    self.assertEqual(tutorial_rules.title_state(server.db, payload["user_id"]), "completed")
+                    self.assertTrue(game.player.is_tutorial_complete(server.db, payload["user_id"]))
                     retry = self.signed_request(server, service.SAVE_CREATE_PATH, payload)
                     retry.respond.assert_not_called()
-                    self.assertEqual(database.player.starter_selection(server.db, payload["user_id"]), selection)
+                    self.assertEqual(game.player.starter_selection(server.db, payload["user_id"]), selection)
                     after_battle = self.signed_request(server, service.ADV_PART_PATH, story_payload)
                     after_battle.respond.assert_not_called()
                     encoded = after_battle.original_response.call_args.args[0]
@@ -586,7 +584,7 @@ class MainServerTests(unittest.TestCase):
                             played = self.signed_request(server, service.ADV_PLAY_FLAG_PATH, {
                                 **payload, "adv_part_id": 1, "event_type": event_type})
                             played.respond.assert_not_called()
-                    self.assertEqual(sorted(database.player.played_story_events(server.db, payload["user_id"])),
+                    self.assertEqual(sorted(game.player.played_story_events(server.db, payload["user_id"])),
                                      [(1, event_type) for event_type in range(4)])
                 home_payload = {"user_id": "000", "session_id": "private-session",
                                 "device_id": "private-device", "vc": "63000"}
@@ -674,7 +672,7 @@ class MainServerTests(unittest.TestCase):
                 details = json.loads(logs.records[0].getMessage().split("details=", 1)[1])
                 self.assertEqual(details["reason_code"], "save_missing_or_tutorial_state_unsupported")
                 self.assertNotIn("private-session", logs.output[0])
-                self.assertFalse(database.player.save_exists(server.db, "home-no-save"))
+                self.assertFalse(game.player.save_exists(server.db, "home-no-save"))
                 self.signed_request(server, service.SAVE_CREATE_PATH, {
                     **home_payload, "user_id": "home-no-save", "character_id": 0,
                     "inviteCode": ""}).respond.assert_not_called()
@@ -686,31 +684,31 @@ class MainServerTests(unittest.TestCase):
                                        side_effect=StorageConflict("private-rollback")):
                     failed = self.signed_request(server, service.SAVE_CREATE_PATH, rollback)
                 failed.respond.assert_called_once_with(500, {"error": "service unavailable"})
-                self.assertFalse(database.player.save_exists(server.db, "rollback"))
-                self.assertIsNone(database.player.starter_selection(server.db, "rollback"))
+                self.assertFalse(game.player.save_exists(server.db, "rollback"))
+                self.assertIsNone(game.player.starter_selection(server.db, "rollback"))
                 self.signed_request(server, service.SAVE_CREATE_PATH, rollback).respond.assert_not_called()
-                self.assertEqual(database.player.starter_selection(server.db, "rollback"), 0)
+                self.assertEqual(game.player.starter_selection(server.db, "rollback"), 0)
                 concurrent = {**rollback, "user_id": "concurrent"}
                 with ThreadPoolExecutor(max_workers=2) as executor:
                     requests = list(executor.map(
                         lambda value: self.signed_request(server, service.SAVE_CREATE_PATH, {
                             **concurrent, "character_id": value}), (0, 1)))
                 self.assertEqual(sum(not request.respond.called for request in requests), 1)
-                chosen = database.player.starter_selection(server.db, "concurrent")
+                chosen = game.player.starter_selection(server.db, "concurrent")
                 self.assertIn(chosen, (0, 1))
-                self.assertEqual(database.player.tutorial_character(server.db, "concurrent"), starter_ids[chosen])
+                self.assertEqual(game.player.tutorial_character(server.db, "concurrent"), starter_ids[chosen])
                 for selection in (True, -1, 3):
                     rejected = self.signed_request(server, service.SAVE_CREATE_PATH, {
                         "user_id": "invalid", "character_id": selection, "inviteCode": ""})
                     rejected.respond.assert_called_once_with(400, {"error": "invalid request"})
-                    self.assertFalse(database.player.save_exists(server.db, "invalid"))
-                self.assertEqual(database.player.played_story_events(server.db, "missing"), [])
+                    self.assertFalse(game.player.save_exists(server.db, "invalid"))
+                self.assertEqual(game.player.played_story_events(server.db, "missing"), [])
                 missing_save = self.signed_request(server, service.ADV_PLAY_FLAG_PATH, {
                     "user_id": "missing", "session_id": "test", "device_id": "test",
                     "adv_part_id": 1, "event_type": 1})
                 missing_save.respond.assert_called_once_with(409, {"error": "save unavailable"})
                 player_fixtures.create_save(server.db, "legacy", 1)
-                self.assertIsNone(database.player.starter_selection(server.db, "legacy"))
+                self.assertIsNone(game.player.starter_selection(server.db, "legacy"))
                 with self.assertLogs(level="WARNING") as logs:
                     legacy = self.signed_request(server, service.ADV_PART_PATH, {
                         "user_id": "legacy", "session_id": "private-session", "device_id": "private-device",
@@ -767,7 +765,7 @@ class MainServerTests(unittest.TestCase):
     @mock.patch("client.signed_dispatch.OPEN_PATHS", service.IMPLEMENTED_POST_PATHS)
     def test_isolated_story_diagnostics_distinguish_missing_selection_mapping_and_invalid_fields(self):
         server = SimpleNamespace(db=seed_db(), original_config=(b"cipher", b"signature", 63000),
-                                 tutorial_definitions={})
+                                 tutorial_definitions={}, character_catalog={})
         payload = {"user_id": "private-user", "session_id": "private-session",
                    "device_id": "private-device", "adv_part_id": 1, "area_id": -1}
         cases = (
@@ -778,7 +776,7 @@ class MainServerTests(unittest.TestCase):
         for selection, request, status, message in cases:
             with self.subTest(message=message):
                 with (mock.patch.object(service, "supported_character", return_value=3),
-                      mock.patch.object(database.player, "starter_selection", return_value=selection),
+                      mock.patch.object(game.player, "starter_selection", return_value=selection),
                       self.assertLogs(level="WARNING") as logs):
                     handler = self.signed_request(server, service.ADV_PART_PATH, request)
                 self.assertEqual(handler.respond.call_args.args[0], status)
@@ -868,7 +866,7 @@ class MainServerTests(unittest.TestCase):
             db.mysql.verify()
             import database
             player_fixtures.create_save(db, "signed-user", 42)
-            self.assertTrue(database.player.save_exists(db, "signed-user"))
+            self.assertTrue(game.player.save_exists(db, "signed-user"))
             self.assertFalse((runtime / "original-cipher.key").exists())
             self.assertFalse((runtime / "original-signature.key").exists())
 
@@ -973,5 +971,5 @@ class StartupDatabaseProtectionTests(unittest.TestCase):
             story["name"] = "Edited story character"
             definition_fixtures.save_story_character(db, story)
             run_isolated(directory)
-            self.assertTrue(database.player.save_exists(db, "restart"))
+            self.assertTrue(game.player.save_exists(db, "restart"))
             self.assertEqual(character_definitions.load_story_character(db)[32000], story)

@@ -4,7 +4,6 @@ from itertools import groupby
 from sqlalchemy import func, select
 from sqlalchemy.dialects.mysql import insert
 
-from . import core
 from . import card_queries as cards
 from . import tables
 from .core import StorageConflict, require_save
@@ -29,14 +28,6 @@ def _starter_state(user):
     return (select(save.character_id, choice.selection, init.user_id.is_not(None)).select_from(save)
             .outerjoin(choice, choice.user_id == save.user_id)
             .outerjoin(init, init.user_id == save.user_id).where(save.user_id == user))
-
-
-def collection_state(path, user_id):
-    # Stored units remain owned. Read both sets from one snapshot without loading unit data.
-    with core.transaction(path, CharacterInventoryTransaction, write=False) as tx:
-        if not tx.save_exists(user_id):
-            return None
-        return tx.collection_ids(user_id)
 
 
 class CharacterInventoryTransaction(CommanderTransaction):
@@ -88,16 +79,19 @@ class CharacterInventoryTransaction(CommanderTransaction):
         else:
             self.connection.remove(tables.StoredCharacters, user_id=user_id, char_id=character_id, serial_no=serial_no)
 
+    def owned_character(self, user_id, character_id, serial_no):
+        return _read_character(self.connection, user_id, character_id, serial_no)
+
     def synthesis_character(self, user_id, character_id, serial_no, *, stored=False):
         if self.in_storage(user_id, character_id, serial_no) != stored:
             return None
-        return _read_character(self.connection, user_id, character_id, serial_no)
+        return self.owned_character(user_id, character_id, serial_no)
 
     def synthesis_character_in_formation(self, user_id, character_id, serial_no):
         return self.connection.execute(select(Slot.position).where(
             Slot.user_id == user_id, Slot.char_id == character_id, Slot.serial_no == serial_no).limit(1)).fetchone() is not None
 
-    def synthesis_update_character(self, user_id, character_id, serial_no, data):
+    def update_character(self, user_id, character_id, serial_no, data):
         _update_character(self.connection, user_id, character_id, serial_no, data)
 
     def synthesis_delete_character(self, user_id, character_id, serial_no):

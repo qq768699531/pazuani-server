@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { registerHooks } from 'node:module';
 import extension, { allowed } from '../src/admin/directus/directus-extension-pazuani-endpoint/index.js';
-import register, { abilityCommand, characterCommand, storyCommand, poolCommand, checkedChanges } from '../src/admin/directus/directus-extension-pazuani-hook/index.js';
+import register, { abilityCommand, characterCommand, storyCommand, poolCommand, itemCommand } from '../src/admin/directus/directus-extension-pazuani-hook/index.js';
 
 const characters = {
   characters:'武将图鉴', character_models:'武将模型', character_parameters:'武将属性', character_skills:'武将技能'
@@ -133,13 +133,13 @@ test('the shared model resource layout opens the model editor using the characte
 
 test('native item editing requires a complete original and protects identifiers', () => {
   const current = {use_item_id:0, name:'药', txt:'', ctgry_id:0, icon_id:45};
-  const save = changes => checkedChanges({_original:current, ...changes},current);
+  const save = changes => itemCommand('0',{_original:current, ...changes},current);
   assert.equal(allowed('admin','POST','items'),false);
-  assert.deepEqual(save({name:'药水',icon_id:'0'}), {name:'药水',icon_id:0});
+  assert.deepEqual(save({name:'药水',icon_id:'0'}), {route:'items',
+    command:{item_id:0, expected:current, values:{...current,name:'药水',icon_id:0}}});
   assert.equal(save({_original:{...current,name:'旧名'},txt:'新说明'}),null);
   assert.equal(save({_original:{name:'药'},txt:'新说明'}),null);
-  for (const changes of [{}, {item_id:1}, {use_item_id:0}, {name:' '}, {name:'字'.repeat(129)},
-    {txt:'x'.repeat(2049)}, {txt:'\0'}, {icon_id:-1}, {ctgry_id:2**31}, {icon_id:true}])
+  for (const changes of [{}, {item_id:1}, {use_item_id:0}, {icon_id:-1}, {ctgry_id:2**31}, {icon_id:true}])
     assert.throws(()=>save(changes));
 });
 

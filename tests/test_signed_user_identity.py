@@ -12,8 +12,7 @@ from unittest import mock
 
 from web import account_handler
 from web import account_server
-import database
-import database.player
+import game.player
 from client import service
 from client import wire_protocol
 
@@ -74,4 +73,4 @@ class SignedUserIdentityTests(unittest.TestCase):
                   mock.patch.object(account_server.ThreadingHTTPServer, "__init__", return_value=None)):
                 account_server.AccountServer(("127.0.0.1", 53164), db, signed_protocol_enabled=True)
             player_fixtures.create_save(db, "signed-user", 42)
-            self.assertTrue(database.player.save_exists(db, "signed-user"))
+            self.assertTrue(game.player.save_exists(db, "signed-user"))

@@ -5,8 +5,7 @@ import threading
 from urllib.parse import parse_qs
 from weakref import WeakKeyDictionary
 
-from game.character_collection import AWAKENING_ONLY_MODELS, SPECIAL_ART_START
-from database import catalog_queries
+from game import character_collection
 from resources.resource_catalog import ROOT_PATH, ResourceCatalog
 
 
@@ -36,10 +35,6 @@ def _model_images(catalog):
     return images
 
 
-def is_base_model(model):
-    return model < SPECIAL_ART_START and model not in AWAKENING_ONLY_MODELS
-
-
 def choices(db, catalog, query):
     args = parse_qs(query, strict_parsing=True, keep_blank_values=True, max_num_fields=3)
     kind = args.get("kind", [""])[0]
@@ -53,15 +48,10 @@ def choices(db, catalog, query):
     if kind == "portrait":
         # Event actors may also use scene art and costume portraits without avatars.
         images = {key: ["portrait"] for key, parts in images.items() if "portrait" in parts}
-        allowed = set(images)
+        known = allowed = set(images)
     else:
-        allowed = catalog_queries.resource_ids(db, kind)
-    ids = sorted(i for i in allowed.union(images) if search in str(i))
-    complete = getattr(catalog, "complete_models", None)
-    if kind == "model":
-        allowed = {model for model in allowed if is_base_model(model)}
-    if kind == "model" and complete is not None:
-        allowed = allowed.intersection(complete)
+        known, allowed = character_collection.resource_choices(db, kind, getattr(catalog, "complete_models", None))
+    ids = sorted(i for i in known.union(images) if search in str(i))
     start = (int(page) - 1) * _PAGE
     return {"items": [{"id": i, "selectable": i in allowed,
                        "images": sorted(images.get(i, ()))} for i in ids[start:start + _PAGE]],

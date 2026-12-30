@@ -6,7 +6,7 @@ from game import character_definitions
 from game import character_inventory
 from database import core
 from database.activities import Activities
-import database.player
+import game.player
 from game import numeric_rules
 from game.domain.experience import ExperienceCurve
 from . import test_simulated_routes
@@ -45,7 +45,7 @@ class BattleCompositionTests(unittest.TestCase):
             self.assertEqual(len(solo["equip_array"]), 6)
             self.assertEqual(solo, dict(tutorial, equip_array=[*slots, slots[1]]))
             with (mock.patch.object(core, "connect", wraps=core.connect) as lease,
-                  mock.patch.object(database.player, "connect", side_effect=AssertionError("player lease"))):
+                  mock.patch.object(game.player, "connect", side_effect=AssertionError("player lease"))):
                 data = self.post("request_battle_compo", **fields)
                 lease.assert_called_once_with(self.db)
             self.assertEqual(data["equip_array"][:5], slots)

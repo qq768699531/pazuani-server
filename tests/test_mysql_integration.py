@@ -7,10 +7,10 @@ from concurrent.futures import ThreadPoolExecutor
 from tests import definition_fixtures
 from tools import definition_import
 import database.core
-import database.player
+import game.player
 from tests.mysql_instance import instance, test_db
 from database import definitions, tables
-from client import mobage_account
+from game import mobage_account
 
 
 class MySQLIntegrationTests(unittest.TestCase):
@@ -66,13 +66,13 @@ class MySQLIntegrationTests(unittest.TestCase):
                 with database.core.transaction(paths) as db:
                     db.create_save(ids[0], 1)
                     raise RuntimeError("abort")
-            self.assertFalse(database.player.save_exists(paths, ids[0]))
+            self.assertFalse(game.player.save_exists(paths, ids[0]))
             # Return a reader first, then publish a change from another connection.
             with pool.lease() as writer, writer.cursor() as cursor:
-                self.assertFalse(database.player.save_exists(paths, ids[0]))
+                self.assertFalse(game.player.save_exists(paths, ids[0]))
                 cursor.execute("INSERT INTO player_saves VALUES (%s,1)", (ids[0],))
                 writer.commit()
-                self.assertTrue(database.player.save_exists(paths, ids[0]))
+                self.assertTrue(game.player.save_exists(paths, ids[0]))
             with self.assertRaises(database.core.StorageConflict):
                 with database.core.transaction(paths) as db:
                     db.add(tables.MobageAccounts(int(ids[0])))

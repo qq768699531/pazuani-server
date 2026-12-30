@@ -100,7 +100,7 @@ class GraceRoadTests(SignedRequestCase):
         with core.transaction(self.db, CharacterInventoryTransaction) as tx:
             leader = tx.synthesis_character("1", 1, 0)
             leader.update(grace_num=1)
-            tx.synthesis_update_character("1", 1, 0, leader)
+            tx.update_character("1", 1, 0, leader)
         args = dict(area_id=self.areas()[0]["area_id"], cam_mode=True)
         with patch("game.battle_drops.secrets.randbelow", return_value=0):
             self.post("request_battleSeq", **args, help_user_id=-1)

@@ -7,7 +7,7 @@ import database.gacha
 from game import (
     character_collection, character_definitions, character_evolution, character_growth,
     character_inventory, character_synthesis, gacha, grace, missions, puzzle_rules, server_clock,
-    shop_catalog, stock_actions, wallet,
+    shop_catalog, stock_actions, story_progress, wallet,
 )
 from game.event_boards import number
 
@@ -70,7 +70,7 @@ def _evolution(tx, user, action, data, catalog):
     character_definitions.project_awake_model(awake, catalog[dst])
     evolved["awake_param"] = awake
     evolved["skill"] = puzzle_rules.active_skills(evolved["param"], awake["lv"])
-    tx.synthesis_update_character(user, dst, evolved["serial_no"], character_inventory.encode_character(evolved))
+    tx.update_character(user, dst, evolved["serial_no"], character_inventory.encode_character(evolved))
     if tx.synthesis_character_in_formation(user, src, source_sn):
         _replace_evolved_slots(tx, user, catalog, (src, source_sn), (dst, evolved["serial_no"]))
     # MyPageCharaEvolution replaces user_status.ryo with this field.
@@ -132,7 +132,7 @@ def _equipment(tx, user, action, data, catalog, *, preview=False):
                     raise LookupError("missing costume change ticket")
                 tx.put(user, stock_actions.COSTUME_TICKET, tickets - 1)
         unit["costume_change_id"] = model
-    tx.synthesis_update_character(user, char, serial, character_inventory.encode_character(unit))
+    tx.update_character(user, char, serial, character_inventory.encode_character(unit))
     return {}
 
 
@@ -173,3 +173,25 @@ def handle(db, user, action, data, catalog, *, resources=None):
         if action == "syn_cam":
             return character_synthesis.campaign(tx, user)
         raise LookupError("unknown action")
+
+
+def view(db, user, action, data, catalog):
+    with core.transaction(db, Activities) as tx:
+        if action == "shop_item":
+            return {"shop_items": shop_catalog.items(tx.connection)}
+        if not tx.save_exists(user):
+            raise LookupError("missing save")
+        if action == "shop_lucky_bag":
+            return shop_catalog.bags(tx, user, server_clock.unix_seconds())
+        if action == "shop_lucky_bag_contents":
+            return shop_catalog.contents(tx, user, number(data, "bag_id"), server_clock.unix_seconds())
+        if action == "moba_req":
+            return {"moba_num": friends.record_invitations(tx, user, data)}
+        if action == "mission":
+            return missions.sheet(tx, user)
+        if action == "evo_chara":
+            routes = character_evolution.available(tx, user, catalog)
+            return {"em_id_array": [{"em_id": k} for k in sorted(routes)]}
+        if action == "adv_part_chara_get":
+            return story_progress.acquired(db, user, data, tx.ownership(user), catalog)
+        raise LookupError("unknown view")

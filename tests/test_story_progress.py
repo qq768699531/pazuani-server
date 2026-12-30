@@ -2,7 +2,7 @@ import json
 import unittest
 
 from tests import player_fixtures
-import database.player
+import game.player
 from tests.fixtures import publish_story
 from game import story_progress
 from . import test_simulated_routes
@@ -31,14 +31,14 @@ class StoryLookupTests(unittest.TestCase):
         player_fixtures.mark_tutorial_complete(self.db, "1")
         request = "request_adv_part_data"
         self.post(request, adv_part_id=21, area_id=11, http=404)
-        database.player.record_story_played(self.db, "1", 1, 2)
+        game.player.record_story_played(self.db, "1", 1, 2)
         self.assertEqual(self.post(request, adv_part_id=21, area_id=11), self.response)
         self.assertEqual(self.post(request, adv_part_id=83, area_id=-1), self.response)
         self.post(request, adv_part_id=83, area_id=12, http=404)
         self.post(request, adv_part_id=83, area_id=True, http=400)
         self.assertFalse(story_progress.completed(self.row, {(83, 1)}))
         self.assertTrue(story_progress.completed(self.row, {(83, 2)}))
-        self.assertEqual(database.player.played_story_events(self.db, "1"), [(1, 2)])
+        self.assertEqual(game.player.played_story_events(self.db, "1"), [(1, 2)])
 
     def test_schedule_without_any_event_cannot_return_success(self):
         self.response.update(start_event_id=0, end_event_id=0)
@@ -81,7 +81,7 @@ class StoryLookupTests(unittest.TestCase):
         self.row["requires"] = [[1, 2]]
         self.write([self.row], [])
         self.assertEqual(self.post(route, **request), empty)
-        database.player.record_story_played(self.db, "1", 1, 2)
+        game.player.record_story_played(self.db, "1", 1, 2)
         self.assertEqual(self.post(route, **request), dict(
             isAdvPartGet=True, stageNameList=["stage"], charaNameList=[self.catalog[41]["param"]["em_name"]]))
         self.assertEqual(self.post(route, chara_id_list=[73]), empty)

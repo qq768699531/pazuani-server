@@ -97,6 +97,18 @@ def _range(query, column, low, high):
     return query
 
 
+def _identity_match(c, search):
+    number = search.strip().casefold().removeprefix("no.").strip()
+    return or_(func.instr(func.lower(c.name), func.lower(search)) > 0,
+               cast(c.id, String) == search, cast(c.collection_no, String) == number)
+
+
+def identities(db, ids, search):
+    c = tables.Characters
+    condition = c.id.in_(ids) if ids is not None else _identity_match(c, search)
+    return db.execute(select(c.id, c.name, c.collection_no).where(condition))
+
+
 def characters(search, excluded, attribute, star_level, id_min, id_max, collection_no_min, collection_no_max):
     c, p, k = tables.Characters, tables.CharacterParameters, tables.CharacterSkills
     s, o, g = tables.Stars, tables.CharacterSpecialOverrides, tables.CharacterGraceCapabilities
@@ -106,9 +118,7 @@ def characters(search, excluded, attribute, star_level, id_min, id_max, collecti
              .select_from(c).join(p, p.id == c.id).join(k, k.id == c.id).outerjoin(s, s.star_id == c.star_id)
              .outerjoin(o, o.id == c.id).outerjoin(g, g.char_id == c.id))
     if search:
-        number = search.strip().casefold().removeprefix("no.").strip()
-        query = query.where(or_(func.instr(func.lower(c.name), func.lower(search)) > 0,
-                                cast(c.id, String) == search, cast(c.collection_no, String) == number))
+        query = query.where(_identity_match(c, search))
     if excluded:
         query = query.where(c.id.not_in(list(excluded)))
     if attribute is not None:
@@ -131,6 +141,13 @@ def orphaned_model(model, identifier):
     story, models = tables.StoryCharacters, tables.CharacterModels
     return select(select(story.id).where(story.model_id == model).exists()
                   & ~select(models.id).where(models.id != identifier, models.model_id == model).exists())
+
+
+def item_quantities(db, user, keys):
+    item = tables.PlayerItems
+    return dict(db.execute(select(item.item_id, item.num)
+                           .where(item.user_id == user, item.item_id.in_(keys))
+                           .order_by(item.item_id)))
 
 
 def player_items(user):

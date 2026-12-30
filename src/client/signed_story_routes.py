@@ -4,9 +4,7 @@ from game import tutorial as tutorial_rules
 import json
 import logging
 
-from database import core
-from database.restaurant import RestaurantTransaction
-import database.player
+from game import player
 from client import service
 from client.network_response import NETWORK_RESPONSE_ID
 from client.signed_result import business_error, RAID_CODES, require_save, RESPONDED, UNHANDLED
@@ -28,26 +26,20 @@ def dispatch(self, payload):
                                       getattr(self.server, "tutorial_definitions", None), db=self.server.db)
     elif self.path == service.BATTLE_COMPO_PATH:
         user = service.parse_user_id(payload)
-        # Snapshot reads avoid locking both players' inventories. Only encounter() writes.
-        with core.transaction(self.server.db, RestaurantTransaction, write=False) as tx:
-            if database.player.supported_character_in_transaction(tx.connection, user) is None:
-                self.error_reason = "save_missing_or_tutorial_state_unsupported"
-                self.respond(409, {"error": "save unavailable"})
-                return RESPONDED
-            if (any(type(payload.get(key)) is not int
-                    or not -(2 ** 31) <= payload[key] < 2 ** 31
-                    for key in ("help", "discovery"))
-                    or type(payload.get("big_boss")) is not bool):
-                raise ValueError("help and discovery must be 32-bit integers; big_boss must be boolean")
-            if not self.server.character_catalog:
-                self.respond(503, {"error": "battle character data unavailable"})
-                return RESPONDED
-            try:
-                data = battle_party.compose(tx, user, payload["help"], self.server.character_catalog)
-            except LookupError:
-                self.error_reason = "battle_composition_unavailable"
-                self.respond(409, {"error": "battle composition unavailable"})
-                return RESPONDED
+        try:
+            data = battle_party.compose(self.server.db, user, payload.get("help"), payload.get("discovery"),
+                                        payload.get("big_boss"), self.server.character_catalog)
+        except battle_party.MissingCatalog:
+            self.respond(503, {"error": "battle character data unavailable"})
+            return RESPONDED
+        except LookupError:
+            self.error_reason = "battle_composition_unavailable"
+            self.respond(409, {"error": "battle composition unavailable"})
+            return RESPONDED
+        if data is None:
+            self.error_reason = "save_missing_or_tutorial_state_unsupported"
+            self.respond(409, {"error": "save unavailable"})
+            return RESPONDED
     elif self.path == service.MISSION_BATTLE_PATH:
         if not service.record_mission_battle(self.server.db, payload):
             self.error_reason = "mission_battle_missing_or_result_conflict"
@@ -85,7 +77,7 @@ def dispatch(self, payload):
             return RESPONDED
         data = None
     elif (self.path in (service.USE_BP_PATH, service.BIG_BOSS_RESULT_PATH)
-          and database.player.is_tutorial_complete(self.server.db, service.parse_user_id(payload))):
+          and player.is_tutorial_complete(self.server.db, service.parse_user_id(payload))):
         try:
             action = "useBp" if self.path == service.USE_BP_PATH else "bigboss_result"
             return raids.handle(self.server.db, payload["user_id"], action, payload, None)
@@ -166,12 +158,12 @@ def dispatch(self, payload):
         logging.info("Story play flag: adv_part_id=%d event_type=%d",
                      payload["adv_part_id"], payload["event_type"])
         user_id = service.parse_user_id(payload)
-        if not database.player.save_exists(self.server.db, user_id):
+        if not player.save_exists(self.server.db, user_id):
             self.error_reason = "story_play_save_missing"
             self.respond(409, {"error": "save unavailable"})
             return RESPONDED
         part, kind = payload["adv_part_id"], payload["event_type"]
-        if kind not in (0, 1, 2, 3):
+        if kind not in range(len(story_progress.EVENTS)):
             self.error_reason = "story_event_type_not_supported"
             self.respond(404, {"error": "not found"})
             return RESPONDED
@@ -180,7 +172,7 @@ def dispatch(self, payload):
             self.error_reason = "story_adv_part_mapping_missing"
             self.respond(404, {"error": "not found"})
             return RESPONDED
-        if not service.record_tutorial_story_played(self.server.db, payload):
+        if not player.record_story_played(self.server.db, user_id, part, kind):
             self.error_reason = "story_play_save_missing_or_tutorial_state_unsupported"
             self.respond(409, {"error": "tutorial state unavailable"})
             return RESPONDED
@@ -189,7 +181,7 @@ def dispatch(self, payload):
         # FirstPlayDirector calls this after creation. The starter transaction
         # already initialized the save, so retries only verify its state.
         user_id = service.parse_user_id(payload)
-        if (database.player.tutorial_character(self.server.db, user_id) is None
+        if (player.tutorial_character(self.server.db, user_id) is None
                 or not character_inventory.starter_inventory_initialized(self.server.db, user_id)):
             self.error_reason = "pending_tutorial_save_not_initialized"
             self.respond(409, {"error": "tutorial state unavailable"})
@@ -206,17 +198,14 @@ def dispatch(self, payload):
         elif self.path == service.TITLE_PARAM_PATH:
             if not isinstance(payload.get("vc"), str):
                 raise ValueError("vc must be a string")
-            save = service.save_request(
-                self.server.db, service.SAVE_CHECK_PATH, payload)
-            pending = database.player.tutorial_pending(self.server.db, payload["user_id"])
-            completed = database.player.is_tutorial_complete(self.server.db, payload["user_id"])
-            if save["result"] and not pending and not completed:
+            state = tutorial_rules.title_state(self.server.db, service.save_user_id(payload))
+            if state is None:
                 self.error_reason = "save_exists_without_pending_or_completed_tutorial"
                 self.respond(503, {"error": "existing save state unsupported"})
                 return RESPONDED
-            if completed:
+            if state == "completed":
                 title_route = service.TITLE_OPEN_HOME
-            elif pending:
+            elif state == "pending":
                 title_route = service.TITLE_RESUME_TUTORIAL
             else:
                 title_route = service.TITLE_FIRST_PLAY

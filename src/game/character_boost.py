@@ -5,6 +5,7 @@
 import struct
 
 from database import chara_boost as store
+from database.chara_boost import RevisionConflict
 from game import server_clock
 
 

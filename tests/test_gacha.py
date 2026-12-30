@@ -290,7 +290,7 @@ class GachaTests(unittest.TestCase):
         with self.assertRaisesRegex(RuntimeError, "rollback"):
             with core.transaction(self.db, CharacterInventoryTransaction) as transaction:
                 updated = {**self.starter, "lv": 31, "extension": ["modified"]}
-                transaction.synthesis_update_character("a", 7, 0, inventory.encode_character(updated))
+                transaction.update_character("a", 7, 0, inventory.encode_character(updated))
                 raise RuntimeError("rollback")
         self.assertEqual(inventory.stock(self.db, "a"), [self.starter])
 

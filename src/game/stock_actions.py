@@ -52,7 +52,7 @@ def _update_flags(tx, user, pair, unit, action, row):
         unit["favorites"] = value
     else:
         unit["new_flag"] = False
-    tx.synthesis_update_character(user, *pair, unit)
+    tx.update_character(user, *pair, unit)
 
 
 def handle(db, user, action, payload, catalog):

@@ -20,13 +20,13 @@ from urllib.parse import urlencode
 
 from web import account_handler
 from game import character_definitions
-from game import character_inventory
+from game import character_collection, character_inventory
 from database import core
 import database.chara_boost
-import database.player
+import game.player
 from game import gacha
 from game import missions
-from client import mobage_account
+from game import mobage_account
 from game import preferences
 from client import service
 from game import tutorial_catalog
@@ -125,7 +125,7 @@ class PublishedRoutesTests(SignedRequestCase):
                 self.post("request_user_item", http=503)
 
     def test_star_change_preserves_existing_stock_and_home(self):
-        from admin import definitions as admin
+        from game import definition_edits as admin
         self.catalog = character_definitions.load(self.db)
         character_inventory.acquire_starter(self.db, "9", 0, 1, self.catalog)
         player_fixtures.mark_tutorial_complete(self.db, "9")
@@ -144,7 +144,7 @@ class PublishedRoutesTests(SignedRequestCase):
 
     def test_details_require_public_definition_not_inventory_or_synthetic_text(self):
         from .test_character_detail import fixture
-        state = database.character.collection_state(self.db, "1")
+        state = character_collection.collection_state(self.db, "1")
         row = self.catalog[73]
         row["param"].update(fixture()[5]["status"])
         with mock.patch.object(character_inventory, "stock", side_effect=AssertionError("full inventory")):
@@ -164,14 +164,14 @@ class PublishedRoutesTests(SignedRequestCase):
             for key in (41, 300001, 999):
                 for action in ("request_chara_description", "request_chara_status"):
                     self.post(action, em_id=key, http=404)
-        self.assertEqual(database.character.collection_state(self.db, "1"), state)
+        self.assertEqual(character_collection.collection_state(self.db, "1"), state)
 
     def test_description_button_tracks_available_text_for_owned_character(self):
         # The actual detail window reads the inventory / collection flag
         # before it can send request_chara_description.
         row = self.catalog[41]
         row["param"]["has_description"] = True
-        state = database.character.collection_state(self.db, "1")
+        state = character_collection.collection_state(self.db, "1")
 
         def buttons():
             page = self.post("request_mypage_chara_stockchara")["stockCharaList"][0]["param"]
@@ -188,7 +188,7 @@ class PublishedRoutesTests(SignedRequestCase):
         row["description"] = "  "
         self.assertEqual(buttons(), [False] * 4)
         self.post("request_chara_description", em_id=41, http=404)
-        self.assertEqual(database.character.collection_state(self.db, "1"), state)
+        self.assertEqual(character_collection.collection_state(self.db, "1"), state)
 
     def test_access_policy(self):
         from client import signed_dispatch
@@ -200,7 +200,7 @@ class PublishedRoutesTests(SignedRequestCase):
         self.assertIn(service.ADV_PLAY_FLAG_PATH, signed_dispatch.OPEN_PATHS)
         self.assertEqual(self.post("request_savedata_check"), {"result": 1})
         self.post("request_savedata_create", user="new", character_id=0, inviteCode="", http=503)
-        self.assertFalse(database.player.save_exists(self.db, "new"))
+        self.assertFalse(game.player.save_exists(self.db, "new"))
         before = self.post("request_stock")
         for path in service.IMPLEMENTED_POST_PATHS - signed_dispatch.OPEN_PATHS:
             action = path.split("/")[-1].removesuffix(".php")
@@ -281,7 +281,7 @@ class PublishedRoutesTests(SignedRequestCase):
         for index, user in enumerate(("1", "2", "guest")):
             result = self.post(action, user, adv_part_id=6, area_id=-1)
             self.assertEqual(result, rows[index]["stories"][0]["response"])
-            self.assertEqual(database.player.played_story_events(self.db, user), [])
+            self.assertEqual(game.player.played_story_events(self.db, user), [])
         self.post(action, "2", adv_part_id=101, area_id=101, http=404)
         self.post(action, adv_part_id=0, area_id=1, http=404)
         self.post(action, adv_part_id=101, area_id=102, http=404)
@@ -292,10 +292,10 @@ class PublishedRoutesTests(SignedRequestCase):
                                      start_event_id=101, end_event_id=0, home_event_id=0))
         self.assertEqual(self.post(action, adv_part_id=101, area_id=-1), first)
         self.post(action, adv_part_id=102, area_id=-1, http=404)
-        self.assertEqual(database.player.played_story_events(self.db, "1"), [])
-        database.player.record_story_played(self.db, "1", 101, 1)
+        self.assertEqual(game.player.played_story_events(self.db, "1"), [])
+        game.player.record_story_played(self.db, "1", 101, 1)
         self.assertEqual(self.post(action, adv_part_id=102, area_id=-1)["start_event_id"], 102)
-        self.assertEqual(database.player.played_story_events(self.db, "1"), [(101, 1)])
+        self.assertEqual(game.player.played_story_events(self.db, "1"), [(101, 1)])
         self.assertIsNone(self.post("request_set_adv_part_play_flag", adv_part_id=102, event_type=1))
         self.assertEqual(self.post(action, adv_part_id=103, area_id=-1)["start_event_id"], 103)
 
@@ -461,7 +461,7 @@ class PublishedRoutesTests(SignedRequestCase):
                          em_hpmax=1, em_hpnow=1, em_def=0, atk_num=1, em_money=0, em_exp=0))
         self.assertEqual(self.post("request_stock", user="2"), stock)
         self.assertEqual(wallet.balance(self.db, "2"), balance)
-        self.assertEqual(database.player.tutorial_character(self.db, "2"), 73)
+        self.assertEqual(game.player.tutorial_character(self.db, "2"), 73)
 
     def test_new_tutorial_rejects_unsupported_state_mode_and_missing_enemy(self):
         self.post("request_new_tutorial", user="missing", cam_mode=False, http=409)
@@ -469,7 +469,7 @@ class PublishedRoutesTests(SignedRequestCase):
             self.post("request_new_tutorial", user="2", http=400, **fields)
         self.catalog = {73: self.catalog[73]}
         self.post("request_new_tutorial", user="2", cam_mode=False, http=503)
-        self.assertEqual(database.player.tutorial_character(self.db, "2"), 73)
+        self.assertEqual(game.player.tutorial_character(self.db, "2"), 73)
 
     def test_boss_overflow_does_not_expand_home_capacity(self):
         args = dict(chara_id=73, area_id=1, chara_lv=1)
@@ -661,7 +661,7 @@ class SimulationTests(SignedRequestCase):
         inventory_fixtures.initialize_helpers(self.db, self.catalog)
         rows = self.post("request_battle_friend_list", big_boss=False)["drawList"]
         self.assertEqual(len(rows), 4)
-        self.assertEqual(database.player.tutorial_character(self.db, "helper-01"), 73)
+        self.assertEqual(game.player.tutorial_character(self.db, "helper-01"), 73)
         self.assertTrue(player_fixtures.delete_save(self.db, "helper-05"))
         character_inventory.acquire_starter(self.db, "helper-05", 1, 73, self.catalog)
         self.assertEqual(len(self.post("request_battle_friend_list", big_boss=False)["drawList"]), 3)
@@ -753,7 +753,6 @@ class SimulationTests(SignedRequestCase):
         self.assertEqual(self.catalog[2968]["param"]["model_id"], 2968)
 
     def test_costume_list_change_and_cancel_use_wire_indices(self):
-        from game import character_collection
 
         self.give_costume_tickets()
         self.catalog[41]["costume_model_id"] = 300017
@@ -1941,6 +1940,6 @@ class SimulationTests(SignedRequestCase):
             with self.subTest(name=name):
                 self.post(name, expected=mock.ANY)
         self.assertEqual(wallet.balance(self.db, "1"), before)
-        self.assertTrue(database.player.save_exists(self.db, "1"))
+        self.assertTrue(game.player.save_exists(self.db, "1"))
         self.post("request_quest_event_start", em_quest_id=99, expected=2502)
         self.post("request_user_account_delete", http=400)

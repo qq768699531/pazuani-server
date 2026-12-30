@@ -2,7 +2,7 @@
 import tempfile
 import unittest
 
-from admin import items as admin_items
+from game import item_definitions as admin_items
 from web import account_handler
 from tests import test_news_route
 from tests.mysql_instance import test_db

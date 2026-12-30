@@ -12,7 +12,7 @@ from database import core
 from database.activities import Activities
 from database.character import CharacterInventoryTransaction
 import database.core
-import database.player
+import game.player
 from game import character_definitions, character_evolution, character_inventory, tutorial_catalog, wallet
 from tests import fixtures
 from tests.test_simulated_routes import SignedRequestCase
@@ -281,8 +281,8 @@ class GrowthLiveTests(SignedRequestCase):
             self.assertEqual([m["num"] for m in preview["material_array"]], [1, 1])
             self.assertTrue(preview["first_flag"])
             self.compose(user, char, preview)
-            self.assertEqual(database.player.starter_selection(self.db, user), selection)
-            self.assertEqual(database.player.supported_character(self.db, user), char)
+            self.assertEqual(game.player.starter_selection(self.db, user), selection)
+            self.assertEqual(game.player.supported_character(self.db, user), char)
             stock, = self.post("request_mypage_chara", user)["stockCharaList"]
             self.assertEqual((stock["char_id"], stock["lv"], stock["awake_param"]["lv"]), (char + 1, 1, 0))
             setting = self.post("request_user_stock_chara_setting_get", user, em_id=char+1, serial_no=0)
@@ -338,7 +338,7 @@ class GrowthLiveTests(SignedRequestCase):
         with core.transaction(self.db, CharacterInventoryTransaction) as tx:
             leader = tx.synthesis_character(user, 5, 0)
             leader.update(lv=20, exp=1900, grace_num=1, grace=[orb])
-            tx.synthesis_update_character(user, 5, 0, leader)
+            tx.update_character(user, 5, 0, leader)
         self.add_ingredients(["氷丸薬", "氷の枝", "氷の般若仮面", "氷の般若仮面", "氷の家紋",
                               "氷の魂", "氷の魂", "氷の印籠", "氷の印籠", "氷の神酒"], user)
         before = wallet.balance(self.db, user)["money"]

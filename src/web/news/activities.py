@@ -1,9 +1,7 @@
 """Android 6.3.0 WebView paths. Public guides read definitions only, never player saves."""
 from html import escape
 
-from database import campaigns
-from database.core import connect
-from game import battles, challenge_battles as challenge, event_views, quest_campaign, raids, restaurant
+from game import battles, challenge_battles as challenge, event_views, quest_maps, raids, restaurant
 from web.news import HTML_ROOT, SUGOROKU_REWARD_PATH, event_page, sugoroku_rewards
 
 
@@ -63,8 +61,7 @@ def survival(name, db):
         return event_page("生き残り戦の遊び方", section("連戦に挑もう",
                           f"出陣に士気{challenge.SURVIVAL_COST}を使います。全{len(challenge.SURVIVAL)}ステージです。"
                           "途中で撤退しても、クリアしたステージの両は受け取れます。"))
-    with connect(db) as conn:
-        rewards = challenge.survival_rewards(conn.reader(), 0)
+    rewards = challenge.public_survival_rewards(db)
     rows = []
     for reward in rewards:
         label = reward["em_name"]
@@ -81,12 +78,9 @@ def quest(name, db):
     if name == "quest/help":
         return event_page("探索の遊び方", section("地図を進もう", "掲示板で目的地を確認しましょう。鍵を拾い、守衛を倒し、"
                           "扉を開けて両を拾うと、次の地図がある場合は再入場で進めます。"))
-    # A captured QuestParam has no economy (quest_maps._read).
-    with connect(db) as conn:
-        if campaigns.quest_override(conn) is not None:
-            raise LookupError("missing exploration reward")
+    interval, money = quest_maps.point_reward(db)
     return event_page("探索の報酬", section("探索点を集めよう",
-                      f"探索点{quest_campaign.POINT_INTERVAL}点ごとに{quest_campaign.POINT_MONEY}両がメールで届きます。本陣で受け取ってください。"))
+                      f"探索点{interval}点ごとに{money}両がメールで届きます。本陣で受け取ってください。"))
 
 
 def meal(name, db):
