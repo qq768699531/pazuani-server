@@ -2,24 +2,6 @@
 
 发布包顶层为 `server.py`、`game/`、`database/` 和 `tools/`。游戏和资源共用回环 HTTP 监听器。公网游戏使用 HTTPS 443，管理使用 HTTPS 8080。后端连接 MySQL 8。
 
-## 一键发布程序
-
-本地开发仍用 `start.bat` 和隔离测试库。完成对应回归与客户端验收后提交到本地 `main`，无需推送。双击根目录 `publish.bat` 会直接发布并停留显示结果。在 PowerShell 中可用以下命令。
-
-| 命令 | 动作 |
-| --- | --- |
-| `.\publish.bat --offline` | 离线从 Git 提交打包，检查 Python 和 JSON |
-| `.\publish.bat --check` | 只读核对线上基线、变更清单、三个服务和两个公网入口 |
-| `.\publish.bat --apply` | 预检并切换，返回退出码，适合命令行 |
-
-沿用本机 OpenSSH、已核验的主机指纹和 SSH 代理。保留公钥选择文件 `artifacts/pazuani-ssh-10197.pub`。首次基线为已核对的 `7837653`，本地需保留该提交。后续以 `/srv/pazuani/published.json` 的程序摘要为准，允许 CRLF 与 LF 差异。发现线上额外文件、缺失或手工改动时先查明来源。没有变化就退出，不重启。
-
-脚本按 `tools/package_server.py` 的程序清单发布游戏、数据库代码、随包定义、同步工具及 Directus 扩展。正式服原资源通过硬链接复用。禁止就地改写共享资源。测试库、运行配置、密钥、日志、APK 和快照不会上传。依赖变动、库表迁移、资源替换、系统服务安装及 Directus 元数据调整需单独处理。涉及扣费、结算或难度修改时仍须核实受影响场次。脚本对文件名含 battle、raid、campaign、puzzle 或 quest 的变更，在预检和停服后检查 raid_run 与尚未结算的 *.battle 记录，有记录即中止。
-
-发布锁覆盖比对、暂存、停服、目录切换和复查。游戏短暂停服，扩展有变动时同步切换并重启 Directus。检查游戏、Directus、镜像服务及两个 HTTPS 入口的版本与临时凭据响应。上线后另验本次改动入口。
-
-启动或复查失败时脚本尝试自动恢复并复查。若机器中断，先检查打印的 `/srv/pazuani/release-*/` 目录和当前服务。停受影响服务后，将已切换的新目录移到空位置，将该次的 `previous` 放回 `current`，有 `previous-extensions` 时放回 `directus/extensions`。若发布清单已切换，用同次 `previous.json` 恢复 `published.json`，首次发布则移走新清单。启动服务后运行 `--check`。程序恢复不回退玩家账目。
-
 > 门户鉴权仅保护管理入口。部分游戏接口仍信任客户端身份，测试 SDK 可发放物品。
 
 ## 个人试玩入口

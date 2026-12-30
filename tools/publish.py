@@ -1,4 +1,4 @@
-"""Publish the committed server program through the existing OpenSSH agent."""
+"""本地用 start.bat 验收后，提交到 main。双击 publish.bat 直接发布，无需推送。"""
 import argparse
 import io
 import json
@@ -11,6 +11,7 @@ from zipfile import ZipFile, ZIP_DEFLATED
 from package_server import ROOT, program_files
 from publish_remote import digest
 
+# 首次发布用已与正式服核对的提交。打包时需保留这段 Git 历史。
 INITIAL = "7837653614f0eae5bcf30125f14d333cf734871f"
 
 
@@ -23,6 +24,7 @@ def committed(revision):
     with tempfile.TemporaryDirectory() as directory, ZipFile(io.BytesIO(data)) as archive:
         root = Path(directory)
         archive.extractall(root)
+        # 只取程序清单。完整资源包另见 [服务端发布包](../docs/SERVER.md#服务端发布包)。
         return {member: (root / source).read_bytes() for source, member in program_files(root)}
 
 
@@ -51,9 +53,9 @@ def package(check):
 def main():
     parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
     mode = parser.add_mutually_exclusive_group(required=True)
-    mode.add_argument("--check", action="store_true", help="read-only production comparison")
-    mode.add_argument("--apply", action="store_true", help="publish to production")
-    mode.add_argument("--offline", action="store_true", help="validate the package without SSH")
+    mode.add_argument("--check", action="store_true", help="只读比对正式服文件并检查服务和公网接口")
+    mode.add_argument("--apply", action="store_true", help="预检后发布，有变化时短暂停服")
+    mode.add_argument("--offline", action="store_true", help="仅在本机打包并检查 Python 和 JSON")
     args = parser.parse_args()
     data = package(not args.apply)
     if args.offline:
@@ -61,6 +63,7 @@ def main():
     worker = Path(__file__).with_name("publish_remote.py").read_bytes()
     command = ("cd /srv/pazuani && venv/bin/python -IBu -c "
                f"'import sys; exec(sys.stdin.buffer.read({len(worker)}))'")
+    # 保留 artifacts 下的公钥，用它选择 SSH 代理中的密钥。主机指纹须已核验。
     ssh = ["ssh", "-T", "-o", "BatchMode=yes", "-o", "StrictHostKeyChecking=yes",
            "-o", "ConnectTimeout=15", "-o", "IdentitiesOnly=yes", "-i",
            str(ROOT / "artifacts/pazuani-ssh-10197.pub"), "-p", "10197", "root@223.254.150.120"]

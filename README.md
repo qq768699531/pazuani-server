@@ -4,7 +4,7 @@
 
 **后台通过 HTTPS 使用 Directus 数据工作室与游戏管理扩展。** 访客可浏览公开武将图鉴。登录后按角色授予资料编辑或管理权限，玩家数据仅限管理员。公网游戏入口为 HTTPS 443，HTTP 80 以 308 跳转到 443。Directus 管理端和访客图鉴使用 HTTPS 8080。部署步骤见[管理门户](docs/SERVER.md#管理门户)。
 
-开发目录为 `src/game`、`src/database` 和 `tests`，管理网页源码在 `src/game/admin/directus`。本地测试用 `start.bat`。验收后提交到 `main`，双击 [publish.bat](publish.bat) 发布程序到正式服。`publish.bat --check` 只读预检。详见[发布范围与恢复](docs/SERVER.md#一键发布程序)。
+开发目录为 `src/game`、`src/database` 和 `tests`，管理网页源码在 `src/game/admin/directus`。本地测试用 [start.bat](start.bat)，正式发布用 [publish.bat](publish.bat)。
 
 > **游戏端进度**　Android 6.3.0 的 [187 条签名接口中已开放 185 条](docs/V63000_ROUTES.md)。新档完成[四波教程](docs/FIRST_PLAY.md)后，可按顺序推进 [75 话物语](docs/STORY_V63000.md)和[普通合战](docs/NORMAL_CAMPAIGN.md)。随包普通合战有 35 个合战、137 个区域、880 波，排期、数值与掉率包含项目推断。
 >

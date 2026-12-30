@@ -1,4 +1,4 @@
-"""Linux release worker, streamed over SSH. No persistent agent required."""
+"""通过 SSH 执行程序切换。表结构变更另见 [维护窗口](../docs/MYSQL_MIRROR.md#维护窗口变更表结构)。"""
 import hashlib
 import io
 import json
@@ -73,6 +73,7 @@ def probes(base):
 
 
 def healthy(expected):
+    # [两个公网入口](../docs/SERVER.md#个人试玩入口) 共用后端。发布后仍需实测改动入口。
     for attempt in range(12):
         try:
             for host in ("223.254.150.120", "223-254-150-120.sslip.io"):
@@ -91,6 +92,7 @@ def healthy(expected):
 
 
 def check_sessions(changes):
+    # 文件名只能筛出部分变更。调整难度、扣费或结算时另核实受影响的场次。
     if not any(any(word in name for word in ("battle", "raid", "campaign", "puzzle", "quest"))
                for name in changes):
         return
@@ -104,6 +106,9 @@ def check_sessions(changes):
 
 
 def switch(base, stage, services, validate):
+    # 断电后先停受影响服务，按下方映射将本次 previous* 目录放回原位。
+    # 若清单已切换，用 previous.json 恢复 published.json，首次则移走新清单。
+    # 启动后运行 publish.bat --check。程序回滚不回退玩家账目。
     pairs = [(base / "current", stage / "program", stage / "previous")]
     if "pazuani-directus" in services:
         pairs.append((base / "directus/extensions", stage / "extensions", stage / "previous-extensions"))
@@ -170,6 +175,7 @@ def publish(base, archive):
         shutil.copytree(program / EXT, stage / "extensions")
         if differences(inventory(program / EXT), inventory(stage / "extensions")):
             raise RuntimeError("extension staging mismatch")
+    # 新旧程序共享资源文件，更新资源时须替换文件，不能原地写入。
     shutil.copytree(base / "current/game/assets", program / "game/assets", copy_function=os.link)
     manifest = dict(revision=info["revision"], files=new)
     (stage / "manifest.json").write_text(json.dumps(manifest))
