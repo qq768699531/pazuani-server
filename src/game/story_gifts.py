@@ -2,9 +2,10 @@
 
 import hashlib
 import json
+
 from database import core
-from database.activities import Activities
 from database import definitions as definition_database
+from database.activities import Activities
 from game import server_clock, shop_limits
 
 
@@ -99,9 +100,7 @@ def claim(db, user_id, adv_part_id, event_type, gift_id, catalog):
             count = (item[0] if item else 0) + gift["evolveitem_num"]
             if count > shop_limits.saved_limits(transaction, user_id)["evo_item_max"]:
                 raise OverflowError("evolution item limit exceeded")
-            if item:
-                transaction.set_gift_item_count(user_id, gift["evolveitem_id"], count)
-            else:
-                transaction.add_gift_item(user_id, gift["evolveitem_id"], count, server_clock.unix_seconds(), properties)
+            transaction.save_material(user_id, gift["evolveitem_id"], count, server_clock.unix_seconds(),
+                                      properties, acquired=True)
             transaction.record_story_gift_claim(key, _gift_hash(gift))
         return {"advPartPresent": _response(transaction, user_id, gift, True)}

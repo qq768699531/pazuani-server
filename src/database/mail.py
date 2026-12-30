@@ -1,14 +1,14 @@
 from sqlalchemy import and_, case, delete, func, select, update
 
 from . import tables
-from .core import StorageConflict, require_save
+from .core import StorageConflict
 from .activities import Activities
 from .tables import ActivityProgress as Metric, MailRewards as Reward, PlayerMail as Mail
 
 _MATCH = and_(Mail.user_id == Reward.user_id, Mail.uid == Reward.uid)
 
 
-def mail_details(db, user, uid=None):
+def mail_details(db, user, uid=None, *, limit=None):
     columns = (Mail.subject, Mail.body, Mail.received_at, Mail.is_html, Mail.opened, Reward.money,
                Reward.anitama, Reward.claimed, Reward.item_id, Reward.item_num)
     if uid is None:
@@ -16,7 +16,7 @@ def mail_details(db, user, uid=None):
     query = select(*columns).select_from(Mail).outerjoin(Reward, _MATCH).where(Mail.user_id == user)
     if uid is not None:
         return db.execute(query.where(Mail.uid == uid)).fetchone()
-    return db.execute(query.order_by(Mail.received_at.desc(), Mail.uid.desc()).limit(100)).fetchall()
+    return db.execute(query.order_by(Mail.received_at.desc(), Mail.uid.desc()).limit(limit)).fetchall()
 
 
 def update_unclaimed_reward(db, user, uid, money, anitama):
@@ -29,28 +29,29 @@ def update_message(db, user, uid, values):
 
 
 class MailTransaction(Activities):
-    def insert_mail(self, user_id, uid, subject, body, received_at, is_html, money, anitama, *,
-                    item_id, item_num, limit):
-        require_save(self.connection, user_id)
-        expired = [row[3] for row in self.mail_page(user_id, 2**31 - 1, limit - 1)]
-        if expired:
-            for model in (Mail, Reward):
-                self.connection.execute(delete(model).where(model.user_id == user_id, model.uid.in_(expired)))
-            self.connection.execute(delete(Metric).where(
-                Metric.user_id == user_id, Metric.metric.in_(["mail.character." + key for key in expired])))
-        self.connection.add(tables.PlayerMail(user_id, uid, subject, body, received_at, is_html, 0))
-        self.add_mail_reward(user_id, uid, money, anitama, item_id, item_num)
+    def mail_ids_after(self, user, offset):
+        query = (select(Mail.uid).where(Mail.user_id == user)
+                 .order_by(Mail.received_at.desc(), Mail.uid.desc()).offset(offset))
+        return [uid for uid, in self.connection.execute(query)]
+
+    def delete_mail(self, user, keys, metrics):
+        for model in (Mail, Reward):
+            self.connection.execute(delete(model).where(model.user_id == user, model.uid.in_(keys)))
+        self.connection.execute(delete(Metric).where(Metric.user_id == user, Metric.metric.in_(metrics)))
+
+    def insert_mail(self, user_id, uid, subject, body, received_at, is_html):
+        self.connection.add(Mail(user_id, uid, subject, body, received_at, is_html, 0))
 
     def add_mail_reward(self, user_id, uid, money, anitama, item_id, item_num):
         if not self.connection.exists(tables.PlayerMail, user_id=user_id, uid=uid):
             raise StorageConflict("mail not found")
         self.connection.add(tables.MailRewards(user_id, uid, money, anitama, item_id, item_num, 0))
 
-    def unclaimed_rewards(self, user_id, uid):
+    def unclaimed_rewards(self, user_id, uid, character_prefix):
         query = (select(Reward.uid, Reward.money, Reward.anitama, Reward.item_id, Reward.item_num, Metric.value)
                  .select_from(Reward).join(Mail, _MATCH)
                  .outerjoin(Metric, and_(Metric.user_id == Reward.user_id,
-                                         Metric.metric == func.concat("mail.character.", Reward.uid)))
+                                         Metric.metric == func.concat(character_prefix, Reward.uid)))
                  .where(Reward.user_id == user_id, Reward.claimed == 0, Mail.opened == 0))
         if uid is not None:
             query = query.where(Reward.uid == uid)

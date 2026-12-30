@@ -1,3 +1,5 @@
+from game.player import usable_item_count
+from game import counters, orders
 from game.friends import change_friendship
 from game import draw_pools
 from database.friends import Friends
@@ -529,9 +531,9 @@ class PublishedRoutesTests(SignedRequestCase):
             hit = hits[0]
             self.assertEqual(hits[1], hit)
             self.assertTrue(hit["boss_get"])
-            with mock.patch.object(Activities, "lookup", autospec=True, side_effect=Activities.lookup) as lookup:
+            with mock.patch.object(Activities, "order_details", autospec=True, side_effect=Activities.order_details) as lookup:
                 self.assertEqual(hit, self.post("apply_bill_boss_gacha", transaction_id=order))
-                lookup.assert_called_once_with(mock.ANY, "1", order, "boss_gacha")
+                lookup.assert_called_once_with(mock.ANY, "1", order, "boss_gacha", orders.CANCELED)
             pick.assert_called_once()
         self.assertEqual(wallet.balance(self.db, "1"), balance)
         from client import mobage_bank
@@ -1093,7 +1095,7 @@ class SimulationTests(SignedRequestCase):
             def grant(n):
                 if kind == "limited_friend":
                     with core.transaction(self.db, Activities) as tx:
-                        tx.add("1", "friend", n * 100)
+                        counters.add(tx, "1", "friend", n * 100)
                 else:
                     self.grant_material(kind, n)
             grant(9)
@@ -1176,7 +1178,7 @@ class SimulationTests(SignedRequestCase):
         self.post("request_friend_gacha", gacha_id=3, num=1, use_item=1, app_time=-1)
         self.assertEqual(self.post("request_gacha_param2")["rare"]["num"], 0)
         with core.transaction(self.db, Activities) as tx:
-            self.assertEqual(tx.item_count("1", 3), 0)
+            self.assertEqual(usable_item_count(tx, "1", 3), 0)
 
     def test_gold_ticket_ten_draw_without_optional_daruma_types(self):
         self.enable_tab("gold", 73)

@@ -3,8 +3,6 @@ import json
 
 from . import core, tables
 
-_CONFLICT = "剧情已被其他操作更新，请重新打开页面后编辑"
-
 
 def _read(conn):
     row = conn.get(tables.StoryEdits, id=1)
@@ -25,12 +23,7 @@ def snapshot(db):
         return rows, actors, _read(conn)
 
 
-def save(db, changes, expected):
-    if type(expected) is not int or expected != changes["revision"]:
-        raise ValueError(_CONFLICT)
-    payload = json.dumps(dict(changes, revision=expected + 1), ensure_ascii=False)
-    with core.transaction(db) as conn:
-        changed = conn.change(tables.StoryEdits, dict(revision=expected + 1, payload=payload),
-                              id=1, revision=expected)
-        if changed.rowcount != 1:
-            raise ValueError(_CONFLICT)
+def update_edits(conn, changes, expected):
+    payload = json.dumps(changes, ensure_ascii=False)
+    return conn.change(tables.StoryEdits, dict(revision=changes["revision"], payload=payload),
+                       id=1, revision=expected).rowcount

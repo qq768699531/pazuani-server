@@ -164,7 +164,7 @@ def offer(tx, user, char_id, serial_no, options):
     """Replace the previous choice inside the same transaction as battle clear."""
     pending = None
     if options and char_id not in FOX_IDS:
-        unit = tx.synthesis_character(user, char_id, serial_no)
+        unit = character_inventory.stock_instance(tx, user, char_id, serial_no)
         if unit and unit["grace_num"]:
             pending = dict(target=_target(unit), options=options)
     tx.store(user, _OFFER, pending)
@@ -181,11 +181,11 @@ def _foxes(inv, user, unit, data):
             continue
         if -1 in key or key in sources or key == (unit["char_id"], unit["serial_no"]):
             raise ValueError("invalid materials")
-        source = inv.synthesis_character(user, *key)
+        source = character_inventory.stock_instance(inv, user, *key)
         if key[0] in FOX_IDS and source and source["favorites"]:
             raise character_inventory.FavoriteError("favorite fox")
         if (key[0] not in FOX_IDS or not source
-                or inv.synthesis_character_in_formation(user, *key)
+                or inv.in_formation(user, *key)
                 or key == (inv.starter_character(user)[0], 0)):
             raise LookupError("protected or missing fox")
         sources[key] = source["grace"]
@@ -230,7 +230,7 @@ def equip(tx, user, unit, action, data, ids):
         foxes = _foxes(tx, user, unit, data)
         unit["grace"] = _select(chosen, current, foxes.values())
         for key in foxes:
-            tx.synthesis_delete_character(user, *key)
+            tx.delete_character(user, *key)
     else:
         available = current + pending["options"] if matches else current
         unit["grace"] = _select(chosen, available, ())

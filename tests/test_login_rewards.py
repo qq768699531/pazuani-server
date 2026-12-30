@@ -1,3 +1,4 @@
+from game.automatic_rewards import CHARACTER_ATTACHMENT
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 from unittest import mock
@@ -115,7 +116,7 @@ class LoginRewardTests(SignedRequestCase):
             messages = self.post("request_mail_list", page=1)["mailList"]
             self.assertEqual(len(messages), month-1)
             with core.transaction(self.db, MailTransaction, write=False) as tx:
-                row, = tx.unclaimed_rewards("1", messages[0]["uid"])
+                row, = tx.unclaimed_rewards("1", messages[0]["uid"], CHARACTER_ATTACHMENT)
                 self.assertEqual(row[1:3], (wallet.MAX_INT, 0) if month == 2 else (0, wallet.MAX_INT))
                 self.assertEqual(row[3:], (None, 0, None))
             preview = self.post("request_mail_open", uid=messages[0]["uid"])

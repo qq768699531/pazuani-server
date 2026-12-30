@@ -6,15 +6,11 @@ from copy import deepcopy
 
 from database import core
 from database.activities import Activities
-from game import commander_state
-from game import gacha
-from game import numeric_rules
-from game import recovery
-from game import server_clock
-from game import shop_limits
-from game import tutorial_catalog
-from game import wallet
+from game import (
+    commander_state, gacha, numeric_rules, recovery, server_clock, shop_limits, tutorial_catalog, wallet,
+)
 from game.domain.numeric_rules import commander_cumulative_experience_for_level
+from game.player import consume_item
 
 # Battle writes can lock overlapping formation rows and empty run
 # ranges even for unrelated players. Queue before taking a DB lease.
@@ -99,7 +95,7 @@ def use_item(db, user, payload):
         item, count = payload.get("item_id"), payload.get("num")
         if type(item) is not int or not 0 <= item < 2**31 or type(count) is not int or not 1 <= count <= 99:
             raise ValueError("invalid item")
-        kind = tx.consume(user, item, count)
+        kind = consume_item(tx, user, item, count)
         if kind != item:
             raise LookupError("inconsistent item type")
         if kind in shop_limits.EXPANSIONS:

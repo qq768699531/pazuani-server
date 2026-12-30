@@ -4,6 +4,7 @@ import copy
 from database import catalog_queries, core
 from database.character import CharacterInventoryTransaction
 from game import character_growth
+from game.domain.numeric_rules import is_client_int
 
 
 # [立绘依据](../../docs/COSTUME_EVIDENCE.md) 同名或仅有立绘不能证明独立武将身份。
@@ -18,8 +19,10 @@ def is_base_model(model):
 
 def resource_choices(db, kind, complete):
     ids = catalog_queries.resource_ids(db, kind)
-    if kind != "model":
+    if kind == "special":
+        ids = {index + 1 for index in ids if 0 <= index < 20}
         return ids, ids
+    ids = {model for model in ids if is_client_int(model, minimum=1)}
     allowed = {model for model in ids if is_base_model(model)}
     return ids, allowed if complete is None else allowed.intersection(complete)
 

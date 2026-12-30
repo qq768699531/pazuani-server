@@ -402,9 +402,9 @@ class Fc2Tests(unittest.TestCase):
                                 catalog)
         play_actions.handle(paths, "new", "evo_compo", data, catalog)
         with core.transaction(paths, CharacterInventoryTransaction, write=False) as tx:
-            self.assertIsNone(tx.synthesis_character("new", 3, 1))
-            self.assertIsNotNone(tx.synthesis_character("new", 3, 0))
-            evolved = tx.synthesis_character("new", 4, 0)
+            self.assertIsNone(character_inventory.stock_instance(tx, "new", 3, 1))
+            self.assertIsNotNone(character_inventory.stock_instance(tx, "new", 3, 0))
+            evolved = character_inventory.stock_instance(tx, "new", 4, 0)
             self.assertEqual(evolved["awake_param"], preview["awake_param"])
             self.assertTrue(set(evolved["param"]).isdisjoint(puzzle_rules.AWAKE_THRESHOLDS))
             self.assertEqual(len(evolved["skill"]), 2)

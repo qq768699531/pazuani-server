@@ -1,4 +1,6 @@
 """Signed Grace Road requests on the production definition set."""
+from game.player import usable_item_count
+from game import character_inventory
 import json
 from unittest.mock import patch
 
@@ -67,7 +69,7 @@ class GraceRoadTests(SignedRequestCase):
         for _ in range(2):
             self.assertEqual(self.post("request_unlock_keybattle", val00=stage_id)["iResultNo"], 0)
         with core.transaction(self.db, Activities) as tx:
-            self.assertEqual(tx.item_count("1", 27), 1)
+            self.assertEqual(usable_item_count(tx, "1", 27), 1)
         opened, = [s for s in events() if s["stage_id"] == stage_id]
         self.assertEqual(opened["used_key_num"], 0)
         area, = self.post("request_mypage_area", stage_id=stage_id, cam_mode=True)["area_array"]
@@ -98,7 +100,7 @@ class GraceRoadTests(SignedRequestCase):
 
     def test_leader_can_select_exactly_one_rolled_blessing(self):
         with core.transaction(self.db, CharacterInventoryTransaction) as tx:
-            leader = tx.synthesis_character("1", 1, 0)
+            leader = character_inventory.stock_instance(tx, "1", 1, 0)
             leader.update(grace_num=1)
             tx.update_character("1", 1, 0, leader)
         args = dict(area_id=self.areas()[0]["area_id"], cam_mode=True)
@@ -113,7 +115,7 @@ class GraceRoadTests(SignedRequestCase):
         request["grace_id_array"] = "[9999999]"
         self.post("request_grace_equip", **request, expected=400)
         with core.transaction(self.db, CharacterInventoryTransaction, write=False) as tx:
-            self.assertEqual(tx.synthesis_character("1", 1, 0)["grace"], options[:1])
+            self.assertEqual(character_inventory.stock_instance(tx, "1", 1, 0)["grace"], options[:1])
 
     def test_changing_formation_invalidates_only_the_unpaid_sequence(self):
         args = dict(area_id=self.areas()[0]["area_id"], cam_mode=True)

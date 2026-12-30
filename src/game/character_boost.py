@@ -9,7 +9,7 @@ from database.chara_boost import RevisionConflict
 from game import server_clock
 
 
-STAGES = store.STAGES
+STAGES = ("normal_stage", "bigboss_stage", "survival_stage", "tough_enemy_stage")
 FIELDS = {"chara_id", "start_date", "end_date", "atk_rate", *STAGES}
 
 
@@ -46,10 +46,21 @@ def validate(rows, catalog):
             raise ValueError(f"武将 ID {key} 的加成时间重叠")
 
 
+def _decode(rows):
+    result = []
+    for row in rows:
+        flags = {stage: getattr(row, stage) for stage in STAGES}
+        if any(flag not in (0, 1) for flag in flags.values()):
+            raise ValueError("invalid character boost stage")
+        result.append(dict(chara_id=row.chara_id, start_date=row.start_date, end_date=row.end_date,
+                           atk_rate=row.atk_rate, **{key: bool(value) for key, value in flags.items()}))
+    return result
+
+
 def active(db, catalog):
     if not catalog:
         raise ValueError("武将定义尚未加载")
-    rows = store.active(db, server_clock.unix_seconds())
+    rows = _decode(store.active(db, server_clock.unix_seconds()))
     validate(rows, catalog)
     return rows
 
@@ -58,8 +69,10 @@ def configuration(db, catalog, changes=None):
     if not catalog:
         raise ValueError("武将定义尚未加载")
     if changes is None:
-        return store.read(db)
-    if not isinstance(changes["expected"], str) or not changes["expected"]:
-        raise ValueError("缺少武将加成配置版本")
-    validate(changes["rows"], catalog)
-    return store.save(db, changes["rows"], changes["expected"])
+        rows, revision = store.read(db)
+    else:
+        if not isinstance(changes["expected"], str) or not changes["expected"]:
+            raise ValueError("缺少武将加成配置版本")
+        validate(changes["rows"], catalog)
+        rows, revision = store.save(db, changes["rows"], changes["expected"])
+    return _decode(rows), revision

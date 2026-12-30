@@ -7,9 +7,7 @@ from datetime import datetime, timezone
 
 from database import core
 from database.activities import Activities
-from game import gifts, login_rewards
-from game import automatic_rewards
-from game import server_clock
+from game import automatic_rewards, counters, gifts, login_rewards, server_clock
 
 
 # MyPageLoginEventWinTask uses a private switch, not GlobalWork.UserItemType.
@@ -47,7 +45,7 @@ def request(db, user, mode):
         day, elapsed = divmod(now, 86400)
         if state[1] and mode == 0:
             # Count the MyPageLoginEventWinTask request as a visit even without a reward sheet.
-            tx.put(user, "login.last", now)
+            counters.put(tx, user, "login.last", now)
             gifts.login(tx, user, now)
         month = today.strftime("%Y-%m")
         try:
@@ -71,9 +69,9 @@ def request(db, user, mode):
             if tx.value(user, "login.day", -1) >= day or count == len(rows):
                 return response
             response["getItemLogin"] = _grant(tx, user, today, rows[count])
-            tx.put(user, "login.day", day)
-            count = tx.put(user, metric, count + 1)
-            response["countLoginTotal"] = tx.put(user, "login.total", total + 1)
+            counters.put(tx, user, "login.day", day)
+            count = counters.put(tx, user, metric, count + 1)
+            response["countLoginTotal"] = counters.put(tx, user, "login.total", total + 1)
 
         # Six visible cells. The last page overlaps the preceding one in short months.
         page_index = max(count - 1, 0) // 6

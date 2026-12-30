@@ -2,12 +2,12 @@
 # 第 71 回玩家记录确认同格奖励和免费重掷，金额与重试规则由项目设定。
 # [资料来源](../../docs/SOURCES.md#活动与协战)
 
-from game.automatic_rewards import deliver_mail
 import secrets
 from datetime import datetime, timezone
 
 from database import core, gift_store
-from game import battles, character_inventory, friends, numeric_rules, server_clock, wallet
+from game import battles, character_inventory, counters, friends, numeric_rules, server_clock, wallet
+from game.automatic_rewards import deliver_mail
 
 COINS = {3: 20, 5: 40, 7: 60}
 GIFT = 20
@@ -71,12 +71,12 @@ def _list(data, key, *, unique=True):
 def _box(tx, user, mode):
     # Both 6.3.0 gift lists render name verbatim for money (0x6827D0, 0x6900E4).
     items = []
-    for uid, name, self_sent in tx.inbox(user, mode):
+    for uid, name, sender in tx.inbox(user, mode):
         item = dict(uid=uid, name=f"{GIFT}両", num=GIFT, friend_name=name, icon_id=4,
                     isMoney=True, received_flag=False)
         if mode == "quest":
             # 0x682838 switches between a chest and the sender's name.
-            item["is_from_tresure_box"] = bool(self_sent)
+            item["is_from_tresure_box"] = sender == user
         items.append(item)
     return {mode + "_present": items, mode + "_present_num": len(items)}
 
@@ -84,7 +84,8 @@ def _box(tx, user, mode):
 def claim_presents(tx, user, mode, data):
     ids = _list(data, "uid_list")
     for uid in ids:
-        tx.claim(user, mode, uid)
+        if not tx.claim(user, mode, uid):
+            raise LookupError("gift already claimed or missing")
     if ids:
         wallet.change(tx, user, money=GIFT * len(ids))
     return _box(tx, user, mode)
@@ -113,7 +114,7 @@ def quest_present(tx, user, data, prefix, uid):
         else:
             full, sent = _deliver(tx, user, target, "quest", server_clock.unix_seconds() // 86400)
             if sent:
-                tx.put(user, receipt, 1)
+                counters.put(tx, user, receipt, 1)
     return dict(_box(tx, user, "quest"), is_stock_max=full, is_not_add=not sent)
 
 
@@ -163,7 +164,7 @@ def social(transaction, user, mode, catalog, prefix):
 def roll(tx, user):
     # GetPlayerMoveNum sums the complete array, so a single die is a single value.
     tx.store(user, LANDING, None)
-    tx.put(user, DICE, secrets.randbelow(DIE_SIDES)+1)
+    counters.put(tx, user, DICE, secrets.randbelow(DIE_SIDES)+1)
 
 
 def _cell(pos):
@@ -225,10 +226,10 @@ def handle(tx, user, action, data, catalog, area):
             on_friend = AGAIN in (tx.snapshot(user, FRIEND_CELLS) or [])
             if on_friend:
                 wallet.change(tx, user, money=FRIEND_STEP["num"])
-            tx.put(user, "sugoroku.again_friend", int(on_friend))
-            tx.put(user, "sugoroku.pos", AGAIN)
-            tx.put(user, "sugoroku.left", 0)
-            tx.put(user, "sugoroku.again", 1)
+            counters.put(tx, user, "sugoroku.again_friend", int(on_friend))
+            counters.put(tx, user, "sugoroku.pos", AGAIN)
+            counters.put(tx, user, "sugoroku.left", 0)
+            counters.put(tx, user, "sugoroku.again", 1)
             roll(tx, user)
         return {"dice_no_table": [tx.value(user, DICE)]}
     if action == "sugoroku_user_update":
@@ -249,11 +250,11 @@ def handle(tx, user, action, data, catalog, area):
                 or request["add_lap_num"] != int(goal) or request["mass_id"] != _cell(new)["mass_id"]):
             raise LookupError("invalid landing")
         coins = COINS.get(new, 0) + _friend_step(tx, user, data, new, left)
-        tx.put(user, DICE, 0)
-        tx.put(user, "sugoroku.left", left)
-        tx.put(user, "sugoroku.pos", new)
-        tx.put(user, "sugoroku.again", 0)
-        tx.put(user, "sugoroku.again_friend", 0)
+        counters.put(tx, user, DICE, 0)
+        counters.put(tx, user, "sugoroku.left", left)
+        counters.put(tx, user, "sugoroku.pos", new)
+        counters.put(tx, user, "sugoroku.again", 0)
+        counters.put(tx, user, "sugoroku.again_friend", 0)
         if new == PRESENT:
             tx.store(user, "sugoroku.gift", dict(em_item_type=0, em_id=0, em_num=GIFT, em_level=0, em_awake=0))
         if coins:
@@ -262,7 +263,7 @@ def handle(tx, user, action, data, catalog, area):
             _restore_bp(tx, user, new)
         name = ""
         if goal:
-            laps = tx.add(user, "sugoroku.laps", 1)
+            laps = counters.add(tx, user, "sugoroku.laps", 1)
             name, money, key = _lap_prize(tx, laps)
             mail_prize(tx, user, f"sugoroku-1-{laps}", "すごろく周回報酬", f"{laps}周目達成の報酬\n{name}",
                        money, item_id=key)
@@ -271,7 +272,7 @@ def handle(tx, user, action, data, catalog, area):
         return response
     if action != "sugoroku":
         raise LookupError("invalid board action")
-    tx.put(user, "sugoroku.joined", 1)
+    counters.put(tx, user, "sugoroku.joined", 1)
     identity = player(tx, user, catalog)
     identity.update(pos_id=pos, dice_throw_flag=bool(dice), lap_num=laps, move_cnt=tx.value(user, "sugoroku.left"))
     board = social(tx, user, "sugoroku", catalog, "sugoroku.")

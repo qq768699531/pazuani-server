@@ -309,7 +309,7 @@ class MainServerTests(unittest.TestCase):
                 missing.respond.assert_called_once_with(409, {"error": "save unavailable"})
                 player_fixtures.create_save(server.db, "no-selection", 1)
                 with core.transaction(server.db, CharacterInventoryTransaction) as transaction:
-                    transaction.begin_starter_save("no-instance", 0, 1)
+                    character_inventory.begin_starter_save(transaction, "no-instance", 0, 1)
                     transaction.initialize_commander_experience("no-instance", 0)
                 for broken_user in ("no-selection", "no-instance"):
                     for path, payload in (

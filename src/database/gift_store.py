@@ -75,16 +75,16 @@ def revision(conn):
     return str(conn.fetch(tables.GiftRevision, tables.GiftRevision.revision, id=1).fetchone()[0])
 
 
-def return_campaigns(conn, now, offline_days):
-    query = select(Campaign.id).where(Campaign.kind == "return", Campaign.starts <= now,
+def campaigns_by_absence(conn, kind, now, offline_days):
+    query = select(Campaign.id).where(Campaign.kind == kind, Campaign.starts <= now,
                                       Campaign.ends > now, Campaign.offline_days <= offline_days)
     return [key for key, in core.session(conn).reader(shared=True).execute(query)]
 
 
-def scheduled_rewards(reader, character, now):
+def scheduled_rewards(reader, kind, resource_id, now):
     query = (select(Campaign.id, Reward.ordinal, Reward.unit_level)
              .join(Reward, Reward.campaign == Campaign.id)
-             .where(Campaign.ends > now, Reward.kind == "character", Reward.resource_id == character)
+             .where(Campaign.ends > now, Reward.kind == kind, Reward.resource_id == resource_id)
              .order_by(Campaign.position_no, Reward.ordinal))
     return reader.execute(query).fetchall()
 

@@ -1,4 +1,5 @@
 """Exercise v63000 mission starts, debits, rewards and retries on isolated MySQL."""
+from game.player import usable_item_count
 import json
 import tempfile
 from concurrent.futures import ThreadPoolExecutor
@@ -24,7 +25,7 @@ class ChallengeTests(SignedRequestCase):
 
     def count(self, item):
         with core.transaction(self.db, Activities) as tx:
-            return tx.item_count("1", item)
+            return usable_item_count(tx, "1", item)
 
     def test_reciprocal_challenge_helpers_can_start_and_resume(self):
         self.simultaneous_starts((2, 1))
@@ -68,7 +69,7 @@ class ChallengeTests(SignedRequestCase):
                     both("request_tough_enemy_user_update", tough_enemy_id=1, difficulty=0, damage=500,
                          medal_log10=2, medal_boost_rate=1)
                     with core.transaction(self.db, Activities) as tx:
-                        self.assertEqual([tx.item_count(user, 19) for user in ("1", "2")], [200, 200])
+                        self.assertEqual([usable_item_count(tx, user, 19) for user in ("1", "2")], [200, 200])
                 else:
                     both("request_survival_area_clear", survival_id=1, difficulty=1, area_index=0,
                          reward_id=1, cam_mode=True)

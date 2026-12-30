@@ -3,7 +3,7 @@
 from collections import Counter
 
 from database import definitions, gift_store
-from game import grace, gifts
+from game import gifts, grace
 
 # Existing project rate. MyPageUICharaEvolutionConfirm reads Rarity.em_needmoneyev.
 FEE = 100
@@ -18,7 +18,7 @@ def routes(db, catalog):
 
 def available(tx, user, catalog):
     """Only show resolved routes with a complete, published material recipe."""
-    owned = tx.evolution_candidates(user)
+    owned = tx.stock_ids(user)
     materials = {m["id"]: m for m in gift_store.materials(tx)}
     recipes = definitions.evolution_recipes(tx)
     result = {}

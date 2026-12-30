@@ -1,6 +1,5 @@
 """Transactional edits of existing player state."""
 
-import math
 import re
 from datetime import datetime
 
@@ -9,6 +8,7 @@ from database.activities import Activities
 from database.core import revision
 from database.restaurant import RestaurantTransaction
 from game import commander_state, friends, home_state, numeric_rules, preferences, restaurant, wallet
+from game.automatic_rewards import CHARACTER_ATTACHMENT
 from game.domain.recovery import Rules
 from game.player import require_player, validate_user_id
 
@@ -65,7 +65,7 @@ def _section(transaction, user_id, section):
             "limits": {"stamina_max": policy.stamina_storage_limit, "bp_max": policy.bp_storage_limit},
             "revision": revision([str(experience), resources])}
     if section == "restaurant":
-        snapshot = transaction.edit_snapshot(user_id)
+        snapshot = transaction.edit_snapshot(user_id, restaurant.MEAL_FIELDS)
         if snapshot is None:
             return None
         state, _ = snapshot
@@ -124,8 +124,6 @@ def update_section(path, user_id, section, changes, expected):
             player_queries.save_preferences(transaction, user_id, {key: int(values[key]) for key in preferences.FIELDS})
         elif section == "restaurant":
             rate = values["manpuku_rate"]
-            if type(rate) not in (int, float) or not math.isfinite(rate) or not 0 <= rate <= 1:
-                raise ValueError("invalid restaurant fullness")
             _flag(values["realtime_countdown_end"], "restaurant countdown")
             restaurant.edit_saved_state(
                 transaction, user_id, rate, values["realtime_countdown_end"],
@@ -158,7 +156,7 @@ def update_mail(path, user_id, uid, changes, expected):
         # may mark a pending attachment read, including newly added currency.
         if (values["opened"] and current["claimed"] is False
                 and (values["money"] or values["anitama"] or values["item_num"]
-                     or Activities(db).value(user_id, "mail.character." + uid))):
+                     or Activities(db).value(user_id, CHARACTER_ATTACHMENT + uid))):
             raise ValueError("cannot mark mail with unclaimed attachments as read")
         date = values["received_at"]
         if not isinstance(date, str) or not re.fullmatch(
@@ -194,8 +192,8 @@ def player_detail(path, user_id):
         if player is None:
             raise LookupError("player not found")
         balance = Activities(db).wallet_balance(user_id)
-        items = queries.player_items(db, user_id)
-        mails = mail.mail_details(db, user_id)
+        items = queries.player_items(db, user_id, limit=200)
+        mails = mail.mail_details(db, user_id, limit=100)
         return {
             **player.record(),
             "deletion_deadline": accounts.deadline(db, user_id),

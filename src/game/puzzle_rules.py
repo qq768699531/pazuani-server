@@ -3,6 +3,7 @@
 # 其他颜色的增量与保留比例不能按同一单位填写。
 # [资料来源](../../docs/SOURCES.md#剧情与技能)
 
+from game.domain.formation import FORMATION_SLOTS
 import copy
 
 from game import grace
@@ -407,7 +408,7 @@ _REWARD_FIELDS = {
 
 
 def party_abilities(tx, user, catalog):
-    for member, level in tx.party_members(user):
+    for member, level in tx.party_members(user, FORMATION_SLOTS):
         param = (catalog or {}).get(member, {}).get("param", {})
         for skill in active_skills(param, level):
             yield skill["em_cnattypeid"] - 1, skill, param
@@ -420,7 +421,7 @@ def _reward_abilities(tx, user, catalog, ally_skills):
     # and equipped grace skills of this exact ally instance.
     for skill in ally_skills:
         yield skill["em_cnattypeid"] - 1, skill
-    for effect, rank in tx.party_grace_effects(user):
+    for effect, rank in tx.party_grace_effects(user, FORMATION_SLOTS):
         skill = grace.reward_skill(effect, rank)
         if skill:
             yield effect - 1, skill

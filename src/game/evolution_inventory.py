@@ -32,7 +32,7 @@ def sell(db, user_id, item_id, num):
         item = transaction.evolution_item_sale_data(user_id, item_id)
         if item is None or item[0] < num:
             raise LookupError("insufficient evolution items")
-        transaction.ensure_wallet(user_id)
+        transaction.ensure_wallet(user_id, money=0, anitama=0)
         wallet = transaction.wallet_balance(user_id)
         sell_money, sell_anitama = item[1] * num, item[2] * num
         new_money, new_anitama = wallet[0] + sell_money, wallet[1] + sell_anitama

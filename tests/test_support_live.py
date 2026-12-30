@@ -1,5 +1,6 @@
 """Published ordinary-battle helper settlement and notice requests."""
 
+from game import counters
 from database.activities import Activities
 import threading
 from concurrent.futures import ThreadPoolExecutor
@@ -213,7 +214,7 @@ class SupportLiveTests(SignedRequestCase):
     def test_notice_rollback_preserves_the_batch_and_retry_does_not_recredit(self):
         self.finish()
         self.post("request_support_bonus", **self.bonus)
-        with patch.object(Activities, "add", side_effect=database.core.StorageError("interrupted")):
+        with patch.object(counters, "add", side_effect=database.core.StorageError("interrupted")):
             self.post("request_support_notice", "2", http=500)
         self.assertEqual(self.post("request_support_notice", "2")["getPoint"], 10)
         self.assertEqual(self.post("request_support_notice", "2")["nowPoint"], 10)
@@ -241,14 +242,14 @@ class SupportLiveTests(SignedRequestCase):
 
     def test_failed_lender_notification_rolls_back_both_balances_cooldown_and_receipt(self):
         self.finish()
-        original = Activities.add
+        original = counters.add
 
         def fail_after_credit(tx, user, key, *args, **kwargs):
             if key == "support_pending":
                 raise database.core.StorageError("interrupted")
             return original(tx, user, key, *args, **kwargs)
 
-        with patch.object(Activities, "add", fail_after_credit):
+        with patch.object(counters, "add", fail_after_credit):
             self.post("request_support_bonus", **self.bonus, http=500)
         for user in ("1", "2"):
             self.assertEqual(self.post("request_support_notice", user)["nowPoint"], 0)

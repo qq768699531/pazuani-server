@@ -5,11 +5,10 @@
 
 from dataclasses import dataclass
 
-from game import player
-from database import story_store
-from game import tutorial_catalog
-from game.tutorial_catalog import STORY_FIELDS
+from database import core, story_store
+from game import player, tutorial_catalog
 from game.domain.numeric_rules import is_client_int
+from game.tutorial_catalog import STORY_FIELDS
 
 EVENTS = ("top_event_id", "start_event_id", "end_event_id", "home_event_id")
 
@@ -191,7 +190,13 @@ def _validate_graph(rows):
 def save(db, snapshot, expected):
     updated, _ = apply_edits(snapshot.parts, {}, snapshot.edits)
     _validate_graph(updated)
-    story_store.save(db, snapshot.edits, expected)
+    conflict = "剧情已被其他操作更新，请重新打开页面后编辑"
+    if type(expected) is not int or expected != snapshot.edits["revision"]:
+        raise ValueError(conflict)
+    changes = dict(snapshot.edits, revision=expected + 1)
+    with core.transaction(db) as conn:
+        if story_store.update_edits(conn, changes, expected) != 1:
+            raise ValueError(conflict)
 
 
 def event_bundle(db, catalog, event, kind):

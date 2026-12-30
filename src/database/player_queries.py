@@ -16,28 +16,23 @@ from .tables import (
 
 
 def preferences(db, user):
-    query = (select(*(func.coalesce(column, 0) for column in Pref.__table__.columns if not column.primary_key))
+    query = (select(*(column for column in Pref.__table__.columns if not column.primary_key))
             .select_from(Save).outerjoin(Pref, Pref.user_id == Save.user_id).where(Save.user_id == user))
     return db.execute(query).fetchone()
 
 
 def balance(db, user):
     wallet = PlayerWallets
-    query = (select(func.coalesce(wallet.money, 0), func.coalesce(wallet.anitama, 0)).select_from(Save)
+    query = (select(wallet.money, wallet.anitama).select_from(Save)
             .outerjoin(wallet, wallet.user_id == Save.user_id).where(Save.user_id == user))
     return db.execute(query).fetchone()
 
 
-def _supported():
-    return (select(Pending.user_id).where(Pending.user_id == Save.user_id).exists()
-            | select(Done.user_id).where(Done.user_id == Save.user_id).exists())
-
-
-def character(db, user, *, pending=False):
-    query = select(Save.character_id).where(Save.user_id == user)
-    query = query.join(Pending, Pending.user_id == Save.user_id) if pending else query.where(_supported())
-    row = core.session(db).execute(query).fetchone()
-    return row[0] if row else None
+def character_state(db, user):
+    pending = select(Pending.user_id).where(Pending.user_id == Save.user_id).exists()
+    completed = select(Done.user_id).where(Done.user_id == Save.user_id).exists()
+    query = select(Save.character_id, pending, completed).where(Save.user_id == user)
+    return core.session(db).execute(query).fetchone()
 
 
 def add_topics(db, user, seen):
@@ -115,7 +110,7 @@ def friend_data(user):
     home, friends = PlayerHomeSettings, friendships(user).c
     flags = (Pref.rem_gacha, Pref.rem_gacha_10, Pref.rem_gacha_boss, Pref.rem_battle,
              Pref.rem_friend, Pref.rem_help, Pref.rem_evo)
-    return (select(home.display_name, friends.other_id, FriendIds.public_id, *(func.coalesce(f, 0) for f in flags))
+    return (select(home.display_name, friends.other_id, FriendIds.public_id, *flags)
             .select_from(home).outerjoin(friends.other_id.table, true())
             .outerjoin(Save, Save.user_id == friends.other_id).outerjoin(FriendIds, FriendIds.user_id == Save.user_id)
             .outerjoin(Pref, Pref.user_id == Save.user_id).where(home.user_id == user)

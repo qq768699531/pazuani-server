@@ -1,5 +1,6 @@
 """Sugoroku lap milestones, key inventory and mail claims on disposable MySQL."""
 
+from game.player import consume_item
 from concurrent.futures import ThreadPoolExecutor
 from unittest.mock import patch
 
@@ -91,7 +92,7 @@ class BoardKeys(test_board_events.BoardEventCase):
         self.assertEqual(self.money(), before + 100)
         self.assertEqual(self.act("mail_num")["notOpenNum"], 1)
         with core.transaction(self.db, Activities) as tx:
-            tx.consume("7", 27, 1)
+            consume_item(tx, "7", 27, 1)
         self.assertEqual(self.act("mail_all_open")["money"], 0)
         self.assertEqual(self.items(), {27: 2**31-1})
 

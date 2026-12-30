@@ -1,18 +1,13 @@
 """Home responses from persisted state and provisional editable numeric rules."""
 
-from game import draw_pools
-from game import tutorial as tutorial_rules
-from game import cat_battles, challenge_battles, event_battles, gacha, raids
-from game import character_inventory
-from game import commander_state
 from database import core
 from database.activities import Activities
 from database.commander import CommanderTransaction
-from game import numeric_rules
-from game import recovery
-from game import server_clock
-from game import shop_limits
-from game import shop_catalog
+from game import (
+    cat_battles, challenge_battles, character_inventory, commander_state, draw_pools, event_battles, gacha,
+    mobage_account, numeric_rules, raids, recovery, server_clock, shop_catalog, shop_limits,
+)
+from game import tutorial as tutorial_rules
 from game.domain.numeric_rules import validate_display_name, validate_home_settings
 
 
@@ -94,7 +89,7 @@ def initialize_display_name(db, user_id, default_display_name):
         has_save = transaction.save_exists(user_id)
         name = _account_display_name(transaction, user_id)
         if name is None:
-            transaction.initialize_account_display_name(user_id, default_display_name)
+            mobage_account.initialize_name(transaction, user_id, default_display_name)
             name = _account_display_name(transaction, user_id)
             if name is None:
                 raise HomeUnavailable("account_display_name_initialization_failed")

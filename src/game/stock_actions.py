@@ -22,7 +22,7 @@ def costume_models(row):
 
 
 def _move_character(tx, user, pair, storing):
-    if storing and (tx.synthesis_character_in_formation(user, *pair)
+    if storing and (tx.in_formation(user, *pair)
                     or pair == (tx.starter_character(user)[0], 0)):
         raise LookupError("protected character")
     tx.move_character(user, *pair, store=storing)
@@ -31,7 +31,7 @@ def _move_character(tx, user, pair, storing):
 def _sale_price(tx, user, pair, unit):
     if unit.get("favorites"):
         raise character_inventory.FavoriteError("favorite character")
-    if (unit.get("grace") or tx.synthesis_character_in_formation(user, *pair)
+    if (unit.get("grace") or tx.in_formation(user, *pair)
             or pair == (tx.starter_character(user)[0], 0)):
         raise LookupError("protected character")
     price = unit["param"].get("em_money", 0)
@@ -67,7 +67,7 @@ def handle(db, user, action, payload, catalog):
         if type(serial) is not int or serial < 0 or catalog[key].get("resource_only") or key in grace.FOX_IDS:
             raise LookupError("unknown costume target")
         with core.transaction(db, Activities, write=False) as tx:
-            unit = tx.synthesis_character(user, key, serial)
+            unit = character_inventory.stock_instance(tx, user, key, serial)
             tickets = tx.value(user, COSTUME_TICKET)
         if not unit:
             raise LookupError("unknown costume target")
@@ -101,7 +101,7 @@ def handle(db, user, action, payload, catalog):
             if any(type(v) is not int or not 0 <= v < 2**31 for v in pair) or pair in seen:
                 raise ValueError("invalid character identity")
             seen.add(pair)
-            unit = tx.synthesis_character(user, *pair, stored=stored)
+            unit = character_inventory.stock_instance(tx, user, *pair, stored=stored)
             if not unit:
                 raise LookupError("unknown character")
             if retrieving or "uid" in row:
@@ -119,7 +119,7 @@ def handle(db, user, action, payload, catalog):
                 price, bonus = _sale_price(tx, user, pair, unit)
                 money += price
                 gems += bonus
-                tx.synthesis_delete_character(user, *pair)
+                tx.delete_character(user, *pair)
                 continue
             _update_flags(tx, user, pair, unit, action, row)
         if selling:

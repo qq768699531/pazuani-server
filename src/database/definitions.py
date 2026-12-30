@@ -72,8 +72,6 @@ def read_connection(db, *, character_id=None):
     parameters = []
     for row in db.mappings(stats.order_by(p.id)):
         param = {key: row[key] for key in fields.CHARACTER}
-        # StockChara stores the selected outfit per card. Only the wire format uses -1.
-        param["costume_change_id"] = 0
         if type(param["has_description"]) is not int or param["has_description"] not in (0, 1):
             raise ValueError("invalid character description flag")
         param["has_description"] = bool(param["has_description"])
@@ -147,19 +145,9 @@ def read_story_characters(path):
 
 def read_tutorials(path):
     with core.connect(path) as db:
-        rows = [{"selection": selection, "character_id": character_id, "stories": []}
-                for selection, character_id in db.fetch(t.TutorialSelections, order_by=(t.TutorialSelections.selection,))]
-        by_selection = {row["selection"]: row for row in rows}
-        stories = t.TutorialStories
+        choices, stories = t.TutorialSelections, t.TutorialStories
         order = (stories.selection, stories.adv_part_id, stories.area_id)
-        for selection, adv, area, top, start, end, home in db.fetch(stories, order_by=order):
-            if selection not in by_selection:
-                raise ValueError("orphan tutorial story")
-            by_selection[selection]["stories"].append({
-                "adv_part_id": adv, "area_id": area,
-                "response": {"top_event_id": top, "start_event_id": start, "end_event_id": end,
-                             "home_event_id": home, "area_id": area, "advPartId": adv}})
-        return rows
+        return list(db.find(choices, order_by=(choices.selection,))), list(db.find(stories, order_by=order))
 
 
 def read_story_gifts(path):

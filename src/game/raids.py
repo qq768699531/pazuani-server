@@ -1,5 +1,4 @@
 """Persistent shared raid. Only the finder and invited friends can join."""
-from game import draw_pools
 import math
 import threading
 from datetime import datetime, timezone
@@ -8,8 +7,13 @@ from enum import auto, Enum
 from database import core
 from database.activities import Activities
 import database.gift_store
+from game import (
+    battles, character_inventory, counters, draw_pools, friends, gacha, gifts, puzzle_rules, server_clock,
+    wallet,
+)
 from game.battle_drops import BIG_BOSS_TICKET
-from game import battles, character_inventory, friends, gacha, gifts, puzzle_rules, server_clock, wallet
+from game.domain.formation import FORMATION_SLOTS
+from game.player import consume_item, usable_item_count
 
 
 # One game process serves all players. A request can touch several players
@@ -178,7 +182,7 @@ def _settle(tx, raid, owner, metric):
         finder = FINDER_POINTS if account == owner else 0
         points = hit["damage_points"] + finder
         before = tx.value(account, metric)
-        after = tx.add(account, metric, points)
+        after = counters.add(tx, account, metric, points)
         if after - before != points:
             raise OverflowError("raid points exceed the season limit")
         give_medals(tx, account, "medal", points)
@@ -283,9 +287,9 @@ def _summon(tx, user, own, catalog, now):
     # the receipt. MyPageRaidList fetches its details with bigboss_list.
     if _active(own, now):
         return {}
-    if tx.item_count(user, BIG_BOSS_TICKET) < 1:
+    if usable_item_count(tx, user, BIG_BOSS_TICKET) < 1:
         raise RaidError(RaidFailure.MISSING_TICKET)
-    if tx.consume(user, BIG_BOSS_TICKET, 1) != BIG_BOSS_TICKET:
+    if consume_item(tx, user, BIG_BOSS_TICKET, 1) != BIG_BOSS_TICKET:
         raise RaidError(RaidFailure.UNAVAILABLE)
     if own:
         if own["boss"]["hp"]:
@@ -319,7 +323,7 @@ def handle(db, user, action, data, catalog):
                         raise RaidError(RaidFailure.DEFEATED)
         access = reader if action == "bigboss_result" else tx
         state = access.tutorial_state(user)
-        if not state or not state[1] or not access.party_members(user):
+        if not state or not state[1] or not access.party_members(user, FORMATION_SLOTS):
             raise RaidError(RaidFailure.CLOSED)
         if action == "bigboss_result":
             return result(tx, reader, user, data, now)
@@ -342,7 +346,7 @@ def handle(db, user, action, data, catalog):
             if action == "bigboss_list":
                 start = max(0, page-1)*10
                 return dict(bossList=bosses[start:start+10], pageNo=page, pageNum=(len(bosses)+9)//10,
-                            bossNum=count, itemNum=tx.item_count(user, BIG_BOSS_TICKET))
+                            bossNum=count, itemNum=usable_item_count(tx, user, BIG_BOSS_TICKET))
             season = now // 604800
             end = datetime.fromtimestamp(server_clock.week_end(now), timezone.utc)
             metric = f"raid_points.{season}"
@@ -352,7 +356,7 @@ def handle(db, user, action, data, catalog):
             else:
                 level = own["boss"]["lv"] + 1 if own else 1
                 model = catalog[battles.enemy(tx, user, "raid", level, catalog)]["param"]["model_id"]
-            return dict(num=count, rank=reader.rank(user, metric), point=points, noEntry=False, onSeason=True,
+            return dict(num=count, rank=counters.rank(reader, metric, points), point=points, noEntry=False, onSeason=True,
                         failure=False, adv_part_id=0, advPartPlayFlag=0, isStartEvent=False, isEndEvent=False,
                         e_month=end.strftime("%m"), e_day=end.strftime("%d"),
                         e_hour=end.strftime("%H"), e_minute=end.strftime("%M"), next_txt="妖魔討伐",

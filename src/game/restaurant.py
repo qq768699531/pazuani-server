@@ -3,13 +3,14 @@
 from ctypes import c_float
 from math import ceil
 
-from game import numeric_rules
-from database import core
+from database import core, restaurant as store
 from database.restaurant import RestaurantTransaction
-from game import server_clock
-from game import wallet
+from game import counters, numeric_rules, server_clock, wallet
+from game.domain.formation import LEADER_SLOT
 
 
+VISIT_FIELDS = ("meal.leader", "meal.serial", "meal.inside")
+MEAL_FIELDS = ("meal.day", "meal.decay_through", "meal.paid", *VISIT_FIELDS)
 ODANGO_PRICE = 50_000_000
 DAILY_DECAY = 0.2
 FULL_REWARD_COST = 0.2
@@ -36,16 +37,46 @@ class InvalidMealRules(ValueError):
     pass
 
 
+def leader_change(tx, user, table, slots):
+    # 指南 0.30。第一队总大将变更时重置饱腹度和进店资格，保留当天领奖记录。
+    if table != LEADER_SLOT[0]:
+        return
+    leader = slots[LEADER_SLOT[1]] if slots else None
+    current = (leader["id"], leader["sn"]) if leader else (None, None)
+    previous = store.formation_slot(tx, user, *LEADER_SLOT)
+    if previous != current:
+        store.set_fullness(tx, user, 0)
+    if previous != current or not leader:
+        store.clear_metrics(tx, user, VISIT_FIELDS)
+
+
+def _meal_value(tx, user, key):
+    # 已锁定本人存档。快照读取避免首次进店时不同玩家争抢同一索引间隙。
+    return tx.read_only().value(user, key, -1)
+
+
+def _valid_fullness(rate):
+    return type(rate) in (int, float) and 0 <= rate <= 1
+
+
+def save_fullness(tx, user, rate):
+    if not _valid_fullness(rate):
+        raise core.StorageConflict("invalid restaurant fullness")
+    tx.update_restaurant_fullness(user, rate)
+
+
 def edit_saved_state(tx, user, rate, countdown, *, fullness_changed):
+    if not _valid_fullness(rate):
+        raise ValueError("invalid restaurant fullness")
     tx.edit_state(user, rate, countdown)
     if fullness_changed:
         # 用户指定今天的有效值。只结清旧衰减，不模拟进店或修改领奖资格。
-        tx.put(user, "meal.decay_through", server_clock.unix_seconds() // 86400)
+        counters.put(tx, user, "meal.decay_through", server_clock.unix_seconds() // 86400)
 
 
 def _fullness(tx, user, rate, day):
     # 首页只结算到昨天，进出饭屋或喂食才重置今天的腹時計。
-    previous = max(tx.meal_value(user, "meal.day"), tx.meal_value(user, "meal.decay_through"))
+    previous = max(_meal_value(tx, user, "meal.day"), _meal_value(tx, user, "meal.decay_through"))
     if previous < 0 or previous >= day - 1:
         return rate, 0.0
     reduced = min(rate, round((day - previous - 1) * DAILY_DECAY, 6))
@@ -55,19 +86,19 @@ def _fullness(tx, user, rate, day):
 def _visit(tx, user, rate, day):
     current, reduced = _fullness(tx, user, rate, day)
     if reduced:
-        tx.update_restaurant_fullness(user, current)
-    tx.put(user, "meal.day", day)
+        save_fullness(tx, user, current)
+    counters.put(tx, user, "meal.day", day)
     return current, reduced
 
 
 def _claim_full_reward(tx, user, rate, day):
-    if rate < 1 or tx.meal_value(user, "meal.paid") >= day:
+    if rate < 1 or _meal_value(tx, user, "meal.paid") >= day:
         return rate, None
     try:
         wallet.change(tx, user, anitama=1)
     except OverflowError:
         return rate, None
-    tx.put(user, "meal.paid", day)
+    counters.put(tx, user, "meal.paid", day)
     reward = dict(name="あに玉", num=1, icon_id=183, isAnitama=True)
     return round(rate - FULL_REWARD_COST, 6), reward
 
@@ -93,13 +124,13 @@ def _bonus(param, rate):
 # 饭屋以第一队总大将为准。加成只写出战副本，避免长期改变库存属性。
 def apply_battle_bonus(tx, user, tables, slots):
     """仅修改本次出战的副本参数，跨队按同一实例匹配，不重置腹時計。"""
-    first = next((t["charaList"] for t in tables if t["tbl_id"] == 0), None)
+    first = next((t["charaList"] for t in tables if t["tbl_id"] == LEADER_SLOT[0]), None)
     state = tx.state(user)
-    if not first or first[0]["char_id"] == -1 or not state or not state[0]:
+    if not first or first[LEADER_SLOT[1]]["char_id"] == -1 or not state or not state[0]:
         return
     rate, _ = _fullness(tx, user, state[0], server_clock.unix_seconds() // 86400)
     for unit in slots:
-        if (unit["char_id"], unit["serial_no"]) == (first[0]["char_id"], first[0]["serial_no"]):
+        if (unit["char_id"], unit["serial_no"]) == (first[LEADER_SLOT[1]]["char_id"], first[LEADER_SLOT[1]]["serial_no"]):
             param = unit["param"]
             bonus = _bonus(param, rate)
             for prefix, key in (("em_hp", "hp_max"), ("em_at", "attack_max"), ("em_re", "recovery_max")):
@@ -113,7 +144,7 @@ def details(db, user_id, character_catalog):
     with core.transaction(db, RestaurantTransaction) as tx:
         if not tx.save_exists(user_id):
             return None
-        row = tx.restaurant_details(user_id)
+        row = tx.restaurant_details(user_id, LEADER_SLOT)
         if row is None:
             return None
         char_id, serial, rate = row
@@ -129,10 +160,10 @@ def details(db, user_id, character_catalog):
         settled, _ = _visit(tx, user_id, rate, day)
         current, reward = _claim_full_reward(tx, user_id, settled, day)
         if reward:
-            tx.update_restaurant_fullness(user_id, current)
-        tx.put(user_id, "meal.leader", char_id)
-        tx.put(user_id, "meal.serial", serial)
-        tx.put(user_id, "meal.inside", 1)
+            save_fullness(tx, user_id, current)
+        counters.put(tx, user_id, "meal.leader", char_id)
+        counters.put(tx, user_id, "meal.serial", serial)
+        counters.put(tx, user_id, "meal.inside", 1)
         # 0x63ABD8 只有本次发奖才走弹窗，随后 0x63AC38 从显示值扣除奖励消耗。
         return {
             "manpuku_rate": float(settled),
@@ -148,11 +179,11 @@ def details(db, user_id, character_catalog):
 def _saved_visit(tx, user):
     if not tx.save_exists(user):
         return None
-    row = tx.restaurant_details(user)
-    if (row is None or row[0] != tx.meal_value(user, "meal.leader")
-            or row[1] != tx.meal_value(user, "meal.serial")):
+    row = tx.restaurant_details(user, LEADER_SLOT)
+    if (row is None or row[0] != _meal_value(tx, user, "meal.leader")
+            or row[1] != _meal_value(tx, user, "meal.serial")):
         return None
-    return row[2], tx.meal_value(user, "meal.inside")
+    return row[2], _meal_value(tx, user, "meal.inside")
 
 
 def give(db, user_id, osyokuji_type):
@@ -175,12 +206,12 @@ def give(db, user_id, osyokuji_type):
         if osyokuji_type == 0:
             if not tx.spend_money(user_id, ODANGO_PRICE):
                 raise InsufficientMoney("insufficient restaurant money")
-        elif not tx.consume_item(user_id, FOOD_ITEMS[osyokuji_type]):
+        elif not tx.decrement_item(user_id, FOOD_ITEMS[osyokuji_type], 1):
             raise InsufficientItems("insufficient restaurant items")
         rate = min(1.0, round(current + gain, 6))
-        tx.put(user_id, "meal.day", day)
+        counters.put(tx, user_id, "meal.day", day)
         rate, reward = _claim_full_reward(tx, user_id, rate, day)
-        tx.update_restaurant_fullness(user_id, rate)
+        save_fullness(tx, user_id, rate)
         # 073 的目标值直接写入饱腹条，不走 072 的扣减动画。
         return {"manpuku_rate": rate, "osyokujiType": osyokuji_type, "reward": reward}
 
@@ -197,7 +228,7 @@ def home(db, user_id, is_realtime_countdown_end, *, now=None):
     if type(is_realtime_countdown_end) is not bool:
         raise ValueError("invalid restaurant countdown flag")
     with core.transaction(db, RestaurantTransaction) as transaction:
-        if not transaction.save_exists(user_id) or transaction.restaurant_fullness(user_id) is None:
+        if not transaction.save_exists(user_id) or transaction.restaurant_fullness(user_id, LEADER_SLOT) is None:
             return None
         if now is None:
             now = server_clock.utc_now()
@@ -206,10 +237,10 @@ def home(db, user_id, is_realtime_countdown_end, *, now=None):
         day = int(now.timestamp()) // 86400
         current, reduced = _fullness(transaction, user_id, rate, day)
         if reduced:
-            transaction.update_restaurant_fullness(user_id, current)
-        countdown = current > 0 and transaction.meal_value(user_id, "meal.day") < day
-        if (countdown or reduced) and transaction.meal_value(user_id, "meal.decay_through") < day - 1:
-            transaction.put(user_id, "meal.decay_through", day - 1)
+            save_fullness(transaction, user_id, current)
+        countdown = current > 0 and _meal_value(transaction, user_id, "meal.day") < day
+        if (countdown or reduced) and _meal_value(transaction, user_id, "meal.decay_through") < day - 1:
+            counters.put(transaction, user_id, "meal.decay_through", day - 1)
         # MyPageHomeMenuTop 0x5A05B4–0x5A05D4 自行从原值减去本次降幅。
         return {
             "is_reduce_gauge": bool(reduced),
@@ -235,5 +266,5 @@ def exit_restaurant(db, user_id, *, now=None):
             now = server_clock.utc_now()
         tx.record_restaurant_exit(user_id, _server_date(now))
         _visit(tx, user_id, rate, int(now.timestamp()) // 86400)
-        tx.put(user_id, "meal.inside", 0)
+        counters.put(tx, user_id, "meal.inside", 0)
         return {}

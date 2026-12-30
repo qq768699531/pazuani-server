@@ -1,4 +1,5 @@
 """v63000 signed calls without the fixture-only whitelist patch."""
+from game import character_inventory
 from database.character import CharacterInventoryTransaction
 from database.activities import Activities
 import json
@@ -144,7 +145,7 @@ class AccountAndInventoryTests(SignedRequestCase):
     def test_grace_synthesis_flag_does_not_turn_an_ordinary_card_into_a_fox(self):
         unit = self.post("request_stock")["stock_array"][0]
         with core.transaction(self.db, CharacterInventoryTransaction) as tx:
-            main = tx.synthesis_character("1", 41, 0)
+            main = character_inventory.stock_instance(tx, "1", 41, 0)
             main.update(grace_num=2, grace=[])
             tx.update_character("1", 41, 0, main)
         for sn in (1, 2):

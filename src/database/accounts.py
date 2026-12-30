@@ -76,3 +76,7 @@ def delete_account(db, user, deadline):
 def device_user(db, device):
     row = db.get(tables.MobageDevices, device_id=device)
     return row.user_id if row else None
+
+
+def ensure_account(tx, user_id):
+    core.session(tx).add(tables.MobageAccounts(user_id), ignore=True)

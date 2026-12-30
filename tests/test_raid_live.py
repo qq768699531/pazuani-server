@@ -1,4 +1,5 @@
 """Signed raid lifecycle with production catalog and isolated accounts."""
+from game.player import usable_item_count
 from database.activities import Activities
 import tempfile
 from unittest.mock import patch
@@ -125,7 +126,7 @@ class RaidTests(SignedRequestCase):
         self.assertEqual((result["now_bp"], result["resultType"]), (1, 1))
         self.assertEqual(result["damagePoint"], 50)
         with core.transaction(self.db, Activities) as tx:
-            self.assertEqual(tx.item_count("1", 18), 60)
+            self.assertEqual(usable_item_count(tx, "1", 18), 60)
         self.assertEqual(wallet.balance(self.db, "1")["money"], before + result["ryo"])
         self.assertFalse(self.post("request_battle_return_check", **key)["bigboss"])
         self.assertEqual(self.post("request_bigboss_top")["point"], 60)

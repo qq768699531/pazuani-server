@@ -18,7 +18,7 @@ def stored(card):
     return select(StoredCharacters.user_id).where(same_card(StoredCharacters, card)).exists()
 
 
-def inventory_capacity(user, character):
+def inventory_serials(user, character):
     last = (select(DrawSerials.last_serial)
             .where(DrawSerials.user_id == user, DrawSerials.char_id == character).scalar_subquery())
     latest = func.max(case((Card.char_id == character, Card.serial_no)))
@@ -29,11 +29,11 @@ def stock_count(user):
     return select(func.count()).select_from(Card).where(Card.user_id == user, ~stored(Card))
 
 
-def leader(user):
-    return and_(Slot.user_id == user, Slot.tbl_id == 0, Slot.position == 0)
+def formation_slot(user, table, position):
+    return and_(Slot.user_id == user, Slot.tbl_id == table, Slot.position == position)
 
 
-def settings(db, user, character, serial):
+def settings(db, user, character, serial, leader):
     save, flags = PlayerSaves, CharacterSettings
     chosen = select(StarterSelections.selection).where(StarterSelections.user_id == save.user_id).exists()
     drawn = select(DrawSerials.last_serial).where(DrawSerials.user_id == save.user_id,
@@ -43,7 +43,7 @@ def settings(db, user, character, serial):
     query = (select(save.character_id, chosen, drawn, owned, func.coalesce(flags.auto_sell, 0),
                    func.coalesce(flags.auto_awake, 0), func.coalesce(flags.is_high_resolution, 0),
                    func.coalesce(RestaurantState.manpuku_rate, 0), Slot.char_id, Slot.serial_no)
-            .select_from(save).outerjoin(Slot, leader(save.user_id))
+            .select_from(save).outerjoin(Slot, formation_slot(save.user_id, *leader))
             .outerjoin(flags, and_(flags.user_id == save.user_id, flags.char_id == character))
             .outerjoin(RestaurantState, RestaurantState.user_id == save.user_id).where(save.user_id == user))
     return db.execute(query).fetchone()
@@ -77,28 +77,28 @@ def formation_cards(user):
             .order_by(Card.char_id, Card.serial_no, Node.node))
 
 
-def _party(*columns):
+def _party(size, *columns):
     return (select(*columns).select_from(Formation)
             .join(Slot, and_(Slot.user_id == Formation.user_id, Slot.tbl_id == Formation.equip_tbl_id))
-            .where(Slot.position.between(0, 4), ~stored(Slot)))
+            .where(Slot.position.between(0, size - 1), ~stored(Slot)))
 
 
 def _child(parent, node):
     return and_(same_card(parent, node), node.parent == parent.node)
 
 
-def members(user):
+def members(user, size):
     level = aliased(Node)
     awake = (select(cast(level.value, Integer)).select_from(Node).join(level, _child(Node, level))
              .where(same_card(Node, Slot), Node.parent == 0, Node.field == "awake_param",
                     level.field == "lv", level.kind == "integer").correlate(Slot).scalar_subquery())
-    return (_party(Slot.char_id, func.coalesce(awake, 0)).join(Card, same_card(Card, Slot))
+    return (_party(size, Slot.char_id, func.coalesce(awake, 0)).join(Card, same_card(Card, Slot))
             .where(Formation.user_id == user).order_by(Slot.position))
 
 
-def grace_effects(user):
+def grace_effects(user, size):
     entry, effect, rarity = aliased(Node), aliased(Node), aliased(Node)
-    return (_party(cast(effect.value, Integer), cast(rarity.value, Integer))
+    return (_party(size, cast(effect.value, Integer), cast(rarity.value, Integer))
             .join(Node, same_card(Node, Slot)).join(entry, _child(Node, entry))
             .join(effect, _child(entry, effect)).join(rarity, _child(entry, rarity))
             .where(Formation.user_id == user, Node.parent == 0, Node.field == "grace",

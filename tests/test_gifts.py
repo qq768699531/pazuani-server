@@ -1,3 +1,4 @@
+from game.automatic_rewards import CHARACTER_ATTACHMENT
 from concurrent.futures import ThreadPoolExecutor
 from threading import Barrier
 from types import SimpleNamespace
@@ -226,8 +227,8 @@ class GiftTests(SignedRequestCase):
         self.save(campaign(reward("character", 1, 73, 1), reward("character", 1, 89, 2)),
                   campaign(reward("character", 10, 73, 2)))
         with (mock.patch.object(definitions, "read_rules", wraps=definitions.read_rules) as reads,
-              mock.patch.object(Activities, "inventory_capacity", autospec=True,
-                                side_effect=Activities.inventory_capacity) as capacity):
+              mock.patch.object(Activities, "inventory_serials", autospec=True,
+                                side_effect=Activities.inventory_serials) as capacity):
             self.assertEqual([r["em_num"] for r in self.claim()["allGiftList"]], [1, 1, 10])
             self.assertEqual(capacity.call_count, 2)
             self.assertEqual([c.args[1] for c in reads.call_args_list],
@@ -281,7 +282,7 @@ class GiftTests(SignedRequestCase):
         self.assertFalse(self.claim()["allGiftList"])
         self.assertEqual(self.post("request_mail_num")["notOpenNum"], 2)
         with core.transaction(self.db, MailTransaction, write=False) as tx:
-            self.assertCountEqual([row[1:] for row in tx.unclaimed_rewards("1", None)],
+            self.assertCountEqual([row[1:] for row in tx.unclaimed_rewards("1", None, CHARACTER_ATTACHMENT)],
                                   [(wallet.MAX_INT, 0, None, 0, None), (0, wallet.MAX_INT, None, 0, None)])
 
     def test_item_definitions_do_not_grant_or_replace_edits(self):

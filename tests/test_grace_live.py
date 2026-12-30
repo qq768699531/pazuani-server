@@ -1,4 +1,5 @@
 """StockChara / INetReqGrace* round trips using the signed v63000 routes."""
+from game import character_inventory
 import copy
 import json
 
@@ -30,7 +31,7 @@ class GraceTests(SignedRequestCase):
 
     def slots(self, *ids):
         with core.transaction(self.db, CharacterInventoryTransaction) as tx:
-            main = tx.synthesis_character("1", 1, 0)
+            main = character_inventory.stock_instance(tx, "1", 1, 0)
             main.update(grace_num=2, grace=[ability(i) for i in ids])
             tx.update_character("1", 1, 0, main)
 
@@ -68,7 +69,7 @@ class GraceTests(SignedRequestCase):
         self.assertEqual(only["grace"][0], ability(33))
         self.assertEqual(only["grace"][1]["em_grace_id"], -1)
         with core.transaction(self.db, CharacterInventoryTransaction, write=False) as tx:
-            self.assertEqual(tx.synthesis_character("1", 1, 0)["grace"], [ability(33)])
+            self.assertEqual(character_inventory.stock_instance(tx, "1", 1, 0)["grace"], [ability(33)])
 
     def offer(self, *ids):
         from game import grace
@@ -119,7 +120,7 @@ class GraceTests(SignedRequestCase):
 
     def test_same_form_copy_opens_slot_without_admin_instance_changes(self):
         with core.transaction(self.db, CharacterInventoryTransaction) as tx:
-            target = tx.synthesis_character("1", 1, 0)
+            target = character_inventory.stock_instance(tx, "1", 1, 0)
             target.update(grace_num=0, grace=[])
             tx.update_character("1", 1, 0, target)
         duplicate = character_definitions.stock_character(self.catalog, 1, 1, db=self.db)
@@ -214,7 +215,7 @@ class GraceTests(SignedRequestCase):
             tx.move_character("1", *fox, store=True)
         self.synth([6, -1], left=fox, expected=400)
         with core.transaction(self.db, CharacterInventoryTransaction, write=False) as tx:
-            self.assertEqual(tx.synthesis_character("1", *fox, stored=True)["grace"], [ability(6)])
+            self.assertEqual(character_inventory.stock_instance(tx, "1", *fox, stored=True)["grace"], [ability(6)])
 
     def test_two_targets_competing_for_reversed_foxes_get_one_complete_result(self):
         duplicate = character_definitions.stock_character(self.catalog, 1, 1, db=self.db)

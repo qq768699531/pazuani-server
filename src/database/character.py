@@ -5,8 +5,7 @@ from sqlalchemy import func, select
 from sqlalchemy.dialects.mysql import insert
 
 from . import card_queries as cards
-from . import player_queries, tables
-from .core import StorageConflict, require_save
+from . import core, player_queries, tables
 from .inventory import (
     _character_value, _decode_character, _read_character, _update_character, _write_character_nodes, grace_capacity,
 )
@@ -40,27 +39,25 @@ class CharacterInventoryTransaction(CommanderTransaction):
 
     def add_character(self, user_id, character_id, serial_no, data):
         connection = self.connection
-        require_save(connection, user_id)
         value, rows = _character_value(data, character_id, serial_no)
-        # A request may hold a catalog loaded before a concurrent publication.
-        connection.check_grant_star(character_id, value["param"]["rarity_id"])
         connection.add(tables.CharacterInstances(user_id, character_id, serial_no, value['lv'], value['exp']))
         _write_character_nodes(connection, user_id, character_id, serial_no, rows)
-        # INetReqDukan discovery survives consumption. Record every acquisition before commit.
+
+    def record_serial(self, user_id, character_id, serial_no):
+        connection = self.connection
         serial = insert(tables.DrawSerials.__table__).values(user_id=user_id, char_id=character_id, last_serial=serial_no)
         connection.execute(serial.on_duplicate_key_update(
             last_serial=func.greatest(tables.DrawSerials.last_serial, serial.inserted.last_serial)))
 
-    def inventory_capacity(self, user_id, character_id):
-        total, owned, previous = self.connection.execute(cards.inventory_capacity(user_id, character_id)).fetchone()
-        return total, max((n for n in (owned, previous) if n is not None), default=None)
+    def inventory_serials(self, user_id, character_id):
+        return self.connection.execute(cards.inventory_serials(user_id, character_id)).fetchone()
 
     def character_settings(self, user_id, character_id):
         return self.connection.fetch(
                    tables.CharacterSettings, tables.CharacterSettings.auto_sell,
-                   tables.CharacterSettings.auto_awake, user_id=user_id, char_id=character_id).fetchone() or (False, False)
+                   tables.CharacterSettings.auto_awake, user_id=user_id, char_id=character_id).fetchone()
 
-    def awakening_targets(self, user_id, character_id, serial):
+    def earlier_stock_instances(self, user_id, character_id, serial):
         for (sn,) in self.connection.execute(select(Card.serial_no).where(
                 Card.user_id == user_id, Card.char_id == character_id, Card.serial_no < serial,
                 ~cards.stored(Card)).order_by(Card.serial_no)):
@@ -82,23 +79,18 @@ class CharacterInventoryTransaction(CommanderTransaction):
     def owned_character(self, user_id, character_id, serial_no):
         return _read_character(self.connection, user_id, character_id, serial_no)
 
-    def synthesis_character(self, user_id, character_id, serial_no, *, stored=False):
-        if self.in_storage(user_id, character_id, serial_no) != stored:
-            return None
-        return self.owned_character(user_id, character_id, serial_no)
-
-    def synthesis_character_in_formation(self, user_id, character_id, serial_no):
+    def in_formation(self, user_id, character_id, serial_no):
         return self.connection.execute(select(Slot.position).where(
             Slot.user_id == user_id, Slot.char_id == character_id, Slot.serial_no == serial_no).limit(1)).fetchone() is not None
 
     def update_character(self, user_id, character_id, serial_no, data):
         _update_character(self.connection, user_id, character_id, serial_no, data)
 
-    def synthesis_delete_character(self, user_id, character_id, serial_no):
+    def delete_character(self, user_id, character_id, serial_no):
         changed = self.connection.remove(
                       tables.CharacterInstances, user_id=user_id, char_id=character_id, serial_no=serial_no).rowcount
         if changed != 1:
-            raise LookupError("synthesis material unavailable")
+            raise LookupError("character instance unavailable")
         self.connection.remove(
             tables.CharacterInstanceNodes, user_id=user_id, char_id=character_id, serial_no=serial_no)
 
@@ -111,27 +103,19 @@ class CharacterInventoryTransaction(CommanderTransaction):
         reader = self.connection.reader(shared=True) if current else self.connection.reader()
         return reader.execute(_starter_state(user_id)).fetchone()
 
-    def begin_starter_save(self, user_id, selection, character_id):
-        # A concurrent insert may have completed since our snapshot. Only the
-        # transaction which inserted the save may initialize its dependent rows.
-        if self.connection.create_save(user_id, character_id).rowcount != 1:
-            return False
-        self.connection.add(tables.TutorialPending(user_id))
+    def create_save(self, user_id, character_id):
+        return self.connection.create_save(user_id, character_id).rowcount
+
+    def add_selection(self, user_id, selection):
         self.connection.add(tables.StarterSelections(user_id, selection))
-        return True
+
+    def start_tutorial(self, user_id):
+        self.connection.add(tables.TutorialPending(user_id))
 
     def starter_inventory_initialized(self, user_id):
         return self.connection.exists(tables.CharacterInventoryInitializations, user_id=user_id)
 
-    def initialize_starter_formation(self, user_id, character_id, serial_no, slot_count):
-        if not self.owns_character(user_id, character_id, serial_no):
-            raise StorageConflict("character not owned")
-        self.connection.add(tables.CharacterFormationTables(user_id, 0))
-        self.connection.add_all([
-            tables.CharacterFormationSlots(user_id, 0, 0, character_id, serial_no),
-            *(tables.CharacterFormationSlots(user_id, 0, pos, None, None) for pos in range(1, slot_count)),
-        ])
-        self.connection.add(tables.CharacterFormation(user_id, 0))
+    def mark_inventory_initialized(self, user_id):
         self.connection.add(tables.CharacterInventoryInitializations(user_id))
 
     def collection_ids(self, user_id):
@@ -139,7 +123,7 @@ class CharacterInventoryTransaction(CommanderTransaction):
         history = {row[0] for row in self.connection.execute(_encounters(user_id))}
         return owned, history
 
-    def evolution_candidates(self, user_id):
+    def stock_ids(self, user_id):
         return {row[0] for row in self.connection.execute(select(Card.char_id).where(
             Card.user_id == user_id, ~cards.stored(Card)).distinct())}
 
@@ -163,13 +147,18 @@ class CharacterInventoryTransaction(CommanderTransaction):
                    tables.CharacterFormation, tables.CharacterFormation.equip_tbl_id, user_id=user_id).fetchone()
 
     def owns_character(self, user_id, character_id, serial_no):
-        if self.in_storage(user_id, character_id, serial_no):
-            return False
         return self.connection.exists(tables.CharacterInstances, user_id=user_id, char_id=character_id, serial_no=serial_no)
+
+    def insert_formation(self, user_id, table_id, slots):
+        self.connection.add(tables.CharacterFormationTables(user_id, table_id))
+        self._insert_slots(user_id, table_id, slots)
 
     def replace_formation(self, user_id, table_id, slots):
         self.connection.add(tables.CharacterFormationTables(user_id, table_id), ignore=True)
         self.connection.remove(tables.CharacterFormationSlots, user_id=user_id, tbl_id=table_id)
+        self._insert_slots(user_id, table_id, slots)
+
+    def _insert_slots(self, user_id, table_id, slots):
         self.connection.add_all(
             tables.CharacterFormationSlots(user_id, table_id, position,
                                            None if slot is None else slot["id"],
@@ -193,3 +182,7 @@ class CharacterInventoryTransaction(CommanderTransaction):
     def grace_capabilities(self, user_id):
         return dict(self.connection.execute(select(Grace.char_id, Grace.max_slots).join_from(
             Card, Grace, Grace.char_id == Card.char_id).where(Card.user_id == user_id).distinct()))
+
+
+def locked_star(tx, character_id):
+    return core.session(tx).locked_star(character_id)

@@ -1,5 +1,6 @@
 """Ordinary first-clear bonuses, using signed requests and an isolated schedule."""
 
+from game.player import usable_item_count
 from tests import player_fixtures
 from database import core
 from database import activities
@@ -31,7 +32,7 @@ class StageRewards(SignedRequestCase):
 
     def count(self, item):
         with core.transaction(self.db, activities.Activities) as tx:
-            return tx.item_count("1", item)
+            return usable_item_count(tx, "1", item)
 
     def test_only_first_win_grants_the_pinned_item_and_expansion_can_be_consumed(self):
         self.configure(2)

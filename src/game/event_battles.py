@@ -4,7 +4,10 @@ from contextlib import nullcontext
 
 from database import core
 from database.activities import Activities
-from game import battle_drops, battles, event_boards, event_views, friends, gifts, puzzle_rules, quest_maps
+from game import (
+    battle_drops, battles, counters, event_boards, event_views, friends, gifts, puzzle_rules, quest_maps,
+)
+from game.domain.formation import FORMATION_SLOTS
 
 ACTIONS = frozenset("""
 awake_event awake_event_reward awake_event_special awake_event_special_reward
@@ -91,7 +94,7 @@ def _sequence(catalog, mode, target, hp_now):
 
 def _start(db, tx, user, action, data, catalog):
     mode = START[action]
-    if data.get("cam_mode") is not True or not tx.party_members(user):
+    if data.get("cam_mode") is not True or not tx.party_members(user, FORMATION_SLOTS):
         raise LookupError("invalid event start")
     if mode != "quest" and event_boards.number(data, "area_id") != AREA[mode]:
         raise LookupError("unknown area")
@@ -210,7 +213,7 @@ def clear(tx, user, payload, catalog):
                 bonus = dict(type=3, icon_id=item["icon_id"], attribute=0, name=item["evolveitem_name"], num=1)
     money, xp = puzzle_rules.rewards(run, *_base_rewards())
     status = battles.award(tx, user, money, xp)
-    count = tx.add(user, mode+".wins", 1)
+    count = counters.add(tx, user, mode+".wins", 1)
     result = dict(status, clr_num=count, chara_array=units, evo_item_array=materials,
                   first_flag=[int(u["is_first"]) for u in units], stage_clr_bonus=bonus,
                   survivla_get_item=[], get_money=money, get_exp=xp, get_item_array=[], grace_array=[],

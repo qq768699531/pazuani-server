@@ -1,4 +1,6 @@
 """Offline checks for the MySQL adapter."""
+from game.player import consume_item
+from game import character_inventory
 import unittest
 
 
@@ -51,22 +53,38 @@ class MySQLTests(unittest.TestCase):
         self.assertNotIn(key, query)
         self.assertEqual(values, (key, 7, key))
 
+    def test_counter_limits_and_ranking_use_the_same_score(self):
+        from unittest.mock import Mock
+        from game import counters
+        tx = Mock()
+        tx.value.return_value = 98
+        tx.count_above.return_value = 2
+        self.assertEqual(counters.add(tx, "user", "points", 5, cap=100), 100)
+        tx.put.assert_called_once_with("user", "points", 100)
+        self.assertEqual(counters.rank(tx, "points", 0), 0)
+        tx.count_above.assert_not_called()
+        self.assertEqual(counters.rank(tx, "points", 100), 3)
+        tx.count_above.assert_called_once_with("points", 100)
+        with self.assertRaises(OverflowError):
+            counters.put(tx, "user", "points", 2**31)
+        tx.put.assert_called_once()
+
     def test_grant_rechecks_rarity_once_per_locked_transaction(self):
         from unittest.mock import MagicMock
         from database.mysql_store import Session
         db = Session(MagicMock())
         cursor = db.db.cursor.return_value
         cursor.fetchone.side_effect = [(2,), (3,), None]
-        db.check_grant_star(1, 2)
-        db.check_grant_star(1, 2)
+        character_inventory.check_grant_star(db, 1, 2)
+        character_inventory.check_grant_star(db, 1, 2)
         cursor.execute.assert_called_once()
         self.assertTrue(cursor.execute.call_args.args[0].endswith(" FOR SHARE"))
         db.commit()
         with self.assertRaises(LookupError):
-            db.check_grant_star(1, 2)
+            character_inventory.check_grant_star(db, 1, 2)
         db.rollback()
         with self.assertRaises(LookupError):
-            db.check_grant_star(1, 3)
+            character_inventory.check_grant_star(db, 1, 3)
 
     def test_admin_locks_target_definitions_before_shared_growth_rules(self):
         from unittest.mock import MagicMock, patch
@@ -142,7 +160,7 @@ class MySQLTests(unittest.TestCase):
         cursor.rowcount = 0
         cursor.fetchone.side_effect = [None, (41, 0, 1)]
         self.assertIsNone(tx.starter_state("user"))
-        self.assertFalse(tx.begin_starter_save("user", 0, 41))
+        self.assertFalse(character_inventory.begin_starter_save(tx, "user", 0, 41))
         self.assertEqual(tx.starter_state("user", current=True), (41, 0, 1))
         tx.connection.reader(shared=True).fetch(tables.HomeMenuRules)
         first, insert, reread, config = [call.args[0] for call in cursor.execute.call_args_list]
@@ -237,8 +255,8 @@ class MySQLTests(unittest.TestCase):
 
     def test_boss_reads_one_pool_in_publication_order(self):
         from unittest.mock import MagicMock
-        from database import core, gacha, activities
-        from game import draw_settings
+        from database import core, activities
+        from game import draw_pools, draw_settings
         from database.mysql_store import Session
         for mode, suffix in (("panel", ""), ("grant", " FOR SHARE"), ("admin", " FOR UPDATE")):
             raw = MagicMock()
@@ -254,7 +272,7 @@ class MySQLTests(unittest.TestCase):
             elif mode == "admin":
                 draw_settings.read(db, "boss")
             else:
-                gacha.boss_configuration(db)
+                draw_pools.boss_configuration(db)
             calls = cursor.execute.call_args_list
             self.assertEqual(len(calls), 3)
             for call, table in zip(calls, ("draw_pool_config", "draw_members", "boss_offer")):
@@ -289,12 +307,12 @@ class MySQLTests(unittest.TestCase):
         self.assertIn("FOR UPDATE", calls[-1].args[0])
         cursor.rowcount = 0
         with self.assertRaisesRegex(LookupError, "missing item"):
-            Activities(db).consume("1", 7, 1)
+            consume_item(Activities(db), "1", 7, 1)
         self.assertNotIn("RETURNING", calls[-1].args[0])
         self.assertEqual(calls[-1].args[1], (1, "1", 7, 1))
         cursor.rowcount = 1
-        cursor.fetchone.return_value = (45,)
-        self.assertEqual(Activities(db).consume("1", 7, 1), 45)
+        cursor.fetchone.return_value = (0, 45)
+        self.assertEqual(consume_item(Activities(db), "1", 7, 1), 45)
         self.assertEqual(calls[-1].args[1], ("1", 7))
         self.assertIn("FOR UPDATE", calls[-1].args[0])
         db.rollback()
@@ -305,7 +323,7 @@ class MySQLTests(unittest.TestCase):
     def test_story_conflict_rolls_back_conditional_update(self):
         import json
         from unittest.mock import MagicMock
-        from database import story_store
+        from game import story_progress
         from database.mysql_store import MySQLDatabase
         from pathlib import Path
         pool = MagicMock()
@@ -313,7 +331,8 @@ class MySQLTests(unittest.TestCase):
         conn = pool.connection.return_value.__enter__.return_value
         conn.change.return_value.rowcount = 0
         with self.assertRaisesRegex(ValueError, "剧情已被"):
-            story_store.save(db, dict(revision=7, parts={}, actors={}, scripts={}), 7)
+            snapshot = story_progress.StoryCatalog({}, {}, dict(revision=7, parts={}, actors={}, scripts={}))
+            story_progress.save(db, snapshot, 7)
         model, changes = conn.change.call_args.args
         self.assertIs(model, tables.StoryEdits)
         self.assertEqual(conn.change.call_args.kwargs, dict(id=1, revision=7))

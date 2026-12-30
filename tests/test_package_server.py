@@ -49,6 +49,13 @@ class PackageTests(unittest.TestCase):
                     self.assertFalse(any(name == key or name.startswith(key + ".") for key in forbidden),
                                      f"{path.name}:{node.lineno} imports {name}")
 
+    def test_storage_does_not_define_game_state_keys(self):
+        prefixes = ("bank.canceled.", "item.applied.", "bill:", "meal.", "mail.character.")
+        for path in (package_server.ROOT / "src" / "database").rglob("*.py"):
+            for node in ast.walk(ast.parse(path.read_bytes())):
+                if isinstance(node, ast.Constant) and isinstance(node.value, str):
+                    self.assertFalse(node.value.startswith(prefixes), f"{path.name}:{node.lineno}")
+
     def test_game_loads_without_http_client_or_admin(self):
         with tempfile.TemporaryDirectory() as folder:
             archive = Path(folder) / "release.zip"

@@ -68,7 +68,7 @@ def public_offers(db, catalog, name):
         if name == "boss":
             if None in store.boss_offer(reader):
                 return []
-            configs = {"boss": store.config(reader, "boss")}
+            configs = {"boss": draw_pools.config(reader, "boss")}
             if draw_pools.is_open(configs["boss"], now):
                 pool, weights = gacha.configured_pool(tx, catalog, "boss")
                 if pool:

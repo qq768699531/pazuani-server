@@ -7,7 +7,7 @@ from database.character import CharacterInventoryTransaction
 from database import tables
 from game.character_collection import from_ids
 from game.character_inventory import (
-    FORMATION_SLOTS, InventoryConflict, _initialize_player, encode_character, equip_data, home_party_from_equipment,
+    add_character, initialize_starter_formation, InventoryConflict, _initialize_player, encode_character, equip_data, home_party_from_equipment,
     save_formation_in_transaction,
 )
 
@@ -49,8 +49,8 @@ def initialize_starter_inventory(db, user_id, character):
             raise ValueError("starter character does not match save")
         if has_inventory_or_formation(transaction, user_id):
             raise InventoryConflict("character inventory already initialized")
-        transaction.add_character(user_id, character["char_id"], character["serial_no"], data)
-        transaction.initialize_starter_formation(user_id, character["char_id"], character["serial_no"], FORMATION_SLOTS)
+        add_character(transaction, user_id, character["char_id"], character["serial_no"], data)
+        initialize_starter_formation(transaction, user_id, character["char_id"], character["serial_no"])
         return True
 
 
@@ -60,7 +60,7 @@ def grant(db, user_id, character):
     with core.transaction(db, CharacterInventoryTransaction) as transaction:
         if not transaction.save_exists(user_id):
             return None
-        transaction.add_character(user_id, character["char_id"], character["serial_no"], data)
+        add_character(transaction, user_id, character["char_id"], character["serial_no"], data)
         return True
 
 

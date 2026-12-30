@@ -168,5 +168,26 @@ def replace_roster(connection, kind, entries, expected, eligible):
             raise ValueError("该卡池仅支持名单")
         rows[key] = weight
     read_roster(connection, kind)
-    store.replace_entries(connection, roster_kind(kind), rows.items(), expected, SHARED_ROSTERS)
+    save_entries(connection, roster_kind(kind), rows.items(), expected)
     return read_roster(connection, kind)
+
+
+def save_entries(connection, key, rows, expected):
+    if store.advance(connection, key, expected) != 1:
+        raise ValueError("卡池已被修改，请重新读取后再编辑")
+    store.replace_entries(connection, key, rows)
+    store.disable_empty(connection, SHARED_ROSTERS)
+
+
+def config(connection, kind):
+    row = store.config(connection, kind)
+    if row is None:
+        raise LookupError("draw configuration unavailable")
+    return row
+
+
+def boss_configuration(connection, *, shared=False):
+    # 抽取与编辑按同一顺序锁定配置、名单和价格。
+    if shared:
+        connection = store.shared_config(connection)
+    return config(connection, "boss"), store.draw_weights(connection, "boss"), store.boss_offer(connection)

@@ -8,11 +8,12 @@ from dataclasses import dataclass
 from database import core
 from database.activities import Activities
 import database.campaigns
-from game import player
-from game import cat_battles, grace_battles
-from game import battle_drops, battles, character_inventory, gacha, gifts, puzzle_rules, server_clock
-from game import stage_rewards, story_progress, tutorial_catalog, weekday_battles
+from game import (
+    battle_drops, battles, cat_battles, character_inventory, counters, gacha, gifts, grace_battles, player,
+    puzzle_rules, server_clock, stage_rewards, story_progress, tutorial_catalog, weekday_battles,
+)
 from game.domain.numeric_rules import is_client_int
+from game.player import consume_item, usable_item_count
 
 
 # Inferred from the 2012 player report. Hours are UTC, labels are the
@@ -176,11 +177,11 @@ def unlock(tx, user, data, catalog):
     _key_rows(entry, catalog)
     now = server_clock.unix_seconds()
     if tx.value(user, entry.timer) <= now:
-        if not tx.item_count(user, entry.item):
+        if not usable_item_count(tx, user, entry.item):
             return dict(iResultNo=1)
-        if tx.consume(user, entry.item, 1) != entry.item:
+        if consume_item(tx, user, entry.item, 1) != entry.item:
             raise LookupError("incorrect key")
-        tx.put(user, entry.timer, now + entry.minutes * 60)
+        counters.put(tx, user, entry.timer, now + entry.minutes * 60)
     return dict(iResultNo=0)
 
 
@@ -225,7 +226,7 @@ def persuade(tx, user, data, catalog):
     gacha.boss_pool(tx, catalog, char, server_clock.unix_seconds())
     reward = dict(kind="character", id=char, amount=1, level=level)
     if (not gifts.available(char, catalog.get(char)) or not gifts.fits(tx, user, [reward], {}, {})
-            or tx.consume(user, item, 1) != item):
+            or consume_item(tx, user, item, 1) != item):
         raise LookupError("persuasion unavailable")
     success = secrets.randbelow(100) < {5: 25, 6: 50, 7: 100}[item]
     if success:

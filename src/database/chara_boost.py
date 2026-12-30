@@ -11,9 +11,6 @@ class RevisionConflict(Exception):
     pass
 
 
-STAGES = ("normal_stage", "bigboss_stage", "survival_stage", "tough_enemy_stage")
-
-
 def _revision(connection):
     row = connection.get(tables.CharaBoostRevision, id=1)
     if row is None:
@@ -26,14 +23,7 @@ def _rows(connection, now=None):
     query = select(boost).order_by(boost.chara_id, boost.start_date)
     if now is not None:
         query = query.where(boost.start_date <= now, boost.end_date > now)
-    result = []
-    for row in boost.rows(connection.execute(query)):
-        flags = {stage: getattr(row, stage) for stage in STAGES}
-        if any(flag not in (0, 1) for flag in flags.values()):
-            raise ValueError("invalid character boost stage")
-        result.append(dict(chara_id=row.chara_id, start_date=row.start_date, end_date=row.end_date,
-                           atk_rate=row.atk_rate, **{key: bool(value) for key, value in flags.items()}))
-    return result
+    return list(boost.rows(connection.execute(query)))
 
 
 def read(db):
@@ -49,10 +39,8 @@ def active(db, now):
 
 def save(db, rows, expected):
     """Replace the validated schedule under one revision lock, including empty saves."""
-    values = []
-    for row in sorted(rows, key=lambda item: (item["chara_id"], item["start_date"])):
-        values.append(tables.CharaBoost(None, row["chara_id"], row["start_date"], row["end_date"],
-                                        row["atk_rate"], *(int(row[k]) for k in STAGES)))
+    values = [tables.CharaBoost(id=None, **row) for row in rows]
+    values.sort(key=lambda row: (row.chara_id, row.start_date))
     with core.transaction(db) as connection:
         # The MySQL adapter locks this singleton FOR UPDATE.
         if _revision(connection) != expected:

@@ -9,9 +9,10 @@
 import logging
 
 from database import core
-from database.mail import MailTransaction
 from database import gift_store
-from game import character_inventory, gifts, server_clock, shop_limits
+from database.mail import MailTransaction
+from game import character_inventory, counters, gifts, server_clock, shop_limits
+from game.automatic_rewards import CHARACTER_ATTACHMENT
 PAGE_SIZE = 20
 MAX_INT = 2 ** 31 - 1
 UNAVAILABLE_ATTACHMENT = "現在この添付品を受け取れません。\n時間をおいて再度開いてください。"
@@ -27,11 +28,11 @@ def awakening_gift(tx, user, char, catalog):
     uid = f"awake-next-{char}"
     name = catalog[char]["param"]["em_name"]
     event_boards.mail_prize(tx, user, uid, "強兵計画 空き1枠が必要です", f"覚醒報酬\n{name} Lv1 ×1", 0)
-    tx.put(user, "mail.character." + uid, char)
+    counters.put(tx, user, CHARACTER_ATTACHMENT + uid, char)
 
 
 def _claim(transaction, user_id, uid=None, *, catalog=None):
-    rewards = transaction.unclaimed_rewards(user_id, uid)
+    rewards = transaction.unclaimed_rewards(user_id, uid, CHARACTER_ATTACHMENT)
     # MyPageMail.Update sends every nonzero id to the network error task.
     # Separate a readable letter from its receipt before totaling ANY attachment.
     wallet = transaction.wallet_balance(user_id)

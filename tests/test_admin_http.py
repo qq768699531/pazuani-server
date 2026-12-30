@@ -235,12 +235,14 @@ class AdminHttpTests(unittest.TestCase):
 
     def test_story_storage_rejects_same_revision_twice(self):
         from database import story_store
+        from game import story_progress
         db = self.server.db
-        original = story_store.edits(db)
+        snapshot = story_progress.catalog(db)
+        original = snapshot.edits
         revision = original["revision"]
-        story_store.save(db, original, revision)
+        story_progress.save(db, snapshot, revision)
         with self.assertRaisesRegex(ValueError, "剧情已被"):
-            story_store.save(db, original, revision)
+            story_progress.save(db, snapshot, revision)
         self.assertEqual(story_store.edits(db), dict(original, revision=revision + 1))
 
     def test_story_atlas_is_read_only(self):

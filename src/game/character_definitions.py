@@ -130,7 +130,8 @@ def parse(rows, parameters, skills, effects, stars, collections, awakening, inde
                 or not isinstance(character_parameters["skill_ids"], dict)
                 or set(character_parameters["skill_ids"]) != {"em_spat", *SKILLS}):
             raise ValueError("invalid character parameter definition")
-        param = dict(character_parameters["param"])
+        # StockChara 的换装选择属于实例。新卡从 0 开始，协议中的 -1 只用于显示。
+        param = dict(character_parameters["param"], costume_change_id=0)
         if set(param) & {"em_spat", *SKILLS}:
             raise ValueError("skill definitions must be separate")
         _resolve_character_skills(character_parameters, row, param, skills, type_indexes)

@@ -2,7 +2,7 @@
 # 普通与特殊觉醒分别按可获得武将建立目标。
 # [资料来源](../../docs/SOURCES.md#活动与协战)
 
-from game import gifts, mail, wallet
+from game import counters, gifts, mail, wallet
 
 
 AWAKE = {"awake": (21,), "special": (25, 29)}
@@ -36,7 +36,7 @@ def handle(tx, user, mode, area, reward, catalog):
         # Both Army and CharaAwake request this check, including before any milestone.
         if level > paid:
             wallet.change(tx, user, money=BONUS * (level - paid))
-            tx.put(user, metric, level)
+            counters.put(tx, user, metric, level)
         if mode == "awake":
             return {}
         next_index = tx.value(user, mode + ".target") + 1
@@ -48,7 +48,7 @@ def handle(tx, user, mode, area, reward, catalog):
             if not gifts.available(following_id, catalog.get(following_id)):
                 raise LookupError("missing next awakening unit")
             mail.awakening_gift(tx, user, following_id, catalog)
-            tx.put(user, mode + ".target", next_index)
+            counters.put(tx, user, mode + ".target", next_index)
         following = _summary(target(tx, user, mode, catalog), catalog)
         return dict(next=change, awakeLv=level, nowChara=dict(rarity=unit["rarity"], name=unit["name"]),
                     nextChara=following)

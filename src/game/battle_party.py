@@ -1,8 +1,8 @@
 """出战队伍由当前编队、食堂加成和可用援军共同决定。"""
 
-from database import core, player_queries
+from database import core
 from database.restaurant import RestaurantTransaction
-from game import character_inventory, commander_state, friends, numeric_rules, restaurant
+from game import character_inventory, commander_state, friends, numeric_rules, player, restaurant
 
 
 class MissingCatalog(LookupError):
@@ -12,7 +12,7 @@ class MissingCatalog(LookupError):
 def compose(db, user, helper_id, discovery, big_boss, catalog):
     # Snapshot reads avoid locking both players' inventories. Only encounter() writes.
     with core.transaction(db, RestaurantTransaction, write=False) as tx:
-        if player_queries.character(tx, user) is None:
+        if player.supported_in_transaction(tx, user) is None:
             return None
         if (any(type(value) is not int or not -(2 ** 31) <= value < 2 ** 31
                 for value in (helper_id, discovery)) or type(big_boss) is not bool):

@@ -11,7 +11,7 @@ class InsufficientFunds(LookupError):
 def balance(db, user_id):
     with core.read(db) as connection:
         row = player_queries.balance(connection, user_id)
-    return None if row is None else {"money": row[0], "anitama": row[1]}
+    return None if row is None else {"money": row[0] or 0, "anitama": row[1] or 0}
 
 
 def change(transaction, user_id, *, money=0, anitama=0):

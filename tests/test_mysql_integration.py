@@ -41,11 +41,12 @@ class MySQLIntegrationTests(unittest.TestCase):
             self.assertTrue(story_progress.parts(paths))
             self.assertGreater(len(story_progress.characters(paths)), 1)
             from database import story_store
-            original = story_store.edits(paths)
+            snapshot = story_progress.catalog(paths)
+            original = snapshot.edits
             version = original["revision"]
-            story_store.save(paths, original, version)
+            story_progress.save(paths, snapshot, version)
             with self.assertRaisesRegex(ValueError, "剧情已被"):
-                story_store.save(paths, original, version)
+                story_progress.save(paths, snapshot, version)
             self.assertEqual(story_store.edits(paths), dict(original, revision=version + 1))
             domain = "character_initial_values"
             rules = definitions.read_rules(paths, domain)

@@ -59,10 +59,10 @@ def clear_roster(connection, key):
     connection.remove(DrawMembers, kind=key)
 
 
-def _close_empty(shared):
+def disable_empty(connection, shared):
     kind = case(shared, value=PoolConfig.kind, else_=PoolConfig.kind)
     members = select(DrawMembers.kind).where(DrawMembers.kind == kind).exists()
-    return update(PoolConfig).where(PoolConfig.enabled == 1, ~members).values(enabled=0)
+    connection.execute(update(PoolConfig).where(PoolConfig.enabled == 1, ~members).values(enabled=0))
 
 
 def roster_keys(connection, prefix):
@@ -76,10 +76,7 @@ def advance(connection, key, expected):
 
 
 def config(connection, kind):
-    row = core.session(connection).get(tables.DrawPoolConfig, kind=kind)
-    if not row:
-        raise LookupError("draw configuration unavailable")
-    return row
+    return core.session(connection).get(PoolConfig, kind=kind)
 
 
 def close_shared_pools(connection, kinds):
@@ -92,13 +89,8 @@ def draw_weights(connection, kind):
         order_by=(DrawMembers.sequence_no,), kind=kind))
 
 
-def boss_configuration(connection, *, shared=False):
-    connection = core.session(connection)
-    if shared:
-        connection = connection.reader(shared=True)
-    # Keep the same acquisition order for readers and editors.
-    settings = config(connection, "boss")
-    return settings, draw_weights(connection, "boss"), boss_offer(connection)
+def shared_config(connection):
+    return core.session(connection).reader(shared=True)
 
 
 def read_configs(connection):
@@ -135,9 +127,6 @@ class GachaTransaction(Activities):
             tables.GachaResultNodes(cursor.lastrowid, *row) for row in rows)
 
 
-def replace_entries(connection, key, rows, expected, shared):
-    if advance(connection, key, expected) != 1:
-        raise ValueError("卡池已被修改，请重新读取后再编辑")
+def replace_entries(connection, key, rows):
     connection.remove(tables.DrawMembers, kind=key)
     connection.add_all(tables.DrawMembers(None, key, char, weight) for char, weight in rows)
-    connection.execute(_close_empty(shared))

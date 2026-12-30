@@ -93,7 +93,7 @@ class SynthesisTests(unittest.TestCase):
         with core.transaction(self.path, CharacterInventoryTransaction) as transaction:
             for user in ("one", "two"):
                 for serial in range(3):
-                    data = transaction.synthesis_character(user, 1, serial)
+                    data = character_inventory.stock_instance(transaction, user, 1, serial)
                     data["param"]["rarity_id"] = star_id
                     transaction.update_character(user, 1, serial, character_inventory.encode_character(data))
         self.catalog[1]["param"]["rarity_id"] = star_id
@@ -172,7 +172,7 @@ class SynthesisTests(unittest.TestCase):
             for serial in range(3, 98):
                 unit = character_definitions.stock_character(self.catalog, 1, serial, db=seed_db())
                 unit["grace_num"] = 2 if serial == 97 else 0
-                CharacterInventoryTransaction(db).add_character("two", 1, serial, unit)
+                character_inventory.add_character(CharacterInventoryTransaction(db), "two", 1, serial, unit)
             queries = []
             with trace_sql(db, queries):
                 check_grace_capacity(db, 1, 2)

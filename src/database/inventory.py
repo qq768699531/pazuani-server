@@ -77,6 +77,13 @@ def grace_capacity(connection, character_id):
     return None if rule is None else rule.max_slots
 
 
+def _experience_text(value):
+    # 经验以无符号十进制文本存储，超过 BIGINT 的值也要能原样读回。
+    if type(value) is not int or value < 0:
+        raise ValueError("invalid commander experience")
+    return str(value)
+
+
 class InventoryTransaction(Operations):
     def save_exists(self, user_id):
         return queries.save_exists(self.connection, user_id)
@@ -142,7 +149,6 @@ class InventoryTransaction(Operations):
         return None if row is None else row[0]
 
     def initialize_account_display_name(self, user_id, display_name):
-        self.connection.ensure_account(user_id)
         return self.connection.add(tables.AccountDisplayNames(user_id, display_name), ignore=True).rowcount
 
     def tutorial_resource_use(self, user_id):
@@ -173,15 +179,12 @@ class InventoryTransaction(Operations):
             tables.TutorialResourceUses, dict(damage=damage, medal_boost_rate=rate), user_id=user_id)
 
     def initialize_commander_experience(self, user_id, value):
-        if type(value) is not int or value < 0:
-            raise ValueError("invalid commander experience")
         require_save(self.connection, user_id)
-        self.connection.add(tables.CommanderExperience(user_id, str(value)))
+        self.connection.add(tables.CommanderExperience(user_id, _experience_text(value)))
 
     def save_commander_experience(self, user_id, value):
-        if type(value) is not int or value < 0:
-            raise ValueError("invalid commander experience")
-        changed = self.connection.change(tables.CommanderExperience, dict(experience=str(value)), user_id=user_id).rowcount
+        changed = self.connection.change(
+            tables.CommanderExperience, dict(experience=_experience_text(value)), user_id=user_id).rowcount
         if not changed:
             raise LookupError("commander experience unavailable")
 
@@ -198,9 +201,9 @@ class InventoryTransaction(Operations):
                    tables.EvolutionItems, tables.EvolutionItems.evo_item_num, tables.EvolutionItems.price,
                    tables.EvolutionItems.anitama, user_id=user_id, evo_item_id=item_id).fetchone()
 
-    def ensure_wallet(self, user_id):
+    def ensure_wallet(self, user_id, money, anitama):
         require_save(self.connection, user_id)
-        self.connection.add(tables.PlayerWallets(user_id, 0, 0), ignore=True)
+        self.connection.add(tables.PlayerWallets(user_id, money, anitama), ignore=True)
 
     def wallet_balance(self, user_id):
         return self.connection.fetch(
@@ -235,13 +238,10 @@ class InventoryTransaction(Operations):
                    tables.EvolutionItems.evolveitem_name, tables.EvolutionItems.evolveitem_message,
                    user_id=user_id, evo_item_id=item_id).fetchone()
 
-    def set_gift_item_count(self, user_id, item_id, count):
-        self.connection.change(
-            tables.EvolutionItems, dict(evo_item_num=count, got_flag=1), user_id=user_id, evo_item_id=item_id)
-
-    def add_gift_item(self, user_id, item_id, count, timestamp, properties):
+    def save_material(self, user_id, item_id, count, timestamp, properties, *, acquired):
         require_save(self.connection, user_id)
-        self.connection.add(tables.EvolutionItems(user_id, item_id, count, timestamp, *properties, got_flag=1))
+        row = Item(user_id, item_id, count, timestamp, *properties, got_flag=int(acquired))
+        self.connection.sync(row, only=(Item.evo_item_num, Item.got_flag))
 
     def record_story_gift_claim(self, key, gift_hash):
         require_save(self.connection, key[0])

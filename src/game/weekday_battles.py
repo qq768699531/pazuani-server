@@ -3,8 +3,8 @@
 # [资料来源](../../docs/SOURCES.md#战斗与结算)
 from datetime import datetime, timezone
 
+from game import counters, server_clock
 from game.evolution_materials import BY_NAME
-from game import server_clock
 
 # Each line is one element and three explicit character / reference numbers.
 # The normal campaign validator also checks the model at each reference.
@@ -54,6 +54,6 @@ def rows(stage):
 def record_clear(tx, user):
     end = server_clock.week_end()
     if tx.value(user, "weekday.cycle") != end:
-        tx.put(user, "weekday.cycle", end)
-        tx.put(user, "weekday.wins", 0)
-    tx.add(user, "weekday.wins", 1, cap=3)
+        counters.put(tx, user, "weekday.cycle", end)
+        counters.put(tx, user, "weekday.wins", 0)
+    counters.add(tx, user, "weekday.wins", 1, cap=3)

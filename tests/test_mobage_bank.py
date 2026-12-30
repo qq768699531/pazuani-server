@@ -6,6 +6,7 @@ from database import core
 from database.activities import Activities
 from tests.mysql_instance import test_db
 from client import mobage_bank
+from game import orders
 from . import fixtures
 
 
@@ -50,8 +51,8 @@ class MobageBankTests(unittest.TestCase):
         self.assertEqual(invoke(mobage_bank.CANCEL), "canceled")
         self.assertEqual(invoke(mobage_bank.GET), "canceled")
         with core.transaction(self.db, Activities) as tx:
-            self.assertIsNone(tx.lookup("1", receipt, "boss_gacha"))
-            self.assertIsNone(tx.receipt("1", None, ("boss_gacha", 1, 1, 73), 0))
+            self.assertIsNone(orders.lookup(tx, "1", receipt, "boss_gacha"))
+            self.assertIsNone(orders.previous(tx, "1", None, ("boss_gacha", 1, 1, 73), 0))
         for action in (mobage_bank.PENDING, mobage_bank.OPEN, mobage_bank.CONTINUE):
             with self.assertRaises(LookupError):
                 invoke(action)

@@ -1,19 +1,25 @@
 """Shared settlement inside the caller's login or campaign transaction."""
 from dataclasses import dataclass
 
+from database.core import StorageConflict
 from database.mail import MailTransaction
-from game import shop_limits
-from game import wallet
+from game import counters, shop_limits, wallet
 
 
 # Android mypage_msg 686. A new delivery displaces the oldest message and its attachments.
 MAIL_LIMIT = 300
+CHARACTER_ATTACHMENT = "mail.character."
 
 
 def deliver_mail(tx, user, uid, subject, body, received_at, is_html, money, anitama, *, item_id=None, item_num=0):
-    MailTransaction(tx).insert_mail(
-        user, uid, subject, body, received_at, is_html, money, anitama,
-        item_id=item_id, item_num=item_num, limit=MAIL_LIMIT)
+    mail = MailTransaction(tx)
+    if not mail.save_exists(user):
+        raise StorageConflict("player save not found")
+    expired = mail.mail_ids_after(user, MAIL_LIMIT - 1)
+    if expired:
+        mail.delete_mail(user, expired, [CHARACTER_ATTACHMENT + key for key in expired])
+    mail.insert_mail(user, uid, subject, body, received_at, is_html)
+    mail.add_mail_reward(user, uid, money, anitama, item_id, item_num)
 
 
 @dataclass(frozen=True)
@@ -29,7 +35,7 @@ def credit(tx, user, kind, amount, *, uid, title, timestamp):
         amount = min(amount, max(0, shop_limits.FRIEND_POINT_LIMIT - before))
         if not amount:
             return None
-        return Credit(amount, tx.put(user, "friend", before + amount))
+        return Credit(amount, counters.put(tx, user, "friend", before + amount))
     if kind not in ("money", "anitama"):
         raise ValueError("unknown automatic reward")
     delta = {kind: amount}
@@ -38,7 +44,7 @@ def credit(tx, user, kind, amount, *, uid, title, timestamp):
     except OverflowError:
         label = "両" if kind == "money" else "あに玉"
         deliver_mail(tx, user, uid, title, f"{label} × {amount}",
-                           timestamp.strftime("%Y-%m-%dT%H:%M:%SZ"), 0,
-                           delta.get("money", 0), delta.get("anitama", 0))
+                     timestamp.strftime("%Y-%m-%dT%H:%M:%SZ"), 0,
+                     delta.get("money", 0), delta.get("anitama", 0))
         return None
     return Credit(amount, balances[kind])

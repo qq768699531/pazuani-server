@@ -5,6 +5,7 @@
 import copy
 
 from database import definitions as definition_database
+
 STORY_FIELDS = frozenset((
     "top_event_id", "start_event_id", "end_event_id", "home_event_id", "area_id", "advPartId",
 ))
@@ -18,8 +19,23 @@ class StoryUnavailable(LookupError):
         self.area_id = area_id
 
 
+def story_rows(path):
+    choices, stories = definition_database.read_tutorials(path)
+    rows = {row.selection: dict(selection=row.selection, character_id=row.character_id, stories=[])
+            for row in choices}
+    for story in stories:
+        if story.selection not in rows:
+            raise ValueError("orphan tutorial story")
+        response = dict(top_event_id=story.top_event_id, start_event_id=story.start_event_id,
+                        end_event_id=story.end_event_id, home_event_id=story.home_event_id,
+                        area_id=story.area_id, advPartId=story.adv_part_id)
+        rows[story.selection]["stories"].append(dict(adv_part_id=story.adv_part_id, area_id=story.area_id,
+                                                     response=response))
+    return list(rows.values())
+
+
 def load(path, characters):
-    return parse(definition_database.read_tutorials(path), characters)
+    return parse(story_rows(path), characters)
 
 
 def parse(rows, characters):

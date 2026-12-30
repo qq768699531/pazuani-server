@@ -2,19 +2,18 @@
 # 普通战先锁定开战数据，再按该场次扣费与结算。断线恢复时沿用已生成的阵容和掉落。
 # [资料来源](../../docs/SOURCES.md#战斗与结算)
 
-from game import tutorial as tutorial_rules
 import logging
 import uuid
 from contextlib import nullcontext
 
 from database import core
 from database.activities import Activities
-from game import player
 from game import (
-    battle_drops, battles, cat_battles, challenge_battles, character_definitions, event_battles,
-    friends, gacha, grace_battles, normal_battles, puzzle_rules, server_clock, stage_rewards,
+    battle_drops, battles, cat_battles, challenge_battles, character_definitions, counters, event_battles,
+    friends, gacha, grace_battles, normal_battles, player, puzzle_rules, server_clock, stage_rewards,
     story_progress, tutorial_catalog, weekday_battles,
 )
+from game import tutorial as tutorial_rules
 
 
 ACTIONS = {"mypage_area", "mypage_battle_start", "battle_return_check", "battleSeq", "useStamina", "battle_clr"}
@@ -170,7 +169,7 @@ def _ordinary_battle(db, user, action, payload, catalog, area):
             units, materials = battle_drops.grant(tx, user, paid["sequence"], catalog, apply_settings=not road)
             award = battles.award(tx, user, money, xp)
             friends.record_support(tx, user, paid["support"])
-            count = tx.add(user, f"battle.clear.{area}", 1)
+            count = counters.add(tx, user, f"battle.clear.{area}", 1)
             if area in weekday_battles.AREAS:
                 weekday_battles.record_clear(tx, user)
             tx.store(user, "battle.capture", paid["capture"])

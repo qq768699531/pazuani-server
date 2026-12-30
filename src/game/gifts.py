@@ -7,13 +7,9 @@ from datetime import datetime, timezone
 from threading import Lock
 
 from database import core
-from database.activities import Activities
 from database import gift_store as store
-from game import character_collection
-from game import character_inventory
-from game import server_clock
-from game import shop_limits
-from game import automatic_rewards
+from database.activities import Activities
+from game import automatic_rewards, character_collection, character_inventory, counters, server_clock, shop_limits
 from game.domain.numeric_rules import is_client_int
 
 
@@ -32,11 +28,11 @@ def login(tx, user, now):
     previous = tx.value(user, "gift.login", -1)
     if previous >= day:
         return
-    tx.put(user, "gift.login", day)
+    counters.put(tx, user, "gift.login", day)
     if previous >= 0:
-        for campaign in store.return_campaigns(tx, now, day - previous):
+        for campaign in store.campaigns_by_absence(tx, "return", now, day - previous):
             key = "gift.earned." + campaign
-            tx.put(user, key, tx.value(user, key) + 1)
+            counters.put(tx, user, key, tx.value(user, key) + 1)
 
 
 def validate_character_level(level, maximum):
@@ -49,7 +45,7 @@ def valid_collection_number(number):
 
 
 def check_scheduled_rewards(reader, character, now, *, maximum=None, collection_no=None):
-    for campaign, ordinal, level in store.scheduled_rewards(reader, character, now):
+    for campaign, ordinal, level in store.scheduled_rewards(reader, "character", character, now):
         try:
             if collection_no is not None and not valid_collection_number(collection_no):
                 raise ValueError("礼包武将需要正数图鉴号")
@@ -209,10 +205,7 @@ def grant(tx, user, r, characters, items, materials, now, uid, title):
         held = tx.evolution_item_details(user, key)
         total = (held[0] if held else 0) + amount
         props = materials[key]
-        if held:
-            tx.set_gift_item_count(user, key, total)
-        else:
-            tx.add_gift_item(user, key, total, now, props)
+        tx.save_material(user, key, total, now, props, acquired=True)
         return dict(evolveitem_id=key, evolveitem_num=amount, evolveitem_name=props[4],
                     evolveitem_icon=props[1], evolveitem_numNow=total)
     held = store.item_balance(tx, user, key)
@@ -256,5 +249,5 @@ def request(db, user, catalog):
                             result["allGiftList"].append(dict(entry, title=row["title"], msg=row["msg"]))
                         else:
                             result["comebackGiftList"].append(entry)
-                tx.put(user, claimed, seq + 1)
+                counters.put(tx, user, claimed, seq + 1)
     return result

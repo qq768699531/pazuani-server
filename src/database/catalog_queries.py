@@ -158,17 +158,16 @@ def item_quantities(db, user, keys):
     return dict(core.session(db).execute(query))
 
 
-def player_items(db, user):
+def player_items(db, user, *, limit):
     item, master = tables.PlayerItems, tables.ItemMaster
     query = (select(item.item_id, func.coalesce(master.name, item.name), item.num).select_from(item)
             .outerjoin(master, and_(master.item_id == item.item_id, master.use_item_id == item.use_item_id))
-            .where(item.user_id == user).order_by(item.item_id).limit(200))
+            .where(item.user_id == user).order_by(item.item_id).limit(limit))
     return db.execute(query).fetchall()
 
 
 def resource_ids(path, kind):
-    model, special = tables.CharacterModels.model_id, tables.SpecialTypes.type_index
-    statement = {"model": select(model).where(model.between(1, 2147483647)).distinct(),
-                 "special": select(special + 1).where(special.between(0, 19))}[kind]
+    column = {"model": tables.CharacterModels.model_id, "special": tables.SpecialTypes.type_index}[kind]
+    statement = select(column).distinct()
     with core.connect(path) as db:
         return {row[0] for row in db.execute(statement)}

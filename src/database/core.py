@@ -45,7 +45,7 @@ def read(path, operations=None):
 
 
 def require_save(connection, user_id):
-    if not connection.exists(PlayerSaves, user_id=user_id):
+    if not session(connection).exists(PlayerSaves, user_id=user_id):
         raise StorageConflict("player save not found")
 
 

@@ -216,8 +216,8 @@ class CharacterInventoryTests(unittest.TestCase):
         inventory_fixtures.grant(self.db, "a", self.character(7, 8))
         inventory_fixtures.grant(self.db, "a", self.character(7, 2))
         with core.transaction(self.db, CharacterInventoryTransaction) as tx:
-            tx.synthesis_delete_character("a", 7, 8)
-            tx.synthesis_delete_character("a", 7, 2)
+            tx.delete_character("a", 7, 8)
+            tx.delete_character("a", 7, 2)
         self.assertEqual(character_collection.collection_state(self.db, "a"), (set(), {7}))
         with connect(self.db) as conn:
             self.assertEqual(conn.execute("SELECT last_serial FROM draw_serials WHERE user_id='a' "

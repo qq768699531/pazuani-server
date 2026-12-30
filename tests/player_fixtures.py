@@ -1,5 +1,6 @@
 """直接构造测试所需的存档、教程状态和背包。"""
 
+from game import mobage_account
 from sqlalchemy import func, select
 from sqlalchemy.dialects.mysql import insert
 
@@ -34,7 +35,7 @@ def mark_tutorial_complete(db, user_id):
         connection.begin(write=True)
         if connection.exists(tables.TutorialCompleted, user_id=user_id):
             return True
-        if queries.character(connection, user_id, pending=True) is None:
+        if not connection.exists(tables.TutorialPending, user_id=user_id):
             return False
         connection.add(tables.TutorialCompleted(user_id))
         connection.remove(tables.TutorialPending, user_id=user_id)
@@ -65,6 +66,7 @@ def add_pending_friend_request(db, sender_id, recipient_id):
 
 def create_save(db, user_id, character_id):
     with connect(db) as connection:
+        mobage_account.ensure_account(connection, user_id)
         created = connection.create_save(user_id, character_id)
         if created.rowcount:
             connection.add(tables.TutorialPending(user_id))

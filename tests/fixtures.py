@@ -41,7 +41,7 @@ def insert_wallet(path, user_id, money, anitama):
 
 def insert_evolution_item(path, user_id, item_id, count, timestamp, properties):
     with core.transaction(path, InventoryTransaction) as transaction:
-        transaction.add_gift_item(user_id, item_id, count, timestamp, properties)
+        transaction.save_material(user_id, item_id, count, timestamp, properties, acquired=True)
 
 
 def update_wallet(path, user_id, money, anitama):

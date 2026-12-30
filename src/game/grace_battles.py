@@ -3,7 +3,8 @@
 # [资料来源](../../docs/SOURCES.md#编队与养成)
 import secrets
 
-from game import battle_drops, grace, server_clock
+from game import battle_drops, character_inventory, counters, grace, server_clock
+from game.player import consume_item, usable_item_count
 
 
 STAGE = 650
@@ -70,11 +71,11 @@ def flower_stage(tx, user, catalog):
 def unlock(tx, user, catalog):
     flower_row(catalog)
     if not flower_open(tx, user):
-        if not tx.item_count(user, GOLD_KEY):
+        if not usable_item_count(tx, user, GOLD_KEY):
             return dict(iResultNo=1)
-        if tx.consume(user, GOLD_KEY, 1) != GOLD_KEY:
+        if consume_item(tx, user, GOLD_KEY, 1) != GOLD_KEY:
             raise LookupError("incorrect gold key")
-        tx.put(user, _TIMER, server_clock.unix_seconds() + _DURATION * 60)
+        counters.put(tx, user, _TIMER, server_clock.unix_seconds() + _DURATION * 60)
     return dict(iResultNo=0)
 
 
@@ -99,7 +100,7 @@ def settle(tx, user, run, units):
         char, serial = fox["char_id"], fox["serial_no"]
         if char != (4041 if area == FLOWER_AREA else TIERS[area - REGULAR.start][1]):
             raise LookupError("invalid orb drop")
-        owned = tx.synthesis_character(user, char, serial)
+        owned = character_inventory.stock_instance(tx, user, char, serial)
         owned.update(grace_num=1, grace=[_roll(area)])
         tx.update_character(user, char, serial, owned)
         fox.update(grace_num=1, grace=owned["grace"])

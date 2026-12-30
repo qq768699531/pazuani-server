@@ -3,23 +3,18 @@
 import copy
 import json
 
-from game import character_collection
-from game import character_definitions
-from game import character_growth
-from game import puzzle_rules
-from game import numeric_rules
+from database import card_queries, character as store, core, definitions as definition_database, inventory
+from database.character import CharacterInventoryTransaction
+from game import (
+    character_collection, character_definitions, character_detail, character_growth, commander_state,
+    mobage_account, numeric_rules, puzzle_rules, recovery, restaurant,
+)
+from game.domain.formation import FORMATION_SLOTS, LEADER_SLOT, starter_slots
 from game.domain.numeric_rules import (
     MAX_CLIENT_INT, character_cumulative_experience_for_level, is_client_int, validate_display_name,
 )
-from game import character_detail
-from game import commander_state
-from database import card_queries, core, definitions as definition_database, inventory
-from database.restaurant import clear_previous_leader
-from database.character import CharacterInventoryTransaction
-from game import recovery
 
 
-FORMATION_SLOTS = 5
 # MyPageEquip.GetNumTable uses this as capacity even before all presets exist.
 # Fifteen is the player's recollection ([G02](../../docs/V63000_PLAYER_FEEDBACK.md)).
 FORMATION_TABLES = 15
@@ -43,7 +38,7 @@ def check_grace_capacity(connection, character_id, maximum):
 
 
 def _settings(connection, user_id, character_id, serial_no):
-    row = card_queries.settings(connection, user_id, character_id, serial_no)
+    row = card_queries.settings(connection, user_id, character_id, serial_no, LEADER_SLOT)
     return row if row and row[1] and row[2] else None
 
 
@@ -130,6 +125,38 @@ def encode_character(character):
     return data
 
 
+def stock_instance(tx, user, char, serial, *, stored=False):
+    if tx.in_storage(user, char, serial) != stored:
+        return None
+    return tx.owned_character(user, char, serial)
+
+
+def can_equip(tx, user, char, serial):
+    return not tx.in_storage(user, char, serial) and tx.owns_character(user, char, serial)
+
+
+def inventory_capacity(tx, user, char):
+    total, owned, previous = tx.inventory_serials(user, char)
+    return total, max((n for n in (owned, previous) if n is not None), default=None)
+
+
+def check_grant_star(tx, key, expected):
+    # 发放请求持有的目录可能早于后台最近一次发布。
+    actual = store.locked_star(tx, key)
+    if actual is None:
+        raise LookupError("character definition missing")
+    if actual != expected:
+        raise LookupError("character rarity changed during grant")
+
+
+def add_character(tx, user, char, serial, data):
+    core.require_save(tx, user)
+    check_grant_star(tx, char, data["param"]["rarity_id"])
+    tx.add_character(user, char, serial, data)
+    # INetReqDukan 的发现记录在消耗实例后仍然有效。
+    tx.record_serial(user, char, serial)
+
+
 class GrantBatch:
     """One player, one transaction, consecutive grants without intervening removals."""
 
@@ -148,7 +175,7 @@ class GrantBatch:
         if not row or row.get("resource_only") or row.get("model_id", 0) <= 0:
             raise LookupError("unavailable character")
         if char not in self.last:
-            self.total, self.last[char] = self.tx.inventory_capacity(self.user, char)
+            self.total, self.last[char] = inventory_capacity(self.tx, self.user, char)
             self.grace[char] = self.tx.grace_capability(char, shared=True)
         previous = self.last[char]
         serial = 0 if previous is None else previous + 1
@@ -164,10 +191,28 @@ class GrantBatch:
                 level, self.progression, unit["param"]["em_maxlv"])
             unit["lv"] = level
         unit["is_first"] = previous is None
-        self.tx.add_character(self.user, char, serial, encode_character(unit))
+        add_character(self.tx, self.user, char, serial, encode_character(unit))
         self.total += 1
         self.last[char] = serial
         return project_grace_capability(unit, self.grace[char])
+
+
+def begin_starter_save(tx, user, selection, character):
+    mobage_account.ensure_account(tx, user)
+    if not tx.create_save(user, character):
+        return False
+    tx.start_tutorial(user)
+    tx.add_selection(user, selection)
+    return True
+
+
+def initialize_starter_formation(tx, user, char, serial):
+    if not can_equip(tx, user, char, serial):
+        raise core.StorageConflict("character not owned")
+    table, _ = LEADER_SLOT
+    tx.insert_formation(user, table, starter_slots(char, serial))
+    tx.select_formation(user, table)
+    tx.mark_inventory_initialized(user)
 
 
 def acquire_starter(db, user_id, selection, character_id, catalog):
@@ -176,7 +221,7 @@ def acquire_starter(db, user_id, selection, character_id, catalog):
         raise ValueError("invalid tutorial selection")
     with core.transaction(db, CharacterInventoryTransaction) as transaction:
         state = transaction.starter_state(user_id)
-        if state is None and not transaction.begin_starter_save(user_id, selection, character_id):
+        if state is None and not begin_starter_save(transaction, user_id, selection, character_id):
             state = transaction.starter_state(user_id, current=True)
             if state is None:
                 raise InventoryConflict("starter save was not created")
@@ -207,8 +252,8 @@ def _initialize_player(transaction, user_id, character_id, catalog, display_name
         validate_display_name(display_name)
     transaction.create_home_settings(
         user_id, display_name, dict(home_rules["initial_settings"]))
-    transaction.add_character(user_id, character["char_id"], character["serial_no"], data)
-    transaction.initialize_starter_formation(user_id, character["char_id"], character["serial_no"], FORMATION_SLOTS)
+    add_character(transaction, user_id, character["char_id"], character["serial_no"], data)
+    initialize_starter_formation(transaction, user_id, character["char_id"], character["serial_no"])
 
 
 def stock(db, user_id, catalog=None, *, path="stock", stored=False):
@@ -313,13 +358,9 @@ def validate_formation_costs(tx, user_id, catalog, changed):
 
 
 def replace_formation(tx, user, table, slots):
-    if any(slot is not None and not tx.owns_character(user, slot["id"], slot["sn"]) for slot in slots):
+    if any(slot is not None and not can_equip(tx, user, slot["id"], slot["sn"]) for slot in slots):
         raise LookupError("formation character not owned")
-    if table == 0:
-        # 指南 0.30。更换第一队总大将重置饱腹度和进店资格，保留当天领奖记录。
-        leader = (slots[0] if slots else None) or {}
-        clear_previous_leader(tx, user, leader.get("id"), leader.get("sn"),
-                              ("meal.leader", "meal.serial", "meal.inside"))
+    restaurant.leader_change(tx, user, table, slots)
     tx.replace_formation(user, table, slots)
 
 

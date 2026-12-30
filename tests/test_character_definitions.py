@@ -748,7 +748,7 @@ class TutorialAcquisitionTests(unittest.TestCase):
         self.assertEqual(character_inventory.count(self.db, "user"), 1)
 
     def test_failed_acquisition_rolls_back_save_selection_stock_and_formation(self):
-        with mock.patch.object(CharacterInventoryTransaction, "initialize_starter_formation",
+        with mock.patch.object(CharacterInventoryTransaction, "mark_inventory_initialized",
                                side_effect=RuntimeError("test interruption")):
             with self.assertRaises(RuntimeError):
                 self.create("user", 0)

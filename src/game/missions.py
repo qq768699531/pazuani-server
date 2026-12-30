@@ -1,12 +1,11 @@
 """Post-battle reports and the v63000 mission sheet."""
 # 战后任务上报和任务表读取是独立入口。本阵隐藏按钮不能证明没有战后上报。
-from game.automatic_rewards import deliver_mail
-from game import friends
 from datetime import datetime, timezone
 
 from database import core, player_queries
 from database.activities import Activities
-from game import server_clock
+from game import counters, friends, server_clock
+from game.automatic_rewards import deliver_mail
 
 GOALS = (
     ("max_chain_num", "連鎖", 3), ("sp_attack_num", "必殺技", 1), ("enemy_dead_num", "敵撃破", 1),
@@ -25,9 +24,9 @@ def _advance(tx, user, data):
     for key, _, quota in GOALS:
         old = tx.value(user, key)
         value = max(old, data[key]) if key == "max_chain_num" else old + data[key]
-        values.append(tx.put(user, key, min(value, quota)) == quota)
+        values.append(counters.put(tx, user, key, min(value, quota)) == quota)
     total = sum(all(values[i] for i in line) for line in LINES)
-    tx.put(user, "lines", total)
+    counters.put(tx, user, "lines", total)
     if total == before:
         return
     serial = tx.value(user, "sheet.serial", 1)
@@ -92,12 +91,12 @@ def acknowledge(tx, user, action, data):
                 or not info["em_mission_complete"]):
             raise LookupError("mission sheet still active")
         for key, _, _ in GOALS:
-            tx.put(user, key, 0)
-            tx.put(user, "seen." + key, 0)
-        tx.put(user, "lines", 0)
-        tx.put(user, "sheet_seen", 0)
-        tx.put(user, "sheet.seen_lines", 0)
-        tx.put(user, "sheet.serial", info["em_special_mission_id"] + 1)
+            counters.put(tx, user, key, 0)
+            counters.put(tx, user, "seen." + key, 0)
+        counters.put(tx, user, "lines", 0)
+        counters.put(tx, user, "sheet_seen", 0)
+        counters.put(tx, user, "sheet.seen_lines", 0)
+        counters.put(tx, user, "sheet.serial", info["em_special_mission_id"] + 1)
     elif action == "mission_element_data_update":
         index = data.get("em_pos_no")
         if type(index) is not int or not 0 <= index < len(GOALS):
@@ -113,7 +112,7 @@ def acknowledge(tx, user, action, data):
         if type(stamp) is not int or stamp not in (0, cell["em_mission_reward"]):
             raise LookupError("invalid mission stamp")
         if cell["em_mission_clear"] and not cell["em_mission_reward"]:
-            tx.put(user, "seen." + GOALS[index][0], cell["em_mission_value"])
+            counters.put(tx, user, "seen." + GOALS[index][0], cell["em_mission_value"])
     else:
         fields = ("em_difficulty", "em_special_mission_id", "em_mission_line", "em_reward_line1",
                   "em_reward_line3", "em_reward_line5", "em_reward_complete", "em_mission_complete",
@@ -128,6 +127,6 @@ def acknowledge(tx, user, action, data):
                 seen |= 1 << i
         if any(type(data.get(k)) is not int or data[k] != v for k, v in expected.items()):
             raise LookupError("stale mission sheet")
-        tx.put(user, "sheet.seen_lines", seen)
-        tx.put(user, "sheet_seen", 1)
+        counters.put(tx, user, "sheet.seen_lines", seen)
+        counters.put(tx, user, "sheet_seen", 1)
     return {}

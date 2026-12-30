@@ -14,10 +14,24 @@ MIN_USER_ID = 100_000_000
 MAX_USER_ID = 999_999_999
 
 
+def is_user_id(value):
+    return (isinstance(value, str) and len(value) == 9 and value.isascii() and value.isdecimal()
+            and MIN_USER_ID <= int(value) <= MAX_USER_ID)
+
+
 def _user_id(value):
-    if (not isinstance(value, str) or not value.isascii() or not value.isdecimal()
-            or len(value) != 9 or not MIN_USER_ID <= int(value) <= MAX_USER_ID):
+    if not is_user_id(value):
         raise ValueError("invalid Mobage user ID")
+
+
+def ensure_account(tx, user_id):
+    if is_user_id(user_id):
+        accounts.ensure_account(tx, int(user_id))
+
+
+def initialize_name(tx, user_id, name):
+    ensure_account(tx, user_id)
+    tx.initialize_account_display_name(user_id, name)
 
 
 def _identifier(value):
@@ -50,7 +64,7 @@ def login(db, device_id, default_display_name, user_id=None):
         _user_id(user_id)
         session_id = uuid.uuid4().hex
         tx.mobage_login(device_id, user_id, session_id)
-        tx.initialize_account_display_name(user_id, default_display_name)
+        initialize_name(tx, user_id, default_display_name)
         return _profile(tx, user_id, session_id)
 
 

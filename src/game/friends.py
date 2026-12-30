@@ -1,17 +1,15 @@
 """Friend views and ordinary battle support."""
 
 import secrets
-from game import draw_pools
-from game import character_inventory
-from game import commander_state
-from database import core, player_queries
+
+from database import core
 from database.activities import Activities
 from database.friends import Friends
 import database.friends
-from game import numeric_rules
-from game import preferences
-from game import server_clock
-from game import shop_limits
+from game import (
+    character_inventory, commander_state, counters, draw_pools, numeric_rules, player, preferences,
+    server_clock, shop_limits,
+)
 from game.domain.numeric_rules import validate_display_name
 
 
@@ -41,6 +39,7 @@ def my_friends(db, user):
             continue
         if type(number) is not int or not 0 < number < 2**31:
             raise LookupError("missing or invalid public friend ID")
+        values = preferences.with_defaults(values)
         if any(type(value) is not int or not -(2**31) <= value < 2**31 for value in values):
             raise ValueError("invalid friend preferences")
         rows.append({"id": number, **dict(zip(preferences.REMOTE_FIELDS, values, strict=True))})
@@ -259,26 +258,26 @@ def support_bonus(db, user, payload):
         available, _ = _support_status(tx, user, offer["tgtId"], offer["isFriend"], timestamp)
         amount = min(offer["point"], available)
         if amount:
-            tx.put(user, f"help.{offer['tgtId']}", timestamp)
+            counters.put(tx, user, f"help.{offer['tgtId']}", timestamp)
         limit = shop_limits.FRIEND_POINT_LIMIT
         before = tx.value(user, "friend")
-        now = tx.add(user, "friend", amount, limit)
+        now = counters.add(tx, user, "friend", amount, limit)
         held = tx.value(other, "friend")
-        credited = tx.add(other, "friend", amount, limit) - held
+        credited = counters.add(tx, other, "friend", amount, limit) - held
         if credited:
             batch = tx.value(other, "support.batch")
             seen = f"support.seen.{payload['myId']}"
             if tx.value(other, seen, -1) != batch:
-                tx.put(other, seen, batch)
-                tx.add(other, "helpers" if offer["isFriend"] else "wanderers", 1)
-            tx.add(other, "support_pending", credited)
+                counters.put(tx, other, seen, batch)
+                counters.add(tx, other, "helpers" if offer["isFriend"] else "wanderers", 1)
+            counters.add(tx, other, "support_pending", credited)
         return dict(friend_p_add=now-before, friend_p_new=now, friend_p_max=limit)
 
 
 # 借出者重读的是已入账通知。断开连接或再次进入首页都不能再发一次。
 def support_notice(db, user):
     with core.transaction(db, Activities) as tx:
-        if player_queries.character(tx, user) is None:
+        if player.supported_in_transaction(tx, user) is None:
             return None
         balance = tx.value(user, "friend")
         data = dict(friendNum=tx.value(user, "helpers"), wandererNum=tx.value(user, "wanderers"),
@@ -286,8 +285,8 @@ def support_notice(db, user):
                     gachaPoint=max(0, draw_pools.draw_cost(tx, "friend").amount - balance))
         if data["getPoint"]:
             for key in ("helpers", "wanderers", "support_pending"):
-                tx.put(user, key, 0)
-            tx.add(user, "support.batch", 1)
+                counters.put(tx, user, key, 0)
+            counters.add(tx, user, "support.batch", 1)
         return data
 
 
@@ -363,7 +362,7 @@ def handle(db, user, action, payload, catalog, *, assets=None):
                       for key, row in rows if key in linked or action == "battle_friend_list"}
             if action == "battle_friend_list":
                 if offers and not payload["big_boss"]:
-                    tx.put(user, "support.listed", now)
+                    counters.put(tx, user, "support.listed", now)
                 if not offers:
                     # The selection and result screens both require a real leader to render.
                     # Only a positive friend_id lends that unit (MyPageBattle 0x5B7510).
@@ -414,7 +413,8 @@ def handle(db, user, action, payload, catalog, *, assets=None):
             summary = _summary(tx, other, rules, public_id(tx, other))
             if action == "teaminfo":
                 metric = f"raid_points.{now // 604800}"
-                score, rank = tx.value(other, metric), tx.rank(other, metric)
+                score = tx.value(other, metric)
+                rank = counters.rank(tx, metric, score)
             full = summary["num_friend"] >= summary["max_friend"]
             if changing:
                 return _change_friendship(db, tx, user, other, action, tx.friends(user), rules, full)

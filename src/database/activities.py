@@ -1,7 +1,6 @@
-"""Persistent local event counters, receipts and friend gifts."""
+"""活动计数、订单和好友赠礼的数据访问。"""
 
-
-from sqlalchemy import case, func, select, update
+from sqlalchemy import func, select, update
 
 from . import card_queries, structured_values, tables
 from .character import CharacterInventoryTransaction
@@ -17,29 +16,9 @@ def _marked(prefix):
                                         Metric.metric == func.concat(prefix, Order.receipt)).exists()
 
 
-def _closed():
-    drawn = select(GachaDraws.id).where(GachaDraws.user_id == Order.user_id,
-                                        GachaDraws.request_id == func.concat("bill:", Order.receipt)).exists()
-    return _marked("item.applied.") | drawn
-
-
-def _retry(user, order, cutoff):
-    mode, sale, quantity, sub = order
-    return (select(Order.receipt, Order.mode, Order.sale, Order.quantity, Order.sub)
-            .where(Order.user_id == user, Order.request_key.is_(None), Order.mode == mode, Order.sale == sale,
-                   Order.quantity == quantity, Order.sub == sub, Order.created > cutoff,
-                   ~_marked("bank.canceled."), ~_closed())
-            .order_by(Order.created.desc()).limit(1))
-
-
-def _bank_order(user, receipt):
-    state = case((_marked("bank.canceled."), "canceled"), (_closed(), "closed"), else_="open")
-    query = select(Order.receipt, Order.mode, state.label("state")).where(Order.user_id == user)
-    if receipt is not None:
-        query = query.where(Order.receipt == receipt)
-    else:
-        query = query.having(state == "open")
-    return query.order_by(Order.created, Order.receipt).limit(1)
+def _drawn(prefix):
+    return select(GachaDraws.id).where(GachaDraws.user_id == Order.user_id,
+                                        GachaDraws.request_id == func.concat(prefix, Order.receipt)).exists()
 
 
 class Activities(Friends, CharacterInventoryTransaction):
@@ -60,26 +39,14 @@ class Activities(Friends, CharacterInventoryTransaction):
             self.connection.add_all(
                 tables.BattleNodes(user, slot, *row) for row in structured_values.flatten(data))
 
-    def item_count(self, user, item):
-        row = self.connection.fetch(Item, Item.num, user_id=user, item_id=item, use_item_id=item).fetchone()
-        return row[0] if row else 0
+    def count_above(self, metric, score):
+        return self.connection.execute(select(func.count()).select_from(Metric).where(
+            Metric.metric == metric, Metric.value > score)).fetchone()[0]
 
-    def rank(self, user, metric):
-        score = self.value(user, metric)
-        return self.connection.execute(select(func.count() + 1).select_from(Metric).where(
-            Metric.metric == metric, Metric.value > score)).fetchone()[0] if score else 0
-
-    def consume(self, user, item, count):
-        conn = self.connection
-        result = conn.execute(update(Item).where(Item.user_id == user, Item.item_id == item,
-                                                Item.num >= count).values(num=Item.num - count))
-        if not result.rowcount:
-            raise LookupError("missing item")
-        result = conn.fetch(Item, Item.use_item_id, user_id=user, item_id=item)
-        row = result.fetchone()
-        if not row:
-            raise LookupError("missing item")
-        return row[0]
+    def decrement_item(self, user, item, count):
+        result = self.connection.execute(update(Item).where(
+            Item.user_id == user, Item.item_id == item, Item.num >= count).values(num=Item.num - count))
+        return result.rowcount
 
     def value(self, user, key, default=0):
         row = self.connection.fetch(
@@ -87,37 +54,40 @@ class Activities(Friends, CharacterInventoryTransaction):
         return row[0] if row else default
 
     def put(self, user, key, value):
-        if type(value) is not int or not 0 <= value < 2**31:
-            raise OverflowError("invalid activity value")
-        self.connection.sync(tables.ActivityProgress(user, key, value))
-        return value
+        self.connection.sync(Metric(user, key, value))
 
-    def add(self, user, key, amount, cap=2**31-1):
-        return self.put(user, key, min(cap, self.value(user, key) + amount))
+    def keyed_order(self, user, key):
+        return self.connection.fetch(Order, Order.receipt, Order.mode, Order.sale, Order.quantity,
+                                     Order.sub, user_id=user, request_key=key).fetchone()
 
-    def receipt(self, user, key, order, cutoff):
-        if key is not None:
-            return self.connection.fetch(
-                       tables.LocalOrders, tables.LocalOrders.receipt, tables.LocalOrders.mode,
-                       tables.LocalOrders.sale, tables.LocalOrders.quantity, tables.LocalOrders.sub, user_id=user,
-                       request_key=key).fetchone()
-        return self.connection.execute(_retry(user, order, cutoff)).fetchone()
+    def unmarked_order(self, user, markers, draw_prefix, *, matching=None, after=None):
+        query = select(Order.receipt, Order.mode, Order.sale, Order.quantity, Order.sub).where(
+            Order.user_id == user, *(~_marked(prefix) for prefix in markers), ~_drawn(draw_prefix))
+        if matching is not None:
+            mode, sale, quantity, sub = matching
+            query = query.where(Order.request_key.is_(None), Order.mode == mode, Order.sale == sale,
+                                Order.quantity == quantity, Order.sub == sub, Order.created > after)
+            query = query.order_by(Order.created.desc())
+        else:
+            query = query.order_by(Order.created, Order.receipt)
+        return self.connection.execute(query.limit(1)).fetchone()
 
     def record(self, user, receipt, key, order, now):
         self.connection.add(tables.LocalOrders(user, receipt, key, *order, now))
 
-    def bank_order(self, user, receipt):
-        return self.connection.execute(_bank_order(user, receipt)).fetchone()
+    def order_marks(self, user, receipt, markers, draw_prefix):
+        query = select(Order.mode, Order.sub, *(_marked(prefix) for prefix in markers), _drawn(draw_prefix))
+        return self.connection.execute(query.where(Order.user_id == user, Order.receipt == receipt)).fetchone()
 
-    def lookup(self, user, receipt, mode):
-        return self.connection.execute(select(Order.sale, Order.quantity, Order.sub).where(
-            Order.user_id == user, Order.receipt == receipt, Order.mode == mode, ~_marked("bank.canceled."))).fetchone()
+    def order_details(self, user, receipt, mode, marker):
+        return self.connection.execute(select(Order.sale, Order.quantity, Order.sub, _marked(marker)).where(
+            Order.user_id == user, Order.receipt == receipt, Order.mode == mode)).fetchone()
 
-    def party_members(self, user):
-        return self.connection.execute(card_queries.members(user)).fetchall()
+    def party_members(self, user, size):
+        return self.connection.execute(card_queries.members(user, size)).fetchall()
 
-    def party_grace_effects(self, user):
-        return self.connection.execute(card_queries.grace_effects(user)).fetchall()
+    def party_grace_effects(self, user, size):
+        return self.connection.execute(card_queries.grace_effects(user, size)).fetchall()
 
     def encounter(self, user, char):
         # Keep encounters separate from acquisition serials and first-copy flags.
@@ -132,10 +102,9 @@ class Activities(Friends, CharacterInventoryTransaction):
         return bool(self.connection.add(gift, ignore=True).rowcount)
 
     def inbox(self, user, mode):
-        return self.connection.execute(select(Gift.uid, Gift.sender_name, Gift.sender == Gift.recipient).where(
+        return self.connection.execute(select(Gift.uid, Gift.sender_name, Gift.sender).where(
             Gift.recipient == user, Gift.mode == mode, Gift.claimed == 0).order_by(Gift.uid)).fetchall()
 
     def claim(self, user, mode, uid):
-        if not self.connection.change(
-                   tables.ActivityGifts, dict(claimed=1), recipient=user, mode=mode, uid=uid, claimed=0).rowcount:
-            raise LookupError("gift already claimed or missing")
+        return self.connection.change(Gift, dict(claimed=1), recipient=user, mode=mode,
+                                      uid=uid, claimed=0).rowcount

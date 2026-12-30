@@ -1,4 +1,5 @@
 """Android 6.3 production dispatch, with isolated saves and no payment provider."""
+from game.player import usable_item_count
 from game import draw_pools
 from database.activities import Activities
 from concurrent.futures import ThreadPoolExecutor
@@ -25,7 +26,7 @@ class ShopLiveTests(SignedRequestCase):
 
     def count(self, item):
         with core.transaction(self.db, Activities) as tx:
-            return tx.item_count("1", item)
+            return usable_item_count(tx, "1", item)
 
     def test_first_capture_is_free_once_per_target_not_per_login(self):
         with core.transaction(self.db, Activities) as tx:

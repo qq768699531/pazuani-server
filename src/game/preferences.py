@@ -7,12 +7,16 @@ FIELDS = player_queries.PREFERENCE_FIELDS
 REMOTE_FIELDS = tuple(name for name in FIELDS if name.startswith("rem_"))
 
 
+def with_defaults(values):
+    return [0 if value is None else value for value in values]
+
+
 def get(db, user_id):
     with core.read(db) as connection:
         row = player_queries.preferences(connection, user_id)
     if row is None:
         return None
-    return dict(zip(FIELDS, row, strict=True))
+    return dict(zip(FIELDS, with_defaults(row), strict=True))
 
 
 def set_picture(db, user_id, value):

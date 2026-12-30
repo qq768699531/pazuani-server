@@ -3,7 +3,7 @@
 from database import core, gacha as store
 from database.core import revision
 from database.gacha import (
-    boss_configuration, boss_offer, close_shared_pools, config as draw_config, read_configs, set_boss_offer,
+    boss_offer, close_shared_pools, read_configs, set_boss_offer,
 )
 from game import draw_pools, server_clock
 from game.draw_pools import SHARED_PANEL_KINDS, boss_cost, draw_cost, is_step, roster_kind, set_daily_free
@@ -33,10 +33,10 @@ def _pool_state(db, kind, eligible):
         raise ValueError("未知卡池类型")
     try:
         if kind == "boss":
-            config, weights, (price, stock) = boss_configuration(db)
+            config, weights, (price, stock) = draw_pools.boss_configuration(db)
             cost = boss_cost(price, stock)
         else:
-            config = draw_config(db, kind)
+            config = draw_pools.config(db, kind)
             weights = store.draw_weights(db, roster_kind(kind))
             cost = draw_cost(db, kind)
     except LookupError:

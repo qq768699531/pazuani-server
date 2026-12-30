@@ -1,12 +1,11 @@
 """Signed account and inventory actions."""
 # 长按进入详情不等于请求武将说明。MyPageCharaStatusDetailTask 在 0x668ED0 检查说明标记和未知状态。
-from game import friends
 from database import core
 from database.activities import Activities
 import database.gacha
 from game import (
-    character_collection, character_definitions, character_evolution, character_growth,
-    character_inventory, character_synthesis, gacha, grace, missions, puzzle_rules, server_clock,
+    character_collection, character_definitions, character_evolution, character_growth, character_inventory,
+    character_synthesis, counters, friends, gacha, grace, missions, puzzle_rules, server_clock,
     shop_catalog, stock_actions, story_progress, wallet,
 )
 from game.event_boards import number
@@ -42,13 +41,13 @@ def _evolution(tx, user, action, data, catalog):
         materials = character_evolution.preview_materials(tx, user, row, recipe)
         param = dict(catalog[dst]["param"])
         param.update(character_growth.player_rates(param))
-        _, previous = tx.inventory_capacity(user, dst)
+        _, previous = character_inventory.inventory_capacity(tx, user, dst)
         return dict(evo_chara_id=dst, material_array=materials, first_flag=previous is None,
                     look_flag=True, chara_param=param, awake_param=awake, get_grace_num=0)
     if number(data, "dst_id") != dst:
         raise ValueError("wrong evolution target")
     source_sn = number(data, "src_sn")
-    unit = tx.synthesis_character(user, src, source_sn)
+    unit = character_inventory.stock_instance(tx, user, src, source_sn)
     if not unit:
         raise LookupError("unavailable source")
     # MyPageCharaEvolution 0x553250–0x553284, 0x55340C–0x553430.
@@ -62,7 +61,7 @@ def _evolution(tx, user, action, data, catalog):
     awake = character_evolution.awakening(row, catalog[dst], unit["awake_param"]["lv"], rules)
     character_evolution.consume(tx, user, recipe, _array(data, "material_array"))
     balance = wallet.change(tx, user, money=-character_evolution.FEE)
-    tx.synthesis_delete_character(user, src, source_sn)
+    tx.delete_character(user, src, source_sn)
     evolved = character_inventory.GrantBatch(tx, user, catalog).grant(dst, level=1)
     evolved["favorites"] = unit["favorites"]
     evolved["grace_num"] = unit["grace_num"]
@@ -71,7 +70,7 @@ def _evolution(tx, user, action, data, catalog):
     evolved["awake_param"] = awake
     evolved["skill"] = puzzle_rules.active_skills(evolved["param"], awake["lv"])
     tx.update_character(user, dst, evolved["serial_no"], character_inventory.encode_character(evolved))
-    if tx.synthesis_character_in_formation(user, src, source_sn):
+    if tx.in_formation(user, src, source_sn):
         _replace_evolved_slots(tx, user, catalog, (src, source_sn), (dst, evolved["serial_no"]))
     # MyPageCharaEvolution replaces user_status.ryo with this field.
     return {"ryo": balance["money"]}
@@ -102,7 +101,7 @@ def _equipment(tx, user, action, data, catalog, *, preview=False):
     # Two recipients may compete for the same foxes in opposite panel order.
     if not tx.save_exists(user):
         raise LookupError("player save unavailable")
-    unit = tx.synthesis_character(user, char, serial)
+    unit = character_inventory.stock_instance(tx, user, char, serial)
     if not unit or char not in catalog or char in grace.FOX_IDS:
         raise LookupError("missing or ineligible unit")
     if is_grace:
@@ -130,7 +129,7 @@ def _equipment(tx, user, action, data, catalog, *, preview=False):
                 tickets = tx.value(user, stock_actions.COSTUME_TICKET)
                 if tickets < 1:
                     raise LookupError("missing costume change ticket")
-                tx.put(user, stock_actions.COSTUME_TICKET, tickets - 1)
+                counters.put(tx, user, stock_actions.COSTUME_TICKET, tickets - 1)
         unit["costume_change_id"] = model
     tx.update_character(user, char, serial, character_inventory.encode_character(unit))
     return {}

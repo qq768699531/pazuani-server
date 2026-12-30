@@ -1,5 +1,7 @@
 """Capacity fields shared by the startup response and MyPageShopTop."""
 
+from game import counters
+
 # 1200 is the v63000 client's fallback. Initial limits are project settings.
 ROOM_LIMIT = 1200
 FRIEND_POINT_LIMIT = 99999
@@ -23,7 +25,7 @@ def check_expansion(tx, user, kind, count):
 
 def expand(tx, user, kind, count):
     key, amount = check_expansion(tx, user, kind, count)
-    tx.add(user, key, amount)
+    counters.add(tx, user, key, amount)
 
 
 def startup_limits():

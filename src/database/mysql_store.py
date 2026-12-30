@@ -2,7 +2,6 @@
 
 import ipaddress
 import json
-import re
 import threading
 from contextlib import contextmanager
 from dataclasses import dataclass
@@ -223,15 +222,14 @@ class Session(WriteAccess):
         self.write = False
         self._grant_stars = {}
 
-    def check_grant_star(self, key, star):
+    def locked_star(self, key):
         # Only cache rows protected by this transaction's shared locks.
         if key not in self._grant_stars:
             row = self.reader(shared=True).fetch(tables.Characters, tables.Characters.star_id, id=key).fetchone()
             if row is None:
-                raise LookupError("character definition missing")
+                return None
             self._grant_stars[key] = row[0]
-        if self._grant_stars[key] != star:
-            raise LookupError("character rarity changed during grant")
+        return self._grant_stars[key]
 
     def __enter__(self):
         return self
@@ -268,12 +266,7 @@ class Session(WriteAccess):
             cursor.execute(sql, args)
         return cursor
 
-    def ensure_account(self, user):
-        if re.fullmatch(r"[1-9][0-9]{8}", user):
-            self.add(tables.MobageAccounts(int(user)), ignore=True)
-
     def create_save(self, user, character):
-        self.ensure_account(user)
         return self.add(tables.PlayerSaves(user, character), ignore=True)
 
     def allocate_account(self):

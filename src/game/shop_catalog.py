@@ -7,8 +7,9 @@ from enum import IntEnum
 import re
 
 from database import core, gift_store
-from game import evolution_materials
-from game import character_inventory, gacha, gifts, server_clock, shop_limits, wallet
+from game import (
+    character_inventory, counters, evolution_materials, gacha, gifts, server_clock, shop_limits, wallet,
+)
 from game.event_boards import number
 
 
@@ -121,7 +122,7 @@ def purchase(tx, user, sale, quantity, sub, now, *, apply):
         for reward in rewards:
             gifts.grant(tx, user, reward, None, definitions, {}, now, None, "")
         if sale == ItemType.LUCKY_BAG:
-            tx.put(user, f"bag.{sub}", 1)
+            counters.put(tx, user, f"bag.{sub}", 1)
 
 
 # Client exchange IDs must be unique across pages. Prices and limits are
@@ -195,7 +196,7 @@ def exchange(tx, user, action, data, catalog, resources):
         after = wallet.change(tx, user, anitama=-price)
         characters = character_inventory.GrantBatch(tx, user, catalog)
         gifts.grant(tx, user, reward, characters, items, materials, server_clock.unix_seconds(), None, None)
-        tx.add(user, f"exchange.{key}", 1)
+        counters.add(tx, user, f"exchange.{key}", 1)
         return dict(anitama=price, new_anitama=after["anitama"])
 
     page = number(data, "exchange_type", 0)

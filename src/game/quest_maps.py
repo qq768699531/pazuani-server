@@ -1,14 +1,13 @@
 """v63000 QuestParam definitions and movement over the client's QuestMap."""
-from game import draw_pools
 import logging
 import secrets
 
 from database import campaigns, core, gift_store
-from game.battle_drops import BIG_BOSS_TICKET
 from game import (
-    battle_drops, battles, event_boards, friends, gifts, quest_campaign, server_clock, shop_limits,
-    wallet,
+    battle_drops, battles, counters, draw_pools, event_boards, friends, gifts, quest_campaign, server_clock,
+    shop_limits, wallet,
 )
+from game.battle_drops import BIG_BOSS_TICKET
 from resources.quest_map_assets import load_map
 
 
@@ -153,11 +152,11 @@ def _init(db, tx, user, config, param, catalog, assets):
     param = entry(db, tx, user, config, param, catalog, assets)
     if prefix != _prefix(param):
         carry = tx.value(user, prefix+"remaining_step_num")
-        tx.put(user, _prefix(param)+"remaining_step_num", carry + param["quest_player"]["remaining_step_num"])
-        tx.put(user, quest_campaign.CURRENT_MAP, param["map_id"])
-        tx.put(user, prefix+"joined", 0)
+        counters.put(tx, user, _prefix(param)+"remaining_step_num", carry + param["quest_player"]["remaining_step_num"])
+        counters.put(tx, user, quest_campaign.CURRENT_MAP, param["map_id"])
+        counters.put(tx, user, prefix+"joined", 0)
     if not param["is_outside_period"]:
-        tx.put(user, "quest.initialized_map", param["map_id"])
+        counters.put(tx, user, "quest.initialized_map", param["map_id"])
     return {key: param[key] for key in ("map_id", "is_outside_period")}
 
 
@@ -171,7 +170,7 @@ def _points(tx, user, source, prefix, ids):
     amount = sum(values[i] for i in ids)
     key = prefix + "search_point"
     before = tx.value(user, key, source["quest_player"]["search_point"])
-    total = tx.put(user, key, before + amount)
+    total = counters.put(tx, user, key, before + amount)
     rewards = []
     interval = source.get("milestone")
     if interval:
@@ -216,8 +215,8 @@ def _door(tx, user, data, obj, prefix, player, unlocks):
                     unlock_skill_name=skill[2] if saved else "")
     if opened:
         if index >= 0 and not saved:
-            tx.put(user, prefix + f"key.{index}", player["key_num_array"][index]-1)
-        tx.put(user, prefix + "used." + str(obj["uid"]), 1)
+            counters.put(tx, user, prefix + f"key.{index}", player["key_num_array"][index]-1)
+        counters.put(tx, user, prefix + "used." + str(obj["uid"]), 1)
         tx.store(user, prefix + "door", dict(x=obj["pos_id_x"], y=obj["pos_id_y"], kind=obj["type"],
                                             request=_door_request(data), response=response))
     return response
@@ -242,8 +241,8 @@ def _return_to_start(tx, user, param, grid, masses, prefix, data):
         raise LookupError("invalid quest return")
     tx.store(user, prefix+"ticket", None)
     tx.store(user, prefix+"door", None)
-    tx.put(user, prefix+"pos_id_x", start[0])
-    tx.put(user, prefix+"pos_id_y", start[1])
+    counters.put(tx, user, prefix+"pos_id_x", start[0])
+    counters.put(tx, user, prefix+"pos_id_y", start[1])
     return dict(is_outside_period=False, is_reward_get=False, reward_param=[])
 
 
@@ -326,9 +325,9 @@ def _move(tx, user, source, param, grid, masses, prefix, data, action):
     if pickup:
         if is_key:
             index = kind - 13
-            tx.put(user, prefix + f"key.{index}", player["key_num_array"][index]+1)
+            counters.put(tx, user, prefix + f"key.{index}", player["key_num_array"][index]+1)
         elif kind == 18:
-            tx.add(user, "friend", _integer(obj["param1"]), shop_limits.FRIEND_POINT_LIMIT)
+            counters.add(tx, user, "friend", _integer(obj["param1"]), shop_limits.FRIEND_POINT_LIMIT)
         elif kind == 19:
             wallet.change(tx, user, money=_integer(obj["param1"]))
         elif kind == 20:
@@ -344,7 +343,7 @@ def _move(tx, user, source, param, grid, masses, prefix, data, action):
                 raise LookupError("invalid quest ticket definition")
             total = (held[0] if held else 0) + _integer(obj["param1"])
             gift_store.put_item(tx, user, key, _integer(total), props)
-        tx.put(user, prefix+"used."+str(obj["uid"]), 1)
+        counters.put(tx, user, prefix+"used."+str(obj["uid"]), 1)
         ids.append(11 if kind == 1 else 5)
     ticket = None
     if symbol or (not kind and mass["ene_encount_rate"] and player["encount_adjust_rate"]):
@@ -360,9 +359,9 @@ def _move(tx, user, source, param, grid, masses, prefix, data, action):
                       recruit=source["symbol_recruit"] if symbol else None,
                       hp=tx.value(user, prefix+f"hp.{uid}", battles.BOARD_ENEMY_HP) if symbol else battles.BOARD_ENEMY_HP)
     tx.store(user, prefix+"ticket", ticket)
-    tx.put(user, prefix+"pos_id_x", nx)
-    tx.put(user, prefix+"pos_id_y", ny)
-    tx.put(user, prefix+"remaining_step_num", steps-1)
+    counters.put(tx, user, prefix+"pos_id_x", nx)
+    counters.put(tx, user, prefix+"pos_id_y", ny)
+    counters.put(tx, user, prefix+"remaining_step_num", steps-1)
     # GetNowMapCellDamageValue (0x613A9C) uses chips 8/9 for poison/magma.
     # Apply only negative changes and floor HP at 1% (0x611034–0x611074).
     # 0x612130–0x612148: MEDICINAL_HERBS restores param1 percent.
@@ -402,7 +401,7 @@ def win(tx, user, run):
     if tx.snapshot(user, prefix+"ticket") != ticket:
         raise LookupError("expired quest battle")
     if ticket["symbol"]:
-        tx.put(user, prefix+"used."+str(ticket["uid"]), 1)
+        counters.put(tx, user, prefix+"used."+str(ticket["uid"]), 1)
     tx.store(user, prefix+"ticket", None)
     run["quest_result"] = _points(tx, user, ticket["points"], prefix, [8 if ticket["symbol"] else 2])
 
@@ -435,7 +434,7 @@ def _report(tx, user, action, data, param, prefix):
         if "damage" in run and run["damage"] != damage:
             raise LookupError("conflicting damage")
         if not run["settled"]:
-            tx.put(user, prefix+"hp."+str(ticket["uid"]), max(1, ticket["hp"] - damage))
+            counters.put(tx, user, prefix+"hp."+str(ticket["uid"]), max(1, ticket["hp"] - damage))
         run["damage"] = damage
     elif action == "quest_user_update_for_lose":
         if ticket["symbol"]:
@@ -444,7 +443,7 @@ def _report(tx, user, action, data, param, prefix):
             raise LookupError("already won")
         if not run["settled"]:
             for axis in "xy":
-                tx.put(user, prefix+"pos_id_"+axis, param["start_pos_id_"+axis])
+                counters.put(tx, user, prefix+"pos_id_"+axis, param["start_pos_id_"+axis])
             tx.store(user, prefix+"hp_rate", 1.0)
             tx.store(user, prefix+"ticket", None)
             run.update(settled=True, lost=True)
@@ -534,7 +533,7 @@ def handle(db, tx, user, action, data, catalog, assets=None):
     if action == "explorer_event_start":
         if not _matches(data, area_id=battles.BOARD_AREAS["quest"]):
             raise LookupError("invalid exploration area")
-        tx.put(user, prefix+"entered", server_clock.unix_seconds())
+        counters.put(tx, user, prefix+"entered", server_clock.unix_seconds())
         return {}
     if action in ("quest_user_update_for_result", "quest_user_update_for_lose", "quest_user_update_symbol_encount"):
         if not _matches(data, quest_id=param["quest_id"]):
@@ -570,8 +569,8 @@ def handle(db, tx, user, action, data, catalog, assets=None):
         player.update(event_boards.player(tx, user, catalog))
         if not param["is_outside_period"] and not tx.value(user, prefix+"joined"):
             for key in ("pos_id_x", "pos_id_y", "search_point"):
-                tx.put(user, prefix+key, player[key])
-            tx.put(user, prefix+"joined", 1)
+                counters.put(tx, user, prefix+key, player[key])
+            counters.put(tx, user, prefix+"joined", 1)
         param.update(event_boards.social(tx, user, "quest", catalog, prefix))
         # QuestFriendStepParam is indexed from zero at 0x60FF08. Snapshot
         # coordinates, since other players move independently of this view.
@@ -599,13 +598,13 @@ def handle(db, tx, user, action, data, catalog, assets=None):
         if action == "quest_charge":
             if not _matches(data, quest_id=param["quest_id"]):
                 raise LookupError("unknown quest")
-            tx.put(user, prefix+"quote", charge+bonus)
+            counters.put(tx, user, prefix+"quote", charge+bonus)
             return dict(base_step=charge, bonus_step=bonus, is_outside_period=False)
         if tx.value(user, prefix+"quote") != charge+bonus:
             raise LookupError("no step request")
         state = battles.spend(tx, user, "bp", 1)
-        tx.put(user, prefix+"remaining_step_num", steps+charge+bonus)
-        tx.put(user, prefix+"quote", 0)
+        counters.put(tx, user, prefix+"remaining_step_num", steps+charge+bonus)
+        counters.put(tx, user, prefix+"quote", 0)
         return dict(m_bp_rec_all=state["bp_full"], is_outside_period=False)
     if action != "quest_user_add_present" and not _matches(data, quest_id=param["quest_id"], map_id=param["map_id"]):
         raise LookupError("missing quest movement identity")

@@ -4,6 +4,7 @@ import unittest
 from pymysql import IntegrityError
 from tests.mysql_instance import test_db as isolated
 from database import chara_boost
+from game.character_boost import STAGES
 from game import login_rewards
 from tools.directus_operations import KEYS, migrate, needs_migration
 
@@ -35,7 +36,7 @@ class OperationKeys(unittest.TestCase):
                     c.execute(f"DELETE FROM {table}")
                 conn.commit()
             boost = dict(chara_id=1, start_date=1, end_date=5, atk_rate=2,
-                         **{key: True for key in chara_boost.STAGES})
+                         **{key: True for key in STAGES})
             version = chara_boost.read(db)[1]
             month_version = ""
             ids = []

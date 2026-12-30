@@ -2,16 +2,13 @@
 
 from secrets import randbelow
 
-from game import server_clock
-from game import character_inventory, character_definitions
-from game import character_evolution
-from game import character_growth
-from game import grace
-from game import puzzle_rules
 from database import core
-from database.activities import Activities
 from database import definitions as definition_database
-from game import numeric_rules
+from database.activities import Activities
+from game import (
+    character_definitions, character_evolution, character_growth, character_inventory, grace, numeric_rules,
+    puzzle_rules, server_clock,
+)
 from game.domain import synthesis, training_cats
 from game.domain.numeric_rules import MAX_CLIENT_INT as MAX_INT, character_cumulative_experience_for_level
 
@@ -63,7 +60,7 @@ def _read_character(transaction, user_id, identity):
     # ordinary synthesis for foxes, including copies that do not carry orbs.
     if identity[0] in grace.FOX_IDS:
         raise LookupError("fox cannot participate in ordinary synthesis")
-    encoded = transaction.synthesis_character(user_id, *identity)
+    encoded = character_inventory.stock_instance(transaction, user_id, *identity)
     if encoded is None:
         raise LookupError("synthesis character not owned")
     data = encoded
@@ -136,7 +133,7 @@ def synthesize(path, user_id, target_id, material_ids, mode, *, catalog=None):
             if identity == (starter_id, 0):
                 raise LookupError("starter cannot be a synthesis material")
             material = _read_character(transaction, user_id, identity)
-            if transaction.synthesis_character_in_formation(user_id, *identity):
+            if transaction.in_formation(user_id, *identity):
                 raise ValueError("synthesis material is in a formation")
             if material.get("favorites"):
                 raise character_inventory.FavoriteError("favorite material")
@@ -177,5 +174,5 @@ def synthesize(path, user_id, target_id, material_ids, mode, *, catalog=None):
         transaction.update_wallet_balance(user_id, wallet[0] - cost, wallet[1])
         transaction.update_character(user_id, *target_id, encoded)
         for identity in material_ids:
-            transaction.synthesis_delete_character(user_id, *identity)
+            transaction.delete_character(user_id, *identity)
         return {"new_param": response_character, "bonus_id": int(big_success), "new_ryo": wallet[0] - cost}

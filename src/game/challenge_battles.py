@@ -8,7 +8,8 @@ from contextlib import nullcontext
 from database import core
 from database.activities import Activities
 import database.gift_store
-from game import battles, friends, gacha, normal_battles, puzzle_rules, raids, server_clock, wallet
+from game import battles, counters, friends, gacha, normal_battles, puzzle_rules, raids, server_clock, wallet
+from game.domain.formation import FORMATION_SLOTS
 
 
 ACTIONS = frozenset("""
@@ -157,14 +158,14 @@ def _tough(tx, user, action, data, catalog):
             _match(data, damage=run["damage"])
             return None
         if damage >= hp:
-            count = tx.add(user, f"tough.wins.{difficulty}", 1)
+            count = counters.add(tx, user, f"tough.wins.{difficulty}", 1)
             raids.give_medals(tx, user, "tough_medal", medals)
             money, xp = puzzle_rules.rewards(run, battles.prize(difficulty), 9+difficulty)
             status = battles.award(tx, user, money, xp)
             run["clear"] = _clear_response(status, count, money, xp, [])
             tx.store(user, "battle.mission", dict(key=run["key"], area=area))
             friends.record_support(tx, user, run["support"])
-        tx.put(user, f"tough.hp.{difficulty}", maximum if damage >= hp else hp-damage)
+        counters.put(tx, user, f"tough.hp.{difficulty}", maximum if damage >= hp else hp-damage)
         tx.store(user, "tough.battle", dict(run, settled=True, damage=damage))
         return None
     _match(data, area_id=area)
@@ -350,7 +351,7 @@ def survival_battle(tx, user, data, area):
     # Keep earned items but reserve course credit and XP for the final area.
     count, xp = run["times"], 0
     if run["index"] == len(SURVIVAL)-1:
-        count = tx.add(user, "survival.wins", 1)
+        count = counters.add(tx, user, "survival.wins", 1)
         _, xp = puzzle_rules.rewards(run, 0, 10)
     # MyPageResult refreshes the balance before battle_clr and animates
     # these items separately from get_money. Pay the recorded amounts once.
@@ -374,7 +375,7 @@ def handle(db, user, action, data, catalog):
         if start:
             friends.lock_participants(tx, user, data.get("help_user_id"))
         state = tx.tutorial_state(user)
-        if not state or not state[1] or not tx.party_members(user):
+        if not state or not state[1] or not tx.party_members(user, FORMATION_SLOTS):
             raise LookupError("challenge unavailable")
         if action == "unlock_keybattle":
             return normal_battles.unlock(tx, user, data, catalog)

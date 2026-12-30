@@ -69,7 +69,7 @@ class RestaurantTests(unittest.TestCase):
 
     def set_fullness(self, user_id, rate):
         with core.transaction(self.db, RestaurantTransaction) as transaction:
-            transaction.update_restaurant_fullness(user_id, rate)
+            restaurant.save_fullness(transaction, user_id, rate)
 
     def test_admin_fullness_is_effective_today_without_reopening_rewards(self):
         from game import player_edits as admin_player

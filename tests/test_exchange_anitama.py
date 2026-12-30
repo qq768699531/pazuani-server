@@ -1,3 +1,4 @@
+from game.player import usable_item_count
 import unittest
 from unittest import mock
 
@@ -74,7 +75,7 @@ class ExchangeAnitamaTests(unittest.TestCase):
         self.assertEqual((material["evo_item_id"], material["evo_item_num"]),
                          (pages[1][0]["em_item_id"], 2))
         with core.transaction(self.db, Activities) as tx:
-            self.assertEqual(tx.item_count("1", pages[2][0]["em_item_id"]), 2)
+            self.assertEqual(usable_item_count(tx, "1", pages[2][0]["em_item_id"]), 2)
 
     def test_full_material_stack_rejects_exchange_without_debit_or_purchase(self):
         from database import gift_store
@@ -102,6 +103,6 @@ class ExchangeAnitamaTests(unittest.TestCase):
                   expected=NETWORK_RESPONSE_ID.RETCODE_EXCHANGE_ANITAMA_NOANITAMA)
         self.assertEqual(wallet.balance(self.db, "1")["anitama"], 0)
         with core.transaction(self.db, Activities) as tx:
-            self.assertEqual(tx.item_count("1", before[0]["em_item_id"]), 0)
+            self.assertEqual(usable_item_count(tx, "1", before[0]["em_item_id"]), 0)
         self.post("request_exchange_anitama_execute", em_id=9999999, expected=NETWORK_RESPONSE_ID.RETCODE_EXCHANGE_ANITAMA_INVALID)
         self.assertEqual(self.offers(2), before)

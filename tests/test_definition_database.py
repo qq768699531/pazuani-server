@@ -177,7 +177,7 @@ class DefinitionDatabaseTests(unittest.TestCase):
             path = test_db(directory)
             path.mysql.verify()
             catalog = character_definitions.load(path)
-            rows = definition_database.read_tutorials(path)
+            rows = tutorial_catalog.story_rows(path)
             rows[0]["character_id"] = 2
             definition_fixtures.save_tutorials(path, rows, catalog)
             path.mysql.verify()

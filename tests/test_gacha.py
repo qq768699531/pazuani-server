@@ -298,7 +298,7 @@ class GachaTests(unittest.TestCase):
         drawn = self.draw("a", 1, "saved")
         other_drawn = self.draw("b", 1, "saved")
         with core.transaction(self.db, CharacterInventoryTransaction) as transaction:
-            transaction.synthesis_delete_character("a", 7, 1)
+            transaction.delete_character("a", 7, 1)
         self.assertEqual(self.draw("a", 1, "saved"), drawn)
         self.assertTrue(player_fixtures.delete_save(self.db, "a"))
         with database.core.connect(self.db) as db:

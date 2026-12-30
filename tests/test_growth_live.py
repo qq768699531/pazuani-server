@@ -336,7 +336,7 @@ class GrowthLiveTests(SignedRequestCase):
         player_fixtures.mark_tutorial_complete(self.db, user)
         orb = grace.ability(1, 1)
         with core.transaction(self.db, CharacterInventoryTransaction) as tx:
-            leader = tx.synthesis_character(user, 5, 0)
+            leader = character_inventory.stock_instance(tx, user, 5, 0)
             leader.update(lv=20, exp=1900, grace_num=1, grace=[orb])
             tx.update_character(user, 5, 0, leader)
         self.add_ingredients(["氷丸薬", "氷の枝", "氷の般若仮面", "氷の般若仮面", "氷の家紋",

@@ -1,5 +1,6 @@
 """Signed raid requests from a finder and an assisting friend."""
 
+from game.player import usable_item_count
 from database.inventory import InventoryTransaction
 from database.activities import Activities
 from concurrent.futures import ThreadPoolExecutor
@@ -40,7 +41,7 @@ class CooperativeRaid(SignedRequestCase):
         with core.transaction(self.db, Activities) as tx:
             self.assertFalse(tx.save_exists("2"))
             self.assertEqual(tx.snapshot("1", "raid")["fighting"], {})
-            self.assertEqual(tx.item_count("1", 18), 11)
+            self.assertEqual(usable_item_count(tx, "1", 18), 11)
 
     def test_removed_fighter_does_not_block_summoning_after_escape(self):
         self.start("2")
@@ -51,11 +52,11 @@ class CooperativeRaid(SignedRequestCase):
             self.assertNotEqual(current["uniqueID"], self.target["uid"])
             with core.transaction(self.db, Activities) as tx:
                 self.assertFalse(tx.save_exists("2"))
-                self.assertEqual(tx.item_count("1", 10), 0)
+                self.assertEqual(usable_item_count(tx, "1", 10), 0)
 
     def balances(self):
         with core.transaction(self.db, Activities) as tx:
-            return {user: (tx.wallet_balance(user)[0], tx.commander_experience(user), tx.item_count(user, 18))
+            return {user: (tx.wallet_balance(user)[0], tx.commander_experience(user), usable_item_count(tx, user, 18))
                     for user in ("1", "2")}
 
     def test_finder_closes_support_while_friend_borrows_finder_for_the_same_boss(self):
