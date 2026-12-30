@@ -350,6 +350,9 @@ class ProvisionalCharacterCatalogTests(unittest.TestCase):
             with self.subTest(character_id=character_id):
                 character = definitions.stock_character(catalog, character_id, db=seed_db())
                 character_inventory.encode_character(character)
+                awake = character["awake_param"]
+                if awake["lv"] == 0:
+                    self.assertEqual((awake["hp_up"], awake["atk_up"], awake["rec_up"]), (0, 0, 0))
                 status = {field: row["param"][field] for field in character_detail.STATUS_FIELDS}
                 character_detail.status(status)
                 for field in ("em_spat", *definitions.SKILLS):

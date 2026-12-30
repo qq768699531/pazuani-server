@@ -240,6 +240,8 @@ def new_instance(catalog, character_id, serial_no, defaults):
     param = copy.deepcopy(catalog[character_id]["param"])
     param["has_description"] = has_description(catalog[character_id])
     param.update(character_growth.player_rates(param))
+    # v63000 ARM64 的 AwakeParam 构造函数 (0x6D6AFC) 将三围加成清零。未觉醒的初始值应沿用零值。
+    # 快捷窗 (0x75EE08) 直接计入加成，详情 (0x66A4C8) 仅在 lv > 0 或 is_restaurant 时另列加成。
     awake = copy.deepcopy(catalog[character_id]["awake_param"])
     project_awake_model(awake, catalog[character_id])
     return {

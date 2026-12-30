@@ -134,8 +134,8 @@ class SynthesisTests(unittest.TestCase):
         self.assertEqual((result["new_param"]["lv"], result["new_param"]["exp"], result["new_ryo"]),
                          (2, 150, 99900))
         result = character_synthesis.synthesize(self.path, "one", (1, 0), [(1, 2)], "awake")
-        self.assertEqual(result["new_param"]["awake_param"]["lv"], 1)
-        self.assertEqual(result["new_param"]["awake_param"]["hp_up"], 105)
+        awake = result["new_param"]["awake_param"]
+        self.assertEqual((awake["lv"], awake["hp_up"], awake["atk_up"], awake["rec_up"]), (1, 5, 5, 5))
         self.assertEqual(result["new_ryo"], 99800)
         stored = character_inventory.stock(self.path, "one", self.catalog)
         self.assertEqual(stored, [result["new_param"]])
