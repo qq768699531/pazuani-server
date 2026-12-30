@@ -97,6 +97,37 @@ def read(path):
         return read_connection(db)
 
 
+def model_rules(db):
+    levels = dict(db.execute(_SQL["appearance_levels"]))
+    profiles = {model: dict(model_id=model, book_no=book, name=name, attribute=attribute, hp=hp, attack=attack)
+                for model, book, name, attribute, hp, attack in db.execute(_SQL["battle_profiles"])}
+    return levels, profiles
+
+
+def read_catalog(path):
+    with core.connect(path) as db:
+        db.execute(_SQL["begin_read"])
+        records, indexes = read_connection(db)
+        return records, indexes, model_rules(db)
+
+
+def evolution_routes(db):
+    if not hasattr(db, "execute"):
+        with core.connect(db) as conn:
+            return evolution_routes(conn)
+    return [(row[:4], row[4:]) for row in db.execute(_SQL["evolution_routes"])]
+
+
+def evolution_recipes(db):
+    recipes = {}
+    for book, model, slot, material, name in db.execute(_SQL["evolution_recipes"]):
+        items = recipes.setdefault((book, model), [])
+        if slot != len(items) + 1:
+            raise ValueError("missing evolution material slot")
+        items.append((material, name))
+    return recipes
+
+
 def has_model(path, model_id):
     with core.connect(path) as db:
         return db.execute(_SQL["has_model"], (model_id,)).fetchone() is not None

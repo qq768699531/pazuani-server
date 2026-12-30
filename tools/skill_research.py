@@ -3,7 +3,7 @@
 from functools import cache
 import re
 
-from game.character_sources import research_data
+from tools.character_data.character_sources import research_data
 from database.mysql_definitions import seed_data
 from game import puzzle_rules
 

@@ -24,7 +24,7 @@ include = ["game", "game.*", "database", "admin", "host", "client", "resources",
 namespaces = false
 
 [tool.setuptools.package-data]
-game = ["*.csv", "*.json"]
+game = ["awakening_rules.json", "normal_campaign.json", "story_actors.csv"]
 "web.news" = ["index.html"]
 database = ["*.sql", "seed.json"]
 admin = ["statements.sql", "directus/*/index.js", "directus/*/package.json"]

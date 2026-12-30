@@ -10,7 +10,7 @@ import time
 from urllib.parse import urlencode, urlsplit
 from urllib.request import Request, urlopen
 
-from game.character_sources import research_data
+from tools.character_data.character_sources import research_data
 from tools.research_paths import RESEARCH
 
 ROOT = Path(__file__).resolve().parents[1]

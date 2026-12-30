@@ -8,7 +8,7 @@ from pathlib import Path
 from PIL import Image, ImageChops, ImageStat
 
 from resources import preview
-from game import character_reference
+from tools.character_data import character_reference
 from resources.resource_catalog import load_runtime_catalog
 
 

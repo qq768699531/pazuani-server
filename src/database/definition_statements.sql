@@ -203,3 +203,17 @@ START TRANSACTION
 
 -- name: update_local_ordinary_slots
 UPDATE character_skills SET skill_1=?, skill_2=?, skill_3=?, skill_4=? WHERE id=?
+
+-- name: appearance_levels
+SELECT model_id, unlock_level FROM character_appearances
+
+-- name: battle_profiles
+SELECT model_id, book_no, name, attribute, hp, attack FROM battle_profiles
+
+-- name: evolution_routes
+SELECT src_book, src_model, src_name, src_stars, dst_book, dst_model, dst_name, dst_stars
+FROM evolution_routes
+
+-- name: evolution_recipes
+SELECT book_no, model_id, slot_no, material_id, name FROM evolution_recipes
+ORDER BY book_no, model_id, slot_no

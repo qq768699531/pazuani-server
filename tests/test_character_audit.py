@@ -4,7 +4,7 @@ from pathlib import Path
 
 from database.core import connect
 from tests.mysql_instance import seed_db, test_db
-from game.character_sources import research_data
+from tools.character_data.character_sources import research_data
 from tools import audit_characters as audit
 
 

@@ -8,6 +8,7 @@ SEED = Path(__file__).with_name("seed.json")
 DDL = [part.strip() for part in Path(__file__).with_suffix(".sql").read_text(encoding="utf8").split(";")
        if part.strip()]
 TABLES = {sql.split()[2] for sql in DDL}
+CHARACTER_RULES = {"character_appearances", "battle_profiles", "evolution_routes", "evolution_recipes"}
 
 
 def seed_data():
@@ -18,21 +19,33 @@ def seed_data():
 
 
 def import_catalog(pool, *, check_only=False):
-    seed = seed_data()
+    return _import_tables(pool, TABLES, check_only=check_only)
+
+
+def import_character_rules(pool):
+    """只建立整组新定义表，不覆盖已有表或修改玩家数据。"""
+    return _import_tables(pool, CHARACTER_RULES, check_only=False)
+
+
+def _import_tables(pool, tables, *, check_only):
+    source = seed_data()
+    seed = {key: source[key] for key in sorted(tables)}
     data = {key: [tuple(row) for row in entry["rows"]] for key, entry in seed.items()}
     columns = {key: entry["columns"] for key, entry in seed.items() if entry["columns"]}
     with pool.lease() as conn, conn.cursor() as cur:
         cur.execute("SELECT table_name FROM information_schema.tables WHERE table_schema=DATABASE()")
         existing = {row[0] for row in cur}
         if check_only:
-            if not TABLES <= existing:
+            if not tables <= existing:
                 raise ValueError("incomplete definition tables")
             prefix = ""
         else:
             prefix = "pending_"
-            if existing & (TABLES | {prefix + name for name in TABLES}):
+            if existing & (tables | {prefix + name for name in tables}):
                 raise ValueError("existing definitions or unfinished import")
             for sql in DDL:
+                if sql.split()[2] not in tables:
+                    continue
                 cur.execute(sql.replace("CREATE TABLE ", "CREATE TABLE " + prefix, 1))
         for table, rows in data.items():
             name = prefix + table
@@ -49,5 +62,5 @@ def import_catalog(pool, *, check_only=False):
         if not check_only:
             conn.commit()
             cur.execute("RENAME TABLE " + ", ".join(
-                f"`{prefix}{name}` TO `{name}`" for name in sorted(TABLES)))
+                f"`{prefix}{name}` TO `{name}`" for name in sorted(tables)))
     return {name: len(rows) for name, rows in data.items()}

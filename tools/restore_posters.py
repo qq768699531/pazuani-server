@@ -4,7 +4,7 @@ from pathlib import Path
 import re
 from tools.research_db import configured, research_transaction
 
-from game.character_sources import research_data
+from tools.character_data.character_sources import research_data
 from game import character_definitions
 from database import definitions
 from game import puzzle_rules

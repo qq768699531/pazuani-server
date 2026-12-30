@@ -98,6 +98,21 @@ def healthy(expected):
             time.sleep(2)
 
 
+def check_character_rules():
+    # 只读预检。在停服前识别缺表或未导入数据，不能靠重启服务初始化正式库。
+    sql = """SELECT EXISTS(SELECT model_id,unlock_level FROM character_appearances)
+                AND EXISTS(SELECT model_id,book_no,name,attribute,hp,attack FROM battle_profiles)
+                AND EXISTS(SELECT src_book,src_model,src_name,src_stars,dst_book,dst_model,dst_name,dst_stars
+                           FROM evolution_routes)
+                AND EXISTS(SELECT book_no,model_id,slot_no,material_id,name FROM evolution_recipes)"""
+    try:
+        ready = subprocess.check_output(["mysql", "-N", "-B", "pazuani", "-e", sql], timeout=15)
+    except subprocess.CalledProcessError as exc:
+        raise RuntimeError("Check character rules schema before publishing") from exc
+    if ready.strip() != b"1":
+        raise RuntimeError("Import character rules before publishing")
+
+
 def check_sessions(changes):
     # 文件名只能筛出部分变更。调整难度、扣费或结算时另核实受影响的场次。
     if not any(any(word in name for word in ("battle", "raid", "campaign", "puzzle", "quest"))
@@ -167,6 +182,8 @@ def publish(base, archive):
         return
     if "game/requirements.txt" in changes:
         raise RuntimeError("Review and install dependency changes separately")
+    if "database/mysql_definitions.sql" in changes or "database/seed.json" in changes:
+        check_character_rules()
     check_sessions(changes)
     services = ["pazuani"]
     if extension_files(old) != extension_files(new):

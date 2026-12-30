@@ -11,13 +11,10 @@ import database.activities
 import database.gacha
 import database.player
 from game import cat_battles, grace_battles
-from game import battle_drops, battles, character_sources, gacha, gifts, puzzle_rules, server_clock
+from game import battle_drops, battles, gacha, gifts, puzzle_rules, server_clock
 from game import stage_rewards, story_progress, tutorial_catalog, weekday_battles
 
 
-_CARDS = {(row["number"], row["model"]): row for row in character_sources.research_data.fc2
-          if row.get("model")}
-_ELEMENTS = {"炎": 0, "氷": 1, "嵐": 2, "聖": 3, "魔": 4}
 # Inferred from the 2012 player report. Hours are UTC, labels are the
 # original MyPage messages for the two kinds of ordinary stage bonus.
 _EVENING = {"money": (11, "獲得金額倍増"), "daruma": (12, "ドロップ率アップ")}
@@ -70,14 +67,21 @@ def _hunt_waves(tx, user, area):
     return waves
 
 
+def _profile(source, book):
+    card = source["battle_profile"]
+    if card["book_no"] != book or card["model_id"] != source["model_id"]:
+        raise ValueError("campaign profile does not match model")
+    return card
+
+
 def _key_rows(entry, catalog, *, encounter=None):
     rows = {}
     try:
         if entry == _SILVER:
             for char, book, *_ in _HUNT:
-                if (not gifts.available(char, catalog.get(char)) or catalog[char]["collection_no"] != book
-                        or (book, catalog[char]["model_id"]) not in _CARDS):
+                if not gifts.available(char, catalog.get(char)) or catalog[char]["collection_no"] != book:
                     raise ValueError("missing hunt character")
+                _profile(catalog[char], book)
         for area in entry.areas:
             if entry == _COPPER:
                 name, cost, money, xp, chance = "足軽", 2, 150, 25, 100
@@ -247,7 +251,7 @@ def _enemy_param(enemy, catalog):
             raise ValueError("invalid campaign profile")
         # A source number never selects a unit. Both the requested character
         # and its catalog model must agree with the reference.
-        card = _CARDS[enemy["source_no"], source["model_id"]]
+        card = _profile(source, enemy["source_no"])
         # Balance only the encounter copy against the three starters.
         if fixed:
             # The FC2 route includes enemies above the level cap of an
@@ -262,7 +266,7 @@ def _enemy_param(enemy, catalog):
         name = source["name"] if source["collection_no"] == enemy["source_no"] else card["name"]
         # BattleSlot adds (lv - 1) * rate even when the endpoints match.
         growth = 0.0 if fixed else 1.0
-        param.update(em_name=name, em_attribute=_ELEMENTS[card["attribute"]],
+        param.update(em_name=name, em_attribute=card["attribute"],
                      em_cnt=enemy["turns"], atk_num=1, em_def=0, em_defrate=growth,
                      em_hpmini=hp, em_hpmax=hp, em_hpnow=hp, em_hprate=growth,
                      em_atmini=attack, em_atmax=attack, em_atrate=growth)

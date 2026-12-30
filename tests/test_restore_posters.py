@@ -2,7 +2,7 @@ import tempfile
 import unittest
 
 from tests.mysql_instance import test_db
-from game.character_sources import research_data
+from tools.character_data.character_sources import research_data
 from game import character_definitions
 from game import character_inventory
 import database.player

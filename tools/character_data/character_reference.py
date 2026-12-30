@@ -4,7 +4,7 @@ import json
 from functools import cache
 from pathlib import Path
 
-from game.character_sources import research_data, unique
+from tools.character_data.character_sources import research_data, unique
 
 SOURCE = Path(__file__).with_suffix(".csv")
 

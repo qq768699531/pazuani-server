@@ -4,7 +4,7 @@ import json
 from pathlib import Path
 import re
 
-from game.character_sources import research_data
+from tools.character_data.character_sources import research_data
 
 
 ROOT = Path(__file__).resolve().parents[1]

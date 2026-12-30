@@ -4,7 +4,7 @@ from game import character_definitions
 from game import puzzle_rules
 from database import definitions as definition_database
 from admin.records import SQL
-from admin.definitions import _available_skill, _missing_skills, _skill_revision
+from admin.definitions import _available_skill, _missing_skills, _published_catalog, _skill_revision
 import database
 import database.core
 import database.definitions
@@ -69,7 +69,8 @@ def add_skill_presets(path, expected):
             effects.append(effect)
             definition_database.insert_skill_with_effect(db, skill, effect)
             identifier += 1
-        return character_definitions.parse(*records, indexes=indexes)
+        catalog = character_definitions.parse(*records, indexes=indexes)
+        return _published_catalog(db, catalog)
 
 
 def copy_skill(path, identifier, kind, source_id, expected):
@@ -102,7 +103,7 @@ def copy_skill(path, identifier, kind, source_id, expected):
         records[2].append(copied)
         catalog = character_definitions.parse(*records, indexes=indexes)
         definition_database.insert_skill_with_effect(db, copied, effect)
-        return catalog
+        return _published_catalog(db, catalog)
 
 
 def replace_catalog(path, records, indexes):

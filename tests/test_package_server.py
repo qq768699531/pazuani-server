@@ -16,6 +16,10 @@ class PackageTests(unittest.TestCase):
             with patch.object(package_server, "runtime_files", return_value=()):
                 package_server.build(archive)
             with ZipFile(archive) as package:
+                self.assertEqual({name for name in package.namelist()
+                                  if name.startswith("game/") and not name.endswith(".py")},
+                                 {"game/LICENSE", "game/requirements.txt", "game/awakening_rules.json",
+                                  "game/normal_campaign.json", "game/story_actors.csv"})
                 for name in package.namelist():
                     if name.startswith(("game/", "database/", "resources/")):
                         package.extract(name, folder)

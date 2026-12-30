@@ -314,7 +314,7 @@ class ProvisionalCharacterCatalogTests(unittest.TestCase):
         documents = list(records([definition(), definition(73, 28, 1)]))
         documents[2][0].update(name="Default special", description="Default special attack.")
         indexes = definition_database.read_indexes(seed_db())
-        with (mock.patch.object(definition_database, "read", return_value=(documents, indexes)),
+        with (mock.patch.object(definition_database, "read_catalog", return_value=(documents, indexes, ({}, {}))),
               self.assertLogs(level="WARNING") as logs):
             catalog = definitions.load("catalog")
         self.assertEqual(len(catalog), 2)
@@ -323,7 +323,7 @@ class ProvisionalCharacterCatalogTests(unittest.TestCase):
         self.assertIn("Other entries are not verified", logs.output[0])
 
         documents[1][0]["skill_ids"]["em_spat"] = documents[1][1]["skill_ids"]["em_spat"]
-        with (mock.patch.object(definition_database, "read", return_value=(documents, indexes)),
+        with (mock.patch.object(definition_database, "read_catalog", return_value=(documents, indexes, ({}, {}))),
               self.assertNoLogs(level="WARNING")):
             definitions.load("catalog")
 

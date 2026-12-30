@@ -5,7 +5,6 @@ import logging
 import math
 
 from game import character_growth
-from game.character_sources import research_data
 from database import definitions as definition_database
 from game.character_collection import has_description, is_artwork_only
 from game import skill_definitions
@@ -193,10 +192,22 @@ def load_story_character(catalog_path):
     return {row["id"]: row}
 
 
+def apply_model_rules(catalog, rules):
+    # 模型可能由后台重新指派。按本次目录绑定，避免沿用上一形态的觉醒等级或敌人属性。
+    levels, profiles = rules
+    for row in catalog.values():
+        model = row["model_id"]
+        if model in levels:
+            row["appearance_level"] = levels[model]
+        if model in profiles:
+            row["battle_profile"] = profiles[model]
+    return catalog
+
+
 def load(path):
     if not path:
         return None
-    records, indexes = definition_database.read(path)
+    records, indexes, rules = definition_database.read_catalog(path)
     catalog = parse(*records, indexes=indexes)
     special_effects = {row["id"]: row["param"] for row in records[3] if row["kind"] == "special"}
     placeholders = {row["id"] for row in records[2]
@@ -214,7 +225,7 @@ def load(path):
         logging.warning("Character catalog contains known provisional skill placeholders: "
                         "characters=%d; these are not original skills or mappings. "
                         "Other entries are not verified by this check.", affected)
-    return catalog
+    return apply_model_rules(catalog, rules)
 
 
 def stock_character(catalog, character_id, serial_no=0, *, db):
@@ -224,7 +235,7 @@ def stock_character(catalog, character_id, serial_no=0, *, db):
 def project_awake_model(awake, definition):
     # StockChara displays a positive model immediately. Only verified levels activate it.
     # [立绘依据](../../docs/COSTUME_EVIDENCE.md)
-    level = research_data.panels.get(str(definition["model_id"]), {}).get("appearanceAt")
+    level = definition.get("appearance_level")
     awake["awake_model_id"] = (definition["awake_model_id"]
                                if level is not None and awake["lv"] >= level else 0)
 

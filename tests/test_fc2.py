@@ -7,12 +7,12 @@ from pathlib import Path
 import tempfile
 import unittest
 
-from game.character_sources import research_data
-from game.domain.character_sources import CharacterSources
+from tools.character_data.character_sources import research_data
+from tools.character_data.evidence import CharacterSources
 from game import character_collection
 from game import character_definitions
 from game import character_evolution
-from game import character_growth
+from tools.character_data import growth
 from game import character_inventory
 from game import character_synthesis
 import database.character
@@ -286,17 +286,17 @@ class Fc2Tests(unittest.TestCase):
         self.assertEqual(restore_fc2.restore(self.db, commit=True), [])
         catalog = character_definitions.load(self.db)
         self.assertEqual(catalog[116]["name"], "無幻果心居士")
-        self.assertEqual(character_evolution.routes(catalog)[115], 116)
+        self.assertEqual(character_evolution.routes(self.db, catalog)[115], 116)
 
     def test_growth_estimates_are_reproducible_and_never_override_reports(self):
         rows = research_data.fc2
         # Growth samples refer to the original Wiki tables, even when a screenshot corrected a No.
         books = {r.get("wikiNumber", r["number"]): r for r in rows}
         models = restore_fc2.reviewed(rows)
-        for model, record in character_growth.ESTIMATES.items():
+        for model, record in growth.ESTIMATES.items():
             row = models[int(model)]
             samples = [books[n] for n in record["samples"]]
-            for low, high, _, _ in character_growth.PAIRS:
+            for low, high, _, _ in growth.PAIRS:
                 values = record["values"]
                 if high not in values and low not in values:
                     continue
@@ -305,7 +305,7 @@ class Fc2Tests(unittest.TestCase):
                     self.assertEqual(values[high], round(row[low] * ratio))
                 else:
                     self.assertEqual(values[low], round(row[high] / ratio))
-        self.assertEqual(character_growth.with_estimates(dict(models[14], maxHp=999))["maxHp"], 999)
+        self.assertEqual(growth.with_estimates(dict(models[14], maxHp=999))["maxHp"], 999)
 
     def test_conflict_rolls_back_the_entire_import(self):
         with connect(self.db) as db, db:
@@ -354,15 +354,15 @@ class Fc2Tests(unittest.TestCase):
         wallet.initialize_wallets(paths)
         fixtures.insert_wallet(paths, "new", 100000, 0)
         catalog = character_definitions.load(paths)
-        routes = character_evolution.routes(catalog)
+        routes = character_evolution.routes(paths, catalog)
         self.assertEqual(len(routes), 231)
         books = {catalog[k]["collection_no"]: catalog[v]["collection_no"] for k, v in routes.items()}
         for source, target in ((115, 116), (423, 897), (574, 575), (575, 576), (594, 595), (677, 678), (681, 682)):
             self.assertEqual(books[source], target)
-        self.assertNotIn(115, character_evolution.routes({**catalog, 116: dict(catalog[116], name="別人")}))
+        self.assertNotIn(115, character_evolution.routes(paths, {**catalog, 116: dict(catalog[116], name="別人")}))
         self.assertEqual([routes[k] for k in (1, 2, 3)], [2, 3, 4])
         self.assertNotIn(4, routes)
-        self.assertNotIn(3, character_evolution.routes({**catalog, 4: dict(catalog[4], model_id=42)}))
+        self.assertNotIn(3, character_evolution.routes(paths, {**catalog, 4: dict(catalog[4], model_id=42)}))
         rules = character_synthesis.load_rules(self.db)
         for stars, level, expected in ((3, 11, 3), (4, 1, 0), (5, 0, 0), (5, 1, 1),
                                        (5, 81, 40), (6, 1, 1), (6, 40, 30), (6, 99, 74)):

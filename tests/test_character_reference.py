@@ -7,8 +7,8 @@ from game import character_collection, character_definitions
 from tools import restore_characters
 from game import character_evolution
 from database import definitions
-from game.character_sources import research_data
-from game import character_reference
+from tools.character_data.character_sources import research_data
+from tools.character_data import character_reference
 from tools import complete_characters, restore_fc2, restore_character_reference, restore_posters
 
 
@@ -66,7 +66,8 @@ class CharacterReferenceTests(unittest.TestCase):
         original = character_definitions.load(self.path)
         restore_character_reference.restore(self.path, commit=True)
         current = character_definitions.load(self.path)
-        self.assertEqual(character_evolution.routes(current), character_evolution.routes(original))
+        self.assertEqual(character_evolution.routes(self.path, current),
+                         character_evolution.routes(self.path, original))
         self.assertEqual(current[2]["name"], "修業中の慶次郎")
         for key, item in original.items():
             for field in ("collection_no", "model_id"):

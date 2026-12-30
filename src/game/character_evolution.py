@@ -1,85 +1,39 @@
-"""FC2 evolution pairs. Only explicit two-way links to the next star level are playable."""
-
-# [形态记录](../../docs/FC2.md) 需核对两端的图鉴号、星级和模型，候选名称不能单独决定路线。
+"""按当前公开武将的图鉴号、模型、名称和星级匹配进化路线。"""
 
 from collections import Counter
-from functools import cache
-from itertools import product
 
-from database.evolution_materials import BY_NAME
-from database import gift_store
-from game import character_reference, grace
-from game.character_sources import research_data
+from database import definitions, gift_store
+from database.core import snapshot_reader
+from game import grace
 
 # Existing project rate. MyPageUICharaEvolutionConfirm reads Rarity.em_needmoneyev.
 FEE = 100
 
 
-@cache
-def _pairs():
-    rows = research_data.fc2
-
-    # A spelling may also be the name of a different star level (No.575/576).
-    def labels(row):
-        names = {row["name"], row.get("alias"), *row.get("nameOptions", ())}
-        return [(name, row.get("stars")) for name in names if name]
-
-    counts = Counter(label for row in rows for label in labels(row))
-    known = {label: row for row in rows if row["number"] and not row.get("ambiguous") and "model" in row and "stars" in row
-             for label in labels(row) if counts[label] == 1}
-
-    def identities(row):
-        names = set(row.get("nameOptions", [row["name"]]))
-        # accept the reviewed spelling only on the same FC2 endpoint.
-        match = character_reference.records().get(row["model"])
-        if (match and character_reference.reviewed(match) and int(match["previous_no"]) == row["number"]
-                and match["previous_name"] in names and int(match["Rarity"]) == row["stars"]):
-            names.add(match["Japanese"])
-        pair = character_reference.shiny_pairs().get(row["model"])
-        if pair:
-            title, star, _ = character_reference.base_fields(pair[0])
-            if (star or 1) == row["stars"]:
-                names.add(title + "＋")
-        return [(row["number"], row["model"], name, row["stars"]) for name in names]
-
-    pairs = set()
-    for row in rows:
-        if not row.get("next") or "stars" not in row:
-            continue
-        target = known.get((row.get("next"), row["stars"] + 1))
-        if target and known.get((target.get("previous"), row["stars"])) is row:
-            pairs.update(product(identities(row), identities(target)))
-    return pairs
-
-
-def routes(catalog):
+def routes(db, catalog):
     """Resolve IDs in the active server catalog. Never assume an ID from a book number."""
     ids = {(row["collection_no"], row["model_id"], row["name"], row["star_level"]): key
            for key, row in (catalog or {}).items() if key > 0 and not row.get("resource_only")}
-    return {ids[a]: ids[b] for a, b in _pairs() if a in ids and b in ids}
-
-
-@cache
-def _recipes():
-    return {(row["number"], row["model"]): tuple(row["materials"]) for row in research_data.fc2
-            if row.get("number") and row.get("model") and row.get("materials")
-            and not row.get("ambiguous") and all(name in BY_NAME for name in row["materials"])}
+    return {ids[a]: ids[b] for a, b in definitions.evolution_routes(db) if a in ids and b in ids}
 
 
 def available(tx, user, catalog):
     """Only show resolved routes with a complete, published material recipe."""
     owned = tx.evolution_candidates(user)
-    materials = {m["id"]: m for m in gift_store.materials(tx.definition_connection())}
+    conn = tx.definition_connection()
+    reader = snapshot_reader(conn)
+    materials = {m["id"]: m for m in gift_store.materials(conn)}
+    recipes = definitions.evolution_recipes(reader)
     result = {}
-    for src, dst in routes(catalog).items():
+    for src, dst in routes(reader, catalog).items():
         if src not in owned or src in grace.FOX_IDS:
             continue
         source = catalog[src]
-        names = _recipes().get((source["collection_no"], source["model_id"]))
-        if not names:
+        slots = recipes.get((source["collection_no"], source["model_id"]))
+        if not slots:
             continue
-        recipe = [materials.get(BY_NAME[name][0]) for name in names]
-        if all(m and m["name"] == name for m, name in zip(recipe, names)):
+        recipe = [materials.get(key) for key, _ in slots]
+        if all(m and m["name"] == name for m, (_, name) in zip(recipe, slots)):
             result[src] = dst, recipe
     return result
 

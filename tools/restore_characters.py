@@ -5,9 +5,9 @@ from collections import Counter
 from pathlib import Path
 from tools.research_db import configured, research_transaction
 
-from game.character_sources import research_data
+from tools.character_data.character_sources import research_data
 from game import character_definitions
-from game import character_growth
+from tools.character_data import growth
 from database import definition_fields, definitions
 from game import puzzle_rules
 from tools import skill_research
@@ -563,7 +563,7 @@ def restore(paths, *, commit=False, rates_only=False, correct_rates=False, types
                   row.get("hp"), row.get("hp"), row.get("attack"), row.get("recovery"),
                   row.get("maxHp"), row.get("maxAttack"),
                   row.get("maxRecovery"), *slots, special_id, identifier))
-            character_growth.complete_maxima(db, identifier, model, row, wiki)
+            growth.complete_maxima(db, identifier, model, row, wiki)
             if model not in renumbered and snapshot(identifier) != before:
                 changed.append(model)
         updated, indexes = definitions.read_connection(db)

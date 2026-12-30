@@ -3,7 +3,7 @@ from dataclasses import fields
 import json
 from pathlib import Path
 
-from game.domain.character_sources import CharacterSources
+from tools.character_data.evidence import CharacterSources
 
 SOURCE_PATH = Path(__file__).with_suffix(".json")
 

@@ -10,8 +10,8 @@ from database.mysql_definitions import seed_data
 from tools.research_db import configured
 import unicodedata
 
-from game import character_reference
-from game.character_sources import research_data
+from tools.character_data import character_reference
+from tools.character_data.character_sources import research_data
 from game.character_collection import is_artwork_only
 from tools.character_cache import AuditCache
 from tools.research_paths import RESEARCH

@@ -75,7 +75,7 @@ class GrowthLiveTests(SignedRequestCase):
 
     def test_seed_supports_starter_chains_and_normal_campaign_materials(self):
         catalog = character_definitions.load(self.db)
-        routes = character_evolution.routes(catalog)
+        routes = character_evolution.routes(self.db, catalog)
         for attribute, key in enumerate((1, 5, 9, 13, 17)):
             self.assertEqual([routes.get(i) for i in range(key, key + 3)], list(range(key + 1, key + 4)))
             for stage in range(4):
@@ -136,6 +136,18 @@ class GrowthLiveTests(SignedRequestCase):
                     for m in preview["material_array"]]
         return self.post("request_evo_compo", user, src_id=source, src_sn=0,
                          dst_id=preview["evo_chara_id"], material_array=json.dumps(required), **kwargs)
+
+    def test_evolution_reads_material_slots_and_routes_from_this_database(self):
+        self.evolution_pair()
+        self.grant(73, 0, lv=self.catalog[73]["param"]["em_maxlv"])
+        with database.core.connect(self.db) as db, db:
+            db.execute("UPDATE evolution_recipes SET material_id=1001, name='炎丸薬' "
+                       "WHERE book_no=1 AND model_id=1 AND slot_no=2")
+        preview = self.post("request_evo_chara_id", em_id=73, awake_lv=0)
+        self.assertEqual([m["item_id"] for m in preview["material_array"]], [1001, 1001])
+        with database.core.connect(self.db) as db, db:
+            db.execute("DELETE FROM evolution_routes WHERE src_book=1 AND src_model=1")
+        self.assertEqual(self.post("request_evo_chara")["em_id_array"], [])
 
     def test_evolution_and_sale_competing_for_one_instance_settle_once(self):
         self.evolution_pair()

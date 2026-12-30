@@ -6,9 +6,9 @@ from pathlib import Path
 import re
 from tools.research_db import apply_fields, character_fields, configured, pristine_characters, research_transaction
 
-from game.character_sources import research_data
+from tools.character_data.character_sources import research_data
 from game import character_definitions
-from game import character_growth
+from tools.character_data import growth
 from game import character_synthesis
 from database import definitions
 from game import puzzle_rules
@@ -161,7 +161,7 @@ def supplement(db, key, row, ids, specials, previous=None):
         changes["star_id"] = 0 if row["stars"] == 1 else row["stars"]
     if "attribute" in row:
         changes["em_attribute"] = puzzle_rules.ATTRIBUTES.index(row["attribute"])
-    effective = character_growth.with_estimates(row)
+    effective = growth.with_estimates(row)
     reported = {column for field, column in STATS.items() if field in effective}
     for field, column in STATS.items():
         if field in row or (field in effective and changes.get(column, old[column]) == seed[column]):
@@ -169,7 +169,7 @@ def supplement(db, key, row, ids, specials, previous=None):
     identity = f"collection No.{row['number']}" if "number" in row else f"model {old['model_id']}"
     # a missing endpoint uses the reported endpoint if
     # the template would invert growth. Never replace a manual endpoint.
-    for _, _, prefix, _ in character_growth.PAIRS:
+    for _, _, prefix, _ in growth.PAIRS:
         low, high = prefix + "mini", prefix + "max"
         if changes.get(low, old[low]) <= changes.get(high, old[high]):
             continue

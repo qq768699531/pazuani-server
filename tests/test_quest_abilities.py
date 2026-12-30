@@ -4,7 +4,7 @@ from unittest.mock import patch
 
 import database.activities
 from game import character_definitions, character_inventory
-from game.character_sources import research_data
+from tools.character_data.character_sources import research_data
 from tools.restore_characters import skill_name
 from tests.test_board_events import BoardEventCase
 

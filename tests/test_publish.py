@@ -90,6 +90,14 @@ class PublishTests(unittest.TestCase):
             self.release()
         self.system.assert_not_called()
 
+    def test_missing_character_tables_stop_before_switch(self):
+        self.files["database/mysql_definitions.sql"] = b""
+        with patch.object(remote.subprocess, "check_output", return_value=b"0\n"):
+            with self.assertRaisesRegex(RuntimeError, "character rules"):
+                self.release()
+        self.system.assert_not_called()
+        remote.verify(self.base, self.old)
+
     def test_pending_sessions_rechecked_after_stop(self):
         self.files["game/battles.py"] = b"pass"
         with patch.object(remote.subprocess, "check_output", side_effect=[b"", b"raid_run 1"]):

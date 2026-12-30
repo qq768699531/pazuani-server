@@ -268,6 +268,11 @@ def _save_character(db, change, identifier, grace_values, row, parameter, collec
                 identifier))
 
 
+def _published_catalog(db, catalog):
+    rules = definition_database.model_rules(core.snapshot_reader(db))
+    return character_definitions.apply_model_rules(catalog, rules)
+
+
 def _statistics_catalog(db, identifier):
     # The published catalog is rebuilt from one snapshot after locking the row
     # we actually edit. No earlier snapshot reads in this transaction.
@@ -298,7 +303,7 @@ def update_character_statistics(path, identifier, changes, expected):
         catalog = character_definitions.parse(*records, indexes=indexes)
         _save_statistics(db, identifier, parameter["param"])
         result = _statistics(parameter)
-        return catalog, {"values": result, "revision": _statistics_revision(result)}
+        return _published_catalog(db, catalog), {"values": result, "revision": _statistics_revision(result)}
 
 
 def update_character_initial_values(path, identifier, changes, expected):
@@ -319,8 +324,9 @@ def update_character_initial_values(path, identifier, changes, expected):
         _apply_initial(db, identifier, character, parameter, values, records[0])
         catalog = character_definitions.parse(*records, indexes=indexes)
         _save_initial(db, identifier, character, parameter)
-        return catalog, {"values": _initial_values(character, parameter),
-                         "revision": _initial_revision(character, parameter)}
+        result = {"values": _initial_values(character, parameter),
+                  "revision": _initial_revision(character, parameter)}
+        return _published_catalog(db, catalog), result
 
 
 def _apply_character_fields(db, change, identifier, grace_values, collection, row, parameter):
@@ -477,7 +483,7 @@ def update_character_form(path, identifier, changes, expected):
             _save_statistics(db, identifier, parameter["param"])
         if initial:
             _save_initial(db, identifier, row, parameter)
-        return catalog, {"updated": 1}
+        return _published_catalog(db, catalog), {"updated": 1}
 
 
 def update_characters(path, changes):
@@ -526,9 +532,9 @@ def update_characters(path, changes):
             identifier = change["id"]
             row, parameter, collection = characters[identifier], parameters[identifier], collections[identifier]
             _save_character(db, change, identifier, grace_values, row, parameter, collection)
-        return catalog, {identifier: _revision(characters[identifier], parameters[identifier], collections[identifier],
-                                               grace_values[identifier])
-                         for identifier in seen}
+        revisions = {key: _revision(characters[key], parameters[key], collections[key], grace_values[key])
+                     for key in seen}
+        return _published_catalog(db, catalog), revisions
 
 
 def list_players(path, search, page, page_size=PAGE_SIZE, *,
@@ -799,8 +805,9 @@ def update_skill_effect(path, identifier, kind, changes, expected):
             effects = {row["id"]: row for row in records[3]}
             revisions = {str(row["id"]): _skill_revision(row, effects) for row in records[2]
                          if row["effect_id"] == identifier and row["kind"] == kind}
-            return catalog, {"values": {key: str(value) for key, value in effect["param"].items()},
-                             "revision": _effect_revision(effect), "skill_revisions": revisions}
+            result = {"values": {key: str(value) for key, value in effect["param"].items()},
+                      "revision": _effect_revision(effect), "skill_revisions": revisions}
+            return _published_catalog(db, catalog), result
 
 
 def update_skill_text(path, identifier, kind, name, description, expected):
@@ -829,4 +836,4 @@ def update_skill_text(path, identifier, kind, name, description, expected):
             catalog = character_definitions.parse(*records, indexes=indexes)
             db.execute(SQL["update_skill_text" if kind == "skill" else "update_special_text"],
                        (name, description, identifier))
-            return catalog, _skill_revision(row, {item["id"]: item for item in records[3]})
+            return _published_catalog(db, catalog), _skill_revision(row, {item["id"]: item for item in records[3]})

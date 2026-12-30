@@ -7,7 +7,7 @@ from html.parser import HTMLParser
 from urllib.parse import urljoin, urlsplit
 from urllib.request import urlopen
 
-from game.character_sources import research_data
+from tools.character_data.character_sources import research_data
 
 SITE = "https://app.famitsu.com/"
 

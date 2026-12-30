@@ -3,9 +3,9 @@ from pathlib import Path
 import unittest
 
 from tests.fixtures import publish_story
-from game.character_sources import research_data
+from tools.character_data.character_sources import research_data
 
-from game import character_reference
+from tools.character_data import character_reference
 from game import story_actors
 from game import story_progress
 from . import test_simulated_routes

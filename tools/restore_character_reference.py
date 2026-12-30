@@ -7,10 +7,10 @@ from tools.research_db import apply_fields, configured, research_transaction
 from game import character_definitions
 from game.character_collection import is_artwork_only
 from database import definitions
-from game import character_reference
+from tools.character_data import character_reference
 from tools import restore_characters
 from tools import skill_research
-from game.character_sources import research_data
+from tools.character_data.character_sources import research_data
 from tools.restore_fc2 import install_skills, slots
 
 ROOT = Path(__file__).resolve().parents[1]

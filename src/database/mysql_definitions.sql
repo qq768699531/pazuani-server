@@ -204,3 +204,24 @@ CREATE TABLE story_schedule (part_id BIGINT PRIMARY KEY, position BIGINT NOT NUL
 CREATE TABLE story_actors (id BIGINT PRIMARY KEY, payload LONGTEXT NOT NULL) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_bin;
 
 CREATE TABLE story_edits (id BIGINT PRIMARY KEY, revision BIGINT NOT NULL, payload LONGTEXT NOT NULL) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_bin;
+
+CREATE TABLE character_appearances (model_id BIGINT PRIMARY KEY,
+    unlock_level INT NOT NULL CHECK(unlock_level > 0)) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_bin;
+
+CREATE TABLE battle_profiles (model_id BIGINT PRIMARY KEY,
+    book_no BIGINT NOT NULL,
+    name VARCHAR(255) NOT NULL,
+    attribute INT NOT NULL CHECK(attribute BETWEEN 0 AND 4),
+    hp BIGINT CHECK(hp > 0),
+    attack BIGINT CHECK(attack > 0)) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_bin;
+
+CREATE TABLE evolution_routes (src_book BIGINT NOT NULL,
+    src_model BIGINT NOT NULL, src_name VARCHAR(255) NOT NULL, src_stars INT NOT NULL,
+    dst_book BIGINT NOT NULL, dst_model BIGINT NOT NULL, dst_name VARCHAR(255) NOT NULL,
+    dst_stars INT NOT NULL, CHECK(dst_stars = src_stars + 1),
+    PRIMARY KEY (src_book, src_model, src_name, src_stars, dst_book, dst_model, dst_name, dst_stars))
+    ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_bin;
+
+CREATE TABLE evolution_recipes (book_no BIGINT NOT NULL, model_id BIGINT NOT NULL,
+    slot_no INT NOT NULL CHECK(slot_no > 0), material_id BIGINT NOT NULL, name VARCHAR(255) NOT NULL,
+    PRIMARY KEY (book_no, model_id, slot_no)) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_bin;

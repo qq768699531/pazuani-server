@@ -6,8 +6,8 @@ import os
 from pathlib import Path
 import tempfile
 
-from game import character_reference
-from game.character_sources import SOURCE_PATH
+from tools.character_data import character_reference
+from tools.character_data.character_sources import SOURCE_PATH
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -35,7 +35,7 @@ class AuditCache:
         self.configured = folder.is_dir()
         self.stamps = portrait_stamps(folder)
         logic = (Path(__file__), Path(__file__).with_name("audit_characters.py"),
-                 SOURCE_PATH.with_suffix(".py"), SOURCE_PATH.parent / "domain/character_sources.py")
+                 SOURCE_PATH.with_suffix(".py"), SOURCE_PATH.with_name("evidence.py"))
         self.version = fingerprint([sha256(path.read_bytes()).hexdigest() for path in logic])
         self.previous = {}
         self.snapshot = self.last = None

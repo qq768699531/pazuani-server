@@ -22,6 +22,41 @@ from . import fixtures
 
 
 class DefinitionDatabaseTests(unittest.TestCase):
+    def test_character_rules_installation_preserves_the_rest_of_the_schema(self):
+        from database.mysql_definitions import CHARACTER_RULES
+        from database.mysql_store import Pool, TABLES
+        from tests.mysql_instance import instance
+        from tools import publish_remote, rds
+
+        server = instance()
+        with server.admin.cursor() as cur:
+            cur.execute("CREATE DATABASE rule_test")
+            for name in sorted(TABLES - CHARACTER_RULES):
+                cur.execute(f"CREATE TABLE rule_test.{name} LIKE pazuani_test.{name}")
+            cur.execute("INSERT INTO rule_test.story_edits SELECT * FROM pazuani_test.story_edits")
+            cur.execute("INSERT INTO rule_test.characters VALUES (1, 'Edited', 3, 1)")
+
+        pool = Pool(**server.options, database="rule_test")
+        self.addCleanup(pool.close)
+        rds.install_character_rules(pool)
+        with self.assertRaises(ValueError):
+            rds.install_character_rules(pool)
+        with pool.lease() as conn, conn.cursor() as cur:
+            cur.execute("SELECT name FROM characters WHERE id=1")
+            self.assertEqual(cur.fetchone(), ("Edited",))
+            for name in CHARACTER_RULES:
+                cur.execute(f"SELECT * FROM {name}")
+                rows = cur.fetchall()
+                cur.execute(f"SELECT * FROM pazuani_test.{name}")
+                self.assertCountEqual(rows, cur.fetchall())
+
+            def query(command, timeout):
+                cur.execute(command[-1])
+                return str(cur.fetchone()[0]).encode()
+
+            with mock.patch.object(publish_remote.subprocess, "check_output", side_effect=query):
+                publish_remote.check_character_rules()
+
     def test_repeated_initialization_preserves_edits(self):
         from database.mysql_definitions import import_catalog
         with tempfile.TemporaryDirectory() as directory:

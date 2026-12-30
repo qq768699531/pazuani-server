@@ -3,10 +3,18 @@ from pathlib import Path
 import tempfile
 import unittest
 
-from game.character_sources import SOURCE_PATH, load_sources, research_data
+from database.mysql_definitions import seed_data
+from tools import build_character_rules
+from tools.character_data.character_sources import SOURCE_PATH, load_sources, research_data
 
 
 class CharacterSourceTests(unittest.TestCase):
+    def test_published_rules_match_reviewed_sources(self):
+        seed = seed_data()
+        for name, entry in build_character_rules.tables().items():
+            with self.subTest(table=name):
+                self.assertEqual(seed[name], entry)
+
     def test_invalid_documents_fail_before_import(self):
         with tempfile.TemporaryDirectory() as folder:
             path = Path(folder) / "source.json"
