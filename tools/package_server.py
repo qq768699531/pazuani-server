@@ -22,7 +22,7 @@ def runtime_files(root):
             yield path.relative_to(root).as_posix()
 
 
-def paths(root):
+def program_files(root):
     yield "LICENSE", "game/LICENSE"
     yield "requirements.txt", "game/requirements.txt"
     yield "src/server.py", "server.py"
@@ -45,6 +45,10 @@ def paths(root):
     yield "src/database/seed.json", "database/seed.json"
     for tool in ("directus_avatars.py", "directus_characters.py", "render_avatars.py", "pazuani-avatar-sync.service"):
         yield "tools/" + tool, "tools/" + tool
+
+
+def paths(root):
+    yield from program_files(root)
     for name in runtime_files(root / "runtime"):
         yield "runtime/" + name, "game/assets/" + name
 

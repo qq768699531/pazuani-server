@@ -1,0 +1,85 @@
+"""Exercise release transactions in a disposable production layout."""
+import io
+import json
+from pathlib import Path
+import tempfile
+import unittest
+from unittest.mock import patch
+from zipfile import ZipFile
+
+from tools import publish_remote as remote
+
+
+class PublishTests(unittest.TestCase):
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.base = Path(folder.name).resolve()
+        self.current = self.base / "current"
+        self.assets = self.current / "game/assets"
+        self.assets.mkdir(parents=True)
+        (self.assets / "asset").write_bytes(b"keep")
+        self.extension = "example/index.js"
+        self.live = self.base / "directus/extensions" / self.extension
+        self.live.parent.mkdir(parents=True)
+        self.live.write_bytes(b"old")
+        self.files = {"server.py": b"pass\n", remote.EXT + self.extension: b"old"}
+        for name, data in self.files.items():
+            path = self.current / name
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_bytes(data)
+        self.old = remote.inventory(self.current, True)
+        self.files.update({"server.py": b"print(1)", remote.EXT + self.extension: b"new"})
+        self.system = self.enterContext(patch.object(remote, "system"))
+        self.health = self.enterContext(patch.object(remote, "healthy"))
+        self.enterContext(patch.object(remote, "probes", return_value={}))
+
+    def release(self, check=False):
+        with ZipFile(io.BytesIO(), "w") as archive:
+            archive.comment = json.dumps(dict(check=check, baseline=self.old, revision="abc")).encode()
+            for name, data in self.files.items():
+                archive.writestr(name, data)
+            remote.publish(self.base, archive)
+
+    def test_preview_then_switch_and_repeat(self):
+        self.release(True)
+        self.system.assert_not_called()
+        self.assertFalse(list(self.base.glob("release-*")))
+        self.release()
+        self.assertEqual(self.live.read_bytes(), b"new")
+        self.assertEqual((self.assets / "asset").read_bytes(), b"keep")
+        self.assertEqual((self.current / "server.py").read_bytes(), b"print(1)")
+        self.assertEqual(next(self.base.glob("release-*/previous/server.py")).read_bytes(), b"pass\n")
+        self.system.reset_mock()
+        self.release()
+        self.system.assert_not_called()
+
+    def test_failed_health_restores_both_and_rechecks(self):
+        self.health.side_effect = [None, RuntimeError("bad response"), None]
+        with self.assertRaisesRegex(RuntimeError, "bad response"):
+            self.release()
+        remote.verify(self.base, self.old)
+        self.assertFalse((self.base / "published.json").exists())
+        self.assertEqual(self.health.call_count, 3)
+
+    def test_drift_stops_before_restart(self):
+        self.live.write_bytes(b"manual")
+        with self.assertRaisesRegex(RuntimeError, "unexpected production"):
+            self.release()
+        self.system.assert_not_called()
+
+    def test_pending_sessions_rechecked_after_stop(self):
+        self.files["game/battles.py"] = b"pass"
+        with patch.object(remote.subprocess, "check_output", side_effect=[b"", b"raid_run 1"]):
+            with self.assertRaisesRegex(RuntimeError, "pending sessions"):
+                self.release()
+        remote.verify(self.base, self.old)
+        self.system.assert_called_with("start", "pazuani", "pazuani-directus")
+
+    def test_no_runtime_or_traversal(self):
+        for name in ("game/assets/config", "game/../other", "runtime/private/mysql.json"):
+            with self.subTest(name=name), self.assertRaises(ValueError):
+                self.files[name] = b""
+                self.release()
+            del self.files[name]
+        self.system.assert_not_called()
