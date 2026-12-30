@@ -1,10 +1,11 @@
 from sqlalchemy import delete, select
 
+from . import core
 from . import gift_store
 from . import player_queries as queries
 from . import tables
 from .core import TUTORIAL_CLEAR, connect
-from .inventory import inventory_transaction
+from .inventory import InventoryTransaction
 
 
 BIG_BOSS_TICKET = 10
@@ -23,7 +24,7 @@ def is_tutorial_complete(db, user_id):
 
 
 def tutorial_status(db, user_id):
-    with inventory_transaction(db) as tx:
+    with core.transaction(db, InventoryTransaction, write=False) as tx:
         state = tx.tutorial_state(user_id)
     if not state:
         return {"progress": 0, "new_tutorial": False}
@@ -33,25 +34,20 @@ def tutorial_status(db, user_id):
 
 
 def update_tutorial_progress(db, user_id, progress):
-    with inventory_transaction(db, write=True) as transaction:
-        updated = transaction.advance_tutorial_progress(user_id, progress)
-        if updated:
-            transaction.commit()
-        return updated
+    with core.transaction(db, InventoryTransaction) as transaction:
+        return transaction.advance_tutorial_progress(user_id, progress)
 
 
 def update_tutorial_topics(db, user_id, seen):
-    with inventory_transaction(db, write=True) as transaction:
-        changed = transaction.add_tutorial_topics(user_id, seen)
-        transaction.commit()
-        return changed
+    with core.transaction(db, InventoryTransaction) as transaction:
+        return transaction.add_tutorial_topics(user_id, seen)
 
 
 def finish_first_play(db, user_id, tutorials):
     """Consume the first-play result and grant the scroll in one transaction."""
-    from .activities import transaction
+    from .activities import Activities
 
-    with transaction(db) as tx:
+    with core.transaction(db, Activities) as tx:
         if not tx.save_exists(user_id):
             return False
         pending, complete, _ = tx.tutorial_state(user_id)
@@ -60,7 +56,7 @@ def finish_first_play(db, user_id, tutorials):
         run = tx.snapshot(user_id, "tutorial.battle")
         if pending != 8 or not run or run["replay"] or not run["settled"]:
             return False
-        conn = tx.definition_connection()
+        conn = tx.connection
         selection = conn.fetch(tables.StarterSelections, tables.StarterSelections.selection, user_id=user_id).fetchone()
         if not selection or not tutorials or selection[0] not in tutorials:
             raise LookupError("tutorial mapping unavailable")
@@ -148,13 +144,11 @@ def unopened_mail_count(db, user_id):
 
 
 def record_story_played(db, user_id, adv_part_id, event_type):
-    with connect(db) as connection:
-        connection.begin(write=True)
+    with core.transaction(db) as connection:
         row = connection.execute(queries.character(user_id)).fetchone()
         if row is None:
             return False
         connection.add(tables.StoryPlayed(user_id, adv_part_id, event_type), ignore=True)
-        connection.commit()
         return True
 
 

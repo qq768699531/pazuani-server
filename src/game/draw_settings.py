@@ -1,13 +1,17 @@
 """初始卡池与后台发布共用同一套开放条件和事务校验。"""
 
 from database import tables
-from database.activities import Activities
 from database.core import revision
 from database.gacha import (
     SHARED_PANEL_KINDS, close_shared_pools, config as draw_config, boss_configuration, boss_cost,
-    draw_cost, read_configs, set_boss_offer, set_daily_free,
+    draw_cost, draw_weights, read_configs, set_boss_offer, set_daily_free,
 )
 from game import server_clock
+
+
+def _settings(row):
+    # 表单版本只包含可编辑字段，保持字段顺序与切换确认令牌一致。
+    return row.title, row.description, row.starts_at, row.ends_at, row.enabled
 
 
 def _panel_conflicts(db, kind, start, end, now):
@@ -31,11 +35,12 @@ def read(db, kind, eligible=None):
             config = draw_config(db, kind)
         except LookupError:
             raise ValueError("未知卡池类型") from None
-        weights = Activities(db).draw_weights(kind)
+        weights = draw_weights(db, kind)
         cost = draw_cost(db, kind)
     now = server_clock.unix_seconds()
     empty = not weights or (eligible is not None and eligible.isdisjoint(weights))
-    values = dict(config._asdict(), enabled=not empty and config.enabled_at(now))
+    values = dict(title=config.title, description=config.description, starts_at=config.starts_at,
+                  ends_at=config.ends_at, enabled=not empty and config.enabled_at(now))
     if kind == "boss":
         values.update(price=price, stock=stock)
         if price is None or stock is None:
@@ -45,9 +50,9 @@ def read(db, kind, eligible=None):
     conflicts = _panel_conflicts(db, kind, config.starts_at, config.ends_at, now)
     return {"values": values, "empty": empty, "server_time": now,
             "conflicts": {other: row.title for other, row in conflicts.items()},
-            "switch_token": revision((kind, conflicts)) if conflicts else None,
+            "switch_token": revision((kind, {key: _settings(row) for key, row in conflicts.items()})) if conflicts else None,
             "cost": cost.summary(), "material": cost.material, "item_id": cost.item,
-            "revision": revision((kind, *config, empty, cost, values))}
+            "revision": revision((kind, *_settings(config), empty, cost, values))}
 
 
 def update(db, changes, expected, kind, eligible):

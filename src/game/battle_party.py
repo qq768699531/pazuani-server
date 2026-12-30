@@ -1,14 +1,12 @@
 """出战队伍由当前编队、食堂加成和可用援军共同决定。"""
 
-import database.character
 from game import character_inventory, commander_state, friends, numeric_rules, restaurant
 
 
 def compose(tx, user, helper_id, catalog):
-    inventory = database.character.CharacterInventoryTransaction(tx.definition_connection())
-    rules = numeric_rules.load_commander_progression(tx.definition_connection())
+    rules = numeric_rules.load_commander_progression(tx.connection)
     level = commander_state.position(tx, user, rules).level
-    equipment = character_inventory.equip_data_in_transaction(inventory, user, catalog)
+    equipment = character_inventory.equip_data_in_transaction(tx, user, catalog)
     if equipment is None:
         raise LookupError("missing player formation")
     equip = equipment["equipData"]
@@ -29,7 +27,7 @@ def compose(tx, user, helper_id, catalog):
         helper = tx.registered_account(helper_id)
         if not friends.is_helper(tx, user, helper):
             raise LookupError("helper unavailable")
-        leader = friends.helper_leader(inventory, helper, catalog)
+        leader = friends.helper_leader(tx, helper, catalog)
         helper_level = commander_state.position(tx, helper, rules).level
         tx.encounter(user, leader["char_id"])
         slots = [*slots, leader]

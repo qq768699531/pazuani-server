@@ -2,7 +2,8 @@
 
 import uuid
 
-from database.inventory import inventory_transaction
+from database import core
+from database.inventory import InventoryTransaction
 from game.domain.numeric_rules import validate_display_name
 
 
@@ -34,7 +35,7 @@ def login(db, device_id, default_display_name, user_id=None):
     """The first login may select an existing test account. Never modify saves."""
     _identifier(device_id)
     validate_display_name(default_display_name)
-    with inventory_transaction(db, write=True) as tx:
+    with core.transaction(db, InventoryTransaction) as tx:
         current = tx.mobage_device(device_id)
         if current:
             if user_id is not None and user_id != current[0]:
@@ -49,15 +50,13 @@ def login(db, device_id, default_display_name, user_id=None):
         session_id = uuid.uuid4().hex
         tx.mobage_login(device_id, user_id, session_id)
         tx.initialize_account_display_name(user_id, default_display_name)
-        result = _profile(tx, user_id, session_id)
-        tx.commit()
-        return result
+        return _profile(tx, user_id, session_id)
 
 
 def profile(db, device_id, session_id):
     _identifier(device_id)
     _identifier(session_id)
-    with inventory_transaction(db) as tx:
+    with core.transaction(db, InventoryTransaction, write=False) as tx:
         current = tx.mobage_device(device_id)
         if not current or current[1] != session_id:
             raise LookupError("inactive Mobage session")
@@ -67,8 +66,7 @@ def profile(db, device_id, session_id):
 def logout(db, device_id, session_id):
     _identifier(device_id)
     _identifier(session_id)
-    with inventory_transaction(db, write=True) as tx:
+    with core.transaction(db, InventoryTransaction) as tx:
         if not tx.mobage_logout(device_id, session_id):
             raise LookupError("inactive Mobage session")
-        tx.commit()
     return {"status": "OK"}

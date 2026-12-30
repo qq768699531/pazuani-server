@@ -6,8 +6,7 @@ from sqlalchemy import DDL, MetaData, select
 
 from database import core, tables
 from database.access import compile_query
-from database.mysql_store import Pool, Session
-from database.paths import MySQLDatabase
+from database.mysql_store import MySQLDatabase, Pool, Session
 from tools.mysql_definitions import seed_data
 
 

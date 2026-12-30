@@ -2,7 +2,8 @@
 
 from contextlib import nullcontext
 
-import database.activities
+from database import core
+from database.activities import Activities
 from game import battle_drops, battles, event_boards, event_views, friends, gifts, puzzle_rules, quest_maps
 
 ACTIONS = frozenset("""
@@ -225,7 +226,7 @@ def clear(tx, user, payload, catalog):
 
 def handle(db, user, action, data, catalog, *, assets=None):
     gate = battles.write_gate if action in START or action in ("use_bp_awake_event", "use_bp_sugoroku") else nullcontext()
-    with gate, database.activities.transaction(db) as tx:
+    with gate, core.transaction(db, Activities) as tx:
         other = data.get("help_user_id") if action in START else None
         if action in ("quest_user_add_present", "sugoroku_user_add_present"):
             other = data.get("send_user_id" if action == "quest_user_add_present" else "friend_id")

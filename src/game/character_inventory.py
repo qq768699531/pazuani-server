@@ -8,11 +8,13 @@ from game import character_definitions
 from game import character_growth
 from game import puzzle_rules
 from game import numeric_rules
-from game.domain.numeric_rules import is_client_int, validate_display_name
+from game.domain.numeric_rules import (
+    MAX_CLIENT_INT, character_cumulative_experience_for_level, is_client_int, validate_display_name,
+)
 from game import character_detail
 from game import commander_state
-import database
-import database.character
+from database import core
+from database.character import CharacterInventoryTransaction
 from game import recovery
 
 
@@ -31,7 +33,7 @@ class FavoriteError(InventoryConflict):
 
 
 def starter_inventory_initialized(db, user_id):
-    with database.character.character_inventory_transaction(db) as transaction:
+    with core.transaction(db, CharacterInventoryTransaction, write=False) as transaction:
         return transaction.starter_inventory_initialized(user_id)
 
 
@@ -84,11 +86,51 @@ def encode_character(character):
     return data
 
 
+class GrantBatch:
+    """One player, one transaction, consecutive grants without intervening removals."""
+
+    def __init__(self, transaction, user, catalog):
+        self.tx = transaction
+        self.user = user
+        self.catalog = catalog
+        self.initial = None
+        self.progression = None
+        self.last = {}
+        self.grace = {}
+        self.total = 0
+
+    def grant(self, char, *, level=None):
+        row = (self.catalog or {}).get(char)
+        if not row or row.get("resource_only") or row.get("model_id", 0) <= 0:
+            raise LookupError("unavailable character")
+        if char not in self.last:
+            self.total, self.last[char] = self.tx.inventory_capacity(self.user, char)
+            self.grace[char] = self.tx.grace_capability(char, shared=True)
+        previous = self.last[char]
+        serial = 0 if previous is None else previous + 1
+        if self.total >= MAX_CLIENT_INT or serial > MAX_CLIENT_INT:
+            raise OverflowError("character inventory capacity exceeded")
+        if self.initial is None:
+            self.initial = character_definitions.values(self.tx.connection.reader(shared=True))
+        unit = character_definitions.new_instance(self.catalog, char, serial, self.initial)
+        if level is not None:
+            if self.progression is None:
+                self.progression = numeric_rules.load_character_progression(self.tx.connection.reader(shared=True))
+            unit["exp"] = character_cumulative_experience_for_level(
+                level, self.progression, unit["param"]["em_maxlv"])
+            unit["lv"] = level
+        unit["is_first"] = previous is None
+        self.tx.add_character(self.user, char, serial, encode_character(unit))
+        self.total += 1
+        self.last[char] = serial
+        return project_grace_capability(unit, self.grace[char])
+
+
 def acquire_starter(db, user_id, selection, character_id, catalog):
     """Create the save and acquire only its selected starter in one transaction."""
     if type(selection) is not int or selection not in (0, 1, 2):
         raise ValueError("invalid tutorial selection")
-    with database.character.character_inventory_transaction(db, write=True) as transaction:
+    with core.transaction(db, CharacterInventoryTransaction) as transaction:
         state = transaction.starter_state(user_id)
         if state is None and not transaction.begin_starter_save(user_id, selection, character_id):
             state = transaction.starter_state(user_id, current=True)
@@ -99,12 +141,11 @@ def acquire_starter(db, user_id, selection, character_id, catalog):
                 raise InventoryConflict("starter selection conflicts with existing save")
             return True
         _initialize_player(transaction, user_id, character_id, catalog, transaction.account_display_name(user_id))
-        transaction.commit()
         return True
 
 
 def _initialize_player(transaction, user_id, character_id, catalog, display_name):
-    definitions = transaction.grant_definitions()
+    definitions = transaction.connection.reader(shared=True)
     character = character_definitions.stock_character(catalog, character_id, db=definitions)
     commander_rules = numeric_rules.load_commander_progression(definitions)
     initial_wallet = numeric_rules.load_economy_rewards(definitions)
@@ -121,13 +162,13 @@ def _initialize_player(transaction, user_id, character_id, catalog, display_name
     else:
         validate_display_name(display_name)
     transaction.create_home_settings(
-        user_id, display_name, dict(home_rules["initial_settings"]), [], [])
+        user_id, display_name, dict(home_rules["initial_settings"]))
     transaction.add_character(user_id, character["char_id"], character["serial_no"], data)
     transaction.initialize_starter_formation(user_id, character["char_id"], character["serial_no"])
 
 
 def stock(db, user_id, catalog=None, *, path="stock", stored=False):
-    with database.character.character_inventory_transaction(db) as transaction:
+    with core.transaction(db, CharacterInventoryTransaction, write=False) as transaction:
         if not transaction.save_exists(user_id):
             return None
         rows = transaction.character_stock(user_id, stored=stored)
@@ -147,7 +188,7 @@ def stock(db, user_id, catalog=None, *, path="stock", stored=False):
 
 
 def count(db, user_id):
-    with database.character.character_inventory_transaction(db) as transaction:
+    with core.transaction(db, CharacterInventoryTransaction, write=False) as transaction:
         if not transaction.save_exists(user_id):
             return None
         return transaction.character_count(user_id)
@@ -202,17 +243,16 @@ def save_player_formation(db, user_id, equip_tbl_id, tables, catalog):
         changed.add(equip_tbl_id)
     if not changed or max(changed) >= FORMATION_TABLES:
         raise ValueError("missing or invalid formation number")
-    with database.character.character_inventory_transaction(db, write=True) as tx:
+    with core.transaction(db, CharacterInventoryTransaction) as tx:
         if not save_formation_in_transaction(tx, user_id, equip_tbl_id, tables):
             return None
         validate_formation_costs(tx, user_id, catalog, changed)
-        tx.commit()
         return True
 
 
 def validate_formation_costs(tx, user_id, catalog, changed):
     equip = equip_data_in_transaction(tx, user_id, catalog)["equipData"]
-    rules = numeric_rules.load_commander_progression(tx.definition_connection())
+    rules = numeric_rules.load_commander_progression(tx.connection)
     level = commander_state.position(tx, user_id, rules).level
     growth = rules["max_team_cost"]
     limit = min(growth["cap"], growth["base"] + (level - 1) * growth["per_level"])
@@ -361,7 +401,7 @@ def _project_character(character, char_id, serial_no, catalog, selected, table_i
 
 
 def equip_data(db, user_id, catalog=None):
-    with database.character.character_inventory_transaction(db) as transaction:
+    with core.transaction(db, CharacterInventoryTransaction, write=False) as transaction:
         return equip_data_in_transaction(transaction, user_id, catalog)
 
 

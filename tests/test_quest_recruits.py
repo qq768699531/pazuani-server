@@ -1,17 +1,17 @@
 """Signed guard battles on the bundled exploration course."""
 
+from database.activities import Activities
 from types import SimpleNamespace
 
-import database.activities
-import database.gacha
-from game import gacha
+from database import core
+from game import character_inventory
 from admin import campaigns
 from tests.test_board_events import BoardEventCase
 
 
 class QuestRecruits(BoardEventCase):
     def approach(self, map_id):
-        with database.activities.transaction(self.db) as tx:
+        with core.transaction(self.db, Activities) as tx:
             tx.put("7", "quest.current_map", map_id)
         color = (map_id - 1) % 5
         for kind in (13 + color, 29 + color):
@@ -91,21 +91,21 @@ class QuestRecruits(BoardEventCase):
     def test_full_box_blocks_start_and_clear_without_losing_either_drop_or_step(self):
         args = self.approach(1)
         before = self.act("quest")["quest_player"]
-        with database.activities.transaction(self.db) as tx:
-            batch = gacha.GrantBatch(database.gacha.GachaTransaction(tx.definition_connection()), "7", self.catalog)
+        with core.transaction(self.db, Activities) as tx:
+            batch = character_inventory.GrantBatch(tx, "7", self.catalog)
             for _ in range(99):
                 batch.grant(41)
         self.start_guard(args, expected=2502)
-        with database.activities.transaction(self.db) as tx:
+        with core.transaction(self.db, Activities) as tx:
             tx.put("7", "capacity", 1)
         battle = self.start_guard(args)
-        with database.activities.transaction(self.db) as tx:
-            gacha.GrantBatch(database.gacha.GachaTransaction(tx.definition_connection()), "7", self.catalog).grant(41)
+        with core.transaction(self.db, Activities) as tx:
+            character_inventory.GrantBatch(tx, "7", self.catalog).grant(41)
         self.clear(62004, expected=400)
         self.assertEqual(self.act("evo_item_stock")["item_array"], [])
         self.assertEqual(self.act("quest")["quest_player"], before)
         self.assertEqual(self.start_guard(args), battle)
-        with database.activities.transaction(self.db) as tx:
+        with core.transaction(self.db, Activities) as tx:
             tx.put("7", "capacity", 2)
         result = self.clear(62004)
         self.assertEqual(result, self.clear(62004))

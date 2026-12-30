@@ -2,7 +2,8 @@
 
 from sqlalchemy import func, select
 
-from database import character, core
+from database import core
+from database.character import CharacterInventoryTransaction
 from database.card_queries import card_columns, same_card, stored
 from database.core import revision
 from database.inventory import _read_character, _update_character
@@ -67,7 +68,7 @@ def instances(path, user_id, page=1):
         require_player(db, user_id)
         rows = db.execute(_page(user_id, page)).fetchall()
         definitions = {row[0]: row[9:] for row in rows}
-        decoded = character.CharacterInventoryTransaction.decode_instances(row[:9] for row in rows)
+        decoded = CharacterInventoryTransaction.decode_instances(row[:9] for row in rows)
         return {
             "total": db.execute(select(func.count()).select_from(Card).where(Card.user_id == user_id)).fetchone()[0],
             "page": page, "page_size": PAGE_SIZE,
@@ -107,8 +108,7 @@ def update_instances(path, user_id, changes):
         if key in seen:
             raise ValueError("duplicate instance change")
         seen.add(key)
-    with core.connect(path) as db, db:
-        db.begin(write=True)
+    with core.transaction(path) as db:
         definitions, rules, limit = _edit_definitions(db, changes)
         require_player(db, user_id)
         for change in changes:
@@ -130,9 +130,7 @@ def update_instances(path, user_id, changes):
     return {"instances": results}
 
 
-def _formation(db, user_id):
-    require_player(db, user_id)
-    transaction = character.CharacterInventoryTransaction(db)
+def _formation(transaction, user_id):
     selected = transaction.selected_formation(user_id)
     if selected is None:
         raise LookupError("formation not initialized")
@@ -155,8 +153,10 @@ def _formation(db, user_id):
 
 def formation(path, user_id):
     validate_user_id(user_id)
-    with core.connect(path) as db:
-        result = _formation(db, user_id)
+    with core.transaction(path, CharacterInventoryTransaction, write=False) as transaction:
+        db = transaction.connection
+        require_player(db, user_id)
+        result = _formation(transaction, user_id)
         result["choices"] = [{"id": key, "sn": serial, "name": name}
                              for key, serial, name in db.execute(select(Card.char_id, Card.serial_no, Characters.name)
                                  .outerjoin(Characters, Characters.id == Card.char_id)
@@ -169,29 +169,27 @@ def update_formation(path, user_id, changes, expected):
     if (not isinstance(changes, dict) or not changes
             or not set(changes) <= {"equip_tbl_id", "tables"} or not isinstance(expected, str)):
         raise ValueError("invalid formation changes")
-    with core.connect(path) as db:
-        db.begin(write=True)
-        with db:
-            current = _formation(db, user_id)
-            if current["revision"] != expected:
-                raise ValueError("formation changed since it was loaded")
-            tables = changes.get("tables", [])
-            if not isinstance(tables, list) or len(tables) > 100:
-                raise ValueError("invalid formation tables")
-            if any(not isinstance(table, dict) or not isinstance(table.get("slotList"), list)
-                   or len(table["slotList"]) != 5 for table in tables):
-                raise ValueError("each formation must have exactly five slots")
-            transaction = character.CharacterInventoryTransaction(db)
-            existing = {table["tblId"] for table in current["values"]["tables"]}
-            selected_id = changes.get("equip_tbl_id", current["values"]["equip_tbl_id"])
-            if (type(selected_id) is not int or selected_id not in existing
-                    or any(type(table.get("tblId")) is not int or table["tblId"] not in existing for table in tables)):
-                raise ValueError("only existing formations can be edited")
-            character_inventory.save_formation_in_transaction(
-                transaction, user_id, changes.get("equip_tbl_id"), tables)
-            result = _formation(db, user_id)
-            selected = next(table for table in result["values"]["tables"]
-                            if table["tblId"] == result["values"]["equip_tbl_id"])
-            if not any(slot is not None for slot in selected["slotList"]):
-                raise ValueError("selected formation must contain an owned character")
-            return result
+    with core.transaction(path, CharacterInventoryTransaction) as transaction:
+        require_player(transaction.connection, user_id)
+        current = _formation(transaction, user_id)
+        if current["revision"] != expected:
+            raise ValueError("formation changed since it was loaded")
+        tables = changes.get("tables", [])
+        if not isinstance(tables, list) or len(tables) > 100:
+            raise ValueError("invalid formation tables")
+        if any(not isinstance(table, dict) or not isinstance(table.get("slotList"), list)
+               or len(table["slotList"]) != 5 for table in tables):
+            raise ValueError("each formation must have exactly five slots")
+        existing = {table["tblId"] for table in current["values"]["tables"]}
+        selected_id = changes.get("equip_tbl_id", current["values"]["equip_tbl_id"])
+        if (type(selected_id) is not int or selected_id not in existing
+                or any(type(table.get("tblId")) is not int or table["tblId"] not in existing for table in tables)):
+            raise ValueError("only existing formations can be edited")
+        character_inventory.save_formation_in_transaction(
+            transaction, user_id, changes.get("equip_tbl_id"), tables)
+        result = _formation(transaction, user_id)
+        selected = next(table for table in result["values"]["tables"]
+                        if table["tblId"] == result["values"]["equip_tbl_id"])
+        if not any(slot is not None for slot in selected["slotList"]):
+            raise ValueError("selected formation must contain an owned character")
+        return result

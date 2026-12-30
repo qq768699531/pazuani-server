@@ -25,8 +25,7 @@ if __name__ == "__main__":
     import json
     import sys
     from contextlib import closing
-    from database.mysql_store import Pool
-    from database.paths import MySQLDatabase
+    from database.mysql_store import MySQLDatabase, Pool
 
     @contextmanager
     def open_test_schema(directory, assets):

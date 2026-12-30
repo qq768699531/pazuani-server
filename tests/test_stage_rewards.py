@@ -1,6 +1,7 @@
 """Ordinary first-clear bonuses, using signed requests and an isolated schedule."""
 
 from tests import player_fixtures
+from database import core
 from database import activities
 from game import wallet
 from tests import fixtures
@@ -29,7 +30,7 @@ class StageRewards(SignedRequestCase):
         self.post("request_useStamina", **self.start, use_stamina=-1)
 
     def count(self, item):
-        with activities.transaction(self.db) as tx:
+        with core.transaction(self.db, activities.Activities) as tx:
             return tx.item_count("1", item)
 
     def test_only_first_win_grants_the_pinned_item_and_expansion_can_be_consumed(self):
@@ -61,7 +62,7 @@ class StageRewards(SignedRequestCase):
     def test_item_overflow_rolls_back_and_same_paid_battle_can_settle_after_freeing_room(self):
         self.configure(2)
         self.enter()
-        with activities.transaction(self.db) as tx:
+        with core.transaction(self.db, activities.Activities) as tx:
             player_fixtures.grant_item(tx, "1", 2, "fixture", 2**31-1, 1)
         before = wallet.balance(self.db, "1")
         self.post("request_battle_clr", **self.clear, expected=400)

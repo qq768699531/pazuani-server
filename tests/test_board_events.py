@@ -8,7 +8,8 @@ from pathlib import Path
 from unittest.mock import patch
 
 from tests import player_fixtures
-import database.activities
+from database import core
+from database.activities import Activities
 from game import battles, character_definitions, character_inventory, wallet
 from tests.test_simulated_routes import SignedRequestCase
 
@@ -27,7 +28,7 @@ class BoardEventCase(SignedRequestCase):
         return self.post("request_" + name, user, **data)
 
     def bp(self):
-        with database.activities.transaction(self.db) as tx:
+        with core.transaction(self.db, Activities) as tx:
             return battles.spend(tx, "7")["bp"]
 
     def money(self, user="7"):
@@ -113,7 +114,7 @@ class BoardEvents(BoardEventCase):
         view = self.start("awake_event")
         self.act("use_bp_awake_event")
         before = self.bp()
-        with database.activities.transaction(self.db) as tx:
+        with core.transaction(self.db, Activities) as tx:
             run = tx.snapshot("7", "board.battle")
             run["response"]["battleSeq"]["puzzle_mission"] = []
             tx.store("7", "board.battle", run)

@@ -3,8 +3,9 @@ import json
 from unittest.mock import patch
 
 from tests import player_fixtures
-import database.activities
-import database.character
+from database import core
+from database.activities import Activities
+from database.character import CharacterInventoryTransaction
 from game import server_clock
 from tests import test_campaign_protocol
 from tests.test_simulated_routes import SignedRequestCase
@@ -61,11 +62,11 @@ class GraceRoadTests(SignedRequestCase):
         stage_id = stage["stage_id"]
         self.assertEqual(self.post("request_unlock_keybattle", val00=stage_id)["iResultNo"], 1)
         self.post("request_mypage_area", stage_id=stage_id, cam_mode=True, expected=400)
-        with database.activities.transaction(self.db) as tx:
+        with core.transaction(self.db, Activities) as tx:
             player_fixtures.grant_item(tx, "1", 27, "金ダルマの鍵", 2, 182)
         for _ in range(2):
             self.assertEqual(self.post("request_unlock_keybattle", val00=stage_id)["iResultNo"], 0)
-        with database.activities.transaction(self.db) as tx:
+        with core.transaction(self.db, Activities) as tx:
             self.assertEqual(tx.item_count("1", 27), 1)
         opened, = [s for s in events() if s["stage_id"] == stage_id]
         self.assertEqual(opened["used_key_num"], 0)
@@ -82,7 +83,7 @@ class GraceRoadTests(SignedRequestCase):
                 self.post("request_battle_clr", btlclr_json=json.dumps(args), expected=400)
 
     def test_expired_flower_preview_cannot_start_or_recover_a_battle(self):
-        with database.activities.transaction(self.db) as tx:
+        with core.transaction(self.db, Activities) as tx:
             player_fixtures.grant_item(tx, "1", 27, "金ダルマの鍵", 1, 182)
         self.assertEqual(self.post("request_unlock_keybattle", val00=651)["iResultNo"], 0)
         args = dict(area_id=65101, cam_mode=True)
@@ -96,7 +97,7 @@ class GraceRoadTests(SignedRequestCase):
             self.post("request_battle_clr", btlclr_json=json.dumps(args), expected=400)
 
     def test_leader_can_select_exactly_one_rolled_blessing(self):
-        with database.character.character_inventory_transaction(self.db, write=True, auto_commit=True) as tx:
+        with core.transaction(self.db, CharacterInventoryTransaction) as tx:
             leader = tx.synthesis_character("1", 1, 0)
             leader.update(grace_num=1)
             tx.synthesis_update_character("1", 1, 0, leader)
@@ -111,7 +112,7 @@ class GraceRoadTests(SignedRequestCase):
         self.post("request_grace_equip", **request)
         request["grace_id_array"] = "[9999999]"
         self.post("request_grace_equip", **request, expected=400)
-        with database.character.character_inventory_transaction(self.db) as tx:
+        with core.transaction(self.db, CharacterInventoryTransaction, write=False) as tx:
             self.assertEqual(tx.synthesis_character("1", 1, 0)["grace"], options[:1])
 
     def test_changing_formation_invalidates_only_the_unpaid_sequence(self):

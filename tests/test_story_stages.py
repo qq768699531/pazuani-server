@@ -1,4 +1,5 @@
 """Signed ADV_EVENT requests using explicit stage and area definitions."""
+from database.activities import Activities
 import json
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
@@ -6,7 +7,7 @@ from threading import Barrier
 from unittest.mock import patch
 
 from tests import player_fixtures
-import database.activities
+from database import core
 import database.player
 from game import missions
 from game import story_progress
@@ -159,7 +160,7 @@ class StoryStageTests(test_simulated_routes.SignedRequestCase):
         self.post("request_battle_clr", btlclr_json='{"area_id":101}')
         report = dict.fromkeys((key for key, _, _ in missions.GOALS), 3)
         self.post("request_mission_update_battle_param", **report, defeat_enemy_array=[])
-        with database.activities.transaction(self.db) as tx:
+        with core.transaction(self.db, Activities) as tx:
             self.assertEqual(tx.value("1", "run.max_chain_num"), 0)
         self.assertEqual(self.post("request_battleSeq", area_id=1, cam_mode=False, help_user_id=0), training)
         self.post("request_mission_update_battle_param", **report, defeat_enemy_array=[], http=409)

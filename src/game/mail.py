@@ -8,12 +8,10 @@
 
 import logging
 
-import database
-import database.mail
-from database import activities, gift_store
-from database.gacha import GachaTransaction
-from database.character import CharacterInventoryTransaction
-from game import gifts, server_clock, gacha, shop_limits
+from database import core
+from database.mail import MailTransaction
+from database import gift_store
+from game import character_inventory, gifts, server_clock, shop_limits
 PAGE_SIZE = 20
 MAX_INT = 2 ** 31 - 1
 UNAVAILABLE_ATTACHMENT = "現在この添付品を受け取れません。\n時間をおいて再度開いてください。"
@@ -23,7 +21,7 @@ def awakening_gift(tx, user, char, catalog):
     """One Lv1 gift on target change. The save lock covers progress and delivery."""
     reward = dict(kind="character", id=char, amount=1, level=1)
     if gifts.fits(tx, user, [reward], {}, {}):
-        gacha.grant_unit(GachaTransaction(tx.definition_connection()), user, catalog, char, level=1)
+        character_inventory.GrantBatch(tx, user, catalog).grant(char, level=1)
         return
     from game import event_boards
     uid = f"awake-next-{char}"
@@ -40,13 +38,12 @@ def _claim(transaction, user_id, uid=None, *, catalog=None):
     old_money, old_anitama = wallet if wallet is not None else (0, 0)
     free = 0
     if any(row[5] is not None for row in rewards):
-        conn = transaction.definition_connection()
-        limit = shop_limits.saved_limits(activities.Activities(conn), user_id)["storage"]
-        free = limit - CharacterInventoryTransaction(conn).character_count(user_id)
+        limit = shop_limits.saved_limits(transaction, user_id)["storage"]
+        free = limit - transaction.character_count(user_id)
 
     # Preserve the grant lock order. Two first-time recipients may share
     # the same InnoDB gap if their absent item rows are locked first.
-    items = (gift_store.items(transaction.definition_connection())
+    items = (gift_store.items(transaction.connection)
              if any(row[3] is not None for row in rewards) else {})
     selected = []
     item_counts = {}
@@ -68,7 +65,7 @@ def _claim(transaction, user_id, uid=None, *, catalog=None):
             continue
         if item is not None:
             if item not in item_counts:
-                held = gift_store.item_balance(transaction.definition_connection(), user_id, item)
+                held = gift_store.item_balance(transaction.connection, user_id, item)
                 if item not in items or items[item][0] != item or (held and held[1] != item):
                     logging.warning("Mail attachment deferred: missing or conflicting item id=%s", item)
                     deferred = UNAVAILABLE_ATTACHMENT
@@ -88,14 +85,12 @@ def _claim(transaction, user_id, uid=None, *, catalog=None):
     # Only server-issued, unopened reward rows can select an attachment.
     pending = [row[5] for row in rewards if row[5] is not None]
     if attachments or pending:
-        conn = transaction.definition_connection()
-        tx = activities.Activities(conn)
         if pending:
-            batch = gacha.GrantBatch(GachaTransaction(conn), user_id, catalog)
+            batch = character_inventory.GrantBatch(transaction, user_id, catalog)
             for char in pending:
                 batch.grant(char, level=1)
         for attachment in attachments:
-            gifts.grant(tx, user_id, attachment, None, items, {}, server_clock.unix_seconds(), None, "")
+            gifts.grant(transaction, user_id, attachment, None, items, {}, server_clock.unix_seconds(), None, "")
     if money or anitama:
         if wallet is None:
             transaction.create_wallet(user_id, money, anitama)
@@ -108,7 +103,7 @@ def _claim(transaction, user_id, uid=None, *, catalog=None):
 def list_mail(db, user_id, page):
     if type(page) is not int or not 1 <= page < 2 ** 31:
         raise ValueError("invalid mail page")
-    with database.mail.mail_transaction(db) as transaction:
+    with core.transaction(db, MailTransaction, write=False) as transaction:
         if not transaction.save_exists(user_id):
             return None
         total, unread = transaction.mail_counts(user_id)
@@ -126,7 +121,7 @@ def list_mail(db, user_id, page):
 def open_mail(db, user_id, uid, *, catalog=None):
     if not isinstance(uid, str) or not uid:
         raise ValueError("invalid mail uid")
-    with database.mail.mail_transaction(db, write=True) as transaction:
+    with core.transaction(db, MailTransaction) as transaction:
         if not transaction.save_exists(user_id):
             return None
         row = transaction.mail_content(user_id, uid)
@@ -154,7 +149,7 @@ def _letter(subject, body, html, money=0, anitama=0, updated_items=False, update
 
 # 6.3.0 对非零业务码进入通用错误窗。按项目规则跳过装不下的整封信，保留附件和未读状态。
 def open_all(db, user_id, *, catalog=None):
-    with database.mail.mail_transaction(db, write=True) as transaction:
+    with core.transaction(db, MailTransaction) as transaction:
         if not transaction.save_exists(user_id):
             return None
         money, anitama, _, _, _ = _claim(transaction, user_id, catalog=catalog)

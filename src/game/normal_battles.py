@@ -5,12 +5,12 @@
 import secrets
 from dataclasses import dataclass
 
-import database.activities
+from database import core
+from database.activities import Activities
 import database.campaigns
-import database.gacha
 import database.player
 from game import cat_battles, grace_battles
-from game import battle_drops, battles, gacha, gifts, puzzle_rules, server_clock
+from game import battle_drops, battles, character_inventory, gacha, gifts, puzzle_rules, server_clock
 from game import stage_rewards, story_progress, tutorial_catalog, weekday_battles
 from game.domain.numeric_rules import is_client_int
 
@@ -229,7 +229,7 @@ def persuade(tx, user, data, catalog):
         raise LookupError("persuasion unavailable")
     success = secrets.randbelow(100) < {5: 25, 6: 50, 7: 100}[item]
     if success:
-        gacha.grant_unit(database.gacha.GachaTransaction(tx.definition_connection()), user, catalog, char, level=level)
+        character_inventory.GrantBatch(tx, user, catalog).grant(char, level=level)
     tx.store(user, "battle.capture", None)
     return dict(success=success)
 
@@ -361,17 +361,17 @@ def no_story(db, user, catalog, area):
         return None
     try:
         if area == grace_battles.FLOWER_AREA:
-            with database.activities.transaction(db) as tx:
+            with core.transaction(db, Activities) as tx:
                 row = grace_battles.flower_battle(tx, user, catalog)
         elif area in grace_battles.REGULAR:
             row = grace_battles.rows(catalog)[area]
         elif area in cat_battles.AREAS:
             row = cat_battles.rows(catalog)[area]
         elif area in weekday_battles.AREAS:
-            with database.activities.transaction(db) as tx:
+            with core.transaction(db, Activities) as tx:
                 row = weekday_rows(tx, area // 100, catalog)[area]
         elif area in KEY_AREAS:
-            with database.activities.transaction(db) as tx:
+            with core.transaction(db, Activities) as tx:
                 row = key_rows(tx, user, catalog, KEY_AREAS[area])[area]
         else:
             row = schedule(db, user, catalog).get(area)
@@ -379,7 +379,7 @@ def no_story(db, user, catalog, area):
         return None
     if not row or not row.get("no_story") or row.get("locked"):
         return None
-    with database.activities.transaction(db) as tx:
+    with core.transaction(db, Activities) as tx:
         if any(not tx.value(user, f"battle.clear.{key}") for key in row["requires"]):
             return None
     return dict(advPartId=0, area_id=area, top_event_id=0, start_event_id=0, end_event_id=0, home_event_id=0)

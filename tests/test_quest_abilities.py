@@ -1,9 +1,10 @@
 """Exploration skills on the active formation, with original map grids and signed actions."""
 
+from database.activities import Activities
 from unittest.mock import patch
 
 from tests import inventory_fixtures
-import database.activities
+from database import core
 from game import character_definitions
 from tools.character_data.character_sources import research_data
 from tools.restore_characters import skill_name
@@ -12,7 +13,7 @@ from tests.test_board_events import BoardEventCase
 
 class QuestAbilities(BoardEventCase):
     def place(self, map_id, x, y, hp=1.0):
-        with database.activities.transaction(self.db) as tx:
+        with core.transaction(self.db, Activities) as tx:
             tx.put("7", "quest.current_map", map_id)
             tx.store("7", f"quest.1.{map_id}.hp_rate", hp)
             for name, value in (("pos_id_x", x), ("pos_id_y", y)):
@@ -93,20 +94,20 @@ class QuestAbilities(BoardEventCase):
         self.assertEqual((after["hp_rate"], after["search_point"]), (0.9, 3))
 
     def gate(self, map_id):
-        with database.activities.transaction(self.db) as tx:
+        with core.transaction(self.db, Activities) as tx:
             tx.put("7", "quest.current_map", map_id)
         quest = self.act("quest")
         symbol, = [o for o in quest["quest_map_obj"] if 29 <= o["type"] <= 33]
         door, = [o for o in quest["quest_map_obj"] if 8 <= o["type"] <= 12]
         self.place(map_id, symbol["pos_id_x"], symbol["pos_id_y"])
         # Isolate the door decision after the guard was defeated.
-        with database.activities.transaction(self.db) as tx:
+        with core.transaction(self.db, Activities) as tx:
             tx.put("7", f'quest.1.{map_id}.used.{symbol["uid"]}', 1)
         return dict(quest_id=1, map_id=map_id, obj_type=door["type"],
                     pos_id_x=door["pos_id_x"], pos_id_y=door["pos_id_y"])
 
     def give_key(self, gate):
-        with database.activities.transaction(self.db) as tx:
+        with core.transaction(self.db, Activities) as tx:
             tx.put("7", f'quest.1.{gate["map_id"]}.key.{gate["obj_type"]-8}', 1)
 
     def test_unlock_needs_a_key_matches_door_color_and_cannot_be_rerolled(self):

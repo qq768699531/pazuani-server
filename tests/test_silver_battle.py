@@ -1,10 +1,11 @@
 """Use silver keys from the board through the v63000 signed routes."""
+from database.activities import Activities
 from concurrent.futures import ThreadPoolExecutor
 import json
 from unittest.mock import patch
 
+from database import core
 from database.campaigns import ordinary
-import database.activities
 from game import server_clock
 from tests.fixtures import publish_campaign
 from tests import test_board_events, test_board_keys
@@ -30,7 +31,7 @@ class SilverBattleTests(test_board_events.BoardEventCase):
 
     def reserve_stamina(self):
         # One extra bar from a commander level increase, like B06.
-        with database.activities.transaction(self.db) as tx:
+        with core.transaction(self.db, Activities) as tx:
             _, anchor, bp, bp_anchor, *policy = tx.read("7")
             tx.save("7", 40, anchor, bp, bp_anchor, tuple(policy))
 

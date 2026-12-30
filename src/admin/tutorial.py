@@ -1,13 +1,14 @@
 """Monotonic tutorial edits without replaying rewards or changing event ledgers."""
 
-from database import core, inventory
+from database import core
+from database.inventory import InventoryTransaction
 from database.core import revision
 
 from .records import validate_user_id
 
 
-def _tutorial(db, user_id):
-    row = inventory.InventoryTransaction(db).tutorial_state(user_id)
+def _tutorial(transaction, user_id):
+    row = transaction.tutorial_state(user_id)
     if row is None:
         raise LookupError("player not found")
     pending, completed, topics = row
@@ -19,8 +20,8 @@ def _tutorial(db, user_id):
 
 def tutorial(path, user_id):
     validate_user_id(user_id)
-    with core.connect(path) as db:
-        return _tutorial(db, user_id)
+    with core.transaction(path, InventoryTransaction, write=False) as transaction:
+        return _tutorial(transaction, user_id)
 
 
 def update_tutorial(path, user_id, changes, expected, confirmed_complete=False):
@@ -28,12 +29,10 @@ def update_tutorial(path, user_id, changes, expected, confirmed_complete=False):
     if (not isinstance(changes, dict) or not changes or not set(changes) <= {"progress", "topics"}
             or not isinstance(expected, str) or type(confirmed_complete) is not bool):
         raise ValueError("invalid tutorial changes")
-    with core.connect(path) as db, db:
-        db.begin(write=True)
-        current = _tutorial(db, user_id)
+    with core.transaction(path, InventoryTransaction) as transaction:
+        current = _tutorial(transaction, user_id)
         if current["revision"] != expected:
             raise ValueError("tutorial changed since it was loaded")
-        transaction = inventory.InventoryTransaction(db)
         if "topics" in changes:
             topics = changes["topics"]
             if (type(topics) is not int or not 0 <= topics < 2 ** 32
@@ -46,4 +45,4 @@ def update_tutorial(path, user_id, changes, expected, confirmed_complete=False):
                 raise ValueError("tutorial completion requires explicit confirmation")
             if not transaction.advance_tutorial_progress(user_id, changes["progress"]):
                 raise ValueError("tutorial progress cannot regress")
-        return _tutorial(db, user_id)
+        return _tutorial(transaction, user_id)

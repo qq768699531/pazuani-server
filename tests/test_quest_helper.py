@@ -1,7 +1,8 @@
 """Signed exploration requests carry the borrowed leader and awakening rank."""
 
+from database.activities import Activities
 from tests import inventory_fixtures
-import database.activities
+from database import core
 from game import character_definitions, grace
 from tests.test_board_events import BoardEventCase
 
@@ -89,7 +90,7 @@ class QuestHelperTests(BoardEventCase):
 
     def test_only_verified_borrowed_leader_can_authorize_water_steps(self):
         ally = self.borrow(8685)
-        with database.activities.transaction(self.db) as tx:
+        with core.transaction(self.db, Activities) as tx:
             tx.put("7", "quest.current_map", 3)
             tx.put("7", "quest.1.3.pos_id_x", 103)
             tx.put("7", "quest.1.3.pos_id_y", 108)

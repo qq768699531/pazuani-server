@@ -48,7 +48,7 @@ def save_tutorials(path, rows, characters):
 
 def save_story_gifts(path, rows):
     story_gifts.parse_catalog(rows)
-    with core._write_transaction(path) as db:
+    with core.transaction(path) as db:
         db.replace_all(t.StoryGiftDefinitions, (t.StoryGiftDefinitions(**row) for row in rows))
 
 

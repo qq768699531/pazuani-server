@@ -6,7 +6,8 @@ from threading import Barrier
 from unittest.mock import patch
 
 from tests import player_fixtures
-import database.activities
+from database import core
+from database.activities import Activities
 from game import character_definitions, character_inventory, missions, server_clock, wallet
 from tests import fixtures
 from tests.mysql_instance import test_db
@@ -22,7 +23,7 @@ class ChallengeTests(SignedRequestCase):
         player_fixtures.mark_tutorial_complete(self.db, "1")
 
     def count(self, item):
-        with database.activities.transaction(self.db) as tx:
+        with core.transaction(self.db, Activities) as tx:
             return tx.item_count("1", item)
 
     def test_reciprocal_challenge_helpers_can_start_and_resume(self):
@@ -66,7 +67,7 @@ class ChallengeTests(SignedRequestCase):
                 if mode == "tough_enemy":
                     both("request_tough_enemy_user_update", tough_enemy_id=1, difficulty=0, damage=500,
                          medal_log10=2, medal_boost_rate=1)
-                    with database.activities.transaction(self.db) as tx:
+                    with core.transaction(self.db, Activities) as tx:
                         self.assertEqual([tx.item_count(user, 19) for user in ("1", "2")], [200, 200])
                 else:
                     both("request_survival_area_clear", survival_id=1, difficulty=1, area_index=0,
@@ -114,7 +115,7 @@ class ChallengeTests(SignedRequestCase):
         self.assertEqual((stage["used_key_type"], stage["used_key_num"]), (1, 1))
         unlock = dict(val00=stage["stage_id"])
         self.assertEqual(self.post("request_unlock_keybattle", **unlock)["iResultNo"], 1)
-        with database.activities.transaction(self.db) as tx:
+        with core.transaction(self.db, Activities) as tx:
             player_fixtures.grant_item(tx, "1", 25, "銅ダルマの鍵", 1, 180)
         now = server_clock.unix_seconds()
         for _ in range(2):
@@ -140,7 +141,7 @@ class ChallengeTests(SignedRequestCase):
         for area, target, level, pick in ((2026, 142, 27, 142), (2056, 149, 47, 163), (2061, 156, 50, 156)):
             now += 86400
             with self.subTest(area=area), patch("game.server_clock.unix_seconds", return_value=now):
-                with database.activities.transaction(self.db) as tx:
+                with core.transaction(self.db, Activities) as tx:
                     tx.put("1", f"battle.clear.{area-1}", 1)
                 args = dict(area_id=area, cam_mode=False)
                 panel = dict(area_id=area, chara_id=target)
@@ -170,7 +171,7 @@ class ChallengeTests(SignedRequestCase):
     def test_missed_boss_returns_to_the_same_captive_then_only_orders_can_retry(self):
         # B94: MyPageBossGet re-reads the offer immediately after a miss.
         fixtures.seed_guide_pools(self.db, self.catalog, startup=True)
-        with database.activities.transaction(self.db) as tx:
+        with core.transaction(self.db, Activities) as tx:
             tx.put("1", "battle.clear.2025", 1)
         args = dict(area_id=2026, cam_mode=False)
         offer = dict(area_id=2026, chara_id=142)
@@ -208,7 +209,7 @@ class ChallengeTests(SignedRequestCase):
 
     def test_persuasion_is_bound_to_the_paid_boss_and_consumes_one_item_and_one_attempt(self):
         fixtures.open_pool(self.db, "boss", [142])
-        with database.activities.transaction(self.db) as tx:
+        with core.transaction(self.db, Activities) as tx:
             tx.put("1", "battle.clear.2025", 1)
             player_fixtures.grant_item(tx, "1", 7, "説得アイテム（大）", 2, 52)
         args = dict(area_id=2026, cam_mode=False)

@@ -2,14 +2,15 @@
 
 from sqlalchemy import select
 
-import database.mail
+from database import core
+from database.mail import MailTransaction
 from database.mail import Mail, Reward, _MATCH
 from database.player import unopened_mail_count
 from game.mail import MAX_INT
 
 
 def delivered_mail(tx, user_id, uid):
-    return tx._connection.execute(select(
+    return tx.connection.execute(select(
         Mail.subject, Mail.body, Mail.received_at, Mail.is_html, Reward.money, Reward.anitama,
         Reward.item_id, Reward.item_num).select_from(Mail).outerjoin(Reward, _MATCH)
         .where(Mail.user_id == user_id, Mail.uid == uid)).fetchone()
@@ -23,7 +24,7 @@ def deliver(db, user_id, uid, subject, body, received_at, is_html, *, money=0, a
             or any(type(value) is not int or not 0 <= value <= MAX_INT
                    for value in (money, anitama))):
         raise ValueError("invalid mail delivery")
-    with database.mail.mail_transaction(db, write=True) as transaction:
+    with core.transaction(db, MailTransaction) as transaction:
         if not transaction.save_exists(user_id):
             return None
         existing = delivered_mail(transaction, user_id, uid)

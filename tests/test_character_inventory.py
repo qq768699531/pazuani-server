@@ -6,6 +6,8 @@ from unittest import mock
 
 from tests import inventory_fixtures
 from tests.fixtures import trace_sql
+from database import core
+from database.character import CharacterInventoryTransaction
 from database.core import StorageConflict, connect
 from tests.mysql_instance import test_db
 from game import character_inventory as inventory
@@ -25,7 +27,7 @@ def formation_equipment(character):
         (7, 0, None, None, None),
         (7, 4, 41, 9, copy.deepcopy(character)),
     ]
-    with mock.patch.object(database.character, "character_inventory_transaction") as context:
+    with mock.patch.object(core, "transaction") as context:
         context.return_value.__enter__.return_value = transaction
         return inventory.equip_data(mock.sentinel.db, "private-user")
 
@@ -40,7 +42,7 @@ class FormationValidationTests(unittest.TestCase):
         else:
             parent[key] = value
         before = copy.deepcopy(character)
-        with mock.patch.object(database.character, "character_inventory_transaction") as context:
+        with mock.patch.object(core, "transaction") as context:
             with self.assertRaisesRegex(ValueError, "invalid character instance"):
                 inventory_fixtures.grant(mock.sentinel.db, "private-user", character)
             context.assert_not_called()
@@ -215,7 +217,7 @@ class CharacterInventoryTests(unittest.TestCase):
     def test_serial_and_discovery_survive_consumption_without_startup_backfill(self):
         inventory_fixtures.grant(self.db, "a", self.character(7, 8))
         inventory_fixtures.grant(self.db, "a", self.character(7, 2))
-        with database.character.character_inventory_transaction(self.db, write=True, auto_commit=True) as tx:
+        with core.transaction(self.db, CharacterInventoryTransaction) as tx:
             tx.synthesis_delete_character("a", 7, 8)
             tx.synthesis_delete_character("a", 7, 2)
         self.assertEqual(database.character.collection_state(self.db, "a"), (set(), {7}))
@@ -318,9 +320,9 @@ class CharacterInventoryTests(unittest.TestCase):
         for size, width in ((1, 1), (1, 5), (3, 5)):
             tables = [self.table(n, *slots[:width]) for n in range(size)]
             inventory_fixtures.save_formation(self.db, "a", 0, tables)
-            with database.character.character_inventory_transaction(self.db) as tx:
+            with core.transaction(self.db, CharacterInventoryTransaction, write=False) as tx:
                 queries = []
-                with trace_sql(tx.definition_connection(), queries):
+                with trace_sql(tx.connection, queries):
                     rows = tx.formation_data("a")
                 self.assertEqual(len(queries), 2)
                 self.assertEqual(sum(row[4] is not None for row in rows), size * width)
@@ -367,14 +369,14 @@ class CharacterInventoryTests(unittest.TestCase):
         one = {"id": 7, "sn": 1}
         inventory_fixtures.save_formation(self.db, "a", 0, [self.table(0, one), self.table(1, one)])
         before = inventory.equip_data(self.db, "a")
-        replace = database.character.CharacterInventoryTransaction.replace_formation
+        replace = CharacterInventoryTransaction.replace_formation
 
         def fail_second(transaction, user_id, table_id, slots):
             if table_id == 1:
                 raise StorageConflict("rejected")
             return replace(transaction, user_id, table_id, slots)
 
-        with mock.patch.object(database.character.CharacterInventoryTransaction, "replace_formation", fail_second):
+        with mock.patch.object(CharacterInventoryTransaction, "replace_formation", fail_second):
             with self.assertRaises(StorageConflict):
                 inventory_fixtures.save_formation(self.db, "a", 0, [self.table(0, None), self.table(1, None)])
         self.assertEqual(inventory.equip_data(self.db, "a"), before)

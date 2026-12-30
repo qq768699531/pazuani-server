@@ -9,7 +9,8 @@ import unittest
 from unittest import mock
 
 from tests import inventory_fixtures, player_fixtures
-import database.activities
+from database import core
+from database.activities import Activities
 from admin import pools as pool_forms
 import database.gacha
 from web import account_server
@@ -59,7 +60,7 @@ class FriendDrawLiveTests(SignedRequestCase):
 
     def test_first_free_single_and_panel_then_use_points_for_ten(self):
         fixtures.open_pool(self.db, "friend", [73])
-        with database.activities.transaction(self.db) as tx:
+        with core.transaction(self.db, Activities) as tx:
             tx.put("1", "friend", 1000)
         page = self.panel()
         self.assertEqual((page["num"], page["lunch"], page["numExec"], page["nowCost"]), (1000, True, 1, 0))
@@ -121,7 +122,7 @@ class GuideDrawLiveTests(SignedRequestCase):
         fixtures.seed_guide_pools(self.db, self.catalog, startup=True)
         character_inventory.acquire_starter(self.db, "1", 0, 1, self.catalog)
         player_fixtures.mark_tutorial_complete(self.db, "1")
-        with database.activities.transaction(self.db) as tx:
+        with core.transaction(self.db, Activities) as tx:
             player_fixtures.grant_item(tx, "1", 22, "黒の巻物", 10, 65)
             tx.put("1", "friend", 100)
 
@@ -189,7 +190,7 @@ class GuideDrawLiveTests(SignedRequestCase):
         fixtures.seed_guide_pools(self.db, self.catalog, startup=True)
         character_inventory.acquire_starter(self.db, "1", 0, 1, self.catalog)
         player_fixtures.mark_tutorial_complete(self.db, "1")
-        with database.activities.transaction(self.db) as tx:
+        with core.transaction(self.db, Activities) as tx:
             for key in (22, 3):
                 player_fixtures.grant_item(tx, "1", key, "券", 1, 65)
         self.assertTrue(self.post("request_gacha_param2")["friend"]["lunch"])
@@ -199,7 +200,7 @@ class GuideDrawLiveTests(SignedRequestCase):
         boss = dict(chara_id=163, area_id=2003, chara_lv=3)
         self.post("request_boss_gacha", **boss, expected=400)
         def capture(key):
-            with database.activities.transaction(self.db) as tx:
+            with core.transaction(self.db, Activities) as tx:
                 tx.store("1", "battle.capture", dict(char=163, area=2003, level=3, key=key))
         capture("first")
         self.assertEqual(self.post("request_boss_get_gacha_param", **boss)["cost"], 0)
@@ -230,7 +231,7 @@ class GuideDrawLiveTests(SignedRequestCase):
         available = (4, 8, 12, 16, 20)
         self.assertTrue(all(self.catalog[i]["star_level"] == 6 for i in available))
         fixtures.open_pool(self.db, "black", available)
-        with database.activities.transaction(self.db) as tx:
+        with core.transaction(self.db, Activities) as tx:
             player_fixtures.grant_item(tx, "1", 22, "黒の巻物", 1, 65)
         fixtures.seed_guide_pools(self.db, self.catalog)
         self.assertEqual(self.post("request_gacha_param2")["black"]["numExec"], 1)
@@ -248,7 +249,7 @@ class GuideDrawLiveTests(SignedRequestCase):
         fixtures.open_pool(self.db, "friend", [1])
         settings = pool_forms.gacha_config(self.db, "friend")
         pool_forms.update_gacha_config(self.db, dict(daily_free=0), settings["revision"], "friend")
-        with database.activities.transaction(self.db) as tx:
+        with core.transaction(self.db, Activities) as tx:
             tx.put("1", "friend", 90)
         self.assertEqual(self.post("request_gacha_param2")["friend"]["numExec"], 0)
         start = dict(cam_mode=False, area_id=2001)

@@ -2,8 +2,8 @@
 import logging
 import secrets
 
-import database.character
-from database import activities, campaigns, gacha as gacha_store, gift_store
+from database.activities import Activities
+from database import campaigns, gacha as gacha_store, gift_store
 from database.player import BIG_BOSS_TICKET
 from game import (
     battle_drops, battles, event_boards, friends, gifts, quest_campaign, server_clock, shop_limits,
@@ -81,7 +81,7 @@ def validate_map(param, grid):
 
 def _read(db, tx, map_id, assets):
     try:
-        override = campaigns.quest_override(tx.definition_connection().reader())
+        override = campaigns.quest_override(tx.connection.reader())
         if override is not None:
             # 导入的 QuestParam 仅定义地图，不能启用项目路线的奖励与收费。
             param, boards = override
@@ -329,7 +329,7 @@ def _move(tx, user, source, param, grid, masses, prefix, data, action):
         elif kind in (21, 22):
             # GetItemText 0x60C480 uses message 928 (不可思議な神符).
             # The map object type and the gacha inventory ID are distinct.
-            conn = tx.definition_connection()
+            conn = tx.connection
             key = BIG_BOSS_TICKET if kind == 21 else gacha_store.UNIT_COSTS["wonder"].item
             props = gift_store.items(conn).get(key)
             held = gift_store.item_balance(conn, user, key)
@@ -456,17 +456,16 @@ def _ally(tx, user, action, data, catalog, quest_id):
     if type(helper) is not int or not -1 <= helper < 2**31:
         raise LookupError("invalid quest helper")
     selection = f"quest.{quest_id}.helper"
-    reader = tx.definition_connection().reader()
+    view = Activities(tx.connection.reader())
     if helper in (friends.NO_HELPER, 0):
-        if action == "quest" and activities.Activities(reader).snapshot(user, selection) is not None:
+        if action == "quest" and view.snapshot(user, selection) is not None:
             tx.store(user, selection, None)
         return None
     other = tx.registered_account(helper)
     if not friends.is_helper(tx, user, other):
         raise LookupError("unavailable quest helper")
     # Reciprocal helpers must not acquire each other's equipment locks.
-    inventory = database.character.CharacterInventoryTransaction(reader)
-    leader = friends.helper_leader(inventory, other, catalog)
+    leader = friends.helper_leader(view, other, catalog)
     fields = dict(help_chara_id=leader["char_id"], help_chara_awake=leader["awake_param"]["lv"])
     # GameDirector restores _userFriendId from GameSaveData, but not the
     # two fields written by MyPageQuestStart. Accept 0/0 only if this player
@@ -476,7 +475,7 @@ def _ally(tx, user, action, data, catalog, quest_id):
         raise LookupError("quest helper leader changed")
     if action == "quest" or restored:
         borrowed = dict(helper_id=helper, **fields)
-        if activities.Activities(reader).snapshot(user, selection) != borrowed:
+        if view.snapshot(user, selection) != borrowed:
             if restored:
                 raise LookupError("quest helper selection changed")
             tx.store(user, selection, borrowed)
@@ -492,7 +491,7 @@ def handle(db, tx, user, action, data, catalog, assets=None):
     if action in ("quest_init", "quest"):
         # The caller already holds this player's save lock. Avoid locking
         # absent receipt ranges while both friends refresh their maps.
-        view = activities.Activities(tx.definition_connection().reader())
+        view = Activities(tx.connection.reader())
         if view.snapshot(user, prefix+"move") is not None:
             tx.store(user, prefix+"move", None)
     if action == "quest_init":

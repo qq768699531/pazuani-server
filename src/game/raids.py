@@ -4,7 +4,8 @@ import threading
 from datetime import datetime, timezone
 from enum import auto, Enum
 
-import database.activities
+from database import core
+from database.activities import Activities
 import database.gacha
 import database.gift_store
 from database.player import BIG_BOSS_TICKET
@@ -39,7 +40,7 @@ def available(catalog):
 
 
 def give_item(tx, user, item, amount):
-    items = database.gift_store.items(tx.definition_connection())
+    items = database.gift_store.items(tx.connection)
     reward = dict(kind="item", id=item, amount=amount)
     if item not in items or items[item][0] != item or not gifts.fits(tx, user, [reward], items, {}):
         raise LookupError("battle item unavailable")
@@ -295,10 +296,10 @@ def _summon(tx, user, own, catalog, now):
 
 
 def handle(db, user, action, data, catalog):
-    with _raid_gate, database.activities.transaction(db) as tx:
+    with _raid_gate, core.transaction(db, Activities) as tx:
         now = server_clock.unix_seconds()
         # Listings and rankings do not need update locks on other players.
-        reader = database.activities.Activities(tx.definition_connection().reader())
+        reader = Activities(tx.connection.reader())
         if action == "bigboss_battleSeq":
             # Match support_bonus lock order before reading either formation.
             friends.lock_participants(tx, user, data.get("helper_id"))

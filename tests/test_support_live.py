@@ -1,11 +1,12 @@
 """Published ordinary-battle helper settlement and notice requests."""
 
+from database.activities import Activities
 import threading
 from concurrent.futures import ThreadPoolExecutor
 from unittest.mock import patch
 
 from tests import inventory_fixtures, player_fixtures
-import database.activities
+from database import core
 import database.core
 from game import character_definitions
 from tests.fixtures import publish_campaign
@@ -119,7 +120,7 @@ class SupportLiveTests(SignedRequestCase):
         self.assertEqual(self.post("request_support_notice")["getPoint"], 0)
 
     def test_caps_are_independent_and_only_actual_credit_is_notified(self):
-        with database.activities.transaction(self.db) as tx:
+        with core.transaction(self.db, Activities) as tx:
             tx.put("1", "friend", 99999)
             tx.put("2", "friend", 99996)
         self.finish()
@@ -142,18 +143,18 @@ class SupportLiveTests(SignedRequestCase):
     def test_friends_refresh_helper_lists_together(self):
         # 两个玩家都完成预览后再首次写入，覆盖空索引上的并发插入。
         ready = threading.Barrier(2, timeout=5)
-        put = database.activities.Activities.put
+        put = Activities.put
 
         def save(tx, user, key, value):
             if key == "support.listed":
                 ready.wait()
             return put(tx, user, key, value)
 
-        with patch.object(database.activities.Activities, "put", save):
+        with patch.object(Activities, "put", save):
             first, second = self.simultaneous(
                 ("request_battle_friend_list", "1", dict(big_boss=False)),
                 ("request_battle_friend_list", "2", dict(big_boss=False)))
-        with database.activities.transaction(self.db) as tx:
+        with core.transaction(self.db, Activities) as tx:
             for user in ("1", "2"):
                 self.assertGreater(tx.value(user, "support.listed"), 0)
         for view, peer in ((first, 2), (second, 1)):
@@ -212,7 +213,7 @@ class SupportLiveTests(SignedRequestCase):
     def test_notice_rollback_preserves_the_batch_and_retry_does_not_recredit(self):
         self.finish()
         self.post("request_support_bonus", **self.bonus)
-        with patch.object(database.activities.Activities, "add", side_effect=database.core.StorageError("interrupted")):
+        with patch.object(Activities, "add", side_effect=database.core.StorageError("interrupted")):
             self.post("request_support_notice", "2", http=500)
         self.assertEqual(self.post("request_support_notice", "2")["getPoint"], 10)
         self.assertEqual(self.post("request_support_notice", "2")["nowPoint"], 10)
@@ -240,14 +241,14 @@ class SupportLiveTests(SignedRequestCase):
 
     def test_failed_lender_notification_rolls_back_both_balances_cooldown_and_receipt(self):
         self.finish()
-        original = database.activities.Activities.add
+        original = Activities.add
 
         def fail_after_credit(tx, user, key, *args, **kwargs):
             if key == "support_pending":
                 raise database.core.StorageError("interrupted")
             return original(tx, user, key, *args, **kwargs)
 
-        with patch.object(database.activities.Activities, "add", fail_after_credit):
+        with patch.object(Activities, "add", fail_after_credit):
             self.post("request_support_bonus", **self.bonus, http=500)
         for user in ("1", "2"):
             self.assertEqual(self.post("request_support_notice", user)["nowPoint"], 0)

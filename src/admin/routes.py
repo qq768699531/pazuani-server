@@ -13,7 +13,7 @@ from database.core import StorageError, connect
 from game import account_deletion, character_collection, gacha
 from web.http_content import send_content
 from resources import preview
-from . import atlas, campaigns, definitions, friends, image_versions, inventory, items
+from . import atlas, campaigns, definitions, image_versions, inventory, items
 from . import player, pools, public, resources, stories, tutorial
 
 
@@ -280,7 +280,7 @@ class AdminHandler:
                 query = parse_qs(parsed.query, keep_blank_values=True, strict_parsing=True)
                 if set(query) != {"id"} or len(query["id"]) != 1:
                     raise ValueError("invalid query")
-                self.respond(200, friends.detail(self.server.db, query["id"][0]))
+                self.respond(200, player.friend_detail(self.server.db, query["id"][0]))
                 return
             if parsed.path == "/admin/api/players":
                 query = parse_qs(parsed.query, keep_blank_values=True, strict_parsing=True)

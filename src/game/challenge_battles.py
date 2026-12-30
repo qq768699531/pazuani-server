@@ -5,7 +5,8 @@
 
 from contextlib import nullcontext
 
-import database.activities
+from database import core
+from database.activities import Activities
 import database.gift_store
 from game import battles, friends, gacha, normal_battles, puzzle_rules, raids, server_clock, wallet
 
@@ -212,7 +213,7 @@ def survival_rewards(reader, times):
 
 def _survival_view(tx, action, times):
     stages = dict(em_difficulty=1, em_stage_num=len(SURVIVAL), em_stage_no=list(SURVIVAL))
-    rewards = dict(em_id=1, em_data=survival_rewards(tx.definition_connection(), times))
+    rewards = dict(em_id=1, em_data=survival_rewards(tx.connection, times))
     if action == "survival_stage":
         return stages
     if action == "survival_reward":
@@ -232,11 +233,11 @@ def _survival_money(run):
 def settle_expired_survival(tx, user, now):
     # The home transaction already owns the player's save lock. A missing
     # run must not lock the gap where a different player could insert one.
-    connection = tx.definition_connection()
-    run = database.activities.Activities(connection.reader()).expired_survival(user, now)
+    connection = tx.connection
+    run = Activities(connection.reader()).expired_survival(user, now)
     if run:
         wallet.change(tx, user, money=_survival_money(run))
-        database.activities.Activities(connection).store(user, "survival.battle", None)
+        Activities(connection).store(user, "survival.battle", None)
 
 
 def _survival_start(tx, user, data, catalog, times):
@@ -299,7 +300,7 @@ def _survival(tx, user, action, data, catalog):
     _match(data, cam_mode=True, area_index=run["index"], reward_id=1)
     if run.get("reward"):
         return run["reward"]
-    grants = [r for r in survival_rewards(tx.definition_connection(), times) if r["em_stage_num"] == run["index"]+1]
+    grants = [r for r in survival_rewards(tx.connection, times) if r["em_stage_num"] == run["index"]+1]
     for grant in grants:
         item = grant["em_id"]
         if item != 9:
@@ -362,7 +363,7 @@ def handle(db, user, action, data, catalog):
     # Serialize before locking either to avoid cross-player next-key deadlocks.
     write = start or action in ("tough_enemy_useBp", "tough_enemy_user_update", "survival_area_clear")
     gate = battles.write_gate if write else nullcontext()
-    with gate, database.activities.transaction(db) as tx:
+    with gate, core.transaction(db, Activities) as tx:
         if start:
             friends.lock_participants(tx, user, data.get("help_user_id"))
         state = tx.tutorial_state(user)

@@ -17,8 +17,9 @@ from admin import routes as admin
 from resources import preview as admin_preview
 from game import character_definitions
 from game import character_inventory
+from database import core
+from database.activities import Activities
 import database
-import database.activities
 import database.player
 from game import gacha
 from host import launcher as main
@@ -536,7 +537,7 @@ class AdminHttpTests(unittest.TestCase):
     def test_friend_admin_is_read_only(self):
         path = "/admin/api/friends"
         one, two = "player-1", "player-2"
-        with database.activities.transaction(self.server.db) as tx:
+        with core.transaction(self.server.db, Activities) as tx:
             for user in (one, two):
                 tx.initialize_commander_experience(user, 0)
 
@@ -1112,7 +1113,7 @@ class AdminHttpTests(unittest.TestCase):
                                       origin="http://192.168.1.2:53184")[0], 404)
 
     def test_withdraw_deletion_checks_displayed_deadline(self):
-        with database.core._write_transaction(self.server.db) as db:
+        with database.core.transaction(self.server.db) as db:
             self.assertTrue(account_deletion.change(db, "player-1", cancel=False))
 
         def read():

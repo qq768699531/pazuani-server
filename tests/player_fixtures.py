@@ -4,7 +4,7 @@ from sqlalchemy import func, select
 from sqlalchemy.dialects.mysql import insert
 
 from database import player_queries as queries, tables
-from database.core import _require_save, connect
+from database.core import require_save, connect
 from database.player import delete_save_rows, tutorial_status
 from database.tables import (
     PlayerItems as Item, PlayerSaves as Save,
@@ -45,7 +45,7 @@ def mark_tutorial_complete(db, user_id):
 def put_item(db, user_id, item_id, num, use_item_id, name, txt, ctgry_id, icon_id):
     with connect(db) as connection:
         connection.begin(write=True)
-        _require_save(connection, user_id)
+        require_save(connection, user_id)
         connection.sync(tables.PlayerItems(user_id, item_id, num, use_item_id, name, txt, ctgry_id, icon_id))
         connection.commit()
 
@@ -80,7 +80,7 @@ def delete_save(db, user_id):
 
 
 def grant_item(tx, user, kind, name, count, icon):
-    conn = tx._connection
+    conn = tx.connection
     held = conn.execute(select(Item.num, Item.use_item_id).where(
         Item.user_id == user, Item.item_id == kind).with_for_update()).fetchone()
     if held and (held[1] != kind or held[0] + count > 2147483647):
@@ -92,4 +92,4 @@ def grant_item(tx, user, kind, name, count, icon):
 
 
 def remove_wallet(transaction, user_id):
-    transaction._connection.remove(tables.PlayerWallets, user_id=user_id)
+    transaction.connection.remove(tables.PlayerWallets, user_id=user_id)

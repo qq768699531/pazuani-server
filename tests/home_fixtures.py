@@ -2,7 +2,8 @@
 
 from dataclasses import dataclass
 
-import database.commander
+from database import core
+from database.commander import CommanderTransaction
 from game import recovery
 from game.home_state import _project_in_transaction
 from game.domain.numeric_rules import validate_display_name, validate_home_settings
@@ -12,22 +13,22 @@ def save_settings(db, user_id, display_name, settings):
     """Trusted internal settings writer, not a client-controlled state-granting API."""
     validate_display_name(display_name)
     validate_home_settings(settings)
-    with database.commander.commander_transaction(db) as transaction:
+    with core.transaction(db, CommanderTransaction) as transaction:
         existing = transaction.home_settings(user_id)
         if existing is None:
-            transaction.create_home_settings(user_id, display_name, dict(settings), [], [])
+            transaction.create_home_settings(user_id, display_name, dict(settings))
         else:
-            transaction.update_home_settings(user_id, display_name, dict(settings), existing[2], existing[3])
+            transaction.update_home_settings(user_id, display_name, dict(settings))
 
 
 def project(db, user_id, commander_rules, resource_rules, *, now=None):
-    with database.commander.commander_transaction(db) as transaction:
+    with core.transaction(db, CommanderTransaction) as transaction:
         return _project_in_transaction(transaction, user_id, commander_rules, resource_rules, now)
 
 
 def update_recovery(db, user_id, rules, *, resource=None, amount=0, now=None):
     """教程完成后读取或消耗本地资源；不作为客户端直接授权的扣款接口。"""
-    with database.commander.commander_transaction(db) as transaction:
+    with core.transaction(db, CommanderTransaction) as transaction:
         return recovery.update_in_transaction(transaction, user_id, rules, resource=resource, amount=amount, now=now)
 
 

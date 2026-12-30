@@ -6,7 +6,6 @@ from itertools import permutations
 
 from database import definition_fields
 from game import character_inventory
-from database.character import CharacterInventoryTransaction
 
 FOX_IDS = (4039, 4040, 4041)
 _OFFER = "grace.offer"
@@ -165,8 +164,7 @@ def offer(tx, user, char_id, serial_no, options):
     """Replace the previous choice inside the same transaction as battle clear."""
     pending = None
     if options and char_id not in FOX_IDS:
-        inv = CharacterInventoryTransaction(tx.definition_connection())
-        unit = inv.synthesis_character(user, char_id, serial_no)
+        unit = tx.synthesis_character(user, char_id, serial_no)
         if unit and unit["grace_num"]:
             pending = dict(target=_target(unit), options=options)
     tx.store(user, _OFFER, pending)
@@ -214,7 +212,7 @@ def _select(ids, current, required):
     raise LookupError("unavailable grace selection")
 
 
-def equip(tx, inv, user, unit, action, data, ids):
+def equip(tx, user, unit, action, data, ids):
     if any(type(i) is not int or not -1 <= i < 2**31 for i in ids):
         raise ValueError("invalid grace id")
     if len(ids) != unit["grace_num"] or len(ids) > 2:
@@ -229,10 +227,10 @@ def equip(tx, inv, user, unit, action, data, ids):
     pending = tx.snapshot(user, _OFFER)
     matches = pending and pending["target"] == target
     if action == "grace_hoju_synthesis":
-        foxes = _foxes(inv, user, unit, data)
+        foxes = _foxes(tx, user, unit, data)
         unit["grace"] = _select(chosen, current, foxes.values())
         for key in foxes:
-            inv.synthesis_delete_character(user, *key)
+            tx.synthesis_delete_character(user, *key)
     else:
         available = current + pending["options"] if matches else current
         unit["grace"] = _select(chosen, available, ())

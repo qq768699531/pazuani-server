@@ -1,4 +1,6 @@
 from tests import definition_fixtures, inventory_fixtures
+from database import core
+from database.character import CharacterInventoryTransaction
 from database.core import connect
 from tests.mysql_instance import seed_db, test_db
 from fractions import Fraction
@@ -400,7 +402,7 @@ class Fc2Tests(unittest.TestCase):
                                 dict(data, src_sn=0, material_array=[dict(item_type=1, item_id=3, item_sn=1)]),
                                 catalog)
         play_actions.handle(paths, "new", "evo_compo", data, catalog)
-        with database.character.character_inventory_transaction(paths) as tx:
+        with core.transaction(paths, CharacterInventoryTransaction, write=False) as tx:
             self.assertIsNone(tx.synthesis_character("new", 3, 1))
             self.assertIsNotNone(tx.synthesis_character("new", 3, 0))
             evolved = tx.synthesis_character("new", 4, 0)

@@ -7,8 +7,7 @@ from enum import IntEnum
 import re
 
 from database import evolution_materials, gift_store
-from database.gacha import GachaTransaction
-from game import gacha, gifts, server_clock, shop_limits, wallet
+from game import character_inventory, gacha, gifts, server_clock, shop_limits, wallet
 from game.event_boards import number
 
 
@@ -72,7 +71,7 @@ def contents(tx, user, bag, now):
     if bag != server_clock.week_end(now) and not tx.value(user, f"bag.{bag}"):
         raise LookupError("unavailable lucky bag")
     rows = []
-    for (item, name, _, _, icon), amount in weekly_items(tx.definition_connection()):
+    for (item, name, _, _, icon), amount in weekly_items(tx.connection):
         # MyPageShopLuckyBag.Update 0x5FAD70 checks item_type 3 for usable items.
         rows.append(dict(item_type=3, item_id=item, item_name=name, icon_id=icon, item_num=amount,
                          item_level=0, item_awake=0, attribute=0))
@@ -107,7 +106,7 @@ def purchase(tx, user, sale, quantity, sub, now, *, apply):
         packs = (_PACKS[sale],)
     else:
         raise LookupError("unknown shop selection")
-    definitions = gift_store.items(tx.definition_connection())
+    definitions = gift_store.items(tx.connection)
     rewards = [dict(kind="item", id=_definition(definitions, key)[0], amount=amount)
                for key, amount in packs]
     if not gifts.fits(tx, user, rewards, definitions, {}):
@@ -175,7 +174,7 @@ class ExchangeDestinationFull(LookupError):
 
 
 def exchange(tx, user, action, data, catalog, resources):
-    conn = tx.definition_connection()
+    conn = tx.connection
     items = gift_store.items(conn)
     materials = gifts.material_map(gift_store.materials(conn))
     offers = _offers(catalog, resources, items, materials)
@@ -189,7 +188,7 @@ def exchange(tx, user, action, data, catalog, resources):
         if not gifts.fits(tx, user, [reward], items, materials):
             raise ExchangeDestinationFull("exchange destination full")
         after = wallet.change(tx, user, anitama=-price)
-        characters = gacha.GrantBatch(GachaTransaction(conn), user, catalog)
+        characters = character_inventory.GrantBatch(tx, user, catalog)
         gifts.grant(tx, user, reward, characters, items, materials, server_clock.unix_seconds(), None, None)
         tx.add(user, f"exchange.{key}", 1)
         return dict(anitama=price, new_anitama=after["anitama"])

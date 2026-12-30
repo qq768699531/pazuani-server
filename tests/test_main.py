@@ -8,6 +8,10 @@ import unittest
 from ctypes import c_float
 
 from tests import definition_fixtures, inventory_fixtures, player_fixtures
+from database import core
+from database.commander import CommanderTransaction
+from database.character import CharacterInventoryTransaction
+from database.restaurant import RestaurantTransaction
 from database.core import StorageConflict, StorageError
 from tests.mysql_instance import seed_db, test_db
 from .isolated_server import run as run_isolated
@@ -27,11 +31,8 @@ from web import account_server
 from game import character_inventory
 from game import character_definitions
 import database
-import database.character
-import database.commander
 import database.core
 import database.player
-import database.restaurant
 from host import launcher as server_main
 from client import service
 from client import wire_protocol
@@ -270,7 +271,7 @@ class MainServerTests(unittest.TestCase):
                 defaults = {"auto_sell": False, "auto_awake": False, "is_high_resolution": False,
                             "is_own": True, "is_restaurant": True, "manpuku_rate": 0.0}
                 self.assertEqual(request(get_path, query), defaults)
-                with database.restaurant.restaurant_transaction(server.db, write=True) as transaction:
+                with core.transaction(server.db, RestaurantTransaction) as transaction:
                     transaction.update_restaurant_fullness(user["user_id"], 0.75)
                 self.assertEqual(request(get_path, query), {**defaults, "manpuku_rate": 0.75})
                 inventory_fixtures.grant(
@@ -308,10 +309,9 @@ class MainServerTests(unittest.TestCase):
                 missing = self.signed_request(server, get_path, {**query, "user_id": "missing"})
                 missing.respond.assert_called_once_with(409, {"error": "save unavailable"})
                 player_fixtures.create_save(server.db, "no-selection", 1)
-                with database.character.character_inventory_transaction(server.db, write=True) as transaction:
+                with core.transaction(server.db, CharacterInventoryTransaction) as transaction:
                     transaction.begin_starter_save("no-instance", 0, 1)
                     transaction.initialize_commander_experience("no-instance", 0)
-                    transaction.commit()
                 for broken_user in ("no-selection", "no-instance"):
                     for path, payload in (
                         (get_path, {**query, "user_id": broken_user}),
@@ -611,40 +611,40 @@ class MainServerTests(unittest.TestCase):
                 self.assertGreaterEqual(len(menu["pp"]), 5)
                 self.assertTrue(all(type(item["iImageNo"]) is int and type(item["iAttribute"]) is int
                                     for item in menu["pp"]))
-                with database.commander.commander_transaction(server.db) as transaction:
+                with core.transaction(server.db, CommanderTransaction) as transaction:
                     old = transaction.home_settings("000")
-                    transaction.update_home_settings("000", None, old[1], old[2], old[3])
+                    transaction.update_home_settings("000", None, old[1])
                 for _ in range(2):
                     for path in (service.TOKEN_CREDENTIAL_PATH, service.SAVE_CHECK_PATH,
                                  service.TITLE_PARAM_PATH):
                         login = self.signed_request(server, path, {**home_payload, "verifier": ""})
                         login.respond.assert_not_called()
-                with database.commander.commander_transaction(server.db) as transaction:
+                with core.transaction(server.db, CommanderTransaction) as transaction:
                     self.assertIsNone(transaction.home_settings("000")[0])
                 self.assertEqual(read_home()["name"], "Player")
-                with database.commander.commander_transaction(server.db) as transaction:
+                with core.transaction(server.db, CommanderTransaction) as transaction:
                     self.assertEqual(transaction.home_settings("000"), ("Player", *old[1:]))
                 for paths in ((service.HOME_PARAM_PATH, service.HOME_PARAM_PATH),
                               (service.UPDATE_DISPLAY_NAME_PATH, service.HOME_PARAM_PATH),
                               (service.HOME_PARAM_PATH, service.UPDATE_DISPLAY_NAME_PATH)):
                     with self.subTest(paths=paths):
-                        with database.commander.commander_transaction(server.db) as transaction:
-                            transaction.update_home_settings("000", None, old[1], old[2], old[3])
+                        with core.transaction(server.db, CommanderTransaction) as transaction:
+                            transaction.update_home_settings("000", None, old[1])
                         with ThreadPoolExecutor(max_workers=2) as executor:
                             requests = list(executor.map(
                                 lambda path: self.signed_request(server, path, home_payload), paths))
                         self._assert_home_responses(server, paths, requests)
-                        with database.commander.commander_transaction(server.db) as transaction:
+                        with core.transaction(server.db, CommanderTransaction) as transaction:
                             self.assertEqual(transaction.home_settings("000"), ("Player", *old[1:]))
                 late = self.signed_request(server, service.UPDATE_DISPLAY_NAME_PATH, home_payload)
                 late.respond.assert_not_called()
-                with database.commander.commander_transaction(server.db) as transaction:
-                    transaction.update_home_settings("000", "Existing name", old[1], old[2], old[3])
+                with core.transaction(server.db, CommanderTransaction) as transaction:
+                    transaction.update_home_settings("000", "Existing name", old[1])
                 for _ in range(2):
                     self.signed_request(server, service.UPDATE_DISPLAY_NAME_PATH,
                                         home_payload).respond.assert_not_called()
                 self.assertEqual(read_home()["name"], "Existing name")
-                with database.commander.commander_transaction(server.db) as transaction:
+                with core.transaction(server.db, CommanderTransaction) as transaction:
                     self.assertEqual(transaction.home_settings("000"), ("Existing name", *old[1:]))
                 player_fixtures.create_save(server.db, "home-no-settings", 1)
                 no_settings = {**home_payload, "user_id": "home-no-settings"}
@@ -654,7 +654,7 @@ class MainServerTests(unittest.TestCase):
                     self.assertEqual(rejected.respond.call_args.args[0], 409)
                     details = json.loads(logs.records[0].getMessage().split("details=", 1)[1])
                     self.assertEqual(details["reason_code"], "home_settings_missing")
-                with database.commander.commander_transaction(server.db) as transaction:
+                with core.transaction(server.db, CommanderTransaction) as transaction:
                     self.assertIsNone(transaction.home_settings("home-no-settings"))
                 no_save_payload = {**home_payload, "user_id": "home-no-save"}
                 updated_name = self.signed_request(
@@ -664,7 +664,7 @@ class MainServerTests(unittest.TestCase):
                 decoded = wire_protocol.transform(base64.b64decode(encoded),
                                                   server.original_config[0]).decode()
                 self.assertEqual(decoded.split("\n", 2)[2], "")
-                with database.commander.commander_transaction(server.db) as transaction:
+                with core.transaction(server.db, CommanderTransaction) as transaction:
                     self.assertEqual(transaction.account_display_name("home-no-save"), "Player")
                 with self.assertLogs(level="WARNING") as logs:
                     no_save = self.signed_request(
@@ -681,7 +681,7 @@ class MainServerTests(unittest.TestCase):
                     **home_payload, "user_id": "home-no-save"}).respond.assert_not_called()
                 rollback = {"user_id": "rollback", "session_id": "test", "device_id": "test",
                             "character_id": 0, "inviteCode": ""}
-                with mock.patch.object(database.character.CharacterInventoryTransaction, "create_wallet",
+                with mock.patch.object(CharacterInventoryTransaction, "create_wallet",
                                        side_effect=StorageConflict("private-rollback")):
                     failed = self.signed_request(server, service.SAVE_CREATE_PATH, rollback)
                 failed.respond.assert_called_once_with(500, {"error": "service unavailable"})

@@ -1,7 +1,7 @@
 """Shared settlement inside the caller's login or campaign transaction."""
 from dataclasses import dataclass
 
-from database import mail
+from database.mail import MailTransaction
 from game import shop_limits
 from game import wallet
 
@@ -27,7 +27,7 @@ def credit(tx, user, kind, amount, *, uid, title, timestamp):
         balances = wallet.change(tx, user, **delta)
     except OverflowError:
         label = "両" if kind == "money" else "あに玉"
-        inbox = mail.MailTransaction(tx.definition_connection())
+        inbox = MailTransaction(tx.connection)
         inbox.deliver_mail(user, uid, title, f"{label} × {amount}",
                            timestamp.strftime("%Y-%m-%dT%H:%M:%SZ"), 0,
                            delta.get("money", 0), delta.get("anitama", 0))

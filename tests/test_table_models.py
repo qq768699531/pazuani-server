@@ -46,7 +46,7 @@ class TableModelTests(unittest.TestCase):
             path = test_db(folder)
             model = tables.ActivityProgress
             user = "A' ?%s"
-            with core._write_transaction(path) as db:
+            with core.transaction(path) as db:
                 statements = []
                 with trace_sql(db, statements):
                     db.sync(*(model(user, str(index), index) for index in range(100)))
@@ -55,7 +55,7 @@ class TableModelTests(unittest.TestCase):
                 db.sync(model(user, "3", 17), model("other", "3", 8))
                 self.assertEqual(db.get(model, user_id=user, metric="3").value, 17)
                 self.assertEqual(len(list(db.find(model, user_id=user))), 100)
-            with self.assertRaisesRegex(ValueError, "cancel"), core._write_transaction(path) as db:
+            with self.assertRaisesRegex(ValueError, "cancel"), core.transaction(path) as db:
                 db.remove(model, user_id=user)
                 raise ValueError("cancel")
             with core.connect(path) as db:

@@ -1,7 +1,8 @@
 """Signed MyPageResponse reflects the same activities as the individual panels."""
 
 from tests import player_fixtures
-import database.activities
+from database import core
+from database.activities import Activities
 from game import character_inventory, server_clock
 from tests import fixtures, test_campaign_protocol
 from tests.test_simulated_routes import SignedRequestCase
@@ -28,7 +29,7 @@ class ActivityHomeTests(SignedRequestCase):
     def test_friend_points_and_available_draw_tabs_are_not_stale(self):
         page = self.post("request_mypage")
         self.assertEqual(page["gachaPossible"], self.post("request_gacha_param2")["gachaPossible"])
-        with database.activities.transaction(self.db) as tx:
+        with core.transaction(self.db, Activities) as tx:
             tx.put("1", "friend", 321)
         fixtures.open_pool(self.db, "friend", [1])
         page = self.post("request_mypage")

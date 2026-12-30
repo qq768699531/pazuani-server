@@ -1,21 +1,22 @@
 """多类型抽取实现，规则和概率均不代表原版服务。"""
 
 import random
-from dataclasses import dataclass
+import re
+from dataclasses import dataclass, replace
 
-import database.character
+from database import core
+from database.gacha import GachaTransaction
+from database.activities import Activities
+from database.tables import DrawPoolConfig
 import database.gacha
 from database import definitions
 import database.gift_store
 from game import (
     character_definitions, character_inventory, character_synthesis, grace,
-    numeric_rules, puzzle_rules, server_clock, shop_limits, stock_actions, wallet,
+    puzzle_rules, server_clock, shop_limits, stock_actions, wallet,
 )
 from game.domain import synthesis
-from game.domain.numeric_rules import MAX_CLIENT_INT, is_client_int, character_cumulative_experience_for_level
-from game.domain.gacha import allocate_serials, RequestConflict, validate_draw
-
-MAX_INVENTORY = MAX_CLIENT_INT
+from game.domain.numeric_rules import is_client_int
 
 
 # v63000 EGachaId 与 GACHA_TYPE 分属不同线路。批量数量及消耗为项目规则。
@@ -54,6 +55,20 @@ def steps(configs):
     return dict(sorted(groups))
 
 
+class RequestConflict(Exception):
+    pass
+
+
+def _validate_draw(user_id, count, request_id):
+    if not isinstance(user_id, str) or not user_id or len(user_id.encode("utf-8")) > 256:
+        raise ValueError("invalid user id")
+    if type(count) is not int or count not in (1, 10):
+        raise ValueError("invalid draw count")
+    if request_id is not None and (not isinstance(request_id, str)
+                                   or not re.fullmatch(r"[A-Za-z0-9_-]{1,128}", request_id)):
+        raise ValueError("invalid local request id")
+
+
 class MissingTicket(LookupError):
     def __init__(self, kind, message):
         super().__init__(message)
@@ -61,10 +76,10 @@ class MissingTicket(LookupError):
 
 
 def visible_configs(tx, catalog, now):
-    configs = {key: row for key, row in tx.draw_configs().items() if published_pool(key)}
+    configs = {key: row for key, row in database.gacha.read_configs(tx.connection).items() if published_pool(key)}
     for kind, config in configs.items():
         if config.is_open(now) and not configured_pool(tx, catalog, kind)[0]:
-            configs[kind] = config._replace(enabled=0)
+            configs[kind] = replace(config, enabled=0)
     return configs
 
 
@@ -78,7 +93,7 @@ def parameters(db, configs=None, now=None):
     if configs is None:
         configs = database.gacha.configs(db)
     now = server_clock.unix_seconds() if now is None else now
-    config = configs.get("friend", database.gacha.DrawConfig("休止中", "", None, None, 0))
+    config = configs.get("friend", DrawPoolConfig(None, "friend", "休止中", "", None, None))
     friend = {
         **unavailable, "title": config.title, "txt": config.description if config.is_open(now) else "休止中",
         "start_date": config.starts_at or 0, "end_date": config.ends_at or 0,
@@ -139,7 +154,10 @@ def capture_for(tx, user, target, area, *, level=None, receipt=None):
 
 
 def boss_panel(db, user, catalog, target, area):
-    with database.gacha.boss_panel_configuration(db, user) as (tx, configuration):
+    with core.transaction(db, Activities, write=False) as tx:
+        if not tx.save_exists(user):
+            raise LookupError("missing save")
+        configuration = database.gacha.boss_configuration(tx.connection)
         price, stock, _, _ = _boss_pool(configuration, catalog, target, server_clock.unix_seconds())
         if capture_for(tx, user, target, area) and boss_free(tx, user, target):
             price = 0
@@ -147,7 +165,8 @@ def boss_panel(db, user, catalog, target, area):
 
 
 def boss_pool(tx, catalog, target, now):
-    return _boss_pool(tx.boss_configuration(), catalog, target, now)
+    config = database.gacha.boss_configuration(tx.connection.reader(shared=True))
+    return _boss_pool(config, catalog, target, now)
 
 
 def _boss_pool(configuration, catalog, target, now):
@@ -167,11 +186,11 @@ def configured_pool(tx, catalog, kind):
     if database.gacha.is_step(kind):
         # The selector lists the entire three-step cycle. Advertising a
         # partial cycle also lets an old panel spend a ticket on step one.
-        items = database.gift_store.items(tx.definition_connection())
+        items = database.gift_store.items(tx.connection)
         if any(key not in items or items[key][0] != key or not items[key][1].strip()
                for key in STEP_KEYS):
             return [], {}
-    return _eligible_pool(tx.draw_weights(kind), catalog, kind)
+    return _eligible_pool(database.gacha.draw_weights(tx.connection, kind), catalog, kind)
 
 
 def guaranteed_pool(catalog, kind, pool):
@@ -211,59 +230,16 @@ def box_pool(tx, catalog, user):
     return [key for key in box if key in valid], True
 
 
-class GrantBatch:
-    """One player, one transaction, consecutive grants without intervening removals."""
-
-    def __init__(self, transaction, user, catalog):
-        self.tx = transaction
-        self.user = user
-        self.catalog = catalog
-        self.initial = None
-        self.progression = None
-        self.last = {}
-        self.grace = {}
-        self.total = 0
-
-    def grant(self, char, *, level=None):
-        row = (self.catalog or {}).get(char)
-        if not row or row.get("resource_only") or row.get("model_id", 0) <= 0:
-            raise LookupError("unavailable character")
-        if char not in self.last:
-            self.total, self.last[char] = self.tx.inventory_capacity(self.user, char)
-            self.grace[char] = self.tx.grace_capability(char)
-        previous = self.last[char]
-        serial = allocate_serials(self.total, previous if previous is not None else -1, 1, MAX_INVENTORY)[0]
-        if self.initial is None:
-            self.initial = character_definitions.values(self.tx.grant_definitions())
-        unit = character_definitions.new_instance(self.catalog, char, serial, self.initial)
-        if level is not None:
-            if self.progression is None:
-                self.progression = numeric_rules.load_character_progression(self.tx.grant_definitions())
-            unit["exp"] = character_cumulative_experience_for_level(
-                level, self.progression, unit["param"]["em_maxlv"])
-            unit["lv"] = level
-        unit["is_first"] = previous is None
-        self.tx.add_character(self.user, char, serial, character_inventory.encode_character(unit))
-        self.total += 1
-        self.last[char] = serial
-        return character_inventory.project_grace_capability(unit, self.grace[char])
-
-
-def grant_unit(transaction, user, catalog, char, *, level=None):
-    return GrantBatch(transaction, user, catalog).grant(char, level=level)
-
-
 def apply_stock_settings(transaction, user, unit, catalog):
     """项目约定。按序号选择首个可觉醒的据点同款，自动觉醒免手续费，无目标则保留新卡。"""
     char, serial = unit["char_id"], unit["serial_no"]
     sell, awaken = transaction.character_settings(user, char)
     if not sell and (not awaken or char in grace.FOX_IDS):
         return
-    db = transaction.definition_connection()
-    inv = database.character.CharacterInventoryTransaction(db)
+    db = transaction.connection
     if sell:
-        price, bonus = stock_actions._sale_price(inv, user, (char, serial), unit)
-        wallet.change(inv, user, money=price, anitama=bonus)
+        price, bonus = stock_actions._sale_price(transaction, user, (char, serial), unit)
+        wallet.change(transaction, user, money=price, anitama=bonus)
     else:
         rules = character_synthesis.load_rules(db)
         for target in transaction.awakening_targets(user, char, serial):
@@ -271,16 +247,16 @@ def apply_stock_settings(transaction, user, unit, catalog):
                     or target["awake_param"]["lv"] >= rules["awakening_max_level"]):
                 continue
             updated, _ = synthesis.calculate(target, [unit], "awake", rules, None,
-                                              capability=transaction.grace_capability(char),
+                                              capability=transaction.grace_capability(char, shared=True),
                                               campaign_active=False)
             character_definitions.project_awake_model(updated["awake_param"], catalog[char])
             updated["skill"] = puzzle_rules.active_skills(unit["param"], updated["awake_param"]["lv"])
-            inv.synthesis_update_character(user, char, target["serial_no"],
+            transaction.synthesis_update_character(user, char, target["serial_no"],
                                             character_inventory.encode_character(updated))
             break
         else:
             return
-    inv.synthesis_delete_character(user, char, serial)
+    transaction.synthesis_delete_character(user, char, serial)
     unit["auto_sell_awake_ret"] = True
 
 
@@ -288,7 +264,7 @@ def _replay_draw(transaction, previous, count, catalog):
     if previous[0] != count:
         raise RequestConflict("request id reused")
     if catalog:
-        rules = definitions.awakening_rules(transaction.grant_definitions())
+        rules = definitions.awakening_rules(transaction.connection.reader(shared=True))
         for unit in previous[1]:
             puzzle_rules.project_awakening(unit["param"], rules)
     return previous[1]
@@ -308,7 +284,7 @@ def ticket_draws(tx, user, kind, now):
     # 券入口只有 num，表示可用的非订单抽取次数，不向库存写入代用券。
     if stock_blocked(tx, user):
         return 0
-    cost = tx.draw_cost(kind)
+    cost = database.gacha.draw_cost(tx.connection, kind)
     free = remaining_free_singles(tx, user, kind, cost, now)
     return min(2**31 - 1, tx.item_count(user, cost.item) + free)
 
@@ -322,13 +298,12 @@ def material_balance(tx, user, cost):
 def stock_blocked(tx, user):
     # MyPageGachaTop checks IsStockCharaOverLitleTooMuch (0x731710–0x731728)
     # before opening the draw action. Boss draws have their own entry rules.
-    inventory = database.character.CharacterInventoryTransaction(tx.definition_connection())
-    return inventory.character_count(user) >= shop_limits.saved_limits(tx, user)["storage"] + 50
+    return tx.character_count(user) >= shop_limits.saved_limits(tx, user)["storage"] + 50
 
 
 def material_panel(tx, user, kind, now):
     """只展示余额足够且当前请求线路支持的单抽或十连。"""
-    cost = tx.draw_cost(kind)
+    cost = database.gacha.draw_cost(tx.connection, kind)
     balance = material_balance(tx, user, cost)
     free = remaining_free_singles(tx, user, kind, cost, now) > 0
     if stock_blocked(tx, user):
@@ -348,7 +323,7 @@ def material_panel(tx, user, kind, now):
 
 
 def _charge_draw(tx, user, kind, count, now):
-    cost = tx.draw_cost(kind)
+    cost = database.gacha.draw_cost(tx.connection, kind)
     required = cost.amount * (count if kind in database.gacha.UNIT_COSTS else 1)
     if not required:
         return
@@ -369,7 +344,7 @@ def _charge_draw(tx, user, kind, count, now):
 
 def draw(db, user_id, count, request_id=None, *, catalog,
          mode="friend", target=None, group=1, area=None, level=None):
-    validate_draw(user_id, count, request_id)
+    _validate_draw(user_id, count, request_id)
     if mode == "campaign":
         kind, count = CAMPAIGN[group]
     elif mode in ("friend", "boss") or mode in TICKETS:
@@ -380,7 +355,7 @@ def draw(db, user_id, count, request_id=None, *, catalog,
         prefix = "campaign" if kind == "box" else kind
         request_id = f"{prefix}:{request_id}"
 
-    with database.gacha.gacha_transaction(db) as transaction:
+    with core.transaction(db, GachaTransaction) as transaction:
         return _draw(transaction, user_id, count, request_id, catalog, mode, target, kind,
                      area=area, level=level)
 
@@ -393,22 +368,21 @@ class DrawResult:
 
 
 def draw_stepup(db, user, group, request, catalog):
-    validate_draw(user, 1, request)
+    _validate_draw(user, 1, request)
     kind = step_kind(group)
-    with database.gacha.gacha_transaction(db) as transaction:
+    with core.transaction(db, GachaTransaction) as transaction:
         key = None if request is None else f"{kind}:{request}"
         return _stepup_result(transaction, user, kind, key, catalog)
 
 
-def _stepup_result(transaction, user, kind, request, catalog, receipt=None):
+def _stepup_result(tx, user, kind, request, catalog, receipt=None):
     """One transaction covers the character, step counter and key."""
     from game import gifts
 
-    tx = transaction.progress
     if not tx.save_exists(user):
         raise LookupError("missing save")
     before = tx.value(user, kind)
-    units = _draw(transaction, user, 1, request, catalog, "stepup", None, kind,
+    units = _draw(tx, user, 1, request, catalog, "stepup", None, kind,
                   receipt=receipt)
     slot = "stepup.bonus." + request if request else None
     if tx.value(user, kind) == before:
@@ -418,7 +392,7 @@ def _stepup_result(transaction, user, kind, request, catalog, receipt=None):
             raise LookupError("missing step-up reward")
     else:
         key = STEP_KEYS[before % len(STEP_KEYS)]
-        items = database.gift_store.items(tx.definition_connection())
+        items = database.gift_store.items(tx.connection)
         reward = dict(kind="item", id=key, amount=1)
         if key not in items or items[key][0] != key or not gifts.fits(tx, user, [reward], items, {}):
             raise LookupError("step-up reward unavailable")
@@ -434,16 +408,16 @@ def fulfill_order(db, user, product, receipt, catalog, *, step_group=None):
     """Read the order once under the same lock as replay and inventory writes."""
     if product not in ("boss_gacha", "stepup_gacha", "gacha"):
         raise LookupError("unknown draw product")
-    with database.gacha.gacha_transaction(db) as transaction:
-        if not transaction.progress.save_exists(user):
+    with core.transaction(db, GachaTransaction) as transaction:
+        if not transaction.save_exists(user):
             raise LookupError("missing save")
-        order = transaction.progress.lookup(user, receipt, product)
+        order = transaction.lookup(user, receipt, product)
         if not order:
             raise LookupError("unknown draw receipt")
         if not catalog:
             raise LookupError("unavailable pool")
         sale, count, target = order
-        validate_draw(user, count, None)
+        _validate_draw(user, count, None)
         if product == "stepup_gacha":
             if sale != target or count != 1 or step_group != target:
                 raise LookupError("invalid step-up order")
@@ -467,27 +441,27 @@ def _draw(transaction, user_id, count, request_id, catalog, mode, target, kind, 
     if request_id is not None:
         previous = transaction.previous_draw(user_id, request_id)
         if previous is not None:
-            if mode == "boss" and sale is None and transaction.progress.value(user_id, request_id) != target:
+            if mode == "boss" and sale is None and transaction.value(user_id, request_id) != target:
                 raise RequestConflict("Boss target changed")
             return _replay_draw(transaction, previous, count, catalog)
     now = server_clock.unix_seconds()
     if kind == "box":
-        kind = active_panel_kind(transaction.progress.draw_configs(), now)
+        kind = active_panel_kind(database.gacha.read_configs(transaction.connection), now)
     pool, configured, capture = [], None, None
     if mode == "boss":
         # Boss grants can exceed storage. The client checks overflow on
         # battle entry, independently of this panel's configured stock.
-        price, _, pool, configured = boss_pool(transaction.progress, catalog, target, now)
-        capture = capture_for(transaction.progress, user_id, target, area, level=level, receipt=receipt)
+        price, _, pool, configured = boss_pool(transaction, catalog, target, now)
+        capture = capture_for(transaction, user_id, target, area, level=level, receipt=receipt)
         if capture and receipt is None and level is None:
             raise BossUnavailable("Missing capture level")
-        if capture and boss_free(transaction.progress, user_id, target):
+        if capture and boss_free(transaction, user_id, target):
             price = 0
         if count != 1 or bool(price) != (sale is not None):
             raise BossUnavailable("Boss payment route mismatch")
         if sale is not None and sale != price:
             raise BossUnavailable("Boss price changed")
-    elif not kind or not transaction.progress.draw_config(kind).is_open(now):
+    elif not kind or not database.gacha.config(transaction.connection, kind).is_open(now):
         raise LookupError("outside draw period")
     save = transaction.starter_character(user_id)
     if save is None:
@@ -497,27 +471,26 @@ def _draw(transaction, user_id, count, request_id, catalog, mode, target, kind, 
         raise ValueError("invalid starter character id")
     if mode != "boss":
         if kind == "box":
-            pool, opened = box_pool(transaction.progress, catalog, user_id)
+            pool, opened = box_pool(transaction, catalog, user_id)
         else:
-            pool, configured = configured_pool(transaction.progress, catalog, kind)
+            pool, configured = configured_pool(transaction, catalog, kind)
     if not pool:
         raise LookupError("empty character pool")
-    progress = transaction.progress
-    if mode != "boss" and stock_blocked(progress, user_id):
+    if mode != "boss" and stock_blocked(transaction, user_id):
         raise LookupError("character stock over limit")
     if mode != "boss" and receipt is None:
-        _charge_draw(progress, user_id, kind, count, now)
+        _charge_draw(transaction, user_id, kind, count, now)
     if mode == "stepup":
         if not pool or count != 1:
             raise LookupError("draw unavailable")
-        if progress.add(user_id, kind, 1) % len(STEP_KEYS) == 0:
+        if transaction.add(user_id, kind, 1) % len(STEP_KEYS) == 0:
             pool = guaranteed_pool(catalog, kind, pool)
     if kind == "box":
         box = pool if opened else random.sample(pool, min(10, len(pool)))
         if count > len(box):
             raise LookupError("insufficient box contents")
         picks = [box.pop() for _ in range(count)]
-        progress.store(user_id, kind, box)
+        transaction.store(user_id, kind, box)
     elif configured is not None:
         # mypage_msg.txt 274, 307 and 315. The receipt records the requested
         # size, while the result includes the additional roll on both ten-pulls.
@@ -534,22 +507,23 @@ def _draw(transaction, user_id, count, request_id, catalog, mode, target, kind, 
     results = []
     for char_id in picks:
         captured_level = capture["level"] if capture and target == char_id else None
-        unit = grant_unit(transaction, user_id, catalog, char_id, level=captured_level)
+        # 自动出售或觉醒会消耗库存，下一张需重新读取数量与序号。
+        unit = character_inventory.GrantBatch(transaction, user_id, catalog).grant(char_id, level=captured_level)
         # MyPageCommonDarumaResult.Obj.SetChara consumes this flag for each new card.
         if mode != "boss":
             apply_stock_settings(transaction, user_id, unit, catalog)
         results.append(unit)
     if mode == "boss" and sale is None and request_id:
-        transaction.progress.put(user_id, request_id, target)
+        transaction.put(user_id, request_id, target)
     if capture:
         # MyPageBossGet asks for the same offer again on a miss. Only
         # the first direct draw is free. A paid retry needs its own receipt.
         if target in picks:
-            transaction.progress.store(user_id, "battle.capture", None)
+            transaction.store(user_id, "battle.capture", None)
         elif receipt is not None:
             capture.pop("order", None)
-            transaction.progress.store(user_id, "battle.capture", capture)
-        transaction.progress.put(user_id, f"boss.draw.{target}", 1)
+            transaction.store(user_id, "battle.capture", capture)
+        transaction.put(user_id, f"boss.draw.{target}", 1)
     transaction.record_draw(user_id, request_id, count,
                             [character_inventory.encode_character(unit) for unit in results])
     return results

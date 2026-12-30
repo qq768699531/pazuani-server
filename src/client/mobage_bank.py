@@ -2,7 +2,8 @@
 import json
 import re
 
-import database.activities
+from database import core
+from database.activities import Activities
 from game import orders
 
 BALANCE = "Mobage.Bank.Account.GetBalance"
@@ -21,7 +22,7 @@ def handle(db, user, action, data):
     """Game routes own fulfillment. Only unfulfilled orders may be canceled."""
     if action not in ACTIONS:
         raise ValueError("unknown bank action")
-    with database.activities.transaction(db) as tx:
+    with core.transaction(db, Activities) as tx:
         if not tx.save_exists(user):
             raise LookupError("missing save")
         if action == BALANCE:

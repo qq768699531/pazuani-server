@@ -3,7 +3,6 @@
 # [资料来源](../../docs/SOURCES.md#编队与养成)
 import secrets
 
-from database.character import CharacterInventoryTransaction
 from game import battle_drops, grace, server_clock
 
 
@@ -96,14 +95,13 @@ def _roll(area):
 def settle(tx, user, run, units):
     # Only paid victories roll orbs. Neither preview nor resume exposes a choice.
     area = run["area"]
-    inv = CharacterInventoryTransaction(tx.definition_connection())
     for fox in units:
         char, serial = fox["char_id"], fox["serial_no"]
         if char != (4041 if area == FLOWER_AREA else TIERS[area - REGULAR.start][1]):
             raise LookupError("invalid orb drop")
-        owned = inv.synthesis_character(user, char, serial)
+        owned = tx.synthesis_character(user, char, serial)
         owned.update(grace_num=1, grace=[_roll(area)])
-        inv.synthesis_update_character(user, char, serial, owned)
+        tx.synthesis_update_character(user, char, serial, owned)
         fox.update(grace_num=1, grace=owned["grace"])
         fox["param"]["em_grace_max"] = 1
     target = run["lineup"][0][1:3]

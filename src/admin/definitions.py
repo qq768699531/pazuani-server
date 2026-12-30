@@ -355,8 +355,7 @@ def update_character_statistics(path, identifier, changes, expected):
             or not set(changes) <= set(_STATISTICS) or not isinstance(expected, str)):
         raise ValueError("invalid character statistics")
     values = _stat_values(changes)
-    with core.connect(path) as db, db:
-        db.begin(write=True)
+    with core.transaction(path) as db:
         reader = db.reader(shared=True)
         if "em_maxlv" in values:
             # Match the grant path: pin the campaign revision before the catalog.
@@ -380,8 +379,7 @@ def update_character_initial_values(path, identifier, changes, expected):
             or not set(changes) <= {"model_id", *_AWAKE_DEFAULTS} or not isinstance(expected, str)):
         raise ValueError("invalid character initial values")
     values = _initial_changes(changes)
-    with core.connect(path) as db, db:
-        db.begin(write=True)
+    with core.transaction(path) as db:
         records, indexes = definition_database.read_connection(db)
         character = next((row for row in records[0] if row["id"] == identifier), None)
         if character is None:
@@ -523,8 +521,7 @@ def update_character_form(path, identifier, changes, expected):
     if special:
         basic["special"] = special
     stats, initial = _stat_values(stats), _initial_changes(initial)
-    with core.connect(path) as db, db:
-        db.begin(write=True)
+    with core.transaction(path) as db:
         reader = db.reader(shared=True)
         if basic.get("collection_no") == 0 or "em_maxlv" in stats:
             gift_store.revision(reader)
@@ -558,8 +555,7 @@ def update_characters(path, changes):
     if not isinstance(changes, list) or not 1 <= len(changes) <= 100:
         raise ValueError("provide between 1 and 100 character changes")
     seen = set()
-    with core.connect(path) as db, db:
-        db.begin(write=True)
+    with core.transaction(path) as db:
         if any(isinstance(change, dict) and change.get("collection_no") == 0 for change in changes):
             # Lock the revision before definitions, in the same order as claims.
             gift_store.revision(db.reader(shared=True))
@@ -674,8 +670,7 @@ def update_player(path, user_id, changes):
     validate_user_id(user_id)
     if not isinstance(changes, dict) or not changes or not set(changes) <= {"wallet", "items"}:
         raise ValueError("invalid player changes")
-    with core.connect(path) as db, db:
-        db.begin(write=True)
+    with core.transaction(path) as db:
         if db.fetch(tables.PlayerSaves, user_id=user_id).fetchone() is None:
             raise LookupError("player not found")
         if "wallet" in changes:
@@ -790,8 +785,7 @@ def update_skill_type(path, identifier, name, description, expected):
             or not isinstance(description, str) or len(description) > 1000
             or any(ord(c) < 32 and c not in "\n\t" for c in name + description)):
         raise ValueError("invalid skill type text")
-    with core.connect(path) as db, db:
-        db.begin(write=True)
+    with core.transaction(path) as db:
         if not db.fetch(tables.SkillTypes, type_index=identifier).fetchone():
             raise LookupError("unknown skill type")
         current = _type_rows(db, [identifier])[0]
@@ -857,40 +851,38 @@ def update_skill_effect(path, identifier, kind, changes, expected):
             values[key] = number
         else:
             values[key] = _protocol_number(value)
-    with core.connect(path) as db:
-        db.begin(write=True)
-        with db:
-            records, indexes = definition_database.read_connection(db)
-            effect = next((row for row in records[3]
-                           if row["id"] == identifier and row["kind"] == kind), None)
-            if effect is None:
-                raise LookupError("skill effect not found")
-            # Studio carries the original scalar fields. Compare under the same
-            # locks as the revision-based API, including untouched shared fields.
-            if isinstance(expected, dict):
-                matches = (set(expected) == set(fields)
-                           and all(type(value) in (int, float) and effect["param"][key] == value
-                                   for key, value in expected.items()))
-            else:
-                matches = _effect_revision(effect) == expected
-            if not matches:
-                raise ValueError("skill effect changed since it was loaded")
-            if "em_geo" in values and values["em_geo"] - 1 not in indexes["special"]:
-                raise ValueError("unknown special type")
-            if (kind == "skill" and "em_cnattypeid" in values
-                    and values["em_cnattypeid"] not in (0, 10000)
-                    and values["em_cnattypeid"] - 1 not in indexes["skill"]):
-                raise ValueError("unknown skill type")
-            effect["param"].update(values)
-            catalog = character_definitions.parse(*records, indexes=indexes)
-            model = tables.SkillEffects if kind == "skill" else tables.SpecialEffects
-            db.change(model, effect["param"], id=identifier)
-            effects = {row["id"]: row for row in records[3]}
-            revisions = {str(row["id"]): _skill_revision(row, effects) for row in records[2]
-                         if row["effect_id"] == identifier and row["kind"] == kind}
-            result = {"values": {key: str(value) for key, value in effect["param"].items()},
-                      "revision": _effect_revision(effect), "skill_revisions": revisions}
-            return _published_catalog(db, catalog), result
+    with core.transaction(path) as db:
+        records, indexes = definition_database.read_connection(db)
+        effect = next((row for row in records[3]
+                       if row["id"] == identifier and row["kind"] == kind), None)
+        if effect is None:
+            raise LookupError("skill effect not found")
+        # Studio carries the original scalar fields. Compare under the same
+        # locks as the revision-based API, including untouched shared fields.
+        if isinstance(expected, dict):
+            matches = (set(expected) == set(fields)
+                       and all(type(value) in (int, float) and effect["param"][key] == value
+                               for key, value in expected.items()))
+        else:
+            matches = _effect_revision(effect) == expected
+        if not matches:
+            raise ValueError("skill effect changed since it was loaded")
+        if "em_geo" in values and values["em_geo"] - 1 not in indexes["special"]:
+            raise ValueError("unknown special type")
+        if (kind == "skill" and "em_cnattypeid" in values
+                and values["em_cnattypeid"] not in (0, 10000)
+                and values["em_cnattypeid"] - 1 not in indexes["skill"]):
+            raise ValueError("unknown skill type")
+        effect["param"].update(values)
+        catalog = character_definitions.parse(*records, indexes=indexes)
+        model = tables.SkillEffects if kind == "skill" else tables.SpecialEffects
+        db.change(model, effect["param"], id=identifier)
+        effects = {row["id"]: row for row in records[3]}
+        revisions = {str(row["id"]): _skill_revision(row, effects) for row in records[2]
+                     if row["effect_id"] == identifier and row["kind"] == kind}
+        result = {"values": {key: str(value) for key, value in effect["param"].items()},
+                  "revision": _effect_revision(effect), "skill_revisions": revisions}
+        return _published_catalog(db, catalog), result
 
 
 def update_skill_text(path, identifier, kind, name, description, expected):
@@ -901,22 +893,20 @@ def update_skill_text(path, identifier, kind, name, description, expected):
             or set(expected) != {"name", "description"}
             or any(ord(char) < 32 and char not in "\n\t" for char in name + description)):
         raise ValueError("invalid skill text")
-    with core.connect(path) as db:
-        db.begin(write=True)
-        with db:
-            records, indexes = definition_database.read_connection(db)
-            row = next((entry for entry in records[2]
-                        if entry["id"] == identifier and entry["kind"] == kind), None)
-            if row is None:
-                raise LookupError("skill record not found")
-            if any(row[key] != expected[key] for key in ("name", "description")):
-                raise ValueError("skill record changed since it was loaded")
-            if (kind == "skill" and name != row["name"] and re.search(r"LV[0-9]+$", name, re.IGNORECASE)
-                    and any(other["kind"] == "skill" and other["id"] != identifier
-                            and other["name"].casefold() == name.casefold() for other in records[2])):
-                raise ValueError("duplicate skill level")
-            row["name"], row["description"] = name, description
-            catalog = character_definitions.parse(*records, indexes=indexes)
-            model = tables.Skills if kind == "skill" else tables.Specials
-            db.change(model, dict(name=name, description=description), id=identifier)
-            return _published_catalog(db, catalog), _skill_revision(row, {item["id"]: item for item in records[3]})
+    with core.transaction(path) as db:
+        records, indexes = definition_database.read_connection(db)
+        row = next((entry for entry in records[2]
+                    if entry["id"] == identifier and entry["kind"] == kind), None)
+        if row is None:
+            raise LookupError("skill record not found")
+        if any(row[key] != expected[key] for key in ("name", "description")):
+            raise ValueError("skill record changed since it was loaded")
+        if (kind == "skill" and name != row["name"] and re.search(r"LV[0-9]+$", name, re.IGNORECASE)
+                and any(other["kind"] == "skill" and other["id"] != identifier
+                        and other["name"].casefold() == name.casefold() for other in records[2])):
+            raise ValueError("duplicate skill level")
+        row["name"], row["description"] = name, description
+        catalog = character_definitions.parse(*records, indexes=indexes)
+        model = tables.Skills if kind == "skill" else tables.Specials
+        db.change(model, dict(name=name, description=description), id=identifier)
+        return _published_catalog(db, catalog), _skill_revision(row, {item["id"]: item for item in records[3]})

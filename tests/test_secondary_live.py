@@ -1,11 +1,12 @@
 """v63000 signed calls without the fixture-only whitelist patch."""
+from database.character import CharacterInventoryTransaction
+from database.activities import Activities
 import json
 from concurrent.futures import ThreadPoolExecutor
 from unittest.mock import patch
 
 from tests import inventory_fixtures, player_fixtures
-import database.activities
-import database.character
+from database import core
 from game import missions, wallet
 from tests import fixtures, test_campaign_protocol
 from tests.test_simulated_routes import SignedRequestCase
@@ -44,7 +45,7 @@ class AccountAndInventoryTests(SignedRequestCase):
 
     def test_ticket_draw_applies_current_settings_to_each_new_card_once(self):
         fixtures.open_pool(self.db, "sengoku", [41])
-        with database.activities.transaction(self.db) as tx:
+        with core.transaction(self.db, Activities) as tx:
             player_fixtures.grant_item(tx, "1", 24, "戦国絵巻", 2, 1)
         self.catalog[41]["param"].update(em_money=120, anitama=3, anitama_awake=5)
         self.post("request_user_stock_chara_setting_update", em_id=41, auto_sell=True, auto_awake=False)
@@ -142,7 +143,7 @@ class AccountAndInventoryTests(SignedRequestCase):
 
     def test_grace_synthesis_flag_does_not_turn_an_ordinary_card_into_a_fox(self):
         unit = self.post("request_stock")["stock_array"][0]
-        with database.character.character_inventory_transaction(self.db, write=True, auto_commit=True) as tx:
+        with core.transaction(self.db, CharacterInventoryTransaction) as tx:
             main = tx.synthesis_character("1", 41, 0)
             main.update(grace_num=2, grace=[])
             tx.synthesis_update_character("1", 41, 0, main)

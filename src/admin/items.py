@@ -1,7 +1,8 @@
 """Provisional item metadata overrides. Inventory quantities and use types stay intact."""
 
+from database import core
 from database import tables
-from database.core import _write_transaction, connect, revision
+from database.core import connect, revision
 
 
 _FIELDS = ("use_item_id", "name", "txt", "ctgry_id", "icon_id")
@@ -35,7 +36,7 @@ def save(db, item_id, values, expected):
                 or (key == "name" and not value.strip())):
             raise ValueError(f"invalid item {key}")
         value.encode("utf-8")
-    with _write_transaction(db) as connection:
+    with core.transaction(db) as connection:
         current = connection.fetch(tables.ItemMaster, item_id=item_id).fetchone()
         if current is None:
             raise LookupError("item not found")

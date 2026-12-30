@@ -3,7 +3,10 @@ from datetime import datetime, timezone
 from unittest import mock
 
 from tests import player_fixtures
-from database import activities, login_rewards, mail
+from database import core
+from database.activities import Activities
+from database.mail import MailTransaction
+from database import login_rewards
 from game import wallet
 from .test_simulated_routes import SignedRequestCase
 
@@ -37,7 +40,7 @@ class LoginRewardTests(SignedRequestCase):
             solo, = self.post("request_battle_friend_list", big_boss=False)["drawList"]
             self.assertEqual(solo["param"]["friend_id"], -1)
             self.assertEqual(solo["param"]["last_login"], self.clock.return_value)
-        with activities.transaction(self.db) as tx:
+        with core.transaction(self.db, Activities) as tx:
             for key in ("login.day", "login.month.2028-02", "login.total"):
                 self.assertEqual(tx.value("1", key, -1), -1)
         self.assertEqual(wallet.balance(self.db, "1"), before)
@@ -50,7 +53,7 @@ class LoginRewardTests(SignedRequestCase):
         self.login(user="absent", http=409)
         self.configure()
         self.assertEqual(self.login(user="2")["usedSheetNo"], -1)
-        with activities.transaction(self.db) as tx:
+        with core.transaction(self.db, Activities) as tx:
             self.assertEqual(tx.value("2", "login.last", -1), -1)
         player_fixtures.mark_tutorial_complete(self.db, "2")
         self.assertEqual(self.login(user="2")["countLoginTotal"], 1)
@@ -58,7 +61,7 @@ class LoginRewardTests(SignedRequestCase):
         self.assertEqual((preview["countLogin"], preview["nextDaySec"]), (0, 86400 - 60))
         self.assertEqual(preview["iconNum"], [1, 2, 3, 4, 5, 6])
         self.assertIsNone(preview["getItemLogin"])
-        with activities.transaction(self.db) as tx:
+        with core.transaction(self.db, Activities) as tx:
             self.assertEqual(tx.value("1", "login.last"), first_login)
         self.assertEqual(self.login()["getItemLogin"]["itemType"], 4)
         self.time(22)
@@ -87,7 +90,7 @@ class LoginRewardTests(SignedRequestCase):
 
     def test_friend_limit_and_retries(self):
         self.configure("friend", 20)
-        with activities.transaction(self.db) as tx:
+        with core.transaction(self.db, Activities) as tx:
             tx.put("1", "friend", 99993)
         reward = self.login()["getItemLogin"]
         self.assertEqual((reward["itemType"], reward["itemGetNum"], reward["commonVar00"]), (5, 6, 99999))
@@ -101,7 +104,7 @@ class LoginRewardTests(SignedRequestCase):
         for month, kind in ((2, "money"), (3, "anitama")):
             self.time(1, month)
             self.configure(kind, wallet.MAX_INT, f"2028-{month:02d}")
-            with mock.patch.object(mail.MailTransaction, "add_mail_reward", side_effect=OverflowError):
+            with mock.patch.object(MailTransaction, "add_mail_reward", side_effect=OverflowError):
                 self.login(http=409)
             self.assertEqual(self.post("request_mail_num")["notOpenNum"], month-2)
             result = self.login()
@@ -111,7 +114,7 @@ class LoginRewardTests(SignedRequestCase):
             self.assertEqual(wallet.balance(self.db, "1"), before)
             messages = self.post("request_mail_list", page=1)["mailList"]
             self.assertEqual(len(messages), month-1)
-            with mail.mail_transaction(self.db) as tx:
+            with core.transaction(self.db, MailTransaction, write=False) as tx:
                 row, = tx.unclaimed_rewards("1", messages[0]["uid"])
                 self.assertEqual(row[1:3], (wallet.MAX_INT, 0) if month == 2 else (0, wallet.MAX_INT))
                 self.assertEqual(row[3:], (None, 0, None))

@@ -2,8 +2,8 @@
 
 import hashlib
 import json
-import database.activities
-import database.inventory
+from database import core
+from database.activities import Activities
 from database import definitions as definition_database
 from game import server_clock, shop_limits
 
@@ -65,8 +65,7 @@ def _gift_hash(gift):
 
 
 def list_gifts(db, user_id, adv_part_id, event_type, catalog):
-    with database.inventory.inventory_transaction(db) as inventory:
-        transaction = database.activities.Activities(inventory.definition_connection())
+    with core.transaction(db, Activities, write=False) as transaction:
         if not transaction.save_exists(user_id):
             return None
         rows = transaction.story_gift_claims(user_id, adv_part_id, event_type)
@@ -82,7 +81,7 @@ def list_gifts(db, user_id, adv_part_id, event_type, catalog):
 
 def claim(db, user_id, adv_part_id, event_type, gift_id, catalog):
     gift = catalog.get((adv_part_id, event_type, gift_id))
-    with database.activities.transaction(db) as transaction:
+    with core.transaction(db, Activities) as transaction:
         if not transaction.save_exists(user_id):
             return None
         if gift is None:

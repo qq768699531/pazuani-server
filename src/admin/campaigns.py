@@ -1,12 +1,13 @@
 """Management forms for gift campaigns and timed character bonuses."""
 
-from database import chara_boost, gift_store
+from database import chara_boost, core, gift_store
 from game import character_boost, gifts as gift_rules, server_clock
 
 
 def gifts(server, changes=None):
     catalog = server.character_catalog or {}
-    with gift_store.admin_configuration(server.db, publish=changes is not None) as conn:
+    with core.transaction(server.db, write=changes is not None) as db:
+        conn = db.reader() if changes is None else db
         version = gift_store.revision(conn)
         items = gift_store.items(conn)
         if changes is not None:

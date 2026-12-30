@@ -1,6 +1,7 @@
 """Dispatch signed v63000 activity, inventory and shop requests."""
 
-import database.activities
+from database import core
+from database.activities import Activities
 import database.player
 from client import action_fields, draw_protocol, game_views, mobage_billing, service
 from client.network_response import NETWORK_RESPONSE_ID
@@ -111,7 +112,7 @@ def dispatch(handler, payload):
             return play_actions.handle(db, user, action, payload, catalog,
                                        resources=getattr(server, "resource_catalog", None))
         if action == "use_item":
-            with database.activities.transaction(db) as tx:
+            with core.transaction(db, Activities) as tx:
                 return battles.use_item(tx, user, payload)
         if action.startswith("create_bill_") or action == "costume_change_bill":
             return mobage_billing.create(db, user, action, payload, catalog if enabled else None)

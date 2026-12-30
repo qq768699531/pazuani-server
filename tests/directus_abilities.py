@@ -18,7 +18,9 @@ from urllib.request import Request, urlopen
 import uuid
 
 from tests import home_fixtures, inventory_fixtures, player_fixtures
-from database import activities, inventory
+from database import core
+from database.activities import Activities
+from database.inventory import InventoryTransaction
 from game import preferences, numeric_rules
 from tools.directus_avatars import configure as configure_avatars
 from tools.render_avatars import render, file_id
@@ -52,12 +54,11 @@ def studio():
     catalog = character_definitions.load(db)
     for uid in ("player-a", "player-b"):
         player_fixtures.create_save(db, uid, 1)
-        with activities.transaction(db) as tx:
+        with core.transaction(db, Activities) as tx:
             tx.initialize_commander_experience(uid, numeric_rules.load_commander_progression(db)["initial_total_experience"])
         inventory_fixtures.initialize_starter_inventory(db, uid, character_definitions.stock_character(catalog, 1, db=db))
-        with inventory.inventory_transaction(db, write=True) as tx:
+        with core.transaction(db, InventoryTransaction) as tx:
             tx.create_wallet(uid, 10, 0)
-            tx.commit()
         preferences.set_picture(db, uid, 0)
         home_fixtures.save_settings(db, uid, "Original", dict(numeric_rules.load_home_menu(db)["initial_settings"]))
     lab = Path(os.environ.get("PAZUANI_TEST_DIRECTUS") or subprocess.check_output(
@@ -706,7 +707,7 @@ def verify_player_form(browser, url, env, game):
     with page.expect_response(lambda r: r.request.method=="POST" and r.url.endswith("/api/player")) as paid:
         root.get_by_text("资料与进度", exact=True).click()
     assert paid.value.status == 200, paid.value.text()[:200]
-    with inventory.inventory_transaction(game.db) as tx:
+    with core.transaction(game.db, InventoryTransaction, write=False) as tx:
         assert tuple(tx.wallet_balance("player-a")) == (15, 0)
         assert tuple(tx.wallet_balance("player-b")) == (10, 0)
     expect(title).to_have_value("Changed")

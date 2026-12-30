@@ -29,7 +29,7 @@ def save(db, changes, expected):
     if type(expected) is not int or expected != changes["revision"]:
         raise ValueError(_CONFLICT)
     payload = json.dumps(dict(changes, revision=expected + 1), ensure_ascii=False)
-    with core._write_transaction(db) as conn:
+    with core.transaction(db) as conn:
         changed = conn.change(tables.StoryEdits, dict(revision=expected + 1, payload=payload),
                               id=1, revision=expected)
         if changed.rowcount != 1:

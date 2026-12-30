@@ -1,7 +1,7 @@
 """Signed account and inventory actions."""
 # 长按进入详情不等于请求武将说明。MyPageCharaStatusDetailTask 在 0x668ED0 检查说明标记和未知状态。
-import database.activities
-import database.character
+from database import core
+from database.activities import Activities
 import database.gacha
 from game import (
     character_collection, character_definitions, character_evolution, character_growth,
@@ -27,57 +27,51 @@ def _array(data, key):
     return rows
 
 
-def _grant(tx, user, catalog, char, level=1):
-    draws = database.gacha.GachaTransaction(tx.definition_connection())
-    return gacha.grant_unit(draws, user, catalog, char, level=level)
-
-
 def _evolution(tx, user, action, data, catalog):
     src = number(data, "em_id" if action == "evo_chara_id" else "src_id")
     # Match sales and synthesis: reserve this save before locking the source
     # and recipe items. The preview never spends inventory or money.
     if action == "evo_compo" and not tx.save_exists(user):
         raise LookupError("player save unavailable")
-    inv = database.character.CharacterInventoryTransaction(tx.definition_connection())
-    dst, recipe = character_evolution.available(inv, user, catalog)[src]
+    dst, recipe = character_evolution.available(tx, user, catalog)[src]
     row = catalog[src]
-    rules = character_synthesis.load_rules(tx.definition_connection())
+    rules = character_synthesis.load_rules(tx.connection)
     if action == "evo_chara_id":
         awake = character_evolution.awakening(row, catalog[dst], number(data, "awake_lv"), rules)
-        materials = character_evolution.preview_materials(inv, user, row, recipe)
+        materials = character_evolution.preview_materials(tx, user, row, recipe)
         param = dict(catalog[dst]["param"])
         param.update(character_growth.player_rates(param))
-        _, previous = database.gacha.GachaTransaction(tx.definition_connection()).inventory_capacity(user, dst)
+        _, previous = tx.inventory_capacity(user, dst)
         return dict(evo_chara_id=dst, material_array=materials, first_flag=previous is None,
                     look_flag=True, chara_param=param, awake_param=awake, get_grace_num=0)
     if number(data, "dst_id") != dst:
         raise ValueError("wrong evolution target")
     source_sn = number(data, "src_sn")
-    unit = inv.synthesis_character(user, src, source_sn)
+    unit = tx.synthesis_character(user, src, source_sn)
     if not unit:
         raise LookupError("unavailable source")
     # MyPageCharaEvolution 0x553250–0x553284, 0x55340C–0x553430.
     if unit["grace_num"] or unit["grace"]:
-        maximum = inv.grace_capability(dst)
+        maximum = tx.grace_capability(dst)
         if (catalog[dst]["param"]["grace_slot_get_list_id"] != -1 or not maximum
                 or not len(unit["grace"]) <= unit["grace_num"] <= maximum):
             raise LookupError("evolution would lose existing grace")
     if unit["lv"] != row["param"]["em_maxlv"]:
         raise ValueError("evolution requires maximum level")
     awake = character_evolution.awakening(row, catalog[dst], unit["awake_param"]["lv"], rules)
-    character_evolution.consume(inv, user, recipe, _array(data, "material_array"))
+    character_evolution.consume(tx, user, recipe, _array(data, "material_array"))
     balance = wallet.change(tx, user, money=-character_evolution.FEE)
-    inv.synthesis_delete_character(user, src, source_sn)
-    evolved = _grant(tx, user, catalog, dst)
+    tx.synthesis_delete_character(user, src, source_sn)
+    evolved = character_inventory.GrantBatch(tx, user, catalog).grant(dst, level=1)
     evolved["favorites"] = unit["favorites"]
     evolved["grace_num"] = unit["grace_num"]
     evolved["grace"] = unit["grace"]
     character_definitions.project_awake_model(awake, catalog[dst])
     evolved["awake_param"] = awake
     evolved["skill"] = puzzle_rules.active_skills(evolved["param"], awake["lv"])
-    inv.synthesis_update_character(user, dst, evolved["serial_no"], character_inventory.encode_character(evolved))
-    if inv.synthesis_character_in_formation(user, src, source_sn):
-        _replace_evolved_slots(inv, user, catalog, (src, source_sn), (dst, evolved["serial_no"]))
+    tx.synthesis_update_character(user, dst, evolved["serial_no"], character_inventory.encode_character(evolved))
+    if tx.synthesis_character_in_formation(user, src, source_sn):
+        _replace_evolved_slots(tx, user, catalog, (src, source_sn), (dst, evolved["serial_no"]))
     # MyPageCharaEvolution replaces user_status.ryo with this field.
     return {"ryo": balance["money"]}
 
@@ -107,12 +101,11 @@ def _equipment(tx, user, action, data, catalog, *, preview=False):
     # Two recipients may compete for the same foxes in opposite panel order.
     if not tx.save_exists(user):
         raise LookupError("player save unavailable")
-    inv = database.character.CharacterInventoryTransaction(tx.definition_connection())
-    unit = inv.synthesis_character(user, char, serial)
+    unit = tx.synthesis_character(user, char, serial)
     if not unit or char not in catalog or char in grace.FOX_IDS:
         raise LookupError("missing or ineligible unit")
     if is_grace:
-        grace.equip(tx, inv, user, unit, action, data, _array(data, "grace_id_array"))
+        grace.equip(tx, user, unit, action, data, _array(data, "grace_id_array"))
     else:
         model = number(data, "costume_change_id") + 1 if action != "costume_change_cancel" else 0
         row = catalog[char]
@@ -138,7 +131,7 @@ def _equipment(tx, user, action, data, catalog, *, preview=False):
                     raise LookupError("missing costume change ticket")
                 tx.put(user, stock_actions.COSTUME_TICKET, tickets - 1)
         unit["costume_change_id"] = model
-    inv.synthesis_update_character(user, char, serial, unit)
+    tx.synthesis_update_character(user, char, serial, unit)
     return {}
 
 
@@ -147,7 +140,7 @@ def costume_order(tx, user, data, catalog, *, apply):
 
 
 def handle(db, user, action, data, catalog, *, resources=None):
-    with database.activities.transaction(db) as tx:
+    with core.transaction(db, Activities) as tx:
         if action.startswith("exchange_anitama"):
             return shop_catalog.exchange(tx, user, action, data, catalog, resources)
         if action.startswith("evo_"):
@@ -155,7 +148,7 @@ def handle(db, user, action, data, catalog, *, resources=None):
         if action.startswith(("grace_", "costume_change")):
             return _equipment(tx, user, action, data, catalog)
         if action == "box_gacha_reset":
-            kind = gacha.active_panel_kind(tx.draw_configs(), server_clock.unix_seconds())
+            kind = gacha.active_panel_kind(database.gacha.read_configs(tx.connection), server_clock.unix_seconds())
             if kind != "box":
                 raise LookupError("outside draw period")
             pool, _ = gacha.configured_pool(tx, catalog, kind)

@@ -2,8 +2,9 @@
 
 import hmac
 
+from database import core
 from database.player import active_sessions
-from database.core import _write_transaction, connect
+from database.core import connect
 from game import account_deletion
 
 
@@ -27,7 +28,7 @@ def exchange(path, payload):
 
 def change_deletion(path, user, payload, cancel):
     # 校验和写入共用事务，避免注销后仍凭旧会话修改申请。
-    with _write_transaction(path) as db:
+    with core.transaction(path) as db:
         if not any(hmac.compare_digest(_game_session(session, payload["device_id"]).encode(),
                                        payload["session_id"].encode())
                    for session in active_sessions(db, user)):

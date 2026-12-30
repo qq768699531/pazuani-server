@@ -19,7 +19,7 @@ def routes(db, catalog):
 def available(tx, user, catalog):
     """Only show resolved routes with a complete, published material recipe."""
     owned = tx.evolution_candidates(user)
-    conn = tx.definition_connection()
+    conn = tx.connection
     reader = conn.reader()
     materials = {m["id"]: m for m in gift_store.materials(conn)}
     recipes = definitions.evolution_recipes(reader)

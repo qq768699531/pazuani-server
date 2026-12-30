@@ -1,9 +1,10 @@
 """v63000 EventPlayTask against the published signed server endpoints."""
 
+from database.activities import Activities
 import json
 
 from tests import player_fixtures
-import database.activities
+from database import core
 from game import story_gifts, tutorial_catalog
 from tests import fixtures, test_character_definitions, test_simulated_routes
 
@@ -55,7 +56,7 @@ class StoryFlowTests(test_simulated_routes.SignedRequestCase):
 
     def test_gift_preload_and_receipt_show_the_current_friend_balance(self):
         data = self.configure_gift(101, 101)
-        with database.activities.transaction(self.db) as tx:
+        with core.transaction(self.db, Activities) as tx:
             tx.put("1", "friend", 17)
         listing = self.post("request_adv_part_present_item_list", **data)["advPartPresentList"]
         self.assertEqual(listing[0]["friendpointsNow"], 17)
@@ -76,7 +77,7 @@ class StoryFlowTests(test_simulated_routes.SignedRequestCase):
         request = json.dumps(before)
         self.post(claim, **data, presentParam=request, http=409)
         self.assertEqual(self.post(listing, **data)["advPartPresentList"], [before])
-        with database.activities.transaction(self.db) as tx:
+        with core.transaction(self.db, Activities) as tx:
             tx.put("1", "evo_capacity", 1)
         for _ in range(2):
             gift = self.post(claim, **data, presentParam=request)["advPartPresent"]

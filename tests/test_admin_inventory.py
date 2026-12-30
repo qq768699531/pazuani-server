@@ -6,14 +6,15 @@ from unittest import mock
 
 from tests import inventory_fixtures, player_fixtures
 from tests.fixtures import trace_sql
+from database import core
+from database.character import CharacterInventoryTransaction
 from database.core import StorageConflict, connect
 from tests.mysql_instance import seed_db, test_db
 from game import character_definitions
 from game import character_inventory
 import database
-import database.character
 import database.player
-import database.wallet
+from game import wallet
 from game import numeric_rules
 from game.domain.numeric_rules import character_cumulative_experience_for_level
 from admin import inventory as admin
@@ -63,7 +64,7 @@ class ExistingPlayerDomainTests(unittest.TestCase):
         read(admin.formation, 5)
         for serial in range(1, 50):
             inventory_fixtures.grant(self.path, "one", character_definitions.stock_character(self.catalog, 2, serial, db=seed_db()))
-        with database.character.character_inventory_transaction(self.path, write=True, auto_commit=True) as tx:
+        with core.transaction(self.path, CharacterInventoryTransaction) as tx:
             tx.move_character("one", 2, 0, store=True)
         page = read(admin.instances, 3)
         self.assertEqual(page["total"], 51)
@@ -77,7 +78,7 @@ class ExistingPlayerDomainTests(unittest.TestCase):
 
     def test_stored_character_still_protects_star(self):
         from admin import definitions as admin_definitions
-        with database.character.character_inventory_transaction(self.path, write=True, auto_commit=True) as tx:
+        with core.transaction(self.path, CharacterInventoryTransaction) as tx:
             tx.move_character("one", 2, 0, store=True)
         star = self.catalog[2]["star_id"]
         with self.assertRaisesRegex(ValueError, "仍由 1 名玩家持有"):
@@ -98,7 +99,7 @@ class ExistingPlayerDomainTests(unittest.TestCase):
     def test_growth_edit_reaches_stock_and_formation_without_touching_definitions_or_other_user(self):
         before = character_inventory.stock(self.path, "one", self.catalog)
         other = character_inventory.stock(self.path, "two", self.catalog)
-        previous_wallet = database.wallet.read_wallet_balance(self.path, "one")
+        previous_wallet = wallet.balance(self.path, "one")
         record = self.records()[0]
         result = admin.update_instances(self.path, "one", [self.change(record, lv=5)])["instances"][0]
         expected_xp = character_cumulative_experience_for_level(
@@ -116,7 +117,7 @@ class ExistingPlayerDomainTests(unittest.TestCase):
         self.assertEqual(self.records()[0], result)
         self.assertEqual(character_definitions.load(self.path), self.catalog)
         self.assertEqual(character_inventory.stock(self.path, "two", self.catalog), other)
-        self.assertEqual(database.wallet.read_wallet_balance(self.path, "one"), previous_wallet)
+        self.assertEqual(wallet.balance(self.path, "one"), previous_wallet)
 
     def test_batch_is_atomic_strict_and_user_scoped(self):
         records = self.records()
@@ -136,7 +137,7 @@ class ExistingPlayerDomainTests(unittest.TestCase):
         with mock.patch.object(character_inventory, "encode_character", wraps=character_inventory.encode_character):
             result = admin.update_instances(self.path, "one", [self.change(row, lv=3) for row in records])
         self.assertEqual([row["values"]["lv"] for row in result["instances"]], [3, 3])
-        with database.character.character_inventory_transaction(self.path) as transaction:
+        with core.transaction(self.path, CharacterInventoryTransaction, write=False) as transaction:
             data = [row[0] for row in transaction.character_stock("one")]
         self.assertEqual(data[1]["opaque_state"], {"keep": [1, 2, 3]})
 
@@ -171,7 +172,7 @@ class ExistingPlayerDomainTests(unittest.TestCase):
             self.assertEqual(admin.formation(self.path, "one")["values"], result["values"])
         with self.assertRaisesRegex(ValueError, "changed since"):
             admin.update_formation(self.path, "one", {"equip_tbl_id": 0}, previous["revision"])
-        with mock.patch.object(database.character.CharacterInventoryTransaction, "select_formation",
+        with mock.patch.object(CharacterInventoryTransaction, "select_formation",
                                side_effect=StorageConflict("injected")):
             with self.assertRaises(StorageConflict):
                 admin.update_formation(self.path, "one", {"equip_tbl_id": 0,

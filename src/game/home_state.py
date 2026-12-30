@@ -3,9 +3,10 @@
 from game import cat_battles, challenge_battles, event_battles, gacha, raids
 from game import character_inventory
 from game import commander_state
+from database import core
+from database.activities import Activities
+from database.commander import CommanderTransaction
 import database
-import database.character
-import database.commander
 import database.player
 from game import numeric_rules
 from game import recovery
@@ -13,7 +14,6 @@ from game import server_clock
 from game import shop_limits
 from game import shop_catalog
 from game.domain.numeric_rules import validate_display_name, validate_home_settings
-import database.activities
 
 
 MAX_INT = 2 ** 31 - 1
@@ -72,13 +72,11 @@ def _initialize_display_name(transaction, user_id, name, display_name):
 
 
 def _menu_settings(row):
-    name, settings, descriptions, buttons = row
+    name, settings = row
     if name is not None:
         validate_display_name(name)
     validate_home_settings(settings)
-    if descriptions != [] or buttons != []:
-        raise LookupError("active home event mappings unavailable")
-    return name, settings, descriptions, buttons
+    return name, settings
 
 
 def _account_display_name(transaction, user_id):
@@ -91,7 +89,7 @@ def _account_display_name(transaction, user_id):
 def initialize_display_name(db, user_id, default_display_name):
     """Persist the account name independently and initialize a save's missing name."""
     validate_display_name(default_display_name)
-    with database.commander.commander_transaction(db) as transaction:
+    with core.transaction(db, CommanderTransaction) as transaction:
         # Lock the save before the account name, as menu() does.
         has_save = transaction.save_exists(user_id)
         name = _account_display_name(transaction, user_id)
@@ -105,36 +103,36 @@ def initialize_display_name(db, user_id, default_display_name):
         row = transaction.home_settings(user_id)
         if row is None:
             raise HomeUnavailable("home_settings_missing")
-        home_name, _, _, _ = _menu_settings(row)
+        home_name, _ = _menu_settings(row)
         _initialize_display_name(transaction, user_id, home_name, name)
         return True
 
 
 def menu(db, user_id, economy_rules, catalog=None):
     """Initialize an existing home's missing name durably before projecting its menu."""
-    with database.commander.commander_transaction(db) as transaction:
+    with core.transaction(db, CommanderTransaction) as transaction:
         if not transaction.save_exists(user_id):
             return None
         row = transaction.home_settings(user_id)
         if row is None:
             raise HomeUnavailable("home_settings_missing")
-        name, settings, descriptions, buttons = _menu_settings(row)
-        reader = transaction.definition_connection().reader()
-        inventory = database.character.CharacterInventoryTransaction(reader)
-        equipment = character_inventory.equip_data_in_transaction(inventory, user_id, catalog)
+        name, settings = _menu_settings(row)
+        reader = transaction.connection.reader()
+        activities = Activities(reader)
+        equipment = character_inventory.equip_data_in_transaction(activities, user_id, catalog)
         party = character_inventory.home_party_from_equipment(equipment)
         if party is None:
             return None
         if cat_battles.deadline(catalog) is not None:
             settings = dict(settings, neko=1)
-        if inventory.tutorial_state(user_id)[1]:
+        buttons = []
+        if activities.tutorial_state(user_id)[1]:
             # 6.3.0 home_button_kyoteki and home_button_ky, independent of
             # cockpit priority. The agreed weekly label does not reset either event.
             deadline = challenge_battles.survival_info()["end_date"]
-            buttons = []
             if challenge_battles.available(catalog):
                 buttons.append(dict(iNo=5, szLable=deadline))
-            if event_battles.awake_mode(database.activities.Activities(reader), user_id, catalog):
+            if event_battles.awake_mode(activities, user_id, catalog):
                 buttons.append(dict(iNo=3, szLable=deadline))
         fields = ("gauge_red_white_limit", "gauge_red_limit", "gauge_orange_limit",
                   "gauge_yellow_limit", "gauge_white_limit", "gauge_black_limit")
@@ -145,7 +143,7 @@ def menu(db, user_id, economy_rules, catalog=None):
                 transaction, user_id, name,
                 account_name or numeric_rules.load_home_menu(reader)["initial_display_name"])
         return {"name": name, **settings, **dict(zip(fields, thresholds)),
-                "dscr": descriptions, "btn": buttons, "pp": party}
+                "dscr": [], "btn": buttons, "pp": party}
 
 
 def mypage(db, user_id, commander_rules, resource_rules, *, now=None, catalog=None, assets=None):
@@ -191,14 +189,14 @@ def _activity_panel(tx, user, catalog, db, now, tutorial, assets):
 def _mypage_snapshot(db, user_id, commander_rules, resource_rules, now, catalog, assets):
     """Recovery commits only with a valid formation, summary and capacity snapshot."""
     # v63000 MyPageResponse. Lock progress and recovery before opening the read snapshot.
-    with database.commander.commander_transaction(db) as tx:
+    with core.transaction(db, CommanderTransaction) as tx:
         if not tx.save_exists(user_id):
             return None
         challenge_battles.settle_expired_survival(tx, user_id, now)
         data = _project_in_transaction(tx, user_id, commander_rules, resource_rules, now)
-        reader = tx.definition_connection().reader()
-        inventory = database.character.CharacterInventoryTransaction(reader)
-        equipment = character_inventory.equip_data_in_transaction(inventory, user_id, catalog)
+        reader = tx.connection.reader()
+        activities = Activities(reader)
+        equipment = character_inventory.equip_data_in_transaction(activities, user_id, catalog)
         if equipment is None:
             raise HomeUnavailable("save_missing")
         tables = equipment["equipData"]
@@ -209,7 +207,6 @@ def _mypage_snapshot(db, user_id, commander_rules, resource_rules, now, catalog,
         summary = database.player.mypage_summary(reader, user_id)
         if summary is None:
             raise HomeUnavailable("save_missing")
-        activities = database.activities.Activities(reader)
         data.update(_activity_panel(activities, user_id, catalog, db, now, summary["new_tutorial"], assets))
         limits = shop_limits.saved_limits(activities, user_id)
         data["shop_items"] = shop_catalog.items(reader)
@@ -217,14 +214,14 @@ def _mypage_snapshot(db, user_id, commander_rules, resource_rules, now, catalog,
         # INetReqMyPage.callback (0x6A0E70) replaces the puzzle's color selector
         # after request_new_tutorial. Only the first run needs it here.
         if summary["new_tutorial"] and activities.snapshot(user_id, "tutorial.battle"):
-            chara_id = inventory.starter_selection(user_id)
+            chara_id = activities.starter_selection(user_id)
             if chara_id is None:
                 raise HomeUnavailable("tutorial_selection_missing")
         return data, chara_id, character_inventory.FORMATION_TABLES, summary, limits
 
 
 def consume_tutorial_bp(db, user_id, commander_rules, resource_rules, *, now=None):
-    with database.commander.commander_transaction(db) as transaction:
+    with core.transaction(db, CommanderTransaction) as transaction:
         if not transaction.tutorial_pending(user_id):
             return None
         progress = commander_state.position(transaction, user_id, commander_rules)
@@ -241,7 +238,7 @@ def consume_tutorial_bp(db, user_id, commander_rules, resource_rules, *, now=Non
 
 
 def record_tutorial_boss_result(db, user_id, damage, rate):
-    with database.commander.commander_transaction(db) as transaction:
+    with core.transaction(db, CommanderTransaction) as transaction:
         if not transaction.tutorial_pending(user_id):
             return None
         receipt = transaction.tutorial_resource_use(user_id)

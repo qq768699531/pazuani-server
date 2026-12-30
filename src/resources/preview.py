@@ -280,10 +280,6 @@ def shutdown():
         worker.close()
 
 
-def _resident_call(opcode, name, data, timeout=None):
-    return _resident_worker().call(opcode, name, data, timeout)
-
-
 def _require_dependencies(character=False):
     if Image is None or (character and UnityPy is None):
         raise PreviewError("dependency_missing")
@@ -374,7 +370,7 @@ def generate_avatar(path, model, metadata):
     """Validate the rebuilt Unity asset before publishing it."""
     _require_dependencies(character=True)
     data, prefix = _read_bundle(path, path.stat().st_size, metadata)
-    bundle = _resident_call(1, f"No_{model}", data)
+    bundle = _resident_worker().call(1, f"No_{model}", data)
     if not bundle.startswith(b"UnityFS\0") or len(bundle) > _MAX_BUNDLE:
         raise PreviewError("invalid_avatar_bundle")
     png = _run_decoder(bundle, f"S_No_{model}")
@@ -390,7 +386,7 @@ def generate_avatar(path, model, metadata):
 
 
 def _run_decoder(data, expected_name):
-    result = _resident_call(0, expected_name, data)
+    result = _resident_worker().call(0, expected_name, data)
     if len(result) > 4 * 1024 * 1024 or not result.startswith(b"\x89PNG\r\n\x1a\n"):
         raise PreviewError("decode_failed")
     return result

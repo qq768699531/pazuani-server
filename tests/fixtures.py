@@ -4,16 +4,17 @@ from tests import player_fixtures
 from tools import definition_import, skill_presets
 from game import character_definitions
 from game import puzzle_rules
+from database import core
+from database.inventory import InventoryTransaction
 from database import definitions as definition_database
 from admin.definitions import _available_skill, _missing_skills, _published_catalog, _skill_revision
 import database
 import database.core
-import database.inventory
 
 
 def seed_guide_pools(db, catalog, *, startup=False):
     from tools import initial_data
-    with database.core._write_transaction(db) as connection:
+    with database.core.transaction(db) as connection:
         initial_data.seed_guide_pools(connection, catalog, startup=startup)
 
 
@@ -34,21 +35,18 @@ def create_saves(path, saves):
 
 
 def insert_wallet(path, user_id, money, anitama):
-    with database.inventory.inventory_transaction(path, write=True) as transaction:
+    with core.transaction(path, InventoryTransaction) as transaction:
         transaction.create_wallet(user_id, money, anitama)
-        transaction.commit()
 
 
 def insert_evolution_item(path, user_id, item_id, count, timestamp, properties):
-    with database.inventory.inventory_transaction(path, write=True) as transaction:
+    with core.transaction(path, InventoryTransaction) as transaction:
         transaction.add_gift_item(user_id, item_id, count, timestamp, properties)
-        transaction.commit()
 
 
 def update_wallet(path, user_id, money, anitama):
-    with database.inventory.inventory_transaction(path, write=True) as transaction:
+    with core.transaction(path, InventoryTransaction) as transaction:
         transaction.update_wallet_balance(user_id, money, anitama)
-        transaction.commit()
 
 
 def add_skill_presets(path, expected):

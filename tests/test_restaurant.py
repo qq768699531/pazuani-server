@@ -1,3 +1,5 @@
+from database.restaurant import RestaurantTransaction
+from database.inventory import InventoryTransaction
 import json
 import tempfile
 import unittest
@@ -7,13 +9,12 @@ from threading import Barrier
 from unittest import mock
 
 from tests import definition_fixtures, inventory_fixtures, player_fixtures
+from database import core
 from database.core import StorageConflict
 from tests.mysql_instance import test_db
 import database
 import database.definitions
-import database.inventory
 import database.player
-import database.restaurant
 from game import restaurant
 from game import wallet
 from . import fixtures
@@ -63,11 +64,11 @@ class RestaurantTests(unittest.TestCase):
         }
 
     def state(self, user_id):
-        with database.restaurant.restaurant_transaction(self.db) as transaction:
+        with core.transaction(self.db, RestaurantTransaction, write=False) as transaction:
             return transaction.state(user_id)
 
     def set_fullness(self, user_id, rate):
-        with database.restaurant.restaurant_transaction(self.db, write=True) as transaction:
+        with core.transaction(self.db, RestaurantTransaction) as transaction:
             transaction.update_restaurant_fullness(user_id, rate)
 
     def test_admin_fullness_is_effective_today_without_reopening_rewards(self):
@@ -75,13 +76,13 @@ class RestaurantTests(unittest.TestCase):
         from game import preferences
         self.set_fullness("a", 0.3)
         day = int(self.now.timestamp()) // 86400
-        with database.restaurant.restaurant_transaction(self.db, write=True) as tx:
+        with core.transaction(self.db, RestaurantTransaction) as tx:
             tx.put("a", "meal.day", day - 3)
             tx.put("a", "meal.paid", day)
         section = admin_player.player_state(self.db, "a")["restaurant"]
         section = admin_player.update_section(
             self.db, "a", "restaurant", {"realtime_countdown_end": True}, section["revision"])
-        with database.restaurant.restaurant_transaction(self.db) as tx:
+        with core.transaction(self.db, RestaurantTransaction, write=False) as tx:
             self.assertIsNone(tx.value("a", "meal.decay_through", None))
         admin_player.update_section(self.db, "a", "restaurant", {"manpuku_rate": 1}, section["revision"])
         self.assertEqual(restaurant.home(self.db, "a", False, now=self.now)["reduce_gauge_rate"], 0)
@@ -153,7 +154,7 @@ class RestaurantTests(unittest.TestCase):
         self.assertIsNone(self.state("a"))
 
     def test_atomic_failure_and_concurrent_first_visits(self):
-        with mock.patch.object(database.restaurant.RestaurantTransaction, "record_restaurant_home",
+        with mock.patch.object(RestaurantTransaction, "record_restaurant_home",
                                side_effect=StorageConflict("rejected")):
             with self.assertRaises(StorageConflict):
                 restaurant.home(self.db, "a", False, now=self.now)
@@ -181,7 +182,7 @@ class RestaurantTests(unittest.TestCase):
                 player_fixtures.put_item(self.db, user_id, item_id, num, 0, "", "", 0, 0)
 
     def resources(self, user_id="a"):
-        with database.inventory.inventory_transaction(self.db) as transaction:
+        with core.transaction(self.db, InventoryTransaction, write=False) as transaction:
             balance = transaction.wallet_balance(user_id)
         return balance, [(row[0], row[1]) for row in database.player.items(self.db, user_id)]
 
@@ -289,7 +290,7 @@ class RestaurantTests(unittest.TestCase):
         param = dict(em_hpmax=519, em_atmax=319, em_remax=119)
         self.catalog[1]["param"] = param
         self.set_fullness("a", 1)
-        with database.restaurant.restaurant_transaction(self.db, write=True) as tx:
+        with core.transaction(self.db, RestaurantTransaction) as tx:
             tx.put("a", "meal.day", int(self.now.timestamp()) // 86400 - 2)
         result = restaurant.details(self.db, "a", self.catalog)
         self.assertEqual(result["manpuku_rate"], 0.8)
@@ -387,7 +388,7 @@ class RestaurantTests(unittest.TestCase):
         self.assertEqual(restaurant.exit_restaurant(self.db, "a", now=self.now), {})
         before = self.state("a")
         later = self.now + timedelta(days=2)
-        with mock.patch.object(database.restaurant.RestaurantTransaction, "put",
+        with mock.patch.object(RestaurantTransaction, "put",
                                side_effect=StorageConflict("rejected")):
             with self.assertRaises(StorageConflict):
                 restaurant.home(self.db, "a", True, now=later)
@@ -425,7 +426,7 @@ class RestaurantTests(unittest.TestCase):
         restaurant.details(self.db, "a", self.catalog)
         self.set_fullness("a", 0.9)
         before = self.resources()
-        with mock.patch.object(database.restaurant.RestaurantTransaction, "update_restaurant_fullness",
+        with mock.patch.object(RestaurantTransaction, "update_restaurant_fullness",
                                side_effect=StorageConflict("rejected")):
             for meal in (0, 4):
                 with self.subTest(meal=meal), self.assertRaises(StorageConflict):
@@ -458,9 +459,8 @@ class RestaurantTests(unittest.TestCase):
             result = restaurant.give(self.db, "a", 0)
         self.assertEqual(result["manpuku_rate"], 0.8)
         self.assertEqual(self.resources()[0], (0, 1))
-        with database.inventory.inventory_transaction(self.db, write=True) as transaction:
+        with core.transaction(self.db, InventoryTransaction) as transaction:
             player_fixtures.remove_wallet(transaction, "a")
-            transaction.commit()
         self.set_fullness("a", 0.8)
         result = restaurant.give(self.db, "a", 1)
         self.assertIsNone(result["reward"])
@@ -487,7 +487,7 @@ class RestaurantTests(unittest.TestCase):
         self.assertIsNone(result["reward"])
         self.assertFalse(result["is_reduce_gauge"])
         self.assertEqual(self.state("a")[0], 1)
-        with database.restaurant.restaurant_transaction(self.db, write=True) as tx:
+        with core.transaction(self.db, RestaurantTransaction) as tx:
             wallet.change(tx, "a", anitama=-1)
         with ThreadPoolExecutor(max_workers=4) as pool:
             replies = list(pool.map(lambda _: restaurant.details(self.db, "a", self.catalog), range(6)))
@@ -499,7 +499,7 @@ class RestaurantTests(unittest.TestCase):
     def test_visit_rollback_and_home_then_exit(self):
         self.seed_food()
         self.set_fullness("a", 1)
-        with mock.patch.object(database.restaurant.RestaurantTransaction, "update_restaurant_fullness",
+        with mock.patch.object(RestaurantTransaction, "update_restaurant_fullness",
                                side_effect=StorageConflict("rejected")):
             with self.assertRaises(StorageConflict):
                 restaurant.details(self.db, "a", self.catalog)
@@ -508,7 +508,7 @@ class RestaurantTests(unittest.TestCase):
         self.assertTrue(restaurant.details(self.db, "a", self.catalog)["is_reward_get"])
         later = self.now + timedelta(days=2)
         self.assertTrue(restaurant.home(self.db, "a", False, now=later)["is_reduce_gauge"])
-        with mock.patch.object(database.restaurant.RestaurantTransaction, "put",
+        with mock.patch.object(RestaurantTransaction, "put",
                                side_effect=StorageConflict("rejected")):
             with self.assertRaises(StorageConflict):
                 restaurant.exit_restaurant(self.db, "a", now=later)
@@ -553,7 +553,7 @@ class RestaurantTests(unittest.TestCase):
         self.assertEqual(dict(self.resources()[1])[54], 1)
         with self.assertRaises(restaurant.AlreadyFull):
             restaurant.give(self.db, "a", 4)
-        with database.restaurant.restaurant_transaction(self.db, write=True) as tx:
+        with core.transaction(self.db, RestaurantTransaction) as tx:
             wallet.change(tx, "a", anitama=-1)
         self.assertTrue(restaurant.details(self.db, "a", self.catalog)["is_reward_get"])
         self.assertEqual(self.state("a")[0], 0.8)

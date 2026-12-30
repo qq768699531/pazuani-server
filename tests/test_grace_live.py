@@ -9,8 +9,9 @@ from concurrent.futures import ThreadPoolExecutor
 from threading import Barrier
 from unittest.mock import patch
 
-import database.activities
-import database.character
+from database import core
+from database.activities import Activities
+from database.character import CharacterInventoryTransaction
 from game import character_definitions
 from tests import test_campaign_protocol
 from tests.test_simulated_routes import SignedRequestCase
@@ -28,7 +29,7 @@ class GraceTests(SignedRequestCase):
         self.slots()
 
     def slots(self, *ids):
-        with database.character.character_inventory_transaction(self.db, write=True, auto_commit=True) as tx:
+        with core.transaction(self.db, CharacterInventoryTransaction) as tx:
             main = tx.synthesis_character("1", 1, 0)
             main.update(grace_num=2, grace=[ability(i) for i in ids])
             tx.synthesis_update_character("1", 1, 0, main)
@@ -66,12 +67,12 @@ class GraceTests(SignedRequestCase):
         only = stock[1, 0]
         self.assertEqual(only["grace"][0], ability(33))
         self.assertEqual(only["grace"][1]["em_grace_id"], -1)
-        with database.character.character_inventory_transaction(self.db) as tx:
+        with core.transaction(self.db, CharacterInventoryTransaction, write=False) as tx:
             self.assertEqual(tx.synthesis_character("1", 1, 0)["grace"], [ability(33)])
 
     def offer(self, *ids):
         from game import grace
-        with database.activities.transaction(self.db) as tx:
+        with core.transaction(self.db, Activities) as tx:
             options = [ability(i) for i in ids]
             self.assertEqual(grace.offer(tx, "1", 1, 0, options), options)
 
@@ -98,7 +99,7 @@ class GraceTests(SignedRequestCase):
         baseline = battle()["skill"]
         summon = grace.ability(1, 8)
         rest = grace.ability(2, 12, kind="rest")
-        with database.activities.transaction(self.db) as tx:
+        with core.transaction(self.db, Activities) as tx:
             grace.offer(tx, "1", 1, 0, [summon, rest])
         self.equip([summon["em_grace_id"], rest["em_grace_id"]])
         unit = battle()
@@ -110,14 +111,14 @@ class GraceTests(SignedRequestCase):
                           blue["em_cnat_pink"]), (15, 1, 0.88, 100))
         self.assertEqual(battle()["skill"], unit["skill"])
         purple = grace.ability(5, 10, kind="rest")
-        with database.activities.transaction(self.db) as tx:
+        with core.transaction(self.db, Activities) as tx:
             grace.offer(tx, "1", 1, 0, [purple])
         self.equip([purple["em_grace_id"], rest["em_grace_id"]])
         self.assertEqual(battle()["skill"][-2]["em_cnat_purple"], 0.90)
         self.assertEqual(battle()["skill"][-1], blue)
 
     def test_same_form_copy_opens_slot_without_admin_instance_changes(self):
-        with database.character.character_inventory_transaction(self.db, write=True, auto_commit=True) as tx:
+        with core.transaction(self.db, CharacterInventoryTransaction) as tx:
             target = tx.synthesis_character("1", 1, 0)
             target.update(grace_num=0, grace=[])
             tx.synthesis_update_character("1", 1, 0, target)
@@ -176,7 +177,7 @@ class GraceTests(SignedRequestCase):
             scout = grace.ability(1, rank, kind="scout")
             with patch("game.grace.secrets.randbelow", return_value=4):
                 self.assertEqual(grace.roll_ability(1, rank), scout)
-            with database.activities.transaction(self.db) as tx:
+            with core.transaction(self.db, Activities) as tx:
                 grace.offer(tx, "1", 1, 0, [scout, grace.ability(1, rank, kind="life_rest")])
             life = grace.ability(1, rank, kind="life_rest")
             self.equip([scout["em_grace_id"], life["em_grace_id"]])
@@ -191,12 +192,12 @@ class GraceTests(SignedRequestCase):
         duplicate = character_definitions.stock_character(self.catalog, 1, 1, db=self.db)
         inventory_fixtures.grant(self.db, "1", duplicate)
         options = [grace.ability(3, 10, kind=k) for k in ("recruit", "training")]
-        with database.activities.transaction(self.db) as tx:
+        with core.transaction(self.db, Activities) as tx:
             grace.offer(tx, "1", 1, 0, options)
         self.equip([o["em_grace_id"] for o in options])
 
         def rates():
-            with database.activities.transaction(self.db) as tx:
+            with core.transaction(self.db, Activities) as tx:
                 return puzzle_rules.reward_rates(tx, "1", self.catalog)
 
         self.assertEqual(rates(), {"daruma": 11000, "material": 11000})
@@ -205,14 +206,14 @@ class GraceTests(SignedRequestCase):
 
     def test_formation_and_storage_exclude_foxes(self):
         fox = self.fox(6)
-        with database.character.character_inventory_transaction(self.db, write=True, auto_commit=True) as tx:
+        with core.transaction(self.db, CharacterInventoryTransaction) as tx:
             tx.replace_formation("1", 0, [dict(id=1, sn=0), dict(id=fox[0], sn=0), None, None, None])
         self.synth([6, -1], left=fox, expected=400)
-        with database.character.character_inventory_transaction(self.db, write=True, auto_commit=True) as tx:
+        with core.transaction(self.db, CharacterInventoryTransaction) as tx:
             tx.replace_formation("1", 0, [dict(id=1, sn=0), None, None, None, None])
             tx.move_character("1", *fox, store=True)
         self.synth([6, -1], left=fox, expected=400)
-        with database.character.character_inventory_transaction(self.db) as tx:
+        with core.transaction(self.db, CharacterInventoryTransaction, write=False) as tx:
             self.assertEqual(tx.synthesis_character("1", *fox, stored=True)["grace"], [ability(6)])
 
     def test_two_targets_competing_for_reversed_foxes_get_one_complete_result(self):
@@ -289,7 +290,7 @@ class GraceTests(SignedRequestCase):
         inventory_fixtures.grant(self.db, "1", plain)
         self.post("request_user_stock_chara_setting_update", em_id=4039, auto_sell=False, auto_awake=True)
         fixtures.open_pool(self.db, "friend", [4039])
-        with database.activities.transaction(self.db) as tx:
+        with core.transaction(self.db, Activities) as tx:
             tx.put("1", "friend", 100)
         draw, = gacha.draw(self.db, "1", 1, "fox", catalog=self.catalog)
         self.assertFalse(draw["auto_sell_awake_ret"])

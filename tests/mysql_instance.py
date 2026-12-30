@@ -13,8 +13,7 @@ import time
 
 import pymysql
 
-from database.mysql_store import TABLES
-from database.paths import MySQLDatabase
+from database.mysql_store import MySQLDatabase, TABLES
 from tools import initial_data, mysql_definitions
 from tools.research_db import ResearchPool
 

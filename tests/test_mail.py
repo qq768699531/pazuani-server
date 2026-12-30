@@ -4,9 +4,9 @@ from concurrent.futures import ThreadPoolExecutor
 from unittest import mock
 
 from tests import mail_fixtures
-import database
-import database.inventory
-import database.mail
+from database import core
+from database.inventory import InventoryTransaction
+from database.mail import MailTransaction
 from database.core import StorageConflict
 from tests.mysql_instance import test_db
 from game import mail
@@ -29,7 +29,7 @@ class MailTests(unittest.TestCase):
 
     def test_delivery_301_discards_oldest_unread_reward_and_keeps_other_inboxes(self):
         mail_fixtures.deliver(self.db, "b", "first", "b", "", "2025-12-31", False, money=7)
-        with database.mail.mail_transaction(self.db, write=True) as tx:
+        with core.transaction(self.db, MailTransaction) as tx:
             tx.deliver_mail("a", "first", "a", "", "2025-12-31", 0, 123, 0)
             for n in range(299):
                 tx.deliver_mail("a", str(n), "a", "", "2026-01-01", 0, 0, 0)
@@ -94,7 +94,7 @@ class MailTests(unittest.TestCase):
             transaction.mark_mail_opened(user_id, "one")
             raise StorageConflict("rejected")
 
-        with mock.patch.object(database.mail.MailTransaction, "mark_all_mail_opened", fail_second):
+        with mock.patch.object(MailTransaction, "mark_all_mail_opened", fail_second):
             with self.assertRaises(StorageConflict):
                 mail.open_all(self.db, "a")
         self.assertEqual(mail_fixtures.count(self.db, "a"), {"notOpenNum": 2})
@@ -152,7 +152,7 @@ class MailTests(unittest.TestCase):
         self.assertEqual(mail.open_all(self.db, "a")["money"], 0)
         self.assertEqual(mail_fixtures.count(self.db, "b"), {"notOpenNum": 1})
         self.assertEqual(wallet.balance(self.db, "a"), {"money": 12, "anitama": 3})
-        with database.inventory.inventory_transaction(self.db) as transaction:
+        with core.transaction(self.db, InventoryTransaction, write=False) as transaction:
             self.assertIsNone(transaction.wallet_balance("b"))
 
     def test_overflow_and_update_failure_roll_back_claim(self):
@@ -161,7 +161,7 @@ class MailTests(unittest.TestCase):
         self.assertEqual(mail.open_all(self.db, "a")["money"], 0)
         self.assertEqual(mail_fixtures.count(self.db, "a"), {"notOpenNum": 1})
         fixtures.update_wallet(self.db, "a", 0, 0)
-        with mock.patch.object(database.mail.MailTransaction, "mark_mail_opened",
+        with mock.patch.object(MailTransaction, "mark_mail_opened",
                                side_effect=StorageConflict("rejected")):
             with self.assertRaises(StorageConflict):
                 mail.open_mail(self.db, "a", "gift")
@@ -181,7 +181,7 @@ class MailTests(unittest.TestCase):
 
     def test_delivery_atomic_and_concurrent_idempotency(self):
         args = (self.db, "a", "gift", "subject", "body", "date", False)
-        with mock.patch.object(database.mail.MailTransaction, "add_mail_reward",
+        with mock.patch.object(MailTransaction, "add_mail_reward",
                                side_effect=StorageConflict("rejected")):
             with self.assertRaises(StorageConflict):
                 mail_fixtures.deliver(*args, money=3)

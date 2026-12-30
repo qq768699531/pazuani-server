@@ -5,11 +5,11 @@
 from datetime import datetime, timezone
 from threading import Lock
 
-from database import activities, gift_store as store
-from database.character import CharacterInventoryTransaction
-from database.gacha import GachaTransaction
+from database import core
+from database.activities import Activities
+from database import gift_store as store
 from game import character_collection
-from game import gacha
+from game import character_inventory
 from game import server_clock
 from game import shop_limits
 from game import automatic_rewards
@@ -77,10 +77,10 @@ def validate(rows, catalog, items, materials):
 
 
 def fits(tx, user, rewards, items, materials):
-    conn = tx.definition_connection()
+    conn = tx.connection
     counts = {}
     units = sum(r["amount"] for r in rewards if r["kind"] == "character")
-    stock = CharacterInventoryTransaction(conn).character_count(user) if units else 0
+    stock = tx.character_count(user) if units else 0
     limits = shop_limits.saved_limits(tx, user)
     if stock + units > limits["storage"]:
         return False
@@ -106,7 +106,7 @@ def fits(tx, user, rewards, items, materials):
 
 
 def grant(tx, user, r, characters, items, materials, now, uid, title):
-    conn = tx.definition_connection()
+    conn = tx.connection
     kind, key, amount = r["kind"], r["id"], r["amount"]
     if kind in ("friend", "money", "anitama"):
         result = automatic_rewards.credit(tx, user, kind, amount, uid=uid, title=title or "全員プレゼント",
@@ -145,19 +145,19 @@ def grant(tx, user, r, characters, items, materials, now, uid, title):
 def request(db, user, catalog):
     result = dict(allGiftList=[], inviteGiftList=[], mobaFriendGiftList=[],
                   startPlayGiftList=[], comebackGiftList=[], preEntry=False)
-    with _claim_gate, activities.transaction(db) as tx:
+    with _claim_gate, core.transaction(db, Activities) as tx:
         state = tx.tutorial_state(user)
         if state is None:
             return None
         if not state[1]:
             return result
         now = server_clock.unix_seconds()
-        conn = store.claim_reader(tx.definition_connection())
+        conn = store.claim_reader(tx.connection)
         rows = store.campaigns(conn, now)
         if not rows:
             return result
         items, materials = store.items(conn), material_map(store.materials(conn))
-        characters = gacha.GrantBatch(GachaTransaction(tx.definition_connection()), user, catalog)
+        characters = character_inventory.GrantBatch(tx, user, catalog)
         for row in rows:
             key = row["id"]
             everyone = row["kind"] == "all"

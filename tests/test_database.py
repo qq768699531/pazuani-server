@@ -2,10 +2,11 @@ import tempfile
 import unittest
 
 from tests import mail_fixtures, player_fixtures
+from database import core
+from database.activities import Activities
+from database.inventory import InventoryTransaction
+from database.restaurant import RestaurantTransaction
 import database
-import database.activities
-import database.core
-import database.inventory
 import database.player
 from database.core import StorageConflict, connect
 from tests.mysql_instance import test_db
@@ -52,7 +53,7 @@ class DatabaseTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             path = test_db(directory)
             fixtures.create_saves(path, [("one", 1), ("two", 2)])
-            with database.activities.transaction(path) as tx:
+            with core.transaction(path, Activities) as tx:
                 tx.store("one", "battle.mission", {"ordinary": False})
             report = {key: index for index, (key, _, _) in enumerate(missions.GOALS)}
             report["defeat_enemy_array"] = [-(2 ** 31), 0, 2 ** 31 - 1]
@@ -92,10 +93,10 @@ class DatabaseTest(unittest.TestCase):
                 preferences.set_picture(path, "missing", 1)
             player_fixtures.create_save(path, "1", 42)
             with self.assertRaises(RuntimeError):
-                with database.inventory.inventory_transaction(path, write=True) as transaction:
+                with core.transaction(path, InventoryTransaction) as transaction:
                     transaction.create_wallet("1", 7, 9)
                     raise RuntimeError("interrupt transaction")
-            with database.inventory.inventory_transaction(path) as transaction:
+            with core.transaction(path, InventoryTransaction, write=False) as transaction:
                 self.assertIsNone(transaction.wallet_balance("1"))
 
     def test_save_identifiers_are_bound_as_data(self):
@@ -120,7 +121,7 @@ class DatabaseTest(unittest.TestCase):
             preferences.set_picture(path, "a", 1)
             mail_fixtures.deliver(path, "a", "m", "subject", "body", "date", False, money=1)
             player_fixtures.put_item(path, "a", 5, 2, 0, "", "", 0, 0)
-            with database.restaurant.restaurant_transaction(path, write=True) as tx:
+            with core.transaction(path, RestaurantTransaction) as tx:
                 tx.record_restaurant_home("a", "2026-12-13 00:00:00", 0)
                 tx.put("a", "meal.decay_through", 20000)
             self.assertTrue(player_fixtures.delete_save(path, "a"))
@@ -133,6 +134,6 @@ class DatabaseTest(unittest.TestCase):
             self.assertEqual(wallet.balance(path, "a"), {"money": 0, "anitama": 0})
             self.assertEqual(mail_fixtures.count(path, "a"), {"notOpenNum": 0})
             self.assertEqual(database.player.items(path, "a"), [])
-            with database.restaurant.restaurant_transaction(path) as tx:
+            with core.transaction(path, RestaurantTransaction, write=False) as tx:
                 self.assertIsNone(tx.state("a"))
                 self.assertIsNone(tx.value("a", "meal.decay_through", None))

@@ -1,12 +1,13 @@
 """Signed raid requests from a finder and an assisting friend."""
 
+from database.inventory import InventoryTransaction
+from database.activities import Activities
 from concurrent.futures import ThreadPoolExecutor
 from threading import Barrier, Event, current_thread
 from unittest.mock import patch
 
 from tests import player_fixtures
-import database.activities
-import database.inventory
+from database import core
 from game import missions, raids
 from tests.test_simulated_routes import SignedRequestCase
 
@@ -36,7 +37,7 @@ class CooperativeRaid(SignedRequestCase):
         self.assertEqual((final["bossParam"]["hp"], final["damagePoint"], final["findPoint"]), (0, 1, 10))
         self.assertEqual(self.post("request_bigboss_result", damage=30), final)
         self.assertEqual(self.post("request_bigboss_top")["point"], 11)
-        with database.activities.transaction(self.db) as tx:
+        with core.transaction(self.db, Activities) as tx:
             self.assertFalse(tx.save_exists("2"))
             self.assertEqual(tx.snapshot("1", "raid")["fighting"], {})
             self.assertEqual(tx.item_count("1", 18), 11)
@@ -48,12 +49,12 @@ class CooperativeRaid(SignedRequestCase):
             self.summon_raid()
             current = self.post("request_bigboss_list", page_no=1)["bossList"][0]
             self.assertNotEqual(current["uniqueID"], self.target["uid"])
-            with database.activities.transaction(self.db) as tx:
+            with core.transaction(self.db, Activities) as tx:
                 self.assertFalse(tx.save_exists("2"))
                 self.assertEqual(tx.item_count("1", 10), 0)
 
     def balances(self):
-        with database.activities.transaction(self.db) as tx:
+        with core.transaction(self.db, Activities) as tx:
             return {user: (tx.wallet_balance(user)[0], tx.commander_experience(user), tx.item_count(user, 18))
                     for user in ("1", "2")}
 
@@ -77,7 +78,7 @@ class CooperativeRaid(SignedRequestCase):
         # Pause the finder's support confirmation after locking its own save.
         # Let the joining friend reach its first attempt to read that same save.
         finder_locked, borrowing = Event(), Event()
-        lock = database.inventory.InventoryTransaction.save_exists
+        lock = InventoryTransaction.save_exists
         joining = current_thread()
 
         def synchronize(tx, user):
@@ -89,7 +90,7 @@ class CooperativeRaid(SignedRequestCase):
                 self.assertTrue(borrowing.wait(10))
             return value
 
-        with patch.object(database.inventory.InventoryTransaction, "save_exists", synchronize):
+        with patch.object(InventoryTransaction, "save_exists", synchronize):
             with ThreadPoolExecutor(max_workers=1) as pool:
                 confirm = pool.submit(self.post, "request_support_bonus", **receipt)
                 self.assertTrue(finder_locked.wait(10))
@@ -251,7 +252,7 @@ class CooperativeRaid(SignedRequestCase):
         key = self.start("2")["seq"]["return_key"]
         resume_read = Event()
         settling = Event()
-        snapshot = database.activities.Activities.snapshot
+        snapshot = Activities.snapshot
         settle = raids._settle
 
         # Pause the real reader between the attack and boss queries until
@@ -267,7 +268,7 @@ class CooperativeRaid(SignedRequestCase):
             settling.set()
             return settle(tx, raid, owner, metric)
 
-        with patch.object(database.activities.Activities, "snapshot", read), patch.object(raids, "_settle", finish):
+        with patch.object(Activities, "snapshot", read), patch.object(raids, "_settle", finish):
             with ThreadPoolExecutor(max_workers=1) as pool:
                 resume = pool.submit(self.post, "request_battle_return_check", "2", return_key=key)
                 self.assertTrue(resume_read.wait(10))

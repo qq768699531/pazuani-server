@@ -4,9 +4,10 @@ from concurrent.futures import ThreadPoolExecutor
 from threading import Barrier
 
 from tests import mail_fixtures, player_fixtures
-import database.activities
+from database import core
+from database.activities import Activities
+from database.mail import MailTransaction
 import database.core
-import database.mail
 from database.tables import ItemMaster
 from game import wallet
 from tests import fixtures
@@ -16,7 +17,7 @@ from tests.test_simulated_routes import SignedRequestCase
 class MailLiveTests(SignedRequestCase):
     def test_two_players_can_collect_first_key_by_single_and_batch_open(self):
         users = ("1", "2")
-        with database.mail.mail_transaction(self.db, write=True) as tx:
+        with core.transaction(self.db, MailTransaction) as tx:
             for user in users:
                 tx.deliver_mail(user, "key", "鍵", "銅", "2026-12-04", 0, 0, 0, item_id=25, item_num=1)
         ready = Barrier(2, timeout=10)
@@ -57,9 +58,9 @@ class MailLiveTests(SignedRequestCase):
         self.assertEqual(self.post("request_mail_num")["notOpenNum"], 0)
 
     def test_one_remaining_key_slot_goes_to_first_fitting_letter_without_splitting(self):
-        with database.activities.transaction(self.db) as tx:
+        with core.transaction(self.db, Activities) as tx:
             player_fixtures.grant_item(tx, "1", 27, "fixture", wallet.MAX_INT - 1, 182)
-        with database.mail.mail_transaction(self.db, write=True) as tx:
+        with core.transaction(self.db, MailTransaction) as tx:
             for uid, coins, amount in (("a", 10, 2), ("b", 20, 1), ("c", 30, 1)):
                 tx.deliver_mail("1", uid, "鍵", "本文", "2026-12-04", 0, coins, 0,
                                 item_id=27, item_num=amount)
@@ -74,13 +75,13 @@ class MailLiveTests(SignedRequestCase):
         self.assertEqual(self.post("request_user_item")["user_items"][0]["num"], wallet.MAX_INT)
 
     def test_unavailable_attachments_defer_whole_letters_without_blocking_other_mail(self):
-        with database.mail.mail_transaction(self.db, write=True) as tx:
+        with core.transaction(self.db, MailTransaction) as tx:
             tx.deliver_mail("1", "key", "鍵", "本文", "2026-12-04", 0, 10, 0, item_id=27, item_num=1)
             tx.deliver_mail("1", "unit", "武将", "本文", "2026-12-05", 0, 20, 0)
-            conn = tx.definition_connection()
+            conn = tx.connection
             key = conn.get(ItemMaster, item_id=27)
             conn.remove(ItemMaster, item_id=27)
-            database.activities.Activities(conn).put("1", "mail.character.unit", 73)
+            Activities(conn).put("1", "mail.character.unit", 73)
         unit = self.catalog.pop(73)
         for uid in ("key", "unit"):
             preview = self.post("request_mail_open", uid=uid)
@@ -92,7 +93,7 @@ class MailLiveTests(SignedRequestCase):
         self.assertEqual(self.post("request_mail_num")["notOpenNum"], 2)
         self.assertEqual(self.post("request_user_item")["user_items"], [])
         self.catalog[73] = unit
-        with database.core._write_transaction(self.db) as conn:
+        with database.core.transaction(self.db) as conn:
             conn.add(key)
         self.assertEqual(self.post("request_mail_all_open")["money"], 30)
         self.assertEqual(self.post("request_mail_all_open")["money"], 0)
@@ -103,7 +104,7 @@ class MailLiveTests(SignedRequestCase):
 
     def test_mismatched_inventory_type_keeps_attachment_unclaimed(self):
         player_fixtures.put_item(self.db, "1", 27, 2, 26, "鍵", "鍵", 27, 182)
-        with database.mail.mail_transaction(self.db, write=True) as tx:
+        with core.transaction(self.db, MailTransaction) as tx:
             tx.deliver_mail("1", "key", "鍵", "本文", "2026-12-04", 0, 10, 0, item_id=27, item_num=1)
         preview = self.post("request_mail_open", uid="key")
         self.assertIn("未受領", preview["mail"]["body"])

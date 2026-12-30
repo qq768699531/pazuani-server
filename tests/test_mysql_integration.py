@@ -50,7 +50,7 @@ class MySQLIntegrationTests(unittest.TestCase):
             domain = "character_initial_values"
             rules = definitions.read_rules(paths, domain)
             with self.assertRaises(RuntimeError):
-                with database.core._write_transaction(paths) as db:
+                with database.core.transaction(paths) as db:
                     definition_import.write_rules(db, domain, {"mixed": [1, 0.5, "text"]})
                     self.assertEqual(definitions.read_rules(db, domain), {"mixed": [1, 0.5, "text"]})
                     raise RuntimeError("abort")
@@ -63,7 +63,7 @@ class MySQLIntegrationTests(unittest.TestCase):
                 self.assertEqual(len(set(ids)), 10)
                 self.assertEqual(len(set(workers.map(login, [20] * 6))), 1)
             with self.assertRaises(RuntimeError):
-                with database.core._write_transaction(paths) as db:
+                with database.core.transaction(paths) as db:
                     db.create_save(ids[0], 1)
                     raise RuntimeError("abort")
             self.assertFalse(database.player.save_exists(paths, ids[0]))
@@ -74,5 +74,5 @@ class MySQLIntegrationTests(unittest.TestCase):
                 writer.commit()
                 self.assertTrue(database.player.save_exists(paths, ids[0]))
             with self.assertRaises(database.core.StorageConflict):
-                with database.core._write_transaction(paths) as db:
+                with database.core.transaction(paths) as db:
                     db.add(tables.MobageAccounts(int(ids[0])))

@@ -7,10 +7,10 @@ from types import SimpleNamespace
 from unittest.mock import patch
 
 from tests import player_fixtures
+from database import core
+from database.activities import Activities
 from database.campaigns import ordinary
-import database.activities
-import database.gacha
-from game import gacha, wallet
+from game import character_inventory, wallet
 from admin import campaigns
 from tests import fixtures
 from tests.test_simulated_routes import SignedRequestCase
@@ -131,23 +131,23 @@ class BattleDropTests(SignedRequestCase):
     def test_capacity_is_checked_on_debit_and_again_on_clear(self):
         self.configure([dict(wave=i, slot=0, char_id=73, chance=100) for i in (1, 2)])
         seq = self.post("request_battleSeq", **self.start, help_user_id=0)
-        with database.activities.transaction(self.db) as tx:
-            batch = gacha.GrantBatch(database.gacha.GachaTransaction(tx.definition_connection()), "1", self.catalog)
+        with core.transaction(self.db, Activities) as tx:
+            batch = character_inventory.GrantBatch(tx, "1", self.catalog)
             for _ in range(98):
                 batch.grant(41)
         self.post("request_useStamina", **self.start, use_stamina=-1, expected=400)
         self.assertEqual(self.post("request_mypage")["user_status"]["stamina"], 20)
-        with database.activities.transaction(self.db) as tx:
+        with core.transaction(self.db, Activities) as tx:
             tx.put("1", "capacity", 1)
         self.post("request_useStamina", **self.start, use_stamina=-1)
-        with database.activities.transaction(self.db) as tx:
-            gacha.GrantBatch(database.gacha.GachaTransaction(tx.definition_connection()), "1", self.catalog).grant(41)
+        with core.transaction(self.db, Activities) as tx:
+            character_inventory.GrantBatch(tx, "1", self.catalog).grant(41)
         before = self.post("request_update_money")
         self.post("request_battle_clr", **self.clear, expected=400)
         self.assertEqual(self.post("request_num_stock_chara")["num"], 100)
         self.assertTrue(self.post("request_battle_return_check", return_key=seq["return_key"])["battle"])
         self.assertEqual(self.post("request_update_money"), before)
-        with database.activities.transaction(self.db) as tx:
+        with core.transaction(self.db, Activities) as tx:
             tx.put("1", "capacity", 2)
         self.assertEqual(self.post("request_battle_clr", **self.clear)["first_flag"], [1, 0])
         self.assertEqual(self.post("request_num_stock_chara")["num"], 102)
@@ -274,7 +274,7 @@ class BattleDropTests(SignedRequestCase):
         self.assertEqual(self.post("request_num_stock_chara")["num"], 3)
 
     def test_concurrent_clear_produces_one_usable_unit_and_retains_discovery_after_synthesis(self):
-        with database.activities.transaction(self.db) as tx:
+        with core.transaction(self.db, Activities) as tx:
             wallet.change(tx, "1", money=10000)
         self.configure([dict(wave=1, slot=0, char_id=73, chance=100)])
         self.post("request_battleSeq", **self.start, help_user_id=0)

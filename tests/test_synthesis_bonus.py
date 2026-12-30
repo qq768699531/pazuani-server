@@ -1,9 +1,10 @@
 """Power-up bonus behavior through signed v63000 requests."""
+from database.activities import Activities
 import json
 from unittest.mock import patch
 
 from tests import definition_fixtures, inventory_fixtures
-import database.activities
+from database import core
 from database import definitions
 from game import character_definitions, server_clock, wallet
 from tests import test_campaign_protocol
@@ -20,7 +21,7 @@ class SynthesisBonusTests(SignedRequestCase):
         return self.post("request_synth", synth_json=json.dumps(body), **options)
 
     def test_one_big_success_roll_for_the_whole_batch_after_matching_attribute(self):
-        with database.activities.transaction(self.db) as tx:
+        with core.transaction(self.db, Activities) as tx:
             wallet.change(tx, "1", money=1000)
         for serial in range(6):
             material = character_definitions.stock_character(self.catalog, 21, serial, db=self.db)
@@ -45,7 +46,7 @@ class SynthesisBonusTests(SignedRequestCase):
         rules = definitions.read_rules(self.db, "character_synthesis_rules")
         rules["powerup_money_per_material"] = 101
         definition_fixtures.save_rules(self.db, "character_synthesis_rules", rules)
-        with database.activities.transaction(self.db) as tx:
+        with core.transaction(self.db, Activities) as tx:
             tx.put("1", "weekday.cycle", server_clock.week_end())
             tx.put("1", "weekday.wins", 3)
             wallet.change(tx, "1", money=1000)

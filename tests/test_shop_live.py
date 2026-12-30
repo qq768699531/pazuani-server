@@ -1,9 +1,10 @@
 """Android 6.3 production dispatch, with isolated saves and no payment provider."""
+from database.activities import Activities
 from concurrent.futures import ThreadPoolExecutor
 from unittest import mock
 
 from tests import player_fixtures
-import database.activities
+from database import core
 import database.gacha
 from game import battles, gacha, server_clock, shop_limits, wallet
 from client import mobage_bank, mobage_billing
@@ -19,18 +20,18 @@ class ShopLiveTests(SignedRequestCase):
         player_fixtures.mark_tutorial_complete(self.db, "1")
 
     def grant(self, item, count=1):
-        with database.activities.transaction(self.db) as tx:
+        with core.transaction(self.db, Activities) as tx:
             player_fixtures.grant_item(tx, "1", item, "fixture", count, 1)
 
     def count(self, item):
-        with database.activities.transaction(self.db) as tx:
+        with core.transaction(self.db, Activities) as tx:
             return tx.item_count("1", item)
 
     def test_first_capture_is_free_once_per_target_not_per_login(self):
-        with database.activities.transaction(self.db) as tx:
+        with core.transaction(self.db, Activities) as tx:
             self.assertTrue(gacha.boss_free(tx, "1", 163))
             tx.put("1", "boss.draw.163", 1)
-        with database.activities.transaction(self.db) as tx:
+        with core.transaction(self.db, Activities) as tx:
             self.assertFalse(gacha.boss_free(tx, "1", 163))
             self.assertTrue(gacha.boss_free(tx, "1", 149))
             self.assertTrue(gacha.boss_free(tx, "2", 163))
@@ -97,7 +98,7 @@ class ShopLiveTests(SignedRequestCase):
             self.assertEqual((limits["storage"], limits["evo_item_max"]), (storage, evo))
         self.assertEqual((self.count(2), self.count(37)), (0, 0))
         order = self.post("create_bill_item", sale_id=63, quantity=1, sub_id=-1)
-        with database.activities.transaction(self.db) as tx:
+        with core.transaction(self.db, Activities) as tx:
             tx.put("1", "capacity", shop_limits.ROOM_LIMIT - shop_limits.INITIAL_STORAGE)
         self.post("apply_bill_item", expected=400, transaction_id=order["id"])
         self.post("create_bill_item", expected=400, sale_id=20, quantity=1, sub_id=-1)
@@ -286,17 +287,17 @@ class ShopLiveTests(SignedRequestCase):
                 (2, "storage", "capacity", shop_limits.ROOM_LIMIT, 2),
                 (37, "evo_item_max", "evo_capacity", shop_limits.EVO_ITEM_LIMIT, 1)):
             self.grant(kind, quantity + 1)
-            with database.activities.transaction(self.db) as tx:
+            with core.transaction(self.db, Activities) as tx:
                 before = shop_limits.saved_limits(tx, "1")[field]
             self.post("request_use_item", item_id=kind, num=quantity)
-            with database.activities.transaction(self.db) as tx:
+            with core.transaction(self.db, Activities) as tx:
                 self.assertEqual(shop_limits.saved_limits(tx, "1")[field], before + quantity * (5 if kind == 2 else 1))
                 tx.put("1", key, limit - before)
             self.post("request_use_item", item_id=kind, num=1, expected=2002)
             self.assertEqual(self.count(kind), 1)
 
     def test_recovery_is_transactional_and_full_resources_do_not_consume_items(self):
-        with database.activities.transaction(self.db) as tx:
+        with core.transaction(self.db, Activities) as tx:
             battles.spend(tx, "1", "stamina", 1)
             battles.spend(tx, "1", "bp", 2)
         self.grant(0, 2)
@@ -317,7 +318,7 @@ class ShopLiveTests(SignedRequestCase):
         material = next(m for m in materials if m["em_item_id"] == 1001)
         self.assertEqual(material["name"], "炎丸薬")
         item = next(m for m in items if m["em_item_id"] == 3)
-        with database.activities.transaction(self.db) as tx:
+        with core.transaction(self.db, Activities) as tx:
             wallet.change(tx, "1", anitama=material["em_price"] + item["em_price"])
         self.post("request_exchange_anitama_execute", em_id=material["em_id"])
         self.post("request_exchange_anitama_execute", em_id=item["em_id"])
@@ -338,7 +339,7 @@ class ShopLiveTests(SignedRequestCase):
                 self.assertIn(first + index, offers)
                 row = offers[first + index]
                 self.assertEqual((row["name"], row["icon_id"]), (attribute + label, icon))
-        with database.activities.transaction(self.db) as tx:
+        with core.transaction(self.db, Activities) as tx:
             wallet.change(tx, "1", anitama=offers[1034]["em_price"] + offers[1045]["em_price"])
         for key in (1034, 1045):
             self.post("request_exchange_anitama_execute", em_id=offers[key]["em_id"])
@@ -348,7 +349,7 @@ class ShopLiveTests(SignedRequestCase):
 
     def test_parallel_exchange_cannot_spend_the_same_balance(self):
         row = self.post("request_exchange_anitama", exchange_type=2)["m_exchange_list"][0]
-        with database.activities.transaction(self.db) as tx:
+        with core.transaction(self.db, Activities) as tx:
             old = tx.wallet_balance("1")
             wallet.change(tx, "1", anitama=row["em_price"] - (old[1] if old else 0))
         with ThreadPoolExecutor(max_workers=2) as pool:
@@ -365,7 +366,7 @@ class ShopLiveTests(SignedRequestCase):
         self.assertTrue({2, 5, 6, 7, 11, 12, 14, 15, 17, 18, 19, 25, 37} <= rows.keys())
         self.assertEqual([rows[k]["icon_id"] for k in (2, 11, 12, 14, 15, 17, 25)],
                          [47, 55, 56, 57, 58, 140, 180])
-        with database.activities.transaction(self.db) as tx:
+        with core.transaction(self.db, Activities) as tx:
             wallet.change(tx, "1", anitama=rows[2]["em_price"] + rows[14]["em_price"])
         for key in (2, 14):
             self.post("request_exchange_anitama_execute", em_id=rows[key]["em_id"])
@@ -412,8 +413,8 @@ class ShopLiveTests(SignedRequestCase):
         panel, = self.post("request_gacha_param2")["stepup"]
         args = {key: panel[key] for key in ("gacha_id", "real_gacha_id", "select_stepup")}
         before = self.post("request_num_stock_chara")
-        with database.activities.transaction(self.db) as tx:
-            tx.definition_connection().execute("DELETE FROM item_master WHERE item_id=27")
+        with core.transaction(self.db, Activities) as tx:
+            tx.connection.execute("DELETE FROM item_master WHERE item_id=27")
         self.assertEqual(self.post("request_get_select_stepup_gacha")["select_step_up_gacha_id"], 0)
         self.assertIsNone(self.post("request_gacha_param2")["stepup"])
         self.assertFalse(self.post("request_gacha_param")["campaign"]["active"])

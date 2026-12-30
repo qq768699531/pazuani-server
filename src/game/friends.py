@@ -2,9 +2,11 @@
 
 from game import character_inventory
 from game import commander_state
+from database import core
+from database.activities import Activities
+from database.friends import Friends
 import database.friends
-import database.activities
-import database.character
+import database.gacha
 import database.player
 from game import numeric_rules
 from game import preferences
@@ -90,15 +92,14 @@ def helper_skills(tx, account, catalog):
     """Read the current leader of a validated helper in the battle transaction."""
     if account is None:
         return ()
-    inventory = database.character.CharacterInventoryTransaction(tx.definition_connection())
-    return helper_leader(inventory, account, catalog)["skill"]
+    return helper_leader(tx, account, catalog)["skill"]
 
 
 def lock_participants(tx, user, public_id):
     """Lock both saves in account order before checking eligibility or reading equipment."""
     accounts = {user}
     if type(public_id) is int and 0 < public_id < 2**31:
-        reader = database.friends.Friends(tx.definition_connection().reader())
+        reader = Friends(tx.connection.reader())
         other = reader.registered_account(public_id)
         if other:
             accounts.add(other)
@@ -147,7 +148,7 @@ def support_bonus(db, user, payload):
             or not 0 < payload["myId"] < 2**31
             or (payload["tgtId"] != NO_HELPER and not 0 < payload["tgtId"] < 2**31)):
         raise LookupError("invalid support request")
-    with database.activities.transaction(db) as tx:
+    with core.transaction(db, Activities) as tx:
         if payload["point"] == 0:
             # MyPageResultFriendRequest 0x5F7470 echoes the selected row
             # before checking the helper again. Zero confirms only the
@@ -161,7 +162,7 @@ def support_bonus(db, user, payload):
             return dict(friend_p_add=0, friend_p_new=tx.value(user, "friend"),
                         friend_p_max=shop_limits.FRIEND_POINT_LIMIT)
         # Read the account first without taking the public-ID lock ahead of a player lock.
-        reader = database.friends.Friends(tx.definition_connection().reader())
+        reader = Friends(tx.connection.reader())
         other = reader.registered_account(payload["tgtId"])
         if not other or other == user or not all(tx.save_exists(k) for k in sorted((user, other))):
             raise LookupError("unavailable helper")
@@ -195,13 +196,13 @@ def support_bonus(db, user, payload):
 
 # 借出者重读的是已入账通知。断开连接或再次进入首页都不能再发一次。
 def support_notice(db, user):
-    with database.activities.transaction(db) as tx:
-        if database.player.supported_character_in_transaction(tx.definition_connection(), user) is None:
+    with core.transaction(db, Activities) as tx:
+        if database.player.supported_character_in_transaction(tx.connection, user) is None:
             return None
         balance = tx.value(user, "friend")
         data = dict(friendNum=tx.value(user, "helpers"), wandererNum=tx.value(user, "wanderers"),
                     getPoint=tx.value(user, "support_pending"), nowPoint=balance,
-                    gachaPoint=max(0, tx.draw_cost("friend").amount - balance))
+                    gachaPoint=max(0, database.gacha.draw_cost(tx.connection, "friend").amount - balance))
         if data["getPoint"]:
             for key in ("helpers", "wanderers", "support_pending"):
                 tx.put(user, key, 0)
@@ -242,14 +243,13 @@ def _helper_leaders(tx, user, keys, catalog, assets):
     # MyPageQuestHelper.loadStart caches every displayed avatar before selection.
     # Selection is a preview. Locking another save here would invert the
     # account order used by support_bonus and reciprocal list refreshes.
-    inventory = database.character.CharacterInventoryTransaction(tx.definition_connection())
     leaders = {}
     for key in keys:
-        unit = helper_leader(inventory, key, catalog)
+        unit = helper_leader(tx, key, catalog)
         if assets is None or assets.avatar_available(character_inventory.display_model(unit)):
             leaders[key] = unit
     if not leaders:
-        unit = helper_leader(inventory, user, catalog)
+        unit = helper_leader(tx, user, catalog)
         if assets is not None and not assets.avatar_available(character_inventory.display_model(unit)):
             raise LookupError("no published helper avatar")
         leaders[user] = unit
@@ -260,10 +260,10 @@ def handle(db, user, action, payload, catalog, *, assets=None):
     if action == "battle_friend_list" and type(payload.get("big_boss")) is not bool:
         raise ValueError("big_boss must be boolean")
     if action == "invite_code":
-        with database.friends.transaction(db) as tx:
+        with core.transaction(db, Friends) as tx:
             return {"user_id": tx.public_id(user)}
     rules = numeric_rules.load_commander_progression(db)
-    with database.activities.transaction(db) as tx:
+    with core.transaction(db, Activities) as tx:
         now = server_clock.unix_seconds()
         if action in ("stock_friend", "battle_friend_list", "friend_pending"):
             view = tx
@@ -271,7 +271,7 @@ def handle(db, user, action, payload, catalog, *, assets=None):
                 # 存档行串行化同一玩家的展示时间写入。预览用快照，避免锁住尚不存在的冷却记录。
                 if not tx.save_exists(user):
                     raise LookupError("missing player")
-                view = database.activities.Activities(tx.definition_connection().reader())
+                view = Activities(tx.connection.reader())
             linked = view.friends(user)
             keys = _friend_keys(view, user, linked, action)
             if action == "battle_friend_list":
@@ -302,7 +302,7 @@ def handle(db, user, action, payload, catalog, *, assets=None):
             if changing:
                 # As in support_bonus, take both save locks in the same order
                 # before locking a target ID or checking either player's capacity.
-                reader = database.friends.Friends(tx.definition_connection().reader())
+                reader = Friends(tx.connection.reader())
                 candidate = reader.registered_account(target) or str(target)
                 if candidate == user:
                     raise LookupError("friend unavailable")

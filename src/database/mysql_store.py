@@ -5,6 +5,8 @@ import json
 import re
 import threading
 from contextlib import contextmanager
+from dataclasses import dataclass
+from pathlib import Path
 
 import pymysql
 from pymysql.constants import CLIENT
@@ -187,6 +189,13 @@ class Pool:
             raise ValueError("unexpected MySQL instance")
         c = _TABLES.c
         return game_tables(db.execute(select(c.table_name, c.engine).where(c.table_schema == func.database())))
+
+
+@dataclass(frozen=True)
+class MySQLDatabase:
+    mysql: Pool
+    runtime: Path
+    assets: Path
 
 
 class _Reader(ReadAccess):

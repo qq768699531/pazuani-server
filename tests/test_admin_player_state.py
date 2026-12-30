@@ -7,10 +7,11 @@ from tests.fixtures import trace_sql
 from tests.mysql_instance import seed_db, test_db
 from game import character_definitions
 from game import character_inventory
+from database import core
+from database.commander import CommanderTransaction
+from database.restaurant import RestaurantTransaction
 import database
-import database.commander
 import database.player
-import database.restaurant
 from game import gacha
 from game import mail
 from game import numeric_rules
@@ -35,7 +36,7 @@ class PlayerStateTests(unittest.TestCase):
         preferences.set_picture(self.path, "one", 0)
         home_fixtures.save_settings(self.path, "one", "Original",
                                  dict(numeric_rules.load_home_menu(seed_db())["initial_settings"]))
-        with database.restaurant.restaurant_transaction(self.path, write=True) as transaction:
+        with core.transaction(self.path, RestaurantTransaction) as transaction:
             transaction.update_restaurant_fullness("one", 0.2)
         before = state.player_state(self.path, "one")
         for section, changes in (
@@ -59,7 +60,7 @@ class PlayerStateTests(unittest.TestCase):
             state.update_section(self.path, "two", "home", {"display_name": "new"}, "missing")
 
     def test_progress_updates_xp_and_resources_in_one_transaction_without_rewards(self):
-        with database.commander.commander_transaction(self.path) as transaction:
+        with core.transaction(self.path, CommanderTransaction) as transaction:
             transaction.initialize_commander_experience("one", 0)
             rules = numeric_rules.load_recovery_rules(seed_db())
             commander = numeric_rules.load_commander_progression(seed_db())
@@ -136,7 +137,7 @@ class PlayerStateTests(unittest.TestCase):
         self.assertNotEqual(changed["revision"], row["revision"])
 
     def test_editing_one_resource_or_same_level_xp_preserves_other_balances_and_partial_timers(self):
-        with database.commander.commander_transaction(self.path) as transaction:
+        with core.transaction(self.path, CommanderTransaction) as transaction:
             transaction.initialize_commander_experience("one", 0)
             from game import commander_state
             rules = commander_state.recovery_rules(
@@ -147,7 +148,7 @@ class PlayerStateTests(unittest.TestCase):
         with mock.patch.object(server_clock, "unix_seconds", return_value=200):
             current = state.update_section(self.path, "one", "progress", {"bp": 1}, previous["revision"])
             state.update_section(self.path, "one", "progress", {"experience": "1"}, current["revision"])
-        with database.commander.commander_transaction(self.path) as transaction:
+        with core.transaction(self.path, CommanderTransaction) as transaction:
             values = transaction.read("one")
         self.assertEqual(values[:4], (1, 100, 1, 200))
 

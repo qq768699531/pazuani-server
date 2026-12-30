@@ -5,8 +5,8 @@
 import secrets
 
 from database.player import BIG_BOSS_TICKET, BIG_BOSS_TICKET_ICON
-from database import gacha as gacha_store, gift_store
-from game import gacha, gifts, server_clock
+from database import gift_store
+from game import character_inventory, gacha, gifts, server_clock
 from game.domain.numeric_rules import is_client_int
 
 
@@ -61,7 +61,7 @@ def rate(row, wave, *, material=False):
 
 def _materials(tx):
     try:
-        return gifts.material_map(gift_store.materials(tx.definition_connection()))
+        return gifts.material_map(gift_store.materials(tx.connection))
     except ValueError as exc:
         raise LookupError("invalid evolution materials") from exc
 
@@ -137,7 +137,7 @@ def check_capacity(tx, user, sequence, catalog, *, bonus_material=None):
     items = {}
     for drop in drops:
         if drop["type"] == BIG_BOSS_TICKET_ICON:
-            items = gift_store.items(tx.definition_connection())
+            items = gift_store.items(tx.connection)
             props = items.get(BIG_BOSS_TICKET)
             if not props or props[0] != BIG_BOSS_TICKET or props[-1] != BIG_BOSS_TICKET_ICON:
                 raise LookupError("missing raid ticket definition")
@@ -167,15 +167,14 @@ def check_capacity(tx, user, sequence, catalog, *, bonus_material=None):
 
 def grant(tx, user, sequence, catalog, *, apply_settings=False, bonus_material=None):
     rewards, materials, definitions = check_capacity(tx, user, sequence, catalog, bonus_material=bonus_material)
-    stock = gacha_store.GachaTransaction(tx.definition_connection())
-    batch = gacha.GrantBatch(stock, user, catalog)
+    batch = character_inventory.GrantBatch(tx, user, catalog)
     units, items = [], []
     for reward in rewards:
         key = reward["id"]
         if reward["kind"] == "character":
             unit = batch.grant(key, level=reward["level"])
             if apply_settings:
-                gacha.apply_stock_settings(stock, user, unit, catalog)
+                gacha.apply_stock_settings(tx, user, unit, catalog)
             # MyPageResult renders the consumed unit with its auto-processing flag.
             units.append(unit)
         elif reward["kind"] == "item":

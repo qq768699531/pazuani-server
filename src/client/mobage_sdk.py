@@ -1,7 +1,8 @@
 """the Android UnityProxy callback boundary only."""
 import json
 
-import database.friends
+from database import core
+from database.friends import Friends
 from client import mobage_account, mobage_bank, mobage_extras, sessions
 from game import account_deletion, numeric_rules
 
@@ -23,7 +24,7 @@ def users(db, action, profile, argument):
     args = json.loads(argument or "{}")
     if not isinstance(args, dict):
         raise ValueError("invalid user query")
-    with database.friends.transaction(db) as tx:
+    with core.transaction(db, Friends) as tx:
         if action in SINGLE:
             keys = [user if action == "GetCurrentUser" else args.get("userId")]
         elif action == "GetUsers":

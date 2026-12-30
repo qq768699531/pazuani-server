@@ -4,7 +4,6 @@ import uuid
 import random
 from copy import deepcopy
 
-import database.character
 from game import commander_state
 from game import gacha
 from game import numeric_rules
@@ -33,13 +32,12 @@ EVENT_AREAS = frozenset((*BOARD_AREAS.values(), *TOUGH_AREAS.values(), *SURVIVAL
 
 def lineup(tx, user):
     """Bind the reward skills to the deployed instances before any debit."""
-    inv = database.character.CharacterInventoryTransaction(tx.definition_connection())
-    selected = inv.selected_formation(user)
+    selected = tx.selected_formation(user)
     if not selected:
         return []
     return [[position, char, serial, unit["lv"], unit["awake_param"]["lv"],
              unit["grace_num"], [item["em_grace_id"] for item in unit["grace"]]]
-            for table, position, char, serial, unit in inv.formation_data(user)
+            for table, position, char, serial, unit in tx.formation_data(user)
             if table == selected[0] and unit is not None]
 
 
@@ -81,7 +79,7 @@ def enemy(tx, user, mode, round_no, catalog):
 
 
 def rules(tx, user):
-    db = tx.definition_connection()
+    db = tx.connection
     curve = numeric_rules.load_commander_progression(db)
     resources = numeric_rules.load_recovery_rules(db)
     pos = commander_state.position(tx, user, curve)

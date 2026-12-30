@@ -1,3 +1,6 @@
+from database.friends import Friends
+from database.restaurant import RestaurantTransaction
+from database.activities import Activities
 import base64
 import io
 import json
@@ -16,11 +19,10 @@ from urllib.parse import urlencode
 from web import account_handler
 from game import character_definitions
 from game import character_inventory
-import database.activities
+from database import core
+import database.gacha
 import database.chara_boost
-import database.friends
 import database.player
-import database.restaurant
 from game import gacha
 from game import missions
 from client import mobage_account
@@ -46,12 +48,12 @@ class SignedRequestCase(unittest.TestCase):
 
     def summon_raid(self, user="1"):
         from game import raids
-        with database.activities.transaction(self.db) as tx:
+        with core.transaction(self.db, Activities) as tx:
             raids.give_item(tx, user, 10, 1)
         self.post("request_use_item", user, item_id=10, num=1)
 
     def give_costume_tickets(self, user="1", count=1):
-        with database.activities.transaction(self.db) as tx:
+        with core.transaction(self.db, Activities) as tx:
             tx.put(user, "costume_change_ticket", count)
 
     def post(self, action, user="1", *, expected=0, http=200, session_id="s", **args):
@@ -212,7 +214,7 @@ class PublishedRoutesTests(SignedRequestCase):
         self.post(action, http=400)
         self.post(action, is_realtime_countdown_end=1, http=400)
         self.post(action, "missing", is_realtime_countdown_end=False, http=409)
-        with database.restaurant.restaurant_transaction(self.db, write=True) as tx:
+        with core.transaction(self.db, RestaurantTransaction) as tx:
             tx.update_restaurant_fullness("1", 0.7)
             tx.put("1", "meal.day", 20000)
         from datetime import datetime, timezone
@@ -230,7 +232,7 @@ class PublishedRoutesTests(SignedRequestCase):
         enter, leave = "request_restaurant", "request_restaurant_exit"
         self.post(leave, http=409)
         self.post(enter, "missing", http=409)
-        with database.restaurant.restaurant_transaction(self.db, write=True) as tx:
+        with core.transaction(self.db, RestaurantTransaction) as tx:
             tx.update_restaurant_fullness("1", 0.7)
         detail = self.post(enter)
         self.assertEqual(detail["model_id"], 16)
@@ -249,7 +251,7 @@ class PublishedRoutesTests(SignedRequestCase):
         for invalid in (True, "1", -1, 5, 1.0):
             self.post(action, osyokuji_type=invalid, http=400)
         player_fixtures.put_item(self.db, "1", 54, 2, 51, "meal", "", 0, 0)
-        with database.restaurant.restaurant_transaction(self.db, write=True) as tx:
+        with core.transaction(self.db, RestaurantTransaction) as tx:
             tx.update_wallet_balance("1", 50_000_000, 0)
         self.post(action, osyokuji_type=4, http=409)
         self.post("request_restaurant")
@@ -390,16 +392,16 @@ class PublishedRoutesTests(SignedRequestCase):
 
     def test_my_friend_data_reads_only_accepted_friends_and_their_settings(self):
         action = "request_my_friend_data"
-        with database.friends.transaction(self.db) as tx:
-            _, settings, descriptions, buttons = tx.home_settings("2")
-            tx.update_home_settings("2", "名前", settings, descriptions, buttons)
+        with core.transaction(self.db, Friends) as tx:
+            _, settings = tx.home_settings("2")
+            tx.update_home_settings("2", "名前", settings)
             tx.change("guest", "2", "request_friend", 1)
             tx.change("1", "2", "request_friend", 2)
         empty = {"userName": "名前", "friendList": []}
         self.assertEqual(self.post(action, "2"), empty)
         with database.core.connect(self.db) as db:
             self.assertEqual(db.execute("SELECT COUNT(*) FROM friend_ids").fetchone()[0], 0)
-        with database.friends.transaction(self.db) as tx:
+        with core.transaction(self.db, Friends) as tx:
             self.assertTrue(tx.change("2", "guest", "approval_friend", 3))
         with database.core.connect(self.db) as db:
             ids = dict(db.execute("SELECT user_id, public_id FROM friend_ids"))
@@ -412,7 +414,7 @@ class PublishedRoutesTests(SignedRequestCase):
             self.assertEqual(self.post(action, "2"), {
                 "userName": "名前", "friendList": [{"id": ids["guest"], **flags}]})
         self.assertEqual(self.post(action, "1")["friendList"], [])
-        with database.friends.transaction(self.db) as tx:
+        with core.transaction(self.db, Friends) as tx:
             self.assertEqual(tx.incoming("2"), ["1"])
             tx.change("guest", "2", "delete_friend", 4)
         self.assertEqual(self.post(action, "2"), empty)
@@ -481,7 +483,7 @@ class PublishedRoutesTests(SignedRequestCase):
             self.assertEqual(self.post("apply_bill_boss_gacha", transaction_id=receipt), paid)
             page = self.post("request_mypage")
             self.assertEqual((page["numStockChara"], page["user_status"]["storage"]), (3, 1))
-            with database.activities.transaction(self.db) as tx:
+            with core.transaction(self.db, Activities) as tx:
                 tx.put("1", "capacity", 1)
             self.assertEqual(self.post("request_mypage")["user_status"]["storage"], 2)
 
@@ -526,7 +528,6 @@ class PublishedRoutesTests(SignedRequestCase):
             hit = hits[0]
             self.assertEqual(hits[1], hit)
             self.assertTrue(hit["boss_get"])
-            from database.activities import Activities
             with mock.patch.object(Activities, "lookup", autospec=True, side_effect=Activities.lookup) as lookup:
                 self.assertEqual(hit, self.post("apply_bill_boss_gacha", transaction_id=order))
                 lookup.assert_called_once_with(mock.ANY, "1", order, "boss_gacha")
@@ -602,7 +603,7 @@ class SimulationTests(SignedRequestCase):
         self.assertFalse(found["got_flag"])
 
     def test_meal_bonus_applies_only_to_battle_copy_and_never_stacks(self):
-        with database.restaurant.restaurant_transaction(self.db, write=True) as tx:
+        with core.transaction(self.db, RestaurantTransaction) as tx:
             tx.update_restaurant_fullness("1", 0.6)
         stock = self.post("request_stock")
         for _ in range(2):
@@ -705,7 +706,7 @@ class SimulationTests(SignedRequestCase):
 
     def test_stock_identity_across_draws_and_storage(self):
         fixtures.open_pool(self.db, "friend", self.catalog)
-        with database.activities.transaction(self.db) as tx:
+        with core.transaction(self.db, Activities) as tx:
             tx.put("1", "friend", 1000)
         with mock.patch.object(gacha.random, "choices", return_value=[73, 89] * 5):
             draws = self.post("request_friend_gacha", gacha_id=1, num=10, app_time=-1, use_item=0)["chara_array"]
@@ -826,7 +827,7 @@ class SimulationTests(SignedRequestCase):
         self.assertEqual(character_inventory.count(self.db, "1"), 1)
         self.post("request_stock_sell", chara_list=rows, expected=400)
         self.assertEqual(wallet.balance(self.db, "1")["money"], sale["new_ryo"])
-        with database.activities.transaction(self.db) as tx:
+        with core.transaction(self.db, Activities) as tx:
             tx.put("1", "friend", 1000)
         with mock.patch.object(gacha.random, "choices", return_value=[73] * 10):
             draw = self.post("request_friend_gacha", gacha_id=1, num=10, app_time=-1, use_item=0)
@@ -1044,8 +1045,8 @@ class SimulationTests(SignedRequestCase):
         self.assertEqual(draw, self.post("request_campaign_gacha", gacha_id=32, local_request_id="before"))
 
     def grant_material(self, kind, amount):
-        with database.activities.transaction(self.db) as tx:
-            cost = tx.draw_cost(kind)
+        with core.transaction(self.db, Activities) as tx:
+            cost = database.gacha.draw_cost(tx.connection, kind)
             player_fixtures.grant_item(tx, "1", cost.item, cost.material, amount, 57 + cost.item - 14)
 
     def test_friend_shortage_after_free_draw_and_balance_changes(self):
@@ -1067,13 +1068,13 @@ class SimulationTests(SignedRequestCase):
             check(0, 0)
             self.assertEqual(first, self.post("request_friend_gacha", **args, num=1, local_request_id="free"))
             self.post("request_friend_gacha", **args, num=1, expected=2002)
-            with database.activities.transaction(self.db) as tx:
+            with core.transaction(self.db, Activities) as tx:
                 tx.put("1", "friend", 99)
             check(99, 0)
             self.post("request_friend_gacha", **args, num=1, expected=2002)
             check(99, 0)
             self.assertEqual(character_inventory.count(self.db, "1"), 2)
-            with database.activities.transaction(self.db) as tx:
+            with core.transaction(self.db, Activities) as tx:
                 tx.put("1", "friend", 1100)
             check(1100, 10)
             self.post("request_friend_gacha", **args, num=10)
@@ -1091,7 +1092,7 @@ class SimulationTests(SignedRequestCase):
             self.post("request_campaign_gacha", gacha_id=group, expected=2002)
             def grant(n):
                 if kind == "limited_friend":
-                    with database.activities.transaction(self.db) as tx:
+                    with core.transaction(self.db, Activities) as tx:
                         tx.add("1", "friend", n * 100)
                 else:
                     self.grant_material(kind, n)
@@ -1174,7 +1175,7 @@ class SimulationTests(SignedRequestCase):
         self.assertEqual(self.post("request_gacha_param2")["rare"]["num"], 1)
         self.post("request_friend_gacha", gacha_id=3, num=1, use_item=1, app_time=-1)
         self.assertEqual(self.post("request_gacha_param2")["rare"]["num"], 0)
-        with database.activities.transaction(self.db) as tx:
+        with core.transaction(self.db, Activities) as tx:
             self.assertEqual(tx.item_count("1", 3), 0)
 
     def test_gold_ticket_ten_draw_without_optional_daruma_types(self):
@@ -1295,7 +1296,7 @@ class SimulationTests(SignedRequestCase):
         for _ in range(2):
             self.assertEqual(self.post("request_campaign_gacha", gacha_id=32)["chara_array"][0]["char_id"], 89)
         check_panel("強敵幻玉", 0, 0)
-        with database.activities.transaction(self.db) as tx:
+        with core.transaction(self.db, Activities) as tx:
             for kind in ("medal", "tough_medal", "box"):
                 self.assertIsNone(tx.snapshot("1", kind))
 
@@ -1304,7 +1305,7 @@ class SimulationTests(SignedRequestCase):
         self.post("request_campaign_gacha", gacha_id=12345, expected=400)
         self.enable_tab("friend", 41)
         self.enable_tab("box", 89)
-        with database.activities.transaction(self.db) as tx:
+        with core.transaction(self.db, Activities) as tx:
             tx.put("1", "friend", 100)
         for kind, amount in (("gold", 11), ("silver", 1), ("black", 1), ("wonder", 100)):
             self.grant_material(kind, amount)
@@ -1347,7 +1348,7 @@ class SimulationTests(SignedRequestCase):
             args = dict(gacha_id=group, num=1)
             self.post("create_bill_gacha", **args, expected=400)
             if ticket:
-                with database.activities.transaction(self.db) as tx:
+                with core.transaction(self.db, Activities) as tx:
                     player_fixtures.grant_item(tx, "1", ticket, "券", 1, 48)
                 self.assertEqual(self.post("request_gacha_param2")[kind]["num"], 1)
                 args.update(use_item=1, app_time=-1, local_request_id="ticket")
@@ -1477,7 +1478,7 @@ class SimulationTests(SignedRequestCase):
         self.post("create_bill_gacha", gacha_id=1, num=10, expected=400)
         configure("paid", [89], 1)
         self.post("create_bill_gacha", gacha_id=1, num=10, expected=400)
-        with database.activities.transaction(self.db) as tx:
+        with core.transaction(self.db, Activities) as tx:
             tx.put("1", "friend", 30)
         self.post("request_boss_get_gacha_param", chara_id=73, expected=400)
         self.post("create_bill_boss_gacha", chara_id=73, expected=400)
@@ -1564,7 +1565,7 @@ class SimulationTests(SignedRequestCase):
         self.assertEqual(self.post("request_bigboss_top")["point"], 0)
         self.summon_raid()
         self.assertEqual(self.post("request_bigboss_history")["historys"], [])
-        with database.activities.transaction(self.db) as tx:
+        with core.transaction(self.db, Activities) as tx:
             player_fixtures.grant_item(tx, "1", 3, "fixture", 3, 1)
         for i in range(3):
             step = self.post("request_gacha_param2")["stepup"][0]
@@ -1720,12 +1721,12 @@ class SimulationTests(SignedRequestCase):
             with self.subTest(action=action):
                 response = self.post(action, **args)
                 self.assertIsNone(response[field]["puzzle_mission"])
-                with database.activities.transaction(self.db) as tx:
+                with core.transaction(self.db, Activities) as tx:
                     run = tx.snapshot("1", slot)
                     run["response"][field]["puzzle_mission"] = []
                     tx.store("1", slot, run)
                 self.assertEqual(self.post(action, **args), response)
-                with database.activities.transaction(self.db) as tx:
+                with core.transaction(self.db, Activities) as tx:
                     self.assertEqual(tx.snapshot("1", slot), run)
 
     def test_raid_lifecycle(self):
@@ -1773,7 +1774,7 @@ class SimulationTests(SignedRequestCase):
         rows = self.post("request_bigboss_history", **target, page_no=1)["historys"]
         self.assertEqual((rows[0]["attackNum"], rows[0]["attackTotalValue"]), (2, 500))
         self.post("request_use_item", item_id=11, num=1, expected=2002)
-        with database.activities.transaction(self.db) as tx:
+        with core.transaction(self.db, Activities) as tx:
             player_fixtures.grant_item(tx, "1", 11, "闘志回復薬（小）", 1, 55)
         self.assertEqual(self.post("request_use_item", item_id=11, num=1)["now_bp"], 1)
 
@@ -1867,7 +1868,7 @@ class SimulationTests(SignedRequestCase):
         self.catalog[73]["param"]["em_maxlv"] = 1
         offer, = self.post("request_exchange_anitama")["m_exchange_list"]
         cost = offer["em_price"] * 2
-        with database.activities.transaction(self.db) as tx:
+        with core.transaction(self.db, Activities) as tx:
             wallet.change(tx, "1", anitama=cost)
         old = self.post("request_exchange_anitama")
         for _ in range(2):

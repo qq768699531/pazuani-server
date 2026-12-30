@@ -1,3 +1,4 @@
+from database.commander import CommanderTransaction
 import tempfile
 import unittest
 from concurrent.futures import ThreadPoolExecutor
@@ -9,10 +10,10 @@ from threading import Event
 from unittest import mock
 
 from game import recovery
+from database import core
 import database
 import database.core
 import database.player
-import database.commander
 
 
 class RecoveryTests(unittest.TestCase):
@@ -25,17 +26,17 @@ class RecoveryTests(unittest.TestCase):
         player_fixtures.mark_tutorial_complete(self.db, "a")
 
     def initialize(self, rules):
-        with database.commander.commander_transaction(self.db) as tx:
+        with core.transaction(self.db, CommanderTransaction) as tx:
             recovery.initialize_in_transaction(tx, "a", rules, rules.stamina_max, 1, now=100)
 
     def test_missing_recovery_is_not_refilled_after_tutorial(self):
         self.assertIsNone(home_fixtures.update_recovery(self.db, "a", self.rules, now=100))
-        with database.commander.commander_transaction(self.db) as tx:
+        with core.transaction(self.db, CommanderTransaction) as tx:
             self.assertIsNone(tx.read("a"))
 
     def test_empty_bp_recovers_from_its_initial_anchor(self):
         player_fixtures.create_save(self.db, "consumed", 123)
-        with database.commander.commander_transaction(self.db) as tx:
+        with core.transaction(self.db, CommanderTransaction) as tx:
             recovery.initialize_in_transaction(tx, "consumed", self.rules, 3, 0, now=100)
         player_fixtures.mark_tutorial_complete(self.db, "consumed")
         state = home_fixtures.update_recovery(self.db, "consumed", self.rules, now=100)
@@ -75,13 +76,13 @@ class RecoveryTests(unittest.TestCase):
         player_fixtures.create_save(self.db, "pending", 123)
         self.assertIsNone(home_fixtures.update_recovery(self.db, "pending", self.rules, now=100))
         self.assertIsNone(home_fixtures.update_recovery(self.db, "missing", self.rules, now=100))
-        with database.commander.commander_transaction(self.db) as transaction:
+        with core.transaction(self.db, CommanderTransaction) as transaction:
             self.assertIsNone(transaction.read("pending"))
             self.assertIsNone(transaction.read("missing"))
 
     def test_existing_formal_resources_recover_during_tutorial_without_refill(self):
         player_fixtures.create_save(self.db, "pending", 123)
-        with database.commander.commander_transaction(self.db) as transaction:
+        with core.transaction(self.db, CommanderTransaction) as transaction:
             transaction.save("pending", 1, 100, 0, 100, (3, 10, 2, 20))
         state = home_fixtures.update_recovery(self.db, "pending", self.rules, now=110)
         self.assertEqual((state["stamina"], state["bp"], state["bp_next"]), (2, 0, 10))
@@ -105,7 +106,7 @@ class RecoveryTests(unittest.TestCase):
         self.initialize(old)
         new = recovery.Rules(5, 10, 3, 20)
         home_fixtures.update_recovery(self.db, "a", old, resource="stamina", amount=2, now=100)
-        with database.commander.commander_transaction(self.db) as transaction:
+        with core.transaction(self.db, CommanderTransaction) as transaction:
             recovery.increase_stamina_limit_in_transaction(transaction, "a", old, new, now=105)
             self.assertEqual(transaction.read("a")[:4], (1, 100, 1, 100))
             recovery.increase_stamina_limit_in_transaction(transaction, "a", old, new, now=105)
@@ -118,7 +119,7 @@ class RecoveryTests(unittest.TestCase):
         self.initialize(old)
         new = recovery.Rules(4, 10, 3, 20)
         home_fixtures.update_recovery(self.db, "a", old, now=100)
-        with database.commander.commander_transaction(self.db) as transaction:
+        with core.transaction(self.db, CommanderTransaction) as transaction:
             recovery.increase_stamina_limit_in_transaction(transaction, "a", old, new, now=200)
         state = home_fixtures.update_recovery(self.db, "a", new, now=200)
         self.assertEqual((state["stamina"], state["stamina_next"], state["bp_max"]), (3, 10, 3))
@@ -129,7 +130,7 @@ class RecoveryTests(unittest.TestCase):
         self.initialize(old)
         new = recovery.Rules(5, 10, 3, 20)
         home_fixtures.update_recovery(self.db, "a", old, resource="stamina", amount=2, now=100)
-        with database.commander.commander_transaction(self.db) as transaction:
+        with core.transaction(self.db, CommanderTransaction) as transaction:
             recovery.increase_stamina_limit_in_transaction(transaction, "a", old, new, now=200)
         state = home_fixtures.update_recovery(self.db, "a", new, now=200)
         self.assertEqual((state["stamina"], state["stamina_next"]), (3, 10))
@@ -141,11 +142,11 @@ class RecoveryTests(unittest.TestCase):
         new = recovery.Rules(4, 10, 3, 20)
         home_fixtures.update_recovery(self.db, "a", old, resource="stamina", amount=1, now=100)
         with self.assertRaises(RuntimeError):
-            with database.commander.commander_transaction(self.db) as transaction:
+            with core.transaction(self.db, CommanderTransaction) as transaction:
                 recovery.increase_stamina_limit_in_transaction(transaction, "a", old, new, now=105)
                 raise RuntimeError("abort level award")
         self.assertEqual(home_fixtures.update_recovery(self.db, "a", old, now=105)["stamina"], 2)
-        with database.commander.commander_transaction(self.db) as transaction:
+        with core.transaction(self.db, CommanderTransaction) as transaction:
             with self.assertRaises(ValueError):
                 recovery.increase_stamina_limit_in_transaction(
                     transaction, "a", old, recovery.Rules(4, 10, 2, 20), now=105)
@@ -169,7 +170,7 @@ class RecoveryTests(unittest.TestCase):
             with database.core.connect(self.db) as connection:
                 connection.execute("START TRANSACTION")
                 with connection:
-                    transaction = database.commander.CommanderTransaction(connection)
+                    transaction = CommanderTransaction(connection)
                     state = recovery.update_in_transaction(
                         transaction, "a", self.rules, resource="bp", amount=1, now=110)
                     self.assertEqual(state["bp"], 0)
@@ -182,7 +183,7 @@ class RecoveryTests(unittest.TestCase):
         with database.core.connect(self.db) as connection:
             connection.execute("START TRANSACTION")
             with connection:
-                transaction = database.commander.CommanderTransaction(connection)
+                transaction = CommanderTransaction(connection)
                 state = recovery.update_in_transaction(
                     transaction, "a", self.rules, resource="bp", amount=1, now=110)
                 self.assertEqual(state["bp"], 0)
@@ -197,18 +198,18 @@ class RecoveryTests(unittest.TestCase):
     def test_clock_is_read_after_acquiring_the_write_lock(self):
         self.initialize(self.rules)
         acquiring = Event()
-        transaction = database.commander.commander_transaction
+        transaction = core.transaction
 
         @contextmanager
-        def observed_transaction(path):
+        def observed_transaction(path, model):
             acquiring.set()
-            with transaction(path) as locked:
+            with transaction(path, model) as locked:
                 yield locked
 
         with (ThreadPoolExecutor(max_workers=1) as pool,
-              mock.patch.object(database.commander, "commander_transaction", side_effect=observed_transaction),
+              mock.patch.object(core, "transaction", side_effect=observed_transaction),
               mock.patch.object(recovery.server_clock, "unix_seconds", return_value=100) as clock):
-            with transaction(self.db):
+            with transaction(self.db, CommanderTransaction):
                 result = pool.submit(home_fixtures.update_recovery, self.db, "a", self.rules)
                 self.assertTrue(acquiring.wait(5))
                 clock.assert_not_called()

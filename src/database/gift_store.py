@@ -1,11 +1,10 @@
 """Gift configuration and daily eligibility. Callers own the write transaction."""
 
-from contextlib import contextmanager
 from uuid import uuid4
 
 from sqlalchemy import delete, select, update
 
-from . import core, tables
+from . import tables
 from .tables import (
     ActivityProgress as Metric, EvolutionItems as Item, GiftCampaigns as Campaign,
     GiftRewards as Reward, GiftRevision as Revision,
@@ -27,22 +26,12 @@ def login(tx, user, now):
         return
     tx.put(user, "gift.login", day)
     if previous >= 0:
-        conn = tx.definition_connection().reader(shared=True)
+        conn = tx.connection.reader(shared=True)
         for campaign, in conn.execute(select(Campaign.id).where(
                 Campaign.kind == "return", Campaign.starts <= now, Campaign.ends > now,
                 Campaign.offline_days <= day - previous)).fetchall():
             key = "gift.earned." + campaign
             tx.put(user, key, tx.value(user, key) + 1)
-
-
-@contextmanager
-def admin_configuration(db, *, publish):
-    if publish:
-        with core._write_transaction(db) as conn:
-            yield conn
-    else:
-        with core.connect(db) as conn, conn:
-            yield conn.reader()
 
 
 def claim_reader(connection):

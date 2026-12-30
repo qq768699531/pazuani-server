@@ -2,8 +2,9 @@
 
 from sqlalchemy import delete, select, tuple_, update
 
+from . import core
 from . import tables
-from .core import _write_transaction, connect
+from .core import connect
 
 
 class RevisionConflict(Exception):
@@ -56,7 +57,7 @@ def save(db, rows, expected):
             raise ValueError("overlapping character boosts")
         last_end[chara_id] = end
         values.append(tables.CharaBoost(None, chara_id, start, end, row["atk_rate"], *(int(row[k]) for k in STAGES)))
-    with _write_transaction(db) as connection:
+    with core.transaction(db) as connection:
         # The MySQL adapter locks this singleton FOR UPDATE.
         if _revision(connection) != expected:
             raise RevisionConflict("character boost schedule changed")

@@ -177,7 +177,7 @@ class PreviewTests(unittest.TestCase):
         png = preview_worker._encode_png(Image.new("RGBA", (128, 128), "blue"))
         prefix = self.bundle.read_bytes()[:16]
         with (mock.patch.object(admin_preview, "_header", return_value=header),
-              mock.patch.object(admin_preview, "_resident_call", side_effect=[header + b"icon", png]) as run):
+              mock.patch.object(admin_preview._ResidentWorker, "call", side_effect=[header + b"icon", png]) as run):
             result = admin_preview.generate_avatar(self.bundle, 4916, self.metadata)
         self.assertEqual(run.call_args_list, [
             mock.call(1, "No_4916", header + b"x" * 20),
@@ -190,7 +190,7 @@ class PreviewTests(unittest.TestCase):
         header = b"UnityFS\0".ljust(29, b"h")
         png = preview_worker._encode_png(Image.new("RGBA", (512, 512), "blue"))
         with (mock.patch.object(admin_preview, "_header", return_value=header),
-              mock.patch.object(admin_preview, "_resident_call", side_effect=[header + b"icon", png]),
+              mock.patch.object(admin_preview._ResidentWorker, "call", side_effect=[header + b"icon", png]),
               self.assertRaisesRegex(admin_preview.PreviewError, "invalid_avatar_bundle")):
             admin_preview.generate_avatar(self.bundle, 4916, self.metadata)
 
@@ -440,11 +440,11 @@ class PreviewTests(unittest.TestCase):
             admin_preview._run_decoder(body, "No_1")
 
     def test_worker_fails_closed_and_reports_timeout(self):
-        with mock.patch.object(admin_preview, "_resident_call",
+        with mock.patch.object(admin_preview._ResidentWorker, "call",
                                side_effect=admin_preview.PreviewError("decode_guard_unavailable")):
             with self.assertRaisesRegex(admin_preview.PreviewError, "decode_guard_unavailable"):
                 admin_preview._run_decoder(b"fixture", "No_1")
-        with mock.patch.object(admin_preview, "_resident_call",
+        with mock.patch.object(admin_preview._ResidentWorker, "call",
                                side_effect=admin_preview.PreviewError("decode_limit_exceeded")):
             with self.assertRaisesRegex(admin_preview.PreviewError, "decode_limit_exceeded"):
                 admin_preview._run_decoder(b"fixture", "No_1")

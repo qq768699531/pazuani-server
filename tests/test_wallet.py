@@ -1,9 +1,9 @@
+from database.inventory import InventoryTransaction
 import tempfile
 import unittest
 from concurrent.futures import ThreadPoolExecutor
 
-import database
-import database.inventory
+from database import core
 from tests.mysql_instance import test_db
 from game import wallet
 from . import fixtures
@@ -17,9 +17,8 @@ class WalletChangeTests(unittest.TestCase):
         fixtures.create_saves(self.db, [("a", 1), ("b", 2)])
 
     def change(self, user_id, **deltas):
-        with database.inventory.inventory_transaction(self.db, write=True) as transaction:
+        with core.transaction(self.db, InventoryTransaction) as transaction:
             result = wallet.change(transaction, user_id, **deltas)
-            transaction.commit()
             return result
 
     def test_credit_debit_and_user_isolation(self):
@@ -46,7 +45,7 @@ class WalletChangeTests(unittest.TestCase):
     def test_failure_after_change_rolls_back(self):
         self.change("a", money=8, anitama=2)
         with self.assertRaisesRegex(RuntimeError, "abort"):
-            with database.inventory.inventory_transaction(self.db, write=True) as transaction:
+            with core.transaction(self.db, InventoryTransaction) as transaction:
                 wallet.change(transaction, "a", money=4, anitama=-1)
                 raise RuntimeError("abort")
         self.assertEqual(wallet.balance(self.db, "a"), {"money": 8, "anitama": 2})

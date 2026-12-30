@@ -124,7 +124,7 @@ class MySQLTests(unittest.TestCase):
         self.assertIsNone(tx.starter_state("user"))
         self.assertFalse(tx.begin_starter_save("user", 0, 41))
         self.assertEqual(tx.starter_state("user", current=True), (41, 0, 1))
-        tx.grant_definitions().fetch(tables.HomeMenuRules)
+        tx.connection.reader(shared=True).fetch(tables.HomeMenuRules)
         first, insert, reread, config = [call.args[0] for call in cursor.execute.call_args_list]
         self.assertTrue(insert.startswith("INSERT IGNORE INTO player_saves"))
         self.assertEqual(first + " FOR SHARE", reread)
@@ -139,7 +139,7 @@ class MySQLTests(unittest.TestCase):
         db.begin(write=True)
         config = gift_store.claim_reader(db)
         db.db.cursor.return_value.fetchone.return_value = (7, 2)
-        self.assertEqual(GachaTransaction(db).grace_capability(7), 2)
+        self.assertEqual(GachaTransaction(db).grace_capability(7, shared=True), 2)
         gift_store.campaigns(config, 100)
         gift_store.items(config)
         gift_store.materials(config)
@@ -227,7 +227,9 @@ class MySQLTests(unittest.TestCase):
             if mode != "panel":
                 db.begin(write=True)
             if mode == "grant":
-                activities.Activities(db).boss_configuration()
+                from game import gacha as draws
+                with self.assertRaises(draws.BossUnavailable):
+                    draws.boss_pool(activities.Activities(db), {}, 1, 100)
             elif mode == "admin":
                 draw_settings.read(db, "boss")
             else:
@@ -283,7 +285,7 @@ class MySQLTests(unittest.TestCase):
         import json
         from unittest.mock import MagicMock
         from database import story_store
-        from database.paths import MySQLDatabase
+        from database.mysql_store import MySQLDatabase
         from pathlib import Path
         pool = MagicMock()
         db = MySQLDatabase(pool, Path("."), Path("."))
@@ -301,7 +303,7 @@ class MySQLTests(unittest.TestCase):
         from unittest.mock import MagicMock
         from pathlib import Path
         from game import story_progress
-        from database.paths import MySQLDatabase
+        from database.mysql_store import MySQLDatabase
         pool = MagicMock()
         db = MySQLDatabase(pool, Path("."), Path("."))
         conn = pool.connection.return_value.__enter__.return_value

@@ -5,7 +5,9 @@ from tests import fixtures
 import tempfile
 import unittest
 
-from database import activities, gacha as pools
+from database import core
+from database.activities import Activities
+from database import gacha as pools
 from admin import pools as pool_forms
 from web import account_handler
 from tests import test_news_route
@@ -88,8 +90,8 @@ class DrawPages(unittest.TestCase):
             handler.send_response.assert_not_called()
 
     def test_step_selector_does_not_render_a_partial_bonus_table(self):
-        with activities.transaction(self.db) as tx:
-            tx.definition_connection().execute("DELETE FROM item_master WHERE item_id=27")
+        with core.transaction(self.db, Activities) as tx:
+            tx.connection.execute("DELETE FROM item_master WHERE item_id=27")
         panel = self.page("select_stepup_gacha_page")
         self.assertIn("開催されていません", panel)
         self.assertNotIn("ダルマの鍵", panel)

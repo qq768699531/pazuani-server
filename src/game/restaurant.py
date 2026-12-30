@@ -4,7 +4,8 @@ from ctypes import c_float
 from math import ceil
 
 from game import numeric_rules
-import database.restaurant
+from database import core
+from database.restaurant import RestaurantTransaction
 from game import server_clock
 from game import wallet
 
@@ -109,7 +110,7 @@ def apply_battle_bonus(tx, user, tables, slots):
 
 def details(db, user_id, character_catalog):
     rules = numeric_rules.load_economy_rewards(db)["restaurant"]
-    with database.restaurant.restaurant_transaction(db, write=True) as tx:
+    with core.transaction(db, RestaurantTransaction) as tx:
         if not tx.save_exists(user_id):
             return None
         row = tx.restaurant_details(user_id)
@@ -163,7 +164,7 @@ def give(db, user_id, osyokuji_type):
         raise InvalidMealRules("invalid restaurant configuration") from error
     if gain <= 0:
         raise InvalidMealRules("missing restaurant fullness gain")
-    with database.restaurant.restaurant_transaction(db, write=True) as tx:
+    with core.transaction(db, RestaurantTransaction) as tx:
         visit = _saved_visit(tx, user_id)
         if visit is None or visit[1] != 1:
             return None
@@ -195,7 +196,7 @@ def _server_date(now):
 def home(db, user_id, is_realtime_countdown_end, *, now=None):
     if type(is_realtime_countdown_end) is not bool:
         raise ValueError("invalid restaurant countdown flag")
-    with database.restaurant.restaurant_transaction(db, write=True) as transaction:
+    with core.transaction(db, RestaurantTransaction) as transaction:
         if not transaction.save_exists(user_id) or transaction.restaurant_fullness(user_id) is None:
             return None
         if now is None:
@@ -221,7 +222,7 @@ def home(db, user_id, is_realtime_countdown_end, *, now=None):
 
 
 def exit_restaurant(db, user_id, *, now=None):
-    with database.restaurant.restaurant_transaction(db, write=True) as tx:
+    with core.transaction(db, RestaurantTransaction) as tx:
         visit = _saved_visit(tx, user_id)
         if visit is None:
             return None

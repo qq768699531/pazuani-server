@@ -8,8 +8,9 @@ from concurrent.futures import ThreadPoolExecutor
 from threading import Event
 from unittest.mock import patch
 
-import database.activities
-import database.character
+from database import core
+from database.activities import Activities
+from database.character import CharacterInventoryTransaction
 import database.core
 import database.player
 from game import character_definitions, character_evolution, character_inventory, tutorial_catalog, wallet
@@ -22,7 +23,7 @@ class GrowthLiveTests(SignedRequestCase):
     def setUp(self):
         super().setUp()
         player_fixtures.mark_tutorial_complete(self.db, "1")
-        with database.activities.transaction(self.db) as tx:
+        with core.transaction(self.db, Activities) as tx:
             wallet.change(tx, "1", money=10000)
 
     def grant(self, char, serial, **changes):
@@ -159,7 +160,7 @@ class GrowthLiveTests(SignedRequestCase):
         selected = Event()
         selling = Event()
         consume = character_evolution.consume
-        exists = database.character.CharacterInventoryTransaction.save_exists
+        exists = CharacterInventoryTransaction.save_exists
 
         # Start a signed sale after evolution has selected the same instance,
         # before it deducts material or changes the player's balance.
@@ -173,7 +174,7 @@ class GrowthLiveTests(SignedRequestCase):
             return exists(tx, user)
 
         with patch.object(character_evolution, "consume", consume_after_sale_starts), patch.object(
-                database.character.CharacterInventoryTransaction, "save_exists", check_save):
+                CharacterInventoryTransaction, "save_exists", check_save):
             with ThreadPoolExecutor(1) as pool:
                 result = pool.submit(self.compose, "1", 73, preview)
                 self.assertTrue(selected.wait(10))
@@ -195,7 +196,7 @@ class GrowthLiveTests(SignedRequestCase):
         before = self.money()
         reserved, feeding = Event(), Event()
         available = character_evolution.available
-        exists = database.character.CharacterInventoryTransaction.save_exists
+        exists = CharacterInventoryTransaction.save_exists
 
         # Pause evolution after reserving this save, before reading its rules.
         # A competing power-up must wait without holding those rules hostage.
@@ -209,7 +210,7 @@ class GrowthLiveTests(SignedRequestCase):
             return exists(tx, user)
 
         with patch.object(character_evolution, "available", competing_preview), patch.object(
-                database.character.CharacterInventoryTransaction, "save_exists", check_save):
+                CharacterInventoryTransaction, "save_exists", check_save):
             with ThreadPoolExecutor(1) as pool:
                 result = pool.submit(self.compose, "1", 73, preview)
                 self.assertTrue(reserved.wait(10))
@@ -334,7 +335,7 @@ class GrowthLiveTests(SignedRequestCase):
         character_inventory.acquire_starter(self.db, user, 1, 5, self.catalog)
         player_fixtures.mark_tutorial_complete(self.db, user)
         orb = grace.ability(1, 1)
-        with database.character.character_inventory_transaction(self.db, write=True, auto_commit=True) as tx:
+        with core.transaction(self.db, CharacterInventoryTransaction) as tx:
             leader = tx.synthesis_character(user, 5, 0)
             leader.update(lv=20, exp=1900, grace_num=1, grace=[orb])
             tx.synthesis_update_character(user, 5, 0, leader)

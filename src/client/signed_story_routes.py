@@ -3,8 +3,9 @@
 import json
 import logging
 
+from database import core
+from database.restaurant import RestaurantTransaction
 import database.player
-import database.restaurant
 from client import service
 from client.network_response import NETWORK_RESPONSE_ID
 from client.signed_result import business_error, RAID_CODES, require_save, RESPONDED, UNHANDLED
@@ -27,8 +28,8 @@ def dispatch(self, payload):
     elif self.path == service.BATTLE_COMPO_PATH:
         user = service.parse_user_id(payload)
         # Snapshot reads avoid locking both players' inventories. Only encounter() writes.
-        with database.restaurant.restaurant_transaction(self.server.db) as tx:
-            if database.player.supported_character_in_transaction(tx.definition_connection(), user) is None:
+        with core.transaction(self.server.db, RestaurantTransaction, write=False) as tx:
+            if database.player.supported_character_in_transaction(tx.connection, user) is None:
                 self.error_reason = "save_missing_or_tutorial_state_unsupported"
                 self.respond(409, {"error": "save unavailable"})
                 return RESPONDED

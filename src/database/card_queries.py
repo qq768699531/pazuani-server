@@ -1,6 +1,6 @@
 """库存、编队和战斗共用的实例标识与查询。"""
 
-from sqlalchemy import Integer, and_, cast, func, select
+from sqlalchemy import Integer, and_, case, cast, func, select
 from sqlalchemy.orm import aliased
 
 from .tables import (
@@ -16,6 +16,13 @@ def same_card(left, right):
 
 def stored(card):
     return select(StoredCharacters.user_id).where(same_card(StoredCharacters, card)).exists()
+
+
+def inventory_capacity(user, character):
+    last = (select(DrawSerials.last_serial)
+            .where(DrawSerials.user_id == user, DrawSerials.char_id == character).scalar_subquery())
+    latest = func.max(case((Card.char_id == character, Card.serial_no)))
+    return select(func.count(), latest, last).select_from(Card).where(Card.user_id == user)
 
 
 def stock_count(user):

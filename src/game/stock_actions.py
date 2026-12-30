@@ -3,8 +3,8 @@
 # 寄存没有相同的 uid 要求。取回时 uid 用于核对，不能代替实例序号。
 # [资料来源](../../docs/SOURCES.md#编队与养成)
 
-import database.activities
-import database.character
+from database import core
+from database.activities import Activities
 from game import character_definitions, character_inventory, grace, shop_catalog, shop_limits, wallet
 
 STORAGE_LIMIT = 100
@@ -66,9 +66,9 @@ def handle(db, user, action, payload, catalog):
         serial = payload.get("serial_no")
         if type(serial) is not int or serial < 0 or catalog[key].get("resource_only") or key in grace.FOX_IDS:
             raise LookupError("unknown costume target")
-        with database.character.character_inventory_transaction(db) as tx:
+        with core.transaction(db, Activities, write=False) as tx:
             unit = tx.synthesis_character(user, key, serial)
-            tickets = database.activities.Activities(tx.definition_connection()).value(user, COSTUME_TICKET)
+            tickets = tx.value(user, COSTUME_TICKET)
         if not unit:
             raise LookupError("unknown costume target")
         # Only the configured costume is selectable alongside the base model.
@@ -86,14 +86,13 @@ def handle(db, user, action, payload, catalog):
         raise ValueError("invalid storage location")
     seen = set()
     money = gems = 0
-    with database.character.character_inventory_transaction(db, write=True, auto_commit=True) as tx:
+    with core.transaction(db, Activities) as tx:
         if not tx.save_exists(user):
             raise LookupError("save unavailable")
         if storing and tx.storage_size(user) + len(rows) > STORAGE_LIMIT:
             raise LookupError("storage full")
         if retrieving:
-            state = database.activities.Activities(tx.definition_connection())
-            if tx.character_count(user) + len(rows) > shop_limits.saved_limits(state, user)["storage"]:
+            if tx.character_count(user) + len(rows) > shop_limits.saved_limits(tx, user)["storage"]:
                 raise LookupError("active stock full")
         for row in rows:
             if not isinstance(row, dict):

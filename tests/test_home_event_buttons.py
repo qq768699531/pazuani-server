@@ -3,7 +3,8 @@
 from unittest.mock import patch
 
 from tests import player_fixtures
-import database.activities
+from database import core
+from database.activities import Activities
 from game import character_inventory, server_clock
 from tests import test_challenge_live
 from tests.test_simulated_routes import SignedRequestCase
@@ -36,7 +37,7 @@ class HomeEventButtons(SignedRequestCase):
         self.assertEqual(self.buttons("2"), [])
 
     def test_special_awake_uses_the_same_button_as_normal_after_claim(self):
-        with database.activities.transaction(self.db) as tx:
+        with core.transaction(self.db, Activities) as tx:
             tx.put("1", "awake.claimed.21", 1)
         self.catalog.pop(21)
         self.assertEqual(self.post("request_mypage")["insessionAwakeEvent"], 2)

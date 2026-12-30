@@ -2,7 +2,6 @@
 # 普通与特殊觉醒分别按可获得武将建立目标。
 # [资料来源](../../docs/SOURCES.md#活动与协战)
 
-from database.character import CharacterInventoryTransaction
 from game import gifts, mail, wallet
 
 
@@ -29,9 +28,8 @@ def _summary(char, catalog):
 def handle(tx, user, mode, area, reward, catalog):
     char = target(tx, user, mode, catalog)
     unit = _summary(char, catalog)
-    stock = CharacterInventoryTransaction(tx.definition_connection())
     level = sum(data["awake_param"]["lv"] for stored in (False, True)
-                for data, key, _ in stock.character_stock(user, stored=stored) if key == char)
+                for data, key, _ in tx.character_stock(user, stored=stored) if key == char)
     metric = f"awake.claimed.{char}"
     paid = tx.value(user, metric)
     if reward:

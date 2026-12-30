@@ -2,7 +2,9 @@
 
 import uuid
 
-import database.activities
+from database import core
+from database.activities import Activities
+import database.gacha
 from game import gacha, play_actions, server_clock, shop_catalog
 
 RETRY_SECONDS = 60
@@ -17,7 +19,7 @@ def _draw_order(tx, user, product, group, catalog, now):
         order = (product, group, count, 1)
     else:
         raise LookupError("invalid draw offer")
-    if not catalog or not gacha.published_pool(kind) or not tx.draw_config(kind).is_open(now):
+    if not catalog or not gacha.published_pool(kind) or not database.gacha.config(tx.connection, kind).is_open(now):
         raise LookupError("unavailable draw")
     if not gacha.configured_pool(tx, catalog, kind)[0] or gacha.stock_blocked(tx, user):
         raise LookupError("unavailable draw")
@@ -25,7 +27,7 @@ def _draw_order(tx, user, product, group, catalog, now):
 
 
 def create(db, user, key, product, data, catalog):
-    with database.activities.transaction(db) as tx:
+    with core.transaction(db, Activities) as tx:
         if not tx.save_exists(user):
             raise LookupError("missing save")
         now = server_clock.unix_seconds()
@@ -67,7 +69,7 @@ def create(db, user, key, product, data, catalog):
 
 
 def fulfill_purchase(db, user, receipt, catalog, *, costume, params):
-    with database.activities.transaction(db) as tx:
+    with core.transaction(db, Activities) as tx:
         if not tx.save_exists(user):
             raise LookupError("missing save")
         order = tx.lookup(user, receipt, "costume" if costume else "item")

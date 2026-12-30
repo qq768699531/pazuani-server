@@ -2,8 +2,9 @@
 import json
 from copy import deepcopy
 
-import database.activities
-import database.character
+from database import core
+from database.activities import Activities
+import database.gacha
 import database.gift_store
 from client import action_fields
 from client.simulated_catalog import VIEWS
@@ -102,7 +103,7 @@ def stepup(tx, user, catalog, config, group, now):
     step = tx.value(user, kind) % len(gacha.STEP_KEYS)
     # StepUpGacha.setParam reads all five おまけ slots, including blank ones.
     key = gacha.STEP_KEYS[step]
-    item = database.gift_store.items(tx.definition_connection()).get(key)
+    item = database.gift_store.items(tx.connection).get(key)
     if not item or item[0] != key or not item[1]:
         return None
     items = [f"{item[1]}×1", "", "", "", ""]
@@ -119,7 +120,7 @@ def stepup(tx, user, catalog, config, group, now):
 
 def _open_draw_tab(tx, enabled, catalog):
     now = server_clock.unix_seconds()
-    configs = tx.draw_configs()
+    configs = database.gacha.read_configs(tx.connection)
     tabs = gacha.steps(configs)
     for group, kind in tabs.items():
         config = configs.get(kind)
@@ -136,12 +137,12 @@ def handle(db, user, action, data, catalog, enabled):
     if action == "boss_get_gacha_param":
         return gacha.boss_panel(db, user, catalog, number(data, "chara_id"), data.get("area_id"))
     view = deepcopy(VIEWS.get(action, {}))
-    with database.activities.transaction(db) as tx:
+    with core.transaction(db, Activities) as tx:
         if action == "shop_item":
             item = data.get("item_id", -1)
             if type(item) is not int or item != -1:
                 raise ValueError("invalid shop request")
-            return {"shop_items": shop_catalog.items(tx.definition_connection())}
+            return {"shop_items": shop_catalog.items(tx.connection)}
         if action in ("gacha_param", "get_select_stepup_gacha"):
             group, kind, config, candidates, enabled = _open_draw_tab(tx, enabled, catalog)
         if not tx.save_exists(user):
@@ -159,7 +160,7 @@ def handle(db, user, action, data, catalog, enabled):
                         daisyousyu=tx.item_count(user, 4), campaign=dict(active=enabled,
                         txt=config.description if enabled else "休止中"))
             now = server_clock.unix_seconds()
-            configs = tx.draw_configs()
+            configs = database.gacha.read_configs(tx.connection)
             for pool in ("limited_friend", "friend"):
                 if (pool in configs and configs[pool].is_open(now) and catalog
                         and gacha.configured_pool(tx, catalog, pool)[0]):
@@ -173,8 +174,7 @@ def handle(db, user, action, data, catalog, enabled):
         if action == "get_select_stepup_gacha":
             return {"select_step_up_gacha_id": group if enabled else 0}
         if action == "evo_chara":
-            inv = database.character.CharacterInventoryTransaction(tx.definition_connection())
-            routes = character_evolution.available(inv, user, catalog)
+            routes = character_evolution.available(tx, user, catalog)
             return {"em_id_array": [{"em_id": k} for k in sorted(routes)]}
         if action == "adv_part_chara_get":
             return story_progress.acquired(db, user, action_fields.story_characters(data), tx.ownership(user), catalog)

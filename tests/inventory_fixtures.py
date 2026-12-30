@@ -2,7 +2,8 @@
 
 from sqlalchemy import select
 
-import database.character
+from database import core
+from database.character import CharacterInventoryTransaction
 from database import tables
 from game.character_collection import from_ids
 from game.character_inventory import (
@@ -18,28 +19,27 @@ def initialize_helpers(db, catalog):
         if not row or row.get("resource_only") or "awake_param" not in row:
             continue
         user_id = f"helper-{character_id:02d}"
-        with database.character.character_inventory_transaction(db, write=True) as tx:
+        with core.transaction(db, CharacterInventoryTransaction) as tx:
             if tx.starter_state(user_id) is not None or tx.account_display_name(user_id):
                 continue
-            conn = tx._connection
+            conn = tx.connection
             if not conn.create_save(user_id, character_id).rowcount:
                 continue
             conn.add(tables.BuiltinHelpers(user_id))
             conn.add(tables.TutorialCompleted(user_id))
             _initialize_player(tx, user_id, character_id, catalog, name)
-            tx.commit()
 
 
 def has_inventory_or_formation(transaction, user_id):
     models = (tables.CharacterInstances, tables.CharacterFormation, tables.CharacterFormationTables)
-    return any(transaction._connection.execute(
+    return any(transaction.connection.execute(
         select(model.user_id).where(model.user_id == user_id).limit(1)).fetchone() for model in models)
 
 
 def initialize_starter_inventory(db, user_id, character):
     """由已有存档及模拟教程角色初始化，不覆盖现有库存或编队。"""
     data = encode_character(character)
-    with database.character.character_inventory_transaction(db, write=True, auto_commit=True) as transaction:
+    with core.transaction(db, CharacterInventoryTransaction) as transaction:
         row = transaction.starter_character(user_id)
         if row is None:
             return None
@@ -57,20 +57,16 @@ def initialize_starter_inventory(db, user_id, character):
 def grant(db, user_id, character):
     """仅供服务内部授予已经准备好的实例，不提供客户端授予接口。"""
     data = encode_character(character)
-    with database.character.character_inventory_transaction(db, write=True) as transaction:
+    with core.transaction(db, CharacterInventoryTransaction) as transaction:
         if not transaction.save_exists(user_id):
             return None
         transaction.add_character(user_id, character["char_id"], character["serial_no"], data)
-        transaction.commit()
         return True
 
 
 def save_formation(db, user_id, equip_tbl_id, tables):
-    with database.character.character_inventory_transaction(db, write=True) as transaction:
-        result = save_formation_in_transaction(transaction, user_id, equip_tbl_id, tables)
-        if result:
-            transaction.commit()
-        return result
+    with core.transaction(db, CharacterInventoryTransaction) as transaction:
+        return save_formation_in_transaction(transaction, user_id, equip_tbl_id, tables)
 
 
 def home_party(db, user_id, catalog=None):

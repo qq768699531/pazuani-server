@@ -2,8 +2,9 @@
 # 战后任务上报和任务表读取是独立入口。本阵隐藏按钮不能证明没有战后上报。
 from datetime import datetime, timezone
 
-import database.activities
-import database.mail
+from database import core
+from database.activities import Activities
+from database.mail import MailTransaction
 from game import server_clock
 
 GOALS = (
@@ -29,7 +30,7 @@ def _advance(tx, user, data):
     if total == before:
         return
     serial = tx.value(user, "sheet.serial", 1)
-    mailbox = database.mail.MailTransaction(tx.definition_connection())
+    mailbox = MailTransaction(tx.connection)
     now = datetime.fromtimestamp(server_clock.unix_seconds(), timezone.utc).strftime("%Y-%m-%d %H:%M:%S")
     for _, threshold, money in REWARDS:
         if before < threshold <= total:
@@ -40,7 +41,7 @@ def _advance(tx, user, data):
 
 def report(db, user, data):
     # INetReqMissionUpdateBattleParam sends counters without a battle or area ID.
-    with database.activities.transaction(db) as tx:
+    with core.transaction(db, Activities) as tx:
         receipt = tx.snapshot(user, "battle.mission")
         if not receipt:
             return False

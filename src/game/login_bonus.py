@@ -5,7 +5,9 @@
 
 from datetime import datetime, timezone
 
-from database import activities, login_rewards, gift_store
+from database import core
+from database.activities import Activities
+from database import login_rewards, gift_store
 from game import automatic_rewards
 from game import server_clock
 
@@ -36,7 +38,7 @@ def _grant(tx, user, today, row):
 def request(db, user, mode):
     if type(mode) is not int or mode not in (0, 1):
         raise ValueError("invalid login reward mode")
-    with activities.transaction(db) as tx:
+    with core.transaction(db, Activities) as tx:
         state = tx.tutorial_state(user)
         if state is None:
             return None
@@ -49,7 +51,7 @@ def request(db, user, mode):
             gift_store.login(tx, user, now)
         month = today.strftime("%Y-%m")
         try:
-            rows = login_rewards.schedule(tx.definition_connection().reader(shared=True), month)["rows"] if state[1] else []
+            rows = login_rewards.schedule(tx.connection.reader(shared=True), month)["rows"] if state[1] else []
         except ValueError as exc:
             raise Unavailable from exc
         total = tx.value(user, "login.total")

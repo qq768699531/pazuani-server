@@ -1,18 +1,14 @@
-from contextlib import contextmanager
 from typing import NamedTuple
 
-from sqlalchemy import case, func, select, update
+from sqlalchemy import case, select, update
 
+from . import core
 from . import structured_values, tables
 from .activities import Activities
-from .card_queries import stored
-from .core import _require_save, _write_transaction, connect
-from .inventory import CharacterGrants, grace_capacity, _read_character, normalize_character_uid
+from .core import require_save
+from .inventory import normalize_character_uid
 from .player import BLACK_SCROLL
-from .tables import (
-    CharacterInstances as Card, DrawMembers, DrawPoolConfig as PoolConfig, DrawRosters as Roster,
-    DrawSerials,
-)
+from .tables import DrawMembers, DrawPoolConfig as PoolConfig, DrawRosters as Roster
 
 # 固定客户端入口与三期初始特赏。后续特赏编号不复用。
 EXTRA_TABS = {
@@ -105,90 +101,50 @@ def _advance(key, expected):
     return update(Roster).where(Roster.kind == key, Roster.revision == expected).values(revision=Roster.revision + 1)
 
 
-def _capacity(user, character):
-    last = (select(DrawSerials.last_serial)
-            .where(DrawSerials.user_id == user, DrawSerials.char_id == character).scalar_subquery())
-    latest = func.max(case((Card.char_id == character, Card.serial_no)))
-    return select(func.count(), latest, last).select_from(Card).where(Card.user_id == user)
-
-
-class DrawConfig(NamedTuple):
-    title: str
-    description: str
-    starts_at: int | None
-    ends_at: int | None
-    enabled: int
-
-    def enabled_at(self, now):
-        return bool(self.enabled) and (self.ends_at is None or now < self.ends_at)
-
-    def is_open(self, now):
-        return self.enabled_at(now) and (self.starts_at is None or self.starts_at <= now)
-
-
-def _settings(row):
-    return DrawConfig(row.title, row.description, row.starts_at, row.ends_at, row.enabled)
-
-
 def config(connection, kind):
     row = connection.get(tables.DrawPoolConfig, kind=kind)
     if not row:
         raise LookupError("draw configuration unavailable")
-    return _settings(row)
+    return row
 
 
 def close_shared_pools(connection, kinds):
     connection.change_many(tables.DrawPoolConfig, (tables.DrawPoolConfig.enabled,), [(0, kind) for kind in kinds])
 
 
+def draw_weights(connection, kind):
+    return dict(connection.fetch(
+        DrawMembers, DrawMembers.char_id, DrawMembers.weight,
+        order_by=(DrawMembers.sequence_no,), kind=roster_kind(kind)))
+
+
 def boss_configuration(connection):
     # Keep the same acquisition order for readers and editors.
     settings = config(connection, "boss")
-    weights = dict(connection.fetch(
-                       tables.DrawMembers, tables.DrawMembers.char_id, tables.DrawMembers.weight,
-                       order_by=(tables.DrawMembers.sequence_no,), kind='boss'))
-    return settings, weights, boss_offer(connection)
-
-
-@contextmanager
-def boss_panel_configuration(path, user):
-    with connect(path) as connection:
-        if not Activities(connection).save_exists(user):
-            raise LookupError("missing save")
-        yield Activities(connection), boss_configuration(connection)
+    return settings, draw_weights(connection, "boss"), boss_offer(connection)
 
 
 def read_configs(connection):
-    return {row.kind: _settings(row) for row in connection.find(
+    return {row.kind: row for row in connection.find(
         tables.DrawPoolConfig, order_by=(tables.DrawPoolConfig.sequence_no,))}
 
 
 def configs(path):
-    with connect(path) as connection, connection:
+    with core.transaction(path, write=False) as connection:
         return read_configs(connection)
 
 
-class GachaTransaction(CharacterGrants):
-    def __init__(self, connection):
-        self._connection = connection
-        self.progress = Activities(connection)
-
-    def grace_capability(self, character_id):
-        return grace_capacity(self.grant_definitions(), character_id)
-
-    def definition_connection(self):
-        return self._connection
-
+class GachaTransaction(Activities):
     def previous_draw(self, user_id, request_id):
         # Serialize retries on the existing player row before looking for a new receipt.
-        _require_save(self._connection, user_id)
-        row = self._connection.fetch(
+        require_save(self.connection, user_id)
+        row = self.connection.fetch(
                   tables.GachaDraws, tables.GachaDraws.count, tables.GachaDraws.id, user_id=user_id,
                   request_id=request_id).fetchone()
         if row is None:
             return None
         result = structured_values.unflatten(
-            self._connection.fetch(
+            self.connection.fetch(
                 tables.GachaResultNodes, tables.GachaResultNodes.node, tables.GachaResultNodes.parent,
                 tables.GachaResultNodes.field, tables.GachaResultNodes.kind, tables.GachaResultNodes.value,
                 order_by=(tables.GachaResultNodes.node,), draw_id=row[1]).fetchall())
@@ -197,33 +153,12 @@ class GachaTransaction(CharacterGrants):
                 normalize_character_uid(unit)
         return row[0], result
 
-    def character_settings(self, user_id, character_id):
-        return self._connection.fetch(
-                   tables.CharacterSettings, tables.CharacterSettings.auto_sell,
-                   tables.CharacterSettings.auto_awake, user_id=user_id, char_id=character_id).fetchone() or (False, False)
-
-    def awakening_targets(self, user_id, character_id, serial):
-        for (sn,) in self._connection.execute(select(Card.serial_no).where(
-                Card.user_id == user_id, Card.char_id == character_id, Card.serial_no < serial,
-                ~stored(Card)).order_by(Card.serial_no)):
-            yield _read_character(self._connection, user_id, character_id, sn)
-
-    def inventory_capacity(self, user_id, character_id):
-        total, owned, previous = self._connection.execute(_capacity(user_id, character_id)).fetchone()
-        return total, max((n for n in (owned, previous) if n is not None), default=None)
-
     def record_draw(self, user_id, request_id, count, result):
-        _require_save(self._connection, user_id)
+        require_save(self.connection, user_id)
         rows = structured_values.flatten(result)
-        cursor = self._connection.add(tables.GachaDraws(None, user_id, request_id, count))
-        self._connection.add_all(
+        cursor = self.connection.add(tables.GachaDraws(None, user_id, request_id, count))
+        self.connection.add_all(
             tables.GachaResultNodes(cursor.lastrowid, *row) for row in rows)
-
-
-@contextmanager
-def gacha_transaction(path):
-    with _write_transaction(path) as connection:
-        yield GachaTransaction(connection)
 
 
 def roster_kind(kind):
@@ -241,7 +176,7 @@ def step_number(kind):
 def create_pool(path, title, kind="stepup"):
     if not isinstance(title, str) or not title.strip() or not title.isprintable() or len(title) > 100:
         raise ValueError("请填写有效卡池名称")
-    with _write_transaction(path) as connection:
+    with core.transaction(path) as connection:
         if kind == "stepup":
             numbers = [step_number(row[0]) for row in connection.execute(select(Roster.kind).where(Roster.kind.startswith("stepup")))]
             group = max(numbers, default=0) + 1
@@ -256,7 +191,7 @@ def create_pool(path, title, kind="stepup"):
 
 
 def delete_pool(path, kind):
-    with _write_transaction(path) as connection:
+    with core.transaction(path) as connection:
         return delete_locked(connection, kind)
 
 
@@ -285,7 +220,7 @@ def read_roster(connection, kind):
 
 
 def pools_for(path, kind):
-    with connect(path) as connection, connection:
+    with core.transaction(path, write=False) as connection:
         return read_roster(connection, kind)
 
 
@@ -299,7 +234,7 @@ def replace_entries(connection, kind, rows, expected):
 
 
 def save_pools(path, kind, entries, expected, eligible):
-    with _write_transaction(path) as connection:
+    with core.transaction(path) as connection:
         return replace_roster(connection, kind, entries, expected, eligible)
 
 

@@ -1,7 +1,6 @@
 """Read and edit the pool form against one roster and settings revision."""
 
 from database import core, gacha as pool_store, tables
-from database.activities import Activities
 from database.core import revision
 from database.gacha import boss_offer, draw_cost, is_step, read_configs
 from game import draw_settings, server_clock
@@ -9,13 +8,12 @@ from game import draw_settings, server_clock
 
 def gacha_kinds(path, eligible, step_eligible):
     """Use the same effective switch as the editor, including scheduled pools."""
-    with core.connect(path) as db, db:
+    with core.transaction(path, write=False) as db:
         now = server_clock.unix_seconds()
-        tx = Activities(db)
         kinds = []
         for kind, config in read_configs(db).items():
             allowed = step_eligible if is_step(kind) else eligible
-            enabled = config.enabled_at(now) and not allowed.isdisjoint(tx.draw_weights(kind))
+            enabled = config.enabled_at(now) and not allowed.isdisjoint(pool_store.draw_weights(db, kind))
             if kind == "boss" and None in boss_offer(db):
                 enabled = False
             kinds.append(dict(kind=kind, title=config.title, enabled=enabled, ends_at=config.ends_at,
@@ -24,12 +22,12 @@ def gacha_kinds(path, eligible, step_eligible):
 
 
 def gacha_config(path, kind="friend", *, eligible=None):
-    with core.connect(path) as db, db:
+    with core.transaction(path, write=False) as db:
         return draw_settings.read(db, kind, eligible)
 
 
 def update_gacha_config(path, changes, expected, kind="friend", *, eligible=None):
-    with core._write_transaction(path) as db:
+    with core.transaction(path) as db:
         return draw_settings.update(db, changes, expected, kind, eligible)
 
 
@@ -44,13 +42,13 @@ def _pool_form(db, kind, eligible):
 
 
 def pool_form(path, kind, eligible):
-    with core.connect(path) as db, db:
+    with core.transaction(path, write=False) as db:
         return _pool_form(db, kind, eligible)
 
 
 def edit_pool(path, kind, expected, changes, eligible, *, delete=False):
     """Lock and version the config and shared roster together before any writes."""
-    with core._write_transaction(path) as db:
+    with core.transaction(path) as db:
         current = _pool_form(db, kind, eligible)
         if current["form_revision"] != expected:
             raise ValueError("pool changed since it was loaded")

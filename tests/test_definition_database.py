@@ -5,14 +5,12 @@ from unittest import mock
 
 from tests import definition_fixtures, inventory_fixtures, mail_fixtures, player_fixtures
 from tests.fixtures import replace_catalog
+from database.gacha import GachaTransaction
+from database.mail import MailTransaction
 from database.core import StorageConflict, connect
 from tests.mysql_instance import seed_db, test_db
 from game import character_definitions
 from game import character_inventory
-import database
-import database.core
-import database.gacha
-import database.mail
 from database import definitions as definition_database
 from game import gacha
 from game import mail
@@ -289,7 +287,7 @@ class DefinitionDatabaseTests(unittest.TestCase):
             inventory_fixtures.initialize_starter_inventory(
                 path, "player", character_definitions.stock_character(catalog, 1, db=seed_db()))
             mail_fixtures.deliver(path, "player", "gift", "subject", "body", "date", False, money=5)
-            with mock.patch.object(database.mail.MailTransaction, "mark_mail_opened",
+            with mock.patch.object(MailTransaction, "mark_mail_opened",
                                    side_effect=StorageConflict("injected")):
                 with self.assertRaises(StorageConflict):
                     mail.open_mail(path, "player", "gift")
@@ -298,7 +296,7 @@ class DefinitionDatabaseTests(unittest.TestCase):
             self.assertEqual(mail.open_mail(path, "player", "gift")["money"], 5)
             self.assertEqual(mail.open_mail(path, "player", "gift")["money"], 0)
             self.assertEqual(wallet.balance(path, "player")["money"], 5)
-            with mock.patch.object(database.gacha.GachaTransaction, "record_draw",
+            with mock.patch.object(GachaTransaction, "record_draw",
                                    side_effect=StorageConflict("injected")):
                 with self.assertRaises(StorageConflict):
                     gacha.draw(path, "player", 1, "failed", catalog=catalog)

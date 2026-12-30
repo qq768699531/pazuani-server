@@ -1,11 +1,9 @@
-from contextlib import contextmanager
-
 from sqlalchemy import func, select, update
 
 from . import card_queries
 from . import tables
 from .activities import Activities
-from .core import StorageConflict, _require_save, connect
+from .core import StorageConflict, require_save
 from .tables import (
     ActivityProgress as Metric, CharacterFormationSlots as Slot, CharacterInstances as Card,
     PlayerItems as Item, PlayerWallets as Wallet, RestaurantState as State,
@@ -25,10 +23,10 @@ class RestaurantTransaction(Activities):
     def meal_value(self, user, key):
         # 饭屋写请求已锁定本人存档。首次进店时锁读缺失的记录会让不同玩家
         # 同时锁住 activity_progress 的同一空隙，随后互相阻塞插入。
-        return Activities(self._connection.reader()).value(user, key, -1)
+        return Activities(self.connection.reader()).value(user, key, -1)
 
     def state(self, user_id):
-        return self._connection.fetch(
+        return self.connection.fetch(
                    tables.RestaurantState, tables.RestaurantState.manpuku_rate,
                    tables.RestaurantState.last_home_at, tables.RestaurantState.last_exit_at,
                    tables.RestaurantState.realtime_countdown_end, user_id=user_id).fetchone()
@@ -37,48 +35,40 @@ class RestaurantTransaction(Activities):
         state = self.state(user)
         if state is None:
             return None
-        metrics = self._connection.execute(select(Metric.metric, Metric.value).where(
+        metrics = self.connection.execute(select(Metric.metric, Metric.value).where(
             Metric.user_id == user, Metric.metric.in_(_MEAL_FIELDS)).order_by(Metric.metric)).fetchall()
         return state, metrics
 
     def edit_state(self, user, rate, countdown):
-        self._connection.change(
+        self.connection.change(
             tables.RestaurantState, dict(manpuku_rate=rate, realtime_countdown_end=int(countdown)), user_id=user)
 
     def restaurant_details(self, user_id):
-        return self._connection.execute(_leader(user_id)).fetchone()
+        return self.connection.execute(_leader(user_id)).fetchone()
 
     def restaurant_fullness(self, user_id):
-        return self._connection.execute(_leader(user_id).with_only_columns(func.coalesce(State.manpuku_rate, 0))).fetchone()
+        return self.connection.execute(_leader(user_id).with_only_columns(func.coalesce(State.manpuku_rate, 0))).fetchone()
 
     def spend_money(self, user_id, amount):
-        return self._connection.execute(update(Wallet).where(
+        return self.connection.execute(update(Wallet).where(
             Wallet.user_id == user_id, Wallet.money >= amount).values(money=Wallet.money - amount)).rowcount
 
     def consume_item(self, user_id, item_id):
-        return self._connection.execute(update(Item).where(
+        return self.connection.execute(update(Item).where(
             Item.user_id == user_id, Item.item_id == item_id, Item.num >= 1).values(num=Item.num - 1)).rowcount
 
     def update_restaurant_fullness(self, user_id, rate):
-        _require_save(self._connection, user_id)
+        require_save(self.connection, user_id)
         if type(rate) not in (int, float) or not 0 <= rate <= 1:
             raise StorageConflict("invalid restaurant fullness")
-        self._connection.sync(State(user_id, rate, None, None, 0), only=(State.manpuku_rate,))
+        self.connection.sync(State(user_id, rate, None, None, 0), only=(State.manpuku_rate,))
 
     def record_restaurant_home(self, user_id, timestamp, countdown):
-        _require_save(self._connection, user_id)
-        self._connection.sync(State(user_id, 0, timestamp, None, countdown),
+        require_save(self.connection, user_id)
+        self.connection.sync(State(user_id, 0, timestamp, None, countdown),
                               only=(State.last_home_at, State.realtime_countdown_end))
-        return self._connection.fetch(tables.RestaurantState, tables.RestaurantState.manpuku_rate, user_id=user_id).fetchone()[0]
+        return self.connection.fetch(tables.RestaurantState, tables.RestaurantState.manpuku_rate, user_id=user_id).fetchone()[0]
 
     def record_restaurant_exit(self, user_id, timestamp):
-        _require_save(self._connection, user_id)
-        self._connection.sync(State(user_id, 0, None, timestamp, 0), only=(State.last_exit_at,))
-
-
-@contextmanager
-def restaurant_transaction(path, *, write=False):
-    with connect(path) as connection:
-        connection.begin(write=write)
-        with connection:
-            yield RestaurantTransaction(connection)
+        require_save(self.connection, user_id)
+        self.connection.sync(State(user_id, 0, None, timestamp, 0), only=(State.last_exit_at,))

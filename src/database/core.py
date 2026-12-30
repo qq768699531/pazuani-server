@@ -24,14 +24,15 @@ def connect(path):
     return path.mysql.connection()
 
 
-def _require_save(connection, user_id):
+def require_save(connection, user_id):
     if not connection.exists(PlayerSaves, user_id=user_id):
         raise StorageConflict("player save not found")
 
 
 @contextmanager
-def _write_transaction(path):
+def transaction(path, operations=None, *, write=True):
+    """一次借用对应一次事务。写入正常返回时提交，异常时整组回滚。"""
     with connect(path) as connection:
-        connection.begin(write=True)
+        connection.begin(write=write)
         with connection:
-            yield connection
+            yield connection if operations is None else operations(connection)

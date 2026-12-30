@@ -39,10 +39,10 @@ def _rates(catalog, pool, weights):
 
 def _rules(tx, kind):
     if kind in pools.UNIT_COSTS:
-        cost = tx.draw_cost(kind)
+        cost = pools.draw_cost(tx.connection, kind)
         currency = "友情点"
         if cost.item is not None:
-            row = gift_store.items(tx.definition_connection()).get(cost.item)
+            row = gift_store.items(tx.connection).get(cost.item)
             if not row or not row[1]:
                 raise LookupError("missing draw material")
             currency = row[1]
@@ -66,7 +66,7 @@ def _panel(tx, catalog, kind, config):
         # box_pool uses a sample without replacement, not the stored weights.
         return content + _rates(catalog, pool, dict.fromkeys(pool, 1))
     if pools.is_step(kind):
-        items = gift_store.items(tx.definition_connection())
+        items = gift_store.items(tx.connection)
         content += section("おまけ", "3回目は最高レアの武将が確定します。その後は1回目に戻ります。")
         content += table([(f"{step}回目", f"{items[item][1]}×1")
                           for step, item in enumerate(gacha.STEP_KEYS, 1)])
@@ -93,7 +93,7 @@ def render(path, db, catalog):
         tx = Activities(reader)
         now = server_clock.unix_seconds()
         if name == "boss":
-            configs = {"boss": tx.draw_config("boss")} if None not in pools.boss_offer(reader) else {}
+            configs = {"boss": pools.config(tx.connection, "boss")} if None not in pools.boss_offer(reader) else {}
         else:
             configs = gacha.visible_configs(tx, catalog, now)
         active = {key: row for key, row in configs.items() if row.is_open(now)}

@@ -4,7 +4,8 @@ from concurrent.futures import ThreadPoolExecutor
 from unittest.mock import patch
 
 from tests import player_fixtures
-from database import activities
+from database import core
+from database.activities import Activities
 from admin import definitions as admin_definitions, player as admin_player
 from game import server_clock
 from tests import fixtures, test_board_events
@@ -15,7 +16,7 @@ class BoardKeys(test_board_events.BoardEventCase):
     land = test_board_events.BoardEvents.land
 
     def milestone(self, lap):
-        with activities.transaction(self.db) as tx:
+        with core.transaction(self.db, Activities) as tx:
             tx.put("7", "sugoroku.laps", lap-1)
             tx.put("7", "sugoroku.pos", 8)
         board = self.roll(1)
@@ -83,13 +84,13 @@ class BoardKeys(test_board_events.BoardEventCase):
     def test_lap_mail_is_atomic_when_key_inventory_is_full(self):
         self.milestone(1)
         self.milestone(40)
-        with activities.transaction(self.db) as tx:
+        with core.transaction(self.db, Activities) as tx:
             player_fixtures.grant_item(tx, "7", 27, "fixture", 2**31-1, 182)
         before = self.money()
         self.assertEqual(self.act("mail_all_open")["money"], 100)
         self.assertEqual(self.money(), before + 100)
         self.assertEqual(self.act("mail_num")["notOpenNum"], 1)
-        with activities.transaction(self.db) as tx:
+        with core.transaction(self.db, Activities) as tx:
             tx.consume("7", 27, 1)
         self.assertEqual(self.act("mail_all_open")["money"], 0)
         self.assertEqual(self.items(), {27: 2**31-1})

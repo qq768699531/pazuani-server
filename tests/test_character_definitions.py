@@ -7,6 +7,10 @@ import unittest
 
 from tests import definition_fixtures, home_fixtures, inventory_fixtures, player_fixtures
 from tests.fixtures import replace_catalog
+from database import core
+from database.commander import CommanderTransaction
+from database.inventory import InventoryTransaction
+from database.character import CharacterInventoryTransaction
 from database.core import connect
 from tests.mysql_instance import seed_db, test_db
 from .isolated_server import run as run_isolated
@@ -25,8 +29,6 @@ from game import commander_state
 from game import home_state
 import database
 import database.character
-import database.commander
-import database.inventory
 import database.player
 from database import definitions as definition_database
 from game import gacha
@@ -130,7 +132,7 @@ class CharacterProjectionTests(unittest.TestCase):
         data = copy.deepcopy(stored)
         self.transaction.formation_data.return_value = [(0, 0, row_id, serial_no, data)]
         self.transaction.character_stock.return_value = [(data, row_id, serial_no)]
-        with mock.patch.object(database.character, "character_inventory_transaction") as context:
+        with mock.patch.object(core, "transaction") as context:
             context.return_value.__enter__.return_value = self.transaction
             equipment = character_inventory.equip_data(mock.sentinel.db, "user", catalog)
             stock = character_inventory.stock(mock.sentinel.db, "user", catalog)
@@ -147,7 +149,7 @@ class CharacterProjectionTests(unittest.TestCase):
         self.transaction.grace_capabilities.reset_mock()
         self.transaction.character_stock.return_value = [
             (dict(self.character, serial_no=serial), 1, serial) for serial in range(3)]
-        with mock.patch.object(database.character, "character_inventory_transaction") as context:
+        with mock.patch.object(core, "transaction") as context:
             context.return_value.__enter__.return_value = self.transaction
             stock = character_inventory.stock(mock.sentinel.db, "user", self.catalog)
         self.transaction.grace_capabilities.assert_called_once_with("user")
@@ -212,7 +214,6 @@ class CharacterProjectionTests(unittest.TestCase):
             self.assertEqual(caught.exception.diagnostics["projection_failure"], "invalid_character_instance")
             self.assertEqual(caught.exception.diagnostics["issues"][0]["field"], "param." + field)
         self.transaction.add_character.assert_not_called()
-        self.transaction.commit.assert_not_called()
 
     def test_missing_or_conflicting_definition_and_identity_remain_explicit_failures(self):
         for case in ("wrong_id", "row_id", "serial", "model", "star_id", "book_no", "wrong_type"):
@@ -275,7 +276,6 @@ class CharacterProjectionTests(unittest.TestCase):
             self.assertEqual((details["selected_table_id"], details["table_id"], details["slot_position"],
                               details["char_id"], details["serial_no"]), (0, 0, 0, 1, 0))
             self.assertEqual(details["projection_failure"], "invalid_character_instance")
-        self.transaction.commit.assert_not_called()
 
 
 class ProvisionalCharacterCatalogTests(unittest.TestCase):
@@ -598,11 +598,11 @@ class TutorialAcquisitionTests(unittest.TestCase):
         self.create("user", 0)
         commander = numeric_rules.load_commander_progression(self.db)
         resources = numeric_rules.load_recovery_rules(self.db)
-        with database.commander.commander_transaction(self.db) as tx:
+        with core.transaction(self.db, CommanderTransaction) as tx:
             tx.save("user", 5, 100, 2, 100, tx.read("user")[4:])
 
         def state():
-            with database.commander.commander_transaction(self.db) as tx:
+            with core.transaction(self.db, CommanderTransaction) as tx:
                 return tx.read("user")[:4]
 
         def request():
@@ -640,7 +640,7 @@ class TutorialAcquisitionTests(unittest.TestCase):
         handler.signed_protocol_available = mock.Mock(return_value=True)
         handler.respond = mock.Mock()
         handler.original_response = mock.Mock()
-        with (mock.patch.object(database.character.CharacterInventoryTransaction, "formation_data",
+        with (mock.patch.object(CharacterInventoryTransaction, "formation_data",
                                 return_value=[(0, 0, 41, 0, saved)]),
               mock.patch.object(account_handler.wire_protocol, "decode_signed_form", return_value=self.payload("user")),
               mock.patch.object(service, "response", return_value=b"response") as response,
@@ -674,7 +674,7 @@ class TutorialAcquisitionTests(unittest.TestCase):
         handler.wfile = io.BytesIO()
         handler.respond = mock.Mock(wraps=handler.respond)
         handler.original_response = mock.Mock()
-        with (mock.patch.object(database.character.CharacterInventoryTransaction, "formation_data",
+        with (mock.patch.object(CharacterInventoryTransaction, "formation_data",
                                 return_value=[(0, 0, 1, 0, incomplete)]),
               mock.patch.object(account_handler.wire_protocol, "decode_signed_form", return_value=self.payload("user")),
               mock.patch.object(service, "response", return_value=b"response") as response,
@@ -709,7 +709,7 @@ class TutorialAcquisitionTests(unittest.TestCase):
             self.assertEqual(self.create(user, selection), {})
             self.assertEqual(database.player.starter_selection(self.db, user), selection)
             self.assertEqual(database.player.tutorial_character(self.db, user), character_id)
-            with database.inventory.inventory_transaction(self.db) as transaction:
+            with core.transaction(self.db, InventoryTransaction, write=False) as transaction:
                 self.assertEqual(transaction.commander_experience(user), 0)
                 self.assertEqual(transaction.wallet_balance(user), (1000, 100))
             self.assertEqual(character_inventory.count(self.db, user), 1)
@@ -738,7 +738,7 @@ class TutorialAcquisitionTests(unittest.TestCase):
 
     def test_existing_save_does_not_depend_on_new_player_rules(self):
         self.create("user", 0)
-        with mock.patch.object(database.character.CharacterInventoryTransaction, "grant_definitions",
+        with mock.patch.object(character_inventory, "_initialize_player",
                                side_effect=AssertionError("retry must not read rules")):
             self.assertEqual(self.create("user", 0), {})
             with self.assertRaises(character_inventory.InventoryConflict):
@@ -750,13 +750,13 @@ class TutorialAcquisitionTests(unittest.TestCase):
         self.assertEqual(character_inventory.count(self.db, "user"), 1)
 
     def test_failed_acquisition_rolls_back_save_selection_stock_and_formation(self):
-        with mock.patch.object(database.character.CharacterInventoryTransaction, "initialize_starter_formation",
+        with mock.patch.object(CharacterInventoryTransaction, "initialize_starter_formation",
                                side_effect=RuntimeError("test interruption")):
             with self.assertRaises(RuntimeError):
                 self.create("user", 0)
         self.assertFalse(database.player.save_exists(self.db, "user"))
         self.assertIsNone(database.player.starter_selection(self.db, "user"))
-        with database.commander.commander_transaction(self.db) as transaction:
+        with core.transaction(self.db, CommanderTransaction) as transaction:
             self.assertIsNone(transaction.commander_experience("user"))
             self.assertIsNone(transaction.wallet_balance("user"))
             self.assertIsNone(transaction.read("user"))
@@ -768,7 +768,7 @@ class TutorialAcquisitionTests(unittest.TestCase):
         self.create("user", 0)
         self.create("other", 1)
         resource_rules = numeric_rules.load_recovery_rules(seed_db())
-        with database.commander.commander_transaction(self.db) as transaction:
+        with core.transaction(self.db, CommanderTransaction) as transaction:
             saved = transaction.read("user")
             self.assertEqual((saved[0], saved[1], saved[2], saved[3]),
                              (resource_rules["initial_stamina"], 100, resource_rules["initial_bp"], 100))
@@ -795,12 +795,12 @@ class TutorialAcquisitionTests(unittest.TestCase):
         rules = {**numeric_rules.load_home_menu(seed_db()), "initial_display_name": "Configured name"}
         with mock.patch.object(numeric_rules, "load_home_menu", return_value=rules):
             self.create("user", 0)
-        with database.commander.commander_transaction(self.db) as transaction:
+        with core.transaction(self.db, CommanderTransaction) as transaction:
             self.assertEqual(transaction.home_settings("user")[0], "Configured name")
 
     def test_home_initializes_only_null_name_from_editable_rules_and_reads_it_back(self):
         self.create("user", 0)
-        with database.commander.commander_transaction(self.db) as transaction:
+        with core.transaction(self.db, CommanderTransaction) as transaction:
             old = transaction.home_settings("user")
             transaction.update_home_settings("user", None, *old[1:])
         rules = {**numeric_rules.load_home_menu(seed_db()), "initial_display_name": "Configured name"}
@@ -809,47 +809,47 @@ class TutorialAcquisitionTests(unittest.TestCase):
                 mock.patch.object(database.character, "connect", side_effect=AssertionError("nested lease")):
             self.assertEqual(home_state.menu(self.db, "user", economy)["name"], "Configured name")
             self.assertTrue(hasattr(load.call_args.args[0], "execute"))
-        with database.commander.commander_transaction(self.db) as transaction:
+        with core.transaction(self.db, CommanderTransaction) as transaction:
             self.assertEqual(transaction.home_settings("user"), ("Configured name", *old[1:]))
-        with mock.patch.object(database.commander.CommanderTransaction, "initialize_home_display_name",
+        with mock.patch.object(CommanderTransaction, "initialize_home_display_name",
                                side_effect=AssertionError("existing name must not be updated")):
             self.assertTrue(home_state.initialize_display_name(self.db, "user", "Player"))
             self.assertEqual(home_state.menu(self.db, "user", economy)["name"], "Configured name")
 
-    def _assert_invalid_settings_preserved(self, economy, invalid_settings, old):
+    def _assert_invalid_settings_preserved(self, economy, invalid_settings):
         for operation in (lambda: home_state.menu(self.db, "user", economy),
                           lambda: home_state.initialize_display_name(self.db, "user", "Player")):
             with self.assertRaises(ValueError):
                 operation()
-            with database.commander.commander_transaction(self.db) as transaction:
+            with core.transaction(self.db, CommanderTransaction) as transaction:
                 self.assertEqual(transaction.home_settings("user"),
-                                 (None, invalid_settings, *old[2:]))
+                                 (None, invalid_settings))
 
     def test_home_name_validation_and_persistence_failures_leave_null_name_unchanged(self):
         self.create("user", 0)
         economy = numeric_rules.load_economy_rewards(seed_db())
-        with database.commander.commander_transaction(self.db) as transaction:
+        with core.transaction(self.db, CommanderTransaction) as transaction:
             old = transaction.home_settings("user")
         for invalid_settings in ({**old[1], "bgno": -1}, {**old[1], "reduced_flag": 2}):
             with self.subTest(settings=invalid_settings):
-                with database.commander.commander_transaction(self.db) as transaction:
-                    transaction.update_home_settings("user", None, invalid_settings, *old[2:])
-                self._assert_invalid_settings_preserved(economy, invalid_settings, old)
-        with database.commander.commander_transaction(self.db) as transaction:
+                with core.transaction(self.db, CommanderTransaction) as transaction:
+                    transaction.update_home_settings("user", None, invalid_settings)
+                self._assert_invalid_settings_preserved(economy, invalid_settings)
+        with core.transaction(self.db, CommanderTransaction) as transaction:
             transaction.update_home_settings("user", None, *old[1:])
         invalid_rules = {**numeric_rules.load_home_menu(seed_db()), "initial_display_name": ""}
         with mock.patch.object(numeric_rules, "load_home_menu", return_value=invalid_rules):
             with self.assertRaises(ValueError):
                 home_state.menu(self.db, "user", economy)
-        with database.commander.commander_transaction(self.db) as transaction:
+        with core.transaction(self.db, CommanderTransaction) as transaction:
             self.assertEqual(transaction.home_settings("user"), (None, *old[1:]))
         with mock.patch.object(character_inventory, "home_party_from_equipment",
                                side_effect=LookupError("formation unavailable")):
             with self.assertRaisesRegex(LookupError, "formation unavailable"):
                 home_state.menu(self.db, "user", economy)
-        with database.commander.commander_transaction(self.db) as transaction:
+        with core.transaction(self.db, CommanderTransaction) as transaction:
             self.assertEqual(transaction.home_settings("user"), (None, *old[1:]))
-        original_read = database.commander.CommanderTransaction.home_settings
+        original_read = CommanderTransaction.home_settings
 
         def fail_readback(transaction, user_id):
             row = original_read(transaction, user_id)
@@ -857,17 +857,17 @@ class TutorialAcquisitionTests(unittest.TestCase):
                 raise RuntimeError("readback interrupted")
             return row
 
-        with mock.patch.object(database.commander.CommanderTransaction, "home_settings", fail_readback):
+        with mock.patch.object(CommanderTransaction, "home_settings", fail_readback):
             with self.assertRaisesRegex(RuntimeError, "readback interrupted"):
                 home_state.menu(self.db, "user", economy)
-        with database.commander.commander_transaction(self.db) as transaction:
+        with core.transaction(self.db, CommanderTransaction) as transaction:
             self.assertEqual(transaction.home_settings("user"), (None, *old[1:]))
 
     def test_concurrent_home_and_custom_name_write_preserve_custom_name(self):
         self.create("user", 0)
         settings = numeric_rules.load_home_menu(seed_db())["initial_settings"]
         economy = numeric_rules.load_economy_rewards(seed_db())
-        with database.commander.commander_transaction(self.db) as transaction:
+        with core.transaction(self.db, CommanderTransaction) as transaction:
             old = transaction.home_settings("user")
             transaction.update_home_settings("user", None, *old[1:])
         with ThreadPoolExecutor(max_workers=2) as executor:
@@ -877,7 +877,7 @@ class TutorialAcquisitionTests(unittest.TestCase):
             custom.result()
         self.assertTrue(home_state.initialize_display_name(self.db, "user", "Player"))
         self.assertEqual(home_state.menu(self.db, "user", economy)["name"], "Custom name")
-        with database.commander.commander_transaction(self.db) as transaction:
+        with core.transaction(self.db, CommanderTransaction) as transaction:
             self.assertEqual(transaction.home_settings("user")[0], "Custom name")
 
     def test_missing_mapping_never_becomes_a_default_or_inventory_grant(self):
@@ -886,7 +886,7 @@ class TutorialAcquisitionTests(unittest.TestCase):
                 "user_id": "user", "character_id": 0, "inviteCode": ""}, self.characters)
         self.assertFalse(database.player.save_exists(self.db, "user"))
         player_fixtures.create_save(self.db, "legacy", 41)
-        with database.inventory.inventory_transaction(self.db) as transaction:
+        with core.transaction(self.db, InventoryTransaction, write=False) as transaction:
             self.assertIsNone(transaction.commander_experience("legacy"))
         self.assertFalse(character_inventory.starter_inventory_initialized(self.db, "legacy"))
         self.assertEqual(character_inventory.count(self.db, "legacy"), 0)
@@ -903,23 +903,22 @@ class TutorialAcquisitionTests(unittest.TestCase):
         self.create("user", 0)
         self.create("other", 1)
         value = 2 ** 100
-        with database.inventory.inventory_transaction(self.db, write=True) as transaction:
+        with core.transaction(self.db, InventoryTransaction) as transaction:
             transaction.save_commander_experience("user", value)
-            transaction.commit()
-        with database.inventory.inventory_transaction(self.db) as transaction:
+        with core.transaction(self.db, InventoryTransaction, write=False) as transaction:
             self.assertEqual(transaction.commander_experience("user"), value)
             self.assertEqual(transaction.commander_experience("other"), 0)
         with self.assertRaises(RuntimeError):
-            with database.inventory.inventory_transaction(self.db, write=True) as transaction:
+            with core.transaction(self.db, InventoryTransaction) as transaction:
                 transaction.save_commander_experience("user", value + 1)
                 raise RuntimeError("cancel")
-        with database.inventory.inventory_transaction(self.db) as transaction:
+        with core.transaction(self.db, InventoryTransaction, write=False) as transaction:
             self.assertEqual(transaction.commander_experience("user"), value)
-        with database.inventory.inventory_transaction(self.db, write=True) as transaction:
+        with core.transaction(self.db, InventoryTransaction) as transaction:
             with self.assertRaises(LookupError):
                 transaction.save_commander_experience("missing", 1)
         self.assertTrue(player_fixtures.delete_save(self.db, "user"))
-        with database.inventory.inventory_transaction(self.db) as transaction:
+        with core.transaction(self.db, InventoryTransaction, write=False) as transaction:
             self.assertIsNone(transaction.commander_experience("user"))
             self.assertEqual(transaction.commander_experience("other"), 0)
 
@@ -931,15 +930,15 @@ class TutorialAcquisitionTests(unittest.TestCase):
         old = commander_state.recovery_rules(1, resource_rules)
         home_fixtures.update_recovery(self.db, "user", old, resource="stamina", amount=10, now=100)
         with self.assertRaises(RuntimeError):
-            with database.commander.commander_transaction(self.db) as transaction:
+            with core.transaction(self.db, CommanderTransaction) as transaction:
                 updated = commander_state.award_in_transaction(
                     transaction, "user", 365, commander_rules, resource_rules, now=250)
                 self.assertEqual(updated.level, 4)
                 raise RuntimeError("reward failed")
-        with database.inventory.inventory_transaction(self.db) as transaction:
+        with core.transaction(self.db, InventoryTransaction, write=False) as transaction:
             self.assertEqual(transaction.commander_experience("user"), 0)
         self.assertEqual(home_fixtures.update_recovery(self.db, "user", old, now=250)["stamina"], 10)
-        with database.commander.commander_transaction(self.db) as transaction:
+        with core.transaction(self.db, CommanderTransaction) as transaction:
             updated = commander_state.award_in_transaction(
                 transaction, "user", 365, commander_rules, resource_rules, now=250)
             self.assertEqual((updated.level, updated.experience), (4, 365))
@@ -1056,7 +1055,7 @@ class TutorialAcquisitionTests(unittest.TestCase):
         self.assertEqual(set(slots[1]), set(slots[0]))
         self.assertEqual(set(slots[1]["param"]), set(slots[0]["param"]))
         self.assertEqual(set(slots[1]["awake_param"]), set(slots[0]["awake_param"]))
-        with database.commander.commander_transaction(self.db) as transaction:
+        with core.transaction(self.db, CommanderTransaction) as transaction:
             commander_state.award_in_transaction(
                 transaction, "user", 100, numeric_rules.load_commander_progression(seed_db()),
                 numeric_rules.load_recovery_rules(seed_db()))

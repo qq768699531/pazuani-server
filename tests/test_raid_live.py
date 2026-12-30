@@ -1,9 +1,10 @@
 """Signed raid lifecycle with production catalog and isolated accounts."""
+from database.activities import Activities
 import tempfile
 from unittest.mock import patch
 
 from tests import player_fixtures
-import database.activities
+from database import core
 from game import character_definitions, character_inventory, missions, wallet
 from tests.mysql_instance import test_db
 from tests.test_simulated_routes import SignedRequestCase
@@ -71,7 +72,7 @@ class RaidTests(SignedRequestCase):
     def test_raid_zero_confirmation_after_lender_deletes_save(self):
         _, args = self._finish_with_friend()
         self.assertTrue(player_fixtures.delete_save(self.db, "2"))
-        with database.activities.transaction(self.db) as tx:
+        with core.transaction(self.db, Activities) as tx:
             tx.put("1", "friend", 37)
         self.post("request_mypage")
         for bad in (dict(point=1), dict(isFriend=False), dict(tgtId=3), dict(tgtId=-1)):
@@ -79,7 +80,7 @@ class RaidTests(SignedRequestCase):
         row = self.post("request_support_bonus", **args)
         self.assertEqual((row["friend_p_add"], row["friend_p_new"]), (0, 37))
         self.post("request_support_bonus", **args, expected=400)
-        with database.activities.transaction(self.db) as tx:
+        with core.transaction(self.db, Activities) as tx:
             self.assertFalse(tx.save_exists("2"))
             self.assertIsNone(tx.registered_account(2))
             self.assertEqual(tx.value("1", "help.2", -1), -1)
@@ -123,7 +124,7 @@ class RaidTests(SignedRequestCase):
         self.assertEqual(result, self.post("request_bigboss_result", **args))
         self.assertEqual((result["now_bp"], result["resultType"]), (1, 1))
         self.assertEqual(result["damagePoint"], 50)
-        with database.activities.transaction(self.db) as tx:
+        with core.transaction(self.db, Activities) as tx:
             self.assertEqual(tx.item_count("1", 18), 60)
         self.assertEqual(wallet.balance(self.db, "1")["money"], before + result["ryo"])
         self.assertFalse(self.post("request_battle_return_check", **key)["bigboss"])

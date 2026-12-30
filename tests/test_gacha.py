@@ -7,6 +7,10 @@ from concurrent.futures import ThreadPoolExecutor
 
 from tests import inventory_fixtures, player_fixtures
 from tools import initial_data
+from database import core
+from database.activities import Activities
+from database.gacha import GachaTransaction
+from database.character import CharacterInventoryTransaction
 from database.core import StorageConflict
 from tests.mysql_instance import test_db
 from email.message import Message
@@ -19,8 +23,6 @@ from game import character_inventory as inventory
 from game.domain.numeric_rules import MAX_CLIENT_INT
 import database
 from admin import pools as pool_forms
-import database.activities
-import database.character
 import database.core
 import database.gacha
 from game import character_definitions, gacha
@@ -85,7 +87,7 @@ class GachaTests(unittest.TestCase):
         self.catalog = parse_rows([definition(7, 42)])
         fixtures.publish_rarities(self.db, self.catalog)
         fixtures.open_pool(self.db, "friend", [7])
-        with database.activities.transaction(self.db) as tx:
+        with core.transaction(self.db, Activities) as tx:
             for user in ("a", "b"):
                 tx.put(user, "friend", 20000)
         self.starter = {
@@ -200,7 +202,7 @@ class GachaTests(unittest.TestCase):
         from admin import pools as pool_forms
         current = pool_forms.gacha_config(path)
         pool_forms.update_gacha_config(path, dict(enabled=True), current["revision"])
-        with database.activities.transaction(path) as tx:
+        with core.transaction(path, Activities) as tx:
             tx.put("a", "friend", 1000)
         self.assertEqual(database.gacha.pools_for(path, "friend"), saved)
         with self.assertRaises(ValueError):
@@ -285,7 +287,7 @@ class GachaTests(unittest.TestCase):
 
     def test_instance_update_rolls_back_nodes_and_fixed_fields(self):
         with self.assertRaisesRegex(RuntimeError, "rollback"):
-            with database.character.character_inventory_transaction(self.db, write=True) as transaction:
+            with core.transaction(self.db, CharacterInventoryTransaction) as transaction:
                 updated = {**self.starter, "lv": 31, "extension": ["modified"]}
                 transaction.synthesis_update_character("a", 7, 0, inventory.encode_character(updated))
                 raise RuntimeError("rollback")
@@ -294,9 +296,8 @@ class GachaTests(unittest.TestCase):
     def test_draw_snapshot_is_independent_of_later_inventory_and_is_removed_with_owner(self):
         drawn = self.draw("a", 1, "saved")
         other_drawn = self.draw("b", 1, "saved")
-        with database.character.character_inventory_transaction(self.db, write=True) as transaction:
+        with core.transaction(self.db, CharacterInventoryTransaction) as transaction:
             transaction.synthesis_delete_character("a", 7, 1)
-            transaction.commit()
         self.assertEqual(self.draw("a", 1, "saved"), drawn)
         self.assertTrue(player_fixtures.delete_save(self.db, "a"))
         with database.core.connect(self.db) as db:
@@ -309,8 +310,8 @@ class GachaTests(unittest.TestCase):
         self.assertEqual([row["serial_no"] for row in inventory.stock(self.db, "b")], [0, 1])
 
     def test_unidentified_draws_are_recorded_but_not_deduplicated(self):
-        record = database.gacha.GachaTransaction.record_draw
-        with patch.object(database.gacha.GachaTransaction, "record_draw", autospec=True, side_effect=record) as recorded:
+        record = GachaTransaction.record_draw
+        with patch.object(GachaTransaction, "record_draw", autospec=True, side_effect=record) as recorded:
             first = self.draw("a", 1)
             second = self.draw("a", 1)
         self.assertNotEqual(first, second)
@@ -376,7 +377,7 @@ class GachaTests(unittest.TestCase):
         with self.assertRaises(OverflowError):
             self.draw("a", 1)
         self.assertEqual(inventory.stock(self.db, "a"), before)
-        with patch.object(gacha, "MAX_INVENTORY", 2):
+        with patch.object(inventory, "MAX_CLIENT_INT", 2):
             with self.assertRaises(OverflowError):
                 self.draw("b", 10)
             self.assertEqual(self.draw("b", 1)[0]["serial_no"], 1)
@@ -400,14 +401,14 @@ class GachaTests(unittest.TestCase):
     def test_insert_failure_rolls_back_whole_batch(self):
         before = inventory.stock(self.db, "a")
         formation = inventory.equip_data(self.db, "a")
-        add_character = database.gacha.GachaTransaction.add_character
+        add_character = GachaTransaction.add_character
 
         def fail_fifth(transaction, user_id, character_id, serial_no, data):
             if serial_no == 5:
                 raise StorageConflict("rejected")
             return add_character(transaction, user_id, character_id, serial_no, data)
 
-        with patch.object(database.gacha.GachaTransaction, "add_character", fail_fifth):
+        with patch.object(GachaTransaction, "add_character", fail_fifth):
             with self.assertRaises(StorageConflict):
                 self.draw("a", 10)
         self.assertEqual(inventory.stock(self.db, "a"), before)
@@ -415,13 +416,13 @@ class GachaTests(unittest.TestCase):
         self.assertEqual(inventory.stock(self.db, "b"), [self.starter])
 
     def test_request_record_failure_rolls_back_inventory(self):
-        with patch.object(database.gacha.GachaTransaction, "record_draw",
+        with patch.object(GachaTransaction, "record_draw",
                           side_effect=StorageConflict("rejected")):
             with self.assertRaises(StorageConflict):
                 self.draw("a", 10, "request-1")
         self.assertEqual(inventory.count(self.db, "a"), 1)
 
-        with database.activities.transaction(self.db) as tx:
+        with core.transaction(self.db, Activities) as tx:
             self.assertEqual(tx.value("a", "friend"), 20000)
 
     def test_daily_free_single_and_friend_cost(self):
@@ -432,7 +433,7 @@ class GachaTests(unittest.TestCase):
             self.draw("a", 10, "ten")
         with patch("game.server_clock.unix_seconds", return_value=172800):
             self.draw("a", 1, "next")
-        with database.activities.transaction(self.db) as tx:
+        with core.transaction(self.db, Activities) as tx:
             self.assertEqual(tx.value("a", "friend"), 18900)
             self.assertEqual(tx.value("b", "friend"), 20000)
 

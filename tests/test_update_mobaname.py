@@ -1,3 +1,4 @@
+from database.commander import CommanderTransaction
 from tests import definition_fixtures, home_fixtures, player_fixtures
 from tests import fixtures
 import base64
@@ -5,6 +6,7 @@ import io
 import json
 import tempfile
 import unittest
+from database import core
 from database.core import StorageConflict, StorageError
 from tests.mysql_instance import test_db
 from .isolated_server import endpoint
@@ -21,7 +23,6 @@ from web import account_handler
 from web import account_server
 from game import character_inventory
 import database
-import database.commander
 import database.player
 from game import numeric_rules
 from client import service
@@ -374,7 +375,7 @@ class UpdateMobanameTests(unittest.TestCase):
                 mobage_account.profile(self.paths, "sdk", profile["session_id"])
 
     def display_name(self, user_id):
-        with database.commander.commander_transaction(self.paths) as transaction:
+        with core.transaction(self.paths, CommanderTransaction) as transaction:
             return transaction.account_display_name(user_id)
 
     def test_published_update_persists_without_save_and_initializes_created_save(self):
@@ -395,24 +396,24 @@ class UpdateMobanameTests(unittest.TestCase):
         })
         self.assertEqual(json.loads(self.success_body(created)), {})
         self.assertTrue(database.player.save_exists(self.paths, "new-player"))
-        with database.commander.commander_transaction(self.paths) as transaction:
+        with core.transaction(self.paths, CommanderTransaction) as transaction:
             self.assertEqual(transaction.home_settings("new-player")[0], "Synced Player")
 
         home = self.signed_request(reloaded, service.HOME_PARAM_PATH, {**payload, "vc": "63000"})
         self.assertEqual(json.loads(self.success_body(home))["name"], "Synced Player")
 
-        with database.commander.commander_transaction(self.paths) as transaction:
+        with core.transaction(self.paths, CommanderTransaction) as transaction:
             old = transaction.home_settings("new-player")
-            transaction.update_home_settings("new-player", None, old[1], old[2], old[3])
+            transaction.update_home_settings("new-player", None, old[1])
         self.assertEqual(self.success_body(self.signed_request(
             reloaded, service.UPDATE_DISPLAY_NAME_PATH, payload)), "")
-        with database.commander.commander_transaction(self.paths) as transaction:
+        with core.transaction(self.paths, CommanderTransaction) as transaction:
             self.assertEqual(transaction.home_settings("new-player")[0], "Synced Player")
             old = transaction.home_settings("new-player")
-            transaction.update_home_settings("new-player", "Custom name", old[1], old[2], old[3])
+            transaction.update_home_settings("new-player", "Custom name", old[1])
         self.assertEqual(self.success_body(self.signed_request(
             reloaded, service.UPDATE_DISPLAY_NAME_PATH, payload)), "")
-        with database.commander.commander_transaction(self.paths) as transaction:
+        with core.transaction(self.paths, CommanderTransaction) as transaction:
             self.assertEqual(transaction.home_settings("new-player")[0], "Custom name")
 
     @mock.patch("client.signed_dispatch.OPEN_PATHS", service.IMPLEMENTED_POST_PATHS)
@@ -432,7 +433,7 @@ class UpdateMobanameTests(unittest.TestCase):
             self.assertEqual(json.loads(self.success_body(created)), {})
         reloaded = self.make_server()
         for user_id, expected in (("user-a", "Name A"), ("user-b", "Name B")):
-            with database.commander.commander_transaction(self.paths) as transaction:
+            with core.transaction(self.paths, CommanderTransaction) as transaction:
                 self.assertEqual(transaction.home_settings(user_id)[0], expected)
             home = self.signed_request(
                 reloaded, service.HOME_PARAM_PATH, {**self.update_payload(user_id), "vc": "63000"})
@@ -465,7 +466,7 @@ class UpdateMobanameTests(unittest.TestCase):
         for user_id in ("missing-session", "", "bad-device", "x" * 257, "unsigned", "cross-origin"):
             self.assertIsNone(self.display_name(user_id))
 
-        with (mock.patch.object(database.commander.CommanderTransaction,
+        with (mock.patch.object(CommanderTransaction,
                                 "initialize_account_display_name",
                                 side_effect=StorageError("private sql")),
               self.assertLogs(level="WARNING") as logs):

@@ -4,8 +4,9 @@ import calendar
 from datetime import date
 import uuid
 
+from . import core
 from . import tables
-from .core import _write_transaction, connect
+from .core import connect
 
 
 class RevisionConflict(Exception):
@@ -56,7 +57,7 @@ def save(db, month, rows, expected):
     validate(month, rows)
     if not isinstance(expected, str):
         raise ValueError("请提供配置版本")
-    with _write_transaction(db) as conn:
+    with core.transaction(db) as conn:
         if schedule(conn, month)["revision"] != expected:
             raise RevisionConflict
         if not rows:

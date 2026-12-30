@@ -7,7 +7,9 @@ from tests import player_fixtures
 from game import character_inventory
 from admin import campaigns
 from game import wallet
-from database import activities, core, mail, player
+from database.activities import Activities
+from database.mail import MailTransaction
+from database import core, player
 from admin import items as admin_items
 from .test_simulated_routes import SignedRequestCase
 
@@ -124,7 +126,7 @@ class GiftTests(SignedRequestCase):
         renewed = self.save(*rows)["rows"]
         self.assertEqual(renewed[0]["id"], all_id)
         self.assertNotEqual(renewed[1]["id"], old_id)
-        with activities.transaction(self.db) as tx:
+        with core.transaction(self.db, Activities) as tx:
             for prefix in ("gift.earned.", "gift.claimed."):
                 self.assertIsNone(tx.value("1", prefix + old_id, None))
         self.clock.return_value = 12 * 86400
@@ -144,7 +146,7 @@ class GiftTests(SignedRequestCase):
         self.assertEqual(entry["friendpoints"], 2)
         self.assertEqual(wallet.balance(self.db, "1"), before)
         self.assertEqual(character_inventory.count(self.db, "1"), 1)
-        with activities.transaction(self.db) as tx:
+        with core.transaction(self.db, Activities) as tx:
             tx.put("1", "evo_capacity", 1)
         rows = self.claim()["allGiftList"]
         self.assertEqual(len(rows), 5)
@@ -219,12 +221,12 @@ class GiftTests(SignedRequestCase):
 
     def test_character_grants_share_rules_only_within_one_claim(self):
         from database import definitions
-        from database.gacha import GachaTransaction
+        from database.activities import Activities
         self.save(campaign(reward("character", 1, 73, 1), reward("character", 1, 89, 2)),
                   campaign(reward("character", 10, 73, 2)))
         with (mock.patch.object(definitions, "read_rules", wraps=definitions.read_rules) as reads,
-              mock.patch.object(GachaTransaction, "inventory_capacity", autospec=True,
-                                side_effect=GachaTransaction.inventory_capacity) as capacity):
+              mock.patch.object(Activities, "inventory_capacity", autospec=True,
+                                side_effect=Activities.inventory_capacity) as capacity):
             self.assertEqual([r["em_num"] for r in self.claim()["allGiftList"]], [1, 1, 10])
             self.assertEqual(capacity.call_count, 2)
             self.assertEqual([c.args[1] for c in reads.call_args_list],
@@ -240,17 +242,17 @@ class GiftTests(SignedRequestCase):
 
     def test_batch_failure_rolls_back_serials_and_discovery(self):
         from database import character
-        from database.gacha import GachaTransaction
+        from database.activities import Activities
         before = character.collection_state(self.db, "1")
         self.save(campaign(reward("character", 2, 73, 1)))
-        original = GachaTransaction.add_character
+        original = Activities.add_character
 
         def fail_second(tx, user, key, serial, data):
             if serial == 1:
                 raise ValueError("second grant failed")
             original(tx, user, key, serial, data)
 
-        with mock.patch.object(GachaTransaction, "add_character", fail_second):
+        with mock.patch.object(Activities, "add_character", fail_second):
             self.post("request_gift_param_list", http=503)
         self.assertEqual(character.collection_state(self.db, "1"), before)
         self.assertEqual(self.claim()["allGiftList"][0]["em_num"], 2)
@@ -260,24 +262,24 @@ class GiftTests(SignedRequestCase):
         self.save(campaign(reward("character", 2, 73, 1)))
         with mock.patch("game.shop_limits.INITIAL_STORAGE", 2):
             self.assertFalse(self.claim()["allGiftList"])
-            with activities.transaction(self.db) as tx:
+            with core.transaction(self.db, Activities) as tx:
                 tx.put("1", "capacity", 1)
             self.assertEqual(self.claim()["allGiftList"][0]["em_num"], 2)
 
     def test_mail_rollback_and_friend_cap(self):
         self.save(campaign(reward("friend", 20), reward("money", wallet.MAX_INT),
                            reward("anitama", wallet.MAX_INT)))
-        with activities.transaction(self.db) as tx:
+        with core.transaction(self.db, Activities) as tx:
             tx.put("1", "friend", 99995)
             wallet.change(tx, "1", money=1, anitama=1)
-        with mock.patch.object(mail.MailTransaction, "add_mail_reward", side_effect=OverflowError):
+        with mock.patch.object(MailTransaction, "add_mail_reward", side_effect=OverflowError):
             self.post("request_gift_param_list", http=503)
         self.assertEqual(self.post("request_mail_num")["notOpenNum"], 0)
         entry, = self.claim()["allGiftList"]
         self.assertEqual((entry["friendpoints"], entry["friendpointsNow"]), (4, 99999))
         self.assertFalse(self.claim()["allGiftList"])
         self.assertEqual(self.post("request_mail_num")["notOpenNum"], 2)
-        with mail.mail_transaction(self.db) as tx:
+        with core.transaction(self.db, MailTransaction, write=False) as tx:
             self.assertCountEqual([row[1:] for row in tx.unclaimed_rewards("1", None)],
                                   [(wallet.MAX_INT, 0, None, 0, None), (0, wallet.MAX_INT, None, 0, None)])
 

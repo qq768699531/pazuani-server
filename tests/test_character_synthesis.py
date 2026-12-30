@@ -16,9 +16,12 @@ from game import character_inventory
 from game import character_synthesis, numeric_rules
 from game.domain import synthesis
 from game.domain.numeric_rules import character_cumulative_experience_for_level
+from database import core
+from database.activities import Activities
+from database.character import CharacterInventoryTransaction
 import database
 import database.character
-import database.wallet
+from game import wallet
 from database import definitions as definition_database
 from client import service
 from admin import definitions as admin
@@ -88,17 +91,15 @@ class SynthesisTests(unittest.TestCase):
         definition_fixtures.save_rules(self.path, "character_synthesis_rules", rules)
 
     def set_target_star_id(self, star_id):
-        with database.character.character_inventory_transaction(self.path, write=True) as transaction:
+        with core.transaction(self.path, CharacterInventoryTransaction) as transaction:
             for user in ("one", "two"):
                 for serial in range(3):
                     data = transaction.synthesis_character(user, 1, serial)
                     data["param"]["rarity_id"] = star_id
                     transaction.synthesis_update_character(user, 1, serial, character_inventory.encode_character(data))
-            transaction.commit()
         self.catalog[1]["param"]["rarity_id"] = star_id
 
     def test_awakening_refreshes_battle_list_and_party_rates_for_selected_serial(self):
-        from database import activities
         from game import puzzle_rules
         detail = admin.character_detail(self.path, 1)
         revision = detail["statistics_revision"]
@@ -115,11 +116,10 @@ class SynthesisTests(unittest.TestCase):
         units = character_inventory.stock(self.path, "one", catalog)
         self.assertEqual({u["serial_no"]: u["skill"] for u in units}, {0: expected, 2: expected[:1]})
         for serial, rates in ((2, {}), (0, {"xp": 15000})):
-            with database.character.character_inventory_transaction(self.path, write=True) as tx:
+            with core.transaction(self.path, CharacterInventoryTransaction) as tx:
                 tx.replace_formation("one", 0, [{"id": 1, "sn": serial}])
                 tx.select_formation("one", 0)
-                tx.commit()
-            with activities.transaction(self.path) as tx:
+            with core.transaction(self.path, Activities) as tx:
                 self.assertEqual(puzzle_rules.reward_rates(tx, "one", catalog), rates)
 
     def test_synthesis_returns_current_team_cost_without_changing_awakening_fee(self):
@@ -168,9 +168,8 @@ class SynthesisTests(unittest.TestCase):
                 self.assertEqual(source[1]["param"]["em_grace_max"], limit or 0)
 
     def test_grace_check_batches_across_owners_and_checks_last_instance(self):
-        from database.character import CharacterInventoryTransaction
         from database.inventory import check_grace_capacity
-        with database.core._write_transaction(self.path) as db:
+        with database.core.transaction(self.path) as db:
             for serial in range(3, 98):
                 unit = character_definitions.stock_character(self.catalog, 1, serial, db=seed_db())
                 unit["grace_num"] = 2 if serial == 97 else 0
@@ -198,9 +197,8 @@ class SynthesisTests(unittest.TestCase):
         from game import restaurant
         with database.core.connect(self.path) as db, db:
             db.add(database.tables.StarterSelections("one", 0))
-        from database import activities
         fixtures.open_pool(self.path, "friend", [1])
-        with activities.transaction(self.path) as tx:
+        with core.transaction(self.path, Activities) as tx:
             tx.put("one", "friend", 100)
         detail = admin.character_detail(self.path, 1)
         admin.update_characters(self.path, [{"id": 1, "expected": detail["revision"], "grace_max": 1}])
@@ -216,7 +214,7 @@ class SynthesisTests(unittest.TestCase):
         self.assertTrue(draw("awake")["auto_sell_awake_ret"])
         for _ in range(2):
             self.assertTrue(draw("sell")["auto_sell_awake_ret"])
-        self.assertEqual(database.wallet.read_wallet_balance(self.path, "one"), (100234, 13))
+        self.assertEqual(wallet.balance(self.path, "one"), {"money": 100234, "anitama": 13})
         units = character_inventory.stock(self.path, "one", self.catalog)
         self.assertEqual([(c["serial_no"], c["grace_num"], c["awake_param"]["lv"])
                           for c in units], [(0, 1, 1), (1, 0, 0), (2, 0, 0)])
@@ -227,7 +225,7 @@ class SynthesisTests(unittest.TestCase):
         self.change(1, isGraceSynthesis=True)
         with self.assertRaises(ValueError):
             character_synthesis.synthesize(self.path, "one", (1, 0), [(1, 1)], "grace")
-        self.assertEqual(database.wallet.read_wallet_balance(self.path, "one"), (100000, 10))
+        self.assertEqual(wallet.balance(self.path, "one"), {"money": 100000, "anitama": 10})
         detail = admin.character_detail(self.path, 1)
         admin.update_characters(self.path, [{"id": 1, "expected": detail["revision"], "grace_max": 2}])
         result = character_synthesis.synthesize(self.path, "one", (1, 0), [(1, 1)], "grace")
@@ -247,7 +245,7 @@ class SynthesisTests(unittest.TestCase):
             with self.subTest(target=target, material=material), self.assertRaises((ValueError, LookupError)):
                 character_synthesis.synthesize(self.path, "one", target, material, "level")
         self.assertEqual(character_inventory.stock(self.path, "one", self.catalog), before)
-        self.assertEqual(database.wallet.read_wallet_balance(self.path, "one"), (0, 10))
+        self.assertEqual(wallet.balance(self.path, "one"), {"money": 0, "anitama": 10})
 
     def test_concurrent_requests_cannot_consume_same_material_twice(self):
         def action(_):
@@ -258,7 +256,7 @@ class SynthesisTests(unittest.TestCase):
                 return "missing"
         with ThreadPoolExecutor(max_workers=2) as executor:
             self.assertEqual(sorted(executor.map(action, range(2))), ["missing", "ok"])
-        self.assertEqual(database.wallet.read_wallet_balance(self.path, "one"), (99900, 10))
+        self.assertEqual(wallet.balance(self.path, "one"), {"money": 99900, "anitama": 10})
 
     def test_concurrent_grace_requests_cannot_exceed_capacity(self):
         detail = admin.character_detail(self.path, 1)
@@ -278,7 +276,7 @@ class SynthesisTests(unittest.TestCase):
         stock = character_inventory.stock(self.path, "one", self.catalog)
         self.assertEqual(len(stock), 2)
         self.assertEqual(stock[0]["grace_num"], 1)
-        self.assertEqual(database.wallet.read_wallet_balance(self.path, "one"), (99900, 10))
+        self.assertEqual(wallet.balance(self.path, "one"), {"money": 99900, "anitama": 10})
 
     def test_unconfigured_capability_preserves_existing_slots_without_opening_more(self):
         character = character_definitions.stock_character(self.catalog, 1, 0, db=seed_db())
@@ -315,7 +313,7 @@ class SynthesisTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             character_synthesis.synthesize(self.path, "one", (1, 0), [(2, 7)], "awake")
         self.assertEqual(character_inventory.stock(self.path, "one", self.catalog), before)
-        self.assertEqual(database.wallet.read_wallet_balance(self.path, "one"), (100000, 10))
+        self.assertEqual(wallet.balance(self.path, "one"), {"money": 100000, "anitama": 10})
         self.set_materials([{"chara_id": 2, "rarity": 2}])
         result = character_synthesis.synthesize(self.path, "one", (1, 0), [(2, 7)], "awake")
         self.assertEqual(result["new_param"]["awake_param"]["lv"], 1)
@@ -345,7 +343,7 @@ class SynthesisTests(unittest.TestCase):
         admin.update_characters(self.path, [{"id": 1, "expected": detail["revision"], "grace_max": 1}])
         with self.assertRaises(ValueError):
             character_synthesis.synthesize(self.path, "one", (1, 0), [(2, 7)], "grace")
-        self.assertEqual(database.wallet.read_wallet_balance(self.path, "one"), (100000, 10))
+        self.assertEqual(wallet.balance(self.path, "one"), {"money": 100000, "anitama": 10})
         self.assertEqual(len(inventory_database.instances(self.path, "one")["instances"]), 4)
 
     def test_dedicated_material_matches_only_its_target(self):

@@ -8,9 +8,8 @@ from game import character_evolution
 from game import character_growth
 from game import grace
 from game import puzzle_rules
-import database
-import database.activities
-import database.character
+from database import core
+from database.activities import Activities
 from database import definitions as definition_database
 from game import numeric_rules
 from game.domain import synthesis, training_cats
@@ -27,9 +26,8 @@ def campaign(tx, user):
     now = server_clock.unix_seconds()
     end = server_clock.week_end(now)
     left = end - now
-    activities = database.activities.Activities(tx.definition_connection())
-    active = (left <= 172800 and activities.value(user, "weekday.cycle") == end
-              and activities.value(user, "weekday.wins") >= 3)
+    active = (left <= 172800 and tx.value(user, "weekday.cycle") == end
+              and tx.value(user, "weekday.wins") >= 3)
     return dict(enableFlag=active, rate=synthesis.SALE_RATE if active else 1.0, last_second=left if active else 0)
 
 
@@ -117,12 +115,12 @@ def level_data(catalog, path):
 def synthesize(path, user_id, target_id, material_ids, mode, *, catalog=None):
     if mode not in ("level", "awake", "grace"):
         raise ValueError("invalid synthesis mode")
-    with database.character.character_inventory_transaction(path, write=True) as transaction:
+    with core.transaction(path, Activities) as transaction:
         # Evolution also needs the save and synthesis rules, in this order.
         # Keep rule edits out until commit without blocking other readers.
         if not transaction.save_exists(user_id):
             raise LookupError("player save unavailable")
-        definitions = transaction.definition_connection().reader(shared=True)
+        definitions = transaction.connection.reader(shared=True)
         rules = load_rules(definitions)
         progression = numeric_rules.load_character_progression(definitions)
         target = _read_character(transaction, user_id, target_id)
@@ -175,5 +173,4 @@ def synthesize(path, user_id, target_id, material_ids, mode, *, catalog=None):
         transaction.synthesis_update_character(user_id, *target_id, encoded)
         for identity in material_ids:
             transaction.synthesis_delete_character(user_id, *identity)
-        transaction.commit()
         return {"new_param": response_character, "bonus_id": int(big_success), "new_ryo": wallet[0] - cost}

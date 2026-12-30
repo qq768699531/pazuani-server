@@ -11,8 +11,7 @@ from .config import configure, Settings
 from admin import routes
 from admin.runtime import configure_admin
 from client import service
-from database.mysql_store import Pool
-from database.paths import MySQLDatabase
+from database.mysql_store import MySQLDatabase, Pool
 from game import character_collection, character_definitions, story_gifts, tutorial_catalog
 from resources import preview
 from resources.resource_catalog import load_runtime_catalog

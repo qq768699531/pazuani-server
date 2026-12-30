@@ -3,8 +3,9 @@
 import logging
 import time
 
+from database import core
 from database import player, tables
-from database.core import StorageError, _write_transaction, connect
+from database.core import StorageError, connect
 
 
 COOLING_MS = 7 * 24 * 60 * 60 * 1000
@@ -49,13 +50,13 @@ def change(db, user, cancel):
 def withdraw(path, user, expected):
     if not isinstance(user, str) or not user or type(expected) is not int:
         raise ValueError("invalid withdrawal")
-    with _write_transaction(path) as db:
+    with core.transaction(path) as db:
         if not _withdraw(db, user, expected):
             raise ValueError("删号申请已变化或已到期，请刷新玩家资料")
 
 
 def expire(path, user):
-    with _write_transaction(path) as db:
+    with core.transaction(path) as db:
         due = deadline(db, user)
         if due is None or now_ms() < due:
             return

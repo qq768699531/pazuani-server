@@ -4,8 +4,9 @@ from concurrent.futures import ThreadPoolExecutor
 import threading
 
 from tests import inventory_fixtures, player_fixtures
+from database import core
+from database.restaurant import RestaurantTransaction
 import database.core
-import database.restaurant
 from game import character_definitions, character_inventory, tutorial_catalog
 from tests.test_simulated_routes import SignedRequestCase
 
@@ -326,7 +327,7 @@ class FormationLiveTests(SignedRequestCase):
         player_fixtures.mark_tutorial_complete(self.db, "1")
         inventory_fixtures.grant(self.db, "1", character_definitions.stock_character(
             self.catalog, 89, 7, db=self.db))
-        with database.restaurant.restaurant_transaction(self.db, write=True) as tx:
+        with core.transaction(self.db, RestaurantTransaction) as tx:
             tx.update_restaurant_fullness("1", 0.6)
         before = self.post("request_equip_data")
         for status, fields in (

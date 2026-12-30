@@ -4,9 +4,9 @@ from unittest import mock
 from tests import inventory_fixtures, player_fixtures
 from game import character_definitions
 from game import character_inventory
-import database.activities
+from database import core
+from database.activities import Activities
 import database.player
-import database.restaurant
 import database.character
 from game import numeric_rules
 from game.domain.experience import ExperienceCurve
@@ -24,7 +24,7 @@ class BattleCompositionTests(unittest.TestCase):
             {"tblId": 2, "slotList": [{"id": 89, "sn": 7}, None, {"id": 41, "sn": 0}]}])
         rules = numeric_rules.load_commander_progression(self.db)
         curve = ExperienceCurve(**rules["experience_formula"])
-        with database.activities.transaction(self.db) as tx:
+        with core.transaction(self.db, Activities) as tx:
             tx.save_commander_experience("1", curve.threshold(4))
             tx.save_commander_experience("2", curve.threshold(8))
         fields = dict(help=2, discovery=41, big_boss=False)
@@ -45,7 +45,7 @@ class BattleCompositionTests(unittest.TestCase):
             # builds that slot on the client, all other modes need it on the wire.
             self.assertEqual(len(solo["equip_array"]), 6)
             self.assertEqual(solo, dict(tutorial, equip_array=[*slots, slots[1]]))
-            with (mock.patch.object(database.restaurant, "connect", wraps=database.restaurant.connect) as lease,
+            with (mock.patch.object(core, "connect", wraps=core.connect) as lease,
                   mock.patch.object(database.character, "connect", side_effect=AssertionError("nested lease")),
                   mock.patch.object(database.player, "connect", side_effect=AssertionError("player lease"))):
                 data = self.post("request_battle_compo", **fields)

@@ -5,7 +5,8 @@
 import uuid
 from contextlib import nullcontext
 
-import database.activities
+from database import core
+from database.activities import Activities
 import database.player
 from database.core import connect
 from game import (
@@ -31,7 +32,7 @@ def start_tutorial_battle(db, user_id, catalog):
     if selection is None:
         raise LookupError("tutorial selection unavailable")
     data = tutorial_catalog.first_battle(character, selection, candidates, catalog)
-    with database.activities.transaction(db) as tx:
+    with core.transaction(db, Activities) as tx:
         state = tx.tutorial_state(user_id)
         if not state:
             return None
@@ -68,7 +69,7 @@ def stages(db, user, campaign, story, catalog):
             result.setdefault(info["stage_id"], info)
         return list(result.values())
     if campaign:
-        with database.activities.transaction(db) as tx:
+        with core.transaction(db, Activities) as tx:
             result = normal_battles.campaign(tx, user, catalog)
             try:
                 rows = grace_battles.rows(catalog)
@@ -84,7 +85,7 @@ def stages(db, user, campaign, story, catalog):
     if story:
         raise LookupError("missing battle schedule")
     rows = normal_battles.schedule(db, user, catalog)
-    with database.activities.transaction(db) as tx:
+    with core.transaction(db, Activities) as tx:
         return normal_battles.listing(tx, user, rows, catalog=catalog)
 
 
@@ -109,7 +110,7 @@ def _helper(tx, user, payload, run):
 
 def _ordinary_battle(db, user, action, payload, catalog, area):
     gate = battles.write_gate if action in ("battleSeq", "useStamina", "battle_clr") else nullcontext()
-    with gate, database.activities.transaction(db) as tx:
+    with gate, core.transaction(db, Activities) as tx:
         friends.lock_participants(tx, user, payload.get("help_user_id") if action == "battleSeq" else None)
         # A replay and an ordinary area may both use area_id=1. useStamina
         # carries no return key, so the last requested sequence selects the mode.
@@ -193,7 +194,7 @@ def _ordinary_battle(db, user, action, payload, catalog, area):
             row = normal_battles.key_rows(tx, user, catalog, normal_battles.KEY_AREAS[area], area=area)[area]
         else:
             ordinary = True
-            reader = tx.definition_connection().reader()
+            reader = tx.connection.reader()
             row = normal_battles.schedule(db, user, catalog, reader=reader).get(area)
         if row is None:
             raise LookupError("unknown ordinary battle area")
@@ -267,7 +268,7 @@ def _story_battle(db, user, action, payload, catalog, info):
     area = info["area_id"]
     # A story preview also writes the selected enemy for the later sequence.
     gate = nullcontext() if action == "useStamina" else battles.write_gate
-    with gate, database.activities.transaction(db) as tx:
+    with gate, core.transaction(db, Activities) as tx:
         if not tx.save_exists(user):
             raise LookupError("save unavailable")
         run = tx.snapshot(user, "story.battle")
@@ -326,7 +327,7 @@ def _confirm_tutorial(tx, user, run, payload):
 
 def _tutorial_battle(db, user, action, payload, area):
     # MyPageResult 0x5EB8A8, 0x5EEBF4: unfinished tutorial uses mode 2.
-    with database.activities.transaction(db) as tx:
+    with core.transaction(db, Activities) as tx:
         state = tx.tutorial_state(user)
         run = tx.snapshot(user, "tutorial.battle")
         if not state or not run or run["area"] != area or run["replay"] != bool(state[1]):
@@ -349,7 +350,7 @@ def handle(db, user, action, payload, catalog):
         # Read the saved key and target from one snapshot. Raid settlement
         # updates the boss before closing other players' outstanding attacks.
         with connect(db) as connection:
-            tx = database.activities.Activities(connection.reader())
+            tx = Activities(connection.reader())
             if not isinstance(payload.get("return_key"), str) or not payload["return_key"]:
                 raise ValueError("invalid return key")
             raid = tx.snapshot(user, "raid_run")
@@ -384,27 +385,27 @@ def handle(db, user, action, payload, catalog):
     if action == "mypage_area":
         if payload.get("cam_mode") is True and type(payload.get("stage_id")) is int:
             if payload["stage_id"] == grace_battles.FLOWER_STAGE:
-                with database.activities.transaction(db) as tx:
+                with core.transaction(db, Activities) as tx:
                     row = grace_battles.flower_battle(tx, user, catalog)
                     areas = normal_battles.listing(tx, user, {row["area_id"]: row}, row["stage_id"])
                     return {"bSDCampaign": False, "area_array": areas}
             if payload["stage_id"] == grace_battles.STAGE:
-                with database.activities.transaction(db) as tx:
+                with core.transaction(db, Activities) as tx:
                     rows = grace_battles.rows(catalog)
                     areas = normal_battles.listing(tx, user, rows, payload["stage_id"])
                     return {"bSDCampaign": False, "area_array": areas}
             if payload["stage_id"] == cat_battles.STAGE:
-                with database.activities.transaction(db) as tx:
+                with core.transaction(db, Activities) as tx:
                     rows = cat_battles.rows(catalog)
                     areas = normal_battles.listing(tx, user, rows, payload["stage_id"])
                     return {"bSDCampaign": False, "area_array": areas}
             if payload["stage_id"] in weekday_battles.STAGES:
-                with database.activities.transaction(db) as tx:
+                with core.transaction(db, Activities) as tx:
                     rows = normal_battles.weekday_rows(tx, payload["stage_id"], catalog)
                     areas = normal_battles.listing(tx, user, rows, payload["stage_id"])
                     return {"bSDCampaign": False, "area_array": areas}
             if payload["stage_id"] in normal_battles.KEY_STAGES:
-                with database.activities.transaction(db) as tx:
+                with core.transaction(db, Activities) as tx:
                     entry = normal_battles.KEY_STAGES[payload["stage_id"]]
                     rows = normal_battles.key_rows(tx, user, catalog, entry)
                     areas = normal_battles.listing(tx, user, rows, entry.stage)
@@ -416,7 +417,7 @@ def handle(db, user, action, payload, catalog):
                 return {"bSDCampaign": False, "area_array": areas}
         if payload["cam_mode"] is False and type(payload.get("stage_id")) is int:
             rows = normal_battles.schedule(db, user, catalog)
-            with database.activities.transaction(db) as tx:
+            with core.transaction(db, Activities) as tx:
                 areas = normal_battles.listing(tx, user, rows, payload["stage_id"], catalog=catalog)
                 return {"bSDCampaign": False, "area_array": areas}
         raise LookupError("missing battle area")
@@ -425,26 +426,26 @@ def handle(db, user, action, payload, catalog):
     # area_id=-1 for survival. The stage ID is only used for the result.
     if action == "useStamina" and type(area) is int and area == -1 and not pending:
         with connect(db) as connection:
-            reader = database.activities.Activities(connection.reader())
+            reader = Activities(connection.reader())
             return challenge_battles.survival_stamina(reader, user, payload)
     if type(area) is not int or not 0 < area < 2**31:
         raise ValueError("invalid area ID")
     if pending or action == "battle_clr" and payload.get("b_survival") == 2:
         return _tutorial_battle(db, user, action, payload, area)
     if area in challenge_battles.TOUGH_AREAS.values() and action == "battle_clr":
-        with database.activities.transaction(db) as tx:
+        with core.transaction(db, Activities) as tx:
             return challenge_battles.tough_clear(tx, user, payload, area)
     if area in challenge_battles.SURVIVAL:
         if action != "battle_clr":
             raise LookupError("invalid survival request")
         # Two first completions can both lock the gap for survival.wins.
-        with battles.write_gate, database.activities.transaction(db) as tx:
+        with battles.write_gate, core.transaction(db, Activities) as tx:
             return challenge_battles.survival_battle(tx, user, payload, area)
     if area in event_battles.AREA.values() and action == "battle_clr":
-        with battles.write_gate, database.activities.transaction(db) as tx:
+        with battles.write_gate, core.transaction(db, Activities) as tx:
             return event_battles.clear(tx, user, payload, catalog)
     if area == event_battles.AREA["quest"] and action == "useStamina":
-        with database.activities.transaction(db) as tx:
+        with core.transaction(db, Activities) as tx:
             return event_battles.quest_stamina(tx, user, payload)
     if action == "battle_clr" and (payload.get("b_survival") or payload.get("b_sugoroku")):
         raise LookupError("unsupported battle mode")

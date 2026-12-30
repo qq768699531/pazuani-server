@@ -3,7 +3,8 @@
 from concurrent.futures import ThreadPoolExecutor
 
 from tests import player_fixtures
-import database.activities
+from database import core
+from database.activities import Activities
 import database.gacha
 from game import tutorial_catalog
 from tests import fixtures, test_character_definitions, test_simulated_routes
@@ -107,7 +108,7 @@ class BlackScrollTests(test_simulated_routes.SignedRequestCase):
         self.assertEqual((items[16], items.get(22, 0)), (10, 0))
 
     def grant_scrolls(self, count):
-        with database.activities.transaction(self.db) as tx:
+        with core.transaction(self.db, Activities) as tx:
             player_fixtures.grant_item(tx, "1", 22, "黒の巻物", count, 65)
             player_fixtures.grant_item(tx, "1", 16, "other", 10, 59)
 

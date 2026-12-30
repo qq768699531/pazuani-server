@@ -1,9 +1,10 @@
 """6.3.0 MyPageRaidList and GameCockpit."""
+from database.activities import Activities
 from concurrent.futures import ThreadPoolExecutor
 from unittest.mock import patch
 
 from client.network_response import NETWORK_RESPONSE_ID
-import database.activities
+from database import core
 from game import raids
 from tests import test_campaign_protocol
 from tests.test_simulated_routes import SignedRequestCase
@@ -56,7 +57,7 @@ class RaidTicketTests(SignedRequestCase):
 
     def test_concurrent_use_does_not_replace_an_active_boss_or_debit_twice(self):
         self.clear()
-        with database.activities.transaction(self.db) as tx:
+        with core.transaction(self.db, Activities) as tx:
             raids.give_item(tx, "1", 10, 1)
 
         def summon(_):

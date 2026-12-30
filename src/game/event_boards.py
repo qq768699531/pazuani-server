@@ -5,8 +5,8 @@
 import secrets
 from datetime import datetime, timezone
 
-from database import activities, gift_store
-from database.character import CharacterInventoryTransaction
+from database.activities import Activities
+from database import gift_store
 from database.mail import MailTransaction
 from game import battles, character_inventory, friends, numeric_rules, server_clock, wallet
 
@@ -29,7 +29,7 @@ LAP_MONEY = 100
 def mail_prize(tx, user, uid, title, body, amount, *, item_id=None):
     # v63000 mypage_msg 892–893 and 960–961 distinguish mail prizes from instant pickups.
     now = datetime.fromtimestamp(server_clock.unix_seconds(), timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
-    mailbox = MailTransaction(tx.definition_connection())
+    mailbox = MailTransaction(tx.connection)
     mailbox.deliver_mail(user, uid, title, body, now, 0, amount, 0, item_id=item_id, item_num=int(item_id is not None))
 
 
@@ -37,7 +37,7 @@ def _lap_prize(tx, lap):
     key = KEY_LAPS.get(lap)
     if key is None:
         return f"{LAP_MONEY}両", LAP_MONEY, None
-    item = gift_store.items(tx.definition_connection()).get(key)
+    item = gift_store.items(tx.connection).get(key)
     if not item or item[0] != key or not item[1].strip():
         raise LookupError("missing lap key definition")
     return f"{item[1]}×1", 0, key
@@ -122,8 +122,7 @@ def _board_present(tx, user, data):
 
 
 def player(tx, user, catalog):
-    inventory = CharacterInventoryTransaction(tx.definition_connection())
-    party = friends.party_from_equipment(character_inventory.equip_data_in_transaction(inventory, user, catalog))
+    party = friends.party_from_equipment(character_inventory.equip_data_in_transaction(tx, user, catalog))
     if not party:
         raise LookupError("empty party")
     unit = party[0]
@@ -134,9 +133,9 @@ def player(tx, user, catalog):
 def social(transaction, user, mode, catalog, prefix):
     # Both friends may already hold their own save locks. Read the display
     # data without locking the other save. Claims still use the writer.
-    tx = activities.Activities(transaction.definition_connection().reader())
+    tx = Activities(transaction.connection.reader())
     others = []
-    rules = numeric_rules.load_commander_progression(tx.definition_connection())
+    rules = numeric_rules.load_commander_progression(tx.connection)
     for friend in tx.friends(user):
         if not tx.value(friend, prefix + "joined"):
             continue

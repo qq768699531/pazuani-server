@@ -1,7 +1,7 @@
 """本地进化素材库存；出售单价及余额由本地数据提供，原服务规则未确认。"""
 
-import database
-import database.inventory
+from database import core
+from database.inventory import InventoryTransaction
 MAX_INT = 2 ** 31 - 1
 FIELDS = (
     "evo_item_id", "evo_item_num", "entry_date", "ctgry_id", "icon_id",
@@ -10,7 +10,7 @@ FIELDS = (
 
 
 def stock(db, user_id):
-    with database.inventory.inventory_transaction(db) as transaction:
+    with core.transaction(db, InventoryTransaction, write=False) as transaction:
         if not transaction.save_exists(user_id):
             return None
         rows = transaction.evolution_items(user_id)
@@ -26,7 +26,7 @@ def sell(db, user_id, item_id, num):
     if (type(item_id) is not int or not 0 <= item_id <= MAX_INT
             or type(num) is not int or not 1 <= num <= MAX_INT):
         raise ValueError("invalid evolution item sale")
-    with database.inventory.inventory_transaction(db, write=True) as transaction:
+    with core.transaction(db, InventoryTransaction) as transaction:
         if not transaction.save_exists(user_id):
             return None
         item = transaction.evolution_item_sale_data(user_id, item_id)
@@ -40,6 +40,5 @@ def sell(db, user_id, item_id, num):
             raise OverflowError("item wallet limit exceeded")
         transaction.deduct_evolution_items(user_id, item_id, num)
         transaction.update_wallet_balance(user_id, new_money, new_anitama)
-        transaction.commit()
         return {"sell_money": sell_money, "new_money": new_money,
                 "sell_anitama": sell_anitama, "new_anitama": new_anitama}

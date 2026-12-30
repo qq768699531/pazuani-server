@@ -2,7 +2,8 @@
 
 from collections import ChainMap
 
-import database.activities
+from database import core
+from database.activities import Activities
 import database.character
 import database.gacha
 from client import (
@@ -18,7 +19,7 @@ from game import (
 
 def _add_synthesis_data(self, user_id, data):
     synthesis_rules = character_synthesis.load_rules(self.server.db)
-    with database.activities.transaction(self.server.db) as tx:
+    with core.transaction(self.server.db, Activities) as tx:
         campaign = character_synthesis.campaign(tx, user_id)
     data.update({
         "synCamData": campaign,
@@ -29,7 +30,7 @@ def _add_synthesis_data(self, user_id, data):
 
 
 def _draw_parameters(self, user_id):
-    with database.activities.transaction(self.server.db) as tx:
+    with core.transaction(self.server.db, Activities) as tx:
         now = server_clock.unix_seconds()
         catalog = self.server.character_catalog
         configs = gacha.visible_configs(tx, catalog, now)

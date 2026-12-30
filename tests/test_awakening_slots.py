@@ -3,7 +3,8 @@
 import json
 
 from tests import inventory_fixtures, player_fixtures
-from database import activities
+from database import core
+from database.activities import Activities
 from admin import definitions as admin_definitions
 from game import character_definitions, character_inventory, wallet
 from tests import test_campaign_protocol
@@ -53,7 +54,7 @@ class AwakeningSlotTests(SignedRequestCase):
         self.assertEqual(remaining["awake_param"], unit["awake_param"])
 
     def test_grace_confirmation_caps_awakening_and_charges_the_preview_once(self):
-        with activities.transaction(self.db) as tx:
+        with core.transaction(self.db, Activities) as tx:
             wallet.change(tx, "1", money=100000)
         for serial in (0, 1, 2):
             unit = character_definitions.stock_character(self.catalog, 5, serial, db=self.db)
@@ -103,7 +104,7 @@ class AwakeningSlotTests(SignedRequestCase):
             if (char, serial) == (5, 0):
                 unit["awake_param"].update(lv=99, lv_max=True)
             self.assertTrue(inventory_fixtures.grant(self.db, "1", unit))
-        with activities.transaction(self.db) as tx:
+        with core.transaction(self.db, Activities) as tx:
             wallet.change(tx, "1", money=100000)
         before = self.post("request_mypage")["user_status"]["ryo"], self.post("request_stock")
         raccoon = dict(char_id=788, serial_no=0)
