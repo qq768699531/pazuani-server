@@ -3,6 +3,7 @@
 from contextlib import contextmanager
 import secrets
 
+from . import tables
 from .core import _sql, _write_transaction, connect, snapshot_reader
 from .inventory import InventoryTransaction
 
@@ -33,11 +34,11 @@ class Friends(InventoryTransaction):
                 candidate = _helper_number()
                 if self.save_exists(str(candidate)):
                     continue
-            if self._connection.execute(_sql("friend_assign"), (user, candidate)).rowcount:
+            if self._connection.add(tables.FriendIds(user, candidate), ignore=True).rowcount:
                 return candidate
             # The initial snapshot can predate another registration of this
             # player. Read the winning row only after the unique key conflict.
-            current = self._connection.execute(_sql("friend_public_id") + " FOR UPDATE", (user,)).fetchone()
+            current = self._connection.execute(_sql("lock_friend_public_id"), (user,)).fetchone()
             if current and (not numeric or current[0] == candidate):
                 return current[0]
             if numeric:
@@ -45,7 +46,7 @@ class Friends(InventoryTransaction):
 
     def registered_account(self, number):
         """Resolve a previously issued ID without allocating one during battle reads."""
-        row = self._connection.execute(_sql("friend_account"), (number,)).fetchone()
+        row = self._connection.fetch(tables.FriendIds, tables.FriendIds.user_id, public_id=number).fetchone()
         return row[0] if row else None
 
     def account(self, number):
@@ -66,13 +67,17 @@ class Friends(InventoryTransaction):
         return dict(self._connection.execute(_sql("friend_list"), (user,)))
 
     def incoming(self, user):
-        return [r[0] for r in self._connection.execute(_sql("friend_incoming"), (user,))]
+        return [r[0] for r in self._connection.fetch(
+                        tables.PendingFriendRequests, tables.PendingFriendRequests.sender_id,
+                        order_by=(tables.PendingFriendRequests.sender_id,), recipient_id=user)]
 
     def outgoing(self, user):
-        return [r[0] for r in self._connection.execute(_sql("friend_outgoing"), (user,))]
+        return [r[0] for r in self._connection.fetch(
+                        tables.PendingFriendRequests, tables.PendingFriendRequests.recipient_id,
+                        order_by=(tables.PendingFriendRequests.recipient_id,), sender_id=user)]
 
     def cancel(self, sender, recipient):
-        return self._connection.execute(_sql("friend_cancel"), (sender, recipient)).rowcount
+        return self._connection.remove(tables.PendingFriendRequests, sender_id=sender, recipient_id=recipient).rowcount
 
     def change(self, user, other, action, now):
         pair = sorted((user, other))
@@ -94,7 +99,7 @@ class Friends(InventoryTransaction):
             # Allocate both public IDs in the same transaction as acceptance.
             for member in pair:
                 self.public_id(member)
-            self._connection.execute(_sql("friend_accept"), (*pair, now))
+            self._connection.add(tables.Friendships(*pair, now))
         else:
             raise ValueError("unknown friendship operation")
         return True

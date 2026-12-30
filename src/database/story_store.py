@@ -1,13 +1,14 @@
 """Versioned story configuration in MySQL."""
 import json
 
-from . import core
+from . import core, tables
 
 _CONFLICT = "剧情已被其他操作更新，请重新打开页面后编辑"
 
 
 def _read(conn):
-    return json.loads(conn.execute("SELECT payload FROM story_edits WHERE id=1").fetchone()[0])
+    row = conn.get(tables.StoryEdits, id=1)
+    return json.loads(row.payload)
 
 
 def edits(db):
@@ -17,10 +18,10 @@ def edits(db):
 
 def snapshot(db):
     with core.connect(db) as conn:
-        rows = {key: json.loads(payload) for key, payload in
-                conn.execute("SELECT part_id,payload FROM story_schedule ORDER BY position")}
-        actors = {key: json.loads(payload) for key, payload in
-                  conn.execute("SELECT id,payload FROM story_actors")}
+        rows = {row.part_id: json.loads(row.payload)
+                for row in conn.find(tables.StorySchedule, order_by=(tables.StorySchedule.position,))}
+        actors = {row.id: json.loads(row.payload)
+                  for row in conn.find(tables.StoryActors)}
         return rows, actors, _read(conn)
 
 
@@ -29,7 +30,7 @@ def save(db, changes, expected):
         raise ValueError(_CONFLICT)
     payload = json.dumps(dict(changes, revision=expected + 1), ensure_ascii=False)
     with core._write_transaction(db) as conn:
-        changed = conn.execute("UPDATE story_edits SET revision=?,payload=? WHERE id=1 AND revision=?",
-                               (expected + 1, payload, expected))
+        changed = conn.change(tables.StoryEdits, dict(revision=expected + 1, payload=payload),
+                              id=1, revision=expected)
         if changed.rowcount != 1:
             raise ValueError(_CONFLICT)

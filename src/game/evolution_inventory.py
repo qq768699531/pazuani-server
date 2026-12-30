@@ -9,10 +9,6 @@ FIELDS = (
 )
 
 
-def initialize(db):
-    database.inventory.initialize_evolution_inventory(db)
-
-
 def stock(db, user_id):
     with database.inventory.inventory_transaction(db) as transaction:
         if not transaction.save_exists(user_id):

@@ -4,10 +4,6 @@ import database.wallet
 from game.domain.wallet import MAX_INT, InsufficientFunds, apply_change, validate_change
 
 
-def initialize(db):
-    database.wallet.initialize_wallets(db)
-
-
 def balance(db, user_id):
     row = database.wallet.read_wallet_balance(db, user_id)
     return None if row is None else {"money": row[0], "anitama": row[1]}

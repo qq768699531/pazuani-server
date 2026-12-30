@@ -1,12 +1,13 @@
 """Validated management operations on the unified database."""
 
+from dataclasses import dataclass
 import decimal
 import hashlib
 import json
 import math
 import re
 
-from database import core, definition_fields, definitions as definition_database, gift_store
+from database import tables, core, definition_fields, definitions as definition_database, gift_store
 from database.inventory import check_grace_capacity
 from game import character_definitions, character_synthesis, numeric_rules, puzzle_rules, server_clock, skill_definitions
 from .records import SQL, mail_record, validate_user_id
@@ -29,7 +30,8 @@ def _revision(row, parameter, collection, grace_max=None):
 
 
 def _grace_max(db, identifier):
-    row = db.execute(SQL["grace_capability"], (identifier,)).fetchone()
+    row = db.fetch(
+              tables.CharacterGraceCapabilities, tables.CharacterGraceCapabilities.max_slots, char_id=identifier).fetchone()
     return None if row is None else row[0]
 
 
@@ -64,18 +66,45 @@ def _initial_revision(character, parameter):
                                      sort_keys=True, allow_nan=False).encode("ascii")).hexdigest()
 
 
-def _list_page(db, kind, columns, sort, desc, filters, page, size):
-    # Only internal SQL fragments and allowlisted columns enter the statement.
+@dataclass(frozen=True, slots=True)
+class CharacterListing:
+    id: int
+    name: str
+    star_id: int
+    star_level: int
+    attribute: int
+    special_id: int
+    skill_1: int
+    skill_2: int
+    skill_3: int
+    skill_4: int
+    geo: int | None
+    special_attribute: int | None
+    icon_id: int | None
+    effect_id: int | None
+    collection_no: int
+    max_slots: int | None
+
+    def summary(self):
+        skills = dict(em_spat=self.special_id, em_cnat=self.skill_1, em_cnat2=self.skill_2,
+                      em_cnat3=self.skill_3, em_cnat4=self.skill_4)
+        parameter = dict(param={"em_attribute": self.attribute}, skill_ids=skills)
+        override = dict(em_geo=self.geo, em_spattribute=self.special_attribute,
+                        em_spaticonid=self.icon_id, em_spateffectid=self.effect_id)
+        if values := {k: v for k, v in override.items() if v is not None}:
+            parameter["special_override"] = values
+        result = dict(id=self.id, name=self.name, star_id=self.star_id, star_level=self.star_level,
+                      attribute=self.attribute, collection_no=self.collection_no)
+        result["revision"] = _revision(result, parameter, result, self.max_slots)
+        return result
+
+
+def _list_page(db, statement, model, columns, sort, desc, filters, page, size):
     if sort not in columns:
         raise ValueError("invalid sort")
-    overrides = getattr(db, "statements", {})
-    source = overrides.get(kind + "_source", SQL[kind + "_source"])
-    order = columns[sort] + (" DESC" if desc else " ASC")
-    count = SQL["count_" + kind + "s"].format(source=source)
-    name = "list_" + kind + "s"
-    select = overrides.get(name, SQL[name]).format(source=source, order=order)
-    total = db.execute(count, filters).fetchone()[0]
-    return total, db.execute(select, (*filters, size, (page - 1) * size))
+    # 左连接保留越界页的总数，排序字段和方向也作为参数传入。
+    rows = db.execute(statement, (*filters, sort, int(desc), (page - 1) * size, page * size)).fetchall()
+    return rows[0][0], [model(*row[1:]) for row in rows if row[1] is not None]
 
 
 def list_characters(path, search, page, excluded=(), page_size=CHARACTER_PAGE_SIZE, *,
@@ -89,26 +118,11 @@ def list_characters(path, search, page, excluded=(), page_size=CHARACTER_PAGE_SI
         number = search.strip().casefold().removeprefix("no.").strip()
         filters = (search, number, json.dumps(list(excluded)), attribute, star_level,
                    json.dumps(definition_database.STAR_LEVELS), id_min, id_max, collection_no_min, collection_no_max)
-        columns = {"id": "c.id", "name": "lower(c.name)", "collection_no": "c.collection_no",
-                   "attribute": "p.em_attribute", "star_level": "display_level"}
-        total, rows = _list_page(db, "character", columns, sort, desc, filters, page, page_size)
-        characters = []
-        for row in rows:
-            param = {"em_attribute": row[4]}
-            parameter = {"param": param, "skill_ids": dict(zip(
-                ("em_spat", "em_cnat", "em_cnat2", "em_cnat3", "em_cnat4"), row[5:10]))}
-            override = {key: value for key, value in zip(
-                ("em_geo", "em_spattribute", "em_spaticonid", "em_spateffectid"), row[10:])
-                if value is not None}
-            if override:
-                parameter["special_override"] = override
-            character = {"id": row[0], "name": row[1], "star_id": row[2],
-                         "star_level": row[3], "attribute": param["em_attribute"],
-                         "collection_no": row[14]}
-            character["revision"] = _revision(character, parameter, {
-                "collection_no": row[14]}, row[15])
-            characters.append(character)
-        return {"total": total, "page": page, "page_size": page_size, "characters": characters}
+        total, rows = _list_page(db, SQL["list_characters"], CharacterListing,
+                                 {"id", "name", "collection_no", "attribute", "star_level"},
+                                 sort, desc, filters, page, page_size)
+        return {"total": total, "page": page, "page_size": page_size,
+                "characters": [row.summary() for row in rows]}
 
 
 def _available_skill(raw, indexes):
@@ -218,8 +232,7 @@ def _apply_statistics(reader, identifier, parameter, values):
 
 
 def _save_statistics(db, identifier, param):
-    db.execute(SQL["update_character_statistics"],
-               (*(param[key] for key in _STATISTICS), param["em_hpnow"], identifier))
+    db.change(tables.CharacterParameters, {key: param[key] for key in (*_STATISTICS, "em_hpnow")}, id=identifier)
 
 
 def _apply_initial(db, identifier, character, parameter, values, characters):
@@ -248,24 +261,30 @@ def _apply_initial(db, identifier, character, parameter, values, characters):
 
 
 def _save_initial(db, identifier, character, parameter):
-    db.execute(SQL["update_character_model"],
-               (character["model_id"], character["awake_model_id"], character["costume_model_id"], identifier))
+    db.change(
+        tables.CharacterModels,
+        dict(model_id=character['model_id'], awake_model_id=character['awake_model_id'], costume_model_id=character['costume_model_id']),
+        id=identifier)
     awake = parameter["awake_param"]
-    db.execute(SQL["update_character_initial_values"],
-               (*(awake[key] for key in _AWAKE_DEFAULTS),
-                int(awake["lv_max"]), identifier))
+    db.change(tables.CharacterParameters, dict(awake_hp_up=awake["hp_up"], awake_atk_up=awake["atk_up"],
+                                               awake_rec_up=awake["rec_up"], awake_lv=awake["lv"],
+                                               awake_cost=awake["cost"], awake_lv_max=int(awake["lv_max"])),
+              id=identifier)
 
 
 def _save_character(db, change, identifier, grace_values, row, parameter, collection):
     _save_overrides(db, change, identifier, grace_values, parameter)
-    db.execute(SQL["update_character_name"], (
-        row["name"], row["star_id"], collection["collection_no"], identifier))
-    db.execute(SQL["update_character_parameters"],
-               (parameter["param"]["em_attribute"], parameter["param"]["em_grace_max"], identifier))
-    db.execute(SQL["update_character_skills"],
-               (parameter["skill_ids"]["em_cnat"], parameter["skill_ids"]["em_cnat2"],
-                parameter["skill_ids"]["em_cnat3"], parameter["skill_ids"]["em_cnat4"],
-                identifier))
+    db.change(
+        tables.Characters,
+        dict(name=row['name'], star_id=row['star_id'], collection_no=collection['collection_no']), id=identifier)
+    db.change(
+        tables.CharacterParameters,
+        dict(em_attribute=parameter['param']['em_attribute'], em_grace_max=parameter['param']['em_grace_max']),
+        id=identifier)
+    db.change(
+        tables.CharacterSkills,
+        dict(skill_1=parameter['skill_ids']['em_cnat'], skill_2=parameter['skill_ids']['em_cnat2'], skill_3=parameter['skill_ids']['em_cnat3'], skill_4=parameter['skill_ids']['em_cnat4']),
+        id=identifier)
 
 
 def _published_catalog(db, catalog):
@@ -276,7 +295,7 @@ def _published_catalog(db, catalog):
 def _statistics_catalog(db, identifier):
     # The published catalog is rebuilt from one snapshot after locking the row
     # we actually edit. No earlier snapshot reads in this transaction.
-    if db.execute(SQL["lock_character_statistics"], (identifier,)).fetchone() is None:
+    if db.fetch(tables.CharacterParameters, tables.CharacterParameters.id, id=identifier).fetchone() is None:
         raise LookupError("character not found")
     return definition_database.read_connection(core.snapshot_reader(db))
 
@@ -400,12 +419,12 @@ def _save_overrides(db, change, identifier, grace_values, parameter):
     if "grace_max" in change:
         maximum = grace_values[identifier]
         if maximum is None:
-            db.execute(SQL["delete_grace_capability"], (identifier,))
+            db.remove(tables.CharacterGraceCapabilities, char_id=identifier)
         else:
-            db.execute(SQL["update_grace_capability"], (identifier, maximum))
+            db.sync(tables.CharacterGraceCapabilities(identifier, maximum))
     if "special" in change:
         override = parameter["special_override"]
-        db.execute(SQL["update_special_override"], (
+        db.sync(tables.CharacterSpecialOverrides(
             identifier, *(override.get(key) for key in
                           ("em_geo", "em_spattribute", "em_spaticonid", "em_spateffectid"))))
 
@@ -527,7 +546,7 @@ def update_characters(path, changes):
         catalog = character_definitions.parse(*records, indexes=indexes)
         for change in changes:
             if "collection_no" in change:
-                db.execute(SQL["temporary_collection_number"], (-change["id"] - 1, change["id"]))
+                db.change(tables.Characters, dict(collection_no=-change['id'] - 1), id=change['id'])
         for change in changes:
             identifier = change["id"]
             row, parameter, collection = characters[identifier], parameters[identifier], collections[identifier]
@@ -544,25 +563,27 @@ def list_players(path, search, page, page_size=PAGE_SIZE, *,
         raise ValueError("invalid search or page")
     with core.connect(path) as db:
         db.execute(SQL["begin_read"])
-        columns = {"user_id": "user_id", "character_id": "character_id"}
         filters = (search, character_id, character_id_min, character_id_max)
-        total, rows = _list_page(db, "player", columns, sort, desc, filters, page, page_size)
+        total, rows = _list_page(db, SQL["list_players"], tables.PlayerSaves, {"user_id", "character_id"},
+                                 sort, desc, filters, page, page_size)
         return {"total": total, "page": page, "page_size": page_size,
-                "players": [{"user_id": row[0], "character_id": row[1]} for row in rows]}
+                "players": [row.record() for row in rows]}
 
 
 def player_detail(path, user_id):
     validate_user_id(user_id)
     with core.connect(path) as db:
         db.execute(SQL["begin_read"])
-        player = db.execute(SQL["player"], (user_id,)).fetchone()
+        player = db.get(tables.PlayerSaves, user_id=user_id)
         if player is None:
             raise LookupError("player not found")
-        wallet = db.execute(SQL["wallet"], (user_id,)).fetchone()
+        wallet = db.fetch(
+                     tables.PlayerWallets, tables.PlayerWallets.money, tables.PlayerWallets.anitama,
+                     user_id=user_id).fetchone()
         items = db.execute(SQL["player_items"], (user_id,)).fetchall()
         mails = db.execute(SQL["player_mail"], (user_id,)).fetchall()
         return {
-            "user_id": player[0], "character_id": player[1],
+            **player.record(),
             "wallet": None if wallet is None else {"money": wallet[0], "anitama": wallet[1]},
             "items": [{"id": row[0], "name": row[1], "quantity": row[2]} for row in items],
             "mail": [{"uid": row[0], **mail_record(row[1:])} for row in mails],
@@ -582,13 +603,12 @@ def _update_items(db, user_id, changes):
                 or item["id"] in seen):
             raise ValueError("invalid item change")
         seen.add(item["id"])
-        previous = db.execute(SQL["player_item"], (user_id, item["id"])).fetchone()
+        previous = db.fetch(tables.PlayerItems, tables.PlayerItems.num, user_id=user_id, item_id=item['id']).fetchone()
         if previous is None:
             raise LookupError("player item not found")
         if previous[0] != item["expected"]:
             raise ValueError("player item changed since it was loaded")
-        if db.execute(SQL["update_player_item"],
-                      (item["quantity"], user_id, item["id"])).rowcount != 1:
+        if db.change(tables.PlayerItems, dict(num=item['quantity']), user_id=user_id, item_id=item['id']).rowcount != 1:
             raise LookupError("player item not found")
 
 
@@ -598,7 +618,7 @@ def update_player(path, user_id, changes):
         raise ValueError("invalid player changes")
     with core.connect(path) as db, db:
         db.execute(SQL["begin_write"])
-        if db.execute(SQL["player"], (user_id,)).fetchone() is None:
+        if db.fetch(tables.PlayerSaves, user_id=user_id).fetchone() is None:
             raise LookupError("player not found")
         if "wallet" in changes:
             wallet = changes["wallet"]
@@ -606,7 +626,9 @@ def update_player(path, user_id, changes):
                     or any(type(wallet[key]) is not int or not 0 <= wallet[key] < 2 ** 31
                            for key in ("money", "anitama"))):
                 raise ValueError("invalid wallet")
-            previous = db.execute(SQL["wallet"], (user_id,)).fetchone()
+            previous = db.fetch(
+                        tables.PlayerWallets, tables.PlayerWallets.money, tables.PlayerWallets.anitama,
+                        user_id=user_id).fetchone()
             expected = wallet["expected"]
             if previous is None:
                 raise LookupError("wallet not found")
@@ -616,7 +638,8 @@ def update_player(path, user_id, changes):
                 raise ValueError("invalid expected wallet")
             if previous != (expected["money"], expected["anitama"]):
                 raise ValueError("wallet changed since it was loaded")
-            db.execute(SQL["update_wallet"], (wallet["money"], wallet["anitama"], user_id))
+            db.change(
+                tables.PlayerWallets, dict(money=wallet['money'], anitama=wallet['anitama']), user_id=user_id)
         if "items" in changes:
             _update_items(db, user_id, changes)
 
@@ -688,8 +711,8 @@ _TYPE_LABELS = {
 
 
 def _type_rows(db, indexes):
-    labels = {i: (name, description) for i, name, description in db.execute(
-            "SELECT type_index, name, description FROM skill_type_labels")}
+    labels = {row.type_index: (row.name, row.description)
+              for row in db.find(tables.SkillTypeLabels)}
     rows = []
     for index in indexes:
         default = _TYPE_LABELS.get(index, puzzle_rules.SKILL_NAMES[index])
@@ -707,14 +730,12 @@ def update_skill_type(path, identifier, name, description, expected):
         raise ValueError("invalid skill type text")
     with core.connect(path) as db, db:
         db.execute(SQL["begin_write"])
-        if not db.execute("SELECT 1 FROM skill_types WHERE type_index=?", (identifier,)).fetchone():
+        if not db.execute(SQL["has_skill_type"], (identifier,)).fetchone():
             raise LookupError("unknown skill type")
         current = _type_rows(db, [identifier])[0]
         if expected != {key: current[key] for key in ("name", "description")}:
             raise ValueError("skill type changed since it was loaded")
-        db.execute("""INSERT INTO skill_type_labels VALUES (?, ?, ?)
-                      ON DUPLICATE KEY UPDATE name=VALUES(name), description=VALUES(description)""",
-                   (identifier, name, description))
+        db.sync(tables.SkillTypeLabels(identifier, name, description))
 
 
 def skill_library(path, kind=None):
@@ -800,8 +821,8 @@ def update_skill_effect(path, identifier, kind, changes, expected):
                 raise ValueError("unknown skill type")
             effect["param"].update(values)
             catalog = character_definitions.parse(*records, indexes=indexes)
-            db.execute(SQL["update_" + kind + "_effect"],
-                       (*(effect["param"][key] for key in fields), identifier))
+            model = tables.SkillEffects if kind == "skill" else tables.SpecialEffects
+            db.change(model, effect["param"], id=identifier)
             effects = {row["id"]: row for row in records[3]}
             revisions = {str(row["id"]): _skill_revision(row, effects) for row in records[2]
                          if row["effect_id"] == identifier and row["kind"] == kind}
@@ -834,6 +855,6 @@ def update_skill_text(path, identifier, kind, name, description, expected):
                 raise ValueError("duplicate skill level")
             row["name"], row["description"] = name, description
             catalog = character_definitions.parse(*records, indexes=indexes)
-            db.execute(SQL["update_skill_text" if kind == "skill" else "update_special_text"],
-                       (name, description, identifier))
+            model = tables.Skills if kind == "skill" else tables.Specials
+            db.change(model, dict(name=name, description=description), id=identifier)
             return _published_catalog(db, catalog), _skill_revision(row, {item["id"]: item for item in records[3]})

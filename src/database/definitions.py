@@ -1,98 +1,112 @@
 """Semantic access to character, skill and star definitions."""
 
-from pathlib import Path
-import math
 import json
-from database import core
-from database import definition_fields as fields
+import math
+
+from sqlalchemy import select
+
+from . import core
+from . import definition_fields as fields
+from . import tables as t
 
 
 # 待核实映射。v8 的一星 ID 为 0，二星和三星仅在读取时补齐。
 STAR_LEVELS = {0: 1, 2: 2, 3: 3, 4: 4, 5: 5, 6: 6, 7: 7}
 
 
-_SQL = core.load_statements(Path(__file__).with_name("definition_statements.sql"))
-_RULE_TABLES = frozenset(("commander_progression_rules", "character_progression_rules",
-                          "character_synthesis_rules", "character_initial_values", "recovery_rules",
-                          "economy_rules", "boss_combat_rules", "home_menu_rules"))
+_RULE_TABLES = {model.__tablename__: model for model in (
+    t.CommanderProgressionRules, t.CharacterProgressionRules, t.CharacterSynthesisRules,
+    t.CharacterInitialValues, t.RecoveryRules, t.EconomyRules, t.BossCombatRules, t.HomeMenuRules,
+)}
+_LIBRARIES = {"skill": (t.Skills, t.SkillEffects, t.SkillTypes),
+              "special": (t.Specials, t.SpecialEffects, t.SpecialTypes)}
+
+
+def _indexes(db):
+    return {kind: [row.type_index for row in db.find(types, order_by=(types.type_index,))]
+            for kind, (_, _, types) in _LIBRARIES.items()}
 
 
 def _read_libraries(db):
     skills, effects = [], []
-    for kind in ("skill", "special"):
-        entries = db.execute(_SQL["select_" + ("skills" if kind == "skill" else "specials")])
-        skills.extend({"id": row[0], "kind": kind, "name": row[1], "description": row[2],
-                       "effect_id": row[3]} for row in entries)
-        effect_fields = fields.SKILL if kind == "skill" else fields.SPECIAL
-        effects.extend({"id": row[0], "kind": kind, "param": dict(zip(effect_fields, row[1:]))}
-                       for row in db.execute(_SQL["select_" + kind + "_effects"]))
-    indexes = {kind: [row[0] for row in db.execute(_SQL["select_" + kind + "_types"])]
-               for kind in ("skill", "special")}
-    return skills, effects, indexes
+    for kind, (skill, effect, _) in _LIBRARIES.items():
+        skills.extend(dict(row.record(), kind=kind) for row in db.find(skill, order_by=(skill.id,)))
+        for row in db.find(effect, order_by=(effect.id,)):
+            param = row.record()
+            effects.append({"id": param.pop("id"), "kind": kind, "param": param})
+    return skills, effects, _indexes(db)
 
 
 def insert_skill_with_effect(db, row, effect):
     kind = row.get("kind", "skill")
-    columns = fields.SPECIAL if kind == "special" else fields.SKILL
-    db.execute(_SQL[f"insert_{kind}_effect"], (effect["id"], *fields.values(columns, effect["param"])))
-    db.execute(_SQL[f"insert_{kind}"], (row["id"], row["name"], row["description"], row["effect_id"]))
+    skill, params, _ = _LIBRARIES[kind]
+    db.add(params(id=effect["id"], **effect["param"]))
+    db.add(skill(row["id"], row["name"], row["description"], row["effect_id"]))
 
 
 def read_client_symbols(path):
     with core.connect(path) as db:
-        return db.execute(_SQL["select_client_symbols"]).fetchall()
+        return db.fetch(t.ClientSymbols, order_by=(t.ClientSymbols.enum_name, t.ClientSymbols.value)).fetchall()
 
 
 def read_skill_library(path):
     with core.connect(path) as db:
-        db.execute(_SQL["begin_read"])
         return _read_libraries(db)
 
 
 def awakening_rules(db):
     rules = {}
-    for kind, key, slot, name, level in db.execute(_SQL["awakening_rules"]):
+    for kind, key, slot, name, level in db.fetch(t.AwakeningRules):
         rules.setdefault((kind, key), {})[slot] = (name, level)
     return rules
 
 
 def read_connection(db, *, character_id=None):
     """Read one admin detail or the full catalog with libraries in the same snapshot."""
-    rows = db.execute(_SQL["select_characters"], (character_id,)).fetchall()
-    if character_id is not None and not rows:
+    c, m, p, k = t.Characters, t.CharacterModels, t.CharacterParameters, t.CharacterSkills
+    identity = select(c, m.model_id, m.awake_model_id, m.costume_model_id).outerjoin(m, c.id == m.id)
+    stats = (select(p, c.id.label("em_id"), c.name.label("em_name"), m.model_id,
+                    c.star_id.label("rarity_id"), c.collection_no.label("book_no"), m.awake_model_id,
+                    k.special_id, k.skill_1, k.skill_2, k.skill_3, k.skill_4)
+             .select_from(p).outerjoin(c, c.id == p.id).outerjoin(m, m.id == p.id).outerjoin(k, k.id == p.id))
+    filters = {}
+    if character_id is not None:
+        identity = identity.where(c.id == character_id)
+        stats = stats.where(p.id == character_id)
+        filters["id"] = character_id
+    characters, collections = [], []
+    for row in db.mappings(identity.order_by(c.id)):
+        collections.append({"id": row["id"], "collection_no": row.pop("collection_no")})
+        characters.append(row)
+    if character_id is not None and not characters:
         raise LookupError("character not found")
-    characters = [dict(zip(("id", "name", "model_id", "star_id", "awake_model_id", "costume_model_id"), row[:6]))
-                  for row in rows]
-    collections = [{"id": row[0], "collection_no": row[6]} for row in rows]
     parameters = []
-    for row in db.execute(_SQL["select_parameters"], (character_id,)):
-        param_end = 1 + len(fields.CHARACTER)
-        awake_end = param_end + len(fields.AWAKE)
-        param = dict(zip(fields.CHARACTER, row[1:param_end]))
+    for row in db.mappings(stats.order_by(p.id)):
+        param = {key: row[key] for key in fields.CHARACTER}
         # StockChara stores the selected outfit per card. Only the wire format uses -1.
         param["costume_change_id"] = 0
         if type(param["has_description"]) is not int or param["has_description"] not in (0, 1):
             raise ValueError("invalid character description flag")
         param["has_description"] = bool(param["has_description"])
-        awake = dict(zip(fields.AWAKE, row[param_end:awake_end]))
+        awake = {key: row["awake_" + key] for key in fields.AWAKE_VALUES}
+        awake["awake_model_id"] = row["awake_model_id"]
         if type(awake["lv_max"]) is not int or awake["lv_max"] not in (0, 1):
             raise ValueError("invalid awake maximum flag")
         awake["lv_max"] = bool(awake["lv_max"])
-        parameters.append({"id": row[0], "param": param,
-                           "awake_param": awake,
-                           "skill_ids": dict(zip(("em_spat", "em_cnat", "em_cnat2",
-                                                  "em_cnat3", "em_cnat4"), row[awake_end:]))})
+        parameters.append({"id": row["id"], "param": param, "awake_param": awake,
+                           "skill_ids": dict(em_spat=row["special_id"], em_cnat=row["skill_1"],
+                                             em_cnat2=row["skill_2"], em_cnat3=row["skill_3"],
+                                             em_cnat4=row["skill_4"])})
     by_id = {row["id"]: row for row in parameters}
-    for row in db.execute(_SQL["select_character_special_overrides"], (character_id,)):
-        if row[0] not in by_id:
-            raise ValueError(f"unknown special override character_id={row[0]}")
-        by_id[row[0]]["special_override"] = {
-            key: value for key, value in zip(
-                ("em_geo", "em_spattribute", "em_spaticonid", "em_spateffectid"), row[1:])
-            if value is not None}
+    for row in db.find(t.CharacterSpecialOverrides, **filters):
+        if row.id not in by_id:
+            raise ValueError(f"unknown special override character_id={row.id}")
+        overrides = dict(em_geo=row.geo, em_spattribute=row.attribute, em_spaticonid=row.icon_id,
+                         em_spateffectid=row.effect_id)
+        by_id[row.id]["special_override"] = {key: value for key, value in overrides.items() if value is not None}
     skills, effects, indexes = _read_libraries(db)
     # Keep legacy IDs readable for characters assigned before the editor was retired.
-    levels = dict(db.execute(_SQL["select_stars"]))
+    levels = dict(db.fetch(t.Stars))
     levels.update(STAR_LEVELS)
     stars = [{"star_id": key, "star_level": level} for key, level in sorted(levels.items())]
     return (characters, parameters, skills, effects, stars, collections, awakening_rules(db)), indexes
@@ -100,20 +114,17 @@ def read_connection(db, *, character_id=None):
 
 def read(path):
     with core.connect(path) as db:
-        db.execute(_SQL["begin_read"])
         return read_connection(db)
 
 
 def model_rules(db):
-    levels = dict(db.execute(_SQL["appearance_levels"]))
-    profiles = {model: dict(model_id=model, book_no=book, name=name, attribute=attribute, hp=hp, attack=attack)
-                for model, book, name, attribute, hp, attack in db.execute(_SQL["battle_profiles"])}
+    levels = dict(db.fetch(t.CharacterAppearances))
+    profiles = {row.model_id: row.record() for row in db.find(t.BattleProfiles)}
     return levels, profiles
 
 
 def read_catalog(path):
     with core.connect(path) as db:
-        db.execute(_SQL["begin_read"])
         records, indexes = read_connection(db)
         return records, indexes, model_rules(db)
 
@@ -122,12 +133,13 @@ def evolution_routes(db):
     if not hasattr(db, "execute"):
         with core.connect(db) as conn:
             return evolution_routes(conn)
-    return [(row[:4], row[4:]) for row in db.execute(_SQL["evolution_routes"])]
+    return [(row[:4], row[4:]) for row in db.fetch(t.EvolutionRoutes)]
 
 
 def evolution_recipes(db):
     recipes = {}
-    for book, model, slot, material, name in db.execute(_SQL["evolution_recipes"]):
+    r = t.EvolutionRecipes
+    for book, model, slot, material, name in db.fetch(r, order_by=(r.book_no, r.model_id, r.slot_no)):
         items = recipes.setdefault((book, model), [])
         if slot != len(items) + 1:
             raise ValueError("missing evolution material slot")
@@ -137,13 +149,12 @@ def evolution_recipes(db):
 
 def has_model(path, model_id):
     with core.connect(path) as db:
-        return db.execute(_SQL["has_model"], (model_id,)).fetchone() is not None
+        return db.get(t.CharacterModels, model_id=model_id) is not None
 
 
 def read_story_characters(path):
     with core.connect(path) as db:
-        return [dict(zip(("id", "name", "model_id", "star_id"), row))
-                for row in db.execute(_SQL["select_story_characters"])]
+        return [row.record() for row in db.find(t.StoryCharacters, order_by=(t.StoryCharacters.id,))]
 
 
 def save_story_character(path, row):
@@ -154,21 +165,21 @@ def save_story_character(path, row):
             or type(row["star_id"]) is not int or not 0 <= row["star_id"] < 2 ** 31):
         raise ValueError("invalid story character definition")
     with core.connect(path) as db:
-        db.execute(_SQL["begin_write"])
+        db.begin(write=True)
         with db:
-            if db.execute(_SQL["has_model"], (row["model_id"],)).fetchone() is None:
+            if db.get(t.CharacterModels, model_id=row["model_id"]) is None:
                 raise ValueError("invalid story character definition")
-            db.execute(_SQL["upsert_story_character"],
-                       (row["id"], row["name"], row["model_id"], row["star_id"]))
+            db.sync(t.StoryCharacters(**row))
 
 
 def read_tutorials(path):
     with core.connect(path) as db:
-        db.execute(_SQL["begin_read"])
         rows = [{"selection": selection, "character_id": character_id, "stories": []}
-                for selection, character_id in db.execute(_SQL["select_tutorial_selections"])]
+                for selection, character_id in db.fetch(t.TutorialSelections, order_by=(t.TutorialSelections.selection,))]
         by_selection = {row["selection"]: row for row in rows}
-        for selection, adv, area, top, start, end, home in db.execute(_SQL["select_tutorial_stories"]):
+        stories = t.TutorialStories
+        order = (stories.selection, stories.adv_part_id, stories.area_id)
+        for selection, adv, area, top, start, end, home in db.fetch(stories, order_by=order):
             if selection not in by_selection:
                 raise ValueError("orphan tutorial story")
             by_selection[selection]["stories"].append({
@@ -180,36 +191,29 @@ def read_tutorials(path):
 
 def save_tutorials(path, rows):
     with core.connect(path) as db, db:
-        db.execute(_SQL["begin_write"])
-        db.execute(_SQL["clear_tutorial_stories"])
-        db.execute(_SQL["clear_tutorial_selections"])
+        db.begin(write=True)
+        selections, stories = [], []
         for row in rows:
-            db.execute(_SQL["insert_tutorial_selection"], (row["selection"], row["character_id"]))
+            selections.append(t.TutorialSelections(row["selection"], row["character_id"]))
             for story in row["stories"]:
                 response = story["response"]
-                db.execute(_SQL["insert_tutorial_story"], (
+                stories.append(t.TutorialStories(
                     row["selection"], story["adv_part_id"], story["area_id"],
                     response["top_event_id"], response["start_event_id"],
                     response["end_event_id"], response["home_event_id"]))
-
-
-_STORY_GIFT_FIELDS = ("adv_part_id", "event_type", "id", "evolveitem_id", "evolveitem_num",
-                      "evolveitem_icon", "ctgry_id", "price", "anitama", "title", "msg",
-                      "evolveitem_name", "evolveitem_message")
+        db.replace_all(t.TutorialStories, stories)
+        db.replace_all(t.TutorialSelections, selections)
 
 
 def read_story_gifts(path):
+    gift = t.StoryGiftDefinitions
     with core.connect(path) as db:
-        return [dict(zip(_STORY_GIFT_FIELDS, row)) for row in db.execute(_SQL["select_story_gift_definitions"])]
+        return [row.record() for row in db.find(gift, order_by=(gift.adv_part_id, gift.event_type, gift.id))]
 
 
 def save_story_gifts(path, rows):
-    with core.connect(path) as db:
-        db.execute(_SQL["begin_write"])
-        with db:
-            db.execute(_SQL["clear_story_gift_definitions"])
-            db.executemany(_SQL["insert_story_gift_definition"],
-                           (tuple(row[field] for field in _STORY_GIFT_FIELDS) for row in rows))
+    with core._write_transaction(path) as db:
+        db.replace_all(t.StoryGiftDefinitions, (t.StoryGiftDefinitions(**row) for row in rows))
 
 
 def _rule_rows(value, path=""):
@@ -294,42 +298,38 @@ def read_rules(path, domain):
     if not hasattr(path, "execute"):
         with core.connect(path) as db:
             return read_rules(db, domain)
-    rows = path.execute(_SQL["select_" + domain])
-    rows = ((key, kind, json.loads(value)) for key, kind, value in rows)
-    return _decode_rule_rows(rows)
+    rows = path.find(_RULE_TABLES[domain])
+    return _decode_rule_rows((row.path, row.kind, json.loads(row.value)) for row in rows)
 
 
 def write_rules(db, domain, value):
     """Replace one rule set inside the caller's definition transaction."""
     if domain not in _RULE_TABLES:
         raise ValueError("unknown rule domain")
-    rows = [(key, kind, json.dumps(item, ensure_ascii=False, allow_nan=False))
-            for key, kind, item in _rule_rows(value)]
-    db.execute(_SQL["clear_" + domain])
-    db.executemany(_SQL["insert_" + domain], rows)
+    model = _RULE_TABLES[domain]
+    db.replace_all(model, (model(key, kind, json.dumps(item, ensure_ascii=False, allow_nan=False))
+                           for key, kind, item in _rule_rows(value)))
 
 
 def save_rules(path, domain, value):
     with core.connect(path) as db:
-        db.execute(_SQL["begin_write"])
+        db.begin(write=True)
         with db:
             write_rules(db, domain, value)
 
 
 def read_indexes(path):
     with core.connect(path) as db:
-        return {kind: [row[0] for row in db.execute(_SQL["select_local_" + kind + "_types"])]
-                for kind in ("skill", "special")}
+        return _indexes(db)
 
 
 def assign_specials(path, assignments):
     with core.connect(path) as db, db:
         for character_id, special_id in assignments:
             if (type(character_id) is not int or type(special_id) is not int
-                    or db.execute(_SQL["has_special"], (special_id,)).fetchone() is None):
+                    or db.get(t.Specials, id=special_id) is None):
                 raise ValueError("invalid special assignment")
-            if db.execute(_SQL["update_character_special"],
-                          (special_id, character_id)).rowcount != 1:
+            if db.change(t.CharacterSkills, dict(special_id=special_id), id=character_id).rowcount != 1:
                 raise ValueError(f"unknown character_id={character_id}")
 
 
@@ -339,7 +339,7 @@ def assign_local_special_types(path):
     from game import character_definitions
 
     with core.connect(path) as db, db:
-        db.execute(_SQL["begin_write"])
+        db.begin(write=True)
         records, indexes = read_connection(db)
         catalog = character_definitions.parse(*records, indexes=indexes)
         parameters = {row["id"]: row for row in records[1]}
@@ -370,14 +370,11 @@ def assign_local_special_types(path):
             parameter["skill_ids"]["em_spat"] = generated[key]
             assignments.append((parameter["skill_ids"]["em_spat"], identifier))
         character_definitions.parse(*records, indexes=indexes)
-        for key, special_id in generated.items():
-            skill = next(row for row in records[2] if row["id"] == special_id)
-            effect = next(row for row in records[3] if row["id"] == special_id)
-            db.execute(_SQL["insert_special"], (
-                special_id, skill["name"], skill["description"], special_id))
-            db.execute(_SQL["insert_special_effect"],
-                       (special_id, *fields.values(fields.SPECIAL, effect["param"])))
-        db.executemany(_SQL["update_character_special"], assignments)
+        added = set(generated.values())
+        db.add_all(t.Specials(row["id"], row["name"], row["description"], row["effect_id"])
+                   for row in records[2] if row["id"] in added)
+        db.add_all(t.SpecialEffects(id=row["id"], **row["param"]) for row in records[3] if row["id"] in added)
+        db.change_many(t.CharacterSkills, (t.CharacterSkills.special_id,), assignments)
         return len(assignments)
 
 
@@ -408,7 +405,7 @@ def assign_local_ordinary_skills(path):
     from game import character_definitions
 
     with core.connect(path) as db, db:
-        db.execute(_SQL["begin_write"])
+        db.begin(write=True)
         records, indexes = read_connection(db)
         catalog = character_definitions.parse(*records, indexes=indexes)
         available = _protection_skills(records)
@@ -419,5 +416,6 @@ def assign_local_ordinary_skills(path):
                 changes.append((*(parameter["skill_ids"][key] for key in
                                   ("em_cnat", "em_cnat2", "em_cnat3", "em_cnat4")), parameter["id"]))
         character_definitions.parse(*records, indexes=indexes)
-        db.executemany(_SQL["update_local_ordinary_slots"], changes)
+        skills = t.CharacterSkills
+        db.change_many(skills, (skills.skill_1, skills.skill_2, skills.skill_3, skills.skill_4), changes)
         return len(changes)

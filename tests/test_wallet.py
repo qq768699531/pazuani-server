@@ -15,7 +15,6 @@ class WalletChangeTests(unittest.TestCase):
         self.addCleanup(directory.cleanup)
         self.db = test_db(directory.name)
         fixtures.create_saves(self.db, [("a", 1), ("b", 2)])
-        wallet.initialize(self.db)
 
     def change(self, user_id, **deltas):
         with database.inventory.inventory_transaction(self.db, write=True) as transaction:

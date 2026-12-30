@@ -2,6 +2,8 @@
 
 from pathlib import Path
 
+from database import tables
+
 from database.core import load_statements, revision
 
 
@@ -17,7 +19,7 @@ def validate_user_id(user_id):
 
 
 def require_player(db, user_id):
-    if db.execute(SQL["player"], (user_id,)).fetchone() is None:
+    if db.fetch(tables.PlayerSaves, user_id=user_id).fetchone() is None:
         raise LookupError("player not found")
 
 

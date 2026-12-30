@@ -66,8 +66,6 @@ class SynthesisTests(unittest.TestCase):
         self.addCleanup(directory.cleanup)
         self.path = test_db(directory.name)
         fixtures.create_saves(self.path, [("one", 1), ("two", 1)])
-        character_inventory.initialize(self.path)
-        database.wallet.initialize_wallets(self.path)
         for user in ("one", "two"):
             fixtures.insert_wallet(self.path, user, 100000, 10)
         self.catalog = character_definitions.load(self.path)
@@ -139,7 +137,6 @@ class SynthesisTests(unittest.TestCase):
         self.assertEqual(result["new_param"]["awake_param"]["lv"], 1)
         self.assertEqual(result["new_param"]["awake_param"]["hp_up"], 105)
         self.assertEqual(result["new_ryo"], 99800)
-        character_inventory.initialize(self.path)
         stored = character_inventory.stock(self.path, "one", self.catalog)
         self.assertEqual(stored, [result["new_param"]])
         self.assertEqual(len(character_inventory.stock(self.path, "two", self.catalog)), 3)
@@ -197,7 +194,6 @@ class SynthesisTests(unittest.TestCase):
     def test_friend_draw_settings_consume_only_new_copies_once(self):
         from game import gacha
         from game import restaurant
-        restaurant.initialize(self.path)
         with database.core.connect(self.path) as db, db:
             db.execute(database.core._sql("create_starter_selection"), ("one", 0))
         gacha.initialize(self.path)

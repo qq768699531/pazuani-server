@@ -1,10 +1,8 @@
 from contextlib import contextmanager
+
+from . import tables
 from .core import StorageConflict, _require_save, _sql, connect, snapshot_reader
 from .activities import Activities
-
-def initialize_restaurant(path):
-    with connect(path) as connection:
-        connection.executescript(_sql("initialize_restaurant_01"))
 
 class RestaurantTransaction(Activities):
     def meal_value(self, user, key):
@@ -13,9 +11,10 @@ class RestaurantTransaction(Activities):
         return Activities(snapshot_reader(self._connection)).value(user, key, -1)
 
     def state(self, user_id):
-        return self._connection.execute(
-            _sql("restauranttransaction_state_01"), (user_id,)
-        ).fetchone()
+        return self._connection.fetch(
+                   tables.RestaurantState, tables.RestaurantState.manpuku_rate,
+                   tables.RestaurantState.last_home_at, tables.RestaurantState.last_exit_at,
+                   tables.RestaurantState.realtime_countdown_end, user_id=user_id).fetchone()
 
     def edit_snapshot(self, user):
         state = self.state(user)
@@ -25,7 +24,8 @@ class RestaurantTransaction(Activities):
         return state, metrics
 
     def edit_state(self, user, rate, countdown):
-        self._connection.execute(_sql("restaurant_edit_state"), (rate, int(countdown), user))
+        self._connection.change(
+            tables.RestaurantState, dict(manpuku_rate=rate, realtime_countdown_end=int(countdown)), user_id=user)
 
     def restaurant_details(self, user_id):
         return self._connection.execute(
@@ -63,9 +63,7 @@ class RestaurantTransaction(Activities):
             _sql("restauranttransaction_record_restaurant_home_01"),
             (user_id, timestamp, countdown),
         )
-        return self._connection.execute(
-            _sql("restauranttransaction_record_restaurant_home_02"), (user_id,)
-        ).fetchone()[0]
+        return self._connection.fetch(tables.RestaurantState, tables.RestaurantState.manpuku_rate, user_id=user_id).fetchone()[0]
 
     def record_restaurant_exit(self, user_id, timestamp):
         _require_save(self._connection, user_id)

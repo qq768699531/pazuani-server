@@ -1,5 +1,6 @@
 """Provisional item metadata overrides. Inventory quantities and use types stay intact."""
 
+from database import tables
 from database.core import _sql, _write_transaction, connect, revision
 
 
@@ -13,7 +14,8 @@ def _record(row):
 
 def catalog(db):
     with connect(db) as connection:
-        return {"items": [_record(row) for row in connection.execute(_sql("list_item_master"))]}
+        return {"items": [_record(row) for row in connection.fetch(
+                        tables.ItemMaster, order_by=(tables.ItemMaster.item_id,))]}
 
 
 def _number(value):
@@ -34,7 +36,7 @@ def save(db, item_id, values, expected):
             raise ValueError(f"invalid item {key}")
         value.encode("utf-8")
     with _write_transaction(db) as connection:
-        current = connection.execute(_sql("get_item_master"), (item_id,)).fetchone()
+        current = connection.fetch(tables.ItemMaster, item_id=item_id).fetchone()
         if current is None:
             raise LookupError("item not found")
         if expected != revision(current):

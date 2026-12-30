@@ -219,11 +219,8 @@ class DefinitionDatabaseTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             path = test_db(directory)
             database.player.initialize_saves(path)
-            character_inventory.initialize(path)
             gacha.initialize(path)
             fixtures.open_pool(path, "friend", [1])
-            wallet.initialize(path)
-            mail.initialize(path)
             database.player.create_save(path, "player", 1)
             catalog = character_definitions.load(path)
             character_inventory.initialize_starter_inventory(

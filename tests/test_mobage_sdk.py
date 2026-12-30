@@ -13,7 +13,6 @@ from client import mobage_account
 from client import mobage_billing
 from client import mobage_extras
 from client import mobage_sdk
-from game import wallet
 from . import fixtures
 
 
@@ -24,7 +23,6 @@ class MobageSDKTests(unittest.TestCase):
         self.db = test_db(temp.name)
         fixtures.create_saves(self.db, [("100000000", 41)])
         gacha.initialize(self.db)
-        wallet.initialize(self.db)
         server = ThreadingHTTPServer(("127.0.0.1", 0), account_handler.AccountHandler)
         server.db = self.db
         server.signed_protocol_enabled = True

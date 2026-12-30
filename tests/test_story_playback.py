@@ -23,9 +23,6 @@ class StoryPlaybackTests(unittest.TestCase):
         self.addCleanup(temp.cleanup)
         self.db = test_db(temp.name)
         database.player.initialize_saves(self.db)
-        character_inventory.initialize(self.db)
-        story_gifts.initialize(self.db)
-        database.inventory.initialize_evolution_inventory(self.db)
         fixtures.publish_rarities(self.db, test_character_definitions.catalog())
         for user in ("1", "2"):
             character_inventory.acquire_starter(

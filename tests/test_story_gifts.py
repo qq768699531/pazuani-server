@@ -10,7 +10,6 @@ from database.core import StorageConflict
 from tests.mysql_instance import test_db
 from game import evolution_inventory
 from game import story_gifts
-from game import wallet
 from . import fixtures
 
 
@@ -28,9 +27,6 @@ class StoryGiftsTest(unittest.TestCase):
         self.addCleanup(self.directory.cleanup)
         self.db = test_db(self.directory.name)
         database.player.initialize_saves(self.db)
-        wallet.initialize(self.db)
-        evolution_inventory.initialize(self.db)
-        story_gifts.initialize(self.db)
         fixtures.create_saves(self.db, [("a", 1), ("b", 1)])
         self.catalog = {(1, 1, 42): GIFT}
 

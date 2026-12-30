@@ -118,8 +118,6 @@ class CharacterInventoryTests(unittest.TestCase):
         # These fixture units are synthetic, independent of the published starter catalog.
         fixtures.publish_rarities(self.db, {key: self.character(key) for key in range(1, 13)})
         fixtures.create_saves(self.db, [("a", 1), ("b", 1)])
-        inventory.initialize(self.db)
-        inventory.initialize(self.db)
 
     @staticmethod
     def character(char_id=7, serial_no=1):
@@ -220,12 +218,7 @@ class CharacterInventoryTests(unittest.TestCase):
             tx.synthesis_delete_character("a", 7, 8)
             tx.synthesis_delete_character("a", 7, 2)
         self.assertEqual(database.character.collection_state(self.db, "a"), (set(), {7}))
-        statements = []
         with connect(self.db) as conn:
-            with mock.patch.object(database.character, "connect") as opened, trace_sql(conn, statements):
-                opened.return_value.__enter__.return_value = conn
-                inventory.initialize(self.db)
-            self.assertFalse(any("MAX(SERIAL_NO)" in sql.upper() for sql in statements))
             self.assertEqual(conn.execute("SELECT last_serial FROM draw_serials WHERE user_id='a' "
                                           "AND char_id=7").fetchone(), (8,))
         self.assertEqual(database.character.collection_state(self.db, "a"), (set(), {7}))

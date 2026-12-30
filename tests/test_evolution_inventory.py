@@ -17,9 +17,6 @@ class EvolutionInventoryTests(unittest.TestCase):
         self.addCleanup(self.directory.cleanup)
         self.db = test_db(self.directory.name)
         fixtures.create_saves(self.db, [("a", 1), ("b", 1)])
-        wallet.initialize(self.db)
-        evolution_inventory.initialize(self.db)
-        evolution_inventory.initialize(self.db)
 
     def seed_item(self, user_id="a", quantity=3, price=5, anitama=2):
         fixtures.insert_evolution_item(self.db, user_id, 7, quantity, 123, (4, 8, price, anitama, "素材", "説明"))

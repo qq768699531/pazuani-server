@@ -4,7 +4,8 @@ import calendar
 from datetime import date
 import uuid
 
-from .core import _sql, _write_transaction, connect
+from . import tables
+from .core import _write_transaction, connect
 
 
 class RevisionConflict(Exception):
@@ -36,11 +37,11 @@ def validate(month, rows):
 
 def schedule(conn, month):
     rows, revision = [], ""
-    for day, kind, amount, version in conn.execute(_sql("login_rewards_month"), (month,)):
-        if day != len(rows) + 1 or not version or (rows and version != revision):
+    for row in conn.find(tables.LoginRewards, order_by=(tables.LoginRewards.ordinal,), period=month):
+        if row.ordinal != len(rows) + 1 or not row.revision or (rows and row.revision != revision):
             raise ValueError("登录奖励配置不完整")
-        revision = version
-        rows.append(dict(kind=kind, amount=amount))
+        revision = row.revision
+        rows.append(dict(kind=row.kind, amount=row.amount))
     validate(month, rows)
     return dict(month=month, rows=rows, revision=revision)
 
@@ -59,10 +60,9 @@ def save(db, month, rows, expected):
         if schedule(conn, month)["revision"] != expected:
             raise RevisionConflict
         if not rows:
-            conn.execute(_sql("login_rewards_clear"), (month,))
+            conn.remove(tables.LoginRewards, period=month)
         else:
             version = uuid.uuid4().hex
-            conn.executemany(_sql("login_rewards_insert"), [
-                (month, day, row["kind"], row["amount"], version)
-                for day, row in enumerate(rows, 1)])
+            conn.sync(*(tables.LoginRewards(None, month, day, row["kind"], row["amount"], version)
+                        for day, row in enumerate(rows, 1)))
         return schedule(conn, month)

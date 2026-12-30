@@ -8,10 +8,6 @@ REMOTE_FIELDS = (
 )
 
 
-def initialize(db):
-    database.preferences.initialize_preferences(db)
-
-
 def get(db, user_id):
     row = database.preferences.read_preferences(db, user_id)
     if row is None:

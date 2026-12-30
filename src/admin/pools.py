@@ -1,6 +1,6 @@
 """Read and edit the pool form against one roster and settings revision."""
 
-from database import core, gacha as pool_store
+from database import core, gacha as pool_store, tables
 from database.activities import Activities
 from database.core import revision
 from database.gacha import boss_offer, draw_cost, is_step, read_configs
@@ -38,7 +38,7 @@ def update_gacha_config(path, changes, expected, kind="friend", *, eligible=None
 def _pool_form(db, kind, eligible):
     config = draw_settings.read(db, kind, eligible)
     roster = pool_store.read_roster(db, kind)
-    sequence = db.execute("SELECT sequence_no FROM draw_pool_config WHERE kind=?", (kind,)).fetchone()[0]
+    sequence = db.fetch(tables.DrawPoolConfig, tables.DrawPoolConfig.sequence_no, kind=kind).fetchone()[0]
     token = revision((sequence, config["revision"], config["switch_token"], roster["revision"]))
     return dict(config["values"], kind=kind, sequence_no=sequence, form_revision=token,
                 entries=roster["entries"], cost=config["cost"], empty=bool(config["empty"]),

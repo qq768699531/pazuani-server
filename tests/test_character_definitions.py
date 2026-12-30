@@ -566,7 +566,6 @@ class TutorialAcquisitionTests(unittest.TestCase):
         self.addCleanup(self.temp.cleanup)
         self.db = test_db(self.temp.name)
         database.player.initialize_saves(self.db)
-        character_inventory.initialize(self.db)
         self.characters = catalog()
         fixtures.publish_rarities(self.db, self.characters)
         self.tutorials = tutorial_catalog.parse(tutorial_rows(), self.characters)
@@ -932,7 +931,6 @@ class TutorialAcquisitionTests(unittest.TestCase):
             self.assertEqual(transaction.commander_experience("other"), 0)
 
     def test_commander_award_and_recovery_cap_share_one_transaction(self):
-        recovery.initialize(self.db)
         self.create("user", 0)
         database.player.mark_tutorial_complete(self.db, "user")
         commander_rules = numeric_rules.load_commander_progression(seed_db())
@@ -1068,8 +1066,6 @@ class TutorialAcquisitionTests(unittest.TestCase):
         self.assertEqual(set(slots[1]), set(slots[0]))
         self.assertEqual(set(slots[1]["param"]), set(slots[0]["param"]))
         self.assertEqual(set(slots[1]["awake_param"]), set(slots[0]["awake_param"]))
-        database.mail.initialize_mail_rewards(self.db)
-        recovery.initialize(self.db)
         with database.commander.commander_transaction(self.db) as transaction:
             commander_state.award_in_transaction(
                 transaction, "user", 100, numeric_rules.load_commander_progression(seed_db()),

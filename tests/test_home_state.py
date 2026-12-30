@@ -20,7 +20,6 @@ class HomeStateTests(unittest.TestCase):
         self.addCleanup(self.directory.cleanup)
         self.db = test_db(self.directory.name)
         fixtures.create_saves(self.db, [("a", 41), ("b", 73)])
-        recovery.initialize(self.db)
         self.commander = numeric_rules.load_commander_progression(seed_db())
         self.resources = numeric_rules.load_recovery_rules(seed_db())
         with database.commander.commander_transaction(self.db) as transaction:

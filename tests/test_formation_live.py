@@ -16,15 +16,21 @@ class FormationLiveTests(SignedRequestCase):
         from database.mysql_store import Session
 
         ready = threading.Barrier(2, timeout=10)
-        execute = Session.execute
+        from database.tables import FriendIds
+        execute, add = Session.execute, Session.add
 
         def together(session, statement, *args, **kwargs):
-            if getattr(statement, "name", None) == sync_at and (
-                    sync_at == "friend_assign" or (session.write and args[0] == ("guest",))):
+            if getattr(statement, "name", None) == sync_at and session.write and args[0] == ("guest",):
                 ready.wait()
             return execute(session, statement, *args, **kwargs)
 
-        with patch.object(Session, "execute", together), ThreadPoolExecutor(max_workers=2) as workers:
+        def register(session, row, **kwargs):
+            if sync_at == "friend_assign" and isinstance(row, FriendIds):
+                ready.wait()
+            return add(session, row, **kwargs)
+
+        with (patch.object(Session, "execute", together), patch.object(Session, "add", register),
+              ThreadPoolExecutor(max_workers=2) as workers):
             futures = [workers.submit(self.post, action, user, **params) for action, user, params in requests]
             return [f.result() for f in futures]
 

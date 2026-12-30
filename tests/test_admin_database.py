@@ -74,7 +74,6 @@ class AdminDatabaseTests(unittest.TestCase):
         self.addCleanup(self.directory.cleanup)
         self.path = test_db(self.directory.name)
         database.player.initialize_saves(self.path)
-        character_inventory.initialize(self.path)
 
     def test_reviewed_artwork_only_changes_untouched_templates(self):
         from tools import restore_characters
@@ -832,7 +831,6 @@ class AdminDatabaseTests(unittest.TestCase):
     def test_collection_fields_preserve_identity_inventory_and_formation(self):
         database.player.initialize_saves(self.path)
         database.player.create_save(self.path, "player", 1)
-        character_inventory.initialize(self.path)
         before = character_definitions.load(self.path)
         character_inventory.initialize_starter_inventory(
             self.path, "player", character_definitions.stock_character(before, 1, db=seed_db()))

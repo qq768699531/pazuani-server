@@ -1,5 +1,7 @@
 from contextlib import contextmanager
 from typing import NamedTuple
+
+from . import tables
 from .core import _require_save, _sql, _write_transaction, connect, shared_reader
 from .inventory import _add_character, _grace_capability, _starter_character, _read_character, normalize_character_uid
 from . import structured_values
@@ -57,12 +59,12 @@ def supports_free_singles(kind):
 
 
 def boss_offer(connection):
-    return connection.execute(_sql("boss_offer")).fetchone() or (None, None)
+    return connection.fetch(tables.BossOffer, tables.BossOffer.price, tables.BossOffer.stock, id=1).fetchone() or (None, None)
 
 
 def set_boss_offer(connection, price, stock):
-    connection.execute(_sql("clear_boss_offer"))
-    connection.execute(_sql("insert_boss_offer"), (price, stock))
+    connection.remove(tables.BossOffer, id=1)
+    connection.add(tables.BossOffer(1, price, stock))
 
 
 def boss_cost(price, stock):
@@ -77,14 +79,14 @@ def draw_cost(connection, kind):
     cost = UNIT_COSTS.get(kind) or REQUEST_COSTS["stepup" if is_step(kind) else kind]
     if not supports_free_singles(kind):
         return cost
-    row = connection.execute(_sql("daily_draw_limit"), (kind,)).fetchone()
+    row = connection.fetch(tables.DailyDrawLimits, tables.DailyDrawLimits.free_singles, kind=kind).fetchone()
     return cost._replace(daily_free=row[0] if row else int(kind == "friend"))
 
 
 def set_daily_free(connection, kind, count):
     if not supports_free_singles(kind) or type(count) is not int or not 0 <= count < 2**31:
         raise ValueError("无效的每日免费单抽次数")
-    connection.execute(_sql("set_daily_draw_limit"), (kind, count))
+    connection.sync(tables.DailyDrawLimits(kind, count))
 
 
 def initialize_gacha(path):
@@ -92,21 +94,23 @@ def initialize_gacha(path):
     with _write_transaction(path) as connection:
         # 新活动池各自登记一次。清空、编辑或删除后均保留版本，不覆盖后台操作。
         for kind, label in MEDAL_POOLS.items():
-            if connection.execute(_sql("new_roster"), (kind,)).rowcount:
-                connection.execute(_sql("seed_draw_config"), (kind, label + "ガチャ", "強化・覚醒用武将"))
+            if connection.add(tables.DrawRosters(kind, 0), ignore=True).rowcount:
+                connection.add(tables.DrawPoolConfig(None, kind, label + "ガチャ", "強化・覚醒用武将", None, None),
+                               ignore=True)
         # 即使所有池都已删除，仍保留版本和特赏编号，重启不重建。
-        if connection.execute(_sql("roster_revision"), ("friend",)).fetchone():
+        if connection.fetch(tables.DrawRosters, tables.DrawRosters.revision, kind='friend').fetchone():
             connection.execute(_sql("close_empty_draw_pools"))
             return False
-        connection.executemany(_sql("new_roster"), [(roster_kind(k),) for k in POOL_KINDS])
+        connection.add_all((tables.DrawRosters(roster_kind(k), 0) for k in POOL_KINDS), ignore=True)
         connection.execute(_sql("seed_friend_config"))
-        connection.executemany(_sql("seed_extra_tab"), EXTRA_TABS.items())
-        connection.executemany(_sql("seed_draw_config"), [
+        configs = [
+            *((kind, title, "対象の武将から抽選") for kind, title in EXTRA_TABS.items()),
             ("box", "BOXガチャ", "重複なし"),
             ("stepup", "ステップアップガチャ", "召集令状１枚で１回、３回目は最高レア"),
             ("boss", "指定首领", "指定目标召唤"),
             ("paid", "普通订单", "单抽或十连"),
-        ])
+        ]
+        connection.add_all((tables.DrawPoolConfig(None, *config, None, None) for config in configs), ignore=True)
         connection.execute(_sql("close_empty_draw_pools"))
         return True
 
@@ -125,17 +129,27 @@ class DrawConfig(NamedTuple):
         return self.enabled_at(now) and (self.starts_at is None or self.starts_at <= now)
 
 
+def _settings(row):
+    return DrawConfig(row.title, row.description, row.starts_at, row.ends_at, row.enabled)
+
+
 def config(connection, kind):
-    row = connection.execute(_sql("draw_config"), (kind,)).fetchone()
+    row = connection.get(tables.DrawPoolConfig, kind=kind)
     if not row:
         raise LookupError("draw configuration unavailable")
-    return DrawConfig(*row)
+    return _settings(row)
+
+
+def close_shared_pools(connection, kinds):
+    connection.change_many(tables.DrawPoolConfig, (tables.DrawPoolConfig.enabled,), [(0, kind) for kind in kinds])
 
 
 def boss_configuration(connection):
     # Keep the same acquisition order for readers and editors.
     settings = config(connection, "boss")
-    weights = dict(connection.execute(_sql("draw_weights"), ("boss",)))
+    weights = dict(connection.fetch(
+                       tables.DrawMembers, tables.DrawMembers.char_id, tables.DrawMembers.weight,
+                       order_by=(tables.DrawMembers.sequence_no,), kind='boss'))
     return settings, weights, boss_offer(connection)
 
 
@@ -149,7 +163,8 @@ def boss_panel_configuration(path, user):
 
 
 def read_configs(connection):
-    return {kind: DrawConfig(*row) for kind, *row in connection.execute(_sql("list_draw_configs"))}
+    return {row.kind: _settings(row) for row in connection.find(
+        tables.DrawPoolConfig, order_by=(tables.DrawPoolConfig.sequence_no,))}
 
 
 def configs(path):
@@ -175,14 +190,16 @@ class GachaTransaction:
     def previous_draw(self, user_id, request_id):
         # Serialize retries on the existing player row before looking for a new receipt.
         _require_save(self._connection, user_id)
-        row = self._connection.execute(
-            _sql("gachatransaction_previous_draw_01"),
-            (user_id, request_id),
-        ).fetchone()
+        row = self._connection.fetch(
+                  tables.GachaDraws, tables.GachaDraws.count, tables.GachaDraws.id, user_id=user_id,
+                  request_id=request_id).fetchone()
         if row is None:
             return None
         result = structured_values.unflatten(
-            self._connection.execute(_sql("select_gacha_result_nodes"), (row[1],)).fetchall())
+            self._connection.fetch(
+                tables.GachaResultNodes, tables.GachaResultNodes.node, tables.GachaResultNodes.parent,
+                tables.GachaResultNodes.field, tables.GachaResultNodes.kind, tables.GachaResultNodes.value,
+                order_by=(tables.GachaResultNodes.node,), draw_id=row[1]).fetchall())
         for unit in result:
             if "uid" in unit or "costume_change_id" in unit:
                 normalize_character_uid(unit)
@@ -192,8 +209,9 @@ class GachaTransaction:
         return _starter_character(self._connection, user_id)
 
     def character_settings(self, user_id, character_id):
-        return self._connection.execute(_sql("draw_character_settings"),
-                                        (user_id, character_id)).fetchone() or (False, False)
+        return self._connection.fetch(
+                   tables.CharacterSettings, tables.CharacterSettings.auto_sell,
+                   tables.CharacterSettings.auto_awake, user_id=user_id, char_id=character_id).fetchone() or (False, False)
 
     def awakening_targets(self, user_id, character_id, serial):
         for (sn,) in self._connection.execute(_sql("draw_awakening_targets"), (user_id, character_id, serial)):
@@ -218,12 +236,9 @@ class GachaTransaction:
     def record_draw(self, user_id, request_id, count, result):
         _require_save(self._connection, user_id)
         rows = structured_values.flatten(result)
-        cursor = self._connection.execute(
-            _sql("gachatransaction_record_draw_01"),
-            (user_id, request_id, count),
-        )
-        self._connection.executemany(
-            _sql("insert_gacha_result_node"), ((cursor.lastrowid, *row) for row in rows))
+        cursor = self._connection.add(tables.GachaDraws(None, user_id, request_id, count))
+        self._connection.add_all(
+            tables.GachaResultNodes(cursor.lastrowid, *row) for row in rows)
 
 @contextmanager
 def gacha_transaction(path):
@@ -255,8 +270,8 @@ def create_pool(path, title, kind="stepup"):
             kind = f"stepup{group}"
         elif kind not in POOL_KINDS or is_step(kind) or kind in read_configs(connection):
             raise ValueError("卡池入口无效或已存在")
-        connection.execute(_sql("new_roster"), (roster_kind(kind),))
-        connection.execute(_sql("seed_extra_tab"), (kind, title.strip()))
+        connection.add(tables.DrawRosters(roster_kind(kind), 0), ignore=True)
+        connection.add(tables.DrawPoolConfig(None, kind, title.strip(), "対象の武将から抽選", None, None), ignore=True)
         return {"kind": kind, "title": title.strip()}
 
 
@@ -266,26 +281,26 @@ def delete_pool(path, kind):
 
 
 def delete_locked(connection, kind):
-    if not isinstance(kind, str) or not connection.execute(_sql("delete_draw_config"), (kind,)).rowcount:
+    if not isinstance(kind, str) or not connection.remove(tables.DrawPoolConfig, kind=kind).rowcount:
         raise ValueError("卡池不存在")
     if kind == "boss":
-        connection.execute(_sql("clear_boss_offer"))
-    connection.execute(_sql("clear_daily_draw_limit"), (kind,))
+        connection.remove(tables.BossOffer, id=1)
+    connection.remove(tables.DailyDrawLimits, kind=kind)
     key = roster_kind(kind)
     if not any(roster_kind(other) == key for other in read_configs(connection)):
-        revision = connection.execute(_sql("roster_revision"), (key,)).fetchone()[0]
+        revision = connection.fetch(tables.DrawRosters, tables.DrawRosters.revision, kind=key).fetchone()[0]
         connection.execute(_sql("replace_draw_settings"), (key, revision))
-        connection.execute(_sql("clear_draw_entries"), (key,))
+        connection.remove(tables.DrawMembers, kind=key)
     return {"deleted": kind}
 
 
 def read_roster(connection, kind):
-    if not isinstance(kind, str) or not connection.execute(_sql("draw_config"), (kind,)).fetchone():
+    if not isinstance(kind, str) or not connection.exists(tables.DrawPoolConfig, kind=kind):
         raise ValueError("卡池不存在")
     key = roster_kind(kind)
-    revision = connection.execute(_sql("roster_revision"), (key,)).fetchone()[0]
-    entries = [{"id": char, "weight": weight}
-               for char, weight in connection.execute(_sql("draw_weights"), (key,))]
+    revision = connection.get(tables.DrawRosters, kind=key).revision
+    entries = [{"id": row.char_id, "weight": row.weight}
+               for row in connection.find(tables.DrawMembers, order_by=(tables.DrawMembers.sequence_no,), kind=key)]
     return {"revision": revision, "entries": entries}
 
 
@@ -299,8 +314,8 @@ def replace_entries(connection, kind, rows, expected):
     key = roster_kind(kind)
     if connection.execute(_sql("replace_draw_settings"), (key, expected)).rowcount != 1:
         raise ValueError("卡池已被修改，请重新读取后再编辑")
-    connection.execute(_sql("clear_draw_entries"), (key,))
-    connection.executemany(_sql("insert_draw_entry"), ((key, char, weight) for char, weight in rows))
+    connection.remove(tables.DrawMembers, kind=key)
+    connection.add_all(tables.DrawMembers(None, key, char, weight) for char, weight in rows)
     connection.execute(_sql("close_empty_draw_pools"))
 
 

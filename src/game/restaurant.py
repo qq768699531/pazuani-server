@@ -184,10 +184,6 @@ def give(db, user_id, osyokuji_type):
         return {"manpuku_rate": rate, "osyokujiType": osyokuji_type, "reward": reward}
 
 
-def initialize(db):
-    database.restaurant.initialize_restaurant(db)
-
-
 def _server_date(now):
     if now is None:
         now = server_clock.utc_now()

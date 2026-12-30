@@ -47,7 +47,6 @@ class ExchangeAnitamaTests(unittest.TestCase):
 
     @mock.patch.dict("game.shop_catalog._EXCHANGE_PICTURES", {28: "test_picture"})
     def test_fresh_tabs_and_repeated_exchange_are_independent(self):
-        evolution_inventory.initialize(self.db)
         pages = [self.offers(page) for page in range(3)]
         keys = set()
         for page, rows in enumerate(pages):
@@ -80,7 +79,6 @@ class ExchangeAnitamaTests(unittest.TestCase):
         from database import gift_store
         from game import gifts, shop_limits
 
-        evolution_inventory.initialize(self.db)
         offer = self.offers(1)[0]
         with database.activities.transaction(self.db) as tx:
             wallet.change(tx, "1", anitama=offer["em_price"])

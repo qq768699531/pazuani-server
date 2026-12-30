@@ -2,12 +2,11 @@
 
 import json
 
-from database import core
+from database import core, tables
 
 
-FIELDS = ("stage_id", "stage_name", "area_name", "adv_part_id", "area_consumption", "money",
-          "exp", "bg_id", "bgm_id", "boss_bgm_id", "game_time")
-COLUMNS = ("area_id", "position", *FIELDS, "prerequisites", "enemies", "drops", "options")
+COLUMNS = tables.NormalCampaign.columns()
+FIELDS = COLUMNS[2:-4]
 
 
 def ordinary(db):
@@ -15,17 +14,17 @@ def ordinary(db):
         with core.connect(db) as conn:
             return ordinary(conn)
     rows = []
-    for record in db.execute(f"SELECT {','.join(COLUMNS)} FROM normal_campaign ORDER BY position"):
-        area, _, *fields, requires, enemies, drops, options = record
-        row = dict(json.loads(options), area_id=area, requires=json.loads(requires), enemies=json.loads(enemies))
-        row.update(zip(FIELDS, fields))
-        if drops is not None:
-            row["drops"] = json.loads(drops)
+    for area in db.find(tables.NormalCampaign, order_by=(tables.NormalCampaign.position,)):
+        row = json.loads(area.options)
+        row.update({field: getattr(area, field) for field in FIELDS})
+        row.update(area_id=area.area_id, requires=json.loads(area.prerequisites), enemies=json.loads(area.enemies))
+        if area.drops is not None:
+            row["drops"] = json.loads(area.drops)
         rows.append(row)
     return rows
 
 
 def quest_override(db):
-    row = db.execute("SELECT map_data,boards FROM quest_map_override WHERE id=1").fetchone()
+    row = db.get(tables.QuestMapOverride, id=1)
     if row:
-        return json.loads(row[0]), json.loads(row[1])
+        return json.loads(row.map_data), json.loads(row.boards)

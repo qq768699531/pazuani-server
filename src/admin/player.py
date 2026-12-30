@@ -4,7 +4,7 @@ import math
 import re
 from datetime import datetime
 
-from database import commander, core
+from database import commander, core, tables
 from database.activities import Activities
 from database.core import revision
 from database.restaurant import RestaurantTransaction
@@ -25,8 +25,10 @@ class _PlayerEdit(commander.CommanderTransaction):
                 numeric_rules.load_recovery_rules(self._connection))
 
     def replace_resources(self, user_id, stamina, bp, stamina_anchor, bp_anchor, maximum):
-        self._connection.execute(SQL["update_recovery"], (
-            stamina, bp, stamina_anchor, bp_anchor, maximum, user_id))
+        self._connection.change(
+            tables.PlayerRecovery,
+            dict(stamina=stamina, bp=bp, stamina_anchor=stamina_anchor, bp_anchor=bp_anchor, stamina_max=maximum),
+            user_id=user_id)
 
 
 def _integer(value, label, maximum=2 ** 31 - 1):
@@ -73,14 +75,14 @@ def _section(db, transaction, user_id, section):
         state, _ = snapshot
         values = {"manpuku_rate": state[0], "realtime_countdown_end": bool(state[3])}
         return {"values": values, "revision": revision(snapshot)}
-    row = db.execute(SQL["player_" + section], (user_id,)).fetchone()
+    if section != "preferences":
+        raise ValueError("invalid player section")
+    row = db.get(tables.PlayerPreferences, user_id=user_id)
     if row is None:
         return None
-    if section == "preferences":
-        values = {key: bool(value) for key, value in zip(_PREFERENCES, row, strict=True)}
-    else:
-        raise ValueError("invalid player section")
-    return {"values": values, "revision": revision(row)}
+    flags = tuple(getattr(row, key) for key in _PREFERENCES)
+    values = {key: bool(value) for key, value in zip(_PREFERENCES, flags, strict=True)}
+    return {"values": values, "revision": revision(flags)}
 
 
 def player_state(path, user_id):
@@ -121,7 +123,7 @@ def update_section(path, user_id, section, changes, expected):
         elif section == "preferences":
             for key in _PREFERENCES:
                 _flag(values[key], key)
-            db.execute(SQL["update_preferences"], (*(int(values[key]) for key in _PREFERENCES), user_id))
+            db.change(tables.PlayerPreferences, {key: int(values[key]) for key in _PREFERENCES}, user_id=user_id)
         elif section == "restaurant":
             rate = values["manpuku_rate"]
             if type(rate) not in (int, float) or not math.isfinite(rate) or not 0 <= rate <= 1:
@@ -171,7 +173,11 @@ def update_mail(path, user_id, uid, changes, expected):
                 raise ValueError("only unclaimed mail attachments can be edited")
             for key in ("money", "anitama"):
                 _integer(values[key], f"mail {key}")
-            db.execute(SQL["update_mail_reward"], (values["money"], values["anitama"], user_id, uid))
-        db.execute(SQL["update_mail_content"], (
-            values["subject"], values["body"], date, int(values["is_html"]), int(values["opened"]), user_id, uid))
+            db.change(
+                tables.MailRewards, dict(money=values['money'], anitama=values['anitama']), user_id=user_id,
+                uid=uid, claimed=0)
+        db.change(
+            tables.PlayerMail,
+            dict(subject=values['subject'], body=values['body'], received_at=date, is_html=int(values['is_html']), opened=int(values['opened'])),
+            user_id=user_id, uid=uid)
         return mail_record(db.execute(SQL["edit_mail"], (user_id, uid)).fetchone())

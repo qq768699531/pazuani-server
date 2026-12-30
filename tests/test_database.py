@@ -1,6 +1,5 @@
 import tempfile
 import unittest
-from pathlib import Path
 
 import database
 import database.core
@@ -9,14 +8,9 @@ import database.player
 from database.core import StorageError
 from database.core import StorageConflict, connect
 from tests.mysql_instance import test_db
-from game import character_inventory
-from game import evolution_inventory
 from game import gacha
 from game import mail
 from game import preferences
-from game import recovery
-from game import restaurant
-from game import story_gifts
 from game import wallet
 from . import fixtures
 
@@ -111,8 +105,6 @@ class DatabaseTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             path = test_db(directory)
             database.player.initialize_saves(path)
-            preferences.initialize(path)
-            wallet.initialize(path)
             with self.assertRaises(StorageConflict):
                 preferences.set_picture(path, "missing", 1)
             database.player.create_save(path, "1", 42)
@@ -138,11 +130,9 @@ class DatabaseTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             path = test_db(directory)
             fixtures.create_saves(path, [("a", 1), ("b", 2)])
-            for module in (character_inventory, evolution_inventory, gacha, mail, preferences,
-                           recovery, restaurant, story_gifts, wallet):
-                module.initialize(path)
-            schema = Path(database.core.__file__).with_name("statements.sql").read_text(encoding="utf-8")
-            self.assertNotRegex(schema, r"(?i)\b(?:references\s+\w+|foreign\s+key)\b")
+            from database.tables import MODELS
+            gacha.initialize(path)
+            self.assertFalse(any(model.__table__.foreign_keys for model in MODELS.values()))
             fixtures.insert_wallet(path, "a", 8, 2)
             fixtures.insert_wallet(path, "b", 3, 1)
             preferences.set_picture(path, "a", 1)

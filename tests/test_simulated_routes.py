@@ -35,9 +35,8 @@ class SignedRequestCase(unittest.TestCase):
         temp = tempfile.TemporaryDirectory()
         self.addCleanup(temp.cleanup)
         self.db = test_db(temp.name)
-        for init in (database.player.initialize_saves, character_inventory.initialize,
-                     preferences.initialize, gacha.initialize):
-            init(self.db)
+        database.player.initialize_saves(self.db)
+        gacha.initialize(self.db)
         self.catalog = definitions.catalog()
         fixtures.publish_rarities(self.db, self.catalog)
         for i, user in enumerate(("1", "2", "guest")):

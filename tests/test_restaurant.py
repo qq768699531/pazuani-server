@@ -53,9 +53,6 @@ class RestaurantTests(unittest.TestCase):
         clock.start()
         self.addCleanup(clock.stop)
         fixtures.create_saves(self.db, [("a", 1), ("b", 2)])
-        wallet.initialize(self.db)
-        restaurant.initialize(self.db)
-        character_inventory.initialize(self.db)
         self.starter = {"char_id": 1, "serial_no": 0, "lv": 1, "exp": 0, "awake_param": {},
                         "param": {"rarity_id": 0, "em_id": 1, "em_name": "角色一", "em_spat": {}, "em_cnat": {}, "em_cnat2": {}}}
         fixtures.publish_rarities(self.db, {1: self.starter})
@@ -76,7 +73,6 @@ class RestaurantTests(unittest.TestCase):
     def test_admin_fullness_is_effective_today_without_reopening_rewards(self):
         from admin import player as admin_player
         from game import preferences
-        preferences.initialize(self.db)
         self.set_fullness("a", 0.3)
         day = int(self.now.timestamp()) // 86400
         with database.restaurant.restaurant_transaction(self.db, write=True) as tx:
@@ -171,7 +167,6 @@ class RestaurantTests(unittest.TestCase):
 
     def test_initialization_is_repeatable_and_deletion_clears_state(self):
         restaurant.home(self.db, "a", False, now=self.now)
-        restaurant.initialize(self.db)
         for rate in (-0.01, 1.01, "bad"):
             with self.subTest(rate=rate), self.assertRaises(StorageConflict):
                 self.set_fullness("a", rate)

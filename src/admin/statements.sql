@@ -11,17 +11,11 @@ SELECT DISTINCT model_id FROM character_models WHERE model_id BETWEEN 1 AND 2147
 SELECT type_index + 1 FROM special_types WHERE type_index BETWEEN 0 AND 19
 
 -- name: list_characters
+WITH filtered AS (
 SELECT c.id, c.name, c.star_id,
        COALESCE(CAST(JSON_EXTRACT(?6, CONCAT('$."', c.star_id, '"')) AS SIGNED), s.star_level) AS display_level, p.em_attribute,
        k.special_id, k.skill_1, k.skill_2, k.skill_3, k.skill_4,
        o.geo, o.attribute, o.icon_id, o.effect_id, c.collection_no, g.max_slots
-{source}
-ORDER BY {order}, c.id LIMIT ? OFFSET ?
-
--- name: count_characters
-SELECT count(*) {source}
-
--- name: character_source
 FROM characters c JOIN character_parameters p ON p.id = c.id
 JOIN character_skills k ON k.id = c.id
 LEFT JOIN stars s ON s.star_id = c.star_id
@@ -33,47 +27,29 @@ AND (?4 IS NULL OR p.em_attribute = ?4)
 AND (?5 IS NULL OR COALESCE(CAST(JSON_EXTRACT(?6, CONCAT('$."', c.star_id, '"')) AS SIGNED), s.star_level) = ?5)
 AND (?7 IS NULL OR c.id >= ?7) AND (?8 IS NULL OR c.id <= ?8)
 AND (?9 IS NULL OR c.collection_no >= ?9) AND (?10 IS NULL OR c.collection_no <= ?10)
-
--- name: grace_capability
-SELECT max_slots FROM character_grace_capabilities WHERE char_id=?
-
--- name: update_grace_capability
-INSERT INTO character_grace_capabilities (char_id, max_slots) VALUES (?, ?)
-ON DUPLICATE KEY UPDATE max_slots=VALUES(max_slots)
-
--- name: delete_grace_capability
-DELETE FROM character_grace_capabilities WHERE char_id=?
-
--- name: update_character_name
-UPDATE characters SET name = ?, star_id = ?, collection_no = ? WHERE id = ?
-
--- name: temporary_collection_number
-UPDATE characters SET collection_no = ? WHERE id = ?
-
--- name: update_character_parameters
-UPDATE character_parameters SET em_attribute = ?, em_grace_max = ? WHERE id = ?
-
--- name: update_character_skills
-UPDATE character_skills SET skill_1 = ?, skill_2 = ?, skill_3 = ?, skill_4 = ? WHERE id = ?
-
--- name: update_character_statistics
-UPDATE character_parameters SET em_hpmini=?, em_hpmax=?, em_atmini=?, em_atmax=?, em_remini=?, em_remax=?, em_maxlv=?, em_hprate=?, em_atrate=?, em_rerate=?, em_defrate=?, cost=?, em_hpnow=? WHERE id=?
-
--- name: update_character_model
-UPDATE character_models SET model_id=?, awake_model_id=?, costume_model_id=? WHERE id=?
-
--- name: update_character_initial_values
-UPDATE character_parameters SET awake_hp_up=?, awake_atk_up=?, awake_rec_up=?, awake_lv=?, awake_cost=?, awake_lv_max=? WHERE id=?
+), numbered AS (
+    SELECT filtered.*, ROW_NUMBER() OVER (ORDER BY
+        CASE WHEN ?11='id' AND ?12=0 THEN id END ASC,
+        CASE WHEN ?11='id' AND ?12=1 THEN id END DESC,
+        CASE WHEN ?11='name' AND ?12=0 THEN LOWER(name) END ASC,
+        CASE WHEN ?11='name' AND ?12=1 THEN LOWER(name) END DESC,
+        CASE WHEN ?11='collection_no' AND ?12=0 THEN collection_no END ASC,
+        CASE WHEN ?11='collection_no' AND ?12=1 THEN collection_no END DESC,
+        CASE WHEN ?11='attribute' AND ?12=0 THEN em_attribute END ASC,
+        CASE WHEN ?11='attribute' AND ?12=1 THEN em_attribute END DESC,
+        CASE WHEN ?11='star_level' AND ?12=0 THEN display_level END ASC,
+        CASE WHEN ?11='star_level' AND ?12=1 THEN display_level END DESC, id) AS row_no
+    FROM filtered
+)
+SELECT total, id,name,star_id,display_level,em_attribute,special_id,skill_1,skill_2,skill_3,skill_4,
+       geo,attribute,icon_id,effect_id,collection_no,max_slots
+FROM (SELECT COUNT(*) AS total FROM filtered) totals
+LEFT JOIN numbered ON row_no > ? AND row_no <= ?
+ORDER BY row_no
 
 -- name: orphaned_story_model
 SELECT EXISTS(SELECT 1 FROM story_characters WHERE model_id=?)
    AND NOT EXISTS(SELECT 1 FROM character_models WHERE id<>? AND model_id=?)
-
--- name: update_skill_effect
-UPDATE skill_effects SET em_cnattypeid=?, em_cnat_pink=?, em_cnat_countup=?, em_cnat_ci=?, em_cnat_red=?, em_cnat_blue=?, em_cnat_green=?, em_cnat_yellow=?, em_cnat_purple=?, em_cnat_leaderat=?, em_cnat_friendat=?, em_cnat_leaderdf=?, em_cnat_dropdaruma=?, em_cnat_dropitem=?, em_cnat_dropbox=?, em_cnat_bossget=?, em_cnat_cf=? WHERE id=?
-
--- name: update_special_effect
-UPDATE special_effects SET em_geo=?, em_spattribute=?, em_spaticonid=?, em_spateffectid=? WHERE id=?
 
 -- name: affected_star_owners
 SELECT COUNT(DISTINCT user_id) FROM character_instances WHERE char_id=?
@@ -89,74 +65,39 @@ SELECT EXISTS(SELECT 1 FROM player_saves)
     OR EXISTS(SELECT 1 FROM starter_selections)
     OR EXISTS(SELECT 1 FROM tutorial_mission_enemies)
 
--- name: update_special_override
-INSERT INTO character_special_overrides (id, geo, attribute, icon_id, effect_id) VALUES (?, ?, ?, ?, ?)
-ON DUPLICATE KEY UPDATE geo=VALUES(geo), attribute=VALUES(attribute),
-icon_id=VALUES(icon_id), effect_id=VALUES(effect_id)
-
 -- name: list_players
-SELECT user_id, character_id {source}
-ORDER BY {order}, user_id LIMIT ? OFFSET ?
-
--- name: count_players
-SELECT count(*) {source}
-
--- name: player_source
+WITH filtered AS (
+SELECT user_id, character_id
 FROM player_saves
 WHERE (?1 = '' OR instr(lower(user_id), lower(?1)) > 0)
 AND (?2 IS NULL OR character_id = ?2)
 AND (?3 IS NULL OR character_id >= ?3) AND (?4 IS NULL OR character_id <= ?4)
-
--- name: player
-SELECT user_id, character_id FROM player_saves WHERE user_id = ?
-
--- name: wallet
-SELECT money, anitama FROM player_wallets WHERE user_id = ?
-
--- name: update_wallet
-UPDATE player_wallets SET money = ?, anitama = ? WHERE user_id = ?
+), numbered AS (
+    SELECT filtered.*, ROW_NUMBER() OVER (ORDER BY
+        CASE WHEN ?5='user_id' AND ?6=0 THEN user_id END ASC,
+        CASE WHEN ?5='user_id' AND ?6=1 THEN user_id END DESC,
+        CASE WHEN ?5='character_id' AND ?6=0 THEN character_id END ASC,
+        CASE WHEN ?5='character_id' AND ?6=1 THEN character_id END DESC, user_id) AS row_no
+    FROM filtered
+)
+SELECT total, user_id,character_id
+FROM (SELECT COUNT(*) AS total FROM filtered) totals
+LEFT JOIN numbered ON row_no > ? AND row_no <= ?
+ORDER BY row_no
 
 -- name: player_items
 SELECT i.item_id, COALESCE(m.name, i.name), i.num FROM player_items i
 LEFT JOIN item_master m ON m.item_id=i.item_id AND m.use_item_id=i.use_item_id
 WHERE i.user_id = ? ORDER BY i.item_id LIMIT 200
 
--- name: update_player_item
-UPDATE player_items SET num = ? WHERE user_id = ? AND item_id = ?
-
--- name: player_item
-SELECT num FROM player_items WHERE user_id = ? AND item_id = ?
-
 -- name: player_mail
 SELECT m.uid, m.subject, m.body, m.received_at, m.is_html, m.opened, r.money, r.anitama, r.claimed, r.item_id, r.item_num
 FROM player_mail m LEFT JOIN mail_rewards r ON r.user_id = m.user_id AND r.uid = m.uid
 WHERE m.user_id = ? ORDER BY m.received_at DESC, m.uid DESC LIMIT 100
 
--- name: update_skill_text
-UPDATE skills SET name = ?, description = ? WHERE id = ?
-
--- name: update_special_text
-UPDATE specials SET name = ?, description = ? WHERE id = ?
-
--- name: player_preferences
-SELECT awake_picture, rem_gacha, rem_gacha_10, rem_gacha_boss, rem_battle, rem_friend, rem_help, rem_evo FROM player_preferences WHERE user_id = ?
-
--- name: update_preferences
-UPDATE player_preferences SET awake_picture=?, rem_gacha=?, rem_gacha_10=?, rem_gacha_boss=?,
-rem_battle=?, rem_friend=?, rem_help=?, rem_evo=? WHERE user_id=?
-
--- name: update_recovery
-UPDATE player_recovery SET stamina = ?, bp = ?, stamina_anchor = ?, bp_anchor = ?, stamina_max = ? WHERE user_id = ?
-
 -- name: edit_mail
 SELECT m.subject, m.body, m.received_at, m.is_html, m.opened, r.money, r.anitama, r.claimed, r.item_id, r.item_num
 FROM player_mail m LEFT JOIN mail_rewards r ON r.user_id=m.user_id AND r.uid=m.uid WHERE m.user_id=? AND m.uid=?
-
--- name: update_mail_content
-UPDATE player_mail SET subject=?, body=?, received_at=?, is_html=?, opened=? WHERE user_id=? AND uid=?
-
--- name: update_mail_reward
-UPDATE mail_rewards SET money=?, anitama=? WHERE user_id=? AND uid=? AND claimed=0
 
 -- name: count_instances
 SELECT COUNT(*) FROM character_instances WHERE user_id=?
@@ -185,11 +126,11 @@ WHERE i.user_id=? AND NOT EXISTS (
     WHERE (s.user_id,s.char_id,s.serial_no) = (i.user_id,i.char_id,i.serial_no))
 ORDER BY i.char_id,i.serial_no
 
--- name: lock_character_statistics
-SELECT id FROM character_parameters WHERE id=?
-
 -- name: instance_definition
 SELECT c.name, p.em_maxlv, g.max_slots FROM characters c
 LEFT JOIN character_parameters p ON p.id=c.id
 LEFT JOIN character_grace_capabilities g ON g.char_id=c.id
 WHERE c.id=?
+
+-- name: has_skill_type
+SELECT 1 FROM skill_types WHERE type_index=?

@@ -287,7 +287,6 @@ class WireProtocolTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             db = test_db(directory)
             database.player.initialize_saves(db)
-            character_inventory.initialize(db)
             database.player.create_save(db, "1", 7)
             catalog = character_definitions.load(db)
             catalog = {identifier: catalog[identifier] for identifier in (7, 9)}

@@ -1,11 +1,6 @@
-from .core import _require_save, _sql, connect
+from .core import _require_save, _sql, _write_transaction, connect
+from .tables import PlayerPreferences
 
-def initialize_preferences(path):
-    with connect(path) as connection:
-        connection.execute(
-            _sql("initialize_preferences_01")
-        )
-        connection.commit()
 
 def read_preferences(path, user_id):
     with connect(path) as connection:
@@ -13,22 +8,17 @@ def read_preferences(path, user_id):
             _sql("read_preferences_01"), (user_id,)
         ).fetchone()
 
+
 def update_picture_preference(path, user_id, value):
-    with connect(path) as connection:
-        connection.execute(_sql("begin_write_transaction"))
+    with _write_transaction(path) as connection:
         _require_save(connection, user_id)
-        connection.execute(
-            _sql("update_picture_preference_01"),
-            (user_id, value),
-        )
-        connection.commit()
+        connection.sync(PlayerPreferences(user_id, awake_picture=value), only=(PlayerPreferences.awake_picture,))
+
 
 def update_remote_preferences(path, user_id, values):
-    with connect(path) as connection:
-        connection.execute(_sql("begin_write_transaction"))
+    p = PlayerPreferences
+    flags = (p.rem_gacha, p.rem_gacha_10, p.rem_gacha_boss, p.rem_battle, p.rem_friend, p.rem_help, p.rem_evo)
+    with _write_transaction(path) as connection:
         _require_save(connection, user_id)
-        connection.execute(
-            _sql("update_remote_preferences_01"),
-            (user_id, *values),
-        )
-        connection.commit()
+        changes = {field.key: value for field, value in zip(flags, values, strict=True)}
+        connection.sync(p(user_id, **changes), only=flags)

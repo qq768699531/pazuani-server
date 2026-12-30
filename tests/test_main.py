@@ -290,7 +290,6 @@ class MainServerTests(unittest.TestCase):
                 self.assertFalse(request(get_path, {**query, "em_id": 2})["auto_sell"])
                 self.assertIsNone(request(update_path, {**user, "em_id": 1,
                                                        "auto_sell": False, "auto_awake": True}))
-                character_inventory.initialize(server.db)
                 self.assertEqual(request(get_path, query),
                                  {**defaults, "auto_sell": False, "auto_awake": True,
                                   "manpuku_rate": 0.75})
@@ -875,7 +874,7 @@ class MainServerTests(unittest.TestCase):
             runtime = Path(directory) / "runtime"
             with (mock.patch.object(account_server.AccountServer, "serve_forever"),
                   mock.patch.object(server_main.logging, "basicConfig")):
-                run_isolated(runtime)
+                run_isolated(runtime, port=0)
             db = test_db(runtime)
             db.mysql.verify()
             import database

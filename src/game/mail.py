@@ -19,10 +19,6 @@ MAX_INT = 2 ** 31 - 1
 UNAVAILABLE_ATTACHMENT = "現在この添付品を受け取れません。\n時間をおいて再度開いてください。"
 
 
-def initialize(db):
-    database.mail.initialize_mail_rewards(db)
-
-
 def deliver(db, user_id, uid, subject, body, received_at, is_html, *, money=0, anitama=0):
     """本地投递；相同 uid 与内容可重试，内容冲突时不覆盖已有邮件。"""
     if (not isinstance(uid, str) or not uid

@@ -1,12 +1,7 @@
 from contextlib import contextmanager
-from .core import _require_save, _sql, _write_transaction, connect
 
-def initialize_recovery(path):
-    with connect(path) as connection:
-        connection.execute(
-            _sql("initialize_recovery_01")
-        )
-        connection.commit()
+from . import tables
+from .core import _require_save, _sql, _write_transaction
 
 class RecoveryTransaction:
     def __init__(self, connection):
@@ -23,20 +18,22 @@ class RecoveryTransaction:
         ).fetchone() is not None
 
     def read(self, user_id):
-        return self._connection.execute(
-            _sql("recoverytransaction_read_01"), (user_id,)
-        ).fetchone()
+        row = self._connection.get(tables.PlayerRecovery, user_id=user_id)
+        if row is not None:
+            return (row.stamina, row.stamina_anchor, row.bp, row.bp_anchor,
+                    row.stamina_max, row.stamina_interval, row.bp_max, row.bp_interval)
 
     def save(self, user_id, stamina, stamina_anchor, bp, bp_anchor, policy):
         _require_save(self._connection, user_id)
-        self._connection.execute(
-            _sql("recoverytransaction_save_01"),
-            (user_id, stamina, stamina_anchor, bp, bp_anchor, *policy)
-        )
+        state = tables.PlayerRecovery
+        self._connection.sync(state(user_id, stamina, stamina_anchor, bp, bp_anchor, *policy),
+                              only=(state.stamina, state.stamina_anchor, state.bp, state.bp_anchor))
 
     def increase_stamina_cap(self, user_id, old_policy, new_cap):
-        changed = self._connection.execute(
-            _sql("recoverytransaction_increase_stamina_cap"), (new_cap, user_id, *old_policy)
+        stamina_max, stamina_interval, bp_max, bp_interval = old_policy
+        changed = self._connection.change(
+            tables.PlayerRecovery, dict(stamina_max=new_cap), user_id=user_id,
+            stamina_max=stamina_max, stamina_interval=stamina_interval, bp_max=bp_max, bp_interval=bp_interval
         ).rowcount
         if changed != 1:
             raise LookupError("recovery policy changed")

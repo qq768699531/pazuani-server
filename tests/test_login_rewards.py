@@ -10,7 +10,6 @@ from .test_simulated_routes import SignedRequestCase
 class LoginRewardTests(SignedRequestCase):
     def setUp(self):
         super().setUp()
-        mail.initialize_mail_rewards(self.db)
         player.mark_tutorial_complete(self.db, "1")
         self.clock = self.enterContext(mock.patch("game.server_clock.unix_seconds"))
         self.time(1)

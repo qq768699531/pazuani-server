@@ -3,7 +3,9 @@ from uuid import uuid4
 
 from contextlib import contextmanager
 
-from . import core
+from sqlalchemy import select
+
+from . import core, tables
 from .core import _sql, shared_reader
 
 CAMPAIGN = ("id", "kind", "title", "msg", "starts", "ends", "days")
@@ -47,13 +49,23 @@ def claim_reader(connection):
 
 
 def campaigns(conn, now=None):
-    cursor = (conn.execute(_sql("gift_campaigns")) if now is None else
-              conn.execute(_sql("gift_active"), (now, now)))
-    rows = [dict(zip(CAMPAIGN, row, strict=True)) for row in cursor]
-    for row in rows:
-        row["rewards"] = [dict(zip(REWARD, r, strict=True))
-                          for r in conn.execute(_sql("gift_rewards"), (row["id"],))]
-    return rows
+    campaign, reward = tables.GiftCampaigns, tables.GiftRewards
+    statement = (select(campaign, reward.ordinal, reward.kind.label("reward_kind"),
+                        reward.resource_id, reward.amount, reward.unit_level)
+                 .outerjoin(reward, reward.campaign == campaign.id)
+                 .order_by(campaign.position_no, reward.ordinal))
+    if now is not None:
+        statement = statement.where(campaign.starts <= now, campaign.ends > now)
+    rows = {}
+    for row in conn.mappings(statement):
+        key = row["id"]
+        if key not in rows:
+            rows[key] = dict(id=key, kind=row["kind"], title=row["title"], msg=row["msg"],
+                             starts=row["starts"], ends=row["ends"], days=row["offline_days"], rewards=[])
+        if row["ordinal"] is not None:
+            rows[key]["rewards"].append(dict(kind=row["reward_kind"], id=row["resource_id"],
+                                             amount=row["amount"], level=row["unit_level"]))
+    return list(rows.values())
 
 
 def validate_character_level(level, maximum):
@@ -77,23 +89,26 @@ def check_scheduled_rewards(reader, character, now, *, maximum=None, collection_
 
 
 def materials(conn):
-    return [dict(zip(MATERIAL, row, strict=True)) for row in conn.execute(_sql("gift_materials"))]
+    return [dict(zip(MATERIAL, row, strict=True)) for row in conn.fetch(
+                        tables.GiftMaterials, order_by=(tables.GiftMaterials.id,))]
 
 
 def items(conn):
-    return {r[0]: tuple(r[1:]) for r in conn.execute(_sql("list_item_master"))}
+    return {r[0]: tuple(r[1:]) for r in conn.fetch(tables.ItemMaster, order_by=(tables.ItemMaster.item_id,))}
 
 
 def item_balance(conn, user, key):
-    return conn.execute(_sql("gift_item_balance"), (user, key)).fetchone()
+    return conn.fetch(
+               tables.PlayerItems, tables.PlayerItems.num, tables.PlayerItems.use_item_id, user_id=user,
+               item_id=key).fetchone()
 
 
 def put_item(conn, user, key, total, props):
-    conn.execute(_sql("put_item_01"), (user, key, total, *props))
+    conn.sync(tables.PlayerItems(user, key, total, *props))
 
 
 def revision(conn):
-    return str(conn.execute(_sql("gift_revision")).fetchone()[0])
+    return str(conn.fetch(tables.GiftRevision, tables.GiftRevision.revision, id=1).fetchone()[0])
 
 
 def material_conflicts(held, configured):
@@ -128,12 +143,11 @@ def replace(conn, rows, definitions, expected, *, now):
         if old["kind"] == "return" and old["ends"] <= now < row["ends"]:
             conn.execute(_sql("gift_retire_eligibility"), ("gift.earned." + key, "gift.claimed." + key))
             row["id"] = uuid4().hex
-    for key in ("gift_clear_rewards", "gift_clear_campaigns", "gift_clear_materials"):
-        conn.execute(_sql(key))
-    for mat in definitions:
-        conn.execute(_sql("gift_insert_material"), tuple(mat[k] for k in MATERIAL))
-    for pos, row in enumerate(rows):
-        conn.execute(_sql("gift_insert_campaign"), (row["id"], pos, *(row[k] for k in CAMPAIGN[1:])))
-        conn.executemany(_sql("gift_insert_reward"), [
-            (row["id"], i, *(reward[k] for k in REWARD)) for i, reward in enumerate(row["rewards"])])
+    conn.replace_all(tables.GiftMaterials, (tables.GiftMaterials(**mat) for mat in definitions))
+    conn.replace_all(tables.GiftCampaigns, (
+        tables.GiftCampaigns(row["id"], pos, *(row[k] for k in CAMPAIGN[1:]))
+        for pos, row in enumerate(rows)))
+    conn.replace_all(tables.GiftRewards, (
+        tables.GiftRewards(row["id"], i, *(reward[k] for k in REWARD))
+        for row in rows for i, reward in enumerate(row["rewards"])))
     conn.execute(_sql("gift_advance"))

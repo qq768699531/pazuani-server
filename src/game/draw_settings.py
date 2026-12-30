@@ -1,9 +1,10 @@
 """初始卡池与后台发布共用同一套开放条件和事务校验。"""
 
+from database import tables
 from database.activities import Activities
-from database.core import _sql, _write_transaction, revision
+from database.core import _write_transaction, revision
 from database.gacha import (
-    SHARED_PANEL_KINDS, DrawConfig, boss_configuration, boss_cost, boss_offer,
+    SHARED_PANEL_KINDS, close_shared_pools, config as draw_config, boss_configuration, boss_cost, boss_offer,
     draw_cost, read_configs, replace_entries, roster_kind, set_boss_offer, set_daily_free,
 )
 from game import server_clock
@@ -26,10 +27,10 @@ def read(db, kind, eligible=None):
         config, weights, (price, stock) = boss_configuration(db)
         cost = boss_cost(price, stock)
     else:
-        row = db.execute(_sql("gacha_config"), (kind,)).fetchone()
-        if row is None:
-            raise ValueError("未知卡池类型")
-        config = DrawConfig(*row)
+        try:
+            config = draw_config(db, kind)
+        except LookupError:
+            raise ValueError("未知卡池类型") from None
         weights = Activities(db).draw_weights(kind)
         cost = draw_cost(db, kind)
     now = server_clock.unix_seconds()
@@ -76,7 +77,7 @@ def update(db, changes, expected, kind, eligible):
         if (set(changes) != {"enabled", "switch_token"} or not conflicts
                 or changes["switch_token"] != current["switch_token"]):
             raise ValueError("共用入口的卡池已变化，请重新确认")
-        db.executemany(_sql("close_shared_pool"), [(other,) for other in conflicts])
+        close_shared_pools(db, conflicts)
     elif conflicts:
         raise ValueError("共用入口的开放时间与「" + next(iter(conflicts.values())).title + "」重叠")
     if kind == "boss":
@@ -89,8 +90,10 @@ def update(db, changes, expected, kind, eligible):
             set_boss_offer(db, values["price"], values["stock"])
     if "daily_free" in changes:
         set_daily_free(db, kind, changes["daily_free"])
-    db.execute(_sql("update_gacha_config"), (
-        values["title"], values["description"], start, end, int(values["enabled"]), kind))
+    db.change(
+        tables.DrawPoolConfig,
+        dict(title=values['title'], description=values['description'], starts_at=start, ends_at=end, enabled=int(values['enabled'])),
+        kind=kind)
     result = read(db, kind, eligible)
     result["closed"] = list(conflicts)
     return result
@@ -104,9 +107,11 @@ def seed_rosters(path, rosters, *, open_tabs=None):
         for kind, roster in rosters.items():
             if kind not in available or kind in published:
                 continue
-            if connection.execute(_sql("roster_revision"), (kind,)).fetchone()[0] != 0:
+            if connection.fetch(tables.DrawRosters, tables.DrawRosters.revision, kind=kind).fetchone()[0] != 0:
                 continue
-            if connection.execute(_sql("draw_weights"), (kind,)).fetchone():
+            if connection.fetch(
+                   tables.DrawMembers, tables.DrawMembers.char_id, tables.DrawMembers.weight,
+                   order_by=(tables.DrawMembers.sequence_no,), kind=kind).fetchone():
                 continue
             if kind == "boss" and boss_offer(connection) != (None, None):
                 continue

@@ -4,7 +4,7 @@ from contextlib import closing
 from pathlib import Path
 
 from database import mysql_definitions
-from database.mysql_store import Pool, PRIMARY, BACKUP, TABLES, PLAYER_TABLES, MYSQL, game_tables, directus_table
+from database.mysql_store import Pool, PRIMARY, BACKUP, TABLES, PLAYER_TABLES, game_tables, directus_table
 
 
 def copy_empty(pool, *, restore=False):
@@ -62,7 +62,8 @@ def add_boss_offer(pool):
         if set(tables) not in (TABLES, TABLES - {"boss_offer"}, PLAYER_TABLES, PLAYER_TABLES - {"boss_offer"}) or set(tables.values()) != {"InnoDB"}:
             raise ValueError("unexpected player schema")
         if "boss_offer" not in tables:
-            cur.execute(MYSQL["create_boss_offer"])
+            from database.tables import BossOffer
+            BossOffer.__table__.create(pool.engine)
         cur.execute("SELECT column_name,data_type FROM information_schema.columns "
                     "WHERE table_schema=DATABASE() AND table_name='boss_offer' ORDER BY ordinal_position")
         if list(cur.fetchall()) != [("id", "int"), ("price", "int"), ("stock", "int")]:

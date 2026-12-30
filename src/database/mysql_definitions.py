@@ -4,10 +4,16 @@ from collections import Counter
 import json
 from pathlib import Path
 
+from sqlalchemy import MetaData, inspect, select
+
+from . import core
+from .rows import Definition
+from .tables import MODELS
+
+
 SEED = Path(__file__).with_name("seed.json")
-DDL = [part.strip() for part in Path(__file__).with_suffix(".sql").read_text(encoding="utf8").split(";")
-       if part.strip()]
-TABLES = {sql.split()[2] for sql in DDL}
+_SQL = core.load_statements(Path(__file__).with_suffix(".sql"))
+TABLES = {name for name, model in MODELS.items() if issubclass(model, Definition)}
 CHARACTER_RULES = {"character_appearances", "battle_profiles", "evolution_routes", "evolution_recipes"}
 GAME_RULES = {"normal_campaign", "awakening_rules", "quest_map_override"}
 
@@ -20,50 +26,46 @@ def seed_data():
 
 
 def import_catalog(pool, *, check_only=False):
-    return _import_tables(pool, TABLES, check_only=check_only)
+    return _import_tables(pool, TABLES, None if check_only else _SQL["publish_catalog"])
 
 
 def import_game_rules(pool, missing):
     """整组建表，拒绝覆盖已有定义或接续未完成的导入。"""
     if missing not in (GAME_RULES, GAME_RULES | CHARACTER_RULES):
         raise ValueError("expected a complete group of missing game rule tables")
-    return _import_tables(pool, missing, check_only=False)
+    return _import_tables(pool, missing, _SQL["publish_game_rules"] if missing == GAME_RULES else _SQL["publish_rules"])
 
 
-def _import_tables(pool, tables, *, check_only):
+def _import_tables(pool, tables, publish):
     source = seed_data()
-    seed = {key: source[key] for key in sorted(tables)}
-    data = {key: [tuple(row) for row in entry["rows"]] for key, entry in seed.items()}
-    columns = {key: entry["columns"] for key, entry in seed.items() if entry["columns"]}
-    with pool.lease() as conn, conn.cursor() as cur:
-        cur.execute("SELECT table_name FROM information_schema.tables WHERE table_schema=DATABASE()")
-        existing = {row[0] for row in cur}
-        if check_only:
+    data = {}
+    for name in sorted(tables):
+        model = MODELS[name]
+        entry = source[name]
+        if entry["columns"] is not None and tuple(entry["columns"]) != model.columns():
+            raise ValueError(f"definition column mismatch in {name}")
+        data[name] = [model(*row) for row in entry["rows"]]
+
+    with pool.engine.begin() as conn:
+        existing = set(inspect(conn).get_table_names())
+        if publish is None:
             if not tables <= existing:
                 raise ValueError("incomplete definition tables")
-            prefix = ""
+            targets = {name: MODELS[name].__table__ for name in data}
         else:
-            prefix = "pending_"
-            if existing & (tables | {prefix + name for name in tables}):
+            if any(name.removeprefix("pending_") in tables for name in existing):
                 raise ValueError("existing definitions or unfinished import")
-            for sql in DDL:
-                if sql.split()[2] not in tables:
-                    continue
-                cur.execute(sql.replace("CREATE TABLE ", "CREATE TABLE " + prefix, 1))
-        for table, rows in data.items():
-            name = prefix + table
-            if table in columns:
-                cur.execute(f"SELECT * FROM `{name}` LIMIT 0")
-                if columns[table] != [field[0] for field in cur.description]:
-                    raise ValueError(f"definition column mismatch in {table}")
-            if not check_only and rows:
-                markers = ",".join(["%s"] * len(rows[0]))
-                cur.executemany(f"INSERT INTO `{name}` VALUES ({markers})", rows)
-            cur.execute(f"SELECT * FROM `{name}`")
-            if Counter(rows) != Counter(cur.fetchall()):
-                raise ValueError(f"definition mismatch in {table}")
-        if not check_only:
-            conn.commit()
-            cur.execute("RENAME TABLE " + ", ".join(
-                f"`{prefix}{name}` TO `{name}`" for name in sorted(tables)))
+            pending = MetaData()
+            targets = {name: MODELS[name].__table__.to_metadata(pending, name=f"pending_{name}")
+                       for name in data}
+            pending.create_all(conn, checkfirst=False)
+        for name, rows in data.items():
+            target = targets[name]
+            if publish and rows:
+                conn.execute(target.insert(), [row.record() for row in rows])
+            if Counter(row.values() for row in rows) != Counter(conn.execute(select(target))):
+                raise ValueError(f"definition mismatch in {name}")
+        if publish:
+            # MySQL 的一次 RENAME TABLE 原子发布整组，不能逐表替换。
+            conn.exec_driver_sql(publish)
     return {name: len(rows) for name, rows in data.items()}

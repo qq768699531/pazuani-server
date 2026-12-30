@@ -72,7 +72,6 @@ class CharacterDetailSimulationTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             db = test_db(directory)
             fixtures.create_saves(db, [("owner", 0), ("other", 0)])
-            character_inventory.initialize(db)
             character = character_definitions.stock_character(character_definitions.load(db), 1, 1, db=db)
             character_inventory.grant(db, "owner", character)
             owner_stock = character_inventory.stock(db, "owner")

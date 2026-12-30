@@ -2,6 +2,7 @@
 import unittest
 
 
+from database import tables
 from database.core import connect
 class MySQLTests(unittest.TestCase):
     def test_serving_never_inspects_or_provisions_tables(self):
@@ -70,7 +71,7 @@ class MySQLTests(unittest.TestCase):
         db.execute(records.SQL["begin_write"])
         execute = db.db.cursor.return_value.execute
         admin_definitions._statistics_catalog(db, 3)
-        self.assertIn("WHERE id=%s FOR UPDATE", execute.call_args_list[0].args[0])
+        self.assertIn("WHERE character_parameters.id = %s FOR UPDATE", execute.call_args_list[0].args[0])
         for call in execute.call_args_list[1:]:
             self.assertNotIn("FOR UPDATE", call.args[0])
         execute.reset_mock()
@@ -80,7 +81,7 @@ class MySQLTests(unittest.TestCase):
         execute.reset_mock()
         changes[0]["changes"] = {"lv": 2}
         with patch.object(numeric_rules, "load_character_progression",
-                          side_effect=lambda reader: reader.execute(definitions._SQL["select_character_progression_rules"])):
+                          side_effect=lambda reader: reader.fetch(tables.CharacterProgressionRules)):
             admin_inventory._edit_definitions(db, changes)
         self.assertEqual(execute.call_count, 3)
         self.assertIn("character_progression_rules", execute.call_args.args[0])
@@ -116,7 +117,7 @@ class MySQLTests(unittest.TestCase):
         self.assertIsNone(tx.starter_state("user"))
         self.assertFalse(tx.begin_starter_save("user", 0, 41))
         self.assertEqual(tx.starter_state("user", current=True), (41, 0, 1))
-        tx.initial_definitions().execute(definitions._SQL["select_home_menu_rules"])
+        tx.initial_definitions().fetch(tables.HomeMenuRules)
         first, insert, reread, config = [call.args[0] for call in cursor.execute.call_args_list]
         self.assertTrue(insert.startswith("INSERT IGNORE INTO player_saves"))
         self.assertEqual(first + " FOR SHARE", reread)
@@ -214,7 +215,7 @@ class MySQLTests(unittest.TestCase):
             raw = MagicMock()
             db = Session(raw)
             cursor = raw.cursor.return_value
-            cursor.fetchone.side_effect = [("Boss", "", None, None, 1), (120, 17)]
+            cursor.fetchone.side_effect = [(1, "boss", "Boss", "", None, None, 1), (120, 17)]
             if mode != "panel":
                 db.execute(core._sql("begin_write_transaction"))
             if mode == "grant":
@@ -227,8 +228,8 @@ class MySQLTests(unittest.TestCase):
             self.assertEqual(len(calls), 3)
             for call, table in zip(calls, ("draw_pool_config", "draw_members", "boss_offer")):
                 sql, args = call.args
-                self.assertIn("FROM " + table + " WHERE", sql)
-                self.assertEqual(args, () if table == "boss_offer" else ("boss",))
+                self.assertIn(f"FROM {table} WHERE", " ".join(sql.split()))
+                self.assertEqual(args, (1,) if table == "boss_offer" else ("boss",))
                 self.assertEqual(sql.partition(" FOR ")[1] + sql.partition(" FOR ")[2], suffix)
 
     def test_game_rejects_remote_mysql(self):
@@ -279,12 +280,13 @@ class MySQLTests(unittest.TestCase):
         pool = MagicMock()
         db = MySQLDatabase(pool, Path("."), Path("."))
         conn = pool.connection.return_value.__enter__.return_value
-        conn.execute.return_value.rowcount = 0
+        conn.change.return_value.rowcount = 0
         with self.assertRaisesRegex(ValueError, "剧情已被"):
             story_store.save(db, dict(revision=7, parts={}, actors={}, scripts={}), 7)
-        sql, (version, raw, expected) = conn.execute.call_args.args
-        self.assertIn("WHERE id=1 AND revision=?", sql)
-        self.assertEqual((version, json.loads(raw)["revision"], expected), (8, 8, 7))
+        model, changes = conn.change.call_args.args
+        self.assertIs(model, tables.StoryEdits)
+        self.assertEqual(conn.change.call_args.kwargs, dict(id=1, revision=7))
+        self.assertEqual((changes["revision"], json.loads(changes["payload"])["revision"]), (8, 8))
         self.assertIs(conn.__exit__.call_args.args[0], ValueError)
 
     def test_story_catalog_loads_three_queries_in_one_lease(self):
@@ -295,12 +297,12 @@ class MySQLTests(unittest.TestCase):
         pool = MagicMock()
         db = MySQLDatabase(pool, Path("."), Path("."))
         conn = pool.connection.return_value.__enter__.return_value
-        edits = MagicMock()
-        edits.fetchone.return_value = ('{"revision":7,"parts":{},"actors":{},"scripts":{}}',)
-        conn.execute.side_effect = [[(1, '{"stage_info":{}}')], [(2, '{"name":"A"}')], edits]
+        conn.get.return_value = tables.StoryEdits(1, 7, '{"revision":7,"parts":{},"actors":{},"scripts":{}}')
+        conn.find.side_effect = [[tables.StorySchedule(1, 0, '{"stage_info":{}}')], [tables.StoryActors(2, '{"name":"A"}')]]
         snapshot = story_progress.catalog(db)
         pool.connection.assert_called_once_with()
-        self.assertEqual(conn.execute.call_count, 3)
+        self.assertEqual(conn.find.call_count, 2)
+        conn.get.assert_called_once_with(tables.StoryEdits, id=1)
         self.assertEqual(snapshot.edits["revision"], 7)
         self.assertIn(1, snapshot.parts)
         self.assertEqual(snapshot.actors[2]["name"], "A")

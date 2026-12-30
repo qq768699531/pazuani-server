@@ -1,6 +1,7 @@
 """Persistent local event counters, receipts and friend gifts."""
 from contextlib import contextmanager
 
+from . import tables
 from .commander import CommanderTransaction
 from .core import _sql, _write_transaction
 from .friends import Friends
@@ -27,11 +28,16 @@ class Activities(Friends, CommanderTransaction):
 
     def draw_weights(self, kind):
         from .gacha import roster_kind
-        rows = self._connection.execute(_sql("draw_weights"), (roster_kind(kind),)).fetchall()
+        rows = self._connection.fetch(
+                   tables.DrawMembers, tables.DrawMembers.char_id, tables.DrawMembers.weight,
+                   order_by=(tables.DrawMembers.sequence_no,), kind=roster_kind(kind)).fetchall()
         return dict(rows)
 
     def snapshot(self, user, slot):
-        rows = self._connection.execute(_sql("battle_read"), (user, slot)).fetchall()
+        rows = self._connection.fetch(
+                   tables.BattleNodes, tables.BattleNodes.node, tables.BattleNodes.parent,
+                   tables.BattleNodes.field, tables.BattleNodes.kind, tables.BattleNodes.value,
+                   order_by=(tables.BattleNodes.node,), user_id=user, slot=slot).fetchall()
         return structured_values.unflatten(rows) if rows else None
 
     def expired_survival(self, user, now):
@@ -41,10 +47,10 @@ class Activities(Friends, CommanderTransaction):
         return None
 
     def store(self, user, slot, data):
-        self._connection.execute(_sql("battle_remove"), (user, slot))
+        self._connection.remove(tables.BattleNodes, user_id=user, slot=slot)
         if data is not None:
-            self._connection.executemany(_sql("battle_save"),
-                                         ((user, slot, *row) for row in structured_values.flatten(data)))
+            self._connection.add_all(
+                tables.BattleNodes(user, slot, *row) for row in structured_values.flatten(data))
 
     def item_count(self, user, item):
         row = self._connection.execute(_sql("activity_item_count"), (user, item)).fetchone()
@@ -66,13 +72,14 @@ class Activities(Friends, CommanderTransaction):
         return row[0]
 
     def value(self, user, key, default=0):
-        row = self._connection.execute(_sql("activity_value"), (user, key)).fetchone()
+        row = self._connection.fetch(
+                  tables.ActivityProgress, tables.ActivityProgress.value, user_id=user, metric=key).fetchone()
         return row[0] if row else default
 
     def put(self, user, key, value):
         if type(value) is not int or not 0 <= value < 2**31:
             raise OverflowError("invalid activity value")
-        self._connection.execute(_sql("activity_put"), (user, key, value))
+        self._connection.sync(tables.ActivityProgress(user, key, value))
         return value
 
     def add(self, user, key, amount, cap=2**31-1):
@@ -80,11 +87,14 @@ class Activities(Friends, CommanderTransaction):
 
     def receipt(self, user, key, order, cutoff):
         if key is not None:
-            return self._connection.execute(_sql("activity_order"), (user, key)).fetchone()
+            return self._connection.fetch(
+                       tables.LocalOrders, tables.LocalOrders.receipt, tables.LocalOrders.mode,
+                       tables.LocalOrders.sale, tables.LocalOrders.quantity, tables.LocalOrders.sub, user_id=user,
+                       request_key=key).fetchone()
         return self._connection.execute(_sql("activity_retry"), (user, *order, cutoff)).fetchone()
 
     def record(self, user, receipt, key, order, now):
-        self._connection.execute(_sql("activity_record"), (user, receipt, key, *order, now))
+        self._connection.add(tables.LocalOrders(user, receipt, key, *order, now))
 
     def bank_order(self, user, receipt):
         return self._connection.execute(_sql("bank_order"), (user, receipt)).fetchone()
@@ -109,19 +119,21 @@ class Activities(Friends, CommanderTransaction):
 
     def encounter(self, user, char):
         # Keep encounters separate from acquisition serials and first-copy flags.
-        self._connection.execute(_sql("record_character_encounter"), (user, char))
+        self._connection.add(tables.CharacterEncounters(user, char), ignore=True)
 
     def ownership(self, user):
         return dict(self._connection.execute(_sql("activity_ownership"), (user,)))
 
     def send(self, user, target, mode, day, name):
-        return bool(self._connection.execute(_sql("activity_send"), (user, target, mode, day, name)).rowcount)
+        gift = tables.ActivityGifts(None, user, target, mode, day, name)
+        return bool(self._connection.add(gift, ignore=True).rowcount)
 
     def inbox(self, user, mode):
         return self._connection.execute(_sql("activity_inbox"), (user, mode)).fetchall()
 
     def claim(self, user, mode, uid):
-        if not self._connection.execute(_sql("activity_claim"), (user, mode, uid)).rowcount:
+        if not self._connection.change(
+                   tables.ActivityGifts, dict(claimed=1), recipient=user, mode=mode, uid=uid, claimed=0).rowcount:
             raise LookupError("gift already claimed or missing")
 
 

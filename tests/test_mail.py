@@ -18,9 +18,6 @@ class MailTests(unittest.TestCase):
         self.addCleanup(self.directory.cleanup)
         self.db = test_db(self.directory.name)
         fixtures.create_saves(self.db, [("a", 1), ("b", 2)])
-        wallet.initialize(self.db)
-        mail.initialize(self.db)
-        mail.initialize(self.db)
 
     def insert_mail(self, user_id, uid, subject="subject", body="body",
                     received_at="2026-01-01", is_html=0, opened=0):

@@ -54,6 +54,16 @@ class PublishTests(unittest.TestCase):
         self.release()
         self.system.assert_not_called()
 
+    def test_dependency_change_checks_installed_versions_before_restart(self):
+        self.files["game/requirements.txt"] = b"PyMySQL[rsa]==1.2.4\nSQLAlchemy==2.0.59\n"
+        with patch.object(remote, "version", side_effect={"PyMySQL": "1.2.4", "SQLAlchemy": "2.0.1"}.__getitem__):
+            with self.assertRaisesRegex(RuntimeError, "SQLAlchemy"):
+                self.release()
+            self.system.assert_not_called()
+        with patch.object(remote, "version", side_effect={"PyMySQL": "1.2.4", "SQLAlchemy": "2.0.59"}.__getitem__):
+            self.release()
+        self.assertEqual((self.current / "game/requirements.txt").read_bytes(), self.files["game/requirements.txt"])
+
     def test_move_client_and_http_out_of_game(self):
         old = self.current / "game/service.py"
         old.write_bytes(b"pass")

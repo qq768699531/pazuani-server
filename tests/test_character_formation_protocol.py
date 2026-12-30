@@ -14,7 +14,6 @@ class FormationProtocolTests(unittest.TestCase):
         self.addCleanup(self.directory.cleanup)
         self.db = test_db(self.directory.name)
         fixtures.create_saves(self.db, [("a", 7), ("b", 7)])
-        inventory.initialize(self.db)
         unit = character_definitions.stock_character(character_definitions.load(self.db), 7, 2, db=self.db)
         inventory.grant(self.db, "a", unit)
         inventory.save_formation(

@@ -1,5 +1,6 @@
 """通过 SSH 执行程序切换。表结构变更按 mysql_mirror.rebaseline 的停写流程单独处理。"""
 import hashlib
+from importlib.metadata import PackageNotFoundError, version
 import io
 import json
 import os
@@ -98,6 +99,21 @@ def healthy(expected):
             time.sleep(2)
 
 
+def check_dependencies(requirements):
+    # 发布程序与服务使用同一个虚拟环境，停服前核对所有固定版本。
+    for line in requirements.decode("utf-8").splitlines():
+        pin = line.partition("#")[0].strip()
+        if not pin:
+            continue
+        package, _, expected = pin.partition("==")
+        try:
+            installed = version(package.partition("[")[0])
+        except PackageNotFoundError:
+            installed = None
+        if not expected or installed != expected:
+            raise RuntimeError(f"Install {pin} before switching, installed version is {installed}")
+
+
 def check_game_rules():
     # 只读预检。在停服前识别缺表或未导入数据，不能靠重启服务初始化正式库。
     sql = """SELECT EXISTS(SELECT model_id,unlock_level FROM character_appearances)
@@ -188,7 +204,7 @@ def publish(base, archive):
         print("Already current")
         return
     if "game/requirements.txt" in changes:
-        raise RuntimeError("Review and install dependency changes separately")
+        check_dependencies(archive.read("game/requirements.txt"))
     if "database/mysql_definitions.sql" in changes or "database/seed.json" in changes:
         for name in ("battle_v63000.json", "quest_v63000.json"):
             if (base / "runtime" / name).exists():

@@ -4,7 +4,6 @@ from types import SimpleNamespace
 from unittest import mock
 
 from game import character_inventory
-from game import evolution_inventory
 from admin import campaigns
 from game import wallet
 from database import activities, core, mail, player
@@ -25,8 +24,6 @@ class GiftTests(SignedRequestCase):
     def setUp(self):
         super().setUp()
         player.mark_tutorial_complete(self.db, "1")
-        evolution_inventory.initialize(self.db)
-        mail.initialize_mail_rewards(self.db)
         with core.connect(self.db) as conn, conn:
             conn.execute("INSERT INTO item_master VALUES (707,3,'薬','説明',1,45)")
         self.server = SimpleNamespace(db=self.db, character_catalog=self.catalog)

@@ -78,7 +78,6 @@ class GachaTests(unittest.TestCase):
         self.addCleanup(directory.cleanup)
         self.db = test_db(directory.name)
         fixtures.create_saves(self.db, [("a", 7), ("b", 7), ("empty", 8)])
-        inventory.initialize(self.db)
         gacha.initialize(self.db)
         fixtures.open_pool(self.db, "friend", [7])
         with database.activities.transaction(self.db) as tx:
@@ -191,7 +190,6 @@ class GachaTests(unittest.TestCase):
         self.addCleanup(directory.cleanup)
         path = test_db(directory.name)
         fixtures.create_saves(path, [("a", 7)])
-        inventory.initialize(path)
         gacha.initialize(path)
         inventory.initialize_starter_inventory(path, "a", self.starter)
         catalog = parse_rows([definition(7, 42), definition(9, 77, 9)])
@@ -271,7 +269,6 @@ class GachaTests(unittest.TestCase):
         extra["skill"] = [{"id": 9}, {}, ["x", False]]
         extra[""] = {"x/y": {"~": "武将"}, "empty": [], "zero": -0.0}
         self.assertTrue(inventory.grant(self.db, "a", extra))
-        inventory.initialize(self.db)
         actual = inventory.stock(self.db, "a")[1]
         self.assertEqual(actual["uid"], 42)
         extra["uid"] = extra["param"]["model_id"]
@@ -323,7 +320,6 @@ class GachaTests(unittest.TestCase):
         self.addCleanup(directory.cleanup)
         path = test_db(directory.name)
         fixtures.create_saves(path, [("a", 7)])
-        inventory.initialize(path)
         gacha.initialize(path)
         inventory.initialize_starter_inventory(path, "a", self.starter)
         fixtures.open_pool(path, "friend", [7, 9])

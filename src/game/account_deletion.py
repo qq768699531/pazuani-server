@@ -3,8 +3,8 @@
 import logging
 import time
 
-from database import player
-from database.core import StorageError, _sql, _write_transaction, connect
+from database import player, tables
+from database.core import StorageError, _write_transaction, connect
 
 
 COOLING_MS = 7 * 24 * 60 * 60 * 1000
@@ -15,8 +15,8 @@ def now_ms():
 
 
 def deadline(db, user):
-    row = db.execute(_sql("deletion_deadline"), (user,)).fetchone()
-    return row[0] if row else None
+    row = db.get(tables.AccountDeletions, user_id=user)
+    return row.deadline if row else None
 
 
 def pending(path, user):
@@ -28,12 +28,12 @@ def _withdraw(db, user, expected=None):
     due = deadline(db, user)
     if due is None or (expected is not None and due != expected) or now_ms() >= due:
         return False
-    db.execute(_sql("deletion_remove"), (user, due))
+    db.remove(tables.AccountDeletions, user_id=user, deadline=due)
     return True
 
 
 def change(db, user, cancel):
-    if not db.execute(_sql("_require_save_01"), (user,)).fetchone():
+    if not db.exists(tables.PlayerSaves, user_id=user):
         return False
     if cancel:
         return _withdraw(db, user)
@@ -42,7 +42,7 @@ def change(db, user, cancel):
     if due is not None and now >= due:
         return False
     if due is None:
-        db.execute(_sql("deletion_schedule"), (user, now + COOLING_MS))
+        db.add(tables.AccountDeletions(user, now + COOLING_MS))
     return True
 
 
@@ -60,28 +60,28 @@ def expire(path, user):
         if due is None or now_ms() < due:
             return
         player.delete_save_rows(db, user)
-        db.execute(_sql("erase_devices"), (user,))
-        db.execute(_sql("erase_name"), (user,))
-        db.execute(_sql("erase_account"), (int(user),))
-        db.execute(_sql("deletion_remove"), (user, due))
+        db.remove(tables.MobageDevices, user_id=user)
+        db.remove(tables.AccountDisplayNames, user_id=user)
+        db.remove(tables.MobageAccounts, user_id=int(user))
+        db.remove(tables.AccountDeletions, user_id=user, deadline=due)
 
 
 def expire_device(path, device):
     if not isinstance(device, str):
         raise ValueError("invalid device")
     with connect(path) as db:
-        row = db.execute(_sql("mobage_device"), (device,)).fetchone()
-        due = deadline(db, row[0]) if row else None
+        row = db.get(tables.MobageDevices, device_id=device)
+        due = deadline(db, row.user_id) if row else None
     if due is not None and due <= now_ms():
-        expire(path, row[0])
+        expire(path, row.user_id)
 
 
 def sweep(path, stop):
     while not stop.is_set():
         try:
             with connect(path) as db:
-                rows = db.execute(_sql("deletion_due"), (now_ms(),)).fetchall()
-            for (user,) in rows:
+                users = player.due_deletions(db, now_ms())
+            for user in users:
                 if stop.is_set():
                     return
                 try:

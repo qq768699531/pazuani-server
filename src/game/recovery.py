@@ -5,10 +5,6 @@ from game import server_clock
 from game.domain.recovery import MAX_INT, RecoveryConflict, Rules, settle, validate_request
 
 
-def initialize(db):
-    database.recovery.initialize_recovery(db)
-
-
 def update(db, user_id, rules, *, resource=None, amount=0, now=None):
     """教程完成后读取或消耗本地资源；不作为客户端直接授权的扣款接口。"""
     validate_request(rules, resource, amount)

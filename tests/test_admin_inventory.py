@@ -24,7 +24,6 @@ class ExistingPlayerDomainTests(unittest.TestCase):
         self.addCleanup(directory.cleanup)
         self.path = test_db(directory.name)
         database.player.initialize_saves(self.path)
-        character_inventory.initialize(self.path)
         self.catalog = character_definitions.load(self.path)
         for user, character in (("one", 1), ("two", 3)):
             database.player.create_save(self.path, user, character)
@@ -114,7 +113,6 @@ class ExistingPlayerDomainTests(unittest.TestCase):
         self.assertEqual(result["values"]["lv"], 1)
         self.path.mysql.verify()
         database.player.initialize_saves(self.path)
-        character_inventory.initialize(self.path)
         self.assertEqual(self.records()[0], result)
         self.assertEqual(character_definitions.load(self.path), self.catalog)
         self.assertEqual(character_inventory.stock(self.path, "two", self.catalog), other)

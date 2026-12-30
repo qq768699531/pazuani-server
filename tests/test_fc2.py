@@ -16,7 +16,7 @@ from tools.character_data import growth
 from game import character_inventory
 from game import character_synthesis
 import database.character
-from database import definitions, wallet
+from database import definitions
 from client import game_views
 from client import action_fields
 from game import play_actions
@@ -333,8 +333,6 @@ class Fc2Tests(unittest.TestCase):
         self.assertEqual(character_synthesis.load_rules(self.db)["awakening_materials"],
                          [dict(chara_id=i, rarity=limit) for i, limit in ((788, 4), (790, 5), (789, 6), (791, 7))])
         fixtures.create_saves(paths, [("new", 1)])
-        character_inventory.initialize(paths)
-        wallet.initialize_wallets(paths)
         fixtures.insert_wallet(paths, "new", 100000, 0)
         catalog = character_definitions.load(paths)
         for key in (3, 788, 790):
@@ -353,8 +351,6 @@ class Fc2Tests(unittest.TestCase):
         paths = test_db(self.root)
         restore_fc2.restore(self.db, commit=True)
         fixtures.create_saves(paths, [("new", 1)])
-        character_inventory.initialize(paths)
-        wallet.initialize_wallets(paths)
         fixtures.insert_wallet(paths, "new", 100000, 0)
         catalog = character_definitions.load(paths)
         routes = character_evolution.routes(paths, catalog)

@@ -2,6 +2,7 @@
 from functools import lru_cache
 from hashlib import sha256
 from io import BytesIO
+import json
 from pathlib import Path
 import re
 from threading import Lock
@@ -57,12 +58,12 @@ class CatalogFiles:
         missing = list(models.keys() - result.keys())
         if missing:
             with self.pool.lease() as db, db.cursor() as c:
-                slots = ",".join(["%s"] * len(missing))
-                c.execute(f"""SELECT c.id,c.model_id,a.filename_disk,p.filename_disk
+                c.execute("""SELECT c.id,c.model_id,a.filename_disk,p.filename_disk
                               FROM character_models c
                               JOIN directus_files a ON a.id=c.avatar AND a.storage='local' AND a.type='image/png'
                               JOIN directus_files p ON p.id=c.portrait AND p.storage='local' AND p.type='image/png'
-                              WHERE c.id IN ({slots})""", missing)
+                              JOIN JSON_TABLE(%s, '$[*]' COLUMNS (model_key BIGINT PATH '$')) batch
+                                ON batch.model_key=c.id""", (json.dumps(missing),))
                 rows = c.fetchall()
             updates = {}
             for key, model, avatar, portrait in rows:

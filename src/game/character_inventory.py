@@ -30,10 +30,6 @@ class FavoriteError(InventoryConflict):
     """A character selected for consumption is now marked as a favorite."""
 
 
-def initialize(db):
-    database.character.initialize_character_inventory(db)
-
-
 def is_inventory_number(value):
     return type(value) is int and 0 <= value <= MAX_INT
 

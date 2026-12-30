@@ -1,19 +1,13 @@
-from copy import deepcopy
-from .core import StorageConflict
-from itertools import groupby
 from contextlib import contextmanager
-from .core import _require_save, _sql, _write_transaction, connect, shared_reader, snapshot_reader
-from .recovery import RecoveryTransaction
-from .inventory import InventoryTransaction, _add_character, _starter_character, _read_character, _update_character, _decode_character
+from copy import deepcopy
+from itertools import groupby
 
-def initialize_character_inventory(path):
-    with connect(path) as connection:
-        connection.executescript(_sql("initialize_character_inventory_01"))
-        connection.execute(_sql("initialize_draw_serials"))
-        connection.execute(_sql("initialize_character_encounters"))
-        connection.execute(_sql("initialize_character_settings"))
-        connection.executescript(_sql("initialize_restaurant_01"))
-        connection.commit()
+from . import tables
+from .core import StorageConflict, _require_save, _sql, _write_transaction, connect, shared_reader, snapshot_reader
+from .inventory import (
+    InventoryTransaction, _add_character, _decode_character, _read_character, _starter_character, _update_character,
+)
+from .recovery import RecoveryTransaction
 
 
 def collection_state(path, user_id):
@@ -37,23 +31,27 @@ def update_character_settings(path, user_id, character_id, auto_sell, auto_awake
                                  (character_id, 0, character_id, user_id)).fetchone()
         if row is None or not row[1] or not row[2]:
             return False
-        connection.execute(_sql("update_character_settings"),
-                           (user_id, character_id, int(auto_sell), int(auto_awake)))
+        settings = tables.CharacterSettings
+        connection.sync(settings(user_id, character_id, int(auto_sell), int(auto_awake)),
+                        only=(settings.auto_sell, settings.auto_awake))
         return True
 
 class CharacterInventoryTransaction(InventoryTransaction, RecoveryTransaction):
     def training_state(self, user):
-        return self._connection.execute(_sql("training_state"), (user,)).fetchone() or (None, 0)
+        return self._connection.fetch(
+                   tables.TrainingRuns, tables.TrainingRuns.active_key, tables.TrainingRuns.clears, user_id=user).fetchone() or (None, 0)
 
     def in_storage(self, user_id, character_id, serial_no):
-        return self._connection.execute(_sql("in_storage"), (user_id, character_id, serial_no)).fetchone() is not None
+        return self._connection.exists(tables.StoredCharacters, user_id=user_id, char_id=character_id, serial_no=serial_no)
 
     def storage_size(self, user_id):
         return self._connection.execute(_sql("storage_size"), (user_id,)).fetchone()[0]
 
     def move_character(self, user_id, character_id, serial_no, *, store):
-        statement = "store_character" if store else "retrieve_character"
-        self._connection.execute(_sql(statement), (user_id, character_id, serial_no))
+        if store:
+            self._connection.add(tables.StoredCharacters(user_id, character_id, serial_no))
+        else:
+            self._connection.remove(tables.StoredCharacters, user_id=user_id, char_id=character_id, serial_no=serial_no)
 
     def synthesis_character(self, user_id, character_id, serial_no, *, stored=False):
         if self.in_storage(user_id, character_id, serial_no) != stored:
@@ -69,15 +67,16 @@ class CharacterInventoryTransaction(InventoryTransaction, RecoveryTransaction):
         _update_character(self._connection, user_id, character_id, serial_no, data)
 
     def synthesis_delete_character(self, user_id, character_id, serial_no):
-        changed = self._connection.execute(
-            _sql("synthesis_delete_character"), (user_id, character_id, serial_no)).rowcount
+        changed = self._connection.remove(
+                      tables.CharacterInstances, user_id=user_id, char_id=character_id, serial_no=serial_no).rowcount
         if changed != 1:
             raise LookupError("synthesis material unavailable")
-        self._connection.execute(_sql("delete_character_nodes"), (user_id, character_id, serial_no))
+        self._connection.remove(
+            tables.CharacterInstanceNodes, user_id=user_id, char_id=character_id, serial_no=serial_no)
 
     def starter_selection(self, user_id):
-        row = self._connection.execute(_sql("starter_selection"), (user_id,)).fetchone()
-        return None if row is None else row[0]
+        row = self._connection.get(tables.StarterSelections, user_id=user_id)
+        return None if row is None else row.selection
 
     def initial_definitions(self):
         return shared_reader(self._connection)
@@ -95,27 +94,23 @@ class CharacterInventoryTransaction(InventoryTransaction, RecoveryTransaction):
             return False
         if selection is None:
             # Built-in helpers never played a tutorial or chose a starter.
-            self._connection.execute(_sql("add_builtin_helper"), (user_id,))
-            self._connection.execute(_sql("update_tutorial_progress_02"), (user_id,))
+            self._connection.add(tables.BuiltinHelpers(user_id))
+            self._connection.add(tables.TutorialCompleted(user_id))
         else:
-            self._connection.execute(_sql("create_save_02"), (user_id,))
-            self._connection.execute(_sql("create_starter_selection"), (user_id, selection))
+            self._connection.add(tables.TutorialPending(user_id))
+            self._connection.add(tables.StarterSelections(user_id, selection))
         return True
 
     def starter_inventory_initialized(self, user_id):
-        return self._connection.execute(
-            _sql("characterinventorytransaction_starter_inventory_initialized_01"), (user_id,)
-        ).fetchone() is not None
+        return self._connection.exists(tables.CharacterInventoryInitializations, user_id=user_id)
 
     def starter_character(self, user_id):
         return _starter_character(self._connection, user_id)
 
     def has_inventory_or_formation(self, user_id):
-        for table in ("character_instances", "character_formation",
-                      "character_formation_tables"):
-            if self._connection.execute(
-                _sql("has_inventory_" + table), (user_id,)
-            ).fetchone():
+        for statement in (_sql("has_inventory_character_instances"), _sql("has_inventory_character_formation"),
+                          _sql("has_inventory_character_formation_tables")):
+            if self._connection.execute(statement, (user_id,)).fetchone():
                 return True
         return False
 
@@ -125,18 +120,13 @@ class CharacterInventoryTransaction(InventoryTransaction, RecoveryTransaction):
     def initialize_starter_formation(self, user_id, character_id, serial_no):
         if not self.owns_character(user_id, character_id, serial_no):
             raise StorageConflict("character not owned")
-        self._connection.execute(_sql("characterinventorytransaction_initialize_starter_formation_01"), (user_id,))
-        self._connection.execute(
-            _sql("characterinventorytransaction_initialize_starter_formation_02"),
-            (user_id, character_id, serial_no),
-        )
-        for position in range(1, 5):
-            self._connection.execute(
-                _sql("characterinventorytransaction_initialize_starter_formation_03"),
-                (user_id, position),
-            )
-        self._connection.execute(_sql("characterinventorytransaction_initialize_starter_formation_04"), (user_id,))
-        self._connection.execute(_sql("characterinventorytransaction_initialize_starter_formation_05"), (user_id,))
+        self._connection.add(tables.CharacterFormationTables(user_id, 0))
+        self._connection.add_all([
+            tables.CharacterFormationSlots(user_id, 0, 0, character_id, serial_no),
+            *(tables.CharacterFormationSlots(user_id, 0, pos, None, None) for pos in range(1, 5)),
+        ])
+        self._connection.add(tables.CharacterFormation(user_id, 0))
+        self._connection.add(tables.CharacterInventoryInitializations(user_id))
 
     def collection_ids(self, user_id):
         owned = {row[0] for row in self._connection.execute(_sql("collection_owned"), (user_id,))}
@@ -165,17 +155,13 @@ class CharacterInventoryTransaction(InventoryTransaction, RecoveryTransaction):
         ).fetchone()[0]
 
     def selected_formation(self, user_id):
-        return self._connection.execute(
-            _sql("characterinventorytransaction_selected_formation_01"), (user_id,)
-        ).fetchone()
+        return self._connection.fetch(
+                   tables.CharacterFormation, tables.CharacterFormation.equip_tbl_id, user_id=user_id).fetchone()
 
     def owns_character(self, user_id, character_id, serial_no):
         if self.in_storage(user_id, character_id, serial_no):
             return False
-        return self._connection.execute(
-            _sql("characterinventorytransaction_owns_character_01"),
-            (user_id, character_id, serial_no),
-        ).fetchone() is not None
+        return self._connection.exists(tables.CharacterInstances, user_id=user_id, char_id=character_id, serial_no=serial_no)
 
     def replace_formation(self, user_id, table_id, slots):
         _require_save(self._connection, user_id)
@@ -189,33 +175,21 @@ class CharacterInventoryTransaction(InventoryTransaction, RecoveryTransaction):
             self._connection.execute(_sql("reset_changed_restaurant_leader"), identity)
             # 即使换回原实例，旧进店资格也不能复活。
             self._connection.execute(_sql("invalidate_restaurant_visit"), identity)
-        self._connection.execute(
-            _sql("characterinventorytransaction_replace_formation_01"), (user_id, table_id)
-        )
-        self._connection.execute(
-            _sql("characterinventorytransaction_replace_formation_02"),
-            (user_id, table_id),
-        )
-        for position, slot in enumerate(slots):
-            self._connection.execute(
-                _sql("characterinventorytransaction_replace_formation_03"),
-                (user_id, table_id, position, None if slot is None else slot["id"],
-                 None if slot is None else slot["sn"]),
-            )
+        self._connection.add(tables.CharacterFormationTables(user_id, table_id), ignore=True)
+        self._connection.remove(tables.CharacterFormationSlots, user_id=user_id, tbl_id=table_id)
+        self._connection.add_all(
+            tables.CharacterFormationSlots(user_id, table_id, position,
+                                           None if slot is None else slot["id"],
+                                           None if slot is None else slot["sn"])
+            for position, slot in enumerate(slots))
 
     def formation_exists(self, user_id, table_id):
-        return self._connection.execute(
-            _sql("characterinventorytransaction_formation_exists_01"),
-            (user_id, table_id),
-        ).fetchone() is not None
+        return self._connection.exists(tables.CharacterFormationTables, user_id=user_id, tbl_id=table_id)
 
     def select_formation(self, user_id, table_id):
         if not self.formation_exists(user_id, table_id):
             raise StorageConflict("formation not found")
-        self._connection.execute(
-            _sql("characterinventorytransaction_select_formation_01"),
-            (user_id, table_id),
-        )
+        self._connection.sync(tables.CharacterFormation(user_id, table_id))
 
     def formation_data(self, user_id):
         rows = self._connection.execute(

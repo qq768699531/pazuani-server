@@ -17,7 +17,7 @@ from urllib.error import HTTPError
 from urllib.request import Request, urlopen
 import uuid
 
-from database import activities, player, restaurant, inventory
+from database import activities, player, inventory
 from game import preferences, home_state, numeric_rules
 from tools.directus_avatars import configure as configure_avatars
 from tools.render_avatars import render, file_id
@@ -50,9 +50,6 @@ def studio():
     db = seed_db()
     player.initialize_saves(db)
     gacha.initialize(db)
-    restaurant.initialize_restaurant(db)
-    preferences.initialize(db)
-    character_inventory.initialize(db)
     catalog = character_definitions.load(db)
     for uid in ("player-a", "player-b"):
         player.create_save(db, uid, 1)

@@ -4,7 +4,6 @@ import unittest
 from tests.mysql_instance import test_db
 from tools.character_data.character_sources import research_data
 from game import character_definitions
-from game import character_inventory
 import database.player
 from database import core
 from tools import skill_research
@@ -126,7 +125,6 @@ class PosterTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as folder:
             paths = test_db(folder)
             database.player.initialize_saves(paths)
-            character_inventory.initialize(paths)
             restore_characters.restore(paths, commit=True)
             restore_characters.restore(paths, artwork=True, commit=True)
             with core.connect(paths) as db:

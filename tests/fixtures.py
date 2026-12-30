@@ -111,40 +111,31 @@ def replace_catalog(path, records, indexes):
     from database import definition_fields as fields
     if not path.mysql.database.startswith("isolated_"):
         raise ValueError("expected a disposable schema")
-    _SQL = definition_database._SQL
+    from database import tables as t
     characters, parameters, skills, effects, stars, collections, _ = records
     collection = {row["id"]: row for row in collections}
     with database.core.connect(path) as db, db:
-        for table in ("characters", "character_models", "character_skills", "character_parameters",
-                      "character_special_overrides",
-                      "skills", "specials", "skill_effects", "special_effects", "stars",
-                      "skill_types", "special_types"):
-            db.execute(f"DELETE FROM {table}")
-        db.executemany(_SQL["insert_character"], (
-            (r["id"], r["name"], r["star_id"], collection[r["id"]]["collection_no"])
+        db.replace_all(t.Characters, (
+            t.Characters(r["id"], r["name"], r["star_id"], collection[r["id"]]["collection_no"])
             for r in characters))
-        db.executemany(_SQL["insert_character_model"], (
-            (r["id"], r["model_id"], r["awake_model_id"], r["costume_model_id"]) for r in characters))
-        db.executemany(_SQL["insert_parameter"], (
-            (r["id"], *(r["param"][key] for key in fields.CHARACTER_VALUES),
+        db.replace_all(t.CharacterModels, (
+            t.CharacterModels(r["id"], r["model_id"], r["awake_model_id"], r["costume_model_id"]) for r in characters))
+        db.replace_all(t.CharacterParameters, (
+            t.CharacterParameters(r["id"], *(r["param"][key] for key in fields.CHARACTER_VALUES),
              *(r["awake_param"][key] for key in fields.AWAKE_VALUES)) for r in parameters))
-        db.executemany(_SQL["insert_character_skills"], (
-            (r["id"], *(r["skill_ids"][key] for key in ("em_spat", "em_cnat", "em_cnat2",
+        db.replace_all(t.CharacterSkills, (
+            t.CharacterSkills(r["id"], *(r["skill_ids"][key] for key in ("em_spat", "em_cnat", "em_cnat2",
                                                         "em_cnat3", "em_cnat4"))) for r in parameters))
-        db.executemany(_SQL["insert_character_special_override"], (
-            (r["id"], *(r["special_override"].get(key) for key in
+        db.replace_all(t.CharacterSpecialOverrides, (
+            t.CharacterSpecialOverrides(r["id"], *(r["special_override"].get(key) for key in
                         ("em_geo", "em_spattribute", "em_spaticonid", "em_spateffectid")))
             for r in parameters if "special_override" in r))
-        for kind in ("skill", "special"):
-            db.executemany(_SQL["insert_" + kind], (
-                (r["id"], r["name"], r["description"], r["effect_id"])
-                for r in skills if r["kind"] == kind))
-            db.executemany(_SQL["insert_" + kind + "_effect"], (
-                (r["id"], *fields.values(
-                    fields.SKILL if kind == "skill" else fields.SPECIAL, r["param"]))
-                for r in effects if r["kind"] == kind))
-            db.executemany(_SQL["insert_" + kind + "_type"], ((i,) for i in indexes[kind]))
-        db.executemany(_SQL["insert_star"], ((r["star_id"], r["star_level"]) for r in stars))
+        for kind, (skill, effect, types) in definition_database._LIBRARIES.items():
+            db.replace_all(skill, (skill(r["id"], r["name"], r["description"], r["effect_id"])
+                                   for r in skills if r["kind"] == kind))
+            db.replace_all(effect, (effect(id=r["id"], **r["param"]) for r in effects if r["kind"] == kind))
+            db.replace_all(types, (types(i) for i in indexes[kind]))
+        db.replace_all(t.Stars, (t.Stars(r["star_id"], r["star_level"]) for r in stars))
 
 
 def publish_rarities(db, catalog):

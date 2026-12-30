@@ -17,7 +17,6 @@ class RecoveryTests(unittest.TestCase):
         self.addCleanup(self.directory.cleanup)
         self.db = test_db(self.directory.name)
         database.player.initialize_saves(self.db)
-        recovery.initialize(self.db)
         self.rules = recovery.Rules(3, 10, 2, 20)
         database.player.create_save(self.db, "a", 123)
         database.player.mark_tutorial_complete(self.db, "a")

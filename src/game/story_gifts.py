@@ -48,10 +48,6 @@ def parse_catalog(entries):
     return result
 
 
-def initialize(db):
-    database.inventory.initialize_story_gifts(db)
-
-
 def _response(transaction, user_id, gift, claimed):
     row = transaction.evolution_item_details(user_id, gift["evolveitem_id"])
     balance = transaction.wallet_balance(user_id)
