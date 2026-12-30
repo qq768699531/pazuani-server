@@ -1,4 +1,6 @@
-"""Weekday event calendar. See docs/WEEKDAY_BATTLES.md for evidence and estimates."""
+"""Weekday event calendar."""
+# FAQ 记载工作日分属性开放。具体难度和发放量按项目配置。
+# [资料来源](../../docs/SOURCES.md#战斗与结算)
 from datetime import datetime, timezone
 
 from database.evolution_materials import BY_NAME

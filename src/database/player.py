@@ -3,7 +3,7 @@ from .inventory import inventory_transaction
 from . import chara_boost, gift_store
 
 
-# 来源和暂定字段见 docs/GIFTS.md 与 docs/SHOP_LIVE.md。库存 ID、名称、图标、日文说明。
+# [道具来源](../../docs/SOURCES.md#赠礼与抽取) 仅支持名称和用途。库存 ID 与图标编号分开。
 BIG_BOSS_TICKET = 10
 BIG_BOSS_TICKET_ICON = 54
 BLACK_SCROLL = 22

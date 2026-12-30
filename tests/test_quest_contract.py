@@ -1,4 +1,4 @@
-"""Android 6.3.0 entry responses at the signed HTTP boundary. See docs/QUEST_CONTRACT.md."""
+"""Android 6.3.0 entry responses at the signed HTTP boundary."""
 
 import shutil
 from unittest.mock import patch
@@ -69,6 +69,7 @@ class QuestEntryContractTests(BoardEventCase):
             return [row["param"]["friend_id"] for row in self.act("battle_friend_list", big_boss=False)["drawList"]]
 
         self.assertEqual(candidates(), [8])
+        self.give_costume_tickets("8")
         self.act("costume_change", "8", em_id=1, serial_no=0, costume_change_id=4)
         self.assertEqual(candidates(), [-1])
         self.assertEqual(self.act("stock_friend")["friends"][0]["friend_id"], 8)
@@ -174,6 +175,7 @@ class QuestEntryContractTests(BoardEventCase):
         self.catalog[1]["costume_model_id"] = 5
         self.act("request_friend", tgt_id=8)
         self.act("approval_friend", "8", tgt_id=7)
+        self.give_costume_tickets("7")
         self.act("costume_change", em_id=1, serial_no=0, costume_change_id=4)
         self.act("quest_init")
         player = self.act("quest")["quest_player"]
@@ -194,6 +196,7 @@ class QuestEntryContractTests(BoardEventCase):
         self.act("quest", "8")
         self.act("quest_user_update", "8", quest_id=1, map_id=1, old_pos_id_x=36, old_pos_id_y=101,
                  pos_id_x=36, pos_id_y=100, obj_type=13, param1=0, set_hp_rate=1.0, search_point_id_list="[1]")
+        self.give_costume_tickets("8")
         self.act("costume_change", "8", em_id=1, serial_no=0, costume_change_id=4)
         self.assertEqual(self.act("quest_init")["map_id"], 1)
         view = self.act("quest", helper_id=-1, help_chara_id=0, help_chara_awake=0)
@@ -214,6 +217,7 @@ class QuestEntryContractTests(BoardEventCase):
     def test_unavailable_costume_cannot_start_map_texture_load(self):
         self.publish(True, models=(1,))
         self.catalog[1]["costume_model_id"] = 5
+        self.give_costume_tickets("7")
         self.act("costume_change", em_id=1, serial_no=0, costume_change_id=4)
         self.assertEqual(self.act("mypage")["quest_id"], 0)
         self.act("quest_init", expected=2502)

@@ -1,16 +1,12 @@
 # v63000 剧情脚本证据
 
-[脚本索引](event_scripts.json) 记录 Unity 导出内容。路径基准是 `Pazuani-6.3.0/evidence/unity-recovery/unity-export/ExportedProject/Assets/Resources/event`。从仓库根目录运行以下命令复核。
-
-```powershell
-python tools/index_event_scripts.py ../pazuani-decompile/Pazuani-6.3.0/evidence/unity-recovery/unity-export/ExportedProject/Assets/Resources/event --check docs/evidence/event_scripts.json
-```
+[原包脚本索引](event_scripts.json)
 
 ## 角色请求和图鉴显示
 
 `actors` 和 `windows` 分别记录 CHARA 和窗口 NAME 引用，按首次出现排列，排除 -1。客户端 0x653A4C 直接读取 CHARA 字段，0x652E3C 与 0x652E78 分别取两列，0x6BFD48 保存列表，0x6BFE04 将列表转 JSON。请求构造没有固定加减。模型资源路径在 0x73737C 和 0x7373EC 使用响应索引加一。
 
-1303 中的 6140 对应「岡っ引き・楠木正成」。[同形态截图](https://truth.bahamut.com.tw/s01/201807/12a070d2b63bcef8734382a9717ebd52.PNG)和 `character_sources.json` 中的 `screen_matches[4016]` 对应图鉴 No.4016、资源 4710、响应索引 4709。103 中的 2972 指金时，[图鉴 No.2972](https://truth.bahamut.com.tw/s01/201705/356cdcb3bd4bf845c1246a05f23e1f72.PNG) 却是万福丸の夏。不能用剧情请求号批量重排图鉴。未找到显示号证据的条目仍需独立核对。
+1303 中的 6140 对应「岡っ引き・楠木正成」。[同形态截图](https://truth.bahamut.com.tw/s01/201807/12a070d2b63bcef8734382a9717ebd52.PNG)和 立绘比对 对应图鉴 No.4016、资源 4710、响应索引 4709。103 中的 2972 指金时，[图鉴 No.2972](https://truth.bahamut.com.tw/s01/201705/356cdcb3bd4bf845c1246a05f23e1f72.PNG) 却是万福丸の夏。不能用剧情请求号批量重排图鉴。未找到显示号证据的条目仍需独立核对。
 
 ## 索引口径
 
@@ -42,4 +38,4 @@ python tools/index_event_scripts.py ../pazuani-decompile/Pazuani-6.3.0/evidence/
 
 ## 可确认的解锁提示
 
-`Pazuani-unity3d/TextAsset/mypage_msg` 第 855–858 行显示获得对象后出现物语战的提示。`Pazuani-6.3.0/dump_project/Assembly-CSharp/INetReqAdvPartCharaGet.cs` 第 12 行接收武将 ID 列表，`AdvPartCharaGetResponse.cs` 第 19–29 行返回获得标记、关卡名和武将名列表。以上只证明存在关联查询。角色出演、同名、同目录、台词衔接均不能单独证明获得某武将会解锁哪一关。索引与运行时定义分离。
+`Pazuani-unity3d/TextAsset/mypage_msg` 第 855–858 行显示获得对象后出现物语战的提示。`Pazuani-6.3.0/dump_project/Assembly-CSharp/INetReqAdvPartCharaGet.cs` 第 12 行接收武将 ID 列表，`AdvPartCharaGetResponse.cs` 第 19–29 行返回获得标记、关卡名和武将名列表。以上只证明存在关联查询。角色出演、同名、同目录、台词衔接均不能单独证明获得某武将会解锁哪一关。

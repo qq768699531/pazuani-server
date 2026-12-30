@@ -1,4 +1,7 @@
-"""UTC monthly login rewards. Project rules and v63000 evidence in docs/LOGIN_BONUS.md."""
+"""UTC monthly login rewards."""
+# 官方问答只确认每月一日重置。UTC、漏登保留累计及溢出转信均为项目规则。
+# INetLoginBonusItemGetParam 的 rmode 区分预览和领取，预览不能占用当日资格。
+# [资料来源](../../docs/SOURCES.md#赠礼与抽取)
 
 from datetime import datetime, timezone
 

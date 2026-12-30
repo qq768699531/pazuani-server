@@ -1,4 +1,7 @@
 """Pazuani client types. Japanese labels and ordinary parameter presets are provisional data."""
+# 法米通攻略可交叉核对技能名。FallInit (0x5290B4、0x5293E8) 对命色使用整数百分比，
+# 其他颜色的增量与保留比例不能按同一单位填写。
+# [资料来源](../../docs/SOURCES.md#剧情与技能)
 
 import copy
 import json
@@ -36,7 +39,7 @@ SPECIALS = (
 )
 ATTRIBUTES = ("炎", "氷", "嵐", "聖", "魔")
 # Published ability examples, not a one-to-one mapping from type to character.
-# See SERVER.md for the source lists. Keep attribute-specific names out of generic presets.
+# Keep attribute-specific names out of generic presets.
 SKILL_EXAMPLES = {
     0: "闇の刀", 1: "氷の旗印", 2: "風の衣",
     3: "・".join(color + "の召喚" for color in (*ATTRIBUTES, "命")),
@@ -204,7 +207,7 @@ def display_special(param, attribute):
 
 
 # Short paraphrases of published effects. Other entries are provisional text.
-# Sources and limits of the type mapping are documented in SERVER.md.
+# Famitsu 的必杀技报道只证明名称和部分效果，不能据此推出整套倍率。
 _DESCRIPTIONS = {
     0: "対象属性の武将が与えるダメージを増やす。",
     1: "対象属性の敵から受けるダメージを減らす。",

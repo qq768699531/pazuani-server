@@ -6,6 +6,8 @@ from database.mysql_store import Pool, TABLES
 from tools.directus_pools import translations, dump
 
 
+# 原生列表只读。涉及余额、库存和关联行的操作交给业务事务，不能通过逐字段写入绕过版本检查。
+# 玩家列表和分组编辑区分栏。切换玩家或标签前等待保存队列完成。
 def configure(pool, *, apply=False):
     with pool.lease() as db, db.cursor() as c:
         c.execute("SELECT table_name FROM information_schema.tables WHERE table_schema=DATABASE()")

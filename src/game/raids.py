@@ -198,6 +198,8 @@ def _finish_attacks(tx, raid):
     raid["fighting"].clear()
 
 
+# INetReqBigBossResult 仅提交伤害和倍率。MyPageRaidResult (0x6319AC) 把发现点与伤害点加到个人旧分。
+# 需按出战者区分同次重报、击杀后迟报和新场次，不能将全队累计作为个人增量。
 def result(tx, reader, user, data, now):
     damage, rate = data.get("damage"), data.get("medal_boost_rate", 1)
     if (type(damage) is not int or not 0 <= damage < 2**63 or type(rate) not in (int, float)

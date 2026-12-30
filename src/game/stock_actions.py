@@ -1,4 +1,7 @@
-"""Character storage and sales. See docs/STOCK_LIVE.md for the 6.3.0 requests."""
+"""Android 6.3.0 character storage and sales."""
+# MyPageCharaStorageRoom (0x564E40) 取回时逐项写 uid、chara_id、serial_no。
+# 寄存没有相同的 uid 要求。取回时 uid 用于核对，不能代替实例序号。
+# [资料来源](../../docs/SOURCES.md#编队与养成)
 
 import json
 

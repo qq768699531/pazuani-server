@@ -16,6 +16,7 @@ from tools.restore_fc2 import install_skills, slots
 ROOT = Path(__file__).resolve().parents[1]
 
 
+# 同槽等级加一是用户指定的补全规则。独立记录优先，不能仅凭名称的加号判断配对。
 def fill_shiny_skills(db, pairs, templates):
     """Keep independently recorded slots. Only derive missing normal/awakened skills."""
     skills, effects, _ = definitions._read_libraries(db)

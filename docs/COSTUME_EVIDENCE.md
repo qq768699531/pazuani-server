@@ -1,7 +1,5 @@
 # 觉醒与换装立绘核对
 
-本次复用 `../pazuani-decompile/research/character-audit/` 的索引、`evidence.csv` 和 `moffani-costumes-72.csv`，用 [资料源](../src/game/character_sources.json) 和 [纪念版立绘对照](../src/game/character_reference.csv) 复核。以下数字均为库内模型号，图鉴号、武将 ID、文本键及客户端传输值分别处理。旧表“换装资源”是当时的分组名，72 张中有 16 张能关联换装、3 张有觉醒依据、53 张触发方式待核。另有 5103 在这组之外。
-
 ## Android 6.3.0 客户端
 
 - `mypage_msg.txt` 第 844–854 行说明可选同稀有度或更低稀有度外观、可用券、解除免费。[2024 年双六玩家记录](https://note.com/4ramak1/n/nafc99a29647f)也有用券显示低星外观的例子。仅凭稀有度或同名无法确定候选列表。
@@ -34,7 +32,7 @@
 
 ## 觉醒
 
-[资料源](../src/game/character_sources.json) 的 `panels` 有四条 `appearanceAt`，结合已核立绘配对如下。海报支持变化条件，模型对应来自项目的立绘比对。
+资料源 的 `panels` 有四条 `appearanceAt`，结合已核立绘配对如下。海报支持变化条件，模型对应来自项目的立绘比对。
 
 | 基础模型 | 觉醒模型 | 海报记录与依据 |
 |---:|---:|---|

@@ -144,6 +144,8 @@ def _serve(runtime, settings, recovery_rules, db, resource_root, catalog, origin
             admin_preview.shutdown()
 
 
+# 首次使用先 configure，再对空库 initialize。已有库只需 check 和 serve。
+# 升级保留运行目录内的密钥、监听配置和资源版本。服务程序目录可独立替换。
 def cli(*, assets=None, default_runtime=None):
     parser = argparse.ArgumentParser(prog="pazuani-server", description="Pazuani server")
     parser.add_argument("command", nargs="?", default="serve", choices=("configure", "initialize", "check", "serve"))

@@ -170,6 +170,8 @@ def entry(db, tx, user, config, param, catalog, assets):
     return param
 
 
+# 原包收到 map_id 后才排队加载 (0x70BC94)。预下载只写盘，建图还要求内存中的 TextAsset。
+# 首次读取前只查一次队列，资源 GET 成功不能证明冷启动首图可用。
 def _init(db, tx, user, config, param, catalog, assets):
     # QuestUserUpdateParam cannot signal a change of bundle. Only switch on QuestInit.
     prefix = _prefix(param)
@@ -188,6 +190,7 @@ def _matches(data, **fields):
     return all(type(data.get(key)) is type(value) and data[key] == value for key, value in fields.items())
 
 
+# MyPageQuestTop (0x6103CC) 按地面物品类别计分。对象类型与库存 ID 是两套编号，奖励取自地图。
 def _points(tx, user, source, prefix, ids):
     values = {row["search_point_id"]: row["get_point"] for row in source["quest_search_point"]}
     amount = sum(values[i] for i in ids)
@@ -294,6 +297,8 @@ def _greeting(tx, user, prefix, data, position, ids):
     ids.extend([10]*count)
 
 
+# INetReqQuestUserUpdate 的 17 个业务字段没有步序号。重发窗口限同一预览后的邻格移动，
+# 后续来回走到同一坐标是新动作。取消开门和孤立格传送另有分支。
 def _move(tx, user, source, param, grid, masses, prefix, data, action):
     player = param["quest_player"]
     x, y = _position(player, grid)
@@ -477,6 +482,7 @@ def _report(tx, user, action, data, param, prefix):
     return run["quest_result"] if action.endswith("_result") else {}
 
 
+# 原包续战只恢复好友号，可能回传两个零。仅同一探索已验证且资格与队长未变才能沿用。
 def _ally(tx, user, action, data, catalog, quest_id):
     # INetReqQuestUserUpdate alone calls this field help_user_id. The other
     # map requests use helper_id. Movement previews carry no skill context.

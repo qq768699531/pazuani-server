@@ -207,8 +207,8 @@ def stock_character(catalog, character_id, serial_no=0, *, db):
 
 
 def project_awake_model(awake, definition):
-    # StockChara displays a positive model immediately. Only verified levels
-    # (docs/COSTUME_EVIDENCE.md) activate the artwork in a player response.
+    # StockChara displays a positive model immediately. Only verified levels activate it.
+    # [立绘依据](../../docs/COSTUME_EVIDENCE.md)
     level = research_data.panels.get(str(definition["model_id"]), {}).get("appearanceAt")
     awake["awake_model_id"] = (definition["awake_model_id"]
                                if level is not None and awake["lv"] >= level else 0)

@@ -1,5 +1,7 @@
 """FC2 evolution pairs. Only explicit two-way links to the next star level are playable."""
 
+# [形态记录](../../docs/FC2.md) 需核对两端的图鉴号、星级和模型，候选名称不能单独决定路线。
+
 from collections import Counter
 from functools import cache
 from itertools import product

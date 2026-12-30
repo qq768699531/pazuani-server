@@ -217,6 +217,7 @@ def update_files(c, kind, files):
     print(kind, "updated files", len(changed), flush=True)
 
 
+# 先核验资源文件，再注册虚拟列并更新元数据。文件库只容纳可公开素材，不能把私密上传混入共享权限。
 def configure(pool, cache, uploads, *, apply=False, sync=False):
     with pool.lease() as db, db.cursor() as c:
         models, columns, registered, policies = preflight(c, sync)

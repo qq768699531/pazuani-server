@@ -1,4 +1,6 @@
-"""全服限时武将攻击加成。配置规则与 v63000 读取依据见 docs/ARCHITECTURE.md。"""
+"""全服限时武将攻击加成。"""
+# GameDirector.isCharaBoost 按玩法匹配，0x7A2F74 转单精度，0x7A52A4 按 char_id 乘攻击。
+# 改基础属性会让客户端重复计算。
 
 import struct
 

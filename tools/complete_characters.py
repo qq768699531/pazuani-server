@@ -1,4 +1,5 @@
 """Replay reviewed group portraits after restore_posters. Inferences are provisional."""
+# [同形态和闪光配对](../docs/CHARACTER_VARIANTS.md) 只补缺失资料。同图不能推出图鉴号，也不能覆盖独立定名。
 import argparse
 from pathlib import Path
 from tools.research_db import configured, pristine_characters, research_transaction

@@ -143,6 +143,7 @@ def save(path, data):
     tmp.replace(path)
 
 
+# 仅首次从云端引入数据。clone 期间旧主可写，finalize 前停止所有写入，verify 通过后再开放本机主库。
 def clone(local, remote, path):
     if path.exists():
         raise RuntimeError("already initialized")
@@ -188,6 +189,8 @@ def finalize(local, remote, path):
         print("promoted", len(tables), "tables", len(changes), "updated")
 
 
+# 维护期停止两端写入和同步服务。先 sync、verify，再两端执行相同 DDL，核对业务数据后 rebaseline、verify。
+# 先恢复同步再放行写入。任何失败保持停写，勿删状态文件或手工推进位点。
 def rebaseline(local, cloud, path):
     """Adopt a planned schema change only after a full read-only comparison."""
     state = json.loads(path.read_text())
@@ -222,6 +225,8 @@ def rebaseline(local, cloud, path):
     print("rebaselined", len(tables), "tables", sum(map(len, rows.values())), "rows")
 
 
+# 复制最终行状态，删除也会传播。故障时隔离原主与同步进程，确认最后成功点再恢复。
+# 未同步写入可能丢失，文件、凭据和独立备份不在副本内。全量核验须停写。
 def sync(local, cloud, path, mode):
     state = json.loads(path.read_text())
     if state.get("staging") and mode != "verify":
@@ -269,9 +274,9 @@ def sync(local, cloud, path, mode):
 
 def main():
     import fcntl
-    parser = argparse.ArgumentParser()
+    parser = argparse.ArgumentParser(description=__doc__, epilog="首次切换用 clone，停写后 finalize、verify。日常同步用 run。")
     parser.add_argument("mode", choices=["clone", "finalize", "verify", "sync", "run", "rebaseline"])
-    parser.add_argument("root", type=Path)
+    parser.add_argument("root", type=Path, help="同步专用私有目录，source 和 cloud 分别配置连接，云端须提供 CA")
     args = parser.parse_args()
     path = args.root / "state.json"
     def cloud():

@@ -293,6 +293,8 @@ def unnumbered_owners(db, active, confirmed):
     return owners
 
 
+# [编号核对](../docs/CHARACTER_AUDIT.md) 先看同形态截图，再取正文编号。图像文件名仅用于定位。
+# 同号冲突保留来源与版本。常时和各觉醒槽独立导入，门槛不影响收录。
 def import_rows(db, rows):
     active = reviewed(rows)
     keys = candidates(db)

@@ -1,4 +1,6 @@
-"""Famitsu's 2013 two-tier ねこ大発生. See docs/CAT_BATTLES.md."""
+"""Famitsu's 2013 two-tier ねこ大発生."""
+# 法米通 2013 年报道可核对活动分档。敌人参数和掉落权重是项目配置。
+# [资料来源](../../docs/SOURCES.md#战斗与结算)
 
 from game import battle_drops, gifts, server_clock
 from game.domain import training_cats

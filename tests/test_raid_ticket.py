@@ -1,4 +1,4 @@
-"""6.3.0 MyPageRaidList and GameCockpit. See docs/RAID_COOP.md."""
+"""6.3.0 MyPageRaidList and GameCockpit."""
 from concurrent.futures import ThreadPoolExecutor
 from unittest.mock import patch
 

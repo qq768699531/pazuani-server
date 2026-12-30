@@ -47,6 +47,7 @@ def program_files(root):
         yield "tools/" + tool, "tools/" + tool
 
 
+# 完整安装包带两份清单和配套资源。常规程序更新使用 program_files，避免覆盖运行配置或资源版本。
 def paths(root):
     yield from program_files(root)
     for name in runtime_files(root / "runtime"):

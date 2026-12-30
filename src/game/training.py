@@ -1,4 +1,6 @@
-"""Signed stage selection, battle lifecycle and story mode. See docs/BATTLE_LIVE.md."""
+"""Signed stage selection, battle lifecycle and story mode."""
+# 普通战先锁定开战数据，再按该场次扣费与结算。断线恢复时沿用已生成的阵容和掉落。
+# [资料来源](../../docs/SOURCES.md#战斗与结算)
 
 import json
 import uuid

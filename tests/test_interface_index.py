@@ -1,14 +1,12 @@
 """Check published 6.3.0 coverage against the dispatcher, not just known names."""
 from pathlib import Path
-import re
+import csv
 import unittest
 
 from game import service, signed_dispatch, simulated_catalog
 
 
 class InterfaceIndex(unittest.TestCase):
-    docs = Path(__file__).resolve().parents[1] / "docs"
-
     def test_player_routes_and_closed_actions_are_disjoint_and_exhaustive(self):
         get = {service.VERSION_PATH, service.TEMPORARY_CREDENTIAL_PATH}
         closed = {"/~app03/v63000/request_debug_cache_delete.php",
@@ -19,22 +17,23 @@ class InterfaceIndex(unittest.TestCase):
         self.assertEqual(set(service.SIGNED_OWNERS), service.IMPLEMENTED_POST_PATHS)
         self.assertEqual((len(service.REQUEST_PATHS), len(signed_dispatch.OPEN_PATHS)), (189, 185))
 
-    def test_route_reference_and_acceptance_matrix_match_runtime_policy(self):
-        doc = (self.docs / "V63000_ROUTES.md").read_text(encoding="utf-8")
-        rows = re.findall(r"^\| (GET|POST) \| `(\w+\.php)` \| ([^ |]+)", doc, re.M)
-        indexed = {"/~app03/v63000/" + file: (method, state) for method, file, state in rows}
-        self.assertEqual(len(indexed), len(rows))
-        self.assertEqual(set(indexed), set(service.REQUEST_PATHS))
-        for path, (method, state) in indexed.items():
-            if path not in service.IMPLEMENTED_POST_PATHS:
-                self.assertEqual((method, state), ("GET", "原有路由"))
-            else:
-                expected = "已开放" if path in signed_dispatch.OPEN_PATHS else "关闭"
-                self.assertEqual((method, state), ("POST", expected), path)
-        doc = (self.docs / "V63000_TDD.md").read_text(encoding="utf-8")
-        actions = re.findall(r"^\| (\d{3}) \| (开放|关闭) `(\w+\.php)`", doc, re.M)
-        self.assertEqual(sorted(int(key) for key, *_ in actions), list(range(1, 152)))
-        self.assertEqual(len({file for _, _, file in actions}), len(actions))
-        for _, state, file in actions:
-            path = "/~app03/v63000/" + file
-            self.assertEqual(state, indexed[path][1].removeprefix("已"), file)
+    def test_client_requests_match_dispatch_and_access_policy(self):
+        # 独立的客户端清单能发现服务端同时漏掉路由和处理器的情况。
+        source = Path(__file__).resolve().parents[1] / "docs/evidence/android_63000.csv"
+        with source.open(encoding="utf8", newline="") as stream:
+            rows = list(csv.DictReader(stream))
+        paths = {"/~app03/v63000/" + row["endpoint"]: row["method"] for row in rows}
+        self.assertEqual(len(paths), len(rows))
+        self.assertEqual(paths.keys(), service.REQUEST_PATHS)
+        for path, method in paths.items():
+            self.assertEqual(method, "POST" if path in service.IMPLEMENTED_POST_PATHS else "GET", path)
+
+        reviewed = [row for row in rows if row["review_id"]]
+        self.assertEqual(sorted(int(row["review_id"]) for row in reviewed), list(range(1, 152)))
+        closed = {35: "request_stock_add.php", 151: "request_debug_cache_delete.php"}
+        for row in reviewed:
+            number = int(row["review_id"])
+            if number in closed:
+                self.assertEqual(row["endpoint"], closed[number])
+            path = "/~app03/v63000/" + row["endpoint"]
+            self.assertEqual(path in signed_dispatch.OPEN_PATHS, number not in closed, path)

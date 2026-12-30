@@ -9,6 +9,9 @@ from tests.mysql_instance import instance
 from tools import complete_characters, restore_character_reference, restore_fc2, restore_posters
 
 
+# 模拟服须在加载目录、建档和生成场次前完成 prepare，避免旧场次复用过期模型。
+# 只读导出 SELECT c.id,c.collection_no,m.model_id,HEX(c.name),c.star_id,m.awake_model_id,m.costume_model_id
+# FROM characters c JOIN character_models m USING(id) ORDER BY c.id。与普通种子测试分开。
 def _snapshot(path):
     # TSV: c.id, c.collection_no, m.model_id, HEX(c.name), c.star_id,
     # m.awake_model_id, m.costume_model_id. A SQL NULL is the text NULL.

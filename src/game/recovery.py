@@ -29,6 +29,7 @@ def initialize_in_transaction(transaction, user_id, rules, stamina, bp, *, now=N
         rules.stamina_max, rules.stamina_interval, rules.bp_max, rules.bp_interval))
 
 
+# [玩家反馈](../../docs/V63000_PLAYER_FEEDBACK.md) 只支持同上限升级时叠加。上限增长时不补差额是项目决定。
 def increase_stamina_limit_in_transaction(transaction, user_id, old_rules, new_rules, *, now=None):
     """由统帅升级事务显式调用，不发放上限差额或改变进行中的恢复计时。"""
     if (not isinstance(old_rules, Rules) or not isinstance(new_rules, Rules)

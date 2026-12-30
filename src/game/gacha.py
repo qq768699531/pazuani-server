@@ -1,4 +1,6 @@
 """多类型抽取实现，规则和概率均不代表原版服务。"""
+# 卡池名单按时期和形态核对。混合不同期别及等权是项目约定，不能由画师发帖推出原服权重。
+# [资料来源](../../docs/SOURCES.md#赠礼与抽取)
 
 import random
 
@@ -138,8 +140,6 @@ GUIDE_POOLS = {
 }
 
 
-# Names, stars and source dates in docs/SHOP_LIVE.md. The server combines
-# confirmed appearances from several periods, with user-approved equal weights.
 SENGOKU_ROSTER = {7993: 5, 8220: 5, 8221: 6, 8900: 7, 9190: 6, 9220: 6, 9221: 7}
 STEPUP_ROSTER = {7239: 7, 8800: 7, 9171: 7, 9491: 7, 9495: 5, 9496: 6, 9497: 7, 9547: 7}
 CAMPAIGN_BOSSES = {142: 5, 149: 5, 156: 5, 163: 5}
@@ -257,6 +257,7 @@ def boss_free(tx, user, target):
     return not tx.value(user, f"boss.draw.{target}")
 
 
+# MyPageBossGet 第 1326 行按 boss_get 分支。未抽中仍可查报价，首次免费资格另计。
 def capture_for(tx, user, target, area, *, level=None, receipt=None):
     capture = tx.snapshot(user, "battle.capture")
     # Other operator-configured pools have no campaign capture requirement.
@@ -331,6 +332,7 @@ def _eligible_pool(configured, catalog, kind):
     return keys, configured
 
 
+# 三种面板共用 box，客户端用 boxMode 与 boxReset 决定自动开关或补充按钮。
 def active_panel_kind(configs, now):
     return next((kind for kind in database.gacha.SHARED_PANEL_KINDS
                  if kind in configs and configs[kind].is_open(now)), None)

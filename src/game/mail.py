@@ -182,6 +182,7 @@ def _letter(subject, body, html, money=0, anitama=0, updated_items=False, update
     }
 
 
+# 6.3.0 对非零业务码进入通用错误窗。按项目规则跳过装不下的整封信，保留附件和未读状态。
 def open_all(db, user_id, *, catalog=None):
     with database.mail.mail_transaction(db, write=True) as transaction:
         if not transaction.save_exists(user_id):

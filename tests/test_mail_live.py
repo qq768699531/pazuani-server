@@ -1,4 +1,4 @@
-"""Published v63000 mail requests, see docs/MAIL_LIVE.md."""
+"""Published v63000 mail requests."""
 
 from concurrent.futures import ThreadPoolExecutor
 from threading import Barrier

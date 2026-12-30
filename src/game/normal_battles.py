@@ -1,4 +1,6 @@
 """v63000 ordinary battles with a bundled campaign and optional operator schedule."""
+# 战报中的両和经验按敌人累计。整场奖励放在末波，避免休战菜单提前重复显示。
+# [资料来源](../../docs/SOURCES.md#活动与协战)
 
 import json
 import secrets
@@ -36,7 +38,7 @@ class _KeyBattle:
 
 
 # MyPageBattle 0x5B86BC–0x5B89D0. The two hunt costs and the 60 minutes
-# come from a 2016 player report. See docs/SILVER_BATTLE.md.
+# come from a 2016 player report.
 _COPPER = _KeyBattle(632, (63201,), 1, 25, 30, "銅ダルマの鍵")
 _SILVER = _KeyBattle(633, (63301, 63302), 2, 26, 60, "たぬき狩り")
 KEY_STAGES = {entry.stage: entry for entry in (_COPPER, _SILVER)}
@@ -246,8 +248,7 @@ def _enemy_param(enemy, catalog):
         # A source number never selects a unit. Both the requested character
         # and its catalog model must agree with the reference.
         card = _CARDS[enemy["source_no"], source["model_id"]]
-        # Project balancing policy, derived from the three starters. See
-        # docs/NORMAL_CAMPAIGN.md. Never change the player character definition.
+        # Balance only the encounter copy against the three starters.
         if fixed:
             # The FC2 route includes enemies above the level cap of an
             # obtainable unit. Only the battle copy has independent stats.

@@ -24,7 +24,7 @@ def committed(revision):
     with tempfile.TemporaryDirectory() as directory, ZipFile(io.BytesIO(data)) as archive:
         root = Path(directory)
         archive.extractall(root)
-        # 只取程序清单。完整资源包另见 [服务端发布包](../docs/SERVER.md#服务端发布包)。
+        # 只取程序清单。包含资源的安装包由 package_server.build 生成。
         return {member: (root / source).read_bytes() for source, member in program_files(root)}
 
 

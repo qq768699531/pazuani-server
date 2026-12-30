@@ -1,4 +1,7 @@
-"""v63000 automatic gift grants. See docs/GIFTS.md for evidence and project rules."""
+"""v63000 automatic gift grants."""
+# INetReqGiftParamList 返回礼包列表，资格与领取凭据独立于按月签到。
+# 首页并发打开时，记录领取与写入库存须一起提交。
+# [资料来源](../../docs/SOURCES.md#赠礼与抽取)
 from datetime import datetime, timezone
 from threading import Lock
 

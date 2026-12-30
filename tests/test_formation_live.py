@@ -1,4 +1,4 @@
-"""Android 6.3.0 signed requests, see docs/FORMATION_LIVE.md."""
+"""Android 6.3.0 signed requests."""
 
 from concurrent.futures import ThreadPoolExecutor
 import threading

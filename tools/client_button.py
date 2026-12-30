@@ -5,6 +5,7 @@ import argparse
 from PIL import Image, ImageChops, ImageStat
 
 
+# A matching button alone cannot distinguish pages or rule out an overlay.
 def matches(current, reference, x, y):
     if current.size != (720, 1280) or current.size != reference.size:
         return False

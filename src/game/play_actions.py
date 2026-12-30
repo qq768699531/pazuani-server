@@ -1,4 +1,5 @@
-"""Signed account and inventory actions. See docs/SECONDARY_LIVE.md."""
+"""Signed account and inventory actions."""
+# 长按进入详情不等于请求武将说明。MyPageCharaStatusDetailTask 在 0x668ED0 检查说明标记和未知状态。
 import json
 from game import character_synthesis
 from game import character_growth

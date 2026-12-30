@@ -1,4 +1,4 @@
-"""Event-only views of existing portraits. See docs/STORY_ACTOR_ART.md.
+"""Event-only views of existing portraits. [立绘证据](../../docs/STORY_ACTOR_ART.md)
 
 IDs on the left are XML cast references. The right-hand side uses the
 one-based portrait number, converted once by service.response. The two

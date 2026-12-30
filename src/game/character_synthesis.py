@@ -113,6 +113,8 @@ def level_data(catalog, path):
     }
 
 
+# 普通强化按整批判大成功，新增经验向下取整，费用折扣按整批向上取整。
+# 开槽另走 MaterialList.addToGraceNum (0x7517A0)，有槽素材计两格，超限仍消耗素材。
 def synthesize(path, user_id, target_id, material_ids, mode, *, catalog=None):
     if mode not in ("level", "awake", "grace"):
         raise ValueError("invalid synthesis mode")

@@ -266,6 +266,7 @@ def write_csv(path, rows):
                 writer.writerow({k: safe(v) for k, v in row.items()})
 
 
+# 增量复核先查变更及其同号、同名和镜像关联。缓存仅供定位，确认后写回资料源。
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--runtime", type=Path, default=ROOT / "runtime")

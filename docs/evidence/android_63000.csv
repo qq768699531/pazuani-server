@@ -1,0 +1,190 @@
+method,endpoint,request_fields,response,review_id,client_reference
+POST,apply_bill_boss_gacha.php,transaction_id,BossGachaResponse,,
+POST,apply_bill_gacha.php,transaction_id,GachaGetResponse,093,
+POST,apply_bill_item.php,transaction_id,ApplyBankTransactionResponse,090,
+POST,apply_bill_item_unity.php,transaction_id,ApplyBankTransactionResponse,091,
+POST,apply_bill_stepup_gacha.php,"transaction_id, select_stepup, real_gacha_id",StepUpGachaResponse,095,
+POST,create_bill_boss_gacha.php,"chara_id, area_id",CreateBankTransactionResponse,,
+POST,create_bill_gacha.php,"gacha_id, num, use_item, app_time",CreateBankTransactionResponse,092,
+POST,create_bill_item.php,"sale_id, quantity, sub_id",CreateBankTransactionResponse,089,
+POST,create_bill_stepup_gacha.php,"gacha_id, isUseItem, select_stepup, real_gacha_id",CreateBankTransactionResponse,094,
+POST,request_CharaParameter.php,em_id,—,030,NetworkManager.RequestCahracterParam 0x6CE1F0
+POST,request_adv_part_all_user_stock_home.php,—,AdvPartAllUserStockHomeResponse,007,INetReqAdvPartAllUserStockHome:9
+POST,request_adv_part_chara_get.php,chara_id_list,AdvPartCharaGetResponse,014,INetReqAdvPartCharaGet:9
+POST,request_adv_part_data.php,"adv_part_id, area_id",AdvPartDataResponse,003,INetReqAdvPartData:9
+POST,request_adv_part_present_item_list.php,"adv_part_id, event_type",AdvPartPresentItemListResponse,015,INetReqAdvPartPresentItemList:9
+POST,request_adv_part_present_item_user_add.php,"presentParam, adv_part_id, event_type",AdvPartPresentItemUserAddResponse,016,INetReqAdvPartPresentItemUserAdd:9
+GET,request_app_version.php,—,—,,
+POST,request_approval_friend.php,tgt_id,FriendApprovalResponse,059,INetReqFriendApproval:20
+POST,request_awake_event.php,—,AwakeEventResponse,110,INetReqAwakeEvent:9
+POST,request_awake_event_reward.php,—,—,111,INetReqAwakeEventReward:9
+POST,request_awake_event_special.php,—,AwakeEventSpecialResponse,112,INetReqAwakeEventSpecial:9
+POST,request_awake_event_special_reward.php,—,AwakeEventSpecialRewardResponse,113,INetReqAwakeEventSpecialReward:9
+POST,request_awake_event_special_start.php,"area_id, help_user_id, cam_mode",AwakeEventSequence,114,INetReqAwakeEventSpecialStart:9
+POST,request_awake_event_start.php,"area_id, help_user_id, cam_mode",AwakeEventSequence,115,INetReqAwakeEventStart:9
+POST,request_awake_synth.php,synth_json,SynthesisResponse,042,INetReqAwakeSynthesis:9
+POST,request_battleSeq.php,"area_id, help_user_id, cam_mode",BattleSequence,023,NetworkManager:366
+POST,request_battle_clr.php,"btlclr_json, b_survival, b_sugoroku, sugoroku_id, puzzle_mission_clear_num, medal_boost_rate",BattleClrResponse,025,INetReqBattleClr:9
+POST,request_battle_compo.php,"help, discovery, big_boss",BattleCompoResponse,009,INetReqBattleCompo:9
+POST,request_battle_friend_list.php,big_boss,BattleFriendListResponse,021,INetReqBattleFriendList:9
+POST,request_battle_return_check.php,return_key,BattleReturnCheckResponse,024,INetReqBattleReturnCheck:9
+POST,request_bigboss_battleSeq.php,"uid, finder_id, lv, use_bp, helper_id",INetReqBigBossBattleSequence.BigBossSeq,103,INetReqBigBossBattleSequence:9
+POST,request_bigboss_help.php,uid,—,104,INetReqBigBossHelp:9
+POST,request_bigboss_history.php,"uid, finder_id, lv, page_no",BigBossHistoryResponse,105,INetReqBigBossHistory:19
+POST,request_bigboss_list.php,page_no,BigBossListResponse,106,INetReqBigBossList:19
+POST,request_bigboss_ready.php,"uid, finder_id, lv",BigBossReadyResponse,107,INetReqBigBossReady:9
+POST,request_bigboss_result.php,"damage, medal_boost_rate",BigBossResultResponse,108,INetReqBigBossResult:9
+POST,request_bigboss_top.php,—,BigBossTopResponse,109,INetReqBigBossTop:9
+POST,request_boss_gacha.php,"chara_id, chara_lv, area_id",BossGachaResponse,,
+POST,request_boss_get_gacha_param.php,"area_id, chara_id",BossGachaParamResponse,,
+POST,request_boss_get_persuasion.php,"itemNo, charId, charLv",BossGetPersuasionResponse,082,INetReqBossGetPersuasion:9
+POST,request_box_gacha_reset.php,vc,INetBoxGachaReset.ResponseParam,081,INetBoxGachaReset:83
+POST,request_campaign_gacha.php,gacha_id,GachaGetResponse,078,INetReqCampaignGacha:9
+POST,request_chara_boost_data.php,"session_id, user_id, device_id",CharaBoostResponse,001,INetReqCharaBoostData:9
+POST,request_chara_costume_list.php,"em_id, serial_no, awake",MyPageCharaCostumeListResponse,051,INetReqCharaCostumeList:9
+POST,request_chara_description.php,em_id,MyPageCharaDescriptionResponse,,
+POST,request_chara_name_model_id_list.php,chara_id_list,MyPageCharaNameModelIdListResponse,,
+POST,request_chara_status.php,em_id,MyPageCharaStatusResponse,,
+POST,request_check_friend.php,tgt_id,FriendChkResponse 或搜索无结果的空正文,061,INetReqFriendChk:9
+POST,request_costume_change.php,"em_id, serial_no, costume_change_id",—,052,INetReqCostumeChange:9
+POST,request_costume_change_bill.php,"em_id, serial_no, costume_change_id, payment",CreateBankTransactionResponse,096,INetReqCostumeChangeBill:9
+POST,request_costume_change_bill_apply.php,"transaction_id, transaction_param_1, transaction_param_2, transaction_param_3",—,097,
+POST,request_costume_change_bill_unity.php,transaction_id,—,098,
+POST,request_costume_change_cancel.php,"em_id, serial_no",—,053,INetReqCostumeChangeCancel:9
+POST,request_debug_cache_delete.php,—,—,151,
+POST,request_delete_friend.php,tgt_id,空对象,060,INetReqFriendDelete:20
+POST,request_dukan.php,—,CharaCollectionResponse,,
+POST,request_equip.php,equip_tbl_id,—,032,INetSetEquip:9
+POST,request_equip_data.php,"session_id, user_id, device_id",EquipDataResponse,,
+POST,request_evo_chara.php,—,EvoCharaResponse,047,INetGetEvoChara:9
+POST,request_evo_chara_id.php,"em_id, awake_lv",EvoCharaIdResponse,048,INetGetEvoCharaParam:9
+POST,request_evo_compo.php,"src_id, dst_id, src_sn, material_array",EvoCompoResponse,049,INetEvoCompo:9
+POST,request_evo_item_stock.php,—,EvoItemStockResponse,,
+POST,request_exchange_anitama.php,exchange_type,ExchangeAnitamaList,086,INetReqExchangeAnitama:9
+POST,request_exchange_anitama_chara_status.php,em_id,StockChara,087,INetReqExchangeAnitamaCharaStatus:9
+POST,request_exchange_anitama_execute.php,em_id,ExchangeAnitamaExecute,088,INetReqExchangeAnitamaExecute:9
+POST,request_exec_asset_update.php,"ver_code, dl_status, type_device",—,,
+POST,request_explorer_event_start.php,area_id,—,128,INetReqExplorerEventStart:9
+POST,request_finish_asset_update.php,"ver_code, val00, val01, val02, val03",—,,
+POST,request_friend_gacha.php,"gacha_id, use_item, num, app_time",GachaGetResponse,077,NetworkManager:1268
+POST,request_friend_pending.php,—,FriendPendingResponse,057,INetReqFriendPending:9
+POST,request_friend_pending_delete.php,friend_id,空对象,058,INetReqFriendPendingDelete:9
+POST,request_friend_top.php,—,FriendTopResponse,054,INetReqFriendTop:9
+POST,request_gacha_param.php,—,GachaParamResponse,076,INetReqGachaParam:9
+POST,request_gacha_param2.php,—,GachaParamResponse2,075,INetReqGachaParam2:9
+POST,request_get_select_stepup_gacha.php,—,GetSelectStepUpGachaParam,080,MyPageGachaTop 0x592518
+POST,request_gift_param_list.php,—,GiftParamListResponse,005,INetReqGiftParamList:9
+POST,request_grace_equip.php,"chara_id, chara_serial_no, grace_id_array",—,044,INetReqGraceEquip:9
+POST,request_grace_hoju_synthesis.php,"fox_chara_id1, fox_chara_serial_no1, fox_chara_id2, fox_chara_serial_no2, chara_id, chara_serial_no, grace_id_array",—,045,INetReqGraceHojuSynthesis:9
+POST,request_grace_synth.php,synth_json,SynthesisResponse,043,INetReqGraceSynthesis:9
+POST,request_home_param.php,vc,—,,
+POST,request_init_savedata.php,"session_id, user_id, device_id",空正文,,
+POST,request_invite_code.php,invite_code,InviteCodeResponse,063,NetworkManager.RequestInviteCode 0x6CEB88
+POST,request_invitecode_check.php,invite_code,InviteCheckResponse,064,INetChkInviteCode:9
+POST,request_item_param.php,itm_id,ItemParamResponse,,
+POST,request_loginbonus_itemget.php,rmode,INetLoginBonusItemGetParam.ResponseParam,004,INetLoginBonusItemGetParam:269
+POST,request_lvup_param.php,—,CharacterLvupResponse,002,INetReqCharaLvupParam:9
+POST,request_mail_all_open.php,—,MailAllOpenResponse,070,INetReqMailAllOpen:9
+POST,request_mail_list.php,page,MailListResponse,,
+POST,request_mail_num.php,—,MailNumResponse,,
+POST,request_mail_open.php,uid,MailOpenResponse,069,INetReqMailOpen:9
+POST,request_mission.php,—,MissionParam,099,INetReqMission:9
+POST,request_mission_cancel_sheet.php,"difficulty, mode",—,100,INetReqMissionCancelSheet:9
+POST,request_mission_element_data_update.php,"em_difficulty, em_pos_no, em_mission_id, em_mission_type, em_mission_value, em_mission_quota, em_mission_clear, em_mission_reward",—,101,INetReqMissionElementDataUpdate:9
+POST,request_mission_update_battle_param.php,"max_chain_num, sp_attack_num, enemy_dead_num, delete_block_fire_num, delete_block_ice_num, delete_block_storm_num, delete_block_holy_num, delete_block_magic_num, delete_block_life_num, defeat_enemy_array",—,026,INetReqMissionUpdateBattleParam:9
+POST,request_mission_userdata_update.php,"em_difficulty, em_special_mission_id, em_new_sheet, em_mission_line_status_0, em_mission_line_status_1, em_mission_line_status_2, em_mission_line_status_3, em_mission_line_status_4, em_mission_line_status_5, em_mission_line_status_6, em_mission_line_status_7, em_mission_line, em_reward_line1, em_reward_line3, em_reward_line5, em_reward_complete, em_mission_complete, em_mission_complete_num",—,102,INetReqMissionUserDataUpdate:9
+POST,request_moba_req.php,mobafriend,MobatomoReqResponse,065,INetReqAddInviteMobatomoList:9
+POST,request_my_friend_data.php,"session_id, user_id, device_id",MyFriendDataResponse,,
+POST,request_mypage.php,—,MyPageResponse,,
+POST,request_mypage_area.php,"stage_id, cam_mode",MyPageAreaResponse,019,INetReqMyPageArea:9
+POST,request_mypage_battle_start.php,"area_id, cam_mode",MyPageBattleResponse,020,INetReqMyPageBattleStart:21
+POST,request_mypage_chara.php,—,MyPageCharaResponse,031,INetReqvMyPageChara:9
+POST,request_mypage_chara_stockchara.php,—,MyPageCharaStockCharaResponse,,
+POST,request_mypage_chara_storage_room_chara.php,—,MyPageCharaStorageRoomCharaResponse,038,INetReqMyPageCharaStorageRoomChara:9
+POST,request_mypage_stage.php,"cam_mode, adv_event_mode",MyPageStageResponse,018,INetReqMyPageStage:9
+POST,request_new_tutorial.php,cam_mode,NewTutorialResponse,,
+POST,request_num_stock_chara.php,—,NumStockCharaResponse,,
+POST,request_option_get.php,get_user_id,OptionGetResponse,,
+POST,request_option_set.php,awake_picture,—,067,INetReqOptionSet:9
+POST,request_quest.php,"helper_id, help_chara_id, help_chara_awake",QuestParam,129,INetReqQuest:9
+POST,request_quest_board.php,board_id,QuestBoardParam,130,INetReqQuestBoard:9
+POST,request_quest_charge.php,"quest_id, helper_id, help_chara_id, help_chara_awake",QuestChargeParam,131,INetReqQuestCharge:9
+POST,request_quest_event_start.php,"help_user_id, cam_mode, em_quest_id, ene_encount_table_id",QuestEventSequence,132,INetReqQuestEventStart:9
+POST,request_quest_event_start_symbol_encount.php,"help_user_id, cam_mode, em_quest_id, map_id, pos_id_x, pos_id_y, obj_type",QuestEventSequenceSymbolEncount,133,INetReqQuestEventStartSymbolEncount:9
+POST,request_quest_init.php,—,QuestInitParam,134,INetReqQuestInit:9
+POST,request_quest_open_door.php,"quest_id, map_id, pos_id_x, pos_id_y, obj_type, helper_id, help_chara_id, help_chara_awake",QuestOpenDoorParam,135,INetReqQuestOpenDoor:9
+POST,request_quest_user_add_present.php,"quest_id, send_user_id, em_item_type, em_id, em_num, em_level, em_awake, obj_uid",QuestUserAddPresentResponse,136,INetReqQuestUserAddPresent:9
+POST,request_quest_user_get_present.php,uid_list,QuestPresentBox,137,INetReqQuestUserGetPresent:9
+POST,request_quest_user_move.php,"quest_id, map_id, is_return",QuestUserMoveParam,138,INetReqQuestUserMove:9
+POST,request_quest_user_update.php,"quest_id, map_id, pos_id_x, pos_id_y, old_pos_id_x, old_pos_id_y, search_point_id_list, obj_type, param1, set_hp_rate, help_user_id, help_chara_id, help_chara_awake, is_symbol_encount, friendStepItemIdList, is_warp, friendStepItemNumList",QuestUserUpdateParam,139,INetReqQuestUserUpdate:9
+POST,request_quest_user_update_for_lose.php,quest_id,—,140,INetReqQuestUserUpdateForLose:9
+POST,request_quest_user_update_for_result.php,"quest_id, set_hp_rate, is_symbol_encount, obj_type",QuestUserUpdateForResultParam,141,INetReqQuestUserUpdateForResult:9
+POST,request_quest_user_update_symbol_encount.php,"quest_id, map_id, pos_id_x, pos_id_y, obj_type, damage",—,142,INetReqQuestUserUpdateSymbolEncount:9
+POST,request_remote_get.php,get_user_id,RemoteGetResponse,,
+POST,request_remote_set.php,"rem_gacha, rem_gacha_10, rem_gacha_boss, rem_battle, rem_friend, rem_help, rem_evo",—,068,INetReqRemoteSet:9
+POST,request_request_friend.php,tgt_id,FriendRequestResponse,056,INetReqFriendRequest:20
+POST,request_restaurant.php,—,RestaurantParam,072,INetReqRestaurant:9
+POST,request_restaurant_exit.php,—,—,074,INetReqRestaurantExit:9
+POST,request_restaurant_give.php,osyokuji_type,RestaurantGiveParam,073,INetReqRestaurantGive:9
+POST,request_restaurant_home.php,is_realtime_countdown_end,RestaurantHomeParam,008,INetRestaurantHome:9
+POST,request_return_chara_wating_room.php,chara_list,—,039,INetReqCharaReturnWatingRoom:9
+POST,request_root_flag_update.php,root_flag,—,,
+POST,request_savedata_check.php,—,SavedataCheckResponse,,
+POST,request_savedata_create.php,—,—,,
+POST,request_sell_evo_item.php,"evo_item_id, evo_item_num",SellEvoItemResult,050,INetReqSellEvoItem:9
+POST,request_send_chara_storage_room.php,chara_list,—,040,INetReqCharaSendStorageRoom:9
+POST,request_set_adv_part_play_flag.php,"adv_part_id, event_type",—,017,INetReqSetAdvPartPlayFlag:9
+POST,request_shop_item.php,—,ShopItemsResponse,083,战败窗口
+POST,request_shop_lucky_bag.php,—,SengokuLuckyBagList,084,INetReqSengokuLuckyBag:9
+POST,request_shop_lucky_bag_contents.php,bag_id,SengokuLuckyBagContentsList,085,INetReqSengokuLuckyBagContents:9
+POST,request_stepup_gacha.php,"gacha_id, isUseItem, select_stepup, real_gacha_id",StepUpGachaResponse,079,
+POST,request_stock.php,—,—,,
+POST,request_stock_add.php,"chara_id, chara_lv",—,035,INetReqGetChara:9
+POST,request_stock_friend.php,—,FriendsResponse,055,INetReqFriend:9
+POST,request_stock_sell.php,chara_list,CharaSellResponse,034,INetReqCharaSell:9
+POST,request_sugoroku.php,"helper_id, help_chara_id, help_chara_awake",SugorokuParam,144,INetReqSugoroku:9
+POST,request_sugoroku_dice_throw_again.php,sugoroku_id,SugorokuDiceThrowAgain,145,INetReqSugorokuDiceThrowAgain:9
+POST,request_sugoroku_event_start.php,"help_user_id, cam_mode, em_sugoroku_id, area_id",SugorokuEventSequence,146,INetReqSugorokuEventStart:9
+POST,request_sugoroku_user_add_present.php,"sugoroku_id, friend_id, em_item_type, em_id, em_num, em_level, em_awake",SugorokuUserAddPresentResponse,147,INetReqSugorokuUserAddPresent:9
+POST,request_sugoroku_user_get_present.php,uid_list,SugorokuPresentBox,148,INetReqSugorokuUserGetPresent:9
+POST,request_sugoroku_user_update.php,"sugoroku_id, pos_id, mass_id, add_lap_num, move_cnt, friendStepItemIdList",SugorokuUserUpdateParam,149,INetReqSugorokuUserUpdate:9
+POST,request_support_bonus.php,"myId, tgtId, isFriend, point",SupportBonusResponse,066,INetReqSupportBonus:9
+POST,request_support_notice.php,—,SupportNoticeResponse,006,INetReqSupportNotice:9
+POST,request_survival.php,—,SurvivalParam,117,INetReqSurvival:9
+POST,request_survival_area_clear.php,"survival_id, difficulty, area_index, reward_id, cam_mode",SurvivalAreaClear,118,INetReqSurvivalAreaClear:9
+POST,request_survival_event_start.php,"area_id, help_user_id, cam_mode, del_item, last_area",SurvivalEventSequence,119,INetReqSurvivalEventStart:9
+POST,request_survival_reward.php,—,—,120,dump.cs 70472
+POST,request_survival_stage.php,—,—,121,dump.cs 70471
+POST,request_survival_user_update.php,"survival_id, difficulty, times, stage_num",—,122,INetReqSurvivalUserUpdate:9
+POST,request_syn_cam.php,—,—,046,dump.cs 70428、73509
+POST,request_synth.php,synth_json,SynthesisResponse,041,INetReqCharaSynthesis:9
+POST,request_teaminfo.php,tgt_user_id,TeamInfoResponse,062,INetReqTeamInfo:9
+GET,request_temporary_credential.php,—,—,,
+POST,request_title_param.php,vc,—,,
+POST,request_token_credential.php,—,—,,
+POST,request_tough_enemy.php,—,ToughEnemyParam,123,INetReqToughEnemy:9
+POST,request_tough_enemy_event_start.php,"area_id, help_user_id, cam_mode, attack_rate, em_tough_enemy_id, em_difficulty",ToughEnemyEventSequence,124,INetReqToughEnemyEventStart:9
+POST,request_tough_enemy_ready.php,"tough_enemy_id, difficulty, area_id",ToughEnemyReady,125,INetReqToughEnemyReady:9
+POST,request_tough_enemy_useBp.php,useBp,m_bp_rec_all,126,INetReqToughEnemyUseBp
+POST,request_tough_enemy_user_update.php,"tough_enemy_id, difficulty, damage, medal_log10, medal_boost_rate",—,127,INetReqToughEnemyUserUpdate:9
+POST,request_tutorial_clear.php,—,—,013,INetReqTutorialClear:9
+POST,request_tutorial_init_chara_id.php,select_chara_no,TutorialInitCharaIdResponse,010,INetReqTutorialInitCharaId:9
+POST,request_tutorial_progress.php,—,TutorialProgressResponse,,
+POST,request_tutorial_progress_update.php,progress,—,011,INetReqTutorialProgressUpdate:9
+POST,request_unlock_keybattle.php,val00,INetUnlockKeyBattle.ResponseParam,029,INetUnlockKeyBattle:79
+POST,request_update_favorites_user_stock.php,"chara_list, isStorageRoom",—,036,INetUpdateFavoritesUserStock:9
+POST,request_update_mobaname.php,—,—,,
+POST,request_update_money.php,—,GetMoneyResponse,027,INetReqMoney:9
+POST,request_update_newflag_user_stock.php,"chara_list, isStorageRoom",—,037,INetReqUpdateCharaNewFlag:9
+POST,request_update_tutorial_topics.php,saw_tutorial_topics,—,012,INetReqUpdateTutorialTopics:9
+POST,request_useBp.php,—,—,028,INetReqUseBp:9
+POST,request_useStamina.php,"area_id, user_id, cam_mode, use_stamina",—,022,NetworkManager:398
+POST,request_use_bp_awake_event.php,—,—,116,INetReqAwakeEventUseBp:9
+POST,request_use_bp_quest.php,"helper_id, help_chara_id, help_chara_awake",QuestUseBattlePointResponse,143,INetReqQuestUseBp:9
+POST,request_use_bp_sugoroku.php,—,—,150,INetReqSugorokuUseBp:9
+POST,request_use_item.php,"item_id, num",妖魔符召唤,071,INetReqUseItem:19
+POST,request_user_account_delete.php,is_delete_cancel,—,,
+POST,request_user_account_delete_check.php,—,UserAccountDeleteCheckResponse,,
+POST,request_user_item.php,—,—,,
+POST,request_user_stock_chara_setting_get.php,"em_id, serial_no",UserStockCharaSettingGetResponse,,
+POST,request_user_stock_chara_setting_update.php,"em_id, auto_sell, auto_awake",—,033,INetReqUserStockCharaSettingUpdate:9

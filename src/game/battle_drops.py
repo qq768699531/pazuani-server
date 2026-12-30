@@ -1,4 +1,6 @@
 """Ordinary battle drops are rolled with the sequence and granted on clear."""
+# 原服 FAQ 证实普通合战能掉进化素材。早期玩家记录支持掉落种类，不证明各关的精确概率。
+# [资料来源](../../docs/SOURCES.md#战斗与结算)
 
 import secrets
 

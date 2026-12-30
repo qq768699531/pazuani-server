@@ -1,4 +1,4 @@
-"""Signed stock changes needed after ordinary battles. See docs/STOCK_LIVE.md."""
+"""Signed stock changes needed after ordinary battles."""
 
 import json
 from concurrent.futures import ThreadPoolExecutor

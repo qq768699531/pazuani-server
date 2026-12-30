@@ -67,7 +67,7 @@ class CooperativeRaid(SignedRequestCase):
                            point=ally["point"], isFriend=not ally["wanderer"])
             return choice, receipt
 
-        # Actual 6.3.0 pair from the two-device run in docs/RAID_COOP.md.
+        # Actual 6.3.0 pair.
         first, receipt = choose("1")
         seq = self.post("request_bigboss_battleSeq", **self.target, **first)["seq"]
         self.post("request_useBp")

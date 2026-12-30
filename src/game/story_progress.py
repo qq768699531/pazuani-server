@@ -1,5 +1,8 @@
 """Sequential Event playback and explicit v63000 schedules."""
 
+# [原包剧情证据](../../docs/evidence/EVENT_SCRIPTS.md) 中相同台词可能对应并行结局。
+# 目录顺序与演员出现均不能单独推出解锁条件。
+
 from dataclasses import dataclass
 import json
 from pathlib import Path

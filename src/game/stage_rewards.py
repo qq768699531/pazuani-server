@@ -1,4 +1,6 @@
-"""Ordinary first-clear items. Evidence and inferred IDs are in docs/STAGE_REWARDS.md."""
+"""Ordinary first-clear items."""
+# FC2 只记载章节奖励名称。末关编号、数量和旧设计图对应的扩容道具均由项目推定。
+# [资料来源](../../docs/SOURCES.md#战斗与结算)
 
 from database import gift_store
 from game import gifts, server_clock

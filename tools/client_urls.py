@@ -58,6 +58,7 @@ def build(source, output, tools):
     print(output, counts[1], "URL literals verified")
 
 
+# 只替换目标地址，保留原有路径、参数、验证和游戏逻辑。签名后仍需从原入口验证实际请求。
 def verify(src, output):
     with zipfile.ZipFile(output) as dst:
         def members(z):

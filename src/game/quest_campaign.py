@@ -1,4 +1,6 @@
 """Bundled v63000 exploration course. Project placement on the supplied maps."""
+# 原包提供网格，路线是项目推定。选择必经位置时把水面也视为可达，逐个移除钥匙、守卫、门以排除绕路。
+# [资料来源](../../docs/SOURCES.md#探索)
 
 from functools import lru_cache
 
@@ -36,7 +38,7 @@ def _abilities(tx, user, catalog, ally):
 
 def party_bonus(tx, user, catalog, player, *, ally=None):
     # Retain explicit preset values. For researched labels the level-based
-    # rates are project estimates, see docs/QUEST_ABILITIES.md.
+    # rates are project estimates.
     steps = recover = more = less = 0
     unlocks = {}
     for index, skill, param in _abilities(tx, user, catalog, ally):
@@ -79,7 +81,7 @@ def _neighbors(x, y):
 
 
 # Project placements on the 50 original grids. Each entry gives the start
-# and first turn into a narrow path. See docs/QUEST_KEYS.md for selection.
+# and first turn into a narrow path.
 EAST, WEST, SOUTH, NORTH = range(4)
 _ENTRANCES = (
     (36, 101, NORTH), (35, 88, EAST), (98, 108, NORTH), (114, 51, SOUTH), (114, 55, NORTH),

@@ -2,8 +2,6 @@ import base64
 import io
 import json
 from game.network_response import NETWORK_RESPONSE_ID
-from pathlib import Path
-import re
 import tempfile
 import unittest
 from tests.mysql_instance import seed_db, test_db
@@ -1925,13 +1923,6 @@ class SimulationTests(SignedRequestCase):
         fixtures.open_pool(self.db, "stepup", self.catalog)
         fixtures.open_pool(self.db, "boss", self.catalog)
         self.assertEqual(len(service.REQUEST_PATHS), 189)
-        doc = Path(__file__).resolve().parents[1] / "docs" / "V63000_ROUTES.md"
-        routes = re.findall(r"^\| (GET|POST) \| `(\w+\.php)`", doc.read_text(encoding="utf8"), re.M)
-        self.assertEqual(len(routes), 189)
-        for method, file in routes:
-            path = "/~app03/v63000/" + file
-            self.assertIn(path, service.REQUEST_PATHS)
-            self.assertEqual(method == "POST", path in service.IMPLEMENTED_POST_PATHS)
         self.post("request_unknown", http=404)
         self.post("request_stock_friend_extra", http=404)
         arguments = {"adv_part_chara_get": {"chara_id_list": [41]}, "moba_req": {"mobafriend": "[2]"},

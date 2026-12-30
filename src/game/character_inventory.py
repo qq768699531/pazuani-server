@@ -18,7 +18,7 @@ from game import recovery
 MAX_INT = 2 ** 31 - 1
 FORMATION_SLOTS = 5
 # MyPageEquip.GetNumTable uses this as capacity even before all presets exist.
-# Fifteen is the player's recollection (docs/V63000_PLAYER_FEEDBACK.md, G02).
+# Fifteen is the player's recollection ([G02](../../docs/V63000_PLAYER_FEEDBACK.md)).
 FORMATION_TABLES = 15
 
 
@@ -292,6 +292,8 @@ def validate_formation_costs(tx, user_id, catalog, changed):
             raise LookupError("formation exceeds commander cost limit")
 
 
+# MyPageEquip.ChangeTable (0x5CCF5C) 复制首格，MyPageCharaFormation (0x554EEC) 跳过清空首格。
+# 后排可以为空。编队费用取 CharacterParamResponse.cost (0x753F68)，与觉醒费用无关。
 def save_formation_in_transaction(transaction, user_id, equip_tbl_id, tables):
     """内部规范格式为 tblId 和 slotList；None 表示保留当前选择或空槽。"""
     if (equip_tbl_id is not None and not _integer(equip_tbl_id)) or not isinstance(tables, list):

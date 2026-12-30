@@ -1,4 +1,4 @@
-"""通过 SSH 执行程序切换。表结构变更另见 [维护窗口](../docs/MYSQL_MIRROR.md#维护窗口变更表结构)。"""
+"""通过 SSH 执行程序切换。表结构变更按 mysql_mirror.rebaseline 的停写流程单独处理。"""
 import hashlib
 import io
 import json
@@ -73,7 +73,7 @@ def probes(base):
 
 
 def healthy(expected):
-    # [两个公网入口](../docs/SERVER.md#个人试玩入口) 共用后端。发布后仍需实测改动入口。
+    # 两个公网入口 共用后端。发布后仍需实测改动入口。
     for attempt in range(12):
         try:
             for host in ("223.254.150.120", "223-254-150-120.sslip.io"):

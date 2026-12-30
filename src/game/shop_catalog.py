@@ -1,4 +1,7 @@
-"""Android 6.3.0 shop inventory and soul-orb exchange. See docs/SHOP_LIVE.md."""
+"""Android 6.3.0 shop inventory and soul-orb exchange."""
+# MyPageAnitamaExchange 按 exchange_type 选页，按 em_exchange_type 选面板。
+# CPanelBase.setRemain (0x718364) 用负上限隐藏次数，零表示已兑完。
+# [资料来源](../../docs/SOURCES.md#赠礼与抽取)
 
 from enum import IntEnum
 import re

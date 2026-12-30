@@ -1,4 +1,4 @@
-"""Starter recipes and Android icon groups. Project IDs and prices: docs/STOCK_LIVE.md."""
+"""Starter recipes and Android icon groups. IDs and prices are project settings, not original drop data."""
 
 # The third icon in each family is the tree, not the mask.
 _KINDS = (

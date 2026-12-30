@@ -1,4 +1,6 @@
 """Explicit tutorial selection and story mappings; no inferred original mapping."""
+# 首战由教学步骤驱动。教学重播不应再次授予建档武将或首次奖励。
+# [资料来源](../../docs/SOURCES.md#战斗与结算)
 
 import copy
 
@@ -79,7 +81,7 @@ _FIRST_BOARD = ("444000", "035343", "321304", "013530", "530500")
 
 
 def first_battle(friend, selection, candidates, catalog):
-    """Build the guided waves and matching previews. See docs/FIRST_PLAY.md."""
+    """Build the guided waves and matching previews."""
     waves, previews = [], []
     for index, counter in enumerate((4, 2, 2, 1)):
         enemy_id = candidates[(friend["char_id"] + index) % len(candidates)]

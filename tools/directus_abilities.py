@@ -60,6 +60,7 @@ def register(cur, collection, sort, policies):
                    VALUES (%s,'tabular',%s)""", (collection, json.dumps(layout)))
 
 
+# 直接编辑只适合有单主键、字段权限明确的定义。联合主键或跨表约束需由业务入口处理。
 def configure(pool, *, apply=False):
     with pool.lease() as db, db.cursor() as cur:
         cur.execute("""SELECT r.name,p.id FROM directus_roles r

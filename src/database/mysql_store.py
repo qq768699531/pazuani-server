@@ -43,6 +43,7 @@ def game_tables(rows):
     return {name: engine for name, engine in rows if not directus_table(name)}
 
 
+# 游戏和管理端共享本机主库。异步恢复副本可能落后，不能用它处理读取或故障时自动切换。
 def _loopback(host):
     try:
         return ipaddress.ip_address(host).is_loopback

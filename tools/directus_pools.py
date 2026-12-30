@@ -62,6 +62,8 @@ def register_field(c, field, label, index):
                field in ("kind", "title"), dump(options), NOTES.get(field), dump(conditions)))
 
 
+# 按整组校验权重和版本。修改名单不追溯修改既有凭据，抽取时仍需过滤不可用定义。
+# 每池独立维护一组名单和权重，特赏池也须能单独增删改。
 def configure(pool, *, apply=False):
     with pool.lease() as db, db.cursor() as c:
         c.execute("SELECT table_name FROM information_schema.tables WHERE table_schema=DATABASE()")

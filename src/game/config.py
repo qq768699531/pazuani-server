@@ -1,5 +1,7 @@
 """Shared HTTP listener for direct HTTP or a trusted reverse proxy."""
 
+# 直连只信任 TCP 对端。通过反向代理时由受信代理覆盖转发头，Host 仍须与公开入口一致。
+
 from dataclasses import dataclass
 import ipaddress
 import json

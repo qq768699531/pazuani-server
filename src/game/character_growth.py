@@ -1,5 +1,7 @@
 """Growth endpoints for research imports. Estimates are provisional only."""
 
+# [数值证据](../../docs/CHARACTER_RESEARCH.md) 中的中间等级只作观测，不能直接作为满级值。
+
 import struct
 
 from game.character_sources import research_data

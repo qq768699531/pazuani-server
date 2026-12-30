@@ -1,4 +1,6 @@
-"""v63000 Grace Road. Source evidence and project tuning in docs/GRACE_ROAD.md."""
+"""v63000 Grace Road."""
+# 加护之道战后选择效果，与消耗同形态武将开槽、消耗狐狸安装宝珠是三个独立入口。
+# [资料来源](../../docs/SOURCES.md#编队与养成)
 import secrets
 
 from database.character import CharacterInventoryTransaction

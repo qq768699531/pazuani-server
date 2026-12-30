@@ -1,4 +1,4 @@
-"""Friend views and ordinary battle support. See docs/SUPPORT_NOTICE.md."""
+"""Friend views and ordinary battle support."""
 
 from game import character_inventory
 from game import commander_state
@@ -140,6 +140,7 @@ def record_support(tx, user, offer):
     tx.store(user, "support.battle", offer)
 
 
+# 战果页可能在无助战、零点数时仍发确认。按本场借用记录核对，不能拿新候选覆盖旧场次。
 def support_bonus(db, user, payload):
     if (any(type(payload.get(field)) is not int for field in ("myId", "tgtId", "point"))
             or type(payload.get("isFriend")) is not bool or str(payload["myId"]) != user
@@ -192,6 +193,7 @@ def support_bonus(db, user, payload):
         return dict(friend_p_add=now-before, friend_p_new=now, friend_p_max=limit)
 
 
+# 借出者重读的是已入账通知。断开连接或再次进入首页都不能再发一次。
 def support_notice(db, user):
     with database.activities.transaction(db) as tx:
         if database.player.supported_character_in_transaction(tx.definition_connection(), user) is None:

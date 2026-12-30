@@ -1,4 +1,7 @@
-"""v63000 strong-enemy and survival encounters. See CHALLENGE_BATTLES.md."""
+"""v63000 strong-enemy and survival encounters."""
+# 强敌选档与扣斗志分两次请求。GamePuzzle 第 3498 行才发扣费请求。
+# 重发只能刷新恢复倒计时。生存战按场次累计，逐关展示和最终发放分开。
+# [资料来源](../../docs/SOURCES.md#活动与协战)
 
 from contextlib import nullcontext
 
@@ -321,6 +324,8 @@ def survival_stamina(reader, user, data):
         raise LookupError("no active survival battle")
 
 
+# CGameSurvivalContinue 在选择退出前已收取本关奖励 (0x53F490)。
+# 主动退出仍走 battle_clr，MyPageResult 到末关才加周数 (0x5F1820)。
 def survival_battle(tx, user, data, area):
     if not tx.save_exists(user):
         raise LookupError("missing save")

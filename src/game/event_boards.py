@@ -1,4 +1,6 @@
-"""Signed v63000 board rolls and friend presents. See docs/BOARD_EVENTS.md."""
+"""Signed v63000 board rolls and friend presents."""
+# 第 71 回玩家记录确认同格奖励和免费重掷，金额与重试规则由项目设定。
+# [资料来源](../../docs/SOURCES.md#活动与协战)
 
 import json
 import secrets
@@ -21,7 +23,7 @@ DICE = "sugoroku.die"
 LANDING = "sugoroku.landing"
 FRIEND_CELLS = "sugoroku.friend_cells"
 FRIEND_STEP = dict(uid=1, num=20, name="20両", isAnitama=False, isMoney=True)
-# 71st Sugoroku player log, October 2024. See docs/BOARD_EVENTS.md.
+# 71st Sugoroku player log, October 2024.
 KEY_LAPS = {2: 25, 5: 26, 20: 26, 40: 27, 55: 27}
 LAP_MONEY = 100
 
@@ -184,9 +186,9 @@ def _restore_bp(tx, user, pos):
         tx.save(user, stamina, anchor, bp, bp_anchor, tuple(policy))
 
 
+# MyPageSugorokuTop.CheckFriendExist (0x642FD4) 只检查停下时的首个同格好友。
+# 使用看盘时的棋子位置。免费重掷会带回已结算的编号，不能按编号永久去重。
 def _friend_step(tx, user, data, pos, left):
-    # CheckFriendExist stops at the first active piece on the final square.
-    # Use the positions sent to this player, even if a friend has since moved.
     if "friendStepItemIdList" not in data:
         raise LookupError("missing friend step list")
     ids = _list(data, "friendStepItemIdList", unique=False)

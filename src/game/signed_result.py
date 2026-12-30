@@ -9,6 +9,8 @@ RESPONDED = object()
 UNHANDLED = object()
 
 
+# INetBase._callback 先保存 ResponseHeader 再判断业务结果。HTTP 200 与业务拒绝可以同时成立。
+# [原包枚举](../../docs/evidence/network_response_id.csv) 保留原拼写。不同页面对同一码可能重试、退出或回标题。
 def business_error(handler, code, reason, description):
     handler.error_reason = reason
     logging.warning("Signed business error path=%s response_id=%d reason=%s",

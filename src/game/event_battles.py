@@ -34,6 +34,7 @@ def awake_mode(tx, user, catalog):
     return int(published("awake"))
 
 
+# MyPageCockpit (0x5C1300) 分别读取双六与探索的未领数量。角标只读，不触发地图加载。
 def home(tx, user, catalog, db, assets=None):
     # MyPageArmyStart.getCommunicationClass uses mode 2 for the special lineup.
     fields = dict(insessionAwakeEvent=0, sugoroku_id=0, quest_id=0)

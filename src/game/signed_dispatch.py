@@ -9,7 +9,7 @@ from game import signed_story_routes
 from game import simulated_routes
 from game.signed_result import RESPONDED, UNHANDLED, business_error
 
-# 按路径开放已核对的分支。具体玩法仍须检查配置、资格与存档。
+# [原包请求](../../docs/evidence/android_63000.csv) 只能证明接口存在。开放分支仍须检查资格和配置。
 OPEN_ACTIONS = frozenset("""
 request_token_credential request_root_flag_update request_exec_asset_update request_finish_asset_update
 request_update_mobaname request_user_account_delete_check request_user_account_delete

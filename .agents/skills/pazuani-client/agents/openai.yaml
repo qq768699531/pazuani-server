@@ -1,4 +1,4 @@
 interface:
-  display_name: "Pazuani 客户端实测"
-  short_description: "在安卓测试环境操作实际游戏，复测关卡与结算，保存和恢复快照并核对请求"
-  default_prompt: "使用 $pazuani-client 在隔离环境中实际操作游戏，核对界面、实发请求和返回后的存档。"
+  display_name: "客户端验收"
+  short_description: "通过真实界面复现问题，核对通信结果和重新进入后的状态变化"
+  default_prompt: "使用 $pazuani-client 从实际入口复现问题并核对操作结果。"

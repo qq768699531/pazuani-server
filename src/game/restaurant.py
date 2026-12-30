@@ -89,6 +89,7 @@ def _bonus(param, rate):
             for key, limit in _bonus_limits(param).items()}
 
 
+# 饭屋以第一队总大将为准。加成只写出战副本，避免长期改变库存属性。
 def apply_battle_bonus(tx, user, tables, slots):
     """仅修改本次出战的副本参数，跨队按同一实例匹配，不重置腹時計。"""
     first = next((t["charaList"] for t in tables if t["tbl_id"] == 0), None)
@@ -194,6 +195,7 @@ def _server_date(now):
     return server_clock.format_utc(now, "%Y-%m-%d %H:%M:%S")
 
 
+# 跨日减饱腹时先保存新值，再把旧值和减少量交给客户端做动画。重试不重复扣减。
 def home(db, user_id, is_realtime_countdown_end, *, now=None):
     if type(is_realtime_countdown_end) is not bool:
         raise ValueError("invalid restaurant countdown flag")

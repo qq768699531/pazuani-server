@@ -1,4 +1,4 @@
-"""Published v63000 requests. Client evidence in docs/V63000_TDD.md."""
+"""Published v63000 requests."""
 
 import json
 from unittest import mock

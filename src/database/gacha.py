@@ -33,7 +33,7 @@ class DrawCost(NamedTuple):
         return f"{self.material} ×{self.amount}" + (" / 订单" if self.order else "")
 
 
-# 黑卷使用教程发放的 TICKET_9。其余材料的项目映射见 docs/GUIDE_030.md。
+# 黑卷使用教程发放的 TICKET_9。[指南截图](../../docs/GUIDE_030.md) 只支持单次用量，材料 ID 按项目映射。
 UNIT_COSTS = {
     "friend": DrawCost("友情点", 100), "limited_friend": DrawCost("友情点", 100),
     "gold": DrawCost("金卷", 1, 14), "silver": DrawCost("银卷", 1, 15),

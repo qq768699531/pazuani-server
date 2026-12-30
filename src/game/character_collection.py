@@ -4,7 +4,8 @@ import copy
 from game import character_growth
 
 
-# Resource-only rows include unresolved artwork. See docs/COSTUME_EVIDENCE.md.
+# [立绘依据](../../docs/COSTUME_EVIDENCE.md) 同名或仅有立绘不能证明独立武将身份。
+# got_flag 只取仍持有的实例。find_flag 包含历史发放，出售、合成后也须保留。只下发已发现的公开条目。
 AWAKENING_ONLY_MODELS = frozenset({5103})
 SPECIAL_ART_START = 300000
 

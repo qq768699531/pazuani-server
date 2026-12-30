@@ -80,6 +80,7 @@ def _matched_poster(db, row, eligible, key, target, guides, number, models, mode
     return row
 
 
+# [海报证据](../docs/POSTERS.md) 的左右栏可分别对应进化前后。不要把右栏满级值套给左栏形态。
 def import_rows(db, models, guides):
 
 

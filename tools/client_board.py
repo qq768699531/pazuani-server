@@ -6,6 +6,7 @@ from math import dist
 from PIL import Image, ImageStat
 
 
+# Compare two stable frames before acting. A suggested move cannot predict falling pieces.
 X = (68, 185, 302, 418, 535, 652)
 Y = (644, 762, 879, 995, 1112)
 COLORS = dict(R=(209, 70, 47), B=(98, 150, 193), G=(52, 161, 64),

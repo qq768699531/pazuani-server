@@ -1,4 +1,6 @@
-"""Grace selection in v63000. See docs/GRACE_LIVE.md."""
+"""Grace selection in v63000."""
+# GlobalWork.IsFox (0x731C20) 按武将 ID 识别狐狸。普通抽到的同种狐狸可能没有可安装效果。
+# [资料来源](../../docs/SOURCES.md#编队与养成)
 import secrets
 from itertools import permutations
 
@@ -6,11 +8,10 @@ from database import definition_fields
 from game import character_inventory
 from database.character import CharacterInventoryTransaction
 
-# GlobalWork.IsFox checks StockChara.char_id, independent of isGraceSynthesis.
 FOX_IDS = (4039, 4040, 4041)
 _OFFER = "grace.offer"
 # Client skill type (one-based), Japanese name and description. The rank scale and
-# em_grace_id allocation are project rules; see GRACE_LIVE.md for the evidence.
+# em_grace_id allocation are project rules.
 _EFFECTS = {
     "summon": (4, "{attr}の召喚", "{attr}ブロックの出現率が上昇する。"),
     "rest": (15, "{attr}の休息", "{attr}ブロックの出現率が低下する。"),

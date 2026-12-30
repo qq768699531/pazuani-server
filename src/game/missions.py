@@ -1,4 +1,5 @@
-"""Post-battle reports and the v63000 mission sheet. See docs/SECONDARY_LIVE.md."""
+"""Post-battle reports and the v63000 mission sheet."""
+# 战后任务上报和任务表读取是独立入口。本阵隐藏按钮不能证明没有战后上报。
 from datetime import datetime, timezone
 
 import database.activities
